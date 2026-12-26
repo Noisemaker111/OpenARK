@@ -44,8 +44,6 @@ pub struct GpuTargets {
     pub hzb_view: u64
     pub hzb_mip_tex: u64
     pub hzb_mip_view: u64
-    pub hdr_post_tex: u64
-    pub hdr_post_view: u64
     pub half_scene_tex: u64
     pub half_scene_view: u64
     pub half_scene_ds_cb: u64
@@ -71,8 +69,6 @@ pub struct GpuTargets {
     pub ssao_bg: u64
     pub basepass_ao_bg: u64
     pub hzb_build_bg: u64
-    pub sss_setup_bg: u64
-    pub distortion_bg: u64
     pub fmt_scene_color: u32
     pub fmt_gbuf_a: u32
     pub fmt_gbuf_b: u32
@@ -96,7 +92,7 @@ pub fn gpu_targets_empty() -> GpuTargets {
         vm_depth_tex: 0u64, vm_depth_view: 0u64, vm_depth_sample_view: 0u64, hdr_sky_tex: 0u64, hdr_sky_view: 0u64,
         light_atten_tex: 0u64, light_atten_view: 0u64, tonemap_tex: 0u64, tonemap_view: 0u64,
         ssao_setup_tex: 0u64, ssao_setup_view: 0u64, ssao_tex: 0u64, ssao_view: 0u64,
-        rough_tex: 0u64, rough_view: 0u64, hzb_tex: 0u64, hzb_view: 0u64, hzb_mip_tex: 0u64, hzb_mip_view: 0u64, hdr_post_tex: 0u64, hdr_post_view: 0u64,
+        rough_tex: 0u64, rough_view: 0u64, hzb_tex: 0u64, hzb_view: 0u64, hzb_mip_tex: 0u64, hzb_mip_view: 0u64,
         half_scene_tex: 0u64, half_scene_view: 0u64, half_scene_ds_cb: 0u64, half_scene_ds_bg: 0u64,
         readback_buf: 0u64, readback_size: 0u64,
         shadow_proj_bg0: 0u64, shadow_proj_bg1: 0u64, shadow_proj_bg2: 0u64, shadow_proj_bg3: 0u64,
@@ -104,7 +100,7 @@ pub fn gpu_targets_empty() -> GpuTargets {
         tonemap_bg: 0u64, fxaa_bg: 0u64, bloom_setup_bg: 0u64,
         downsample_bg0: 0u64, downsample_bg1: 0u64, downsample_bg2: 0u64, downsample_bg3: 0u64,
         ssao_setup_bg: 0u64, ssao_bg: 0u64, basepass_ao_bg: 0u64,
-        hzb_build_bg: 0u64, sss_setup_bg: 0u64, distortion_bg: 0u64,
+        hzb_build_bg: 0u64,
         fmt_scene_color: 0u32, fmt_gbuf_a: 0u32, fmt_gbuf_b: 0u32, fmt_gbuf_c: 0u32,
         fmt_gbuf_d: 0u32, fmt_gbuf_e: 0u32, fmt_scene_depth: 0u32,
         fmt_hzb: 0u32, fmt_hdr_post: 0u32, fmt_output_color: 0u32,
@@ -127,7 +123,7 @@ pub fn gpu_targets_release(mut t: GpuTargets) needs { WgpuFfi } {
     t.downsample_bg0 = gt_rel(t.downsample_bg0); t.downsample_bg1 = gt_rel(t.downsample_bg1)
     t.downsample_bg2 = gt_rel(t.downsample_bg2); t.downsample_bg3 = gt_rel(t.downsample_bg3)
     t.ssao_setup_bg = gt_rel(t.ssao_setup_bg); t.ssao_bg = gt_rel(t.ssao_bg); t.basepass_ao_bg = gt_rel(t.basepass_ao_bg)
-    t.hzb_build_bg = gt_rel(t.hzb_build_bg); t.sss_setup_bg = gt_rel(t.sss_setup_bg); t.distortion_bg = gt_rel(t.distortion_bg)
+    t.hzb_build_bg = gt_rel(t.hzb_build_bg)
     t.half_scene_ds_bg = gt_rel(t.half_scene_ds_bg); t.half_scene_ds_cb = gt_rel(t.half_scene_ds_cb)
     t.half_scene_view = gt_rel(t.half_scene_view); t.half_scene_tex = gt_rel(t.half_scene_tex)
     t.readback_buf = gt_rel(t.readback_buf); t.readback_size = 0u64
@@ -148,7 +144,6 @@ pub fn gpu_targets_release(mut t: GpuTargets) needs { WgpuFfi } {
     t.rough_view = gt_rel(t.rough_view); t.rough_tex = gt_rel(t.rough_tex)
     t.hzb_view = gt_rel(t.hzb_view); t.hzb_tex = gt_rel(t.hzb_tex)
     t.hzb_mip_view = gt_rel(t.hzb_mip_view); t.hzb_mip_tex = gt_rel(t.hzb_mip_tex)
-    t.hdr_post_view = gt_rel(t.hdr_post_view); t.hdr_post_tex = gt_rel(t.hdr_post_tex)
     t.fmt_scene_color = 0u32; t.fmt_gbuf_a = 0u32; t.fmt_gbuf_b = 0u32; t.fmt_gbuf_c = 0u32
     t.fmt_gbuf_d = 0u32; t.fmt_gbuf_e = 0u32; t.fmt_scene_depth = 0u32
     t.fmt_hzb = 0u32; t.fmt_hdr_post = 0u32; t.fmt_output_color = 0u32
@@ -181,7 +176,7 @@ pub fn gpu_targets_alloc(mut t: GpuTargets, w: u32, h: u32) -> i32 needs { WgpuF
     t.fmt_gbuf_c = if at != 0u64 { WGPU_FMT_RGBA8_UNORM } else { 0u32 }
     let (mt, mv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);  t.gbuf_msk_tex = mt; t.gbuf_msk_view = mv
     t.fmt_gbuf_b = if mt != 0u64 { WGPU_FMT_RGBA8_UNORM } else { 0u32 }
-    let (drt, drv) = gt_mk_rt(w, h, WGPU_FMT_RGBA16_FLOAT, rtb | WGPU_TEX_COPY_SRC); t.gbuf_dir_tex = drt; t.gbuf_dir_view = drv
+    let (drt, drv) = gt_mk_rt(w, h, WGPU_FMT_RGBA16_FLOAT, rtb | WGPU_TEX_COPY_SRC | WGPU_TEX_COPY_DST); t.gbuf_dir_tex = drt; t.gbuf_dir_view = drv
     t.fmt_scene_color = if drt != 0u64 { WGPU_FMT_RGBA16_FLOAT } else { 0u32 }
     let (gdt, gdv) = gt_mk_rt(w, h, WGPU_FMT_R32_FLOAT, rtb);  t.gbuf_depth_tex = gdt; t.gbuf_depth_view = gdv
     let (get, gev) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb); t.gbuf_e_tex = get; t.gbuf_e_view = gev
@@ -204,10 +199,9 @@ pub fn gpu_targets_alloc(mut t: GpuTargets, w: u32, h: u32) -> i32 needs { WgpuF
     let (rt, rv) = gt_mk_rt(w, h, WGPU_FMT_RGBA8_UNORM, rtb);    t.rough_tex = rt; t.rough_view = rv
     t.fmt_gbuf_d = if rt != 0u64 { WGPU_FMT_RGBA8_UNORM } else { 0u32 }
     let (zt, zv) = gt_mk_rt(w, h, WGPU_FMT_R16_FLOAT, rtb);      t.hzb_tex = zt; t.hzb_view = zv
-    let (zmt, zmv) = gt_mk_rt(hw, hh, WGPU_FMT_R16_FLOAT, rtb);  t.hzb_mip_tex = zmt; t.hzb_mip_view = zmv
-    t.fmt_hzb = if zmt != 0u64 { WGPU_FMT_R16_FLOAT } else { 0u32 }
-    let (hpt, hpv) = gt_mk_rt(hw, hh, WGPU_FMT_RG11B10_UFLOAT, rtb); t.hdr_post_tex = hpt; t.hdr_post_view = hpv
-    t.fmt_hdr_post = if hpt != 0u64 { WGPU_FMT_RG11B10_UFLOAT } else { 0u32 }
+    let (hmt, hmv) = gt_mk_rt(hw, hh, WGPU_FMT_R16_FLOAT, rtb);  t.hzb_mip_tex = hmt; t.hzb_mip_view = hmv
+    t.fmt_hzb = if hmt != 0u64 { WGPU_FMT_R16_FLOAT } else { 0u32 }
+    t.fmt_hdr_post = 0u32
     let bpr = ((w * 4u32) + 255u32) & 0xFFFFFF00u32
     t.readback_size = bpr.to_u64() * h.to_u64()
     t.readback_buf = WgpuFfi.create_buffer(t.readback_size, WGPU_BUF_COPY_DST | WGPU_BUF_MAP_READ)
@@ -276,13 +270,10 @@ pub fn gpu_targets_rebuild_downsample_bgs(
     t.downsample_bg0 = out[0u64]; t.downsample_bg1 = out[1u64]; t.downsample_bg2 = out[2u64]; t.downsample_bg3 = out[3u64]
 }
 
-/// Compiles the 21 cooked deferred/post-process shader modules from `GlobalShaderCache-PCD3D_SM5.bin`.
-/// `[0..10]` are the core deferred/post PS shaders; `[11..20]` are the extended UE4 pipeline shaders
-/// (`hzb_build`, `gpu_particles`, `distance_field_shadows`, `tiled_deferred_light`, `subsurface_scattering`,
-/// `translucent_distortion`, `light_shafts`, `bokeh_dof`, `motion_blur`, `taa`).
+/// Compiles the 12 active cooked deferred/post-process shader modules from `GlobalShaderCache-PCD3D_SM5.bin`.
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin
 pub fn gpu_compile_post_ps_shaders() -> Vec<u64> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
-    let out = Vec.filled(21u64, 0u64)
+    let out = Vec.filled(12u64, 0u64)
     let .Some(root) = dxbc_find_ark_root() else { return out }
     let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
     let names: Vec<str> = [
@@ -298,25 +289,14 @@ pub fn gpu_compile_post_ps_shaders() -> Vec<u64> needs { std.sys.Env, std.sys.Fs
         "FPostProcessAmbientOcclusionPS1000",
         "FPostProcessBasePassAOPS",
         "THZBBuildPS<0>",
-        "FParticleInjectionPS",
-        "TDistanceFieldShadowingUpsamplePSFF",
-        "FClearTilesCS",
-        "FPostProcessSubsurfaceSetupPS0",
-        "FDistortionApplyScreenPS",
-        "TDownsampleLightShaftsPixelShaderLightType_Spotfalse",
-        "FPostProcessBokehDOFRecombinePS1",
-        "FPostProcessMotionBlurSetupPS",
-        "FPostProcessAntiAliasingPS4",
     ]
     let entries: Vec<str> = [
         "fs_shproj_dxbc", "fs_lit_dxbc", "fs_sky_dxbc", "fs_atmo_dxbc",
         "fs_tm_dxbc", "fs_fxaa_dxbc", "fs_bloom_setup_dxbc", "fs_downsample_dxbc",
         "fs_ssao_setup_dxbc", "fs_ssao_dxbc", "fs_basepass_ao_dxbc",
-        "fs_hzb_build_dxbc", "fs_gpu_particles_dxbc", "fs_dfs_upsample_dxbc", "cs_clear_tiles_dxbc",
-        "fs_sss_setup_dxbc", "fs_distortion_dxbc", "fs_light_shafts_dxbc",
-        "fs_bokeh_dof_dxbc", "fs_motion_blur_dxbc", "fs_taa_dxbc",
+        "fs_hzb_build_dxbc",
     ]
-    for i in 0u64..21u64 {
+    for i in 0u64..12u64 {
         let dx_opt = dxbc_find_in_global_cache(gsc, names[i])
         let dx_use = if i == 0u64 && dx_opt.is_none() { dxbc_find_in_global_cache(gsc, "FShadowProjectionPS1false") } else { move dx_opt }
         if dx_use is .Some(dx) {
@@ -325,7 +305,7 @@ pub fn gpu_compile_post_ps_shaders() -> Vec<u64> needs { std.sys.Env, std.sys.Fs
                 samp_group: 0u32, samp_binding_base: 16u32, entry_name: entries[i].clone(),
                 use_explicit_bindings: false, preserve_cb_layout: true,
             }
-            if dxbc_to_wgsl(dx.view_of(), bm) is .Some((wgsl, _info)) {
+            if dxbc_to_wgsl_cached(dx.view_of(), bm) is .Some(wgsl) {
                 out[i] = wgpu_create_shader_str(wgsl)
             }
         }

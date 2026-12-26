@@ -105,6 +105,7 @@ test "phase4 binary wire codec round-trips all Value variants bit-for-bit" {
 
 // --- Test 2: Live cdylib compile + dlopen/LoadLibrary + Vm.call_function_aot on SumToN ---
 
+@tag("native-build")
 test "phase4 live cdylib dlopen and Vm call_function_aot pure native parity plus warm cache hit" {
     provide { std.sys.Host, BpAotBridge } {
         let tmp = std.r#test.TempDir.with_prefix("p4p")?
@@ -402,6 +403,7 @@ priv fn build_world_mutating_host() -> (ArkNativeHost, ObjectId, ObjectId) {
     (move host, boss, listener)
 }
 
+@tag("native-build")
 test "phase4 live HostBridged cdylib mutates live ArkNativeHost with 100pct world-state parity" {
     provide { std.sys.Host, BpAotBridge } {
         let tmp = std.r#test.TempDir.with_prefix("p4h")?

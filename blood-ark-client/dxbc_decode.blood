@@ -131,10 +131,19 @@ pub const DXBC_OP_RCP: u32 = 129u32
 pub const DXBC_OP_BFI: u32 = 140u32
 pub const DXBC_OP_DCL_THREAD_GROUP: u32 = 155u32
 pub const DXBC_OP_DCL_UAV_TYPED: u32 = 156u32
+pub const DXBC_OP_DCL_TGSM_RAW: u32 = 159u32
 pub const DXBC_OP_DCL_TGSM_STRUCTURED: u32 = 160u32
 pub const DXBC_OP_STORE_UAV_TYPED: u32 = 164u32
+pub const DXBC_OP_LD_RAW: u32 = 165u32
+pub const DXBC_OP_STORE_RAW: u32 = 166u32
 pub const DXBC_OP_LD_STRUCTURED: u32 = 167u32
 pub const DXBC_OP_STORE_STRUCTURED: u32 = 168u32
+pub const DXBC_OP_ATOMIC_IADD: u32 = 171u32
+pub const DXBC_OP_ATOMIC_UMAX: u32 = 176u32
+pub const DXBC_OP_ATOMIC_UMIN: u32 = 177u32
+pub const DXBC_OP_IMM_ATOMIC_IADD: u32 = 180u32
+pub const DXBC_OP_IMM_ATOMIC_UMAX: u32 = 185u32
+pub const DXBC_OP_IMM_ATOMIC_UMIN: u32 = 186u32
 pub const DXBC_OP_SYNC: u32 = 190u32
 
 pub struct DxbcBindMap {
@@ -296,6 +305,7 @@ pub struct DxbcCsState {
     pub uav_mask: u32
     pub tgsm_stride: Vec<u32>
     pub tgsm_count: Vec<u32>
+    pub tgsm_is_raw: Vec<bool>
 }
 
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
@@ -307,6 +317,7 @@ pub fn DxbcCsState.empty() -> DxbcCsState {
         uav_mask: 0u32,
         tgsm_stride: Vec.filled(8u64, 0u32),
         tgsm_count: Vec.filled(8u64, 0u32),
+        tgsm_is_raw: Vec.filled(8u64, false),
     }
 }
 
@@ -606,6 +617,17 @@ pub fn dxbc_cs_prescan_decl(mut cs: DxbcCsState, words: [u32], pos: u64, ilen: u
         if dxbc_decode_operand(words, pos, ilen, mut at) is .Some(d) {
             if d.n_idx >= 1u32 && d.idx0.imm < 16u32 {
                 cs.uav_mask = cs.uav_mask | (1u32 << d.idx0.imm)
+            }
+        }
+    } else if op == DXBC_OP_DCL_TGSM_RAW && ilen >= 4u64 {
+        let at = 1u64
+        if dxbc_decode_operand(words, pos, ilen, mut at) is .Some(d) {
+            if d.n_idx >= 1u32 && d.idx0.imm < 8u32 && at < ilen {
+                let slot = d.idx0.imm.to_u64()
+                let byte_cnt = words[pos + at]
+                cs.tgsm_stride[slot] = 4u32
+                cs.tgsm_count[slot] = if byte_cnt >= 4u32 { byte_cnt / 4u32 } else { 1u32 }
+                cs.tgsm_is_raw[slot] = true
             }
         }
     } else if op == DXBC_OP_DCL_TGSM_STRUCTURED && ilen >= 5u64 {

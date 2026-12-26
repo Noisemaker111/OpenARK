@@ -1,0 +1,74 @@
+/// Reading a list's length or one of its entries where the list is, instead of copying all of it first.
+/// A script that searches a list of hundreds for each of a hundred things does this tens of thousands of times.
+namespace blood_ark_bpvm
+
+/// Where a list argument lives, when finding out runs nothing: a local, a member, or a member of an
+/// object one of those holds.
+/// @derived UE4.5 UKismetArrayLibrary execArray_Get, execArray_Length: Stack.StepCompiledIn<UArrayProperty>, MostRecentPropertyAddress
+priv fn list_place(host: ArkNativeHost, frames: Vec<Frame>, depth: u64, func: CompiledFunction, node: ExprNode) -> Option<LValue> fails { VmError } {
+    if node.token == OP_LOCAL_VARIABLE && node.fast_i32 >= 0i32 { return .Some(.Local { frame_depth: depth, slot: node.fast_i32.to_u64() }) }
+    if node.token == OP_INSTANCE_VARIABLE { return .Some(.Instance { object: frames[depth].object, prop: extra_sym(func, node, 0, "EX_InstanceVariable")?.name }) }
+    if node.token != OP_CONTEXT || node.child0 < 0i32 || node.child1 < 0i32 { return .None }
+    let (holder, member) = (func.nodes[node.child0.to_u64()], func.nodes[node.child1.to_u64()])
+    if holder.token == OP_CONTEXT || member.token != OP_INSTANCE_VARIABLE { return .None }
+    let .Some(at) = list_place(host, frames, depth, func, holder)? else { return .None }
+    let .Some(object) = read_lvalue(frames, host, at)?.as_object() else { return .None }
+    .Some(.Instance { object, prop: extra_sym(func, member, 0, "EX_InstanceVariable")?.name })
+}
+
+/// The length of the list `val` holds, or its entry at `index`; nothing when there is no such entry.
+priv fn pick(val: Value, index: Option<i32>) -> Option<Value> {
+    let .Array(items) = val else { return .None }
+    let .Some(i) = index else { return .Some(.Int(items.len().to_i32())) }
+    if i < 0i32 || i.to_u64() >= items.len() { return .None }
+    .Some(items[i.to_u64()].clone())
+}
+
+/// A list only its class's defaults hold is not found here.
+priv fn read_list(host: ArkNativeHost, frames: Vec<Frame>, at: LValue, index: Option<i32>) -> Option<Value> {
+    match at {
+        .Local { frame_depth, slot } => pick(frames[frame_depth].slots[slot], index)
+        .Instance { object, prop } => {
+            let .Some(inst) = host.memory.objects.get_view(object.id) else { return .None }
+            for i in 0..inst.properties.len() {
+                if eq_ignore_ascii_case(inst.properties[i].name, prop) { return pick(inst.properties[i].val, index) }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// `Array_Length`, `Array_LastIndex` and `Array_Get` on a list that can be read in place. Nothing for any
+/// other call, which then goes the usual way.
+/// @derived UE4.5 UKismetArrayLibrary::GenericArray_Get, GenericArray_Length, GenericArray_LastIndex
+fn read_list_in_place(
+    vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut steps: u64, depth: u64, func: CompiledFunction,
+    class_hint: Option<str>, callee: str, list_start: u32, list_len: u32,
+) -> Option<Value> fails { VmError } {
+    let ours = match class_hint { .Some(c) => eq_ignore_ascii_case(c, "KismetArrayLibrary"), .None => false }
+    if !ours || list_len == 0u32 { return .None }
+    let first = list_start.to_u64()
+    let counts = eq_ignore_ascii_case(callee, "Array_Length")
+    let last = eq_ignore_ascii_case(callee, "Array_LastIndex")
+    if !counts && !last && !eq_ignore_ascii_case(callee, "Array_Get") { return .None }
+    let .Some(at) = list_place(host, frames, depth, func, func.nodes[func.child_ids[first].to_u64()])? else { return .None }
+    if counts { return read_list(host, frames, at, .None) }
+    if last {
+        let .Some(count) = read_list(host, frames, at, .None) else { return .None }
+        return .Some(.Int(count.as_i32() - 1i32))
+    }
+    // The list, its property, the index, then where the entry goes.
+    if list_len < 4u32 || func.nodes[func.child_ids[first + 1u64].to_u64()].token != OP_OBJECT_CONST { return .None }
+    let index_id = func.child_ids[first + 2u64]
+    let index = func.nodes[index_id.to_u64()].token
+    if index != OP_LOCAL_VARIABLE && index != OP_INSTANCE_VARIABLE && index != OP_INT_CONST && index != OP_INT_ZERO && index != OP_INT_ONE { return .None }
+    let into = func.nodes[func.child_ids[first + 3u64].to_u64()]
+    if into.token != OP_LOCAL_VARIABLE && into.token != OP_INSTANCE_VARIABLE { return .None }
+    let .Some(to) = list_place(host, frames, depth, func, into)? else { return .None }
+    let caller = frames[depth].object
+    let i = eval_node(vm, mut host, mut frames, mut steps, depth, caller, func, index_id)?.as_i32()
+    let .Some(entry) = read_list(host, frames, at, .Some(i)) else { return .None }
+    write_lvalue(mut frames, mut host, to, entry.clone())?
+    .Some(entry)
+}

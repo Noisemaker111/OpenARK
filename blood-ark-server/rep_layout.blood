@@ -62,6 +62,12 @@ fn RepLayout.starts_as(mut l: RepLayout, move val: RepPropValue) {
     l.defaults[l.defaults.len() - 1u64] = move val
 }
 
+/// The same for a property named after the layout is built, such as one a Blueprint sets.
+/// @derived ShooterGameServer.pdb FRepLayout::InitRepState class default object as the first shadow
+fn RepLayout.named_starts_as(mut l: RepLayout, name: str, move val: RepPropValue) {
+    if l.property_index(name) is .Some(i) { l.defaults[i] = move val }
+}
+
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
 pub fn RepLayout.property_index(l: RepLayout, name: str) -> Option<u64> {
     for i in 0..l.properties.len() {

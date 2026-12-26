@@ -71,7 +71,7 @@ impl Books {
         let shared = cfg.rules.share_across_cluster.then(|| command_line_value("ClusterDirOverride")).flatten();
         let root = shared.map_or_else(|| dir.join(VAULT_DIR), |cluster| Path::new(&cluster).join(VAULT_DIR));
         let saved = std::env::current_exe().ok().and_then(|exe| exe.ancestors().nth(3).map(|g| g.join("Saved")));
-        let folder = command_line_value("AltSaveDirectoryName").unwrap_or_else(|| "SavedArks".into());
+        let folder = save_folder(&String::from_utf8_lossy(&std::fs::read("/proc/self/cmdline").unwrap_or_default()));
         let save_file = saved.unwrap_or_default().join(folder).join(format!("{}.ark", reflect::obj_name(world)));
         if !save_file.is_file() {
             eprintln!("spellbook: no world file at {} yet; books settle after a restart", save_file.display());
@@ -105,6 +105,18 @@ fn command_line_value(name: &str) -> Option<String> {
         let (key, value) = part.trim_start_matches('-').split_once('=')?;
         (key.eq_ignore_ascii_case(name) && !value.trim().is_empty()).then(|| value.trim().trim_matches('"').to_string())
     })
+}
+
+/// The folder under `Saved/` this process writes its world to. Only the `?AltSaveDirectoryName=` map URL option moves
+/// saves (testmaps). The cluster maps pass the dash switch, which moves their ini files alone: they save in `SavedArks`.
+fn save_folder(cmdline: &str) -> String {
+    cmdline
+        .split('\0')
+        .filter(|arg| !arg.starts_with('-'))
+        .flat_map(|arg| arg.split('?'))
+        .filter_map(|part| part.split_once('='))
+        .find(|(key, value)| key.eq_ignore_ascii_case("AltSaveDirectoryName") && !value.trim().is_empty())
+        .map_or_else(|| "SavedArks".into(), |(_, value)| value.trim().trim_matches('"').to_string())
 }
 
 /// This process, as distinct from an earlier or later run of the same map.
@@ -1168,4 +1180,15 @@ pub fn client_command(_dir: &Path, gm: usize, p: Player, capable: &HashSet<Playe
         };
         players::send(p, &encode_result(ok, &text));
     });
+}
+
+#[cfg(test)]
+mod save_folder_tests {
+    #[test]
+    fn only_the_url_option_moves_the_world_save() {
+        let cluster = "./ShooterGameServer\0Ragnarok?listen\0-server\0-AltSaveDirectoryName=Ragnarok\0";
+        assert_eq!(super::save_folder(cluster), "SavedArks");
+        let testmap = "./ShooterGameServer\0TheIsland?listen?AltSaveDirectoryName=TestMap_x\0-AltSaveDirectoryName=TestMap_x\0";
+        assert_eq!(super::save_folder(testmap), "TestMap_x");
+    }
 }

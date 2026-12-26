@@ -74,4 +74,8 @@ against the world it loaded.
 ## Still needed before pushing live to the 6 maps
 
 - **Live focused-window / `rig-2` screenshot pass:** `rig-1` was leased by another active session (`t3/38bc663a`) holding the RTX 3070 `gpu-broker` FIFO during this run, so the live `ShooterGame.exe` capture pass for the upright rune yaw, clickable F7 + live dino icon medallion, LMB/RMB/wheel, and `dino_motion` bones/audio/emitters was not executed yet (`exe_dir()/spellbook-test.cmd` is now wired for instant hidden-desktop replay once the GPU broker is free).
-- **Live server rollout (only on Jon's go):** Push the freshly built `liblivemods.so` (which includes `spellbook`), stage `999000095.mod` + `999000095/` on the server (currently `/srv/ark/server/ShooterGame/Content/Mods/999000095.mod` is absent on VPS; only the directory exists), enable `spell-book.json` (`enabled: true` — stays `false` on trunk), and add `999000095` to `ActiveMods`/`GameModIds`.
+- **Live server rollout (approved by Jon, not finished).** All 6 maps run a `liblivemods.so` with Dino Books, and
+  client payload v0.1.23 (which stages `999000095`) is published. Before `999000095` goes into the cluster mod list,
+  the server needs the panel and `liblivemods.so` that keep `999000095` out of ARK's mod installer (which otherwise
+  deletes `999000095.mod`) and read the world save from `SavedArks`. Then prove one handover keeps the `.mod`.
+  A player without that client, including anyone on plain stock ARK, cannot join a map that lists the mod.

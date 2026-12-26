@@ -1,0 +1,100 @@
+/// Whether each survivor is indoors, and the warmth and shade the place they stand in gives them.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::AShooterCharacter (0x00b04583) IndoorCheckInterval; AShooterCharacter::Tick (0x00b3d0f9) adds up to as much again at random
+const INDOOR_CHECK_SECONDS: f32 = 1.2f32
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetCharacterAdditionalHypothermiaInsulationValue (0x00b7a7c0) NextUpdateHypoThermalInsulationTime = now + 3 + rand * 2
+const PLACE_CHECK_SECONDS: f32 = 3.0f32
+const PLACE_CHECK_SPREAD: f32 = 2.0f32
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetCharacterAdditionalHypothermiaInsulationValue distance from UpdateHypoThermalInsulationPosition that forces a new look
+const PLACE_CHECK_CM: f32 = 900.0f32
+
+/// One of the two insulations a place gives, kept until its next look.
+/// @derived ShooterGameServer.pdb AShooterCharacter LastAdditionalHypoThermalInsulation, NextUpdateHypoThermalInsulationTime, UpdateHypoThermalInsulationPosition
+@derive(Copy)
+pub struct PlaceInsulation {
+    pub value: f32,
+    pub left: f32,
+    pub at: Vec3,
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter bIsIndoors, IndoorCheckInterval, LastIndoorCheckTime
+@derive(Copy)
+pub struct SurvivorShelter {
+    pub indoors: bool,
+    pub check_left: f32,
+    pub cold: PlaceInsulation,
+    pub heat: PlaceInsulation,
+}
+
+/// What a cooked survivor gains indoors, each survivor's shelter by actor, and the draws between looks.
+/// @derived ShooterGame/Content PlayerPawnTest IndoorsHypothermiaInsulation, IndoorsHyperthermiaInsulation
+pub struct ShelterState {
+    pub indoors_cold: f32,
+    pub indoors_heat: f32,
+    pub by_actor: Map<u64, SurvivorShelter>,
+    pub draws: u64,
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::AShooterCharacter
+pub fn ShelterState.empty() -> ShelterState {
+    ShelterState { indoors_cold: 0.0f32, indoors_heat: 0.0f32, by_actor: Map.new<u64, SurvivorShelter>(), draws: 0u64 }
+}
+
+/// @derived ShooterGame/Content PlayerPawnTest IndoorsHypothermiaInsulation, IndoorsHyperthermiaInsulation
+fn ArkServer.load_shelter(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    let pawn = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male"
+    let cold = read_cooked_class_f32(roots, pawn, "IndoorsHypothermiaInsulation")
+    let heat = read_cooked_class_f32(roots, pawn, "IndoorsHyperthermiaInsulation")
+    if cold.is_none() || heat.is_none() {
+        srv.not_1to1("survivor-shelter", "the cooked survivor's indoor insulation was not read: being indoors gives none")
+    }
+    srv.environment.shelter.indoors_cold = cold ?? 0.0f32
+    srv.environment.shelter.indoors_heat = heat ?? 0.0f32
+    srv.environment.shelter.draws = srv.world_events.rng_state
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::Tick rand() / RAND_MAX
+priv fn ArkServer.shelter_draw(mut srv: ArkServer) -> f32 {
+    let next = we_next_rand(mut srv.environment.shelter.draws)
+    ((next >> 40u64) & 0xFFFFu64).to_f32() / 65535.0f32
+}
+
+/// Looks again at the place each survivor stands in, when their time is up or they have moved on:
+/// first what it gives them, then whether it is indoors, as the stock tick does.
+/// @derived ShooterGameServer.pdb AShooterCharacter::Tick (0x00b36420), AShooterCharacter::GetCharacterAdditionalHypothermiaInsulationValue (0x00b7a7c0), AShooterCharacter::GetCharacterAdditionalHyperthermiaInsulationValue (0x00b82540)
+pub fn ArkServer.step_shelter(mut srv: ArkServer, dt: f32) {
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
+        let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        let unseen = PlaceInsulation { value: 0.0f32, left: 0.0f32, at }
+        let now = srv.environment.shelter.by_actor.get(ai) ?? SurvivorShelter { indoors: false, check_left: 0.0f32, cold: unseen, heat: unseen }
+        now.check_left -= dt
+        now.cold.left -= dt
+        now.heat.left -= dt
+        let look_cold = now.cold.left <= 0.0f32 || now.cold.at.sub(at).len_sq() >= PLACE_CHECK_CM * PLACE_CHECK_CM
+        let look_heat = now.heat.left <= 0.0f32 || now.heat.at.sub(at).len_sq() >= PLACE_CHECK_CM * PLACE_CHECK_CM
+        if look_cold || look_heat {
+            let (cold, heat) = srv.structure_insulation(at)
+            if now.indoors {
+                cold += srv.environment.shelter.indoors_cold
+                heat += srv.environment.shelter.indoors_heat
+            }
+            if look_cold { now.cold = PlaceInsulation { value: cold, left: PLACE_CHECK_SECONDS + srv.shelter_draw() * PLACE_CHECK_SPREAD, at } }
+            if look_heat { now.heat = PlaceInsulation { value: heat, left: PLACE_CHECK_SECONDS + srv.shelter_draw() * PLACE_CHECK_SPREAD, at } }
+        }
+        if now.check_left <= 0.0f32 {
+            now.indoors = srv.is_indoors_at(at)
+            now.check_left = INDOOR_CHECK_SECONDS + srv.shelter_draw() * INDOOR_CHECK_SECONDS
+        }
+        let _ = srv.environment.shelter.by_actor.insert(ai, now)
+    }
+}
+
+/// What the place `ai` stands in gave at its last look. A survivor nobody has looked at has none.
+/// @derived ShooterGameServer.pdb AShooterCharacter LastAdditionalHypoThermalInsulation, LastAdditionalHyperThermalInsulation
+fn ArkServer.place_insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
+    let now = srv.environment.shelter.by_actor.get(ai) catch { std.NotFound { .. } => return (0.0f32, 0.0f32) }
+    (now.cold.value, now.heat.value)
+}

@@ -98,6 +98,7 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         srv.poll_udp(qfd, gfd, polls)
         srv.step_power_grid(0.1f32)
         assert srv.structures.structures[ac].processor.active
+        srv.step_shelter(5.0f32)
         let (_, cooled) = srv.insulation(ai)
         // Cooked 120 hyperthermal insulation at no distance, times 1.125, over the fortitude.
         assert std.f32.abs(cooled - heat - 135.0f32) < 1.0f32

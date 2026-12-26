@@ -1,0 +1,24 @@
+/// What a place gives a survivor who goes and stands in it, for tests that have built one.
+namespace blood_ark_server
+
+/// Cold and heat insulation survivor `ai` gains a few seconds after stepping to `to`. Puts them back after.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RefreshTemperature (0x0056e190)
+fn shelter_gain(mut srv: ArkServer, ai: u64, to: Vec3) -> (f32, f32) {
+    let stood = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    srv.step_shelter(5.0f32)
+    let (cold, heat) = srv.insulation(ai)
+    let gain = (0.0f32, 0.0f32)
+    for at in [to, stood] {
+        srv.actors.px[ai] = at.x
+        srv.actors.py[ai] = at.y
+        srv.actors.pz[ai] = at.z
+        // One look finds the roof, the next one counts it.
+        srv.step_shelter(5.0f32)
+        srv.step_shelter(5.0f32)
+        if at.x == to.x {
+            let (cold_in, heat_in) = srv.insulation(ai)
+            gain = (cold_in - cold, heat_in - heat)
+        }
+    }
+    gain
+}

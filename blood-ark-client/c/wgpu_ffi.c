@@ -42,7 +42,7 @@ enum {
     WF_H_RBENC = 15, WF_H_RBUNDLE = 16
 };
 
-#define WF_MAX_HANDLES 16384u
+#define WF_MAX_HANDLES 65536u
 static void *g_wf_ptr[WF_MAX_HANDLES];
 static uint8_t g_wf_kind[WF_MAX_HANDLES];
 static uint32_t g_wf_next = 1u, g_wf_has_bc = 0u;

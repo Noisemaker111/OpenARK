@@ -1,0 +1,305 @@
+/// The skins, hats and emotes a survivor is given for what their Steam account owns or has achieved.
+/// The client says which when it gets its pawn; what each is worth is `CoreAppIDItems` in the game data.
+namespace blood_ark_server
+
+/// `AppID` bit of the Genesis season pass.
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryGiveGenesisSeasonPassItems (0x00b5f8f0) AppID & 0x200
+const GENESIS_SEASON_PASS: i32 = 0x200i32
+
+/// `gave_items` bits: this pawn has had the ordinary gifts, and the season pass's.
+/// @derived ShooterGameServer.pdb APrimalCharacter::bGaveInitialItems, AShooterCharacter::bReceivedGenesisSeasonPassItems (+0x1270 bit 17)
+pub const GAVE_INITIAL: u8 = 1u8
+/// @derived ShooterGameServer.pdb AShooterCharacter::bReceivedGenesisSeasonPassItems (+0x1270 bit 17)
+pub const GAVE_SEASON_PASS: u8 = 2u8
+
+/// One `FAppIDItem`.
+/// @derived ShooterGameServer.pdb FAppIDItem AchievementID, AchievementIDs, GiveItemIfEmoteNameUnlocked, AppID, bForceNewDefaultCosmetic, PlayerIDStrings, ItemClass, ItemClasses
+@derive(Eq, Show)
+pub struct AppGift {
+    pub achievement: str
+    pub achievements: Vec<str>
+    pub if_emote: str
+    pub app_id: i32
+    /// Also given to a survivor who has had their gifts, once for each profile.
+    pub forced: bool
+    pub players: Vec<str>
+    /// Packages of `ItemClass`, and of `ItemClasses`.
+    pub item: str
+    pub items: Vec<str>
+}
+
+pub struct JoinGifts {
+    pub gifts: Vec<AppGift>
+    pub season_pass: Vec<str>
+    /// The achievements that count.
+    pub achievements: Vec<str>
+    /// Per account, the achievements its client has named.
+    pub achieved: Map<u64, Vec<str>>
+    /// Per item package, the emote or hair style it unlocks; empty for an item to carry.
+    pub unlocks: Map<str, str>
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGameData::CoreAppIDItems, empty until cooked content is read
+pub fn JoinGifts.new() -> JoinGifts {
+    JoinGifts {
+        gifts: Vec.new<AppGift>(), season_pass: Vec.new<str>(), achievements: Vec.new<str>(),
+        achieved: Map.new<u64, Vec<str>>(), unlocks: Map.new<str, str>(),
+    }
+}
+
+/// Every item of it, or its one item. A player named in the game data gets only the one.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::GiveInitialItems (0x00874130) ItemClasses, ItemClass
+priv fn AppGift.packages(gift: AppGift) -> Vec<str> {
+    if !gift.items.is_empty() && gift.players.is_empty() { return gift.items.clone() }
+    let one = Vec.new<str>()
+    one.push(gift.item.clone())
+    one
+}
+
+/// @derived UE4.5 UStrProperty::SerializeItem
+priv fn cooked_strings(v: blood_ark_core.PropertyValue) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Array { items } = v else { return out }
+    for i in 0..items.len() { if items[i] is .Str { v: text } { out.push(text.to_string_lossy()) } }
+    out
+}
+
+/// @derived UE4.5 UClassProperty import reference
+priv fn cooked_packages(pkg: blood_ark_core.UassetPackage, v: blood_ark_core.PropertyValue) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Array { items } = v else { return out }
+    for i in 0..items.len() {
+        if items[i] is .Object { index } {
+            let path = import_package_path(pkg, index)
+            if !path.is_empty() { out.push(path) }
+        }
+    }
+    out
+}
+
+/// @derived cooked COREMEDIA_PrimalGameData_BP CoreAppIDItems, GenesisSeasonPassItems, AchievementIDs
+pub fn JoinGifts.load_cooked(mut book: JoinGifts, roots: ArkMapRoots) needs { std.sys.Fs } {
+    book.gifts = Vec.new<AppGift>()
+    let links = Vec.new<ChainLink>()
+    push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP", mut links)
+    if chain_value(links, "GenesisSeasonPassItems", 0i32) is .Some((c, v)) { book.season_pass = cooked_packages(links[c].pkg, v) }
+    if chain_value(links, "AchievementIDs", 0i32) is .Some((_, v)) { book.achievements = cooked_strings(v) }
+    let .Some((c, v)) = chain_value(links, "CoreAppIDItems", 0i32) else { return }
+    let .Array { items } = v else { return }
+    for i in 0..items.len() {
+        let .Struct { props } = items[i] else { continue }
+        let gift = AppGift { achievement: "", achievements: Vec.new<str>(), if_emote: "", app_id: 0i32, forced: false, players: Vec.new<str>(), item: "", items: Vec.new<str>() }
+        for k in 0..props.props.len() {
+            let p = props.props[k]
+            let name = links[c].pkg.name(p.name)
+            if name == "AchievementID" { if p.value is .Str { v: text } { gift.achievement = text.to_string_lossy() } }
+            else if name == "AchievementIDs" { gift.achievements = cooked_strings(p.value) }
+            else if name == "GiveItemIfEmoteNameUnlocked" { if p.value is .Name { v: at } { gift.if_emote = links[c].pkg.name(at) } }
+            else if name == "AppID" { gift.app_id = cooked_i32(p.value.clone()) ?? 0i32 }
+            else if name == "bForceNewDefaultCosmetic" { if p.tag is .Bool { value } { gift.forced = value != 0u8 } }
+            else if name == "PlayerIDStrings" { gift.players = cooked_strings(p.value) }
+            else if name == "ItemClass" { if p.value is .Object { index } { gift.item = import_package_path(links[c].pkg, index) } }
+            else if name == "ItemClasses" { gift.items = cooked_packages(links[c].pkg, p.value) }
+        }
+        if gift.if_emote == "None" { gift.if_emote = "" }
+        book.gifts.push(move gift)
+    }
+}
+
+/// What the item in `package` unlocks instead of being carried, or empty.
+/// @derived ShooterGameServer.pdb UPrimalItem::UseUnlocksEmoteName (0x958)
+priv fn ArkServer.unlocked_by(mut srv: ArkServer, move package: str) -> str needs { std.sys.Fs } {
+    if srv.join_gifts.unlocks.lookup(package.clone()) is .Some(known) { return known }
+    let links = Vec.new<ChainLink>()
+    push_class_chain(srv.dino_registry.roots, package.clone(), mut links)
+    let name = ""
+    if chain_value(links, "UseUnlocksEmoteName", 0i32) is .Some((c, v)) && v is .Name { v: at } { name = links[c].pkg.name(at) }
+    if name == "None" { name = "" }
+    srv.join_gifts.unlocks.insert(package, name.clone())
+    name
+}
+
+/// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStatsStruct::EmoteUnlocks
+priv fn ArkServer.emotes_of(srv: ArkServer, pi: u64) -> Vec<str> {
+    let out = Vec.new<str>()
+    if srv.layout_ps.get_by_name(srv.peers[pi].ps_channel.rep_state.values, "MyPlayerDataStruct_1") is .Some(.Array { items }) {
+        for i in 0..items.len() { if items[i] is .Name { v: .Dynamic { text, .. } } { out.push(text.clone()) } }
+    }
+    out
+}
+
+/// Tells the player which emotes and hair styles they have.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::GiveInitialItems (0x00874130) MyPlayerDataStruct = MyData, ForceNetUpdate
+priv fn ArkServer.send_emotes(mut srv: ArkServer, pi: u64, emotes: Vec<str>) {
+    let arr = Vec.with_capacity<RepPropValue>(emotes.len())
+    for i in 0..emotes.len() { arr.push(.Name { v: .Dynamic { text: emotes[i].clone(), number: 0i32 } }) }
+    let vals = srv.peers[pi].ps_channel.rep_state.values.clone()
+    let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct_1", .Array { items: move arr })
+    let spawn = ActorSpawnHeader.dynamic(srv.peers[pi].ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+    let flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
+    if (try {
+        srv.peers[pi].ps_channel.replicate_properties(
+            spawn, Vec.new<NetworkGuid>(), srv.layout_ps, vals, flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { detail } => { srv.not_1to1("emotes-not-sent", detail); .None } }) is .Some((b, ex)) {
+        let _ = srv.queue_peer_bunch(pi, move b, ex)
+    }
+}
+
+/// @derived ShooterGameServer.pdb FPrimalPlayerDataStruct::MyPersistentCharacterStats
+priv fn ArkProfile.gift_stats(p: ArkProfile) -> Option<StrProps> {
+    let .Some(md) = p.my_data() else { return .None }
+    let .Some(st) = md.find_cloned("MyPersistentCharacterStats") else { return .None }
+    let read = st.as_struct_props() catch { SaveError { .. } => return .None }
+    .Some(read)
+}
+
+/// The forced gifts this survivor has had, as class paths.
+/// @derived ShooterGameServer.pdb FPrimalPersistentCharacterStatsStruct::ForcedUnlockDefaultCosmetics (0x2b8)
+fn ArkProfile.forced_cosmetics(p: ArkProfile) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Some(st) = p.gift_stats() else { return out }
+    let .Some(prop) = st.find_cloned("ForcedUnlockDefaultCosmetics") else { return out }
+    let saved = prop.as_object_ref_array() catch { SaveError { .. } => return out }
+    // A saved class reference is its type, a space and its path.
+    for i in 0..saved.len() { out.push(saved[i][saved[i].find("/Game/") ?? 0u64..saved[i].len()].clone()) }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::GiveInitialItems (0x00874130) ForcedUnlockDefaultCosmetics.AddUnique
+fn ArkProfile.add_forced_cosmetics(mut p: ArkProfile, paths: Vec<str>) fails { SaveError } {
+    let .Some(md) = p.my_data() else { fail serr("MyData struct not found") }
+    let .Some(st) = p.gift_stats() else { fail serr("MyPersistentCharacterStats struct not found") }
+    let all = match st.find_cloned("ForcedUnlockDefaultCosmetics") { .Some(prop) => prop.as_object_ref_array()?, .None => Vec.new<str>() }
+    for i in 0..paths.len() { all.push(paths[i].clone()) }
+    st.upsert(StrProperty.new_object_path_array("ForcedUnlockDefaultCosmetics", all))
+    md.replace_struct("MyPersistentCharacterStats", st)?
+    p.container.objects[0].properties.replace_struct("MyData", md)?
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::AddNewItem (0x007b2790) with no quantity: the class's own
+priv fn ArkServer.give_gift(mut srv: ArkServer, pi: u64, ai: u64, package: str) needs { std.sys.Fs } {
+    let kind = srv.load_item_class(class_name_of(package))
+    if kind == ITEM_NONE { return }
+    srv.grant_player_item_and_replicate(pi, ai, kind, srv.item_guids.cooked_quantity.lookup(kind) ?? 1u32)
+}
+
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::GiveInitialItems (0x00874130): PlayerIDStrings alone, else AchievementIDs, else AchievementID, else AppID (0 is everyone)
+priv fn AppGift.is_for(gift: AppGift, steam_id: u64, achieved: Vec<str>, app_id: i32) -> bool {
+    if !gift.players.is_empty() { return gift.players.contains("$steam_id") }
+    if !gift.achievements.is_empty() {
+        for i in 0..gift.achievements.len() { if !achieved.contains(gift.achievements[i].clone()) { return false } }
+        return true
+    }
+    if !gift.achievement.is_empty() { return achieved.contains(gift.achievement.clone()) }
+    gift.app_id == 0i32 || (gift.app_id & app_id) != 0i32
+}
+
+/// The gifts of the apps in `app_id`. A pawn has the ordinary ones once; a forced one comes once for each profile.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::SetSubscribedApp (0x00877670), UPrimalPlayerData::GiveInitialItems (0x00874130), AShooterCharacter::TryGiveGenesisSeasonPassItems (0x00b5f8f0)
+priv fn ArkServer.give_initial_items(mut srv: ArkServer, pi: u64, ai: u64, app_id: i32, prevented: bool) needs { std.sys.Fs } {
+    let steam_id = srv.peers[pi].handshake.steam_id
+    let had = prevented || (srv.gameplay.gave_items[ai] & GAVE_INITIAL) != 0u8
+    let achieved = srv.join_gifts.achieved.lookup(steam_id) ?? Vec.new<str>()
+    let emotes = srv.emotes_of(pi)
+    let known_emotes = emotes.len()
+    let forced_before = match srv.profiles.get_view(steam_id) { .Some(p) => p.forced_cosmetics(), .None => Vec.new<str>() }
+    let forced = Vec.new<str>()
+    let gifts = srv.join_gifts.gifts.clone()
+    for g in 0..gifts.len() {
+        let gift = gifts[g]
+        if !gift.is_for(steam_id, achieved, app_id) { continue }
+        if !gift.players.is_empty() { srv.not_1to1("player-badge", "a survivor named in the game data gets the item but not the name badge") }
+        let packages = gift.packages()
+        for i in 0..packages.len() {
+            if packages[i].is_empty() { continue }
+            let emote = srv.unlocked_by(packages[i].clone())
+            if !emote.is_empty() {
+                if !emotes.contains(emote.clone()) { emotes.push(emote) }
+                continue
+            }
+            let path = "${packages[i]}.${class_name_of(packages[i])}"
+            if had && !(gift.forced && !forced_before.contains(path.clone()) && !forced.contains(path.clone())) { continue }
+            if !gift.if_emote.is_empty() && !emotes.contains(gift.if_emote.clone()) { continue }
+            if gift.forced { forced.push(path) }
+            srv.give_gift(pi, ai, packages[i].clone())
+        }
+    }
+    srv.gameplay.gave_items[ai] |= GAVE_INITIAL
+    if emotes.len() > known_emotes { srv.send_emotes(pi, emotes) }
+    if !forced.is_empty() { srv.keep_forced_cosmetics(pi, forced) }
+    if !prevented && (app_id & GENESIS_SEASON_PASS) != 0i32 && (srv.gameplay.gave_items[ai] & GAVE_SEASON_PASS) == 0u8 {
+        let pass = srv.join_gifts.season_pass.clone()
+        for i in 0..pass.len() { srv.give_gift(pi, ai, pass[i].clone()) }
+        if !pass.is_empty() { srv.gameplay.gave_items[ai] |= GAVE_SEASON_PASS }
+    }
+}
+
+/// Writes the forced gifts into the survivor's profile, so that they come once.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::GiveInitialItems (0x00874130) ForcedUnlockDefaultCosmetics, UPrimalPlayerData::SavePlayerData (0x00878d10)
+priv fn ArkServer.keep_forced_cosmetics(mut srv: ArkServer, pi: u64, paths: Vec<str>) needs { std.sys.Fs } {
+    let steam_id = srv.peers[pi].handshake.steam_id
+    let name = srv.peers[pi].handshake.player_name.clone()
+    // A new survivor's profile is made by its first save.
+    if !srv.profiles.contains(steam_id) { srv.save_peer_profile(steam_id, name.clone(), srv.peers[pi].profile_xp) }
+    let .Some(prof) = srv.profiles.remove(steam_id) else { return }
+    let kept = try { prof.add_forced_cosmetics(paths)?; true } catch { SaveError { detail } => { srv.not_1to1("forced-cosmetics-not-kept", detail); false } }
+    srv.profiles.insert(steam_id, move prof)
+    if kept { srv.save_peer_profile(steam_id, name, srv.peers[pi].profile_xp) }
+}
+
+/// An achievement the client names. Named while playing, not at the spawn, it gives its items at once.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerAddAchievementID_Implementation (0x00eaec90)
+priv fn ArkServer.add_achievement(mut srv: ArkServer, pi: u64, id: str, on_spawn: bool) needs { std.sys.Fs } {
+    if !srv.join_gifts.achievements.contains(id.clone()) { return }
+    let steam_id = srv.peers[pi].handshake.steam_id
+    let achieved = srv.join_gifts.achieved.lookup(steam_id) ?? Vec.new<str>()
+    if achieved.contains(id.clone()) { return }
+    achieved.push(id.clone())
+    srv.join_gifts.achieved.insert(steam_id, move achieved)
+    if on_spawn { return }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
+    if ai >= srv.inventories.len() || !srv.peers[pi].char_guid.is_valid() { return }
+    let emotes = srv.emotes_of(pi)
+    let known_emotes = emotes.len()
+    let gifts = srv.join_gifts.gifts.clone()
+    for g in 0..gifts.len() {
+        if gifts[g].achievement != id { continue }
+        let packages = gifts[g].packages()
+        for i in 0..packages.len() {
+            if packages[i].is_empty() { continue }
+            let emote = srv.unlocked_by(packages[i].clone())
+            if emote.is_empty() { srv.give_gift(pi, ai, packages[i].clone()) }
+            else if !emotes.contains(emote.clone()) { emotes.push(emote) }
+        }
+    }
+    if emotes.len() > known_emotes { srv.send_emotes(pi, emotes) }
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController ServerAddAchievementID 246, ServerSetSubscribedApp 337
+pub fn add_join_gift_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(246u32, "ServerAddAchievementID", 0x00220CC0u32, [
+        RpcParamDef { name: "AchievementID", ty: .Str }, RpcParamDef { name: "bIsOnSpawn", ty: .Bool },
+    ])
+    c.add_rpc(337u32, "ServerSetSubscribedApp", 0x00220CC0u32, [
+        RpcParamDef { name: "AppID", ty: .Int32 }, RpcParamDef { name: "bPreventDefaultItems", ty: .Bool },
+    ])
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerSetSubscribedApp_Implementation (0x00ea3b80), ServerAddAchievementID_Implementation (0x00eaec90)
+fn ArkServer.handle_join_gift_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    if rpc.function_name == "ServerAddAchievementID" {
+        if rpc.args.len() < 2u64 { return true }
+        let .Str { v: id } = rpc.args[0].clone() else { return true }
+        srv.add_achievement(pi, id, rpc.args[1] == .Bool { v: true })
+        return true
+    }
+    if rpc.function_name != "ServerSetSubscribedApp" { return false }
+    if rpc.args.len() < 2u64 { return true }
+    let .Int32 { v: app_id } = rpc.args[0] else { return true }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || !srv.peers[pi].char_guid.is_valid() { return true }
+    srv.give_initial_items(pi, ai, app_id, rpc.args[1] == .Bool { v: true })
+    true
+}

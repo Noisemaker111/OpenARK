@@ -1,0 +1,128 @@
+/// Cooked UE 4.5 survival & building engram catalog for the live Hub Inventory / Crafting / Engrams UI.
+/// Decodes real `PrimalItem*.uasset` CDOs from the local Steam ARK install and maps each `recipe_item_kind`
+/// to its exact `/Game/PrimalEarth/CoreBlueprints/...` class path for `ServerRequestApplyEngramPoints`.
+/// @derived UPrimalGameData::EngramBlueprintClasses, AShooterPlayerState::ServerRequestApplyEngramPoints (ShooterGameServer.pdb)
+namespace blood_ark_client
+
+/// Exact `/Game/...` engram Blueprint class path for a craftable `recipe_item_kind`.
+/// @derived ShooterGameServer.pdb UPrimalGameData::EngramBlueprintClasses
+pub fn engram_class_path_for_item_kind(kind: u16) -> Option<str> {
+    if kind == CLIENT_ITEM_STONE_PICK { return .Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.PrimalItem_WeaponStonePick_C") }
+    if kind == CLIENT_ITEM_STONE_HATCHET { return .Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet.PrimalItem_WeaponStoneHatchet_C") }
+    if kind == CLIENT_ITEM_CAMPFIRE { return .Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Campfire.PrimalItemStructure_Campfire_C") }
+    if kind == CLIENT_ITEM_TORCH { return .Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTorch.PrimalItem_WeaponTorch_C") }
+    if kind == CLIENT_ITEM_BOW { return .Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.PrimalItem_WeaponBow_C") }
+    if kind == CLIENT_ITEM_TEK_RIFLE { return .Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_TekRifle.PrimalItem_TekRifle_C") }
+    let structs: [(u16, str, str); 14] = [
+        (19u16, "Thatch", "ThatchFloor"),
+        (20u16, "Misc", "StorageBox_Small"),
+        (21u16, "Wooden", "WoodFloor"),
+        (22u16, "Stone", "StoneFloor"),
+        (23u16, "Thatch", "ThatchWall"),
+        (24u16, "Wooden", "WoodWall"),
+        (25u16, "Stone", "StoneWall"),
+        (26u16, "Thatch", "ThatchCeiling"),
+        (27u16, "Wooden", "WoodCeiling"),
+        (28u16, "Stone", "StoneCeiling"),
+        (29u16, "Thatch", "ThatchWallWithDoor"),
+        (30u16, "Wooden", "WoodWallWithDoor"),
+        (31u16, "Stone", "StoneWallWithDoor"),
+        (33u16, "Wooden", "WoodDoor"),
+    ]
+    for i in 0u64..14u64 {
+        let (k, dir, stem): (u16, str, str) = structs[i]
+        if k == kind {
+            let asset = "PrimalItemStructure_$stem"
+            return .Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/$dir/$asset.${asset}_C")
+        }
+    }
+    .None
+}
+
+/// Loads craftable `UPrimalItem` survival and building engram entries directly from real cooked Steam ARK `PrimalItem*.uasset` files.
+/// @derived UPrimalItem::BaseCraftingResourceRequirements (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
+pub fn load_cooked_engram_catalog(content_root: str) -> Vec<CraftingRecipeEntry> needs { std.sys.Fs } {
+    let entries = Vec.new<CraftingRecipeEntry>()
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset",
+        CLIENT_ITEM_STONE_PICK,
+        "Stone Pick",
+        "/Game/$HOTBAR_ICON_STONE_PICK_REL",
+        false,
+    ))
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet.uasset",
+        CLIENT_ITEM_STONE_HATCHET,
+        "Stone Hatchet",
+        "/Game/$HOTBAR_ICON_STONE_HATCHET_REL",
+        false,
+    ))
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Campfire.uasset",
+        CLIENT_ITEM_CAMPFIRE,
+        "Campfire",
+        "/Game/$HOTBAR_ICON_CAMPFIRE_REL",
+        false,
+    ))
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTorch.uasset",
+        CLIENT_ITEM_TORCH,
+        "Torch",
+        "/Game/$HOTBAR_ICON_TORCH_REL",
+        false,
+    ))
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.uasset",
+        CLIENT_ITEM_BOW,
+        "Bow",
+        "/Game/$HOTBAR_ICON_BOW_REL",
+        false,
+    ))
+    entries.push(decode_cooked_primal_item_entry(
+        content_root,
+        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_TekRifle.uasset",
+        CLIENT_ITEM_TEK_RIFLE,
+        "Tek Rifle",
+        "/Game/$HOTBAR_ICON_TEK_RIFLE_REL",
+        true,
+    ))
+    // Playable building & storage engrams (decoded from real cooked PrimalItemStructure_*.uasset)
+    let build_specs: [(u16, str, str, str); 10] = [
+        (19u16, "Thatch", "ThatchFloor", "Thatch Foundation"),
+        (23u16, "Thatch", "ThatchWall", "Thatch Wall"),
+        (26u16, "Thatch", "ThatchCeiling", "Thatch Ceiling"),
+        (29u16, "Thatch", "ThatchWallWithDoor", "Thatch Doorframe"),
+        (20u16, "Misc", "StorageBox_Small", "Storage Box"),
+        (21u16, "Wooden", "WoodFloor", "Wood Foundation"),
+        (24u16, "Wooden", "WoodWall", "Wood Wall"),
+        (27u16, "Wooden", "WoodCeiling", "Wood Ceiling"),
+        (30u16, "Wooden", "WoodWallWithDoor", "Wood Doorframe"),
+        (33u16, "Wooden", "WoodDoor", "Wooden Door"),
+    ]
+    for i in 0u64..10u64 {
+        let (kind, dir, stem, label): (u16, str, str, str) = build_specs[i]
+        let rel = "PrimalEarth/CoreBlueprints/Items/Structures/$dir/PrimalItemStructure_$stem.uasset"
+        entries.push(decode_cooked_primal_item_entry(
+            content_root,
+            rel,
+            kind,
+            label,
+            "/Game/$HOTBAR_ICON_CAMPFIRE_REL",
+            false,
+        ))
+    }
+    entries
+}
+
+test "engram_class_path_for_item_kind resolves survival tools and building structures" {
+    assert engram_class_path_for_item_kind(CLIENT_ITEM_STONE_PICK) == .Some("/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.PrimalItem_WeaponStonePick_C")
+    assert engram_class_path_for_item_kind(CLIENT_ITEM_CAMPFIRE) == .Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Campfire.PrimalItemStructure_Campfire_C")
+    assert engram_class_path_for_item_kind(19u16) == .Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Thatch/PrimalItemStructure_ThatchFloor.PrimalItemStructure_ThatchFloor_C")
+    assert engram_class_path_for_item_kind(33u16) == .Some("/Game/PrimalEarth/CoreBlueprints/Items/Structures/Wooden/PrimalItemStructure_WoodDoor.PrimalItemStructure_WoodDoor_C")
+    assert engram_class_path_for_item_kind(9999u16).is_none()
+}

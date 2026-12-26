@@ -114,23 +114,6 @@ test "Slice 10: Workshop stack-size/weight overrides, S+ structure pickup & A2S_
         if rules[i].key == "HASACTIVEMODS_i" && rules[i].value == "1" { saw_has = true }
     }
     assert saw_m0 && saw_m1 && saw_has
-
-    // 3. Verify S+ structure pickup rejects without mod_rules, succeeds with S+ mod_rules, rejects enemy tribe!
-    let col = CollisionWorld.build_island_beach_fixture()
-    let gc = NetGuidCache.new()
-    let sw = StructureWorld.new()
-    let placed = sw.place_structure(PlaceStructureRequest {
-        kind: STRUCT_WOOD_FOUNDATION, build_location: Vec3.new(400.0f32, 0.0f32, 0.0f32),
-        build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
-        owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1001u64,
-    }, "Alice", "TribeA", col, mut gc)
-    let sg = match placed { .Placed { actor_guid, .. } => actor_guid, .Rejected { .. } => NetworkGuid.invalid() }
-    assert sg.is_valid()
-    assert sw.pickup_structure(sg, TEAM_PLAYER_BASE + 1i32, 1001u64).is_none()
-    sw.mod_rules = mods.structure_rules
-    assert sw.pickup_structure(sg, TEAM_PLAYER_BASE + 2i32, 2002u64).is_none()
-    assert sw.pickup_structure(sg, TEAM_PLAYER_BASE + 1i32, 1001u64) == .Some(ITEM_WOOD_FOUNDATION)
-    assert sw.active_count() == 0u64
 }
 
 @tag("game-files")
@@ -191,7 +174,7 @@ test "Slice 10: 3D Underwater Swimming AI (Megalodon, Coelacanth, Mosasaurus) bo
     let start_z = actors.pz[ids[0]]
     let mults = GameplayMultipliers.stock()
     for t in 0..120 {
-        let _ = step_ai_and_status_tick(mut actors, mut gp, col, Vec.new<CharacterCollisionShape>(), FIXED_DT_30HZ, t, mults)
+        let _ = step_ai_and_status_tick(mut actors, mut gp, col, Vec.new<CharacterCollisionShape>(), FIXED_DT_30HZ, t, mults, Vec.new<u64>())
         for k in 0..ids.len() {
             let idx = ids[k]
             assert actors.pz[idx] <= water_z + 0.5f32

@@ -32,6 +32,25 @@ pub fn clamp_keep_alive(current: f32) -> f32 {
     if current.is_finite() { current.max(KEEP_ALIVE_MIN_S) } else { KEEP_ALIVE_MIN_S }
 }
 
+/// The two fields of a kept-alive arrow that decide what stock's 0.25 s `PickUpCheck` can get from it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeptArrow {
+    pub post_explosion_lifespan: f32,
+    pub pickup_item: usize,
+}
+
+/// `PickUpCheck` gives the item and then calls `Destroy()`, which a projectile refuses for
+/// `PostExplosionKeepAliveLifeSpan` seconds, so a clamped arrow is picked up again every 0.25 s.
+/// An intact arrow gets its stock lifespan back and is gone on the first pickup. An arrow whose break
+/// roll hit gives nothing and stays for claim replay.
+pub fn after_kept_impact(kept: KeptArrow, stock_post_explosion_lifespan: f32, broke: bool) -> KeptArrow {
+    if broke {
+        KeptArrow { pickup_item: 0, ..kept }
+    } else {
+        KeptArrow { post_explosion_lifespan: stock_post_explosion_lifespan, ..kept }
+    }
+}
+
 /// Whether a server landing at `landing_minus_claim_s` (`l.at - c.at`, negative if the server
 /// landing happened before the client claim arrived) is within the causal pairing window.
 pub fn is_pairable_landing(on_character: bool, landing_minus_claim_s: f32) -> bool {
@@ -417,6 +436,35 @@ mod tests {
         assert_eq!(clamp_keep_alive(3.0), 3.0);
         assert_eq!(clamp_keep_alive(f32::NAN), KEEP_ALIVE_MIN_S);
         assert!(KEEP_ALIVE_MIN_S > PAIR_WINDOW_S);
+    }
+
+    /// Pickups by a player standing beside the arrow: stock's looping 0.25 s timer, where each
+    /// `Destroy()` is refused while the arrow is younger than its post-explosion lifespan.
+    fn pickups(arrow: KeptArrow) -> u32 {
+        let mut given = 0;
+        for tick in 1..=40 {
+            let age = tick as f32 * 0.25;
+            if age >= KEEP_ALIVE_MIN_S {
+                break;
+            }
+            given += u32::from(arrow.pickup_item != 0);
+            if age >= arrow.post_explosion_lifespan {
+                break;
+            }
+        }
+        given
+    }
+
+    #[test]
+    fn a_kept_alive_arrow_is_picked_up_once_and_a_broken_one_never() {
+        for stock in [-1.0, 0.0] {
+            let clamped = KeptArrow { post_explosion_lifespan: clamp_keep_alive(stock), pickup_item: 0x1000 };
+            assert_eq!(pickups(clamped), 5, "the duplication the live server showed");
+            assert_eq!(pickups(after_kept_impact(clamped, stock, false)), 1);
+            let broken = after_kept_impact(clamped, stock, true);
+            assert_eq!(pickups(broken), 0);
+            assert_eq!(broken.post_explosion_lifespan, KEEP_ALIVE_MIN_S);
+        }
     }
 
     #[test]

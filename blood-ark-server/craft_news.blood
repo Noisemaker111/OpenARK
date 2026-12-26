@@ -270,10 +270,11 @@ fn listed_recipe_args(inventory: NetworkGuid, id: ItemNetId, class: NetworkGuid,
     args
 }
 
-/// Tells everyone looking which stacks were used up; crafting first names each one for the panel. One used up runs down to nothing
+/// Tells everyone looking which stacks were used up. `named` (crafting, or an item used, ammunition
+/// included) first tells the survivor which stack goes next. One used up runs down to nothing
 /// first, and everyone who sees the station learns its new count.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity (0x00775310) SetNextItemConsumptionID, ClientUpdateItemQuantity, ClientRemoveActorItem
-fn ArkServer.tell_spent(mut srv: ArkServer, at: InventoryRef, spent: Vec<(ItemNetId, u32)>, crafting: bool) {
+fn ArkServer.tell_spent(mut srv: ArkServer, at: InventoryRef, spent: Vec<(ItemNetId, u32)>, named: bool) {
     let guid = srv.inventory_guid(at)
     let viewers = srv.inventory_viewers(guid)
     let held: i32 = if srv.copy_inventory(at) is .Some(inv) { inv.held_count() } else { 0i32 }
@@ -282,7 +283,7 @@ fn ArkServer.tell_spent(mut srv: ArkServer, at: InventoryRef, spent: Vec<(ItemNe
         let (id, left) = spent[i]
         for n in 0..viewers.len() {
             let pi = viewers[n]
-            if crafting && srv.peers[pi].inv_comp_guid == guid && !srv.peers[pi].blood_compat { let _ = srv.send_inv_rpc(pi, "SetNextItemConsumptionID", [id.to_prop_value()].to_vec()) }
+            if named && srv.peers[pi].inv_comp_guid == guid && !srv.peers[pi].blood_compat { let _ = srv.send_inv_rpc(pi, "SetNextItemConsumptionID", [id.to_prop_value()].to_vec()) }
             let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, id, left.to_i32()))
         }
         if left > 0u32 { continue }

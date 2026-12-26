@@ -31,7 +31,7 @@ fn ArkServer.send_pc_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<
             srv.guid_cache,
         )?)
     } catch {
-        NetError { .. } => .None
+        NetError { detail } => { srv.not_1to1("rpc-not-sent:$func_name", detail); .None }
     }
     if res is .Some((b, ex)) {
         if srv.queue_peer_bunch(pi, move b, ex) {
@@ -91,7 +91,8 @@ fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now:
     }
     if npc_total > 0i32 { let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumNPC", .Int32 { v: npc_total }) }
     if npc_active > 0i32 { let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumActiveNPC", .Int32 { v: npc_active }) }
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "ServerFramerate", .Float { v: 30.0f32 })
+    // @derived ShooterGameServer.pdb AShooterGameState::Tick (0x00d8a05b) ServerFramerate = 1 / DeltaSeconds
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "ServerFramerate", .Float { v: 1.0f32 / srv.frame_secs })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayNumber", .Int32 { v: srv.day_number })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "DayTime", .Float { v: srv.day_time_secs })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "NetworkTime", .Double { v: srv.world_time_secs() })

@@ -104,7 +104,7 @@ pub fn gpu_passes_rebuild_bgs(mut p: GpuWorldPasses) needs { WgpuFfi, ArkWgpuHos
 
 /// Inverts a column-major 4x4 float matrix (matching `mat4_inv` in `wgpu_shim.c`).
 /// @derived FMatrix::Inverse (ShooterGame.pdb)
-priv fn gp_mat4_inv(m: [f32]) -> Vec<f32> {
+pub fn gp_mat4_inv(m: [f32]) -> Vec<f32> {
     let inv = Vec.filled(16u64, 0.0f32)
     inv[0u64]  =  m[5u64]*m[10u64]*m[15u64] - m[5u64]*m[11u64]*m[14u64] - m[9u64]*m[6u64]*m[15u64] + m[9u64]*m[7u64]*m[14u64] + m[13u64]*m[6u64]*m[11u64] - m[13u64]*m[7u64]*m[10u64]
     inv[4u64]  = -m[4u64]*m[10u64]*m[15u64] + m[4u64]*m[11u64]*m[14u64] + m[8u64]*m[6u64]*m[15u64] - m[8u64]*m[7u64]*m[14u64] - m[12u64]*m[6u64]*m[11u64] + m[12u64]*m[7u64]*m[10u64]

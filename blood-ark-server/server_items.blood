@@ -10,9 +10,9 @@ fn ArkServer.equip_stock_fists(mut srv: ArkServer, pi: u64) needs { std.sys.Fs }
     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.inventories.len() {
         // The client now holds fists, so a weapon still marked equipped from the last session must not
         // keep swinging server-side (a rejoined survivor's punches hit like their Stone Pick).
-        // Worn armor stays on.
+        // What is worn stays on.
         for item_ref in mut srv.inventories[ai].items {
-            if worn_slot(item_ref.kind).is_none() { item_ref.equipped = false }
+            if held_in_hand(item_ref.kind) { item_ref.equipped = false }
         }
         srv.inventories[ai].equipped_item_id = .None
     }
@@ -186,7 +186,7 @@ fn ArkServer.inventory_access(srv: ArkServer, ai: u64, inv_guid: NetworkGuid) ->
 /// Held weapons stay in `InventoryItems` (hotbar or bag); worn armor and saddles are `EquippedItems`.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem EquippedItems
 fn InventoryItem.in_equipped_list(it: InventoryItem) -> bool {
-    it.equipped && (worn_slot(it.kind) is .Some(_) || is_saddle_item(it.kind) || !item_spec(it.kind).equippable)
+    it.equipped && !held_in_hand(it.kind)
 }
 
 /// Stock fills the creation time only for a class that uses it, so within one list every other item goes
@@ -516,24 +516,6 @@ fn ArkServer.send_inv_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec
     false
 }
 
-fn ArkServer.sync_item_deltas_to_peer(
-    mut srv: ArkServer,
-    pi: u64,
-    inv_guid: NetworkGuid,
-    deltas: Vec<(ItemNetId, u32)>,
-) {
-    // An inventory no client was told of.
-    if !inv_guid.is_valid() { return }
-    for di in 0..deltas.len() {
-        let (iid, rem_qty) = deltas[di]
-        if rem_qty == 0u32 {
-            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, iid, false))
-        } else {
-            let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, iid, rem_qty.to_i32()))
-        }
-    }
-}
-
 pub fn ArkServer.grant_player_item_and_replicate(
     mut srv: ArkServer,
     pi: u64,
@@ -541,6 +523,12 @@ pub fn ArkServer.grant_player_item_and_replicate(
     kind: u16,
     qty: u32,
 ) {
+    srv.grant_item(pi, actor_idx, kind, qty, false)
+}
+
+/// Gives an item and tells its owner. A harvested stack is made empty and then counted.
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::GiveHarvestResource (UPrimalItem::AddNewItem, UPrimalItem::IncrementItemQuantity)
+fn ArkServer.grant_item(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16, qty: u32, counted_after: bool) {
     if actor_idx >= srv.inventories.len() { return }
     let inv_guid = srv.peers[pi].inv_comp_guid
     let before_w = srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods)
@@ -553,6 +541,8 @@ pub fn ArkServer.grant_player_item_and_replicate(
         let _ = inv.refresh_spoiling(srv.spoil_book, profile, true, book_now, srv.workshop_mods)
         srv.inventories[actor_idx] = move inv
         if srv.inventories[actor_idx].find_by_id(iid) is .Some(slot) {
+            if srv.item_guids.stays.contains(kind) { srv.inventories[actor_idx].items[slot].allow_removal = false }
+            if counted_after { srv.inventories[actor_idx].items[slot].quantity = 0u32 }
             let add_args = srv.encode_client_add_item_for_peer(
                 pi,
                 inv_guid,
@@ -561,6 +551,10 @@ pub fn ArkServer.grant_player_item_and_replicate(
                 ClientAddItemOptions { equip_item: false, show_hud: true },
             )
             let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
+            if counted_after {
+                srv.inventories[actor_idx].items[slot].quantity = new_qty
+                let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, iid, new_qty.to_i32()))
+            }
         }
     } else {
         let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, iid, new_qty.to_i32()))

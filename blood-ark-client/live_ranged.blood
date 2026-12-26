@@ -1,0 +1,174 @@
+/// Live ranged weapon projectile RPCs (`ServerSetPullString`, `ServerFireProjectile`,
+/// `ServerFireProjectileEx`) on the replicated held-weapon `UActorChannel`.
+/// @derived ShooterGameServer.pdb AShooterWeapon_Projectile::ServerFireProjectile (0x00fb6e40), APrimalWeaponBow::ServerSetPullString
+namespace blood_ark_client
+
+pub const RPC_WEAPON_SERVER_FIRE_PROJECTILE: u32 = 58u32
+pub const RPC_WEAPON_SERVER_FIRE_PROJECTILE_EX: u32 = 59u32
+pub const RPC_WEAPON_SERVER_SET_PULL_STRING: u32 = 62u32
+pub const WEAPON_LAUNCHER_MAX_FIELD_INDEX: u32 = 61u32
+pub const WEAPON_BOW_MAX_FIELD_INDEX: u32 = 63u32
+pub const RPC_PC_SERVER_DROP_FROM_REMOTE_INVENTORY: u32 = 268u32
+pub const MULTI_USE_DEMOLISH_STRUCTURE: i32 = 201i32
+
+/// Sends `ServerMultiUse(struct_guid, 201)` to demolish an owned structure on `blood-ark-server`.
+/// @derived ShooterGameServer.pdb APrimalStructure::ServerDemolish, MULTI_USE_DEMOLISH (201)
+pub fn LiveUdpSession.send_demolish_structure_rpc(mut sess: LiveUdpSession, struct_guid: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || struct_guid == 0u32 { return false }
+    let body = build_server_multi_use_rpc_bunch(struct_guid, MULTI_USE_DEMOLISH_STRUCTURE)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Encodes `AShooterPlayerController::ServerDropFromRemoteInventory(InventoryComp, ItemID)` (RPC 268).
+/// Works for both the survivor's own inventory component and open remote containers.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerDropFromRemoteInventory_Implementation
+pub fn build_server_drop_item_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    params.write_bit(inv_comp_guid != 0u32)
+    if inv_comp_guid != 0u32 { params.write_u32(inv_comp_guid) }
+    params.write_u32(item_id1)
+    params.write_u32(item_id2)
+    wrap_actor_rpc_block(RPC_PC_SERVER_DROP_FROM_REMOTE_INVENTORY, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+}
+
+/// Sends a live reliable `ServerDropFromRemoteInventory` (RPC 268) to drop an item stack onto the ground.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerDropFromRemoteInventory_Implementation
+pub fn LiveUdpSession.send_drop_item_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
+    let target_inv = if inv_comp_guid != 0u32 { inv_comp_guid } else { sess.player_status.inventory_comp_guid }
+    let body = build_server_drop_item_rpc_bunch(target_inv, item_id1, item_id2)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Records a newly-opened held weapon actor channel or weather matinee channel in `rpc_events`.
+/// @derived ShooterGameServer.pdb AShooterCharacter::SetCurrentWeapon, AMatineeActor (weather)
+pub fn record_held_weapon_open(mut rpc_events: LiveRpcEvents, ch_index: u32, actor_guid: u32, arch_path: str) {
+    if arch_path.contains("Weap") {
+        rpc_events.held_weapon_ch = ch_index
+        rpc_events.held_weapon_guid = actor_guid
+        rpc_events.held_weapon_arch = arch_path.clone()
+    }
+    let lo = arch_path.lower()
+    if lo.contains("rain") { rpc_events.weather_rain = 0.75f32 }
+    if lo.contains("fog") || lo.contains("storm") { rpc_events.weather_fog = 0.75f32 }
+}
+
+/// Returns the cooked projectile RPC family (`3` = `PrimalWeaponBow`, `2` = `ShooterWeapon_Projectile`,
+/// `0` = melee) from `default_weapon_catalog()`.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
+pub fn catalog_projectile_family(key_or_alias: str) -> u8 {
+    if key_or_alias.is_empty() { return 0u8 }
+    find_weapon_catalog_entry(key_or_alias).projectile_family
+}
+
+/// Serializes `FVector_NetQuantizeNormal` (`SerializeFixedVector<1, 16>`).
+/// @derived ShooterGameServer.pdb FVector_NetQuantizeNormal::NetSerialize (0x02d4eb90)
+priv fn write_normal_vec3_c(mut w: ClientBitWriter, vx: f32, vy: f32, vz: f32) {
+    let comps: [f32; 3] = [vx, vy, vz]
+    for i in 0u64..3u64 {
+        let c = if comps[i] < -1.0f32 { -1.0f32 } else if comps[i] > 1.0f32 { 1.0f32 } else { comps[i] }
+        let q = std.f32.round(c * 32767.0f32).to_i32() + 32768i32
+        let clamped = if q < 0i32 { 0u32 } else if q > 65535i32 { 65535u32 } else { q.to_u32() }
+        w.write_int_wrapped(clamped, 0x10000u32)
+    }
+}
+
+/// Encodes `APrimalWeaponBow::ServerSetPullString(bIsPulling)` (field 62, max 63).
+/// @derived ShooterGameServer.pdb APrimalWeaponBow::ServerSetPullString
+pub fn build_weapon_set_pull_string_rpc_bunch(is_pulling: bool) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    params.write_bit(is_pulling)
+    wrap_actor_rpc_block(RPC_WEAPON_SERVER_SET_PULL_STRING, WEAPON_BOW_MAX_FIELD_INDEX, params)
+}
+
+/// Encodes `AShooterWeapon_Projectile::ServerFireProjectile(Origin, ShootDir)` (field 58, max 61).
+/// @derived ShooterGameServer.pdb AShooterWeapon_Projectile::ServerFireProjectile_Implementation (0x00fb6e40)
+pub fn build_weapon_fire_projectile_rpc_bunch(ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    params.write_f32(ox); params.write_f32(oy); params.write_f32(oz)
+    write_normal_vec3_c(mut params, dx, dy, dz)
+    wrap_actor_rpc_block(RPC_WEAPON_SERVER_FIRE_PROJECTILE, WEAPON_LAUNCHER_MAX_FIELD_INDEX, params)
+}
+
+/// Encodes `AShooterWeapon_Projectile::ServerFireProjectileEx(Origin, ShootDir, Speed, RandomSeed)` (field 59, max 63).
+/// @derived ShooterGameServer.pdb AShooterWeapon_Projectile::ServerFireProjectileEx_Implementation (0x00fb8cf0)
+pub fn build_weapon_fire_projectile_ex_rpc_bunch(
+    ox: f32, oy: f32, oz: f32,
+    dx: f32, dy: f32, dz: f32,
+    speed: f32, seed: i32,
+) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    params.write_f32(ox); params.write_f32(oy); params.write_f32(oz)
+    write_normal_vec3_c(mut params, dx, dy, dz)
+    params.write_f32(speed)
+    params.write_u32(seed.to_u32())
+    wrap_actor_rpc_block(RPC_WEAPON_SERVER_FIRE_PROJECTILE_EX, WEAPON_BOW_MAX_FIELD_INDEX, params)
+}
+
+/// Sends `ServerSetPullString(is_pulling)` on the active held weapon channel.
+/// @derived ShooterGameServer.pdb APrimalWeaponBow::ServerSetPullString
+pub fn LiveUdpSession.send_ranged_pull_rpc(mut sess: LiveUdpSession, is_pulling: bool) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || sess.rpc_events.held_weapon_ch == 0u32 { return false }
+    let body = build_weapon_set_pull_string_rpc_bunch(is_pulling)
+    let pkt = sess.conn.frame_actor_rpc_packet(sess.rpc_events.held_weapon_ch, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Sends `ServerFireProjectileEx` (bow/spear) or `ServerFireProjectile` (launcher/Tek Rifle)
+/// on the active held weapon channel with normalized aim direction.
+/// @derived ShooterGameServer.pdb AShooterWeapon_Projectile::ServerFireProjectile_Implementation
+pub fn LiveUdpSession.send_ranged_fire_rpc(
+    mut sess: LiveUdpSession,
+    family: u8,
+    ox: f32, oy: f32, oz: f32,
+    dx: f32, dy: f32, dz: f32,
+    speed: f32,
+    seed: i32,
+) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || sess.rpc_events.held_weapon_ch == 0u32 || family == 0u8 { return false }
+    let len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+    if len <= 1.0e-5f32 { return false }
+    let nx = dx / len; let ny = dy / len; let nz = dz / len
+    let body = if family == 3u8 {
+        build_weapon_fire_projectile_ex_rpc_bunch(ox, oy, oz, nx, ny, nz, speed, seed)
+    } else {
+        build_weapon_fire_projectile_rpc_bunch(ox, oy, oz, nx, ny, nz)
+    }
+    let pkt = sess.conn.frame_actor_rpc_packet(sess.rpc_events.held_weapon_ch, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    if sent > 0u64 {
+        sess.rpc_events.weapon_fire_rpcs_sent += 1u64
+        true
+    } else {
+        false
+    }
+}
+
+test "catalog_projectile_family reads projectile family from default_weapon_catalog" {
+    assert catalog_projectile_family("bow") == 3u8
+    assert catalog_projectile_family("tekrifle") == 2u8
+    assert catalog_projectile_family("pick") == 0u8
+    assert catalog_projectile_family("") == 0u8
+}
+
+test "ranged projectile RPC bunches encode non-empty wire bitstreams" {
+    let pull = build_weapon_set_pull_string_rpc_bunch(true)
+    assert pull.num_bits > 16u64
+    let plain = build_weapon_fire_projectile_rpc_bunch(100.0f32, 200.0f32, 300.0f32, 1.0f32, 0.0f32, 0.0f32)
+    assert plain.num_bits > 144u64
+    let ex = build_weapon_fire_projectile_ex_rpc_bunch(100.0f32, 200.0f32, 300.0f32, 0.0f32, 1.0f32, 0.0f32, 3000.0f32, 7i32)
+    assert ex.num_bits > plain.num_bits
+}

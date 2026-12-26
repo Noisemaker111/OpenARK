@@ -233,7 +233,7 @@ pub fn gpu_atmo_init() -> GpuAtmoLuts needs { std.sys.Env, std.sys.Fs, WgpuFfi, 
         samp_group: 1u32, samp_binding_base: 16u32, entry_name: "vs_atmo_pre2",
         use_explicit_bindings: true, preserve_cb_layout: true,
     }
-    let .Some((vwgsl, _vi)) = dxbc_to_wgsl(vdx.view_of(), vbm) else { return out }
+    let .Some(vwgsl) = dxbc_to_wgsl_cached(vdx.view_of(), vbm) else { return out }
     let vs2_mod = wgpu_create_shader_str(vwgsl)
     if vs2_mod == 0u64 { return out }
 
@@ -251,7 +251,7 @@ pub fn gpu_atmo_init() -> GpuAtmoLuts needs { std.sys.Env, std.sys.Fs, WgpuFfi, 
                 samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs_pre",
                 use_explicit_bindings: false, preserve_cb_layout: false,
             }
-            if dxbc_to_wgsl(dx.view_of(), pbm) is .Some((ps0, _pi)) {
+            if dxbc_to_wgsl_cached(dx.view_of(), pbm) is .Some(ps0) {
                 let ps = if is3d[i] { atmo_patch_flat_in2(ps0) } else { ps0 }
                 mods[i] = wgpu_create_shader_str(ps)
             }

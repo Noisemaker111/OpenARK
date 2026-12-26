@@ -1,0 +1,60 @@
+/// Which script calls leave for a player's game, and reading a list where it is.
+namespace blood_ark_bpvm
+
+/// A function of `flags` that sets `Ran` on its object, and one that calls it.
+priv fn told_host(flags: u32) -> (ArkNativeHost, ObjectId) fails { VmError, ScriptError } {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("Buff", .Some("PrimalBuff")))
+    let tbl = make_syms([(1i32, SymbolRef.named("Ran")), (2i32, SymbolRef.with_owner("Tell", "Buff"))], [])
+    let tell = roundtrip_and_compile("Tell", "Buff", [], [], [ex(OP_LET_BOOL, [ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)]), ex_arg(OP_TRUE, [])])], tbl)?
+    tell.function_flags = flags
+    let ask = roundtrip_and_compile("Ask", "Buff", [], [], [ex(OP_FINAL_FUNCTION, [.Obj(2i32), .Exprs([ex(OP_END_FUNCTION_PARMS, [])])])], tbl)?
+    let _ = host.memory.add_blueprint_function("Buff", move tell)
+    let _ = host.memory.add_blueprint_function("Buff", move ask)
+    let buff = host.spawn_actor_at("Buff", Vec3.zero(), .None)
+    (move host, buff)
+}
+
+priv fn ran(host: ArkNativeHost, buff: ObjectId) -> bool {
+    let v: Result<Value, VmError> = try { .Ok(host.memory.get_property(buff, "Ran")?) } catch { e => .Err(e) }
+    match v { .Ok(on) => on.as_bool(), .Err(_) => false }
+}
+
+test "a client event of an owned actor is sent and not run, a multicast is both, a plain call only runs" {
+    for want in [(0x0100_0040u32, true, 1u64, false), (0x0100_0040u32, false, 0u64, true), (0x4040u32, true, 1u64, true), (0u32, true, 0u64, true)] {
+        let (flags, owned, sent, runs) = want
+        let (host, buff) = told_host(flags)?
+        if owned { host.set_owner(buff, host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)) }
+        let args: Vec<Value> = []
+        let _ = Vm.new().call_by_name_native(mut host, buff, "Ask", mut args)?
+        assert host.remote_calls.len() == sent && ran(host, buff) == runs
+    }
+}
+
+test "a list on another object is read in place, and past its end gives the empty value" {
+    let host = ArkNativeHost.new()
+    let data = host.spawn_actor_at("PrimalGameData", Vec3.zero(), .None)
+    let _ = host.memory.try_set_property(data, "Swaps", .Array([.Int(7i32), .Int(8i32), .Int(9i32)]))
+    let me = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let list = SymbolRef { package_index: 1i32, name: "Swaps", owner: .Some("PrimalGameData"), class_name: "ArrayProperty", full_path: "PrimalGameData.Swaps", is_class: false }
+    let tbl = make_syms([
+        (1i32, move list), (2i32, SymbolRef.named("Out")), (3i32, SymbolRef.with_owner("Array_Get", "KismetArrayLibrary")),
+        (4i32, SymbolRef.named("Data")), (5i32, SymbolRef.named("At")), (6i32, SymbolRef.with_owner("Array_Length", "KismetArrayLibrary")),
+    ], [])
+    let _ = host.memory.try_set_property(me, "Data", .Object(.Some(data)))
+    let swaps = ex(OP_CONTEXT, [ex_arg(OP_INSTANCE_VARIABLE, [.Obj(4i32)]), .U32(0u32), .Obj(1i32), .U8(0u8), ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)])])
+    for want in [(0i32, 7i32), (2i32, 9i32), (3i32, 0i32)] {
+        let _ = host.memory.try_set_property(me, "At", .Int(want.0))
+        let read = roundtrip_and_compile("Read", "Actor", [], [ParamDesc.new("Out", "IntProperty", 0)], [
+            ex(OP_FINAL_FUNCTION, [.Obj(3i32), .Exprs([swaps.clone(), ex(OP_OBJECT_CONST, [.Obj(1i32)]), ex(OP_INSTANCE_VARIABLE, [.Obj(5i32)]), ex(OP_LOCAL_VARIABLE, [.Obj(2i32)]), ex(OP_END_FUNCTION_PARMS, [])])]),
+            ex(OP_RETURN, [ex_arg(OP_LOCAL_VARIABLE, [.Obj(2i32)])]),
+        ], tbl)?
+        let args: Vec<Value> = []
+        assert Vm.new().exec_function_native(mut host, me, read, mut args)?.return_value.as_i32() == want.1
+    }
+    let count = roundtrip_and_compile("Count", "Actor", [], [], [
+        ex(OP_RETURN, [ex_arg(OP_FINAL_FUNCTION, [.Obj(6i32), .Exprs([swaps, ex(OP_OBJECT_CONST, [.Obj(1i32)]), ex(OP_END_FUNCTION_PARMS, [])])])]),
+    ], tbl)?
+    let args: Vec<Value> = []
+    assert Vm.new().exec_function_native(mut host, me, count, mut args)?.return_value == .Int(3i32)
+}

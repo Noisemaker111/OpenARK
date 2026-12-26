@@ -1,0 +1,59 @@
+/// The burst of splinters or stone the player who empties a tree or rock is shown.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb Z_Construct_UFunction_APlayerController_NetSpawnActorAtLocation (0x02b40d00) FunctionFlags and parameters
+fn add_effect_rpcs(mut c: ClassNetCache) {
+    c.add_rpc(88u32, "NetSpawnActorAtLocation", 0x0102_0CC0u32, [
+        RpcParamDef { name: "anActorClass", ty: .Object },
+        RpcParamDef { name: "AtLocation", ty: .QuantizeVector { q: .Whole } },
+        RpcParamDef { name: "AtRotation", ty: .Struct { kind: .RotatorBytes } },
+        RpcParamDef { name: "attachToComponent", ty: .Object },
+        RpcParamDef { name: "dataIndex", ty: .Int32 },
+        RpcParamDef { name: "attachSocketName", ty: .Name },
+    ].to_vec())
+}
+
+/// Whether `damage_type` is what the use key deals this class: picking by hand bursts nothing.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50) UseHarvestDamageType
+fn ArkServer.picks_by_hand(mut srv: ArkServer, class: u64, damage_type: str) -> bool needs { std.sys.Fs } {
+    let by_hand = srv.harvest.classes[class].use_type.clone()
+    if by_hand.is_empty() { return false }
+    let ti = srv.damage_type_at(damage_type)
+    is_child_of(srv.harvest.types[ti].chain, by_hand)
+}
+
+/// Package of the burst a map component names for its emptied instances, or "".
+/// @derived UE4.5 cooked map export UInstancedStaticMeshComponent::DamageFXActorToSpawn (Maps/TheIslandSubMaps/C2_Far_WIP.umap)
+fn ArkServer.node_effect(mut srv: ArkServer, component: NetworkGuid) -> str needs { std.sys.Fs } {
+    if srv.harvest.effects.get_view(component.val) is .Some(known) { return known.to_owned() }
+    let effect = component_class(srv.respawns.roots, outer_names(srv.guid_cache, component), "DamageFXActorToSpawn")
+    srv.harvest.effects.insert(component.val, effect.clone())
+    effect
+}
+
+/// Shows the striker each node the blow emptied bursting: at the point struck and out along its
+/// surface, or at the node itself when no trace met it.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50), AGameState::NetSpawnActorAtLocation (0x0254bc80) bOnlySendToEffectOwner, FRotator_NetQuantize::NetSerialize (0x02d4e300)
+fn ArkServer.show_bursts(mut srv: ArkServer, pi: u64, gain: HarvestGain, struck: StruckNode) {
+    for i in 0..gain.bursts.len() {
+        let (at, effect) = gain.bursts[i].clone()
+        let node = srv.foliage.nodes[at]
+        let point = Vec3.new(node.x, node.y, node.z)
+        let pitch = 0.0f32
+        let yaw = 0.0f32
+        if at == struck.node && struck.met is .Some((met, out)) {
+            point = met
+            yaw = std.f32.atan2(out.y, out.x) * (180.0f32 / std.f32.PI)
+            pitch = std.f32.atan2(out.z, std.f32.sqrt(out.x * out.x + out.y * out.y)) * (180.0f32 / std.f32.PI)
+        }
+        let class = srv.group_class_guid(effect)
+        let _ = srv.send_pc_rpc(pi, "NetSpawnActorAtLocation", [
+            .Object { v: class },
+            .Vector { v: point },
+            .Struct { fields: [.Int8 { v: compress_signed_angle_byte(pitch) }, .Int8 { v: compress_signed_angle_byte(yaw) }, .Int8 { v: 0i8 }] },
+            .Object { v: node.component_guid },
+            .Int32 { v: node.instance_index.to_i32() },
+            .Name { v: .Hardcoded { index: 0u32 } },
+        ])
+    }
+}

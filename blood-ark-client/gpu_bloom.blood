@@ -191,7 +191,8 @@ pub fn gpu_bloom_init(pp: [u8]) -> GpuBloomState needs { std.sys.Env, std.sys.Fs
         let mw = if (width >> shf) > 0u32 { width >> shf } else { 1u32 }
         let mh = if (height >> shf) > 0u32 { height >> shf } else { 1u32 }
         st.w[i] = mw; st.h[i] = mh
-        st.mip_tex[i] = WgpuFfi.create_texture(mw, mh, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, tex_u, 0u32)
+        let mip_fmt = if i == 0u64 { WGPU_FMT_RG11B10_UFLOAT } else { WGPU_FMT_RGBA16_FLOAT }
+        st.mip_tex[i] = WgpuFfi.create_texture(mw, mh, 1u32, 1u32, WGPU_DIM_2D, mip_fmt, tex_u, 0u32)
         st.ping_tex[i] = WgpuFfi.create_texture(mw, mh, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, tex_u, 0u32)
         st.out_tex[i] = WgpuFfi.create_texture(mw, mh, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, tex_u, 0u32)
         st.mip_view[i] = WgpuFfi.create_view(st.mip_tex[i], 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)

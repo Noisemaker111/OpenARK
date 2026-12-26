@@ -148,6 +148,7 @@ pub fn sync_structures_into_save_indexed(
             structs_synced += 1u64
         }
     }
+    save_new_links(mut save, mut idx, structures)
 
     items_synced += sync_remains_into_save(mut save, mut idx, mut death_bags)
 
@@ -170,6 +171,8 @@ pub fn hydrate_structures_from_save(
     sw.ground.clear()
     sw.repairs.clear()
     sw.linked_ids.clear()
+    sw.fresh.until.clear()
+    sw.fresh.news.clear()
     let names = SavedNames.new()
     let structs_loaded = 0u64
     let items_loaded = 0u64
@@ -292,6 +295,7 @@ pub fn hydrate_structures_from_save(
             inventory: move inv_opt,
             turret: load_turret_state(save, obj),
             crop: load_crop_state(save, obj),
+            new_links: Vec.new<u32>(),
             processor: ContainerProcessState {
                 active: ws_read_bool(save, obj, "bContainerActivated", 0i32) ?? false,
                 has_fuel: ws_read_bool(save, obj, "bHasFuel", 0i32) ?? false,

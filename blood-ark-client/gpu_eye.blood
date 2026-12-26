@@ -95,7 +95,7 @@ priv fn eye_compile_gsc(gsc: str, name: str, entry: str, flat_in2: bool) -> u64 
         samp_group: 0u32, samp_binding_base: 16u32, entry_name: entry.clone(),
         use_explicit_bindings: false, preserve_cb_layout: true,
     }
-    let .Some((w0, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return 0u64 }
+    let .Some(w0) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return 0u64 }
     let wgsl = if flat_in2 { eye_patch_flat_in2(w0) } else { w0 }
     wgpu_create_shader_str(wgsl)
 }

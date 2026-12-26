@@ -112,7 +112,8 @@ pub fn ArkServer.load_item_class(mut srv: ArkServer, class_name: str) -> u16 nee
     srv.item_guids.by_class.insert(ascii_lower_str(class_name), kind)
     srv.item_guids.guids_by_kind.insert(kind, srv.guid_cache.register_static_path(class_path, Guid.zero()))
     srv.item_guids.loaded.push(LoadedItem { class_path, durability: read_durability_rule(roots, package) })
-    srv.item_guids.note_quantity(kind, roots, package.clone())
+    srv.item_guids.note_holding(kind, roots, package.clone())
+    srv.note_class_data(roots, kind, package.clone())
     srv.item_guids.cooked_dated.insert(kind, read_cooked_item_dated(roots, package.clone()))
     srv.item_guids.cooked_stats.insert(kind, read_cooked_class_bool(roots, package, "bUseItemStats") ?? false)
     srv.workshop_mods.item_overrides.insert(kind, ModItemOverride {
@@ -143,7 +144,10 @@ pub fn ArkServer.load_save_items(mut srv: ArkServer, save: ArkSave) needs { std.
         if !seen.contains(obj.class_name.index) {
             seen.insert(obj.class_name.index, true)
             let kind = srv.load_item_class(save.name_of(obj.class_name))
-            if kind != ITEM_NONE { srv.item_guids.most_in_stack.insert(kind, srv.workshop_mods.effective_max_stack(kind)) }
+            if kind != ITEM_NONE {
+                srv.item_guids.most_in_stack.insert(kind, srv.workshop_mods.effective_max_stack(kind))
+                srv.item_guids.weight_each.insert(kind, srv.workshop_mods.effective_item_weight(kind))
+            }
         }
         if read_item_extras(save, obj, mut srv.guid_cache) is .Some(extras) {
             if ws_item_id(save, obj) is .Some(id) { srv.item_guids.extras.insert(id, extras) }

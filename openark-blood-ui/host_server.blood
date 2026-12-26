@@ -252,6 +252,11 @@ pub fn detect_local_tool_with_env(
         }
     }
 
+    let repo_target = join_tool_path("target", exe_name)
+    if tool_fs_exists(repo_target) {
+        return DetectedTool { found: true, path: .Some(repo_target), source: "repo_target" }
+    }
+
     if user_home is .Some(home) {
         let h_clean = home.trim()
         if !h_clean.is_empty() {

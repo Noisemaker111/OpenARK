@@ -1,0 +1,43 @@
+/// The portal actor a paid tribute opens on its terminal.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::CraftedBlueprintSpawnActor; cooked BossTeleporter DeactivateAfterTime, DeactivationLifespan
+pub struct BossPortal {
+    pub guid: NetworkGuid
+    pub archetype: NetworkGuid
+    pub at: Vec3
+    pub left: f32
+}
+
+/// Spawns the portal of tribute `tribute` where its terminal stands.
+/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20) CraftingActorToSpawn
+fn ArkServer.open_portal(mut srv: ArkServer, terminal: u64, tribute: u64) {
+    let package = srv.bosses.tributes[tribute].portal.clone()
+    let class = class_name_of(package)
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
+    srv.bosses.portals_opened += 1u64
+    let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.bosses.portals_opened}")
+    srv.bosses.portals.push(BossPortal { guid, archetype, at: srv.bosses.terminals[terminal].pos, left: srv.bosses.tributes[tribute].portal_secs })
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff::Deactivate sets DeactivationLifespan as the actor's life span
+fn ArkServer.step_portals(mut srv: ArkServer, dt: f32) {
+    let open = std.mem.take(mut srv.bosses.portals)
+    for i in 0..open.len() {
+        let p = open[i].clone()
+        p.left = p.left - dt
+        if p.left > 0.0f32 { srv.bosses.portals.push(move p) }
+    }
+}
+
+/// Every client has every open portal, however far away.
+/// @derived cooked BossTeleporter bAlwaysRelevant; ShooterGameServer.pdb AActor::IsNetRelevantFor (0x0247b570)
+fn ArkServer.want_portals(srv: ArkServer, mut out: Vec<Wanted>) {
+    for i in 0..srv.bosses.portals.len() {
+        let p = srv.bosses.portals[i]
+        out.push(Wanted {
+            guid: p.guid, archetype: p.archetype, pawn: NetworkGuid.invalid(), at: p.at, vel: Vec3.zero(),
+            team: 0i32, weapon: false, buff: true,
+        })
+    }
+}

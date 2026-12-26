@@ -14,6 +14,10 @@ jobs:
   blood:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [blood, blood-native, blood-server] # each job of checks.yml that runs Blood has a state of its own
     steps:
       - uses: actions/checkout@v5
         with:
@@ -31,8 +35,9 @@ jobs:
             ~/.blood
             ~/.cache/blood
             .blood
-          key: blood-${{ env.trunk }}
-          restore-keys: blood-
+          # Made from nothing each time: in a state carried on through many merges Blood stops keeping what it checked, and
+          # every branch then checks it all again.
+          key: ${{ matrix.job }}-for-${{ env.trunk }}
       - if: steps.kept.outputs.cache-hit != 'true'
         name: Blood
         run: |
@@ -47,4 +52,5 @@ jobs:
           blood pkg fetch
       - if: steps.kept.outputs.cache-hit != 'true'
         run: |
-          blood test --skip-tag game-files
+          bash .github/blood-tests.sh ${{ matrix.job }}
+          rm -rf ~/.cache/blood/objs # a second copy of what .blood holds

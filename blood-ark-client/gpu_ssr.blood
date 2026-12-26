@@ -96,9 +96,11 @@ pub fn gpu_ssr_rebuild_bgs(mut st: GpuSsrState) needs { WgpuFfi, ArkWgpuHost } {
     let alb_v = std.bytes.load_u64_le(sb, 72u64)
     let rgh_v = std.bytes.load_u64_le(sb, 80u64)
     let dep_v = std.bytes.load_u64_le(sb, 88u64)
-    let hzb_v = std.bytes.load_u64_le(sb, 96u64)
+    let hzb_v0 = std.bytes.load_u64_le(sb, 96u64)
     let hdr_v = std.bytes.load_u64_le(sb, 176u64)
     let ssao_v0 = std.bytes.load_u64_le(sb, 192u64)
+    let hzb_mip_v = std.bytes.load_u64_le(sb, 200u64)
+    let hzb_v = if hzb_mip_v != 0u64 { hzb_mip_v } else { hzb_v0 }
     let ssao_v = if ssao_v0 != 0u64 { ssao_v0 } else { white_v }
 
     if st.ssr_bgl != 0u64 && st.cb0 != 0u64 && st.cb1 != 0u64 && hdr_v != 0u64 && dep_v != 0u64

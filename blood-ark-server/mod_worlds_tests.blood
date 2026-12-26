@@ -1,0 +1,69 @@
+/// A mod buff's own script answers the player who has it, over the class's own net fields.
+namespace blood_ark_server
+
+priv const PULL_BUFF: str = "/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_GlobalBuff"
+
+@tag("game-files")
+test "a mod buff's calls have the numbers and parameters the real server gave them" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let .Some(calls) = read_script_calls(roots, PULL_BUFF) else { assert false; return }
+        // The recorded net layout: PrimalBuff ends at 39, and the buff adds 16.
+        assert calls.fields == 55u32 && calls.calls.len() == 12u64
+        for want in [("ClearDisabledSnapsFromEvent", 39u32), ("DoInventoryCleanEvent", 44u32), ("SendResourcesToClient", 47u32), ("SendTranslatedPullListToServer", 48u32), ("UpdatePullListFromServerEvent", 54u32)] {
+            let .Some(i) = calls.named(want.0) else { assert false; return }
+            assert calls.calls[i].index == want.1
+        }
+        let .Some(send) = calls.named("SendResourcesToClient") else { assert false; return }
+        assert (calls.calls[send].flags & FUNC_NET_CLIENT) != 0u32 && (calls.calls[send].flags & FUNC_NET_RELIABLE) != 0u32
+        let .Some(params) = calls.calls[send].params else { assert false; return }
+        assert params.len() == 3u64 && params[0].name == "DisablePulling" && params[1].name == "PullCooldown"
+        let .List { of } = params[2].wire else { assert false; return }
+        let .Struct { fields } = of[0] else { assert false; return }
+        assert fields.len() == 3u64 && fields[1].wire is .Object && fields[2].wire is .Class
+    }
+}
+
+@tag("game-files")
+test "Structures Plus tells its player what can be pulled, as the replacing mod's classes, and takes the names back" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Mods", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        let _ = srv.load_workshop_mods("", srv.dino_registry.roots.content_root.clone(), "731604991,761535755")
+        assert srv.mod_worlds.len() == 1u64
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+        let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(PULL_BUFF, class_name_of(PULL_BUFF), Guid.zero())
+        let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Buff")
+        srv.peers[pi].view.observed.push(SeenActor { guid, ch: ActorChannel.new(300u32, guid, build_projectile_layout()), vel: Vec3.zero(), buff: archetype, on: NetworkGuid.invalid() })
+        let .Some(calls) = read_script_calls(srv.dino_registry.roots, PULL_BUFF) else { assert false; return }
+        let steel = srv.guid_cache.register_static_path("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_MetalIngot.PrimalItemResource_MetalIngot_C", Guid.zero())
+        let entry: Vec<RepPropValue> = [.Str { v: "Metal Ingot" }, .Object { v: NetworkGuid.invalid() }, .Object { v: steel }]
+        let list: Vec<RepPropValue> = [.Struct { fields: move entry }]
+        let names: Vec<RepPropValue> = [.Array { items: move list }]
+        let asks: Option<(Bunch, Bunch)> = try {
+            let pm = PackageMapClient.new()
+            let (ask, _) = calls.bunch(calls.named("UpdatePullListFromServerEvent") ?? 0u64, 300u32, guid, Vec.new<RepPropValue>(), mut pm, srv.guid_cache)?
+            let (back, _) = calls.bunch(calls.named("SendTranslatedPullListToServer") ?? 0u64, 300u32, guid, names, mut pm, srv.guid_cache)?
+            .Some((move ask, move back))
+        } catch { NetError { .. } => .None }
+        let .Some((ask, back)) = move asks else { assert false; return }
+
+        assert srv.receive_buff_bunch(pi, ask)
+        // The recorded answer names 110 classes, Ultra Stacks' own where it replaces the stock one.
+        let told = Vec.new<str>()
+        for i in 0..srv.peers[pi].pending_exports.len() {
+            let path = srv.guid_cache.full_path(srv.peers[pi].pending_exports[i]) ?? ""
+            if path.contains(".PrimalItem") { told.push(path) }
+        }
+        assert told.len() == 110u64
+        assert told[0] == "/Game/Mods/UltraStacks/Resources/PrimalItemResource_SubstrateAbsorbent_US.PrimalItemResource_SubstrateAbsorbent_US_C"
+        assert told[1] == "/Game/Mods/UltraStacks/Resources/PrimalItemResource_SnailPaste_US.PrimalItemResource_SnailPaste_US_C"
+
+        assert srv.receive_buff_bunch(pi, back)
+        let kept = srv.mod_worlds[0].rt.host.memory.get_property(srv.mod_worlds[0].buffs[0].1, "ResourceList") catch { _ => .None }
+        let .Array(items) = kept else { assert false; return }
+        assert items.len() == 1u64
+        let .Struct { fields, .. } = items[0] else { assert false; return }
+        assert fields[0].val == .Str("Metal Ingot") && fields[2].val == .Class(.Some("PrimalItemResource_MetalIngot_C"))
+    }
+}
