@@ -46,6 +46,12 @@ pub struct DinoAi {
     pub net_cull_sq: f32
     /// `bReplicatePitchWhileSwimming`: replicates pitch in `FRepMovement` while swimming.
     pub replicate_pitch_while_swimming: bool
+    /// `bReplicateVelocityHighQuality`: replicates high-precision linear velocity in `FRepMovement`.
+    pub replicate_velocity_hq: bool
+    /// `bReplicateRotationHighQuality`: replicates 16-bit full rotator in `FRepMovement`.
+    pub replicate_rotation_hq: bool
+    /// `bIsBossDino`: arena boss creature (keeps target across the arena).
+    pub is_boss: bool
     /// Its damaging cooked attacks, the first `attack_count` of them.
     pub attacks: [AttackSpec; 8]
     pub attack_count: u8
@@ -97,6 +103,9 @@ pub fn DinoAi.unread() -> DinoAi {
         spatialized: true,
         net_cull_sq: NET_CULL_DIST_SQ,
         replicate_pitch_while_swimming: false,
+        replicate_velocity_hq: false,
+        replicate_rotation_hq: false,
+        is_boss: false,
         attacks: [AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none()],
         attack_count: 0u8,
         aggro_fade: 0.1f32,
@@ -244,6 +253,9 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         spatialized: read_cooked_class_bool(roots, dino.clone(), "bUseNetworkSpatialization") ?? true,
         net_cull_sq: chain_f32(body, "NetCullDistanceSquared", 0i32, NET_CULL_DIST_SQ),
         replicate_pitch_while_swimming: read_cooked_class_bool(roots, dino.clone(), "bReplicatePitchWhileSwimming") ?? false,
+        replicate_velocity_hq: read_cooked_class_bool(roots, dino.clone(), "bReplicateVelocityHighQuality") ?? false,
+        replicate_rotation_hq: read_cooked_class_bool(roots, dino.clone(), "bReplicateRotationHighQuality") ?? false,
+        is_boss: read_cooked_class_bool(roots, dino.clone(), "bIsBossDino") ?? false,
         run_modifier: chain_f32(body, "RunningSpeedModifier", 0i32, 1.5f32),
         flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
         hunts_players,

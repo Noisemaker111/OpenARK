@@ -111,7 +111,7 @@ pub fn NetGuidCache.new() -> NetGuidCache {
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
 priv fn guid_key(outer: NetworkGuid, path_name: str) -> str {
-    "${outer.val}:$path_name"
+    "${outer.val}:${ascii_lower_str(path_name)}"
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)

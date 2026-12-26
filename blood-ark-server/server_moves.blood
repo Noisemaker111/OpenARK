@@ -18,7 +18,9 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
     let blocked = false
     let teleport_landed = false
 
+    let fell_below = srv.peers[pi].view.teleport_resync && srv.actors.mode[ai] == MODE_FALLING && f32_abs(srv.actors.pz[ai] - mv.client_loc.z) > 5.0f32
     if ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
+        srv.peers[pi].last_move_ms = srv.last_now_ms
         let di = srv.gameplay.mounted_dino_idx[ai].to_u64()
         // A dino is simulated at its feet; the wire speaks capsule centres.
         let half = srv.mount_half_height(di)
@@ -42,13 +44,23 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         if srv.peers[pi].view.teleport_resync && off_by <= 1200.0f32 {
             srv.peers[pi].view.teleport_resync = false
             srv.peers[pi].view.resync_moves = 0u32
-            teleport_landed = true
+            teleport_landed = !fell_below
         }
-        srv.awaiting_resync(pi, off_by)
+        fell_below || srv.awaiting_resync(pi, off_by)
     } {
+        if !fell_below && srv.actors.mode[ai] == MODE_FALLING {
+            let vz = srv.actors.vz[ai] - 980.0f32 * FIXED_DT_30HZ
+            let nz = srv.actors.pz[ai] + vz * FIXED_DT_30HZ
+            let min_z = srv.actors.floor_z[ai] + SURVIVOR_CAPSULE_HALF_HEIGHT + CHARACTER_FLOOR_DIST
+            if nz <= min_z { srv.actors.pz[ai] = min_z; srv.actors.vz[ai] = 0.0f32; srv.actors.mode[ai] = MODE_WALKING }
+            else { srv.actors.pz[ai] = nz; srv.actors.vz[ai] = vz }
+        }
+        if fell_below { srv.peers[pi].last_move_ms = srv.last_now_ms }
         auth_pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        auth_vel = Vec3.new(srv.actors.vx[ai], srv.actors.vy[ai], srv.actors.vz[ai])
         blocked = true
     } else {
+        srv.peers[pi].last_move_ms = srv.last_now_ms
         let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
         let req = mv.client_loc
         // Clamp step length to reasonable single-frame displacement (max 300 cm/frame; allow falling/landing drops after arena teleport)
@@ -120,7 +132,20 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         if !srv.structures.floors.is_empty() {
             let (slid, wall_hit) = srv.structures.sweep_walls(from, moved, stance_half_height)
             if wall_hit { moved = slid; adjusted = true }
-            if srv.structures.floor_under(moved, stance_half_height) is .Some(rest) && rest > moved.z {
+            let floor_rest = srv.structures.floor_under(moved, stance_half_height)
+            if floor_rest is .None {
+                let alen = std.f32.sqrt(mv.in_accel.x * mv.in_accel.x + mv.in_accel.y * mv.in_accel.y)
+                if alen > 1.0f32 {
+                    // UE4 `UCharacterMovementComponent::StepUp`: when pressing into a foundation's
+                    // side, lifting by MaxStepHeight clears the side wall so the capsule advances
+                    // past the edge tolerance onto the top surface.
+                    let nudge = Vec3.new(moved.x + (mv.in_accel.x / alen) * 0.32f32, moved.y + (mv.in_accel.y / alen) * 0.32f32, moved.z)
+                    if srv.structures.floor_under(nudge, stance_half_height) is .Some(nr) && nr - moved.z > 5.0f32 {
+                        floor_rest = .Some(nr)
+                    }
+                }
+            }
+            if floor_rest is .Some(rest) && rest > moved.z {
                 feet = Vec3.new(feet.x, feet.y, feet.z + rest - moved.z)
                 moved = Vec3.new(moved.x, moved.y, rest)
             }
@@ -175,24 +200,53 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
     let err_sq = auth_pos.sub(mv.client_loc).len_sq()
     let needs_adjust = err_sq > MAX_POSITION_ERROR_SQ
     if needs_adjust {
-        if (srv.peers[pi].adjustments_sent % 30u64) == 0u64 {
-            srv.log_net("[net-move] pi=$pi adjust #${srv.peers[pi].adjustments_sent + 1u64} client=(${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z}) server=(${auth_pos.x},${auth_pos.y},${auth_pos.z}) blocked=$blocked mode=${srv.actors.mode[ai]}")
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::SendClientAdjustment (at most once per 30 Hz server tick)
+        if mv.timestamp - srv.peers[pi].last_adjust_ts >= 0.030f32 || mv.timestamp < srv.peers[pi].last_adjust_ts {
+            srv.peers[pi].last_adjust_ts = mv.timestamp
+            if (srv.peers[pi].adjustments_sent % 30u64) == 0u64 {
+                srv.log_net("[net-move] pi=$pi adjust #${srv.peers[pi].adjustments_sent + 1u64} client=(${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z}) server=(${auth_pos.x},${auth_pos.y},${auth_pos.z}) blocked=$blocked mode=${srv.actors.mode[ai]}")
+            }
+            let adj = ClientAdjustPositionArgs {
+                timestamp: mv.timestamp,
+                new_loc: auth_pos,
+                new_vel: auth_vel,
+                new_base: NetworkGuid.invalid(),
+                has_base: false,
+                base_relative: false,
+                server_movement_mode: srv.wire_movement_mode(ai),
+            }
+            if srv.send_move_reply(pi, mv.timestamp, .Some(adj)) { srv.peers[pi].adjustments_sent += 1u64 }
         }
-        let adj = ClientAdjustPositionArgs {
-            timestamp: mv.timestamp,
-            new_loc: auth_pos,
-            new_vel: auth_vel,
-            new_base: NetworkGuid.invalid(),
-            has_base: false,
-            base_relative: false,
-            server_movement_mode: srv.wire_movement_mode(ai),
-        }
-        if srv.send_move_reply(pi, mv.timestamp, .Some(adj)) { srv.peers[pi].adjustments_sent += 1u64 }
     } else if srv.send_move_reply(pi, mv.timestamp, .None) {
         srv.peers[pi].acks_sent += 1u64
     }
     if (srv.peers[pi].server_moves_handled % 120u64) == 0u64 {
         srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
+    }
+}
+
+/// Runs UE4 `UCharacterMovementComponent::ForcePositionUpdate` (`0x24d5420`) for falling
+/// survivors whose client has been silent for >= 0.5 s (`TickComponent` `0x24b6e7c`).
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ForcePositionUpdate (0x24d5420), TickComponent (0x24b6e7c)
+pub fn ArkServer.tick_forced_player_falls(mut srv: ArkServer, dt: f32) {
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if ai >= srv.actors.len() || srv.peers[pi].view.ridden.is_some() { continue }
+        if srv.actors.mode[ai] != MODE_FALLING { continue }
+        let last = srv.peers[pi].last_move_ms
+        if last == 0u64 || srv.last_now_ms < last + 500u64 { continue }
+        let vz = srv.actors.vz[ai] - 980.0f32 * dt
+        let nz = srv.actors.pz[ai] + vz * dt
+        let gz = srv.collision.ground_z_at(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], srv.actors.floor_z[ai])
+        let min_z = gz + SURVIVOR_CAPSULE_HALF_HEIGHT + CHARACTER_FLOOR_DIST
+        if nz <= min_z {
+            srv.actors.pz[ai] = min_z
+            srv.actors.vz[ai] = 0.0f32
+            srv.actors.mode[ai] = MODE_WALKING
+        } else {
+            srv.actors.pz[ai] = nz
+            srv.actors.vz[ai] = vz
+        }
     }
 }
 

@@ -930,7 +930,7 @@ pub fn step_ai_and_status_tick(
 
         let acquired = acquire_targets(actors, mut gp, i, tick_num, lists)
         let st = tame_settings_tick(actors, mut gp, i, acquired)
-        let is_boss_or_minion = is_boss_species(gp.species_id[i])
+        let is_boss_or_minion = is_boss_species(gp.species_id[i]) || gp.ai[i].is_boss
 
         let calm = st == AI_STATE_IDLE || st == AI_STATE_WANDER
         if calm && actors.kind[i] == KIND_FLYER && gp.is_tamed[i] == 0u8 && gp.fly_cap[i] <= 0.0f32 && fly_wild(mut actors, mut gp, collision, i, tick_num, dt) {
@@ -1040,7 +1040,9 @@ pub fn step_ai_and_status_tick(
                     let dz = if is_aquatic { actors.pz[tu] - actors.pz[i] } else { 0.0f32 }
                     let d2 = dx * dx + dy * dy + dz * dz
                     let atk_r = gp.attack_range[i]
-                    let leash = if is_boss_or_minion || gp.is_tamed[i] != 0u8 {
+                    let leash = if is_boss_or_minion {
+                        30_000.0f32
+                    } else if gp.is_tamed[i] != 0u8 {
                         10_000.0f32
                     } else {
                         DEFAULT_LEASH_RANGE_CM
