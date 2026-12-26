@@ -593,6 +593,10 @@ pub struct StructureWorld {
     pub stasis_radii: Vec<f32>
     /// Classes past the built-in table.
     pub loaded: Vec<LoadedStructure>
+    /// `PlacementHitLocOffset` height of each kind.
+    pub rises: Vec<f32>
+    /// The piece the last placement took the place of.
+    pub replacing: Option<u64>
 }
 
 pub fn StructureWorld.new() -> StructureWorld {
@@ -615,6 +619,8 @@ pub fn StructureWorld.new() -> StructureWorld {
         net_ranges: Vec.new<f32>(),
         stasis_radii: Vec.new<f32>(),
         loaded: Vec.new<LoadedStructure>(),
+        rises: Vec.new<f32>(),
+        replacing: .None,
     }
 }
 
@@ -1207,11 +1213,12 @@ pub fn StructureWorld.place_structure(
     } else if cooked_station(req.kind) is .Some(st) && st.mounted {
         final_z = req.build_location.z + st.lift
     } else {
-        // Beds and boxes stay where the client traced them, on a floor or the ground.
-        let floor = sw.surface_z_at(final_x, final_y, req.build_location.z)
-        snapped = floor.is_some()
-        let under = floor ?? col.ground_z_at(final_x, final_y, req.build_location.z + 400.0f32, req.build_location.z)
-        final_z = if near_surface(req.build_location.z, under) { req.build_location.z + sw.lift_of(req.kind) } else { under + sw.rest_height(req.kind) }
+        // Simple Bed / Storage Box: snap onto friendly Foundation/Ceiling if present, else real terrain!
+        // Stock puts the origin where the client traced it.
+        let floor_z_opt = sw.surface_z_at(final_x, final_y, req.build_location.z)
+        snapped = floor_z_opt is .Some(_)
+        let under = floor_z_opt ?? col.ground_z_at(final_x, final_y, req.build_location.z + 400.0f32, req.build_location.z)
+        final_z = if std.f32.abs(req.build_location.z - under) <= GROUND_REACH_CM { req.build_location.z + sw.rise_of(req.kind) + sw.lift_of(req.kind) } else { under + sw.rest_height(req.kind) }
     }
 
     sw.commit_placement(req, owner_name, tribe_name, mut guid_cache, Vec3.new(final_x, final_y, final_z), final_yaw, snapped, parent_id)
@@ -1240,7 +1247,8 @@ pub fn StructureWorld.commit_placement(
     if !charge && sw.has_enemy_structure_nearby(final_x, final_y, req.owner_tribe_id, req.owner_steam_id) {
         return .Rejected { reason: "too close to enemy tribe structure" }
     }
-    if sw.has_slot_overlap(req.kind, final_x, final_y, final_z) {
+    sw.replacing = sw.replaceable_at(req, at)
+    if sw.replacing is .None && sw.has_slot_overlap(req.kind, final_x, final_y, final_z) {
         return .Rejected { reason: "overlapping existing structure" }
     }
 
@@ -1250,7 +1258,7 @@ pub fn StructureWorld.commit_placement(
     let actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${spec.class_name}_$sid")
     let has_inv = structure_category_has_inventory(spec.category)
     let inv_guid = if has_inv {
-        guid_cache.assign_component(actor_guid, structure_inventory_component_name(req.kind))
+        guid_cache.assign_component(actor_guid, sw.inventory_component_of(req.kind))
     } else {
         NetworkGuid.invalid()
     }

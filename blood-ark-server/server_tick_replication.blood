@@ -97,7 +97,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
             )?
         } catch { NetError { .. } => .None }) is .Some((b, ex)) {
             let was_open = b.open
-            if !was_open { srv.peers[pi].view.structure_sleep.awake_until[k] = srv.tick_count + SLEEP_AFTER_TICKS }
+            if was_open { srv.peers[pi].view.structure_sleep.opened_at[k] = srv.tick_count }
             if srv.queue_peer_bunch(pi, move b, ex) && was_open {
                 srv.peers[pi].actor_spawns_sent += 1u64
                 srv.log_net("[net-struct] pi=$pi spawn kind=${st.kind} id=${st.structure_id} ch=${srv.peers[pi].structure_channels[k].ch_index} compat=$compat")
