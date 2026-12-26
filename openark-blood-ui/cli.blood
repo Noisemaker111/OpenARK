@@ -329,9 +329,11 @@ pub fn run_dry_run_slice_cli(args: Vec<str>) -> u8
     let drop_asset = find_flag_value(args, "--drop-asset") ?? ""
     let drop_dist = find_flag_value(args, "--drop-dist") ?? "6.0"
     let drop_yaw = find_flag_value(args, "--drop-yaw") ?? "0"
+    let weapon_name = find_flag_value(args, "--weapon") ?? ""
     let out_path = find_flag_value(args, "--out") ?? "world-slice-1080p.png"
     let connect_addr = find_flag_value(args, "--connect")
     let show_hud = has_flag(args, "--show-hud")
+    let show_inv = has_flag(args, "--show-inventory")
     let live_window = has_flag(args, "--window")
 
     let cfg = match resolve_config_path() {
@@ -348,6 +350,8 @@ pub fn run_dry_run_slice_cli(args: Vec<str>) -> u8
         drop_dist,
         drop_yaw,
         show_hud,
+        show_inv,
+        weapon_name,
         live_window,
         connect_addr,
         out_path,

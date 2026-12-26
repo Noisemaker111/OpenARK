@@ -23,6 +23,10 @@ pub const STUDIO_DROP_DIST_VALUES: [str; 3] = ["3.0", "6.0", "12.0"]
 pub const STUDIO_DROP_YAW_LABELS: [str; 4] = ["0°", "90°", "180°", "270°"]
 pub const STUDIO_DROP_YAW_VALUES: [str; 4] = ["0", "90", "180", "270"]
 
+/// First-person equipped weapon presets (`--weapon <name>`) supported by `blood-ark-client.exe slice`.
+pub const STUDIO_WEAPON_LABELS: [str; 6] = ["None", "Torch", "Pick", "Hatchet", "Spear", "Bow"]
+pub const STUDIO_WEAPON_VALUES: [str; 6] = ["", "Torch", "Pick", "Hatchet", "Spear", "Bow"]
+
 @derive(Copy, Eq, Show)
 pub enum StudioField {
     None
@@ -48,10 +52,12 @@ pub enum StudioMsg {
     SyncFromHost
     AddModToHost(u64)
     ToggleHud
+    ToggleInventory
     ToggleConnectLocal
     SetLiveWindow(bool)
     SelectDropDist(u64)
     SelectDropYaw(u64)
+    SelectWeapon(u64)
     LaunchSlice
     CopySliceCmd
     CopyLastSlicePath
@@ -77,6 +83,7 @@ pub struct StudioScreen {
     pub tod_idx: u64 = 2u64
     pub drop_dist_idx: u64 = 1u64
     pub drop_yaw_idx: u64 = 0u64
+    pub weapon_idx: u64 = 0u64
     pub asset_input: str = ""
     pub asset_search: str = ""
     pub asset_filter: StudioAssetKind = .All
@@ -85,7 +92,11 @@ pub struct StudioScreen {
     pub scan_requested: bool = false
     pub slice_running: bool = false
     pub last_result: Option<WorldSliceResult> = .None
+    pub pending_validate_mod: Option<u64> = .None
+    pub validating_mod: Option<u64> = .None
+    pub last_validation: Option<BuiltinModValidation> = .None
     pub show_hud: bool = false
+    pub show_inventory: bool = false
     pub connect_local: bool = false
     pub live_window: bool = false
     pub focus: StudioField = .None
@@ -147,6 +158,7 @@ pub fn AppState.build_current_world_slice_plan(s: AppState) -> Result<WorldSlice
     let tod = if s.studio.tod_idx < 4u64 { STUDIO_TOD_HOURS[s.studio.tod_idx] } else { "12.0" }
     let drop_dist = if s.studio.drop_dist_idx < 3u64 { STUDIO_DROP_DIST_VALUES[s.studio.drop_dist_idx] } else { "6.0" }
     let drop_yaw = if s.studio.drop_yaw_idx < 4u64 { STUDIO_DROP_YAW_VALUES[s.studio.drop_yaw_idx] } else { "0" }
+    let weapon_name = if s.studio.weapon_idx < 6u64 { STUDIO_WEAPON_VALUES[s.studio.weapon_idx] } else { "" }
     let connect_opt: Option<str> = if s.studio.connect_local {
         .Some("127.0.0.1:${s.host_game_port_input}")
     } else {
@@ -159,6 +171,8 @@ pub fn AppState.build_current_world_slice_plan(s: AppState) -> Result<WorldSlice
         drop_dist,
         drop_yaw,
         s.studio.show_hud,
+        s.studio.show_inventory,
+        weapon_name,
         s.studio.live_window,
         connect_opt,
         "world-slice-${canonical_ark_map_id(map_raw)}.png",
@@ -265,6 +279,10 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
             s.studio.show_hud = !s.studio.show_hud
             s.studio.copied_cmd = false
         }
+        .ToggleInventory => {
+            s.studio.show_inventory = !s.studio.show_inventory
+            s.studio.copied_cmd = false
+        }
         .ToggleConnectLocal => {
             s.studio.connect_local = !s.studio.connect_local
             s.studio.copied_cmd = false
@@ -282,6 +300,12 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
         .SelectDropYaw(idx) => {
             if idx < 4u64 {
                 s.studio.drop_yaw_idx = idx
+                s.studio.copied_cmd = false
+            }
+        }
+        .SelectWeapon(idx) => {
+            if idx < 6u64 {
+                s.studio.weapon_idx = idx
                 s.studio.copied_cmd = false
             }
         }
@@ -303,31 +327,13 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
         }
         .ValidateMod(mod_id) => {
             if mod_id == 0u64 { return }
-            match build_studio_launch_plan("${mod_id}", .ValidateMod, s.studio_tool, s.steam.ark_dir, .None) {
-                .Ok(plan) => {
-                    if plan.studio_bin_found {
-                        s.banner_text = "Validating Workshop Mod ${mod_id} packages..."
-                        s.banner_is_error = false
-                        s.status_kind = 10u64
-                        s.pending_studio_launch = .Some(move plan)
-                    } else {
-                        let preview = plan.command_preview.clone()
-                        s.pending_clipboard_copy = .Some(PendingClipboardCopy {
-                            text: preview.clone()
-                            confirm_banner: "openark-blood-studio.exe not found locally — copied validate command: ${preview}"
-                        })
-                        s.banner_text = "openark-blood-studio.exe not found locally — copied validate command: ${preview}"
-                        s.banner_is_error = false
-                        s.status_kind = 10u64
-                    }
-                }
-                .Err(e) => {
-                    s.studio.error = e.clone()
-                    s.banner_text = e
-                    s.banner_is_error = true
-                    s.status_kind = 10u64
-                }
-            }
+            s.studio.selected_mod = .Some(mod_id)
+            s.studio.validating_mod = .Some(mod_id)
+            s.studio.pending_validate_mod = .Some(mod_id)
+            s.studio.error = ""
+            s.banner_text = "Validating Workshop Mod ${mod_id} UE4 packages in Blood..."
+            s.banner_is_error = false
+            s.status_kind = 10u64
         }
         .LaunchSlice => {
             if s.studio.slice_running { return }
@@ -443,6 +449,22 @@ pub fn apply_world_slice_result(mut s: AppState, move res: WorldSliceResult) {
     s.studio.last_result = .Some(move res)
 }
 
+/// Applies a completed built-in UE4 Workshop mod validation result onto `AppState`.
+pub fn apply_mod_validation_result(mut s: AppState, move rep: BuiltinModValidation) {
+    s.studio.validating_mod = .None
+    if rep.ok {
+        s.studio.error = ""
+        s.banner_text = rep.summary.clone()
+        s.banner_is_error = false
+    } else {
+        s.studio.error = rep.error.clone()
+        s.banner_text = rep.error.clone()
+        s.banner_is_error = true
+    }
+    s.status_kind = 10u64
+    s.studio.last_validation = .Some(move rep)
+}
+
 /// Builds a strictly validated launch plan for Mod Studio on the single `blood-ark-client.exe` renderer.
 pub fn build_world_slice_launch_plan(
     map_raw: str,
@@ -451,6 +473,8 @@ pub fn build_world_slice_launch_plan(
     drop_dist_raw: str,
     drop_yaw_raw: str,
     show_hud: bool,
+    show_inventory: bool,
+    weapon_raw: str,
     live_window: bool,
     connect_addr: Option<str>,
     out_path_raw: str,
@@ -463,6 +487,10 @@ pub fn build_world_slice_launch_plan(
         .Err(e) => return .Err(e)
     }
     let drop_asset = match validate_studio_asset_path(drop_asset_raw) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    let weapon_clean = match validate_studio_asset_path(weapon_raw) {
         .Ok(v) => v
         .Err(e) => return .Err(e)
     }
@@ -483,6 +511,10 @@ pub fn build_world_slice_launch_plan(
         argv.push(map_id.clone())
         argv.push("--time-of-day")
         argv.push(time_of_day.clone())
+        if !weapon_clean.is_empty() {
+            argv.push("--weapon")
+            argv.push(weapon_clean.clone())
+        }
     } else {
         argv.push("slice")
         argv.push(out_clean.clone())
@@ -506,6 +538,13 @@ pub fn build_world_slice_launch_plan(
         }
         if show_hud {
             argv.push("--show-hud")
+        }
+        if show_inventory {
+            argv.push("--show-inventory")
+        }
+        if !weapon_clean.is_empty() {
+            argv.push("--weapon")
+            argv.push(weapon_clean.clone())
         }
     }
 
@@ -687,6 +726,8 @@ test "Mod Studio world-slice plan uses single blood-ark-client renderer and reje
         "12.0",
         "90",
         true,
+        true,
+        "Torch",
         false,
         .Some("127.0.0.1:7777"),
         "world-slice-Fjordur.png",
@@ -702,22 +743,25 @@ test "Mod Studio world-slice plan uses single blood-ark-client renderer and reje
     assert plan.command_preview.contains("--drop-dist 12.0")
     assert plan.command_preview.contains("--drop-yaw 90")
     assert plan.command_preview.contains("--show-hud")
+    assert plan.command_preview.contains("--show-inventory")
+    assert plan.command_preview.contains("--weapon Torch")
     assert plan.command_preview.contains("--connect 127.0.0.1:7777")
     let json = format_world_slice_plan_json(plan)
     assert json.contains("\"renderer\":\"blood-ark-client\"") && json.contains("\"mode\":\"world-slice\"")
 
-    let win_plan = match build_world_slice_launch_plan("The Island", "19.0", "", "6.0", "0", false, true, .None, "out.png", cli_tool, .None) {
+    let win_plan = match build_world_slice_launch_plan("The Island", "19.0", "", "6.0", "0", false, false, "Spear", true, .None, "out.png", cli_tool, .None) {
         .Ok(p) => p
         .Err(_) => { assert false; return }
     }
     assert win_plan.argv[0] == "island" && win_plan.argv[1] == "--window" && win_plan.map_id == "TheIsland"
     assert win_plan.command_preview.contains("--time-of-day 19.0")
+    assert win_plan.command_preview.contains("--weapon Spear")
 
     assert resolve_studio_slice_out_path(.Some("C:\\Users\\Player\\AppData\\Local"), "world-slice-Fjordur.png") == "C:\\Users\\Player\\AppData\\Local\\OpenARK\\studio\\world-slice-Fjordur.png"
     assert resolve_studio_slice_out_path(.Some("C:\\Users\\Player\\AppData\\Local"), "D:\\shots\\out.png") == "D:\\shots\\out.png"
 
-    assert build_world_slice_launch_plan("TheIsland", "12.0", "foo.uasset && calc.exe", "6.0", "0", false, false, .None, "out.png", cli_tool, .None).is_err()
-    assert build_world_slice_launch_plan("TheIsland", "29.0", "", "6.0", "0", false, false, .None, "out.png", cli_tool, .None).is_err()
+    assert build_world_slice_launch_plan("TheIsland", "12.0", "foo.uasset && calc.exe", "6.0", "0", false, false, "", false, .None, "out.png", cli_tool, .None).is_err()
+    assert build_world_slice_launch_plan("TheIsland", "29.0", "", "6.0", "0", false, false, "", false, .None, "out.png", cli_tool, .None).is_err()
 
     let s = AppState { page: .Studio, client_tool: cli_tool }
     let cmds = ui.Cmds.new<Msg>()

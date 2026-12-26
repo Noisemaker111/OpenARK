@@ -709,6 +709,7 @@ priv enum WorkerCmd {
     LaunchStudioMod { plan: StudioLaunchPlan, dry_run: bool }
     LaunchWorldSlice { plan: WorldSliceLaunchPlan, local_app_data: Option<str>, dry_run: bool }
     ScanStudioAssets { ark_dir: Option<str>, steam_root: Option<str>, mod_ids: Vec<u64> }
+    ValidateWorkshopMod { ark_dir: Option<str>, steam_root: Option<str>, mod_id: u64 }
     RunModPackAudit { plan: AuditPackPlan }
     VerifyPatch { ark_dir: str }
     InstallPatch { ark_dir: str, steam_root: Option<str>, local_app_data: Option<str> }
@@ -1119,6 +1120,12 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         let items = scan_cooked_studio_assets(ark_dir, steam_root, mod_ids, 120u64)
                         let _ = ev_sink.try_send(.StudioAssetsReady(move items))
                     }
+                    .ValidateWorkshopMod { ark_dir, steam_root, mod_id } => {
+                        let tk = reserve_ticket(inbox, ep)
+                        let rep = validate_workshop_mod_builtin(ark_dir, steam_root, mod_id, 2000u64)
+                        let _ = ev_sink.try_send(.ModValidated(move rep))
+                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 12u64)
+                    }
                     .RunModPackAudit { plan } => {
                         let tk = reserve_ticket(inbox, ep)
                         let rep = execute_audit_pack_plan(plan, 60000u32)
@@ -1318,6 +1325,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             }
             if std.mem.replace(mut state.pending_studio_launch, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchStudioMod { plan, dry_run: dry_run_launch }) }
             if std.mem.replace(mut state.studio.pending_slice, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchWorldSlice { plan, local_app_data: local_app_data.clone(), dry_run: dry_run_launch }) }
+            if std.mem.replace(mut state.studio.pending_validate_mod, .None) is .Some(mod_id) { let _ = cmd_sink.try_send(.ValidateWorkshopMod { ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone(), mod_id }) }
             if state.studio.scan_requested {
                 state.studio.scan_requested = false
                 let mids: Vec<u64> = []

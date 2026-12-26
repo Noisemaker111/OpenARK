@@ -1579,6 +1579,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
         .LocalToolsReady { client_tool, server_tool, studio_tool } => { s.client_tool = move client_tool; s.server_tool = move server_tool; s.studio_tool = move studio_tool }
         .StudioAssetsReady(items) => { s.studio.assets = move items; s.studio.assets_scanned = true }
         .WorldSliceFinished(res) => apply_world_slice_result(mut s, move res)
+        .ModValidated(rep) => apply_mod_validation_result(mut s, move rep)
         .PublicServersReady(records) => {
             s.public_loaded = true
             for rec in move records {
