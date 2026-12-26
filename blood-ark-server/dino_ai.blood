@@ -15,6 +15,7 @@ pub struct DinoAi {
     /// Ground it will wander to: the least upright normal, and whether it may be under water.
     pub wander_floor_z: f32
     pub wanders_wet: bool
+    pub idle: IdleWalk
     pub follow_stop: f32
     /// `DragWeight`, and whether a knocked-out one can be dragged (`bCanBeDragged`).
     pub drag_weight: f32
@@ -74,6 +75,7 @@ pub fn DinoAi.unread() -> DinoAi {
         wander_extra: 550.0f32,
         wander_floor_z: 0.7f32,
         wanders_wet: false,
+        idle: IdleWalk.unread(),
         follow_stop: DEFAULT_FOLLOW_STOP_DIST_CM,
         drag_weight: SURVIVOR_DRAG_WEIGHT,
         draggable: true,
@@ -228,6 +230,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         wander_extra: chain_f32(controller, "WanderRandomDistanceAmount", 0i32, 300.0f32),
         wander_floor_z: chain_f32(controller, "MinimumWanderGroundNormalZ", 0i32, 0.7f32),
         wanders_wet: cooks_true(roots, dino, "bIsAmphibious") || cooks_true(roots, dino, "bUseAmphibiousTargeting") || cooks_true(roots, dino, "bIsWaterDino"),
+        idle: load_idle_walk(roots, controller),
         follow_stop: chain_f32(controller, "FollowStoppingDistance", 0i32, 250.0f32),
         drag_weight: chain_f32(body, "DragWeight", 0i32, SURVIVOR_DRAG_WEIGHT),
         draggable: read_cooked_class_bool(roots, dino.clone(), "bCanBeDragged") ?? true,

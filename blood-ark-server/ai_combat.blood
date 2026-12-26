@@ -930,7 +930,7 @@ pub fn step_ai_and_status_tick(
             if gp.ai_state_timer[i] <= 0.0f32 { start_wander(actors, mut gp, collision, shapes, i, tick_num, is_aquatic) }
         } else if st == AI_STATE_WANDER {
             let left = Vec3.new(gp.goal_x[i] - actors.px[i], gp.goal_y[i] - actors.py[i], if is_aquatic { gp.goal_z[i] - actors.pz[i] } else { 0.0f32 })
-            if left.len_sq() < WANDER_REACH_CM * WANDER_REACH_CM || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {
+            if left.len_sq() < gp.ai[i].idle.reach * gp.ai[i].idle.reach || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {
                 rest_after_wander(mut gp, i, tick_num)
                 actors.ax[i] = 0.0f32
                 actors.ay[i] = 0.0f32

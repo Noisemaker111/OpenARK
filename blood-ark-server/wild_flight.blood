@@ -2,9 +2,8 @@
 /// their own AI controller and of the behaviour tree it names for having no enemy.
 namespace blood_ark_server
 
-/// Reach of the tree's `MoveDirectlyToward` in the air and to a landing spot, and the time limit of both.
-/// @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoSeek_BT.uasset BTTask_MoveDirectlyToward_14 AcceptableRadius, BTDecorator_TimeLimit_59; DinoFlyerSeek_BT.uasset BTTask_MoveDirectlyToward_0
-priv const LEG_REACH_CM: f32 = 300.0f32
+/// Reach of the tree's `MoveDirectlyToward` to a landing spot, and its time limit.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/DinoFlyerSeek_BT.uasset BTTask_MoveDirectlyToward_0 AcceptableRadius, BTDecorator_TimeLimit_0
 priv const LANDING_REACH_CM: f32 = 150.0f32
 priv const LEG_SECS: f32 = 30.0f32
 /// How far below a destination the ground is looked for, and above which height a flyer only descends.
@@ -181,7 +180,7 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
         }
     }
     let goal = Vec3.new(gp.goal_x[i], gp.goal_y[i], gp.goal_z[i])
-    let reach = if s.landing { LANDING_REACH_CM } else { LEG_REACH_CM }
+    let reach = if s.landing { LANDING_REACH_CM } else { gp.ai[i].idle.reach }
     // Between legs `ai_state` is idle and the flyer hovers out its wait.
     let on_leg = gp.ai_state[i] == AI_STATE_WANDER
     let done = s.leg_left <= 0.0f32 || (on_leg && goal.sub(at).len_sq() < reach * reach)
@@ -208,13 +207,13 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
     if done {
         if next_leg(collision, f, at, seed) is .Some(to) {
             goal = to
-            s.leg_left = LEG_SECS
+            s.leg_left = gp.ai[i].idle.secs
             gp.goal_x[i] = to.x
             gp.goal_y[i] = to.y
             gp.goal_z[i] = to.z
             gp.ai_state[i] = AI_STATE_WANDER
         } else {
-            s.leg_left = 2.0f32 + ai_hash_f32(seed ^ 0x4444u32) * 5.0f32
+            s.leg_left = gp.ai[i].idle.lost.secs(ai_hash_f32(seed ^ 0x4444u32))
             gp.ai_state[i] = AI_STATE_IDLE
         }
     }

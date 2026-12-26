@@ -50,6 +50,14 @@ test "cooked sight, wander, reach and temperament match the dumped Blueprints" {
         assert trike.temperament() == TEMPER_NEUTRAL && trike.notify_range == 7000.0f32 && trike.follow_stop == 400.0f32
         let .Some(rex) = load_dino_ai(roots, species_asset(SPECIES_REX).bp_package, teams) else { assert false; return }
         assert rex.hunts_players && rex.sight_range == 6500.0f32 && rex.notify_range == 5000.0f32
+        assert rex.idle == IdleWalk.unread()
+        // Each kind idles by its own tree: a Troodon rests briefly, a Quetzal's flying tree hands over to a long walk, a Tridacna stays put.
+        let .Some(troodon) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP", teams) else { assert false; return }
+        assert troodon.idle.rest == RandomWait { least: 0.0f32, extra: 1.5f32, power: 3.0f32 } && troodon.idle.lost.least == 1.0f32
+        let .Some(quetz) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Quetzalcoatlus/Quetz_Character_BP", teams) else { assert false; return }
+        assert quetz.idle.walks && quetz.idle.secs == 120.0f32 && quetz.idle.reach == 300.0f32
+        let .Some(clam) = load_dino_ai(roots, "/Game/Abyss/Dinos/Tridacna/Tridacna_Character_BP", teams) else { assert false; return }
+        assert !clam.idle.walks
     }
 }
 
@@ -84,7 +92,7 @@ test "hitting one of a herd turns its neighbours on the attacker, runners run in
     assert gp.ai_state[1] == AI_STATE_AGGRO_CHASE && gp.target_actor_idx[1] == 0i32
     assert gp.ai_state[2] == AI_STATE_AGGRO_CHASE
     // The third is out of the first's alert range.
-    assert gp.ai_state[3] == AI_STATE_WANDER
+    assert gp.ai_state[3] == AI_STATE_IDLE
 
     for i in 1..gp.len() { gp.temperament[i] = TEMPER_PASSIVE_FLEE }
     let _ = apply_damage_and_torpor(mut actors, mut gp, 3u64, 0i32, 5.0f32, 0.0f32, mults)
