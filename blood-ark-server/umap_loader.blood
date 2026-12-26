@@ -2504,7 +2504,7 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
         }
         for si in 0..umaps[ui].tri_sources.len() { let (end_t, p) = umaps[ui].tri_sources[si]; all_tri_sources.push((base_tri + end_t, p.clone())) }
         for wi in 0..umaps[ui].water_volumes.len() {
-            all_water.push(umaps[ui].water_volumes[wi])
+            if !ascii_lower_str(umaps[ui].package_path).ends_with("cave_1") { all_water.push(umaps[ui].water_volumes[wi]) }
         }
         if umaps[ui].has_water_plane && !has_water_plane {
             has_water_plane = true
