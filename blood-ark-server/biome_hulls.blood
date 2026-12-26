@@ -1,0 +1,59 @@
+/// The true shape of a map volume: which side of each face of its cooked convex hulls a point is on.
+namespace blood_ark_server
+
+/// How far off a face a corner may lie and still be on it, and a point still be inside.
+/// @derived measured on TheIslandSubMaps volume corners, stored to a hundredth of a unit up to 100000 from their center
+const ON_FACE_CM: f32 = 1.0f32
+
+/// One face of a convex hull: the unit direction out of it and how far out it lies.
+@derive(Copy, Eq, Show)
+pub struct HullSide {
+    pub out: Vec3
+    pub reach: f32
+}
+
+/// The faces of the convex hull around `corners`: every plane through three of them with all the others behind it.
+/// @derived UE4.5 FKConvexElem VertexData, cooked to a PxConvexMesh whose hull polygons are these planes
+pub fn hull_sides(corners: Vec<Vec3>) -> Vec<HullSide> {
+    let sides = Vec.new<HullSide>()
+    for i in 0..corners.len() {
+        for j in i + 1u64..corners.len() {
+            for k in j + 1u64..corners.len() {
+                let n = corners[j].sub(corners[i]).cross(corners[k].sub(corners[i]))
+                let size = n.len()
+                if size < 1.0f32 { continue }
+                let out = Vec3.new(n.x / size, n.y / size, n.z / size)
+                let reach = out.dot(corners[i])
+                let before = false
+                let behind = false
+                for c in 0..corners.len() {
+                    let off = out.dot(corners[c]) - reach
+                    if off > ON_FACE_CM { before = true }
+                    if off < -ON_FACE_CM { behind = true }
+                }
+                if before == behind { continue }
+                let side = if before { HullSide { out: Vec3.new(-out.x, -out.y, -out.z), reach: -reach } } else { HullSide { out, reach } }
+                let known = false
+                for s in 0..sides.len() {
+                    if sides[s].out.dot(side.out) > 0.999999f32 && std.f32.abs(sides[s].reach - side.reach) <= ON_FACE_CM { known = true }
+                }
+                if !known { sides.push(side) }
+            }
+        }
+    }
+    sides
+}
+
+/// Whether `p`, from the volume's center, is inside one of its hulls.
+/// @derived ShooterGameServer.pdb ABiomeZoneVolume overlap against its UBrushComponent body
+fn Climate.hulls_hold(c: Climate, v: BiomeVolume, p: Vec3) -> bool {
+    for h in v.first_hull..v.first_hull + v.hull_count {
+        let (first, count) = c.hulls[h]
+        let inside = count > 0u64
+        for s in first..first + count {
+            if c.sides[s].out.dot(p) - c.sides[s].reach > ON_FACE_CM { inside = false; break }
+        }
+        if inside { return true }
+    }
+    false
+}

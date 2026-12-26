@@ -505,7 +505,17 @@ pub fn LiveDinoBank.reskin_live(
 /// Evaluates default idle skeletal animation poses at `sim_t`.
 /// @derived USkeletalMeshComponent::RefreshBoneTransforms (ShooterGame.pdb)
 pub fn LiveDinoBank.reskin(bank: LiveDinoBank, sim_t: f32) needs { ArkWgpuHost, WgpuFfi } {
-    bank.reskin_live(sim_t, .None)
+    for i in 0..bank.parts.len() {
+        let p = bank.parts[i]
+        if p.anim is .Some(a) {
+            let pcs = evaluate_anim_pose_cs(p.sk.bones.view_of(), a, sim_t)
+            let gb = pack_animated_skeletal_mesh_section_to_gpu(
+                p.sk, p.bind_cs.view_of(), pcs.view_of(),
+                p.section, 0.0f32, 0.0f32, 0.0f32, p.scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+            )
+            let _ = upload_slot(p.slot, gb)
+        }
+    }
 }
 
 /// Uploads live server-replicated creature instances (plus optional local third-person survivor)

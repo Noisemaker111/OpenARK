@@ -783,6 +783,7 @@ pub fn step_ai_and_status_tick(
     dt_raw: f32,
     tick_num: u64,
     mults: GameplayMultipliers,
+    played: Vec<u64>,
 ) -> AiTickCounters {
     let counters = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, wakeups: 0u32 }
     if !std.f32.is_finite(dt_raw) || dt_raw < MIN_TICK_TIME {
@@ -805,6 +806,9 @@ pub fn step_ai_and_status_tick(
             continue
         }
         if gp.stasis[i] != 0u8 { continue }
+        // A survivor nobody is playing neither starves nor heals: `played` are the ones with a player.
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), APrimalCharacter::IsValidForStatusUpdate (0x004fa9d0)
+        if actors.kind[i] == KIND_PLAYER && !played.contains(i) { continue }
 
         // 1a. Food, water, oxygen & health regeneration ticks
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus ProneWaterFoodConsumptionMultiplier

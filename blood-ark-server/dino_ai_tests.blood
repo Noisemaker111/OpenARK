@@ -245,7 +245,7 @@ test "a wild Pteranodon takes off, wanders inside its cooked heights and lands; 
         let was = actors.mode[1]
         let shapes = Vec.new<CharacterCollisionShape>()
         for t in 0u64..36000u64 {
-            let _ = step_ai_and_status_tick(mut actors, mut gp, world, shapes, 1.0f32 / 30.0f32, t, GameplayMultipliers.stock())
+            let _ = step_ai_and_status_tick(mut actors, mut gp, world, shapes, 1.0f32 / 30.0f32, t, GameplayMultipliers.stock(), [0u64])
             // The fixture ends at 16000; keep it over land.
             if std.f32.abs(actors.px[1]) > 11_000.0f32 || std.f32.abs(actors.py[1]) > 11_000.0f32 {
                 actors.px[1] = 0.0f32
@@ -261,7 +261,7 @@ test "a wild Pteranodon takes off, wanders inside its cooked heights and lands; 
         actors.mode[1] = MODE_FLYING
         actors.pz[1] = actors.pz[1] + 900.0f32
         gp.is_dead[1] = 1u8
-        for t in 0u64..300u64 { let _ = step_ai_and_status_tick(mut actors, mut gp, world, shapes, 1.0f32 / 30.0f32, t, GameplayMultipliers.stock()) }
+        for t in 0u64..300u64 { let _ = step_ai_and_status_tick(mut actors, mut gp, world, shapes, 1.0f32 / 30.0f32, t, GameplayMultipliers.stock(), [0u64]) }
         assert actors.mode[1] == MODE_WALKING && actors.pz[1] == actors.floor_z[1]
     }
 }
