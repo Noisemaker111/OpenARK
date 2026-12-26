@@ -69,6 +69,14 @@ fn handle_hotbar_and_fire(
                     }
                 }
             }
+            // Build mode wheel rotation and RMB cancel
+            if !inv_ui_on && build.kind != 0u16 {
+                if pst.wheel_delta != 0i32 { build.rotate_by_wheel(pst.wheel_delta) }
+                if (pst.key_mask & WIN_KEY_RMB) != 0u32 {
+                    let _ = build.hold(.None)
+                    write_line("build_mode: cancelled via RMB")
+                }
+            }
             // Live LMB primary weapon fire (`ServerStartWeaponFire` 343) or harvest (`ServerStartWeaponAltFire` 342) + swing animation
             let lmb_down = (pst.key_mask & WIN_KEY_LMB) != 0u32
             if lmb_down && !prev_lmb_down && !inv_ui_on && !hotbar_clicked && build.kind != 0u16 {
@@ -89,9 +97,8 @@ fn handle_hotbar_and_fire(
                 }
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
-                        if is_ranged {
-                            let _ = sess.send_weapon_fire_rpc()
-                        } else {
+                        let _ = sess.send_weapon_fire_rpc()
+                        if !is_ranged {
                             let _ = sess.send_harvest_rpc()
                         }
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
