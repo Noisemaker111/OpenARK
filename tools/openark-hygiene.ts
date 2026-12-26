@@ -22,6 +22,7 @@ import { commandError, wantsJson } from "./openark-shared";
 import { addedLinesVsMain, findOffsetArithmetic, OFFSET_FIX, type AddedLine } from "./offset-lint";
 import { checkPanelDistFreshness, PANEL_REBUILD_CMD } from "../ark-render/tools/lib/panel-dist.ts";
 import { driftRoots, isDriftScoped, scanFile } from "./stock-drift";
+import { checkModInfra } from "./mod-infra";
 
 export const HYGIENE_DOC_FILES = [
   "README.md",
@@ -556,6 +557,10 @@ export function checkHygiene(root: string, opts: {
       }
     }
   }
+  if (exists(path.join(root, "blood/panel/settings.blood"))) {
+    for (const c of checkModInfra(root)) add(c.id, c.ok, c.detail);
+  }
+
   add("panel-secret:scan", true, `${panelBloodFiles} production blood/panel/*.blood files free of hardcoded default secrets`);
 
   const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);

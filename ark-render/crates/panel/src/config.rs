@@ -714,7 +714,7 @@ pub fn live_settings_kv(c: &Config, map: &str) -> String {
             continue;
         };
         let mode = item.get("apply_mode").and_then(|v| v.as_str()).unwrap_or("restart");
-        if mode == "restart" || !matches!(kind, "number" | "int" | "bool") {
+        if !file.ends_with(".ini") || mode == "restart" || !matches!(kind, "number" | "int" | "bool") {
             continue;
         }
         let k = setting_key(file, section, name);
