@@ -13,8 +13,6 @@ const TICK: Duration = Duration::from_micros(33_333);
 /// A tick takes milliseconds. After this long the server is asked for something else, to learn whether it is slow or the word that the
 /// tick is done was lost.
 const ASK_AGAIN: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 10_000 });
-/// Unix time every stepped replay starts at, so two runs see the same clock.
-const EPOCH_MS: u64 = 1_766_000_000_000;
 
 /// Where one session of a stepped server listens.
 #[derive(Clone, Copy)]
@@ -68,6 +66,8 @@ struct Step {
     game: SocketAddr,
     inbox: VecDeque<Vec<u8>>,
     start: Instant,
+    /// Unix time the recording began at, ms: the server under test is given the date the real one had.
+    began: u64,
     elapsed: Duration,
     next: Duration,
     /// Real time spent waiting for the server's ticks.
@@ -79,14 +79,15 @@ struct Step {
 thread_local! { static STEP: RefCell<Option<Step>> = const { RefCell::new(None) }; }
 
 /// Steps this session of the server from here on, on this thread, over `socket`, which has to hold all the server sends at once.
-pub fn start(session: Session, socket: UdpSocket) -> Result<(), String> {
+/// Its clock starts at `began`, Unix ms.
+pub fn start(session: Session, socket: UdpSocket, began: u64) -> Result<(), String> {
     let open = |s: UdpSocket| {
         s.set_read_timeout(Some(Duration::from_secs(1)))?;
         Ok(s)
     };
     let socket = open(socket).map_err(|e: std::io::Error| e.to_string())?;
     let at = |port| SocketAddr::from(([127, 0, 0, 1], port));
-    STEP.set(Some(Step { socket, clock: at(session.clock), game: at(session.game), inbox: VecDeque::new(), start: Instant::now(), elapsed: Duration::ZERO, next: TICK, waited: Duration::ZERO, saves: 0 }));
+    STEP.set(Some(Step { socket, clock: at(session.clock), game: at(session.game), inbox: VecDeque::new(), start: Instant::now(), began, elapsed: Duration::ZERO, next: TICK, waited: Duration::ZERO, saves: 0 }));
     Ok(())
 }
 
@@ -104,7 +105,7 @@ pub fn now() -> Instant {
 }
 
 pub fn ms() -> u64 {
-    STEP.with_borrow(|s| s.as_ref().map_or_else(super::now_ms, |s| EPOCH_MS + s.elapsed.as_millis() as u64))
+    STEP.with_borrow(|s| s.as_ref().map_or_else(super::now_ms, |s| s.began + s.elapsed.as_millis() as u64))
 }
 
 /// The socket a stepped session plays over.
@@ -145,7 +146,7 @@ pub fn advance(wait: Duration) -> Result<(), String> {
         s.elapsed = s.next;
         s.next += TICK;
         let asked = Instant::now();
-        let now = (EPOCH_MS + s.elapsed.as_millis() as u64).to_string();
+        let now = (s.began + s.elapsed.as_millis() as u64).to_string();
         s.socket.send_to(now.as_bytes(), s.clock).map_err(|e| format!("the server is gone: {e}"))?;
         let mut buf = [0; 65536];
         let mut again = false;
@@ -184,6 +185,9 @@ pub fn advance(wait: Duration) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// 25 December 2026, 21:00 UTC.
+    const BEGAN: u64 = 1_798_232_400_000;
+
     /// Ticks once on a server whose first word comes late or never, then once more.
     fn two_ticks(first: Option<Duration>) -> (Result<(), String>, Result<(), String>) {
         let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -193,7 +197,10 @@ mod tests {
             let mut buf = [0; 64];
             let mut first = Some(first);
             while let Ok((n, from)) = server.recv_from(&mut buf) {
-                let word: &[u8] = if &buf[..n] == b"save" { b"[saved]" } else { b"[step]" };
+                let said = std::str::from_utf8(&buf[..n]).unwrap();
+                // The server is told the recording's own time, not this machine's.
+                assert!(said == "save" || (BEGAN..BEGAN + 1000).contains(&said.parse().unwrap()), "{said}");
+                let word: &[u8] = if said == "save" { b"[saved]" } else { b"[step]" };
                 match first.take() {
                     Some(None) => continue,
                     Some(Some(late)) => std::thread::sleep(late),
@@ -202,7 +209,7 @@ mod tests {
                 server.send_to(word, from).unwrap();
             }
         });
-        start(at, me).unwrap();
+        start(at, me, BEGAN).unwrap();
         let said = (advance(TICK), advance(TICK));
         stop();
         said
