@@ -398,6 +398,16 @@ fn ArkServer.put_on_hotbar(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, 
         }
     }
     srv.inventories[ai].items[at].slot_index = slot
+    let it = srv.inventories[ai].items[at]
+    if srv.class_package(.Object { v: srv.item_guids.guid_for(it.kind) }) is .Some(pkg) {
+        let s = srv.order_groups.slot(srv.player_id(pi))
+        let su = slot.to_u32().to_u64()
+        if srv.order_groups.survivors[s].slot_classes[su] != pkg || srv.order_groups.survivors[s].slot_engrams[su] != it.is_engram {
+            srv.order_groups.survivors[s].slot_classes[su] = move pkg
+            srv.order_groups.survivors[s].slot_engrams[su] = it.is_engram
+            srv.replicate_tribe_state(pi)
+        }
+    }
     touched.push(at)
     for n in 0..touched.len() {
         let args = srv.encode_client_add_item_for_peer(pi, guid, srv.inventories[ai], touched[n], ClientAddItemOptions { equip_item: false, show_hud: true })

@@ -342,6 +342,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     let t_drop1 = std.sys.Clock.now()
 
     let sky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, cfg.anim_time)
+    let uw_ext = load_underwater_extinction(dirs.content_root)
     let env_fx = EnvironmentFx.with_sea(slice.sea_y_m, 1.65f32)
 
     // Optional live UDP gameplay session against headless `blood-ark-server` on the exact same single renderer:
@@ -422,6 +423,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
         let _ = ArkWgpuHost.umg_set_enabled(if batches.len() > 0u64 { 1u32 } else { 0u32 })
     }
 
+    env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
@@ -1213,6 +1215,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
     let width = jobs[0].width
     let height = jobs[0].height
     let max_tex0 = jobs[0].max_tex
+    let uw_ext = load_underwater_extinction(dirs.content_root)
     let any_hud = for ji in 0u64..jobs.len() { if jobs[ji].show_hud { break true } } else { false }
     let .Ok(bk) = try GpuBookkeeper.new(width, height, 1u64) else {
         write_line("error: GpuBookkeeper init failed for ${width}x${height}")
@@ -1371,6 +1374,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         )
         let sky = SkyParams.from_map_settings(map_sky, job.tod, 0.42f32)
         let env_fx = EnvironmentFx.with_sea(slice.sea_y_m, 1.65f32)
+        env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
         pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
         let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else { continue }

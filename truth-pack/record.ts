@@ -97,6 +97,9 @@ export const TRUTH_SCENES: CaptureSceneDef[] = [
       `cheat SpawnActorSpread ${WALL_METAL} 2500 0 0 20 1400`,
     ],
   },
+  { name: "redwoods", what: "redwood canopy at golden hour", at: [lon(48), lat(58), 14000], land: "fall", look: [40, -4], hour: "16:30", settleS: 4 },
+  { name: "sunrise-beach", what: "low-angle sunrise over beach and ocean", at: [65500, 249200, -13500], land: "fall", look: [50, -8], hour: "06:15", settleS: 3 },
+  { name: "volcano-rim", what: "high-altitude volcano terrain and fog", at: [lon(43), lat(43), 38000], land: "fall", look: [120, -6], hour: "14:00", settleS: 4 },
 ];
 
 interface CaptureSessionState {
@@ -461,6 +464,27 @@ async function captureScenes(outDir: string, onlyNames?: string[]) {
       `${JSON.stringify({ kind: "frames", scene: s.name, heldout: isHeldout, at: new Date(t0).toISOString(), pure_stock: true, state, mb })}\n`,
     );
     say(`captured ${s.name}: ${mb} MB .rdc (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
+  }
+
+  // Persist the exact live session's pure-stock TheIsland.ark world save (including real wild dinos
+  // and big-base structures) before capture-down restores SavedArksLocal, so offline slice can load it.
+  try {
+    const arksDir = path.join(slotPaths(sess.slot).dir, "ShooterGame", "Saved", "SavedArksLocal");
+    const liveArk = path.join(arksDir, "TheIsland.ark");
+    const beforeMtime = fs.existsSync(liveArk) ? fs.statSync(liveArk).mtimeMs : 0;
+    cmd("cheat saveworld");
+    for (let w = 0; w < 20; w++) {
+      await wait(0.5);
+      if (fs.existsSync(liveArk) && fs.statSync(liveArk).mtimeMs > beforeMtime) break;
+    }
+    if (fs.existsSync(liveArk)) {
+      const destArk = path.join(outDir, "TheIsland.ark");
+      fs.copyFileSync(liveArk, destArk);
+      const arkMb = (fs.statSync(destArk).size / 2 ** 20).toFixed(2);
+      say(`saved session world snapshot: ${destArk} (${arkMb} MB)`);
+    }
+  } catch (e) {
+    say(`world save snapshot note: ${(e as Error).message}`);
   }
 }
 

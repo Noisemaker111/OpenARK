@@ -4,7 +4,7 @@ name: queue
 on:
   workflow_run:
     workflows: [checks]
-    types: [completed]
+    types: [requested, completed] # at the push too: a change is scored while its own checks run
   schedule:
     - cron: "*/10 * * * *" # one opened, or taken out of draft, after its checks had ended
   workflow_dispatch:
