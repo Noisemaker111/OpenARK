@@ -146,7 +146,7 @@ pub fn PlacedSolids.build(move meshes: Vec<BvhBranch>, move solids: Vec<PlacedSo
             }
         }
         // The box as a triangle from corner to corner, which is all the builder looks at.
-        boxes.push(WorldTri { v0: whole.min, v1: whole.max, v2: whole.min, face_normal: Vec3.unit_z(), face_index: i.to_u32(), material_index: 0u16 })
+        boxes.push(WorldTri { v0: whole.min, v1: whole.max, v2: whole.min, face_normal: Vec3.unit_z(), face_index: i.to_u32(), material_index: 0u16, hull: 0u16 })
     }
     if boxes.is_empty() { return PlacedSolids { meshes: move meshes, solids: move solids, sources: move sources, order: Vec.new<u32>(), nodes: Vec.new<BvhNode>() } }
     let sorted = build_branch(move boxes, 2u64)
