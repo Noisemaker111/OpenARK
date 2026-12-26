@@ -840,7 +840,7 @@ pub fn step_ai_and_status_tick(
         // Conscious tamed dinos accumulate passive XP (`ExperienceAutomaticConsciousIncreaseSpeed` = 0.01,
         // scaled by `AddExperience`'s 4.0 * `XPMultiplier`). Clients hear of it with the other values (`share_now`).
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), AddExperience (0x00580d10), ServerSyncReplicatedValues (0x0057b510)
-        if actors.kind[i] != KIND_PLAYER && gp.is_tamed[i] != 0u8 && gp.unconscious[i] == 0u8 {
+        if actors.kind[i] != KIND_PLAYER && gp.is_tamed[i] != 0u8 && gp.unconscious[i] == 0u8 && !played.is_empty() {
             gp.xp[i] = gp.xp[i] + 0.01f32 * 4.0f32 * mults.xp_mult * dt
         }
 
