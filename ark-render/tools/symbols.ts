@@ -48,15 +48,15 @@ export const EXPORT_SOURCES = ["ark-render/crates/ark-render/src", "games/evolve
  * into; default the one beside the PDB). Every built payload needs a fresh one: a table from an
  * older payload lacks the names newer code calls, and those features stay off on Tiny.
  */
-export function exportSymbols(outBin: string, win64: string, exe = join(win64, "ShooterGame.exe")): string {
-  const p = Bun.spawnSync(
+export async function exportSymbols(outBin: string, win64: string, exe = join(win64, "ShooterGame.exe")): Promise<string> {
+  const p = Bun.spawn(
     ["cargo.exe", "run", "-q", "--release", "--manifest-path", "games/evolved/arkpdb/Cargo.toml", "--bin", "pdbscan", "--",
       join(win64, "ShooterGame.pdb"), "export-symbols", exe, outBin,
       ...EXPORT_SOURCES.flatMap((d) => ["--src", join(REPO, d)])],
     { cwd: REPO, stdout: "pipe", stderr: "pipe" },
   );
-  const text = (p.stdout.toString() + p.stderr.toString()).trim();
-  if (p.exitCode !== 0 || !existsSync(outBin)) throw new Error(`symbol export failed:\n${text.slice(-1500)}`);
+  const text = (await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()])).join("").trim();
+  if ((await p.exited) !== 0 || !existsSync(outBin)) throw new Error(`symbol export failed:\n${text.slice(-1500)}`);
   return text.split("\n").at(-1)?.slice(0, 160) ?? "";
 }
 

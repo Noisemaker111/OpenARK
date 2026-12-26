@@ -158,8 +158,9 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
     let next_land = f.land_every + (ai_hash_f32(seed ^ 0x1111u32) * 2.0f32 - 1.0f32) * f.land_spread
     if actors.mode[i] != MODE_FLYING {
         // @derived ShooterGameServer.pdb UCharacterMovementComponent::SetDefaultMovementMode (0x024b3e90), DinoFlyerSeek_BT:
-        // flyers whose DefaultLandMovementMode is MOVE_Falling (Tapejara, Dimorph) launch into flight on wake.
-        if actors.mode[i] == MODE_FALLING && gp.ai[i].default_land_mode == MODE_FALLING {
+        // airborne flyers whose DefaultLandMovementMode is MOVE_Falling (Dimorph) launch into flight on wake;
+        // grounded ones (Tapejara) fall onto the ground first (MOVE_Walking) before rolling takeoff.
+        if actors.mode[i] == MODE_FALLING && gp.ai[i].default_land_mode == MODE_FALLING && actors.pz[i] > actors.floor_z[i] + 15.0f32 {
             s = FlightState { fly_in: f.fly_every, land_in: std.f32.max(f.land_wait, next_land), leg_left: 0.0f32, landing: false }
             gp.flight[i] = s
             actors.mode[i] = MODE_FLYING
@@ -204,9 +205,14 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
         s.leg_left = 0.0f32
         let ground = collision.ground_z_at(at.x, at.y, at.z + 60.0f32, actors.floor_z[i])
         if at.z - ground <= f.touch_down {
-            actors.mode[i] = MODE_WALKING
+            // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetFlight (0x0065bfc0): disengaging flight enters MOVE_Falling until touchdown
+            if gp.ai[i].default_land_mode != MODE_FALLING && at.z > ground + 5.0f32 {
+                actors.mode[i] = MODE_FALLING
+            } else {
+                actors.mode[i] = MODE_WALKING
+                actors.pz[i] = ground
+            }
             actors.floor_z[i] = ground
-            actors.pz[i] = ground
             actors.vx[i] = 0.0f32
             actors.vy[i] = 0.0f32
             actors.vz[i] = 0.0f32

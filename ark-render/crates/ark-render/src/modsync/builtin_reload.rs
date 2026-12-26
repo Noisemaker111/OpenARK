@@ -133,9 +133,9 @@ fn start_staging() -> Receiver<Prepared> {
             if let Installed::InUse(names) = builtin_mods::ensure_installed(&mods_dir)? {
                 crate::log(&format!("modsync: ARK has {} open; the new files go live from their own folder", names.join(", ")));
             }
-            let files = builtin_mods::bundle();
+            let files = builtin_mods::bundle()?;
             let folder = mod_reload::cooked_folder(&files).ok_or("mod.info has no folder name")?;
-            mod_reload::stage(&mods_dir, DINO_BOOKS_MOD_ID, &folder, &builtin_mods::bundle_hash(), &files)
+            mod_reload::stage(&mods_dir, DINO_BOOKS_MOD_ID, &folder, &builtin_mods::bundle_hash()?, &files)
         })();
         let _ = tx.send(staged);
     };
@@ -152,7 +152,7 @@ fn apply(staged: &Staged, owed: bool, loaded: &[u64]) -> Result<(Report, f64), (
     if report.rebuild || owed {
         crate::livemods::mount(loaded).map_err(|why| (format!("mount: {why}"), true))?;
     }
-    set_shown(&builtin_mods::bundle_hash());
+    set_shown(&builtin_mods::bundle_hash().map_err(|why| (why, false))?);
     Ok((report, t.elapsed().as_secs_f64() * 1000.0))
 }
 
@@ -169,7 +169,8 @@ pub fn tick(loaded_mods: impl FnOnce() -> Vec<u64>) -> Option<String> {
         return None;
     }
     let mods = loaded_mods();
-    let hash = builtin_mods::bundle_hash();
+    // A damaged pack was logged when its files were first written.
+    let hash = builtin_mods::bundle_hash().ok()?;
     let done = r.tick(mods.contains(&DINO_BOOKS_MOD_ID), shown().as_deref(), &hash, start_staging, |s, owed| apply(s, owed, &mods))?;
     let short = &hash[..12];
     Some(match done {
@@ -195,7 +196,7 @@ pub fn on_shown(arg: &str) {
     if id.parse() != Ok(DINO_BOOKS_MOD_ID) {
         return;
     }
-    if hash != builtin_mods::bundle_hash() {
+    if builtin_mods::bundle_hash().as_deref() != Ok(hash) {
         // The server also asks for its payload version (`payload v<N>`), which carries these files.
         crate::log(&format!("modsync: the server shows other Dino Books files ({:.12}); they come with its payload", hash));
         return;

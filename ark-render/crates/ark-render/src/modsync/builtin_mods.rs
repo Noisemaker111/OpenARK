@@ -19,66 +19,52 @@ use std::sync::{Mutex, OnceLock};
 
 pub const DINO_BOOKS_MOD_ID: u64 = 999_000_095;
 
-const DINO_BOOKS_DOT_MOD: &[u8] = include_bytes!("../../../../tools/mod/spell-book/dist/999000095.mod");
+// `PACK`: every file of the mod, packed by build.rs into its own section. A release may swap that section in the built
+// library (tools/payload-mods.ts), so it is always read from memory, never known at compile time.
+include!(concat!(env!("OUT_DIR"), "/mods_pack.rs"));
 
-const DINO_BOOKS_FILES: &[(&str, &[u8])] = &[
-    (
-        "PrimalItem_DinoBook_Metal.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/PrimalItem_DinoBook_Metal.uasset"),
-    ),
-    (
-        "EngramEntry_DinoBook_Metal.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/EngramEntry_DinoBook_Metal.uasset"),
-    ),
-    (
-        "PrimalItem_DinoBook_Fab.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/PrimalItem_DinoBook_Fab.uasset"),
-    ),
-    (
-        "EngramEntry_DinoBook_Fab.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/EngramEntry_DinoBook_Fab.uasset"),
-    ),
-    (
-        "PrimalItem_DinoBook_Tek.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/PrimalItem_DinoBook_Tek.uasset"),
-    ),
-    (
-        "EngramEntry_DinoBook_Tek.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/EngramEntry_DinoBook_Tek.uasset"),
-    ),
-    (
-        "PrimalGameData_BP_OpenARKSpellBook.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/PrimalGameData_BP_OpenARKSpellBook.uasset"),
-    ),
-    (
-        "T_DinoTome_Metal.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/T_DinoTome_Metal.uasset"),
-    ),
-    (
-        "T_DinoCodex_Fabricator.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/T_DinoCodex_Fabricator.uasset"),
-    ),
-    (
-        "T_DinoGrimoire_Tek.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/T_DinoGrimoire_Tek.uasset"),
-    ),
-    ("mod.info", include_bytes!("../../../../tools/mod/spell-book/dist/999000095/mod.info")),
-    ("modmeta.info", include_bytes!("../../../../tools/mod/spell-book/dist/999000095/modmeta.info")),
-];
+/// The packed files as (path under `Content/Mods`, bytes).
+fn files() -> Result<Vec<(&'static str, &'static [u8])>, String> {
+    unpack(core::hint::black_box(&PACK)).ok_or_else(|| format!("builtin mod {DINO_BOOKS_MOD_ID}: damaged mod pack in this payload"))
+}
+
+fn unpack(pack: &[u8]) -> Option<Vec<(&str, &[u8])>> {
+    let (count, mut rest) = pack.strip_prefix(b"OAMODS01")?.split_first_chunk::<4>()?;
+    let mut out = Vec::new();
+    for _ in 0..u32::from_le_bytes(*count) {
+        let (name_len, r) = rest.split_first_chunk::<4>()?;
+        let (len, r) = r.split_first_chunk::<4>()?;
+        let (name, r) = r.split_at_checked(u32::from_le_bytes(*name_len) as usize)?;
+        let (bytes, r) = r.split_at_checked(u32::from_le_bytes(*len) as usize)?;
+        out.push((core::str::from_utf8(name).ok()?, bytes));
+        rest = r;
+    }
+    Some(out)
+}
 
 pub fn is_builtin(id: u64) -> bool {
     id == DINO_BOOKS_MOD_ID
 }
 
+/// The mod's `.mod` file, and the files of its folder by name.
+type Parts = (&'static [u8], Vec<(&'static str, &'static [u8])>);
+
+fn parts() -> Result<Parts, String> {
+    let (folder, dot_mod) = (format!("{DINO_BOOKS_MOD_ID}/"), format!("{DINO_BOOKS_MOD_ID}.mod"));
+    let files = files()?;
+    let dot_mod = files.iter().find(|(name, _)| *name == dot_mod).ok_or_else(|| format!("no {dot_mod} in this payload"))?.1;
+    Ok((dot_mod, files.iter().filter_map(|(name, bytes)| Some((name.strip_prefix(folder.as_str())?, *bytes))).collect()))
+}
+
 /// The bundle as `Content/Mods/<id>/` holds it.
-pub(super) fn bundle() -> Vec<(String, Vec<u8>)> {
-    DINO_BOOKS_FILES.iter().map(|(name, bytes)| ((*name).to_string(), bytes.to_vec())).collect()
+pub(super) fn bundle() -> Result<Vec<(String, Vec<u8>)>, String> {
+    Ok(parts()?.1.into_iter().map(|(name, bytes)| (name.to_string(), bytes.to_vec())).collect())
 }
 
 /// The bundle's content hash, the one a server names in `modshown`.
-pub(super) fn bundle_hash() -> String {
-    static HASH: OnceLock<String> = OnceLock::new();
-    HASH.get_or_init(|| ark_contracts::sha256::hash_mod_files(&DINO_BOOKS_MOD_ID.to_string(), DINO_BOOKS_DOT_MOD, DINO_BOOKS_FILES)).clone()
+pub(super) fn bundle_hash() -> Result<String, String> {
+    static HASH: OnceLock<Result<String, String>> = OnceLock::new();
+    HASH.get_or_init(|| parts().map(|(dot_mod, files)| ark_contracts::sha256::hash_mod_files(&DINO_BOOKS_MOD_ID.to_string(), dot_mod, &files))).clone()
 }
 
 /// What [`ensure_installed`] left on disk.
@@ -116,13 +102,14 @@ fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<bool> {
 pub fn ensure_installed(mods_dir: &Path) -> Result<Installed, String> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _guard = ONE_AT_A_TIME.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (dot_mod_bytes, bundled) = parts()?;
     let dir = mods_dir.join(DINO_BOOKS_MOD_ID.to_string());
     std::fs::create_dir_all(&dir).map_err(|e| format!("builtin mod {DINO_BOOKS_MOD_ID}: {e}"))?;
     let dot_mod = format!("{DINO_BOOKS_MOD_ID}.mod");
-    let files = DINO_BOOKS_FILES
+    let files = bundled
         .iter()
         .map(|(name, bytes)| (dir.join(name), *name, *bytes))
-        .chain([(mods_dir.join(&dot_mod), dot_mod.as_str(), DINO_BOOKS_DOT_MOD)]);
+        .chain([(mods_dir.join(&dot_mod), dot_mod.as_str(), dot_mod_bytes)]);
     let (mut wrote, mut in_use) = (false, Vec::new());
     for (path, name, bytes) in files {
         match replace_file(&path, bytes) {
@@ -132,7 +119,7 @@ pub fn ensure_installed(mods_dir: &Path) -> Result<Installed, String> {
         }
     }
     for old in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        if !DINO_BOOKS_FILES.iter().any(|(name, _)| old.file_name() == *name) {
+        if !bundled.iter().any(|(name, _)| old.file_name() == *name) {
             wrote |= std::fs::remove_file(old.path()).is_ok();
         }
     }
@@ -168,8 +155,8 @@ pub fn ensure_on_boot() {
             }
             Ok(done) => {
                 STAGED.store(true, Ordering::Release);
-                if fresh_game {
-                    super::builtin_reload::set_shown(&bundle_hash());
+                if fresh_game && let Ok(hash) = bundle_hash() {
+                    super::builtin_reload::set_shown(&hash);
                 }
                 if done == Installed::Wrote {
                     crate::log(&format!("modsync: staged built-in Dino Books mod {DINO_BOOKS_MOD_ID} into {}", mods_dir.display()));
@@ -318,6 +305,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_cut_off_pack_is_an_error_not_a_missing_file() {
+        let mut pack = b"OAMODS01\x01\0\0\0\x01\0\0\0\x02\0\0\0aXY".to_vec();
+        assert_eq!(unpack(&pack), Some(vec![("a", &b"XY"[..])]));
+        pack.pop();
+        assert_eq!(unpack(&pack), None);
+        assert_eq!(unpack(b"something else"), None);
+    }
+
+    #[test]
     fn ensure_installed_stages_complete_bundle_and_is_idempotent() {
         let root = std::env::temp_dir().join(format!("openark-builtin-mod-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -325,7 +321,7 @@ mod tests {
         assert_eq!(ensure_installed(&mods).unwrap(), Installed::Wrote, "first call writes all files");
         assert!(super::super::local_mod_installed_in(&mods, DINO_BOOKS_MOD_ID));
         assert_eq!(ensure_installed(&mods).unwrap(), Installed::Current, "second call sees identical bytes");
-        assert_eq!(ark_contracts::sha256::hash_mod_u64(&mods, DINO_BOOKS_MOD_ID).unwrap(), bundle_hash(), "the server hashes the same");
+        assert_eq!(ark_contracts::sha256::hash_mod_u64(&mods, DINO_BOOKS_MOD_ID).unwrap(), bundle_hash().unwrap(), "the server hashes the same");
         // Tamper with a single asset; ensure_installed repairs it cleanly.
         std::fs::write(mods.join(DINO_BOOKS_MOD_ID.to_string()).join("modmeta.info"), b"corrupt").unwrap();
         let removed = mods.join(DINO_BOOKS_MOD_ID.to_string()).join("T_Removed.uasset");
@@ -334,7 +330,7 @@ mod tests {
         assert!(!removed.exists());
         assert_eq!(
             std::fs::read(mods.join(DINO_BOOKS_MOD_ID.to_string()).join("modmeta.info")).unwrap(),
-            DINO_BOOKS_FILES.iter().find(|(n, _)| *n == "modmeta.info").unwrap().1
+            files().unwrap().iter().find(|(n, _)| *n == "999000095/modmeta.info").unwrap().1
         );
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -355,7 +351,7 @@ mod tests {
         assert_ne!(std::fs::read(dir.join("PrimalItem_DinoBook_Tek.uasset")).unwrap(), b"last version", "the rest is written");
         drop(open);
         assert_eq!(ensure_installed(&mods).unwrap(), Installed::Wrote);
-        assert_eq!(ark_contracts::sha256::hash_mod_u64(&mods, DINO_BOOKS_MOD_ID).unwrap(), bundle_hash());
+        assert_eq!(ark_contracts::sha256::hash_mod_u64(&mods, DINO_BOOKS_MOD_ID).unwrap(), bundle_hash().unwrap());
         let _ = std::fs::remove_dir_all(&mods);
     }
 }

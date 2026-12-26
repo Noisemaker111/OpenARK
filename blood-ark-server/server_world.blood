@@ -222,8 +222,9 @@ pub fn ArkServer.load_world_from_save_file(
             let stood = if is_dino { srv.actors.pz[i] - half } else { srv.actors.floor_z[i] }
             if !srv.collision.extra_tiles.is_empty() {
                 let probe_z = if srv.actors.kind[i] == KIND_FLYER { srv.actors.pz[i] } else { srv.actors.pz[i] + 500.0f32 }
-                let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], probe_z, stood)
-                srv.actors.floor_z[i] = gz
+                let probe_fallback = if srv.actors.kind[i] == KIND_FLYER { -1_000_000.0f32 } else { stood }
+                let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], probe_z, probe_fallback)
+                srv.actors.floor_z[i] = if gz > -900_000.0f32 { gz } else { stood }
                 if is_dino {
                     let (sub_thresh, land_mode) = if i < srv.gameplay.len() {
                         let sp = srv.gameplay.species_id[i].to_u64()
@@ -242,7 +243,9 @@ pub fn ArkServer.load_world_from_save_file(
                     } else if srv.actors.kind[i] == KIND_FLYER && srv.actors.pz[i] > gz + half + 15.0f32 {
                         srv.actors.mode[i] = MODE_FLYING
                     } else {
-                        srv.actors.pz[i] = if stood < gz { gz } else { stood }
+                        // @derived ShooterGameServer.pdb AActor::Stasis (0x024733b0): keep exact saved capsule Z while in stasis;
+                        // grounded dinos snap to floor_z on their first awake tick, replicating ReplicatedMovement as stock does.
+                        srv.actors.pz[i] = stood
                         // @derived ShooterGameServer.pdb UCharacterMovementComponent::SetDefaultMovementMode (0x024b3e90)
                         if land_mode == MODE_FALLING {
                             srv.actors.mode[i] = MODE_FALLING
