@@ -1,0 +1,215 @@
+/// Which structures one client has, and which of them sleep. Stock closes a structure's channel as
+/// dormant once its spawn has arrived, so the client keeps the structure and hears nothing more until
+/// something on it changes. Each time the player has moved 2,500 units it looks again: a sleeping
+/// structure no longer in range is deleted on the client, and the ones now in range are opened.
+namespace blood_ark_server
+
+/// How far a player moves before the structures around it are looked at again.
+/// @derived ShooterGameServer.pdb FParallelNetConnectionTask::PrepareSpatialization (0x025fb6e0) 2500.0 against LastDormancyLocCheck
+const LOOK_AGAIN_DISTANCE: f32 = 2500.0f32
+
+/// Ticks between a structure's last news and its dormant close: 0.9 s, the usual gap over the 2,540
+/// structure channels the recorded real server closed.
+/// @derived ShooterGameServer.pdb UActorChannel::ReadyForDormancy (0x024fd810)
+const SLEEP_AFTER_TICKS: u64 = 27u64
+
+/// One client's sleeping structures, by structure slot, and where it last looked around.
+pub struct StructureSleep {
+    pub asleep: Vec<bool>
+    /// Tick of the last bunch sent about each one.
+    pub told: Vec<u64>
+    looked_from: Option<Vec3>
+    /// In range at the last look and not opened yet.
+    waiting: Vec<u64>
+    /// Structures the world held at the last look; later ones are newly built.
+    known: u64
+}
+
+/// @derived ShooterGameServer.pdb UNetConnection::UNetConnection (0x025f2cd0) DormantActors, LastDormancyLocCheck
+pub fn StructureSleep.new() -> StructureSleep {
+    StructureSleep {
+        asleep: Vec.new<bool>(),
+        told: Vec.new<u64>(),
+        looked_from: .None,
+        waiting: Vec.new<u64>(),
+        known: 0u64,
+    }
+}
+
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)
+fn ArkServer.structure_in_view(srv: ArkServer, viewer: u64, si: u64) -> bool {
+    let st = srv.structures.structures[si]
+    let k = st.kind.to_u64()
+    let from = Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer])
+    let range = if k < srv.structures.net_ranges.len() { srv.structures.net_ranges[k] } else { 0.0f32 }
+    let radius = if k < srv.structures.stasis_radii.len() { srv.structures.stasis_radii[k] } else { 0.0f32 }
+    in_view_box(from, Vec3.new(st.x, st.y, st.z - st.lift), stasis_extent(radius, st.yaw), range)
+}
+
+/// Puts quiet structures to sleep, forgets destroyed and distant ones, and gives those now in range a
+/// channel; returns the slots opened now, which still need their spawn bunch.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350) bDoDormantSpatialCheck
+pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<u64> {
+    let opened = Vec.new<u64>()
+    let .Some(viewer) = srv.peers[pi].player_actor_idx else {
+        srv.peers[pi].view.structure_sleep.looked_from = .None
+        srv.peers[pi].view.structure_sleep.waiting.clear()
+        return opened
+    }
+    let here = Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer])
+    let look = match srv.peers[pi].view.structure_sleep.looked_from {
+        .Some(from) => srv.dist_sq_from(viewer, from.x, from.y, from.z) > LOOK_AGAIN_DISTANCE * LOOK_AGAIN_DISTANCE
+        .None => true
+    }
+    let n = srv.structures.structures.len()
+    let open = Vec.with_capacity<bool>(n)
+    for _ in 0..n { open.push(false) }
+    for k in 0..srv.peers[pi].structure_indices.len() {
+        let si = srv.peers[pi].structure_indices[k]
+        if si == NO_ACTOR { continue }
+        let gone = si >= n || srv.structures.structures[si].destroyed
+        if srv.peers[pi].view.structure_sleep.asleep[k] {
+            if gone || (look && !srv.structure_in_view(viewer, si)) {
+                srv.delete_sleeping_structure(pi, k)
+            } else {
+                open[si] = true
+            }
+            continue
+        }
+        if !gone && srv.structure_in_view(viewer, si) { srv.peers[pi].view.structure_seen[k] = srv.tick_count }
+        if gone || srv.tick_count >= srv.peers[pi].view.structure_seen[k] + RELEVANT_TIMEOUT_TICKS {
+            // Stock destroys the client's copy when a channel closes without dormancy.
+            srv.close_structure_channel(pi, k, false)
+            srv.free_structure_slot(pi, k)
+            continue
+        }
+        open[si] = true
+        // The Blood client has no dormant close yet: it would drop the structure.
+        if !srv.peers[pi].blood_compat && srv.structure_is_quiet(pi, k) {
+            srv.close_structure_channel(pi, k, true)
+            srv.peers[pi].view.structure_sleep.asleep[k] = true
+        }
+    }
+    let first = if look { 0u64 } else { srv.peers[pi].view.structure_sleep.known }
+    if look {
+        srv.peers[pi].view.structure_sleep.looked_from = .Some(here)
+        srv.peers[pi].view.structure_sleep.waiting.clear()
+    }
+    srv.peers[pi].view.structure_sleep.known = n
+    for si in first..n {
+        if open[si] || srv.structures.structures[si].destroyed || !srv.structure_in_view(viewer, si) { continue }
+        srv.peers[pi].view.structure_sleep.waiting.push(si)
+    }
+    let budget = srv.open_budget(pi)
+    if budget == 0u64 || srv.peers[pi].view.structure_sleep.waiting.is_empty() { return opened }
+    let waiting = Vec.new<Waiting>()
+    for i in 0..srv.peers[pi].view.structure_sleep.waiting.len() {
+        let si = srv.peers[pi].view.structure_sleep.waiting[i]
+        if open[si] || srv.structures.structures[si].destroyed { continue }
+        let st = srv.structures.structures[si]
+        waiting.push(Waiting { dist_sq: srv.dist_sq_from(viewer, st.x, st.y, st.z), index: si })
+    }
+    nearest_first(mut waiting)
+    // Open floor structures before pieces placed on them so `PlacedOnFloorStructure` resolves to the spawned floor actor.
+    // @derived ShooterGameServer.pdb APrimalStructure::PlacedOnFloorStructure
+    let ordered = Vec.with_capacity<Waiting>(waiting.len())
+    for i in 0..waiting.len() {
+        if !srv.structures.structures[waiting[i].index].placed_on_floor_guid.is_valid() { ordered.push(waiting[i]) }
+    }
+    for i in 0..waiting.len() {
+        if srv.structures.structures[waiting[i].index].placed_on_floor_guid.is_valid() { ordered.push(waiting[i]) }
+    }
+    srv.peers[pi].view.structure_sleep.waiting.clear()
+    for i in 0..ordered.len() {
+        if i >= budget {
+            srv.peers[pi].view.structure_sleep.waiting.push(ordered[i].index)
+            continue
+        }
+        let si = ordered[i].index
+        let st = srv.structures.structures[si]
+        let slot = 0u64
+        while slot < srv.peers[pi].structure_indices.len() && srv.peers[pi].structure_indices[slot] != NO_ACTOR { slot += 1u64 }
+        let layout = if srv.peers[pi].blood_compat {
+            build_structure_rep_layout()
+        } else {
+            stock_layout_for(st.kind)
+        }
+        let ch = ActorChannel.new(srv.take_channel(pi), st.actor_guid, layout)
+        if !srv.peers[pi].blood_compat {
+            seed_structure_cdo(layout, st, mut ch.rep_state.values)
+        }
+        if slot == srv.peers[pi].structure_indices.len() {
+            srv.peers[pi].structure_channels.push(move ch)
+            srv.peers[pi].structure_indices.push(si)
+            srv.peers[pi].structure_guids.push(st.actor_guid)
+            srv.peers[pi].view.structure_seen.push(srv.tick_count)
+            srv.peers[pi].view.structure_sleep.asleep.push(false)
+            srv.peers[pi].view.structure_sleep.told.push(srv.tick_count)
+        } else {
+            srv.peers[pi].structure_channels[slot] = move ch
+            srv.peers[pi].structure_indices[slot] = si
+            srv.peers[pi].structure_guids[slot] = st.actor_guid
+            srv.peers[pi].view.structure_seen[slot] = srv.tick_count
+            srv.peers[pi].view.structure_sleep.asleep[slot] = false
+            srv.peers[pi].view.structure_sleep.told[slot] = srv.tick_count
+        }
+        opened.push(slot)
+    }
+    opened
+}
+
+/// The client has everything about it, and nothing new was said for a while.
+/// @derived ShooterGameServer.pdb UActorChannel::ReadyForDormancy (0x024fd810)
+fn ArkServer.structure_is_quiet(srv: ArkServer, pi: u64, k: u64) -> bool {
+    srv.peers[pi].structure_channels[k].opened
+        && srv.tick_count >= srv.peers[pi].view.structure_sleep.told[k] + SLEEP_AFTER_TICKS
+        && srv.peers[pi].conn.channel_idle(srv.peers[pi].structure_channels[k].ch_index)
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::BecomeDormant, UActorChannel::Close
+fn ArkServer.close_structure_channel(mut srv: ArkServer, pi: u64, k: u64, dormant: bool) {
+    let close = srv.peers[pi].structure_channels[k].build_close_bunch(dormant)
+    let ch = close.ch_index
+    let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
+    srv.peers[pi].view.free_channels.push(ch)
+}
+
+/// @derived ShooterGameServer.pdb UNetDriver::NotifyActorDestroyed (0x025fa550)
+fn ArkServer.free_structure_slot(mut srv: ArkServer, pi: u64, k: u64) {
+    srv.peers[pi].structure_indices[k] = NO_ACTOR
+    srv.peers[pi].structure_guids[k] = NetworkGuid.invalid()
+    srv.peers[pi].view.structure_sleep.asleep[k] = false
+}
+
+/// A sleeping structure has no channel to close, so the client is told its id.
+/// @derived ShooterGameServer.pdb UNetDriver::NotifyActorDestroyed (0x025fa550) DestroyedStartupOrDormantActors
+fn ArkServer.delete_sleeping_structure(mut srv: ArkServer, pi: u64, k: u64) {
+    let guid = srv.peers[pi].structure_guids[k].val
+    let _ = srv.send_pc_rpc(pi, "ClientNetGUIDActorDeletion", [.UInt32 { v: guid }])
+    srv.free_structure_slot(pi, k)
+}
+
+/// Gives a sleeping structure a new channel when something on it changed; false leaves it asleep.
+/// What the client already has is kept, so only the change follows the spawn header.
+/// @derived ShooterGameServer.pdb UNetConnection::FlushDormancyForObject (0x025f7300) DormantReplicatorMap
+pub fn ArkServer.wake_structure(mut srv: ArkServer, pi: u64, k: u64, layout: RepLayout, values: Vec<RepPropValue>, flags: ReplicationFlags) -> bool {
+    if !layout.differs(values, srv.peers[pi].structure_channels[k].rep_state, flags) { return false }
+    let ch = srv.take_channel(pi)
+    srv.peers[pi].structure_channels[k].ch_index = ch
+    srv.peers[pi].structure_channels[k].opened = false
+    srv.peers[pi].structure_channels[k].dormant = false
+    srv.peers[pi].view.structure_sleep.asleep[k] = false
+    srv.peers[pi].view.structure_seen[k] = srv.tick_count
+    true
+}
+
+/// Whether a value this client may be sent is no longer what it last got.
+/// @derived ShooterGameServer.pdb FRepLayout::CompareProperties
+fn RepLayout.differs(l: RepLayout, current: Vec<RepPropValue>, shadow: RepState, flags: ReplicationFlags) -> bool {
+    for i in 0..l.properties.len() {
+        let prop = l.properties[i]
+        if prop.handle == 0u16 || l.remote_role_index == .Some(i) || !prop.condition.matches(flags) { continue }
+        if !prop_value_net_eq(current[i], shadow.values[i]) { return true }
+    }
+    false
+}
