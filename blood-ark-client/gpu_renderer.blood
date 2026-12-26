@@ -415,7 +415,7 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
     gpu_vol_taa_rebuild_rts(mut r.vol_taa, r.targets, r.clamp_samp, r.sky_clouds_view, r.atmo_irrad_view, r.atmo_trans_view, r.def_wht_view)
     gpu_ls_rebuild_rts(mut r.light_shafts, r.targets, r.clamp_samp, r.near_samp)
     gpu_tl_rebuild_rts(mut r.tiled_light, r.targets, r.clamp_samp, r.def_wht_view)
-    gpu_dist_rebuild_rts(mut r.distortion, r.targets, r.clamp_samp)
+    gpu_dist_rebuild_rts(mut r.distortion, r.targets, r.clamp_samp, r.lin_samp, r.near_samp)
     gpu_mb_rebuild_rts(mut r.motion_blur, r.targets, r.clamp_samp, r.near_samp, r.def_blk_view)
 }
 
