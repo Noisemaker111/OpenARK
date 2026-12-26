@@ -18,6 +18,10 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    cooked weighted ranges and puts one point per level into a random stat its status component
    levels, which raises that stat by the cooked percentage (`level_stats.blood`); eggs, saves and
    cluster uploads carry all seven point counts.
+   As it spawns, a creature may turn into another (`creature_swaps.blood`): the map's own table makes Alphas, the season's
+   file and the game's table make holiday and Tek creatures, and `NPCReplacements` in `Game.ini` has the last word.
+   A creature sends only the fields its class's settings allow (`class_sent_fields.blood`).
+   A holiday Gacha does not yet roll what it produces (its own Blueprint's `InitializeProduction`), so it never says so.
    The difficulty value is 1 unless a
    `--dynamic-config` file sets `OverrideOfficialDifficulty` (5 gives official levels up to 150) or
    `DifficultyOffset`.

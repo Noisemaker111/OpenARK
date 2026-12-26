@@ -535,7 +535,7 @@ priv fn ArkServer.place_member(mut srv: ArkServer, mut w: WildSpawner, zi: u64, 
         return false
     }
     if !srv.spawn_point_clear(w.keepouts, Vec3.new(x, y, z)) { return false }
-    let (first, second) = (w.roll(), w.roll())
+    let (first, second) = (srv.swaps.roll(), srv.swaps.roll())
     let .Some(species) = srv.swapped_species(zi, species, first, second) else { return false }
     let pick = w.roll()
     let within = w.roll()

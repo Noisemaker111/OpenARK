@@ -42,7 +42,7 @@ priv fn field_conditions() -> Vec<SentWhen> {
         sent_when("bUseColorization", "ColorSetIndices"),
         sent_when("bCanCharge", "bIsCharging"),
         sent_when("bAllowRiding", "Rider"),
-        sent_when("bSupportsSaddleStructures", "SaddleStruct bReachedMaxStructures"),
+        sent_when("bSupportsSaddleStructures", "SaddleStruct.Saddle SaddleStruct.SkeletalMesh SaddleStruct.ItemID1 SaddleStruct.ItemID2 bReachedMaxStructures"),
         sent_when("bSupportsPassengerSeats", "SaddleItemClass PassengerPerSeat"),
         sent_when("bUsesGender", "bIsFemale"),
         sent_when("bIsFlyerDino", "bIsFlying"),

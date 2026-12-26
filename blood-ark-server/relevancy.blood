@@ -489,8 +489,10 @@ pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: Ne
         let rvp = ((pos_p * 255.0f32 / 360.0f32).to_i32() & 255i32).to_u8()
         let _ = srv.layout_dino.set_by_name(mut d_vals, "RemoteViewPitch", .Byte { v: rvp })
     }
-    let d_paint_guid = srv.guid_cache.get_or_assign_static(d_guid, "PaintingComponent", .None)
-    let _ = srv.layout_dino.set_by_name(mut d_vals, "PaintingComponent", .Object { v: d_paint_guid })
+    if ai < srv.gameplay.len() && srv.dino_has_structure_painting(srv.gameplay.species_id[ai]) {
+        let d_paint_guid = srv.guid_cache.get_or_assign_static(d_guid, "StructurePainting1", .None)
+        let _ = srv.layout_dino.set_by_name(mut d_vals, "PaintingComponent", .Object { v: d_paint_guid })
+    }
     if ai < srv.metadata.len() && srv.metadata[ai].original_creation_time > 0.0 {
         let _ = srv.layout_dino.set_by_name(mut d_vals, "UploadEarliestValidTime", .Double { v: srv.metadata[ai].original_creation_time })
     }

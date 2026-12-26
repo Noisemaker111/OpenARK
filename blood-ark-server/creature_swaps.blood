@@ -28,6 +28,8 @@ pub struct CreatureSwaps {
     /// Each species' class and its parents, lower case.
     pub lineage: Map<u16, Vec<str>>
     pub loaded: bool
+    /// Its own random stream, so a swap table never moves where or at what level anything else spawns.
+    pub seed: u32
 }
 
 /// @derived ShooterGameServer.pdb APrimalWorldSettings::APrimalWorldSettings (0x00ad8250)
@@ -35,7 +37,14 @@ pub fn CreatureSwaps.empty() -> CreatureSwaps {
     CreatureSwaps {
         map_rows: Vec.new<SwapRow>(), global_rows: Vec.new<SwapRow>(), replaced: Vec.new<(str, str, Option<u16>)>(),
         exempt_zones: Vec.new<u64>(), lineage: Map.new<u16, Vec<str>>(), loaded: false,
+        seed: 0x9E37_79B9u32,
     }
+}
+
+/// @derived UE4.5 FRandomStream::GetFraction
+fn CreatureSwaps.roll(mut s: CreatureSwaps) -> f32 {
+    s.seed = s.seed.wrapping_mul(196314165u32).wrapping_add(907633515u32)
+    (s.seed >> 8u32).to_f32() / 16_777_216.0f32
 }
 
 /// @derived cooked TArray<FClassRemappingWeight>
