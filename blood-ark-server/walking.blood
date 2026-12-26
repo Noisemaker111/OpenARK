@@ -123,6 +123,10 @@ fn StructureWorld.pieces_near(sw: StructureWorld, at: Vec3) -> Vec<u64> {
     near
 }
 
+/// Where a placed piece stands to a tenth of a centimetre, as every client is told.
+/// @derived ShooterGameServer.pdb WritePackedVector<10,24> of an actor's spawn location
+priv fn sent_place(v: f32) -> f32 { std.f32.floor(v * 10.0f32 + 0.5f32) / 10.0f32 }
+
 /// The plane of the piece's own hull that was met.
 /// @derived ShooterGameServer.pdb FindConvexMeshOpposingNormal (0x0281ffa0)
 priv fn StructureFloor.face_met(f: StructureFloor, h: PhysHit, along: Vec3) -> Vec3 {
@@ -141,7 +145,7 @@ priv fn StructureWorld.nearer(sw: StructureWorld, near: Vec<u64>, from: Vec3, de
     for i in 0..near.len() {
         let s = sw.structures[near[i]]
         let .Some(piece) = sw.floors[s.kind.to_u64()] else { continue }
-        let origin = Vec3.new(s.x, s.y, s.z - s.lift)
+        let origin = Vec3.new(sent_place(s.x), sent_place(s.y), sent_place(s.z - s.lift))
         let (fx, fy) = rotate_xy_yaw(from.x - origin.x, from.y - origin.y, -s.yaw)
         let (dx, dy) = rotate_xy_yaw(delta.x, delta.y, -s.yaw)
         let (start, along) = (Vec3.new(fx, fy, from.z - origin.z), Vec3.new(dx, dy, delta.z))
