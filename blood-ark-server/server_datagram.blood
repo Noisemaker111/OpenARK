@@ -303,9 +303,7 @@ fn ArkServer.process_ue_datagram(
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64
                                 if parse_inv_add_item_to_slot_args(rpc.args) is .Some((item_id, slot_idx)) {
                                     if srv.peers[pi].player_actor_idx is .Some(ai) {
-                                        if ai < srv.inventories.len() && srv.inventories[ai].move_to_slot(item_id, slot_idx) {
-                                            let _ = srv.send_inv_rpc(pi, "NetAddItemToSlot", encode_inv_net_add_item_to_slot_args(item_id, slot_idx, false))
-                                        }
+                                        srv.put_on_hotbar(pi, ai, item_id, slot_idx)
                                     }
                                 }
                             } else if rpc.function_name == "ServerSplitItemStack" {

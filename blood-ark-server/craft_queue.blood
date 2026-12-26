@@ -1,5 +1,5 @@
 /// Timed crafting: `ServerCraftItem` queues a job in the inventory that will make it, the head job
-/// runs for its cooked craft time, and ingredients are consumed when it completes.
+/// takes its ingredients as it starts and runs for its cooked craft time.
 namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UPrimalInventoryComponent MaxItemCraftQueueEntries
@@ -20,6 +20,8 @@ pub struct CraftJob {
     pub multiplier: f32
     /// The rolled blueprint being made from, whose quality the result takes.
     pub blueprint: Option<ItemNetId>
+    /// The unit being made has already taken its ingredients.
+    pub paid: bool
 }
 
 /// Craft time of one `kind`: cooked `BlueprintTimeToCraft` over an inventory crafting speed of 1.
@@ -50,7 +52,7 @@ pub fn ActorInventory.queue_craft(mut inv: ActorInventory, book: RecipeBook, kin
         }
     }
     if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return .Err("craft queue is full") }
-    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind), crafter, repair: .None, multiplier: 0.0f32, blueprint: .None })
+    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind), crafter, repair: .None, multiplier: 0.0f32, blueprint: .None, paid: false })
     .Ok(true)
 }
 
@@ -61,12 +63,16 @@ priv fn ActorInventory.drop_head_job(mut inv: ActorInventory) {
     inv.craft_queue = move kept
 }
 
+/// What the head of a queue did, in the order it happened.
+/// @derived ShooterGameServer.pdb UPrimalItem::CraftBlueprint (0x008017f0), UPrimalItem::FinishCraftingBlueprint (0x00803a20), UPrimalItem::StopCraftingRepairing (0x008035b0)
 @derive(Eq, Show)
-pub struct CraftDone {
-    pub crafter: u64
-    pub result: CraftResult
-    /// A repair changed a stack's durability rather than making one.
-    pub repaired: bool
+pub enum CraftStep {
+    /// A unit took its ingredients; `next` when it follows one just made for the same request.
+    Started { job: CraftJob, spent: Vec<(ItemNetId, u32)>, next: bool }
+    /// A unit was made, or a repair restored a stack rather than making one.
+    Made { job: CraftJob, result: CraftResult }
+    /// The entry left the queue: finished, or its ingredients are gone.
+    Ended { job: CraftJob }
 }
 
 /// Whether `item` is a blueprint that carries a quality roll.
@@ -91,95 +97,100 @@ pub fn ActorInventory.queue_blueprint(mut inv: ActorInventory, book: RecipeBook,
         }
     }
     if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return .Err("craft queue is full") }
-    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind), crafter, repair: .None, multiplier: 0.0f32, blueprint: .Some(item) })
+    inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: craft_seconds(book, kind), crafter, repair: .None, multiplier: 0.0f32, blueprint: .Some(item), paid: false })
     .Ok(true)
 }
 
-/// Pays for and makes one item of the blueprint's quality.
-/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20)
-priv fn ActorInventory.finish_blueprint(mut inv: ActorInventory, book: RecipeBook, item: ItemNetId) -> Option<CraftResult> {
-    let .Some(at) = inv.find_by_id(item) else { return .None }
-    let kind = inv.items[at].kind
-    let roll = inv.items[at].roll
-    let .Some(ri) = book.index_of(kind) else { return .None }
-    let cost = blueprint_cost(book.recipes[ri], kind, roll)
+/// Takes what the head job costs, or nothing when the inventory no longer holds it all.
+/// @derived ShooterGameServer.pdb UPrimalItem::CraftBlueprint (0x008017f0) bConsumeCraftingRepairingRequirementsOnStart, UPrimalItem::RepairItem (0x0080f640)
+priv fn ActorInventory.pay_head(mut inv: ActorInventory, book: RecipeBook) -> Option<Vec<(ItemNetId, u32)>> {
+    let job = inv.craft_queue[0]
+    let .Some(ri) = book.index_of(job.kind) else { return .None }
+    let spent = Vec.new<(ItemNetId, u32)>()
+    let named = if job.repair.is_some() { job.repair } else { job.blueprint }
+    let .Some(from) = named else {
+        if !inv.has_engram(job.kind) || !inv.has_ingredients(book.recipes[ri]) { return .None }
+        for i in 0..book.recipes[ri].ingredients.len() {
+            let used = inv.consume_ingredient(book.recipes[ri].ingredients[i], book.recipes[ri].ingredients[i].qty)
+            for k in 0..used.len() { spent.push(used[k]) }
+        }
+        return .Some(move spent)
+    }
+    let .Some(at) = inv.find_by_id(from) else { return .None }
+    let cost = if job.repair.is_some() {
+        item_repair_cost(book.recipes[ri], job.multiplier, inv.items[at].durability, item_rolled_durability(job.kind, inv.items[at].roll))
+    } else {
+        blueprint_cost(book.recipes[ri], job.kind, inv.items[at].roll)
+    }
     if !inv.has_all(cost) { return .None }
-    let deltas = Vec.new<(ItemNetId, u32)>()
     for i in 0..cost.len() {
         let (res, qty) = cost[i]
         let used = inv.consume_kind(res, qty)
-        for k in 0..used.len() { deltas.push(used[k]) }
+        for k in 0..used.len() { spent.push(used[k]) }
     }
-    let out_slot = if book.recipes[ri].slots { inv.find_free_hotbar_slot() } else { -1i32 }
-    let (id, qty, is_new) = inv.add_item(kind, book.recipes[ri].output_qty, out_slot)
-    if inv.find_by_id(id) is .Some(made) {
-        inv.items[made].roll = roll
-        inv.items[made].durability = item_rolled_durability(kind, roll)
-    }
-    .Some(CraftResult {
-        crafted_kind: kind, crafted_id: id, crafted_qty: qty, was_new_stack: is_new,
-        xp_gained: book.recipes[ri].craft_xp, consumed_deltas: move deltas,
-    })
+    .Some(move spent)
 }
 
-/// Advances the head job by `seconds`. A unit whose ingredients are gone drops its whole entry.
-/// @derived ShooterGameServer.pdb UPrimalItem::TickCraftingItem (0x0080b760), UPrimalItem::FinishCraftingBlueprint
-pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook, mods: WorkshopModState, seconds: f64) -> Vec<CraftDone> {
-    let done = Vec.new<CraftDone>()
+/// Makes what the head job has paid for. A new item takes no hotbar slot by itself.
+/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20), UPrimalItem::FinishRepairing (0x00810d10)
+priv fn ActorInventory.make_head(mut inv: ActorInventory, book: RecipeBook, mods: WorkshopModState) -> Option<CraftResult> {
+    let job = inv.craft_queue[0]
+    let .Some(ri) = book.index_of(job.kind) else { return .None }
+    let xp_gained = book.recipes[ri].craft_xp
+    if job.repair is .Some(item) {
+        let .Some(at) = inv.find_by_id(item) else { return .None }
+        inv.items[at].durability = item_rolled_durability(job.kind, inv.items[at].roll)
+        return .Some(CraftResult { crafted_kind: job.kind, crafted_id: item, crafted_qty: inv.items[at].quantity, was_new_stack: false, xp_gained })
+    }
+    let roll = ItemRoll.none()
+    if job.blueprint is .Some(item) {
+        let .Some(at) = inv.find_by_id(item) else { return .None }
+        roll = inv.items[at].roll
+    }
+    let (crafted_id, crafted_qty, was_new_stack) = inv.add_item_with_stack_cap(job.kind, book.recipes[ri].output_qty, -1i32, mods.effective_max_stack(job.kind))
+    if job.blueprint.is_some() && inv.find_by_id(crafted_id) is .Some(made) {
+        inv.items[made].roll = roll
+        inv.items[made].durability = item_rolled_durability(job.kind, roll)
+    }
+    .Some(CraftResult { crafted_kind: job.kind, crafted_id, crafted_qty, was_new_stack, xp_gained })
+}
+
+/// Advances the head job by `seconds`. A unit takes its ingredients as it starts, and one whose
+/// ingredients are gone drops its whole entry.
+/// @derived ShooterGameServer.pdb UPrimalItem::TickCraftingItem (0x0080b760), UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
+pub fn ActorInventory.step_craft_queue(mut inv: ActorInventory, book: RecipeBook, mods: WorkshopModState, seconds: f64) -> Vec<CraftStep> {
+    let steps = Vec.new<CraftStep>()
     let left = seconds
+    let next = false
     while !inv.craft_queue.is_empty() {
+        if !inv.craft_queue[0].paid {
+            let .Some(spent) = inv.pay_head(book) else {
+                steps.push(.Ended { job: inv.craft_queue[0] })
+                inv.drop_head_job()
+                next = false
+                continue
+            }
+            inv.craft_queue[0].paid = true
+            steps.push(.Started { job: inv.craft_queue[0], spent: move spent, next })
+        }
         let job = inv.craft_queue[0]
         if job.remaining > left + 0.000001 {
             inv.craft_queue[0].remaining = job.remaining - left
             break
         }
         left -= job.remaining
-        if job.repair is .Some(item) {
-            if inv.finish_repair(book, item, job.multiplier) is .Some(cr) { done.push(CraftDone { crafter: job.crafter, result: move cr, repaired: true }) }
+        if inv.make_head(book, mods) is .Some(result) { steps.push(.Made { job, result }) }
+        next = job.count > 1u16
+        if next {
+            inv.craft_queue[0].count = job.count - 1u16
+            inv.craft_queue[0].remaining = craft_seconds(book, job.kind)
+            inv.craft_queue[0].paid = false
+        } else {
             inv.drop_head_job()
-            continue
-        }
-        let made = match job.blueprint {
-            .Some(item) => inv.finish_blueprint(book, item)
-            .None => inv.craft_kind_modded(book, job.kind, mods)
-        }
-        match made {
-            .Some(cr) => {
-                done.push(CraftDone { crafter: job.crafter, result: move cr, repaired: false })
-                if job.count > 1u16 {
-                    inv.craft_queue[0].count = job.count - 1u16
-                    inv.craft_queue[0].remaining = craft_seconds(book, job.kind)
-                } else {
-                    inv.drop_head_job()
-                }
-            }
-            .None => inv.drop_head_job()
+            steps.push(.Ended { job })
         }
     }
-    done
-}
-
-/// Pays the repair and restores the stack; nothing happens when it or the materials are gone.
-/// @derived ShooterGameServer.pdb UPrimalItem::RepairItem (0x0080f640), UPrimalItem::BaseRepairingXP
-priv fn ActorInventory.finish_repair(mut inv: ActorInventory, book: RecipeBook, item: ItemNetId, multiplier: f32) -> Option<CraftResult> {
-    let .Some(slot) = inv.find_by_id(item) else { return .None }
-    let kind = inv.items[slot].kind
-    let full = item_rolled_durability(kind, inv.items[slot].roll)
-    let .Some(ri) = book.index_of(kind) else { return .None }
-    let cost = item_repair_cost(book.recipes[ri], multiplier, inv.items[slot].durability, full)
-    if !inv.has_all(cost) { return .None }
-    let deltas = Vec.new<(ItemNetId, u32)>()
-    for i in 0..cost.len() {
-        let (res, qty) = cost[i]
-        let used = inv.consume_kind(res, qty)
-        for k in 0..used.len() { deltas.push(used[k]) }
-    }
-    let .Some(at) = inv.find_by_id(item) else { return .None }
-    inv.items[at].durability = full
-    .Some(CraftResult {
-        crafted_kind: kind, crafted_id: item, crafted_qty: inv.items[at].quantity, was_new_stack: false,
-        xp_gained: book.recipes[ri].craft_xp, consumed_deltas: move deltas,
-    })
+    steps
 }
 
 // ---- persistence ----
@@ -189,7 +200,7 @@ priv fn ActorInventory.finish_repair(mut inv: ActorInventory, book: RecipeBook, 
 pub fn save_craft_queue(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, inv: ActorInventory) {
     if inv.craft_queue.is_empty() && ws_find_prop(save, save.objects[obj_idx], "BloodCraftKind", 0i32).is_none() { return }
     for i in 0..CRAFT_QUEUE_ENTRIES {
-        let job = if i < inv.craft_queue.len() { inv.craft_queue[i] } else { CraftJob { kind: ITEM_NONE, count: 0u16, remaining: 0.0, crafter: 0u64, repair: .None, multiplier: 0.0f32, blueprint: .None } }
+        let job = if i < inv.craft_queue.len() { inv.craft_queue[i] } else { CraftJob { kind: ITEM_NONE, count: 0u16, remaining: 0.0, crafter: 0u64, repair: .None, multiplier: 0.0f32, blueprint: .None, paid: false } }
         let at = i.to_u32().to_i32()
         ws_set_u16(mut save, mut idx, obj_idx, "BloodCraftKind", at, job.kind)
         ws_set_u16(mut save, mut idx, obj_idx, "BloodCraftCount", at, job.count)
@@ -200,6 +211,7 @@ pub fn save_craft_queue(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64
         let blueprint = job.blueprint ?? ItemNetId { item_id1: 0u32, item_id2: 0u32 }
         ws_set_u64(mut save, mut idx, obj_idx, "BloodCraftBlueprint", at, (blueprint.item_id1.to_u64() << 32u64) | blueprint.item_id2.to_u64())
         ws_set_f64_at(mut save, mut idx, obj_idx, "BloodCraftRepairShare", at, job.multiplier.to_f64())
+        ws_set_bool(mut save, mut idx, obj_idx, "BloodCraftPaid", at, job.paid)
     }
 }
 
@@ -218,73 +230,12 @@ pub fn load_craft_queue(save: ArkSave, obj: SaveObject, mut inv: ActorInventory)
             .Some(ItemNetId { item_id1: (packed >> 32u64).to_u32(), item_id2: (packed & 0xFFFF_FFFFu64).to_u32() })
         }
         let multiplier: f32 = match ws_find_prop(save, obj, "BloodCraftRepairShare", at) { .Some(.Float { v }) => v.to_f32(), _ => 0.0f32 }
-        inv.craft_queue.push(CraftJob { kind, count, remaining, crafter: ws_read_u64(save, obj, "BloodCraftOwner", at) ?? 0u64, repair, multiplier, blueprint })
+        inv.craft_queue.push(CraftJob { kind, count, remaining, crafter: ws_read_u64(save, obj, "BloodCraftOwner", at) ?? 0u64, repair, multiplier, blueprint, paid: ws_read_bool(save, obj, "BloodCraftPaid", at) ?? false })
     }
 }
 
 // ---- server ----
 
-/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20)
-/// Sends the crafter the consumed stacks, the new item and the craft XP.
-fn ArkServer.finish_craft(mut srv: ArkServer, done: CraftDone, actor: Option<u64>, structure: Option<u64>) {
-    srv.total_items_crafted += 1u64
-    srv.log_net("[net-craft] made ${item_name(done.result.crafted_kind)} x${done.result.crafted_qty}")
-    let pi: Option<u64> = for p in 0..srv.peers.len() {
-        if srv.peers[p].player_actor_idx is .Some(ai) && ai < srv.metadata.len() && srv.metadata[ai].steam_id == done.crafter { break .Some(p) }
-    } else { .None }
-    if actor is .Some(owner) && owner < srv.gameplay.len() {
-        srv.gameplay.weight[owner] = srv.inventories[owner].total_weight_modded(srv.workshop_mods)
-    }
-    let .Some(pi) = pi else { return }
-    let .Some(player) = srv.peers[pi].player_actor_idx else { return }
-    let cr = done.result
-    let own = actor == .Some(player)
-    let inv_guid = if own {
-        srv.peers[pi].inv_comp_guid
-    } else if actor is .Some(owner) {
-        srv.inventories[owner].inv_guid
-    } else if structure is .Some(si) {
-        srv.structures.structures[si].inv_guid
-    } else {
-        return
-    }
-    srv.sync_item_deltas_to_peer(pi, inv_guid, cr.consumed_deltas)
-    if done.repaired {
-        let holder: Option<ActorInventory> = if actor is .Some(owner) {
-            .Some(srv.inventories[owner].clone())
-        } else if structure is .Some(si) {
-            match srv.structures.structures[si].inventory { .Some(sinv) => .Some(sinv.clone()), .None => .None }
-        } else { .None }
-        let .Some(inv) = holder else { return }
-        let .Some(slot) = inv.find_by_id(cr.crafted_id) else { return }
-        // Durability travels with the whole item, so the stack is sent again.
-        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, cr.crafted_id, false))
-        let again = srv.encode_client_add_item_for_peer(pi, inv_guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: false })
-        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", again)
-        let _ = srv.award_player_xp(pi, player, cr.xp_gained)
-        return
-    }
-    if cr.was_new_stack {
-        let holder: Option<ActorInventory> = if actor is .Some(owner) {
-            .Some(srv.inventories[owner].clone())
-        } else if structure is .Some(si) {
-            match srv.structures.structures[si].inventory { .Some(sinv) => .Some(sinv.clone()), .None => .None }
-        } else { .None }
-        let .Some(inv) = holder else { return }
-        let .Some(slot) = inv.find_by_id(cr.crafted_id) else { return }
-        let add_args = srv.encode_client_add_item_for_peer(pi, inv_guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: true })
-        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
-        let slot_index = inv.items[slot].slot_index
-        if own && slot_index >= 0i32 {
-            let _ = srv.send_inv_rpc(pi, "NetAddItemToSlot", encode_inv_net_add_item_to_slot_args(cr.crafted_id, slot_index, false))
-        }
-    } else {
-        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, cr.crafted_id, cr.crafted_qty.to_i32()))
-    }
-    let _ = srv.award_player_xp(pi, player, cr.xp_gained)
-}
-
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0), UPrimalItem::TickCraftingItem (0x0080b760)
 /// A craft asked for from a survivor's own or a tame's inventory.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
 fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai: u64, kind: u16, item: ItemNetId) {
@@ -295,36 +246,48 @@ fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai:
         srv.inventories[target_ai].queue_craft(srv.recipes, kind, crafter)
     }
     match queued {
-        .Ok(_) => srv.log_net("[net-craft] pi=$pi queued ${item_name(kind)}")
+        .Ok(_) => {
+            srv.log_net("[net-craft] pi=$pi queued ${item_name(kind)}")
+            srv.begin_crafts(.Actor { i: target_ai })
+        }
         .Err(why) => srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: $why")
     }
 }
 
-/// Only a survivor has a hotbar: what a tame or station makes stays unslotted.
-/// @derived ShooterGameServer.pdb UPrimalItem::AddToInventory (slot search on the owning ShooterCharacter)
-priv fn unslot_crafts(mut inv: ActorInventory, done: Vec<CraftDone>) {
-    for k in 0..done.len() {
-        if done[k].result.was_new_stack && !done[k].repaired { let _ = inv.move_to_slot(done[k].result.crafted_id, -1i32) }
+/// Runs the queue at `at` for `seconds` and tells everyone looking what happened; false when nothing did.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
+fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64) -> bool {
+    let steps: Vec<CraftStep> = match at {
+        .Actor { i } => srv.inventories[i].step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
+        .Structure { i } => {
+            let .Some(inv) = std.mem.take(mut srv.structures.structures[i].inventory) else { return false }
+            let done = inv.step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
+            srv.structures.structures[i].inventory = .Some(move inv)
+            done
+        }
+        .Terminal { i } => srv.bosses.terminals[i].inventory.step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
+        _ => return false
     }
+    if steps.is_empty() { return false }
+    if at is .Actor { i } && i < srv.gameplay.len() { srv.gameplay.weight[i] = srv.inventories[i].total_weight_modded(srv.workshop_mods) }
+    srv.tell_craft_steps(at, steps)
+    true
 }
 
-/// Runs every actor and station queue. A station only works while switched on.
+/// Runs every actor, station and terminal queue. A station only works while switched on.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0), UPrimalItem::TickCraftingItem (0x0080b760)
 pub fn ArkServer.step_craft_queues(mut srv: ArkServer, seconds: f64) {
     for ai in 0..srv.inventories.len() {
         if srv.inventories[ai].craft_queue.is_empty() { continue }
-        let done = srv.inventories[ai].step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
-        if ai >= srv.metadata.len() || srv.metadata[ai].steam_id == 0u64 { unslot_crafts(mut srv.inventories[ai], done) }
-        for k in 0..done.len() { srv.finish_craft(done[k].clone(), .Some(ai), .None) }
+        if srv.run_craft_queue(.Actor { i: ai }, seconds) { srv.tell_craft_queue(.Actor { i: ai }) }
     }
     for si in 0..srv.structures.structures.len() {
         let busy = if srv.structures.structures[si].inventory is .Some(inv) { !inv.craft_queue.is_empty() } else { false }
         if !busy || srv.structures.structures[si].destroyed || !srv.station_running(si) { continue }
-        let .Some(inv) = std.mem.take(mut srv.structures.structures[si].inventory) else { continue }
-        let done = inv.step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
-        unslot_crafts(mut inv, done)
-        srv.structures.structures[si].inventory = .Some(move inv)
-        for k in 0..done.len() { srv.finish_craft(done[k].clone(), .None, .Some(si)) }
+        if srv.run_craft_queue(.Structure { i: si }, seconds) { srv.tell_craft_queue(.Structure { i: si }) }
+    }
+    for t in 0..srv.bosses.terminals.len() {
+        if !srv.bosses.terminals[t].inventory.craft_queue.is_empty() { let _ = srv.run_craft_queue(.Terminal { i: t }, seconds) }
     }
 }
 
@@ -345,24 +308,23 @@ pub fn ActorInventory.clear_craft_queue(mut inv: ActorInventory) {
     if inv.craft_queue.is_empty() { return }
     let head = inv.craft_queue[0]
     inv.craft_queue.clear()
-    inv.craft_queue.push(CraftJob { kind: head.kind, count: 1u16, remaining: head.remaining, crafter: head.crafter, repair: head.repair, multiplier: head.multiplier, blueprint: head.blueprint })
+    inv.craft_queue.push(CraftJob { kind: head.kind, count: 1u16, remaining: head.remaining, crafter: head.crafter, repair: head.repair, multiplier: head.multiplier, blueprint: head.blueprint, paid: head.paid })
 }
 
 /// The survivor's own inventory, or a structure's or tame's they may use.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerInventoryClearCraftQueue_Implementation (0x00e57af0)
 pub fn ArkServer.clear_craft_queue_of(mut srv: ArkServer, pi: u64, inv_guid: NetworkGuid) {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if inv_guid == srv.peers[pi].inv_comp_guid {
-        if ai < srv.inventories.len() { srv.inventories[ai].clear_craft_queue() }
-        return
-    }
-    if srv.inventory_access(ai, inv_guid) != .Some(true) { return }
-    if srv.structures.find_storage_by_inv_guid(inv_guid) is .Some(si) {
-        if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(inv) {
+    if inv_guid != srv.peers[pi].inv_comp_guid && srv.inventory_access(ai, inv_guid) != .Some(true) { return }
+    let .Some(at) = srv.named_inventory(pi, ai, inv_guid) else { return }
+    match at {
+        .Actor { i } => if i < srv.inventories.len() { srv.inventories[i].clear_craft_queue() }
+        .Structure { i } => if std.mem.take(mut srv.structures.structures[i].inventory) is .Some(inv) {
             inv.clear_craft_queue()
-            srv.structures.structures[si].inventory = .Some(move inv)
+            srv.structures.structures[i].inventory = .Some(move inv)
         }
-    } else if srv.find_inventory_actor_by_guid(inv_guid) is .Some(target) {
-        if target < srv.inventories.len() { srv.inventories[target].clear_craft_queue() }
+        .Terminal { i } => srv.bosses.terminals[i].inventory.clear_craft_queue()
+        _ => return
     }
+    srv.tell_craft_queue(at)
 }

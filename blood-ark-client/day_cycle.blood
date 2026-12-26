@@ -466,6 +466,47 @@ pub fn effective_dir_light_intensity(raw_intensity: f32, r: f32, g: f32, b: f32)
 /// and `TheIsland_LessFog_Manual` directly from `theisland.umap` at `time_of_day_hours`.
 /// @derived Matinee_MasterDayCycle / Matinee_DayTime / TrueSkySequenceActor_0 (SeekFree theisland.umap)
 pub fn sample_theisland_day_cycle(seekfree_root: str, time_of_day_hours: f32) -> CookedDayCycleSample needs { std.sys.Fs } {
+    let tods = [time_of_day_hours]
+    let res = sample_theisland_day_cycle_batch(seekfree_root, tods)
+    res[0u64]
+}
+
+/// Samples `theisland.umap` day-cycle tracks for multiple times-of-day while opening the package header ONCE.
+/// @derived Matinee_MasterDayCycle / TrueSkySequenceActor_0 (SeekFree theisland.umap)
+pub fn sample_theisland_day_cycle_batch(seekfree_root: str, tods: [f32]) -> Vec<CookedDayCycleSample> needs { std.sys.Fs } {
+    let results = Vec.with_capacity<CookedDayCycleSample>(tods.len())
+    let def_sample = CookedDayCycleSample {
+        loaded: false, matinee_pos: 61.4f32, has_sun_dir: false,
+        sun_dir: math.Vec3.new(0.5f32, 0.866f32, 0.0f32), sun_elev_sin: 0.866f32,
+        raw_dir_intensity: 30.0f32,
+        dir_intensity: 30.0f32, dir_color_r: 1.0f32, dir_color_g: 1.0f32, dir_color_b: 1.0f32,
+        sky_intensity: 1.0f32, sm4_dir_mult: 6.5f32, sm4_sky_mult: 0.12f32, sky_ibl_mult: 0.47f32,
+        truesky_brightness: 3.0f32, truesky_mul_r: 1.0f32, truesky_mul_g: 0.98f32, truesky_mul_b: 0.9f32,
+        bloom_intensity: 2.33f32, bloom_threshold: 1.46f32, auto_exposure_max: 2.9f32,
+        has_bloom_threshold: false, has_bloom_intensity: false, has_auto_exposure_max: false,
+        atmo_visible: true, truesky_haze: 0.0f32, has_truesky_haze: false,
+        truesky_cloudiness: 0.609f32, truesky_edge_sharp: 0.10f32, has_truesky_clouds: false,
+    }
+    if seekfree_root.is_empty() || tods.is_empty() {
+        for _ in 0u64..tods.len() { results.push(def_sample.clone()) }
+        return results
+    }
+    let map_path = std.path.join(std.path.join(seekfree_root, "Maps"), std.path.join("theislandsubmaps", "theisland.umap"))
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try { .Some(open_umap_header(map_path)?) } catch { Ue4Error { .. } => .None }
+    let .Some((fd, pkg, file_size)) = (move opened) else {
+        for _ in 0u64..tods.len() { results.push(def_sample.clone()) }
+        return results
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    for ti in 0u64..tods.len() {
+        results.push(sample_theisland_day_cycle_open(fd, pkg, file_size, tods[ti]))
+    }
+    results
+}
+
+/// Samples `Matinee_DayTime`, `Matinee_MasterDayCycle`, and `TheIsland_LessFog_Manual` from an already-open `theisland.umap`.
+/// @derived Matinee_MasterDayCycle / TrueSkySequenceActor_0 (SeekFree theisland.umap)
+pub fn sample_theisland_day_cycle_open(fd: std.os.Fd, pkg: Ue4Package, file_size: u64, time_of_day_hours: f32) -> CookedDayCycleSample needs { std.sys.Fs } {
     let out = CookedDayCycleSample {
         loaded: false, matinee_pos: 61.4f32, has_sun_dir: false,
         sun_dir: math.Vec3.new(0.5f32, 0.866f32, 0.0f32), sun_elev_sin: 0.866f32,
@@ -478,11 +519,6 @@ pub fn sample_theisland_day_cycle(seekfree_root: str, time_of_day_hours: f32) ->
         atmo_visible: true, truesky_haze: 0.0f32, has_truesky_haze: false,
         truesky_cloudiness: 0.609f32, truesky_edge_sharp: 0.10f32, has_truesky_clouds: false,
     }
-    if seekfree_root.is_empty() { return out }
-    let map_path = std.path.join(std.path.join(seekfree_root, "Maps"), std.path.join("theislandsubmaps", "theisland.umap"))
-    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try { .Some(open_umap_header(map_path)?) } catch { Ue4Error { .. } => .None }
-    let .Some((fd, pkg, file_size)) = (move opened) else { return out }
-    defer std.sys.Fs.close_quiet(move fd)
 
     let h = std.f32.rem_euclid(time_of_day_hours, 24.0f32)
     let t_day = (h / 24.0f32) * 10.3f32

@@ -643,6 +643,12 @@ pub fn MapSkySettings.neutral() -> MapSkySettings {
 /// @derived Matinee_MasterDayCycle / TrueSkySequenceActor_0 (SeekFree theisland.umap)
 pub fn apply_day_cycle_into(mut ms: MapSkySettings, seekfree_root: str, time_of_day_hours: f32) needs { std.sys.Fs } {
     let dc = sample_theisland_day_cycle(seekfree_root, time_of_day_hours)
+    apply_day_cycle_sample_into(mut ms, dc)
+}
+
+/// Applies an already-sampled `CookedDayCycleSample` into `ms` (zero extra `theisland.umap` reads).
+/// @derived Matinee_MasterDayCycle / TrueSkySequenceActor_0 (SeekFree theisland.umap)
+pub fn apply_day_cycle_sample_into(mut ms: MapSkySettings, dc: CookedDayCycleSample) {
     if !dc.loaded { return }
     if dc.has_sun_dir {
         ms.has_matinee_sun = true
@@ -732,8 +738,21 @@ const BLOOM_NAMES: [(str, str); 5] = [
 /// straight from `SeekFreeContent/Maps/theislandsubmaps/theisland.umap` via header-only open.
 /// @derived UAtmosphericFogComponent / UDirectionalLightComponent / USkyLightComponent / APostProcessVolume (SeekFree theisland.umap)
 pub fn load_map_sky_settings(seekfree_root: str) -> MapSkySettings needs { std.sys.Fs } {
+    let empty_tods = Vec.new<f32>()
+    let (ms, _dcs) = load_map_sky_and_day_cycles(seekfree_root, empty_tods.view_of())
+    ms
+}
+
+/// Loads `MapSkySettings` AND samples day-cycle tracks for every unique TOD in `tods`
+/// while opening `theisland.umap` header ONCE (halves startup map IO in `slice-batch`).
+/// @derived UAtmosphericFogComponent / UDirectionalLightComponent / Matinee_MasterDayCycle (SeekFree theisland.umap)
+pub fn load_map_sky_and_day_cycles(
+    seekfree_root: str,
+    tods: [f32],
+) -> (MapSkySettings, Vec<CookedDayCycleSample>) needs { std.sys.Fs } {
     let out = MapSkySettings.neutral()
-    if seekfree_root.is_empty() { return out }
+    let dcs = Vec.with_capacity<CookedDayCycleSample>(tods.len())
+    if seekfree_root.is_empty() { return (out, dcs) }
     let map_path = std.path.join(std.path.join(seekfree_root, "Maps"), std.path.join("theislandsubmaps", "theisland.umap"))
     let opened: Option<(std.os.Fd, Ue4Package, u64)> = try {
         .Some(open_umap_header(map_path)?)
@@ -743,6 +762,9 @@ pub fn load_map_sky_settings(seekfree_root: str) -> MapSkySettings needs { std.s
     match move opened {
         .Some((fd, pkg, file_size)) => {
             defer std.sys.Fs.close_quiet(move fd)
+            for ti in 0u64..tods.len() {
+                dcs.push(sample_theisland_day_cycle_open(fd, pkg, file_size, tods[ti]))
+            }
             for ei in 0..pkg.exports.len() {
                 let ex = pkg.exports[ei]
                 let is_atmo = str_eq_nocase(ex.object_name, "AtmosphericFogComponent0")
@@ -936,18 +958,12 @@ pub fn load_map_sky_settings(seekfree_root: str) -> MapSkySettings needs { std.s
         }
         .None => {}
     }
-    out
+    (out, dcs)
 }
 
-/// Uploads Wildcard's real cooked `t_colorenhance_lut.uasset` (256x16 3D LUT), `Global_PostProcess_Blueprint_C`
-/// & `DayCycleManager3` parameters, and `Engine/Content/EngineSky/T_Sky_Clouds_M.uasset` to `ArkWgpuHost`.
-/// @derived PrimalEarth/Effects/PostProcess/t_colorenhance_lut.uasset, Engine/Content/EngineSky/T_Sky_Clouds_M.uasset
-pub fn upload_ark_post_process_and_clouds(
-    ms: MapSkySettings,
-    content_root: str,
-    max_tex: u64,
-) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
-    // Pack 48 f32 real cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog parameters
+/// Packs the 48 f32 cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog parameters.
+/// @derived Global_PostProcess_Blueprint_C / DayCycleManager3 / TrueSkySequenceActor_0
+priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
     let pp = Vec.filled(192u64, 0u8)
     let ps = pp.items.slice_mut(0u64, 192u64)
     write_f32_le(mut ps, 0u64,  ms.film_saturation)
@@ -979,6 +995,31 @@ pub fn upload_ark_post_process_and_clouds(
     write_f32_le(mut ps, 180u64, if ms.atmo_visible { 1.0f32 } else { 0.0f32 })
     write_f32_le(mut ps, 184u64, ms.truesky_haze)
     write_f32_le(mut ps, 188u64, ms.vignette_intensity)
+    pp
+}
+
+/// Updates the 48 f32 cooked post-process uniforms on `ArkWgpuHost` AND all pure-Blood `GpuWorldPasses`
+/// sub-passes (`ehf`, `env`, `eye`, `sky`), keeping LUT/dirt/cloud textures resident across scenes in `slice-batch`.
+/// @derived Global_PostProcess_Blueprint_C / DayCycleManager3
+pub fn update_ark_post_process_for_scene(mut gpu_passes: GpuWorldPasses, ms: MapSkySettings) needs { ArkWgpuHost, WgpuFfi } {
+    let pp = pack_ark_post_process_params(ms)
+    let empty = Vec.new<u8>()
+    let _ = ArkWgpuHost.set_post_process(empty.view_of(), 0u32, 0u32, pp.view_of())
+    let cr = if ms.has_cloud_curve { ms.curve_cloud_r } else { 1.0f32 }
+    let cg = if ms.has_cloud_curve { ms.curve_cloud_g } else { 1.0f32 }
+    let cbl = if ms.has_cloud_curve { ms.curve_cloud_b } else { 1.0f32 }
+    gpu_passes_set_post_process(mut gpu_passes, pp.view_of(), cr, cg, cbl, ms.cloudiness)
+}
+
+/// Uploads Wildcard's real cooked `t_colorenhance_lut.uasset` (256x16 3D LUT), `Global_PostProcess_Blueprint_C`
+/// & `DayCycleManager3` parameters, and `Engine/Content/EngineSky/T_Sky_Clouds_M.uasset` to `ArkWgpuHost`.
+/// @derived PrimalEarth/Effects/PostProcess/t_colorenhance_lut.uasset, Engine/Content/EngineSky/T_Sky_Clouds_M.uasset
+pub fn upload_ark_post_process_and_clouds(
+    ms: MapSkySettings,
+    content_root: str,
+    max_tex: u64,
+) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
+    let pp = pack_ark_post_process_params(ms)
 
     let sg_dir = std.path.parent(content_root) ?? ""
     let lut_rgba = Vec.new<u8>()
