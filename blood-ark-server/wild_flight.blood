@@ -204,9 +204,14 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
         s.leg_left = 0.0f32
         let ground = collision.ground_z_at(at.x, at.y, at.z + 60.0f32, actors.floor_z[i])
         if at.z - ground <= f.touch_down {
-            actors.mode[i] = MODE_WALKING
+            // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetFlight (0x0065bfc0): disengaging flight enters MOVE_Falling until touchdown
+            if gp.ai[i].default_land_mode != MODE_FALLING && at.z > ground + 5.0f32 {
+                actors.mode[i] = MODE_FALLING
+            } else {
+                actors.mode[i] = MODE_WALKING
+                actors.pz[i] = ground
+            }
             actors.floor_z[i] = ground
-            actors.pz[i] = ground
             actors.vx[i] = 0.0f32
             actors.vy[i] = 0.0f32
             actors.vz[i] = 0.0f32
