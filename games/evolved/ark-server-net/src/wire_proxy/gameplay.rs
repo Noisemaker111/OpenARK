@@ -40,6 +40,8 @@ struct World {
     player_state: Option<u32>,
     /// `(target class, RPC name)` for every S2C RPC observed on this session.
     s2c_rpcs: HashSet<(String, String)>,
+    /// Components the client called by actor and name before the server gave them a number.
+    by_path: HashSet<(u32, String)>,
 }
 
 impl World {
@@ -147,6 +149,7 @@ impl World {
     /// describing it; every message on it still says which actor it is on and what it is called there.
     fn name_component(&mut self, e: &ParsedEvent) {
         let (Some(id), Some(actor), Some(target)) = (e.guid, e.actor_guid, e.target.as_deref()) else { return };
+        if id == 1 && let Some((_, name)) = target.rsplit_once('/') { self.by_path.insert((actor, name.into())); }
         if id <= 1 || id == actor || self.objects.contains_key(&id) || !self.objects.contains_key(&actor) { return }
         let (Some((_, name)), Some(class)) = (target.rsplit_once('/'), e.class.clone()) else { return };
         self.objects.insert(id, Object { class, component: Some((actor, name.into())), by_name: true, ..Default::default() });
@@ -160,7 +163,8 @@ impl World {
 
     /// The actor and name a component goes by, when the server under test has given it no number of its own.
     fn called<'a>(&'a self, id: u32, live: &World) -> Option<(u32, &'a str)> {
-        let (parent, name) = self.objects.get(&id).filter(|o| o.by_name)?.component.as_ref()?;
+        let object = self.objects.get(&id)?;
+        let (parent, name) = object.component.as_ref().filter(|c| object.by_name || self.by_path.contains(*c))?;
         let actor = self.resolve(*parent, live)?;
         self.resolve(id, live).is_none().then_some((actor, name.as_str()))
     }
@@ -560,6 +564,13 @@ impl Client<'_> {
                     && Some(&o.class) == e.class.as_ref()
             })
         };
+        // What the server under test never gave a number the client goes on calling by its actor and name.
+        let unnumbered = |world: &World| {
+            let actor = (target == 1 && inline_component(world).is_none()).then(|| original.resolve(owner, world))??;
+            world.objects.get(&actor)?.channel?;
+            Some((actor, e.target.as_deref()?.rsplit_once('/')?.1.to_string()))
+        };
+        let unknown = |world: &World| target == 1 && inline_component(world).is_none() && unnumbered(world).is_none();
         for val in e.args.values() {
             references(val, &mut refs);
         }
@@ -627,7 +638,7 @@ impl Client<'_> {
                 .collect();
             if unresolved.is_empty()
                 && missing_rpcs.is_empty()
-                && !(target == 1 && inline_component(&self.world).is_none())
+                && !unknown(&self.world)
             {
                 if waiting {
                     eprintln!("replay-ready {name} elapsed_us={}", clock::now().duration_since(wait_start).as_micros());
@@ -638,7 +649,7 @@ impl Client<'_> {
                 waiting = true;
                 eprintln!(
                     "replay-wait {name} unresolved={unresolved:?} prerequisites={missing_rpcs:?} inline={}",
-                    target == 1 && inline_component(&self.world).is_none()
+                    unknown(&self.world)
                 );
             }
             // One wait per object: a server that never sent it is not asked again for every request that names it.
@@ -646,7 +657,7 @@ impl Client<'_> {
             let Some(left) = deadline.checked_duration_since(clock::now()).filter(|_| !given_up) else {
                 self.given_up.extend(&unresolved);
                 // A reply that never came does not stop a real client from going on.
-                if clock::stepped() && unresolved.is_empty() && !(target == 1 && inline_component(&self.world).is_none()) {
+                if clock::stepped() && unresolved.is_empty() && !unknown(&self.world) {
                     break;
                 }
                 let mut reasons: Vec<String> =
@@ -687,9 +698,18 @@ impl Client<'_> {
         }
         let actor = remap(owner).ok_or("missing actor")?;
         let named = original.objects.get(&target).filter(|_| by_name(&self.world));
+        let unnumbered = unnumbered(&self.world);
+        let by_its_name = unnumbered.as_ref().map(|(actor, called)| Object {
+            class: e.class.clone().unwrap_or_default(),
+            component: Some((*actor, called.clone())),
+            ..Default::default()
+        });
         let recipient = if let Some((_, called)) = named.and_then(|o| o.component.as_ref()) {
             // The call's arguments are written before its target, and so are their paths.
             self.pm.replay_inline.push_back(by_path((actor, called)));
+            Some(1)
+        } else if let Some((actor, called)) = &unnumbered {
+            self.pm.replay_inline.push_back(by_path((*actor, called)));
             Some(1)
         } else if target == 1 {
             inline_component(&self.world)
@@ -699,7 +719,7 @@ impl Client<'_> {
         .ok_or("missing component")?;
         let root = self.world.objects.get(&actor).ok_or("no root actor")?;
         let channel = root.channel.ok_or("no open channel")?;
-        let object = named.or_else(|| self.world.objects.get(&recipient)).ok_or("no live recipient")?;
+        let object = named.or(by_its_name.as_ref()).or_else(|| self.world.objects.get(&recipient)).ok_or("no live recipient")?;
         if named.is_none() && actor != recipient && object.component.as_ref().map(|p| p.0) != Some(actor) {
             return Err("component not attached to mapped actor".into());
         }
@@ -717,7 +737,9 @@ impl Client<'_> {
         let ch = ActorChannel::new(channel, NetworkGuid(actor), layout);
         let resolved = resolve_class(&mut state.class_cache, class);
         let generated;
-        let cache = if let Some(c) = resolved.1.as_ref().filter(|c| c.index_of(name).is_some()) {
+        let cache = if let Some(c) = self.decoder.recorded_rpcs.get(class).filter(|c| c.index_of(name).is_some()) {
+            c
+        } else if let Some(c) = resolved.1.as_ref().filter(|c| c.index_of(name).is_some()) {
             c
         } else {
             generated = gen_net_cache_for(class).ok_or_else(|| format!("no RPC table for {class}"))?;
@@ -738,9 +760,11 @@ impl Client<'_> {
 }
 
 /// New session, fresh ACK state, game inputs only. No login tickets, challenges,
-/// packet sequences or channel indices are copied from the source recording.
+/// packet sequences or channel indices are copied from the source recording. `layout` is the recording's own class dump,
+/// without which a request to a class only the game files describe cannot be read, and so is never made.
 pub fn replay_gameplay(
     text: &str,
+    layout: Option<&str>,
     server: SocketAddr,
     out: &dyn WireEventSink,
     rig3: bool,
@@ -750,7 +774,7 @@ pub fn replay_gameplay(
         return Err("gameplay replay requires a loopback clone".into());
     }
     let events = if text.contains(r#""kind":"datagram""#) {
-        let (_, raw) = redecode_trace(text)?;
+        let (_, raw) = redecode_with_layout(text, false, layout)?;
         raw.into_iter()
             .map(|e| {
                 let typed = e.typed_args;
@@ -800,6 +824,9 @@ pub fn replay_gameplay(
     };
     let joined = events.iter().find(|(e, _)| e.kind == "control" && e.name.as_deref() == Some("NMT_Join"));
     let loading = joined.and_then(|(e, _)| e.t_ms?.checked_sub(events[0].0.t_ms?)).unwrap_or(0);
+    if let Some(text) = layout {
+        client.decoder.recorded_rpcs = super::recorded_rpc::caches(&ark_contracts::net_layout::parse(text)?)?;
+    }
     client.join(rig3, Duration::from_millis(loading))?;
     let mut original = World::default();
     let mut base = None;

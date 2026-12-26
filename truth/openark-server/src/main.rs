@@ -259,7 +259,10 @@ fn play_in(pack: &Path, world: &Path, k: usize, names: &[String], server: &str, 
                 std::fs::write(&to, listing(&ours)).map_err(|e| format!("{}: {e}", to.display()))?;
                 eprintln!("what the server said: {}", to.display());
             }
-            Ok(Session { name: name.clone(), world: world.display().to_string(), stock: stock?, ours, unsent, note })
+            let stock = stock?;
+            let unread = stock.iter().filter(|e| e.dir == WireDir::C2S && e.kind == "raw_undecoded").count();
+            let note = if unread > 0 { format!("{note}; {unread} more could not be read and were not made") } else { note };
+            Ok(Session { name: name.clone(), world: world.display().to_string(), stock, ours, unsent, note })
         }).collect()
     });
     if std::env::var_os("TRUTH_KEEP").is_none() {
@@ -275,11 +278,12 @@ fn recorded(pack: &Path, name: &str) -> Res<Vec<WireEvent>> {
 
 /// What the server under test sent for one recording's requests, why the replay stopped early, and how long it took.
 fn ours(pack: &Path, name: &str, at: gameplay::clock::Session) -> Res<(Vec<WireEvent>, Option<String>, String)> {
-    let raw = read(&pack.join("sessions").join(name).join("stock.jsonl"))?;
+    let dir = pack.join("sessions").join(name);
+    let (raw, layout) = (read(&dir.join("stock.jsonl"))?, read(&dir.join("net-layout.txt"))?);
     let t = Instant::now();
     gameplay::clock::start(at)?;
     let sink = VecWireSink::new();
-    let sent = gameplay::replay_gameplay(&raw, std::net::SocketAddr::from(([127, 0, 0, 1], at.game)), &*sink, false, true);
+    let sent = gameplay::replay_gameplay(&raw, Some(&layout), std::net::SocketAddr::from(([127, 0, 0, 1], at.game)), &*sink, false, true);
     let ticks = gameplay::clock::stop();
     let how = match &sent {
         Ok(n) => format!("all {n} requests sent"),

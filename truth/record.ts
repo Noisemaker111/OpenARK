@@ -13,15 +13,17 @@
 //   bun truth/record.ts stage                                  takes the people out of the pack (names.txt beside it lists them),
 //                                                              checks it, builds its scorer, writes the manifest to sign, and
 //                                                              shares them
+//   bun truth/record.ts stage <scene> ...                      the same, with only those scenes' takes new: trunk's recordings
+//                                                              of every other scene stay
 //   bun truth/record.ts stage scorer                           the same for a scorer that plays trunk's recordings as they are
 //   bun truth/record.ts share                                  puts the staged pack, scorer and game files on every build
 //                                                              runner that lacks them (stage does this too)
 //
 // `door` lets a change to truth/ in only with the signature of truth/manifest. Nothing here can make one: the key is in a folder this
 // account cannot open, and Jon approves each signature (tokens-and-context tools/sign-truth-pack.ps1).
-import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { refuseWhilePlaying } from "../tools/net.ts";
 import { ACCEPT, contentDir, filesUnder, LAST_LANDING, type Landing, MAKING, type Pack, packDir, serverHere, sha256, STORE, whyNotRecord } from "./score.ts";
 
@@ -137,14 +139,39 @@ async function share(): Promise<void> {
 }
 
 /** `same` keeps the recordings and game files that are on this checkout, and changes only what plays and compares them. */
-async function stage(same = false): Promise<void> {
+/** Trunk's recordings, with those of `scenes` replaced by the new ones, which start from a world of their own. */
+function swap(trunk: string, scenes: string[]): string {
+  const mixed = join(STORE, "mixed");
+  rmSync(mixed, { recursive: true, force: true });
+  const of = (n: string) => scenes.some((s) => n.startsWith(`${s}-`));
+  const ran = (dir: string) => readdirSync(join(dir, "sessions"));
+  const fresh = ran(MAKING).filter(of);
+  for (const s of scenes) if (!fresh.some((n) => n.startsWith(`${s}-`))) throw new Error(`no new recording of ${s}`);
+  for (const f of ["mods.txt", ...filesUnder(join(trunk, "settings")).map((x) => `settings/${x}`)]) {
+    if (!readFileSync(join(trunk, f)).equals(readFileSync(join(MAKING, f)))) throw new Error(`the new recordings were made with another ${f}`);
+  }
+  for (const f of ["mods.txt", "settings", "world", "worlds"]) cpSync(join(trunk, f), join(mixed, f), { recursive: true });
+  for (const n of ran(trunk).filter((n) => !of(n))) cpSync(join(trunk, "sessions", n), join(mixed, "sessions", n), { recursive: true });
+  for (const n of fresh) {
+    const to = join(mixed, "sessions", n);
+    cpSync(join(MAKING, "sessions", n), to, { recursive: true });
+    const named = join(to, "world.txt");
+    const from = existsSync(named) ? join("worlds", readFileSync(named, "utf8").trim()) : "world";
+    const name = from === "world" ? "clean" : `clean-${basename(from)}`;
+    writeFileSync(named, name);
+    cpSync(join(MAKING, from), join(mixed, "worlds", name), { recursive: true });
+  }
+  return mixed;
+}
+
+async function stage(same = false, scenes: string[] = []): Promise<void> {
   const exe = scorer();
   const now = JSON.parse(readFileSync(join(import.meta.dir, "pack.json"), "utf8")) as Pack;
   const PACK = same ? packDir(now.files) : join(STORE, "stripped");
-  const CONTENT = same ? contentDir(now.content) : NEXT_CONTENT;
+  const CONTENT = same || scenes.length ? contentDir(now.content) : NEXT_CONTENT;
   if (!same) {
     rmSync(PACK, { recursive: true, force: true });
-    console.log(run([exe, "strip", MAKING, join(STORE, "names.txt"), PACK]).trim());
+    console.log(run([exe, "strip", scenes.length ? swap(packDir(now.files), scenes) : MAKING, join(STORE, "names.txt"), PACK]).trim());
   }
   // A rule the real game breaks against itself is a broken rule, and so is one a fake server passes (src/fakes.rs).
   console.log(run([exe, "check", "--pack", PACK, "--content", CONTENT]).trim());
@@ -241,7 +268,8 @@ try {
   else if (verb === "cut" && rest.length === 3) cut(rest[0]!, rest[1]!, rest[2]!);
   else if (verb === "cut" && rest.length === 4 && rest[3] === "held") cut(rest[0]!, rest[1]!, rest[2]!, true);
   else if (verb === "held" && rest.length === 1) await held(rest[0]!);
-  else if (verb === "stage" && (!rest.length || (rest.length === 1 && rest[0] === "scorer"))) await stage(rest.length > 0);
+  else if (verb === "stage" && rest[0] === "scorer" && rest.length === 1) await stage(true);
+  else if (verb === "stage" && rest[0] !== "scorer") await stage(false, rest);
   else if (verb === "share" && !rest.length) await share();
   else throw new Error("usage: bun truth/record.ts stock open <scene>|join|play [<step>...]|close|quit | client up|restart|ab|capture [options] | cut <recording dir> <name> <seconds> [held] | held <folder> | stage [scorer] | share");
 } catch (e) {

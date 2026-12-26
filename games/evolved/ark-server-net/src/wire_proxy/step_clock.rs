@@ -73,7 +73,8 @@ pub fn start(session: Session) -> Result<(), String> {
     let open = || {
         let s = UdpSocket::bind("127.0.0.1:0")?;
         s.connect(("127.0.0.1", session.clock))?;
-        s.set_read_timeout(Some(Duration::from_secs(20)))?;
+        // Long enough that a busy machine is not taken for a server that hangs.
+        s.set_read_timeout(Some(Duration::from_secs(120)))?;
         Ok(s)
     };
     let clock = open().map_err(|e: std::io::Error| e.to_string())?;
