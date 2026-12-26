@@ -29,9 +29,9 @@ test "foliage spatial grid: classification, tool bonuses (Pick vs Hatchet vs Han
     assert classify_foliage_mesh_kind("/Game/PrimalEarth/VFX/OceanWaterPlane", "StaticMeshComponent_9", FoliageMeshFlags { is_foliage_actor: false, blocking: false }) == FOLIAGE_NONE
 
     let raw = Vec.new<RawFoliageInstance>()
-    raw.push(RawFoliageInstance { component_guid: tree_comp, instance_index: 12u32, x: 500.0f32, y: 100.0f32, z: 100.0f32, scale: 1.0f32, kind: FOLIAGE_TREE, blocking: 1u8, solid: FoliageSolid.none() })
-    raw.push(RawFoliageInstance { component_guid: rock_comp, instance_index: 44u32, x: 1800.0f32, y: 100.0f32, z: 100.0f32, scale: 1.0f32, kind: FOLIAGE_ROCK, blocking: 1u8, solid: FoliageSolid.none() })
-    raw.push(RawFoliageInstance { component_guid: bush_comp, instance_index: 91u32, x: 3100.0f32, y: 100.0f32, z: 100.0f32, scale: 1.0f32, kind: FOLIAGE_BUSH, blocking: 0u8, solid: FoliageSolid.none() })
+    raw.push(RawFoliageInstance { component_guid: tree_comp, instance_index: 12u32, x: 500.0f32, y: 100.0f32, z: 100.0f32, scale: 1.0f32, harvest_scale: 1.0f32, kind: FOLIAGE_TREE, blocking: 1u8, solid: FoliageSolid.none() })
+    raw.push(RawFoliageInstance { component_guid: rock_comp, instance_index: 44u32, x: 1800.0f32, y: 100.0f32, z: 100.0f32, scale: 1.0f32, harvest_scale: 1.0f32, kind: FOLIAGE_ROCK, blocking: 1u8, solid: FoliageSolid.none() })
+    raw.push(RawFoliageInstance { component_guid: bush_comp, instance_index: 91u32, x: 3100.0f32, y: 100.0f32, z: 100.0f32, scale: 1.0f32, harvest_scale: 1.0f32, kind: FOLIAGE_BUSH, blocking: 0u8, solid: FoliageSolid.none() })
 
     let grid = FoliageHarvestGrid.from_raw_instances(raw, 10.0f32)
     assert grid.len() == 3u64
@@ -379,7 +379,7 @@ test "end-to-end UDP: harvest foliage, build snapped base + bed, die -> drop dea
     let fcomp = srv.guid_cache.register_static_path("/Game/Maps/TheIslandSubMaps/D4_Near_WIP.PersistentLevel.InstancedFoliageActor_0.FoliageInstancedStaticMeshComponent_0", Guid.zero())
     let gz0 = srv.collision.ground_z_at(280.0f32, 0.0f32, 400.0f32, 0.0f32)
     let raw_f = Vec.new<RawFoliageInstance>()
-    raw_f.push(RawFoliageInstance { component_guid: fcomp, instance_index: 7u32, x: 280.0f32, y: 0.0f32, z: gz0, scale: 0.8f32, kind: FOLIAGE_TREE, blocking: 1u8, solid: FoliageSolid.none() })
+    raw_f.push(RawFoliageInstance { component_guid: fcomp, instance_index: 7u32, x: 280.0f32, y: 0.0f32, z: gz0, scale: 0.8f32, harvest_scale: 0.8f32, kind: FOLIAGE_TREE, blocking: 1u8, solid: FoliageSolid.none() })
     srv.foliage = FoliageHarvestGrid.from_raw_instances(raw_f, 120.0f32)
 
     let cfd = std.sys.bind_udp(bind_zero) catch { std.sys.IoError { .. } => { assert false; return } }

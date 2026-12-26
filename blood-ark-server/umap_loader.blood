@@ -1967,6 +1967,7 @@ pub fn load_umap_file_with_assets(
                 let full_comp_path = hdr.export_static_path(package_path, ei)
                 let comp_guid = guid_cache.register_static_path(full_comp_path, hdr.summary.package_guid)
                 let blk_u8 = if blocking { 1u8 } else { 0u8 }
+                let size = read_attached_size(span.props, edata.view_of())
                 for ii in 0..cnt {
                     let inst_xf = PhysTransform.from_ue_matrix_bytes(edata.view_of(), arr_off + ii * 80u64)
                     let world_xf = inst_xf.compose(comp_xf)
@@ -1979,6 +1980,7 @@ pub fn load_umap_file_with_assets(
                             y: world_xf.translation.y,
                             z: world_xf.translation.z,
                             scale: if avg_sc > 0.05f32 && avg_sc < 10.0f32 { avg_sc } else { 1.0f32 },
+                            harvest_scale: size.of(inst_xf.scale.x),
                             kind: fkind,
                             blocking: blk_u8,
                             solid: FoliageSolid.none(),

@@ -53,6 +53,8 @@ pub enum StockStructKind {
     LinearColor
     ItemCraftQueueEntry
     InterpGroupActorInfo
+    /// `FRotator_NetQuantize`: pitch, yaw and roll in a signed byte each.
+    RotatorBytes
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
@@ -83,6 +85,9 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
     match k {
         .LinearColor => {
             for _ in 0..4u8 { f.push(.Float) }
+        }
+        .RotatorBytes => {
+            for _ in 0..3u8 { f.push(.Int8) }
         }
         .InterpGroupActorInfo => {
             // FInterpGroupActorInfo: GroupName_DEPRECATED, ObjectName, Actors.

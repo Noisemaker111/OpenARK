@@ -185,9 +185,15 @@ priv fn ArkServer.swing_meets_solid(srv: ArkServer, ai: u64, pitch_deg: f32, wea
     k < srv.melee_traces.len() && srv.structures.struck_by_swing(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], srv.actors.yaw[ai], srv.melee_traces[k].range + radius).is_some()
 }
 
+/// The node a swing strikes, and where and how steeply it met it when the blow was traced to it.
+pub struct StruckNode {
+    pub node: u64
+    pub met: Option<(Vec3, Vec3)>
+}
+
 /// The tree, rock or bush the survivor strikes: the one they look at, else the nearest that nothing collides with.
 /// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) LineTraceSingle, then SweepSingle; UHierarchicalInstancedStaticMeshComponent hit item
-fn ArkServer.struck_node(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -> Option<u64> {
+fn ArkServer.struck_node(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -> Option<StruckNode> {
     let (eye, along, radius) = srv.swing_line(ai, pitch_deg, weapon)
     for width in [0.0f32, radius] {
         // The ground in front of it stops the swing.
@@ -196,7 +202,7 @@ fn ArkServer.struck_node(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -
         let at = srv.collision.static_bvh.placed.solids[number.to_u64()].at.translation
         let near = srv.foliage.nodes_within(at.x, at.y, at.z, 1.0f32)
         for i in 0..near.len() {
-            if srv.foliage.nodes[near[i]].solid.number == .Some(number) { return .Some(near[i]) }
+            if srv.foliage.nodes[near[i]].solid.number == .Some(number) { return .Some(StruckNode { node: near[i], met: .Some((hit.impact_point, hit.impact_normal)) }) }
         }
     }
     let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
@@ -210,7 +216,8 @@ fn ArkServer.struck_node(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -
         let d2 = away.dot(away)
         if best.is_none() || d2 < least { best = .Some(around[i]); least = d2 }
     }
-    best
+    let .Some(node) = best else { return .None }
+    .Some(StruckNode { node, met: .None })
 }
 
 /// Strikes with what `ai` holds: the creature the swing traces (not on alt fire), else a corpse, a
@@ -250,10 +257,11 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
             srv.wear_weapon(pi, ai, 1.0f32)
             return
         }
-        if srv.struck_node(ai, srv.peers[pi].view_pitch, wspec.kind) is .Some(node_idx) {
+        if srv.struck_node(ai, srv.peers[pi].view_pitch, wspec.kind) is .Some(struck) {
             let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
-            if srv.swing_at_node(node_idx, wspec.kind, srv.work_factor(ai), eff_mults.harvest_mult) is .Some(gain) {
+            if srv.swing_at_node(struck.node, wspec.kind, srv.work_factor(ai), eff_mults.harvest_mult) is .Some(gain) {
                 srv.take_harvest(pi, ai, gain)
+                srv.show_bursts(pi, gain, struck)
             }
         } else if srv.foliage.nodes.is_empty() {
             // Fixture worlds with no foliage at all; a loaded map gives nothing for a swing at air.
