@@ -1134,7 +1134,10 @@ pub fn hydrate_full_world_from_save(
                 }
             }
         }
-        gprow.weight = ws_read_f32(save, status_obj, "CurrentStatusValues", 7i32) ?? inv.total_weight()
+        gprow.weight = match ws_read_f32(save, status_obj, "CurrentStatusValues", 7i32) {
+            .Some(w) => std.f32.max(w - inv.trimmed_weight, 0.0f32)
+            .None => inv.total_weight()
+        }
         gameplay.push(gprow)
         inventories.push(move inv)
         let tamed_pts: [u16; 7] = [0u16; 7]

@@ -359,10 +359,31 @@ pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: Ne
     let d_ctrl_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "DinoAI_${srv.actors.actor_id[ai]}")
     let _ = srv.layout_dino.set_by_name(mut d_vals, "Controller", .Object { v: d_ctrl_guid })
     let _ = srv.layout_dino.set_by_name(mut d_vals, "Instigator", .Object { v: d_guid })
-    let pitch = if ai < srv.metadata.len() { srv.metadata[ai].saved_pitch } else { 0.0f32 }
-    let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })
-    if std.f32.abs(pitch) > 0.01f32 {
-        let pos_p = if pitch < 0.0f32 { pitch + 360.0f32 } else { pitch }
+    let saved_pitch = if ai < srv.metadata.len() { srv.metadata[ai].saved_pitch } else { 0.0f32 }
+    let mode = srv.actors.mode[ai]
+    let vx = srv.actors.vx[ai]
+    let vy = srv.actors.vy[ai]
+    let vz = srv.actors.vz[ai]
+    let horiz = std.f32.sqrt(vx * vx + vy * vy)
+    let view_pitch = saved_pitch
+    let desired_pitch = saved_pitch
+    if mode == MODE_FLYING || mode == MODE_SWIMMING {
+        if horiz > 1.0f32 || std.f32.abs(vz) > 1.0f32 {
+            let p = std.f32.atan2(vz, horiz) * 180.0f32 / 3.14159265f32
+            view_pitch = if p > 25.0f32 { 25.0f32 } else if p < -25.0f32 { -25.0f32 } else { p }
+            desired_pitch = view_pitch
+        }
+    } else if mode == MODE_WALKING && horiz > 1.0f32 {
+        let step_x = srv.actors.px[ai] + vx * 0.1f32
+        let step_y = srv.actors.py[ai] + vy * 0.1f32
+        let gz0 = srv.collision.ground_z_at(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 60.0f32, srv.actors.floor_z[ai])
+        let gz1 = srv.collision.ground_z_at(step_x, step_y, srv.actors.pz[ai] + 60.0f32, gz0)
+        let p = std.f32.atan2(gz1 - gz0, horiz * 0.1f32) * 180.0f32 / 3.14159265f32
+        view_pitch = if p > 25.0f32 { 25.0f32 } else if p < -25.0f32 { -25.0f32 } else { p }
+    }
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch: desired_pitch, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })
+    if std.f32.abs(view_pitch) > 0.01f32 {
+        let pos_p = if view_pitch < 0.0f32 { view_pitch + 360.0f32 } else { view_pitch }
         let rvp = ((pos_p * 255.0f32 / 360.0f32).to_i32() & 255i32).to_u8()
         let _ = srv.layout_dino.set_by_name(mut d_vals, "RemoteViewPitch", .Byte { v: rvp })
     }

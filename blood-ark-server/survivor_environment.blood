@@ -108,6 +108,19 @@ fn ArkServer.breathe_from_gear(mut srv: ArkServer, pi: u64, ai: u64, dt: f32) ->
     0.0f32
 }
 
+/// Clears any tracked fall for actor `ai` (called on teleport so a vertical jump between
+/// disconnected map regions never counts as free-fall distance).
+/// @derived ShooterGameServer.pdb ACharacter::TeleportTo, UCharacterMovementComponent::SetMovementMode
+fn ArkServer.clear_fall(mut srv: ArkServer, ai: u64) {
+    for i in 0..srv.environment.falls.len() {
+        let (who, _) = srv.environment.falls[i]
+        if who == ai {
+            let _ = srv.environment.falls.remove(i) catch { std.NotFound { .. } => (0u64, 0.0f32) }
+            return
+        }
+    }
+}
+
 /// One on-foot move: remembers the top of a fall and charges the landing. The speed is the free
 /// fall from that height, so packet timing does not change it.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeFallingDamage (0x004faf90)

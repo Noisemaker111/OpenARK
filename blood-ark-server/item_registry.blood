@@ -25,6 +25,8 @@ pub struct SurvivalItemGuidRegistry {
     pub extras: Map<ItemNetId, ItemExtras>
     /// `GetMaxItemQuantity` of every class the save holds.
     pub most_in_stack: Map<u16, u32>
+    /// Modded `BaseItemWeight` of every class the save holds.
+    pub weight_each: Map<u16, f32>
 }
 
 /// Every catalog item class as a static object ref, the way the stock package map writes one.
@@ -41,7 +43,7 @@ pub fn SurvivalItemGuidRegistry.register_all(mut cache: NetGuidCache) -> Surviva
             if !by_class.contains(class) { by_class.insert(class, k) }
         }
     }
-    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>(), cooked_dated: Map.new<u16, bool>(), cooked_quantity: Map.new<u16, u32>(), cooked_full: Map.new<u16, StatRule>(), listed_durability: Map.new<u32, f32>(), by_class: move by_class, loaded: Vec.new<LoadedItem>(), extras: Map.new<ItemNetId, ItemExtras>(), most_in_stack: Map.new<u16, u32>() }
+    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>(), cooked_dated: Map.new<u16, bool>(), cooked_quantity: Map.new<u16, u32>(), cooked_full: Map.new<u16, StatRule>(), listed_durability: Map.new<u32, f32>(), by_class: move by_class, loaded: Vec.new<LoadedItem>(), extras: Map.new<ItemNetId, ItemExtras>(), most_in_stack: Map.new<u16, u32>(), weight_each: Map.new<u16, f32>() }
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
