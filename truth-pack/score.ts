@@ -649,8 +649,7 @@ async function runClientBatch(
         p.h,
         512,
         28000,
-        p.showHud ? 1 : 0,
-        p.showInv ? 1 : 0,
+        p.showInv ? 2 : p.showHud ? 1 : 0,
       ].join("\t"),
     );
     return { pngPath, tracePath, w: p.w, h: p.h };
@@ -1304,7 +1303,8 @@ async function main() {
 
   const t0 = performance.now();
   const packBytes = fs.readFileSync(REC_PATH);
-  const packHash = sha256(packBytes).slice(0, 12);
+  const scorerHash = sha256(fs.readFileSync(import.meta.filename)).slice(0, 8);
+  const packHash = `${sha256(packBytes).slice(0, 12)}-${scorerHash}`;
   const stock = JSON.parse(packBytes.toString("utf8"));
   const heldoutScenes = validateStockPackIntegrity(stock, verifyRaw);
 
