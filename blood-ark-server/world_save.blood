@@ -129,7 +129,7 @@ fn ws_intern_name_idx(mut save: ArkSave, mut idx: SavePatchIndex, name: str) -> 
     NameRef { index: next_i, instance: 0i32 }
 }
 
-priv fn ws_upsert_prop(
+fn ws_upsert_prop(
     mut save: ArkSave,
     mut idx: SavePatchIndex,
     obj_idx: u64,
@@ -276,6 +276,16 @@ fn ws_read_f32(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -
         .Some(.Float { v }) => .Some(v.to_f32())
         .Some(.Int { v }) => .Some(v.to_f32())
         _ => .None
+    }
+}
+
+/// A status value: what a Blood save wrote on the character itself, which is newer than the status component the real
+/// server saved beside it, else that component's. The real server writes none of these names on the character.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::CurrentStatusValues, MaxStatusValues save properties
+fn ws_status_f32(save: ArkSave, obj: SaveObject, status_obj: SaveObject, prop_name: str, arr_index: i32) -> Option<f32> {
+    match ws_read_f32(save, obj, prop_name, arr_index) {
+        .Some(v) => .Some(v)
+        .None => ws_read_f32(save, status_obj, prop_name, arr_index)
     }
 }
 
@@ -637,6 +647,10 @@ pub fn sync_live_world_into_save_indexed(
         ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 10i32, gp.fortitude[i])
         ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 7i32, gp.max_weight[i])
         ws_set_f32(mut save, mut idx, obj_idx, "MeleeDamageMultiplier", 0i32, gp.melee_damage_mult[i])
+        if actors.kind[i] == KIND_PLAYER {
+            ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 9i32, gp.speed_mult[i] - 1.0f32)
+            ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 11i32, gp.crafting_skill_mult[i] - 1.0f32)
+        }
         ws_set_bool(mut save, mut idx, obj_idx, "bIsSleeping", 0i32, gp.unconscious[i] != 0u8)
         ws_set_bool(mut save, mut idx, obj_idx, "bIsDead", 0i32, gp.is_dead[i] != 0u8)
         if actors.kind[i] != KIND_PLAYER && actors.mode[i] == MODE_NONE && gp.is_dead[i] != 0u8 {
@@ -958,16 +972,16 @@ pub fn hydrate_full_world_from_save(
             .None => obj
         }
 
-        let hp = ws_read_f32(save, status_obj, "CurrentStatusValues", 0i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 0i32) ?? (ws_read_f32(save, obj, "Health", 0i32) ?? sp_stats.max_health))
-        let max_hp = ws_read_f32(save, status_obj, "MaxStatusValues", 0i32) ?? (ws_read_f32(save, obj, "MaxHealth", 0i32) ?? (if hp > sp_stats.max_health { hp } else { sp_stats.max_health }))
-        let stam = ws_read_f32(save, status_obj, "CurrentStatusValues", 1i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 1i32) ?? sp_stats.max_stamina)
-        let torp = ws_read_f32(save, status_obj, "CurrentStatusValues", 2i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 2i32) ?? 0.0f32)
-        let saved_max_torp: Option<f32> = match ws_read_f32(save, status_obj, "MaxStatusValues", 2i32) {
+        let hp = ws_status_f32(save, obj, status_obj, "CurrentStatusValues", 0i32) ?? (ws_read_f32(save, obj, "Health", 0i32) ?? sp_stats.max_health)
+        let max_hp = ws_read_f32(save, obj, "MaxHealth", 0i32) ?? (ws_read_f32(save, status_obj, "MaxStatusValues", 0i32) ?? (if hp > sp_stats.max_health { hp } else { sp_stats.max_health }))
+        let stam = ws_status_f32(save, obj, status_obj, "CurrentStatusValues", 1i32) ?? sp_stats.max_stamina
+        let torp = ws_status_f32(save, obj, status_obj, "CurrentStatusValues", 2i32) ?? 0.0f32
+        let saved_max_torp: Option<f32> = match ws_read_f32(save, obj, "MaxTorpor", 0i32) {
             .Some(v) => .Some(v)
-            .None => ws_read_f32(save, obj, "MaxTorpor", 0i32)
+            .None => ws_read_f32(save, status_obj, "MaxStatusValues", 2i32)
         }
-        let food = ws_read_f32(save, status_obj, "CurrentStatusValues", 4i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 4i32) ?? sp_stats.max_food)
-        let water = ws_read_f32(save, status_obj, "CurrentStatusValues", 5i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 5i32) ?? sp_stats.max_water)
+        let food = ws_status_f32(save, obj, status_obj, "CurrentStatusValues", 4i32) ?? sp_stats.max_food
+        let water = ws_status_f32(save, obj, status_obj, "CurrentStatusValues", 5i32) ?? sp_stats.max_water
         let sleeping = ws_read_bool(save, obj, "bIsSleeping", 0i32) ?? false
         let dead = ws_read_bool(save, obj, "bIsDead", 0i32) ?? (hp <= 0.0f32)
         let tamed_name = ws_read_str(save, obj, "TamedName", 0i32) ?? ""
@@ -982,9 +996,9 @@ pub fn hydrate_full_world_from_save(
         let is_tamed = (ws_read_bool(save, obj, "bIsTamed", 0i32) ?? false) || !tamed_name.is_empty() || !tamer_str.is_empty() || (!is_player_obj && team >= 50_000i32)
         let tame_aff = ws_read_f32(save, obj, "CurrentTameAffinity", 0i32) ?? 0.0f32
         let req_aff = ws_read_f32(save, obj, "RequiredTameAffinity", 0i32) ?? 0.0f32
-        let base_lvl = (ws_read_i64(save, status_obj, "BaseCharacterLevel", 0i32) ?? (ws_read_i64(save, obj, "BaseCharacterLevel", 0i32) ?? 1i64)).to_i32()
-        let extra_lvl = (ws_read_u64(save, status_obj, "ExtraCharacterLevel", 0i32) ?? (ws_read_u64(save, obj, "ExtraCharacterLevel", 0i32) ?? 0u64)).to_u16()
-        let xp = ws_read_f32(save, status_obj, "ExperiencePoints", 0i32) ?? (ws_read_f32(save, obj, "ExperiencePoints", 0i32) ?? 0.0f32)
+        let base_lvl = (ws_read_i64(save, obj, "BaseCharacterLevel", 0i32) ?? (ws_read_i64(save, status_obj, "BaseCharacterLevel", 0i32) ?? 1i64)).to_i32()
+        let extra_lvl = (ws_read_u64(save, obj, "ExtraCharacterLevel", 0i32) ?? (ws_read_u64(save, status_obj, "ExtraCharacterLevel", 0i32) ?? 0u64)).to_u16()
+        let xp = ws_status_f32(save, obj, status_obj, "ExperiencePoints", 0i32) ?? 0.0f32
         let imprint_q = ws_read_f32(save, status_obj, "DinoImprintingQuality", 0i32) ?? (ws_read_f32(save, obj, "DinoImprintingQuality", 0i32) ?? 0.0f32)
 
         let (flies, swims) = species_table.locomotion(sp_id)
@@ -1011,7 +1025,7 @@ pub fn hydrate_full_world_from_save(
             az: 0.0f32,
             yaw: loc.yaw,
             stamina: stam,
-            max_stamina: ws_read_f32(save, status_obj, "MaxStatusValues", 1i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 1i32) ?? sp_stats.max_stamina),
+            max_stamina: ws_status_f32(save, obj, status_obj, "MaxStatusValues", 1i32) ?? sp_stats.max_stamina,
             health: hp,
             max_health: max_hp,
             max_walk_speed: sp_stats.walk_speed * imprint_factor(imprint_q),
@@ -1047,13 +1061,13 @@ pub fn hydrate_full_world_from_save(
         gprow.save_object_index = oi.to_i64()
         gprow.dino_id1 = (id1_opt ?? 0u64).to_u32()
         gprow.dino_id2 = (id2_opt ?? 0u64).to_u32()
-        gprow.max_oxygen = ws_read_f32(save, status_obj, "MaxStatusValues", 3i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 3i32) ?? gprow.max_oxygen)
-        gprow.oxygen = ws_read_f32(save, status_obj, "CurrentStatusValues", 3i32) ?? (ws_read_f32(save, obj, "CurrentStatusValues", 3i32) ?? gprow.oxygen)
-        gprow.max_food = ws_read_f32(save, status_obj, "MaxStatusValues", 4i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 4i32) ?? gprow.max_food)
-        gprow.max_water = ws_read_f32(save, status_obj, "MaxStatusValues", 5i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 5i32) ?? gprow.max_water)
-        gprow.fortitude = ws_read_f32(save, status_obj, "CurrentStatusValues", 10i32)
-            ?? (ws_read_f32(save, status_obj, "MaxStatusValues", 10i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 10i32) ?? gprow.fortitude))
-        gprow.max_weight = ws_read_f32(save, status_obj, "MaxStatusValues", 7i32) ?? (ws_read_f32(save, obj, "MaxStatusValues", 7i32) ?? gprow.max_weight)
+        gprow.max_oxygen = ws_status_f32(save, obj, status_obj, "MaxStatusValues", 3i32) ?? gprow.max_oxygen
+        gprow.oxygen = ws_status_f32(save, obj, status_obj, "CurrentStatusValues", 3i32) ?? gprow.oxygen
+        gprow.max_food = ws_status_f32(save, obj, status_obj, "MaxStatusValues", 4i32) ?? gprow.max_food
+        gprow.max_water = ws_status_f32(save, obj, status_obj, "MaxStatusValues", 5i32) ?? gprow.max_water
+        gprow.fortitude = ws_read_f32(save, obj, "MaxStatusValues", 10i32)
+            ?? (ws_read_f32(save, status_obj, "CurrentStatusValues", 10i32) ?? (ws_read_f32(save, status_obj, "MaxStatusValues", 10i32) ?? gprow.fortitude))
+        gprow.max_weight = ws_status_f32(save, obj, status_obj, "MaxStatusValues", 7i32) ?? gprow.max_weight
         let saved_melee: Option<f32> = if is_player_obj {
             match ws_read_f32(save, status_obj, "CurrentStatusValues", 8i32) {
                 .Some(v) => .Some(v)
@@ -1065,14 +1079,14 @@ pub fn hydrate_full_world_from_save(
         gprow.melee_damage_mult = ws_read_f32(save, obj, "MeleeDamageMultiplier", 0i32)
             ?? (match saved_melee { .Some(v) => 1.0f32 + v, .None => gprow.melee_damage_mult })
         if is_player_obj {
-            let saved_speed: Option<f32> = match ws_read_f32(save, status_obj, "CurrentStatusValues", 9i32) {
+            let saved_speed: Option<f32> = match ws_status_f32(save, obj, status_obj, "CurrentStatusValues", 9i32) {
                 .Some(v) => .Some(v)
                 .None => ws_read_f32(save, status_obj, "MaxStatusValues", 9i32)
             }
             if saved_speed is .Some(sp_v) {
                 gprow.speed_mult = 1.0f32 + sp_v
             }
-            let saved_craft: Option<f32> = match ws_read_f32(save, status_obj, "CurrentStatusValues", 11i32) {
+            let saved_craft: Option<f32> = match ws_status_f32(save, obj, status_obj, "CurrentStatusValues", 11i32) {
                 .Some(v) => .Some(v)
                 .None => ws_read_f32(save, status_obj, "MaxStatusValues", 11i32)
             }
@@ -1144,7 +1158,7 @@ pub fn hydrate_full_world_from_save(
                 }
             }
         }
-        gprow.weight = match ws_read_f32(save, status_obj, "CurrentStatusValues", 7i32) {
+        gprow.weight = match ws_status_f32(save, obj, status_obj, "CurrentStatusValues", 7i32) {
             .Some(w) => std.f32.max(w - inv.trimmed_weight, 0.0f32)
             .None => inv.total_weight()
         }
