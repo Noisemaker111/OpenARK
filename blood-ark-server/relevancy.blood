@@ -404,7 +404,21 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     let d_subs = Vec.new<SubobjectRepEntry>()
     let inventory = srv.dino_inventory_sub(ai)
     let holds = inventory.is_some()
-    if inventory is .Some(sub) { d_subs.push(sub) }
+    if inventory is .Some(sub) {
+        d_subs.push(sub)
+    } else if srv.dino_has_base_inventory(species) {
+        let base_guid = srv.guid_cache.get_or_assign_static(d_guid, "BaseInventory", .None)
+        let base_layout = build_inventory_component_layout()
+        let base_vals = base_layout.default_values()
+        let _ = base_layout.set_by_name(mut base_vals, "bIsActive", .Bool { v: true })
+        let base_sent = RepState.new(base_layout)
+        let _ = base_layout.set_by_name(mut base_sent.values, "bIsActive", .Bool { v: false })
+        d_subs.push(SubobjectRepEntry {
+            guid: base_guid, class_guid: srv.stock_guids.inventory_component_class, stably_named: true,
+            layout: move base_layout, live_values: move base_vals, rep_state: move base_sent,
+        })
+        holds = true
+    }
     if srv.dino_status_sub(ai, d_guid, RepState.new(build_status_component_layout())) is .Some(status) { d_subs.push(status) }
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     let native = d_vals.len()
