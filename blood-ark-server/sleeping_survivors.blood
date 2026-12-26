@@ -76,6 +76,7 @@ fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
         srv.gameplay.ai_state[ai] = AI_STATE_IDLE
     }
     let _ = srv.sleeper_rest.remove(ai)
+    let _ = srv.sleeper_bodies.remove(ai)
     let .Some(pitch) = srv.sleeper_pitch.remove(ai) else { return }
     let lean = pitch * (std.f32.PI / 180.0f32)
     let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
@@ -181,6 +182,7 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     if srv.metadata[ai].original_creation_time > 0.0 {
         let _ = srv.layout_char.set_by_name(mut vals, "UploadEarliestValidTime", .Double { v: srv.metadata[ai].original_creation_time })
     }
+    srv.show_saved_body(ai, mut vals)
     let weapon = srv.sleeper_weapon_guid(ai)
     if weapon.is_valid() { let _ = srv.layout_char.set_by_name(mut vals, "CurrentWeapon", .Object { v: weapon }) }
     let subs = Vec.with_capacity<SubobjectRepEntry>(1u64)
@@ -238,7 +240,12 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
         ch.replicate_properties_and_subobjects(
             spawn, Vec.new<NetworkGuid>(), srv.layout_char, vals, mut subs, flags, mut srv.peers[pi].package_map, srv.guid_cache,
         )?
-    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+    } catch {
+        NetError { detail } => {
+            srv.not_1to1("sleeper-not-sent", detail)
+            .None
+        }
+    }) is .Some((b, ex)) {
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
     let weapon_ch = srv.open_sleeper_weapon(pi, ai, guid, weapon)
