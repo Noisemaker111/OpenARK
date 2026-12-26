@@ -98,6 +98,17 @@ fn ArkServer.apply_weight_delta(mut srv: ArkServer, ai: u64, before_w: f32, afte
     }
 }
 
+/// The players an inventory's changes are told to: its owner, whoever has it open, and `requester`.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyClientsItemStatus (0x0075cdf0) RemoteViewingInventoryPlayerControllers
+priv fn ArkServer.inventory_watchers(srv: ArkServer, guid: NetworkGuid, requester: Option<u64>) -> Vec<u64> {
+    let peers = Vec.new<u64>()
+    for pi in 0..srv.peers.len() {
+        let watching = guid.is_valid() && srv.peers[pi].handshake.state == .Joined && (srv.peers[pi].inv_comp_guid == guid || srv.peers[pi].viewing_container == guid)
+        if watching || requester == .Some(pi) { peers.push(pi) }
+    }
+    peers
+}
+
 /// Stores `inv` at `at` and tells its owner, its viewers and `requester` what changed.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: ActorInventory, requester: Option<u64>, show_hud: bool) {
@@ -105,11 +116,7 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
     let guid = before.inv_guid
     let now = srv.world_time_secs()
     for i in 0..inv.items.len() { if inv.items[i].created <= 0.0 { inv.items[i].created = now } }
-    let peers = Vec.new<u64>()
-    for pi in 0..srv.peers.len() {
-        let watching = guid.is_valid() && srv.peers[pi].handshake.state == .Joined && (srv.peers[pi].inv_comp_guid == guid || srv.peers[pi].viewing_container == guid)
-        if watching || requester == .Some(pi) { peers.push(pi) }
-    }
+    let peers = srv.inventory_watchers(guid, requester)
     let reshaped = before.items.len() != inv.items.len()
     for n in 0..peers.len() {
         srv.replicate_item_changes(peers[n], guid, before, inv, show_hud)
@@ -220,11 +227,21 @@ fn ArkServer.transfer_item(
     }
     if to is .Terminal { .. } && dst.items.len() >= TERMINAL_MAX_ITEMS { return .None }
     if from is .Actor { i } && srv.saddle_in_use(i, item_id) { return .None }
+    let .Some(held_before) = srv.copy_inventory(to) else { return .None }
     let .Some(moved) = src.move_stack(mut dst, item_id, qty, slot_index, srv.workshop_mods) else { return .None }
+    let stands_new = held_before.find_by_id(moved.dst_id).is_none()
     let _ = srv.refresh_copy(from, mut src)
     let _ = srv.refresh_copy(to, mut dst)
     srv.commit_inventory(from, move src, .Some(pi), true)
+    let stack: Option<InventoryItem> = if dst.find_by_id(moved.dst_id) is .Some(at) { .Some(dst.items[at].clone()) } else { .None }
+    let guid = dst.inv_guid
     srv.commit_inventory(to, move dst, .Some(pi), true)
+    // A stack that is new there is announced whole, then counted.
+    // @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItem (0x00754a40) GetMaxItemQuantity > 1, IncrementItemTemplateQuantity (0x00775310), IncrementItemQuantity (0x007f4d60)
+    if stands_new && stack is .Some(it) && srv.workshop_mods.effective_max_stack(it.kind) > 1u32 {
+        let told = srv.inventory_watchers(guid, .Some(pi))
+        for n in 0..told.len() { let _ = srv.send_pc_rpc(told[n], "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, it.id, it.quantity.to_i32())) }
+    }
     if from is .Actor { i } { srv.drop_missing_saddle(i) }
     .Some(moved)
 }
