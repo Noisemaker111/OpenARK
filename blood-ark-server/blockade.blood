@@ -1,0 +1,178 @@
+/// How a walking creature gets round what it runs into: it picks a side, walks to a point beside the
+/// obstacle, and then thinks afresh.
+namespace blood_ark_server
+
+/// A creature's way round an obstacle, and what it remembers of the last one.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController LastBlockadeCheckTime, LastMovingAroundBlockadeTime, MovingAroundBlockadeDirection, MovingAroundBlockadePoint, LastMovingAroundBlockadeActor
+@derive(Copy, Eq, Show)
+pub struct Detour {
+    /// It is on its way to `x`, `y`, and has `left` seconds to get there.
+    pub on: u8
+    pub x: f32
+    pub y: f32
+    pub left: f32
+    /// Seconds since it last weighed an obstacle, and since it last found a way round one.
+    pub looked: f32
+    pub since: f32
+    /// 1 to pass on one side, -1 on the other.
+    pub side: f32
+    /// What it last went round (`CollisionWorld.blockade`), 0 for nothing.
+    pub around: u32
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController all times zero, long past once a world runs
+pub fn Detour.none() -> Detour {
+    Detour { on: 0u8, x: 0.0f32, y: 0.0f32, left: 0.0f32, looked: 1000.0f32, since: 1000.0f32, side: 1.0f32, around: 0u32 }
+}
+
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/Dino_BT.uasset BTDecorator_TimeLimit_37 TimeLimit
+priv const DETOUR_SECS: f32 = 7.0f32
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::MoveAroundBlockade (0x005bc510) TimeSince(LastBlockadeCheckTime) < 0.5
+priv const LOOK_AGAIN_SECS: f32 = 0.5f32
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::MoveAroundBlockade (0x005bc510) TimeSince(LastMovingAroundBlockadeTime) < 2.6
+priv const SAME_THING_SECS: f32 = 2.6f32
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::MoveAroundBlockade (0x005bc510) TimeSince(LastMovingAroundBlockadeTime) > 10.0
+priv const FORGET_SECS: f32 = 10.0f32
+/// How wide a thing is taken to be, whatever its real size, and how far off its face the way round lies.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::MoveAroundBlockade (0x005bc510) 50.0, 200.0
+priv const LEAST_WIDTH: f32 = 50.0f32
+priv const MOST_WIDTH: f32 = 200.0f32
+priv const OFF_THE_FACE: f32 = 50.0f32
+/// It must be heading into the face it hit.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::MoveAroundBlockade (0x005bc510) 0.4 < HitNormal | Velocity
+priv const GLANCING: f32 = 0.4f32
+
+/// The thing a sweep hit, told apart from others: 1 for the ground, else the map component that placed it.
+/// @derived ShooterGameServer.pdb FHitResult::GetActor
+@budget(max_heap_allocs: 0)
+priv fn CollisionWorld.blockade(w: CollisionWorld, hit: PhysHit) -> u32 {
+    let .Some(at) = hit.placed_copy() else { return 1u32 }
+    if at.to_u64() >= w.static_bvh.copies.len() { return 1u32 }
+    w.static_bvh.copies[at.to_u64()].source + 2u32
+}
+
+/// How wide the actor that was hit is. The ground and the actor that holds a level's trees have no size.
+/// @derived ShooterGameServer.pdb AActor::GetSimpleCollisionCylinder, USceneComponent::CalcBoundingCylinder sqrt(BoxExtent.X^2 + BoxExtent.Y^2)
+@budget(max_heap_allocs: 0)
+priv fn CollisionWorld.blockade_width(w: CollisionWorld, hit: PhysHit) -> f32 {
+    let .Some(at) = hit.placed_copy() else { return 0.0f32 }
+    if at.to_u64() >= w.static_bvh.copies.len() { return 0.0f32 }
+    let c = w.static_bvh.copies[at.to_u64()]
+    if w.static_bvh.sources[c.source.to_u64()].many { return 0.0f32 }
+    let mesh = w.static_bvh.meshes[c.mesh.to_u64()]
+    if mesh.nodes.is_empty() { return 0.0f32 }
+    let half = mesh.nodes[0].max.sub(mesh.nodes[0].min).scale(0.5f32)
+    let ax = c.place.rotation.rotate_vec3(Vec3.new(half.x * c.place.scale.x, 0.0f32, 0.0f32))
+    let ay = c.place.rotation.rotate_vec3(Vec3.new(0.0f32, half.y * c.place.scale.y, 0.0f32))
+    let az = c.place.rotation.rotate_vec3(Vec3.new(0.0f32, 0.0f32, half.z * c.place.scale.z))
+    let ex = f32_abs(ax.x) + f32_abs(ay.x) + f32_abs(az.x)
+    let ey = f32_abs(ax.y) + f32_abs(ay.y) + f32_abs(az.y)
+    std.f32.sqrt(ex * ex + ey * ey)
+}
+
+/// Whether there is ground under `to` and nothing right in front of a creature at `from` that heads there.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::CheckMoveAroundBlockadePoint (0x005baeb0) CapsuleComponent Bounds.SphereRadius * 2
+@budget(max_heap_allocs: 0)
+priv fn CollisionWorld.way_is_open(w: CollisionWorld, from: Vec3, to: Vec3, half_height: f32) -> bool {
+    if w.raycast(to, Vec3.new(0.0f32, 0.0f32, -2.0f32 * half_height), 1.0f32).is_none() { return false }
+    w.raycast(from, to.sub(from).normalize_or(Vec3.zero()).scale(2.0f32 * half_height), 1.0f32).is_none()
+}
+
+/// The point beside a face with normal `out`, hit at `at`: `off` from the face and `along` to one side.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::MoveAroundBlockade (0x005bc510) FRotator::RotateVector(HitNormal.Rotation(), (X, Y, 0))
+@budget(max_heap_allocs: 0)
+priv fn beside(at: Vec3, out: Vec3, off: f32, along: f32) -> Vec3 {
+    let right = Vec3.new(-out.y, out.x, 0.0f32).normalize_or(Vec3.new(0.0f32, 1.0f32, 0.0f32))
+    at.add(out.scale(off)).add(right.scale(along))
+}
+
+/// Whom creature `i` is after, or -1.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::MoveAroundBlockade (0x005bc510) Target, APrimalDinoCharacter::TamedFollowTarget
+@budget(max_heap_allocs: 0)
+priv fn after_whom(gp: ActorGameplay.SoA, i: u64) -> i32 {
+    let st = gp.ai_state[i]
+    if st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK { gp.target_actor_idx[i] } else if st == AI_STATE_TAMED_FOLLOW { gp.follow_target_idx[i] } else { -1i32 }
+}
+
+/// Creature `i`, its middle at `at`, has walked into something it cannot step over.
+/// @derived ShooterGameServer.pdb UShooterCharacterMovement::HandleImpact (0x00bb8710), APrimalDinoAIController::NotifyBump (0x005bff50), APrimalDinoAIController::MoveAroundBlockade (0x005bc510)
+@budget(max_heap_allocs: 0)
+fn walk_into(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: CollisionWorld, shape: CharacterCollisionShape, i: u64, hit: PhysHit, at: Vec3, tick_num: u64) {
+    let ai = gp.ai[i]
+    if ai.ignores_blockades { return }
+    let whom = after_whom(gp, i)
+    if whom >= 0i32 && whom.to_u64() < actors.len() {
+        let t = whom.to_u64()
+        let eye = Vec3.new(actors.px[t], actors.py[t], actors.pz[t] + 100.0f32)
+        // Nothing stands between them, so it presses on.
+        if collision.raycast(at, eye.sub(at), 1.0f32).is_none() { return }
+    }
+    let out = hit.normal.normalize_or(Vec3.zero())
+    if out.dot(Vec3.new(actors.vx[i], actors.vy[i], actors.vz[i]).normalize_or(Vec3.zero())) > GLANCING { return }
+    let d = gp.detour[i]
+    let thing = collision.blockade(hit)
+    if thing == d.around && d.since > FORGET_SECS { d.around = 0u32 }
+    if d.looked < LOOK_AGAIN_SECS || (d.on != 0u8 && thing == d.around && d.since < SAME_THING_SECS) {
+        gp.detour[i] = d
+        return
+    }
+    d.looked = 0.0f32
+    if thing != d.around {
+        let yaw = actors.yaw[i] * (std.f32.PI / 180.0f32)
+        d.side = if std.f32.sin(yaw) * out.x - std.f32.cos(yaw) * out.y < 0.0f32 { 1.0f32 } else { -1.0f32 }
+    }
+    let wide = ai.attack_offset + clamp_f32(collision.blockade_width(hit), LEAST_WIDTH, MOST_WIDTH) + shape.radius + ai.blockade_room
+    let to = beside(at, out, shape.radius + OFF_THE_FACE, d.side * wide)
+    if !collision.way_is_open(at, to, shape.half_height) {
+        d.side = -d.side
+        to = beside(at, out, shape.radius + OFF_THE_FACE, d.side * wide)
+        if !collision.way_is_open(at, to, shape.half_height) {
+            let seed = (i.to_u32() + 1u32).wrapping_mul(2246822519u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
+            let .Some(spot) = wander_spot(collision, ai, at, shape.half_height, seed) else {
+                gp.detour[i] = d
+                return
+            }
+            to = spot
+        }
+    }
+    d.around = thing
+    d.since = 0.0f32
+    // One already on its way keeps to the point it set out for.
+    if d.on == 0u8 {
+        d.on = 1u8
+        d.left = DETOUR_SECS
+        d.x = to.x
+        d.y = to.y
+    }
+    gp.detour[i] = d
+}
+
+/// Moves creature `i`'s detour on by `dt`, and says where it is going if it is still on one. A wanderer
+/// that ends one does not go back to its old spot: its tree starts over and picks another.
+/// @derived ShooterGame/Content/PrimalEarth/CoreAI/Dino_BT.uasset BTComposite_Sequence_56, MoveAroundBlockade_DR ReceiveExecutionFinish, BTTask_MoveDirectlyToward_50 AcceptableRadiusKey AttackDestinationOffsetKey
+@budget(max_heap_allocs: 0)
+fn step_detour(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt: f32) -> bool {
+    let d = gp.detour[i]
+    d.looked += dt
+    d.since += dt
+    if d.on != 0u8 {
+        d.left -= dt
+        let (dx, dy) = (d.x - actors.px[i], d.y - actors.py[i])
+        let reach = gp.ai[i].attack_offset
+        if d.left <= 0.0f32 || dx * dx + dy * dy <= reach * reach || gp.ai_state[i] == AI_STATE_MELEE_ATTACK || actors.mode[i] != MODE_WALKING {
+            d.on = 0u8
+            if gp.ai_state[i] == AI_STATE_WANDER {
+                gp.ai_state[i] = AI_STATE_IDLE
+                gp.ai_state_timer[i] = 0.0f32
+            }
+        }
+    }
+    gp.detour[i] = d
+    d.on != 0u8
+}
+
+test "the way round lies off the face, to the side asked for" {
+    let p = beside(Vec3.zero(), Vec3.new(1.0f32, 0.0f32, 0.0f32), 90.0f32, 300.0f32)
+    assert p == Vec3.new(90.0f32, 300.0f32, 0.0f32)
+    assert beside(Vec3.zero(), Vec3.new(1.0f32, 0.0f32, 0.0f32), 90.0f32, -300.0f32).y == -300.0f32
+}

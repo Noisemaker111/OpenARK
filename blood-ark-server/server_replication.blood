@@ -130,7 +130,7 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
     }
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: move movement })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: wire_mode })
-    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.told_health(actor_idx) })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
     if actor_idx < srv.gameplay.len() {
         if srv.gameplay.stasis[actor_idx] != 0u8 {

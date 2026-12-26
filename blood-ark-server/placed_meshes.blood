@@ -17,6 +17,8 @@ pub struct MeshCopy {
 pub struct MeshSource {
     pub name: str
     pub limits: FloorLimits
+    /// It places many copies for one actor (a level's foliage), so a copy is not an actor of its own.
+    pub many: bool
 }
 
 /// Set on the `face_index` of a hit on a placed mesh; the rest of it is the copy's place in `copies`.
@@ -116,7 +118,7 @@ pub fn PlacedMeshes.of(move body: TriMeshBvh) -> PlacedMeshes {
     let root = body.nodes[0]
     out.nodes.push(BvhNode { min: root.min, left_or_first: 0u32, max: root.max, count: 1u32 })
     out.copies.push(MeshCopy { place: PhysTransform.identity(), mesh: 0u32, source: 0u32, hidden: false })
-    out.sources.push(MeshSource { name: "", limits: FloorLimits { creature: 0.0f32, player: 0.0f32 } })
+    out.sources.push(MeshSource { name: "", limits: FloorLimits { creature: 0.0f32, player: 0.0f32 }, many: false })
     out.meshes.push(move body)
     out
 }
@@ -352,7 +354,7 @@ test "a turned, stretched and mirrored copy is met exactly where its triangles s
         }
         let meshes = Vec.new<TriMeshBvh>()
         meshes.push(TriMeshBvh.build(move box, 4u64, false))
-        let (placed, went) = PlacedMeshes.build(move meshes, copies, [MeshSource { name: "rock", limits: FloorLimits { creature: 0.0f32, player: 0.0f32 } }].to_vec())
+        let (placed, went) = PlacedMeshes.build(move meshes, copies, [MeshSource { name: "rock", limits: FloorLimits { creature: 0.0f32, player: 0.0f32 }, many: false }].to_vec())
         let whole = TriMeshBvh.build(move flat, 4u64, false)
         let hits = 0u64
         for k in 0..2000 {

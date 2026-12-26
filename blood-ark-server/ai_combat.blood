@@ -41,10 +41,6 @@ pub const AI_STATE_MOUNTED: u8 = 8u8
 /// @derived cooked PlayerCharacterStatusComponent_BP BaseWaterConsumptionRate (-0.023) * WaterConsumptionMultiplier (0.85)
 const PLAYER_WATER_PER_SECOND: f32 = 0.01955f32
 
-/// What an awake, fed creature heals a second. One flat rate for all: stock's starts from the cooked
-/// `RecoveryRateStatusValue[0]` (1.0) and costs food, which is not built.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0) is what this stands in for
-const CREATURE_HEAL_PER_SEC: f32 = 0.25f32
 
 /// A tame walking to the spot a move-to whistle named.
 pub const AI_STATE_ORDERED_MOVE: u8 = 9u8
@@ -265,6 +261,9 @@ pub struct ActorGameplay {
     pub goal_y: f32
     pub goal_z: f32
     pub stuck_ticks: u16
+    pub detour: Detour
+    /// Seconds until it starts to heal again.
+    pub heal_in: f32
     pub save_object_index: i64
     pub dino_id1: u32
     pub dino_id2: u32
@@ -392,6 +391,8 @@ pub fn make_actor_gameplay_row(
         goal_y: at_y,
         goal_z: at_z,
         stuck_ticks: 0u16,
+        detour: Detour.none(),
+        heal_in: 0.0f32,
         save_object_index: -1i64,
         dino_id1: if is_player { 0u32 } else { 10_000_000u32 + actor_id },
         dino_id2: if is_player { 0u32 } else { 20_000_000u32 + (actor_id ^ 0x55AAu32) },
@@ -644,9 +645,6 @@ fn ai_hash_f32(seed: u32) -> f32 {
 @budget(max_heap_allocs: 0)
 priv fn steer_toward_grounded(
     mut actors: WorldActor.SoA,
-    mut gp: ActorGameplay.SoA,
-    collision: CollisionWorld,
-    shapes: Vec<CharacterCollisionShape>,
     i: u64,
     tx: f32,
     ty: f32,
@@ -665,34 +663,6 @@ priv fn steer_toward_grounded(
     let inv_d = 1.0f32 / std.f32.sqrt(dist_sq)
     let dir_x = dx * inv_d
     let dir_y = dy * inv_d
-
-    // Obstacle lookahead against the real cooked 1.88M-tri SAH BVH (rocks/cliffs/ruins):
-    // if a steep wall blocks the forward capsule sweep, steer smoothly along the surface tangent!
-    if actors.mode[i] == MODE_WALKING {
-        let start = Vec3.new(actors.px[i], actors.py[i], actors.pz[i])
-        let shape = character_collision_shape(shapes, gp.species_id[i])
-        let floor_z = if gp.is_tamed[i] != 0u8 { shape.tamed_floor_z } else { shape.floor_z }
-        let probe = Vec3.new(dir_x * 160.0f32, dir_y * 160.0f32, 0.0f32)
-        if collision.sweep_grounded_obstacle(start, probe, shape, floor_z) is .Some(hit) {
-            if collision.sweep_grounded_obstacle(start.add(Vec3.new(0.0f32, 0.0f32, shape.step_height)), probe, shape, floor_z).is_some() {
-                // Compute left/right tangent of obstacle normal and pick side closer to goal
-                let tan_x = -hit.normal.y
-                let tan_y = hit.normal.x
-                let side = if (tan_x * dir_x + tan_y * dir_y) >= 0.0f32 { 1.0f32 } else { -1.0f32 }
-                let slide_x = tan_x * side + hit.normal.x * 0.35f32
-                let slide_y = tan_y * side + hit.normal.y * 0.35f32
-                let sl_sq = slide_x * slide_x + slide_y * slide_y
-                if sl_sq > 1.0e-4f32 {
-                    let inv_s = 1.0f32 / std.f32.sqrt(sl_sq)
-                    dir_x = slide_x * inv_s
-                    dir_y = slide_y * inv_s
-                }
-                gp.stuck_ticks[i] = gp.stuck_ticks[i].wrapping_add(1u16)
-            }
-        } else {
-            gp.stuck_ticks[i] = 0u16
-        }
-    }
 
     let thrust = 1500.0f32 * speed_frac
     actors.ax[i] = dir_x * thrust
@@ -834,12 +804,15 @@ pub fn step_ai_and_status_tick(
                 let regen = actors.health[i] + 0.35f32 * dt
                 actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
             }
-        } else if gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i]
-            && gp.species_id[i] != SPECIES_BROODMOTHER && gp.species_id[i] != SPECIES_MEGAPITHECUS
-        {
-            let regen = actors.health[i] + CREATURE_HEAL_PER_SEC * dt
-            actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
+        } else if gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i] {
+            // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) TimeToRecoverAfterDecreaseStatusValue, GetStatusValueRecoveryRate (0x005704b0), ModifyCurrentStatusValue HealthRecoveryDecreaseFoodMultiplier
+            if gp.heal_in[i] <= 0.0f32 {
+                let healed = gp.tame[i].heals * dt
+                actors.health[i] = std.f32.min(actors.health[i] + healed, actors.max_health[i])
+                if runs_status(actors, gp, i) { gp.food[i] = std.f32.max(food - healed * gp.tame[i].heal_food, 0.0f32) }
+            }
         }
+        gp.heal_in[i] = gp.heal_in[i] - dt
         // Conscious tamed dinos accumulate passive XP (`ExperienceAutomaticConsciousIncreaseSpeed` = 0.01,
         // scaled by `AddExperience`'s 4.0 * `XPMultiplier`). Clients hear of it with the other values (`share_now`).
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), AddExperience (0x00580d10), ServerSyncReplicatedValues (0x0057b510)
@@ -927,6 +900,7 @@ pub fn step_ai_and_status_tick(
         // 1d. Conscious Dino AI state machine!
         let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
         gp.ai_state_timer[i] = gp.ai_state_timer[i] - dt
+        let detouring = step_detour(actors, mut gp, i, dt)
 
         let acquired = acquire_targets(actors, mut gp, i, tick_num, lists)
         let st = tame_settings_tick(actors, mut gp, i, acquired)
@@ -937,7 +911,9 @@ pub fn step_ai_and_status_tick(
             continue
         }
 
-        if st == AI_STATE_IDLE {
+        if detouring && st != AI_STATE_MELEE_ATTACK {
+            steer_toward_grounded(mut actors, i, gp.detour[i].x, gp.detour[i].y, 1.0f32, st == AI_STATE_AGGRO_CHASE || st == AI_STATE_FLEE)
+        } else if st == AI_STATE_IDLE {
             actors.ax[i] = 0.0f32
             actors.ay[i] = 0.0f32
             actors.az[i] = 0.0f32
@@ -953,7 +929,7 @@ pub fn step_ai_and_status_tick(
             } else if is_aquatic {
                 steer_toward_3d_aquatic(mut actors, mut gp, collision, i, gp.goal_x[i], gp.goal_y[i], gp.goal_z[i], 0.70f32, false)
             } else {
-                steer_toward_grounded(mut actors, mut gp, collision, shapes, i, gp.goal_x[i], gp.goal_y[i], 1.0f32, false)
+                steer_toward_grounded(mut actors, i, gp.goal_x[i], gp.goal_y[i], 1.0f32, false)
             }
         } else if st == AI_STATE_FLEE {
             let ti = gp.target_actor_idx[i]
@@ -979,7 +955,7 @@ pub fn step_ai_and_status_tick(
                         let fz = actors.pz[i] + away_z * inv * 320.0f32
                         steer_toward_3d_aquatic(mut actors, mut gp, collision, i, fx, fy, fz, 1.0f32, true)
                     } else {
-                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, fx, fy, 1.0f32, true)
+                        steer_toward_grounded(mut actors, i, fx, fy, 1.0f32, true)
                     }
                 }
             }
@@ -1025,7 +1001,7 @@ pub fn step_ai_and_status_tick(
                     } else if is_aquatic {
                         steer_toward_3d_aquatic(mut actors, mut gp, collision, i, actors.px[tu], actors.py[tu], actors.pz[tu], 1.0f32, true)
                     } else {
-                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, actors.px[tu], actors.py[tu], 1.0f32, true)
+                        steer_toward_grounded(mut actors, i, actors.px[tu], actors.py[tu], 1.0f32, true)
                     }
                 }
             }
@@ -1069,7 +1045,7 @@ pub fn step_ai_and_status_tick(
             } else if is_aquatic {
                 steer_toward_3d_aquatic(mut actors, mut gp, collision, i, gp.goal_x[i], gp.goal_y[i], gp.goal_z[i], 1.0f32, true)
             } else {
-                steer_toward_grounded(mut actors, mut gp, collision, shapes, i, gp.goal_x[i], gp.goal_y[i], 1.0f32, true)
+                steer_toward_grounded(mut actors, i, gp.goal_x[i], gp.goal_y[i], 1.0f32, true)
             }
         } else if st == AI_STATE_TAMED_FOLLOW {
             let fi = gp.follow_target_idx[i]
@@ -1095,7 +1071,7 @@ pub fn step_ai_and_status_tick(
                     if is_aquatic {
                         steer_toward_3d_aquatic(mut actors, mut gp, collision, i, actors.px[fu], actors.py[fu], actors.pz[fu], 0.9f32, far)
                     } else {
-                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, actors.px[fu], actors.py[fu], 0.9f32, far)
+                        steer_toward_grounded(mut actors, i, actors.px[fu], actors.py[fu], 0.9f32, far)
                     }
                 }
             }
@@ -1103,7 +1079,7 @@ pub fn step_ai_and_status_tick(
     }
 
     // 2. Advance grounded kinematics + heightfield snap + BVH obstacle blocking (0 heap allocs!)
-    step_world_tick_grounded_ai(mut actors, gp, collision, shapes, dt, tick_num)
+    step_world_tick_grounded_ai(mut actors, mut gp, collision, shapes, dt, tick_num)
     counters
 }
 
@@ -1113,11 +1089,11 @@ pub fn step_ai_and_status_tick(
 @budget(max_heap_allocs: 0)
 pub fn step_world_tick_grounded_ai(
     mut actors: WorldActor.SoA,
-    gp: ActorGameplay.SoA,
+    mut gp: ActorGameplay.SoA,
     collision: CollisionWorld,
     shapes: Vec<CharacterCollisionShape>,
     dt_raw: f32,
-    _tick_num: u64,
+    tick_num: u64,
 ) {
     if !std.f32.is_finite(dt_raw) || dt_raw < MIN_TICK_TIME {
         return
@@ -1207,6 +1183,7 @@ pub fn step_world_tick_grounded_ai(
                         let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
                         let stop_x = px + dvx * safe_t
                         let stop_y = py + dvy * safe_t
+                        walk_into(actors, mut gp, collision, shape, i, hit, Vec3.new(stop_x, stop_y, pz + shape.half_height + CHARACTER_FLOOR_DIST), tick_num)
                         // Slide residual velocity along obstacle tangent
                         let vn = vx * hit.normal.x + vy * hit.normal.y
                         if vn < 0.0f32 {

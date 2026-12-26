@@ -1868,7 +1868,7 @@ pub fn load_umap_file(
         }
         let mesh = mesh_of.lookup(sm_idx) ?? 0u32
         let source = sources.len().to_u32()
-        sources.push(MeshSource { name: hdr.export_static_path(package_path, ei), limits: read_floor_limits(span.props, edata.view_of()) })
+        sources.push(MeshSource { name: hdr.export_static_path(package_path, ei), limits: read_floor_limits(span.props, edata.view_of()), many: !is_sm })
         if is_sm {
             copies.push(MeshCopy { place: comp_xf, mesh, source, hidden: false })
             sm_copies += 1u64
@@ -1931,7 +1931,7 @@ pub fn load_umap_file(
         }
         if hull.is_empty() { continue }
         copies.push(MeshCopy { place: PhysTransform.identity(), mesh: meshes.len().to_u32(), source: sources.len().to_u32(), hidden: false })
-        sources.push(MeshSource { name: hdr.export_static_path(package_path, ei), limits: FloorLimits { creature: 0.0f32, player: 0.0f32 } })
+        sources.push(MeshSource { name: hdr.export_static_path(package_path, ei), limits: FloorLimits { creature: 0.0f32, player: 0.0f32 }, many: false })
         meshes.push(UmapMesh { package: "", body: TriMeshBvh.build(move hull, 4u64, false) })
     }
 
@@ -2199,7 +2199,7 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>, roots: ArkM
             c.source += first_source
             copies.push(c)
         }
-        for i in 0..u.sources.len() { sources.push(MeshSource { name: u.sources[i].name.clone(), limits: u.sources[i].limits }) }
+        for i in 0..u.sources.len() { sources.push(MeshSource { name: u.sources[i].name.clone(), limits: u.sources[i].limits, many: u.sources[i].many }) }
         for i in 0..u.foliage_instances.len() {
             let f = u.foliage_instances[i]
             if f.solid.copy != NO_COPY { f.solid.copy += first_copy }

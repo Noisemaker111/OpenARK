@@ -100,6 +100,7 @@ priv fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
 fn share_outside_change(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     let s = gp.shared[i]
     let load = s.known != 0u8 && gp.weight[i] != s.weight
+    if s.left != 0u8 && actors.health[i] < s.left_health { gp.heal_in[i] = gp.tame[i].heals_after }
     if s.left != 0u8 && (load || actors.health[i] != s.left_health || gp.torpor[i] != s.left_torpor || gp.food[i] > s.left_food || gp.water[i] > s.left_water) {
         share_now(actors, mut gp, i)
         note_left(actors, mut gp, i)
@@ -188,4 +189,11 @@ fn ArkServer.creature_status_values(srv: ArkServer, ai: u64, layout: RepLayout) 
         if base[0] > 0.0f32 && stat < base.len() { let _ = layout.set_by_name(mut vals, status_value_name("ReplicatedBaseLevelMaxStatusValues", stat), .Float { v: base[stat] }) }
     }
     vals
+}
+
+/// The health clients see on a creature itself: the last copy, not what it has healed to since.
+/// @derived ShooterGameServer.pdb APrimalCharacter::ReplicatedCurrentHealth, UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70)
+fn ArkServer.told_health(srv: ArkServer, ai: u64) -> f32 {
+    if ai >= srv.gameplay.len() || srv.gameplay.shared[ai].known == 0u8 || srv.gameplay.is_dead[ai] != 0u8 { return srv.actors.health[ai] }
+    srv.gameplay.shared[ai].health
 }

@@ -796,7 +796,7 @@ priv fn ArkServer.pay_for_stasis(mut srv: ArkServer, i: u64, secs: f32) {
     let eaten = srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult * secs
     srv.gameplay.food[i] = std.f32.max(srv.gameplay.food[i] - eaten, 0.0f32)
     if srv.gameplay.food[i] > 0.0f32 && srv.gameplay.unconscious[i] == 0u8 && srv.actors.health[i] < srv.actors.max_health[i] {
-        srv.actors.health[i] = std.f32.min(srv.actors.health[i] + CREATURE_HEAL_PER_SEC * secs, srv.actors.max_health[i])
+        srv.actors.health[i] = std.f32.min(srv.actors.health[i] + srv.gameplay.tame[i].heals * secs, srv.actors.max_health[i])
     }
 }
 
