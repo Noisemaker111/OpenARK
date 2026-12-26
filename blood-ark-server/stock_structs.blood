@@ -53,6 +53,8 @@ pub enum StockStructKind {
     LinearColor
     ItemCraftQueueEntry
     InterpGroupActorInfo
+    EngramEntryOverride
+    InventoryComponentAppend
     /// `FRotator_NetQuantize`: pitch, yaw and roll in a signed byte each.
     RotatorBytes
 }
@@ -94,6 +96,22 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
             f.push(.Name)
             f.push(.Name)
             f.push(.DynamicArray { elem: .Object })
+        }
+        .EngramEntryOverride => {
+            // FEngramEntryOverride: name, index, hidden, cost, level, whether it drops what it requires.
+            f.push(.Str)
+            f.push(.Int32)
+            f.push(.Bool)
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Bool)
+        }
+        .InventoryComponentAppend => {
+            // InventoryComponentClasses, AddItems, RemoveItems, bAddToForceAllowCrafting.
+            f.push(.DynamicArray { elem: .Object })
+            f.push(.DynamicArray { elem: .Object })
+            f.push(.DynamicArray { elem: .Object })
+            f.push(.Bool)
         }
         .DinoAncestorsEntry => {
             // FDinoAncestorsEntry: the male's name and ids, then the female's.

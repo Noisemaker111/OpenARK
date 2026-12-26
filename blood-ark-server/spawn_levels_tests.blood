@@ -1,0 +1,38 @@
+/// Levels from the cooked spawn tables: caves, Tek creatures and species with a fixed level.
+namespace blood_ark_server
+
+test "a forced zone, an offset, a multiplier and a difficulty range each set the level as stock does" {
+    let rules = LevelRules.native()
+    let plain = SpawnLevel.none()
+    assert rules.spawned_level(plain, 1.0f32, 0.0f32, 0.0f32) == 1i32
+    assert rules.spawned_level(plain, 5.0f32, 0.999f32, 0.999f32) == 150i32
+    // The Tek cave's hard rooms: 125 is one level and 124 above it.
+    assert rules.spawned_level(SpawnLevel { forced: true, offset: 124i32, scale: 1.0f32, offset_first: false }, 1.0f32, 0.5f32, 0.5f32) == 124i32
+    assert rules.spawned_level(SpawnLevel { forced: false, offset: 3i32, scale: 2.0f32, offset_first: false }, 1.0f32, 0.999f32, 0.999f32) == 63i32
+    assert rules.spawned_level(SpawnLevel { forced: false, offset: 3i32, scale: 2.0f32, offset_first: true }, 1.0f32, 0.999f32, 0.999f32) == 66i32
+    rules.final_scale = 1.2f32
+    assert rules.spawned_level(plain, 5.0f32, 0.999f32, 0.999f32) == 180i32
+    rules.fixed = 1i32
+    rules.final_scale = 1.0f32
+    assert rules.spawned_level(plain, 5.0f32, 0.999f32, 0.999f32) == 1i32
+}
+
+@tag("game-files")
+test "the ice cave's cooked ranges and the Tek cave's forced zones reach their creatures" {
+    provide { std.sys.Host } {
+    let srv = ArkServer.new("Levels", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    srv.load_cooked_content("")
+    let ice = read_spawn_container(srv.dino_registry.roots, "/Game/PrimalEarth/CoreBlueprints/Spawners/DinoSpawnEntriesCaveIceWater")
+    assert !ice.entries.is_empty() && ice.entries[0].levels.ranges.len() == 1u64
+    let row = ice.entries[0].levels.ranges[0]
+    // 85 to 160 at difficulty 1, half way to 110 to 215 at 1.5, and the first row above every listed one.
+    assert row.level_at(1.0f32, -1.0f32, 0.0f32) == 85i32 && row.level_at(1.0f32, -1.0f32, 1.0f32) == 160i32
+    assert row.level_at(1.5f32, -1.0f32, 0.0f32) == 97i32
+    assert row.level_at(5.0f32, -1.0f32, 0.0f32) == 40i32
+    let tough = read_spawn_container(srv.dino_registry.roots, "/Game/PrimalEarth/CoreBlueprints/Spawners/DinoSpawnEntriesCaveTek_Hard_13")
+    let from = tough.entries[5].levels.for_member(mut srv.wild, 0u64, 125i32, 1.0f32, 1.0f32)
+    assert from.forced && from.offset >= 10i32 && from.offset <= 15i32
+    let other = tough.entries[0].levels.for_member(mut srv.wild, 0u64, 125i32, 1.0f32, 1.0f32)
+    assert other.forced && other.offset == 124i32
+    }
+}

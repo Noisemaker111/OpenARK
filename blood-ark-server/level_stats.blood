@@ -38,6 +38,10 @@ pub struct LevelRules {
     /// `CanLevelUpValue` per slot.
     pub levelled: [u8; 7]
     pub entries: Vec<LevelEntry>
+    /// `AbsoluteBaseLevel`: the level every one of the species has, 0 to roll it.
+    pub fixed: i32
+    /// `FinalNPCLevelMultiplier`, 1.2 for the Tek creatures.
+    pub final_scale: f32
 }
 
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue index of each point slot
@@ -59,7 +63,7 @@ pub fn LevelRules.native() -> LevelRules {
     let tamed_gain: [f32; 7] = [0.054f32, 0.1f32, 0.1f32, 0.04f32, 0.017f32, 0.1f32, 0.0f32]
     let percent: [u8; 7] = [1u8; 7]
     let levelled: [u8; 7] = [1u8; 7]
-    LevelRules { gain, tamed_gain, percent, levelled, entries }
+    LevelRules { gain, tamed_gain, percent, levelled, entries, fixed: 0i32, final_scale: 1.0f32 }
 }
 
 /// @derived UE4.5 FByteProperty static array default
@@ -102,6 +106,8 @@ pub fn load_level_rules(body: Vec<ChainLink>, status: Vec<ChainLink>) -> LevelRu
     }
     let entries = chain_entries(body)
     if !entries.is_empty() { rules.entries = move entries }
+    rules.fixed = chain_int(body, "AbsoluteBaseLevel", 0i32)
+    rules.final_scale = chain_f32(body, "FinalNPCLevelMultiplier", 0i32, 1.0f32)
     rules
 }
 
@@ -134,9 +140,13 @@ pub fn LevelRules.roll_level(r: LevelRules, pick: f32, within: f32) -> i32 {
 /// The cooked roll times the difficulty value, truncated as stock does.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) level * AShooterGameMode::DifficultyValue
 pub fn ArkServer.roll_species_level(srv: ArkServer, species: u16, pick: f32, within: f32) -> i32 {
-    let rolled = srv.level_rules(species).roll_level(pick, within)
-    let level = (rolled.to_f32() * srv.multipliers.difficulty).to_i64().to_i32()
-    if level < 1i32 { 1i32 } else { level }
+    srv.spawned_species_level(species, SpawnLevel.none(), pick, within)
+}
+
+/// The same for a creature a spawn zone placed.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPC (0x003b94f0) NPCLevelOffset, NPCLevelMultiplier
+pub fn ArkServer.spawned_species_level(srv: ArkServer, species: u16, from: SpawnLevel, pick: f32, within: f32) -> i32 {
+    srv.level_rules(species).spawned_level(from, srv.multipliers.difficulty, pick, within)
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDefaultCharacterStatusComponent
@@ -144,7 +154,7 @@ priv fn ArkServer.level_rules(srv: ArkServer, species: u16) -> LevelRules {
     let slot = species.to_u64()
     if slot < srv.dino_rules.len() {
         if srv.dino_rules[slot] is .Some(rules) {
-            return LevelRules { gain: rules.levels.gain, tamed_gain: rules.levels.tamed_gain, percent: rules.levels.percent, levelled: rules.levels.levelled, entries: rules.levels.entries.clone() }
+            return LevelRules { gain: rules.levels.gain, tamed_gain: rules.levels.tamed_gain, percent: rules.levels.percent, levelled: rules.levels.levelled, entries: rules.levels.entries.clone(), fixed: rules.levels.fixed, final_scale: rules.levels.final_scale }
         }
     }
     LevelRules.native()
