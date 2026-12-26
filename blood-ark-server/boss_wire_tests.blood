@@ -95,7 +95,7 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         let spawn = srv.bosses.arenas[arena].player_spawn
         assert srv.bosses.portals.len() == 1u64
         assert srv.bosses.fights[0].stage == 1u8 && srv.bosses.fights[0].tames.len() == 1u64
-        assert srv.actors.px[ai] == spawn.x && srv.actors.pz[ai] == spawn.z && srv.actors.px[0] == spawn.x
+        assert srv.actors.px[ai] == spawn.x && srv.actors.pz[ai] == spawn.z && srv.actors.px[0] == spawn.x + 300.0f32
         let boss = srv.bosses.fights[0].boss
         assert srv.metadata[boss].class_name == "SpiderL_Character_BP_Easy_C"
         // Her channel opens before her ID is rolled, so the clients there never learn it.

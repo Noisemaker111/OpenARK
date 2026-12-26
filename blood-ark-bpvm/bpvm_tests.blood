@@ -5,11 +5,11 @@ namespace blood_ark_bpvm
 
 // --- Test DSL helpers ---
 
-priv fn ex(token: u8, move args: Vec<RawArg>) -> RawExpr {
+fn ex(token: u8, move args: Vec<RawArg>) -> RawExpr {
     RawExpr { token, args: move args }
 }
 
-priv fn ex_arg(token: u8, move args: Vec<RawArg>) -> RawArg {
+fn ex_arg(token: u8, move args: Vec<RawArg>) -> RawArg {
     .Expr(Box.new(RawExpr { token, args: move args }))
 }
 
@@ -42,7 +42,7 @@ priv fn wstr_arg(s: str) -> RawArg {
     .WStr(move us)
 }
 
-priv fn make_syms(entries: Vec<(i32, SymbolRef)>, names: Vec<str>) -> CompileSymbols {
+fn make_syms(entries: Vec<(i32, SymbolRef)>, names: Vec<str>) -> CompileSymbols {
     let m: Map<i32, SymbolRef> = Map.new()
     for i in 0..entries.len() {
         m.insert(entries[i].0, entries[i].1.clone())
@@ -52,7 +52,7 @@ priv fn make_syms(entries: Vec<(i32, SymbolRef)>, names: Vec<str>) -> CompileSym
 
 /// Round-trips `exprs` through `write_script` + `read_script` (exact UE 4.5 binary wire format),
 /// asserts byte/tree equality, and compiles into a `CompiledFunction`.
-priv fn roundtrip_and_compile(
+fn roundtrip_and_compile(
     name: str,
     owner: str,
     move params: Vec<ParamDesc>,

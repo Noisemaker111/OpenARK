@@ -40,11 +40,12 @@ pub fn FreshPieces.none() -> FreshPieces {
     FreshPieces { until: Map.new<u32, f64>(), news: Vec.new<PieceNews>(), fields: Map.new<u16, u32>() }
 }
 
-/// Net fields of a native structure class with its parents': the properties marked `CPF_Net` and the
+/// Net fields of a native structure or buff class with its parents': the properties marked `CPF_Net` and the
 /// functions marked `FUNC_Net` that its class registers.
 /// @derived ShooterGameServer.pdb Z_Construct_UClass_APrimalStructure* property and function flags, FClassNetCacheMgr::GetClassNetCache (0x01f87200)
-priv fn native_net_fields(class: str) -> u32 {
+fn native_net_fields(class: str) -> u32 {
     match class {
+        "PrimalBuff" => 39u32
         "PrimalStructure" => 73u32
         "PrimalStructureSeaMine" | "PrimalStructureSign" | "PrimalStructureWaterPipe" => 74u32
         "PrimalStructureBearTrap" | "PrimalStructureLadder" => 76u32

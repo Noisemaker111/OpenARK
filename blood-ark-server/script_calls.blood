@@ -1,0 +1,315 @@
+/// The network calls a mod's Blueprint class declares, read from its cooked file: which fields the class
+/// sends, in stock's order, and how each parameter is written.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb EPropertyFlags CPF_Parm, CPF_ReturnParm
+priv const CPF_PARM: u64 = 0x80u64
+priv const CPF_RETURN_PARM: u64 = 0x400u64
+
+/// Most entries one list from a client may hold.
+/// @derived UE4.5 FRepLayout MAX_ARRAY_SIZE 2048
+priv const MAX_LIST: u64 = 2048u64
+
+/// How one script value goes over the wire.
+pub enum ScriptWire {
+    One { ty: RepPropType }
+    Object
+    Class
+    Struct { fields: Vec<ScriptField> }
+    /// `of` holds the one element shape.
+    List { of: Vec<ScriptWire> }
+}
+
+pub struct ScriptField {
+    pub name: str
+    pub wire: ScriptWire
+}
+
+pub struct ScriptCall {
+    pub name: str
+    /// Its place among the class's net fields.
+    pub index: u32
+    pub flags: u32
+    /// Nothing when a parameter is of a kind this server cannot write.
+    pub params: Option<Vec<ScriptField>>
+}
+
+pub struct ScriptCalls {
+    pub fields: u32
+    pub calls: Vec<ScriptCall>
+}
+
+/// Where a field's own data starts and ends in its package.
+/// @derived UE4.5 UField::Serialize, FObjectExport SerialOffset, SerialSize
+priv fn body_of(pkg: blood_ark_core.UassetPackage, raw: [u8], index: i32) -> Option<(u64, u64)> {
+    if index <= 0i32 || index.to_u64() > pkg.exports.len() { return .None }
+    let e = pkg.exports[index.to_u64() - 1u64]
+    let at = e.serial_offset.to_u64()
+    let end = at + e.serial_size.to_u64()
+    if end > raw.len() || at + 36u64 > end { return .None }
+    .Some((at, end))
+}
+
+/// The properties linked from a struct's or function's first child, each with its flags.
+/// @derived UE4.5 UStruct::Serialize Children, UField::Next
+priv fn linked_properties(pkg: blood_ark_core.UassetPackage, raw: [u8], owner: i32) -> Vec<(i32, u64)> {
+    let out = Vec.new<(i32, u64)>()
+    let .Some((at, _)) = body_of(pkg, raw, owner) else { return out }
+    let cur = std.bytes.load_i32_le(raw, at + 20u64)
+    while out.len() < pkg.exports.len() {
+        let .Some((child, _)) = body_of(pkg, raw, cur) else { break }
+        if pkg.class_of(pkg.exports[cur.to_u64() - 1u64]).ends_with("Property") { out.push((cur, std.bytes.load_u64_le(raw, child + 20u64))) }
+        cur = std.bytes.load_i32_le(raw, child + 12u64)
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UProperty::NetSerializeItem per property class, FRepLayout::InitFromProperty_r
+priv fn wire_of(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, raw: [u8], index: i32, depth: u32) -> Option<ScriptWire> needs { std.sys.Fs } {
+    let .Some((at, end)) = body_of(pkg, raw, index) else { return .None }
+    if std.bytes.load_i32_le(raw, at + 16u64) != 1i32 || depth > 8u32 { return .None }
+    let inner = if at + 40u64 <= end { std.bytes.load_i32_le(raw, at + 36u64) } else { 0i32 }
+    match pkg.class_of(pkg.exports[index.to_u64() - 1u64]) {
+        "BoolProperty" => .Some(.One { ty: .Bool })
+        "ByteProperty" => if inner == 0i32 { .Some(.One { ty: .Byte }) } else { .None }
+        "IntProperty" => .Some(.One { ty: .Int32 })
+        "FloatProperty" => .Some(.One { ty: .Float })
+        "DoubleProperty" => .Some(.One { ty: .Double })
+        "StrProperty" => .Some(.One { ty: .Str })
+        "ObjectProperty" => .Some(.Object)
+        "ClassProperty" => .Some(.Class)
+        "ArrayProperty" => {
+            let .Some(of) = wire_of(roots, pkg, raw, inner, depth + 1u32) else { return .None }
+            let one = Vec.new<ScriptWire>()
+            one.push(move of)
+            .Some(.List { of: move one })
+        }
+        "StructProperty" => {
+            if inner >= 0i32 { return .None }
+            let name = import_object_name(pkg, inner)
+            let package = import_package_path(pkg, inner)
+            if package.starts_with("/Game/") { return struct_wire(roots, package, name, depth + 1u32) }
+            match name {
+                "Vector" => .Some(.One { ty: .Vector })
+                "Rotator" => .Some(.One { ty: .RotatorShort })
+                _ => .None
+            }
+        }
+        _ => .None
+    }
+}
+
+/// A struct a mod made in the editor, field by field.
+/// @derived ShooterGameServer.pdb UUserDefinedStruct cooked children
+priv fn struct_wire(roots: ArkMapRoots, package: str, name: str, depth: u32) -> Option<ScriptWire> needs { std.sys.Fs } {
+    let .Some(raw) = read_cooked_package(roots, package) else { return .None }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+    for i in 0..pkg.exports.len() {
+        if pkg.name(pkg.exports[i].object_name) != name { continue }
+        let .Some(fields) = fields_of(roots, pkg, raw.view_of(), (i + 1u64).to_i32(), 0u64, depth) else { return .None }
+        return .Some(.Struct { fields: move fields })
+    }
+    .None
+}
+
+/// The properties of `owner` that carry `flag`, or nothing when one of them cannot be written.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromFunction, FRepLayout::InitFromProperty_r
+priv fn fields_of(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, raw: [u8], owner: i32, flag: u64, depth: u32) -> Option<Vec<ScriptField>> needs { std.sys.Fs } {
+    let out = Vec.new<ScriptField>()
+    let linked = linked_properties(pkg, raw, owner)
+    for i in 0..linked.len() {
+        let (index, flags) = linked[i]
+        if (flags & flag) != flag || (flags & CPF_RETURN_PARM) != 0u64 { continue }
+        let .Some(wire) = wire_of(roots, pkg, raw, index, depth) else { return .None }
+        out.push(ScriptField { name: pkg.name(pkg.exports[index.to_u64() - 1u64].object_name), wire: move wire })
+    }
+    .Some(move out)
+}
+
+/// A function's flags; none for one that overrides its parent's, which is the parent's field.
+/// @derived UE4.5 UStruct::Serialize SuperStruct, Script; UFunction::Serialize FunctionFlags
+priv fn function_flags(pkg: blood_ark_core.UassetPackage, raw: [u8], index: i32) -> u32 {
+    let .Some((at, end)) = body_of(pkg, raw, index) else { return 0u32 }
+    let flags = at + 32u64 + std.bytes.load_u32_le(raw, at + 28u64).to_u64()
+    if flags + 4u64 > end || std.bytes.load_i32_le(raw, at + 16u64) != 0i32 { return 0u32 }
+    std.bytes.load_u32_le(raw, flags)
+}
+
+/// The net fields one Blueprint class adds, sorted by name whatever the case.
+/// @derived ShooterGameServer.pdb UClass::Link (0x01ef8b30) NetFields
+priv fn push_own_fields(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, raw: [u8], mut out: ScriptCalls) needs { std.sys.Fs } {
+    let names = Vec.new<(str, i32)>()
+    let own = declared_net_properties(pkg, raw)
+    for i in 0..own.len() { names.push((ascii_lower_str(own[i].name), 0i32)) }
+    for i in 0..pkg.exports.len() {
+        if pkg.class_of(pkg.exports[i]) != "Function" { continue }
+        let index = (i + 1u64).to_i32()
+        if (function_flags(pkg, raw, index) & FUNC_NET) != 0u32 { names.push((ascii_lower_str(pkg.name(pkg.exports[i].object_name)), index)) }
+    }
+    names.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    for i in 0..names.len() {
+        let index = names[i].1
+        if index != 0i32 {
+            out.calls.push(ScriptCall {
+                name: pkg.name(pkg.exports[index.to_u64() - 1u64].object_name),
+                index: out.fields,
+                flags: function_flags(pkg, raw, index),
+                params: fields_of(roots, pkg, raw, index, CPF_PARM, 0u32),
+            })
+        }
+        out.fields += 1u32
+    }
+}
+
+/// Every call of the class in `package` and its Blueprint parents, on from the native class's fields.
+/// Nothing when how many those are is not known.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
+pub fn read_script_calls(roots: ArkMapRoots, package: str) -> Option<ScriptCalls> needs { std.sys.Fs } {
+    let native = native_net_fields(native_class_of(roots, package))
+    if native == 0u32 { return .None }
+    let packages = Vec.new<str>()
+    let cur = package.clone()
+    while !cur.is_empty() && packages.len() < 12u64 {
+        packages.push(cur.clone())
+        let .Some(class) = read_cooked_class(roots, cur) else { return .None }
+        cur = class.parent.clone()
+    }
+    let out = ScriptCalls { fields: native, calls: Vec.new<ScriptCall>() }
+    for k in 0..packages.len() {
+        let .Some(raw) = read_cooked_package(roots, packages[packages.len() - 1u64 - k]) else { return .None }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+        push_own_fields(roots, pkg, raw.view_of(), mut out)
+    }
+    .Some(move out)
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCache::GetFromField
+fn ScriptCalls.named(c: ScriptCalls, name: str) -> Option<u64> {
+    for i in 0..c.calls.len() { if c.calls[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb UProperty::Identical against a zeroed parameter
+fn ScriptWire.nothing(wire: ScriptWire) -> RepPropValue {
+    match wire {
+        .One { ty } => ty.default_value()
+        .Object => .Object { v: NetworkGuid.invalid() }
+        .Class => .Object { v: NetworkGuid.invalid() }
+        .Struct { fields } => {
+            let out = Vec.with_capacity<RepPropValue>(fields.len())
+            for i in 0..fields.len() { out.push(fields[i].wire.nothing()) }
+            .Struct { fields: move out }
+        }
+        .List { .. } => .Array { items: Vec.new<RepPropValue>() }
+    }
+}
+
+/// A bool parameter is always written; any other only when it is not zero, behind a bit that says so.
+/// @derived ShooterGameServer.pdb FRepLayout::SendPropertiesForRPC
+priv fn ScriptWire.always_sent(wire: ScriptWire) -> bool {
+    match wire { .One { ty } => ty == .Bool, _ => false }
+}
+
+/// @derived ShooterGameServer.pdb FRepLayout::SerializeProperties_r, SerializeProperties_DynamicArray_r
+priv fn write_script_value(mut w: BitWriter, wire: ScriptWire, val: RepPropValue, mut pm: PackageMapClient, cache: NetGuidCache) fails { NetError } {
+    match wire {
+        .One { ty } => write_prop_value(mut w, ty, val, mut pm, cache)?
+        .Object => write_prop_value(mut w, .Object, val, mut pm, cache)?
+        .Class => write_prop_value(mut w, .Object, val, mut pm, cache)?
+        .Struct { fields } => {
+            let .Struct { fields: vals } = val else { fail nerr("expected a struct") }
+            if vals.len() != fields.len() { fail nerr("struct has ${vals.len()} of ${fields.len()} fields") }
+            for i in 0..fields.len() { write_script_value(mut w, fields[i].wire, vals[i], mut pm, cache)? }
+        }
+        .List { of } => {
+            let .Array { items } = val else { fail nerr("expected a list") }
+            w.write_u16(items.len().to_u16())
+            for i in 0..items.len() { write_script_value(mut w, of[0], items[i], mut pm, cache)? }
+        }
+    }
+}
+
+/// A class or object a client names by path comes back as that path.
+/// @derived ShooterGameServer.pdb FRepLayout::SerializeProperties_r, SerializeProperties_DynamicArray_r
+priv fn read_script_value(mut r: BitReader, buf: [u8], wire: ScriptWire, pm: PackageMapClient) -> RepPropValue fails { NetError } {
+    match wire {
+        .One { ty } => read_prop_value(mut r, buf, ty, pm)?
+        .Object => read_prop_value(mut r, buf, .ClassRef, pm)?
+        .Class => read_prop_value(mut r, buf, .ClassRef, pm)?
+        .Struct { fields } => {
+            let out = Vec.with_capacity<RepPropValue>(fields.len())
+            for i in 0..fields.len() { out.push(read_script_value(mut r, buf, fields[i].wire, pm)?) }
+            .Struct { fields: move out }
+        }
+        .List { of } => {
+            let count = r.read_u16(buf)?.to_u64()
+            if count > MAX_LIST { fail nerr("list of $count is over stock's limit") }
+            let out = Vec.with_capacity<RepPropValue>(count)
+            for _ in 0..count { out.push(read_script_value(mut r, buf, of[0], pm)?) }
+            .Array { items: move out }
+        }
+    }
+}
+
+/// One call on actor `guid`, ready to send on its channel.
+/// @derived ShooterGameServer.pdb UNetDriver::InternalProcessRemoteFunction, FRepLayout::SendPropertiesForRPC
+fn ScriptCalls.bunch(c: ScriptCalls, call: u64, ch_index: u32, guid: NetworkGuid, args: Vec<RepPropValue>, mut pm: PackageMapClient, cache: NetGuidCache) -> (Bunch, Vec<NetworkGuid>) fails { NetError } {
+    let name = c.calls[call].name.clone()
+    let .Some(params) = c.calls[call].params else { fail nerr("$name has a parameter this server cannot write") }
+    if args.len() != params.len() { fail nerr("$name takes ${params.len()} parameters, got ${args.len()}") }
+    let bits = BitWriter.new()
+    for i in 0..params.len() {
+        if !params[i].wire.always_sent() {
+            let sent = args[i] != params[i].wire.nothing()
+            bits.write_bit(sent)
+            if !sent { continue }
+        }
+        write_script_value(mut bits, params[i].wire, args[i], mut pm, cache)?
+    }
+    let field = BitWriter.with_bit_capacity(64u64 + bits.num_bits)
+    field.write_int_wrapped(c.calls[call].index, c.fields + 1u32)
+    field.write_int_packed(bits.num_bits.to_u32())
+    field.write_bitwriter(bits)
+    let body = BitWriter.with_bit_capacity(64u64 + field.num_bits)
+    ContentBlockHeader.actor(false, guid).write_to(mut body, mut pm, cache)
+    body.write_int_packed(field.num_bits.to_u32())
+    body.write_bitwriter(field)
+    let reliable = (c.calls[call].flags & FUNC_NET_RELIABLE) != 0u32
+    finalize_actor_bunch(ch_index, reliable, false, Vec.new<NetworkGuid>(), move body, mut pm, cache)
+}
+
+/// Every call a client's bunch makes on the actor: its place in `calls` and its arguments.
+/// @derived ShooterGameServer.pdb FObjectReplicator::ReceivedBunch_Old (0x02506c50), FRepLayout::ReceivePropertiesForRPC (0x02666670)
+fn ScriptCalls.read_bunch(c: ScriptCalls, bunch: Bunch, guid: NetworkGuid, mut pm: PackageMapClient, mut cache: NetGuidCache) -> Vec<(u64, Vec<RepPropValue>)> fails { NetError } {
+    let out = Vec.new<(u64, Vec<RepPropValue>)>()
+    let buf = bunch.data.view_of()
+    let r = BitReader.new(bunch.data.len(), bunch.num_bits)?
+    if bunch.has_guids { let _ = pm.read_export_block(mut r, buf, mut cache)? }
+    if bunch.has_must_be_mapped_guids {
+        let count = r.read_u16(buf)?
+        for _ in 0u16..count { let _ = r.read_u32(buf)? }
+    }
+    while r.bits_left() >= 2u64 {
+        let hdr = ContentBlockHeader.read_from_client(mut r, buf, guid, pm)?
+        let bits = r.read_int_packed(buf)?.to_u64()
+        let block = r.read_bits(buf, bits)?
+        if !hdr.is_actor || hdr.has_rep_layout { fail nerr("a block that is not a call on the actor") }
+        let b = BitReader.new(block.len(), bits)?
+        while b.bits_left() > 0u64 {
+            let index = b.read_int_wrapped(block.view_of(), c.fields + 1u32)?
+            let len = b.read_int_packed(block.view_of())?.to_u64()
+            let raw = b.read_bits(block.view_of(), len)?
+            let call: Option<u64> = for i in 0..c.calls.len() { if c.calls[i].index == index { break .Some(i) } } else { .None }
+            let .Some(i) = call else { fail nerr("field $index is not a call of this class") }
+            let .Some(params) = c.calls[i].params else { fail nerr("${c.calls[i].name} has a parameter this server cannot read") }
+            let p = BitReader.new(raw.len(), len)?
+            let args = Vec.with_capacity<RepPropValue>(params.len())
+            for k in 0..params.len() {
+                let given = params[k].wire.always_sent() || p.read_bit(raw.view_of())?
+                args.push(if given { read_script_value(mut p, raw.view_of(), params[k].wire, pm)? } else { params[k].wire.nothing() })
+            }
+            out.push((i, move args))
+        }
+    }
+    out
+}

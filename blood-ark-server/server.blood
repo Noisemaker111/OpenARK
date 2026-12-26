@@ -143,6 +143,8 @@ pub struct ArkServer {
     pub tek_cooked: TekCookedRegistry
     pub workshop_mods: WorkshopModState
     pub mod_actors: Vec<ModActor>
+    /// The mods' script worlds, which answer what clients ask of the mods' buffs.
+    pub mod_worlds: Vec<ModWorld>
     /// Level scripts of the map's sublevels that clients must delete.
     pub level_scripts: Vec<NetworkGuid>
     /// Buffs the mods' own scripts put on every survivor who spawns, by package.
@@ -431,6 +433,7 @@ pub fn ArkServer.new(
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),
         mod_actors: Vec.new<ModActor>(),
+        mod_worlds: Vec.new<ModWorld>(),
         level_scripts: Vec.new<NetworkGuid>(),
         spawn_buffs: Vec.new<str>(),
         resident_buffs: Vec.new<str>(),

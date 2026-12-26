@@ -801,16 +801,19 @@ priv struct CharacterVitalsUpdate {
     priv is_tamed: bool
     priv has_saddle_upd: bool
     priv has_saddle: bool
+    priv has_pitch: bool
+    priv pitch_deg: f32
 }
 
 /// Empty RepLayout vitals accumulator for `AShooterCharacter` & `APrimalDinoCharacter` handles.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps (handles 15, 49, 52, 57-60, 77, 108, 110, 120)
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps (handles 15, 18, 49, 52, 57-60, 77, 108, 110, 120)
 priv fn CharacterVitalsUpdate.empty() -> CharacterVitalsUpdate {
     CharacterVitalsUpdate {
         has_hp: false, hp: 0.0f32, has_max_hp: false, max_hp: 0.0f32, has_dead: false, is_dead: false,
         has_sleep: false, is_sleeping: false, has_torpor: false, torpor: 0.0f32, has_max_torpor: false, max_torpor: 0.0f32,
         has_tame: false, tame_affinity: 0.0f32, has_req_tame: false, req_tame_affinity: 0.0f32,
         has_team: false, is_tamed: false, has_saddle_upd: false, has_saddle: false,
+        has_pitch: false, pitch_deg: 0.0f32,
     }
 }
 
@@ -853,7 +856,13 @@ priv fn read_character_actor_props(
         } else if h == 15u32 {
             let team = r.read_i32(buf)?
             out_vitals.has_team = true; out_vitals.is_tamed = team >= 50000i32
-        } else if h == 18u32 || h == 30u32 {
+        } else if h == 18u32 {
+            // @derived ShooterGameServer.pdb APawn::RemoteViewPitch (FRotator::DecompressAxisFromByte)
+            let raw_p = r.read_u8(buf)?
+            let deg = raw_p.to_f32() * (360.0f32 / 256.0f32)
+            out_vitals.has_pitch = true
+            out_vitals.pitch_deg = if deg > 180.0f32 { deg - 360.0f32 } else { deg }
+        } else if h == 30u32 {
             let _ = r.read_u8(buf)?
         } else if h == 49u32 {
             out_vitals.has_sleep = true; out_vitals.is_sleeping = r.read_bit(buf)?
@@ -900,7 +909,12 @@ priv fn read_character_actor_props(
     decoded
 }
 
-priv fn read_game_state_props(mut r: ClientBitReader, buf: [u8], mut day_time_secs: Option<f32>) -> u64 fails { ClientNetError } {
+priv fn read_game_state_props(
+    mut r: ClientBitReader,
+    buf: [u8],
+    mut day_time_secs: Option<f32>,
+    mut rpc_events: LiveRpcEvents,
+) -> u64 fails { ClientNetError } {
     let has_checksum = r.read_bit(buf)?
     let decoded = 0u64
     loop () {
@@ -914,10 +928,16 @@ priv fn read_game_state_props(mut r: ClientBitReader, buf: [u8], mut day_time_se
             let _ = read_object_ref_depth_c(mut r, buf, 0u32)?
         } else if h == 20u32 {
             let _ = read_net_name_c(mut r, buf)?
-        } else if h == 15u32 || h == 21u32 || h == 26u32 || h == 27u32 || h == 37u32 {
+        } else if h == 15u32 || h == 21u32 || h == 26u32 || h == 27u32 {
             let _ = r.read_i32(buf)?
         } else if h == 36u32 {
-            let _ = r.read_f32(buf)?
+            // @derived ShooterGameServer.pdb AShooterGameState::ServerFramerate (handle 36)
+            let sfps = r.read_f32(buf)?
+            if sfps > 0.0f32 && sfps < 1000.0f32 { rpc_events.server_fps = sfps }
+        } else if h == 37u32 {
+            // @derived ShooterGameServer.pdb AShooterGameState::DayNumber (handle 37)
+            let dn = r.read_i32(buf)?
+            if dn >= 1i32 { rpc_events.server_day_number = dn }
         } else if h == 38u32 {
             day_time_secs = .Some(r.read_f32(buf)?)
         } else if h == 140u32 {
@@ -1077,6 +1097,7 @@ pub struct ReplicatedActorState {
     pub req_tame_affinity: f32 = 0.0f32
     pub is_tamed: bool = false
     pub has_saddle: bool = false
+    pub pitch_deg: f32 = 0.0f32
 }
 
 @derive(Eq, Show)
@@ -1669,7 +1690,7 @@ pub fn decode_actor_channel_bunch_full_into(
             let _ = read_character_actor_props(mut pr, pbuf, actor_guid, false, mut player_status, mut mv, mut vit) catch {
                 ClientNetError { .. } => 0u64
             }
-            let any_vit = vit.has_hp || vit.has_max_hp || vit.has_dead || vit.has_sleep || vit.has_torpor || vit.has_max_torpor || vit.has_tame || vit.has_req_tame || vit.has_team || vit.has_saddle_upd
+            let any_vit = vit.has_hp || vit.has_max_hp || vit.has_dead || vit.has_sleep || vit.has_torpor || vit.has_max_torpor || vit.has_tame || vit.has_req_tame || vit.has_team || vit.has_saddle_upd || vit.has_pitch
             if mv.is_some() || any_vit {
                 let prev = actors.lookup(actor_guid) ?? ReplicatedActorState {
                     actor_id: actor_guid, px: 0.0f32, py: 0.0f32, pz: 0.0f32, yaw_deg: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
@@ -1681,6 +1702,7 @@ pub fn decode_actor_channel_bunch_full_into(
                         species_kind: prev.species_kind, health: prev.health, max_health: prev.max_health, is_dead: prev.is_dead, hurt_seq: prev.hurt_seq,
                         is_sleeping: prev.is_sleeping, torpor: prev.torpor, max_torpor: prev.max_torpor,
                         tame_affinity: prev.tame_affinity, req_tame_affinity: prev.req_tame_affinity, is_tamed: prev.is_tamed, has_saddle: prev.has_saddle,
+                        pitch_deg: prev.pitch_deg,
                     }
                     .None => prev
                 }
@@ -1694,12 +1716,13 @@ pub fn decode_actor_channel_bunch_full_into(
                 if vit.has_req_tame && vit.req_tame_affinity > 0.0f32 { merged.req_tame_affinity = vit.req_tame_affinity }
                 if vit.has_team { merged.is_tamed = vit.is_tamed }
                 if vit.has_saddle_upd { merged.has_saddle = vit.has_saddle }
+                if vit.has_pitch { merged.pitch_deg = vit.pitch_deg }
                 actors.insert(actor_guid, merged)
                 dino_channels.insert(actor_guid, b.ch_index)
                 dino_updates += 1u64
             }
         } else if b.ch_index == CLIENT_CH_GAME_STATE && is_actor {
-            let _ = read_game_state_props(mut pr, pbuf, mut server_day_time_secs) catch {
+            let _ = read_game_state_props(mut pr, pbuf, mut server_day_time_secs, mut rpc_events) catch {
                 ClientNetError { .. } => 0u64
             }
         }
@@ -2258,4 +2281,39 @@ pub fn LiveUdpSession.disconnect_clean(move sess: LiveUdpSession) needs { std.sy
 /// Closes the live UDP session cleanly (sends control-channel close if connected, then closes socket).
 pub fn LiveUdpSession.close(move sess: LiveUdpSession) needs { std.sys.Net } {
     sess.disconnect_clean()
+}
+
+test "decode GameState ServerFramerate/DayNumber/DayTime and Pawn RemoteViewPitch" {
+    let gw = ClientBitWriter.new()
+    gw.write_bit(false)
+    gw.write_int_packed(36u32); gw.write_f32(29.75f32)
+    gw.write_int_packed(37u32); gw.write_i32(14i32)
+    gw.write_int_packed(38u32); gw.write_f32(43200.0f32)
+    gw.write_int_packed(0u32)
+    let gr = ClientBitReader.new(gw.num_bits)
+    let day_t: Option<f32> = .None
+    let ev = LiveRpcEvents.empty()
+    let g_ok = try {
+        let _ = read_game_state_props(mut gr, gw.buf.view_of(), mut day_t, mut ev)?
+        true
+    } catch { ClientNetError { .. } => false }
+    assert g_ok
+    assert std.f32.abs(ev.server_fps - 29.75f32) < 0.01f32
+    assert ev.server_day_number == 14i32
+    assert day_t is .Some(dt) && std.f32.abs(dt - 43200.0f32) < 0.1f32
+
+    let pw = ClientBitWriter.new()
+    pw.write_bit(false)
+    pw.write_int_packed(18u32); pw.write_u8(242u8)
+    pw.write_int_packed(0u32)
+    let pr = ClientBitReader.new(pw.num_bits)
+    let st = ReplicatedPlayerStatus.default_empty()
+    let mv: Option<ReplicatedActorState> = .None
+    let vit = CharacterVitalsUpdate.empty()
+    let p_ok = try {
+        let _ = read_character_actor_props(mut pr, pw.buf.view_of(), 99u32, false, mut st, mut mv, mut vit)?
+        true
+    } catch { ClientNetError { .. } => false }
+    assert p_ok && vit.has_pitch
+    assert std.f32.abs(vit.pitch_deg - (-19.6875f32)) < 0.01f32
 }

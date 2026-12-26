@@ -489,7 +489,7 @@ pub fn ArkServer.spawn_wild_dino(mut srv: ArkServer, species: u16, at: Vec3, wat
 priv fn ArkServer.spawn_floor(srv: ArkServer, v: SpawnVolume, x: f32, y: f32) -> Option<f32> {
     let best: Option<f32> = .None
     if srv.collision.static_bvh.raycast(Vec3.new(x, y, v.hi.z), Vec3.new(0.0f32, 0.0f32, v.lo.z - v.hi.z), 1.0f32) is .Some(hit) {
-        if hit.normal.z >= MIN_FLOOR_NORMAL { best = .Some(hit.impact_point.z) }
+        if hit.normal.z >= MIN_FLOOR_NORMAL && !ascii_lower_str(static_base_path_for_face(srv.collision, hit.face_index)).starts_with("/game/maps/theislandsubmaps/cave_1.") { best = .Some(hit.impact_point.z) }
     }
     if srv.collision.landscape_z_at(x, y, v.hi.z) is .Some(land) && land >= v.lo.z && land > (best ?? -1.0e9f32) { best = .Some(land) }
     best

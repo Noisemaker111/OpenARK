@@ -99,6 +99,8 @@ pub struct PeerView {
     pub ridden: Option<u64>
     /// Moves left in which a client that just got off a mount is corrected to where it stands.
     pub resync_moves: u32
+    /// True after a server-side teleport until the first post-teleport move arrives near the destination.
+    pub teleport_resync: bool
     pub move_clock: MoveClock
 }
 
@@ -125,6 +127,7 @@ pub fn PeerView.new() -> PeerView {
         death_told: false,
         ridden: .None,
         resync_moves: 0u32,
+        teleport_resync: false,
         move_clock: MoveClock { body: .None, stamp: 0.0f32 },
     }
 }
@@ -344,7 +347,7 @@ priv fn landscape_tile_name_at(w: CollisionWorld, x: f32, y: f32) -> str {
 
 /// Returns the cooked static mesh component path owning `face` in `w.static_bvh`, or `""`.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024dd3a0)
-priv fn static_base_path_for_face(w: CollisionWorld, face: u32) -> str {
+fn static_base_path_for_face(w: CollisionWorld, face: u32) -> str {
     let lo = 0u64
     let hi = w.tri_sources.len()
     while lo < hi {
@@ -368,7 +371,7 @@ pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals:
     let y = srv.actors.py[ai]
     let pz = srv.actors.pz[ai]
     let land = srv.collision.landscape_z_at(x, y, pz + 60.0f32)
-    if srv.collision.static_bvh.raycast(Vec3 { x, y, z: pz + 60.0f32 }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) is .Some(hit) && hit.normal.z >= 0.707f32 {
+    if srv.collision.static_bvh.raycast(Vec3 { x, y, z: pz + 60.0f32 }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) is .Some(hit) && hit.normal.z >= 0.45f32 {
         let on_mesh = match land { .Some(lz) => hit.impact_point.z > lz - 5.0f32, .None => true }
         if on_mesh {
             let path = static_base_path_for_face(srv.collision, hit.face_index)
@@ -409,13 +412,15 @@ pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: Ne
             view_pitch = if p > 25.0f32 { 25.0f32 } else if p < -25.0f32 { -25.0f32 } else { p }
             desired_pitch = view_pitch
         }
-    } else if mode == MODE_WALKING && horiz > 1.0f32 {
-        let step_x = srv.actors.px[ai] + vx * 0.1f32
-        let step_y = srv.actors.py[ai] + vy * 0.1f32
-        let gz0 = srv.collision.ground_z_at(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 60.0f32, srv.actors.floor_z[ai])
-        let gz1 = srv.collision.ground_z_at(step_x, step_y, srv.actors.pz[ai] + 60.0f32, gz0)
-        let p = std.f32.atan2(gz1 - gz0, horiz * 0.1f32) * 180.0f32 / 3.14159265f32
-        view_pitch = if p > 25.0f32 { 25.0f32 } else if p < -25.0f32 { -25.0f32 } else { p }
+    } else if mode == MODE_WALKING && horiz > 1.0f32 && ai < srv.gameplay.len() && srv.gameplay.ai_state[ai] == AI_STATE_WANDER {
+        let gdx = srv.gameplay.goal_x[ai] - srv.actors.px[ai]
+        let gdy = srv.gameplay.goal_y[ai] - srv.actors.py[ai]
+        let gdz = srv.gameplay.goal_z[ai] - srv.actors.pz[ai]
+        let gdxy = std.f32.sqrt(gdx * gdx + gdy * gdy)
+        if gdxy > 1.0f32 {
+            let p = std.f32.atan2(gdz, gdxy) * 180.0f32 / 3.14159265f32
+            view_pitch = if p > 15.0f32 { 15.0f32 } else if p < -15.0f32 { -15.0f32 } else { p }
+        }
     }
     if ai < srv.gameplay.len() && srv.gameplay.target_actor_idx[ai] >= 0i32 {
         let ti = srv.gameplay.target_actor_idx[ai].to_u64()
