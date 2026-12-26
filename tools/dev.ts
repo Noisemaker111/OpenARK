@@ -552,11 +552,11 @@ async function clientLeg(f: Flags): Promise<Row[]> {
     if (!existsSync(join(pdbDir, "ShooterGame.pdb"))) throw new Error(`no ShooterGame.pdb in ${pdbDir} to export ark_symbols.bin`);
     const out = join(root, "target", "dev-symbols");
     mkdirSync(out, { recursive: true });
-    return new Map(plan.targets.map((t) => {
+    return new Map(await Promise.all(plan.targets.map(async (t) => {
       const bin = join(out, `${t.name}.bin`);
       say(`  ${t.name}: ${await exportSymbols(bin, pdbDir, join(t.dir, "ShooterGame.exe"))}`);
-      return [t.dir, readFileSync(bin)];
-    }));
+      return [t.dir, readFileSync(bin)] as const;
+    })));
   });
   const sha12 = manifest.sha256.slice(0, 12);
   const version = `${versionLabel(plan.code)} ${sha12}`;
