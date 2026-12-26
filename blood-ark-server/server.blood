@@ -933,7 +933,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_structure_processors(dt.to_f64())
     srv.step_power_grid(dt)
     srv.step_farm_timer()
-    srv.step_wild_spawner(dt)
+    srv.step_wild_spawner()
     srv.step_craft_queues(dt.to_f64())
     srv.step_inventory_refresh()
     if srv.explorer_notes.player_progress.len() > 0u64 {

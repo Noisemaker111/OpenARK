@@ -61,10 +61,11 @@ priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { 
     srv.wild.zones.clear()
     srv.wild.zones.push(SpawnZone {
         name: "", manual: false, desired, container, count_volumes, spawn_volumes, never_water: true, only_water: false,
-        interval: 45.0f32, interval_max: 0.0f32, next_at: 0.0f64,
+        interval: 45.0f32, interval_max: 0.0f32, last_at: NEVER_SPAWNED, wait: 0.0f32,
         only_classes: Vec.new<str>(), ignore_classes: Vec.new<str>(),
     })
-    srv.wild.started_tick = srv.tick_count
+    // A world just made, which fills at once.
+    srv.world_time_offset = 0.0f64 - srv.tick_count.to_f64() / 30.0f64
     srv.wild.enabled = true
 }
 
@@ -143,7 +144,8 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
             srv.actors.health[first[i]] = 0.0f32
             srv.gameplay.is_dead[first[i]] = 1u8
         }
-        srv.wild.zones[0].next_at = (srv.tick_count - srv.wild.started_tick).to_f64() / 30.0f64 + 45.0f64
+        srv.wild.zones[0].last_at = srv.world_time_secs()
+        srv.wild.zones[0].wait = 45.0f32
         spawn_run(mut srv, 30u64)
         assert srv.zone_population(srv.wild, 0u64).is_empty()
         spawn_run(mut srv, 20u64)
