@@ -198,7 +198,7 @@ test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar &
     let gc = NetGuidCache.new()
     let fcomp = gc.register_static_path("/Game/Maps/TheIslandSubMaps/D4_Near_WIP.PersistentLevel.InstancedFoliageActor_0.FoliageInstancedStaticMeshComponent_0", Guid.zero())
     let raw_f = Vec.new<RawFoliageInstance>()
-    raw_f.push(RawFoliageInstance { component_guid: fcomp, instance_index: 1u32, x: actors.px[3] + 100.0f32, y: actors.py[3], z: actors.pz[3], scale: 1.5f32, kind: FOLIAGE_TREE, blocking: 1u8, solid: FoliageSolid.none() })
+    raw_f.push(RawFoliageInstance { component_guid: fcomp, instance_index: 1u32, x: actors.px[3] + 100.0f32, y: actors.py[3], z: actors.pz[3], scale: 1.5f32, harvest_scale: 1.5f32, kind: FOLIAGE_TREE, blocking: 1u8, solid: FoliageSolid.none() })
     let fol2 = FoliageHarvestGrid.from_raw_instances(raw_f, 120.0f32)
     let rex_harv = perform_mount_attack(mut actors, mut gp, col, sw, mut fol2, 0u64, 3u64, MOUNT_ATTACK_PRIMARY, mults)
     assert rex_harv.performed && rex_harv.harvested_node && rex_harv.item1_kind == ITEM_WOOD && rex_harv.item1_qty > 0u32

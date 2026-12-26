@@ -345,21 +345,26 @@ priv fn landscape_tile_name_at(w: CollisionWorld, x: f32, y: f32) -> str {
     ""
 }
 
-/// Returns the cooked static mesh component path owning `face` in `w.static_bvh`, or `""`.
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024dd3a0)
+/// The component `face` belongs to, a tree or rock or any other mesh of the map, or `""`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024dd3a0), FHitResult::Component
 fn static_base_path_for_face(w: CollisionWorld, face: u32) -> str {
+    if face & PLACED_SOLID != 0u32 { return source_of(w.static_bvh.placed.sources, face - PLACED_SOLID) }
+    source_of(w.tri_sources, face)
+}
+
+/// The name in `sources` whose range `n` falls in. Each names the numbers from the last one's end up to its own.
+/// @derived ShooterGameServer.pdb FHitResult::Component
+priv fn source_of(sources: Vec<(u32, str)>, n: u32) -> str {
     let lo = 0u64
-    let hi = w.tri_sources.len()
+    let hi = sources.len()
     while lo < hi {
         let mid = lo + (hi - lo) / 2u64
-        let (end_t, _) = w.tri_sources[mid]
-        if face < end_t { hi = mid } else { lo = mid + 1u64 }
+        let (end, _) = sources[mid]
+        if n < end { hi = mid } else { lo = mid + 1u64 }
     }
-    if lo < w.tri_sources.len() {
-        let (_, path) = w.tri_sources[lo]
-        return path.clone()
-    }
-    ""
+    if lo == sources.len() { return "" }
+    let (_, path) = sources[lo]
+    path.clone()
 }
 
 /// Sets `ReplicatedBasedMovement.MovementBase` (handle 23) for a grounded dino standing on
