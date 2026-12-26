@@ -704,10 +704,14 @@ describe("dev --server (live server hot-swap)", async () => {
     expect(rb.state).toBe("rolled-back");
     expect(rb.detail).toContain("bind failed");
     expect(parsePanelInstall("built panel missing: x").state).toBe("failed");
-    const dry = panelInstallScript("/g/ark", "/g/arkswarm", true);
+    const dry = panelInstallScript("/p/openark-panel", "/g/ark", "/g/arkswarm", true);
     expect(dry.indexOf("exit 0", dry.indexOf("would install"))).toBeLessThan(dry.indexOf("install -m 755"));
     expect(dry).toContain("systemctl --no-ask-password restart ark-panel"); // ark's polkit rule (deploy/cpu-priority.sh) allows it
     expect(dry).not.toContain('kill -TERM "$old"'); // the SIGTERM-MainPID fallback died with that rule's arrival
+    expect(dry).toContain("$A/bin/openark-panel");
+    expect(dry).toContain("$A/releases/openark-panel.prev");
+    expect(dry).toContain("$A/bin/ark");
+    expect(dry).toContain("$A/bin/arkswarm");
   });
 
 });
