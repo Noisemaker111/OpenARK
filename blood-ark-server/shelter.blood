@@ -14,6 +14,66 @@ const SKY_TRACE_END_CM: f32 = 4100.0f32
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RefreshOpenToSky overlap extent
 const GREENHOUSE_EXTENT_CM: f32 = 2000.0f32
 
+/// @derived ShooterGameServer.pdb AShooterCharacter::AShooterCharacter IndoorCheckInterval
+const INDOORS_CHECK_SECS: f32 = 1.2f32
+/// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerPawnTest.uasset IndoorsHypothermiaInsulation, IndoorsHyperthermiaInsulation
+const INDOORS_COLD: f32 = 100.0f32
+const INDOORS_HEAT: f32 = 50.0f32
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetCharacterAdditionalHypothermiaInsulationValue (0x00b7a7c0) moved this far
+const SHELTER_MOVED_CM: f32 = 900.0f32
+
+/// What the place a survivor stands in insulates against, looked up again only now and then.
+/// @derived ShooterGameServer.pdb AShooterCharacter LastAdditionalHypoThermalInsulation, NextUpdateHypoThermalInsulationTime, UpdateHypoThermalInsulationPosition and their Hyper twins
+@derive(Copy)
+pub struct Shelter {
+    pub indoors: bool
+    pub check_in: f32
+    pub cold: f32
+    pub cold_in: f32
+    pub cold_at: Vec3
+    pub heat: f32
+    pub heat_in: f32
+    pub heat_at: Vec3
+}
+
+pub fn Shelter.new() -> Shelter {
+    Shelter { indoors: false, check_in: 0.0f32, cold: 0.0f32, cold_in: 0.0f32, cold_at: Vec3.zero(), heat: 0.0f32, heat_in: 0.0f32, heat_at: Vec3.zero() }
+}
+
+/// Looks up the insulation of the place survivor `ai` stands in: indoors every 1.2 s, cold and heat
+/// each on their own every 3 to 5 s or 9 m.
+/// @derived ShooterGameServer.pdb AShooterCharacter::Tick CalcIsIndoors, AShooterCharacter::GetCharacterAdditionalHypothermiaInsulationValue (0x00b7a7c0), AShooterCharacter::GetCharacterAdditionalHyperthermiaInsulationValue (0x00b82540)
+pub fn ArkServer.step_shelter(mut srv: ArkServer, ai: u64, dt: f32) {
+    while ai >= srv.shelters.len() { srv.shelters.push(Shelter.new()) }
+    let s = srv.shelters[ai]
+    let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    s.check_in -= dt
+    s.cold_in -= dt
+    s.heat_in -= dt
+    if s.check_in <= 0.0f32 {
+        s.check_in = INDOORS_CHECK_SECS
+        s.indoors = srv.is_indoors_at(at)
+    }
+    let moved = SHELTER_MOVED_CM * SHELTER_MOVED_CM
+    let cold_due = s.cold_in <= 0.0f32 || at.sub(s.cold_at).len_sq() >= moved
+    let heat_due = s.heat_in <= 0.0f32 || at.sub(s.heat_at).len_sq() >= moved
+    if cold_due || heat_due {
+        let (cold, heat) = srv.structure_insulation(at)
+        let seed = srv.tick_count.to_u32().wrapping_mul(2654435761u32) ^ ai.to_u32()
+        if cold_due {
+            s.cold = cold + if s.indoors { INDOORS_COLD } else { 0.0f32 }
+            s.cold_in = 3.0f32 + 2.0f32 * ai_hash_f32(seed)
+            s.cold_at = at
+        }
+        if heat_due {
+            s.heat = heat + if s.indoors { INDOORS_HEAT } else { 0.0f32 }
+            s.heat_in = 3.0f32 + 2.0f32 * ai_hash_f32(seed ^ 0x5A5A_1234u32)
+            s.heat_at = at
+        }
+    }
+    srv.shelters[ai] = s
+}
+
 /// A greenhouse piece carries the `0x80000` stasis octree flag.
 /// @derived ShooterGame/Content PrimalEarth/Structures/Greenhouse_Modular DefaultStasisComponentOctreeFlags
 pub fn is_greenhouse(kind: u16) -> bool {

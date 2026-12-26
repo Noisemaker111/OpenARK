@@ -448,9 +448,6 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
     let autosave_ticks = 9000u64
     let map_dir = ""
     let map_name = ""
-    let max_sublevels = 6u64
-    let max_tiles = 0u64
-    let max_hism = 128u64
     let bp_uasset = ""
     let bp_func = ""
     let bp_aot_cache = ""
@@ -497,15 +494,6 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
             i += 2u64
         } else if a == "--map" && i + 1u64 < args.len() {
             map_name = args[i + 1u64].clone()
-            i += 2u64
-        } else if a == "--max-sublevels" && i + 1u64 < args.len() {
-            max_sublevels = parse_u64_or(args[i + 1u64], 6u64)
-            i += 2u64
-        } else if a == "--max-tiles" && i + 1u64 < args.len() {
-            max_tiles = parse_u64_or(args[i + 1u64], 0u64)
-            i += 2u64
-        } else if a == "--max-hism" && i + 1u64 < args.len() {
-            max_hism = parse_u64_or(args[i + 1u64], 128u64)
             i += 2u64
         } else if a == "--bp-uasset" && i + 1u64 < args.len() {
             bp_uasset = args[i + 1u64].clone()
@@ -615,7 +603,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         let rcon_holders = Vec.new_linear<RconServer>()
         defer rcon_holders.drain_with { move rs => rs.close() }
         provide { ContentOnceFs } {
-        let prepared = srv.load_content_beside_map(map_dir, map_name, max_sublevels, max_tiles, max_hism)
+        let prepared = srv.load_content_beside_map(map_dir, map_name)
         write_line("COOKED-LOAD: recipes=${srv.recipes.recipes.len()} engrams=${srv.engrams.entries.len()} content=${if srv.recipes.is_loaded() { srv.recipes.content_root.clone() } else { "none" }}")
         if !save_dir.is_empty() {
             srv.save_dir = save_dir.clone(); srv.load_admin_lists(save_dir.clone()); write_line("SETTINGS: ${srv.use_saved_settings(save_dir)} applied from $save_dir/Config")
@@ -650,7 +638,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
                     return 1u8
                 }
                 .Ok(ms) => {
-                    write_line("MAP-BOOT ok (${ms.boot_ms} ms): map=${ms.map_name} umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} foliage=${ms.foliage_nodes_indexed} (trees=${ms.foliage_trees_indexed} rocks=${ms.foliage_rocks_indexed} bushes=${ms.foliage_bushes_indexed}) bvh_tris=${ms.bvh_tris} water_vols=${ms.water_volumes_loaded} ocean_z=${fmt_fixed2(ms.ocean_water_z.to_f64())} species_uassets=${srv.species_stats.uassets_loaded} tek_uassets=${srv.tek_cooked.cooked_assets_found}")
+                    write_line("MAP-BOOT ok (${ms.boot_ms} ms): map=${ms.map_name} umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} hf_tiles=${ms.heightfield_tiles_loaded} static_guids=${ms.static_actor_guids_registered} meshes=${ms.meshes_loaded} copies=${ms.mesh_copies} (static=${ms.static_mesh_copies}) foliage=${ms.foliage_nodes_indexed} (trees=${ms.foliage_trees_indexed} rocks=${ms.foliage_rocks_indexed} bushes=${ms.foliage_bushes_indexed}) mesh_tris=${ms.mesh_tris} water_vols=${ms.water_volumes_loaded} species_uassets=${srv.species_stats.uassets_loaded} tek_uassets=${srv.tek_cooked.cooked_assets_found}")
                     srv.enable_world_spawns()
                 }
             }
@@ -833,7 +821,23 @@ priv fn derive_umap_pkg_path(file_path: str) -> str {
     "/Game/Maps/TheIslandSubMaps/$stem"
 }
 
-priv fn cmd_inspect_umap(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+/// Drops a ray and a survivor onto two hundred placed meshes across the map; says how many were met.
+priv fn probe_copies(w: PlacedMeshes) -> (u64, u64) {
+    let rays = 0u64
+    let sweeps = 0u64
+    let step = w.copies.len() / 200u64 + 1u64
+    let i = 0u64
+    while i < w.copies.len() {
+        let above = w.copies[i].place.translation.add(Vec3.new(0.0f32, 0.0f32, 5000.0f32))
+        let down = Vec3.new(0.0f32, 0.0f32, -10_000.0f32)
+        if w.raycast(above, down, 1.0f32).is_some() { rays += 1u64 }
+        if w.sweep_capsule(above, down, 34.0f32, 62.0f32, 1.0f32).is_some() { sweeps += 1u64 }
+        i += step
+    }
+    (rays, sweeps)
+}
+
+priv fn cmd_inspect_umap(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     if args.len() < 2u64 {
         write_line("usage: blood-ark-server inspect-umap <file.umap> [--max-tiles N] [file2.umap ...]")
         return 2u8
@@ -874,7 +878,7 @@ priv fn cmd_inspect_umap(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.
                 write_line("  UE4 v${u.file_version_ue4}/lic${u.file_version_licensee_ue4} hdr=${u.total_header_size} B bulk_off=${u.bulk_data_start_offset} PackageGuid=${u.package_guid.to_ark_hex()}")
                 write_line("  names=${u.name_count} imports=${u.import_count} exports=${u.export_count} static_actors=${u.static_actor_paths.len()} SM=${u.static_mesh_components_found}")
                 write_line("  heightfields: loaded=${u.heightfield_tiles_loaded}/${u.heightfield_tiles_found} samples=${u.heightfield_samples_loaded} terrain_tris=${u.heightfield_quad_tris_loaded}")
-                write_line("  BodySetups: decoded=${u.body_setups_decoded}/${u.body_setups_found} trimeshes=${u.physx_trimeshes_decoded} convex=${u.physx_convex_hulls_decoded} bvh_tris=${u.bvh_triangles_extracted}")
+                write_line("  BodySetups: decoded=${u.body_setups_decoded}/${u.body_setups_found} trimeshes=${u.physx_trimeshes_decoded} convex=${u.physx_convex_hulls_decoded} meshes=${u.meshes.len()} copies=${u.copies.len()}")
                 if u.world_tile is .Some(wt) {
                     write_line("  WorldTileInfo: pos=(${wt.pos_x},${wt.pos_y}) layer=${wt.layer_name} dist=${wt.streaming_distance} z=${wt.z_order}")
                 }
@@ -888,10 +892,10 @@ priv fn cmd_inspect_umap(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.
     }
 
     let tb0 = std.sys.Clock.now()
-    let world = build_collision_world_from_umaps(move loaded)
+    let (world, _) = build_collision_world_from_umaps(move loaded, find_ark_content_roots(""))
     let tb1 = std.sys.Clock.now()
     let bvh_ms = (tb1 - tb0).to_f64() / 1_000_000.0
-    write_line("WORLD CollisionWorld built in ${fmt_fixed2(bvh_ms)} ms: tiles=${world.extra_tiles.len()} bvh_tris=${world.static_bvh.tris.len()} bvh_nodes=${world.static_bvh.nodes.len()} water_vols=${world.water_volumes.len()} has_water_plane=${world.has_water_plane} ocean_z=${fmt_fixed2(world.ocean_water_z.to_f64())} netguids=${guid_cache.len()}")
+    write_line("WORLD CollisionWorld built in ${fmt_fixed2(bvh_ms)} ms: tiles=${world.extra_tiles.len()} mesh_tris=${world.static_bvh.triangles()} copies=${world.static_bvh.copies.len()} water_vols=${world.water_volumes.len()} netguids=${guid_cache.len()}")
     let sb_gz = world.ground_z_at(65_745.0f32, 249_266.0f32, 50_000.0f32, -99_999.0f32)
     let sb_wz = world.water_z_at(65_745.0f32, 249_266.0f32, sb_gz) ?? -99_999.0f32
     write_line("  PROBE SouthBeach (65745,249266) ground_z=${fmt_fixed2(sb_gz.to_f64())} water_z=${fmt_fixed2(sb_wz.to_f64())}")
@@ -909,29 +913,9 @@ priv fn cmd_inspect_umap(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.
         let ch_z = match cap_hit { .Some(h) => fmt_fixed2(h.impact_point.z.to_f64()), .None => "MISS" }
         write_line("  PROBE tile[0] center=(${fmt_fixed2(cx.to_f64())},${fmt_fixed2(cy.to_f64())}) ground_z=${fmt_fixed2(gz.to_f64())} ray_hit_z=$rh_z cap_hit_z=$ch_z")
     }
-    if !world.static_bvh.tris.is_empty() {
-        let n0 = world.static_bvh.nodes[0]
-        let hit_any = for ti in 0..world.static_bvh.tris.len() {
-            let tr = world.static_bvh.tris[ti]
-            let nrm = tr.v1.sub(tr.v0).cross(tr.v2.sub(tr.v0))
-            let nlen = nrm.len()
-            if nlen > 10.0f32 {
-                let un = nrm.scale(1.0f32 / nlen)
-                let mid = Vec3.new(
-                    (tr.v0.x + tr.v1.x + tr.v2.x) / 3.0f32,
-                    (tr.v0.y + tr.v1.y + tr.v2.y) / 3.0f32,
-                    (tr.v0.z + tr.v1.z + tr.v2.z) / 3.0f32,
-                )
-                let start = mid.add(un.scale(200.0f32))
-                let delta = un.scale(-400.0f32)
-                if world.static_bvh.raycast(start, delta, 1.0f32).is_some() {
-                    break true
-                }
-            }
-        } else {
-            false
-        }
-        write_line("  PROBE static_bvh bounds=(${fmt_fixed2(n0.min.x.to_f64())},${fmt_fixed2(n0.min.y.to_f64())},${fmt_fixed2(n0.min.z.to_f64())})..(${fmt_fixed2(n0.max.x.to_f64())},${fmt_fixed2(n0.max.y.to_f64())},${fmt_fixed2(n0.max.z.to_f64())}) bvh_ray_hit=$hit_any")
+    if !world.static_bvh.nodes.is_empty() {
+        let (rays, sweeps) = probe_copies(world.static_bvh)
+        write_line("  PROBE placed meshes ray_hits=$rays capsule_hits=$sweeps")
     }
     0u8
 }
@@ -981,27 +965,15 @@ priv fn verify_all_stock_tables() -> bool {
 
 priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
     if args.len() < 2u64 {
-        write_line("usage: blood-ark-server boot-map <map-dir> [--map <MapName>] [--max-sublevels N] [--max-tiles N] [--max-hism N]")
+        write_line("usage: blood-ark-server boot-map <map-dir> [--map <MapName>]")
         return 2u8
     }
     let map_dir = args[1].clone()
     let map_name = ""
-    let max_sublevels = 6u64
-    let max_tiles = 0u64
-    let max_hism = 128u64
     let i = 2u64
     while i < args.len() {
         if args[i] == "--map" && i + 1u64 < args.len() {
             map_name = args[i + 1u64].clone()
-            i += 2u64
-        } else if args[i] == "--max-sublevels" && i + 1u64 < args.len() {
-            max_sublevels = parse_u64_or(args[i + 1u64], 6u64)
-            i += 2u64
-        } else if args[i] == "--max-tiles" && i + 1u64 < args.len() {
-            max_tiles = parse_u64_or(args[i + 1u64], 0u64)
-            i += 2u64
-        } else if args[i] == "--max-hism" && i + 1u64 < args.len() {
-            max_hism = parse_u64_or(args[i + 1u64], 128u64)
             i += 2u64
         } else {
             i += 1u64
@@ -1011,7 +983,7 @@ priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, 
     let init_map = if map_name.is_empty() { "TheIsland" } else { map_name.clone() }
     let srv = ArkServer.new("OpenARK Blood Island", init_map, 17777u16, move actors)
     let boot_res: Result<MapBootSummary, str> = try {
-        .Ok(srv.boot_from_map_dir_named(map_dir, map_name, max_sublevels, max_tiles, max_hism)?)
+        .Ok(srv.boot_from_map_dir_named(map_dir, map_name)?)
     } catch {
         UmapError { detail } => .Err(detail)
     }
@@ -1029,7 +1001,7 @@ priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, 
             write_line("OK boot-map (${ms.boot_ms} ms): map=${ms.map_name} umaps=${ms.umaps_loaded} PackageGuid=${ms.persistent_package_guid.to_ark_hex()} netguids=${srv.guid_cache.len()} static_actors=${ms.static_actor_guids_registered} tek_uassets=${srv.tek_cooked.cooked_assets_found}")
             write_line("  umaps: ${std.text.join(ms.umap_names, ", ")}")
             write_line("  heightfields: tiles=${ms.heightfield_tiles_loaded} samples=${ms.heightfield_samples_loaded} terrain_tris=${ms.heightfield_quad_tris_loaded}")
-            write_line("  static collision: body_setups=${ms.body_setups_decoded} emb_sm=${ms.embedded_sm_instances} ext_uassets=${ms.external_sm_uassets_resolved} ext_sm=${ms.external_sm_instances} hism=${ms.hism_instances_loaded} bvh_tris=${ms.bvh_tris} bvh_nodes=${ms.bvh_nodes}")
+            write_line("  static collision: body_setups=${ms.body_setups_decoded} meshes=${ms.meshes_loaded} copies=${ms.mesh_copies} (static=${ms.static_mesh_copies}) mesh_tris=${ms.mesh_tris}")
             write_line("  harvestable foliage: total=${ms.foliage_nodes_indexed} (trees=${ms.foliage_trees_indexed}, rocks=${ms.foliage_rocks_indexed}, bushes=${ms.foliage_bushes_indexed})")
             write_line("  world_bounds: (${fmt_fixed2(ms.world_bounds.min.x.to_f64())},${fmt_fixed2(ms.world_bounds.min.y.to_f64())},${fmt_fixed2(ms.world_bounds.min.z.to_f64())})..(${fmt_fixed2(ms.world_bounds.max.x.to_f64())},${fmt_fixed2(ms.world_bounds.max.y.to_f64())},${fmt_fixed2(ms.world_bounds.max.z.to_f64())})")
 
@@ -1047,38 +1019,13 @@ priv fn cmd_boot_map(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Fs, 
                 let gz = srv.collision.ground_z_at(cx, cy, top_z, -99999.0f32)
                 write_line("  PROBE terrain tile[0] center=(${fmt_fixed2(cx.to_f64())},${fmt_fixed2(cy.to_f64())}) ground_z=${fmt_fixed2(gz.to_f64())} ray=${rh.is_some()} capsule=${ch.is_some()}")
             }
-            let bvh_ray_hits = 0u64
-            let bvh_cap_hits = 0u64
-            let stride = if srv.collision.static_bvh.tris.len() > 200u64 { srv.collision.static_bvh.tris.len() / 200u64 } else { 1u64 }
-            let ti = 0u64
-            while ti < srv.collision.static_bvh.tris.len() && bvh_cap_hits < 10u64 {
-                let tr = srv.collision.static_bvh.tris[ti]
-                let nrm = tr.v1.sub(tr.v0).cross(tr.v2.sub(tr.v0))
-                let nlen = nrm.len()
-                if nlen > 50.0f32 {
-                    let un = nrm.scale(1.0f32 / nlen)
-                    let mid = Vec3.new(
-                        (tr.v0.x + tr.v1.x + tr.v2.x) / 3.0f32,
-                        (tr.v0.y + tr.v1.y + tr.v2.y) / 3.0f32,
-                        (tr.v0.z + tr.v1.z + tr.v2.z) / 3.0f32,
-                    )
-                    let start = mid.add(un.scale(250.0f32))
-                    let delta = un.scale(-500.0f32)
-                    if srv.collision.static_bvh.raycast(start, delta, 1.0f32).is_some() {
-                        bvh_ray_hits += 1u64
-                    }
-                    if srv.collision.static_bvh.sweep_capsule(start, delta, 34.0f32, 62.0f32, 1.0f32).is_some() {
-                        bvh_cap_hits += 1u64
-                    }
-                }
-                ti += stride
-            }
+            let (bvh_ray_hits, bvh_cap_hits) = probe_copies(srv.collision.static_bvh)
             // Step 10 zero-alloc ticks over the real Island CollisionWorld!
             let tt0 = std.sys.Clock.now()
             step_world_fixed_ticks_with_collision(mut srv.actors, srv.collision, FIXED_DT_30HZ, 10u64)
             let tt1 = std.sys.Clock.now()
             let tick_ms = ((tt1 - tt0).to_f64() / 10.0) / 1_000_000.0
-            write_line("  PROBE static_bvh ray_hits=$bvh_ray_hits capsule_hits=$bvh_cap_hits | 64-actor tick=${fmt_fixed4(tick_ms)} ms/tick")
+            write_line("  PROBE placed meshes ray_hits=$bvh_ray_hits capsule_hits=$bvh_cap_hits | 64-actor tick=${fmt_fixed4(tick_ms)} ms/tick")
             if terrain_hit_ok || bvh_cap_hits > 0u64 { 0u8 } else { 1u8 }
         }
     }
@@ -1201,7 +1148,7 @@ priv fn cmd_e2e_survival(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.
             let avg_ms = r.avg_tick_ns.to_f64() / 1_000_000.0
             let max_ms = r.max_tick_ns.to_f64() / 1_000_000.0
             let status = if ok { "OK" } else { "FAIL" }
-            write_line("$status e2e-survival (actors=${r.actor_count}, map_booted=${r.map_dir_booted}, umaps=${r.umaps_loaded}, bvh_tris=${r.bvh_tris}, species_uassets=${r.species_uassets_loaded}, bp_pkgs=${r.bp_packages_loaded})")
+            write_line("$status e2e-survival (actors=${r.actor_count}, map_booted=${r.map_dir_booted}, umaps=${r.umaps_loaded}, mesh_tris=${r.mesh_tris}, species_uassets=${r.species_uassets_loaded}, bp_pkgs=${r.bp_packages_loaded})")
             write_line("  combat+tame: harvest=${r.harvest_anim_received} craft_club=${r.crafted_club_received} slot=${r.club_slotted_ok} equip=${r.club_equipped_ok} ko_rep=${r.dino_ko_replicated_ok} tamed=${r.dino_tamed_ok} follow=${r.dino_tamed_follow_ok} status_delta=${r.status_delta_replicated_ok}")
             write_line("  save+restart: bytes=${r.save_bytes_written} untouched_ok=${r.save_untouched_preserved_ok} player_ok=${r.restart_player_restored_ok} dino_ok=${r.restart_dino_restored_ok} inv_ok=${r.restart_inventory_restored_ok}")
             write_line("  30Hz AI+status+collision MSPT: min=${fmt_fixed4(min_ms)} ms avg=${fmt_fixed4(avg_ms)} ms max=${fmt_fixed4(max_ms)} ms")
@@ -1215,8 +1162,6 @@ priv fn cmd_bench_island(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.
     let clients_n = 20u64
     let dinos_n = 500u64
     let ticks = 120u64
-    let max_sublevels = 6u64
-    let max_hism = 128u64
     let i = 1u64
     while i < args.len() {
         let a = args[i]
@@ -1232,18 +1177,12 @@ priv fn cmd_bench_island(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.
         } else if a == "--ticks" && i + 1u64 < args.len() {
             ticks = parse_u64_or(args[i + 1u64], 120u64)
             i += 2u64
-        } else if a == "--max-sublevels" && i + 1u64 < args.len() {
-            max_sublevels = parse_u64_or(args[i + 1u64], 6u64)
-            i += 2u64
-        } else if a == "--max-hism" && i + 1u64 < args.len() {
-            max_hism = parse_u64_or(args[i + 1u64], 128u64)
-            i += 2u64
         } else {
             i += 1u64
         }
     }
     let res: Result<IslandBenchReport, str> = try {
-        .Ok(run_island_stress_bench(map_dir, clients_n, dinos_n, ticks, max_sublevels, max_hism)?)
+        .Ok(run_island_stress_bench(map_dir, clients_n, dinos_n, ticks)?)
     } catch {
         std.sys.IoError { .. } => .Err("UDP/FS I/O error")
     }
@@ -1273,7 +1212,7 @@ priv fn cmd_bench_island(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.
                 && (map_dir.is_empty() || r.map_dir_booted)
             let status = if ok { "OK" } else { "FAIL" }
             write_line("$status bench-island (clients=${r.clients_joined}/${r.clients_requested}, dinos=${r.dinos_active}, ticks=${r.ticks_executed}, map_booted=${r.map_dir_booted})")
-            write_line("  cold_boot: ${r.boot_ms} ms | umaps=${r.umaps_loaded} hf_tiles=${r.hf_tiles_loaded} bvh_tris=${r.bvh_tris}")
+            write_line("  cold_boot: ${r.boot_ms} ms | umaps=${r.umaps_loaded} hf_tiles=${r.hf_tiles_loaded} mesh_tris=${r.mesh_tris}")
             write_line("  foliage:   indexed=${r.foliage_nodes_indexed} (trees=${r.foliage_trees_indexed} rocks=${r.foliage_rocks_indexed} bushes=${r.foliage_bushes_indexed}) depleted=${r.foliage_depletions} rep_deltas=${r.foliage_deltas_replicated}")
             write_line("  mspt:      min=${fmt_fixed4(min_ms)} ms avg=${fmt_fixed4(avg_ms)} ms p99=${fmt_fixed4(p99_ms)} ms max=${fmt_fixed4(max_ms)} ms (${fmt_fixed2(headroom)}x faster than 33.33 ms budget)")
             write_line("  net+sim:   pkts=$total_pkts (tx=${r.udp_packets_tx} rx=${r.udp_packets_rx}, ${fmt_fixed2(pkts_per_s)} pkt/s, ${fmt_fixed2(mib_per_s)} MiB/s) moves=${r.server_moves_handled} harvests=${r.harvests_handled} builds=${r.structures_placed} hits=${r.weapon_hits} a2s=${r.a2s_info_ok}")

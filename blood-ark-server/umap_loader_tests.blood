@@ -11,7 +11,7 @@ test "grounded dino sweep blocks on cooked cliff rock BodySetup" {
         let rock = decode_external_uasset_body_setup(disk)
         assert !rock.tris.is_empty()
         let col = CollisionWorld.empty()
-        col.static_bvh = TriMeshBvh.build(rock.tris.clone(), 4u64, false)
+        col.static_bvh = PlacedMeshes.of(TriMeshBvh.build(rock.tris.clone(), 4u64, false))
         let shapes = load_character_collision_shapes(roots)
         for species in [SPECIES_DODO, SPECIES_REX] {
             let shape = character_collision_shape(shapes, species)
@@ -171,10 +171,10 @@ test "zero-alloc multi-tile CollisionWorld queries work across scaled LandscapeT
         terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
         terrain_origin: Vec3.zero(),
         extra_tiles: move tiles,
-        static_bvh: TriMeshBvh.build(Vec.new<WorldTri>(), 4u64, false),
+        static_bvh: PlacedMeshes.none(),
         has_water_plane: true,
         ocean_water_z: 150.0f32,
-        water_volumes: Vec.new<WaterVolume>(), tri_sources: Vec.new<(u32, str)>(),
+        water_volumes: Vec.new<WaterVolume>(),
     }
     let (gz, rh_ok, ch_ok) = zero_alloc_multitile_probe(world)
     assert gz > 199.0f32 && gz < 201.0f32

@@ -744,18 +744,14 @@ pub struct LoadedUmap {
     pub body_setups_decoded: u64
     pub physx_trimeshes_decoded: u64
     pub physx_convex_hulls_decoded: u64
-    pub bvh_triangles_extracted: u64
     pub static_mesh_components_found: u64
-    pub embedded_sm_instances: u64
-    pub external_sm_instances: u64
-    pub hism_instances_loaded: u64
+    pub static_mesh_copies: u64
     pub foliage_instances: Vec<RawFoliageInstance>
     pub heightfield_tiles: Vec<LandscapeTile>
-    pub extracted_tris: Vec<WorldTri>
-    pub tri_sources: Vec<(u32, str)>
+    pub meshes: Vec<UmapMesh>
+    pub copies: Vec<MeshCopy>
+    pub sources: Vec<str>
     pub water_volumes: Vec<WaterVolume>
-    pub has_water_plane: bool
-    pub ocean_water_z: f32
 }
 
 priv fn path_basename(p: str) -> str {
@@ -1168,32 +1164,18 @@ pub fn resolve_ark_map_roots_for_map(map_dir: str, map_name: str) -> ArkMapRoots
     out.with_mod_folders()
 }
 
-/// Cached local-space collision triangles decoded from one unique `UStaticMesh` (`UBodySetup`).
+/// The collision of one mesh a level places: its own, or `package`'s, read once for all levels.
+pub struct UmapMesh {
+    pub package: str
+    pub body: TriMeshBvh
+}
+
+/// Local-space collision triangles decoded from one `UStaticMesh` (`UBodySetup`).
 pub struct CachedMeshBody {
     pub tris: Vec<WorldTri>
     pub trimeshes: u64
     pub convex_hulls: u64
     pub resolved_from_disk: bool
-}
-
-/// Cross-sublevel cache of decoded `UStaticMesh` `UBodySetup` collision hulls so rocks, cliffs,
-/// ruins, and props referenced across multiple sublevels are parsed from disk only once.
-pub struct MeshCollisionCache {
-    pub entries: Map<str, CachedMeshBody>
-    pub external_files_resolved: u64
-    pub external_files_missing: u64
-    pub external_trimeshes_decoded: u64
-    pub external_convex_hulls_decoded: u64
-}
-
-pub fn MeshCollisionCache.new() -> MeshCollisionCache {
-    MeshCollisionCache {
-        entries: Map.new<str, CachedMeshBody>(),
-        external_files_resolved: 0u64,
-        external_files_missing: 0u64,
-        external_trimeshes_decoded: 0u64,
-        external_convex_hulls_decoded: 0u64,
-    }
 }
 
 /// Walks an import entry's `outer` chain up to its root `Package` path (e.g. `"/Game/PrimalEarth/..."`).
@@ -1299,71 +1281,6 @@ fn decode_external_uasset_body_setup(uasset_path: str) -> CachedMeshBody needs {
     }
 }
 
-priv fn MeshCollisionCache.get_or_load_external(
-    mut cache: MeshCollisionCache,
-    roots: ArkMapRoots,
-    ue_pkg_path: str,
-) -> bool needs { std.sys.Fs } {
-    let key = ascii_lower_str(ue_pkg_path)
-    if key.is_empty() {
-        return false
-    }
-    if cache.entries.contains(key) {
-        return true
-    }
-    let disk_opt = resolve_game_uasset_path(roots, ue_pkg_path)
-    match disk_opt {
-        .Some(disk_path) => {
-            let body = decode_external_uasset_body_setup(disk_path)
-            if body.resolved_from_disk {
-                cache.external_files_resolved += 1u64
-                cache.external_trimeshes_decoded += body.trimeshes
-                cache.external_convex_hulls_decoded += body.convex_hulls
-            } else {
-                cache.external_files_missing += 1u64
-            }
-            cache.entries.insert(move key, move body)
-            true
-        }
-        .None => {
-            cache.external_files_missing += 1u64
-            cache.entries.insert(move key, CachedMeshBody {
-                tris: Vec.new<WorldTri>(),
-                trimeshes: 0u64,
-                convex_hulls: 0u64,
-                resolved_from_disk: false,
-            })
-            false
-        }
-    }
-}
-
-fn append_transformed_tris(local_tris: Vec<WorldTri>, xform: PhysTransform, mut out: Vec<WorldTri>) -> u64 {
-    if !std.f32.is_finite(xform.translation.x) || !std.f32.is_finite(xform.translation.y) || !std.f32.is_finite(xform.translation.z) {
-        return 0u64
-    }
-    let s_abs = f32_abs(xform.scale.x) + f32_abs(xform.scale.y) + f32_abs(xform.scale.z)
-    if s_abs < 1.0e-5f32 || s_abs > 1.0e6f32 {
-        return 0u64
-    }
-    for i in 0..local_tris.len() {
-        let lt = local_tris[i]
-        let w0 = xform.apply_point(lt.v0)
-        let w1 = xform.apply_point(lt.v1)
-        let w2 = xform.apply_point(lt.v2)
-        let fnrm = w1.sub(w0).cross(w2.sub(w0)).normalize_or(Vec3.unit_z())
-        out.push(WorldTri {
-            v0: w0,
-            v1: w1,
-            v2: w2,
-            face_normal: fnrm,
-            face_index: lt.face_index,
-            material_index: lt.material_index,
-        })
-    }
-    local_tris.len()
-}
-
 /// @derived ShooterGameServer.pdb APhysicsVolume::PostInitializeComponents (0x026c5710)
 priv fn is_non_solid_volume_class(cls_lo: str) -> bool {
     cls_lo.contains("postprocess")
@@ -1419,49 +1336,28 @@ priv fn resolve_body_setup_owner_actor(hdr: UmapHeader, body_exp: UmapExport) ->
     (best_idx, move best_cls, move best_name)
 }
 
-/// Checks `BodyInstance` properties to skip `NoCollision` / overlap-only components.
+/// Whether a placed mesh blocks walkers. ARK's mesh components and mesh actors start with no collision, so
+/// one that says nothing has none; no Blueprint TheIsland places turns it on in its template.
+/// @derived ShooterGameServer.pdb UStaticMeshComponent::UStaticMeshComponent (0x026ebe80), AStaticMeshActor::AStaticMeshActor (0x026eb730) SetCollisionProfileName(NoCollision)
 priv fn is_component_blocking_collision(hdr: UmapHeader, props: Vec<RawTagProp>, data: [u8]) -> bool {
-    let .Some(bi_idx) = find_raw_prop(props, "bodyinstance") else {
-        return true
+    let .Some(at) = find_raw_prop(props, "bodyinstance") else { return false }
+    let body = props[at]
+    let (own, _) = read_tagged_props(hdr, data, body.val_start, body.val_start + body.val_len) catch { UmapError { .. } => return false }
+    let enabled = raw_name(hdr, own, data, "collisionenabled")
+    let profile = raw_name(hdr, own, data, "collisionprofilename")
+    for passes in ["nocollision", "overlapall", "overlapalldynamic", "trigger", "ui", "blockonlyflyers"] {
+        if profile == passes { return false }
     }
-    let bp = props[bi_idx]
-    let bi_props_opt: Option<Vec<RawTagProp>> = try {
-        let (sp, _) = read_tagged_props(hdr, data, bp.val_start, bp.val_start + bp.val_len)?
-        .Some(move sp)
-    } catch {
-        UmapError { .. } => .None
-    }
-    let .Some(bi_props) = bi_props_opt else { return true }
-    if find_raw_prop(bi_props, "collisionenabled") is .Some(ci) {
-        let cp = bi_props[ci]
-        if cp.val_len == 1u64 && data[cp.val_start] == 0u8 {
-            return false
-        }
-        if cp.val_len == 8u64 {
-            let nr = PkgNameRef {
-                index: std.bytes.load_i32_le(data, cp.val_start),
-                instance: std.bytes.load_i32_le(data, cp.val_start + 4u64),
-            }
-            let en = ascii_lower_str(hdr.resolve_name(nr))
-            if en == "nocollision" || en.ends_with("nocollision") {
-                return false
-            }
-        }
-    }
-    if find_raw_prop(bi_props, "collisionprofilename") is .Some(pi) {
-        let pp = bi_props[pi]
-        if pp.val_len == 8u64 {
-            let nr = PkgNameRef {
-                index: std.bytes.load_i32_le(data, pp.val_start),
-                instance: std.bytes.load_i32_le(data, pp.val_start + 4u64),
-            }
-            let pn = ascii_lower_str(hdr.resolve_name(nr))
-            if pn == "nocollision" || pn == "overlapall" || pn == "overlapalldynamic" || pn == "trigger" || pn == "ui" || pn.starts_with("nocollision") {
-                return false
-            }
-        }
-    }
-    true
+    !enabled.is_empty() && !enabled.ends_with("nocollision")
+}
+
+/// A name property's value in lower case, or "".
+/// @derived UE4.5 cooked FNameProperty / TEnumAsByte tag
+priv fn raw_name(hdr: UmapHeader, props: Vec<RawTagProp>, data: [u8], name: str) -> str {
+    let .Some(at) = find_raw_prop(props, name) else { return "" }
+    let p = props[at]
+    if p.val_len != 8u64 { return "" }
+    ascii_lower_str(hdr.resolve_name(PkgNameRef { index: std.bytes.load_i32_le(data, p.val_start), instance: std.bytes.load_i32_le(data, p.val_start + 4u64) }))
 }
 
 priv fn read_export_transform(
@@ -1791,22 +1687,6 @@ pub fn load_umap_file(
     max_hf_tiles: u64,
     mut guid_cache: NetGuidCache,
 ) -> LoadedUmap needs { std.sys.Fs } fails { UmapError } {
-    let empty_roots = ArkMapRoots.empty()
-    let mesh_cache = MeshCollisionCache.new()
-    load_umap_file_with_assets(path, package_path, max_hf_tiles, empty_roots, 0u64, mut mesh_cache, mut guid_cache)?
-}
-
-/// Full cooked `.umap` loader with external `UStaticMesh` `.uasset` `UBodySetup` resolution via
-/// `roots` and shared `mesh_cache` across sublevels.
-pub fn load_umap_file_with_assets(
-    path: str,
-    package_path: str,
-    max_hf_tiles: u64,
-    roots: ArkMapRoots,
-    max_hism_per_comp: u64,
-    mut mesh_cache: MeshCollisionCache,
-    mut guid_cache: NetGuidCache,
-) -> LoadedUmap needs { std.sys.Fs } fails { UmapError } {
     let st = std.sys.Fs.lstat(path) catch {
         std.sys.IoError { .. } => fail uerr("cannot stat $path")
     }
@@ -1882,18 +1762,12 @@ pub fn load_umap_file_with_assets(
     let tm_decoded = 0u64
     let cv_decoded = 0u64
     let sm_found = 0u64
-    let emb_sm_inst = 0u64
-    let ext_sm_inst = 0u64
-    let hism_inst = 0u64
+    let sm_copies = 0u64
     let foliage_instances = Vec.new<RawFoliageInstance>()
-    let tiles = Vec.new<LandscapeTile>(); let tris = Vec.new<WorldTri>(); let tri_sources = Vec.new<(u32, str)>()
+    let tiles = Vec.new<LandscapeTile>(); let meshes = Vec.new<UmapMesh>(); let copies = Vec.new<MeshCopy>(); let sources = Vec.new<str>()
     let water_volumes = Vec.new<WaterVolume>()
-    let has_water_plane = false
-    let ocean_water_z = -14_350.0f32
-    let embedded_mesh_cache = Map.new<i32, CachedMeshBody>()
+    let mesh_of = Map.new<i32, u32>()
     let handled_body_setups = Set.new<u64>()
-
-    let has_external_roots = !roots.content_root.is_empty() || !roots.seekfree_root.is_empty()
 
     // Pass 3a: StaticMeshComponent + InstancedStaticMeshComponent / HISM + Harvestable Foliage + Ocean WaterPlane
     for ei in 0..hdr.exports.len() {
@@ -1923,12 +1797,7 @@ pub fn load_umap_file_with_assets(
         let comp_name_lo = ascii_lower_str(hdr.resolve_name(exp.object_name))
         let (_, owner_cls_lo, owner_name_lo) = resolve_body_setup_owner_actor(hdr, exp)
         if is_sm && (is_water_plane_label(owner_name_lo) || is_water_plane_label(owner_cls_lo) || is_water_plane_label(comp_name_lo)) {
-            let wxf = resolve_component_world_transform(hdr, fd, file_len, exp, span.props, edata.view_of())
-            if std.f32.is_finite(wxf.translation.z) {
-                has_water_plane = true
-                ocean_water_z = wxf.translation.z
-            }
-            // The sea's surface is a height, not a floor: the stock client wades and swims through it.
+            // The sea's surface is only drawn; its physics volumes are what is wet.
             continue
         }
         if is_sm && !blocking {
@@ -1940,15 +1809,14 @@ pub fn load_umap_file_with_assets(
         }
         let comp_xf = resolve_component_world_transform(hdr, fd, file_len, exp, span.props, edata.view_of())
 
-        // Extract ALL real harvestable foliage/HISM instances (trees, rocks, bushes, driftwood)
-        // regardless of BVH triangle cap or bush NoCollision flags!
         let own_from = foliage_instances.len()
         let hism_span: Option<(u64, u64)> = if is_hism {
             find_per_instance_sm_data(edata.view_of(), span.native_start)
         } else {
             .None
         }
-        if is_hism && hism_span is .Some((arr_off, cnt)) {
+        let harvested = (prop_i32(span.props, edata.view_of(), "attachedcomponentclass") ?? 0i32) != 0i32
+        if harvested && hism_span is .Some((arr_off, cnt)) {
             let mesh_label = if sm_idx < 0i32 {
                 let imp_i = (-sm_idx - 1i32).to_u64()
                 let pkg = hdr.import_root_package(sm_idx)
@@ -1959,14 +1827,9 @@ pub fn load_umap_file_with_assets(
                 if exp_i < hdr.exports.len() { hdr.resolve_name(hdr.exports[exp_i].object_name) } else { "" }
             }
             let comp_name = hdr.resolve_name(exp.object_name)
-            let is_foliage_actor = if exp.outer_index > 0i32 && (exp.outer_index - 1i32).to_u64() < hdr.exports.len() {
-                let ocls = ascii_lower_str(hdr.class_of_export(hdr.exports[(exp.outer_index - 1i32).to_u64()]))
-                ocls.contains("foliage")
-            } else {
-                cls_lo.contains("foliage")
-            }
-            let fkind = classify_foliage_mesh_kind(mesh_label, comp_name, FoliageMeshFlags { is_foliage_actor, blocking })
-            if fkind != FOLIAGE_NONE {
+            let named = classify_foliage_mesh_kind(mesh_label, comp_name, FoliageMeshFlags { is_foliage_actor: true, blocking })
+            let fkind = if named != FOLIAGE_NONE { named } else if blocking { FOLIAGE_TREE } else { FOLIAGE_BUSH }
+            {
                 let full_comp_path = hdr.export_static_path(package_path, ei)
                 let comp_guid = guid_cache.register_static_path(full_comp_path, hdr.summary.package_guid)
                 let blk_u8 = if blocking { 1u8 } else { 0u8 }
@@ -1990,73 +1853,39 @@ pub fn load_umap_file_with_assets(
                 }
             }
         }
-        if !blocking || (is_hism && max_hism_per_comp == 0u64) { continue }
-        let tri_before = tris.len()
-
-        if sm_idx > 0i32 {
-            // Embedded UStaticMesh inside this .umap
-            if !embedded_mesh_cache.contains(sm_idx) {
-                let local_tris = Vec.new<WorldTri>()
-                let tm_c = 0u64
-                let cv_c = 0u64
-                let bs_ei_opt = body_setup_by_outer.lookup(sm_idx)
-                if bs_ei_opt is .Some(bs_ei) {
+        if !blocking { continue }
+        if !mesh_of.contains(sm_idx) {
+            let mesh = if sm_idx < 0i32 {
+                UmapMesh { package: hdr.import_root_package(sm_idx), body: TriMeshBvh.build(Vec.new<WorldTri>(), 4u64, false) }
+            } else {
+                let own = Vec.new<WorldTri>()
+                if body_setup_by_outer.lookup(sm_idx) is .Some(bs_ei) {
                     let _ = handled_body_setups.insert(bs_ei)
                     let bexp = hdr.exports[bs_ei]
                     if bexp.serial_offset >= 0i64 && bexp.serial_size > 0i64 && (bexp.serial_offset + bexp.serial_size).to_u64() <= file_len {
                         let bdata = std.sys.Fs.read_exact_at(fd, bexp.serial_offset.to_u64(), bexp.serial_size.to_u64()) catch {
-                            std.sys.IoError { .. } => Vec.new<u8>()
+                            std.sys.IoError { .. } => fail uerr("failed to read the mesh body at export $bs_ei of $path")
                         }
-                        if !bdata.is_empty() {
-                            let (ok_bs, tc, cc, _) = decode_body_setup_export_fd(hdr, bexp, bdata.view_of(), PhysTransform.identity(), fd, file_len, mut local_tris)
-                            if ok_bs { bs_decoded += 1u64 }
-                            tm_c = tc
-                            cv_c = cc
-                            tm_decoded += tc
-                            cv_decoded += cc
-                        }
+                        let (ok_bs, tc, cc, _) = decode_body_setup_export_fd(hdr, bexp, bdata.view_of(), PhysTransform.identity(), fd, file_len, mut own)
+                        if ok_bs { bs_decoded += 1u64 }
+                        tm_decoded += tc
+                        cv_decoded += cc
                     }
                 }
-                embedded_mesh_cache.insert(sm_idx, CachedMeshBody {
-                    tris: move local_tris,
-                    trimeshes: tm_c,
-                    convex_hulls: cv_c,
-                    resolved_from_disk: false,
-                })
+                UmapMesh { package: "", body: TriMeshBvh.build(move own, 4u64, false) }
             }
-            if embedded_mesh_cache.get_view(sm_idx) is .Some(cached) {
-                if !cached.tris.is_empty() {
-                    if is_sm {
-                        if append_transformed_tris(cached.tris, comp_xf, mut tris) > 0u64 {
-                            emb_sm_inst += 1u64
-                        }
-                    } else if hism_span is .Some((arr_off, cnt)) {
-                        let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
-                        hism_inst += place_instances(cached.tris, edata.view_of(), arr_off, take_n, comp_xf, mut tris, mut foliage_instances, own_from)
-                    }
-                }
-            }
-        } else if has_external_roots {
-            // External UStaticMesh imported from another cooked .uasset (/Game/...)
-            let ue_pkg = hdr.import_root_package(sm_idx)
-            if !ue_pkg.is_empty() {
-                let _ = mesh_cache.get_or_load_external(roots, ue_pkg)
-                let key = ascii_lower_str(ue_pkg)
-                if mesh_cache.entries.get_view(key) is .Some(cached) {
-                    if !cached.tris.is_empty() {
-                        if is_sm {
-                            if append_transformed_tris(cached.tris, comp_xf, mut tris) > 0u64 {
-                                ext_sm_inst += 1u64
-                            }
-                        } else if hism_span is .Some((arr_off, cnt)) {
-                            let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
-                            hism_inst += place_instances(cached.tris, edata.view_of(), arr_off, take_n, comp_xf, mut tris, mut foliage_instances, own_from)
-                        }
-                    }
-                }
-            }
+            mesh_of.insert(sm_idx, meshes.len().to_u32())
+            meshes.push(move mesh)
         }
-        if tris.len() > tri_before { tri_sources.push((tris.len().to_u32(), hdr.export_static_path(package_path, ei))) }
+        let mesh = mesh_of.lookup(sm_idx) ?? 0u32
+        let source = sources.len().to_u32()
+        sources.push(hdr.export_static_path(package_path, ei))
+        if is_sm {
+            copies.push(MeshCopy { place: comp_xf, mesh, source, hidden: false })
+            sm_copies += 1u64
+        } else if hism_span is .Some((arr_off, cnt)) {
+            place_instances(mesh, source, edata.view_of(), arr_off, cnt, comp_xf, mut copies, mut foliage_instances, own_from)
+        }
     }
 
     // Pass 3b: LandscapeHeightfieldCollisionComponent + remaining direct BodySetups
@@ -2078,6 +1907,7 @@ pub fn load_umap_file_with_assets(
                     if tile.hf.rows >= 2u32 && tile.hf.columns >= 2u32 {
                         hf_tris += (tile.hf.rows - 1u32).to_u64() * (tile.hf.columns - 1u32).to_u64() * 2u64
                     }
+                    tile.component_name = hdr.export_static_path(package_path, ei)
                     tiles.push(move tile)
                 }
             }
@@ -2118,10 +1948,13 @@ pub fn load_umap_file_with_assets(
                     if physics_volume(vol_tris, read_volume_facts(hdr, fd, file_len, actor_idx, named_wet)) is .Some(v) { water_volumes.push(v) }
                     continue
                 }
-                let tri_before = tris.len()
-                let (ok_bs, tm_c, cv_c, _) = decode_body_setup_export_fd(hdr, exp, edata.view_of(), owner_xf, fd, file_len, mut tris)
+                let solid = Vec.new<WorldTri>()
+                let (ok_bs, tm_c, cv_c, _) = decode_body_setup_export_fd(hdr, exp, edata.view_of(), owner_xf, fd, file_len, mut solid)
                 if ok_bs { bs_decoded += 1u64 }; tm_decoded += tm_c; cv_decoded += cv_c
-                if tris.len() > tri_before && exp.outer_index > 0i32 { tri_sources.push((tris.len().to_u32(), hdr.export_static_path(package_path, (exp.outer_index - 1i32).to_u64()))) }
+                if solid.is_empty() { continue }
+                copies.push(MeshCopy { place: PhysTransform.identity(), mesh: meshes.len().to_u32(), source: sources.len().to_u32(), hidden: false })
+                sources.push(if exp.outer_index > 0i32 { hdr.export_static_path(package_path, (exp.outer_index - 1i32).to_u64()) } else { "" })
+                meshes.push(UmapMesh { package: "", body: TriMeshBvh.build(move solid, 4u64, false) })
             }
         }
     }
@@ -2148,17 +1981,12 @@ pub fn load_umap_file_with_assets(
         body_setups_decoded: bs_decoded,
         physx_trimeshes_decoded: tm_decoded,
         physx_convex_hulls_decoded: cv_decoded,
-        bvh_triangles_extracted: tris.len(),
         static_mesh_components_found: sm_found,
-        embedded_sm_instances: emb_sm_inst,
-        external_sm_instances: ext_sm_inst,
-        hism_instances_loaded: hism_inst,
+        static_mesh_copies: sm_copies,
         foliage_instances: move foliage_instances,
         heightfield_tiles: move tiles,
-        extracted_tris: move tris, tri_sources: move tri_sources,
+        meshes: move meshes, copies: move copies, sources: move sources,
         water_volumes: move water_volumes,
-        has_water_plane,
-        ocean_water_z,
     }
 }
 
@@ -2179,19 +2007,15 @@ pub struct MapBootSummary {
     pub heightfield_samples_loaded: u64
     pub heightfield_quad_tris_loaded: u64
     pub body_setups_decoded: u64
-    pub embedded_sm_instances: u64
-    pub external_sm_uassets_resolved: u64
-    pub external_sm_instances: u64
-    pub hism_instances_loaded: u64
+    pub meshes_loaded: u64
+    pub mesh_copies: u64
+    pub static_mesh_copies: u64
     pub foliage_nodes_indexed: u64
     pub foliage_trees_indexed: u64
     pub foliage_rocks_indexed: u64
     pub foliage_bushes_indexed: u64
-    pub bvh_tris: u64
-    pub bvh_nodes: u64
+    pub mesh_tris: u64
     pub water_volumes_loaded: u64
-    pub has_water_plane: bool
-    pub ocean_water_z: f32
     pub world_bounds: Aabb
     pub boot_ms: u64
 }
@@ -2217,31 +2041,10 @@ priv fn is_landscape_umap_name(lower_name: str) -> bool {
     lower_name.contains("landscape") && !lower_name.contains("light") && !lower_name.contains("vfx")
 }
 
-priv fn umap_priority_rank_for_map(
-    lower_name: str,
-    main_stems: Vec<str>,
-    primary_landscape_lo: str,
-) -> u64 {
-    if is_main_umap_name(lower_name, main_stems) { return 0u64 }
-    if !primary_landscape_lo.is_empty() && lower_name == primary_landscape_lo { return 1u64 }
-    if lower_name == "theisland_ruins.umap" || lower_name == "persistentgameplaysublevel.umap" || lower_name == "persistentenvironmentlevel.umap" {
-        return 2u64
-    }
-    if lower_name == "d4_near_wip.umap" { return 3u64 }
-    if lower_name == "e3_near_wip.umap" { return 4u64 }
-    if lower_name == "e4_near_wip.umap" { return 5u64 }
-    if lower_name == "a1_near.umap" { return 6u64 }
-    if lower_name == "b1_far.umap" { return 7u64 }
-    if is_landscape_umap_name(lower_name) { return 12u64 }
-    if lower_name.contains("masteribl") || lower_name.contains("lights") || lower_name.contains("audio") || lower_name.contains("vfx") || lower_name.contains("sky") {
-        return 90u64
-    }
-    if lower_name.contains("_near") || lower_name.contains("_n1") || lower_name.contains("_n2") { return 20u64 }
-    if lower_name.contains("_far") || lower_name.contains("_f1") || lower_name.contains("_f2") { return 40u64 }
-    60u64
-}
-
-fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> Vec<(str, str)> needs { std.sys.Fs } {
+/// Every level file in the world's folder, the persistent level first: the maps are World Composition
+/// worlds, whose tiles are the packages found beside them, and a dedicated server keeps them all.
+/// @derived ShooterGameServer.pdb UWorldComposition::Rescan (0x0275bf00), UWorldComposition::PopulateStreamingLevels (0x0275e400)
+fn discover_map_umaps(roots: ArkMapRoots) -> Vec<(str, str)> needs { std.sys.Fs } {
     let desc = resolve_ark_map_descriptor(roots.map_name)
     let by_lower = Map.new<str, str>()
     let size_by_lower = Map.new<str, u64>()
@@ -2280,47 +2083,15 @@ fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> Vec<(s
         }
     }
 
-    // Identify the primary (largest) landscape sublevel .umap for this map!
-    let primary_landscape_lo = ""
-    let best_land_len = 0u64
-    for i in 0..lower_names.len() {
-        let lo = lower_names[i]
-        if is_landscape_umap_name(lo) {
-            let sz = size_by_lower.lookup(lo) ?? 0u64
-            if primary_landscape_lo.is_empty() || sz > best_land_len {
-                best_land_len = sz
-                primary_landscape_lo = lo.clone()
-            }
-        }
-    }
-
     lower_names.sort_by { a, b =>
-        let ra = umap_priority_rank_for_map(a, desc.main_umap_stems, primary_landscape_lo)
-        let rb = umap_priority_rank_for_map(b, desc.main_umap_stems, primary_landscape_lo)
-        if ra < rb {
-            .Less
-        } else if ra > rb {
-            .Greater
-        } else if a < b {
-            .Less
-        } else if a > b {
-            .Greater
-        } else {
-            .Equal
-        }
+        let ma = is_main_umap_name(a, desc.main_umap_stems)
+        let mb = is_main_umap_name(b, desc.main_umap_stems)
+        if ma != mb { if ma { .Less } else { .Greater } } else if a < b { .Less } else if a > b { .Greater } else { .Equal }
     }
 
     let selected = Vec.new<(str, str)>()
-    let adj_count = 0u64
     for i in 0..lower_names.len() {
         let lo = lower_names[i]
-        let is_core = is_main_umap_name(lo, desc.main_umap_stems) || (!primary_landscape_lo.is_empty() && lo == primary_landscape_lo) || lo.starts_with("bossarena_")
-        if !is_core {
-            if max_adjacent_sublevels > 0u64 && adj_count >= max_adjacent_sublevels {
-                continue
-            }
-            adj_count += 1u64
-        }
         if by_lower.lookup(lo) is .Some(full_path) {
             let dot = lo.find(".") catch { std.NotFound { .. } => lo.len() }
             let stem = lo[0u64..dot].clone()
@@ -2331,193 +2102,146 @@ fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> Vec<(s
     selected
 }
 
-/// Boots `CollisionWorld`, real cooked `PackageGuid`s, static actor `NetGUID`s, terrain
-/// `PxHeightField` tiles, and external/embedded `StaticMeshComponent` `UBodySetup` rock/cliff/ruin
-/// collision directly from a read-only cooked ARK `--map-dir` (defaulting to `TheIsland` or
-/// auto-detecting if `map_dir` points directly at a map sublevel folder).
-pub fn load_map_dir(
-    map_dir: str,
-    max_adjacent_sublevels: u64,
-    max_hf_tiles: u64,
-    max_hism_per_comp: u64,
-    mut guid_cache: NetGuidCache,
-) -> MapBootResult needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
-    load_map_dir_for_map(map_dir, "", max_adjacent_sublevels, max_hf_tiles, max_hism_per_comp, mut guid_cache)?
+/// One level read on its own core, with network ids of its own until the map takes it in.
+priv struct ReadLevel {
+    ids: NetGuidCache
+    level: Result<LoadedUmap, str>
 }
 
-/// Multi-map boot loader: auto-discovers the main persistent `.umap`, primary landscape sublevel,
-/// and adjacent sublevels for ANY real cooked ARK map (`TheIsland`, `Ragnarok`, `ScorchedEarth`,
-/// `Aberration`, `TheCenter`, `Fjordur`, etc.) under `--map-dir` + `--map <MapName>`.
-pub fn load_map_dir_for_map(
-    map_dir: str,
-    map_name: str,
-    max_adjacent_sublevels: u64,
-    max_hf_tiles: u64,
-    max_hism_per_comp: u64,
-    mut guid_cache: NetGuidCache,
-) -> MapBootResult needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
+/// @derived ShooterGameServer.pdb FAsyncPackage::Tick loads each level package on its own
+priv fn read_level(file: (str, str)) -> ReadLevel needs { std.sys.Fs } {
+    let (path, package) = file
+    let ids = NetGuidCache.new()
+    let level: Result<LoadedUmap, str> = try { .Ok(load_umap_file(path, package, 0u64, mut ids)?) } catch { UmapError { detail } => .Err("$path: $detail") }
+    ReadLevel { ids: move ids, level: move level }
+}
+
+/// Loads a whole cooked map (`TheIsland`, `Ragnarok`, `ScorchedEarth`, ...) from `--map-dir` + `--map <MapName>`:
+/// every level's terrain, meshes, water and harvestable plants. A level that cannot be read fails the map.
+pub fn load_map_dir_for_map(map_dir: str, map_name: str, mut guid_cache: NetGuidCache) -> MapBootResult needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
     let t0 = std.sys.Clock.now()
     let roots = resolve_ark_map_roots_for_map(map_dir, map_name)
-    let desc = resolve_ark_map_descriptor(roots.map_name)
-    let umap_list = discover_map_umaps(roots, max_adjacent_sublevels)
-    if umap_list.is_empty() {
+    let files = discover_map_umaps(roots)
+    if files.is_empty() {
         fail uerr("no cooked .umap files found for map '${roots.map_name}' under --map-dir '$map_dir'")
     }
-
-    let mesh_cache = MeshCollisionCache.new()
-    let loaded = Vec.with_capacity<LoadedUmap>(umap_list.len())
-    let umap_names = Vec.with_capacity<str>(umap_list.len())
-    let persistent_guid = Guid.zero()
-    let total_static_guids = 0u64
-    let total_hf_tiles = 0u64
-    let total_hf_samples = 0u64
-    let total_hf_tris = 0u64
-    let total_bs = 0u64
-    let total_emb_sm = 0u64
-    let total_ext_sm = 0u64
-    let total_hism = 0u64
-    let all_foliage = Vec.new<RawFoliageInstance>()
-    let tile_bounds = Aabb.empty()
-    let tris_before = 0u32
-    for i in 0..umap_list.len() {
-        let (fpath, pkg_path) = umap_list[i]
-        let u_opt: Option<LoadedUmap> = try {
-            .Some(load_umap_file_with_assets(
-                fpath,
-                pkg_path,
-                max_hf_tiles,
-                roots,
-                max_hism_per_comp,
-                mut mesh_cache,
-                mut guid_cache,
-            )?)
-        } catch {
-            UmapError { .. } => .None
-        }
-        let .Some(u) = u_opt else { continue }
-        let u_base_lo = ascii_lower_str(path_basename(u.package_path))
-        let is_main = for ms in 0..desc.main_umap_stems.len() {
-            if u_base_lo == desc.main_umap_stems[ms] { break true }
-        } else {
-            false
-        }
-        if is_main || persistent_guid == Guid.zero() {
-            persistent_guid = u.package_guid
-        }
-        if u.world_tile is .Some(wt) {
-            if wt.bounds.is_valid() {
-                tile_bounds.grow_aabb(wt.bounds)
+    let read = std.tasks.par_map_dynamic(files, 1u64, { f => read_level(f) })
+    let levels = Vec.with_capacity<LoadedUmap>(read.len())
+    while !read.is_empty() {
+        let one = read.pop() catch { std.NotFound { .. } => break }
+        match move one.level {
+            .Err(detail) => fail UmapError { detail }
+            .Ok(u) => {
+                let ours = guid_cache.adopt(one.ids)
+                for i in 0..u.foliage_instances.len() {
+                    let id = u.foliage_instances[i].component_guid.val
+                    u.foliage_instances[i].component_guid = NetworkGuid { val: ours.lookup(id) ?? id }
+                }
+                levels.push(move u)
             }
         }
-        total_static_guids += u.static_actor_guids.len()
-        total_hf_tiles += u.heightfield_tiles_loaded
-        total_hf_samples += u.heightfield_samples_loaded
-        total_hf_tris += u.heightfield_quad_tris_loaded
-        total_bs += u.body_setups_decoded
-        total_emb_sm += u.embedded_sm_instances
-        total_ext_sm += u.external_sm_instances
-        total_hism += u.hism_instances_loaded
-        for fi in 0..u.foliage_instances.len() {
-            let placed = u.foliage_instances[fi]
-            placed.solid.first += tris_before
-            all_foliage.push(placed)
-        }
-        tris_before += u.extracted_tris.len().to_u32()
-        umap_names.push(u.package_path.clone())
-        loaded.push(move u)
     }
+    levels.reverse()
 
-    if loaded.is_empty() {
-        fail uerr("failed to decode any .umap packages for map '${roots.map_name}' under --map-dir '$map_dir'")
+    let names = Vec.with_capacity<str>(levels.len())
+    let sums = MapBootSummary {
+        map_name: roots.map_name.clone(), map_dir: map_dir.clone(), umaps_loaded: levels.len(), umap_names: Vec.new<str>(),
+        persistent_package_guid: levels[0].package_guid, static_actor_guids_registered: 0u64, heightfield_tiles_loaded: 0u64,
+        heightfield_samples_loaded: 0u64, heightfield_quad_tris_loaded: 0u64, body_setups_decoded: 0u64, meshes_loaded: 0u64,
+        mesh_copies: 0u64, static_mesh_copies: 0u64, foliage_nodes_indexed: 0u64, foliage_trees_indexed: 0u64, foliage_rocks_indexed: 0u64,
+        foliage_bushes_indexed: 0u64, mesh_tris: 0u64, water_volumes_loaded: 0u64, world_bounds: Aabb.empty(), boot_ms: 0u64,
     }
+    let tile_bounds = Aabb.empty()
+    for i in 0..levels.len() {
+        names.push(levels[i].package_path.clone())
+        if levels[i].world_tile is .Some(wt) && wt.bounds.is_valid() { tile_bounds.grow_aabb(wt.bounds) }
+        sums.static_actor_guids_registered += levels[i].static_actor_guids.len()
+        sums.heightfield_tiles_loaded += levels[i].heightfield_tiles_loaded
+        sums.heightfield_samples_loaded += levels[i].heightfield_samples_loaded
+        sums.heightfield_quad_tris_loaded += levels[i].heightfield_quad_tris_loaded
+        sums.body_setups_decoded += levels[i].body_setups_decoded
+        sums.static_mesh_copies += levels[i].static_mesh_copies
+    }
+    sums.umap_names = move names
 
-    let umaps_loaded = loaded.len()
-    let collision = build_collision_world_from_umaps(move loaded)
-    let foliage = FoliageHarvestGrid.from_raw_instances(all_foliage, FOLIAGE_DEFAULT_REGROW_SECS)
-    let world_bounds = collision.compute_world_bounds()
-    if tile_bounds.is_valid() {
-        world_bounds.grow_aabb(tile_bounds)
-    }
-    let t1 = std.sys.Clock.now()
-    let boot_ms = (t1 - t0) / 1_000_000u64
-
-    let summary = MapBootSummary {
-        map_name: roots.map_name.clone(),
-        map_dir: map_dir.clone(),
-        umaps_loaded,
-        umap_names: move umap_names,
-        persistent_package_guid: persistent_guid,
-        static_actor_guids_registered: total_static_guids,
-        heightfield_tiles_loaded: total_hf_tiles,
-        heightfield_samples_loaded: total_hf_samples,
-        heightfield_quad_tris_loaded: total_hf_tris,
-        body_setups_decoded: total_bs,
-        embedded_sm_instances: total_emb_sm,
-        external_sm_uassets_resolved: mesh_cache.external_files_resolved,
-        external_sm_instances: total_ext_sm,
-        hism_instances_loaded: total_hism,
-        foliage_nodes_indexed: foliage.len(),
-        foliage_trees_indexed: foliage.tree_count,
-        foliage_rocks_indexed: foliage.rock_count,
-        foliage_bushes_indexed: foliage.bush_count,
-        bvh_tris: collision.static_bvh.tris.len(),
-        bvh_nodes: collision.static_bvh.nodes.len(),
-        water_volumes_loaded: collision.water_volumes.len(),
-        has_water_plane: collision.has_water_plane,
-        ocean_water_z: collision.ocean_water_z,
-        world_bounds,
-        boot_ms,
-    }
-    MapBootResult { collision: move collision, foliage: move foliage, summary: move summary }
+    let (collision, placed) = build_collision_world_from_umaps(move levels, roots)
+    let foliage = FoliageHarvestGrid.from_raw_instances(placed, FOLIAGE_DEFAULT_REGROW_SECS)
+    sums.world_bounds = collision.compute_world_bounds()
+    if tile_bounds.is_valid() { sums.world_bounds.grow_aabb(tile_bounds) }
+    sums.meshes_loaded = collision.static_bvh.meshes.len()
+    sums.mesh_copies = collision.static_bvh.copies.len()
+    sums.mesh_tris = collision.static_bvh.triangles()
+    sums.foliage_nodes_indexed = foliage.len()
+    sums.foliage_trees_indexed = foliage.tree_count
+    sums.foliage_rocks_indexed = foliage.rock_count
+    sums.foliage_bushes_indexed = foliage.bush_count
+    sums.water_volumes_loaded = collision.water_volumes.len()
+    sums.boot_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
+    MapBootResult { collision: move collision, foliage: move foliage, summary: move sums }
 }
 
-/// Builds a live zero-alloc `CollisionWorld` directly from one or more loaded cooked `.umap` packages.
-pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> CollisionWorld needs { std.tasks.Tasks } {
-    let all_tiles = Vec.new<LandscapeTile>(); let all_tris = Vec.new<WorldTri>(); let all_tri_sources = Vec.new<(u32, str)>()
-    let all_water = Vec.new<WaterVolume>()
-    let has_water_plane = false
-    let ocean_water_z = -14_350.0f32
+/// The collision world of one or more loaded levels, and their harvestable instances, each knowing its
+/// own copy. A mesh several levels place is read once.
+pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>, roots: ArkMapRoots) -> (CollisionWorld, Vec<RawFoliageInstance>) needs { std.tasks.Tasks, std.sys.Fs } {
+    let tiles = Vec.new<LandscapeTile>()
+    let water = Vec.new<WaterVolume>()
+    let packages = Vec.new<str>()
+    let package_at = Map.new<str, u32>()
     for ui in 0..umaps.len() {
-        for ti in 0..umaps[ui].heightfield_tiles.len() {
-            let t = umaps[ui].heightfield_tiles[ti]
-            all_tiles.push(LandscapeTile {
-                origin: t.origin, scale: t.scale, world_bounds: t.world_bounds, component_name: t.component_name.clone(),
-                hf: PxHeightField {
-                    version: t.hf.version,
-                    rows: t.hf.rows,
-                    columns: t.hf.columns,
-                    thickness: t.hf.thickness,
-                    convex_edge_threshold: t.hf.convex_edge_threshold,
-                    flags: t.hf.flags,
-                    min_height: t.hf.min_height,
-                    max_height: t.hf.max_height,
-                    collision_scale: t.hf.collision_scale,
-                    samples: t.hf.samples.clone(),
-                },
-            })
-        }
-        let base_tri = all_tris.len().to_u32()
-        for tri_i in 0..umaps[ui].extracted_tris.len() {
-            let tri = umaps[ui].extracted_tris[tri_i]
-            tri.face_index = all_tris.len().to_u32()
-            all_tris.push(tri)
-        }
-        for si in 0..umaps[ui].tri_sources.len() { let (end_t, p) = umaps[ui].tri_sources[si]; all_tri_sources.push((base_tri + end_t, p.clone())) }
-        for wi in 0..umaps[ui].water_volumes.len() {
-            all_water.push(umaps[ui].water_volumes[wi])
-        }
-        if umaps[ui].has_water_plane {
-            has_water_plane = true
-            ocean_water_z = umaps[ui].ocean_water_z
+        for mi in 0..umaps[ui].meshes.len() {
+            let key = ascii_lower_str(umaps[ui].meshes[mi].package)
+            if key.is_empty() || package_at.contains(key) { continue }
+            package_at.insert(move key, packages.len().to_u32())
+            packages.push(umaps[ui].meshes[mi].package.clone())
         }
     }
-    let bvh = TriMeshBvh.build_on_all_cores(move all_tris, 4u64, false)
-    CollisionWorld {
-        has_terrain: false,
-        terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
-        terrain_origin: Vec3.zero(),
-        extra_tiles: move all_tiles,
-        static_bvh: move bvh,
-        has_water_plane, ocean_water_z, water_volumes: move all_water, tri_sources: move all_tri_sources,
+    let meshes = std.tasks.par_map_dynamic(packages, 4u64, { p =>
+        let body = match resolve_game_uasset_path(roots, p) {
+            .Some(file) => decode_external_uasset_body_setup(file).tris
+            .None => Vec.new<WorldTri>()
+        }
+        TriMeshBvh.build(move body, 4u64, false)
+    })
+    let copies = Vec.new<MeshCopy>()
+    let sources = Vec.new<str>()
+    let placed = Vec.new<RawFoliageInstance>()
+    while !umaps.is_empty() {
+        let u = umaps.pop() catch { std.NotFound { .. } => break }
+        let first_copy = copies.len().to_u32()
+        let first_source = sources.len().to_u32()
+        let mesh_at = Vec.with_capacity<u32>(u.meshes.len())
+        u.meshes.reverse()
+        while !u.meshes.is_empty() {
+            let m = u.meshes.pop() catch { std.NotFound { .. } => break }
+            if package_at.lookup(ascii_lower_str(m.package)) is .Some(at) { mesh_at.push(at); continue }
+            mesh_at.push(meshes.len().to_u32())
+            meshes.push(move m.body)
+        }
+        for i in 0..u.copies.len() {
+            let c = u.copies[i]
+            c.mesh = mesh_at[c.mesh.to_u64()]
+            c.source += first_source
+            copies.push(c)
+        }
+        for i in 0..u.sources.len() { sources.push(u.sources[i].clone()) }
+        for i in 0..u.foliage_instances.len() {
+            let f = u.foliage_instances[i]
+            if f.solid.copy != NO_COPY { f.solid.copy += first_copy }
+            placed.push(f)
+        }
+        for i in 0..u.water_volumes.len() { water.push(u.water_volumes[i]) }
+        u.heightfield_tiles.reverse()
+        while !u.heightfield_tiles.is_empty() {
+            tiles.push(u.heightfield_tiles.pop() catch { std.NotFound { .. } => break })
+        }
     }
+    let (standing, went) = PlacedMeshes.build(move meshes, copies, move sources)
+    for i in 0..placed.len() {
+        if placed[i].solid.copy != NO_COPY { placed[i].solid.copy = went[placed[i].solid.copy.to_u64()] }
+    }
+    let world = CollisionWorld.empty()
+    world.extra_tiles = move tiles
+    world.static_bvh = move standing
+    world.water_volumes = move water
+    (move world, move placed)
 }

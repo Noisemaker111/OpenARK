@@ -1,0 +1,90 @@
+/// What a walking creature stands on: the level mesh or terrain tile under its body.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) SWEEP_EDGE_REJECT_DISTANCE
+const FLOOR_EDGE: f32 = 0.15f32
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024d1500) MAX_FLOOR_DIST + KINDA_SMALL_NUMBER
+const FLOOR_REACH: f32 = 2.4001f32
+
+/// Whether a hit counts as floor beneath a body of `radius` at `center`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) IsWithinEdgeTolerance
+@budget(max_heap_allocs: 0)
+priv fn PhysHit.is_under(h: PhysHit, center: Vec3, radius: f32) -> bool {
+    let dx = h.impact_point.x - center.x
+    let dy = h.impact_point.y - center.y
+    let within = f32_max(radius - FLOOR_EDGE, 1.0e-4f32)
+    !h.start_penetrating && dx * dx + dy * dy < within * within
+}
+
+/// The mesh copy under a walking body, `NO_COPY` for terrain, or none when nothing walkable is there.
+/// The body is swept down a little shorter than it is, again narrower and far shorter when that began
+/// inside something or met an edge, and last a line is dropped from its middle.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670)
+@budget(max_heap_allocs: 0)
+fn CollisionWorld.floor_under(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, floor_z: f32) -> Option<u32> {
+    let reach = shape.step_height + FLOOR_REACH
+    let barrel = f32_max(shape.half_height - shape.radius, 0.0f32)
+    let radius = shape.radius
+    let shrink = barrel * 0.1f32
+    for turn in 0..2 {
+        let half = shape.half_height - shrink
+        let down = Vec3.new(0.0f32, 0.0f32, -(reach + shrink))
+        let segment = f32_max(half - radius, 0.0f32)
+        let .Some(hit) = w.sweep_capsule(center, down, radius, segment, 1.0f32) else { break }
+        if hit.is_under(center, radius) {
+            if hit.normal.z < floor_z && hit.impact_normal.z < floor_z { break }
+            let mesh = w.static_bvh.sweep_capsule(center, down, radius, segment, 1.0f32)
+            return if mesh is .Some(m) && m.t <= hit.t { .Some(m.face_index) } else { .Some(NO_COPY) }
+        }
+        radius = f32_max(radius - FLOOR_EDGE - 1.0e-4f32, 0.0f32)
+        shrink = barrel * 0.9f32
+        if turn == 1 { break }
+    }
+    let down = Vec3.new(0.0f32, 0.0f32, -(shape.half_height + reach))
+    let .Some(line) = w.raycast(center, down, 1.0f32) else { return .None }
+    if line.normal.z < floor_z { return .None }
+    let mesh = w.static_bvh.raycast(center, down, 1.0f32)
+    if mesh is .Some(m) && m.t <= line.t { .Some(m.face_index) } else { .Some(NO_COPY) }
+}
+
+/// What `ground_z_at` rests a creature's feet on, for a body wedged where its sweep finds no floor.
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
+@budget(max_heap_allocs: 0)
+priv fn CollisionWorld.ground_under(w: CollisionWorld, feet: Vec3) -> Option<u32> {
+    let land = w.landscape_z_at(feet.x, feet.y, feet.z + 60.0f32)
+    let mesh = w.static_bvh.raycast(feet.add(Vec3.new(0.0f32, 0.0f32, 60.0f32)), Vec3.new(0.0f32, 0.0f32, -2000.0f32), 1.0f32)
+    if mesh is .Some(m) && m.normal.z >= 0.707f32 && m.impact_point.z > (land ?? -1.0e9f32) { return .Some(m.face_index) }
+    if land.is_some() { .Some(NO_COPY) } else { .None }
+}
+
+/// The terrain component covering `(x, y)`, or "".
+/// @derived ShooterGameServer.pdb ULandscapeHeightfieldCollisionComponent
+priv fn CollisionWorld.terrain_name_at(w: CollisionWorld, x: f32, y: f32) -> str {
+    for i in 0..w.extra_tiles.len() {
+        let b = w.extra_tiles[i].world_bounds
+        if x >= b.min.x && x <= b.max.x && y >= b.min.y && y <= b.max.y { return w.extra_tiles[i].component_name.clone() }
+    }
+    ""
+}
+
+/// Says what a walking creature stands on.
+/// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00), UCharacterMovementComponent::SetBaseFromFloor
+pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
+    if ai >= srv.actors.len() || srv.actors.mode[ai] != MODE_WALKING { return }
+    let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[ai])
+    let feet = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let walkable = if srv.gameplay.is_tamed[ai] != 0u8 { shape.tamed_floor_z } else { shape.floor_z }
+    let center = feet.add(Vec3.new(0.0f32, 0.0f32, shape.half_height + CHARACTER_FLOOR_DIST))
+    let on = match srv.collision.floor_under(center, shape, walkable) {
+        .Some(c) => c
+        .None => match srv.collision.ground_under(feet) { .Some(c) => c, .None => return }
+    }
+    let path = if on == NO_COPY {
+        srv.collision.terrain_name_at(feet.x, feet.y)
+    } else {
+        srv.collision.static_bvh.sources[srv.collision.static_bvh.copies[on.to_u64()].source.to_u64()].clone()
+    }
+    if path.is_empty() { return }
+    let base = srv.guid_cache.register_static_path(path, Guid.zero())
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base })
+}

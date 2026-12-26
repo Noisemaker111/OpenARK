@@ -49,6 +49,8 @@ pub struct ResourceRespawns {
     pub changes: Vec<FoliageDeltaEvent>
     /// Instances per foliage component, and the node count they were counted from.
     pub sizes: Map<u32, u32>
+    /// Where each component's nodes start.
+    pub starts: Map<u32, u64>
     pub sized_nodes: u64
     pub saved_actors: Vec<SavedFoliageActor>
     pub saved_level_order: Vec<str>
@@ -65,6 +67,7 @@ pub fn ResourceRespawns.empty() -> ResourceRespawns {
         holds: Map.new<u32, HarvestRespawn>(),
         changes: Vec.new<FoliageDeltaEvent>(),
         sizes: Map.new<u32, u32>(),
+        starts: Map.new<u32, u64>(),
         sized_nodes: 0u64,
         saved_actors: Vec.new<SavedFoliageActor>(),
         saved_level_order: Vec.new<str>(),
@@ -208,11 +211,8 @@ fn ArkServer.respawn_is_crowded(srv: ArkServer, rule: HarvestRespawn, at: Vec3) 
         let kind = st.kind.to_u64()
         let core = kind < srv.structures.core.len() && srv.structures.core[kind]
         let reach = if core { widest } else { rule.other_structure_distance }
-        let spec = structure_spec(st.kind)
-        let c = f32_abs(std.f32.cos(st.yaw * 0.017453292f32))
-        let n = f32_abs(std.f32.sin(st.yaw * 0.017453292f32))
-        let half = Vec3.new(spec.half_x * c + spec.half_y * n, spec.half_x * n + spec.half_y * c, spec.half_z)
-        if boxes_touch(at, reach, Vec3.new(st.x, st.y, st.z), half) { return true }
+        let (middle, half) = srv.structures.box_around(s)
+        if boxes_touch(at, reach, middle, half) { return true }
     }
     false
 }

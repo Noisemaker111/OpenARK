@@ -1,0 +1,355 @@
+/// The map's rocks, cliffs, caves and trees. Each mesh is kept once, in its own space, with its own
+/// tree; a second tree sorts the copies the map places. A copy costs its placement, not its triangles.
+namespace blood_ark_server
+
+/// One mesh standing somewhere in the world. `source` names the map component that put it there.
+@derive(Copy, Eq, Show)
+pub struct MeshCopy {
+    pub place: PhysTransform
+    pub mesh: u32
+    pub source: u32
+    /// Its tree or rock is gone; sweeps and rays pass through it.
+    pub hidden: bool
+}
+
+/// What a leaf of `nodes` holds is `copies[left_or_first ..]`; a hit's `face_index` is the copy's place there.
+pub struct PlacedMeshes {
+    pub nodes: Vec<BvhNode>
+    pub copies: Vec<MeshCopy>
+    pub meshes: Vec<TriMeshBvh>
+    pub sources: Vec<str>
+}
+
+/// A ray (`ray`), or a capsule standing upright, moving from `start` by `delta`.
+@derive(Copy)
+struct Probe {
+    start: Vec3
+    delta: Vec3
+    radius: f32
+    half_height: f32
+    ray: bool
+    /// Faces at least this flat are floor and do not stop the move.
+    floor_z: Option<f32>
+}
+
+@derive(Copy)
+struct NodeAhead {
+    node: u32
+    t: f32
+}
+
+/// How far rounding at the map's edge can move a corner, in cm.
+const PLACE_SLACK: f32 = 0.25f32
+/// @derived ShooterGameServer.pdb FBodyInstance::InitBody (0x02935a30) makes no body below this scale
+const SMALLEST_SCALE: f32 = 1.0e-4f32
+
+/// @derived ShooterGameServer.pdb FBodyInstance::InitBody (0x02935a30) IsValidBodyScale
+priv fn PhysTransform.can_have_body(t: PhysTransform) -> bool {
+    let largest = f32_max(f32_max(f32_abs(t.scale.x), f32_abs(t.scale.y)), f32_abs(t.scale.z))
+    std.f32.is_finite(t.translation.x) && std.f32.is_finite(t.translation.y) && std.f32.is_finite(t.translation.z)
+        && std.f32.is_finite(largest) && largest >= SMALLEST_SCALE
+}
+
+/// The world box around a placed box.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+priv fn PhysTransform.box_of(t: PhysTransform, b: Aabb) -> Aabb {
+    let out = Aabb.empty()
+    for x in [b.min.x, b.max.x] {
+        for y in [b.min.y, b.max.y] {
+            for z in [b.min.z, b.max.z] { out.grow_point(t.apply_point(Vec3 { x, y, z })) }
+        }
+    }
+    out
+}
+
+/// Sorts the copies into the world's tree. Also says where each copy given went; `NO_COPY` has no body.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies share their UBodySetup's cooked mesh
+pub fn PlacedMeshes.build(move meshes: Vec<TriMeshBvh>, given: Vec<MeshCopy>, move sources: Vec<str>) -> (PlacedMeshes, Vec<u32>) needs { std.tasks.Tasks } {
+    let boxes = Vec.with_capacity<WorldTri>(given.len())
+    let went = Vec.with_capacity<u32>(given.len())
+    for i in 0..given.len() {
+        went.push(NO_COPY)
+        let c = given[i]
+        if meshes[c.mesh.to_u64()].nodes.is_empty() || !c.place.can_have_body() { continue }
+        let b = c.place.box_of(meshes[c.mesh.to_u64()].nodes[0].aabb())
+        // The tree builder sorts triangles by the box around them: this one's box is the copy's.
+        boxes.push(WorldTri { v0: b.min, v1: b.max, v2: b.max, face_normal: Vec3.unit_z(), face_index: i.to_u32(), material_index: 0u16 })
+    }
+    let sorted = TriMeshBvh.build_on_all_cores(move boxes, 1u64, false)
+    let copies = Vec.with_capacity<MeshCopy>(sorted.tris.len())
+    for i in 0..sorted.tris.len() {
+        let from = sorted.tris[i].face_index.to_u64()
+        went[from] = i.to_u32()
+        copies.push(given[from])
+    }
+    (PlacedMeshes { nodes: move sorted.nodes, copies: move copies, meshes: move meshes, sources: move sources }, move went)
+}
+
+/// A world with nothing standing in it.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+pub fn PlacedMeshes.none() -> PlacedMeshes {
+    PlacedMeshes { nodes: Vec.new<BvhNode>(), copies: Vec.new<MeshCopy>(), meshes: Vec.new<TriMeshBvh>(), sources: Vec.new<str>() }
+}
+
+/// One mesh already in world space.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+pub fn PlacedMeshes.of(move body: TriMeshBvh) -> PlacedMeshes {
+    let out = PlacedMeshes.none()
+    if body.nodes.is_empty() { return out }
+    let root = body.nodes[0]
+    out.nodes.push(BvhNode { min: root.min, left_or_first: 0u32, max: root.max, count: 1u32 })
+    out.copies.push(MeshCopy { place: PhysTransform.identity(), mesh: 0u32, source: 0u32, hidden: false })
+    out.sources.push("")
+    out.meshes.push(move body)
+    out
+}
+
+/// Triangles kept in memory, each mesh's once.
+/// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
+pub fn PlacedMeshes.triangles(w: PlacedMeshes) -> u64 {
+    let n = 0u64
+    for i in 0..w.meshes.len() { n += w.meshes[i].tris.len() }
+    n
+}
+
+/// The box a probe sweeps past `b` with.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+priv fn Probe.reach(p: Probe) -> Vec3 {
+    if p.ray { Vec3.zero() } else { Vec3 { x: p.radius, y: p.radius, z: p.radius + p.half_height } }
+}
+
+/// The nearest hit on one placed mesh that beats `found`. The tree is walked in the mesh's own space;
+/// the triangles it leads to are placed in the world and met there.
+/// @derived ShooterGameServer.pdb UBodySetup::AddShapesToRigidActor (0x0293f240), CalcMeshNegScaleCompensation (0x0293f120): a mirrored copy uses the mirrored cooked mesh, which still faces out
+@budget(max_heap_allocs: 0)
+priv fn TriMeshBvh.probe(bvh: TriMeshBvh, place: PhysTransform, copy: Option<u32>, p: Probe, t_max_in: f32, found: Option<PhysHit>) -> Option<PhysHit> {
+    if bvh.nodes.is_empty() { return found }
+    let s = place.scale
+    let turn = place.rotation
+    let back = Quat { x: -turn.x, y: -turn.y, z: -turn.z, w: turn.w }
+    let sx = if f32_abs(s.x) < SMALLEST_SCALE { SMALLEST_SCALE } else { s.x }
+    let sy = if f32_abs(s.y) < SMALLEST_SCALE { SMALLEST_SCALE } else { s.y }
+    let sz = if f32_abs(s.z) < SMALLEST_SCALE { SMALLEST_SCALE } else { s.z }
+    let from = back.rotate_vec3(p.start.sub(place.translation))
+    let along = back.rotate_vec3(p.delta)
+    let start = Vec3 { x: from.x / sx, y: from.y / sy, z: from.z / sz }
+    let inv = ray_inv_dir(Vec3 { x: along.x / sx, y: along.y / sy, z: along.z / sz })
+    let r = p.reach()
+    let ex = back.rotate_vec3(Vec3 { x: r.x, y: 0.0f32, z: 0.0f32 })
+    let ey = back.rotate_vec3(Vec3 { x: 0.0f32, y: r.y, z: 0.0f32 })
+    let ez = back.rotate_vec3(Vec3 { x: 0.0f32, y: 0.0f32, z: r.z })
+    let he = Vec3 {
+        x: (f32_abs(ex.x) + f32_abs(ey.x) + f32_abs(ez.x) + PLACE_SLACK) / f32_abs(sx),
+        y: (f32_abs(ex.y) + f32_abs(ey.y) + f32_abs(ez.y) + PLACE_SLACK) / f32_abs(sy),
+        z: (f32_abs(ex.z) + f32_abs(ey.z) + f32_abs(ez.z) + PLACE_SLACK) / f32_abs(sz),
+    }
+    let ax = turn.rotate_vec3(Vec3 { x: s.x, y: 0.0f32, z: 0.0f32 })
+    let ay = turn.rotate_vec3(Vec3 { x: 0.0f32, y: s.y, z: 0.0f32 })
+    let az = turn.rotate_vec3(Vec3 { x: 0.0f32, y: 0.0f32, z: s.z })
+    let mirrored = s.x * s.y * s.z < 0.0f32
+    let t_max = t_max_in
+    let best = found
+    let todo = [NodeAhead { node: 0u32, t: 0.0f32 }; 64]
+    let n = if bvh.nodes[0].aabb().expand_vec(he).intersect_ray(start, inv, t_max).is_some() { 1u64 } else { 0u64 }
+    while n > 0u64 {
+        n -= 1u64
+        if todo[n].t > t_max { continue }
+        let node = bvh.nodes[todo[n].node.to_u64()]
+        if node.is_leaf() {
+            let first = node.left_or_first.to_u64()
+            for i in first..(first + node.count.to_u64()) {
+                let tri = bvh.tris[i]
+                let a = tri.v0.on_axes(ax, ay, az, place.translation)
+                let b = tri.v1.on_axes(ax, ay, az, place.translation)
+                let c = tri.v2.on_axes(ax, ay, az, place.translation)
+                if mirrored {
+                    let swap = b
+                    b = c
+                    c = swap
+                }
+                let face = copy ?? tri.face_index
+                let hit = if p.ray {
+                    ray_triangle(p.start, p.delta, t_max, a, b, c, bvh.double_sided, face, tri.material_index)
+                } else {
+                    let out = b.sub(a).cross(c.sub(a)).normalize_or(Vec3.unit_z())
+                    sweep_capsule_triangle(p.start, p.delta, p.radius, p.half_height, t_max, a, b, c, out, bvh.double_sided, face, tri.material_index)
+                }
+                let .Some(h) = hit else { continue }
+                if p.floor_z is .Some(z) {
+                    if h.normal.z >= z || (h.start_penetrating && h.normal.dot(p.delta) >= 0.0f32) { continue }
+                }
+                if hit_is_better(h, best, p.delta) {
+                    t_max = h.t
+                    best = .Some(h)
+                }
+            }
+            continue
+        }
+        let left = node.left_or_first
+        let l = bvh.nodes[left.to_u64()].aabb().expand_vec(he).intersect_ray(start, inv, t_max)
+        let r2 = bvh.nodes[left.to_u64() + 1u64].aabb().expand_vec(he).intersect_ray(start, inv, t_max)
+        n = push_nearest_last(mut todo, n, left, l, r2)
+    }
+    best
+}
+
+/// Queues the children a probe meets so the nearer one is taken next. Returns the new length.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+priv fn push_nearest_last(mut todo: [NodeAhead; 64], n_in: u64, left: u32, l: Option<f32>, r: Option<f32>) -> u64 {
+    let n = n_in
+    let right = left + 1u32
+    let left_first = (l ?? std.f32.INFINITY) <= (r ?? std.f32.INFINITY)
+    let far = if left_first { r } else { l }
+    let near = if left_first { l } else { r }
+    if far is .Some(t) && n < 63u64 {
+        todo[n] = NodeAhead { node: if left_first { right } else { left }, t }
+        n += 1u64
+    }
+    if near is .Some(t) {
+        todo[n] = NodeAhead { node: if left_first { left } else { right }, t }
+        n += 1u64
+    }
+    n
+}
+
+/// A mesh's corner in the world, by the world directions of the mesh's axes.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+priv fn Vec3.on_axes(v: Vec3, x: Vec3, y: Vec3, z: Vec3, at: Vec3) -> Vec3 {
+    Vec3 {
+        x: x.x * v.x + y.x * v.y + z.x * v.z + at.x,
+        y: x.y * v.x + y.y * v.y + z.y * v.z + at.y,
+        z: x.z * v.x + y.z * v.y + z.z * v.z + at.z,
+    }
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0), UWorld::LineTraceSingle (0x028292c0)
+@budget(max_heap_allocs: 0)
+priv fn PlacedMeshes.probe(w: PlacedMeshes, p: Probe, t_max_in: f32) -> Option<PhysHit> {
+    if w.nodes.is_empty() { return .None }
+    let he = p.reach()
+    let inv = ray_inv_dir(p.delta)
+    let t_max = t_max_in
+    let best: Option<PhysHit> = .None
+    let todo = [NodeAhead { node: 0u32, t: 0.0f32 }; 64]
+    let n = if w.nodes[0].aabb().expand_vec(he).intersect_ray(p.start, inv, t_max).is_some() { 1u64 } else { 0u64 }
+    while n > 0u64 {
+        n -= 1u64
+        if todo[n].t > t_max { continue }
+        let node = w.nodes[todo[n].node.to_u64()]
+        if node.is_leaf() {
+            for i in node.left_or_first..(node.left_or_first + node.count) {
+                let c = w.copies[i.to_u64()]
+                if c.hidden { continue }
+                best = w.meshes[c.mesh.to_u64()].probe(c.place, .Some(i), p, t_max, best)
+                if best is .Some(h) { t_max = h.t }
+            }
+            continue
+        }
+        let left = node.left_or_first
+        let l = w.nodes[left.to_u64()].aabb().expand_vec(he).intersect_ray(p.start, inv, t_max)
+        let r = w.nodes[left.to_u64() + 1u64].aabb().expand_vec(he).intersect_ray(p.start, inv, t_max)
+        n = push_nearest_last(mut todo, n, left, l, r)
+    }
+    best
+}
+
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
+@budget(max_heap_allocs: 0)
+priv fn Probe.line(start: Vec3, delta: Vec3) -> Probe {
+    Probe { start, delta, radius: 0.0f32, half_height: 0.0f32, ray: true, floor_z: .None }
+}
+
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
+@budget(max_heap_allocs: 0)
+pub fn PlacedMeshes.raycast(w: PlacedMeshes, start: Vec3, delta: Vec3, t_max: f32) -> Option<PhysHit> {
+    w.probe(Probe.line(start, delta), t_max)
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+pub fn PlacedMeshes.sweep_capsule(w: PlacedMeshes, start: Vec3, delta: Vec3, radius: f32, half_height: f32, t_max: f32) -> Option<PhysHit> {
+    w.probe(Probe { start, delta, radius, half_height, ray: false, floor_z: .None }, t_max)
+}
+
+/// A walking capsule's sweep, which floors do not stop.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UPrimitiveComponent::MoveComponentImpl
+@budget(max_heap_allocs: 0)
+pub fn PlacedMeshes.sweep_walker(w: PlacedMeshes, start: Vec3, delta: Vec3, radius: f32, half_height: f32, floor_z: f32) -> Option<PhysHit> {
+    w.probe(Probe { start, delta, radius, half_height, ray: false, floor_z: .Some(floor_z) }, 1.0f32)
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+pub fn PlacedMeshes.sweep_sphere(w: PlacedMeshes, start: Vec3, delta: Vec3, radius: f32, t_max: f32) -> Option<PhysHit> {
+    w.sweep_capsule(start, delta, radius, 0.0f32, t_max)
+}
+
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
+@budget(max_heap_allocs: 0)
+pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, start: Vec3, delta: Vec3, t_max: f32) -> Option<PhysHit> {
+    bvh.probe(PhysTransform.identity(), .None, Probe.line(start, delta), t_max, .None)
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+pub fn TriMeshBvh.sweep_capsule(bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, half_height: f32, t_max: f32) -> Option<PhysHit> {
+    bvh.probe(PhysTransform.identity(), .None, Probe { start, delta, radius, half_height, ray: false, floor_z: .None }, t_max, .None)
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+@budget(max_heap_allocs: 0)
+pub fn TriMeshBvh.sweep_sphere(bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, t_max: f32) -> Option<PhysHit> {
+    bvh.sweep_capsule(start, delta, radius, 0.0f32, t_max)
+}
+
+test "a turned, stretched and mirrored copy is met exactly where its triangles stand" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let box = Vec.new<WorldTri>()
+        append_box_triangles(mut box, Vec3.new(-100.0f32, -60.0f32, -40.0f32), Vec3.new(100.0f32, 60.0f32, 40.0f32), 0u16)
+        let half = std.f32.sqrt(0.5f32)
+        let copies = Vec.new<MeshCopy>()
+        let flat = Vec.new<WorldTri>()
+        for k in 0..40 {
+            let f = k.to_f32()
+            let place = PhysTransform {
+                translation: Vec3.new(f * 350.0f32, (k % 5).to_f32() * 90.0f32, 200.0f32),
+                rotation: if k % 2 == 0 { Quat { x: 0.0f32, y: 0.0f32, z: half, w: half } } else { Quat { x: 0.6f32, y: 0.0f32, z: 0.0f32, w: 0.8f32 } },
+                scale: Vec3.new(1.0f32 + f * 0.02f32, if k % 3 == 0 { -1.5f32 } else { 1.5f32 }, 0.7f32),
+            }
+            copies.push(MeshCopy { place, mesh: 0u32, source: 0u32, hidden: false })
+            for i in 0..box.len() {
+                let (a, b, c) = (place.apply_point(box[i].v0), place.apply_point(box[i].v1), place.apply_point(box[i].v2))
+                flat.push(if k % 3 == 0 { WorldTri.new(a, c, b, 0u32, 0u16) } else { WorldTri.new(a, b, c, 0u32, 0u16) })
+            }
+        }
+        let meshes = Vec.new<TriMeshBvh>()
+        meshes.push(TriMeshBvh.build(move box, 4u64, false))
+        let (placed, went) = PlacedMeshes.build(move meshes, copies, ["rock"].to_vec())
+        let whole = TriMeshBvh.build(move flat, 4u64, false)
+        let hits = 0u64
+        for k in 0..2000 {
+            // Off the round numbers the edges stand on, where rounding alone decides a graze.
+            let start = Vec3.new((k % 200).to_f32() * 71.13f32 + 0.37f32, (k / 200).to_f32() * 55.27f32 - 59.41f32, 600.0f32)
+            let delta = Vec3.new((k % 7).to_f32() * 40.0f32 - 120.0f32, (k % 11).to_f32() * 12.0f32 - 60.0f32, -700.0f32)
+            for pair in [(whole.raycast(start, delta, 1.0f32), placed.raycast(start, delta, 1.0f32)),
+                (whole.sweep_capsule(start, delta, 45.0f32, 41.0f32, 1.0f32), placed.sweep_capsule(start, delta, 45.0f32, 41.0f32, 1.0f32))] {
+                let (a, b) = pair
+                assert a.is_some() == b.is_some()
+                if a is .Some(x) && b is .Some(y) {
+                    hits += 1u64
+                    assert f32_abs(x.t - y.t) < 1.0e-3f32
+                }
+            }
+        }
+        assert hits > 500u64
+        // The first box is gone, then back.
+        let above = Vec3.new(0.0f32, 0.0f32, 600.0f32)
+        let down = Vec3.new(0.0f32, 0.0f32, -700.0f32)
+        assert placed.raycast(above, down, 1.0f32).is_some()
+        placed.copies[went[0].to_u64()].hidden = true
+        assert placed.raycast(above, down, 1.0f32).is_none()
+    }
+}

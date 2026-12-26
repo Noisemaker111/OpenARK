@@ -17,7 +17,7 @@ fn server_only_level_scripts(roots: ArkMapRoots) -> Vec<str> needs { std.sys.Fs 
     let ours = for i in 0..OWN_MAPS.len() { if map.contains(OWN_MAPS[i]) { break true } } else { false }
     if !ours { return out }
     let main = resolve_ark_map_descriptor(roots.map_name).main_umap_stems
-    let levels = discover_map_umaps(roots, 0u64)
+    let levels = discover_map_umaps(roots)
     for l in 0..levels.len() {
         let (file, package) = levels[l]
         let named = package.split("/")

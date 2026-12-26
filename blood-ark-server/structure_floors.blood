@@ -48,6 +48,27 @@ fn StructureFloor.rest(f: StructureFloor, at: Vec3, half_height: f32) -> Option<
     .Some(from.z + down.z * hit.t + CHARACTER_FLOOR_DIST)
 }
 
+/// The upright box around a placed piece, its middle and half sizes: its own collision shape's, or its
+/// kind's listed size when it has none.
+/// @derived UE4.5 UPrimitiveComponent::Bounds, cooked StaticMesh BodySetup AggGeom
+pub fn StructureWorld.box_around(sw: StructureWorld, i: u64) -> (Vec3, Vec3) {
+    let s = sw.structures[i]
+    let spec = structure_spec(s.kind)
+    let middle = Vec3.new(s.x, s.y, s.z)
+    let half = Vec3.new(spec.half_x, spec.half_y, spec.half_z)
+    let k = s.kind.to_u64()
+    if k < sw.floors.len() && sw.floors[k] is .Some(shape) && !shape.faces.nodes.is_empty() {
+        let whole = shape.faces.nodes[0]
+        half = whole.max.sub(whole.min).scale(0.5f32)
+        let own = whole.min.add(half)
+        let (dx, dy) = rotate_xy_yaw(own.x, own.y, s.yaw)
+        middle = Vec3.new(s.x + dx, s.y + dy, s.z - s.lift + own.z)
+    }
+    let c = f32_abs(std.f32.cos(s.yaw * 0.017453292f32))
+    let n = f32_abs(std.f32.sin(s.yaw * 0.017453292f32))
+    (middle, Vec3.new(half.x * c + half.y * n, half.x * n + half.y * c, half.z))
+}
+
 /// Where a capsule centred at `at` rests on the building under it; nothing when no piece is there.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor
 @budget(max_heap_allocs: 0)

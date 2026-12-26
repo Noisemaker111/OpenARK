@@ -430,8 +430,13 @@ while a survivor or structure is inside the cooked distance, and the wait surviv
 (`resource_respawn.blood`). Clients hide it and show it again (`foliage_net.blood`).
 An emptied tree or rock stops blocking until it grows back (`foliage_solids.blood`), and a real save's
 harvested ones load emptied, with half the usual wait as the real server gives them
-(`saved_foliage.blood`). Missing: at most 128 instances of one foliage component get collision
-(`--max-hism`), and a harvested kind the server does not count as a resource still blocks.
+(`saved_foliage.blood`).
+
+The whole map is loaded: every level beside the persistent one, as World Composition does
+(`umap_loader.blood`). A mesh is kept once and placed many times (`placed_meshes.blood`), and only
+those the map gives collision block. A walking creature stands on what its body meets
+(`standing_on.blood`). Missing: a mesh whose Blueprint template, not its placement, turns collision on
+(TheIsland has none), and collision channels: what blocks only some creatures blocks none.
 
 A returning survivor holds the weapon their save says they held, with its own rounds, and a reload takes
 the weapon's real time (`held_weapon.blood`). The ammunition a real save has loaded in a weapon loads too.
@@ -447,8 +452,8 @@ picking bushes and ground stones by hand, and a ridden creature's own bite. A cr
 yields from its species' death harvest table the same way. The random rolls are
 this server's, so single swings differ from stock. Levelled and buffed
 melee damage scales every swing at nodes, corpses and structures, and a levelled mount's bite
-(unchecked against the real game). Missing: per-resource server multipliers, corpse size and level scaling, and
-foliage with no harvesting component still uses the built-in table and timer.
+(unchecked against the real game). Foliage with no harvesting component gives nothing. Missing:
+per-resource server multipliers, and corpse size and level scaling.
 
 ### 5. Tribes, alliances and social (0 RPCs)
 

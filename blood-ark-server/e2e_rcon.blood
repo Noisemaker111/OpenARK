@@ -143,7 +143,7 @@ pub fn run_slice8_rcon_chat_e2e(
     srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
     let map_booted = false
     if !map_dir.is_empty() {
-        let mb: Option<MapBootSummary> = try { .Some(srv.boot_from_map_dir(map_dir, 1u64, 0u64, 16u64)?) } catch { UmapError { .. } => .None }
+        let mb: Option<MapBootSummary> = try { .Some(srv.boot_from_map_dir_named(map_dir, "")?) } catch { UmapError { .. } => .None }
         if mb.is_some() { map_booted = true }
     }
 
