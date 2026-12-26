@@ -285,7 +285,7 @@ it or can spoil. A save leaves out whatever equals the class default, so a saved
 cooked `ItemQuantity` (15 wood) and an item without `SavedDurability` is broken. An item the catalog does not know (a mod's, or a stock one it leaves out)
 keeps its own class: it is read from the content folder when a save or profile names it, shown to the client as itself with its saved
 description, custom id, rating and custom data, and written back by class name (`loaded_items.blood`). The recipes saved in a survivor or a
-station keep their ids. A stack over its class's limit is cut to it on load, as stock does. Missing: `UploadEarliestValidTime` on items;
+station keep their ids. A stack over its class's limit is cut to it on load, as stock does. Missing: taking or adding uploads on a server without a cluster (they are listed); `UploadEarliestValidTime` on items;
 using, wearing or placing an item the catalog does not know; one whose files the server lacks is left out of the world, and so
 of the next save (logged as `item-class-unread`); the Longneck Rifle and Simple Pistol use 40 durability instead of their cooked 70 and 60.
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
@@ -431,6 +431,10 @@ while a survivor or structure is inside the cooked distance, and the wait surviv
 An emptied tree or rock stops blocking until it grows back (`foliage_solids.blood`), and a real save's
 harvested ones load emptied, with half the usual wait as the real server gives them
 (`saved_foliage.blood`).
+A swing strikes the tree or rock the player looks at, whichever one it is; how much one takes before it
+is empty is its class's health at the size the map gives it, and whoever empties it sees it burst
+(`swings.blood`, `harvest_effects.blood`). Missing: a harvested kind the server does not count as a
+resource still blocks.
 
 The whole map is loaded: every level beside the persistent one, as World Composition does
 (`umap_loader.blood`). A mesh is kept once and placed many times (`placed_meshes.blood`), and only

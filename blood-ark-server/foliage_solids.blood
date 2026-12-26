@@ -30,6 +30,24 @@ pub fn place_instances(
     }
 }
 
+/// How flat a component must be to be walked on; zero leaves that to whoever walks, two and over is never.
+@derive(Copy, Eq, Show)
+pub struct FloorLimits {
+    pub creature: f32
+    pub player: f32
+}
+
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::GetOverrideWalkableZ (0x02582cf0) OverrideWalkableFloorZ, PlayerOverrideWalkableFloorZ
+fn read_floor_limits(props: Vec<RawTagProp>, data: [u8]) -> FloorLimits {
+    FloorLimits { creature: prop_f32(props, data, "overridewalkablefloorz") ?? 0.0f32, player: prop_f32(props, data, "playeroverridewalkablefloorz") ?? 0.0f32 }
+}
+
+/// The first thing a swing from `start` along `delta` meets, the ground included. No `radius` is a look.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) UWorld::LineTraceSingle, UWorld::SweepSingle
+fn CollisionWorld.meet_swing(w: CollisionWorld, start: Vec3, delta: Vec3, radius: f32) -> Option<PhysHit> {
+    if radius == 0.0f32 { w.raycast(start, delta, 1.0f32) } else { w.sweep_sphere(start, delta, radius, 1.0f32) }
+}
+
 /// Makes one foliage node block or stop blocking, as it empties or grows back.
 /// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50), ShowHarvestingElement (0x007484f0)
 pub fn ArkServer.set_node_solid(mut srv: ArkServer, node: u64, solid: bool) {

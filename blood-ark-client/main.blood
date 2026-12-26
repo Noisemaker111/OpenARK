@@ -1942,7 +1942,12 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 reskin_mounted_argentavis(ma, sim_t)
                 upload_mounted_argentavis_instance(ma, flyer_ctrl.to_pose())
             }
-            live_dino_bank.reskin_live(sim_t, live_sess_opt)
+            let local_tpv_spd = if pause_menu.tpv_zoom_m > 0.25f32 {
+                std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
+            } else {
+                0.0f32
+            }
+            live_dino_bank.reskin_live(sim_t, live_sess_opt, local_tpv_spd)
 
             // Poll live UDP replication from blood-ark-server, stream ServerMove (~15Hz), and update HUD + dino transforms
             match std.mem.replace(mut live_sess_opt, .None) {
@@ -2029,6 +2034,10 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                         let dino_oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y - eye.z * 100.0f32 } else { terrain.origin_ue_y }
                         let _ = live_dino_bank.upload_instances_ex(terrain, all_colliders.view_of(), dino_ox, dino_oy, .Some(sess.actors.clone()), if pause_menu.tpv_zoom_m > 0.25f32 { .Some((surv.x, surv.y, surv.z, surv.yaw_rad)) } else { .None })
                         inv_ui_dirty = true
+                    } else if pause_menu.tpv_zoom_m > 0.25f32 {
+                        let dino_ox = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x - eye.x * 100.0f32 } else { terrain.origin_ue_x }
+                        let dino_oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y - eye.z * 100.0f32 } else { terrain.origin_ue_y }
+                        let _ = live_dino_bank.upload_instances_ex(terrain, all_colliders.view_of(), dino_ox, dino_oy, .Some(sess.actors.clone()), .Some((surv.x, surv.y, surv.z, surv.yaw_rad)))
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                 }

@@ -48,7 +48,7 @@ test "invisible walls stand wherever they are placed, and nothing stands on a tr
         let .Some(island) = loaded else { assert false; return }
         let walls = 0u64
         for i in 0..island.sources.len() {
-            let name = ascii_lower_str(island.sources[i])
+            let name = ascii_lower_str(island.sources[i].name)
             assert !name.contains("streamingvolume") && !name.contains("painvolume") && !name.contains("damagevolume")
             if name.contains("blockingvolume") { walls += 1u64 }
         }

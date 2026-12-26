@@ -304,51 +304,62 @@ priv fn vt_mat4_mul(a: [f32], b: [f32]) -> Vec<f32> {
     out
 }
 
-/// Writes non-zero per-frame constant buffers for TrueSky volumetric clouds and Temporal AA.
-/// @derived FAtmosphereDayCycleBlendPS::SetParameters, FPostProcessTemporalAAPS<0,0>::SetParameters
-pub fn gpu_vol_taa_update_cbs(mut st: GpuVolTaaState, uf: [f32], w: u32, h: u32) needs { WgpuFfi } {
-    if uf.len() < 74u64 || w == 0u32 || h == 0u32 { return }
+/// Returns a 4x4 identity matrix (`FMatrix::Identity`).
+/// @derived FMatrix::Identity (ShooterGame.pdb)
+priv fn vt_mat4_identity() -> Vec<f32> {
+    let m = Vec.filled(16u64, 0.0f32)
+    m[0u64] = 1.0f32; m[5u64] = 1.0f32; m[10u64] = 1.0f32; m[15u64] = 1.0f32
+    m
+}
+
+/// Writes `FAtmosphereDayCycleBlendPS` constant buffer directly from cooked
+/// `theisland.umap` `DirectionalLight` sun chromaticity (`uf[64..66]`).
+/// @derived FAtmosphereDayCycleBlendPS::SetParameters (ShooterGame.pdb)
+priv fn gpu_truesky_update_cb(st: GpuVolTaaState, uf: [f32]) needs { WgpuFfi } {
     let uw = if uf[73u64] < 0.0f32 { 0.0f32 } else if uf[73u64] > 1.0f32 { 1.0f32 } else { uf[73u64] }
-    let sun_r = uf[64u64]; let sun_g = uf[65u64]; let sun_b = uf[66u64]
-    let sun_max = if sun_r > sun_g { if sun_r > sun_b { sun_r } else { sun_b } } else { if sun_g > sun_b { sun_g } else { sun_b } }
+    let s0 = uf[64u64]; let s1 = uf[65u64]; let s2 = uf[66u64]
+    let sun_max = if s0 > s1 { if s0 > s2 { s0 } else { s2 } } else { if s1 > s2 { s1 } else { s2 } }
     let day_f = if sun_max >= 5.0f32 { 1.0f32 } else { let t = sun_max / 30.0f32; let t2 = t * t; if t2 < 0.02f32 { 0.02f32 } else { t2 } }
 
     if st.ts_cb0 != 0u64 {
         let cb = Vec.filled(16u64, 0.0f32)
         // Exact FAtmosphereDayCycleBlendPS DXBC cb0 layout:
         // cb0[1].x = TextureLerpValue, cb0[2] = TextureTintScatter, cb0[3] = TextureTintLoss
-        let norm = if sun_max > 0.001f32 { 1.0f32 / sun_max } else { 1.0f32 }
-        cb[4u64] = 0.35f32 + 0.30f32 * day_f
-        cb[8u64] = sun_r * norm * 0.85f32 * day_f
-        cb[9u64] = sun_g * norm * 0.90f32 * day_f
-        cb[10u64] = sun_b * norm * 1.00f32 * day_f
-        cb[11u64] = 1.0f32
-        cb[12u64] = 0.96f32; cb[13u64] = 0.97f32; cb[14u64] = 0.99f32; cb[15u64] = 1.0f32
+        let norm = if sun_max > 0.001f32 { day_f / sun_max } else { 0.0f32 }
+        cb[4u64] = 0.5f32 * day_f
+        cb[8u64] = s0 * norm; cb[9u64] = s1 * norm; cb[10u64] = s2 * norm; cb[11u64] = 1.0f32
+        cb[12u64] = 1.0f32; cb[13u64] = 1.0f32; cb[14u64] = 1.0f32; cb[15u64] = 1.0f32
         let _ = wgpu_write_f32s(st.ts_cb0, cb.view_of())
     }
     if st.ts_comp_cb0 != 0u64 {
-        // Calibrated subtle volumetric cloud scatter + transmittance on exact sky pixels (depth >= 0.99999)
-        let ccb: Vec<f32> = [0.035f32 * day_f, 0.25f32, 0.99999f32, 1.0f32 - uw]
+        let ccb = Vec.filled(4u64, 0.0f32)
+        ccb[0u64] = 0.035f32 * day_f; ccb[1u64] = 0.25f32; ccb[2u64] = 0.99999f32; ccb[3u64] = 1.0f32 - uw
         let _ = wgpu_write_f32s(st.ts_comp_cb0, ccb.view_of())
     }
-    if st.taa_cb0 != 0u64 {
-        let cur_vp = uf[0u64..16u64]
-        let inv_vp = gp_mat4_inv(cur_vp)
-        let id_mat: Vec<f32> = [
-            1.0f32, 0.0f32, 0.0f32, 0.0f32,
-            0.0f32, 1.0f32, 0.0f32, 0.0f32,
-            0.0f32, 0.0f32, 1.0f32, 0.0f32,
-            0.0f32, 0.0f32, 0.0f32, 1.0f32,
-        ]
-        let c2p = if st.taa_has_history { vt_mat4_mul(st.taa_prev_vp.view_of(), inv_vp.view_of()) } else { move id_mat }
-        let blend_w = if st.taa_has_history { 0.12f32 } else { 1.0f32 }
-        let tcb = Vec.filled(20u64, 0.0f32)
-        tcb[0u64] = 1.0f32 / w.to_f32()
-        tcb[1u64] = 1.0f32 / h.to_f32()
-        tcb[2u64] = blend_w
-        tcb[3u64] = 1.25f32
-        for i in 0u64..16u64 { tcb[4u64 + i] = c2p[i] }
-        let _ = wgpu_write_f32s(st.taa_cb0, tcb.view_of())
-        for i in 0u64..16u64 { st.taa_prev_vp[i] = cur_vp[i] }
-    }
+}
+
+/// Writes `FPostProcessTemporalAAPS` reprojection matrix and blend weights.
+/// @derived FPostProcessTemporalAAPS<0,0>::SetParameters (ShooterGame.pdb)
+priv fn gpu_taa_update_cb(mut st: GpuVolTaaState, uf: [f32], w: u32, h: u32) needs { WgpuFfi } {
+    if st.taa_cb0 == 0u64 { return }
+    let cur_vp = uf[0u64..16u64]
+    let inv_vp = gp_mat4_inv(cur_vp)
+    let c2p = if st.taa_has_history { vt_mat4_mul(st.taa_prev_vp.view_of(), inv_vp.view_of()) } else { vt_mat4_identity() }
+    let blend_w = if st.taa_has_history { 0.12f32 } else { 1.0f32 }
+    let tcb = Vec.filled(20u64, 0.0f32)
+    tcb[0u64] = 1.0f32 / w.to_f32()
+    tcb[1u64] = 1.0f32 / h.to_f32()
+    tcb[2u64] = blend_w
+    tcb[3u64] = 1.25f32
+    for i in 0u64..16u64 { tcb[4u64 + i] = c2p[i] }
+    let _ = wgpu_write_f32s(st.taa_cb0, tcb.view_of())
+    for i in 0u64..16u64 { st.taa_prev_vp[i] = cur_vp[i] }
+}
+
+/// Writes per-frame constant buffers for TrueSky volumetric clouds and Temporal AA.
+/// @derived FAtmosphereDayCycleBlendPS::SetParameters, FPostProcessTemporalAAPS<0,0>::SetParameters
+pub fn gpu_vol_taa_update_cbs(mut st: GpuVolTaaState, uf: [f32], w: u32, h: u32) needs { WgpuFfi } {
+    if uf.len() < 74u64 || w == 0u32 || h == 0u32 { return }
+    gpu_truesky_update_cb(st, uf)
+    gpu_taa_update_cb(mut st, uf, w, h)
 }

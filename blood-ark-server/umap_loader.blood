@@ -750,7 +750,7 @@ pub struct LoadedUmap {
     pub heightfield_tiles: Vec<LandscapeTile>
     pub meshes: Vec<UmapMesh>
     pub copies: Vec<MeshCopy>
-    pub sources: Vec<str>
+    pub sources: Vec<MeshSource>
     pub water_volumes: Vec<WaterVolume>
 }
 
@@ -1753,7 +1753,7 @@ pub fn load_umap_file(
     let sm_found = 0u64
     let sm_copies = 0u64
     let foliage_instances = Vec.new<RawFoliageInstance>()
-    let tiles = Vec.new<LandscapeTile>(); let meshes = Vec.new<UmapMesh>(); let copies = Vec.new<MeshCopy>(); let sources = Vec.new<str>()
+    let tiles = Vec.new<LandscapeTile>(); let meshes = Vec.new<UmapMesh>(); let copies = Vec.new<MeshCopy>(); let sources = Vec.new<MeshSource>()
     let water_volumes = Vec.new<WaterVolume>()
     let mesh_of = Map.new<i32, u32>()
 
@@ -1821,6 +1821,7 @@ pub fn load_umap_file(
                 let full_comp_path = hdr.export_static_path(package_path, ei)
                 let comp_guid = guid_cache.register_static_path(full_comp_path, hdr.summary.package_guid)
                 let blk_u8 = if blocking { 1u8 } else { 0u8 }
+                let size = read_attached_size(span.props, edata.view_of())
                 for ii in 0..cnt {
                     let inst_xf = PhysTransform.from_ue_matrix_bytes(edata.view_of(), arr_off + ii * 80u64)
                     let world_xf = inst_xf.compose(comp_xf)
@@ -1833,6 +1834,7 @@ pub fn load_umap_file(
                             y: world_xf.translation.y,
                             z: world_xf.translation.z,
                             scale: if avg_sc > 0.05f32 && avg_sc < 10.0f32 { avg_sc } else { 1.0f32 },
+                            harvest_scale: size.of(inst_xf.scale.x),
                             kind: fkind,
                             blocking: blk_u8,
                             solid: FoliageSolid.none(),
@@ -1866,7 +1868,7 @@ pub fn load_umap_file(
         }
         let mesh = mesh_of.lookup(sm_idx) ?? 0u32
         let source = sources.len().to_u32()
-        sources.push(hdr.export_static_path(package_path, ei))
+        sources.push(MeshSource { name: hdr.export_static_path(package_path, ei), limits: read_floor_limits(span.props, edata.view_of()) })
         if is_sm {
             copies.push(MeshCopy { place: comp_xf, mesh, source, hidden: false })
             sm_copies += 1u64
@@ -1929,7 +1931,7 @@ pub fn load_umap_file(
         }
         if hull.is_empty() { continue }
         copies.push(MeshCopy { place: PhysTransform.identity(), mesh: meshes.len().to_u32(), source: sources.len().to_u32(), hidden: false })
-        sources.push(hdr.export_static_path(package_path, ei))
+        sources.push(MeshSource { name: hdr.export_static_path(package_path, ei), limits: FloorLimits { creature: 0.0f32, player: 0.0f32 } })
         meshes.push(UmapMesh { package: "", body: TriMeshBvh.build(move hull, 4u64, false) })
     }
 
@@ -2177,7 +2179,7 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>, roots: ArkM
         TriMeshBvh.build(move body, 4u64, false)
     })
     let copies = Vec.new<MeshCopy>()
-    let sources = Vec.new<str>()
+    let sources = Vec.new<MeshSource>()
     let placed = Vec.new<RawFoliageInstance>()
     while !umaps.is_empty() {
         let u = umaps.pop() catch { std.NotFound { .. } => break }
@@ -2197,7 +2199,7 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>, roots: ArkM
             c.source += first_source
             copies.push(c)
         }
-        for i in 0..u.sources.len() { sources.push(u.sources[i].clone()) }
+        for i in 0..u.sources.len() { sources.push(MeshSource { name: u.sources[i].name.clone(), limits: u.sources[i].limits }) }
         for i in 0..u.foliage_instances.len() {
             let f = u.foliage_instances[i]
             if f.solid.copy != NO_COPY { f.solid.copy += first_copy }

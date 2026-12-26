@@ -610,6 +610,8 @@ pub struct LiveRpcEvents {
     pub weather_fog: f32
     pub pending_tribe_invite_name: str
     pub pending_tribe_inviter_guid: u32
+    pub server_fps: f32
+    pub server_day_number: i32
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::ClientAddActorItem_Implementation (nothing received yet)
@@ -643,6 +645,8 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         weather_fog: 0.0f32,
         pending_tribe_invite_name: "",
         pending_tribe_inviter_guid: 0u32,
+        server_fps: 0.0f32,
+        server_day_number: 1i32,
     }
 }
 

@@ -32,9 +32,9 @@ fn CollisionWorld.floor_under(w: CollisionWorld, center: Vec3, shape: CharacterC
         let segment = f32_max(half - radius, 0.0f32)
         let .Some(hit) = w.sweep_capsule(center, down, radius, segment, 1.0f32) else { break }
         if hit.is_under(center, radius) {
-            if hit.normal.z < floor_z && hit.impact_normal.z < floor_z { break }
-            let mesh = w.static_bvh.sweep_capsule(center, down, radius, segment, 1.0f32)
-            return if mesh is .Some(m) && m.t <= hit.t { .Some(m.face_index) } else { .Some(NO_COPY) }
+            let need = if hit.placed_copy() is .Some(c) { w.static_bvh.creature_floor_z(c, floor_z) } else { floor_z }
+            if hit.normal.z < need && hit.impact_normal.z < need { break }
+            return .Some(hit.placed_copy() ?? NO_COPY)
         }
         radius = f32_max(radius - FLOOR_EDGE - 1.0e-4f32, 0.0f32)
         shrink = barrel * 0.9f32
@@ -42,9 +42,9 @@ fn CollisionWorld.floor_under(w: CollisionWorld, center: Vec3, shape: CharacterC
     }
     let down = Vec3.new(0.0f32, 0.0f32, -(shape.half_height + reach))
     let .Some(line) = w.raycast(center, down, 1.0f32) else { return .None }
-    if line.normal.z < floor_z { return .None }
-    let mesh = w.static_bvh.raycast(center, down, 1.0f32)
-    if mesh is .Some(m) && m.t <= line.t { .Some(m.face_index) } else { .Some(NO_COPY) }
+    let need = if line.placed_copy() is .Some(c) { w.static_bvh.creature_floor_z(c, floor_z) } else { floor_z }
+    if line.normal.z < need { return .None }
+    .Some(line.placed_copy() ?? NO_COPY)
 }
 
 /// What `ground_z_at` rests a creature's feet on, for a body wedged where its sweep finds no floor.
@@ -53,7 +53,7 @@ fn CollisionWorld.floor_under(w: CollisionWorld, center: Vec3, shape: CharacterC
 priv fn CollisionWorld.ground_under(w: CollisionWorld, feet: Vec3) -> Option<u32> {
     let land = w.landscape_z_at(feet.x, feet.y, feet.z + 60.0f32)
     let mesh = w.static_bvh.raycast(feet.add(Vec3.new(0.0f32, 0.0f32, 60.0f32)), Vec3.new(0.0f32, 0.0f32, -2000.0f32), 1.0f32)
-    if mesh is .Some(m) && m.normal.z >= 0.707f32 && m.impact_point.z > (land ?? -1.0e9f32) { return .Some(m.face_index) }
+    if mesh is .Some(m) && m.placed_copy() is .Some(c) && m.normal.z >= w.static_bvh.creature_floor_z(c, 0.707f32) && m.impact_point.z > (land ?? -1.0e9f32) { return .Some(c) }
     if land.is_some() { .Some(NO_COPY) } else { .None }
 }
 
@@ -82,7 +82,7 @@ pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals:
     let path = if on == NO_COPY {
         srv.collision.terrain_name_at(feet.x, feet.y)
     } else {
-        srv.collision.static_bvh.sources[srv.collision.static_bvh.copies[on.to_u64()].source.to_u64()].clone()
+        srv.collision.static_bvh.sources[srv.collision.static_bvh.copies[on.to_u64()].source.to_u64()].name.clone()
     }
     if path.is_empty() { return }
     let base = srv.guid_cache.register_static_path(path, Guid.zero())

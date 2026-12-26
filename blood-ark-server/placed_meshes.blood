@@ -12,12 +12,29 @@ pub struct MeshCopy {
     pub hidden: bool
 }
 
-/// What a leaf of `nodes` holds is `copies[left_or_first ..]`; a hit's `face_index` is the copy's place there.
+/// A map component that places meshes, and what it says may walk on them.
+@derive(Eq, Show)
+pub struct MeshSource {
+    pub name: str
+    pub limits: FloorLimits
+}
+
+/// Set on the `face_index` of a hit on a placed mesh; the rest of it is the copy's place in `copies`.
+const COPY_HIT: u32 = 0x8000_0000u32
+
+/// The placed mesh that was hit, by its place in `PlacedMeshes.copies`.
+/// @derived ShooterGameServer.pdb FHitResult::Component, FHitResult::Item
+@budget(max_heap_allocs: 0)
+fn PhysHit.placed_copy(h: PhysHit) -> Option<u32> {
+    if h.face_index & COPY_HIT == 0u32 { .None } else { .Some(h.face_index - COPY_HIT) }
+}
+
+/// What a leaf of `nodes` holds is `copies[left_or_first ..]`.
 pub struct PlacedMeshes {
     pub nodes: Vec<BvhNode>
     pub copies: Vec<MeshCopy>
     pub meshes: Vec<TriMeshBvh>
-    pub sources: Vec<str>
+    pub sources: Vec<MeshSource>
 }
 
 /// A ray (`ray`), or a capsule standing upright, moving from `start` by `delta`.
@@ -64,7 +81,7 @@ priv fn PhysTransform.box_of(t: PhysTransform, b: Aabb) -> Aabb {
 
 /// Sorts the copies into the world's tree. Also says where each copy given went; `NO_COPY` has no body.
 /// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies share their UBodySetup's cooked mesh
-pub fn PlacedMeshes.build(move meshes: Vec<TriMeshBvh>, given: Vec<MeshCopy>, move sources: Vec<str>) -> (PlacedMeshes, Vec<u32>) needs { std.tasks.Tasks } {
+pub fn PlacedMeshes.build(move meshes: Vec<TriMeshBvh>, given: Vec<MeshCopy>, move sources: Vec<MeshSource>) -> (PlacedMeshes, Vec<u32>) needs { std.tasks.Tasks } {
     let boxes = Vec.with_capacity<WorldTri>(given.len())
     let went = Vec.with_capacity<u32>(given.len())
     for i in 0..given.len() {
@@ -88,7 +105,7 @@ pub fn PlacedMeshes.build(move meshes: Vec<TriMeshBvh>, given: Vec<MeshCopy>, mo
 /// A world with nothing standing in it.
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn PlacedMeshes.none() -> PlacedMeshes {
-    PlacedMeshes { nodes: Vec.new<BvhNode>(), copies: Vec.new<MeshCopy>(), meshes: Vec.new<TriMeshBvh>(), sources: Vec.new<str>() }
+    PlacedMeshes { nodes: Vec.new<BvhNode>(), copies: Vec.new<MeshCopy>(), meshes: Vec.new<TriMeshBvh>(), sources: Vec.new<MeshSource>() }
 }
 
 /// One mesh already in world space.
@@ -99,9 +116,17 @@ pub fn PlacedMeshes.of(move body: TriMeshBvh) -> PlacedMeshes {
     let root = body.nodes[0]
     out.nodes.push(BvhNode { min: root.min, left_or_first: 0u32, max: root.max, count: 1u32 })
     out.copies.push(MeshCopy { place: PhysTransform.identity(), mesh: 0u32, source: 0u32, hidden: false })
-    out.sources.push("")
+    out.sources.push(MeshSource { name: "", limits: FloorLimits { creature: 0.0f32, player: 0.0f32 } })
     out.meshes.push(move body)
     out
+}
+
+/// How flat copy `at` must be for a creature that needs `floor_z` elsewhere.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsWalkable, UInstancedStaticMeshComponent::GetOverrideWalkableZ (0x02582cf0)
+@budget(max_heap_allocs: 0)
+fn PlacedMeshes.creature_floor_z(w: PlacedMeshes, at: u32, floor_z: f32) -> f32 {
+    let own = w.sources[w.copies[at.to_u64()].source.to_u64()].limits.creature
+    if own == 0.0f32 { floor_z } else { own }
 }
 
 /// Triangles kept in memory, each mesh's once.
@@ -243,7 +268,7 @@ priv fn PlacedMeshes.probe(w: PlacedMeshes, p: Probe, t_max_in: f32) -> Option<P
             for i in node.left_or_first..(node.left_or_first + node.count) {
                 let c = w.copies[i.to_u64()]
                 if c.hidden { continue }
-                best = w.meshes[c.mesh.to_u64()].probe(c.place, .Some(i), p, t_max, best)
+                best = w.meshes[c.mesh.to_u64()].probe(c.place, .Some(i | COPY_HIT), p, t_max, best)
                 if best is .Some(h) { t_max = h.t }
             }
             continue
@@ -327,7 +352,7 @@ test "a turned, stretched and mirrored copy is met exactly where its triangles s
         }
         let meshes = Vec.new<TriMeshBvh>()
         meshes.push(TriMeshBvh.build(move box, 4u64, false))
-        let (placed, went) = PlacedMeshes.build(move meshes, copies, ["rock"].to_vec())
+        let (placed, went) = PlacedMeshes.build(move meshes, copies, [MeshSource { name: "rock", limits: FloorLimits { creature: 0.0f32, player: 0.0f32 } }].to_vec())
         let whole = TriMeshBvh.build(move flat, 4u64, false)
         let hits = 0u64
         for k in 0..2000 {

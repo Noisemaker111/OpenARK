@@ -267,7 +267,7 @@ struct BvhBranch {
 }
 
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn build_branch(move tris_in: Vec<WorldTri>, max_leaf: u64) -> BvhBranch {
+fn build_branch(move tris_in: Vec<WorldTri>, max_leaf: u64) -> BvhBranch {
     let tris = move tris_in
     let n = tris.len()
     let bounds = Vec.with_capacity<Aabb>(n)

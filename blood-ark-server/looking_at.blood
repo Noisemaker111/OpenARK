@@ -43,6 +43,8 @@ fn ArkServer.look_pitch(srv: ArkServer, ai: u64) -> f32 {
 fn ArkServer.set_look_pitch(srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
     let pitch = srv.look_pitch(ai)
     let _ = srv.layout_dino.set_by_name(mut d_vals, "RemoteViewPitch", .Byte { v: pitch_byte(pitch) })
+    // A creature nobody is near does not move, so its wanted turn stays unsaid.
+    if ai < srv.gameplay.len() && srv.gameplay.stasis[ai] != 0u8 { return }
     let mode = srv.actors.mode[ai]
     let turn = if mode == MODE_FLYING || mode == MODE_SWIMMING { pitch } else { 0.0f32 }
     let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch: turn, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })

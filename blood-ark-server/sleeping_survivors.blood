@@ -107,7 +107,7 @@ fn ArkServer.is_sleeper(srv: ArkServer, ai: u64) -> bool {
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530) dynamic actor NetGUID
-priv fn ArkServer.sleeper_guid(mut srv: ArkServer, ai: u64) -> NetworkGuid {
+fn ArkServer.sleeper_guid(mut srv: ArkServer, ai: u64) -> NetworkGuid {
     srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Sleeper_${srv.actors.actor_id[ai]}")
 }
 

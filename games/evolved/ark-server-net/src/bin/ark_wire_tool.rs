@@ -278,7 +278,7 @@ fn replay(args: &[String]) {
         }
     };
     if has_flag(args, "--gameplay") {
-        match ark_server_net::wire_proxy::gameplay::replay_gameplay(&trace_text, server, &*file_sink, has_flag(args, "--rig3"), has_flag(args, "--diagnostic")) {
+        match ark_server_net::wire_proxy::gameplay::replay_gameplay(&trace_text, None, server, &*file_sink, has_flag(args, "--rig3"), has_flag(args, "--diagnostic")) {
             Ok(count) => println!("gameplay: replayed {count} requests"),
             Err(e) => {
                 eprintln!("gameplay: {e}");
