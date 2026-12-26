@@ -87,9 +87,16 @@ priv fn ArkServer.want_buffs_on(mut srv: ArkServer, pi: u64, ai: u64, pawn: Netw
             if seen.guid.is_valid() && seen.buff == archetype && seen.on == pawn { break .Some(seen.guid) }
         } else { .None }
         let guid = open ?? srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Buff_${class}_${ai}_${srv.peers[pi].handshake.client_id}")
+        // @derived ShooterGameServer.pdb APrimalBuff::SetupForInstigator: mod buffs on a saved survivor attach
+        // with the pawn's saved TargetingTeam before PostLogin team fallback.
+        let buff_team = if !from_gear && (srv.resident_buffs.contains(pkg) || srv.spawn_buffs.contains(pkg)) && ai < srv.metadata.len() && srv.metadata[ai].saved_targeting_team != 0i32 {
+            srv.metadata[ai].saved_targeting_team
+        } else {
+            srv.gameplay.targeting_team[ai]
+        }
         out.push(Wanted {
             guid, archetype, pawn, at, vel: Vec3.zero(),
-            team: srv.gameplay.targeting_team[ai], weapon: false, buff: true, active: true,
+            team: buff_team, weapon: false, buff: true, active: true,
             from_gear, replicates_char_refs: class == "Buff_UnderwaterWalking_C",
         })
     }
