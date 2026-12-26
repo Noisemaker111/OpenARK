@@ -105,6 +105,7 @@ pub struct GpuRenderer {
     pub ps_mods: Vec<u64>
     // Post VS + shared pipelines/BGLs/CBs (from gpu_post_vs.blood)
     pub pvs_h: Vec<u64>
+    pub ext: GpuExtPasses
     // Eye adaptation + LUT blender handles (from gpu_eye.blood)
     pub eye_h: Vec<u64>
     pub eye_ping: u32
@@ -262,7 +263,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         shadow_r32_tex: 0u64, shadow_r32_view: 0u64, mat_bgl: 0u64, def_mat_buf: 0u64, def_mat_bg: 0u64,
         ident_inst_buf: 0u64, skylight_cb0: 0u64, skylight_cb1: 0u64,
         prev_skylight_cb0: 0u64, prev_skylight_cb1: 0u64, tonemap_cb0: 0u64, tonemap_cb1: 0u64,
-        ps_mods: Vec.filled(21u64, 0u64), pvs_h: Vec.filled(86u64, 0u64), eye_h: Vec.filled(21u64, 0u64),
+        ps_mods: Vec.filled(21u64, 0u64), pvs_h: Vec.filled(86u64, 0u64), ext: gpu_ext_passes_empty(), eye_h: Vec.filled(21u64, 0u64),
         eye_ping: 0u32, eye_reset: false, lut_done: false, lut_has_strip: false,
         sky_pipe: 0u64, sky_ps_bg: 0u64, sky_vs_bg: 0u64, sky_vbo: 0u64, sky_ibo: 0u64, sky_idx_cnt: 0u32,
         sky_clouds_tex: 0u64, sky_clouds_view: 0u64, sky_clouds_ready: false,
@@ -411,6 +412,7 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
         wgpu_bg_push_view(mut g, 32u32, r.targets.gbuf_dir_view); wgpu_bg_push_view(mut g, 33u32, r.def_blk_view)
         r.targets.distortion_bg = WgpuFfi.create_bg(r.pvs_h[83u64], g.view_of())
     }
+    gpu_ext_passes_rebuild_bgs(mut r.ext, r.targets, r.clamp_samp, r.pvs_h[76u64])
 }
 
 /// Rebuilds a mesh slot's material + World/Foliage/FX DXBC bind groups via `WgpuFfi`.
@@ -1195,6 +1197,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             if handles.len() < 78u64 * 8u64 { return -1i32 }
             let n = if handles.len() >= 86u64 * 8u64 { 86u64 } else { 78u64 }
             for i in 0u64..n { r.pvs_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
+            gpu_ext_passes_init(mut r.ext, r.ps_mods.view_of(), r.pvs_h.view_of())
             gpu_renderer_rebuild_rt_bgs(mut r)
             0i32
         }
