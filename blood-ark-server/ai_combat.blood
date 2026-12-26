@@ -1041,6 +1041,11 @@ pub fn step_ai_and_status_tick(
             if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 || gp.stasis[ti.to_u64()] != 0u8
                 || (gp.ai[i].impulse_only_melee && gp.ai_state_timer[i] <= 0.0f32)
             {
+                if ti >= 0i32 {
+                    let list = gp.aggro[i]
+                    list.add(ti, AGGRO_ON_DROPPING_TARGET)
+                    gp.aggro[i] = list
+                }
                 gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
                 gp.target_actor_idx[i] = -1i32
                 gp.ai_state_timer[i] = 1.5f32
@@ -1092,6 +1097,11 @@ pub fn step_ai_and_status_tick(
             if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 || gp.stasis[ti.to_u64()] != 0u8
                 || (gp.ai[i].impulse_only_melee && gp.ai_state_timer[i] <= 0.0f32)
             {
+                if ti >= 0i32 {
+                    let list = gp.aggro[i]
+                    list.add(ti, AGGRO_ON_DROPPING_TARGET)
+                    gp.aggro[i] = list
+                }
                 gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
                 gp.target_actor_idx[i] = -1i32
             } else {
@@ -1320,6 +1330,18 @@ pub fn step_world_tick_grounded_ai(
             } else {
                 pz = gz1
                 vz = 0.0f32
+                // @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysicsVolumeChanged (0x024cea00), ImmersionDepth (0x024bce20):
+                // walking creatures that move into deep water transition to swimming.
+                if (dvx != 0.0f32 || dvy != 0.0f32) && actors.kind[i] != KIND_FLYER {
+                    let sub_thresh = gp.ai[i].water_submerged_depth
+                    if collision.water_z_at(px, py, pz + shape.half_height) is .Some(wz)
+                        && (wz - pz) > 2.0f32 * shape.half_height * sub_thresh
+                        && wz - pz > 30.0f32
+                    {
+                        actors.water_z[i] = wz
+                        actors.mode[i] = MODE_SWIMMING
+                    }
+                }
             }
         } else if mode == MODE_FLYING {
             vx = vx + ax * dt
