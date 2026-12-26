@@ -98,6 +98,12 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         assert srv.actors.px[ai] == spawn.x && srv.actors.pz[ai] == spawn.z && srv.actors.px[0] == spawn.x
         let boss = srv.bosses.fights[0].boss
         assert srv.metadata[boss].class_name == "SpiderL_Character_BP_Easy_C"
+        // Her channel opens before her ID is rolled, so the clients there never learn it.
+        assert srv.bosses.arriving.contains(boss) && srv.open_dino_channel(0u64, boss)
+        let .Some(slot) = srv.dino_slot_of_actor(0u64, boss) else { assert false; return }
+        for name in ["DinoID1", "ReplicatedMaxHealth"] {
+            assert srv.layout_dino.get_by_name(srv.peers[0].dino_channels[slot].rep_state.values, name) == srv.layout_dino.get_by_name(srv.layout_dino.default_values(), name)
+        }
         assert srv.actors.max_health[boss] > 1000.0f32 && srv.actors.px[boss] == srv.bosses.arenas[arena].boss_spawn.x
 
         // Her cooked attack states: level-100 spiders from the eggs, then web from range.

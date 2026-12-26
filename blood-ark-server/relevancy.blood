@@ -433,6 +433,22 @@ pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: Ne
     }
 }
 
+/// What a boss has to say while it is still setting itself up: its channel opens before its ID is
+/// rolled, and an ID goes out only with the opening, so clients there never learn it.
+/// Both recorded boss fights show it; what makes stock open the channel that early is not known.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) rolls DinoID1 after APrimalCharacter::BeginPlay (0x004b8690)
+priv fn ArkServer.arriving_boss_props(srv: ArkServer, ai: u64, d_guid: NetworkGuid) -> Vec<RepPropValue> {
+    let vals = srv.layout_dino.default_values()
+    let _ = srv.layout_dino.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
+    let _ = srv.layout_dino.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = srv.layout_dino.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[ai] })
+    let _ = srv.layout_dino.set_by_name(mut vals, "Instigator", .Object { v: d_guid })
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[ai] })
+    let _ = srv.layout_dino.set_by_name(mut vals, "bIsFemale", .Bool { v: srv.gameplay.is_female[ai] != 0u8 })
+    vals
+}
+
 /// Spawns one dino on a channel; false when its class is not cooked.
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530)
 fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
@@ -452,6 +468,8 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         let _ = srv.layout_dino.set_by_name(mut d_vals, "bIsFlying", .Bool { v: true })
     }
     srv.set_dino_movement_base(ai, mut d_vals)
+    let arriving = srv.bosses.arriving.contains(ai)
+    if arriving { d_vals = srv.arriving_boss_props(ai, d_guid) }
     let d_spawn = ActorSpawnHeader.dynamic(
         d_guid,
         srv.stock_guids.dino_archetype(species),
@@ -476,11 +494,14 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         })
         holds = true
     }
-    if srv.dino_status_sub(ai, d_guid, RepState.new(build_status_component_layout())) is .Some(status) { d_subs.push(status) }
+    if srv.dino_status_sub(ai, d_guid, RepState.new(build_status_component_layout())) is .Some(status) {
+        if arriving { status.live_values = status.layout.default_values() }
+        d_subs.push(status)
+    }
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     let native = d_vals.len()
     let layout = srv.layout_dino.clone()
-    if srv.with_script_values(ai, d_vals) is .Some((full, vals, known)) {
+    if !arriving && srv.with_script_values(ai, d_vals) is .Some((full, vals, known)) {
         layout = move full
         d_vals = move vals
         d_ch.rep_state = move known
