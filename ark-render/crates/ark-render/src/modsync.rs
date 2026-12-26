@@ -1230,7 +1230,8 @@ pub fn ready(server: &Server) -> bool {
             set_live_progress(None);
             set_live_summary(None);
             crate::mod_panel::clear_offered();
-            let n = install.mods.len();
+            let mod_ids = install.mods.clone();
+            let n = mod_ids.len();
             if install.did_unpack {
                 if let Some(sub) = subsystem() {
                     crate::livemods::refresh_steam_workshop(sub);
@@ -1238,6 +1239,8 @@ pub fn ready(server: &Server) -> bool {
             }
             crate::log(&format!("modsync: all {n} server mods ready ({seconds:.1} s)"));
             crate::loadfix::invalidate_file_index();
+            // Connecting takes seconds; the mods' files are opened meanwhile.
+            crate::loadfix::trigger_mod_prewarm(&mod_ids);
             crate::diag::event("modsync_ready", &format!("all {n} server mods ready in {seconds:.1} s"), &format!("\"seconds\":{seconds:.1}"));
             s.install = None;
             true

@@ -525,6 +525,49 @@ export function parseExportProperties(pkg: ParsedPackage, exp: UassetExport): Pr
 }
 
 /** Finds the primary ClassDefaultObject export (`Default__*`) and its BlueprintGeneratedClass export. */
+/**
+ * Reads a cooked Texture2D export the way the game does (`UTexture::SerializeCookedPlatformData`,
+ * `SerializePlatformData`, `FTexture2DMipMap::Serialize`) and throws where the game would misread it.
+ * The game trusts every count here: a shifted field became 943,873,862 mips, 90 GB and a fatal error.
+ */
+export function checkCookedTexture(pkg: ParsedPackage, exp: UassetExport): void {
+  const end = exp.serialOffset + exp.serialSize;
+  const formats = new Map(pkg.names.flatMap((n, i) => (n.startsWith("PF_") ? [[i, n] as const] : [])));
+  let why = "";
+  for (let at = exp.serialOffset; at + 8 <= end; at++) {
+    const format = formats.get(pkg.buffer.readInt32LE(at));
+    if (!format || pkg.buffer.readInt32LE(at + 4) !== 0) continue;
+    try {
+      const r = new Reader(pkg.buffer, at + 8, end);
+      const skip = pkg.ue4Version < 405 ? r.i32() : r.i64();
+      const [width, height, slices] = [r.i32(), r.i32(), r.i32()];
+      const named = r.fstring();
+      if (named !== format) throw new Error(`platform data names pixel format ${JSON.stringify(named)}, expected ${format}`);
+      r.i32(); // first mip
+      const mips = r.i32();
+      if (width <= 0 || height <= 0 || slices <= 0 || mips <= 0 || mips > 16) throw new Error(`${width}x${height}x${slices} with ${mips} mips`);
+      for (let m = 0; m < mips; m++) {
+        r.i32(); // cooked
+        const flags = r.u32();
+        const count = r.i32();
+        r.i32(); // size on disk
+        r.i64(); // offset in file
+        // Only a payload at the end of the file (1) or an unused one (0x20) is not right here.
+        if ((flags & 0x21) === 0) r.pos += count;
+        if (count < 0 || r.pos + 8 > end) throw new Error(`mip ${m} of ${count} bytes runs past the export`);
+        const [w, h] = [r.i32(), r.i32()];
+        if (w < 1 || h < 1 || w > Math.max(4, width >> m) || h > Math.max(4, height >> m)) throw new Error(`mip ${m} is ${w}x${h} in a ${width}x${height} texture`);
+      }
+      if (r.pos !== skip) throw new Error(`platform data ends at ${r.pos}, its skip offset says ${skip}`);
+      if (r.fname(pkg.names) !== "None") throw new Error("platform data has no end marker");
+      return;
+    } catch (e) {
+      why ||= (e as Error).message;
+    }
+  }
+  throw new Error(why || "no platform data");
+}
+
 export function findCdoAndClass(pkg: ParsedPackage): { cdo?: UassetExport; bpClass?: UassetExport } {
   const cdo = pkg.exports.find((e) => e.objectName.startsWith("Default__"));
   if (!cdo) return {};

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { extractTextureFromUasset } from "../ark-render/tools/ark-assets";
 import { CRAFTING_STATIONS } from "../ark-render/tools/mod/stations";
-import { findCdoAndClass, parseExportProperties, parsePackage, resolveIndex, type UPropVal } from "./sim/uasset-props";
+import { checkCookedTexture, findCdoAndClass, parseExportProperties, parsePackage, resolveIndex, type UPropVal } from "./sim/uasset-props";
 
 export interface BuiltinMod {
   id: string;
@@ -90,6 +90,11 @@ export function checkCookedMod(dir: string, folder: string, nonCraftableItems = 
       const type = resolveIndex(pkg, exp.classIndex);
       if (exp.outerIndex === 0 && packageRef(type) === "/script/engine.texture2d") {
         textures.set(`${owner}.${exp.objectName}`.toLowerCase(), buffer);
+        try {
+          checkCookedTexture(pkg, exp);
+        } catch (e) {
+          problems.push(`${rel}: the game cannot read this texture (${(e as Error).message})`);
+        }
       }
     }
   }

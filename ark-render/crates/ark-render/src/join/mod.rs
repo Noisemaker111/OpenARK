@@ -238,9 +238,9 @@ pub fn on_connect_substate(substate: StageSubstate) {
     with_coord(|c| c.on_connect_substate(substate, now_ms, unix_ms));
 }
 
-pub fn on_load_game_data(mod_count: usize, mod_ids: &[u64]) {
+pub fn on_load_game_data(mod_count: usize, mod_ids: &[u64], core_loaded: bool) {
     let (now_ms, unix_ms) = (crate::diag::elapsed_ms(), now_unix_ms());
-    with_coord(|c| c.on_load_game_data(mod_count, mod_ids, now_ms, unix_ms));
+    with_coord(|c| c.on_load_game_data(mod_count, mod_ids, core_loaded, now_ms, unix_ms));
 }
 
 pub fn on_load_map(map: &str) {
