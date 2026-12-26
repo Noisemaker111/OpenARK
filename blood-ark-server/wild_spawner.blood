@@ -44,6 +44,7 @@ pub struct SpawnEntry {
     pub chances: Vec<f32>
     pub weight: f32
     pub min_water: f32
+    pub levels: EntryLevels
 }
 
 pub struct SpawnContainer {
@@ -69,6 +70,10 @@ pub struct SpawnZone {
     pub next_at: f64
     pub only_classes: Vec<str>
     pub ignore_classes: Vec<str>
+    /// `ForceOverrideNPCBaseLevel`, 0 where creatures roll their own.
+    pub forced_level: i32
+    /// `NPCLevelMultiplier`.
+    pub level_scale: f32
 }
 
 pub struct WildSpawner {
@@ -117,7 +122,7 @@ pub fn ArkServer.roll_wild_level(mut srv: ArkServer, species: u16) -> i32 {
 }
 
 /// @derived UE4.5 FRandomStream::GetFraction
-priv fn WildSpawner.roll(mut w: WildSpawner) -> f32 {
+fn WildSpawner.roll(mut w: WildSpawner) -> f32 {
     w.seed = w.seed.wrapping_mul(196314165u32).wrapping_add(907633515u32)
     (w.seed >> 8u32).to_f32() / 16_777_216.0f32
 }
@@ -201,7 +206,7 @@ priv fn flag_of(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.Propert
 
 /// A top-level BoolProperty keeps its value in the tag, not the payload.
 /// @derived UE4.5 FPropertyTag BoolVal
-priv fn tagged_bool(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> Option<bool> {
+fn tagged_bool(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> Option<bool> {
     for i in 0..props.props.len() {
         if pkg.name_is(props.props[i].name, name) && props.props[i].tag is .Bool { value } { return .Some(value != 0u8) }
     }
@@ -252,6 +257,7 @@ fn read_spawn_container(roots: ArkMapRoots, package: str) -> SpawnContainer need
                 chances,
                 weight: map_f32(chain[c].pkg, props, "EntryWeight", 1.0f32),
                 min_water: map_f32(chain[c].pkg, props, "WaterOnlySpawnMinimumWaterHeight", 0.0f32),
+                levels: read_entry_levels(chain[c].pkg, props),
             })
         }
     }
@@ -388,6 +394,8 @@ priv fn ArkServer.read_zone_map(mut srv: ArkServer, roots: ArkMapRoots, path: st
             next_at: 0.0f64,
             only_classes: class_names(pkg, prop_named(pkg, props, "OnlyCountDinoClasses")),
             ignore_classes: class_names(pkg, prop_named(pkg, props, "IgnoreDinoClasses")),
+            forced_level: int_of(pkg, props, chains[ci], "ForceOverrideNPCBaseLevel", 0i32),
+            level_scale: f32_of(pkg, props, chains[ci], "NPCLevelMultiplier", 1.0f32),
         }
         let counted = array_of(prop_named(pkg, props, "LinkedZoneVolumes"))
         for k in 0..counted.len() {
@@ -523,9 +531,11 @@ priv fn ArkServer.spawn_keepouts(srv: ArkServer, mut out: Vec<(Vec3, f32)>) {
     }
 }
 
-/// One dino of a group at `spot`, when the ground and water there suit it.
+/// Creature `row.1` of spawn entry `row.0` at (x, y), when the ground and water there suit it.
 /// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs water checks
-priv fn ArkServer.place_member(mut srv: ArkServer, mut w: WildSpawner, zi: u64, vi: u64, species: u16, x: f32, y: f32, min_water: f32) -> bool {
+priv fn ArkServer.place_member(mut srv: ArkServer, mut w: WildSpawner, zi: u64, vi: u64, species: u16, x: f32, y: f32, row: (u64, u64)) -> bool {
+    let ci = w.zones[zi].container
+    let min_water = w.containers[ci].entries[row.0].min_water
     let .Some(floor) = srv.spawn_floor(w.volumes[vi], x, y) else { return false }
     let surface = srv.collision.water_z_at(x, y, floor + 1.0f32) ?? -1.0e9f32
     let depth = surface - floor
@@ -538,7 +548,10 @@ priv fn ArkServer.place_member(mut srv: ArkServer, mut w: WildSpawner, zi: u64, 
         return false
     }
     if !srv.spawn_point_clear(w.keepouts, Vec3.new(x, y, z)) { return false }
-    let level = srv.roll_species_level(species, w.roll(), w.roll())
+    let pick = w.roll()
+    let within = w.roll()
+    let from = w.containers[ci].entries[row.0].levels.for_member(mut w, row.1, w.zones[zi].forced_level, w.zones[zi].level_scale, srv.multipliers.difficulty)
+    let level = srv.spawned_species_level(species, from, pick, within)
     let ai = srv.spawn_wild_dino(species, Vec3.new(x, y, z), surface, level, w.roll() * 360.0f32)
     // Asleep until the next stasis pass finds a survivor near it.
     srv.gameplay.stasis[ai] = 1u8
@@ -570,7 +583,6 @@ priv fn ArkServer.spawn_group(mut srv: ArkServer, mut w: WildSpawner, zi: u64, m
     let x = w.volumes[vi].lo.x + w.roll() * (w.volumes[vi].hi.x - w.volumes[vi].lo.x)
     let y = w.volumes[vi].lo.y + w.roll() * (w.volumes[vi].hi.y - w.volumes[vi].lo.y)
     if !w.volumes[vi].holds(x, y, w.volumes[vi].lo.z) { return }
-    let min_water = w.containers[ci].entries[ei].min_water
     for k in 0..w.containers[ci].entries[ei].classes.len() {
         if counted.len() >= w.zones[zi].desired.to_u64() { return }
         let chance = if k < w.containers[ci].entries[ei].chances.len() { w.containers[ci].entries[ei].chances[k] } else { 1.0f32 }
@@ -586,7 +598,7 @@ priv fn ArkServer.spawn_group(mut srv: ArkServer, mut w: WildSpawner, zi: u64, m
         if k >= w.containers[ci].entries[ei].species.len() { continue }
         let .Some(species) = w.containers[ci].entries[ei].species[k] else { continue }
         let offset = if k < w.containers[ci].entries[ei].offsets.len() { w.containers[ci].entries[ei].offsets[k] } else { Vec3.zero() }
-        if srv.place_member(mut w, zi, vi, species, x + offset.x, y + offset.y, min_water) {
+        if srv.place_member(mut w, zi, vi, species, x + offset.x, y + offset.y, (ei, k)) {
             counted.push(srv.actors.len() - 1u64)
         }
     }
