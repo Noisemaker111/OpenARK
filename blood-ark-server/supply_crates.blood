@@ -827,7 +827,7 @@ pub fn ArkServer.enable_supply_drops(mut srv: ArkServer) needs { std.sys.Fs } {
 
 /// An actor's root component location.
 /// @derived UE4.5 USceneComponent RelativeLocation of the actor's RootComponent
-priv fn actor_location(pkg: blood_ark_core.UassetPackage, raw: [u8], actor: u64) -> Option<Vec3> {
+fn actor_location(pkg: blood_ark_core.UassetPackage, raw: [u8], actor: u64) -> Option<Vec3> {
     if actor >= pkg.exports.len() { return .None }
     let .Some(props) = cooked_export_props(pkg, raw, actor) else { return .None }
     let .Some(.Object { index }) = prop_named(pkg, props, "RootComponent") else { return .None }

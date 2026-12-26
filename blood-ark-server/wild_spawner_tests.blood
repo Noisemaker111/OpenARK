@@ -52,7 +52,7 @@ priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { 
     srv.wild.volumes.clear()
     srv.wild.volumes.push(SpawnVolume {
         lo: Vec3.new(center.x - h, center.y - h, center.z - h), hi: Vec3.new(center.x + h, center.y + h, center.z + h),
-        hull, count_land: true, count_water: false,
+        hull, count_land: true, count_water: false, only_classes: Vec.new<str>(), ignore_classes: Vec.new<str>(),
     })
     let count_volumes = Vec.new<u64>()
     count_volumes.push(0u64)
@@ -61,8 +61,9 @@ priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { 
     srv.wild.zones.clear()
     srv.wild.zones.push(SpawnZone {
         name: "", manual: false, desired, container, count_volumes, spawn_volumes, never_water: true, only_water: false,
+        points: Vec.new<Vec3>(), player_distance: PLAYER_DISTANCE_CM, tamed_distance: TAMED_DISTANCE_CM,
+        structure_distance: STRUCTURE_DISTANCE_CM, min_floor_normal: MIN_FLOOR_NORMAL,
         interval: 45.0f32, interval_max: 0.0f32, last_at: NEVER_SPAWNED, wait: 0.0f32,
-        only_classes: Vec.new<str>(), ignore_classes: Vec.new<str>(),
     })
     // A world just made, which fills at once.
     srv.world_time_offset = 0.0f64 - srv.tick_count.to_f64() / 30.0f64
@@ -82,12 +83,39 @@ test "the island's cooked zone managers load with their tables, volumes and desi
         desired += srv.wild.zones[z].desired.to_u64()
         if !srv.wild.zones[z].spawn_volumes.is_empty() && !srv.wild.zones[z].count_volumes.is_empty() { placed += 1u64 }
     }
+    // A bee zone starts its queens only at its ten listed points.
+    let pointed = 0u64
+    for z in 0..srv.wild.zones.len() {
+        if !srv.wild.zones[z].points.is_empty() && srv.wild.zones[z].name.contains("PersistentGameplaySublevel_DinoSpawns") { pointed += 1u64 }
+        if !srv.wild.zones[z].name.ends_with("DinoSpawns.umap:BeeZoneManager") { continue }
+        assert srv.wild.zones[z].points.len() == 10u64
+        srv.load_table_species(srv.wild.zones[z].container)
+        // No map is loaded here, so the bare sea would stand over the points.
+        srv.wild.zones[z].never_water = false
+        let name = srv.wild.zones[z].name.clone()
+        let first = srv.actors.len()
+        srv.fill_zone(name)
+        assert srv.actors.len() == first + srv.wild.zones[z].desired.to_u64()
+        for a in first..srv.actors.len() {
+            let on_point = false
+            for p in 0..srv.wild.zones[z].points.len() {
+                if srv.wild.zones[z].points[p].sub(Vec3.new(srv.actors.px[a], srv.actors.py[a], srv.actors.pz[a])).len() < 1.0f32 { on_point = true }
+            }
+            assert on_point
+        }
+    }
+    assert pointed == 15u64
+    // Three compies and a bit fill one place; a queen fills a whole one.
+    let .Some(compy) = srv.ensure_dino_species("Compy_Character_BP_C") else { assert false; return }
+    assert std.f32.abs(srv.dino_registry.zone_counting[compy.to_u64()].weight - 0.3f32) < 0.001f32
+    let .Some(queen) = srv.ensure_dino_species("Bee_Queen_Character_BP_C") else { assert false; return }
+    assert srv.dino_registry.zone_counting[queen.to_u64()].weight == 1.0f32
     let rows = 0u64
     for c in 0..srv.wild.containers.len() {
         assert !srv.wild.containers[c].entries.is_empty()
         rows += srv.wild.containers[c].entries.len()
     }
-    assert srv.wild.zones.len() == 860u64 && placed == 860u64 && desired == 17660u64
+    assert srv.wild.zones.len() == 860u64 && placed == 860u64 && desired == 17695u64
     assert srv.wild.containers.len() == 66u64 && rows > 100u64
     }
 }
