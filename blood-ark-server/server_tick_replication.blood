@@ -164,6 +164,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].char_guid)
             let status_vals = if ai < srv.gameplay.len() {
                 let sv = build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, ai)
+                srv.set_told_status(srv.layout_player_status, mut sv, ai)
                 let (hypo, hyper) = srv.insulation(ai)
                 if hypo != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut sv, "HypoCharacterInsulationValue", .Float { v: hypo }) }
                 if hyper != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut sv, "HyperCharacterInsulationValue", .Float { v: hyper }) }
