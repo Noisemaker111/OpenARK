@@ -76,7 +76,7 @@ priv fn cooked_component_visibility(pk: Packages, component: u64) -> (bool, Vec<
     let replicates = false
     for p in 0..list.props.len() {
         let prop = list.props[p]
-        if pk.files[0].pkg.name_is(prop.name, "bReplicates") {
+        if pk.files[0].pkg.name_is(prop.name, "bReplicates") || pk.files[0].pkg.name_is(prop.name, "bReplicateThisComponent") {
             if prop.tag is .Bool { value } && value != 0u8 { replicates = true }
             continue
         }
@@ -118,14 +118,42 @@ pub fn ArkServer.load_visible_foliage_levels(mut srv: ArkServer) needs { std.sys
             let pk = Packages { files: move files, loaded: Map.new<str, u64>() }
             for e in 0..pk.files[0].pkg.exports.len() {
                 let ex = pk.files[0].pkg.exports[e]
+                if pk.files[0].pkg.class_of(ex) == "World" {
+                    let wname = pk.files[0].pkg.name(ex.object_name)
+                    if wname.eq_ignore_ascii_case(stem) && wname != stem {
+                        let cut = pkg.len() - stem.len()
+                        pkg = "${pkg[0u64..cut]}$wname"
+                        stem = move wname
+                    }
+                    break
+                }
+            }
+            for e in 0..pk.files[0].pkg.exports.len() {
+                let ex = pk.files[0].pkg.exports[e]
                 if pk.files[0].pkg.class_of(ex) != "InstancedFoliageActor" { continue }
                 let actor_name = pk.files[0].pkg.name(ex.object_name)
                 let actor_lo = ascii_lower_str(actor_name.clone())
                 let pairs = foliage_actor_pairs(pk, e)
-                let comps = Vec.new<(NetworkGuid, Vec<u32>)>()
+                let comp_indices = Vec.new<i32>()
                 for i in 0..pairs.len() {
                     let (_, comp_idx) = pairs[i]
-                    if comp_idx <= 0i32 { continue }
+                    if comp_idx > 0i32 && !comp_indices.contains(comp_idx) { comp_indices.push(comp_idx) }
+                }
+                if export_props(pk, 0u64, e) is .Some(alist) {
+                    for p in 0..alist.props.len() {
+                        if !pk.files[0].pkg.name_is(alist.props[p].name, "ReplicatedComponents") { continue }
+                        if alist.props[p].value is .Array { items } {
+                            for i in 0..items.len() {
+                                if items[i] is .Object { index } && index > 0i32 && !comp_indices.contains(index) {
+                                    comp_indices.push(index)
+                                }
+                            }
+                        }
+                    }
+                }
+                let comps = Vec.new<(NetworkGuid, Vec<u32>)>()
+                for i in 0..comp_indices.len() {
+                    let comp_idx = comp_indices[i]
                     let comp_name = object_leaf(pk, comp_idx)
                     if comp_name.is_empty() { continue }
                     let (replicates, cooked_words) = cooked_component_visibility(pk, (comp_idx - 1i32).to_u64())

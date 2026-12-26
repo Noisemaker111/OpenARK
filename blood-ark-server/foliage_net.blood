@@ -182,20 +182,16 @@ priv fn ArkServer.send_saved_foliage_subs(mut srv: ArkServer, pi: u64, mut ch: A
             for i in idx..end {
                 let (cguid, words) = srv.respawns.saved_actors[sa_idx].components[i]
                 if words.is_empty() || already_sent.contains(cguid) { continue }
-                let arr = if srv.respawns.sizes.lookup(cguid.val) is .Some(_) {
-                    let live_words = srv.visibility_words(actor, cguid)
-                    if live_words > 0u64 && live_words <= 4096u64 {
-                        srv.hidden_words(cguid, live_words)
-                    } else {
-                        let a = Vec.with_capacity<RepPropValue>(words.len())
-                        for w in 0..words.len() { a.push(.UInt32 { v: words[w] }) }
-                        a
-                    }
-                } else {
-                    let a = Vec.with_capacity<RepPropValue>(words.len())
-                    for w in 0..words.len() { a.push(.UInt32 { v: words[w] }) }
-                    a
+                let bits = Vec.with_capacity<u32>(words.len())
+                for w in 0..words.len() { bits.push(words[w]) }
+                for d in 0..srv.foliage.depleted_indices.len() {
+                    let n = srv.foliage.nodes[srv.foliage.depleted_indices[d].to_u64()]
+                    if n.component_guid != cguid { continue }
+                    let w = (n.instance_index / 32u32).to_u64()
+                    if w < bits.len() { bits[w] = bits[w] & (0xFFFF_FFFFu32 ^ (1u32 << (n.instance_index % 32u32))) }
                 }
+                let arr = Vec.with_capacity<RepPropValue>(bits.len())
+                for w in 0..bits.len() { arr.push(.UInt32 { v: bits[w] }) }
                 let live = Vec.with_capacity<RepPropValue>(1u64)
                 live.push(.Array { items: move arr })
                 subs.push(SubobjectRepEntry {

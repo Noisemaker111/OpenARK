@@ -24,6 +24,9 @@ pub struct EnvironmentFx {
     pub sea_y_m: f32
     pub caustic_strength: f32
     pub underwater_fog_density: f32
+    pub underwater_tint_r: f32
+    pub underwater_tint_g: f32
+    pub underwater_tint_b: f32
     pub fire_light_count: u32
     pub fire0: FireLight
     pub fire1: FireLight
@@ -35,7 +38,10 @@ pub fn EnvironmentFx.none() -> EnvironmentFx {
     EnvironmentFx {
         sea_y_m: -10000.0f32,
         caustic_strength: 0.0f32,
-        underwater_fog_density: 0.042f32,
+        underwater_fog_density: 0.0f32,
+        underwater_tint_r: 0.0f32,
+        underwater_tint_g: 0.0f32,
+        underwater_tint_b: 0.0f32,
         fire_light_count: 0u32,
         fire0: FireLight.none(),
         fire1: FireLight.none(),
@@ -48,7 +54,10 @@ pub fn EnvironmentFx.with_sea(sea_y_m: f32, caustic_strength: f32) -> Environmen
     EnvironmentFx {
         sea_y_m,
         caustic_strength,
-        underwater_fog_density: 0.025f32,
+        underwater_fog_density: 0.0f32,
+        underwater_tint_r: 0.0f32,
+        underwater_tint_g: 0.0f32,
+        underwater_tint_b: 0.0f32,
         fire_light_count: 0u32,
         fire0: FireLight.none(),
         fire1: FireLight.none(),
@@ -1423,10 +1432,10 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     write_f32_le(mut out, 320u64, fx.fire1.x); write_f32_le(mut out, 324u64, fx.fire1.y); write_f32_le(mut out, 328u64, fx.fire1.z); write_f32_le(mut out, 332u64, fx.fire1.intensity)
     write_f32_le(mut out, 336u64, fx.fire2.x); write_f32_le(mut out, 340u64, fx.fire2.y); write_f32_le(mut out, 344u64, fx.fire2.z); write_f32_le(mut out, 348u64, fx.fire2.intensity)
     write_f32_le(mut out, 352u64, fx.fire3.x); write_f32_le(mut out, 356u64, fx.fire3.y); write_f32_le(mut out, 360u64, fx.fire3.z); write_f32_le(mut out, 364u64, fx.fire3.intensity)
-    // underwater_tint (rich tropical turquoise-cerulean rgb + volumetric depth fog density)
-    write_f32_le(mut out, 368u64, 0.014f32)
-    write_f32_le(mut out, 372u64, 0.275f32)
-    write_f32_le(mut out, 376u64, 0.395f32)
+    // underwater_tint (decoded PP_underwaterExtinction_Inst LinearColor + Beer-Lambert extinction density)
+    write_f32_le(mut out, 368u64, fx.underwater_tint_r)
+    write_f32_le(mut out, 372u64, fx.underwater_tint_g)
+    write_f32_le(mut out, 376u64, fx.underwater_tint_b)
     write_f32_le(mut out, 380u64, fx.underwater_fog_density)
 }
 

@@ -3,6 +3,8 @@
 //! A pack is `world/` (the save a session started from, or the `worlds/<w>/` its `world.txt` names) and
 //! `sessions/<name>/{stock.jsonl,net-layout.txt}`: the raw
 //! packets of the real game on the real server. The truth is decoded from those packets on every run; nothing is precomputed.
+#[cfg(target_env = "musl")]
+mod alloc;
 mod fakes;
 mod features;
 mod strip;
@@ -12,6 +14,10 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
+
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static MEMORY: alloc::PerThread = alloc::PerThread;
 
 const USAGE: &str = "openark-server-truth score --pack <dir> --server <blood-ark-server> --content <dir with ShooterGame/Content> [--content-hash <hash>] [--out <result.json>] [--why <text>] [--only <recording>,...]
 openark-server-truth check --pack <dir> --content <dir>    the recorder's: stock against itself must match everything, and no fake server may
@@ -136,8 +142,29 @@ fn check(pack: &Path, content: &Path) -> Res<()> {
     let bad: Vec<String> = result.iter().filter_map(|f| f.why.as_ref().map(|w| format!("{}: {w}", f.name))).collect();
     println!("stock against itself: {} of {} recorded features match", result.len() - bad.len(), result.len());
     if !bad.is_empty() { return Err(bad.join("\n")); }
+    let chance = chances(&mut sessions);
+    if !chance.is_empty() { return Err(chance.join("\n")); }
     let passed = fakes::pass(&mut sessions);
     if passed.is_empty() { Ok(()) } else { Err(passed.join("\n")) }
+}
+
+/// What the world shows and says of itself that stock does not do again: each recording stands in for the server in another of its
+/// scene, and a feature that fails there is chance, which no rule may ask of a build. What answers the player is left out: they do
+/// not press the same keys at the same moment twice, and a build is held to the recording it replays.
+fn chances(sessions: &mut [Session]) -> Vec<String> {
+    let scene = |n: &str| n.split("-take").next().unwrap_or(n).to_string();
+    let all: Vec<(String, Vec<_>)> = sessions.iter().map(|s| (scene(&s.name), s.stock.clone())).collect();
+    for (k, s) in sessions.iter_mut().enumerate() {
+        let of: Vec<usize> = (0..all.len()).filter(|n| all[*n].0 == all[k].0).collect();
+        let me = of.iter().position(|n| *n == k).unwrap_or(0);
+        s.ours = all[of[(me + 1) % of.len()]].1.clone();
+    }
+    let result = score(sessions);
+    let world = |f: &&Feature| (f.name.starts_with("shows ") && !f.name.starts_with("shows no ")) || f.name.starts_with("state ");
+    let of: Vec<&Feature> = result.iter().filter(world).collect();
+    let bad: Vec<String> = of.iter().filter_map(|f| Some(format!("chance, by stock's own recordings: {}: {}", f.name, f.why.as_ref()?))).collect();
+    println!("one stock recording for another: {} of {} features of the world match", of.len() - bad.len(), of.len());
+    bad
 }
 
 /// A recording with the real server on both sides.

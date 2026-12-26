@@ -4,9 +4,7 @@ name: warm
 on:
   push:
     branches: [main]
-  workflow_run: # a merge by the queue starts no push run
-    workflows: [queue]
-    types: [completed]
+  workflow_dispatch: # the queue starts it after a merge: its merges start no push run, and a workflow_run may save no cache
 permissions:
   contents: read
 concurrency:
@@ -22,6 +20,10 @@ jobs:
           ref: main
           persist-credentials: false
       - run: echo "trunk=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Date each file by its content
+        # Blood keeps a test's result while the files it was built from keep their dates, and a checkout dates every file today.
+        run: |
+          git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
       - id: kept
         uses: actions/cache@v4
         with:

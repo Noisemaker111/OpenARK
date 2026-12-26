@@ -10,6 +10,9 @@ pub struct ActorMetadata {
     pub tamer_string: str
     pub tribe_name: str
     pub steam_id: u64
+    /// Saved `PlatformProfileID` (`UniqueNetIdRepl`) and `PlatformProfileName` on survivor pawns.
+    pub platform_profile_id: str
+    pub platform_profile_name: str
     /// A creature's `ColorSetIndices`, a byte a region (`paint.blood`).
     pub colors: u64
     /// Its parents' lines (`ancestry.blood`).
@@ -38,6 +41,8 @@ pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
         tamer_string: "",
         tribe_name: "",
         steam_id: 0u64,
+        platform_profile_id: "",
+        platform_profile_name: "",
         colors: 0u64,
         family: Family.none(),
         care: Care.none(),
@@ -62,6 +67,8 @@ pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) ->
         tamer_string: "",
         tribe_name: tribe_name.clone(),
         steam_id,
+        platform_profile_id: "",
+        platform_profile_name: "",
         colors: 0u64,
         family: Family.none(),
         care: Care.none(),

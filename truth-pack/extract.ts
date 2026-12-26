@@ -46,6 +46,9 @@ const SCENE_TIME_OF_DAY: Record<string, number> = {
   creatures: 12.0,
   snow: 20.0,
   "big-base": 12.0,
+  redwoods: 16.5,
+  "sunrise-beach": 6.25,
+  "volcano-rim": 14.0,
 };
 
 function toPortablePath(p: string): string {
@@ -402,9 +405,24 @@ function extractOneScene(
   const rdcPath = path.join(dir, `${sceneName}.rdc`);
   const xmlPath = path.join(dir, `${sceneName}.zip.xml`);
   const zipPath = path.join(dir, `${sceneName}.zip`);
-  const pngPath = path.join(dir, `${sceneName}-frames.png`);
+  const rdcPngPath = path.join(dir, `${sceneName}-rdc.png`);
+  const framesPngPath = path.join(dir, `${sceneName}-frames.png`);
 
   if (!fs.existsSync(rdcPath)) throw new Error(`Missing raw .rdc capture: ${rdcPath}`);
+  if (!fs.existsSync(rdcPngPath) && fs.existsSync(RENDERDOCCMD)) {
+    const th = spawnSync(RENDERDOCCMD, ["thumb", "-o", rdcPngPath, rdcPath], {
+      encoding: "utf8",
+      timeout: 60_000,
+      windowsHide: true,
+    });
+    if (th.status !== 0) {
+      try { fs.rmSync(rdcPngPath, { force: true }); } catch {}
+    }
+  }
+  // Prefer the .rdc's own embedded 1920x1080 presented backbuffer so pixel_ref and View/cbuffers
+  // are guaranteed to come from the exact same D3D11 frame (zero mid-fall / 1-2s screenshot desync).
+  const pngPath = fs.existsSync(rdcPngPath) ? rdcPngPath : framesPngPath;
+  const pngFileName = fs.existsSync(rdcPngPath) ? `${sceneName}-rdc.png` : fs.existsSync(framesPngPath) ? `${sceneName}-frames.png` : null;
   if (!fs.existsSync(xmlPath) || !fs.existsSync(zipPath)) {
     if (!fs.existsSync(RENDERDOCCMD)) throw new Error(`Missing renderdoccmd.exe at ${RENDERDOCCMD}`);
     console.error(`Unpacking ${sceneName}.rdc -> ${sceneName}.zip.xml ...`);
@@ -746,7 +764,9 @@ function extractOneScene(
   const tonemapSat = tonemapCb0 ? round4(readF32(tonemapCb0, 76) - readF32(tonemapCb0, 77)) : null;
   const tonemapFilmCm2 = tonemapCb0 ? round4(readF32(tonemapCb0, 87)) : null;
   const tonemapFilm4 = tonemapCb0 ? readF32Vec(tonemapCb0, 88, 4) : null;
-  const tonemapFilm2 = tonemapCb0 ? readF32Vec(tonemapCb0, 92, 2) : null;
+  // cb0[23] (f[92..94] = [0.75, 0.166, 0.0833]) in FPostProcessTonemapPS holds recycled FXAA 3.11 constants,
+  // not ColorCurve_Ch1_Ch2 (stock uses the 3D LUT from FLUTBlenderPS); keep null rather than mislabeling FXAA.
+  const tonemapFilm2: number[] | null = null;
   const tonemapBloomRgb = tonemapCb0 ? readF32Vec(tonemapCb0, 112, 3) : null;
   const tonemapVignette = tonemapCb0 ? round4(readF32(tonemapCb0, 123)) : null;
   const tonemapDirt = tonemapCb1 ? round4(readF32(tonemapCb1, 0)) : null;
@@ -766,9 +786,9 @@ function extractOneScene(
       xml_file: `${sceneName}.zip.xml`,
       xml_bytes: fs.statSync(xmlPath).size,
       xml_sha256: sha256File(xmlPath),
-      png_file: fs.existsSync(pngPath) ? `${sceneName}-frames.png` : null,
+      png_file: pngFileName,
       png_dims: readPngDims(pngPath),
-      png_sha256: fs.existsSync(pngPath) ? sha256File(pngPath) : null,
+      png_sha256: pngFileName ? sha256File(pngPath) : null,
     },
     pixel_ref: decodePngTo64x36(pngPath),
     engine_state: {
@@ -920,13 +940,15 @@ export function extractStockTruthPack(captureDir = DEFAULT_CAPTURE_DIR, heldoutD
       capture_dir: toPortablePath(heldoutDir),
       scenes: heldoutScenes,
     };
-    const heldoutFile = path.join(heldoutDir, "heldout_stock.json");
     const heldoutJson = JSON.stringify(heldoutPayload, null, 2) + "\n";
+    const heldoutHash = sha256(heldoutJson);
+    // Content-addressed filename so older signed commits (e.g. main / --base) never lose their held-out file.
+    const heldoutFile = path.join(heldoutDir, `heldout_stock_${heldoutHash.slice(0, 12)}.json`);
     fs.writeFileSync(heldoutFile, heldoutJson);
     heldoutMeta = {
       dir: toPortablePath(heldoutDir),
       file: toPortablePath(heldoutFile),
-      sha256: sha256(heldoutJson),
+      sha256: heldoutHash,
       scene_count: heldoutScenes.length,
     };
   }
@@ -967,6 +989,9 @@ export function extractStockTruthPack(captureDir = DEFAULT_CAPTURE_DIR, heldoutD
     dusk_sun_elev_z: snow?.cbuffers.sun_dir_ue?.[2] ?? null,
   };
 
+  const worldSavePath = path.join(captureDir, "TheIsland.ark");
+  const hasWorldSave = fs.existsSync(worldSavePath);
+
   return {
     schema: "openark-raw-stock-client-v4",
     source: "pure-stock-shootergame-renderdoc-d3d11",
@@ -982,6 +1007,13 @@ export function extractStockTruthPack(captureDir = DEFAULT_CAPTURE_DIR, heldoutD
       log_proof_sha256: sha256File(logProofPath),
       log_proof_bytes: fs.statSync(logProofPath).size,
       shader_names_sha256: sha256File(SHADER_NAMES_TSV),
+      ...(hasWorldSave
+        ? {
+            world_save_file: "TheIsland.ark",
+            world_save_sha256: sha256File(worldSavePath),
+            world_save_bytes: fs.statSync(worldSavePath).size,
+          }
+        : {}),
       settings: Object.fromEntries(settings.settings ?? []),
     },
     heldout: heldoutMeta,

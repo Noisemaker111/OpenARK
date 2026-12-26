@@ -33,8 +33,7 @@ fn ArkServer.equip_stock_weapon_kind(
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     if !srv.peers[pi].char_guid.is_valid() { return }
     let team = if ai < srv.gameplay.len() { srv.gameplay.targeting_team[ai] } else { TEAM_PLAYER_BASE + srv.peers[pi].handshake.client_id }
-    srv.open_weapon(pi, weapon_item_kind, assoc_item_prop, team)
-    srv.tell_current_weapon(pi)
+    srv.open_weapon_ordered(pi, weapon_item_kind, assoc_item_prop, team, true)
     srv.log_net("[net-rpc] pi=$pi equip_stock_weapon kind=${if weapon_item_kind == ITEM_NONE { "fists" } else { item_name(weapon_item_kind) }} wg=${srv.peers[pi].weapon_guid.val} ch=${srv.peers[pi].weapon_channel.ch_index}")
     srv.ranged_equipped(pi)
 }
@@ -42,6 +41,13 @@ fn ArkServer.equip_stock_weapon_kind(
 /// Spawns the weapon actor on its own channel in place of the last one.
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x02427310)
 fn ArkServer.open_weapon(mut srv: ArkServer, pi: u64, weapon_item_kind: u16, assoc_item_prop: Option<RepPropValue>, target_team: i32) needs { std.sys.Fs } {
+    srv.open_weapon_ordered(pi, weapon_item_kind, assoc_item_prop, target_team, false)
+}
+
+/// Spawns the weapon actor; when `tell_first` is set, replicates `CurrentWeapon` on the already-open
+/// pawn channel first, matching `UNetDriver::ServerReplicateActors` channel order on mid-session swaps.
+/// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350), AShooterCharacter::SetCurrentWeapon
+priv fn ArkServer.open_weapon_ordered(mut srv: ArkServer, pi: u64, weapon_item_kind: u16, assoc_item_prop: Option<RepPropValue>, target_team: i32, tell_first: bool) needs { std.sys.Fs } {
     let .Some(actor_idx) = srv.peers[pi].player_actor_idx else { return }
     let char_guid = srv.peers[pi].char_guid
     if srv.peers[pi].weapon_guid.is_valid() {
@@ -88,6 +94,7 @@ fn ArkServer.open_weapon(mut srv: ArkServer, pi: u64, weapon_item_kind: u16, ass
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "bIsAccessoryActive", .Bool { v: false })
     let _ = srv.layout_weapon.set_by_name(mut w_vals, "bNetLoopedSimulatingWeaponFire", .Bool { v: false })
     let w_spawn = ActorSpawnHeader.dynamic(wg, w_arch, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: srv.actors.yaw[actor_idx], roll: 0.0f32 })
+    if tell_first { srv.tell_current_weapon(pi) }
     if (try {
         srv.peers[pi].weapon_channel.replicate_properties(
             w_spawn, Vec.new<NetworkGuid>(), srv.layout_weapon, w_vals, owner_flags,
@@ -536,10 +543,9 @@ pub fn ArkServer.grant_player_item_and_replicate(
 ) {
     if actor_idx >= srv.inventories.len() { return }
     let inv_guid = srv.peers[pi].inv_comp_guid
+    let before_w = srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods)
     let (iid, new_qty, is_new) = srv.inventories[actor_idx].add_item_modded(kind, qty, -1i32, srv.workshop_mods)
-    if actor_idx < srv.gameplay.len() {
-        srv.gameplay.weight[actor_idx] = srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods)
-    }
+    srv.apply_weight_delta(actor_idx, before_w, srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods))
     if is_new {
         // Start the new stack's timer before it is sent.
         let (profile, book_now) = (srv.player_spoil.clone(), srv.world_time_secs())

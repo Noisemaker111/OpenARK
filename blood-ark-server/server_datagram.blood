@@ -332,11 +332,12 @@ fn ArkServer.process_ue_datagram(
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64
                                 if parse_inv_remove_item_from_slot_args(rpc.args) is .Some(item_id) {
                                     if srv.peers[pi].player_actor_idx is .Some(ai) {
-                                        if ai < srv.inventories.len() && srv.inventories[ai].remove_by_id(item_id, 0u32).is_some() {
-                                            if ai < srv.gameplay.len() {
-                                                srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
+                                        if ai < srv.inventories.len() {
+                                            let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
+                                            if srv.inventories[ai].remove_by_id(item_id, 0u32).is_some() {
+                                                srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
+                                                let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(ig, item_id, false))
                                             }
-                                            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(ig, item_id, false))
                                         }
                                     }
                                 }
