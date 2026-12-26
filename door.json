@@ -83,7 +83,7 @@
     "check": [
       "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts --rust-only --changed",
       {
-        "run": "blood pkg fetch && BLOOD_TEST_TIMEOUT_MS=120000 blood test --skip-tag game-files",
+        "run": "blood pkg fetch && timeout 120 blood check && BLOOD_TEST_TIMEOUT_MS=120000 blood test --skip-tag game-files",
         "covered": true
       },
       "blood pkg fetch && BLOOD_TEST_TIMEOUT_MS=120000 blood test --tag game-files"
