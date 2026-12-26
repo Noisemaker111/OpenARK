@@ -221,7 +221,7 @@ test "an idle dino walks its cooked distance from where it stands, rests, and is
     assert gp.ai_state[1] == AI_STATE_WANDER && gp.ai_state_timer[1] == 30.0f32
     actors.px[1] = gp.goal_x[1] + 200.0f32
     actors.py[1] = gp.goal_y[1]
-    let _ = step_ai_and_status_tick(mut actors, mut gp, world, shapes, 1.0f32 / 30.0f32, 41u64, mults)
+    let _ = step_ai_and_status_tick(mut actors, mut gp, world, shapes, 1.0f32 / 30.0f32, 41u64, mults, Vec.new<u64>())
     assert gp.ai_state[1] == AI_STATE_IDLE && gp.ai_state_timer[1] >= 0.0f32 && gp.ai_state_timer[1] <= 5.0f32
 }
 
