@@ -63,12 +63,18 @@ struct Names {
 }
 /// A creature nothing identifies, and a thing whose place was not said: counted, because they cannot be told apart.
 const UNNAMED: &str = "unnamed";
+/// What a player finds in view arrives within this of the first creature; what comes later walked in, or the player did.
+pub const ARRIVING_MS: u64 = 12_000;
 
 /// One side of a session with connection-local numbers replaced by names that survive a reconnect.
 #[derive(Default)]
 struct View {
     /// Class -> persistent identity -> times it was spawned.
     seen: BTreeMap<String, BTreeMap<String, u32>>,
+    /// Creatures that were not there when the world first appeared: which -> ms after that.
+    came: BTreeMap<(String, String), u64>,
+    /// How long the world was in view, ms.
+    lasted: u64,
     /// (class, property) -> identity -> every value it took, in order.
     state: BTreeMap<(String, String), BTreeMap<String, Vec<WireValue>>>,
     /// Packets no reader of ARK's protocol can make sense of, and words about things never shown: whose -> how many.
@@ -170,6 +176,7 @@ fn view(events: &[WireEvent]) -> View {
     let mut v = View::default();
     let mut now = Names::default();
     let mut owned: BTreeSet<u32> = BTreeSet::new();
+    let mut began = None;
     for (i, e) in events.iter().enumerate() {
         if e.dir == WireDir::C2S {
             if e.kind == "rpc"
@@ -197,7 +204,14 @@ fn view(events: &[WireEvent]) -> View {
                     if is_controller(&class) || id == "me" || (class.starts_with("Weap") && id == "mine") || (class.contains("PlayerState") && id == "the") {
                         owned.insert(g);
                     }
-                    *v.seen.entry(class.clone()).or_default().entry(id.clone()).or_default() += 1;
+                    let times = v.seen.entry(class.clone()).or_default().entry(id.clone()).or_default();
+                    *times += 1;
+                    if is_creature(&class) {
+                        let after = e.t_ms.saturating_sub(*began.get_or_insert(e.t_ms));
+                        if *times == 1 && after > ARRIVING_MS && id != UNNAMED {
+                            v.came.insert((class.clone(), id.clone()), after);
+                        }
+                    }
                     now.shown.insert(g, (class, id));
                 }
             }
@@ -249,6 +263,7 @@ fn view(events: &[WireEvent]) -> View {
             _ => {}
         }
     }
+    v.lasted = events.last().map_or(0, |e| e.t_ms.saturating_sub(began.unwrap_or(e.t_ms)));
     // The recorded server is across the internet and the one under test on this machine. How long each takes to say a move
     // was good is how far away it is; without that, a reply is as late as its server's own work makes it.
     let mut away: Vec<u64> = Vec::new();
@@ -435,9 +450,11 @@ pub fn score(sessions: &[Session]) -> Vec<Feature> {
     said("answered");
     for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
         let takes: Vec<Take> = sessions.iter().zip(&views).filter(|(s, _)| scene(&s.name) == of).collect();
-        shown(&takes, &mut sheet);
+        let excused = strayed(&takes);
+        // Each recording made after a restart starts from a world of its own, so a scene's own recordings always count.
+        shown(&takes, &excused, &mut sheet);
         said(&format!("shown {of}"));
-        stated(&takes, &sessions.iter().zip(&views).filter(|(s, _)| s.world == takes[0].0.world).collect::<Vec<_>>(), &mut sheet);
+        stated(&takes, &sessions.iter().zip(&views).filter(|(s, _)| s.world == takes[0].0.world || scene(&s.name) == of).collect::<Vec<_>>(), &excused, &mut sheet);
         said(&format!("stated {of}"));
         joined(&takes, &mut sheet);
         said(&format!("joined {of}"));
@@ -458,8 +475,25 @@ fn times(v: &View, class: &str, id: &str) -> u32 {
     v.seen.get(class).and_then(|m| m.get(id)).copied().unwrap_or(0)
 }
 
+/// For each recording, the creatures a build need not show. One that comes into view during play has walked there, and where it
+/// walks is chance: the same one is in some of stock's recordings of a scene and not in others. So a build may miss as many of
+/// them as one of stock's recordings misses of another's, and when it misses more, none is excused.
+fn strayed(takes: &[Take]) -> Vec<BTreeSet<(String, String)>> {
+    let has = |v: &View, (class, id): &(String, String)| times(v, class, id) > 0;
+    let missed = |of: &View, by: &View| -> BTreeSet<(String, String)> {
+        // What came after the other recording was over is no difference between them.
+        of.came.iter().filter(|(who, at)| **at < by.lasted && !has(by, who)).map(|(who, _)| who.clone()).collect()
+    };
+    let stock: Vec<&View> = takes.iter().map(|(_, (s, _))| s).collect();
+    let differ = (0..stock.len()).flat_map(|a| (0..stock.len()).filter(move |b| a != *b).map(move |b| (a, b))).map(|(a, b)| missed(stock[a], stock[b]).len()).max().unwrap_or(0);
+    takes.iter().map(|(_, (s, o))| {
+        let gone: BTreeSet<_> = s.came.keys().filter(|who| !has(o, who)).cloned().collect();
+        if gone.len() <= differ { gone } else { BTreeSet::new() }
+    }).collect()
+}
+
 /// Everything the world shows: the same things, as many times.
-fn shown(takes: &[Take], sheet: &mut Sheet) {
+fn shown(takes: &[Take], excused: &[BTreeSet<(String, String)>], sheet: &mut Sheet) {
     let classes: BTreeSet<&String> = takes.iter().flat_map(|(_, (s, _))| s.seen.keys()).collect();
     for class in classes {
         let ids: BTreeSet<&String> = takes.iter().filter_map(|(_, (s, _))| s.seen.get(class)).flat_map(|m| m.keys()).collect();
@@ -472,7 +506,9 @@ fn shown(takes: &[Take], sheet: &mut Sheet) {
             }
             let bad = takes
                 .iter()
-                .map(|(run, (s, o))| (run, times(s, class, id), times(o, class, id)))
+                .zip(excused)
+                .filter(|(_, excused)| !excused.contains(&(class.clone(), id.clone())))
+                .map(|((run, (s, o)), _)| (run, times(s, class, id), times(o, class, id)))
                 .filter(|(_, s, o)| *s > 0 && if moves { *o == 0 } else { o != s })
                 .map(|(run, s, o)| format!("{id} shown {o} time(s), stock {s} ({})", run.name))
                 .collect();
@@ -621,7 +657,7 @@ impl<'a> Told<'a> {
 /// What those things say about themselves, from first to last. The survivor's own state counts property by property.
 /// Nothing a scene does has happened yet when its player joins: a value that starts differently from one recording of the
 /// same saved world to the next (the clock, how long the server has been up) is held to what all of them show, not to one scene's.
-fn stated(takes: &[Take], world: &[Take], sheet: &mut Sheet) {
+fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<(String, String)>], sheet: &mut Sheet) {
     let keys: BTreeSet<&(String, String)> = takes.iter().flat_map(|(_, (s, _))| s.state.keys()).collect();
     for key in keys {
         let (class, prop) = key;
@@ -638,10 +674,22 @@ fn stated(takes: &[Take], world: &[Take], sheet: &mut Sheet) {
                 continue;
             }
             let everywhere: Vec<&Vec<WireValue>> = world.iter().filter_map(|(_, (s, _))| get(s, key, id)).collect();
+            // Stock does not say which creature an unnamed one is, so two of them may be two animals: only what every one of its
+            // kind has in common can be asked of ours.
+            if id == UNNAMED && is_creature(class) {
+                let mut said = everywhere.iter().flat_map(|s| s.iter());
+                let first = said.next();
+                if said.any(|v| first.is_some_and(|f| !same(f, v))) {
+                    continue;
+                }
+            }
             let set = everywhere.iter().all(|s| s.first().zip(everywhere[0].first()).is_some_and(|(a, b)| same(a, b)));
             let stock = Told::of(if set { stock } else { everywhere });
-            let bad = takes.iter().filter(|(_, (s, _))| get(s, key, id).is_some()).filter_map(|(run, (_, o))| {
+            // A thing's parts are called `<its class>/<part>`.
+            let whose = (class.split('/').next().unwrap_or(class).to_string(), id.clone());
+            let bad = takes.iter().zip(excused).filter(|((_, (s, _)), _)| get(s, key, id).is_some()).filter_map(|((run, (_, o)), excused)| {
                 let why = match get(o, key, id) {
+                    None if excused.contains(&whose) => None,
                     None => Some("never sent".to_string()),
                     Some(ours) => stock.wrong(ours),
                 };
