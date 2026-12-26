@@ -88,7 +88,7 @@ impl World {
         if event.kind == "subobject" {
             if event.name.as_deref() == Some("deleted") {
                 self.objects.remove(&id);
-            } else if event.class.is_none() && self.objects.get(&id).is_some_and(|o| o.channel.is_some()) {
+            } else if event.class.is_none() && self.objects.get(&id).is_some_and(|o| o.component.is_none()) {
                 // A dormant actor has no channel, so what it does is sent on the player controller's, under its own number.
                 // That says nothing about what it is: it stays the actor it was spawned as.
             } else if let (Some(parent), Some(name)) = (event.actor_guid, event.name.as_ref()) {
@@ -150,6 +150,19 @@ impl World {
         if id <= 1 || id == actor || self.objects.contains_key(&id) || !self.objects.contains_key(&actor) { return }
         let (Some((_, name)), Some(class)) = (target.rsplit_once('/'), e.class.clone()) else { return };
         self.objects.insert(id, Object { class, component: Some((actor, name.into())), by_name: true, ..Default::default() });
+    }
+
+    /// The server closed a channel because its actor has nothing more to say. The client keeps the actor and can still ask
+    /// about it, so the channel's next actor does not take its place.
+    fn went_dormant(&mut self, ch: u32) {
+        for o in self.objects.values_mut().filter(|o| o.channel == Some(ch)) { o.channel = None; }
+    }
+
+    /// The actor and name a component goes by, when the server under test has given it no number of its own.
+    fn called<'a>(&'a self, id: u32, live: &World) -> Option<(u32, &'a str)> {
+        let (parent, name) = self.objects.get(&id).filter(|o| o.by_name)?.component.as_ref()?;
+        let actor = self.resolve(*parent, live)?;
+        self.resolve(id, live).is_none().then_some((actor, name.as_str()))
     }
 
     // The receiving server accepts only these release RPCs on a retiring
@@ -387,6 +400,9 @@ impl Client<'_> {
         let data = &buf[..n];
         self.observe(WireDir::S2C, data)?;
         let rx = self.conn.received_packet(data, clock::now().duration_since(self.started).as_secs_f64())?;
+        for (ch, dormant) in &rx.closed_channels {
+            if *dormant && !rx.delivered_bunches.iter().any(|b| b.open && b.ch_index == *ch) { self.world.went_dormant(*ch); }
+        }
         for b in rx.delivered_bunches.iter().filter(|b| b.ch_index == 0) {
             for m in ControlMessage::decode_bunch(b)? {
                 match m {
@@ -576,7 +592,7 @@ impl Client<'_> {
         // the following inputs (level visibility etc.) landing before the
         // first reply.
         // A component both sides have by name, such as the player's inventory, needs no number from the server.
-        let by_name = |world: &World| original.objects.get(&target).is_some_and(|o| o.by_name) && original.resolve(target, world).is_none();
+        let by_name = |world: &World| original.called(target, world).is_some();
         let ack_gate_class = (name == "ServerReceivedPlayerControllerAck")
             .then(|| e.class.clone().or_else(|| e.actor.clone()).unwrap_or_default());
         let deadline = clock::now()
@@ -598,7 +614,11 @@ impl Client<'_> {
             let unresolved: Vec<u32> = refs
                 .iter()
                 .copied()
-                .filter(|g| original.resolve_request(*g, &self.world, target, name).is_none() && !(*g == target && by_name(&self.world)))
+                .filter(|g| match original.resolve_request(*g, &self.world, target, name) {
+                    // A call goes out on its actor's channel; anything else it names only has to be known.
+                    Some(there) => *g == owner && self.world.objects.get(&there).is_none_or(|o| o.channel.is_none()),
+                    None => original.called(*g, &self.world).is_none(),
+                })
                 .collect();
             if unresolved.is_empty()
                 && missing_rpcs.is_empty()
@@ -635,8 +655,22 @@ impl Client<'_> {
             };
             self.receive(left)?;
         }
+        let called: Vec<u32> = refs.iter().copied().filter(|g| *g != target && original.called(*g, &self.world).is_some()).collect();
+        if called.len() > 1 || (!called.is_empty() && !paths.is_empty()) {
+            return Ok(Some(vec!["ambiguous object reference order".into()]));
+        }
+        let by_path = |(actor, called): (u32, &str)| {
+            let mut path = actor.to_le_bytes().to_vec();
+            let mut text = crate::bitstream::BitWriter::new();
+            text.write_fstring(called);
+            path.extend(text.into_bytes());
+            path
+        };
+        if let Some(it) = called.first().and_then(|g| original.called(*g, &self.world)) {
+            self.pm.replay_inline.push_back(by_path(it));
+        }
         let remap = |g| {
-            if exported.contains(&g) {
+            if exported.contains(&g) || called.contains(&g) {
                 Some(1)
             } else {
                 original.resolve_request(g, &self.world, target, name)
@@ -650,11 +684,7 @@ impl Client<'_> {
         let named = original.objects.get(&target).filter(|_| by_name(&self.world));
         let recipient = if let Some((_, called)) = named.and_then(|o| o.component.as_ref()) {
             // The call's arguments are written before its target, and so are their paths.
-            let mut path = actor.to_le_bytes().to_vec();
-            let mut text = crate::bitstream::BitWriter::new();
-            text.write_fstring(called);
-            path.extend(text.into_bytes());
-            self.pm.replay_inline.push_back(path);
+            self.pm.replay_inline.push_back(by_path((actor, called)));
             Some(1)
         } else if target == 1 {
             inline_component(&self.world)
@@ -1000,6 +1030,32 @@ mod tests {
         world.observe(&heard, Some(1));
         assert_eq!(world.objects[&1460].class, "Thatch_Floor_C");
         assert!(world.objects[&1460].component.is_none());
+    }
+
+    #[test]
+    fn a_dormant_actor_outlives_the_channel_it_had() {
+        let mut world = World::default();
+        actor(&mut world, 1404, "BP_SPlusCraftingStation_C", 202);
+        actor(&mut world, 7, "Dodo_Character_BP_C", 203);
+        world.went_dormant(202);
+        actor(&mut world, 1500, "WeapFists_C", 202);
+        actor(&mut world, 1501, "WeapFists_C", 203);
+        assert!(world.objects.contains_key(&1404));
+        assert!(!world.objects.contains_key(&7), "one that left for good is forgotten");
+    }
+
+    #[test]
+    fn a_bag_the_server_never_numbered_is_called_by_name() {
+        let (mut recorded, mut live) = (World::default(), World::default());
+        actor(&mut recorded, 8, "PlayerPawnTest_Male_C", 3);
+        actor(&mut live, 50, "PlayerPawnTest_Male_C", 3);
+        (recorded.pawn, live.pawn) = (Some(8), Some(50));
+        let bag = |name: &str, by_name| Object { class: "PrimalInventoryComponent".into(), component: Some((if by_name { 8 } else { 50 }, name.into())), by_name, ..Default::default() };
+        recorded.objects.insert(1062, bag("PrimalInventory1", true));
+        assert_eq!(recorded.called(1062, &live), Some((50, "PrimalInventory1")));
+        live.objects.insert(60, bag("PrimalInventory1", false));
+        assert_eq!(recorded.called(1062, &live), None, "it has a number now");
+        assert_eq!(recorded.resolve(1062, &live), Some(60));
     }
 
     #[test]

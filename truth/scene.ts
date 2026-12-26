@@ -185,7 +185,10 @@ async function approach(what: string, near: number, pid: number): Promise<void> 
 /** Uses a thing (`use:<what>,<step>`): looks at it and presses the key; when something is in the way, a step to the side and again. */
 async function use(what: string, step: string, pid: number): Promise<void> {
   for (let n = 0; n < 8; n++) {
-    if (await drive(["act", `look-at:${what}`, "sleep:600"], pid)) throw new Error(`no ${what} is in sight`);
+    let said = "";
+    if (await drive(["act", `look-at:${what}`, "sleep:600"], pid, (l) => { said += l; })) throw new Error(`no ${what} is in sight`);
+    // Out of arm's reach, or hidden behind an edge: a step up to it.
+    if (Number(/ (\d+) cm away/.exec(said)?.[1] ?? 0) > 220) await drive(["act", "key:W:press", "sleep:300", "key:W:release", "sleep:300", `look-at:${what}`, "sleep:600"], pid, () => {});
     if (!(await drive(["act", step], pid))) return;
     if (n % 2) await drive(["act", `key:${n % 4 === 1 ? "A" : "D"}:press`, `sleep:${150 * n}`, `key:${n % 4 === 1 ? "A" : "D"}:release`, "sleep:400"], pid);
   }

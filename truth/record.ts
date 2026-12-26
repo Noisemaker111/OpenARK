@@ -13,6 +13,7 @@
 //   bun truth/record.ts stage                                  takes the people out of the pack (names.txt beside it lists them),
 //                                                              checks it, builds its scorer, writes the manifest to sign, and
 //                                                              shares them
+//   bun truth/record.ts stage scorer                           the same for a scorer that plays trunk's recordings as they are
 //   bun truth/record.ts share                                  puts the staged pack, scorer and game files on every build
 //                                                              runner that lacks them (stage does this too)
 //
@@ -27,7 +28,7 @@ import { ACCEPT, contentDir, filesUnder, MAKING, type Pack, packDir, serverHere,
 const ROOT = resolve(import.meta.dir, "..");
 const PACK = MAKING;
 /** The real server's own files for the next pack: the Island, the recorded mods, and what those and the saved worlds refer to. */
-const CONTENT = join(ACCEPT, "game-files", "making");
+const NEXT_CONTENT = join(ACCEPT, "game-files", "making");
 /** Everything the signature covers besides itself. */
 const LOCKED = ["truth"];
 
@@ -81,17 +82,26 @@ function cut(from: string, name: string, seconds: string, held = false): void {
 /** How this checkout's server does on the recordings held out. What it gets wrong there is not said, not even by name. */
 async function held(folder: string): Promise<void> {
   const out = join(folder, "score.json");
-  run([scorer(), "score", "--pack", folder, "--server", await serverHere(), "--content", CONTENT, "--out", out]);
+  run([scorer(), "score", "--pack", folder, "--server", await serverHere(), "--content", NEXT_CONTENT, "--out", out]);
   const { matched, total } = JSON.parse(readFileSync(out, "utf8")) as { matched: number; total: number };
   console.log(`held out: ${matched} of ${total} recorded features match`);
 }
 
+const SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"];
+
+/** The accounts on a machine that score: agents work as one and the merge queue as another, each with files of its own. */
+function accounts(runner: string): string[] {
+  const asked = Bun.spawnSync([...SSH, runner, 'd=.local/share/OpenARK-accept/truth/packs; { test -d "$HOME/$d" && id -un; for h in /home/*; do sudo -n test -d "$h/$d" 2>/dev/null && sudo -n stat -c %U "$h/$d"; done; } | sort -u'], { windowsHide: true });
+  const found = asked.stdout.toString().split("\n").filter((a) => /^[a-z_][a-z0-9_-]*$/.test(a));
+  if (!found.length) throw new Error(`${runner}: no account there scores, or it did not answer: ${asked.stderr.toString().trim().slice(-200)}`);
+  return found;
+}
+
 /** Sends what a runner lacks of `files` (paths under ACCEPT). A file is the same when its name and size are; the scorer hashes the rest. */
-async function send(runner: string, files: string[]): Promise<string> {
+async function send(runner: string, account: string, files: string[]): Promise<string> {
   const there = "$HOME/.local/share/OpenARK-accept";
-  // A machine can be reached as one account and have door run by another: the files belong to the one that runs it.
-  const asDoor = (cmd: string) => `for h in /home/*; do u=$(stat -c %U "$h"); [ "$u" != "$(id -un)" ] && sudo -n -u "$u" test -f "$h/.door/config.json" 2>/dev/null && exec sudo -n -u "$u" -H bash -c '${cmd}'; done; exec bash -c '${cmd}'`;
-  const ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", runner];
+  const asDoor = (cmd: string) => `if [ "$(id -un)" = ${account} ]; then exec bash -c '${cmd}'; else cd / && exec sudo -n -u ${account} -H bash -c '${cmd}'; fi`;
+  const ssh = [...SSH, runner];
   const lacks = (): string[] => {
     const listed = Bun.spawnSync([...ssh, asDoor(`mkdir -p "${there}" && cd "${there}" && find . -type f -printf "%P %s\\n"`)], { windowsHide: true });
     if (listed.exitCode !== 0) throw new Error(`${runner} did not answer: ${listed.stderr.toString().trim().slice(-200)}`);
@@ -107,11 +117,11 @@ async function send(runner: string, files: string[]): Promise<string> {
     if (await copy.exited) console.error(`${runner}: some game files could not be copied from its own server, so they are sent`);
     missing = lacks();
   }
-  if (!missing.length) return `${runner}: has everything${theirs.length ? ` (${theirs.length} game files from its own server)` : ""}`;
+  if (!missing.length) return `${runner} (${account}): has everything${theirs.length ? ` (${theirs.length} game files from its own server)` : ""}`;
   const tar = Bun.spawn(["C:/Windows/System32/tar.exe", "-cf", "-", "-C", ACCEPT, "-T", "-"], { stdin: new Blob([missing.join("\n")]), stdout: "pipe", stderr: "inherit", windowsHide: true });
-  const put = Bun.spawn([...ssh, asDoor(`cd "${there}" && tar -xf - && chmod -R u+rwX,go-rwx truth && chmod +x truth/bin/*`)], { stdin: tar.stdout, stdout: "inherit", stderr: "inherit", windowsHide: true });
+  const put = Bun.spawn([...ssh, asDoor(`cd "${there}" && tar -xf - && chmod -R u+rwX,go-rwx truth/packs truth/bin && chmod +x truth/bin/*`)], { stdin: tar.stdout, stdout: "inherit", stderr: "inherit", windowsHide: true });
   if (await put.exited || await tar.exited) throw new Error(`sending to ${runner} failed`);
-  return `${runner}: got ${missing.length} files`;
+  return `${runner} (${account}): got ${missing.length} files`;
 }
 
 /** Every build runner scores with exactly what this PC staged. */
@@ -121,16 +131,21 @@ async function share(): Promise<void> {
   const files = [...under(packDir(pack.files)), `truth/bin/${pack.linuxScorer}`, ...under(contentDir(pack.content))];
   // Door's own list; a runner reached some other way than ssh has no OpenARK server work.
   const { runners } = JSON.parse(readFileSync(join(homedir(), ".door", "config.json"), "utf8")) as { runners: string[] };
-  const done = await Promise.allSettled(runners.filter((r) => !r.includes(":")).map((r) => send(r, files)));
+  const done = await Promise.allSettled(runners.filter((r) => !r.includes(":")).map(async (r) => (await Promise.all(accounts(r).map((a) => send(r, a, files)))).join("\n")));
   for (const d of done) console.log(d.status === "fulfilled" ? d.value : `NOT SHARED: ${(d.reason as Error).message}`);
   if (done.some((d) => d.status === "rejected")) process.exitCode = 1;
 }
 
-async function stage(): Promise<void> {
+/** `same` keeps the recordings and game files that are on this checkout, and changes only what plays and compares them. */
+async function stage(same = false): Promise<void> {
   const exe = scorer();
-  const PACK = join(STORE, "stripped");
-  rmSync(PACK, { recursive: true, force: true });
-  console.log(run([exe, "strip", MAKING, join(STORE, "names.txt"), PACK]).trim());
+  const now = JSON.parse(readFileSync(join(import.meta.dir, "pack.json"), "utf8")) as Pack;
+  const PACK = same ? packDir(now.files) : join(STORE, "stripped");
+  const CONTENT = same ? contentDir(now.content) : NEXT_CONTENT;
+  if (!same) {
+    rmSync(PACK, { recursive: true, force: true });
+    console.log(run([exe, "strip", MAKING, join(STORE, "names.txt"), PACK]).trim());
+  }
   // A rule the real game breaks against itself is a broken rule, and so is one a fake server passes (src/fakes.rs).
   console.log(run([exe, "check", "--pack", PACK, "--content", CONTENT]).trim());
   const id = sha256(readFileSync(exe));
@@ -168,7 +183,7 @@ async function stage(): Promise<void> {
   writeFileSync(join(import.meta.dir, "pack.json"), `${JSON.stringify(pack, null, 2)}\n`);
 
   // The recordings cannot be made again: a second copy, away from the one the scorer reads.
-  cpSync(MAKING, join(homedir(), ".openark-recordings"), { recursive: true });
+  if (!same) cpSync(MAKING, join(homedir(), ".openark-recordings"), { recursive: true });
   const manifest = join(import.meta.dir, "manifest");
   // One past the last one landed, however often it is staged.
   const before = Number(/^(\d+) {2}serial$/m.exec(run(["git", "show", "origin/main:truth/manifest"]))?.[1] ?? 0);
@@ -203,9 +218,9 @@ try {
   else if (verb === "cut" && rest.length === 3) cut(rest[0]!, rest[1]!, rest[2]!);
   else if (verb === "cut" && rest.length === 4 && rest[3] === "held") cut(rest[0]!, rest[1]!, rest[2]!, true);
   else if (verb === "held" && rest.length === 1) await held(rest[0]!);
-  else if (verb === "stage" && !rest.length) await stage();
+  else if (verb === "stage" && (!rest.length || (rest.length === 1 && rest[0] === "scorer"))) await stage(rest.length > 0);
   else if (verb === "share" && !rest.length) await share();
-  else throw new Error("usage: bun truth/record.ts stock open <scene>|join|play [<step>...]|close|quit | client up|restart|ab|capture [options] | cut <recording dir> <name> <seconds> [held] | held <folder> | stage | share");
+  else throw new Error("usage: bun truth/record.ts stock open <scene>|join|play [<step>...]|close|quit | client up|restart|ab|capture [options] | cut <recording dir> <name> <seconds> [held] | held <folder> | stage [scorer] | share");
 } catch (e) {
   console.error(`recorder: ${(e as Error).message}`);
   process.exit(1);
