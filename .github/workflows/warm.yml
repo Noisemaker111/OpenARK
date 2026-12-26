@@ -1,0 +1,52 @@
+name: warm
+# Keeps trunk's compiled Blood in GitHub's cache, so a branch compiles only what it changed. Not a check: nobody waits for it
+# and nothing reads its result.
+on:
+  push:
+    branches: [main]
+  workflow_run: # a merge by the queue starts no push run
+    workflows: [queue]
+    types: [completed]
+permissions:
+  contents: read
+concurrency:
+  group: warm
+  cancel-in-progress: false
+jobs:
+  blood:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+      - run: echo "trunk=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Date each file by its content
+        # Blood keeps a test's result while the files it was built from keep their dates, and a checkout dates every file today.
+        run: |
+          git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - id: kept
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.blood
+            ~/.cache/blood
+            .blood
+          key: blood-${{ env.trunk }}
+          restore-keys: blood-
+      - if: steps.kept.outputs.cache-hit != 'true'
+        name: Blood
+        run: |
+          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
+          if [ ! -x ~/.blood/bin/blood ]; then
+            curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+            sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+          fi
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          blood pkg fetch
+      - if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          blood test --skip-tag game-files

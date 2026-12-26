@@ -207,8 +207,9 @@ pub fn ArkServer.step_dung(mut srv: ArkServer, dt: f32) {
             if srv.gameplay.poop_in[i] > 0.0f32 { srv.gameplay.poop_in[i] = srv.gameplay.poop_in[i] - srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult * dt }
             continue
         }
+        if srv.gameplay.stasis[i] != 0u8 { continue }
         let kind = srv.gameplay.ai[i].poop_item
-        if kind == ITEM_NONE || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.stasis[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 { continue }
+        if kind == ITEM_NONE || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 { continue }
         let left = srv.gameplay.poop_in[i]
         if left > dt {
             srv.gameplay.poop_in[i] = left - dt

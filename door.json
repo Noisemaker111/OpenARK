@@ -80,8 +80,19 @@
     "public": true
   },
   "queue": {
-    "check": "blood pkg fetch && blood test --skip-tag game-files",
-    "direct": ["blood-ark-client/"]
+    "check": [
+      "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts --rust-only --changed",
+      {
+        "run": "blood pkg fetch && BLOOD_TEST_TIMEOUT_MS=120000 blood test --skip-tag game-files",
+        "covered": true
+      },
+      "blood pkg fetch && BLOOD_TEST_TIMEOUT_MS=120000 blood test --tag game-files"
+    ],
+    "direct": [
+      "blood-ark-client/"
+    ],
+    "build": "bun -e 'import { serverHere } from \"./truth/score.ts\"; console.log(await serverHere())' || true",
+    "together": true
   },
   "truthPack": [
     {

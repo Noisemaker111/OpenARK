@@ -257,6 +257,7 @@ fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai:
 /// Runs the queue at `at` for `seconds` and tells everyone looking what happened; false when nothing did.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
 fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64) -> bool {
+    let before_w = if at is .Actor { i } && i < srv.inventories.len() { srv.inventories[i].total_weight_modded(srv.workshop_mods) } else { 0.0f32 }
     let steps: Vec<CraftStep> = match at {
         .Actor { i } => srv.inventories[i].step_craft_queue(srv.recipes, srv.workshop_mods, seconds)
         .Structure { i } => {
@@ -269,7 +270,14 @@ fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64)
         _ => return false
     }
     if steps.is_empty() { return false }
-    if at is .Actor { i } && i < srv.gameplay.len() { srv.gameplay.weight[i] = srv.inventories[i].total_weight_modded(srv.workshop_mods) }
+    if at is .Actor { i } && i < srv.gameplay.len() {
+        srv.apply_weight_delta(i, before_w, srv.inventories[i].total_weight_modded(srv.workshop_mods))
+        if srv.held_slot(i).is_some() {
+            for pi in 0..srv.peers.len() {
+                if srv.peers[pi].player_actor_idx == .Some(i) { srv.replicate_ammo(pi, i) }
+            }
+        }
+    }
     srv.tell_craft_steps(at, steps)
     true
 }
@@ -277,7 +285,11 @@ fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64)
 /// Runs every actor, station and terminal queue. A station only works while switched on.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0), UPrimalItem::TickCraftingItem (0x0080b760)
 pub fn ArkServer.step_craft_queues(mut srv: ArkServer, seconds: f64) {
+    // Asking a table of this many columns its length is slow, so it is asked once.
+    let rows = srv.gameplay.len()
     for ai in 0..srv.inventories.len() {
+        // A creature in stasis does not tick, so neither does its inventory.
+        if ai < rows && srv.gameplay.stasis[ai] != 0u8 { continue }
         if srv.inventories[ai].craft_queue.is_empty() { continue }
         if srv.run_craft_queue(.Actor { i: ai }, seconds) { srv.tell_craft_queue(.Actor { i: ai }) }
     }
