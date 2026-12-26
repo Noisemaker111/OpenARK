@@ -249,9 +249,6 @@ pub struct ActorGameplay {
     pub ai_state_timer: f32
     pub attack_cooldown: f32
     pub eat_cooldown: f32
-    pub home_x: f32
-    pub home_y: f32
-    pub home_z: f32
     pub goal_x: f32
     pub goal_y: f32
     pub goal_z: f32
@@ -300,9 +297,9 @@ pub struct ActorGameplay {
 
 pub fn make_actor_gameplay_row(
     st: SpeciesStats,
-    home_x: f32,
-    home_y: f32,
-    home_z: f32,
+    at_x: f32,
+    at_y: f32,
+    at_z: f32,
     base_level: i32,
     is_player: bool,
     actor_id: u32,
@@ -313,7 +310,7 @@ pub fn make_actor_gameplay_row(
     let team = if is_player { TEAM_PLAYER_BASE + actor_id.to_i32() } else { st.team_in_the_wild() }
     ActorGameplay {
         species_id: st.species_id,
-        ai_state: if is_player { AI_STATE_IDLE } else { AI_STATE_WANDER },
+        ai_state: AI_STATE_IDLE,
         temperament: st.temperament,
         is_tamed: 0u8,
         is_dead: 0u8,
@@ -372,15 +369,12 @@ pub fn make_actor_gameplay_row(
         tame_food_affinity: 0.0f32,
         tame_food_value: 0.0f32,
         tame_bites_consumed: 0u32,
-        ai_state_timer: 2.0f32,
+        ai_state_timer: 0.0f32,
         attack_cooldown: 0.0f32,
         eat_cooldown: 0.0f32,
-        home_x,
-        home_y,
-        home_z,
-        goal_x: home_x,
-        goal_y: home_y,
-        goal_z: home_z,
+        goal_x: at_x,
+        goal_y: at_y,
+        goal_z: at_z,
         stuck_ticks: 0u16,
         save_object_index: -1i64,
         dino_id1: if is_player { 0u32 } else { 10_000_000u32 + actor_id },
@@ -933,56 +927,18 @@ pub fn step_ai_and_status_tick(
             actors.ay[i] = 0.0f32
             actors.az[i] = 0.0f32
             actors.flags[i] = FLAG_NONE
-            if gp.ai_state_timer[i] <= 0.0f32 {
-                // Pick a new wander destination around home (3D underwater volume for marine AI!)
-                let seed = (i.to_u32() + 1u32).wrapping_mul(1664525u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
-                let ang = ai_hash_f32(seed) * 2.0f32 * std.f32.PI
-                // @derived ShooterGameServer.pdb APrimalDinoAIController::StaticGetRandomWanderDestination (0x0059f5d0)
-                let rad = gp.ai[i].wander_min + ai_hash_f32(seed ^ 0xA5A5u32) * gp.ai[i].wander_extra
-                let gx = gp.home_x[i] + std.f32.cos(ang) * rad
-                let gy = gp.home_y[i] + std.f32.sin(ang) * rad
-                let gz = if is_aquatic {
-                    let seabed = collision.ground_z_at(gx, gy, actors.water_z[i], actors.floor_z[i])
-                    let lo_z = seabed + 60.0f32
-                    let hi_z = actors.water_z[i] - 80.0f32
-                    if lo_z < hi_z {
-                        let zfrac = ai_hash_f32(seed ^ 0x3C3Cu32)
-                        // Mosasaurus patrols deeper ocean band; Coelacanth higher; Megalodon mid-band
-                        let biased = if gp.species_id[i] == SPECIES_MOSA {
-                            zfrac * 0.45f32
-                        } else if gp.species_id[i] == SPECIES_COEL {
-                            0.45f32 + zfrac * 0.50f32
-                        } else {
-                            0.20f32 + zfrac * 0.65f32
-                        }
-                        lo_z + (hi_z - lo_z) * biased
-                    } else {
-                        (seabed + actors.water_z[i]) * 0.5f32
-                    }
-                } else {
-                    collision.ground_z_at(gx, gy, actors.pz[i] + 500.0f32, actors.floor_z[i])
-                }
-                gp.goal_x[i] = gx
-                gp.goal_y[i] = gy
-                gp.goal_z[i] = gz
-                gp.ai_state[i] = AI_STATE_WANDER
-                gp.ai_state_timer[i] = 4.0f32 + ai_hash_f32(seed ^ 0x5A5Au32) * 4.0f32
-            }
+            if gp.ai_state_timer[i] <= 0.0f32 { start_wander(actors, mut gp, collision, shapes, i, tick_num, is_aquatic) }
         } else if st == AI_STATE_WANDER {
-            let dx = gp.goal_x[i] - actors.px[i]
-            let dy = gp.goal_y[i] - actors.py[i]
-            let dz = if is_aquatic { gp.goal_z[i] - actors.pz[i] } else { 0.0f32 }
-            if (dx * dx + dy * dy + dz * dz) < 8000.0f32 || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {
-                gp.ai_state[i] = AI_STATE_IDLE
-                gp.ai_state_timer[i] = 1.5f32 + ai_hash_f32(tick_num.to_u32() ^ i.to_u32()) * 2.0f32
-                gp.stuck_ticks[i] = 0u16
+            let left = Vec3.new(gp.goal_x[i] - actors.px[i], gp.goal_y[i] - actors.py[i], if is_aquatic { gp.goal_z[i] - actors.pz[i] } else { 0.0f32 })
+            if left.len_sq() < WANDER_REACH_CM * WANDER_REACH_CM || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {
+                rest_after_wander(mut gp, i, tick_num)
                 actors.ax[i] = 0.0f32
                 actors.ay[i] = 0.0f32
                 actors.az[i] = 0.0f32
             } else if is_aquatic {
                 steer_toward_3d_aquatic(mut actors, mut gp, collision, i, gp.goal_x[i], gp.goal_y[i], gp.goal_z[i], 0.70f32, false)
             } else {
-                steer_toward_grounded(mut actors, mut gp, collision, shapes, i, gp.goal_x[i], gp.goal_y[i], 0.65f32, false)
+                steer_toward_grounded(mut actors, mut gp, collision, shapes, i, gp.goal_x[i], gp.goal_y[i], 1.0f32, false)
             }
         } else if st == AI_STATE_FLEE {
             let ti = gp.target_actor_idx[i]

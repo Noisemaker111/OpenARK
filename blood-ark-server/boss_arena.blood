@@ -599,9 +599,6 @@ fn ArkServer.place_actor(mut srv: ArkServer, i: u64, at: Vec3) {
     srv.actors.vy[i] = 0.0f32
     srv.actors.vz[i] = 0.0f32
     srv.actors.mode[i] = MODE_WALKING
-    srv.gameplay.home_x[i] = at.x
-    srv.gameplay.home_y[i] = at.y
-    srv.gameplay.home_z[i] = at.z
     srv.gameplay.target_actor_idx[i] = -1i32
 }
 

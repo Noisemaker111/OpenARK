@@ -328,9 +328,6 @@ pub fn run_survival_loop_e2e(
     srv.gameplay.required_tame_affinity[0] = 60.0f32 // 2 Mejoberries
     srv.gameplay.taming_effectiveness[0] = 1.0f32
     srv.gameplay.targeting_team[0] = TEAM_WILD_HERBIVORE
-    srv.gameplay.home_x[0] = 320.0f32
-    srv.gameplay.home_y[0] = 0.0f32
-    srv.gameplay.home_z[0] = dodo_gz
     srv.metadata[0].class_name = "Dodo_Character_BP_C"
     srv.metadata[0].tamed_name = ""
     srv.metadata[0].tamer_string = ""
@@ -343,7 +340,6 @@ pub fn run_survival_loop_e2e(
             let dy = srv.actors.py[di]
             if dx * dx + dy * dy < 3000.0f32 * 3000.0f32 {
                 srv.actors.px[di] = srv.actors.px[di] + 4000.0f32
-                srv.gameplay.home_x[di] = srv.actors.px[di]
             }
         }
     }
