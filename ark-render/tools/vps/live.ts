@@ -15,8 +15,9 @@
 //            and the gate tools into `$WS/live/gate-<hash12>/`; every `ark` below is that one (GATE_TOOLS).
 //   probe    per map: running pid and whether its arkfix host can hot-swap (arkfix-loaded.json)
 //   plan     `ark promote all --arkfix A --livemods L --maps <..> --dry-run --json` (the gate's own plan)
-//   stage    none: staging boots the stock server, which a release never does. A library with no staging pass is
-//            refused and nothing is promoted
+//   verify   `ark gate verify` offline check (ELF exports, ShooterGameServer prologues/GOT/globals,
+//            isolated dlopen(RTLD_NOW)+dlsym) + local mod-infra/offset-lint/wire-pdb-lint; records a
+//            verified pass in /srv/ark/gate/passes/ without ever booting ShooterGameServer
 //   promote  `ark promote all ... --maps <changing maps>`: canary first; a host that can hot-swap takes the
 //            libraries in place (world saved first), any other goes through the seamless handover (new server
 //            in the background, players moved over, nothing lost; `ark gate handover`); auto-rollback + block
@@ -38,6 +39,7 @@ import {
   uploadArkServer,
 } from "./rust-engine.ts";
 import { parsePromotePlan, stagingNeeds, type PromotePlanJson } from "./ship.ts";
+import { buildRemoteVerifyCommand, runOfflineRepoChecks } from "./verify-offline.ts";
 import { cargoEnv, collectFiles, defaultWorkspace, linuxMembers, MAIN_WORKSPACE, packWorkspaceFiles, syncPrelude, targetSpec, workspaceRoots } from "./build.ts";
 
 export const SERVER_LIBS = ["arkfix", "livemods"] as const;
@@ -378,8 +380,18 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
         target: `server ${f.map}`,
         version: "(dry run)",
         state: "planned" as const,
-        reason: `would build on Boat, check the staging passes, then ${applyHow(f.map, facts)}; players stay on`,
+        reason: `would build on Boat, run offline ELF/dlopen verify, then ${applyHow(f.map, facts)}; players stay on`,
       }));
+  }
+  if (!o.libs) {
+    await o.step("checks", () => {
+      const rep = runOfflineRepoChecks(REPO);
+      if (!rep.ok) {
+        const bad = rep.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`);
+        throw new Error(`offline repo checks failed: ${bad.join("; ")}; nothing promoted`);
+      }
+      o.say(`  offline checks ok: ${rep.checks.map((c) => c.name).join(", ")}`);
+    });
   }
   const built = await o.step("build", () => buildServerLibs(o.libs, computeCargoBuild, o.say));
   const version = `arkfix ${built.hashes.arkfix!.slice(0, 12)} + livemods ${built.hashes.livemods!.slice(0, 12)} (${o.note})`;
@@ -399,7 +411,22 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
 
   const needs = stagingNeeds(plan);
   if (needs.blocked.length) throw new Error(`gate: blocked build(s) ${needs.blocked.join(", ")} (a past rollout failed on them); nothing promoted`);
-  if (needs.stage.length) throw new Error(`gate: ${needs.stage.join(" + ")} has no staging pass and a release never boots the stock server; nothing promoted`);
+  if (needs.stage.length) {
+    await o.step("verify", async () => {
+      const cmd = buildRemoteVerifyCommand(built.ark, {
+        kinds: needs.stage,
+        arkfix: built.arkfix,
+        livemods: built.livemods,
+        by: o.note.replace(/\s+/g, ":"),
+      });
+      const r = await sshRun(`${cmd} 2>&1`, { capture: true });
+      const out = String(r.stdout).trim();
+      for (const l of out.split(/\r?\n/)) if (l.trim()) o.say(`  ${l.trimEnd()}`);
+      if (r.status !== 0) {
+        throw new Error(`offline verify failed for ${needs.stage.join(" + ")} (exit ${r.status}): ${tail(out, 10)}; nothing promoted`);
+      }
+    });
+  }
   if (o.testmap) await syncTestmapPasses(o.testmap, built.hashes.arkfix!, built.hashes.livemods!);
 
   const result = await o.step("promote", async () => {

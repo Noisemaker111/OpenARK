@@ -99,6 +99,8 @@ pub fn cmd_gate(c: &Config, args: &[&str]) -> Result<(), String> {
             }
             Ok(())
         }
+        ["verify", rest @ ..] => super::verify::cmd_gate_verify(c, rest),
+        ["verify-dlopen", rest @ ..] => super::verify::cmd_gate_verify_dlopen(rest),
         ["reset-breaker", map_arg] => {
             let map = c.resolve_map(map_arg)?.map;
             let p = c.map_dir(&map).join("crash-breaker.json");
@@ -107,7 +109,7 @@ pub fn cmd_gate(c: &Config, args: &[&str]) -> Result<(), String> {
             println!("cleared crash-loop breaker for {map}");
             Ok(())
         }
-        _ => Err("usage: ark gate [status | log [N] | unblock <sha256> | reset-breaker <map> | handover <map|testmap> [--wait-players <secs>] [--json]]".into()),
+        _ => Err("usage: ark gate [status | log [N] | verify <all|arkfix|livemods> ... | unblock <sha256> | reset-breaker <map> | handover <map|testmap> [--wait-players <secs>] [--json]]".into()),
     }
 }
 
