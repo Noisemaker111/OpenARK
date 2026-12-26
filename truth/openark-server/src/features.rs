@@ -55,6 +55,8 @@ const JOINING: [&str; 12] = [
 ];
 /// How long after a request its replies still count as replies.
 const REPLY_MS: u64 = 1500;
+/// What a player finds in view arrives within this of the first creature; what comes later walked in, or the player did.
+pub const ARRIVING_MS: u64 = 12_000;
 /// Requests this close together share their replies.
 const BURST_MS: u64 = 150;
 /// How much sooner than usual a reply can come.
@@ -561,6 +563,14 @@ fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
         // The first recordings, which are no scene, are of different things done.
         roaming.entry(&takes[0].0.world).or_default().extend(if of.is_empty() { BTreeSet::new() } else { roamers(&takes) });
     }
+    // A creature whose walk into view is chance in one world has the same legs in another. There it still has to be one that is never
+    // in view from the start, wherever it starts from.
+    let anywhere: BTreeSet<Who> = roaming.values().flatten().cloned().collect();
+    for (world, chance) in &mut roaming {
+        let stock: Vec<&View> = sessions.iter().zip(views).filter(|(s, _)| s.world == **world).map(|(_, (stock, _))| &**stock).collect();
+        let late = |who: &Who| stock.iter().filter_map(|v| v.came.get(who)).all(|at| *at > ARRIVING_MS);
+        chance.extend(anywhere.iter().filter(|who| late(who)).cloned());
+    }
     let drawn = drawn(views);
     let uncounted = uncounted(sessions, views);
     for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
@@ -703,7 +713,14 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
         let m = at_most.entry(of).or_default();
         *m = (*m).max(n);
     }
-    let stock_has = |class: &String| takes.iter().any(|(_, (s, _))| s.seen.contains_key(class));
+    // A kind no other recording of this world shows can still wander in: stock's own do, one monkey in twelve recordings. So a build
+    // may have as many such kinds as stock's oddest recording of the world has.
+    let world: Vec<&Take> = every.iter().filter(|(s, _)| s.world == takes[0].0.world).collect();
+    let new_kinds = |v: &View, but: Option<usize>| -> Vec<String> {
+        let known = |class: &String| world.iter().enumerate().any(|(k, (_, (s, _)))| Some(k) != but && s.seen.contains_key(class));
+        v.seen.keys().filter(|class| is_creature(class) && !known(class)).cloned().collect()
+    };
+    let odd_kinds = if world.len() < 2 { 0 } else { (0..world.len()).map(|k| new_kinds(&world[k].1.0, Some(k)).len()).max().unwrap_or(0) };
     let wanderers = |m: &BTreeMap<String, (u32, String)>| m.iter().filter(|(c, _)| is_creature(c)).map(|(_, (n, _))| n).sum::<u32>();
     let roam = natural.iter().map(wanderers).max().unwrap_or(0);
     let (mut beasts, mut things) = (Vec::new(), Vec::new());
@@ -715,7 +732,6 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
         }
         for (class, (n, id)) in &more {
             if is_creature(class) {
-                if !stock_has(class) { beasts.push(format!("{class}, which stock never shows ({})", run.name)) }
                 continue;
             }
             // Supply crates land where they like; a wall does not.
@@ -726,6 +742,10 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
             if *n > allowed {
                 things.push(format!("{n} {class} stock never shows, such as at {id}; its recordings differ by {allowed} ({})", run.name));
             }
+        }
+        let new = new_kinds(o, None);
+        if new.len() > odd_kinds {
+            beasts.push(format!("{}, which stock never shows; its recordings differ by {odd_kinds} ({})", new.join(", "), run.name));
         }
         for (of, n) in in_all(o) {
             let allowed = at_most.get(&of).copied().unwrap_or(0);
@@ -859,7 +879,17 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
                 said.any(|v| first.is_some_and(|f| !same(f, v)))
             };
             let set = everywhere.iter().all(|s| s.first().zip(everywhere[0].first()).is_some_and(|(a, b)| same(a, b)));
-            let stock = Told::of(if set { stock } else { everywhere });
+            // Where a walk ends is chance: a creature that stock leaves on a rock in one take and beside it in the next, in two scenes
+            // or more, is held to what all of them show. That both takes of another scene end alike is luck. One scene alone could be
+            // the player's doing, and a decimal has its range.
+            let strays = is_creature(class) && id != UNNAMED && Range::of(everywhere.iter().flat_map(|s| s.iter())).is_none() && {
+                let mut ends: BTreeMap<String, Vec<&WireValue>> = BTreeMap::new();
+                for (run, (s, _)) in world.iter().filter(|(run, _)| !scene(&run.name).is_empty()) {
+                    if let Some(last) = get(s, key, id).and_then(|v| v.last()) { ends.entry(scene(&run.name)).or_default().push(last); }
+                }
+                ends.values().filter(|e| e.iter().any(|v| !same(v, e[0]))).count() >= 2
+            };
+            let stock = Told::of(if set && !strays { stock } else { everywhere });
             // A thing's parts are called `<its class>/<part>`.
             let whose = (class.split('/').next().unwrap_or(class).to_string(), id.clone());
             let bad = takes.iter().zip(excused).filter(|((_, (s, _)), _)| get(s, key, id).is_some()).filter_map(|((run, (_, o)), excused)| {
@@ -1107,8 +1137,18 @@ fn answered(sessions: &[&Session], views: &[Pair], sheet: &mut Sheet) -> Vec<Str
             }
         }
     }
+    // What the player asked in one take of a scene and not in the other, nothing shows that stock would answer so again: a dart hit a
+    // dodo where it had happened to walk, and all the taming hangs on that.
+    let once = |i: usize, name: &String| {
+        let of = scene(&sessions[i].name);
+        let takes: Vec<usize> = (0..sessions.len()).filter(|k| !of.is_empty() && scene(&sessions[*k].name) == of).collect();
+        takes.len() > 1 && takes.iter().filter(|k| views[**k].0.requests.iter().any(|(_, n)| n == name)).count() < 2
+    };
     let mut extra = Vec::new();
     for (i, name, nth) in &asked {
+        if once(*i, name) {
+            continue;
+        }
         let feature = feature(*i, name);
         let roams = |(call, args): &Reply| wanders.contains(&(feature.clone(), format!("{call} {}", about(args))));
         // What wanders is asked for with the first of them.
