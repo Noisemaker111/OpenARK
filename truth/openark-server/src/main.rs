@@ -3,6 +3,8 @@
 //! A pack is `world/` (the save a session started from, or the `worlds/<w>/` its `world.txt` names) and
 //! `sessions/<name>/{stock.jsonl,net-layout.txt}`: the raw
 //! packets of the real game on the real server. The truth is decoded from those packets on every run; nothing is precomputed.
+#[cfg(target_env = "musl")]
+mod alloc;
 mod fakes;
 mod features;
 mod strip;
@@ -12,6 +14,10 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
+
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static MEMORY: alloc::PerThread = alloc::PerThread;
 
 const USAGE: &str = "openark-server-truth score --pack <dir> --server <blood-ark-server> --content <dir with ShooterGame/Content> [--content-hash <hash>] [--out <result.json>] [--why <text>] [--only <recording>,...]
 openark-server-truth check --pack <dir> --content <dir>    the recorder's: stock against itself must match everything, and no fake server may
