@@ -1148,6 +1148,11 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
         state.with { mut r =>
             let idx = slot.to_u64()
             if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            let old = r.meshes[idx].dxbc_vbo
+            if old != 0u64 && old != vbo {
+                let _ = WgpuFfi.release(old)
+                r.scene_gen += 1u64
+            }
             r.meshes[idx].dxbc_vbo = vbo; 0i32
         }
     }
