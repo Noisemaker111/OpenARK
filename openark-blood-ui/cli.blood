@@ -327,9 +327,13 @@ pub fn run_dry_run_slice_cli(args: Vec<str>) -> u8
     let map_raw = find_flag_value(args, "--map") ?? "TheIsland"
     let tod_raw = find_flag_value(args, "--time-of-day") ?? "16.0"
     let drop_asset = find_flag_value(args, "--drop-asset") ?? ""
+    let drop_dist = find_flag_value(args, "--drop-dist") ?? "6.0"
+    let drop_yaw = find_flag_value(args, "--drop-yaw") ?? "0"
+    let weapon_name = find_flag_value(args, "--weapon") ?? ""
     let out_path = find_flag_value(args, "--out") ?? "world-slice-1080p.png"
     let connect_addr = find_flag_value(args, "--connect")
     let show_hud = has_flag(args, "--show-hud")
+    let show_inv = has_flag(args, "--show-inventory")
     let live_window = has_flag(args, "--window")
 
     let cfg = match resolve_config_path() {
@@ -343,7 +347,11 @@ pub fn run_dry_run_slice_cli(args: Vec<str>) -> u8
         map_raw,
         tod_raw,
         drop_asset,
+        drop_dist,
+        drop_yaw,
         show_hud,
+        show_inv,
+        weapon_name,
         live_window,
         connect_addr,
         out_path,
@@ -420,7 +428,7 @@ pub fn run_verify_live_host_cli(args: Vec<str>) -> u8
 /// Runs `openark-blood-studio.exe audit-pack --mods <csv> --json` live via direct `CreateProcessW`
 /// (zero shell, strictly validated numeric mod IDs) and prints structured JSON proof (`--verify-audit-pack`).
 pub fn run_verify_audit_pack_cli(args: Vec<str>) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys }
 {
     let raw_mods = find_flag_value(args, "--mods") ?? "731604991,761535755,1404697612"
     let mod_ids = match parse_workshop_mod_ids_csv(raw_mods) {
@@ -448,7 +456,11 @@ pub fn run_verify_audit_pack_cli(args: Vec<str>) -> u8
     let studio_tool = detect_blood_studio()
 
     let rep = match build_audit_pack_plan(mod_ids, studio_tool, det.ark_dir) {
-        .Ok(plan) => execute_audit_pack_plan(plan, 60000u32)
+        .Ok(plan) => if plan.studio_bin_found {
+            execute_audit_pack_plan(plan, 60000u32)
+        } else {
+            audit_mod_pack_builtin(plan.mod_ids, det.ark_dir, det.steam_root, 1500u64)
+        }
         .Err(e) => ModPackAuditSummary {
             ok: false
             status: "ERROR"
