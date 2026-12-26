@@ -95,12 +95,55 @@ priv fn Vec3.at_most(v: Vec3, size: f32) -> Vec3 {
     if sq > size * size { v.scale(size / std.f32.sqrt(sq)) } else { v }
 }
 
+/// The placed pieces a body at `at` can touch within a move.
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-priv fn CollisionWorld.sweep_body(w: CollisionWorld, from: Vec3, delta: Vec3, radius: f32, half: f32) -> Contact {
+fn StructureWorld.pieces_near(sw: StructureWorld, at: Vec3) -> Vec<u64> {
+    let near = Vec.new<u64>()
+    for i in 0..sw.structures.len() {
+        let s = sw.structures[i]
+        let k = s.kind.to_u64()
+        if s.destroyed || k >= sw.floors.len() { continue }
+        let .Some(piece) = sw.floors[k] else { continue }
+        let far = piece.reach + 200.0f32
+        let (dx, dy) = (at.x - s.x, at.y - s.y)
+        if dx * dx + dy * dy <= far * far { near.push(i) }
+    }
+    near
+}
+
+/// The first of `near` a ray or a body (radius, straight half) meets, or `found` when that comes first.
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0), UWorld::LineTraceSingle (0x028292c0)
+priv fn StructureWorld.nearer(sw: StructureWorld, near: Vec<u64>, from: Vec3, delta: Vec3, body: Option<(f32, f32)>, found: Option<PhysHit>) -> Option<PhysHit> {
+    let best = found
+    for i in 0..near.len() {
+        let s = sw.structures[near[i]]
+        let .Some(piece) = sw.floors[s.kind.to_u64()] else { continue }
+        let origin = Vec3.new(s.x, s.y, s.z - s.lift)
+        let (fx, fy) = rotate_xy_yaw(from.x - origin.x, from.y - origin.y, -s.yaw)
+        let (dx, dy) = rotate_xy_yaw(delta.x, delta.y, -s.yaw)
+        let (start, along) = (Vec3.new(fx, fy, from.z - origin.z), Vec3.new(dx, dy, delta.z))
+        let met = match body {
+            .Some((radius, segment)) => piece.faces.sweep_capsule(start, along, radius, segment, 1.0f32)
+            .None => piece.faces.raycast(start, along, 1.0f32)
+        }
+        let .Some(h) = met else { continue }
+        let (px, py) = rotate_xy_yaw(h.impact_point.x, h.impact_point.y, s.yaw)
+        let (nx, ny) = rotate_xy_yaw(h.normal.x, h.normal.y, s.yaw)
+        let (ix, iy) = rotate_xy_yaw(h.impact_normal.x, h.impact_normal.y, s.yaw)
+        h.impact_point = Vec3.new(px, py, h.impact_point.z).add(origin)
+        h.normal = Vec3.new(nx, ny, h.normal.z)
+        h.impact_normal = Vec3.new(ix, iy, h.impact_normal.z)
+        if hit_is_better(h, best, delta) { best = .Some(h) }
+    }
+    best
+}
+
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
+priv fn CollisionWorld.sweep_body(w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, from: Vec3, delta: Vec3, radius: f32, half: f32) -> Contact {
     let c = no_contact()
     c.from = from
     c.to = from.add(delta)
-    if w.sweep_capsule(from, delta, radius, f32_max(half - radius, 0.0f32), 1.0f32) is .Some(h) {
+    if sw.nearer(near, from, delta, .Some((radius, f32_max(half - radius, 0.0f32))), w.sweep_capsule(from, delta, radius, f32_max(half - radius, 0.0f32), 1.0f32)) is .Some(h) {
         // An overlap the move is already leaving does not stop it.
         if h.start_penetrating && h.normal.dot(delta) > 0.0f32 { return c }
         c.hit = true
@@ -127,12 +170,12 @@ priv fn within_edge(at: Vec3, point: Vec3, radius: f32) -> bool {
 
 /// Moves the body and stops a hair before what it meets.
 /// @derived ShooterGameServer.pdb UPrimitiveComponent::MoveComponentImpl (0x02641070)
-priv fn Walker.sweep_move(mut k: Walker, w: CollisionWorld, r: WalkRules, delta: Vec3) -> Contact {
+priv fn Walker.sweep_move(mut k: Walker, w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, r: WalkRules, delta: Vec3) -> Contact {
     let c = no_contact()
     c.from = k.at
     c.to = k.at.add(delta)
     if delta.len_sq() <= 1.5999998e-7f32 { return c }
-    c = w.sweep_body(k.at, delta, r.radius, r.half)
+    c = w.sweep_body(sw, near, k.at, delta, r.radius, r.half)
     if !c.hit { k.at = k.at.add(delta) } else if !c.pen {
         let inv = 1.0f32 / delta.len()
         let back = clamp_f32(0.1f32, 0.1f32 * inv, f32_max(inv, 0.1f32 * inv)) + 0.001f32
@@ -143,37 +186,39 @@ priv fn Walker.sweep_move(mut k: Walker, w: CollisionWorld, r: WalkRules, delta:
 }
 
 /// @derived ShooterGameServer.pdb UMovementComponent::SafeMoveUpdatedComponent (0x025f08e0), GetPenetrationAdjustment (0x025f0a10), UShooterCharacterMovement::ResolvePenetrationImpl (0x00bbc2b0)
-priv fn Walker.safe_move(mut k: Walker, w: CollisionWorld, r: WalkRules, delta: Vec3) -> Contact {
-    let c = k.sweep_move(w, r, delta)
+priv fn Walker.safe_move(mut k: Walker, w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, r: WalkRules, delta: Vec3) -> Contact {
+    let c = k.sweep_move(w, sw, near, r, delta)
     if !c.pen { return c }
     let out = c.normal.scale((if c.depth > 0.0f32 { c.depth } else { 0.125f32 }) + 0.125f32)
     if out.x * out.x + out.y * out.y < TINY { out.x += 0.8f32 }
     let there = k.at.add(out)
     // A body a tenth larger must fit there.
-    let tight = w.sweep_capsule(there, Vec3.new(0.0f32, 0.0f32, 0.001f32), r.radius + 0.1f32, f32_max(r.half - r.radius, 0.0f32), 1.0f32)
+    let probe = Vec3.new(0.0f32, 0.0f32, 0.001f32)
+    let segment = f32_max(r.half - r.radius, 0.0f32)
+    let tight = sw.nearer(near, there, probe, .Some((r.radius + 0.1f32, segment)), w.sweep_capsule(there, probe, r.radius + 0.1f32, segment, 1.0f32))
     let freed = if tight is .Some(h) && h.start_penetrating {
         let before = k.at
-        let _ = k.sweep_move(w, r, out)
-        if k.at == before { let _ = k.sweep_move(w, r, out.add(delta)) }
+        let _ = k.sweep_move(w, sw, near, r, out)
+        if k.at == before { let _ = k.sweep_move(w, sw, near, r, out.add(delta)) }
         k.at != before
     } else {
         k.at = there
         true
     }
-    if freed { k.sweep_move(w, r, delta) } else { c }
+    if freed { k.sweep_move(w, sw, near, r, delta) } else { c }
 }
 
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670)
-priv fn CollisionWorld.floor_dist(w: CollisionWorld, r: WalkRules, at: Vec3, reach: f32) -> Floor {
+priv fn CollisionWorld.floor_dist(w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, r: WalkRules, at: Vec3, reach: f32) -> Floor {
     let f = no_floor()
     let shrink = (r.half - r.radius) * 0.1f32
     let down = reach + shrink
-    let c = w.sweep_body(at, Vec3.new(0.0f32, 0.0f32, -down), r.radius, r.half - shrink)
+    let c = w.sweep_body(sw, near, at, Vec3.new(0.0f32, 0.0f32, -down), r.radius, r.half - shrink)
     if c.hit && (c.pen || !within_edge(at, c.point, r.radius)) {
         let narrow = f32_max(r.radius - EDGE_REJECT - SMALL, 0.0f32)
         shrink = (r.half - r.radius) * 0.9f32
         down = reach + shrink
-        c = w.sweep_body(at, Vec3.new(0.0f32, 0.0f32, -down), narrow, f32_max(r.half - shrink, narrow))
+        c = w.sweep_body(sw, near, at, Vec3.new(0.0f32, 0.0f32, -down), narrow, f32_max(r.half - shrink, narrow))
     }
     if !c.hit {
         f.dist = reach
@@ -188,7 +233,8 @@ priv fn CollisionWorld.floor_dist(w: CollisionWorld, r: WalkRules, at: Vec3, rea
     }
     // A line down the middle, for a slope only the body's side touches.
     let line = reach + r.half
-    if w.raycast(at, Vec3.new(0.0f32, 0.0f32, -line), 1.0f32) is .Some(h) && h.t > 0.0f32 {
+    let ray = Vec3.new(0.0f32, 0.0f32, -line)
+    if sw.nearer(near, at, ray, .None, w.raycast(at, ray, 1.0f32)) is .Some(h) && h.t > 0.0f32 {
         let d = f32_max(h.t * line - r.half, -f32_max(MAX_FLOOR, r.radius))
         f.hit = true
         if d <= reach && h.impact_normal.z >= r.floor_z {
@@ -210,19 +256,19 @@ priv fn CollisionWorld.floor_dist(w: CollisionWorld, r: WalkRules, at: Vec3, rea
 }
 
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024d1500)
-priv fn Walker.find_floor(k: Walker, w: CollisionWorld, r: WalkRules) -> Floor {
-    w.floor_dist(r, k.at, f32_max(MAX_FLOOR, r.step + (if k.falling { -MAX_FLOOR } else { MAX_FLOOR + SMALL })))
+priv fn Walker.find_floor(k: Walker, w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, r: WalkRules) -> Floor {
+    w.floor_dist(sw, near, r, k.at, f32_max(MAX_FLOOR, r.step + (if k.falling { -MAX_FLOOR } else { MAX_FLOOR + SMALL })))
 }
 
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::AdjustFloorHeight (0x024ccc90)
-priv fn Walker.settle(mut k: Walker, w: CollisionWorld, r: WalkRules) {
+priv fn Walker.settle(mut k: Walker, w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, r: WalkRules) {
     if !k.floor.hit { return }
     let old = if k.floor.line { k.floor.line_dist } else { k.floor.dist }
     if k.floor.line && old < MIN_FLOOR { return }
     if old >= MIN_FLOOR && old <= MAX_FLOOR { return }
     let z = k.at.z
     let by = CHARACTER_FLOOR_DIST - old
-    let c = k.safe_move(w, r, Vec3.new(0.0f32, 0.0f32, by))
+    let c = k.safe_move(w, sw, near, r, Vec3.new(0.0f32, 0.0f32, by))
     if !c.blocks() { k.floor.dist += by } else if by > 0.0f32 { k.floor.dist += k.at.z - z } else {
         k.floor.dist = k.at.z - c.at.z
         if r.walkable(c) { k.floor.c = c; k.floor.walkable = true; k.floor.line = false }
@@ -262,7 +308,7 @@ priv fn Walker.two_walls(k: Walker, r: WalkRules, delta: Vec3, c: Contact, befor
 
 /// Slides along what was met; returns the share of the move made and what stopped it.
 /// @derived ShooterGameServer.pdb UShooterCharacterMovement::SlideAlongSurface (0x00bc0aa0), UMovementComponent::SlideAlongSurface (0x025f1070)
-priv fn Walker.slide(mut k: Walker, w: CollisionWorld, r: WalkRules, delta: Vec3, time: f32, met: Contact) -> (f32, Contact) {
+priv fn Walker.slide(mut k: Walker, w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, r: WalkRules, delta: Vec3, time: f32, met: Contact) -> (f32, Contact) {
     if !met.hit { return (0.0f32, met) }
     let n = met.normal
     if n.z > 0.0f32 { if !r.walkable(met) { n = n.unit_flat() } } else if n.z < -SMALL {
@@ -274,18 +320,18 @@ priv fn Walker.slide(mut k: Walker, w: CollisionWorld, r: WalkRules, delta: Vec3
     }
     let along = delta.along_plane(n).scale(time)
     if along.dot(delta) <= 0.0f32 { return (0.0f32, met) }
-    let c = k.safe_move(w, r, along)
+    let c = k.safe_move(w, sw, near, r, along)
     let first = c.t
     if !c.blocks() { return (clamp_f32(first, 0.0f32, 1.0f32), c) }
     let next = k.two_walls(r, along, c, n)
     if f32_abs(next.x) < 0.001f32 && f32_abs(next.y) < 0.001f32 && f32_abs(next.z) < 0.001f32 { return (clamp_f32(first, 0.0f32, 1.0f32), c) }
-    let c2 = k.safe_move(w, r, next)
+    let c2 = k.safe_move(w, sw, near, r, next)
     (clamp_f32(first + (1.0f32 - first) * c2.t, 0.0f32, 1.0f32), c2)
 }
 
 /// Up, over and down again; everything as it was when that does not end on a floor.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::StepUp (0x024d2620)
-priv fn Walker.step_up(mut k: Walker, w: CollisionWorld, r: WalkRules, delta: Vec3, met: Contact) -> Option<Option<Floor>> {
+priv fn Walker.step_up(mut k: Walker, w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, r: WalkRules, delta: Vec3, met: Contact) -> Option<Option<Floor>> {
     if !met.blocks() || k.falling { return .None }
     let base = k.at.z - r.half
     if met.point.z > k.at.z + (r.half - r.radius) || met.point.z <= base { return .None }
@@ -298,21 +344,21 @@ priv fn Walker.step_up(mut k: Walker, w: CollisionWorld, r: WalkRules, delta: Ve
         if !k.floor.line && within_edge(met.at, met.point, r.radius) { feet = k.floor.c.point.z } else { feet -= d }
     }
     let was = k
-    let _ = k.safe_move(w, r, Vec3.new(0.0f32, 0.0f32, up))
-    let c = k.safe_move(w, r, delta)
+    let _ = k.safe_move(w, sw, near, r, Vec3.new(0.0f32, 0.0f32, up))
+    let c = k.safe_move(w, sw, near, r, delta)
     if c.hit {
         if c.pen { k = was; return .None }
-        let (slid, _) = k.slide(w, r, delta, 1.0f32 - c.t, c)
+        let (slid, _) = k.slide(w, sw, near, r, delta, 1.0f32 - c.t, c)
         if c.t == 0.0f32 && slid == 0.0f32 { k = was; return .None }
     }
-    let down = k.safe_move(w, r, Vec3.new(0.0f32, 0.0f32, -(r.step + MAX_FLOOR * 2.0f32)))
+    let down = k.safe_move(w, sw, near, r, Vec3.new(0.0f32, 0.0f32, -(r.step + MAX_FLOOR * 2.0f32)))
     if down.pen { k = was; return .None }
     let floor: Option<Floor> = .None
     if down.hit {
         if down.point.z - feet > r.step { k = was; return .None }
         if !r.walkable(down) && !(down.impact.dot(delta) >= 0.0f32 && down.at.z <= was.at.z) { k = was; return .None }
         if !within_edge(down.at, down.point, r.radius) { k = was; return .None }
-        let f = k.find_floor(w, r)
+        let f = k.find_floor(w, sw, near, r)
         if down.at.z > was.at.z && !f.hit && side < 0.08f32 { k = was; return .None }
         floor = .Some(f)
     }
@@ -320,22 +366,22 @@ priv fn Walker.step_up(mut k: Walker, w: CollisionWorld, r: WalkRules, delta: Ve
 }
 
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0)
-priv fn Walker.along_floor(mut k: Walker, w: CollisionWorld, r: WalkRules, secs: f32) -> Option<Floor> {
+priv fn Walker.along_floor(mut k: Walker, w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, r: WalkRules, secs: f32) -> Option<Floor> {
     if !k.floor.walkable { return .None }
     let delta = Vec3.new(k.vel.x, k.vel.y, 0.0f32).scale(secs)
-    let c = k.safe_move(w, r, r.up_ramp(delta, k.floor.c, k.floor.line))
+    let c = k.safe_move(w, sw, near, r, r.up_ramp(delta, k.floor.c, k.floor.line))
     if c.pen { k.teleported = true }
     if !c.blocks() { return .None }
     let done = c.t
     if c.t > 0.0f32 && c.normal.z > SMALL && r.walkable(c) {
         let left = 1.0f32 - done
-        c = k.safe_move(w, r, r.up_ramp(delta.scale(left), c, false))
+        c = k.safe_move(w, sw, near, r, r.up_ramp(delta.scale(left), c, false))
         done = clamp_f32(done + c.t * left, 0.0f32, 1.0f32)
     }
     if !c.blocks() { return .None }
     let left = 1.0f32 - done
-    if k.step_up(w, r, delta.scale(left), c) is .Some(floor) { return floor }
-    let _ = k.slide(w, r, delta, left, c)
+    if k.step_up(w, sw, near, r, delta.scale(left), c) is .Some(floor) { return floor }
+    let _ = k.slide(w, sw, near, r, delta, left, c)
     .None
 }
 
@@ -374,7 +420,7 @@ priv fn Walker.speed_up(mut k: Walker, r: WalkRules, secs: f32) {
 
 /// One move of a walking survivor. `falling` is set when the floor runs out.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAutonomous (0x024da920), ScaleInputAcceleration (0x024d4690), PhysWalking (0x024cac60)
-fn Walker.walk(mut k: Walker, w: CollisionWorld, r: WalkRules, keys: Vec3, secs: f32) {
+fn Walker.walk(mut k: Walker, w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, r: WalkRules, keys: Vec3, secs: f32) {
     k.accel = Vec3.new(keys.x, keys.y, 0.0f32).at_most(MAX_ACCELERATION)
     k.analog = clamp_f32(k.accel.len() / MAX_ACCELERATION, 0.0f32, 1.0f32)
     let left = secs
@@ -392,9 +438,9 @@ fn Walker.walk(mut k: Walker, w: CollisionWorld, r: WalkRules, keys: Vec3, secs:
         let delta = k.vel.scale(dt)
         let nowhere = f32_abs(delta.x) <= SMALL && f32_abs(delta.y) <= SMALL
         let floor: Option<Floor> = .None
-        if nowhere { left = 0.0f32 } else { floor = k.along_floor(w, r, dt) }
-        k.floor = match floor { .Some(f) => f, .None => k.find_floor(w, r) }
-        if k.floor.walkable { k.settle(w, r) } else if k.floor.c.pen {
+        if nowhere { left = 0.0f32 } else { floor = k.along_floor(w, sw, near, r, dt) }
+        k.floor = match floor { .Some(f) => f, .None => k.find_floor(w, sw, near, r) }
+        if k.floor.walkable { k.settle(w, sw, near, r) } else if k.floor.c.pen {
             if left <= 0.0f32 {
                 let stuck = k.floor.c
                 k.at = k.at.add(stuck.normal.scale(stuck.depth + 0.125f32))
@@ -411,8 +457,8 @@ fn Walker.walk(mut k: Walker, w: CollisionWorld, r: WalkRules, keys: Vec3, secs:
 
 /// A survivor put down at `at` with speed `vel`.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::SetMovementMode MOVE_Walking FindFloor, AdjustFloorHeight
-fn Walker.stand(w: CollisionWorld, r: WalkRules, at: Vec3, vel: Vec3) -> Walker {
+fn Walker.stand(w: CollisionWorld, sw: StructureWorld, near: Vec<u64>, r: WalkRules, at: Vec3, vel: Vec3) -> Walker {
     let k = Walker { at, vel, accel: Vec3.zero(), analog: 0.0f32, floor: no_floor(), teleported: false, falling: false }
-    k.floor = k.find_floor(w, r)
+    k.floor = k.find_floor(w, sw, near, r)
     k
 }
