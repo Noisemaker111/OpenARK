@@ -269,7 +269,7 @@ pub fn ArkServer.replicate_foliage(mut srv: ArkServer, pi: u64) {
     let opened_this_tick = 0u64
     let n_ord = srv.respawns.saved_level_order.len()
     for oi in 0..n_ord {
-        let lvl_key = srv.respawns.saved_level_order[oi].clone()
+        let lvl_key = srv.respawns.saved_level_order[n_ord - 1u64 - oi].clone()
         for s in 0..srv.respawns.saved_actors.len() {
             if srv.respawns.saved_actors[s].level_key != lvl_key { continue }
             let actor = srv.respawns.saved_actors[s].actor_guid
