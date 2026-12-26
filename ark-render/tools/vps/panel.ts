@@ -27,7 +27,8 @@ import { buildGateTools, liveWorkspace } from "./live.ts";
 
 export const PANEL_BIN_NAME = "openark-panel";
 export const REMOTE_MODS_ROOT = "/srv/ark/server/ShooterGame/Content/Mods";
-const BLOOD_PANEL_REL = "blood/panel";
+const BLOOD_PANEL_REL = "blood";
+const BLOOD_PANEL_ENTRY = "openark_panel.main";
 const BLOOD_PANEL_TARGET = "x86_64-unknown-linux-gnu";
 const BLOOD_PANEL_BUILD_TIMEOUT_MS = 600_000;
 
@@ -169,6 +170,7 @@ export function bloodPanelBuildArgs(localOutPath: string): string[] {
     `build/${PANEL_BIN_NAME}:${localOutPath}`,
     "--",
     "build",
+    BLOOD_PANEL_ENTRY,
     "--release",
     "--target",
     BLOOD_PANEL_TARGET,
