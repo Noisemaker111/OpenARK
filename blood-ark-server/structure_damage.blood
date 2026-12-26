@@ -274,7 +274,7 @@ pub fn ArkServer.repair_structure(mut srv: ArkServer, pi: u64, actor_idx: u64, g
         let need = repair_cost(srv.recipes.recipes[r].ingredients[n].qty, fraction, 1.0f32)
         if ingredient == ITEM_NONE || need == 0u32 { continue }
         let used = srv.inventories[actor_idx].consume_kind(ingredient, need)
-        srv.sync_item_deltas_to_peer(pi, srv.peers[pi].inv_comp_guid, used)
+        srv.tell_spent(.Actor { i: actor_idx }, used, false)
     }
     srv.structures.repairs.push(StructureRepair { structure_id: id, remaining: full - health, timer: 0.0f32 })
 }

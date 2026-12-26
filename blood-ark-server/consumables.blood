@@ -213,9 +213,5 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, ai: u64, inv_guid: Networ
     }
     srv.give_item_buff(ai, held.kind)
     srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
-    if rem == 0u32 {
-        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, item_id, false))
-    } else {
-        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, item_id, rem.to_i32()))
-    }
+    srv.tell_spent(.Actor { i: ai }, [(item_id, rem)].to_vec(), true)
 }

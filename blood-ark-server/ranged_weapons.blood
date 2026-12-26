@@ -236,10 +236,10 @@ fn ArkServer.resend_item(mut srv: ArkServer, pi: u64, ai: u64, slot: u64) {
 }
 
 /// Takes `qty` of ammunition `kind` out of the survivor's stacks.
-/// @derived ShooterGameServer.pdb AShooterWeapon::ConsumeAmmoItem (0x00f4d6d0)
+/// @derived ShooterGameServer.pdb AShooterWeapon::ConsumeAmmoItem (0x00f4d6d0) bIsFromUseConsumption, ShowHUDNotification
 fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32) {
     let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
-    let inv_guid = srv.peers[pi].inv_comp_guid
+    let spent = Vec.new<(ItemNetId, u32)>()
     let left = qty
     while left > 0u32 {
         let found: Option<(ItemNetId, u32)> = for i in 0..srv.inventories[ai].items.len() {
@@ -250,13 +250,10 @@ fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32
         let take = if have < left { have } else { left }
         let .Some((_, rem, _)) = srv.inventories[ai].remove_by_id(id, take) else { break }
         left = left - take
-        if rem == 0u32 {
-            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, id, false))
-        } else {
-            let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, id, rem.to_i32()))
-        }
+        spent.push((id, rem))
     }
     srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
+    srv.tell_spent(.Actor { i: ai }, spent, true)
 }
 
 /// Spends one round, its ammunition and durability. `None` when the weapon cannot fire.
