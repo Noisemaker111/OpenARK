@@ -14,6 +14,10 @@ jobs:
   blood:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [blood, blood-server] # each job of checks.yml that runs Blood has a state of its own
     steps:
       - uses: actions/checkout@v5
         with:
@@ -31,8 +35,8 @@ jobs:
             ~/.blood
             ~/.cache/blood
             .blood
-          key: blood-${{ env.trunk }}
-          restore-keys: blood-
+          key: ${{ matrix.job }}-for-${{ env.trunk }}
+          restore-keys: ${{ matrix.job }}-for-
       - if: steps.kept.outputs.cache-hit != 'true'
         name: Blood
         run: |
@@ -47,10 +51,5 @@ jobs:
           blood pkg fetch
       - if: steps.kept.outputs.cache-hit != 'true'
         run: |
-          blood test --skip-tag game-files
-      - if: steps.kept.outputs.cache-hit != 'true'
-        name: Leave out what no check gets faster from
-        # Measured with and without: the same pieces reused, the same time. They were over half of what every job downloads.
-        run: |
-          rm -rf .blood/store-main/k2-tests .blood/store-main/k2-cache ~/.cache/blood/objs
-          du -sm ~/.blood ~/.cache/blood .blood
+          bash .github/blood-tests.sh ${{ matrix.job }}
+          rm -rf ~/.cache/blood/objs # a second copy of what .blood holds
