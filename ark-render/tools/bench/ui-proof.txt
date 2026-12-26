@@ -1,0 +1,38 @@
+# OpenARK's player-facing client UI driven as a player drives it, each frame written as the game
+# drew it: ui/<name>.json in the run folder, `openark mod ui --dump <file>` renders each to PNG.
+# On the test host's Wine client, never the live game box: `vps client ui-proof` with
+# ARK_SSH_HOST naming the test box.
+spawn
+cmd cheat SetGodMode true
+cmd cheat SetTimeOfDay 12:00
+cmd cheat LeaveMeAlone
+drop-all
+wait 1
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.PrimalItem_WeaponBow'" 1 0 0
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone'" 100 0 0
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowTranq.PrimalItemAmmo_ArrowTranq'" 20 0 0
+equip Bow
+wait 1
+
+# Middle mouse held: the COMMANDS wheel.
+wheel-open
+ui-dump wheel
+wheel-close
+
+# Up arrow: the phone calls the tracker and lists the tribe's tames.
+phone
+ui-dump phone
+phone-close
+
+# R held with two arrow types: the ammo wheel, the type in the bow marked EQUIPPED.
+wheel-open ammo
+ui-dump wheel-ammo
+wheel-close
+
+# The card beside a pinged wild dino (the crosshair must be on it).
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Trike/Trike_Character_BP.Trike_Character_BP'" 800 0 0 30
+wait 3
+ping
+wait 2
+ui-dump tame-card
+quit
