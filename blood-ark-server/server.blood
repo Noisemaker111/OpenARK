@@ -548,7 +548,7 @@ pub fn ArkServer.new(
         wild: WildSpawner.off(),
         breeding: Vec.new<Option<BreedingFacts>>(),
         cuddle_foods: Vec.new<u16>(),
-        climate: Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>(), weather_offset: 0.0f32 },
+        climate: Climate.empty(),
         weather: Weather.clear(),
         egg_indoors: Vec.new<bool>(),
         respawns: ResourceRespawns.empty(),
