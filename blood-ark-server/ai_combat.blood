@@ -1406,6 +1406,7 @@ pub fn build_live_player_status_values(
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[4]", .Float { v: gp.food[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[5]", .Float { v: gp.water[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[6]", .Float { v: gp.temperature[idx] })
+    let _ = layout.set_by_name(mut vals, "CurrentStatusStates[6]", .Int8 { v: temperature_status_state(gp.temperature[idx], 0.0f32, 0.0f32) })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[7]", .Float { v: gp.weight[idx] })
     // @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP StatusStateThresholds[7] HighThresholdStatusStateValues[0]=0.85 (Encumbered)
     if gp.max_weight[idx] > 0.0f32 && gp.weight[idx] >= gp.max_weight[idx] * 0.85f32 {
