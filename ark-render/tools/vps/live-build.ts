@@ -14,7 +14,9 @@ export interface LiveBuild {
   /** Mod ids the cluster loads. */
   listed: string[];
   /** Running maps only. */
-  maps: { map: string; startedMs: number; arkfix: string | null; livemods: string | null }[];
+  maps: { map: string; startedMs: number; arkfix: string | null; livemods: string | null;
+    /** Mods this process reloaded in place: id -> when it read the files. */
+    reloaded?: Record<string, number> }[];
   /** The files of Content/Mods asked for: git blob id and when the box got it. */
   mods: Record<string, { blob: string; ms: number }>;
 }
@@ -26,13 +28,19 @@ const sha = (p) => { try { return crypto.createHash("sha256").update(fs.readFile
 const A = "/srv/ark", root = A + "/server/ShooterGame/Content/Mods";
 const boot = Number(/^btime (\\d+)/m.exec(fs.readFileSync("/proc/stat", "utf8"))[1]);
 const maps = [];
+const reloaded = (p, pid) => {
+  let kv = "";
+  try { kv = fs.readFileSync(p, "utf8"); } catch {}
+  if (!kv.split("\\n").includes("pid=" + pid)) return {};
+  return Object.fromEntries([...kv.matchAll(/^(\\d+)\\.at_ms=(\\d+)$/gm)].map((m) => [m[1], Number(m[2])]));
+};
 for (const map of fs.readdirSync(A + "/maps")) {
   const d = A + "/maps/" + map;
   try {
     const pid = Number(fs.readFileSync(d + "/child.pid", "utf8"));
     const stat = fs.readFileSync("/proc/" + pid + "/stat", "utf8");
     const ticks = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
-    maps.push({ map, startedMs: (boot + ticks / 100) * 1000, arkfix: json(d + "/arkfix-loaded.json")?.sha256 ?? null, livemods: json(d + "/livemods-loaded.json")?.sha256 ?? null });
+    maps.push({ map, startedMs: (boot + ticks / 100) * 1000, arkfix: json(d + "/arkfix-loaded.json")?.sha256 ?? null, livemods: json(d + "/livemods-loaded.json")?.sha256 ?? null, reloaded: reloaded(d + "/live-mods-shown.kv", pid) });
   } catch {}
 }
 const mods = {};
