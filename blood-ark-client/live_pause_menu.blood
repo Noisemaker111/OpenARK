@@ -238,21 +238,24 @@ pub fn handle_pause_and_craft_progress(
         let armor_lbl = if live_sess_opt is .Some(ls) {
             armor_tier_display_name(equipped_armor_tier_from_inventory(ls.rpc_events.inventory_items.view_of()))
         } else { "Unarmored" }
-        ext_txt = "Day 1  ${hr}:${if mn < 10i32 { "0" } else { "" }}${mn}  |  $reg (${std.f32.round(lat).to_i32()}, ${std.f32.round(lon).to_i32()})  |  ${temp_c} C  |  $tribe  |  Armor: $armor_lbl"
+        let day_num = if live_sess_opt is .Some(ls) { ls.rpc_events.server_day_number } else { 1i32 }
+        ext_txt = "Day $day_num  ${hr}:${if mn < 10i32 { "0" } else { "" }}${mn}  |  $reg (${std.f32.round(lat).to_i32()}, ${std.f32.round(lon).to_i32()})  |  ${temp_c} C  |  $tribe  |  Armor: $armor_lbl"
     }
     let diag_txt = ""
     if umg_hud.hud_state.diag_open {
         let fps = if dt > 0.0001f32 { std.f32.round(1.0f32 / dt).to_i32() } else { 0i32 }
         let ram_mb = (ArkAudioHost.peak_rss_bytes() / (1024u64 * 1024u64)).to_i32()
-        let (actors_n, structs_n, ping_ms) = if live_sess_opt is .Some(ls) {
+        let (actors_n, structs_n, ping_ms, srv_fps) = if live_sess_opt is .Some(ls) {
             let p_ms = if ls.rpc_events.last_ack_timestamp > 0.0f32 && sim_t >= ls.rpc_events.last_ack_timestamp {
                 std.f32.round((sim_t - ls.rpc_events.last_ack_timestamp) * 1000.0f32).to_i32()
             } else { 1i32 }
-            (ls.actors.len().to_i32(), ls.structures.len().to_i32(), p_ms)
+            let sf = std.f32.round(ls.rpc_events.server_fps).to_i32()
+            (ls.actors.len().to_i32(), ls.structures.len().to_i32(), p_ms, sf)
         } else {
-            (0i32, 0i32, 0i32)
+            (0i32, 0i32, 0i32, 0i32)
         }
-        diag_txt = "FPS: $fps  |  Ping: ${ping_ms} ms  |  Actors: $actors_n  |  Structs: $structs_n  |  RAM: ${ram_mb} MB"
+        let srv_s = if srv_fps > 0i32 { "  |  Srv: ${srv_fps} FPS" } else { "" }
+        diag_txt = "FPS: $fps$srv_s  |  Ping: ${ping_ms} ms  |  Actors: $actors_n  |  Structs: $structs_n  |  RAM: ${ram_mb} MB"
     }
     if umg_hud.hud_state.pause_open != pause.open
         || umg_hud.hud_state.pause_sens != pause.mouse_sens

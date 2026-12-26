@@ -37,7 +37,6 @@ fn ArkServer.spawn_initial_channels(
     srv.seed_pawn_body_color_cdo(mut srv.peers[pi].char_channel.rep_state.values)
     srv.peers[pi].status_rep_state = RepState.new(srv.layout_player_status)
     srv.peers[pi].inv_rep_state = RepState.new(srv.layout_inv)
-    srv.peers[pi].move_rep_state = RepState.new(srv.layout_move)
 
     let owner_flags = ReplicationFlags { net_initial: true, net_owner: true, net_simulated: false, rep_physics: false }
 
@@ -85,6 +84,8 @@ fn ArkServer.spawn_initial_channels(
         if returning { let _ = srv.send_pc_rpc(pi, "ClientNotifyReconnected", encode_client_restart_args(char_guid)) }
         srv.restart_player(pi, actor_idx)
     }
+    // The speed the client asked for, within the server's limits.
+    // @derived ShooterGameServer.pdb AGameMode::PostLogin UPlayer::CurrentNetSpeed
     let _ = srv.send_pc_rpc(pi, "ClientCapBandwidth", encode_client_cap_bandwidth_args(srv.peers[pi].conn.current_net_speed.to_i32()))
     let _ = srv.send_pc_rpc(pi, "ClientVoiceHandshakeComplete", encode_empty_rpc_args())
     let _ = srv.send_pc_rpc(pi, "ClientEnableNetworkVoice", encode_client_enable_network_voice_args(false))
@@ -299,7 +300,7 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     }
     let max_w = if actor_idx < srv.inventories.len() { srv.inventories[actor_idx].max_weight } else { 200.0f32 }
     let inv_vals = build_initial_player_inventory_values(srv.layout_inv, max_w)
-    let sub_entries = Vec.with_capacity<SubobjectRepEntry>(1u64)
+    let sub_entries = Vec.with_capacity<SubobjectRepEntry>(2u64)
     sub_entries.push(SubobjectRepEntry {
         guid: status_comp_guid,
         class_guid: srv.stock_guids.status_component_class,
@@ -311,6 +312,19 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     // The inventory component starts as its class made it, so it has nothing to send: a client
     // that wants it asks for it by path.
     srv.peers[pi].inv_rep_state = RepState { values: inv_vals.clone() }
+    // The movement component does not replicate: both sides know it by name. The Blood client still
+    // learns it from the first bunch.
+    // @derived ShooterGameServer.pdb UActorComponent::bReplicates (UCharacterMovementComponent leaves it off)
+    if srv.peers[pi].blood_compat {
+        sub_entries.push(SubobjectRepEntry {
+            guid: move_comp_guid,
+            class_guid: srv.stock_guids.movement_component_class,
+            stably_named: true,
+            layout: build_character_movement_layout(),
+            live_values: build_initial_movement_component_values(srv.layout_move),
+            rep_state: RepState.new(srv.layout_move),
+        })
+    }
     if (try {
         srv.peers[pi].char_channel.replicate_properties_and_subobjects(
             spawn, Vec.new<NetworkGuid>(), srv.layout_char, char_vals, mut sub_entries, owner_flags,

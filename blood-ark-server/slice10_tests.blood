@@ -174,7 +174,7 @@ test "Slice 10: 3D Underwater Swimming AI (Megalodon, Coelacanth, Mosasaurus) bo
     let start_z = actors.pz[ids[0]]
     let mults = GameplayMultipliers.stock()
     for t in 0..120 {
-        let _ = step_ai_and_status_tick(mut actors, mut gp, col, Vec.new<CharacterCollisionShape>(), FIXED_DT_30HZ, t, mults)
+        let _ = step_ai_and_status_tick(mut actors, mut gp, col, Vec.new<CharacterCollisionShape>(), FIXED_DT_30HZ, t, mults, Vec.new<u64>())
         for k in 0..ids.len() {
             let idx = ids[k]
             assert actors.pz[idx] <= water_z + 0.5f32

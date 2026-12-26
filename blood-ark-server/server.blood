@@ -66,7 +66,6 @@ pub struct PeerSession {
     pub weapon_channel: ActorChannel
     pub status_rep_state: RepState
     pub inv_rep_state: RepState
-    pub move_rep_state: RepState
     pub dino_channels: Vec<ActorChannel>
     pub dino_actor_indices: Vec<u64>
     pub dino_guids: Vec<NetworkGuid>
@@ -129,6 +128,8 @@ pub struct ArkServer {
     pub turrets: GunnerSeats
     pub held: HeldItems
     pub departed: Set<u64>
+    /// What clients were last told of each survivor's status, by actor.
+    pub told_status: Map<u64, ToldStatus>
     pub bosses: BossWorld
     /// The largest `stasis_radius` any creature has been given.
     pub widest_stasis: f32
@@ -141,6 +142,8 @@ pub struct ArkServer {
     pub tek_cooked: TekCookedRegistry
     pub workshop_mods: WorkshopModState
     pub mod_actors: Vec<ModActor>
+    /// The mods' script worlds, which answer what clients ask of the mods' buffs.
+    pub mod_worlds: Vec<ModWorld>
     /// Level scripts of the map's sublevels that clients must delete.
     pub level_scripts: Vec<NetworkGuid>
     /// Buffs the mods' own scripts put on every survivor who spawns, by package.
@@ -162,6 +165,8 @@ pub struct ArkServer {
     pub day_number: i32
     pub day_time_secs: f32
     pub utc_secs: u32
+    /// How long the last frame really took, told to clients as the server's frame rate.
+    pub frame_secs: f32
     pub day_clock: DayClock
     pub game_rules: Vec<GameRule>
     pub shutdown_requested: bool
@@ -410,6 +415,7 @@ pub fn ArkServer.new(
         ark_changed_ms: Map.new<u32, u64>(),
         taming_unlisted: Set.new<u64>(),
         departed: Set.new<u64>(),
+        told_status: Map.new<u64, ToldStatus>(),
         landing: Set.new<u64>(),
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
@@ -424,6 +430,7 @@ pub fn ArkServer.new(
         tek_cooked: TekCookedRegistry.empty(),
         workshop_mods: WorkshopModState.empty(),
         mod_actors: Vec.new<ModActor>(),
+        mod_worlds: Vec.new<ModWorld>(),
         level_scripts: Vec.new<NetworkGuid>(),
         spawn_buffs: Vec.new<str>(),
         resident_buffs: Vec.new<str>(),
@@ -437,6 +444,7 @@ pub fn ArkServer.new(
         day_number: 1i32,
         day_time_secs: 43200.0f32,
         utc_secs: 0u32,
+        frame_secs: FIXED_DT_30HZ,
         day_clock: DayClock.native(),
         game_rules: stock_game_rules(),
         shutdown_requested: false,
@@ -545,7 +553,7 @@ pub fn ArkServer.new(
         wild: WildSpawner.off(),
         breeding: Vec.new<Option<BreedingFacts>>(),
         cuddle_foods: Vec.new<u16>(),
-        climate: Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>(), weather_offset: 0.0f32 },
+        climate: Climate.empty(),
         weather: Weather.clear(),
         egg_indoors: Vec.new<bool>(),
         respawns: ResourceRespawns.empty(),
@@ -647,7 +655,6 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
         weapon_channel: ActorChannel.new(CH_IDX_PLAYER_WEAPON, NetworkGuid.invalid(), srv.layout_weapon),
         status_rep_state: RepState.new(srv.layout_player_status),
         inv_rep_state: RepState.new(srv.layout_inv),
-        move_rep_state: RepState.new(srv.layout_move),
         dino_channels: Vec.new<ActorChannel>(),
         dino_actor_indices: Vec.new<u64>(),
         dino_guids: Vec.new<NetworkGuid>(),
@@ -784,7 +791,6 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         weapon_channel: ActorChannel.new(CH_IDX_PLAYER_WEAPON, NetworkGuid.invalid(), srv.layout_weapon),
         status_rep_state: RepState.new(srv.layout_player_status),
         inv_rep_state: RepState.new(srv.layout_inv),
-        move_rep_state: RepState.new(srv.layout_move),
         dino_channels: Vec.new<ActorChannel>(),
         dino_actor_indices: Vec.new<u64>(),
         dino_guids: Vec.new<NetworkGuid>(),
@@ -916,7 +922,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
             sync_dino_inventory_to_soa(srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
         }
     }
-    let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers)
+    let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
     srv.drag_tick()
     srv.step_charges(dt)
     srv.step_corpses()
@@ -927,6 +933,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_worn_armor()
     srv.step_survivor_environment(dt)
     srv.step_weather(dt)
+    srv.step_shelter(dt)
     srv.step_body_temperature(dt)
     srv.step_ranged(dt)
     srv.step_cryo()
@@ -967,6 +974,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_bosses(dt)
     srv.step_food_buffs(dt)
     srv.step_consumption(dt)
+    srv.step_status_sync(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {

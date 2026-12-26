@@ -598,7 +598,7 @@ pub struct Frame {
     pub most_recent_lvalue: Option<LValue>
 }
 
-priv fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value fails { VmError } {
+fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value fails { VmError } {
     match lval {
         .Local { frame_depth, slot } => {
             if frame_depth < frames.len() && slot < frames[frame_depth].slots.len() {
@@ -624,7 +624,7 @@ priv fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Va
     }
 }
 
-priv fn write_lvalue(mut frames: Vec<Frame>, mut host: ArkNativeHost, lval: LValue, move val: Value) fails { VmError } {
+fn write_lvalue(mut frames: Vec<Frame>, mut host: ArkNativeHost, lval: LValue, move val: Value) fails { VmError } {
     match lval {
         .Local { frame_depth, slot } => {
             if frame_depth < frames.len() && slot < frames[frame_depth].slots.len() {
@@ -1431,7 +1431,7 @@ priv fn run_frame(
     (move return_value, move out_params)
 }
 
-priv fn extra_sym(func: CompiledFunction, node: ExprNode, i: u64, op_name: str) -> SymbolRef fails { VmError } {
+fn extra_sym(func: CompiledFunction, node: ExprNode, i: u64, op_name: str) -> SymbolRef fails { VmError } {
     if i < node.args_len.to_u64() {
         if func.extra_args[node.args_start.to_u64() + i] is .Sym(s) {
             return s.clone()
@@ -1584,7 +1584,7 @@ priv fn eval_fast_rval(
     eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node_id)?
 }
 
-priv fn eval_node(
+fn eval_node(
     vm: Vm,
     mut host: ArkNativeHost,
     mut frames: Vec<Frame>,
@@ -2302,9 +2302,8 @@ priv fn eval_call_args(
     let call_lvals = Vec.with_capacity<Option<LValue>>(list_len.to_u64())
     // Call arguments are ALWAYS evaluated against the calling frame's `Stack.Object`, not `ctx_obj`.
     let caller_obj = frames[depth].object
-    let ls = list_start.to_u64()
     for k in 0..list_len.to_u64() {
-        let pe_id = func.child_ids[ls + k]
+        let pe_id = func.child_ids[list_start.to_u64() + k]
         let pe = func.nodes[pe_id.to_u64()]
         if pe.token == OP_END_FUNCTION_PARMS {
             break
@@ -2339,6 +2338,7 @@ priv fn invoke_call(
     list_start: u32,
     list_len: u32,
 ) -> Value fails { VmError } {
+    if read_list_in_place(vm, mut host, mut frames, mut steps, depth, func, class_hint, callee_name, list_start, list_len)? is .Some(v) { return v }
     let strip_array_meta = (match class_hint {
         .Some(c) => eq_ignore_ascii_case(c, "KismetArrayLibrary")
         .None => false
@@ -2361,8 +2361,8 @@ priv fn invoke_call(
     match target {
         .Blueprint(fn_id) => {
             let bp = host.memory.functions[fn_id].clone()
-            let (rv, _) = run_frame(vm, mut host, mut frames, mut steps, ctx_obj, bp, mut call_args, call_lvals)?
-            rv
+            if host.leaves_server(ctx_obj, bp, call_args) { return .None }
+            run_frame(vm, mut host, mut frames, mut steps, ctx_obj, bp, mut call_args, call_lvals)?.0
         }
         .Native { class_hint: resolved_cls, func_name: nat_name } => {
             let rv = if host.thunks_enabled {

@@ -129,11 +129,21 @@ priv fn play_spoiling_protocol(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, p
     let (lit_period, lit_left) = meat_timer(srv, start)
     assert lit_period == 6000.0 && near(lit_left, 3000.0)
 
+    // A season pass gift that may not be taken out, and that it was given.
+    let companion = srv.load_item_class("PrimalItemSkin_MiniHLNA_C")
+    srv.grant_player_item_and_replicate(0u64, ai, companion, 1u32)
+    srv.gameplay.gave_items[ai] = GAVE_SEASON_PASS
     assert srv.checkpoint_world_atomic()?.is_some()
     let restarted = ArkServer.new("Spoil parity restart", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
     restarted.load_cooked_content("")
     let loaded = try { restarted.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
     assert loaded && restarted.structures.structures.len() == 1u64
+    let kept = restarted.item_guids.kind_of_class("PrimalItemSkin_MiniHLNA_C")
+    let survivor = for i in 0..restarted.inventories.len() { if restarted.inventories[i].count_kind(kept) == 1u32 { break i } } else { NO_ACTOR }
+    assert survivor != NO_ACTOR && restarted.gameplay.gave_items[survivor] == GAVE_SEASON_PASS
+    for i in 0..restarted.inventories[survivor].items.len() {
+        if restarted.inventories[survivor].items[i].kind == kept { assert !restarted.inventories[survivor].items[i].allow_removal }
+    }
     let (kept_period, kept_left) = meat_timer(restarted, restarted.world_time_secs())
     assert kept_period == 6000.0 && near(kept_left, 3000.0)
 

@@ -541,6 +541,7 @@ fn ArkServer.grant_item(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16, 
         let _ = inv.refresh_spoiling(srv.spoil_book, profile, true, book_now, srv.workshop_mods)
         srv.inventories[actor_idx] = move inv
         if srv.inventories[actor_idx].find_by_id(iid) is .Some(slot) {
+            if srv.item_guids.stays.contains(kind) { srv.inventories[actor_idx].items[slot].allow_removal = false }
             if counted_after { srv.inventories[actor_idx].items[slot].quantity = 0u32 }
             let add_args = srv.encode_client_add_item_for_peer(
                 pi,

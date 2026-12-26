@@ -417,6 +417,8 @@ fn ArkServer.process_ue_datagram(
             }
         } else if bunch.ch_type == CH_TYPE_ACTOR && srv.dino_slot_of_channel(pi, bunch.ch_index) != NO_ACTOR {
             srv.receive_dino_bunch(pi, bunch)
+        } else if bunch.ch_type == CH_TYPE_ACTOR && srv.receive_buff_bunch(pi, bunch) {
+            continue
         } else {
             srv.log_net("[net-ue] pi=$pi unhandled bunch ch=${bunch.ch_index} type=${bunch.ch_type} bits=${bunch.num_bits}")
             if bunch.ch_type == CH_TYPE_ACTOR {
