@@ -770,12 +770,31 @@ pub fn replay_gameplay(
     rig3: bool,
     diagnostic: bool,
 ) -> Result<usize, String> {
-    if !server.ip().is_loopback() {
-        return Err("gameplay replay requires a loopback clone".into());
-    }
     let events = if text.contains(r#""kind":"datagram""#) {
-        let (_, raw) = redecode_with_layout(text, false, layout)?;
-        raw.into_iter()
+        typed(redecode_with_layout(text, false, layout)?.1)
+    } else {
+        crate::wire_diff::parse_trace(text)?
+            .into_iter()
+            .map(|e| (e, None))
+            .collect()
+    };
+    replay(events, layout, server, out, rig3, diagnostic)
+}
+
+/// `replay_gameplay` for a recording already read with its `layout`.
+pub fn replay_events(
+    events: Vec<WireEvent>,
+    layout: &str,
+    server: SocketAddr,
+    out: &dyn WireEventSink,
+) -> Result<usize, String> {
+    replay(typed(events), Some(layout), server, out, false, true)
+}
+
+type Recorded = Vec<(ParsedEvent, Option<Vec<PropValue>>)>;
+
+fn typed(raw: Vec<WireEvent>) -> Recorded {
+    raw.into_iter()
             .map(|e| {
                 let typed = e.typed_args;
                 let event = ParsedEvent {
@@ -794,13 +813,20 @@ pub fn replay_gameplay(
                 };
                 (event, typed)
             })
-            .collect::<Vec<_>>()
-    } else {
-        crate::wire_diff::parse_trace(text)?
-            .into_iter()
-            .map(|e| (e, None))
             .collect()
-    };
+}
+
+fn replay(
+    events: Recorded,
+    layout: Option<&str>,
+    server: SocketAddr,
+    out: &dyn WireEventSink,
+    rig3: bool,
+    diagnostic: bool,
+) -> Result<usize, String> {
+    if !server.ip().is_loopback() {
+        return Err("gameplay replay requires a loopback clone".into());
+    }
     let total = events
         .iter()
         .filter(|(e, _)| e.dir == Some(WireDir::C2S) && e.kind == "rpc")
