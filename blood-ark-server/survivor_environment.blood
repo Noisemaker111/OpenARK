@@ -39,11 +39,12 @@ pub struct SurvivorEnvironment {
     pub worn_buffs: Vec<(u16, str)>,
     /// What the skins on each saved survivor's worn items give.
     pub skin_buffs: Map<u64, Vec<SkinBuff>>,
+    pub shelter: ShelterState,
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter fall state before cooked defaults are read
 pub fn SurvivorEnvironment.empty() -> SurvivorEnvironment {
-    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>() }
+    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>(), shelter: ShelterState.empty() }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent SubmergedOxygenDecreaseSpeed
@@ -67,6 +68,7 @@ fn ArkServer.load_survivor_environment(mut srv: ArkServer, roots: ArkMapRoots) n
     srv.environment.fall_damage_multiplier = multiplier ?? 0.0f32
     srv.environment.submerged_depth = depth ?? 0.0f32
     srv.load_stamina_rules()
+    srv.load_shelter(roots)
     srv.load_breathing_gear(roots)
 }
 
