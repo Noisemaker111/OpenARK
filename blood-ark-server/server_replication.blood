@@ -118,6 +118,9 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
     if actor_idx < srv.gameplay.len() {
+        if srv.gameplay.stasis[actor_idx] != 0u8 {
+            let _ = srv.layout_dino.set_by_name(mut vals, "bHidden", .Bool { v: true })
+        }
         let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentTorpor", .Float { v: srv.gameplay.torpor[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMaxTorpor", .Float { v: srv.gameplay.max_torpor[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "bIsSleeping", .Bool { v: srv.gameplay.unconscious[actor_idx] != 0u8 })

@@ -40,6 +40,10 @@ pub struct DinoAi {
     pub net_range: f32
     /// Radius of its `StasisComponent`, the sphere the view box has to touch.
     pub stasis_radius: f32
+    /// `bUseNetworkSpatialization`: false (e.g. Titanosaur) uses `NetCullDistanceSquared` instead of the view box.
+    pub spatialized: bool
+    /// Cooked `NetCullDistanceSquared` used when `spatialized` is false.
+    pub net_cull_sq: f32
     /// Its damaging cooked attacks, the first `attack_count` of them.
     pub attacks: [AttackSpec; 8]
     pub attack_count: u8
@@ -88,6 +92,8 @@ pub fn DinoAi.unread() -> DinoAi {
         wild_below: 1250.0f32,
         net_range: 0.0f32,
         stasis_radius: 0.0f32,
+        spatialized: true,
+        net_cull_sq: NET_CULL_DIST_SQ,
         attacks: [AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none()],
         attack_count: 0u8,
         aggro_fade: 0.1f32,
@@ -232,6 +238,8 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
         stasis_radius: cooked_stasis_radius(roots, dino, chain_f32(body, "OverrideStasisComponentRadius", 0i32, 0.0f32)),
         net_range: chain_f32(body, "NetworkAndStasisRangeMultiplier", 0i32, 0.0f32),
+        spatialized: read_cooked_class_bool(roots, dino.clone(), "bUseNetworkSpatialization") ?? true,
+        net_cull_sq: chain_f32(body, "NetCullDistanceSquared", 0i32, NET_CULL_DIST_SQ),
         run_modifier: chain_f32(body, "RunningSpeedModifier", 0i32, 1.5f32),
         flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
         hunts_players,

@@ -225,7 +225,11 @@ fn ArkServer.dino_relevant(srv: ArkServer, viewer: u64, ai: u64) -> bool {
     if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE { return false }
     let from = Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer])
     let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    if !past_any_bounds(from, at, srv.widest_stasis, VIEW_HALF_SIZE_CM) && in_view_box(from, at, stasis_extent(srv.gameplay.ai[ai].stasis_radius, srv.actors.yaw[ai]), srv.gameplay.ai[ai].net_range) { return true }
+    if !srv.gameplay.ai[ai].spatialized {
+        if srv.in_net_range(viewer, at.x, at.y, at.z, srv.gameplay.ai[ai].net_cull_sq) { return true }
+    } else if !past_any_bounds(from, at, srv.widest_stasis, VIEW_HALF_SIZE_CM) && in_view_box(from, at, stasis_extent(srv.gameplay.ai[ai].stasis_radius, srv.actors.yaw[ai]), srv.gameplay.ai[ai].net_range) {
+        return true
+    }
     // The pawn a survivor is riding is always relevant to them.
     srv.gameplay.mounted_dino_idx[viewer] == ai.to_i64().to_i32()
 }
@@ -338,12 +342,44 @@ priv fn landscape_tile_name_at(w: CollisionWorld, x: f32, y: f32) -> str {
     ""
 }
 
-/// Sets `ReplicatedBasedMovement.MovementBase` (handle 23)
-/// for a grounded dino standing on a cooked `ULandscapeHeightfieldCollisionComponent` tile.
-/// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00)
+/// Returns the cooked static mesh component path owning `face` in `w.static_bvh`, or `""`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024dd3a0)
+priv fn static_base_path_for_face(w: CollisionWorld, face: u32) -> str {
+    let lo = 0u64
+    let hi = w.tri_sources.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2u64
+        let (end_t, _) = w.tri_sources[mid]
+        if face < end_t { hi = mid } else { lo = mid + 1u64 }
+    }
+    if lo < w.tri_sources.len() {
+        let (_, path) = w.tri_sources[lo]
+        return path.clone()
+    }
+    ""
+}
+
+/// Sets `ReplicatedBasedMovement.MovementBase` (handle 23) for a grounded dino standing on
+/// a cooked static mesh (`Cave_1`, `D4_Far_WIP`, etc.) or `ULandscapeHeightfieldCollisionComponent` tile.
+/// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00), UCharacterMovementComponent::FindFloor (0x024dd3a0)
 pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
     if ai >= srv.actors.len() || srv.actors.mode[ai] != MODE_WALKING { return }
-    let tile_name = landscape_tile_name_at(srv.collision, srv.actors.px[ai], srv.actors.py[ai])
+    let x = srv.actors.px[ai]
+    let y = srv.actors.py[ai]
+    let pz = srv.actors.pz[ai]
+    let land = srv.collision.landscape_z_at(x, y, pz + 60.0f32)
+    if srv.collision.static_bvh.raycast(Vec3 { x, y, z: pz + 60.0f32 }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) is .Some(hit) && hit.normal.z >= 0.707f32 {
+        let on_mesh = match land { .Some(lz) => hit.impact_point.z > lz - 5.0f32, .None => true }
+        if on_mesh {
+            let path = static_base_path_for_face(srv.collision, hit.face_index)
+            if !path.is_empty() {
+                let base_guid = srv.guid_cache.register_static_path(path, Guid.zero())
+                let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base_guid })
+                return
+            }
+        }
+    }
+    let tile_name = landscape_tile_name_at(srv.collision, x, y)
     if tile_name.is_empty() { return }
     let base_guid = srv.guid_cache.register_static_path(
         "/Game/Maps/TheIslandSubMaps/LandscapeSublevel.LandscapeSublevel:PersistentLevel.Landscape_0.$tile_name",
