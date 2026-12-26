@@ -1,8 +1,9 @@
 //! The replay's clock. Real time by default; stepped, it only moves when the server under test runs a tick, so
 //! minutes of recorded play take as long as the server needs to compute them.
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
-use std::net::UdpSocket;
+use std::net::{SocketAddr, UdpSocket};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
@@ -58,7 +59,11 @@ impl Drop for Server {
 }
 
 struct Step {
-    clock: UdpSocket,
+    /// The server's packets and its word that a tick is done come to one socket, so they are taken as they come and in order.
+    socket: UdpSocket,
+    clock: SocketAddr,
+    game: SocketAddr,
+    inbox: VecDeque<Vec<u8>>,
     start: Instant,
     elapsed: Duration,
     next: Duration,
@@ -68,17 +73,16 @@ struct Step {
 
 thread_local! { static STEP: RefCell<Option<Step>> = const { RefCell::new(None) }; }
 
-/// Steps this session of the server from here on, on this thread.
-pub fn start(session: Session) -> Result<(), String> {
-    let open = || {
-        let s = UdpSocket::bind("127.0.0.1:0")?;
-        s.connect(("127.0.0.1", session.clock))?;
+/// Steps this session of the server from here on, on this thread, over `socket`, which has to hold all the server sends at once.
+pub fn start(session: Session, socket: UdpSocket) -> Result<(), String> {
+    let open = |s: UdpSocket| {
         // Long enough that a busy machine is not taken for a server that hangs.
         s.set_read_timeout(Some(Duration::from_secs(120)))?;
         Ok(s)
     };
-    let clock = open().map_err(|e: std::io::Error| e.to_string())?;
-    STEP.set(Some(Step { clock, start: Instant::now(), elapsed: Duration::ZERO, next: TICK, waited: Duration::ZERO }));
+    let socket = open(socket).map_err(|e: std::io::Error| e.to_string())?;
+    let at = |port| SocketAddr::from(([127, 0, 0, 1], port));
+    STEP.set(Some(Step { socket, clock: at(session.clock), game: at(session.game), inbox: VecDeque::new(), start: Instant::now(), elapsed: Duration::ZERO, next: TICK, waited: Duration::ZERO }));
     Ok(())
 }
 
@@ -99,7 +103,22 @@ pub fn ms() -> u64 {
     STEP.with_borrow(|s| s.as_ref().map_or_else(super::now_ms, |s| EPOCH_MS + s.elapsed.as_millis() as u64))
 }
 
-/// Nothing is waiting on the socket: moves the clock by up to `wait`, running the server's tick when it is due.
+/// The socket a stepped session plays over.
+pub fn socket(server: SocketAddr) -> Result<Option<UdpSocket>, String> {
+    STEP.with_borrow(|s| s.as_ref().map(|s| if s.game == server { s.socket.try_clone().map_err(|e| e.to_string()) } else { Err("another session's server".into()) }).transpose())
+}
+
+/// The next packet the server has sent.
+pub fn received() -> Option<Vec<u8>> {
+    STEP.with_borrow_mut(|s| s.as_mut()?.inbox.pop_front())
+}
+
+/// Whether the server has sent more than has been taken.
+pub fn more() -> bool {
+    STEP.with_borrow(|s| s.as_ref().is_some_and(|s| !s.inbox.is_empty()))
+}
+
+/// Nothing is waiting: moves the clock by up to `wait`, running the server's tick when it is due.
 pub fn advance(wait: Duration) -> Result<(), String> {
     STEP.with_borrow_mut(|s| {
         let Some(s) = s else { return Ok(()) };
@@ -113,8 +132,13 @@ pub fn advance(wait: Duration) -> Result<(), String> {
         s.next += TICK;
         let asked = Instant::now();
         let now = (EPOCH_MS + s.elapsed.as_millis() as u64).to_string();
-        s.clock.send(now.as_bytes()).map_err(|e| format!("the server is gone: {e}"))?;
-        s.clock.recv(&mut [0; 16]).map_err(|e| format!("the server stopped ticking: {e}"))?;
+        s.socket.send_to(now.as_bytes(), s.clock).map_err(|e| format!("the server is gone: {e}"))?;
+        let mut buf = [0; 65536];
+        loop {
+            let (n, from) = s.socket.recv_from(&mut buf).map_err(|e| format!("the server stopped ticking: {e}"))?;
+            if from == s.clock { break }
+            if from == s.game { s.inbox.push_back(buf[..n].to_vec()) }
+        }
         s.waited += asked.elapsed();
         Ok(())
     })

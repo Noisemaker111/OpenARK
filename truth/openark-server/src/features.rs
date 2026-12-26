@@ -537,9 +537,13 @@ fn judge(sessions: &[&Session]) -> Vec<Feature> {
         // The first recordings, which are no scene, are of different things done.
         roaming.entry(&takes[0].0.world).or_default().extend(if of.is_empty() { BTreeSet::new() } else { roamers(&takes) });
     }
+    let drawn = drawn(&views);
     for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
         let takes: Vec<Take> = sessions.iter().copied().zip(&views).filter(|(s, _)| scene(&s.name) == of).collect();
-        let roamers = &roaming[&takes[0].0.world];
+        // Where a drawn thing lands is chance, so no build has to have one at the same place.
+        let mut chance = roaming[&takes[0].0.world].clone();
+        chance.extend(takes.iter().flat_map(|(_, (s, _))| &s.seen).filter(|(class, _)| drawn.contains(*class)).flat_map(|(class, ids)| ids.keys().map(|id| (class.clone(), id.clone()))));
+        let roamers = &chance;
         let excused = strayed(&takes, roamers);
         // Each recording made after a restart starts from a world of its own, so a scene's own recordings always count.
         shown(&takes, &excused, roamers, &mut sheet);
@@ -578,9 +582,19 @@ fn roamers(takes: &[Take]) -> BTreeSet<Who> {
     }).collect()
 }
 
-/// For each recording, the creatures stock shows there that a build may leave out: `roamers` it does not show.
+/// The kinds of thing that stand somewhere else in most of stock's recordings, as supply crates do: where they land is drawn anew.
+fn drawn(views: &[Pair]) -> BTreeSet<String> {
+    let classes: BTreeSet<&String> = views.iter().flat_map(|(s, _)| s.seen.keys()).filter(|c| !is_creature(c)).collect();
+    classes.into_iter().filter(|class| {
+        let has: Vec<_> = views.iter().filter_map(|(s, _)| s.seen.get(*class)).collect();
+        let alone = has.iter().enumerate().filter(|(k, ids)| ids.keys().any(|id| !has.iter().enumerate().any(|(o, other)| o != *k && other.contains_key(id)))).count();
+        most(alone, has.len())
+    }).cloned().collect()
+}
+
+/// For each recording, what stock shows there that a build may leave out: `roamers` it does not show.
 fn strayed(takes: &[Take], roamers: &BTreeSet<Who>) -> Vec<BTreeSet<Who>> {
-    takes.iter().map(|(_, (s, o))| s.came.keys().filter(|who| roamers.contains(*who) && times(o, &who.0, &who.1) == 0).cloned().collect()).collect()
+    takes.iter().map(|(_, (s, o))| roamers.iter().filter(|who| times(s, &who.0, &who.1) > 0 && times(o, &who.0, &who.1) == 0).cloned().collect()).collect()
 }
 
 /// Everything the world shows: the same things, as many times.

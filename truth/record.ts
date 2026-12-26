@@ -112,6 +112,9 @@ async function send(runner: string, account: string, files: string[]): Promise<s
     const has = new Set(listed.stdout.toString().split("\n"));
     return files.filter((f) => !has.has(`${f} ${statSync(join(ACCEPT, f)).size}`));
   };
+  // A server can say hundreds of packets in one tick. A socket only holds them where the machine lets it; elsewhere a session that
+  // lost some is played again.
+  Bun.spawnSync([...ssh, "[ $(cat /proc/sys/net/core/rmem_max) -ge 16777216 ] || echo net.core.rmem_max=16777216 | sudo -n tee /etc/sysctl.d/60-truth-replay.conf >/dev/null && sudo -n sysctl -qp /etc/sysctl.d/60-truth-replay.conf"], { windowsHide: true });
   let missing = lacks();
   // Every build runner has the real server's own files (door.json `runnerNeeds`), so the game's come from there.
   const game = /^game-files\/[^/]+\//.exec(files.find((f) => f.startsWith("game-files/")) ?? "")?.[0] ?? "game-files/";

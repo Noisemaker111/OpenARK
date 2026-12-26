@@ -1433,6 +1433,8 @@ impl PassiveDecoder {
                         events.push(ev);
                     }
                 }
+            } else if payload_bits == 0 {
+                // A block with nothing in it only says its component is there, as a creature's does when it has no value of its own.
             } else {
                 let resolved = resolve_class(class_cache, if hdr.is_actor { &actor_class } else { &target_class });
                 let recorded = self.recorded_rpcs.get(if hdr.is_actor { &actor_class } else { &target_class });

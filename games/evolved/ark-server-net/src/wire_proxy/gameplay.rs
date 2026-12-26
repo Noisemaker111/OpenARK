@@ -335,8 +335,12 @@ impl World {
     }
 }
 
+/// How a replay that lost some of what the server sent ends. It says nothing about the server.
+pub const LOST_PACKETS: &str = "the replay lost packets on this machine:";
+
 struct Client<'a> {
     socket: UdpSocket,
+    server: SocketAddr,
     conn: NetConnection,
     decoder: PassiveDecoder,
     pm: PackageMapClient,
@@ -352,7 +356,7 @@ struct Client<'a> {
 impl Client<'_> {
     fn observe(&mut self, dir: WireDir, data: &[u8]) -> Result<(), String> {
         let mut events = Vec::new();
-        let addr = self.socket.peer_addr().map_err(|e| e.to_string())?;
+        let addr = self.server;
         self.decoder
             .observe(dir, data, addr, clock::ms(), &mut DecodeStats::default(), &mut events);
         for event in events {
@@ -382,28 +386,36 @@ impl Client<'_> {
 
     fn flush(&mut self) -> Result<(), String> {
         for (_, pkt) in self.conn.flush_net(clock::now().duration_since(self.started).as_secs_f64()) {
-            self.socket.send(&pkt).map_err(|e| e.to_string())?;
+            self.socket.send_to(&pkt, self.server).map_err(|e| e.to_string())?;
             self.observe(WireDir::C2S, &pkt)?;
         }
         Ok(())
     }
 
     fn receive(&mut self, wait_for: Duration) -> Result<(), String> {
-        // Stepped, everything the server sent is already here; Windows would round a tiny wait up to 15 ms.
-        if clock::stepped() {
-            self.socket.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let data = if clock::stepped() {
+            // Everything the server sent in its ticks so far is already here.
+            let Some(data) = clock::received() else { return clock::advance(wait_for) };
+            data
         } else {
             self.socket.set_read_timeout(Some(wait_for.max(Duration::from_micros(1)))).map_err(|e| e.to_string())?;
-        }
-        let mut buf = [0; 65536];
-        let n = match self.socket.recv(&mut buf) {
-            Ok(n) => n,
-            Err(e) if would_block(&e) || e.kind() == std::io::ErrorKind::TimedOut => return clock::advance(wait_for),
-            Err(e) => return Err(e.to_string()),
+            let mut buf = vec![0; 65536];
+            match self.socket.recv_from(&mut buf) {
+                Ok((n, from)) if from == self.server => buf.truncate(n),
+                Ok(_) => return Ok(()),
+                Err(e) if would_block(&e) || e.kind() == std::io::ErrorKind::TimedOut => return Ok(()),
+                Err(e) => return Err(e.to_string()),
+            }
+            buf
         };
-        let data = &buf[..n];
+        let data = data.as_slice();
         self.observe(WireDir::S2C, data)?;
         let rx = self.conn.received_packet(data, clock::now().duration_since(self.started).as_secs_f64())?;
+        // On this machine a packet is only lost when a socket is full, either way, and then what follows is not what the server did.
+        let (lost, unheard) = (self.conn.stats.packets_lost_in, self.conn.stats.packets_lost_out);
+        if clock::stepped() && lost + unheard > 0 {
+            return Err(format!("{LOST_PACKETS} {lost} of the server's, {unheard} of its own"));
+        }
         for (ch, dormant) in &rx.closed_channels {
             if *dormant && !rx.delivered_bunches.iter().any(|b| b.open && b.ch_index == *ch) { self.world.went_dormant(*ch); }
         }
@@ -417,7 +429,8 @@ impl Client<'_> {
                 }
             }
         }
-        self.flush()
+        // The game answers once a frame for all it was sent, not once for each packet.
+        if clock::more() { Ok(()) } else { self.flush() }
     }
 
     fn wait_for(&mut self, label: &str, pred: impl Fn(&Self) -> bool) -> Result<(), String> {
@@ -439,7 +452,7 @@ impl Client<'_> {
         let mut pre = build_ark_preconnect(ARK_BUILD_ID);
         // The real game signs this packet; an unsigned one asks our server for its own client's shortcut.
         pre[0x54..0x68].fill(0x5a);
-        self.socket.send(&pre).map_err(|e| e.to_string())?;
+        self.socket.send_to(&pre, self.server).map_err(|e| e.to_string())?;
         self.observe(WireDir::C2S, &pre)?;
         self.conn.send_bunch(
             ControlMessage::Hello {
@@ -834,10 +847,24 @@ fn replay(
     if total == 0 {
         return Err("no decoded player requests".into());
     }
-    let socket = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-    socket.connect(server).map_err(|e| e.to_string())?;
+    let socket = match clock::socket(server)? {
+        Some(socket) => socket,
+        None => UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?,
+    };
+    let joined = events.iter().find(|(e, _)| e.kind == "control" && e.name.as_deref() == Some("NMT_Join"));
+    let loading = joined.and_then(|(e, _)| e.t_ms?.checked_sub(events[0].0.t_ms?)).unwrap_or(0);
+    // The world had been going for a while when the recorded game called: the player's `StartTime` is its age in seconds when they joined.
+    let joined_at = events.iter().find_map(|(e, _)| match e.props.get("StartTime") {
+        Some(WireValue::Int(v)) if e.class.as_deref() == Some("ShooterPlayerState") => u64::try_from(*v).ok(),
+        _ => None,
+    });
+    let called = clock::now() + Duration::from_millis(joined_at.map_or(0, |s| (s * 1000).saturating_sub(loading)));
+    while clock::stepped() && let Some(left) = called.checked_duration_since(clock::now()).filter(|l| !l.is_zero()) {
+        clock::advance(left)?;
+    }
     let mut client = Client {
         socket,
+        server,
         conn: NetConnection::new_ark_client(),
         decoder: PassiveDecoder::new(),
         pm: PackageMapClient::new(),
@@ -848,8 +875,6 @@ fn replay(
         welcomed: false,
         given_up: HashSet::new(),
     };
-    let joined = events.iter().find(|(e, _)| e.kind == "control" && e.name.as_deref() == Some("NMT_Join"));
-    let loading = joined.and_then(|(e, _)| e.t_ms?.checked_sub(events[0].0.t_ms?)).unwrap_or(0);
     if let Some(text) = layout {
         client.decoder.recorded_rpcs = super::recorded_rpc::caches(&ark_contracts::net_layout::parse(text)?)?;
     }
