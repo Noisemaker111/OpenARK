@@ -1346,7 +1346,6 @@ pub fn sync_dino_inventory_to_soa(inv: ActorInventory, mut gp: ActorGameplay.SoA
     gp.tame_food_count[actor_idx] = total_qty
     gp.tame_food_affinity[actor_idx] = best.affinity
     gp.tame_food_value[actor_idx] = best.food
-    gp.weight[actor_idx] = inv.total_weight()
 }
 
 pub fn drain_consumed_tame_food_from_inv(mut inv: ActorInventory, mut gp: ActorGameplay.SoA, actor_idx: u64, rules: Vec<Option<DinoRules>>) {
@@ -1364,9 +1363,10 @@ pub fn drain_consumed_tame_food_from_inv(mut inv: ActorInventory, mut gp: ActorG
         if rules[species] is .Some(r) { best_kind = best_tame_food(inv, r.foods).kind }
     }
     if best_kind != ITEM_NONE {
+        let before_w = inv.total_weight()
         let _ = inv.consume_kind(best_kind, bites)
+        gp.weight[actor_idx] = std.f32.max(gp.weight[actor_idx] + (inv.total_weight() - before_w), 0.0f32)
     }
-    gp.weight[actor_idx] = inv.total_weight()
 }
 
 // ============================================================================
