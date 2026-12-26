@@ -928,6 +928,14 @@ impl<'a> Told<'a> {
         self.said.get(text).is_some_and(|(_, times)| by_other(times)) || (!exact && self.said.values().any(|(s, times)| by_other(times) && same(s, v)))
     }
 
+    /// What is wrong with the first value a build gave it, where the rest is chance.
+    fn begins_wrong(&self, ours: &[WireValue]) -> Option<String> {
+        let got = ours.first()?;
+        let firsts: Vec<&WireValue> = self.stock.iter().filter_map(|s| s.first()).collect();
+        let fits = firsts.iter().any(|v| same(got, v)) || (!firsts.iter().all(|v| same(v, firsts[0])) && Range::of(firsts.iter().copied()).is_none_or(|r| r.holds(got)));
+        (!fits).then(|| format!("starts as {}, stock {}", got.display_short(), firsts.first().map_or(String::new(), |v| v.display_short())))
+    }
+
     /// What is wrong with the values a build gave it.
     fn wrong(&self, ours: &[WireValue]) -> Option<String> {
         let list = |v: &[WireValue]| v.iter().take(4).map(WireValue::display_short).collect::<Vec<_>>().join(", then ") + if v.len() > 4 { ", ..." } else { "" };
@@ -1030,7 +1038,7 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
                     Some(ours) => {
                         let had = mishaps.get(&run.name).and_then(|m| m.get(&whose));
                         let excused = had.is_some_and(|had| had.contains(&Mishap::Hurt) || had.contains(&Mishap::Killed) || (prop == "ReplicatedMovementMode" && had.contains(&Mishap::Falls)));
-                        stock.wrong(if excused { &ours[..ours.len().min(1)] } else { ours })
+                        if excused { stock.begins_wrong(ours) } else { stock.wrong(ours) }
                     }
                 };
                 why.map(|w| format!("{prop} of {id} {w} ({})", run.name))
