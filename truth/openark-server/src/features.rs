@@ -809,7 +809,9 @@ struct Told<'a> {
     range: Option<Range>,
     /// Each value written out -> itself, and how often each recording says it.
     said: HashMap<String, (&'a WireValue, Vec<usize>)>,
-    /// How many values a recording of stock has that no other does.
+    /// How many values each recording of stock has that no other does.
+    own: Vec<usize>,
+    /// How many such values a build may have.
     allowed: usize,
     /// The recordings are alike but for how often the value was sent by their end, which is luck. Its first change is not.
     uncounted: bool,
@@ -821,7 +823,7 @@ impl<'a> Told<'a> {
     fn of(stock: Vec<&'a Vec<WireValue>>, uncounted: bool) -> Self {
         let set = !uncounted && stock.iter().all(|s| alike(s, stock[0]));
         let range = if set { None } else { Range::of(stock.iter().flat_map(|s| s.iter())) };
-        let mut told = Self { set, range, said: HashMap::new(), allowed: 0, uncounted, timed: false, stock };
+        let mut told = Self { set, range, said: HashMap::new(), own: Vec::new(), allowed: 0, uncounted, timed: false, stock };
         if told.set || told.range.is_some() {
             return told;
         }
@@ -831,8 +833,20 @@ impl<'a> Told<'a> {
             }
         }
         let own = |k: usize| told.said.iter().filter(|(text, (v, times))| times[k] > 0 && !told.known(text, v, Some(k))).map(|(_, (_, times))| times[k]).sum();
-        told.allowed = (0..told.stock.len()).map(own).max().unwrap_or(0);
+        told.own = (0..told.stock.len()).map(own).collect();
+        told.allowed = told.own.iter().copied().max().unwrap_or(0);
         told
+    }
+
+    /// Two takes of a scene do not show the most stock ever says, no more than they show how far a decimal goes: a build may say as
+    /// many more as they are apart. `scenes` are those of `stock`, in its order.
+    fn vary(&mut self, scenes: &[String]) {
+        let mut of: BTreeMap<&String, (usize, usize)> = BTreeMap::new();
+        for (scene, own) in scenes.iter().zip(&self.own).filter(|(scene, _)| !scene.is_empty()) {
+            let (lo, hi) = of.entry(scene).or_insert((*own, *own));
+            (*lo, *hi) = ((*lo).min(*own), (*hi).max(*own));
+        }
+        self.allowed += of.values().map(|(lo, hi)| hi - lo).max().unwrap_or(0);
     }
 
     /// Whether a recording other than `but` says this too, or a decimal as good as the same.
@@ -912,6 +926,15 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
             // Where a walk leads is chance: a creature that stock sends over a rock in one take and past it in the next, in two scenes
             // or more, is held to what all of them show. That both takes of another scene are alike is luck. A decimal has its range.
             let strays = is_creature(class) && id != UNNAMED && !decimal && scenes_that(world, &|a, b| !alike(a, b)) >= 2;
+            // Nor does a creature always come to say a thing: what stock leaves out in one take and says in the other, in two scenes or
+            // more, with the creature in view in both.
+            let unsaid = is_creature(class) && id != UNNAMED && {
+                let mut said: BTreeMap<String, BTreeSet<bool>> = BTreeMap::new();
+                for (run, (s, _)) in world.iter().filter(|(run, (s, _))| !scene(&run.name).is_empty() && times(s, class.split('/').next().unwrap_or(class), id) > 0) {
+                    said.entry(scene(&run.name)).or_default().insert(get(s, key, id).is_some());
+                }
+                said.values().filter(|e| e.len() == 2).count() >= 2
+            };
             // How often a decimal that keeps moving is sent before a recording ends is as much luck.
             let uncounted = set && decimal && stock.iter().all(|s| alike(s, stock[0])) && scenes_that(every, &|a, b| a.len() != b.len()) >= 2;
             // Which way a creature heads is drawn from the whole circle, and two recordings of a world do not show how wide that is.
@@ -919,12 +942,16 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
             let mut stock = Told::of(if heads {
                 every.iter().filter_map(|(_, (s, _))| get(s, key, id)).collect()
             } else if set && !strays && !uncounted { stock } else { everywhere }, uncounted);
+            // Where each recording says the same there is nothing to vary.
+            if !stock.set && !heads {
+                stock.vary(&world.iter().filter(|(_, (s, _))| get(s, key, id).is_some()).map(|(run, _)| scene(&run.name)).collect::<Vec<_>>());
+            }
             stock.timed = prop == "ServerFramerate";
             // A thing's parts are called `<its class>/<part>`.
             let whose = (class.split('/').next().unwrap_or(class).to_string(), id.clone());
             let bad = takes.iter().zip(excused).filter(|((_, (s, _)), _)| get(s, key, id).is_some()).filter_map(|((run, (_, o)), excused)| {
                 let why = match get(o, key, id) {
-                    None if excused.contains(&whose) => None,
+                    None if unsaid || excused.contains(&whose) => None,
                     None => Some("never sent".to_string()),
                     Some(_) if differs => None,
                     Some(ours) => stock.wrong(ours),
@@ -1260,32 +1287,37 @@ const SAME_PLACE: f64 = 25.0;
 /// How long after such a place the player may still be off by as much, s: the recorded one went on from where stock put them.
 const SETTLES_S: f64 = 2.0;
 
-/// The places where stock moves a walking player back in one recording of a scene and lets them pass in another: where, and how far
-/// back at most. Whether a climb begins on this move or the next is decided there by less than a millimetre.
+/// How far from where it has a player stock lets them be, cm (`AGameNetworkManager`, `MAXPOSITIONERRORSQUARED` 9).
+const LETS_BE: f64 = 3.0;
+
+/// How near `p` is to the straight way from `a` to `b`.
+fn from_way(p: &[f64; 3], a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    let dot = |x: &[f64; 3], y: &[f64; 3]| (0..3).map(|k| (x[k] - a[k]) * (y[k] - a[k])).sum::<f64>();
+    let along = if dot(b, b) > 0.0 { (dot(p, b) / dot(b, b)).clamp(0.0, 1.0) } else { 0.0 };
+    far(p, &std::array::from_fn(|k| a[k] + along * (b[k] - a[k])))
+}
+
+/// The places where stock moves a walking player back, and elsewhere lets them walk through that very point: where, and how far back.
+/// On the edge of a rock or a foundation, whether a foot is up or down on this move is decided by less than a millimetre.
 fn toss_ups(takes: &[(BTreeMap<u64, [f64; 3]>, &View)]) -> Vec<([f64; 3], f64)> {
-    let moved: Vec<Vec<([f64; 3], f64)>> = takes.iter().map(|(said, stock)| {
-        stock.path.iter().filter_map(|(t, to)| { let at = said.get(&t.to_bits())?; Some((*at, far(to.as_ref()?, at))) }).collect()
-    }).collect();
-    let mut out = Vec::new();
-    for (at, by) in moved.iter().flatten().filter(|(_, by)| *by < SAME_PLACE) {
-        let passes = takes.iter().zip(&moved).any(|((said, _), moved)| {
-            said.values().any(|p| far(p, at) < SAME_PLACE) && !moved.iter().any(|(p, _)| far(p, at) < 2.0 * SAME_PLACE)
-        });
-        if passes { out.push((*at, *by)) }
+    let mut ways: Vec<([f64; 3], [f64; 3])> = Vec::new();
+    for (said, stock) in takes {
+        let moves: Vec<([f64; 3], bool)> = stock.path.iter().filter_map(|(t, to)| Some((*said.get(&t.to_bits())?, to.is_none()))).collect();
+        ways.extend(moves.windows(2).filter(|w| w[0].1 && w[1].1 && far(&w[0].0, &w[1].0) < 2.0 * SAME_PLACE).map(|w| (w[0].0, w[1].0)));
     }
-    out
+    takes.iter().flat_map(|(said, stock)| stock.path.iter().filter_map(|(t, to)| {
+        let at = *said.get(&t.to_bits())?;
+        let by = far(to.as_ref()?, &at);
+        (by < SAME_PLACE && ways.iter().any(|(a, b)| from_way(&at, a, b) <= LETS_BE)).then_some((at, by))
+    })).collect()
 }
 
 /// Walking: where the server had the player at every move, next to where stock had them.
 fn walked(sessions: &[&Session], views: &[Pair], sheet: &mut Sheet) {
-    let mut chance: BTreeMap<String, Vec<([f64; 3], f64)>> = BTreeMap::new();
-    for of in sessions.iter().map(|s| scene(&s.name)).filter(|of| !of.is_empty()).collect::<BTreeSet<_>>() {
-        let takes: Vec<_> = sessions.iter().zip(views).filter(|(s, _)| scene(&s.name) == of).map(|(s, (stock, _))| (said(s), &**stock)).collect();
-        chance.insert(of, toss_ups(&takes));
-    }
+    // The ground is the same in all of them.
+    let chance = toss_ups(&sessions.iter().zip(views).map(|(s, (stock, _))| (said(s), &**stock)).collect::<Vec<_>>());
     for (s, (stock, ours)) in sessions.iter().zip(views) {
         let said = said(s);
-        let chance = chance.get(&scene(&s.name)).map_or(&[][..], Vec::as_slice);
         let mut allowed = (f64::NEG_INFINITY, 0.0);
         let at = |v: &View| -> BTreeMap<u64, [f64; 3]> {
             v.path.iter().filter_map(|(t, moved)| Some((t.to_bits(), (*moved).or_else(|| said.get(&t.to_bits()).copied())?))).collect()
