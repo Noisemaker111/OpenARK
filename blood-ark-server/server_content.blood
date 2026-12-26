@@ -135,6 +135,7 @@ fn ArkServer.push_container_facts(mut srv: ArkServer, roots: ArkMapRoots, kind: 
     for i in 0..defaults.len() {
         let guid = srv.guid_cache.register_static_path(defaults[i].blueprint_path.clone(), Guid.zero())
         wire.push((guid, defaults[i].flags))
+        if defaults[i].durability > 0.0f32 { srv.item_guids.listed_durability.insert(guid.val, defaults[i].durability) }
     }
     srv.container_blueprints.push(move wire)
     srv.container_queues.push(structure_category_has_inventory(category) && (read_cooked_container_bool(roots, class_path, "bUseCraftQueue") ?? false))
@@ -151,6 +152,7 @@ priv fn ArkServer.load_structure_rules(mut srv: ArkServer, roots: ArkMapRoots) n
     srv.structures.floors.clear()
     srv.structures.net_ranges.clear()
     srv.structures.stasis_radii.clear()
+    srv.structures.rises.clear()
     for kind in STRUCT_NONE..=MAX_STRUCT_KIND {
         let spec = structure_spec(kind)
         srv.push_structure_rules(roots, kind, spec.blueprint_path, spec.class_name)
@@ -187,6 +189,10 @@ fn ArkServer.push_structure_rules(mut srv: ArkServer, roots: ArkMapRoots, kind: 
         srv.not_1to1("structure-floor:$class_name", "cooked mesh collision unreadable; it holds nobody up")
     }
     srv.structures.floors.push(move floor)
+    let offset: Option<Vec3> = if class_path.is_empty() { .None } else {
+        match read_cooked_class_value(roots, package_of_class_path(class_path), "PlacementHitLocOffset") { .Some(v) => cooked_vec3(v), .None => .None }
+    }
+    srv.structures.rises.push(if offset is .Some(o) { o.z } else { 0.0f32 })
     srv.structures.net_ranges.push(if class_path.is_empty() { 0.0f32 } else { read_cooked_class_f32(roots, package_of_class_path(class_path), "NetworkAndStasisRangeMultiplier") ?? 0.0f32 })
     srv.structures.stasis_radii.push(stasis_sphere_radius(roots, class_path))
     srv.structure_profiles.push(move profile)

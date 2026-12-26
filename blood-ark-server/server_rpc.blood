@@ -172,7 +172,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             // Resolve structure kind from the inventory item being placed (or StructureIndex if cheat)
             let inv_item_opt = srv.inventories[ai].find_by_id(pargs.place_using_item_id)
             let skind: u16 = if inv_item_opt is .Some(slot) {
-                structure_kind_from_item_kind(srv.inventories[ai].items[slot].kind)
+                srv.structure_of_item(srv.inventories[ai].items[slot].kind)
             } else if pargs.is_cheat && pargs.structure_index >= 1i32 && pargs.structure_index <= MAX_STRUCT_KIND.to_i32() {
                 pargs.structure_index.to_u16()
             } else {
@@ -181,12 +181,9 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if skind == STRUCT_NONE { return }
             let team = srv.gameplay.targeting_team[ai]
             let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
-            let owner_nm = if ai < srv.metadata.len() && !srv.metadata[ai].player_name.is_empty() {
-                srv.metadata[ai].player_name.clone()
-            } else {
-                srv.peers[pi].handshake.player_name.clone()
-            }
-            let tribe_nm = if ai < srv.metadata.len() && !srv.metadata[ai].tribe_name.is_empty() {
+            let owner_nm = srv.survivor_name(pi)
+            // A survivor on their own team has no tribe, and the piece carries their own name.
+            let tribe_nm = if team == srv.player_id(pi).to_i32() { "" } else if ai < srv.metadata.len() && !srv.metadata[ai].tribe_name.is_empty() {
                 srv.metadata[ai].tribe_name.clone()
             } else {
                 "Tribe of $owner_nm"
@@ -204,16 +201,13 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let outcome = srv.structures.place_structure(req, owner_nm, tribe_nm, srv.collision, mut srv.guid_cache)
             if outcome is .Placed { .. } {
                 srv.total_structures_placed += 1u64
+                srv.structures.structures[srv.structures.structures.len() - 1u64].last_ally_secs = srv.world_time_secs()
+                if std.mem.take(mut srv.structures.replacing) is .Some(old) { srv.demolish_structure(pi, ai, srv.structures.structures[old].actor_guid) }
                 srv.snap_wiring(srv.structures.structures.len() - 1u64)
                 if inv_item_opt.is_some() {
                     if srv.inventories[ai].remove_by_id(pargs.place_using_item_id, 1u32) is .Some((_, rem, _)) {
-                        let ig = srv.peers[pi].inv_comp_guid
                         srv.gameplay.weight[ai] = srv.inventories[ai].total_weight()
-                        if rem == 0u32 {
-                            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(ig, pargs.place_using_item_id, false))
-                        } else {
-                            let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(ig, pargs.place_using_item_id, rem.to_i32()))
-                        }
+                        srv.tell_spent(.Actor { i: ai }, [(pargs.place_using_item_id, rem)].to_vec(), false)
                     }
                 }
                 let _ = srv.award_player_xp(pi, ai, 5.0f32)
