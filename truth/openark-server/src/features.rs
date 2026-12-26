@@ -922,6 +922,14 @@ fn itemised(takes: &[Take], until: &dyn Fn(&View) -> u64, sheet: &mut Sheet) {
         if !most(stock.len(), parts.len()) || stock.iter().any(|c| c.len() != stock[0].len()) {
             continue;
         }
+        // Where stock says the same things in another order each time, the order is chance and the things are not.
+        let sorted = |c: &[Args]| -> Vec<String> {
+            let mut all: Vec<String> = c.iter().map(|args| args.iter().map(|(k, v)| format!("{k} {}", whole(v))).collect::<Vec<_>>().join(", ")).collect();
+            all.sort();
+            all
+        };
+        let things = sorted(stock[0]);
+        let any_order = stock.iter().any(|c| c.iter().zip(stock[0]).any(|(a, b)| a != b)) && stock.iter().all(|c| sorted(c) == things);
         let mut bad = Vec::new();
         for ((s, o), (run, _)) in parts.iter().zip(takes) {
             if !s.contains_key(call) {
@@ -930,6 +938,16 @@ fn itemised(takes: &[Take], until: &dyn Fn(&View) -> u64, sheet: &mut Sheet) {
             let ours = o.get(call).map_or(&[][..], Vec::as_slice);
             if ours.len() != stock[0].len() {
                 bad.push(format!("{} made {} time(s), stock {} ({})", call.1, ours.len(), stock[0].len(), run.name));
+                continue;
+            }
+            if any_order {
+                let mut left = sorted(ours);
+                for thing in &things {
+                    match left.iter().position(|l| l == thing) {
+                        Some(at) => { left.remove(at); }
+                        None => bad.push(format!("{} never says {thing} ({})", call.1, run.name)),
+                    }
+                }
                 continue;
             }
             for (k, args) in ours.iter().enumerate() {
