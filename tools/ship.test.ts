@@ -12,7 +12,7 @@ import type { LiveBuild } from "../ark-render/tools/vps/live-build.ts";
 import { libsCommit, panelCommit } from "../ark-render/tools/vps/live-build.ts";
 import { embeddedFiles, laneChanges, lanePaths, pathDepClosure, shippedCrates } from "./ship-inputs.ts";
 import { parsePanelArgs, swarmFromBin } from "../ark-render/tools/vps/panel.ts";
-import { clientArgs, type Facts, formatPlan, linkTrainNodeModules, modsDiffer, panelArgs, parsePanelBin, planShip, staleMaps, trainChildEnv, withTimeout } from "./ship.ts";
+import { clientArgs, type Facts, formatPlan, linkTrainNodeModules, modsDiffer, panelArgs, parsePanelBin, planShip, trainChildEnv, withTimeout } from "./ship.ts";
 
 const root = resolve(import.meta.dir, "..");
 const paths = lanePaths(root);
@@ -69,9 +69,15 @@ describe("the plan is what differs from what is live", () => {
     expect(modsDiffer({ a: "1" }, { a: { blob: "1", ms: 0 }, old: { blob: "2", ms: 0 } })).toEqual(["old"]);
     expect(planShip(facts({ mods: { "9/x": "NEW" }, live: live({ listed: [] }) })).reload).toEqual([]);
   });
-  test("a map older than its mod files is still due when the files are already there", () => {
-    expect(staleMaps(live({ mods: { "9/x": { blob: "b", ms: 101 } } }))).toEqual(["TheIsland"]);
-    expect(staleMaps(live({ mods: { "9/x": { blob: "b", ms: 99 } } }))).toEqual([]);
+  test("a map showing older files is still due when the files are already there, until it reloaded them", () => {
+    const at = (ms: number, reloaded = {}) => {
+      const files = { "9.mod": { blob: "a", ms: 50 }, "9/x": { blob: "b", ms } };
+      return planShip(facts({ live: live({ mods: files, maps: [{ ...live().maps[0]!, reloaded }] }) }));
+    };
+    expect(at(101).reload).toEqual(["TheIsland"]);
+    expect(formatPlan(at(101))).toContain("in place, players stay on");
+    expect(at(99).reload).toEqual([]);
+    expect(at(101, { "9": 102 }).reload).toEqual([]);
   });
   test("what is live from no known commit ships, never passes as unchanged", () => {
     expect(panelCommit(live())).toBe("p1");
@@ -101,8 +107,8 @@ describe("same-run panel reuse, env & worktree links", () => {
   test("panel_bin from `vps live` is handed to `vps panel --bin` (no duplicate Boat build)", () => {
     expect(parsePanelBin(`[  12.3s] panel_bin: ${bin}`)).toBe(bin);
     expect(parsePanelBin("  server build ok")).toBeNull();
-    expect(panelArgs(bin)).toEqual(["vps", "panel", "--bin", bin]);
-    expect(panelArgs(null)).toEqual(["vps", "panel"]);
+    expect(panelArgs(bin)).toEqual(["vps", "panel", "--no-mod-reload", "--bin", bin]);
+    expect(panelArgs(null)).toEqual(["vps", "panel", "--no-mod-reload"]);
     expect(parsePanelArgs(["--bin", bin])).toEqual({ bin, dryRun: false });
     expect(parsePanelArgs(["--dry-run"])).toEqual({ bin: undefined, dryRun: true });
     expect(() => parsePanelArgs(["--bin"])).toThrow(/panel --bin/);

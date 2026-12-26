@@ -42,6 +42,19 @@ against the world it loaded.
   `TamedName`, `TargetingTeam`, and `ColorSetIndices` intact, reclaiming in 1094 ms without
   re-discovery, and redeploying again.
 
+## New files go live in place
+
+New art, recipes, levels, weights or names in `dist/` reach a running map and the players on it with
+no restart and no reconnect. Loading the package again would do nothing: the engine
+(`ULinkerLoad::CreateExport`) finds the loaded object by name and keeps it. So
+`helpers/game-toolkit/src/mod_reload.rs` loads the new files from a folder of their own and copies
+each changed default onto the loaded classes and items, which keeps saves, learned engrams and
+network IDs valid. The server runs it on `live-mod-reload.req` (`livemods/src/mod_reload.rs`) and
+tells clients `modshown`; the client payload carries the same files (`modsync/builtin_reload.rs`).
+
+A class whose shape changed (variables, functions, parent class, components) cannot be changed under
+live objects: the whole update is refused, nothing is touched, and the answer names the class.
+
 ## Where it is
 
 | Piece | Path |
@@ -54,6 +67,7 @@ against the world it loaded.
 | Real creatures drawn offline | `ark-render/crates/ark-mesh-preview` |
 | Three held book items + engrams + recipes | `ark-render/tools/mod/spell-book/mod.json` + deterministic bundle in `dist/` (id `999000095`, `WeapCompass_C` / `WeapGPS_C`) |
 | Auto-staged built-in mod (`999000095.mod`) | `ark-render/crates/ark-render/src/modsync/builtin_mods.rs` (Tiny + full-Steam `FSteamWorkshop` hooks), `installer/src/builtin_mods.rs` |
+| New files shown in place, server and client | `helpers/game-toolkit/src/mod_reload.rs`, `ark-render/crates/livemods/src/mod_reload.rs`, `ark-render/crates/ark-render/src/modsync/builtin_reload.rs`, `ark-render/tools/vps/mod-reload.ts` |
 | Client clicks, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `world_fx.rs`) |
 | Real-server proof scenario | `tools/sim/scenarios/dino-books.ts` |
 

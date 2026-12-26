@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, posix } from "node:path";
 import { builtinModDirs, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
+import { PAYLOAD_MODS } from "./payload-mods.ts";
 
 /** A change under any of these needs a new OpenARK.exe: the app itself, the site and the workflow that builds
  *  it. Everything else that changes only the payload ships payload-only. */
@@ -66,8 +67,9 @@ const crateInputs = (root: string, crates: string[]) => {
 };
 /** What `ark` and `arkswarm` compile from. */
 export const panelRustInputs = (root: string) => crateInputs(root, PANEL_CRATES);
-/** What the signed client payload compiles from, the built-in mods it carries included. */
-export const payloadInputs = (root: string) => crateInputs(root, PAYLOAD_CRATES);
+/** What the signed client payload compiles from; the mods it carries can be swapped without compiling (payload-mods.ts). */
+export const payloadCode = (root: string) => crateInputs(root, PAYLOAD_CRATES);
+export const payloadInputs = (root: string) => [...payloadCode(root), PAYLOAD_MODS];
 /** The crates something we ship is built from; every other one belongs to a paused product. */
 export const shippedCrates = (root: string) => pathDepClosure(root, [...SERVER_CRATES, ...PANEL_CRATES, ...PAYLOAD_CRATES, "installer"]);
 

@@ -17,6 +17,9 @@ fn prey_distance(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) 
     let hunted = if is_boss_species(gp.species_id[i]) { tame_or_player } else if !gp.ai[i].cooked { actors.kind[j] == KIND_PLAYER } else if tame_or_player { gp.ai[i].hunts_players } else { gp.species_id[j] != gp.species_id[i] && gp.ai[i].hunts_team(gp.targeting_team[j]) }
     if !hunted { return .None }
     if (actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])) && actors.pz[j] >= actors.water_z[i] { return .None }
+    // One it has just given up on is left alone until that wears off.
+    // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroDesirability (0x005baad0)
+    if gp.aggro[i].of(j.to_i32()) < 0.0f32 { return .None }
     let dz = actors.pz[j] - actors.pz[i]
     let d2 = dx * dx + dy * dy + dz * dz
     if d2 >= range { return .None }

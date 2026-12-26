@@ -17,6 +17,7 @@ pub mod anon;
 pub mod modinfo;
 pub mod ready;
 pub mod builtin_mods;
+pub mod builtin_reload;
 pub mod local_mods;
 pub mod rejoin;
 mod unpack;

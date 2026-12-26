@@ -9,6 +9,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=ARK_PDB_SHA256");
     println!("cargo:rerun-if-env-changed=ARK_PREGEN_BINDINGS_DIR");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    pack_mods(&out);
     if let Some(dir) = pregen_bindings_dir() {
         let rhi = dir.join("rhi.rs");
         let game = dir.join("game.rs");
@@ -30,6 +31,48 @@ fn main() {
     std::fs::write(out.join("rhi.rs"), src).unwrap();
     let game = arkpdb::bindings::generate_game(&types).expect("generate game bindings");
     std::fs::write(out.join("game.rs"), game).unwrap();
+}
+
+/// Packs the built-in mods into one array for a section of its own, with room to grow: a release that changes only a mod
+/// swaps these bytes in the payload already released instead of compiling it (tools/payload-mods.ts, same layout).
+fn pack_mods(out: &std::path::Path) {
+    const DIST: &str = "../../tools/mod/spell-book/dist";
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed={DIST}");
+    fn walk(dir: &std::path::Path, prefix: &str, files: &mut Vec<(String, PathBuf)>) {
+        for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+            let entry = entry.expect("mod file");
+            let name = format!("{prefix}{}", entry.file_name().to_str().expect("mod file name"));
+            if entry.path().is_dir() {
+                walk(&entry.path(), &format!("{name}/"), files);
+            } else {
+                files.push((name, entry.path()));
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(std::path::Path::new(DIST), "", &mut files);
+    files.sort();
+    let mut pack = b"OAMODS01".to_vec();
+    pack.extend((files.len() as u32).to_le_bytes());
+    for (name, path) in &files {
+        let bytes = std::fs::read(path).expect("read mod file");
+        pack.extend((name.len() as u32).to_le_bytes());
+        pack.extend((bytes.len() as u32).to_le_bytes());
+        pack.extend(name.as_bytes());
+        pack.extend(bytes);
+    }
+    const STEP: usize = 256 * 1024;
+    pack.resize((pack.len() + STEP / 2).next_multiple_of(STEP), 0);
+    std::fs::write(out.join("mods.pack"), &pack).expect("write mods.pack");
+    std::fs::write(
+        out.join("mods_pack.rs"),
+        format!(
+            "#[used]\n#[unsafe(link_section = \".oamods\")]\nstatic PACK: [u8; {}] = *include_bytes!(concat!(env!(\"OUT_DIR\"), \"/mods.pack\"));\n",
+            pack.len()
+        ),
+    )
+    .expect("write mods_pack.rs");
 }
 
 /// Fast off-PC check path (`openark dev-check`): reuses the tiny generated `rhi.rs` + `game.rs`
