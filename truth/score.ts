@@ -20,6 +20,23 @@ import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const WINDOWS = process.platform === "win32";
+/** What the last landing that played the whole pack scored, and its seconds. `record.ts` starts no game until both are good. */
+export type Landing = { matched: number; total: number; seconds: number; at: string };
+export const LAST_LANDING = "last-landing.json";
+/** Recording waits until the score is this good and a landing's score this quick: until then those two are the recorder's work. */
+const GROWS_AT = 0.95;
+const LANDING_BAR_S = 60;
+
+/** Why the real server is not to be recorded now, from what the last landing scored on the build servers. There is no way around it. */
+export function whyNotRecord(last: Landing | null): string | null {
+  if (!last) return "no landing has said yet how long its score took, so nobody knows whether it is under the bar";
+  const off: string[] = [];
+  if (last.seconds > LANDING_BAR_S) off.push(`a landing's score takes ${last.seconds} s, ${(last.seconds - LANDING_BAR_S).toFixed(1)} s over the bar of ${LANDING_BAR_S} s`);
+  const share = last.matched / last.total;
+  if (!(share >= GROWS_AT)) off.push(`the score is ${last.matched} of ${last.total}, ${Math.ceil(last.total * GROWS_AT) - last.matched} short of where the pack grows (${GROWS_AT * 100}%)`);
+  return off.length ? off.join("; and ") : null;
+}
+
 export const EXE = WINDOWS ? ".exe" : "";
 /** Where the recorder puts it on a runner too, so it does not follow a test's own LOCALAPPDATA. */
 export const ACCEPT = join(WINDOWS ? process.env.LOCALAPPDATA ?? tmpdir() : join(homedir(), ".local", "share"), "OpenARK-accept");
@@ -214,7 +231,9 @@ async function main(args: string[]): Promise<number> {
     } else {
       console.log(said);
     }
-    console.error(`${((performance.now() - t0) / 1000).toFixed(1)} s`);
+    const seconds = Math.round((performance.now() - t0) / 100) / 10;
+    if (compared && !allKept) writeFileSync(join(STORE, LAST_LANDING), JSON.stringify({ matched: now.matched, total: now.total, seconds, at: new Date().toISOString() } satisfies Landing));
+    console.error(`${seconds} s`);
     return lost.length ? 1 : 0;
   } finally {
     done();
