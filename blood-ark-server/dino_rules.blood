@@ -28,6 +28,47 @@ pub struct TameParams {
     pub torpor_scale: f32
 }
 
+/// How much of a tamed creature's cooked bonuses the server lets it have, by
+/// `EPrimalCharacterStatusValue`. `Game.ini` changes them.
+@derive(Copy, Eq, Show)
+pub struct TamedStatMultipliers {
+    /// `PerLevelStatsMultiplier_DinoTamed`: each level put in after taming.
+    pub per_level: [f32; 12]
+    /// `PerLevelStatsMultiplier_DinoTamed_Add`: `TamingMaxStatAdditions`.
+    pub addition: [f32; 12]
+    /// `PerLevelStatsMultiplier_DinoTamed_Affinity`: `TamingMaxStatMultipliers`.
+    pub affinity: [f32; 12]
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::AShooterGameMode PerLevelStatsMultiplier_DinoTamed, _Add and _Affinity
+pub fn TamedStatMultipliers.stock() -> TamedStatMultipliers {
+    let m = TamedStatMultipliers { per_level: [1.0f32; 12], addition: [1.0f32; 12], affinity: [1.0f32; 12] }
+    m.per_level[0] = 0.2f32
+    m.per_level[8] = 0.17f32
+    m.addition[0] = 0.14f32
+    m.addition[8] = 0.14f32
+    m.affinity[0] = 0.44f32
+    m.affinity[8] = 0.44f32
+    m
+}
+
+/// These bonuses as the server scales them. A multiplier of 0 counts as 1, and an addition that
+/// takes away is not scaled.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ApplyTamingStatModifiers (0x0057f600)
+pub fn TameParams.scaled(p: TameParams, m: TamedStatMultipliers) -> TameParams {
+    let out = p
+    if p.health_add > 0.0f32 { out.health_add = p.health_add * unless_zero(m.addition[0]) }
+    if p.melee_add > 0.0f32 { out.melee_add = p.melee_add * unless_zero(m.addition[8]) }
+    if p.speed_add > 0.0f32 { out.speed_add = p.speed_add * unless_zero(m.addition[9]) }
+    out.health_taming_multiplier = p.health_taming_multiplier * unless_zero(m.affinity[0])
+    out.food_taming_multiplier = p.food_taming_multiplier * unless_zero(m.affinity[4])
+    out.melee_taming_multiplier = p.melee_taming_multiplier * unless_zero(m.affinity[8])
+    out
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ApplyTamingStatModifiers (0x0057f600) treats a zero multiplier as 1
+fn unless_zero(v: f32) -> f32 { if v == 0.0f32 { 1.0f32 } else { v } }
+
 /// Native constructor values, used for a row cooked content has not been applied to.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter, UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent, UPrimalDinoSettings::UPrimalDinoSettings
 pub fn TameParams.native() -> TameParams {
@@ -397,11 +438,12 @@ pub fn step_sleeping_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA,
                 gp.torpor[i] = 0.0f32
                 gp.taming_affinity[i] = gp.required_tame_affinity[i]
                 gp.extra_level[i] = gp.extra_level[i] + (gp.base_level[i].to_f32() * p.tamed_level_multiplier * eff).to_u16()
-                let hp = actors.max_health[i] * p.health_multiplier + p.health_add
-                actors.max_health[i] = if p.health_taming_multiplier > 0.0f32 { hp * (1.0f32 + p.health_taming_multiplier * eff) } else { hp }
+                let bonus = p.scaled(mults.tamed_stats)
+                let hp = actors.max_health[i] * p.health_multiplier + bonus.health_add
+                actors.max_health[i] = if bonus.health_taming_multiplier > 0.0f32 { hp * (1.0f32 + bonus.health_taming_multiplier * eff) } else { hp }
                 actors.health[i] = actors.max_health[i]
-                let melee = gp.melee_damage_mult[i] + p.melee_add
-                gp.melee_damage_mult[i] = if p.melee_taming_multiplier > 0.0f32 { melee * (1.0f32 + p.melee_taming_multiplier * eff) } else { melee }
+                let melee = gp.melee_damage_mult[i] + bonus.melee_add
+                gp.melee_damage_mult[i] = if bonus.melee_taming_multiplier > 0.0f32 { melee * (1.0f32 + bonus.melee_taming_multiplier * eff) } else { melee }
                 if gp.taming_team_id[i] > 0i32 {
                     gp.targeting_team[i] = gp.taming_team_id[i]
                 } else if gp.owner_actor_idx[i] >= 0i32 {

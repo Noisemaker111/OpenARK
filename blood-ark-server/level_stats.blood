@@ -31,7 +31,7 @@ pub struct LevelEntry {
 pub struct LevelRules {
     /// `AmountMaxGainedPerLevelUpValue` per slot.
     pub gain: [f32; 7]
-    /// `AmountMaxGainedPerLevelUpValueTamed` per slot.
+    /// `AmountMaxGainedPerLevelUpValueTamed` per slot; health times `ExtraTamedHealthMultiplier`.
     pub tamed_gain: [f32; 7]
     /// `MaxGainedPerLevelUpValueIsPercent` per slot.
     pub percent: [u8; 7]
@@ -56,7 +56,7 @@ pub fn LevelRules.native() -> LevelRules {
     entries.push(LevelEntry { weight: 0.25f32, min: 13.0f32, max: 20.0f32 })
     entries.push(LevelEntry { weight: 0.1f32, min: 21.0f32, max: 30.0f32 })
     let gain: [f32; 7] = [0.2f32, 0.1f32, 0.1f32, 0.02f32, 0.05f32, 0.1f32, 0.0f32]
-    let tamed_gain: [f32; 7] = [0.054f32, 0.1f32, 0.1f32, 0.04f32, 0.017f32, 0.1f32, 0.0f32]
+    let tamed_gain: [f32; 7] = [0.27f32, 0.1f32, 0.1f32, 0.04f32, 0.1f32, 0.1f32, 0.0f32]
     let percent: [u8; 7] = [1u8; 7]
     let levelled: [u8; 7] = [1u8; 7]
     LevelRules { gain, tamed_gain, percent, levelled, entries }
@@ -100,6 +100,7 @@ pub fn load_level_rules(body: Vec<ChainLink>, status: Vec<ChainLink>) -> LevelRu
         rules.percent[slot] = chain_level_flag(status, "MaxGainedPerLevelUpValueIsPercent", index)
         rules.levelled[slot] = chain_level_flag(status, "CanLevelUpValue", index)
     }
+    rules.tamed_gain[POINT_HEALTH] = rules.tamed_gain[POINT_HEALTH] * chain_f32(status, "ExtraTamedHealthMultiplier", 0i32, 1.35f32)
     let entries = chain_entries(body)
     if !entries.is_empty() { rules.entries = move entries }
     rules
@@ -197,7 +198,7 @@ pub fn ArkServer.apply_stat_points(mut srv: ArkServer, i: u64, points: [u16; 7])
 
 /// Applies hydrated `NumberOfLevelUpPointsApplied` (`wild_points`) to each non-player dino's
 /// max stats and inventory max weight without overwriting current live vitals from the save.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeStatusValues
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeStatusValues, RescaleMaxStat (0x0056d010)
 pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
     let n = std.num.min(srv.actors.len(), srv.gameplay.len())
     for i in 0..n {
@@ -209,10 +210,12 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
         let species = srv.gameplay.species_id[i]
         let st = srv.species_stats.get_stats(species)
         let rules = srv.level_rules(species)
+        for slot in 0u64..7u64 { rules.tamed_gain[slot] = rules.tamed_gain[slot] * unless_zero(srv.multipliers.tamed_stats.per_level[status_index(slot).to_u64()]) }
         let tp = if species.to_u64() < srv.dino_rules.len() {
             match srv.dino_rules[species.to_u64()] { .Some(r) => r.params, .None => TameParams.native() }
         } else { TameParams.native() }
         let is_tamed = srv.gameplay.is_tamed[i] != 0u8
+        tp = tp.scaled(srv.multipliers.tamed_stats)
         let eff = tp.effectiveness(srv.gameplay.tame_ineffectiveness[i])
         let imp = if is_tamed && i < srv.metadata.len() { imprint_factor(srv.metadata[i].care.quality) } else { 1.0f32 }
         // A Blood save's levels are already without the points below.
@@ -267,7 +270,12 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
                 srv.gameplay.max_water[i], 0.0f32, wt_base, melee_base - 1.0f32, speed_base,
             ]
         }
-        if wild_scale != 1.0f32 || hp_max > srv.actors.max_health[i] { srv.actors.max_health[i] = hp_max }
+        // A save from a server with richer settings holds more health and melee than this one allows.
+        if is_tamed {
+            srv.gameplay.melee_damage_mult[i] = melee_max
+            srv.actors.max_health[i] = hp_max
+            srv.actors.health[i] = std.f32.min(srv.actors.health[i], hp_max)
+        } else if wild_scale != 1.0f32 || hp_max > srv.actors.max_health[i] { srv.actors.max_health[i] = hp_max }
         if stam_max > srv.actors.max_stamina[i] {
             if srv.actors.stamina[i] >= srv.actors.max_stamina[i] - 0.01f32 { srv.actors.stamina[i] = stam_max }
             srv.actors.max_stamina[i] = stam_max
@@ -278,7 +286,7 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
             srv.gameplay.max_oxygen[i] = oxy_max
         }
         if weight > srv.gameplay.max_weight[i] { srv.gameplay.max_weight[i] = weight }
-        if melee_max > srv.gameplay.melee_damage_mult[i] { srv.gameplay.melee_damage_mult[i] = melee_max }
+        if !is_tamed && melee_max > srv.gameplay.melee_damage_mult[i] { srv.gameplay.melee_damage_mult[i] = melee_max }
         if speed_max > srv.gameplay.speed_mult[i] { srv.gameplay.speed_mult[i] = speed_max }
         if i < srv.inventories.len() && srv.gameplay.max_weight[i] > srv.inventories[i].max_weight {
             srv.inventories[i].max_weight = srv.gameplay.max_weight[i]
@@ -446,5 +454,20 @@ pub fn ArkServer.apply_hydrated_player_stats(mut srv: ArkServer, save: ArkSave) 
         if pts[9] > 0.0f32 && rules.gain[9] > 0.0f32 { srv.gameplay.speed_mult[i] = 1.0f32 + max_v[9] }
         if pts[10] > 0.0f32 && rules.gain[10] > 0.0f32 { srv.gameplay.fortitude[i] = max_v[10] }
         if pts[11] > 0.0f32 && rules.gain[11] > 0.0f32 { srv.gameplay.crafting_skill_mult[i] = 1.0f32 + max_v[11] }
+    }
+}
+
+@tag("game-files")
+test "a tamed Argentavis gets stock's share of its taming and level bonuses" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let .Some(argent) = load_dino_rules(roots, "/Game/PrimalEarth/Dinos/Argentavis/Argent_Character_BP", load_food_items(roots)) else { assert false; return }
+        // 0.225 cooked x the native 1.35, then 0.2 from the game mode: 6.075 percent a level.
+        let stock = TamedStatMultipliers.stock()
+        assert f32_abs(argent.levels.tamed_gain[POINT_HEALTH] * stock.per_level[0] - 0.06075f32) < 0.00001f32
+        let p = argent.params.scaled(stock)
+        assert f32_abs(p.melee_add - argent.params.melee_add * 0.14f32) < 0.00001f32
+        assert f32_abs(p.melee_taming_multiplier - argent.params.melee_taming_multiplier * 0.44f32) < 0.00001f32
+        assert p.food_taming_multiplier == argent.params.food_taming_multiplier
     }
 }
