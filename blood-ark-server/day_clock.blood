@@ -24,21 +24,26 @@ pub fn DayClock.native() -> DayClock {
     DayClock { per_second: 0.0f32, day_start: 18900.0f32, day_end: 73440.0f32, cycle_speed: 1.0f32, day_speed: 1.0f32, night_speed: 1.0f32 }
 }
 
+/// @derived ShooterGameServer.pdb ADayCycleManager::IsDaytime (0x00289d40)
+fn DayClock.is_day(c: DayClock, now: f32) -> bool { now > c.day_start && now < c.day_end }
+
 /// Clock seconds one real second adds at `now`.
 /// @derived ShooterGameServer.pdb AShooterGameState::GetMatineePlayRate (0x00d8f890), ADayCycleManager::IsDaytime (0x00289d40)
 pub fn DayClock.rate_at(c: DayClock, now: f32) -> f32 {
-    let by_time = if now > c.day_start && now < c.day_end { DAYTIME_PLAY_RATE * c.day_speed } else { c.night_speed }
+    let by_time = if c.is_day(now) { DAYTIME_PLAY_RATE * c.day_speed } else { c.night_speed }
     c.per_second * c.cycle_speed * by_time
 }
 
 /// A new day starts when the looping matinee brings the clock back past midnight.
 /// @derived ShooterGameServer.pdb ADayCycleManager::Tick DayNumber + 1 when CurrentTime falls below LastCurrentTime
 pub fn ArkServer.step_day_clock(mut srv: ArkServer, dt: f32) {
+    let was_day = srv.day_clock.is_day(srv.day_time_secs)
     srv.day_time_secs += srv.day_clock.rate_at(srv.day_time_secs) * dt
     if srv.day_time_secs >= DAY_SECS {
         srv.day_time_secs -= DAY_SECS
         srv.day_number += 1i32
     }
+    if srv.day_clock.is_day(srv.day_time_secs) != was_day { srv.turn_night_eyes() }
 }
 
 /// @derived UE4.5 FFloatProperty on a map export
