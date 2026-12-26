@@ -433,7 +433,7 @@ impl Client<'_> {
             .observe(dir, data, addr, clock::ms(), &mut DecodeStats::default(), &mut events);
         for event in events {
             self.out.record(&event);
-            if dir == WireDir::S2C && matches!(event.kind.as_str(), "spawn" | "subobject" | "props" | "rpc") {
+            if dir == WireDir::S2C && matches!(event.kind.as_str(), "path" | "spawn" | "subobject" | "props" | "rpc") {
                 if let Some(g) = event.guid {
                     self.pm.mark_acked(NetworkGuid(g));
                 }
