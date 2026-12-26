@@ -633,13 +633,21 @@ fn roamers(takes: &[Take]) -> BTreeSet<Who> {
     }).collect()
 }
 
+/// What stock puts somewhere new each time though the few recordings here that show it happen to agree, and the most of it one
+/// recording had. The hive was at six places in the 14 recordings of 2026-12-25 and 26 that show one, up to three of them in one.
+const PLACED_ANEW: [(&str, u32); 1] = [("BeeHive_C", 3)];
+
+fn placed_anew(class: &str) -> Option<u32> {
+    PLACED_ANEW.iter().find(|(c, _)| *c == class).map(|(_, n)| *n)
+}
+
 /// The kinds of thing that stand somewhere else in most of stock's recordings, as supply crates do: where they land is drawn anew.
 fn drawn(views: &[Pair]) -> BTreeSet<String> {
     let classes: BTreeSet<&String> = views.iter().flat_map(|(s, _)| s.seen.keys()).filter(|c| !is_creature(c)).collect();
     classes.into_iter().filter(|class| {
         let has: Vec<_> = views.iter().filter_map(|(s, _)| s.seen.get(*class)).collect();
         let alone = has.iter().enumerate().filter(|(k, ids)| ids.keys().any(|id| !has.iter().enumerate().any(|(o, other)| o != *k && other.contains_key(id)))).count();
-        most(alone, has.len())
+        placed_anew(class).is_some() || most(alone, has.len())
     }).cloned().collect()
 }
 
@@ -780,7 +788,7 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
     let family = |class: &str| class.split('_').next().unwrap_or(class).to_string();
     let anew: BTreeSet<&String> = every.iter().flat_map(|(_, (s, _))| s.seen.keys()).filter(|class| {
         let has = every.iter().filter(|(_, (s, _))| s.seen.contains_key(*class)).count();
-        !is_creature(class) && most(elsewhere.iter().filter(|m| m.contains_key(*class)).count(), has)
+        !is_creature(class) && (placed_anew(class).is_some() || most(elsewhere.iter().filter(|m| m.contains_key(*class)).count(), has))
     }).collect();
     let kinds: BTreeSet<String> = anew.iter().map(|class| family(class)).collect();
     // One kind of crate stock drew only once is still a crate.
@@ -799,6 +807,7 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
         let m = at_most.entry(of).or_default();
         *m = (*m).max(n);
     }
+    for (class, n) in PLACED_ANEW { at_most.entry(family(class)).and_modify(|m| *m = (*m).max(n)).or_insert(n); }
     // A kind no other recording of this world shows can still wander in: stock's own do, one monkey in twelve recordings. So a build
     // may have as many such kinds as stock's oddest recording of the world has.
     let world: Vec<&Take> = every.iter().filter(|(s, _)| s.world == takes[0].0.world).collect();
