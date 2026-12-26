@@ -588,6 +588,8 @@ fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
     let drawn = drawn(views);
     let uncounted = uncounted(sessions, views);
     let every: Vec<Take> = sessions.iter().copied().zip(views).collect();
+    let mishaps = mishaps(&every);
+    if std::env::var_os("TRUTH_MISHAPS").is_some() { eprintln!("{mishaps:#?}") }
     for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
         let takes: Vec<Take> = sessions.iter().copied().zip(views).filter(|(s, _)| scene(&s.name) == of).collect();
         // Where a drawn thing lands is chance, so no build has to have one at the same place.
@@ -598,7 +600,7 @@ fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
         // Each recording made after a restart starts from a world of its own, so a scene's own recordings always count.
         shown(&takes, &excused, roamers, &uncounted, &mut sheet);
         said(&format!("shown {of}"));
-        stated(&takes, &sessions.iter().copied().zip(views).filter(|(s, _)| s.world == takes[0].0.world || scene(&s.name) == of).collect::<Vec<_>>(), &excused, roamers, &every, &mut sheet);
+        stated(&takes, &sessions.iter().copied().zip(views).filter(|(s, _)| s.world == takes[0].0.world || scene(&s.name) == of).collect::<Vec<_>>(), &excused, roamers, &every, &mishaps, &mut sheet);
         said(&format!("stated {of}"));
         joined(&takes, &mut sheet);
         said(&format!("joined {of}"));
@@ -631,13 +633,21 @@ fn roamers(takes: &[Take]) -> BTreeSet<Who> {
     }).collect()
 }
 
+/// What stock puts somewhere new each time though the few recordings here that show it happen to agree, and the most of it one
+/// recording had. The hive was at six places in the 14 recordings of 2026-12-25 and 26 that show one, up to three of them in one.
+const PLACED_ANEW: [(&str, u32); 1] = [("BeeHive_C", 3)];
+
+fn placed_anew(class: &str) -> Option<u32> {
+    PLACED_ANEW.iter().find(|(c, _)| *c == class).map(|(_, n)| *n)
+}
+
 /// The kinds of thing that stand somewhere else in most of stock's recordings, as supply crates do: where they land is drawn anew.
 fn drawn(views: &[Pair]) -> BTreeSet<String> {
     let classes: BTreeSet<&String> = views.iter().flat_map(|(s, _)| s.seen.keys()).filter(|c| !is_creature(c)).collect();
     classes.into_iter().filter(|class| {
         let has: Vec<_> = views.iter().filter_map(|(s, _)| s.seen.get(*class)).collect();
         let alone = has.iter().enumerate().filter(|(k, ids)| ids.keys().any(|id| !has.iter().enumerate().any(|(o, other)| o != *k && other.contains_key(id)))).count();
-        most(alone, has.len())
+        placed_anew(class).is_some() || most(alone, has.len())
     }).cloned().collect()
 }
 
@@ -651,6 +661,76 @@ fn uncounted(sessions: &[&Session], views: &[Pair]) -> BTreeSet<Who> {
         }
     }
     had.into_iter().filter(|(_, n)| n.len() > 1).map(|((_, class, id), _)| (class.clone(), id.clone())).collect()
+}
+
+/// What can befall a creature that no player had a hand in.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Mishap { Hurt, Killed, Falls }
+
+const MISHAPS: [Mishap; 3] = [Mishap::Hurt, Mishap::Killed, Mishap::Falls];
+
+impl Mishap {
+    fn befell(self, v: &View, who: &Who) -> bool {
+        let said = |prop: &str| v.state.get(&(who.0.clone(), prop.to_string())).and_then(|m| m.get(&who.1)).map_or(&[][..], Vec::as_slice);
+        let health = || said("ReplicatedCurrentHealth").iter().filter_map(|v| numbers(v)?.first().copied()).collect::<Vec<f64>>();
+        match self {
+            Self::Hurt => health().windows(2).any(|w| w[1] < w[0]),
+            Self::Killed => { let h = health(); h.first().is_some_and(|h| *h > 0.0) && h.last().is_some_and(|h| *h <= 0.0) }
+            // Its feet leave the ground, as at the edge of a rock.
+            Self::Falls => said("ReplicatedMovementMode").iter().skip_while(|v| v.display_short() == "2").any(|v| v.display_short() == "2"),
+        }
+    }
+}
+
+/// Which creature is bitten, dies of it or drops off a rock is chance where stock shows it to be: in two scenes or more it befalls
+/// some creature in one take and not in the other. Who it befalls is then not held to one scene, and how often is: a creature it
+/// befalls in no more recordings than stock's own surprises of that creature (one, where stock has none: any creature can be the
+/// next), in a recording with no more such surprises than stock's oddest. Recording -> creature -> what is excused.
+fn mishaps(every: &[Take]) -> HashMap<String, BTreeMap<Who, BTreeSet<Mishap>>> {
+    let of_scene = |name: &str| -> Vec<&Take> { every.iter().filter(|(s, _)| scene(&s.name) == scene(name)).collect() };
+    let creatures = |v: &View| -> BTreeSet<Who> {
+        v.state.iter().filter(|((class, prop), _)| is_creature(class) && !class.contains('/') && prop == "DinoID1")
+            .flat_map(|((class, _), ids)| ids.keys().filter(|id| *id != UNNAMED).map(|id| (class.clone(), id.clone()))).collect()
+    };
+    let mut out: HashMap<String, BTreeMap<Who, BTreeSet<Mishap>>> = HashMap::new();
+    for what in MISHAPS {
+        let (mut scenes, mut of_creature, mut most_in_one) = (BTreeSet::new(), BTreeMap::<Who, usize>::new(), 0);
+        let mut ours: Vec<(&String, Vec<Who>)> = Vec::new();
+        for (run, (stock, build)) in every {
+            let takes = of_scene(&run.name);
+            let others = || takes.iter().filter(|(s, _)| s.name != run.name).map(|(_, (stock, _))| stock);
+            if !scene(&run.name).is_empty() {
+                let odd: Vec<Who> = creatures(stock).into_iter().filter(|who| {
+                    what.befell(stock, who) && others().any(|v| times(v, &who.0, &who.1) > 0) && !others().any(|v| what.befell(v, who))
+                }).collect();
+                if !odd.is_empty() { scenes.insert(scene(&run.name)); }
+                most_in_one = most_in_one.max(odd.len());
+                for who in odd { *of_creature.entry(who).or_default() += 1; }
+            }
+            ours.push((&run.name, creatures(build).into_iter().filter(|who| what.befell(build, who) && !takes.iter().all(|(_, (v, _))| what.befell(v, who))).collect()));
+        }
+        if scenes.len() < 2 { continue }
+        let mut count: BTreeMap<&Who, usize> = BTreeMap::new();
+        for who in ours.iter().flat_map(|(_, who)| who) { *count.entry(who).or_default() += 1; }
+        for (run, odd) in ours.iter().filter(|(_, odd)| odd.len() <= most_in_one) {
+            for who in odd.iter().filter(|who| count[who] <= of_creature.get(*who).copied().unwrap_or(0).max(1)) {
+                out.entry((*run).clone()).or_default().entry(who.clone()).or_default().insert(what);
+            }
+        }
+    }
+    // One that dies of a bite is excused both or neither.
+    for (run, (_, build)) in every {
+        if let Some(of) = out.get_mut(&run.name) {
+            for (who, had) in of.iter_mut() {
+                let takes = of_scene(&run.name);
+                let odd = |what: Mishap| what.befell(build, who) && !takes.iter().all(|(_, (v, _))| what.befell(v, who));
+                if [Mishap::Hurt, Mishap::Killed].into_iter().any(|what| odd(what) && !had.contains(&what)) {
+                    had.retain(|what| *what == Mishap::Falls);
+                }
+            }
+        }
+    }
+    out
 }
 
 /// For each recording, what stock shows there that a build may leave out: `roamers` it does not show.
@@ -708,7 +788,7 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
     let family = |class: &str| class.split('_').next().unwrap_or(class).to_string();
     let anew: BTreeSet<&String> = every.iter().flat_map(|(_, (s, _))| s.seen.keys()).filter(|class| {
         let has = every.iter().filter(|(_, (s, _))| s.seen.contains_key(*class)).count();
-        !is_creature(class) && most(elsewhere.iter().filter(|m| m.contains_key(*class)).count(), has)
+        !is_creature(class) && (placed_anew(class).is_some() || most(elsewhere.iter().filter(|m| m.contains_key(*class)).count(), has))
     }).collect();
     let kinds: BTreeSet<String> = anew.iter().map(|class| family(class)).collect();
     // One kind of crate stock drew only once is still a crate.
@@ -727,6 +807,7 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
         let m = at_most.entry(of).or_default();
         *m = (*m).max(n);
     }
+    for (class, n) in PLACED_ANEW { at_most.entry(family(class)).and_modify(|m| *m = (*m).max(n)).or_insert(n); }
     // A kind no other recording of this world shows can still wander in: stock's own do, one monkey in twelve recordings. So a build
     // may have as many such kinds as stock's oddest recording of the world has.
     let world: Vec<&Take> = every.iter().filter(|(s, _)| s.world == takes[0].0.world).collect();
@@ -856,6 +937,14 @@ impl<'a> Told<'a> {
         self.said.get(text).is_some_and(|(_, times)| by_other(times)) || (!exact && self.said.values().any(|(s, times)| by_other(times) && same(s, v)))
     }
 
+    /// What is wrong with the first value a build gave it, where the rest is chance.
+    fn begins_wrong(&self, ours: &[WireValue]) -> Option<String> {
+        let got = ours.first()?;
+        let firsts: Vec<&WireValue> = self.stock.iter().filter_map(|s| s.first()).collect();
+        let fits = firsts.iter().any(|v| same(got, v)) || (!firsts.iter().all(|v| same(v, firsts[0])) && Range::of(firsts.iter().copied()).is_none_or(|r| r.holds(got)));
+        (!fits).then(|| format!("starts as {}, stock {}", got.display_short(), firsts.first().map_or(String::new(), |v| v.display_short())))
+    }
+
     /// What is wrong with the values a build gave it.
     fn wrong(&self, ours: &[WireValue]) -> Option<String> {
         let list = |v: &[WireValue]| v.iter().take(4).map(WireValue::display_short).collect::<Vec<_>>().join(", then ") + if v.len() > 4 { ", ..." } else { "" };
@@ -889,7 +978,7 @@ impl<'a> Told<'a> {
 /// What those things say about themselves, from first to last. The survivor's own state counts property by property.
 /// Nothing a scene does has happened yet when its player joins: a value that starts differently from one recording of the
 /// same saved world to the next (the clock, how long the server has been up) is held to what all of them show, not to one scene's.
-fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &BTreeSet<Who>, every: &[Take], sheet: &mut Sheet) {
+fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &BTreeSet<Who>, every: &[Take], mishaps: &HashMap<String, BTreeMap<Who, BTreeSet<Mishap>>>, sheet: &mut Sheet) {
     let keys: BTreeSet<&(String, String)> = takes.iter().flat_map(|(_, (s, _))| s.state.keys()).collect();
     for key in keys {
         let (class, prop) = key;
@@ -954,7 +1043,12 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
                     None if unsaid || excused.contains(&whose) => None,
                     None => Some("never sent".to_string()),
                     Some(_) if differs => None,
-                    Some(ours) => stock.wrong(ours),
+                    // What a chance bite or fall leads to is chance too. What it was like before is not.
+                    Some(ours) => {
+                        let had = mishaps.get(&run.name).and_then(|m| m.get(&whose));
+                        let excused = had.is_some_and(|had| had.contains(&Mishap::Hurt) || had.contains(&Mishap::Killed) || (prop == "ReplicatedMovementMode" && had.contains(&Mishap::Falls)));
+                        if excused { stock.begins_wrong(ours) } else { stock.wrong(ours) }
+                    }
                 };
                 why.map(|w| format!("{prop} of {id} {w} ({})", run.name))
             }).collect();

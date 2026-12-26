@@ -68,7 +68,11 @@ fn load_flight_facts(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) 
     let native = FlightFacts.unread()
     let tree = package_of_class_path(chain_object(controller, "NoEnemyTree"))
     if tree.is_empty() { return native }
-    let .Some(fly_every) = read_cooked_subobject_f32(roots, tree, "FlyingDinoSeek_SRV_C_0", "Interval") else { return native }
+    let fly_every_opt: Option<f32> = match read_cooked_subobject_f32(roots, tree.clone(), "FlyingDinoSeek_SRV_C_0", "Interval") {
+        .Some(v) => .Some(v)
+        .None => read_cooked_subobject_f32(roots, tree.clone(), "DinoShouldFly_SRV_C_0", "Interval")
+    }
+    let .Some(fly_every) = fly_every_opt else { return native }
     FlightFacts {
         leg_min: chain_f32(controller, "FlyingWanderFixedDistanceAmount", 0i32, native.leg_min),
         leg_extra: chain_f32(controller, "FlyingWanderRandomDistanceAmount", 0i32, native.leg_extra),
@@ -105,9 +109,11 @@ priv fn next_leg(collision: CollisionWorld, f: FlightFacts, at: Vec3, home_x: f3
         let to_dy = to.y - home_y
         let to_home_sq = to_dx * to_dx + to_dy * to_dy
         if to_home_sq > 3500.0f32 * 3500.0f32 && to_home_sq > at_home_sq { continue }
-        if f.highest > 0.0f32 && collision.raycast(to, Vec3.new(0.0f32, 0.0f32, -GROUND_PROBE_CM), 1.0f32) is .Some(ground) {
-            let ground_z = ground.impact_point.z
-            to = Vec3.new(to.x, to.y, ground_z + std.f32.max(std.f32.min(to.z - ground_z, f.highest), f.lowest))
+        if f.highest > 0.0f32 {
+            let ground_z = collision.ground_z_at(to.x, to.y, to.z, -1_000_000.0f32)
+            if ground_z > -900_000.0f32 && to.z - ground_z <= GROUND_PROBE_CM {
+                to = Vec3.new(to.x, to.y, ground_z + std.f32.max(std.f32.min(to.z - ground_z, f.highest), f.lowest))
+            }
         }
         if collision.raycast(at, to.sub(at), 1.0f32).is_some() { continue }
         if collision.water_z_at(to.x, to.y, to.z) is .Some(surface) && to.z < surface { continue }
@@ -125,8 +131,9 @@ priv fn landing_spot(collision: CollisionWorld, f: FlightFacts, at: Vec3, seed: 
         let far = f.leg_min + ai_hash_f32(s) * f.leg_extra
         let way = Vec3.new(ai_hash_f32(s ^ 0x5A5Au32) * 2.0f32 - 1.0f32, ai_hash_f32(s ^ 0xC3C3u32) * 2.0f32 - 1.0f32, 0.0f32)
         let above = at.add(way.normalize_or(Vec3.zero()).scale(far))
-        let .Some(ground) = collision.raycast(above, Vec3.new(0.0f32, 0.0f32, -f.land_probe), 1.0f32) else { continue }
-        let spot = ground.impact_point
+        let gz = collision.ground_z_at(above.x, above.y, above.z, -1_000_000.0f32)
+        if gz <= -900_000.0f32 || above.z - gz > f.land_probe { continue }
+        let spot = Vec3.new(above.x, above.y, gz)
         if collision.water_z_at(spot.x, spot.y, spot.z) is .Some(surface) && spot.z < surface { continue }
         return .Some(spot)
     }
@@ -167,7 +174,7 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
         // @derived ShooterGameServer.pdb UCharacterMovementComponent::SetDefaultMovementMode (0x024b3e90), DinoFlyerSeek_BT:
         // airborne flyers whose DefaultLandMovementMode is MOVE_Falling (Dimorph) launch into flight on wake;
         // grounded ones (Tapejara) fall onto the ground first (MOVE_Walking) before rolling takeoff.
-        if actors.mode[i] == MODE_FALLING && gp.ai[i].default_land_mode == MODE_FALLING && actors.pz[i] > actors.floor_z[i] + 15.0f32 {
+        if actors.mode[i] == MODE_FALLING && gp.ai[i].default_land_mode == MODE_FALLING && s.land_in == 0.0f32 && actors.pz[i] > actors.floor_z[i] + 15.0f32 {
             s = FlightState { fly_in: f.fly_every, land_in: std.f32.max(f.land_wait, next_land), leg_left: 0.0f32, landing: false }
             gp.flight[i] = s
             actors.mode[i] = MODE_FLYING
@@ -213,7 +220,7 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
         let ground = collision.ground_z_at(at.x, at.y, at.z + 60.0f32, actors.floor_z[i])
         if at.z - ground <= f.touch_down {
             // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetFlight (0x0065bfc0): disengaging flight enters MOVE_Falling until touchdown
-            if gp.ai[i].default_land_mode != MODE_FALLING && at.z > ground + 5.0f32 {
+            if at.z > ground + 5.0f32 {
                 actors.mode[i] = MODE_FALLING
             } else {
                 actors.mode[i] = MODE_WALKING

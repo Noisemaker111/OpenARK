@@ -1377,7 +1377,7 @@ const ALL_13_MAP_BASELINES: &[ColdMapSpec] = &[
 pub fn cold_baseline(stage: JoinStage, map_key: Option<&str>) -> Option<(u64, u64)> {
     match stage {
         JoinStage::BootGame => Some((235 * MIB, 200)),
-        JoinStage::LoadGameData => Some((4_608 * MIB, 30_800)),
+        JoinStage::LoadGameData => Some((4_608 * MIB, 40_500)),
         JoinStage::LoadMap => {
             let key = map_key.and_then(canonical_map_key)?;
             ALL_13_MAP_BASELINES
@@ -1582,7 +1582,7 @@ mod tests {
         assert_eq!(stepper_index(JoinStage::Idle, false), None);
 
         assert_eq!(cold_baseline(JoinStage::BootGame, None), Some((235 * MIB, 200)));
-        assert_eq!(cold_baseline(JoinStage::LoadGameData, None), Some((4_608 * MIB, 30_800)));
+        assert_eq!(cold_baseline(JoinStage::LoadGameData, None), Some((4_608 * MIB, 40_500)));
         assert_eq!(cold_baseline(JoinStage::ConnectServer, None), None);
         assert_eq!(cold_baseline(JoinStage::LoadMap, Some("CustomWorkshopMap")), None);
 

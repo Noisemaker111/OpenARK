@@ -57,6 +57,22 @@ describe("mod infra", () => {
     }
   }
 
+  test("rejects a texture whose skip offset is 8 bytes in a version 404 package", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "openark-mod-infra-"));
+    try {
+      const bundle = path.join(dir, manifest.id);
+      cpSync(path.join(bookDir, "dist", manifest.id), bundle, { recursive: true });
+      expect(checkCookedMod(bundle, folder)).toEqual([]);
+      const file = path.join(bundle, "T_DinoTome_Metal.uasset");
+      const good = readFileSync(file);
+      const dims = good.indexOf("PF_B8G8R8A8", good.readInt32LE(24)) - 4 - 12;
+      writeFileSync(file, Buffer.concat([good.subarray(0, dims), Buffer.alloc(4), good.subarray(dims)]));
+      expect(checkCookedMod(bundle, folder).filter((p) => p.includes("the game cannot read"))).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("rejects a cooked PrimalGameData without engram and station registration", () => {
     const bad = checkReplacement("PrimalGameData_BP_OpenARKSpellBook",
       "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP.PrimalGameData_BP_C", {});

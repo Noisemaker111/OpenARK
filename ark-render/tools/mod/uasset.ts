@@ -742,8 +742,9 @@ export function buildIconUasset(packagePath: string, icon: { width: number; heig
   w.u16(1); // UTexture2D strip flags
   w.i32(1); // bCooked
   fname(w, format);
+  // UTexture::SerializeCookedPlatformData reads this as 4 bytes below package version 405.
   const skipOffset = w.offset;
-  w.i64(0n);
+  w.i32(0);
   w.i32(width);
   w.i32(height);
   w.i32(1); // NumSlices
@@ -772,7 +773,7 @@ export function buildIconUasset(packagePath: string, icon: { width: number; heig
   const buf = buildCookedPackage(packagePath, names, imports,
     [{ cls: -1, sup: 0, outer: 0, name, flags: 3, notEditorGame: 0 }], [w.finish()], deps.finish());
   const start = parseUasset(buf).exports[0].serialOffset;
-  buf.writeBigInt64LE(BigInt(start + endPlatformData), start + skipOffset);
+  buf.writeInt32LE(start + endPlatformData, start + skipOffset);
   buf.writeBigInt64LE(BigInt(start + mipOffset + 8), start + mipOffset);
   return buf;
 }

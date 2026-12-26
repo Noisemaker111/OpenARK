@@ -131,7 +131,7 @@ async function share(): Promise<void> {
   if (done.some((d) => d.status === "rejected")) process.exitCode = 1;
 }
 
-/** `same` keeps the recordings and game files that are on this checkout, and changes only what plays and compares them. */
+/** `same` keeps the recordings that are on this checkout, and changes only the game files and what plays and compares them. */
 /** Trunk's recordings, with those of `scenes` replaced by the new ones, which start from a world of their own. */
 function swap(trunk: string, scenes: string[]): string {
   const mixed = join(STORE, "mixed");
@@ -161,7 +161,8 @@ async function stage(same = false, scenes: string[] = []): Promise<void> {
   const exe = scorer();
   const now = JSON.parse(readFileSync(join(import.meta.dir, "pack.json"), "utf8")) as Pack;
   const PACK = same ? packDir(now.files) : join(STORE, "stripped");
-  const CONTENT = same || scenes.length ? contentDir(now.content) : NEXT_CONTENT;
+  // Game files a port turned out to need are added here, and every staging takes them along.
+  const CONTENT = NEXT_CONTENT;
   if (!same) {
     rmSync(PACK, { recursive: true, force: true });
     console.log(run([exe, "strip", scenes.length ? swap(packDir(now.files), scenes) : MAKING, join(STORE, "names.txt"), PACK]).trim());
