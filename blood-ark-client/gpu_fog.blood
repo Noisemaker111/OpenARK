@@ -162,8 +162,8 @@ pub fn gpu_ehf_update_cb(st: GpuEhfState, uniforms: [u8], inv_vp: [f32]) needs {
         let ts = if has_pp && st.pp_cfg[13u64 + c] > 0.05f32 { st.pp_cfg[13u64 + c] } else { 1.0f32 }
         if uw > 0.01f32 && uniforms.len() >= 384u64 {
             let uw_c = std.f32.from_bits(std.bytes.load_u32_le(uniforms, (92u64 + c) * 4u64))
-            cb0[4u64 + c] = uw_c * 0.85f32
-            cb0[12u64 + c] = uw_c * 0.25f32
+            cb0[4u64 + c] = uw_c * 1.80f32
+            cb0[12u64 + c] = uw_c * 0.45f32
         } else {
             cb0[4u64 + c] = hc * hdr_ae
             cb0[12u64 + c] = sc * ts * 0.25f32 * hdr_ae

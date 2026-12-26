@@ -80,7 +80,12 @@
     "public": true
   },
   "queue": {
-    "check": "blood pkg fetch && blood test --skip-tag game-files",
+    "check": [
+      "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts --rust-only --changed",
+      "blood pkg fetch && BLOOD_TEST_TIMEOUT_MS=120000 blood test --skip-tag game-files",
+      "BLOOD_TEST_TIMEOUT_MS=120000 blood test --tag game-files",
+      "bun truth/score.ts --family storage-1 || true"
+    ],
     "direct": ["blood-ark-client/"]
   },
   "truthPack": [
