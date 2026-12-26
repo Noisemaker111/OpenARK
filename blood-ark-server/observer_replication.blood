@@ -11,6 +11,8 @@ pub struct SeenActor {
     /// The class of a buff and the pawn it is on, else invalid.
     pub buff: NetworkGuid
     pub on: NetworkGuid
+    pub active: bool
+    pub start_time: f64
 }
 
 /// An actor a client should have open now.
@@ -24,12 +26,26 @@ struct Wanted {
     team: i32
     weapon: bool
     buff: bool
+    active: bool
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910) AActor handles of AShooterProjectile
 pub fn build_projectile_layout() -> RepLayout {
     let l = RepLayout.new("ShooterProjectile")
     add_stock_actor_base_1_to_16(mut l)
+    l
+}
+
+/// Stock v361.7 `FRepLayout` for `/Script/ShooterGame.PrimalBuff` (handles 1..21).
+/// @derived ShooterGameServer.pdb APrimalBuff::GetLifetimeReplicatedProps, FRepLayout::InitFromObjectClass (0x02665910)
+pub fn build_primal_buff_layout() -> RepLayout {
+    let l = RepLayout.new("PrimalBuff")
+    add_stock_actor_base_1_to_16(mut l)
+    l.add(17u16, "bCurrentlyActive", .Bool, .None)
+    l.add(18u16, "BuffStartTime", .Double, .None)
+    l.add(19u16, "RelatedMission", .Object, .InitialOnly)
+    l.add(20u16, "bHasRelatedMission", .Bool, .InitialOnly)
+    l.add(21u16, "DamageCauser", .Object, .InitialOnly)
     l
 }
 
@@ -44,7 +60,7 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
             if srv.peers[q].player_actor_idx == .Some(shot.owner) { break srv.peers[q].char_guid }
         } else { NetworkGuid.invalid() }
         let team = if shot.owner < srv.gameplay.len() { srv.gameplay.targeting_team[shot.owner] } else { 0i32 }
-        out.push(Wanted { guid: shot.guid, archetype: shot.archetype, pawn, at: shot.pos, vel: shot.vel, team, weapon: false, buff: false })
+        out.push(Wanted { guid: shot.guid, archetype: shot.archetype, pawn, at: shot.pos, vel: shot.vel, team, weapon: false, buff: false, active: false })
     }
     for q in 0..srv.peers.len() {
         if q == pi || !srv.peers[q].weapon_guid.is_valid() || !srv.peers[q].view.weapon_archetype.is_valid() { continue }
@@ -56,7 +72,7 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
         out.push(Wanted {
             guid: srv.peers[q].weapon_guid, archetype: srv.peers[q].view.weapon_archetype, pawn: srv.peers[q].char_guid,
             at: Vec3.new(srv.actors.px[actor], srv.actors.py[actor], srv.actors.pz[actor]), vel: Vec3.zero(),
-            team: srv.gameplay.targeting_team[actor], weapon: true, buff: false,
+            team: srv.gameplay.targeting_team[actor], weapon: true, buff: false, active: false,
         })
     }
     out
@@ -65,7 +81,7 @@ priv fn ArkServer.wanted_actors(srv: ArkServer, pi: u64, viewer: u64) -> Vec<Wan
 /// Spawns, or re-sends the movement of, one observed actor as a simulated proxy.
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor, AActor::GetLifetimeReplicatedProps
 priv fn ArkServer.send_observed(mut srv: ArkServer, pi: u64, slot: u64, want: Wanted) {
-    let layout = if want.weapon { srv.layout_weapon.clone() } else { build_projectile_layout() }
+    let layout = if want.weapon { srv.layout_weapon.clone() } else if want.buff { build_primal_buff_layout() } else { build_projectile_layout() }
     let opening = !srv.peers[pi].view.observed[slot].ch.opened
     // A buff only has to name who it is on; its client runs the rest from the cooked class.
     let vals = layout.default_values()
@@ -75,6 +91,8 @@ priv fn ArkServer.send_observed(mut srv: ArkServer, pi: u64, slot: u64, want: Wa
     let _ = layout.set_by_name(mut vals, "Instigator", .Object { v: want.pawn })
     if want.buff {
         let _ = layout.set_by_name(mut vals, "Owner", .Object { v: want.pawn })
+        let _ = layout.set_by_name(mut vals, "bCurrentlyActive", .Bool { v: want.active })
+        let _ = layout.set_by_name(mut vals, "BuffStartTime", .Double { v: srv.peers[pi].view.observed[slot].start_time })
     } else if want.weapon {
         let _ = layout.set_by_name(mut vals, "Owner", .Object { v: want.pawn })
         let _ = layout.set_by_name(mut vals, "MyPawn", .Object { v: want.pawn })
@@ -123,13 +141,16 @@ pub fn ArkServer.replicate_observed_actors(mut srv: ArkServer, pi: u64) {
             // A projectile's client simulates it; only a bounce or rest changes what it needs.
             let turned = want.vel.sub(srv.peers[pi].view.observed[slot].vel).len_sq() > 250000.0f32
                 || (want.vel.len_sq() == 0.0f32 && srv.peers[pi].view.observed[slot].vel.len_sq() > 0.0f32)
-            if !want.weapon && !want.buff && turned { srv.send_observed(pi, slot, want) }
+            if (!want.weapon && !want.buff && turned) || (want.buff && want.active != srv.peers[pi].view.observed[slot].active) {
+                srv.peers[pi].view.observed[slot].active = want.active
+                srv.send_observed(pi, slot, want)
+            }
             continue
         }
         slot = 0u64
         while slot < srv.peers[pi].view.observed.len() && srv.peers[pi].view.observed[slot].guid.is_valid() { slot += 1u64 }
-        let layout = if want.weapon { srv.layout_weapon.clone() } else { build_projectile_layout() }
-        let seen = SeenActor { guid: want.guid, ch: ActorChannel.new(srv.take_channel(pi), want.guid, layout), vel: want.vel, buff: if want.buff { want.archetype } else { NetworkGuid.invalid() }, on: want.pawn }
+        let layout = if want.weapon { srv.layout_weapon.clone() } else if want.buff { build_primal_buff_layout() } else { build_projectile_layout() }
+        let seen = SeenActor { guid: want.guid, ch: ActorChannel.new(srv.take_channel(pi), want.guid, layout), vel: want.vel, buff: if want.buff { want.archetype } else { NetworkGuid.invalid() }, on: want.pawn, active: want.active, start_time: srv.world_time_secs() }
         if slot == srv.peers[pi].view.observed.len() { srv.peers[pi].view.observed.push(move seen) } else { srv.peers[pi].view.observed[slot] = move seen }
         srv.send_observed(pi, slot, want)
     }

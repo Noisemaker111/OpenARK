@@ -24,8 +24,8 @@ const POINT_CHECKS: u32 = 40u32
 pub const NEVER_SPAWNED: f64 = -900000.0f64
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis relevancy refresh
 const STASIS_EVERY_TICKS: u64 = 30u64
-/// @derived ShooterGameServer.pdb AShooterCharacter::IsValidUnStasisCaster TimeSinceLastController < 15.0
-const WAKES_AFTER_LEAVING_SECS: f64 = 15.0
+/// 15 seconds.
+const WAKES_AFTER_LEAVING_TICKS: u64 = 450u64
 
 /// A cooked brush volume: its vertex box and the outline seen from above.
 pub struct SpawnVolume {
@@ -106,8 +106,6 @@ pub struct WildSpawner {
     pub spawned: u64
     /// Survivors (true) and tames (false) this tick; each zone says how far a spawn stays from them.
     pub keepouts: Vec<(Vec3, bool)>
-    /// Survivors someone plays or just left, and the world time their player was last here.
-    wakers: Vec<(u64, f64)>
 }
 
 /// @derived ShooterGameServer.pdb AShooterGameMode::InitGame: no zone managers before a map is loaded
@@ -115,7 +113,7 @@ pub fn WildSpawner.off() -> WildSpawner {
     WildSpawner {
         enabled: false, zones: Vec.new<SpawnZone>(), volumes: Vec.new<SpawnVolume>(),
         containers: Vec.new<SpawnContainer>(), cursor: 0u64, seed: 0x2545_F491u32, spawned: 0u64,
-        keepouts: Vec.new<(Vec3, bool)>(), wakers: Vec.new<(u64, f64)>(),
+        keepouts: Vec.new<(Vec3, bool)>(),
     }
 }
 
@@ -742,26 +740,34 @@ priv fn ArkServer.count_in_zone(srv: ArkServer, w: WildSpawner, zi: u64, area: (
     }
 }
 
+/// The survivors that keep creatures awake: those someone plays, and those left less than 15 seconds ago. One asleep in the
+/// save since before the server started wakes nothing.
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsValidUnStasisCaster LastController, TimeSinceLastController
+fn ArkServer.wakers(mut srv: ArkServer) -> Vec<u64> {
+    let now = srv.tick_count
+    let played = srv.played_survivors()
+    let kept = Vec.new<(u64, u64)>()
+    for k in 0..srv.last_played.len() {
+        let (ai, at) = srv.last_played[k]
+        if !played.contains(ai) && now - at < WAKES_AFTER_LEAVING_TICKS { kept.push((ai, at)) }
+    }
+    for k in 0..played.len() { kept.push((played[k], now)) }
+    let out = Vec.new<u64>()
+    for k in 0..kept.len() { out.push(kept[k].0) }
+    srv.last_played = move kept
+    out
+}
+
 /// Freezes every creature and every sleeping survivor that nobody playing is near. A survivor whose player has just left
 /// keeps what is around it awake a little longer; one read from the save never does.
 /// @derived ShooterGameServer.pdb AWorldSettings::DuringPhysxTick (0x02761c80) ActorLists AL_PLAYERCONTROLLERS, PlayerCharacterUnstasisViewpointTimestamps, FUnstasisRangeCheck::DoTask (0x02761930), AWorldSettings::Tick (0x02762b10) ActorsToStasis, APrimalCharacter::Stasis
 priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
-    let now = srv.world_time_secs()
-    let wakers = Vec.new<(u64, f64)>()
-    for pi in 0..srv.peers.len() {
-        if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.actors.len() { wakers.push((ai, now)) }
-    }
-    for w in 0..srv.wild.wakers.len() {
-        let (ai, seen) = srv.wild.wakers[w]
-        let here = for k in 0..wakers.len() { if wakers[k].0 == ai { break true } } else { false }
-        if !here && now - seen <= WAKES_AFTER_LEAVING_SECS && ai < srv.actors.len() { wakers.push((ai, seen)) }
-    }
-    let players = Vec.with_capacity<Vec3>(wakers.len())
+    let players = Vec.new<Vec3>()
+    let wakers = srv.wakers()
     for w in 0..wakers.len() {
-        let ai = wakers[w].0
-        if srv.actors.mode[ai] != MODE_NONE { players.push(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])) }
+        let ai = wakers[w]
+        if ai < srv.actors.len() && srv.actors.mode[ai] != MODE_NONE { players.push(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])) }
     }
-    srv.wild.wakers = move wakers
     for i in 0..srv.actors.len() {
         let asleep = true
         if !srv.gameplay.gang[i].hidden {

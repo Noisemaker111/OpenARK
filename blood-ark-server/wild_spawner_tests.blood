@@ -196,6 +196,23 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
         let refilled = srv.zone_population(srv.wild, 0u64)
         assert refilled.len() == 6u64
 
+        // A world loaded from an old save is given one group at once, not filled, however lately the server started.
+        for i in 0..refilled.len() {
+            srv.actors.health[refilled[i]] = 0.0f32
+            srv.gameplay.is_dead[refilled[i]] = 1u8
+        }
+        srv.world_time_offset += 1000000.0
+        srv.wild.zones[0].last_at = NEVER_SPAWNED
+        spawn_run(mut srv, 2u64)
+        let lone = srv.zone_population(srv.wild, 0u64).len()
+        assert lone >= 1u64 && lone <= 3u64
+        srv.world_time_offset -= 1000000.0
+        srv.wild.zones[0].last_at = NEVER_SPAWNED
+        for i in 0..refilled.len() {
+            srv.actors.health[refilled[i]] = 100.0f32
+            srv.gameplay.is_dead[refilled[i]] = 0u8
+        }
+
         // Between the waking box and the view box a dino lives without being shown; past both it sleeps.
         srv.actors.py[ai] = srv.actors.py[refilled[0]]
         srv.actors.px[ai] = srv.actors.px[refilled[0]] - 24500.0f32
@@ -223,6 +240,21 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
         srv.actors.px[ai] = srv.actors.px[refilled[0]] - 23000.0f32
         spawn_run(mut srv, 1u64)
         assert srv.gameplay.stasis[refilled[0]] == 0u8 && !srv.dino_relevant(ai, refilled[0])
+
+        // A survivor nobody plays keeps creatures awake for 15 seconds more, and one asleep since before the start never does.
+        srv.peers[0].player_actor_idx = .None
+        srv.tick_count += 380u64
+        spawn_run(mut srv, 1u64)
+        assert srv.gameplay.stasis[refilled[0]] == 0u8
+        srv.tick_count += 90u64
+        spawn_run(mut srv, 1u64)
+        assert srv.gameplay.stasis[refilled[0]] == 1u8
+        srv.last_played.clear()
+        spawn_run(mut srv, 1u64)
+        assert srv.gameplay.stasis[refilled[0]] == 1u8
+        srv.peers[0].player_actor_idx = .Some(ai)
+        spawn_run(mut srv, 1u64)
+        assert srv.gameplay.stasis[refilled[0]] == 0u8
 
         // Walking up wakes them and the client is sent their actors.
         let opened = Vec.new<u32>()
