@@ -196,6 +196,8 @@ pub fn ArkServer.replicate_mod_actors(mut srv: ArkServer, pi: u64) {
         let i = srv.peers[pi].view.mod_actors
         srv.peers[pi].view.mod_actors = i + 1u64
         let layout = build_projectile_layout()
+        // @derived ShooterGameServer.pdb AActor::AActor Blueprint Actor subclasses start with RemoteRole = ROLE_None (0)
+        layout.named_starts_as("RemoteRole", .Byte { v: 0u8 })
         let vals = layout.default_values()
         let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
         let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
