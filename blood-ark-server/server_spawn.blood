@@ -51,6 +51,15 @@ fn ArkServer.spawn_initial_channels(
     let px = srv.actors.px[actor_idx]
     let py = srv.actors.py[actor_idx]
     let pz = srv.actors.pz[actor_idx]
+    if returning && srv.map_boot.is_some() {
+        let gz = srv.collision.ground_z_at(px, py, pz + SURVIVOR_MAX_STEP_HEIGHT, pz - SURVIVOR_CAPSULE_HALF_HEIGHT)
+        let stand_z = gz + SURVIVOR_CAPSULE_HALF_HEIGHT + CHARACTER_FLOOR_DIST
+        if stand_z > pz && stand_z - pz <= SURVIVOR_MAX_STEP_HEIGHT {
+            pz = stand_z
+            srv.actors.pz[actor_idx] = pz
+            srv.actors.floor_z[actor_idx] = gz
+        }
+    }
     let pc_vals = srv.layout_pc.default_values()
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "RemoteRole", .Byte { v: 2u8 })
@@ -133,11 +142,16 @@ fn ArkServer.spawn_initial_channels(
             let _ = srv.layout_ps.set_by_name(mut ps_vals, "TotalEngramPoints", .Int32 { v: tep })
             if p.purchased_engram_points() is .Some(pep) {
                 let _ = srv.layout_ps.set_by_name(mut ps_vals, "MyPlayerDataStruct.PlayerState_PurchasedEngramPoints", .Int32 { v: pep })
-                let granted = if srv.engrams.is_loaded() {
-                    if p.extra_character_level() is .Some(el) { srv.engrams.total_points(el) } else { tep }
-                } else { tep }
-                let _ = srv.layout_ps.set_by_name(mut ps_vals, "FreeEngramPoints", .Int32 { v: granted - pep })
             }
+            let bps = p.engram_blueprints()
+            let free = if srv.engrams.is_loaded() && !bps.is_empty() {
+                tep - srv.engrams.points_for_blueprints(bps)
+            } else if p.purchased_engram_points() is .Some(pep) {
+                tep - pep
+            } else {
+                tep
+            }
+            let _ = srv.layout_ps.set_by_name(mut ps_vals, "FreeEngramPoints", .Int32 { v: free })
         }
         if p.my_data() is .Some(md) && md.find_cloned("MyPersistentCharacterStats") is .Some(st_p) {
             let st_opt: Option<StrProps> = try { .Some(st_p.as_struct_props()?) } catch { SaveError { .. } => .None }

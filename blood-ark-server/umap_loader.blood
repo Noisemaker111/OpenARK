@@ -2314,8 +2314,7 @@ fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> Vec<(s
     let adj_count = 0u64
     for i in 0..lower_names.len() {
         let lo = lower_names[i]
-        let is_core = is_main_umap_name(lo, desc.main_umap_stems)
-            || (!primary_landscape_lo.is_empty() && lo == primary_landscape_lo)
+        let is_core = is_main_umap_name(lo, desc.main_umap_stems) || (!primary_landscape_lo.is_empty() && lo == primary_landscape_lo) || lo.starts_with("bossarena_")
         if !is_core {
             if max_adjacent_sublevels > 0u64 && adj_count >= max_adjacent_sublevels {
                 continue
