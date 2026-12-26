@@ -32,9 +32,14 @@ jobs:
           curl -fsSL --retry 6 --retry-all-errors https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz | sudo tar xz -C /usr/local/bin --strip-components=1 --wildcards "*/rg"
       - run: |
           bun tools/check.ts --no-rust
-  blood:
+  blood: # a machine for each; what each one runs is in blood-tests.sh
+    name: ${{ matrix.job }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [blood, blood-native, blood-server] # warm.yml has the same list
     steps:
       - uses: actions/checkout@v5
         with:
@@ -49,8 +54,8 @@ jobs:
             ~/.blood
             ~/.cache/blood
             .blood
-          key: blood-for-${{ github.sha }}
-          restore-keys: blood-for-
+          key: ${{ matrix.job }}-for-${{ github.sha }}
+          restore-keys: ${{ matrix.job }}-for-
       - name: Blood
         run: |
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
@@ -62,35 +67,4 @@ jobs:
       - run: |
           blood pkg fetch
       - run: |
-          bash .github/blood-tests.sh blood
-  blood-server: # the biggest package has a machine of its own
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          persist-credentials: false
-      - name: Date each file by its content
-        # Blood keeps a test's result while the files it was built from keep their dates, and a checkout dates every file today.
-        run: |
-          git ls-files -sz | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
-      - uses: actions/cache/restore@v4 # warm.yml saves it on trunk; one a branch saves is seen by no other branch
-        with:
-          path: |
-            ~/.blood
-            ~/.cache/blood
-            .blood
-          key: blood-server-for-${{ github.sha }}
-          restore-keys: blood-server-for-
-      - name: Blood
-        run: |
-          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
-          if [ ! -x ~/.blood/bin/blood ]; then
-            curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-            sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
-          fi
-          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - run: |
-          blood pkg fetch
-      - run: |
-          bash .github/blood-tests.sh blood-server
+          bash .github/blood-tests.sh ${{ matrix.job }}
