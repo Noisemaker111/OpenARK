@@ -299,8 +299,7 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     }
     let max_w = if actor_idx < srv.inventories.len() { srv.inventories[actor_idx].max_weight } else { 200.0f32 }
     let inv_vals = build_initial_player_inventory_values(srv.layout_inv, max_w)
-    let move_vals = build_initial_movement_component_values(srv.layout_move)
-    let sub_entries = Vec.with_capacity<SubobjectRepEntry>(3u64)
+    let sub_entries = Vec.with_capacity<SubobjectRepEntry>(1u64)
     sub_entries.push(SubobjectRepEntry {
         guid: status_comp_guid,
         class_guid: srv.stock_guids.status_component_class,
@@ -312,14 +311,6 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
     // The inventory component starts as its class made it, so it has nothing to send: a client
     // that wants it asks for it by path.
     srv.peers[pi].inv_rep_state = RepState { values: inv_vals.clone() }
-    sub_entries.push(SubobjectRepEntry {
-        guid: move_comp_guid,
-        class_guid: srv.stock_guids.movement_component_class,
-        stably_named: true,
-        layout: build_character_movement_layout(),
-        live_values: move move_vals,
-        rep_state: RepState.new(srv.layout_move),
-    })
     if (try {
         srv.peers[pi].char_channel.replicate_properties_and_subobjects(
             spawn, Vec.new<NetworkGuid>(), srv.layout_char, char_vals, mut sub_entries, owner_flags,
@@ -327,7 +318,6 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
         )?
     } catch { NetError { .. } => .None }) is .Some((b, ex)) {
         srv.peers[pi].status_rep_state = RepState { values: sub_entries[0].rep_state.values.clone() }
-        srv.peers[pi].move_rep_state = RepState { values: sub_entries[1].rep_state.values.clone() }
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
 }
