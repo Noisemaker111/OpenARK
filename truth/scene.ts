@@ -198,7 +198,11 @@ const CLICK = ["key:LeftMouseButton:press", "sleep:150", "key:LeftMouseButton:re
 async function build(item: string, looking: string, pid: number): Promise<void> {
   const [yaw = "0", pitch = "-30"] = looking.split(":");
   await drive(["act", `hotbar-assign:item=${item},slot=9`, "sleep:500", "hotbar:9", "sleep:1700"], pid);
-  for (const p of [pitch, "-25", "-20", "-15", "-10", "-40", "-50"]) {
+  const heights = [pitch, "-25", "-20", "-15", "-10", "-40", "-50"];
+  for (let n = 0; n < heights.length * 3; n++) {
+    const p = heights[n % heights.length];
+    // Nowhere from here: a step closer.
+    if (n && n % heights.length === 0) await drive(["act", `look:${yaw}:0`, "key:W:press", "sleep:350", "key:W:release", "sleep:400"], pid, () => {});
     let said = "";
     // The first click fixes the spot and the second the rotation; a piece with no rotation to choose is placed by the first.
     await drive(["act", `look:${yaw}:${p}`, "sleep:500", ...CLICK, "sleep:700", ...CLICK, "sleep:900", "place:status"], pid, (l) => { said += l; });
