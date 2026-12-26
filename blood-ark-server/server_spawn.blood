@@ -283,7 +283,6 @@ fn ArkServer.spawn_own_pawn(mut srv: ArkServer, pi: u64, actor_idx: u64, player_
         if !srv.climate.curve.is_empty() && srv.gameplay.temperature[actor_idx] == 0.0f32 {
             srv.gameplay.temperature[actor_idx] = srv.degrees_around(actor_idx)
         }
-        srv.step_shelter(actor_idx, 0.0f32)
         let sv = build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, actor_idx)
         let (hypo, hyper) = srv.insulation(actor_idx)
         if hypo != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut sv, "HypoCharacterInsulationValue", .Float { v: hypo }) }

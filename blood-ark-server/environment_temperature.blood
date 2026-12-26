@@ -103,6 +103,13 @@ pub fn Climate.base_temperature(c: Climate, day_secs: f32) -> f32 {
     last
 }
 
+/// The air around `ai`, or the water it swims in, which is five degrees colder.
+/// @derived ShooterGameServer.pdb ADayCycleManager::GetTemperatureAtLocation (0x00289330)
+fn ArkServer.degrees_around(srv: ArkServer, ai: u64) -> f32 {
+    let air = srv.climate.temperature_at(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]), srv.day_time_secs)
+    if srv.actors.mode[ai] == MODE_SWIMMING { air - 5.0f32 } else { air }
+}
+
 /// Degrees at `at`: the highest priority volume containing the point adjusts the day's base.
 /// @derived ShooterGameServer.pdb ABiomeZoneVolume::GetBiomeTemperature (0x00201e10), BiomeZonePriority
 pub fn Climate.temperature_at(c: Climate, at: Vec3, day_secs: f32) -> f32 {
@@ -226,8 +233,8 @@ fn ArkServer.load_climate(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sy
     }
 }
 
-/// Cold and heat insulation from worn armor, fortitude, being indoors and the warm or cool structures
-/// around the survivor. Stock also adds the insulation stat of walls and ceilings around them, which The
+/// Cold and heat insulation from worn armor, fortitude, being indoors and the warm or cool
+/// structures around the survivor. Stock also adds the insulation stat of walls and ceilings around them, which The
 /// Island's cooked items set only on Tek pieces; that is not added here.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RefreshTemperature (0x0056e190) item sum, InsulationRange falloff
 pub fn ArkServer.insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
@@ -242,7 +249,7 @@ pub fn ArkServer.insulation(srv: ArkServer, ai: u64) -> (f32, f32) {
             heat += g.hyperthermal * item_stat_factor(it.kind, it.roll, ITEM_STAT_HYPERTHERMAL)
         }
     }
-    let (warm, cool) = if ai < srv.shelters.len() { (srv.shelters[ai].cold, srv.shelters[ai].heat) } else { (0.0f32, 0.0f32) }
+    let (warm, cool) = srv.place_insulation(ai)
     let (stew_warm, stew_cool) = srv.buff_insulation(ai)
     cold += warm + stew_warm
     heat += cool + stew_cool
@@ -310,13 +317,6 @@ priv fn ArkServer.play_survivor_montage(mut srv: ArkServer, pi: u64, property: s
     srv.multicast_pawn_rpc(pi, "ClientPlayAnimation", args)
 }
 
-/// The air around `ai`, or the water it swims in, which is five degrees colder.
-/// @derived ShooterGameServer.pdb ADayCycleManager::GetTemperatureAtLocation (0x00289330)
-fn ArkServer.degrees_around(srv: ArkServer, ai: u64) -> f32 {
-    let air = srv.climate.temperature_at(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]), srv.day_time_secs)
-    if srv.actors.mode[ai] == MODE_SWIMMING { air - 5.0f32 } else { air }
-}
-
 /// Each survivor's air temperature, its cost past what their insulation covers, and drinking.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus, APrimalCharacter::IsSubmerged (0x004d8870)
 pub fn ArkServer.step_body_temperature(mut srv: ArkServer, dt: f32) {
@@ -326,7 +326,6 @@ pub fn ArkServer.step_body_temperature(mut srv: ArkServer, dt: f32) {
         if srv.actors.mode[ai] == MODE_SWIMMING {
             srv.gameplay.water[ai] = std.f32.min(srv.gameplay.water[ai] + DRINK_PER_SECOND * dt, srv.gameplay.max_water[ai])
         }
-        srv.step_shelter(ai, dt)
         if srv.climate.curve.is_empty() { continue }
         let degrees = srv.degrees_around(ai)
         srv.gameplay.temperature[ai] = degrees

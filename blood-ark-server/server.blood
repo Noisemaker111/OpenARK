@@ -287,8 +287,6 @@ pub struct ArkServer {
     pub weather: Weather
     /// `is_indoors_at` for each egg, refreshed every few seconds.
     pub egg_indoors: Vec<bool>
-    /// The insulation of the place each survivor stands in, by actor.
-    pub shelters: Vec<Shelter>
     pub breeding: Vec<Option<BreedingFacts>>
     /// Foods a baby may ask for.
     pub cuddle_foods: Vec<u16>
@@ -552,7 +550,6 @@ pub fn ArkServer.new(
         climate: Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>(), weather_offset: 0.0f32 },
         weather: Weather.clear(),
         egg_indoors: Vec.new<bool>(),
-        shelters: Vec.new<Shelter>(),
         respawns: ResourceRespawns.empty(),
         harvest: HarvestBook.empty(),
         dino_anims: DinoAnims.empty(),
@@ -932,6 +929,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_worn_armor()
     srv.step_survivor_environment(dt)
     srv.step_weather(dt)
+    srv.step_shelter(dt)
     srv.step_body_temperature(dt)
     srv.step_ranged(dt)
     srv.step_cryo()

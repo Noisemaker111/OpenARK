@@ -95,7 +95,7 @@ test "over UDP The Island's cooked climate chills a bare survivor, fur and a cam
         if srv.structures.structures[0].inventory is .Some(inv) { assert inv.count_kind(ITEM_COOKED_MEAT) == 1u32 } else { assert false }
         srv.structures.structures[0].z = cold_at.z
         srv.structures.structures[0].processor.active = true
-        srv.step_shelter(ai, 5.0f32)
+        srv.step_shelter(5.0f32)
         let (warm_cold, _) = srv.insulation(ai)
         assert std.f32.abs(warm_cold - fur_cold - 100.0f32 * 1.125f32) < 0.5f32
         assert coldest > HYPOTHERMIA_DEGREES - 0.06f32 * warm_cold
