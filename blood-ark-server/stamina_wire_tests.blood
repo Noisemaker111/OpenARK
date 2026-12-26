@@ -43,6 +43,22 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
         srv.gameplay.water[ai] = 100.0f32
         srv.gameplay.food[ai] = 100.0f32
 
+        // Only a survivor someone is playing gets hungry, and clients hear of it twice a second, or at once after a meal.
+        assert srv.played_survivors() == [ai]
+        for played in [Vec.new<u64>(), [ai]] {
+            let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 0.05f32, 0u64, srv.multipliers, played)
+            assert (srv.gameplay.food[ai] < 100.0f32 && srv.gameplay.water[ai] < 100.0f32) == !played.is_empty()
+        }
+        // Clients still have the food of the tick before last; the meal goes to them at once.
+        let starved = srv.gameplay.shared[ai]
+        assert starved.food < 100.0f32
+        for _ in 0..4 { let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 0.05f32, 0u64, srv.multipliers, [ai]) }
+        assert srv.gameplay.food[ai] < starved.food && srv.gameplay.shared[ai].food == starved.food
+        srv.gameplay.food[ai] = 100.0f32
+        srv.gameplay.water[ai] = 100.0f32
+        share_outside_change(srv.actors, mut srv.gameplay, ai)
+        assert srv.gameplay.shared[ai].food == 100.0f32
+
         srv.actors.flags[ai] = FLAG_SPRINT
         srv.actors.vx[ai] = 800.0f32
         srv.actors.mode[ai] = MODE_WALKING

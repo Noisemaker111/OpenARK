@@ -23,6 +23,7 @@ pub struct SharedStats {
     left_health: f32
     left_torpor: f32
     left_food: f32
+    left_water: f32
     left: u8
 }
 
@@ -30,7 +31,7 @@ pub struct SharedStats {
 pub fn SharedStats.none() -> SharedStats {
     SharedStats {
         known: 0u8, watched: 0u8, wait: 0.0f32, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
-        water: 0.0f32, temperature: 0.0f32, weight: 0.0f32, left_health: 0.0f32, left_torpor: 0.0f32, left_food: 0.0f32, left: 0u8,
+        water: 0.0f32, temperature: 0.0f32, weight: 0.0f32, left_health: 0.0f32, left_torpor: 0.0f32, left_food: 0.0f32, left_water: 0.0f32, left: 0u8,
     }
 }
 
@@ -42,6 +43,17 @@ priv const SHARE_FAR: f32 = 8.0f32
 /// The lowest team that belongs to someone.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) TargetingTeam < 50000
 priv const FIRST_OWNED_TEAM: i32 = 50000i32
+
+/// The survivors a player is in. A body whose player is away has no controller, and stock leaves
+/// its food, water and health as they are.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsValidForStatusUpdate (0x004fa9d0) Controller != null
+pub fn ArkServer.played_survivors(srv: ArkServer) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx is .Some(ai) { out.push(ai) }
+    }
+    out
+}
 
 /// Whether the whole status component runs. An awake wild creature only heals and sheds torpor.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) bIsSleeping, TargetingTeam
@@ -67,11 +79,12 @@ priv fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     gp.shared[i] = s
 }
 
-/// Before a tick changes anything: damage, a meal or a dose since the last one is copied at once.
+/// Before a tick changes anything: damage, a meal, a drink, a dose or a change of load since the last one is copied at once.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) bManualModification
 fn share_outside_change(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     let s = gp.shared[i]
-    if s.left != 0u8 && (actors.health[i] != s.left_health || gp.torpor[i] != s.left_torpor || gp.food[i] > s.left_food) {
+    let load = s.known != 0u8 && gp.weight[i] != s.weight
+    if s.left != 0u8 && (load || actors.health[i] != s.left_health || gp.torpor[i] != s.left_torpor || gp.food[i] > s.left_food || gp.water[i] > s.left_water) {
         share_now(actors, mut gp, i)
         note_left(actors, mut gp, i)
     }
@@ -84,6 +97,7 @@ priv fn note_left(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     s.left_health = actors.health[i]
     s.left_torpor = gp.torpor[i]
     s.left_food = gp.food[i]
+    s.left_water = gp.water[i]
     gp.shared[i] = s
 }
 

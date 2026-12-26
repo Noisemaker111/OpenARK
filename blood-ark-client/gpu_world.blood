@@ -87,7 +87,12 @@ priv fn wd_compile(path: str, off: u64, len: u64, entry: str, is_vs: bool) -> u6
         use_explicit_bindings: is_vs,
         preserve_cb_layout: true,
     }
-    let .Some((wgsl, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return 0u64 }
+    let .Some((wgsl0, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return 0u64 }
+    let wgsl = if entry == "fs_world_msk_dxbc" {
+        wgsl0
+            .replace("dx_out.out2 = v_out2;", "dx_out.out2 = vec4<f32>(v_out2.xyz, 0.392857);")
+            .replace("dx_out_end.out2 = v_out2;", "dx_out_end.out2 = vec4<f32>(v_out2.xyz, 0.392857);")
+    } else { move wgsl0 }
     wgpu_create_shader_str(wgsl)
 }
 

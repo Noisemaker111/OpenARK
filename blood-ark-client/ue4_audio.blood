@@ -8,6 +8,7 @@ pub extern service ArkAudioHost {
     fn vorbis_decode_stats(ogg: [u8], mut out_stats: [u8]) -> i32 = "ark_vorbis_decode_stats"
     fn vorbis_decode_pcm16(ogg: [u8], mut out_pcm: [u8], mut out_meta: [u8]) -> i32 = "ark_vorbis_decode_pcm16"
     fn peak_rss_bytes() -> u64 = "ark_process_peak_rss_bytes"
+    fn play_wav(wav: [u8]) -> i32 = "ark_audio_play_wav"
 }
 
 /// Parsed OggS container + Vorbis I identification header extracted from a `USoundWave`.

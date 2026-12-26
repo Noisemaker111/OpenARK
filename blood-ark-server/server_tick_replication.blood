@@ -265,6 +265,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
         } else if !spawned.is_empty() {
             srv.replicate_structures(pi, spawned, sim_flags)
         }
+        srv.tell_piece_news(pi)
         srv.replicate_terminals(pi)
         // 5. Harvested foliage: hide, show, and the hidden set for actors newly in range.
         srv.replicate_foliage(pi)

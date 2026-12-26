@@ -212,7 +212,8 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let eff_skm = if eff_skm0 > 0.02f32 { eff_skm0 } else { 0.02f32 }
     let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
     let sky_rad = (60.0f32 + tsb * 14.0f32) * hdr_ae * day_f
-    let af_mul: Vec<f32> = [0.48f32, 0.78f32, 1.50f32]
+    // TAtmosphericFogPS Bruneton LUTs already encode Rayleigh wavelength scattering; keep SunColor neutral.
+    let af_mul: Vec<f32> = [1.0f32, 1.0f32, 1.0f32]
     let af_cb1 = Vec.filled(110u64 * 4u64, 0.0f32)
     if atmo_fog_cb0 != 0u64 && atmo_fog_cb1 != 0u64 {
         let af_cb0: Vec<f32> = [1.0f32, 1.0f32, 1.0f32, 1.0f32]

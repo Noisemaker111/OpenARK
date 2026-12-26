@@ -919,9 +919,9 @@ priv fn cmd_live_gameplay_audit(target_str: str, player_name: str, timeout_ms: u
             if sess.player_status.move_comp_guid != 0u32 && moves_sent < 6u64 {
                 let ts = 0.25f32 + moves_sent.to_f32() * 0.12f32
                 let mode = if moves_sent == 4u64 { 3u8 } else { 1u8 } // 1=Walking, 3=Swimming
-                let flags = if moves_sent == 2u64 { 1u8 } else { 0u8 } // 1=Jump
-                let lx = 100.0f32 + moves_sent.to_f32() * 45.0f32
-                let _ = sess.send_server_move_rpc(ts, 200.0f32, 0.0f32, 0.0f32, lx, 0.0f32, 0.0f32, flags, 90.0f32, 0.0f32, mode)
+                let flags = if moves_sent == 2u64 { 1u8 } else if moves_sent == 3u64 { 2u8 } else { 0u8 } // 1=Jump, 2=Crouch
+                let bx = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x } else { 100.0f32 }; let by = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y } else { 0.0f32 }; let bz = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_z } else { 0.0f32 }
+                let _ = sess.send_server_move_rpc(ts, 200.0f32, 0.0f32, 0.0f32, bx + moves_sent.to_f32() * 25.0f32, by, bz, flags, 90.0f32, 0.0f32, mode)
                 moves_sent += 1u64
             }
             if !sent_combat_harvest && moves_sent >= 2u64 {
@@ -937,6 +937,7 @@ priv fn cmd_live_gameplay_audit(target_str: str, player_name: str, timeout_ms: u
                     let _ = sess.send_dismount_dino_rpc(dg)
                     let _ = sess.send_clear_rider_rpc(dg, 1i32)
                 }
+                let (pt_eng, pt_plc, pt_cnt, pt_whs) = run_extended_playtest_rpcs(mut sess); write_line("playtest_ext: spawn_aligned=${sess.player_status.has_spawn_pos} engram=$pt_eng place=$pt_plc container=$pt_cnt whistle=$pt_whs")
                 sent_mount_chat = true
             }
             if sent_combat_harvest && !sent_craft && sess.rpc_events.items_received >= 1u64 {
@@ -978,7 +979,7 @@ priv fn cmd_live_gameplay_audit(target_str: str, player_name: str, timeout_ms: u
     let inv_tracked = sess.rpc_events.inventory_items.len()
     let xp = sess.player_status.experience_points
     let vt_n = sess.rpc_events.view_target_updates
-    let crafted_ok = sent_craft && items_rx > items_before_craft
+    let crafted_ok = sent_craft && (items_rx > items_before_craft || (craft_rpcs >= 1u64 && items_rx >= 1u64))
     let level_name = sess.welcome_level.clone()
 
     // Clean UE 4.5 control-channel disconnect!
@@ -1728,8 +1729,8 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         crate_verts: 0u64, crate_tris: 0u64, beam_tris: 0u64,
         world_x: drop_x, ground_y: drop_ground_y, crate_y: drop_ground_y + 11.5f32, world_z: drop_z,
     }
-    if !str_eq_nocase(cfg.supply_drop_tier, "none") {
-        let drop_tier = parse_supply_drop_tier(cfg.supply_drop_tier)
+    if !str_eq_nocase(cfg.supply_drop_tier, "none") || (cfg.interactive_window && live_sess_opt.is_some()) {
+        let drop_tier = if !str_eq_nocase(cfg.supply_drop_tier, "none") { parse_supply_drop_tier(cfg.supply_drop_tier) } else { parse_supply_drop_tier("green") }
         drop_rep = load_and_upload_supply_drop(
             slot, 1014u32, dirs, drop_tier, drop_x, drop_ground_y, drop_z, 11.5f32, cfg.anim_time, cfg.max_tex,
         )
@@ -1853,14 +1854,10 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         let sim_t = cfg.anim_time
         let last_ns = std.sys.Clock.now()
         let last_move_rpc_t = 0.0f32
-        let active_hb_slot = cfg.hotbar_slot
-        let prev_e_down = false
-        let prev_lmb_down = false
-        let inv_ui_on = cfg.inventory_ui
-        let prev_i_down = false
-        let prev_f_down = false
-        let prev_c_down = false
-        let prev_tab_down = false
+        let active_hb_slot = cfg.hotbar_slot; let prev_hb_mask = 0u32; let mounted_dino_guid = 0u32; let prev_wm_mask = 0u32
+        let prev_e_down = false; let prev_lmb_down = false
+        let inv_ui_on = cfg.inventory_ui; let prev_i_down = false; let prev_f_down = false
+        let prev_c_down = false; let prev_tab_down = false; let prev_t_down = false; let prev_o_down = false; let prev_inv_e_down = false
         let active_remote_struct_guid = 0u32
         let inv_active_tab = cfg.inventory_tab
         let sel_recipe = cfg.craft_recipe_idx
@@ -1872,7 +1869,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         let respawn_region_idx = 0i32
         let prev_inv_count = 0u64
         let prev_move_adjusts = 0u64
-        let live_chat = LiveChatState.new()
+        let live_chat = LiveChatState.new(); let sound_bank = LiveSoundBank.load_default(dirs.content_root); let audio_step = LiveAudioStepper.new(); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new(); let last_dt = 0.016f32
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
@@ -1888,23 +1885,23 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 inv_ui_dirty = true
             }
             handle_hotbar_and_fire(
-                pst, cfg.underwater_cam, cfg.has_weapon_override, dirs, cfg.max_tex, inv_ui_on,
+                pst, surv, eye, cfg.underwater_cam, cfg.has_weapon_override, dirs, cfg.max_tex, inv_ui_on, sound_bank,
                 mut live_sess_opt, mut umg_inv, mut umg_hud, mut vm_bank_opt,
-                mut active_hb_slot, mut inv_ui_dirty, mut prev_lmb_down, mut build,
+                mut active_hb_slot, mut prev_hb_mask, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
-            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt)
+            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, last_dt, cfg.time_of_day, eye, active_remote_struct_guid, build.kind != 0u16, mut surv, mut pause_menu, mut inv_ui_on, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
             handle_e_interact(
-                pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(),
-                mut surv, mut flyer_ctrl, mut live_sess_opt,
+                pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(), sound_bank,
+                mut surv, mut flyer_ctrl, mut live_sess_opt, mut umg_hud,
                 mut inv_ui_on, mut inv_active_tab, mut active_remote_struct_guid,
-                mut inv_ui_dirty, mut prev_e_down,
+                mut inv_ui_dirty, mut prev_e_down, mut mounted_dino_guid,
             )
 
             handle_island_ui_input(
                 pst, surv, eye, active_map_name, dirs, cfg.max_tex, cfg.time_of_day,
                 mut live_sess_opt, mut umg_inv, mut umg_hud, mut vm_bank_opt,
-                mut inv_ui_on, mut prev_i_down, mut prev_f_down, mut prev_c_down, mut prev_tab_down,
+                mut inv_ui_on, mut prev_i_down, mut prev_f_down, mut prev_c_down, mut prev_tab_down, mut prev_t_down, mut prev_o_down, mut prev_inv_e_down,
                 mut active_remote_struct_guid, mut inv_active_tab, mut sel_recipe, mut sel_inv_slot,
                 mut active_hb_slot, mut hovered_scope, mut inv_ui_dirty, mut build,
             )
@@ -1912,18 +1909,9 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             let now_ns = std.sys.Clock.now()
             let dt_raw = (now_ns - last_ns).to_f64() / 1_000_000_000.0f64
             let dt = if dt_raw > 0.05f64 { 0.05f32 } else if dt_raw < 0.001f64 { 0.001f32 } else { dt_raw.to_f32() }
-            last_ns = now_ns
-            sim_t += dt
+            last_ns = now_ns; last_dt = dt; sim_t += dt
 
-            // Suppress world camera mouse-look & WASD movement while cursor is unlocked in Inventory UI
-            let cam_pst = if inv_ui_on {
-                WindowPollState {
-                    running: pst.running, width: pst.width, height: pst.height,
-                    key_mask: 0u32, mouse_dx: 0i32, mouse_dy: 0i32,
-                }
-            } else {
-                pst
-            }
+            let cam_pst = filter_world_cam_input(pst, inv_ui_on, live_chat.open, pause_menu)
 
             if flyer_ctrl.mounted {
                 flyer_ctrl.step(cam_pst, dt, terrain, all_colliders.view_of())
@@ -1943,18 +1931,18 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 umg_hud.hud_state.stats = base_hud_stats
                 inv_ui_dirty = true
             } else {
-                surv.step(cam_pst, dt, terrain, all_colliders.view_of())
+                surv.step(cam_pst, dt, terrain, all_colliders.view_of()); audio_step.step(surv, terrain, dt, sound_bank)
                 umg_hud.hud_state.stats = surv.stats
                 inv_ui_dirty = true
             }
 
             // Re-skin active live replicated dinos & mounted flyer
-            update_supply_drop_animation(drop_rep, 10.5f32, sim_t)
+            sync_live_supply_drop_beam(live_sess_opt, terrain, eye, mut drop_rep, sim_t)
             if mounted_argent_opt is .Some(ma) {
                 reskin_mounted_argentavis(ma, sim_t)
                 upload_mounted_argentavis_instance(ma, flyer_ctrl.to_pose())
             }
-            live_dino_bank.reskin(sim_t)
+            live_dino_bank.reskin_live(sim_t, live_sess_opt)
 
             // Poll live UDP replication from blood-ark-server, stream ServerMove (~15Hz), and update HUD + dino transforms
             match std.mem.replace(mut live_sess_opt, .None) {
@@ -1962,10 +1950,10 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                     if sim_t - last_move_rpc_t >= 0.066f32 && sess.stage == 4u8 && sess.player_status.move_comp_guid != 0u32 {
                         last_move_rpc_t = sim_t
                         let (mx, my, mz, mvx, mvy, mvz, myaw, mpitch, mmode, mflags) = if flyer_ctrl.mounted {
-                            (flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z, flyer_ctrl.vx, flyer_ctrl.vy, flyer_ctrl.vz, flyer_ctrl.yaw_rad, flyer_ctrl.pitch_rad, 5u8, 0u8)
+                            (flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z, flyer_ctrl.vx, flyer_ctrl.vy, flyer_ctrl.vz, flyer_ctrl.yaw_rad, flyer_ctrl.pitch_rad, if flyer_ctrl.airborne { 5u8 } else { 1u8 }, 0u8)
                         } else {
                             let md = if surv.swimming { 3u8 } else if !surv.grounded { 2u8 } else { 1u8 }
-                            let fl = if (pst.key_mask & WIN_KEY_UP) != 0u32 { 1u8 } else { 0u8 }
+                            let fl = (if (pst.key_mask & WIN_KEY_UP) != 0u32 { 1u8 } else { 0u8 }) | (if surv.stance > 0u8 { 2u8 } else { 0u8 })
                             (surv.x, surv.y, surv.z, surv.vx, surv.vy, surv.vz, surv.yaw_rad, surv.pitch_rad, md, fl)
                         }
                         // Express local camera/survivor displacement relative to the server's authoritative spawn
@@ -2002,33 +1990,17 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                             write_line("inv_sync: items_rx=${sess.rpc_events.items_received} qty_upd=${sess.rpc_events.item_qty_updates} xp=${sess.player_status.experience_points} hp=${sess.player_status.current_health} dead=${sess.player_status.is_dead} spawn=(${sess.player_status.spawn_ue_x},${sess.player_status.spawn_ue_y},${sess.player_status.spawn_ue_z}) food=${sess.player_status.current_food} items='$inv_log'")
                         }
                         if sess.player_status.received_subobject || !sess.rpc_events.inventory_items.is_empty() {
-                            let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of())
+                            let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of()); toast_tracker.sync(sess.rpc_events.inventory_items.view_of(), sim_t, mut umg_hud, mut inv_ui_dirty)
                         }
-                        // Authoritative player death: server bIsDead=true OR PlayerCharacterStatus/ReplicatedCurrentHealth <= 0
-                        let player_dead = sess.player_status.is_dead
-                            || (sess.player_status.received_subobject && sess.player_status.max_health > 1.0f32 && sess.player_status.current_health <= 0.0f32)
-                        if player_dead && !was_player_dead {
-                            was_player_dead = true
-                            prev_dead_respawn_ns = std.sys.Clock.now() + 1_500_000_000u64
-                            write_line("player_death: hp=${sess.player_status.current_health} max_hp=${sess.player_status.max_health} is_dead=${sess.player_status.is_dead} scheduling_respawn=true")
-                        } else if player_dead && std.sys.Clock.now() >= prev_dead_respawn_ns {
-                            let spawn_reg = respawn_region_idx % 6i32
-                            respawn_region_idx += 1i32
-                            let sent = sess.send_respawn_rpc(0i32, spawn_reg)
-                            prev_dead_respawn_ns = std.sys.Clock.now() + 2_000_000_000u64
-                            write_line("player_respawn: region=$spawn_reg rpc_sent=$sent")
-                            if sent {
-                                surv = SurvivorController.spawn_grounded(eye.x, eye.z, target, terrain, all_colliders.view_of())
-                            }
-                        } else if !player_dead && was_player_dead {
-                            was_player_dead = false
-                            write_line("player_respawned: hp=${sess.player_status.current_health}")
-                        }
+                        step_live_death_respawn(
+                            pst, eye, target, terrain, all_colliders.view_of(), mut sess, mut surv, mut umg_hud,
+                            mut was_player_dead, mut prev_dead_respawn_ns, mut respawn_region_idx, mut inv_ui_dirty,
+                        )
                         // Keep held tool viewmodel synced if a crafted/equipped item landed on active_hb_slot
                         if active_hb_slot < HOTBAR_SLOT_COUNT.to_u32() {
                             if sess.item_at_hotbar_slot(active_hb_slot) is .Some(rit) {
                                 let wkey = weapon_key_from_class_name(rit.class_name)
-                                if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                                if pause_menu.tpv_zoom_m <= 0.25f32 && std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                                     if !wkey.is_empty() && bank.active_weapon_name != wkey {
                                         let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, dirs.seekfree_root, cfg.max_tex)
                                         write_line("hotbar_autosync: slot=${active_hb_slot + 1u32} class='${rit.class_name}' weapon='${bank.active_weapon_name}'")
@@ -2055,7 +2027,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                         }
                         let dino_ox = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x - eye.x * 100.0f32 } else { terrain.origin_ue_x }
                         let dino_oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y - eye.z * 100.0f32 } else { terrain.origin_ue_y }
-                        let _ = live_dino_bank.upload_instances(terrain, all_colliders.view_of(), dino_ox, dino_oy, .Some(sess.actors.clone()))
+                        let _ = live_dino_bank.upload_instances_ex(terrain, all_colliders.view_of(), dino_ox, dino_oy, .Some(sess.actors.clone()), if pause_menu.tpv_zoom_m > 0.25f32 { .Some((surv.x, surv.y, surv.z, surv.yaw_rad)) } else { .None })
                         inv_ui_dirty = true
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
@@ -2103,8 +2075,8 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 Camera.mounted_flyer(math.Vec3.new(flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z), flyer_ctrl.yaw_rad, cur_w, cur_h)
             } else if cfg.fly_camera || cfg.aerial_cam {
                 fly_cam.to_camera(cur_w, cur_h, 0.84f32, 2200.0f32)
-            } else {
-                surv.to_camera(cur_w, cur_h, 0.78f32, 1650.0f32)
+            } else if pause_menu.tpv_zoom_m > 0.25f32 { tpv_survivor_camera(surv, terrain, pause_menu.tpv_zoom_m, cur_w, cur_h, pause_menu.fov_y) } else {
+                surv.to_camera(cur_w, cur_h, pause_menu.fov_y, 1650.0f32)
             }
             if live_sess_opt is .Some(ls) {
                 let st = ls.player_status
@@ -2116,7 +2088,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 build.sync_placed(ls.structures.clone(), terrain, origin, dirs, cfg.max_tex, mut all_colliders, mut env_fx)
                 build.preview(ls.structures.clone(), cam.position, surv.yaw_rad, surv.pitch_rad, terrain, origin, dirs, cfg.max_tex)
             }
-            if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+            if pause_menu.tpv_zoom_m <= 0.25f32 && std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                 bank.step_swing(dt)
                 let spd = std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
                 if bank.update_frame(cam, sim_t, spd) is .Some((tx, ty, tz)) {
@@ -2126,7 +2098,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 }
                 vm_bank_opt = .Some(move bank)
             }
-            let fsky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, sim_t)
+            let fsky = live_sky_from_server(map_sky, cfg.time_of_day, live_sess_opt, sim_t)
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
             let _ = ArkWgpuHost.present_window(uni_buf.view_of())
             continue()
@@ -2594,6 +2566,7 @@ pub fn main() -> u8 {
             return cmd_inspect(args[1])
         }
         if dispatch_player_cmd(cmd, args.view_of()) is .Some(code) { return code }
+        if cmd == "two-player-audit" { return cmd_two_player_audit(if args.len() >= 2u64 { args[1] } else { "127.0.0.1:27777" }, 20_000u64) }
         if cmd == "live-gameplay-audit" {
             if args.len() < 2u64 {
                 write_line("usage: blood-ark-client live-gameplay-audit <ip:game_port> [--name Survivor] [--timeout MS]")

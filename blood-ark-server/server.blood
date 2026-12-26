@@ -545,7 +545,7 @@ pub fn ArkServer.new(
         wild: WildSpawner.off(),
         breeding: Vec.new<Option<BreedingFacts>>(),
         cuddle_foods: Vec.new<u16>(),
-        climate: Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>(), weather_offset: 0.0f32 },
+        climate: Climate.empty(),
         weather: Weather.clear(),
         egg_indoors: Vec.new<bool>(),
         respawns: ResourceRespawns.empty(),
@@ -917,7 +917,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         }
     }
     srv.mark_watched_creatures()
-    let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers)
+    let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
     srv.drag_tick()
     srv.step_charges(dt)
     srv.step_corpses()
@@ -928,6 +928,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_worn_armor()
     srv.step_survivor_environment(dt)
     srv.step_weather(dt)
+    srv.step_shelter(dt)
     srv.step_body_temperature(dt)
     srv.step_ranged(dt)
     srv.step_cryo()

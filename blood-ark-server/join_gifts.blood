@@ -6,6 +6,12 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb AShooterCharacter::TryGiveGenesisSeasonPassItems (0x00b5f8f0) AppID & 0x200
 const GENESIS_SEASON_PASS: i32 = 0x200i32
 
+/// `gave_items` bits: this pawn has had the ordinary gifts, and the season pass's.
+/// @derived ShooterGameServer.pdb APrimalCharacter::bGaveInitialItems, AShooterCharacter::bReceivedGenesisSeasonPassItems (+0x1270 bit 17)
+pub const GAVE_INITIAL: u8 = 1u8
+/// @derived ShooterGameServer.pdb AShooterCharacter::bReceivedGenesisSeasonPassItems (+0x1270 bit 17)
+pub const GAVE_SEASON_PASS: u8 = 2u8
+
 /// One `FAppIDItem`.
 /// @derived ShooterGameServer.pdb FAppIDItem AchievementID, AchievementIDs, GiveItemIfEmoteNameUnlocked, AppID, bForceNewDefaultCosmetic, PlayerIDStrings, ItemClass, ItemClasses
 @derive(Eq, Show)
@@ -29,8 +35,6 @@ pub struct JoinGifts {
     pub achievements: Vec<str>
     /// Per account, the achievements its client has named.
     pub achieved: Map<u64, Vec<str>>
-    /// Pawns that have had the season pass items.
-    pub season_given: Set<u32>
     /// Per item package, the emote or hair style it unlocks; empty for an item to carry.
     pub unlocks: Map<str, str>
 }
@@ -39,7 +43,7 @@ pub struct JoinGifts {
 pub fn JoinGifts.new() -> JoinGifts {
     JoinGifts {
         gifts: Vec.new<AppGift>(), season_pass: Vec.new<str>(), achievements: Vec.new<str>(),
-        achieved: Map.new<u64, Vec<str>>(), season_given: Set.new<u32>(), unlocks: Map.new<str, str>(),
+        achieved: Map.new<u64, Vec<str>>(), unlocks: Map.new<str, str>(),
     }
 }
 
@@ -196,7 +200,7 @@ priv fn AppGift.is_for(gift: AppGift, steam_id: u64, achieved: Vec<str>, app_id:
 /// @derived ShooterGameServer.pdb UPrimalPlayerData::SetSubscribedApp (0x00877670), UPrimalPlayerData::GiveInitialItems (0x00874130), AShooterCharacter::TryGiveGenesisSeasonPassItems (0x00b5f8f0)
 priv fn ArkServer.give_initial_items(mut srv: ArkServer, pi: u64, ai: u64, app_id: i32, prevented: bool) needs { std.sys.Fs } {
     let steam_id = srv.peers[pi].handshake.steam_id
-    let had = prevented || srv.gameplay.gave_items[ai] != 0u8
+    let had = prevented || (srv.gameplay.gave_items[ai] & GAVE_INITIAL) != 0u8
     let achieved = srv.join_gifts.achieved.lookup(steam_id) ?? Vec.new<str>()
     let emotes = srv.emotes_of(pi)
     let known_emotes = emotes.len()
@@ -222,13 +226,13 @@ priv fn ArkServer.give_initial_items(mut srv: ArkServer, pi: u64, ai: u64, app_i
             srv.give_gift(pi, ai, packages[i].clone())
         }
     }
-    srv.gameplay.gave_items[ai] = 1u8
+    srv.gameplay.gave_items[ai] |= GAVE_INITIAL
     if emotes.len() > known_emotes { srv.send_emotes(pi, emotes) }
     if !forced.is_empty() { srv.keep_forced_cosmetics(pi, forced) }
-    let pawn = srv.peers[pi].char_guid.val
-    if !prevented && (app_id & GENESIS_SEASON_PASS) != 0i32 && srv.join_gifts.season_given.insert(pawn) {
+    if !prevented && (app_id & GENESIS_SEASON_PASS) != 0i32 && (srv.gameplay.gave_items[ai] & GAVE_SEASON_PASS) == 0u8 {
         let pass = srv.join_gifts.season_pass.clone()
         for i in 0..pass.len() { srv.give_gift(pi, ai, pass[i].clone()) }
+        if !pass.is_empty() { srv.gameplay.gave_items[ai] |= GAVE_SEASON_PASS }
     }
 }
 

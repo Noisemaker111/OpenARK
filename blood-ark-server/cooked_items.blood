@@ -292,15 +292,24 @@ pub fn cooked_has_scs_variable(roots: ArkMapRoots, package_path: str, var_name: 
 /// @derived UE4.5 cooked FObjectProperty class reference (UPrimalItem::WeaponTemplate, AShooterCharacter::DefaultWeapon)
 pub fn read_cooked_class_reference(roots: ArkMapRoots, package_path: str, prop: str) -> str needs { std.sys.Fs } {
     let out = ""
-    let _ = walk_class_defaults(roots, package_of_class_path(package_path)) { pkg, props =>
+    let own = false
+    let depth = walk_class_defaults(roots, package_of_class_path(package_path)) { pkg, props =>
         for i in 0..props.props.len() {
             let p = props.props[i]
             if pkg.name_is(p.name, prop) && p.value is .Object { index } {
+                own = index > 0i32 && (index - 1i32).to_u64() < pkg.exports.len() && pkg.class_of(pkg.exports[(index - 1i32).to_u64()]) == "BlueprintGeneratedClass"
                 out = import_package_path(pkg, index)
                 return true
             }
         }
         false
+    }
+    if !own { return out }
+    // The class that sets the value names itself: a wall may be replaced by any wall.
+    out = package_of_class_path(package_path)
+    for _ in 1u64..depth {
+        let .Some(class) = read_cooked_class(roots, out) else { return "" }
+        out = class.parent.clone()
     }
     out
 }

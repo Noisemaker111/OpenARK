@@ -1,0 +1,485 @@
+/// Live `Esc` pause/settings menu (Resume, Mouse Sensitivity, FOV, clean Disconnect),
+/// live `DayTime` sky/sun/atmosphere sync from `blood-ark-server`, and crafting/cooking progress HUD.
+/// @derived UUI_PauseMenu, ADayCycleManager::CurrentTime (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// Interactive pause menu, sensitivity/FOV settings, and crafting/cooking progress state.
+/// @derived UUI_PauseMenu (ShooterGame.pdb)
+pub struct LivePauseMenu {
+    pub open: bool
+    pub mouse_sens: f32
+    pub fov_y: f32
+    pub want_disconnect: bool
+    pub prev_key_mask: u32
+    pub prev_craft_count: u64
+    pub craft_end_t: f32
+    pub tpv_zoom_m: f32
+}
+
+/// Returns a default closed `LivePauseMenu` (`1.0x` mouse sensitivity, `0.78 rad` vertical FOV).
+/// @derived UUI_PauseMenu (ShooterGame.pdb)
+pub fn LivePauseMenu.new() -> LivePauseMenu {
+    LivePauseMenu {
+        open: false,
+        mouse_sens: 1.0f32,
+        fov_y: 0.78f32,
+        want_disconnect: false,
+        prev_key_mask: 0u32,
+        prev_craft_count: 0u64,
+        craft_end_t: 0.0f32,
+        tpv_zoom_m: 0.0f32,
+    }
+}
+
+/// Converts replicated `blood-ark-server` `DayTime` seconds (`0..86400`) to `time_of_day` hours (`0..24`).
+/// @derived ADayCycleManager::CurrentTime (ShooterGameServer.pdb)
+pub fn server_day_secs_to_hours(day_secs: f32) -> f32 {
+    if !std.f32.is_finite(day_secs) || day_secs < 0.0f32 { return 12.0f32 }
+    let h = day_secs / 3600.0f32
+    let wraps = std.f32.floor(h / 24.0f32)
+    h - wraps * 24.0f32
+}
+
+/// Computes live `SkyParams` from `blood-ark-server`'s replicated `DayTime` (falling back to `default_tod` offline),
+/// modulating sun angle, sky colors, and dawn/dusk atmospheric fog density.
+/// @derived ADayCycleManager::UpdateSky (ShooterGame.pdb)
+pub fn live_sky_from_server(
+    map_sky: MapSkySettings,
+    default_tod: f32,
+    live_sess_opt: Option<LiveUdpSession>,
+    sim_t: f32,
+) -> SkyParams {
+    let tod = if live_sess_opt is .Some(ls) {
+        match ls.server_day_time_secs {
+            .Some(ds) => server_day_secs_to_hours(ds)
+            .None => default_tod
+        }
+    } else {
+        default_tod
+    }
+    let sky = SkyParams.from_map_settings(map_sky, tod, sim_t)
+    if live_sess_opt is .Some(ls) {
+        let extra = ls.rpc_events.weather_fog + ls.rpc_events.weather_rain
+        if extra > 0.0f32 {
+            sky.fog_density = std.f32.min(1.0f32, sky.fog_density + extra)
+        }
+    }
+    sky
+}
+
+/// Builds a third-person orbital camera `tpv_zoom_m` behind the survivor, clamped above terrain.
+/// @derived AShooterCharacter::CalcCamera (ShooterGame.pdb)
+pub fn tpv_survivor_camera(
+    s: SurvivorController,
+    terrain: DecodedIslandTerrain,
+    tpv_zoom_m: f32,
+    width: u32,
+    height: u32,
+    fov_y: f32,
+) -> Camera {
+    let cp = std.f32.cos(s.pitch_rad); let sp = std.f32.sin(s.pitch_rad)
+    let sy = std.f32.sin(s.yaw_rad); let cy = std.f32.cos(s.yaw_rad)
+    let look_x = s.x; let look_y = s.y + s.eye_height; let look_z = s.z
+    let cam_x = look_x - sy * cp * tpv_zoom_m
+    let cam_z = look_z - cy * cp * tpv_zoom_m
+    let cam_y = std.f32.max(look_y - sp * tpv_zoom_m + 0.65f32, terrain.sample_y_m(cam_x, cam_z) + 0.45f32)
+    Camera.look_at(math.Vec3.new(cam_x, cam_y, cam_z), math.Vec3.new(look_x, look_y, look_z), width, height, fov_y, 1650.0f32)
+}
+
+/// Maps TheIsland GPS `(lat, lon)` in `0..100` to its classic region/biome name.
+/// @derived TheIsland Region Volumes (TheIsland.umap)
+pub fn theisland_region_name(lat: f32, lon: f32) -> str {
+    if lat < 30.0f32 && lon < 45.0f32 { return "Whitesky Peak (Snow)" }
+    if lat < 32.0f32 && lon >= 45.0f32 { return "North Jungle / Carno Island" }
+    if lat >= 68.0f32 && lon < 40.0f32 { return "Cragg's Island (South-West)" }
+    if lat >= 68.0f32 && lon >= 65.0f32 { return "Herbivore Island / South-East" }
+    if lat >= 68.0f32 { return "South Zone Beach" }
+    if lon < 32.0f32 { return "West Coast" }
+    if lon >= 68.0f32 { return "East Swamp / Coast" }
+    "Central Jungle / Redwoods"
+}
+
+/// Steps `Esc` pause menu, `K` third-person toggle, `X` structure demolish, `H` extended HUD,
+/// `Z` prone toggle, and live crafting/cooking progress banner on `umg_hud`.
+/// @derived UUI_PauseMenu, UPrimalInventoryComponent::CraftItem (ShooterGame.pdb)
+pub fn handle_pause_and_craft_progress(
+    pst: WindowPollState,
+    chat_open: bool,
+    sim_t: f32,
+    dt: f32,
+    default_tod: f32,
+    eye: math.Vec3,
+    active_remote_struct_guid: u32,
+    build_active: bool,
+    mut surv: SurvivorController,
+    mut pause: LivePauseMenu,
+    mut inv_ui_on: bool,
+    mut live_sess_opt: Option<LiveUdpSession>,
+    mut umg_hud: UmgHudUi,
+    mut inv_ui_dirty: bool,
+) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host, ArkAudioHost } {
+    if !chat_open {
+        let tbuf = Vec.filled(32u64, 0u8)
+        let n = ArkWin32Host.poll_text(mut tbuf.items.slice_mut(0u64, 32u64))
+        let saw_esc = false; let saw_k = false; let saw_x = false; let saw_h = false; let saw_z = false; let saw_f3 = false
+        for i in 0..n {
+            let b = tbuf[i.to_u64()]
+            if b == 27u8 { saw_esc = true }
+            if b == 75u8 { saw_k = true }
+            if b == 88u8 { saw_x = true }
+            if b == 72u8 { saw_h = true }
+            if b == 90u8 { saw_z = true }
+            if b == 3u8 { saw_f3 = true }
+        }
+        if saw_f3 {
+            umg_hud.hud_state.diag_open = !umg_hud.hud_state.diag_open
+            inv_ui_dirty = true
+            write_line("diag_hud: open=${umg_hud.hud_state.diag_open}")
+        }
+        if saw_h && !inv_ui_on && !pause.open {
+            umg_hud.hud_state.ext_hud_open = !umg_hud.hud_state.ext_hud_open
+            inv_ui_dirty = true
+            write_line("ext_hud: open=${umg_hud.hud_state.ext_hud_open}")
+        }
+        if saw_z && !inv_ui_on && !pause.open && !surv.swimming {
+            surv.stance = if surv.stance == 2u8 { 0u8 } else { 2u8 }
+            write_line("stance_prone: stance=${surv.stance}")
+        }
+        if saw_esc {
+            if inv_ui_on {
+                inv_ui_on = false
+                let _ = ArkWin32Host.set_cursor_mode(0i32)
+            } else {
+                pause.open = !pause.open
+                let _ = ArkWin32Host.set_cursor_mode(if pause.open { 1i32 } else { 0i32 })
+                write_line("pause_menu: open=${pause.open} sens=${pause.mouse_sens} fov=${pause.fov_y}")
+            }
+            inv_ui_dirty = true
+        }
+        if saw_k && !inv_ui_on && !pause.open {
+            pause.tpv_zoom_m = if pause.tpv_zoom_m > 0.25f32 { 0.0f32 } else { 4.2f32 }
+            write_line("tpv_camera: zoom_m=${pause.tpv_zoom_m}")
+        }
+        if saw_x && !inv_ui_on && !pause.open && umg_hud.hud_state.target.active && umg_hud.hud_state.target.struct_guid != 0u32 {
+            let sguid = umg_hud.hud_state.target.struct_guid
+            match std.mem.replace(mut live_sess_opt, .None) {
+                .Some(sess) => {
+                    let sent = sess.send_demolish_structure_rpc(sguid)
+                    write_line("structure_demolish: struct_guid=$sguid rpc_sent=$sent")
+                    close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                }
+                .None => {}
+            }
+        }
+        // AShooterCharacter::UpdateOrbitCamera orbit spring-arm zoom range (0..8.5m)
+        if !inv_ui_on && !pause.open && !build_active && pst.wheel_delta != 0i32 {
+            pause.tpv_zoom_m = std.f32.clamp(pause.tpv_zoom_m - pst.wheel_delta.to_f32() * 0.65f32, 0.0f32, 8.5f32)
+        }
+    }
+    let newly = pst.key_mask & (pause.prev_key_mask ^ 0xFFFF_FFFFu32)
+    pause.prev_key_mask = pst.key_mask
+    if pause.open {
+        if (newly & WIN_KEY_HOTBAR_1) != 0u32 {
+            pause.open = false
+            let _ = ArkWin32Host.set_cursor_mode(0i32)
+            inv_ui_dirty = true
+        } else if (newly & WIN_KEY_HOTBAR_2) != 0u32 {
+            pause.mouse_sens = std.f32.max(0.25f32, pause.mouse_sens - 0.15f32)
+            inv_ui_dirty = true
+        } else if (newly & WIN_KEY_HOTBAR_3) != 0u32 {
+            pause.mouse_sens = std.f32.min(2.50f32, pause.mouse_sens + 0.15f32)
+            inv_ui_dirty = true
+        } else if (newly & WIN_KEY_HOTBAR_4) != 0u32 {
+            pause.fov_y = std.f32.max(0.60f32, pause.fov_y - 0.05f32)
+            inv_ui_dirty = true
+        } else if (newly & WIN_KEY_HOTBAR_5) != 0u32 {
+            pause.fov_y = std.f32.min(1.15f32, pause.fov_y + 0.05f32)
+            inv_ui_dirty = true
+        } else if (newly & WIN_KEY_HOTBAR_6) != 0u32 {
+            pause.want_disconnect = true
+            write_line("pause_menu: disconnect requested")
+        }
+    }
+
+    // Track live crafting progress (2.5s per craft RPC) & open Campfire/Forge cooking/smelting state
+    let banner = ""
+    if live_sess_opt is .Some(ls) {
+        if ls.rpc_events.craft_rpcs_sent > pause.prev_craft_count {
+            pause.prev_craft_count = ls.rpc_events.craft_rpcs_sent
+            pause.craft_end_t = sim_t + 2.5f32
+        }
+        if sim_t < pause.craft_end_t {
+            let pct = std.f32.round((1.0f32 - (pause.craft_end_t - sim_t) / 2.5f32) * 100.0f32).to_i32()
+            banner = "CRAFTING ITEM... ${pct}%"
+        } else if inv_ui_on && active_remote_struct_guid != 0u32 {
+            if ls.structures.lookup(active_remote_struct_guid) is .Some(st) {
+                if st.is_activated { banner = "[FIRE LIT — COOKING / SMELTING ACTIVE]" }
+            }
+        }
+    }
+    let ext_txt = ""
+    if umg_hud.hud_state.ext_hud_open {
+        let tod = default_tod
+        let px = surv.x * 100.0f32; let py = surv.z * 100.0f32
+        let tribe = "Solo Survivor"
+        if live_sess_opt is .Some(ls) {
+            if ls.server_day_time_secs is .Some(ds) { tod = server_day_secs_to_hours(ds) }
+            if ls.player_status.has_spawn_pos {
+                px = ls.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32
+                py = ls.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32
+            }
+            if !ls.player_name.is_empty() { tribe = "Tribe of ${ls.player_name}" }
+        }
+        let hr = std.f32.floor(tod).to_i32()
+        let mn = std.f32.floor((tod - hr.to_f32()) * 60.0f32).to_i32()
+        let (lat, lon) = ue_xy_to_theisland_lat_lon(px, py)
+        let reg = theisland_region_name(lat, lon)
+        let temp_c = std.f32.round(18.0f32 + std.f32.sin((tod - 6.0f32) * (std.f32.PI / 12.0f32)) * 10.0f32 - (if lat < 30.0f32 { 16.0f32 } else { 0.0f32 })).to_i32()
+        let armor_lbl = if live_sess_opt is .Some(ls) {
+            armor_tier_display_name(equipped_armor_tier_from_inventory(ls.rpc_events.inventory_items.view_of()))
+        } else { "Unarmored" }
+        ext_txt = "Day 1  ${hr}:${if mn < 10i32 { "0" } else { "" }}${mn}  |  $reg (${std.f32.round(lat).to_i32()}, ${std.f32.round(lon).to_i32()})  |  ${temp_c} C  |  $tribe  |  Armor: $armor_lbl"
+    }
+    let diag_txt = ""
+    if umg_hud.hud_state.diag_open {
+        let fps = if dt > 0.0001f32 { std.f32.round(1.0f32 / dt).to_i32() } else { 0i32 }
+        let ram_mb = (ArkAudioHost.peak_rss_bytes() / (1024u64 * 1024u64)).to_i32()
+        let (actors_n, structs_n, ping_ms) = if live_sess_opt is .Some(ls) {
+            let p_ms = if ls.rpc_events.last_ack_timestamp > 0.0f32 && sim_t >= ls.rpc_events.last_ack_timestamp {
+                std.f32.round((sim_t - ls.rpc_events.last_ack_timestamp) * 1000.0f32).to_i32()
+            } else { 1i32 }
+            (ls.actors.len().to_i32(), ls.structures.len().to_i32(), p_ms)
+        } else {
+            (0i32, 0i32, 0i32)
+        }
+        diag_txt = "FPS: $fps  |  Ping: ${ping_ms} ms  |  Actors: $actors_n  |  Structs: $structs_n  |  RAM: ${ram_mb} MB"
+    }
+    if umg_hud.hud_state.pause_open != pause.open
+        || umg_hud.hud_state.pause_sens != pause.mouse_sens
+        || umg_hud.hud_state.pause_fov != pause.fov_y
+        || umg_hud.hud_state.craft_banner != banner
+        || umg_hud.hud_state.ext_hud_text != ext_txt
+        || umg_hud.hud_state.diag_text != diag_txt
+    {
+        umg_hud.hud_state.pause_open = pause.open
+        umg_hud.hud_state.pause_sens = pause.mouse_sens
+        umg_hud.hud_state.pause_fov = pause.fov_y
+        umg_hud.hud_state.craft_banner = move banner
+        umg_hud.hud_state.ext_hud_text = move ext_txt
+        umg_hud.hud_state.diag_text = move diag_txt
+        inv_ui_dirty = true
+    }
+}
+
+/// Appends the centered `Esc` pause/settings menu and bottom-center crafting/cooking progress banner
+/// onto `PlayerHUDNew_C` (emits zero nodes when idle).
+/// @derived UUI_PauseMenu::DrawWidget (ShooterGame.pdb)
+pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st: HudUiState) {
+    if st.ext_hud_open && !st.ext_hud_text.is_empty() {
+        let nid = doc.nodes.len()
+        let sl = UmgSlotData.default_canvas()
+        sl.anchor_min_x = 0.0f32; sl.anchor_min_y = 0.0f32
+        sl.anchor_max_x = 0.0f32; sl.anchor_max_y = 0.0f32
+        sl.off_left = 24.0f32; sl.off_top = 18.0f32
+        sl.off_right = 760.0f32; sl.off_bottom = 26.0f32
+        sl.z_order = 23i32
+        let fnt = UmgFontInfo.default_ark(); fnt.size = 15i32
+        doc.nodes.push(UmgWidgetNode {
+            id: nid, export_idx: 0u64, name: "HudExtInfo", scope_path: "hud/ext_info",
+            class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+            visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+            render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+            brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+            brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+            color_and_opacity: UmgColor.white(), has_color_and_opacity: true,
+            child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+            is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+            is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(),
+            text: st.ext_hud_text.clone(), hint_text: "", font: move fnt,
+            justify: .Left, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.9f32),
+            has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+            width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+            max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+            active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+            grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+            scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+            data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+            data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+            data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+            use_foreground_color: false, clip_children: false,
+            display_string: "", display_string_color: UmgColor.white(),
+            display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+            display_string_with_item: false, explicit_slot_index: -1i32,
+            item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+            item_equipped: false, item_durability: -1.0f32,
+        })
+        doc.nodes[root_id].children.push(nid)
+    }
+    if st.diag_open && !st.diag_text.is_empty() {
+        let nid = doc.nodes.len()
+        let sl = UmgSlotData.default_canvas()
+        sl.anchor_min_x = 1.0f32; sl.anchor_min_y = 0.0f32
+        sl.anchor_max_x = 1.0f32; sl.anchor_max_y = 0.0f32
+        sl.off_left = -560.0f32; sl.off_top = 18.0f32
+        sl.off_right = 536.0f32; sl.off_bottom = 26.0f32
+        sl.z_order = 23i32
+        let fnt = UmgFontInfo.default_ark(); fnt.size = 15i32
+        doc.nodes.push(UmgWidgetNode {
+            id: nid, export_idx: 0u64, name: "HudDiagInfo", scope_path: "hud/diag_info",
+            class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+            visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+            render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+            brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+            brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+            color_and_opacity: UmgColor.white(), has_color_and_opacity: true,
+            child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+            is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+            is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(),
+            text: st.diag_text.clone(), hint_text: "", font: move fnt,
+            justify: .Right, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.9f32),
+            has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+            width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+            max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+            active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+            grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+            scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+            data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+            data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+            data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+            use_foreground_color: false, clip_children: false,
+            display_string: "", display_string_color: UmgColor.white(),
+            display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+            display_string_with_item: false, explicit_slot_index: -1i32,
+            item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+            item_equipped: false, item_durability: -1.0f32,
+        })
+        doc.nodes[root_id].children.push(nid)
+    }
+    if !st.craft_banner.is_empty() {
+        let nid = doc.nodes.len()
+        let sl = UmgSlotData.default_canvas()
+        sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 1.0f32
+        sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 1.0f32
+        sl.off_left = -200.0f32; sl.off_top = -125.0f32
+        sl.off_right = 400.0f32; sl.off_bottom = 26.0f32
+        sl.z_order = 23i32
+        let fnt = UmgFontInfo.default_ark(); fnt.size = 16i32
+        doc.nodes.push(UmgWidgetNode {
+            id: nid, export_idx: 0u64, name: "HudCraftBanner", scope_path: "hud/craft_banner",
+            class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+            visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+            render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+            brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+            brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+            color_and_opacity: UmgColor.white(), has_color_and_opacity: true,
+            child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+            is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+            is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(),
+            text: st.craft_banner.clone(), hint_text: "", font: move fnt,
+            justify: .Center, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.9f32),
+            has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+            width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+            max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+            active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+            grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+            scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+            data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+            data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+            data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+            use_foreground_color: false, clip_children: false,
+            display_string: "", display_string_color: UmgColor.white(),
+            display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+            display_string_with_item: false, explicit_slot_index: -1i32,
+            item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+            item_equipped: false, item_durability: -1.0f32,
+        })
+        doc.nodes[root_id].children.push(nid)
+    }
+    if !st.pause_open { return }
+    let sens_pct = std.f32.round(st.pause_sens * 100.0f32).to_i32()
+    let fov_deg = std.f32.round(st.pause_fov * (180.0f32 / std.f32.PI)).to_i32()
+    let rows: [str; 5] = [
+        "=== OPENARK PAUSED ===",
+        "[1 / Esc]  Resume Game",
+        "[2 / 3]    Mouse Sensitivity: ${sens_pct}%",
+        "[4 / 5]    Vertical FOV: ${fov_deg} deg",
+        "[6]        Disconnect & Exit",
+    ]
+    for ri in 0u64..5u64 {
+        let nid = doc.nodes.len()
+        let sl = UmgSlotData.default_canvas()
+        sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.5f32
+        sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.5f32
+        sl.off_left = -210.0f32; sl.off_top = -85.0f32 + ri.to_f32() * 34.0f32
+        sl.off_right = 420.0f32; sl.off_bottom = 30.0f32
+        sl.z_order = 28i32
+        let col = if ri == 0u64 { UmgColor.rgba(0.50f32, 0.92f32, 1.0f32, 1.0f32) }
+            else if ri == 4u64 { UmgColor.rgba(1.0f32, 0.45f32, 0.40f32, 1.0f32) }
+            else { UmgColor.rgba(0.96f32, 0.98f32, 1.0f32, 1.0f32) }
+        let fnt = UmgFontInfo.default_ark(); fnt.size = if ri == 0u64 { 20i32 } else { 17i32 }
+        doc.nodes.push(UmgWidgetNode {
+            id: nid, export_idx: 0u64, name: "HudPauseRow_$ri", scope_path: "hud/pause_row_$ri",
+            class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+            visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+            render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+            brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+            brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+            color_and_opacity: col, has_color_and_opacity: true,
+            child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+            is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+            is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(),
+            text: rows[ri].clone(), hint_text: "", font: move fnt,
+            justify: .Center, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.95f32),
+            has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+            width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+            max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+            active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+            grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+            scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+            data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+            data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+            data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+            use_foreground_color: false, clip_children: false,
+            display_string: "", display_string_color: UmgColor.white(),
+            display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+            display_string_with_item: false, explicit_slot_index: -1i32,
+            item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+            item_equipped: false, item_durability: -1.0f32,
+        })
+        doc.nodes[root_id].children.push(nid)
+    }
+}
+
+/// Filters & scales `WindowPollState` mouse deltas by `pause.mouse_sens`, suppressing world movement
+/// while Inventory UI, chat input, or the `Esc` pause menu is open.
+/// @derived AShooterPlayerController::PlayerTick (ShooterGame.pdb)
+pub fn filter_world_cam_input(pst: WindowPollState, inv_ui_on: bool, chat_open: bool, pause: LivePauseMenu) -> WindowPollState {
+    if inv_ui_on || chat_open || pause.open {
+        return WindowPollState {
+            running: pst.running, width: pst.width, height: pst.height,
+            key_mask: 0u32, mouse_dx: 0i32, mouse_dy: 0i32,
+        }
+    }
+    WindowPollState {
+        running: pst.running, width: pst.width, height: pst.height,
+        key_mask: pst.key_mask,
+        mouse_dx: std.f32.round(pst.mouse_dx.to_f32() * pause.mouse_sens).to_i32(),
+        mouse_dy: std.f32.round(pst.mouse_dy.to_f32() * pause.mouse_sens).to_i32(),
+        mouse_x: pst.mouse_x, mouse_y: pst.mouse_y, lmb_clicks: pst.lmb_clicks, wheel_delta: pst.wheel_delta,
+    }
+}
+
+test "server_day_secs_to_hours wraps 24h day cycle and LivePauseMenu initializes defaults" {
+    assert std.f32.abs(server_day_secs_to_hours(43200.0f32) - 12.0f32) < 0.01f32
+    assert std.f32.abs(server_day_secs_to_hours(90000.0f32) - 1.0f32) < 0.01f32
+    let p = LivePauseMenu.new()
+    assert !p.open && !p.want_disconnect && std.f32.abs(p.mouse_sens - 1.0f32) < 0.001f32
+}

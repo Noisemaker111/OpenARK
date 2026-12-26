@@ -523,6 +523,8 @@ pub struct PlacedStructure {
     pub processor: ContainerProcessState
     pub turret: TurretState
     pub crop: CropState
+    /// Ids of the pieces it was joined to since the world was loaded.
+    pub new_links: Vec<u32>
     /// World seconds a tribe member was last near (`LastInAllyRangeTime`); 0 until first seen.
     pub last_ally_secs: f64
     /// Four-digit access code; 0 when none is set.
@@ -591,12 +593,15 @@ pub struct StructureWorld {
     pub net_ranges: Vec<f32>
     /// Radius of the `StasisComponent` sphere per structure kind.
     pub stasis_radii: Vec<f32>
+    /// Cooked `bIsCoreStructure` per structure kind.
+    pub core: Vec<bool>
     /// Classes past the built-in table.
     pub loaded: Vec<LoadedStructure>
     /// `PlacementHitLocOffset` height of each kind.
     pub rises: Vec<f32>
     /// The piece the last placement took the place of.
     pub replacing: Option<u64>
+    pub fresh: FreshPieces
 }
 
 pub fn StructureWorld.new() -> StructureWorld {
@@ -618,9 +623,11 @@ pub fn StructureWorld.new() -> StructureWorld {
         linked_ids: Map.new<u32, Vec<u32>>(),
         net_ranges: Vec.new<f32>(),
         stasis_radii: Vec.new<f32>(),
+        core: Vec.new<bool>(),
         loaded: Vec.new<LoadedStructure>(),
         rises: Vec.new<f32>(),
         replacing: .None,
+        fresh: FreshPieces.none(),
     }
 }
 
@@ -1338,6 +1345,7 @@ pub fn StructureWorld.commit_placement(
         processor: ContainerProcessState.empty(),
         turret: TurretState.new(),
         crop: CropState.bare(),
+        new_links: Vec.new<u32>(),
     })
     sw.rep_revision += 1u64
 

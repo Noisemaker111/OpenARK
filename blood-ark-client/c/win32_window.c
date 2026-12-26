@@ -30,6 +30,10 @@ static int32_t vk_to_bit(WPARAM vk) {
     if (vk == 'E') return 1 << 20;
     if (vk == 'F') return 1 << 23;
     if (vk == VK_RETURN) return 1 << 24;
+    if (vk == 'T') return 1 << 25;
+    if (vk == 'O') return 1 << 26;
+    if (vk == 'J') return 1 << 27; if (vk == 'U') return 1 << 28;
+    if (vk == 0xBA) return 1 << 29; if (vk == 0xBD) return 1 << 30; if (vk == 'M') return (int32_t)(1u << 31);
     return 0;
 }
 
@@ -47,7 +51,7 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 }
                 return 0;
             }
-            if (wp == VK_ESCAPE) { clear_all_inputs(); g_win.running = 0; PostMessageA(hwnd, WM_CLOSE, 0, 0); return 0; }
+            if (wp == VK_ESCAPE || wp == 'K' || wp == 'X' || wp == 'H' || wp == 'Z' || wp == VK_F3) { uint8_t ch = (wp == VK_ESCAPE) ? 27u : (wp == VK_F3 ? 3u : (uint8_t)wp); if (g_win.text_len < 128) g_win.text_buf[g_win.text_len++] = ch; return 0; }
             { int32_t b = vk_to_bit(wp); g_win.key_mask |= b; g_win.key_latched |= b; } return 0;
         case WM_CHAR:
             if (g_win.chat_mode && wp >= 32u && wp < 127u && g_win.text_len < 128) {
