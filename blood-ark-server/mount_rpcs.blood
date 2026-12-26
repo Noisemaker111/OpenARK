@@ -158,13 +158,12 @@ fn ArkServer.ride_picked(mut srv: ArkServer, ai: u64, di: u64, use_idx: i32) -> 
     srv.mount_dino(ai, di)
 }
 
-/// The rider's own client possesses its mount: it predicts the movement, so it owns the pawn.
+/// The rider's own client possesses its mount: it predicts the movement. ARK gives a possessed pawn no `Owner`.
 /// Returns false for everyone else, who keeps watching a simulated dino.
-/// @derived ShooterGameServer.pdb APlayerController::Possess, APawn::PossessedBy (Owner, Controller, PlayerState, RemoteRole = ROLE_AutonomousProxy)
+/// @derived ShooterGameServer.pdb APlayerController::Possess, APawn::PossessedBy (0x0261bec0) (Controller, PlayerState, RemoteRole = ROLE_AutonomousProxy)
 fn ArkServer.own_mount(srv: ArkServer, pi: u64, di: u64, mut vals: Vec<RepPropValue>) -> bool {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
     if ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] != di.to_i32() { return false }
-    let _ = srv.layout_dino.set_by_name(mut vals, "Owner", .Object { v: srv.peers[pi].pc_guid })
     let _ = srv.layout_dino.set_by_name(mut vals, "Controller", .Object { v: srv.peers[pi].pc_guid })
     let _ = srv.layout_dino.set_by_name(mut vals, "PlayerState", .Object { v: srv.peers[pi].ps_guid })
     let _ = srv.layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 2u8 })
