@@ -37,6 +37,7 @@ fn ArkServer.look_of(srv: ArkServer, player_id: u32) -> Vec<f32> {
 /// The colours and bone sliders on the pawn of actor `actor_idx`.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ApplyCharacterSnapshot BodyColors, RawBoneModifiers (replicated InitialOnly)
 fn ArkServer.set_look_props(srv: ArkServer, mut vals: Vec<RepPropValue>, actor_idx: u64) {
+    srv.seed_pawn_body_color_cdo(mut vals)
     let look = Vec.new<f32>()
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx == .Some(actor_idx) {
