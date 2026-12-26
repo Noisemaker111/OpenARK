@@ -184,6 +184,31 @@ async function approach(what: string, near: number, pid: number): Promise<void> 
   throw new Error(`never got within ${near} cm of ${what}, ${was} cm at the last look`);
 }
 
+/**
+ * Fires once at a creature (`shoot:<what>`) while it stands still. The server has it a moment further on than the player sees,
+ * so a shot at one that walks goes where it was.
+ */
+async function shoot(what: string, pid: number): Promise<void> {
+  const look = async (...first: string[]): Promise<[number, number, number]> => {
+    let said = "";
+    if (await drive(["act", ...first, `look-at:${what}`], pid, (l) => { said += l; })) throw new Error(`no ${what} is in sight`);
+    const m = / (\d+) cm away \(yaw (-?[\d.]+), pitch (-?[\d.]+)\)/.exec(said);
+    if (!m) throw new Error(`where ${what} is was not said: ${said}`);
+    return [Number(m[1]), Number(m[2]), Number(m[3])];
+  };
+  let was = await look();
+  for (let n = 0, still = 0; n < 200; n++) {
+    const is = await look("sleep:250");
+    const turned = Math.abs(((is[1] - was[1] + 540) % 360) - 180) * Math.PI / 180;
+    still = Math.hypot(is[0] - was[0], is[0] * turned) < 4 ? still + 1 : 0;
+    was = is;
+    if (still < 2) continue;
+    await drive(["act", "sleep:60", ...CLICK], pid);
+    return console.log(`shot at ${what}, ${is[0]} cm away and standing still`);
+  }
+  throw new Error(`${what} never stood still`);
+}
+
 /** Uses a thing (`use:<what>,<step>`): looks at it and presses the key; when something is in the way, a step to the side and again. */
 async function use(what: string, step: string, pid: number): Promise<void> {
   for (let n = 0; n < 8; n++) {
@@ -265,6 +290,10 @@ async function play(given: string[]): Promise<void> {
     if (step.startsWith("approach:")) {
       const [what, near] = step.slice(9).split(",");
       await approach(what!, Number(near), pid);
+      continue;
+    }
+    if (step.startsWith("shoot:")) {
+      await shoot(step.slice(6), pid);
       continue;
     }
     if (step.startsWith("look:")) looking = step.slice(5);
