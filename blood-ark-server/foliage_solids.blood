@@ -59,12 +59,14 @@ pub struct PlacedSolids {
     /// The solids in the order the boxes list them.
     order: Vec<u32>
     pub nodes: Vec<BvhNode>
+    /// How often one has come or gone since the map was loaded.
+    pub changed: u32
 }
 
 /// A world without trees and rocks.
 /// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies
 pub fn PlacedSolids.none() -> PlacedSolids {
-    PlacedSolids { meshes: Vec.new<BvhBranch>(), solids: Vec.new<PlacedSolid>(), sources: Vec.new<(u32, str)>(), order: Vec.new<u32>(), nodes: Vec.new<BvhNode>() }
+    PlacedSolids { meshes: Vec.new<BvhBranch>(), solids: Vec.new<PlacedSolid>(), sources: Vec.new<(u32, str)>(), order: Vec.new<u32>(), nodes: Vec.new<BvhNode>(), changed: 0u32 }
 }
 
 /// Whether a mesh can stand at `xf`.
@@ -148,11 +150,11 @@ pub fn PlacedSolids.build(move meshes: Vec<BvhBranch>, move solids: Vec<PlacedSo
         // The box as a triangle from corner to corner, which is all the builder looks at.
         boxes.push(WorldTri { v0: whole.min, v1: whole.max, v2: whole.min, face_normal: Vec3.unit_z(), face_index: i.to_u32(), material_index: 0u16 })
     }
-    if boxes.is_empty() { return PlacedSolids { meshes: move meshes, solids: move solids, sources: move sources, order: Vec.new<u32>(), nodes: Vec.new<BvhNode>() } }
+    if boxes.is_empty() { return PlacedSolids { meshes: move meshes, solids: move solids, sources: move sources, order: Vec.new<u32>(), nodes: Vec.new<BvhNode>(), changed: 0u32 } }
     let sorted = build_branch(move boxes, 2u64)
     let order = Vec.with_capacity<u32>(sorted.tris.len())
     for i in 0..sorted.tris.len() { order.push(sorted.tris[i].face_index) }
-    PlacedSolids { meshes: move meshes, solids: move solids, sources: move sources, order: move order, nodes: move sorted.nodes }
+    PlacedSolids { meshes: move meshes, solids: move solids, sources: move sources, order: move order, nodes: move sorted.nodes, changed: 0u32 }
 }
 
 /// What moves through the world: a ray, or an upright capsule.
@@ -302,5 +304,8 @@ fn PhysHit.placed_solid(h: PhysHit) -> Option<u32> {
 /// Makes one foliage node block or stop blocking, as it empties or grows back.
 /// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50), ShowHarvestingElement (0x007484f0), UHierarchicalInstancedStaticMeshComponent::RemoveInstance (0x02565ea0)
 pub fn ArkServer.set_node_solid(mut srv: ArkServer, node: u64, solid: bool) {
-    if srv.foliage.nodes[node].solid.number is .Some(n) { srv.collision.static_bvh.placed.solids[n.to_u64()].hidden = !solid }
+    if srv.foliage.nodes[node].solid.number is .Some(n) {
+        srv.collision.static_bvh.placed.solids[n.to_u64()].hidden = !solid
+        srv.collision.static_bvh.placed.changed = srv.collision.static_bvh.placed.changed.wrapping_add(1u32)
+    }
 }

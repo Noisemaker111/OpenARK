@@ -894,7 +894,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     // Every spawn path (summon, save load, egg, boss arena) gets its cooked rules here, once.
     for i in 0..n {
-        if !srv.gameplay.tame[i].cooked && srv.actors.kind[i] != KIND_PLAYER {
+        if (srv.gameplay.facts_read[i] & READ_TAME) == 0u8 && srv.actors.kind[i] != KIND_PLAYER {
             let species = srv.gameplay.species_id[i].to_u64()
             if species < srv.dino_rules.len() {
                 if srv.dino_rules[species] is .Some(r) { r.apply(mut srv.gameplay, i) }
@@ -916,7 +916,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_bp_events()
     srv.tick_forced_player_falls(dt)
     for i in 0..n {
-        if !srv.gameplay.ai[i].cooked && srv.actors.kind[i] != KIND_PLAYER {
+        if (srv.gameplay.facts_read[i] & READ_AI) == 0u8 && srv.actors.kind[i] != KIND_PLAYER {
             let species = srv.gameplay.species_id[i].to_u64()
             if species < srv.dino_ai.len() {
                 if srv.dino_ai[species] is .Some(a) {
@@ -1109,6 +1109,7 @@ pub fn ArkServer.stage_beach_dodos(mut srv: ArkServer, spawn_x: f32, spawn_y: f3
             // The staged row takes the Dodo's cooked behaviour and taming rules on the next tick.
             srv.gameplay.ai[di] = DinoAi.unread()
             srv.gameplay.tame[di] = TameParams.native()
+            srv.gameplay.facts_read[di] = 0u8
             srv.gameplay.base_level[di] = 1i32
             srv.gameplay.torpor[di] = 0.0f32
             srv.gameplay.max_torpor[di] = dodo_st.max_torpor

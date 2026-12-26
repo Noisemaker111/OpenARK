@@ -2641,7 +2641,9 @@ pub fn CollisionWorld.ground_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: f3
     // Check walkable static BVH surfaces (foundations, bridges, rocks) below probe_z + step-up
     let ray_start = Vec3 { x, y, z: probe_z + 60.0f32 }
     let ray_delta = Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }
-    if w.static_bvh.raycast(ray_start, ray_delta, 1.0f32) is .Some(hit) {
+    // Nothing under the landscape can be the floor, so the ray ends 2 cm below it.
+    let reach = if found { f32_min((ray_start.z - ground + 2.0f32) / 2000.0f32, 1.0f32) } else { 1.0f32 }
+    if w.static_bvh.raycast(ray_start, ray_delta, reach) is .Some(hit) {
         if hit.normal.z >= 0.707f32 {
             let hz = hit.impact_point.z
             if !found || hz > ground {
