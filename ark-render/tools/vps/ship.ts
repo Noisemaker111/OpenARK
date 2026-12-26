@@ -1,11 +1,10 @@
-// One-command ship (`vps.ts ship`): durable atomic `ark release` (thin push, parallel VPS build + ark-payload, 180B challenge-sign, systemd-run stage/canary/cluster/cutover, inotify watch) with legacy fallback and 1-command rollback.
+// One-command ship (`vps.ts ship`): durable atomic `ark release` (thin push, parallel VPS build + ark-payload, 180B challenge-sign, systemd-run canary/cluster/cutover, inotify watch) with legacy fallback and 1-command rollback.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
-import { stageTestmapName } from "../lib/env.ts";
 import { checkPanelDistFreshness } from "../lib/panel-dist.ts";
 import { checkModInfra, lockedOutBy, MANIFEST_FILE, parseManifest } from "../../../tools/mod-infra.ts";
 import { repoRelativePath, toPosixPath } from "../lib/repo-paths.ts";
@@ -64,7 +63,6 @@ export interface VpsPreflightSnapshot {
     size?: number;
   } | null;
   supportsRelease: boolean;
-  supportsStaging: boolean;
   supportsThinPush: boolean;
   advertisePushOptions: boolean;
   /** Mod ids the cluster lists (panel.json). */
@@ -120,7 +118,6 @@ console.log(JSON.stringify({
   payloadLatest: readJson("/srv/ark/client/payload-latest.json"),
   liveMods: readJson("/srv/ark/panel.json")?.mods ?? [],
   supportsRelease: /\\bark release prepare\\b/.test(relText) || /\\bark release\\b/.test(helpText),
-  supportsStaging: /\\bark staging\\b/.test(helpText),
   supportsThinPush: hookText.includes("release=1") || hookText.includes("refs/releases/*"),
   advertisePushOptions: pushOpt.status === 0 && pushOpt.stdout.trim() === "true",
 }));
@@ -147,7 +144,6 @@ export function parsePreflightSnapshot(raw: string): VpsPreflightSnapshot | null
           ? (o.payloadLatest as VpsPreflightSnapshot["payloadLatest"])
           : null,
       supportsRelease: Boolean(o.supportsRelease),
-      supportsStaging: Boolean(o.supportsStaging),
       supportsThinPush: Boolean(o.supportsThinPush),
       advertisePushOptions: Boolean(o.advertisePushOptions),
       liveMods: Array.isArray(o.liveMods) ? o.liveMods.map(String) : [],
@@ -370,12 +366,6 @@ export async function cmdShip(args: string[]) {
   const forceLegacy = has("--legacy");
   const foreground = has("--foreground");
   const maps = opt("--maps");
-  const stageMap = opt("--stage-map") ?? "TheIsland";
-  const clientMode = opt("--client-mode") ?? "swarm";
-  if (clientMode !== "swarm" && clientMode !== "none") {
-    console.error("[ship] --client-mode is swarm or none: shipping never starts ARK");
-    process.exit(1);
-  }
   const note = opt("--note");
 
   const t0 = performance.now();
@@ -481,8 +471,6 @@ export async function cmdShip(args: string[]) {
       subject,
       dryRun,
       offline,
-      stageMap,
-      clientMode,
       foreground,
       note,
       preflight,
@@ -511,7 +499,6 @@ export async function cmdShip(args: string[]) {
     dryRun,
     offline,
     maps,
-    stageMap,
     note,
     payload,
     plan,
@@ -538,8 +525,6 @@ async function runAtomicReleaseShip(ctx: {
   subject: string;
   dryRun: boolean;
   offline: boolean;
-  stageMap: string;
-  clientMode: string;
   foreground: boolean;
   note?: string;
   preflight: VpsPreflightSnapshot | null;
@@ -556,8 +541,6 @@ async function runAtomicReleaseShip(ctx: {
     subject,
     dryRun,
     offline,
-    stageMap,
-    clientMode,
     foreground,
     note,
     preflight,
@@ -582,7 +565,6 @@ async function runAtomicReleaseShip(ctx: {
     const parallelSteps = [
       `ark release prepare --sha ${shortSha} --build --json`,
       plan.buildClient && `bun tools/vps.ts build ${[...SHIP_DLL_BUILD_ARGS, "--no-download"].join(" ")}`,
-      clientMode === "swarm" && (!preflight || preflight.supportsStaging) && `ark staging up --map ${stageMap}`,
     ].filter(Boolean);
     console.log(`[ship] would run in parallel: ${parallelSteps.join(" + ")}`);
     if (plan.buildClient) {
@@ -592,7 +574,7 @@ async function runAtomicReleaseShip(ctx: {
       );
     }
     console.log(
-      `[ship] would start durable VPS unit: ark release start --sha ${shortSha} --map ${stageMap} --client-mode ${clientMode} --skip-build${foreground ? " --foreground" : ""}`,
+      `[ship] would start durable VPS unit: releases/${shortSha}/ark release start --sha ${shortSha} --skip-build${foreground ? " --foreground" : ""}`,
     );
     console.log(`[ship] would stream inotify watch: ark release watch --sha ${shortSha}`);
     if (offline) {
@@ -616,7 +598,7 @@ async function runAtomicReleaseShip(ctx: {
     timings.push(["push", null]);
   }
 
-  // 2. Parallel Phase 1: server/panel release build + ark-payload build (0 MB download) + resident staging check.
+  // 2. Parallel Phase 1: server/panel release build + ark-payload build (0 MB download).
   let prepared: ReleasePrepareJson | null = null;
   await timed("build", async () => {
     const prepCmd = [
@@ -666,15 +648,6 @@ async function runAtomicReleaseShip(ctx: {
           const c = await runBuild([...SHIP_DLL_BUILD_ARGS, "--no-download"]);
           if (c !== 0) fail(`client payload build failed (exit ${c})`);
         }),
-      );
-    }
-
-    if (clientMode === "swarm" && preflight?.supportsStaging) {
-      jobs.push(
-        (async () => {
-          const st = await sshRun([ARK_BIN, "staging", "up", "--map", stageMap].map(shQuote).join(" "));
-          if (st.status !== 0) fail(`ark staging up --map ${stageMap} failed (exit ${st.status})`);
-        })(),
       );
     }
 
@@ -742,16 +715,15 @@ async function runAtomicReleaseShip(ctx: {
   }
 
   // 4. Start durable systemd-run release on VPS (survives PC SSH disconnect from this point on!).
+  // The release's own `ark`, not the installed one: an older one still stages on a booted test server.
   const startArgs = [
-    ARK_BIN,
+    `/srv/ark/releases/${shortSha}/ark`,
     "release",
     "start",
     "--sha",
     shortSha,
     "--map",
-    stageMap,
     "--client-mode",
-    clientMode,
     "--skip-build",
   ];
   if (primarySig) startArgs.push("--sig", primarySig);
@@ -777,7 +749,6 @@ async function runAtomicReleaseShip(ctx: {
   });
   const parsedStatus = parseReleaseStatusJson(String(statusRes.stdout));
   const pe = parsedStatus?.state.phase_elapsed_ms ?? {};
-  timings.push(["stage", pe.staging !== undefined ? pe.staging : null]);
   timings.push(["canary", pe.promoting_canary !== undefined ? pe.promoting_canary : null]);
   timings.push(["cluster", pe.promoting_cluster !== undefined ? pe.promoting_cluster : null]);
   timings.push(["cutover", pe.cutting_over !== undefined ? pe.cutting_over : null]);
@@ -791,7 +762,6 @@ async function runLegacyShip(ctx: {
   dryRun: boolean;
   offline: boolean;
   maps?: string;
-  stageMap: string;
   note?: string;
   payload: { version?: number; sha256?: string; note?: string };
   plan: ShipPlan;
@@ -800,7 +770,7 @@ async function runLegacyShip(ctx: {
   timed: <T>(name: string, f: () => Promise<T>) => Promise<T>;
   fail: (msg: string) => never;
 }) {
-  const { headSha, dryRun, offline, maps, stageMap, note, payload, plan, t0, timings, timed } = ctx;
+  const { headSha, dryRun, offline, maps, note, payload, plan, t0, timings, timed } = ctx;
   const fail: (msg: string) => never = ctx.fail;
   const payloadDll = join(TARGET_DIR, "vps", "ark_payload.dll");
   if (dryRun) {
