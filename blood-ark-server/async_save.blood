@@ -65,6 +65,7 @@ pub struct WorldSnapshot {
     pub game_time_secs: f32
     pub day: i32
     pub day_secs: f32
+    pub world_time: f64
     pub actors: WorldActor.SoA
     pub gameplay: ActorGameplay.SoA
     pub inventories: Vec<ActorInventory>
@@ -454,6 +455,7 @@ pub fn capture_world_snapshot(
         game_time_secs: srv.world_time_secs().to_f32(),
         day: srv.day_number,
         day_secs: srv.day_time_secs,
+        world_time: srv.world_time_secs(),
         actors: clone_world_actor_soa(srv.actors),
         gameplay: clone_actor_gameplay_soa(srv.gameplay),
         inventories: move invs,
@@ -657,7 +659,7 @@ pub fn run_async_save_worker_loop(
                         mut eggs,
                     )
                     stamp_cryo_pods(mut base_save, mut patch_idx, snap.pods)
-                    stamp_day_clock(mut base_save, mut patch_idx, snap.day, snap.day_secs)
+                    stamp_day_clock(mut base_save, mut patch_idx, snap.day, snap.day_secs, snap.world_time)
 
                     // Record newly assigned object indices both locally and in the main-thread patch
                     for i in 0..n_act {
@@ -919,6 +921,7 @@ pub fn AsyncSaveWorker.save_world_async(
         w.coalesced_force_tribes = false
         w.coalesced_all_profiles = false
         srv.async_save_in_flight = true
+        srv.last_save_time = srv.world_time_secs()
         srv.async_saves_dispatched += 1u64
         return true
     }
