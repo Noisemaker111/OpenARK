@@ -3,9 +3,11 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { stageTestmapName } from "../lib/env.ts";
 import { checkPanelDistFreshness } from "../lib/panel-dist.ts";
+import { checkModInfra, lockedOutBy, MANIFEST_FILE, parseManifest } from "../../../tools/mod-infra.ts";
 import { repoRelativePath, toPosixPath } from "../lib/repo-paths.ts";
 import { ARK_BIN, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
@@ -66,6 +68,8 @@ export interface VpsPreflightSnapshot {
   supportsStaging: boolean;
   supportsThinPush: boolean;
   advertisePushOptions: boolean;
+  /** Mod ids the cluster lists (panel.json). */
+  liveMods: string[];
 }
 
 export interface ReleasePrepareJson {
@@ -115,6 +119,7 @@ console.log(JSON.stringify({
   repoTip: tip.status === 0 ? tip.stdout.trim() || null : null,
   liveRelease: readJson("/srv/ark/releases/live.json"),
   payloadLatest: readJson("/srv/ark/client/payload-latest.json"),
+  liveMods: readJson("/srv/ark/panel.json")?.mods ?? [],
   supportsRelease: /\\bark release prepare\\b/.test(relText) || /\\bark release\\b/.test(helpText),
   supportsStaging: /\\bark staging\\b/.test(helpText),
   supportsThinPush: hookText.includes("release=1") || hookText.includes("refs/releases/*"),
@@ -146,6 +151,7 @@ export function parsePreflightSnapshot(raw: string): VpsPreflightSnapshot | null
       supportsStaging: Boolean(o.supportsStaging),
       supportsThinPush: Boolean(o.supportsThinPush),
       advertisePushOptions: Boolean(o.advertisePushOptions),
+      liveMods: Array.isArray(o.liveMods) ? o.liveMods.map(String) : [],
     };
   } catch {
     return null;
@@ -398,6 +404,12 @@ export async function cmdShip(args: string[]) {
     if (!dryRun) fail("REFUSED: user-visible change check failed");
     console.log("[ship] (dry run) would refuse: user-visible change check failed");
   }
+  const modRoot = fileURLToPath(new URL("../../../", import.meta.url));
+  const modProblems = checkModInfra(modRoot).filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
+  if (modProblems.length) {
+    if (!dryRun) fail(`REFUSED: ${modProblems.join("\n")}`);
+    console.log(`[ship] (dry run) would refuse: ${modProblems.join("; ")}`);
+  }
   const dist = checkPanelDistFreshness(REPO);
   if (!dist.ok) {
     if (!dryRun) fail(`REFUSED: ${dist.message}`);
@@ -421,6 +433,12 @@ export async function cmdShip(args: string[]) {
     }
     liveSha = preflight.liveRelease?.full_sha || preflight.liveRelease?.release_sha || preflight.repoTip;
     payload = preflight.payloadLatest ?? {};
+    const manifest = parseManifest(readFileSync(join(modRoot, MANIFEST_FILE), "utf8"));
+    const locked = lockedOutBy(manifest, preflight.liveMods, payload.version ?? 0);
+    if (locked.length) {
+      if (!dryRun) fail(`REFUSED: players are locked out of the live maps: ${locked.join("; ")}`);
+      console.log(`[ship] (dry run) would refuse: ${locked.join("; ")}`);
+    }
   }
 
   const clientSha = payloadGitSha(payload.note);

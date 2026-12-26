@@ -737,6 +737,7 @@ priv fn apply_settings(c: Cluster, patch: std.json.Value, dry_run: bool, who: Wh
         fail forbid("only an Owner can change the server's download addresses")
     }
     check_cluster(new)?
+    check_builtin_mods(c, new)?
     let changes = change_lines(c, new)
     if changes.is_empty() {
         return jobj([("ok", jbool(true)), ("dry_run", jbool(dry_run)), ("changes", jstrs(changes)), ("note", jstr("Nothing changed."))])
@@ -767,6 +768,7 @@ priv fn apply_settings(c: Cluster, patch: std.json.Value, dry_run: bool, who: Wh
     save_cluster(new)?
     AuditTrail.cluster_changed()
     AuditTrail.record(who, "changed ${std.text.join(changes, "; ")}")
+    write_feature_toggles(new, setting_diffs(c, new))?
     let applied = apply_live(new, who.name, reasons, difficulty)
     let note = vstr(applied, "note") ?? ""
     let maps: Vec<str> = []

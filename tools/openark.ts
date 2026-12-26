@@ -1030,6 +1030,14 @@ export async function main(argv: string[]): Promise<number> {
     const proc = Bun.spawnSync([rhBin, ...rest], { stdout: "inherit", stderr: "inherit", stdin: "inherit" });
     return proc.exitCode ?? 1;
   } else {
+    // The native hygiene-check has no mod infra rules; they run here first.
+    if (cmd === "hygiene-check" && !rest.some((a) => a.startsWith("--rules"))) {
+      const bad = (await import("./mod-infra")).checkModInfra(repoRoot).filter((c) => !c.ok);
+      if (bad.length) {
+        for (const c of bad) console.error(`VIOLATION ${c.id}: ${c.detail}`);
+        return 1;
+      }
+    }
     const inv = buildNativeInvocation(cmd, rest, { repoRoot, cwd: process.cwd() });
     if (inv) {
       const bloodCode = await execBloodCli(inv.args, inv.cwd);
