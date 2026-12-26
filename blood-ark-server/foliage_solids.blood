@@ -102,7 +102,7 @@ pub fn PlacedSolids.build(move meshes: Vec<BvhBranch>, move solids: Vec<PlacedSo
             }
         }
         // The box as a triangle from corner to corner, which is all the builder looks at.
-        boxes.push(WorldTri { v0: whole.min, v1: whole.max, v2: whole.min, face_normal: Vec3.unit_z(), face_index: i.to_u32(), material_index: 0u16 })
+        boxes.push(WorldTri { v0: whole.min, v1: whole.max, v2: whole.min, face_normal: Vec3.unit_z(), face_index: i.to_u32(), material_index: 0u16, hull: 0u16 })
     }
     if boxes.is_empty() { return PlacedSolids { meshes: move meshes, solids: move solids, order: Vec.new<u32>(), nodes: Vec.new<BvhNode>() } }
     let sorted = build_branch(move boxes, 2u64)
@@ -187,6 +187,7 @@ priv fn PlacedSolids.meet_one(p: PlacedSolids, number: u32, m: Mover, t_max_in: 
     ).times(Vec3.new(f32_abs(shrink.x), f32_abs(shrink.y), f32_abs(shrink.z)))
     let inv = ray_inv_dir(delta)
     let best = found
+    let hull = 0u16
     let t_max = t_max_in
     let stack: [u32; 64] = [0u32; 64]
     let depth = 1u64
@@ -211,8 +212,13 @@ priv fn PlacedSolids.meet_one(p: PlacedSolids, number: u32, m: Mover, t_max_in: 
             if hit_is_better(h, best, m.delta) {
                 t_max = h.t
                 best = .Some(h)
+                hull = tri.hull
             }
         }
+    }
+    if hull != 0u16 && !m.is_ray && best is .Some(h) && !h.start_penetrating {
+        h.impact_normal = opposing_face(p.meshes[mesh].tris, hull, xf, h.impact_point, m.delta, h.impact_normal)
+        return .Some(h)
     }
     best
 }
@@ -223,7 +229,7 @@ priv fn Vec3.times(a: Vec3, b: Vec3) -> Vec3 { Vec3.new(a.x * b.x, a.y * b.y, a.
 /// The tree or rock that was hit, by its number.
 /// @derived ShooterGameServer.pdb FHitResult::Item
 fn PhysHit.placed_solid(h: PhysHit) -> Option<u32> {
-    if h.face_index & PLACED_SOLID == 0u32 { .None } else { .Some(h.face_index - PLACED_SOLID) }
+    if h.face_index & PLACED_SOLID == 0u32 { .None } else { .Some(h.face_index & 0x3FFF_FFFFu32) }
 }
 
 /// Where a creature's feet are at (x, y) when it comes down from `probe_z`: its whole body lands on

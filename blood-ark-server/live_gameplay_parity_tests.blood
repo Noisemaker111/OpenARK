@@ -45,8 +45,8 @@ priv fn build_test_beach_collision_world() -> CollisionWorld {
     let p2 = Vec3.new(1500.0f32, 1800.0f32, -13800.0f32)
     let p3 = Vec3.new(1500.0f32, 1200.0f32, -13800.0f32)
     let nrm = Vec3.new(-1.0f32, 0.0f32, 0.0f32)
-    tris.push(WorldTri { v0: p0, v1: p1, v2: p2, face_normal: nrm, face_index: 0u32, material_index: 1u16 })
-    tris.push(WorldTri { v0: p0, v1: p2, v2: p3, face_normal: nrm, face_index: 1u32, material_index: 1u16 })
+    tris.push(WorldTri { v0: p0, v1: p1, v2: p2, face_normal: nrm, face_index: 0u32, material_index: 1u16, hull: 0u16 })
+    tris.push(WorldTri { v0: p0, v1: p2, v2: p3, face_normal: nrm, face_index: 1u32, material_index: 1u16, hull: 0u16 })
     let bvh = TriMeshBvh.build(move tris, 4u64, false)
 
     // Add a higher inland river water volume at X in [0, 400], Y in [2000, 2600], Z top = -13950

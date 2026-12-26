@@ -1172,12 +1172,14 @@ pub struct WorldTri {
     pub face_normal: Vec3
     pub face_index: u32
     pub material_index: u16
+    /// Which of its mesh's hulls it is cut from; zero when it is from none.
+    pub hull: u16
 }
 
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn WorldTri.new(v0: Vec3, v1: Vec3, v2: Vec3, face_index: u32, material_index: u16) -> WorldTri {
     let n = v1.sub(v0).cross(v2.sub(v0)).normalize_or(Vec3.unit_z())
-    WorldTri { v0, v1, v2, face_normal: n, face_index, material_index }
+    WorldTri { v0, v1, v2, face_normal: n, face_index, material_index, hull: 0u16 }
 }
 
 /// Compact 32-byte BVH node: internal when `count == 0` (children `left_or_first`, `+1`),
@@ -2345,6 +2347,7 @@ pub fn append_px_convex_triangles(mut tris: Vec<WorldTri>, hull: PxConvexMesh, x
     let added = 0u64
     let vlen = hull.vertices.len()
     let ilen = hull.indices.len()
+    let number = hull_number(tris.len())
     for pi in 0..hull.polygons.len() {
         let poly = hull.polygons[pi]
         let nv = poly.num_verts.to_u64()
@@ -2360,7 +2363,7 @@ pub fn append_px_convex_triangles(mut tris: Vec<WorldTri>, hull: PxConvexMesh, x
                 if idx1 < vlen && idx2 < vlen {
                     let v1 = xform.apply_point(hull.vertices[idx1])
                     let v2 = xform.apply_point(hull.vertices[idx2])
-                    tris.push(WorldTri.new(v0, v1, v2, tris.len().to_u32(), material_index).facing(xform.apply_normal(poly.normal)))
+                    tris.push(WorldTri.new(v0, v1, v2, tris.len().to_u32(), material_index).facing(xform.apply_normal(poly.normal)).of_hull(number))
                     added += 1u64
                 }
                 k += 1u64

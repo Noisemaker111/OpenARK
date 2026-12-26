@@ -2496,7 +2496,7 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
         for tri_i in 0..umaps[ui].extracted_tris.len() {
             let tri = umaps[ui].extracted_tris[tri_i]
             tri.face_index = all_tris.len().to_u32()
-            all_tris.push(tri)
+            all_tris.push(tri.of_hull(tri.hull))
         }
         let first = solids.len()
         for si in 0..umaps[ui].solids.len() { solids.push(umaps[ui].solids[si]) }

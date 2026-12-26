@@ -26,7 +26,7 @@ pub fn load_structure_floor(roots: ArkMapRoots, class_path: str) -> Option<Struc
         let t = body.tris[i]
         let corner: [Vec3; 3] = [mount.place(t.v0), mount.place(t.v1), mount.place(t.v2)]
         let (nx, ny) = rotate_xy_yaw(t.face_normal.x / mount.scale.x, t.face_normal.y / mount.scale.y, mount.turn.y)
-        let face = WorldTri.new(corner[0], corner[1], corner[2], faces.len().to_u32(), t.material_index).facing(Vec3.new(nx, ny, t.face_normal.z / mount.scale.z))
+        let face = WorldTri.new(corner[0], corner[1], corner[2], faces.len().to_u32(), t.material_index).facing(Vec3.new(nx, ny, t.face_normal.z / mount.scale.z)).of_hull(t.hull)
         for k in 0..3u64 { reach = f32_max(reach, std.f32.sqrt(corner[k].x * corner[k].x + corner[k].y * corner[k].y)) }
         faces.push(face)
     }

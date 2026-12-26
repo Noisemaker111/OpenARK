@@ -7,7 +7,55 @@ namespace blood_ark_server
 fn WorldTri.facing(t: WorldTri, normal: Vec3) -> WorldTri {
     if !(normal.len_sq() > 1.0e-12f32) || !std.f32.is_finite(normal.len_sq()) { return t }
     let n = normal.normalize_or(t.face_normal)
-    WorldTri { v0: t.v0, v1: t.v1, v2: t.v2, face_normal: if n.dot(t.face_normal) < 0.0f32 { n.neg() } else { n }, face_index: t.face_index, material_index: t.material_index }
+    let out = t
+    out.face_normal = if n.dot(t.face_normal) < 0.0f32 { n.neg() } else { n }
+    out
+}
+
+/// Set on the `face_index` of a hull's triangle.
+const MET_HULL: u32 = 0x4000_0000u32
+
+/// @derived ShooterGameServer.pdb FindGeomOpposingNormal (0x02820790) eCONVEXMESH
+fn PhysHit.on_hull(h: PhysHit) -> bool { (h.face_index & MET_HULL) != 0u32 }
+
+/// A hull's number in its mesh, from how many triangles the mesh had before it.
+/// @derived ShooterGameServer.pdb FKAggregateGeom::ConvexElems
+fn hull_number(before: u64) -> u16 { (before % 65535u64 + 1u64).to_u16() }
+
+/// `t` as a piece of hull `number`.
+/// @derived ShooterGameServer.pdb FKAggregateGeom::ConvexElems
+fn WorldTri.of_hull(t: WorldTri, number: u16) -> WorldTri {
+    let out = t
+    out.hull = number
+    if number != 0u16 { out.face_index = out.face_index | MET_HULL }
+    out
+}
+
+/// How far from the point a face may lie and still be the one that was met.
+/// @derived ShooterGameServer.pdb FindFaceIndex (0x02826e50)
+const FACE_REACH: f32 = 0.2f32
+/// How far back along the way the point is taken from.
+/// @derived ShooterGameServer.pdb FindFaceIndex (0x02826e50)
+const FACE_BACK: f32 = 0.01f32
+
+/// The plane of hull `number` a body moving along `delta` met at `point`: of every face that passes
+/// near the point, the one that most opposes the way, so by an edge it can be the neighbour.
+/// @derived ShooterGameServer.pdb FindFaceIndex (0x02826e50)
+@budget(max_heap_allocs: 0)
+fn opposing_face(tris: Vec<WorldTri>, number: u16, xf: PhysTransform, point: Vec3, delta: Vec3, met: Vec3) -> Vec3 {
+    let way = delta.normalize_or(Vec3.zero())
+    let at = point.sub(way.scale(FACE_BACK))
+    let (nearest, far, most) = (met, -3.4028235e38f32, 3.4028235e38f32)
+    let best: Option<Vec3> = .None
+    for i in 0..tris.len() {
+        if tris[i].hull != number { continue }
+        let n = xf.apply_normal(tris[i].face_normal).normalize_or(met)
+        let off = at.sub(xf.apply_point(tris[i].v0)).dot(n)
+        if off > far { far = off; nearest = n }
+        let against = n.dot(way)
+        if off >= -FACE_REACH && against < most { most = against; best = .Some(n) }
+    }
+    best ?? nearest
 }
 
 /// The plane of a mesh's own face once the mesh stands at `xf`.
@@ -22,7 +70,7 @@ fn PhysTransform.apply_normal(xf: PhysTransform, n: Vec3) -> Vec3 {
 @budget(max_heap_allocs: 0)
 fn WorldTri.placed(own: WorldTri, xf: PhysTransform, face_index: u32) -> WorldTri {
     WorldTri.new(xf.apply_point(own.v0), xf.apply_point(own.v1), xf.apply_point(own.v2), face_index, own.material_index)
-        .facing(xf.apply_normal(own.face_normal))
+        .facing(xf.apply_normal(own.face_normal)).of_hull(own.hull)
 }
 
 test "a face keeps its hull's plane where the mesh stands" {
@@ -35,4 +83,18 @@ test "a face keeps its hull's plane where the mesh stands" {
     assert f32_abs(there.face_normal.z + 1.0f32) < 1.0e-6f32
     // A plane that says nothing leaves the triangle's own.
     assert flat.facing(Vec3.zero()).face_normal == flat.face_normal
+}
+
+test "by an edge the flatter face is the one a falling body meets" {
+    // Two faces that meet along the y axis: one level, one a little down to the right.
+    let level = WorldTri.new(Vec3.zero(), Vec3.new(0.0f32, 1.0f32, 0.0f32), Vec3.new(-9.0f32, 0.0f32, 0.0f32), 0u32, 0u16).of_hull(1u16)
+    let steep = WorldTri.new(Vec3.zero(), Vec3.new(9.0f32, 0.0f32, -0.9f32), Vec3.new(0.0f32, 1.0f32, 0.0f32), 1u32, 0u16).of_hull(1u16)
+    let faces = Vec.new<WorldTri>()
+    faces.push(level)
+    faces.push(steep)
+    let xf = PhysTransform { translation: Vec3.zero(), rotation: Quat { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, scale: Vec3.new(1.0f32, 1.0f32, 1.0f32) }
+    let down = Vec3.new(0.0f32, 0.0f32, -50.0f32)
+    // The level plane passes 0.1 above the point, then 0.5 above it.
+    assert opposing_face(faces, 1u16, xf, Vec3.new(1.0f32, 0.5f32, -0.1f32), down, steep.face_normal).z == 1.0f32
+    assert opposing_face(faces, 1u16, xf, Vec3.new(5.0f32, 0.5f32, -0.5f32), down, steep.face_normal).z < 0.999f32
 }
