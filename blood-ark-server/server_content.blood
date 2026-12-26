@@ -135,6 +135,7 @@ fn ArkServer.push_container_facts(mut srv: ArkServer, roots: ArkMapRoots, kind: 
     for i in 0..defaults.len() {
         let guid = srv.guid_cache.register_static_path(defaults[i].blueprint_path.clone(), Guid.zero())
         wire.push((guid, defaults[i].flags))
+        if defaults[i].durability > 0.0f32 { srv.item_guids.listed_durability.insert(guid.val, defaults[i].durability) }
     }
     srv.container_blueprints.push(move wire)
     srv.container_queues.push(structure_category_has_inventory(category) && (read_cooked_container_bool(roots, class_path, "bUseCraftQueue") ?? false))

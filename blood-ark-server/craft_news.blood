@@ -204,7 +204,7 @@ fn ArkServer.tell_recipe(mut srv: ArkServer, at: InventoryRef, job: CraftJob, ma
         let args = if entry.slot is .Some(k) {
             srv.encode_client_add_item_for_peer(pi, guid, inv, k, ClientAddItemOptions { equip_item: false, show_hud: true })
         } else {
-            listed_recipe_args(guid, entry.id, entry.class, entry.flags)
+            listed_recipe_args(guid, entry.id, entry.class, entry.flags, srv.item_guids.listed_durability.lookup(entry.class.val) ?? 0.0f32)
         }
         args[1] = with_craft_progress(args[1].clone(), count, done_at)
         let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", args)
@@ -251,7 +251,7 @@ fn ArkServer.nth_listed_recipe(srv: ArkServer, at: InventoryRef, id: ItemNetId) 
 
 /// `ClientAddActorItem` for a recipe a station lists by its class alone.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10), FItemNetInfo::NetSerialize (0x007a3760)
-fn listed_recipe_args(inventory: NetworkGuid, id: ItemNetId, class: NetworkGuid, flags: u32) -> Vec<RepPropValue> {
+fn listed_recipe_args(inventory: NetworkGuid, id: ItemNetId, class: NetworkGuid, flags: u32, durability: f32) -> Vec<RepPropValue> {
     let fields = Vec.with_capacity<RepPropValue>(9u64)
     fields.push(.Object { v: class })
     fields.push(.UInt32 { v: id.item_id1 })
@@ -260,7 +260,7 @@ fn listed_recipe_args(inventory: NetworkGuid, id: ItemNetId, class: NetworkGuid,
     fields.push(.Int32 { v: -1i32 })
     fields.push(.Int32 { v: 0i32 })
     fields.push(.UInt32 { v: flags })
-    fields.push(.Float { v: 0.0f32 })
+    fields.push(.Float { v: durability })
     fields.push(.Float { v: 0.0f32 })
     let args = Vec.with_capacity<RepPropValue>(4u64)
     args.push(.Object { v: inventory })

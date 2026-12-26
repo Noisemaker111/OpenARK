@@ -326,7 +326,7 @@ priv fn ArkServer.send_blueprint_entries(mut srv: ArkServer, pi: u64, inv_guid: 
     for i in 0..listed.len() {
         let (guid, flags) = listed[i]
         if saved.contains(guid) { continue }
-        let args = listed_recipe_args(inv_guid, listed_recipe_id(inv_guid, i), guid, flags)
+        let args = listed_recipe_args(inv_guid, listed_recipe_id(inv_guid, i), guid, flags, srv.item_guids.listed_durability.lookup(guid.val) ?? 0.0f32)
         if srv.send_pc_rpc(pi, "ClientAddActorItem", args) { sent += 1u64 }
     }
     sent
