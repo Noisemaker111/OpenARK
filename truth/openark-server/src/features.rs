@@ -483,8 +483,8 @@ pub fn score(sessions: &[Session]) -> Vec<Feature> {
         said(&format!("stated {of}"));
         joined(&takes, &mut sheet);
         said(&format!("joined {of}"));
-        let world: Vec<Take> = sessions.iter().zip(&views).filter(|(s, _)| s.world == takes[0].0.world).collect();
-        nothing_more(if of.is_empty() { "daily life" } else { &of }, &takes, &world, &mut sheet);
+        let every: Vec<Take> = sessions.iter().zip(&views).collect();
+        nothing_more(if of.is_empty() { "daily life" } else { &of }, &takes, &every, &mut sheet);
     }
     said("nothing more");
     walked(sessions, &views, &mut sheet);
@@ -546,7 +546,7 @@ fn shown(takes: &[Take], excused: &[BTreeSet<Who>], roamers: &BTreeSet<Who>, she
 
 /// Nothing in the world that stock does not have there, and nothing a player's game could not read. What wanders into view
 /// differs between stock's own recordings, so a build may have as many strangers as stock's oddest recording has.
-fn nothing_more(name: &str, takes: &[Take], world: &[Take], sheet: &mut Sheet) {
+fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
     let runs: Vec<&Session> = takes.iter().map(|t| t.0).collect();
     // How many more of each class than any (other) recording of stock has, and one of them.
     let strangers = |v: &View, takes: &[Take], but: Option<usize>| -> BTreeMap<String, (u32, String)> {
@@ -562,11 +562,11 @@ fn nothing_more(name: &str, takes: &[Take], world: &[Take], sheet: &mut Sheet) {
         more
     };
     let natural: Vec<_> = if takes.len() < 2 { Vec::new() } else { (0..takes.len()).map(|k| strangers(&takes[k].1.0, takes, Some(k))).collect() };
-    // What lands somewhere else in most of a world's recordings, as supply crates do, is drawn anew each time. Its kind is too, so a
+    // What lands somewhere else in most of the recordings, as supply crates do, is drawn anew each time. Its kind is too, so a
     // build may have as many of one as stock ever does.
-    let elsewhere: Vec<_> = (0..world.len()).map(|k| strangers(&world[k].1.0, world, Some(k))).collect();
+    let elsewhere: Vec<_> = (0..every.len()).map(|k| strangers(&every[k].1.0, every, Some(k))).collect();
     let drawn = |class: &String| -> u32 {
-        let has: Vec<u32> = world.iter().filter_map(|(_, (s, _))| s.seen.get(class)).map(|ids| ids.values().sum()).collect();
+        let has: Vec<u32> = every.iter().filter_map(|(_, (s, _))| s.seen.get(class)).map(|ids| ids.values().sum()).collect();
         let moved = elsewhere.iter().filter(|m| m.contains_key(class)).count();
         if most(moved, has.len()) { has.into_iter().max().unwrap_or(0) } else { 0 }
     };
