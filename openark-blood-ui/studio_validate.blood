@@ -1,0 +1,356 @@
+namespace openark_ui
+
+/// Result of validating an installed Steam Workshop mod's real cooked UE4 packages directly in Blood
+/// (zero external `openark-blood-studio.exe` binary required).
+pub struct BuiltinModValidation {
+    pub ok: bool
+    pub mod_id: u64
+    pub mod_dir: str
+    pub has_mod_info: bool
+    pub valid_packages: u64
+    pub corrupt_packages: u64
+    pub map_files: u64
+    pub compressed_chunks: u64
+    pub total_bytes: u64
+    pub elapsed_ms: u64
+    pub corrupt_paths: Vec<str>
+    pub summary: str
+    pub error: str
+}
+
+/// Checks the first 8 bytes of a cooked `.uasset` or `.umap` file for UE4 `PACKAGE_FILE_TAG`
+/// (`0x9E2A83C1` little-endian = `[0xC1, 0x83, 0x2A, 0x9E]`) and negative `LegacyFileVersion`
+/// (`< 0`, e.g. `-5` or `-6` for UE 4.5 ARK).
+pub fn has_valid_ue4_package_header(path: str) -> bool needs { std.sys.Fs } {
+    let fd = try { std.sys.Fs.open(path, std.sys.OpenHow.Read)? } catch {
+        std.sys.IoError { .. } => return false
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    let head = std.bytes.Bytes.with_capacity(8u64)
+    let _ = try { std.sys.Fs.read_some_max(fd, mut head, 8u64)? } catch {
+        std.sys.IoError { .. } => return false
+    }
+    let v = head.view_of()
+    if v.len() < 8u64 { return false }
+    let tag_ok = v[0] == 0xC1u8 && v[1] == 0x83u8 && v[2] == 0x2Au8 && v[3] == 0x9Eu8
+    // LegacyFileVersion is a negative i32 in UE4 (sign bit set on little-endian byte 7).
+    let legacy_neg = (v[7] & 0x80u8) != 0u8
+    tag_ok && legacy_neg
+}
+
+/// Locates an installed Workshop mod's cooked directory under `ShooterGame/Content/Mods/<id>`
+/// or Steam Workshop `steamapps/workshop/content/346110/<id>`.
+pub fn find_installed_mod_dir(
+    ark_dir: Option<str>,
+    steam_root: Option<str>,
+    mod_id: u64,
+) -> Option<str> needs { std.sys.Fs } {
+    if mod_id == 0u64 { return .None }
+    let id_s = "${mod_id}"
+    if ark_dir is .Some(adir) && !adir.trim().is_empty() {
+        let p = std.path.join(std.path.join(std.path.join(std.path.join(adir, "ShooterGame"), "Content"), "Mods"), id_s)
+        if (try std.sys.Fs.list(p)) is .Ok(_) { return .Some(p) }
+    }
+    if steam_root is .Some(sr) && !sr.trim().is_empty() {
+        let p = std.path.join(std.path.join(std.path.join(std.path.join(std.path.join(sr, "steamapps"), "workshop"), "content"), "346110"), id_s)
+        if (try std.sys.Fs.list(p)) is .Ok(_) { return .Some(p) }
+    }
+    .None
+}
+
+priv fn walk_mod_validate(
+    abs_dir: str,
+    rel_prefix: str,
+    depth: u64,
+    max_depth: u64,
+    max_files: u64,
+    mut scanned: u64,
+    mut valid_pkgs: u64,
+    mut corrupt_pkgs: u64,
+    mut maps: u64,
+    mut z_chunks: u64,
+    mut total_bytes: u64,
+    mut has_info: bool,
+    mut corrupt_paths: Vec<str>,
+) needs { std.sys.Fs } {
+    if depth > max_depth || scanned >= max_files { return }
+    let entries = try { std.sys.Fs.list(abs_dir)? } catch { std.sys.IoError { .. } => return }
+    for ent in entries {
+        if scanned >= max_files { break }
+        let name = ent.name
+        if name.is_empty() || name.starts_with(".") { continue }
+        let full = std.path.join(abs_dir, name)
+        let rel = if rel_prefix.is_empty() { name.clone() } else { "${rel_prefix}/${name}" }
+        if ent.kind is .Dir {
+            walk_mod_validate(
+                full, rel, depth + 1u64, max_depth, max_files,
+                mut scanned, mut valid_pkgs, mut corrupt_pkgs, mut maps, mut z_chunks,
+                mut total_bytes, mut has_info, mut corrupt_paths,
+            )
+            continue
+        }
+        let low = ascii_lower(name)
+        let sz = try { std.sys.Fs.lstat(full)?.len } catch { std.sys.IoError { .. } => 0u64 }
+        total_bytes += sz
+        if low == "mod.info" || low == "modmeta.info" || low.ends_with(".mod") {
+            has_info = true
+        } else if low.ends_with(".uasset") || low.ends_with(".umap") {
+            scanned += 1u64
+            if low.ends_with(".umap") { maps += 1u64 }
+            if has_valid_ue4_package_header(full) {
+                valid_pkgs += 1u64
+            } else {
+                corrupt_pkgs += 1u64
+                if corrupt_paths.len() < 8u64 {
+                    corrupt_paths.push(rel)
+                }
+            }
+        } else if low.ends_with(".z") {
+            z_chunks += 1u64
+        }
+    }
+}
+
+/// Validates an installed Steam Workshop mod directly in Blood by inspecting real UE4 package headers
+/// across its cooked `.uasset` and `.umap` files (bounded to `max_files` so huge mods finish in ms).
+pub fn validate_workshop_mod_builtin(
+    ark_dir: Option<str>,
+    steam_root: Option<str>,
+    mod_id: u64,
+    max_files: u64,
+) -> BuiltinModValidation needs { std.sys.Fs, std.sys.Clock } {
+    let t0 = std.sys.Clock.now()
+    let cap = if max_files == 0u64 { 2000u64 } else { max_files }
+    let .Some(mdir) = find_installed_mod_dir(ark_dir, steam_root, mod_id) else {
+        return BuiltinModValidation {
+            ok: false, mod_id, mod_dir: "", has_mod_info: false,
+            valid_packages: 0u64, corrupt_packages: 0u64, map_files: 0u64,
+            compressed_chunks: 0u64, total_bytes: 0u64, elapsed_ms: 0u64,
+            corrupt_paths: [], summary: "",
+            error: "Mod ${mod_id} folder not found in ShooterGame/Content/Mods or Steam Workshop.",
+        }
+    }
+    let scanned: u64 = 0u64
+    let valid_pkgs: u64 = 0u64
+    let corrupt_pkgs: u64 = 0u64
+    let maps: u64 = 0u64
+    let z_chunks: u64 = 0u64
+    let total_bytes: u64 = 0u64
+    let has_info = false
+    let corrupt_paths: Vec<str> = []
+    walk_mod_validate(
+        mdir.clone(), "", 0u64, 8u64, cap,
+        mut scanned, mut valid_pkgs, mut corrupt_pkgs, mut maps, mut z_chunks,
+        mut total_bytes, mut has_info, mut corrupt_paths,
+    )
+    let elapsed_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
+    let mb = total_bytes / (1024u64 * 1024u64)
+    if corrupt_pkgs > 0u64 {
+        let first_bad = if corrupt_paths.len() > 0u64 { corrupt_paths[0].clone() } else { "" }
+        let err = "Mod ${mod_id}: ${corrupt_pkgs} corrupt UE4 package(s) out of ${scanned} (${first_bad})"
+        return BuiltinModValidation {
+            ok: false, mod_id, mod_dir: mdir, has_mod_info: has_info,
+            valid_packages: valid_pkgs, corrupt_packages: corrupt_pkgs, map_files: maps,
+            compressed_chunks: z_chunks, total_bytes, elapsed_ms,
+            corrupt_paths, summary: "", error: err,
+        }
+    }
+    if valid_pkgs == 0u64 && z_chunks == 0u64 {
+        return BuiltinModValidation {
+            ok: false, mod_id, mod_dir: mdir, has_mod_info: has_info,
+            valid_packages: 0u64, corrupt_packages: 0u64, map_files: maps,
+            compressed_chunks: 0u64, total_bytes, elapsed_ms,
+            corrupt_paths: [], summary: "",
+            error: "Mod ${mod_id}: no cooked .uasset/.umap or Workshop .z packages found.",
+        }
+    }
+    let summary = if valid_pkgs > 0u64 {
+        "Mod ${mod_id}: ${valid_pkgs} valid UE4 packages (${maps} maps, ${mb} MB) · ${elapsed_ms} ms"
+    } else {
+        "Mod ${mod_id}: ${z_chunks} compressed Workshop .z chunks (${mb} MB, unpacked on first ARK launch) · ${elapsed_ms} ms"
+    }
+    BuiltinModValidation {
+        ok: true, mod_id, mod_dir: mdir, has_mod_info: has_info,
+        valid_packages: valid_pkgs, corrupt_packages: 0u64, map_files: maps,
+        compressed_chunks: z_chunks, total_bytes, elapsed_ms,
+        corrupt_paths: [], summary, error: "",
+    }
+}
+
+priv fn walk_mod_audit_files(
+    abs_dir: str,
+    rel_prefix: str,
+    depth: u64,
+    max_depth: u64,
+    max_files: u64,
+    mut scanned: u64,
+    mut valid_pkgs: u64,
+    mut corrupt_pkgs: u64,
+    mut rel_paths: Vec<str>,
+) needs { std.sys.Fs } {
+    if depth > max_depth || scanned >= max_files { return }
+    let entries = try { std.sys.Fs.list(abs_dir)? } catch { std.sys.IoError { .. } => return }
+    for ent in entries {
+        if scanned >= max_files { break }
+        let name = ent.name
+        if name.is_empty() || name.starts_with(".") { continue }
+        let full = std.path.join(abs_dir, name)
+        let rel = if rel_prefix.is_empty() { name.clone() } else { "${rel_prefix}/${name}" }
+        if ent.kind is .Dir {
+            walk_mod_audit_files(full, rel, depth + 1u64, max_depth, max_files, mut scanned, mut valid_pkgs, mut corrupt_pkgs, mut rel_paths)
+            continue
+        }
+        let low = ascii_lower(name)
+        if low.ends_with(".uasset") || low.ends_with(".umap") {
+            scanned += 1u64
+            if has_valid_ue4_package_header(full) {
+                valid_pkgs += 1u64
+            } else {
+                corrupt_pkgs += 1u64
+            }
+            rel_paths.push(rel)
+        }
+    }
+}
+
+/// Built-in pure-Blood multi-mod pack auditor (zero external `openark-blood-studio.exe` needed).
+/// Inspects every mod in load order, verifies real UE4 `.uasset`/`.umap` headers, and detects
+/// cross-mod load-order asset collisions where two mods cook the exact same relative package path.
+pub fn audit_mod_pack_builtin(
+    mod_ids: Vec<u64>,
+    ark_dir: Option<str>,
+    steam_root: Option<str>,
+    max_files_per_mod: u64,
+) -> ModPackAuditSummary needs { std.sys.Fs, std.sys.Clock } {
+    let t0 = std.sys.Clock.now()
+    let cap = if max_files_per_mod == 0u64 { 1500u64 } else { max_files_per_mod }
+    let ids_copy: Vec<u64> = []
+    for mid in mod_ids { ids_copy.push(mid) }
+
+    let seen_owner: Map<str, u64> = Map.new()
+    let seen_order: Map<str, u64> = Map.new()
+    let mods_out: Vec<AuditPackModItem> = []
+    let conflicts: Vec<AuditPackConflict> = []
+    let total_uassets: u64 = 0u64
+    let total_valid: u64 = 0u64
+    let total_corrupt: u64 = 0u64
+    let hard_collisions: u64 = 0u64
+
+    for idx in 0..mod_ids.len() {
+        let mid = mod_ids[idx]
+        let order = idx + 1u64
+        let mt0 = std.sys.Clock.now()
+        let scanned: u64 = 0u64
+        let valid_pkgs: u64 = 0u64
+        let corrupt_pkgs: u64 = 0u64
+        let rel_paths: Vec<str> = []
+
+        if find_installed_mod_dir(ark_dir.clone(), steam_root.clone(), mid) is .Some(mdir) {
+            walk_mod_audit_files(mdir, "", 0u64, 8u64, cap, mut scanned, mut valid_pkgs, mut corrupt_pkgs, mut rel_paths)
+        }
+
+        for rp in rel_paths {
+            let key = ascii_lower(rp)
+            let prev_mid = seen_owner.get(key) ?? 0u64
+            if prev_mid != 0u64 && prev_mid != mid {
+                hard_collisions += 1u64
+                if conflicts.len() < 32u64 {
+                    let prev_ord = seen_order.get(key) ?? 0u64
+                    conflicts.push(AuditPackConflict {
+                        severity: "error"
+                        kind: "asset_collision"
+                        target_key: rp.clone()
+                        winner_load_order: order
+                        winner_mod_id: "${mid}"
+                        winner_mod_name: "Mod ${mid}"
+                        summary: "Mod ${mid} (#${order}) overwrites ${rp} from Mod ${prev_mid} (#${prev_ord})"
+                    })
+                }
+            }
+            let _ = seen_owner.insert(key.clone(), mid)
+            let _ = seen_order.insert(key, order)
+        }
+
+        let melapsed = (std.sys.Clock.now() - mt0) / 1_000_000u64
+        total_uassets += scanned
+        total_valid += valid_pkgs
+        total_corrupt += corrupt_pkgs
+        mods_out.push(AuditPackModItem {
+            load_order: order
+            mod_id: "${mid}"
+            display_name: "Mod ${mid}"
+            files_scanned: scanned
+            valid_packages: valid_pkgs
+            corrupt_packages: corrupt_pkgs
+            elapsed_ms: melapsed
+        })
+    }
+
+    let elapsed_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
+    let clean = total_corrupt == 0u64 && hard_collisions == 0u64
+    ModPackAuditSummary {
+        ok: true
+        status: if clean { "CLEAN" } else { "CONFLICTS" }
+        passed: clean
+        error: ""
+        studio_bin_source: "builtin"
+        mod_ids: ids_copy
+        mod_count: mod_ids.len()
+        total_uassets
+        valid_packages: total_valid
+        corrupt_packages: total_corrupt
+        hard_collisions
+        elapsed_ms
+        exit_code: if clean { 0i32 } else { 1i32 }
+        mods: mods_out
+        conflicts
+    }
+}
+
+test "pure-Blood Workshop mod validator verifies UE4 package headers and catches corrupt uassets" {
+    provide { std.sys.Host } {
+        let dir = try { std.r#test.TempDir.with_prefix("openark-mod-val-")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer { let _ = try { dir.close()?; true } catch { std.sys.IoError { .. } => false } }
+        let root = dir.path()
+        let mods_dir = std.path.join(std.path.join(std.path.join(root, "ShooterGame"), "Content"), "Mods")
+        let mdir = std.path.join(mods_dir, "731604991")
+        let mdir2 = std.path.join(mods_dir, "761535755")
+        let sdir = std.path.join(mdir, "Structures")
+        let sdir2 = std.path.join(mdir2, "Structures")
+        let _ = try { std.sys.Fs.make_dir_all(sdir)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.make_dir_all(sdir2)? } catch { std.sys.IoError { .. } => { assert false; return } }
+
+        // Real UE4 FPackageFileSummary header: Tag = 0x9E2A83C1 LE, LegacyFileVersion = -6 (0xFFFFFFFA LE)
+        let valid_hdr: Vec<u8> = [0xC1u8, 0x83u8, 0x2Au8, 0x9Eu8, 0xFAu8, 0xFFu8, 0xFFu8, 0xFFu8, 0x00u8, 0x00u8]
+
+        let _ = try { std.sys.Fs.write(std.path.join(mdir, "mod.info"), [0x53u8, 0x2Bu8])? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.write(std.path.join(sdir, "SPlus_Forge.uasset"), valid_hdr)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.write(std.path.join(sdir, "SPlus_Test.umap"), valid_hdr)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = try { std.sys.Fs.write(std.path.join(sdir2, "SPlus_Forge.uasset"), valid_hdr)? } catch { std.sys.IoError { .. } => { assert false; return } }
+
+        let ok_rep = validate_workshop_mod_builtin(.Some(root.clone()), .None, 731604991u64, 100u64)
+        assert ok_rep.ok
+        assert ok_rep.has_mod_info
+        assert ok_rep.valid_packages == 2u64
+        assert ok_rep.corrupt_packages == 0u64
+        assert ok_rep.map_files == 1u64
+        assert ok_rep.summary.contains("2 valid UE4 packages")
+
+        // Multi-mod pack audit detects the cross-mod collision on Structures/SPlus_Forge.uasset
+        let pack_rep = audit_mod_pack_builtin([731604991u64, 761535755u64], .Some(root.clone()), .None, 100u64)
+        assert pack_rep.ok && pack_rep.status == "CONFLICTS" && !pack_rep.passed
+        assert pack_rep.studio_bin_source == "builtin"
+        assert pack_rep.total_uassets == 3u64 && pack_rep.valid_packages == 3u64
+        assert pack_rep.hard_collisions == 1u64 && pack_rep.conflicts.len() == 1u64
+        assert pack_rep.conflicts[0].winner_mod_id == "761535755" && pack_rep.conflicts[0].target_key == "Structures/SPlus_Forge.uasset"
+
+        // Add a truncated/corrupt .uasset -> validator must catch it and report its relative path
+        let _ = try { std.sys.Fs.write(std.path.join(sdir, "Broken_Mesh.uasset"), [0x4Eu8, 0x4Fu8, 0x54u8, 0x5Fu8, 0x55u8, 0x45u8, 0x34u8, 0x00u8])? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let bad_rep = validate_workshop_mod_builtin(.Some(root.clone()), .None, 731604991u64, 100u64)
+        assert !bad_rep.ok
+        assert bad_rep.valid_packages == 2u64
+        assert bad_rep.corrupt_packages == 1u64
+        assert bad_rep.corrupt_paths.len() == 1u64 && bad_rep.corrupt_paths[0] == "Structures/Broken_Mesh.uasset"
+        assert bad_rep.error.contains("1 corrupt UE4 package")
+    }
+}

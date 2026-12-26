@@ -1,0 +1,105 @@
+/// The matinee that carries a supply crate down. The server spawns one per falling crate and every
+/// client plays it; when it ends the crate stands on the ground, and it goes when the crate opens.
+namespace blood_ark_server
+
+/// A crate's matinee as one client has it.
+pub struct SeenMatinee {
+    pub crate_id: u64
+    pub ch: ActorChannel
+    /// Tick of its last position.
+    told: u64
+    playing: bool
+}
+
+/// `NetUpdateFrequency` 1 at the 30 Hz tick.
+/// @derived ShooterGameServer.pdb AMatineeActor::AMatineeActor NetUpdateFrequency 1
+const MATINEE_UPDATE_TICKS: u64 = 30u64
+
+/// The one group a crate's matinee moves: its class default holds one empty place, the crate comes second.
+/// @derived cooked MatineeActor1_Blueprint GroupActorInfos; ShooterGameServer.pdb AMatineeActor::AddActorToGroup
+fn crate_group(crate_guid: Option<NetworkGuid>) -> RepPropValue {
+    let actors = Vec.with_capacity<RepPropValue>(2u64)
+    actors.push(.Object { v: NetworkGuid.invalid() })
+    if crate_guid is .Some(g) { actors.push(.Object { v: g }) }
+    // Both names stay what the class gives them, so neither is ever sent.
+    let fields = Vec.with_capacity<RepPropValue>(3u64)
+    fields.push(RepPropType.Name.default_value())
+    fields.push(RepPropType.Name.default_value())
+    fields.push(.Array { items: move actors })
+    let groups = Vec.with_capacity<RepPropValue>(1u64)
+    groups.push(.Struct { fields: move fields })
+    .Array { items: move groups }
+}
+
+/// Opens, moves and closes the matinees of the falling crates for one peer.
+/// @derived ShooterGameServer.pdb AMatineeActor::GetLifetimeReplicatedProps (0x02666c40), UNetDriver::ServerReplicateActors (0x025ff350); cooked SupplyCrateBaseBP SpawnInMatinee
+pub fn ArkServer.replicate_crate_matinees(mut srv: ArkServer, pi: u64, flags: ReplicationFlags) {
+    // The Blood client has no matinee player yet; `send_crate` moves the crate for it.
+    if srv.peers[pi].blood_compat || srv.drops.descent.is_empty() { return }
+    let k = 0u64
+    while k < srv.peers[pi].view.matinees.len() {
+        let id = srv.peers[pi].view.matinees[k].crate_id
+        let falling = for i in 0..srv.world_events.crates.len() {
+            if srv.world_events.crates[i].crate_id.to_u64() == id { break srv.world_events.crates[i].state == SUPPLY_STATE_DESCENDING }
+        } else { false }
+        if falling {
+            k += 1u64
+            continue
+        }
+        let bunch = srv.peers[pi].view.matinees[k].ch.build_close_bunch(false)
+        let _ = srv.peers[pi].view.matinees.remove(k) catch { std.NotFound { .. } => return }
+        let ch = bunch.ch_index
+        let _ = srv.queue_peer_bunch(pi, move bunch, Vec.new<NetworkGuid>())
+        srv.peers[pi].view.free_channels.push(ch)
+    }
+    for i in 0..srv.world_events.crates.len() {
+        if srv.world_events.crates[i].state == SUPPLY_STATE_DESCENDING { srv.send_crate_matinee(pi, i, flags) }
+    }
+}
+
+/// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x024fc8d0)
+priv fn ArkServer.send_crate_matinee(mut srv: ArkServer, pi: u64, i: u64, flags: ReplicationFlags) {
+    let id = srv.world_events.crates[i].crate_id.to_u64()
+    let age = srv.world_events.crates[i].age
+    let ends = srv.drops.descent[srv.drops.descent.len() - 1u64].0
+    let playing = age < ends
+    let known: Option<u64> = for k in 0..srv.peers[pi].view.matinees.len() {
+        if srv.peers[pi].view.matinees[k].crate_id == id { break .Some(k) }
+    } else { .None }
+    if known is .Some(k) {
+        let due = playing && srv.tick_count >= srv.peers[pi].view.matinees[k].told + MATINEE_UPDATE_TICKS
+        if !due && playing == srv.peers[pi].view.matinees[k].playing { return }
+    }
+    let guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "SupplyCrateMatinee_$id")
+    let archetype = crate_archetype(mut srv.guid_cache, "/Game/PrimalEarth/Test/MatineeActor1_Blueprint")
+    let layout = build_matinee_actor_layout()
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "PlayRate", .Float { v: srv.drops.matinee_rate })
+    let _ = layout.set_by_name(mut vals, "GroupActorInfos", crate_group(.None))
+    let k = match known {
+        .Some(at) => at
+        .None => {
+            let ch = ActorChannel.new(srv.take_channel(pi), guid, layout)
+            ch.rep_state.values = vals.clone()
+            srv.peers[pi].view.matinees.push(SeenMatinee { crate_id: id, ch: move ch, told: 0u64, playing: true })
+            srv.peers[pi].view.matinees.len() - 1u64
+        }
+    }
+    srv.peers[pi].view.matinees[k].told = srv.tick_count
+    srv.peers[pi].view.matinees[k].playing = playing
+    let _ = layout.set_by_name(mut vals, "GroupActorInfos", crate_group(.Some(srv.world_events.crates[i].actor_guid)))
+    let _ = layout.set_by_name(mut vals, "InterpPosition", .Float { v: std.f32.min(age, ends) * srv.drops.matinee_rate })
+    let _ = layout.set_by_name(mut vals, "bIsPlaying", .Bool { v: playing })
+    let still = Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+    if (try {
+        srv.peers[pi].view.matinees[k].ch.replicate_properties(
+            ActorSpawnHeader.dynamic(guid, archetype, Vec3.zero(), still), Vec.new<NetworkGuid>(), layout, vals, flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { detail } => {
+        srv.log_net("[net-crate] pi=$pi matinee not sent: $detail")
+        .None
+    } }) is .Some((b, ex)) {
+        let _ = srv.queue_peer_bunch(pi, move b, ex)
+    }
+}

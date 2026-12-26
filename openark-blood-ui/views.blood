@@ -1670,7 +1670,7 @@ priv fn draw_mods_page(s: AppState, mut v: ui.View<Msg>) {
                         radius: 2.0
                         pad: ui.Insets.xy(11.0, 6.0)
                     })
-                    if s.studio_tool.found {
+                    if audit_ids.len() > 0u64 {
                         v.row("btn_audit_pack", ui.Box { w: .Hug, h: .Hug, align: .Center, style: audit_btn_st }) { mut v =>
                             v.on_click(.AuditModPack)
                             v.text("t", audit_lbl, st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_cyan()))
@@ -1887,18 +1887,18 @@ priv fn draw_mod_card(mut v: ui.View<Msg>, m: ModEntry, idx: u64, on_selected: b
                     v.on_click(.CopySingleModId(m.id))
                     v.text("c", if copied_id { "Copied ✓" } else { "Copy ID" }, st_body(mut v, btn_fs, ui.FACE_MEDIUM, if copied_id { c_good() } else { c_ink2() }))
                 }
-                if m.installed && studio_found {
+                if m.installed {
                     let st_btn = v.style(ui.Style {
-                        bg: .Some(if studio_found { c_cyan_dim() } else { c_bg() })
+                        bg: .Some(c_cyan_dim())
                         hover_bg: .Some(c_raised_hover())
-                        border: .Some(if studio_found { c_cyan() } else { c_line_bright() })
+                        border: .Some(c_cyan())
                         border_w: 1.0
                         radius: 2.0
                         pad: btn_pad
                     })
                     v.row("studio_insp", ui.Box { w: .Hug, h: .Hug, style: st_btn }) { mut v =>
                         v.on_click(.InspectModInStudio(m.id))
-                        v.text("si", "Inspect Mod", st_body(mut v, btn_fs, ui.FACE_SEMIBOLD, if studio_found { c_cyan() } else { c_ink2() }))
+                        v.text("si", "Inspect Mod", st_body(mut v, btn_fs, ui.FACE_SEMIBOLD, c_cyan()))
                     }
                 }
                 v.space()

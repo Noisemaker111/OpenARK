@@ -87,9 +87,17 @@ pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64,
         let ingredient = srv.recipes.recipes[r].ingredients[n].kind
         let qty = (srv.recipes.recipes[r].ingredients[n].qty.to_f32() * DEMOLISH_REFUND_FRACTION).to_u32()
         if ingredient != ITEM_NONE && qty > 0u32 {
-            srv.grant_player_item_and_replicate(pi, actor_idx, ingredient, qty)
+            srv.give_refund(pi, actor_idx, ingredient, qty)
         }
     }
+}
+
+/// Gives back `qty` of an ingredient. A new stack is announced with its first unit, then its count.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity (0x00775310) AddItem, then IncrementItemQuantity
+fn ArkServer.give_refund(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32) {
+    let first = if ai < srv.inventories.len() && srv.inventories[ai].count_kind(kind) > 0u32 { qty } else { 1u32 }
+    srv.grant_player_item_and_replicate(pi, ai, kind, first)
+    if qty > first { srv.grant_player_item_and_replicate(pi, ai, kind, qty - first) }
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PlayDying (0x009c1810)

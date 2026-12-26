@@ -135,7 +135,9 @@ fn ArkServer.limit_walk(mut srv: ArkServer, ai: u64, from: Vec3, to: Vec3, stamp
     if !(rules.walk_speed > 0.0f32) { return to }
     let modifier = srv.survivor_speed_modifier(ai)
     let winded = !(srv.actors.stamina[ai] > 0.0f32)
-    let can_sprint = sprinting && !winded
+    let encumbered = srv.gameplay.max_weight[ai] > 0.0f32 && srv.gameplay.weight[ai] >= srv.gameplay.max_weight[ai] * 0.85f32
+    let injured = srv.actors.health[ai] <= INJURED_HEALTH
+    let can_sprint = sprinting && !winded && !encumbered && !injured
     let slowed = modifier < 0.85f32 || (sprinting && winded)
     if !slowed { return to }
     let base = if crouching { rules.crouch_speed } else if can_sprint { rules.walk_speed * rules.running_modifier } else { rules.walk_speed }
@@ -189,8 +191,11 @@ pub fn ArkServer.step_survivor_stamina(mut srv: ArkServer, dt: f32) {
         let mounted = srv.gameplay.mounted_dino_idx[ai] >= 0i32
         let conscious = srv.gameplay.unconscious[ai] == 0u8
         let moving = !mounted && std.f32.abs(srv.actors.vx[ai]) + std.f32.abs(srv.actors.vy[ai]) > 1.0f32
+        let encumbered = srv.gameplay.max_weight[ai] > 0.0f32 && srv.gameplay.weight[ai] >= srv.gameplay.max_weight[ai] * 0.85f32
+        let injured = srv.actors.health[ai] <= INJURED_HEALTH
         if jumped && !mounted && conscious { srv.spend_stamina(ai, JUMP_STAMINA) }
-        if !mounted && conscious && moving && (flags & FLAG_SPRINT) != 0u8 && srv.actors.mode[ai] == MODE_WALKING && srv.actors.stamina[ai] > 0.0f32 {
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsRunning (0x004de580): Encumbered, Winded, and Injured prevent sprinting
+        if !mounted && conscious && moving && !encumbered && !injured && (flags & FLAG_SPRINT) != 0u8 && srv.actors.mode[ai] == MODE_WALKING && srv.actors.stamina[ai] > 0.0f32 {
             srv.spend_stamina(ai, -rules.running_rate * dt)
         } else if !mounted && conscious && srv.actors.mode[ai] == MODE_SWIMMING {
             // Treading water costs a quarter of swimming.

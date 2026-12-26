@@ -52,6 +52,7 @@ pub enum StockStructKind {
     DinoAncestorsEntry
     LinearColor
     ItemCraftQueueEntry
+    InterpGroupActorInfo
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
@@ -82,6 +83,12 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
     match k {
         .LinearColor => {
             for _ in 0..4u8 { f.push(.Float) }
+        }
+        .InterpGroupActorInfo => {
+            // FInterpGroupActorInfo: GroupName_DEPRECATED, ObjectName, Actors.
+            f.push(.Name)
+            f.push(.Name)
+            f.push(.DynamicArray { elem: .Object })
         }
         .DinoAncestorsEntry => {
             // FDinoAncestorsEntry: the male's name and ids, then the female's.

@@ -278,10 +278,11 @@ pub fn build_matinee_actor_layout() -> RepLayout {
     l.add(17u16, "PlayRate", .Float, .None)
     l.add(18u16, "bLooping", .Bool, .None)
     l.add(19u16, "InterpPosition", .Float, .None)
-    l.add(20u16, "GroupActorInfos", .DynamicArray { elem: .FlattenedStruct { field_count: 2u8 } }, .None)
-    l.add(21u16, "bIsPlaying", .Bool, .None)
+    l.add(20u16, "GroupActorInfos", .DynamicArray { elem: .Struct { kind: .InterpGroupActorInfo } }, .None)
+    // Three bits of one word: stock numbers them last first. A crate's matinee that ends clears 23.
+    l.add(21u16, "bPaused", .Bool, .None)
     l.add(22u16, "bReversePlayback", .Bool, .None)
-    l.add(23u16, "bPaused", .Bool, .None)
+    l.add(23u16, "bIsPlaying", .Bool, .None)
     l.add(24u16, "ReplicationForceIsPlaying", .Byte, .None)
     l
 }

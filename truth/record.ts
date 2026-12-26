@@ -23,7 +23,7 @@ import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readFileSync, re
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { refuseWhilePlaying } from "../tools/net.ts";
-import { ACCEPT, contentDir, filesUnder, MAKING, type Pack, packDir, serverHere, sha256, STORE } from "./score.ts";
+import { ACCEPT, contentDir, filesUnder, LAST_LANDING, type Landing, MAKING, type Pack, packDir, serverHere, sha256, STORE, whyNotRecord } from "./score.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const PACK = MAKING;
@@ -200,6 +200,21 @@ async function stage(same = false): Promise<void> {
   await share();
 }
 
+function lastLanding(): Landing | null {
+  const { runners } = JSON.parse(readFileSync(join(homedir(), ".door", "config.json"), "utf8")) as { runners: string[] };
+  const found: Landing[] = [];
+  const file = `.local/share/OpenARK-accept/truth/${LAST_LANDING}`;
+  for (const runner of runners.filter((r) => !r.includes(":"))) {
+    for (const a of accounts(runner)) {
+      const r = Bun.spawnSync([...SSH, runner, `if [ "$(id -un)" = ${a} ]; then cat ~/${file}; else sudo -n cat ~${a}/${file}; fi 2>/dev/null || true`], { windowsHide: true });
+      if (r.exitCode !== 0) throw new Error(`${runner} did not answer: ${r.stderr.toString().trim().slice(-200)}`);
+      const said = r.stdout.toString().trim();
+      if (said) found.push(JSON.parse(said) as Landing);
+    }
+  }
+  return found.sort((x, y) => y.at.localeCompare(x.at))[0] ?? null;
+}
+
 /** Runs a tool that starts the game, and exits as it does. */
 function play(tool: string[]): never {
   refuseWhilePlaying();
@@ -207,6 +222,14 @@ function play(tool: string[]): never {
 }
 
 // Waiting on the real game outlasts the five minutes a shell gives a command; this lets it finish outside and report back.
+const starts = process.argv[2] === "stock" && ["open", "take"].includes(process.argv[3] ?? "");
+if (starts) {
+  const why = whyNotRecord(lastLanding());
+  if (why) {
+    console.error(`recorder: the real game stays closed: ${why}. That comes first.`);
+    process.exit(1);
+  }
+}
 const longJob = join(homedir(), "Projects/tokens-and-context/tools/long-job.mjs");
 if (existsSync(longJob)) await (await import(longJob)).longJob();
 

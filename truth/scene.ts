@@ -141,6 +141,8 @@ async function join_(): Promise<void> {
     rig(["openark", "game", "wait", "world", "--timeout", "240"]);
   } else {
     if (!rigPid(SLOT)) rig(["up"]);
+    // The PC is in use: its own 30 in the settings does not hold in a world (105 a second were seen).
+    rig(["openark", "game", "console", "t.MaxFPS 30"]);
     keep({ ...s, asked: true });
     rig(["openark", "game", "join", "--testmap", s.testmap, "--wait", "--timeout", "240"]);
   }

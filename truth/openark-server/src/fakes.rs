@@ -1,6 +1,9 @@
 //! Fake servers made from stock's own packets. Each is wrong in one way a player would notice, and the score has to notice too:
 //! a pack is not signed while one of them gets away with it. One is right, and has to win everything.
-use crate::features::{ARRIVING_MS, Session, score};
+use crate::features::{Session, score};
+
+/// What a player finds in view arrives within this of the first creature; what comes later walked in, or the player did.
+const ARRIVING_MS: u64 = 12_000;
 use ark_server_net::wire_proxy::{WireDir, WireEvent, WireValue};
 
 type Fake = fn(&[WireEvent]) -> Vec<WireEvent>;
