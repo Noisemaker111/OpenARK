@@ -404,14 +404,9 @@ fn ArkServer.process_ue_datagram(
                                     srv.not_1to1("rpc-unported:ShooterWeapon::${rpc.function_name}", "received and ignored")
                                 }
                                 if rpc.function_name == "ServerStartFire" || rpc.function_name == "ServerStartAltFire" {
-                                    let _ = srv.send_weapon_rpc(pi, "ClientSimulateWeaponFire", Vec.new<RepPropValue>())
-                                    if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.actors.len() {
-                                        if ai < srv.inventories.len() && ai < srv.gameplay.len() && !srv.melee_swing(pi, ai, rpc.function_name == "ServerStartAltFire") {
-                                            srv.harvest_beach_or_foliage_for_peer(pi, ai, srv.inventories[ai].equipped_weapon_spec().kind)
-                                        }
-                                    }
+                                    if srv.peers[pi].player_actor_idx is .Some(ai) { srv.press_swing(pi, ai, rpc.function_name == "ServerStartAltFire") }
                                 } else if rpc.function_name == "ServerStopFire" || rpc.function_name == "ServerStopAltFire" {
-                                    let _ = srv.send_weapon_rpc(pi, "ClientStopSimulatingWeaponFire", Vec.new<RepPropValue>())
+                                    srv.release_swing(pi, rpc.function_name == "ServerStopAltFire")
                                 }
                             }
                         }
