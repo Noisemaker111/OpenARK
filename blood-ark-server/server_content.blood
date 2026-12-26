@@ -86,11 +86,13 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.container_processors.clear()
     srv.container_blueprints.clear()
     srv.container_queues.clear()
+    srv.craft_sounds.stations.clear()
     srv.container_tribe_only.clear()
     for kind in STRUCT_NONE..=MAX_STRUCT_KIND { srv.push_container_facts(roots, kind, structure_spec(kind).blueprint_path) }
     srv.load_structure_rules(roots)
     srv.load_compost_rule()
     srv.load_boss_world(roots)
+    srv.load_craft_sounds(roots)
     for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST {
         srv.load_death_loot(roots, species, package_of_class_path(species_asset(species).bp_package))
     }
@@ -136,6 +138,7 @@ fn ArkServer.push_container_facts(mut srv: ArkServer, roots: ArkMapRoots, kind: 
     }
     srv.container_blueprints.push(move wire)
     srv.container_queues.push(structure_category_has_inventory(category) && (read_cooked_container_bool(roots, class_path, "bUseCraftQueue") ?? false))
+    srv.push_station_sounds(roots, class_path, structure_category_has_inventory(category))
     // The native constructor lets only the tribe in.
     srv.container_tribe_only.push(structure_category_has_inventory(category) && (read_cooked_container_bool(roots, class_path, "bRemoteInventoryOnlyAllowTribe") ?? true))
 }

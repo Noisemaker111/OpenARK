@@ -364,6 +364,24 @@ pub fn gpu_land_set_splatmap(mut st: GpuLandState, which: u32, width: u32, heigh
     gpu_land_set_tex_slot(mut st, which, GPU_TEX_RGBA8, width, height, rgba, false)
 }
 
+/// Clears a cooked landscape layer texture slot so switching biomes in `slice-batch` never leaks
+/// a previous scene's far/normal layer into a biome that omits it (e.g. beach -> snow).
+/// @derived maps/theislandsubmaps/landscapesublevel.umap
+pub fn gpu_land_clear_layer(mut st: GpuLandState, layer: u32, kind: u32) needs { WgpuFfi } {
+    let slot = if kind == 3u32 {
+        if layer >= 4u32 { return }
+        26u32 + layer
+    } else {
+        if layer >= GPU_LAND_LAYERS || kind > 2u32 { return }
+        2u32 + kind * GPU_LAND_LAYERS + layer
+    }
+    let si = slot.to_u64()
+    if st.srgb_view[si] != 0u64 { let _ = WgpuFfi.release(st.srgb_view[si]); st.srgb_view[si] = 0u64 }
+    if st.view[si] != 0u64 { let _ = WgpuFfi.release(st.view[si]); st.view[si] = 0u64 }
+    if st.tex[si] != 0u64 { let _ = WgpuFfi.release(st.tex[si]); st.tex[si] = 0u64 }
+    st.dxbc_dirty = true
+}
+
 /// Uploads a cooked landscape layer texture (`kind`: 0=diff sRGB, 1=norm, 2=far sRGB, 3=shared).
 /// @derived maps/theislandsubmaps/landscapesublevel.umap
 pub fn gpu_land_set_layer(mut st: GpuLandState, layer: u32, kind: u32, fmt_code: u32, width: u32, height: u32, pixels: [u8]) -> bool needs { WgpuFfi } {
