@@ -188,6 +188,15 @@ fn view(events: &[WireEvent]) -> View {
             {
                 v.requests.push((e.t_ms, n.clone()));
             }
+            // The client can be the first to use the player's inventory, and then the server never says its name.
+            if e.kind == "subobject"
+                && let (Some(g), Some(p), Some(n)) = (e.guid.filter(|g| *g > 1), e.actor_guid, &e.name)
+                && !now.shown.contains_key(&g)
+                && let Some((class, id)) = now.shown.get(&p).cloned()
+            {
+                now.shown.insert(g, (format!("{class}/{n}"), id));
+                if owned.contains(&p) { owned.insert(g); }
+            }
             continue;
         }
         if e.kind == "raw_undecoded" {
