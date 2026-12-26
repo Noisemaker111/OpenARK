@@ -375,16 +375,13 @@ pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals:
     let x = srv.actors.px[ai]
     let y = srv.actors.py[ai]
     let pz = srv.actors.pz[ai]
-    let land = srv.collision.landscape_z_at(x, y, pz + 60.0f32)
-    if srv.collision.static_bvh.raycast(Vec3 { x, y, z: pz + 60.0f32 }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) is .Some(hit) && hit.normal.z >= 0.45f32 {
-        let on_mesh = match land { .Some(lz) => hit.impact_point.z > lz - 5.0f32, .None => true }
-        if on_mesh {
-            let path = static_base_path_for_face(srv.collision, hit.face_index)
-            if !path.is_empty() {
-                let base_guid = srv.guid_cache.register_static_path(path, Guid.zero())
-                let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base_guid })
-                return
-            }
+    let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[ai])
+    if srv.collision.mesh_stood_on(Vec3.new(x, y, pz), shape) is .Some(face) {
+        let path = static_base_path_for_face(srv.collision, face)
+        if !path.is_empty() {
+            let base_guid = srv.guid_cache.register_static_path(path, Guid.zero())
+            let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base_guid })
+            return
         }
     }
     let tile_name = landscape_tile_name_at(srv.collision, x, y)

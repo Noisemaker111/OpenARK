@@ -116,7 +116,7 @@ priv fn ArkServer.start_swing(mut srv: ArkServer, pi: u64, ai: u64) needs { std.
     if state.kind != kind { return srv.release_swing(pi, state.held_alt) }
     let .Some(t) = srv.weapon_tool(kind) else { return }
     if !(state.next_at - srv.harvest.tools[t].early.to_f64() < now) { return }
-    let still = !srv.harvest.tools[t].still_swings.is_empty() && srv.swing_meets_node(ai, kind)
+    let still = !srv.harvest.tools[t].still_swings.is_empty() && srv.swing_meets_solid(ai, srv.peers[pi].view_pitch, kind)
     let count = if still { srv.harvest.tools[t].still_swings.len() } else { srv.harvest.tools[t].swings.len() }
     if count == 0u64 {
         srv.not_1to1("swing-without-animation:$kind", "the weapon's class names no swing, so it does not swing")
@@ -163,11 +163,55 @@ fn ArkServer.step_swings(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     }
 }
 
-/// Whether a resource node is in the swing's reach: the weapon plays the swing that stops in it.
-/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) bLastMeleeHitStationary
-priv fn ArkServer.swing_meets_node(srv: ArkServer, ai: u64, kind: u16) -> bool {
-    let reach = item_spec(kind).range_cm + 140.0f32
-    srv.foliage.find_nearest_in_range(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], reach).is_some()
+/// Where the survivor looks, as far as `weapon` reaches, and how wide its swing is.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) FPVMeleeTraceFXRange, TheMeleeSwingRadius
+priv fn ArkServer.swing_line(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -> (Vec3, Vec3, f32) {
+    let k = weapon.to_u64()
+    let trace = if k < srv.melee_traces.len() { srv.melee_traces[k] } else { MeleeTraceSpec.native() }
+    let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
+    let pitch = pitch_deg * (std.f32.PI / 180.0f32)
+    let flat = std.f32.cos(pitch)
+    let eye = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 64.0f32)
+    (eye, Vec3.new(flat * std.f32.cos(yaw), flat * std.f32.sin(yaw), std.f32.sin(pitch)).scale(trace.range), trace.radius)
+}
+
+/// Whether the swing meets the ground, a rock, a tree or a structure: the weapon plays the swing that
+/// stops in it.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) bLastMeleeHitStationary: the component hit does not move
+priv fn ArkServer.swing_meets_solid(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -> bool {
+    let (eye, along, radius) = srv.swing_line(ai, pitch_deg, weapon)
+    if srv.collision.raycast(eye, along, 1.0f32).is_some() || srv.collision.sweep_sphere(eye, along, radius, 1.0f32).is_some() { return true }
+    let k = weapon.to_u64()
+    k < srv.melee_traces.len() && srv.structures.struck_by_swing(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], srv.actors.yaw[ai], srv.melee_traces[k].range + radius).is_some()
+}
+
+/// The tree, rock or bush the survivor strikes: the one they look at, else the nearest that nothing collides with.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) LineTraceSingle, then SweepSingle; UHierarchicalInstancedStaticMeshComponent hit item
+fn ArkServer.struck_node(srv: ArkServer, ai: u64, pitch_deg: f32, weapon: u16) -> Option<u64> {
+    let (eye, along, radius) = srv.swing_line(ai, pitch_deg, weapon)
+    for wide in [false, true] {
+        // The ground in front of it stops the swing.
+        let met = if wide { srv.collision.sweep_sphere(eye, along, radius, 1.0f32) } else { srv.collision.raycast(eye, along, 1.0f32) }
+        let .Some(hit) = met else { continue }
+        let .Some(number) = hit.placed_solid() else { continue }
+        let at = srv.collision.static_bvh.placed.solids[number.to_u64()].at.translation
+        let near = srv.foliage.nodes_within(at.x, at.y, at.z, 1.0f32)
+        for i in 0..near.len() {
+            if srv.foliage.nodes[near[i]].solid.number == .Some(number) { return .Some(near[i]) }
+        }
+    }
+    let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let around = srv.foliage.nodes_within(at.x, at.y, at.z, srv.inventories[ai].equipped_weapon_spec().range_cm + 140.0f32)
+    let best: Option<u64> = .None
+    let least = 0.0f32
+    for i in 0..around.len() {
+        let n = srv.foliage.nodes[around[i]]
+        if n.solid.number.is_some() { continue }
+        let away = Vec3.new(n.x, n.y, n.z).sub(at)
+        let d2 = away.dot(away)
+        if best.is_none() || d2 < least { best = .Some(around[i]); least = d2 }
+    }
+    best
 }
 
 /// Strikes with what `ai` holds: the creature the swing traces (not on alt fire), else a corpse, a
@@ -207,9 +251,7 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
             srv.wear_weapon(pi, ai, 1.0f32)
             return
         }
-        let px = srv.actors.px[ai]; let py = srv.actors.py[ai]; let pz = srv.actors.pz[ai]
-        let reach = wspec.range_cm + 140.0f32
-        if srv.foliage.find_nearest_in_range(px, py, pz, reach) is .Some(node_idx) {
+        if srv.struck_node(ai, srv.peers[pi].view_pitch, wspec.kind) is .Some(node_idx) {
             let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
             if srv.swing_at_node(node_idx, wspec.kind, srv.work_factor(ai), eff_mults.harvest_mult) is .Some(gain) {
                 srv.take_harvest(pi, ai, gain)

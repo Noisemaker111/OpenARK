@@ -282,6 +282,25 @@ pub fn CollisionWorld.standing_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: 
     if met is .Some(h) && !h.start_penetrating { probe_z - drop * h.t } else { ground }
 }
 
+/// The mesh a creature with its feet at `feet` stands on, by the face its whole body comes down on, or
+/// nothing where the ground holds it up. What is too steep to stand on is asked again with a ray.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (capsule sweep first, line trace when it finds no floor), FindFloor (0x024dd3a0)
+fn CollisionWorld.mesh_stood_on(w: CollisionWorld, feet: Vec3, shape: CharacterCollisionShape) -> Option<u32> {
+    let down = Vec3.new(0.0f32, 0.0f32, -2.0f32 * shape.step_height)
+    let start = feet.add(Vec3.new(0.0f32, 0.0f32, shape.half_height + shape.step_height))
+    let radius = f32_max(shape.radius - 0.1501f32, 0.0f32)
+    let segment = f32_max(shape.half_height - shape.radius, 0.0f32)
+    if w.static_bvh.sweep_capsule(start, down, radius, segment, 1.0f32) is .Some(mesh) && !mesh.start_penetrating && mesh.impact_normal.z >= 0.45f32 {
+        let .Some(first) = w.sweep_capsule(start, down, radius, segment, 1.0f32) else { return .None }
+        return if first.start_penetrating || first.t >= mesh.t { .Some(mesh.face_index) } else { .None }
+    }
+    let above = feet.z + 60.0f32
+    let .Some(hit) = w.static_bvh.raycast(Vec3.new(feet.x, feet.y, above), Vec3.new(0.0f32, 0.0f32, -2000.0f32), 1.0f32) else { return .None }
+    if hit.normal.z < 0.45f32 { return .None }
+    if w.landscape_z_at(feet.x, feet.y, above) is .Some(land) && hit.impact_point.z <= land - 5.0f32 { return .None }
+    .Some(hit.face_index)
+}
+
 /// Makes one foliage node block or stop blocking, as it empties or grows back.
 /// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50), ShowHarvestingElement (0x007484f0), UHierarchicalInstancedStaticMeshComponent::RemoveInstance (0x02565ea0)
 pub fn ArkServer.set_node_solid(mut srv: ArkServer, node: u64, solid: bool) {
