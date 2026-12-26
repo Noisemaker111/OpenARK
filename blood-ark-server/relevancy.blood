@@ -99,6 +99,8 @@ pub struct PeerView {
     pub ridden: Option<u64>
     /// Moves left in which a client that just got off a mount is corrected to where it stands.
     pub resync_moves: u32
+    /// True after a server-side teleport until the first post-teleport move arrives near the destination.
+    pub teleport_resync: bool
     pub move_clock: MoveClock
 }
 
@@ -125,6 +127,7 @@ pub fn PeerView.new() -> PeerView {
         death_told: false,
         ridden: .None,
         resync_moves: 0u32,
+        teleport_resync: false,
         move_clock: MoveClock { body: .None, stamp: 0.0f32 },
     }
 }
@@ -368,7 +371,7 @@ pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals:
     let y = srv.actors.py[ai]
     let pz = srv.actors.pz[ai]
     let land = srv.collision.landscape_z_at(x, y, pz + 60.0f32)
-    if srv.collision.static_bvh.raycast(Vec3 { x, y, z: pz + 60.0f32 }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) is .Some(hit) && hit.normal.z >= 0.707f32 {
+    if srv.collision.static_bvh.raycast(Vec3 { x, y, z: pz + 60.0f32 }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) is .Some(hit) && hit.normal.z >= 0.45f32 {
         let on_mesh = match land { .Some(lz) => hit.impact_point.z > lz - 5.0f32, .None => true }
         if on_mesh {
             let path = static_base_path_for_face(srv.collision, hit.face_index)

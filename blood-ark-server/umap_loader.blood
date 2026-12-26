@@ -1931,7 +1931,7 @@ pub fn load_umap_file_with_assets(
             // The sea's surface is a height, not a floor: the stock client wades and swims through it.
             continue
         }
-        if is_sm && !blocking {
+        if is_sm && (!blocking || (ascii_lower_str(package_path).ends_with("cave_1") && (owner_name_lo.contains("oceanplane") || prop_bool(span.props, "bcreatedbyconstructionscript") == .Some(true)))) {
             continue
         }
         let .Some(sm_idx) = prop_i32(span.props, edata.view_of(), "staticmesh") else { continue }
@@ -2031,7 +2031,7 @@ pub fn load_umap_file_with_assets(
                             emb_sm_inst += 1u64
                         }
                     } else if hism_span is .Some((arr_off, cnt)) {
-                        let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
+                        let take_n = if cnt < max_hism_per_comp || (ascii_lower_str(package_path).ends_with("cave_1") && find_raw_prop(span.props, "overridewalkablefloorz").is_some()) { cnt } else { max_hism_per_comp }
                         hism_inst += place_instances(cached.tris, edata.view_of(), arr_off, take_n, comp_xf, mut tris, mut foliage_instances, own_from)
                     }
                 }
@@ -2049,7 +2049,7 @@ pub fn load_umap_file_with_assets(
                                 ext_sm_inst += 1u64
                             }
                         } else if hism_span is .Some((arr_off, cnt)) {
-                            let take_n = if cnt < max_hism_per_comp { cnt } else { max_hism_per_comp }
+                            let take_n = if cnt < max_hism_per_comp || (ascii_lower_str(package_path).ends_with("cave_1") && find_raw_prop(span.props, "overridewalkablefloorz").is_some()) { cnt } else { max_hism_per_comp }
                             hism_inst += place_instances(cached.tris, edata.view_of(), arr_off, take_n, comp_xf, mut tris, mut foliage_instances, own_from)
                         }
                     }
@@ -2314,7 +2314,7 @@ fn discover_map_umaps(roots: ArkMapRoots, max_adjacent_sublevels: u64) -> Vec<(s
     let adj_count = 0u64
     for i in 0..lower_names.len() {
         let lo = lower_names[i]
-        let is_core = is_main_umap_name(lo, desc.main_umap_stems) || (!primary_landscape_lo.is_empty() && lo == primary_landscape_lo) || lo.starts_with("bossarena_")
+        let is_core = is_main_umap_name(lo, desc.main_umap_stems) || (!primary_landscape_lo.is_empty() && lo == primary_landscape_lo) || lo.starts_with("bossarena_") || lo == "cave_1.umap"
         if !is_core {
             if max_adjacent_sublevels > 0u64 && adj_count >= max_adjacent_sublevels {
                 continue
@@ -2506,7 +2506,7 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
         for wi in 0..umaps[ui].water_volumes.len() {
             all_water.push(umaps[ui].water_volumes[wi])
         }
-        if umaps[ui].has_water_plane {
+        if umaps[ui].has_water_plane && !has_water_plane {
             has_water_plane = true
             ocean_water_z = umaps[ui].ocean_water_z
         }

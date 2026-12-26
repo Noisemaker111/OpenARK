@@ -60,7 +60,7 @@ priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { 
     spawn_volumes.push((0u64, 1.0f32))
     srv.wild.zones.clear()
     srv.wild.zones.push(SpawnZone {
-        name: "", manual: false, desired, container, count_volumes, spawn_volumes, never_water: true, only_water: false,
+        name: "", manual: false, desired, container, count_volumes, spawn_volumes, never_water: true, only_water: false, only_sublevel_water: false,
         interval: 45.0f32, interval_max: 0.0f32, next_at: 0.0f64,
         only_classes: Vec.new<str>(), ignore_classes: Vec.new<str>(),
     })

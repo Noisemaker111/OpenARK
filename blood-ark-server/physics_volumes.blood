@@ -60,3 +60,17 @@ pub fn CollisionWorld.water_z_at(w: CollisionWorld, x: f32, y: f32, z: f32) -> O
     if best.is_none() && dry.is_none() && w.has_water_plane { return .Some(w.ocean_water_z) }
     best
 }
+
+/// Water surface from explicit water volumes only, ignoring the global ocean plane.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::bOnlyCheckMySublevelWater
+pub fn CollisionWorld.volume_water_z_at(w: CollisionWorld, x: f32, y: f32, z: f32) -> Option<f32> {
+    let best: Option<f32> = .None
+    for vi in 0..w.water_volumes.len() {
+        let vol = w.water_volumes[vi]
+        let b = vol.bounds
+        if !vol.wet || x < b.min.x || x > b.max.x || y < b.min.y || y > b.max.y || z < b.min.z - 500.0f32 || z > vol.surface_z + 250.0f32 { continue }
+        if best is .Some(top) && top >= vol.surface_z { continue }
+        best = .Some(vol.surface_z)
+    }
+    best
+}
