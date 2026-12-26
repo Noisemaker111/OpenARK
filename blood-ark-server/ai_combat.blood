@@ -282,6 +282,7 @@ pub struct ActorGameplay {
     /// Above 0, this creature's own flying speed limit (a boss on its flight path).
     pub fly_cap: f32
     pub flight: FlightState
+    pub gang: Gang
     /// What buffs like `Buff_Webbed` leave of its speed.
     pub buff_speed: f32
     pub ride_tag: str
@@ -397,6 +398,7 @@ pub fn make_actor_gameplay_row(
         cast_left: 0.0f32,
         fly_cap: 0.0f32,
         flight: FlightState.fresh(),
+        gang: Gang.fresh(),
         buff_speed: 1.0f32,
         ride_tag: "",
         is_female: if is_player { 0u8 } else { (actor_id & 1u32).to_u8() },
@@ -489,7 +491,7 @@ pub fn apply_damage_and_torpor(
     let atk_mult = if attacker_idx >= 0i32 && attacker_idx.to_u64() < actors.len() {
         let ai = attacker_idx.to_u64()
         let base_m = if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
-        base_m * gp.melee_damage_mult[ai] * imprint_deals(gp, ai)
+        base_m * gp.melee_damage_mult[ai] * imprint_deals(gp, ai) * gang_deals(gp, ai)
     } else {
         1.0f32
     }
@@ -543,7 +545,7 @@ pub fn apply_final_damage(
         gp.bp_pending[victim_idx] = gp.bp_pending[victim_idx] + dmg
         gp.bp_attacker[victim_idx] = attacker_idx
     }
-    let dmg = if held { 0.0f32 } else { dmg * imprint_takes(gp, victim_idx) }
+    let dmg = if held { 0.0f32 } else { dmg * imprint_takes(gp, victim_idx) * gang_takes(gp, victim_idx) }
     defend_survivor(actors, mut gp, victim_idx, attacker_idx, dmg)
     let hp = actors.health[victim_idx] - dmg
     let killed = hp <= 0.0f32

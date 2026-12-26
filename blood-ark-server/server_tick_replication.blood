@@ -225,6 +225,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             let dvals = srv.build_dino_props(ai)
             srv.set_dino_identity_props(ai, srv.peers[pi].dino_guids[di], mut dvals)
             srv.set_dino_movement_base(ai, mut dvals)
+            let layout = srv.layout_dino.clone()
             let flags = if srv.own_mount(pi, ai, mut dvals) { ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false } } else { sim_flags }
             let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].dino_guids[di])
             let dsubs = Vec.new<SubobjectRepEntry>()
@@ -234,9 +235,14 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
                 srv.peers[pi].dino_inv_guids[di] = bag.guid
                 dsubs.push(bag)
             }
+            // Behind the native values come its Blueprint's own.
+            if srv.with_script_values(ai, dvals) is .Some((full, vals, _)) {
+                layout = move full
+                dvals = move vals
+            }
             if (try {
                 srv.peers[pi].dino_channels[di].replicate_properties_and_subobjects(
-                    dummy_spawn, Vec.new<NetworkGuid>(), srv.layout_dino, dvals, mut dsubs, flags,
+                    dummy_spawn, Vec.new<NetworkGuid>(), layout, dvals, mut dsubs, flags,
                     mut srv.peers[pi].package_map, srv.guid_cache,
                 )?
             } catch { NetError { .. } => .None }) is .Some((b, ex)) {

@@ -63,6 +63,7 @@ pub struct DinoAi {
     pub poop_max: f32
     pub poop_life: f32
     pub flight: FlightFacts
+    pub gang: GangRule
 }
 
 /// The row value before cooked content is applied: the species table stays in charge.
@@ -108,6 +109,7 @@ pub fn DinoAi.unread() -> DinoAi {
         poop_max: 0.0f32,
         poop_life: 0.0f32,
         flight: FlightFacts.unread(),
+        gang: GangRule.none(),
     }
 }
 
@@ -263,6 +265,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
         poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),
         flight: load_flight_facts(roots, dino, controller),
+        gang: load_gang_rule(roots, dino, body),
     })
 }
 

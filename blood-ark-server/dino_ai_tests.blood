@@ -54,6 +54,10 @@ test "cooked sight, wander, reach and temperament match the dumped Blueprints" {
         // Each kind idles by its own tree: a Troodon rests briefly, a Quetzal's flying tree hands over to a long walk, a Tridacna stays put.
         let .Some(troodon) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP", teams) else { assert false; return }
         assert troodon.idle.rest == RandomWait { least: 0.0f32, extra: 1.5f32, power: 3.0f32 } && troodon.idle.lost.least == 1.0f32
+        // Company: a Troodon's own numbers, a Megalodon's from the native class, none for a Dodo.
+        assert troodon.gang.most == 4i32 && troodon.gang.reach == 3000.0f32 && troodon.gang.dealt_each == 0.33f32
+        let .Some(mega) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Megalodon/Megalodon_Character_BP", teams) else { assert false; return }
+        assert mega.gang.most == 8i32 && mega.gang.taken_each == -0.085f32 && dodo.gang.most == 0i32
         let .Some(quetz) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Quetzalcoatlus/Quetz_Character_BP", teams) else { assert false; return }
         assert quetz.idle.walks && quetz.idle.secs == 120.0f32 && quetz.idle.reach == 300.0f32
         let .Some(clam) = load_dino_ai(roots, "/Game/Abyss/Dinos/Tridacna/Tridacna_Character_BP", teams) else { assert false; return }
