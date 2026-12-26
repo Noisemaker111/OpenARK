@@ -25,7 +25,7 @@
 // is never written.
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { packDeltaFiles, REPO, shQuote, sshRun, TARGET_DIR } from "../lib/ssh.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
 import { computeCargoBuild, prebuiltOnBox, type OffBoxBuilder, type OffBoxRequest } from "./offbox.ts";
@@ -385,7 +385,7 @@ export async function runServerLive(o: LiveOpts): Promise<LiveRow[]> {
   }
   if (!o.libs) {
     await o.step("checks", () => {
-      const rep = runOfflineRepoChecks(REPO);
+      const rep = runOfflineRepoChecks(resolve(REPO, ".."));
       if (!rep.ok) {
         const bad = rep.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`);
         throw new Error(`offline repo checks failed: ${bad.join("; ")}; nothing promoted`);
