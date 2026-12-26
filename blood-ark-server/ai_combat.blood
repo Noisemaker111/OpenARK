@@ -740,13 +740,7 @@ priv fn steer_toward_3d_aquatic(
     }
     let dx = target_x - px
     let dy = target_y - py
-    let horiz = std.f32.sqrt(dx * dx + dy * dy)
-    let raw_dz = clamped_tz - pz
-    let max_dz = horiz * 0.5f32
-    let dz = clamp_f32(raw_dz, -max_dz, max_dz)
-    if !is_aquatic_species(gp.species_id[i]) && pz >= water_z - 35.0f32 && dz > 0.0f32 {
-        dz = 0.0f32
-    }
+    let dz = clamped_tz - pz
     let d3_sq = dx * dx + dy * dy + dz * dz
     if d3_sq < 25.0f32 {
         actors.ax[i] = 0.0f32
