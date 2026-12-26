@@ -86,6 +86,7 @@ pub struct WeaponCatalogEntry {
     pub aliases: Vec<str>
     pub hotbar_slot: Option<u32>
     pub is_ranged: bool
+    pub projectile_family: u8 = 0u8
     pub light_intensity: f32
     pub mesh_rel_fallback: str
     pub off_right_m: f32
@@ -209,6 +210,7 @@ pub fn default_weapon_catalog() -> Vec<WeaponCatalogEntry> {
             aliases: ["tekrifle", "weaptekrifle"],
             hotbar_slot: .Some(3u32),
             is_ranged: true,
+            projectile_family: 2u8,
             light_intensity: -1.6f32,
             mesh_rel_fallback: "",
             off_right_m: 0.05f32,
@@ -238,6 +240,7 @@ pub fn default_weapon_catalog() -> Vec<WeaponCatalogEntry> {
             aliases: ["bow", "weapbow"],
             hotbar_slot: .Some(7u32),
             is_ranged: true,
+            projectile_family: 3u8,
             light_intensity: 0.0f32,
             mesh_rel_fallback: "",
             off_right_m: 0.03f32,

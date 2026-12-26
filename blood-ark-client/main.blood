@@ -1884,12 +1884,12 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 inv_ui_dirty = true
             }
             handle_hotbar_and_fire(
-                pst, cfg.underwater_cam, cfg.has_weapon_override, dirs, cfg.max_tex, inv_ui_on,
+                pst, surv, eye, cfg.underwater_cam, cfg.has_weapon_override, dirs, cfg.max_tex, inv_ui_on,
                 mut live_sess_opt, mut umg_inv, mut umg_hud, mut vm_bank_opt,
                 mut active_hb_slot, mut prev_hb_mask, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
-            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt)
+            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty)
             handle_e_interact(
                 pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(),
                 mut surv, mut flyer_ctrl, mut live_sess_opt,
@@ -1911,8 +1911,8 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             last_ns = now_ns
             sim_t += dt
 
-            // Suppress world camera mouse-look & WASD movement while cursor is unlocked in Inventory UI
-            let cam_pst = if inv_ui_on {
+            // Suppress world camera mouse-look & WASD movement while cursor is unlocked in Inventory UI or typing chat
+            let cam_pst = if inv_ui_on || live_chat.open {
                 WindowPollState {
                     running: pst.running, width: pst.width, height: pst.height,
                     key_mask: 0u32, mouse_dx: 0i32, mouse_dy: 0i32,

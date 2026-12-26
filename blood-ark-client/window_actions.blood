@@ -4,6 +4,8 @@ namespace blood_ark_client
 /// @derived ShooterGame.exe AShooterPlayerController::OnUseItemSlot; ShooterGameServer.pdb AShooterPlayerController::ServerEquipPawnItem_Implementation
 fn handle_hotbar_and_fire(
     pst: WindowPollState,
+    surv: SurvivorController,
+    eye: math.Vec3,
     underwater_cam: bool,
     has_weapon_override: bool,
     dirs: ArkGameDirs,
@@ -85,8 +87,11 @@ fn handle_hotbar_and_fire(
                     write_line("build_mode: cancelled via RMB")
                 }
             }
-            // Live LMB primary weapon fire (`ServerStartWeaponFire` 343) or harvest (`ServerStartWeaponAltFire` 342) + swing animation
+            // Live LMB primary weapon fire (`ServerFireProjectileEx`/`ServerFireProjectile` for ranged,
+            // `ServerStartWeaponFire` 343 + `ServerStartWeaponAltFire` 342 for melee/harvest) + swing/recoil animation
             let lmb_down = (pst.key_mask & WIN_KEY_LMB) != 0u32
+            let active_wname = if vm_bank_opt is .Some(b) { b.active_weapon_name.clone() } else { "" }
+            let proj_fam = catalog_projectile_family(active_wname)
             if lmb_down && !prev_lmb_down && !inv_ui_on && !hotbar_clicked && build.kind != 0u16 {
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
@@ -95,6 +100,35 @@ fn handle_hotbar_and_fire(
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                     }
                     .None => {}
+                }
+            } else if proj_fam == 3u8 && !inv_ui_on && !hotbar_clicked && build.kind == 0u16 {
+                // Bow / Spear: press draws bowstring (`ServerSetPullString(true)`), release looses arrow (`ServerFireProjectileEx`).
+                if lmb_down && !prev_lmb_down {
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            let _ = sess.send_ranged_pull_rpc(true)
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
+                    }
+                } else if !lmb_down && prev_lmb_down {
+                    if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                        bank.trigger_swing(true)
+                        vm_bank_opt = .Some(move bank)
+                    }
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            let cp = std.f32.cos(surv.pitch_rad); let sp = std.f32.sin(surv.pitch_rad)
+                            let sy = std.f32.sin(surv.yaw_rad); let cy = std.f32.cos(surv.yaw_rad)
+                            let ox = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
+                            let oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
+                            let oz = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_z + (surv.y - eye.y) * 100.0f32 + 64.0f32 } else { surv.y * 100.0f32 + 64.0f32 }
+                            let sent = sess.send_ranged_fire_rpc(3u8, ox, oy, oz, sy * cp, cy * cp, sp, 3000.0f32, 1i32)
+                            write_line("ranged_fire: bow/spear weapon='$active_wname' rpc_sent=$sent")
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
+                    }
                 }
             } else if lmb_down && !prev_lmb_down && !inv_ui_on && !hotbar_clicked {
                 let is_ranged = if vm_bank_opt is .Some(b) { b.active_is_ranged() } else { false }
@@ -105,6 +139,14 @@ fn handle_hotbar_and_fire(
                 }
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
+                        if proj_fam == 2u8 {
+                            let cp = std.f32.cos(surv.pitch_rad); let sp = std.f32.sin(surv.pitch_rad)
+                            let sy = std.f32.sin(surv.yaw_rad); let cy = std.f32.cos(surv.yaw_rad)
+                            let ox = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
+                            let oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
+                            let oz = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_z + (surv.y - eye.y) * 100.0f32 + 64.0f32 } else { surv.y * 100.0f32 + 64.0f32 }
+                            let _ = sess.send_ranged_fire_rpc(2u8, ox, oy, oz, sy * cp, cy * cp, sp, 4500.0f32, 1i32)
+                        }
                         let _ = sess.send_weapon_fire_rpc()
                         if !is_ranged {
                             let _ = sess.send_harvest_rpc()

@@ -60,17 +60,22 @@ pub fn handle_live_chat(
     inv_ui_on: bool,
     mut chat: LiveChatState,
     mut live_sess_opt: Option<LiveUdpSession>,
+    mut umg_hud: UmgHudUi,
+    mut inv_ui_dirty: bool,
 ) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host } {
+    let changed = false
     let enter_down = (pst.key_mask & WIN_KEY_ENTER) != 0u32
     if !chat.open && !inv_ui_on && enter_down && !chat.prev_enter {
         chat.open = true
         chat.draft.clear()
         let _ = ArkWin32Host.set_chat_mode(1i32)
         write_line("chat_input: open (type message, Enter to send, Esc to cancel)")
+        changed = true
     } else if chat.open {
         let tbuf = Vec.filled(128u64, 0u8)
         let n = ArkWin32Host.poll_text(mut tbuf.items.slice_mut(0u64, 128u64))
         if n > 0i32 {
+            changed = true
             let commit_opt = chat.feed_bytes(tbuf.view_of()[0u64..n.to_u64()])
             if !chat.open {
                 let _ = ArkWin32Host.set_chat_mode(0i32)
@@ -96,8 +101,87 @@ pub fn handle_live_chat(
         while chat.seen_rx < total {
             let cm = ls.rpc_events.chat_messages[chat.seen_rx]
             write_line("chat_rx: [${cm.sender_name}] ${cm.message}")
+            umg_hud.hud_state.chat_lines.push("[${cm.sender_name}] ${cm.message}")
+            if umg_hud.hud_state.chat_lines.len() > 6u64 {
+                let trimmed = Vec.new<str>()
+                for ci in 1u64..umg_hud.hud_state.chat_lines.len() {
+                    trimmed.push(umg_hud.hud_state.chat_lines[ci].clone())
+                }
+                umg_hud.hud_state.chat_lines = move trimmed
+            }
             chat.seen_rx += 1u64
+            changed = true
         }
+    }
+    if changed {
+        umg_hud.hud_state.chat_open = chat.open
+        umg_hud.hud_state.chat_draft = if chat.open { std.text.from_utf8_lossy(chat.draft.view_of()) } else { "" }
+        inv_ui_dirty = true
+    }
+}
+
+/// Appends a bottom-left live chat overlay (`Border` + `TextBlock` lines + active typing draft)
+/// onto the cooked `PlayerHUDNew_C` root canvas when chat is open or messages have been received.
+/// @derived UChatBoxWidget::DrawWidget (ShooterGame.pdb)
+pub fn hud_append_chat_overlay(mut doc: UmgDocument, root_id: u64, st: HudUiState) {
+    let lines = Vec.new<str>()
+    let start = if st.chat_lines.len() > 6u64 { st.chat_lines.len() - 6u64 } else { 0u64 }
+    for i in start..st.chat_lines.len() {
+        lines.push(st.chat_lines[i].clone())
+    }
+    if st.chat_open {
+        lines.push("> ${st.chat_draft}_")
+    }
+    if lines.is_empty() { return }
+    let line_h = 22.0f32
+    let panel_h = lines.len().to_f32() * line_h + 16.0f32
+    let base_top = -140.0f32 - panel_h
+    for li in 0..lines.len() {
+        let nid = doc.nodes.len()
+        let sl = UmgSlotData.default_canvas()
+        sl.anchor_min_x = 0.0f32; sl.anchor_min_y = 1.0f32
+        sl.anchor_max_x = 0.0f32; sl.anchor_max_y = 1.0f32
+        sl.off_left = 28.0f32
+        sl.off_top = base_top + li.to_f32() * line_h
+        sl.off_right = 560.0f32
+        sl.off_bottom = line_h
+        sl.z_order = 20i32
+        let is_draft = st.chat_open && (li + 1u64 == lines.len())
+        let col = if is_draft { UmgColor.rgba(0.55f32, 0.95f32, 1.0f32, 1.0f32) } else { UmgColor.rgba(0.95f32, 0.97f32, 1.0f32, 0.95f32) }
+        let fnt = UmgFontInfo.default_ark()
+        fnt.size = 15i32
+        doc.nodes.push(UmgWidgetNode {
+            id: nid, export_idx: 0u64, name: "HudChatLine_$li", scope_path: "hud/chat_line_$li",
+            class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+            visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+            render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+            brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+            brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+            color_and_opacity: col, has_color_and_opacity: true,
+            child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+            is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+            is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(),
+            text: lines[li].clone(), hint_text: "", font: move fnt,
+            justify: .Left, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.9f32),
+            has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+            width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+            max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+            active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+            grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+            scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+            data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+            data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+            data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+            use_foreground_color: false, clip_children: false,
+            display_string: "", display_string_color: UmgColor.white(),
+            display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+            display_string_with_item: false, explicit_slot_index: -1i32,
+            item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+            item_equipped: false, item_durability: -1.0f32,
+        })
+        doc.nodes[root_id].children.push(nid)
     }
 }
 
