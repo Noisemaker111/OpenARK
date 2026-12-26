@@ -23,3 +23,15 @@ pub fn build_character_movement_layout() -> RepLayout {
     l.add(2u16, "bReplicates", .Bool, .None)
     l
 }
+
+/// Full stock v361.7 `FRepLayout` for `/Script/ShooterGame.StructurePaintingComponent` (4 handles).
+/// @derived ShooterGameServer.pdb UStructurePaintingComponent::GetLifetimeReplicatedProps (0x00fe16c0)
+pub fn build_painting_component_layout() -> RepLayout {
+    let l = RepLayout.new("StructurePaintingComponent")
+    l.add(1u16, "bIsActive", .Bool, .None)
+    l.add(2u16, "bReplicates", .Bool, .None)
+    l.starts_as(.Bool { v: true })
+    l.add(3u16, "PaintingRevision", .Int32, .None)
+    l.add(4u16, "UniquePaintingId", .Int32, .None)
+    l
+}
