@@ -118,6 +118,18 @@ pub fn ArkServer.load_visible_foliage_levels(mut srv: ArkServer) needs { std.sys
             let pk = Packages { files: move files, loaded: Map.new<str, u64>() }
             for e in 0..pk.files[0].pkg.exports.len() {
                 let ex = pk.files[0].pkg.exports[e]
+                if pk.files[0].pkg.class_of(ex) == "World" {
+                    let wname = pk.files[0].pkg.name(ex.object_name)
+                    if wname.eq_ignore_ascii_case(stem) && wname != stem {
+                        let cut = pkg.len() - stem.len()
+                        pkg = "${pkg[0u64..cut]}$wname"
+                        stem = move wname
+                    }
+                    break
+                }
+            }
+            for e in 0..pk.files[0].pkg.exports.len() {
+                let ex = pk.files[0].pkg.exports[e]
                 if pk.files[0].pkg.class_of(ex) != "InstancedFoliageActor" { continue }
                 let actor_name = pk.files[0].pkg.name(ex.object_name)
                 let actor_lo = ascii_lower_str(actor_name.clone())
