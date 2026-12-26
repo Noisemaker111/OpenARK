@@ -806,6 +806,10 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     let (eye_d, eye_ran) = ge_encode_eye_and_lut(enc, mut r)
     fs.main_draw_calls += eye_d
     if eye_ran { exec_pb |= (1u32 << 20u32) }
+    gpu_ls_update_cbs(mut r.light_shafts, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
+    let (ls_d, ls_ran) = gpu_ls_encode(enc, mut r.scratch_rp, r.light_shafts, r.targets, vbg1, vbo)
+    fs.main_draw_calls += ls_d
+    if ls_ran { exec_fb |= (1u32 << 10u32) }
     if has_vm {
         let prev_dc = fs.main_draw_calls
         ge_encode_fx(enc, mut r, true, mut fs)
