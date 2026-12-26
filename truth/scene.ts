@@ -200,16 +200,29 @@ const CLICK = ["key:LeftMouseButton:press", "sleep:150", "key:LeftMouseButton:re
 /** Places a piece (`build:<item>`) where the player looks; while the game will not have it there, a little higher or lower and again. */
 async function build(item: string, looking: string, pid: number): Promise<void> {
   const [yaw = "0", pitch = "-30"] = looking.split(":");
-  await drive(["act", `hotbar-assign:item=${item},slot=9`, "sleep:500", "hotbar:9", "sleep:1700"], pid);
+  const status = async (...steps: string[]) => {
+    let said = "";
+    await drive(["act", ...steps, "place:status"], pid, (l) => { said += `${l}\n`; });
+    if (!said.includes("placer_active=")) throw new Error(`the game does not say what is in hand: ${said}`);
+    const held = said.split("\n").filter((l) => l.includes(` name=${item} class=`)).reduce((n, l) => n + Number(/ qty=(\d+)/.exec(l)?.[1] ?? 0), 0);
+    return { held, inHand: said.includes("placer_active=true") };
+  };
+  const first = await status(`hotbar-assign:item=${item},slot=9`, "sleep:500");
+  const before = first.held;
+  let inHand = first.inHand;
+  if (!before) throw new Error(`the player has no ${item}`);
   const heights = [pitch, "-25", "-20", "-15", "-10", "-40", "-50"];
   for (let n = 0; n < heights.length * 3; n++) {
     const p = heights[n % heights.length];
     // Nowhere from here: a step closer.
     if (n && n % heights.length === 0) await drive(["act", `look:${yaw}:0`, "key:W:press", "sleep:350", "key:W:release", "sleep:400"], pid, () => {});
-    let said = "";
+    // The key puts a piece already in hand away again.
+    if (!inHand) await drive(["act", "hotbar:9", "sleep:1700"], pid);
     // The first click fixes the spot and the second the rotation; a piece with no rotation to choose is placed by the first.
-    await drive(["act", `look:${yaw}:${p}`, "sleep:500", ...CLICK, "sleep:700", ...CLICK, "sleep:900", "place:status"], pid, (l) => { said += l; });
-    if (said.includes("placer_active=false")) return console.log(`placed ${item} looking ${p}`);
+    const after = await status(`look:${yaw}:${p}`, "sleep:500", ...CLICK, "sleep:700", ...CLICK, "sleep:900");
+    // An empty hand is no proof: only the bag having one fewer is.
+    if (after.held < before) return console.log(`placed ${item} looking ${p}`);
+    inHand = after.inHand;
   }
   throw new Error(`the game would not have ${item} anywhere near`);
 }

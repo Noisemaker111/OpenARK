@@ -1,6 +1,8 @@
 # Founds a tribe, builds a floor and a storage box on it, puts wood in the box and walks off a little: what a save has to keep.
 goto:61500,250137
-goto:59057,249303
+goto:59250,249500
+goto:59000,249800
+goto:58790,249620
 inventory
 sleep:600
 click:tribe
@@ -11,10 +13,10 @@ click:create_tribe
 sleep:2000
 close
 sleep:800
-# Stock refuses it off a floor: the floor first, then a little higher, so that it lands on the floor's far half.
-look:135:-30
+# From uphill, where the floor's edge is low: from below, stock calls every spot on it obstructed.
+look:-50:-38
 build:Thatch Foundation
-look:135:-20
+look:-50:-38
 sleep:600
 build:Storage Box
 use:StorageBox,access-inventory

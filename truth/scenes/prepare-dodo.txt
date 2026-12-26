@@ -1,0 +1,23 @@
+# Makes the world the tame scene starts from: the survivor on the green obelisk's platform with kibble, one hungry dodo beside them
+# and nothing around that bites; their rifle in slot 2 already holds a tranquilizer dart.
+cheat:SetPlayerPos 179000 71750 -9900
+sleep:15000
+cheat:DestroyWildDinos
+cheat:GFI Kibble_Base_XSmall 5 0 0
+# That is more than they can carry.
+level:weight
+sleep:1200
+close
+sleep:500
+cheat:summon Dodo_Character_BP_C
+sleep:4000
+# It walks, so the aim may miss: twice more does no harm.
+look-at:Dodo
+sleep:900
+cheat:SetStatOnTarget food 10
+look-at:Dodo
+sleep:900
+cheat:SetStatOnTarget food 10
+look-at:Dodo
+sleep:900
+cheat:SetStatOnTarget food 10
