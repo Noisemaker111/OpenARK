@@ -1,6 +1,6 @@
 // openark.test.ts — tests for tools/openark.ts (no network, no cargo).
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,27 +12,19 @@ const REAL_GIT_MS = 60_000;
 
 test("handoff lists and reads ephemeral handoff docs with --list, <slug>, and --json", () => {
   const temp = mkdtempSync(path.join(os.tmpdir(), "openark-handoff-"));
-  const cliTools = path.join(temp, "cli", "tools");
-  const script = path.join(cliTools, "openark.ts");
+  const script = fileURLToPath(new URL("openark.ts", import.meta.url));
   const docs = path.join(temp, "handoffs");
   const env = { ...process.env, OPENARK_HANDOFF_DIR: docs };
   const handoff = (...args: string[]) => {
-    const result = Bun.spawnSync([process.execPath, script, "handoff", ...args], { cwd: cliTools, env });
+    const result = Bun.spawnSync([process.execPath, script, "handoff", ...args], { cwd: temp, env });
     return { code: result.exitCode, out: result.stdout.toString(), err: result.stderr.toString() };
   };
   try {
-    mkdirSync(cliTools, { recursive: true });
-    for (const file of ["openark.ts", "openark-handoff.ts", "openark-ops.ts", "openark-shared.ts", "openark-hygiene.ts", "openark-native.ts", "offset-lint.ts", "stock-drift.ts", "mod-infra.ts"]) {
-      copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(cliTools, file));
-    }
-    const panelDistDst = path.join(temp, "cli", "ark-render", "tools", "lib", "panel-dist.ts");
-    mkdirSync(path.dirname(panelDistDst), { recursive: true });
-    copyFileSync(fileURLToPath(new URL("../ark-render/tools/lib/panel-dist.ts", import.meta.url)), panelDistDst);
     mkdirSync(docs, { recursive: true });
     writeFileSync(path.join(docs, "nightly-parity.md"), "# Nightly parity\nOWNED FILES: tools/parity/**\n");
 
     const listJson = handoff("--list", "--json");
-    expect(listJson.code).toBe(0);
+    expect(listJson.code, listJson.err).toBe(0);
     const listed = JSON.parse(listJson.out);
     expect(listed.dir).toBe(docs);
     expect(listed.handoffs.map((h: { slug: string }) => h.slug)).toEqual(["nightly-parity"]);
