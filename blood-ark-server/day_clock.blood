@@ -11,6 +11,8 @@ const DAY_SECS: f32 = 86400.0f32
 pub struct DayClock {
     /// Clock seconds per real second at speed 1 by night; 0 until the level's day matinee is read.
     pub per_second: f32
+    /// How far the day matinee runs from midnight to midnight, in its own time.
+    pub track: f32
     pub day_start: f32
     pub day_end: f32
     /// The owner's `DayCycleSpeedScale`, `DayTimeSpeedScale` and `NightTimeSpeedScale`.
@@ -21,7 +23,7 @@ pub struct DayClock {
 
 /// @derived ShooterGameServer.pdb ADayCycleManager::ADayCycleManager DayTimeStart, DayTimeEnd; AShooterGameState::AShooterGameState speed scales
 pub fn DayClock.native() -> DayClock {
-    DayClock { per_second: 0.0f32, day_start: 18900.0f32, day_end: 73440.0f32, cycle_speed: 1.0f32, day_speed: 1.0f32, night_speed: 1.0f32 }
+    DayClock { per_second: 0.0f32, track: 0.0f32, day_start: 18900.0f32, day_end: 73440.0f32, cycle_speed: 1.0f32, day_speed: 1.0f32, night_speed: 1.0f32 }
 }
 
 /// Clock seconds one real second adds at `now`.
@@ -80,6 +82,7 @@ priv fn read_day_clock(path: str, mut c: DayClock) needs { std.sys.Fs } {
         if pkg.class_of(pkg.exports[at]) != "MatineeActor" || secs <= 0.0f32 { continue }
         let .Some(actor) = cooked_export_props(pkg, raw.view_of(), at) else { continue }
         c.per_second = (export_f32(pkg, actor, "PlayRate") ?? 1.0f32) * clock / secs
+        c.track = secs
     }
 }
 
@@ -100,19 +103,21 @@ pub fn ArkServer.load_day_clock_from_save(mut srv: ArkServer, save: ArkSave) {
         if ws_find_prop(save, save.objects[oi], "DayNumber", 0i32) is .Some(.Int { v: day }) && ws_read_f32(save, save.objects[oi], "DayTime", 0i32) is .Some(secs) {
             srv.day_number = day.to_i32()
             srv.day_time_secs = secs
+            if ws_read_f64(save, save.objects[oi], "LastServerSaveTime", 0i32) is .Some(at) { srv.last_save_time = at }
             return
         }
     }
 }
 
-/// Writes the day and time back to the save's game state, adding one to a world that has none.
-/// @derived ShooterGameServer.pdb AShooterGameState DayNumber, DayTime (SaveGame)
-pub fn stamp_day_clock(mut save: ArkSave, mut idx: SavePatchIndex, day: i32, secs: f32) {
+/// Writes the day, the time and the moment of this save back to the save's game state, adding one to a world that has none.
+/// @derived ShooterGameServer.pdb AShooterGameState DayNumber, DayTime, LastServerSaveTime (SaveGame)
+pub fn stamp_day_clock(mut save: ArkSave, mut idx: SavePatchIndex, day: i32, secs: f32, now: f64) {
     let found = false
     for oi in 0..save.objects.len() {
         if save.objects[oi].is_item != 0i32 || ws_find_prop(save, save.objects[oi], "DayNumber", 0i32) is .None { continue }
         ws_set_i32(mut save, mut idx, oi, "DayNumber", 0i32, day)
         ws_set_f32(mut save, mut idx, oi, "DayTime", 0i32, secs)
+        ws_set_f64(mut save, mut idx, oi, "LastServerSaveTime", now)
         found = true
     }
     if found { return }
@@ -126,4 +131,5 @@ pub fn stamp_day_clock(mut save: ArkSave, mut idx: SavePatchIndex, day: i32, sec
     })
     ws_set_i32(mut save, mut idx, oi, "DayNumber", 0i32, day)
     ws_set_f32(mut save, mut idx, oi, "DayTime", 0i32, secs)
+    ws_set_f64(mut save, mut idx, oi, "LastServerSaveTime", now)
 }
