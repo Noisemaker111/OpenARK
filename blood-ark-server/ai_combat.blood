@@ -967,31 +967,22 @@ pub fn step_ai_and_status_tick(
                 let gx = gp.home_x[i] + std.f32.cos(ang) * rad
                 let gy = gp.home_y[i] + std.f32.sin(ang) * rad
                 let gz = if is_aquatic {
-                    let probe_top = if is_aquatic_species(gp.species_id[i]) { actors.water_z[i] } else { actors.water_z[i] + 500.0f32 }
-                    let seabed = collision.ground_z_at(gx, gy, probe_top, actors.floor_z[i])
-                    if !is_aquatic_species(gp.species_id[i]) && seabed >= actors.water_z[i] - 80.0f32 {
-                        seabed
+                    let seabed = collision.ground_z_at(gx, gy, actors.water_z[i], actors.floor_z[i])
+                    let lo_z = seabed + 60.0f32
+                    let hi_z = actors.water_z[i] - 80.0f32
+                    if lo_z < hi_z {
+                        let zfrac = ai_hash_f32(seed ^ 0x3C3Cu32)
+                        // Mosasaurus patrols deeper ocean band; Coelacanth higher; Megalodon mid-band
+                        let biased = if gp.species_id[i] == SPECIES_MOSA {
+                            zfrac * 0.45f32
+                        } else if gp.species_id[i] == SPECIES_COEL {
+                            0.45f32 + zfrac * 0.50f32
+                        } else {
+                            0.20f32 + zfrac * 0.65f32
+                        }
+                        lo_z + (hi_z - lo_z) * biased
                     } else {
-                        let lo_z = if is_aquatic_species(gp.species_id[i]) {
-                            seabed + 60.0f32
-                        } else {
-                            std.f32.max(seabed + 20.0f32, actors.water_z[i] - 120.0f32)
-                        }
-                        let hi_z = if is_aquatic_species(gp.species_id[i]) { actors.water_z[i] - 80.0f32 } else { actors.water_z[i] - 20.0f32 }
-                        if lo_z < hi_z {
-                            let zfrac = ai_hash_f32(seed ^ 0x3C3Cu32)
-                            // Mosasaurus patrols deeper ocean band; Coelacanth higher; Megalodon mid-band
-                            let biased = if gp.species_id[i] == SPECIES_MOSA {
-                                zfrac * 0.45f32
-                            } else if gp.species_id[i] == SPECIES_COEL {
-                                0.45f32 + zfrac * 0.50f32
-                            } else {
-                                0.20f32 + zfrac * 0.65f32
-                            }
-                            lo_z + (hi_z - lo_z) * biased
-                        } else {
-                            (seabed + actors.water_z[i]) * 0.5f32
-                        }
+                        (seabed + actors.water_z[i]) * 0.5f32
                     }
                 } else {
                     collision.ground_z_at(gx, gy, actors.pz[i] + 500.0f32, actors.floor_z[i])
