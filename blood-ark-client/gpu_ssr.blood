@@ -350,7 +350,11 @@ pub fn gpu_ssr_update_cb(mut st: GpuSsrState, uniforms: [u8], vp: [f32], inv_vp:
         } else {
             sun_max = 2.0f32
         }
-        let day_f = if sun_max >= 5.0f32 { 1.0f32 } else { let t = sun_max / 30.0f32; let t2 = t * t; if t2 < 0.0004f32 { 0.0004f32 } else { t2 } }
+        let uw = if uniforms.len() >= 296u64 {
+            let u = std.f32.from_bits(std.bytes.load_u32_le(uniforms, 73u64 * 4u64))
+            if u < 0.0f32 { 0.0f32 } else if u > 1.0f32 { 1.0f32 } else { u }
+        } else { 0.0f32 }
+        let day_f = (if sun_max >= 5.0f32 { 1.0f32 } else { let t = sun_max / 30.0f32; let t2 = t * t; if t2 < 0.0004f32 { 0.0004f32 } else { t2 } }) * (1.0f32 - uw * 0.78f32)
         rcb1[114u64 * 4u64 + 0u64] = 46.0f32 * day_f; rcb1[114u64 * 4u64 + 1u64] = 44.0f32 * day_f
         rcb1[114u64 * 4u64 + 2u64] = 42.0f32 * day_f; rcb1[114u64 * 4u64 + 3u64] = 1.0f32
         let _ = wgpu_write_f32s(st.ibl_cb1, rcb1.view_of())

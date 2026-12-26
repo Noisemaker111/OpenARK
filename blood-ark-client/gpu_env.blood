@@ -193,7 +193,7 @@ pub fn gpu_env_write_frame_cbs(st: GpuEnvState, uniforms: [u8], inv_vp: [f32]) n
     let atmo_fog_mult = if ps && st.pp_cfg[20u64] > 0.05f32 { st.pp_cfg[20u64] } else { 2.0f32 }
     let clear_ts = pp_atmo_vis < 0.5f32 && pp_ts_haze < 0.05f32
     let eff_dist = if clear_ts { 2.2f32 } else { env_clamp(atmo_dist_scale * 0.20f32, 1.0f32, 3.2f32) }
-    let eff_fmult = if clear_ts { 0.42f32 } else if fog_dens > 0.01f32 { let m = atmo_fog_mult * 0.42f32; if m < 0.96f32 { m } else { 0.96f32 } } else { 0.42f32 }
+    let eff_fmult = if clear_ts { 0.14f32 } else if fog_dens > 0.01f32 { let m = atmo_fog_mult * 0.42f32; if m < 0.96f32 { m } else { 0.96f32 } } else { 0.42f32 }
     let eff_skm0 = if clear_ts { atmo_start_cm * 0.000018f32 } else { eff_dist * 0.00001f32 * atmo_start_cm }
     let eff_skm = if eff_skm0 > 0.02f32 { eff_skm0 } else { 0.02f32 }
     let tsb = if pp_ts_bright < 3.0f32 { pp_ts_bright } else { 3.0f32 }
