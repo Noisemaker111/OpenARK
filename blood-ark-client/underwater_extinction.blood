@@ -18,6 +18,15 @@ pub struct UnderwaterExtinctionParams {
     pub deep_dist_cm: f32
     pub fog_light_min: f32
     pub fog_light_max: f32
+    pub fog_light_diff: f32
+    pub downward_mult: f32
+    pub rayleigh_r: f32
+    pub rayleigh_g: f32
+    pub rayleigh_b: f32
+    pub rayleigh_exp: f32
+    pub rayleigh_dist_cm: f32
+    pub rayleigh_shallow_depth_cm: f32
+    pub rayleigh_shallow_dist_cm: f32
 }
 
 /// Returns empty `UnderwaterExtinctionParams`.
@@ -30,6 +39,10 @@ pub fn UnderwaterExtinctionParams.empty() -> UnderwaterExtinctionParams {
         shallow_depth_cm: 0.0f32, deep_depth_cm: 0.0f32,
         shallow_dist_cm: 0.0f32, deep_dist_cm: 0.0f32,
         fog_light_min: 1.0f32, fog_light_max: 1.0f32,
+        fog_light_diff: 0.7f32, downward_mult: 0.4f32,
+        rayleigh_r: 0.0f32, rayleigh_g: 0.0f32, rayleigh_b: 0.0f32,
+        rayleigh_exp: 0.2f32, rayleigh_dist_cm: 100.0f32,
+        rayleigh_shallow_depth_cm: 500.0f32, rayleigh_shallow_dist_cm: 15000.0f32,
     }
 }
 
@@ -122,6 +135,8 @@ pub fn load_underwater_extinction(content_root: str) -> UnderwaterExtinctionPara
                                     out.shallow_r = cr; out.shallow_g = cg; out.shallow_b = cb; out.loaded = true
                                 } else if str_eq_nocase(vname, "Deep water color") {
                                     out.deep_r = cr; out.deep_g = cg; out.deep_b = cb
+                                } else if str_eq_nocase(vname, "Rayleigh Scattering color") {
+                                    out.rayleigh_r = cr; out.rayleigh_g = cg; out.rayleigh_b = cb
                                 }
                             } else {
                                 if str_eq_nocase(vname, "Shallow extinction depth") { out.shallow_depth_cm = sv }
@@ -130,6 +145,12 @@ pub fn load_underwater_extinction(content_root: str) -> UnderwaterExtinctionPara
                                 else if str_eq_nocase(vname, "Deep extinction distance") { out.deep_dist_cm = sv }
                                 else if str_eq_nocase(vname, "Fog Light Min") { out.fog_light_min = sv }
                                 else if str_eq_nocase(vname, "Fog Light Max") { out.fog_light_max = sv }
+                                else if str_eq_nocase(vname, "Fog Light Diffusion") { out.fog_light_diff = sv }
+                                else if str_eq_nocase(vname, "Downward extinction multiplier") { out.downward_mult = sv }
+                                else if str_eq_nocase(vname, "Rayleigh exponent") { out.rayleigh_exp = sv }
+                                else if str_eq_nocase(vname, "Rayleigh Scatting distance") { out.rayleigh_dist_cm = sv }
+                                else if str_eq_nocase(vname, "Rayleigh shallow scattering depth") { out.rayleigh_shallow_depth_cm = sv }
+                                else if str_eq_nocase(vname, "Rayleigh shallow scattering distance") { out.rayleigh_shallow_dist_cm = sv }
                             }
                         }
                     }

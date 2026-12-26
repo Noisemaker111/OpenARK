@@ -798,6 +798,8 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         WgpuFfi.rpass_set_vb(ehp, 0u32, r.ehf_vbo, 0u64, 0u64); WgpuFfi.rpass_draw(ehp, 3u32, 1u32, 0u32, 0u32); WgpuFfi.rpass_end(ehp); fs.main_draw_calls += 1u32
         exec_pb |= (1u32 << 17u32)
     }
+    gpu_uw_pp_update_cbs(mut r.uw_pp, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
+    fs.main_draw_calls += gpu_uw_pp_encode(enc, mut r.scratch_rp, r.uw_pp, r.targets, vbg1, vbo)
     let (eye_d, eye_ran) = ge_encode_eye_and_lut(enc, mut r)
     fs.main_draw_calls += eye_d
     if eye_ran { exec_pb |= (1u32 << 20u32) }
