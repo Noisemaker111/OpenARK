@@ -43,6 +43,10 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
                     if is_aquatic && actors.pz[j] >= actors.water_z[i] {
                         continue
                     }
+                    // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroDesirability (0x005baad0): negative aggro after dropping target suppresses immediate re-acquisition
+                    if gp.aggro[i].of(j.to_i32()) < 0.0f32 {
+                        continue
+                    }
                     // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010): grounded wild dinos do not aggro flying dinos out of reach
                     if !is_boss_or_minion && actors.kind[i] != KIND_FLYER && actors.mode[j] == MODE_FLYING {
                         continue
