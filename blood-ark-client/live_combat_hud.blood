@@ -201,6 +201,142 @@ pub fn step_live_death_respawn(
     }
 }
 
+/// Tracks replicated inventory item quantity deltas and produces expiring `+N Item` / `-N Item`
+/// top-left HUD toast notifications (emits zero HUD widgets when empty).
+/// @derived AShooterHUD::AddResourceToast (ShooterGame.pdb)
+pub struct HudToastTracker {
+    pub prev_counts: Map<str, u32>
+    pub initialized: bool
+    pub entries: Vec<(str, f32)>
+}
+
+/// Returns an empty `HudToastTracker`.
+/// @derived AShooterHUD::AddResourceToast (ShooterGame.pdb)
+pub fn HudToastTracker.new() -> HudToastTracker {
+    HudToastTracker { prev_counts: Map.new<str, u32>(), initialized: false, entries: Vec.new<(str, f32)>() }
+}
+
+/// Formats a cooked `PrimalItem*` class name into a clean human-readable HUD toast label.
+/// @derived UPrimalItem::DescriptiveNameBase (ShooterGame.pdb)
+pub fn clean_toast_item_name(class_name: str) -> str {
+    let s = class_name
+        .replace("PrimalItemResource_", "")
+        .replace("PrimalItemStructure_", "")
+        .replace("PrimalItemConsumable_", "")
+        .replace("PrimalItem_Weapon", "")
+        .replace("PrimalItem_", "")
+        .replace("_C", "")
+        .replace("_", " ")
+    if s.is_empty() { class_name.clone() } else { move s }
+}
+
+/// Diffs `inv_items` against `tracker.prev_counts`, appends `+N <Item>` / `-N <Item>` toasts,
+/// expires entries past `sim_t`, and syncs up to 5 active lines onto `umg_hud.hud_state.toasts`.
+/// @derived AShooterHUD::AddResourceToast (ShooterGame.pdb)
+pub fn HudToastTracker.sync(
+    mut tracker: HudToastTracker,
+    inv_items: [ReplicatedInventoryItem],
+    sim_t: f32,
+    mut umg_hud: UmgHudUi,
+    mut inv_ui_dirty: bool,
+) {
+    let cur = Map.new<str, u32>()
+    for i in 0..inv_items.len() {
+        let it = inv_items[i]
+        if it.quantity == 0u32 { continue }
+        let name = clean_toast_item_name(it.class_name)
+        let prev = cur.lookup(name) ?? 0u32
+        cur.insert(move name, prev + it.quantity)
+    }
+    let changed = false
+    if tracker.initialized {
+        let cks = cur.keys_view()
+        for i in 0..cks.len() {
+            let k = cks[i]
+            let nv = cur.lookup(k) ?? 0u32
+            let ov = tracker.prev_counts.lookup(k) ?? 0u32
+            if nv > ov {
+                tracker.entries.push(("+${nv - ov} $k", sim_t + 4.0f32))
+                changed = true
+            } else if nv < ov {
+                tracker.entries.push(("-${ov - nv} $k", sim_t + 4.0f32))
+                changed = true
+            }
+        }
+    } else if !cur.is_empty() {
+        tracker.initialized = true
+    }
+    tracker.prev_counts = move cur
+
+    let active = Vec.new<(str, f32)>()
+    for i in 0..tracker.entries.len() {
+        let (msg, exp) = tracker.entries[i]
+        if sim_t < exp { active.push((msg.clone(), exp)) } else { changed = true }
+    }
+    if active.len() > 5u64 {
+        let trimmed = Vec.new<(str, f32)>()
+        for i in (active.len() - 5u64)..active.len() { trimmed.push((active[i].0.clone(), active[i].1)) }
+        active = move trimmed
+    }
+    tracker.entries = move active
+    if changed {
+        let lines = Vec.with_capacity<str>(tracker.entries.len())
+        for i in 0..tracker.entries.len() { lines.push(tracker.entries[i].0.clone()) }
+        umg_hud.hud_state.toasts = move lines
+        inv_ui_dirty = true
+    }
+}
+
+/// Appends top-left `+N Item` / `-N Item` resource-gather toasts onto `PlayerHUDNew_C`.
+/// @derived AShooterHUD::DrawResourceToasts (ShooterGame.pdb)
+pub fn hud_append_toast_overlay(mut doc: UmgDocument, root_id: u64, toasts: [str]) {
+    if toasts.is_empty() { return }
+    for ti in 0..toasts.len() {
+        let nid = doc.nodes.len()
+        let sl = UmgSlotData.default_canvas()
+        sl.anchor_min_x = 0.0f32; sl.anchor_min_y = 0.0f32
+        sl.anchor_max_x = 0.0f32; sl.anchor_max_y = 0.0f32
+        sl.off_left = 28.0f32; sl.off_top = 48.0f32 + ti.to_f32() * 22.0f32
+        sl.off_right = 360.0f32; sl.off_bottom = 22.0f32
+        sl.z_order = 21i32
+        let is_add = toasts[ti].starts_with("+")
+        let col = if is_add { UmgColor.rgba(0.45f32, 1.0f32, 0.55f32, 0.96f32) } else { UmgColor.rgba(1.0f32, 0.72f32, 0.35f32, 0.96f32) }
+        let fnt = UmgFontInfo.default_ark(); fnt.size = 15i32
+        doc.nodes.push(UmgWidgetNode {
+            id: nid, export_idx: 0u64, name: "HudToast_$ti", scope_path: "hud/toast_$ti",
+            class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+            visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+            render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+            brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+            brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+            color_and_opacity: col, has_color_and_opacity: true,
+            child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+            is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+            is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(),
+            text: toasts[ti].clone(), hint_text: "", font: move fnt,
+            justify: .Left, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.9f32),
+            has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+            width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+            max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+            active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+            grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+            scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+            data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+            data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+            data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+            use_foreground_color: false, clip_children: false,
+            display_string: "", display_string_color: UmgColor.white(),
+            display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+            display_string_with_item: false, explicit_slot_index: -1i32,
+            item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+            item_equipped: false, item_durability: -1.0f32,
+        })
+        doc.nodes[root_id].children.push(nid)
+    }
+}
+
 test "find_aimed_live_dino detects injured and knocked-out dinos in forward cone" {
     let actors: Map<u32, ReplicatedActorState> = Map.new()
     actors.insert(20u32, ReplicatedActorState {

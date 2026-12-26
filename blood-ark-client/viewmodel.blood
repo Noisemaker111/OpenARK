@@ -1634,6 +1634,8 @@ pub struct MultiToolViewmodelBank {
     pub swing_phase: f32
     pub swing_is_ranged: bool
     pub swing_dur_s: f32
+    pub draw_hold: f32
+    pub reload_phase: f32
     pub audit_notes: Vec<(str, str)>
 }
 
@@ -1762,6 +1764,8 @@ pub fn load_multi_tool_viewmodel_bank(
         swing_phase: 0.0f32,
         swing_is_ranged: false,
         swing_dur_s,
+        draw_hold: 0.0f32,
+        reload_phase: 0.0f32,
         audit_notes: move audit_notes,
     }
 }
@@ -1773,14 +1777,33 @@ pub fn MultiToolViewmodelBank.trigger_swing(mut bank: MultiToolViewmodelBank, is
     bank.swing_is_ranged = is_ranged
 }
 
-/// Advances the active swing/recoil animation timer using the cooked `UAnimSequence` length.
+/// Updates bow/spear draw pullback (`0.0..1.0`) while holding LMB.
+/// @derived APrimalWeaponBow::Tick (ShooterGame.pdb)
+pub fn MultiToolViewmodelBank.set_bow_drawing(mut bank: MultiToolViewmodelBank, drawing: bool, dt: f32) {
+    if drawing {
+        bank.draw_hold = std.f32.min(1.0f32, bank.draw_hold + dt / 0.85f32)
+    } else {
+        bank.draw_hold = 0.0f32
+    }
+}
+
+/// Triggers a first-person ranged weapon reload/nock animation dip.
+/// @derived AShooterWeapon::StartReload (ShooterGame.pdb)
+pub fn MultiToolViewmodelBank.trigger_reload(mut bank: MultiToolViewmodelBank) {
+    bank.reload_phase = 0.001f32
+}
+
+/// Advances the active swing/recoil and reload animation timers using the cooked `UAnimSequence` length.
 /// @derived AShooterWeapon::Tick PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset
 pub fn MultiToolViewmodelBank.step_swing(mut bank: MultiToolViewmodelBank, dt: f32) {
-    if bank.swing_phase <= 0.0f32 || bank.swing_dur_s <= 0.0f32 { return }
-    let dur = if bank.swing_is_ranged { bank.swing_dur_s * 0.5f32 } else { bank.swing_dur_s }
-    bank.swing_phase += dt / dur
-    if bank.swing_phase >= 1.0f32 {
-        bank.swing_phase = 0.0f32
+    if bank.swing_phase > 0.0f32 && bank.swing_dur_s > 0.0f32 {
+        let dur = if bank.swing_is_ranged { bank.swing_dur_s * 0.5f32 } else { bank.swing_dur_s }
+        bank.swing_phase += dt / dur
+        if bank.swing_phase >= 1.0f32 { bank.swing_phase = 0.0f32 }
+    }
+    if bank.reload_phase > 0.0f32 {
+        bank.reload_phase += dt / 0.95f32
+        if bank.reload_phase >= 1.0f32 { bank.reload_phase = 0.0f32 }
     }
 }
 
@@ -2051,9 +2074,9 @@ priv fn upload_active_fpv_arms_and_weapon(
 
     // Frame the full forearm, curled hand gripping the handle, and weapon head from the catalog entry
     let entry = find_weapon_catalog_entry(desc.key)
-    let off_r = entry.off_right_m
-    let off_u = entry.off_up_m
-    let off_f = entry.off_fwd_m
+    let off_r = entry.off_right_m + bank.draw_hold * 0.02f32
+    let off_u = entry.off_up_m - (if bank.reload_phase > 0.0f32 { std.f32.sin(bank.reload_phase * std.f32.PI) * 0.09f32 } else { 0.0f32 })
+    let off_f = entry.off_fwd_m - bank.draw_hold * 0.065f32
     let two_handed = desc.is_horizontal
 
     // Upload real cooked Human_Male_FPV arms/hands (section 0) & wrist Specimen Implant (section 1)
