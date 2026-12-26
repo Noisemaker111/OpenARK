@@ -49,6 +49,7 @@ interface FeatureResult {
   family: string;
   pass: boolean;
   detail: string;
+  why?: string;
 }
 
 interface ScoreOutput {
@@ -73,6 +74,34 @@ interface PngIntegrity {
   gridVar: number;
 }
 
+interface PixelTileDiag {
+  label: string;
+  pxBox: string;
+  mae: number;
+  corrResid: number;
+  lumaDelta: number;
+  candRgb: [number, number, number];
+  stockRgb: [number, number, number];
+}
+
+interface PixelDiag {
+  candMeanRgb: [number, number, number];
+  stockMeanRgb: [number, number, number];
+  candMeanLuma: number;
+  stockMeanLuma: number;
+  channelMae: [number, number, number];
+  channelBias: [number, number, number];
+  worstChannel: "R" | "G" | "B";
+  bands: {
+    top: { mae: number; dL: number };
+    mid: { mae: number; dL: number };
+    bot: { mae: number; dL: number };
+  };
+  worstMaeTile: PixelTileDiag;
+  secondMaeTile: PixelTileDiag;
+  worstCorrTile: PixelTileDiag;
+}
+
 interface PixelMatchResult {
   ok: boolean;
   reason: string;
@@ -81,6 +110,7 @@ interface PixelMatchResult {
   horizNcc: number;
   gradXNcc: number;
   rgbMae: number;
+  diag: PixelDiag | null;
 }
 
 interface SceneRunResult {
@@ -326,20 +356,26 @@ function inspectRenderedPng(pngPath: string, expectedW: number, expectedH: numbe
 }
 
 function comparePixelGrids(png: PngIntegrity, pixelRef: any): PixelMatchResult {
-  if (!png.ok || !png.grid64x36) return { ok: false, reason: png.reason, lumaNcc: 0, rgbNcc: 0, horizNcc: 0, gradXNcc: 0, rgbMae: 255 };
-  if (!pixelRef?.rgb_b64) return { ok: false, reason: "stock_pixel_ref_missing", lumaNcc: 0, rgbNcc: 0, horizNcc: 0, gradXNcc: 0, rgbMae: 255 };
+  if (!png.ok || !png.grid64x36) return { ok: false, reason: png.reason, lumaNcc: 0, rgbNcc: 0, horizNcc: 0, gradXNcc: 0, rgbMae: 255, diag: null };
+  if (!pixelRef?.rgb_b64) return { ok: false, reason: "stock_pixel_ref_missing", lumaNcc: 0, rgbNcc: 0, horizNcc: 0, gradXNcc: 0, rgbMae: 255, diag: null };
   const ref = Buffer.from(pixelRef.rgb_b64, "base64");
   const cli = png.grid64x36;
-  if (ref.length !== cli.length) return { ok: false, reason: "pixel_grid_size_mismatch", lumaNcc: 0, rgbNcc: 0, horizNcc: 0, gradXNcc: 0, rgbMae: 255 };
+  if (ref.length !== cli.length) return { ok: false, reason: "pixel_grid_size_mismatch", lumaNcc: 0, rgbNcc: 0, horizNcc: 0, gradXNcc: 0, rgbMae: 255, diag: null };
 
   const GW = 64, GH = 36;
   const n = cli.length / 3;
   const la = new Float64Array(n), lb = new Float64Array(n);
   let sa = 0, sb = 0, mae = 0, sumCA = 0, sumCB = 0;
+  let sumRa = 0, sumGa = 0, sumBa = 0, sumRb = 0, sumGb = 0, sumBb = 0;
+  let maeR = 0, maeG = 0, maeB = 0;
   for (let i = 0; i < n; i++) {
     const ra = cli[i * 3], ga = cli[i * 3 + 1], ba = cli[i * 3 + 2];
     const rb = ref[i * 3], gb = ref[i * 3 + 1], bb = ref[i * 3 + 2];
-    mae += Math.abs(ra - rb) + Math.abs(ga - gb) + Math.abs(ba - bb);
+    const dr = Math.abs(ra - rb), dg = Math.abs(ga - gb), db = Math.abs(ba - bb);
+    mae += dr + dg + db;
+    maeR += dr; maeG += dg; maeB += db;
+    sumRa += ra; sumGa += ga; sumBa += ba;
+    sumRb += rb; sumGb += gb; sumBb += bb;
     sumCA += ra + ga + ba;
     sumCB += rb + gb + bb;
     la[i] = 0.2126 * ra + 0.7152 * ga + 0.0722 * ba;
@@ -388,6 +424,76 @@ function comparePixelGrids(png: PngIntegrity, pixelRef: any): PixelMatchResult {
   const horizNcc = vaH > 1e-6 && vbH > 1e-6 ? covH / Math.sqrt(vaH * vbH) : 0;
   const gradXNcc = vaGx > 1e-6 && vbGx > 1e-6 ? covGx / Math.sqrt(vaGx * vbGx) : 0;
 
+  // Spatial 4x3 macro-tile + 3-band + per-channel diagnostics (<0.2ms on 64x36 grid)
+  const r1 = (v: number) => Number(v.toFixed(1));
+  const rowNames = ["top", "mid", "bot"] as const;
+  const colNames = ["left", "mid-left", "mid-right", "right"] as const;
+  const imgW = png.width || 1920, imgH = png.height || 1080;
+  const tiles: PixelTileDiag[] = [];
+  const bandStats = [
+    { mae: 0, dL: 0, cnt: 0 },
+    { mae: 0, dL: 0, cnt: 0 },
+    { mae: 0, dL: 0, cnt: 0 },
+  ];
+  const tileW = GW / 4, tileH = GH / 3; // 16 x 12 cells each
+  for (let tr = 0; tr < 3; tr++) {
+    for (let tc = 0; tc < 4; tc++) {
+      let tMae = 0, tCorr = 0, tRa = 0, tGa = 0, tBa = 0, tRb = 0, tGb = 0, tBb = 0, tLa = 0, tLb = 0, cnt = 0;
+      const y0 = tr * tileH, y1 = (tr + 1) * tileH;
+      const x0 = tc * tileW, x1 = (tc + 1) * tileW;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = y * GW + x;
+          const ra = cli[i * 3], ga = cli[i * 3 + 1], ba = cli[i * 3 + 2];
+          const rb = ref[i * 3], gb = ref[i * 3 + 1], bb = ref[i * 3 + 2];
+          const pxMae = (Math.abs(ra - rb) + Math.abs(ga - gb) + Math.abs(ba - bb)) / 3;
+          tMae += pxMae;
+          tCorr += Math.abs((la[i] - ma) - (lb[i] - mb));
+          tRa += ra; tGa += ga; tBa += ba;
+          tRb += rb; tGb += gb; tBb += bb;
+          tLa += la[i]; tLb += lb[i];
+          cnt++;
+        }
+      }
+      bandStats[tr].mae += tMae;
+      bandStats[tr].dL += tLa - tLb;
+      bandStats[tr].cnt += cnt;
+      const px0 = Math.round((x0 / GW) * imgW), px1 = Math.round((x1 / GW) * imgW);
+      const py0 = Math.round((y0 / GH) * imgH), py1 = Math.round((y1 / GH) * imgH);
+      tiles.push({
+        label: `${rowNames[tr]}-${colNames[tc]}`,
+        pxBox: `x=${px0}..${px1},y=${py0}..${py1}`,
+        mae: r1(tMae / cnt),
+        corrResid: r1(tCorr / cnt),
+        lumaDelta: r1((tLa - tLb) / cnt),
+        candRgb: [Math.round(tRa / cnt), Math.round(tGa / cnt), Math.round(tBa / cnt)],
+        stockRgb: [Math.round(tRb / cnt), Math.round(tGb / cnt), Math.round(tBb / cnt)],
+      });
+    }
+  }
+  const byMae = [...tiles].sort((a, b) => b.mae - a.mae);
+  const byCorr = [...tiles].sort((a, b) => b.corrResid - a.corrResid);
+  const cMae: [number, number, number] = [r1(maeR / n), r1(maeG / n), r1(maeB / n)];
+  const cBias: [number, number, number] = [r1((sumRa - sumRb) / n), r1((sumGa - sumGb) / n), r1((sumBa - sumBb) / n)];
+  const worstChannel: "R" | "G" | "B" = cMae[0] >= cMae[1] && cMae[0] >= cMae[2] ? "R" : cMae[1] >= cMae[2] ? "G" : "B";
+  const diag: PixelDiag = {
+    candMeanRgb: [r1(sumRa / n), r1(sumGa / n), r1(sumBa / n)],
+    stockMeanRgb: [r1(sumRb / n), r1(sumGb / n), r1(sumBb / n)],
+    candMeanLuma: r1(ma),
+    stockMeanLuma: r1(mb),
+    channelMae: cMae,
+    channelBias: cBias,
+    worstChannel,
+    bands: {
+      top: { mae: r1(bandStats[0].mae / bandStats[0].cnt), dL: r1(bandStats[0].dL / bandStats[0].cnt) },
+      mid: { mae: r1(bandStats[1].mae / bandStats[1].cnt), dL: r1(bandStats[1].dL / bandStats[1].cnt) },
+      bot: { mae: r1(bandStats[2].mae / bandStats[2].cnt), dL: r1(bandStats[2].dL / bandStats[2].cnt) },
+    },
+    worstMaeTile: byMae[0],
+    secondMaeTile: byMae[1],
+    worstCorrTile: byCorr[0],
+  };
+
   const bestNcc = Math.max(lumaNcc, rgbNcc);
   if (horizNcc < 0.12 || bestNcc < 0.05 || rgbMae > 100.0) {
     return {
@@ -398,9 +504,10 @@ function comparePixelGrids(png: PngIntegrity, pixelRef: any): PixelMatchResult {
       horizNcc,
       gradXNcc,
       rgbMae,
+      diag,
     };
   }
-  return { ok: true, reason: "ok", lumaNcc, rgbNcc, horizNcc, gradXNcc, rgbMae };
+  return { ok: true, reason: "ok", lumaNcc, rgbNcc, horizNcc, gradXNcc, rgbMae, diag };
 }
 
 function parseKeyValNumbers(line: string): Record<string, number> {
@@ -713,6 +820,177 @@ async function runPool<T, R>(items: T[], concurrency: number, fn: (item: T) => P
   return results;
 }
 
+const RT_META: Record<string, { binding: string; expectedWgpu: string; field: string }> = {
+  resolution: { binding: "BasePass OMSetRenderTargets RTV[0] Width x Height", expectedWgpu: "[1920,1080]", field: "gpu.resolution" },
+  scene_color_fmt: { binding: "BasePass RTV[0] (SceneColor)", expectedWgpu: "RGBA16Float", field: "gpu.render_targets.scene_color" },
+  gbuf_a_normal_fmt: { binding: "BasePass RTV[1] (GBufferA WorldNormal)", expectedWgpu: "RGB10A2Unorm", field: "gpu.render_targets.gbuf_a_normal" },
+  gbuf_b_spec_fmt: { binding: "BasePass RTV[2] (GBufferB Spec/Metal/AO)", expectedWgpu: "RGBA8Unorm|BGRA8Unorm", field: "gpu.render_targets.gbuf_b_spec_metal_ao" },
+  gbuf_c_basecolor_fmt: { binding: "BasePass RTV[3] (GBufferC BaseColor)", expectedWgpu: "RGBA8Unorm|BGRA8Unorm", field: "gpu.render_targets.gbuf_c_basecolor" },
+  gbuf_d_roughness_fmt: { binding: "BasePass RTV[4] (GBufferD Roughness/Custom)", expectedWgpu: "RGBA8Unorm|BGRA8Unorm", field: "gpu.render_targets.gbuf_d_roughness" },
+  gbuf_e_precomp_fmt: { binding: "BasePass RTV[5] (GBufferE PrecompShadow)", expectedWgpu: "RGBA8Unorm|BGRA8Unorm", field: "gpu.render_targets.gbuf_e_precomp_shadow" },
+  scene_depth_fmt: { binding: "BasePass/DepthPrepass DSV (SceneDepthZ)", expectedWgpu: "Depth32FloatStencil8", field: "gpu.render_targets.scene_depth" },
+  shadow_map_size: { binding: "ShadowDepth pre-tonemap DSV Width==Height", expectedWgpu: "2048", field: "gpu.render_targets.shadow_map_size" },
+  shadow_map_fmt: { binding: "ShadowDepth pre-tonemap DSV Format", expectedWgpu: "Depth16Unorm|R16Unorm|R16Float", field: "gpu.render_targets.shadow_depth" },
+  shadow_cascades: { binding: "ShadowDepth pre-tonemap OMSetRenderTargets cascade passes", expectedWgpu: ">= stock cascades", field: "gpu.render_targets.shadow_cascades" },
+  hzb_pyramid_rt: { binding: "THZBBuildPS RTV[0] (HZB Pyramid)", expectedWgpu: "R16Float", field: "gpu.render_targets.hzb" },
+  hdr_post_r11g11b10f: { binding: "FPostProcessBloomSetupPS RTV[0] (HDR Post)", expectedWgpu: "RG11B10Ufloat", field: "gpu.render_targets.hdr_post" },
+};
+
+const CBUFFER_META: Record<string, { reg: string; asset: string }> = {
+  tonemap_sat: { reg: "FPostProcessTonemapPS cb0[19].x-cb0[19].y (f[76]-f[77], ColorScale/ColorSaturation)", asset: "PostProcessVolume / DayCycleManager" },
+  tonemap_vignette: { reg: "FPostProcessTonemapPS cb0[30].w (f[123], VignetteIntensity)", asset: "PostProcessVolume" },
+  tonemap_dirt: { reg: "FPostProcessTonemapPS cb1[0].x (f[0], BloomDirtMaskIntensity)", asset: "PostProcessVolume" },
+  tonemap_bloom_int: { reg: "FPostProcessTonemapPS cb0[28].xyz (f[112..114], BloomIntensity)", asset: "PostProcessVolume / DayCycleManager" },
+  tonemap_film_cm1: { reg: "FPostProcessTonemapPS cb0[22].z (f[90], ColorCurve_Cm1)", asset: "PostProcessSettings.FilmCurve" },
+  tonemap_film_ch3: { reg: "FPostProcessTonemapPS cb0[22].w (f[91], ColorCurve_Ch3)", asset: "PostProcessSettings.FilmCurve" },
+  tonemap_film_toe: { reg: "FPostProcessTonemapPS cb0[22].xy (f[88..89], ColorCurve_Cm0/Cd2)", asset: "PostProcessSettings.FilmToe" },
+  sun_dir: { reg: "TDeferredLightPS cb1[2].xyz (f[8..10], DeferredLightUniforms.LightDirection, UE Z-up -> client Y-up [x,z,y])", asset: "DayCycleManager_TheIsland (TimeOfDay)" },
+  sun_radiance_rgb: { reg: "TDeferredLightPS cb1[1].xyz (f[4..6], DeferredLightUniforms.LightColor)", asset: "DayCycleManager_TheIsland (TimeOfDay)" },
+  sky_sh_l0_rgb: { reg: "TDynamicSkyLightDiffusePS/View cb0[115..117].w (f[463,467,471], View.SkyIrradianceEnvironmentMap[0..2].w L0)", asset: "TrueSky / SkyLight (TimeOfDay)" },
+  sky_sh_l1_rgb: { reg: "TDynamicSkyLightDiffusePS/View cb0[115..117].xyz (f[460..462,464..466,468..470], View.SkyIrradianceEnvironmentMap[0..2].xyz L1)", asset: "TrueSky / SkyLight (TimeOfDay)" },
+};
+
+const PASS_SHADER_META: Record<string, string> = {
+  depth_prepass: "DepthOnly DSV pass (RTV=0, DSV>=1280px)",
+  base_pass_gbuffer: "BasePass MRT>=5 GBuffer pass",
+  hzb_build: "THZBBuildPS",
+  gpu_particles: "TParticleSimulationPS / FParticleInjectionPS",
+  shadow_depth_csm: "ShadowDepth DSV square>=1024px (pre-tonemap CSM)",
+  shadow_projection: "FShadowProjectionPS",
+  distance_field_shadows: "TDistanceFieldShadowingCS / TDistanceFieldShadowingUpsamplePS",
+  tiled_deferred_light: "FClearTilesCS / FTiledDeferredLightData",
+  deferred_directional_light: "TDeferredLightPS",
+  skylight_diffuse: "TDynamicSkyLightDiffusePS",
+  ssao: "FPostProcessAmbientOcclusionPS",
+  ssr: "FPostProcessScreenSpaceReflectionsPS",
+  reflection_capture: "FReflectionCaptureData",
+  subsurface_scattering: "TPostProcessSubsurfacePS / FPostProcessSubsurfaceSetupPS",
+  truesky_clouds: "TrueSky volumetric RTV (962x542 / 481x271 RGBA16F)",
+  translucent_distortion: "FDistortionApplyScreenPS",
+  light_shafts: "DownsampleLightShafts / BlurLightShafts / ApplyLightShafts",
+  bokeh_dof: "FPostProcessBokehDOFRecombinePS",
+  motion_blur: "FPostProcessMotionBlur",
+  eye_adaptation: "FPostProcessHistogramCS / FPostProcessEyeAdaptationPS",
+  bloom: "FPostProcessBloomSetupPS / TFilterPS320 / TFilterPS321",
+  lens_flare: "FPostProcessLensFlaresPS / FPostProcessLensBlurPS",
+  lut_blender: "FLUTBlenderPS",
+  tonemap: "FPostProcessTonemapPS",
+  temporal_aa: "FPostProcessAntiAliasingPS",
+};
+
+function fmtSigned(v: number, digits = 1): string {
+  return `${v >= 0 ? "+" : ""}${v.toFixed(digits)}`;
+}
+
+function fmtVec(v: unknown, digits = 4): string {
+  if (!Array.isArray(v)) return String(v);
+  return `[${v.map((x) => (typeof x === "number" && Number.isFinite(x) ? Number(x.toFixed(digits)) : x)).join(",")}]`;
+}
+
+function sceneProvenance(captureDir: string, sc: any): string {
+  const p = sceneCameraParams(sc);
+  const rdc = sc.raw_capture?.rdc_file ? `${captureDir}/${sc.raw_capture.rdc_file}` : sc.name;
+  return `${rdc} (tod=${sc.time_of_day}, pos=[${p.camPos.map((v) => Math.round(v)).join(",")}], pyr=[${p.rot.map((v) => Number(v.toFixed(1))).join(",")}], fov=${Number(p.fov.toFixed(1))})`;
+}
+
+function formatPixelWhy(captureDir: string, sc: any, run: SceneRunResult, focus: "corr" | "mae" | "gate"): string {
+  const pm = run.pixelMatch;
+  const d = pm.diag;
+  const pngFile = sc.raw_capture?.png_file ? `${captureDir}/${sc.raw_capture.png_file}` : `${captureDir}/${sc.name}-frames.png`;
+  const lines: string[] = [];
+  if (!d) {
+    lines.push(`  blocked: rc=${run.rc} png=${run.png.reason} pix=${pm.reason} gpu=${Boolean(run.gpu)}`);
+  } else {
+    const chNames = ["R", "G", "B"] as const;
+    const chIdx = d.worstChannel === "R" ? 0 : d.worstChannel === "G" ? 1 : 2;
+    lines.push(
+      `  values:  cand_rgb=[${d.candMeanRgb.join(",")}] (luma=${d.candMeanLuma}) vs stock_rgb=[${d.stockMeanRgb.join(",")}] (luma=${d.stockMeanLuma}, dL=${fmtSigned(d.candMeanLuma - d.stockMeanLuma)})`,
+    );
+    lines.push(
+      `  channel: worst=${d.worstChannel} (mae=${d.channelMae[chIdx]}, bias=${fmtSigned(d.channelBias[chIdx])}) | ` +
+        chNames.map((c, i) => `${c}(mae=${d.channelMae[i]},bias=${fmtSigned(d.channelBias[i])})`).join(" "),
+    );
+    lines.push(
+      `  bands:   top/sky(mae=${d.bands.top.mae},dL=${fmtSigned(d.bands.top.dL)}) mid/horizon(mae=${d.bands.mid.mae},dL=${fmtSigned(d.bands.mid.dL)}) bot/ground(mae=${d.bands.bot.mae},dL=${fmtSigned(d.bands.bot.dL)})`,
+    );
+    const t1 = d.worstMaeTile;
+    const t2 = d.secondMaeTile;
+    const tc = d.worstCorrTile;
+    lines.push(
+      `  worst:   tile=${t1.label}[${t1.pxBox}] mae=${t1.mae} cand_rgb=[${t1.candRgb.join(",")}] stock_rgb=[${t1.stockRgb.join(",")}] (dL=${fmtSigned(t1.lumaDelta)})`,
+    );
+    lines.push(
+      `           2nd=${t2.label}[${t2.pxBox}] mae=${t2.mae} cand_rgb=[${t2.candRgb.join(",")}] stock_rgb=[${t2.stockRgb.join(",")}] (dL=${fmtSigned(t2.lumaDelta)})`,
+    );
+    if (focus === "corr" || focus === "gate") {
+      lines.push(
+        `  corr:    worst_resid_tile=${tc.label}[${tc.pxBox}] resid=${tc.corrResid} cand_rgb=[${tc.candRgb.join(",")}] stock_rgb=[${tc.stockRgb.join(",")}] | luma_ncc=${pm.lumaNcc.toFixed(4)} rgb_ncc=${pm.rgbNcc.toFixed(4)} horiz_ncc=${pm.horizNcc.toFixed(4)} gradx_ncc=${pm.gradXNcc.toFixed(4)} rgb_mae=${pm.rgbMae.toFixed(1)}`,
+      );
+    } else {
+      lines.push(
+        `  metrics: rgb_mae=${pm.rgbMae.toFixed(1)} luma_ncc=${pm.lumaNcc.toFixed(4)} rgb_ncc=${pm.rgbNcc.toFixed(4)} horiz_ncc=${pm.horizNcc.toFixed(4)} gradx_ncc=${pm.gradXNcc.toFixed(4)}`,
+      );
+    }
+  }
+  lines.push(`  source:  ${pngFile} (1920x1080->64x36) | ${sceneProvenance(captureDir, sc)}`);
+  return lines.join("\n");
+}
+
+function formatCbufferWhy(
+  captureDir: string,
+  sc: any,
+  key: string,
+  candStr: string,
+  stockStr: string,
+  deltaStr: string,
+  run?: SceneRunResult,
+): string {
+  const m = CBUFFER_META[key];
+  const lines = [
+    `  values:  cand=${candStr} vs stock=${stockStr} (${deltaStr})`,
+    `  cbuffer: ${m ? m.reg : key}`,
+    `  source:  ${sceneProvenance(captureDir, sc)}${m ? ` | asset: ${m.asset}` : ""}`,
+  ];
+  if (run && !run.pixelMatch.ok && run.pixelMatch.diag) {
+    lines.push(`  gate:    blocked by pixel gate (${run.pixelMatch.reason}); worst_tile=${run.pixelMatch.diag.worstMaeTile.label} mae=${run.pixelMatch.diag.worstMaeTile.mae}`);
+  }
+  return lines.join("\n");
+}
+
+function formatRtWhy(captureDir: string, sc: any, id: string, candStr: string, stockStr: string): string {
+  const m = RT_META[id];
+  return [
+    `  values:  cand=${candStr} vs stock=${stockStr}${m ? ` (accepted wgpu: ${m.expectedWgpu}, trace field: ${m.field})` : ""}`,
+    `  target:  ${m ? m.binding : id}`,
+    `  source:  ${sceneProvenance(captureDir, sc)}`,
+  ].join("\n");
+}
+
+function formatPassWhy(captureDir: string, sc: any, id: string, candVal: string, stockCalls: number): string {
+  return [
+    `  values:  cand=${candVal} vs stock_calls=${stockCalls}`,
+    `  shader:  ${PASS_SHADER_META[id] ?? id}`,
+    `  source:  ${sceneProvenance(captureDir, sc)}`,
+  ].join("\n");
+}
+
+function worstVecDelta(cand: unknown, stock: number[], labels: string[]): string {
+  if (!Array.isArray(cand) || cand.length < stock.length) return "candidate_missing";
+  let worstIdx = 0;
+  let worstAbs = -1;
+  const parts: string[] = [];
+  for (let i = 0; i < stock.length; i++) {
+    const d = Number(cand[i]) - stock[i];
+    const ad = Math.abs(d);
+    if (ad > worstAbs) {
+      worstAbs = ad;
+      worstIdx = i;
+    }
+    parts.push(`${labels[i] ?? i}:${fmtSigned(d, 4)}`);
+  }
+  return `worst=${labels[worstIdx] ?? worstIdx}(${fmtSigned(Number(cand[worstIdx]) - stock[worstIdx], 4)}) delta=[${parts.join(", ")}]`;
+}
+
 export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] = []): Promise<ScoreOutput> {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "oa-tp-v4-"));
   const pubRuns = new Map<string, SceneRunResult>();
@@ -733,9 +1011,10 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
+  const captureDir: string = stock.capture_provenance?.capture_dir ?? "~/.openark/truth-captures/pure-stock-v1";
   const features: FeatureResult[] = [];
-  const add = (family: string, id: string, pass: boolean, detail: string) => {
-    features.push({ id: `${family}.${id}`, family, pass, detail });
+  const add = (family: string, id: string, pass: boolean, detail: string, why?: string) => {
+    features.push(why && family !== "heldout" ? { id: `${family}.${id}`, family, pass, detail, why } : { id: `${family}.${id}`, family, pass, detail });
   };
 
   const pubEntries = stock.scenes.map((sc: any) => ({ sc, run: pubRuns.get(sc.name)! }));
@@ -748,11 +1027,18 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
     pred: (sc: any, run: SceneRunResult) => boolean,
     whyFn: (sc: any, run: SceneRunResult) => string,
     subset = pubEntries,
-  ): { ok: boolean; detail: string } => {
+    richWhyFn?: (sc: any, run: SceneRunResult) => string,
+  ): { ok: boolean; detail: string; why?: string } => {
     if (subset.length === 0) return { ok: false, detail: "no_scenes" };
     for (const { sc, run } of subset) {
-      if (!isRunValid(run)) return { ok: false, detail: `${sc.name}: blocked(rc=${run.rc},png=${run.png.reason},pix=${run.pixelMatch.reason},gpu=${Boolean(run.gpu)})` };
-      if (!pred(sc, run)) return { ok: false, detail: `${sc.name}: ${whyFn(sc, run)}` };
+      if (!isRunValid(run)) {
+        const detail = `${sc.name}: blocked(rc=${run.rc},png=${run.png.reason},pix=${run.pixelMatch.reason},gpu=${Boolean(run.gpu)})`;
+        const why = !run.pixelMatch.ok ? formatPixelWhy(captureDir, sc, run, "gate") : `  blocked: rc=${run.rc} png=${run.png.reason} gpu=${Boolean(run.gpu)}\n  source:  ${sceneProvenance(captureDir, sc)}`;
+        return { ok: false, detail, why };
+      }
+      if (!pred(sc, run)) {
+        return { ok: false, detail: `${sc.name}: ${whyFn(sc, run)}`, why: richWhyFn ? richWhyFn(sc, run) : undefined };
+      }
     }
     return { ok: true, detail: `matched all ${subset.length} scenes` };
   };
@@ -760,38 +1046,65 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
   const rt0 = stock.scenes[0].render_targets;
   const g0: string[] = rt0.gbuffer_formats ?? [];
 
-  const checkRt = (id: string, pred: (sc: any, run: SceneRunResult) => boolean, why: (sc: any, run: SceneRunResult) => string) => {
-    const r = allMatch(pred, why);
-    add("render_targets", id, r.ok, r.detail);
+  const checkRt = (
+    id: string,
+    pred: (sc: any, run: SceneRunResult) => boolean,
+    candVal: (sc: any, run: SceneRunResult) => string,
+    stockVal: (sc: any) => string,
+    subset = pubEntries,
+  ) => {
+    const r = allMatch(
+      pred,
+      (sc, run) => `client=${candVal(sc, run)} stock=${stockVal(sc)}`,
+      subset,
+      (sc, run) => formatRtWhy(captureDir, sc, id, candVal(sc, run), stockVal(sc)),
+    );
+    add("render_targets", id, r.ok, r.detail, r.why);
   };
   checkRt(
     "resolution",
     (sc, r) => Array.isArray(r.gpu?.resolution) && r.gpu.resolution[0] === sc.render_targets.resolution[0] && r.gpu.resolution[1] === sc.render_targets.resolution[1],
-    (sc, r) => `client=${JSON.stringify(r.gpu?.resolution)} stock=${JSON.stringify(sc.render_targets.resolution)}`,
+    (_sc, r) => JSON.stringify(r.gpu?.resolution),
+    (sc) => JSON.stringify(sc.render_targets.resolution),
   );
-  if (g0[0]) checkRt("scene_color_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[0], r.gpu?.render_targets?.scene_color), (sc, r) => `client=${r.gpu?.render_targets?.scene_color} stock=${sc.render_targets.gbuffer_formats[0]}`);
-  if (g0[1]) checkRt("gbuf_a_normal_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[1], r.gpu?.render_targets?.gbuf_a_normal), (sc, r) => `client=${r.gpu?.render_targets?.gbuf_a_normal} stock=${sc.render_targets.gbuffer_formats[1]}`);
-  if (g0[2]) checkRt("gbuf_b_spec_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[2], r.gpu?.render_targets?.gbuf_b_spec_metal_ao), (sc, r) => `client=${r.gpu?.render_targets?.gbuf_b_spec_metal_ao} stock=${sc.render_targets.gbuffer_formats[2]}`);
-  if (g0[3]) checkRt("gbuf_c_basecolor_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[3], r.gpu?.render_targets?.gbuf_c_basecolor), (sc, r) => `client=${r.gpu?.render_targets?.gbuf_c_basecolor} stock=${sc.render_targets.gbuffer_formats[3]}`);
-  if (g0[4]) checkRt("gbuf_d_roughness_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[4], r.gpu?.render_targets?.gbuf_d_roughness), (sc, r) => `client=${r.gpu?.render_targets?.gbuf_d_roughness} stock=${sc.render_targets.gbuffer_formats[4]}`);
-  if (g0[5]) checkRt("gbuf_e_precomp_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[5], r.gpu?.render_targets?.gbuf_e_precomp_shadow), (sc, r) => `client=${r.gpu?.render_targets?.gbuf_e_precomp_shadow} stock=${sc.render_targets.gbuffer_formats[5]}`);
-  if (rt0.scene_depth_format) checkRt("scene_depth_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.scene_depth_format, r.gpu?.render_targets?.scene_depth), (sc, r) => `client=${r.gpu?.render_targets?.scene_depth} stock=${sc.render_targets.scene_depth_format}`);
-  if (rt0.shadow_map_size > 0) checkRt("shadow_map_size", (sc, r) => r.gpu?.render_targets?.shadow_map_size === sc.render_targets.shadow_map_size, (sc, r) => `client=${r.gpu?.render_targets?.shadow_map_size} stock=${sc.render_targets.shadow_map_size}`);
-  if (rt0.shadow_map_format) checkRt("shadow_map_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.shadow_map_format, r.gpu?.render_targets?.shadow_depth), (sc, r) => `client=${r.gpu?.render_targets?.shadow_depth} stock=${sc.render_targets.shadow_map_format}`);
+  if (g0[0]) checkRt("scene_color_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[0], r.gpu?.render_targets?.scene_color), (_sc, r) => String(r.gpu?.render_targets?.scene_color), (sc) => sc.render_targets.gbuffer_formats[0]);
+  if (g0[1]) checkRt("gbuf_a_normal_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[1], r.gpu?.render_targets?.gbuf_a_normal), (_sc, r) => String(r.gpu?.render_targets?.gbuf_a_normal), (sc) => sc.render_targets.gbuffer_formats[1]);
+  if (g0[2]) checkRt("gbuf_b_spec_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[2], r.gpu?.render_targets?.gbuf_b_spec_metal_ao), (_sc, r) => String(r.gpu?.render_targets?.gbuf_b_spec_metal_ao), (sc) => sc.render_targets.gbuffer_formats[2]);
+  if (g0[3]) checkRt("gbuf_c_basecolor_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[3], r.gpu?.render_targets?.gbuf_c_basecolor), (_sc, r) => String(r.gpu?.render_targets?.gbuf_c_basecolor), (sc) => sc.render_targets.gbuffer_formats[3]);
+  if (g0[4]) checkRt("gbuf_d_roughness_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[4], r.gpu?.render_targets?.gbuf_d_roughness), (_sc, r) => String(r.gpu?.render_targets?.gbuf_d_roughness), (sc) => sc.render_targets.gbuffer_formats[4]);
+  if (g0[5]) checkRt("gbuf_e_precomp_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.gbuffer_formats[5], r.gpu?.render_targets?.gbuf_e_precomp_shadow), (_sc, r) => String(r.gpu?.render_targets?.gbuf_e_precomp_shadow), (sc) => sc.render_targets.gbuffer_formats[5]);
+  if (rt0.scene_depth_format) checkRt("scene_depth_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.scene_depth_format, r.gpu?.render_targets?.scene_depth), (_sc, r) => String(r.gpu?.render_targets?.scene_depth), (sc) => sc.render_targets.scene_depth_format);
+  if (rt0.shadow_map_size > 0) checkRt("shadow_map_size", (sc, r) => r.gpu?.render_targets?.shadow_map_size === sc.render_targets.shadow_map_size, (_sc, r) => String(r.gpu?.render_targets?.shadow_map_size), (sc) => String(sc.render_targets.shadow_map_size));
+  if (rt0.shadow_map_format) checkRt("shadow_map_fmt", (sc, r) => matchDxgiToWgpuFormat(sc.render_targets.shadow_map_format, r.gpu?.render_targets?.shadow_depth), (_sc, r) => String(r.gpu?.render_targets?.shadow_depth), (sc) => sc.render_targets.shadow_map_format);
   const worldShadowScenes = pubEntries.filter((e: any) => e.sc.name !== "home-inventory" && (e.sc.render_targets.shadow_cascade_passes ?? 0) > 0);
   if (worldShadowScenes.length > 0) {
-    const r = allMatch((sc, run) => (run.gpu?.render_targets?.shadow_cascades ?? 0) >= (sc.render_targets.shadow_cascade_passes || 1), (sc, run) => `client=${run.gpu?.render_targets?.shadow_cascades} stock=${sc.render_targets.shadow_cascade_passes}`, worldShadowScenes);
-    add("render_targets", "shadow_cascades", r.ok, r.detail);
+    checkRt(
+      "shadow_cascades",
+      (sc, run) => (run.gpu?.render_targets?.shadow_cascades ?? 0) >= (sc.render_targets.shadow_cascade_passes || 1),
+      (_sc, run) => String(run.gpu?.render_targets?.shadow_cascades),
+      (sc) => String(sc.render_targets.shadow_cascade_passes),
+      worldShadowScenes,
+    );
   }
   const hzbScenes = pubEntries.filter((e: any) => e.sc.render_targets.hzb_target);
   if (hzbScenes.length > 0) {
-    const r = allMatch((sc, run) => matchDxgiToWgpuFormat(sc.render_targets.hzb_target.format, run.gpu?.render_targets?.hzb), (sc, run) => `client=${run.gpu?.render_targets?.hzb} stock=${sc.render_targets.hzb_target.format}`, hzbScenes);
-    add("render_targets", "hzb_pyramid_rt", r.ok, r.detail);
+    checkRt(
+      "hzb_pyramid_rt",
+      (sc, run) => matchDxgiToWgpuFormat(sc.render_targets.hzb_target.format, run.gpu?.render_targets?.hzb),
+      (_sc, run) => String(run.gpu?.render_targets?.hzb),
+      (sc) => `${sc.render_targets.hzb_target.format} (${sc.render_targets.hzb_target.width}x${sc.render_targets.hzb_target.height})`,
+      hzbScenes,
+    );
   }
   const hdrPostScenes = pubEntries.filter((e: any) => e.sc.render_targets.hdr_post_format);
   if (hdrPostScenes.length > 0) {
-    const r = allMatch((sc, run) => matchDxgiToWgpuFormat(sc.render_targets.hdr_post_format, run.gpu?.render_targets?.hdr_post), (sc, run) => `client=${run.gpu?.render_targets?.hdr_post} stock=${sc.render_targets.hdr_post_format}`, hdrPostScenes);
-    add("render_targets", "hdr_post_r11g11b10f", r.ok, r.detail);
+    checkRt(
+      "hdr_post_r11g11b10f",
+      (sc, run) => matchDxgiToWgpuFormat(sc.render_targets.hdr_post_format, run.gpu?.render_targets?.hdr_post),
+      (_sc, run) => String(run.gpu?.render_targets?.hdr_post),
+      (sc) => sc.render_targets.hdr_post_format,
+      hdrPostScenes,
+    );
   }
 
   // ==========================================================================
@@ -832,8 +1145,13 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
   for (const pd of passDefs) {
     const active = pubEntries.filter((e: any) => pd.stockCount(e.sc) > 0);
     if (active.length === 0) continue;
-    const r = allMatch((_sc, run) => pd.clientOk(run.gpu), (sc, run) => `client=${pd.clientVal(run.gpu)} stock_calls=${pd.stockCount(sc)}`, active);
-    add("render_passes", pd.id, r.ok, r.detail);
+    const r = allMatch(
+      (_sc, run) => pd.clientOk(run.gpu),
+      (sc, run) => `client=${pd.clientVal(run.gpu)} stock_calls=${pd.stockCount(sc)}`,
+      active,
+      (sc, run) => formatPassWhy(captureDir, sc, pd.id, pd.clientVal(run.gpu), pd.stockCount(sc)),
+    );
+    add("render_passes", pd.id, r.ok, r.detail, r.why);
   }
 
   // ==========================================================================
@@ -844,18 +1162,34 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
   const aboveWaterTm = tmScenes.filter((e: any) => e.sc.name !== "underwater");
   const dayBloomTm = tmScenes.filter((e: any) => e.sc.name !== "home-night");
   if (tmScenes.length > 0) {
-    const satR = allMatch((sc, r) => approxEq(r.gpu?.tonemap?.sat, sc.cbuffers.tonemap_sat, 0.002), (sc, r) => `client=${r.gpu?.tonemap?.sat} stock=${sc.cbuffers.tonemap_sat}`, aboveWaterTm);
-    add("shader_cbuffers", "global.tonemap_sat", satR.ok, satR.detail);
-    const vigR = allMatch((sc, r) => approxEq(r.gpu?.tonemap?.vignette, sc.cbuffers.tonemap_vignette, 0.002), (sc, r) => `client=${r.gpu?.tonemap?.vignette} stock=${sc.cbuffers.tonemap_vignette}`, aboveWaterTm);
-    add("shader_cbuffers", "global.tonemap_vignette", vigR.ok, vigR.detail);
-    const dirtR = allMatch((sc, r) => approxEq(r.gpu?.tonemap?.dirt, sc.cbuffers.tonemap_dirt, 0.002), (sc, r) => `client=${r.gpu?.tonemap?.dirt} stock=${sc.cbuffers.tonemap_dirt}`, tmScenes);
-    add("shader_cbuffers", "global.tonemap_dirt", dirtR.ok, dirtR.detail);
-    const bloomR = allMatch((sc, r) => approxEq(r.gpu?.tonemap?.bloom_int, sc.cbuffers.tonemap_bloom_rgb?.[0], 0.01), (sc, r) => `client=${r.gpu?.tonemap?.bloom_int} stock=${sc.cbuffers.tonemap_bloom_rgb?.[0]}`, dayBloomTm);
-    add("shader_cbuffers", "global.tonemap_bloom_int", bloomR.ok, bloomR.detail);
-    const cm1R = allMatch((sc, r) => approxEq(r.gpu?.tonemap?.film_cm0_cd2_cm1_ch3?.[2], sc.cbuffers.tonemap_film_cm0_cd2_cm1_ch3?.[2], 0.002), (sc, r) => `client=${r.gpu?.tonemap?.film_cm0_cd2_cm1_ch3?.[2]} stock=${sc.cbuffers.tonemap_film_cm0_cd2_cm1_ch3?.[2]}`, tmScenes);
-    add("shader_cbuffers", "global.tonemap_film_cm1", cm1R.ok, cm1R.detail);
-    const ch3R = allMatch((sc, r) => approxEq(r.gpu?.tonemap?.film_cm0_cd2_cm1_ch3?.[3], sc.cbuffers.tonemap_film_cm0_cd2_cm1_ch3?.[3], 0.002), (sc, r) => `client=${r.gpu?.tonemap?.film_cm0_cd2_cm1_ch3?.[3]} stock=${sc.cbuffers.tonemap_film_cm0_cd2_cm1_ch3?.[3]}`, tmScenes);
-    add("shader_cbuffers", "global.tonemap_film_ch3", ch3R.ok, ch3R.detail);
+    const checkGlobalCb = (
+      id: string,
+      metaKey: string,
+      tol: number,
+      getCand: (r: SceneRunResult) => unknown,
+      getStock: (sc: any) => number,
+      subset: Array<{ sc: any; run: SceneRunResult }>,
+    ) => {
+      if (subset.length === 0) return;
+      const res = allMatch(
+        (sc, r) => approxEq(getCand(r), getStock(sc), tol),
+        (sc, r) => `client=${getCand(r)} stock=${getStock(sc)}`,
+        subset,
+        (sc, r) => {
+          const cv = Number(getCand(r));
+          const sv = getStock(sc);
+          const dStr = Number.isFinite(cv) ? `delta=${fmtSigned(cv - sv, 4)}, tol=+-${tol}` : `candidate_missing, tol=+-${tol}`;
+          return formatCbufferWhy(captureDir, sc, metaKey, String(getCand(r)), String(sv), dStr, r);
+        },
+      );
+      add("shader_cbuffers", id, res.ok, res.detail, res.why);
+    };
+    checkGlobalCb("global.tonemap_sat", "tonemap_sat", 0.002, (r) => r.gpu?.tonemap?.sat, (sc) => sc.cbuffers.tonemap_sat, aboveWaterTm);
+    checkGlobalCb("global.tonemap_vignette", "tonemap_vignette", 0.002, (r) => r.gpu?.tonemap?.vignette, (sc) => sc.cbuffers.tonemap_vignette, aboveWaterTm);
+    checkGlobalCb("global.tonemap_dirt", "tonemap_dirt", 0.002, (r) => r.gpu?.tonemap?.dirt, (sc) => sc.cbuffers.tonemap_dirt, tmScenes);
+    checkGlobalCb("global.tonemap_bloom_int", "tonemap_bloom_int", 0.01, (r) => r.gpu?.tonemap?.bloom_int, (sc) => sc.cbuffers.tonemap_bloom_rgb?.[0], dayBloomTm);
+    checkGlobalCb("global.tonemap_film_cm1", "tonemap_film_cm1", 0.002, (r) => r.gpu?.tonemap?.film_cm0_cd2_cm1_ch3?.[2], (sc) => sc.cbuffers.tonemap_film_cm0_cd2_cm1_ch3?.[2], tmScenes);
+    checkGlobalCb("global.tonemap_film_ch3", "tonemap_film_ch3", 0.002, (r) => r.gpu?.tonemap?.film_cm0_cd2_cm1_ch3?.[3], (sc) => sc.cbuffers.tonemap_film_cm0_cd2_cm1_ch3?.[3], tmScenes);
     // Note: FPostProcessTonemapPS cb0[23].xy (f[92..93] = [0.75, 0.166]) holds recycled NVIDIA FXAA 3.11
     // quality constants in stock UE4's 3D-LUT tonemap permutation, not ColorCurve_Ch1_Ch2; do not score it here.
 
@@ -863,13 +1197,34 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
     const uwE = pubEntries.find((e: any) => e.sc.name === "underwater");
     if (uwE && uwE.sc.cbuffers.tonemap_sat !== null) {
       const v = isRunValid(uwE.run);
-      add("shader_cbuffers", "underwater.tonemap_sat", v && approxEq(uwE.run.gpu?.tonemap?.sat, uwE.sc.cbuffers.tonemap_sat, 0.002), `client=${uwE.run.gpu?.tonemap?.sat} stock=${uwE.sc.cbuffers.tonemap_sat}`);
-      add("shader_cbuffers", "underwater.tonemap_vignette", v && approxEq(uwE.run.gpu?.tonemap?.vignette, uwE.sc.cbuffers.tonemap_vignette, 0.002), `client=${uwE.run.gpu?.tonemap?.vignette} stock=${uwE.sc.cbuffers.tonemap_vignette}`);
+      const satOk = v && approxEq(uwE.run.gpu?.tonemap?.sat, uwE.sc.cbuffers.tonemap_sat, 0.002);
+      const vigOk = v && approxEq(uwE.run.gpu?.tonemap?.vignette, uwE.sc.cbuffers.tonemap_vignette, 0.002);
+      add(
+        "shader_cbuffers",
+        "underwater.tonemap_sat",
+        satOk,
+        `client=${uwE.run.gpu?.tonemap?.sat} stock=${uwE.sc.cbuffers.tonemap_sat}`,
+        satOk ? undefined : formatCbufferWhy(captureDir, uwE.sc, "tonemap_sat", String(uwE.run.gpu?.tonemap?.sat), String(uwE.sc.cbuffers.tonemap_sat), `delta=${fmtSigned(Number(uwE.run.gpu?.tonemap?.sat) - uwE.sc.cbuffers.tonemap_sat, 4)}, tol=+-0.002`, uwE.run),
+      );
+      add(
+        "shader_cbuffers",
+        "underwater.tonemap_vignette",
+        vigOk,
+        `client=${uwE.run.gpu?.tonemap?.vignette} stock=${uwE.sc.cbuffers.tonemap_vignette}`,
+        vigOk ? undefined : formatCbufferWhy(captureDir, uwE.sc, "tonemap_vignette", String(uwE.run.gpu?.tonemap?.vignette), String(uwE.sc.cbuffers.tonemap_vignette), `delta=${fmtSigned(Number(uwE.run.gpu?.tonemap?.vignette) - uwE.sc.cbuffers.tonemap_vignette, 4)}, tol=+-0.002`, uwE.run),
+      );
     }
     const nightE = pubEntries.find((e: any) => e.sc.name === "home-night");
     if (nightE && nightE.sc.cbuffers.tonemap_bloom_rgb) {
       const v = isRunValid(nightE.run);
-      add("shader_cbuffers", "home-night.tonemap_bloom_int", v && approxEq(nightE.run.gpu?.tonemap?.bloom_int, nightE.sc.cbuffers.tonemap_bloom_rgb[0], 0.01), `client=${nightE.run.gpu?.tonemap?.bloom_int} stock=${nightE.sc.cbuffers.tonemap_bloom_rgb[0]}`);
+      const bOk = v && approxEq(nightE.run.gpu?.tonemap?.bloom_int, nightE.sc.cbuffers.tonemap_bloom_rgb[0], 0.01);
+      add(
+        "shader_cbuffers",
+        "home-night.tonemap_bloom_int",
+        bOk,
+        `client=${nightE.run.gpu?.tonemap?.bloom_int} stock=${nightE.sc.cbuffers.tonemap_bloom_rgb[0]}`,
+        bOk ? undefined : formatCbufferWhy(captureDir, nightE.sc, "tonemap_bloom_int", String(nightE.run.gpu?.tonemap?.bloom_int), String(nightE.sc.cbuffers.tonemap_bloom_rgb[0]), `delta=${fmtSigned(Number(nightE.run.gpu?.tonemap?.bloom_int) - nightE.sc.cbuffers.tonemap_bloom_rgb[0], 4)}, tol=+-0.01`, nightE.run),
+      );
     }
   }
 
@@ -884,7 +1239,15 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
     if (cb.sun_dir_ue) {
       const stockDirYup: [number, number, number] = [cb.sun_dir_ue[0], cb.sun_dir_ue[2], cb.sun_dir_ue[1]];
       const cos = cosineSim3(g?.deferred_light?.sun_dir, stockDirYup);
-      add(familyCb, `${prefix}.sun_dir`, valid && cos >= 0.999, fmt(`cos=${cos.toFixed(5)} client=${JSON.stringify(g?.deferred_light?.sun_dir)} stock_yup=${JSON.stringify(stockDirYup)}${gateNote}`));
+      const ok = valid && cos >= 0.999;
+      const angDeg = cos >= -1 && cos <= 1 ? ((Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI).toFixed(2) : "NaN";
+      add(
+        familyCb,
+        `${prefix}.sun_dir`,
+        ok,
+        fmt(`cos=${cos.toFixed(5)} client=${JSON.stringify(g?.deferred_light?.sun_dir)} stock_yup=${JSON.stringify(stockDirYup)}${gateNote}`),
+        redact || ok ? undefined : formatCbufferWhy(captureDir, sc, "sun_dir", fmtVec(g?.deferred_light?.sun_dir), `${fmtVec(stockDirYup)} (ue_zup=${fmtVec(cb.sun_dir_ue)})`, `cos=${cos.toFixed(5)} ang=${angDeg}deg min_cos=0.999`, run),
+      );
     }
     if (cb.sun_radiance_rgb) {
       const cr = g?.deferred_light?.sun_radiance_rgb ?? [];
@@ -893,64 +1256,105 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
         approxEq(cr[0], cb.sun_radiance_rgb[0], 0.5, 0.05) &&
         approxEq(cr[1], cb.sun_radiance_rgb[1], 0.5, 0.05) &&
         approxEq(cr[2], cb.sun_radiance_rgb[2], 0.5, 0.05);
-      add(familyCb, `${prefix}.sun_radiance_rgb`, ok, fmt(`client=${JSON.stringify(cr)} stock=${JSON.stringify(cb.sun_radiance_rgb)}${gateNote}`));
+      add(
+        familyCb,
+        `${prefix}.sun_radiance_rgb`,
+        ok,
+        fmt(`client=${JSON.stringify(cr)} stock=${JSON.stringify(cb.sun_radiance_rgb)}${gateNote}`),
+        redact || ok ? undefined : formatCbufferWhy(captureDir, sc, "sun_radiance_rgb", fmtVec(cr), fmtVec(cb.sun_radiance_rgb), `${worstVecDelta(cr, cb.sun_radiance_rgb, ["R", "G", "B"])}, tol=max(0.5,5%)`, run),
+      );
     }
     if (cb.sky_sh_r && cb.sky_sh_g && cb.sky_sh_b) {
+      const candL0 = [g?.skylight?.sh_r?.[3], g?.skylight?.sh_g?.[3], g?.skylight?.sh_b?.[3]];
+      const stockL0 = [cb.sky_sh_r[3], cb.sky_sh_g[3], cb.sky_sh_b[3]];
       const l0Ok =
         valid &&
-        approxEq(g?.skylight?.sh_r?.[3], cb.sky_sh_r[3], 0.05) &&
-        approxEq(g?.skylight?.sh_g?.[3], cb.sky_sh_g[3], 0.05) &&
-        approxEq(g?.skylight?.sh_b?.[3], cb.sky_sh_b[3], 0.05);
+        approxEq(candL0[0], stockL0[0], 0.05) &&
+        approxEq(candL0[1], stockL0[1], 0.05) &&
+        approxEq(candL0[2], stockL0[2], 0.05);
       add(
         familyCb,
         `${prefix}.sky_sh_l0_rgb`,
         l0Ok,
-        fmt(`client=[${g?.skylight?.sh_r?.[3]},${g?.skylight?.sh_g?.[3]},${g?.skylight?.sh_b?.[3]}] stock=[${cb.sky_sh_r[3]},${cb.sky_sh_g[3]},${cb.sky_sh_b[3]}]${gateNote}`),
+        fmt(`client=[${candL0.join(",")}] stock=[${stockL0.join(",")}]${gateNote}`),
+        redact || l0Ok ? undefined : formatCbufferWhy(captureDir, sc, "sky_sh_l0_rgb", fmtVec(candL0), fmtVec(stockL0), `${worstVecDelta(candL0, stockL0, ["R", "G", "B"])}, tol=+-0.05`, run),
       );
       const l1r = l2Dist3(g?.skylight?.sh_r, cb.sky_sh_r);
       const l1g = l2Dist3(g?.skylight?.sh_g, cb.sky_sh_g);
       const l1b = l2Dist3(g?.skylight?.sh_b, cb.sky_sh_b);
+      const l1Ok = valid && l1r <= 0.05 && l1g <= 0.05 && l1b <= 0.05;
+      const worstCh = l1r >= l1g && l1r >= l1b ? `R(l2=${l1r.toFixed(4)})` : l1g >= l1b ? `G(l2=${l1g.toFixed(4)})` : `B(l2=${l1b.toFixed(4)})`;
       add(
         familyCb,
         `${prefix}.sky_sh_l1_rgb`,
-        valid && l1r <= 0.05 && l1g <= 0.05 && l1b <= 0.05,
+        l1Ok,
         fmt(`l2=[${l1r.toFixed(4)},${l1g.toFixed(4)},${l1b.toFixed(4)}]${gateNote}`),
+        redact || l1Ok
+          ? undefined
+          : formatCbufferWhy(
+              captureDir,
+              sc,
+              "sky_sh_l1_rgb",
+              `R=${fmtVec(g?.skylight?.sh_r?.slice(0, 3))} G=${fmtVec(g?.skylight?.sh_g?.slice(0, 3))} B=${fmtVec(g?.skylight?.sh_b?.slice(0, 3))}`,
+              `R=${fmtVec(cb.sky_sh_r.slice(0, 3))} G=${fmtVec(cb.sky_sh_g.slice(0, 3))} B=${fmtVec(cb.sky_sh_b.slice(0, 3))}`,
+              `worst=${worstCh} l2=[${l1r.toFixed(4)},${l1g.toFixed(4)},${l1b.toFixed(4)}] max=0.05`,
+              run,
+            ),
       );
     }
     if (cb.tonemap_film_cm0_cd2_cm1_ch3) {
       const f4 = g?.tonemap?.film_cm0_cd2_cm1_ch3 ?? [];
+      const candToe = [f4[0], f4[1]];
+      const stockToe = [cb.tonemap_film_cm0_cd2_cm1_ch3[0], cb.tonemap_film_cm0_cd2_cm1_ch3[1]];
+      const toeOk = valid && approxEq(f4[0], stockToe[0], 0.002) && approxEq(f4[1], stockToe[1], 0.002);
       add(
         familyCb,
         `${prefix}.tonemap_film_toe`,
-        valid && approxEq(f4[0], cb.tonemap_film_cm0_cd2_cm1_ch3[0], 0.002) && approxEq(f4[1], cb.tonemap_film_cm0_cd2_cm1_ch3[1], 0.002),
-        fmt(`client=[${f4[0]},${f4[1]}] stock=[${cb.tonemap_film_cm0_cd2_cm1_ch3[0]},${cb.tonemap_film_cm0_cd2_cm1_ch3[1]}]${gateNote}`),
+        toeOk,
+        fmt(`client=[${f4[0]},${f4[1]}] stock=[${stockToe[0]},${stockToe[1]}]${gateNote}`),
+        redact || toeOk ? undefined : formatCbufferWhy(captureDir, sc, "tonemap_film_toe", fmtVec(candToe), fmtVec(stockToe), `${worstVecDelta(candToe, stockToe, ["Cm0", "Cd2"])}, tol=+-0.002`, run),
       );
     }
 
     // Scene geometry & draw density
     const ps = sc.passes;
-    add(familyGeo, `${prefix}.clean_1080p_render`, valid && run.handwrittenCount === 0 && run.wgpuErrors === 0, fmt(`rc=${run.rc} png=${run.png.reason} handwritten=${run.handwrittenCount} wgpu_err=${run.wgpuErrors}`));
+    const cleanOk = valid && run.handwrittenCount === 0 && run.wgpuErrors === 0;
+    add(
+      familyGeo,
+      `${prefix}.clean_1080p_render`,
+      cleanOk,
+      fmt(`rc=${run.rc} png=${run.png.reason} handwritten=${run.handwrittenCount} wgpu_err=${run.wgpuErrors}`),
+      redact || cleanOk ? undefined : !run.pixelMatch.ok ? formatPixelWhy(captureDir, sc, run, "gate") : `  source:  ${sceneProvenance(captureDir, sc)}`,
+    );
     const minMainDraws = Math.max(50, Math.round(ps.base_pass_draws * 0.15));
-    add(familyGeo, `${prefix}.main_draw_density`, valid && (run.cullStats.main_draws ?? 0) >= minMainDraws, fmt(`client=${run.cullStats.main_draws ?? 0} min=${minMainDraws} (stock=${ps.base_pass_draws})${gateNote}`));
+    const mainOk = valid && (run.cullStats.main_draws ?? 0) >= minMainDraws;
+    add(familyGeo, `${prefix}.main_draw_density`, mainOk, fmt(`client=${run.cullStats.main_draws ?? 0} min=${minMainDraws} (stock=${ps.base_pass_draws})${gateNote}`), redact || mainOk ? undefined : `  source:  ${sceneProvenance(captureDir, sc)}`);
     const minShadowDraws = Math.max(30, Math.round(ps.shadow_depth_draws * 0.1));
-    add(familyGeo, `${prefix}.shadow_draw_density`, valid && (run.cullStats.shadow_draws ?? 0) >= minShadowDraws, fmt(`client=${run.cullStats.shadow_draws ?? 0} min=${minShadowDraws} (stock=${ps.shadow_depth_draws})${gateNote}`));
+    const shadOk = valid && (run.cullStats.shadow_draws ?? 0) >= minShadowDraws;
+    add(familyGeo, `${prefix}.shadow_draw_density`, shadOk, fmt(`client=${run.cullStats.shadow_draws ?? 0} min=${minShadowDraws} (stock=${ps.shadow_depth_draws})${gateNote}`), redact || shadOk ? undefined : `  source:  ${sceneProvenance(captureDir, sc)}`);
     const minTris = Math.max(100_000, Math.round(ps.base_pass_triangles * 0.15));
-    add(familyGeo, `${prefix}.triangle_density`, valid && (run.cullStats.drawn_tris ?? 0) >= minTris, fmt(`client=${run.cullStats.drawn_tris ?? 0} min=${minTris} (stock=${ps.base_pass_triangles})${gateNote}`));
+    const trisOk = valid && (run.cullStats.drawn_tris ?? 0) >= minTris;
+    add(familyGeo, `${prefix}.triangle_density`, trisOk, fmt(`client=${run.cullStats.drawn_tris ?? 0} min=${minTris} (stock=${ps.base_pass_triangles})${gateNote}`), redact || trisOk ? undefined : `  source:  ${sceneProvenance(captureDir, sc)}`);
     const minInst = Math.max(50, Math.round(ps.instanced_draws * 0.1));
-    add(familyGeo, `${prefix}.instanced_props`, valid && (run.cullStats.drawn_instances ?? 0) >= minInst, fmt(`client=${run.cullStats.drawn_instances ?? 0} min=${minInst} (stock_inst=${ps.instanced_draws})${gateNote}`));
+    const instOk = valid && (run.cullStats.drawn_instances ?? 0) >= minInst;
+    add(familyGeo, `${prefix}.instanced_props`, instOk, fmt(`client=${run.cullStats.drawn_instances ?? 0} min=${minInst} (stock_inst=${ps.instanced_draws})${gateNote}`), redact || instOk ? undefined : `  source:  ${sceneProvenance(captureDir, sc)}`);
 
     // Visual pixel-level parity against real stock *-frames.png (64x36 box-filtered RGB)
+    const corrOk = valid && run.pixelMatch.lumaNcc >= 0.5;
     add(
       familyVis,
       `${prefix}.pixel_correlation`,
-      valid && run.pixelMatch.lumaNcc >= 0.5,
+      corrOk,
       fmt(`luma_ncc=${run.pixelMatch.lumaNcc.toFixed(4)} rgb_ncc=${run.pixelMatch.rgbNcc.toFixed(4)} min=0.50${gateNote}`),
+      redact || corrOk ? undefined : formatPixelWhy(captureDir, sc, run, "corr"),
     );
+    const maeOk = valid && run.pixelMatch.rgbMae <= 45.0;
     add(
       familyVis,
       `${prefix}.pixel_color_mae`,
-      valid && run.pixelMatch.rgbMae <= 45.0,
+      maeOk,
       fmt(`rgb_mae=${run.pixelMatch.rgbMae.toFixed(1)} max=45.0${gateNote}`),
+      redact || maeOk ? undefined : formatPixelWhy(captureDir, sc, run, "mae"),
     );
   };
 
@@ -966,17 +1370,26 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
   // ==========================================================================
   const hudScenes = pubEntries.filter((e: any) => (e.sc.passes.shader_invocations.slate_ui ?? 0) > 0 && e.sc.engine_state.hud_visible);
   if (hudScenes.length > 0) {
-    const r = allMatch((_sc, run) => run.hasUmgHud, (sc, run) => `client_hud=${run.hasUmgHud} stock_slate_draws=${sc.passes.shader_invocations.slate_ui}`, hudScenes);
-    add("ui_hud", "hud_slate_pass_active", r.ok, r.detail);
+    const r = allMatch(
+      (_sc, run) => run.hasUmgHud,
+      (sc, run) => `client_hud=${run.hasUmgHud} stock_slate_draws=${sc.passes.shader_invocations.slate_ui}`,
+      hudScenes,
+      (sc, run) => `  values:  cand_umg_hud=${run.hasUmgHud} (quads=${run.umgQuads}) vs stock TSlateElementPS/FSimpleElement draws=${sc.passes.shader_invocations.slate_ui}\n  source:  ${sceneProvenance(captureDir, sc)}`,
+    );
+    add("ui_hud", "hud_slate_pass_active", r.ok, r.detail, r.why);
   }
   const invEntry = pubEntries.find((e: any) => e.sc.name === "home-inventory");
   if (invEntry && invEntry.sc.engine_state.hub_visible) {
     const v = isRunValid(invEntry.run);
+    const invOk = v && invEntry.run.hasUmgInv && invEntry.run.umgQuads > 0;
     add(
       "ui_hud",
       "inventory_overlay_active",
-      v && invEntry.run.hasUmgInv && invEntry.run.umgQuads > 0,
+      invOk,
       `client_inv=${invEntry.run.hasUmgInv} quads=${invEntry.run.umgQuads} stock_slate_draws=${invEntry.sc.passes.shader_invocations.slate_ui}`,
+      invOk
+        ? undefined
+        : `  values:  cand_umg_inv=${invEntry.run.hasUmgInv} quads=${invEntry.run.umgQuads} vs stock TSlateElementPS/FSimpleElement draws=${invEntry.sc.passes.shader_invocations.slate_ui} (hub_visible=true)\n  source:  ${sceneProvenance(captureDir, invEntry.sc)}`,
     );
   }
 
@@ -1288,6 +1701,71 @@ async function scoreTree(tree: string, stock: any, heldoutScenes: any[], packHas
   return res;
 }
 
+function selectQuickLookScenes(why: string, stock: any): any[] | null {
+  if (!why || why.includes("heldout")) return null;
+  const scenes: any[] = stock.scenes;
+  const byName = new Map(scenes.map((s) => [s.name as string, s]));
+  const worldScenes = scenes.filter((s) => s.name !== "home-inventory");
+
+  // 1. Specific scene name(s) mentioned in --why (e.g. "jungle", "visual_parity.home-night", "underwater.tonemap_sat")
+  const named = scenes.filter((s) => why.includes(s.name));
+  if (named.length > 0) return named;
+
+  // 2. Pipeline-wide RT / global cbuffer checks: 1 representative world scene with HZB + HDR post + 4 cascades
+  const repWorld =
+    worldScenes.find((s) => s.render_targets.hzb_target && s.render_targets.hdr_post_format && (s.render_targets.shadow_cascade_passes ?? 0) > 0) ??
+    worldScenes[0];
+  if (why.includes("render_targets") || why.includes("global.tonemap")) {
+    return repWorld ? [repWorld] : null;
+  }
+
+  // 3. Render passes: minimal 1-2 scenes covering all active passes (e.g. repWorld + one lut_blender scene)
+  if (why.includes("render_passes")) {
+    const picked: any[] = repWorld ? [repWorld] : [];
+    const lutSc = worldScenes.find((s) => (s.passes.shader_invocations.lut_blender ?? 0) > 0 && !picked.includes(s));
+    if (lutSc && !(repWorld?.passes?.shader_invocations?.lut_blender > 0)) picked.push(lutSc);
+    return picked.length > 0 ? picked : null;
+  }
+
+  // 4. UI & HUD: home-inventory + 1 HUD scene
+  if (why.includes("ui_hud") || why.includes("hud_slate") || why.includes("inventory_overlay")) {
+    const picked: any[] = [];
+    const inv = byName.get("home-inventory");
+    if (inv) picked.push(inv);
+    const hud = worldScenes.find((s) => s.engine_state.hud_visible);
+    if (hud) picked.push(hud);
+    return picked.length > 0 ? picked : null;
+  }
+
+  // 5. Cross-scene: only the scenes participating in the matching invariant(s)
+  if (why.includes("cross_scene") || why.includes("day_vs_night") || why.includes("noon_vs_dusk") || why.includes("underwater_blue") || why.includes("inventory_draws") || why.includes("distinct_biome")) {
+    const picked = new Set<any>();
+    const home = byName.get("home") ?? byName.get("big-base");
+    if (home) picked.add(home);
+    if (why.includes("cross_scene") || why.includes("day_vs_night")) { const n = byName.get("home-night"); if (n) picked.add(n); }
+    if (why.includes("cross_scene") || why.includes("noon_vs_dusk")) { const s = byName.get("snow"); if (s) picked.add(s); }
+    if (why.includes("cross_scene") || why.includes("underwater") || why.includes("distinct_biome")) { const u = byName.get("underwater"); if (u) picked.add(u); }
+    if (why.includes("cross_scene") || why.includes("inventory")) { const i = byName.get("home-inventory"); if (i) picked.add(i); }
+    if (why.includes("cross_scene") || why.includes("distinct_biome")) { const j = byName.get("jungle"); if (j) picked.add(j); }
+    return picked.size > 0 ? [...picked] : null;
+  }
+
+  // 6. Scene-varying families (visual_parity, shader_cbuffers, scene_geometry): skip home-inventory & 3 held-out scenes
+  if (
+    why.includes("visual_parity") ||
+    why.includes("pixel_") ||
+    why.includes("shader_cbuffers") ||
+    why.includes("scene_geometry") ||
+    why.includes("sun_") ||
+    why.includes("sky_sh") ||
+    why.includes("tonemap_")
+  ) {
+    return worldScenes;
+  }
+
+  return null;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
@@ -1311,7 +1789,29 @@ async function main() {
     return;
   }
 
-  const curRes = explicitExe ? await scoreBinary(explicitExe, stock, heldoutScenes) : await scoreTree(treeOf(), stock, heldoutScenes, packHash, noCache);
+  let quickLookCount: number | null = null;
+  const totalSceneCount = stock.scenes.length + heldoutScenes.length;
+  let curRes: ScoreOutput;
+
+  if (why && !jsonMode && !baseRef) {
+    const tree = explicitExe ? "" : treeOf();
+    const key = explicitExe ? "" : sourceKey(tree);
+    const cachedPath = explicitExe ? "" : path.join(STORE, "scores", `${key}-${packHash}.json`);
+    if (!explicitExe && !noCache && fs.existsSync(cachedPath)) {
+      curRes = JSON.parse(fs.readFileSync(cachedPath, "utf8")) as ScoreOutput;
+    } else {
+      const subset = selectQuickLookScenes(why, stock);
+      if (subset) {
+        quickLookCount = subset.length;
+        const exe = explicitExe ?? buildForTree(tree, key);
+        curRes = await scoreBinary(exe, { ...stock, scenes: subset }, []);
+      } else {
+        curRes = explicitExe ? await scoreBinary(explicitExe, stock, heldoutScenes) : await scoreTree(tree, stock, heldoutScenes, packHash, noCache);
+      }
+    }
+  } else {
+    curRes = explicitExe ? await scoreBinary(explicitExe, stock, heldoutScenes) : await scoreTree(treeOf(), stock, heldoutScenes, packHash, noCache);
+  }
   const elapsedMs = Math.round(performance.now() - t0);
 
   if (why !== undefined) {
@@ -1319,6 +1819,9 @@ async function main() {
       if (f.id.includes(why)) {
         const detail = f.family === "heldout" ? "(held-out redacted)" : f.detail;
         console.log(`${f.pass ? "match " : "DIFFER"} ${f.id}: ${detail}`);
+        if (!f.pass && f.family !== "heldout" && f.why) {
+          console.log(f.why);
+        }
       }
     }
   }
@@ -1341,6 +1844,13 @@ async function main() {
         features: safeFeatures,
       }),
     );
+    return;
+  }
+
+  if (quickLookCount !== null) {
+    const shown = curRes.features.filter((f) => f.id.includes(why!));
+    const diffs = shown.filter((f) => !f.pass).length;
+    console.log(`Quick-look (--why ${why}, ${quickLookCount}/${totalSceneCount} scenes, not full score): ${shown.length - diffs}/${shown.length} matched (${(elapsedMs / 1000).toFixed(2)}s)`);
     return;
   }
 
