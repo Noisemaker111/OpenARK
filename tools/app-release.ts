@@ -4,8 +4,8 @@
 //   bun tools/openark.ts app-release [--bump patch|minor] [--full | --payload-only] [--tag vX.Y.Z] [--dry-run] [--local] [--rehearse] [--ci-ref <ref>] [--no-site]
 //
 // Security & build boundary:
-//   - The signed payload bundle (`ark_payload.dll`, `d3d11.dll`, `ark_symbols.bin`, manifest) is built
-//     and signed on this Windows PC because it needs `ShooterGame.pdb` and `~/.openark/secrets/`.
+//   - The payload's libraries (`ark_payload.dll`, `d3d11.dll`) are compiled off this PC, as `openark dev` does
+//     (tools/client-build.ts); signing and symbols stay here, with the key and `ShooterGame.pdb`.
 //   - `OpenARK.exe` (openark-blood-ui) is ALWAYS built on GitHub Actions from a clean checkout
 //     (`.github/workflows/release.yml`), NEVER compiled locally on Jon's PC for release.
 //   - A full release is tagged with the app's `APP_VERSION` (tools/app-version.ts); `--bump` numbers payload-only
@@ -37,6 +37,7 @@ import { exportSymbols } from "../ark-render/tools/symbols.ts";
 import { computeNextReleaseTag, latestReleaseTag, type ReleaseBump } from "./openark-ops.ts";
 import { appVersion, requireNewerThanReleased } from "./app-version.ts";
 import { EXE_INPUTS, payloadCode, payloadInputs as payloadSources } from "./ship-inputs.ts";
+import { REMOTE_CLIENT_DIR, remoteClientBuild } from "./client-build.ts";
 import { packMods, PAYLOAD_MODS, requireMods, withMods } from "./payload-mods.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../ark-render/tools/lib/live-guard.ts";
 
@@ -567,15 +568,24 @@ async function runCli(args: string[]): Promise<number> {
       return 0;
     }
 
+    /** Off this PC, where Jon may be playing; here only when no other machine can take it. Returns the libraries' folder. */
     const buildFreshPayload = () =>
-      step("cargo build", () =>
-        stream(
+      step("build", async () => {
+        const remote = await remoteClientBuild(root);
+        if (remote.ok) {
+          say(`   built on ${remote.where}`);
+          return join(root, REMOTE_CLIENT_DIR);
+        }
+        if (!remote.fallback) throw new Error(remote.why);
+        say(`   building on this PC: ${remote.why}`);
+        await stream(
           ["cargo.exe", "build", "--release", "-p", "ark-render", "-p", "ark-loader", "--color", "never"],
           ark,
           /^\s*(Compiling (ark|game|helper)|Finished|error|warning)/,
           { CARGO_TARGET_DIR: cargoTargetDir },
-        ),
-      );
+        );
+        return join(cargoTargetDir, "release");
+      });
 
     const signLocal = (dll: string, outDir: string, note: string) =>
       stream(["bun", "tools/publish-client-dll.ts", "--sign-local", outDir, "--tag", nextTag, "--note", note, "--dll", dll], ark);
@@ -625,14 +635,14 @@ async function runCli(args: string[]): Promise<number> {
         return true;
       };
       if (!(current && (sourcesSame || codeSame) && (await reuseReleased(current)))) {
-        await buildFreshPayload();
+        const built = await buildFreshPayload();
         // Sign and symbol export are independent (different outputs in bundleDir):
         // run them overlapped instead of serially (Stage 134).
         await Promise.all([
-          step("sign", () => signLocal(join(cargoTargetDir, "release", "ark_payload.dll"), bundleDir, note)),
+          step("sign", () => signLocal(join(built, "ark_payload.dll"), bundleDir, note)),
           step("symbols", () => console.log(`   ${exportSymbols(join(bundleDir, "ark_symbols.bin"), arkWin64Dir())}`)),
         ]);
-        copyFileSync(join(cargoTargetDir, "release", "d3d11.dll"), join(bundleDir, "d3d11.dll"));
+        copyFileSync(join(built, "d3d11.dll"), join(bundleDir, "d3d11.dll"));
       }
 
       if (!sourcesSame) requireMods(signed, root);
