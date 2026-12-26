@@ -2,6 +2,61 @@
 /// fleeing. Returns the AI state to run.
 namespace blood_ark_server
 
+/// How far off `j` is when hunter `i` may go for it, before its controller's own script has a say.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) wild range and Z limits
+@budget(max_heap_allocs: 0)
+fn prey_distance(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) -> Option<f32> {
+    let range = gp.aggro_range[i] * gp.aggro_range[i]
+    // Most are out of reach, so that is asked first.
+    let dx = actors.px[j] - actors.px[i]
+    if dx * dx >= range { return .None }
+    let dy = actors.py[j] - actors.py[i]
+    if dx * dx + dy * dy >= range { return .None }
+    if j == i || gp.is_dead[j] != 0u8 || gp.stasis[j] != 0u8 { return .None }
+    let tame_or_player = actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8
+    let hunted = if is_boss_species(gp.species_id[i]) { tame_or_player } else if !gp.ai[i].cooked { actors.kind[j] == KIND_PLAYER } else if tame_or_player { gp.ai[i].hunts_players } else { gp.species_id[j] != gp.species_id[i] && gp.ai[i].hunts_team(gp.targeting_team[j]) }
+    if !hunted { return .None }
+    if (actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])) && actors.pz[j] >= actors.water_z[i] { return .None }
+    let dz = actors.pz[j] - actors.pz[i]
+    let d2 = dx * dx + dy * dy + dz * dz
+    if d2 >= range { return .None }
+    if !tame_or_player && gp.ai[i].cooked {
+        let reach = gp.aggro_range[i] * gp.ai[i].wild_range_mult
+        if d2 > reach * reach { return .None }
+        if actors.mode[j] == MODE_WALKING && (dz > gp.ai[i].wild_above || 0.0f32 - dz > gp.ai[i].wild_below) { return .None }
+    }
+    .Some(std.f32.sqrt(d2))
+}
+
+/// The prey hunter `i` wants most, or -1. Only the awake can be prey, and nearly the whole map sleeps.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010), GetTargetingDesire (0x005aabd0)
+@budget(max_heap_allocs: 0)
+priv fn most_wanted(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, lists: TargetLists) -> i32 {
+    let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
+    let all_rows = lists.awake > AWAKE_LIST
+    let best = -1i32
+    let most = 0.0f32
+    for k in 0..(if all_rows { n } else { lists.awake }) {
+        let j = if all_rows { k } else { lists.awake_at[k].to_u64() }
+        let .Some(far) = prey_distance(actors, gp, i, j) else { continue }
+        let desire = gp.ai[i].at_distance(gp.ai[i].wants(gp, j), far)
+        if desire > most {
+            most = desire
+            best = j.to_i32()
+        }
+    }
+    best
+}
+
+/// Whether wild hunter `i` looks for prey this tick.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheck
+@budget(max_heap_allocs: 0)
+fn looks_for_prey(gp: ActorGameplay.SoA, i: u64, tick_num: u64) -> bool {
+    let st = gp.ai_state[i]
+    gp.is_tamed[i] == 0u8 && gp.temperament[i] == TEMPER_AGGRESSIVE && gp.ai[i].searches && (st == AI_STATE_IDLE || st == AI_STATE_WANDER)
+        && (is_boss_species(gp.species_id[i]) || ((tick_num + i) & 7u64) == 0u64)
+}
+
 /// A sleeping creature's parts are out of the world, so no search finds it.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheck, AActor::Stasis (0x024733b0) StasisUnRegisteredComponents
 @budget(max_heap_allocs: 0)
@@ -9,55 +64,12 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
     let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
     let st = gp.ai_state[i]
     let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
-    let is_boss_or_minion = is_boss_species(gp.species_id[i])
     // Aggressive wild dinos & Bosses periodically scan nearby enemies (every 8 ticks, staggered).
     // Bosses & Boss minions engage BOTH players AND tribe-tamed dinos in the Boss Arena!
     // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`.
-    if gp.is_tamed[i] == 0u8 && gp.temperament[i] == TEMPER_AGGRESSIVE && gp.ai[i].searches && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
-        if is_boss_or_minion || ((tick_num + i) & 7u64) == 0u64 {
-            let best_pi = -1i32
-            let best_d2 = gp.aggro_range[i] * gp.aggro_range[i]
-            let (my_x, my_y) = (actors.px[i], actors.py[i])
-            // Only the awake can be prey, and nearly the whole map sleeps.
-            let all_rows = lists.awake > AWAKE_LIST
-            for k in 0..(if all_rows { n } else { lists.awake }) {
-                let j = if all_rows { k } else { lists.awake_at[k].to_u64() }
-                // Most of the rest are out of reach, so that is asked first.
-                let near_x = actors.px[j] - my_x
-                if near_x * near_x >= best_d2 { continue }
-                let near_y = actors.py[j] - my_y
-                if near_x * near_x + near_y * near_y >= best_d2 { continue }
-                if j == i || gp.is_dead[j] != 0u8 || gp.stasis[j] != 0u8 { continue }
-                let valid_prey = if is_boss_or_minion {
-                    actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8
-                } else if !gp.ai[i].cooked {
-                    actors.kind[j] == KIND_PLAYER
-                } else if actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8 {
-                    gp.ai[i].hunts_players
-                } else {
-                    gp.species_id[j] != gp.species_id[i] && gp.ai[i].hunts_team(gp.targeting_team[j])
-                }
-                if valid_prey {
-                    if is_aquatic && actors.pz[j] >= actors.water_z[i] {
-                        continue
-                    }
-                    let dx = actors.px[j] - actors.px[i]
-                    let dy = actors.py[j] - actors.py[i]
-                    let dz = actors.pz[j] - actors.pz[i]
-                    let d2 = dx * dx + dy * dy + dz * dz
-                    if actors.kind[j] != KIND_PLAYER && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked {
-                        // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) wild range and Z limits
-                        let reach = gp.aggro_range[i] * gp.ai[i].wild_range_mult
-                        let rise = actors.pz[j] - actors.pz[i]
-                        if d2 > reach * reach { continue }
-                        if actors.mode[j] == MODE_WALKING && (rise > gp.ai[i].wild_above || 0.0f32 - rise > gp.ai[i].wild_below) { continue }
-                    }
-                    if d2 < best_d2 {
-                        best_d2 = d2
-                        best_pi = j.to_i32()
-                    }
-                }
-            }
+    if looks_for_prey(gp, i, tick_num) {
+        {
+            let best_pi = if gp.ai[i].asks_script { gp.script_pick[i] } else { most_wanted(actors, gp, i, lists) }
             if best_pi >= 0i32 {
                 startle(mut gp, i)
                 switch_target(mut gp, i, best_pi, 15.0f32)

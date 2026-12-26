@@ -39,6 +39,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "clientplaycamerashake" | "drawtexture" | "getsocketlocation" | "getsocketrotation"
         | "getsockettransform" | "getcurrentmontage" | "clientsendnetexeccommandtoserver"
         | "getmovementcomponent" | "getmovementbase" | "setmovementmode" | "getphysicsvolume"
+        | "getimmersiondepth"
         | "launchcharacter"
         // SceneComponent & ActorComponent
         | "k2_getcomponentlocation" | "getworldlocation" | "k2_getcomponentrotation"
@@ -587,7 +588,10 @@ pub fn call_actor_thunk(
             .Some(.Bool(false))
         }
         "isinputkeydown" => .Some(.Bool(false))
-        "getmovementbase" | "getphysicsvolume" => .Some(.Object(.None))
+        "getmovementbase" => .Some(.Object(.None))
+        "getphysicsvolume" => .Some(.Object(match target { .Some(id) => host.volumes.lookup(id.id), .None => .None }))
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetImmersionDepth (0x00544ff0), UCharacterMovementComponent::ImmersionDepth (0x024bce20)
+        "getimmersiondepth" => .Some(.Float(match target { .Some(id) => host.immersion.lookup(id.id) ?? 0.0f32, .None => 0.0f32 }))
         "setmovementmode" => {
             if target is .Some(id) {
                 let m = arg_at(args, 0).as_u8()

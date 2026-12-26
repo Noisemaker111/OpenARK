@@ -492,6 +492,9 @@ pub struct ArkNativeHost {
     pub owners: Map<u64, ObjectId>
     pub controllers: Map<u64, ObjectId>
     pub pawns: Map<u64, ObjectId>
+    /// How deep each character stands in water, 0 to 1, and the physics volume it is in.
+    pub immersion: Map<u64, f32>
+    pub volumes: Map<u64, ObjectId>
     pub actor_tags: Map<u64, Vec<str>>
     pub actor_custom_tags: Map<u64, str>
     pub actor_paths: Map<u64, str>
@@ -585,6 +588,8 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         owners: Map.new(),
         controllers: Map.new(),
         pawns: Map.new(),
+        immersion: Map.new(),
+        volumes: Map.new(),
         actor_tags: Map.new(),
         actor_custom_tags: Map.new(),
         actor_paths: Map.new(),
@@ -650,6 +655,8 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         owners: Map.new(),
         controllers: Map.new(),
         pawns: Map.new(),
+        immersion: Map.new(),
+        volumes: Map.new(),
         actor_tags: Map.new(),
         actor_custom_tags: Map.new(),
         actor_paths: Map.new(),
@@ -1023,6 +1030,8 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
         let _ = host.owners.remove(id)
         let _ = host.controllers.remove(id)
         let _ = host.pawns.remove(id)
+        let _ = host.immersion.remove(id)
+        let _ = host.volumes.remove(id)
         let _ = host.actor_tags.remove(id)
         let _ = host.actor_custom_tags.remove(id)
         let _ = host.actor_paths.remove(id)

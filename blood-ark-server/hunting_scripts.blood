@@ -1,0 +1,226 @@
+/// Hunters whose controllers' own scripts choose their prey (`BPGetTargetingDesire`): a Hesperornis
+/// takes only fish it can drag, an Ichthyornis only what swims and is light enough to carry.
+///
+/// The cooked script runs in the script machine once for every animal the hunter could go for. What
+/// it reads of the two of them is set from the world just before.
+namespace blood_ark_server
+
+pub struct HuntingScripts {
+    /// Per species that asks a script: its body's class and its controller's.
+    priv classes: Map<u64, (str, str)>
+    /// One controller per hunter, by actor id.
+    priv controllers: Map<u64, blood_ark_bpvm.ObjectId>
+    /// One stand-in per species of prey, set anew for every question.
+    priv prey: Map<u64, blood_ark_bpvm.ObjectId>
+    /// The world's water and air volumes, once made.
+    priv water: Option<blood_ark_bpvm.ObjectId>
+    priv air: Option<blood_ark_bpvm.ObjectId>
+    pub asked: u64
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController bUseBPTargetingDesire false: no species asks until one is read
+pub fn HuntingScripts.none() -> HuntingScripts {
+    HuntingScripts {
+        classes: Map.new<u64, (str, str)>(), controllers: Map.new<u64, blood_ark_bpvm.ObjectId>(), prey: Map.new<u64, blood_ark_bpvm.ObjectId>(),
+        water: .None, air: .None, asked: 0u64,
+    }
+}
+
+/// Loads what species `species` needs to be asked for, and to be asked about once any hunter asks.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) bUseBPTargetingDesire
+fn ArkServer.load_hunting_script(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str, ai: Option<DinoAi>) needs { std.sys.Fs } {
+    let asks = match ai { .Some(a) => a.asks_script, .None => false }
+    let first = asks && srv.bp_runtime.events.hunting.classes.is_empty()
+    if asks {
+        let controller = read_cooked_class_reference(roots, package.clone(), "AIControllerClass")
+        if controller.is_empty() {
+            srv.not_1to1("hunting:$package", "cooked AI controller unreadable; it hunts nothing")
+            return
+        }
+        if !srv.load_scripts_with(roots, controller, "BPGetTargetingDesire") {
+            srv.not_1to1("hunting:$package", "its BPGetTargetingDesire did not load; it hunts nothing")
+            return
+        }
+        let _ = srv.bp_runtime.events.hunting.classes.insert(species.to_u64(), (script_class_of(package), script_class_of(controller)))
+    }
+    if srv.bp_runtime.events.hunting.classes.is_empty() { return }
+    let _ = srv.load_scripts_with(roots, package, "")
+    if !first { return }
+    // Those read before the first hunter can be its prey too.
+    for k in 0..srv.species_stats.entries.len() {
+        let id = srv.species_stats.entries[k].species_id
+        if id == SPECIES_PLAYER { continue }
+        if srv.dino_asset(id) is .Some(asset) { let _ = srv.load_scripts_with(roots, asset.bp_package, "") }
+    }
+}
+
+/// How much of a body `half` tall either way is under water, 0 to 1.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ImmersionDepth (0x024bce20) 1 - Hit.Time from the capsule's top to its bottom
+fn immersion_at(middle: f32, half: f32, water: f32) -> f32 {
+    if half <= 0.0f32 { return if water > middle { 1.0f32 } else { 0.0f32 } }
+    clamp_f32((water - (middle - half)) / (2.0f32 * half), 0.0f32, 1.0f32)
+}
+
+/// Sets what a script may read of creature or survivor `i` on its object.
+/// @derived ShooterGameServer.pdb APrimalCharacter bIsDead, DragWeight, AActor TargetingTeam, UCharacterMovementComponent MovementMode
+priv fn ArkServer.show_to_scripts(mut srv: ArkServer, i: u64, obj: blood_ark_bpvm.ObjectId) fails { blood_ark_bpvm.VmError } {
+    let at = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
+    let mode = srv.actors.mode[i]
+    let slot = srv.gameplay.species_id[i].to_u64()
+    let half = if srv.actors.kind[i] != KIND_PLAYER && slot < srv.character_shapes.len() { srv.character_shapes[slot].half_height } else { CharacterCollisionShape.native().half_height }
+    let walks: u8 = if mode == MODE_SWIMMING { blood_ark_bpvm.MOVE_SWIMMING } else if mode == MODE_FLYING { blood_ark_bpvm.MOVE_FLYING } else if mode == MODE_FALLING { blood_ark_bpvm.MOVE_FALLING } else { blood_ark_bpvm.MOVE_WALKING }
+    let wet = immersion_at(at.z, half, srv.actors.water_z[i])
+    srv.bp_runtime.host.set_actor_location(obj, blood_ark_bpvm.Vec3.new(at.x, at.y, at.z))
+    let mv = srv.bp_runtime.host.take_or_init_movement(obj)
+    mv.movement_mode = walks
+    srv.bp_runtime.host.movement.insert(obj.id, mv)
+    let st = srv.bp_runtime.host.take_or_init_status(obj)
+    st.is_tamed = srv.gameplay.is_tamed[i] != 0u8
+    st.unconscious = srv.gameplay.unconscious[i] != 0u8
+    srv.bp_runtime.host.statuses.insert(obj.id, move st)
+    srv.bp_runtime.host.immersion.insert(obj.id, wet)
+    let volume = if wet > 0.0f32 { srv.bp_runtime.events.hunting.water } else { srv.bp_runtime.events.hunting.air }
+    if volume is .Some(v) { srv.bp_runtime.host.volumes.insert(obj.id, v) }
+    srv.bp_runtime.host.memory.set_property(obj, "MovementMode", .Byte(walks))?
+    srv.bp_runtime.host.memory.set_property(obj, "TargetingTeam", .Int(srv.gameplay.targeting_team[i]))?
+    srv.bp_runtime.host.memory.set_property(obj, "bIsDead", .Bool(srv.gameplay.is_dead[i] != 0u8))?
+    srv.bp_runtime.host.memory.set_property(obj, "DragWeight", .Float(srv.gameplay.ai[i].drag_weight))?
+    srv.bp_runtime.host.memory.set_property(obj, "CurrentTameAffinity", .Float(srv.gameplay.taming_affinity[i]))?
+    srv.bp_runtime.host.memory.set_property(obj, "bHasRider", .Bool(srv.gameplay.rider_actor_idx[i] >= 0i32))?
+}
+
+/// The object scripts know prey `j` by.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::BPGetTargetingDesire (0x0135a350) ForTarget
+priv fn ArkServer.prey_object(mut srv: ArkServer, j: u64) -> Option<blood_ark_bpvm.ObjectId> {
+    let survivor = srv.actors.kind[j] == KIND_PLAYER
+    let species = if survivor { SPECIES_PLAYER } else { srv.gameplay.species_id[j] }
+    if srv.bp_runtime.events.hunting.prey.lookup(species.to_u64()) is .Some(o) { return .Some(o) }
+    let class_name = if survivor { "ShooterCharacter" } else {
+        match srv.dino_asset(species) { .Some(asset) => script_class_of(asset.bp_package), .None => return .None }
+    }
+    let o = srv.bp_runtime.spawn_bp_actor(class_name, Vec3.zero(), .None)
+    let _ = srv.bp_runtime.events.hunting.prey.insert(species.to_u64(), o)
+    .Some(o)
+}
+
+/// Asks the script of every hunter that has one and looks for prey this tick, and keeps what it wants most.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010), GetTargetingDesire (0x005aabd0) BPGetTargetingDesire before the distance falloff
+fn ArkServer.ask_hunting_scripts(mut srv: ArkServer) {
+    if srv.bp_runtime.events.hunting.classes.is_empty() { return }
+    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    for i in 0..n {
+        if !srv.gameplay.ai[i].asks_script || srv.gameplay.stasis[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 { continue }
+        if !looks_for_prey(srv.gameplay, i, srv.tick_count) { continue }
+        srv.gameplay.script_pick[i] = -1i32
+        let class_names = match srv.bp_runtime.events.hunting.classes.get_view(srv.gameplay.species_id[i].to_u64()) {
+            .Some(c) => (c.0.clone(), c.1.clone())
+            .None => continue
+        }
+        let hunter: Option<blood_ark_bpvm.ObjectId> = .None
+        let most = 0.0f32
+        for j in 0..n {
+            let .Some(far) = prey_distance(srv.actors, srv.gameplay, i, j) else { continue }
+            let asked: Result<f32, str> = try {
+                if hunter.is_none() { hunter = .Some(srv.hunter_object(i, class_names.0, class_names.1)?) }
+                let .Some(controller) = hunter else { continue }
+                let .Some(prey) = srv.prey_object(j) else { continue }
+                srv.show_to_scripts(j, prey)?
+                let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(prey)), .Float(srv.gameplay.ai[i].wants(srv.gameplay, j))]
+                let out = srv.bp_runtime.call_function(controller, "BPGetTargetingDesire", args)?
+                match out.return_value {
+                    .Float(v) => .Ok(v)
+                    other => .Err("returned ${format_bp_value(other)}")
+                }
+            } catch {
+                BpRuntimeError { detail } => .Err(detail)
+                e => .Err("$e")
+            }
+            match asked {
+                .Err(detail) => srv.bp_runtime.events.errors.push(("hunting:${class_names.1}", move detail))
+                .Ok(v) => {
+                    srv.bp_runtime.events.hunting.asked += 1u64
+                    if v < 0.0f32 { continue }
+                    let desire = srv.gameplay.ai[i].at_distance(v, far)
+                    if desire > most {
+                        most = desire
+                        srv.gameplay.script_pick[i] = j.to_i32()
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Hunter `i`'s controller, with its body and the world set as they are now.
+/// @derived ShooterGameServer.pdb AController::Possess, UWorld::GetTimeSeconds
+priv fn ArkServer.hunter_object(mut srv: ArkServer, i: u64, body: str, controller: str) -> blood_ark_bpvm.ObjectId fails { blood_ark_bpvm.VmError } {
+    if srv.bp_runtime.events.hunting.water.is_none() {
+        let water = srv.bp_runtime.spawn_bp_actor("PhysicsVolume", Vec3.zero(), .None)
+        srv.bp_runtime.host.memory.set_property(water, "bWaterVolume", .Bool(true))?
+        srv.bp_runtime.events.hunting.water = .Some(water)
+        let air = srv.bp_runtime.spawn_bp_actor("PhysicsVolume", Vec3.zero(), .None)
+        srv.bp_runtime.host.memory.set_property(air, "bWaterVolume", .Bool(false))?
+        srv.bp_runtime.events.hunting.air = .Some(air)
+    }
+    srv.bp_runtime.host.world_time = srv.world_time_secs()
+    let id = srv.actors.actor_id[i]
+    let at = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
+    let pawn = srv.bp_runtime.creature_object(body, id, at)
+    srv.show_to_scripts(i, pawn)?
+    if srv.bp_runtime.events.hunting.controllers.lookup(id.to_u64()) is .Some(c) { return c }
+    let c = srv.bp_runtime.spawn_bp_actor(controller, at, .None)
+    srv.bp_runtime.host.pawns.insert(c.id, pawn)
+    srv.bp_runtime.host.controllers.insert(pawn.id, c)
+    let _ = srv.bp_runtime.events.hunting.controllers.insert(id.to_u64(), c)
+    c
+}
+
+test "a body is as deep in water as the share of it below the surface" {
+    assert immersion_at(0.0f32, 50.0f32, -60.0f32) == 0.0f32
+    assert immersion_at(0.0f32, 50.0f32, 0.0f32) == 0.5f32
+    assert immersion_at(0.0f32, 50.0f32, 500.0f32) == 1.0f32
+}
+
+@tag("game-files")
+test "a Hesperornis and an Ichthyornis hunt fish and leave what walks on land alone" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Hunting scripts", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let hesp = srv.ensure_dino_species("Hesperornis_Character_BP_C") ?? 0u16
+        let ichthy = srv.ensure_dino_species("Ichthyornis_Character_BP_C") ?? 0u16
+        let fish = srv.ensure_dino_species("Coel_Character_BP_C") ?? 0u16
+        assert hesp != 0u16 && ichthy != 0u16 && fish != 0u16
+        let hunters = [hesp, ichthy]
+        for h in 0u64..2u64 {
+            let at = Vec3.new(1000.0f32, 1000.0f32 + h.to_f32() * 90000.0f32, 0.0f32)
+            // Afloat at the surface, with a Dodo much nearer than the fish.
+            let hunter = srv.spawn_wild_dino(hunters[h], at, 0.0f32, 1i32, 0.0f32)
+            let dodo = srv.spawn_wild_dino(SPECIES_DODO, Vec3.new(at.x + 200.0f32, at.y, 60.0f32), -200000.0f32, 1i32, 0.0f32)
+            let coel = srv.spawn_wild_dino(fish, Vec3.new(at.x + 700.0f32, at.y, -100.0f32), 0.0f32, 1i32, 0.0f32)
+            for k in 0..srv.gameplay.len() {
+                let species = srv.gameplay.species_id[k].to_u64()
+                if srv.dino_ai[species] is .Some(a) { a.apply(mut srv.actors, mut srv.gameplay, k) }
+                srv.gameplay.stasis[k] = 0u8
+            }
+            srv.actors.mode[coel] = MODE_SWIMMING
+            srv.world_time_offset = 100000.0
+            assert srv.gameplay.ai[hunter].asks_script && !srv.gameplay.ai[dodo].asks_script
+            assert prey_distance(srv.actors, srv.gameplay, hunter, coel).is_some()
+            for _ in 0..8 {
+                srv.tick_count += 1u64
+                srv.ask_hunting_scripts()
+            }
+            let trouble = if srv.bp_runtime.events.errors.is_empty() { "" } else { srv.bp_runtime.events.errors[0].1.clone() }
+            assert trouble == ""
+            assert srv.gameplay.script_pick[hunter] == coel.to_i32()
+            srv.gameplay.is_dead[coel] = 1u8
+            for _ in 0..8 {
+                srv.tick_count += 1u64
+                srv.ask_hunting_scripts()
+            }
+            assert srv.gameplay.script_pick[hunter] == -1i32
+        }
+        assert srv.bp_runtime.events.hunting.asked >= 4u64
+    }
+}

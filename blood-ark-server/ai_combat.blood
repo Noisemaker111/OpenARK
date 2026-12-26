@@ -262,6 +262,8 @@ pub struct ActorGameplay {
     pub goal_z: f32
     pub stuck_ticks: u16
     pub detour: Detour
+    /// The prey its controller's script chose, -1 for none.
+    pub script_pick: i32
     /// Seconds until it starts to heal again.
     pub heal_in: f32
     pub save_object_index: i64
@@ -392,6 +394,7 @@ pub fn make_actor_gameplay_row(
         goal_z: at_z,
         stuck_ticks: 0u16,
         detour: Detour.none(),
+        script_pick: -1i32,
         heal_in: 0.0f32,
         save_object_index: -1i64,
         dino_id1: if is_player { 0u32 } else { 10_000_000u32 + actor_id },
