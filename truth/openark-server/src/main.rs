@@ -7,6 +7,7 @@
 mod alloc;
 mod fakes;
 mod features;
+mod hungry;
 mod strip;
 use ark_server_net::wire_proxy::{VecWireSink, WireDir, WireEvent, WireValue, gameplay, redecode_with_layout, score_with};
 use features::{Feature, Session, changed, score};
@@ -24,7 +25,8 @@ openark-server-truth check --pack <dir> --content <dir>    the recorder's: stock
 openark-server-truth content <dir>    one hash over every byte of the game files
 openark-server-truth show <stock.jsonl> [<net-layout.txt>]    prints every message of a recording, one a line
 openark-server-truth cut <stock.jsonl> <seconds of play> <out.jsonl>    the recorder's: keeps the play, drops the idle tail
-openark-server-truth strip <pack> <names.txt> <out>    the recorder's: the same pack with every listed name and address replaced";
+openark-server-truth strip <pack> <names.txt> <out>    the recorder's: the same pack with every listed name and address replaced
+openark-server-truth hungry <in.ark> <DinoID1:DinoID2> <food> <out.ark>    the recorder's: a world where that wild creature has only this much food in it";
 
 /// How often a session had to be played again because this machine lost some of it.
 static AGAIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -40,6 +42,7 @@ fn main() {
         Some("content") if args.len() == 2 => content_hash(Path::new(&args[1])).map(|h| println!("{h}")),
         Some("show") if matches!(args.len(), 2 | 3) => show(&args[1], args.get(2)),
         Some("cut") if args.len() == 4 => cut(&args[1], &args[2], &args[3]),
+        Some("hungry") if args.len() == 5 => args[3].parse().map_err(|e| format!("{}: {e}", args[3])).and_then(|food| hungry::hungry(Path::new(&args[1]), &args[2], food, Path::new(&args[4]))).map(|said| println!("{said}")),
         Some("strip") if args.len() == 4 => strip::strip(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3])),
         _ => Err(format!("usage:\n{USAGE}")),
     };
