@@ -26,13 +26,15 @@ pub struct ScriptProps {
 
 pub struct ScriptValues {
     pub species: Vec<Option<ScriptProps>>
+    /// The places of the native fields each species never sends.
+    pub unsent: Vec<Vec<u64>>
     /// What the save says of each creature (`DinoID1`, `DinoID2`), by property name.
     pub saved: Map<u64, Vec<(str, RepPropValue)>>
 }
 
 /// @derived ShooterGameServer.pdb UClass::ClassReps
 pub fn ScriptValues.empty() -> ScriptValues {
-    ScriptValues { species: Vec.new<Option<ScriptProps>>(), saved: Map.new<u64, Vec<(str, RepPropValue)>>() }
+    ScriptValues { species: Vec.new<Option<ScriptProps>>(), unsent: Vec.new<Vec<u64>>(), saved: Map.new<u64, Vec<(str, RepPropValue)>>() }
 }
 
 /// How a Blueprint property goes over the wire; nothing for a kind this server cannot write yet.
@@ -194,6 +196,10 @@ pub fn ArkServer.load_script_props(mut srv: ArkServer, roots: ArkMapRoots, speci
     let slot = species.to_u64()
     while srv.script_values.species.len() <= slot { srv.script_values.species.push(.None) }
     srv.script_values.species[slot] = read_script_props(roots, package)
+    while srv.script_values.unsent.len() <= slot { srv.script_values.unsent.push(Vec.new<u64>()) }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    srv.script_values.unsent[slot] = unsent_fields(chain, srv.layout_dino)
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter DinoID1, DinoID2
