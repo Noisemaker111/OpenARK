@@ -89,7 +89,8 @@
       "blood pkg fetch && BLOOD_TEST_TIMEOUT_MS=120000 blood test --tag game-files"
     ],
     "direct": [
-      "blood-ark-client/"
+      "blood-ark-client/",
+      "truth-pack/"
     ],
     "build": "bun -e 'import { serverHere } from \"./truth/score.ts\"; console.log(await serverHere())' || true",
     "together": true
