@@ -103,6 +103,7 @@ pub struct HudUiState {
     pub ext_hud_text: str
     pub diag_open: bool
     pub diag_text: str
+    pub combat_fb: CombatFeedbackState
 }
 
 /// Constructs a default Level-1 empty-hotbar `HudUiState` from `SurvivorStats`.
@@ -134,6 +135,7 @@ pub fn HudUiState.new(stats: SurvivorStats, show_status_bars: bool, show_hotbar:
         ext_hud_text: ""
         diag_open: false
         diag_text: ""
+        combat_fb: CombatFeedbackState.new()
     }
 }
 
@@ -459,6 +461,9 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState) -> UmgDocum
     }
     if (st.pause_open || !st.craft_banner.is_empty() || st.ext_hud_open || st.diag_open) && doc.root_id is .Some(rid) {
         hud_append_pause_and_craft_overlay(mut doc, rid, st)
+    }
+    if (st.combat_fb.hitmarker_s > 0.0f32 || st.combat_fb.damage_flash_s > 0.0f32) && doc.root_id is .Some(rid) {
+        hud_append_combat_feedback_overlay(mut doc, rid, st.combat_fb.hitmarker_s > 0.0f32, st.combat_fb.damage_flash_s > 0.0f32)
     }
 
     doc

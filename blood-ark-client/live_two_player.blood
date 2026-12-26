@@ -33,6 +33,8 @@ pub fn cmd_two_player_audit(target_str: str, timeout_ms: u64) -> u8 needs { std.
     let a_moved = false
     let a_chatted = false
     let a_placed = false
+    let a_invited_tribe = false
+    let b_accepted_tribe = false
     let chat_probe = "OpenARK TwoPlayer live sync OK!"
 
     while std.sys.Clock.now() < deadline {
@@ -69,6 +71,17 @@ pub fn cmd_two_player_audit(target_str: str, timeout_ms: u64) -> u8 needs { std.
                 a_placed = true
             }
 
+            if !a_invited_tribe {
+                if first_human_guid(sess_a.actors) is .Some(b_guid) {
+                    let _ = sess_a.send_tribe_invite_rpc(b_guid)
+                    a_invited_tribe = true
+                }
+            }
+            if a_invited_tribe && !b_accepted_tribe && sess_b.rpc_events.pending_tribe_inviter_guid != 0u32 {
+                let _ = sess_b.send_tribe_accept_rpc(sess_b.rpc_events.pending_tribe_inviter_guid)
+                b_accepted_tribe = true
+            }
+
             let b_saw_chat = false
             for ci in 0..sess_b.rpc_events.chat_messages.len() {
                 if sess_b.rpc_events.chat_messages[ci].message == chat_probe { b_saw_chat = true }
@@ -76,7 +89,7 @@ pub fn cmd_two_player_audit(target_str: str, timeout_ms: u64) -> u8 needs { std.
             let b_saw_human = count_human_survivor_actors(sess_b.actors) >= 1u64
             let a_saw_human = count_human_survivor_actors(sess_a.actors) >= 1u64
             let b_saw_struct = sess_b.structures.len() >= 1u64
-            if a_moved && a_chatted && a_placed && b_saw_chat && b_saw_struct && b_saw_human && a_saw_human {
+            if a_moved && a_chatted && a_placed && b_saw_chat && b_saw_struct && b_saw_human && a_saw_human && b_accepted_tribe {
                 break
             }
         }
@@ -94,15 +107,27 @@ pub fn cmd_two_player_audit(target_str: str, timeout_ms: u64) -> u8 needs { std.
     let b_structs = sess_b.structures.len()
     let a_moves_acked = sess_a.rpc_events.move_acks_received + sess_a.rpc_events.move_adjusts_received
 
+    let b_got_invite = sess_b.rpc_events.pending_tribe_inviter_guid != 0u32
     let stage_a = sess_a.stage; let stage_b = sess_b.stage
     sess_a.disconnect_clean()
     sess_b.disconnect_clean()
 
-    let ok = both_joined && a_moves_acked >= 1u64 && b_saw_chat && b_structs >= 1u64 && a_humans >= 1u64 && b_humans >= 1u64
+    let ok = both_joined && a_moves_acked >= 1u64 && b_saw_chat && b_structs >= 1u64 && a_humans >= 1u64 && b_humans >= 1u64 && b_got_invite && b_accepted_tribe
     write_line(
-        "TWO_PLAYER_AUDIT ${if ok { "OK" } else { "FAIL" }} stages=($stage_a,$stage_b) both_joined=$both_joined a_moves_acked=$a_moves_acked b_saw_chat=$b_saw_chat a_humans=$a_humans b_humans=$b_humans a_structs=$a_structs b_structs=$b_structs clean_disconnect=true",
+        "TWO_PLAYER_AUDIT ${if ok { "OK" } else { "FAIL" }} stages=($stage_a,$stage_b) both_joined=$both_joined a_moves_acked=$a_moves_acked b_saw_chat=$b_saw_chat a_humans=$a_humans b_humans=$b_humans a_structs=$a_structs b_structs=$b_structs tribe_invite=$b_got_invite tribe_accept=$b_accepted_tribe clean_disconnect=true",
     )
     if ok { 0u8 } else { 1u8 }
+}
+
+/// Returns the first living remote `DINO_SPECIES_HUMAN` actor NetGUID in `actors`.
+/// @derived AShooterCharacter (ShooterGame.pdb)
+priv fn first_human_guid(actors: Map<u32, ReplicatedActorState>) -> Option<u32> {
+    let ks = actors.keys_view()
+    for i in 0..ks.len() {
+        let .Some(st) = actors.lookup(ks[i]) else { continue }
+        if !st.is_dead && st.species_kind == DINO_SPECIES_HUMAN { return .Some(st.actor_id) }
+    }
+    .None
 }
 
 /// Counts replicated `DINO_SPECIES_HUMAN` remote survivor actors in `actors`.

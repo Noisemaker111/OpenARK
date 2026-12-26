@@ -107,10 +107,24 @@ pub fn sync_hud_combat_target(
     mut inv_ui_dirty: bool,
 ) {
     let next = if live_sess_opt is .Some(ls) {
+        if umg_hud.hud_state.combat_fb.step(ls.actors, ls.player_status.current_health, 0.01666667f32) {
+            inv_ui_dirty = true
+        }
         let px = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
         let py = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
         let dino_t = find_aimed_live_dino(ls.actors, px, py, surv.yaw_rad)
-        if dino_t.active { move dino_t } else { find_aimed_live_structure(ls.structures, px, py, surv.yaw_rad) }
+        if dino_t.active {
+            if dino_t.species_label == "Survivor" {
+                if ls.rpc_events.pending_tribe_inviter_guid != 0u32 {
+                    dino_t.species_label = "Survivor [E Accept Tribe Invite]"
+                } else {
+                    dino_t.species_label = "Survivor [E Invite to Tribe]"
+                }
+            }
+            move dino_t
+        } else {
+            find_aimed_live_structure(ls.structures, px, py, surv.yaw_rad)
+        }
     } else {
         HudTargetInfo.none()
     }

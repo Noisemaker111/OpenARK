@@ -32,6 +32,7 @@ pub const STRUCT_KIND_STORAGE_BOX: u16 = 17u16
 pub const STRUCT_KIND_TEK_GENERATOR: u16 = 18u16
 pub const STRUCT_KIND_AUTO_TURRET_TEK: u16 = 21u16
 pub const STRUCT_KIND_CAMPFIRE: u16 = 23u16
+pub const STRUCT_KIND_DEATH_CACHE: u16 = 31u16
 pub const STRUCT_KIND_STANDING_TORCH: u16 = 26u16
 
 /// Standard ARK 300 cm foundation grid size in renderer meters (`world_scale = 0.01`).
@@ -248,6 +249,18 @@ pub fn structure_asset_spec(kind: u16) -> Option<StructureAssetSpec> {
                 diffuse_bundle_name: "T_Storage_S_D", normal_bundle_name: "T_Storage_S_N",
             },
             0.72f32, 0.26f32, false,
+        ))
+    }
+    if kind == STRUCT_KIND_DEATH_CACHE {
+        return .Some(default_struct_spec(
+            kind,
+            StructAssetPaths {
+                label: "DeathItemCache", mesh_export_name: "SM_Storage_S",
+                diffuse_content_rel: "PrimalEarth/GameObjects/Backpack/T_Backpack_D.uasset",
+                normal_content_rel: "PrimalEarth/GameObjects/Backpack/T_Backpack_N.uasset",
+                diffuse_bundle_name: "T_Storage_S_D", normal_bundle_name: "T_Storage_S_N",
+            },
+            0.68f32, 0.25f32, false,
         ))
     }
     if kind == STRUCT_KIND_CAMPFIRE {

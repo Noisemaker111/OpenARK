@@ -416,9 +416,21 @@ pub fn decode_server_client_rpc_block_with_cache(
 ) -> u64 fails { ClientNetError } {
     if ch_index == CLIENT_CH_SHOOTER_CHARACTER {
         let field_idx = pr.read_int_wrapped(pbuf, CHAR_CLASS_NET_CACHE_MAX_INDEX)?
-        let _param_bits = pr.read_int_packed(pbuf)?
+        let param_bits = pr.read_int_packed(pbuf)?.to_u64()
         if field_idx == RPC_CHAR_CLIENT_PLAY_HARVEST_ANIM {
             events.harvest_anims_received += 1u64
+            return 1u64
+        }
+        if field_idx == RPC_CHAR_CLIENT_NOTIFY_TRIBE_REQUEST && param_bits <= pr.bits_left() {
+            let param_bytes = pr.read_bits(pbuf, param_bits)?
+            let ar = ClientBitReader.new(param_bits)
+            let abuf = param_bytes.view_of()
+            if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
+                events.pending_tribe_invite_name = ar.read_fstring(abuf)?
+            }
+            if ar.bits_left() >= 1u64 && ar.read_bit(abuf)? {
+                events.pending_tribe_inviter_guid = read_object_ref_depth_c(mut ar, abuf, 0u32)?
+            }
             return 1u64
         }
         return 0u64
@@ -596,6 +608,8 @@ pub struct LiveRpcEvents {
     pub held_weapon_arch: str
     pub weather_rain: f32
     pub weather_fog: f32
+    pub pending_tribe_invite_name: str
+    pub pending_tribe_inviter_guid: u32
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::ClientAddActorItem_Implementation (nothing received yet)
@@ -627,6 +641,8 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         held_weapon_arch: "",
         weather_rain: 0.0f32,
         weather_fog: 0.0f32,
+        pending_tribe_invite_name: "",
+        pending_tribe_inviter_guid: 0u32,
     }
 }
 

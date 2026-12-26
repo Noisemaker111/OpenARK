@@ -260,6 +260,16 @@ fn handle_e_interact(
                         inv_ui_dirty = true
                     }
                     handled = true
+                } else if find_nearest_remote_human(sess.actors, p_ue_x, p_ue_y, 450.0f32) is .Some(hg) {
+                    if sess.rpc_events.pending_tribe_inviter_guid == hg {
+                        let sent = sess.send_tribe_accept_rpc(hg)
+                        sess.rpc_events.pending_tribe_inviter_guid = 0u32
+                        write_line("tribe_accept: inviter_guid=$hg rpc_sent=$sent")
+                    } else {
+                        let sent = sess.send_tribe_invite_rpc(hg)
+                        write_line("tribe_invite: target_guid=$hg rpc_sent=$sent")
+                    }
+                    handled = true
                 } else if find_nearest_live_dino_guid(sess.actors, p_ue_x, p_ue_y, 500.0f32) is .Some(dg) {
                     let sent = sess.send_mount_dino_rpc(dg)
                     if sent {

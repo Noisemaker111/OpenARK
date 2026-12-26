@@ -1,0 +1,275 @@
+/// Live combat feedback (hitmarker + damage flash), inventory stack splitting (`ServerSplitItemStack`),
+/// and live Tribe invite/accept flow (`ServerMultiUse` 800/802 + `ClientNotifyTribeRequest` RPC 145).
+/// @derived UPrimalInventoryComponent::ServerSplitItemStack, AShooterCharacter::TryMultiUse (ShooterGameServer.pdb)
+namespace blood_ark_client
+
+/// Stock `FClassNetCache` max index and RPC index for `UPrimalInventoryComponent::ServerSplitItemStack`.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache PrimalInventoryComponent (max=16, idx=12)
+pub const INV_CLASS_NET_CACHE_MAX_INDEX: u32 = 16u32
+pub const RPC_INV_SERVER_SPLIT_ITEM_STACK: u32 = 12u32
+
+/// Stock `AShooterCharacter::TryMultiUse` indices for Tribe invite & accept + `ClientNotifyTribeRequest`.
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0), ClientNotifyTribeRequest (idx=145)
+pub const MULTI_USE_TRIBE_INVITE: i32 = 800i32
+pub const MULTI_USE_TRIBE_ACCEPT: i32 = 802i32
+pub const RPC_CHAR_CLIENT_NOTIFY_TRIBE_REQUEST: u32 = 145u32
+
+/// Encodes wire-exact Client -> Server `UPrimalInventoryComponent::ServerSplitItemStack` (RPC 12)
+/// targeting `inv_guid` on `CLIENT_CH_SHOOTER_CHARACTER`. `amount == 0` splits the stack in half;
+/// `amount == 1` splits one item off the stack.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerSplitItemStack (0x0136cf70)
+pub fn build_split_item_stack_rpc_bunch(inv_guid: u32, item_id1: u32, item_id2: u32, amount: i32) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    params.write_bit(true)
+    params.write_u32(item_id1)
+    params.write_u32(item_id2)
+    params.write_bit(true)
+    params.write_i32(amount)
+
+    let rpc = ClientBitWriter.new()
+    rpc.write_int_wrapped(RPC_INV_SERVER_SPLIT_ITEM_STACK, INV_CLASS_NET_CACHE_MAX_INDEX)
+    rpc.write_int_packed(params.num_bits.to_u32())
+    rpc.write_bits(params.buf.view_of(), params.num_bits)
+
+    let body = ClientBitWriter.new()
+    body.write_bit(false) // bHasRepLayout = false (RPC)
+    body.write_bit(false) // bIsActor = false (subobject PrimalInventoryComponent)
+    body.write_int_packed(inv_guid)
+    body.write_bit(true)  // bStablyNamed = true
+    body.write_bit(false) // bNotDeleted = false
+    body.write_int_packed(rpc.num_bits.to_u32())
+    body.write_bits(rpc.buf.view_of(), rpc.num_bits)
+    body
+}
+
+/// Sends `UPrimalInventoryComponent::ServerSplitItemStack` (RPC 12) on `CLIENT_CH_SHOOTER_CHARACTER`.
+/// Pass `amount = 0` to split in half (`Shift`), or `amount = 1` to split one (`Ctrl`).
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerSplitItemStack_Implementation (0x0077c600)
+pub fn LiveUdpSession.send_split_item_stack_rpc(
+    mut sess: LiveUdpSession,
+    item_id1: u32,
+    item_id2: u32,
+    amount: i32,
+) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || sess.player_status.inventory_comp_guid == 0u32 { return false }
+    let body = build_split_item_stack_rpc_bunch(sess.player_status.inventory_comp_guid, item_id1, item_id2, amount)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_SHOOTER_CHARACTER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch { std.sys.IoError { .. } => 0u64 }
+    sent > 0u64
+}
+
+/// Sends `ServerMultiUse(target_char_guid, 800)` to invite another survivor into our tribe.
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0)
+pub fn LiveUdpSession.send_tribe_invite_rpc(mut sess: LiveUdpSession, target_char_guid: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || target_char_guid == 0u32 { return false }
+    let body = build_server_multi_use_rpc_bunch(target_char_guid, MULTI_USE_TRIBE_INVITE)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch { std.sys.IoError { .. } => 0u64 }
+    sent > 0u64
+}
+
+/// Sends `ServerMultiUse(inviter_char_guid, 802)` to accept a pending tribe invite.
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0)
+pub fn LiveUdpSession.send_tribe_accept_rpc(mut sess: LiveUdpSession, inviter_char_guid: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || inviter_char_guid == 0u32 { return false }
+    let body = build_server_multi_use_rpc_bunch(inviter_char_guid, MULTI_USE_TRIBE_ACCEPT)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch { std.sys.IoError { .. } => 0u64 }
+    sent > 0u64
+}
+
+/// Finds the closest living remote human survivor (`DINO_SPECIES_HUMAN`) within `max_dist_cm`.
+/// @derived AShooterCharacter::TryMultiUse (ShooterGameServer.pdb)
+pub fn find_nearest_remote_human(
+    actors: Map<u32, ReplicatedActorState>,
+    p_ue_x: f32,
+    p_ue_y: f32,
+    max_dist_cm: f32,
+) -> Option<u32> {
+    let best_d2 = max_dist_cm * max_dist_cm
+    let best: Option<u32> = .None
+    let ks = actors.keys_view()
+    for i in 0..ks.len() {
+        let .Some(st) = actors.lookup(ks[i]) else { continue }
+        if st.is_dead || st.species_kind != DINO_SPECIES_HUMAN { continue }
+        let dx = st.px - p_ue_x; let dy = st.py - p_ue_y
+        let d2 = dx * dx + dy * dy
+        if d2 < best_d2 { best_d2 = d2; best = .Some(st.actor_id) }
+    }
+    best
+}
+
+/// Live hitmarker and incoming damage flash timers driven by replicated `hurt_seq` and local health deltas.
+/// @derived AShooterHUD::DrawCrosshair, AShooterHUD::DrawDamageIndicator (ShooterGame.pdb)
+pub struct CombatFeedbackState {
+    pub prev_hurt_sum: u64
+    pub prev_health: f32
+    pub initialized: bool
+    pub hitmarker_s: f32
+    pub damage_flash_s: f32
+}
+
+/// @derived AShooterHUD::DrawDamageIndicator (ShooterGame.pdb)
+pub fn CombatFeedbackState.new() -> CombatFeedbackState {
+    CombatFeedbackState { prev_hurt_sum: 0u64, prev_health: 100.0f32, initialized: false, hitmarker_s: 0.0f32, damage_flash_s: 0.0f32 }
+}
+
+/// Advances hitmarker and damage-flash timers from replicated actor `hurt_seq` sums and local player HP.
+/// Returns `true` when HUD visibility changed (entering or exiting either feedback state).
+/// @derived AShooterHUD::DrawDamageIndicator (ShooterGame.pdb)
+pub fn CombatFeedbackState.step(
+    mut fb: CombatFeedbackState,
+    actors: Map<u32, ReplicatedActorState>,
+    cur_health: f32,
+    dt_s: f32,
+) -> bool {
+    let was_hit = fb.hitmarker_s > 0.0f32
+    let was_dmg = fb.damage_flash_s > 0.0f32
+    if fb.hitmarker_s > 0.0f32 { fb.hitmarker_s = if fb.hitmarker_s > dt_s { fb.hitmarker_s - dt_s } else { 0.0f32 } }
+    if fb.damage_flash_s > 0.0f32 { fb.damage_flash_s = if fb.damage_flash_s > dt_s { fb.damage_flash_s - dt_s } else { 0.0f32 } }
+
+    let hurt_sum = 0u64
+    let ks = actors.keys_view()
+    for i in 0..ks.len() {
+        let .Some(st) = actors.lookup(ks[i]) else { continue }
+        hurt_sum += st.hurt_seq.to_u64()
+    }
+    if fb.initialized {
+        if hurt_sum > fb.prev_hurt_sum { fb.hitmarker_s = 0.22f32 }
+        if cur_health < fb.prev_health - 0.5f32 { fb.damage_flash_s = 0.35f32 }
+    } else {
+        fb.initialized = true
+    }
+    fb.prev_hurt_sum = hurt_sum
+    fb.prev_health = cur_health
+    (fb.hitmarker_s > 0.0f32) != was_hit || (fb.damage_flash_s > 0.0f32) != was_dmg
+}
+
+/// Appends center crosshair hitmarker (`X`) and damage-taken HUD alert onto `PlayerHUDNew_C`.
+/// Emits zero widgets when both flags are false so idle HUD parity stays untouched.
+/// @derived AShooterHUD::DrawCrosshair, AShooterHUD::DrawDamageIndicator (ShooterGame.pdb)
+pub fn hud_append_combat_feedback_overlay(mut doc: UmgDocument, root_id: u64, hit_active: bool, dmg_active: bool) {
+    if !hit_active && !dmg_active { return }
+    if hit_active {
+        let nid = doc.nodes.len()
+        let sl = UmgSlotData.default_canvas()
+        sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.5f32
+        sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.5f32
+        sl.off_left = -16.0f32; sl.off_top = -16.0f32
+        sl.off_right = 32.0f32; sl.off_bottom = 32.0f32
+        sl.z_order = 26i32
+        let fnt = UmgFontInfo.default_ark(); fnt.size = 24i32
+        doc.nodes.push(UmgWidgetNode {
+            id: nid, export_idx: 0u64, name: "HudHitmarker", scope_path: "hud/hitmarker",
+            class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+            visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+            render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+            brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+            brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+            color_and_opacity: UmgColor.white(), has_color_and_opacity: true,
+            child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+            is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+            is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(),
+            text: "X", hint_text: "", font: move fnt,
+            justify: .Center, center_vertically: true, auto_wrap: false, line_height_pct: 1.0f32,
+            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.white(),
+            has_shadow: false, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+            width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+            max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+            active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+            grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+            scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+            data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+            data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+            data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+            use_foreground_color: false, clip_children: false,
+            display_string: "", display_string_color: UmgColor.white(),
+            display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+            display_string_with_item: false, explicit_slot_index: -1i32,
+            item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+            item_equipped: false, item_durability: -1.0f32,
+        })
+        doc.nodes[root_id].children.push(nid)
+    }
+    if dmg_active {
+        let nid = doc.nodes.len()
+        let sl = UmgSlotData.default_canvas()
+        sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.5f32
+        sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.5f32
+        sl.off_left = -90.0f32; sl.off_top = 42.0f32
+        sl.off_right = 180.0f32; sl.off_bottom = 26.0f32
+        sl.z_order = 26i32
+        let fnt = UmgFontInfo.default_ark(); fnt.size = 18i32
+        doc.nodes.push(UmgWidgetNode {
+            id: nid, export_idx: 0u64, name: "HudDamageFlash", scope_path: "hud/damage_flash",
+            class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+            visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+            render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+            brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+            brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+            color_and_opacity: UmgColor.white(), has_color_and_opacity: true,
+            child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+            is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+            is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(),
+            text: "! TAKING DAMAGE !", hint_text: "", font: move fnt,
+            justify: .Center, center_vertically: true, auto_wrap: false, line_height_pct: 1.0f32,
+            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.white(),
+            has_shadow: false, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+            width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+            max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+            active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+            grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+            scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+            data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+            data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+            data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+            use_foreground_color: false, clip_children: false,
+            display_string: "", display_string_color: UmgColor.white(),
+            display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+            display_string_with_item: false, explicit_slot_index: -1i32,
+            item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+            item_equipped: false, item_durability: -1.0f32,
+        })
+        doc.nodes[root_id].children.push(nid)
+    }
+}
+
+test "build_split_item_stack_rpc_bunch encodes ServerSplitItemStack RPC 12 and CombatFeedbackState triggers" {
+    let w = build_split_item_stack_rpc_bunch(55u32, 100u32, 200u32, 0i32)
+    assert w.num_bits > 64u64
+    let r = ClientBitReader.new(w.num_bits)
+    let buf = w.buf.view_of()
+    let ok = try {
+        assert !r.read_bit(buf)? // bHasRepLayout=false
+        assert !r.read_bit(buf)? // bIsActor=false (subobject)
+        assert r.read_int_packed(buf)? == 55u32
+        assert r.read_bit(buf)?  // bStablyNamed=true
+        assert !r.read_bit(buf)? // bNotDeleted=false
+        let rpc_bits = r.read_int_packed(buf)?.to_u64()
+        let rpc_bytes = r.read_bits(buf, rpc_bits)?
+        let rr = ClientBitReader.new(rpc_bits)
+        let rbuf = rpc_bytes.view_of()
+        assert rr.read_int_wrapped(rbuf, INV_CLASS_NET_CACHE_MAX_INDEX)? == RPC_INV_SERVER_SPLIT_ITEM_STACK
+        true
+    } catch { ClientNetError { .. } => false }
+    assert ok
+
+    let actors = Map.new<u32, ReplicatedActorState>()
+    actors.insert(9u32, ReplicatedActorState {
+        actor_id: 9u32, species_kind: DINO_SPECIES_HUMAN, px: 100.0f32, py: 0.0f32, pz: 0.0f32,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, yaw_deg: 0.0f32, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32,
+    })
+    assert find_nearest_remote_human(actors, 0.0f32, 0.0f32, 450.0f32) == .Some(9u32)
+
+    let fb = CombatFeedbackState.new()
+    let _ = fb.step(actors, 100.0f32, 0.016f32)
+    assert fb.hitmarker_s == 0.0f32 && fb.damage_flash_s == 0.0f32
+    actors.insert(9u32, ReplicatedActorState {
+        actor_id: 9u32, species_kind: DINO_SPECIES_HUMAN, px: 100.0f32, py: 0.0f32, pz: 0.0f32,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, yaw_deg: 0.0f32, health: 80.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 1u32,
+    })
+    assert fb.step(actors, 85.0f32, 0.016f32)
+    assert fb.hitmarker_s > 0.0f32 && fb.damage_flash_s > 0.0f32
+}
