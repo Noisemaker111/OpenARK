@@ -77,6 +77,7 @@ pub fn spawn_marine_ecosystem(
         })
         let lvl = 10i32 + (k % 20u64).to_i32()
         let row = make_actor_gameplay_row(st, x, y, clamped_z, lvl, false, aid)
+        row.ai.wanders_wet = true
         gameplay.push(row)
         inventories.push(ActorInventory.new(idx, NetworkGuid.invalid(), st.max_weight))
         metadata.push(ActorMetadata.wild(st.class_name))

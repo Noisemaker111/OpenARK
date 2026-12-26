@@ -1,5 +1,5 @@
-/// Wild flyers leave the ground, wander through the air and come down again, by the numbers of
-/// their own AI controller and of the behaviour tree it names for having no enemy.
+/// Wild flyers leave the ground, wander through the air and come down again, and water creatures
+/// wander through the water, by the numbers of their own AI controller and of the behaviour tree it names for having no enemy.
 namespace blood_ark_server
 
 /// Reach of the tree's `MoveDirectlyToward` to a landing spot, and its time limit.
@@ -25,6 +25,8 @@ pub struct FlightFacts {
     pub climb: f32
     pub highest: f32
     pub lowest: f32
+    /// How far under the surface a swimmer's leg must end, in body radii.
+    pub under: f32
     /// Seconds between rolls, their spread, and the chance of each; `fly_every` 0 never takes off.
     pub fly_every: f32
     pub fly_chance: f32
@@ -55,7 +57,7 @@ pub fn FlightState.fresh() -> FlightState {
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310), UCharacterMovementComponent::UCharacterMovementComponent MaxFlySpeed
 pub fn FlightFacts.unread() -> FlightFacts {
     FlightFacts {
-        leg_min: 650.0f32, leg_extra: 1000.0f32, climb: 0.25f32, highest: 0.0f32, lowest: 0.0f32,
+        leg_min: 650.0f32, leg_extra: 1000.0f32, climb: 0.25f32, highest: 0.0f32, lowest: 0.0f32, under: 2.0f32,
         fly_every: 0.0f32, fly_chance: 0.4f32, land_every: 0.0f32, land_spread: 0.0f32, land_chance: 0.25f32,
         land_probe: 6000.0f32, touch_down: 200.0f32, top_speed: MAX_FLY_SPEED,
     }
@@ -65,14 +67,19 @@ pub fn FlightFacts.unread() -> FlightFacts {
 fn load_flight_facts(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) -> FlightFacts needs { std.sys.Fs } {
     let native = FlightFacts.unread()
     let tree = package_of_class_path(chain_object(controller, "NoEnemyTree"))
-    if tree.is_empty() { return native }
-    let .Some(fly_every) = read_cooked_subobject_f32(roots, tree, "FlyingDinoSeek_SRV_C_0", "Interval") else { return native }
-    FlightFacts {
+    let fly_every = if tree.is_empty() { 0.0f32 } else { read_cooked_subobject_f32(roots, tree, "FlyingDinoSeek_SRV_C_0", "Interval") ?? 0.0f32 }
+    let legs = FlightFacts {
         leg_min: chain_f32(controller, "FlyingWanderFixedDistanceAmount", 0i32, native.leg_min),
         leg_extra: chain_f32(controller, "FlyingWanderRandomDistanceAmount", 0i32, native.leg_extra),
         climb: chain_f32(controller, "WanderFlyingZScaler", 0i32, native.climb),
         highest: chain_f32(controller, "WanderFlyingClampZHeightAboveGround", 0i32, native.highest),
         lowest: chain_f32(controller, "WanderFlyingMinZHeightAboveGround", 0i32, native.lowest),
+        under: chain_f32(controller, "DieIfLeftWaterWanderMinimumWaterHeightMultiplier", 0i32, native.under),
+        ..native
+    }
+    // Only a tree that rolls for a take-off has the rest.
+    if fly_every <= 0.0f32 { return legs }
+    FlightFacts {
         fly_every,
         fly_chance: chain_f32(controller, "SeekingPercentChanceToFly", 0i32, native.fly_chance),
         land_every: read_cooked_subobject_f32(roots, tree, "DinoShouldLand_SRV_C_0", "Interval") ?? native.land_every,
@@ -81,13 +88,15 @@ fn load_flight_facts(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) 
         land_probe: -chain_f32(controller, "FindLandingPositionZOffset", 0i32, -native.land_probe),
         touch_down: chain_f32(controller, "AIFlightMaxLandingZDistance", 0i32, native.touch_down),
         top_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxFlySpeed") ?? native.top_speed,
+        ..legs
     }
 }
 
-/// A random point one leg away, or none when the tries all end in the ground or under water.
+/// A random point one leg away, or none when every try is blocked or ends on the wrong side of the
+/// water: a flyer stays above it, a swimmer of body radius `swims` stays in it and deep enough.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80)
 @budget(max_heap_allocs: 0)
-priv fn next_leg(collision: CollisionWorld, f: FlightFacts, at: Vec3, seed: u32) -> Option<Vec3> {
+fn next_leg(collision: CollisionWorld, f: FlightFacts, at: Vec3, seed: u32, swims: Option<f32>) -> Option<Vec3> {
     for t in 0u32..LEG_TRIES {
         let s = seed.wrapping_add(t.wrapping_mul(7919u32))
         let far = f.leg_min + ai_hash_f32(s) * f.leg_extra
@@ -100,7 +109,11 @@ priv fn next_leg(collision: CollisionWorld, f: FlightFacts, at: Vec3, seed: u32)
             to = Vec3.new(to.x, to.y, ground_z + std.f32.max(std.f32.min(to.z - ground_z, f.highest), f.lowest))
         }
         if collision.raycast(at, to.sub(at), 1.0f32).is_some() { continue }
-        if collision.water_z_at(to.x, to.y, to.z) is .Some(surface) && to.z < surface { continue }
+        let surface = collision.water_z_at(to.x, to.y, to.z)
+        if swims is .Some(radius) {
+            let .Some(top) = surface else { continue }
+            if to.z > top || top - to.z < std.f32.min(f.under * radius, top - at.z) { continue }
+        } else if surface is .Some(top) && to.z < top { continue }
         return .Some(to)
     }
     .None
@@ -205,7 +218,7 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
         }
     }
     if done {
-        if next_leg(collision, f, at, seed) is .Some(to) {
+        if next_leg(collision, f, at, seed, .None) is .Some(to) {
             goal = to
             s.leg_left = gp.ai[i].idle.secs
             gp.goal_x[i] = to.x
