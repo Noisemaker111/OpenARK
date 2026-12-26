@@ -80,7 +80,6 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             }
             let target_ai = srv.find_inventory_actor_by_guid(req_inv) ?? ai
             if target_ai >= srv.inventories.len() { return }
-            let inv_guid = if req_inv.is_valid() { req_inv } else { srv.peers[pi].inv_comp_guid }
             // Resolve target recipe kind from the engram/blueprint item in inventory FIRST
             // (matching stock `UPrimalInventoryComponent::ServerCraftItem` `0x007798e0`),
             // falling back to direct `item_id.item_id1` encoding for synthetic clients.
@@ -119,7 +118,6 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if srv.use_water_container(pi, ai, req_inv, item_id) { return }
             let target_ai = srv.find_inventory_actor_by_guid(req_inv) ?? ai
             if target_ai >= srv.inventories.len() || target_ai >= srv.gameplay.len() { return }
-            let inv_guid = if req_inv.is_valid() { req_inv } else { srv.peers[pi].inv_comp_guid }
             if srv.inventories[target_ai].find_by_id(item_id) is .Some(slot) {
                 let it = srv.inventories[target_ai].items[slot]
                 if it.is_engram || (target_ai == ai && srv.toggle_worn_armor(pi, ai, item_id)) { return }
@@ -138,7 +136,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                     return
                 }
             }
-            srv.consume_item(pi, target_ai, inv_guid, item_id)
+            srv.consume_item(pi, target_ai, item_id)
         }
         return
     }

@@ -516,24 +516,6 @@ fn ArkServer.send_inv_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec
     false
 }
 
-fn ArkServer.sync_item_deltas_to_peer(
-    mut srv: ArkServer,
-    pi: u64,
-    inv_guid: NetworkGuid,
-    deltas: Vec<(ItemNetId, u32)>,
-) {
-    // An inventory no client was told of.
-    if !inv_guid.is_valid() { return }
-    for di in 0..deltas.len() {
-        let (iid, rem_qty) = deltas[di]
-        if rem_qty == 0u32 {
-            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, iid, false))
-        } else {
-            let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, iid, rem_qty.to_i32()))
-        }
-    }
-}
-
 pub fn ArkServer.grant_player_item_and_replicate(
     mut srv: ArkServer,
     pi: u64,

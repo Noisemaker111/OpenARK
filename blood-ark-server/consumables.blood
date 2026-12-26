@@ -195,7 +195,7 @@ pub fn ArkServer.step_consumption(mut srv: ArkServer, dt: f32) {
 /// Uses up one unit of a food, drink or medicine in `ai`'s inventory and tells the peer who used
 /// it. Resources and unplaced structures stay.
 /// @derived ShooterGameServer.pdb UPrimalItem::LocalUse, AShooterPlayerController::ClientUpdateItemQuantity_Implementation
-fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, ai: u64, inv_guid: NetworkGuid, item_id: ItemNetId) needs { std.sys.Fs } {
+fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, ai: u64, item_id: ItemNetId) needs { std.sys.Fs } {
     let .Some(found) = srv.inventories[ai].find_by_id(item_id) else { return }
     let held = srv.inventories[ai].items[found]
     let values = srv.use_values(held.kind)
@@ -213,9 +213,5 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, ai: u64, inv_guid: Networ
     }
     srv.give_item_buff(ai, held.kind)
     srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
-    if rem == 0u32 {
-        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, item_id, false))
-    } else {
-        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, item_id, rem.to_i32()))
-    }
+    srv.tell_spent(.Actor { i: ai }, [(item_id, rem)].to_vec(), true)
 }
