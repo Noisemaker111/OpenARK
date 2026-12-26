@@ -752,6 +752,7 @@ pub struct LoadedUmap {
     pub foliage_instances: Vec<RawFoliageInstance>
     pub heightfield_tiles: Vec<LandscapeTile>
     pub extracted_tris: Vec<WorldTri>
+    pub tri_sources: Vec<(u32, str)>
     pub water_volumes: Vec<WaterVolume>
     pub has_water_plane: bool
     pub ocean_water_z: f32
@@ -1885,8 +1886,7 @@ pub fn load_umap_file_with_assets(
     let ext_sm_inst = 0u64
     let hism_inst = 0u64
     let foliage_instances = Vec.new<RawFoliageInstance>()
-    let tiles = Vec.new<LandscapeTile>()
-    let tris = Vec.new<WorldTri>()
+    let tiles = Vec.new<LandscapeTile>(); let tris = Vec.new<WorldTri>(); let tri_sources = Vec.new<(u32, str)>()
     let water_volumes = Vec.new<WaterVolume>()
     let has_water_plane = false
     let ocean_water_z = -14_350.0f32
@@ -1990,9 +1990,8 @@ pub fn load_umap_file_with_assets(
                 }
             }
         }
-        if !blocking || (is_hism && max_hism_per_comp == 0u64) {
-            continue
-        }
+        if !blocking || (is_hism && max_hism_per_comp == 0u64) { continue }
+        let tri_before = tris.len()
 
         if sm_idx > 0i32 {
             // Embedded UStaticMesh inside this .umap
@@ -2057,6 +2056,7 @@ pub fn load_umap_file_with_assets(
                 }
             }
         }
+        if tris.len() > tri_before { tri_sources.push((tris.len().to_u32(), hdr.export_static_path(package_path, ei))) }
     }
 
     // Pass 3b: LandscapeHeightfieldCollisionComponent + remaining direct BodySetups
@@ -2118,10 +2118,10 @@ pub fn load_umap_file_with_assets(
                     if physics_volume(vol_tris, read_volume_facts(hdr, fd, file_len, actor_idx, named_wet)) is .Some(v) { water_volumes.push(v) }
                     continue
                 }
+                let tri_before = tris.len()
                 let (ok_bs, tm_c, cv_c, _) = decode_body_setup_export_fd(hdr, exp, edata.view_of(), owner_xf, fd, file_len, mut tris)
-                if ok_bs { bs_decoded += 1u64 }
-                tm_decoded += tm_c
-                cv_decoded += cv_c
+                if ok_bs { bs_decoded += 1u64 }; tm_decoded += tm_c; cv_decoded += cv_c
+                if tris.len() > tri_before && exp.outer_index > 0i32 { tri_sources.push((tris.len().to_u32(), hdr.export_static_path(package_path, (exp.outer_index - 1i32).to_u64()))) }
             }
         }
     }
@@ -2155,7 +2155,7 @@ pub fn load_umap_file_with_assets(
         hism_instances_loaded: hism_inst,
         foliage_instances: move foliage_instances,
         heightfield_tiles: move tiles,
-        extracted_tris: move tris,
+        extracted_tris: move tris, tri_sources: move tri_sources,
         water_volumes: move water_volumes,
         has_water_plane,
         ocean_water_z,
@@ -2473,8 +2473,7 @@ pub fn load_map_dir_for_map(
 
 /// Builds a live zero-alloc `CollisionWorld` directly from one or more loaded cooked `.umap` packages.
 pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> CollisionWorld needs { std.tasks.Tasks } {
-    let all_tiles = Vec.new<LandscapeTile>()
-    let all_tris = Vec.new<WorldTri>()
+    let all_tiles = Vec.new<LandscapeTile>(); let all_tris = Vec.new<WorldTri>(); let all_tri_sources = Vec.new<(u32, str)>()
     let all_water = Vec.new<WaterVolume>()
     let has_water_plane = false
     let ocean_water_z = -14_350.0f32
@@ -2497,11 +2496,13 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
                 },
             })
         }
+        let base_tri = all_tris.len().to_u32()
         for tri_i in 0..umaps[ui].extracted_tris.len() {
             let tri = umaps[ui].extracted_tris[tri_i]
             tri.face_index = all_tris.len().to_u32()
             all_tris.push(tri)
         }
+        for si in 0..umaps[ui].tri_sources.len() { let (end_t, p) = umaps[ui].tri_sources[si]; all_tri_sources.push((base_tri + end_t, p.clone())) }
         for wi in 0..umaps[ui].water_volumes.len() {
             all_water.push(umaps[ui].water_volumes[wi])
         }
@@ -2517,8 +2518,6 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
         terrain_origin: Vec3.zero(),
         extra_tiles: move all_tiles,
         static_bvh: move bvh,
-        has_water_plane,
-        ocean_water_z,
-        water_volumes: move all_water,
+        has_water_plane, ocean_water_z, water_volumes: move all_water, tri_sources: move all_tri_sources,
     }
 }

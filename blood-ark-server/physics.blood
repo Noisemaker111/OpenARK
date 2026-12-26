@@ -2284,19 +2284,15 @@ pub struct CollisionWorld {
     pub has_water_plane: bool
     pub ocean_water_z: f32
     pub water_volumes: Vec<WaterVolume>
+    pub tri_sources: Vec<(u32, str)>
 }
 
-/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn CollisionWorld.empty() -> CollisionWorld {
     CollisionWorld {
-        has_terrain: false,
-        terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
-        terrain_origin: Vec3.zero(),
-        extra_tiles: Vec.new<LandscapeTile>(),
+        has_terrain: false, terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
+        terrain_origin: Vec3.zero(), extra_tiles: Vec.new<LandscapeTile>(),
         static_bvh: TriMeshBvh.build(Vec.new<WorldTri>(), 4u64, false),
-        has_water_plane: false,
-        ocean_water_z: -14_350.0f32,
-        water_volumes: Vec.new<WaterVolume>(),
+        has_water_plane: false, ocean_water_z: -14_350.0f32, water_volumes: Vec.new<WaterVolume>(), tri_sources: Vec.new<(u32, str)>(),
     }
 }
 
@@ -2474,7 +2470,7 @@ pub fn CollisionWorld.build_island_beach_fixture() -> CollisionWorld {
         static_bvh: move bvh,
         has_water_plane: true,
         ocean_water_z: -200.0f32,
-        water_volumes: Vec.new<WaterVolume>(),
+        water_volumes: Vec.new<WaterVolume>(), tri_sources: Vec.new<(u32, str)>(),
     }
 }
 
