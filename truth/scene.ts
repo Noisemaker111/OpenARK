@@ -186,7 +186,7 @@ async function approach(what: string, near: number, pid: number): Promise<void> 
 
 /**
  * Fires once at a creature (`shoot:<what>`) while it stands still. The server has it a moment further on than the player sees,
- * so a shot at one that walks goes where it was.
+ * so a shot at one that walks goes where it was; and from two or three metres the dart goes past it, so it backs off first.
  */
 async function shoot(what: string, pid: number): Promise<void> {
   const look = async (...first: string[]): Promise<[number, number, number]> => {
@@ -199,6 +199,12 @@ async function shoot(what: string, pid: number): Promise<void> {
   let was = await look();
   for (let n = 0, still = 0; n < 200; n++) {
     const is = await look("sleep:250");
+    if (is[0] < 550) {
+      await drive(["act", "key:S:press", `sleep:${(700 - is[0]) * 4}`, "key:S:release", "sleep:200"], pid, () => {});
+      was = await look();
+      still = 0;
+      continue;
+    }
     const turned = Math.abs(((is[1] - was[1] + 540) % 360) - 180) * Math.PI / 180;
     still = Math.hypot(is[0] - was[0], is[0] * turned) < 4 ? still + 1 : 0;
     was = is;
