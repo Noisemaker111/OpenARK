@@ -18,79 +18,52 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const DINO_BOOKS_MOD_ID: u64 = 999_000_095;
 
-const DINO_BOOKS_DOT_MOD: &[u8] = include_bytes!("../../../../tools/mod/spell-book/dist/999000095.mod");
+// `PACK`: every file of the mod, packed by build.rs into its own section. A release may swap that section in the built
+// library (tools/payload-mods.ts), so it is always read from memory, never known at compile time.
+include!(concat!(env!("OUT_DIR"), "/mods_pack.rs"));
 
-const DINO_BOOKS_FILES: &[(&str, &[u8])] = &[
-    (
-        "PrimalItem_DinoBook_Metal.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/PrimalItem_DinoBook_Metal.uasset"),
-    ),
-    (
-        "EngramEntry_DinoBook_Metal.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/EngramEntry_DinoBook_Metal.uasset"),
-    ),
-    (
-        "PrimalItem_DinoBook_Fab.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/PrimalItem_DinoBook_Fab.uasset"),
-    ),
-    (
-        "EngramEntry_DinoBook_Fab.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/EngramEntry_DinoBook_Fab.uasset"),
-    ),
-    (
-        "PrimalItem_DinoBook_Tek.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/PrimalItem_DinoBook_Tek.uasset"),
-    ),
-    (
-        "EngramEntry_DinoBook_Tek.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/EngramEntry_DinoBook_Tek.uasset"),
-    ),
-    (
-        "PrimalGameData_BP_OpenARKSpellBook.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/PrimalGameData_BP_OpenARKSpellBook.uasset"),
-    ),
-    (
-        "T_DinoTome_Metal.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/T_DinoTome_Metal.uasset"),
-    ),
-    (
-        "T_DinoCodex_Fabricator.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/T_DinoCodex_Fabricator.uasset"),
-    ),
-    (
-        "T_DinoGrimoire_Tek.uasset",
-        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/T_DinoGrimoire_Tek.uasset"),
-    ),
-    ("mod.info", include_bytes!("../../../../tools/mod/spell-book/dist/999000095/mod.info")),
-    ("modmeta.info", include_bytes!("../../../../tools/mod/spell-book/dist/999000095/modmeta.info")),
-];
+/// The packed files as (path under `Content/Mods`, bytes).
+fn files() -> Result<Vec<(&'static str, &'static [u8])>, String> {
+    unpack(core::hint::black_box(&PACK)).ok_or_else(|| format!("builtin mod {DINO_BOOKS_MOD_ID}: damaged mod pack in this payload"))
+}
+
+fn unpack(pack: &[u8]) -> Option<Vec<(&str, &[u8])>> {
+    let (count, mut rest) = pack.strip_prefix(b"OAMODS01")?.split_first_chunk::<4>()?;
+    let mut out = Vec::new();
+    for _ in 0..u32::from_le_bytes(*count) {
+        let (name_len, r) = rest.split_first_chunk::<4>()?;
+        let (len, r) = r.split_first_chunk::<4>()?;
+        let (name, r) = r.split_at_checked(u32::from_le_bytes(*name_len) as usize)?;
+        let (bytes, r) = r.split_at_checked(u32::from_le_bytes(*len) as usize)?;
+        out.push((core::str::from_utf8(name).ok()?, bytes));
+        rest = r;
+    }
+    Some(out)
+}
 
 pub fn is_builtin(id: u64) -> bool {
     id == DINO_BOOKS_MOD_ID
 }
 
-fn is_up_to_date(mods_dir: &Path) -> bool {
-    let mod_dir = mods_dir.join(DINO_BOOKS_MOD_ID.to_string());
-    if std::fs::read(mods_dir.join(format!("{DINO_BOOKS_MOD_ID}.mod"))).ok().as_deref() != Some(DINO_BOOKS_DOT_MOD) {
-        return false;
-    }
-    DINO_BOOKS_FILES
-        .iter()
-        .all(|(name, bytes)| std::fs::read(mod_dir.join(name)).ok().as_deref() == Some(*bytes))
+fn is_up_to_date(mods_dir: &Path, files: &[(&str, &[u8])]) -> bool {
+    files.iter().all(|(name, bytes)| std::fs::read(mods_dir.join(name)).ok().as_deref() == Some(*bytes))
 }
 
 /// Ensures `999000095/` and `999000095.mod` match the embedded bundle on disk, writing atomically
 /// with `999000095.mod` last. Returns `Ok(true)` when files were written, `Ok(false)` when current.
 pub fn ensure_installed(mods_dir: &Path) -> Result<bool, String> {
-    if is_up_to_date(mods_dir) {
+    let files = files()?;
+    if is_up_to_date(mods_dir, &files) {
         return Ok(false);
     }
+    let (folder, dot_mod) = (format!("{DINO_BOOKS_MOD_ID}/"), format!("{DINO_BOOKS_MOD_ID}.mod"));
+    let dot_mod = files.iter().find(|(name, _)| *name == dot_mod).ok_or_else(|| format!("no {dot_mod} in this payload"))?.1;
     let e = |err: std::io::Error| format!("builtin mod {DINO_BOOKS_MOD_ID}: {err}");
     std::fs::create_dir_all(mods_dir).map_err(e)?;
     let staging = mods_dir.join(format!(".{DINO_BOOKS_MOD_ID}.staging"));
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(e)?;
-    for (name, bytes) in DINO_BOOKS_FILES {
+    for (name, bytes) in files.iter().filter_map(|(name, bytes)| Some((name.strip_prefix(folder.as_str())?, *bytes))) {
         std::fs::write(staging.join(name), bytes).map_err(|err| {
             let _ = std::fs::remove_dir_all(&staging);
             format!("builtin mod {DINO_BOOKS_MOD_ID} ({name}): {err}")
@@ -109,7 +82,7 @@ pub fn ensure_installed(mods_dir: &Path) -> Result<bool, String> {
     })?;
     let tmp_mod = mods_dir.join(format!(".{DINO_BOOKS_MOD_ID}.mod.tmp"));
     let dst_mod = mods_dir.join(format!("{DINO_BOOKS_MOD_ID}.mod"));
-    std::fs::write(&tmp_mod, DINO_BOOKS_DOT_MOD).map_err(e)?;
+    std::fs::write(&tmp_mod, dot_mod).map_err(e)?;
     let _ = std::fs::remove_file(&dst_mod);
     std::fs::rename(&tmp_mod, &dst_mod).map_err(|err| {
         let _ = std::fs::remove_file(&tmp_mod);
@@ -283,6 +256,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_cut_off_pack_is_an_error_not_a_missing_file() {
+        let mut pack = b"OAMODS01\x01\0\0\0\x01\0\0\0\x02\0\0\0aXY".to_vec();
+        assert_eq!(unpack(&pack), Some(vec![("a", &b"XY"[..])]));
+        pack.pop();
+        assert_eq!(unpack(&pack), None);
+        assert_eq!(unpack(b"something else"), None);
+    }
+
+    #[test]
     fn ensure_installed_stages_complete_bundle_and_is_idempotent() {
         let root = std::env::temp_dir().join(format!("openark-builtin-mod-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -295,7 +277,7 @@ mod tests {
         assert!(ensure_installed(&mods).unwrap(), "corrupt file triggers atomic repair");
         assert_eq!(
             std::fs::read(mods.join(DINO_BOOKS_MOD_ID.to_string()).join("modmeta.info")).unwrap(),
-            DINO_BOOKS_FILES.iter().find(|(n, _)| *n == "modmeta.info").unwrap().1
+            files().unwrap().iter().find(|(n, _)| *n == "999000095/modmeta.info").unwrap().1
         );
         let _ = std::fs::remove_dir_all(&root);
     }
