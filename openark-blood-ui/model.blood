@@ -1575,11 +1575,10 @@ priv fn apply_a2s_reply_to_idx(mut s: AppState, idx: u64, move reply: Option<Liv
 /// Applies one asynchronous `BackendEvent` into `AppState` on the UI thread.
 pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
     match move ev {
-        .SteamReady(det) => {
-            merge_steam_detection(mut s, move det)
-        }
+        .SteamReady(det) => merge_steam_detection(mut s, move det)
         .LocalToolsReady { client_tool, server_tool, studio_tool } => { s.client_tool = move client_tool; s.server_tool = move server_tool; s.studio_tool = move studio_tool }
         .StudioAssetsReady(items) => { s.studio.assets = move items; s.studio.assets_scanned = true }
+        .WorldSliceFinished(res) => apply_world_slice_result(mut s, move res)
         .PublicServersReady(records) => {
             s.public_loaded = true
             for rec in move records {

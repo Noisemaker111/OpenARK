@@ -707,7 +707,7 @@ priv enum WorkerCmd {
     PollHostLog
     SendRconCommand { host: str, port: u16, password: str, command: str, timeout_ms: u64 }
     LaunchStudioMod { plan: StudioLaunchPlan, dry_run: bool }
-    LaunchWorldSlice { plan: WorldSliceLaunchPlan, dry_run: bool }
+    LaunchWorldSlice { plan: WorldSliceLaunchPlan, local_app_data: Option<str>, dry_run: bool }
     ScanStudioAssets { ark_dir: Option<str>, steam_root: Option<str>, mod_ids: Vec<u64> }
     RunModPackAudit { plan: AuditPackPlan }
     VerifyPatch { ark_dir: str }
@@ -1109,10 +1109,10 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         let _ = ev_sink.try_send(match res { .Ok(t) => .ActionResult { text: t, is_error: false }, .Err(t) => .ActionResult { text: t, is_error: true } })
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 9u64)
                     }
-                    .LaunchWorldSlice { plan, dry_run } => {
+                    .LaunchWorldSlice { plan, local_app_data, dry_run } => {
                         let tk = reserve_ticket(inbox, ep)
-                        let res = execute_world_slice_launch(plan, dry_run)
-                        let _ = ev_sink.try_send(match res { .Ok(t) => .ActionResult { text: t, is_error: false }, .Err(t) => .ActionResult { text: t, is_error: true } })
+                        let res = execute_world_slice_launch(plan, local_app_data, dry_run)
+                        let _ = ev_sink.try_send(.WorldSliceFinished(move res))
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 11u64)
                     }
                     .ScanStudioAssets { ark_dir, steam_root, mod_ids } => {
@@ -1317,7 +1317,7 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 }
             }
             if std.mem.replace(mut state.pending_studio_launch, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchStudioMod { plan, dry_run: dry_run_launch }) }
-            if std.mem.replace(mut state.studio.pending_slice, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchWorldSlice { plan, dry_run: dry_run_launch }) }
+            if std.mem.replace(mut state.studio.pending_slice, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchWorldSlice { plan, local_app_data: local_app_data.clone(), dry_run: dry_run_launch }) }
             if state.studio.scan_requested {
                 state.studio.scan_requested = false
                 let mids: Vec<u64> = []

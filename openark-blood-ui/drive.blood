@@ -254,6 +254,7 @@ priv fn print_line(line: str) -> bool needs { std.sys.Stdio } {
 }
 
 priv fn draw_headless(mut s: AppState, mut scene: ui.Scene<Msg>, mut sh: ui.Window) needs { ui.WindowHost } {
+    scene.invalidate()
     let kind = scene.step_host_with(s, mut sh, draw_app)
     let _ = sh.present_offscreen(mut scene, kind, false)
 }
@@ -471,16 +472,36 @@ test "headless --drive E2E public player flow: browse -> add IP & favorite -> li
         assert state.page == .Studio
         assert state.studio.selected_mod is .Some(mid) && mid == 731604991u64
 
-        // 5. Browse real cooked assets in Studio -> filter Structures -> pick CampFire_SM -> launch world slice
+        // 5. Browse real cooked assets in Studio -> filter Structures -> pick CampFire_SM -> set placement -> launch world slice
         assert drive_step(mut state, mut scene, mut sh, "click:Structures").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:CampFire_SM").is_ok()
         assert state.studio.asset_input == "PrimalEarth/Structures/Campfire/CampFire_SM.uasset"
+        assert drive_step(mut state, mut scene, mut sh, "click:12 m").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:90°").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:Fjordur").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:Noon (12:00)").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:Show in-game HUD").is_ok()
         assert drive_step(mut state, mut scene, mut sh, "click:LAUNCH WORLD SLICE").is_ok()
+        assert state.studio.slice_running
         assert drive_effects(state).contains("world-slice-launch")
-        assert state.studio.pending_slice is .Some(ws) && ws.map_id == "Fjordur" && ws.drop_asset == "PrimalEarth/Structures/Campfire/CampFire_SM.uasset" && ws.show_hud
+        assert state.studio.pending_slice is .Some(ws)
+            && ws.map_id == "Fjordur"
+            && ws.drop_asset == "PrimalEarth/Structures/Campfire/CampFire_SM.uasset"
+            && ws.command_preview.contains("--drop-dist 12.0")
+            && ws.command_preview.contains("--drop-yaw 90")
+            && ws.show_hud
+
+        // Deliver completed slice render telemetry -> verify Studio shows Copy Path action
+        let slice_png = "C:\\Users\\Player\\AppData\\Local\\OpenARK\\studio\\world-slice-Fjordur.png"
+        apply_backend_event(mut state, .WorldSliceFinished(WorldSliceResult {
+            ok: true, live_window: false, map_id: "Fjordur", out_path: slice_png.clone(),
+            elapsed_ms: 420u64, file_bytes: 524288u64,
+            summary: "Rendered Fjordur world slice (512 KB · 420 ms)", error: "",
+        }))
+        draw_headless(mut state, mut scene, mut sh)
+        assert !state.studio.slice_running
+        assert drive_step(mut state, mut scene, mut sh, "click:Copy Path").is_ok()
+        assert state.pending_clipboard_copy is .Some(cp) && cp.text == slice_png
 
         // 6. Add installed Workshop mod to Host Server preset -> verify on Host Server tab
         assert drive_step(mut state, mut scene, mut sh, "click:+ Host").is_ok()

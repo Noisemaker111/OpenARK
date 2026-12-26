@@ -327,6 +327,8 @@ pub fn run_dry_run_slice_cli(args: Vec<str>) -> u8
     let map_raw = find_flag_value(args, "--map") ?? "TheIsland"
     let tod_raw = find_flag_value(args, "--time-of-day") ?? "16.0"
     let drop_asset = find_flag_value(args, "--drop-asset") ?? ""
+    let drop_dist = find_flag_value(args, "--drop-dist") ?? "6.0"
+    let drop_yaw = find_flag_value(args, "--drop-yaw") ?? "0"
     let out_path = find_flag_value(args, "--out") ?? "world-slice-1080p.png"
     let connect_addr = find_flag_value(args, "--connect")
     let show_hud = has_flag(args, "--show-hud")
@@ -343,6 +345,8 @@ pub fn run_dry_run_slice_cli(args: Vec<str>) -> u8
         map_raw,
         tod_raw,
         drop_asset,
+        drop_dist,
+        drop_yaw,
         show_hud,
         live_window,
         connect_addr,
