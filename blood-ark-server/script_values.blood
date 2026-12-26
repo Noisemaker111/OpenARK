@@ -61,7 +61,7 @@ priv fn takes_one_handle(kind: str, inner: str) -> bool {
     kind != "StructProperty" || inner == "Vector" || inner == "Rotator" || inner.starts_with("Vector_NetQuantize")
 }
 
-priv struct ScriptProperty {
+struct ScriptProperty {
     name: str
     kind: str
     /// The element class of an array, the struct of a struct.
@@ -70,7 +70,7 @@ priv struct ScriptProperty {
 
 /// The replicated properties one Blueprint class declares, in the order it links them.
 /// @derived UE4.5 UProperty::Serialize (ArrayDim, PropertyFlags, RepNotifyFunc) in cooked class packages; UClass::SetUpRuntimeReplicationData
-priv fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<ScriptProperty> {
+fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<ScriptProperty> {
     let out = Vec.new<ScriptProperty>()
     let class: Option<u64> = for i in 0..pkg.exports.len() {
         if pkg.class_of(pkg.exports[i]) == "BlueprintGeneratedClass" { break .Some(i) }

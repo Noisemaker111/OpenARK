@@ -4,7 +4,7 @@ namespace blood_ark_server
 
 /// Every stock item class an active mod's game data swaps for one of its own.
 /// @derived ShooterGame/Content Mods/761535755/PrimalGameData_BP_UltraStacks Remap_Items FromClass, ToClass
-priv fn remapped_items(roots: ArkMapRoots, game_data: str) -> Vec<(str, str)> needs { std.sys.Fs } {
+fn remapped_items(roots: ArkMapRoots, game_data: str) -> Vec<(str, str)> needs { std.sys.Fs } {
     let out = Vec.new<(str, str)>()
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, game_data, mut chain)
