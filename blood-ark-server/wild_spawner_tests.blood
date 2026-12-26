@@ -165,6 +165,21 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
         spawn_run(mut srv, 1u64)
         assert srv.gameplay.stasis[refilled[0]] == 0u8 && !srv.dino_relevant(ai, refilled[0])
 
+        // A survivor nobody plays keeps creatures awake for 15 seconds more, and one asleep since before the start never does.
+        srv.peers[0].player_actor_idx = .None
+        srv.tick_count += 380u64
+        spawn_run(mut srv, 1u64)
+        assert srv.gameplay.stasis[refilled[0]] == 0u8
+        srv.tick_count += 90u64
+        spawn_run(mut srv, 1u64)
+        assert srv.gameplay.stasis[refilled[0]] == 1u8
+        srv.last_played.clear()
+        spawn_run(mut srv, 1u64)
+        assert srv.gameplay.stasis[refilled[0]] == 1u8
+        srv.peers[0].player_actor_idx = .Some(ai)
+        spawn_run(mut srv, 1u64)
+        assert srv.gameplay.stasis[refilled[0]] == 0u8
+
         // Walking up wakes them and the client is sent their actors.
         let opened = Vec.new<u32>()
         spawn_drain(cfd, game, mut conn, mut opened)?

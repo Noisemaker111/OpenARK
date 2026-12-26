@@ -25,6 +25,8 @@ const SPAWNS_PER_TICK: u64 = 64u64
 const GROUPS_PER_TICK: u64 = 400u64
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis relevancy refresh
 const STASIS_EVERY_TICKS: u64 = 30u64
+/// 15 seconds.
+const WAKES_AFTER_LEAVING_TICKS: u64 = 450u64
 
 /// A cooked brush volume: its vertex box and the outline seen from above.
 pub struct SpawnVolume {
@@ -691,12 +693,32 @@ priv fn ArkServer.counts_in_zone(srv: ArkServer, w: WildSpawner, zi: u64, area: 
     false
 }
 
+/// The survivors that keep creatures awake: those someone plays, and those left less than 15 seconds ago. One asleep in the
+/// save since before the server started wakes nothing.
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsValidUnStasisCaster LastController, TimeSinceLastController
+fn ArkServer.wakers(mut srv: ArkServer) -> Vec<u64> {
+    let now = srv.tick_count
+    let played = srv.played_survivors()
+    let kept = Vec.new<(u64, u64)>()
+    for k in 0..srv.last_played.len() {
+        let (ai, at) = srv.last_played[k]
+        if !played.contains(ai) && now - at < WAKES_AFTER_LEAVING_TICKS { kept.push((ai, at)) }
+    }
+    for k in 0..played.len() { kept.push((played[k], now)) }
+    let out = Vec.new<u64>()
+    for k in 0..kept.len() { out.push(kept[k].0) }
+    srv.last_played = move kept
+    out
+}
+
 /// Sleeps every wild dino that no survivor is close enough to keep awake.
 /// @derived ShooterGameServer.pdb AWorldSettings::Tick (0x02762b10) ActorsToStasis, FUnstasisRangeCheck::DoTask (0x02761930)
 priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
     let players = Vec.new<Vec3>()
-    for i in 0..srv.actors.len() {
-        if srv.actors.kind[i] == KIND_PLAYER && srv.actors.mode[i] != MODE_NONE {
+    let wakers = srv.wakers()
+    for w in 0..wakers.len() {
+        let i = wakers[w]
+        if i < srv.actors.len() && srv.actors.mode[i] != MODE_NONE {
             players.push(Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]))
         }
     }
