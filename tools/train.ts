@@ -16,7 +16,6 @@ import { basename, dirname, join, resolve } from "node:path";
 import { pidAlive, readLock, releaseLock, takeLock } from "./lock.ts";
 import { httpClient } from "./server-mcp.ts";
 import { type Lane, LANES, lanePaths, under } from "./ship-inputs.ts";
-import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";
 
 // ---------- ledger and what waits (pure) ----------
 
@@ -423,90 +422,6 @@ async function mapsHealthy(say: (s: string) => void): Promise<void> {
   if (failed.length) throw new Error(`health waits failed: ${failed.join("; ")}`);
   const still = await down();
   if (still.length) throw new Error(`not online: ${still.map((m) => `${m.map} (${m.state})`).join(", ")}`);
-}
-
-/** Rehearsal health check: verifies the prod-gate testmap is online + read-only panel status responds. */
-async function rehearseHealth(testmap: string, say: (s: string) => void): Promise<void> {
-  const [tmRes, status] = await Promise.all([
-    sshRun(`/srv/ark/bin/ark testmap status ${shQuote(testmap)} --json`, { capture: true }),
-    httpClient().call("/api/v1/status", {}).catch((e) => ({ error: (e as Error).message })),
-  ]);
-  const info = JSON.parse(String(tmRes.stdout || "{}").trim()) as { state?: string; running?: boolean; pid?: number; child_pid?: number };
-  if (tmRes.status !== 0 || (info.state !== "online" && info.running !== true)) {
-    throw new Error(`testmap ${testmap} not online (${String(tmRes.stdout || tmRes.stderr).trim().slice(0, 200)})`);
-  }
-  if ("error" in (status as Record<string, unknown>)) {
-    throw new Error(`panel status check failed: ${(status as { error: string }).error}`);
-  }
-  const pid = info.pid ?? info.child_pid;
-  say(`  [health] testmap:${testmap} online${pid ? ` (pid ${pid})` : ""} + panel /api/v1/status ok`);
-}
-
-/**
- * Ensures a `--prod-gate --supervised` rehearsal testmap is up and running a hot-swap-capable `.so`
- * pair that differs from the current checkout's build (so `ark promote --testmap` performs a real
- * hot-swap + canary window instead of saying "already current").
- */
-async function ensureRehearseTestmap(testmap: string, say: (s: string) => void): Promise<void> {
-  const script = `set -euo pipefail
-TM=${shQuote(testmap)}
-LATEST_H=""
-for d in $(ls -dt /srv/ark/dev-build-live/ark-render/live/*-* 2>/dev/null || true); do
-  name=$(basename "$d")
-  case "$name" in gate-*) continue ;; esac
-  if [ -f "$d/libarkfix.so" ] && [ -f "$d/liblivemods.so" ]; then
-    LATEST_H="$name"
-    break
-  fi
-done
-# Check if testmap is already running with --prod-gate --supervised AND different libraries from LATEST_H
-if st=$(/srv/ark/bin/ark testmap status "$TM" --json 2>/dev/null); then
-  ok=$(bun -e 'const s=JSON.parse(process.argv[1]); console.log((s.running||s.state==="online") && s.prod_gate && s.supervised ? "1" : "0");' "$st" 2>/dev/null || echo 0)
-  if [ "$ok" = "1" ]; then
-    af=$(bun -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).sha256.slice(0,12))}catch{}' "/srv/ark/testmaps/$TM/state/arkfix-loaded.json")
-    lm=$(bun -e 'try{console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).sha256.slice(0,12))}catch{}' "/srv/ark/testmaps/$TM/state/livemods-loaded.json")
-    if [ -n "$af" ] && [ -n "$lm" ] && [ "$af-$lm" != "$LATEST_H" ]; then
-      echo "REHEARSE_TM_READY $TM ($af-$lm)"
-      exit 0
-    fi
-  fi
-fi
-# Pick an older hot-swap-capable live build dir different from LATEST_H so promote does a real hot-swap.
-BASE_DIR=""
-for d in $(ls -dt /srv/ark/dev-build-live/ark-render/live/*-* 2>/dev/null || true); do
-  name=$(basename "$d")
-  case "$name" in gate-*) continue ;; esac
-  [ "$name" = "$LATEST_H" ] && continue
-  if [ -f "$d/libarkfix.so" ] && [ -f "$d/liblivemods.so" ]; then
-    BASE_DIR="$d"
-    break
-  fi
-done
-EXTRA=""
-if [ -n "$BASE_DIR" ]; then
-  EXTRA="--arkfix $BASE_DIR/libarkfix.so --livemods $BASE_DIR/liblivemods.so"
-  echo "booting $TM with baseline $(basename "$BASE_DIR") (newest is \${LATEST_H:-none})"
-else
-  echo "booting $TM with default /srv/ark/bin libraries"
-fi
-/srv/ark/bin/ark testmap down "$TM" --purge --force >/dev/null 2>&1 || true
-/srv/ark/bin/ark testmap up "$TM" --owner train-rehearse --from-save TheIsland --prod-gate --supervised --force --wait $EXTRA
-echo "REHEARSE_TM_BOOTED $TM"`;
-  let pending = "";
-  const r = await sshRun(`bash -c ${shQuote(script)} 2>&1`, {
-    capture: true,
-    onOutput: (chunk) => {
-      pending += chunk.toString("utf8");
-      const lines = pending.split(/\r?\n/);
-      pending = lines.pop() ?? "";
-      for (const l of lines) if (l.trim() && !l.startsWith("REHEARSE_TM_")) say(`  [rehearse-tm] ${l.trim()}`);
-    },
-  });
-  if (r.status !== 0) {
-    throw new Error(`failed to prepare rehearsal testmap '${testmap}' (exit ${r.status}):\n${(String(r.stdout) + String(r.stderr)).trim().slice(-800)}`);
-  }
-  const hit = String(r.stdout).match(/REHEARSE_TM_(READY|BOOTED) (.*)/);
-  if (hit) say(`rehearsal testmap ${hit[1] === "READY" ? "already ready" : "booted"}: ${hit[2]}`);
 }
 
 // ---------- subcommands ----------

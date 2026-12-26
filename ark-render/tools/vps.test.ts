@@ -511,7 +511,6 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
         liveRelease: { release_sha: "4ef6a50", full_sha: LIVE, client_version: 8, client_sha256: "a".repeat(64) },
         payloadLatest: { version: 8, sha256: "a".repeat(64), note: "ship 4ef6a50 git=671146fbbbb", size: 2_000_000 },
         supportsRelease: true,
-        supportsStaging: true,
         supportsThinPush: true,
         advertisePushOptions: true,
       }),
@@ -521,7 +520,6 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
     expect(snap.liveRelease?.release_sha).toBe("4ef6a50");
     expect(snap.payloadLatest?.version).toBe(8);
     expect(snap.supportsRelease).toBe(true);
-    expect(snap.supportsStaging).toBe(true);
     expect(snap.supportsThinPush).toBe(true);
     expect(snap.advertisePushOptions).toBe(true);
 
