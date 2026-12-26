@@ -430,7 +430,8 @@ impl Client<'_> {
         Ok(())
     }
 
-    fn join(&mut self, rig3: bool) -> Result<(), String> {
+    /// `loading` is how long the recorded game took to load the map before it joined. The world goes on meanwhile.
+    fn join(&mut self, rig3: bool, loading: Duration) -> Result<(), String> {
         let mut pre = build_ark_preconnect(ARK_BUILD_ID);
         // The real game signs this packet; an unsigned one asks our server for its own client's shortcut.
         pre[0x54..0x68].fill(0x5a);
@@ -460,6 +461,10 @@ impl Client<'_> {
         )?;
         self.flush()?;
         self.wait_for("welcome", |c| c.welcomed)?;
+        let loaded = self.started + loading;
+        while let Some(left) = loaded.checked_duration_since(clock::now()) {
+            self.receive(left)?;
+        }
         self.conn
             .send_bunch(ControlMessage::Netspeed { net_speed: 100000 }.to_bunch(false))?;
         self.conn
@@ -793,7 +798,9 @@ pub fn replay_gameplay(
         welcomed: false,
         given_up: HashSet::new(),
     };
-    client.join(rig3)?;
+    let joined = events.iter().find(|(e, _)| e.kind == "control" && e.name.as_deref() == Some("NMT_Join"));
+    let loading = joined.and_then(|(e, _)| e.t_ms?.checked_sub(events[0].0.t_ms?)).unwrap_or(0);
+    client.join(rig3, Duration::from_millis(loading))?;
     let mut original = World::default();
     let mut base = None;
     let mut count = 0;
