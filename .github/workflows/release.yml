@@ -5,6 +5,9 @@ name: Release
 # Two modes:
 #   rehearsal  (dry_run=true or non-main ref): builds + proves and uploads artifact only.
 #   publish    (dry_run=false, ref=main): tags APP_VERSION and publishes directly.
+# Laid out like anomalyco/opencode's release: build runs repository code with a read-only token; publish is the only
+# job that can write, takes the built files as data, checks them against SHA256SUMS and attests them.
+# A publish needs docs/releases/<tag>.md (### Highlights, ### Fixes, with PR links); GitHub's pull request list follows it.
 on:
   workflow_dispatch:
     inputs:
@@ -34,24 +37,28 @@ on:
         default: ""
         type: string
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  release:
+  build:
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.plan.outputs.next_tag }}
+      mode: ${{ steps.plan.outputs.mode }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 1
+          persist-credentials: false
       # Shallow tag fetch only: the plan step needs release tags to compute the
       # next one, but a full-history checkout (fetch-depth: 0) is slow on Windows.
       - name: Fetch release tags (shallow)
         shell: bash
         run: git fetch --tags --depth=1
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.4.5
       - name: Compute tag and mode
@@ -78,6 +85,14 @@ jobs:
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "sha12=$SHA12" >> "$GITHUB_OUTPUT"
           echo "Release plan: tag=$NEXT_TAG mode=$MODE sha=$SHA12 dry_run=$DRY_RUN ref=$REF"
+          # Fail here, before the build, when the release has no written notes.
+          if [ ! -f "docs/releases/$NEXT_TAG.md" ]; then
+            if [ "$MODE" = publish ]; then
+              echo "::error::docs/releases/$NEXT_TAG.md is missing; write the release notes first" >&2
+              exit 1
+            fi
+            echo "::warning::docs/releases/$NEXT_TAG.md is missing; a publish would refuse this"
+          fi
       # No bun install or separate test step: package-release.ps1 below is the app's whole gate.
       - name: Verify the pre-signed ASE bundle from the build PC
         shell: pwsh
@@ -179,42 +194,59 @@ jobs:
           printf '%s  OpenARK-%s.exe\n' "$HASH" "$NEXT_TAG" > "dist-release/OpenARK-${NEXT_TAG}.exe.sha256"
           cat "dist-release/OpenARK-${NEXT_TAG}.exe.sha256"
           (cd dist-release && sha256sum -c OpenARK.exe.sha256 && sha256sum -c "OpenARK-${NEXT_TAG}.exe.sha256")
+          # The zip the packager made, under a name that stays the same from release to release.
+          cp "dist-package/OpenARK-${NEXT_TAG}-win64.zip" dist-release/OpenARK-windows-x64.zip
+          (cd dist-release && LC_ALL=C && sha256sum OpenARK*.exe OpenARK-windows-x64.zip ark-payload.* > SHA256SUMS && cat SHA256SUMS)
           echo "exe_sha256=$HASH" >> "$GITHUB_OUTPUT"
           ls -l dist-release
-      # Rehearsal only: on a real publish the GitHub Release itself carries the
-      # assets, so uploading OpenARK.exe a second time as an artifact is pure waste.
-      - name: Upload release assets (artifact output)
-        if: inputs.rehearse == 'true' || steps.plan.outputs.mode == 'rehearsal'
-        uses: actions/upload-artifact@v4
+      - name: Upload release assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: OpenARK-${{ steps.plan.outputs.next_tag }}
-          path: |
-            dist-release/OpenARK.exe
-            dist-release/OpenARK.exe.sha256
-            dist-release/OpenARK-${{ steps.plan.outputs.next_tag }}.exe
-            dist-release/OpenARK-${{ steps.plan.outputs.next_tag }}.exe.sha256
-            dist-release/ark-payload.dll
-            dist-release/ark-payload.manifest.json
-            dist-release/source-commit.txt
+          path: dist-release/
+          if-no-files-found: error
+          retention-days: ${{ steps.plan.outputs.mode == 'publish' && 1 || 90 }}
+
+  publish:
+    needs: build
+    if: needs.build.outputs.mode == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      NEXT_TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          sparse-checkout: docs/releases
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: OpenARK-${{ needs.build.outputs.tag }}
+          path: dist-release
+      - name: Verify checksums
+        run: cd dist-release && sha256sum --strict -c SHA256SUMS
+      - uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-checksums: dist-release/SHA256SUMS
       # Draft-first publish (Stage 134): create the release as a draft, upload and
       # verify every asset, and only then publish — publishing creates the tag
       # atomically with the release, so a mid-upload failure can never leave an
       # orphan tag that blocks the next release. The failure cleanup below
       # deletes the draft. All output stays streamed/visible; nothing is hidden.
       - name: Tag and publish GitHub Release
-        if: steps.plan.outputs.mode == 'publish'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
         run: |
-          EXISTING_TAG=$(git tag -l "$NEXT_TAG")
-          if [ -n "$EXISTING_TAG" ]; then
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$NEXT_TAG" >/dev/null 2>&1; then
             echo "Tag $NEXT_TAG already exists; refusing to re-release" >&2
             exit 1
           fi
           echo "Creating draft release $NEXT_TAG at $GITHUB_SHA (tag is created only on publish)..."
-          gh release create "$NEXT_TAG" dist-release/* --draft --target "$GITHUB_SHA" --title "$NEXT_TAG" --generate-notes
+          gh release create "$NEXT_TAG" dist-release/* --draft --target "$GITHUB_SHA" --title "OpenARK $NEXT_TAG" --notes-file "docs/releases/$NEXT_TAG.md" --generate-notes
           echo "Draft created; verifying uploaded assets before publishing..."
           DRAFT_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq "[.[] | select(.tag_name == \"$NEXT_TAG\" and .draft == true)][0].id")
           if [ -z "$DRAFT_ID" ] || [ "$DRAFT_ID" = "null" ]; then
@@ -224,20 +256,17 @@ jobs:
           echo "draft_id=$DRAFT_ID" >> "$GITHUB_ENV"
           gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" --jq '{tag: .tag_name, draft: .draft, assets: [.assets[].name]}'
           ASSET_COUNT=$(gh api "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" --jq '[.assets[].name] | length')
-          if [ "$ASSET_COUNT" != "7" ]; then
-            echo "Draft $NEXT_TAG has $ASSET_COUNT assets, expected 7; refusing to publish" >&2
+          EXPECTED=$(ls dist-release | wc -l)
+          if [ "$ASSET_COUNT" != "$EXPECTED" ]; then
+            echo "Draft $NEXT_TAG has $ASSET_COUNT assets, expected $EXPECTED; refusing to publish" >&2
             exit 1
           fi
-          echo "All 7 assets verified on draft $DRAFT_ID; publishing $NEXT_TAG..."
+          echo "All $EXPECTED assets verified on draft $DRAFT_ID; publishing $NEXT_TAG..."
           gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$DRAFT_ID" -F draft=false -f make_latest=true --jq '{tag: .tag_name, draft: .draft, html_url: .html_url}'
           gh release view "$NEXT_TAG" --json tagName,isDraft,isPrerelease,url --jq .
           echo "Published $NEXT_TAG cleanly (tag created by the publish)."
       - name: Clean up failed draft release
-        if: failure() && steps.plan.outputs.mode == 'publish'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
+        if: failure()
         run: |
           echo "Publish failed; cleaning up any draft release for $NEXT_TAG so no orphan remains..."
           DRAFT_ID=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq "[.[] | select(.tag_name == \"$NEXT_TAG\" and .draft == true)][0].id // \"\"")
@@ -249,21 +278,12 @@ jobs:
             echo "No draft release found for $NEXT_TAG; nothing to clean up."
           fi
       - name: Summary
-        shell: bash
-        env:
-          MODE: ${{ steps.plan.outputs.mode }}
-          NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
-          EXE_SHA256: ${{ steps.stage.outputs.exe_sha256 }}
         run: |
           {
-            echo "## Release ($MODE)"
+            echo "## Published https://github.com/$GITHUB_REPOSITORY/releases/tag/$NEXT_TAG"
             echo ""
-            echo "- Next tag: \`$NEXT_TAG\`"
-            echo "- Commit: \`$GITHUB_SHA\`"
-            echo "- OpenARK.exe SHA-256: \`$EXE_SHA256\`"
-            if [ "$MODE" = "publish" ]; then
-              echo "- Published: https://github.com/${{ github.repository }}/releases/tag/$NEXT_TAG"
-            else
-              echo "- Rehearsal only: nothing tagged or published."
-            fi
+            echo "Commit: \`$GITHUB_SHA\`"
+            echo '```'
+            cat dist-release/SHA256SUMS
+            echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
