@@ -14,9 +14,11 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import { decodePngRgbaCore } from "../../../tools/kit/parity-png";
 import {
   buildBlueprintUasset,
   buildDotMod,
+  buildIconUasset,
   buildModInfo,
   buildModMeta,
   guidHexUpper,
@@ -52,6 +54,10 @@ export interface ModManifest {
   gameDataProperties?: Record<string, PropValue>;
   /** Additional cooked data-only Blueprint assets (items, engrams, dino variants, spawn tables). */
   assets?: ModAssetManifest[];
+  /** Map from package name to its mod-relative RGBA PNG. */
+  icons?: Record<string, string>;
+  /** Item package names intentionally distributed without any recipe, e.g. loot-only rewards. */
+  nonCraftableItems?: string[];
   /** Auto-wire listed engram asset names into `PrimalGameData.AdditionalEngramBlueprintClasses`. */
   engrams?: string[];
   /** Auto-wire item/dino/spawn remaps into `PrimalGameData.Remap_Items`, `Remap_NPC`, `Remap_NPCSpawnEntries`. */
@@ -115,6 +121,13 @@ export function buildMod(dirPath: string): { id: string; folder: string; distDir
   mkdirSync(modDir, { recursive: true });
 
   const written: string[] = [];
+  for (const [name, source] of Object.entries(m.icons ?? {})) {
+    if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`invalid icon package name '${name}'`);
+    const icon = decodePngRgbaCore(readFileSync(join(dir, source)));
+    const uasset = buildIconUasset(`/Game/Mods/${folder}/${name}`, icon);
+    writeFileSync(join(modDir, `${name}.uasset`), uasset);
+    written.push(`${id}/${name}.uasset (${uasset.length} B)`);
+  }
 
   // 1. Build every custom Blueprint asset (items, engrams, dinos, spawn tables).
   for (const asset of m.assets ?? []) {

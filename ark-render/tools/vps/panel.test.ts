@@ -173,7 +173,7 @@ describe("built-in mod discovery and atomic sync", () => {
         const m = script.match(/^\/usr\/local\/bin\/bun -e '([\s\S]*)'$/);
         expect(m).not.toBeNull();
         const js = m![1]!.replace(/'\\''/g, "'");
-        const r = spawnSync("bun", ["-e", js], { input: buf });
+        const r = spawnSync(process.execPath, ["-e", js], { input: buf });
         expect(r.status).toBe(0);
         return parseBuiltinModSync(r.stdout.toString("utf8"));
       };

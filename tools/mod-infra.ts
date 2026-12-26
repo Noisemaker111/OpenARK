@@ -1,7 +1,10 @@
 // Static checks for mods and live features that ship inside OpenARK; part of `openark hygiene-check`.
 // The declaration is BUILTIN_MODS_JSON in blood/panel/builtin_mods.blood.
-import { readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { extractTextureFromUasset } from "../ark-render/tools/ark-assets";
+import { findCdoAndClass, parseExportProperties, parsePackage, resolveIndex, type UPropVal } from "./sim/uasset-props";
 
 export interface BuiltinMod {
   id: string;
@@ -37,6 +40,163 @@ export function parseManifest(source: string): BuiltinMod[] {
   const json = /BUILTIN_MODS_JSON: str = r#"([\s\S]*?)"#/.exec(source)?.[1];
   if (!json) throw new Error(`${MANIFEST_FILE} has no BUILTIN_MODS_JSON`);
   return JSON.parse(json) as BuiltinMod[];
+}
+
+export function builtinModDirs(root: string) {
+  const modRoot = path.join(root, "ark-render/tools/mod");
+  const byId = new Map<string, { dist: string; folder: string; nonCraftableItems: Set<string> }>();
+  if (!existsSync(modRoot)) return byId;
+  for (const entry of readdirSync(modRoot, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const dir = path.join(modRoot, entry.name);
+    const file = path.join(dir, "mod.json");
+    if (!existsSync(file)) continue;
+    const mod = JSON.parse(readFileSync(file, "utf8"));
+    if (byId.has(mod.id)) throw new Error(`duplicate built-in mod source for ${mod.id}`);
+    byId.set(mod.id, { dist: path.join(dir, "dist"), folder: mod.folder ?? mod.name.replace(/[^A-Za-z0-9_]/g, ""),
+      nonCraftableItems: new Set((mod.nonCraftableItems ?? []).map((name: string) => name.toLowerCase())) });
+  }
+  return byId;
+}
+
+function packageRef(value: UPropVal | undefined, owner = ""): string | undefined {
+  if (!value || typeof value !== "object" || !("$ref" in value) || !("objectName" in value)) return;
+  if (typeof value.packagePath === "string") return `${value.packagePath}.${value.objectName}`.toLowerCase();
+  if (owner && value.kind === "export") return `${owner}.${value.objectName}`.toLowerCase();
+}
+
+// The Island stock crafting inventories and their cooked owning classes. ARK looks up
+// AdditionalStructureEngrams by the inventory owner's class, then adds the item class.
+const INVENTORY_PATH = "/game/primalearth/coreblueprints/inventories/";
+const STRUCTURE_PATH = "/game/primalearth/structures/";
+const ISLAND_STATIONS = new Map([
+  ["anvilbench", "storagebox_anvilbench"], ["fabricator", "storagebox_fabricator"],
+  ["tekreplicator", "storagebox_tekreplicator"],
+].map(([inventory, structure]) => [
+  `${INVENTORY_PATH}primalinventorybp_${inventory}.primalinventorybp_${inventory}_c`,
+  `${STRUCTURE_PATH}${structure}.${structure}_c`,
+]));
+
+/** Inspect the packages being shipped, including the bytes of each icon's highest mip. */
+export function checkCookedMod(dir: string, folder: string, nonCraftableItems = new Set<string>()): string[] {
+  const problems: string[] = [];
+  const classes = new Map<string, { parent: string; props: ReturnType<typeof parseExportProperties> }>();
+  const textures = new Map<string, Buffer>();
+  for (const file of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!file.isFile() || !file.name.endsWith(".uasset")) continue;
+    const abs = path.join(file.parentPath, file.name);
+    const rel = path.relative(dir, abs).replaceAll("\\", "/").slice(0, -7);
+    const owner = `/Game/Mods/${folder}/${rel}`;
+    const buffer = readFileSync(abs);
+    const pkg = parsePackage(buffer, abs);
+    const { cdo, bpClass } = findCdoAndClass(pkg);
+    if (cdo && bpClass) {
+      const parent = resolveIndex(pkg, bpClass.superIndex);
+      classes.set(`${owner}.${bpClass.objectName}`.toLowerCase(),
+        { parent: packageRef(parent, owner) ?? "", props: parseExportProperties(pkg, cdo) });
+    }
+    for (const exp of pkg.exports) {
+      const type = resolveIndex(pkg, exp.classIndex);
+      if (exp.outerIndex === 0 && packageRef(type) === "/script/engine.texture2d") {
+        textures.set(`${owner}.${exp.objectName}`.toLowerCase(), buffer);
+      }
+    }
+  }
+  const array = (v: UPropVal | undefined): UPropVal[] => Array.isArray(v) ? v : [];
+  const kind = (ref: string, pattern: RegExp) => {
+    const visited = new Set<string>();
+    while (ref && !visited.has(ref)) {
+      if (pattern.test(ref.split(".").at(-1)!)) return true;
+      visited.add(ref);
+      ref = classes.get(ref)?.parent ?? "";
+    }
+    return false;
+  };
+  const gameData = [...classes].filter(([ref]) => kind(ref, /^primalgamedata/));
+  if (gameData.length === 0) problems.push("missing cooked PrimalGameData");
+  const registered = new Set<string>();
+  const stationItems = new Map<string, Set<string>>();
+  for (const [ref, { props }] of gameData) {
+    const owner = ref.split(".")[0]!;
+    for (const entry of array(props.AdditionalEngramBlueprintClasses)) {
+      const engram = packageRef(entry, owner);
+      const item = engram && packageRef(classes.get(engram)?.props.BluePrintEntry, engram.split(".")[0]);
+      if (engram && item && classes.has(item) && kind(engram, /^primalengramentry$/)) registered.add(item);
+      else problems.push(`${ref}: invalid local engram or BluePrintEntry ${engram ?? "(null)"}`);
+    }
+    for (const row of array(props.AdditionalStructureEngrams)) {
+      if (!row || typeof row !== "object" || !("ForClass" in row)) continue;
+      const station = packageRef(row.ForClass, owner);
+      if (!station) continue;
+      const items = stationItems.get(station) ?? new Set<string>();
+      for (const value of array(row.ClassAdditions)) {
+        const item = packageRef(value, owner);
+        if (item) items.add(item);
+      }
+      stationItems.set(station, items);
+    }
+  }
+  const artwork = new Map<string, string>();
+  for (const [ref, { props }] of classes) {
+    if (!kind(ref, /^primalitem/)) continue;
+    const owner = ref.split(".")[0]!;
+    const label = owner.split("/").at(-1)!;
+    const charges = props.BaseCraftingResourceRequirements;
+    if (!nonCraftableItems.has(label) || charges !== undefined || registered.has(ref)
+      || props.CraftingRequiresInventoryComponent !== undefined) {
+      if (!registered.has(ref)) problems.push(`${label}: no registered EngramEntry in AdditionalEngramBlueprintClasses`);
+      const ingredients = array(charges);
+      if (!ingredients.length || ingredients.some((row) => !row || typeof row !== "object"
+        || !("BaseResourceRequirement" in row) || typeof row.BaseResourceRequirement !== "number"
+        || !Number.isFinite(row.BaseResourceRequirement) || row.BaseResourceRequirement <= 0
+        || !packageRef(row.ResourceItemType)?.endsWith("_c"))) {
+        problems.push(`${label}: empty or invalid BaseCraftingResourceRequirements`);
+      }
+      const requirements = props.CraftingRequiresInventoryComponent;
+      if (requirements !== undefined && (!Array.isArray(requirements) || requirements.some((value) => {
+        const inventory = packageRef(value, owner);
+        const station = inventory && ISLAND_STATIONS.get(inventory);
+        return !station || !stationItems.get(station)?.has(ref);
+      }))) problems.push(`${label}: unreachable crafting station or missing AdditionalStructureEngrams entry`);
+    }
+    const icon = packageRef(props.ItemIcon, owner);
+    const buffer = icon && textures.get(icon);
+    if (!buffer) {
+      problems.push(`${label}: ItemIcon must reference a cooked custom Texture2D in this mod (found ${icon ?? "none"})`);
+      continue;
+    }
+    try {
+      const mip = extractTextureFromUasset(buffer);
+      if (!mip.rgba.some((byte, i) => i % 4 === 3 && byte > 0)) throw new Error("transparent mip");
+      const digest = createHash("sha256").update(`${mip.width}x${mip.height}:`).update(mip.rgba).digest("hex");
+      const other = artwork.get(digest);
+      if (other) problems.push(`${label}: ItemIcon duplicates ${other}`);
+      else artwork.set(digest, label);
+    } catch (e) {
+      problems.push(`${label}: invalid cooked icon mip (${(e as Error).message})`);
+    }
+  }
+  return problems;
+}
+
+export function checkBuiltinCookedMods(root: string, mods: BuiltinMod[]): ModInfraCheck {
+  const problems: string[] = [];
+  try {
+    const dirs = builtinModDirs(root);
+    for (const mod of mods) {
+      try {
+        const source = dirs.get(mod.id);
+        if (!source) throw new Error("missing mod.json and cooked dist");
+        problems.push(...checkCookedMod(path.join(source.dist, mod.id), source.folder, source.nonCraftableItems)
+          .map((problem) => `${mod.id}: ${problem}`));
+      } catch (e) {
+        problems.push(`${mod.id}: ${(e as Error).message}`);
+      }
+    }
+  } catch (e) {
+    problems.push((e as Error).message);
+  }
+  return { id: "mod-infra:cooked-mods", ok: problems.length === 0, detail: problems.join("; ") || "ok" };
 }
 
 /** Built-in mods the cluster lists that players cannot get yet. */
@@ -137,9 +297,9 @@ export function checkModInfra(
     }
   }
 
-  return Object.entries(bad).map(([id, problems]) => ({
+  return [...Object.entries(bad).map(([id, problems]) => ({
     id: `mod-infra:${id}`,
     ok: problems.length === 0,
     detail: problems.length ? problems.join("; ") : "ok",
-  }));
+  })), checkBuiltinCookedMods(root, mods)];
 }

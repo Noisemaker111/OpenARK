@@ -1,6 +1,6 @@
 //! Built-in OpenARK mods embedded directly in the payload (`999000095` — Dino Books).
 //!
-//! Why: `999000095` is not on Steam Workshop. It is only ~25 KB of data-only UE4.5-ARK Blueprints,
+//! Why: `999000095` is not on Steam Workshop. It is data-only UE4.5-ARK Blueprints and textures,
 //! so embedding it keeps BOTH full Steam and Tiny installs automatically in sync whenever players
 //! receive a payload update (or join a server running Dino Books) — zero Workshop errors, zero
 //! `ModMisMatch`, and zero changes to how real Steam Workshop mods load.
@@ -48,6 +48,18 @@ const DINO_BOOKS_FILES: &[(&str, &[u8])] = &[
     (
         "PrimalGameData_BP_OpenARKSpellBook.uasset",
         include_bytes!("../../../../tools/mod/spell-book/dist/999000095/PrimalGameData_BP_OpenARKSpellBook.uasset"),
+    ),
+    (
+        "T_DinoTome_Metal.uasset",
+        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/T_DinoTome_Metal.uasset"),
+    ),
+    (
+        "T_DinoCodex_Fabricator.uasset",
+        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/T_DinoCodex_Fabricator.uasset"),
+    ),
+    (
+        "T_DinoGrimoire_Tek.uasset",
+        include_bytes!("../../../../tools/mod/spell-book/dist/999000095/T_DinoGrimoire_Tek.uasset"),
     ),
     ("mod.info", include_bytes!("../../../../tools/mod/spell-book/dist/999000095/mod.info")),
     ("modmeta.info", include_bytes!("../../../../tools/mod/spell-book/dist/999000095/modmeta.info")),
