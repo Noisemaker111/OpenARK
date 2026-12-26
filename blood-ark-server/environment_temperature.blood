@@ -127,7 +127,7 @@ fn prop_named(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyL
 }
 
 /// @derived UE4.5 FFloatProperty on a map actor, else the native value
-priv fn map_f32(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str, native: f32) -> f32 {
+fn map_f32(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str, native: f32) -> f32 {
     let .Some(v) = prop_named(pkg, props, name) else { return native }
     cooked_f32(v) ?? native
 }
