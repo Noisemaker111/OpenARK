@@ -14,13 +14,13 @@
 // out of them before it signs, and puts them on the PC and the build runners; only their hashes are here (pack.json).
 // `door` refuses a change to truth/ that the recorder did not sign.
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const WINDOWS = process.platform === "win32";
-/** What the last landing that played the whole pack scored, and its seconds. `record.ts` starts no game until both are good. */
+/** What the last landing that played the whole pack scored, and the seconds its own playing took. `record.ts` starts no game until both are good on the runners. */
 export type Landing = { matched: number; total: number; seconds: number; at: string };
 export const LAST_LANDING = "last-landing.json";
 /** Recording waits until the score is this good and a landing's score this quick: until then those two are the recorder's work. */
@@ -86,11 +86,12 @@ function treeOf(commit?: string): string {
   }
 }
 
-/** Names a server by what it is built from, so the same sources anywhere are the same server. */
-function sourceKey(tree: string): string {
-  const listed = run(["git", "ls-tree", "-r", tree, "--", ...SOURCES]).split("\n").filter((l) => /\.(blood|c|h|lock)$/.test(l) && !l.endsWith("_tests.blood"));
-  return sha256(listed.join("\n") + run(["blood", "--version"])).slice(0, 20);
-}
+const listed = (tree: string): string => run(["git", "ls-tree", "-r", tree, "--", ...SOURCES]).split("\n").filter((l) => /\.(blood|c|h|lock)$/.test(l) && !l.endsWith("_tests.blood")).join("\n");
+
+/** Names a server by what it is built from and the compiler that builds it, which is another program on Windows than on Linux. */
+const sourceKey = (tree: string): string => sha256(listed(tree) + run(["blood", "--version"])).slice(0, 20);
+/** Names it by its sources alone, for another machine to ask after. */
+const anywhereKey = (tree: string): string => `any-${sha256(listed(tree)).slice(0, 20)}`;
 
 /** One at a time, box-wide: `turn` for whole scores, which would slow each other past the limit, and `turn-build` for the build folder. */
 async function turn(name = "turn"): Promise<() => void> {
@@ -152,6 +153,39 @@ function score(server: string, key: string, pack: Pack): Score {
   return JSON.parse(readFileSync(kept, "utf8")) as Score;
 }
 
+export const SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"];
+
+/** The accounts on a machine that score: agents work as one and the merge queue as another, each with files of its own. */
+export function accounts(runner: string): string[] {
+  const asked = Bun.spawnSync([...SSH, runner, 'd=.local/share/OpenARK-accept/truth/packs; { test -d "$HOME/$d" && id -un; for h in /home/*; do sudo -n test -d "$h/$d" 2>/dev/null && sudo -n stat -c %U "$h/$d"; done; } | sort -u'], { windowsHide: true });
+  const found = asked.stdout.toString().split("\n").filter((a) => /^[a-z_][a-z0-9_-]*$/.test(a));
+  if (!found.length) throw new Error(`${runner}: no account there scores, or it did not answer: ${asked.stderr.toString().trim().slice(-200)}`);
+  return found;
+}
+
+/** Door's own list; a runner reached some other way than ssh has no OpenARK server work. A runner itself has no such list. */
+export function runners(): string[] {
+  const list = join(homedir(), ".door", "config.json");
+  return existsSync(list) ? (JSON.parse(readFileSync(list, "utf8")) as { runners: string[] }).runners.filter((r) => !r.includes(":")) : [];
+}
+
+/** The merge queue scores every landing, so trunk's score is fetched from there and not played a second time. */
+async function fetchScore(tree: string, pack: Pack): Promise<void> {
+  const kept = keptScore(sourceKey(tree), pack);
+  const file = `.local/share/OpenARK-accept/truth/scores/${basename(keptScore(anywhereKey(tree), pack))}`;
+  // The first to have it will do; where none has, it is played here.
+  await Promise.any(runners().map(async (runner) => {
+    const asked = Bun.spawn([...SSH, runner, `for h in "$HOME" /home/*; do cat "$h/${file}" 2>/dev/null && exit; sudo -n cat "$h/${file}" 2>/dev/null && exit; done`], { stdout: "pipe", stderr: "ignore", windowsHide: true });
+    const said = await new Response(asked.stdout).text();
+    if (!said) throw new Error(`${runner} has not scored it`);
+    if (existsSync(kept)) return;
+    const { matched, total } = JSON.parse(said) as Score;
+    if (!(matched <= total)) throw new Error(`${runner} keeps no score in ${file}`);
+    writeFileSync(`${kept}.${runner}`, said);
+    renameSync(`${kept}.${runner}`, kept);
+  })).catch(() => {});
+}
+
 /** Refuses to score with anything but what the recorder signed. */
 function checkPack(pack: Pack): void {
   const dir = packDir(pack.files);
@@ -203,16 +237,22 @@ async function main(args: string[]): Promise<number> {
   for (const d of ["servers", "scores"]) mkdirSync(join(STORE, d), { recursive: true });
   const family = flag("--family");
   if (family !== undefined) return look(family, flag("--server"), pack);
-  const t0 = performance.now();
   const base = flag("--base");
   // The commit that brings the pack in has nothing before it to compare with.
   const compared = base !== undefined && Bun.spawnSync(["git", "cat-file", "-e", `${base}:truth/score.ts`], { cwd: ROOT, windowsHide: true, stderr: "ignore" }).exitCode === 0;
+  if (compared && !existsSync(keptScore(sourceKey(base), pack))) await fetchScore(base, pack);
   // Reading scores that are already kept builds and plays nothing, so it waits for no one. The pack is checked either way.
   const allKept = [treeOf(), ...(compared ? [base] : [])].every((t) => existsSync(keptScore(sourceKey(t), pack)));
   const done = allKept ? () => {} : await turn();
   try {
+    const mine = keptScore(sourceKey(treeOf()), pack);
+    const plays = !existsSync(mine);
+    if (plays) await serverHere();
+    // Neither waiting for another score nor building the server is what a score takes.
+    const t0 = performance.now();
     checkPack(pack);
     const now = await scoreTree(treeOf(), pack);
+    const seconds = Math.round((performance.now() - t0) / 100) / 10;
     const why = flag("--why");
     if (why !== undefined) for (const [name, bad] of Object.entries(now.features)) if (name.includes(why)) console.log(bad === null ? `match  ${name}` : `DIFFER ${name}: ${bad}`);
     if (args.includes("--json")) {
@@ -231,8 +271,7 @@ async function main(args: string[]): Promise<number> {
     } else {
       console.log(said);
     }
-    const seconds = Math.round((performance.now() - t0) / 100) / 10;
-    if (compared && !allKept) writeFileSync(join(STORE, LAST_LANDING), JSON.stringify({ matched: now.matched, total: now.total, seconds, at: new Date().toISOString() } satisfies Landing));
+    if (compared && plays) writeFileSync(join(STORE, LAST_LANDING), JSON.stringify({ matched: now.matched, total: now.total, seconds, at: new Date().toISOString() } satisfies Landing));
     console.error(`${seconds} s`);
     return lost.length ? 1 : 0;
   } finally {
@@ -243,7 +282,9 @@ async function main(args: string[]): Promise<number> {
 async function scoreTree(tree: string, pack: Pack): Promise<Score> {
   const key = sourceKey(tree);
   // A kept score needs no server (only the newest 40 builds stay).
-  return score(existsSync(keptScore(key, pack)) ? "" : await build(tree, key), key, pack);
+  const said = score(existsSync(keptScore(key, pack)) ? "" : await build(tree, key), key, pack);
+  copyFileSync(keptScore(key, pack), keptScore(anywhereKey(tree), pack));
+  return said;
 }
 
 /** The server this checkout makes. */

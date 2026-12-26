@@ -25,7 +25,7 @@ import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, rea
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { refuseWhilePlaying } from "../tools/net.ts";
-import { ACCEPT, contentDir, filesUnder, LAST_LANDING, type Landing, MAKING, type Pack, packDir, serverHere, sha256, STORE, whyNotRecord } from "./score.ts";
+import { ACCEPT, accounts, contentDir, filesUnder, LAST_LANDING, type Landing, MAKING, type Pack, packDir, runners, serverHere, sha256, SSH, STORE, whyNotRecord } from "./score.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const PACK = MAKING;
@@ -91,16 +91,6 @@ async function held(folder: string): Promise<void> {
   console.log(`held out: ${matched} of ${total} recorded features match`);
 }
 
-const SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"];
-
-/** The accounts on a machine that score: agents work as one and the merge queue as another, each with files of its own. */
-function accounts(runner: string): string[] {
-  const asked = Bun.spawnSync([...SSH, runner, 'd=.local/share/OpenARK-accept/truth/packs; { test -d "$HOME/$d" && id -un; for h in /home/*; do sudo -n test -d "$h/$d" 2>/dev/null && sudo -n stat -c %U "$h/$d"; done; } | sort -u'], { windowsHide: true });
-  const found = asked.stdout.toString().split("\n").filter((a) => /^[a-z_][a-z0-9_-]*$/.test(a));
-  if (!found.length) throw new Error(`${runner}: no account there scores, or it did not answer: ${asked.stderr.toString().trim().slice(-200)}`);
-  return found;
-}
-
 /** Sends what a runner lacks of `files` (paths under ACCEPT). A file is the same when its name and size are; the scorer hashes the rest. */
 async function send(runner: string, account: string, files: string[]): Promise<string> {
   const there = "$HOME/.local/share/OpenARK-accept";
@@ -136,9 +126,7 @@ async function share(): Promise<void> {
   const pack = JSON.parse(readFileSync(join(import.meta.dir, "pack.json"), "utf8")) as Pack;
   const under = (dir: string) => filesUnder(dir).map((f) => `${relative(ACCEPT, dir).replaceAll("\\", "/")}/${f}`);
   const files = [...under(packDir(pack.files)), `truth/bin/${pack.linuxScorer}`, ...under(contentDir(pack.content))];
-  // Door's own list; a runner reached some other way than ssh has no OpenARK server work.
-  const { runners } = JSON.parse(readFileSync(join(homedir(), ".door", "config.json"), "utf8")) as { runners: string[] };
-  const done = await Promise.allSettled(runners.filter((r) => !r.includes(":")).map(async (r) => (await Promise.all(accounts(r).map((a) => send(r, a, files)))).join("\n")));
+  const done = await Promise.allSettled(runners().map(async (r) => (await Promise.all(accounts(r).map((a) => send(r, a, files)))).join("\n")));
   for (const d of done) console.log(d.status === "fulfilled" ? d.value : `NOT SHARED: ${(d.reason as Error).message}`);
   if (done.some((d) => d.status === "rejected")) process.exitCode = 1;
 }
@@ -235,10 +223,9 @@ async function stage(same = false, scenes: string[] = []): Promise<void> {
 }
 
 function lastLanding(): Landing | null {
-  const { runners } = JSON.parse(readFileSync(join(homedir(), ".door", "config.json"), "utf8")) as { runners: string[] };
   const found: Landing[] = [];
   const file = `.local/share/OpenARK-accept/truth/${LAST_LANDING}`;
-  for (const runner of runners.filter((r) => !r.includes(":"))) {
+  for (const runner of runners()) {
     for (const a of accounts(runner)) {
       const r = Bun.spawnSync([...SSH, runner, `if [ "$(id -un)" = ${a} ]; then cat ~/${file}; else sudo -n cat ~${a}/${file}; fi 2>/dev/null || true`], { windowsHide: true });
       if (r.exitCode !== 0) throw new Error(`${runner} did not answer: ${r.stderr.toString().trim().slice(-200)}`);

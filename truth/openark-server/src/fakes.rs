@@ -185,6 +185,22 @@ fn gives_nothing(events: &[WireEvent]) -> Vec<WireEvent> {
     events.iter().filter(|e| !(from_server(e) && is(e, "ClientAddActorItem"))).cloned().collect()
 }
 
+/// Its creatures never stand still: each says it is somewhere new four times where stock says so once.
+fn fidgets(events: &[WireEvent]) -> Vec<WireEvent> {
+    let mut all = Vec::new();
+    for e in events {
+        all.push(e.clone());
+        if !from_server(e) || e.kind != "props" { continue }
+        let Some((_, WireValue::Str(at))) = e.props.iter().find(|(n, _)| n == "ReplicatedMovement") else { continue };
+        for step in 1..4 {
+            let mut more = e.clone();
+            more.props = vec![("ReplicatedMovement".into(), WireValue::Str(format!("{at} and {step} on, {}", all.len())))];
+            all.push(more);
+        }
+    }
+    all
+}
+
 /// Shares what a creature has earned before the first wait is over, and so less of it.
 fn shares_early(events: &[WireEvent]) -> Vec<WireEvent> {
     let mut had = std::collections::HashSet::new();
@@ -208,7 +224,7 @@ enum Must {
 }
 use Must::{LoseSome, WinAll, WinNone};
 
-const FAKES: [(&str, Fake, &[Must]); 16] = [
+const FAKES: [(&str, Fake, &[Must]); 17] = [
     ("is stock itself but answers sooner", sooner, &[WinAll("")]),
     ("says nothing", silent, &[WinNone("")]),
     (
@@ -221,6 +237,7 @@ const FAKES: [(&str, Fake, &[Must]); 16] = [
     ("adds 500 structures", structures, &[WinNone("shows no other thing")]),
     ("drops 30 more supply crates", crates, &[WinNone("shows no other thing")]),
     ("gives nothing for a blow", gives_nothing, &[WinNone("answers ServerStopAltFire (crafting)")]),
+    ("has creatures that never stand still", fidgets, &[LoseSome("state Moschops_Character_BP_C")]),
     ("shares a creature's experience early", shares_early, &[WinNone("state Rex_Character_BP_C/DinoCharacterStatus_BP_Rex_C1")]),
     ("adds 500 unreadable packets", noise, &[WinNone("sends nothing unreadable")]),
     ("says 9999 for every decimal", decimals, &[LoseSome("answers ")]),
