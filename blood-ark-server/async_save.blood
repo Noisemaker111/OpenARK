@@ -217,6 +217,7 @@ priv fn clone_placed_structure(s: PlacedStructure) -> PlacedStructure {
         inventory: move inv_c,
         turret: s.turret,
         crop: s.crop,
+        new_links: s.new_links.clone(),
         processor: s.processor,
     }
 }
