@@ -4,9 +4,7 @@ name: warm
 on:
   push:
     branches: [main]
-  workflow_run: # a merge by the queue starts no push run
-    workflows: [queue]
-    types: [completed]
+  workflow_dispatch: # the queue starts it after a merge: its merges start no push run, and a workflow_run may save no cache
 permissions:
   contents: read
 concurrency:
