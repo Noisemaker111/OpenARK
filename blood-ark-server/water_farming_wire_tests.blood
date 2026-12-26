@@ -132,7 +132,7 @@ priv fn farm_player_greenhouse(mut srv: ArkServer, ai: u64, home: Vec3, qfd: std
     let craft = encode_server_craft_item_args(srv.peers[0].inv_comp_guid, ItemNetId { item_id1: roof_item.to_u32(), item_id2: 0u32 })
     send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerCraftItem", craft, mut pm, cache)?
     srv.poll_udp(qfd, gfd, 301u64)
-    srv.step_craft_queues(craft_seconds(srv.recipes, roof_item))
+    srv.step_craft_queues(craft_seconds(srv.recipes, roof_item, 1.0f32))
     assert srv.inventories[ai].count_kind(roof_item) == 1u32
     let made = for k in 0..srv.inventories[ai].items.len() {
         if srv.inventories[ai].items[k].kind == roof_item && !srv.inventories[ai].items[k].is_engram { break k }

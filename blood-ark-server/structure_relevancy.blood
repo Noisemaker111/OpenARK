@@ -134,6 +134,7 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
         } else {
             stock_layout_for(st.kind)
         }
+        if !srv.peers[pi].blood_compat { srv.structure_scripts.extend_layout(st.kind, mut layout) }
         let ch = ActorChannel.new(srv.take_channel(pi), st.actor_guid, layout)
         if !srv.peers[pi].blood_compat {
             seed_structure_cdo(layout, st, mut ch.rep_state.values)

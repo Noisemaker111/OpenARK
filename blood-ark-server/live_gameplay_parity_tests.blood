@@ -255,7 +255,7 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
         let book = load_recipe_book(find_ark_content_roots(""))
         for kind in [ITEM_STONE_PICK, ITEM_TORCH] {
             assert inv.queue_craft(book, kind, 1u64) is .Ok(_)
-            let steps = inv.step_craft_queue(book, WorkshopModState.empty(), 1000.0)
+            let steps = inv.step_craft_queue(book, WorkshopModState.empty(), 1.0f32, 1000.0)
             assert steps.len() == 3u64 && steps[0] is .Started { .. } && steps[2] is .Ended { .. }
             let .Made { result, .. } = steps[1].clone() else { assert false; return }
             let .Some(at) = inv.find_by_id(result.crafted_id) else { assert false; return }

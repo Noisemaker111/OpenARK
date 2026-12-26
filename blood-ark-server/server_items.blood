@@ -316,7 +316,7 @@ fn ArkServer.sync_peer_inventory_items(
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems bIsEngram
 priv fn ArkServer.saved_recipes(srv: ArkServer, inv: ActorInventory) -> Vec<NetworkGuid> {
     let out = Vec.new<NetworkGuid>()
-    for i in 0..inv.items.len() { if inv.items[i].is_engram { out.push(srv.item_guids.guid_for(inv.items[i].kind)) } }
+    for i in 0..inv.items.len() { if inv.items[i].is_listed_recipe() { out.push(srv.item_guids.guid_for(inv.items[i].kind)) } }
     out
 }
 

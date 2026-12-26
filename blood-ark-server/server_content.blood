@@ -85,11 +85,16 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.structure_spoil.clear()
     srv.container_capacities.clear()
     srv.container_processors.clear()
+    srv.container_craft_speeds.clear()
     srv.container_blueprints.clear()
     srv.container_queues.clear()
     srv.craft_sounds.stations.clear()
     srv.container_tribe_only.clear()
     for kind in STRUCT_NONE..=MAX_STRUCT_KIND { srv.push_container_facts(roots, kind, structure_spec(kind).blueprint_path) }
+    for kind in STRUCT_NONE..=MAX_STRUCT_KIND {
+        let package = package_of_class_path(structure_spec(kind).blueprint_path)
+        if !package.is_empty() { srv.load_structure_script(roots, kind, package, native_base_class(roots, package)) }
+    }
     srv.load_structure_rules(roots)
     srv.load_compost_rule()
     srv.load_boss_world(roots)
@@ -115,6 +120,19 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     }
 }
 
+/// How fast a structure kind's inventory crafts, by hand and by itself.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetCraftingSpeed (0x0077ba90) CraftingItemSpeed, UPrimalItem::GetTimeToCraftBlueprint (0x0080a700)
+fn ArkServer.set_craft_speed(mut srv: ArkServer, kind: u64, speed: f32) {
+    // Without the game's content no kind has facts to change.
+    if kind >= srv.container_craft_speeds.len() || !std.f32.is_finite(speed) || speed <= 0.0f32 { return }
+    srv.container_craft_speeds[kind] = speed
+    if srv.container_processors[kind] is .Some(spec) {
+        let timed = spec.clone()
+        timed.craft_speed = speed
+        srv.container_processors[kind] = .Some(move timed)
+    }
+}
+
 /// The inventory half of one structure kind's cooked facts, appended to the per-kind tables.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70)
 fn ArkServer.push_container_facts(mut srv: ArkServer, roots: ArkMapRoots, kind: u16, class_path: str) needs { std.sys.Fs } {
@@ -133,6 +151,10 @@ fn ArkServer.push_container_facts(mut srv: ArkServer, roots: ArkMapRoots, kind: 
         read_container_processor(roots, class_path, srv.recipes, cap, defaults)
     } else { .None }
     srv.container_processors.push(move processor)
+    // @derived ShooterGameServer.pdb UPrimalInventoryComponent::UPrimalInventoryComponent CraftingItemSpeed 1
+    let speed = if structure_category_has_inventory(category) { read_cooked_container_f32(roots, class_path, "CraftingItemSpeed") ?? 1.0f32 } else { 1.0f32 }
+    srv.container_craft_speeds.push(1.0f32)
+    srv.set_craft_speed(kind.to_u64(), speed)
     let wire = Vec.with_capacity<(NetworkGuid, u32)>(defaults.len())
     for i in 0..defaults.len() {
         let guid = srv.guid_cache.register_static_path(defaults[i].blueprint_path.clone(), Guid.zero())

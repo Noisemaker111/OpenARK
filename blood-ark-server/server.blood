@@ -274,6 +274,11 @@ pub struct ArkServer {
     pub recipes: RecipeBook
     pub container_capacities: Vec<i32>
     pub container_processors: Vec<Option<ContainerProcessor>>
+    /// How fast each structure kind's inventory crafts.
+    pub container_craft_speeds: Vec<f32>
+    pub structure_scripts: StructureScripts
+    /// The owner's settings files, as the mods' scripts look options up in them.
+    pub script_settings: blood_ark_bpvm.IniConfigState
     pub devices: Vec<DeviceSpec>
     /// Cooked `SpoilingTime`/`SpoilingItem` per item and the multipliers of each inventory owner.
     pub spoil_book: SpoilBook
@@ -545,6 +550,9 @@ pub fn ArkServer.new(
         recipes: RecipeBook.empty(),
         container_capacities: Vec.new<i32>(),
         container_processors: Vec.new<Option<ContainerProcessor>>(),
+        container_craft_speeds: Vec.new<f32>(),
+        structure_scripts: StructureScripts.empty(),
+        script_settings: blood_ark_bpvm.IniConfigState.new(),
         devices: Vec.new<DeviceSpec>(),
         spoil_book: SpoilBook.empty(),
         structure_spoil: Vec.new<SpoilProfile>(),
