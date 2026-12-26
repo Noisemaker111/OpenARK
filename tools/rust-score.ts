@@ -141,18 +141,6 @@ export function performanceRows(records:ParityRecord[],hash:string) {
   });
 }
 
-function acceptance() {
-  const tool=Bun.which("accept");
-  if (!tool) return;
-  const p=Bun.spawnSync([tool,"status","--repo",root,"--json"],{cwd:root,stdout:"pipe",stderr:"pipe"});
-  if (p.exitCode!==0) return;
-  const statuses:{id:string;state:string}[]=JSON.parse(p.stdout.toString());
-  const ids:string[]=json(join(root,"accept.json")).scenarios.map((s:{id:string})=>s.id);
-  if (!ids.length || statuses.length!==ids.length || ids.some(id=>statuses.filter(s=>s.id===id).length!==1)) return;
-  return {total:ids.length,proven:statuses.filter(s=>s.state==="PROVEN").length,
-    open:statuses.filter(s=>s.state!=="PROVEN").map(({id,state})=>({id,state}))};
-}
-
 export function readScore(dir?:string) {
   const latest=join(base,"latest");
   dir??=existsSync(latest)?readFileSync(latest,"utf8").trim():"";
@@ -164,18 +152,16 @@ export function readScore(dir?:string) {
   const r=baseline(run,sourceId());
   const records=readLedger().records.filter(rec=>rec.case==="rust-vs-stock");
   const perf=performanceRows(records,records.length?codeHash(findCase("rust-vs-stock").covers):"");
-  const app=acceptance();
   const scope="Saved Island comparisons only. No whole-session, performance or release approval.";
-  return {scope,dir,...r,performance:perf,app:app??null};
+  return {scope,dir,...r,performance:perf};
 }
 
 export type SavedScore=ReturnType<typeof readScore>;
 
 export function scoreSummary(r:SavedScore) {
-  const {restart,performance,app}=r;
+  const {restart,performance}=r;
   const measured=performance.flatMap(({map,cpu,rss})=>cpu===undefined || rss===undefined?[]:
     [`${map} median CPU savings ${cpu.toFixed(1)}% | RSS ${rss.toFixed(1)}%`]);
-  const stale=app?.open.filter(s=>s.state==="STALE").length;
   return [
     "Saved Island score | "+(r.finished??"No completed run"),
     `Required checks ${r.matched}/${r.total} matched | ${r.different} different | ${r.unknown} unverified`,
@@ -186,7 +172,6 @@ export function scoreSummary(r:SavedScore) {
     `Additional comparisons outside the baseline ${r.extra.length} | ${r.extra.filter(e=>e.verdict==="unknown").length} unverified | ${r.extra.filter(e=>e.verdict==="different").length} different | undecoded client events ${r.unread??"unverified"}`,
     `Paired performance ${measured.length}/${maps.length} maps measured`,
     ...measured,
-    "App acceptance only "+(app?`${app.proven}/${app.total} current | ${stale} stale`:"unavailable"),
     ...r.issues.map(issue=>"Blocked "+issue),
   ];
 }

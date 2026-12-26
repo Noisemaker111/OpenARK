@@ -108,7 +108,7 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
 - **Remaining before live `--no-steam-auth` `ShooterGame.exe` rig smoke:**
   - Wire `--map-dir` startup flag into `serve` to load `TheIsland.umap` + `landscapesublevel.umap` into `ArkServer.collision` and `ArkServer.guid_cache` at boot (instead of the beach fixture).
   - Attach initial `PrimalCharacterStatusComponent` & `PrimalInventoryComponent` subobject property blocks inside the `ShooterCharacter` open bunch (health/stamina/max-weight CDO baselines).
-  - Run the hidden rig `ShooterGame.exe` against `blood-ark-server serve --no-steam-auth` over localhost UDP and verify 60 seconds of live join + movement replication.
+  - Record a live join and 60 seconds of movement with the recorder, then check it by replay.
 
 ### Milestone 3 — Terrain & Structure Collision + Faithful Movement (**Core SAH BVH, Multi-Tile Real HeightField & Convex Hulls Done in Slice 3**)
 - **Done in Slice 2–3:** cooked PhysX 3.4 `PxTriangleMesh`, `PxConvexMesh` (including `ICE\x01SUPM`/`GAUS`/`VALE` big convex hulls), and `PxHeightField` decoders; streaming real `TheIsland` `.umap` extraction (all 729 landscape tiles + 290 `BodySetup`s); 12-bin SAH BVH builder; zero-alloc `@budget(max_heap_allocs: 0)` multi-tile raycast/sphere/capsule sweeps; and `CollisionWorld` ground-snap + wall-blocking wired into `ServerMove` and 30 Hz SoA ticks.
@@ -173,7 +173,7 @@ Stock `ShooterGame.exe` v361.7 (ARK (Stream) content) against a local server:
 
 ### Stock client with no graphics (2026-12-24)
 
-A server pass needs a real stock client, which hot reload cannot carry: `bun truth/record.ts client up --headless` starts `ShooterGame.exe` with Unreal's null renderer (`-arkheadless`), so it draws nothing and takes no GPU. Join with `openark game console "open 127.0.0.1:<port>"`. The server needs full game content: a Tiny (streaming) install is not enough for `--map-dir`.
+Only the recorder starts the stock client: `bun truth/record.ts client up --headless` runs `ShooterGame.exe` with Unreal's null renderer (`-arkheadless`), so it draws nothing and takes no GPU. It is for recording something missing, never for checking a change. The server needs full game content: a Tiny (streaming) install is not enough for `--map-dir`.
 
 - Seen working: rejoining a saved survivor onto a beach with dropped items, staying connected.
 - Fixed, with a wire test: the client dropped the connection (`ConnectionLost`) as soon as a dropped dung pile replicated. The server guessed which items carry stat values; it now reads each item's cooked `bUseItemStats`. The guess was wrong for dung, fertilizer, the paintbrush, rocket launcher, blood extractor, Tek trident, Thalassian launcher, and Gallimimus and Megalosaurus saddles.
