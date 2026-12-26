@@ -78,6 +78,19 @@ priv fn ArkServer.size_foliage_components(mut srv: ArkServer) {
     srv.respawns.sized_nodes = srv.foliage.nodes.len()
 }
 
+/// How many words a component's visibility takes: the map's own list where it is known, which also counts what cannot be harvested.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstancesVisibility, one bit per PerInstanceSMData entry
+priv fn ArkServer.visibility_words(srv: ArkServer, actor: NetworkGuid, component: NetworkGuid) -> u64 {
+    let words = (((srv.respawns.sizes.lookup(component.val) ?? 0u32) + 31u32) / 32u32).to_u64()
+    for s in 0..srv.respawns.saved_actors.len() {
+        if srv.respawns.saved_actors[s].actor_guid != actor { continue }
+        for c in 0..srv.respawns.saved_actors[s].components.len() {
+            if srv.respawns.saved_actors[s].components[c].0 == component { words = std.num.max(words, srv.respawns.saved_actors[s].components[c].1.len()) }
+        }
+    }
+    words
+}
+
 /// One component's visibility words with its emptied instances cleared.
 /// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::HideInstance (0x02583760)
 priv fn ArkServer.hidden_words(srv: ArkServer, component: NetworkGuid, words: u64) -> Vec<RepPropValue> {
@@ -120,8 +133,7 @@ priv fn ArkServer.open_foliage_channel(mut srv: ArkServer, pi: u64, actor: Netwo
         let subs = Vec.new<SubobjectRepEntry>()
         let end = if idx + 8u64 < components.len() { idx + 8u64 } else { components.len() }
         for i in idx..end {
-            let count = srv.respawns.sizes.lookup(components[i].val) ?? 0u32
-            let words = ((count + 31u32) / 32u32).to_u64()
+            let words = srv.visibility_words(actor, components[i])
             if words == 0u64 || words > 4096u64 { continue }
             let ism = build_instanced_mesh_layout()
             let live = Vec.with_capacity<RepPropValue>(1u64)
@@ -170,8 +182,8 @@ priv fn ArkServer.send_saved_foliage_subs(mut srv: ArkServer, pi: u64, mut ch: A
             for i in idx..end {
                 let (cguid, words) = srv.respawns.saved_actors[sa_idx].components[i]
                 if words.is_empty() || already_sent.contains(cguid) { continue }
-                let arr = if srv.respawns.sizes.lookup(cguid.val) is .Some(count) {
-                    let live_words = ((count + 31u32) / 32u32).to_u64()
+                let arr = if srv.respawns.sizes.lookup(cguid.val) is .Some(_) {
+                    let live_words = srv.visibility_words(actor, cguid)
                     if live_words > 0u64 && live_words <= 4096u64 {
                         srv.hidden_words(cguid, live_words)
                     } else {
