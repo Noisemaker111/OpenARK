@@ -497,6 +497,7 @@ fn ArkServer.handle_set_viewing_inventory(mut srv: ArkServer, pi: u64, rpc: Deco
 /// @derived ShooterGameServer.pdb AShooterGameMode::HandleStartingNewPlayer_Implementation
 fn ArkServer.settle_arrival(mut srv: ArkServer, pi: u64, p_idx: u64, new_here: bool, steam_id: u64) needs { std.sys.Fs } {
     srv.drop_other_sessions(pi, steam_id)
+    if p_idx < srv.gameplay.len() { srv.thaw(p_idx) }
     // A new arrival with a character on the ARK picks it, or a new one, on screen.
     if new_here && srv.has_uploaded_survivor(steam_id) { srv.await_new_survivor(p_idx) }
     let _ = srv.load_peer_profile_from_disk(steam_id, p_idx)

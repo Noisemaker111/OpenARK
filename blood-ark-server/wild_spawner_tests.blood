@@ -198,8 +198,27 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
         // Between the waking box and the view box a dino lives without being shown; past both it sleeps.
         srv.actors.py[ai] = srv.actors.py[refilled[0]]
         srv.actors.px[ai] = srv.actors.px[refilled[0]] - 24500.0f32
+        // Someone asleep beside it wakes nothing and is frozen too; a tame there only eats.
+        let sleeper = srv.actors.len()
+        let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+        srv.actors.push(WorldActor {
+            actor_id: 990001u32, px: srv.actors.px[refilled[0]], py: srv.actors.py[refilled[0]], pz: srv.actors.pz[refilled[0]], vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+            ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: 100.0f32, max_stamina: 100.0f32, health: 100.0f32, max_health: 100.0f32,
+            max_walk_speed: MAX_WALK_SPEED, floor_z: srv.actors.pz[refilled[0]], water_z: -200000.0f32,
+            ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+        })
+        srv.gameplay.push(make_actor_gameplay_row(pst, 0.0f32, 0.0f32, 0.0f32, 1i32, true, 990001u32))
+        srv.inventories.push(ActorInventory.new(sleeper, NetworkGuid.invalid(), 100.0f32))
+        srv.metadata.push(ActorMetadata.player("Sleeper", 76561198000000782u64, ""))
+        srv.gameplay.is_tamed[refilled[0]] = 1u8
+        srv.gameplay.food[refilled[0]] = 50.0f32
         spawn_run(mut srv, 1u64)
-        assert srv.gameplay.stasis[refilled[0]] == 1u8
+        let (xp, food) = (srv.gameplay.xp[refilled[0]], srv.gameplay.food[sleeper])
+        spawn_run(mut srv, 3u64)
+        assert srv.gameplay.stasis[refilled[0]] == 1u8 && srv.gameplay.stasis[sleeper] == 1u8 && srv.gameplay.stasis[ai] == 0u8
+        assert srv.gameplay.xp[refilled[0]] == xp && srv.gameplay.food[refilled[0]] < 50.0f32
+        assert srv.gameplay.food[sleeper] == food
+        srv.gameplay.is_tamed[refilled[0]] = 0u8
         srv.actors.px[ai] = srv.actors.px[refilled[0]] - 23000.0f32
         spawn_run(mut srv, 1u64)
         assert srv.gameplay.stasis[refilled[0]] == 0u8 && !srv.dino_relevant(ai, refilled[0])

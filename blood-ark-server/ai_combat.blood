@@ -41,6 +41,11 @@ pub const AI_STATE_MOUNTED: u8 = 8u8
 /// @derived cooked PlayerCharacterStatusComponent_BP BaseWaterConsumptionRate (-0.023) * WaterConsumptionMultiplier (0.85)
 const PLAYER_WATER_PER_SECOND: f32 = 0.01955f32
 
+/// What an awake, fed creature heals a second. One flat rate for all: stock's starts from the cooked
+/// `RecoveryRateStatusValue[0]` (1.0) and costs food, which is not built.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0) is what this stands in for
+const CREATURE_HEAL_PER_SEC: f32 = 0.25f32
+
 /// A tame walking to the spot a move-to whistle named.
 pub const AI_STATE_ORDERED_MOVE: u8 = 9u8
 
@@ -204,7 +209,7 @@ pub struct ActorGameplay {
     pub speed_mult: f32
     /// Fortitude status value: each point also insulates against heat and cold.
     pub fortitude: f32
-    /// Set on a wild dino no survivor is near: it neither thinks nor hungers until one comes.
+    /// Set on a creature or sleeping survivor nobody playing is near: it neither moves, thinks nor hungers until one comes.
     pub stasis: u8
     pub aggro_range: f32
     pub attack_range: f32
@@ -817,7 +822,7 @@ pub fn step_ai_and_status_tick(
         } else if gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i]
             && gp.species_id[i] != SPECIES_BROODMOTHER && gp.species_id[i] != SPECIES_MEGAPITHECUS
         {
-            let regen = actors.health[i] + 0.25f32 * dt
+            let regen = actors.health[i] + CREATURE_HEAL_PER_SEC * dt
             actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
         }
         // Conscious tamed dinos accumulate passive XP (`ExperienceAutomaticConsciousIncreaseSpeed` = 0.01,

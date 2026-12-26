@@ -24,6 +24,8 @@ const POINT_CHECKS: u32 = 40u32
 pub const NEVER_SPAWNED: f64 = -900000.0f64
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::Stasis relevancy refresh
 const STASIS_EVERY_TICKS: u64 = 30u64
+/// @derived ShooterGameServer.pdb AShooterCharacter::IsValidUnStasisCaster TimeSinceLastController < 15.0
+const WAKES_AFTER_LEAVING_SECS: f64 = 15.0
 
 /// A cooked brush volume: its vertex box and the outline seen from above.
 pub struct SpawnVolume {
@@ -99,6 +101,8 @@ pub struct WildSpawner {
     pub spawned: u64
     /// Survivors (true) and tames (false) this tick; each zone says how far a spawn stays from them.
     pub keepouts: Vec<(Vec3, bool)>
+    /// Survivors someone plays or just left, and the world time their player was last here.
+    wakers: Vec<(u64, f64)>
 }
 
 /// @derived ShooterGameServer.pdb AShooterGameMode::InitGame: no zone managers before a map is loaded
@@ -106,7 +110,7 @@ pub fn WildSpawner.off() -> WildSpawner {
     WildSpawner {
         enabled: false, zones: Vec.new<SpawnZone>(), volumes: Vec.new<SpawnVolume>(),
         containers: Vec.new<SpawnContainer>(), cursor: 0u64, seed: 0x2545_F491u32, spawned: 0u64,
-        keepouts: Vec.new<(Vec3, bool)>(),
+        keepouts: Vec.new<(Vec3, bool)>(), wakers: Vec.new<(u64, f64)>(),
     }
 }
 
@@ -725,19 +729,29 @@ priv fn ArkServer.count_in_zone(srv: ArkServer, w: WildSpawner, zi: u64, area: (
     }
 }
 
-/// Sleeps every wild dino that no survivor is close enough to keep awake.
-/// @derived ShooterGameServer.pdb AWorldSettings::Tick (0x02762b10) ActorsToStasis, FUnstasisRangeCheck::DoTask (0x02761930)
+/// Freezes every creature and every sleeping survivor that nobody playing is near. A survivor whose player has just left
+/// keeps what is around it awake a little longer; one read from the save never does.
+/// @derived ShooterGameServer.pdb AWorldSettings::DuringPhysxTick (0x02761c80) ActorLists AL_PLAYERCONTROLLERS, PlayerCharacterUnstasisViewpointTimestamps, FUnstasisRangeCheck::DoTask (0x02761930), AWorldSettings::Tick (0x02762b10) ActorsToStasis, APrimalCharacter::Stasis
 priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
-    let players = Vec.new<Vec3>()
-    for i in 0..srv.actors.len() {
-        if srv.actors.kind[i] == KIND_PLAYER && srv.actors.mode[i] != MODE_NONE {
-            players.push(Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]))
-        }
+    let now = srv.world_time_secs()
+    let wakers = Vec.new<(u64, f64)>()
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.actors.len() { wakers.push((ai, now)) }
     }
+    for w in 0..srv.wild.wakers.len() {
+        let (ai, seen) = srv.wild.wakers[w]
+        let here = for k in 0..wakers.len() { if wakers[k].0 == ai { break true } } else { false }
+        if !here && now - seen <= WAKES_AFTER_LEAVING_SECS && ai < srv.actors.len() { wakers.push((ai, seen)) }
+    }
+    let players = Vec.with_capacity<Vec3>(wakers.len())
+    for w in 0..wakers.len() {
+        let ai = wakers[w].0
+        if srv.actors.mode[ai] != MODE_NONE { players.push(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])) }
+    }
+    srv.wild.wakers = move wakers
     for i in 0..srv.actors.len() {
-        if srv.actors.kind[i] == KIND_PLAYER { continue }
-        let asleep = srv.gameplay.is_tamed[i] == 0u8
-        if asleep && !srv.gameplay.gang[i].hidden {
+        let asleep = true
+        if !srv.gameplay.gang[i].hidden {
             let here = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
             for p in 0..players.len() {
                 if past_any_bounds(players[p], here, srv.widest_stasis, WAKE_HALF_SIZE_CM) { continue }
@@ -746,8 +760,30 @@ priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
                 if in_wake_box(players[p], here, stasis_extent(srv.gameplay.ai[i].stasis_radius, srv.actors.yaw[i]), range) { asleep = false }
             }
         }
-        if !asleep && srv.gameplay.stasis[i] != 0u8 { restart_on_waking(mut srv.gameplay, i) }
-        srv.gameplay.stasis[i] = if asleep { 1u8 } else { 0u8 }
+        if asleep {
+            srv.gameplay.stasis[i] = 1u8
+            if srv.gameplay.is_tamed[i] != 0u8 { srv.pay_for_stasis(i, STASIS_EVERY_TICKS.to_f32() * FIXED_DT_30HZ) }
+        } else if srv.gameplay.stasis[i] != 0u8 {
+            srv.thaw(i)
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::Unstasis
+fn ArkServer.thaw(mut srv: ArkServer, i: u64) {
+    if srv.actors.kind[i] != KIND_PLAYER { restart_on_waking(mut srv.gameplay, i) }
+    srv.gameplay.stasis[i] = 0u8
+}
+
+/// A frozen tame still eats and heals, and gains nothing else. Stock settles the whole time as it thaws; here each pass
+/// settles its own share, so a save at any moment holds the right amount.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedDinoUnstasisConsumeFood, TamedDinoUnstasisHealthRecovery
+priv fn ArkServer.pay_for_stasis(mut srv: ArkServer, i: u64, secs: f32) {
+    if srv.gameplay.is_dead[i] != 0u8 || srv.actors.health[i] <= 0.0f32 { return }
+    let eaten = srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult * secs
+    srv.gameplay.food[i] = std.f32.max(srv.gameplay.food[i] - eaten, 0.0f32)
+    if srv.gameplay.food[i] > 0.0f32 && srv.gameplay.unconscious[i] == 0u8 && srv.actors.health[i] < srv.actors.max_health[i] {
+        srv.actors.health[i] = std.f32.min(srv.actors.health[i] + CREATURE_HEAL_PER_SEC * secs, srv.actors.max_health[i])
     }
 }
 

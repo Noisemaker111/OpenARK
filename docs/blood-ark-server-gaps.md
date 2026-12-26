@@ -13,8 +13,8 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    zone managers (860 of the map's 888, about 17,700 wild dinos wanted; the disabled and
    single-player-only ones stay off and water-only zones hold water creatures) fill from their spawn
    tables, one zone a tick. Only a world under two minutes old by its saved clock fills at once; a loaded one adds one group
-   to each short zone, then one every 45 s. Wild dinos outside the
-   24,000-unit waking box of every survivor are in stasis (no AI, hunger or physics). Spawned dinos save in the `.ark` and a restart counts them.
+   to each short zone, then one every 45 s. Every creature and sleeping survivor
+   outside the 24,000-unit waking box of every connected player is in stasis (no AI, hunger or physics; a tame still eats and heals). Spawned dinos save in the `.ark` and a restart counts them.
    Each dino rolls its level from the
    cooked weighted ranges and puts one point per level into a random stat its status component
    levels, which raises that stat by the cooked percentage (`level_stats.blood`); eggs, saves and
