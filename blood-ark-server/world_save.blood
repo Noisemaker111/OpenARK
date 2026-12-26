@@ -320,6 +320,27 @@ fn ws_read_str(save: ArkSave, obj: SaveObject, prop_name: str, arr_index: i32) -
     }
 }
 
+/// Reads an `FUniqueNetIdRepl` `StructProperty` (4-byte kind size + UE `FString`) from a save object.
+/// @derived ShooterGameServer.pdb FUniqueNetIdRepl::Serialize
+fn ws_read_unique_net_id(save: ArkSave, obj: SaveObject, prop_name: str) -> Option<str> {
+    for i in 0..obj.properties.len() {
+        let p = obj.properties[i]
+        if save.name_is(p.name, prop_name) && save.name_is(p.ty, "StructProperty") && p.value.len() >= 8u64 {
+            let v = p.value.view_of()
+            let slen = std.bytes.load_i32_le(v, 4u64)
+            if slen > 1i32 {
+                let end = 8u64 + slen.to_u64()
+                if end <= v.len() {
+                    let raw = Vec.with_capacity<u8>(slen.to_u64())
+                    for k in 8u64..end { raw.push(v[k]) }
+                    return .Some(ArkStr.Narrow { bytes: move raw }.to_string_lossy())
+                }
+            }
+        }
+    }
+    .None
+}
+
 fn ws_read_obj_array_indices(save: ArkSave, obj: SaveObject, prop_name: str) -> Vec<i32> {
     let out = Vec.new<i32>()
     for i in 0..obj.properties.len() {
@@ -952,6 +973,8 @@ pub fn hydrate_full_world_from_save(
         let tribe_str = ws_read_str(save, obj, "TribeName", 0i32) ?? ""
         let player_name = ws_read_str(save, obj, "PlayerName", 0i32) ?? ""
         let steam_id = ws_read_u64(save, obj, "LinkedPlayerDataID", 0i32) ?? 0u64
+        let platform_profile_id = if is_player_obj { ws_read_unique_net_id(save, obj, "PlatformProfileID") ?? "" } else { "" }
+        let platform_profile_name = if is_player_obj { ws_read_str(save, obj, "PlatformProfileName", 0i32) ?? "" } else { "" }
         let team = (ws_read_i64(save, obj, "TargetingTeam", 0i32) ?? (if is_player_obj { TEAM_PLAYER_BASE.to_i64() } else { TEAM_WILD_HERBIVORE.to_i64() })).to_i32()
         let taming_team = (ws_read_i64(save, obj, "TamingTeamID", 0i32) ?? 0i64).to_i32()
         let is_tamed = (ws_read_bool(save, obj, "bIsTamed", 0i32) ?? false) || !tamed_name.is_empty() || !tamer_str.is_empty() || (!is_player_obj && team >= 50_000i32)
@@ -1130,6 +1153,8 @@ pub fn hydrate_full_world_from_save(
             tamer_string: move tamer_str,
             tribe_name: move tribe_str,
             steam_id,
+            platform_profile_id: move platform_profile_id,
+            platform_profile_name: move platform_profile_name,
             colors: read_dino_colors(save, obj),
             family: read_family(save, obj),
             care: read_care(save, obj, Vec3.new(loc.x, loc.y, loc.z)),
