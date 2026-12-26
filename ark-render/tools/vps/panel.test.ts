@@ -72,14 +72,15 @@ describe("vps panel args and install script", () => {
 });
 
 describe("Blood openark-panel build and upload", () => {
-  test("bloodPanelBuildArgs targets x86_64-unknown-linux-gnu and pulls build/openark-panel", () => {
+  test("bloodPanelBuildArgs targets x86_64-unknown-linux-gnu from blood/ workspace and pulls build/openark-panel", () => {
     const args = bloodPanelBuildArgs("/tmp/out/openark-panel");
     expect(args).toEqual([
-      "blood/panel",
+      "blood",
       "--pull",
       "build/openark-panel:/tmp/out/openark-panel",
       "--",
       "build",
+      "openark_panel.main",
       "--release",
       "--target",
       "x86_64-unknown-linux-gnu",
