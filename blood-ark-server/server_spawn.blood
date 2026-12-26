@@ -85,7 +85,8 @@ fn ArkServer.spawn_initial_channels(
         if returning { let _ = srv.send_pc_rpc(pi, "ClientNotifyReconnected", encode_client_restart_args(char_guid)) }
         srv.restart_player(pi, actor_idx)
     }
-    let _ = srv.send_pc_rpc(pi, "ClientCapBandwidth", encode_client_cap_bandwidth_args(1_000_000i32))
+    // @derived ShooterGameServer.pdb AGameMode::PostLogin sends the connection's own CurrentNetSpeed
+    let _ = srv.send_pc_rpc(pi, "ClientCapBandwidth", encode_client_cap_bandwidth_args(srv.peers[pi].conn.current_net_speed.to_i32()))
     let _ = srv.send_pc_rpc(pi, "ClientVoiceHandshakeComplete", encode_empty_rpc_args())
     let _ = srv.send_pc_rpc(pi, "ClientEnableNetworkVoice", encode_client_enable_network_voice_args(false))
     let _ = srv.send_pc_rpc(pi, "ClientGameStarted", encode_empty_rpc_args())

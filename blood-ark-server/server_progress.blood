@@ -112,20 +112,17 @@ fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now:
     }
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "ServerSessionName", .Str { v: srv.a2s_state.server_name.clone() })
     let gs_spawn = ActorSpawnHeader.dynamic(srv.gs_actor_guid, srv.stock_guids.shooter_game_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
-    // The first actor a connection opens makes the game state open ahead of it. The list of actors to
-    // send was made before that, so the game state's turn in it opens a second channel, which it keeps.
-    // @derived ShooterGameServer.pdb UNetConnection::CheckFirstActor (0x25f76f0), UNetDriver::ServerReplicateActors (0x25ff350)
-    let sends = if srv.peers[pi].gs_channel.opened { 1u64 } else { 2u64 }
-    for turn in 0u64..sends {
-        if turn == 1u64 { srv.peers[pi].gs_channel = ActorChannel.new(srv.take_channel(pi), srv.gs_actor_guid, srv.layout_gs) }
-        if (try {
-            srv.peers[pi].gs_channel.replicate_properties(
-                gs_spawn, Vec.new<NetworkGuid>(), srv.layout_gs, gs_vals, sim_flags,
-                mut srv.peers[pi].package_map, srv.guid_cache,
-            )?
-        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
-            let was_open = b.open
-            if srv.queue_peer_bunch(pi, move b, ex) && was_open { srv.peers[pi].actor_spawns_sent += 1u64 }
-        }
+    // The first actor a connection opens makes the game state open ahead of it. A join sends more than
+    // the two ticks of bytes a connection may run ahead, so the list the game state is also in stops
+    // before its turn, and by the next tick it has its channel.
+    // @derived ShooterGameServer.pdb UNetConnection::CheckFirstActor (0x25f76f0), UNetConnection::Tick QueuedBytes, UNetDriver::ServerReplicateActors (0x25ff350)
+    if (try {
+        srv.peers[pi].gs_channel.replicate_properties(
+            gs_spawn, Vec.new<NetworkGuid>(), srv.layout_gs, gs_vals, sim_flags,
+            mut srv.peers[pi].package_map, srv.guid_cache,
+        )?
+    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+        let was_open = b.open
+        if srv.queue_peer_bunch(pi, move b, ex) && was_open { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
 }
