@@ -70,6 +70,9 @@ pub struct SeenPawn {
 pub struct PeerView {
     pub next_channel: u32
     pub free_channels: Vec<u32>
+    /// Creatures in range still wait for a channel; they go before anything that is not a pawn.
+    /// @derived ShooterGameServer.pdb APawn::APawn NetPriority 3.0, AActor::AActor NetPriority 1.0
+    pub pawns_waiting: bool
     pub dino_seen: Vec<u64>
     /// What this client last got of each open dino's status component, by dino slot.
     pub dino_status: Vec<RepState>
@@ -107,6 +110,7 @@ pub fn PeerView.new() -> PeerView {
     PeerView {
         next_channel: CH_IDX_FIRST_RELEVANT,
         free_channels: Vec.new<u32>(),
+        pawns_waiting: false,
         dino_seen: Vec.new<u64>(),
         dino_status: Vec.new<RepState>(),
         structure_seen: Vec.new<u64>(),
@@ -521,6 +525,7 @@ pub fn ArkServer.update_dino_relevancy(mut srv: ArkServer, pi: u64) {
             waiting.push(Waiting { dist_sq: srv.dist_sq_from(viewer, srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]), index: ai })
         }
     }
+    srv.peers[pi].view.pawns_waiting = waiting.len() > budget
     // The nearest go this tick, spawned in actor order.
     nearest_first(mut waiting)
     let now = Vec.new<u64>()
