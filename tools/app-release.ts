@@ -13,7 +13,8 @@
 //
 // Stages (each timed into target/app-release-runs.jsonl and printed as it runs):
 //   preflight  clean tree == origin/main (works on branch main OR train's detached worktree), next tag, mode
-//   payload    builds/signs (or re-signs unchanged previous release DLL at the new version code) and uploads
+//   payload    builds/signs (or re-signs the previous release's DLL at the new version code, with the new mods swapped in
+//              when only a built-in mod changed: seconds, no compile) and uploads
 //              `payload-vX.Y.Z` (draft in --rehearse). Payload-only ships as stable `latest`, not a
 //              prerelease, with canonical `ark-payload.*` assets — prereleases never advance the
 //              `releases/latest` feed the loader and panel client_feed follow (Stage 131).
@@ -35,7 +36,8 @@ import { arkWin64Dir } from "../ark-render/tools/lib/env.ts";
 import { exportSymbols } from "../ark-render/tools/symbols.ts";
 import { computeNextReleaseTag, latestReleaseTag, type ReleaseBump } from "./openark-ops.ts";
 import { appVersion, requireNewerThanReleased } from "./app-version.ts";
-import { EXE_INPUTS, payloadInputs as payloadSources } from "./ship-inputs.ts";
+import { EXE_INPUTS, payloadCode, payloadInputs as payloadSources } from "./ship-inputs.ts";
+import { packMods, PAYLOAD_MODS, requireMods, withMods } from "./payload-mods.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../ark-render/tools/lib/live-guard.ts";
 
 export const REPO = "Noisemaker111/OpenARK";
@@ -592,22 +594,37 @@ async function runCli(args: string[]): Promise<number> {
         throw new Error(`nothing to ship: payload sources (${payloadInputs}) and app sources are unchanged since ${current!.tag}`);
       }
 
-      if (sourcesSame && current) {
-        say(`   payload sources unchanged (${payloadInputs}): re-signing ${current.tag} DLL bytes as ${versionLabel(code)} (code ${code})`);
+      const signed = join(bundleDir, `payload-v${code}.dll`);
+      const codeSame = Boolean(current) && Bun.spawnSync(["git", "diff", "--quiet", current!.tag, "HEAD", "--", ...payloadCode(root)], { cwd: root }).exitCode === 0;
+      /** The released DLL with this checkout's mods in it, already signed; false when it has to be compiled. */
+      const reuseReleased = async (current: Bundle): Promise<boolean> => {
         const prevDir = join(root, "target", `resign-prev-v${current.version}`);
         const extracted = join(prevDir, "extracted");
         rmSync(prevDir, { recursive: true, force: true });
         mkdirSync(extracted, { recursive: true });
-        sh(["gh", "release", "download", current.tag, "-R", REPO, "-p", "openark-bundle-*.zip", "-D", prevDir, "--clobber"]);
+        await step("download", () => shAsync(["gh", "release", "download", current.tag, "-R", REPO, "-p", "openark-bundle-*.zip", "-D", prevDir, "--clobber"]));
         const prevZip = join(prevDir, `openark-bundle-v${current.version}.zip`);
         if (!existsSync(prevZip)) throw new Error(`previous bundle zip not found in ${prevDir}`);
         sh([TAR, "-xf", prevZip, "-C", extracted]);
         const prevDll = join(extracted, `payload-v${current.version}.dll`);
         if (!existsSync(prevDll)) throw new Error(`previous payload DLL not found at ${prevDll}`);
-        await step("sign", () => signLocal(prevDll, bundleDir, note));
+        let dll = prevDll;
+        if (!sourcesSame) {
+          const swapped = withMods(readFileSync(prevDll), packMods(join(root, PAYLOAD_MODS)));
+          if (typeof swapped === "string") {
+            say(`   only mods changed, but ${swapped}: compiling`);
+            return false;
+          }
+          dll = join(prevDir, "ark_payload.dll");
+          writeFileSync(dll, swapped);
+        }
+        say(`   ${sourcesSame ? "payload sources" : "payload code"} unchanged since ${current.tag}: signing its DLL${sourcesSame ? "" : " with the new mods"} as ${versionLabel(code)} (code ${code}), nothing to compile`);
+        await step("sign", () => signLocal(dll, bundleDir, note));
         copyFileSync(join(extracted, "ark_symbols.bin"), join(bundleDir, "ark_symbols.bin"));
         copyFileSync(join(extracted, "d3d11.dll"), join(bundleDir, "d3d11.dll"));
-      } else {
+        return true;
+      };
+      if (!(current && (sourcesSame || codeSame) && (await reuseReleased(current)))) {
         await buildFreshPayload();
         // Sign and symbol export are independent (different outputs in bundleDir):
         // run them overlapped instead of serially (Stage 134).
@@ -617,6 +634,8 @@ async function runCli(args: string[]): Promise<number> {
         ]);
         copyFileSync(join(cargoTargetDir, "release", "d3d11.dll"), join(bundleDir, "d3d11.dll"));
       }
+
+      if (!sourcesSame) requireMods(signed, root);
 
       rmSync(zip, { force: true });
       await step("zip", () => sh([TAR, "-a", "-cf", zip, ...BUNDLE_FILES], bundleDir));
