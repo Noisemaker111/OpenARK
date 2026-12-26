@@ -1025,6 +1025,11 @@ pub fn step_ai_and_status_tick(
                     if is_aquatic {
                         let fz = actors.pz[i] + away_z * inv * 320.0f32
                         steer_toward_3d_aquatic(mut actors, mut gp, collision, i, fx, fy, fz, 1.0f32, true)
+                    } else if actors.kind[i] == KIND_FLYER {
+                        // @derived ShooterGame/Content PrimalEarth/CoreAI/DinoFlyerFlee_BT.uasset: fleeing flyers take off and fly away
+                        actors.mode[i] = MODE_FLYING
+                        let fz = actors.pz[i] + 300.0f32
+                        fly_toward(mut actors, i, .Some(Vec3.new(fx, fy, fz)), gp.ai[i].flight.top_speed, dt)
                     } else {
                         steer_toward_grounded(mut actors, mut gp, collision, shapes, i, fx, fy, 1.0f32, true)
                     }
@@ -1361,8 +1366,10 @@ pub fn step_world_tick_grounded_ai(
             }
             let seabed = collision.ground_z_at(next_px, next_py, actors.water_z[i], gz0)
             actors.floor_z[i] = seabed
-            // @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysSwimming: amphibious creatures exit water to walking on shallow shore
-            if !is_aquatic_species(gp.species_id[i]) && seabed >= actors.water_z[i] - 25.0f32 {
+            let swim_shape = character_collision_shape(shapes, gp.species_id[i])
+            let sub_thresh = gp.ai[i].water_submerged_depth
+            // @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysSwimming, ImmersionDepth (0x024bce20): amphibious creatures exit water to walking on shallow shore
+            if !is_aquatic_species(gp.species_id[i]) && (actors.water_z[i] - seabed) <= 2.0f32 * swim_shape.half_height * sub_thresh {
                 actors.mode[i] = MODE_WALKING
                 px = next_px
                 py = next_py
@@ -1403,9 +1410,11 @@ pub fn step_world_tick_grounded_ai(
             pz = pz + vz * dt
             let gz1 = collision.ground_z_at(px, py, pz + 60.0f32, gz0)
             actors.floor_z[i] = gz1
-            if collision.water_z_at(px, py, pz) is .Some(wz) && pz < wz - 10.0f32 {
+            let fall_shape = character_collision_shape(shapes, gp.species_id[i])
+            let sub_thresh = gp.ai[i].water_submerged_depth
+            if collision.water_z_at(px, py, pz + fall_shape.half_height) is .Some(wz) && (wz - pz) > 2.0f32 * fall_shape.half_height * sub_thresh {
                 actors.water_z[i] = wz
-                actors.mode[i] = MODE_SWIMMING
+                actors.mode[i] = if actors.kind[i] == KIND_FLYER { MODE_FLYING } else { MODE_SWIMMING }
             } else if pz <= gz1 {
                 pz = gz1
                 vz = 0.0f32

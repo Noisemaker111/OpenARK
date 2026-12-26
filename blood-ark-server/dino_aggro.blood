@@ -135,7 +135,7 @@ fn special_of(state: str) -> u8 {
 /// The attacks the AI may use: not `bSkipAI`, and doing damage or running a simulated attack
 /// state (roars and stance changes are not). Returns them with their number.
 /// @derived cooked APrimalDinoCharacter::AttackInfos (PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset)
-pub fn read_ai_attacks(body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) {
+pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) needs { std.sys.Fs } {
     let none = AttackSpec.none()
     let out = [none, none, none, none, none, none, none, none]
     let count = 0u8
@@ -157,7 +157,16 @@ pub fn read_ai_attacks(body: Vec<ChainLink>) -> ([AttackSpec; 8], u8) {
             else if name == "MinAttackRange" { a.min_range = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "AttackInterval" { a.interval = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "MeleeDamageAmount" { a.damage = match cooked_i32(p.value) { .Some(d) => d.to_f32(), .None => cooked_f32(p.value) ?? 0.0f32 } }
-            else if name == "MeleeDamageType" && p.value is .Object { index } && index == 0i32 { null_damage_type = true }
+            else if name == "MeleeDamageType" && p.value is .Object { index } {
+                if index == 0i32 {
+                    null_damage_type = true
+                } else {
+                    let dmg_pkg = import_package_path(body[c].pkg, index)
+                    if !dmg_pkg.is_empty() && (read_cooked_class_bool(roots, dmg_pkg, "bDamageImpulseOnly") ?? false) {
+                        null_damage_type = true
+                    }
+                }
+            }
             else if name == "AttackAnimations" && p.value is .Array { items: montages } { a.anims = std.num.min(montages.len(), 127u64).to_u8() }
             else if name == "bSkipAI" { skip_ai = on }
             else if name == "ActivateAttackRange" { a.activate = cooked_f32(p.value) ?? 0.0f32 }
