@@ -1029,12 +1029,18 @@ priv fn infer_structure_kind_from_path(arch_path: str) -> u16 {
 pub const DINO_SPECIES_UNKNOWN: u8 = 0u8
 pub const DINO_SPECIES_DODO: u8 = 1u8
 pub const DINO_SPECIES_RAPTOR: u8 = 2u8
+pub const DINO_SPECIES_PARA: u8 = 3u8
+pub const DINO_SPECIES_DILO: u8 = 4u8
+pub const DINO_SPECIES_PTERO: u8 = 5u8
 
-/// Infers `DINO_SPECIES_DODO` / `DINO_SPECIES_RAPTOR` from a cooked UE4 Blueprint path.
-/// @derived PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset
+/// Infers core TheIsland dino species from a cooked UE4 Blueprint path.
+/// @derived PrimalEarth/Dinos/{Dodo,Raptor,Para,Dilo,Ptero}
 pub fn infer_dino_species_kind(arch_path: str) -> u8 {
     if net_contains_nocase(arch_path, "dodo") { return DINO_SPECIES_DODO }
     if net_contains_nocase(arch_path, "raptor") { return DINO_SPECIES_RAPTOR }
+    if net_contains_nocase(arch_path, "para") { return DINO_SPECIES_PARA }
+    if net_contains_nocase(arch_path, "dilo") { return DINO_SPECIES_DILO }
+    if net_contains_nocase(arch_path, "ptero") { return DINO_SPECIES_PTERO }
     DINO_SPECIES_UNKNOWN
 }
 
