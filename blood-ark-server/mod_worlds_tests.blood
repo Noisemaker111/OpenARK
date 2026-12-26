@@ -34,7 +34,7 @@ test "Structures Plus tells its player what can be pulled, as the replacing mod'
         let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
         let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(PULL_BUFF, class_name_of(PULL_BUFF), Guid.zero())
         let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Buff")
-        srv.peers[pi].view.observed.push(SeenActor { guid, ch: ActorChannel.new(300u32, guid, build_projectile_layout()), vel: Vec3.zero(), buff: archetype, on: NetworkGuid.invalid() })
+        srv.peers[pi].view.observed.push(SeenActor { guid, ch: ActorChannel.new(300u32, guid, build_projectile_layout()), vel: Vec3.zero(), buff: archetype, on: NetworkGuid.invalid(), active: true, start_time: 0.0 })
         let .Some(calls) = read_script_calls(srv.dino_registry.roots, PULL_BUFF) else { assert false; return }
         let steel = srv.guid_cache.register_static_path("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_MetalIngot.PrimalItemResource_MetalIngot_C", Guid.zero())
         let entry: Vec<RepPropValue> = [.Str { v: "Metal Ingot" }, .Object { v: NetworkGuid.invalid() }, .Object { v: steel }]

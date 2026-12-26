@@ -88,7 +88,7 @@ priv fn ArkServer.want_buffs_on(mut srv: ArkServer, pi: u64, ai: u64, pawn: Netw
         let guid = open ?? srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Buff_${class}_${ai}_${srv.peers[pi].handshake.client_id}")
         out.push(Wanted {
             guid, archetype, pawn, at, vel: Vec3.zero(),
-            team: srv.gameplay.targeting_team[ai], weapon: false, buff: true,
+            team: srv.gameplay.targeting_team[ai], weapon: false, buff: true, active: true,
         })
     }
 }
