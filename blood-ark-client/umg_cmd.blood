@@ -409,6 +409,19 @@ priv fn handle_island_ui_input(
                 }
                 inv_ui_dirty = true
             }
+            .LearnEngram { recipe_item_kind } => {
+                if engram_class_path_for_item_kind(recipe_item_kind) is .Some(cp) {
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            let sent = sess.send_learn_engram_rpc(cp)
+                            write_line("ui_action: learn_engram kind=$recipe_item_kind class='$cp' rpc_sent=$sent")
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
+                    }
+                }
+                inv_ui_dirty = true
+            }
             .SelectHotbarSlot { slot_idx } => {
                 active_hb_slot = slot_idx
                 umg_hud.hud_state.active_hotbar_slot = active_hb_slot
