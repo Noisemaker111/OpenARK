@@ -38,6 +38,28 @@ pub struct GpuCookedPostState {
     pub ls_down_bg: u64
     pub ls_blur_bg: u64
     pub ls_app_bg: u64
+    // 3. Cooked Subsurface Scattering (FPostProcessSubsurfaceSetupPS0 -> TPostProcessSubsurfacePS00 -> SceneColor)
+    pub sss_set_mod: u64
+    pub sss_rec_mod: u64
+    pub sss_set_bgl: u64
+    pub sss_rec_bgl: u64
+    pub sss_set_pipe: u64
+    pub sss_rec_pipe: u64
+    pub sss_cb0: u64
+    pub sss_cb1: u64
+    pub sss_rt_tex: u64
+    pub sss_rt_view: u64
+    pub sss_set_bg: u64
+    pub sss_rec_bg: u64
+    // 4. Cooked Bokeh DOF (FPostProcessBokehDOFRecombinePS1 -> SceneColor)
+    pub dof_ps_mod: u64
+    pub dof_bgl: u64
+    pub dof_pipe: u64
+    pub dof_cb0: u64
+    pub dof_cb1: u64
+    pub dof_rt_tex: u64
+    pub dof_rt_view: u64
+    pub dof_bg: u64
 }
 
 /// Returns an empty `GpuCookedPostState`.
@@ -52,6 +74,10 @@ pub fn gpu_cooked_post_empty() -> GpuCookedPostState {
         ls_down_cb0: 0u64, ls_down_cb1: 0u64, ls_blur_cb0: 0u64, ls_app_cb0: 0u64,
         ls_rt0_tex: 0u64, ls_rt0_view: 0u64, ls_rt1_tex: 0u64, ls_rt1_view: 0u64,
         ls_down_bg: 0u64, ls_blur_bg: 0u64, ls_app_bg: 0u64,
+        sss_set_mod: 0u64, sss_rec_mod: 0u64, sss_set_bgl: 0u64, sss_rec_bgl: 0u64,
+        sss_set_pipe: 0u64, sss_rec_pipe: 0u64, sss_cb0: 0u64, sss_cb1: 0u64,
+        sss_rt_tex: 0u64, sss_rt_view: 0u64, sss_set_bg: 0u64, sss_rec_bg: 0u64,
+        dof_ps_mod: 0u64, dof_bgl: 0u64, dof_pipe: 0u64, dof_cb0: 0u64, dof_cb1: 0u64, dof_rt_tex: 0u64, dof_rt_view: 0u64, dof_bg: 0u64,
     }
 }
 
@@ -69,6 +95,10 @@ pub fn gpu_cooked_post_release_rts(mut st: GpuCookedPostState) needs { WgpuFfi }
     st.ls_down_bg = cp_rel(st.ls_down_bg); st.ls_blur_bg = cp_rel(st.ls_blur_bg); st.ls_app_bg = cp_rel(st.ls_app_bg)
     st.ls_rt0_view = cp_rel(st.ls_rt0_view); st.ls_rt0_tex = cp_rel(st.ls_rt0_tex)
     st.ls_rt1_view = cp_rel(st.ls_rt1_view); st.ls_rt1_tex = cp_rel(st.ls_rt1_tex)
+    st.sss_set_bg = cp_rel(st.sss_set_bg); st.sss_rec_bg = cp_rel(st.sss_rec_bg)
+    st.sss_rt_view = cp_rel(st.sss_rt_view); st.sss_rt_tex = cp_rel(st.sss_rt_tex)
+    st.dof_bg = cp_rel(st.dof_bg)
+    st.dof_rt_view = cp_rel(st.dof_rt_view); st.dof_rt_tex = cp_rel(st.dof_rt_tex)
 }
 
 /// Compiles a cooked global pixel shader from `GlobalShaderCache-PCD3D_SM5.bin`.
@@ -183,11 +213,61 @@ pub fn gpu_cooked_post_init(mut st: GpuCookedPostState, pvs_h: [u64]) needs { st
             st.ls_app_cb0 = WgpuFfi.create_buffer(12u64 * 16u64, cu)
         }
     }
+
+    // 3. Cooked Subsurface Scattering (FPostProcessSubsurfaceSetupPS0 -> TPostProcessSubsurfacePS20)
+    if st.sss_set_pipe == 0u64 {
+        st.sss_set_mod = cp_compile_gsc_ps(gsc, "FPostProcessSubsurfaceSetupPS0", "fs_sss_set_dxbc")
+        st.sss_rec_mod = cp_compile_gsc_ps(gsc, "TPostProcessSubsurfacePS20", "fs_sss_rec_dxbc")
+        if st.sss_set_mod != 0u64 && st.sss_rec_mod != 0u64 {
+            let b0 = std.bytes.Bytes.with_capacity(4u64 * 24u64)
+            wgpu_bgl_push_samp(mut b0, 16u32, WGPU_STAGE_FRAGMENT, true)
+            wgpu_bgl_push_samp(mut b0, 17u32, WGPU_STAGE_FRAGMENT, true)
+            wgpu_bgl_push_tex(mut b0, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+            wgpu_bgl_push_tex(mut b0, 33u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
+            st.sss_set_bgl = WgpuFfi.create_bgl(b0.view_of())
+            let pl0 = wgpu_create_pipeline_layout_2(st.sss_set_bgl, vs_bgl)
+            st.sss_set_pipe = pv_make_fs_pipe(pl0, pp_vs, "vs_pp_dxbc", st.sss_set_mod, "fs_sss_set_dxbc",
+                32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+            let _ = WgpuFfi.release(pl0)
+
+            let b1 = std.bytes.Bytes.with_capacity(13u64 * 24u64)
+            wgpu_bgl_push_buf(mut b1, 0u32, WGPU_STAGE_FRAGMENT)
+            wgpu_bgl_push_buf(mut b1, 1u32, WGPU_STAGE_FRAGMENT)
+            for i in 0u32..5u32 { wgpu_bgl_push_samp(mut b1, 16u32 + i, WGPU_STAGE_FRAGMENT, true) }
+            for i in 0u32..6u32 { wgpu_bgl_push_tex(mut b1, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
+            st.sss_rec_bgl = WgpuFfi.create_bgl(b1.view_of())
+            let pl1 = wgpu_create_pipeline_layout_2(st.sss_rec_bgl, vs_bgl)
+            st.sss_rec_pipe = pv_make_fs_pipe(pl1, pp_vs, "vs_pp_dxbc", st.sss_rec_mod, "fs_sss_rec_dxbc",
+                32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+            let _ = WgpuFfi.release(pl1)
+            st.sss_cb0 = WgpuFfi.create_buffer(19u64 * 16u64, cu)
+            st.sss_cb1 = WgpuFfi.create_buffer(43u64 * 16u64, cu)
+        }
+    }
+
+    // 4. Cooked Bokeh DOF Recombine (FPostProcessBokehDOFRecombinePS1 -> SceneColor)
+    if st.dof_pipe == 0u64 {
+        st.dof_ps_mod = cp_compile_gsc_ps(gsc, "FPostProcessBokehDOFRecombinePS1", "fs_bokeh_rec_dxbc")
+        if st.dof_ps_mod != 0u64 {
+            let b = std.bytes.Bytes.with_capacity(8u64 * 24u64)
+            wgpu_bgl_push_buf(mut b, 0u32, WGPU_STAGE_FRAGMENT)
+            wgpu_bgl_push_buf(mut b, 1u32, WGPU_STAGE_FRAGMENT)
+            for i in 0u32..3u32 { wgpu_bgl_push_samp(mut b, 16u32 + i, WGPU_STAGE_FRAGMENT, true) }
+            for i in 0u32..3u32 { wgpu_bgl_push_tex(mut b, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
+            st.dof_bgl = WgpuFfi.create_bgl(b.view_of())
+            let pl = wgpu_create_pipeline_layout_2(st.dof_bgl, vs_bgl)
+            st.dof_pipe = pv_make_fs_pipe(pl, pp_vs, "vs_pp_dxbc", st.dof_ps_mod, "fs_bokeh_rec_dxbc",
+                32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+            let _ = WgpuFfi.release(pl)
+            st.dof_cb0 = WgpuFfi.create_buffer(20u64 * 16u64, cu)
+            st.dof_cb1 = WgpuFfi.create_buffer(75u64 * 16u64, cu)
+        }
+    }
 }
 
-/// Rebuilds RT-sized textures and bind groups for cooked Distortion and 3-stage Light Shafts.
+/// Rebuilds RT-sized textures and bind groups for cooked Distortion, Light Shafts, SSS, and Bokeh DOF.
 /// @derived FSceneRenderTargets::Allocate (ShooterGame.pdb)
-pub fn gpu_cooked_post_rebuild_rts(mut st: GpuCookedPostState, t: GpuTargets, clamp_samp: u64, near_samp: u64) needs { WgpuFfi } {
+pub fn gpu_cooked_post_rebuild_rts(mut st: GpuCookedPostState, t: GpuTargets, clamp_samp: u64, near_samp: u64, def_wht_view: u64) needs { WgpuFfi } {
     gpu_cooked_post_release_rts(mut st)
     if t.width == 0u32 || t.height == 0u32 || clamp_samp == 0u64 || near_samp == 0u64 || t.gbuf_dir_view == 0u64 || t.hdr_sky_view == 0u64 || t.gbuf_depth_view == 0u64 { return }
     let hw = if t.width > 1u32 { t.width / 2u32 } else { 1u32 }
@@ -238,6 +318,50 @@ pub fn gpu_cooked_post_rebuild_rts(mut st: GpuCookedPostState, t: GpuTargets, cl
             wgpu_bg_push_samp(mut g2, 16u32, clamp_samp)
             wgpu_bg_push_view(mut g2, 32u32, st.ls_rt1_view)
             st.ls_app_bg = WgpuFfi.create_bg(st.ls_app_bgl, g2.view_of())
+        }
+    }
+
+    // 3. Cooked Subsurface Scattering RTs + BGs
+    if st.sss_set_bgl != 0u64 && st.sss_rec_bgl != 0u64 && st.sss_cb0 != 0u64 && st.sss_cb1 != 0u64
+        && t.gbuf_msk_view != 0u64 && t.hzb_view != 0u64 && def_wht_view != 0u64
+    {
+        st.sss_rt_tex = WgpuFfi.create_texture(hw, hh, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, rtu, 0u32)
+        st.sss_rt_view = if st.sss_rt_tex != 0u64 { WgpuFfi.create_view(st.sss_rt_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) } else { 0u64 }
+        if st.sss_rt_view != 0u64 {
+            let g0 = std.bytes.Bytes.with_capacity(4u64 * 32u64)
+            wgpu_bg_push_samp(mut g0, 16u32, clamp_samp)
+            wgpu_bg_push_samp(mut g0, 17u32, clamp_samp)
+            wgpu_bg_push_view(mut g0, 32u32, t.gbuf_msk_view)
+            wgpu_bg_push_view(mut g0, 33u32, t.gbuf_dir_view)
+            st.sss_set_bg = WgpuFfi.create_bg(st.sss_set_bgl, g0.view_of())
+
+            let g1 = std.bytes.Bytes.with_capacity(13u64 * 32u64)
+            wgpu_bg_push_buf(mut g1, 0u32, st.sss_cb0, 0u64, 19u64 * 16u64)
+            wgpu_bg_push_buf(mut g1, 1u32, st.sss_cb1, 0u64, 43u64 * 16u64)
+            for i in 0u32..5u32 { wgpu_bg_push_samp(mut g1, 16u32 + i, clamp_samp) }
+            wgpu_bg_push_view(mut g1, 32u32, t.gbuf_msk_view)
+            wgpu_bg_push_view(mut g1, 33u32, t.gbuf_msk_view)
+            wgpu_bg_push_view(mut g1, 34u32, t.hzb_view)
+            wgpu_bg_push_view(mut g1, 35u32, t.hdr_sky_view)
+            wgpu_bg_push_view(mut g1, 36u32, st.sss_rt_view)
+            wgpu_bg_push_view(mut g1, 37u32, def_wht_view)
+            st.sss_rec_bg = WgpuFfi.create_bg(st.sss_rec_bgl, g1.view_of())
+        }
+    }
+
+    // 4. Cooked Bokeh DOF Recombine RT + BG (t0=hzb_view depth, t1=hdr_sky_view sharp SceneColor, t2=dof_rt_view bokeh)
+    if st.dof_bgl != 0u64 && st.dof_cb0 != 0u64 && st.dof_cb1 != 0u64 && t.hzb_view != 0u64 {
+        st.dof_rt_tex = WgpuFfi.create_texture(hw, hh, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, rtu, 0u32)
+        st.dof_rt_view = if st.dof_rt_tex != 0u64 { WgpuFfi.create_view(st.dof_rt_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32) } else { 0u64 }
+        if st.dof_rt_view != 0u64 {
+            let g = std.bytes.Bytes.with_capacity(8u64 * 32u64)
+            wgpu_bg_push_buf(mut g, 0u32, st.dof_cb0, 0u64, 20u64 * 16u64)
+            wgpu_bg_push_buf(mut g, 1u32, st.dof_cb1, 0u64, 75u64 * 16u64)
+            for i in 0u32..3u32 { wgpu_bg_push_samp(mut g, 16u32 + i, clamp_samp) }
+            wgpu_bg_push_view(mut g, 32u32, t.hzb_view)
+            wgpu_bg_push_view(mut g, 33u32, t.hdr_sky_view)
+            wgpu_bg_push_view(mut g, 34u32, st.dof_rt_view)
+            st.dof_bg = WgpuFfi.create_bg(st.dof_bgl, g.view_of())
         }
     }
 }
@@ -299,5 +423,36 @@ pub fn gpu_cooked_post_update_cbs(st: GpuCookedPostState, uf: [f32], pp_cfg: [f3
         let cb0 = Vec.filled(12u64 * 4u64, 0.0f32)
         cb0[44u64] = 0.25f32 * vis
         let _ = wgpu_write_f32s(st.ls_app_cb0, cb0.view_of())
+    }
+    let inv_vp_all = gp_mat4_inv(uf[0u64..16u64])
+    let inv_z_z = -inv_vp_all[11u64]
+    let inv_z_w = -(inv_vp_all[11u64] + inv_vp_all[15u64])
+    if st.sss_cb0 != 0u64 && st.sss_cb1 != 0u64 {
+        let cb0 = Vec.filled(19u64 * 4u64, 0.0f32)
+        cb0[0u64] = wf; cb0[1u64] = hf; cb0[2u64] = 1.0f32 / wf; cb0[3u64] = 1.0f32 / hf
+        // TPostProcessSubsurfacePS<0,0>::SetParameters SSSParams (cb0[18])
+        cb0[72u64] = 1.0f32; cb0[73u64] = 1.0f32; cb0[74u64] = 1.0f32; cb0[75u64] = 1.0f32
+        let _ = wgpu_write_f32s(st.sss_cb0, cb0.view_of())
+        let cb1 = Vec.filled(43u64 * 4u64, 0.0f32)
+        cb1[39u64 * 4u64 + 2u64] = inv_z_z; cb1[39u64 * 4u64 + 3u64] = inv_z_w
+        cb1[42u64 * 4u64 + 0u64] = wf; cb1[42u64 * 4u64 + 1u64] = hf
+        cb1[42u64 * 4u64 + 2u64] = 1.0f32 / wf; cb1[42u64 * 4u64 + 3u64] = 1.0f32 / hf
+        let _ = wgpu_write_f32s(st.sss_cb1, cb1.view_of())
+    }
+    if st.dof_cb0 != 0u64 && st.dof_cb1 != 0u64 {
+        let hh = (if h > 1u32 { h / 2u32 } else { 1u32 }).to_f32()
+        let cb0 = Vec.filled(20u64 * 4u64, 0.0f32)
+        cb0[0u64] = wf; cb0[1u64] = hf; cb0[2u64] = 1.0f32 / wf; cb0[3u64] = 1.0f32 / hf
+        // ScreenPosToPixel: transforms FPostProcessVS o0.zw NDC [-1..1] to pixel coords [0..W, 0..H]
+        cb0[64u64] = 0.5f32 * wf; cb0[65u64] = -0.5f32 * hf; cb0[66u64] = 0.5f32 * wf; cb0[67u64] = 0.5f32 * hf
+        // FRCPassPostProcessBokehDOF::ComputeDepthOfFieldParams (rva 0x399c650)
+        cb0[72u64] = 100000000.0f32; cb0[75u64] = 0.4f32
+        let denom = hh * 2.0f32 + 40.0f32
+        cb0[76u64] = 0.0f32; cb0[77u64] = (hh + 40.0f32) / denom; cb0[78u64] = hh / denom; cb0[79u64] = hh + 40.0f32
+        let _ = wgpu_write_f32s(st.dof_cb0, cb0.view_of())
+        let cb1 = Vec.filled(75u64 * 4u64, 0.0f32)
+        cb1[39u64 * 4u64 + 2u64] = inv_z_z; cb1[39u64 * 4u64 + 3u64] = inv_z_w
+        cb1[74u64 * 4u64 + 0u64] = 1000.0f32; cb1[74u64 * 4u64 + 1u64] = 10000.0f32; cb1[74u64 * 4u64 + 2u64] = 0.0f32
+        let _ = wgpu_write_f32s(st.dof_cb1, cb1.view_of())
     }
 }

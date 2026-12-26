@@ -407,7 +407,7 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
         r.targets.hzb_build_bg = WgpuFfi.create_bg(r.pvs_h[78u64], g.view_of())
     }
     gpu_vol_taa_rebuild_rts(mut r.vol_taa, r.targets, r.clamp_samp, r.sky_clouds_view, r.atmo_irrad_view, r.atmo_trans_view, r.def_wht_view)
-    gpu_cooked_post_rebuild_rts(mut r.cooked_post, r.targets, r.clamp_samp, r.near_samp)
+    gpu_cooked_post_rebuild_rts(mut r.cooked_post, r.targets, r.clamp_samp, r.near_samp, r.def_wht_view)
 }
 
 /// Rebuilds a mesh slot's material + World/Foliage/FX DXBC bind groups via `WgpuFfi`.
