@@ -376,11 +376,14 @@ priv fn ArkServer.swap_items(mut srv: ArkServer, pi: u64, ai: u64, comp: Network
         .Terminal { i } => srv.bosses.terminals[i].inventory.swap_stacks(a, b)
     }
     if !swapped { return }
-    let args = Vec.with_capacity<RepPropValue>(3u64)
-    args.push(.Object { v: comp })
-    args.push(a.to_prop_value())
-    args.push(b.to_prop_value())
-    let _ = srv.send_pc_rpc(pi, "ClientSwapActorItems", args)
+    let told = srv.inventory_watchers(comp, .Some(pi))
+    for n in 0..told.len() {
+        let args = Vec.with_capacity<RepPropValue>(3u64)
+        args.push(.Object { v: comp })
+        args.push(a.to_prop_value())
+        args.push(b.to_prop_value())
+        let _ = srv.send_pc_rpc(told[n], "ClientSwapActorItems", args)
+    }
 }
 
 /// The class name of the inventory component at `at`, when it can repair at all.
