@@ -46,6 +46,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 1
+          persist-credentials: false
       # Shallow tag fetch only: the plan step needs release tags to compute the
       # next one, but a full-history checkout (fetch-depth: 0) is slow on Windows.
       - name: Fetch release tags (shallow)
