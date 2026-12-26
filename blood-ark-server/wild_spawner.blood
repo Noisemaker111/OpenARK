@@ -665,7 +665,8 @@ priv fn ArkServer.refresh_stasis(mut srv: ArkServer) {
     }
     for i in 0..srv.actors.len() {
         if srv.actors.kind[i] == KIND_PLAYER { continue }
-        let asleep = srv.gameplay.is_tamed[i] == 0u8
+        // @derived ShooterGameServer.pdb AWorldSettings::Tick: wild dinos sleep outside wake boxes; tamed dinos also sleep while nobody is connected
+        let asleep = srv.gameplay.is_tamed[i] == 0u8 || players.is_empty()
         if asleep {
             let here = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
             for p in 0..players.len() {
