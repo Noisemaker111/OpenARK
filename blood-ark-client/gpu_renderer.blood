@@ -171,6 +171,10 @@ pub struct GpuRenderer {
     pub env_trace: Vec<f32>
     pub trace_snap: Vec<u32>
     pub trace_ready: bool
+    pub shadow_depth_fmt: u32
+    pub shadow_r32_fmt: u32
+    pub shadow_map_size: u32
+    pub shadow_cascades: u32
     // WebGPU RenderBundle cache (pre-validated BasePass + 3-Cascade Shadow bundles, keyed by scene_gen + visibility hash)
     pub scene_gen: u64
     pub base_bnd: u64
@@ -180,9 +184,11 @@ pub struct GpuRenderer {
     pub base_bnd_tris: u64
     pub base_bnd_has_vm: bool
     pub base_bnd_has_beam: bool
+    pub base_bnd_exec_bits: u32
     pub sh_bnd: Vec<u64>
     pub sh_bnd_hash: Vec<u64>
     pub sh_bnd_draws: Vec<u32>
+    pub sh_bnd_exec_bits: Vec<u32>
     pub sh_msk_bnd: Vec<u64>
     pub sh_msk_bnd_hash: Vec<u64>
     pub sh_msk_bnd_draws: Vec<u32>
@@ -271,11 +277,13 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         pp_cfg: Vec.filled(48u64, 0.0f32), pp_cfg_set: false,
         preview_enabled: false, preview_vp: Vec.filled(4u64, 0.0f32), preview_vp_mat: Vec.filled(16u64, 0.0f32),
         last_stats: FrameRenderStats { main_draw_calls: 0u32, shadow_draw_calls: 0u32, total_draw_calls: 0u32, visible_slots: 0u32, culled_slots: 0u32, total_active_slots: 0u32, drawn_instances: 0u64, drawn_triangles: 0u64 },
-        env_trace: Vec.filled(48u64, 0.0f32), trace_snap: Vec.filled(68u64, 0u32), trace_ready: false,
+        env_trace: Vec.filled(48u64, 0.0f32), trace_snap: Vec.filled(84u64, 0u32), trace_ready: false,
+        shadow_depth_fmt: 0u32, shadow_r32_fmt: 0u32, shadow_map_size: 0u32, shadow_cascades: 0u32,
         scene_gen: 1u64,
         base_bnd: 0u64, base_bnd_hash: 0u64, base_bnd_draws: 0u32, base_bnd_insts: 0u64, base_bnd_tris: 0u64,
-        base_bnd_has_vm: false, base_bnd_has_beam: false,
+        base_bnd_has_vm: false, base_bnd_has_beam: false, base_bnd_exec_bits: 0u32,
         sh_bnd: Vec.filled(4u64, 0u64), sh_bnd_hash: Vec.filled(4u64, 0u64), sh_bnd_draws: Vec.filled(4u64, 0u32),
+        sh_bnd_exec_bits: Vec.filled(4u64, 0u32),
         sh_msk_bnd: Vec.filled(4u64, 0u64), sh_msk_bnd_hash: Vec.filled(4u64, 0u64), sh_msk_bnd_draws: Vec.filled(4u64, 0u32),
         last_cam_cull_hash: 0u64, last_sh_cull_hash: 0u64,
         last_csm_cb_hash: 0u64, cached_c_frusts: [cfrustum_empty(), cfrustum_empty(), cfrustum_empty(), cfrustum_empty()],
@@ -495,10 +503,15 @@ pub fn gpu_renderer_init_opts(mut r: GpuRenderer, w: u32, h: u32, flags: u32) ->
     r.mat_bgl = WgpuFfi.create_bgl(mb.view_of())
 
     // Stock ARK shadow depth target: DXGI_FORMAT_R16_TYPELESS -> Depth16Unorm
-    r.shadow_tex = WgpuFfi.create_texture(1024u32, 1024u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_DEPTH16_UNORM, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
+    let sh_sz = 1024u32
+    r.shadow_tex = WgpuFfi.create_texture(sh_sz, sh_sz, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_DEPTH16_UNORM, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
     r.shadow_view = WgpuFfi.create_view(r.shadow_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
-    r.shadow_r32_tex = WgpuFfi.create_texture(1024u32, 1024u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_R32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
+    r.shadow_r32_tex = WgpuFfi.create_texture(sh_sz, sh_sz, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_R32_FLOAT, WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING, 0u32)
     r.shadow_r32_view = WgpuFfi.create_view(r.shadow_r32_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    r.shadow_depth_fmt = if r.shadow_tex != 0u64 { WGPU_FMT_DEPTH16_UNORM } else { 0u32 }
+    r.shadow_r32_fmt = if r.shadow_r32_tex != 0u64 { WGPU_FMT_R32_FLOAT } else { 0u32 }
+    r.shadow_map_size = if r.shadow_tex != 0u64 { sh_sz } else { 0u32 }
+    r.shadow_cascades = if r.shadow_tex != 0u64 { 4u32 } else { 0u32 }
 
     // Stock ARK BaseScalability.ini [TextureQuality@2] r.MaxAnisotropy=4
     r.lin_samp = WgpuFfi.create_sampler(WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_ADDR_REPEAT, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, WGPU_FILTER_LINEAR, 4u32, 0u32)
@@ -988,15 +1001,15 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
         state.with { mut r => gpu_umg_set_slate_vs(mut r.umg, vs_mod, vs_bgl, vs_bg) }
     }
     fn read_trace_snapshot(mut out: [u8]) -> i32 {
-        if out.len() < 68u64 * 4u64 { return -1i32 }
+        if out.len() < 84u64 * 4u64 { return -1i32 }
         let (ok, buf) = state.with { r =>
             if !r.trace_ready { return (false, Vec.new<u8>()) }
-            let b = std.bytes.Bytes.with_capacity(68u64 * 4u64)
-            for i in 0u64..68u64 { b.push_u32_le(r.trace_snap[i]) }
+            let b = std.bytes.Bytes.with_capacity(84u64 * 4u64)
+            for i in 0u64..84u64 { b.push_u32_le(r.trace_snap[i]) }
             (true, std.bytes.Bytes.into_vec(move b))
         }
         if !ok { return -1i32 }
-        for i in 0u64..(68u64 * 4u64) { out[i] = buf[i] }
+        for i in 0u64..(84u64 * 4u64) { out[i] = buf[i] }
         0i32
     }
     fn get_shared_handles(mut out: [u8]) -> i32 {
