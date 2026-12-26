@@ -36,6 +36,27 @@ test "grounded dino sweep blocks on cooked cliff rock BodySetup" {
     }
 }
 
+@tag("game-files")
+test "invisible walls stand wherever they are placed, and nothing stands on a trigger box" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let level = "Maps/TheIslandSubMaps/TheIsland"
+        let ids = NetGuidCache.new()
+        let loaded: Option<LoadedUmap> = try {
+            .Some(load_umap_file(std.path.join(roots.content_root.clone(), "$level.umap"), "/Game/$level", 1u64, mut ids)?)
+        } catch { UmapError { .. } => .None }
+        let .Some(island) = loaded else { assert false; return }
+        let walls = 0u64
+        for i in 0..island.sources.len() {
+            let name = ascii_lower_str(island.sources[i])
+            assert !name.contains("streamingvolume") && !name.contains("painvolume") && !name.contains("damagevolume")
+            if name.contains("blockingvolume") { walls += 1u64 }
+        }
+        // Three of these five share one shape.
+        assert walls == 5u64
+    }
+}
+
 priv fn build_test_px_convex_tetrahedron() -> Vec<u8> {
     let b = std.bytes.Bytes.with_capacity(256u64)
     b.push_str("NXS")
