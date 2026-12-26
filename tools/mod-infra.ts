@@ -303,3 +303,16 @@ export function checkModInfra(
     detail: problems.length ? problems.join("; ") : "ok",
   })), checkBuiltinCookedMods(root, mods)];
 }
+
+if (import.meta.main) {
+  const checks = checkModInfra(process.cwd());
+  const violations = checks.filter((check) => !check.ok).map((check) => `${check.id}: ${check.detail}`);
+  if (violations.length) {
+    if (process.argv.includes("--json")) {
+      console.log(JSON.stringify({ ok: false, files_scanned: 0, checks, violations }));
+    } else {
+      for (const problem of violations) console.error(problem);
+    }
+    process.exitCode = 1;
+  }
+}
