@@ -10,7 +10,7 @@ pub struct SharedStats {
     /// Ticks left in which someone has its inventory open.
     pub watched: u8
     /// Seconds until the next copy.
-    pub wait: f32
+    pub wait: f64
     pub health: f32
     pub stamina: f32
     pub torpor: f32
@@ -30,16 +30,16 @@ pub struct SharedStats {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent all zero
 pub fn SharedStats.none() -> SharedStats {
     SharedStats {
-        known: 0u8, watched: 0u8, wait: 0.0f32, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
+        known: 0u8, watched: 0u8, wait: 0.0, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
         water: 0.0f32, temperature: 0.0f32, weight: 0.0f32, left_health: 0.0f32, left_torpor: 0.0f32, left_food: 0.0f32, left_water: 0.0f32, left: 0u8,
     }
 }
 
 /// `CurrentStatusValuesReplicationInterval` 1.0, halved, for a survivor and a creature someone rides or looks into.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent
-priv const SHARE_CLOSE: f32 = 0.5f32
+priv const SHARE_CLOSE: f64 = 0.5
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) 8.0
-priv const SHARE_FAR: f32 = 8.0f32
+priv const SHARE_FAR: f64 = 8.0
 /// The lowest team that belongs to someone.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) TargetingTeam < 50000
 priv const FIRST_OWNED_TEAM: i32 = 50000i32
@@ -124,12 +124,13 @@ fn share_when_due(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt:
     if !runs_status(actors, gp, i) { return }
     gp.xp_rep_timer[i] = gp.xp_rep_timer[i] - dt
     let s = gp.shared[i]
-    s.wait = s.wait - dt
+    // World time is a double: fifteen thirtieths of a second are past the half.
+    s.wait = s.wait - dt.to_f64()
     let close = gp.rider_actor_idx[i] >= 0i32 || s.watched != 0u8
     if close && s.wait > SHARE_CLOSE { s.wait = SHARE_CLOSE }
     if s.watched > 0u8 { s.watched = s.watched - 1u8 }
     gp.shared[i] = s
-    if s.known == 0u8 || s.wait <= 0.0f32 { share_now(actors, mut gp, i) }
+    if s.known == 0u8 || s.wait < 0.0 { share_now(actors, mut gp, i) }
 }
 
 /// Marks every creature whose inventory a player has open.
@@ -188,4 +189,16 @@ fn ArkServer.creature_status_values(srv: ArkServer, ai: u64, layout: RepLayout) 
         if base[0] > 0.0f32 && stat < base.len() { let _ = layout.set_by_name(mut vals, status_value_name("ReplicatedBaseLevelMaxStatusValues", stat), .Float { v: base[stat] }) }
     }
     vals
+}
+
+test "a survivor's values are copied every fifteenth tick" {
+    let srv = ArkServer.new("Share", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    srv.actors.kind[0] = KIND_PLAYER
+    share_when_due(srv.actors, mut srv.gameplay, 0u64, FIXED_DT_30HZ)
+    let food = srv.gameplay.food[0]
+    srv.gameplay.food[0] = food - 1.0f32
+    for _ in 0..14 { share_when_due(srv.actors, mut srv.gameplay, 0u64, FIXED_DT_30HZ) }
+    assert srv.gameplay.shared[0].food == food
+    share_when_due(srv.actors, mut srv.gameplay, 0u64, FIXED_DT_30HZ)
+    assert srv.gameplay.shared[0].food == food - 1.0f32
 }
