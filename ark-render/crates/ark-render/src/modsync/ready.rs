@@ -41,7 +41,9 @@
 //!      thread. A first open costs up to 10-16 ms on a busy PC, which froze the menu for
 //!      57 s and a join for 172 s (Dec 26). On Tiny the menu's call is also held while the
 //!      open-ahead workers go over those files (`loadfix::walk_packages`). Browse starts a
-//!      held load at once, so a join sees stock's order.
+//!      held load at once, so a join sees stock's order. The walk itself starts on the first
+//!      frame: a join from the app leaves the menu before `LoadGameMedia` is ever called, and
+//!      then loaded all of it with nothing opened ahead.
 //! 4. `UPrimalGlobals::FinishLoadGameMedia` (0x8256a0): what Join calls to finish that load
 //!    before anything is sent to the server. It is profiled as a load, and its files are
 //!    opened ahead too.
@@ -93,6 +95,8 @@ static LOGGED_DEFERRED_MEDIA: AtomicBool = AtomicBool::new(false);
 /// open-ahead walk, replayed by `replay_deferred_media`. 0 = nothing held.
 static DEFERRED_MEDIA_THIS: AtomicUsize = AtomicUsize::new(0);
 static ARK_IN_STEAM: OnceLock<bool> = OnceLock::new();
+/// The core data's files are being opened ahead (once per run).
+static MEDIA_WALKED: AtomicBool = AtomicBool::new(false);
 
 fn ark_in_steam() -> bool {
     *ARK_IN_STEAM.get_or_init(super::anon::ark_installed_in_steam)
@@ -155,17 +159,26 @@ fn package_of(asset: &str) -> Option<String> {
     package.starts_with("/Game/").then(|| package.to_string())
 }
 
-/// The packages `AsyncLoadGameMedia` asks for, read from the live game singleton.
-fn media_packages() -> Vec<String> {
-    use crate::game::field::{
-        UEngine_GameSingleton, UPrimalGlobals_PrimalGameDataAsset, UPrimalGlobals_PrimalGameDataAssetExtended,
-    };
-    let mut out = vec![MESH_BUNDLE.to_string()];
-    let globals = crate::ue::sym(crate::browserfix::SYM_GENGINE)
+fn primal_globals() -> Option<GamePtr<c_void>> {
+    crate::ue::sym(crate::browserfix::SYM_GENGINE)
         .and_then(GamePtr::<c_void>::new)
         .and_then(|p| GamePtr::<c_void>::new(p.read_at::<usize>(0)?))
-        .and_then(|engine| GamePtr::<c_void>::new(engine.read_at::<usize>(UEngine_GameSingleton)?));
-    let Some(globals) = globals else { return out };
+        .and_then(|engine| GamePtr::<c_void>::new(engine.read_at::<usize>(crate::game::field::UEngine_GameSingleton)?))
+}
+
+/// True once the core game data is in memory. A load with it opens about 4,500 files, one
+/// without it about 40,500.
+pub(crate) fn game_media_loaded() -> bool {
+    primal_globals()
+        .and_then(|g| g.read_at::<u8>(crate::game::field::UPrimalGlobals_bGameMediaLoaded))
+        .is_some_and(|b| b != 0)
+}
+
+/// The packages `AsyncLoadGameMedia` asks for, read from the live game singleton.
+fn media_packages() -> Vec<String> {
+    use crate::game::field::{UPrimalGlobals_PrimalGameDataAsset, UPrimalGlobals_PrimalGameDataAssetExtended};
+    let mut out = vec![MESH_BUNDLE.to_string()];
+    let Some(globals) = primal_globals() else { return out };
     let string_at = |addr: usize| GamePtr::<crate::ue::FString>::new(addr).map(|s| crate::ue::read_fstring(s.as_ptr()));
     let base = globals.addr();
     out.extend(string_at(base + UPrimalGlobals_PrimalGameDataAsset).and_then(|s| package_of(&s)));
@@ -241,6 +254,12 @@ fn replay_deferred_media() {
 /// Game thread, each frame: starts a held media load as soon as nothing holds it, then has the
 /// installed mods' files opened ahead of a join.
 pub(crate) fn on_game_tick() {
+    if !MEDIA_WALKED.load(Ordering::Relaxed) && primal_globals().is_some() {
+        MEDIA_WALKED.store(true, Ordering::Relaxed);
+        if !game_media_loaded() {
+            crate::loadfix::walk_packages(&media_packages());
+        }
+    }
     replay_deferred_media();
 }
 

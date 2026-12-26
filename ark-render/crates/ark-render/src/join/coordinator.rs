@@ -115,6 +115,8 @@ pub struct JoinCoordinator {
     /// Loaded mod count / IDs for `LoadGameData` sizing and titles.
     loaded_mod_count: u32,
     loaded_mod_ids: Vec<u64>,
+    /// The core game data was already in memory when this load began.
+    core_loaded: bool,
     /// Rate meters.
     read_rate: RateMeter,
     net_rate: RateMeter,
@@ -181,6 +183,7 @@ impl JoinCoordinator {
             stage_size_key: None,
             loaded_mod_count: 0,
             loaded_mod_ids: Vec::new(),
+            core_loaded: false,
             read_rate: RateMeter::new(LOAD_RATE_WINDOW_MS),
             net_rate: RateMeter::new(LOAD_RATE_WINDOW_MS),
             asset_rate: RateMeter::new(LOAD_RATE_WINDOW_MS),
@@ -368,7 +371,7 @@ impl JoinCoordinator {
     fn compute_stage_key(&self, stage: JoinStage) -> Option<String> {
         match stage {
             JoinStage::BootGame => Some("boot".to_string()),
-            JoinStage::LoadGameData => Some(gamedata_size_key(&self.loaded_mod_ids, self.loaded_mod_count)),
+            JoinStage::LoadGameData => Some(gamedata_size_key(&self.loaded_mod_ids, self.loaded_mod_count, self.core_loaded)),
             JoinStage::LoadMap => self
                 .snap
                 .map
@@ -699,7 +702,7 @@ impl JoinCoordinator {
         }
     }
 
-    pub fn on_load_game_data(&mut self, mod_count: usize, mod_ids: &[u64], now_ms: u64, now_unix_ms: u64) {
+    pub fn on_load_game_data(&mut self, mod_count: usize, mod_ids: &[u64], core_loaded: bool, now_ms: u64, now_unix_ms: u64) {
         if self.snap.stage == JoinStage::LoadGameData {
             if mod_count > 0 {
                 self.loaded_mod_count = mod_count as u32;
@@ -719,6 +722,7 @@ impl JoinCoordinator {
         if !mod_ids.is_empty() {
             self.loaded_mod_ids = mod_ids.to_vec();
         }
+        self.core_loaded = core_loaded;
         if self.loaded_mod_count > 0 {
             let m = self.snap.mods.get_or_insert_with(|| ModSyncSummary {
                 ready: self.loaded_mod_count,
@@ -1329,8 +1333,8 @@ fn truncate(s: &str, max: usize) -> String {
 }
 
 /// Deterministic `stage-sizes.json` key for `LoadGameData` based on the loaded mod set.
-pub fn gamedata_size_key(mod_ids: &[u64], mod_count: u32) -> String {
-    if !mod_ids.is_empty() {
+pub fn gamedata_size_key(mod_ids: &[u64], mod_count: u32, core_loaded: bool) -> String {
+    let mods = if !mod_ids.is_empty() {
         let mut sorted = mod_ids.to_vec();
         sorted.sort_unstable();
         sorted.dedup();
@@ -1346,7 +1350,8 @@ pub fn gamedata_size_key(mod_ids: &[u64], mod_count: u32) -> String {
         format!("gamedata:n{mod_count}")
     } else {
         "gamedata:0".to_string()
-    }
+    };
+    if core_loaded { mods } else { format!("{mods}:cold") }
 }
 
 #[cfg(test)]
@@ -1421,7 +1426,7 @@ mod tests {
 
         // LoadGameMods enters LoadGameData (Step 3: Game Data, NOT Mods!) with shipped cold baseline ~4.5 GB.
         let mod_ids = [101, 202, 303, 404, 505, 606, 707, 808];
-        c.on_load_game_data(8, &mod_ids, 25_000, 1_700_000_025_000);
+        c.on_load_game_data(8, &mod_ids, false, 25_000, 1_700_000_025_000);
         assert_eq!(c.stage(), JoinStage::LoadGameData);
         assert!(c.snapshot().progress.expected_is_estimate);
         assert_eq!(c.snapshot().progress.bytes_expected, Some(4_608 * MIB));
@@ -1475,9 +1480,9 @@ mod tests {
     #[test]
     fn warm_run_switches_to_asset_eta_when_stream_bytes_are_zero() {
         let mut sizes = StageSizes::default();
-        sizes.record_with_assets(&gamedata_size_key(&[1, 2], 2), 0, 30_000, 12_000);
+        sizes.record_with_assets(&gamedata_size_key(&[1, 2], 2, true), 0, 30_000, 12_000);
         let mut c = JoinCoordinator::new(InstallMode::Tiny, 99, 100, 0, 1_000, sizes);
-        c.on_load_game_data(2, &[1, 2], 1_000, 2_000);
+        c.on_load_game_data(2, &[1, 2], true, 1_000, 2_000);
         assert_eq!(c.snapshot().progress.bytes_expected, None);
         assert_eq!(c.snapshot().progress.items_expected, Some(30_000));
         assert!(!c.snapshot().progress.expected_is_estimate);
@@ -1489,6 +1494,25 @@ mod tests {
         let line = display_line(c.snapshot());
         assert!(line.contains("assets"), "got: {line}");
         assert!(line.contains("left"), "got: {line}");
+    }
+
+    /// Dec 26: a first load of 40,500 files was measured against a warm one of 4,547 and read
+    /// "almost done" from its fifth second.
+    #[test]
+    fn a_first_load_is_not_measured_against_a_warm_one() {
+        let mut sizes = StageSizes::default();
+        sizes.record_with_assets(&gamedata_size_key(&[1, 2], 2, true), 0, 4_547, 41_000);
+        let expected = |sizes: &StageSizes, core_loaded| {
+            let mut c = JoinCoordinator::new(InstallMode::Tiny, 99, 100, 0, 1_000, sizes.clone());
+            c.on_load_game_data(2, &[1, 2], core_loaded, 1_000, 2_000);
+            (c.snapshot().progress.items_expected, c.snapshot().progress.expected_is_estimate)
+        };
+        assert_eq!(expected(&sizes, true), (Some(4_547), false));
+        let (items, estimate) = expected(&sizes, false);
+        assert!(estimate && items > Some(20_000), "{items:?}");
+        sizes.record_with_assets(&gamedata_size_key(&[1, 2], 2, false), 0, 40_571, 75_000);
+        assert_eq!(expected(&sizes, false), (Some(40_571), false));
+        assert_eq!(expected(&sizes, true), (Some(4_547), false));
     }
 
     #[test]
@@ -1530,7 +1554,7 @@ mod tests {
     fn hotswap_adopts_active_join_without_resetting_id_or_timer() {
         let mut c1 = JoinCoordinator::new(InstallMode::Tiny, 555, 10, 0, 100_000, StageSizes::default());
         c1.on_querying_server("203.0.113.166:7777", JoinSource::AppButton, Some("TheIsland"), 1_000, 101_000);
-        c1.on_load_game_data(8, &[1, 2, 3], 5_000, 105_000);
+        c1.on_load_game_data(8, &[1, 2, 3], false, 5_000, 105_000);
         let saved = c1.snapshot().clone();
 
         let mut c2 = JoinCoordinator::new(InstallMode::Tiny, 555, 11, 6_000, 106_000, StageSizes::default());
