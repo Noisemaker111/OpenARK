@@ -678,14 +678,31 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
         more
     };
     let natural: Vec<_> = if takes.len() < 2 { Vec::new() } else { (0..takes.len()).map(|k| strangers(&takes[k].1.0, takes, Some(k))).collect() };
-    // What lands somewhere else in most of the recordings, as supply crates do, is drawn anew each time. Its kind is too, so a
-    // build may have as many of one as stock ever does.
+    // What lands somewhere else in most of the recordings, as supply crates do, is drawn anew each time. Its kind is too: stock's
+    // long recordings all have as many crates, and never as many of each colour. So a build may have as many in all as stock has.
     let elsewhere: Vec<_> = (0..every.len()).map(|k| strangers(&every[k].1.0, every, Some(k))).collect();
-    let drawn = |class: &String| -> u32 {
-        let has: Vec<u32> = every.iter().filter_map(|(_, (s, _))| s.seen.get(class)).map(|ids| ids.values().sum()).collect();
-        let moved = elsewhere.iter().filter(|m| m.contains_key(class)).count();
-        if most(moved, has.len()) { has.into_iter().max().unwrap_or(0) } else { 0 }
+    let family = |class: &str| class.split('_').next().unwrap_or(class).to_string();
+    let anew: BTreeSet<&String> = every.iter().flat_map(|(_, (s, _))| s.seen.keys()).filter(|class| {
+        let has = every.iter().filter(|(_, (s, _))| s.seen.contains_key(*class)).count();
+        !is_creature(class) && most(elsewhere.iter().filter(|m| m.contains_key(*class)).count(), has)
+    }).collect();
+    let kinds: BTreeSet<String> = anew.iter().map(|class| family(class)).collect();
+    // One kind of crate stock drew only once is still a crate.
+    let drawn: BTreeSet<&String> = every.iter().flat_map(|(_, (s, _))| s.seen.keys()).filter(|class| {
+        anew.contains(class) || (kinds.contains(&family(class)) && every.iter().filter(|(_, (s, _))| s.seen.contains_key(*class)).count() == 1)
+    }).collect();
+    let in_all = |v: &View| -> BTreeMap<String, u32> {
+        let mut m = BTreeMap::new();
+        for (class, ids) in v.seen.iter().filter(|(class, _)| drawn.contains(class)) {
+            *m.entry(family(class)).or_default() += ids.values().sum::<u32>();
+        }
+        m
     };
+    let mut at_most: BTreeMap<String, u32> = BTreeMap::new();
+    for (of, n) in every.iter().flat_map(|(_, (s, _))| in_all(s)) {
+        let m = at_most.entry(of).or_default();
+        *m = (*m).max(n);
+    }
     let stock_has = |class: &String| takes.iter().any(|(_, (s, _))| s.seen.contains_key(class));
     let wanderers = |m: &BTreeMap<String, (u32, String)>| m.iter().filter(|(c, _)| is_creature(c)).map(|(_, (n, _))| n).sum::<u32>();
     let roam = natural.iter().map(wanderers).max().unwrap_or(0);
@@ -702,9 +719,18 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
                 continue;
             }
             // Supply crates land where they like; a wall does not.
-            let allowed = natural.iter().filter_map(|m| m.get(class)).map(|(n, _)| *n).max().unwrap_or(0).max(drawn(class));
+            if drawn.contains(class) {
+                continue;
+            }
+            let allowed = natural.iter().filter_map(|m| m.get(class)).map(|(n, _)| *n).max().unwrap_or(0);
             if *n > allowed {
                 things.push(format!("{n} {class} stock never shows, such as at {id}; its recordings differ by {allowed} ({})", run.name));
+            }
+        }
+        for (of, n) in in_all(o) {
+            let allowed = at_most.get(&of).copied().unwrap_or(0);
+            if n > allowed {
+                things.push(format!("{n} {of} of every kind, stock at most {allowed} ({})", run.name));
             }
         }
     }
@@ -1060,11 +1086,43 @@ fn answered(sessions: &[&Session], views: &[Pair], sheet: &mut Sheet) -> Vec<Str
             a == b && fits(&call, a, x, y)
         })
     };
+    // Which of several blows brings out the flint is chance. What stock says as often in every take of a scene, but not after the
+    // same one of several like requests, is asked for once over them all.
+    let mut runs: BTreeMap<String, BTreeMap<usize, Vec<BTreeMap<String, usize>>>> = BTreeMap::new();
+    for (i, name, nth) in asked.iter().filter(|(i, ..)| !scene(&sessions[*i].name).is_empty()) {
+        let mut said = BTreeMap::new();
+        for (call, args) in replies(&views[*i].0, &polls, name, *nth).unwrap_or_default() {
+            *said.entry(format!("{call} {}", about(args))).or_default() += 1;
+        }
+        runs.entry(feature(*i, name)).or_default().entry(*i).or_default().push(said);
+    }
+    let mut wanders: BTreeSet<(String, String)> = BTreeSet::new();
+    for (feature, takes) in runs {
+        let calls: BTreeSet<&String> = takes.values().flatten().flat_map(|said| said.keys()).collect();
+        for call in calls {
+            let after: Vec<Vec<usize>> = takes.values().map(|t| t.iter().map(|said| said.get(call).copied().unwrap_or(0)).collect()).collect();
+            let total = |t: &Vec<usize>| t.iter().sum::<usize>();
+            if after.iter().any(|t| *t != after[0]) && after.iter().all(|t| t.len() == after[0].len() && total(t) == total(&after[0])) {
+                wanders.insert((feature.clone(), call.clone()));
+            }
+        }
+    }
     let mut extra = Vec::new();
     for (i, name, nth) in &asked {
         let feature = feature(*i, name);
-        let want = replies(&views[*i].0, &polls, name, *nth).unwrap_or_default();
-        let got = replies(&views[*i].1, &polls, name, *nth);
+        let roams = |(call, args): &Reply| wanders.contains(&(feature.clone(), format!("{call} {}", about(args))));
+        // What wanders is asked for with the first of them.
+        let gather = |v| -> Option<Vec<Reply>> {
+            let mut said = replies(v, &polls, name, *nth)?;
+            said.retain(|r| !roams(r));
+            if *nth == 0 {
+                let every = asked.iter().filter(|(j, n, _)| j == i && n == name).filter_map(|(.., nth)| replies(v, &polls, name, *nth));
+                said.extend(every.flatten().filter(|r| roams(r)));
+            }
+            Some(said)
+        };
+        let want = gather(&views[*i].0).unwrap_or_default();
+        let got = gather(&views[*i].1);
         if !heard.contains(&feature) {
             extra.extend(got.unwrap_or_default().iter().map(|(n, _)| format!("{n} after {name} ({})", sessions[*i].name)));
             continue;
