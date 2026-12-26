@@ -1819,11 +1819,11 @@ async function main() {
   const args = process.argv.slice(2);
   const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
   const jsonMode = args.includes("--json");
-  const noCache = args.includes("--no-cache");
   const verifyStubs = args.includes("--verify-stubs");
   const verifyRaw = args.includes("--verify-raw");
   const why = flag("--why");
   const baseRef = flag("--base");
+  const noCache = args.includes("--no-cache") || Boolean(baseRef);
   const explicitExe = flag("--probe-exe");
 
   const t0 = performance.now();
