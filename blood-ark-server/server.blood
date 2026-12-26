@@ -1142,7 +1142,19 @@ pub fn ArkServer.poll_udp_ms(
     game_fd: std.os.Fd,
     now_ms: u64,
 ) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
-    srv.utc_secs = (std.sys.Clock.wall().ns / 1_000_000_000i64).to_u32()
+    srv.poll_udp_dated(query_fd, game_fd, now_ms, (std.sys.Clock.wall().ns / 1_000_000_000i64).to_u32())
+}
+
+/// The same poll on a given date: a replay has the date of its recording, not of the machine.
+/// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), FDateTime::UtcNow
+fn ArkServer.poll_udp_dated(
+    mut srv: ArkServer,
+    query_fd: std.os.Fd,
+    game_fd: std.os.Fd,
+    now_ms: u64,
+    utc_secs: u32,
+) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
+    srv.utc_secs = utc_secs
     srv.drop_silent_peers(now_ms)
     srv.finish_kicks(now_ms)
     srv.last_now_ms = now_ms
