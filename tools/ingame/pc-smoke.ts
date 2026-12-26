@@ -7,6 +7,7 @@
 // (`server-reload` was dropped: the release's own canary hot-swap covers it.)
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpus, freemem } from "node:os";
 import { join, resolve } from "node:path";
 import { defaultRigHome, readLease, RIG_MIN_RAM_GIB, RIG_MIN_VRAM_MIB, slotPaths } from "../accept/lease.ts";
 import { jonPids } from "../accept/rig.ts";
@@ -77,23 +78,21 @@ export function shouldAbortPcSmoke(r: RoomState | null): { abort: false } | { ab
   return { abort: false };
 }
 
-/** Measures current free RAM, free GPU VRAM, and average CPU load on this PC. */
+/** Idle and total ticks summed over every core since boot. */
+function cpuTicks(): [number, number] {
+  return cpus().reduce<[number, number]>(([idle, total], c) => [idle + c.times.idle, total + c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq], [0, 0]);
+}
+
+/** Measures current free RAM, free GPU VRAM, and CPU load averaged over 3 s on this PC. Read in-process: a PowerShell
+ *  query took 7-11 s on a busy PC (past its own timeout, which aborted the smoke) and mostly counted its own start. */
 export function readLocalRoom(): RoomState | null {
   if (process.platform !== "win32") return null;
-  const r = spawnSync(
-    "powershell",
-    [
-      "-NoProfile",
-      "-Command",
-      "$os=Get-CimInstance Win32_OperatingSystem;$cpu=(Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average;Write-Output (\"{0}|{1}\" -f ($os.FreePhysicalMemory/1MB),$cpu)",
-    ],
-    { encoding: "utf8", timeout: 10_000 },
-  );
-  if (r.status !== 0) return null;
-  const [ramStr, cpuStr] = `${r.stdout ?? ""}`.trim().split("|");
-  const freeRamGiB = Number(ramStr);
-  const cpuPct = cpuStr !== undefined && cpuStr !== "" && Number.isFinite(Number(cpuStr)) ? Number(cpuStr) : null;
-  if (!Number.isFinite(freeRamGiB) || freeRamGiB < 0) return null;
+  const [idle0, total0] = cpuTicks();
+  Bun.sleepSync(3_000);
+  const [idle1, total1] = cpuTicks();
+  const cpuPct = total1 > total0 ? 100 * (1 - (idle1 - idle0) / (total1 - total0)) : null;
+  const freeRamGiB = freemem() / 1024 ** 3;
+  if (!Number.isFinite(freeRamGiB) || freeRamGiB <= 0) return null;
   let freeVramMiB: number | null = null;
   const g = spawnSync("nvidia-smi", ["--query-gpu=memory.free", "--format=csv,noheader,nounits"], { encoding: "utf8", timeout: 5_000 });
   if (g.status === 0) {

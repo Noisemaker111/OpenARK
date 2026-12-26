@@ -81,6 +81,9 @@ describe("discovery", () => {
       ]);
       expect(cargoTestArgs(onWin[0]!)).toEqual(["test", "--manifest-path", "Cargo.toml", "--workspace", "--profile", "fast", "--features", "a/serde", "--exclude", "lin"]);
       expect(cargoTestArgs(onWin[1]!)).toEqual(["test", "--manifest-path", "win/Cargo.toml", "--workspace"]);
+      // A changed-only run asks for a package's features only when it tests that package.
+      expect(cargoTestArgs({ ...onWin[0]!, only: ["lin"] })).toEqual(["test", "--manifest-path", "Cargo.toml", "-p", "lin", "--profile", "fast"]);
+      expect(cargoTestArgs({ ...onWin[0]!, only: ["a"] })).toContain("a/serde");
       const onLinux = cargoWorkspaces(root, "linux");
       expect(onLinux[0]!.excluded).toEqual([]);
       expect(onLinux[1]!.skip).toBe("runs on windows only");

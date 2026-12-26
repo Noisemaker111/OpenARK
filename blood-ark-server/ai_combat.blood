@@ -185,6 +185,7 @@ pub struct ActorGameplay {
     pub is_tamed: u8
     pub is_dead: u8
     pub unconscious: u8
+    pub dont_wander: u8
     pub base_level: i32
     pub extra_level: u16
     pub xp: f32
@@ -321,6 +322,7 @@ pub fn make_actor_gameplay_row(
         is_tamed: 0u8,
         is_dead: 0u8,
         unconscious: 0u8,
+        dont_wander: 0u8,
         base_level: lvl,
         extra_level: 0u16,
         xp: 0.0f32,
@@ -934,7 +936,7 @@ pub fn step_ai_and_status_tick(
             actors.ay[i] = 0.0f32
             actors.az[i] = 0.0f32
             actors.flags[i] = FLAG_NONE
-            if gp.ai_state_timer[i] <= 0.0f32 { start_wander(actors, mut gp, collision, shapes, i, tick_num, is_aquatic) }
+            if gp.dont_wander[i] == 0u8 && gp.ai_state_timer[i] <= 0.0f32 { start_wander(actors, mut gp, collision, shapes, i, tick_num, is_aquatic) }
         } else if st == AI_STATE_WANDER {
             let left = Vec3.new(gp.goal_x[i] - actors.px[i], gp.goal_y[i] - actors.py[i], if is_aquatic { gp.goal_z[i] - actors.pz[i] } else { 0.0f32 })
             if left.len_sq() < gp.ai[i].idle.reach * gp.ai[i].idle.reach || gp.ai_state_timer[i] <= 0.0f32 || gp.stuck_ticks[i] > 18u16 {

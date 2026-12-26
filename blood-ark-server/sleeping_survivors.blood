@@ -35,7 +35,9 @@ fn ArkServer.load_sleeper_pitches(mut srv: ArkServer, save: ArkSave) {
         let obj = save.objects[at]
         if obj.location is .Some(l) { let _ = srv.sleeper_pitch.insert(i, l.pitch) }
         let look = Vec.with_capacity<f32>(SLEEPER_LOOK_VALUES)
+        // A save holds only what differs from the class.
         for _ in 0..SLEEPER_LOOK_VALUES { look.push(0.0f32) }
+        for k in 0..srv.pawn_cdo_colors.len() { look[k] = srv.pawn_cdo_colors[k] }
         let colored = false
         for pi in 0..obj.properties.len() {
             let prop = obj.properties[pi]
@@ -142,6 +144,13 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     let _ = srv.layout_char.set_by_name(mut vals, "Instigator", .Object { v: guid })
     let _ = srv.layout_char.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[ai] })
     let _ = srv.layout_char.set_by_name(mut vals, "bIsSleeping", .Bool { v: true })
+    // A ragdoll's movement is off, and it lies where it is spawned.
+    // @derived ShooterGameServer.pdb APrimalCharacter::SetRagdollPhysics (0x004cb3d0) StopMovementImmediately, DisableMovement
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: MODE_NONE })
+    let rest = actor_rep_movement(srv.actors, ai)
+    rest.location = srv.sleeper_at(ai)
+    rest.linear_velocity = Vec3.zero()
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: rest })
     let _ = srv.layout_char.set_by_name(mut vals, "LinkedPlayerDataID", .UInt64 { v: srv.metadata[ai].steam_id })
     let linked_pid = srv.metadata[ai].steam_id
     let sent_profile_id = false

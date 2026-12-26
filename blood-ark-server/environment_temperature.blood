@@ -19,8 +19,9 @@ pub const HYPOTHERMIA_DEGREES: f32 = 7.0f32
 pub fn temperature_status_state(temp: f32, hypo_insul: f32, hyper_insul: f32) -> i8 {
     let hyper_off = hyper_insul * INSULATION_DEGREES_PER_POINT
     let hypo_off = hypo_insul * INSULATION_DEGREES_PER_POINT
-    if temp >= HYPERTHERMIA_DEGREES + hyper_off { 2i8 }
-    else if temp >= HOT_DEGREES + hyper_off { 1i8 }
+    // @derived ShooterGame/Content PlayerCharacterStatusComponent_BP StatusStateThresholds[6] HighThresholdStatusStateValues=[37.0 (Hyperthermia=1), 26.0 (Hot=2)]
+    if temp >= HYPERTHERMIA_DEGREES + hyper_off { 1i8 }
+    else if temp >= HOT_DEGREES + hyper_off { 2i8 }
     else if temp <= HYPOTHERMIA_DEGREES - hypo_off { -2i8 }
     else if temp <= COLD_DEGREES - hypo_off { -1i8 }
     else { 0i8 }

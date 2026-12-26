@@ -139,6 +139,7 @@ priv fn clone_actor_inventory(inv: ActorInventory) -> ActorInventory {
         craft_queue: inv.craft_queue.clone(),
         folders: inv.folders.clone(),
         last_prevent_spoil_mult: inv.last_prevent_spoil_mult,
+        trimmed_weight: inv.trimmed_weight,
     }
 }
 
@@ -307,6 +308,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             is_tamed: src.is_tamed[i],
             is_dead: src.is_dead[i],
             unconscious: src.unconscious[i],
+            dont_wander: src.dont_wander[i],
             base_level: src.base_level[i],
             extra_level: src.extra_level[i],
             xp: src.xp[i],

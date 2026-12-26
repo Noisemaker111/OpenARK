@@ -102,7 +102,7 @@ priv fn pv_compile_gsc_vs(gsc: str, name: str, entry: str, cb_base: u32, flat_ou
 }
 
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin
-priv fn pv_make_fs_pipe(
+pub fn pv_make_fs_pipe(
     play: u64, vs_m: u64, vs_ep: str, fs_m: u64, fs_ep: str,
     vbl_stride: u32, n_va: u32, fmt: u32, wmask: u32,
     blend: bool, cop: u32, csrc: u32, cdst: u32, aop: u32, asrc: u32, adst: u32,
@@ -141,6 +141,7 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
     let tonemap_ps = std.bytes.load_u64_le(pb, 80u64)
     let fxaa_ps = std.bytes.load_u64_le(pb, 88u64)
     let dims = std.bytes.load_u64_le(pb, 96u64)
+    let hzb_ps = std.bytes.load_u64_le(pb, 104u64)
     let w0 = (dims >> 32u64).to_u32(); let h0 = (dims & 0xFFFFFFFFu64).to_u32()
     let fw = if w0 > 0u32 { w0.to_f32() } else { 1280.0f32 }
     let fh = if h0 > 0u32 { h0.to_f32() } else { 720.0f32 }
@@ -262,13 +263,13 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
     }
 
     // Build shared BloomSetup, Downsample, SkyLight, SSAO (3), ShadowProj (2), DefLight, AtmoFog, Tonemap, FXAA pipelines
-    let p_h = Vec.filled(48u64, 0u64)
+    let p_h = Vec.filled(52u64, 0u64)
     if bloom_setup_ps != 0u64 && st.bs_vs_shader != 0u64 {
         let b = std.bytes.Bytes.with_capacity(72u64)
         wgpu_bgl_push_buf(mut b, 0u32, WGPU_STAGE_FRAGMENT); wgpu_bgl_push_samp(mut b, 16u32, WGPU_STAGE_FRAGMENT, true)
         wgpu_bgl_push_tex(mut b, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
         let bgl = WgpuFfi.create_bgl(b.view_of()); let pl = wgpu_create_pipeline_layout_2(bgl, st.vs_bgl)
-        p_h[0u64] = bgl; p_h[1u64] = pv_make_fs_pipe(pl, st.bs_vs_shader, "vs_bloom_setup_dxbc", bloom_setup_ps, "fs_bloom_setup_dxbc", 32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
+        p_h[0u64] = bgl; p_h[1u64] = pv_make_fs_pipe(pl, st.bs_vs_shader, "vs_bloom_setup_dxbc", bloom_setup_ps, "fs_bloom_setup_dxbc", 32u32, 2u32, WGPU_FMT_RG11B10_UFLOAT, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
         p_h[2u64] = WgpuFfi.create_buffer(19u64 * 16u64, cu)
     }
     if downsample_ps != 0u64 && st.ds_vs_shader != 0u64 {
@@ -380,9 +381,21 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
         p_h[40u64] = bgl; p_h[41u64] = pv_make_fs_pipe(pl, st.fxaa_vs_shader, "vs_fxaa_dxbc", fxaa_ps, "fs_fxaa_dxbc", 32u32, 2u32, WGPU_FMT_BGRA8_UNORM, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
         p_h[42u64] = WgpuFfi.create_buffer(25u64 * 16u64, cu)
     }
+    if hzb_ps != 0u64 && st.pp_vs_shader != 0u64 {
+        let b = std.bytes.Bytes.with_capacity(72u64)
+        wgpu_bgl_push_buf(mut b, 0u32, WGPU_STAGE_FRAGMENT)
+        wgpu_bgl_push_samp(mut b, 16u32, WGPU_STAGE_FRAGMENT, false)
+        wgpu_bgl_push_tex(mut b, 32u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_UNFILTERABLE_FLOAT, WGPU_VDIM_2D)
+        let bgl = WgpuFfi.create_bgl(b.view_of()); let pl = wgpu_create_pipeline_layout_2(bgl, st.vs_bgl)
+        p_h[44u64] = bgl
+        p_h[45u64] = pv_make_fs_pipe(pl, st.pp_vs_shader, "vs_pp_dxbc", hzb_ps, "fs_hzb_build_dxbc", 32u32, 2u32, WGPU_FMT_R16_FLOAT, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
+        p_h[46u64] = WgpuFfi.create_buffer(16u64, cu)
+        let hcb: Vec<f32> = [1.0f32 / fw, 1.0f32 / fh, 0.0f32, 0.0f32]
+        if p_h[46u64] != 0u64 { let _ = wgpu_write_f32s(p_h[46u64], hcb.view_of()) }
+    }
 
     // Publish all VS + post pipeline handles to ArkWgpuHost
-    let vp = std.bytes.Bytes.with_capacity(80u64 * 8u64)
+    let vp = std.bytes.Bytes.with_capacity(86u64 * 8u64)
     vp.push_u64_le(st.eye_view0); vp.push_u64_le(st.eye_view1)
     vp.push_u64_le(st.vs_shader); vp.push_u64_le(st.bs_vs_shader); vp.push_u64_le(st.ds_vs_shader)
     vp.push_u64_le(st.pp_vs_shader); vp.push_u64_le(st.scr_vs_shader); vp.push_u64_le(st.dl_vs_shader)
@@ -395,7 +408,7 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
     vp.push_u64_le(st.vs_bg0); vp.push_u64_le(st.vs_bg1); vp.push_u64_le(st.vs_bg_one)
     vp.push_u64_le(st.dl_vs_bg); vp.push_u64_le(st.atmo_vs_bg); vp.push_u64_le(st.sp_vs_bg)
     vp.push_u64_le(st.lut_vs_bg); vp.push_u64_le(st.fxaa_vs_bg)
-    for i in 0u64..44u64 { vp.push_u64_le(p_h[i]) }
+    for i in 0u64..52u64 { vp.push_u64_le(p_h[i]) }
     let _ = ArkWgpuHost.set_post_vs_pass(vp.view_of())
     st
 }

@@ -11,7 +11,9 @@ export interface GateResult { errors: string[]; warnings: string[]; ok: string[]
 
 const same = (a: string[] = [], b: string[] = []) => a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
 
-export function parityGate(release: boolean, l: Ledger = readLedger()): GateResult {
+/** `server: false` judges only the client opts: a client release ships no server code, and the server's own records
+ *  are about what `vps live` puts on the maps. */
+export function parityGate(release: boolean, l: Ledger = readLedger(), server = true): GateResult {
   const r: GateResult = { errors: [], warnings: [], ok: [], rerun: [] };
   const need = (c: Case, why: string, match: (bits?: string[]) => boolean = () => true) => {
     const rec = latest(l, c.id, (x) => x.pass && match(x.bits) && x.a.tick === c.a.tick && x.b.tick === c.b.tick);
@@ -30,25 +32,27 @@ export function parityGate(release: boolean, l: Ledger = readLedger()): GateResu
     if (recordExercised(rec) === false) r.warnings.push(`${c.id}: the passing record's route moved no dinos (E21, tools/parity/floor.ts): it proves nothing about movement, speed or AI throttles`);
   };
 
-  // An INVALID run (different worlds, a route that moved nothing) says nothing about the tolerances.
-  const calib = latest(l, "stock-vs-stock", (x) => !x.problems.length);
-  if (!calib) r.rerun.push("stock-vs-stock");
-  if (!calib) {
-    r.errors.push("stock-vs-stock: the tolerances were never checked against two stock runs. Run: openark parity run stock-vs-stock");
-  } else if (!calib.pass) r.errors.push(`stock-vs-stock failed ${calib.at}: the tolerances are tighter than stock's own noise (tools/parity/diff.ts TOLERANCE)`);
-  const blind = latest(l, "behavior-shortcuts");
-  if (blind?.pass) r.errors.push(`behavior-shortcuts passed ${blind.at}: the harness can't see frozen dinos or supply drops, so no record can be trusted`);
-  const frozen = latest(l, "wild-frozen");
-  if (frozen?.pass) r.errors.push(`wild-frozen passed ${frozen.at}: the route's stand-in no longer wakes wild AI, so no record says anything about dinos`);
+  if (server) {
+    // An INVALID run (different worlds, a route that moved nothing) says nothing about the tolerances.
+    const calib = latest(l, "stock-vs-stock", (x) => !x.problems.length);
+    if (!calib) r.rerun.push("stock-vs-stock");
+    if (!calib) {
+      r.errors.push("stock-vs-stock: the tolerances were never checked against two stock runs. Run: openark parity run stock-vs-stock");
+    } else if (!calib.pass) r.errors.push(`stock-vs-stock failed ${calib.at}: the tolerances are tighter than stock's own noise (tools/parity/diff.ts TOLERANCE)`);
+    const blind = latest(l, "behavior-shortcuts");
+    if (blind?.pass) r.errors.push(`behavior-shortcuts passed ${blind.at}: the harness can't see frozen dinos or supply drops, so no record can be trusted`);
+    const frozen = latest(l, "wild-frozen");
+    if (frozen?.pass) r.errors.push(`wild-frozen passed ${frozen.at}: the route's stand-in no longer wakes wild AI, so no record says anything about dinos`);
 
-  const bits = defaultArkfixBits();
-  const sameTick = sameTickBits();
-  need(findCase("arkfix-defaults"), `${sameTick.length} arkfix bits are on by default (judged at one tick)`, (b) => same(b, sameTick));
-  if (lowTickDefault()) need(findCase("low-tick-when-empty"), "panel maps launch with low_tick_when_empty on");
-  // A faster tick than stock is itself a change: stock rules that count frames must still run per
-  // world second as stock's do at 30 (Stage 96).
-  const tick = panelTickRate();
-  if (tick !== STOCK_TICK) need(findCase("tick-vs-stock-30"), `panel maps tick at ${tick} Hz, stock ARK at ${STOCK_TICK}`, (b) => same(b, bits));
+    const bits = defaultArkfixBits();
+    const sameTick = sameTickBits();
+    need(findCase("arkfix-defaults"), `${sameTick.length} arkfix bits are on by default (judged at one tick)`, (b) => same(b, sameTick));
+    if (lowTickDefault()) need(findCase("low-tick-when-empty"), "panel maps launch with low_tick_when_empty on");
+    // A faster tick than stock is itself a change: stock rules that count frames must still run per
+    // world second as stock's do at 30 (Stage 96).
+    const tick = panelTickRate();
+    if (tick !== STOCK_TICK) need(findCase("tick-vs-stock-30"), `panel maps tick at ${tick} Hz, stock ARK at ${STOCK_TICK}`, (b) => same(b, bits));
+  }
 
   const unproven = new Set(l.client_opts_unproven.opts);
   // Feature opts (a wheel, chat, hit agreement) change the game on purpose: a stock A/B can't prove

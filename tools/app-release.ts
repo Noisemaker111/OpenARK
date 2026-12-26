@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // One command from origin/main to players: a payload-only fix or a full OpenARK.exe release.
 //
-//   bun tools/openark.ts app-release [--bump patch|minor] [--full] [--dry-run] [--local] [--rehearse] [--ci-ref <ref>] [--no-site]
+//   bun tools/openark.ts app-release [--bump patch|minor] [--full | --payload-only] [--tag vX.Y.Z] [--dry-run] [--local] [--rehearse] [--ci-ref <ref>] [--no-site]
 //
 // Security & build boundary:
 //   - The signed payload bundle (`ark_payload.dll`, `d3d11.dll`, `ark_symbols.bin`, manifest) is built
@@ -68,7 +68,7 @@ export const PAYLOAD_FEED_MANIFEST = "ark-payload.manifest.json";
  * release at `sha` (`openark ingame verify`). Throws the verdict when either is missing.
  */
 export function releaseGate(sha: string): string {
-  const parity = parityGate(true);
+  const parity = parityGate(true, undefined, false);
   if (parity.errors.length) throw new Error(`${gateText(parity)}\nA speedup only ships with a passing world-parity run on this code (openark parity).`);
   const v = ingameVerdict(sha, waiting(sha), ["client"]);
   const text = formatVerdict(sha, v);
@@ -372,7 +372,7 @@ export function verifyCloudflareDeployment(
 async function runCli(args: string[]): Promise<number> {
   const root = resolve(import.meta.dir, "..");
   if (args.includes("-h") || args.includes("--help")) {
-    console.log("usage: openark app-release [--bump patch|minor] [--full] [--dry-run] [--local] [--rehearse] [--ci-ref <ref>] [--no-site]");
+    console.log("usage: openark app-release [--bump patch|minor] [--full | --payload-only] [--tag vX.Y.Z] [--dry-run] [--local] [--rehearse] [--ci-ref <ref>] [--no-site]");
     return 0;
   }
   const has = (f: string) => args.includes(f);
@@ -546,25 +546,23 @@ async function runCli(args: string[]): Promise<number> {
         say(`   ${rehearse ? "rehearse" : "dry run"} on ${branch || "detached HEAD"} (${headSha.slice(0, 10)})`);
       }
       const latest = latestReleaseTag(sh(["git", "tag", "--list", "v*", "--sort=-v:refname"]).split(/\r?\n/));
-      const changed = latest ? exeInputsChanged(latest, root) : ["(no earlier release)"];
-      mode = has("--full") || changed.length ? "full" : "payload-only";
-      const nextTag = mode === "full" ? appVersion(root) : computeNextReleaseTag(latest, bump);
+      // The exe is compared with the last release that carried one: a payload-only `v*` tag ships none.
+      const lastExe = latest
+        ? sh(["gh", "release", "list", "-R", REPO, "--exclude-pre-releases", "--exclude-drafts", "--limit", "30", "--json", "tagName", "--jq", "[.[] | select(.tagName | startswith(\"v\"))][0].tagName"])
+        : "";
+      const changed = lastExe ? exeInputsChanged(lastExe, root) : ["(no earlier release)"];
+      // --payload-only ships the game payload while an app change is not ready for players.
+      mode = has("--payload-only") ? "payload-only" : has("--full") || changed.length ? "full" : "payload-only";
+      // --tag skips past payload codes already signed outside a release (dev sends, prepared rollbacks).
+      const nextTag = mode === "full" ? appVersion(root) : opt("--tag") ?? computeNextReleaseTag(latest, bump);
+      if (mode === "payload-only" && latest) requireNewerThanReleased(nextTag, latest);
       if (mode === "full" && !relaxRef) requireNewerThanReleased(nextTag, latest);
       say(`   next tag ${nextTag} (latest ${latest ?? "none"}) at ${headSha.slice(0, 7)}`);
-      say(`   mode ${mode}: ${has("--full") ? "--full" : changed.length
-        ? `${changed.length} app file(s) changed since ${latest}, e.g. ${changed.slice(0, 3).join(", ")}`
-        : `no app files changed since ${latest}`}`);
-      let minApp = latest ?? "";
-      if (mode === "payload-only") {
-        try {
-          // `v*` tags only: a payload-only release is now stable `latest` under its
-          // `payload-v*` tag (Stage 131) and must never read as the minimum app version.
-          minApp = sh(["gh", "release", "list", "-R", REPO, "--exclude-pre-releases", "--limit", "10", "--json", "tagName", "--jq", "[.[] | select(.tagName | startswith(\"v\"))][0].tagName"]);
-        } catch (e) {
-          if (!relaxRef) throw e;
-        }
-        say(`   players need OpenARK ${minApp} or newer for this payload (older apps get the exe update first)`);
-      }
+      say(`   mode ${mode}: ${has("--full") ? "--full" : has("--payload-only") ? "--payload-only" : changed.length
+        ? `${changed.length} app file(s) changed since ${lastExe}, e.g. ${changed.slice(0, 3).join(", ")}`
+        : `no app files changed since ${lastExe}`}`);
+      let minApp = lastExe;
+      if (mode === "payload-only") say(`   players need OpenARK ${minApp} or newer for this payload (older apps get the exe update first)`);
       return { headSha, nextTag, minApp };
     });
 

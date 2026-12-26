@@ -599,8 +599,10 @@ pub fn ArkServer.load_workshop_mods(
     let warnings = srv.workshop_mods.load_mods_list(root, ids)
     srv.a2s_state.mods = srv.workshop_mods.to_a2s_mod_entries()
     srv.structures.mod_rules = srv.workshop_mods.structure_rules
-    srv.load_mod_actors(resolve_ark_map_roots(map_dir))
-    srv.use_remapped_items(resolve_ark_map_roots(map_dir))
+    let mod_roots = resolve_ark_map_roots(map_dir)
+    srv.load_mod_actors(mod_roots)
+    srv.use_remapped_items(mod_roots)
+    srv.engrams.load_mod_engrams(mod_roots, srv.workshop_mods)
     warnings
 }
 
@@ -1246,6 +1248,7 @@ pub fn ArkServer.poll_udp_ms(
             }
         }
     }
+    srv.step_swings(FIXED_DT_30HZ)
     srv.time_depleted_nodes()
     srv.load_visible_foliage_levels()
 }

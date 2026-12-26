@@ -211,9 +211,9 @@ pub fn gc_update_csm_and_ssao_cbs(
                 cb0[base + 2u64] =  sz0 - (if c == 3u64 { c_bias[ci] } else { 0.0f32 })
                 cb0[base + 3u64] =  sw0
             }
-            // Stock ARK High [ShadowQuality@2]: r.Shadow.MaxResolution=1024
+            // Stock ARK Epic/RenderDoc shadow depth target: r.Shadow.MaxResolution=2048
             cb0[2u64] = 220.0f32
-            cb0[4u64] = 1024.0f32; cb0[5u64] = 1024.0f32; cb0[6u64] = 1.0f32 / 1024.0f32; cb0[7u64] = 1.0f32 / 1024.0f32
+            cb0[4u64] = 2048.0f32; cb0[5u64] = 2048.0f32; cb0[6u64] = 1.0f32 / 2048.0f32; cb0[7u64] = 1.0f32 / 2048.0f32
             // Stock UE4 FShadowProjectionPS::SetParameters: ShadowFadeFraction = 1.0 for active CSM cascades
             cb0[105u64] = 1.0f32
             cb0[106u64] = 1.0f32

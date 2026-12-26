@@ -229,7 +229,11 @@ fn ArkServer.dino_relevant(srv: ArkServer, viewer: u64, ai: u64) -> bool {
     if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE { return false }
     let from = Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer])
     let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    if !past_any_bounds(from, at, srv.widest_stasis, VIEW_HALF_SIZE_CM) && in_view_box(from, at, stasis_extent(srv.gameplay.ai[ai].stasis_radius, srv.actors.yaw[ai]), srv.gameplay.ai[ai].net_range) { return true }
+    if !srv.gameplay.ai[ai].spatialized {
+        if srv.in_net_range(viewer, at.x, at.y, at.z, srv.gameplay.ai[ai].net_cull_sq) { return true }
+    } else if !past_any_bounds(from, at, srv.widest_stasis, VIEW_HALF_SIZE_CM) && in_view_box(from, at, stasis_extent(srv.gameplay.ai[ai].stasis_radius, srv.actors.yaw[ai]), srv.gameplay.ai[ai].net_range) {
+        return true
+    }
     // The pawn a survivor is riding is always relevant to them.
     srv.gameplay.mounted_dino_idx[viewer] == ai.to_i64().to_i32()
 }
@@ -342,12 +346,44 @@ priv fn landscape_tile_name_at(w: CollisionWorld, x: f32, y: f32) -> str {
     ""
 }
 
-/// Sets `ReplicatedBasedMovement.MovementBase` (handle 23)
-/// for a grounded dino standing on a cooked `ULandscapeHeightfieldCollisionComponent` tile.
-/// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00)
+/// Returns the cooked static mesh component path owning `face` in `w.static_bvh`, or `""`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024dd3a0)
+priv fn static_base_path_for_face(w: CollisionWorld, face: u32) -> str {
+    let lo = 0u64
+    let hi = w.tri_sources.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2u64
+        let (end_t, _) = w.tri_sources[mid]
+        if face < end_t { hi = mid } else { lo = mid + 1u64 }
+    }
+    if lo < w.tri_sources.len() {
+        let (_, path) = w.tri_sources[lo]
+        return path.clone()
+    }
+    ""
+}
+
+/// Sets `ReplicatedBasedMovement.MovementBase` (handle 23) for a grounded dino standing on
+/// a cooked static mesh (`Cave_1`, `D4_Far_WIP`, etc.) or `ULandscapeHeightfieldCollisionComponent` tile.
+/// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00), UCharacterMovementComponent::FindFloor (0x024dd3a0)
 pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
     if ai >= srv.actors.len() || srv.actors.mode[ai] != MODE_WALKING { return }
-    let tile_name = landscape_tile_name_at(srv.collision, srv.actors.px[ai], srv.actors.py[ai])
+    let x = srv.actors.px[ai]
+    let y = srv.actors.py[ai]
+    let pz = srv.actors.pz[ai]
+    let land = srv.collision.landscape_z_at(x, y, pz + 60.0f32)
+    if srv.collision.static_bvh.raycast(Vec3 { x, y, z: pz + 60.0f32 }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) is .Some(hit) && hit.normal.z >= 0.707f32 {
+        let on_mesh = match land { .Some(lz) => hit.impact_point.z > lz - 5.0f32, .None => true }
+        if on_mesh {
+            let path = static_base_path_for_face(srv.collision, hit.face_index)
+            if !path.is_empty() {
+                let base_guid = srv.guid_cache.register_static_path(path, Guid.zero())
+                let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base_guid })
+                return
+            }
+        }
+    }
+    let tile_name = landscape_tile_name_at(srv.collision, x, y)
     if tile_name.is_empty() { return }
     let base_guid = srv.guid_cache.register_static_path(
         "/Game/Maps/TheIslandSubMaps/LandscapeSublevel.LandscapeSublevel:PersistentLevel.Landscape_0.$tile_name",
@@ -363,10 +399,31 @@ pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: Ne
     let d_ctrl_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "DinoAI_${srv.actors.actor_id[ai]}")
     let _ = srv.layout_dino.set_by_name(mut d_vals, "Controller", .Object { v: d_ctrl_guid })
     let _ = srv.layout_dino.set_by_name(mut d_vals, "Instigator", .Object { v: d_guid })
-    let pitch = if ai < srv.metadata.len() { srv.metadata[ai].saved_pitch } else { 0.0f32 }
-    let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })
-    if std.f32.abs(pitch) > 0.01f32 {
-        let pos_p = if pitch < 0.0f32 { pitch + 360.0f32 } else { pitch }
+    let saved_pitch = if ai < srv.metadata.len() { srv.metadata[ai].saved_pitch } else { 0.0f32 }
+    let mode = srv.actors.mode[ai]
+    let vx = srv.actors.vx[ai]
+    let vy = srv.actors.vy[ai]
+    let vz = srv.actors.vz[ai]
+    let horiz = std.f32.sqrt(vx * vx + vy * vy)
+    let view_pitch = saved_pitch
+    let desired_pitch = saved_pitch
+    if mode == MODE_FLYING || mode == MODE_SWIMMING {
+        if horiz > 1.0f32 || std.f32.abs(vz) > 1.0f32 {
+            let p = std.f32.atan2(vz, horiz) * 180.0f32 / 3.14159265f32
+            view_pitch = if p > 25.0f32 { 25.0f32 } else if p < -25.0f32 { -25.0f32 } else { p }
+            desired_pitch = view_pitch
+        }
+    } else if mode == MODE_WALKING && horiz > 1.0f32 {
+        let step_x = srv.actors.px[ai] + vx * 0.1f32
+        let step_y = srv.actors.py[ai] + vy * 0.1f32
+        let gz0 = srv.collision.ground_z_at(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + 60.0f32, srv.actors.floor_z[ai])
+        let gz1 = srv.collision.ground_z_at(step_x, step_y, srv.actors.pz[ai] + 60.0f32, gz0)
+        let p = std.f32.atan2(gz1 - gz0, horiz * 0.1f32) * 180.0f32 / 3.14159265f32
+        view_pitch = if p > 25.0f32 { 25.0f32 } else if p < -25.0f32 { -25.0f32 } else { p }
+    }
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch: desired_pitch, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })
+    if std.f32.abs(view_pitch) > 0.01f32 {
+        let pos_p = if view_pitch < 0.0f32 { view_pitch + 360.0f32 } else { view_pitch }
         let rvp = ((pos_p * 255.0f32 / 360.0f32).to_i32() & 255i32).to_u8()
         let _ = srv.layout_dino.set_by_name(mut d_vals, "RemoteViewPitch", .Byte { v: rvp })
     }

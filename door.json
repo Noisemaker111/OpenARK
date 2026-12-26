@@ -82,11 +82,7 @@
   "queue": {
     "check": [
       "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts --rust-only --changed",
-      {
-        "run": "blood pkg fetch && BLOOD_TEST_TIMEOUT_MS=120000 blood test --skip-tag game-files",
-        "covered": true
-      },
-      "blood pkg fetch && BLOOD_TEST_TIMEOUT_MS=120000 blood test --tag game-files"
+      "blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test || { code=$?; timeout 80 blood check; exit $code; }; }"
     ],
     "direct": [
       "blood-ark-client/",

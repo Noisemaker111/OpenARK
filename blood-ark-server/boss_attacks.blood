@@ -92,7 +92,7 @@ fn attack_field(chain: Vec<ChainLink>, slot: u8, field: str) -> str {
 
 /// When in `montage` the notify `event` begins, how long it lasts, and the montage's length.
 /// @derived cooked UAnimMontage SequenceLength, Notifies[NotifyName, DisplayTime, Duration]
-priv fn montage_window(roots: ArkMapRoots, montage: str, event: str) -> (f32, f32, f32) needs { std.sys.Fs } {
+fn montage_window(roots: ArkMapRoots, montage: str, event: str) -> (f32, f32, f32) needs { std.sys.Fs } {
     let none = (0.0f32, 0.0f32, 0.0f32)
     let .Some(raw) = read_cooked_package(roots, montage) else { return none }
     let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return none }

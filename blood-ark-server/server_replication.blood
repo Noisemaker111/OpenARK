@@ -20,7 +20,6 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     let _ = srv.layout_char.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
     let _ = srv.layout_char.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_char.set_by_name(mut vals, "RemoteRole", .Byte { v: 2u8 })
-    let _ = srv.layout_char.set_by_name(mut vals, "Owner", .Object { v: pc_guid })
     let _ = srv.layout_char.set_by_name(mut vals, "Controller", .Object { v: pc_guid })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: actor_rep_movement(srv.actors, actor_idx) })
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[actor_idx] })
@@ -119,6 +118,9 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentHealth", .Float { v: srv.actors.health[actor_idx] })
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMaxHealth", .Float { v: srv.actors.max_health[actor_idx] })
     if actor_idx < srv.gameplay.len() {
+        if srv.gameplay.stasis[actor_idx] != 0u8 {
+            let _ = srv.layout_dino.set_by_name(mut vals, "bHidden", .Bool { v: true })
+        }
         let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedCurrentTorpor", .Float { v: srv.gameplay.torpor[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMaxTorpor", .Float { v: srv.gameplay.max_torpor[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "bIsSleeping", .Bool { v: srv.gameplay.unconscious[actor_idx] != 0u8 })
