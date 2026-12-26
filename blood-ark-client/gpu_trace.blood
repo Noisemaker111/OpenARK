@@ -17,6 +17,21 @@ priv fn tr_bool(bits: u32, bit: u32) -> str {
     if (bits & (1u32 << bit)) != 0u32 { "true" } else { "false" }
 }
 
+/// Converts a live allocated `WGPU_FMT_*` enum value into its canonical trace format string.
+/// @derived FSceneRenderTargets::Allocate (ShooterGame.pdb)
+priv fn tr_wgpu_fmt(fmt: u32) -> str {
+    if fmt == WGPU_FMT_RGBA16_FLOAT { return "RGBA16Float" }
+    if fmt == WGPU_FMT_RGB10A2_UNORM { return "RGB10A2Unorm" }
+    if fmt == WGPU_FMT_RGBA8_UNORM { return "RGBA8Unorm" }
+    if fmt == WGPU_FMT_BGRA8_UNORM { return "BGRA8Unorm" }
+    if fmt == WGPU_FMT_DEPTH32_FLOAT_STENCIL8 { return "Depth32FloatStencil8" }
+    if fmt == WGPU_FMT_DEPTH16_UNORM { return "Depth16Unorm" }
+    if fmt == WGPU_FMT_R32_FLOAT { return "R32Float" }
+    if fmt == WGPU_FMT_R16_FLOAT { return "R16Float" }
+    if fmt == WGPU_FMT_RG11B10_UFLOAT { return "RG11B10Ufloat" }
+    "none"
+}
+
 /// Writes one `openark-gpu-inputs-v1` JSON snapshot to `OPENARK_DUMP_GPU_INPUTS` if set.
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 pub fn gpu_trace_dump_if_enabled() needs { std.sys.Env, std.sys.Fs, ArkWgpuHost } {
@@ -28,8 +43,8 @@ pub fn gpu_trace_dump_if_enabled() needs { std.sys.Env, std.sys.Fs, ArkWgpuHost 
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 pub fn gpu_trace_dump_to_path(path: str) needs { std.sys.Fs, ArkWgpuHost } {
     if path.is_empty() { return }
-    let snap = Vec.filled(288u64, 0u8)
-    let rc = ArkWgpuHost.read_trace_snapshot(mut snap.items.slice_mut(0u64, 288u64))
+    let snap = Vec.filled(336u64, 0u8)
+    let rc = ArkWgpuHost.read_trace_snapshot(mut snap.items.slice_mut(0u64, 336u64))
     if rc != 0i32 { return }
     let v = snap.view_of()
     let w = tr_u32(v, 0u64)
@@ -42,12 +57,12 @@ pub fn gpu_trace_dump_to_path(path: str) needs { std.sys.Fs, ArkWgpuHost } {
     sb.push_str("  \"resolution\": [$w, $h],\n")
     sb.push_str("  \"camera_pos\": [${tr_f32(v, 4u64)}, ${tr_f32(v, 5u64)}, ${tr_f32(v, 6u64)}],\n")
     sb.push_str("  \"render_targets\": {\n")
-    sb.push_str("    \"scene_color\": \"RGBA16Float\",\n    \"gbuf_a_normal\": \"RGB10A2Unorm\",\n")
-    sb.push_str("    \"gbuf_b_spec_metal_ao\": \"RGBA8Unorm\",\n    \"gbuf_c_basecolor\": \"RGBA8Unorm\",\n")
-    sb.push_str("    \"gbuf_d_roughness\": \"RGBA8Unorm\",\n    \"gbuf_e_precomp_shadow\": \"RGBA8Unorm\",\n")
-    sb.push_str("    \"scene_depth\": \"Depth32FloatStencil8\",\n    \"shadow_depth\": \"Depth16Unorm\",\n")
-    sb.push_str("    \"shadow_r32\": \"R32Float\",\n    \"shadow_map_size\": 2048,\n")
-    sb.push_str("    \"shadow_cascades\": 4,\n    \"hzb\": \"R16Float\",\n    \"hdr_post\": \"RG11B10Ufloat\",\n    \"output_color\": \"BGRA8Unorm\"\n  },\n")
+    sb.push_str("    \"scene_color\": \"${tr_wgpu_fmt(tr_u32(v, 68u64))}\",\n    \"gbuf_a_normal\": \"${tr_wgpu_fmt(tr_u32(v, 69u64))}\",\n")
+    sb.push_str("    \"gbuf_b_spec_metal_ao\": \"${tr_wgpu_fmt(tr_u32(v, 70u64))}\",\n    \"gbuf_c_basecolor\": \"${tr_wgpu_fmt(tr_u32(v, 71u64))}\",\n")
+    sb.push_str("    \"gbuf_d_roughness\": \"${tr_wgpu_fmt(tr_u32(v, 72u64))}\",\n    \"gbuf_e_precomp_shadow\": \"${tr_wgpu_fmt(tr_u32(v, 73u64))}\",\n")
+    sb.push_str("    \"scene_depth\": \"${tr_wgpu_fmt(tr_u32(v, 74u64))}\",\n    \"shadow_depth\": \"${tr_wgpu_fmt(tr_u32(v, 75u64))}\",\n")
+    sb.push_str("    \"shadow_r32\": \"${tr_wgpu_fmt(tr_u32(v, 76u64))}\",\n    \"shadow_map_size\": ${tr_u32(v, 77u64)},\n")
+    sb.push_str("    \"shadow_cascades\": ${tr_u32(v, 78u64)},\n    \"hzb\": \"${tr_wgpu_fmt(tr_u32(v, 79u64))}\",\n    \"hdr_post\": \"${tr_wgpu_fmt(tr_u32(v, 80u64))}\",\n    \"output_color\": \"${tr_wgpu_fmt(tr_u32(v, 81u64))}\"\n  },\n")
     sb.push_str("  \"passes_ready\": {\n")
     sb.push_str("    \"mi_new_island\": ${tr_bool(pbits, 0u32)},\n")
     sb.push_str("    \"mm_cheap_distant_water\": ${tr_bool(pbits, 1u32)},\n")

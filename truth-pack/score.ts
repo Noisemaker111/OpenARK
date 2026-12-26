@@ -732,7 +732,7 @@ async function runClientBatch(
   jobs: Array<{ kind: "pub" | "ho"; idx: number; sc: any; stem: string }>,
   tmpDir: string,
 ): Promise<SceneRunResult[] | null> {
-  if (exe.endsWith(".mjs") || jobs.length === 0) return null;
+  if (jobs.length === 0) return null;
   const batchPath = path.join(tmpDir, "batch.tsv");
   const lines: string[] = [];
   const meta = jobs.map((j) => {
@@ -763,7 +763,10 @@ async function runClientBatch(
   });
   fs.writeFileSync(batchPath, lines.join("\n") + "\n", "utf8");
 
-  const proc = Bun.spawn([exe, "slice-batch", batchPath, "--cache-dir", PERSISTENT_SLICE_CACHE], {
+  const cmd = exe.endsWith(".mjs")
+    ? [process.execPath, exe, "slice-batch", batchPath, "--cache-dir", PERSISTENT_SLICE_CACHE]
+    : [exe, "slice-batch", batchPath, "--cache-dir", PERSISTENT_SLICE_CACHE];
+  const proc = Bun.spawn(cmd, {
     cwd: ROOT,
     stdout: "pipe",
     stderr: "pipe",
@@ -781,28 +784,43 @@ async function runClientBatch(
   clearTimeout(timer);
   if (exitCode !== 0) return null;
 
-  const blocks = new Map<string, string>();
-  let curStem: string | null = null;
-  let curLines: string[] = [];
-  for (const line of `${outText}\n${errText}`.split(/\r?\n/)) {
-    const bm = /^===SCENE_BEGIN (.+)===$/.exec(line);
-    if (bm) {
-      curStem = bm[1];
-      curLines = [];
-      continue;
+  const blocks = new Map<string, string[]>();
+  const globalLines: string[] = [];
+  const collectStream = (text: string) => {
+    let curStem: string | null = null;
+    for (const line of text.split(/\r?\n/)) {
+      const bm = /^===SCENE_BEGIN (.+)===$/.exec(line);
+      if (bm) {
+        curStem = bm[1];
+        if (!blocks.has(curStem)) blocks.set(curStem, []);
+        continue;
+      }
+      const em = /^===SCENE_END (.+)===$/.exec(line);
+      if (em && curStem === em[1]) {
+        curStem = null;
+        continue;
+      }
+      if (curStem !== null) {
+        blocks.get(curStem)!.push(line);
+      } else if (line.length > 0) {
+        globalLines.push(line);
+      }
     }
-    const em = /^===SCENE_END (.+)===$/.exec(line);
-    if (em && curStem === em[1]) {
-      blocks.set(curStem, curLines.join("\n"));
-      curStem = null;
-      curLines = [];
-      continue;
-    }
-    if (curStem !== null) curLines.push(line);
-  }
+  };
+  collectStream(outText);
+  collectStream(errText);
   if (blocks.size !== jobs.length) return null;
+  const globalTail = globalLines.length > 0 ? "\n" + globalLines.join("\n") : "";
   return jobs.map((j, i) =>
-    buildSceneRunResult(j.sc, meta[i].pngPath, meta[i].tracePath, meta[i].w, meta[i].h, 0, blocks.get(j.stem) ?? ""),
+    buildSceneRunResult(
+      j.sc,
+      meta[i].pngPath,
+      meta[i].tracePath,
+      meta[i].w,
+      meta[i].h,
+      0,
+      (blocks.get(j.stem) ?? []).join("\n") + globalTail,
+    ),
   );
 }
 
@@ -1615,6 +1633,45 @@ console.log("gpu_culling_stats: total_draw_calls=5000 main_draws=2000 shadow_dra
     if (todRes.matched !== 0) {
       const leaked = todRes.features.filter((f) => f.pass).slice(0, 10).map((f) => `${f.id} (${f.detail})`);
       throw new Error(`Stub 'tod_aware_gradient_noise_1080p' scored ${todRes.matched}/${todRes.total} (must be 0):\n  ${leaked.join("\n  ")}`);
+    }
+
+    // Batch-mode adversarial stubs: prove slice-batch rejects spoofed renders AND never drops stderr GPU validation errors
+    const makeBatchStub = (name: string, emitStderrErr: boolean) => {
+      const jsFile = path.join(tmpDir, `${name}.mjs`);
+      fs.writeFileSync(
+        jsFile,
+        `import fs from "node:fs";
+if (process.argv[2] !== "slice-batch") process.exit(2);
+const lines = fs.readFileSync(process.argv[3], "utf8").split(/\\r?\\n/).filter(Boolean);
+for (const line of lines) {
+  const [stem, pngPath, tracePath] = line.split("\\t");
+  fs.copyFileSync(${JSON.stringify(skyGradNoisePng)}, pngPath);
+  fs.writeFileSync(tracePath, ${JSON.stringify(spoofTrace)});
+  console.log("===SCENE_BEGIN " + stem + "===");
+  console.log("gpu_culling_stats: total_draw_calls=5000 main_draws=2000 shadow_draws=1000 drawn_instances=5000 drawn_tris=9000000");
+  console.log("===SCENE_END " + stem + "===");
+}
+${emitStderrErr ? 'console.error("wgpu error: Validation Error: unattributed stderr GPU validation failure");' : ""}
+`,
+      );
+      return jsFile;
+    };
+    const batchSpoofRes = await scoreBinary(makeBatchStub("batch_mode_spoof_1080p", false), stock, heldoutScenes);
+    console.log(`stub[batch_mode_spoof_1080p]: ${batchSpoofRes.matched} of ${batchSpoofRes.total} recorded features match`);
+    if (batchSpoofRes.matched !== 0) {
+      const leaked = batchSpoofRes.features.filter((f) => f.pass).slice(0, 10).map((f) => `${f.id} (${f.detail})`);
+      throw new Error(`Stub 'batch_mode_spoof_1080p' scored ${batchSpoofRes.matched}/${batchSpoofRes.total} (must be 0):\n  ${leaked.join("\n  ")}`);
+    }
+    const batchErrRes = await scoreBinary(makeBatchStub("batch_mode_stderr_wgpu_error", true), stock, heldoutScenes);
+    console.log(`stub[batch_mode_stderr_wgpu_error]: ${batchErrRes.matched} of ${batchErrRes.total} recorded features match`);
+    if (batchErrRes.matched !== 0) {
+      const leaked = batchErrRes.features.filter((f) => f.pass).slice(0, 10).map((f) => `${f.id} (${f.detail})`);
+      throw new Error(`Stub 'batch_mode_stderr_wgpu_error' scored ${batchErrRes.matched}/${batchErrRes.total} (must be 0):\n  ${leaked.join("\n  ")}`);
+    }
+    const cleanChecks = batchErrRes.features.filter((f) => f.family === "scene_geometry" && f.id.endsWith(".clean_1080p_render"));
+    const missedErr = cleanChecks.filter((f) => !/wgpu_err=[1-9]/.test(f.detail));
+    if (cleanChecks.length === 0 || missedErr.length > 0) {
+      throw new Error(`Batch-mode stderr GPU validation error was dropped on: ${missedErr.map((f) => `${f.id} (${f.detail})`).join(", ")}`);
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
