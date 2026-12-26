@@ -184,7 +184,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
 
 fn ArkServer.shadow_walk(mut srv: ArkServer, pi: u64, ai: u64, mv: ServerMoveArgs) {
     let skip = mv.client_loc.x == 1.0f32 && mv.client_loc.y == 2.0f32 && mv.client_loc.z == 3.0f32
-    if mv.client_movement_mode != MODE_WALKING { let _ = srv.environment.walkers.remove(ai); return }
+    if mv.client_movement_mode != MODE_WALKING { let _ = srv.environment.walkers.remove(ai); let _ = srv.environment.walkers.remove(ai + 1000000u64); return }
     let crouch = (mv.compressed_move_flags & 0x02u8) != 0u8
     let prone = (mv.compressed_move_flags & 0x20u8) != 0u8
     let rules = srv.environment.stamina
@@ -201,11 +201,24 @@ fn ArkServer.shadow_walk(mut srv: ArkServer, pi: u64, ai: u64, mv: ServerMoveArg
         max_speed: base * run * srv.survivor_speed_modifier(ai), walk_speed: base, backwards: 0.65f32, forward: fwd,
     }
     let near = srv.structures.pieces_near(match old { .Some((last, _)) => last.at, .None => mv.client_loc })
-    let k = Walker.stand(srv.collision, srv.structures, near, r, mv.client_loc, Vec3.zero())
+    let own = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let gap = own.sub(mv.client_loc)
+    let start = if old.is_none() && gap.len() < 3.0f32 { own } else { mv.client_loc }
+    if old.is_none() { srv.log_net("[start] ts=${mv.timestamp} own=${own.x},${own.y},${own.z} client=${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z} gap=${gap.x},${gap.y},${gap.z}") }
+    let k = Walker.stand(srv.collision, srv.structures, near, r, start, Vec3.zero())
     if old is .Some((last, stamp)) {
         k = last
         k.walk(srv.collision, srv.structures, near, r, mv.in_accel, f32_min(mv.timestamp - stamp, 0.125f32))
-        if mv.timestamp > 11.0f32 && mv.timestamp < 14.0f32 { let q = k.tr; let f = k.floor.c; srv.log_net("[trace] ts=${mv.timestamp} skip=$skip from=${last.at.x},${last.at.y},${last.at.z} to=${k.at.x},${k.at.y},${k.at.z} floor d=${k.floor.dist} hull=${f.hull} line=${k.floor.line}/${k.floor.line_dist} n=${f.normal.x},${f.normal.y},${f.normal.z} i=${f.impact.x},${f.impact.y},${f.impact.z} p=${f.point.x},${f.point.y},${f.point.z} | first t=${q.first.t} hit=${q.first.hit} n=${q.first.normal.x},${q.first.normal.y},${q.first.normal.z} i=${q.first.impact.x},${q.first.impact.y},${q.first.impact.z} p=${q.first.point.x},${q.first.point.y},${q.first.point.z} hulls=${q.first.hull} lim=${q.first.limit} | step met t=${q.met.t} i=${q.met.impact.z} down=${q.down.hit} i=${q.down.impact.z}") }
+        let one = last
+        if srv.environment.walkers.lookup(ai + 1000000u64) is .Some((alone, _)) { one = alone }
+        one.walk(srv.collision, srv.structures, near, r, mv.in_accel, f32_min(mv.timestamp - stamp, 0.125f32))
+        if !skip {
+            let d = one.at.sub(mv.client_loc)
+            srv.log_net("[one] ts=${mv.timestamp} err=${d.len()} d=${d.x},${d.y},${d.z} fall=${one.falling} floor=${one.floor.dist}/${one.floor.walkable} v=${one.vel.x},${one.vel.y} at=${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z}")
+            let v = one.vel
+            if d.len() > 0.05f32 || one.falling { one = Walker.stand(srv.collision, srv.structures, near, r, mv.client_loc, v) }
+        }
+        srv.environment.walkers.insert(ai + 1000000u64, (one, mv.timestamp))
         if !skip {
             let d = k.at.sub(mv.client_loc)
             srv.log_net("[walk] ts=${mv.timestamp} dt=${mv.timestamp - stamp} err=${d.len()} d=${d.x},${d.y},${d.z} v=${k.vel.x},${k.vel.y} top=${r.max_speed} run=$running acc=${mv.in_accel.x},${mv.in_accel.y} floor=${k.floor.dist}/${k.floor.walkable}/${k.floor.line} fall=${k.falling} fl=${mv.compressed_move_flags} at=${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z}")
