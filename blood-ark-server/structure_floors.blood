@@ -9,7 +9,6 @@ priv const EDGE_REJECT: f32 = 0.15f32
 /// The walkable faces of one structure kind about its actor origin.
 pub struct StructureFloor {
     pub faces: TriMeshBvh
-    pub top_faces: TriMeshBvh
     /// Farthest any face reaches from the origin, sideways.
     pub reach: f32
 }
@@ -22,18 +21,16 @@ pub fn load_structure_floor(roots: ArkMapRoots, class_path: str) -> Option<Struc
     let .Some(file) = resolve_game_uasset_path(roots, mount.mesh) else { return .None }
     let body = decode_external_uasset_body_setup(file)
     let faces = Vec.new<WorldTri>()
-    let top_faces = Vec.new<WorldTri>()
     let reach = 0.0f32
     for i in 0..body.tris.len() {
         let t = body.tris[i]
         let corner: [Vec3; 3] = [mount.place(t.v0), mount.place(t.v1), mount.place(t.v2)]
         let face = WorldTri.new(corner[0], corner[1], corner[2], faces.len().to_u32(), t.material_index)
         for k in 0..3u64 { reach = f32_max(reach, std.f32.sqrt(corner[k].x * corner[k].x + corner[k].y * corner[k].y)) }
-        if face.face_normal.z >= SURVIVOR_WALKABLE_FLOOR_Z { top_faces.push(face) }
         faces.push(face)
     }
     if faces.is_empty() { return .None }
-    .Some(StructureFloor { faces: TriMeshBvh.build(move faces, 4u64, false), top_faces: TriMeshBvh.build(move top_faces, 4u64, false), reach })
+    .Some(StructureFloor { faces: TriMeshBvh.build(move faces, 4u64, false), reach })
 }
 
 /// Where a capsule centred at `at`, in the piece's own frame, rests on it: from one step above down
@@ -44,7 +41,7 @@ fn StructureFloor.rest(f: StructureFloor, at: Vec3, half_height: f32) -> Option<
     let r = SURVIVOR_CAPSULE_RADIUS
     let from = Vec3.new(at.x, at.y, at.z + SURVIVOR_MAX_STEP_HEIGHT)
     let down = Vec3.new(0.0f32, 0.0f32, -SURVIVOR_MAX_STEP_HEIGHT - CHARACTER_FLOOR_DIST)
-    let .Some(hit) = f.top_faces.sweep_capsule(from, down, r, half_height - r, 1.0f32) else { return .None }
+    let .Some(hit) = f.faces.sweep_capsule(from, down, r, half_height - r, 1.0f32) else { return .None }
     if hit.impact_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { return .None }
     let (ex, ey) = (hit.impact_point.x - at.x, hit.impact_point.y - at.y)
     if hit.start_penetrating || ex * ex + ey * ey >= (r - EDGE_REJECT) * (r - EDGE_REJECT) { return .None }

@@ -86,8 +86,6 @@ pub struct PeerSession {
     /// Stock `APrimalCharacter::bWantsToRun` toggled by `ServerSetRunning` RPC.
     pub wants_to_run: bool
     pub adjustments_sent: u64
-    /// Client timestamp of the last `ClientAdjustPosition` sent (30 Hz `SendClientAdjustment` gate).
-    pub last_adjust_ts: f32
     /// Server `last_now_ms` when the last `ServerMove` arrived (for 0.5 s `ForcePositionUpdate`).
     pub last_move_ms: u64
     pub acks_sent: u64
@@ -682,7 +680,6 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
         server_moves_handled: 0u64,
         wants_to_run: false,
         adjustments_sent: 0u64,
-        last_adjust_ts: -1.0f32,
         last_move_ms: 0u64,
         acks_sent: 0u64,
         gameplay_rpcs_handled: 0u64,
@@ -821,7 +818,6 @@ fn ArkServer.reset_peer_session(mut srv: ArkServer, pi: u64) {
         server_moves_handled: 0u64,
         wants_to_run: false,
         adjustments_sent: 0u64,
-        last_adjust_ts: -1.0f32,
         last_move_ms: 0u64,
         acks_sent: 0u64,
         gameplay_rpcs_handled: 0u64,
