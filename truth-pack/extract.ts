@@ -405,9 +405,24 @@ function extractOneScene(
   const rdcPath = path.join(dir, `${sceneName}.rdc`);
   const xmlPath = path.join(dir, `${sceneName}.zip.xml`);
   const zipPath = path.join(dir, `${sceneName}.zip`);
-  const pngPath = path.join(dir, `${sceneName}-frames.png`);
+  const rdcPngPath = path.join(dir, `${sceneName}-rdc.png`);
+  const framesPngPath = path.join(dir, `${sceneName}-frames.png`);
 
   if (!fs.existsSync(rdcPath)) throw new Error(`Missing raw .rdc capture: ${rdcPath}`);
+  if (!fs.existsSync(rdcPngPath) && fs.existsSync(RENDERDOCCMD)) {
+    const th = spawnSync(RENDERDOCCMD, ["thumb", "-o", rdcPngPath, rdcPath], {
+      encoding: "utf8",
+      timeout: 60_000,
+      windowsHide: true,
+    });
+    if (th.status !== 0) {
+      try { fs.rmSync(rdcPngPath, { force: true }); } catch {}
+    }
+  }
+  // Prefer the .rdc's own embedded 1920x1080 presented backbuffer so pixel_ref and View/cbuffers
+  // are guaranteed to come from the exact same D3D11 frame (zero mid-fall / 1-2s screenshot desync).
+  const pngPath = fs.existsSync(rdcPngPath) ? rdcPngPath : framesPngPath;
+  const pngFileName = fs.existsSync(rdcPngPath) ? `${sceneName}-rdc.png` : fs.existsSync(framesPngPath) ? `${sceneName}-frames.png` : null;
   if (!fs.existsSync(xmlPath) || !fs.existsSync(zipPath)) {
     if (!fs.existsSync(RENDERDOCCMD)) throw new Error(`Missing renderdoccmd.exe at ${RENDERDOCCMD}`);
     console.error(`Unpacking ${sceneName}.rdc -> ${sceneName}.zip.xml ...`);
@@ -771,9 +786,9 @@ function extractOneScene(
       xml_file: `${sceneName}.zip.xml`,
       xml_bytes: fs.statSync(xmlPath).size,
       xml_sha256: sha256File(xmlPath),
-      png_file: fs.existsSync(pngPath) ? `${sceneName}-frames.png` : null,
+      png_file: pngFileName,
       png_dims: readPngDims(pngPath),
-      png_sha256: fs.existsSync(pngPath) ? sha256File(pngPath) : null,
+      png_sha256: pngFileName ? sha256File(pngPath) : null,
     },
     pixel_ref: decodePngTo64x36(pngPath),
     engine_state: {
@@ -925,13 +940,15 @@ export function extractStockTruthPack(captureDir = DEFAULT_CAPTURE_DIR, heldoutD
       capture_dir: toPortablePath(heldoutDir),
       scenes: heldoutScenes,
     };
-    const heldoutFile = path.join(heldoutDir, "heldout_stock.json");
     const heldoutJson = JSON.stringify(heldoutPayload, null, 2) + "\n";
+    const heldoutHash = sha256(heldoutJson);
+    // Content-addressed filename so older signed commits (e.g. main / --base) never lose their held-out file.
+    const heldoutFile = path.join(heldoutDir, `heldout_stock_${heldoutHash.slice(0, 12)}.json`);
     fs.writeFileSync(heldoutFile, heldoutJson);
     heldoutMeta = {
       dir: toPortablePath(heldoutDir),
       file: toPortablePath(heldoutFile),
-      sha256: sha256(heldoutJson),
+      sha256: heldoutHash,
       scene_count: heldoutScenes.length,
     };
   }
