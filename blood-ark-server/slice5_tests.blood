@@ -126,7 +126,8 @@ test "zero-alloc 30 Hz grounded Dino AI state machine: Idle, Wander, Flee, Aggro
     gp.unconscious[2] = 1u8
     gp.torpor[2] = 0.05f32
     gp.ai_state[2] = AI_STATE_UNCONSCIOUS_TORPOR
-    let c3 = run_zero_alloc_ai_ticks(mut actors, mut gp, col, 5u64, mults)
+    // Asleep, its status has a turn every 0.4 to 0.8 seconds.
+    let c3 = run_zero_alloc_ai_ticks(mut actors, mut gp, col, 25u64, mults)
     assert c3.wakeups >= 1u32
     assert gp.unconscious[2] == 0u8
     assert gp.ai_state[2] != AI_STATE_UNCONSCIOUS_TORPOR
