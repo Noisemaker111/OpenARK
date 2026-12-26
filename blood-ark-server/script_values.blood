@@ -20,6 +20,8 @@ pub struct ScriptProps {
     pub defaults: Vec<RepPropValue>
     pub pack_radius: f32
     pub pack_max: u64
+    pub gang_range: f32
+    pub gang_max: u64
 }
 
 pub struct ScriptValues {
@@ -171,11 +173,18 @@ pub fn read_script_props(roots: ArkMapRoots, package: str) -> Option<ScriptProps
             handle += 1u16
         }
     }
-    if layout.properties.len() == native { return .None }
+    let use_gang = chain_bool(chain, "bUseGang", false)
+    let gang_range = if use_gang { chain_f32(chain, "GangOverlapRange", 0i32, 3000.0f32) } else { 0.0f32 }
+    let gang_max = if use_gang {
+        match chain_value(chain, "MaxGangCount", 0i32) { .Some((_, v)) => (cooked_i32(v) ?? 0i32).to_u64(), .None => 0u64 }
+    } else { 0u64 }
+    if layout.properties.len() == native && gang_max == 0u64 { return .None }
     .Some(ScriptProps {
         layout: move layout, defaults: move defaults,
         pack_radius: chain_f32(chain, "PackRadius", 0i32, 0.0f32),
         pack_max: match chain_value(chain, "PackSize", 0i32) { .Some((_, v)) => (cooked_i32(v) ?? 0i32).to_u64(), .None => 0u64 },
+        gang_range,
+        gang_max,
     })
 }
 
@@ -253,6 +262,25 @@ priv fn ArkServer.pack_count(srv: ArkServer, i: u64, radius: f32, most: u64) -> 
     count.to_i32()
 }
 
+/// How many nearby wild gang mates creature `i` has (excluding itself), capped at `most`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateGang (0x006d0800)
+priv fn ArkServer.gang_count(srv: ArkServer, i: u64, range: f32, most: u64) -> i32 {
+    let gp = srv.gameplay
+    if gp.targeting_team[i] >= 50000i32 || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 { return 0i32 }
+    let count = 0u64
+    for j in 0..srv.actors.len() {
+        if count >= most { break }
+        if j == i || gp.species_id[j] != gp.species_id[i] || gp.targeting_team[j] != gp.targeting_team[i] || srv.actors.kind[j] == KIND_PLAYER { continue }
+        if gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || gp.baby_age[j] < 1.0f32 { continue }
+        if std.f32.abs(srv.actors.px[j] - srv.actors.px[i]) <= range
+            && std.f32.abs(srv.actors.py[j] - srv.actors.py[i]) <= range
+            && std.f32.abs(srv.actors.pz[j] - srv.actors.pz[i]) <= range {
+            count += 1u64
+        }
+    }
+    count.to_i32()
+}
+
 /// Creature `i`'s properties with its Blueprint's own behind them, and what the client already
 /// takes them to be. Nothing for a species that adds none.
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0) against the archetype
@@ -270,6 +298,9 @@ pub fn ArkServer.with_script_values(srv: ArkServer, i: u64, native: Vec<RepPropV
     }
     if facts.pack_max > 0u64 {
         let _ = facts.layout.set_by_name(mut vals, PACK_COUNT, .Int32 { v: srv.pack_count(i, facts.pack_radius, facts.pack_max) })
+    }
+    if facts.gang_max > 0u64 {
+        let _ = facts.layout.set_by_name(mut vals, "GangCount", .Int32 { v: srv.gang_count(i, facts.gang_range, facts.gang_max) })
     }
     // Eyes that glow in the dark are lit whenever it is not day.
     let _ = facts.layout.set_by_name(mut vals, NIGHT_EYES, .Bool { v: !srv.day_clock.is_day(srv.day_time_secs) })

@@ -42,6 +42,7 @@ fn ArkServer.want_portals(srv: ArkServer, mut out: Vec<Wanted>) {
         out.push(Wanted {
             guid: p.guid, archetype: p.archetype, pawn: NetworkGuid.invalid(), at: p.at, vel: Vec3.zero(),
             team: 0i32, weapon: false, buff: true, active: p.left > p.deactivate_at,
+            from_gear: false, replicates_char_refs: false,
         })
     }
 }
