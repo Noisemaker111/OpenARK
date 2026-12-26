@@ -1260,8 +1260,14 @@ pub fn step_world_tick_grounded_ai(
             actors.floor_z[i] = gz1
             px = next_px
             py = next_py
-            pz = gz1
-            vz = 0.0f32
+            // @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024d1500), StartFalling (0x024ca800)
+            if pz - gz1 > shape.step_height + 2.4f32 && gz0 - gz1 > shape.step_height + 2.4f32 {
+                actors.mode[i] = MODE_FALLING
+                vz = 0.0f32
+            } else {
+                pz = gz1
+                vz = 0.0f32
+            }
         } else if mode == MODE_FLYING {
             vx = vx + ax * dt
             vy = vy + ay * dt
@@ -1353,7 +1359,11 @@ pub fn step_world_tick_grounded_ai(
             py = py + vy * dt
             pz = pz + vz * dt
             let gz1 = collision.ground_z_at(px, py, pz + 60.0f32, gz0)
-            if pz <= gz1 {
+            actors.floor_z[i] = gz1
+            if collision.water_z_at(px, py, pz) is .Some(wz) && pz < wz - 10.0f32 {
+                actors.water_z[i] = wz
+                actors.mode[i] = MODE_SWIMMING
+            } else if pz <= gz1 {
                 pz = gz1
                 vz = 0.0f32
                 actors.mode[i] = MODE_WALKING
