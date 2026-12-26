@@ -42,12 +42,14 @@ const DRINK_PER_SECOND: f32 = 30.0f32
 /// @derived ShooterGameServer.pdb APrimalGameMode water drain used by the status tick (`ai_combat.blood`)
 const WATER_PER_SECOND: f32 = 0.035f32
 
-/// One `ABiomeZoneVolume`: its box and how it bends the base temperature.
+/// One `ABiomeZoneVolume`: the box around it, its hulls in `Climate.hulls` and how it bends the base temperature.
 @derive(Copy, Eq, Show)
 pub struct BiomeVolume {
     pub center: Vec3
     pub lo: Vec3
     pub hi: Vec3
+    pub first_hull: u64
+    pub hull_count: u64
     pub priority: i32
     pub override_temperature: f32
     pub pre_add: f32
@@ -64,6 +66,9 @@ pub struct Climate {
     /// Matinee time at midnight's end of the day.
     pub day_length: f32
     pub volumes: Vec<BiomeVolume>
+    /// Each hull's run in `sides`, as (first, count).
+    pub hulls: Vec<(u64, u64)>
+    pub sides: Vec<HullSide>
     /// Degrees the playing weather adds to `base_temperature`.
     pub weather_offset: f32
 }
@@ -71,9 +76,15 @@ pub struct Climate {
 /// @derived ShooterGameServer.pdb ABiomeZoneVolume::ABiomeZoneVolume offsets, thresholds and override before cooked values
 pub fn BiomeVolume.native() -> BiomeVolume {
     BiomeVolume {
-        center: Vec3.zero(), lo: Vec3.zero(), hi: Vec3.zero(), priority: 0i32, override_temperature: -1000000.0f32, pre_add: 0.0f32,
+        center: Vec3.zero(), lo: Vec3.zero(), hi: Vec3.zero(), first_hull: 0u64, hull_count: 0u64, priority: 0i32, override_temperature: -1000000.0f32, pre_add: 0.0f32,
         above_threshold: 1000000.0f32, above_multiplier: 1.0f32, below_threshold: -1000000.0f32, below_multiplier: 1.0f32, final_add: 0.0f32,
     }
+}
+
+/// No day cycle and no volumes, until the map's are read.
+/// @derived ShooterGame/Content Maps/TheIslandSubMaps BiomeZoneVolume actors, none loaded
+pub fn Climate.empty() -> Climate {
+    Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>(), hulls: Vec.new<(u64, u64)>(), sides: Vec.new<HullSide>(), weather_offset: 0.0f32 }
 }
 
 /// @derived ShooterGameServer.pdb ABiomeZoneVolume::GetBiomeTemperature (0x00201e10) MaxMultiplier 1.4, AbsoluteMax 70, AbsoluteMin -999
@@ -111,7 +122,7 @@ pub fn Climate.temperature_at(c: Climate, at: Vec3, day_secs: f32) -> f32 {
     for i in 0..c.volumes.len() {
         let v = c.volumes[i]
         let p = at.sub(v.center)
-        if p.x < v.lo.x || p.x > v.hi.x || p.y < v.lo.y || p.y > v.hi.y || p.z < v.lo.z || p.z > v.hi.z { continue }
+        if p.x < v.lo.x || p.x > v.hi.x || p.y < v.lo.y || p.y > v.hi.y || p.z < v.lo.z || p.z > v.hi.z || !c.hulls_hold(v, p) { continue }
         let above = if best is .Some(b) { v.priority > c.volumes[b].priority } else { true }
         if above { best = .Some(i) }
     }
@@ -142,20 +153,28 @@ priv fn child_export(pkg: blood_ark_core.UassetPackage, owner: u64, class_name: 
     .None
 }
 
-/// @derived UE4.5 UBodySetup::AggGeom.ConvexElems[].VertexData, boxed
-priv fn brush_bounds(pkg: blood_ark_core.UassetPackage, body: blood_ark_core.PropertyList, mut v: BiomeVolume) -> bool {
+/// Boxes a volume's cooked hulls and keeps the sides of each.
+/// @derived UE4.5 UBodySetup::AggGeom.ConvexElems[].VertexData
+priv fn brush_bounds(pkg: blood_ark_core.UassetPackage, body: blood_ark_core.PropertyList, mut v: BiomeVolume, mut out: Climate) -> bool {
     let .Some(.Struct { props: geom }) = prop_named(pkg, body, "AggGeom") else { return false }
     let .Some(.Array { items: hulls }) = prop_named(pkg, geom, "ConvexElems") else { return false }
     let any = false
+    v.first_hull = out.hulls.len()
     for h in 0..hulls.len() {
         let .Struct { props } = hulls[h] else { continue }
         let .Some(.Array { items: points }) = prop_named(pkg, props, "VertexData") else { continue }
+        let corners = Vec.with_capacity<Vec3>(points.len())
         for k in 0..points.len() {
             let .Some(p) = cooked_vec3(points[k].clone()) else { continue }
+            corners.push(p)
             v.lo = if any { Vec3.new(std.f32.min(v.lo.x, p.x), std.f32.min(v.lo.y, p.y), std.f32.min(v.lo.z, p.z)) } else { p }
             v.hi = if any { Vec3.new(std.f32.max(v.hi.x, p.x), std.f32.max(v.hi.y, p.y), std.f32.max(v.hi.z, p.z)) } else { p }
             any = true
         }
+        let sides = hull_sides(corners)
+        out.hulls.push((out.sides.len(), sides.len()))
+        for s in 0..sides.len() { out.sides.push(sides[s]) }
+        v.hull_count += 1u64
     }
     any
 }
@@ -189,7 +208,7 @@ priv fn read_climate_map(path: str, mut out: Climate) needs { std.sys.Fs } {
             let v = BiomeVolume.native()
             let .Some(location) = prop_named(pkg, brush_props, "RelativeLocation") else { continue }
             v.center = cooked_vec3(location) ?? Vec3.zero()
-            if !brush_bounds(pkg, body_props, mut v) { continue }
+            if !brush_bounds(pkg, body_props, mut v, mut out) { continue }
             if prop_named(pkg, props, "BiomeZonePriority") is .Some(.I32 { v: n }) { v.priority = n }
             v.override_temperature = map_f32(pkg, props, "AbsoluteTemperatureOverride", v.override_temperature)
             v.pre_add = map_f32(pkg, props, "PreOffsetTemperatureAddition", v.pre_add)
@@ -205,7 +224,7 @@ priv fn read_climate_map(path: str, mut out: Climate) needs { std.sys.Fs } {
 
 /// @derived ShooterGame/Content Maps/TheIslandSubMaps/TheIsland.umap and PersistentGameplaySublevel_Biomes.umap
 fn ArkServer.load_climate(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
-    srv.climate = Climate { curve: Vec.new<(f32, f32)>(), day_length: 0.0f32, volumes: Vec.new<BiomeVolume>(), weather_offset: 0.0f32 }
+    srv.climate = Climate.empty()
     srv.weather = Weather.clear()
     if roots.content_root.is_empty() || srv.a2s_state.map_name != "TheIsland" {
         srv.not_1to1("weather", "only The Island's day cycle and weather are read: none on this map")
@@ -216,8 +235,6 @@ fn ArkServer.load_climate(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sy
     read_climate_map("$maps/PersistentGameplaySublevel_Biomes.umap", mut srv.climate)
     if srv.climate.curve.is_empty() || srv.climate.volumes.is_empty() {
         srv.not_1to1("climate", "the cooked day cycle or biome volumes were not read: no temperature")
-    } else {
-        srv.not_1to1("climate-partial", "biome volumes are boxed")
     }
     if read_weather("$maps/TheIsland.umap", "/Game/Maps/TheIslandSubMaps/TheIsland", srv.world_events.rng_state) is .Some(w) && !w.timers.is_empty() {
         srv.weather = move w
