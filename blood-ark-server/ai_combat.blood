@@ -1312,30 +1312,39 @@ pub fn step_world_tick_grounded_ai(
             }
             let seabed = collision.ground_z_at(next_px, next_py, actors.water_z[i], gz0)
             actors.floor_z[i] = seabed
-            let ceil_z = actors.water_z[i] - 20.0f32
-            let floor_min_z = seabed + 20.0f32
-            if floor_min_z < ceil_z {
-                if next_pz > ceil_z {
-                    next_pz = ceil_z
-                    if vz > 0.0f32 { vz = 0.0f32 }
-                }
-                if next_pz < floor_min_z {
-                    next_pz = floor_min_z
-                    if vz < 0.0f32 { vz = 0.0f32 }
-                }
+            // @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysSwimming: amphibious creatures exit water to walking on shallow shore
+            if !is_aquatic_species(gp.species_id[i]) && seabed >= actors.water_z[i] - 25.0f32 {
+                actors.mode[i] = MODE_WALKING
+                px = next_px
+                py = next_py
+                pz = seabed
+                vz = 0.0f32
             } else {
-                if next_pz > actors.water_z[i] {
-                    next_pz = actors.water_z[i]
-                    if vz > 0.0f32 { vz = 0.0f32 }
+                let ceil_z = actors.water_z[i] - 20.0f32
+                let floor_min_z = seabed + 20.0f32
+                if floor_min_z < ceil_z {
+                    if next_pz > ceil_z {
+                        next_pz = ceil_z
+                        if vz > 0.0f32 { vz = 0.0f32 }
+                    }
+                    if next_pz < floor_min_z {
+                        next_pz = floor_min_z
+                        if vz < 0.0f32 { vz = 0.0f32 }
+                    }
+                } else {
+                    if next_pz > actors.water_z[i] {
+                        next_pz = actors.water_z[i]
+                        if vz > 0.0f32 { vz = 0.0f32 }
+                    }
+                    if next_pz < seabed {
+                        next_pz = seabed
+                        if vz < 0.0f32 { vz = 0.0f32 }
+                    }
                 }
-                if next_pz < seabed {
-                    next_pz = seabed
-                    if vz < 0.0f32 { vz = 0.0f32 }
-                }
+                px = next_px
+                py = next_py
+                pz = next_pz
             }
-            px = next_px
-            py = next_py
-            pz = next_pz
         } else {
             // MODE_FALLING
             vz = vz + GRAVITY_Z * dt
