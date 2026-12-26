@@ -186,6 +186,7 @@ pub fn DinoAi.temperament(a: DinoAi) -> u8 {
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay, APrimalDinoAIController::Possess
 pub fn DinoAi.apply(a: DinoAi, mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     gp.ai[i] = a
+    gp.facts_read[i] = if a.cooked { gp.facts_read[i] | READ_AI } else { gp.facts_read[i] & ~READ_AI }
     gp.temperament[i] = a.temperament()
     gp.aggro_range[i] = if a.hunts_players || a.hunts != 0u64 { a.sight_range } else { 0.0f32 }
     gp.attack_range[i] = a.attack_range

@@ -35,6 +35,8 @@ fn PhysHit.placed_copy(h: PhysHit) -> Option<u32> {
 pub struct PlacedMeshes {
     pub nodes: Vec<BvhNode>
     pub copies: Vec<MeshCopy>
+    /// How often a copy has come or gone since the map was loaded.
+    pub changed: u32
     pub meshes: Vec<TriMeshBvh>
     pub sources: Vec<MeshSource>
 }
@@ -101,13 +103,13 @@ pub fn PlacedMeshes.build(move meshes: Vec<TriMeshBvh>, given: Vec<MeshCopy>, mo
         went[from] = i.to_u32()
         copies.push(given[from])
     }
-    (PlacedMeshes { nodes: move sorted.nodes, copies: move copies, meshes: move meshes, sources: move sources }, move went)
+    (PlacedMeshes { nodes: move sorted.nodes, copies: move copies, meshes: move meshes, sources: move sources, changed: 0u32 }, move went)
 }
 
 /// A world with nothing standing in it.
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn PlacedMeshes.none() -> PlacedMeshes {
-    PlacedMeshes { nodes: Vec.new<BvhNode>(), copies: Vec.new<MeshCopy>(), meshes: Vec.new<TriMeshBvh>(), sources: Vec.new<MeshSource>() }
+    PlacedMeshes { nodes: Vec.new<BvhNode>(), copies: Vec.new<MeshCopy>(), meshes: Vec.new<TriMeshBvh>(), sources: Vec.new<MeshSource>(), changed: 0u32 }
 }
 
 /// One mesh already in world space.

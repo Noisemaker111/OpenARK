@@ -101,6 +101,8 @@ priv fn ArkServer.can_mate(srv: ArkServer, i: u64) -> bool {
 priv fn ArkServer.step_mating(mut srv: ArkServer, now: f32, dt: f32) {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     for f in 0..n {
+        // Nearly no row has mating on, so that is asked before anything else.
+        if srv.gameplay.mating_enabled[f] == 0u8 { continue }
         if !srv.can_mate(f) || srv.gameplay.is_female[f] == 0u8 || srv.gameplay.next_allowed_mating_time[f] > now { continue }
         let species = srv.gameplay.species_id[f]
         if species.to_u64() >= srv.breeding.len() { continue }
@@ -108,7 +110,7 @@ priv fn ArkServer.step_mating(mut srv: ArkServer, now: f32, dt: f32) {
         let found = false
         let male = 0u64
         for m in 0..n {
-            if m == f || !srv.can_mate(m) || srv.gameplay.is_female[m] != 0u8 { continue }
+            if m == f || srv.gameplay.mating_enabled[m] == 0u8 || !srv.can_mate(m) || srv.gameplay.is_female[m] != 0u8 { continue }
             if srv.gameplay.species_id[m] != species || srv.gameplay.targeting_team[m] != srv.gameplay.targeting_team[f] { continue }
             let dx = srv.actors.px[m] - srv.actors.px[f]
             let dy = srv.actors.py[m] - srv.actors.py[f]

@@ -52,5 +52,8 @@ fn CollisionWorld.meet_swing(w: CollisionWorld, start: Vec3, delta: Vec3, radius
 /// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50), ShowHarvestingElement (0x007484f0)
 pub fn ArkServer.set_node_solid(mut srv: ArkServer, node: u64, solid: bool) {
     let at = srv.foliage.nodes[node].solid.copy
-    if at != NO_COPY && at.to_u64() < srv.collision.static_bvh.copies.len() { srv.collision.static_bvh.copies[at.to_u64()].hidden = !solid }
+    if at != NO_COPY && at.to_u64() < srv.collision.static_bvh.copies.len() {
+        srv.collision.static_bvh.copies[at.to_u64()].hidden = !solid
+        srv.collision.static_bvh.changed = srv.collision.static_bvh.changed.wrapping_add(1u32)
+    }
 }

@@ -172,6 +172,12 @@ pub fn eval_ini_multipliers(rt: ServerBpRuntime, base: GameplayMultipliers) -> G
 // 3. Cache-Linear SoA Gameplay & Dino AI State (`ActorGameplay.SoA`)
 // ============================================================================
 
+/// `facts_read` bits: the row has its species' cooked taming rules, and its cooked behaviour.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay
+pub const READ_TAME: u8 = 1u8
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay
+pub const READ_AI: u8 = 2u8
+
 /// Per-actor gameplay, status (`PrimalCharacterStatusComponent`), AI state machine, and taming
 /// state aligned 1:1 with `WorldActor.SoA` indices. `@derive(std.SoA)` guarantees contiguous
 /// columns and zero heap allocations during the 30 Hz server tick.
@@ -279,6 +285,10 @@ pub struct ActorGameplay {
     /// Set when this dino's cooked Blueprint overrides `BPAdjustDamage`: its hits wait in
     /// `bp_pending` until `ArkServer.step_bp_damage` runs it.
     pub bp_hooked: u8
+    /// `READ_TAME`, `READ_AI`: which cooked facts this row has. A column of its own, because every row is asked every tick and the facts are wide.
+    pub facts_read: u8
+    /// Where it stood through a whole step without moving.
+    pub rest: Rest
     pub bp_pending: f32
     pub bp_attacker: i32
     pub saddle_item_id1: u32
@@ -406,6 +416,8 @@ pub fn make_actor_gameplay_row(
         worn_armor: 0.0f32,
         armor_absorbed: 0.0f32,
         bp_hooked: 0u8,
+        facts_read: 0u8,
+        rest: Rest.none(),
         bp_pending: 0.0f32,
         bp_attacker: -1i32,
         saddle_item_id1: 0u32,
@@ -1086,6 +1098,31 @@ pub fn step_ai_and_status_tick(
     counters
 }
 
+/// A spot where a ground step moved nothing: the same step from it again moves nothing either,
+/// until a tree or rock comes or goes (`solids`).
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysWalking resting on CurrentFloor
+@derive(Copy, Eq, Show)
+pub struct Rest {
+    pub at: Vec3
+    pub floor: f32
+    pub solids: u32
+}
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysWalking no CurrentFloor yet
+pub fn Rest.none() -> Rest {
+    Rest { at: Vec3.zero(), floor: std.f32.NAN, solids: 0u32 }
+}
+
+/// Whether row `i` walks nowhere and stands where `floor` holds it, as `rest` has it.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysWalking resting on CurrentFloor
+@budget(max_heap_allocs: 0)
+priv fn stands_at(actors: WorldActor.SoA, i: u64, rest: Rest) -> bool {
+    actors.mode[i] == MODE_WALKING && actors.floor_z[i] == rest.floor
+        && actors.px[i] == rest.at.x && actors.py[i] == rest.at.y && actors.pz[i] == rest.at.z
+        && actors.vx[i] == 0.0f32 && actors.vy[i] == 0.0f32 && actors.vz[i] == 0.0f32
+        && actors.ax[i] == 0.0f32 && actors.ay[i] == 0.0f32
+}
+
 /// Zero-allocation grounded physics step for actors driven by `ActorGameplay.SoA` AI (replaces
 /// the Slice 1 blind wander override in `step_world_tick` while keeping `step_world_tick` intact
 /// for existing Slice 1-4 benchmarks and tests).
@@ -1128,6 +1165,11 @@ pub fn step_world_tick_grounded_ai(
         if actors.kind[i] == KIND_PLAYER {
             continue
         }
+
+        let solids = collision.static_bvh.changed
+        if gp.rest[i].solids == solids && gp.fly_cap[i] <= 0.0f32 && stands_at(actors, i, gp.rest[i]) { continue }
+        let begun = Rest { at: Vec3.new(actors.px[i], actors.py[i], actors.pz[i]), floor: actors.floor_z[i], solids }
+        let stood = gp.fly_cap[i] <= 0.0f32 && stands_at(actors, i, begun)
 
         // A boss on its authored flight path is in open air: no floor holds it up.
         let gz0 = if gp.fly_cap[i] > 0.0f32 { -WORLD_HALF_EXTENT } else {
@@ -1318,6 +1360,7 @@ pub fn step_world_tick_grounded_ai(
         actors.vx[i] = clamp_f32(finite_or_zero(vx), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
         actors.vy[i] = clamp_f32(finite_or_zero(vy), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
         actors.vz[i] = clamp_f32(finite_or_zero(vz), -TERMINAL_VELOCITY, TERMINAL_VELOCITY)
+        gp.rest[i] = if stood && stands_at(actors, i, begun) { begun } else { Rest.none() }
     }
 }
 

@@ -411,6 +411,7 @@ pub fn DinoRules.apply(r: DinoRules, mut gp: ActorGameplay.SoA, i: u64) {
     let p = r.params
     p.torpor_scale = 1.0f32 + (lvl - 1.0f32) * r.torpor_increase_per_level
     gp.tame[i] = p
+    gp.facts_read[i] = if p.cooked { gp.facts_read[i] | READ_TAME } else { gp.facts_read[i] & ~READ_TAME }
     gp.food_drain_rate[i] = r.food_drain_per_sec
     gp.torpor_drain_rate[i] = r.torpor_recovery
     gp.taming_effectiveness[i] = p.effectiveness(gp.tame_ineffectiveness[i])
