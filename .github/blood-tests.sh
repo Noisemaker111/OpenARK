@@ -7,7 +7,8 @@ case "$1" in
     # Every other member of the workspace, read from it, so that a new package is never left out.
     # By name (`-k`): naming a package itself also runs every test elsewhere that uses it.
     which=$(grep -oP '"\K[^", ]+(?=")' workspace.blood | while read -r d; do grep -m1 -oP '^ *name: *"\K[^"]+' "$d/package.blood"; done | grep -vx blood_ark_server | sed 's/.*/-k &./')
-    which="$which --skip-tag game-files" ;;
+    which="$which --skip-tag game-files --skip-tag native-build" ;;
+  blood-native) which="--tag native-build" ;; # each builds a real library with the Blood compiler
   blood-server) which="-k blood_ark_server. --skip-tag game-files" ;;
   *) echo "no such job: $1"; exit 2 ;;
 esac

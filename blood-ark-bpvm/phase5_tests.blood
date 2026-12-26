@@ -250,6 +250,7 @@ priv fn run_warm_zero_alloc_parked(
 
 // --- Test 1: Pre-interned slots + direct scalar read/write/CDO + zero-alloc `@budget(max_heap_allocs: 0)` ---
 
+@tag("native-build")
 test "phase5 direct scalar C ABI slots devirt and zero-alloc warm dispatch parity" {
     provide { std.sys.Host, BpAotBridge } {
         let tmp = std.r#test.TempDir.with_prefix("p5s")?
@@ -394,6 +395,7 @@ priv fn build_p5_buffs_host(add_buff: bool) -> (ArkNativeHost, ObjectId) {
     (move host, dino)
 }
 
+@tag("native-build")
 test "phase5 fast HasBuff and GetBuffs parity for both empty and active buffs" {
     provide { std.sys.Host, BpAotBridge } {
         let tmp = std.r#test.TempDir.with_prefix("p5b")?
@@ -463,6 +465,7 @@ priv fn build_p5_subclass_host() -> (ArkNativeHost, ObjectId, ObjectId) {
     (move host, base_obj, sub_obj)
 }
 
+@tag("native-build")
 test "phase5 virtual devirtualization hits fast native on exact class and honors subclass override" {
     provide { std.sys.Host, BpAotBridge } {
         let tmp = std.r#test.TempDir.with_prefix("p5v")?
