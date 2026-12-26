@@ -321,7 +321,8 @@ priv fn source_of(sources: Vec<(u32, str)>, n: u32) -> str {
 /// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00), UCharacterMovementComponent::FindFloor (0x024dd3a0)
 pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
     if ai >= srv.actors.len() || srv.actors.mode[ai] != MODE_WALKING { return }
-    if ai < srv.gameplay.len() && srv.gameplay.is_dead[ai] != 0u8 { return }
+    // @derived ShooterGameServer.pdb AActor::Stasis (0x024733b0) StasisUnRegisteredComponents: stasis dinos have no MovementBase until awake
+    if ai < srv.gameplay.len() && (srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.stasis[ai] != 0u8) { return }
     let x = srv.actors.px[ai]
     let y = srv.actors.py[ai]
     let pz = srv.actors.pz[ai]
