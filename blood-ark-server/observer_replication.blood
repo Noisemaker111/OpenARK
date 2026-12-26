@@ -103,6 +103,7 @@ pub fn ArkServer.replicate_observed_actors(mut srv: ArkServer, pi: u64) {
     let .Some(viewer) = srv.peers[pi].player_actor_idx else { return }
     let wanted = srv.wanted_actors(pi, viewer)
     srv.want_buffs(pi, viewer, mut wanted)
+    srv.want_portals(mut wanted)
     for k in 0..srv.peers[pi].view.observed.len() {
         let guid = srv.peers[pi].view.observed[k].guid
         if !guid.is_valid() { continue }
