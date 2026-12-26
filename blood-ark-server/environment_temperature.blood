@@ -8,9 +8,23 @@ const INSULATION_MULTIPLIER: f32 = 1.125f32
 const FORTITUDE_INSULATION: f32 = 2.0f32
 /// @derived ShooterGame/Content PlayerCharacterStatusComponent_BP InsulationHypothermiaOffsetScaler and InsulationHyperthermiaOffsetScaler
 const INSULATION_DEGREES_PER_POINT: f32 = 0.06f32
-/// @derived ShooterGame/Content PlayerCharacterStatusComponent_BP CharacterStatusStateThresholds Hyperthermia 37, Hypothermia 7
+/// @derived ShooterGame/Content PlayerCharacterStatusComponent_BP StatusStateThresholds[6] Hyperthermia 37, Hot 26, Cold 16, Hypothermia 7
 pub const HYPERTHERMIA_DEGREES: f32 = 37.0f32
+pub const HOT_DEGREES: f32 = 26.0f32
+pub const COLD_DEGREES: f32 = 16.0f32
 pub const HYPOTHERMIA_DEGREES: f32 = 7.0f32
+
+/// Replicated `CurrentStatusStates[6]` value for `temp` with cold/heat insulation.
+/// @derived ShooterGame/Content PlayerCharacterStatusComponent_BP StatusStateThresholds[6], InsulationHypothermiaOffsetScaler 0.06, InsulationHyperthermiaOffsetScaler 0.06
+pub fn temperature_status_state(temp: f32, hypo_insul: f32, hyper_insul: f32) -> i8 {
+    let hyper_off = hyper_insul * INSULATION_DEGREES_PER_POINT
+    let hypo_off = hypo_insul * INSULATION_DEGREES_PER_POINT
+    if temp >= HYPERTHERMIA_DEGREES + hyper_off { 2i8 }
+    else if temp >= HOT_DEGREES + hyper_off { 1i8 }
+    else if temp <= HYPOTHERMIA_DEGREES - hypo_off { -2i8 }
+    else if temp <= COLD_DEGREES - hypo_off { -1i8 }
+    else { 0i8 }
+}
 /// @derived ShooterGame/Content PlayerCharacterStatusComponent_BP HypothermicHealthDecreaseRateBase and PerDegree, HypothermiaDecreaseFoodMultiplierBase
 const HYPO_HEALTH_BASE: f32 = 0.05f32
 const HYPO_HEALTH_PER_DEGREE: f32 = 0.002f32
