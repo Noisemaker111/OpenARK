@@ -1344,19 +1344,7 @@ priv fn MeshCollisionCache.get_or_load_external(
 fn append_transformed_tris(local_tris: Vec<WorldTri>, xform: PhysTransform, mut out: Vec<WorldTri>) -> u64 {
     if !is_placeable(xform) { return 0u64 }
     for i in 0..local_tris.len() {
-        let lt = local_tris[i]
-        let w0 = xform.apply_point(lt.v0)
-        let w1 = xform.apply_point(lt.v1)
-        let w2 = xform.apply_point(lt.v2)
-        let fnrm = w1.sub(w0).cross(w2.sub(w0)).normalize_or(Vec3.unit_z())
-        out.push(WorldTri {
-            v0: w0,
-            v1: w1,
-            v2: w2,
-            face_normal: fnrm,
-            face_index: lt.face_index,
-            material_index: lt.material_index,
-        })
+        out.push(local_tris[i].placed(xform, local_tris[i].face_index))
     }
     local_tris.len()
 }
@@ -2499,7 +2487,7 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
         for tri_i in 0..umaps[ui].extracted_tris.len() {
             let tri = umaps[ui].extracted_tris[tri_i]
             tri.face_index = all_tris.len().to_u32()
-            all_tris.push(tri)
+            all_tris.push(tri.of_hull(tri.hull))
         }
         for si in 0..umaps[ui].tri_sources.len() { let (end_t, p) = umaps[ui].tri_sources[si]; all_tri_sources.push((base_tri + end_t, p.clone())) }
         for wi in 0..umaps[ui].water_volumes.len() {

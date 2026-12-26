@@ -351,8 +351,9 @@ priv fn landscape_tile_name_at(w: CollisionWorld, x: f32, y: f32) -> str {
 /// The component `face` belongs to, a tree or rock or any other mesh of the map, or `""`.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024dd3a0), FHitResult::Component
 fn static_base_path_for_face(w: CollisionWorld, face: u32) -> str {
-    if face & PLACED_SOLID != 0u32 { return source_of(w.static_bvh.placed.sources, face - PLACED_SOLID) }
-    source_of(w.tri_sources, face)
+    let idx = face & 0x3FFF_FFFFu32
+    if face & PLACED_SOLID != 0u32 { return source_of(w.static_bvh.placed.sources, idx) }
+    source_of(w.tri_sources, idx)
 }
 
 /// The name in `sources` whose range `n` falls in. Each names the numbers from the last one's end up to its own.

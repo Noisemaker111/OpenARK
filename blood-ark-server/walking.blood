@@ -137,9 +137,10 @@ priv fn sent_turn(degrees: f32) -> f32 {
 /// The plane of the piece's own hull that was met.
 /// @derived ShooterGameServer.pdb FindConvexMeshOpposingNormal (0x0281ffa0)
 priv fn StructureFloor.face_met(f: StructureFloor, h: PhysHit, along: Vec3) -> Vec3 {
-    let _ = f
-    let _ = along
-    h.impact_normal
+    let i = h.face_index & 0x3FFF_FFFFu32
+    if !h.on_hull() || i.to_u64() >= f.faces.tris.len() { return h.impact_normal }
+    let id = PhysTransform { translation: Vec3.zero(), rotation: Quat { x: 0.0f32, y: 0.0f32, z: 0.0f32, w: 1.0f32 }, scale: Vec3.new(1.0f32, 1.0f32, 1.0f32) }
+    opposing_face(f.faces.tris, f.faces.tris[i.to_u64()].hull, id, h.impact_point, along, h.impact_normal)
 }
 
 /// The first of `near` a ray or a body (radius, straight half) meets, or `found` when that comes first.
@@ -187,7 +188,7 @@ priv fn CollisionWorld.sweep_body(w: CollisionWorld, sw: StructureWorld, near: V
         c.normal = h.normal
         c.impact = h.impact_normal
         c.depth = h.penetration_depth
-        c.hull = false
+        c.hull = h.on_hull()
         c.limit = w.player_limit(h)
     }
     c
@@ -213,9 +214,10 @@ priv fn WalkRules.flat_enough(r: WalkRules, z: f32, limit: f32) -> bool {
 /// The flatness a survivor needs of the rock that was met, or zero when it does not say.
 /// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::GetOverrideWalkableZ (0x02582cf0)
 priv fn CollisionWorld.player_limit(w: CollisionWorld, h: PhysHit) -> f32 {
-    let _ = w
-    let _ = h
-    0.0f32
+    let .Some(n) = h.placed_solid() else { return 0.0f32 }
+    if n.to_u64() >= w.static_bvh.placed.solids.len() { return 0.0f32 }
+    let lim = w.static_bvh.placed.solids[n.to_u64()].limits
+    if lim.player != 0.0f32 { lim.player } else { lim.creature }
 }
 
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsWithinEdgeTolerance (0x024d0620)
