@@ -266,7 +266,7 @@ fn ArkServer.merge_item_stacks(mut srv: ArkServer, pi: u64, ai: u64, target: Ite
     if inv.merge_stack(target, source, srv.workshop_mods) { srv.commit_inventory(at, move inv, .Some(pi), false) }
 }
 
-/// The periodic refresh: survivors, knocked-out creatures being fed and running containers.
+/// The periodic refresh: survivors and knocked-out creatures being fed.
 /// Everything else catches up when it is next opened or moved.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ActivePlayerInventoryTick (0x00780520), UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
 fn ArkServer.step_inventory_refresh(mut srv: ArkServer) {
@@ -275,8 +275,5 @@ fn ArkServer.step_inventory_refresh(mut srv: ArkServer) {
     for i in 0..std.num.min(srv.inventories.len(), rows) {
         let fed = srv.gameplay.unconscious[i] != 0u8 && srv.gameplay.is_tamed[i] == 0u8
         if srv.actors.kind[i] == KIND_PLAYER || fed { srv.refresh_inventory(.Actor { i }, .None) }
-    }
-    for i in 0..srv.structures.structures.len() {
-        if srv.structures.structures[i].processor.active { srv.refresh_inventory(.Structure { i }, .None) }
     }
 }

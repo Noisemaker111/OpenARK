@@ -4,7 +4,7 @@ namespace blood_ark_server
 
 /// Where the server puts a mod's extra singleton.
 /// @derived the six recordings of the real server: SPlusGlobalActor_C and ShinyCCA_C both spawn at (2, 1, 5)
-priv const MOD_SINGLETON_AT: Vec3 = Vec3 { x: 2.0f32, y: 1.0f32, z: 5.0f32 }
+const MOD_SINGLETON_AT: Vec3 = Vec3 { x: 2.0f32, y: 1.0f32, z: 5.0f32 }
 
 /// Longest a mod's start-up delays are followed.
 priv const MOD_START_SECONDS: i32 = 30i32
@@ -41,7 +41,7 @@ pub fn ArkServer.load_mod_actors(mut srv: ArkServer, roots: ArkMapRoots) needs {
 
 /// Converts a live BPVM property value into its replicated wire value.
 /// @derived ShooterGameServer.pdb UProperty::NetSerializeItem
-priv fn bpvm_to_rep_value(val: blood_ark_bpvm.Value, ty: RepPropType) -> Option<RepPropValue> {
+fn bpvm_to_rep_value(val: blood_ark_bpvm.Value, ty: RepPropType) -> Option<RepPropValue> {
     match (ty, val) {
         (.Bool, .Bool(b)) => .Some(.Bool { v: b })
         (.Int32, .Int(n)) => .Some(.Int32 { v: n })
@@ -146,6 +146,7 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
     let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
     let named = named_classes(raw, pkg)
     let rt = ServerBpRuntime.new(srv.a2s_state.is_pve)
+    rt.take_settings(srv.script_settings)
     let packages = Map.new<str, str>()
     note_class_package(mut packages, package)
     for i in 0..named.len() { note_class_package(mut packages, named[i]) }
@@ -157,6 +158,7 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
         for i in 0..named.len() { rt.load_class_chain(roots, named[i])? }
         let id = rt.spawn_bp_actor(class.clone(), MOD_SINGLETON_AT, .None)
         singleton_id = .Some(id)
+        rt.construct(id, class)?
         let _ = rt.call_function(id, "ReceiveBeginPlay", Vec.new<blood_ark_bpvm.Value>())?
         // A mod's start waits a few times before it is done.
         for _ in 0..MOD_START_SECONDS {
@@ -197,6 +199,7 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
         let .Some((child_id, at)) = made else { continue }
         let spawned = import_package_path(pkg, index)
         let _ = try {
+            rt.construct(child_id, name)?
             let _ = rt.call_function(child_id, "ReceiveBeginPlay", Vec.new<blood_ark_bpvm.Value>())?
             true
         } catch { _ => false }
