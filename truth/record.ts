@@ -71,14 +71,14 @@ function cut(from: string, name: string, seconds: string, held = false): void {
   if (held) for (const part of ["world", "worlds", "settings", "mods.txt"]) cpSync(join(MAKING, part), join(HELD, part), { recursive: true });
   const to = join(held ? HELD : PACK, "sessions", name);
   if (!/^[a-z0-9-]+$/.test(name) || existsSync(to)) throw new Error(`${name}: a new name in lower case`);
-  if (existsSync(join(from, "after.txt")) !== name.endsWith("-after")) throw new Error(`${name}: a recording made after a restart, and only that, is called <the first half>-after`);
+  if (existsSync(join(from, "after.txt")) !== name.endsWith("-after")) throw new Error(`${name}: a recording of a player coming back, and only that, is called <the first half>-after`);
   mkdirSync(to, { recursive: true });
   run([existsSync(BUILT) ? BUILT : scorer(), "cut", join(from, "stock.jsonl"), seconds, join(to, "stock.jsonl")]);
   copyFileSync(join(from, "net-layout.txt"), join(to, "net-layout.txt"));
   // Which world it started from, when that is not the pack's first one.
   if (existsSync(join(from, "world.txt"))) copyFileSync(join(from, "world.txt"), join(to, "world.txt"));
-  // The second half of a restart goes with its first half: `save-take1-after` with `save-take1`.
-  if (name.endsWith("-after")) writeFileSync(join(to, "after.txt"), `${name.slice(0, -"-after".length)}\n`);
+  // The half after the player came back goes with the first: `save-take1-after` with `save-take1`.
+  if (name.endsWith("-after")) writeFileSync(join(to, "after.txt"), readFileSync(join(from, "after.txt"), "utf8").replace(/^.*/, name.slice(0, -"-after".length)));
   if (held) cpSync(from, join(HELD, `raw-${name}`), { recursive: true });
   console.log(held ? `${name} waits in ${HELD} for the signer` : `${name} is in the pack; stage it next`);
 }
