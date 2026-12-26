@@ -152,8 +152,7 @@ fn check(pack: &Path, content: &Path) -> Res<()> {
 /// scene, and a feature that fails there is chance, which no rule may ask of a build. What answers the player is left out: they do
 /// not press the same keys at the same moment twice, and a build is held to the recording it replays.
 fn chances(sessions: &mut [Session]) -> Vec<String> {
-    let scene = |n: &str| n.split("-take").next().unwrap_or(n).to_string();
-    let all: Vec<(String, Vec<_>)> = sessions.iter().map(|s| (scene(&s.name), s.stock.clone())).collect();
+    let all: Vec<(String, Vec<_>)> = sessions.iter().map(|s| (features::label(&s.name), s.stock.clone())).collect();
     for (k, s) in sessions.iter_mut().enumerate() {
         let of: Vec<usize> = (0..all.len()).filter(|n| all[*n].0 == all[k].0).collect();
         let me = of.iter().position(|n| *n == k).unwrap_or(0);

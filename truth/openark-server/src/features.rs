@@ -40,13 +40,14 @@ const EARLY_MS: u64 = 50;
 
 /// The scene a recording is a take of (`tribe-take2` is one of `tribe`). The first six recordings are takes of one: a survivor
 /// going about their day in the same place. A fact is held against what the takes of its own scene agree on.
-fn scene(session: &str) -> &str {
-    session.split_once("-take").map_or("", |(scene, _)| scene)
+/// What follows a restart is a scene of its own (`save-take1-after` is one of `save-after`).
+fn scene(session: &str) -> String {
+    session.split_once("-take").map_or(String::new(), |(scene, take)| format!("{scene}{}", if take.ends_with("-after") { "-after" } else { "" }))
 }
 
 /// What the player did is named by its scene, or by its recording when that is the only take.
-fn label(session: &str) -> &str {
-    session.split_once("-take").map_or(session, |(scene, _)| scene)
+pub fn label(session: &str) -> String {
+    if session.contains("-take") { scene(session) } else { session.into() }
 }
 
 /// Enough recordings to call it a fact and not a coincidence.
@@ -63,15 +64,13 @@ struct Names {
 }
 /// A creature nothing identifies, and a thing whose place was not said: counted, because they cannot be told apart.
 const UNNAMED: &str = "unnamed";
-/// What a player finds in view arrives within this of the first creature; what comes later walked in, or the player did.
-pub const ARRIVING_MS: u64 = 12_000;
 
 /// One side of a session with connection-local numbers replaced by names that survive a reconnect.
 #[derive(Default)]
 struct View {
     /// Class -> persistent identity -> times it was spawned.
     seen: BTreeMap<String, BTreeMap<String, u32>>,
-    /// Creatures that were not there when the world first appeared: which -> ms after that.
+    /// When each creature first came into view: which -> ms after the first of them.
     came: BTreeMap<(String, String), u64>,
     /// How long the world was in view, ms.
     lasted: u64,
@@ -208,7 +207,7 @@ fn view(events: &[WireEvent]) -> View {
                     *times += 1;
                     if is_creature(&class) {
                         let after = e.t_ms.saturating_sub(*began.get_or_insert(e.t_ms));
-                        if *times == 1 && after > ARRIVING_MS && id != UNNAMED {
+                        if *times == 1 {
                             v.came.insert((class.clone(), id.clone()), after);
                         }
                     }
@@ -414,16 +413,26 @@ fn few(mut rows: Vec<String>) -> Option<String> {
 }
 
 #[derive(Default)]
-struct Sheet(BTreeMap<String, Vec<String>>);
+struct Sheet(BTreeMap<String, Vec<String>>, Vec<(String, Vec<String>)>);
 
 impl Sheet {
+    /// What a creature that shows up by chance has wrong. It counts where something certain is asked too: a row of nothing but
+    /// chance would be won by a server that says nothing.
+    fn add_chance(&mut self, name: String, bad: Vec<String>) {
+        self.1.push((name, bad));
+    }
+    fn settle(&mut self) {
+        for (name, bad) in std::mem::take(&mut self.1) {
+            if let Some(row) = self.0.get_mut(&name) { row.extend(bad) }
+        }
+    }
     fn add(&mut self, name: String, bad: Vec<String>) {
         self.0.entry(name).or_default().extend(bad);
     }
     /// Something a build must not do. Doing nothing at all is no way to earn it: it counts only where the build also answered a
     /// request as stock does.
     fn not(&mut self, name: String, takes: &[&Session], mut bad: Vec<String>) {
-        let of: BTreeSet<&str> = takes.iter().map(|s| label(&s.name)).collect();
+        let of: BTreeSet<String> = takes.iter().map(|s| label(&s.name)).collect();
         let theirs = |f: &str| of.iter().any(|l| f.ends_with(&format!("({l})")));
         let answers: Vec<(&String, bool)> = self.0.iter().filter(|(f, _)| f.starts_with("answers ")).map(|(f, bad)| (f, bad.is_empty())).collect();
         // Some recordings only walk; then any answer in the pack will do.
@@ -448,22 +457,31 @@ pub fn score(sessions: &[Session]) -> Vec<Feature> {
     let said = |what: &str| if std::env::var_os("TRUTH_TIMES").is_some() { eprintln!("  {what} {:.1} s", t.elapsed().as_secs_f64()) };
     let extra = answered(sessions, &views, &mut sheet);
     said("answered");
+    // Told apart by world: the same creature starts from another place in another.
+    let mut roaming: BTreeMap<&String, BTreeSet<Who>> = BTreeMap::new();
     for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
         let takes: Vec<Take> = sessions.iter().zip(&views).filter(|(s, _)| scene(&s.name) == of).collect();
-        let excused = strayed(&takes);
+        // The first recordings, which are no scene, are of different things done.
+        roaming.entry(&takes[0].0.world).or_default().extend(if of.is_empty() { BTreeSet::new() } else { roamers(&takes) });
+    }
+    for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
+        let takes: Vec<Take> = sessions.iter().zip(&views).filter(|(s, _)| scene(&s.name) == of).collect();
+        let roamers = &roaming[&takes[0].0.world];
+        let excused = strayed(&takes, roamers);
         // Each recording made after a restart starts from a world of its own, so a scene's own recordings always count.
-        shown(&takes, &excused, &mut sheet);
+        shown(&takes, &excused, roamers, &mut sheet);
         said(&format!("shown {of}"));
-        stated(&takes, &sessions.iter().zip(&views).filter(|(s, _)| s.world == takes[0].0.world || scene(&s.name) == of).collect::<Vec<_>>(), &excused, &mut sheet);
+        stated(&takes, &sessions.iter().zip(&views).filter(|(s, _)| s.world == takes[0].0.world || scene(&s.name) == of).collect::<Vec<_>>(), &excused, roamers, &mut sheet);
         said(&format!("stated {of}"));
         joined(&takes, &mut sheet);
         said(&format!("joined {of}"));
-        nothing_more(if of.is_empty() { "daily life" } else { of }, &takes, &mut sheet);
+        nothing_more(if of.is_empty() { "daily life" } else { &of }, &takes, &mut sheet);
     }
     said("nothing more");
     walked(sessions, &views, &mut sheet);
     said("walked");
     quiet(sessions, &views, extra, &mut sheet);
+    sheet.settle();
     sheet.0.into_iter().map(|(name, bad)| Feature { name, why: few(bad) }).collect()
 }
 
@@ -475,25 +493,24 @@ fn times(v: &View, class: &str, id: &str) -> u32 {
     v.seen.get(class).and_then(|m| m.get(id)).copied().unwrap_or(0)
 }
 
-/// For each recording, the creatures a build need not show. One that comes into view during play has walked there, and where it
-/// walks is chance: the same one is in some of stock's recordings of a scene and not in others. So a build may miss as many of
-/// them as one of stock's recordings misses of another's, and when it misses more, none is excused.
-fn strayed(takes: &[Take]) -> Vec<BTreeSet<(String, String)>> {
-    let has = |v: &View, (class, id): &(String, String)| times(v, class, id) > 0;
-    let missed = |of: &View, by: &View| -> BTreeSet<(String, String)> {
-        // What came after the other recording was over is no difference between them.
-        of.came.iter().filter(|(who, at)| **at < by.lasted && !has(by, who)).map(|(who, _)| who.clone()).collect()
-    };
-    let stock: Vec<&View> = takes.iter().map(|(_, (s, _))| s).collect();
-    let differ = (0..stock.len()).flat_map(|a| (0..stock.len()).filter(move |b| a != *b).map(move |b| (a, b))).map(|(a, b)| missed(stock[a], stock[b]).len()).max().unwrap_or(0);
-    takes.iter().map(|(_, (s, o))| {
-        let gone: BTreeSet<_> = s.came.keys().filter(|who| !has(o, who)).cloned().collect();
-        if gone.len() <= differ { gone } else { BTreeSet::new() }
+type Who = (String, String);
+
+/// The creatures stock itself shows to be a matter of chance: in one recording of a scene they come into view, and in another of the
+/// same scene, still going by then, they never do.
+fn roamers(takes: &[Take]) -> BTreeSet<Who> {
+    let views = || takes.iter().map(|(_, (stock, _))| stock);
+    views().flat_map(|of| views().map(move |by| (of, by))).flat_map(|(of, by)| {
+        of.came.iter().filter(|(who, at)| **at < by.lasted && times(by, &who.0, &who.1) == 0).map(|(who, _)| who.clone())
     }).collect()
 }
 
+/// For each recording, the creatures stock shows there that a build may leave out: `roamers` it does not show.
+fn strayed(takes: &[Take], roamers: &BTreeSet<Who>) -> Vec<BTreeSet<Who>> {
+    takes.iter().map(|(_, (s, o))| s.came.keys().filter(|who| roamers.contains(*who) && times(o, &who.0, &who.1) == 0).cloned().collect()).collect()
+}
+
 /// Everything the world shows: the same things, as many times.
-fn shown(takes: &[Take], excused: &[BTreeSet<(String, String)>], sheet: &mut Sheet) {
+fn shown(takes: &[Take], excused: &[BTreeSet<Who>], roamers: &BTreeSet<Who>, sheet: &mut Sheet) {
     let classes: BTreeSet<&String> = takes.iter().flat_map(|(_, (s, _))| s.seen.keys()).collect();
     for class in classes {
         let ids: BTreeSet<&String> = takes.iter().filter_map(|(_, (s, _))| s.seen.get(class)).flat_map(|m| m.keys()).collect();
@@ -512,7 +529,8 @@ fn shown(takes: &[Take], excused: &[BTreeSet<(String, String)>], sheet: &mut She
                 .filter(|(_, s, o)| *s > 0 && if moves { *o == 0 } else { o != s })
                 .map(|(run, s, o)| format!("{id} shown {o} time(s), stock {s} ({})", run.name))
                 .collect();
-            sheet.add(format!("shows {class}"), bad);
+            let name = format!("shows {class}");
+            if roamers.contains(&(class.clone(), id.clone())) { sheet.add_chance(name, bad) } else { sheet.add(name, bad) }
         }
     }
 }
@@ -657,7 +675,7 @@ impl<'a> Told<'a> {
 /// What those things say about themselves, from first to last. The survivor's own state counts property by property.
 /// Nothing a scene does has happened yet when its player joins: a value that starts differently from one recording of the
 /// same saved world to the next (the clock, how long the server has been up) is held to what all of them show, not to one scene's.
-fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<(String, String)>], sheet: &mut Sheet) {
+fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &BTreeSet<Who>, sheet: &mut Sheet) {
     let keys: BTreeSet<&(String, String)> = takes.iter().flat_map(|(_, (s, _))| s.state.keys()).collect();
     for key in keys {
         let (class, prop) = key;
@@ -695,7 +713,8 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<(String, String)>]
                 why.map(|w| format!("{prop} of {id} {w} ({})", run.name))
             }).collect();
             let single = id == "me" || id == "the" || id == "mine";
-            sheet.add(if single { format!("state {class}.{}", property(prop)) } else { format!("state {class}") }, bad);
+            let name = if single { format!("state {class}.{}", property(prop)) } else { format!("state {class}") };
+            if roamers.contains(&whose) { sheet.add_chance(name, bad) } else { sheet.add(name, bad) }
         }
     }
 }
