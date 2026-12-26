@@ -15,8 +15,7 @@ import {
   type SigningChallenge,
 } from "../publish-client-dll.ts";
 import { dllMembers, remoteArtifactPath, runBuild } from "./build.ts";
-import { runStage, usersSeeCheck } from "./stage.ts";
-import { runWarm } from "./warm.ts";
+import { usersSeeCheck } from "./deploy.ts";
 
 /**
  * Default client build args for `ship`: builds `-p ark-render` ONLY (`ark_payload.dll`),
@@ -362,12 +361,15 @@ export async function cmdShip(args: string[]) {
     process.exit(1);
   }
   const skipClient = has("--skip-client");
-  const withClient = has("--with-client");
   const forceLegacy = has("--legacy");
   const foreground = has("--foreground");
   const maps = opt("--maps");
   const stageMap = opt("--stage-map") ?? "TheIsland";
-  const clientMode = opt("--client-mode") ?? (withClient ? "warm" : "swarm");
+  const clientMode = opt("--client-mode") ?? "swarm";
+  if (clientMode !== "swarm" && clientMode !== "none") {
+    console.error("[ship] --client-mode is swarm or none: shipping never starts ARK");
+    process.exit(1);
+  }
   const note = opt("--note");
 
   const t0 = performance.now();
@@ -571,9 +573,6 @@ async function runAtomicReleaseShip(ctx: {
         `[ship] would challenge-sign on PC (<1 ms, 0 MB WAN): v${nextVer} (${remoteClientDll}) + forward-rollback v${nextVer + 1} (live v${payload.version ?? "?"})`,
       );
     }
-    if (clientMode === "warm") {
-      console.log(`[ship] --with-client: would ensure warm ShooterGame.exe on ${stageTestmapName(stageMap)} before staging`);
-    }
     console.log(
       `[ship] would start durable VPS unit: ark release start --sha ${shortSha} --map ${stageMap} --client-mode ${clientMode} --skip-build${foreground ? " --foreground" : ""}`,
     );
@@ -663,17 +662,6 @@ async function runAtomicReleaseShip(ctx: {
 
     await Promise.all(jobs);
   });
-
-  // If --with-client (warm mode), ensure real ShooterGame.exe warm client is ready before durable start.
-  if (clientMode === "warm") {
-    const tm = stageTestmapName(stageMap);
-    const w = await queryVpsWarmStatus(tm);
-    const warm = Boolean(w.active && w.status?.serving && w.status?.in_body);
-    if (!warm) {
-      const c = await timed("warm_up", () => runWarm(["up", "--map", stageMap]));
-      if (c !== 0) fail(`warm up failed (exit ${c})`);
-    }
-  }
 
   // 3. Stage client DLL on VPS (0 MB WAN transfer) + local <1 ms Ed25519 challenge-sign (+ forward-rollback v(N+1)).
   let primarySig: string | null = null;
@@ -847,25 +835,12 @@ async function runLegacyShip(ctx: {
     if (dryRun && plan.deploy) console.log("[ship] (dry run) the plan above is for the libraries staged now; the deploy would stage HEAD's");
   }
   if (needs.blocked.length) fail(`REFUSED: blocked build(s) ${needs.blocked.join(", ")}; fix and ship a new build`);
-
+  // Staging boots the stock server, which a release never does: an unstaged library is not promoted.
   if (needs.stage.length) {
-    const tm = stageTestmapName(stageMap);
-    if (dryRun) {
-      console.log(`[ship] would stage ${needs.stage.join(" + ")} with 'ark stage all' on testmap ${tm}`);
-    } else {
-      await timed("stage", async () => {
-        const w = await queryVpsWarmStatus(tm);
-        const warm = Boolean(w.active && w.status?.serving && w.status?.in_body);
-        if (!warm) {
-          const c = await timed("  warm_up", () => runWarm(["up", "--map", stageMap]));
-          if (c) fail(`warm up failed (exit ${c})`);
-        }
-        const c = await runStage(["all", "--map", stageMap, "--testmap", tm]);
-        if (!warm) await runWarm(["down", "--map", stageMap]);
-        if (c) fail(`staging failed (exit ${c}); nothing was promoted`);
-      });
-    }
-  } else timings.push(["stage", null]);
+    const why = `${needs.stage.join(" + ")} has no staging pass`;
+    if (!dryRun) fail(`REFUSED: ${why}; nothing was promoted`);
+    console.log(`[ship] (dry run) would refuse: ${why}`);
+  }
 
   const promoteNeeded = !promotePlan || promotePlan.changes.some((c) => c.maps.length > 0) || plan.deploy;
   if (dryRun) {
