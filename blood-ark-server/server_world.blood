@@ -221,6 +221,8 @@ pub fn ArkServer.load_world_from_save_file(
             if srv.actors.kind[i] != KIND_PLAYER {
                 if srv.collision.water_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) is .Some(wz) && srv.actors.pz[i] < wz - 10.0f32 {
                     srv.actors.mode[i] = MODE_SWIMMING
+                } else if srv.actors.kind[i] == KIND_FLYER && srv.actors.pz[i] > gz + srv.mount_half_height(i) + 50.0f32 {
+                    srv.actors.mode[i] = MODE_FLYING
                 }
             }
         }
