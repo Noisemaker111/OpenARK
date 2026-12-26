@@ -539,6 +539,7 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     srv.set_dino_movement_base(ai, mut d_vals)
     let arriving = srv.bosses.arriving.contains(ai)
     if arriving { d_vals = srv.arriving_boss_props(ai, d_guid) }
+    srv.leave_out_unsent(ai, mut d_vals)
     let d_spawn = ActorSpawnHeader.dynamic(
         d_guid,
         srv.stock_guids.dino_archetype(species),

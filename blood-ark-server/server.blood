@@ -308,6 +308,7 @@ pub struct ArkServer {
     /// Foods a baby may ask for.
     pub cuddle_foods: Vec<u16>
     pub wild: WildSpawner
+    pub swaps: CreatureSwaps
     pub respawns: ResourceRespawns
     pub harvest: HarvestBook
     pub dino_anims: DinoAnims
@@ -571,6 +572,7 @@ pub fn ArkServer.new(
         armor: ArmorRules.unread(),
         environment: SurvivorEnvironment.empty(),
         wild: WildSpawner.off(),
+        swaps: CreatureSwaps.empty(),
         breeding: Vec.new<Option<BreedingFacts>>(),
         cuddle_foods: Vec.new<u16>(),
         climate: Climate.empty(),

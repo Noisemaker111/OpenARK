@@ -1,0 +1,209 @@
+/// What a spawn zone's creature turns into as it spawns: the map's own table makes Alphas, the season's and the game's
+/// make holiday and Tek creatures, and the owner's `NPCReplacements` have the last word.
+namespace blood_ark_server
+
+/// One `FClassRemappingWeight` row.
+pub struct SwapRow {
+    pub from: str
+    /// Whether children of `from` are left alone.
+    pub exact: bool
+    /// The season it belongs to, "None" for all year.
+    pub event: str
+    pub to: Vec<str>
+    /// The loaded species of each `to`, `.None` where its Blueprint cannot be read.
+    pub species: Vec<Option<u16>>
+    pub weights: Vec<f32>
+}
+
+/// @derived ShooterGameServer.pdb APrimalWorldSettings::GetNPCRandomSpawnClass (0x00addd30)
+pub struct CreatureSwaps {
+    /// The map's `NPCRandomSpawnClassWeights`; stock does not look at their season.
+    pub map_rows: Vec<SwapRow>
+    /// The map's season rows, then the game's own `GlobalNPCRandomSpawnClassWeights`.
+    pub global_rows: Vec<SwapRow>
+    /// `NPCReplacements` of the owner's Game.ini: class, and what stands in for it ("" for nothing).
+    pub replaced: Vec<(str, str, Option<u16>)>
+    /// Zones with `bIgnoreNPCRandomClassReplacements`, by their place in the spawner's list.
+    pub exempt_zones: Vec<u64>
+    /// Each species' class and its parents, lower case.
+    pub lineage: Map<u16, Vec<str>>
+    pub loaded: bool
+}
+
+/// @derived ShooterGameServer.pdb APrimalWorldSettings::APrimalWorldSettings (0x00ad8250)
+pub fn CreatureSwaps.empty() -> CreatureSwaps {
+    CreatureSwaps {
+        map_rows: Vec.new<SwapRow>(), global_rows: Vec.new<SwapRow>(), replaced: Vec.new<(str, str, Option<u16>)>(),
+        exempt_zones: Vec.new<u64>(), lineage: Map.new<u16, Vec<str>>(), loaded: false,
+    }
+}
+
+/// @derived cooked TArray<FClassRemappingWeight>
+priv fn push_swap_rows(pkg: blood_ark_core.UassetPackage, v: Option<blood_ark_core.PropertyValue>, mut out: Vec<SwapRow>) {
+    let items = array_of(v)
+    for i in 0..items.len() {
+        let .Struct { props } = items[i] else { continue }
+        let from = match prop_named(pkg, props, "FromClass") { .Some(.Object { index }) => import_object_name(pkg, index), _ => "" }
+        let event = match prop_named(pkg, props, "ActiveEvent") { .Some(.Name { v: name }) => pkg.name(name), _ => "None" }
+        let to = Vec.new<str>()
+        let classes = array_of(prop_named(pkg, props, "ToClasses"))
+        for k in 0..classes.len() { to.push(match classes[k] { .Object { index } => import_object_name(pkg, index), _ => "" }) }
+        let weights = Vec.new<f32>()
+        let shares = array_of(prop_named(pkg, props, "Weights"))
+        for k in 0..shares.len() { weights.push(cooked_f32(shares[k].clone()) ?? 0.0f32) }
+        // A row whose lists differ in length changes nothing in stock.
+        if from.is_empty() || to.is_empty() || to.len() != weights.len() { continue }
+        out.push(SwapRow { from: move from, exact: map_flag(pkg, props, "bExactMatch", false), event: move event, to: move to, species: Vec.new<Option<u16>>(), weights: move weights })
+    }
+}
+
+/// Reads the map's, the season's and the game's rows and loads every creature they name, so a tick never reads a file.
+/// @derived ShooterGameServer.pdb APrimalWorldSettings::PreGameplaySetup (0x00adb040) puts the season's rows before UPrimalGameData::GlobalNPCRandomSpawnClassWeights
+pub fn ArkServer.load_creature_swaps(mut srv: ArkServer) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    if roots.content_root.is_empty() { return }
+    srv.swaps.map_rows.clear()
+    srv.swaps.global_rows.clear()
+    let map = srv.a2s_state.map_name.clone()
+    let opened: Option<Vec<u8>> = try { .Some(std.sys.Fs.read("${roots.content_root}/Maps/TheIslandSubMaps/$map.umap")?) } catch { std.sys.IoError { .. } => .None }
+    if opened is .Some(raw) {
+        if parse_cooked_package(raw.view_of()) is .Some(pkg) {
+            for i in 0..pkg.exports.len() {
+                if pkg.class_of(pkg.exports[i]) != "PrimalWorldSettings" { continue }
+                let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+                push_swap_rows(pkg, prop_named(pkg, props, "NPCRandomSpawnClassWeights"), mut srv.swaps.map_rows)
+            }
+        }
+    }
+    let season = Vec.new<ChainLink>()
+    push_class_chain(roots, "/Game/WorldSettingsOverrides/WorldSettingsEventOverrides_$map", mut season)
+    if season.is_empty() { srv.not_1to1("season-creatures", "the map's WorldSettingsEventOverrides is not installed: no holiday creatures spawn") }
+    if chain_value(season, "NPCRandomSpawnClassWeights", 0i32) is .Some((c, v)) { push_swap_rows(season[c].pkg, .Some(v), mut srv.swaps.global_rows) }
+    let game = Vec.new<ChainLink>()
+    push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP", mut game)
+    if chain_value(game, "GlobalNPCRandomSpawnClassWeights", 0i32) is .Some((c, v)) { push_swap_rows(game[c].pkg, .Some(v), mut srv.swaps.global_rows) }
+    for r in 0..srv.swaps.map_rows.len() {
+        for k in 0..srv.swaps.map_rows[r].to.len() {
+            let species = srv.swap_target(srv.swaps.map_rows[r].to[k])
+            srv.swaps.map_rows[r].species.push(species)
+        }
+    }
+    for r in 0..srv.swaps.global_rows.len() {
+        for k in 0..srv.swaps.global_rows[r].to.len() {
+            let species = srv.swap_target(srv.swaps.global_rows[r].to[k])
+            srv.swaps.global_rows[r].species.push(species)
+        }
+    }
+    srv.swaps.loaded = true
+    srv.load_replacements()
+    let shared = roots.clone()
+    for i in 0..srv.species_stats.entries.len() {
+        let species = srv.species_stats.entries[i].species_id
+        if species == SPECIES_PLAYER || srv.swaps.lineage.contains(species) { continue }
+        let .Some(asset) = srv.dino_asset(species) else { continue }
+        let names = Vec.new<str>()
+        names.push(ascii_lower_str(asset.class_name))
+        let cur = package_of_class_path(asset.bp_package)
+        for _ in 0..12 {
+            shared.add_class(cur.clone())
+            let parent = match shared.classes.get_view(cur) { .Some(class) => class.parent.clone(), .None => "" }
+            if parent.is_empty() { break }
+            names.push(ascii_lower_str("${after_last_slash(parent)}_C"))
+            cur = move parent
+        }
+        srv.swaps.lineage.insert(species, move names)
+    }
+}
+
+/// The species a row or the owner names, `.None` when it names nothing.
+/// @derived ShooterGameServer.pdb APrimalWorldSettings::GetNPCRandomSpawnClass (0x00addd30) spawns nothing for an empty class
+priv fn ArkServer.swap_target(mut srv: ArkServer, class_name: str) -> Option<u16> needs { std.sys.Fs } {
+    if class_name.is_empty() { return .None }
+    srv.ensure_dino_species(class_name.clone())
+}
+
+/// @derived UE4.5 FPackageName::GetLongPackageAssetName
+priv fn after_last_slash(path: str) -> str {
+    for i in 0u64..path.len() {
+        let at = path.len() - i
+        if path.byte(at - 1u64) == 47u8 { return path[at..path.len()].clone() }
+    }
+    path.clone()
+}
+
+/// The value of `key` in one `(Name="value",...)` line, "" when it is not there.
+/// @derived UE4.5 UStructProperty::ImportText
+priv fn ini_struct_text(line: str, key: str) -> str {
+    let want = ascii_lower_str("$key=")
+    let low = ascii_lower_str(line)
+    if low.len() < want.len() { return "" }
+    for at in 0u64..low.len() - want.len() + 1u64 {
+        if low[at..at + want.len()] != want { continue }
+        let start = at + want.len()
+        let quoted = start < line.len() && line.byte(start) == 34u8
+        if quoted { start += 1u64 }
+        let end = start
+        while end < line.len() && line.byte(end) != 34u8 && (quoted || (line.byte(end) != 44u8 && line.byte(end) != 41u8)) { end += 1u64 }
+        return line[start..end].clone()
+    }
+    ""
+}
+
+/// Takes the owner's `NPCReplacements` lines out of a settings file; a file without any changes nothing.
+/// @derived ShooterGameServer.pdb AShooterGameMode NPCReplacements (TArray<FClassNameReplacement>)
+pub fn ArkServer.take_replacements(mut srv: ArkServer, text: str) needs { std.sys.Fs } {
+    let found = Vec.new<(str, str, Option<u16>)>()
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let line: str = lines[i].trim().clone()
+        if !ascii_lower_str(line).starts_with("npcreplacements=") { continue }
+        let from = ini_struct_text(line, "FromClassName")
+        if !from.is_empty() { found.push((ascii_lower_str(from), ini_struct_text(line, "ToClassName"), .None)) }
+    }
+    if found.is_empty() { return }
+    srv.swaps.replaced = move found
+    srv.load_replacements()
+}
+
+/// @derived ShooterGameServer.pdb APrimalWorldSettings::GetNPCRandomSpawnClass (0x00addd30) finds ToClassName's class
+priv fn ArkServer.load_replacements(mut srv: ArkServer) needs { std.sys.Fs } {
+    if !srv.swaps.loaded { return }
+    for i in 0..srv.swaps.replaced.len() {
+        let (from, to, _) = srv.swaps.replaced[i].clone()
+        let species = srv.swap_target(to)
+        srv.swaps.replaced[i] = (from, to, species)
+    }
+}
+
+/// The first row for `species` decides; one of its classes is drawn by weight.
+/// @derived ShooterGameServer.pdb APrimalWorldSettings::GetNPCRandomSpawnClass (0x00addd30), UVictoryCore::GetWeightedRandomIndex
+priv fn CreatureSwaps.drawn(s: CreatureSwaps, rows: Vec<SwapRow>, species: u16, season: Option<str>, roll: f32) -> Option<u16> {
+    let .Some(line) = s.lineage.get_view(species) else { return .Some(species) }
+    for r in 0..rows.len() {
+        if season is .Some(now) { if rows[r].event != "None" && rows[r].event != now { continue } }
+        let from = ascii_lower_str(rows[r].from)
+        if line[0] != from && (rows[r].exact || !line.contains(from)) { continue }
+        let .Some(pick) = weighted(rows[r].weights, roll) else { return .Some(species) }
+        return rows[r].species[pick]
+    }
+    .Some(species)
+}
+
+/// What a creature zone `zi` is about to spawn becomes, `.None` for nothing at all.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPC (0x003b94f0), APrimalWorldSettings::GetNPCRandomSpawnClass (0x00addd30)
+pub fn ArkServer.swapped_species(srv: ArkServer, zi: u64, species: u16, first: f32, second: f32) -> Option<u16> {
+    if !srv.swaps.loaded { return .Some(species) }
+    let now = species
+    if !srv.swaps.exempt_zones.contains(zi) {
+        let .Some(drawn) = srv.swaps.drawn(srv.swaps.map_rows, now, .None, first) else { return .None }
+        now = drawn
+    }
+    let .Some(drawn) = srv.swaps.drawn(srv.swaps.global_rows, now, .Some(srv.handshake_cfg.active_event.clone()), second) else { return .None }
+    now = drawn
+    if srv.swaps.lineage.get_view(now) is .Some(line) {
+        for i in 0..srv.swaps.replaced.len() {
+            if srv.swaps.replaced[i].0 == line[0] { return srv.swaps.replaced[i].2 }
+        }
+    }
+    .Some(now)
+}
