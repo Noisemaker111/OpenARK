@@ -63,7 +63,8 @@ jobs:
           blood pkg fetch
       - run: |
           # Every other member of the workspace, read from it, so that a new package is never left out.
-          others=$(grep -oP '"\K[^", ]+(?=")' workspace.blood | while read d; do grep -m1 -oP '^ *name: *"\K[^"]+' "$d/package.blood"; done | grep -vx blood_ark_server)
+          # By name (`-k`): naming a package itself also runs every test elsewhere that uses it.
+          others=$(grep -oP '"\K[^", ]+(?=")' workspace.blood | while read d; do grep -m1 -oP '^ *name: *"\K[^"]+' "$d/package.blood"; done | grep -vx blood_ark_server | sed 's/.*/-k &./')
           # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
           timeout 200 blood test $others --skip-tag game-files || { code=$?; timeout 80 blood check; exit $code; }
   blood-server: # the biggest package has a machine of its own
@@ -97,4 +98,4 @@ jobs:
           blood pkg fetch
       - run: |
           # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
-          timeout 200 blood test blood_ark_server --skip-tag game-files || { code=$?; timeout 80 blood check; exit $code; }
+          timeout 200 blood test -k blood_ark_server. --skip-tag game-files || { code=$?; timeout 80 blood check; exit $code; }
