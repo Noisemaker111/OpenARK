@@ -6,7 +6,7 @@
 //   bun truth/record.ts stock play [<step>...]   plays these steps (rig.ts drive's), or truth/scenes/<name>.txt with none given
 //   bun truth/record.ts stock close              keeps the recording and removes the clone (also after a failure)
 //   bun truth/record.ts stock quit               closes the game after the last scene
-//   bun truth/record.ts stock keep <world>       saves the open clone as another world to start scenes from
+//   bun truth/record.ts stock keep <world>       leaves the open clone and saves it as another world to start scenes from
 //
 // A scene starts from the pack's world, or from worlds/<w> when its script says `# world: <w>`. Only a scene called prepare-<w>
 // may use `cheat:<command>`, with a password its clone alone has; it is for making a world, never for a recording.
@@ -216,14 +216,19 @@ async function play(given: string[]): Promise<void> {
   }
 }
 
-/** Saves the clone's world and survivor as `worlds/<name>` in the pack being made. */
+/**
+ * Saves the clone's world and survivor as `worlds/<name>` in the pack being made. The player leaves first, so the survivor is saved
+ * asleep as anyone who left is: one saved on their feet is dropped as a ragdoll on load, and faces wherever it had fallen to by the join.
+ */
 async function keepWorld(name: string): Promise<void> {
   const s = now();
   if (!s.name.startsWith("prepare-") || !s.joined) throw new Error("only a joined prepare-<world> scene makes a world");
   if (!/^[a-z0-9-]+$/.test(name)) throw new Error(`${name}: a world name in lower case`);
   const saved = `${SAVED}/TestMap_${s.testmap}`;
   const before = (await box(`stat -c %Y ${saved}/TheIsland.ark`)).trim();
-  await play(["cheat:saveworld"]);
+  rig(["openark", "game", "disconnect", "--timeout", "30"]);
+  await box("sleep 5");
+  await box(`ark run ${s.testmap} saveworld`);
   // The save is written beside the old one and moved over it, so a new time means a whole file.
   await box(`for i in $(seq 60); do [ "$(stat -c %Y ${saved}/TheIsland.ark)" != "${before}" ] && exit 0; sleep 1; done; echo no save; exit 1`);
   const to = join(MAKING, "worlds", name);
