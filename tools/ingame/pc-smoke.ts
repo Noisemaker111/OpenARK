@@ -77,7 +77,8 @@ export function shouldAbortPcSmoke(r: RoomState | null): { abort: false } | { ab
   return { abort: false };
 }
 
-/** Measures current free RAM, free GPU VRAM, and average CPU load on this PC. */
+/** Measures current free RAM, free GPU VRAM, and CPU load averaged over 3 s on this PC. A single LoadPercentage
+ *  reading mostly counted this query's own PowerShell start (72-91% on a PC averaging 34-41%). */
 export function readLocalRoom(): RoomState | null {
   if (process.platform !== "win32") return null;
   const r = spawnSync(
@@ -85,7 +86,7 @@ export function readLocalRoom(): RoomState | null {
     [
       "-NoProfile",
       "-Command",
-      "$os=Get-CimInstance Win32_OperatingSystem;$cpu=(Get-CimInstance Win32_Processor|Measure-Object LoadPercentage -Average).Average;Write-Output (\"{0}|{1}\" -f ($os.FreePhysicalMemory/1MB),$cpu)",
+      "$os=Get-CimInstance Win32_OperatingSystem;$cpu=(Get-Counter '\\Processor(_Total)\\% Processor Time' -SampleInterval 3).CounterSamples[0].CookedValue;Write-Output (\"{0}|{1}\" -f ($os.FreePhysicalMemory/1MB),$cpu)",
     ],
     { encoding: "utf8", timeout: 10_000 },
   );
