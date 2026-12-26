@@ -923,12 +923,16 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     }
     srv.step_bp_events()
     srv.tick_forced_player_falls(dt)
+    let is_day = srv.day_clock.is_day(srv.day_time_secs)
     for i in 0..n {
         if (srv.gameplay.facts_read[i] & READ_AI) == 0u8 && srv.actors.kind[i] != KIND_PLAYER {
             let species = srv.gameplay.species_id[i].to_u64()
             if species < srv.dino_ai.len() {
                 if srv.dino_ai[species] is .Some(a) {
                     a.apply(mut srv.actors, mut srv.gameplay, i)
+                    if a.hunts_players || a.hunts != 0u64 {
+                        srv.gameplay.aggro_range[i] = a.sight_range_for(is_day)
+                    }
                     srv.widest_stasis = std.f32.max(srv.widest_stasis, a.stasis_radius)
                 }
             }

@@ -1,6 +1,6 @@
 // Scenario: real-game Dino Books (Ask 95) capture, vault persistence, reclaim, and deploy proof on
 // an isolated testmap running livemods (`crates/livemods/src/spell_book`).
-//   1. Spawns a possessed player with a Dino Book (Metal tier if mounted, else configured stand-in).
+//   1. Spawns a possessed player with the cooked Metal Dino Book.
 //   2. Spawns & tames a Rex ("Cinderjaw") with custom colors, sends `arkmods spellbook take <id>`.
 //   3. Waits for discovery (1-2 s in test config) -> verifies vault record + non-empty `.bin`
 //      (`FARKDinoData`) AND that the live Rex left the world.
@@ -18,7 +18,6 @@ const PAWN = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male.PlayerPawnTes
 const REX = "/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP_C";
 const BOOK_METAL_FOLDER = "/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C";
 const BOOK_METAL_ID = "/Game/Mods/999000095/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C";
-const BOOK_FALLBACK = "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTransGPS.PrimalItem_WeaponTransGPS_C";
 const TEAM = 50_095;
 const SPOT: Vec3 = [8_000, 8_000, 32_000];
 
@@ -77,25 +76,18 @@ export async function run(ctx: SimScenarioContext): Promise<SimScenarioResult> {
     await c.setProp(pawn.actor, "CharacterMovement.GravityScale", 0);
     await c.setProp(pawn.actor, "CharacterMovement.MovementMode", 5);
     await c.stepTicks({ ticks: 2 });
-    let usedMetal = false;
     try {
       await c.giveItem(pawn.actor, BOOK_METAL_FOLDER, { quantity: 1, equip: false });
-      usedMetal = true;
     } catch {
-      try {
-        await c.giveItem(pawn.actor, BOOK_METAL_ID, { quantity: 1, equip: false });
-        usedMetal = true;
-      } catch {
-        await c.giveItem(pawn.actor, BOOK_FALLBACK, { quantity: 1, equip: false });
-      }
+      await c.giveItem(pawn.actor, BOOK_METAL_ID, { quantity: 1, equip: false });
     }
     await c.stepTicks({ ticks: 2 });
     const inv = (await c.getProp<Ref>(pawn.actor, "MyInventoryComponent"))?.ptr;
     const itemsAfter = inv ? ((await c.getProp<unknown[]>(inv, "InventoryItems").catch(() => []))?.length ?? 0) : 0;
-    expect(itemsAfter > 0, `book item present in survivor inventory (count=${itemsAfter}, metal=${usedMetal})`);
+    expect(itemsAfter > 0, `book item present in survivor inventory (count=${itemsAfter})`);
     await c.callUFunc(pc.actor, "ServerGlobalCommand", ["arkmods hello v1022 mods= dir=sim"]);
     await c.stepTicks({ ticks: 3 });
-    metrics.used_metal_book_asset = usedMetal;
+    metrics.used_metal_book_asset = true;
     metrics.inv_count = itemsAfter;
     return { pc, pawn };
   });
