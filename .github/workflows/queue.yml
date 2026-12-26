@@ -14,7 +14,7 @@ concurrency:
 jobs:
   queue:
     if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository }}
-    runs-on: [self-hosted, ours]
+    runs-on: [self-hosted, queue]
     # Many judgements, each held to 5 minutes by the tool.
     timeout-minutes: 60
     steps:
