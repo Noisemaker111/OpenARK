@@ -71,6 +71,7 @@ priv fn CollisionWorld.terrain_name_at(w: CollisionWorld, x: f32, y: f32) -> str
 /// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00), UCharacterMovementComponent::SetBaseFromFloor
 pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
     if ai >= srv.actors.len() || srv.actors.mode[ai] != MODE_WALKING { return }
+    if ai < srv.gameplay.len() && srv.gameplay.is_dead[ai] != 0u8 { return }
     let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[ai])
     let feet = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     let walkable = if srv.gameplay.is_tamed[ai] != 0u8 { shape.tamed_floor_z } else { shape.floor_z }

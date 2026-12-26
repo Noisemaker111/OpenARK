@@ -290,8 +290,11 @@ pub fn ArkServer.dino_inventory_sub(mut srv: ArkServer, ai: u64) -> Option<Subob
 /// so tick-time replication never resets `Controller`, `Instigator`, or `PaintingComponent`.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps (0x0062e910)
 pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: NetworkGuid, mut d_vals: Vec<RepPropValue>) {
-    let d_ctrl_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "DinoAI_${srv.actors.actor_id[ai]}")
-    let _ = srv.layout_dino.set_by_name(mut d_vals, "Controller", .Object { v: d_ctrl_guid })
+    // @derived ShooterGameServer.pdb APawn::DetachFromControllerPendingDestroy: dead dinos clear Controller to null
+    if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] == 0u8 {
+        let d_ctrl_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "DinoAI_${srv.actors.actor_id[ai]}")
+        let _ = srv.layout_dino.set_by_name(mut d_vals, "Controller", .Object { v: d_ctrl_guid })
+    }
     let _ = srv.layout_dino.set_by_name(mut d_vals, "Instigator", .Object { v: d_guid })
     if ai < srv.gameplay.len() && srv.gameplay.target_actor_idx[ai] >= 0i32 {
         let ti = srv.gameplay.target_actor_idx[ai].to_u64()
