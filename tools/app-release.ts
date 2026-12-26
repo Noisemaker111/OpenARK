@@ -68,7 +68,7 @@ export const PAYLOAD_FEED_MANIFEST = "ark-payload.manifest.json";
  * release at `sha` (`openark ingame verify`). Throws the verdict when either is missing.
  */
 export function releaseGate(sha: string): string {
-  const parity = parityGate(true);
+  const parity = parityGate(true, undefined, false);
   if (parity.errors.length) throw new Error(`${gateText(parity)}\nA speedup only ships with a passing world-parity run on this code (openark parity).`);
   const v = ingameVerdict(sha, waiting(sha), ["client"]);
   const text = formatVerdict(sha, v);
