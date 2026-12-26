@@ -61,6 +61,8 @@ type Args = Vec<(String, WireValue)>;
 struct Names {
     shown: HashMap<u32, (String, String)>,
     paths: HashMap<u32, String>,
+    /// What each number is first shown to be. A weapon can come just before the hands that hold it, and the game fills that in.
+    first: HashMap<u32, (String, String)>,
 }
 /// A creature nothing identifies, and a thing whose place was not said: counted, because they cannot be told apart.
 const UNNAMED: &str = "unnamed";
@@ -176,6 +178,9 @@ fn view(events: &[WireEvent]) -> View {
     let mut now = Names::default();
     let mut owned: BTreeSet<u32> = BTreeSet::new();
     let mut began = None;
+    for (e, id) in events.iter().zip(&ids) {
+        if let (Some(g), Some(id)) = (e.guid, id) { now.first.entry(g).or_insert_with(|| id.clone()); }
+    }
     for (i, e) in events.iter().enumerate() {
         if e.dir == WireDir::C2S {
             if e.kind == "rpc"
@@ -221,6 +226,9 @@ fn view(events: &[WireEvent]) -> View {
                     if owned.contains(&p) {
                         owned.insert(g);
                     }
+                    // The map's own trees have no name but their path, and many share the last word of it.
+                    let path = e.detail.as_deref().and_then(|d| d.split(';').find_map(|p| p.strip_prefix("object_path=")));
+                    let id = path.filter(|_| id == UNNAMED && !is_creature(&class)).map_or(id, str::to_ascii_lowercase);
                     now.shown.insert(g, (format!("{class}/{n}"), id));
                 }
             }
@@ -251,7 +259,7 @@ fn view(events: &[WireEvent]) -> View {
                     let args: Args = e.args.iter().flat_map(|(k, a)| fields(k, named(a, &now))).collect();
                     let says = |key: &str, start: &str| args.iter().any(|(k, a)| k == key && matches!(a, WireValue::Str(s) if s.starts_with(start)));
                     // A supply crate first falls 30 to 90 s after the server starts and wears down from 200 s after that. The
-                    // recorded server had been up for minutes; a replay joins as its server starts and is over before that.
+                    // recorded server had been up for longer than its player took to load, which is as long as a replay waits.
                     let crate_wears = n == "ClientProcessNetExecCommandUnreliable" && says("forActor", "SupplyCrate_") && says("CommandName", "ReplicatedHealth");
                     if !crate_wears && (n != "ClientRunLocalConsoleCommand" || !says("Command", "arkmods ")) {
                         // `arkmods` is OpenARK's own add-on on the recorded server, not ARK.
@@ -286,7 +294,7 @@ fn view(events: &[WireEvent]) -> View {
 fn named(v: &WireValue, now: &Names) -> WireValue {
     match v {
         WireValue::Guid(g) if *g <= 1 => WireValue::Str("none".into()),
-        WireValue::Guid(g) => WireValue::Str(match (now.shown.get(g), now.paths.get(g)) {
+        WireValue::Guid(g) => WireValue::Str(match (now.shown.get(g).or_else(|| now.first.get(g)), now.paths.get(g)) {
             (Some((c, i)), _) => format!("{c}#{i}"),
             // The same file is spelled in another case from one place to the next.
             (None, Some(path)) => path.to_ascii_lowercase(),
