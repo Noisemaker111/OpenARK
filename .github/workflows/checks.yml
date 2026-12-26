@@ -76,7 +76,8 @@ jobs:
       - run: |
           blood pkg fetch
       - run: |
-          blood test --skip-tag game-files
+          # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
+          timeout 200 blood test --skip-tag game-files || { code=$?; timeout 80 blood check; exit $code; }
   game-files:
     # Our own server: these tests read the real game's files.
     runs-on: [self-hosted, ours]
