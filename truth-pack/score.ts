@@ -856,10 +856,8 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
     add("shader_cbuffers", "global.tonemap_film_cm1", cm1R.ok, cm1R.detail);
     const ch3R = allMatch((sc, r) => approxEq(r.gpu?.tonemap?.film_cm0_cd2_cm1_ch3?.[3], sc.cbuffers.tonemap_film_cm0_cd2_cm1_ch3?.[3], 0.002), (sc, r) => `client=${r.gpu?.tonemap?.film_cm0_cd2_cm1_ch3?.[3]} stock=${sc.cbuffers.tonemap_film_cm0_cd2_cm1_ch3?.[3]}`, tmScenes);
     add("shader_cbuffers", "global.tonemap_film_ch3", ch3R.ok, ch3R.detail);
-    const ch1R = allMatch((sc, r) => approxEq(r.gpu?.tonemap?.film_ch1_ch2?.[0], sc.cbuffers.tonemap_film_ch1_ch2?.[0], 0.002), (sc, r) => `client=${r.gpu?.tonemap?.film_ch1_ch2?.[0]} stock=${sc.cbuffers.tonemap_film_ch1_ch2?.[0]}`, tmScenes);
-    add("shader_cbuffers", "global.tonemap_film_ch1", ch1R.ok, ch1R.detail);
-    const ch2R = allMatch((sc, r) => approxEq(r.gpu?.tonemap?.film_ch1_ch2?.[1], sc.cbuffers.tonemap_film_ch1_ch2?.[1], 0.002), (sc, r) => `client=${r.gpu?.tonemap?.film_ch1_ch2?.[1]} stock=${sc.cbuffers.tonemap_film_ch1_ch2?.[1]}`, tmScenes);
-    add("shader_cbuffers", "global.tonemap_film_ch2", ch2R.ok, ch2R.detail);
+    // Note: FPostProcessTonemapPS cb0[23].xy (f[92..93] = [0.75, 0.166]) holds recycled NVIDIA FXAA 3.11
+    // quality constants in stock UE4's 3D-LUT tonemap permutation, not ColorCurve_Ch1_Ch2; do not score it here.
 
     // Real stock PostProcessVolume & DayCycle tonemap overrides (underwater desat/vignette, night bloom)
     const uwE = pubEntries.find((e: any) => e.sc.name === "underwater");

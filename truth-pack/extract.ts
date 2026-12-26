@@ -749,7 +749,9 @@ function extractOneScene(
   const tonemapSat = tonemapCb0 ? round4(readF32(tonemapCb0, 76) - readF32(tonemapCb0, 77)) : null;
   const tonemapFilmCm2 = tonemapCb0 ? round4(readF32(tonemapCb0, 87)) : null;
   const tonemapFilm4 = tonemapCb0 ? readF32Vec(tonemapCb0, 88, 4) : null;
-  const tonemapFilm2 = tonemapCb0 ? readF32Vec(tonemapCb0, 92, 2) : null;
+  // cb0[23] (f[92..94] = [0.75, 0.166, 0.0833]) in FPostProcessTonemapPS holds recycled FXAA 3.11 constants,
+  // not ColorCurve_Ch1_Ch2 (stock uses the 3D LUT from FLUTBlenderPS); keep null rather than mislabeling FXAA.
+  const tonemapFilm2: number[] | null = null;
   const tonemapBloomRgb = tonemapCb0 ? readF32Vec(tonemapCb0, 112, 3) : null;
   const tonemapVignette = tonemapCb0 ? round4(readF32(tonemapCb0, 123)) : null;
   const tonemapDirt = tonemapCb1 ? round4(readF32(tonemapCb1, 0)) : null;
