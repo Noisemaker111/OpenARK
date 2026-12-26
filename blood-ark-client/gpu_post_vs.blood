@@ -338,7 +338,7 @@ pub fn gpu_post_vs_init() -> GpuPostVsState needs { std.sys.Env, std.sys.Fs, Wgp
         for i in 0u32..8u32 { wgpu_bgl_push_samp(mut b, 16u32 + i, WGPU_STAGE_FRAGMENT, true) }
         for i in 0u32..8u32 { wgpu_bgl_push_tex(mut b, 32u32 + i, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D) }
         let bgl = WgpuFfi.create_bgl(b.view_of()); let pl = wgpu_create_pipeline_layout_2(bgl, st.dl_vs_bgl)
-        p_h[29u64] = bgl; p_h[30u64] = pv_make_fs_pipe(pl, st.dl_vs_shader, "vs_dl_dxbc", def_light_ps, "fs_lit_dxbc", 32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, true, WGPU_BLEND_ADD, WGPU_BF_ONE, WGPU_BF_ONE, WGPU_BLEND_ADD, WGPU_BF_ZERO, WGPU_BF_ONE)
+        p_h[29u64] = bgl; p_h[30u64] = pv_make_fs_pipe(pl, st.dl_vs_shader, "vs_dl_dxbc", def_light_ps, "fs_lit_dxbc", 32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, true, WGPU_BLEND_ADD, WGPU_BF_ONE, WGPU_BF_ONE, WGPU_BLEND_ADD, WGPU_BF_ONE, WGPU_BF_ONE)
         p_h[31u64] = WgpuFfi.create_buffer(48u64 * 16u64, cu); p_h[32u64] = WgpuFfi.create_buffer(6u64 * 16u64, cu)
     }
     if atmo_fog_ps != 0u64 && st.dl_vs_shader != 0u64 {
