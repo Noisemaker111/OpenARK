@@ -614,3 +614,35 @@ pub fn MountedFlyerController.dismount_to_survivor(
         stats: prev_stats,
     }
 }
+
+/// Reconciles local predicted `SurvivorController` position with an authoritative UE 4.5
+/// `UCharacterMovementComponent::ClientAdjustPosition` packet from `blood-ark-server`.
+/// Small discrepancies (< 1.5m) blend smoothly; large corrections (>= 1.5m) snap and zero velocity.
+/// @derived ShooterGame.pdb UCharacterMovementComponent::ClientAdjustPosition_Implementation
+pub fn reconcile_survivor_from_adjust(
+    mut surv: SurvivorController,
+    adjust_ue_x: f32,
+    adjust_ue_y: f32,
+    adjust_ue_z: f32,
+    origin_x: f32,
+    origin_y: f32,
+    origin_z: f32,
+) -> bool {
+    let tx = (adjust_ue_x - origin_x) * 0.01f32
+    let tz = (adjust_ue_y - origin_y) * 0.01f32
+    let ty = (adjust_ue_z - origin_z) * 0.01f32
+    let dx = tx - surv.x
+    let dy = ty - surv.y
+    let dz = tz - surv.z
+    let err2 = dx * dx + dy * dy + dz * dz
+    if err2 < 0.01f32 { return false }
+    if err2 >= 2.25f32 {
+        surv.x = tx; surv.y = ty; surv.z = tz
+        surv.vx = 0.0f32; surv.vy = 0.0f32; surv.vz = 0.0f32
+    } else {
+        surv.x += dx * 0.45f32
+        surv.y += dy * 0.45f32
+        surv.z += dz * 0.45f32
+    }
+    true
+}

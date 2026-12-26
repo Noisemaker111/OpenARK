@@ -467,7 +467,20 @@ priv fn handle_island_ui_input(
                 }
                 inv_ui_dirty = true
             }
-            .UpgradeStat { .. } | .None => {}
+            .UpgradeStat { stat_idx } => {
+                if ui_stat_row_to_ue4_status_value(stat_idx) is .Some(ue_stat) {
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            let sent = sess.send_level_up_rpc(ue_stat)
+                            write_line("ui_action: upgrade_stat row=$stat_idx ue_stat=$ue_stat rpc_sent=$sent")
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
+                    }
+                    inv_ui_dirty = true
+                }
+            }
+            .None => {}
         }
         if (pst.key_mask & WIN_KEY_RMB) != 0u32 && pst.mouse_dx != 0i32 {
             umg_inv.preview_mesh.yaw_rad += pst.mouse_dx.to_f32() * 0.012f32

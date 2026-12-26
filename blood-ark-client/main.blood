@@ -1221,6 +1221,8 @@ priv fn upload_dino_herd_instances(
     dodo_slots: [u32],
     terrain: DecodedIslandTerrain,
     colliders: [WorldColliderBox],
+    origin_ue_x: f32,
+    origin_ue_y: f32,
     live_actors: Option<Map<u32, ReplicatedActorState>>,
 ) -> (u32, u32) needs { ArkWgpuHost } {
     let .Some(amap) = live_actors else { return (0u32, 0u32) }
@@ -1244,12 +1246,12 @@ priv fn upload_dino_herd_instances(
         let .Some(st) = amap.lookup(aid) else { continue }
         if st.is_dead || st.health <= 0.0f32 { continue }
         // Convert real UE4 world coordinates (cm) to renderer Y-up meters via `AActor::PostNetReceiveLocationAndRotation`
-        // (`ShooterGame/Content/Maps/TheIslandSubMaps/landscapesublevel.umap` origin `terrain.origin_ue_x/y`, `world_scale = 0.01`).
-        let dx_uu = st.px - terrain.origin_ue_x
-        let dy_uu = st.py - terrain.origin_ue_y
-        let in_streamed_patch = std.f32.abs(dx_uu) <= 78000.0f32 && std.f32.abs(dy_uu) <= 78000.0f32
-        let wx = if in_streamed_patch { dx_uu * terrain.world_scale } else { st.px * terrain.world_scale }
-        let wz = if in_streamed_patch { dy_uu * terrain.world_scale } else { st.py * terrain.world_scale }
+        // using the shared player/structure world origin (`origin_ue_x/y`, `world_scale = 0.01`).
+        let dx_uu = st.px - origin_ue_x
+        let dy_uu = st.py - origin_ue_y
+        if std.f32.abs(dx_uu) > 78000.0f32 || std.f32.abs(dy_uu) > 78000.0f32 { continue }
+        let wx = dx_uu * terrain.world_scale
+        let wz = dy_uu * terrain.world_scale
         let yaw = st.yaw_deg * (std.f32.PI / 180.0f32)
         let is_rap = if st.species_kind == DINO_SPECIES_RAPTOR {
             true
@@ -1324,7 +1326,8 @@ priv fn close_opt_session(move opt: Option<LiveUdpSession>) needs { std.sys.Net 
     }
 }
 
-priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, WgpuFfi, ArkWin32Host, ArkAudioHost } {
+priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Clock, ArkWgpuHost, WgpuFfi, ArkWin32Host, ArkAudioHost } {
+    let cfg = cfg_in.clone()
     let .Some(dirs) = find_ark_game_dirs(cfg.ark_dir) else {
         write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
         return 2u8
@@ -1383,6 +1386,45 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         audit_log.record_and_print("sky_shader", "theisland.umap sky settings unavailable; using neutral unit MapSkySettings")
     }
     let t_load0 = std.sys.Clock.now()
+
+    // 0. If `--connect` is set without an explicit `--center-ue`, connect first so the streamed
+    //    TheIsland terrain + foliage patch centers directly on the server's authoritative spawn point.
+    let pre_live_sess: Option<LiveUdpSession> = if !cfg.connect_str.is_empty() && !cfg.has_custom_center {
+        let addr_opt: Option<std.sys.SocketAddr> = try {
+            .Some(std.sys.SocketAddr.parse(cfg.connect_str)?)
+        } catch {
+            std.Malformed { .. } => .None
+        }
+        if addr_opt is .Some(ga) {
+            let sres = try LiveUdpSession.connect(ga, "BloodExplorer", "76561198000000999")
+            match sres {
+                .Ok(sess) => {
+                    let wait_spawn = std.sys.Clock.now() + 3_000_000_000u64
+                    while std.sys.Clock.now() < wait_spawn {
+                        let _ = sess.poll(64u64)
+                        if sess.stage == 4u8 && sess.player_status.has_spawn_pos {
+                            cfg.center_ue_x = sess.player_status.spawn_ue_x
+                            cfg.center_ue_y = sess.player_status.spawn_ue_y
+                            cfg.has_custom_center = true
+                            write_line("live_spawn_align: center_ue=(${cfg.center_ue_x},${cfg.center_ue_y},${sess.player_status.spawn_ue_z})")
+                            break
+                        }
+                        std.sys.Clock.sleep(std.time.millis(10i64))
+                    }
+                    .Some(move sess)
+                }
+                .Err(e) => {
+                    write_line("warning: live UDP pre-connect failed: ${e.detail}")
+                    .None
+                }
+            }
+        } else {
+            .None
+        }
+    } else {
+        .None
+    }
+    defer close_opt_session(move pre_live_sess)
 
     // 1. Stream REAL multi-tile (16-25+ tiles) cooked TheIsland LandscapeComponent heightmaps & weightmaps
     //    from landscapesublevel.umap with distance-based LOD0/LOD1/LOD2 meshes and per-tile frustum AABBs!
@@ -1464,7 +1506,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
     let umap_rels = Vec.new<str>()
     if str_eq_nocase(active_map_name, "TheIsland") && !cfg.has_custom_umaps && cfg.has_custom_center {
         let sel = select_theisland_sublevels_for_area(cfg.center_ue_x, cfg.center_ue_y, cfg.prop_radius_uu, true)
-        for si in 0..sel.len() { umap_rels.push(sel[si].clone()) }
+        let lim = if sel.len() > 8u64 { 8u64 } else { sel.len() }
+        for si in 0..lim { umap_rels.push(sel[si].clone()) }
     } else if str_eq_nocase(active_map_name, "TheIsland") || cfg.has_custom_umaps {
         if !cfg.near_umap_rel.is_empty() { umap_rels.push(cfg.near_umap_rel.clone()) }
         if !cfg.far_umap_rel.is_empty() { umap_rels.push(cfg.far_umap_rel.clone()) }
@@ -1707,14 +1750,22 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
 
     // 4. Optional live UDP connection to `blood-ark-server` with real UE 4.5 UActorChannel + subobject + PrimalStructure + Gameplay RPC replication!
     let live_sess_opt: Option<LiveUdpSession> = if !cfg.connect_str.is_empty() {
-        let addr_opt: Option<std.sys.SocketAddr> = try {
-            .Some(std.sys.SocketAddr.parse(cfg.connect_str)?)
-        } catch {
-            std.Malformed { .. } => .None
+        let conn_res: Result<LiveUdpSession, ClientNetError> = match std.mem.replace(mut pre_live_sess, .None) {
+            .Some(existing) => .Ok(move existing)
+            .None => {
+                let addr_opt: Option<std.sys.SocketAddr> = try {
+                    .Some(std.sys.SocketAddr.parse(cfg.connect_str)?)
+                } catch {
+                    std.Malformed { .. } => .None
+                }
+                if addr_opt is .Some(ga) {
+                    try LiveUdpSession.connect(ga, "BloodExplorer", "76561198000000999")
+                } else {
+                    .Err(ClientNetError { detail: "invalid --connect address '${cfg.connect_str}'" })
+                }
+            }
         }
-        if addr_opt is .Some(ga) {
-            let sres = try LiveUdpSession.connect(ga, "BloodExplorer", "76561198000000999")
-            match sres {
+        match conn_res {
                 .Ok(sess) => {
                     let wait_end = std.sys.Clock.now() + 3_200_000_000u64
                     let harvests_sent = 0u32
@@ -1791,10 +1842,6 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                     .None
                 }
             }
-        } else {
-            write_line("warning: invalid --connect address '${cfg.connect_str}'")
-            .None
-        }
     } else {
         .None
     }
@@ -1828,7 +1875,8 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         .None
     }
     let (n_raptors, n_dodos) = upload_dino_herd_instances(
-        raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), live_map_copy,
+        raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(),
+        terrain.origin_ue_x, terrain.origin_ue_y, live_map_copy,
     )
     if live_sess_opt is .Some(ls) && !ls.actors.is_empty() {
         let ks = ls.actors.keys_view()
@@ -2027,6 +2075,7 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
         let prev_dead_respawn_ns = 0u64
         let respawn_region_idx = 0i32
         let prev_inv_count = 0u64
+        let prev_move_adjusts = 0u64
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
@@ -2047,31 +2096,59 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                 mut active_hb_slot, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
-            // Live E-key mount / safe dismount toggle for Mounted Argentavis (with live server RPC sync)
+            // Live E-key interaction: toggle nearest replicated door, or mount/dismount Argentavis
             let e_down = (pst.key_mask & WIN_KEY_E) != 0u32
-            if e_down && !prev_e_down && mounted_argent_opt.is_some() {
-                if flyer_ctrl.mounted {
-                    surv = flyer_ctrl.dismount_to_survivor(terrain, all_colliders.view_of(), surv.stats)
+            if e_down && !prev_e_down && !inv_ui_on {
+                let toggled_door = false
+                if !flyer_ctrl.mounted {
                     match std.mem.replace(mut live_sess_opt, .None) {
                         .Some(sess) => {
-                            if sess.first_replicated_dino_guid() is .Some(dg) {
-                                let _ = sess.send_dismount_dino_rpc(dg)
-                                let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                            let p_ue_x = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
+                            let p_ue_y = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
+                            let best_door = 0u32; let best_d2 = 202_500.0f32
+                            let sks = sess.structures.keys_view()
+                            for si in 0..sks.len() {
+                                let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
+                                if st.destroyed { continue }
+                                if st.kind != STRUCT_KIND_THATCH_DOOR && st.kind != STRUCT_KIND_WOOD_DOOR && st.kind != STRUCT_KIND_STONE_DOOR { continue }
+                                let ddx = st.px - p_ue_x; let ddy = st.py - p_ue_y
+                                let d2 = ddx * ddx + ddy * ddy
+                                if d2 < best_d2 { best_d2 = d2; best_door = st.actor_guid }
+                            }
+                            if best_door != 0u32 {
+                                let sent = sess.send_toggle_container_rpc(best_door)
+                                write_line("door_toggle: struct_guid=$best_door rpc_sent=$sent")
+                                toggled_door = true
                             }
                             close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                         }
                         .None => {}
                     }
-                } else {
-                    flyer_ctrl.mounted = true
-                    match std.mem.replace(mut live_sess_opt, .None) {
-                        .Some(sess) => {
-                            if sess.first_replicated_dino_guid() is .Some(dg) {
-                                let _ = sess.send_mount_dino_rpc(dg)
+                }
+                if !toggled_door && mounted_argent_opt.is_some() {
+                    if flyer_ctrl.mounted {
+                        surv = flyer_ctrl.dismount_to_survivor(terrain, all_colliders.view_of(), surv.stats)
+                        match std.mem.replace(mut live_sess_opt, .None) {
+                            .Some(sess) => {
+                                if sess.first_replicated_dino_guid() is .Some(dg) {
+                                    let _ = sess.send_dismount_dino_rpc(dg)
+                                    let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                                }
+                                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                             }
-                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                            .None => {}
                         }
-                        .None => {}
+                    } else {
+                        flyer_ctrl.mounted = true
+                        match std.mem.replace(mut live_sess_opt, .None) {
+                            .Some(sess) => {
+                                if sess.first_replicated_dino_guid() is .Some(dg) {
+                                    let _ = sess.send_mount_dino_rpc(dg)
+                                }
+                                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                            }
+                            .None => {}
+                        }
                     }
                 }
             }
@@ -2240,7 +2317,25 @@ priv fn cmd_island(cfg: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std
                                 }
                             }
                         }
-                        let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), .Some(sess.actors.clone()))
+                        // Authoritative server movement reconciliation (`UCharacterMovementComponent::ClientAdjustPosition`)
+                        if sess.rpc_events.move_adjusts_received > prev_move_adjusts {
+                            prev_move_adjusts = sess.rpc_events.move_adjusts_received
+                            if !flyer_ctrl.mounted && !cfg.fly_camera && !cfg.aerial_cam && sess.player_status.has_spawn_pos {
+                                let ox = sess.player_status.spawn_ue_x - eye.x * 100.0f32
+                                let oy = sess.player_status.spawn_ue_y - eye.z * 100.0f32
+                                let oz = sess.player_status.spawn_ue_z - eye.y * 100.0f32
+                                let _ = reconcile_survivor_from_adjust(
+                                    mut surv,
+                                    sess.rpc_events.last_adjust_x,
+                                    sess.rpc_events.last_adjust_y,
+                                    sess.rpc_events.last_adjust_z,
+                                    ox, oy, oz,
+                                )
+                            }
+                        }
+                        let dino_ox = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x - eye.x * 100.0f32 } else { terrain.origin_ue_x }
+                        let dino_oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y - eye.z * 100.0f32 } else { terrain.origin_ue_y }
+                        let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), dino_ox, dino_oy, .Some(sess.actors.clone()))
                         inv_ui_dirty = true
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
@@ -2555,7 +2650,7 @@ pub fn main() -> u8 {
                 width: 1920u32,
                 height: 1080u32,
                 bench_frames: 60u64,
-                max_tex: 2048u64,
+                max_tex: 1024u64,
                 ark_dir: .None,
                 map_name: "TheIsland",
                 has_custom_umaps: false,

@@ -2078,6 +2078,46 @@ pub fn LiveUdpSession.send_transfer_from_remote_rpc(
     sent > 0u64
 }
 
+/// Maps a UI `CharacterStatsPanel` row index (`0..9`) to UE 4.5 `EPrimalCharacterStatusValue`.
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue
+pub fn ui_stat_row_to_ue4_status_value(row: u32) -> Option<u8> {
+    if row == 0u32 { return .Some(0u8) }       // Health
+    if row == 1u32 { return .Some(1u8) }       // Stamina
+    if row == 2u32 { return .Some(3u8) }       // Oxygen
+    if row == 3u32 { return .Some(4u8) }       // Food
+    if row == 4u32 { return .Some(5u8) }       // Water
+    if row == 5u32 { return .Some(7u8) }       // Weight
+    if row == 6u32 { return .Some(8u8) }       // MeleeDamageMultiplier
+    if row == 7u32 { return .Some(9u8) }       // SpeedMultiplier
+    if row == 8u32 { return .Some(11u8) }      // CraftingSpeedMultiplier
+    if row == 9u32 { return .Some(10u8) }      // TemperatureFortitude
+    .None
+}
+
+/// Sends live `AShooterPlayerController::ServerRequestLevelUp` for `EPrimalCharacterStatusValue`.
+/// @derived ShooterGame.exe AShooterPlayerController::ServerRequestLevelUp
+pub fn LiveUdpSession.send_level_up_rpc(mut sess: LiveUdpSession, stat_value: u8) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 { return false }
+    let body = build_server_request_level_up_rpc_bunch(stat_value)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Sends live `AShooterPlayerState::ServerRequestApplyEngramPoints` to learn an engram by class path.
+/// @derived ShooterGame.exe AShooterPlayerState::ServerRequestApplyEngramPoints
+pub fn LiveUdpSession.send_learn_engram_rpc(mut sess: LiveUdpSession, class_path: str) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || class_path.is_empty() { return false }
+    let body = build_server_apply_engram_points_rpc_bunch(class_path)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_STATE, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
 /// Sends live `ServerMultiUse` (RPC 283) with `MULTI_USE_TOGGLE_CONTAINER = 600` to ignite or
 /// extinguish a replicated fuel container (Campfire, Forge, Cooking Pot, Standing Torch).
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320)
