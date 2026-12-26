@@ -791,11 +791,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         fs.main_draw_calls += ibl_d
         if ibl_d > 0u32 { exec_pb |= (1u32 << 16u32) }
     }
-    gpu_tl_update_cbs(mut r.tiled_light, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
-    if gpu_tl_encode(enc, r.tiled_light, r.targets) {
-        fs.main_draw_calls += 1u32
-        exec_fb |= (1u32 << 7u32)
-    } else if r.pt_cnt > 0u32 && r.pt_pipe != 0u64 && r.targets.gbuf_dir_view != 0u64 {
+    if r.pt_cnt > 0u32 && r.pt_pipe != 0u64 && r.targets.gbuf_dir_view != 0u64 {
         let ptp = ge_begin_c1(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
         WgpuFfi.rpass_set_pipeline(ptp, r.pt_pipe)
         if r.pvs_h[29u64] != 0u64 { WgpuFfi.rpass_set_bg(ptp, 1u32, r.pvs_h[29u64]) }

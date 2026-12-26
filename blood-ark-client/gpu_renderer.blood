@@ -208,7 +208,6 @@ pub struct GpuRenderer {
     pub vol_taa: GpuVolTaaState
     pub light_shafts: GpuLightShaftsState
     pub sss: GpuSubsurfaceState
-    pub tiled_light: GpuTiledLightState
 }
 
 /// Releases every GPU buffer/texture/view/bind-group handle owned by a `GpuMeshSlot`.
@@ -304,7 +303,6 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         vol_taa: gpu_vol_taa_empty(),
         light_shafts: gpu_ls_empty(),
         sss: gpu_sss_empty(),
-        tiled_light: gpu_tl_empty(),
     }
 }
 
@@ -413,7 +411,6 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
     gpu_vol_taa_rebuild_rts(mut r.vol_taa, r.targets, r.clamp_samp, r.sky_clouds_view, r.atmo_irrad_view, r.atmo_trans_view, r.def_wht_view)
     gpu_ls_rebuild_rts(mut r.light_shafts, r.targets, r.clamp_samp, r.near_samp)
     gpu_sss_rebuild_rts(mut r.sss, r.targets, r.clamp_samp, r.near_samp)
-    gpu_tl_rebuild_rts(mut r.tiled_light, r.targets, r.clamp_samp, r.def_wht_view)
 }
 
 /// Rebuilds a mesh slot's material + World/Foliage/FX DXBC bind groups via `WgpuFfi`.
@@ -1205,7 +1202,6 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             gpu_vol_taa_init(mut r.vol_taa, r.pvs_h.view_of())
             gpu_ls_init(mut r.light_shafts, r.pvs_h.view_of())
             gpu_sss_init(mut r.sss, r.pvs_h.view_of())
-            gpu_tl_init(mut r.tiled_light)
             gpu_renderer_rebuild_rt_bgs(mut r)
             0i32
         }
