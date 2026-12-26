@@ -51,7 +51,7 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 }
                 return 0;
             }
-            if (wp == VK_ESCAPE) { clear_all_inputs(); g_win.running = 0; PostMessageA(hwnd, WM_CLOSE, 0, 0); return 0; }
+            if (wp == VK_ESCAPE) { if (g_win.text_len < 128) g_win.text_buf[g_win.text_len++] = 27u; return 0; }
             { int32_t b = vk_to_bit(wp); g_win.key_mask |= b; g_win.key_latched |= b; } return 0;
         case WM_CHAR:
             if (g_win.chat_mode && wp >= 32u && wp < 127u && g_win.text_len < 128) {

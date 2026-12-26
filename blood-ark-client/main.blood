@@ -1868,7 +1868,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         let respawn_region_idx = 0i32
         let prev_inv_count = 0u64
         let prev_move_adjusts = 0u64
-        let live_chat = LiveChatState.new(); let sound_bank = LiveSoundBank.load_default(dirs.content_root); let toast_tracker = HudToastTracker.new()
+        let live_chat = LiveChatState.new(); let sound_bank = LiveSoundBank.load_default(dirs.content_root); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new()
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
@@ -1889,7 +1889,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 mut active_hb_slot, mut prev_hb_mask, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
-            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty)
+            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, active_remote_struct_guid, mut pause_menu, mut inv_ui_on, live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
             handle_e_interact(
                 pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(), sound_bank,
                 mut surv, mut flyer_ctrl, mut live_sess_opt,
@@ -1911,15 +1911,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             last_ns = now_ns
             sim_t += dt
 
-            // Suppress world camera mouse-look & WASD movement while cursor is unlocked in Inventory UI or typing chat
-            let cam_pst = if inv_ui_on || live_chat.open {
-                WindowPollState {
-                    running: pst.running, width: pst.width, height: pst.height,
-                    key_mask: 0u32, mouse_dx: 0i32, mouse_dy: 0i32,
-                }
-            } else {
-                pst
-            }
+            let cam_pst = filter_world_cam_input(pst, inv_ui_on, live_chat.open, pause_menu)
 
             if flyer_ctrl.mounted {
                 flyer_ctrl.step(cam_pst, dt, terrain, all_colliders.view_of())
@@ -2084,7 +2076,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             } else if cfg.fly_camera || cfg.aerial_cam {
                 fly_cam.to_camera(cur_w, cur_h, 0.84f32, 2200.0f32)
             } else {
-                surv.to_camera(cur_w, cur_h, 0.78f32, 1650.0f32)
+                surv.to_camera(cur_w, cur_h, pause_menu.fov_y, 1650.0f32)
             }
             if live_sess_opt is .Some(ls) {
                 let st = ls.player_status
@@ -2106,7 +2098,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 }
                 vm_bank_opt = .Some(move bank)
             }
-            let fsky = SkyParams.from_map_settings(map_sky, cfg.time_of_day, sim_t)
+            let fsky = live_sky_from_server(map_sky, cfg.time_of_day, live_sess_opt, sim_t)
             pack_frame_uniforms_with_fx_into(cam, fsky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
             let _ = ArkWgpuHost.present_window(uni_buf.view_of())
             continue()
