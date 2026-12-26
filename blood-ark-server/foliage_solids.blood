@@ -77,7 +77,7 @@ fn place_instances(
         if next < placed.len() && placed[next].instance_index.to_u64() == i {
             placed[next].solid = FoliageSolid { number: .Some(solids.len().to_u32()) }
         }
-        solids.push(PlacedSolid { mesh, hidden: false, walked: all_walked || i < WALKED_INSTANCES, at: xf })
+        solids.push(PlacedSolid { mesh, hidden: false, walked: true, at: xf })
     }
     solids.len() - before
 }
