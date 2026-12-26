@@ -9,7 +9,7 @@ mod fakes;
 mod features;
 mod strip;
 use ark_server_net::wire_proxy::{VecWireSink, WireDir, WireEvent, WireValue, gameplay, redecode_with_layout, score_with};
-use features::{Feature, Session, score};
+use features::{Feature, Session, changed, score};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -33,6 +33,7 @@ fn main() {
     let done = match args.first().map(String::as_str) {
         Some("score") => run(&args[1..]),
         Some("check") if args.len() == 5 => check(Path::new(&args[2]), Path::new(&args[4])),
+        Some("addon") if args.len() == 5 => addon(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3]), Path::new(&args[4])),
         Some("content") if args.len() == 2 => content_hash(Path::new(&args[1])).map(|h| println!("{h}")),
         Some("show") if matches!(args.len(), 2 | 3) => show(&args[1], args.get(2)),
         Some("cut") if args.len() == 4 => cut(&args[1], &args[2], &args[3]),
@@ -169,7 +170,7 @@ fn chances(sessions: &mut [Session]) -> Vec<String> {
 /// A recording with the real server on both sides.
 fn itself(pack: &Path, name: &str) -> Res<Session> {
     let stock = recorded(pack, name)?;
-    Ok(Session { name: name.into(), world: world_of(pack, name)?.display().to_string(), ours: stock.clone(), stock, unsent: None, note: "not played".into() })
+    Ok(Session { name: name.into(), world: world_of(pack, name)?.display().to_string(), ours: stock.clone(), stock, unsent: None, note: "not played".into(), addon: made_with(pack, name)? })
 }
 
 fn json(matched: usize, result: &[Feature]) -> String {
@@ -208,6 +209,33 @@ fn stage(pack: &Path, world: &Path, work: &Path, sessions: usize) -> std::io::Re
         std::fs::copy(pack.join("settings").join(f), settings.join(f))?;
     }
     std::fs::File::create(work.join("server.log"))
+}
+
+/// `addon.txt` says which recordings were made with our own add-on loaded and what it changes.
+fn made_with(pack: &Path, name: &str) -> Res<Option<std::sync::Arc<std::collections::BTreeSet<String>>>> {
+    let list = pack.join("addon.txt");
+    if !list.exists() { return Ok(None); }
+    let text = read(&list)?;
+    let said = |what: &str| text.lines().filter_map(|l| l.strip_prefix(what)).map(str::to_string).collect::<std::collections::BTreeSet<_>>();
+    Ok(said("made with it: ").contains(name).then(|| said("it changes: ").into()))
+}
+
+/// Finds what the add-on changes from the scenes recorded both with it (`with`) and without, for a pack that still has some made with it.
+fn addon(with: &Path, without: &Path, pack: &Path, content: &Path) -> Res<()> {
+    score_with(&content.join("ShooterGame/Content"));
+    let (a, b) = (names(with)?, names(without)?);
+    let twice = |of: &[String], n: &str| of.iter().filter(|m| m.contains("-take") && features::label(m) == features::label(n)).count() > 1;
+    let old: Vec<String> = names(pack)?.into_iter().filter(|n| {
+        let same = |dir: &Path| std::fs::read(dir.join("sessions").join(n).join("net-layout.txt")).ok();
+        same(with).is_some() && std::fs::metadata(with.join("sessions").join(n).join("stock.jsonl")).map(|m| m.len()).ok() == std::fs::metadata(pack.join("sessions").join(n).join("stock.jsonl")).map(|m| m.len()).ok()
+    }).collect();
+    let made = |n: &String| old.contains(n);
+    let load = |dir: &Path, of: &[String]| -> Res<Vec<Session>> { of.iter().filter(|n| twice(&a, n) && twice(&b, n) && !made(n)).map(|n| itself(dir, n)).collect() };
+    let kinds = changed(&load(with, &a)?, &load(without, &b)?);
+    let mut out: Vec<String> = old.iter().map(|n| format!("made with it: {n}")).collect();
+    out.extend(kinds.iter().map(|k| format!("it changes: {k}")));
+    println!("{} recordings made with the add-on, which changes {} kinds of feature", old.len(), kinds.len());
+    std::fs::write(pack.join("addon.txt"), out.join("\n") + "\n").map_err(|e| e.to_string())
 }
 
 /// Where a session started: the pack's world, or the one it names.
@@ -262,7 +290,7 @@ fn play_in(pack: &Path, world: &Path, k: usize, names: &[String], server: &str, 
             let stock = stock?;
             let unread = stock.iter().filter(|e| e.dir == WireDir::C2S && e.kind == "raw_undecoded").count();
             let note = if unread > 0 { format!("{note}; {unread} more could not be read and were not made") } else { note };
-            Ok(Session { name: name.clone(), world: world.display().to_string(), stock, ours, unsent, note })
+            Ok(Session { name: name.clone(), world: world.display().to_string(), stock, ours, unsent, note, addon: made_with(pack, name)? })
         }).collect()
     });
     if std::env::var_os("TRUTH_KEEP").is_none() {

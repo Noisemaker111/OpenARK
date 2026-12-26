@@ -30,6 +30,8 @@ import { ACCEPT, contentDir, filesUnder, LAST_LANDING, type Landing, MAKING, typ
 const ROOT = resolve(import.meta.dir, "..");
 const PACK = MAKING;
 /** The real server's own files for the next pack: the Island, the recorded mods, and what those and the saved worlds refer to. */
+/** The last recordings all made with our own add-on loaded, which is what the scenes recorded again without it are compared with. */
+const WITH_ADDON = join(STORE, "packs", "fd5f0baa7823e57a");
 const NEXT_CONTENT = join(ACCEPT, "game-files", "making");
 /** Everything the signature covers besides itself. */
 const LOCKED = ["truth"];
@@ -172,6 +174,8 @@ async function stage(same = false, scenes: string[] = []): Promise<void> {
   if (!same) {
     rmSync(PACK, { recursive: true, force: true });
     console.log(run([exe, "strip", scenes.length ? swap(packDir(now.files), scenes) : MAKING, join(STORE, "names.txt"), PACK]).trim());
+    // Until every scene is recorded again, what our add-on changed is not asked of a build from the recordings made with it.
+    console.log(run([exe, "addon", WITH_ADDON, PACK, PACK, CONTENT]).trim());
   }
   // A rule the real game breaks against itself is a broken rule, and so is one a fake server passes (src/fakes.rs).
   console.log(run([exe, "check", "--pack", PACK, "--content", CONTENT]).trim());
