@@ -144,6 +144,63 @@ pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTarge
     doc.nodes[root_id].children.push(nid)
 }
 
+/// Handles authoritative player death, replicated bed discovery (`bed_id != 0`), manual zone `1..6`
+/// selection, and `ServerRequestRespawnAtPoint` (RPC 321) dispatch with HUD respawn prompt.
+/// @derived AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation (ShooterGameServer.pdb)
+pub fn step_live_death_respawn(
+    pst: WindowPollState,
+    eye: math.Vec3,
+    target: math.Vec3,
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+    mut sess: LiveUdpSession,
+    mut surv: SurvivorController,
+    mut umg_hud: UmgHudUi,
+    mut was_player_dead: bool,
+    mut prev_dead_respawn_ns: u64,
+    mut respawn_region_idx: i32,
+    mut inv_ui_dirty: bool,
+) needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } {
+    let player_dead = sess.player_status.is_dead
+        || (sess.player_status.received_subobject && sess.player_status.max_health > 1.0f32 && sess.player_status.current_health <= 0.0f32)
+    if player_dead && !was_player_dead {
+        was_player_dead = true
+        prev_dead_respawn_ns = std.sys.Clock.now() + 2_000_000_000u64
+        write_line("player_death: hp=${sess.player_status.current_health} max_hp=${sess.player_status.max_health} is_dead=${sess.player_status.is_dead}")
+        umg_hud.hud_state.target = HudTargetInfo {
+            active: true, species_label: "YOU DIED — Press 1-6 for Zone or Wait to Respawn",
+            health: 0.0f32, max_health: sess.player_status.max_health, is_hurt: true, is_knocked_out: false, dist_m: 0.0f32,
+        }
+        inv_ui_dirty = true
+    } else if player_dead {
+        let manual_zone = decode_hotbar_key_slot(pst.key_mask)
+        let manual_ready = match manual_zone { .Some(z) => z < 6u32, .None => false }
+        if manual_ready || std.sys.Clock.now() >= prev_dead_respawn_ns {
+            let bed_id = 0i32
+            let sks = sess.structures.keys_view()
+            for si in 0..sks.len() {
+                let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
+                if !st.destroyed && st.bed_id > 0i32 { bed_id = st.bed_id; break }
+            }
+            let spawn_reg = match manual_zone {
+                .Some(z) => if z < 6u32 { z.to_i32() } else { respawn_region_idx % 6i32 }
+                .None => { let r = respawn_region_idx % 6i32; respawn_region_idx += 1i32; r }
+            }
+            let sent = sess.send_respawn_rpc(bed_id, if bed_id > 0i32 { 0i32 } else { spawn_reg })
+            prev_dead_respawn_ns = std.sys.Clock.now() + 2_000_000_000u64
+            write_line("player_respawn: bed_id=$bed_id region=$spawn_reg rpc_sent=$sent")
+            if sent {
+                surv = SurvivorController.spawn_grounded(eye.x, eye.z, target, terrain, colliders)
+            }
+        }
+    } else if !player_dead && was_player_dead {
+        was_player_dead = false
+        umg_hud.hud_state.target = HudTargetInfo.none()
+        inv_ui_dirty = true
+        write_line("player_respawned: hp=${sess.player_status.current_health}")
+    }
+}
+
 test "find_aimed_live_dino detects injured and knocked-out dinos in forward cone" {
     let actors: Map<u32, ReplicatedActorState> = Map.new()
     actors.insert(20u32, ReplicatedActorState {

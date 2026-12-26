@@ -264,6 +264,8 @@ priv fn handle_island_ui_input(
     mut prev_c_down: bool,
     mut prev_tab_down: bool,
     mut prev_t_down: bool,
+    mut prev_o_down: bool,
+    mut prev_inv_e_down: bool,
     mut active_remote_struct_guid: u32,
     mut inv_active_tab: u32,
     mut sel_recipe: u64,
@@ -594,4 +596,37 @@ priv fn handle_island_ui_input(
         }
     }
     prev_t_down = t_down
+
+    // Stock ARK `O`-key drop item (`ServerDropFromRemoteInventory` RPC 268) & `E`-key consume/use (`ServerRequestInventoryUseItem` RPC 308).
+    let o_down = (pst.key_mask & WIN_KEY_O) != 0u32
+    let ie_down = (pst.key_mask & WIN_KEY_E) != 0u32
+    if inv_ui_on && ((o_down && !prev_o_down) || (ie_down && !prev_inv_e_down)) {
+        if sel_inv_slot is .Some(slot_idx) {
+            let do_drop = o_down && !prev_o_down
+            match std.mem.replace(mut live_sess_opt, .None) {
+                .Some(sess) => {
+                    let cur_ui = build_inventory_ui_state(
+                        sess.player_name, active_map_name, sess.stage == 4u8,
+                        sess.player_status, sess.rpc_events, umg_inv.recipes.view_of(),
+                        inv_active_tab, sel_recipe, sel_inv_slot, hovered_scope, time_of_day,
+                    )
+                    if slot_idx < cur_ui.items.len() {
+                        let it = cur_ui.items[slot_idx]
+                        if do_drop {
+                            let sent = sess.send_drop_item_rpc(0u32, it.item_id1, it.item_id2)
+                            write_line("ui_action: drop_item_o slot=$slot_idx name='${it.name}' rpc_sent=$sent")
+                        } else {
+                            let sent = sess.send_use_item_rpc(it.item_id1, it.item_id2)
+                            write_line("ui_action: consume_item_e slot=$slot_idx name='${it.name}' rpc_sent=$sent")
+                        }
+                    }
+                    close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                }
+                .None => {}
+            }
+            inv_ui_dirty = true
+        }
+    }
+    prev_o_down = o_down
+    prev_inv_e_down = ie_down
 }
