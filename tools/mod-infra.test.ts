@@ -61,7 +61,8 @@ describe("mod infra", () => {
     const bad = checkReplacement("PrimalGameData_BP_OpenARKSpellBook",
       "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP.PrimalGameData_BP_C", {});
     expect(bad).toContain("primalitem_dinobook_metal: no registered EngramEntry in AdditionalEngramBlueprintClasses");
-    expect(bad).toContain("primalitem_dinobook_metal: unreachable crafting station or missing AdditionalStructureEngrams entry");
+    expect(bad).toContain("primalitem_dinobook_metal: not in AdditionalStructureEngrams for storagebox_anvilbench_c");
+    expect(bad).toContain("primalitem_dinobook_metal: not in AdditionalStructureEngrams for bp_smithyplus_c");
   });
 
   test("rejects a cooked book with an empty recipe or a stock Note icon", () => {
@@ -86,6 +87,13 @@ describe("mod infra", () => {
         parseAssetRef("/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_Missing"),
       ] },
     });
-    expect(bad).toEqual(["primalitem_dinobook_tek: unreachable crafting station or missing AdditionalStructureEngrams entry"]);
+    expect(bad).toEqual([`primalitem_dinobook_tek: unknown crafting station ${"/game/primalearth/coreblueprints/inventories/primalinventorybp_missing.primalinventorybp_missing_c"}`]);
+  });
+
+  test("rejects a station-only book that would show in the player's own crafting menu", () => {
+    const engram = manifest.assets.find((a: { name: string }) => a.name === "EngramEntry_DinoBook_Fab");
+    expect(checkReplacement(engram.name, engram.parent, engram.properties)).toEqual([
+      "primalitem_dinobook_fab: station-only item whose engram leaves bGiveBlueprintToPlayerInventory on, so it shows in the player's own crafting menu",
+    ]);
   });
 });

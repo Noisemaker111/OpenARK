@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { extractTextureFromUasset } from "../ark-render/tools/ark-assets";
+import { CRAFTING_STATIONS } from "../ark-render/tools/mod/stations";
 import { findCdoAndClass, parseExportProperties, parsePackage, resolveIndex, type UPropVal } from "./sim/uasset-props";
 
 export interface BuiltinMod {
@@ -65,17 +66,7 @@ function packageRef(value: UPropVal | undefined, owner = ""): string | undefined
   if (owner && value.kind === "export") return `${owner}.${value.objectName}`.toLowerCase();
 }
 
-// The Island stock crafting inventories and their cooked owning classes. ARK looks up
-// AdditionalStructureEngrams by the inventory owner's class, then adds the item class.
-const INVENTORY_PATH = "/game/primalearth/coreblueprints/inventories/";
-const STRUCTURE_PATH = "/game/primalearth/structures/";
-const ISLAND_STATIONS = new Map([
-  ["anvilbench", "storagebox_anvilbench"], ["fabricator", "storagebox_fabricator"],
-  ["tekreplicator", "storagebox_tekreplicator"],
-].map(([inventory, structure]) => [
-  `${INVENTORY_PATH}primalinventorybp_${inventory}.primalinventorybp_${inventory}_c`,
-  `${STRUCTURE_PATH}${structure}.${structure}_c`,
-]));
+const STATIONS = new Map(CRAFTING_STATIONS.map((s) => [s.inventory.toLowerCase(), s.structures.map((c) => c.toLowerCase())]));
 
 /** Inspect the packages being shipped, including the bytes of each icon's highest mip. */
 export function checkCookedMod(dir: string, folder: string, nonCraftableItems = new Set<string>()): string[] {
@@ -115,13 +106,17 @@ export function checkCookedMod(dir: string, folder: string, nonCraftableItems = 
   const gameData = [...classes].filter(([ref]) => kind(ref, /^primalgamedata/));
   if (gameData.length === 0) problems.push("missing cooked PrimalGameData");
   const registered = new Set<string>();
+  const givesBlueprint = new Set<string>();
   const stationItems = new Map<string, Set<string>>();
   for (const [ref, { props }] of gameData) {
     const owner = ref.split(".")[0]!;
     for (const entry of array(props.AdditionalEngramBlueprintClasses)) {
       const engram = packageRef(entry, owner);
       const item = engram && packageRef(classes.get(engram)?.props.BluePrintEntry, engram.split(".")[0]);
-      if (engram && item && classes.has(item) && kind(engram, /^primalengramentry$/)) registered.add(item);
+      if (engram && item && classes.has(item) && kind(engram, /^primalengramentry$/)) {
+        registered.add(item);
+        if (classes.get(engram)!.props.bGiveBlueprintToPlayerInventory !== false) givesBlueprint.add(item);
+      }
       else problems.push(`${ref}: invalid local engram or BluePrintEntry ${engram ?? "(null)"}`);
     }
     for (const row of array(props.AdditionalStructureEngrams)) {
@@ -152,12 +147,18 @@ export function checkCookedMod(dir: string, folder: string, nonCraftableItems = 
         || !packageRef(row.ResourceItemType)?.endsWith("_c"))) {
         problems.push(`${label}: empty or invalid BaseCraftingResourceRequirements`);
       }
-      const requirements = props.CraftingRequiresInventoryComponent;
-      if (requirements !== undefined && (!Array.isArray(requirements) || requirements.some((value) => {
+      const requirements = array(props.CraftingRequiresInventoryComponent);
+      for (const value of requirements) {
         const inventory = packageRef(value, owner);
-        const station = inventory && ISLAND_STATIONS.get(inventory);
-        return !station || !stationItems.get(station)?.has(ref);
-      }))) problems.push(`${label}: unreachable crafting station or missing AdditionalStructureEngrams entry`);
+        const structures = inventory && STATIONS.get(inventory);
+        if (!structures) problems.push(`${label}: unknown crafting station ${inventory ?? "(null)"}`);
+        for (const structure of structures || []) {
+          if (!stationItems.get(structure)?.has(ref)) problems.push(`${label}: not in AdditionalStructureEngrams for ${structure.split(".").at(-1)}`);
+        }
+      }
+      if (requirements.length && givesBlueprint.has(ref)) {
+        problems.push(`${label}: station-only item whose engram leaves bGiveBlueprintToPlayerInventory on, so it shows in the player's own crafting menu`);
+      }
     }
     const icon = packageRef(props.ItemIcon, owner);
     const buffer = icon && textures.get(icon);
