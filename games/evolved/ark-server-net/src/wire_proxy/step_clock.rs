@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 
 /// The server's 30 Hz tick.
 const TICK: Duration = Duration::from_micros(33_333);
+/// A tick takes milliseconds. After this long the server is asked for something else, to learn whether it is slow or the word that the
+/// tick is done was lost.
+const ASK_AGAIN: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 10_000 });
 /// Unix time every stepped replay starts at, so two runs see the same clock.
 const EPOCH_MS: u64 = 1_766_000_000_000;
 
@@ -69,6 +72,8 @@ struct Step {
     next: Duration,
     /// Real time spent waiting for the server's ticks.
     waited: Duration,
+    /// Saves asked for and not yet answered.
+    saves: u32,
 }
 
 thread_local! { static STEP: RefCell<Option<Step>> = const { RefCell::new(None) }; }
@@ -81,7 +86,7 @@ pub fn start(session: Session, socket: UdpSocket) -> Result<(), String> {
     };
     let socket = open(socket).map_err(|e: std::io::Error| e.to_string())?;
     let at = |port| SocketAddr::from(([127, 0, 0, 1], port));
-    STEP.set(Some(Step { socket, clock: at(session.clock), game: at(session.game), inbox: VecDeque::new(), start: Instant::now(), elapsed: Duration::ZERO, next: TICK, waited: Duration::ZERO }));
+    STEP.set(Some(Step { socket, clock: at(session.clock), game: at(session.game), inbox: VecDeque::new(), start: Instant::now(), elapsed: Duration::ZERO, next: TICK, waited: Duration::ZERO, saves: 0 }));
     Ok(())
 }
 
@@ -143,6 +148,7 @@ pub fn advance(wait: Duration) -> Result<(), String> {
         let now = (EPOCH_MS + s.elapsed.as_millis() as u64).to_string();
         s.socket.send_to(now.as_bytes(), s.clock).map_err(|e| format!("the server is gone: {e}"))?;
         let mut buf = [0; 65536];
+        let mut again = false;
         loop {
             let (n, from) = match s.socket.recv_from(&mut buf) {
                 Ok(got) => got,
@@ -150,16 +156,66 @@ pub fn advance(wait: Duration) -> Result<(), String> {
                     // The word that the tick is done may be among what did not fit; then it never comes.
                     let full = dropped(&[s.socket.local_addr().map_or(0, |a| a.port()), s.clock.port()]);
                     if full > 0 { return Err(format!("{} {full} did not fit", super::LOST_PACKETS)) }
+                    // It answers in order: a slow tick's word comes before the save's, and a lost one's never does.
+                    if !again && asked.elapsed() > ASK_AGAIN {
+                        s.socket.send_to(b"save", s.clock).map_err(|e| format!("the server is gone: {e}"))?;
+                        (again, s.saves) = (true, s.saves + 1);
+                    }
                     // Long enough that a busy machine is not taken for a server that hangs.
                     if asked.elapsed() > Duration::from_secs(120) { return Err(format!("the server stopped ticking: {e}")) }
                     continue;
                 }
                 Err(e) => return Err(format!("the server stopped ticking: {e}")),
             };
+            if from == s.clock && &buf[..n] == b"[saved]" {
+                s.saves = s.saves.saturating_sub(1);
+                if again && s.saves == 0 { return Err(format!("{} the word that a tick is done never came, though the server answers", super::LOST_PACKETS)) }
+                continue;
+            }
             if from == s.clock { break }
             if from == s.game { s.inbox.push_back(buf[..n].to_vec()) }
         }
         s.waited += asked.elapsed();
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ticks once on a server whose first word comes late or never, then once more.
+    fn two_ticks(first: Option<Duration>) -> (Result<(), String>, Result<(), String>) {
+        let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (server, game, me) = (bind(), bind(), bind());
+        let at = Session { game: game.local_addr().unwrap().port(), clock: server.local_addr().unwrap().port() };
+        std::thread::spawn(move || {
+            let mut buf = [0; 64];
+            let mut first = Some(first);
+            while let Ok((n, from)) = server.recv_from(&mut buf) {
+                let word: &[u8] = if &buf[..n] == b"save" { b"[saved]" } else { b"[step]" };
+                match first.take() {
+                    Some(None) => continue,
+                    Some(Some(late)) => std::thread::sleep(late),
+                    None => {}
+                }
+                server.send_to(word, from).unwrap();
+            }
+        });
+        start(at, me).unwrap();
+        let said = (advance(TICK), advance(TICK));
+        stop();
+        said
+    }
+
+    #[test]
+    fn a_slow_tick_is_waited_for() {
+        assert_eq!(two_ticks(Some(Duration::from_millis(2500))), (Ok(()), Ok(())));
+    }
+
+    #[test]
+    fn a_lost_word_is_the_machines_and_not_the_servers() {
+        let (first, _) = two_ticks(None);
+        assert!(first.unwrap_err().starts_with(super::super::LOST_PACKETS));
+    }
 }
