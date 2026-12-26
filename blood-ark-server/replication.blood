@@ -727,6 +727,8 @@ pub enum RepPropType {
     QuantizeVector { q: VectorQuantize }
     NormalVector
     RotatorShort
+    /// `FRotator_NetQuantize`: a signed byte an axis.
+    RotatorBytes
     RotatorSmartPitch
     RepMovement
     UniqueNetId
@@ -847,6 +849,7 @@ pub fn RepPropType.default_value(ty: RepPropType) -> RepPropValue {
         .QuantizeVector { .. } => .Vector { v: Vec3.zero() }
         .NormalVector => .Vector { v: Vec3.zero() }
         .RotatorShort => .Rotator { v: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 } }
+        .RotatorBytes => .Rotator { v: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 } }
         .RotatorSmartPitch => .Rotator { v: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 } }
         .RepMovement => .RepMovement { v: RepMovement.zero() }
         .UniqueNetId => .UniqueNetId { v: .None }
@@ -987,6 +990,15 @@ pub fn write_prop_value(
         .QuantizeVector { q } => match val { .Vector { v } => w.write_packed_vec3(v, q), _ => fail nerr("expected QuantizeVector") }
         .NormalVector => match val { .Vector { v } => w.write_normal_vec3(v), _ => fail nerr("expected NormalVector") }
         .RotatorShort => match val { .Rotator { v } => w.write_rotator_short(v), _ => fail nerr("expected Rotator") }
+        // @derived ShooterGameServer.pdb FRotator_NetQuantize::NetSerialize (0x02d4e300)
+        .RotatorBytes => match val {
+            .Rotator { v } => {
+                w.write_i8(compress_signed_angle_byte(v.pitch))
+                w.write_i8(compress_signed_angle_byte(v.yaw))
+                w.write_i8(compress_signed_angle_byte(v.roll))
+            }
+            _ => fail nerr("expected Rotator")
+        }
         .RotatorSmartPitch => match val {
             .Rotator { v } => {
                 w.write_i8(compress_signed_angle_byte(v.yaw))
@@ -1149,6 +1161,11 @@ pub fn read_prop_value(
         .QuantizeVector { q } => .Vector { v: r.read_packed_vec3(buf, q)? }
         .NormalVector => .Vector { v: r.read_normal_vec3(buf)? }
         .RotatorShort => .Rotator { v: r.read_rotator_short(buf)? }
+        .RotatorBytes => {
+            let pitch = decompress_signed_angle_byte(r.read_i8(buf)?)
+            let yaw = decompress_signed_angle_byte(r.read_i8(buf)?)
+            .Rotator { v: Rotator { pitch, yaw, roll: decompress_signed_angle_byte(r.read_i8(buf)?) } }
+        }
         .RotatorSmartPitch => {
             let yaw = decompress_signed_angle_byte(r.read_i8(buf)?)
             let pitch = if r.read_bit(buf)? {
