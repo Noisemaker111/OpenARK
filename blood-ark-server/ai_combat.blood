@@ -783,7 +783,7 @@ pub fn step_ai_and_status_tick(
     // 1. Update status values, torpor, unconscious taming, and AI state machine transitions
     let lists = target_lists(actors, gp)
     for i in 0..n {
-        share_outside_change(actors, mut gp, i)
+        share_outside_change(actors, mut gp, i, tick_num)
         if gp.is_dead[i] != 0u8 || actors.health[i] <= 0.0f32 {
             gp.is_dead[i] = 1u8
             gp.ai_state[i] = AI_STATE_DEAD
@@ -864,7 +864,7 @@ pub fn step_ai_and_status_tick(
             }
         }
 
-        share_when_due(actors, mut gp, i, dt)
+        share_when_due(actors, mut gp, i, dt, tick_num)
 
         // Tick timers
         if gp.attack_cooldown[i] > 0.0f32 {

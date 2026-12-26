@@ -56,7 +56,7 @@ test "sprinting drains cooked stamina, it recovers after the delay and a full lo
         assert srv.gameplay.food[ai] < starved.food && srv.gameplay.shared[ai].food == starved.food
         srv.gameplay.food[ai] = 100.0f32
         srv.gameplay.water[ai] = 100.0f32
-        share_outside_change(srv.actors, mut srv.gameplay, ai)
+        share_outside_change(srv.actors, mut srv.gameplay, ai, srv.tick_count)
         assert srv.gameplay.shared[ai].food == 100.0f32
 
         srv.actors.flags[ai] = FLAG_SPRINT

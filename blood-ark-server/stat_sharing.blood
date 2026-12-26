@@ -11,6 +11,8 @@ pub struct SharedStats {
     pub watched: u8
     /// Seconds until the next copy.
     pub wait: f32
+    /// Seconds until a creature's status next runs: only then is anything copied on time.
+    pub runs_in: f32
     pub health: f32
     pub stamina: f32
     pub torpor: f32
@@ -30,7 +32,7 @@ pub struct SharedStats {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent all zero
 pub fn SharedStats.none() -> SharedStats {
     SharedStats {
-        known: 0u8, watched: 0u8, wait: 0.0f32, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
+        known: 0u8, watched: 0u8, wait: 0.0f32, runs_in: 0.0f32, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
         water: 0.0f32, temperature: 0.0f32, weight: 0.0f32, left_health: 0.0f32, left_torpor: 0.0f32, left_food: 0.0f32, left_water: 0.0f32, left: 0u8,
     }
 }
@@ -40,6 +42,9 @@ pub fn SharedStats.none() -> SharedStats {
 priv const SHARE_CLOSE: f32 = 0.5f32
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) 8.0
 priv const SHARE_FAR: f32 = 8.0f32
+/// A creature's status runs again after this and up to as much more.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) NextTamedDinoCharacterStatusTickTime 0.4 + rand() / 32767.0 * 0.4
+priv const STATUS_RUN_GAP: f32 = 0.4f32
 /// The lowest team that belongs to someone.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) TargetingTeam < 50000
 priv const FIRST_OWNED_TEAM: i32 = 50000i32
@@ -68,17 +73,17 @@ priv const XP_SHARE_WAIT: f32 = 10.0f32
 priv const XP_SHARE_SPREAD: f32 = 7.0f32
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerSyncReplicatedValues (0x0057b510) LastReplicatedXPTime, ReplicatedExperiencePoints
-priv fn share_experience(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+priv fn share_experience(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, tick_num: u64) {
     if actors.kind[i] == KIND_PLAYER || gp.is_tamed[i] == 0u8 || gp.xp_rep_timer[i] > 0.0f32 { return }
     gp.replicated_xp[i] = gp.xp[i]
-    let roll = actors.actor_id[i].to_u64() ^ (gp.xp[i].to_bits().to_u64() << 32u64)
+    let roll = actors.actor_id[i].to_u64() ^ (tick_num << 32u64)
     let _ = we_next_rand(mut roll)
     gp.xp_rep_timer[i] = XP_SHARE_WAIT + ((we_next_rand(mut roll) >> 33u64) & 0x7FFFu64).to_f32() / 32767.0f32 * XP_SHARE_SPREAD
 }
 
 /// Copies the live values.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerSyncReplicatedValues (0x0057b510)
-priv fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+priv fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, tick_num: u64) {
     let s = gp.shared[i]
     s.known = 1u8
     s.health = actors.health[i]
@@ -92,17 +97,17 @@ priv fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     let close = actors.kind[i] == KIND_PLAYER || gp.rider_actor_idx[i] >= 0i32 || s.watched != 0u8
     s.wait = if close { SHARE_CLOSE } else { SHARE_FAR }
     gp.shared[i] = s
-    share_experience(actors, mut gp, i)
+    share_experience(actors, mut gp, i, tick_num)
 }
 
 /// Before a tick changes anything: damage, a meal, a drink, a dose or a change of load since the last one is copied at once.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) bManualModification
-fn share_outside_change(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+fn share_outside_change(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, tick_num: u64) {
     let s = gp.shared[i]
     let load = s.known != 0u8 && gp.weight[i] != s.weight
     if s.left != 0u8 && actors.health[i] < s.left_health { gp.unhurt_for[i] = 0.0f32 }
     if s.left != 0u8 && (load || actors.health[i] != s.left_health || gp.torpor[i] != s.left_torpor || gp.food[i] > s.left_food || gp.water[i] > s.left_water) {
-        share_now(actors, mut gp, i)
+        share_now(actors, mut gp, i, tick_num)
         note_left(actors, mut gp, i)
     }
 }
@@ -120,7 +125,7 @@ priv fn note_left(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
 
 /// After a tick changed the values: copies them when their time has come.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300)
-fn share_when_due(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt: f32) {
+fn share_when_due(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt: f32, tick_num: u64) {
     note_left(actors, mut gp, i)
     if !runs_status(actors, gp, i) { return }
     gp.xp_rep_timer[i] = gp.xp_rep_timer[i] - dt
@@ -129,8 +134,16 @@ fn share_when_due(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt:
     let close = gp.rider_actor_idx[i] >= 0i32 || s.watched != 0u8
     if close && s.wait > SHARE_CLOSE { s.wait = SHARE_CLOSE }
     if s.watched > 0u8 { s.watched = s.watched - 1u8 }
+    if actors.kind[i] != KIND_PLAYER {
+        s.runs_in = s.runs_in - dt
+        if s.runs_in > 0.0f32 {
+            gp.shared[i] = s
+            return
+        }
+        s.runs_in = STATUS_RUN_GAP + STATUS_RUN_GAP * ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ actors.actor_id[i])
+    }
     gp.shared[i] = s
-    if s.known == 0u8 || s.wait <= 0.0f32 { share_now(actors, mut gp, i) }
+    if s.known == 0u8 || s.wait <= 0.0f32 { share_now(actors, mut gp, i, tick_num) }
 }
 
 /// Marks every creature whose inventory a player has open.
