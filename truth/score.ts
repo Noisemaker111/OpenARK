@@ -173,15 +173,17 @@ export function runners(): string[] {
 async function fetchScore(tree: string, pack: Pack): Promise<void> {
   const kept = keptScore(sourceKey(tree), pack);
   const file = `.local/share/OpenARK-accept/truth/scores/${basename(keptScore(anywhereKey(tree), pack))}`;
-  await Promise.all(runners().map(async (runner) => {
+  // The first to have it will do; where none has, it is played here.
+  await Promise.any(runners().map(async (runner) => {
     const asked = Bun.spawn([...SSH, runner, `for h in "$HOME" /home/*; do cat "$h/${file}" 2>/dev/null && exit; sudo -n cat "$h/${file}" 2>/dev/null && exit; done`], { stdout: "pipe", stderr: "ignore", windowsHide: true });
     const said = await new Response(asked.stdout).text();
-    if (!said || existsSync(kept)) return;
+    if (!said) throw new Error(`${runner} has not scored it`);
+    if (existsSync(kept)) return;
     const { matched, total } = JSON.parse(said) as Score;
     if (!(matched <= total)) throw new Error(`${runner} keeps no score in ${file}`);
     writeFileSync(`${kept}.${runner}`, said);
     renameSync(`${kept}.${runner}`, kept);
-  }));
+  })).catch(() => {});
 }
 
 /** Refuses to score with anything but what the recorder signed. */
