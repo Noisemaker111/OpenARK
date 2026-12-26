@@ -131,6 +131,8 @@ pub struct ArkServer {
     pub held: HeldItems
     pub departed: Set<u64>
     pub bosses: BossWorld
+    /// Survivors that keep creatures awake, each with the tick it was last played.
+    pub last_played: Vec<(u64, u64)>
     /// The largest `stasis_radius` any creature has been given.
     pub widest_stasis: f32
     pub consumption: Consumption
@@ -422,6 +424,7 @@ pub fn ArkServer.new(
         turrets: GunnerSeats.new(),
         held: HeldItems.new(),
         bosses: BossWorld.empty(),
+        last_played: Vec.new<(u64, u64)>(),
         widest_stasis: 0.0f32,
         consumption: Consumption.empty(),
         food_buffs: FoodBuffs.empty(),
