@@ -237,7 +237,7 @@ const FAKES: [(&str, Fake, &[Must]); 17] = [
     ("adds 500 structures", structures, &[WinNone("shows no other thing")]),
     ("drops 30 more supply crates", crates, &[WinNone("shows no other thing")]),
     ("gives nothing for a blow", gives_nothing, &[WinNone("answers ServerStopAltFire (crafting)")]),
-    ("has creatures that never stand still", fidgets, &[WinNone("state Moschops_Character_BP_C")]),
+    ("has creatures that never stand still", fidgets, &[LoseSome("state Moschops_Character_BP_C")]),
     ("shares a creature's experience early", shares_early, &[WinNone("state Rex_Character_BP_C/DinoCharacterStatus_BP_Rex_C1")]),
     ("adds 500 unreadable packets", noise, &[WinNone("sends nothing unreadable")]),
     ("says 9999 for every decimal", decimals, &[LoseSome("answers ")]),
