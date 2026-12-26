@@ -31,7 +31,7 @@ fn ArkServer.send_pc_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<
             srv.guid_cache,
         )?)
     } catch {
-        NetError { .. } => .None
+        NetError { detail } => { srv.not_1to1("rpc-not-sent:$func_name", detail); .None }
     }
     if res is .Some((b, ex)) {
         if srv.queue_peer_bunch(pi, move b, ex) {

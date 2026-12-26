@@ -50,6 +50,9 @@ pub struct BossTribute {
     pub max_players: u64
     pub max_dinos: u64
     pub countdown_secs: f32
+    /// The portal's class, and how long it stands: its countdown, then its closing.
+    pub portal: str
+    pub portal_secs: f32
     pub reward_engrams: Vec<u16>
     pub reward_items: Vec<u16>
     /// The Tek cave difficulty an entrance opens, -1 for a boss portal.
@@ -94,6 +97,8 @@ pub struct BossWorld {
     pub arenas: Vec<BossArena>
     pub specials: BossAttacks
     pub fights: Vec<BossFight>
+    pub portals: Vec<BossPortal>
+    pub portals_opened: u64
     /// The terminals' engram entries: one per tribute, in order.
     pub blueprints: Vec<(NetworkGuid, u32)>
     /// What an obelisk's own inventory class makes, listed before the tributes.
@@ -115,7 +120,7 @@ pub struct BossWorld {
 pub fn BossWorld.empty() -> BossWorld {
     BossWorld {
         terminals: Vec.new<BossTerminal>(), tributes: Vec.new<BossTribute>(), arenas: Vec.new<BossArena>(), specials: BossAttacks.new(), lair: DragonLair.none(), flights: Vec.new<DragonFlight>(),
-        fights: Vec.new<BossFight>(), blueprints: Vec.new<(NetworkGuid, u32)>(), makes: Vec.new<(NetworkGuid, u32)>(), make_kinds: Vec.new<u16>(), open: Vec.new<(i32, u64)>(),
+        fights: Vec.new<BossFight>(), portals: Vec.new<BossPortal>(), portals_opened: 0u64, blueprints: Vec.new<(NetworkGuid, u32)>(), makes: Vec.new<(NetworkGuid, u32)>(), make_kinds: Vec.new<u16>(), open: Vec.new<(i32, u64)>(),
         barred: Vec.new<u16>(), victories: 0u64, cave: TekCave.none(), cave_blueprints: Vec.new<(NetworkGuid, u32)>(),
     }
 }
@@ -308,7 +313,8 @@ priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, ro
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, package_of_class_path(item.clone()), mut chain)
     let gate = Vec.new<ChainLink>()
-    push_class_chain(roots, chain_object(chain, "CraftingActorToSpawn"), mut gate)
+    let portal = chain_object(chain, "CraftingActorToSpawn")
+    push_class_chain(roots, portal.clone(), mut gate)
     let boss_package = chain_object(gate, "OverrideBossClass")
     let manager = chain_object(chain, "BossArenaManagerClass")
     if boss_package.is_empty() || manager.is_empty() { return }
@@ -325,8 +331,11 @@ priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, ro
     // The gate names the exact package, so the content tree need not be searched for the class.
     if !srv.dino_registry.index.contains(class_name) { srv.dino_registry.index.insert(class_name.clone(), move boss_package) }
     let .Some(species) = srv.dino_species_from(roots, class_name) else { return }
+    let countdown = chain_f32(gate, "DeactivateAfterTime", 0i32, 0.0f32)
     world.tributes.push(BossTribute {
         kind,
+        portal,
+        portal_secs: countdown + chain_f32(gate, "DeactivationLifespan", 0i32, 0.0f32),
         craft_level: chain_int(chain, "CraftingMinLevelRequirement", 0i32),
         teleport_level: chain_int(gate, "MinimumPlayerLevelToTeleport", 0i32),
         boss_species: species,
@@ -334,7 +343,7 @@ priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, ro
         radius: chain_f32(gate, "TeleportRadius", 0i32, 0.0f32),
         max_players: chain_int(gate, "MaxPlayerTeleports", 0i32).to_u32().to_u64(),
         max_dinos: chain_int(gate, "MaxDinoTeleports", 0i32).to_u32().to_u64(),
-        countdown_secs: chain_f32(gate, "DeactivateAfterTime", 0i32, 0.0f32),
+        countdown_secs: countdown,
         reward_engrams: reward_kinds(roots, boss, "DeathGiveEngramClasses"),
         reward_items: reward_kinds(roots, boss, "DeathGiveItemClasses"),
         cave: -1i32,
@@ -559,6 +568,7 @@ pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
         left: srv.bosses.tributes[found].countdown_secs, empty_secs: 0.0f32, boss: 0u64,
         players: Vec.new<u64>(), tames: Vec.new<u64>(),
     })
+    srv.open_portal(t, found)
     srv.log_net("[net-boss] pi=$pi opened ${item_name(kind)}")
 }
 
@@ -727,6 +737,7 @@ pub fn ArkServer.step_bosses(mut srv: ArkServer, dt: f32) {
     srv.step_boss_attacks(dt)
     srv.step_dragon_flight(dt)
     srv.step_tek_cave()
+    srv.step_portals(dt)
     if srv.bosses.fights.is_empty() { return }
     let fights = std.mem.take(mut srv.bosses.fights)
     for i in 0..fights.len() {

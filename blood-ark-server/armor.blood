@@ -63,6 +63,12 @@ pub fn worn_slot(kind: u16) -> Option<u8> {
     match cooked_gear(kind) { .Some(g) => if g.slot < 5u8 { .Some(g.slot) } else { .None }, .None => .None }
 }
 
+/// Whether `kind` is held rather than worn. Armor, saddles, skins and companions stay on when a weapon changes.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GiveWeapon (0x00b71200): the weapon leaves the hand, UPrimalInventoryComponent::EquippedItems stay
+pub fn held_in_hand(kind: u16) -> bool {
+    item_spec(kind).equippable && worn_slot(kind).is_none() && !is_saddle_item(kind)
+}
+
 /// @derived ShooterGame/Content PrimalItem_Weapon* WeaponTemplate parent /Script/ShooterGame.ShooterWeapon_Instant
 pub fn is_cooked_gun(kind: u16) -> bool {
     match cooked_gear(kind) { .Some(g) => g.family == 1u8, .None => false }

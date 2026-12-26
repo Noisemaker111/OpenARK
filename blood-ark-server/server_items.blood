@@ -10,9 +10,9 @@ fn ArkServer.equip_stock_fists(mut srv: ArkServer, pi: u64) needs { std.sys.Fs }
     if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.inventories.len() {
         // The client now holds fists, so a weapon still marked equipped from the last session must not
         // keep swinging server-side (a rejoined survivor's punches hit like their Stone Pick).
-        // Worn armor stays on.
+        // What is worn stays on.
         for item_ref in mut srv.inventories[ai].items {
-            if worn_slot(item_ref.kind).is_none() { item_ref.equipped = false }
+            if held_in_hand(item_ref.kind) { item_ref.equipped = false }
         }
         srv.inventories[ai].equipped_item_id = .None
     }
@@ -186,7 +186,7 @@ fn ArkServer.inventory_access(srv: ArkServer, ai: u64, inv_guid: NetworkGuid) ->
 /// Held weapons stay in `InventoryItems` (hotbar or bag); worn armor and saddles are `EquippedItems`.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem EquippedItems
 fn InventoryItem.in_equipped_list(it: InventoryItem) -> bool {
-    it.equipped && (worn_slot(it.kind) is .Some(_) || is_saddle_item(it.kind) || !item_spec(it.kind).equippable)
+    it.equipped && !held_in_hand(it.kind)
 }
 
 /// Stock fills the creation time only for a class that uses it, so within one list every other item goes
@@ -514,24 +514,6 @@ fn ArkServer.send_inv_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec
         return srv.queue_peer_bunch(pi, move b, ex)
     }
     false
-}
-
-fn ArkServer.sync_item_deltas_to_peer(
-    mut srv: ArkServer,
-    pi: u64,
-    inv_guid: NetworkGuid,
-    deltas: Vec<(ItemNetId, u32)>,
-) {
-    // An inventory no client was told of.
-    if !inv_guid.is_valid() { return }
-    for di in 0..deltas.len() {
-        let (iid, rem_qty) = deltas[di]
-        if rem_qty == 0u32 {
-            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, iid, false))
-        } else {
-            let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, iid, rem_qty.to_i32()))
-        }
-    }
 }
 
 pub fn ArkServer.grant_player_item_and_replicate(

@@ -1,0 +1,56 @@
+/// Building one piece in place of another: thatch to wood, a doorframe to a wall.
+namespace blood_ark_server
+
+@tag("game-files")
+test "a wall takes a doorframe's place and a wood floor a thatch one, and a ceiling names the foundation it keeps off" {
+    provide { std.sys.Host } {
+    let roots = find_ark_content_roots("")
+    // Each base class names itself as what may replace it.
+    let wall_base = "/Game/PrimalEarth/Structures/BuildingBases/Wall_Base_Small_SM"
+    assert read_cooked_class_reference(roots, structure_spec(STRUCT_THATCH_DOORFRAME).blueprint_path, "AllowReplacementByStructureClassType") == wall_base
+    assert read_cooked_class_reference(roots, structure_spec(STRUCT_THATCH_WALL).blueprint_path, "AllowReplacementByStructureClassType") == wall_base
+    let sw = StructureWorld.new()
+    for kind in STRUCT_NONE..=STRUCT_COOKED_STATION_LAST {
+        let spec = structure_spec(kind)
+        let facts: Option<SnapFacts> = if spec.blueprint_path.is_empty() || wired_kind(kind) { .None } else { load_snap_facts(roots, spec.blueprint_path, piece_lift(kind, spec.category, spec.half_z)) }
+        sw.snaps.push(move facts)
+    }
+    let cache = NetGuidCache.new()
+    let col = CollisionWorld.build_island_beach_fixture()
+    let z = col.ground_z_at(600.0f32, 0.0f32, 400.0f32, 0.0f32)
+    let wood = STRUCT_NONE
+    for k in 1u16..=STRUCT_COOKED_STATION_LAST {
+        if structure_spec(k).class_name == "Floor_Wood_SM_New_C" { wood = k }
+    }
+    assert wood != STRUCT_NONE
+    // A ceiling names the foundation it keeps away from.
+    let ceiling = STRUCT_NONE
+    for k in 1u16..=STRUCT_COOKED_STATION_LAST {
+        if structure_spec(k).class_name == "Ceiling_Wood_SM_C" { ceiling = k }
+    }
+    assert sw.snaps[ceiling.to_u64()] is .Some(roof) && roof.kept_from == "/Game/PrimalEarth/Structures/BuildingBases/Floor_Base_SM"
+    let asks = [
+        (STRUCT_THATCH_FOUNDATION, 0.0f32, 0.0f32), (STRUCT_THATCH_FOUNDATION, 300.0f32, 0.0f32),
+        (STRUCT_THATCH_DOORFRAME, 145.0f32, 60.0f32), (STRUCT_THATCH_WALL, 145.0f32, 60.0f32), (wood, 300.0f32, 0.0f32),
+    ]
+    for n in 0u64..5u64 {
+        let (kind, x, up) = asks[n]
+        let req = PlaceStructureRequest {
+            kind, build_location: Vec3.new(600.0f32 + x, 0.0f32, z + up), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: true,
+            owner_tribe_id: TEAM_PLAYER_BASE + 1i32, owner_steam_id: 1u64,
+        }
+        let placed = sw.place_structure(req, "Jon", "Tribe of Jon", col, mut cache)
+        assert placed is .Placed { .. }
+        // The wall stands exactly where the doorframe did, and the wood floor where the thatch one did.
+        let old: Option<u64> = if n == 3u64 { .Some(2u64) } else if n == 4u64 { .Some(1u64) } else { .None }
+        assert sw.replacing == old
+        if old is .Some(o) {
+            let was = sw.structures[o]
+            let now = sw.structures[n]
+            assert std.f32.abs(was.x - now.x) < 1.0f32 && std.f32.abs(was.y - now.y) < 1.0f32 && std.f32.abs(was.z - sw.lift_of(was.kind) - now.z + sw.lift_of(now.kind)) < 2.0f32
+            sw.structures[o].destroyed = true
+        }
+    }
+    }
+}

@@ -142,6 +142,9 @@ export interface GitHubWorkflowRunInfo {
 
 export { sha256File };
 
+// Windows' own tar writes zips. Under Git Bash a bare `tar` is GNU tar, which reads `C:` as a remote host.
+const TAR = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
+
 export function expectedReleaseAssetNames(tag: string): string[] {
   return [
     "OpenARK.exe",
@@ -621,7 +624,7 @@ async function runCli(args: string[]): Promise<number> {
         sh(["gh", "release", "download", current.tag, "-R", REPO, "-p", "openark-bundle-*.zip", "-D", prevDir, "--clobber"]);
         const prevZip = join(prevDir, `openark-bundle-v${current.version}.zip`);
         if (!existsSync(prevZip)) throw new Error(`previous bundle zip not found in ${prevDir}`);
-        sh(["tar", "-xf", prevZip, "-C", extracted]);
+        sh([TAR, "-xf", prevZip, "-C", extracted]);
         const prevDll = join(extracted, `payload-v${current.version}.dll`);
         if (!existsSync(prevDll)) throw new Error(`previous payload DLL not found at ${prevDll}`);
         await step("sign", () => signLocal(prevDll, bundleDir, note));
@@ -639,7 +642,7 @@ async function runCli(args: string[]): Promise<number> {
       }
 
       rmSync(zip, { force: true });
-      await step("zip", () => sh(["tar", "-a", "-cf", zip, ...BUNDLE_FILES], bundleDir));
+      await step("zip", () => sh([TAR, "-a", "-cf", zip, ...BUNDLE_FILES], bundleDir));
       const bundleFiles: Record<string, string> = {};
       for (const f of BUNDLE_FILES) bundleFiles[f] = sha256File(join(bundleDir, f));
       const zipSha256 = sha256File(zip);

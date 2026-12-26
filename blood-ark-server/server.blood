@@ -159,6 +159,7 @@ pub struct ArkServer {
     /// Where each body the save left lies, and the weapon in its hands, by actor row.
     pub sleeper_rest: Map<u64, SleeperRest>
     pub explorer_notes: ExplorerNoteState
+    pub join_gifts: JoinGifts
     pub day_number: i32
     pub day_time_secs: f32
     pub utc_secs: u32
@@ -383,6 +384,7 @@ pub fn ArkServer.new(
     add_turret_rpcs(mut char_net_cache, mut pc_net_cache)
     add_anim_rpcs(mut char_net_cache)
     add_explorer_note_rpc(mut pc_net_cache)
+    add_join_gift_rpcs(mut pc_net_cache)
 
     let col = CollisionWorld.build_island_beach_fixture()
     let wb = col.compute_world_bounds()
@@ -433,6 +435,7 @@ pub fn ArkServer.new(
         sleeper_weapon_team: Map.new<u64, i32>(),
         sleeper_rest: Map.new<u64, SleeperRest>(),
         explorer_notes: ExplorerNoteState.new(),
+        join_gifts: JoinGifts.new(),
         day_number: 1i32,
         day_time_secs: 43200.0f32,
         utc_secs: 0u32,

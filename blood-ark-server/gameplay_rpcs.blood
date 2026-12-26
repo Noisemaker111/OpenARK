@@ -1077,19 +1077,16 @@ pub fn ActorInventory.count_kind(inv: ActorInventory, kind: u16) -> u32 {
     total
 }
 
+/// Whether the recipe can be made: learned, or carried without learning as the starter recipes are.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0) FindItem bIsEngram
 pub fn ActorInventory.has_engram(inv: ActorInventory, kind: u16) -> bool {
-    for i in 0..inv.unlocked_engrams.len() {
-        if inv.unlocked_engrams[i] == kind {
-            return true
-        }
-    }
+    if inv.unlocked_engrams.contains(kind) { return true }
+    for i in 0..inv.items.len() { if inv.items[i].kind == kind && inv.items[i].is_engram { return true } }
     false
 }
 
 pub fn ActorInventory.unlock_engram(mut inv: ActorInventory, kind: u16) -> bool {
-    if inv.has_engram(kind) {
-        return false
-    }
+    if inv.unlocked_engrams.contains(kind) { return false }
     inv.unlocked_engrams.push(kind)
     true
 }
@@ -1212,14 +1209,11 @@ pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
             last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
         })
     }
-    // The cooked survivor `DefaultInventoryItems` craftables. Everything else is learned with
-    // engram points; engrams learned earlier come back with their craftable entry.
-    let starters = [ITEM_STONE_PICK, ITEM_TORCH]
-    for si in 0..starters.len() {
-        let _ = inv.unlock_engram(starters[si])
-    }
-    // A survivor out of the save has their recipes already; a new body gets one for each engram.
+    // A survivor out of the save has their recipes already. A new body gets the cooked survivor's
+    // starter recipes, which are carried and never learned, and one for each learned engram.
     if inv.held_count().to_u64() != inv.items.len() { return }
+    let starters = [ITEM_STONE_PICK, ITEM_TORCH]
+    for si in 0..starters.len() { let _ = inv.ensure_engram_item(starters[si]) }
     for ei in 0..inv.unlocked_engrams.len() { let _ = inv.ensure_engram_item(inv.unlocked_engrams[ei]) }
 }
 

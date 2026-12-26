@@ -130,10 +130,13 @@ pub enum InventoryUiAction {
     UseInventorySlot { slot_idx: u64 }
     SelectCraftingSlot { recipe_idx: u64 }
     CraftItem { recipe_item_kind: u16 }
+    LearnEngram { recipe_item_kind: u16 }
     SelectHotbarSlot { slot_idx: u32 }
     UpgradeStat { stat_idx: u32 }
     SelectRemoteSlot { slot_idx: u64 }
     TransferFromRemote { slot_idx: u64 }
+    TransferAllToRemote
+    TransferAllFromRemote
     ToggleRemoteContainer
 }
 
@@ -188,61 +191,6 @@ pub fn decode_cooked_primal_item_entry(
         xp_reward
         is_tek
     }
-}
-
-/// Loads craftable `UPrimalItem` engram entries directly from real cooked Steam ARK `PrimalItem*.uasset` files.
-/// @derived UPrimalItem::BaseCraftingResourceRequirements (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset, PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet.uasset, PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Campfire.uasset)
-pub fn load_cooked_engram_catalog(content_root: str) -> Vec<CraftingRecipeEntry> needs { std.sys.Fs } {
-    let entries = Vec.new<CraftingRecipeEntry>()
-    entries.push(decode_cooked_primal_item_entry(
-        content_root,
-        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset",
-        CLIENT_ITEM_STONE_PICK,
-        "Stone Pick",
-        "/Game/$HOTBAR_ICON_STONE_PICK_REL",
-        false,
-    ))
-    entries.push(decode_cooked_primal_item_entry(
-        content_root,
-        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStoneHatchet.uasset",
-        CLIENT_ITEM_STONE_HATCHET,
-        "Stone Hatchet",
-        "/Game/$HOTBAR_ICON_STONE_HATCHET_REL",
-        false,
-    ))
-    entries.push(decode_cooked_primal_item_entry(
-        content_root,
-        "PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_Campfire.uasset",
-        CLIENT_ITEM_CAMPFIRE,
-        "Campfire",
-        "/Game/$HOTBAR_ICON_CAMPFIRE_REL",
-        false,
-    ))
-    entries.push(decode_cooked_primal_item_entry(
-        content_root,
-        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponTorch.uasset",
-        CLIENT_ITEM_TORCH,
-        "Torch",
-        "/Game/$HOTBAR_ICON_TORCH_REL",
-        false,
-    ))
-    entries.push(decode_cooked_primal_item_entry(
-        content_root,
-        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.uasset",
-        CLIENT_ITEM_BOW,
-        "Bow",
-        "/Game/$HOTBAR_ICON_BOW_REL",
-        false,
-    ))
-    entries.push(decode_cooked_primal_item_entry(
-        content_root,
-        "PrimalEarth/CoreBlueprints/Weapons/PrimalItem_TekRifle.uasset",
-        CLIENT_ITEM_TEK_RIFLE,
-        "Tek Rifle",
-        "/Game/$HOTBAR_ICON_TEK_RIFLE_REL",
-        true,
-    ))
-    entries
 }
 
 /// Maps a replicated `UPrimalItem` class name to its real cooked `/Game/...` icon path, display name, and equipment slot index (`-1` if not armor).
@@ -902,12 +850,16 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
     inv_set_vis(mut doc, "hexagoncurrencypanel", .Collapsed)
     inv_set_vis(mut doc, "missionbuttonbox", .Collapsed)
 
+    let is_engrams = state.active_tab == 2u32
     if doc.find_node_by_suffix("inventorymenubutton") is .Some(id) {
-        doc.nodes[id].is_selected = true
+        doc.nodes[id].is_selected = !is_engrams
         doc.nodes[id].action_tag = "hub_inv"
     }
     inv_tag_action(mut doc, "closehubbutton", "close_hub")
-    inv_tag_action(mut doc, "engramsmenubutton", "hub_engrams")
+    if doc.find_node_by_suffix("engramsmenubutton") is .Some(id) {
+        doc.nodes[id].is_selected = is_engrams
+        doc.nodes[id].action_tag = "hub_engrams"
+    }
     inv_tag_action(mut doc, "tribemanagermenubutton", "hub_tribe")
     inv_tag_action(mut doc, "tamegroupsmenubutton", "hub_tamegroups")
     inv_tag_action(mut doc, "taminglistmenubutton", "hub_taming")
@@ -917,7 +869,7 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
     // PanelBackgroundAnimation runs its real cooked TSlateMaterialShaderPSDefaultfalse GPU shader with cooked brush tint!
 
     // 2. InventoryMenu2_C -> Left Panel (`PlayerInventoryPanel` / `InventoryPanel_C`)
-    let is_craft = state.active_tab == 1u32
+    let is_craft = state.active_tab == 1u32 || is_engrams
     inv_set_vis(mut doc, "playerinventorypanel/creaturesbutton", .Collapsed)
     inv_set_vis(mut doc, "playerinventorypanel/receivingitemslabel", .Collapsed)
     inv_set_vis(mut doc, "playerinventorypanel/showengramsbox", if is_craft { .Visible } else { .Collapsed })
@@ -987,8 +939,9 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
             let rec = state.recipes[ci]
             let bg = if rec.is_tek { UMG_TEX_TEKGRAM_BG_VPATH } else { UMG_TEX_ENGRAM_BG_VPATH }
             let sel = ci == state.selected_recipe_idx
+            let ctag = if is_engrams { "engram_slot:$ci" } else { "craft_slot:$ci" }
             let _ = inv_append_primal_item_tile(mut doc, cdl_id, PrimalItemTileSpec {
-                tile_name: "CraftSlot_$ci", action_tag: "craft_slot:$ci",
+                tile_name: "CraftSlot_$ci", action_tag: move ctag,
                 icon_vpath: rec.icon_vpath.clone(), bg_vpath: bg,
                 top_text: "", weight_text: fmt_one_dec(rec.weight),
                 equipped: false, durability: -1.0f32, selected: sel,
@@ -1152,6 +1105,7 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
         inv_set_vis(mut doc, "remoteinventorypanel/receivingitemslabel", .Collapsed)
         inv_set_vis(mut doc, "remoteinventorypanel/showengramsbox", .Collapsed)
         inv_set_vis(mut doc, "remoteinventorypanel/showunlearnedengramsbox", .Collapsed)
+        inv_tag_action(mut doc, "remoteinventorypanel/transferallbutton", "remote_transfer_all")
         inv_set_vis(mut doc, "remoteinventorypanel/craftingqueueheader", .Collapsed)
         inv_set_vis(mut doc, "remoteinventorypanel/craftingqueueslots", .Collapsed)
         inv_set_vis(mut doc, "remoteinventorypanel/craftingbutton", .Collapsed)
@@ -1280,11 +1234,14 @@ pub fn UmgInventoryUi.hit_test_pointer(
     if tag == "close_hub" {
         return (move scope, .CloseHub)
     }
-    if tag == "tab_inventory" {
+    if tag == "tab_inventory" || tag == "hub_inv" {
         return (move scope, .SwitchTab { tab: 0u32 })
     }
     if tag == "tab_crafting" {
         return (move scope, .SwitchTab { tab: 1u32 })
+    }
+    if tag == "hub_engrams" {
+        return (move scope, .SwitchTab { tab: 2u32 })
     }
     if tag.starts_with("inv_slot:") {
         let idx = std.num.parse_u64(tag[9u64..tag.len()]) catch {
@@ -1306,6 +1263,16 @@ pub fn UmgInventoryUi.hit_test_pointer(
         }
         return (move scope, .SelectCraftingSlot { recipe_idx: idx })
     }
+    if tag.starts_with("engram_slot:") {
+        let idx = std.num.parse_u64(tag[12u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        if lmb_clicks >= 2i32 && idx < ui.recipes.len() {
+            return (move scope, .LearnEngram { recipe_item_kind: ui.recipes[idx].recipe_item_kind })
+        }
+        return (move scope, .SelectCraftingSlot { recipe_idx: idx })
+    }
     if tag.starts_with("hotbar_slot:") {
         let sidx = (std.num.parse_u64(tag[12u64..tag.len()]) catch {
             std.Malformed { .. } => 0u64
@@ -1315,6 +1282,12 @@ pub fn UmgInventoryUi.hit_test_pointer(
     }
     if tag == "toggle_remote_container" {
         return (move scope, .ToggleRemoteContainer)
+    }
+    if tag == "transfer_all" {
+        return (move scope, .TransferAllToRemote)
+    }
+    if tag == "remote_transfer_all" {
+        return (move scope, .TransferAllFromRemote)
     }
     if tag.starts_with("remote_slot:") {
         let idx = std.num.parse_u64(tag[12u64..tag.len()]) catch {

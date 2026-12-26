@@ -527,3 +527,29 @@ test "Remote inventory RPCs (245/244/299/354/352) & remote item routing decode a
     assert ev.remote_inventory_items[0].quantity == 3u32
     assert ev.inventory_items.is_empty()
 }
+
+test "ui_stat_row_to_ue4_status_value and reconcile_survivor_from_adjust cover level-up and server movement correction" {
+    assert ui_stat_row_to_ue4_status_value(0u32) is .Some(0u8)
+    assert ui_stat_row_to_ue4_status_value(5u32) is .Some(7u8)
+    assert ui_stat_row_to_ue4_status_value(9u32) is .Some(10u8)
+    assert ui_stat_row_to_ue4_status_value(10u32) is .None
+
+    let surv = SurvivorController {
+        x: 0.0f32, y: 0.0f32, z: 0.0f32,
+        vx: 4.0f32, vy: 0.0f32, vz: 0.0f32,
+        yaw_rad: 0.0f32, pitch_rad: 0.0f32,
+        eye_height: 1.72f32, radius: 0.42f32, height: 1.85f32,
+        walk_speed: 4.8f32, sprint_speed: 8.4f32, jump_speed: 7.4f32,
+        gravity: 21.5f32, step_height: 0.65f32, max_walkable_ny: 0.56f32,
+        grounded: true, swimming: false, stats: SurvivorStats.healthy_default(),
+    }
+    // Small 1.0m correction blends smoothly without zeroing velocity
+    assert reconcile_survivor_from_adjust(mut surv, 100.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    assert surv.x > 0.4f32 && surv.x < 0.5f32
+    assert surv.vx == 4.0f32
+    // Large 5.0m correction snaps directly and zeroes velocity
+    assert reconcile_survivor_from_adjust(mut surv, 500.0f32, 200.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    assert std.f32.abs(surv.x - 5.0f32) < 0.001f32
+    assert std.f32.abs(surv.z - 2.0f32) < 0.001f32
+    assert surv.vx == 0.0f32
+}

@@ -9,7 +9,7 @@ pub const PS_CLASS_NET_CACHE_MAX_INDEX: u32 = 106u32
 
 /// Wraps a serialized RPC parameter payload into a UE 4.5 `UActorChannel` root-actor RPC content block.
 /// @derived ShooterGameServer.pdb UActorChannel::SendBunch / FObjectReplicator::ReceivedBunch
-priv fn wrap_actor_rpc_block(field_idx: u32, max_idx: u32, params: ClientBitWriter) -> ClientBitWriter {
+pub fn wrap_actor_rpc_block(field_idx: u32, max_idx: u32, params: ClientBitWriter) -> ClientBitWriter {
     let rpc = ClientBitWriter.new()
     rpc.write_int_wrapped(field_idx, max_idx)
     rpc.write_int_packed(params.num_bits.to_u32())
@@ -591,6 +591,9 @@ pub struct LiveRpcEvents {
     pub chat_messages: Vec<ReceivedChatMessage>
     /// `ClientNotifyUnlockedEngram` notices.
     pub engrams_unlocked: u64
+    pub held_weapon_ch: u32
+    pub held_weapon_guid: u32
+    pub held_weapon_arch: str
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::ClientAddActorItem_Implementation (nothing received yet)
@@ -617,6 +620,9 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         remote_sync_count: 0u64,
         chat_messages: Vec.new<ReceivedChatMessage>(),
         engrams_unlocked: 0u64,
+        held_weapon_ch: 0u32,
+        held_weapon_guid: 0u32,
+        held_weapon_arch: "",
     }
 }
 
