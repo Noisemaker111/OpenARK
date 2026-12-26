@@ -14,9 +14,8 @@ priv fn modded_server(settings: str, classes: Vec<str>) -> ArkServer needs { std
 @tag("game-files")
 test "Structures Plus stations take their size and speed from the owner's settings" {
     provide { std.sys.Host } {
-        let forge = "BP_ForgePlus_C"
-        let srv = modded_server("[StructuresPlus]\nForgeSlotCount=120\nForgeCraftingSpeed=4.0\n", [forge, "BP_MortarPestlePlus_C"])
-        let k = srv.structures.loaded_kind(forge)
+        let srv = modded_server("[StructuresPlus]\nForgeSlotCount=120\nForgeCraftingSpeed=4.0\n", ["BP_ForgePlus_C", "BP_MortarPestlePlus_C"])
+        let k = srv.structures.loaded_kind("BP_ForgePlus_C")
         assert k != STRUCT_NONE
         assert srv.container_capacities[k.to_u64()] == 120i32 && srv.container_craft_speeds[k.to_u64()] == 4.0f32
         let .Some(spec) = srv.container_processors[k.to_u64()] else { assert false; return }

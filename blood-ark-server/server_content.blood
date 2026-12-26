@@ -123,7 +123,8 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
 /// How fast a structure kind's inventory crafts, by hand and by itself.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetCraftingSpeed (0x0077ba90) CraftingItemSpeed, UPrimalItem::GetTimeToCraftBlueprint (0x0080a700)
 fn ArkServer.set_craft_speed(mut srv: ArkServer, kind: u64, speed: f32) {
-    if !std.f32.is_finite(speed) || speed <= 0.0f32 { return }
+    // Without the game's content no kind has facts to change.
+    if kind >= srv.container_craft_speeds.len() || !std.f32.is_finite(speed) || speed <= 0.0f32 { return }
     srv.container_craft_speeds[kind] = speed
     if srv.container_processors[kind] is .Some(spec) {
         let timed = spec.clone()
