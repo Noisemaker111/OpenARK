@@ -221,13 +221,14 @@ export function linuxCratesTouched(crates: { name: string; dir: string }[], chan
 }
 
 /** Files this checkout changes against origin/main: its commits since the merge base, plus anything
- *  uncommitted or new. Empty when there is no origin/main (a fresh clone with no remote). */
-export function changedSinceMain(root: string): string[] {
+ *  uncommitted or new. Returns `null` when origin/main cannot be resolved so callers can fail closed
+ *  (or fall back to running everything) instead of silently skipping tests. */
+export function changedSinceMain(root: string): string[] | null {
   const git = (...a: string[]) => {
     const r = Bun.spawnSync(["git", ...a], { cwd: root });
     return r.exitCode === 0 ? r.stdout.toString().split("\n").map((l) => l.trim()).filter(Boolean) : null;
   };
   const committed = git("diff", "--name-only", "origin/main...HEAD");
-  if (!committed) return [];
+  if (!committed) return null;
   return [...new Set([...committed, ...(git("diff", "--name-only", "HEAD") ?? []), ...(git("ls-files", "-o", "--exclude-standard") ?? [])])].sort();
 }
