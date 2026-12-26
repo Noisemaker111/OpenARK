@@ -59,7 +59,7 @@ priv fn ArkServer.handle_transfer_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedR
 /// Covers BOTH post-join spawn RPCs and live Slice 5 survival gameplay RPCs (crafting, equip,
 /// item use, remote dino inventory transfer, level-up, weapon fire/combat & harvesting).
 fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs, std.sys.Clock } {
-    if srv.handle_inventory_rpc(pi, rpc) || srv.handle_remote_view_rpc(pi, rpc) || srv.handle_grinder_rpc(pi, rpc) || srv.handle_travel_rpc(pi, rpc) || srv.handle_tribe_pc_rpc(pi, rpc) || srv.handle_ark_data_rpc(pi, rpc) || srv.handle_taming_list_rpc(pi, rpc) || srv.handle_ark_survivor_rpc(pi, rpc) || srv.handle_turret_rpc(pi, rpc) || srv.handle_explorer_note_rpc(pi, rpc) { return }
+    if srv.handle_inventory_rpc(pi, rpc) || srv.handle_remote_view_rpc(pi, rpc) || srv.handle_grinder_rpc(pi, rpc) || srv.handle_travel_rpc(pi, rpc) || srv.handle_tribe_pc_rpc(pi, rpc) || srv.handle_ark_data_rpc(pi, rpc) || srv.handle_taming_list_rpc(pi, rpc) || srv.handle_ark_survivor_rpc(pi, rpc) || srv.handle_turret_rpc(pi, rpc) || srv.handle_explorer_note_rpc(pi, rpc) || srv.handle_join_gift_rpc(pi, rpc) { return }
     // 1. Live survival gameplay RPCs (Slice 5)
     if rpc.function_name == "ServerInventoryClearCraftQueue" {
         if !rpc.args.is_empty() && rpc.args[0] is .Object { v } { srv.clear_craft_queue_of(pi, v) }
@@ -80,7 +80,6 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             }
             let target_ai = srv.find_inventory_actor_by_guid(req_inv) ?? ai
             if target_ai >= srv.inventories.len() { return }
-            let inv_guid = if req_inv.is_valid() { req_inv } else { srv.peers[pi].inv_comp_guid }
             // Resolve target recipe kind from the engram/blueprint item in inventory FIRST
             // (matching stock `UPrimalInventoryComponent::ServerCraftItem` `0x007798e0`),
             // falling back to direct `item_id.item_id1` encoding for synthetic clients.
@@ -119,7 +118,6 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if srv.use_water_container(pi, ai, req_inv, item_id) { return }
             let target_ai = srv.find_inventory_actor_by_guid(req_inv) ?? ai
             if target_ai >= srv.inventories.len() || target_ai >= srv.gameplay.len() { return }
-            let inv_guid = if req_inv.is_valid() { req_inv } else { srv.peers[pi].inv_comp_guid }
             if srv.inventories[target_ai].find_by_id(item_id) is .Some(slot) {
                 let it = srv.inventories[target_ai].items[slot]
                 if it.is_engram || (target_ai == ai && srv.toggle_worn_armor(pi, ai, item_id)) { return }
@@ -138,7 +136,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                     return
                 }
             }
-            srv.consume_item(pi, target_ai, inv_guid, item_id)
+            srv.consume_item(pi, target_ai, item_id)
         }
         return
     }
@@ -160,7 +158,9 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             srv.mounted_attack(pi, ai, if is_alt { MOUNT_ATTACK_SECONDARY } else { MOUNT_ATTACK_PRIMARY })
             return
         }
-        srv.pull_melee(pi, ai, is_alt)
+        // This call has no matching stop: it is one swing.
+        srv.press_swing(pi, ai, is_alt)
+        srv.release_swing(pi, is_alt)
         return
     }
     if rpc.function_name == "ServerRequestPlaceStructure" {
@@ -203,11 +203,12 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             }
             let outcome = srv.structures.place_structure(req, owner_nm, tribe_nm, srv.collision, mut srv.guid_cache)
             if outcome is .Rejected { reason } { srv.log_net("[net-place] pi=$pi skind=$skind refused: $reason") }
-            if outcome is .Placed { .. } {
+            if outcome is .Placed { snapped, .. } {
                 srv.total_structures_placed += 1u64
                 srv.structures.structures[srv.structures.structures.len() - 1u64].last_ally_secs = srv.world_time_secs()
-                if std.mem.take(mut srv.structures.replacing) is .Some(old) { srv.demolish_structure(pi, ai, srv.structures.structures[old].actor_guid) }
+                if std.mem.take(mut srv.structures.replacing) is .Some(old) { srv.demolish_structure(pi, ai, srv.structures.structures[old].actor_guid, false) }
                 srv.snap_wiring(srv.structures.structures.len() - 1u64)
+                srv.piece_built(srv.structures.structures.len() - 1u64, snapped)
                 if inv_item_opt.is_some() {
                     let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
                     if srv.inventories[ai].remove_by_id(pargs.place_using_item_id, 1u32) is .Some((_, rem, _)) {
@@ -224,7 +225,6 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
     if rpc.function_name == "ServerStopWeaponFire" || rpc.function_name == "ServerStopWeaponAltFire" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
-        srv.release_melee(pi)
         return
     }
     if rpc.function_name == "ServerMultiUse" || rpc.function_name == "ServerRepeatMultiUse" {
@@ -308,7 +308,10 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 return
             }
             if use_idx == MULTI_USE_DEMOLISH || use_idx == MULTI_USE_PICKUP_STRUCTURE || use_idx == MULTI_USE_REPAIR {
+                let known = srv.structures.find_by_guid(for_obj).is_some()
                 srv.take_down_structure(pi, ai, for_obj, use_idx)
+                // Stock answers every pick on an object once the object has dealt with it.
+                if known { let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: for_obj }, .Int32 { v: use_idx }]) }
                 return
             }
             if srv.structures.toggle_door(for_obj, team, steam_id).is_some() {

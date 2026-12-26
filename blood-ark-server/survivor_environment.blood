@@ -39,11 +39,12 @@ pub struct SurvivorEnvironment {
     pub worn_buffs: Vec<(u16, str)>,
     /// What the skins on each saved survivor's worn items give.
     pub skin_buffs: Map<u64, Vec<SkinBuff>>,
+    pub shelter: ShelterState,
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter fall state before cooked defaults are read
 pub fn SurvivorEnvironment.empty() -> SurvivorEnvironment {
-    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>() }
+    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>(), shelter: ShelterState.empty() }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent SubmergedOxygenDecreaseSpeed
@@ -67,6 +68,7 @@ fn ArkServer.load_survivor_environment(mut srv: ArkServer, roots: ArkMapRoots) n
     srv.environment.fall_damage_multiplier = multiplier ?? 0.0f32
     srv.environment.submerged_depth = depth ?? 0.0f32
     srv.load_stamina_rules()
+    srv.load_shelter(roots)
     srv.load_breathing_gear(roots)
 }
 
@@ -106,6 +108,19 @@ fn ArkServer.breathe_from_gear(mut srv: ArkServer, pi: u64, ai: u64, dt: f32) ->
         }
     }
     0.0f32
+}
+
+/// Clears any tracked fall for actor `ai` (called on teleport so a vertical jump between
+/// disconnected map regions never counts as free-fall distance).
+/// @derived ShooterGameServer.pdb ACharacter::TeleportTo, UCharacterMovementComponent::SetMovementMode
+fn ArkServer.clear_fall(mut srv: ArkServer, ai: u64) {
+    for i in 0..srv.environment.falls.len() {
+        let (who, _) = srv.environment.falls[i]
+        if who == ai {
+            let _ = srv.environment.falls.remove(i) catch { std.NotFound { .. } => (0u64, 0.0f32) }
+            return
+        }
+    }
 }
 
 /// One on-foot move: remembers the top of a fall and charges the landing. The speed is the free

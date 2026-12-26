@@ -49,14 +49,6 @@ pub struct ExplorerNoteUnlockOutcome {
     pub xp_multiplier: f32
 }
 
-/// One emote unlocked by a subscribed DLC/app bitmask in `COREMEDIA_PrimalGameData_BP::CoreAppIDItems`.
-/// @derived ShooterGameServer.pdb UPrimalPlayerData::GiveInitialItems (0x00874000) CoreAppIDItems AppID bitmask
-@derive(Eq, Show)
-pub struct AppEmoteUnlock {
-    pub app_id: i32
-    pub emote: str
-}
-
 pub struct ExplorerNoteState {
     pub chests: Vec<ExplorerChest>
     /// Per `ExplorerNoteEntries` index: unlockable from anywhere, and gives no XP or buff.
@@ -65,7 +57,6 @@ pub struct ExplorerNoteState {
     pub xp_gain: f32
     pub buff: NoteBuff
     pub special: NoteBuff
-    pub app_emotes: Vec<AppEmoteUnlock>
     pub player_progress: Map<u64, PlayerExplorerProgress>
     pub cooked_buff_uassets_loaded: u64
     pub total_unlocks: u64
@@ -80,7 +71,6 @@ pub fn ExplorerNoteState.new() -> ExplorerNoteState {
         xp_gain: 0.0f32,
         buff: NoteBuff { seconds: 0.0f32, multiplier: 1.0f32 },
         special: NoteBuff { seconds: 0.0f32, multiplier: 1.0f32 },
-        app_emotes: Vec.new<AppEmoteUnlock>(),
         player_progress: Map.new<u64, PlayerExplorerProgress>(),
         cooked_buff_uassets_loaded: 0u64,
         total_unlocks: 0u64,
@@ -154,11 +144,9 @@ pub fn ExplorerNoteState.load_cooked(mut st: ExplorerNoteState, roots: ArkMapRoo
     st.chests = Vec.new<ExplorerChest>()
     st.anywhere = Vec.new<bool>()
     st.no_reward = Vec.new<bool>()
-    st.app_emotes = Vec.new<AppEmoteUnlock>()
     st.cooked_buff_uassets_loaded = 0u64
     let links = Vec.new<ChainLink>()
     push_class_chain(roots, "/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP", mut links)
-    load_app_emote_unlocks(roots, links, mut st.app_emotes)
     if chain_value(links, "ExplorerNoteEntries", 0i32) is .Some((c, v)) {
         if v is .Array { items } {
             for i in 0..items.len() {
@@ -347,123 +335,15 @@ pub fn ArkServer.unlock_explorer_note_for_peer(mut srv: ArkServer, pi: u64, note
     })
 }
 
-/// Reads `CoreAppIDItems` emote unlocks and `UnlockableEmotes` from `COREMEDIA_PrimalGameData_BP`.
-/// @derived ShooterGameServer.pdb UPrimalPlayerData::GiveInitialItems (0x00874000), cooked COREMEDIA_PrimalGameData_BP CoreAppIDItems / UnlockableEmotes
-priv fn load_app_emote_unlocks(roots: ArkMapRoots, links: Vec<ChainLink>, mut out: Vec<AppEmoteUnlock>) needs { std.sys.Fs } {
-    let known = Vec.new<str>()
-    if chain_value(links, "UnlockableEmotes", 0i32) is .Some((uc, uv)) && uv is .Array { items: uitems } {
-        for i in 0..uitems.len() {
-            let .Struct { props } = uitems[i] else { continue }
-            for k in 0..props.props.len() {
-                if links[uc].pkg.name_is(props.props[k].name, "EmoteName") {
-                    if props.props[k].value is .Name { v } {
-                        let name = links[uc].pkg.name(v)
-                        if !name.is_empty() && name != "None" { known.push(move name) }
-                    }
-                }
-            }
-        }
-    }
-    let .Some((cc, cv)) = chain_value(links, "CoreAppIDItems", 0i32) else { return }
-    let .Array { items } = cv else { return }
-    for i in 0..items.len() {
-        let .Struct { props } = items[i] else { continue }
-        let app_id = 0i32
-        let classes = Vec.new<str>()
-        for k in 0..props.props.len() {
-            let pname = links[cc].pkg.name(props.props[k].name)
-            if pname == "AppID" {
-                app_id = cooked_i32(props.props[k].value.clone()) ?? 0i32
-            } else if pname == "ItemClasses" {
-                if props.props[k].value is .Array { items: cls_items } {
-                    for ci in 0..cls_items.len() {
-                        if cls_items[ci] is .Object { index } {
-                            let path = import_package_path(links[cc].pkg, index)
-                            if !path.is_empty() { classes.push(move path) }
-                        }
-                    }
-                }
-            }
-        }
-        if app_id == 0i32 { continue }
-        for ci in 0..classes.len() {
-            let cls_pkg = classes[ci].clone()
-            if !cls_pkg.contains("UnlockEmote_") { continue }
-            let emote = ""
-            if read_cooked_class_value(roots, cls_pkg.clone(), "UnlockEmoteName") is .Some(.Name { v }) {
-                if read_cooked_package(roots, cls_pkg.clone()) is .Some(raw) {
-                    if parse_cooked_package(raw.view_of()) is .Some(ipkg) {
-                        emote = ipkg.name(v)
-                    }
-                }
-            }
-            if emote.is_empty() {
-                for ki in 0..known.len() {
-                    let kname = known[ki].clone()
-                    if kname.starts_with("Emote") && kname.len() > 5u64 {
-                        let suffix = kname[5u64..kname.len()].clone()
-                        if cls_pkg.ends_with("_$suffix") {
-                            emote = move kname
-                            break
-                        }
-                    }
-                }
-            }
-            if !emote.is_empty() {
-                out.push(AppEmoteUnlock { app_id, emote: move emote })
-            }
-        }
-    }
-}
-
-/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController ServerUnlockPerMapExplorerNote 356, ServerSetSubscribedApp 337
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterPlayerController ServerUnlockPerMapExplorerNote 356
 pub fn add_explorer_note_rpc(mut c: ClassNetCache) {
-    c.add_rpc(337u32, "ServerSetSubscribedApp", 0x00220CC0u32, [
-        RpcParamDef { name: "AppID", ty: .Int32 }, RpcParamDef { name: "bPreventDefaultItems", ty: .Bool },
-    ])
     c.add_rpc(356u32, "ServerUnlockPerMapExplorerNote", 0x00220CC0u32, [
         RpcParamDef { name: "ExplorerNoteIndex", ty: .Int32 }, RpcParamDef { name: "bAvoidBuff", ty: .Bool },
     ])
 }
 
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUnlockPerMapExplorerNote (RPC 356), ServerSetSubscribedApp (RPC 337)
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerUnlockPerMapExplorerNote (RPC 356)
 fn ArkServer.handle_explorer_note_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
-    if rpc.function_name == "ServerSetSubscribedApp" {
-        if rpc.args.len() < 1u64 || pi >= srv.peers.len() { return true }
-        let .Int32 { v: app_id } = rpc.args[0] else { return true }
-        if app_id == 0i32 || srv.explorer_notes.app_emotes.is_empty() { return true }
-        let existing = Vec.new<str>()
-        if srv.layout_ps.get_by_name(srv.peers[pi].ps_channel.rep_state.values, "MyPlayerDataStruct_1") is .Some(.Array { items }) {
-            for i in 0..items.len() {
-                if items[i] is .Name { v: .Dynamic { text, .. } } { existing.push(text.clone()) }
-            }
-        }
-        let added = false
-        for i in 0..srv.explorer_notes.app_emotes.len() {
-            let ae = srv.explorer_notes.app_emotes[i]
-            if (ae.app_id & app_id) != 0i32 && !existing.contains(ae.emote.clone()) {
-                existing.push(ae.emote.clone())
-                added = true
-            }
-        }
-        if added {
-            let arr = Vec.with_capacity<RepPropValue>(existing.len())
-            for i in 0..existing.len() { arr.push(.Name { v: .Dynamic { text: existing[i].clone(), number: 0i32 } }) }
-            let vals = srv.peers[pi].ps_channel.rep_state.values.clone()
-            let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct_1", .Array { items: move arr })
-            let spawn = ActorSpawnHeader.dynamic(srv.peers[pi].ps_guid, srv.stock_guids.shooter_player_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
-            let flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
-            if (try {
-                srv.peers[pi].ps_channel.replicate_properties(
-                    spawn, Vec.new<NetworkGuid>(), srv.layout_ps, vals, flags,
-                    mut srv.peers[pi].package_map, srv.guid_cache,
-                )?
-            } catch { NetError { .. } => .None }) is .Some((b, ex)) {
-                let _ = srv.queue_peer_bunch(pi, move b, ex)
-            }
-        }
-        return true
-    }
     if rpc.function_name != "ServerUnlockPerMapExplorerNote" { return false }
     if rpc.args.len() < 2u64 { return true }
     let .Int32 { v: note_id } = rpc.args[0] else { return true }

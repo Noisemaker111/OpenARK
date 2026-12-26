@@ -183,7 +183,7 @@ pub fn ArkServer.load_world_from_save_file(
     }
     srv.world_events = move loaded_ev
     srv.load_saved_terminals(parsed)
-    srv.apply_hydrated_wild_stats()
+    srv.apply_hydrated_wild_stats(parsed)
     srv.apply_hydrated_player_stats(parsed)
     for i in 0..srv.world_events.eggs.len() {
         let class_name = srv.world_events.eggs[i].species_class.clone()

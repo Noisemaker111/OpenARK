@@ -248,12 +248,8 @@ pub fn run_slice10_e2e(
         .Placed { actor_guid, .. } => actor_guid
         .Rejected { .. } => NetworkGuid.invalid()
     }
-    let picked = srv.structures.pickup_structure(struct_guid, srv.gameplay.targeting_team[pai], srv.peers[0].handshake.steam_id)
-    if picked is .Some(pk) {
-        srv.total_structures_picked_up += 1u64
-        srv.grant_player_item_and_replicate(0u64, pai, pk, 1u32)
-    }
-    let structure_pickup_ok = picked == .Some(ITEM_STONE_FOUNDATION)
+    srv.pick_up_structure(0u64, pai, struct_guid)
+    let structure_pickup_ok = struct_guid.is_valid()
         && srv.structures.active_count() == 0u64
         && srv.inventories[pai].count_kind(ITEM_STONE_FOUNDATION) >= 1u32
 

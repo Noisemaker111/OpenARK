@@ -4,11 +4,11 @@ mod apply;
 mod judge;
 
 pub use judge::{
-    ApplyOutcome, ArrowDamageSnap, Claim, HELD_RELEASE_S, HeldHit, IN_FLIGHT_SETTLE_S, KEEP_ALIVE_MIN_S,
+    ApplyOutcome, ArrowDamageSnap, Claim, HELD_RELEASE_S, HeldHit, IN_FLIGHT_SETTLE_S, KEEP_ALIVE_MIN_S, KeptArrow,
     LAG_ALLOWANCE_CM, Landing, MAX_RANGE_CM, PAIR_WINDOW_S, PRE_CLAIM_GROUND_WINDOW_S, PRE_CLAIM_INSTANT_S,
-    SETTLE_S, SHORT_ALLOWANCE_CM, Verdict, choose_apply_path, clamp_keep_alive, held_hit, is_pairable_landing,
-    judge, parse, resolve_applied_verdict, should_release_held, should_settle_in_flight, should_settle_landing,
-    to_local, to_world, unpaired_verdict,
+    SETTLE_S, SHORT_ALLOWANCE_CM, Verdict, after_kept_impact, choose_apply_path, clamp_keep_alive, held_hit,
+    is_pairable_landing, judge, parse, resolve_applied_verdict, should_release_held, should_settle_in_flight,
+    should_settle_landing, to_local, to_world, unpaired_verdict,
 };
 
 #[cfg(target_os = "linux")]
@@ -19,7 +19,7 @@ pub(crate) use live::probe_apply_in_flight;
 #[cfg(target_os = "linux")]
 mod live {
     use super::apply::{
-        APPLYING, Layout, apply_hit, build_layout, keep_arrow_alive, prologues_match, release_held,
+        APPLYING, Layout, apply_hit, build_layout, keep_arrow_alive, limit_pickup, prologues_match, release_held,
         snapshot_arrow_damage, write_record,
     };
     use super::judge::{
@@ -243,10 +243,11 @@ mod live {
         let snap = snapshot_arrow_damage(l, this, pawn);
         let held = hold.then(|| unsafe { std::slice::from_raw_parts((hit - l.hit) as *const u8, l.from_rep.0 + 1) }.to_vec());
         if !hold {
-            if !on_character {
-                keep_arrow_alive(l, this);
-            }
+            let kept = (!on_character).then(|| keep_arrow_alive(l, this));
             rpc::call_orig(&ORIG_ON_IMPACT, this, stack, result);
+            if let Some(before) = kept {
+                limit_pickup(l, this, before);
+            }
         }
         let point = unsafe { *((hit + l.impact_point) as *const [f32; 3]) };
         let arrow = weak_of(this);

@@ -109,9 +109,9 @@ pub fn NetGuidCache.new() -> NetGuidCache {
     }
 }
 
-/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30), FName::operator== ignores case
 priv fn guid_key(outer: NetworkGuid, path_name: str) -> str {
-    "${outer.val}:$path_name"
+    "${outer.val}:${ascii_lower_str(path_name)}"
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
@@ -1683,7 +1683,7 @@ pub fn ContentBlockHeader.actor(has_rep_layout: bool, actor_guid: NetworkGuid) -
 }
 
 /// @derived ShooterGameServer.pdb UActorChannel::ReadContentBlockHeader (0x024fde30)
-priv fn ContentBlockHeader.stable_subobject(has_rep_layout: bool, sub_guid: NetworkGuid, flag: bool) -> ContentBlockHeader {
+fn ContentBlockHeader.stable_subobject(has_rep_layout: bool, sub_guid: NetworkGuid, flag: bool) -> ContentBlockHeader {
     ContentBlockHeader {
         has_rep_layout,
         is_actor: false,
@@ -1790,7 +1790,7 @@ pub fn ContentBlockHeader.read_from_client(
 }
 
 /// @derived ShooterGameServer.pdb UActorChannel::ReceivedBunch (0x024fbf30)
-priv fn finalize_actor_bunch(
+fn finalize_actor_bunch(
     ch_index: u32,
     reliable: bool,
     open: bool,

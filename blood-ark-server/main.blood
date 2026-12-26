@@ -726,8 +726,10 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
                 run_async_save_worker_loop(cmd_ch, res_ch)
             }
 
+            let clock = FrameClock.starting_at(std.sys.Clock.now() - TICK_PERIOD_NS)
             loop () {
                 let t0 = std.sys.Clock.now()
+                srv.frame_secs = clock.begin(t0)
                 let now_ms = t0 / 1_000_000u64
                 srv.poll_udp_ms(qfd, gfd, now_ms)
                 for rs in mut rcon_holders {
@@ -763,10 +765,8 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
                 if srv.shutdown_requested || (max_ticks > 0u64 && srv.tick_count >= max_ticks) {
                     break
                 }
-                if dt_ns < TICK_PERIOD_NS {
-                    let rem_ns = TICK_PERIOD_NS - dt_ns
-                    std.sys.Clock.sleep(std.time.nanos(rem_ns))
-                }
+                let rest = clock.rest(t1)
+                if rest > 0u64 { std.sys.Clock.sleep(std.time.nanos(rest)) }
                 continue()
             }
 
@@ -1148,7 +1148,7 @@ priv fn cmd_exec_bp(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
 priv fn cmd_e2e_survival(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let map_dir = ""
     let actors_n = 256u64
-    let ticks = 60u64
+    let ticks = 200u64
     let i = 1u64
     while i < args.len() {
         let a = args[i]

@@ -1761,17 +1761,9 @@ priv fn hit_is_better(cand: PhysHit, prev: Option<PhysHit>, delta: Vec3) -> bool
 // 5. Zero-Alloc SAH BVH & Heightfield Traversals (`@budget(max_heap_allocs: 0)`)
 // ============================================================================
 
-/// Zero-allocation front-to-back SAH BVH raycast.
 /// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
 @budget(max_heap_allocs: 0)
-pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
-    let still = bvh.raycast_tris(origin, delta, t_max_in)
-    bvh.placed.meet(Mover { start: origin, delta, is_ray: true, radius: 0.0f32, half_height: 0.0f32, walkable_floor_z: .None }, t_max_in, still)
-}
-
-/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
-@budget(max_heap_allocs: 0)
-priv fn TriMeshBvh.raycast_tris(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
+fn TriMeshBvh.raycast_tris(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
     if bvh.nodes.is_empty() {
         return .None
     }
@@ -1905,19 +1897,9 @@ pub fn TriMeshBvh.sweep_capsule(
     bvh.sweep_capsule_filtered(start, delta, radius, half_height, t_max_in, .None)
 }
 
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UPrimitiveComponent::MoveComponentImpl
-@budget(max_heap_allocs: 0)
-priv fn TriMeshBvh.sweep_capsule_filtered(
-    bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, half_height: f32, t_max_in: f32,
-    walkable_floor_z: Option<f32>,
-) -> Option<PhysHit> {
-    let still = bvh.sweep_tris(start, delta, radius, half_height, t_max_in, walkable_floor_z)
-    bvh.placed.meet(Mover { start, delta, is_ray: false, radius, half_height, walkable_floor_z }, t_max_in, still)
-}
-
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 @budget(max_heap_allocs: 0)
-priv fn TriMeshBvh.sweep_tris(
+fn TriMeshBvh.sweep_tris(
     bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, half_height: f32, t_max_in: f32,
     walkable_floor_z: Option<f32>,
 ) -> Option<PhysHit> {
@@ -2301,19 +2283,15 @@ pub struct CollisionWorld {
     pub has_water_plane: bool
     pub ocean_water_z: f32
     pub water_volumes: Vec<WaterVolume>
+    pub tri_sources: Vec<(u32, str)>
 }
 
-/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 pub fn CollisionWorld.empty() -> CollisionWorld {
     CollisionWorld {
-        has_terrain: false,
-        terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
-        terrain_origin: Vec3.zero(),
-        extra_tiles: Vec.new<LandscapeTile>(),
+        has_terrain: false, terrain: PxHeightField.from_heights(0u32, 0u32, 100.0f32, Vec.new<i16>()),
+        terrain_origin: Vec3.zero(), extra_tiles: Vec.new<LandscapeTile>(),
         static_bvh: TriMeshBvh.build(Vec.new<WorldTri>(), 4u64, false),
-        has_water_plane: false,
-        ocean_water_z: -14_350.0f32,
-        water_volumes: Vec.new<WaterVolume>(),
+        has_water_plane: false, ocean_water_z: -14_350.0f32, water_volumes: Vec.new<WaterVolume>(), tri_sources: Vec.new<(u32, str)>(),
     }
 }
 
@@ -2491,7 +2469,7 @@ pub fn CollisionWorld.build_island_beach_fixture() -> CollisionWorld {
         static_bvh: move bvh,
         has_water_plane: true,
         ocean_water_z: -200.0f32,
-        water_volumes: Vec.new<WaterVolume>(),
+        water_volumes: Vec.new<WaterVolume>(), tri_sources: Vec.new<(u32, str)>(),
     }
 }
 

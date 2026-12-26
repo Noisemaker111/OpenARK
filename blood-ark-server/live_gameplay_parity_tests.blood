@@ -64,7 +64,7 @@ priv fn build_test_beach_collision_world() -> CollisionWorld {
         static_bvh: move bvh,
         has_water_plane: true,
         ocean_water_z: -14460.0f32,
-        water_volumes: move wvols,
+        water_volumes: move wvols, tri_sources: Vec.new<(u32, str)>(),
     }
 }
 

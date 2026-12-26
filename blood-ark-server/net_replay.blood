@@ -193,7 +193,9 @@ const REPLAY_SESSIONS: u64 = 32u64
 /// `--replay-net sessions:<n>`: one start, then `n` sessions, each with this server's world to itself. A session has real
 /// sockets and a clock socket: each tick runs when its clock (`<ms>`) arrives there, and `[step]` goes back once everything
 /// that tick sends is on the wire. `[session] <k> game=<port> query=<port> clock=<port>` says where. The truth pack replays
-/// stock sessions this way. Ends when a session gets an empty clock and all have had theirs.
+/// stock sessions this way. `save` in place of a clock saves that session as a stopping server does, into
+/// `<save dir>/session-<k>`, where a fresh start with that `--save-dir` finds it; `[saved]` goes back once every file is
+/// whole, and nothing if one could not be written. Ends when a session gets an empty clock and all have had theirs.
 /// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), UNetDriver::TickFlush: the server tick on a given clock
 priv fn ArkServer.step_sessions(srv: ArkServer, count: u64) -> bool needs { std.tasks.Tasks, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     if count == 0u64 || count > REPLAY_SESSIONS {
@@ -209,6 +211,20 @@ priv fn ArkServer.step_sessions(srv: ArkServer, count: u64) -> bool needs { std.
     })
     for k in 0..count { if !ended[k] { return false } }
     true
+}
+
+/// Saves a session's world, survivors and tribes where a normal start looks for them. False when any of it failed.
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveWorld
+priv fn ArkServer.save_session(mut srv: ArkServer, k: u64) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    srv.save_file_path = std.path.join(srv.save_dir, "${srv.a2s_state.map_name}.ark")
+    let failed = try {
+        std.sys.Fs.make_dir_all(srv.save_dir)?
+        let done = srv.save_world_sync()?
+        write_line("[$k] SAVE ok: ${srv.save_file_path} profiles=${done.profiles_saved} tribes=${done.tribes_saved}")
+        ""
+    } catch { std.sys.IoError { .. } => "[$k] FAIL save: ${srv.save_dir} could not be written" }
+    if !failed.is_empty() { write_line(failed) }
+    failed.is_empty()
 }
 
 /// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), UNetDriver::TickFlush: the server tick on a given clock
@@ -228,7 +244,12 @@ priv fn ArkServer.step_session(mut srv: ArkServer, k: u64) needs { std.sys.Net, 
         input.clear()
         let from = std.sys.Net.recv_from(clock_fd, mut input, 64u64)?
         if input.len() == 0u64 { return }
-        let now_ms = replay_number(input.to_str() catch { std.Malformed { .. } => "" })
+        let said = input.to_str() catch { std.Malformed { .. } => "" }
+        if said == "save" {
+            if srv.save_session(k) { let _ = std.sys.Net.send_to(clock_fd, from.addr, "[saved]")? }
+            continue
+        }
+        let now_ms = replay_number(said)
         srv.poll_udp_ms(query_fd, game_fd, now_ms)
         let _ = srv.tick_blueprints(FIXED_DT_30HZ)
         let _ = srv.step_simulation_tick(FIXED_DT_30HZ)

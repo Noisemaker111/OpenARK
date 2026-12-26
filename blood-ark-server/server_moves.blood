@@ -16,6 +16,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
     let auth_pos = Vec3.zero()
     let auth_vel = Vec3.zero()
     let blocked = false
+    let teleport_landed = false
 
     if ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
         let di = srv.gameplay.mounted_dino_idx[ai].to_u64()
@@ -36,17 +37,26 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         auth_pos = Vec3.new(mr.dino_pos.x, mr.dino_pos.y, mr.dino_pos.z + half)
         auth_vel = mr.vel
         blocked = mr.blocked
-    } else if srv.awaiting_resync(pi, mv.client_loc.sub(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])).len()) {
+    } else if {
+        let off_by = mv.client_loc.sub(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])).len()
+        if srv.peers[pi].view.teleport_resync && off_by <= 1200.0f32 {
+            srv.peers[pi].view.teleport_resync = false
+            srv.peers[pi].view.resync_moves = 0u32
+            teleport_landed = true
+        }
+        srv.awaiting_resync(pi, off_by)
+    } {
         auth_pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
         blocked = true
     } else {
         let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
         let req = mv.client_loc
-        // Clamp step length to reasonable single-frame displacement (max 300 cm/frame)
+        // Clamp step length to reasonable single-frame displacement (max 300 cm/frame; allow falling/landing drops after arena teleport)
         let delta = req.sub(from)
         let dist = delta.len()
-        let target = if dist > 300.0f32 {
-            from.add(delta.scale(300.0f32 / dist))
+        let max_step = if teleport_landed || (mv.client_movement_mode == MODE_FALLING && delta.z < 0.0f32) { 1200.0f32 } else { 300.0f32 }
+        let target = if dist > max_step {
+            from.add(delta.scale(max_step / dist))
         } else {
             req
         }
@@ -101,32 +111,36 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         } else {
             (mv.compressed_move_flags & 0x02u8) != 0u8 && !is_sprinting
         }
-        if srv.actors.mode[ai] == MODE_WALKING && mv.client_movement_mode != MODE_FALLING {
+        if !teleport_landed && srv.actors.mode[ai] == MODE_WALKING && mv.client_movement_mode != MODE_FALLING {
             moved = srv.limit_walk(ai, from, moved, mv.timestamp, is_sprinting, is_crouching)
         }
         // Placed structures work in feet space: step up onto foundations, stop at walls.
         let feet_from = Vec3.new(from.x, from.y, from.z - 88.0f32)
         let feet = Vec3.new(moved.x, moved.y, moved.z - 88.0f32)
         if !srv.structures.floors.is_empty() {
+            let (slid, wall_hit) = srv.structures.sweep_walls(from, moved, stance_half_height)
+            if wall_hit { moved = slid; adjusted = true }
             if srv.structures.floor_under(moved, stance_half_height) is .Some(rest) && rest > moved.z {
                 feet = Vec3.new(feet.x, feet.y, feet.z + rest - moved.z)
                 moved = Vec3.new(moved.x, moved.y, rest)
             }
-        } else if srv.structures.surface_z_at(feet.x, feet.y, feet.z + SURVIVOR_MAX_STEP_HEIGHT) is .Some(sz) {
-            if sz > feet.z && sz <= feet.z + SURVIVOR_MAX_STEP_HEIGHT {
-                let lift = sz - feet.z
-                feet = Vec3.new(feet.x, feet.y, sz)
-                moved = Vec3.new(moved.x, moved.y, sz + 88.0f32)
-                if lift > 8.0f32 { adjusted = true }
+        } else {
+            if srv.structures.surface_z_at(feet.x, feet.y, feet.z + SURVIVOR_MAX_STEP_HEIGHT) is .Some(sz) {
+                if sz > feet.z && sz <= feet.z + SURVIVOR_MAX_STEP_HEIGHT {
+                    let lift = sz - feet.z
+                    feet = Vec3.new(feet.x, feet.y, sz)
+                    moved = Vec3.new(moved.x, moved.y, sz + 88.0f32)
+                    if lift > 8.0f32 { adjusted = true }
+                }
             }
-        }
-        if srv.structures.blocks_capsule(feet, 34.0f32, 62.0f32) && !srv.structures.blocks_capsule(feet_from, 34.0f32, 62.0f32) {
-            let revert_z = match srv.structures.surface_z_at(feet_from.x, feet_from.y, feet_from.z + 90.0f32) {
-                .Some(sz) => if sz > feet_from.z { sz + 88.0f32 } else { from.z }
-                .None => from.z
+            if srv.structures.blocks_capsule(feet, 34.0f32, 62.0f32) && !srv.structures.blocks_capsule(feet_from, 34.0f32, 62.0f32) {
+                let revert_z = match srv.structures.surface_z_at(feet_from.x, feet_from.y, feet_from.z + 90.0f32) {
+                    .Some(sz) => if sz > feet_from.z { sz + 88.0f32 } else { from.z }
+                    .None => from.z
+                }
+                moved = Vec3.new(from.x, from.y, revert_z)
+                adjusted = true
             }
-            moved = Vec3.new(from.x, from.y, revert_z)
-            adjusted = true
         }
         if swimming_wz is .Some(wz) {
             srv.actors.water_z[ai] = wz
@@ -140,6 +154,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         let (rp, blk) = (moved, adjusted)
         auth_pos = rp
         blocked = blk
+        if auth_pos.sub(from).len_sq() > 250_000.0f32 { srv.clear_fall(ai) }
         srv.track_fall(ai, auth_pos.z, srv.actors.mode[ai])
         auth_vel = auth_pos.sub(from).scale(30.0f32)
         let yaw = mv.yaw()

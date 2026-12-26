@@ -57,7 +57,7 @@ priv fn takes_one_handle(kind: str, inner: str) -> bool {
     kind != "StructProperty" || inner == "Vector" || inner == "Rotator" || inner.starts_with("Vector_NetQuantize")
 }
 
-priv struct ScriptProperty {
+struct ScriptProperty {
     name: str
     kind: str
     /// The element class of an array, the struct of a struct.
@@ -66,7 +66,7 @@ priv struct ScriptProperty {
 
 /// The replicated properties one Blueprint class declares, in the order it links them.
 /// @derived UE4.5 UProperty::Serialize (ArrayDim, PropertyFlags, RepNotifyFunc) in cooked class packages; UClass::SetUpRuntimeReplicationData
-priv fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<ScriptProperty> {
+fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<ScriptProperty> {
     let out = Vec.new<ScriptProperty>()
     let class: Option<u64> = for i in 0..pkg.exports.len() {
         if pkg.class_of(pkg.exports[i]) == "BlueprintGeneratedClass" { break .Some(i) }
@@ -86,6 +86,33 @@ priv fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) ->
         out.push(ScriptProperty { name: pkg.name(e.object_name), kind, inner })
     }
     out
+}
+
+/// How many properties and functions the Blueprint classes from `package` up to its native class send
+/// over the network. A function that overrides one of its parent's is the parent's field.
+/// @derived ShooterGameServer.pdb UClass::Link (0x01ef8b30) NetFields; UE4.5 UStruct::Serialize, UFunction::Serialize FunctionFlags
+fn script_net_fields(roots: ArkMapRoots, package: str) -> u32 needs { std.sys.Fs } {
+    let count = 0u64
+    let cur = package.clone()
+    for _ in 0..12 {
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        count += declared_net_properties(pkg, raw.view_of()).len()
+        for i in 0..pkg.exports.len() {
+            let e = pkg.exports[i]
+            if pkg.class_of(e) != "Function" { continue }
+            // Next field, super function, first child, bytecode size in memory and on disk, bytecode, flags.
+            let at = e.serial_offset.to_u64()
+            let end = at + e.serial_size.to_u64()
+            if end > raw.len() || at + 36u64 > end { continue }
+            let flags = at + 32u64 + std.bytes.load_u32_le(raw, at + 28u64).to_u64()
+            if flags + 4u64 > end || std.bytes.load_i32_le(raw, at + 16u64) != 0i32 { continue }
+            if (std.bytes.load_u32_le(raw, flags) & FUNC_NET) != 0u32 { count += 1u64 }
+        }
+        cur = parent_blueprint_package(pkg)
+        if cur.is_empty() { break }
+    }
+    count.to_u32()
 }
 
 /// The class of an array's element export, or the name of an imported struct.

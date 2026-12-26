@@ -404,9 +404,9 @@ fn ArkServer.process_ue_datagram(
                                     srv.not_1to1("rpc-unported:ShooterWeapon::${rpc.function_name}", "received and ignored")
                                 }
                                 if rpc.function_name == "ServerStartFire" || rpc.function_name == "ServerStartAltFire" {
-                                    if srv.peers[pi].player_actor_idx is .Some(ai) { srv.pull_melee(pi, ai, rpc.function_name == "ServerStartAltFire") }
+                                    if srv.peers[pi].player_actor_idx is .Some(ai) { srv.press_swing(pi, ai, rpc.function_name == "ServerStartAltFire") }
                                 } else if rpc.function_name == "ServerStopFire" || rpc.function_name == "ServerStopAltFire" {
-                                    srv.release_melee(pi)
+                                    srv.release_swing(pi, rpc.function_name == "ServerStopAltFire")
                                 }
                             }
                         }
@@ -418,6 +418,8 @@ fn ArkServer.process_ue_datagram(
             }
         } else if bunch.ch_type == CH_TYPE_ACTOR && srv.dino_slot_of_channel(pi, bunch.ch_index) != NO_ACTOR {
             srv.receive_dino_bunch(pi, bunch)
+        } else if bunch.ch_type == CH_TYPE_ACTOR && srv.receive_buff_bunch(pi, bunch) {
+            continue
         } else {
             srv.log_net("[net-ue] pi=$pi unhandled bunch ch=${bunch.ch_index} type=${bunch.ch_type} bits=${bunch.num_bits}")
             if bunch.ch_type == CH_TYPE_ACTOR {
@@ -492,6 +494,7 @@ fn ArkServer.handle_set_viewing_inventory(mut srv: ArkServer, pi: u64, rpc: Deco
 /// @derived ShooterGameServer.pdb AShooterGameMode::HandleStartingNewPlayer_Implementation
 fn ArkServer.settle_arrival(mut srv: ArkServer, pi: u64, p_idx: u64, new_here: bool, steam_id: u64) needs { std.sys.Fs } {
     srv.drop_other_sessions(pi, steam_id)
+    srv.go_to_rest(p_idx)
     // A new arrival with a character on the ARK picks it, or a new one, on screen.
     if new_here && srv.has_uploaded_survivor(steam_id) { srv.await_new_survivor(p_idx) }
     let _ = srv.load_peer_profile_from_disk(steam_id, p_idx)

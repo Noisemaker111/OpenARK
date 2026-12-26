@@ -364,7 +364,7 @@ test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop 
         assert srv.structures.structures[roof].z > middle.z && srv.is_indoors_at(middle) && srv.open_to_sky(middle)
         assert srv.greenhouse_count(middle, 20u32) == 5u32
         srv.structures.structures[roof].kind = STRUCT_WOOD_CEILING
-        assert srv.is_indoors_at(middle) && !srv.open_to_sky(middle)
+        assert srv.is_indoors_at(middle) && !srv.open_to_sky(middle) && shelter_gain(mut srv, ai, middle) == (112.5f32, 56.25f32)
 
         // The Island's cooked weather: a shared heat or cold wait and a rain wait, then rain that
         // cools the air for its 303 s and waits again.

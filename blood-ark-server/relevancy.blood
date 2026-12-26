@@ -99,6 +99,8 @@ pub struct PeerView {
     pub ridden: Option<u64>
     /// Moves left in which a client that just got off a mount is corrected to where it stands.
     pub resync_moves: u32
+    /// True after a server-side teleport until the first post-teleport move arrives near the destination.
+    pub teleport_resync: bool
     pub move_clock: MoveClock
 }
 
@@ -125,6 +127,7 @@ pub fn PeerView.new() -> PeerView {
         death_told: false,
         ridden: .None,
         resync_moves: 0u32,
+        teleport_resync: false,
         move_clock: MoveClock { body: .None, stamp: 0.0f32 },
     }
 }
@@ -225,7 +228,11 @@ fn ArkServer.dino_relevant(srv: ArkServer, viewer: u64, ai: u64) -> bool {
     if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE { return false }
     let from = Vec3.new(srv.actors.px[viewer], srv.actors.py[viewer], srv.actors.pz[viewer])
     let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    if !past_any_bounds(from, at, srv.widest_stasis, VIEW_HALF_SIZE_CM) && in_view_box(from, at, stasis_extent(srv.gameplay.ai[ai].stasis_radius, srv.actors.yaw[ai]), srv.gameplay.ai[ai].net_range) { return true }
+    if !srv.gameplay.ai[ai].spatialized {
+        if srv.in_net_range(viewer, at.x, at.y, at.z, srv.gameplay.ai[ai].net_cull_sq) { return true }
+    } else if !past_any_bounds(from, at, srv.widest_stasis, VIEW_HALF_SIZE_CM) && in_view_box(from, at, stasis_extent(srv.gameplay.ai[ai].stasis_radius, srv.actors.yaw[ai]), srv.gameplay.ai[ai].net_range) {
+        return true
+    }
     // The pawn a survivor is riding is always relevant to them.
     srv.gameplay.mounted_dino_idx[viewer] == ai.to_i64().to_i32()
 }
@@ -338,12 +345,49 @@ priv fn landscape_tile_name_at(w: CollisionWorld, x: f32, y: f32) -> str {
     ""
 }
 
-/// Sets `ReplicatedBasedMovement.MovementBase` (handle 23)
-/// for a grounded dino standing on a cooked `ULandscapeHeightfieldCollisionComponent` tile.
-/// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00)
+/// The component `face` belongs to, a tree or rock or any other mesh of the map, or `""`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024dd3a0), FHitResult::Component
+fn static_base_path_for_face(w: CollisionWorld, face: u32) -> str {
+    if face & PLACED_SOLID != 0u32 { return source_of(w.static_bvh.placed.sources, face - PLACED_SOLID) }
+    source_of(w.tri_sources, face)
+}
+
+/// The name in `sources` whose range `n` falls in. Each names the numbers from the last one's end up to its own.
+/// @derived ShooterGameServer.pdb FHitResult::Component
+priv fn source_of(sources: Vec<(u32, str)>, n: u32) -> str {
+    let lo = 0u64
+    let hi = sources.len()
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2u64
+        let (end, _) = sources[mid]
+        if n < end { hi = mid } else { lo = mid + 1u64 }
+    }
+    if lo == sources.len() { return "" }
+    let (_, path) = sources[lo]
+    path.clone()
+}
+
+/// Sets `ReplicatedBasedMovement.MovementBase` (handle 23) for a grounded dino standing on
+/// a cooked static mesh (`Cave_1`, `D4_Far_WIP`, etc.) or `ULandscapeHeightfieldCollisionComponent` tile.
+/// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00), UCharacterMovementComponent::FindFloor (0x024dd3a0)
 pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
     if ai >= srv.actors.len() || srv.actors.mode[ai] != MODE_WALKING { return }
-    let tile_name = landscape_tile_name_at(srv.collision, srv.actors.px[ai], srv.actors.py[ai])
+    let x = srv.actors.px[ai]
+    let y = srv.actors.py[ai]
+    let pz = srv.actors.pz[ai]
+    let land = srv.collision.landscape_z_at(x, y, pz + 60.0f32)
+    if srv.collision.static_bvh.raycast(Vec3 { x, y, z: pz + 60.0f32 }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) is .Some(hit) && hit.normal.z >= 0.45f32 {
+        let on_mesh = match land { .Some(lz) => hit.impact_point.z > lz - 5.0f32, .None => true }
+        if on_mesh {
+            let path = static_base_path_for_face(srv.collision, hit.face_index)
+            if !path.is_empty() {
+                let base_guid = srv.guid_cache.register_static_path(path, Guid.zero())
+                let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base_guid })
+                return
+            }
+        }
+    }
+    let tile_name = landscape_tile_name_at(srv.collision, x, y)
     if tile_name.is_empty() { return }
     let base_guid = srv.guid_cache.register_static_path(
         "/Game/Maps/TheIslandSubMaps/LandscapeSublevel.LandscapeSublevel:PersistentLevel.Landscape_0.$tile_name",
@@ -359,10 +403,56 @@ pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: Ne
     let d_ctrl_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "DinoAI_${srv.actors.actor_id[ai]}")
     let _ = srv.layout_dino.set_by_name(mut d_vals, "Controller", .Object { v: d_ctrl_guid })
     let _ = srv.layout_dino.set_by_name(mut d_vals, "Instigator", .Object { v: d_guid })
-    let pitch = if ai < srv.metadata.len() { srv.metadata[ai].saved_pitch } else { 0.0f32 }
-    let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })
-    if std.f32.abs(pitch) > 0.01f32 {
-        let pos_p = if pitch < 0.0f32 { pitch + 360.0f32 } else { pitch }
+    let saved_pitch = if ai < srv.metadata.len() { srv.metadata[ai].saved_pitch } else { 0.0f32 }
+    let mode = srv.actors.mode[ai]
+    let vx = srv.actors.vx[ai]
+    let vy = srv.actors.vy[ai]
+    let vz = srv.actors.vz[ai]
+    let horiz = std.f32.sqrt(vx * vx + vy * vy)
+    let view_pitch = saved_pitch
+    let desired_pitch = saved_pitch
+    if mode == MODE_FLYING || mode == MODE_SWIMMING {
+        if horiz > 1.0f32 || std.f32.abs(vz) > 1.0f32 {
+            let p = std.f32.atan2(vz, horiz) * 180.0f32 / 3.14159265f32
+            view_pitch = if p > 25.0f32 { 25.0f32 } else if p < -25.0f32 { -25.0f32 } else { p }
+            desired_pitch = view_pitch
+        }
+    } else if mode == MODE_WALKING && horiz > 1.0f32 && ai < srv.gameplay.len() && srv.gameplay.ai_state[ai] == AI_STATE_WANDER {
+        let gdx = srv.gameplay.goal_x[ai] - srv.actors.px[ai]
+        let gdy = srv.gameplay.goal_y[ai] - srv.actors.py[ai]
+        let gdz = srv.gameplay.goal_z[ai] - srv.actors.pz[ai]
+        let gdxy = std.f32.sqrt(gdx * gdx + gdy * gdy)
+        if gdxy > 1.0f32 {
+            let p = std.f32.atan2(gdz, gdxy) * 180.0f32 / 3.14159265f32
+            view_pitch = if p > 15.0f32 { 15.0f32 } else if p < -15.0f32 { -15.0f32 } else { p }
+        }
+    }
+    if ai < srv.gameplay.len() && srv.gameplay.target_actor_idx[ai] >= 0i32 {
+        let ti = srv.gameplay.target_actor_idx[ai].to_u64()
+        if ti < srv.actors.len() && srv.actors.mode[ti] != MODE_NONE {
+            let tg = if srv.actors.kind[ti] == KIND_PLAYER {
+                srv.peer_char_guid_for_actor(ti)
+            } else {
+                srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[ti]}")
+            }
+            if tg.is_valid() {
+                let _ = srv.layout_dino.set_by_name(mut d_vals, "Target", .Object { v: tg })
+            }
+            if mode == MODE_WALKING && std.f32.abs(view_pitch) <= 0.01f32 {
+                let tdx = srv.actors.px[ti] - srv.actors.px[ai]
+                let tdy = srv.actors.py[ti] - srv.actors.py[ai]
+                let tdz = srv.actors.pz[ti] - srv.actors.pz[ai]
+                let dxy = std.f32.sqrt(tdx * tdx + tdy * tdy)
+                if dxy > 1.0f32 {
+                    let p = std.f32.atan2(tdz, dxy) * 180.0f32 / 3.14159265f32
+                    view_pitch = if p > 25.0f32 { 25.0f32 } else if p < -25.0f32 { -25.0f32 } else { p }
+                }
+            }
+        }
+    }
+    let _ = srv.layout_dino.set_by_name(mut d_vals, "LastMovementDesiredRotation", .Rotator { v: Rotator { pitch: desired_pitch, yaw: srv.actors.yaw[ai], roll: 0.0f32 } })
+    if std.f32.abs(view_pitch) > 0.01f32 {
+        let pos_p = if view_pitch < 0.0f32 { view_pitch + 360.0f32 } else { view_pitch }
         let rvp = ((pos_p * 255.0f32 / 360.0f32).to_i32() & 255i32).to_u8()
         let _ = srv.layout_dino.set_by_name(mut d_vals, "RemoteViewPitch", .Byte { v: rvp })
     }
@@ -374,6 +464,22 @@ pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: Ne
     if ai < srv.metadata.len() && !srv.metadata[ai].uploaded_from_server_name.is_empty() {
         let _ = srv.layout_dino.set_by_name(mut d_vals, "UploadedFromServerName", .Str { v: srv.metadata[ai].uploaded_from_server_name.clone() })
     }
+}
+
+/// What a boss has to say while it is still setting itself up: its channel opens before its ID is
+/// rolled, and an ID goes out only with the opening, so clients there never learn it.
+/// Both recorded boss fights show it; what makes stock open the channel that early is not known.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) rolls DinoID1 after APrimalCharacter::BeginPlay (0x004b8690)
+priv fn ArkServer.arriving_boss_props(srv: ArkServer, ai: u64, d_guid: NetworkGuid) -> Vec<RepPropValue> {
+    let vals = srv.layout_dino.default_values()
+    let _ = srv.layout_dino.set_by_name(mut vals, "bReplicateMovement", .Bool { v: true })
+    let _ = srv.layout_dino.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = srv.layout_dino.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    let _ = srv.layout_dino.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[ai] })
+    let _ = srv.layout_dino.set_by_name(mut vals, "Instigator", .Object { v: d_guid })
+    let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovementMode", .Byte { v: srv.actors.mode[ai] })
+    let _ = srv.layout_dino.set_by_name(mut vals, "bIsFemale", .Bool { v: srv.gameplay.is_female[ai] != 0u8 })
+    vals
 }
 
 /// Spawns one dino on a channel; false when its class is not cooked.
@@ -395,6 +501,8 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         let _ = srv.layout_dino.set_by_name(mut d_vals, "bIsFlying", .Bool { v: true })
     }
     srv.set_dino_movement_base(ai, mut d_vals)
+    let arriving = srv.bosses.arriving.contains(ai)
+    if arriving { d_vals = srv.arriving_boss_props(ai, d_guid) }
     let d_spawn = ActorSpawnHeader.dynamic(
         d_guid,
         srv.stock_guids.dino_archetype(species),
@@ -419,11 +527,14 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
         })
         holds = true
     }
-    if srv.dino_status_sub(ai, d_guid, RepState.new(build_status_component_layout())) is .Some(status) { d_subs.push(status) }
+    if srv.dino_status_sub(ai, d_guid, RepState.new(build_status_component_layout())) is .Some(status) {
+        if arriving { status.live_values = status.layout.default_values() }
+        d_subs.push(status)
+    }
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     let native = d_vals.len()
     let layout = srv.layout_dino.clone()
-    if srv.with_script_values(ai, d_vals) is .Some((full, vals, known)) {
+    if !arriving && srv.with_script_values(ai, d_vals) is .Some((full, vals, known)) {
         layout = move full
         d_vals = move vals
         d_ch.rep_state = move known

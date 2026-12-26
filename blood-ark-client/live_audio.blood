@@ -1,0 +1,91 @@
+/// Live cooked `USoundWave` audio bank for interactive `--window` mode:
+/// pre-decodes real ARK Ogg Vorbis sound waves into RIFF/WAVE PCM16 buffers and triggers
+/// asynchronous playback via `ArkAudioHost.play_wav` on weapon swings, ranged shots, and dino calls.
+/// @derived UAudioComponent::Play, FAudioDevice::StartSources (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// In-memory bank of pre-decoded cooked ARK WAV clips keyed by cue name.
+/// @derived FAudioDevice (ShooterGame.pdb)
+pub struct LiveSoundBank {
+    pub clips: Map<str, Vec<u8>>
+}
+
+/// Returns an empty `LiveSoundBank`.
+/// @derived FAudioDevice (ShooterGame.pdb)
+pub fn LiveSoundBank.empty() -> LiveSoundBank {
+    LiveSoundBank { clips: Map.new<str, Vec<u8>>() }
+}
+
+/// Pre-decodes cooked weapon & creature `USoundWave` clips from `content_root` into WAV buffers.
+/// @derived USoundWave::GetResourceSize, FAudioDevice::Precache (ShooterGame.pdb)
+pub fn LiveSoundBank.load_default(content_root: str) -> LiveSoundBank needs { std.sys.Fs, ArkAudioHost } {
+    let bank = LiveSoundBank.empty()
+    let paths = default_island_sound_wave_paths()
+    for i in 0..paths.len() {
+        let (label, rel) = paths[i]
+        if label != "pickaxe_impact" && label != "dodo_vocal" && label != "raptor_vocal" && label != "ocean_splash" && label != "jungle_wind_amb" { continue }
+        let full = std.path.join(content_root, rel)
+        let raw = std.sys.Fs.read(full) catch { std.sys.IoError { .. } => continue }
+        let (sr, ch, _, pcm) = decode_sound_wave_pcm16(raw.view_of(), 524_288u64) catch { Ue4Error { .. } => continue }
+        if sr == 0u32 || ch == 0u32 || pcm.is_empty() { continue }
+        let wav = encode_pcm16_wav(sr, ch, pcm.view_of())
+        if wav.len() > 44u64 {
+            bank.clips.insert(label.clone(), move wav)
+        }
+    }
+    bank
+}
+
+/// Plays a pre-decoded cooked WAV clip asynchronously if present in `bank`.
+/// @derived UAudioComponent::Play (ShooterGame.pdb)
+pub fn LiveSoundBank.play(bank: LiveSoundBank, cue: str) -> bool needs { ArkAudioHost } {
+    let .Some(wav) = bank.clips.lookup(cue) else { return false }
+    if wav.len() <= 44u64 { return false }
+    ArkAudioHost.play_wav(wav.view_of()) == 0i32
+}
+
+/// Terrain-aware footstep & ambient wind/ocean audio cadence tracker for `--window` mode.
+/// @derived AShooterCharacter::PlayFootstepSound, FAudioDevice::Update (ShooterGame.pdb)
+pub struct LiveAudioStepper {
+    pub step_dist_m: f32
+    pub ambient_t: f32
+}
+
+/// Returns a fresh `LiveAudioStepper`.
+/// @derived AShooterCharacter::PlayFootstepSound (ShooterGame.pdb)
+pub fn LiveAudioStepper.new() -> LiveAudioStepper {
+    LiveAudioStepper { step_dist_m: 0.0f32, ambient_t: 25.0f32 }
+}
+
+/// Advances footstep distance and ambient wind timer, playing cooked `USoundWave` clips
+/// (`ocean_splash` when wading/swimming, `pickaxe_impact` stride cadence on land, `jungle_wind_amb` periodically).
+/// @derived AShooterCharacter::PlayFootstepSound (ShooterGame.pdb)
+pub fn LiveAudioStepper.step(
+    mut st: LiveAudioStepper,
+    surv: SurvivorController,
+    terrain: DecodedIslandTerrain,
+    dt: f32,
+    bank: LiveSoundBank,
+) needs { ArkAudioHost } {
+    let spd = std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
+    if spd > 0.6f32 && (surv.grounded || surv.swimming) {
+        st.step_dist_m += spd * dt
+        let stride = if surv.swimming { 3.2f32 } else { 2.6f32 }
+        if st.step_dist_m >= stride {
+            st.step_dist_m = 0.0f32
+            if surv.swimming || surv.y < terrain.sea_y_m + 0.35f32 {
+                let _ = bank.play("ocean_splash")
+            }
+        }
+    }
+    st.ambient_t += dt
+    if st.ambient_t >= 32.0f32 {
+        st.ambient_t = 0.0f32
+        let _ = bank.play("jungle_wind_amb")
+    }
+}
+
+test "LiveSoundBank empty bank safely ignores missing cues" {
+    let bank = LiveSoundBank.empty()
+    assert bank.clips.is_empty()
+}

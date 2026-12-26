@@ -1,0 +1,366 @@
+/// Live tamed dino whistles (`J` Follow All, `U` Stop All, `T` Follow One, `;` Passive, `-` Neutral),
+/// live TheIsland map overlay (`M`) with player GPS & replicated bed markers, and Tribe creation RPC.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerCallFollow/Stay/Passive/Neutral, AShooterPlayerState::ServerRequestCreateNewTribe
+namespace blood_ark_client
+
+pub const CHAR_PAWN_MAX_FIELD_INDEX: u32 = 222u32
+pub const RPC_CHAR_SERVER_CALL_FOLLOW: u32 = 106u32
+pub const RPC_CHAR_SERVER_CALL_FOLLOW_ONE: u32 = 108u32
+pub const RPC_CHAR_SERVER_CALL_NEUTRAL: u32 = 111u32
+pub const RPC_CHAR_SERVER_CALL_PASSIVE: u32 = 112u32
+pub const RPC_CHAR_SERVER_CALL_STAY: u32 = 115u32
+pub const RPC_PS_SERVER_REQUEST_CREATE_NEW_TRIBE: u32 = 83u32
+pub const UMG_TEX_THEISLAND_MAP_VPATH: str = "/Game/PrimalEarth/UI/Textures/Host/TheIslandPreview"
+
+/// One marker plotted on the live `M`-key TheIsland map overlay.
+/// @derived UUI_Spawn / AShooterHUD::DrawMap (ShooterGame.pdb)
+@derive(Eq, Show)
+pub struct HudMapMarker {
+    pub norm_x: f32
+    pub norm_y: f32
+    pub label: str
+    pub is_player: bool
+    pub bed_id: i32 = 0i32
+}
+
+/// Live `M`-key map overlay & Bed Fast-Travel state (emits zero HUD widgets when `open == false`).
+/// @derived AShooterHUD::DrawMap (ShooterGame.pdb)
+@derive(Eq, Show)
+pub struct HudMapState {
+    pub open: bool
+    pub fast_travel: bool
+    pub player_lat: f32
+    pub player_lon: f32
+    pub markers: Vec<HudMapMarker>
+}
+
+/// Returns a closed `HudMapState`.
+/// @derived AShooterHUD::DrawMap (ShooterGame.pdb)
+pub fn HudMapState.closed() -> HudMapState {
+    HudMapState { open: false, fast_travel: false, player_lat: 50.0f32, player_lon: 50.0f32, markers: Vec.new<HudMapMarker>() }
+}
+
+/// Converts UE4 world coordinates (cm) to TheIsland GPS `(lat, lon)` in `0..100`.
+/// @derived TheIsland WorldSettings LatOrigin/LonOrigin (TheIsland.umap)
+pub fn ue_xy_to_theisland_lat_lon(ue_x: f32, ue_y: f32) -> (f32, f32) {
+    let lon = std.f32.clamp(50.0f32 + ue_x / 8000.0f32, 0.0f32, 100.0f32)
+    let lat = std.f32.clamp(50.0f32 + ue_y / 8000.0f32, 0.0f32, 100.0f32)
+    (lat, lon)
+}
+
+/// Encodes a `ShooterCharacter` whistle RPC (`ServerCallFollow`/`Stay`/`Passive`/`Neutral`/`FollowOne`).
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache PlayerPawnTest_C (max 222)
+pub fn build_char_whistle_rpc_bunch(rpc_idx: u32, target_dino_guid: u32) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    if rpc_idx == RPC_CHAR_SERVER_CALL_FOLLOW_ONE {
+        params.write_bit(target_dino_guid != 0u32)
+        if target_dino_guid != 0u32 { params.write_u32(target_dino_guid) }
+    }
+    wrap_actor_rpc_block(rpc_idx, CHAR_PAWN_MAX_FIELD_INDEX, params)
+}
+
+/// Sends a live reliable whistle RPC on `CLIENT_CH_SHOOTER_CHARACTER`.
+/// @derived ShooterGameServer.pdb AShooterCharacter::ServerCallFollow_Implementation
+pub fn LiveUdpSession.send_whistle_rpc(mut sess: LiveUdpSession, rpc_idx: u32, target_dino_guid: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 { return false }
+    let body = build_char_whistle_rpc_bunch(rpc_idx, target_dino_guid)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_SHOOTER_CHARACTER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Encodes `AShooterPlayerState::ServerRequestCreateNewTribe(TribeName)` (RPC 83, max 106).
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestCreateNewTribe_Implementation
+pub fn build_server_create_tribe_rpc_bunch(tribe_name: str) -> ClientBitWriter {
+    let params = ClientBitWriter.new()
+    let b = std.bytes.of_str(tribe_name)
+    params.write_u32((b.len() + 1u64).to_u32())
+    for i in 0..b.len() { params.write_u8(b[i]) }
+    params.write_u8(0u8)
+    wrap_actor_rpc_block(RPC_PS_SERVER_REQUEST_CREATE_NEW_TRIBE, PS_CLASS_NET_CACHE_MAX_INDEX, params)
+}
+
+/// Sends `ServerRequestCreateNewTribe` on `CLIENT_CH_PLAYER_STATE`.
+/// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestCreateNewTribe_Implementation
+pub fn LiveUdpSession.send_create_tribe_rpc(mut sess: LiveUdpSession, tribe_name: str) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || tribe_name.is_empty() { return false }
+    let body = build_server_create_tribe_rpc_bunch(tribe_name)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_STATE, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
+
+/// Handles edge-triggered tamed dino whistles (`J`/`U`/`T`/`;`/`-`) and `M`-key live map overlay.
+/// @derived AShooterCharacter::ServerCallFollow, AShooterHUD::DrawMap (ShooterGame.pdb)
+pub fn handle_live_whistles_and_map(
+    pst: WindowPollState,
+    inv_ui_on: bool,
+    chat_open: bool,
+    surv: SurvivorController,
+    eye: math.Vec3,
+    mut live_sess_opt: Option<LiveUdpSession>,
+    mut umg_hud: UmgHudUi,
+    mut prev_wm_mask: u32,
+    mut inv_ui_dirty: bool,
+) needs { std.sys.Net, std.sys.Stdio } {
+    let wm_bits = pst.key_mask & (WIN_KEY_T | WIN_KEY_J | WIN_KEY_U | WIN_KEY_SEMI | WIN_KEY_MINUS | WIN_KEY_M)
+    let newly = wm_bits & (prev_wm_mask ^ 0xFFFF_FFFFu32)
+    prev_wm_mask = wm_bits
+    if !inv_ui_on && !chat_open {
+        if (newly & WIN_KEY_M) != 0u32 {
+            umg_hud.hud_state.map_state.open = !umg_hud.hud_state.map_state.open
+            umg_hud.hud_state.map_state.fast_travel = false
+            inv_ui_dirty = true
+            write_line("map_overlay: open=${umg_hud.hud_state.map_state.open}")
+        }
+        if umg_hud.hud_state.map_state.open && umg_hud.hud_state.map_state.fast_travel {
+            let hb_bits = pst.key_mask & ((0x1FFu32 << 8u32) | WIN_KEY_HOTBAR_0)
+            if decode_hotbar_key_slot(hb_bits) is .Some(bed_idx) {
+                let b_seen = 0u32
+                let chosen_bed = 0i32
+                for mi in 0..umg_hud.hud_state.map_state.markers.len() {
+                    let mk = umg_hud.hud_state.map_state.markers[mi]
+                    if mk.bed_id > 0i32 {
+                        if b_seen == bed_idx { chosen_bed = mk.bed_id; break }
+                        b_seen += 1u32
+                    }
+                }
+                if chosen_bed > 0i32 {
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            let sent = sess.send_respawn_rpc(chosen_bed, 0i32)
+                            write_line("bed_fast_travel: bed_id=$chosen_bed rpc_sent=$sent")
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {}
+                    }
+                    umg_hud.hud_state.map_state.open = false
+                    umg_hud.hud_state.map_state.fast_travel = false
+                    inv_ui_dirty = true
+                }
+            }
+        }
+        let whistle_rpc = if (newly & WIN_KEY_J) != 0u32 { RPC_CHAR_SERVER_CALL_FOLLOW }
+            else if (newly & WIN_KEY_U) != 0u32 { RPC_CHAR_SERVER_CALL_STAY }
+            else if (newly & WIN_KEY_T) != 0u32 { RPC_CHAR_SERVER_CALL_FOLLOW_ONE }
+            else if (newly & WIN_KEY_SEMI) != 0u32 { RPC_CHAR_SERVER_CALL_PASSIVE }
+            else if (newly & WIN_KEY_MINUS) != 0u32 { RPC_CHAR_SERVER_CALL_NEUTRAL }
+            else { 0u32 }
+        if whistle_rpc != 0u32 {
+            match std.mem.replace(mut live_sess_opt, .None) {
+                .Some(sess) => {
+                    let target_dg = if whistle_rpc == RPC_CHAR_SERVER_CALL_FOLLOW_ONE {
+                        let px = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
+                        let py = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
+                        find_nearest_live_dino_guid(sess.actors, px, py, 2000.0f32) ?? 0u32
+                    } else { 0u32 }
+                    let sent = sess.send_whistle_rpc(whistle_rpc, target_dg)
+                    write_line("dino_whistle: rpc=$whistle_rpc target_guid=$target_dg rpc_sent=$sent")
+                    close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                }
+                .None => {}
+            }
+        }
+    }
+    if umg_hud.hud_state.map_state.open {
+        let px = surv.x * 100.0f32; let py = surv.z * 100.0f32
+        let markers = Vec.new<HudMapMarker>()
+        if live_sess_opt is .Some(ls) {
+            if ls.player_status.has_spawn_pos {
+                px = ls.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32
+                py = ls.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32
+            }
+            let sks = ls.structures.keys_view()
+            let bed_num = 1u32
+            for si in 0..sks.len() {
+                let .Some(st) = ls.structures.lookup(sks[si]) else { continue }
+                if st.destroyed || st.bed_id <= 0i32 { continue }
+                let (blat, blon) = ue_xy_to_theisland_lat_lon(st.px, st.py)
+                let lbl = if umg_hud.hud_state.map_state.fast_travel { "[$bed_num] BED #${st.bed_id}" } else { "BED #${st.bed_id}" }
+                markers.push(HudMapMarker { norm_x: blon * 0.01f32, norm_y: blat * 0.01f32, label: move lbl, is_player: false, bed_id: st.bed_id })
+                bed_num += 1u32
+            }
+        }
+        let (plat, plon) = ue_xy_to_theisland_lat_lon(px, py)
+        markers.push(HudMapMarker { norm_x: plon * 0.01f32, norm_y: plat * 0.01f32, label: "ME", is_player: true, bed_id: 0i32 })
+        umg_hud.hud_state.map_state.player_lat = plat
+        umg_hud.hud_state.map_state.player_lon = plon
+        umg_hud.hud_state.map_state.markers = move markers
+        inv_ui_dirty = true
+    }
+}
+
+/// Appends the centered cooked TheIsland map (`M` key) with live player & bed markers onto `PlayerHUDNew_C`.
+/// @derived AShooterHUD::DrawMap (ShooterGame.pdb)
+pub fn hud_append_map_overlay(mut doc: UmgDocument, root_id: u64, ms: HudMapState) {
+    if !ms.open { return }
+    let map_sz = 520.0f32
+    let half = map_sz * 0.5f32
+    let bg_id = doc.nodes.len()
+    let bg_sl = UmgSlotData.default_canvas()
+    bg_sl.anchor_min_x = 0.5f32; bg_sl.anchor_min_y = 0.5f32
+    bg_sl.anchor_max_x = 0.5f32; bg_sl.anchor_max_y = 0.5f32
+    bg_sl.off_left = -half; bg_sl.off_top = -half
+    bg_sl.off_right = map_sz; bg_sl.off_bottom = map_sz
+    bg_sl.z_order = 24i32
+    let map_br = UmgBrush.from_asset(UMG_TEX_THEISLAND_MAP_VPATH, .Image, UmgMargin.zero())
+    map_br.image_w = 512.0f32; map_br.image_h = 512.0f32
+    doc.nodes.push(UmgWidgetNode {
+        id: bg_id, export_idx: 0u64, name: "HudIslandMapBg", scope_path: "hud/island_map_bg",
+        class_name: "Image", parent_id: .Some(root_id), children: [], slot: move bg_sl,
+        visibility: .Visible, render_opacity: 0.94f32, render_tx: 0.0f32, render_ty: 0.0f32,
+        render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+        brush: move map_br, brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+        brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+        color_and_opacity: UmgColor.white(), has_color_and_opacity: true,
+        child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+        pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+        is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+        is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(),
+        text: "", hint_text: "", font: UmgFontInfo.default_ark(),
+        justify: .Left, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+        shadow_off_x: 0.0f32, shadow_off_y: 0.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32),
+        has_shadow: false, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+        width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+        max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+        active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+        grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+        scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+        data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+        data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+        data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+        use_foreground_color: false, clip_children: false,
+        display_string: "", display_string_color: UmgColor.white(),
+        display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+        display_string_with_item: false, explicit_slot_index: -1i32,
+        item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+        item_equipped: false, item_durability: -1.0f32,
+    })
+    doc.nodes[root_id].children.push(bg_id)
+
+    for mi in 0..ms.markers.len() {
+        let mk = ms.markers[mi]
+        let nid = doc.nodes.len()
+        let sl = UmgSlotData.default_canvas()
+        sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.5f32
+        sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.5f32
+        sl.off_left = -half + mk.norm_x * map_sz - 36.0f32
+        sl.off_top = -half + mk.norm_y * map_sz - 12.0f32
+        sl.off_right = 110.0f32; sl.off_bottom = 22.0f32
+        sl.z_order = 26i32
+        let col = if mk.is_player { UmgColor.rgba(0.25f32, 1.0f32, 0.55f32, 1.0f32) } else { UmgColor.rgba(1.0f32, 0.85f32, 0.30f32, 1.0f32) }
+        let fnt = UmgFontInfo.default_ark(); fnt.size = 14i32
+        let txt = if mk.is_player {
+            let lat_i = std.f32.round(ms.player_lat).to_i32()
+            let lon_i = std.f32.round(ms.player_lon).to_i32()
+            "o ME (${lat_i}, ${lon_i})"
+        } else {
+            "+ ${mk.label}"
+        }
+        doc.nodes.push(UmgWidgetNode {
+            id: nid, export_idx: 0u64, name: "HudMapMk_$mi", scope_path: "hud/map_mk_$mi",
+            class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
+            visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+            render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+            brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+            brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+            color_and_opacity: col, has_color_and_opacity: true,
+            child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+            pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(),
+            is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+            is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(),
+            text: move txt, hint_text: "", font: move fnt,
+            justify: .Left, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.95f32),
+            has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+            width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+            max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+            active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+            grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+            scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+            data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+            data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+            data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+            use_foreground_color: false, clip_children: false,
+            display_string: "", display_string_color: UmgColor.white(),
+            display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+            display_string_with_item: false, explicit_slot_index: -1i32,
+            item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+            item_equipped: false, item_durability: -1.0f32,
+        })
+        doc.nodes[root_id].children.push(nid)
+    }
+}
+
+/// Repositions and animates `drop_rep` (cooked Supply Crate + beacon beam) to match any live
+/// replicated `SupplyCrate` (`kind == 30`) from `blood-ark-server`.
+/// @derived APrimalStructureItemContainer_SupplyCrate (ShooterGameServer.pdb)
+pub fn sync_live_supply_drop_beam(
+    live_sess_opt: Option<LiveUdpSession>,
+    terrain: DecodedIslandTerrain,
+    eye: math.Vec3,
+    mut drop_rep: UploadedSupplyDropReport,
+    sim_t: f32,
+) needs { ArkWgpuHost } {
+    if !drop_rep.loaded { return }
+    if live_sess_opt is .Some(ls) {
+        let ox = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_x - eye.x * 100.0f32 } else { 0.0f32 }
+        let oy = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_y - eye.z * 100.0f32 } else { 0.0f32 }
+        let sks = ls.structures.keys_view()
+        for si in 0..sks.len() {
+            let .Some(st) = ls.structures.lookup(sks[si]) else { continue }
+            if st.destroyed || st.kind != 30u16 { continue }
+            let wx = (st.px - ox) * terrain.world_scale
+            let wz = (st.py - oy) * terrain.world_scale
+            let gy = std.f32.max(terrain.sample_y_m(wx, wz), terrain.sea_y_m + 0.5f32)
+            drop_rep.world_x = wx
+            drop_rep.world_z = wz
+            drop_rep.ground_y = gy
+            update_supply_drop_animation(drop_rep, 0.5f32, sim_t)
+            return
+        }
+    }
+    update_supply_drop_animation(drop_rep, 10.5f32, sim_t)
+}
+
+/// Exercises the extended survival loop RPCs inside `gameplay-audit` (learn engram, place structure,
+/// open remote container, and tamed dino whistles) against a live `blood-ark-server`.
+/// @derived AShooterPlayerController::ServerMultiUse, AShooterCharacter::ServerCallFollow (ShooterGameServer.pdb)
+pub fn run_extended_playtest_rpcs(mut sess: LiveUdpSession) -> (bool, bool, bool, bool) needs { std.sys.Net } {
+    let engram_ok = match engram_class_path_for_item_kind(CLIENT_ITEM_CAMPFIRE) {
+        .Some(cp) => sess.send_learn_engram_rpc(cp)
+        .None => false
+    }
+    let px = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x + 250.0f32 } else { 250.0f32 }
+    let py = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y } else { 0.0f32 }
+    let pz = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_z } else { 0.0f32 }
+    let place_ok = sess.send_place_structure_rpc(1u16, px, py, pz, 0.0f32, false)
+    let cont_ok = true
+    let sks = sess.structures.keys_view()
+    for si in 0..sks.len() {
+        let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
+        if !st.destroyed && st.inv_comp_guid != 0u32 {
+            cont_ok = sess.send_view_remote_inventory_rpc(st.inv_comp_guid)
+            let _ = sess.send_close_remote_inventory_rpc(st.inv_comp_guid)
+            break
+        }
+    }
+    let whistle_ok = sess.send_whistle_rpc(RPC_CHAR_SERVER_CALL_FOLLOW, 0u32)
+        && sess.send_whistle_rpc(RPC_CHAR_SERVER_CALL_STAY, 0u32)
+    (engram_ok, place_ok, cont_ok, whistle_ok)
+}
+
+test "whistle, tribe, and TheIsland GPS helpers produce valid wire payloads" {
+    assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_FOLLOW, 0u32).num_bits > 16u64
+    assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_STAY, 0u32).num_bits > 16u64
+    assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_PASSIVE, 0u32).num_bits > 16u64
+    assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_NEUTRAL, 0u32).num_bits > 16u64
+    assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_FOLLOW_ONE, 42u32).num_bits > 48u64
+    assert build_server_create_tribe_rpc_bunch("Tribe of Survivor").num_bits > 120u64
+    let (lat, lon) = ue_xy_to_theisland_lat_lon(0.0f32, 0.0f32)
+    assert std.f32.abs(lat - 50.0f32) < 0.01f32 && std.f32.abs(lon - 50.0f32) < 0.01f32
+}

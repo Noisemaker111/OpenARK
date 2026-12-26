@@ -192,3 +192,67 @@ test "gfi gives the item itself, never a map's reskin of it" {
         assert execute_rcon_command(mut srv, "gfi Smithy 1") == "Unknown GFI blueprint: Smithy"
     }
 }
+
+test "a restart keeps what a survivor's status was, not what the real server last saved beside it" {
+    provide { std.sys.Host } {
+        let ran = try { status_survives_restart()?; true } catch { std.sys.IoError { .. } => false }
+        assert ran
+    }
+}
+
+priv fn status_survives_restart() needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("blood_ark_status_")?
+    defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+    save_and_reload_status("${tmp.path()}/TheIsland.ark")?
+}
+
+priv fn save_and_reload_status(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let srv = ArkServer.new("Saved", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+    srv.actors.push(WorldActor {
+        actor_id: 1u32, px: 500.0f32, py: 600.0f32, pz: 100.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+        ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 90.0f32, stamina: 50.0f32, max_stamina: pst.max_stamina,
+        health: 60.0f32, max_health: 130.0f32, max_walk_speed: MAX_WALK_SPEED, floor_z: 100.0f32, water_z: -200.0f32,
+        ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+    })
+    srv.gameplay.push(make_actor_gameplay_row(pst, 500.0f32, 600.0f32, 100.0f32, 1i32, true, 1u32))
+    srv.inventories.push(ActorInventory.new(0u64, NetworkGuid.invalid(), pst.max_weight))
+    srv.metadata.push(ActorMetadata.player("Keeper", 76561198000000043u64, "Tribe of Keeper"))
+
+    // The save as the real server leaves it: the pawn, and its status in a component of its own.
+    let save = create_empty_ark_save("TheIsland")
+    let idx = SavePatchIndex.from_save(save)
+    let _ = sync_live_world_into_save_indexed(mut save, mut idx, srv.actors, mut srv.gameplay, srv.inventories, srv.metadata, 0.0f32)
+    let pawn = srv.gameplay.save_object_index[0].to_u64()
+    let status = save.objects.len()
+    let component = save.objects[pawn].clone()
+    component.properties.clear()
+    save.objects.push(move component)
+    ws_set_u8_at(mut save, mut idx, status, "NumberOfLevelUpPointsApplied", 7i32, 1u8)
+    ws_set_i32(mut save, mut idx, status, "ExtraCharacterLevel", 0i32, 1i32)
+    for k in 0i32..12i32 {
+        ws_set_f32(mut save, mut idx, status, "CurrentStatusValues", k, 5.0f32)
+        ws_set_f32(mut save, mut idx, status, "MaxStatusValues", k, 5.0f32)
+    }
+    ws_upsert_prop(mut save, mut idx, pawn, "MyCharacterStatusComponent", "ObjectProperty", 0i32, .None, ws_bytes_u64(status << 32u64))
+    srv.attach_world_save(path, .Some(move save), 0u64)
+
+    srv.gameplay.food[0] = 41.0f32
+    srv.gameplay.water[0] = 42.0f32
+    srv.gameplay.weight[0] = 43.0f32
+    srv.gameplay.max_weight[0] = 440.0f32
+    srv.gameplay.extra_level[0] = 7u16
+    srv.gameplay.speed_mult[0] = 1.5f32
+    srv.gameplay.crafting_skill_mult[0] = 1.25f32
+    assert srv.checkpoint_world_atomic()?.is_some()
+
+    let back = ArkServer.new("Restarted", "TheIsland", 17798u16, WorldActor.SoA.with_capacity(0u64))
+    back.on_fixture = true
+    assert try { back.load_world_from_save_file(path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+    assert back.actors.health[0] == 60.0f32 && back.actors.max_health[0] == 130.0f32 && back.actors.stamina[0] == 50.0f32
+    assert back.gameplay.food[0] == 41.0f32 && back.gameplay.water[0] == 42.0f32
+    assert back.gameplay.weight[0] == 43.0f32 && back.gameplay.max_weight[0] == 440.0f32
+    assert back.gameplay.extra_level[0] == 7u16
+    assert back.gameplay.speed_mult[0] == 1.5f32 && back.gameplay.crafting_skill_mult[0] == 1.25f32
+}

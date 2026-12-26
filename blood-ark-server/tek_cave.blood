@@ -79,7 +79,7 @@ pub fn ArkServer.read_cave_tribute(mut srv: ArkServer, mut world: BossWorld, roo
     if trophies.is_empty() { return }
     world.tributes.push(BossTribute {
         kind: ITEM_NONE, craft_level: chain_int(chain, "CraftingMinLevelRequirement", 0i32), teleport_level: 0i32, boss_species: 0u16,
-        arena: 0u64, radius: 0.0f32, max_players: 0u64, max_dinos: 0u64, countdown_secs: 0.0f32,
+        arena: 0u64, radius: 0.0f32, max_players: 0u64, max_dinos: 0u64, countdown_secs: 0.0f32, portal: "", portal_secs: 0.0f32,
         reward_engrams: Vec.new<u16>(), reward_items: Vec.new<u16>(), cave: difficulty, trophies: move trophies,
     })
     let entry = srv.guid_cache.register_static_path(class_path, Guid.zero())

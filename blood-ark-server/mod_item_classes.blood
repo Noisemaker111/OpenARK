@@ -4,7 +4,7 @@ namespace blood_ark_server
 
 /// Every stock item class an active mod's game data swaps for one of its own.
 /// @derived ShooterGame/Content Mods/761535755/PrimalGameData_BP_UltraStacks Remap_Items FromClass, ToClass
-priv fn remapped_items(roots: ArkMapRoots, game_data: str) -> Vec<(str, str)> needs { std.sys.Fs } {
+fn remapped_items(roots: ArkMapRoots, game_data: str) -> Vec<(str, str)> needs { std.sys.Fs } {
     let out = Vec.new<(str, str)>()
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, game_data, mut chain)
@@ -71,7 +71,8 @@ pub fn ArkServer.use_remapped_items(mut srv: ArkServer, roots: ArkMapRoots) need
                 source_mod_id: srv.workshop_mods.mods[m].mod_id,
                 override_asset: class_name_of(to),
             })
-            srv.item_guids.note_quantity(kind, roots, to.clone())
+            srv.item_guids.note_holding(kind, roots, to.clone())
+            srv.note_class_data(roots, kind, to.clone())
             srv.item_guids.cooked_dated.insert(kind, read_cooked_item_dated(roots, to.clone()))
             srv.item_guids.cooked_stats.insert(kind, read_cooked_class_bool(roots, to, "bUseItemStats") ?? false)
             if kind.to_u64() < srv.spoil_book.rules.len() {

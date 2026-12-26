@@ -14,6 +14,8 @@ pub struct SurvivalItemGuidRegistry {
     /// Cooked `ItemQuantity` other than one: what a saved stack that names no quantity holds, since a
     /// save leaves out whatever equals the class default.
     pub cooked_quantity: Map<u16, u32>
+    /// Classes whose items stay with their holder: `bAllowRemovalFromInventory` cooked false.
+    pub stays: Set<u16>
     /// The durability of catalog items no generated table lists, such as what a waterskin holds.
     pub cooked_full: Map<u16, StatRule>
     /// What a listed recipe's class starts a new one at, by the class's number, where it says so.
@@ -23,8 +25,12 @@ pub struct SurvivalItemGuidRegistry {
     pub loaded: Vec<LoadedItem>
     /// What saved items say that `InventoryItem` has no place for.
     pub extras: Map<ItemNetId, ItemExtras>
+    /// The custom data each class starts its items with, where it has any.
+    pub class_data: Map<u16, Vec<CustomRecord>>
     /// `GetMaxItemQuantity` of every class the save holds.
     pub most_in_stack: Map<u16, u32>
+    /// Modded `BaseItemWeight` of every class the save holds.
+    pub weight_each: Map<u16, f32>
 }
 
 /// Every catalog item class as a static object ref, the way the stock package map writes one.
@@ -41,7 +47,7 @@ pub fn SurvivalItemGuidRegistry.register_all(mut cache: NetGuidCache) -> Surviva
             if !by_class.contains(class) { by_class.insert(class, k) }
         }
     }
-    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>(), cooked_dated: Map.new<u16, bool>(), cooked_quantity: Map.new<u16, u32>(), cooked_full: Map.new<u16, StatRule>(), listed_durability: Map.new<u32, f32>(), by_class: move by_class, loaded: Vec.new<LoadedItem>(), extras: Map.new<ItemNetId, ItemExtras>(), most_in_stack: Map.new<u16, u32>() }
+    SurvivalItemGuidRegistry { guids_by_kind: move m, cooked_stats: Map.new<u16, bool>(), cooked_dated: Map.new<u16, bool>(), cooked_quantity: Map.new<u16, u32>(), stays: Set.new<u16>(), cooked_full: Map.new<u16, StatRule>(), listed_durability: Map.new<u32, f32>(), by_class: move by_class, loaded: Vec.new<LoadedItem>(), extras: Map.new<ItemNetId, ItemExtras>(), class_data: Map.new<u16, Vec<CustomRecord>>(), most_in_stack: Map.new<u16, u32>(), weight_each: Map.new<u16, f32>() }
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
@@ -56,6 +62,7 @@ pub fn SurvivalItemGuidRegistry.load_cooked_stats(mut reg: SurvivalItemGuidRegis
     reg.cooked_stats = Map.new<u16, bool>()
     reg.cooked_dated = Map.new<u16, bool>()
     reg.cooked_quantity = Map.new<u16, u32>()
+    reg.stays = Set.new<u16>()
     reg.cooked_full = Map.new<u16, StatRule>()
     let unread = 0u64
     for k in 1u16..=MAX_ITEM_KIND {
@@ -67,16 +74,18 @@ pub fn SurvivalItemGuidRegistry.load_cooked_stats(mut reg: SurvivalItemGuidRegis
             continue
         }
         reg.cooked_dated.insert(k, read_cooked_item_dated(roots, package.clone()))
-        reg.note_quantity(k, roots, package.clone())
+        reg.note_holding(k, roots, package.clone())
         if item_max_durability(k) == 0.0f32 { reg.cooked_full.insert(k, read_durability_rule(roots, package.clone())) }
         reg.cooked_stats.insert(k, read_cooked_class_bool(roots, package, "bUseItemStats") ?? false)
     }
     unread
 }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem ItemQuantity 1, cooked class defaults ItemQuantity
-pub fn SurvivalItemGuidRegistry.note_quantity(mut reg: SurvivalItemGuidRegistry, kind: u16, roots: ArkMapRoots, package: str) needs { std.sys.Fs } {
-    let made = read_cooked_class_i32(roots, package, "ItemQuantity") ?? 1i32
+/// How many a new item of the class is, and whether it can be taken out of an inventory.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem ItemQuantity 1, bAllowRemovalFromInventory true, cooked class defaults
+pub fn SurvivalItemGuidRegistry.note_holding(mut reg: SurvivalItemGuidRegistry, kind: u16, roots: ArkMapRoots, package: str) needs { std.sys.Fs } {
+    let made = read_cooked_class_i32(roots, package.clone(), "ItemQuantity") ?? 1i32
+    if read_cooked_class_bool(roots, package, "bAllowRemovalFromInventory") == .Some(false) { let _ = reg.stays.insert(kind) }
     if made > 1i32 { reg.cooked_quantity.insert(kind, made.to_u32()) }
 }
 

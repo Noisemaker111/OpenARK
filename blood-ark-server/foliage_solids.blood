@@ -33,6 +33,8 @@ pub struct NamedMesh {
 pub struct PlacedSolids {
     pub meshes: Vec<BvhBranch>
     pub solids: Vec<PlacedSolid>
+    /// Each component's name, with the number its last solid ends before.
+    pub sources: Vec<(u32, str)>
     /// The solids in the order the boxes list them.
     order: Vec<u32>
     pub nodes: Vec<BvhNode>
@@ -41,7 +43,7 @@ pub struct PlacedSolids {
 /// A world without trees and rocks.
 /// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstanceBodies
 pub fn PlacedSolids.none() -> PlacedSolids {
-    PlacedSolids { meshes: Vec.new<BvhBranch>(), solids: Vec.new<PlacedSolid>(), order: Vec.new<u32>(), nodes: Vec.new<BvhNode>() }
+    PlacedSolids { meshes: Vec.new<BvhBranch>(), solids: Vec.new<PlacedSolid>(), sources: Vec.new<(u32, str)>(), order: Vec.new<u32>(), nodes: Vec.new<BvhNode>() }
 }
 
 /// Whether a mesh can stand at `xf`.
@@ -73,9 +75,44 @@ fn place_instances(
     solids.len() - before
 }
 
+/// The number of a mesh among those this file places, added the first time.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::StaticMesh
+fn number_mesh(mut meshes: Vec<NamedMesh>, name: str, tris: Vec<WorldTri>) -> u32 {
+    for i in 0..meshes.len() { if meshes[i].name == name { return i.to_u32() } }
+    meshes.push(NamedMesh { name: name.clone(), tris: tris.clone() })
+    meshes.len().to_u32() - 1u32
+}
+
+/// Every solid of the map's files. A mesh several files place is built once.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::StaticMesh, InstanceBodies
+fn PlacedSolids.of_files(umaps: Vec<LoadedUmap>) -> PlacedSolids {
+    let meshes = Vec.new<BvhBranch>()
+    let mesh_numbers = Map.new<str, u32>()
+    let solids = Vec.new<PlacedSolid>()
+    let sources = Vec.new<(u32, str)>()
+    for ui in 0..umaps.len() {
+        let first = solids.len()
+        for i in 0..umaps[ui].solids.len() { solids.push(umaps[ui].solids[i]) }
+        for i in 0..umaps[ui].solid_sources.len() {
+            let (end, path) = umaps[ui].solid_sources[i]
+            sources.push((first.to_u32() + end, path.clone()))
+        }
+        for i in 0..umaps[ui].solid_meshes.len() {
+            let name = umaps[ui].solid_meshes[i].name.clone()
+            if mesh_numbers.contains(name) { continue }
+            mesh_numbers.insert(name, meshes.len().to_u32())
+            meshes.push(build_branch(umaps[ui].solid_meshes[i].tris.clone(), 4u64))
+        }
+        for i in first..solids.len() {
+            solids[i].mesh = mesh_numbers.lookup(umaps[ui].solid_meshes[solids[i].mesh.to_u64()].name) ?? 0u32
+        }
+    }
+    PlacedSolids.build(move meshes, move solids, move sources)
+}
+
 /// Sorts the solids into boxes.
 /// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
-pub fn PlacedSolids.build(move meshes: Vec<BvhBranch>, move solids: Vec<PlacedSolid>) -> PlacedSolids {
+pub fn PlacedSolids.build(move meshes: Vec<BvhBranch>, move solids: Vec<PlacedSolid>, move sources: Vec<(u32, str)>) -> PlacedSolids {
     let boxes = Vec.with_capacity<WorldTri>(solids.len())
     for i in 0..solids.len() {
         let mesh = solids[i].mesh.to_u64()
@@ -90,11 +127,11 @@ pub fn PlacedSolids.build(move meshes: Vec<BvhBranch>, move solids: Vec<PlacedSo
         // The box as a triangle from corner to corner, which is all the builder looks at.
         boxes.push(WorldTri { v0: whole.min, v1: whole.max, v2: whole.min, face_normal: Vec3.unit_z(), face_index: i.to_u32(), material_index: 0u16 })
     }
-    if boxes.is_empty() { return PlacedSolids { meshes: move meshes, solids: move solids, order: Vec.new<u32>(), nodes: Vec.new<BvhNode>() } }
+    if boxes.is_empty() { return PlacedSolids { meshes: move meshes, solids: move solids, sources: move sources, order: Vec.new<u32>(), nodes: Vec.new<BvhNode>() } }
     let sorted = build_branch(move boxes, 2u64)
     let order = Vec.with_capacity<u32>(sorted.tris.len())
     for i in 0..sorted.tris.len() { order.push(sorted.tris[i].face_index) }
-    PlacedSolids { meshes: move meshes, solids: move solids, order: move order, nodes: move sorted.nodes }
+    PlacedSolids { meshes: move meshes, solids: move solids, sources: move sources, order: move order, nodes: move sorted.nodes }
 }
 
 /// What moves through the world: a ray, or an upright capsule.
@@ -206,6 +243,24 @@ priv fn PlacedSolids.meet_one(p: PlacedSolids, number: u32, m: Mover, t_max_in: 
 
 /// @derived ShooterGameServer.pdb FTransform::InverseTransformPosition
 priv fn Vec3.times(a: Vec3, b: Vec3) -> Vec3 { Vec3.new(a.x * b.x, a.y * b.y, a.z * b.z) }
+
+/// Zero-allocation front-to-back SAH BVH raycast.
+/// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
+@budget(max_heap_allocs: 0)
+pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
+    let still = bvh.raycast_tris(origin, delta, t_max_in)
+    bvh.placed.meet(Mover { start: origin, delta, is_ray: true, radius: 0.0f32, half_height: 0.0f32, walkable_floor_z: .None }, t_max_in, still)
+}
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UPrimitiveComponent::MoveComponentImpl
+@budget(max_heap_allocs: 0)
+fn TriMeshBvh.sweep_capsule_filtered(
+    bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, half_height: f32, t_max_in: f32,
+    walkable_floor_z: Option<f32>,
+) -> Option<PhysHit> {
+    let still = bvh.sweep_tris(start, delta, radius, half_height, t_max_in, walkable_floor_z)
+    bvh.placed.meet(Mover { start, delta, is_ray: false, radius, half_height, walkable_floor_z }, t_max_in, still)
+}
 
 /// The tree or rock that was hit, by its number.
 /// @derived ShooterGameServer.pdb FHitResult::Item
