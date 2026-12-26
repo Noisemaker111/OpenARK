@@ -249,6 +249,7 @@ priv fn wire_pc(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: std.
     add_death_rpcs(mut nc)
     send_slice9_pc_rpc(cfd, mut w.conn, w.server, mut ch, nc, w.pc, name, args, mut w.pm, w.cache)?
     wire_frames(cfd, mut w, mut srv, qfd, gfd, 3u64)
+    while srv.harvest.swinging.lookup(0u64) is .Some(s) && s.next_at > srv.world_time_secs() { wire_frame(cfd, mut w, mut srv, qfd, gfd, FIXED_DT_30HZ) } // the blow lands partway through
 }
 
 priv fn wire_whistle(cfd: std.os.Fd, mut w: WireClient, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, name: str) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
@@ -365,7 +366,6 @@ priv fn join_and_play(qfd: std.os.Fd, gfd: std.os.Fd, cfd: std.os.Fd, cfd2: std.
     let (hatchet, _, _) = srv.inventories[ai].add_item(ITEM_STONE_HATCHET, 1u32, -1i32)
     wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerEquipPawnItem", encode_server_equip_pawn_item_args(hatchet))?
     wire_pc(cfd, mut w, mut srv, qfd, gfd, "ServerStartWeaponFire", encode_server_weapon_fire_args(none))?
-    wire_frames(cfd, mut w, mut srv, qfd, gfd, 10u64)
     let hurt = w.health[0]
     assert hurt < full && hurt > 0.0f32
 
