@@ -46,6 +46,9 @@ const SCENE_TIME_OF_DAY: Record<string, number> = {
   creatures: 12.0,
   snow: 20.0,
   "big-base": 12.0,
+  redwoods: 16.5,
+  "sunrise-beach": 6.25,
+  "volcano-rim": 14.0,
 };
 
 function toPortablePath(p: string): string {
@@ -967,6 +970,9 @@ export function extractStockTruthPack(captureDir = DEFAULT_CAPTURE_DIR, heldoutD
     dusk_sun_elev_z: snow?.cbuffers.sun_dir_ue?.[2] ?? null,
   };
 
+  const worldSavePath = path.join(captureDir, "TheIsland.ark");
+  const hasWorldSave = fs.existsSync(worldSavePath);
+
   return {
     schema: "openark-raw-stock-client-v4",
     source: "pure-stock-shootergame-renderdoc-d3d11",
@@ -982,6 +988,13 @@ export function extractStockTruthPack(captureDir = DEFAULT_CAPTURE_DIR, heldoutD
       log_proof_sha256: sha256File(logProofPath),
       log_proof_bytes: fs.statSync(logProofPath).size,
       shader_names_sha256: sha256File(SHADER_NAMES_TSV),
+      ...(hasWorldSave
+        ? {
+            world_save_file: "TheIsland.ark",
+            world_save_sha256: sha256File(worldSavePath),
+            world_save_bytes: fs.statSync(worldSavePath).size,
+          }
+        : {}),
       settings: Object.fromEntries(settings.settings ?? []),
     },
     heldout: heldoutMeta,
