@@ -314,7 +314,8 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
         for _ in 2u32..6u32 { fmts.push_u32_le(WGPU_FMT_RGBA8_UNORM) }
         let rb = WgpuFfi.begin_render_bundle(fmts.view_of(), WGPU_FMT_DEPTH32_FLOAT_STENCIL8)
         let b_draws = 0u32; let b_insts = 0u64; let b_tris = 0u64; let b_exec = 0u32
-        let opq_p = r.world_h[6u64]; let msk_p = r.world_h[7u64]; let vs_bg = r.world_h[14u64]
+        let opq_p = if r.world_h[28u64] != 0u64 && r.world_h[29u64] != 0u64 { r.world_h[29u64] } else { r.world_h[6u64] }
+        let msk_p = r.world_h[7u64]; let vs_bg = r.world_h[14u64]
         if rb != 0u64 {
             if opq_p != 0u64 && vs_bg != 0u64 {
                 WgpuFfi.rb_set_pipeline(rb, opq_p); WgpuFfi.rb_set_bg(rb, 1u32, vs_bg)
@@ -472,7 +473,11 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
                     }
                     if ms.slot_kind != SLOT_KIND_WORLD || ms.dxbc_vbo == 0u64 { continue }
                     if ms.alpha_cutoff > 0.01f32 && msk_p != 0u64 {
-                        if !ms.has_inst_cpu || r.sh_inst_count[i * 4u64 + ci] > 0u32 { msk_s.push(i) }
+                        if ms.has_inst_cpu {
+                            if r.sh_inst_count[i * 4u64 + ci] > 0u32 { msk_s.push(i) }
+                        } else if frustum_accepts_aabb(cf, ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) {
+                            msk_s.push(i)
+                        }
                         continue
                     }
                     let use_sh = ms.has_inst_cpu

@@ -58,9 +58,9 @@ priv fn sh_read_at(path: str, off: u64, len: u64) -> Option<Vec<u8>> needs { std
 }
 
 /// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/c3_near_wip.umap
-priv fn sh_compile_dxbc(path: str, off: u64, len: u64, bm: DxbcBindMap) -> u64 needs { std.sys.Fs, WgpuFfi } {
+priv fn sh_compile_dxbc(path: str, off: u64, len: u64, bm: DxbcBindMap) -> u64 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     let .Some(dx) = sh_read_at(path, off, len) else { return 0u64 }
-    let .Some((wgsl, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return 0u64 }
+    let .Some(wgsl) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return 0u64 }
     wgpu_create_shader_str(wgsl)
 }
 

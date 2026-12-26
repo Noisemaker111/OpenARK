@@ -279,7 +279,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         ssr_pipe: 0u64, ssr_bg: 0u64, ibl_pipe: 0u64, ibl_bg: 0u64,
         atmo_trans_view: 0u64, atmo_irrad_view: 0u64, atmo_inscat_view: 0u64, atmo_luts_ready: false,
         land_pipe: 0u64, land_ps_bg: 0u64, land_vs_bg: 0u64, land_cb4_ok: false, land_cb4_trace: Vec.filled(4u64, 0.0f32),
-        sh_h: Vec.filled(19u64, 0u64), world_h: Vec.filled(29u64, 0u64),
+        sh_h: Vec.filled(19u64, 0u64), world_h: Vec.filled(30u64, 0u64),
         pp_cfg: Vec.filled(48u64, 0.0f32), pp_cfg_set: false,
         preview_enabled: false, preview_vp: Vec.filled(4u64, 0.0f32), preview_vp_mat: Vec.filled(16u64, 0.0f32),
         last_stats: FrameRenderStats { main_draw_calls: 0u32, shadow_draw_calls: 0u32, total_draw_calls: 0u32, visible_slots: 0u32, culled_slots: 0u32, total_active_slots: 0u32, drawn_instances: 0u64, drawn_triangles: 0u64 },
@@ -1175,7 +1175,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
     fn set_world_pass(handles: [u8]) -> i32 {
         state.with { mut r =>
             if handles.len() < 28u64 * 8u64 { return -1i32 }
-            let n = if handles.len() >= 29u64 * 8u64 { 29u64 } else { 28u64 }
+            let n = if handles.len() >= 30u64 * 8u64 { 30u64 } else if handles.len() >= 29u64 * 8u64 { 29u64 } else { 28u64 }
             for i in 0u64..n { r.world_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
             for i in 0u64..r.max_slot_used { if r.meshes[i].active { r.meshes[i].mat_dirty = true } }
             0i32
@@ -1191,7 +1191,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             b.push_u64_le(r.ps_mods[0u64]); b.push_u64_le(r.ps_mods[1u64]); b.push_u64_le(r.ps_mods[3u64])
             b.push_u64_le(r.ps_mods[4u64]); b.push_u64_le(r.ps_mods[5u64])
             b.push_u64_le((r.targets.width.to_u64() << 32u64) | r.targets.height.to_u64())
-            b.push_u64_le(r.ps_mods[11u64]); b.push_u64_le(r.ps_mods[15u64]); b.push_u64_le(r.ps_mods[16u64])
+            b.push_u64_le(r.ps_mods[11u64]); b.push_u64_le(0u64); b.push_u64_le(0u64)
             std.bytes.Bytes.into_vec(move b)
         }
         for i in 0u64..128u64 { out[i] = buf[i] }

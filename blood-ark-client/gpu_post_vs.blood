@@ -96,7 +96,7 @@ priv fn pv_compile_gsc_vs(gsc: str, name: str, entry: str, cb_base: u32, flat_ou
         samp_group: 1u32, samp_binding_base: 16u32, entry_name: entry.clone(),
         use_explicit_bindings: true, preserve_cb_layout: true,
     }
-    let .Some((w0, _info)) = dxbc_to_wgsl(dx.view_of(), bm) else { return 0u64 }
+    let .Some(w0) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return 0u64 }
     let wgsl = if flat_out2 { pv_patch_flat_out2(w0) } else { w0 }
     wgpu_create_shader_str(wgsl)
 }
