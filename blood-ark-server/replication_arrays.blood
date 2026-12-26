@@ -10,7 +10,6 @@ pub fn write_rep_array(
     elem: ArrayElemType,
     live: Vec<RepPropValue>,
     shadow: Vec<RepPropValue>,
-    initial: bool,
     checksum: bool,
     mut pm: PackageMapClient,
     cache: NetGuidCache,
@@ -23,7 +22,7 @@ pub fn write_rep_array(
             let .Struct { fields } = live[i] else { fail nerr("replicated struct array element is not a struct") }
             if fields.len() != types.len() { fail nerr("replicated struct array element has the wrong field count") }
             for f in 0..types.len() {
-                let changed = initial || i >= shadow.len() || match shadow[i] {
+                let changed = i >= shadow.len() || match shadow[i] {
                     .Struct { fields: old } => f >= old.len() || !prop_value_net_eq(fields[f], old[f])
                     _ => true
                 }
@@ -31,7 +30,7 @@ pub fn write_rep_array(
                 w.write_int_packed((i * types.len() + f + 1u64).to_u32())
                 if types[f] is .DynamicArray { elem: nested } {
                     let .Array { items } = fields[f] else { fail nerr("nested array field is not an array") }
-                    write_rep_array(mut w, nested, items.clone(), Vec.new<RepPropValue>(), true, checksum, mut pm, cache)?
+                    write_rep_array(mut w, nested, items.clone(), nested_items(shadow, i, f), checksum, mut pm, cache)?
                 } else {
                     write_prop_value(mut w, types[f], fields[f], mut pm, cache)?
                 }
@@ -39,7 +38,7 @@ pub fn write_rep_array(
         }
     } else {
         for i in 0..live.len() {
-            if initial || i >= shadow.len() || !prop_value_net_eq(live[i], shadow[i]) {
+            if i >= shadow.len() || !prop_value_net_eq(live[i], shadow[i]) {
                 w.write_int_packed((i + 1u64).to_u32())
                 write_prop_value(mut w, inner, live[i], mut pm, cache)?
             }
@@ -47,6 +46,13 @@ pub fn write_rep_array(
     }
     w.write_int_packed(0u32)
     if checksum { w.write_u32(REP_CHECKSUM_SENTINEL) }
+}
+
+/// What the client has of the array in field `f` of element `i`.
+/// @derived ShooterGameServer.pdb FRepLayout::CompareProperties_Array_r
+fn nested_items(shadow: Vec<RepPropValue>, i: u64, f: u64) -> Vec<RepPropValue> {
+    if i < shadow.len() && shadow[i] is .Struct { fields } && f < fields.len() && fields[f] is .Array { items } { return items.clone() }
+    Vec.new<RepPropValue>()
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::ReceiveProperties_DynamicArray_r
