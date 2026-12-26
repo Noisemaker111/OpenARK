@@ -1,0 +1,67 @@
+/// A piece just built: joined to its neighbour, announced to the client, taken back within its time.
+namespace blood_ark_server
+
+@tag("game-files")
+test "over UDP two foundations are joined and announced, and one comes back whole until its time is up or it is hit" {
+    provide { std.sys.Host } {
+    let local = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 0u16 }
+    let played = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let cfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move cfd)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(cfd, true)?
+        let port = std.sys.Net.local_port(gfd)?
+        let game = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port }
+        let srv = ArkServer.new("Fresh pieces", "TheIsland", port, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let (_, _, _, _, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Builder", "76561198000000903", false)?
+        let ai = srv.peers[0].player_actor_idx ?? 0u64
+        let (x, y) = (srv.actors.px[ai] + 250.0f32, srv.actors.py[ai])
+        let z = srv.collision.ground_z_at(x, y, 50_000.0f32, 0.0f32)
+        for n in 0u64..2u64 {
+            let placed = srv.structures.place_structure(PlaceStructureRequest {
+                kind: STRUCT_THATCH_FOUNDATION, build_location: Vec3.new(x + n.to_f32() * 300.0f32, y, z), build_yaw: 0.0f32,
+                parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: true,
+                owner_tribe_id: srv.gameplay.targeting_team[ai], owner_steam_id: srv.peers[0].handshake.steam_id,
+            }, "Builder", "", srv.collision, mut srv.guid_cache)
+            assert placed is .Placed { snapped, .. } && snapped == (n == 1u64)
+            srv.piece_built(n, n == 1u64)
+        }
+        // Each names the other, and both sides are written into the save.
+        let (a, b) = (srv.structures.structures[0].structure_id, srv.structures.structures[1].structure_id)
+        assert (srv.structures.linked_ids.lookup(a) ?? Vec.new<u32>()) == [b]
+        assert (srv.structures.linked_ids.lookup(b) ?? Vec.new<u32>()) == [a]
+        assert srv.structures.structures[0].new_links == [b]
+        // A thatch foundation adds no net fields to the native class.
+        assert srv.structures.fresh.fields.lookup(STRUCT_THATCH_FOUNDATION) == .Some(73u32)
+        assert srv.peers[0].structure_indices.is_empty()
+        srv.peers[0].blood_compat = false
+        for _ in 0..4 {
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.replicate_tick(gfd)
+        }
+        assert srv.peers[0].structure_indices.len() == 2u64
+        assert srv.structures.fresh.news.len() == 3u64
+        for n in 0u64..3u64 { assert srv.structures.fresh.news[n].told.len() == 1u64 }
+        assert srv.shortcuts.count_of("piece-call-not-sent:NetDoSpawnEffects") == 0u64
+
+        // A blow ends the time for the first; the second is still whole.
+        srv.end_take_back(0u64)
+        assert !srv.may_take_back(0u64) && srv.may_take_back(1u64)
+        let floor = structure_spec(STRUCT_THATCH_FOUNDATION).item_kind
+        let had = srv.inventories[ai].count_kind(floor)
+        srv.pick_up_structure(0u64, ai, srv.structures.structures[0].actor_guid)
+        assert !srv.structures.structures[0].destroyed && srv.inventories[ai].count_kind(floor) == had
+        srv.pick_up_structure(0u64, ai, srv.structures.structures[1].actor_guid)
+        assert srv.structures.structures[1].destroyed && srv.inventories[ai].count_kind(floor) == had + 1u32
+        true
+    } catch { _ => false }
+    assert played
+    }
+}
