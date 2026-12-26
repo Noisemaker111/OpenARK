@@ -816,6 +816,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         let wms = r.meshes[r.wat_slot.to_u64()]
         if wms.active && wms.slot_kind == SLOT_KIND_OCEAN { w_ibo = wms.ibo; w_icnt = wms.index_count }
     }
+    gpu_dist_update_cbs(r.distortion, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
     let dist_d = gpu_dist_encode(enc, mut r.scratch_rp, r.distortion, r.targets, r.wat_vbo, w_ibo, w_icnt, r.wat_vs_bg, gr_eye_vs_bg(r, false), vbo)
     if dist_d > 0u32 { fs.main_draw_calls += dist_d; exec_fb |= (1u32 << 9u32) }
 
