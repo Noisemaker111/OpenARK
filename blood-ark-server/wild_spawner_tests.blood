@@ -64,7 +64,6 @@ priv fn spawn_test_zone(mut srv: ArkServer, center: Vec3, desired: u32) needs { 
         interval: 45.0f32, interval_max: 0.0f32, next_at: 0.0f64,
         only_classes: Vec.new<str>(), ignore_classes: Vec.new<str>(), forced_level: 0i32, level_scale: 1.0f32,
     })
-    srv.wild.started_tick = srv.tick_count
     srv.wild.enabled = true
 }
 
@@ -143,7 +142,7 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
             srv.actors.health[first[i]] = 0.0f32
             srv.gameplay.is_dead[first[i]] = 1u8
         }
-        srv.wild.zones[0].next_at = (srv.tick_count - srv.wild.started_tick).to_f64() / 30.0f64 + 45.0f64
+        srv.wild.zones[0].next_at = srv.world_time_secs() + 45.0f64
         spawn_run(mut srv, 30u64)
         assert srv.zone_population(srv.wild, 0u64).is_empty()
         spawn_run(mut srv, 20u64)
@@ -155,6 +154,23 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
         }
         let refilled = srv.zone_population(srv.wild, 0u64)
         assert refilled.len() == 6u64
+
+        // A world loaded from an old save is given one group at once, not filled, however lately the server started.
+        for i in 0..refilled.len() {
+            srv.actors.health[refilled[i]] = 0.0f32
+            srv.gameplay.is_dead[refilled[i]] = 1u8
+        }
+        srv.world_time_offset += 1000000.0
+        srv.wild.zones[0].next_at = 0.0f64
+        spawn_run(mut srv, 2u64)
+        let lone = srv.zone_population(srv.wild, 0u64).len()
+        assert lone >= 1u64 && lone <= 3u64
+        srv.world_time_offset -= 1000000.0
+        srv.wild.zones[0].next_at = 0.0f64
+        for i in 0..refilled.len() {
+            srv.actors.health[refilled[i]] = 100.0f32
+            srv.gameplay.is_dead[refilled[i]] = 0u8
+        }
 
         // Between the waking box and the view box a dino lives without being shown; past both it sleeps.
         srv.actors.py[ai] = srv.actors.py[refilled[0]]
