@@ -374,7 +374,11 @@ priv fn dxbc_cs_emit_header(mut sb: std.bytes.Bytes, cs: DxbcCsState, uav_grp: u
     for i in 0..8u64 {
         if cs.tgsm_count[i] > 0u32 && cs.tgsm_stride[i] >= 4u32 {
             let nfloats = cs.tgsm_count[i] * (cs.tgsm_stride[i] / 4u32)
-            sb.push_str("var<workgroup> g$i: array<f32, $nfloats>;\n")
+            if (cs.tgsm_raw_mask & (1u32 << i.to_u32())) != 0u32 {
+                sb.push_str("var<workgroup> g$i: array<atomic<u32>, $nfloats>;\n")
+            } else {
+                sb.push_str("var<workgroup> g$i: array<f32, $nfloats>;\n")
+            }
         }
     }
     let tx = if cs.tg_x != 0u32 { cs.tg_x } else { 1u32 }
@@ -397,6 +401,75 @@ priv fn dxbc_cs_emit_op(mut sb: std.bytes.Bytes, cs: DxbcCsState, op: u32, ops: 
     let nops = ops.len()
     if op == DXBC_OP_SYNC {
         sb.push_str("workgroupBarrier();\n")
+        return true
+    }
+    if op == DXBC_OP_LD_RAW && nops >= 3u64 && ops[2u64].ty == DXBC_OTY_TGSM && ops[2u64].idx0.imm < 8u32 {
+        let g = ops[2u64].idx0.imm
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        sb.push_str("{ let _gi = (")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 1u8, false, true)
+        sb.push_str(" >> 2u); ")
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        if nc == 1u32 {
+            sb.push_str("bitcast<f32>(atomicLoad(&g$g[_gi]))")
+        } else {
+            sb.push_str("vec$nc<f32>(")
+            for c in 0..nc {
+                if c != 0u32 { sb.push_str(", ") }
+                sb.push_str("bitcast<f32>(atomicLoad(&g$g[_gi + ${c}u]))")
+            }
+            sb.push_str(")")
+        }
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        sb.push_str(" }\n")
+        return true
+    }
+    if op == DXBC_OP_STORE_RAW && nops >= 3u64 && ops[0u64].ty == DXBC_OTY_TGSM && ops[0u64].idx0.imm < 8u32 {
+        let g = ops[0u64].idx0.imm
+        let m = dxbc_dst_mask_of(ops[0u64])
+        let nc = dxbc_mask_count(m)
+        sb.push_str("{ let _gi = (")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 1u8, false, true)
+        sb.push_str(" >> 2u); ")
+        if nc == 1u32 {
+            sb.push_str("atomicStore(&g$g[_gi], ")
+            dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, true)
+            sb.push_str(");")
+        } else {
+            sb.push_str("let _sv = ")
+            dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, true)
+            sb.push_str("; ")
+            for c in 0..nc {
+                let ch = dxbc_ch_of(c)
+                sb.push_str("atomicStore(&g$g[_gi + ${c}u], _sv.$ch); ")
+            }
+        }
+        sb.push_str(" }\n")
+        return true
+    }
+    if (op == DXBC_OP_ATOMIC_UMAX || op == DXBC_OP_ATOMIC_UMIN) && nops >= 3u64 && ops[0u64].ty == DXBC_OTY_TGSM && ops[0u64].idx0.imm < 8u32 {
+        let g = ops[0u64].idx0.imm
+        let fn_name = if op == DXBC_OP_ATOMIC_UMAX { "atomicMax" } else { "atomicMin" }
+        sb.push_str("{ let _gi = (")
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 1u8, false, true)
+        sb.push_str(" >> 2u); let _av = ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], 1u8, false, true)
+        sb.push_str("; let _ao = $fn_name(&g$g[_gi], _av); }\n")
+        return true
+    }
+    if op == DXBC_OP_IMM_ATOMIC_IADD && nops >= 4u64 && ops[1u64].ty == DXBC_OTY_TGSM && ops[1u64].idx0.imm < 8u32 {
+        let g = ops[1u64].idx0.imm
+        let m = dxbc_dst_mask_of(ops[0u64])
+        sb.push_str("{ let _gi = (")
+        dxbc_emit_vec_ctor_f(mut sb, ops[2u64], 1u8, false, true)
+        sb.push_str(" >> 2u); let _av = ")
+        dxbc_emit_vec_ctor_f(mut sb, ops[3u64], 1u8, false, true)
+        sb.push_str("; ")
+        dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
+        sb.push_str("bitcast<f32>(atomicAdd(&g$g[_gi], _av))")
+        dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
+        sb.push_str(" }\n")
         return true
     }
     if op == DXBC_OP_LD_STRUCTURED && nops >= 4u64 && ops[3u64].ty == DXBC_OTY_TGSM && ops[3u64].idx0.imm < 8u32 {
