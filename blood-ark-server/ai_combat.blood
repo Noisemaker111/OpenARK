@@ -169,6 +169,12 @@ pub fn eval_ini_multipliers(rt: ServerBpRuntime, base: GameplayMultipliers) -> G
 // 3. Cache-Linear SoA Gameplay & Dino AI State (`ActorGameplay.SoA`)
 // ============================================================================
 
+/// `facts_read` bits: the row has its species' cooked taming rules, and its cooked behaviour.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay
+pub const READ_TAME: u8 = 1u8
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay
+pub const READ_AI: u8 = 2u8
+
 /// Per-actor gameplay, status (`PrimalCharacterStatusComponent`), AI state machine, and taming
 /// state aligned 1:1 with `WorldActor.SoA` indices. `@derive(std.SoA)` guarantees contiguous
 /// columns and zero heap allocations during the 30 Hz server tick.
@@ -274,6 +280,8 @@ pub struct ActorGameplay {
     /// Set when this dino's cooked Blueprint overrides `BPAdjustDamage`: its hits wait in
     /// `bp_pending` until `ArkServer.step_bp_damage` runs it.
     pub bp_hooked: u8
+    /// `READ_TAME`, `READ_AI`: which cooked facts this row has. A column of its own, because every row is asked every tick and the facts are wide.
+    pub facts_read: u8
     pub bp_pending: f32
     pub bp_attacker: i32
     pub saddle_item_id1: u32
@@ -400,6 +408,7 @@ pub fn make_actor_gameplay_row(
         worn_armor: 0.0f32,
         armor_absorbed: 0.0f32,
         bp_hooked: 0u8,
+        facts_read: 0u8,
         bp_pending: 0.0f32,
         bp_attacker: -1i32,
         saddle_item_id1: 0u32,
