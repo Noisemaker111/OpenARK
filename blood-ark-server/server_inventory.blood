@@ -115,7 +115,11 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
     let .Some(before) = srv.copy_inventory(at) else { return }
     let guid = before.inv_guid
     let now = srv.world_time_secs()
-    for i in 0..inv.items.len() { if inv.items[i].created <= 0.0 { inv.items[i].created = now } }
+    for i in 0..inv.items.len() {
+        if inv.items[i].created > 0.0 { continue }
+        inv.items[i].created = now
+        if srv.item_guids.stays.contains(inv.items[i].kind) { inv.items[i].allow_removal = false }
+    }
     let peers = srv.inventory_watchers(guid, requester)
     let reshaped = before.items.len() != inv.items.len()
     for n in 0..peers.len() {
