@@ -133,7 +133,11 @@ fn first_harvestable(roots: ArkMapRoots, cache: NetGuidCache, placed: Vec<RawFol
     for i in 0..placed.len() {
         if placed[i].component_guid == last { continue }
         last = placed[i].component_guid
-        if !harvest_class_of(roots, outer_names(cache, last)).is_empty() { return .Some(placed[i]) }
+        if harvest_class_of(roots, outer_names(cache, last)).is_empty() { continue }
+        // The tests stand it in a world that has not built its map's solids.
+        let found = placed[i]
+        found.solid = FoliageSolid.none()
+        return .Some(found)
     }
     .None
 }
