@@ -1207,15 +1207,11 @@ pub fn StructureWorld.place_structure(
     } else if cooked_station(req.kind) is .Some(st) && st.mounted {
         final_z = req.build_location.z + st.lift
     } else {
-        // Simple Bed / Storage Box: snap onto friendly Foundation/Ceiling if present, else real terrain!
-        let floor_z_opt = sw.surface_z_at(final_x, final_y, req.build_location.z)
-        if floor_z_opt is .Some(fz) {
-            final_z = fz + sw.rest_height(req.kind)
-            snapped = true
-        } else {
-            let gz = col.ground_z_at(final_x, final_y, req.build_location.z + 400.0f32, req.build_location.z)
-            final_z = gz + sw.rest_height(req.kind)
-        }
+        // Beds and boxes stay where the client traced them, on a floor or the ground.
+        let floor = sw.surface_z_at(final_x, final_y, req.build_location.z)
+        snapped = floor.is_some()
+        let under = floor ?? col.ground_z_at(final_x, final_y, req.build_location.z + 400.0f32, req.build_location.z)
+        final_z = if near_surface(req.build_location.z, under) { req.build_location.z + sw.lift_of(req.kind) } else { under + sw.rest_height(req.kind) }
     }
 
     sw.commit_placement(req, owner_name, tribe_name, mut guid_cache, Vec3.new(final_x, final_y, final_z), final_yaw, snapped, parent_id)

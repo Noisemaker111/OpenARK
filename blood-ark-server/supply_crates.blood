@@ -106,12 +106,14 @@ pub struct SupplyDrops {
     pub rules: Vec<CrateRules>
     /// (seconds since spawn, height above the landing point), from the cooked spawn-in matinee.
     pub descent: Vec<(f32, f32)>
+    /// Matinee seconds per real second.
+    pub matinee_rate: f32
     pub clock: f64
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate live instances
 pub fn SupplyDrops.off() -> SupplyDrops {
-    SupplyDrops { volumes: Vec.new<CrateVolume>(), rules: Vec.new<CrateRules>(), descent: Vec.new<(f32, f32)>(), clock: 0.0 }
+    SupplyDrops { volumes: Vec.new<CrateVolume>(), rules: Vec.new<CrateRules>(), descent: Vec.new<(f32, f32)>(), matinee_rate: 1.0f32, clock: 0.0 }
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate
@@ -273,7 +275,7 @@ priv fn read_sets(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, v: Opti
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate constructor defaults and LoseHealth (first call at `InitialTimeToLoseHealth`, then every interval)
-priv fn read_crate_rules(roots: ArkMapRoots, move package: str, descent_secs: f32) -> Option<CrateRules> needs { std.sys.Fs } {
+priv fn read_crate_rules(roots: ArkMapRoots, move package: str) -> Option<CrateRules> needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, package.clone(), mut chain)
     if chain.is_empty() { return .None }
@@ -301,7 +303,8 @@ priv fn read_crate_rules(roots: ArkMapRoots, move package: str, descent_secs: f3
         min_level: chain_int(chain, "RequiredLevelToAccess", 0i32),
         max_level: chain_int(chain, "MaxLevelToAccess", 0i32),
         lifetime_secs: lifetime,
-        descent_secs: if descends { descent_secs } else { 0.0f32 },
+        // The matinee is over a few seconds before the crate counts as landed.
+        descent_secs: if descends { chain_f32(chain, "SpawnInMatineeLength", 0i32, 0.0f32) } else { 0.0f32 },
         min_sets: chain_f32(chain, "MinItemSets", 0i32, 1.0f32),
         max_sets: chain_f32(chain, "MaxItemSets", 0i32, 1.0f32),
         sets_power: chain_f32(chain, "NumItemSetsPower", 0i32, 1.0f32),
@@ -318,15 +321,15 @@ priv fn read_crate_rules(roots: ArkMapRoots, move package: str, descent_secs: f3
 
 /// The overland crates' spawn-in matinee: its movement track, slowed by its play rate.
 /// @derived ShooterGame/Content/PrimalEarth/Test/MatineeActor1_Blueprint.uasset PlayRate, InterpDataTest InterpTrackMove PosTrack
-priv fn read_descent(roots: ArkMapRoots) -> Vec<(f32, f32)> needs { std.sys.Fs } {
+priv fn read_descent(roots: ArkMapRoots) -> (Vec<(f32, f32)>, f32) needs { std.sys.Fs } {
     let out = Vec.new<(f32, f32)>()
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, "/Game/PrimalEarth/Test/MatineeActor1_Blueprint", mut chain)
     let rate = chain_f32(chain, "PlayRate", 0i32, 1.0f32)
     let data = chain_object(chain, "MatineeData")
-    if data.is_empty() || rate <= 0.0f32 { return out }
-    let .Some(raw) = read_cooked_package(roots, data) else { return out }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return out }
+    if data.is_empty() || rate <= 0.0f32 { return (move out, 1.0f32) }
+    let .Some(raw) = read_cooked_package(roots, data) else { return (move out, rate) }
+    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return (move out, rate) }
     for i in 0..pkg.exports.len() {
         if pkg.class_of(pkg.exports[i]) != "InterpTrackMove" { continue }
         let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
@@ -341,7 +344,7 @@ priv fn read_descent(roots: ArkMapRoots) -> Vec<(f32, f32)> needs { std.sys.Fs }
             out.push((at / rate, pos.z))
         }
     }
-    out
+    (move out, rate)
 }
 
 /// Height above the landing point `age` seconds into the spawn-in matinee.
@@ -371,9 +374,12 @@ pub fn ArkServer.crate_rules(srv: ArkServer, package: str) -> Option<u64> {
 pub fn ArkServer.load_crate_rules(mut srv: ArkServer, package: str) needs { std.sys.Fs } {
     if srv.crate_rules(package).is_some() { return }
     let roots = srv.dino_registry.roots.clone()
-    if srv.drops.descent.is_empty() { srv.drops.descent = read_descent(roots) }
-    let descent_secs = if srv.drops.descent.is_empty() { 0.0f32 } else { srv.drops.descent[srv.drops.descent.len() - 1u64].0 }
-    let .Some(rules) = read_crate_rules(roots, package.clone(), descent_secs) else {
+    if srv.drops.descent.is_empty() {
+        let (curve, rate) = read_descent(roots)
+        srv.drops.descent = move curve
+        srv.drops.matinee_rate = rate
+    }
+    let .Some(rules) = read_crate_rules(roots, package.clone()) else {
         srv.not_1to1("supply-crate:$package", "unreadable crate class: it never spawns")
         return
     }
@@ -484,6 +490,18 @@ priv fn ActorInventory.add_blueprint(mut inv: ActorInventory, kind: u16, roll: I
     })
 }
 
+/// How fast the matinee moves a crate up or down `age` seconds in.
+/// @derived ShooterGameServer.pdb AMatineeActor::UpdateReplicatedActorTransforms, UE4.5 FInterpCurve linear keys
+pub fn descent_speed(curve: Vec<(f32, f32)>, age: f32) -> f32 {
+    if age <= 0.0f32 { return 0.0f32 }
+    for i in 1..curve.len() {
+        let (t1, z1) = curve[i]
+        let (t0, z0) = curve[i - 1u64]
+        if age <= t1 { return (z1 - z0) / (t1 - t0) }
+    }
+    0.0f32
+}
+
 /// Spawns one crate of `package` at a landing point, its loot already rolled.
 /// @derived ShooterGameServer.pdb ASupplyCrateSpawningVolume::CheckCrateSpawn, APrimalStructureItemContainer_SupplyCrate::BeginPlay
 pub fn ArkServer.spawn_cooked_crate(mut srv: ArkServer, move package: str, x: f32, y: f32, ground_z: f32, volume: i32) -> Option<u64> {
@@ -496,7 +514,6 @@ pub fn ArkServer.spawn_cooked_crate(mut srv: ArkServer, move package: str, x: f3
     let inv = ActorInventory.new(300_000u64 + id.to_u64(), inv_guid, 10_000.0f32)
     srv.roll_crate_loot(ri, mut inv)
     let descent_secs = srv.drops.rules[ri].descent_secs
-    let height = if descent_secs > 0.0f32 { descent_height(srv.drops.descent, 0.0f32) } else { 0.0f32 }
     srv.world_events.crates.push(SupplyCrate {
         crate_id: id,
         package,
@@ -508,7 +525,8 @@ pub fn ArkServer.spawn_cooked_crate(mut srv: ArkServer, move package: str, x: f3
         inv_guid,
         x,
         y,
-        z: ground_z + height,
+        // Its matinee has not lifted it to the start of the fall yet.
+        z: ground_z,
         ground_z,
         age: 0.0f32,
         descent_secs,

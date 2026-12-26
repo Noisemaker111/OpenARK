@@ -1263,7 +1263,7 @@ pub fn RepLayout.send_properties(
                     .Array { items } => items.clone()
                     _ => Vec.new<RepPropValue>()
                 }
-                write_rep_array(mut w, elem, items.clone(), old, flags.net_initial, l.do_checksum, mut pm, cache)?
+                write_rep_array(mut w, elem, items.clone(), old, l.do_checksum, mut pm, cache)?
             }
         } else {
             write_prop_value(mut w, prop.ty, live_val, mut pm, cache)?

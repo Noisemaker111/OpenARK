@@ -8,16 +8,21 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb FParallelNetConnectionTask::PrepareSpatialization (0x025fb6e0) 2500.0 against LastDormancyLocCheck
 const LOOK_AGAIN_DISTANCE: f32 = 2500.0f32
 
-/// Ticks between a structure's last news and its dormant close: 0.9 s, the usual gap over the 2,540
-/// structure channels the recorded real server closed.
-/// @derived ShooterGameServer.pdb UActorChannel::ReadyForDormancy (0x024fd810)
-const SLEEP_AFTER_TICKS: u64 = 27u64
+/// Ticks between a structure's last news and its dormant close.
+/// @derived ShooterGameServer.pdb UActorChannel::ReadyForDormancy (0x024fd810) 2.0 s
+pub const SLEEP_AFTER_TICKS: u64 = 60u64
+/// The same for the structures a joining client is given at once: 0.9 s, the usual gap over the 2,540
+/// the recorded real server gave its joining clients.
+/// @derived ShooterGameServer.pdb UActorChannel::StartBecomingDormant, measured in the recordings
+const JOINING_SLEEP_AFTER_TICKS: u64 = 27u64
 
 /// One client's sleeping structures, by structure slot, and where it last looked around.
 pub struct StructureSleep {
     pub asleep: Vec<bool>
-    /// Tick of the last bunch sent about each one.
-    pub told: Vec<u64>
+    /// Tick from which each one may go to sleep.
+    pub awake_until: Vec<u64>
+    /// Still being given what was in range when it joined.
+    joining: bool
     looked_from: Option<Vec3>
     /// In range at the last look and not opened yet.
     waiting: Vec<u64>
@@ -29,7 +34,8 @@ pub struct StructureSleep {
 pub fn StructureSleep.new() -> StructureSleep {
     StructureSleep {
         asleep: Vec.new<bool>(),
-        told: Vec.new<u64>(),
+        awake_until: Vec.new<u64>(),
+        joining: true,
         looked_from: .None,
         waiting: Vec.new<u64>(),
         known: 0u64,
@@ -101,7 +107,12 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
         srv.peers[pi].view.structure_sleep.waiting.push(si)
     }
     let budget = srv.open_budget(pi)
-    if budget == 0u64 || srv.peers[pi].view.structure_sleep.waiting.is_empty() { return opened }
+    if srv.peers[pi].view.structure_sleep.waiting.is_empty() {
+        srv.peers[pi].view.structure_sleep.joining = false
+        return opened
+    }
+    if budget == 0u64 { return opened }
+    let sleeps_at = srv.tick_count + if srv.peers[pi].view.structure_sleep.joining { JOINING_SLEEP_AFTER_TICKS } else { SLEEP_AFTER_TICKS }
     let waiting = Vec.new<Waiting>()
     for i in 0..srv.peers[pi].view.structure_sleep.waiting.len() {
         let si = srv.peers[pi].view.structure_sleep.waiting[i]
@@ -144,14 +155,14 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
             srv.peers[pi].structure_guids.push(st.actor_guid)
             srv.peers[pi].view.structure_seen.push(srv.tick_count)
             srv.peers[pi].view.structure_sleep.asleep.push(false)
-            srv.peers[pi].view.structure_sleep.told.push(srv.tick_count)
+            srv.peers[pi].view.structure_sleep.awake_until.push(sleeps_at)
         } else {
             srv.peers[pi].structure_channels[slot] = move ch
             srv.peers[pi].structure_indices[slot] = si
             srv.peers[pi].structure_guids[slot] = st.actor_guid
             srv.peers[pi].view.structure_seen[slot] = srv.tick_count
             srv.peers[pi].view.structure_sleep.asleep[slot] = false
-            srv.peers[pi].view.structure_sleep.told[slot] = srv.tick_count
+            srv.peers[pi].view.structure_sleep.awake_until[slot] = sleeps_at
         }
         opened.push(slot)
     }
@@ -162,7 +173,7 @@ pub fn ArkServer.update_structure_relevancy(mut srv: ArkServer, pi: u64) -> Vec<
 /// @derived ShooterGameServer.pdb UActorChannel::ReadyForDormancy (0x024fd810)
 fn ArkServer.structure_is_quiet(srv: ArkServer, pi: u64, k: u64) -> bool {
     srv.peers[pi].structure_channels[k].opened
-        && srv.tick_count >= srv.peers[pi].view.structure_sleep.told[k] + SLEEP_AFTER_TICKS
+        && srv.tick_count >= srv.peers[pi].view.structure_sleep.awake_until[k]
         && srv.peers[pi].conn.channel_idle(srv.peers[pi].structure_channels[k].ch_index)
 }
 
@@ -200,15 +211,18 @@ pub fn ArkServer.wake_structure(mut srv: ArkServer, pi: u64, k: u64, layout: Rep
     srv.peers[pi].structure_channels[k].dormant = false
     srv.peers[pi].view.structure_sleep.asleep[k] = false
     srv.peers[pi].view.structure_seen[k] = srv.tick_count
+    srv.peers[pi].view.structure_sleep.awake_until[k] = srv.tick_count + SLEEP_AFTER_TICKS
     true
 }
 
-/// Whether a value this client may be sent is no longer what it last got.
-/// @derived ShooterGameServer.pdb FRepLayout::CompareProperties
+/// Whether a value this client may be sent is no longer what it last got. The time an ally was last
+/// near moves by itself and wakes nothing.
+/// @derived ShooterGameServer.pdb FRepLayout::CompareProperties; AActor::FlushNetDormancy callers (no timer among them)
 fn RepLayout.differs(l: RepLayout, current: Vec<RepPropValue>, shadow: RepState, flags: ReplicationFlags) -> bool {
+    let ally_time = l.property_index("LastInAllyRangeTime")
     for i in 0..l.properties.len() {
         let prop = l.properties[i]
-        if prop.handle == 0u16 || l.remote_role_index == .Some(i) || !prop.condition.matches(flags) { continue }
+        if ally_time == .Some(i) || prop.handle == 0u16 || l.remote_role_index == .Some(i) || !prop.condition.matches(flags) { continue }
         if !prop_value_net_eq(current[i], shadow.values[i]) { return true }
     }
     false

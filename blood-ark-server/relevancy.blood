@@ -86,6 +86,8 @@ pub struct PeerView {
     pub foliage: Vec<FoliageChannel>
     /// Level weather actors this client has a channel on.
     pub weather: Vec<WeatherChannel>
+    /// The matinees of the crates this client sees fall.
+    pub matinees: Vec<SeenMatinee>
     pub remains: Vec<SeenRemains>
     /// Weapons in other hands and projectiles in flight.
     pub observed: Vec<SeenActor>
@@ -116,6 +118,7 @@ pub fn PeerView.new() -> PeerView {
         level_scripts_told: false,
         foliage: Vec.new<FoliageChannel>(),
         weather: Vec.new<WeatherChannel>(),
+        matinees: Vec.new<SeenMatinee>(),
         remains: Vec.new<SeenRemains>(),
         observed: Vec.new<SeenActor>(),
         weapon_archetype: NetworkGuid.invalid(),

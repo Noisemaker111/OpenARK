@@ -178,7 +178,10 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             } else {
                 STRUCT_NONE
             }
-            if skind == STRUCT_NONE { return }
+            if skind == STRUCT_NONE {
+                srv.log_net("[net-place] pi=$pi refused: the item is not a structure this server knows")
+                return
+            }
             let team = srv.gameplay.targeting_team[ai]
             let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
             let owner_nm = if ai < srv.metadata.len() && !srv.metadata[ai].player_name.is_empty() {
@@ -202,6 +205,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 owner_steam_id: steam_id,
             }
             let outcome = srv.structures.place_structure(req, owner_nm, tribe_nm, srv.collision, mut srv.guid_cache)
+            if outcome is .Rejected { reason } { srv.log_net("[net-place] pi=$pi skind=$skind refused: $reason") }
             if outcome is .Placed { .. } {
                 srv.total_structures_placed += 1u64
                 srv.snap_wiring(srv.structures.structures.len() - 1u64)

@@ -150,7 +150,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    client's incubation and growth bars. No stock client has imprinted a baby or picked up an egg.
 6. **Supply and artifact crates** (`supply_crates.blood`, TheIsland): the cooked
    `SupplyCrateSpawningVolume`s drop crates on their cooked timers, spawn points, distance and reuse
-   rules; overland crates ride the cooked spawn-in matinee down (about 143 s), can be opened from
+   rules; overland crates ride the cooked spawn-in matinee down (143 s, open at 148 s), can be opened from
    their cooked level once landed, roll their cooked loot sets and wear out after about 10 minutes or
    when emptied. Cave crates sit until emptied. Loot rolls quality as `UPrimalItem::InitNewItem`
    does (`item_quality.blood`): each entry's cooked quality range times the crate's multipliers and
@@ -162,8 +162,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    client has been shown a quality item. Crates go out on the stock layout
    (`crate_replication.blood`): overland ones to every player at any range, with where they will land, then the
    landing (`NetSetContainerActive`) and each cooked loss of health (`ReplicatedHealth`: 10% at 200 s, then
-   every 45 s). Not scored yet: the replay server is too young for a crate to lose health. Missing: the
-   spawn-in matinee actor, so a stock client may see a falling crate only once it lands; additional item
+   every 45 s). Not scored yet: the replay server is too young for a crate to lose health. A stock client gets the crate's matinee (`crate_matinee.blood`) and
+   plays the fall itself; the Blood client still drops the crate when it lands. Missing: additional item
    sets, random points inside a volume, dinos guarding cave crates, event crates, other maps, and a check
    that a stock client draws them.
 
@@ -298,6 +298,7 @@ do not see dyed armour, painted pictures and canvas uploads (`Paint`, painting s
 painter, taking a coat off, natural colours on newly spawned creatures, painting from a brush left in
 a box, and no stock client.
 A structure-placement check gets the placing item sent again.
+A piece placed without snapping keeps the height the client traced, plus its class's `PlacementHitLocOffset` (40 for floors), when a surface is within 3 m.
 The Industrial Grinder works (`grinder.blood`) over the commands its menu really sends
 (`ServerProcessNetExecCommand` `Grind` / `GrindStack` / `GrindAllItems`), with the yields, caps and
 chitin/polymer swaps its Blueprint cooks. `ServerGrindItemInRemoteInventory` stays undispatched: the

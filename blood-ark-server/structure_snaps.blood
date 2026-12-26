@@ -29,6 +29,8 @@ pub struct SnapFacts {
     pub scale: f32
     pub max_range: f32
     pub needs_snap: bool
+    /// How far above the traced spot an unsnapped piece's origin goes.
+    pub raise: f32
     /// Height of the box middle above the actor origin.
     pub lift: f32
     /// This piece's class package and its parents'.
@@ -61,8 +63,14 @@ const SNAP_SEARCH_CM: f32 = 700.0f32
 /// @derived cooked Floor_Wood_SM_New SnapPoints height: a floor's top is 60 above its origin
 const FLOOR_TOP_CM: f32 = 60.0f32
 /// How far from the ground an unsnapped piece may be traced before it is put on the ground.
-/// @derived ShooterGameServer.pdb APrimalStructure::GetPlacingGroundLocation PlacementHitLocOffset
+/// @derived ShooterGameServer.pdb APrimalStructure::GetPlacingGroundLocation (0x0092f340)
 const GROUND_REACH_CM: f32 = 300.0f32
+
+/// The client's traced height stands when a surface is near it.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetPlacingGroundLocation (0x0092f340)
+pub fn near_surface(traced_z: f32, under: f32) -> bool {
+    std.f32.abs(traced_z - under) <= GROUND_REACH_CM
+}
 
 /// One place the new piece can go.
 /// @derived ShooterGameServer.pdb FAttachmentPoint
@@ -270,6 +278,10 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
         turn_offset,
         scale: chain_f32(chain, "ScaleFactor", 0i32, 1.0f32),
         max_range: chain_f32(chain, "MaxSnapLocRange", 0i32, 400.0f32),
+        raise: match chain_value(chain, "PlacementHitLocOffset", 0i32) {
+            .Some((_, by)) => match cooked_vec3(by) { .Some(o) => o.z, .None => 0.0f32 }
+            .None => 0.0f32
+        },
         needs_snap: read_cooked_class_bool(roots, package, "bRequiresSnapping") ?? false,
         lift,
         lineage,
@@ -351,8 +363,8 @@ priv fn StructureWorld.attachments(sw: StructureWorld, facts: SnapFacts, req: Pl
 }
 
 /// Places a piece that cooks snap points: on the best point its owner's pieces offer, else where the
-/// client traced it on the ground.
-/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) GetSnapToLocation, SnapPointCycle, bRequiresSnapping
+/// client traced it, on the ground or another piece.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) GetSnapToLocation, SnapPointCycle, bRequiresSnapping, PlacementHitLocOffset
 pub fn StructureWorld.place_snapped(
     mut sw: StructureWorld,
     req: PlaceStructureRequest,
@@ -373,9 +385,9 @@ pub fn StructureWorld.place_snapped(
     }
     if facts.needs_snap { return .Rejected { reason: "no snap point of a friendly piece is in range" } }
     let want = req.build_location
-    let ground = col.ground_z_at(want.x, want.y, want.z + 400.0f32, want.z)
-    let base = if std.f32.abs(want.z - ground) <= GROUND_REACH_CM { want.z } else { ground }
     let floor = sw.surface_z_at(want.x, want.y, want.z)
-    let at = Vec3.new(want.x, want.y, (floor ?? base) + facts.lift)
+    let under = floor ?? col.ground_z_at(want.x, want.y, want.z + 400.0f32, want.z)
+    let base = if near_surface(want.z, under) { want.z } else { under }
+    let at = Vec3.new(want.x, want.y, base + facts.raise + facts.lift)
     sw.commit_placement(req, owner_name, tribe_name, mut guid_cache, at, wrap_yaw_deg(req.build_yaw), floor is .Some(_), 0u32)
 }

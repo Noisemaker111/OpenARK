@@ -1,7 +1,5 @@
-/// What a stock client is sent about supply crates: the actor, that it landed, and its wear.
-///
-/// Missing: the spawn-in matinee actor a client plays the fall with. A client that joins during a
-/// fall sees the crate hang where it was and drop to the ground when it lands.
+/// What a stock client is sent about supply crates: the actor, that it landed, and its wear. Its
+/// matinee (`crate_matinee.blood`) brings it down; the crate's own channel says nothing of the fall.
 namespace blood_ark_server
 
 /// One crate class's wear: seconds to the first loss, seconds between losses, the share of
@@ -150,15 +148,18 @@ priv fn ArkServer.send_crate(mut srv: ArkServer, pi: u64, i: u64, slot: Option<u
         .Some(k) => srv.peers[pi].crate_channels[k].rep_state.values.clone(),
         .None => srv.new_crate_values(layout, i),
     }
-    if slot.is_some() && landed && falls && layout.get_by_name(vals, "bFinishedSpawn") == .Some(.Bool { v: false }) {
-        // The client was given the crate in the air and has no matinee to bring it down.
+    let compat = srv.peers[pi].blood_compat
+    if compat && slot.is_some() && landed && falls && layout.get_by_name(vals, "bFinishedSpawn") == .Some(.Bool { v: false }) {
+        // The Blood client was given the crate in the air and has no matinee player to bring it down.
         let down = RepMovement.zero()
         down.location = at
         let _ = layout.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: move down })
-        srv.not_1to1("supply-crate-fall", "a client is not sent the spawn-in matinee: a falling crate drops when it lands")
+        srv.not_1to1("supply-crate-fall", "blood-ark-client plays no matinee: a falling crate drops when it lands")
     }
-    let _ = layout.set_by_name(mut vals, "bFinishedSpawn", .Bool { v: landed })
-    let _ = layout.set_by_name(mut vals, "bContainerActivated", .Bool { v: landed })
+    if compat || slot.is_none() {
+        let _ = layout.set_by_name(mut vals, "bFinishedSpawn", .Bool { v: landed })
+        let _ = layout.set_by_name(mut vals, "bContainerActivated", .Bool { v: landed })
+    }
     let _ = layout.set_by_name(mut vals, "CurrentItemCount", .Int32 { v: srv.world_events.crates[i].inventory.items.len().to_i32() })
     let k = match slot {
         .Some(k) => k,
@@ -180,6 +181,7 @@ priv fn ArkServer.send_crate(mut srv: ArkServer, pi: u64, i: u64, slot: Option<u
         }
     }
     let spawn = ActorSpawnHeader.dynamic(guid, srv.world_events.crates[i].archetype, at, still)
+    if !landed { spawn.velocity = .Some(Vec3.new(0.0f32, 0.0f32, descent_speed(srv.drops.descent, srv.world_events.crates[i].age))) }
     let flags = ReplicationFlags { net_initial: slot.is_none(), net_owner: false, net_simulated: true, rep_physics: false }
     if (try {
         srv.peers[pi].crate_channels[k].replicate_properties(
