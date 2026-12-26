@@ -212,9 +212,19 @@ priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r:
         let m01 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 4u64))
         let m02 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 8u64))
         let px  = std.f32.from_bits(std.bytes.load_u32_le(src, o + 12u64))
+        let m10 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 16u64))
+        let m11 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 20u64))
+        let m12 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 24u64))
         let py  = std.f32.from_bits(std.bytes.load_u32_le(src, o + 28u64))
+        let m20 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 32u64))
+        let m21 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 36u64))
+        let m22 = std.f32.from_bits(std.bytes.load_u32_le(src, o + 40u64))
         let pz  = std.f32.from_bits(std.bytes.load_u32_le(src, o + 44u64))
-        let s2 = m00 * m00 + m01 * m01 + m02 * m02
+        let sx2 = m00 * m00 + m01 * m01 + m02 * m02
+        let sy2 = m10 * m10 + m11 * m11 + m12 * m12
+        let sz2 = m20 * m20 + m21 * m21 + m22 * m22
+        let s2 = if sy2 > sx2 { sy2 } else { sx2 }
+        if sz2 > s2 { s2 = sz2 }
         let sc = if s2 > 1.0e-12f32 { std.f32.sqrt(s2) } else { 0.01f32 }
         let wr = lr * sc + 0.05f32
         if wr < min_r { continue }
@@ -690,7 +700,10 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     }
 
     let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
-    let csm_h = ge_fnv_mix(ge_frustum_hash(cam_frust, ao_int.to_bits().to_u64()), r.scratch_uf[36u64].to_bits().to_u64() ^ (r.scratch_uf[37u64].to_bits().to_u64() << 32u64))
+    let csm_h = ge_fnv_mix(
+        ge_fnv_mix(ge_frustum_hash(cam_frust, ao_int.to_bits().to_u64()), r.scratch_uf[36u64].to_bits().to_u64() ^ (r.scratch_uf[37u64].to_bits().to_u64() << 32u64)),
+        r.scratch_uf[38u64].to_bits().to_u64(),
+    )
     if r.last_csm_cb_hash != csm_h {
         r.cached_c_frusts = gc_update_csm_and_ssao_cbs(
             r.scratch_uf.view_of(), r.targets.width, r.targets.height, ao_int,
