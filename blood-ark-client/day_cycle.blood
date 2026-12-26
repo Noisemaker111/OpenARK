@@ -656,7 +656,11 @@ pub fn sample_theisland_day_cycle_open(fd: std.os.Fd, pkg: Ue4Package, file_size
                 else if str_eq_nocase(prop_name, "Brightness") { out.truesky_brightness = v }
                 else if str_eq_nocase(prop_name, "Settings.BloomIntensity") { out.bloom_intensity = v; out.has_bloom_intensity = true }
                 else if str_eq_nocase(prop_name, "Settings.BloomThreshold") { out.bloom_threshold = v; out.has_bloom_threshold = true }
-                else if str_eq_nocase(prop_name, "Settings.AutoExposureMaxBrightness") { out.auto_exposure_max = v; out.has_auto_exposure_max = true }
+                else if str_eq_nocase(prop_name, "Settings.AutoExposureMaxBrightness") && !out.has_auto_exposure_max {
+                    // InterpGroup_0 is Global_PostProcess_Blueprint_C (0.45 night / 2.9 day);
+                    // InterpGroup_5 is PP_SnowBiomeVolume (6.0 day) and must not overwrite the global track.
+                    out.auto_exposure_max = v; out.has_auto_exposure_max = true
+                }
                 out.loaded = true
             }
         } else if cls == "InterpTrackColorProp" && str_eq_nocase(prop_name, "LightColor") {
