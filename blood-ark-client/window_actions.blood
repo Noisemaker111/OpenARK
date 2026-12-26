@@ -69,6 +69,14 @@ fn handle_hotbar_and_fire(
                     }
                 }
             }
+            // Build mode wheel rotation and RMB cancel
+            if !inv_ui_on && build.kind != 0u16 {
+                if pst.wheel_delta != 0i32 { build.rotate_by_wheel(pst.wheel_delta) }
+                if (pst.key_mask & WIN_KEY_RMB) != 0u32 {
+                    let _ = build.hold(.None)
+                    write_line("build_mode: cancelled via RMB")
+                }
+            }
             // Live LMB primary weapon fire (`ServerStartWeaponFire` 343) or harvest (`ServerStartWeaponAltFire` 342) + swing animation
             let lmb_down = (pst.key_mask & WIN_KEY_LMB) != 0u32
             if lmb_down && !prev_lmb_down && !inv_ui_on && !hotbar_clicked && build.kind != 0u16 {
@@ -89,9 +97,8 @@ fn handle_hotbar_and_fire(
                 }
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
-                        if is_ranged {
-                            let _ = sess.send_weapon_fire_rpc()
-                        } else {
+                        let _ = sess.send_weapon_fire_rpc()
+                        if !is_ranged {
                             let _ = sess.send_harvest_rpc()
                         }
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
@@ -100,4 +107,89 @@ fn handle_hotbar_and_fire(
                 }
             }
             prev_lmb_down = lmb_down
+}
+
+/// Unified `E`-key world interaction: dismount -> nearest replicated door toggle ->
+/// nearest storage/campfire container open -> nearest living dino mount.
+/// @derived AShooterPlayerController::ServerMultiUse_Implementation, ServerActorViewRemoteInventory (ShooterGameServer.pdb)
+fn handle_e_interact(
+    pst: WindowPollState,
+    eye: math.Vec3,
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+    has_mounted_argent: bool,
+    mut surv: SurvivorController,
+    mut flyer_ctrl: MountedFlyerController,
+    mut live_sess_opt: Option<LiveUdpSession>,
+    mut inv_ui_on: bool,
+    mut inv_active_tab: u32,
+    mut active_remote_struct_guid: u32,
+    mut inv_ui_dirty: bool,
+    mut prev_e_down: bool,
+) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host } {
+    let e_down = (pst.key_mask & WIN_KEY_E) != 0u32
+    if e_down && !prev_e_down && !inv_ui_on {
+        if flyer_ctrl.mounted {
+            surv = flyer_ctrl.dismount_to_survivor(terrain, colliders, surv.stats)
+            match std.mem.replace(mut live_sess_opt, .None) {
+                .Some(sess) => {
+                    if sess.first_replicated_dino_guid() is .Some(dg) {
+                        let _ = sess.send_dismount_dino_rpc(dg)
+                        let _ = sess.send_clear_rider_rpc(dg, 1i32)
+                    }
+                    close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                }
+                .None => {}
+            }
+            prev_e_down = e_down
+            return
+        }
+        let handled = false
+        match std.mem.replace(mut live_sess_opt, .None) {
+            .Some(sess) => {
+                let p_ue_x = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
+                let p_ue_y = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
+                // 1. Nearest replicated door within 4.5 m
+                let best_door = 0u32; let best_door_d2 = 202_500.0f32
+                // 2. Nearest replicated container (Campfire / Storage Box / Torch) within 4.5 m
+                let best_cont_ag = 0u32; let best_cont_ig = 0u32; let best_cont_d2 = 202_500.0f32
+                let sks = sess.structures.keys_view()
+                for si in 0..sks.len() {
+                    let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
+                    if st.destroyed { continue }
+                    let ddx = st.px - p_ue_x; let ddy = st.py - p_ue_y
+                    let d2 = ddx * ddx + ddy * ddy
+                    if st.kind >= STRUCT_KIND_THATCH_DOOR && st.kind <= STRUCT_KIND_STONE_DOOR {
+                        if d2 < best_door_d2 { best_door_d2 = d2; best_door = st.actor_guid }
+                    } else if st.inv_comp_guid != 0u32 && d2 < best_cont_d2 {
+                        best_cont_d2 = d2; best_cont_ag = st.actor_guid; best_cont_ig = st.inv_comp_guid
+                    }
+                }
+                if best_door != 0u32 {
+                    let sent = sess.send_toggle_container_rpc(best_door)
+                    write_line("door_toggle: struct_guid=$best_door rpc_sent=$sent")
+                    handled = true
+                } else if best_cont_ag != 0u32 && best_cont_ig != 0u32 {
+                    let sent = sess.send_view_remote_inventory_rpc(best_cont_ig)
+                    active_remote_struct_guid = best_cont_ag
+                    inv_ui_on = true; inv_active_tab = 0u32
+                    let _ = ArkWin32Host.set_cursor_mode(1i32)
+                    write_line("ui_toggle: open_remote_inventory_e struct_guid=$best_cont_ag inv_guid=$best_cont_ig rpc_sent=$sent")
+                    inv_ui_dirty = true
+                    handled = true
+                } else if find_nearest_live_dino_guid(sess.actors, p_ue_x, p_ue_y, 500.0f32) is .Some(dg) {
+                    let sent = sess.send_mount_dino_rpc(dg)
+                    if has_mounted_argent { flyer_ctrl.mounted = true }
+                    write_line("dino_mount: dino_guid=$dg rpc_sent=$sent")
+                    handled = true
+                }
+                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+            }
+            .None => {}
+        }
+        if !handled && has_mounted_argent {
+            flyer_ctrl.mounted = true
+        }
+    }
+    prev_e_down = e_down
 }

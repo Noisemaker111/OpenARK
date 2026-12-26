@@ -81,12 +81,19 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerCraftItem", portal.clone(), mut pm, cache)?
         srv.poll_udp(qfd, gfd, 411u64)
         assert srv.bosses.fights.len() == 1u64 && srv.bosses.terminals[t].inventory.items.is_empty()
+        // Its portal stands on the terminal, on every client, until it has closed.
+        assert srv.bosses.portals.len() == 1u64 && srv.bosses.portals[0].at == at
+        let portal_guid = srv.bosses.portals[0].guid
+        srv.replicate_observed_actors(0u64)
+        let shown = for k in 0..srv.peers[0].view.observed.len() { if srv.peers[0].view.observed[k].guid == portal_guid { break true } } else { false }
+        assert shown
 
         srv.step_bosses(30.0f32)
         assert srv.bosses.fights[0].stage == 0u8
         srv.step_bosses(1.1f32)
         let arena = srv.bosses.tributes[spider].arena
         let spawn = srv.bosses.arenas[arena].player_spawn
+        assert srv.bosses.portals.len() == 1u64
         assert srv.bosses.fights[0].stage == 1u8 && srv.bosses.fights[0].tames.len() == 1u64
         assert srv.actors.px[ai] == spawn.x && srv.actors.pz[ai] == spawn.z && srv.actors.px[0] == spawn.x
         let boss = srv.bosses.fights[0].boss
@@ -127,7 +134,7 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         assert srv.inventories[boss].count_kind(ITEM_ELEMENT) == 20u32
 
         srv.step_bosses(61.0f32)
-        assert srv.bosses.fights.is_empty()
+        assert srv.bosses.fights.is_empty() && srv.bosses.portals.is_empty()
         assert srv.actors.px[ai] == at.x && srv.actors.pz[ai] == at.z + 500.0f32 && srv.actors.px[0] == at.x
         assert srv.bosses.arenas[arena].free_at > srv.world_time_secs() + 590.0
 

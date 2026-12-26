@@ -1099,25 +1099,25 @@ priv fn pack_single_instance_into(
     write_f32_le(mut out, offset + 28u64, tb)
 }
 
-priv struct DinoSlotSpec {
-    priv slot: u32
-    priv content_root: str
-    priv mesh_rel: str
-    priv anim_rel: str
-    priv diff_rel: str
-    priv norm_rel: str
-    priv mask_rel: str
-    priv palette_name: str
-    priv section: i32
-    priv scale: f32
-    priv alpha_cut: f32
-    priv rough: f32
-    priv spec: f32
-    priv max_tex: u64
-    priv anim_time: f32
+pub struct DinoSlotSpec {
+    pub slot: u32
+    pub content_root: str
+    pub mesh_rel: str
+    pub anim_rel: str
+    pub diff_rel: str
+    pub norm_rel: str
+    pub mask_rel: str
+    pub palette_name: str
+    pub section: i32
+    pub scale: f32
+    pub alpha_cut: f32
+    pub rough: f32
+    pub spec: f32
+    pub max_tex: u64
+    pub anim_time: f32
 }
 
-priv fn load_and_upload_dino_slot(
+pub fn load_and_upload_dino_slot(
     d: DinoSlotSpec,
     color_defs: Map<str, (f32, f32, f32)>,
     mut audit: ParityAuditLog,
@@ -1214,109 +1214,6 @@ priv fn load_and_upload_dino_slot(
     let eff_spec = if d.alpha_cut > 0.0f32 && d.spec > 0.14f32 { 0.14f32 } else { d.spec }
     let _ = ArkWgpuHost.set_slot_material(d.slot, d.alpha_cut, eff_rough, eff_spec, norm_str, 0.0f32)
     .Some((move sk, move bind_cs, move anim_opt, gbuf.vertex_count.to_u64(), gbuf.index_count.to_u64() / 3u64))
-}
-
-priv fn upload_dino_herd_instances(
-    raptor_slots: [u32],
-    dodo_slots: [u32],
-    terrain: DecodedIslandTerrain,
-    colliders: [WorldColliderBox],
-    origin_ue_x: f32,
-    origin_ue_y: f32,
-    live_actors: Option<Map<u32, ReplicatedActorState>>,
-) -> (u32, u32) needs { ArkWgpuHost } {
-    let .Some(amap) = live_actors else { return (0u32, 0u32) }
-    if amap.is_empty() { return (0u32, 0u32) }
-
-    let rap_buf = Vec.filled(64u64 * INSTANCE_STRIDE_BYTES, 0u8)
-    let dod_buf = Vec.filled(64u64 * INSTANCE_STRIDE_BYTES, 0u8)
-    let all_x = Vec.new<f32>()
-    let all_z = Vec.new<f32>()
-    let all_yaw = Vec.new<f32>()
-    let all_sc = Vec.new<f32>()
-    let all_is_rap = Vec.new<bool>()
-    let all_dead = Vec.new<bool>()
-    let all_hurt = Vec.new<bool>()
-
-    let keys = amap.keys_view()
-    let count_live = 0u64
-    for ki in 0..keys.len() {
-        if count_live >= 48u64 { break }
-        let aid = keys[ki]
-        let .Some(st) = amap.lookup(aid) else { continue }
-        if st.is_dead || st.health <= 0.0f32 { continue }
-        // Convert real UE4 world coordinates (cm) to renderer Y-up meters via `AActor::PostNetReceiveLocationAndRotation`
-        // using the shared player/structure world origin (`origin_ue_x/y`, `world_scale = 0.01`).
-        let dx_uu = st.px - origin_ue_x
-        let dy_uu = st.py - origin_ue_y
-        if std.f32.abs(dx_uu) > 78000.0f32 || std.f32.abs(dy_uu) > 78000.0f32 { continue }
-        let wx = dx_uu * terrain.world_scale
-        let wz = dy_uu * terrain.world_scale
-        let yaw = st.yaw_deg * (std.f32.PI / 180.0f32)
-        let is_rap = if st.species_kind == DINO_SPECIES_RAPTOR {
-            true
-        } else if st.species_kind == DINO_SPECIES_DODO {
-            false
-        } else {
-            (count_live & 1u64) == 0u64
-        }
-        all_x.push(wx)
-        all_z.push(wz)
-        all_yaw.push(yaw)
-        all_sc.push(if is_rap { 1.10f32 } else { 1.14f32 })
-        all_is_rap.push(is_rap)
-        all_dead.push(st.is_dead)
-        all_hurt.push(st.hurt_seq > 0u32 && st.health < st.max_health)
-        count_live += 1u64
-    }
-
-    let total_n = all_x.len()
-    if total_n >= 2u64 {
-        enforce_min_actor_separation(
-            mut all_x.items.slice_mut(0u64, total_n),
-            mut all_z.items.slice_mut(0u64, total_n),
-            3.2f32,
-        )
-    }
-
-    let n_rap = 0u32
-    let n_dod = 0u32
-    for i in 0..total_n {
-        if all_dead[i] { continue }
-        let wx = all_x[i]
-        let wz = all_z[i]
-        let wy = ground_actor_y(terrain, colliders, wx, wz)
-        let (tr, tg, tb) = if all_hurt[i] { (1.0f32, 0.35f32, 0.28f32) } else { (1.0f32, 1.0f32, 1.0f32) }
-        if all_is_rap[i] && n_rap < 32u32 {
-            pack_single_instance_into(mut rap_buf.items.slice_mut(0u64, rap_buf.len()), n_rap.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, all_sc[i], all_yaw[i], tr, tg, tb)
-            n_rap += 1u32
-        } else if !all_is_rap[i] && n_dod < 32u32 {
-            pack_single_instance_into(mut dod_buf.items.slice_mut(0u64, dod_buf.len()), n_dod.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, all_sc[i], all_yaw[i], tr, tg, tb)
-            n_dod += 1u32
-        }
-    }
-
-    if n_rap > 0u32 {
-        let rbytes = n_rap.to_u64() * INSTANCE_STRIDE_BYTES
-        for si in 0..raptor_slots.len() {
-            let _ = ArkWgpuHost.upload_instances(raptor_slots[si], rap_buf.view_of()[0u64..rbytes], n_rap)
-        }
-    } else {
-        for si in 0..raptor_slots.len() {
-            let _ = ArkWgpuHost.upload_instances(raptor_slots[si], rap_buf.view_of()[0u64..0u64], 0u32)
-        }
-    }
-    if n_dod > 0u32 {
-        let dbytes = n_dod.to_u64() * INSTANCE_STRIDE_BYTES
-        for si in 0..dodo_slots.len() {
-            let _ = ArkWgpuHost.upload_instances(dodo_slots[si], dod_buf.view_of()[0u64..dbytes], n_dod)
-        }
-    } else {
-        for si in 0..dodo_slots.len() {
-            let _ = ArkWgpuHost.upload_instances(dodo_slots[si], dod_buf.view_of()[0u64..0u64], 0u32)
-        }
-    }
-    (n_rap, n_dod)
 }
 
 priv fn close_opt_session(move opt: Option<LiveUdpSession>) needs { std.sys.Net } {
@@ -1639,113 +1536,12 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
 
     // 4A. Pre-load real cooked Dino skeletal meshes BEFORE connecting UDP so the survivor never stalls
     //     on disk/GPU decode while live world actors tick on `blood-ark-server`!
-    let raptor_slots = Vec.new<u32>()
-    let dodo_slots = Vec.new<u32>()
-    let rap_body_slot = slot
-    let rap_feath_slot = slot
-    let dodo_body_slot = slot
-    let dodo_feath_slot = slot
-    let rap_body_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
-    let rap_feath_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
-    let dodo_body_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
-    let dodo_feath_opt: Option<(DecodedSkeletalMesh, Vec<SkelTransform>, Option<DecodedAnimSequence>, u64, u64)> = .None
-    if !cfg.connect_str.is_empty() {
-        rap_body_slot = slot
-        rap_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
-            slot: rap_body_slot,
-            content_root: dirs.content_root.clone(),
-            mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
-            anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
-            diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_d.uasset",
-            norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_n.uasset",
-            mask_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_colorized_m.uasset",
-            palette_name: "raptor",
-            section: 0i32,
-            scale: 0.014f32,
-            alpha_cut: 0.0f32,
-            rough: 0.50f32,
-            spec: 0.45f32,
-            max_tex: cfg.max_tex,
-            anim_time: cfg.anim_time,
-        }, color_defs, mut audit_log)
-        if rap_body_opt is .Some((_, _, aopt, rv, rt)) {
-            raptor_slots.push(rap_body_slot)
-            total_verts += rv; total_tris += rt
-            let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
-            write_line("animated_dino[slot=$rap_body_slot]: Raptor body verts=$rv tris=$rt anim_frames=$af")
-            slot += 1u32
-        }
-        rap_feath_slot = slot
-        rap_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
-            slot: rap_feath_slot,
-            content_root: dirs.content_root.clone(),
-            mesh_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_new.uasset",
-            anim_rel: "PrimalEarth/Dinos/Raptor/Animations/raptor-move-fwd.uasset",
-            diff_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_d.uasset",
-            norm_rel: "PrimalEarth/Dinos/Raptor/Raptor_New/raptor_fur_atlas_n.uasset",
-            mask_rel: "",
-            palette_name: "raptor",
-            section: 1i32,
-            scale: 0.014f32,
-            alpha_cut: 0.35f32,
-            rough: 0.68f32,
-            spec: 0.24f32,
-            max_tex: cfg.max_tex,
-            anim_time: cfg.anim_time,
-        }, color_defs, mut audit_log)
-        if rap_feath_opt is .Some((_, _, _, fv, ft)) {
-            raptor_slots.push(rap_feath_slot)
-            total_verts += fv; total_tris += ft
-            slot += 1u32
-        }
-        dodo_body_slot = slot
-        dodo_body_opt = load_and_upload_dino_slot(DinoSlotSpec {
-            slot: dodo_body_slot,
-            content_root: dirs.content_root.clone(),
-            mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
-            anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
-            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_d.uasset",
-            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_n.uasset",
-            mask_rel: "PrimalEarth/Dinos/Dodo/dodo_colorize_m.uasset",
-            palette_name: "dodo",
-            section: 0i32,
-            scale: 0.015f32,
-            alpha_cut: 0.0f32,
-            rough: 0.56f32,
-            spec: 0.36f32,
-            max_tex: cfg.max_tex,
-            anim_time: cfg.anim_time,
-        }, color_defs, mut audit_log)
-        if dodo_body_opt is .Some((_, _, aopt, dv, dt)) {
-            dodo_slots.push(dodo_body_slot)
-            total_verts += dv; total_tris += dt
-            let af = match aopt { .Some(a) => a.num_frames, .None => 0u64 }
-            write_line("animated_dino[slot=$dodo_body_slot]: Dodo body verts=$dv tris=$dt anim_frames=$af")
-            slot += 1u32
-        }
-        dodo_feath_slot = slot
-        dodo_feath_opt = load_and_upload_dino_slot(DinoSlotSpec {
-            slot: dodo_feath_slot,
-            content_root: dirs.content_root.clone(),
-            mesh_rel: "PrimalEarth/Dinos/Dodo/dodo.uasset",
-            anim_rel: "PrimalEarth/Dinos/Dodo/Animations/dodo-idle.uasset",
-            diff_rel: "PrimalEarth/Dinos/Dodo/dodo_feather_atlas_d.uasset",
-            norm_rel: "PrimalEarth/Dinos/Dodo/dodo_feather_atlas_n.uasset",
-            mask_rel: "",
-            palette_name: "dodo",
-            section: 1i32,
-            scale: 0.015f32,
-            alpha_cut: 0.38f32,
-            rough: 0.72f32,
-            spec: 0.22f32,
-            max_tex: cfg.max_tex,
-            anim_time: cfg.anim_time,
-        }, color_defs, mut audit_log)
-        if dodo_feath_opt is .Some((_, _, _, dfv, dft)) {
-            dodo_slots.push(dodo_feath_slot)
-            total_verts += dfv; total_tris += dft
-            slot += 1u32
-        }
+    let live_dino_bank = if !cfg.connect_str.is_empty() {
+        let bank = LiveDinoBank.load_all(dirs.content_root, mut slot, cfg.max_tex, cfg.anim_time, color_defs, mut audit_log)
+        total_verts += bank.total_verts; total_tris += bank.total_tris
+        move bank
+    } else {
+        LiveDinoBank.empty()
     }
 
     // 4. Optional live UDP connection to `blood-ark-server` with real UE 4.5 UActorChannel + subobject + PrimalStructure + Gameplay RPC replication!
@@ -1874,8 +1670,8 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
     } else {
         .None
     }
-    let (n_raptors, n_dodos) = upload_dino_herd_instances(
-        raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(),
+    let (n_raptors, n_dodos, _n_tot_dinos) = live_dino_bank.upload_instances(
+        terrain, all_colliders.view_of(),
         terrain.origin_ue_x, terrain.origin_ue_y, live_map_copy,
     )
     if live_sess_opt is .Some(ls) && !ls.actors.is_empty() {
@@ -2076,6 +1872,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         let respawn_region_idx = 0i32
         let prev_inv_count = 0u64
         let prev_move_adjusts = 0u64
+        let live_chat = LiveChatState.new()
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
@@ -2096,63 +1893,13 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 mut active_hb_slot, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
-            // Live E-key interaction: toggle nearest replicated door, or mount/dismount Argentavis
-            let e_down = (pst.key_mask & WIN_KEY_E) != 0u32
-            if e_down && !prev_e_down && !inv_ui_on {
-                let toggled_door = false
-                if !flyer_ctrl.mounted {
-                    match std.mem.replace(mut live_sess_opt, .None) {
-                        .Some(sess) => {
-                            let p_ue_x = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
-                            let p_ue_y = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
-                            let best_door = 0u32; let best_d2 = 202_500.0f32
-                            let sks = sess.structures.keys_view()
-                            for si in 0..sks.len() {
-                                let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
-                                if st.destroyed { continue }
-                                if st.kind != STRUCT_KIND_THATCH_DOOR && st.kind != STRUCT_KIND_WOOD_DOOR && st.kind != STRUCT_KIND_STONE_DOOR { continue }
-                                let ddx = st.px - p_ue_x; let ddy = st.py - p_ue_y
-                                let d2 = ddx * ddx + ddy * ddy
-                                if d2 < best_d2 { best_d2 = d2; best_door = st.actor_guid }
-                            }
-                            if best_door != 0u32 {
-                                let sent = sess.send_toggle_container_rpc(best_door)
-                                write_line("door_toggle: struct_guid=$best_door rpc_sent=$sent")
-                                toggled_door = true
-                            }
-                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
-                        }
-                        .None => {}
-                    }
-                }
-                if !toggled_door && mounted_argent_opt.is_some() {
-                    if flyer_ctrl.mounted {
-                        surv = flyer_ctrl.dismount_to_survivor(terrain, all_colliders.view_of(), surv.stats)
-                        match std.mem.replace(mut live_sess_opt, .None) {
-                            .Some(sess) => {
-                                if sess.first_replicated_dino_guid() is .Some(dg) {
-                                    let _ = sess.send_dismount_dino_rpc(dg)
-                                    let _ = sess.send_clear_rider_rpc(dg, 1i32)
-                                }
-                                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
-                            }
-                            .None => {}
-                        }
-                    } else {
-                        flyer_ctrl.mounted = true
-                        match std.mem.replace(mut live_sess_opt, .None) {
-                            .Some(sess) => {
-                                if sess.first_replicated_dino_guid() is .Some(dg) {
-                                    let _ = sess.send_mount_dino_rpc(dg)
-                                }
-                                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
-                            }
-                            .None => {}
-                        }
-                    }
-                }
-            }
-            prev_e_down = e_down
+            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt)
+            handle_e_interact(
+                pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(),
+                mut surv, mut flyer_ctrl, mut live_sess_opt,
+                mut inv_ui_on, mut inv_active_tab, mut active_remote_struct_guid,
+                mut inv_ui_dirty, mut prev_e_down,
+            )
 
             handle_island_ui_input(
                 pst, surv, eye, active_map_name, dirs, cfg.max_tex, cfg.time_of_day,
@@ -2207,34 +1954,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 reskin_mounted_argentavis(ma, sim_t)
                 upload_mounted_argentavis_instance(ma, flyer_ctrl.to_pose())
             }
-            if rap_body_opt is .Some((sk, bcs, aopt, _, _)) {
-                if aopt is .Some(a) {
-                    let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, sim_t)
-                    let gb = pack_animated_skeletal_mesh_section_to_gpu(sk, bcs.view_of(), pcs.view_of(), 0i32, 0.0f32, 0.0f32, 0.0f32, 0.014f32, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32)
-                    let _ = upload_slot(rap_body_slot, gb)
-                }
-            }
-            if rap_feath_opt is .Some((sk, bcs, aopt, _, _)) {
-                if aopt is .Some(a) {
-                    let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, sim_t)
-                    let gb = pack_animated_skeletal_mesh_section_to_gpu(sk, bcs.view_of(), pcs.view_of(), 1i32, 0.0f32, 0.0f32, 0.0f32, 0.014f32, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32)
-                    let _ = upload_slot(rap_feath_slot, gb)
-                }
-            }
-            if dodo_body_opt is .Some((sk, bcs, aopt, _, _)) {
-                if aopt is .Some(a) {
-                    let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, sim_t)
-                    let gb = pack_animated_skeletal_mesh_section_to_gpu(sk, bcs.view_of(), pcs.view_of(), 0i32, 0.0f32, 0.0f32, 0.0f32, 0.015f32, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32)
-                    let _ = upload_slot(dodo_body_slot, gb)
-                }
-            }
-            if dodo_feath_opt is .Some((sk, bcs, aopt, _, _)) {
-                if aopt is .Some(a) {
-                    let pcs = evaluate_anim_pose_cs(sk.bones.view_of(), a, sim_t)
-                    let gb = pack_animated_skeletal_mesh_section_to_gpu(sk, bcs.view_of(), pcs.view_of(), 1i32, 0.0f32, 0.0f32, 0.0f32, 0.015f32, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32)
-                    let _ = upload_slot(dodo_feath_slot, gb)
-                }
-            }
+            live_dino_bank.reskin(sim_t)
 
             // Poll live UDP replication from blood-ark-server, stream ServerMove (~15Hz), and update HUD + dino transforms
             match std.mem.replace(mut live_sess_opt, .None) {
@@ -2335,7 +2055,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                         }
                         let dino_ox = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x - eye.x * 100.0f32 } else { terrain.origin_ue_x }
                         let dino_oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y - eye.z * 100.0f32 } else { terrain.origin_ue_y }
-                        let _ = upload_dino_herd_instances(raptor_slots.view_of(), dodo_slots.view_of(), terrain, all_colliders.view_of(), dino_ox, dino_oy, .Some(sess.actors.clone()))
+                        let _ = live_dino_bank.upload_instances(terrain, all_colliders.view_of(), dino_ox, dino_oy, .Some(sess.actors.clone()))
                         inv_ui_dirty = true
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))

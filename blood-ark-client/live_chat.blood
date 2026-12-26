@@ -1,0 +1,148 @@
+/// Live interactive text chat (`Enter` to open/send, `Backspace` to edit, `Esc` to cancel)
+/// and unified `E`-key world interaction (doors, containers, nearest tame mount/dismount).
+/// @derived AShooterPlayerController::ServerSendChatMessage, AShooterPlayerController::ServerMultiUse (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// Interactive chat input buffer and incoming message cursor for `--window` mode.
+/// @derived UChatBoxWidget (ShooterGame.pdb)
+pub struct LiveChatState {
+    pub open: bool
+    pub prev_enter: bool
+    pub draft: Vec<u8>
+    pub seen_rx: u64
+}
+
+/// Returns an idle `LiveChatState`.
+/// @derived UChatBoxWidget (ShooterGame.pdb)
+pub fn LiveChatState.new() -> LiveChatState {
+    LiveChatState {
+        open: false,
+        prev_enter: false,
+        draft: Vec.new<u8>(),
+        seen_rx: 0u64,
+    }
+}
+
+/// Applies typed ASCII bytes (`32..126`, `8`=Backspace, `13`=Enter, `27`=Esc) to `chat.draft`.
+/// Returns `.Some(msg)` when Enter commits a non-empty message, `.None` otherwise.
+/// @derived UChatBoxWidget::OnTextCommitted (ShooterGame.pdb)
+pub fn LiveChatState.feed_bytes(mut chat: LiveChatState, bytes: [u8]) -> Option<str> {
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b == 27u8 {
+            chat.draft.clear()
+            chat.open = false
+            return .None
+        }
+        if b == 13u8 {
+            chat.open = false
+            if chat.draft.is_empty() { return .None }
+            let msg = std.text.from_utf8_lossy(chat.draft.view_of())
+            chat.draft.clear()
+            return .Some(move msg)
+        }
+        if b == 8u8 {
+            if !chat.draft.is_empty() {
+                let _ = try { chat.draft.pop()? } catch { std.NotFound { .. } => 0u8 }
+            }
+        } else if b >= 32u8 && b < 127u8 && chat.draft.len() < 120u64 {
+            chat.draft.push(b)
+        }
+    }
+    .None
+}
+
+/// Steps live chat input from `ArkWin32Host`, sends committed chat via `ServerSendChatMessage`,
+/// and logs newly received `ClientChatMessage` entries from `blood-ark-server`.
+/// @derived AShooterPlayerController::ServerSendChatMessage_Implementation (ShooterGameServer.pdb)
+pub fn handle_live_chat(
+    pst: WindowPollState,
+    inv_ui_on: bool,
+    mut chat: LiveChatState,
+    mut live_sess_opt: Option<LiveUdpSession>,
+) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host } {
+    let enter_down = (pst.key_mask & WIN_KEY_ENTER) != 0u32
+    if !chat.open && !inv_ui_on && enter_down && !chat.prev_enter {
+        chat.open = true
+        chat.draft.clear()
+        let _ = ArkWin32Host.set_chat_mode(1i32)
+        write_line("chat_input: open (type message, Enter to send, Esc to cancel)")
+    } else if chat.open {
+        let tbuf = Vec.filled(128u64, 0u8)
+        let n = ArkWin32Host.poll_text(mut tbuf.items.slice_mut(0u64, 128u64))
+        if n > 0i32 {
+            let commit_opt = chat.feed_bytes(tbuf.view_of()[0u64..n.to_u64()])
+            if !chat.open {
+                let _ = ArkWin32Host.set_chat_mode(0i32)
+            }
+            if commit_opt is .Some(msg) {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let sent = sess.send_chat_message_rpc(msg, CHAT_MODE_GLOBAL)
+                        write_line("chat_send: msg='$msg' rpc_sent=$sent")
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {
+                        write_line("chat_send: msg='$msg' (offline)")
+                    }
+                }
+            }
+        }
+    }
+    chat.prev_enter = enter_down
+
+    if live_sess_opt is .Some(ls) {
+        let total = ls.rpc_events.chat_messages.len()
+        while chat.seen_rx < total {
+            let cm = ls.rpc_events.chat_messages[chat.seen_rx]
+            write_line("chat_rx: [${cm.sender_name}] ${cm.message}")
+            chat.seen_rx += 1u64
+        }
+    }
+}
+
+/// Finds the nearest live replicated dino GUID within `max_dist_uu` of `(p_ue_x, p_ue_y)`.
+/// @derived AShooterPlayerController::ServerMultiUse_Implementation (ShooterGameServer.pdb)
+pub fn find_nearest_live_dino_guid(actors: Map<u32, ReplicatedActorState>, p_ue_x: f32, p_ue_y: f32, max_dist_uu: f32) -> Option<u32> {
+    let best_guid = 0u32
+    let best_d2 = max_dist_uu * max_dist_uu
+    let keys = actors.keys_view()
+    for i in 0..keys.len() {
+        let .Some(st) = actors.lookup(keys[i]) else { continue }
+        if st.is_dead || st.health <= 0.0f32 { continue }
+        let dx = st.px - p_ue_x; let dy = st.py - p_ue_y
+        let d2 = dx * dx + dy * dy
+        if d2 < best_d2 { best_d2 = d2; best_guid = st.actor_id }
+    }
+    if best_guid != 0u32 { .Some(best_guid) } else { .None }
+}
+
+test "LiveChatState handles typing, backspace, escape cancel, and enter commit" {
+    let chat = LiveChatState.new()
+    chat.open = true
+    assert chat.feed_bytes(std.bytes.of_str("Hi!").view_of()).is_none()
+    let bs: [u8; 1] = [8u8]
+    assert chat.feed_bytes(bs).is_none()
+    let tail: [u8; 2] = [63u8, 13u8] // '?' + Enter
+    assert chat.feed_bytes(tail) == .Some("Hi?")
+    assert !chat.open
+
+    chat.open = true
+    let esc: [u8; 2] = [65u8, 27u8] // 'A' + Esc
+    assert chat.feed_bytes(esc).is_none()
+    assert !chat.open && chat.draft.is_empty()
+}
+
+test "find_nearest_live_dino_guid selects closest living dino within reach" {
+    let actors: Map<u32, ReplicatedActorState> = Map.new()
+    actors.insert(10u32, ReplicatedActorState {
+        actor_id: 10u32, species_kind: DINO_SPECIES_DODO, px: 400.0f32, py: 0.0f32, pz: 0.0f32,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, yaw_deg: 0.0f32, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32,
+    })
+    actors.insert(11u32, ReplicatedActorState {
+        actor_id: 11u32, species_kind: DINO_SPECIES_RAPTOR, px: 150.0f32, py: 50.0f32, pz: 0.0f32,
+        vx: 0.0f32, vy: 0.0f32, vz: 0.0f32, yaw_deg: 0.0f32, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32,
+    })
+    assert find_nearest_live_dino_guid(actors, 0.0f32, 0.0f32, 500.0f32) == .Some(11u32)
+    assert find_nearest_live_dino_guid(actors, 0.0f32, 0.0f32, 100.0f32).is_none()
+}
