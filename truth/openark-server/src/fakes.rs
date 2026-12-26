@@ -1,9 +1,7 @@
 //! Fake servers made from stock's own packets. Each is wrong in one way a player would notice, and the score has to notice too:
 //! a pack is not signed while one of them gets away with it. One is right, and has to win everything.
-use crate::features::{Session, score};
+use crate::features::{ARRIVING_MS, Session, score};
 
-/// What a player finds in view arrives within this of the first creature; what comes later walked in, or the player did.
-const ARRIVING_MS: u64 = 12_000;
 use ark_server_net::wire_proxy::{WireDir, WireEvent, WireValue};
 
 type Fake = fn(&[WireEvent]) -> Vec<WireEvent>;
@@ -168,6 +166,25 @@ fn sooner(events: &[WireEvent]) -> Vec<WireEvent> {
     all
 }
 
+/// Has more supply crates fall than stock ever has, each somewhere of its own.
+fn crates(events: &[WireEvent]) -> Vec<WireEvent> {
+    let crate_ = |e: &&WireEvent| from_server(e) && e.kind == "spawn" && e.class.as_deref().or(e.actor.as_deref()).is_some_and(|c| c.starts_with("SupplyCrate_"));
+    let Some(one) = events.iter().find(crate_) else { return Vec::new() };
+    let mut all = events.to_vec();
+    let t = all.last().map_or(0, |e| e.t_ms);
+    all.extend((0..30).map(|k| {
+        let mut e = one.clone();
+        (e.t_ms, e.guid, e.detail) = (t, Some(3_000_000 + k), Some(format!("loc=[{}.0,0.0,0.0]", k * 1000)));
+        e
+    }));
+    all
+}
+
+/// Gives the player nothing new, whatever they strike or make.
+fn gives_nothing(events: &[WireEvent]) -> Vec<WireEvent> {
+    events.iter().filter(|e| !(from_server(e) && is(e, "ClientAddActorItem"))).cloned().collect()
+}
+
 /// Whether it must win nothing of a kind, lose some of it, or win it all.
 enum Must {
     WinNone(&'static str),
@@ -176,7 +193,7 @@ enum Must {
 }
 use Must::{LoseSome, WinAll, WinNone};
 
-const FAKES: [(&str, Fake, &[Must]); 13] = [
+const FAKES: [(&str, Fake, &[Must]); 15] = [
     ("is stock itself but answers sooner", sooner, &[WinAll("")]),
     ("says nothing", silent, &[WinNone("")]),
     (
@@ -187,6 +204,8 @@ const FAKES: [(&str, Fake, &[Must]); 13] = [
     ("adds 500 creatures", creatures, &[WinNone("shows no creature")]),
     ("lets no creature walk into view", rooted, &[LoseSome("shows "), LoseSome("state ")]),
     ("adds 500 structures", structures, &[WinNone("shows no other thing")]),
+    ("drops 30 more supply crates", crates, &[WinNone("shows no other thing")]),
+    ("gives nothing for a blow", gives_nothing, &[WinNone("answers ServerStopAltFire (crafting)")]),
     ("adds 500 unreadable packets", noise, &[WinNone("sends nothing unreadable")]),
     ("says 9999 for every decimal", decimals, &[LoseSome("answers ")]),
     ("kills the survivor", dies, &[LoseSome("state PlayerPawn")]),

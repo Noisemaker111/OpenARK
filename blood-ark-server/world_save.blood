@@ -1177,6 +1177,13 @@ pub fn hydrate_full_world_from_save(
                 }
             }
         }
+        let saved_paint_id = match ws_read_obj_index(save, obj, "StructurePainting1") {
+            .Some(pi) => (ws_read_i64(save, save.objects[pi], "UniquePaintingId", 0i32) ?? 0i64).to_i32()
+            .None => match ws_read_obj_index(save, obj, "PaintingComponent") {
+                .Some(pi) => (ws_read_i64(save, save.objects[pi], "UniquePaintingId", 0i32) ?? 0i64).to_i32()
+                .None => 0i32
+            }
+        }
         metadata.push(ActorMetadata {
             class_name: move cls_name,
             player_name: move player_name,
@@ -1198,6 +1205,7 @@ pub fn hydrate_full_world_from_save(
             owning_player_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
             tamed_points: tamed_pts,
             base_max_status: [0.0f32; 10],
+            unique_painting_id: saved_paint_id,
         })
 
         if is_player_obj {

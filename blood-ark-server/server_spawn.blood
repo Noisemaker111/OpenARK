@@ -67,9 +67,21 @@ fn ArkServer.spawn_initial_channels(
     let _ = srv.layout_pc.set_by_name(mut pc_vals, "CurrentPlayerCharacterLocation", .Vector { v: Vec3.new(px, py, pz) })
     let pc_spawn = ActorSpawnHeader.dynamic(pc_guid, pc_archetype, Vec3.new(px, py, pz), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     pc_spawn.net_player_index = .Some(0u8)
+    let paint_guid = srv.guid_cache.get_or_assign_static(pc_guid, "PaintingStreamingComp", .None)
+    let paint_layout = RepLayout.new("PaintingStreamingComponent")
+    paint_layout.add(1u16, "bIsActive", .Bool, .None)
+    let paint_vals = paint_layout.default_values()
+    let _ = paint_layout.set_by_name(mut paint_vals, "bIsActive", .Bool { v: true })
+    let paint_sent = RepState.new(paint_layout)
+    let _ = paint_layout.set_by_name(mut paint_sent.values, "bIsActive", .Bool { v: false })
+    let pc_subs = Vec.with_capacity<SubobjectRepEntry>(1u64)
+    pc_subs.push(SubobjectRepEntry {
+        guid: paint_guid, class_guid: NetworkGuid.invalid(), stably_named: true,
+        layout: move paint_layout, live_values: move paint_vals, rep_state: move paint_sent,
+    })
     if (try {
-        srv.peers[pi].pc_channel.replicate_properties(
-            pc_spawn, Vec.new<NetworkGuid>(), srv.layout_pc, pc_vals, owner_flags,
+        srv.peers[pi].pc_channel.replicate_properties_and_subobjects(
+            pc_spawn, Vec.new<NetworkGuid>(), srv.layout_pc, pc_vals, mut pc_subs, owner_flags,
             mut srv.peers[pi].package_map, srv.guid_cache,
         )?
     } catch { NetError { .. } => .None }) is .Some((b, ex)) {

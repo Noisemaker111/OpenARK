@@ -58,3 +58,16 @@ pub struct ArkfixHostV1 {
 
 unsafe impl Sync for ArkfixHostV1 {}
 unsafe impl Send for ArkfixHostV1 {}
+
+/// Calls a `dlsym`-resolved `arkfix_activate_v1` symbol with a null host pointer to verify the
+/// exported C-ABI entry point is callable and rejects invalid hosts (`-1`) without crashing.
+///
+/// # Safety
+/// `activate_sym` must be a valid pointer to `arkfix_activate_v1` resolved via `dlsym`.
+pub unsafe fn probe_arkfix_activate_null(activate_sym: usize) -> i32 {
+    type ActivateFn = unsafe extern "C" fn(*const ArkfixHostV1, *mut u32, *mut u32) -> i32;
+    let f: ActivateFn = unsafe { std::mem::transmute(activate_sym) };
+    let mut hooks = 0u32;
+    let mut taps = 0u32;
+    unsafe { f(std::ptr::null(), &mut hooks, &mut taps) }
+}

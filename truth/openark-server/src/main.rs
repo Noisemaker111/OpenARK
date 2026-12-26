@@ -317,7 +317,52 @@ fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String
 
 fn recorded(pack: &Path, name: &str) -> Res<Vec<WireEvent>> {
     let dir = pack.join("sessions").join(name);
-    Ok(redecode_with_layout(&read(&dir.join("stock.jsonl"))?, false, Some(&read(&dir.join("net-layout.txt"))?))?.1)
+    Ok(redecode_with_layout(&read(&dir.join("stock.jsonl"))?, false, Some(&tables(pack, name)?))?.1)
+}
+
+/// The class a path in a class dump is about: `/Game/Dinos/Rex.Rex_C` and a call of it, `/Game/Dinos/Rex.Rex_C.Bite`, are Rex_C's.
+/// On the wire a class goes by that word alone.
+fn class(path: &str) -> &str {
+    let last = path.rsplit_once('/').map_or(path, |(_, last)| last);
+    last.split('.').nth(1).unwrap_or(last)
+}
+
+/// The blocks of a class dump that say what a class or a call holds, each with the class it is about.
+fn blocks(text: &str) -> Vec<(&str, String)> {
+    let mut all: Vec<(&str, String)> = Vec::new();
+    for l in text.lines().filter(|l| !l.is_empty() && !l.starts_with("G\t")) {
+        if l.starts_with("N\t") || l.starts_with("L\t") { all.push((class(l.split('\t').nth(1).unwrap_or_default()), String::new())) }
+        if let Some((_, b)) = all.last_mut() { *b += l; *b += "\n"; }
+    }
+    all
+}
+
+/// What the real server had for every class it replicated in this recording, and after it for the classes only another recording of
+/// the same game has: a build may show a raptor where stock had none in view, and it reads the same there.
+fn tables(pack: &Path, name: &str) -> Res<String> {
+    static EVERY: std::sync::OnceLock<Res<Vec<String>>> = std::sync::OnceLock::new();
+    let of = |n: &str| read(&pack.join("sessions").join(n).join("net-layout.txt"));
+    let every = EVERY.get_or_init(|| names(pack)?.iter().map(|n| of(n)).collect()).as_ref().map_err(Clone::clone)?;
+    let mut text = of(name)?;
+    if !text.ends_with('\n') { text.push('\n') }
+    let mut have: std::collections::HashSet<String> = blocks(&text).iter().map(|(class, _)| class.to_string()).collect();
+    for other in every {
+        let more: Vec<_> = blocks(other).into_iter().filter(|(class, _)| !have.contains(*class)).collect();
+        for (class, block) in &more {
+            have.insert(class.to_string());
+            text += block;
+        }
+    }
+    Ok(text)
+}
+
+/// When a recording began, Unix ms, by what the real server told its player the time was.
+fn began(stock: &[WireEvent]) -> Res<u64> {
+    let first = stock.first().map_or(0, |e| e.t_ms);
+    stock.iter().filter(|e| e.dir == WireDir::S2C).find_map(|e| {
+        let secs: u64 = e.props.iter().find(|(n, _)| n == "TimeUTC")?.1.display_short().parse().ok()?;
+        Some((secs * 1000).saturating_sub(e.t_ms - first))
+    }).ok_or_else(|| "the recording never says what time it was".into())
 }
 
 /// A socket that holds as much as this machine lets one: a server can say hundreds of packets in one tick.
@@ -330,12 +375,11 @@ fn mailbox() -> std::io::Result<std::net::UdpSocket> {
 
 /// What the server under test sent for one recording's requests, why the replay stopped early, and how long it took.
 fn ours(pack: &Path, name: &str, stock: &[WireEvent], at: gameplay::clock::Session) -> Res<(Vec<WireEvent>, Option<String>, String)> {
-    let dir = pack.join("sessions").join(name);
-    let layout = read(&dir.join("net-layout.txt"))?;
+    let layout = tables(pack, name)?;
     let t = Instant::now();
     let socket = mailbox().map_err(|e| format!("no socket: {e}"))?;
     let kept = socket.try_clone().map_err(|e| format!("no socket: {e}"))?;
-    gameplay::clock::start(at, socket)?;
+    gameplay::clock::start(at, socket, began(stock)?)?;
     let sink = VecWireSink::new();
     let sent = gameplay::replay_events(stock.to_vec(), &layout, std::net::SocketAddr::from(([127, 0, 0, 1], at.game)), &*sink);
     let ticks = gameplay::clock::stop();
