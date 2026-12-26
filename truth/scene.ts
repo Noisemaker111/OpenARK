@@ -170,16 +170,18 @@ async function goto(x: number, y: number, pid: number): Promise<void> {
 
 /** Walks up to a creature, which may walk off meanwhile: look at it, a few steps, look again. */
 async function approach(what: string, near: number, pid: number): Promise<void> {
+  let was = NaN;
   for (let n = 0; n < 60; n++) {
     let said = "";
     if (await drive(["act", `look-at:${what}`], pid, (l) => { said += l; })) throw new Error(`no ${what} is in sight`);
     const far = Number(/ (\d+) cm away/.exec(said)?.[1] ?? NaN);
     if (!(far >= 0)) throw new Error(`how far ${what} is was not said: ${said}`);
+    was = far;
     if (far <= near) return console.log(`${far} cm from ${what}`);
     const run = far - near > 800;
-    await drive(["act", ...(run ? ["key:LeftShift:press"] : []), "key:W:press", `sleep:${Math.max(60, Math.min(1500, (far - near) * (run ? 0.8 : 1.6)))}`, "key:W:release", ...(run ? ["key:LeftShift:release"] : [])], pid, () => {});
+    await drive(["act", ...(run ? ["key:LeftShift:press"] : []), "key:W:press", `sleep:${Math.max(150, Math.min(1500, (far - near) * (run ? 0.8 : 3)))}`, "key:W:release", ...(run ? ["key:LeftShift:release"] : [])], pid, () => {});
   }
-  throw new Error(`never got within ${near} cm of ${what}`);
+  throw new Error(`never got within ${near} cm of ${what}, ${was} cm at the last look`);
 }
 
 /** Uses a thing (`use:<what>,<step>`): looks at it and presses the key; when something is in the way, a step to the side and again. */

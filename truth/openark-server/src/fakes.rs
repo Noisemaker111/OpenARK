@@ -1,6 +1,6 @@
 //! Fake servers made from stock's own packets. Each is wrong in one way a player would notice, and the score has to notice too:
 //! a pack is not signed while one of them gets away with it. One is right, and has to win everything.
-use crate::features::{Session, score};
+use crate::features::{ARRIVING_MS, Session, score};
 use ark_server_net::wire_proxy::{WireDir, WireEvent, WireValue};
 
 type Fake = fn(&[WireEvent]) -> Vec<WireEvent>;
@@ -121,6 +121,25 @@ fn nameless(events: &[WireEvent]) -> Vec<WireEvent> {
     all
 }
 
+/// Its creatures stand where they stood: nothing that was not in view at first ever comes into it.
+fn rooted(events: &[WireEvent]) -> Vec<WireEvent> {
+    let creature = |e: &WireEvent| from_server(e) && e.kind == "spawn" && e.class.as_deref().or(e.actor.as_deref()).is_some_and(|c| c.contains("Character_BP"));
+    let began = events.iter().find(|e| creature(e)).map_or(0, |e| e.t_ms);
+    let mut never = std::collections::HashSet::new();
+    let mut all = Vec::new();
+    for e in events {
+        if from_server(e) && e.kind == "spawn" && let Some(g) = e.guid {
+            // Numbers are reused.
+            if creature(e) && e.t_ms > began + ARRIVING_MS { never.insert(g); } else { never.remove(&g); }
+        }
+        let its = |g: Option<u32>| g.is_some_and(|g| never.contains(&g));
+        if !from_server(e) || !(its(e.guid) || its(e.actor_guid)) {
+            all.push(e.clone());
+        }
+    }
+    all
+}
+
 /// Stock, on this machine instead of across the internet: right in everything, and sooner.
 fn sooner(events: &[WireEvent]) -> Vec<WireEvent> {
     let mut all = events.to_vec();
@@ -139,7 +158,7 @@ enum Must {
 }
 use Must::{LoseSome, WinAll, WinNone};
 
-const FAKES: [(&str, Fake, &[Must]); 11] = [
+const FAKES: [(&str, Fake, &[Must]); 12] = [
     ("is stock itself but answers sooner", sooner, &[WinAll("")]),
     ("says nothing", silent, &[WinNone("")]),
     (
@@ -148,6 +167,7 @@ const FAKES: [(&str, Fake, &[Must]); 11] = [
         &[WinNone("makes no"), WinNone("shows no"), WinNone("sends nothing"), WinNone("every request"), WinNone("answers ")],
     ),
     ("adds 500 creatures", creatures, &[WinNone("shows no creature")]),
+    ("lets no creature walk into view", rooted, &[LoseSome("shows "), LoseSome("state ")]),
     ("adds 500 structures", structures, &[WinNone("shows no other thing")]),
     ("adds 500 unreadable packets", noise, &[WinNone("sends nothing unreadable")]),
     ("says 9999 for every decimal", decimals, &[LoseSome("answers ")]),
