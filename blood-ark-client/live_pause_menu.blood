@@ -13,6 +13,7 @@ pub struct LivePauseMenu {
     pub prev_key_mask: u32
     pub prev_craft_count: u64
     pub craft_end_t: f32
+    pub tpv_zoom_m: f32
 }
 
 /// Returns a default closed `LivePauseMenu` (`1.0x` mouse sensitivity, `0.78 rad` vertical FOV).
@@ -26,6 +27,7 @@ pub fn LivePauseMenu.new() -> LivePauseMenu {
         prev_key_mask: 0u32,
         prev_craft_count: 0u64,
         craft_end_t: 0.0f32,
+        tpv_zoom_m: 0.0f32,
     }
 }
 
@@ -56,11 +58,32 @@ pub fn live_sky_from_server(
         default_tod
     }
     let sky = SkyParams.from_map_settings(map_sky, tod, sim_t)
-    // Dynamic dawn/dusk/night mist modulation
-    if tod < 6.5f32 || tod > 18.5f32 {
-        sky.fog_density = std.f32.min(0.65f32, sky.fog_density + 0.08f32)
+    if live_sess_opt is .Some(ls) {
+        let extra = ls.rpc_events.weather_fog + ls.rpc_events.weather_rain
+        if extra > 0.0f32 {
+            sky.fog_density = std.f32.min(1.0f32, sky.fog_density + extra)
+        }
     }
     sky
+}
+
+/// Builds a third-person orbital camera `tpv_zoom_m` behind the survivor, clamped above terrain.
+/// @derived AShooterCharacter::CalcCamera (ShooterGame.pdb)
+pub fn tpv_survivor_camera(
+    s: SurvivorController,
+    terrain: DecodedIslandTerrain,
+    tpv_zoom_m: f32,
+    width: u32,
+    height: u32,
+    fov_y: f32,
+) -> Camera {
+    let cp = std.f32.cos(s.pitch_rad); let sp = std.f32.sin(s.pitch_rad)
+    let sy = std.f32.sin(s.yaw_rad); let cy = std.f32.cos(s.yaw_rad)
+    let look_x = s.x; let look_y = s.y + s.eye_height; let look_z = s.z
+    let cam_x = look_x - sy * cp * tpv_zoom_m
+    let cam_z = look_z - cy * cp * tpv_zoom_m
+    let cam_y = std.f32.max(look_y - sp * tpv_zoom_m + 0.65f32, terrain.sample_y_m(cam_x, cam_z) + 0.45f32)
+    Camera.look_at(math.Vec3.new(cam_x, cam_y, cam_z), math.Vec3.new(look_x, look_y, look_z), width, height, fov_y, 1650.0f32)
 }
 
 /// Steps `Esc` pause menu input (Resume, Mouse Sensitivity, FOV, Disconnect) and updates live
@@ -71,18 +94,22 @@ pub fn handle_pause_and_craft_progress(
     chat_open: bool,
     sim_t: f32,
     active_remote_struct_guid: u32,
+    build_active: bool,
     mut pause: LivePauseMenu,
     mut inv_ui_on: bool,
-    live_sess_opt: Option<LiveUdpSession>,
+    mut live_sess_opt: Option<LiveUdpSession>,
     mut umg_hud: UmgHudUi,
     mut inv_ui_dirty: bool,
-) needs { std.sys.Stdio, ArkWin32Host } {
+) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host } {
     if !chat_open {
         let tbuf = Vec.filled(32u64, 0u8)
         let n = ArkWin32Host.poll_text(mut tbuf.items.slice_mut(0u64, 32u64))
-        let saw_esc = false
+        let saw_esc = false; let saw_k = false; let saw_x = false
         for i in 0..n {
-            if tbuf[i.to_u64()] == 27u8 { saw_esc = true }
+            let b = tbuf[i.to_u64()]
+            if b == 27u8 { saw_esc = true }
+            if b == 75u8 { saw_k = true }
+            if b == 88u8 { saw_x = true }
         }
         if saw_esc {
             if inv_ui_on {
@@ -94,6 +121,25 @@ pub fn handle_pause_and_craft_progress(
                 write_line("pause_menu: open=${pause.open} sens=${pause.mouse_sens} fov=${pause.fov_y}")
             }
             inv_ui_dirty = true
+        }
+        if saw_k && !inv_ui_on && !pause.open {
+            pause.tpv_zoom_m = if pause.tpv_zoom_m > 0.25f32 { 0.0f32 } else { 4.2f32 }
+            write_line("tpv_camera: zoom_m=${pause.tpv_zoom_m}")
+        }
+        if saw_x && !inv_ui_on && !pause.open && umg_hud.hud_state.target.active && umg_hud.hud_state.target.struct_guid != 0u32 {
+            let sguid = umg_hud.hud_state.target.struct_guid
+            match std.mem.replace(mut live_sess_opt, .None) {
+                .Some(sess) => {
+                    let sent = sess.send_demolish_structure_rpc(sguid)
+                    write_line("structure_demolish: struct_guid=$sguid rpc_sent=$sent")
+                    close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                }
+                .None => {}
+            }
+        }
+        // AShooterCharacter::UpdateOrbitCamera orbit spring-arm zoom range (0..8.5m)
+        if !inv_ui_on && !pause.open && !build_active && pst.wheel_delta != 0i32 {
+            pause.tpv_zoom_m = std.f32.clamp(pause.tpv_zoom_m - pst.wheel_delta.to_f32() * 0.65f32, 0.0f32, 8.5f32)
         }
     }
     let newly = pst.key_mask & (pause.prev_key_mask ^ 0xFFFF_FFFFu32)

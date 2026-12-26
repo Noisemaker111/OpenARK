@@ -1889,7 +1889,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 mut active_hb_slot, mut prev_hb_mask, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
-            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, active_remote_struct_guid, mut pause_menu, mut inv_ui_on, live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
+            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, active_remote_struct_guid, build.kind != 0u16, mut pause_menu, mut inv_ui_on, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
             handle_e_interact(
                 pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(), sound_bank,
                 mut surv, mut flyer_ctrl, mut live_sess_opt,
@@ -2000,7 +2000,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                         if active_hb_slot < HOTBAR_SLOT_COUNT.to_u32() {
                             if sess.item_at_hotbar_slot(active_hb_slot) is .Some(rit) {
                                 let wkey = weapon_key_from_class_name(rit.class_name)
-                                if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+                                if pause_menu.tpv_zoom_m <= 0.25f32 && std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                                     if !wkey.is_empty() && bank.active_weapon_name != wkey {
                                         let _ = bank.select_weapon_key(active_hb_slot, wkey, dirs.content_root, dirs.seekfree_root, cfg.max_tex)
                                         write_line("hotbar_autosync: slot=${active_hb_slot + 1u32} class='${rit.class_name}' weapon='${bank.active_weapon_name}'")
@@ -2027,7 +2027,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                         }
                         let dino_ox = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x - eye.x * 100.0f32 } else { terrain.origin_ue_x }
                         let dino_oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y - eye.z * 100.0f32 } else { terrain.origin_ue_y }
-                        let _ = live_dino_bank.upload_instances(terrain, all_colliders.view_of(), dino_ox, dino_oy, .Some(sess.actors.clone()))
+                        let _ = live_dino_bank.upload_instances_ex(terrain, all_colliders.view_of(), dino_ox, dino_oy, .Some(sess.actors.clone()), if pause_menu.tpv_zoom_m > 0.25f32 { .Some((surv.x, surv.y, surv.z, surv.yaw_rad)) } else { .None })
                         inv_ui_dirty = true
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
@@ -2075,7 +2075,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 Camera.mounted_flyer(math.Vec3.new(flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z), flyer_ctrl.yaw_rad, cur_w, cur_h)
             } else if cfg.fly_camera || cfg.aerial_cam {
                 fly_cam.to_camera(cur_w, cur_h, 0.84f32, 2200.0f32)
-            } else {
+            } else if pause_menu.tpv_zoom_m > 0.25f32 { tpv_survivor_camera(surv, terrain, pause_menu.tpv_zoom_m, cur_w, cur_h, pause_menu.fov_y) } else {
                 surv.to_camera(cur_w, cur_h, pause_menu.fov_y, 1650.0f32)
             }
             if live_sess_opt is .Some(ls) {
@@ -2088,7 +2088,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 build.sync_placed(ls.structures.clone(), terrain, origin, dirs, cfg.max_tex, mut all_colliders, mut env_fx)
                 build.preview(ls.structures.clone(), cam.position, surv.yaw_rad, surv.pitch_rad, terrain, origin, dirs, cfg.max_tex)
             }
-            if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
+            if pause_menu.tpv_zoom_m <= 0.25f32 && std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                 bank.step_swing(dt)
                 let spd = std.f32.sqrt(surv.vx * surv.vx + surv.vz * surv.vz)
                 if bank.update_frame(cam, sim_t, spd) is .Some((tx, ty, tz)) {

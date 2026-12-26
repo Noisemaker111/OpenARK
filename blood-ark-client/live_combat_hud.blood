@@ -15,6 +15,7 @@ pub struct HudTargetInfo {
     pub is_hurt: bool
     pub is_knocked_out: bool
     pub dist_m: f32
+    pub struct_guid: u32 = 0u32
 }
 
 /// Returns an inactive `HudTargetInfo` (emits zero HUD widgets).
@@ -22,7 +23,7 @@ pub struct HudTargetInfo {
 pub fn HudTargetInfo.none() -> HudTargetInfo {
     HudTargetInfo {
         active: false, species_label: "", health: 0.0f32, max_health: 0.0f32,
-        is_hurt: false, is_knocked_out: false, dist_m: 0.0f32,
+        is_hurt: false, is_knocked_out: false, dist_m: 0.0f32, struct_guid: 0u32,
     }
 }
 
@@ -63,7 +64,40 @@ pub fn find_aimed_live_dino(
     best
 }
 
-/// Updates `umg_hud.hud_state.target` from the live replicated actor map and marks HUD dirty on change.
+/// Finds the closest non-destroyed replicated structure within 8 m inside the player's forward look cone.
+/// @derived APrimalStructure::GetHUDText (ShooterGame.pdb)
+pub fn find_aimed_live_structure(
+    structures: Map<u32, ReplicatedStructureState>,
+    p_ue_x: f32,
+    p_ue_y: f32,
+    yaw_rad: f32,
+) -> HudTargetInfo {
+    let fwd_x = std.f32.sin(yaw_rad); let fwd_y = std.f32.cos(yaw_rad)
+    let best_d2 = 640_000.0f32 // 8 m in UE cm^2
+    let best = HudTargetInfo.none()
+    let keys = structures.keys_view()
+    for i in 0..keys.len() {
+        let .Some(st) = structures.lookup(keys[i]) else { continue }
+        if st.destroyed { continue }
+        let dx = st.px - p_ue_x; let dy = st.py - p_ue_y
+        let d2 = dx * dx + dy * dy
+        if d2 <= 1.0f32 || d2 >= best_d2 { continue }
+        let dist = std.f32.sqrt(d2)
+        if (dx * fwd_x + dy * fwd_y) / dist < 0.72f32 { continue }
+        best_d2 = d2
+        let label = clean_toast_item_name(st.class_name)
+        best = HudTargetInfo {
+            active: true,
+            species_label: if label.is_empty() { "Structure [X Demolish]" } else { "$label [X Demolish]" },
+            health: st.health, max_health: st.max_health,
+            is_hurt: st.health < st.max_health, is_knocked_out: false,
+            dist_m: dist * 0.01f32, struct_guid: st.actor_guid,
+        }
+    }
+    best
+}
+
+/// Updates `umg_hud.hud_state.target` from the live replicated actor & structure maps and marks HUD dirty on change.
 /// @derived AShooterHUD::DrawActorFloatingHUD (ShooterGame.pdb)
 pub fn sync_hud_combat_target(
     live_sess_opt: Option<LiveUdpSession>,
@@ -75,7 +109,8 @@ pub fn sync_hud_combat_target(
     let next = if live_sess_opt is .Some(ls) {
         let px = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
         let py = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
-        find_aimed_live_dino(ls.actors, px, py, surv.yaw_rad)
+        let dino_t = find_aimed_live_dino(ls.actors, px, py, surv.yaw_rad)
+        if dino_t.active { move dino_t } else { find_aimed_live_structure(ls.structures, px, py, surv.yaw_rad) }
     } else {
         HudTargetInfo.none()
     }

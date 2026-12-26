@@ -508,20 +508,21 @@ pub fn LiveDinoBank.reskin(bank: LiveDinoBank, sim_t: f32) needs { ArkWgpuHost, 
     bank.reskin_live(sim_t, .None)
 }
 
-/// Uploads live server-replicated creature instances per species into `bank`'s GPU slots
-/// using the shared player/structure world origin (`origin_ue_x/y`).
+/// Uploads live server-replicated creature instances (plus optional local third-person survivor)
+/// per species into `bank`'s GPU slots using the shared world origin (`origin_ue_x/y`).
 /// Returns `(n_raptors, n_dodos, total_live_drawn)`.
 /// @derived AActor::PostNetReceiveLocationAndRotation (ShooterGame.pdb)
-pub fn LiveDinoBank.upload_instances(
+pub fn LiveDinoBank.upload_instances_ex(
     bank: LiveDinoBank,
     terrain: DecodedIslandTerrain,
     colliders: [WorldColliderBox],
     origin_ue_x: f32,
     origin_ue_y: f32,
     live_actors: Option<Map<u32, ReplicatedActorState>>,
+    local_tpv: Option<(f32, f32, f32, f32)>,
 ) -> (u32, u32, u32) needs { ArkWgpuHost } {
-    let .Some(amap) = live_actors else { return (0u32, 0u32, 0u32) }
-    if amap.is_empty() || bank.parts.is_empty() { return (0u32, 0u32, 0u32) }
+    if bank.parts.is_empty() { return (0u32, 0u32, 0u32) }
+    if live_actors.is_none() && local_tpv.is_none() { return (0u32, 0u32, 0u32) }
 
     let all_x = Vec.new<f32>()
     let all_z = Vec.new<f32>()
@@ -529,26 +530,32 @@ pub fn LiveDinoBank.upload_instances(
     let all_sp = Vec.new<u8>()
     let all_hurt = Vec.new<bool>()
 
-    let keys = amap.keys_view()
-    for ki in 0..keys.len() {
-        if all_x.len() >= 64u64 { break }
-        let .Some(st) = amap.lookup(keys[ki]) else { continue }
-        if st.is_dead || st.health <= 0.0f32 { continue }
-        let dx_uu = st.px - origin_ue_x
-        let dy_uu = st.py - origin_ue_y
-        if std.f32.abs(dx_uu) > 78000.0f32 || std.f32.abs(dy_uu) > 78000.0f32 { continue }
-        all_x.push(dx_uu * terrain.world_scale)
-        all_z.push(dy_uu * terrain.world_scale)
-        all_yaw.push(st.yaw_deg * (std.f32.PI / 180.0f32))
-        let sp = if st.species_kind != DINO_SPECIES_UNKNOWN {
-            st.species_kind
-        } else if (all_x.len() & 1u64) == 1u64 {
-            DINO_SPECIES_RAPTOR
-        } else {
-            DINO_SPECIES_DODO
+    if live_actors is .Some(amap) {
+        let keys = amap.keys_view()
+        for ki in 0..keys.len() {
+            if all_x.len() >= 63u64 { break }
+            let .Some(st) = amap.lookup(keys[ki]) else { continue }
+            if st.is_dead || st.health <= 0.0f32 { continue }
+            let dx_uu = st.px - origin_ue_x
+            let dy_uu = st.py - origin_ue_y
+            if std.f32.abs(dx_uu) > 78000.0f32 || std.f32.abs(dy_uu) > 78000.0f32 { continue }
+            all_x.push(dx_uu * terrain.world_scale)
+            all_z.push(dy_uu * terrain.world_scale)
+            all_yaw.push(st.yaw_deg * (std.f32.PI / 180.0f32))
+            let sp = if st.species_kind != DINO_SPECIES_UNKNOWN {
+                st.species_kind
+            } else if (all_x.len() & 1u64) == 1u64 {
+                DINO_SPECIES_RAPTOR
+            } else {
+                DINO_SPECIES_DODO
+            }
+            all_sp.push(sp)
+            all_hurt.push(st.hurt_seq > 0u32 && st.health < st.max_health)
         }
-        all_sp.push(sp)
-        all_hurt.push(st.hurt_seq > 0u32 && st.health < st.max_health)
+    }
+    if local_tpv is .Some((lx, _ly, lz, lyaw)) {
+        all_x.push(lx); all_z.push(lz); all_yaw.push(lyaw)
+        all_sp.push(DINO_SPECIES_HUMAN); all_hurt.push(false)
     }
 
     let total_n = all_x.len()
@@ -594,6 +601,19 @@ pub fn LiveDinoBank.upload_instances(
         }
     }
     (n_rap, n_dod, n_tot)
+}
+
+/// Uploads live server-replicated creature instances per species into `bank`'s GPU slots.
+/// @derived AActor::PostNetReceiveLocationAndRotation (ShooterGame.pdb)
+pub fn LiveDinoBank.upload_instances(
+    bank: LiveDinoBank,
+    terrain: DecodedIslandTerrain,
+    colliders: [WorldColliderBox],
+    origin_ue_x: f32,
+    origin_ue_y: f32,
+    live_actors: Option<Map<u32, ReplicatedActorState>>,
+) -> (u32, u32, u32) needs { ArkWgpuHost } {
+    bank.upload_instances_ex(terrain, colliders, origin_ue_x, origin_ue_y, live_actors, .None)
 }
 
 test "infer_dino_species_kind recognizes all 21 core TheIsland species and anim states" {

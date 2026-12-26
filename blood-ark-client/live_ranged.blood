@@ -9,6 +9,19 @@ pub const RPC_WEAPON_SERVER_SET_PULL_STRING: u32 = 62u32
 pub const WEAPON_LAUNCHER_MAX_FIELD_INDEX: u32 = 61u32
 pub const WEAPON_BOW_MAX_FIELD_INDEX: u32 = 63u32
 pub const RPC_PC_SERVER_DROP_FROM_REMOTE_INVENTORY: u32 = 268u32
+pub const MULTI_USE_DEMOLISH_STRUCTURE: i32 = 201i32
+
+/// Sends `ServerMultiUse(struct_guid, 201)` to demolish an owned structure on `blood-ark-server`.
+/// @derived ShooterGameServer.pdb APrimalStructure::ServerDemolish, MULTI_USE_DEMOLISH (201)
+pub fn LiveUdpSession.send_demolish_structure_rpc(mut sess: LiveUdpSession, struct_guid: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || struct_guid == 0u32 { return false }
+    let body = build_server_multi_use_rpc_bunch(struct_guid, MULTI_USE_DEMOLISH_STRUCTURE)
+    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
 
 /// Encodes `AShooterPlayerController::ServerDropFromRemoteInventory(InventoryComp, ItemID)` (RPC 268).
 /// Works for both the survivor's own inventory component and open remote containers.
@@ -35,14 +48,17 @@ pub fn LiveUdpSession.send_drop_item_rpc(mut sess: LiveUdpSession, inv_comp_guid
     sent > 0u64
 }
 
-/// Records a newly-opened held weapon actor channel in `rpc_events`.
-/// @derived ShooterGameServer.pdb AShooterCharacter::SetCurrentWeapon
+/// Records a newly-opened held weapon actor channel or weather matinee channel in `rpc_events`.
+/// @derived ShooterGameServer.pdb AShooterCharacter::SetCurrentWeapon, AMatineeActor (weather)
 pub fn record_held_weapon_open(mut rpc_events: LiveRpcEvents, ch_index: u32, actor_guid: u32, arch_path: str) {
     if arch_path.contains("Weap") {
         rpc_events.held_weapon_ch = ch_index
         rpc_events.held_weapon_guid = actor_guid
         rpc_events.held_weapon_arch = arch_path.clone()
     }
+    let lo = arch_path.lower()
+    if lo.contains("rain") { rpc_events.weather_rain = 0.75f32 }
+    if lo.contains("fog") || lo.contains("storm") { rpc_events.weather_fog = 0.75f32 }
 }
 
 /// Returns the cooked projectile RPC family (`3` = `PrimalWeaponBow`, `2` = `ShooterWeapon_Projectile`,
