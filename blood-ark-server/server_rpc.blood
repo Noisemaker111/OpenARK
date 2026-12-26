@@ -206,7 +206,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if outcome is .Placed { .. } {
                 srv.total_structures_placed += 1u64
                 srv.structures.structures[srv.structures.structures.len() - 1u64].last_ally_secs = srv.world_time_secs()
-                if std.mem.take(mut srv.structures.replacing) is .Some(old) { srv.demolish_structure(pi, ai, srv.structures.structures[old].actor_guid) }
+                if std.mem.take(mut srv.structures.replacing) is .Some(old) { srv.demolish_structure(pi, ai, srv.structures.structures[old].actor_guid, false) }
                 srv.snap_wiring(srv.structures.structures.len() - 1u64)
                 if inv_item_opt.is_some() {
                     let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
@@ -307,7 +307,10 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 return
             }
             if use_idx == MULTI_USE_DEMOLISH || use_idx == MULTI_USE_PICKUP_STRUCTURE || use_idx == MULTI_USE_REPAIR {
+                let known = srv.structures.find_by_guid(for_obj).is_some()
                 srv.take_down_structure(pi, ai, for_obj, use_idx)
+                // Stock answers every pick on an object once the object has dealt with it.
+                if known { let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: for_obj }, .Int32 { v: use_idx }]) }
                 return
             }
             if srv.structures.toggle_door(for_obj, team, steam_id).is_some() {
