@@ -846,7 +846,8 @@ pub fn step_ai_and_status_tick(
         } else if gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i]
             && gp.species_id[i] != SPECIES_BROODMOTHER && gp.species_id[i] != SPECIES_MEGAPITHECUS
         {
-            let regen = actors.health[i] + 0.25f32 * dt
+            // @derived cooked DinoCharacterStatusComponent_BP.uasset RecoveryRateStatusValue[0] = 1.0; ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
+            let regen = actors.health[i] + 1.0f32 * dt
             actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
         }
         // Conscious tamed dinos accumulate passive XP (`ExperienceAutomaticConsciousIncreaseSpeed` = 0.01,
