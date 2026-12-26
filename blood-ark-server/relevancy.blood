@@ -376,16 +376,23 @@ pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals:
     let y = srv.actors.py[ai]
     let pz = srv.actors.pz[ai]
     let land = srv.collision.landscape_z_at(x, y, pz + 60.0f32)
-    if srv.collision.static_bvh.raycast(Vec3 { x, y, z: pz + 60.0f32 }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) is .Some(hit) && hit.normal.z >= 0.45f32 {
-        let on_mesh = match land { .Some(lz) => hit.impact_point.z > lz - 5.0f32, .None => true }
-        if on_mesh {
-            let path = static_base_path_for_face(srv.collision, hit.face_index)
-            if !path.is_empty() {
-                let base_guid = srv.guid_cache.register_static_path(path, Guid.zero())
-                let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base_guid })
-                return
-            }
+    let ray_z = pz + 60.0f32
+    for _ in 0..4 {
+        let .Some(hit) = srv.collision.static_bvh.raycast(Vec3 { x, y, z: ray_z }, Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }, 1.0f32) else { break }
+        if hit.normal.z < 0.45f32 { break }
+        let path = static_base_path_for_face(srv.collision, hit.face_index)
+        let path_lo = ascii_lower_str(path.clone())
+        if path_lo.contains(".theisland:persistentlevel.") && !path_lo.contains("staticmesh") {
+            ray_z = hit.impact_point.z - 1.0f32
+            continue
         }
+        let on_mesh = match land { .Some(lz) => hit.impact_point.z > lz - 5.0f32, .None => true }
+        if on_mesh && !path.is_empty() {
+            let base_guid = srv.guid_cache.register_static_path(path, Guid.zero())
+            let _ = srv.layout_dino.set_by_name(mut d_vals, "ReplicatedBasedMovement.MovementBase", .Object { v: base_guid })
+            return
+        }
+        break
     }
     let tile_name = landscape_tile_name_at(srv.collision, x, y)
     if tile_name.is_empty() { return }
@@ -411,10 +418,27 @@ pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: Ne
     let horiz = std.f32.sqrt(vx * vx + vy * vy)
     let view_pitch = saved_pitch
     let desired_pitch = saved_pitch
-    if mode == MODE_FLYING || mode == MODE_SWIMMING {
+    if mode == MODE_FLYING {
         if horiz > 1.0f32 || std.f32.abs(vz) > 1.0f32 {
             let p = std.f32.atan2(vz, horiz) * 180.0f32 / 3.14159265f32
             view_pitch = if p > 25.0f32 { 25.0f32 } else if p < -25.0f32 { -25.0f32 } else { p }
+            desired_pitch = view_pitch
+        }
+    } else if mode == MODE_SWIMMING {
+        // @derived ShooterGameServer.pdb AAIController::UpdateControlRotation (0x022576c0) FocalPoint pitch
+        if ai < srv.gameplay.len() && srv.gameplay.ai_state[ai] == AI_STATE_WANDER {
+            let gdx = srv.gameplay.goal_x[ai] - srv.actors.px[ai]
+            let gdy = srv.gameplay.goal_y[ai] - srv.actors.py[ai]
+            let gdz = srv.gameplay.goal_z[ai] - srv.actors.pz[ai]
+            let gdxy = std.f32.sqrt(gdx * gdx + gdy * gdy)
+            if gdxy > 1.0f32 {
+                let p = std.f32.atan2(gdz, gdxy) * 180.0f32 / 3.14159265f32
+                view_pitch = if p > 12.0f32 { 12.0f32 } else if p < -12.0f32 { -12.0f32 } else { p }
+                desired_pitch = view_pitch
+            }
+        } else if horiz > 1.0f32 || std.f32.abs(vz) > 1.0f32 {
+            let p = std.f32.atan2(vz, horiz) * 180.0f32 / 3.14159265f32
+            view_pitch = if p > 12.0f32 { 12.0f32 } else if p < -12.0f32 { -12.0f32 } else { p }
             desired_pitch = view_pitch
         }
     } else if mode == MODE_WALKING && horiz > 1.0f32 && ai < srv.gameplay.len() && srv.gameplay.ai_state[ai] == AI_STATE_WANDER {
