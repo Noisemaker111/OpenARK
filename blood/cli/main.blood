@@ -43,7 +43,7 @@ priv fn parse_max_flag(arg: str, fallback: u64) -> u64 {
     if n > 0u64 { n } else { fallback }
 }
 
-priv fn cmd_hygiene_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+priv fn cmd_hygiene_check(args: Vec<str>) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let root: str = "."
     let wants_json = false
     let rules_target: Option<str> = .None
@@ -104,6 +104,15 @@ priv fn cmd_hygiene_check(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Proc
             }
         }
         return 0u8
+    }
+
+    if hygiene_exists(std.path.join(root, "blood/panel/builtin_mods.blood")) {
+        let repo = resolve_path_from(caller_cwd(), root)
+        let flags: Vec<str> = if wants_json { ["--json"] } else { [] }
+        let code = run_bun_script(repo, "tools/mod-infra.ts", flags, repo)
+        if code != 0u8 {
+            return code
+        }
     }
 
     let report = match (try run_hygiene_check(root)) {
