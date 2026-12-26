@@ -52,7 +52,7 @@ against the world it loaded.
 | Settings, wire, Shiny/variant helpers | `helpers/ark-contracts/src/spell_book.rs` |
 | Runes, Layout B (`Slots`/`Discovered`), slot wheel | `ark-render/crates/ark-ui/src/spell_book/` (`rune.rs`, `pages.rs`, `wheel.rs`) |
 | Real creatures drawn offline | `ark-render/crates/ark-mesh-preview` |
-| Three held book items + engrams + recipes | `ark-render/tools/mod/spell-book/mod.json` + deterministic bundle in `dist/` (id `999000095`, ~25 KB, `WeapCompass_C` / `WeapGPS_C`) |
+| Three held book items + engrams + recipes | `ark-render/tools/mod/spell-book/mod.json` + deterministic bundle in `dist/` (id `999000095`, `WeapCompass_C` / `WeapGPS_C`) |
 | Auto-staged built-in mod (`999000095.mod`) | `ark-render/crates/ark-render/src/modsync/builtin_mods.rs` (Tiny + full-Steam `FSteamWorkshop` hooks), `installer/src/builtin_mods.rs` |
 | Client clicks, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `world_fx.rs`) |
 | Real-server proof scenario | `tools/sim/scenarios/dino-books.ts` |
@@ -60,15 +60,32 @@ against the world it loaded.
 `mod ui spellbook-index` (Discovered), `mod ui dinobook-slots` (Slots), `mod ui dinobook-slot-wheel`
 (hold-RMB wheel), and `mod ui dinobook-runes` (stages 1-5 + Shiny) render offline previews.
 
+## Crafting and inventory art
+
+| Book | Unlock | Craft at | Icon |
+|---|---|---|---|
+| Metal | Level 25, 12 points | Smithy | Weathered leather with bone relief |
+| Fabricator | Level 55, 24 points | Fabricator | Brushed metal with green circuitry |
+| Tek | Level 85, 40 points | Tek Replicator | Obsidian and gold with blue Tek inlays |
+
+The earlier bundle registered all three engrams in `AdditionalEngramBlueprintClasses` but supplied no
+`AdditionalStructureEngrams`. Stock ARK looks up the owning structure class when it fills a station's
+crafting inventory. The bundle now adds each item's class to its corresponding structure.
+The Tek Replicator remains gated by its stock Tekgram. The book uses a level-and-points engram.
+
+The three transparent PNGs in `ark-render/tools/mod/spell-book/icons/` cook into separate Texture2D
+packages. Hygiene and panel preflight check the cooked recipe links, station entries, and icon pixels.
+The inventory and hotbar use those icons. The held compass and GPS models are still used in first person.
+
 ## Verified in real Windows `ShooterGame.exe` (`rig-2` vs isolated `dinobooks` testmap)
 
 - `999000095.mod` validates and mounts cleanly via `-ForceModLoading` on Tiny with zero Steam Workshop errors (`local_fill=true -> v2 9E8A16BF5E9D24B48B9BAD6221DD08B0`).
-- All three items (`PrimalItem_DinoBook_{Metal,Fab,Tek}_C`) and engrams (`EngramEntry_DinoBook_{Metal,Fab,Tek}_C`) load, appear in inventory/hotbar/engrams, and inherit from `PrimalItem_WeaponCompass_C` (no `ItemIconMaterialParent` override) with distinct `Texture2D` icons (`Note_Icon`, `Recipe_Icon`, `PortalBlue_Icon`). Note: `ark-render/tools/mod/mod.ts` now preserves `classPackage`/`className` on `object` refs so `Texture2D` imports work.
+- All three item and engram classes loaded in the original stock test pass.
 - Held viewmodels switched from `WeapMap_C` (covered ~45% of the screen with a blank Island map) to compact `WeapCompass_C` (Metal) and `WeapGPS_C` (Fabricator & Tek), keeping 92%+ of the screen clear.
 - Ground `?` aim rune fixed upright facing the player (`WorldGlyphProjector::project` negated `ly` to match `FlatProjector`), snapped to real terrain slope via downward `ECC_WEAPON` trace (`BookAimHit::Dino` carries `normal` + `yaw_deg`), smoothed (`14→28` segs, `0.105→0.072` width to remove miter seams), and client requests `spellbook list` automatically when `cfg enabled=1` arrives.
 - `dino_motion` hooks (`RefreshBoneTransforms`, `UpdateCamera`) install cleanly on `cfg enabled=1`.
 - **F7 UI mouse clicks + dino portrait:** `ark-ui/src/spell_book/pages.rs` exposes pure `hit_test()` sharing exact design rects with `draw_book()` (tabs, scrolled list rows, `Summon`, `Spread`/`Big` arrows) plus `draw_cursor()` and a square centered medallion renderer for `TextureRef::ItemIcon`. `ark-render/crates/ark-render/src/spell_book/mod.rs` handles `WM_MOUSEMOVE`, `WM_LBUTTONDOWN`/`UP`, `WM_RBUTTONDOWN`/`UP`, `WM_MOUSEWHEEL`, and `WM_INPUT` swallow while open, resolves real cooked `APrimalDinoCharacter::GetDinoEntryIcon` textures via `map::species_icon::texture` (with `map::tames_snapshot()` full-path fallback), and adds an on-demand test-rig command file (`exe_dir()/spellbook-test.cmd`, deleted on read, zero cost when absent) so hidden-desktop playtests exercise the exact same `route_message` path.
-- **Automatic `999000095.mod` distribution (full Steam + Tiny):** Built the deterministic ~25 KB `999000095` bundle (`ark-render/tools/mod/spell-book/dist/`, timestamp `0n`, pinned by `uasset.test.ts`), embedded it in both `ark-render` (`modsync/builtin_mods.rs`, staged once on a background thread at boot and marked ready before any Steam/SteamCMD/CDN lookup) and `OpenARK.exe` (`installer/src/builtin_mods.rs`, staged on Perf/Stream installs and `copy_mods_to_tiny`/`install_missing`). Full Steam installs keep `-ForceModLoading` OFF; two targeted hooks on `FSteamWorkshop::IsSubscribedInSteam` and `FSteamWorkshop::UGC_GetItemInstallInfo` (verified in `ShooterGame.exe`) answer only for built-in ID `999000095` so stock Steam Workshop mods stay untouched.
+- **Automatic `999000095.mod` distribution (full Steam + Tiny):** Built the deterministic `999000095` bundle (`ark-render/tools/mod/spell-book/dist/`, timestamp `0n`, pinned by `uasset.test.ts`), embedded it in both `ark-render` (`modsync/builtin_mods.rs`, staged once on a background thread at boot and marked ready before any Steam/SteamCMD/CDN lookup) and `OpenARK.exe` (`installer/src/builtin_mods.rs`, staged on Perf/Stream installs and `copy_mods_to_tiny`/`install_missing`). Full Steam installs keep `-ForceModLoading` OFF; two targeted hooks on `FSteamWorkshop::IsSubscribedInSteam` and `FSteamWorkshop::UGC_GetItemInstallInfo` (verified in `ShooterGame.exe`) answer only for built-in ID `999000095` so stock Steam Workshop mods stay untouched.
 - **Release builds green:** `liblivemods.so --release` built cleanly off-box (`24 MB`, `GLIBC_2.35`), Windows `ark_payload.dll` (`9.4 MB`) + `d3d11.dll` (`463 KB`) built cleanly in release mode, `dev-check` passed all 7 checks (API, perf, hygiene, tsc, bun-test, win-client, linux-server), `ark-ui` `spell_book` (12 passed), `ark-render` `spell_book` (4 passed) + `builtin_mods` (1 passed), and `installer` `builtin_mods` (1 passed).
 
 ## Still needed before pushing live to the 6 maps

@@ -19,7 +19,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { parseManifest } from "../../../tools/mod-infra.ts";
+import { builtinModDirs, checkBuiltinCookedMods, parseManifest } from "../../../tools/mod-infra.ts";
 import { checkPanelDistFreshness } from "../lib/panel-dist.ts";
 import { packDeltaFiles, REPO, shQuote, sshRun, type SshResult } from "../lib/ssh.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../lib/live-guard.ts";
@@ -280,23 +280,11 @@ function collectModFiles(distDir: string, relEntry: string, out: BuiltinModFile[
 export function discoverBuiltinMods(repoRoot = join(REPO, "..")): BuiltinModPayload[] {
   const manifestPath = join(repoRoot, "blood", "panel", "builtin_mods.blood");
   const mods = parseManifest(readFileSync(manifestPath, "utf8"));
-  const modToolRoot = join(repoRoot, "ark-render", "tools", "mod");
-  const byId = new Map<string, string>();
-  if (existsSync(modToolRoot)) {
-    for (const ent of readdirSync(modToolRoot, { withFileTypes: true })) {
-      if (!ent.isDirectory()) continue;
-      const metaPath = join(modToolRoot, ent.name, "mod.json");
-      if (!existsSync(metaPath)) continue;
-      try {
-        const meta = JSON.parse(readFileSync(metaPath, "utf8")) as { id?: string };
-        if (typeof meta.id === "string" && meta.id) {
-          byId.set(meta.id, join(modToolRoot, ent.name, "dist"));
-        }
-      } catch {}
-    }
-  }
+  const check = checkBuiltinCookedMods(repoRoot, mods);
+  if (!check.ok) throw new Error(check.detail);
+  const byId = builtinModDirs(repoRoot);
   return mods.map((m) => {
-    const distDir = byId.get(m.id);
+    const distDir = byId.get(m.id)?.dist;
     if (!distDir || !existsSync(distDir)) {
       throw new Error(`built-in mod ${m.id} (${m.name}) has no dist/ directory under ark-render/tools/mod/*/dist`);
     }
@@ -425,8 +413,8 @@ export async function syncBuiltinMods(
   say: (s: string) => void,
   repoRoot = join(REPO, ".."),
   run: typeof sshRun = sshRun,
+  mods = discoverBuiltinMods(repoRoot),
 ): Promise<BuiltinModSyncResult[]> {
-  const mods = discoverBuiltinMods(repoRoot);
   const results: BuiltinModSyncResult[] = [];
   for (const mod of mods) {
     const { buf } = packDeltaFiles(
@@ -470,6 +458,7 @@ export async function cmdPanel(args: string[]) {
   const t0 = performance.now();
   const say = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(1).padStart(5)}s] ${s}`);
   try {
+    const builtins = discoverBuiltinMods();
     let guardChecked: ReturnType<typeof checkWithLiveGuard> | null = null;
     if (!dryRun) {
       const curProbe = await sshRun("cat /srv/ark/releases/current.json 2>/dev/null || true", { capture: true });
@@ -548,7 +537,7 @@ export async function cmdPanel(args: string[]) {
       process.exit(1);
     }
 
-    await syncBuiltinMods(dryRun, say);
+    await syncBuiltinMods(dryRun, say, undefined, undefined, builtins);
   } catch (e) {
     console.error((e as Error).message);
     process.exit(1);

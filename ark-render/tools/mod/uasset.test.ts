@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { decodePngRgbaCore } from "../../../tools/kit/parity-png";
+import { extractTextureFromUasset } from "../ark-assets";
 import {
   buildBlueprintUasset,
   buildDotMod,
@@ -96,13 +98,13 @@ describe("ARK cooked uasset & .mod packager", () => {
     expect(info.includes(Buffer.from("DemoMod"))).toBe(true);
   });
 
-  test("Dino Books mod manifest cooks three handheld books + engrams with recipes for auto-engrams", () => {
+  test("Dino Books mod manifest cooks three learnable handheld books with recipes", () => {
     const manifest = JSON.parse(readFileSync(resolve(import.meta.dir, "spell-book/mod.json"), "utf8"));
     expect(manifest.folder).toBe("OpenARKSpellBook");
-    for (const [engramName, itemName, label, expectedLevel, expectedTek, expectedWeapon] of [
-      ["EngramEntry_DinoBook_Metal", "PrimalItem_DinoBook_Metal", "Dino Book (Metal)", 25, false, "WeapCompass_C"],
-      ["EngramEntry_DinoBook_Fab", "PrimalItem_DinoBook_Fab", "Dino Book (Fabricator)", 55, false, "WeapGPS_C"],
-      ["EngramEntry_DinoBook_Tek", "PrimalItem_DinoBook_Tek", "Dino Book (Tek)", 85, true, "WeapGPS_C"],
+    for (const [engramName, itemName, label, expectedLevel, expectedWeapon] of [
+      ["EngramEntry_DinoBook_Metal", "PrimalItem_DinoBook_Metal", "Dino Book (Metal)", 25, "WeapCompass_C"],
+      ["EngramEntry_DinoBook_Fab", "PrimalItem_DinoBook_Fab", "Dino Book (Fabricator)", 55, "WeapGPS_C"],
+      ["EngramEntry_DinoBook_Tek", "PrimalItem_DinoBook_Tek", "Dino Book (Tek)", 85, "WeapGPS_C"],
     ] as const) {
       expect(manifest.engrams).toContain(engramName);
       const engram = manifest.assets.find((a: { name: string }) => a.name === engramName);
@@ -126,12 +128,7 @@ describe("ARK cooked uasset & .mod packager", () => {
       expect(parsedEngram.exports[2].objectName).toBe(`${engramName}_C`);
       const engramProps = readCdoProps(engramBuf, parsedEngram);
       expect(engramProps.RequiredCharacterLevel).toEqual({ type: "IntProperty", value: expectedLevel });
-      if (expectedTek) {
-        expect(engramProps.bForceIsTekEngram).toEqual({ type: "BoolProperty", value: true });
-      } else {
-        expect(parsedEngram.names).not.toContain("bForceIsTekEngram");
-        expect(engramProps.bForceIsTekEngram).toBeUndefined();
-      }
+      expect(engramProps.bForceIsTekEngram).toBeUndefined();
 
       const itemBuf = buildBlueprintUasset({
         packagePath: `/Game/Mods/${manifest.folder}/${item.name}`,
@@ -176,6 +173,17 @@ describe("ARK cooked uasset & .mod packager", () => {
       });
       const onDisk = readFileSync(resolve(distDir, "999000095", `${asset.name}.uasset`));
       expect(onDisk.equals(built)).toBe(true);
+    }
+  });
+
+  test("cooked Dino Books textures decode to their original RGBA artwork", () => {
+    const dir = resolve(import.meta.dir, "spell-book");
+    const { icons } = JSON.parse(readFileSync(resolve(dir, "mod.json"), "utf8")) as { icons: Record<string, string> };
+    for (const [asset, file] of Object.entries(icons)) {
+      const png = decodePngRgbaCore(readFileSync(resolve(dir, file)));
+      const cooked = extractTextureFromUasset(readFileSync(resolve(dir, "dist/999000095", `${asset}.uasset`)));
+      expect([cooked.width, cooked.height]).toEqual([png.width, png.height]);
+      expect(Buffer.from(cooked.rgba).equals(Buffer.from(png.rgba))).toBe(true);
     }
   });
 });

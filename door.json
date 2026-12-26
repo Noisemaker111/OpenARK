@@ -14,7 +14,7 @@
   "lint": [
     {
       "name": "hygiene",
-      "when": ["**/*.{rs,ts,tsx,js,mjs,json,toml,md,blood}", "bun.lock"],
+      "when": ["**/*.{rs,ts,tsx,js,mjs,json,toml,md,blood}", "ark-render/tools/mod/**/dist/**/*", "bun.lock"],
       "run": "bun tools/openark.ts hygiene-check"
     },
     {

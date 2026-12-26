@@ -39,6 +39,18 @@ const DINO_BOOKS_FILES: &[(&str, &[u8])] = &[
         "PrimalGameData_BP_OpenARKSpellBook.uasset",
         include_bytes!("../../ark-render/tools/mod/spell-book/dist/999000095/PrimalGameData_BP_OpenARKSpellBook.uasset"),
     ),
+    (
+        "T_DinoTome_Metal.uasset",
+        include_bytes!("../../ark-render/tools/mod/spell-book/dist/999000095/T_DinoTome_Metal.uasset"),
+    ),
+    (
+        "T_DinoCodex_Fabricator.uasset",
+        include_bytes!("../../ark-render/tools/mod/spell-book/dist/999000095/T_DinoCodex_Fabricator.uasset"),
+    ),
+    (
+        "T_DinoGrimoire_Tek.uasset",
+        include_bytes!("../../ark-render/tools/mod/spell-book/dist/999000095/T_DinoGrimoire_Tek.uasset"),
+    ),
     ("mod.info", include_bytes!("../../ark-render/tools/mod/spell-book/dist/999000095/mod.info")),
     ("modmeta.info", include_bytes!("../../ark-render/tools/mod/spell-book/dist/999000095/modmeta.info")),
 ];

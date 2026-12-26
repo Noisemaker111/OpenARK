@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkModInfra, lockedOutBy, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
+import { checkCookedMod, checkModInfra, lockedOutBy, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
+import { buildBlueprintUasset, parseAssetRef, type PropValue } from "../ark-render/tools/mod/uasset.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const real = (rel: string) => readFileSync(path.join(root, rel), "utf8").replace(/\r\n/g, "\n");
@@ -34,5 +36,56 @@ describe("mod infra", () => {
 
   test("a feature switch missing from ark settings fails", () => {
     expect(failing("blood/panel/catalog_data.blood", '"name":"DinoBooksEnabled"', '"name":"Gone"')).toEqual(["mod-infra:config-surface"]);
+  });
+
+  const folder = "OpenARKSpellBook";
+  const packageRoot = `/Game/Mods/${folder}`;
+  const bookDir = path.join(root, "ark-render/tools/mod/spell-book");
+  const manifest = JSON.parse(readFileSync(path.join(bookDir, "mod.json"), "utf8"));
+
+  function checkReplacement(name: string, parent: string, properties: Record<string, PropValue>) {
+    const dir = mkdtempSync(path.join(tmpdir(), "openark-mod-infra-"));
+    try {
+      const bundle = path.join(dir, manifest.id);
+      cpSync(path.join(bookDir, "dist", manifest.id), bundle, { recursive: true });
+      writeFileSync(path.join(bundle, `${name}.uasset`), buildBlueprintUasset({
+        packagePath: `${packageRoot}/${name}`, assetName: name, parent: parseAssetRef(parent), properties,
+      }));
+      return checkCookedMod(bundle, folder);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  test("rejects a cooked PrimalGameData without engram and station registration", () => {
+    const bad = checkReplacement("PrimalGameData_BP_OpenARKSpellBook",
+      "/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP.PrimalGameData_BP_C", {});
+    expect(bad).toContain("primalitem_dinobook_metal: no registered EngramEntry in AdditionalEngramBlueprintClasses");
+    expect(bad).toContain("primalitem_dinobook_metal: unreachable crafting station or missing AdditionalStructureEngrams entry");
+  });
+
+  test("rejects a cooked book with an empty recipe or a stock Note icon", () => {
+    const item = manifest.assets.find((a: { name: string }) => a.name === "PrimalItem_DinoBook_Metal");
+    const bad = checkReplacement(item.name, item.parent, {
+      ...item.properties,
+      BaseCraftingResourceRequirements: { type: "resource_array", entries: [] },
+      ItemIcon: { type: "object", ref: {
+        classPackage: "/Script/Engine", className: "Texture2D",
+        packagePath: "/Game/PrimalEarth/CoreBlueprints/Items/Misc/Icons/Note_Icon", objectName: "Note_Icon",
+      } },
+    });
+    expect(bad).toContain("primalitem_dinobook_metal: empty or invalid BaseCraftingResourceRequirements");
+    expect(bad.some((detail) => detail.includes("cooked custom Texture2D") && detail.includes("note_icon"))).toBe(true);
+  });
+
+  test("rejects a recipe routed to a nonexistent inventory component", () => {
+    const item = manifest.assets.find((a: { name: string }) => a.name === "PrimalItem_DinoBook_Tek");
+    const bad = checkReplacement(item.name, item.parent, {
+      ...item.properties,
+      CraftingRequiresInventoryComponent: { type: "object_array", refs: [
+        parseAssetRef("/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_Missing"),
+      ] },
+    });
+    expect(bad).toEqual(["primalitem_dinobook_tek: unreachable crafting station or missing AdditionalStructureEngrams entry"]);
   });
 });
