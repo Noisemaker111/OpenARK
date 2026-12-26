@@ -76,8 +76,7 @@ thread_local! { static STEP: RefCell<Option<Step>> = const { RefCell::new(None) 
 /// Steps this session of the server from here on, on this thread, over `socket`, which has to hold all the server sends at once.
 pub fn start(session: Session, socket: UdpSocket) -> Result<(), String> {
     let open = |s: UdpSocket| {
-        // Long enough that a busy machine is not taken for a server that hangs.
-        s.set_read_timeout(Some(Duration::from_secs(120)))?;
+        s.set_read_timeout(Some(Duration::from_secs(1)))?;
         Ok(s)
     };
     let socket = open(socket).map_err(|e: std::io::Error| e.to_string())?;
@@ -118,6 +117,16 @@ pub fn more() -> bool {
     STEP.with_borrow(|s| s.as_ref().is_some_and(|s| !s.inbox.is_empty()))
 }
 
+/// How many packets these ports' sockets had no room for. Only Linux says.
+pub fn dropped(ports: &[u16]) -> u64 {
+    let listed = std::fs::read_to_string("/proc/net/udp").unwrap_or_default();
+    listed.lines().skip(1).filter_map(|l| {
+        let l: Vec<&str> = l.split_whitespace().collect();
+        let port = u16::from_str_radix(l.get(1)?.split_once(':')?.1, 16).ok()?;
+        ports.contains(&port).then(|| l.last()?.parse::<u64>().ok())?
+    }).sum()
+}
+
 /// Nothing is waiting: moves the clock by up to `wait`, running the server's tick when it is due.
 pub fn advance(wait: Duration) -> Result<(), String> {
     STEP.with_borrow_mut(|s| {
@@ -135,7 +144,18 @@ pub fn advance(wait: Duration) -> Result<(), String> {
         s.socket.send_to(now.as_bytes(), s.clock).map_err(|e| format!("the server is gone: {e}"))?;
         let mut buf = [0; 65536];
         loop {
-            let (n, from) = s.socket.recv_from(&mut buf).map_err(|e| format!("the server stopped ticking: {e}"))?;
+            let (n, from) = match s.socket.recv_from(&mut buf) {
+                Ok(got) => got,
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                    // The word that the tick is done may be among what did not fit; then it never comes.
+                    let full = dropped(&[s.socket.local_addr().map_or(0, |a| a.port()), s.clock.port()]);
+                    if full > 0 { return Err(format!("{} {full} did not fit", super::LOST_PACKETS)) }
+                    // Long enough that a busy machine is not taken for a server that hangs.
+                    if asked.elapsed() > Duration::from_secs(120) { return Err(format!("the server stopped ticking: {e}")) }
+                    continue;
+                }
+                Err(e) => return Err(format!("the server stopped ticking: {e}")),
+            };
             if from == s.clock { break }
             if from == s.game { s.inbox.push_back(buf[..n].to_vec()) }
         }

@@ -325,16 +325,6 @@ fn mailbox() -> std::io::Result<std::net::UdpSocket> {
     Ok(s.into())
 }
 
-/// How many packets these ports' sockets had no room for. Only Linux says.
-fn dropped(ports: &[u16]) -> u64 {
-    let listed = std::fs::read_to_string("/proc/net/udp").unwrap_or_default();
-    listed.lines().skip(1).filter_map(|l| {
-        let l: Vec<&str> = l.split_whitespace().collect();
-        let port = u16::from_str_radix(l.get(1)?.split_once(':')?.1, 16).ok()?;
-        ports.contains(&port).then(|| l.last()?.parse::<u64>().ok())?
-    }).sum()
-}
-
 /// What the server under test sent for one recording's requests, why the replay stopped early, and how long it took.
 fn ours(pack: &Path, name: &str, stock: &[WireEvent], at: gameplay::clock::Session) -> Res<(Vec<WireEvent>, Option<String>, String)> {
     let dir = pack.join("sessions").join(name);
@@ -347,7 +337,7 @@ fn ours(pack: &Path, name: &str, stock: &[WireEvent], at: gameplay::clock::Sessi
     let sent = gameplay::replay_events(stock.to_vec(), &layout, std::net::SocketAddr::from(([127, 0, 0, 1], at.game)), &*sink);
     let ticks = gameplay::clock::stop();
     // The end of a session has nothing after it to show a loss by, and the word that a tick is done can be lost too.
-    let full = dropped(&[kept.local_addr().map_or(0, |a| a.port()), at.game, at.clock]);
+    let full = gameplay::clock::dropped(&[kept.local_addr().map_or(0, |a| a.port()), at.game, at.clock]);
     let sent = if full > 0 { Err(format!("{} {full} did not fit", gameplay::LOST_PACKETS)) } else { sent };
     let how = match &sent {
         Ok(n) => format!("all {n} requests sent"),
