@@ -366,7 +366,6 @@ pub fn ArkServer.respawn_survivor(mut srv: ArkServer, pi: u64, pt: Vec3, yaw: f3
     srv.actors.health[ai] = srv.actors.max_health[ai]
     srv.actors.stamina[ai] = srv.actors.max_stamina[ai]
     srv.gameplay.is_dead[ai] = 0u8
-    let _ = srv.environment.body_teams.remove(ai)
     srv.gameplay.unconscious[ai] = 0u8
     srv.gameplay.torpor[ai] = 0.0f32
     srv.gameplay.food[ai] = srv.gameplay.max_food[ai]

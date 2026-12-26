@@ -1060,15 +1060,18 @@ pub fn step_ai_and_status_tick(
                         actors.ax[i] = 0.0f32
                         actors.ay[i] = 0.0f32
                         actors.az[i] = 0.0f32
+                        actors.flags[i] = FLAG_NONE
                     } else if d2 <= atk_r * atk_r {
                         gp.ai_state[i] = AI_STATE_MELEE_ATTACK
                         actors.ax[i] = 0.0f32
                         actors.ay[i] = 0.0f32
                         actors.az[i] = 0.0f32
+                        actors.flags[i] = FLAG_NONE
                     } else if d2 > leash * leash {
                         gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
                         gp.target_actor_idx[i] = -1i32
                         gp.ai_state_timer[i] = 2.0f32
+                        actors.flags[i] = FLAG_NONE
                     } else if is_aquatic {
                         steer_toward_3d_aquatic(mut actors, mut gp, collision, i, actors.px[tu], actors.py[tu], actors.pz[tu], 1.0f32, true)
                     } else {
@@ -1097,6 +1100,7 @@ pub fn step_ai_and_status_tick(
                     actors.ax[i] = 0.0f32
                     actors.ay[i] = 0.0f32
                     actors.az[i] = 0.0f32
+                    actors.flags[i] = FLAG_NONE
                     actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(dy, dx) * (180.0f32 / std.f32.PI), 360.0f32)
                     if gp.attack_cooldown[i] <= 0.0f32 {
                         if melee_swing(mut actors, mut gp, i, tu, std.f32.sqrt(d2), tick_num, mults) { counters.attacks_landed += 1u32 }

@@ -32,6 +32,8 @@ pub struct ActorMetadata {
     pub base_max_status: [f32; 10]
     /// Saved `StructurePainting1.UniquePaintingId` (`UStructurePaintingComponent`).
     pub unique_painting_id: i32
+    /// Saved `TargetingTeam` from `.ark` before `PostLogin` team reassignment (used by resident mod buffs attached at `BeginPlay`).
+    pub saved_targeting_team: i32
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedName, TamerString, TribeName empty until tamed
@@ -58,6 +60,7 @@ pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
         tamed_points: [0u16; 7],
         base_max_status: [0.0f32; 10],
         unique_painting_id: 0i32,
+        saved_targeting_team: 0i32,
     }
 }
 
@@ -85,5 +88,6 @@ pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) ->
         tamed_points: [0u16; 7],
         base_max_status: [0.0f32; 10],
         unique_painting_id: 0i32,
+        saved_targeting_team: 0i32,
     }
 }
