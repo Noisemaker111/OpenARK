@@ -916,6 +916,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
             sync_dino_inventory_to_soa(srv.inventories[i], mut srv.gameplay, i, srv.dino_rules)
         }
     }
+    srv.mark_watched_creatures()
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers)
     srv.drag_tick()
     srv.step_charges(dt)

@@ -207,6 +207,8 @@ pub struct ActorGameplay {
     pub fortitude: f32
     /// `bGaveInitialItems`: this survivor's pawn has had what their account owns.
     pub gave_items: u8
+    /// What clients are told of the status values (`stat_sharing.blood`).
+    pub shared: SharedStats
     /// Set on a wild dino no survivor is near: it neither thinks nor hungers until one comes.
     pub stasis: u8
     pub aggro_range: f32
@@ -345,6 +347,7 @@ pub fn make_actor_gameplay_row(
         speed_mult: 1.0f32,
         fortitude: 0.0f32,
         gave_items: 0u8,
+        shared: SharedStats.none(),
         stasis: 0u8,
         aggro_range: st.aggro_range,
         attack_range: st.attack_range,
@@ -791,6 +794,7 @@ pub fn step_ai_and_status_tick(
     // 1. Update status values, torpor, unconscious taming, and AI state machine transitions
     let lists = target_lists(actors, gp)
     for i in 0..n {
+        share_outside_change(actors, mut gp, i)
         if gp.is_dead[i] != 0u8 || actors.health[i] <= 0.0f32 {
             gp.is_dead[i] = 1u8
             gp.ai_state[i] = AI_STATE_DEAD
@@ -806,7 +810,7 @@ pub fn step_ai_and_status_tick(
         // 1a. Food, water, oxygen & health regeneration ticks
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus ProneWaterFoodConsumptionMultiplier
         let asleep = gp.unconscious[i] != 0u8 && gp.is_tamed[i] == 0u8 && gp.tame[i].asleep_food_drain >= 0.0f32
-        let drain_rate = if asleep { gp.tame[i].asleep_food_drain } else { gp.food_drain_rate[i] }
+        let drain_rate = if asleep { gp.tame[i].asleep_food_drain } else if runs_status(actors, gp, i) { gp.food_drain_rate[i] } else { 0.0f32 }
         let food = gp.food[i] - drain_rate * mults.food_drain_mult * dt
         if food < 0.0f32 { food = 0.0f32 }
         gp.food[i] = food
@@ -873,6 +877,8 @@ pub fn step_ai_and_status_tick(
                 gp.torpor[i] = nt
             }
         }
+
+        share_when_due(actors, mut gp, i, dt)
 
         // Tick timers
         if gp.attack_cooldown[i] > 0.0f32 {
@@ -1402,17 +1408,19 @@ pub fn build_live_player_status_values(
         let _ = layout.set_by_name(mut vals, "MaxStatusValues[11]", .Float { v: craft_v })
         let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[11]", .Float { v: craft_v })
     }
+    let s = gp.shared[idx]
+    let told = s.known != 0u8
     let _ = layout.set_by_name(mut vals, "ExtraCharacterLevel", .UInt16 { v: gp.extra_level[idx] })
     let _ = layout.set_by_name(mut vals, "ReplicatedExperiencePoints", .Float { v: gp.xp[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues", .Float { v: actors.health[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[1]", .Float { v: actors.stamina[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[2]", .Float { v: gp.torpor[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[3]", .Float { v: gp.oxygen[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[4]", .Float { v: gp.food[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[5]", .Float { v: gp.water[idx] })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[6]", .Float { v: gp.temperature[idx] })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues", .Float { v: if told { s.health } else { actors.health[idx] } })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[1]", .Float { v: if told { s.stamina } else { actors.stamina[idx] } })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[2]", .Float { v: if told { s.torpor } else { gp.torpor[idx] } })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[3]", .Float { v: if told { s.oxygen } else { gp.oxygen[idx] } })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[4]", .Float { v: if told { s.food } else { gp.food[idx] } })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[5]", .Float { v: if told { s.water } else { gp.water[idx] } })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[6]", .Float { v: if told { s.temperature } else { gp.temperature[idx] } })
     let _ = layout.set_by_name(mut vals, "CurrentStatusStates[6]", .Int8 { v: temperature_status_state(gp.temperature[idx], 0.0f32, 0.0f32) })
-    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[7]", .Float { v: gp.weight[idx] })
+    let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[7]", .Float { v: if told { s.weight } else { gp.weight[idx] } })
     // @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP StatusStateThresholds[7] HighThresholdStatusStateValues[0]=0.85 (Encumbered)
     if gp.max_weight[idx] > 0.0f32 && gp.weight[idx] >= gp.max_weight[idx] * 0.85f32 {
         let _ = layout.set_by_name(mut vals, "CurrentStatusStates[7]", .Int8 { v: 1i8 })

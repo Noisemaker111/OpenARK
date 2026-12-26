@@ -1,0 +1,160 @@
+/// When clients are told of health, food and the other status values, and of whose.
+namespace blood_ark_server
+
+/// The status values clients are told of, copied from the live ones when stock copies them.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent ReplicatedCurrentStatusValues, ReplicatedGlobalCurrentStatusValues, LastReplicatedCurrentStatusValuesTime
+@derive(Copy, Eq, Show)
+pub struct SharedStats {
+    /// Set once anything has been copied: an awake wild creature nobody touched never is.
+    pub known: u8
+    /// Ticks left in which someone has its inventory open.
+    pub watched: u8
+    /// Seconds until the next copy.
+    pub wait: f32
+    pub health: f32
+    pub stamina: f32
+    pub torpor: f32
+    pub oxygen: f32
+    pub food: f32
+    pub water: f32
+    pub temperature: f32
+    pub weight: f32
+    /// What the last tick left behind; anything else since then came from outside it.
+    left_health: f32
+    left_torpor: f32
+    left_food: f32
+    left: u8
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent all zero
+pub fn SharedStats.none() -> SharedStats {
+    SharedStats {
+        known: 0u8, watched: 0u8, wait: 0.0f32, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
+        water: 0.0f32, temperature: 0.0f32, weight: 0.0f32, left_health: 0.0f32, left_torpor: 0.0f32, left_food: 0.0f32, left: 0u8,
+    }
+}
+
+/// `CurrentStatusValuesReplicationInterval` 1.0, halved, for a survivor and a creature someone rides or looks into.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent
+priv const SHARE_CLOSE: f32 = 0.5f32
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) 8.0
+priv const SHARE_FAR: f32 = 8.0f32
+/// The lowest team that belongs to someone.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) TargetingTeam < 50000
+priv const FIRST_OWNED_TEAM: i32 = 50000i32
+
+/// Whether the whole status component runs. An awake wild creature only heals and sheds torpor.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) bIsSleeping, TargetingTeam
+fn runs_status(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> bool {
+    actors.kind[i] == KIND_PLAYER || gp.unconscious[i] != 0u8 || gp.is_tamed[i] != 0u8 || gp.targeting_team[i] >= FIRST_OWNED_TEAM
+}
+
+/// Copies the live values.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerSyncReplicatedValues (0x0057b510)
+priv fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+    let s = gp.shared[i]
+    s.known = 1u8
+    s.health = actors.health[i]
+    s.stamina = actors.stamina[i]
+    s.torpor = gp.torpor[i]
+    s.oxygen = gp.oxygen[i]
+    s.food = gp.food[i]
+    s.water = gp.water[i]
+    s.temperature = gp.temperature[i]
+    s.weight = gp.weight[i]
+    let close = actors.kind[i] == KIND_PLAYER || gp.rider_actor_idx[i] >= 0i32 || s.watched != 0u8
+    s.wait = if close { SHARE_CLOSE } else { SHARE_FAR }
+    gp.shared[i] = s
+}
+
+/// Before a tick changes anything: damage, a meal or a dose since the last one is copied at once.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) bManualModification
+fn share_outside_change(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+    let s = gp.shared[i]
+    if s.left != 0u8 && (actors.health[i] != s.left_health || gp.torpor[i] != s.left_torpor || gp.food[i] > s.left_food) {
+        share_now(actors, mut gp, i)
+        note_left(actors, mut gp, i)
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) bManualModification
+priv fn note_left(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+    let s = gp.shared[i]
+    s.left = 1u8
+    s.left_health = actors.health[i]
+    s.left_torpor = gp.torpor[i]
+    s.left_food = gp.food[i]
+    gp.shared[i] = s
+}
+
+/// After a tick changed the values: copies them when their time has come.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300)
+fn share_when_due(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt: f32) {
+    note_left(actors, mut gp, i)
+    if !runs_status(actors, gp, i) { return }
+    let s = gp.shared[i]
+    s.wait = s.wait - dt
+    let close = gp.rider_actor_idx[i] >= 0i32 || s.watched != 0u8
+    if close && s.wait > SHARE_CLOSE { s.wait = SHARE_CLOSE }
+    if s.watched > 0u8 { s.watched = s.watched - 1u8 }
+    gp.shared[i] = s
+    if s.known == 0u8 || s.wait <= 0.0f32 { share_now(actors, mut gp, i) }
+}
+
+/// Marks every creature whose inventory a player has open.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) MyInventoryComponent RemoteViewingInventoryPlayerControllers
+fn ArkServer.mark_watched_creatures(mut srv: ArkServer) {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined || !srv.peers[pi].viewing_container.is_valid() { continue }
+        let .Some(ai) = srv.find_inventory_actor_by_guid(srv.peers[pi].viewing_container) else { continue }
+        if ai >= srv.gameplay.len() { continue }
+        let s = srv.gameplay.shared[ai]
+        s.watched = 2u8
+        srv.gameplay.shared[ai] = s
+    }
+}
+
+/// What a creature's status component may send: the maximums only as the client first meets it. One
+/// that is tamed or asleep sends them when they change too, since we do not call `NetSyncMaxStatusValues`.
+/// @derived ShooterGameServer.pdb UPrimalDinoStatusComponent::GetLifetimeReplicatedProps (0x006f67e0) COND_InitialOnly
+fn ArkServer.creature_status_layout(srv: ArkServer, ai: u64) -> RepLayout {
+    let layout = build_status_component_layout()
+    if srv.gameplay.is_tamed[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return layout }
+    for k in 0..layout.properties.len() {
+        let name = layout.properties[k].name
+        if name.starts_with("ReplicatedGlobalMaxStatusValues") || name.starts_with("ReplicatedBaseLevelMaxStatusValues") || name == "DinoImprintingQuality" {
+            layout.properties[k].condition = .InitialOnly
+        }
+    }
+    layout
+}
+
+/// A creature's level, and its stats once they have been copied.
+/// @derived ShooterGameServer.pdb UPrimalDinoStatusComponent::GetLifetimeReplicatedProps (0x006f67e0), UPrimalCharacterStatusComponent::ServerSyncReplicatedValues (0x0057b510)
+fn ArkServer.creature_status_values(srv: ArkServer, ai: u64, layout: RepLayout) -> Vec<RepPropValue> {
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "BaseCharacterLevel", .Int32 { v: srv.gameplay.base_level[ai] })
+    let _ = layout.set_by_name(mut vals, "ExtraCharacterLevel", .UInt16 { v: srv.gameplay.extra_level[ai] })
+    if srv.gameplay.is_tamed[ai] != 0u8 { let _ = layout.set_by_name(mut vals, "bAllowLevelUps", .Bool { v: true }) }
+    let _ = layout.set_by_name(mut vals, "DinoImprintingQuality", .Float { v: srv.metadata[ai].care.quality })
+    let s = srv.gameplay.shared[ai]
+    if s.known == 0u8 { return vals }
+    let xp = srv.gameplay.replicated_xp[ai]
+    let _ = layout.set_by_name(mut vals, "ReplicatedExperiencePoints", .Float { v: if xp > 0.0f32 { xp } else { srv.gameplay.xp[ai] } })
+    // Melee and speed are kept as what they add to 1.
+    let melee = srv.gameplay.melee_damage_mult[ai] - 1.0f32
+    let speed = srv.gameplay.speed_mult[ai] - 1.0f32
+    let gp = srv.gameplay
+    let most: [f32; 12] = [
+        srv.actors.max_health[ai], srv.actors.max_stamina[ai], gp.max_torpor[ai], gp.max_oxygen[ai], gp.max_food[ai], gp.max_water[ai],
+        0.0f32, gp.max_weight[ai], melee, speed, 0.0f32, 0.0f32,
+    ]
+    let now: [f32; 12] = [s.health, s.stamina, s.torpor, s.oxygen, s.food, s.water, 0.0f32, s.weight, melee, speed, 0.0f32, 0.0f32]
+    let base = srv.metadata[ai].base_max_status
+    for stat in 0u64..12u64 {
+        let _ = layout.set_by_name(mut vals, status_value_name("ReplicatedGlobalMaxStatusValues", stat), .Float { v: most[stat] })
+        let _ = layout.set_by_name(mut vals, status_value_name("ReplicatedGlobalCurrentStatusValues", stat), .Float { v: now[stat] })
+        if base[0] > 0.0f32 && stat < base.len() { let _ = layout.set_by_name(mut vals, status_value_name("ReplicatedBaseLevelMaxStatusValues", stat), .Float { v: base[stat] }) }
+    }
+    vals
+}
