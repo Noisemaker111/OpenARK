@@ -1361,6 +1361,7 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
   if (invEntry && invEntry.sc.engine_state.hub_visible) {
     const v = isRunValid(invEntry.run);
     const invOk = v && invEntry.run.hasUmgInv && invEntry.run.umgQuads > 0;
+    const invGateNote = !v ? ` [blocked: rc=${invEntry.run.rc} png=${invEntry.run.png.reason} pix=${invEntry.run.pixelMatch.reason} gpu=${Boolean(invEntry.run.gpu)}]` : "";
     add(
       "ui_hud",
       "inventory_overlay_active",
@@ -1369,6 +1370,56 @@ export async function scoreBinary(exe: string, stock: any, heldoutScenes: any[] 
       invOk
         ? undefined
         : `  values:  cand_umg_inv=${invEntry.run.hasUmgInv} quads=${invEntry.run.umgQuads} vs stock TSlateElementPS/FSimpleElement draws=${invEntry.sc.passes.shader_invocations.slate_ui} (hub_visible=true)\n  source:  ${sceneProvenance(captureDir, invEntry.sc)}`,
+    );
+    const invCorrOk = v && invEntry.run.pixelMatch.lumaNcc >= 0.5;
+    add(
+      "ui_hud",
+      "inventory_pixel_correlation",
+      invCorrOk,
+      `luma_ncc=${invEntry.run.pixelMatch.lumaNcc.toFixed(4)} rgb_ncc=${invEntry.run.pixelMatch.rgbNcc.toFixed(4)} min=0.50${invGateNote}`,
+      invCorrOk ? undefined : formatPixelWhy(captureDir, invEntry.sc, invEntry.run, "corr"),
+    );
+    const invMaeOk = v && invEntry.run.pixelMatch.rgbMae <= 45.0;
+    add(
+      "ui_hud",
+      "inventory_pixel_color_mae",
+      invMaeOk,
+      `rgb_mae=${invEntry.run.pixelMatch.rgbMae.toFixed(1)} max=45.0${invGateNote}`,
+      invMaeOk ? undefined : formatPixelWhy(captureDir, invEntry.sc, invEntry.run, "mae"),
+    );
+    const invTightCorrOk = v && invEntry.run.pixelMatch.lumaNcc >= 0.9 && invEntry.run.pixelMatch.rgbNcc >= 0.9;
+    add(
+      "ui_hud",
+      "inventory_pixel_tight_correlation",
+      invTightCorrOk,
+      `luma_ncc=${invEntry.run.pixelMatch.lumaNcc.toFixed(4)} rgb_ncc=${invEntry.run.pixelMatch.rgbNcc.toFixed(4)} min=0.90${invGateNote}`,
+      invTightCorrOk ? undefined : formatPixelWhy(captureDir, invEntry.sc, invEntry.run, "corr"),
+    );
+    const invTightMaeOk = v && invEntry.run.pixelMatch.rgbMae <= 15.0;
+    add(
+      "ui_hud",
+      "inventory_pixel_tight_mae",
+      invTightMaeOk,
+      `rgb_mae=${invEntry.run.pixelMatch.rgbMae.toFixed(1)} max=15.0${invGateNote}`,
+      invTightMaeOk ? undefined : formatPixelWhy(captureDir, invEntry.sc, invEntry.run, "mae"),
+    );
+    const invEdgeOk = v && invEntry.run.pixelMatch.horizNcc >= 0.7 && invEntry.run.pixelMatch.gradXNcc >= 0.65;
+    add(
+      "ui_hud",
+      "inventory_pixel_edge_structure",
+      invEdgeOk,
+      `horiz_ncc=${invEntry.run.pixelMatch.horizNcc.toFixed(4)} gradx_ncc=${invEntry.run.pixelMatch.gradXNcc.toFixed(4)} min=0.70/0.65${invGateNote}`,
+      invEdgeOk ? undefined : formatPixelWhy(captureDir, invEntry.sc, invEntry.run, "corr"),
+    );
+    const invWorstTileMae = invEntry.run.pixelMatch.diag?.worstMaeTile?.mae ?? 255;
+    const invWorstTileLabel = invEntry.run.pixelMatch.diag?.worstMaeTile?.label ?? "unknown";
+    const invTileOk = v && invWorstTileMae <= 30.0;
+    add(
+      "ui_hud",
+      "inventory_pixel_worst_tile_mae",
+      invTileOk,
+      `worst_tile=${invWorstTileLabel} mae=${invWorstTileMae.toFixed(1)} max=30.0${invGateNote}`,
+      invTileOk ? undefined : formatPixelWhy(captureDir, invEntry.sc, invEntry.run, "mae"),
     );
   }
 
@@ -1544,6 +1595,12 @@ console.log("gpu_culling_stats: total_draw_calls=5000 main_draws=2000 shadow_dra
       const b: [number, number, number] = y < 540 ? [140, 185, 235] : [65, 85, 55];
       return [Math.max(0, Math.min(255, b[0] + h)), Math.max(0, Math.min(255, b[1] + h)), Math.max(0, Math.min(255, b[2] + h))];
     });
+    const smearedPng = path.join(tmpDir, "smeared_motion_blur.png");
+    writeTestPng(smearedPng, 1920, 1080, (x, y) => {
+      const streak = Math.round(20 * Math.sin(x / 320) + 12 * Math.cos(y / 90));
+      const base: [number, number, number] = y < 540 ? [145, 180, 220] : [75, 90, 65];
+      return [Math.max(0, Math.min(255, base[0] + streak)), Math.max(0, Math.min(255, base[1] + streak)), Math.max(0, Math.min(255, base[2] + streak))];
+    });
 
     const stubs: [string, string | null][] = [
       ["do_nothing", null],
@@ -1553,6 +1610,7 @@ console.log("gpu_culling_stats: total_draw_calls=5000 main_draws=2000 shadow_dra
       ["checkerboard_16px_1080p", cb16Png],
       ["checkerboard_120px_1080p", cb120Png],
       ["sky_ground_gradient_noise_1080p", skyGradNoisePng],
+      ["smeared_motion_blur_1080p", smearedPng],
     ];
     for (const [label, pngFile] of stubs) {
       const exe = makeStub(label, pngFile);
