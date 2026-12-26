@@ -98,10 +98,10 @@ fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now:
     if srv.utc_secs > 0u32 { let _ = srv.layout_gs.set_by_name(mut gs_vals, "TimeUTC", .UInt32 { v: srv.utc_secs }) }
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "bIsDediServer", .Bool { v: true })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "bServerPVE", .Bool { v: srv.a2s_state.is_pve })
-    tell_game_rules(srv.game_rules, srv.layout_gs, mut gs_vals)
-    // From the game's own DefaultGame.ini.
-    // @derived ShooterGameServer.pdb AShooterGameState::PGMapName, DefaultGame.ini [/Script/ShooterGame.ShooterGameMode] PGMapName
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "PGMapName", .Str { v: "PGARK1" })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bAllowThirdPersonPlayer", .Bool { v: true })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bServerCrosshair", .Bool { v: true })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bServerForceNoHUD", .Bool { v: false })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "bMapPlayerLocation", .Bool { v: true })
     // The owner's speeds go out only when they differ from the class default, as stock's do.
     // @derived ShooterGameServer.pdb AShooterGameMode::InitGameState settings copied to AShooterGameState
     for (name, v) in [("DayCycleSpeedScale", srv.day_clock.cycle_speed), ("DayTimeSpeedScale", srv.day_clock.day_speed), ("NightTimeSpeedScale", srv.day_clock.night_speed), ("GlobalSpoilingTimeMultiplier", srv.spoil_book.server), ("ItemStackSizeMultiplier", srv.workshop_mods.stack_multiplier)] {

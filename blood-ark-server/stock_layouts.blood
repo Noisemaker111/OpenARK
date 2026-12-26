@@ -432,7 +432,7 @@ pub fn build_game_state_layout() -> RepLayout {
     l.add(192u16, "bDisableCustomFoldersInTributeInventories", .Bool, .InitialOnly)
     l.add(193u16, "bDisableRailgunPVP", .Bool, .InitialOnly)
     l.add(194u16, "MinimumTimebetweeninventoryRetrieval", .Float, .InitialOnly)
-    with_rule_defaults(move l)
+    l
 }
 
 /// Full stock v361.7 `FClassNetCache` for `/Script/ShooterGame.ShooterGameState` (FieldsBase=34, MaxIndex=210, Checksum=0xE00016DE).
