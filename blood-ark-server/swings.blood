@@ -15,7 +15,7 @@ pub fn ArkServer.pay_swing(mut srv: ArkServer, ai: u64, kind: u16) needs { std.s
 }
 
 /// Wears the held tool by `share` of its per-hit cost. A tool with nothing left leaves the hand.
-/// @derived ShooterGameServer.pdb AShooterWeapon::CosumeMeleeHitDurability (0x00f686b0), UPrimalItem::AddItemDurability (0x007a8b10) UnequipWeapon
+/// @derived ShooterGameServer.pdb AShooterWeapon::CosumeMeleeHitDurability (0x00f686b0), UPrimalItem::AddItemDurability (0x007a8b10) NotifyClientsItemStatus, UnequipWeapon
 pub fn ArkServer.wear_weapon(mut srv: ArkServer, pi: u64, ai: u64, share: f32) needs { std.sys.Fs } {
     if !(share > 0.0f32) || ai >= srv.inventories.len() || ai >= srv.gameplay.len() || srv.gameplay.mounted_dino_idx[ai] >= 0i32 { return }
     let .Some(id) = srv.inventories[ai].equipped_item_id else { return }
@@ -31,19 +31,150 @@ pub fn ArkServer.wear_weapon(mut srv: ArkServer, pi: u64, ai: u64, share: f32) n
         srv.inventories[ai].equipped_item_id = .None
         srv.resend_item(pi, ai, at)
         srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
-    } else if left.ceil() != it.durability.ceil() {
-        srv.resend_item(pi, ai, at)
+    } else {
+        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemDurability", [RepPropValue.Object { v: srv.peers[pi].inv_comp_guid }, id.to_prop_value(), .Float { v: left }])
     }
 }
 
-/// Strikes with what `ai` holds: the creature the swing traces (not on alt fire), else a corpse, a
-/// structure or a resource node. False when the swing met nothing; ranged weapons do not swing.
-/// @derived ShooterGameServer.pdb AShooterWeapon::TickMeleeSwing, AShooterWeapon::ShouldDealDamage
-pub fn ArkServer.melee_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) -> bool needs { std.sys.Fs } {
-    let wspec = srv.inventories[ai].equipped_weapon_spec()
+/// A third-person swing: its montage, when in it the blow starts, and how long it lasts.
+pub struct SwingAnim {
+    pub montage: str
+    pub lands: f32
+    pub lasts: f32
+}
+
+/// A player's swing. `lands_at` is negative once the blow has fallen.
+pub struct SwingState {
+    /// The fire button is still down, so the next swing follows this one.
+    pub held: bool
+    pub held_alt: bool
+    pub next_at: f64
+    pub lands_at: f64
+    pub kind: u16
+    pub alt: bool
+}
+
+/// The swings in the weapon's `list`, or its one `single` when it has no list.
+/// @derived ShooterGameServer.pdb AShooterWeapon::SelectMeleeAttackAnim (0x00f49c70) MeleeAnimList, MeleeAnim, MeleeWithHitAnimList; UAnimMontage SequenceLength, Notifies "MeleeSwing"
+fn read_swings(roots: ArkMapRoots, links: Vec<ChainLink>, list: str, single: str) -> Vec<SwingAnim> needs { std.sys.Fs } {
+    let names = Vec.new<str>()
+    if chain_value(links, list, 0i32) is .Some((c, v)) && v is .Array { items } {
+        for i in 0..items.len() {
+            if items[i] is .Struct { props } { names.push(member_package(links[c].pkg, props, "Pawn3P")) }
+        }
+    }
+    if names.is_empty() && !single.is_empty() {
+        if chain_value(links, single, 0i32) is .Some((c, v)) && v is .Struct { props } { names.push(member_package(links[c].pkg, props, "Pawn3P")) }
+    }
+    let out = Vec.with_capacity<SwingAnim>(names.len())
+    for i in 0..names.len() {
+        if names[i].is_empty() { continue }
+        let (lands, _, lasts) = montage_window(roots, names[i], "MeleeSwing")
+        out.push(SwingAnim { montage: names[i].clone(), lands, lasts })
+    }
+    out
+}
+
+/// The fire button goes down: the first swing starts at once, and more follow while it is held.
+/// @derived ShooterGameServer.pdb AShooterWeapon::StartFire, AShooterWeapon::StartAltFire (0x00f46920), AShooterWeapon::CheckForMeleeAttack (0x00f4a460)
+fn ArkServer.press_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) needs { std.sys.Fs } {
+    if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || ai >= srv.actors.len() { return }
+    let spec = srv.inventories[ai].equipped_weapon_spec()
     // Bows, spears and guns fire through their own weapon-actor RPCs.
-    if wspec.is_ranged { return true }
-    srv.pay_swing(ai, wspec.kind)
+    if spec.is_ranged { return }
+    if srv.weapon_tool(spec.kind).is_none() {
+        // A fixture world without cooked content has no animation to time the blow by.
+        srv.pay_swing(ai, spec.kind)
+        srv.land_swing(pi, ai, is_alt)
+        return
+    }
+    let state = srv.harvest.swinging.lookup(pi) ?? SwingState { held: false, held_alt: false, next_at: 0.0, lands_at: -1.0, kind: ITEM_NONE, alt: false }
+    state.held = true
+    state.held_alt = is_alt
+    state.kind = spec.kind
+    srv.harvest.swinging.insert(pi, state)
+    srv.start_swing(pi, ai)
+}
+
+/// The fire button comes up. A swing already under way still lands; the client is told nothing.
+/// @derived ShooterGameServer.pdb AShooterWeapon::StopAltFire (0x00f49f90), AShooterWeapon::StopCheckForMeleeAttack (0x00f4a5e0)
+fn ArkServer.release_swing(mut srv: ArkServer, pi: u64, is_alt: bool) {
+    let .Some(state) = srv.harvest.swinging.lookup(pi) else { return }
+    if state.held_alt != is_alt { return }
+    state.held = false
+    srv.harvest.swinging.insert(pi, state)
+}
+
+/// Starts the held swing unless the last is still playing, and shows it to everyone.
+/// @derived ShooterGameServer.pdb AShooterWeapon::CanMeleeAttack (0x00f475e0) NextAllowedMeleeTime - AllowMeleeTimeBeforeAnimationEnd, AShooterWeapon::DoMeleeAttack (0x00f47700) PlayWeaponAnimationEx, APrimalCharacter::PlayAnimEx ClientPlayAnimation
+priv fn ArkServer.start_swing(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    let .Some(state) = srv.harvest.swinging.lookup(pi) else { return }
+    let kind = srv.inventories[ai].equipped_weapon_spec().kind
+    let now = srv.world_time_secs()
+    if !state.held || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
+    // Another weapon in hand has its own fire button.
+    if state.kind != kind { return srv.release_swing(pi, state.held_alt) }
+    let .Some(t) = srv.weapon_tool(kind) else { return }
+    if !(state.next_at - srv.harvest.tools[t].early.to_f64() < now) { return }
+    let still = !srv.harvest.tools[t].still_swings.is_empty() && srv.swing_meets_node(ai, kind)
+    let count = if still { srv.harvest.tools[t].still_swings.len() } else { srv.harvest.tools[t].swings.len() }
+    if count == 0u64 {
+        srv.not_1to1("swing-without-animation:$kind", "the weapon's class names no swing, so it does not swing")
+        return
+    }
+    let pick = (draw(mut srv.harvest.seed) * count.to_u32().to_f32()).to_u32().to_u64() % count
+    let anim = if still { srv.harvest.tools[t].still_swings[pick].clone() } else { srv.harvest.tools[t].swings[pick].clone() }
+    if !(anim.lasts > 0.0f32) {
+        srv.not_1to1("swing-without-blow:${anim.montage}", "the montage has no MeleeSwing, so the swing never lands")
+        return
+    }
+    state.alt = state.held_alt
+    state.next_at = now + anim.lasts.to_f64()
+    state.lands_at = now + anim.lands.to_f64()
+    srv.harvest.swinging.insert(pi, state)
+    srv.pay_swing(ai, kind)
+    let guid = srv.montage_guid(anim.montage)
+    let args: Vec<RepPropValue> = [.Object { v: guid }, .Float { v: 1.0f32 }, .Name { v: .Hardcoded { index: 0u32 } }, .Bool { v: false }, .Bool { v: true }]
+    let own = Vec.with_capacity<RepPropValue>(args.len())
+    for a in 0..args.len() { own.push(args[a].dup()) }
+    let _ = srv.send_char_rpc(pi, "ClientPlayAnimation", own)
+    srv.multicast_pawn_rpc(pi, "ClientPlayAnimation", args)
+}
+
+/// Lands each blow whose moment in the animation has come, and starts the next held swing.
+/// @derived ShooterGameServer.pdb AShooterWeapon::StartMeleeSwing (0x00f5d8f0) from the montage's AnimNotifyState_Custom "MeleeSwing"
+fn ArkServer.step_swings(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
+    for pi in 0..srv.peers.len() {
+        let .Some(state) = srv.harvest.swinging.lookup(pi) else { continue }
+        if !state.held && state.lands_at < 0.0 { continue }
+        let .Some(ai) = srv.peers[pi].player_actor_idx else {
+            let _ = srv.harvest.swinging.remove(pi)
+            continue
+        }
+        if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || ai >= srv.actors.len() { continue }
+        // The animation has advanced by this tick when its notifies are looked at.
+        if state.lands_at >= 0.0 && srv.world_time_secs() + dt.to_f64() >= state.lands_at {
+            let (kind, alt) = (state.kind, state.alt)
+            state.lands_at = -1.0
+            srv.harvest.swinging.insert(pi, state)
+            if srv.inventories[ai].equipped_weapon_spec().kind == kind && srv.gameplay.is_dead[ai] == 0u8 { srv.land_swing(pi, ai, alt) }
+        }
+        srv.start_swing(pi, ai)
+    }
+}
+
+/// Whether a resource node is in the swing's reach: the weapon plays the swing that stops in it.
+/// @derived ShooterGameServer.pdb AShooterWeapon::DoMeleeAttack (0x00f47700) bLastMeleeHitStationary
+priv fn ArkServer.swing_meets_node(srv: ArkServer, ai: u64, kind: u16) -> bool {
+    let reach = item_spec(kind).range_cm + 140.0f32
+    srv.foliage.find_nearest_in_range(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai], reach).is_some()
+}
+
+/// Strikes with what `ai` holds: the creature the swing traces (not on alt fire), else a corpse, a
+/// structure or a resource node.
+/// @derived ShooterGameServer.pdb AShooterWeapon::TickMeleeSwing, AShooterWeapon::ShouldDealDamage
+fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) needs { std.sys.Fs } {
+    let wspec = srv.inventories[ai].equipped_weapon_spec()
     // Alt-fire forces harvesting; primary fire hits the creature the swing traces, else harvests.
     let best_dino = -1i32
     if !is_alt {
@@ -71,19 +202,17 @@ pub fn ArkServer.melee_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool)
             srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
         }
     } else {
-        if srv.try_harvest_nearby_corpse(pi, ai, wspec.kind) { return true }
+        if srv.try_harvest_nearby_corpse(pi, ai, wspec.kind) { return }
         if !is_alt && srv.swing_at_structure(pi, ai, wspec.kind) {
             srv.wear_weapon(pi, ai, 1.0f32)
-            return true
+            return
         }
         let px = srv.actors.px[ai]; let py = srv.actors.py[ai]; let pz = srv.actors.pz[ai]
         let reach = wspec.range_cm + 140.0f32
         if srv.foliage.find_nearest_in_range(px, py, pz, reach) is .Some(node_idx) {
             let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
             if srv.swing_at_node(node_idx, wspec.kind, srv.work_factor(ai), eff_mults.harvest_mult) is .Some(gain) {
-                let _ = srv.send_char_rpc(pi, "ClientPlayHarvestAnim", Vec.new<RepPropValue>())
                 srv.take_harvest(pi, ai, gain)
-                return true
             }
         } else if srv.foliage.nodes.is_empty() {
             // Fixture worlds with no foliage at all; a loaded map gives nothing for a swing at air.
@@ -108,7 +237,6 @@ pub fn ArkServer.melee_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool)
             srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
         }
     }
-    srv.foliage.nodes.is_empty() || best_dino >= 0i32
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::Use equipping a weapon; UPrimalItem::IsBroken (0x007d0900)

@@ -1156,7 +1156,7 @@ priv fn cmd_exec_bp(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std
 priv fn cmd_e2e_survival(args: Vec<str>) -> u8 needs { std.tasks.Tasks, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Env } {
     let map_dir = ""
     let actors_n = 256u64
-    let ticks = 60u64
+    let ticks = 200u64
     let i = 1u64
     while i < args.len() {
         let a = args[i]

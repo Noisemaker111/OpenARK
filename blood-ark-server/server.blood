@@ -1247,6 +1247,7 @@ pub fn ArkServer.poll_udp_ms(
             }
         }
     }
+    srv.step_swings(FIXED_DT_30HZ)
     srv.time_depleted_nodes()
     srv.load_visible_foliage_levels()
 }

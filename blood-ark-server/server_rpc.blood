@@ -160,7 +160,9 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             srv.mounted_attack(pi, ai, if is_alt { MOUNT_ATTACK_SECONDARY } else { MOUNT_ATTACK_PRIMARY })
             return
         }
-        let _ = srv.melee_swing(pi, ai, is_alt)
+        // This call has no matching stop: it is one swing.
+        srv.press_swing(pi, ai, is_alt)
+        srv.release_swing(pi, is_alt)
         return
     }
     if rpc.function_name == "ServerRequestPlaceStructure" {

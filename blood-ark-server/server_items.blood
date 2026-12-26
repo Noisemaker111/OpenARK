@@ -541,6 +541,12 @@ pub fn ArkServer.grant_player_item_and_replicate(
     kind: u16,
     qty: u32,
 ) {
+    srv.grant_item(pi, actor_idx, kind, qty, false)
+}
+
+/// Gives an item and tells its owner. A harvested stack is made empty and then counted.
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::GiveHarvestResource (UPrimalItem::AddNewItem, UPrimalItem::IncrementItemQuantity)
+fn ArkServer.grant_item(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16, qty: u32, counted_after: bool) {
     if actor_idx >= srv.inventories.len() { return }
     let inv_guid = srv.peers[pi].inv_comp_guid
     let before_w = srv.inventories[actor_idx].total_weight_modded(srv.workshop_mods)
@@ -553,6 +559,7 @@ pub fn ArkServer.grant_player_item_and_replicate(
         let _ = inv.refresh_spoiling(srv.spoil_book, profile, true, book_now, srv.workshop_mods)
         srv.inventories[actor_idx] = move inv
         if srv.inventories[actor_idx].find_by_id(iid) is .Some(slot) {
+            if counted_after { srv.inventories[actor_idx].items[slot].quantity = 0u32 }
             let add_args = srv.encode_client_add_item_for_peer(
                 pi,
                 inv_guid,
@@ -561,6 +568,10 @@ pub fn ArkServer.grant_player_item_and_replicate(
                 ClientAddItemOptions { equip_item: false, show_hud: true },
             )
             let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", add_args)
+            if counted_after {
+                srv.inventories[actor_idx].items[slot].quantity = new_qty
+                let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, iid, new_qty.to_i32()))
+            }
         }
     } else {
         let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, iid, new_qty.to_i32()))
