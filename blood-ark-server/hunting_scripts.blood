@@ -219,6 +219,7 @@ priv fn ArkServer.hunter_object(mut srv: ArkServer, i: u64, body: str, controlle
     }
     if srv.bp_runtime.events.hunting.controllers.lookup(id.to_u64()) is .Some(c) { return c }
     let c = srv.bp_runtime.spawn_bp_actor(controller, at, .None)
+    srv.bp_runtime.host.memory.set_property(c, "TargetingTeam", .Int(srv.gameplay.targeting_team[i]))?
     srv.bp_runtime.host.pawns.insert(c.id, pawn)
     srv.bp_runtime.host.controllers.insert(pawn.id, c)
     let _ = srv.bp_runtime.events.hunting.controllers.insert(id.to_u64(), c)
