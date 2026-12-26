@@ -1,0 +1,287 @@
+/// A piece just built: what it is joined to, how it is announced, and for how long its owner may take
+/// it back whole.
+namespace blood_ark_server
+
+/// How near a snap point must bring a piece to where it stands for its neighbour to count.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToParentStructures (0x00923340) distance 35
+pub const LINK_CM: f32 = 35.0f32
+
+/// The share of its health a piece must still have to be taken back.
+/// @derived ShooterGameServer.pdb APrimalStructure::CanPickupStructureFromRecentPlacement (0x0095ec00) 0.9999
+priv const WHOLE_SHARE: f32 = 0.9999f32
+
+/// How long an announcement waits for a client whose channel is not open yet.
+/// @derived ShooterGameServer.pdb UNetDriver::ProcessRemoteFunction opens the channel at once
+priv const NEWS_TICKS: u64 = 90u64
+
+/// What is to be said once about one piece, to everyone who sees it.
+pub struct PieceNews {
+    pub id: u32
+    /// Its building effect and sound.
+    pub effects: bool
+    /// The world second until which it may be taken back; -1 when it no longer may.
+    pub until: Option<f64>
+    /// Everything it is joined to; empty when that is not news.
+    pub links: Vec<u32>
+    pub said_at: u64
+    pub told: Vec<i32>
+}
+
+pub struct FreshPieces {
+    /// Per structure id, the world second until which it may be taken back.
+    pub until: Map<u32, f64>
+    pub news: Vec<PieceNews>
+    /// Net fields per structure kind; 0 for a class whose count is not known.
+    pub fields: Map<u16, u32>
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructure::PickupAllowedBeforeNetworkTime
+pub fn FreshPieces.none() -> FreshPieces {
+    FreshPieces { until: Map.new<u32, f64>(), news: Vec.new<PieceNews>(), fields: Map.new<u16, u32>() }
+}
+
+/// Net fields of a native structure or buff class with its parents': the properties marked `CPF_Net` and the
+/// functions marked `FUNC_Net` that its class registers.
+/// @derived ShooterGameServer.pdb Z_Construct_UClass_APrimalStructure* property and function flags, FClassNetCacheMgr::GetClassNetCache (0x01f87200)
+fn native_net_fields(class: str) -> u32 {
+    match class {
+        "PrimalBuff" => 39u32
+        "PrimalStructure" => 73u32
+        "PrimalStructureSeaMine" | "PrimalStructureSign" | "PrimalStructureWaterPipe" => 74u32
+        "PrimalStructureBearTrap" | "PrimalStructureLadder" => 76u32
+        "PrimalStructureExplosive" | "PrimalStructurePortableLadder" => 77u32
+        "PrimalStructureDoor" | "PrimalStructureSkeletalDoor" | "PrimalStructureExplosiveTransGPS" => 78u32
+        "PrimalStructureElevatorPlatform" => 81u32
+        "PrimalStructureTripwire" => 84u32
+        "PrimalStructureItemContainer" | "PrimalStructureKeypad" | "PrimalStructureUnderwaterBubble" => 101u32
+        "PrimalStructureItemContainer_SupplyCrate" | "PrimalStructureItemContainer_HordeCrate" | "PrimalStructureItemContainer_VisualItems" => 102u32
+        "PrimalStructureSeating" | "PrimalStructureSeating_DriverSeat" | "PrimalStructureSeatingMusic" | "PrimalStructureElevatorTrack" => 103u32
+        "PrimalStructureItemContainer_CropPlot" => 111u32
+        "PrimalStructureItemContainer_CropPlot_VisualItems" => 112u32
+        "PrimalStructureMovingContainer" => 105u32
+        "PrimalStructureBed" => 107u32
+        "PrimalStructureUnderwaterBase" => 109u32
+        "PrimalStructureTurret" | "PrimalStructureTurretPlant" => 110u32
+        "PrimalStructureTurretBallista" => 116u32
+        _ => 0u32
+    }
+}
+
+/// The three calls every client gets about a new piece. The class's field count sizes the index.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalStructure ClientUpdateLinkedStructures 48, MultiSetPickupAllowedBeforeNetworkTime 54, NetDoSpawnEffects 55
+priv fn piece_net_cache(fields: u32) -> ClassNetCache {
+    let c = ClassNetCache.new("PrimalStructure", 39u32, fields)
+    c.add_rpc(48u32, "ClientUpdateLinkedStructures", 0x00024CC0u32, [RpcParamDef { name: "NewLinkedStructures", ty: .DynamicArray { elem: .UInt32 } }])
+    c.add_rpc(54u32, "MultiSetPickupAllowedBeforeNetworkTime", 0x00024CC0u32, [RpcParamDef { name: "NewTime", ty: .Double }])
+    c.add_rpc(55u32, "NetDoSpawnEffects", 0x00024CC0u32, Vec.new<RpcParamDef>())
+    c
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) the Blueprint's own fields behind its native class's
+fn ArkServer.count_piece_fields(mut srv: ArkServer, kind: u16) needs { std.sys.Fs } {
+    if srv.structures.fresh.fields.lookup(kind).is_some() { return }
+    let roots = srv.dino_registry.roots.clone()
+    let package = package_of_class_path(srv.structure_package(kind))
+    let native = native_net_fields(native_class_of(roots.clone(), package.clone()))
+    let fields = if native == 0u32 { 0u32 } else { native + script_net_fields(roots, package.clone()) }
+    if fields == 0u32 && !srv.dino_registry.roots.content_root.is_empty() {
+        srv.not_1to1("piece-calls:$package", "how many net fields its class has is not known, so its building effect, pick-up time and joins are not sent")
+    }
+    srv.structures.fresh.fields.insert(kind, fields)
+}
+
+/// A setting's value now.
+/// @derived ShooterGameServer.pdb AShooterGameMode::StructurePickupTimeAfterPlacement, bAlwaysAllowStructurePickup
+fn ArkServer.rule_value(srv: ArkServer, key: str) -> f32 {
+    for i in 0..srv.game_rules.len() { if srv.game_rules[i].key == key { return srv.game_rules[i].held } }
+    0.0f32
+}
+
+/// Joins the newest piece to its neighbours, starts its pick-up time and has everyone told.
+/// @derived ShooterGameServer.pdb APrimalStructure::FinalStructurePlacement (0x009081a0) LinkedStructures, SetLinkedIDs, NetDoSpawnEffects; APrimalStructure::PlacedStructure (0x00955920)
+fn ArkServer.piece_built(mut srv: ArkServer, si: u64, snapped: bool) needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots.clone()
+    let id = srv.structures.structures[si].structure_id
+    let package = srv.structure_package(srv.structures.structures[si].kind)
+    if snapped {
+        let exact = read_cooked_class_bool(roots.clone(), package.clone(), "bEnforceStructureLinkExactRotation") ?? false
+        let near = srv.structures.neighbours(si)
+        for n in 0..near.len() {
+            let (at, gap) = near[n]
+            if exact && gap > 3.0f32 && (read_cooked_class_bool(roots.clone(), srv.structure_package(srv.structures.structures[at].kind), "bEnforceStructureLinkExactRotation") ?? false) { continue }
+            srv.structures.join(at, si)
+            srv.structures.join(si, at)
+            let theirs = srv.structures.structures[at].structure_id
+            srv.count_piece_fields(srv.structures.structures[at].kind)
+            srv.piece_news(theirs, false, .None, srv.structures.linked_ids.lookup(theirs) ?? Vec.new<u32>())
+        }
+    }
+    srv.count_piece_fields(srv.structures.structures[si].kind)
+    let window = srv.rule_value("StructurePickupTimeAfterPlacement")
+    let until: Option<f64> = if window >= 0.001f32 && srv.rule_value("AlwaysAllowStructurePickup") == 0.0f32
+        && (read_cooked_class_bool(roots, package, "bAllowPickingUpStructureAfterPlacement") ?? true) { .Some(srv.world_time_secs() + window.to_f64()) } else { .None }
+    if until is .Some(t) { srv.structures.fresh.until.insert(id, t) }
+    srv.piece_news(id, true, until, srv.structures.linked_ids.lookup(id) ?? Vec.new<u32>())
+}
+
+/// Adds `other` to what `si` is joined to.
+/// @derived ShooterGameServer.pdb APrimalStructure::LinkStructure (0x00907ec0) LinkedStructures.AddUnique, SetLinkedIDs
+fn StructureWorld.join(mut sw: StructureWorld, si: u64, other: u64) {
+    let theirs = sw.structures[other].structure_id
+    let id = sw.structures[si].structure_id
+    let all = sw.linked_ids.lookup(id) ?? Vec.new<u32>()
+    if all.contains(theirs) { return }
+    all.push(theirs)
+    sw.linked_ids.insert(id, move all)
+    sw.structures[si].new_links.push(theirs)
+}
+
+/// @derived ShooterGameServer.pdb UNetDriver::ProcessRemoteFunction NetMulticast, reliable
+fn ArkServer.piece_news(mut srv: ArkServer, id: u32, effects: bool, until: Option<f64>, move links: Vec<u32>) {
+    let now = srv.tick_count
+    let kept = Vec.new<PieceNews>()
+    let old = std.mem.replace(mut srv.structures.fresh.news, Vec.new<PieceNews>())
+    for one in old { if now < one.said_at + NEWS_TICKS { kept.push(one.clone()) } }
+    kept.push(PieceNews { id, effects, until, links: move links, said_at: now, told: Vec.new<i32>() })
+    srv.structures.fresh.news = move kept
+    srv.structures.rep_revision += 1u64
+}
+
+/// The slot in which client `pi` has the piece `id`.
+/// @derived ShooterGameServer.pdb UNetConnection::ActorChannels
+priv fn ArkServer.piece_slot(srv: ArkServer, pi: u64, id: u32) -> Option<u64> {
+    for k in 0..srv.peers[pi].structure_indices.len() {
+        let si = srv.peers[pi].structure_indices[k]
+        if si != NO_ACTOR && si < srv.structures.structures.len() && srv.structures.structures[si].structure_id == id { return .Some(k) }
+    }
+    .None
+}
+
+/// Tells client `pi` what is new about the pieces it has a channel for.
+/// @derived ShooterGameServer.pdb APrimalStructure::NetDoSpawnEffects, MultiSetPickupAllowedBeforeNetworkTime, ClientUpdateLinkedStructures
+fn ArkServer.tell_piece_news(mut srv: ArkServer, pi: u64) {
+    if srv.peers[pi].blood_compat { return }
+    let client = srv.peers[pi].handshake.client_id
+    for n in 0..srv.structures.fresh.news.len() {
+        if srv.structures.fresh.news[n].told.contains(client) || srv.tick_count >= srv.structures.fresh.news[n].said_at + NEWS_TICKS { continue }
+        let .Some(k) = srv.piece_slot(pi, srv.structures.fresh.news[n].id) else { continue }
+        if !srv.peers[pi].view.structure_sleep.asleep[k] && !srv.peers[pi].structure_channels[k].opened { continue }
+        srv.structures.fresh.news[n].told.push(client)
+        let fields = srv.structures.fresh.fields.lookup(srv.structures.structures[srv.peers[pi].structure_indices[k]].kind) ?? 0u32
+        if fields == 0u32 { continue }
+        let calls = piece_net_cache(fields)
+        if srv.structures.fresh.news[n].effects { srv.send_piece_rpc(pi, k, calls, "NetDoSpawnEffects", Vec.new<RepPropValue>()) }
+        if srv.structures.fresh.news[n].until is .Some(v) { srv.send_piece_rpc(pi, k, calls, "MultiSetPickupAllowedBeforeNetworkTime", [.Double { v }]) }
+        let count = srv.structures.fresh.news[n].links.len()
+        if count == 0u64 { continue }
+        let items = Vec.with_capacity<RepPropValue>(count)
+        for l in 0..count { items.push(.UInt32 { v: srv.structures.fresh.news[n].links[l] }) }
+        srv.send_piece_rpc(pi, k, calls, "ClientUpdateLinkedStructures", [.Array { items: move items }])
+    }
+}
+
+/// A piece's call goes out on its own channel; one asleep has none, so the player's controller carries it.
+/// @derived ShooterGameServer.pdb UIpNetDriver::ProcessRemoteFunction (0x02432970) DormantActors, PlayerController
+priv fn ArkServer.send_piece_rpc(mut srv: ArkServer, pi: u64, k: u64, calls: ClassNetCache, name: str, args: Vec<RepPropValue>) {
+    let guid = srv.peers[pi].structure_guids[k]
+    let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
+        if srv.peers[pi].view.structure_sleep.asleep[k] {
+            .Some(build_carried_rpc_bunch(srv.peers[pi].pc_channel.ch_index, guid, calls, name, args, mut srv.peers[pi].package_map, srv.guid_cache)?)
+        } else {
+            .Some(build_actor_rpc_bunch(
+                srv.peers[pi].structure_channels[k].ch_index, guid, calls, guid, NetworkGuid.invalid(), false,
+                name, args, mut srv.peers[pi].package_map, srv.guid_cache,
+            )?)
+        }
+    } catch { NetError { detail } => { srv.not_1to1("piece-call-not-sent:$name", detail); .None } }
+    if built is .Some((b, ex)) { let _ = srv.queue_peer_bunch(pi, move b, ex) }
+}
+
+/// A call on actor `target`, carried by another actor's channel.
+/// @derived ShooterGameServer.pdb UActorChannel::BeginContentBlock (0x024fd9d0) an actor that is not the channel's own: stably named, and marked as an actor
+fn build_carried_rpc_bunch(ch_index: u32, target: NetworkGuid, calls: ClassNetCache, name: str, args: Vec<RepPropValue>, mut pm: PackageMapClient, cache: NetGuidCache) -> (Bunch, Vec<NetworkGuid>) fails { NetError } {
+    let (reliable, call) = calls.encode_rpc(name, args, mut pm, cache)?
+    let body = BitWriter.with_bit_capacity(64u64 + call.num_bits)
+    ContentBlockHeader.stable_subobject(false, target, true).write_to(mut body, mut pm, cache)
+    body.write_int_packed(call.num_bits.to_u32())
+    body.write_bitwriter(call)
+    finalize_actor_bunch(ch_index, reliable, false, Vec.new<NetworkGuid>(), move body, mut pm, cache)
+}
+
+/// Whether the piece may still be taken back for having just been built.
+/// @derived ShooterGameServer.pdb APrimalStructure::CanPickupStructureFromRecentPlacement (0x0095ec00)
+fn ArkServer.may_take_back(srv: ArkServer, si: u64) -> bool needs { std.sys.Fs } {
+    let s = srv.structures.structures[si]
+    let package = srv.structure_package(s.kind)
+    let roots = srv.dino_registry.roots.clone()
+    if s.health < s.max_health * WHOLE_SHARE && (read_cooked_class_bool(roots.clone(), package.clone(), "bUsesHealth") ?? true) { return false }
+    if !(read_cooked_class_bool(roots, package, "bAllowPickingUpStructureAfterPlacement") ?? true) { return false }
+    if srv.rule_value("AlwaysAllowStructurePickup") != 0.0f32 { return true }
+    if srv.rule_value("StructurePickupTimeAfterPlacement") <= 0.0f32 { return false }
+    if srv.structures.fresh.until.lookup(s.structure_id) is .Some(until) { srv.world_time_secs() < until } else { false }
+}
+
+/// Damage ends the time in which a piece may be taken back.
+/// @derived ShooterGameServer.pdb APrimalStructure::DisableStructurePickup (0x0095ee80), called by TakeDamage (0x00943bb0)
+fn ArkServer.end_take_back(mut srv: ArkServer, si: u64) {
+    let id = srv.structures.structures[si].structure_id
+    let .Some(until) = srv.structures.fresh.until.lookup(id) else { return }
+    let _ = srv.structures.fresh.until.remove(id)
+    if srv.world_time_secs() < until { srv.piece_news(id, false, .Some(-1.0), Vec.new<u32>()) }
+}
+
+/// The Pick Up pick: a fresh piece comes back as the item that built it, and a class that names an
+/// item of its own (turrets, traps, sleeping bags) gives that at any age. What rested on it comes
+/// down, and what it held is left in a bag.
+/// @derived ShooterGameServer.pdb APrimalStructure::TryMultiUse (0x0094f790) UseIndex 0xcb, AllowPickupForItem (0x0095ea40), PickupStructure (0x0097a630), APrimalStructure::Destroyed (0x00956950) PlayDying
+fn ArkServer.pick_up_structure(mut srv: ArkServer, pi: u64, ai: u64, guid: NetworkGuid) needs { std.sys.Fs } {
+    let .Some(si) = srv.structures.find_by_guid(guid) else { return }
+    if ai >= srv.gameplay.len() || ai >= srv.metadata.len() || srv.structures.structures[si].destroyed { return }
+    if srv.structures.structures[si].owner_tribe_id != srv.gameplay.targeting_team[ai] { return }
+    if srv.structures.structures[si].owner_steam_id != srv.metadata[ai].steam_id && !srv.rank_allows_demolish(pi) { return }
+    let kind = srv.structures.structures[si].kind
+    let roots = srv.dino_registry.roots.clone()
+    let package = srv.structure_package(kind)
+    let recent = srv.may_take_back(si)
+    let gives = read_cooked_class_reference(roots.clone(), package.clone(), "PickupGivesItem")
+    let own = !gives.is_empty()
+    if own && !recent {
+        if (read_cooked_class_bool(roots.clone(), package.clone(), "bPickupGiveItemRequiresAccess") ?? false) && !srv.may_open_structure(si, ai) { return }
+        if read_cooked_class_bool(roots.clone(), package.clone(), "bUseBPAllowPickupGiveItem") ?? false {
+            srv.not_1to1("pickup-asks-blueprint:$package", "its Blueprint decides whether it may be picked up and is not asked, so it may not")
+            return
+        }
+    }
+    let item = if own { gives } else if recent { read_cooked_class_reference(roots.clone(), package, "ConsumesPrimalItem") } else { "" }
+    let given = if !item.is_empty() { srv.load_item_class(class_name_of(item.clone())) } else if recent || srv.structures.mod_rules.allow_pickup { structure_spec(kind).item_kind } else { ITEM_NONE }
+    if given == ITEM_NONE { return }
+    let share = srv.structures.structures[si].health / std.f32.max(srv.structures.structures[si].max_health, 1.0f32)
+    if share < WHOLE_SHARE && !item.is_empty() && (read_cooked_class_bool(roots, srv.dino_registry.package_of(class_name_of(item.clone())) ?? item, "bUseItemDurability") ?? false) {
+        srv.not_1to1("pickup-wear", "a worn piece comes back as an unworn item")
+    }
+    srv.total_structures_picked_up += 1u64
+    srv.play_pickup(pi)
+    srv.grant_player_item_and_replicate(pi, ai, given, 1u32)
+    let down = srv.structures.collapse(si)
+    for k in 0..down.len() { srv.spill_structure_inventory(down[k]) }
+}
+
+/// Writes the joins made since the world was loaded beside those it was loaded with.
+/// @derived ShooterGameServer.pdb APrimalStructure::LinkedStructures (CPF_SaveGame)
+fn save_new_links(mut save: ArkSave, mut idx: SavePatchIndex, structures: Vec<PlacedStructure>) {
+    let any = for i in 0..structures.len() { if !structures[i].new_links.is_empty() { break true } } else { false }
+    if !any { return }
+    let at = Map.new<u32, i32>()
+    for i in 0..structures.len() {
+        if !structures[i].destroyed && structures[i].save_object_index >= 0i64 { at.insert(structures[i].structure_id, structures[i].save_object_index.to_i32()) }
+    }
+    for i in 0..structures.len() {
+        if structures[i].new_links.is_empty() || structures[i].destroyed || structures[i].save_object_index < 0i64 { continue }
+        let obj = structures[i].save_object_index.to_u64()
+        let refs = ws_read_obj_array_indices(save, save.objects[obj], "LinkedStructures")
+        for n in 0..structures[i].new_links.len() {
+            if at.lookup(structures[i].new_links[n]) is .Some(o) && !refs.contains(o) { refs.push(o) }
+        }
+        ws_set_obj_array(mut save, mut idx, obj, "LinkedStructures", refs)
+    }
+}

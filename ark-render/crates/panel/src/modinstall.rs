@@ -149,6 +149,9 @@ pub async fn ensure_installed(c: &crate::config::Config, ids: &[u64]) -> Result<
     if missing.is_empty() {
         return Ok(());
     }
+    if missing.iter().any(|id| id.to_string() == crate::config::DINO_BOOKS_MOD_ID) {
+        return Err("Dino Books is not on the Workshop: copy ark-render/tools/mod/spell-book/dist into Content/Mods".into());
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| c.ark_dir.clone());
     let workshop_root = home.join("Steam/steamapps/workshop/content/346110");
     let mut args: Vec<String> = vec!["+login".into(), "anonymous".into()];

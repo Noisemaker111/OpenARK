@@ -535,6 +535,7 @@ pub struct ArkNativeHost {
     pub network_time_offset: f64
     pub water_level_z: f32
     pub replication_events: Vec<str>
+    pub remote_calls: Vec<RemoteCall> = []
     pub notifications: Vec<str>
     pub debug_draws: u64
 
@@ -983,11 +984,7 @@ pub fn ArkNativeHost.spawn_actor_at(
     location: Vec3,
     owner: Option<ObjectId>,
 ) -> ObjectId {
-    let tf = Transform {
-        rotation: Quat.identity(),
-        translation: location,
-        scale3d: Vec3.one(),
-    }
+    let tf = Transform { rotation: Quat.identity(), translation: location, scale3d: Vec3.one() }
     host.spawn_actor_with_transform(class_name, tf, owner)
 }
 

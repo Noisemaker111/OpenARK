@@ -120,6 +120,13 @@ pub fn land_layer_source(layer: str) -> Option<LandLayerSource> {
             packed("snow/t_deadgrass_bc", "snow/t_deadgrass_mnr", "snow/t_deadgrass_bc", "Dead Grass Scale", "Far Dead Grass Scale", "")
         "Forest_Floor_LayerInfo" =>
             packed("snow/t_forestfloor_bc", "snow/t_forestfloor_mnr", "snow/t_forestfloor_bc", "Forest Floor Scale", "Far Forest Floor Scale", "")
+        "Pine_Needles_LayerInfo" | "Pine_Needles_Path_LayerInfo" =>
+            src_spec(
+                "PrimalEarth/Environment/redwoods/landscape/t_pinefloor_d",
+                "PrimalEarth/Environment/redwoods/landscape/t_pinefloor_n",
+                "PrimalEarth/Environment/redwoods/landscape/t_pinefloor_d",
+                "Pine Needles Scale", "Pine Needles Far Scale", "Pine Needles Spec",
+            )
         _ => .None
     }
 }
@@ -469,6 +476,8 @@ priv fn land_layer_mi_mask_idx(layer: str) -> u32 {
         "Ice_LayerInfo" => 20u32
         "DeadGrass_LayerInfo" => 21u32
         "Forest_Floor_LayerInfo" => 22u32
+        "Pine_Needles_LayerInfo" => 23u32
+        "Pine_Needles_Path_LayerInfo" => 24u32
         _ => 0u32
     }
 }

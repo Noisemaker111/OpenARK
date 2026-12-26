@@ -14,7 +14,7 @@ pub const BUILD_STRUCT_SLOTS: u32 = 32u32
 /// (or its mesh is not wired yet).
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestPlaceStructure (PrimalItemStructure_* item classes)
 pub fn structure_kind_for_item_class(class_name: str) -> u16 {
-    let table: [(str, u16); 15] = [
+    let table: [(str, u16); 17] = [
         ("PrimalItemStructure_ThatchFloor_C", STRUCT_KIND_THATCH_FOUNDATION),
         ("PrimalItemStructure_WoodFloor_C", STRUCT_KIND_WOOD_FOUNDATION),
         ("PrimalItemStructure_StoneFloor_C", STRUCT_KIND_STONE_FOUNDATION),
@@ -29,9 +29,11 @@ pub fn structure_kind_for_item_class(class_name: str) -> u16 {
         ("PrimalItemStructure_StoneWallWithDoor_C", STRUCT_KIND_STONE_DOORFRAME),
         ("PrimalItemStructure_StorageBox_Small_C", STRUCT_KIND_STORAGE_BOX),
         ("PrimalItemStructure_Campfire_C", STRUCT_KIND_CAMPFIRE),
+        ("PrimalItemStructure_ThatchDoor_C", STRUCT_KIND_THATCH_DOOR),
         ("PrimalItemStructure_WoodDoor_C", STRUCT_KIND_WOOD_DOOR),
+        ("PrimalItemStructure_StoneDoor_C", STRUCT_KIND_STONE_DOOR),
     ]
-    for i in 0u64..15u64 {
+    for i in 0u64..17u64 {
         let (name, kind): (str, u16) = table[i]
         // Replicated classes arrive as full paths (`/Game/.../X.X_C`).
         if class_name == name || class_name.ends_with(".$name") { return kind }
@@ -61,6 +63,25 @@ priv fn rotate_cm(lx: f32, ly: f32, yaw_deg: f32) -> (f32, f32) {
 /// server still decides.
 /// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild; mirrors blood-ark-server/structures.blood, not the stock client snap points
 pub fn snap_build_pose(structs: Map<u32, ReplicatedStructureState>, kind: u16, aim: BuildPose) -> BuildPose {
+    let is_door = kind >= STRUCT_KIND_THATCH_DOOR && kind <= STRUCT_KIND_STONE_DOOR
+    if is_door {
+        let best_d2 = BUILD_WALL_SNAP_CM * BUILD_WALL_SNAP_CM
+        let found_df = false
+        let dx_df = 0.0f32; let dy_df = 0.0f32; let dz_df = 0.0f32; let yaw_df = 0.0f32
+        let keys = structs.keys_view()
+        for i in 0..keys.len() {
+            let .Some(st) = structs.lookup(keys[i]) else { continue }
+            if st.destroyed || st.kind < STRUCT_KIND_THATCH_DOORFRAME || st.kind > STRUCT_KIND_STONE_DOORFRAME { continue }
+            let ddx = st.px - aim.x; let ddy = st.py - aim.y
+            let d2 = ddx * ddx + ddy * ddy
+            if d2 <= best_d2 {
+                best_d2 = d2; found_df = true
+                dx_df = st.px; dy_df = st.py; dz_df = st.pz; yaw_df = st.yaw_deg
+            }
+        }
+        if found_df { return BuildPose { x: dx_df, y: dy_df, z: dz_df, yaw_deg: yaw_df, snapped: true } }
+        return aim
+    }
     let is_foundation = kind <= STRUCT_KIND_STONE_FOUNDATION
     let is_wall = (kind >= STRUCT_KIND_THATCH_WALL && kind <= STRUCT_KIND_STONE_WALL)
         || (kind >= STRUCT_KIND_THATCH_DOORFRAME && kind <= STRUCT_KIND_STONE_DOORFRAME)
@@ -131,6 +152,7 @@ pub struct BuildOrigin {
 pub struct BuildMode {
     /// Structure kind of the held item; 0 = not building.
     pub kind: u16
+    pub yaw_offset_deg: f32
     priv item_id1: u32
     priv item_id2: u32
     priv pose: BuildPose
@@ -147,7 +169,7 @@ pub struct BuildMode {
 /// @derived ShooterGame.exe APrimalStructurePlacer::StartPlacingStructure
 pub fn BuildMode.new(slot_base: u32, collider_base: u64, fire_base: u32) -> BuildMode {
     BuildMode {
-        kind: 0u16, item_id1: 0u32, item_id2: 0u32,
+        kind: 0u16, yaw_offset_deg: 0.0f32, item_id1: 0u32, item_id2: 0u32,
         pose: BuildPose { x: 0.0f32, y: 0.0f32, z: 0.0f32, yaw_deg: 0.0f32, snapped: false },
         slot_base, collider_base, fire_base, signature: 0u64, ghost_kind: 0u16,
         lib: Map.new<u16, DecodedStructureAsset>(),
@@ -158,12 +180,22 @@ pub fn BuildMode.new(slot_base: u32, collider_base: u64, fire_base: u32) -> Buil
 /// @derived ShooterGame.exe AShooterPlayerController::OnUseItemSlotForStructure / APrimalStructurePlacer::CancelPlacingStructure
 pub fn BuildMode.hold(mut bm: BuildMode, item: Option<ReplicatedInventoryItem>) -> bool {
     bm.kind = 0u16
+    bm.yaw_offset_deg = 0.0f32
     if item is .Some(it) {
         bm.kind = structure_kind_for_item_class(it.class_name)
         bm.item_id1 = it.item_id1
         bm.item_id2 = it.item_id2
     }
     bm.kind != 0u16
+}
+
+/// Rotates the build placement preview in 15-degree increments from mouse wheel ticks.
+/// @derived ShooterGame.exe APrimalStructurePlacer::RotatePlacement
+pub fn BuildMode.rotate_by_wheel(mut bm: BuildMode, wheel_delta: i32) {
+    if bm.kind == 0u16 || wheel_delta == 0i32 { return }
+    let step = if wheel_delta > 0i32 { 15.0f32 } else { -15.0f32 }
+    let y = bm.yaw_offset_deg + step
+    bm.yaw_offset_deg = if y >= 360.0f32 { y - 360.0f32 } else if y < 0.0f32 { y + 360.0f32 } else { y }
 }
 
 /// Net id of the item being placed.
@@ -206,7 +238,8 @@ priv fn structures_signature(structs: Map<u32, ReplicatedStructureState>) -> u64
     for i in 0..keys.len() {
         let .Some(st) = structs.lookup(keys[i]) else { continue }
         if st.destroyed || st.kind == 0u16 { continue }
-        sig = sig.wrapping_add((st.actor_guid.to_u64() + 1u64).wrapping_mul(if st.is_door_open { 31u64 } else { 17u64 }))
+        let flags_mul = (if st.is_door_open { 31u64 } else { 17u64 }) + (if st.is_activated { 53u64 } else { 0u64 })
+        sig = sig.wrapping_add((st.actor_guid.to_u64() + 1u64).wrapping_mul(flags_mul))
     }
     sig
 }
@@ -234,6 +267,9 @@ pub fn BuildMode.sync_placed(
         if !popped { break }
     }
     env_fx.fire_light_count = bm.fire_base
+    if bm.fire_base == 0u32 {
+        env_fx.fire0 = FireLight.none(); env_fx.fire1 = FireLight.none(); env_fx.fire2 = FireLight.none()
+    }
     let rep = upload_placed_structures_to_gpu(bm.slot_base, bm.slot_base + BUILD_STRUCT_SLOTS, bm.lib, pieces.view_of(), mut colliders, mut env_fx)
     write_line("player_structures: placed_instances=${rep.total_instances} unique_meshes=${rep.unique_meshes} replicated=${pieces.len()}")
 }
@@ -283,7 +319,7 @@ pub fn BuildMode.preview(
         x: origin.x + wx * 100.0f32,
         y: origin.y + wz * 100.0f32,
         z: origin.z + ground * 100.0f32,
-        yaw_deg: yaw_rad * (180.0f32 / std.f32.PI),
+        yaw_deg: yaw_rad * (180.0f32 / std.f32.PI) + bm.yaw_offset_deg,
         snapped: false,
     }
     bm.pose = snap_build_pose(structs, bm.kind, aim)
@@ -345,4 +381,44 @@ test "snap_build_pose snaps ceilings above foundations and onto adjacent 300 uu 
     assert std.f32.abs(edge.x - 1300.0f32) < 0.5f32
     assert std.f32.abs(edge.y - 2000.0f32) < 0.5f32
     assert std.f32.abs(edge.z - 350.0f32) < 0.5f32
+}
+
+test "snap_build_pose snaps doors into doorframes and BuildMode rotates by wheel" {
+    let structs: Map<u32, ReplicatedStructureState> = Map.new()
+    structs.insert(2u32, ReplicatedStructureState {
+        actor_guid: 2u32, inv_comp_guid: 0u32, structure_id: 2u32, kind: STRUCT_KIND_WOOD_DOORFRAME,
+        class_name: "WoodWallWithDoor_C", px: 1150.0f32, py: 2000.0f32, pz: 100.0f32, yaw_deg: 90.0f32,
+        health: 1000.0f32, max_health: 1000.0f32, tribe_id: 0i32, bed_id: 0i32,
+        is_door_open: false, is_activated: false, destroyed: false, owner_name: "", tribe_name: "",
+    })
+    let door = snap_build_pose(structs, STRUCT_KIND_WOOD_DOOR, BuildPose { x: 1180.0f32, y: 2020.0f32, z: 105.0f32, yaw_deg: 0.0f32, snapped: false })
+    assert door.snapped
+    assert std.f32.abs(door.x - 1150.0f32) < 0.5f32
+    assert std.f32.abs(door.yaw_deg - 90.0f32) < 0.5f32
+
+    let bm = BuildMode.new(10u32, 0u64, 0u32)
+    bm.kind = STRUCT_KIND_CAMPFIRE
+    bm.rotate_by_wheel(120i32)
+    assert std.f32.abs(bm.yaw_offset_deg - 15.0f32) < 0.01f32
+    bm.rotate_by_wheel(-120i32)
+    assert std.f32.abs(bm.yaw_offset_deg) < 0.01f32
+}
+
+test "structures_signature changes when a campfire or torch is ignited" {
+    let structs: Map<u32, ReplicatedStructureState> = Map.new()
+    structs.insert(7u32, ReplicatedStructureState {
+        actor_guid: 7u32, inv_comp_guid: 0u32, structure_id: 7u32, kind: STRUCT_KIND_CAMPFIRE,
+        class_name: "Campfire_C", px: 500.0f32, py: 600.0f32, pz: 100.0f32, yaw_deg: 0.0f32,
+        health: 100.0f32, max_health: 100.0f32, tribe_id: 0i32, bed_id: 0i32,
+        is_door_open: false, is_activated: false, destroyed: false, owner_name: "", tribe_name: "",
+    })
+    let sig_unlit = structures_signature(structs)
+    structs.insert(7u32, ReplicatedStructureState {
+        actor_guid: 7u32, inv_comp_guid: 0u32, structure_id: 7u32, kind: STRUCT_KIND_CAMPFIRE,
+        class_name: "Campfire_C", px: 500.0f32, py: 600.0f32, pz: 100.0f32, yaw_deg: 0.0f32,
+        health: 100.0f32, max_health: 100.0f32, tribe_id: 0i32, bed_id: 0i32,
+        is_door_open: false, is_activated: true, destroyed: false, owner_name: "", tribe_name: "",
+    })
+    let sig_lit = structures_signature(structs)
+    assert sig_unlit != sig_lit
 }

@@ -55,6 +55,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.load_climate(roots)
     srv.load_day_clock(roots)
     let _ = srv.explorer_notes.load_cooked(roots)
+    srv.join_gifts.load_cooked(roots)
     srv.load_bp_events(roots)
     srv.load_player_level_rules(roots)
     srv.breeding.clear()
@@ -105,6 +106,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.corpse_lifespans = load_corpse_lifespans(roots)
     srv.load_wild_teams_from(roots)
     let unread_items = srv.item_guids.load_cooked_stats(roots)
+    srv.load_class_data(roots)
     if unread_items > 0u64 && srv.recipes.is_loaded() {
         srv.not_1to1("cooked-item-stats", "$unread_items item classes are unreadable: their stat bytes are guessed")
     }
@@ -152,6 +154,7 @@ priv fn ArkServer.load_structure_rules(mut srv: ArkServer, roots: ArkMapRoots) n
     srv.structures.floors.clear()
     srv.structures.net_ranges.clear()
     srv.structures.stasis_radii.clear()
+    srv.structures.core.clear()
     srv.structures.rises.clear()
     for kind in STRUCT_NONE..=MAX_STRUCT_KIND {
         let spec = structure_spec(kind)
@@ -195,6 +198,7 @@ fn ArkServer.push_structure_rules(mut srv: ArkServer, roots: ArkMapRoots, kind: 
     srv.structures.rises.push(if offset is .Some(o) { o.z } else { 0.0f32 })
     srv.structures.net_ranges.push(if class_path.is_empty() { 0.0f32 } else { read_cooked_class_f32(roots, package_of_class_path(class_path), "NetworkAndStasisRangeMultiplier") ?? 0.0f32 })
     srv.structures.stasis_radii.push(stasis_sphere_radius(roots, class_path))
+    srv.structures.core.push(!class_path.is_empty() && (read_cooked_class_bool(roots, package_of_class_path(class_path), "bIsCoreStructure") ?? false))
     srv.structure_profiles.push(move profile)
 }
 

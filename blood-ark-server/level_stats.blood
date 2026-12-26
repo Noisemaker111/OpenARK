@@ -198,7 +198,7 @@ pub fn ArkServer.apply_stat_points(mut srv: ArkServer, i: u64, points: [u16; 7])
 /// Applies hydrated `NumberOfLevelUpPointsApplied` (`wild_points`) to each non-player dino's
 /// max stats and inventory max weight without overwriting current live vitals from the save.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::InitializeStatusValues
-pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer) {
+pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer, save: ArkSave) {
     let n = std.num.min(srv.actors.len(), srv.gameplay.len())
     for i in 0..n {
         if srv.actors.kind[i] == KIND_PLAYER { continue }
@@ -215,8 +215,11 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer) {
         let is_tamed = srv.gameplay.is_tamed[i] != 0u8
         let eff = tp.effectiveness(srv.gameplay.tame_ineffectiveness[i])
         let imp = if is_tamed && i < srv.metadata.len() { imprint_factor(srv.metadata[i].care.quality) } else { 1.0f32 }
+        // A Blood save's levels are already without the points below.
+        let oi = srv.gameplay.save_object_index[i]
+        let counted = oi >= 0i64 && oi.to_u64() < save.objects.len() && ws_read_i64(save, save.objects[oi.to_u64()], "BaseCharacterLevel", 0i32) is .Some(_)
         // Flyers cannot level speed (CanLevelUpValue[9] == 0); stock excludes wasted speed points from BaseCharacterLevel.
-        if rules.levelled[POINT_SPEED] == 0u8 && points[POINT_SPEED] > 0u16 {
+        if !counted && rules.levelled[POINT_SPEED] == 0u8 && points[POINT_SPEED] > 0u16 {
             let sp_pts = points[POINT_SPEED].to_u32().to_i32()
             if srv.gameplay.base_level[i] > sp_pts {
                 srv.gameplay.base_level[i] -= sp_pts
@@ -239,7 +242,7 @@ pub fn ArkServer.apply_hydrated_wild_stats(mut srv: ArkServer) {
         } else { food_wild }
         let oxy_base = st.max_oxygen + rules.raise(POINT_OXYGEN, st.max_oxygen, points)
         let tpts = if i < srv.metadata.len() { srv.metadata[i].tamed_points } else { [0u16; 7] }
-        if rules.levelled[POINT_SPEED] == 0u8 && tpts[POINT_SPEED] > 0u16 {
+        if !counted && rules.levelled[POINT_SPEED] == 0u8 && tpts[POINT_SPEED] > 0u16 {
             if srv.gameplay.extra_level[i] >= tpts[POINT_SPEED] { srv.gameplay.extra_level[i] -= tpts[POINT_SPEED] }
         }
         let hp_max = hp_base * (1.0f32 + rules.tamed_gain[POINT_HEALTH] * tpts[POINT_HEALTH].to_u32().to_f32())
@@ -316,6 +319,18 @@ pub fn ArkServer.load_player_level_rules(mut srv: ArkServer, roots: ArkMapRoots)
         return
     }
     srv.player_levels = .Some(move rules)
+    // What the class starts with is not sent.
+    for stat in 0u64..12u64 {
+        let native = if stat < 6u64 { 100.0f32 } else { 0.0f32 }
+        let v = chain_f32(chain, "MaxStatusValues", stat.to_u32().to_i32(), native)
+        srv.layout_player_status.named_starts_as(status_value_name("MaxStatusValues", stat), .Float { v })
+    }
+}
+
+/// How a layout names one entry of a fixed status array.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass one command for each static array entry
+fn status_value_name(array: str, stat: u64) -> str {
+    if stat == 0u64 { array.clone() } else { "$array[$stat]" }
 }
 
 /// Spends one of survivor `ai`'s level-ups on stat `stat`. False when the cooked component does
@@ -381,6 +396,8 @@ pub fn ArkServer.apply_hydrated_player_stats(mut srv: ArkServer, save: ArkSave) 
         let oi = srv.gameplay.save_object_index[i].to_u64()
         if oi >= save.objects.len() { continue }
         let obj = save.objects[oi]
+        // A Blood save wrote the maxima themselves, with every point spent since; the component still counts the older ones.
+        if ws_read_f32(save, obj, "MaxStatusValues", 7i32) is .Some(_) { continue }
         let status_obj = match ws_read_obj_index(save, obj, "MyCharacterStatusComponent") {
             .Some(si) => save.objects[si]
             .None => obj

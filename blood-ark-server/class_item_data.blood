@@ -1,0 +1,112 @@
+/// The custom data an item class gives every item of it. A save leaves out what equals the class, so an
+/// item that says nothing of its own has what its class says.
+namespace blood_ark_server
+
+/// The `CustomItemDatas` the class in `package` starts its items with.
+/// @derived ShooterGameServer.pdb UPrimalItem::CustomItemDatas, FCustomItemData; cooked class defaults (PrimalItem_SplusMultiTool, PrimalItem_WeaponTorch)
+fn read_cooked_custom_data(roots: ArkMapRoots, package: str, mut cache: NetGuidCache) -> Vec<CustomRecord> needs { std.sys.Fs } {
+    let out = Vec.new<CustomRecord>()
+    let refs = Vec.new<(u64, bool, str)>()
+    let _ = walk_class_defaults(roots, package) { pkg, props =>
+        for i in 0..props.props.len() {
+            if !pkg.name_is(props.props[i].name, "CustomItemDatas") { continue }
+            if props.props[i].value is .Array { items } {
+                for r in 0..items.len() {
+                    if items[r] is .Struct { props: row } { out.push(cooked_custom_record(pkg, row, r, mut refs)) }
+                }
+            }
+            return true
+        }
+        false
+    }
+    for i in 0..refs.len() {
+        let (row, is_class, path) = refs[i].clone()
+        let guid = if path.is_empty() { NetworkGuid.invalid() } else { cache.register_static_path(path, Guid.zero()) }
+        if is_class { out[row].classes.push(guid) } else { out[row].objects.push(guid) }
+    }
+    out
+}
+
+/// One cooked record. What it refers to is listed in `refs` as (row, is a class, path).
+/// @derived ShooterGameServer.pdb FCustomItemData CustomDataName, CustomDataStrings, CustomDataFloats, CustomDataObjects, CustomDataClasses, CustomDataNames, CustomDataDoubles
+priv fn cooked_custom_record(pkg: blood_ark_core.UassetPackage, row: blood_ark_core.PropertyList, at: u64, mut refs: Vec<(u64, bool, str)>) -> CustomRecord {
+    let out = CustomRecord.empty()
+    for i in 0..row.props.len() {
+        let name = pkg.name(row.props[i].name)
+        match row.props[i].value {
+            .Name { v } => { if name == "CustomDataName" { out.name = pkg.name(v) } }
+            .Struct { props: inner } => {
+                if name != "CustomDataDoubles" { continue }
+                for d in 0..inner.props.len() {
+                    if inner.props[d].value is .Array { items } {
+                        for k in 0..items.len() { if items[k] is .F64Bits { bits } { out.doubles.push(f64.from_bits(bits)) } }
+                    }
+                }
+            }
+            .Array { items } => {
+                for k in 0..items.len() {
+                    match items[k] {
+                        .F32Bits { bits } => out.floats.push(std.f32.from_bits(bits))
+                        .Str { v } => out.strings.push(v.to_string_lossy())
+                        .Name { v } => out.names.push(pkg.name(v))
+                        .Object { index } => {
+                            let owner = import_package_path(pkg, index)
+                            let path = if owner.is_empty() { "" } else { "$owner.${import_object_name(pkg, index)}" }
+                            refs.push((at, name == "CustomDataClasses", path))
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Keeps what the class in `package` gives items of `kind`.
+/// @derived ShooterGameServer.pdb UPrimalItem::CustomItemDatas cooked class defaults
+fn ArkServer.note_class_data(mut srv: ArkServer, roots: ArkMapRoots, kind: u16, package: str) needs { std.sys.Fs } {
+    let data = read_cooked_custom_data(roots, package, mut srv.guid_cache)
+    if data.is_empty() { let _ = srv.item_guids.class_data.remove(kind) } else { srv.item_guids.class_data.insert(kind, move data) }
+}
+
+/// Reads the custom data of every catalog item class.
+/// @derived ShooterGameServer.pdb UPrimalItem::CustomItemDatas cooked class defaults
+fn ArkServer.load_class_data(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    for k in 1u16..=MAX_ITEM_KIND {
+        let path = item_spec(k).blueprint_path
+        if !path.is_empty() { srv.note_class_data(roots, k, package_of_class_path(path)) }
+    }
+}
+
+/// What item `id` of `kind` says about itself, its class's custom data included.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemNetInfo (0x007a6c00) CustomItemDatas
+fn SurvivalItemGuidRegistry.extras_of(reg: SurvivalItemGuidRegistry, id: ItemNetId, kind: u16) -> Option<ItemExtras> {
+    let own = reg.extras.lookup(id)
+    let .Some(data) = reg.class_data.lookup(kind) else { return own }
+    if own is .Some(x) {
+        if !x.data.is_empty() { return .Some(x) }
+        let filled = x.clone()
+        filled.data = data
+        return .Some(move filled)
+    }
+    .Some(ItemExtras { custom_id: 0i32, description: "", data, craft_queue: 0u32, craft_done: 0.0 })
+}
+
+@tag("game-files")
+test "an item that says nothing of its own has the custom data its class cooks" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let cache = NetGuidCache.new()
+        let data = read_cooked_custom_data(roots, "/Game/Mods/StructuresPlusMod/Items/MultiTool/PrimalItem_SplusMultiTool", mut cache)
+        assert data.len() == 2u64 && data[0].name == "SplusMultiTool_SelectedToolType" && data[0].floats.len() == 1u64
+        assert data[1].name == "SplusMultiTool_SelectedToolModes" && data[1].floats.len() == 12u64
+
+        let reg = SurvivalItemGuidRegistry.register_all(mut cache)
+        reg.class_data.insert(7u16, data)
+        let id = ItemNetId { item_id1: 1u32, item_id2: 2u32 }
+        let .Some(x) = reg.extras_of(id, 7u16) else { assert false; return }
+        assert x.data.len() == 2u64 && reg.extras_of(id, 8u16).is_none()
+    }
+}

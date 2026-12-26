@@ -280,7 +280,7 @@ priv fn ArkServer.open_remains(mut srv: ArkServer, pi: u64, i: u64) {
 priv fn ArkServer.send_corpse_delta(mut srv: ArkServer, pi: u64, slot: u64) {
     let vals = srv.peers[pi].view.remains[slot].ch.rep_state.values.clone()
     let none = NetworkGuid.invalid()
-    for field in ["Owner", "Controller", "PlayerState", "CurrentWeapon"] {
+    for field in ["Controller", "PlayerState", "CurrentWeapon"] {
         let _ = srv.layout_char.set_by_name(mut vals, field, .Object { v: none })
     }
     let _ = srv.layout_char.set_by_name(mut vals, "bIsDead", .Bool { v: true })
@@ -388,6 +388,7 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
     srv.peers[pi].inv_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "PrimalInventory1", .None)
     srv.inventories[ai].inv_guid = srv.peers[pi].inv_comp_guid
     srv.inventories[ai].seed_stock_survivor_defaults()
+    srv.gameplay.gave_items[ai] = 0u8
 
     srv.actors.px[ai] = pt.x
     srv.actors.py[ai] = pt.y

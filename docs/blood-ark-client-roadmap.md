@@ -2,7 +2,7 @@
 
 `blood-ark-client/` is the standalone ARK: Survival Evolved (UE 4.5) client in **Blood**, replacing the paused Rust client rewrite (`ark-render/`). It reads the local Steam ARK install read-only. It is **not** a drop-in replacement for stock `ShooterGame.exe`. Controls, RPC list, Windows playtest and current limits are in [blood-ark-client.md](blood-ark-client.md); this page is the summary and the gap list.
 
-Package `blood_ark_client` `0.2.0`: 35 `.blood` files (tests included) plus C11 shims for GPU, Win32 window and Vorbis audio.
+Package `blood_ark_client` `0.2.0`: 78 `.blood` files (tests included) with `0` custom C renderer/transpiler lines (only thin C11 FFI bridges for `wgpu-native`, Win32 window, and vendored `stb_vorbis` audio).
 
 ## What Works Today
 
@@ -33,6 +33,6 @@ Run tests from the repo root on the Linux build host with `blood-t3 blood-ark-cl
 - **Whole-map world composition and streaming** while moving.
 - **Interactive window off Windows:** `--window` is Win32 only; Linux renders to PNG.
 - **Stock and official servers:** no recorded proof of joining one. BattlEye-enabled servers block third-party clients, and Steam auth tickets are not implemented.
-- **Parity proof:** this document has no recorded side-by-side against a stock capture and no recorded Windows GPU frame-rate measurement.
+- **Parity proof:** `bun truth-pack/score.ts` scores `blood-ark-client` offline against locked pure-stock `ShooterGame.exe` RenderDoc captures (`serial=12` verified; live score in [README.md](../README.md)). Interactive Windows GPU frame-rate benchmarks are tracked separately.
 
 The original Slice 1 proof and its benchmarks against `ark-render/` are in this file's git history.

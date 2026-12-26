@@ -14,6 +14,8 @@ priv struct Turn {
 pub struct SleeperRest {
     pub at: Vec3
     pub weapon: Option<SleeperWeapon>
+    /// The save held no ragdoll, so the body fell from the idle pose and now lies at its hips.
+    pub fell: bool
 }
 
 /// @derived ShooterGameServer.pdb AShooterCharacter::CurrentWeapon, AShooterWeapon::CurrentAmmoInClip, TargetingTeam save properties
@@ -72,13 +74,16 @@ priv fn vec3_le(b: Vec<u8>, at: u64) -> Vec3 {
     Vec3.new(f32_le(b, at), f32_le(b, at + 4u64), f32_le(b, at + 8u64))
 }
 
-/// The saved turn of the ragdoll's root body: outer `None` for a survivor saved awake, inner `None`
-/// for one whose ragdoll was never saved.
+/// The saved turn of the ragdoll's root body: outer `None` when the data cannot be read, inner `None`
+/// when no ragdoll was saved. That includes a survivor saved awake: nobody plays them after a restart,
+/// so they fall asleep where they stood.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Serialize (0x00501780) conscious flag, ReplicatedRagdollPositions, ReplicatedRagdollRotations
 /// @derived ShooterGame/Content Human_Male_TPV_Physics BodySetup[0] Cnt_Pelvis_000_JNT_SKL
 priv fn saved_root_turn(extra: Vec<u8>) -> Option<Option<Turn>> {
     // The object's empty GUID field comes first.
-    if extra.len() < 16u64 || u32_le(extra, 4u64) != 0u32 { return .None }
+    if extra.len() < 8u64 { return .None }
+    if u32_le(extra, 4u64) != 0u32 { return .Some(.None) }
+    if extra.len() < 16u64 { return .None }
     let bodies = u32_le(extra, 8u64).to_u64()
     if bodies == 0u64 { return .Some(.None) }
     if bodies > extra.len() / 24u64 || extra.len() < 16u64 + bodies * 24u64 { return .None }
@@ -197,7 +202,7 @@ fn ArkServer.load_sleeper_rests(mut srv: ArkServer, save: ArkSave) needs { std.s
             (spot.add(stood.out(hips.at)), Turn { x: stood.out(hips.turn.x), y: stood.out(hips.turn.y), z: stood.out(hips.turn.z) })
         }
         let weapon = srv.saved_sleeper_weapon(save, index, ai, spot, stood, at, root)
-        let _ = srv.sleeper_rest.insert(ai, SleeperRest { at, weapon })
+        let _ = srv.sleeper_rest.insert(ai, SleeperRest { at, weapon, fell: saved is .None })
     }
 }
 
@@ -233,6 +238,17 @@ priv fn ArkServer.saved_sleeper_weapon(mut srv: ArkServer, save: ArkSave, index:
 fn ArkServer.sleeper_at(srv: ArkServer, ai: u64) -> Vec3 {
     if srv.sleeper_rest.lookup(ai) is .Some(rest) { return rest.at }
     Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai] + SLEEPER_LIFT)
+}
+
+/// Moves an arriving survivor to where their body fell, which is where they get up from.
+/// @derived ShooterGameServer.pdb APrimalCharacter::SetSleeping (0x004d1c00) ragdoll from the current pose, APrimalCharacter::ClearRagdollPhysics (0x004ce0f0) PreviousRagdollLocation
+fn ArkServer.go_to_rest(mut srv: ArkServer, ai: u64) {
+    let .Some(rest) = srv.sleeper_rest.lookup(ai) else { return }
+    if !rest.fell { return }
+    let at = rest.at
+    srv.actors.px[ai] = at.x
+    srv.actors.py[ai] = at.y
+    srv.actors.pz[ai] = at.z
 }
 
 /// The weapon actor lying with sleeper `ai`; invalid when they hold none.
@@ -271,4 +287,23 @@ fn ArkServer.open_sleeper_weapon(mut srv: ArkServer, pi: u64, ai: u64, pawn: Net
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
     .Some(ch)
+}
+
+test "a survivor saved awake has no ragdoll and gets up from where they fell" {
+    let awake = Vec.new<u8>()
+    for i in 0u64..16u64 { awake.push(if i == 4u64 { 1u8 } else { 0u8 }) }
+    assert saved_root_turn(awake) is .Some(.None)
+    let short = Vec.new<u8>()
+    short.push(0u8)
+    assert saved_root_turn(short) is .None
+
+    let srv = ArkServer.new("Rest", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    srv.actors.pz[0] = 100.0f32
+    let lying = Vec3.new(10.0f32, 20.0f32, 30.0f32)
+    let _ = srv.sleeper_rest.insert(0u64, SleeperRest { at: lying, weapon: .None, fell: false })
+    srv.go_to_rest(0u64)
+    assert srv.actors.pz[0] == 100.0f32
+    let _ = srv.sleeper_rest.insert(0u64, SleeperRest { at: lying, weapon: .None, fell: true })
+    srv.go_to_rest(0u64)
+    assert srv.actors.px[0] == 10.0f32 && srv.actors.py[0] == 20.0f32 && srv.actors.pz[0] == 30.0f32
 }

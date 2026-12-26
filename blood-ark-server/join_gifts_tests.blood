@@ -1,0 +1,22 @@
+namespace blood_ark_server
+
+test "a forced gift comes once for each profile" {
+    let ran = try {
+        let prof = ArkProfile.new_minimal("76561198000000777", 777u64, "Wirer", "Wirer", .None, "TheIsland")
+        let raft = "/Game/Abyss/CoreBlueprints/Skins/LuminatiSuns/PrimalItemCostume_Raft_LuminatiSuns.PrimalItemCostume_Raft_LuminatiSuns_C"
+        let paths = Vec.new<str>()
+        paths.push(raft)
+        prof.add_forced_cosmetics(paths)?
+        let bytes = write_ark_profile(prof)
+        let back = parse_ark_profile(bytes.view_of())?
+        assert back.forced_cosmetics() == paths
+        true
+    } catch { SaveError { .. } => false }
+    assert ran
+}
+
+test "worn things stay on when a weapon changes hands" {
+    assert held_in_hand(ITEM_STONE_PICK) && held_in_hand(ITEM_BOW)
+    assert !held_in_hand(MAX_ITEM_KIND + 1u16)
+    for kind in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST { if worn_slot(kind).is_some() { assert !held_in_hand(kind) } }
+}

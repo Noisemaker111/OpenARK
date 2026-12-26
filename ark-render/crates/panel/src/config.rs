@@ -680,6 +680,8 @@ pub fn ini_files(c: &Config, map: &str) -> Vec<(&'static str, String)> {
             ids.push(m.mod_id.clone());
         }
     }
+    // ARK's installer fetches every id listed here from the Workshop, and deletes the `.mod` of one it cannot find.
+    ids.retain(|id| id != DINO_BOOKS_MOD_ID);
     if !ids.is_empty() {
         game += "\n[ModInstaller]\n";
         for id in ids {
@@ -858,6 +860,9 @@ pub fn start_script(c: &Config, m: &MapInfo) -> String {
         run = run_sh.display(),
     )
 }
+
+/// Dino Books ships inside OpenARK and is not on the Workshop: its files are copied into `Content/Mods`.
+pub const DINO_BOOKS_MOD_ID: &str = "999000095";
 
 /// True when every configured mod (cluster mods + custom map mods) already has its unpacked
 /// `<id>.mod` manifest in `ShooterGame/Content/Mods/`, meaning `modinstall::ensure_installed`
@@ -1241,6 +1246,16 @@ pub mod tests {
         assert_eq!(hidden_engram_classes(&c), LETHALS_REUSABLES_REPLACED_ENGRAMS);
         c.mods = vec![SPLUS_MOD_ID.into()];
         assert!(live_settings_kv(&c, "TheIsland").contains("\nOpenARKHiddenEngrams=none\n"));
+    }
+
+    #[test]
+    fn the_mod_installer_is_never_asked_for_dino_books() {
+        let mut c = sample_config();
+        c.mods = vec![SPLUS_MOD_ID.into(), DINO_BOOKS_MOD_ID.into()];
+        let game = ini_files(&c, "TheIsland").into_iter().find(|(name, _)| *name == GAME_INI).unwrap().1;
+        assert!(game.contains(&format!("ModIDS={SPLUS_MOD_ID}")));
+        assert!(!game.contains(DINO_BOOKS_MOD_ID));
+        assert!(server_settings_url(&c, "TheIsland").contains(DINO_BOOKS_MOD_ID));
     }
 
     #[test]

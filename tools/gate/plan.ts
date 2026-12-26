@@ -126,9 +126,11 @@ function scanDocExamples(root: string, dir: string, out: string[]) {
 
 /** `cargo test` arguments shared by the build (`--no-run`) and the doctest run. */
 export function cargoTestArgs(ws: CargoWorkspace): string[] {
+  // Cargo refuses `pkg/feature` when `pkg` is not one of the `-p` packages.
+  const features = ws.features.filter((f) => !ws.only || !f.includes("/") || ws.only.includes(f.split("/")[0]!));
   return [
     "test", "--manifest-path", ws.manifest, ...(ws.only ? ws.only.flatMap((name) => ["-p", name]) : ["--workspace"]), ...(ws.fast ? ["--profile", "fast"] : []),
-    ...(ws.features.length ? ["--features", ws.features.join(",")] : []),
+    ...(features.length ? ["--features", features.join(",")] : []),
     ...(ws.only ? [] : ws.excluded.flatMap((e) => ["--exclude", e.name])),
   ];
 }

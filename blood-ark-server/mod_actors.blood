@@ -24,6 +24,7 @@ pub struct ModActor {
 /// learn what they spawn.
 /// @derived ShooterGameServer.pdb UPrimalGameData::ServerExtraWorldSingletonActorClasses (0x1e50)
 pub fn ArkServer.load_mod_actors(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
+    let swaps = srv.item_swaps(roots)
     for m in 0..srv.workshop_mods.mods.len() {
         let game_data = srv.workshop_mods.mods[m].primal_game_data_virtual.clone()
         if game_data.is_empty() { continue }
@@ -33,7 +34,7 @@ pub fn ArkServer.load_mod_actors(mut srv: ArkServer, roots: ArkMapRoots) needs {
         for i in 0..singletons.len() {
             // `AActor::bReplicates` is off until a class turns it on.
             if read_cooked_class_bool(roots, singletons[i], "bReplicates") == .Some(true) { srv.add_mod_actor(singletons[i], MOD_SINGLETON_AT) }
-            srv.start_mod_singleton(roots, singletons[i])
+            srv.start_mod_singleton(roots, singletons[i], swaps)
         }
     }
 }
@@ -49,7 +50,7 @@ priv fn ArkServer.add_mod_actor(mut srv: ArkServer, package: str, at: Vec3) {
 /// Runs the singleton's `ReceiveBeginPlay` in a world that already has a survivor, and keeps the actors
 /// it spawned and the buffs it put on them: every body read from the save gets the same.
 /// @derived ShooterGameServer.pdb AActor::BeginPlay ReceiveBeginPlay, AShooterGameState::BaseGetAllShooterCharacters
-priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, package: str) needs { std.sys.Fs } {
+priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, package: str, swaps: ItemSwaps) needs { std.sys.Fs } {
     let class = class_name_of(package)
     let .Some(path) = resolve_game_uasset_path(roots, package) else {
         srv.not_1to1("bp:$class", "cooked Blueprint not found; what it spawns is missing")
@@ -58,7 +59,11 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
     let .Some(raw) = read_cooked_package(roots, package) else { return }
     let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
     let named = named_classes(raw, pkg)
-    let rt = ServerBpRuntime.new(false)
+    let rt = ServerBpRuntime.new(srv.a2s_state.is_pve)
+    let packages = Map.new<str, str>()
+    note_class_package(mut packages, package)
+    for i in 0..named.len() { note_class_package(mut packages, named[i]) }
+    rt.take_item_swaps(swaps, mut packages)
     let resident = rt.spawn_bp_actor("ShooterCharacter", MOD_SINGLETON_AT, .None)
     let ran: Result<bool, str> = try {
         let _ = rt.load_uasset_file(path)?
@@ -81,6 +86,13 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
         if !srv.resident_buffs.contains(given[i]) && !kept_from_others(roots, given[i]) { srv.resident_buffs.push(given[i].clone()) }
     }
     srv.learn_spawn_buffs(mut rt, class, named)
+    let asked = false
+    for i in 0..named.len() {
+        if !srv.spawn_buffs.contains(named[i]) && !srv.resident_buffs.contains(named[i]) { continue }
+        asked = true
+        let loaded: Option<str> = try { rt.load_scripts_of(roots, named[i], mut packages, 0u32)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+        if loaded is .Some(detail) { srv.not_1to1("bp:${class_name_of(named[i])}", detail) }
+    }
     for i in 0..pkg.imports.len() {
         let index = -1i32 - i.to_i64().to_i32()
         let name = import_object_name(pkg, index)
@@ -94,12 +106,16 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
         let spawned = import_package_path(pkg, index)
         if read_cooked_class_bool(roots, spawned, "bReplicates") == .Some(true) { srv.add_mod_actor(spawned, at) }
     }
+    // Clients can only ask something of the buffs it gave. What it told them before anyone was here reached nobody.
+    if !asked { return }
+    rt.host.remote_calls.clear()
+    srv.mod_worlds.push(ModWorld.of(move rt, move packages))
 }
 
 /// Every Blueprint class a package's script can reach, as its package: the ones it imports and the ones
 /// it writes out as text and loads when it asks for them.
 /// @derived ShooterGameServer.pdb UVictoryCore::StringReferenceToClass, UE4.5 cooked package import table
-priv fn named_classes(raw: Vec<u8>, pkg: blood_ark_core.UassetPackage) -> Vec<str> {
+fn named_classes(raw: Vec<u8>, pkg: blood_ark_core.UassetPackage) -> Vec<str> {
     let paths = Vec.new<str>()
     for i in 0..pkg.imports.len() {
         let index = -1i32 - i.to_i64().to_i32()
@@ -126,9 +142,10 @@ priv fn named_classes(raw: Vec<u8>, pkg: blood_ark_core.UassetPackage) -> Vec<st
 
 /// Loads a class and its parents, down to the native one: a cast needs them all.
 /// @derived UE4.5 UStruct::IsChildOf over the cooked parent classes
-priv fn ServerBpRuntime.load_class_chain(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str) needs { std.sys.Fs } fails { BpRuntimeError } {
+fn ServerBpRuntime.load_class_chain(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str) needs { std.sys.Fs } fails { BpRuntimeError } {
     let cur = package.clone()
     while resolve_game_uasset_path(roots, cur) is .Some(file) {
+        if rt.loaded_uassets.contains(file) { return }
         let _ = rt.load_uasset_file(file)?
         let .Some(cooked) = read_cooked_class(roots, cur) else { return }
         cur = cooked.parent.clone()

@@ -73,6 +73,69 @@ priv fn dxbc_bytes_eq_at(buf: [u8], off: u64, needle: [u8]) -> bool {
     true
 }
 
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+priv fn dxbc_wgsl_cache_dir() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var("LOCALAPPDATA") is .Some(la) {
+        if !la.is_empty() {
+            let dir = "$la\\OpenARK\\cache"
+            let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => () }
+            return .Some(dir)
+        }
+    }
+    if std.sys.Env.var("HOME") is .Some(home) {
+        if !home.is_empty() {
+            let dir = "$home/.cache/openark/dxbc"
+            let _ = try { std.sys.Fs.make_dir_all(dir)? } catch { std.sys.IoError { .. } => () }
+            return .Some(dir)
+        }
+    }
+    .None
+}
+
+/// Transpiles DXBC to WGSL with an automatic on-disk cache keyed by FNV-1a(DXBC + BindMap)
+/// so warm startups skip CPU DXBC decoding and WGSL string emission.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_to_wgsl_cached(dxbc: [u8], bm: DxbcBindMap) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let h = 14695981039346656037u64
+    let prime = 1099511628211u64
+    h = (h ^ 1u64).wrapping_mul(prime)
+    h = (h ^ bm.cb_group.to_u64()).wrapping_mul(prime)
+    h = (h ^ bm.cb_binding_base.to_u64()).wrapping_mul(prime)
+    h = (h ^ bm.tex_group.to_u64()).wrapping_mul(prime)
+    h = (h ^ bm.tex_binding_base.to_u64()).wrapping_mul(prime)
+    h = (h ^ bm.samp_group.to_u64()).wrapping_mul(prime)
+    h = (h ^ bm.samp_binding_base.to_u64()).wrapping_mul(prime)
+    h = (h ^ (if bm.use_explicit_bindings { 1u64 } else { 0u64 })).wrapping_mul(prime)
+    h = (h ^ (if bm.preserve_cb_layout { 1u64 } else { 0u64 })).wrapping_mul(prime)
+    let eb = std.bytes.of_str(bm.entry_name)
+    for i in 0u64..eb.len() { h = (h ^ eb[i].to_u64()).wrapping_mul(prime) }
+    h = (h ^ dxbc.len()).wrapping_mul(prime)
+    for i in 0u64..dxbc.len() { h = (h ^ dxbc[i].to_u64()).wrapping_mul(prime) }
+
+    let cpath: Option<str> = if dxbc_wgsl_cache_dir() is .Some(dir) {
+        .Some("$dir/wgsl_v1_${h}_${dxbc.len()}.wgsl")
+    } else {
+        .None
+    }
+    if cpath is .Some(cp) {
+        let hit: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(cp)?) } catch { std.sys.IoError { .. } => .None }
+        if hit is .Some(raw) {
+            if raw.len() >= 16u64 {
+                let ws_opt: Option<str> = try { .Some(std.text.from_utf8(raw)?) } catch { std.Malformed { .. } => .None }
+                if ws_opt is .Some(ws) {
+                    return .Some(move ws)
+                }
+            }
+        }
+    }
+    let .Some((wgsl, _info)) = dxbc_to_wgsl(dxbc, bm) else { return .None }
+    if cpath is .Some(cp) {
+        let wb = std.bytes.of_str(wgsl)
+        let _ = try { std.sys.Fs.write(cp, wb)? } catch { std.sys.IoError { .. } => () }
+    }
+    .Some(move wgsl)
+}
+
 /// Extracts a named shader's DXBC container from `Engine/GlobalShaderCache-PCD3D_SM5.bin`,
 /// using the per-shader disk cache (`gsc_<size>_<name>.dxbc`) for sub-millisecond warm loads.
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)

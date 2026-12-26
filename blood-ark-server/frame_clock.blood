@@ -1,0 +1,58 @@
+/// Keeps the 30 Hz world in step with the real clock, and measures each frame for the clients.
+namespace blood_ark_server
+
+/// The furthest one slow frame moves the stock world on; time past it is lost to the world.
+/// @derived ShooterGameServer.pdb UWorld::Tick DeltaSeconds clamped to 0.0005..0.4
+const LONGEST_FRAME_NS: u64 = 400_000_000u64
+
+@derive(Copy, Eq, Show)
+pub struct FrameClock {
+    /// When the next frame is due.
+    pub due_ns: u64
+    /// When the last one began.
+    pub began_ns: u64
+}
+
+/// @derived ShooterGameServer.pdb UEngine::UpdateTimeAndHandleMaxTickRate (0x0271ccd0)
+pub fn FrameClock.starting_at(now_ns: u64) -> FrameClock {
+    FrameClock { due_ns: now_ns, began_ns: now_ns }
+}
+
+/// A frame begins at `now_ns`: the seconds since the last one began, never less than a period, as
+/// stock never runs faster than its rate. The next is due one period
+/// after this one was, so an overrun is made up by the frames after it, up to `LONGEST_FRAME_NS`.
+/// @derived ShooterGameServer.pdb UEngine::UpdateTimeAndHandleMaxTickRate (0x0271ccd0) FApp::DeltaTime; UWorld::Tick moves the world by it
+pub fn FrameClock.begin(mut c: FrameClock, now_ns: u64) -> f32 {
+    let took = std.num.max(now_ns - c.began_ns, TICK_PERIOD_NS)
+    c.began_ns = now_ns
+    let owed = now_ns - LONGEST_FRAME_NS
+    c.due_ns = (if c.due_ns < owed { owed } else { c.due_ns }) + TICK_PERIOD_NS
+    (took.to_f64() / 1_000_000_000.0).to_f32()
+}
+
+/// How long to rest at `now_ns` before the next frame.
+/// @derived ShooterGameServer.pdb UEngine::UpdateTimeAndHandleMaxTickRate (0x0271ccd0) Sleep(1 / MaxTickRate - elapsed)
+pub fn FrameClock.rest(c: FrameClock, now_ns: u64) -> u64 {
+    if c.due_ns > now_ns { c.due_ns - now_ns } else { 0u64 }
+}
+
+test "a slow frame is made up by the ones after it, and a stall costs the world all but 0.4 s" {
+    let start = 10_000_000_000u64
+    let c = FrameClock.starting_at(start)
+    let _ = c.begin(start)
+    assert c.rest(start + 13_333_333u64) == 20_000_000u64
+    // A 100 ms frame: the next two run at once, then the rhythm is the old one again.
+    assert c.rest(start + 100_000_000u64) == 0u64
+    assert std.f32.abs(c.begin(start + 100_000_000u64) - 0.1f32) < 0.0001f32
+    let _ = c.begin(start + 101_000_000u64)
+    let _ = c.begin(start + 102_000_000u64)
+    assert c.rest(start + 103_000_000u64) == 4u64 * TICK_PERIOD_NS - 103_000_000u64
+    let woke = start + 60_000_000_000u64
+    let _ = c.begin(woke)
+    let frames = 1u64
+    while c.rest(woke) == 0u64 {
+        let _ = c.begin(woke)
+        frames += 1u64
+    }
+    assert frames == 13u64
+}
