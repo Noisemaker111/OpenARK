@@ -783,7 +783,7 @@ pub fn display_line(snap: &JoinSnapshot) -> String {
                 if p.read_bps >= MIN_ETA_READ_BPS {
                     parts.push(fmt_rate_bps(p.read_bps));
                 }
-            } else if let Some(note) = snap.substate.display_note()
+            } else if let Some(note) = stage_note(snap)
                 && (snap.stage != JoinStage::Spawning || snap.substate != StageSubstate::SpawnCharacterCreation)
             {
                 parts.push(note.to_string());
@@ -795,6 +795,19 @@ pub fn display_line(snap: &JoinSnapshot) -> String {
     }
 
     parts.join(" · ")
+}
+
+/// The game's own thread has been busy this long: it is loading files, not talking to a server.
+const GAME_LOADING_MS: u64 = 3_000;
+
+/// True while a join waits on ARK itself. Join loads ARK's core files before it contacts the server.
+pub fn game_is_loading(snap: &JoinSnapshot) -> bool {
+    snap.stage == JoinStage::ConnectServer && snap.totals.gt_quiet_ms >= GAME_LOADING_MS
+}
+
+/// The short note for where a stage is, when no byte or item count says more.
+pub fn stage_note(snap: &JoinSnapshot) -> Option<&'static str> {
+    if game_is_loading(snap) { Some("Loading ARK's game files") } else { snap.substate.display_note() }
 }
 
 /// Pure, detection-only stuck predicates matching Section 1 of the Stage 115 design.
@@ -926,7 +939,7 @@ pub fn detect_stuck(snap: &JoinSnapshot, probe: &StuckProbe) -> Option<StuckInfo
                 top_frames: Vec::new(),
             })
         }
-        JoinStage::ConnectServer => {
+        JoinStage::ConnectServer if !game_is_loading(snap) => {
             if snap.substate == StageSubstate::None || probe.substate_quiet_secs < STUCK_HANDSHAKE_SECS {
                 return None;
             }
@@ -952,7 +965,7 @@ pub fn detect_stuck(snap: &JoinSnapshot, probe: &StuckProbe) -> Option<StuckInfo
                 top_frames: Vec::new(),
             })
         }
-        JoinStage::LoadGameData | JoinStage::LoadMap => {
+        JoinStage::ConnectServer | JoinStage::LoadGameData | JoinStage::LoadMap => {
             // GameThread is legitimately blocked inside synchronous LoadGameMods / LoadMap;
             // only flag LoadStalled when stream bytes, OS read bytes, AND assets_opened all stop.
             let stalled = probe.stream_quiet_secs >= STUCK_LOAD_SECS
@@ -1692,6 +1705,16 @@ mod tests {
         assert!(st.summary.contains("Steam auth ticket"), "{}", st.summary);
         let st_mod = detect_stuck(&s, &StuckProbe { substate_quiet_secs: 20, missing_mod_id: Some(889745138), ..Default::default() }).unwrap();
         assert!(st_mod.summary.contains("889745138"), "{}", st_mod.summary);
+
+        // Join loads ARK's own files before it contacts the server: say so.
+        let s = JoinSnapshot {
+            totals: StreamTotals { gt_quiet_ms: 20_000, ..Default::default() },
+            stage: JoinStage::ConnectServer,
+            substate: StageSubstate::ConnectOpenSent,
+            ..Default::default()
+        };
+        assert!(detect_stuck(&s, &StuckProbe { substate_quiet_secs: 20, ..Default::default() }).is_none());
+        assert!(display_line(&s).contains("Loading ARK's game files"), "{}", display_line(&s));
 
         // 8. LoadGameData & LoadMap -> LoadStalled ignores gt_quiet_ms alone; needs all 3 quiet >= 30s
         let s = JoinSnapshot {

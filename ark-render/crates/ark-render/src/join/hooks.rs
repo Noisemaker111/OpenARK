@@ -61,6 +61,9 @@ unsafe extern "system" fn browse_hook(
     error: *mut c_void,
 ) -> i32 {
     let (host, map) = read_furl_host_map(url);
+    if !host.is_empty() || (!map.is_empty() && !super::coordinator::is_menu_map(&map)) {
+        crate::modsync::ready::start_held_media();
+    }
     if !host.is_empty() {
         crate::loadfix::set_mem_cache_enabled(true);
         super::on_connecting(&host, JoinSource::InGameBrowser, StageSubstate::ConnectBrowseEntered);

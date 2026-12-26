@@ -9,6 +9,7 @@ pub(crate) mod open_cost;
 pub mod keep_assets;
 pub mod keep_world;
 mod gobj_index;
+mod import_graph;
 pub mod missing_movie;
 pub mod mem_file;
 pub mod mod_cache;
@@ -19,7 +20,9 @@ use crate::call_sites::adds_to;
 
 pub use file_index::{
     invalidate_file_index, stats as file_index_stats, trigger_menu_prewarm, trigger_mod_prewarm,
+    walk_installed_mods,
 };
+pub(crate) use file_index::{set_walk_paused, walk_packages, walking};
 pub use mem_file::set_enabled as set_mem_cache_enabled;
 
 const SYM_CREATE_EXPORT: &str = "?CreateExport@ULinkerLoad@@AEAAPEAVUObject@@H@Z";
