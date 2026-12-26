@@ -72,6 +72,9 @@ pub fn stock_game_rules() -> Vec<GameRule> {
     r.push(rule_number("PvEDinoDecayPeriodMultiplier", 1.0f32, 1.0f32))
     r.push(rule_flag("DisableStructureDecayPvE", "bDisableStructureDecayPvE", false, false))
     r.push(rule_flag("DisableDinoDecayPvE", "bDisableDinoDecayPvE", false, false))
+    // The client is told these two inside its player count (`told_as_count`).
+    r.push(rule_flag("OnlyDecayUnsnappedCoreStructures", "bOnlyDecayUnsnappedCoreStructures", false, false))
+    r.push(rule_flag("FastDecayUnsnappedCoreStructures", "bFastDecayUnsnappedCoreStructures", false, false))
     r.push(rule_flag("AllowCaveBuildingPvE", "bAllowCaveBuildingPvE", false, false))
     r.push(rule_flag("AllowCaveBuildingPvP", "bAllowCaveBuildingPvP", true, false))
     r.push(rule_flag("PreventDownloadSurvivors", "bPreventDownloadSurvivors", false, false))

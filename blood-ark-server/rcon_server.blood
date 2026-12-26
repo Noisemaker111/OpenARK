@@ -510,6 +510,12 @@ priv fn apply_dynamic_config_ini(mut srv: ArkServer, text: str) -> u64 {
             applied += 1u64
             continue
         }
+        if key == "activeevent" && !val_s.is_empty() {
+            srv.handshake_cfg.active_event = val_s
+            srv.game_facts.season_picked = true
+            applied += 1u64
+            continue
+        }
         if use_rule_line(mut srv.game_rules, key, val_s) {
             applied += 1u64
             continue

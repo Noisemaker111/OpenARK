@@ -1,0 +1,20 @@
+/// The season stock picks by date, and the flags it hides in the player count.
+namespace blood_ark_server
+
+test "the season follows stock's calendar" {
+    // 2026-12-26, 2026-02-09, 2026-02-17, 2027-01-05, 2027-01-06, 2024-02-29 (UTC noon).
+    for (secs, name) in [(1798286400u32, "WinterWonderland"), (1770638400u32, "vday"), (1771329600u32, "None"), (1799150400u32, "WinterWonderland"), (1799236800u32, "None"), (1709208000u32, "None")] {
+        let (month, day) = utc_month_day(secs)
+        assert season_on(month, day) == name
+    }
+    let (month, day) = utc_month_day(1709208000u32)
+    assert month == 2i64 && day == 29i64
+}
+
+test "the owner's decay settings ride in the player count" {
+    let rules = stock_game_rules()
+    assert told_as_count(rules) == -8i32
+    assert use_rule_line(mut rules, "onlydecayunsnappedcorestructures", "True")
+    assert use_rule_line(mut rules, "fastdecayunsnappedcorestructures", "True")
+    assert told_as_count(rules) == -14i32
+}

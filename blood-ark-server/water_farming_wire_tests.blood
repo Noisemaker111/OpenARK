@@ -366,17 +366,19 @@ test "over UDP an intake feeds pipes and a tap that fills a canteen, and a crop 
         srv.structures.structures[roof].kind = STRUCT_WOOD_CEILING
         assert srv.is_indoors_at(middle) && !srv.open_to_sky(middle) && shelter_gain(mut srv, ai, middle) == (112.5f32, 56.25f32)
 
-        // The Island's cooked weather: a shared heat or cold wait and a rain wait, then rain that
-        // cools the air for its 303 s and waits again.
-        assert srv.weather.timers.len() == 2u64
+        // The Island's cooked weather: a shared heat or cold wait, a fog wait and a rain wait, then
+        // rain that cools the air for its 303 s and waits again.
+        assert srv.weather.timers.len() == 3u64
         let rain: u64 = for i in 0..srv.weather.timers.len() {
             if srv.weather.timers[i].choices[0].rain { break i }
         } else { 9u64 }
-        let front = 1u64 - rain
+        let front: u64 = for i in 0..srv.weather.timers.len() {
+            if srv.weather.timers[i].choices.len() == 2u64 { break i }
+        } else { 9u64 }
         assert srv.weather.timers[rain].min_secs == 650.0f32 && srv.weather.timers[rain].max_secs == 3600.0f32
         assert srv.weather.timers[front].min_secs == 1600.0f32 && srv.weather.timers[front].choices.len() == 2u64
         assert std.f32.abs(srv.weather.timers[rain].choices[0].seconds - 302.96f32) < 0.1f32 && !srv.weather.raining()
-        srv.weather.timers[front].wait = 100000.0f32
+        for i in 0..srv.weather.timers.len() { if i != rain { srv.weather.timers[i].wait = 100000.0f32 } }
         srv.step_weather(srv.weather.timers[rain].wait + 0.1f32)
         srv.step_weather(152.0f32)
         assert srv.weather.raining() && std.f32.abs(srv.climate.weather_offset + 6.5f32) < 0.1f32

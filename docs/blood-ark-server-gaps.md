@@ -68,11 +68,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    `.ark` reload (`craft_queue.blood`). Air temperature comes from The Island's cooked day cycle
    and biome volumes; worn armor, fortitude, campfires and air conditioners insulate; hypothermia and
    hyperthermia cost health plus food or water; swimming refills water
-   (`environment_temperature.blood`). The Island's rain, heat waves and cold fronts start, last and
+   (`environment_temperature.blood`). The Island's rain, fog, heat waves and cold fronts start, last and
    repeat as its cooked level script and matinees say, and move the air temperature (`weather.blood`).
-   Stock clients are sent the playing `MatineeActor`s and `DayCycleManager.bIsRaining`, proven
-   with the headless client, not with a real one.
-   Missing: fog matinees, weather and climate on other maps, wall and ceiling shelter insulation (The Island's cooked items give it only on
+   Stock clients are always sent the level's script actor, its replicated `MatineeActor`s where the save
+   left them, and `DayCycleManager.bIsRaining`, proven with recorded sessions, not with a real client.
+   Missing: weather and climate on other maps, wall and ceiling shelter insulation (The Island's cooked items give it only on
    Tek pieces, which cannot be placed yet),
    the hot and cold status icons, biome volume shapes past their box,
    craft progress and queue counts on the client, crafting speed bonuses,
