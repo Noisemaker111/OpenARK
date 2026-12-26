@@ -30,9 +30,46 @@ pub struct RawFoliageInstance {
     pub y: f32
     pub z: f32
     pub scale: f32
+    /// What the resource's cooked health is multiplied by, 0 where the tree or rock gives nothing.
+    pub harvest_scale: f32
     pub kind: u8
     pub blocking: u8
     pub solid: FoliageSolid
+}
+
+/// How a foliage component sizes the resource on each of its trees or rocks.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent fields 0x7a0 (bDontScaleAttachedComponent) to 0x7b4
+@derive(Copy, Eq, Show)
+pub struct AttachedSize {
+    pub unscaled: bool
+    pub scale_min: f32
+    pub scale_max: f32
+    pub factor: f32
+    pub smallest: f32
+    pub largest: f32
+}
+
+/// The resource's size on an instance whose own X scale is `x`: against the middle of the sizes the
+/// component was painted with, and 0 outside the sizes that give anything.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::ConstructAttachedComponent (0x02584c00)
+pub fn AttachedSize.of(size: AttachedSize, x: f32) -> f32 {
+    if size.largest != 0.0f32 && size.largest < x { return 0.0f32 }
+    if size.smallest != 0.0f32 && x < size.smallest { return 0.0f32 }
+    let painted = if size.unscaled { 1.0f32 } else { x / ((size.scale_min + size.scale_max) * 0.5f32) }
+    painted * (if size.factor <= 0.0f32 { 1.0f32 } else { size.factor })
+}
+
+/// The component's own values, else the native constructor's.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::UInstancedStaticMeshComponent (0x02580b90)
+fn read_attached_size(props: Vec<RawTagProp>, data: [u8]) -> AttachedSize {
+    AttachedSize {
+        unscaled: prop_bool(props, "bdontscaleattachedcomponent") == .Some(true),
+        scale_min: prop_f32(props, data, "scaleminx") ?? 1.0f32,
+        scale_max: prop_f32(props, data, "scalemaxx") ?? 1.0f32,
+        factor: prop_f32(props, data, "attachedcomponentscalefactor") ?? 1.0f32,
+        smallest: prop_f32(props, data, "minscaleforattachedcomponent") ?? 0.0f32,
+        largest: prop_f32(props, data, "maxscaleforattachedcomponent") ?? 0.0f32,
+    }
 }
 
 /// Flags describing an instanced mesh component for foliage harvest classification.
@@ -132,8 +169,10 @@ pub struct FoliageNode {
     pub kind: u8
     pub depleted: u8
     pub harvest_hits: u16
-    /// The instance's map scale, which scales its cooked health.
+    /// The instance's map scale.
     pub scale: f32
+    /// What the resource's cooked health is multiplied by, 0 where the tree or rock gives nothing.
+    pub harvest_scale: f32
     /// Its own triangles in the world's collision.
     pub solid: FoliageSolid
 }
@@ -240,6 +279,7 @@ pub fn FoliageHarvestGrid.insert_raw(mut grid: FoliageHarvestGrid, inst: RawFoli
         depleted: 0u8,
         harvest_hits: 0u16,
         scale: inst.scale,
+        harvest_scale: inst.harvest_scale,
         solid: inst.solid,
     })
     let cx = foliage_cell_coord(inst.x, grid.cell_size)
@@ -309,6 +349,7 @@ pub fn FoliageHarvestGrid.from_raw_instances(instances: Vec<RawFoliageInstance>,
             depleted: 0u8,
             harvest_hits: 0u16,
             scale: inst.scale,
+            harvest_scale: inst.harvest_scale,
             solid: inst.solid,
         })
         if inst.kind == FOLIAGE_TREE || inst.kind == FOLIAGE_DRIFTWOOD {

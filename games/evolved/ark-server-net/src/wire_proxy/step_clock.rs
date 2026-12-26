@@ -1,14 +1,18 @@
 //! The replay's clock. Real time by default; stepped, it only moves when the server under test runs a tick, so
 //! minutes of recorded play take as long as the server needs to compute them.
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
-use std::net::UdpSocket;
+use std::net::{SocketAddr, UdpSocket};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 /// The server's 30 Hz tick.
 const TICK: Duration = Duration::from_micros(33_333);
+/// A tick takes milliseconds. After this long the server is asked for something else, to learn whether it is slow or the word that the
+/// tick is done was lost.
+const ASK_AGAIN: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 10_000 });
 /// Unix time every stepped replay starts at, so two runs see the same clock.
 const EPOCH_MS: u64 = 1_766_000_000_000;
 
@@ -58,26 +62,31 @@ impl Drop for Server {
 }
 
 struct Step {
-    clock: UdpSocket,
+    /// The server's packets and its word that a tick is done come to one socket, so they are taken as they come and in order.
+    socket: UdpSocket,
+    clock: SocketAddr,
+    game: SocketAddr,
+    inbox: VecDeque<Vec<u8>>,
     start: Instant,
     elapsed: Duration,
     next: Duration,
     /// Real time spent waiting for the server's ticks.
     waited: Duration,
+    /// Saves asked for and not yet answered.
+    saves: u32,
 }
 
 thread_local! { static STEP: RefCell<Option<Step>> = const { RefCell::new(None) }; }
 
-/// Steps this session of the server from here on, on this thread.
-pub fn start(session: Session) -> Result<(), String> {
-    let open = || {
-        let s = UdpSocket::bind("127.0.0.1:0")?;
-        s.connect(("127.0.0.1", session.clock))?;
-        s.set_read_timeout(Some(Duration::from_secs(20)))?;
+/// Steps this session of the server from here on, on this thread, over `socket`, which has to hold all the server sends at once.
+pub fn start(session: Session, socket: UdpSocket) -> Result<(), String> {
+    let open = |s: UdpSocket| {
+        s.set_read_timeout(Some(Duration::from_secs(1)))?;
         Ok(s)
     };
-    let clock = open().map_err(|e: std::io::Error| e.to_string())?;
-    STEP.set(Some(Step { clock, start: Instant::now(), elapsed: Duration::ZERO, next: TICK, waited: Duration::ZERO }));
+    let socket = open(socket).map_err(|e: std::io::Error| e.to_string())?;
+    let at = |port| SocketAddr::from(([127, 0, 0, 1], port));
+    STEP.set(Some(Step { socket, clock: at(session.clock), game: at(session.game), inbox: VecDeque::new(), start: Instant::now(), elapsed: Duration::ZERO, next: TICK, waited: Duration::ZERO, saves: 0 }));
     Ok(())
 }
 
@@ -98,7 +107,32 @@ pub fn ms() -> u64 {
     STEP.with_borrow(|s| s.as_ref().map_or_else(super::now_ms, |s| EPOCH_MS + s.elapsed.as_millis() as u64))
 }
 
-/// Nothing is waiting on the socket: moves the clock by up to `wait`, running the server's tick when it is due.
+/// The socket a stepped session plays over.
+pub fn socket(server: SocketAddr) -> Result<Option<UdpSocket>, String> {
+    STEP.with_borrow(|s| s.as_ref().map(|s| if s.game == server { s.socket.try_clone().map_err(|e| e.to_string()) } else { Err("another session's server".into()) }).transpose())
+}
+
+/// The next packet the server has sent.
+pub fn received() -> Option<Vec<u8>> {
+    STEP.with_borrow_mut(|s| s.as_mut()?.inbox.pop_front())
+}
+
+/// Whether the server has sent more than has been taken.
+pub fn more() -> bool {
+    STEP.with_borrow(|s| s.as_ref().is_some_and(|s| !s.inbox.is_empty()))
+}
+
+/// How many packets these ports' sockets had no room for. Only Linux says.
+pub fn dropped(ports: &[u16]) -> u64 {
+    let listed = std::fs::read_to_string("/proc/net/udp").unwrap_or_default();
+    listed.lines().skip(1).filter_map(|l| {
+        let l: Vec<&str> = l.split_whitespace().collect();
+        let port = u16::from_str_radix(l.get(1)?.split_once(':')?.1, 16).ok()?;
+        ports.contains(&port).then(|| l.last()?.parse::<u64>().ok())?
+    }).sum()
+}
+
+/// Nothing is waiting: moves the clock by up to `wait`, running the server's tick when it is due.
 pub fn advance(wait: Duration) -> Result<(), String> {
     STEP.with_borrow_mut(|s| {
         let Some(s) = s else { return Ok(()) };
@@ -112,9 +146,76 @@ pub fn advance(wait: Duration) -> Result<(), String> {
         s.next += TICK;
         let asked = Instant::now();
         let now = (EPOCH_MS + s.elapsed.as_millis() as u64).to_string();
-        s.clock.send(now.as_bytes()).map_err(|e| format!("the server is gone: {e}"))?;
-        s.clock.recv(&mut [0; 16]).map_err(|e| format!("the server stopped ticking: {e}"))?;
+        s.socket.send_to(now.as_bytes(), s.clock).map_err(|e| format!("the server is gone: {e}"))?;
+        let mut buf = [0; 65536];
+        let mut again = false;
+        loop {
+            let (n, from) = match s.socket.recv_from(&mut buf) {
+                Ok(got) => got,
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                    // The word that the tick is done may be among what did not fit; then it never comes.
+                    let full = dropped(&[s.socket.local_addr().map_or(0, |a| a.port()), s.clock.port()]);
+                    if full > 0 { return Err(format!("{} {full} did not fit", super::LOST_PACKETS)) }
+                    // It answers in order: a slow tick's word comes before the save's, and a lost one's never does.
+                    if !again && asked.elapsed() > ASK_AGAIN {
+                        s.socket.send_to(b"save", s.clock).map_err(|e| format!("the server is gone: {e}"))?;
+                        (again, s.saves) = (true, s.saves + 1);
+                    }
+                    // Long enough that a busy machine is not taken for a server that hangs.
+                    if asked.elapsed() > Duration::from_secs(120) { return Err(format!("the server stopped ticking: {e}")) }
+                    continue;
+                }
+                Err(e) => return Err(format!("the server stopped ticking: {e}")),
+            };
+            if from == s.clock && &buf[..n] == b"[saved]" {
+                s.saves = s.saves.saturating_sub(1);
+                if again && s.saves == 0 { return Err(format!("{} the word that a tick is done never came, though the server answers", super::LOST_PACKETS)) }
+                continue;
+            }
+            if from == s.clock { break }
+            if from == s.game { s.inbox.push_back(buf[..n].to_vec()) }
+        }
         s.waited += asked.elapsed();
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ticks once on a server whose first word comes late or never, then once more.
+    fn two_ticks(first: Option<Duration>) -> (Result<(), String>, Result<(), String>) {
+        let bind = || UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (server, game, me) = (bind(), bind(), bind());
+        let at = Session { game: game.local_addr().unwrap().port(), clock: server.local_addr().unwrap().port() };
+        std::thread::spawn(move || {
+            let mut buf = [0; 64];
+            let mut first = Some(first);
+            while let Ok((n, from)) = server.recv_from(&mut buf) {
+                let word: &[u8] = if &buf[..n] == b"save" { b"[saved]" } else { b"[step]" };
+                match first.take() {
+                    Some(None) => continue,
+                    Some(Some(late)) => std::thread::sleep(late),
+                    None => {}
+                }
+                server.send_to(word, from).unwrap();
+            }
+        });
+        start(at, me).unwrap();
+        let said = (advance(TICK), advance(TICK));
+        stop();
+        said
+    }
+
+    #[test]
+    fn a_slow_tick_is_waited_for() {
+        assert_eq!(two_ticks(Some(Duration::from_millis(2500))), (Ok(()), Ok(())));
+    }
+
+    #[test]
+    fn a_lost_word_is_the_machines_and_not_the_servers() {
+        let (first, _) = two_ticks(None);
+        assert!(first.unwrap_err().starts_with(super::super::LOST_PACKETS));
+    }
 }

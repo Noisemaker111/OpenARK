@@ -203,6 +203,8 @@ pub enum PropType {
     /// Proven bit-exact on the real Stock C++ v361.7 trace (movement blocks desynced by exactly
     /// 2 bits under the plain `FRotator` flagged-byte reading).
     RotatorSmartPitch,
+    /// `FRotator_NetQuantize::NetSerialize` (server `0x2d4e300`): pitch, yaw and roll, a signed byte each and no flags.
+    RotatorBytes,
     RepMovement,
     UniqueNetId,
     NetworkGuid,
@@ -668,7 +670,7 @@ impl PropType {
             Self::Object => PropValue::Object(NetworkGuid::INVALID),
             Self::Vector | Self::QuantizeVector(_) | Self::NormalVector => PropValue::Vector(Vec3::ZERO),
             Self::Vector2D => PropValue::Vector2D(0.0, 0.0),
-            Self::Rotator { .. } | Self::RotatorSmartPitch => PropValue::Rotator(Rotator::ZERO),
+            Self::Rotator { .. } | Self::RotatorSmartPitch | Self::RotatorBytes => PropValue::Rotator(Rotator::ZERO),
             Self::RepMovement => PropValue::RepMovement(RepMovement::default()),
             Self::UniqueNetId => PropValue::UniqueNetId(UniqueNetIdRepl(None)),
             Self::NetworkGuid => PropValue::NetworkGuid(NetworkGuid::INVALID),
@@ -837,6 +839,9 @@ pub fn write_prop_value(
                 w.write_i8(pitch_b);
             }
         }
+        (PropType::RotatorBytes, PropValue::Rotator(r)) => {
+            for angle in [r.pitch, r.yaw, r.roll] { w.write_i8(crate::bitstream::compress_signed_angle_byte(angle)); }
+        }
         (PropType::RepMovement, PropValue::RepMovement(m)) => w.write_rep_movement(m),
         (PropType::UniqueNetId, PropValue::UniqueNetId(id)) => w.write_unique_net_id(id),
         (PropType::NetworkGuid, PropValue::NetworkGuid(g)) => w.write_u32(g.0),
@@ -923,6 +928,10 @@ pub fn read_prop_value(
                 0.0
             };
             PropValue::Rotator(Rotator::new(pitch, yaw, 0.0))
+        }
+        PropType::RotatorBytes => {
+            let mut angle = || Ok::<f32, String>(crate::bitstream::decompress_signed_angle_byte(r.read_i8()?));
+            PropValue::Rotator(Rotator::new(angle()?, angle()?, angle()?))
         }
         PropType::RepMovement => PropValue::RepMovement(r.read_rep_movement()?),
         PropType::UniqueNetId => PropValue::UniqueNetId(r.read_unique_net_id()?),
@@ -1322,9 +1331,29 @@ impl RepLayout {
     }
 }
 
+/// How many values of their own handle a list's element has: a plain struct's members each have one.
+fn cells(ty: &PropType) -> usize {
+    match ty {
+        PropType::Struct { fields, .. } => fields.iter().map(|(_, ty)| cells(ty)).sum(),
+        _ => 1,
+    }
+}
+
+/// The `k`th of those, and where its value is kept.
+fn cell<'a>(ty: &'a PropType, value: &'a mut PropValue, mut k: usize) -> Option<(&'a PropType, &'a mut PropValue)> {
+    let PropType::Struct { fields, .. } = ty else { return (k == 0).then_some((ty, value)) };
+    let PropValue::Struct(values) = value else { return None };
+    for ((_, ty), value) in fields.iter().zip(values) {
+        let n = cells(ty);
+        if k < n { return cell(ty, value, k) }
+        k -= n;
+    }
+    None
+}
+
 /// Dynamic array delta wire format (`FRepLayout::SendProperties_DynamicArray_r`, `0x02662630`):
-/// `u16 ArrayNum`, then `(SerializeIntPacked(elem_index + 1), element_value)` for every changed
-/// element, terminated by `SerializeIntPacked(0)` (and optional checksum sentinel).
+/// `u16 ArrayNum`, then `(SerializeIntPacked(elem_index * cells + cell + 1), value)` for every changed
+/// value, terminated by `SerializeIntPacked(0)` (and optional checksum sentinel).
 #[allow(clippy::too_many_arguments)]
 fn write_dynamic_array_delta(
     w: &mut BitWriter,
@@ -1338,11 +1367,20 @@ fn write_dynamic_array_delta(
 ) -> Result<(), String> {
     let array_num = u16::try_from(live.len()).map_err(|_| "dynamic array exceeds u16::MAX")?;
     w.write_u16(array_num);
+    let each = cells(inner_ty);
     for (i, item) in live.iter().enumerate() {
-        let changed = force_all || shadow.get(i).is_none_or(|s| !item.net_eq(s));
-        if changed {
-            w.write_int_packed((i + 1) as u32);
-            write_prop_value(w, inner_ty, item, pm, cache)?;
+        let (mut item, mut old) = (item.clone(), shadow.get(i).cloned());
+        for k in 0..each {
+            let (ty, new) = cell(inner_ty, &mut item, k).ok_or("a list's element is not what its type says")?;
+            let old = old.as_mut().and_then(|o| cell(inner_ty, o, k)).map(|(_, v)| &*v);
+            if !force_all && old.is_some_and(|o| new.net_eq(o)) { continue }
+            w.write_int_packed((i * each + k + 1) as u32);
+            if let (PropType::DynamicArray(inner), PropValue::Array(new)) = (ty, &*new) {
+                let old = if let Some(PropValue::Array(old)) = old { old.as_slice() } else { &[] };
+                write_dynamic_array_delta(w, inner, new, old, force_all, do_checksum, pm, cache)?;
+            } else {
+                write_prop_value(w, ty, new, pm, cache)?;
+            }
         }
     }
     w.write_int_packed(0);
@@ -1365,16 +1403,21 @@ fn read_dynamic_array_delta(
         return Err(format!("dynamic array length {array_num} exceeds cap"));
     }
     target.resize_with(array_num, || inner_ty.default_value());
+    let each = cells(inner_ty).max(1);
     loop {
         let elem_handle = r.read_int_packed()?;
         if elem_handle == 0 {
             break;
         }
-        let elem_idx = (elem_handle - 1) as usize;
-        if elem_idx >= target.len() {
-            return Err(format!("dynamic array handle {elem_handle} out of bounds ({})", target.len()));
+        let at = (elem_handle - 1) as usize;
+        let len = target.len();
+        let (ty, value) = target.get_mut(at / each).and_then(|t| cell(inner_ty, t, at % each))
+            .ok_or_else(|| format!("dynamic array handle {elem_handle} out of bounds ({len} of {each})"))?;
+        if let (PropType::DynamicArray(inner), PropValue::Array(items)) = (ty, &mut *value) {
+            read_dynamic_array_delta(r, inner, items, has_checksum, pm, cache)?;
+        } else {
+            *value = read_prop_value(r, ty, pm, cache)?;
         }
-        target[elem_idx] = read_prop_value(r, inner_ty, pm, cache)?;
     }
     if has_checksum {
         let sentinel = r.read_u32()?;

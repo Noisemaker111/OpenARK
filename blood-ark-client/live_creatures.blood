@@ -128,18 +128,33 @@ pub struct LiveDinoMeshPart {
     pub anim_move: Option<DecodedAnimSequence>
 }
 
+/// Bitmask bit for one `DINO_SPECIES_*` id (`0..31`) used to skip CPU reskinning on zero-instance species.
+/// @derived USkeletalMeshComponent::ShouldTickPose (ShooterGame.pdb)
+pub fn species_bit_mask(species: u8) -> u32 {
+    if species < 32u8 { 1u32 << species.to_u32() } else { 0u32 }
+}
+
+/// Classifies local 3rd-person survivor locomotion animation from horizontal speed in m/s (`1 m = 100 uu`).
+/// @derived UAnimInstance::NativeUpdateAnimation (ShooterGame.pdb)
+pub fn classify_local_human_anim_state(speed_ms: f32) -> (u8, f32) {
+    if speed_ms > 3.2f32 { return (DINO_ANIM_RUN, 1.55f32) }
+    if speed_ms > 0.25f32 { return (DINO_ANIM_WALK, 1.0f32) }
+    (DINO_ANIM_IDLE, 1.0f32)
+}
+
 /// Collection of real cooked animated creature species loaded for live multiplayer sessions.
 /// @derived APrimalDinoCharacter (ShooterGame.pdb)
 pub struct LiveDinoBank {
     pub parts: Vec<LiveDinoMeshPart>
     pub total_verts: u64
     pub total_tris: u64
+    pub active_species_mask: u32
 }
 
 /// Returns an empty `LiveDinoBank`.
 /// @derived APrimalDinoCharacter (ShooterGame.pdb)
 pub fn LiveDinoBank.empty() -> LiveDinoBank {
-    LiveDinoBank { parts: Vec.new<LiveDinoMeshPart>(), total_verts: 0u64, total_tris: 0u64 }
+    LiveDinoBank { parts: Vec.new<LiveDinoMeshPart>(), total_verts: 0u64, total_tris: 0u64, active_species_mask: 0u32 }
 }
 
 /// Loads one cooked creature mesh section into `bank` if its `.uasset` exists on disk.
@@ -468,18 +483,28 @@ pub fn LiveDinoBank.load_all(
     bank
 }
 
-/// Evaluates skeletal animation poses at `sim_t` for every loaded creature species slot,
-/// driving idle/walk/run/attack/unconscious clip & speed transitions from live replicated actors.
-/// @derived USkeletalMeshComponent::RefreshBoneTransforms (ShooterGame.pdb)
+/// Evaluates skeletal animation poses at `sim_t` for active creature/survivor species slots only
+/// (skipping 0-instance species to avoid unnecessary CPU skinning and GPU RenderBundle invalidation),
+/// driving idle/walk/run/attack/unconscious clip & speed transitions from live replicated actors
+/// and local 3rd-person survivor movement (`local_tpv_speed_ms`).
+/// @derived USkeletalMeshComponent::RefreshBoneTransforms, USkeletalMeshComponent::ShouldTickPose (ShooterGame.pdb)
 pub fn LiveDinoBank.reskin_live(
     bank: LiveDinoBank,
     sim_t: f32,
     live_sess_opt: Option<LiveUdpSession>,
+    local_tpv_speed_ms: f32,
 ) needs { ArkWgpuHost, WgpuFfi } {
+    if bank.active_species_mask == 0u32 { return }
     for i in 0..bank.parts.len() {
         let p = bank.parts[i]
+        if (bank.active_species_mask & species_bit_mask(p.species)) == 0u32 { continue }
         let best_state = DINO_ANIM_IDLE
         let best_rate = 1.0f32
+        if p.species == DINO_SPECIES_HUMAN && local_tpv_speed_ms > 0.25f32 {
+            let (ls_st, ls_rate) = classify_local_human_anim_state(local_tpv_speed_ms)
+            best_state = ls_st
+            best_rate = ls_rate
+        }
         if live_sess_opt is .Some(ls) {
             let ks = ls.actors.keys_view()
             for ki in 0..ks.len() {
@@ -522,8 +547,45 @@ pub fn LiveDinoBank.reskin(bank: LiveDinoBank, sim_t: f32) needs { ArkWgpuHost, 
 /// per species into `bank`'s GPU slots using the shared world origin (`origin_ue_x/y`).
 /// Returns `(n_raptors, n_dodos, total_live_drawn)`.
 /// @derived AActor::PostNetReceiveLocationAndRotation (ShooterGame.pdb)
+/// Packs a 64-byte `mat4x3` + RGBA tint instance transform with full `Ry(yaw) * Rx(pitch)` 3D orientation
+/// (identical to yaw-only `upload_instances` when `pitch_rad == 0`).
+/// @derived ShooterGameServer.pdb APawn::RemoteViewPitch, FRotationMatrix::Make
+pub fn pack_dino_mat4x3_yaw_pitch(
+    mut dst: [u8],
+    off: u64,
+    wx: f32,
+    wy: f32,
+    wz: f32,
+    sc: f32,
+    yaw_rad: f32,
+    pitch_rad: f32,
+    tr: f32,
+    tg: f32,
+    tb: f32,
+) {
+    if off + 64u64 > dst.len() { return }
+    let cy = std.f32.cos(yaw_rad); let sy = std.f32.sin(yaw_rad)
+    let cp = std.f32.cos(pitch_rad); let sp = std.f32.sin(pitch_rad)
+    let vals: [f32; 16] = [
+        cy * sc,  sy * sp * sc, sy * cp * sc, wx,
+        0.0f32,   cp * sc,      -sp * sc,     wy,
+        -sy * sc, cy * sp * sc, cy * cp * sc, wz,
+        tr,       tg,           tb,           1.0f32,
+    ]
+    for k in 0u64..16u64 {
+        let bits = vals[k].to_bits()
+        let o = off + k * 4u64
+        dst[o + 0u64] = (bits & 0xFFu32).to_u8()
+        dst[o + 1u64] = ((bits >> 8u32) & 0xFFu32).to_u8()
+        dst[o + 2u64] = ((bits >> 16u32) & 0xFFu32).to_u8()
+        dst[o + 3u64] = ((bits >> 24u32) & 0xFFu32).to_u8()
+    }
+}
+
+/// Uploads live replicated creature & remote survivor 3D transforms (yaw + pitch + altitude) per species slot.
+/// @derived FInstancedStaticMeshVertexFactory, APawn::RemoteViewPitch (ShooterGame.pdb)
 pub fn LiveDinoBank.upload_instances_ex(
-    bank: LiveDinoBank,
+    mut bank: LiveDinoBank,
     terrain: DecodedIslandTerrain,
     colliders: [WorldColliderBox],
     origin_ue_x: f32,
@@ -532,11 +594,13 @@ pub fn LiveDinoBank.upload_instances_ex(
     local_tpv: Option<(f32, f32, f32, f32)>,
 ) -> (u32, u32, u32) needs { ArkWgpuHost } {
     if bank.parts.is_empty() { return (0u32, 0u32, 0u32) }
-    if live_actors.is_none() && local_tpv.is_none() { return (0u32, 0u32, 0u32) }
+    if live_actors.is_none() && local_tpv.is_none() && bank.active_species_mask == 0u32 { return (0u32, 0u32, 0u32) }
 
     let all_x = Vec.new<f32>()
     let all_z = Vec.new<f32>()
+    let all_rep_y = Vec.new<f32>()
     let all_yaw = Vec.new<f32>()
+    let all_pitch = Vec.new<f32>()
     let all_sp = Vec.new<u8>()
     let all_hurt = Vec.new<bool>()
 
@@ -551,7 +615,10 @@ pub fn LiveDinoBank.upload_instances_ex(
             if std.f32.abs(dx_uu) > 78000.0f32 || std.f32.abs(dy_uu) > 78000.0f32 { continue }
             all_x.push(dx_uu * terrain.world_scale)
             all_z.push(dy_uu * terrain.world_scale)
+            all_rep_y.push((st.pz - terrain.origin_ue_z) * terrain.world_scale)
             all_yaw.push(st.yaw_deg * (std.f32.PI / 180.0f32))
+            let cp = if st.pitch_deg > 35.0f32 { 35.0f32 } else if st.pitch_deg < -35.0f32 { -35.0f32 } else { st.pitch_deg }
+            all_pitch.push(cp * (std.f32.PI / 180.0f32))
             let sp = if st.species_kind != DINO_SPECIES_UNKNOWN {
                 st.species_kind
             } else if (all_x.len() & 1u64) == 1u64 {
@@ -563,8 +630,8 @@ pub fn LiveDinoBank.upload_instances_ex(
             all_hurt.push(st.hurt_seq > 0u32 && st.health < st.max_health)
         }
     }
-    if local_tpv is .Some((lx, _ly, lz, lyaw)) {
-        all_x.push(lx); all_z.push(lz); all_yaw.push(lyaw)
+    if local_tpv is .Some((lx, ly, lz, lyaw)) {
+        all_x.push(lx); all_z.push(lz); all_rep_y.push(ly); all_yaw.push(lyaw); all_pitch.push(0.0f32)
         all_sp.push(DINO_SPECIES_HUMAN); all_hurt.push(false)
     }
 
@@ -580,6 +647,7 @@ pub fn LiveDinoBank.upload_instances_ex(
     let n_rap = 0u32
     let n_dod = 0u32
     let n_tot = 0u32
+    let next_mask = 0u32
     let species_list: [u8; 22] = [
         DINO_SPECIES_DODO, DINO_SPECIES_RAPTOR, DINO_SPECIES_PARA, DINO_SPECIES_DILO,
         DINO_SPECIES_PTERO, DINO_SPECIES_TRIKE, DINO_SPECIES_STEGO, DINO_SPECIES_REX, DINO_SPECIES_CARNO,
@@ -587,36 +655,48 @@ pub fn LiveDinoBank.upload_instances_ex(
         DINO_SPECIES_MEGALODON, DINO_SPECIES_SARCO, DINO_SPECIES_SPINO, DINO_SPECIES_GIGA,
         DINO_SPECIES_QUETZ, DINO_SPECIES_THERI, DINO_SPECIES_MAMMOTH, DINO_SPECIES_SABER, DINO_SPECIES_HUMAN,
     ]
-    let buf = Vec.filled(32u64 * INSTANCE_STRIDE_BYTES, 0u8)
+    let buf = Vec.filled(32u64 * 64u64, 0u8)
     for si in 0u64..22u64 {
         let sp = species_list[si]
         let cnt = 0u32
         let sc = if sp == DINO_SPECIES_DODO { 1.14f32 } else { 1.10f32 }
+        let is_flyer = sp == DINO_SPECIES_PTERO || sp == DINO_SPECIES_ARGENT || sp == DINO_SPECIES_QUETZ
+        let is_swimmer = sp == DINO_SPECIES_MEGALODON
         for i in 0..total_n {
             if all_sp[i] != sp || cnt >= 32u32 { continue }
             let wx = all_x[i]; let wz = all_z[i]
-            let wy = ground_actor_y(terrain, colliders, wx, wz)
+            let gy = ground_actor_y(terrain, colliders, wx, wz)
+            let wy = if is_flyer && all_rep_y[i] > gy + 0.5f32 {
+                all_rep_y[i]
+            } else if is_swimmer && all_rep_y[i] > gy {
+                all_rep_y[i]
+            } else {
+                gy
+            }
+            let pitch = if is_flyer || is_swimmer { all_pitch[i] } else { 0.0f32 }
             let (tr, tg, tb) = if all_hurt[i] { (1.0f32, 0.35f32, 0.28f32) } else { (1.0f32, 1.0f32, 1.0f32) }
-            pack_single_instance_into(mut buf.items.slice_mut(0u64, buf.len()), cnt.to_u64() * INSTANCE_STRIDE_BYTES, wx, wy, wz, sc, all_yaw[i], tr, tg, tb)
+            pack_dino_mat4x3_yaw_pitch(mut buf.items.slice_mut(0u64, buf.len()), cnt.to_u64() * 64u64, wx, wy, wz, sc, all_yaw[i], pitch, tr, tg, tb)
             cnt += 1u32
         }
         if sp == DINO_SPECIES_RAPTOR { n_rap = cnt }
         if sp == DINO_SPECIES_DODO { n_dod = cnt }
+        if cnt > 0u32 { next_mask = next_mask | species_bit_mask(sp) }
         n_tot += cnt
-        let nbytes = cnt.to_u64() * INSTANCE_STRIDE_BYTES
+        let nbytes = cnt.to_u64() * 64u64
         for pi in 0..bank.parts.len() {
             if bank.parts[pi].species == sp {
-                let _ = ArkWgpuHost.upload_instances(bank.parts[pi].slot, buf.view_of()[0u64..nbytes], cnt)
+                let _ = ArkWgpuHost.upload_instances_mat4x3(bank.parts[pi].slot, buf.view_of()[0u64..nbytes], cnt)
             }
         }
     }
+    bank.active_species_mask = next_mask
     (n_rap, n_dod, n_tot)
 }
 
 /// Uploads live server-replicated creature instances per species into `bank`'s GPU slots.
 /// @derived AActor::PostNetReceiveLocationAndRotation (ShooterGame.pdb)
 pub fn LiveDinoBank.upload_instances(
-    bank: LiveDinoBank,
+    mut bank: LiveDinoBank,
     terrain: DecodedIslandTerrain,
     colliders: [WorldColliderBox],
     origin_ue_x: f32,
@@ -664,4 +744,25 @@ test "infer_dino_species_kind recognizes all 21 core TheIsland species and anim 
     assert classify_dino_anim_state(atk).0 == DINO_ANIM_ATTACK
     let ko = base; ko.health = 15.0f32; ko.hurt_seq = 2u32
     assert classify_dino_anim_state(ko).0 == DINO_ANIM_UNCONSCIOUS
+}
+
+test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers cleanly" {
+    let b0 = Vec.filled(64u64, 0u8)
+    pack_dino_mat4x3_yaw_pitch(mut b0.items.slice_mut(0u64, 64u64), 0u64, 12.0f32, 5.0f32, -3.0f32, 1.1f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32)
+    assert std.f32.abs(std.f32.from_bits(std.bytes.load_u32_le(b0.view_of(), 0u64)) - 1.1f32) < 0.001f32
+    assert std.f32.abs(std.f32.from_bits(std.bytes.load_u32_le(b0.view_of(), 12u64)) - 12.0f32) < 0.001f32
+    assert std.f32.abs(std.f32.from_bits(std.bytes.load_u32_le(b0.view_of(), 20u64)) - 1.1f32) < 0.001f32
+    assert std.f32.abs(std.f32.from_bits(std.bytes.load_u32_le(b0.view_of(), 24u64))) < 0.001f32
+
+    let b1 = Vec.filled(64u64, 0u8)
+    pack_dino_mat4x3_yaw_pitch(mut b1.items.slice_mut(0u64, 64u64), 0u64, 0.0f32, 20.0f32, 0.0f32, 1.0f32, 0.0f32, 0.5235988f32, 1.0f32, 1.0f32, 1.0f32)
+    assert std.f32.abs(std.f32.from_bits(std.bytes.load_u32_le(b1.view_of(), 20u64)) - 0.866025f32) < 0.01f32
+    assert std.f32.abs(std.f32.from_bits(std.bytes.load_u32_le(b1.view_of(), 24u64)) - (-0.5f32)) < 0.01f32
+
+    assert species_bit_mask(DINO_SPECIES_DODO) == 2u32
+    assert species_bit_mask(DINO_SPECIES_HUMAN) == (1u32 << 22u32)
+    assert species_bit_mask(32u8) == 0u32
+    assert classify_local_human_anim_state(0.0f32).0 == DINO_ANIM_IDLE
+    assert classify_local_human_anim_state(1.8f32).0 == DINO_ANIM_WALK
+    assert classify_local_human_anim_state(5.0f32).0 == DINO_ANIM_RUN
 }

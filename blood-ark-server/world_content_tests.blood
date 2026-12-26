@@ -72,7 +72,7 @@ test "a harvested rock waits its own cooked replenish time and survives a save" 
         let file = std.path.join(srv.respawns.roots.content_root.clone(), "$sublevel.umap")
         let mesh_cache = MeshCollisionCache.new()
         let loaded: Option<LoadedUmap> = try {
-            .Some(load_umap_file_with_assets(file, "/Game/$sublevel", 1u64, srv.respawns.roots, 64u64, mut mesh_cache, mut srv.guid_cache)?)
+            .Some(load_umap_file_with_assets(file, "/Game/$sublevel", 1u64, srv.respawns.roots, mut mesh_cache, mut srv.guid_cache)?)
         } catch { UmapError { .. } => .None }
         let .Some(umap) = loaded else { assert false; return }
         assert !umap.foliage_instances.is_empty()
@@ -133,7 +133,11 @@ fn first_harvestable(roots: ArkMapRoots, cache: NetGuidCache, placed: Vec<RawFol
     for i in 0..placed.len() {
         if placed[i].component_guid == last { continue }
         last = placed[i].component_guid
-        if !harvest_class_of(roots, outer_names(cache, last)).is_empty() { return .Some(placed[i]) }
+        if harvest_class_of(roots, outer_names(cache, last)).is_empty() { continue }
+        // The tests stand it in a world that has not built its map's solids.
+        let found = placed[i]
+        found.solid = FoliageSolid.none()
+        return .Some(found)
     }
     .None
 }
@@ -152,7 +156,7 @@ priv fn restart_from_disk() needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fai
 }
 
 priv fn save_then_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
-    let rock = RawFoliageInstance { component_guid: NetworkGuid.invalid(), instance_index: 1u32, x: 900.0f32, y: 0.0f32, z: 0.0f32, scale: 1.0f32, kind: FOLIAGE_ROCK, blocking: 1u8, solid: FoliageSolid.none() }
+    let rock = RawFoliageInstance { component_guid: NetworkGuid.invalid(), instance_index: 1u32, x: 900.0f32, y: 0.0f32, z: 0.0f32, scale: 1.0f32, harvest_scale: 1.0f32, kind: FOLIAGE_ROCK, blocking: 1u8, solid: FoliageSolid.none() }
     let placed = Vec.new<RawFoliageInstance>()
     placed.push(rock)
     let srv = ArkServer.new("Saved", "TheIsland", 17793u16, WorldActor.SoA.with_capacity(0u64))

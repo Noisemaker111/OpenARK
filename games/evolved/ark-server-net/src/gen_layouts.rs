@@ -5945,7 +5945,8 @@ pub fn prop_type_from_gen(prop_class: &str, detail: &str) -> PropType {
             "Vector_NetQuantizeLow" => PropType::QuantizeVector(VectorQuantize::Low),
             "Vector_NetQuantizeNormal" => PropType::NormalVector,
             // Verified against `ShooterGame.pdb` (`FRotator::SerializeCompressedShort` @ `0x02234b40`).
-            "Rotator" | "Rotator_NetQuantize" => PropType::Rotator { short_precision: true },
+            "Rotator" => PropType::Rotator { short_precision: true },
+            "Rotator_NetQuantize" => PropType::RotatorBytes,
             "Rotator_NetQuantizeSmartPitch" => PropType::RotatorSmartPitch,
             "RepMovement" => PropType::RepMovement,
             "UniqueNetIdRepl" => PropType::UniqueNetId,
@@ -6203,7 +6204,7 @@ mod stage142_tests {
                 PropType::Vector2D => PropValue::Vector2D(1.0, 2.0),
                 PropType::QuantizeVector(_) => PropValue::Vector(Vec3::new(10.0, -20.0, 30.0)),
                 PropType::NormalVector => PropValue::Vector(Vec3::new(0.0, 0.0, 1.0)),
-                PropType::Rotator { .. } | PropType::RotatorSmartPitch => {
+                PropType::Rotator { .. } | PropType::RotatorSmartPitch | PropType::RotatorBytes => {
                     PropValue::Rotator(Rotator::new(0.0, 90.0, 0.0))
                 }
                 PropType::RepMovement => PropValue::RepMovement(RepMovement {

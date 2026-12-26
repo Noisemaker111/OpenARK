@@ -616,7 +616,8 @@ fn ArkServer.place_actor(mut srv: ArkServer, i: u64, at: Vec3) {
     srv.actors.vx[i] = 0.0f32
     srv.actors.vy[i] = 0.0f32
     srv.actors.vz[i] = 0.0f32
-    srv.actors.mode[i] = MODE_WALKING
+    let stand_z = srv.actors.floor_z[i] + SURVIVOR_CAPSULE_HALF_HEIGHT + CHARACTER_FLOOR_DIST
+    srv.actors.mode[i] = if at.z > stand_z + 10.0f32 { MODE_FALLING } else { MODE_WALKING }
     srv.clear_fall(i)
     srv.gameplay.home_x[i] = at.x
     srv.gameplay.home_y[i] = at.y
@@ -673,6 +674,7 @@ priv fn ArkServer.enter_arena(mut srv: ArkServer, mut fight: BossFight) -> bool 
     }
     let home = srv.bosses.arenas[arena].boss_spawn
     fight.boss = srv.spawn_wild_dino(srv.bosses.tributes[t].boss_species, home, home.z - 100_000.0f32, srv.bosses.arenas[arena].boss_level, 0.0f32)
+    if srv.metadata[fight.boss].class_name.starts_with("SpiderL_") { srv.gameplay.is_female[fight.boss] = 1u8 }
     srv.bosses.arriving.push(fight.boss)
     srv.gameplay.target_actor_idx[fight.boss] = fight.players[0].to_u32().to_i32()
     srv.gameplay.ai_state[fight.boss] = AI_STATE_AGGRO_CHASE

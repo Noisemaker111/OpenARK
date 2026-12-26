@@ -110,6 +110,12 @@ fn open_map_data(roots: ArkMapRoots, map_package: str) -> Option<GameDataFile> n
 /// Package of the harvesting component class on map export `names` (leaf first, package last).
 /// @derived UE4.5 cooked map export UInstancedStaticMeshComponent::AttachedComponentClass (Maps/TheIslandSubMaps/B2_Near_WIP.umap)
 fn harvest_class_of(roots: ArkMapRoots, names: Vec<str>) -> str needs { std.sys.Fs } {
+    component_class(roots, names, "AttachedComponentClass")
+}
+
+/// Package of the class map export `names` holds in its property `prop`, or "".
+/// @derived UE4.5 cooked map export UInstancedStaticMeshComponent (Maps/TheIslandSubMaps/B2_Near_WIP.umap)
+fn component_class(roots: ArkMapRoots, names: Vec<str>, prop: str) -> str needs { std.sys.Fs } {
     if names.len() < 2u64 { return "" }
     let map_package = names[names.len() - 1u64].clone()
     let .Some(data) = open_map_data(roots, map_package) else { return "" }
@@ -120,7 +126,7 @@ fn harvest_class_of(roots: ArkMapRoots, names: Vec<str>) -> str needs { std.sys.
         if pk.files[0].pkg.name(pk.files[0].pkg.exports[i].object_name) != names[0] { continue }
         let outer = pk.files[0].pkg.exports[i].outer
         if names.len() > 2u64 && (outer <= 0i32 || pk.files[0].pkg.name(pk.files[0].pkg.exports[(outer - 1i32).to_u64()].object_name) != names[1]) { continue }
-        let found = attached_harvest_class(pk, i)
+        let found = class_in_property(pk, i, prop)
         if !found.is_empty() { return found }
     }
     ""
@@ -129,9 +135,14 @@ fn harvest_class_of(roots: ArkMapRoots, names: Vec<str>) -> str needs { std.sys.
 /// Package of the harvesting component class a foliage component's instances carry, or "".
 /// @derived UE4.5 cooked map export UInstancedStaticMeshComponent::AttachedComponentClass (Maps/TheIslandSubMaps/B2_Near_WIP.umap)
 fn attached_harvest_class(pk: Packages, component: u64) -> str needs { std.sys.Fs } {
+    class_in_property(pk, component, "AttachedComponentClass")
+}
+
+/// @derived UE4.5 cooked map export UInstancedStaticMeshComponent TSubclassOf properties
+priv fn class_in_property(pk: Packages, component: u64, prop: str) -> str needs { std.sys.Fs } {
     let .Some(props) = export_props(pk, 0u64, component) else { return "" }
     for p in 0..props.props.len() {
-        if !pk.files[0].pkg.name_is(props.props[p].name, "AttachedComponentClass") { continue }
+        if !pk.files[0].pkg.name_is(props.props[p].name, prop) { continue }
         if props.props[p].value is .Object { index } { return object_package(pk, 0u64, index) }
     }
     ""

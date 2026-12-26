@@ -250,7 +250,8 @@ priv fn ArkServer.step_session(mut srv: ArkServer, k: u64) needs { std.sys.Net, 
             continue
         }
         let now_ms = replay_number(said)
-        srv.poll_udp_ms(query_fd, game_fd, now_ms)
+        // The replay's clock is the recording's own Unix time.
+        srv.poll_udp_dated(query_fd, game_fd, now_ms, (now_ms / 1000u64).to_u32())
         let _ = srv.tick_blueprints(FIXED_DT_30HZ)
         let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
         srv.replicate_tick_ms(game_fd, now_ms)

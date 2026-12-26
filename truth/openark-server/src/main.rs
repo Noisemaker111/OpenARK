@@ -9,7 +9,7 @@ mod fakes;
 mod features;
 mod strip;
 use ark_server_net::wire_proxy::{VecWireSink, WireDir, WireEvent, WireValue, gameplay, redecode_with_layout, score_with};
-use features::{Feature, Session, score};
+use features::{Feature, Session, changed, score};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,6 +26,9 @@ openark-server-truth show <stock.jsonl> [<net-layout.txt>]    prints every messa
 openark-server-truth cut <stock.jsonl> <seconds of play> <out.jsonl>    the recorder's: keeps the play, drops the idle tail
 openark-server-truth strip <pack> <names.txt> <out>    the recorder's: the same pack with every listed name and address replaced";
 
+/// How often a session had to be played again because this machine lost some of it.
+static AGAIN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 type Res<T> = Result<T, String>;
 
 fn main() {
@@ -33,6 +36,7 @@ fn main() {
     let done = match args.first().map(String::as_str) {
         Some("score") => run(&args[1..]),
         Some("check") if args.len() == 5 => check(Path::new(&args[2]), Path::new(&args[4])),
+        Some("addon") if args.len() == 5 => addon(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3]), Path::new(&args[4])),
         Some("content") if args.len() == 2 => content_hash(Path::new(&args[1])).map(|h| println!("{h}")),
         Some("show") if matches!(args.len(), 2 | 3) => show(&args[1], args.get(2)),
         Some("cut") if args.len() == 4 => cut(&args[1], &args[2], &args[3]),
@@ -92,7 +96,8 @@ fn run(args: &[String]) -> Res<()> {
     for s in &sessions {
         eprintln!("{}: {}", s.name, s.note);
     }
-    println!("ARK server: {matched} of {} recorded features match ({:.1} s)", result.len(), t0.elapsed().as_secs_f64());
+    let again = AGAIN.load(std::sync::atomic::Ordering::Relaxed);
+    println!("ARK server: {matched} of {} recorded features match ({:.1} s, {again} sessions played again)", result.len(), t0.elapsed().as_secs_f64());
     Ok(())
 }
 
@@ -152,8 +157,7 @@ fn check(pack: &Path, content: &Path) -> Res<()> {
 /// scene, and a feature that fails there is chance, which no rule may ask of a build. What answers the player is left out: they do
 /// not press the same keys at the same moment twice, and a build is held to the recording it replays.
 fn chances(sessions: &mut [Session]) -> Vec<String> {
-    let scene = |n: &str| n.split("-take").next().unwrap_or(n).to_string();
-    let all: Vec<(String, Vec<_>)> = sessions.iter().map(|s| (scene(&s.name), s.stock.clone())).collect();
+    let all: Vec<(String, Vec<_>)> = sessions.iter().map(|s| (features::label(&s.name), s.stock.clone())).collect();
     for (k, s) in sessions.iter_mut().enumerate() {
         let of: Vec<usize> = (0..all.len()).filter(|n| all[*n].0 == all[k].0).collect();
         let me = of.iter().position(|n| *n == k).unwrap_or(0);
@@ -170,7 +174,9 @@ fn chances(sessions: &mut [Session]) -> Vec<String> {
 /// A recording with the real server on both sides.
 fn itself(pack: &Path, name: &str) -> Res<Session> {
     let stock = recorded(pack, name)?;
-    Ok(Session { name: name.into(), world: world_of(pack, name)?.display().to_string(), ours: stock.clone(), stock, unsent: None, note: "not played".into() })
+    let mut s = Session::new(name.into(), world_of(pack, name)?.display().to_string(), stock.clone(), stock);
+    (s.note, s.addon) = ("not played".into(), made_with(pack, name)?);
+    Ok(s)
 }
 
 fn json(matched: usize, result: &[Feature]) -> String {
@@ -188,7 +194,6 @@ fn json(matched: usize, result: &[Feature]) -> String {
 /// A copy of the world, and of the survivors for each session to save over.
 fn stage(pack: &Path, world: &Path, work: &Path, sessions: usize) -> std::io::Result<std::fs::File> {
     let _ = std::fs::remove_dir_all(work);
-    std::fs::create_dir_all(work.join("cluster"))?;
     std::fs::create_dir_all(work.join("save"))?;
     for f in std::fs::read_dir(world)? {
         let f = f?;
@@ -211,6 +216,33 @@ fn stage(pack: &Path, world: &Path, work: &Path, sessions: usize) -> std::io::Re
     std::fs::File::create(work.join("server.log"))
 }
 
+/// `addon.txt` says which recordings were made with our own add-on loaded and what it changes.
+fn made_with(pack: &Path, name: &str) -> Res<Option<std::sync::Arc<std::collections::BTreeSet<String>>>> {
+    let list = pack.join("addon.txt");
+    if !list.exists() { return Ok(None); }
+    let text = read(&list)?;
+    let said = |what: &str| text.lines().filter_map(|l| l.strip_prefix(what)).map(str::to_string).collect::<std::collections::BTreeSet<_>>();
+    Ok(said("made with it: ").contains(name).then(|| said("it changes: ").into()))
+}
+
+/// Finds what the add-on changes from the scenes recorded both with it (`with`) and without, for a pack that still has some made with it.
+fn addon(with: &Path, without: &Path, pack: &Path, content: &Path) -> Res<()> {
+    score_with(&content.join("ShooterGame/Content"));
+    let (a, b) = (names(with)?, names(without)?);
+    let twice = |of: &[String], n: &str| of.iter().filter(|m| m.contains("-take") && features::label(m) == features::label(n)).count() > 1;
+    let old: Vec<String> = names(pack)?.into_iter().filter(|n| {
+        let same = |dir: &Path| std::fs::read(dir.join("sessions").join(n).join("net-layout.txt")).ok();
+        same(with).is_some() && std::fs::metadata(with.join("sessions").join(n).join("stock.jsonl")).map(|m| m.len()).ok() == std::fs::metadata(pack.join("sessions").join(n).join("stock.jsonl")).map(|m| m.len()).ok()
+    }).collect();
+    let made = |n: &String| old.contains(n);
+    let load = |dir: &Path, of: &[String]| -> Res<Vec<Session>> { of.iter().filter(|n| twice(&a, n) && twice(&b, n) && !made(n)).map(|n| itself(dir, n)).collect() };
+    let kinds = changed(&load(with, &a)?, &load(without, &b)?);
+    let mut out: Vec<String> = old.iter().map(|n| format!("made with it: {n}")).collect();
+    out.extend(kinds.iter().map(|k| format!("it changes: {k}")));
+    println!("{} recordings made with the add-on, which changes {} kinds of feature", old.len(), kinds.len());
+    std::fs::write(pack.join("addon.txt"), out.join("\n") + "\n").map_err(|e| e.to_string())
+}
+
 /// Where a session started: the pack's world, or the one it names.
 fn world_of(pack: &Path, name: &str) -> Res<PathBuf> {
     let named = pack.join("sessions").join(name).join("world.txt");
@@ -225,43 +257,57 @@ fn play(pack: &Path, names: &[String], server: &str, content: &str) -> Res<Vec<S
         worlds.entry(world_of(pack, n)?).or_default().push(n.clone());
     }
     let mut all: Vec<Session> = std::thread::scope(|s| {
-        let runs: Vec<_> = worlds.iter().enumerate().map(|(k, (world, names))| s.spawn(move || play_in(pack, world, k, names, server, content))).collect();
+        let runs: Vec<_> = worlds.iter().enumerate().map(|(k, (world, names))| s.spawn(move || play_in(pack, world, (k, 1), names, server, content))).collect();
         runs.into_iter().map(|r| r.join().map_err(|_| "a world crashed".to_string())?).collect::<Res<Vec<_>>>()
     })?.into_iter().flatten().collect();
     all.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(all)
 }
 
-/// The sessions that started from one world, each in its own copy of it.
-fn play_in(pack: &Path, world: &Path, k: usize, names: &[String], server: &str, content: &str) -> Res<Vec<Session>> {
-    let work = std::env::temp_dir().join(format!("openark-truth-{}-{k}", std::process::id()));
+/// The sessions that started from one world, each in its own copy of it. One that lost packets on this machine is played again: what
+/// follows a loss is not what the server does.
+fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String], server: &str, content: &str) -> Res<Vec<Session>> {
+    let work = std::env::temp_dir().join(format!("openark-truth-{}-{k}-{time}", std::process::id()));
     let log = stage(pack, world, &work, names.len()).map_err(|e| format!("{}: {e}", work.display()))?;
     // The mods the recordings were made with, in their load order.
     let mods = read(&pack.join("mods.txt"))?;
     let mut c = Command::new(server);
-    c.args(["serve", "--map", "TheIsland", "--cluster-id", "truth", "--map-dir", content, "--game-port", "0", "--query-port", "0"]);
+    c.args(["serve", "--map", "TheIsland", "--map-dir", content, "--game-port", "0", "--query-port", "0"]);
     c.args(["--mods", mods.trim()]);
     c.arg("--replay-net").arg(format!("sessions:{}", names.len()));
-    c.arg("--save-dir").arg(work.join("save")).arg("--cluster-dir").arg(work.join("cluster"));
+    c.arg("--save-dir").arg(work.join("save"));
     let done = std::thread::scope(|s| {
         // The stock side is decoded while the server starts.
         let stock: Vec<_> = names.iter().map(|n| s.spawn(move || recorded(pack, n))).collect();
         let t = Instant::now();
         let (up, at) = gameplay::clock::Server::start(c, names.len(), log)?;
         let boot = t.elapsed();
-        let runs: Vec<_> = names.iter().zip(at).map(|(n, at)| s.spawn(move || ours(pack, n, at))).collect();
-        let ours: Vec<_> = runs.into_iter().map(|r| r.join().map_err(|_| "a replay crashed".to_string())?).collect::<Res<_>>()?;
+        let runs: Vec<_> = names.iter().zip(at).zip(stock).map(|((n, at), stock)| s.spawn(move || -> Res<_> {
+            let stock = stock.join().map_err(|_| "the decoder crashed".to_string())??;
+            Ok((ours(pack, n, &stock, at)?, stock))
+        })).collect();
+        let played: Vec<_> = runs.into_iter().map(|r| r.join().map_err(|_| "a replay crashed".to_string())?).collect::<Res<_>>()?;
         drop(up);
         eprintln!("server start {:.1} s", boot.as_secs_f64());
-        let stock = stock.into_iter().map(|r| r.join().map_err(|_| "the decoder crashed".to_string())?);
-        names.iter().zip(ours).zip(stock).map(|((name, (ours, unsent, note)), stock)| {
+        let (played, lost): (Vec<_>, Vec<_>) = names.iter().zip(played).partition(|(_, ((_, unsent, _), _))| !unsent.as_ref().is_some_and(|e| e.contains(gameplay::LOST_PACKETS)));
+        let again: Vec<String> = lost.into_iter().map(|(name, ((_, _, note), _))| { eprintln!("{name}: {note}; played again"); AGAIN.fetch_add(1, std::sync::atomic::Ordering::Relaxed); name.clone() }).collect();
+        if !again.is_empty() && time == 3 {
+            return Err(format!("not scored: {} lost packets on this machine three times, which is no word on the server", again.join(", ")));
+        }
+        let mut all = played.into_iter().map(|(name, ((ours, unsent, note), stock))| {
             if std::env::var_os("TRUTH_KEEP").is_some() {
                 let to = work.join(format!("{name}.txt"));
                 std::fs::write(&to, listing(&ours)).map_err(|e| format!("{}: {e}", to.display()))?;
                 eprintln!("what the server said: {}", to.display());
             }
-            Ok(Session { name: name.clone(), world: world.display().to_string(), stock: stock?, ours, unsent, note })
-        }).collect()
+            let unread = stock.iter().filter(|e| e.dir == WireDir::C2S && e.kind == "raw_undecoded").count();
+            let note = if unread > 0 { format!("{note}; {unread} more could not be read and were not made") } else { note };
+            let mut s = Session::new(name.clone(), world.display().to_string(), stock, ours);
+            (s.unsent, s.note, s.addon) = (unsent, note, made_with(pack, name)?);
+            Ok(s)
+        }).collect::<Res<Vec<_>>>()?;
+        if !again.is_empty() { all.extend(play_in(pack, world, (k, time + 1), &again, server, content)?); }
+        Ok(all)
     });
     if std::env::var_os("TRUTH_KEEP").is_none() {
         let _ = std::fs::remove_dir_all(&work);
@@ -274,14 +320,28 @@ fn recorded(pack: &Path, name: &str) -> Res<Vec<WireEvent>> {
     Ok(redecode_with_layout(&read(&dir.join("stock.jsonl"))?, false, Some(&read(&dir.join("net-layout.txt"))?))?.1)
 }
 
+/// A socket that holds as much as this machine lets one: a server can say hundreds of packets in one tick.
+fn mailbox() -> std::io::Result<std::net::UdpSocket> {
+    let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::DGRAM, None)?;
+    s.set_recv_buffer_size(16 << 20)?;
+    s.bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 0)).into())?;
+    Ok(s.into())
+}
+
 /// What the server under test sent for one recording's requests, why the replay stopped early, and how long it took.
-fn ours(pack: &Path, name: &str, at: gameplay::clock::Session) -> Res<(Vec<WireEvent>, Option<String>, String)> {
-    let raw = read(&pack.join("sessions").join(name).join("stock.jsonl"))?;
+fn ours(pack: &Path, name: &str, stock: &[WireEvent], at: gameplay::clock::Session) -> Res<(Vec<WireEvent>, Option<String>, String)> {
+    let dir = pack.join("sessions").join(name);
+    let layout = read(&dir.join("net-layout.txt"))?;
     let t = Instant::now();
-    gameplay::clock::start(at)?;
+    let socket = mailbox().map_err(|e| format!("no socket: {e}"))?;
+    let kept = socket.try_clone().map_err(|e| format!("no socket: {e}"))?;
+    gameplay::clock::start(at, socket)?;
     let sink = VecWireSink::new();
-    let sent = gameplay::replay_gameplay(&raw, std::net::SocketAddr::from(([127, 0, 0, 1], at.game)), &*sink, false, true);
+    let sent = gameplay::replay_events(stock.to_vec(), &layout, std::net::SocketAddr::from(([127, 0, 0, 1], at.game)), &*sink);
     let ticks = gameplay::clock::stop();
+    // The end of a session has nothing after it to show a loss by, and the word that a tick is done can be lost too.
+    let full = gameplay::clock::dropped(&[kept.local_addr().map_or(0, |a| a.port()), at.game, at.clock]);
+    let sent = if full > 0 { Err(format!("{} {full} did not fit", gameplay::LOST_PACKETS)) } else { sent };
     let how = match &sent {
         Ok(n) => format!("all {n} requests sent"),
         Err(e) => e.clone(),
