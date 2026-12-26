@@ -207,10 +207,8 @@ pub struct GpuRenderer {
     pub scratch_rp: std.bytes.Bytes
     pub vol_taa: GpuVolTaaState
     pub light_shafts: GpuLightShaftsState
-    pub sss: GpuSubsurfaceState
     pub tiled_light: GpuTiledLightState
     pub distortion: GpuDistortionState
-    pub bokeh_dof: GpuBokehDofState
     pub motion_blur: GpuMotionBlurState
 }
 
@@ -306,10 +304,8 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         scratch_rp: std.bytes.Bytes.with_capacity(256u64),
         vol_taa: gpu_vol_taa_empty(),
         light_shafts: gpu_ls_empty(),
-        sss: gpu_sss_empty(),
         tiled_light: gpu_tl_empty(),
         distortion: gpu_dist_empty(),
-        bokeh_dof: gpu_dof_empty(),
         motion_blur: gpu_mb_empty(),
     }
 }
@@ -418,10 +414,8 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
     }
     gpu_vol_taa_rebuild_rts(mut r.vol_taa, r.targets, r.clamp_samp, r.sky_clouds_view, r.atmo_irrad_view, r.atmo_trans_view, r.def_wht_view)
     gpu_ls_rebuild_rts(mut r.light_shafts, r.targets, r.clamp_samp, r.near_samp)
-    gpu_sss_rebuild_rts(mut r.sss, r.targets, r.clamp_samp, r.near_samp)
     gpu_tl_rebuild_rts(mut r.tiled_light, r.targets, r.clamp_samp, r.def_wht_view)
-    gpu_dist_rebuild_rts(mut r.distortion, r.targets, r.clamp_samp)
-    gpu_dof_rebuild_rts(mut r.bokeh_dof, r.targets, r.clamp_samp, r.near_samp)
+    gpu_dist_rebuild_rts(mut r.distortion, r.targets, r.clamp_samp, r.lin_samp, r.near_samp)
     gpu_mb_rebuild_rts(mut r.motion_blur, r.targets, r.clamp_samp, r.near_samp, r.def_blk_view)
 }
 
@@ -1154,6 +1148,11 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
         state.with { mut r =>
             let idx = slot.to_u64()
             if idx >= MAX_GPU_MESH_SLOTS { return -1i32 }
+            let old = r.meshes[idx].dxbc_vbo
+            if old != 0u64 && old != vbo {
+                let _ = WgpuFfi.release(old)
+                r.scene_gen += 1u64
+            }
             r.meshes[idx].dxbc_vbo = vbo; 0i32
         }
     }
@@ -1214,10 +1213,8 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             for i in 0u64..n { r.pvs_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
             gpu_vol_taa_init(mut r.vol_taa, r.pvs_h.view_of())
             gpu_ls_init(mut r.light_shafts, r.pvs_h.view_of())
-            gpu_sss_init(mut r.sss, r.pvs_h.view_of())
             gpu_tl_init(mut r.tiled_light)
             gpu_dist_init(mut r.distortion, r.pvs_h.view_of())
-            gpu_dof_init(mut r.bokeh_dof, r.pvs_h.view_of(), r.def_wht_view)
             gpu_mb_init(mut r.motion_blur, r.pvs_h.view_of())
             gpu_renderer_rebuild_rt_bgs(mut r)
             0i32

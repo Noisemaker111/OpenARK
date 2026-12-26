@@ -735,14 +735,10 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         fs.main_draw_calls += 1u32 + ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[54u64], r.targets.basepass_ao_bg, vbg1, vbo)
         exec_pb |= (1u32 << 13u32)
     }
-    // Pass 2 DeferredLight + Pass 2.1 Separable Subsurface Scattering (right after lighting, before AtmoFog/SSR) + Pass 2.5 AtmoFog
+    // Pass 2 DeferredLight + Pass 2.5 AtmoFog
     let dl_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[64u64], r.targets.def_light_bg, r.pvs_h[29u64], vbo)
     fs.main_draw_calls += dl_d
     if dl_d > 0u32 { exec_pb |= (1u32 << 10u32) }
-    gpu_sss_update_cbs(r.sss, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
-    let (sss_d, sss_ran) = gpu_sss_encode(enc, mut r.scratch_rp, r.sss, r.targets, vbg1, vbo)
-    fs.main_draw_calls += sss_d
-    if sss_ran { exec_fb |= (1u32 << 8u32) }
     if r.atmo_luts_ready {
         let af_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[68u64], r.targets.atmo_fog_bg, r.pvs_h[30u64], vbo)
         fs.main_draw_calls += af_d
@@ -820,13 +816,9 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         let wms = r.meshes[r.wat_slot.to_u64()]
         if wms.active && wms.slot_kind == SLOT_KIND_OCEAN { w_ibo = wms.ibo; w_icnt = wms.index_count }
     }
+    gpu_dist_update_cbs(r.distortion, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
     let dist_d = gpu_dist_encode(enc, mut r.scratch_rp, r.distortion, r.targets, r.wat_vbo, w_ibo, w_icnt, r.wat_vs_bg, gr_eye_vs_bg(r, false), vbo)
     if dist_d > 0u32 { fs.main_draw_calls += dist_d; exec_fb |= (1u32 << 9u32) }
-
-    // Pass 2.86 Cooked Bokeh Depth of Field (2-stage Downsample -> FPostProcessBokehDOFRecombinePS1)
-    gpu_dof_update_cbs(mut r.bokeh_dof, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
-    let dof_d = gpu_dof_encode(enc, mut r.scratch_rp, r.bokeh_dof, r.targets, vbg1, vbo)
-    if dof_d > 0u32 { fs.main_draw_calls += dof_d; exec_fb |= (1u32 << 11u32) }
 
     // Pass 2.88 Cooked Motion Blur (Setup 2-MRT -> Blur PS1 -> Recombine; exact 0.00% smear on still camera)
     gpu_mb_update_cbs(mut r.motion_blur, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
