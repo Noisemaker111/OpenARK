@@ -106,6 +106,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.corpse_lifespans = load_corpse_lifespans(roots)
     srv.load_wild_teams_from(roots)
     let unread_items = srv.item_guids.load_cooked_stats(roots)
+    srv.load_class_data(roots)
     if unread_items > 0u64 && srv.recipes.is_loaded() {
         srv.not_1to1("cooked-item-stats", "$unread_items item classes are unreadable: their stat bytes are guessed")
     }
