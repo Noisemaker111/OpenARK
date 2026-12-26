@@ -48,3 +48,9 @@ jobs:
       - if: steps.kept.outputs.cache-hit != 'true'
         run: |
           blood test --skip-tag game-files
+      - if: steps.kept.outputs.cache-hit != 'true'
+        name: Leave out what no check gets faster from
+        # Measured with and without: the same pieces reused, the same time. They were over half of what every job downloads.
+        run: |
+          rm -rf .blood/store-main/k2-tests .blood/store-main/k2-cache ~/.cache/blood/objs
+          du -sm ~/.blood ~/.cache/blood .blood
