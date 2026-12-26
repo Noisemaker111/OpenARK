@@ -14,6 +14,20 @@ export function sha256File(filePath: string): string {
   return sha256Buffer(readFileSync(filePath));
 }
 
+/** Renames over a file. Windows refuses while anyone has it open, which for a small file is a moment, so it asks again for up to 2 s. */
+function replaceFile(from: string, to: string): void {
+  const until = Date.now() + 2000;
+  for (;;) {
+    try {
+      return renameSync(from, to);
+    } catch (err) {
+      const held = process.platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes((err as NodeJS.ErrnoException).code ?? "");
+      if (!held || Date.now() > until) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
+  }
+}
+
 /** Atomically write text: temp file in the same directory, then rename over the target. */
 export function writeTextAtomic(filePath: string, text: string): void {
   const dir = path.dirname(path.resolve(filePath));
@@ -21,7 +35,7 @@ export function writeTextAtomic(filePath: string, text: string): void {
   const tmpPath = path.join(dir, `.${path.basename(filePath)}.tmp-${process.pid}-${randomUUID()}`);
   try {
     writeFileSync(tmpPath, text, "utf8");
-    renameSync(tmpPath, filePath);
+    replaceFile(tmpPath, filePath);
   } catch (err) {
     try { rmSync(tmpPath, { force: true }); } catch { /* best effort */ }
     throw err;
