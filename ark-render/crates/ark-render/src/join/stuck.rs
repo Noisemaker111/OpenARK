@@ -3,7 +3,7 @@
 //! Detection only: names what is quiet and why (with sampler top frames when blocked),
 //! never enforces caps, sleeps, or retries.
 
-use ark_contracts::join::{JoinSnapshot, JoinStage, StageSubstate, StuckInfo, StuckProbe, detect_stuck};
+use ark_contracts::join::{JoinSnapshot, JoinStage, StageSubstate, StuckInfo, StuckProbe, detect_stuck, game_is_loading};
 
 /// Live counter values observed on one publisher tick.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -72,6 +72,10 @@ impl StuckTracker {
         if self.substate != snap.substate {
             self.on_substate(snap.substate, now_ms);
         }
+        // A frozen game has sent nothing: the server's clock runs only while the game does.
+        if game_is_loading(snap) {
+            self.substate_entered_ms = now_ms;
+        }
 
         let bump = |slot: &mut (u64, u64), val: u64| {
             if val != slot.0 {
@@ -110,6 +114,40 @@ impl StuckTracker {
 mod tests {
     use super::*;
     use ark_contracts::join::{ModSyncSummary, ModTransferSource, StuckReason};
+
+    /// Dec 26: Join sat in the game's own file load for 172 s and blamed the server at 20 s.
+    #[test]
+    fn a_frozen_game_is_not_reported_as_a_silent_server() {
+        let mut tracker = StuckTracker::default();
+        let mut snap = JoinSnapshot {
+            stage: JoinStage::ConnectServer,
+            substate: StageSubstate::ConnectOpenSent,
+            ..Default::default()
+        };
+        let mut s = QuietSample::default();
+        assert!(tracker.evaluate(&snap, 1_000, &s).is_none());
+        for sec in 2..=173u64 {
+            snap.totals.gt_quiet_ms = (sec - 1) * 1000;
+            s.assets_opened = sec;
+            assert!(tracker.evaluate(&snap, sec * 1000, &s).is_none(), "blamed the server at {sec} s");
+        }
+        // The game runs again: only now does the server have 20 s to answer.
+        snap.totals.gt_quiet_ms = 10;
+        assert!(tracker.evaluate(&snap, 174_000, &s).is_none());
+        assert!(tracker.evaluate(&snap, 192_000, &s).is_none());
+        let stuck = tracker.evaluate(&snap, 194_000, &s).expect("a server that never answers is still reported");
+        assert_eq!(stuck.reason, StuckReason::HandshakeTimeout);
+    }
+
+    #[test]
+    fn a_join_whose_file_load_stops_is_a_stalled_load() {
+        let mut tracker = StuckTracker::default();
+        let mut snap = JoinSnapshot { stage: JoinStage::ConnectServer, substate: StageSubstate::ConnectOpenSent, ..Default::default() };
+        let s = QuietSample { assets_opened: 7, ..Default::default() };
+        assert!(tracker.evaluate(&snap, 1_000, &s).is_none());
+        snap.totals.gt_quiet_ms = 40_000;
+        assert_eq!(tracker.evaluate(&snap, 41_000, &s).expect("stalled").reason, StuckReason::LoadStalled);
+    }
 
     #[test]
     fn load_game_data_not_stuck_while_assets_or_os_reads_advance() {

@@ -321,6 +321,7 @@ pub fn on_failure(failure: JoinFailure) -> FailureContext {
 pub fn on_game_context(map: &str, loading: bool, has_pawn: bool, net_mode: Option<i32>, has_controller: bool, spawn_ui_visible: bool) {
     let (now_ms, unix_ms) = (crate::diag::elapsed_ms(), now_unix_ms());
     crate::focusfix::set_async_loading(loading);
+    crate::loadfix::set_walk_paused(has_pawn);
     if has_pawn {
         crate::loadfix::set_mem_cache_enabled(false);
     } else if !loading && is_menu_map(map) {
