@@ -127,6 +127,13 @@ fn StructureWorld.pieces_near(sw: StructureWorld, at: Vec3) -> Vec<u64> {
 /// @derived ShooterGameServer.pdb WritePackedVector<10,24> of an actor's spawn location
 priv fn sent_place(v: f32) -> f32 { std.f32.floor(v * 10.0f32 + 0.5f32) / 10.0f32 }
 
+/// How far it is turned, as every client is told.
+/// @derived ShooterGameServer.pdb FRotator::SerializeCompressedShort, FRotator::CompressAxisToShort
+priv fn sent_turn(degrees: f32) -> f32 {
+    let steps = std.f32.floor(degrees * 65536.0f32 / 360.0f32 + 0.5f32)
+    steps * 360.0f32 / 65536.0f32
+}
+
 /// The plane of the piece's own hull that was met.
 /// @derived ShooterGameServer.pdb FindConvexMeshOpposingNormal (0x0281ffa0)
 priv fn StructureFloor.face_met(f: StructureFloor, h: PhysHit, along: Vec3) -> Vec3 {
@@ -145,9 +152,10 @@ priv fn StructureWorld.nearer(sw: StructureWorld, near: Vec<u64>, from: Vec3, de
     for i in 0..near.len() {
         let s = sw.structures[near[i]]
         let .Some(piece) = sw.floors[s.kind.to_u64()] else { continue }
+        let yaw = sent_turn(s.yaw)
         let origin = Vec3.new(sent_place(s.x), sent_place(s.y), sent_place(s.z - s.lift))
-        let (fx, fy) = rotate_xy_yaw(from.x - origin.x, from.y - origin.y, -s.yaw)
-        let (dx, dy) = rotate_xy_yaw(delta.x, delta.y, -s.yaw)
+        let (fx, fy) = rotate_xy_yaw(from.x - origin.x, from.y - origin.y, -yaw)
+        let (dx, dy) = rotate_xy_yaw(delta.x, delta.y, -yaw)
         let (start, along) = (Vec3.new(fx, fy, from.z - origin.z), Vec3.new(dx, dy, delta.z))
         let met = match body {
             .Some((radius, segment)) => piece.faces.sweep_capsule(start, along, radius, segment, 1.0f32)
@@ -155,9 +163,9 @@ priv fn StructureWorld.nearer(sw: StructureWorld, near: Vec<u64>, from: Vec3, de
         }
         let .Some(h) = met else { continue }
         if body is .Some(_) && !h.start_penetrating { h.impact_normal = piece.face_met(h, along) }
-        let (px, py) = rotate_xy_yaw(h.impact_point.x, h.impact_point.y, s.yaw)
-        let (nx, ny) = rotate_xy_yaw(h.normal.x, h.normal.y, s.yaw)
-        let (ix, iy) = rotate_xy_yaw(h.impact_normal.x, h.impact_normal.y, s.yaw)
+        let (px, py) = rotate_xy_yaw(h.impact_point.x, h.impact_point.y, yaw)
+        let (nx, ny) = rotate_xy_yaw(h.normal.x, h.normal.y, yaw)
+        let (ix, iy) = rotate_xy_yaw(h.impact_normal.x, h.impact_normal.y, yaw)
         h.impact_point = Vec3.new(px, py, h.impact_point.z).add(origin)
         h.normal = Vec3.new(nx, ny, h.normal.z)
         h.impact_normal = Vec3.new(ix, iy, h.impact_normal.z)
