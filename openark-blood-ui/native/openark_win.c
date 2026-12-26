@@ -538,7 +538,16 @@ int32_t openark_win_shell_open(const uint8_t *uri_ptr, size_t uri_len) {
     bool ok_scheme =
         (uri_len >= 8u && memcmp(uri_ptr, "steam://", 8u) == 0) ||
         (uri_len >= 8u && memcmp(uri_ptr, "https://", 8u) == 0);
-    if (!ok_scheme) {
+    // Also permit opening a local rendered .png image (e.g. Mod Studio world slice), never executables/scripts.
+    bool ok_png = false;
+    if (!ok_scheme && uri_len >= 5u &&
+        (uri_ptr[uri_len - 4u] == '.') &&
+        (uri_ptr[uri_len - 3u] == 'p' || uri_ptr[uri_len - 3u] == 'P') &&
+        (uri_ptr[uri_len - 2u] == 'n' || uri_ptr[uri_len - 2u] == 'N') &&
+        (uri_ptr[uri_len - 1u] == 'g' || uri_ptr[uri_len - 1u] == 'G')) {
+        ok_png = true;
+    }
+    if (!ok_scheme && !ok_png) {
         return -2;
     }
     for (size_t i = 0u; i < uri_len; ++i) {

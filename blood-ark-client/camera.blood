@@ -579,7 +579,7 @@ pub struct MapSkySettings {
     pub dir_color_b: f32
     pub matinee_pos: f32
     pub has_cooked_sky_sh: bool
-    pub cooked_sky_sh: [f32; 12]
+    pub cooked_sky_sh: [f32; 28]
 }
 
 /// Returns neutral unit `MapSkySettings` when no `.umap` is available.
@@ -640,7 +640,7 @@ pub fn MapSkySettings.neutral() -> MapSkySettings {
         dir_color_b: 1.0f32,
         matinee_pos: 61.4f32,
         has_cooked_sky_sh: false,
-        cooked_sky_sh: [0.0f32; 12],
+        cooked_sky_sh: [0.0f32; 28],
     }
 }
 
@@ -712,19 +712,35 @@ priv fn load_dynamic_capture_sh_snapshot(mut ms: MapSkySettings, content_root: s
                             let sp = std.f32.sqrt(std.f32.PI)
                             let c0 = 1.0f32 / (2.0f32 * sp)
                             let c1 = std.f32.sqrt(3.0f32) / (3.0f32 * sp)
+                            let c2 = std.f32.sqrt(15.0f32) / (8.0f32 * sp)
                             let c3 = std.f32.sqrt(5.0f32) / (16.0f32 * sp)
+                            let c4 = 0.5f32 * c2
                             for ch in 0u64..3u64 {
                                 let base = ch * 48u64
                                 let v0 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 0u64))
                                 let v1 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 4u64))
                                 let v2 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 8u64))
                                 let v3 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 12u64))
+                                let v4 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 16u64))
+                                let v5 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 20u64))
                                 let v6 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 24u64))
+                                let v7 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 28u64))
+                                let v8 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 32u64))
+                                // SkyIrradianceEnvironmentMap[0..2] (Ar, Ag, Ab: L0 + L1)
                                 ms.cooked_sky_sh[ch * 4u64 + 0u64] = -c1 * v3
                                 ms.cooked_sky_sh[ch * 4u64 + 1u64] = -c1 * v1
                                 ms.cooked_sky_sh[ch * 4u64 + 2u64] =  c1 * v2
                                 ms.cooked_sky_sh[ch * 4u64 + 3u64] =  c0 * v0 - c3 * v6
+                                // SkyIrradianceEnvironmentMap[3..5] (Br, Bg, Bb: L2)
+                                let b_row = 12u64 + ch * 4u64
+                                ms.cooked_sky_sh[b_row + 0u64] =  c2 * v4
+                                ms.cooked_sky_sh[b_row + 1u64] = -c2 * v5
+                                ms.cooked_sky_sh[b_row + 2u64] =  3.0f32 * c3 * v6
+                                ms.cooked_sky_sh[b_row + 3u64] = -c2 * v7
+                                // SkyIrradianceEnvironmentMap[6] (C: L2 m=2)
+                                ms.cooked_sky_sh[24u64 + ch] = c4 * v8
                             }
+                            ms.cooked_sky_sh[27u64] = 1.0f32
                             ms.has_cooked_sky_sh = true
                         }
                     }
@@ -1022,11 +1038,11 @@ pub fn load_map_sky_and_day_cycles(
     (out, dcs)
 }
 
-/// Packs the 64 f32 cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog + USkyLightData SH parameters.
+/// Packs the 80 f32 cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog + USkyLightData L0..L2 SH parameters.
 /// @derived Global_PostProcess_Blueprint_C / DayCycleManager3 / TrueSkySequenceActor_0 / USkyLightData
 priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
-    let pp = Vec.filled(256u64, 0u8)
-    let ps = pp.items.slice_mut(0u64, 256u64)
+    let pp = Vec.filled(320u64, 0u8)
+    let ps = pp.items.slice_mut(0u64, 320u64)
     write_f32_le(mut ps, 0u64,  ms.film_saturation)
     write_f32_le(mut ps, 4u64,  ms.film_contrast)
     write_f32_le(mut ps, 8u64,  ms.shadow_tint_r)
@@ -1057,7 +1073,7 @@ priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
     write_f32_le(mut ps, 184u64, ms.truesky_haze)
     write_f32_le(mut ps, 188u64, ms.vignette_intensity)
     write_f32_le(mut ps, 192u64, if ms.has_cooked_sky_sh { 1.0f32 } else { 0.0f32 })
-    for i in 0u64..12u64 { write_f32_le(mut ps, 196u64 + i * 4u64, ms.cooked_sky_sh[i]) }
+    for i in 0u64..28u64 { write_f32_le(mut ps, 196u64 + i * 4u64, ms.cooked_sky_sh[i]) }
     pp
 }
 

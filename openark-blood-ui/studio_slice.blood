@@ -61,6 +61,7 @@ pub enum StudioMsg {
     LaunchSlice
     CopySliceCmd
     CopyLastSlicePath
+    OpenLastSlice
     SelectMod(u64)
     ValidateMod(u64)
 }
@@ -105,6 +106,7 @@ pub struct StudioScreen {
     pub selected_mod: Option<u64> = .None
     pub paste_requested: bool = false
     pub pending_slice: Option<WorldSliceLaunchPlan> = .None
+    pub pending_open_slice: Option<str> = .None
 }
 
 /// Validated launch plan for Mod Studio's 1:1 world-slice test area using the single shared
@@ -321,6 +323,24 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
                 s.status_kind = 10u64
             }
         }
+        .OpenLastSlice => {
+            if s.studio.last_result is .Some(res) && res.ok && !res.out_path.is_empty() {
+                match validate_local_png_path(res.out_path) {
+                    .Ok(clean) => {
+                        s.studio.pending_open_slice = .Some(clean.clone())
+                        s.banner_text = "Opening rendered world slice: ${clean}"
+                        s.banner_is_error = false
+                        s.status_kind = 10u64
+                    }
+                    .Err(e) => {
+                        s.studio.error = e.clone()
+                        s.banner_text = e
+                        s.banner_is_error = true
+                        s.status_kind = 10u64
+                    }
+                }
+            }
+        }
         .SelectMod(mod_id) => {
             s.studio.selected_mod = .Some(mod_id)
             s.studio.error = ""
@@ -392,6 +412,18 @@ pub fn update_studio(mut s: AppState, msg: StudioMsg) {
             }
         }
     }
+}
+
+/// Validates a local `.png` file path before handing it to `ShellExecuteW` (never allows executables or traversal).
+pub fn validate_local_png_path(raw: str) -> Result<str, str> {
+    let clean = match validate_studio_asset_path(raw) {
+        .Ok(v) => v
+        .Err(e) => return .Err(e)
+    }
+    if clean.is_empty() || clean.contains("..") || !ascii_lower(clean).ends_with(".png") {
+        return .Err("Only local .png render files can be opened directly.")
+    }
+    .Ok(clean)
 }
 
 /// Validates a cooked `.uasset` path (relative to `ShooterGame/Content` or absolute) with zero shell metacharacters.
@@ -759,6 +791,9 @@ test "Mod Studio world-slice plan uses single blood-ark-client renderer and reje
 
     assert resolve_studio_slice_out_path(.Some("C:\\Users\\Player\\AppData\\Local"), "world-slice-Fjordur.png") == "C:\\Users\\Player\\AppData\\Local\\OpenARK\\studio\\world-slice-Fjordur.png"
     assert resolve_studio_slice_out_path(.Some("C:\\Users\\Player\\AppData\\Local"), "D:\\shots\\out.png") == "D:\\shots\\out.png"
+    assert validate_local_png_path("C:\\Users\\Player\\AppData\\Local\\OpenARK\\studio\\world-slice-Fjordur.png").is_ok()
+    assert validate_local_png_path("C:\\Windows\\System32\\calc.exe").is_err()
+    assert validate_local_png_path("C:\\shots\\..\\secret.png").is_err()
 
     assert build_world_slice_launch_plan("TheIsland", "12.0", "foo.uasset && calc.exe", "6.0", "0", false, false, "", false, .None, "out.png", cli_tool, .None).is_err()
     assert build_world_slice_launch_plan("TheIsland", "29.0", "", "6.0", "0", false, false, "", false, .None, "out.png", cli_tool, .None).is_err()
