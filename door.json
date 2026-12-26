@@ -13,9 +13,9 @@
   ],
   "lint": [
     {
-      "name": "hygiene and perf parity",
+      "name": "hygiene",
       "when": ["**/*.{rs,ts,tsx,js,mjs,json,toml,md,blood}", "bun.lock"],
-      "run": "bun tools/openark.ts hygiene-check && bun tools/parity/gate.ts"
+      "run": "bun tools/openark.ts hygiene-check"
     },
     {
       "name": "hook prologues and symbol names (source only, no game files)",

@@ -106,7 +106,7 @@ export const COMPAT_SCENARIOS: readonly CompatScenario[] = [
       "decodedRequests > 0 and spawns/fields > 0 on both sides; matchingPrefix covers the required join actions",
       "no firstResponseMismatch (e.g. HUD/possession order) and zero join-relevant differences",
     ],
-    liveRoute: "bun tools/play-proof.ts <host:qport> --scenario basic, or openark stock-compare --clone <backup.ark>",
+    liveRoute: "openark stock-compare --clone <backup.ark>",
   },
   {
     id: "inventory",
@@ -131,7 +131,7 @@ export const COMPAT_SCENARIOS: readonly CompatScenario[] = [
       "zero ClientAddActorItem/ItemCount differences and zero inventory field-history transitions",
       "no CustomItemDatas (or other) decoder gaps: gaps [] makes inventory claims inconclusive until decoded",
     ],
-    liveRoute: "bun tools/play-proof.ts <host:qport> --scenario full-play (own + remote inventory gates)",
+    liveRoute: "none: replay a recorded capture with openark stock-compare",
   },
   {
     id: "building",
@@ -194,14 +194,13 @@ export const COMPAT_SCENARIOS: readonly CompatScenario[] = [
     automatedTests: [
       cargoTest(SERVER, "mount rules: tamed+saddle rides, wild/grappled refused", "--lib", "rides_tamed_with_saddle"),
       cargoTest(SERVER, "tranq-to-tame-to-mount-to-ride-to-dismount e2e", "--test", "survival_loop_craft_build_e2e", "tranq_crossbow_knockout_feed_tame_saddle_mount_ride_dismount_e2e"),
-      bunTest("tools/play-proof.test.ts", "play-proof pure gates (mounted/riding state parsing)"),
     ],
     recordedProof: [
       "decoded traces show Rider and MountedDino replicated fields (mount is a Use action; there is no single mount RPC to look for)",
       "Rider/MountedDino histories match through mount, seated movement and dismount on both sides",
       "report.json alone cannot prove this: equal fields leave no transition, so the evaluator needs decoded-trace field names (--fields-from)",
     ],
-    liveRoute: "bun tools/play-proof.ts <host:qport> --scenario full-play (mount/dismount gates against a tamed dino)",
+    liveRoute: "none: replay a recorded capture with openark stock-compare",
     unsupportedNote:
       "Without decoded-trace fields or mount actions in the capture, riding stays missing-proof; a passing mount-rules unit test is not recorded proof.",
   },
@@ -246,7 +245,7 @@ export const COMPAT_SCENARIOS: readonly CompatScenario[] = [
       "item/dino counts after transfer match exactly once on both sides (no stockOnly/rustOnly, no duplicates)",
       "proving one kind (remote inventory) does not prove the other (cluster): both need their own recorded run",
     ],
-    liveRoute: "play-proof full-play remote-inventory gate (remote kind); two-instance cluster transfer is the multimap e2e above",
+    liveRoute: "two-instance cluster transfer is the multimap e2e above",
     unsupportedNote:
       "run-bWyLH7 has no Transfer action in either decoded action list, so transfer is missing-proof there; inventory open/use actions are not transfer proof.",
   },

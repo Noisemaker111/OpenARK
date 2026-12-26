@@ -2,7 +2,7 @@
 // openark dev: put the current source live everywhere it runs, with no release and no restart.
 //
 //   bun tools/openark.ts dev [--dry-run] [--no-build] [--local-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]
-//                            [--server [<m1,m2>|all]] [--stage-map <Map>] [--no-client]
+//                            [--server [<m1,m2>|all]] [--no-client]
 //
 // Targets: tiny (default), full (only with --full: Jon's playable Steam install), server maps (--server).
 // The client and server legs run at once; each step prints one timed line, and the run ends with
@@ -759,7 +759,7 @@ async function main() {
   const opt = (f: string) => (args.indexOf(f) >= 0 ? args[args.indexOf(f) + 1] : undefined);
   if (has("-h") || has("--help")) {
     console.log("usage: openark dev [--dry-run] [--no-build] [--local-build] [--full] [--loader] [--tiny <dir>] [--timeout <s>] [--settle <s>]\n" +
-      "                   [--server [<m1,m2>|all]] [--stage-map <Map>] [--no-client] [--jon-asked \"<his words>\"]\n" +
+      "                   [--server [<m1,m2>|all]] [--no-client] [--jon-asked \"<his words>\"]\n" +
       "Jon's game and the live maps take only landed changes, through `openark reload` (land starts it); a worker run\n" +
       "refuses them unless Jon asked (--jon-asked). Dry runs and the accept rig's slots are always fine.");
     return;
@@ -795,7 +795,6 @@ async function main() {
       live
         .runServerLive({
           maps: serverMaps,
-          stageMap: opt("--stage-map") ?? "TheIsland",
           dryRun: f.dryRun,
           note: f.note,
           step: (name, fn) => step("server", name, fn),

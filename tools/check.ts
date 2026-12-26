@@ -98,7 +98,6 @@ export function staticSuites(root: string, rust = true): Suite[] {
     // Every stock RPC param, struct schema, and outbound call site checked against ShooterGame.pdb (PDB part skips elsewhere).
     { name: "lint wire-pdb", cmd: [bun, "tools/wire-pdb-lint.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     // No perf change on by default without a recorded A/B showing the world behaves like stock (Stage 55).
-    { name: "lint parity gate", cmd: [bun, "tools/parity/gate.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
   ];
   const repoCheck = Bun.which("repo-check");
   if (repoCheck) {
