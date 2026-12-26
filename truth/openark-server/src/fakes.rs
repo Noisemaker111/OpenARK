@@ -185,6 +185,21 @@ fn gives_nothing(events: &[WireEvent]) -> Vec<WireEvent> {
     events.iter().filter(|e| !(from_server(e) && is(e, "ClientAddActorItem"))).cloned().collect()
 }
 
+/// Shares what a creature has earned before the first wait is over, and so less of it.
+fn shares_early(events: &[WireEvent]) -> Vec<WireEvent> {
+    let mut had = std::collections::HashSet::new();
+    let mut all = events.to_vec();
+    for e in all.iter_mut().filter(|e| from_server(e)) {
+        if e.kind == "spawn" && let Some(g) = e.guid { had.remove(&g); }
+        let Some(g) = e.guid else { continue };
+        for (_, v) in e.props.iter_mut().filter(|(n, _)| n == "ReplicatedExperiencePoints") {
+            if had.insert(g) { continue }
+            if let WireValue::Float(xp) = v { *xp -= 0.4 }
+        }
+    }
+    all
+}
+
 /// Whether it must win nothing of a kind, lose some of it, or win it all.
 enum Must {
     WinNone(&'static str),
@@ -193,7 +208,7 @@ enum Must {
 }
 use Must::{LoseSome, WinAll, WinNone};
 
-const FAKES: [(&str, Fake, &[Must]); 15] = [
+const FAKES: [(&str, Fake, &[Must]); 16] = [
     ("is stock itself but answers sooner", sooner, &[WinAll("")]),
     ("says nothing", silent, &[WinNone("")]),
     (
@@ -206,6 +221,7 @@ const FAKES: [(&str, Fake, &[Must]); 15] = [
     ("adds 500 structures", structures, &[WinNone("shows no other thing")]),
     ("drops 30 more supply crates", crates, &[WinNone("shows no other thing")]),
     ("gives nothing for a blow", gives_nothing, &[WinNone("answers ServerStopAltFire (crafting)")]),
+    ("shares a creature's experience early", shares_early, &[WinNone("state Rex_Character_BP_C/DinoCharacterStatus_BP_Rex_C1")]),
     ("adds 500 unreadable packets", noise, &[WinNone("sends nothing unreadable")]),
     ("says 9999 for every decimal", decimals, &[LoseSome("answers ")]),
     ("kills the survivor", dies, &[LoseSome("state PlayerPawn")]),

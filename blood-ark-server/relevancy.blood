@@ -321,6 +321,7 @@ priv fn source_of(sources: Vec<(u32, str)>, n: u32) -> str {
 /// @derived ShooterGameServer.pdb ACharacter::PreReplication (0x024aff00), UCharacterMovementComponent::FindFloor (0x024dd3a0)
 pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals: Vec<RepPropValue>) {
     if ai >= srv.actors.len() || srv.actors.mode[ai] != MODE_WALKING { return }
+    if ai < srv.gameplay.len() && srv.gameplay.is_dead[ai] != 0u8 { return }
     let x = srv.actors.px[ai]
     let y = srv.actors.py[ai]
     let pz = srv.actors.pz[ai]
@@ -363,8 +364,11 @@ pub fn ArkServer.set_dino_movement_base(mut srv: ArkServer, ai: u64, mut d_vals:
 /// so tick-time replication never resets `Controller`, `Instigator`, or `PaintingComponent`.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps (0x0062e910)
 pub fn ArkServer.set_dino_identity_props(mut srv: ArkServer, ai: u64, d_guid: NetworkGuid, mut d_vals: Vec<RepPropValue>) {
-    let d_ctrl_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "DinoAI_${srv.actors.actor_id[ai]}")
-    let _ = srv.layout_dino.set_by_name(mut d_vals, "Controller", .Object { v: d_ctrl_guid })
+    // @derived ShooterGameServer.pdb APawn::DetachFromControllerPendingDestroy: dead dinos clear Controller to null
+    if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] == 0u8 {
+        let d_ctrl_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "DinoAI_${srv.actors.actor_id[ai]}")
+        let _ = srv.layout_dino.set_by_name(mut d_vals, "Controller", .Object { v: d_ctrl_guid })
+    }
     let _ = srv.layout_dino.set_by_name(mut d_vals, "Instigator", .Object { v: d_guid })
     let saved_pitch = if ai < srv.metadata.len() { srv.metadata[ai].saved_pitch } else { 0.0f32 }
     let mode = srv.actors.mode[ai]

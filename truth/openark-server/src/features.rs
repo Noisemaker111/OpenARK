@@ -268,6 +268,7 @@ fn view(events: &[WireEvent]) -> View {
             "props" => {
                 if let Some((class, id)) = now.shown.get(&g).cloned() {
                     for (p, val) in &e.props {
+                        if stalled(p, val) { continue }
                         let val = named(val, &now);
                         let all = v.state.entry((class.clone(), p.clone())).or_default().entry(id.clone()).or_default();
                         if all.last().is_none_or(|last| !same(last, &val)) {
@@ -356,6 +357,12 @@ fn named(v: &WireValue, now: &Names) -> WireValue {
         }
         other => other.clone(),
     }
+}
+
+/// The frame rate of a frame that took the longest the engine counts, 0.06 s (`UEngine::UpdateTimeAndHandleMaxTickRate`, `MaxDeltaTime`):
+/// all it says is that the machine stalled, as the one recorded did each time a player joined.
+fn stalled(prop: &str, v: &WireValue) -> bool {
+    prop == "ServerFramerate" && same(v, &WireValue::Float(1.0 / 0.06))
 }
 
 /// An argument that is a whole record, such as an item, as one argument for each thing it says.
@@ -448,15 +455,22 @@ impl Range {
     }
 }
 
-/// Up to three examples and how many more.
+/// An example of each thing that is wrong, up to three where it is one thing, and how many more.
 fn few(mut rows: Vec<String>) -> Option<String> {
     if rows.is_empty() {
         return None;
     }
     rows.sort();
     rows.dedup();
-    let more = rows.len().saturating_sub(3);
-    rows.truncate(3);
+    let all = rows.len();
+    let of = |row: &String| row.split_once(" of ").map(|(what, _)| property(what).to_string());
+    let mut had = BTreeSet::new();
+    let firsts: Vec<String> = rows.iter().filter(|row| of(row).is_some_and(|what| had.insert(what))).cloned().collect();
+    if firsts.len() > 3 { rows = firsts } else {
+        let rest: Vec<String> = rows.iter().filter(|row| !firsts.contains(row)).take(3 - firsts.len()).cloned().collect();
+        rows = [firsts, rest].concat();
+    }
+    let more = all - rows.len();
     Some(rows.join("; ") + &if more > 0 { format!("; and {more} more") } else { String::new() })
 }
 
@@ -573,6 +587,7 @@ fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
     }
     let drawn = drawn(views);
     let uncounted = uncounted(sessions, views);
+    let every: Vec<Take> = sessions.iter().copied().zip(views).collect();
     for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
         let takes: Vec<Take> = sessions.iter().copied().zip(views).filter(|(s, _)| scene(&s.name) == of).collect();
         // Where a drawn thing lands is chance, so no build has to have one at the same place.
@@ -583,11 +598,10 @@ fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
         // Each recording made after a restart starts from a world of its own, so a scene's own recordings always count.
         shown(&takes, &excused, roamers, &uncounted, &mut sheet);
         said(&format!("shown {of}"));
-        stated(&takes, &sessions.iter().copied().zip(views).filter(|(s, _)| s.world == takes[0].0.world || scene(&s.name) == of).collect::<Vec<_>>(), &excused, roamers, &mut sheet);
+        stated(&takes, &sessions.iter().copied().zip(views).filter(|(s, _)| s.world == takes[0].0.world || scene(&s.name) == of).collect::<Vec<_>>(), &excused, roamers, &every, &mut sheet);
         said(&format!("stated {of}"));
         joined(&takes, &mut sheet);
         said(&format!("joined {of}"));
-        let every: Vec<Take> = sessions.iter().copied().zip(views).collect();
         nothing_more(if of.is_empty() { "daily life" } else { &of }, &takes, &every, &mut sheet);
     }
     said("nothing more");
@@ -797,13 +811,17 @@ struct Told<'a> {
     said: HashMap<String, (&'a WireValue, Vec<usize>)>,
     /// How many values a recording of stock has that no other does.
     allowed: usize,
+    /// The recordings are alike but for how often the value was sent by their end, which is luck. Its first change is not.
+    uncounted: bool,
+    /// The machine's own timing: a replay's clock never comes late, so ours only has to stay where stock's is.
+    timed: bool,
 }
 
 impl<'a> Told<'a> {
-    fn of(stock: Vec<&'a Vec<WireValue>>) -> Self {
-        let set = stock.iter().all(|s| alike(s, stock[0]));
+    fn of(stock: Vec<&'a Vec<WireValue>>, uncounted: bool) -> Self {
+        let set = !uncounted && stock.iter().all(|s| alike(s, stock[0]));
         let range = if set { None } else { Range::of(stock.iter().flat_map(|s| s.iter())) };
-        let mut told = Self { set, range, said: HashMap::new(), allowed: 0, stock };
+        let mut told = Self { set, range, said: HashMap::new(), allowed: 0, uncounted, timed: false, stock };
         if told.set || told.range.is_some() {
             return told;
         }
@@ -828,13 +846,16 @@ impl<'a> Told<'a> {
     fn wrong(&self, ours: &[WireValue]) -> Option<String> {
         let list = |v: &[WireValue]| v.iter().take(4).map(WireValue::display_short).collect::<Vec<_>>().join(", then ") + if v.len() > 4 { ", ..." } else { "" };
         let stock = &self.stock;
-        if self.set {
+        if self.set && !self.timed {
             return (!alike(ours, stock[0])).then(|| format!("is {}, stock {}", list(ours), list(stock[0])));
         }
         // Stock differs from itself: what it still agrees on is held, and the rest has to stay where stock's values are.
-        for (when, of) in [("starts", <[WireValue]>::first as fn(&[WireValue]) -> Option<&WireValue>), ("ends", <[WireValue]>::last)] {
+        let mut held: Vec<(&str, fn(&[WireValue]) -> Option<&WireValue>)> = vec![("starts", <[WireValue]>::first), ("ends", <[WireValue]>::last)];
+        if self.uncounted { held.push(("goes on", |v| v.get(1))) }
+        for (when, of) in held.into_iter().filter(|_| !self.timed) {
             let (Some(want), Some(got)) = (of(stock[0]), of(ours)) else { continue };
-            if stock.iter().all(|s| of(s).is_some_and(|v| same(v, want))) && !same(got, want) {
+            // Each of stock's is as right as the first: two that are only just the same leave ours the room between them.
+            if stock.iter().all(|s| of(s).is_some_and(|v| same(v, want))) && !stock.iter().filter_map(|s| of(s)).any(|v| same(got, v)) {
                 return Some(format!("{when} as {}, stock {}", got.display_short(), want.display_short()));
             }
         }
@@ -854,7 +875,7 @@ impl<'a> Told<'a> {
 /// What those things say about themselves, from first to last. The survivor's own state counts property by property.
 /// Nothing a scene does has happened yet when its player joins: a value that starts differently from one recording of the
 /// same saved world to the next (the clock, how long the server has been up) is held to what all of them show, not to one scene's.
-fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &BTreeSet<Who>, sheet: &mut Sheet) {
+fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &BTreeSet<Who>, every: &[Take], sheet: &mut Sheet) {
     let keys: BTreeSet<&(String, String)> = takes.iter().flat_map(|(_, (s, _))| s.state.keys()).collect();
     for key in keys {
         let (class, prop) = key;
@@ -879,17 +900,26 @@ fn stated(takes: &[Take], world: &[Take], excused: &[BTreeSet<Who>], roamers: &B
                 said.any(|v| first.is_some_and(|f| !same(f, v)))
             };
             let set = everywhere.iter().all(|s| s.first().zip(everywhere[0].first()).is_some_and(|(a, b)| same(a, b)));
-            // Where a walk ends is chance: a creature that stock leaves on a rock in one take and beside it in the next, in two scenes
-            // or more, is held to what all of them show. That both takes of another scene end alike is luck. One scene alone could be
-            // the player's doing, and a decimal has its range.
-            let strays = is_creature(class) && id != UNNAMED && Range::of(everywhere.iter().flat_map(|s| s.iter())).is_none() && {
-                let mut ends: BTreeMap<String, Vec<&WireValue>> = BTreeMap::new();
-                for (run, (s, _)) in world.iter().filter(|(run, _)| !scene(&run.name).is_empty()) {
-                    if let Some(last) = get(s, key, id).and_then(|v| v.last()) { ends.entry(scene(&run.name)).or_default().push(last); }
+            let decimal = Range::of(everywhere.iter().flat_map(|s| s.iter())).is_some();
+            // In how many scenes stock's own takes differ. One alone could be the player's doing.
+            let scenes_that = |takes: &[Take], differ: &dyn Fn(&[WireValue], &[WireValue]) -> bool| {
+                let mut said: BTreeMap<String, Vec<&Vec<WireValue>>> = BTreeMap::new();
+                for (run, (s, _)) in takes.iter().filter(|(run, _)| !scene(&run.name).is_empty()) {
+                    if let Some(v) = get(s, key, id) { said.entry(scene(&run.name)).or_default().push(v); }
                 }
-                ends.values().filter(|e| e.iter().any(|v| !same(v, e[0]))).count() >= 2
+                said.values().filter(|e| e.iter().any(|v| differ(v, e[0]))).count()
             };
-            let stock = Told::of(if set && !strays { stock } else { everywhere });
+            // Where a walk leads is chance: a creature that stock sends over a rock in one take and past it in the next, in two scenes
+            // or more, is held to what all of them show. That both takes of another scene are alike is luck. A decimal has its range.
+            let strays = is_creature(class) && id != UNNAMED && !decimal && scenes_that(world, &|a, b| !alike(a, b)) >= 2;
+            // How often a decimal that keeps moving is sent before a recording ends is as much luck.
+            let uncounted = set && decimal && stock.iter().all(|s| alike(s, stock[0])) && scenes_that(every, &|a, b| a.len() != b.len()) >= 2;
+            // Which way a creature heads is drawn from the whole circle, and two recordings of a world do not show how wide that is.
+            let heads = is_creature(class) && id != UNNAMED && prop == "LastMovementDesiredRotation" && !set;
+            let mut stock = Told::of(if heads {
+                every.iter().filter_map(|(_, (s, _))| get(s, key, id)).collect()
+            } else if set && !strays && !uncounted { stock } else { everywhere }, uncounted);
+            stock.timed = prop == "ServerFramerate";
             // A thing's parts are called `<its class>/<part>`.
             let whose = (class.split('/').next().unwrap_or(class).to_string(), id.clone());
             let bad = takes.iter().zip(excused).filter(|((_, (s, _)), _)| get(s, key, id).is_some()).filter_map(|((run, (_, o)), excused)| {
