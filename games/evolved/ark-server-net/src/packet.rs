@@ -349,6 +349,10 @@ impl ChannelState {
     }
 
     fn process_sequenced_bunch(&mut self, bunch: Bunch, delivered: &mut Vec<Bunch>) -> Result<(), String> {
+        // A channel is used again for another actor once its last one is gone.
+        if bunch.open {
+            (self.open, self.closing, self.dormant) = (true, false, false);
+        }
         if !bunch.partial {
             if bunch.close {
                 self.closing = true;
@@ -1095,11 +1099,10 @@ impl NetConnection {
                 let ch_idx = bunch.ch_index;
                 let ch_type = bunch.ch_type;
                 let ch = self.channels.entry(ch_idx).or_insert_with(|| ChannelState::new(ch_idx, ch_type));
-                let was_open = ch.open;
+                let before = res.delivered_bunches.len();
                 ch.receive_bunch(bunch, &mut res.delivered_bunches)?;
-                if was_open && !ch.open {
-                    res.closed_channels.push((ch_idx, ch.dormant));
-                }
+                let closes = res.delivered_bunches[before..].iter().filter(|b| b.close);
+                res.closed_channels.extend(closes.map(|b| (ch_idx, b.dormant)));
             }
         }
 
@@ -1219,6 +1222,21 @@ mod tests {
         server.handle_ack(resent, 0.8);
         assert!(server.awaiting_ack.is_empty());
         assert!(!server.has_unacked_reliable());
+    }
+
+    #[test]
+    fn a_channel_used_again_reports_its_second_close() {
+        let (mut server, mut client) = (NetConnection::new_ark_server(), NetConnection::new_ark_client());
+        let mut closes = Vec::new();
+        for (open, close) in [(true, false), (false, true), (true, false), (false, true), (true, true)] {
+            let mut b = Bunch::new(7, ChannelType::Actor, true, BitWriter::new());
+            (b.open, b.close, b.dormant) = (open, close, close);
+            server.send_bunch(b).unwrap();
+            for (_, raw) in server.flush_net(0.1) {
+                closes.extend(client.received_packet(&raw, 0.1).unwrap().closed_channels);
+            }
+        }
+        assert_eq!(closes, [(7, true); 3]);
     }
 
     #[test]
