@@ -194,7 +194,6 @@ fn json(matched: usize, result: &[Feature]) -> String {
 /// A copy of the world, and of the survivors for each session to save over.
 fn stage(pack: &Path, world: &Path, work: &Path, sessions: usize) -> std::io::Result<std::fs::File> {
     let _ = std::fs::remove_dir_all(work);
-    std::fs::create_dir_all(work.join("cluster"))?;
     std::fs::create_dir_all(work.join("save"))?;
     for f in std::fs::read_dir(world)? {
         let f = f?;
@@ -273,10 +272,10 @@ fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String
     // The mods the recordings were made with, in their load order.
     let mods = read(&pack.join("mods.txt"))?;
     let mut c = Command::new(server);
-    c.args(["serve", "--map", "TheIsland", "--cluster-id", "truth", "--map-dir", content, "--game-port", "0", "--query-port", "0"]);
+    c.args(["serve", "--map", "TheIsland", "--map-dir", content, "--game-port", "0", "--query-port", "0"]);
     c.args(["--mods", mods.trim()]);
     c.arg("--replay-net").arg(format!("sessions:{}", names.len()));
-    c.arg("--save-dir").arg(work.join("save")).arg("--cluster-dir").arg(work.join("cluster"));
+    c.arg("--save-dir").arg(work.join("save"));
     let done = std::thread::scope(|s| {
         // The stock side is decoded while the server starts.
         let stock: Vec<_> = names.iter().map(|n| s.spawn(move || recorded(pack, n))).collect();
