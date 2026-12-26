@@ -263,6 +263,37 @@ pub fn hud_append_map_overlay(mut doc: UmgDocument, root_id: u64, ms: HudMapStat
     }
 }
 
+/// Repositions and animates `drop_rep` (cooked Supply Crate + beacon beam) to match any live
+/// replicated `SupplyCrate` (`kind == 30`) from `blood-ark-server`.
+/// @derived APrimalStructureItemContainer_SupplyCrate (ShooterGameServer.pdb)
+pub fn sync_live_supply_drop_beam(
+    live_sess_opt: Option<LiveUdpSession>,
+    terrain: DecodedIslandTerrain,
+    eye: math.Vec3,
+    mut drop_rep: UploadedSupplyDropReport,
+    sim_t: f32,
+) needs { ArkWgpuHost } {
+    if !drop_rep.loaded { return }
+    if live_sess_opt is .Some(ls) {
+        let ox = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_x - eye.x * 100.0f32 } else { 0.0f32 }
+        let oy = if ls.player_status.has_spawn_pos { ls.player_status.spawn_ue_y - eye.z * 100.0f32 } else { 0.0f32 }
+        let sks = ls.structures.keys_view()
+        for si in 0..sks.len() {
+            let .Some(st) = ls.structures.lookup(sks[si]) else { continue }
+            if st.destroyed || st.kind != 30u16 { continue }
+            let wx = (st.px - ox) * terrain.world_scale
+            let wz = (st.py - oy) * terrain.world_scale
+            let gy = std.f32.max(terrain.sample_y_m(wx, wz), terrain.sea_y_m + 0.5f32)
+            drop_rep.world_x = wx
+            drop_rep.world_z = wz
+            drop_rep.ground_y = gy
+            update_supply_drop_animation(drop_rep, 0.5f32, sim_t)
+            return
+        }
+    }
+    update_supply_drop_animation(drop_rep, 10.5f32, sim_t)
+}
+
 test "whistle, tribe, and TheIsland GPS helpers produce valid wire payloads" {
     assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_FOLLOW, 0u32).num_bits > 16u64
     assert build_char_whistle_rpc_bunch(RPC_CHAR_SERVER_CALL_STAY, 0u32).num_bits > 16u64

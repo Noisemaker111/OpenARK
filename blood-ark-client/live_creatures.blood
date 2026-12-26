@@ -28,6 +28,7 @@ pub const DINO_SPECIES_QUETZ: u8 = 18u8
 pub const DINO_SPECIES_THERI: u8 = 19u8
 pub const DINO_SPECIES_MAMMOTH: u8 = 20u8
 pub const DINO_SPECIES_SABER: u8 = 21u8
+pub const DINO_SPECIES_HUMAN: u8 = 22u8
 
 /// Live creature animation states driven from replicated velocity & combat/knockout state.
 /// @derived UAnimInstance::NativeUpdateAnimation (ShooterGame.pdb)
@@ -82,6 +83,7 @@ pub fn infer_dino_species_kind(arch_path: str) -> u8 {
     if net_contains_nocase(arch_path, "theriz") || net_contains_nocase(arch_path, "theri") { return DINO_SPECIES_THERI }
     if net_contains_nocase(arch_path, "mammoth") { return DINO_SPECIES_MAMMOTH }
     if net_contains_nocase(arch_path, "saber") { return DINO_SPECIES_SABER }
+    if net_contains_nocase(arch_path, "playerpawn") || net_contains_nocase(arch_path, "human_") { return DINO_SPECIES_HUMAN }
     DINO_SPECIES_UNKNOWN
 }
 
@@ -109,6 +111,7 @@ pub fn dino_species_display_name(sp: u8) -> str {
     if sp == DINO_SPECIES_THERI { return "Therizinosaur" }
     if sp == DINO_SPECIES_MAMMOTH { return "Mammoth" }
     if sp == DINO_SPECIES_SABER { return "Sabertooth" }
+    if sp == DINO_SPECIES_HUMAN { return "Survivor" }
     "Wild Creature"
 }
 
@@ -442,6 +445,26 @@ pub fn LiveDinoBank.load_all(
         palette_name: "raptor", section: 0i32, scale: 0.012f32, alpha_cut: 0.0f32,
         rough: 0.64f32, spec: 0.30f32, max_tex, anim_time,
     }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_HUMAN, "Survivor body", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: SURVIVOR_PREVIEW_MESH_REL,
+        anim_rel: SURVIVOR_PREVIEW_ANIM_REL,
+        diff_rel: SURVIVOR_PREVIEW_BODY_DIFF_REL,
+        norm_rel: "",
+        mask_rel: SURVIVOR_PREVIEW_BODY_MASK_REL,
+        palette_name: "dodo", section: 1i32, scale: 0.010f32, alpha_cut: 0.0f32,
+        rough: 0.58f32, spec: 0.24f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
+    bank.add_part(DINO_SPECIES_HUMAN, "", DinoSlotSpec {
+        slot: 0u32, content_root: content_root.clone(),
+        mesh_rel: SURVIVOR_PREVIEW_MESH_REL,
+        anim_rel: SURVIVOR_PREVIEW_ANIM_REL,
+        diff_rel: SURVIVOR_PREVIEW_HEAD_DIFF_REL,
+        norm_rel: "",
+        mask_rel: SURVIVOR_PREVIEW_HEAD_MASK_REL,
+        palette_name: "dodo", section: 0i32, scale: 0.010f32, alpha_cut: 0.0f32,
+        rough: 0.58f32, spec: 0.24f32, max_tex, anim_time,
+    }, mut slot, color_defs, mut audit)
     bank
 }
 
@@ -540,15 +563,15 @@ pub fn LiveDinoBank.upload_instances(
     let n_rap = 0u32
     let n_dod = 0u32
     let n_tot = 0u32
-    let species_list: [u8; 21] = [
+    let species_list: [u8; 22] = [
         DINO_SPECIES_DODO, DINO_SPECIES_RAPTOR, DINO_SPECIES_PARA, DINO_SPECIES_DILO,
         DINO_SPECIES_PTERO, DINO_SPECIES_TRIKE, DINO_SPECIES_STEGO, DINO_SPECIES_REX, DINO_SPECIES_CARNO,
         DINO_SPECIES_BRONTO, DINO_SPECIES_ANKYLO, DINO_SPECIES_DOED, DINO_SPECIES_ARGENT,
         DINO_SPECIES_MEGALODON, DINO_SPECIES_SARCO, DINO_SPECIES_SPINO, DINO_SPECIES_GIGA,
-        DINO_SPECIES_QUETZ, DINO_SPECIES_THERI, DINO_SPECIES_MAMMOTH, DINO_SPECIES_SABER,
+        DINO_SPECIES_QUETZ, DINO_SPECIES_THERI, DINO_SPECIES_MAMMOTH, DINO_SPECIES_SABER, DINO_SPECIES_HUMAN,
     ]
     let buf = Vec.filled(32u64 * INSTANCE_STRIDE_BYTES, 0u8)
-    for si in 0u64..21u64 {
+    for si in 0u64..22u64 {
         let sp = species_list[si]
         let cnt = 0u32
         let sc = if sp == DINO_SPECIES_DODO { 1.14f32 } else { 1.10f32 }
@@ -595,6 +618,7 @@ test "infer_dino_species_kind recognizes all 21 core TheIsland species and anim 
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Therizinosaurus/Therizino_Character_BP.Therizino_Character_BP_C") == DINO_SPECIES_THERI
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Mammoth/Mammoth_Character_BP.Mammoth_Character_BP_C") == DINO_SPECIES_MAMMOTH
     assert infer_dino_species_kind("/Game/PrimalEarth/Dinos/Saber/Saber_Character_BP.Saber_Character_BP_C") == DINO_SPECIES_SABER
+    assert infer_dino_species_kind("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest.PlayerPawnTest_C") == DINO_SPECIES_HUMAN
     assert infer_dino_species_kind("/Game/PrimalEarth/CoreBlueprints/Structures/Campfire_C") == DINO_SPECIES_UNKNOWN
 
     let base = ReplicatedActorState {

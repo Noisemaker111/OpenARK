@@ -1728,8 +1728,8 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         crate_verts: 0u64, crate_tris: 0u64, beam_tris: 0u64,
         world_x: drop_x, ground_y: drop_ground_y, crate_y: drop_ground_y + 11.5f32, world_z: drop_z,
     }
-    if !str_eq_nocase(cfg.supply_drop_tier, "none") {
-        let drop_tier = parse_supply_drop_tier(cfg.supply_drop_tier)
+    if !str_eq_nocase(cfg.supply_drop_tier, "none") || (cfg.interactive_window && live_sess_opt.is_some()) {
+        let drop_tier = if !str_eq_nocase(cfg.supply_drop_tier, "none") { parse_supply_drop_tier(cfg.supply_drop_tier) } else { parse_supply_drop_tier("green") }
         drop_rep = load_and_upload_supply_drop(
             slot, 1014u32, dirs, drop_tier, drop_x, drop_ground_y, drop_z, 11.5f32, cfg.anim_time, cfg.max_tex,
         )
@@ -1945,7 +1945,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             }
 
             // Re-skin active live replicated dinos & mounted flyer
-            update_supply_drop_animation(drop_rep, 10.5f32, sim_t)
+            sync_live_supply_drop_beam(live_sess_opt, terrain, eye, mut drop_rep, sim_t)
             if mounted_argent_opt is .Some(ma) {
                 reskin_mounted_argentavis(ma, sim_t)
                 upload_mounted_argentavis_instance(ma, flyer_ctrl.to_pose())

@@ -291,7 +291,7 @@ pub fn SurvivorController.step(
         let cp = std.f32.cos(s.pitch_rad)
         let sp = std.f32.sin(s.pitch_rad)
         let up_in = (if (input.key_mask & WIN_KEY_UP) != 0u32 { 1.0f32 } else { 0.0f32 })
-            - (if (input.key_mask & WIN_KEY_DOWN) != 0u32 { 1.0f32 } else { 0.0f32 })
+            - (if (input.key_mask & (WIN_KEY_DOWN | WIN_KEY_C)) != 0u32 { 1.0f32 } else { 0.0f32 })
         s.vx = (fwd_x * cp * f_in + right_x * r_in) * swim_speed
         s.vz = (fwd_z * cp * f_in + right_z * r_in) * swim_speed
         let target_vy = (sp * f_in + up_in * 0.85f32) * swim_speed + 0.35f32 // gentle natural buoyancy
@@ -330,7 +330,19 @@ pub fn SurvivorController.step(
             s.vy = 0.0f32
             s.grounded = true
         }
+        // Submerged oxygen drain / surfaced oxygen recovery
+        if s.y + s.eye_height < terrain.sea_y_m {
+            s.stats.oxygen -= 0.045f32 * dt
+            if s.stats.oxygen < 0.0f32 { s.stats.oxygen = 0.0f32 }
+        } else {
+            s.stats.oxygen += 0.22f32 * dt
+            if s.stats.oxygen > 1.0f32 { s.stats.oxygen = 1.0f32 }
+        }
     } else {
+        if s.stats.oxygen < 1.0f32 {
+            s.stats.oxygen += 0.28f32 * dt
+            if s.stats.oxygen > 1.0f32 { s.stats.oxygen = 1.0f32 }
+        }
         s.vx = wish_x * target_speed
         s.vz = wish_z * target_speed
 
