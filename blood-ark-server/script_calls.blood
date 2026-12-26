@@ -65,7 +65,7 @@ priv fn linked_properties(pkg: blood_ark_core.UassetPackage, raw: [u8], owner: i
 }
 
 /// @derived ShooterGameServer.pdb UProperty::NetSerializeItem per property class, FRepLayout::InitFromProperty_r
-priv fn wire_of(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, raw: [u8], index: i32, depth: u32) -> Option<ScriptWire> needs { std.sys.Fs } {
+fn wire_of(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, raw: [u8], index: i32, depth: u32) -> Option<ScriptWire> needs { std.sys.Fs } {
     let .Some((at, end)) = body_of(pkg, raw, index) else { return .None }
     if std.bytes.load_i32_le(raw, at + 16u64) != 1i32 || depth > 8u32 { return .None }
     let inner = if at + 40u64 <= end { std.bytes.load_i32_le(raw, at + 36u64) } else { 0i32 }

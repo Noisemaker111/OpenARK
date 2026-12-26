@@ -57,6 +57,23 @@ pub enum StockStructKind {
     InventoryComponentAppend
     /// `FRotator_NetQuantize`: pitch, yaw and roll in a signed byte each.
     RotatorBytes
+    /// A struct made in the editor: one hex digit a field, first field lowest, as `cooked_field_code` numbers them.
+    Cooked { fields: u64 }
+}
+
+/// Where a field's type is written in `StockStructKind.Cooked`; nothing for one it cannot hold.
+/// @derived ShooterGameServer.pdb UUserDefinedStruct cooked children, UProperty::NetSerializeItem per property class
+fn cooked_field_code(ty: RepPropType) -> Option<u64> {
+    match ty {
+        .Bool => .Some(1u64)
+        .Byte => .Some(2u64)
+        .Int32 => .Some(3u64)
+        .Float => .Some(4u64)
+        .Double => .Some(5u64)
+        .Str => .Some(6u64)
+        .Object => .Some(7u64)
+        _ => .None
+    }
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
@@ -85,6 +102,14 @@ pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
 pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
     let f = Vec.new<RepPropType>()
     match k {
+        .Cooked { fields } => {
+            let types: Vec<RepPropType> = [.Bool, .Byte, .Int32, .Float, .Double, .Str, .Object]
+            let left = fields
+            while (left & 15u64) != 0u64 {
+                f.push(types[(left & 15u64) - 1u64])
+                left = left >> 4u32
+            }
+        }
         .LinearColor => {
             for _ in 0..4u8 { f.push(.Float) }
         }

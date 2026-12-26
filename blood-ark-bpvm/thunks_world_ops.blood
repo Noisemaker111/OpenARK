@@ -31,7 +31,7 @@ pub fn has_world_ops_thunk(lower_name: str) -> bool {
         | "getgroundlocation" | "serveroctreeoverlapactors" | "serveroctreeoverlapactorsclass"
         | "getcomponentbounds"
         // Reflection, CDOs, interfaces & dynamic property mutation
-        | "getclassdefaultobject" | "getdefaultobject" | "ischildofclasses"
+        | "getclassdefaultobject" | "getdefaultobject" | "pureclassdefaultobject" | "ischildofclasses"
         | "doesimplementinterface" | "stringreferencetoclass" | "classtostringreference"
         | "classreftoobjectref" | "bploadclass" | "getobjectpathname" | "getclasspathname"
         | "getclassstring" | "vnewobjectfromblueprint"
@@ -677,7 +677,7 @@ pub fn call_world_ops_thunk(
         }
 
         // --- Reflection, CDOs, Interfaces & Dynamic Properties ---
-        "getclassdefaultobject" | "getdefaultobject" => {
+        "getclassdefaultobject" | "getdefaultobject" | "pureclassdefaultobject" => {
             let cls_opt: Option<str> = match arg_at(args, 0) {
                 .Class(c) => match c { .Some(s) => if !s.is_empty() { .Some(s.clone()) } else { .None }, .None => .None }
                 .Object(o) => match o { .Some(id) => host.memory.get_class_name(id), .None => .None }

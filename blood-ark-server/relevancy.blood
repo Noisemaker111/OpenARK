@@ -534,6 +534,7 @@ fn ArkServer.open_dino_channel(mut srv: ArkServer, pi: u64, ai: u64) -> bool {
     let d_guid = srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Dino_${srv.actors.actor_id[ai]}")
     let ch_idx = srv.take_dino_channel(pi)
     let d_ch = ActorChannel.new(ch_idx, d_guid, srv.layout_dino)
+    srv.start_creature_script(ai)
     let d_vals = srv.build_dino_props(ai)
     srv.set_dino_identity_props(ai, d_guid, mut d_vals)
     if srv.actors.mode[ai] == MODE_WALKING && srv.actors.vx[ai] == 0.0f32 && srv.actors.vy[ai] == 0.0f32 {

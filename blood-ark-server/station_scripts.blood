@@ -50,7 +50,7 @@ pub fn StructureScripts.empty() -> StructureScripts {
 
 /// A class's Blueprint packages, the most derived first.
 /// @derived UE4.5 UStruct::SuperStruct in the cooked export table
-priv fn blueprint_line(roots: ArkMapRoots, package: str) -> Vec<str> needs { std.sys.Fs } {
+fn blueprint_line(roots: ArkMapRoots, package: str) -> Vec<str> needs { std.sys.Fs } {
     let out = Vec.new<str>()
     let cur = package.clone()
     while !cur.is_empty() && out.len() < 12u64 {
