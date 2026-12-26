@@ -174,7 +174,9 @@ fn chances(sessions: &mut [Session]) -> Vec<String> {
 /// A recording with the real server on both sides.
 fn itself(pack: &Path, name: &str) -> Res<Session> {
     let stock = recorded(pack, name)?;
-    Ok(Session { name: name.into(), world: world_of(pack, name)?.display().to_string(), ours: stock.clone(), stock, unsent: None, note: "not played".into(), addon: made_with(pack, name)? })
+    let mut s = Session::new(name.into(), world_of(pack, name)?.display().to_string(), stock.clone(), stock);
+    (s.note, s.addon) = ("not played".into(), made_with(pack, name)?);
+    Ok(s)
 }
 
 fn json(matched: usize, result: &[Feature]) -> String {
@@ -301,7 +303,9 @@ fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String
             }
             let unread = stock.iter().filter(|e| e.dir == WireDir::C2S && e.kind == "raw_undecoded").count();
             let note = if unread > 0 { format!("{note}; {unread} more could not be read and were not made") } else { note };
-            Ok(Session { name: name.clone(), world: world.display().to_string(), stock, ours, unsent, note, addon: made_with(pack, name)? })
+            let mut s = Session::new(name.clone(), world.display().to_string(), stock, ours);
+            (s.unsent, s.note, s.addon) = (unsent, note, made_with(pack, name)?);
+            Ok(s)
         }).collect::<Res<Vec<_>>>()?;
         if !again.is_empty() { all.extend(play_in(pack, world, (k, time + 1), &again, server, content)?); }
         Ok(all)
