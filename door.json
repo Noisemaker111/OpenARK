@@ -81,8 +81,14 @@
   },
   "queue": {
     "check": [
-      "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts --rust-only --changed",
-      "blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test || { code=$?; timeout 80 blood check; exit $code; }; }"
+      {
+        "when": ["**/*.rs", "**/Cargo.{toml,lock}", "ark-render/{crates,.cargo}/**", "tools/{ark-studio,frame-replay}/**", "truth/openark-server/**", "games/evolved/**", "helpers/**", "installer/**", "cluster/**", "tools/parity/**", "tools/check.ts", "tools/gate/**", "tools/ship-inputs.ts", "/rust-toolchain.toml", "/.cargo/**"],
+        "run": "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts --rust-only --changed"
+      },
+      {
+        "when": ["blood-ark-core/**", "blood-ark-bpvm/**", "blood-ark-server/**", "openark-blood-studio/**", "blood/cli/**", "/workspace.blood", "/package.lock"],
+        "run": "blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test || { code=$?; timeout 80 blood check; exit $code; }; }"
+      }
     ],
     "direct": [
       "blood-ark-client/",

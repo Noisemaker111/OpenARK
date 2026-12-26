@@ -34,21 +34,7 @@ import {
   WORKSPACE_IDLE_HOURS,
   WORKTREE_PREFIX,
 } from "./vps/build.ts";
-import {
-  CLIENT_PATHS,
-  cmdShip,
-  formatTimings,
-  parsePreflightSnapshot,
-  parsePrepareJson,
-  parsePromotePlan,
-  parseReleaseStatusJson,
-  payloadGitSha,
-  planShip,
-  selectShipMode,
-  SHIP_DLL_BUILD_ARGS,
-  stagingNeeds,
-  VPS_PREFLIGHT_SCRIPT,
-} from "./vps/ship.ts";
+import { parsePromotePlan, stagingNeeds } from "./vps/promote-plan.ts";
 import { cmdDeploy } from "./vps/deploy.ts";
 import {
   BENCH_TESTMAP_MARKER,
@@ -112,11 +98,9 @@ export {
   buildBenchTestmapWatchRunArgs,
   buildWineTestRunnerSnippet,
   cargoEnv,
-  CLIENT_PATHS,
   DEFAULT_DWELL_SECS,
   DEFAULT_TEST_TARGETS,
   MAIN_WORKSPACE,
-  SHIP_DLL_BUILD_ARGS,
   WORKSPACE_IDLE_HOURS,
   WORKTREE_PREFIX,
   defaultTestTargets,
@@ -125,7 +109,6 @@ export {
   dllMembers,
   formatBenchTestmapSummary,
   formatTestSummary,
-  formatTimings,
   hasTscBin,
   holdTestmap,
   isProgressLine,
@@ -133,19 +116,13 @@ export {
   parseBenchTestmapArgs,
   parseBenchTestmapOutput,
   parsePerfStatCsv,
-  parsePreflightSnapshot,
-  parsePrepareJson,
   parseProcStat,
   parsePromotePlan,
-  parseReleaseStatusJson,
   parseSmapsRollup,
-  payloadGitSha,
   packWorkspaceFiles,
-  planShip,
   remoteArtifactPath,
   resolveBuildCargoArgs,
   resolvePdbscanPath,
-  selectShipMode,
   shQuote,
   sshExec,
   sshRun,
@@ -155,7 +132,6 @@ export {
   summarizeCargoTest,
   syncPrelude,
   targetSpec,
-  VPS_PREFLIGHT_SCRIPT,
   withCargoPath,
   buildFixtureRemoteScript,
   buildInstallRemoteScript,
@@ -289,8 +265,8 @@ if (import.meta.main) {
       cmdDeploy(rest);
       break;
     case "ship":
-      await cmdShip(rest);
-      break;
+      // One ship command, whichever way it is typed.
+      process.exit(await Bun.spawn([process.execPath, resolve(import.meta.dir, "../../tools/ship.ts"), ...rest], { stdout: "inherit", stderr: "inherit" }).exited);
     case "live":
       await cmdLive(rest);
       break;

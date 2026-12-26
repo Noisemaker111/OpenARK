@@ -74,7 +74,7 @@ export function parseCommitLog(out: string): CommitInfo[] {
 /**
  * Every commit in `spec` (a `base..head` range, or one commit) with its message and touched
  * paths, from ONE `git log` call. (It used to cost 3 git spawns per commit, ~2.6 s for 26
- * commits on Windows, which made every `vps.ts ship` and its test pay that.)
+ * commits on Windows, which made every ship and its test pay that.)
  */
 export function readCommits(spec: { range?: string; commit?: string }, repo = REPO): { ok: true; commits: CommitInfo[] } | { ok: false; error: string } {
   const sel = spec.range ? [spec.range] : ["-1", spec.commit ?? "HEAD"];
@@ -110,7 +110,7 @@ export function checkCommits(commits: CommitInfo[]): string[] {
   return commits.map((c) => checkCommit(c, covered)).filter((e): e is string => e !== null);
 }
 
-/** In-process check used by `vps.ts ship/stage`: prints like the CLI, returns pass/fail. */
+/** In-process check used by `vps.ts deploy`: prints like the CLI, returns pass/fail. */
 export function runUsersSeeCheck(spec: { range?: string; commit?: string }, repo = REPO): boolean {
   const read = readCommits(spec, repo);
   if (!read.ok) {

@@ -35,7 +35,7 @@ import { arkWin64Dir } from "../ark-render/tools/lib/env.ts";
 import { exportSymbols } from "../ark-render/tools/symbols.ts";
 import { computeNextReleaseTag, latestReleaseTag, type ReleaseBump } from "./openark-ops.ts";
 import { appVersion, requireNewerThanReleased } from "./app-version.ts";
-import { EXE_INPUTS, PAYLOAD_INPUTS } from "./ship-inputs.ts";
+import { EXE_INPUTS, payloadInputs as payloadSources } from "./ship-inputs.ts";
 import { checkWithLiveGuard, parseRollbackFlags, recordWithLiveGuard } from "../ark-render/tools/lib/live-guard.ts";
 
 export const REPO = "Noisemaker111/OpenARK";
@@ -101,7 +101,7 @@ export function stagedSiteMatchesLive(staged: unknown, live: unknown): boolean {
   return Boolean(s && l && s.tag === l.tag && s.sha256 === l.sha256);
 }
 
-// ---------- pure / shared contracts (tested in tools/train.test.ts) ----------
+// ---------- pure / shared contracts (tested in tools/ship.test.ts) ----------
 
 export interface GitHubReleaseInfo {
   id: number;
@@ -558,7 +558,7 @@ async function runCli(args: string[]): Promise<number> {
     const zip = join(workDir, zipName);
     const BUNDLE_FILES = ["ark_symbols.bin", "d3d11.dll", `payload-v${code}.dll`, `payload-v${code}.manifest.json`];
 
-    const payloadInputs = inputsHash(root, PAYLOAD_INPUTS);
+    const payloadInputs = inputsHash(root, payloadSources(root));
 
     if (dryRun && !local) {
       say(`dry run: would release ${nextTag} (${mode}). Nothing published.`);
