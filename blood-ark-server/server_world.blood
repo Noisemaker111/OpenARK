@@ -211,20 +211,29 @@ pub fn ArkServer.load_world_from_save_file(
     // Snap walking actors to current collision ground height if terrain is loaded,
     // and mark submerged non-player actors as swimming.
     for i in 0..srv.actors.len() {
-        if srv.actors.mode[i] == MODE_WALKING && !srv.collision.extra_tiles.is_empty() {
-            // A creature is saved at its capsule centre; on a surface not read here it stands where it stood.
-            let stood = if srv.actors.kind[i] == KIND_PLAYER { srv.actors.floor_z[i] } else { srv.actors.pz[i] - srv.mount_half_height(i) }
-            let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + 500.0f32, stood)
-            srv.actors.floor_z[i] = gz
-            if srv.actors.pz[i] < gz {
-                srv.actors.pz[i] = gz
-            }
-            if srv.actors.kind[i] != KIND_PLAYER {
-                if srv.collision.water_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) is .Some(wz) && srv.actors.pz[i] < wz - 10.0f32 {
-                    srv.actors.mode[i] = MODE_SWIMMING
-                } else if srv.actors.kind[i] == KIND_FLYER && srv.actors.pz[i] > gz + srv.mount_half_height(i) + 50.0f32 {
-                    srv.actors.mode[i] = MODE_FLYING
+        if srv.actors.mode[i] == MODE_WALKING {
+            let is_dino = srv.actors.kind[i] != KIND_PLAYER
+            let half = if is_dino && i < srv.gameplay.len() {
+                character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
+            } else { 0.0f32 }
+            // A creature is saved at its capsule centre; walking simulation keeps pz at feet.
+            let stood = if is_dino { srv.actors.pz[i] - half } else { srv.actors.floor_z[i] }
+            if !srv.collision.extra_tiles.is_empty() {
+                let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + 500.0f32, stood)
+                srv.actors.floor_z[i] = gz
+                if is_dino {
+                    if srv.collision.water_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]) is .Some(wz) && srv.actors.pz[i] < wz - 10.0f32 {
+                        srv.actors.mode[i] = MODE_SWIMMING
+                    } else if srv.actors.kind[i] == KIND_FLYER && srv.actors.pz[i] > gz + half + 50.0f32 {
+                        srv.actors.mode[i] = MODE_FLYING
+                    } else {
+                        srv.actors.pz[i] = if stood < gz { gz } else { stood }
+                    }
+                } else if srv.actors.pz[i] < gz {
+                    srv.actors.pz[i] = gz
                 }
+            } else if is_dino {
+                srv.actors.pz[i] = stood
             }
         }
     }
