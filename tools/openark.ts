@@ -356,7 +356,7 @@ export async function collectEnv(remote: boolean): Promise<EnvFacts> {
     if (!computeStatus.length) computeStatus = { error: `compute status exited ${r.code} with no output` };
   }
   let gpu: string | null = null;
-  if (which["nvidia-smi"] || Bun.which("nvidia-smi")) {
+  if (Bun.which("nvidia-smi")) {
     const r = await runCaptureTimeout(["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader"], 10_000).catch(() => null);
     gpu = r ? (r.out.split(/\r?\n/).find(Boolean)?.trim() ?? null) : null;
   }

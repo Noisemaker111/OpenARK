@@ -250,7 +250,11 @@ if (import.meta.main) {
   const rust = !process.argv.includes("--no-rust");
   const rustOnly = process.argv.includes("--rust-only");
   const all = rust ? cargoWorkspaces(cwd, os) : [];
-  const workspaces = process.argv.includes("--changed") ? onlyReached(cwd, all, changedSinceMain(cwd)) : all;
+  const changed = process.argv.includes("--changed") || os === "windows" ? changedSinceMain(cwd) : null;
+  if (process.argv.includes("--changed") && changed === null) {
+    console.warn("check: origin/main unavailable; running all Cargo workspaces instead of skipping");
+  }
+  const workspaces = process.argv.includes("--changed") && changed !== null ? onlyReached(cwd, all, changed) : all;
   const reachesRust = workspaces.some((ws) => !ws.skip);
   const run = new Date().toISOString().replace(/[:.]/g, "-");
   const { env, dir: sandbox } = sandboxEnv(run);
@@ -259,7 +263,8 @@ if (import.meta.main) {
   const ts = rustOnly ? [] : tsSuites(cwd, env, junitDir);
   const lints = staticSuites(cwd, rust).filter((s) => !rustOnly || (reachesRust && s.name.startsWith("lint clippy")));
   if (os === "windows") {
-    const linux = linuxCratesTouched(linuxCrates(cwd), changedSinceMain(cwd), cwd).map((c) => c.name);
+    const linuxList = linuxCrates(cwd);
+    const linux = (changed === null ? linuxList : linuxCratesTouched(linuxList, changed, cwd)).map((c) => c.name);
     if (linux.length) lints.push(linuxSuite(cwd, linux));
     else console.log("skip linux lane (no Linux-only crate, nor the code they share, changed since origin/main)");
   }
