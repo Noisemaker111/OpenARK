@@ -221,7 +221,8 @@ pub fn ArkServer.load_world_from_save_file(
             // A creature is saved at its capsule centre; walking simulation keeps pz at feet.
             let stood = if is_dino { srv.actors.pz[i] - half } else { srv.actors.floor_z[i] }
             if !srv.collision.extra_tiles.is_empty() {
-                let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + 500.0f32, stood)
+                let probe_z = if srv.actors.kind[i] == KIND_FLYER { srv.actors.pz[i] } else { srv.actors.pz[i] + 500.0f32 }
+                let gz = srv.collision.ground_z_at(srv.actors.px[i], srv.actors.py[i], probe_z, stood)
                 srv.actors.floor_z[i] = gz
                 if is_dino {
                     let (sub_thresh, land_mode) = if i < srv.gameplay.len() {
@@ -238,7 +239,7 @@ pub fn ArkServer.load_world_from_save_file(
                     if submerged {
                         if water_opt is .Some(wz) { srv.actors.water_z[i] = wz }
                         srv.actors.mode[i] = if srv.actors.kind[i] == KIND_FLYER { MODE_FLYING } else { MODE_SWIMMING }
-                    } else if srv.actors.kind[i] == KIND_FLYER && srv.actors.pz[i] > gz + half + 50.0f32 {
+                    } else if srv.actors.kind[i] == KIND_FLYER && srv.actors.pz[i] > gz + half + 15.0f32 {
                         srv.actors.mode[i] = MODE_FLYING
                     } else {
                         srv.actors.pz[i] = if stood < gz { gz } else { stood }
