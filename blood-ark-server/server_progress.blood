@@ -78,7 +78,6 @@ fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now:
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "Role", .Byte { v: 3u8 })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "MatchState", .Name { v: .Dynamic { text: "InProgress", number: 0i32 } })
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerActors", .Int32 { v: joined_now.to_i32() })
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerConnected", .Int32 { v: joined_now.to_i32() })
     let npc_total = 0i32
     let npc_active = 0i32
@@ -121,6 +120,7 @@ fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now:
     if srv.cluster_cfg.is_enabled() {
         let _ = srv.layout_gs.set_by_name(mut gs_vals, "ClusterId", .Str { v: srv.cluster_cfg.cluster_id.clone() })
     }
+    srv.tell_game_facts(mut gs_vals)
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "ServerSessionName", .Str { v: srv.a2s_state.server_name.clone() })
     let gs_spawn = ActorSpawnHeader.dynamic(srv.gs_actor_guid, srv.stock_guids.shooter_game_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
     // The first actor a connection opens makes the game state open ahead of it. The list of actors to

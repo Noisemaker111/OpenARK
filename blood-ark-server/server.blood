@@ -171,6 +171,7 @@ pub struct ArkServer {
     /// How long the last frame really took, told to clients as the server's frame rate.
     pub frame_secs: f32
     pub day_clock: DayClock
+    pub game_facts: GameStateFacts
     pub game_rules: Vec<GameRule>
     pub shutdown_requested: bool
     pub dynamic_config_path: str
@@ -450,6 +451,7 @@ pub fn ArkServer.new(
         utc_secs: 0u32,
         frame_secs: FIXED_DT_30HZ,
         day_clock: DayClock.native(),
+        game_facts: GameStateFacts.empty(),
         game_rules: stock_game_rules(),
         shutdown_requested: false,
         dynamic_config_path: "",
@@ -1141,6 +1143,7 @@ pub fn ArkServer.poll_udp_ms(
     now_ms: u64,
 ) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     srv.utc_secs = (std.sys.Clock.wall().ns / 1_000_000_000i64).to_u32()
+    srv.pick_season()
     srv.drop_silent_peers(now_ms)
     srv.finish_kicks(now_ms)
     srv.last_now_ms = now_ms

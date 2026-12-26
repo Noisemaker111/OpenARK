@@ -36,6 +36,8 @@ pub struct EngramBook {
     pub points_by_package: Map<str, i32>
     /// Lowercase `FromClass` package paths from loaded mods' `Remap_Items` (skipped by `GiveEngramsToPlayerState`).
     pub remapped_from: Map<str, bool>
+    /// Where `MULTIPLAYER_HIDDEN_ENGRAM` stands in the game's list, -1 when it is not there.
+    pub hidden_index: i32
 }
 
 /// @derived ShooterGameServer.pdb UPrimalGameData::GetPlayerLevelEngramPoints (0x00734060)
@@ -46,6 +48,7 @@ pub fn EngramBook.empty() -> EngramBook {
         level_xp: Vec.new<f32>(),
         points_by_package: Map.new<str, i32>(),
         remapped_from: Map.new<str, bool>(),
+        hidden_index: -1i32,
     }
 }
 
@@ -393,6 +396,7 @@ pub fn load_engram_book(roots: ArkMapRoots) -> EngramBook needs { std.sys.Fs } {
         }
     }
     for i in 0..classes.len() {
+        if book.hidden_index < 0i32 && import_object_name(pk.files[classes[i].file].pkg, classes[i].index) == MULTIPLAYER_HIDDEN_ENGRAM { book.hidden_index = i.to_u32().to_i32() }
         let values = class_defaults(mut pk, roots, ClassRef { file: classes[i].file, index: classes[i].index })
         let pkg = ascii_lower_str(entry_item_package(pk, values))
         if !pkg.is_empty() && !book.points_by_package.contains(pkg.clone()) {
