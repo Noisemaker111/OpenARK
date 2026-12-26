@@ -201,6 +201,29 @@ fn fidgets(events: &[WireEvent]) -> Vec<WireEvent> {
     all
 }
 
+/// Bites a creature as soon as it is shown, in every recording.
+fn bites(events: &[WireEvent], class: &str) -> Vec<WireEvent> {
+    let mut all = Vec::new();
+    for e in events {
+        all.push(e.clone());
+        if !from_server(e) || e.kind == "rpc" || !e.actor.as_deref().or(e.class.as_deref()).is_some_and(|c| c.contains(class)) || !e.props.iter().any(|(n, _)| n == "DinoID1") { continue }
+        let Some((_, WireValue::Float(had))) = e.props.iter().find(|(n, _)| n == HEALTH) else { continue };
+        let mut hurt = e.clone();
+        hurt.kind = "props".into();
+        hurt.props = vec![(HEALTH.into(), WireValue::Float(had - 20.0))];
+        all.push(hurt);
+    }
+    all
+}
+
+fn bites_one(events: &[WireEvent]) -> Vec<WireEvent> {
+    bites(events, "Chalico_Character_BP")
+}
+
+fn bites_all(events: &[WireEvent]) -> Vec<WireEvent> {
+    bites(events, "Character_BP")
+}
+
 /// Shares what a creature has earned before the first wait is over, and so less of it.
 fn shares_early(events: &[WireEvent]) -> Vec<WireEvent> {
     let mut had = std::collections::HashSet::new();
@@ -224,7 +247,7 @@ enum Must {
 }
 use Must::{LoseSome, WinAll, WinNone};
 
-const FAKES: [(&str, Fake, &[Must]); 17] = [
+const FAKES: [(&str, Fake, &[Must]); 19] = [
     ("is stock itself but answers sooner", sooner, &[WinAll("")]),
     ("says nothing", silent, &[WinNone("")]),
     (
@@ -238,6 +261,8 @@ const FAKES: [(&str, Fake, &[Must]); 17] = [
     ("drops 30 more supply crates", crates, &[WinNone("shows no other thing")]),
     ("gives nothing for a blow", gives_nothing, &[WinNone("answers ServerStopAltFire (crafting)")]),
     ("has creatures that never stand still", fidgets, &[LoseSome("state Moschops_Character_BP_C")]),
+    ("always bites the same creature", bites_one, &[LoseSome("state Chalico_Character_BP_C")]),
+    ("bites every creature", bites_all, &[LoseSome("state Chalico_Character_BP_C"), LoseSome("state Carno_Character_BP_C"), LoseSome("state Argent_Character_BP_C")]),
     ("shares a creature's experience early", shares_early, &[WinNone("state Rex_Character_BP_C/DinoCharacterStatus_BP_Rex_C1")]),
     ("adds 500 unreadable packets", noise, &[WinNone("sends nothing unreadable")]),
     ("says 9999 for every decimal", decimals, &[LoseSome("answers ")]),
