@@ -39,7 +39,7 @@ pub fn ScriptValues.empty() -> ScriptValues {
 
 /// How a Blueprint property goes over the wire; nothing for a kind this server cannot write yet.
 /// @derived ShooterGameServer.pdb UProperty::NetSerializeItem per property class
-priv fn wire_type(kind: str, inner: str) -> Option<RepPropType> {
+fn wire_type(kind: str, inner: str) -> Option<RepPropType> {
     match kind {
         "BoolProperty" => .Some(.Bool)
         "IntProperty" => .Some(.Int32)
@@ -49,6 +49,7 @@ priv fn wire_type(kind: str, inner: str) -> Option<RepPropType> {
         "ArrayProperty" => match inner {
             "IntProperty" => .Some(.DynamicArray { elem: .Int32 })
             "FloatProperty" => .Some(.DynamicArray { elem: .Float })
+            "StrProperty" => .Some(.DynamicArray { elem: .Str })
             _ => .None
         }
         _ => .None
@@ -57,7 +58,7 @@ priv fn wire_type(kind: str, inner: str) -> Option<RepPropType> {
 
 /// A Blueprint struct that writes itself takes one handle; any other takes one a field.
 /// @derived ShooterGameServer.pdb FRepLayout::InitFromProperty_r STRUCT_NetSerializeNative
-priv fn takes_one_handle(kind: str, inner: str) -> bool {
+fn takes_one_handle(kind: str, inner: str) -> bool {
     kind != "StructProperty" || inner == "Vector" || inner == "Rotator" || inner.starts_with("Vector_NetQuantize")
 }
 
@@ -128,7 +129,7 @@ priv fn object_name_at(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
 }
 
 /// @derived UE4.5 UBlueprintGeneratedClass class default object values
-priv fn class_default(chain: Vec<ChainLink>, name: str, ty: RepPropType) -> RepPropValue {
+fn class_default(chain: Vec<ChainLink>, name: str, ty: RepPropType) -> RepPropValue {
     let .Some((_, v)) = chain_value(chain, name, 0i32) else {
         return if ty == .Bool { .Bool { v: chain_bool(chain, name, false) } } else { ty.default_value() }
     }
