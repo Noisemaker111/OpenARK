@@ -51,7 +51,7 @@ static LRESULT CALLBACK ark_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
                 }
                 return 0;
             }
-            if (wp == VK_ESCAPE || wp == 'K' || wp == 'X') { uint8_t ch = (wp == VK_ESCAPE) ? 27u : (uint8_t)wp; if (g_win.text_len < 128) g_win.text_buf[g_win.text_len++] = ch; return 0; }
+            if (wp == VK_ESCAPE || wp == 'K' || wp == 'X' || wp == 'H' || wp == 'Z' || wp == VK_F3) { uint8_t ch = (wp == VK_ESCAPE) ? 27u : (wp == VK_F3 ? 3u : (uint8_t)wp); if (g_win.text_len < 128) g_win.text_buf[g_win.text_len++] = ch; return 0; }
             { int32_t b = vk_to_bit(wp); g_win.key_mask |= b; g_win.key_latched |= b; } return 0;
         case WM_CHAR:
             if (g_win.chat_mode && wp >= 32u && wp < 127u && g_win.text_len < 128) {

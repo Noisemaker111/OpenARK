@@ -648,7 +648,8 @@ pub fn sync_live_world_into_save_indexed(
         ws_set_f32(mut save, mut idx, obj_idx, "MaxStatusValues", 7i32, gp.max_weight[i])
         ws_set_f32(mut save, mut idx, obj_idx, "MeleeDamageMultiplier", 0i32, gp.melee_damage_mult[i])
         if actors.kind[i] == KIND_PLAYER {
-            ws_set_bool(mut save, mut idx, obj_idx, "bGaveInitialItems", 0i32, gp.gave_items[i] != 0u8)
+            ws_set_bool(mut save, mut idx, obj_idx, "bGaveInitialItems", 0i32, (gp.gave_items[i] & GAVE_INITIAL) != 0u8)
+            if (gp.gave_items[i] & GAVE_SEASON_PASS) != 0u8 { ws_set_bool(mut save, mut idx, obj_idx, "bReceivedGenesisSeasonPassItems", 0i32, true) }
             ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 9i32, gp.speed_mult[i] - 1.0f32)
             ws_set_f32(mut save, mut idx, obj_idx, "CurrentStatusValues", 11i32, gp.crafting_skill_mult[i] - 1.0f32)
         }
@@ -1066,7 +1067,8 @@ pub fn hydrate_full_world_from_save(
         gprow.oxygen = ws_status_f32(save, obj, status_obj, "CurrentStatusValues", 3i32) ?? gprow.oxygen
         gprow.max_food = ws_status_f32(save, obj, status_obj, "MaxStatusValues", 4i32) ?? gprow.max_food
         gprow.max_water = ws_status_f32(save, obj, status_obj, "MaxStatusValues", 5i32) ?? gprow.max_water
-        if is_player_obj && (ws_read_bool(save, obj, "bGaveInitialItems", 0i32) ?? false) { gprow.gave_items = 1u8 }
+        if is_player_obj && (ws_read_bool(save, obj, "bGaveInitialItems", 0i32) ?? false) { gprow.gave_items = GAVE_INITIAL }
+        if is_player_obj && (ws_read_bool(save, obj, "bReceivedGenesisSeasonPassItems", 0i32) ?? false) { gprow.gave_items |= GAVE_SEASON_PASS }
         gprow.fortitude = ws_read_f32(save, obj, "MaxStatusValues", 10i32)
             ?? (ws_read_f32(save, status_obj, "CurrentStatusValues", 10i32) ?? (ws_read_f32(save, status_obj, "MaxStatusValues", 10i32) ?? gprow.fortitude))
         gprow.max_weight = ws_status_f32(save, obj, status_obj, "MaxStatusValues", 7i32) ?? gprow.max_weight

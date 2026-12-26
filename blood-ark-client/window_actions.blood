@@ -183,6 +183,7 @@ fn handle_e_interact(
     mut surv: SurvivorController,
     mut flyer_ctrl: MountedFlyerController,
     mut live_sess_opt: Option<LiveUdpSession>,
+    mut umg_hud: UmgHudUi,
     mut inv_ui_on: bool,
     mut inv_active_tab: u32,
     mut active_remote_struct_guid: u32,
@@ -218,7 +219,9 @@ fn handle_e_interact(
                 let p_ue_y = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
                 // 1. Nearest replicated door within 4.5 m
                 let best_door = 0u32; let best_door_d2 = 202_500.0f32
-                // 2. Nearest replicated container (Campfire / Storage Box / Torch) within 4.5 m
+                // 2. Nearest replicated bed within 4.5 m (for fast-travel map)
+                let best_bed = 0i32; let best_bed_d2 = 202_500.0f32
+                // 3. Nearest replicated container (Campfire / Storage Box / Torch / Supply Crate) within 4.5 m
                 let best_cont_ag = 0u32; let best_cont_ig = 0u32; let best_cont_d2 = 202_500.0f32
                 let sks = sess.structures.keys_view()
                 for si in 0..sks.len() {
@@ -228,6 +231,8 @@ fn handle_e_interact(
                     let d2 = ddx * ddx + ddy * ddy
                     if st.kind >= STRUCT_KIND_THATCH_DOOR && st.kind <= STRUCT_KIND_STONE_DOOR {
                         if d2 < best_door_d2 { best_door_d2 = d2; best_door = st.actor_guid }
+                    } else if st.bed_id > 0i32 && d2 < best_bed_d2 {
+                        best_bed_d2 = d2; best_bed = st.bed_id
                     } else if st.inv_comp_guid != 0u32 && d2 < best_cont_d2 {
                         best_cont_d2 = d2; best_cont_ag = st.actor_guid; best_cont_ig = st.inv_comp_guid
                     }
@@ -235,6 +240,12 @@ fn handle_e_interact(
                 if best_door != 0u32 {
                     let sent = sess.send_toggle_container_rpc(best_door)
                     write_line("door_toggle: struct_guid=$best_door rpc_sent=$sent")
+                    handled = true
+                } else if best_bed > 0i32 {
+                    umg_hud.hud_state.map_state.open = true
+                    umg_hud.hud_state.map_state.fast_travel = true
+                    inv_ui_dirty = true
+                    write_line("bed_fast_travel: open_map near_bed=$best_bed (press 1-9 to teleport)")
                     handled = true
                 } else if best_cont_ag != 0u32 && best_cont_ig != 0u32 {
                     if (pst.key_mask & WIN_KEY_SHIFT) != 0u32 {
@@ -247,6 +258,16 @@ fn handle_e_interact(
                         let _ = ArkWin32Host.set_cursor_mode(1i32)
                         write_line("ui_toggle: open_remote_inventory_e struct_guid=$best_cont_ag inv_guid=$best_cont_ig rpc_sent=$sent")
                         inv_ui_dirty = true
+                    }
+                    handled = true
+                } else if find_nearest_remote_human(sess.actors, p_ue_x, p_ue_y, 450.0f32) is .Some(hg) {
+                    if sess.rpc_events.pending_tribe_inviter_guid == hg {
+                        let sent = sess.send_tribe_accept_rpc(hg)
+                        sess.rpc_events.pending_tribe_inviter_guid = 0u32
+                        write_line("tribe_accept: inviter_guid=$hg rpc_sent=$sent")
+                    } else {
+                        let sent = sess.send_tribe_invite_rpc(hg)
+                        write_line("tribe_invite: target_guid=$hg rpc_sent=$sent")
                     }
                     handled = true
                 } else if find_nearest_live_dino_guid(sess.actors, p_ue_x, p_ue_y, 500.0f32) is .Some(dg) {

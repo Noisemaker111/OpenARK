@@ -227,6 +227,7 @@ pub fn ArkServer.swing_at_structure(mut srv: ArkServer, pi: u64, actor_idx: u64,
 /// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalStructureItemContainer::PlayDying (0x009c1810)
 pub fn ArkServer.damage_structure(mut srv: ArkServer, idx: u64, damage: f32) {
     if idx >= srv.structures.structures.len() || srv.structures.structures[idx].destroyed { return }
+    srv.end_take_back(idx)
     let left = srv.structures.structures[idx].health - damage
     srv.structures.structures[idx].health = std.f32.max(left, 0.0f32)
     srv.structures.rep_revision += 1u64

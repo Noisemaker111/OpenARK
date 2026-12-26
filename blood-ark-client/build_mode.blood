@@ -238,7 +238,8 @@ priv fn structures_signature(structs: Map<u32, ReplicatedStructureState>) -> u64
     for i in 0..keys.len() {
         let .Some(st) = structs.lookup(keys[i]) else { continue }
         if st.destroyed || st.kind == 0u16 { continue }
-        sig = sig.wrapping_add((st.actor_guid.to_u64() + 1u64).wrapping_mul(if st.is_door_open { 31u64 } else { 17u64 }))
+        let flags_mul = (if st.is_door_open { 31u64 } else { 17u64 }) + (if st.is_activated { 53u64 } else { 0u64 })
+        sig = sig.wrapping_add((st.actor_guid.to_u64() + 1u64).wrapping_mul(flags_mul))
     }
     sig
 }
@@ -266,6 +267,9 @@ pub fn BuildMode.sync_placed(
         if !popped { break }
     }
     env_fx.fire_light_count = bm.fire_base
+    if bm.fire_base == 0u32 {
+        env_fx.fire0 = FireLight.none(); env_fx.fire1 = FireLight.none(); env_fx.fire2 = FireLight.none()
+    }
     let rep = upload_placed_structures_to_gpu(bm.slot_base, bm.slot_base + BUILD_STRUCT_SLOTS, bm.lib, pieces.view_of(), mut colliders, mut env_fx)
     write_line("player_structures: placed_instances=${rep.total_instances} unique_meshes=${rep.unique_meshes} replicated=${pieces.len()}")
 }
@@ -398,4 +402,23 @@ test "snap_build_pose snaps doors into doorframes and BuildMode rotates by wheel
     assert std.f32.abs(bm.yaw_offset_deg - 15.0f32) < 0.01f32
     bm.rotate_by_wheel(-120i32)
     assert std.f32.abs(bm.yaw_offset_deg) < 0.01f32
+}
+
+test "structures_signature changes when a campfire or torch is ignited" {
+    let structs: Map<u32, ReplicatedStructureState> = Map.new()
+    structs.insert(7u32, ReplicatedStructureState {
+        actor_guid: 7u32, inv_comp_guid: 0u32, structure_id: 7u32, kind: STRUCT_KIND_CAMPFIRE,
+        class_name: "Campfire_C", px: 500.0f32, py: 600.0f32, pz: 100.0f32, yaw_deg: 0.0f32,
+        health: 100.0f32, max_health: 100.0f32, tribe_id: 0i32, bed_id: 0i32,
+        is_door_open: false, is_activated: false, destroyed: false, owner_name: "", tribe_name: "",
+    })
+    let sig_unlit = structures_signature(structs)
+    structs.insert(7u32, ReplicatedStructureState {
+        actor_guid: 7u32, inv_comp_guid: 0u32, structure_id: 7u32, kind: STRUCT_KIND_CAMPFIRE,
+        class_name: "Campfire_C", px: 500.0f32, py: 600.0f32, pz: 100.0f32, yaw_deg: 0.0f32,
+        health: 100.0f32, max_health: 100.0f32, tribe_id: 0i32, bed_id: 0i32,
+        is_door_open: false, is_activated: true, destroyed: false, owner_name: "", tribe_name: "",
+    })
+    let sig_lit = structures_signature(structs)
+    assert sig_unlit != sig_lit
 }

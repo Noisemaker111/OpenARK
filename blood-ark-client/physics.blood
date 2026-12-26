@@ -47,6 +47,8 @@ pub struct SurvivorController {
     pub max_walkable_ny: f32
     pub grounded: bool
     pub swimming: bool
+    pub stance: u8 = 0u8
+    pub prev_c_down: bool = false
     pub stats: SurvivorStats
 }
 
@@ -259,8 +261,25 @@ pub fn SurvivorController.step(
         wish_z *= inv
     }
 
-    let want_sprint = moving && (input.key_mask & WIN_KEY_SHIFT) != 0u32 && s.stats.stamina > 0.04f32
-    let target_speed = if want_sprint { s.sprint_speed } else { s.walk_speed }
+    // Stance toggle on land: `C` toggles crouch (1), `Space` stands up from crouch/prone (0)
+    let c_down = (input.key_mask & WIN_KEY_C) != 0u32
+    if !s.swimming {
+        if c_down && !s.prev_c_down {
+            s.stance = if s.stance == 1u8 { 0u8 } else { 1u8 }
+        }
+        if (input.key_mask & WIN_KEY_UP) != 0u32 && s.stance != 0u8 {
+            s.stance = 0u8
+        }
+    } else {
+        s.stance = 0u8
+    }
+    s.prev_c_down = c_down
+    let target_eye_h = if s.stance == 2u8 { 0.52f32 } else if s.stance == 1u8 { 1.05f32 } else { 1.72f32 }
+    s.eye_height += (target_eye_h - s.eye_height) * std.f32.min(1.0f32, 10.0f32 * dt)
+
+    let want_sprint = moving && s.stance == 0u8 && (input.key_mask & WIN_KEY_SHIFT) != 0u32 && s.stats.stamina > 0.04f32
+    let stance_mul = if s.stance == 2u8 { 0.28f32 } else if s.stance == 1u8 { 0.55f32 } else { 1.0f32 }
+    let target_speed = (if want_sprint { s.sprint_speed } else { s.walk_speed }) * stance_mul
 
     if want_sprint {
         s.stats.stamina -= 0.12f32 * dt

@@ -236,7 +236,7 @@ fn hydrate_inventory_from_save_object(
             equipped: eq,
             is_blueprint: ws_read_bool(save, item_obj, "bIsBlueprint", 0i32) ?? false,
             is_engram: recipe,
-            allow_removal: kind_u16 != ITEM_SPECIMEN_IMPLANT && !recipe,
+            allow_removal: kind_u16 != ITEM_SPECIMEN_IMPLANT && !recipe && !items.stays.contains(kind_u16),
             created: ws_read_f64(save, item_obj, "CreationTime", 0i32) ?? 0.0,
             next_spoil: ws_read_f64(save, item_obj, "NextSpoilingTime", 0i32) ?? 0.0,
             // The length of the current spoil period, not a time of day.

@@ -744,10 +744,14 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         fs.main_draw_calls += 1u32 + ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[54u64], r.targets.basepass_ao_bg, vbg1, vbo)
         exec_pb |= (1u32 << 13u32)
     }
-    // Pass 2 DeferredLight + Pass 2.5 AtmoFog
+    // Pass 2 DeferredLight + Pass 2.1 Separable Subsurface Scattering (right after lighting, before AtmoFog/SSR) + Pass 2.5 AtmoFog
     let dl_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[64u64], r.targets.def_light_bg, r.pvs_h[29u64], vbo)
     fs.main_draw_calls += dl_d
     if dl_d > 0u32 { exec_pb |= (1u32 << 10u32) }
+    gpu_sss_update_cbs(r.sss, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
+    let (sss_d, sss_ran) = gpu_sss_encode(enc, mut r.scratch_rp, r.sss, r.targets, vbg1, vbo)
+    fs.main_draw_calls += sss_d
+    if sss_ran { exec_fb |= (1u32 << 8u32) }
     if r.atmo_luts_ready {
         let af_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[68u64], r.targets.atmo_fog_bg, r.pvs_h[30u64], vbo)
         fs.main_draw_calls += af_d
@@ -806,6 +810,10 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     let (eye_d, eye_ran) = ge_encode_eye_and_lut(enc, mut r)
     fs.main_draw_calls += eye_d
     if eye_ran { exec_pb |= (1u32 << 20u32) }
+    gpu_ls_update_cbs(mut r.light_shafts, r.scratch_uf.view_of(), r.targets.width, r.targets.height)
+    let (ls_d, ls_ran) = gpu_ls_encode(enc, mut r.scratch_rp, r.light_shafts, r.targets, vbg1, vbo)
+    fs.main_draw_calls += ls_d
+    if ls_ran { exec_fb |= (1u32 << 10u32) }
     if has_vm {
         let prev_dc = fs.main_draw_calls
         ge_encode_fx(enc, mut r, true, mut fs)

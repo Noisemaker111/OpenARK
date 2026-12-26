@@ -591,14 +591,20 @@ priv fn handle_island_ui_input(
             match std.mem.replace(mut live_sess_opt, .None) {
                 .Some(sess) => {
                     let rguid = sess.rpc_events.remote_inventory_guid
-                    if rguid != 0u32 {
-                        let cur_ui = build_inventory_ui_state(
-                            sess.player_name, active_map_name, sess.stage == 4u8,
-                            sess.player_status, sess.rpc_events, umg_inv.recipes.view_of(),
-                            inv_active_tab, sel_recipe, sel_inv_slot, hovered_scope, time_of_day,
-                        )
-                        if slot_idx < cur_ui.items.len() {
-                            let it = cur_ui.items[slot_idx]
+                    let cur_ui = build_inventory_ui_state(
+                        sess.player_name, active_map_name, sess.stage == 4u8,
+                        sess.player_status, sess.rpc_events, umg_inv.recipes.view_of(),
+                        inv_active_tab, sel_recipe, sel_inv_slot, hovered_scope, time_of_day,
+                    )
+                    if slot_idx < cur_ui.items.len() {
+                        let it = cur_ui.items[slot_idx]
+                        if (pst.key_mask & WIN_KEY_SHIFT) != 0u32 {
+                            let sent = sess.send_split_item_stack_rpc(it.item_id1, it.item_id2, 0i32)
+                            write_line("ui_action: split_half_shift_t slot=$slot_idx name='${it.name}' qty=${it.quantity} rpc_sent=$sent")
+                        } else if (pst.key_mask & WIN_KEY_DOWN) != 0u32 {
+                            let sent = sess.send_split_item_stack_rpc(it.item_id1, it.item_id2, 1i32)
+                            write_line("ui_action: split_one_ctrl_t slot=$slot_idx name='${it.name}' qty=${it.quantity} rpc_sent=$sent")
+                        } else if rguid != 0u32 {
                             let sent = sess.send_transfer_to_remote_rpc(rguid, it.item_id1, it.item_id2, false, it.quantity.to_i32())
                             write_line("ui_action: quick_transfer_t slot=$slot_idx name='${it.name}' qty=${it.quantity} rpc_sent=$sent")
                         }

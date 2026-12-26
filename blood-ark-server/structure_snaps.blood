@@ -361,6 +361,64 @@ priv fn StructureWorld.slot_taken(sw: StructureWorld, req: PlaceStructureRequest
 priv fn StructureWorld.attachments(sw: StructureWorld, facts: SnapFacts, req: PlaceStructureRequest) -> Vec<Attachment> {
     let out = Vec.new<Attachment>()
     let want = req.build_location
+    let met = sw.meetings(facts, req)
+    for m in 0..met.len() {
+        let origin = met[m].origin
+        let distance = std.f32.sqrt(origin.sub(want).len_sq())
+        if distance > facts.max_range || sw.slot_taken(req, Vec3.new(origin.x, origin.y, origin.z + facts.lift)) || sw.kept_away(facts, origin) { continue }
+        let found = Attachment { distance, turn: heading_gap(met[m].yaw + met[m].extra_yaw, req.build_yaw), origin, yaw: met[m].yaw, parent_id: sw.structures[met[m].parent].structure_id }
+        let at = 0u64
+        while at < out.len() && !comes_first(found, out[at]) { at += 1u64 }
+        out.push(found)
+        let back = out.len() - 1u64
+        while back > at {
+            out[back] = out[back - 1u64]
+            back -= 1u64
+        }
+        out[at] = found
+    }
+    out
+}
+
+/// Every piece the one at `si` is joined to by a snap point, and how far they are turned from each
+/// other: one brings it where it stands, squarely.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToParentStructures (0x00923340) distance 35, yaw within 3 of 0 or 180, or 1 of 90
+fn StructureWorld.neighbours(sw: StructureWorld, si: u64) -> Vec<(u64, f32)> {
+    let out = Vec.new<(u64, f32)>()
+    let s = sw.structures[si]
+    let parent: Option<u64> = if s.parent_structure_id == 0u32 { .None } else { sw.find_by_id(s.parent_structure_id) }
+    if parent is .Some(p) { out.push((p, 0.0f32)) }
+    if !sw.has_snaps(s.kind) { return out }
+    let .Some(facts) = sw.snaps[s.kind.to_u64()] else { return out }
+    let here = Vec3.new(s.x, s.y, s.z - facts.lift)
+    let met = sw.meetings(facts, PlaceStructureRequest {
+        kind: s.kind, build_location: here, build_yaw: s.yaw, parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: true,
+        owner_tribe_id: s.owner_tribe_id, owner_steam_id: s.owner_steam_id,
+    })
+    for m in 0..met.len() {
+        if met[m].parent == si || met[m].origin.sub(here).len_sq() > LINK_CM * LINK_CM { continue }
+        let gap = heading_gap(met[m].yaw, s.yaw)
+        if gap > 3.0f32 && std.f32.abs(90.0f32 - gap) > 1.0f32 && gap < 177.0f32 { continue }
+        let known = for n in 0..out.len() { if out[n].0 == met[m].parent { break true } } else { false }
+        if !known { out.push((met[m].parent, gap)) }
+    }
+    out
+}
+
+/// Where a snap point of a standing piece would put the new one.
+@derive(Copy)
+priv struct Meeting {
+    origin: Vec3
+    yaw: f32
+    extra_yaw: f32
+    parent: u64
+}
+
+/// Every way the piece could join its owner's pieces around it, taken places included.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0), GetSnapToParentStructures (0x00923340) IsValidSnapPointTo, IsValidSnapPointFrom
+priv fn StructureWorld.meetings(sw: StructureWorld, facts: SnapFacts, req: PlaceStructureRequest) -> Vec<Meeting> {
+    let out = Vec.new<Meeting>()
+    let want = req.build_location
     for i in 0..sw.structures.len() {
         let s = sw.structures[i]
         if s.destroyed || s.kind.to_u64() >= sw.snaps.len() || !is_structure_friendly(s, req.owner_tribe_id, req.owner_steam_id) { continue }
@@ -380,18 +438,7 @@ priv fn StructureWorld.attachments(sw: StructureWorld, facts: SnapFacts, req: Pl
                 let (mx, my) = rotate_xy_yaw(mine.at.x * facts.scale, mine.at.y * facts.scale, yaw)
                 let origin = Vec3.new(base.x + tx - mx, base.y + ty - my, base.z + theirs.at.z * parent.scale - mine.at.z * facts.scale)
                 if origin.sub(base).len_sq() < SAME_SPOT_CM * SAME_SPOT_CM { continue }
-                let distance = std.f32.sqrt(origin.sub(want).len_sq())
-                if distance > facts.max_range || sw.slot_taken(req, Vec3.new(origin.x, origin.y, origin.z + facts.lift)) || sw.kept_away(facts, origin) { continue }
-                let found = Attachment { distance, turn: heading_gap(yaw + theirs.extra_yaw, req.build_yaw), origin, yaw, parent_id: s.structure_id }
-                let at = 0u64
-                while at < out.len() && !comes_first(found, out[at]) { at += 1u64 }
-                out.push(found)
-                let back = out.len() - 1u64
-                while back > at {
-                    out[back] = out[back - 1u64]
-                    back -= 1u64
-                }
-                out[at] = found
+                out.push(Meeting { origin, yaw, extra_yaw: theirs.extra_yaw, parent: i })
             }
         }
     }
