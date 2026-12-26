@@ -68,7 +68,11 @@ fn load_flight_facts(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) 
     let native = FlightFacts.unread()
     let tree = package_of_class_path(chain_object(controller, "NoEnemyTree"))
     if tree.is_empty() { return native }
-    let .Some(fly_every) = read_cooked_subobject_f32(roots, tree, "FlyingDinoSeek_SRV_C_0", "Interval") else { return native }
+    let fly_every_opt: Option<f32> = match read_cooked_subobject_f32(roots, tree.clone(), "FlyingDinoSeek_SRV_C_0", "Interval") {
+        .Some(v) => .Some(v)
+        .None => read_cooked_subobject_f32(roots, tree.clone(), "DinoShouldFly_SRV_C_0", "Interval")
+    }
+    let .Some(fly_every) = fly_every_opt else { return native }
     FlightFacts {
         leg_min: chain_f32(controller, "FlyingWanderFixedDistanceAmount", 0i32, native.leg_min),
         leg_extra: chain_f32(controller, "FlyingWanderRandomDistanceAmount", 0i32, native.leg_extra),
