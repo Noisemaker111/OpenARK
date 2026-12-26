@@ -1872,6 +1872,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         let respawn_region_idx = 0i32
         let prev_inv_count = 0u64
         let prev_move_adjusts = 0u64
+        let live_chat = LiveChatState.new()
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
 
@@ -1892,63 +1893,13 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 mut active_hb_slot, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
-            // Live E-key interaction: toggle nearest replicated door, or mount/dismount Argentavis
-            let e_down = (pst.key_mask & WIN_KEY_E) != 0u32
-            if e_down && !prev_e_down && !inv_ui_on {
-                let toggled_door = false
-                if !flyer_ctrl.mounted {
-                    match std.mem.replace(mut live_sess_opt, .None) {
-                        .Some(sess) => {
-                            let p_ue_x = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_x + (surv.x - eye.x) * 100.0f32 } else { surv.x * 100.0f32 }
-                            let p_ue_y = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
-                            let best_door = 0u32; let best_d2 = 202_500.0f32
-                            let sks = sess.structures.keys_view()
-                            for si in 0..sks.len() {
-                                let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
-                                if st.destroyed { continue }
-                                if st.kind != STRUCT_KIND_THATCH_DOOR && st.kind != STRUCT_KIND_WOOD_DOOR && st.kind != STRUCT_KIND_STONE_DOOR { continue }
-                                let ddx = st.px - p_ue_x; let ddy = st.py - p_ue_y
-                                let d2 = ddx * ddx + ddy * ddy
-                                if d2 < best_d2 { best_d2 = d2; best_door = st.actor_guid }
-                            }
-                            if best_door != 0u32 {
-                                let sent = sess.send_toggle_container_rpc(best_door)
-                                write_line("door_toggle: struct_guid=$best_door rpc_sent=$sent")
-                                toggled_door = true
-                            }
-                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
-                        }
-                        .None => {}
-                    }
-                }
-                if !toggled_door && mounted_argent_opt.is_some() {
-                    if flyer_ctrl.mounted {
-                        surv = flyer_ctrl.dismount_to_survivor(terrain, all_colliders.view_of(), surv.stats)
-                        match std.mem.replace(mut live_sess_opt, .None) {
-                            .Some(sess) => {
-                                if sess.first_replicated_dino_guid() is .Some(dg) {
-                                    let _ = sess.send_dismount_dino_rpc(dg)
-                                    let _ = sess.send_clear_rider_rpc(dg, 1i32)
-                                }
-                                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
-                            }
-                            .None => {}
-                        }
-                    } else {
-                        flyer_ctrl.mounted = true
-                        match std.mem.replace(mut live_sess_opt, .None) {
-                            .Some(sess) => {
-                                if sess.first_replicated_dino_guid() is .Some(dg) {
-                                    let _ = sess.send_mount_dino_rpc(dg)
-                                }
-                                close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
-                            }
-                            .None => {}
-                        }
-                    }
-                }
-            }
-            prev_e_down = e_down
+            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt)
+            handle_e_interact(
+                pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(),
+                mut surv, mut flyer_ctrl, mut live_sess_opt,
+                mut inv_ui_on, mut inv_active_tab, mut active_remote_struct_guid,
+                mut inv_ui_dirty, mut prev_e_down,
+            )
 
             handle_island_ui_input(
                 pst, surv, eye, active_map_name, dirs, cfg.max_tex, cfg.time_of_day,
