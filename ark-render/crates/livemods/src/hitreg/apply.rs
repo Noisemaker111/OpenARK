@@ -1,5 +1,5 @@
 //! Synthetic `FHitResult` layout, `OnImpact` ProcessEvent injection, keep-alive/fallback damage replay, and hitreg receipt logging.
-use super::judge::{ApplyOutcome, ArrowDamageSnap, Claim, Verdict, clamp_keep_alive, dist};
+use super::judge::{ApplyOutcome, ArrowDamageSnap, Claim, KeptArrow, Verdict, after_kept_impact, clamp_keep_alive, dist};
 use crate::players;
 use ark_contracts::kv::{atomic_write_logged, json_clean};
 use ark_contracts::paths::{HITREG_JSON, HITREG_JSONL};
@@ -138,19 +138,52 @@ pub fn build_layout(class: usize, func: usize) -> Result<Layout, &'static str> {
     })
 }
 
+fn arrow_f32(arrow: usize, off: usize) -> *mut f32 {
+    (arrow + off) as *mut f32
+}
+
 /// Clamps `TornOffLifeSpan` and `PostExplosionKeepAliveLifeSpan` before `OnImpact` runs on a
 /// non-character surface so break-on-impact defers destruction past `PAIR_WINDOW_S`.
-pub fn keep_arrow_alive(l: Layout, arrow: usize) {
+pub fn keep_arrow_alive(l: Layout, arrow: usize) -> BeforeImpact {
+    let mut before = BeforeImpact::default();
     if arrow < 0x10000 {
-        return;
+        return before;
     }
+    before.destroy_on_explode = reflect::get_bool(arrow, "bDestroyOnExplode") == Some(true);
     if let Some(off) = l.torn_off_lifespan {
-        let p = (arrow + off) as *mut f32;
+        let p = arrow_f32(arrow, off);
         unsafe { *p = clamp_keep_alive(*p) };
     }
     if let Some(off) = l.post_explosion_lifespan {
-        let p = (arrow + off) as *mut f32;
+        let p = arrow_f32(arrow, off);
+        before.post_explosion_lifespan = Some(unsafe { *p });
         unsafe { *p = clamp_keep_alive(*p) };
+    }
+    before
+}
+
+/// What `keep_arrow_alive` found on the arrow, before the clamp and before `OnImpact`'s break roll.
+#[derive(Clone, Copy, Default)]
+pub struct BeforeImpact {
+    post_explosion_lifespan: Option<f32>,
+    destroy_on_explode: bool,
+}
+
+/// Runs after `OnImpact` on a kept-alive arrow so it can't be picked up more than once (`after_kept_impact`).
+pub fn limit_pickup(l: Layout, arrow: usize, before: BeforeImpact) {
+    let (Some(off), Some(stock)) = (l.post_explosion_lifespan, before.post_explosion_lifespan) else {
+        return;
+    };
+    let lifespan = arrow_f32(arrow, off);
+    let kept = KeptArrow {
+        post_explosion_lifespan: unsafe { *lifespan },
+        pickup_item: reflect::get::<usize>(arrow, "PickupItemClass").unwrap_or(0),
+    };
+    let broke = !before.destroy_on_explode && reflect::get_bool(arrow, "bDestroyOnExplode") == Some(true);
+    let after = after_kept_impact(kept, stock, broke);
+    unsafe { *lifespan = after.post_explosion_lifespan };
+    if after.pickup_item != kept.pickup_item {
+        reflect::set(arrow, "PickupItemClass", after.pickup_item);
     }
 }
 
