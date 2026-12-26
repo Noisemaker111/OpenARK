@@ -61,6 +61,21 @@ fn runs_status(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> bool {
     actors.kind[i] == KIND_PLAYER || gp.unconscious[i] != 0u8 || gp.is_tamed[i] != 0u8 || gp.targeting_team[i] >= FIRST_OWNED_TEAM
 }
 
+/// A creature's experience goes out with a copy of its values, but only with one more than 10 seconds, and a random part of 7, after the last that carried it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerSyncReplicatedValues (0x0057b510) TimeSince(LastReplicatedXPTime) > 10.0
+priv const XP_SHARE_WAIT: f32 = 10.0f32
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerSyncReplicatedValues (0x0057b510) rand() / 32767.0 * 7.0
+priv const XP_SHARE_SPREAD: f32 = 7.0f32
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerSyncReplicatedValues (0x0057b510) LastReplicatedXPTime, ReplicatedExperiencePoints
+priv fn share_experience(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+    if actors.kind[i] == KIND_PLAYER || gp.is_tamed[i] == 0u8 || gp.xp_rep_timer[i] > 0.0f32 { return }
+    gp.replicated_xp[i] = gp.xp[i]
+    let roll = actors.actor_id[i].to_u64() ^ (gp.xp[i].to_bits().to_u64() << 32u64)
+    let _ = we_next_rand(mut roll)
+    gp.xp_rep_timer[i] = XP_SHARE_WAIT + ((we_next_rand(mut roll) >> 33u64) & 0x7FFFu64).to_f32() / 32767.0f32 * XP_SHARE_SPREAD
+}
+
 /// Copies the live values.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerSyncReplicatedValues (0x0057b510)
 priv fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
@@ -77,6 +92,7 @@ priv fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     let close = actors.kind[i] == KIND_PLAYER || gp.rider_actor_idx[i] >= 0i32 || s.watched != 0u8
     s.wait = if close { SHARE_CLOSE } else { SHARE_FAR }
     gp.shared[i] = s
+    share_experience(actors, mut gp, i)
 }
 
 /// Before a tick changes anything: damage, a meal, a drink, a dose or a change of load since the last one is copied at once.
@@ -106,6 +122,7 @@ priv fn note_left(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
 fn share_when_due(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt: f32) {
     note_left(actors, mut gp, i)
     if !runs_status(actors, gp, i) { return }
+    gp.xp_rep_timer[i] = gp.xp_rep_timer[i] - dt
     let s = gp.shared[i]
     s.wait = s.wait - dt
     let close = gp.rider_actor_idx[i] >= 0i32 || s.watched != 0u8
