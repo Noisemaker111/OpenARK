@@ -216,12 +216,19 @@ fn ArkServer.handle_mount_move(mut srv: ArkServer, pi: u64, di: u64, rpc: Decode
 /// @derived ShooterGameServer.pdb AShooterCharacter::ClearRidingDino moves the pawn; ServerMoveHandleClientError corrects the client
 fn ArkServer.awaiting_resync(mut srv: ArkServer, pi: u64, off_by: f32) -> bool {
     if srv.peers[pi].view.ridden is .Some(_) { return true }
-    if srv.peers[pi].view.resync_moves == 0u32 { return false }
+    if srv.peers[pi].view.resync_moves == 0u32 {
+        srv.peers[pi].view.teleport_resync = false
+        return false
+    }
     if off_by <= 50.0f32 {
         srv.peers[pi].view.resync_moves = 0u32
+        srv.peers[pi].view.teleport_resync = false
         return false
     }
     srv.peers[pi].view.resync_moves = srv.peers[pi].view.resync_moves - 1u32
+    if srv.peers[pi].view.resync_moves == 0u32 {
+        srv.peers[pi].view.teleport_resync = false
+    }
     true
 }
 
