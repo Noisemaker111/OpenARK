@@ -96,7 +96,16 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         } else {
             SURVIVOR_CAPSULE_HALF_HEIGHT
         }
-        if has_geometry {
+        let walked: Option<(Vec3, Vec3)> = if has_geometry && !teleport_landed && !srv.peers[pi].blood_compat && srv.actors.mode[ai] == MODE_WALKING && mv.client_movement_mode == MODE_WALKING {
+            srv.step_walker(pi, ai, mv, stance_half_height)
+        } else {
+            let _ = srv.environment.walkers.remove(ai)
+            .None
+        }
+        if walked is .Some((wat, wvel)) {
+            moved = wat
+            auth_vel = wvel
+        } else if has_geometry {
             let (auth_c, gz, swim_wz, adj) = srv.collision.resolve_stock_character_move(
                 from,
                 target,
@@ -129,35 +138,37 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         } else {
             (mv.compressed_move_flags & 0x02u8) != 0u8 && !is_sprinting
         }
-        if !teleport_landed && srv.actors.mode[ai] == MODE_WALKING && mv.client_movement_mode != MODE_FALLING {
+        if walked.is_none() && !teleport_landed && srv.actors.mode[ai] == MODE_WALKING && mv.client_movement_mode != MODE_FALLING {
             moved = srv.limit_walk(ai, from, moved, mv.timestamp, is_sprinting, is_crouching)
         }
         // Placed structures work in feet space: step up onto foundations, stop at walls.
         let feet_from = Vec3.new(from.x, from.y, from.z - 88.0f32)
         let feet = Vec3.new(moved.x, moved.y, moved.z - 88.0f32)
-        if !srv.structures.floors.is_empty() {
-            let (slid, wall_hit) = srv.structures.sweep_walls(from, moved, stance_half_height)
-            if wall_hit { moved = slid; adjusted = true }
-            if srv.structures.floor_under(moved, stance_half_height) is .Some(rest) && rest > moved.z {
-                feet = Vec3.new(feet.x, feet.y, feet.z + rest - moved.z)
-                moved = Vec3.new(moved.x, moved.y, rest)
-            }
-        } else {
-            if srv.structures.surface_z_at(feet.x, feet.y, feet.z + SURVIVOR_MAX_STEP_HEIGHT) is .Some(sz) {
-                if sz > feet.z && sz <= feet.z + SURVIVOR_MAX_STEP_HEIGHT {
-                    let lift = sz - feet.z
-                    feet = Vec3.new(feet.x, feet.y, sz)
-                    moved = Vec3.new(moved.x, moved.y, sz + 88.0f32)
-                    if lift > 8.0f32 { adjusted = true }
+        if walked.is_none() {
+            if !srv.structures.floors.is_empty() {
+                let (slid, wall_hit) = srv.structures.sweep_walls(from, moved, stance_half_height)
+                if wall_hit { moved = slid; adjusted = true }
+                if srv.structures.floor_under(moved, stance_half_height) is .Some(rest) && rest > moved.z {
+                    feet = Vec3.new(feet.x, feet.y, feet.z + rest - moved.z)
+                    moved = Vec3.new(moved.x, moved.y, rest)
                 }
-            }
-            if srv.structures.blocks_capsule(feet, 34.0f32, 62.0f32) && !srv.structures.blocks_capsule(feet_from, 34.0f32, 62.0f32) {
-                let revert_z = match srv.structures.surface_z_at(feet_from.x, feet_from.y, feet_from.z + 90.0f32) {
-                    .Some(sz) => if sz > feet_from.z { sz + 88.0f32 } else { from.z }
-                    .None => from.z
+            } else {
+                if srv.structures.surface_z_at(feet.x, feet.y, feet.z + SURVIVOR_MAX_STEP_HEIGHT) is .Some(sz) {
+                    if sz > feet.z && sz <= feet.z + SURVIVOR_MAX_STEP_HEIGHT {
+                        let lift = sz - feet.z
+                        feet = Vec3.new(feet.x, feet.y, sz)
+                        moved = Vec3.new(moved.x, moved.y, sz + 88.0f32)
+                        if lift > 8.0f32 { adjusted = true }
+                    }
                 }
-                moved = Vec3.new(from.x, from.y, revert_z)
-                adjusted = true
+                if srv.structures.blocks_capsule(feet, 34.0f32, 62.0f32) && !srv.structures.blocks_capsule(feet_from, 34.0f32, 62.0f32) {
+                    let revert_z = match srv.structures.surface_z_at(feet_from.x, feet_from.y, feet_from.z + 90.0f32) {
+                        .Some(sz) => if sz > feet_from.z { sz + 88.0f32 } else { from.z }
+                        .None => from.z
+                    }
+                    moved = Vec3.new(from.x, from.y, revert_z)
+                    adjusted = true
+                }
             }
         }
         if swimming_wz is .Some(wz) {
@@ -174,7 +185,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         blocked = blk
         if auth_pos.sub(from).len_sq() > 250_000.0f32 { srv.clear_fall(ai) }
         srv.track_fall(ai, auth_pos.z, srv.actors.mode[ai])
-        auth_vel = auth_pos.sub(from).scale(30.0f32)
+        if walked.is_none() { auth_vel = auth_pos.sub(from).scale(30.0f32) }
         let yaw = mv.yaw()
 
         srv.actors.px[ai] = auth_pos.x
@@ -212,6 +223,79 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
     if (srv.peers[pi].server_moves_handled % 120u64) == 0u64 {
         srv.save_peer_profile(srv.peers[pi].handshake.steam_id, srv.peers[pi].handshake.player_name.clone(), srv.peers[pi].profile_xp)
     }
+}
+
+/// Advances `Walker` on a silent move (`ServerMoveOld` or the first frame of `ServerMoveDual`)
+/// without checking `ClientLoc` or sending an ack/adjust reply.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMoveDual_Implementation (0x024d8e30), ServerMoveOld_Implementation (0x024d7410)
+fn ArkServer.step_silent_move(mut srv: ArkServer, pi: u64, ai: u64, mv: ServerMoveArgs) {
+    if srv.spawns_on_unbooted_island() || srv.peers[pi].blood_compat || srv.seat_of(pi) is .Some(_) { return }
+    if ai >= srv.actors.len() || (ai < srv.gameplay.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32) { return }
+    if srv.actors.mode[ai] != MODE_WALKING || srv.peers[pi].view.teleport_resync { return }
+    let half = if (mv.compressed_move_flags & 0x20u8) != 0u8 {
+        15.0f32
+    } else if (mv.compressed_move_flags & 0x02u8) != 0u8 {
+        40.0f32
+    } else {
+        SURVIVOR_CAPSULE_HALF_HEIGHT
+    }
+    let eff = mv
+    if eff.view == 0u32 {
+        let yaw_steps = std.f32.floor(srv.actors.yaw[ai] * 65536.0f32 / 360.0f32 + 0.5f32)
+        eff.view = ((yaw_steps.to_i32() & 0xFFFFi32).to_u32()) << 16u32
+    }
+    let _ = srv.step_walker(pi, ai, eff, half)
+    if srv.environment.walkers.lookup(ai) is .Some((k, _)) {
+        srv.actors.px[ai] = k.at.x
+        srv.actors.py[ai] = k.at.y
+        srv.actors.pz[ai] = k.at.z
+        srv.actors.vx[ai] = k.vel.x
+        srv.actors.vy[ai] = k.vel.y
+        srv.actors.vz[ai] = k.vel.z
+    }
+}
+
+/// Simulates one walking `ServerMove` via UE4 `PhysWalking` (`walking.blood`).
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x024d9670), PhysWalking (0x024cac60)
+fn ArkServer.step_walker(mut srv: ArkServer, pi: u64, ai: u64, mv: ServerMoveArgs, half: f32) -> Option<(Vec3, Vec3)> {
+    let skip = mv.client_loc.x == 1.0f32 && mv.client_loc.y == 2.0f32 && mv.client_loc.z == 3.0f32
+    let crouch = (mv.compressed_move_flags & 0x02u8) != 0u8
+    let prone = (mv.compressed_move_flags & 0x20u8) != 0u8
+    let rules = srv.environment.stamina
+    let yaw = mv.yaw() * (std.f32.PI / 180.0f32)
+    let running = srv.peers[pi].wants_to_run && srv.actors.stamina[ai] > 0.0f32 && !(srv.gameplay.weight[ai] >= srv.gameplay.max_weight[ai] * 0.85f32) && srv.actors.health[ai] > 30.0f32
+    let base = if prone { 75.0f32 } else if crouch { rules.crouch_speed } else { rules.walk_speed }
+    let fwd = Vec3.new(std.f32.cos(yaw), std.f32.sin(yaw), 0.0f32)
+    let old = srv.environment.walkers.lookup(ai)
+    let going = match old { .Some((last, _)) => last.vel, .None => Vec3.zero() }
+    let run = if running && going.unit_flat().dot(fwd) > 0.8f32 { rules.running_modifier } else { 1.0f32 }
+    let r = WalkRules {
+        radius: SURVIVOR_CAPSULE_RADIUS, half, step: SURVIVOR_MAX_STEP_HEIGHT,
+        floor_z: SURVIVOR_WALKABLE_FLOOR_Z, volume_z: SURVIVOR_WALKABLE_FLOOR_Z,
+        max_speed: base * run * srv.survivor_speed_modifier(ai), walk_speed: base, backwards: 0.65f32, forward: fwd,
+    }
+    let near = srv.structures.pieces_near(match old { .Some((last, _)) => last.at, .None => mv.client_loc })
+    if old is .Some((last, stamp)) {
+        let dt = mv.timestamp - stamp
+        if dt <= 0.0f32 || dt > 0.5f32 {
+            let k = Walker.stand(srv.collision, srv.structures, near, r, mv.client_loc, Vec3.zero())
+            srv.environment.walkers.insert(ai, (k, mv.timestamp))
+            return .None
+        }
+        let k = last
+        k.walk(srv.collision, srv.structures, near, r, mv.in_accel, f32_min(dt, 0.125f32))
+        if k.falling {
+            let _ = srv.environment.walkers.remove(ai)
+            return .None
+        }
+        srv.environment.walkers.insert(ai, (k, mv.timestamp))
+        if skip { return .None }
+        return .Some((k.at, k.vel))
+    }
+    if skip { return .None }
+    let k = Walker.stand(srv.collision, srv.structures, near, r, mv.client_loc, Vec3.zero())
+    srv.environment.walkers.insert(ai, (k, mv.timestamp))
+    .None
 }
 
 /// Runs UE4 `UCharacterMovementComponent::ForcePositionUpdate` (`0x24d5420`) for falling

@@ -297,7 +297,12 @@ fn ArkServer.process_ue_datagram(
                                 if srv.peers[pi].server_moves_handled < 5u64 || (srv.peers[pi].server_moves_handled % 30u64) == 0u64 {
                                     srv.log_net("[net-move] pi=$pi ${rpc.function_name} #${srv.peers[pi].server_moves_handled + 1u64} loc=(${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z})")
                                 }
-                                if srv.peers[pi].player_actor_idx is .Some(ai) { srv.take_client_move(pi, ai, rpc.function_name, mv) }
+                                if srv.peers[pi].player_actor_idx is .Some(ai) {
+                                    if parse_dual_first_move(rpc.function_name, rpc.args, cur_mode) is .Some(mv0) {
+                                        srv.take_client_move(pi, ai, "ServerMoveOld", mv0)
+                                    }
+                                    srv.take_client_move(pi, ai, rpc.function_name, mv)
+                                }
                             } else if rpc.function_name == "ServerAddItemToSlot" {
                                 srv.total_gameplay_rpcs += 1u64
                                 srv.peers[pi].gameplay_rpcs_handled += 1u64

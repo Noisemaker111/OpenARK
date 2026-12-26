@@ -24,12 +24,56 @@ pub fn MoveClock.accepts(mut clock: MoveClock, body: u64, stamp: f32) -> bool {
     news
 }
 
-/// Takes one `ServerMove*` call. A resent old move says when but not where, and is never answered:
-/// the move behind it carries the place.
+/// Extracts the first (buffered) move from `ServerMoveDual*` so UE4 `ServerMoveDual_Implementation`
+/// simulates `(TimeStamp0, InAccel0, PendingFlags, View0)` before `(TimeStamp, InAccel, ClientLoc)`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMoveDual_Implementation (0x024d8e30)
+pub fn parse_dual_first_move(func_name: str, args: Vec<RepPropValue>, fallback_mode: u8) -> Option<ServerMoveArgs> {
+    if func_name == "ServerMoveDual" || func_name == "ServerMoveDualWithRotation" {
+        if args.len() < 13u64 { return .None }
+        let timestamp = match args[0] { .Float { v } => v, _ => return .None }
+        let in_accel = match args[1] { .Vector { v } => v, _ => return .None }
+        let compressed_move_flags = match args[2] { .Byte { v } => v, _ => return .None }
+        let view = match args[3] { .UInt32 { v } => v, _ => return .None }
+        let client_roll = match args[8] { .Byte { v } => v, _ => 0u8 }
+        return .Some(ServerMoveArgs {
+            timestamp,
+            in_accel,
+            client_loc: Vec3.new(1.0f32, 2.0f32, 3.0f32),
+            compressed_move_flags,
+            client_roll,
+            view,
+            client_movement_base: NetworkGuid.invalid(),
+            client_movement_mode: fallback_mode,
+        })
+    }
+    if func_name == "ServerMoveDualOnlyRotation" {
+        if args.len() < 5u64 { return .None }
+        let timestamp = match args[0] { .Float { v } => v, _ => return .None }
+        let view = match args[1] { .UInt32 { v } => v, _ => return .None }
+        let client_roll = match args[3] { .Byte { v } => v, _ => 0u8 }
+        return .Some(ServerMoveArgs {
+            timestamp,
+            in_accel: Vec3.zero(),
+            client_loc: Vec3.new(1.0f32, 2.0f32, 3.0f32),
+            compressed_move_flags: 0u8,
+            client_roll,
+            view,
+            client_movement_base: NetworkGuid.invalid(),
+            client_movement_mode: fallback_mode,
+        })
+    }
+    .None
+}
+
+/// Takes one `ServerMove*` call. A resent old move or the first half of `ServerMoveDual` advances
+/// simulation without checking `ClientLoc` or sending an ack/adjust reply.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x024d9670), ServerMoveOld_Implementation (0x024d7410)
 fn ArkServer.take_client_move(mut srv: ArkServer, pi: u64, body: u64, call: str, mv: ServerMoveArgs) needs { std.sys.Fs } {
     if !srv.peers[pi].view.move_clock.accepts(body, mv.timestamp) { return }
-    if call.starts_with("ServerMoveOld") { return }
+    if call.starts_with("ServerMoveOld") {
+        srv.step_silent_move(pi, body, mv)
+        return
+    }
     srv.handle_server_move(pi, mv)
 }
 
