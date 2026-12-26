@@ -94,10 +94,7 @@ fn load_flight_facts(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) 
 /// A random point one leg away, or none when the tries all end in the ground or under water.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80)
 @budget(max_heap_allocs: 0)
-priv fn next_leg(collision: CollisionWorld, f: FlightFacts, at: Vec3, home_x: f32, home_y: f32, seed: u32) -> Option<Vec3> {
-    let at_dx = at.x - home_x
-    let at_dy = at.y - home_y
-    let at_home_sq = at_dx * at_dx + at_dy * at_dy
+priv fn next_leg(collision: CollisionWorld, f: FlightFacts, at: Vec3, seed: u32) -> Option<Vec3> {
     for t in 0u32..LEG_TRIES {
         let s = seed.wrapping_add(t.wrapping_mul(7919u32))
         let far = f.leg_min + ai_hash_f32(s) * f.leg_extra
@@ -105,10 +102,6 @@ priv fn next_leg(collision: CollisionWorld, f: FlightFacts, at: Vec3, home_x: f3
         if ai_hash_f32(s ^ 0x3C3Cu32) < 0.25f32 || at.z > DESCEND_ABOVE_Z { up = -up }
         let way = Vec3.new(ai_hash_f32(s ^ 0x5A5Au32) * 2.0f32 - 1.0f32, ai_hash_f32(s ^ 0xC3C3u32) * 2.0f32 - 1.0f32, up)
         let to = at.add(way.normalize_or(Vec3.zero()).scale(far))
-        let to_dx = to.x - home_x
-        let to_dy = to.y - home_y
-        let to_home_sq = to_dx * to_dx + to_dy * to_dy
-        if to_home_sq > 3500.0f32 * 3500.0f32 && to_home_sq > at_home_sq { continue }
         if f.highest > 0.0f32 {
             let ground_z = collision.ground_z_at(to.x, to.y, to.z, -1_000_000.0f32)
             if ground_z > -900_000.0f32 && to.z - ground_z <= GROUND_PROBE_CM {
@@ -240,7 +233,7 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
         }
     }
     if done {
-        if next_leg(collision, f, at, gp.home_x[i], gp.home_y[i], seed) is .Some(to) {
+        if next_leg(collision, f, at, seed) is .Some(to) {
             goal = to
             s.leg_left = LEG_SECS
             gp.goal_x[i] = to.x
