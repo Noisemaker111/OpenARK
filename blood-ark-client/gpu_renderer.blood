@@ -206,6 +206,7 @@ pub struct GpuRenderer {
     pub scratch_vis: Vec<u8>
     pub scratch_rp: std.bytes.Bytes
     pub vol_taa: GpuVolTaaState
+    pub cooked_post: GpuCookedPostState
 }
 
 /// Releases every GPU buffer/texture/view/bind-group handle owned by a `GpuMeshSlot`.
@@ -299,6 +300,7 @@ pub fn gpu_renderer_empty() -> GpuRenderer {
         scratch_vis: Vec.filled(MAX_GPU_MESH_SLOTS, 0u8),
         scratch_rp: std.bytes.Bytes.with_capacity(256u64),
         vol_taa: gpu_vol_taa_empty(),
+        cooked_post: gpu_cooked_post_empty(),
     }
 }
 
@@ -405,6 +407,7 @@ pub fn gpu_renderer_rebuild_rt_bgs(mut r: GpuRenderer) needs { WgpuFfi } {
         r.targets.hzb_build_bg = WgpuFfi.create_bg(r.pvs_h[78u64], g.view_of())
     }
     gpu_vol_taa_rebuild_rts(mut r.vol_taa, r.targets, r.clamp_samp, r.sky_clouds_view, r.atmo_irrad_view, r.atmo_trans_view, r.def_wht_view)
+    gpu_cooked_post_rebuild_rts(mut r.cooked_post, r.targets, r.clamp_samp, r.near_samp)
 }
 
 /// Rebuilds a mesh slot's material + World/Foliage/FX DXBC bind groups via `WgpuFfi`.
@@ -1194,6 +1197,7 @@ pub layer ArkWgpuHostBlood: ArkWgpuHost needs { std.sys.Env, std.sys.Fs, std.sys
             let n = if handles.len() >= 86u64 * 8u64 { 86u64 } else { 78u64 }
             for i in 0u64..n { r.pvs_h[i] = std.bytes.load_u64_le(handles, i * 8u64) }
             gpu_vol_taa_init(mut r.vol_taa, r.pvs_h.view_of())
+            gpu_cooked_post_init(mut r.cooked_post, r.pvs_h.view_of())
             gpu_renderer_rebuild_rt_bgs(mut r)
             0i32
         }
