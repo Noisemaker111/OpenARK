@@ -165,7 +165,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    every 45 s). Not scored yet: the replay server is too young for a crate to lose health. A stock client gets the crate's matinee (`crate_matinee.blood`) and
    plays the fall itself; the Blood client still drops the crate when it lands. Missing: additional item
    sets, random points inside a volume, dinos guarding cave crates, event crates, other maps, and a check
-   that a stock client draws them.
+   that a stock client draws them. The random draws start from one fixed seed, so every start of the same world
+   drops the same crates in the same places.
 
 7. **Obelisks and boss arenas** (`boss_arena.blood`, `death_loot.blood`, TheIsland): the three obelisk
    terminals are the map's own, listing the nine tribute portals its world settings add. A portal
@@ -243,9 +244,12 @@ A creature that spots something or is hit plays its cooked startled montage, at 
 a flyer its take-off and landing; a wild grazer feeds when one of the plants it eats is in reach
 (`dino_anims.blood`). A plant counts from its foot, not its whole outline, and carcasses are not grazed.
 - A creature's own Blueprint values reach the client as the world save has them (`script_values.blood`): wanted
-  taming food, harvest skills, last meal, and the size of its pack. Missing: values its script works out while
-  running (pack leader, climbing, pouncing, plate mode changes), changes after it comes into view, the values
-  of a creature born after the save, and byte, object and struct values.
+  taming food, harvest skills, last meal, the size of its pack and a Troodon's eyes, lit at night; a change is sent while it is in view.
+  Missing: other values its script works out while running (pack leader, climbing, pouncing, plate mode changes),
+  the values of a creature born after the save, and byte, object and struct values.
+- Creatures that gain from company (`gangs.blood`: Troodon, Direwolf, Megalodon, Compy and others) deal and take
+  damage by how many of their own are near, on their cooked numbers; a Troodon's company counts only at night.
+  A Troodon's longer sight at night is missing, as is what other Blueprints do on the same timer.
 A rider can charge a dino whose Blueprint allows it (`charging.blood`): it pays the cooked stamina,
 runs at the cooked charge speed and hurts the creatures and structures it runs into; there is no
 knock-back, a sharp turn or a wall does not stop it, and no stock client has charged.

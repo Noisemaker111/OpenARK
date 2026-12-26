@@ -684,18 +684,21 @@ priv fn ArkServer.check_crate_spawn(mut srv: ArkServer, vi: u64) {
     let spawned = false
     if crate_pick(weights, mut rng) is .Some(o) {
         let p = open[o]
-        let own = !srv.drops.volumes[vi].points[p].choices.is_empty()
+        // A point's own list replaces the volume's for good, as stock copies it over.
+        let own = srv.drops.volumes[vi].points[p].choices.len()
+        if own > 0u64 {
+            srv.drops.volumes[vi].choices.clear()
+            for c in 0..own {
+                let at = srv.drops.volumes[vi].points[p].choices[c]
+                let copy = CrateChoice { weight: at.weight, package: at.package.clone() }
+                srv.drops.volumes[vi].choices.push(move copy)
+            }
+        }
         let chances = Vec.new<f32>()
         let packages = Vec.new<str>()
-        let n = if own { srv.drops.volumes[vi].points[p].choices.len() } else { srv.drops.volumes[vi].choices.len() }
-        for c in 0..n {
-            if own {
-                chances.push(srv.drops.volumes[vi].points[p].choices[c].weight)
-                packages.push(srv.drops.volumes[vi].points[p].choices[c].package.clone())
-            } else {
-                chances.push(srv.drops.volumes[vi].choices[c].weight)
-                packages.push(srv.drops.volumes[vi].choices[c].package.clone())
-            }
+        for c in 0..srv.drops.volumes[vi].choices.len() {
+            chances.push(srv.drops.volumes[vi].choices[c].weight)
+            packages.push(srv.drops.volumes[vi].choices[c].package.clone())
         }
         if crate_pick(chances, mut rng) is .Some(c) {
             let x = srv.drops.volumes[vi].points[p].x
