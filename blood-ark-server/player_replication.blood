@@ -60,6 +60,7 @@ priv fn ArkServer.send_pawn(mut srv: ArkServer, pi: u64, q: u64, actor: u64, slo
     let open = !srv.peers[pi].view.pawns[slot].ch.opened
     let vals = srv.seen_pawn_props(q, actor)
     let status_vals = build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, actor)
+    srv.set_told_status(srv.layout_player_status, mut status_vals, actor)
     let subs = Vec.with_capacity<SubobjectRepEntry>(1u64)
     subs.push(SubobjectRepEntry {
         guid: srv.peers[q].status_comp_guid,
