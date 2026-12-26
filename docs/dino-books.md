@@ -79,3 +79,7 @@ against the world it loaded.
   the server needs the panel and `liblivemods.so` that keep `999000095` out of ARK's mod installer (which otherwise
   deletes `999000095.mod`) and read the world save from `SavedArks`. Then prove one handover keeps the `.mod`.
   A player without that client, including anyone on plain stock ARK, cannot join a map that lists the mod.
+  Turn it on with `mods add 999000095` and `ark settings set DinoBooksEnabled on` (`ark settings undo` turns it
+  off); the panel refuses both while the published client is older than v1023. Built-in mods are declared in
+  `blood/panel/builtin_mods.blood`, and `openark hygiene-check` (`tools/mod-infra.ts`) fails on a Workshop path
+  that does not leave them out, a guessed world save folder, or a feature switch `ark settings` cannot reach.

@@ -8,9 +8,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { ROOT, type Case, hex } from "./cases.ts";
-import type { MetricDiff } from "./diff.ts";
 import { normalizeSource } from "./normalize.ts";
-import type { Exercised } from "./floor.ts";
 import type { HostSnap } from "./steps.ts";
 
 export const LEDGER = resolve(import.meta.dir, "ledger.json");
@@ -65,12 +63,15 @@ export interface ParityRecord {
   /** The host as the wave started and ended (load, swap, paging, every testmap up): numbers from a
    *  crowded host are read as such (records from before Dec 14 evening have none). */
   host?: { start: HostSnap; end: HostSnap | null };
-  /** Whether stock's route moved enough dinos to judge movement at all (floor.ts). */
+  /** Whether stock's route moved enough dinos to judge movement at all. */
   exercised?: Exercised | null;
   problems: string[];
   failed: MetricDiff[];
   metrics: MetricDiff[];
 }
+
+export interface MetricDiff { phase: string; metric: string; a: number; b: number; ok: boolean; why: string }
+export interface Exercised { ok: boolean; moving_s: number; awake_s: number; near_awake_s: number; near_moving_s?: number }
 
 /** A client opt shown equal to stock some other way than a server A/B, such as a shader that writes the same bits in
  *  recorded frames. It holds only for the code it was shown on: `code_hash` is `codeHash(covers)`. */

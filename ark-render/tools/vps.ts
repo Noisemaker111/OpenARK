@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|stream-origin|stream-service|ship|live|panel|info|cpu-priority|client|deploy|cmd|exec|mux>`.
+// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|staging|release|bench-testmap|stream-origin|stream-service|ship|live|panel|info|cpu-priority|deploy|cmd|exec|mux>`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
@@ -49,15 +49,7 @@ import {
   stagingNeeds,
   VPS_PREFLIGHT_SCRIPT,
 } from "./vps/ship.ts";
-import {
-  cmdClient,
-  cmdClientSync,
-  cmdDeploy,
-  cmdStage,
-  DETERMINISTIC_FAILURE_RE,
-  isNonRetryableClientFailure,
-  shouldRetryClientLaunch,
-} from "./vps/stage.ts";
+import { cmdDeploy } from "./vps/deploy.ts";
 import {
   BENCH_TESTMAP_MARKER,
   buildBenchTestmapRemoteScript,
@@ -111,9 +103,7 @@ import { cmdCpuPriority } from "./vps/cpu-priority.ts";
 import { cmdDino, cmdEvents } from "./vps/events.ts";
 import { cmdLive } from "./vps/live.ts";
 import { cmdPanel } from "./vps/panel.ts";
-import { cmdWarm, cmdProve } from "./vps/warm.ts";
-import { cmdCoverage } from "./vps/coverage.ts";
-import { cmdProfile } from "./vps/profile.ts";
+import { cmdProfileLive } from "./vps/profile-live.ts";
 import { cmdContext, cmdWeb, hasTscBin, suggestVerifyCommands } from "./vps/web.ts";
 
 export {
@@ -125,7 +115,6 @@ export {
   CLIENT_PATHS,
   DEFAULT_DWELL_SECS,
   DEFAULT_TEST_TARGETS,
-  DETERMINISTIC_FAILURE_RE,
   MAIN_WORKSPACE,
   SHIP_DLL_BUILD_ARGS,
   WORKSPACE_IDLE_HOURS,
@@ -139,7 +128,6 @@ export {
   formatTimings,
   hasTscBin,
   holdTestmap,
-  isNonRetryableClientFailure,
   isProgressLine,
   linuxMembers,
   parseBenchTestmapArgs,
@@ -159,7 +147,6 @@ export {
   resolvePdbscanPath,
   selectShipMode,
   shQuote,
-  shouldRetryClientLaunch,
   sshExec,
   sshRun,
   stageTestmapName,
@@ -310,15 +297,6 @@ if (import.meta.main) {
     case "panel":
       await cmdPanel(rest);
       break;
-    case "stage":
-      await cmdStage(rest);
-      break;
-    case "warm":
-      await cmdWarm(rest);
-      break;
-    case "prove":
-      await cmdProve(rest);
-      break;
     case "bench-testmap":
       await cmdBenchTestmap(rest);
       break;
@@ -326,10 +304,8 @@ if (import.meta.main) {
       await cmdReloadCheck(rest);
       break;
     case "profile":
-      await cmdProfile(rest);
-      break;
-    case "coverage":
-      await cmdCoverage(rest);
+      if (rest[0] !== "live") usage(1, "profile");
+      await cmdProfileLive(rest.slice(1));
       break;
     case "testmap-udp": {
       if (rest.length === 0 || rest.includes("--help")) usage(rest.length ? 0 : 1, "testmap-udp");
@@ -342,12 +318,6 @@ if (import.meta.main) {
       break;
     case "stream-service":
       await cmdStreamService(rest);
-      break;
-    case "client":
-      await cmdClient(rest);
-      break;
-    case "client-sync":
-      await cmdClientSync();
       break;
     case "testmap":
       try {

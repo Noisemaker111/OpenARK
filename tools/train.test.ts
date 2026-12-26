@@ -96,22 +96,20 @@ describe("same-run panel reuse, zero-lag client feed, env & worktree links", () 
   test("panel_bin from `vps live` is handed to `vps panel --bin` (no duplicate Boat build)", () => {
     expect(parsePanelBin(`[  12.3s] panel_bin: ${bin}`)).toBe(bin);
     expect(parsePanelBin("  server build ok")).toBeNull();
-    expect(panelStepArgs({ rehearse: false, panelBin: bin })).toEqual(["vps", "panel", "--bin", bin]);
-    expect(panelStepArgs({ rehearse: true, panelBin: bin })).toEqual(["vps", "panel", "--dry-run", "--bin", bin]);
+    expect(panelStepArgs({ panelBin: bin })).toEqual(["vps", "panel", "--bin", bin]);
     // Panel ships alone (no server lane captured a bin): builds normally on Boat.
-    expect(panelStepArgs({ rehearse: false, panelBin: null })).toEqual(["vps", "panel"]);
-    expect(panelStepArgs({ rehearse: false })).toEqual(["vps", "panel"]);
+    expect(panelStepArgs({ panelBin: null })).toEqual(["vps", "panel"]);
+    expect(panelStepArgs({})).toEqual(["vps", "panel"]);
     expect(parsePanelArgs(["--bin", bin])).toEqual({ bin, dryRun: false });
     expect(parsePanelArgs(["--dry-run"])).toEqual({ bin: undefined, dryRun: true });
     expect(() => parsePanelArgs(["--bin"])).toThrow(/panel --bin/);
     expect(swarmFromBin(bin)).toBe("/srv/ark/dev-build-live/ark-render/live/gate-abc123/arkswarm");
   });
 
-  test("client-feed syncs immediately after a real client ship, never on rehearse/skip/failure", () => {
+  test("client-feed syncs immediately after a real client ship, never on skip/failure", () => {
     expect(clientFeedStepArgs()).toEqual(["vps", "sh", "--cmd", "ark client-feed"]);
-    const base = { rehearse: false, skipClient: false, lanes: ["client"] as const, clientOk: true };
+    const base = { skipClient: false, lanes: ["client"] as const, clientOk: true };
     expect(shouldSyncClientFeed(base)).toBe(true);
-    expect(shouldSyncClientFeed({ ...base, rehearse: true })).toBe(false);
     expect(shouldSyncClientFeed({ ...base, skipClient: true })).toBe(false);
     expect(shouldSyncClientFeed({ ...base, clientOk: false })).toBe(false);
     expect(shouldSyncClientFeed({ ...base, lanes: ["server"] })).toBe(false);

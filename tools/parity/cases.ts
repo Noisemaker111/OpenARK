@@ -1,4 +1,4 @@
-// What `openark parity` can A/B, and what is on by default today. Defaults are read from the code
+// What a parity record can compare, and what is on by default today. Defaults are read from the code
 // that sets them (arkfix's mask, the panel's launch config, the client opt registry), never copied.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -10,7 +10,7 @@ export const ARKFIX_LIB = "ark-render/crates/arkfix/src/lib.rs";
 export const PANEL_CONFIG = "ark-render/crates/panel/src/config.rs";
 export const OPT_REGISTRY = "ark-render/crates/ark-render/src/opt_registry.rs";
 /** What measures and judges: a change here re-opens every record. */
-const PROBE_FILES = ["ark-render/crates/livemods/src/parity_probe.rs", "ark-render/crates/livemods/src/parity_probe", "tools/parity/probe.ts", "tools/parity/diff.ts"];
+const PROBE_FILES = ["ark-render/crates/livemods/src/parity_probe.rs", "ark-render/crates/livemods/src/parity_probe"];
 const ARKFIX_FILES = ["ark-render/crates/arkfix", "ark-render/crates/arkhook", "games/evolved/ark-server-abi"];
 const RUST_SERVER_FILES = [
   "games/evolved/ark-server",

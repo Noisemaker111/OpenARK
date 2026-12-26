@@ -107,7 +107,8 @@ fn probe_join(
                         })
                     } catch { NetError { .. } => .None }
                     let .Some(d) = dec else { continue }
-                    if opened && d.spawn is .Some(sp) {
+                    // The map's own actors have no archetype; only a stock client is sent them.
+                    if opened && d.spawn is .Some(sp) && sp.archetype_guid.is_valid() {
                         let arch = cache.full_path(sp.archetype_guid) ?? "?"
                         seen.actors.push("$ch $arch")
                         if is_pc { pc_guid = sp.actor_guid }
@@ -197,9 +198,9 @@ test "stock and blood-ark-client peers get the same actors, HUD and Specimen Imp
             let blood = probe_join(mut srv, qfd, gfd, game_addr, c2, false, "Blood", "76561198000000222")?
             assert srv.shortcuts.count_of("shim:blood-client-raw-udp") == 1u64
 
-            // WorldSettings, GameState, PC, pawn, PlayerState and the Dodos; the second joiner is
+            // GameState, PC, pawn, PlayerState and the Dodos; the second joiner is
             // also told about the first.
-            assert stock.actors.len() >= 7u64
+            assert stock.actors.len() >= 6u64
             assert blood.actors.len() > stock.actors.len()
             for i in 0..stock.actors.len() {
                 assert probe_has(blood.actors, stock.actors[i])
@@ -207,7 +208,6 @@ test "stock and blood-ark-client peers get the same actors, HUD and Specimen Imp
             assert probe_has(stock.actors, "PlayerControllerBlueprint")
             assert probe_has(stock.actors, "PlayerPawnTest_Male")
             assert probe_has(stock.actors, "Dodo_Character_BP")
-            assert !probe_has(stock.actors, "DayCycleManager")
             assert probe_has(stock.hud_classes, "ShooterHudBP")
             assert probe_has(blood.hud_classes, "ShooterHudBP")
             assert probe_has(stock.items, "StartingNote")

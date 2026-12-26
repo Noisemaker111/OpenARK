@@ -93,7 +93,7 @@ export function planDevChecks(
   }
 
   for (const f of files) {
-    if (f.endsWith(".rs") || f.endsWith(".md") || f.startsWith("tools/")) runHygiene = true;
+    if (/\.(rs|md|blood)$|settings\.json$/.test(f) || f.startsWith("tools/")) runHygiene = true;
 
     // Static game-API pass covers mod/payload/server crates
     if (/^ark-render\/crates\/(ark-render|ark-loader|ark-ui|livemods|arkfix)\//.test(f)) {
