@@ -71,15 +71,23 @@ priv fn ArkServer.prepare_peer_profile_write(
     } catch {
         SaveError { .. } => false
     }
-    // Collect unlocked engram blueprint paths (including Boss-unlocked Tek Engrams!) from live inventory
+    // The engrams learned since the profile was last written (Boss-unlocked Tek Engrams too). One
+    // already listed is matched by its class, however it was written, so it is not listed twice.
+    let listed = Set.new<u16>()
+    let saved = prof.engram_blueprints()
+    for i in 0..saved.len() { listed.insert(srv.item_guids.kind_of_class(after_last_dot(saved[i]))) }
     let engram_bps = Vec.new<str>()
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].handshake.steam_id == steam_id {
             if srv.peers[pi].player_actor_idx is .Some(ai) {
                 if ai < srv.inventories.len() {
                     for ei in 0..srv.inventories[ai].unlocked_engrams.len() {
-                        let path = srv.item_guids.class_path_of(srv.inventories[ai].unlocked_engrams[ei])
-                        if !path.is_empty() { engram_bps.push(path) }
+                        let kind = srv.inventories[ai].unlocked_engrams[ei]
+                        if listed.contains(kind) { continue }
+                        // The class the client was told, which a mod's `Remap_Items` may have replaced.
+                        if srv.guid_cache.full_path(srv.item_guids.guid_for(kind)) is .Some(path) {
+                            engram_bps.push("BlueprintGeneratedClass $path")
+                        }
                     }
                 }
             }
@@ -328,12 +336,17 @@ pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, 
     }
     if actor_idx < srv.inventories.len() {
         let bps = prof.engram_blueprints()
+        // The profile lists the engrams in the order learned, the order the client is told. A world
+        // checkpoint holds only some of them, so what it restored goes after.
+        let held = srv.inventories[actor_idx].unlocked_engrams.clone()
+        srv.inventories[actor_idx].unlocked_engrams = Vec.new<u16>()
         for bi in 0..bps.len() {
             let k = srv.load_item_class(after_last_dot(bps[bi]))
             if k != ITEM_NONE {
                 let _ = srv.inventories[actor_idx].unlock_engram(k)
             }
         }
+        for i in 0..held.len() { let _ = srv.inventories[actor_idx].unlock_engram(held[i]) }
     }
     let notes = prof.explorer_note_indices()
     let boost = prof.xp_boost_remaining_secs()

@@ -60,6 +60,8 @@ pub struct CookedDayCycleSample {
     pub has_bloom_threshold: bool
     pub has_bloom_intensity: bool
     pub has_auto_exposure_max: bool
+    pub snow_exposure_max: f32
+    pub has_snow_exposure_max: bool
     pub atmo_visible: bool
     pub truesky_haze: f32
     pub has_truesky_haze: bool
@@ -483,7 +485,7 @@ pub fn sample_theisland_day_cycle_batch(seekfree_root: str, tods: [f32]) -> Vec<
         sky_intensity: 1.0f32, sm4_dir_mult: 6.5f32, sm4_sky_mult: 0.12f32, sky_ibl_mult: 0.47f32,
         truesky_brightness: 3.0f32, truesky_mul_r: 1.0f32, truesky_mul_g: 0.98f32, truesky_mul_b: 0.9f32,
         bloom_intensity: 2.33f32, bloom_threshold: 1.46f32, auto_exposure_max: 2.9f32,
-        has_bloom_threshold: false, has_bloom_intensity: false, has_auto_exposure_max: false,
+        has_bloom_threshold: false, has_bloom_intensity: false, has_auto_exposure_max: false, snow_exposure_max: 0.0f32, has_snow_exposure_max: false,
         atmo_visible: true, truesky_haze: 0.0f32, has_truesky_haze: false,
         truesky_cloudiness: 0.609f32, truesky_edge_sharp: 0.10f32, has_truesky_clouds: false,
     }
@@ -515,7 +517,7 @@ pub fn sample_theisland_day_cycle_open(fd: std.os.Fd, pkg: Ue4Package, file_size
         sky_intensity: 1.0f32, sm4_dir_mult: 6.5f32, sm4_sky_mult: 0.12f32, sky_ibl_mult: 0.47f32,
         truesky_brightness: 3.0f32, truesky_mul_r: 1.0f32, truesky_mul_g: 0.98f32, truesky_mul_b: 0.9f32,
         bloom_intensity: 2.33f32, bloom_threshold: 1.46f32, auto_exposure_max: 2.9f32,
-        has_bloom_threshold: false, has_bloom_intensity: false, has_auto_exposure_max: false,
+        has_bloom_threshold: false, has_bloom_intensity: false, has_auto_exposure_max: false, snow_exposure_max: 0.0f32, has_snow_exposure_max: false,
         atmo_visible: true, truesky_haze: 0.0f32, has_truesky_haze: false,
         truesky_cloudiness: 0.609f32, truesky_edge_sharp: 0.10f32, has_truesky_clouds: false,
     }
@@ -660,6 +662,9 @@ pub fn sample_theisland_day_cycle_open(fd: std.os.Fd, pkg: Ue4Package, file_size
                     // InterpGroup_0 is Global_PostProcess_Blueprint_C (0.45 night / 2.9 day);
                     // InterpGroup_5 is PP_SnowBiomeVolume (6.0 day) and must not overwrite the global track.
                     out.auto_exposure_max = v; out.has_auto_exposure_max = true
+                }
+                else if str_eq_nocase(prop_name, "Settings.AutoExposureMaxBrightness") {
+                    out.snow_exposure_max = v; out.has_snow_exposure_max = true
                 }
                 out.loaded = true
             }
