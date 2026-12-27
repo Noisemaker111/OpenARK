@@ -7,7 +7,7 @@ on:
   workflow_run:
     workflows: [checks]
     types: [completed]
-  pull_request_target: # one opened, or taken out of draft, after its checks had ended; runs trunk's copy of this file
+  pull_request: # one opened, or taken out of draft, after its checks had ended; GitHub blocks pull_request_target here
     types: [opened, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
@@ -23,7 +23,7 @@ jobs:
   queue:
     if: >-
       (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository) &&
-      (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     # Each judgement is held to 5 minutes by the tool; fetching the game's files takes 7.
     timeout-minutes: 30
