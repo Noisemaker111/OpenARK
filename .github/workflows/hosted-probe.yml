@@ -5,9 +5,13 @@ on:
 permissions:
   contents: read
 jobs:
-  files:
+  download:
+    strategy:
+      fail-fast: false
+      matrix:
+        at: [32, 160]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
@@ -15,42 +19,27 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - uses: ./.github/actions/queue-machine
+      - uses: actions/checkout@v5
         with:
-          tools-key: ${{ secrets.QUEUE_TOOLS_KEY }}
-          packs: '["refs/openark-pack/9af0ccd2a663580c"]'
-      - name: Which game files every test opens
-        run: |
-          sudo apt-get install -y -qq strace >/dev/null
-          export PATH="$HOME/.blood/bin:$PATH"
-          start=$SECONDS
-          BLOOD_TEST_TIMEOUT_MS=200000 strace -f -qq --seccomp-bpf -e trace=%file -o /tmp/files.trace blood test || echo "BLOOD FAILED"
-          echo "traced blood took $((SECONDS-start)) s"
-          grep -v ' = -1 ' /tmp/files.trace | grep -o '"/srv/ark/server/[^"]*"' | tr -d '"' | sed 's|^/srv/ark/server/||' | sort -u > /tmp/seen
-          while read -r f; do [ ! -f "/srv/ark/server/$f" ] || echo "$f"; done < /tmp/seen > /tmp/tests.list
-          echo "tests open $(wc -l < /tmp/tests.list) files"
-          sort -u .pack-main/game-files.list > /tmp/score.list
-          comm -23 /tmp/tests.list /tmp/score.list > /tmp/extra.list
-          echo "$(wc -l < /tmp/score.list) files the score lists; $(wc -l < /tmp/extra.list) more that tests open"
-          (cd /srv/ark/server && tr '\n' '\0' < /tmp/extra.list | du -ch --files0-from=- | tail -1)
-          sed 's|/[^/]*$||' /tmp/extra.list | sort | uniq -c | sort -rn | head -30
-      - uses: actions/upload-artifact@v4
-        with:
-          name: file-names
-          path: /tmp/extra.list
-      - name: The same tests and score with only those files
-        run: |
-          export PATH="$HOME/.blood/bin:$PATH"
-          rm -rf /srv/ark/server ~/.local/share/OpenARK-accept/game-files .blood ~/.cache/blood/objs
-          cat /tmp/score.list /tmp/extra.list > "$RUNNER_TEMP/ark-files"
-          start=$SECONDS; ARK_FILES="$RUNNER_TEMP/ark-files" bash tools/runner-content.sh; bun tools/pack-store.ts game .pack-main /srv/ark/server; echo "download took $((SECONDS-start)) s"
-          du -sh /srv/ark/server
-          blood pkg fetch
-          start=$SECONDS; BLOOD_TEST_TIMEOUT_MS=200000 blood test || echo "BLOOD FAILED"; echo "blood took $((SECONDS-start)) s"
-          start=$SECONDS; bun truth/score.ts || echo "SCORE FAILED"; echo "score took $((SECONDS-start)) s"
-  rust:
+          repository: Noisemaker111/tokens-and-context
+          ssh-key: ${{ secrets.QUEUE_TOOLS_KEY }}
+          ref: refs/openark-pack/9af0ccd2a663580c
+          path: .pack-main
+          persist-credentials: false
+      - run: |
+          sudo mkdir -p /srv/ark /opt/depotdownloader && sudo chown "$USER" /srv/ark /opt/depotdownloader
+          start=$SECONDS; ARK_MODS=" " ARK_FILES="$PWD/.pack-main/game-files.list" ARK_DOWNLOADS=${{ matrix.at }} bash tools/runner-content.sh; echo "depot files took $((SECONDS-start)) s"
+          rm -rf /srv/ark/server; echo /nothing > none
+          start=$SECONDS; ARK_FILES="$PWD/none" bash tools/runner-content.sh; echo "mods took $((SECONDS-start)) s"
+  warm:
+    strategy:
+      fail-fast: false
+      matrix:
+        opt: [0, 2]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_FAST_OPT_LEVEL: ${{ matrix.opt }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -59,15 +48,50 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
-      - name: Every live crate from nothing, then a change to the most shared one and to the largest
-        run: |
+      - run: |
           rustup toolchain install
-          bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile)
+          git worktree add -q --detach ~/.queue/OpenARK HEAD && cd ~/.queue/OpenARK
+          bun install --frozen-lockfile
+          start=$SECONDS; bash tools/rust-warm.sh save; echo "warm build took $((SECONDS-start)) s"
+          du -sh target
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.queue/OpenARK/target
+            ~/.cargo/registry
+          key: probe-rust-${{ matrix.opt }}-${{ github.sha }}
+  change:
+    needs: warm
+    strategy:
+      fail-fast: false
+      matrix:
+        opt: [0, 2]
+        file: [helpers/ark-contracts/src/lib.rs, ark-render/crates/ark-stream/src/lib.rs]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CARGO_PROFILE_FAST_OPT_LEVEL: ${{ matrix.opt }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: |
+          rustup toolchain install
+          git worktree add -q --detach ~/.queue/OpenARK HEAD
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.queue/OpenARK/target
+            ~/.cargo/registry
+          key: probe-rust-${{ matrix.opt }}-${{ github.sha }}
+          fail-on-cache-miss: true
+      - run: |
+          cd ~/.queue/OpenARK && bun install --frozen-lockfile
+          bash tools/rust-warm.sh use
           git update-ref refs/remotes/origin/main HEAD
-          start=$SECONDS; bun tools/check.ts --rust-only || echo "RUST FAILED"; echo "cold took $((SECONDS-start)) s"
-          du -sh target ~/.cargo/registry
-          for f in helpers/ark-contracts/src/lib.rs ark-render/crates/ark-stream/src/lib.rs; do
-            echo "pub fn hosted_probe_change() {}" >> "$f"
-            start=$SECONDS; bun tools/check.ts --rust-only --changed || echo "RUST FAILED"; echo "change to $f took $((SECONDS-start)) s"
-            git checkout -q -- "$f"
-          done
+          echo "pub fn hosted_probe_change() {}" >> ${{ matrix.file }}
+          start=$SECONDS; bun tools/check.ts --rust-only --changed || echo "RUST FAILED"; echo "change took $((SECONDS-start)) s"
