@@ -5,16 +5,37 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  prove:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
-      - run: |
-          df -h / /mnt; nproc; free -g
-          sudo mkdir -p /mnt/probe && sudo chown "$USER" /mnt/probe && cd /mnt/probe
-          curl -fsSL https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip -o d.zip
-          python3 -m zipfile -e d.zip dd && chmod +x dd/DepotDownloader
-          for id in 731604991 562231559; do ./dd/DepotDownloader -app 346110 -pubfile $id -dir mod-$id | tail -5 || echo "FAILED $id"; find mod-$id -maxdepth 2 | head -20; find mod-$id -type f | wc -l; du -sh mod-$id; find mod-$id -maxdepth 2 -name mod.info | head; done
-          echo 'regex:^ShooterGame/Content/' > list.txt
-          time ./dd/DepotDownloader -app 376030 -os linux -filelist list.txt -dir server -max-downloads 32 > depot.log 2>&1; tail -3 depot.log
-          du -sh server server/ShooterGame/Content; df -h / /mnt
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: ./.github/actions/queue-machine
+        with:
+          tools-key: ${{ secrets.QUEUE_TOOLS_KEY }}
+          packs: '["refs/openark-pack/9af0ccd2a663580c"]'
+      - name: Install
+        run: bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile)
+      - name: Server score, the change the box judged in run 52035920842
+        run: |
+          git checkout -q 33f706195 -- blood-ark-server blood-ark-core blood-ark-bpvm
+          start=$SECONDS; bun truth/score.ts --base b7f17aa9a || echo "SCORE FAILED"; echo "took $((SECONDS-start)) s"
+          git checkout -q HEAD -- blood-ark-server blood-ark-core blood-ark-bpvm
+      - name: Blood, every test
+        if: always()
+        run: |
+          blood pkg fetch
+          start=$SECONDS; BLOOD_TEST_TIMEOUT_MS=120000 timeout 900 blood test || echo "BLOOD FAILED"; echo "took $((SECONDS-start)) s"
+      - name: Rust, every test
+        if: always()
+        run: |
+          start=$SECONDS; bun tools/check.ts --rust-only || echo "RUST FAILED"; echo "took $((SECONDS-start)) s"
