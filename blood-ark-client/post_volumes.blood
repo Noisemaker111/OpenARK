@@ -4,6 +4,7 @@
 namespace blood_ark_client
 
 /// One placed post-process volume. A setting is applied only when its `bOverride_` flag is cooked.
+/// @derived APostProcessVolume / FPostProcessSettings (SeekFree theisland.umap)
 @derive(Show)
 pub struct PostVolume {
     pub name: str
@@ -20,6 +21,7 @@ pub struct PostVolume {
     pub lut: str
 }
 
+/// @derived FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
 priv fn pv_setting_index(name: str) -> Option<u32> {
     if name == "AutoExposureMinBrightness" { return .Some(0u32) }
     if name == "AutoExposureMaxBrightness" { return .Some(1u32) }
@@ -35,6 +37,7 @@ priv fn pv_setting_index(name: str) -> Option<u32> {
 }
 
 /// One serialized property tag: name, type, and the byte range of its value.
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
 priv struct PvTag {
     name: str
     kind: str
@@ -43,6 +46,7 @@ priv struct PvTag {
     flag: bool
 }
 
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
 priv fn pv_name(pkg: Ue4Package, d: [u8], at: u64) -> str {
     if at + 8u64 > d.len() { return "" }
     if (try pkg.resolve_name(std.bytes.load_i32_le(d, at), std.bytes.load_i32_le(d, at + 4u64))) is .Ok(n) { return n }
@@ -50,6 +54,7 @@ priv fn pv_name(pkg: Ue4Package, d: [u8], at: u64) -> str {
 }
 
 /// Reads the tag at `at`; `.None` at the terminating "None" name or on a truncated record.
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
 priv fn pv_tag(pkg: Ue4Package, d: [u8], at: u64) -> Option<PvTag> {
     if at + 24u64 > d.len() { return .None }
     let name = pv_name(pkg, d, at)
@@ -71,6 +76,7 @@ priv fn pv_tag(pkg: Ue4Package, d: [u8], at: u64) -> Option<PvTag> {
 }
 
 /// All tags of the property list starting at `at`, plus the offset just past its "None".
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
 priv fn pv_tags(pkg: Ue4Package, d: [u8], at: u64) -> (Vec<PvTag>, u64) {
     let out = Vec.new<PvTag>()
     let p = at
@@ -82,14 +88,17 @@ priv fn pv_tags(pkg: Ue4Package, d: [u8], at: u64) -> (Vec<PvTag>, u64) {
     (out, p + 8u64)
 }
 
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
 priv fn pv_f32(d: [u8], at: u64) -> f32 { std.f32.from_bits(std.bytes.load_u32_le(d, at)) }
 
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
 priv fn pv_vec3(d: [u8], at: u64) -> math.Vec3 {
     math.Vec3.new(pv_f32(d, at), pv_f32(d, at + 4u64), pv_f32(d, at + 8u64))
 }
 
 /// The `/Game/...` package of a referenced object: its outer, whether imported or (as in this
 /// seek-free map) force-exported into the package itself.
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
 priv fn pv_object_package(pkg: Ue4Package, index: i32) -> str {
     if index < 0i32 {
         let i = (-index - 1i32).to_u64()
@@ -100,6 +109,7 @@ priv fn pv_object_package(pkg: Ue4Package, index: i32) -> str {
     pkg.resolve_object_name(pkg.exports[i].outer)
 }
 
+/// @derived FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
 priv fn pv_read_settings(pkg: Ue4Package, d: [u8], at: u64, mut v: PostVolume) {
     let (tags, _end) = pv_tags(pkg, d, at)
     let on = Vec.new<str>()
@@ -122,6 +132,7 @@ priv fn pv_read_settings(pkg: Ue4Package, d: [u8], at: u64, mut v: PostVolume) {
 }
 
 /// `FKAggregateGeom::ConvexElems[].VertexData` of a brush's `UBodySetup`.
+/// @derived FKAggregateGeom::ConvexElems of the brush UBodySetup (SeekFree theisland.umap)
 priv fn pv_convex_verts(pkg: Ue4Package, d: [u8]) -> Vec<math.Vec3> {
     let out = Vec.new<math.Vec3>()
     let (tags, _end) = pv_tags(pkg, d, 0u64)
@@ -148,6 +159,7 @@ priv fn pv_convex_verts(pkg: Ue4Package, d: [u8]) -> Vec<math.Vec3> {
 }
 
 /// `FRotationMatrix` then translation, after the component scale.
+/// @derived FRotationMatrix / USceneComponent::ComponentToWorld (ShooterGame.pdb)
 priv fn pv_to_world(v: math.Vec3, at: math.Vec3, rot: math.Vec3, scale: math.Vec3) -> math.Vec3 {
     let rad = std.f32.PI / 180.0f32
     let sp = std.f32.sin(rot.x * rad); let cp = std.f32.cos(rot.x * rad)
@@ -161,6 +173,7 @@ priv fn pv_to_world(v: math.Vec3, at: math.Vec3, rot: math.Vec3, scale: math.Vec
     )
 }
 
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
 priv fn pv_export_bytes(fd: std.os.Fd, pkg: Ue4Package, file_size: u64, i: u64) -> Option<Vec<u8>> needs { std.sys.Fs } {
     let off = pkg.exports[i].serial_offset
     let size = pkg.exports[i].serial_size
@@ -169,6 +182,7 @@ priv fn pv_export_bytes(fd: std.os.Fd, pkg: Ue4Package, file_size: u64, i: u64) 
 }
 
 /// First export of class `class_name` whose outer is export `parent`.
+/// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
 priv fn pv_child(pkg: Ue4Package, parent: u64, class_name: str) -> Option<u64> {
     let want = (parent + 1u64).to_i32()
     for i in 0..pkg.exports.len() {
@@ -238,6 +252,7 @@ pub fn load_post_volumes(seekfree_root: str) -> Vec<PostVolume> needs { std.sys.
     out
 }
 
+/// @derived APostProcessVolume::EncompassesPoint (ShooterGame.exe rva 0x2c14490), distance to the brush hull
 priv fn pv_segment_dist_sq(p: math.Vec3, a: math.Vec3, b: math.Vec3) -> f32 {
     let ab = b.sub(a)
     let len = ab.dot(ab)
@@ -248,6 +263,7 @@ priv fn pv_segment_dist_sq(p: math.Vec3, a: math.Vec3, b: math.Vec3) -> f32 {
 
 /// Distance from `p` to the convex hull of `verts`; zero inside. Brush hulls have about ten
 /// vertices, so the faces are found by testing every vertex triple.
+/// @derived APostProcessVolume::EncompassesPoint (ShooterGame.exe rva 0x2c14490), distance to the brush hull
 pub fn hull_distance(verts: [math.Vec3], p: math.Vec3) -> f32 {
     let n = verts.len()
     let inside = true
@@ -291,6 +307,7 @@ pub fn hull_distance(verts: [math.Vec3], p: math.Vec3) -> f32 {
 }
 
 /// The volume's `LocalWeight` at camera position `p` (UE units).
+/// @derived FSceneView::StartFinalPostprocessSettings (ShooterGame.exe rva 0x2c5de90)
 pub fn post_volume_weight(v: PostVolume, p: math.Vec3) -> f32 {
     let w = std.f32.max(0.0f32, std.f32.min(1.0f32, v.blend_weight))
     if v.unbound { return w }
@@ -300,10 +317,12 @@ pub fn post_volume_weight(v: PostVolume, p: math.Vec3) -> f32 {
     w * (1.0f32 - dist / v.blend_radius)
 }
 
+/// @derived FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
 priv fn pv_mix(a: f32, b: f32, w: f32) -> f32 { a + (b - a) * w }
 
 /// Blends every volume covering `p` into `ms` and returns the colour-grading LUTs in play as
 /// `(package, weight)`, starting from the global enhance LUT at full weight.
+/// @derived FFinalPostProcessSettings::LerpTo (ShooterGame.exe rva 0x2c69ae0) / FSceneView::OverridePostProcessSettings (ShooterGame.exe rva 0x2c5ba00)
 pub fn apply_post_volumes(mut ms: MapSkySettings, vols: [PostVolume], p: math.Vec3) -> Vec<(str, f32)> {
     let luts = Vec.new<(str, f32)>()
     luts.push(("/Game/PrimalEarth/Effects/PostProcess/t_colorenhance_lut", 1.0f32))
@@ -345,6 +364,7 @@ pub fn apply_post_volumes(mut ms: MapSkySettings, vols: [PostVolume], p: math.Ve
 
 /// Bakes the weighted LUT strips, the unused remainder staying neutral, into one 256x16 RGBA
 /// strip: the same sum `FLUTBlenderPS<N>` takes on the GPU.
+/// @derived FLUTBlenderPS<N> weighted sum (Engine/GlobalShaderCache-PCD3D_SM5.bin)
 pub fn bake_grade_strip(content_root: str, luts: [(str, f32)]) -> Vec<u8> needs { std.sys.Fs } {
     let acc = Vec.filled(256u64 * 16u64 * 3u64, 0.0f32)
     let used = 0.0f32
@@ -379,6 +399,7 @@ pub fn bake_grade_strip(content_root: str, luts: [(str, f32)]) -> Vec<u8> needs 
 }
 
 /// Changes whenever a volume's weight at `p` moves by 1/32, so a moving camera re-uploads only then.
+/// @derived FSceneView::StartFinalPostprocessSettings (ShooterGame.exe rva 0x2c5de90)
 pub fn post_volume_key(vols: [PostVolume], p: math.Vec3) -> u64 {
     let key = 1469598103934665603u64
     for i in 0u64..vols.len() {
@@ -390,6 +411,7 @@ pub fn post_volume_key(vols: [PostVolume], p: math.Vec3) -> u64 {
 
 /// Blends the volumes at camera position `p` into `ms`, then uploads the settings and the
 /// matching colour-grading strip.
+/// @derived FSceneView::StartFinalPostprocessSettings (ShooterGame.exe rva 0x2c5de90)
 pub fn update_post_process_at(
     mut gpu_passes: GpuWorldPasses,
     ms: MapSkySettings,
@@ -406,6 +428,7 @@ pub fn update_post_process_at(
 }
 
 /// The camera's UE world position (cm): the scene is metres from the terrain origin, Y up.
+/// @derived FSceneView::StartFinalPostprocessSettings (ShooterGame.exe rva 0x2c5de90), view location in UE units
 pub fn camera_ue_position(cam: Camera, terrain: DecodedIslandTerrain) -> math.Vec3 {
     math.Vec3.new(
         terrain.origin_ue_x + cam.position.x / terrain.world_scale,
