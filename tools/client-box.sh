@@ -54,14 +54,19 @@ mkdir -p "$HOME/.cache/openark" "$HOME/.openark/truth-captures/pure-stock-v1-hel
 [ -e "$HOME/.cache/openark/slice-cache" ] || cp -r "$home/bundle/slice-cache" "$HOME/.cache/openark/slice-cache"
 cp "$home"/bundle/heldout_stock_*.json "$HOME/.openark/truth-captures/pure-stock-v1-heldout/"
 
-# ARK's files name each other without minding capitals, as Windows allows. The mount does the same.
+# ARK's files name each other without minding capitals, as Windows allows. The mount does the same. It lasts as long as this run.
 ark=$home/ark
-if ! mountpoint -q "$ark"; then
-  mkdir -p "$ark"
-  RCLONE_CONFIG_MAPS_TYPE=http RCLONE_CONFIG_MAPS_URL=$from/ark-client-maps/ RCLONE_CONFIG_ARK_TYPE=union \
-    RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro maps::ro" \
-    rclone mount ark: "$ark" --daemon --read-only --vfs-case-insensitive --vfs-cache-mode full \
-    --cache-dir "$home/read" --vfs-cache-max-size 4G --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log"
-fi
+fusermount3 -uz "$ark" 2>/dev/null || true
+mkdir -p "$ark"
+trap 'fusermount3 -uz "$ark"' EXIT
+RCLONE_CONFIG_MAPS_TYPE=http RCLONE_CONFIG_MAPS_URL=$from/ark-client-maps/ RCLONE_CONFIG_ARK_TYPE=union \
+  RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro maps::ro" \
+  rclone mount ark: "$ark" --daemon --read-only --vfs-case-insensitive --vfs-cache-mode full \
+  --cache-dir "$home/read" --vfs-cache-max-size 4G --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log"
+# score.ts builds from its own copy of the tree, which needs its packages beside it.
+build=$HOME/.cache/openark-client-truth/source/blood-ark-client
+mkdir -p "$build"
+cp blood-ark-client/package.blood blood-ark-client/package.lock "$build/"
+(cd "$build" && blood pkg fetch >/dev/null)
 export ARK_DIR=$ark VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
-exec bun truth-pack/score.ts "$@"
+bun truth-pack/score.ts "$@"
