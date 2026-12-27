@@ -2617,8 +2617,7 @@ pub fn umg_compute_font_scale(font: UmgFont, info: UmgFontInfo, ui_scale: f32) -
 /// @derived FSlateFontMeasure::Measure (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
 pub fn umg_measure_text_line_px(font: UmgFont, text: str, scale: f32) -> f32 {
     let w = 0.0f32
-    for i in 0..text.len() {
-        let ch = text.byte(i).to_u32()
+    for ch in text.chars() {
         if font.glyph_for_char(ch) is .Some(g) {
             w += font.char_advance_texels(g) * scale
         } else if ch == 32u32 {

@@ -353,8 +353,7 @@ priv fn umg_measure_text_visual_vbounds(font: UmgFont, line: str, scale: f32) ->
     let found = false
     let min_top = 0.0f32
     let max_bot = 0.0f32
-    for ci in 0..line.len() {
-        let code = line.byte(ci).to_u32()
+    for code in line.chars() {
         if code <= 32u32 { continue }
         if font.glyph_for_char(code) is .Some(g) {
             if g.v_size > 0i32 {
@@ -437,8 +436,7 @@ pub fn umg_emit_text_quads_clipped(
                 color_linear
             }
             let cx = lx
-            for ci in 0..line.len() {
-                let code = line.byte(ci).to_u32()
+            for code in line.chars() {
                 if font.glyph_for_char(code) is .Some(g) {
                     let adv = font.char_advance_texels(g) * scale
                     if code > 32u32 && g.u_size > 0i32 && g.v_size > 0i32 {
