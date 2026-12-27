@@ -25,6 +25,7 @@ openark-server-truth check --pack <dir> --content <dir>    the recorder's: stock
 openark-server-truth content <dir>    one hash over every byte of the game files
 openark-server-truth show <stock.jsonl> [<net-layout.txt>]    prints every message of a recording, one a line
 openark-server-truth cut <stock.jsonl> <seconds of play> <out.jsonl>    the recorder's: keeps the play, drops the idle tail
+openark-server-truth learn <layouts.txt> <net-layout.txt>...    the recorder's: keeps what these say of classes the first knows nothing of
 openark-server-truth strip <pack> <names.txt> <out>    the recorder's: the same pack with every listed name and address replaced
 openark-server-truth hungry <in.ark> <DinoID1:DinoID2> <food> <out.ark>    the recorder's: a world where that wild creature has only this much food in it";
 
@@ -42,6 +43,7 @@ fn main() {
         Some("show") if matches!(args.len(), 2 | 3) => show(&args[1], args.get(2)),
         Some("cut") if args.len() == 4 => cut(&args[1], &args[2], &args[3]),
         Some("hungry") if args.len() == 5 => args[3].parse().map_err(|e| format!("{}: {e}", args[3])).and_then(|food| hungry::hungry(Path::new(&args[1]), &args[2], food, Path::new(&args[4]))).map(|said| println!("{said}")),
+        Some("learn") if args.len() >= 3 => learn(Path::new(&args[1]), &args[2..]),
         Some("strip") if args.len() == 4 => strip::strip(Path::new(&args[1]), Path::new(&args[2]), Path::new(&args[3])),
         _ => Err(format!("usage:\n{USAGE}")),
     };
@@ -422,12 +424,28 @@ fn parts(text: &str) -> impl Iterator<Item = (&str, &str)> {
     })
 }
 
+/// Adds to `layouts.txt` the classes these dumps have and it lacks. The pack keeps what every recording ever made said, so an animal
+/// only a replaced recording met can still be read.
+fn learn(all: &Path, dumps: &[String]) -> Res<()> {
+    let mut text = if all.exists() { read(all)? } else { String::new() };
+    let mut have: std::collections::HashSet<String> = blocks(&text).iter().map(|(class, _)| class.to_string()).collect();
+    let before = have.len();
+    for dump in dumps {
+        let dump = read(Path::new(dump))?;
+        let more: Vec<_> = blocks(&dump).into_iter().filter(|(class, _)| !have.contains(*class)).collect();
+        for (_, block) in &more { text += block; }
+        have.extend(more.iter().map(|(class, _)| class.to_string()));
+    }
+    println!("{} classes known, {} of them new", have.len(), have.len() - before);
+    std::fs::write(all, text).map_err(|e| format!("{}: {e}", all.display()))
+}
+
 /// What the real server had for every class it replicated in this recording, and after it for the classes only another recording of
-/// the same game has: a build may show a raptor where stock had none in view, and it reads the same there.
+/// the same game has, one in the pack or an older one (`layouts.txt`): a build may show a raptor where stock had none in view, and it reads the same there.
 fn tables(pack: &Path, name: &str) -> Res<String> {
     static EVERY: std::sync::OnceLock<Res<Vec<String>>> = std::sync::OnceLock::new();
     let of = |n: &str| read(&pack.join("sessions").join(n).join("net-layout.txt"));
-    let every = EVERY.get_or_init(|| names(pack)?.iter().map(|n| of(n)).collect()).as_ref().map_err(Clone::clone)?;
+    let every = EVERY.get_or_init(|| names(pack)?.iter().map(|n| of(n)).chain([read(&pack.join("layouts.txt"))]).collect()).as_ref().map_err(Clone::clone)?;
     let mut text = of(name)?;
     if !text.ends_with('\n') { text.push('\n') }
     // And for its parts: which class each is, where no two recordings say otherwise.
