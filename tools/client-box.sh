@@ -44,13 +44,13 @@ mkdir -p "$HOME/.cache/openark" "$HOME/.openark/truth-captures/pure-stock-v1-hel
 if [ "$(cat "$home/bundle/size" 2>/dev/null)" != "$size" ]; then
   # The server is a quarter of a second away, so one stream crawls; sixteen pieces at once do not.
   piece=16777216
-  rm -rf "$home/pieces" "$home/bundle.part"
+  rm -rf "$home/pieces" "$home/bundle.part" "$home/bundle"
   mkdir -p "$home/pieces" "$home/bundle.part"
   export from piece home
   seq -w 0 1 999 | head -n $(((size + piece - 1) / piece)) | xargs -P16 -I{} bash -c \
     'n=$((10#{})); curl -fsS --retry 5 --retry-all-errors -r $((n * piece))-$((n * piece + piece - 1)) -o "$home/pieces/{}" "$from/client.tar.zst"'
   cat "$home"/pieces/* | tar --zstd -xf - -C "$home/bundle.part"
-  rm -rf "$home/pieces" "$home/bundle" "$home/read"
+  rm -rf "$home/pieces"
   cp -r "$home/bundle.part/slice-cache" "$HOME/.cache/openark/"
   rm -rf "$home/bundle.part/slice-cache"
   echo "$size" >"$home/bundle.part/size"
