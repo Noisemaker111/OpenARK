@@ -559,6 +559,8 @@ pub struct MapSkySettings {
     pub bloom_dirt_tint_r: f32
     pub auto_exposure_min: f32
     pub auto_exposure_max: f32
+    pub snow_exposure_max: f32
+    pub has_snow_exposure_max: bool
     pub ao_intensity: f32
     pub dir_light_mult: f32
     pub sky_light_mult: f32
@@ -622,6 +624,8 @@ pub fn MapSkySettings.neutral() -> MapSkySettings {
         bloom_dirt_tint_r: 0.5f32,
         auto_exposure_min: 1.0f32,
         auto_exposure_max: 2.0f32,
+        snow_exposure_max: 0.0f32,
+        has_snow_exposure_max: false,
         ao_intensity: 0.72f32,
         dir_light_mult: 3.2f32,
         sky_light_mult: 0.25f32,
@@ -688,6 +692,7 @@ pub fn apply_day_cycle_sample_into(mut ms: MapSkySettings, dc: CookedDayCycleSam
     if dc.has_bloom_intensity { ms.bloom_intensity = dc.bloom_intensity }
     if dc.has_bloom_threshold { ms.bloom_threshold = dc.bloom_threshold }
     if dc.has_auto_exposure_max { ms.auto_exposure_max = dc.auto_exposure_max }
+    if dc.has_snow_exposure_max { ms.snow_exposure_max = dc.snow_exposure_max; ms.has_snow_exposure_max = true }
     ms.atmo_visible = dc.atmo_visible
     if dc.has_truesky_haze { ms.truesky_haze = dc.truesky_haze }
     if dc.has_truesky_clouds {
