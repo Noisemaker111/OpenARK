@@ -4,11 +4,13 @@
 # 376030, 22.9 GB, 10 GB sent, 5 minutes on a GitHub runner), and the Workshop mods the recordings use are free too. Steam's
 # own steamcmd is 32-bit and on some runners never gets online, so DepotDownloader fetches both.
 # ARK_FILES, when set, lists the only server files to fetch (the queue on GitHub: the ones the score and tests open).
+# ARK_SERVER_DIR, when set, is where the server goes instead of /srv/ark/server (a T3 box, which may not create /srv/ark).
 # The folder gets its name last, so a half-made one never looks whole.
 set -euo pipefail
 version=3.4.0
-part=/srv/ark/server.part
-[ ! -e /srv/ark/server ] || exit 0
+server=${ARK_SERVER_DIR:-/srv/ark/server}
+part=$server.part
+[ ! -e "$server" ] || exit 0
 mkdir -p /opt/depotdownloader "$part"
 if [ ! -x /opt/depotdownloader/DepotDownloader ]; then
   zip=$(mktemp)
@@ -28,4 +30,4 @@ for id in ${ARK_MODS:-1404697612 1967741708 1428596566 569786012 761535755 56223
   waits="$waits $!"
 done
 for pid in $waits; do wait "$pid"; done
-mv "$part" /srv/ark/server
+mv "$part" "$server"
