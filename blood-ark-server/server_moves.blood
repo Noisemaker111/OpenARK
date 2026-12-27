@@ -103,6 +103,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
                 SURVIVOR_CAPSULE_RADIUS,
                 stance_half_height,
                 srv.actors.floor_z[ai],
+                Vec3.new(srv.actors.vx[ai], srv.actors.vy[ai], srv.actors.vz[ai]).len() <= RESTING_SPEED,
             )
             srv.actors.floor_z[ai] = gz
             moved = auth_c
