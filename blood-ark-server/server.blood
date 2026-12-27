@@ -717,7 +717,7 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
 }
 
 /// An account that joins again gets the number it had: the game mode hands a returning player their old state.
-/// @derived ShooterGameServer.pdb AGameMode::AddInactivePlayer, AGameMode::FindInactivePlayer
+/// @derived inferred from the recorded real server, not decompiled: AGameMode::AddInactivePlayer, AGameMode::FindInactivePlayer
 fn ArkServer.player_state_id(mut srv: ArkServer, pi: u64) -> i32 {
     let account = srv.peers[pi].handshake.steam_id
     if srv.player_state_ids.lookup(account) is .Some(id) { return id }

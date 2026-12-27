@@ -47,7 +47,7 @@ fn ArkServer.load_held_weapons(mut srv: ArkServer, save: ArkSave) {
 
 /// Writes the team each held weapon was last shown with on the weapon's saved object. It takes its
 /// team when equipped, so one drawn again since its owner joined a tribe has the tribe's.
-/// @derived ShooterGameServer.pdb AShooterWeapon::OnEquip (0x00f41300) TargetingTeam, UWorld::SaveToFile
+/// @derived inferred from the recorded real server, not decompiled: AShooterWeapon::OnEquip (0x00f41300) TargetingTeam, UWorld::SaveToFile
 fn ArkServer.save_held_weapons(srv: ArkServer, mut save: ArkSave, mut idx: SavePatchIndex) {
     for ai in 0..srv.actors.len() {
         if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 || ai >= srv.inventories.len() { continue }

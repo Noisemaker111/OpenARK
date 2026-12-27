@@ -41,7 +41,7 @@ fn ArkServer.disconnect_peer(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
 }
 
 /// A survivor told at login that their tribe is gone leaves no tribe in their saved data.
-/// @derived ShooterGameServer.pdb AShooterGameMode::Logout, UPrimalPlayerData::SavePlayerData MyData.TribeID
+/// @derived inferred from the recorded real server, not decompiled: AShooterGameMode::Logout, UPrimalPlayerData::SavePlayerData MyData.TribeID
 fn ArkServer.forget_gone_tribe(mut srv: ArkServer, pi: u64) {
     if srv.tribes.tribe_id_for_player(srv.player_id(pi)).is_some() { return }
     let sid = srv.peers[pi].handshake.steam_id

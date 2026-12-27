@@ -240,7 +240,7 @@ priv fn ArkServer.saved_sleeper_weapon(mut srv: ArkServer, save: ArkSave, index:
 
 /// Writes each body nobody has woken where it lies, leaning as it was saved, with its weapon moved as
 /// far as it has. Stock saves an actor where it is, so a restart lifts a body again.
-/// @derived ShooterGameServer.pdb UWorld::SaveToFile actor transform, APrimalCharacter::SetSleeping (0x004d1c00) SetActorLocation Z + 1
+/// @derived inferred from the recorded real server, not decompiled: UWorld::SaveToFile actor transform, APrimalCharacter::SetSleeping (0x004d1c00) SetActorLocation Z + 1
 fn ArkServer.save_sleeper_rests(srv: ArkServer, mut save: ArkSave) {
     for ai in 0..srv.actors.len() {
         if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 { continue }
