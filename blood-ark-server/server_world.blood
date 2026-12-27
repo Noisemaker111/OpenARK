@@ -211,7 +211,7 @@ pub fn ArkServer.load_world_from_save_file(
     // Those saved dead already left their bodies.
     for i in 0..srv.actors.len() {
         if srv.actors.kind[i] == KIND_PLAYER && i < srv.gameplay.len() && srv.gameplay.is_dead[i] != 0u8 {
-            srv.fallen_sleepers.push(FallenSleeper { actor: i, bag_id: 0u32, bitten_in: 0.0f32 })
+            srv.fallen_sleepers.push(FallenSleeper { actor: i, bag_id: 0u32 })
         }
     }
     srv.load_script_values(parsed)

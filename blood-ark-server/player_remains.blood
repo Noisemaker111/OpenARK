@@ -38,8 +38,6 @@ pub struct SeenRemains {
 pub struct FallenSleeper {
     pub actor: u64
     pub bag_id: u32
-    /// Seconds until the creature that killed them bites the body again; 0 when none will.
-    pub bitten_in: f32
 }
 
 /// Moves what drops on death into `bag`; engrams and the Specimen Implant stay.
@@ -194,15 +192,14 @@ pub fn ArkServer.step_remains(mut srv: ArkServer, dt: f32) {
         }
         srv.decompose_body(i)
     }
-    srv.step_fallen_sleepers(dt)
+    srv.step_fallen_sleepers()
 }
 
-/// A sleeper who dies stays where they lay as a body. When a wild creature killed them its next
-/// bite, one attack later, destroys the body, and what it held is left in a cache that lasts as
-/// long as the body had left.
-/// Inferred from recordings (stay-take1 and take2: killed, hit again 0.9 s later,
-/// `DeathHarvestingFadeOut`, the cache with the body's `CorpseDestructionTime`), not from decompiled code.
-priv fn ArkServer.step_fallen_sleepers(mut srv: ArkServer, dt: f32) {
+/// A sleeper who dies stays where they lay as a body.
+/// The 1800 s it lasts is inferred from recordings (`CorpseDestructionTime` in stay, crossbow and
+/// station takes), not from decompiled code. Not built: stock's creature bites the body again, which
+/// turns it into a death cache at once.
+priv fn ArkServer.step_fallen_sleepers(mut srv: ArkServer) {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     for ai in 0..n {
         if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.is_dead[ai] == 0u8 || srv.actors.mode[ai] == MODE_NONE || srv.departed.contains(ai) { continue }
@@ -211,7 +208,7 @@ priv fn ArkServer.step_fallen_sleepers(mut srv: ArkServer, dt: f32) {
         if played { continue }
         // One that already left its body keeps it as it is.
         if srv.kill_player_actor(ai).is_none() {
-            srv.fallen_sleepers.push(FallenSleeper { actor: ai, bag_id: 0u32, bitten_in: 0.0f32 })
+            srv.fallen_sleepers.push(FallenSleeper { actor: ai, bag_id: 0u32 })
             continue
         }
         let guid = srv.sleeper_guid(ai)
@@ -221,32 +218,9 @@ priv fn ArkServer.step_fallen_sleepers(mut srv: ArkServer, dt: f32) {
         srv.structures.death_bags[i].x = at.x
         srv.structures.death_bags[i].y = at.y
         srv.structures.death_bags[i].z = at.z
-        // The recorded sleeper's body and its cache end 1800 s after the death.
         srv.structures.death_bags[i].body_secs = DEATH_BAG_LIFETIME_SECS
         srv.hand_over_sleeper(ai, guid)
-        let bitten_in = for k in 0..n {
-            if srv.actors.kind[k] != KIND_PLAYER && srv.gameplay.is_dead[k] == 0u8 && srv.gameplay.is_tamed[k] == 0u8
-                && srv.gameplay.target_actor_idx[k] == ai.to_i32() { break srv.gameplay.attack_cooldown[k] }
-        } else { 0.0f32 }
-        let bag_id = srv.structures.death_bags[i].bag_id
-        srv.fallen_sleepers.push(FallenSleeper { actor: ai, bag_id, bitten_in })
-    }
-    for f in 0..srv.fallen_sleepers.len() {
-        let left = srv.fallen_sleepers[f].bitten_in
-        if left <= 0.0f32 { continue }
-        srv.fallen_sleepers[f].bitten_in = if left > dt { left - dt } else { 0.0f32 }
-        if left > dt { continue }
-        let bag_id = srv.fallen_sleepers[f].bag_id
-        let ai = srv.fallen_sleepers[f].actor
-        for i in 0..srv.structures.death_bags.len() {
-            if srv.structures.death_bags[i].bag_id != bag_id || srv.structures.death_bags[i].body_secs <= 0.0f32 { continue }
-            let kept_for = srv.structures.death_bags[i].body_secs
-            srv.decompose_body(i)
-            srv.structures.death_bags[i].remaining_lifetime = kept_for
-            let name = srv.structures.death_bags[i].owner_name.clone()
-            let level = srv.gameplay.base_level[ai] + srv.gameplay.extra_level[ai].to_u32().to_i32()
-            srv.structures.death_bags[i].owner_name = "$name - Lvl $level"
-        }
+        srv.fallen_sleepers.push(FallenSleeper { actor: ai, bag_id: srv.structures.death_bags[i].bag_id })
     }
 }
 
@@ -301,15 +275,6 @@ priv fn ArkServer.is_live_pawn(srv: ArkServer, guid: NetworkGuid) -> bool {
     false
 }
 
-/// The container's fields plus the two a death cache adds.
-/// @derived recorded net layout of DeathItemCache_PlayerDeath_C: handles 70 and 76
-priv fn build_death_cache_layout() -> RepLayout {
-    let l = build_stock_structure_layout(true)
-    l.add(70u16, "DeathCacheCreationTime", .Double, .InitialOnly)
-    l.add(76u16, "DeathCacheCharacterID", .UInt64, .InitialOnly)
-    l
-}
-
 /// Spawns a corpse (the survivor pawn, dead) or an item cache on a new channel.
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor (0x024fc8d0)
 priv fn ArkServer.open_remains(mut srv: ArkServer, pi: u64, i: u64) {
@@ -319,7 +284,7 @@ priv fn ArkServer.open_remains(mut srv: ArkServer, pi: u64, i: u64) {
     let rot = Rotator { pitch: 0.0f32, yaw: srv.structures.death_bags[i].yaw, roll: 0.0f32 }
     let team = srv.structures.death_bags[i].owner_tribe_id
     let name = srv.structures.death_bags[i].owner_name.clone()
-    let layout = if body { build_shooter_character_layout() } else { build_death_cache_layout() }
+    let layout = if body { build_shooter_character_layout() } else { build_stock_structure_layout(true) }
     let vals = layout.default_values()
     let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
@@ -333,18 +298,10 @@ priv fn ArkServer.open_remains(mut srv: ArkServer, pi: u64, i: u64) {
     } else {
         let _ = layout.set_by_name(mut vals, "OwnerName", .Str { v: move name })
         let _ = layout.set_by_name(mut vals, "CurrentItemCount", .Int32 { v: srv.structures.death_bags[i].inventory.held_count() })
-        // Health, the times and the character as the recorded cache says them.
-        let now = srv.world_time_secs()
-        let until = now + srv.structures.death_bags[i].remaining_lifetime.to_f64()
-        let _ = layout.set_by_name(mut vals, "ReplicatedHealth", .Float { v: 100.0f32 })
-        let _ = layout.set_by_name(mut vals, "MaxHealth", .Float { v: 100.0f32 })
-        let _ = layout.set_by_name(mut vals, "LastInAllyRangeTime", .Double { v: now })
-        let _ = layout.set_by_name(mut vals, "StructureID", .UInt32 { v: srv.structures.death_bags[i].bag_id.wrapping_mul(2654435761u32) })
-        let _ = layout.set_by_name(mut vals, "NetDestructionTime", .Double { v: until })
-        let _ = layout.set_by_name(mut vals, "DeathCacheCreationTime", .Double { v: until - DEATH_BAG_LIFETIME_SECS.to_f64() })
-        let _ = layout.set_by_name(mut vals, "DeathCacheCharacterID", .UInt64 { v: srv.structures.death_bags[i].owner_steam_id })
     }
-    let archetype = if body { srv.stock_guids.bp_player_pawn_archetype } else { srv.struct_guids.death_bag_archetype }
+    let bag_id = srv.structures.death_bags[i].bag_id
+    let slept: Option<u64> = for f in 0..srv.fallen_sleepers.len() { if srv.fallen_sleepers[f].bag_id == bag_id { break Option.Some(srv.fallen_sleepers[f].actor) } } else { Option.None }
+    let archetype = if !body { srv.struct_guids.death_bag_archetype } else if slept is .Some(ai) { srv.sleeper_archetype(ai) } else { srv.stock_guids.bp_player_pawn_archetype }
     let inv_layout = build_inventory_component_layout()
     let inv_vals = inv_layout.default_values()
     let _ = inv_layout.set_by_name(mut inv_vals, "bIsActive", .Bool { v: true })
@@ -360,10 +317,6 @@ priv fn ArkServer.open_remains(mut srv: ArkServer, pi: u64, i: u64) {
         rep_state: move shadow,
     })
     let ch = ActorChannel.new(srv.take_channel(pi), guid, layout)
-    // Stock says these even when off.
-    if !body {
-        for field in ["bIsLocked", "bIsPinLocked", "bHasFuel"] { let _ = layout.set_by_name(mut ch.rep_state.values, field, .Bool { v: true }) }
-    }
     let spawn = ActorSpawnHeader.dynamic(guid, archetype, pos, rot)
     let flags = ReplicationFlags { net_initial: true, net_owner: false, net_simulated: true, rep_physics: false }
     if (try {
@@ -688,33 +641,27 @@ pub fn hydrate_remains(mut sw: StructureWorld, save: ArkSave, oi: u64, bid: u32,
     loaded
 }
 
-test "a sleeper a creature kills leaves a body, and its next bite leaves a cache" {
+test "a sleeper who is killed leaves one body holding their items" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("Sleeper", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
         let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
-        for n in 0u32..2u32 {
+        for n in 0u32..1u32 {
             srv.actors.push(WorldActor {
                 actor_id: n + 1u32, px: 500.0f32, py: 600.0f32, pz: 100.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
                 ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 0.0f32, stamina: pst.max_stamina, max_stamina: pst.max_stamina,
                 health: pst.max_health, max_health: pst.max_health, max_walk_speed: MAX_WALK_SPEED, floor_z: 100.0f32, water_z: -200.0f32,
-                ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: if n == 0u32 { KIND_PLAYER } else { KIND_DINO },
+                ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
             })
-            srv.gameplay.push(make_actor_gameplay_row(pst, 500.0f32, 600.0f32, 100.0f32, 1i32, n == 0u32, n + 1u32))
+            srv.gameplay.push(make_actor_gameplay_row(pst, 500.0f32, 600.0f32, 100.0f32, 1i32, true, n + 1u32))
             srv.inventories.push(ActorInventory.new(n.to_u64(), NetworkGuid.invalid(), pst.max_weight))
             srv.metadata.push(ActorMetadata.player("Sleeper", 519161423u64, ""))
         }
         let _ = srv.inventories[0].add_item(ITEM_WOOD, 30u32, -1i32)
         srv.gameplay.is_dead[0] = 1u8
-        srv.gameplay.target_actor_idx[1] = 0i32
-        srv.gameplay.attack_cooldown[1] = 0.9f32
         srv.step_remains(0.1f32)
-        assert srv.structures.death_bags.len() == 1u64 && srv.structures.death_bags[0].body_secs == DEATH_BAG_LIFETIME_SECS
-        let body = srv.structures.death_bags[0].actor_guid
-        srv.step_remains(0.9f32)
-        srv.step_remains(0.9f32)
-        assert srv.structures.death_bags.len() == 1u64 && srv.structures.death_bags[0].body_secs == 0.0f32
-        assert srv.structures.death_bags[0].actor_guid != body && !srv.structures.death_bags[0].consumed
+        srv.step_remains(0.1f32)
+        assert srv.structures.death_bags.len() == 1u64
+        assert srv.structures.death_bags[0].body_secs > DEATH_BAG_LIFETIME_SECS - 1.0f32
         assert srv.structures.death_bags[0].inventory.count_kind(ITEM_WOOD) == 30u32
-        assert srv.structures.death_bags[0].owner_name.starts_with("Sleeper - Lvl ")
     }
 }
