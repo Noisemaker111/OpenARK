@@ -1,0 +1,20 @@
+name: hosted-probe
+on:
+  push:
+    branches: [ci/hosted-queue]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - run: |
+          df -h / /mnt; nproc; free -g
+          sudo mkdir -p /mnt/probe && sudo chown "$USER" /mnt/probe && cd /mnt/probe
+          curl -fsSL https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip -o d.zip
+          python3 -m zipfile -e d.zip dd && chmod +x dd/DepotDownloader
+          for id in 731604991 562231559; do ./dd/DepotDownloader -app 346110 -pubfile $id -dir mod-$id | tail -5 || echo "FAILED $id"; find mod-$id -maxdepth 2 | head -20; find mod-$id -type f | wc -l; du -sh mod-$id; find mod-$id -maxdepth 2 -name mod.info | head; done
+          echo 'regex:^ShooterGame/Content/' > list.txt
+          time ./dd/DepotDownloader -app 376030 -os linux -filelist list.txt -dir server -max-downloads 32 > depot.log 2>&1; tail -3 depot.log
+          du -sh server server/ShooterGame/Content; df -h / /mnt
