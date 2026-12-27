@@ -7,7 +7,7 @@ permissions:
 jobs:
   prove:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
@@ -23,19 +23,17 @@ jobs:
         with:
           tools-key: ${{ secrets.QUEUE_TOOLS_KEY }}
           packs: '["refs/openark-pack/9af0ccd2a663580c"]'
-      - name: Install
-        run: bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile)
-      - name: Server score, the change the box judged in run 52035920842
+      - name: Compile trunk's Rust tests
         run: |
-          git checkout -q 33f706195 -- blood-ark-server blood-ark-core blood-ark-bpvm
-          start=$SECONDS; bun truth/score.ts --base b7f17aa9a || echo "SCORE FAILED"; echo "took $((SECONDS-start)) s"
-          git checkout -q HEAD -- blood-ark-server blood-ark-core blood-ark-bpvm
-      - name: Blood, every test
-        if: always()
+          git worktree add -q --detach ~/.queue/OpenARK origin/main
+          echo tools/check.ts > "$RUNNER_TEMP/waiting-files"
+          start=$SECONDS; bun tools/queue-needs.ts build ~/.queue/OpenARK; echo "took $((SECONDS-start)) s"
+      - name: What the queue judges, side by side - score of run 52040034010, every Blood and Rust test
         run: |
+          cd ~/.queue/OpenARK
+          bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile)
           blood pkg fetch
-          start=$SECONDS; BLOOD_TEST_TIMEOUT_MS=120000 timeout 900 blood test || echo "BLOOD FAILED"; echo "took $((SECONDS-start)) s"
-      - name: Rust, every test
-        if: always()
-        run: |
-          start=$SECONDS; bun tools/check.ts --rust-only || echo "RUST FAILED"; echo "took $((SECONDS-start)) s"
+          (start=$SECONDS; bun truth/score.ts --base 33f706195 || echo "SCORE FAILED"; echo "score took $((SECONDS-start)) s") > "$RUNNER_TEMP/score.log" 2>&1 &
+          start=$SECONDS; BLOOD_TEST_TIMEOUT_MS=120000 timeout 600 blood test || echo "BLOOD FAILED"; echo "blood took $((SECONDS-start)) s"
+          start=$SECONDS; bun tools/check.ts --rust-only || echo "RUST FAILED"; echo "rust took $((SECONDS-start)) s"
+          wait; cat "$RUNNER_TEMP/score.log"

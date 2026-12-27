@@ -23,6 +23,10 @@ runs:
         sudo chmod +x /usr/local/bin/compute
         # A server can say hundreds of packets in one tick; the replay loses some without room for them.
         sudo sysctl -qw net.core.rmem_max=16777216
+        # Once, up front: two cargo commands that install the toolchain at the same time break each other.
+        rustup toolchain install
+        export PATH="$HOME/.blood/bin:$PATH"
+        blood pkg fetch
     - uses: actions/checkout@v5
       with:
         repository: Noisemaker111/tokens-and-context
