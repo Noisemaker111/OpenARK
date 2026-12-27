@@ -1,5 +1,5 @@
 // `openark net convert <recording.bin> <out.jsonl> [--peer <ip:port>]`: offline export of an ASE net recording for
-// stock-compare, plus what the server recorder (bun truth/record.ts stock <scene>) uses. Recordings hold player and
+// offline replay, plus what the server recorder (bun truth/record.ts stock <scene>) uses. Recordings hold player and
 // tribe names: keep both files private under ignored target/net/. Nothing here starts ARK.
 import { resolve } from "node:path";
 import { shQuote, sshRun } from "../ark-render/tools/lib/ssh.ts";

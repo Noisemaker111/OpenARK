@@ -1,5 +1,7 @@
 # Blood ARK Server (`blood-ark-server`) — Architecture Feasibility Map & Roadmap
 
+The paused Rust server crates compared below (everything under `games/evolved/` except the save, package and wire readers and the two reference crates) were deleted from trunk on 2026-12-27. Read them from git history.
+
 An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evolved/`) server stack in Blood (`v0.0.19`), grounded in the real 18 crates (~217k LOC total; ~189k LOC runtime excluding offline PDB/ABI tooling) and what Slice 1 proved on Linux x86_64.
 
 ## Executive Verdict

@@ -16,7 +16,7 @@
 //   probe    per map: running pid and whether its arkfix host can hot-swap (arkfix-loaded.json)
 //   plan     `ark promote all --arkfix A --livemods L --maps <..> --dry-run --json` (the gate's own plan)
 //   verify   `ark gate verify` offline check (ELF exports, ShooterGameServer prologues/GOT/globals,
-//            isolated dlopen(RTLD_NOW)+dlsym) + local mod-infra/offset-lint/wire-pdb-lint; records a
+//            isolated dlopen(RTLD_NOW)+dlsym) + local mod-infra/offset-lint; records a
 //            verified pass in /srv/ark/gate/passes/ without ever booting ShooterGameServer
 //   promote  `ark promote all ... --maps <changing maps>`: canary first; a host that can hot-swap takes the
 //            libraries in place (world saved first), any other goes through the seamless handover (new server
