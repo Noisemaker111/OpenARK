@@ -11,7 +11,7 @@ priv fn zero_alloc_stock_move_check(
     from_loc: Vec3,
     claimed_loc: Vec3,
 ) -> (Vec3, bool, bool) {
-    let (acc, _, swim_opt, adj) = w.resolve_stock_character_move(from_loc, claimed_loc, SURVIVOR_CAPSULE_RADIUS, SURVIVOR_CAPSULE_HALF_HEIGHT, -15500.0f32)
+    let (acc, _, swim_opt, adj) = w.resolve_stock_character_move(from_loc, claimed_loc, SURVIVOR_CAPSULE_RADIUS, SURVIVOR_CAPSULE_HALF_HEIGHT, -15500.0f32, false)
     (acc, adj, swim_opt.is_some())
 }
 

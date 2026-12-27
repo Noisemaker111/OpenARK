@@ -41,11 +41,13 @@ pub struct StructureScripts {
     pub kinds: Map<u16, Vec<StructureScriptProp>>
     pub filled: Map<u16, FilledRule>
     pub saved: Map<u32, Vec<(str, RepPropValue)>>
+    /// Kinds whose script locks a structure as it starts.
+    pub locking: Vec<u16>
 }
 
 /// @derived ShooterGameServer.pdb UClass::ClassReps
 pub fn StructureScripts.empty() -> StructureScripts {
-    StructureScripts { kinds: Map.new<u16, Vec<StructureScriptProp>>(), filled: Map.new<u16, FilledRule>(), saved: Map.new<u32, Vec<(str, RepPropValue)>>() }
+    StructureScripts { kinds: Map.new<u16, Vec<StructureScriptProp>>(), filled: Map.new<u16, FilledRule>(), saved: Map.new<u32, Vec<(str, RepPropValue)>>(), locking: Vec.new<u16>() }
 }
 
 /// A class's Blueprint packages, the most derived first.
@@ -245,6 +247,8 @@ priv fn ArkServer.start_station(mut srv: ArkServer, roots: ArkMapRoots, kind: u6
     }
     if ran is .Err(detail) { srv.not_1to1("bp:$class", detail) }
     let .Some((id, bag)) = made else { return }
+    let locked: Option<blood_ark_bpvm.Value> = try { .Some(rt.host.memory.get_property(id, "bIsLocked")?) } catch { _ => .None }
+    if locked is .Some(.Bool(true)) { srv.structure_scripts.locking.push(kind.to_u16()) }
     for i in 0..props.len() {
         let held: Option<blood_ark_bpvm.Value> = try { .Some(rt.host.memory.get_property(id, props[i].name)?) } catch { _ => .None }
         let .Some(val) = held else { continue }

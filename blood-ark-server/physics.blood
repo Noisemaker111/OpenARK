@@ -2744,6 +2744,13 @@ pub const SURVIVOR_WALKABLE_FLOOR_Z: f32 = 0.7771459f32
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::AdjustFloorHeight
 pub const CHARACTER_FLOOR_DIST: f32 = 2.15f32
 
+/// A height read from a save and the client's rounding of it differ by no more than this.
+/// @derived UE4.5 UCharacterMovementComponent::PhysWalking reuses CurrentFloor until the character has moved
+const SAME_HEIGHT_CM: f32 = 0.1f32
+/// The speed that rounding alone gives a standing survivor: that difference over one 30 Hz move.
+/// @derived UE4.5 UCharacterMovementComponent::PhysWalking reuses CurrentFloor until the character has moved
+const RESTING_SPEED: f32 = SAME_HEIGHT_CM * 30.0f32
+
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UCharacterMovementComponent::IsWalkable
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.sweep_grounded_obstacle(w: CollisionWorld, feet: Vec3, delta: Vec3, shape: CharacterCollisionShape, floor_z: f32) -> Option<PhysHit> {
@@ -2803,7 +2810,11 @@ pub fn CollisionWorld.resolve_stock_character_move(
     radius: f32,
     half_height: f32,
     fallback_floor_z: f32,
+    from_rest: bool,
 ) -> (Vec3, f32, Option<f32>, bool) {
+    // The first move out of a standstill still walks on the floor it stood on, so one who stands inside
+    // the ground is lifted only by the move after it.
+    let keeps_floor = from_rest && std.f32.abs(to_center.z - from_center.z) <= SAME_HEIGHT_CM
     let horiz = Vec3 { x: to_center.x - from_center.x, y: to_center.y - from_center.y, z: 0.0f32 }
     let adjusted = false
     let res_x = to_center.x
@@ -2853,7 +2864,7 @@ pub fn CollisionWorld.resolve_stock_character_move(
     let min_center_z = gz + half_height + CHARACTER_FLOOR_DIST
     let res_z = to_center.z
     // Reject underground clipping (> 18 cm below cooked heightfield + stance capsule half-height)
-    if res_z < min_center_z - 18.0f32 {
+    if !keeps_floor && res_z < min_center_z - 18.0f32 {
         res_z = min_center_z
         adjusted = true
     }

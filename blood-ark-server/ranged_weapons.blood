@@ -401,6 +401,7 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     let state = srv.ranged.shooters.lookup(pi) ?? ShooterState.idle()
     let .Some(p) = srv.spend_round(pi, ai) else { return }
     srv.show_shot(pi, p, args)
+    srv.show_fire(pi, p)
     let s = srv.ranged.profiles[p].stats
     let drawn = if state.pulled_at < 0.0 || s.pull_secs <= 0.0f32 { 0.0f32 } else { std.f32.min((srv.world_time_secs() - state.pulled_at).to_f32() / s.pull_secs, 1.0f32) }
     let top = s.speed_min + (s.speed_max - s.speed_min) * std.f32.max(drawn, 0.0f32)

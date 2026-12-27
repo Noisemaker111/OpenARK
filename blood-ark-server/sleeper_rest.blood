@@ -29,6 +29,9 @@ pub struct SleeperWeapon {
     pub archetype: NetworkGuid
     pub at: Vec3
     pub turned: Rotator
+    /// Where the save has the weapon from the body's saved spot. A save keeps this, not the shown
+    /// place: the next load lays it on the mesh again from here.
+    pub beside: Vec3
     /// The weapon's own object in the save.
     pub object: u64
     pub team: i32
@@ -235,6 +238,7 @@ priv fn ArkServer.saved_sleeper_weapon(mut srv: ArkServer, save: ArkSave, index:
         clip_shown,
         at: at.add(root.out(on_mesh)),
         turned: turned.rotator(),
+        beside: Vec3.new(w.x, w.y, w.z).sub(spot),
         object: row,
         team: (ws_read_i64(save, save.objects[row], "TargetingTeam", 0i32) ?? 0i64).to_i32(),
         clip: (ws_read_i64(save, save.objects[row], "CurrentAmmoInClip", 0i32) ?? 0i64).to_i32(),
@@ -242,8 +246,10 @@ priv fn ArkServer.saved_sleeper_weapon(mut srv: ArkServer, save: ArkSave, index:
 }
 
 /// Writes each body nobody has woken into the save. One a client has seen is kept where and how it was
-/// shown: the actor and its weapon there, and each ragdoll turn as its byte reads back. One nobody has
-/// seen keeps what it had. Inferred from worlds the real server saved again, not decompiled.
+/// shown: the actor there, each ragdoll turn as its byte reads back, and its weapon moved as far as the
+/// actor was. One nobody has seen keeps what it had. Inferred from recordings, not decompiled: with the
+/// pack world's saved weapon offset and root turn read once through its byte, the lifted body shows the
+/// weapon where the real server shows it after a rejoin and after a restart.
 fn ArkServer.save_sleeper_rests(srv: ArkServer, mut save: ArkSave) {
     for ai in 0..srv.actors.len() {
         if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 { continue }
@@ -258,9 +264,10 @@ fn ArkServer.save_sleeper_rests(srv: ArkServer, mut save: ArkSave) {
         if !rest.shown { continue }
         if srv.sleeper_bodies.get_view(ai) is .Some(body) { save_shown_turns(mut save.objects[index].extra, body.turns) }
         let .Some(weapon) = rest.weapon else { continue }
+        let .Some(held) = save.objects[weapon.object].location else { continue }
+        let beside = at.add(weapon.beside)
         save.objects[weapon.object].location = .Some(ActorTransform {
-            x: weapon.at.x, y: weapon.at.y, z: weapon.at.z,
-            pitch: weapon.turned.pitch, yaw: weapon.turned.yaw, roll: weapon.turned.roll,
+            x: beside.x, y: beside.y, z: beside.z, pitch: held.pitch, yaw: held.yaw, roll: held.roll,
         })
     }
 }
@@ -391,21 +398,25 @@ test "a save keeps a body where it was shown, and leaves one nobody saw where it
         })
     }
     let _ = srv.sleeper_pitch.insert(0u64, -20.0f32)
+    save.objects[1].location = .Some(ActorTransform { x: 3.0f32, y: 4.0f32, z: 35.0f32, pitch: 4.0f32, yaw: 5.0f32, roll: 6.0f32 })
     let weapon = SleeperWeapon {
         kind: ITEM_NONE, archetype: NetworkGuid.invalid(), at: Vec3.new(1.0f32, 2.0f32, 3.0f32),
-        turned: Rotator { pitch: 4.0f32, yaw: 5.0f32, roll: 6.0f32 }, object: 1u64, team: 0i32, clip: 0i32, clip_shown: false,
+        turned: Rotator { pitch: 7.0f32, yaw: 8.0f32, roll: 9.0f32 }, beside: Vec3.new(-7.0f32, -16.0f32, 5.0f32),
+        object: 1u64, team: 0i32, clip: 0i32, clip_shown: false,
     }
     let rest = SleeperRest { at: Vec3.new(10.0f32, 20.0f32, 31.0f32), weapon: .Some(weapon), fell: false, spot: Vec3.new(10.0f32, 20.0f32, 30.0f32), shown: false }
     let _ = srv.sleeper_rest.insert(0u64, rest)
     srv.save_sleeper_rests(mut save)
     let unseen = save.objects[0].location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
-    assert unseen.z == 30.0f32 && unseen.pitch == -20.0f32 && save.objects[1].location.is_none()
+    let untouched = save.objects[1].location ?? unseen
+    assert unseen.z == 30.0f32 && unseen.pitch == -20.0f32 && untouched.z == 35.0f32
     srv.mark_shown(0u64)
     for _ in 0..2 { srv.save_sleeper_rests(mut save) }
     let body = save.objects[0].location ?? unseen
     let held = save.objects[1].location ?? unseen
     assert body.z == 31.0f32 && body.yaw == 90.0f32
-    assert held.z == 3.0f32 && held.roll == 6.0f32
+    // The weapon rises with the body and no further, however often the world is saved.
+    assert held.x == 3.0f32 && held.y == 4.0f32 && held.z == 36.0f32 && held.roll == 6.0f32
     }
 }
 
