@@ -798,6 +798,8 @@ pub fn parse_ark_save(data: [u8]) -> ArkSave fails { SaveError } {
 pub struct SavedFoliageRow {
     pub kind: str
     pub visible: Vec<u32>
+    /// Where the first word of `visible` is in the actor's bytes.
+    pub words_at: u64
 }
 
 /// The rows an `InstancedFoliageActor` keeps after its properties, in its cooked table's order.
@@ -811,16 +813,25 @@ pub fn ArkSave.foliage_rows(s: ArkSave, extra: Vec<u8>) -> Vec<SavedFoliageRow> 
     let count = r.u32(data)?
     let kinds = build_tag_kind_table(s.names)
     for _ in 0..count {
-        let row = SavedFoliageRow { kind: "", visible: Vec.new<u32>() }
+        let row = SavedFoliageRow { kind: "", visible: Vec.new<u32>(), words_at: 0u64 }
         if r.u32(data)? != 0u32 {
             row.kind = r.ark_str(data)?.to_string_lossy()
+            let start = r.pos
             let props = read_tagged_properties(mut r, data, s.names, kinds)?
+            let end = r.pos
             let _ = r.u32(data)?
             for p in 0..props.len() {
                 if !s.name_is(props[p].name, "InstancesVisibility") { continue }
                 let words = SaveReader.new(props[p].value.len())
                 let n = words.u32(props[p].value.view_of())?
                 for _ in 0..n { row.visible.push(words.u32(props[p].value.view_of())?) }
+                let value = props[p].value.view_of()
+                for at in start..end {
+                    if at + value.len() <= end && data[at..at + value.len()] == value {
+                        row.words_at = at + 4u64
+                        break
+                    }
+                }
             }
         }
         out.push(move row)

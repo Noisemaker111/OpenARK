@@ -40,6 +40,23 @@ pub struct SavedFoliageActor {
     pub components: Vec<(NetworkGuid, Vec<u32>)>
 }
 
+/// The row of the world save that a loaded foliage component's harvested instances came from.
+pub struct SavedRowOf {
+    pub level: str
+    pub actor: str
+    pub row: u64
+    pub visibility_key: str
+}
+
+/// An instance the save had harvested that has grown back since.
+@derive(Eq, Show)
+pub struct StoodInstance {
+    pub level: str
+    pub actor: str
+    pub row: u64
+    pub instance: u32
+}
+
 /// Rules found so far, per foliage component, and the hold-off distances of waiting nodes.
 pub struct ResourceRespawns {
     pub roots: ArkMapRoots
@@ -57,6 +74,9 @@ pub struct ResourceRespawns {
     pub loaded_levels: Map<str, bool>
     pub level_packages: Map<str, str>
     pub saved_visibility: Map<str, Vec<u32>>
+    /// By component.
+    pub rows_of: Map<u32, SavedRowOf>
+    pub stood: Vec<StoodInstance>
 }
 
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent replenish state, loaded per map component on first depletion
@@ -74,6 +94,8 @@ pub fn ResourceRespawns.empty() -> ResourceRespawns {
         loaded_levels: Map.new<str, bool>(),
         level_packages: Map.new<str, str>(),
         saved_visibility: Map.new<str, Vec<u32>>(),
+        rows_of: Map.new<u32, SavedRowOf>(),
+        stood: Vec.new<StoodInstance>(),
     }
 }
 
@@ -181,7 +203,10 @@ pub fn ArkServer.time_depleted_nodes(mut srv: ArkServer) needs { std.sys.Fs } {
         if events[i].node_id == 0u32 || events[i].node_id.to_u64() > srv.foliage.nodes.len() { continue }
         let node = (events[i].node_id - 1u32).to_u64()
         srv.set_node_solid(node, !events[i].depleted)
-        if !events[i].depleted { continue }
+        if !events[i].depleted {
+            srv.stand_saved_instance(events[i].component_guid, events[i].instance_index)
+            continue
+        }
         let key = events[i].component_guid.val
         if !srv.respawns.by_component.contains(key) {
             let class_package = harvest_class_of(srv.respawns.roots, outer_names(srv.guid_cache, events[i].component_guid))
@@ -194,6 +219,44 @@ pub fn ArkServer.time_depleted_nodes(mut srv: ArkServer) needs { std.sys.Fs } {
             let delay = if rule.replenishes { respawn_delay(rule, events[i].node_id, srv.foliage.total_depletions) } else { std.f32.MAX }
             srv.foliage.nodes[node].regrow_timer = delay
             srv.respawns.holds.insert(events[i].node_id, rule)
+        }
+    }
+}
+
+/// Stands a grown-back instance up again in what the save said of it, for clients and the next save.
+/// @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::InstancesVisibility, which AInstancedFoliageActor::Serialize (0x0257d1f0) saves as it is
+priv fn ArkServer.stand_saved_instance(mut srv: ArkServer, component: NetworkGuid, instance: u32) {
+    let .Some(row) = srv.respawns.rows_of.lookup(component.val) else { return }
+    if srv.respawns.saved_visibility.lookup(row.visibility_key) is .Some(held) {
+        let word = (instance / 32u32).to_u64()
+        if word < held.len() {
+            let words = held.clone()
+            words[word] = words[word] | (1u32 << (instance % 32u32))
+            srv.respawns.saved_visibility.insert(row.visibility_key.clone(), move words)
+        }
+    }
+    let stood = StoodInstance { level: row.level.clone(), actor: row.actor.clone(), row: row.row, instance }
+    if !srv.respawns.stood.contains(stood) { srv.respawns.stood.push(move stood) }
+}
+
+/// Sets the bits of the grown-back instances in the save's own foliage rows.
+/// @derived ShooterGameServer.pdb AInstancedFoliageActor::Serialize (0x0257d1f0) IsSaveGame branch
+pub fn stand_foliage_in_save(mut save: ArkSave, stood: Vec<StoodInstance>) {
+    if stood.is_empty() { return }
+    for oi in 0..save.objects.len() {
+        if !save.name_is(save.objects[oi].class_name, "InstancedFoliageActor") || save.objects[oi].names.is_empty() { continue }
+        let file = save.objects[oi].data_file_index
+        if file < 0i32 || file.to_u64() >= save.data_files.len() { continue }
+        let level = ascii_lower_str(save.data_files[file.to_u64()].to_string_lossy())
+        let actor = ascii_lower_str(save.name_of(save.objects[oi].names[0]))
+        let rows = save.foliage_rows(save.objects[oi].extra) catch { SaveError { .. } => { continue } }
+        for i in 0..stood.len() {
+            let grown = stood[i].clone()
+            if grown.level != level || grown.actor != actor || grown.row >= rows.len() { continue }
+            if (grown.instance / 32u32).to_u64() >= rows[grown.row].visible.len() { continue }
+            // Words are little-endian, so instance n is bit n % 8 of byte n / 8.
+            let at = rows[grown.row].words_at + (grown.instance / 8u32).to_u64()
+            save.objects[oi].extra[at] = save.objects[oi].extra[at] | (1u8 << (grown.instance % 8u32).to_u8())
         }
     }
 }
@@ -264,18 +327,45 @@ pub fn FoliageHarvestGrid.depleted_nodes(grid: FoliageHarvestGrid) -> Vec<Deplet
     out
 }
 
-/// Empties the nodes a save says are still waiting, matched by where they stand.
+/// Empties the nodes a save says are still waiting, each matched to the instance that stands
+/// exactly there. One the save's foliage rows emptied already only takes the saved wait.
 /// @derived UE4.5 instanced foliage transforms are fixed by the cooked map
 pub fn ArkServer.restore_depleted_nodes(mut srv: ArkServer, saved: Vec<DepletedNode>) {
+    let claimed = Map.new<u32, bool>()
     for i in 0..saved.len() {
         let n = saved[i]
-        let .Some(ni) = srv.foliage.find_nearest_in_range(n.x, n.y, n.z, 5.0f32) else { continue }
+        let .Some(ni) = srv.foliage.saved_node_at(n, claimed) else { continue }
+        claimed.insert(ni.to_u32(), true)
+        srv.foliage.nodes[ni].regrow_timer = n.remaining
+        if srv.foliage.nodes[ni].depleted != 0u8 { continue }
         srv.foliage.nodes[ni].depleted = 1u8
         srv.foliage.nodes[ni].health = 0.0f32
-        srv.foliage.nodes[ni].regrow_timer = n.remaining
         srv.foliage.depleted_indices.push(ni.to_u32())
         srv.set_node_solid(ni, false)
     }
+}
+
+/// The unclaimed node where `at` was saved, an emptied one first: instances of several components
+/// can share a spot.
+/// @derived UE4.5 instanced foliage transforms are fixed by the cooked map
+priv fn FoliageHarvestGrid.saved_node_at(grid: FoliageHarvestGrid, at: DepletedNode, claimed: Map<u32, bool>) -> Option<u64> {
+    let cx = foliage_cell_coord(at.x, grid.cell_size)
+    let cy = foliage_cell_coord(at.y, grid.cell_size)
+    let standing: Option<u64> = .None
+    for dx in -1i32..2i32 {
+        for dy in -1i32..2i32 {
+            let .Some(bucket) = grid.cells.get_view(foliage_pack_cell(cx + dx, cy + dy)) else { continue }
+            for b in 0..bucket.len() {
+                let ni = bucket[b].to_u64()
+                let node = grid.nodes[ni]
+                if f32_abs(node.x - at.x) > 1.0f32 || f32_abs(node.y - at.y) > 1.0f32 || f32_abs(node.z - at.z) > 1.0f32 { continue }
+                if claimed.contains(ni.to_u32()) { continue }
+                if node.depleted != 0u8 { return .Some(ni) }
+                standing = .Some(ni)
+            }
+        }
+    }
+    standing
 }
 
 pub const DEPLETED_NODE_CLASS: str = "BloodDepletedFoliageNode"
@@ -343,4 +433,58 @@ test "a campfire holds a plant off only up close, a foundation from far, and hei
     assert srv.respawn_is_crowded(rule, at)
     srv.structures.structures[0].z = 4000.0f32
     assert !srv.respawn_is_crowded(rule, at)
+}
+
+test "a save keeps its harvested foliage beside this server's own timers, and stands up what grew back" {
+    provide { std.sys.Host } {
+        let save = build_synthetic_save(0u64)
+        let idx = SavePatchIndex.from_save(save)
+        let vis = ws_intern_name_idx(mut save, mut idx, "InstancesVisibility")
+        let array = ws_intern_name_idx(mut save, mut idx, "ArrayProperty")
+        let word = ws_intern_name_idx(mut save, mut idx, "UInt32Property")
+        let none = ws_intern_name_idx(mut save, mut idx, "None")
+        let class_name = ws_intern_name_idx(mut save, mut idx, "InstancedFoliageActor")
+        let actor = ws_intern_name_idx(mut save, mut idx, "InstancedFoliageActor_0")
+        let b = std.bytes.Bytes.with_capacity(64u64)
+        for v in [0i32, 1i32, 1i32, 5i32] { write_i32_le(mut b, v) }
+        for c in [80u8, 97u8, 108u8, 109u8, 0u8] { b.push_byte(c) }
+        write_name_le(mut b, vis)
+        write_name_le(mut b, array)
+        write_i32_le(mut b, 8i32)
+        write_i32_le(mut b, 0i32)
+        write_name_le(mut b, word)
+        write_i32_le(mut b, 1i32)
+        write_i32_le(mut b, 0xFFFF_F9FFu32.to_i32())
+        write_name_le(mut b, none)
+        write_i32_le(mut b, 0i32)
+        let file = save.data_files.len().to_i32()
+        save.data_files.push(ArkStr.from_str("D4_Near_WIP"))
+        save.objects.push(SaveObject {
+            guid: Guid.zero(), class_name, is_item: 0i32, names: [actor].to_vec(), from_data_file: 1i32, data_file_index: file,
+            location: .None, properties: Vec.new<SaveProperty>(), extra: std.bytes.Bytes.into_vec(move b), properties_offset: 0i32, trailing: 0i32,
+        })
+        let at = save.objects.len() - 1u64
+
+        stand_foliage_in_save(mut save, [StoodInstance { level: "d4_near_wip", actor: "instancedfoliageactor_0", row: 0u64, instance: 9u32 }].to_vec())
+        let rows = save.foliage_rows(save.objects[at].extra) catch { SaveError { .. } => { assert false; return } }
+        assert rows[0].visible[0] == 0xFFFF_FBFFu32
+
+        let srv = ArkServer.new("Regrowth", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        let component = srv.guid_cache.register_static_path("/Game/Maps/TheIslandSubMaps/D4_Near_WIP.PersistentLevel.InstancedFoliageActor_0.FoliageInstancedStaticMeshComponent_0", Guid.zero())
+        let raw = Vec.new<RawFoliageInstance>()
+        raw.push(RawFoliageInstance { component_guid: component, instance_index: 10u32, x: 900.0f32, y: 0.0f32, z: 0.0f32, scale: 1.0f32, harvest_scale: 1.0f32, kind: FOLIAGE_ROCK, blocking: 1u8, solid: FoliageSolid.none() })
+        raw.push(RawFoliageInstance { component_guid: component, instance_index: 11u32, x: 960.0f32, y: 0.0f32, z: 0.0f32, scale: 1.0f32, harvest_scale: 1.0f32, kind: FOLIAGE_ROCK, blocking: 1u8, solid: FoliageSolid.none() })
+        srv.foliage = FoliageHarvestGrid.from_raw_instances(raw, FOLIAGE_DEFAULT_REGROW_SECS)
+        sync_depleted_nodes_into_save(mut save, mut idx, [DepletedNode { x: 900.0f32, y: 0.0f32, z: 0.0f32, remaining: 50.0f32 }].to_vec())
+        srv.empty_saved_foliage(save)
+        assert !srv.respawns.saved_level_order.is_empty()
+
+        srv.restore_depleted_nodes(depleted_nodes_from_save(save))
+        srv.restore_depleted_nodes(depleted_nodes_from_save(save))
+        assert srv.foliage.depleted_indices.len() == 1u64 && srv.foliage.nodes[0].regrow_timer == 50.0f32
+
+        // Emptied already, as the save's rows leave it: its neighbour stays standing.
+        srv.restore_depleted_nodes(depleted_nodes_from_save(save))
+        assert srv.foliage.nodes[1].depleted == 0u8
+    }
 }
