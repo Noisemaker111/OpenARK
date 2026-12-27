@@ -13,14 +13,14 @@
 //     a workspace marked `paused` in its Cargo.toml (replaced by Blood) is left out, and named;
 //   - `--no-rust` leaves cargo out and `--rust-only` runs just cargo;
 //     `--changed` tests only the crates built from what this branch changes (what a pull request runs);
-//   - on Windows, the Linux lane: Linux-only crates changed since origin/main (or the code they share)
-//     are tested and fast-built on the box (gate/linux.ts), so a Linux-only bug never waits for CI.
+//   - on Linux, a non-test build of each Linux-only server crate the change reaches, so code only tests use
+//     fails here and not when the server library is built. Nothing is built or tested on the game host.
 // Then the 10 slowest tests. Tests run with a private LOCALAPPDATA/APPDATA/TEMP (gate/run.ts).
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cargoTestArgs, cargoWorkspaces, changedSinceMain, onlyReached, gateOs, linuxCrates, linuxCratesTouched, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
+import { cargoTestArgs, cargoWorkspaces, changedSinceMain, onlyReached, gateOs, linuxCrates, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
 import { recordBuilds } from "./command-perf.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
 
@@ -119,13 +119,19 @@ export function staticSuites(root: string, rust = true): Suite[] {
   return suites;
 }
 
-/** `vps test` plus one fast build per crate on a shared box; a cold box workspace builds from scratch. */
-const LINUX_LANE_TIMEOUT_MS = 20 * 60_000;
-
-/** The Linux lane as a suite (gate/linux.ts), for the crates a Windows gate can't build. */
-export function linuxSuite(root: string, crates: string[]): Suite {
-  return { name: `linux ${crates.join(" ")} on the box (vps test + fast build)`, cmd: [process.execPath, "tools/gate/linux.ts", ...crates], cwd: root, timeoutMs: LINUX_LANE_TIMEOUT_MS };
+/** The non-test build of the Linux-only crates among `workspaces` (`cargo test` builds the test profile, where
+ *  code only tests use counts as used; `warnings = deny` catches it in this one). */
+export function linuxBuildSuites(root: string, workspaces: CargoWorkspace[], crates = linuxCrates(root)): Suite[] {
+  const cargo = Bun.which("cargo.exe") ?? Bun.which("cargo") ?? "cargo";
+  const render = workspaces.find((w) => w.dir === "ark-render");
+  if (!render || render.skip) return [];
+  const names = crates.map((c) => c.name).filter((n) => !render.only || render.only.includes(n));
+  if (!names.length) return [];
+  return [{ name: `lint linux build (${names.join(" ")})`, cmd: [cargo, "build", "--manifest-path", render.manifest, "--profile", "fast", ...names.flatMap((n) => ["-p", n])], cwd: root, timeoutMs: SUITE_TIMEOUT_MS }];
 }
+
+/** The Rust lints: clippy, and the Linux-only crates' non-test build. */
+export const isRustLint = (s: Suite): boolean => /^lint (clippy|linux build)/.test(s.name);
 
 interface CargoArtifact {
   reason: string;
@@ -254,12 +260,8 @@ if (import.meta.main) {
   const junitDir = path.join(sandbox, "junit");
   mkdirSync(junitDir, { recursive: true });
   const ts = rustOnly ? [] : tsSuites(cwd, env, junitDir);
-  const lints = staticSuites(cwd, rust).filter((s) => !rustOnly || (reachesRust && s.name.startsWith("lint clippy")));
-  if (os === "windows") {
-    const linux = linuxCratesTouched(linuxCrates(cwd), changedSinceMain(cwd), cwd).map((c) => c.name);
-    if (linux.length) lints.push(linuxSuite(cwd, linux));
-    else console.log("skip linux lane (no Linux-only crate, nor the code they share, changed since origin/main)");
-  }
+  const lints = staticSuites(cwd, rust).filter((s) => !rustOnly || (reachesRust && isRustLint(s)));
+  if (os === "linux" && rust) lints.push(...linuxBuildSuites(cwd, workspaces).filter(() => !rustOnly || reachesRust));
   if (process.argv.includes("--list")) {
     for (const s of [...lints, ...ts]) console.log(`${s.name}: ${s.cmd.join(" ")}  (cwd ${path.relative(cwd, s.cwd) || "."})`);
     for (const ws of workspaces) {
