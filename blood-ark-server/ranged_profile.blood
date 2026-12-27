@@ -64,6 +64,8 @@ pub struct RangedProfile {
     pub pierce_radius: f32
     /// The weapon's clients fly its projectile themselves, so no projectile actor is sent.
     pub client_shots: bool
+    /// It spends its round when the projectile is fired, not at the trigger, so the server tells clients to show the fire.
+    pub spends_on_projectile: bool
     /// Cooked `ReloadAnim.Pawn3P` montage package path.
     pub reload_anim_3p: str
     /// What a survivor gets back at the arrow this fires.
@@ -94,6 +96,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
         victim_buff: .None,
         pierce_radius: 0.0f32,
         client_shots: false,
+        spends_on_projectile: false,
         reload_anim_3p: "",
         pickup: ArrowPickup.native(),
     }
@@ -334,6 +337,7 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     if cryo { out.stats = s; return out }
     // Native AShooterWeapon_Projectile bSpawnProjectileOnClient is on.
     out.client_shots = s.projectile && (read_cooked_class_bool(roots, weapon_package.clone(), "bSpawnProjectileOnClient") ?? true)
+    out.spends_on_projectile = s.projectile && (read_cooked_class_bool(roots, weapon_package.clone(), "bUseAmmoOnFireProjectile") ?? false)
     if type_package.is_empty() || (s.damage <= 0.0f32 && s.blast_damage <= 0.0f32) || s.clip_size == 0u16 { return none }
     read_torpor(roots, type_package.clone(), mut s)
     s.armor = load_armor_facts(roots, type_package.clone())

@@ -125,6 +125,15 @@ fn ArkServer.show_shot(mut srv: ArkServer, pi: u64, p: u64, args: Vec<RepPropVal
     srv.show_weapon_call(pi, srv.held_weapon_cache(pi), name, args)
 }
 
+/// The fire effects of a weapon that spends its round as the projectile leaves: a multicast, so the
+/// shooter gets it too. Inferred from recordings (the tranquilizer rifle gets it after its clip, the
+/// crossbow never) and the cooked `bUseAmmoOnFireProjectile` that sets those two apart; not decompiled.
+fn ArkServer.show_fire(mut srv: ArkServer, pi: u64, p: u64) {
+    if !srv.ranged.profiles[p].spends_on_projectile { return }
+    let _ = srv.send_weapon_rpc(pi, "ClientSimulateWeaponFire", Vec.new<RepPropValue>())
+    srv.show_weapon_call(pi, srv.held_weapon_cache(pi), "ClientSimulateWeaponFire", Vec.new<RepPropValue>())
+}
+
 /// Starts filling the held clip; the rounds arrive when the reload ends.
 /// @derived ShooterGameServer.pdb AShooterWeapon::StartReload (0x00f4a600), CanReload
 pub fn ArkServer.reload_held_weapon(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
