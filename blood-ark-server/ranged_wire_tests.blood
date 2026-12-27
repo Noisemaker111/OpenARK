@@ -398,3 +398,17 @@ fn send_ranged(cfd: std.os.Fd, to: std.sys.SocketAddr, mut conn: NetConnection) 
         let _ = try { let _ = std.sys.Net.send_to(cfd, to, out[i].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
     }
 }
+
+@tag("game-files")
+test "the tranquilizer rifle spends its dart as it flies and one dart drops a dodo" {
+    provide { std.sys.Host } {
+    let srv = ArkServer.new("OpenARK Tranq", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    srv.load_cooked_content("")
+    let .Some(dart) = srv.ranged_profile(ITEM_LONGNECK_RIFLE, ITEM_TRANQ_DART) else { assert false; return }
+    assert srv.ranged.profiles[dart].spends_on_projectile
+    // A level 1 dodo holds 33.6 torpor.
+    assert srv.ranged.profiles[dart].stats.damage * srv.ranged.profiles[dart].stats.torpor_now >= 33.6f32
+    let .Some(crossbow) = srv.ranged_profile(268u16, ITEM_NONE) else { assert false; return }
+    assert !srv.ranged.profiles[crossbow].spends_on_projectile
+    }
+}

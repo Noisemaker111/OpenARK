@@ -42,6 +42,40 @@ fn ArkServer.send_pc_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec<
     false
 }
 
+/// The living tamed creatures in the world.
+/// @derived ShooterGameServer.pdb AShooterGameState::NumTamedDinos
+fn ArkServer.tamed_dino_count(srv: ArkServer) -> i32 {
+    let tamed = 0i32
+    let n_actors = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    for ai in 0..n_actors {
+        if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE || srv.gameplay.is_dead[ai] != 0u8 { continue }
+        if srv.gameplay.is_tamed[ai] != 0u8 { tamed += 1i32 }
+    }
+    tamed
+}
+
+/// Tells every joined game a new tame count: a tame, a birth or a death changes it mid-session.
+/// @derived ShooterGameServer.pdb AShooterGameState::NumTamedDinos (replicated property)
+fn ArkServer.replicate_tamed_count(mut srv: ArkServer) {
+    let tamed = srv.tamed_dino_count()
+    let flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.state != .Joined || !srv.peers[pi].gs_channel.opened { continue }
+        // Start from what the client already has so only the count can differ.
+        let gs_vals = srv.peers[pi].gs_channel.rep_state.values.clone()
+        let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumTamedDinos", .Int32 { v: tamed })
+        let spawn = ActorSpawnHeader.dynamic(srv.gs_actor_guid, srv.stock_guids.shooter_game_state_archetype, Vec3.zero(), Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })
+        if (try {
+            srv.peers[pi].gs_channel.replicate_properties(
+                spawn, Vec.new<NetworkGuid>(), srv.layout_gs, gs_vals, flags,
+                mut srv.peers[pi].package_map, srv.guid_cache,
+            )?
+        } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+            let _ = srv.queue_peer_bunch(pi, move b, ex)
+        }
+    }
+}
+
 fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now: u64, force_dirty: bool) {
     let sim_flags = ReplicationFlags { net_initial: force_dirty, net_owner: false, net_simulated: true, rep_physics: false }
     if force_dirty {
@@ -81,16 +115,14 @@ fn ArkServer.replicate_world_singletons(mut srv: ArkServer, pi: u64, joined_now:
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumPlayerConnected", .Int32 { v: joined_now.to_i32() })
     let npc_total = 0i32
     let npc_active = 0i32
-    let tamed = 0i32
     let n_actors = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     for ai in 0..n_actors {
         if srv.actors.kind[ai] == KIND_PLAYER || srv.actors.mode[ai] == MODE_NONE || srv.gameplay.is_dead[ai] != 0u8 { continue }
         npc_total += 1i32
-        if srv.gameplay.is_tamed[ai] != 0u8 { tamed += 1i32 }
         if srv.peers[pi].player_actor_idx is .Some(vi) && srv.dino_relevant(vi, ai) { npc_active += 1i32 }
     }
     if npc_total > 0i32 { let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumNPC", .Int32 { v: npc_total }) }
-    let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumTamedDinos", .Int32 { v: tamed })
+    let _ = srv.layout_gs.set_by_name(mut gs_vals, "NumTamedDinos", .Int32 { v: srv.tamed_dino_count() })
     let mode_class = srv.guid_cache.register_static_path(srv.handshake_cfg.game_mode.clone(), Guid.zero())
     let _ = srv.layout_gs.set_by_name(mut gs_vals, "GameModeClass", .Object { v: mode_class })
     // No cooked game mode names another.
