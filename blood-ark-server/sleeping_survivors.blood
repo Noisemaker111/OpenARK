@@ -125,7 +125,7 @@ fn ArkServer.sleeper_by_guid(srv: ArkServer, guid: NetworkGuid) -> Option<u64> {
 
 /// The archetype of the pawn class the body was saved as.
 /// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints PlayerPawnTest_Male, PlayerPawn_Male_Merperson
-priv fn ArkServer.sleeper_archetype(mut srv: ArkServer, ai: u64) -> NetworkGuid {
+fn ArkServer.sleeper_archetype(mut srv: ArkServer, ai: u64) -> NetworkGuid {
     let class = srv.metadata[ai].class_name.clone()
     if !class.starts_with("PlayerPawn") || !class.ends_with("_C") { return srv.stock_guids.bp_player_pawn_archetype }
     let package = "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}"
@@ -291,7 +291,7 @@ pub fn ArkServer.replicate_sleepers(mut srv: ArkServer, pi: u64) {
 }
 
 /// @derived ShooterGameServer.pdb UActorChannel::Close
-priv fn ArkServer.close_sleeper_channel(mut srv: ArkServer, pi: u64, mut ch: ActorChannel) {
+fn ArkServer.close_sleeper_channel(mut srv: ArkServer, pi: u64, mut ch: ActorChannel) {
     let close = ch.build_close_bunch(false)
     srv.peers[pi].view.free_channels.push(close.ch_index)
     let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())

@@ -168,6 +168,7 @@ pub struct ArkServer {
     pub sleeper_bodies: Map<u64, SavedBody>
     /// Where each body the save left lies, and the weapon in its hands, by actor row.
     pub sleeper_rest: Map<u64, SleeperRest>
+    pub fallen_sleepers: Vec<FallenSleeper>
     pub explorer_notes: ExplorerNoteState
     pub join_gifts: JoinGifts
     pub day_number: i32
@@ -461,6 +462,7 @@ pub fn ArkServer.new(
         held_weapon_team: Map.new<u64, i32>(),
         player_state_ids: Map.new<u64, i32>(),
         sleeper_rest: Map.new<u64, SleeperRest>(),
+        fallen_sleepers: Vec.new<FallenSleeper>(),
         explorer_notes: ExplorerNoteState.new(),
         join_gifts: JoinGifts.new(),
         day_number: 1i32,
