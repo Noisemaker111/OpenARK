@@ -4,8 +4,7 @@
 # Nothing starts ARK. score.ts draws the recorded scenes with our own client, here on the processor (Mesa's llvmpipe),
 # and compares them with the recording. The ARK files the client opens may never go on GitHub, so they stay in T3's
 # private folder on Jon's server (~/private-files/noisemaker111/openark) and a box reads them through T3's gateway:
-#   client.tar.zst     the small files, the scenes already decoded (OSLC cache), the one map
-#                      they read whole, and the held-out recording
+#   client.tar.zst     the files a scored run reads, the scenes already decoded (OSLC cache) and the held-out recording
 #   ark-client-maps/   the big maps, read in place a piece at a time: with the decoded scenes only slivers are needed
 # A client that decodes scenes differently (a new `slice_v` number) reads the maps whole, which takes minutes once.
 # The decoded scenes check the size of every map around them, so those maps must all be there, opened or not.
