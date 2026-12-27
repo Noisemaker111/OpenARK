@@ -137,6 +137,8 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
     if srv.actors.is_empty() {
         return
     }
+    // Once a second: counting walks every actor.
+    if srv.tick_count % 30u64 == 0u64 { srv.replicate_tamed_count() }
     let owner_flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
     let sim_flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
     for pi in 0..srv.peers.len() {
