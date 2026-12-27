@@ -16,6 +16,12 @@ priv fn PhysHit.is_under(h: PhysHit, center: Vec3, radius: f32) -> bool {
     !h.start_penetrating && dx * dx + dy * dy < within * within
 }
 
+/// Whether the surface met is flat enough to stand on. Stock judges the surface's own face, not the way
+/// the body's round end rests on it, so a body grazing the lip of a wall does not stand on the wall.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsWalkable (0x024d0350) ImpactNormal.Z, UShooterCharacterMovement::IsWalkable (0x00bbe8a0)
+@budget(max_heap_allocs: 0)
+priv fn PhysHit.is_level(h: PhysHit, need: f32) -> bool { h.impact_normal.z >= need }
+
 /// The floor under a walking body at `center`, and whether it is a mesh rather than terrain. The body
 /// is swept down a little shorter than it is, and again narrower and far shorter when that began inside
 /// something or met an edge.
@@ -36,7 +42,7 @@ fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCo
                 .None => 0.0f32
             }
             let need = if limit != 0.0f32 { limit } else { walkable }
-            if hit.normal.z < need && hit.impact_normal.z < need { break }
+            if !hit.is_level(need) { break }
             let mesh = match w.static_bvh.sweep_capsule(center, down, radius, segment, 1.0f32) {
                 .Some(m) => m.face_index == hit.face_index && m.t == hit.t
                 .None => false
@@ -68,4 +74,16 @@ test "a body stands on the ledge its side is over, not on what lies under its mi
     let .Some((hit, mesh)) = w.body_floor(center, shape, shape.floor_z) else { assert false; return }
     assert mesh
     assert hit.impact_point.z > 1.0f32
+}
+
+test "a body grazing the lip of a wall does not stand on the wall" {
+    let tris = Vec.new<WorldTri>()
+    level_quad(mut tris, -200.0f32, 200.0f32, 0.0f32)
+    tris.push(WorldTri.new(Vec3.new(10.0f32, -100.0f32, -50.0f32), Vec3.new(10.0f32, 100.0f32, -50.0f32), Vec3.new(10.0f32, 100.0f32, 2.0f32), 2u32, 0u16))
+    tris.push(WorldTri.new(Vec3.new(10.0f32, -100.0f32, -50.0f32), Vec3.new(10.0f32, 100.0f32, 2.0f32), Vec3.new(10.0f32, -100.0f32, 2.0f32), 3u32, 0u16))
+    let w = CollisionWorld.empty()
+    w.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
+    let shape = CharacterCollisionShape.native()
+    let center = Vec3.new(0.0f32, 0.0f32, shape.half_height + 2.15f32)
+    assert w.body_floor(center, shape, shape.floor_z) is .None
 }
