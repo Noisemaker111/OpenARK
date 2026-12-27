@@ -1,5 +1,6 @@
 name: warm
-# Keeps trunk's compiled Blood in GitHub's cache, so a branch compiles only what it changed. Not a check: nobody waits for it
+# Keeps trunk's compiled Blood and Rust in GitHub's cache, so a branch compiles only what it changed. Built from public
+# source only: no game file, recording or secret comes near it. Not a check: nobody waits for it
 # and nothing reads its result.
 on:
   push:
@@ -11,9 +12,9 @@ concurrency:
   group: warm
   cancel-in-progress: true
 jobs:
-  blood:
+  warm:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
         with:
@@ -41,3 +42,32 @@ jobs:
           blood pkg fetch
           blood test --skip-tag game-files
           rm -rf ~/.cache/blood/objs # a second copy of what .blood holds
+      - id: rust
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.queue/OpenARK/target
+            ~/.cargo/registry
+          key: rust-for-${{ hashFiles('**/*.rs', '**/Cargo.toml', '**/Cargo.lock', 'rust-toolchain.toml') }}
+          lookup-only: true
+      - if: steps.rust.outputs.cache-hit != 'true'
+        name: The queue's checkout, where its Rust is compiled
+        run: git worktree add -q --detach ~/.queue/OpenARK HEAD
+      - if: steps.rust.outputs.cache-hit != 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - if: steps.rust.outputs.cache-hit != 'true'
+        name: Rust, every live crate
+        run: |
+          cd ~/.queue/OpenARK
+          rustup toolchain install
+          bun install --frozen-lockfile
+          bash tools/rust-warm.sh save
+      - if: steps.rust.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.queue/OpenARK/target
+            ~/.cargo/registry
+          key: ${{ steps.rust.outputs.cache-primary-key }}
