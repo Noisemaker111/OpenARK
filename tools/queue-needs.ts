@@ -6,7 +6,7 @@
 //   bun tools/queue-needs.ts build <dir>        compiles every live crate's tests in <dir> (rust-warm.sh, for warm.yml)
 import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { staticSuites } from "./check.ts";
+import { isRustLint, linuxBuildSuites, staticSuites } from "./check.ts";
 import { cargoTestArgs, cargoWorkspaces, onlyReached } from "./gate/plan.ts";
 import { refOf } from "./pack-store.ts";
 
@@ -55,8 +55,9 @@ function build(dir: string): void {
     if (Bun.spawnSync(["cargo", ...args], { cwd: dir, stdout: "inherit", stderr: "inherit" }).exitCode !== 0) throw new Error(`cargo ${args.join(" ")} failed`);
   };
   // A changed lock file reaches every crate.
-  for (const ws of onlyReached(dir, cargoWorkspaces(dir, "linux"), ["Cargo.lock"]).filter((w) => !w.skip)) cargo(...cargoTestArgs(ws), "--no-run");
-  for (const lint of staticSuites(dir).filter((s) => s.name.startsWith("lint clippy"))) cargo(...lint.cmd.slice(1));
+  const workspaces = onlyReached(dir, cargoWorkspaces(dir, "linux"), ["Cargo.lock"]);
+  for (const ws of workspaces.filter((w) => !w.skip)) cargo(...cargoTestArgs(ws), "--no-run");
+  for (const lint of [...staticSuites(dir).filter(isRustLint), ...linuxBuildSuites(dir, workspaces)]) cargo(...lint.cmd.slice(1));
 }
 
 if (import.meta.main) {
