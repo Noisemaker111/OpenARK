@@ -290,7 +290,7 @@ pub fn ArkServer.replicate_sleepers(mut srv: ArkServer, pi: u64) {
 }
 
 /// @derived ShooterGameServer.pdb UActorChannel::Close
-priv fn ArkServer.close_sleeper_channel(mut srv: ArkServer, pi: u64, mut ch: ActorChannel) {
+fn ArkServer.close_sleeper_channel(mut srv: ArkServer, pi: u64, mut ch: ActorChannel) {
     let close = ch.build_close_bunch(false)
     srv.peers[pi].view.free_channels.push(close.ch_index)
     let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())
