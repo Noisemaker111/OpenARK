@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // Keeps what the recorded score plays where a GitHub runner can read it and nobody outside can: the recordings, the signed
 // Linux scorer and the list of game files, on a ref of our private tokens-and-context repo that no ordinary clone fetches.
-// No game file goes there: the runner downloads those from Steam (hosted-content.sh).
+// No game file goes there: the runner downloads those from Steam (runner-content.sh).
 //
 //   bun tools/pack-store.ts push             on the recorder's PC, after `record.ts stage`: stores this checkout's pack
 //   bun tools/pack-store.ts ref [<commit>]   the ref that holds this checkout's pack, or a commit's
