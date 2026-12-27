@@ -10,6 +10,7 @@
 //     crates marked `test-os` in their Cargo.toml run only on that OS (Linux-only server crates on
 //     the Linux runner, Windows-only payload/installer on this PC), and the skip is printed by name;
 //   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check;
+//     a workspace marked `paused` in its Cargo.toml (replaced by Blood) is left out, and named;
 //   - `--no-rust` leaves cargo out and `--rust-only` runs just cargo;
 //     `--changed` tests only the crates built from what this branch changes (what a pull request runs);
 //   - on Windows, the Linux lane: Linux-only crates changed since origin/main (or the code they share)
@@ -87,16 +88,13 @@ export function staticSuites(root: string, rust = true): Suite[] {
     // Root tools/site typecheck. It caught tools/pack-patcher.ts calling removed variables.
     { name: "lint tsc (root)", cmd: [bun, "x", "tsc", "--noEmit", "-p", "."], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     { name: "lint tsc (ark-render)", cmd: [bun, "x", "tsc", "--noEmit", "-p", "."], cwd: path.join(root, "ark-render"), timeoutMs: SUITE_TIMEOUT_MS },
-    // Keep pure-Rust ark-server, ark-server-net, and root workspace free of clippy rot.
+    // Keep the root workspace and ark-server-net free of clippy rot.
     ...(rust ? [{ name: "lint clippy (workspace)", cmd: [cargo, "clippy", "--workspace", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
-    { name: "lint clippy (ark-server-net)", cmd: [cargo, "clippy", "--manifest-path", "games/evolved/ark-server-net/Cargo.toml", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
-    { name: "lint clippy (ark-server)", cmd: [cargo, "clippy", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS }] : []),
+    { name: "lint clippy (ark-server-net)", cmd: [cargo, "clippy", "--manifest-path", "games/evolved/ark-server-net/Cargo.toml", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS }] : []),
     // Every hook prologue paired with its symbol; compared with ShooterGame.exe where its PDB exists (skips elsewhere).
     { name: "lint prologues", cmd: [bun, "ark-render/tools/prologues.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     // Every symbol name the payload source writes resolves in ShooterGame.pdb (PDB part skips where there is none).
     { name: "lint symbols", cmd: [bun, "ark-render/tools/symbols.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
-    // Every stock RPC param, struct schema, and outbound call site checked against ShooterGame.pdb (PDB part skips elsewhere).
-    { name: "lint wire-pdb", cmd: [bun, "tools/wire-pdb-lint.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     // No perf change on by default without a recorded A/B showing the world behaves like stock (Stage 55).
   ];
   const repoCheck = Bun.which("repo-check");

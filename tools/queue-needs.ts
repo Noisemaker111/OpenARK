@@ -3,15 +3,14 @@
 // minutes, so only a waiting change that something here would read pays for them.
 //
 //   bun tools/queue-needs.ts list <tools dir>   writes `any`, `heavy`, `rust` and `packs` to $GITHUB_OUTPUT
-//   bun tools/queue-needs.ts build <dir>        compiles trunk's Rust tests that the waiting changes reach, in <dir>, so
-//                                               the judged check (5 minutes) compiles only the change itself
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+//   bun tools/queue-needs.ts build <dir>        compiles every live crate's tests in <dir> (rust-warm.sh, for warm.yml)
+import { appendFileSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { staticSuites } from "./check.ts";
 import { cargoTestArgs, cargoWorkspaces, onlyReached } from "./gate/plan.ts";
 import { refOf } from "./pack-store.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
-const CHANGED = join(process.env.RUNNER_TEMP ?? ROOT, "waiting-files");
 
 function run(...cmd: string[]): string {
   const r = Bun.spawnSync(cmd, { cwd: ROOT, stderr: "inherit" });
@@ -27,39 +26,37 @@ async function list(tools: string): Promise<void> {
   const prs = [...waiting(open, "main"), ...waiting(open, "main", true)];
   const door = JSON.parse(readFileSync(join(ROOT, "door.json"), "utf8"));
   const [rustCheck, ...others] = door.queue.check as { when: string[] }[];
-  const reads = globs([rustCheck!, ...others, ...door.truthPack].flatMap((s: { when?: string[] }) => s.when ?? []));
+  const reads = globs([...others, ...door.truthPack].flatMap((s: { when?: string[] }) => s.when ?? []));
   const direct = door.queue.direct as string[];
   let heavy = false;
   let rust = false;
   const packs = new Set([refOf(JSON.parse(readFileSync(join(ROOT, "truth", "pack.json"), "utf8")))]);
-  const changed: string[] = [];
   for (const { number } of prs) {
     const files = run("gh", "api", `repos/{owner}/{repo}/pulls/${number}/files`, "--paginate", "--jq", ".[].filename").split("\n").filter(Boolean);
     // One scored elsewhere is turned away before anything runs.
-    if (files.some((f) => direct.some((d) => f.startsWith(d))) || !files.some(reads)) continue;
+    if (files.some((f) => direct.some((d) => f.startsWith(d)))) continue;
+    // Rust tests read no game file.
+    rust ||= files.some(globs(rustCheck!.when));
+    if (!files.some(reads)) continue;
     heavy = true;
-    if (files.some(globs(rustCheck!.when))) {
-      rust = true;
-      changed.push(...files);
-    }
     if (files.includes("truth/pack.json")) {
       run("git", "fetch", "-q", "origin", `refs/pull/${number}/head`);
       packs.add(refOf(JSON.parse(run("git", "show", "FETCH_HEAD:truth/pack.json"))));
     }
     console.log(`#${number} needs the game's files`);
   }
-  writeFileSync(CHANGED, changed.join("\n"));
   console.log(`${prs.length} waiting, game files ${heavy ? "needed" : "not needed"}`);
   appendFileSync(process.env.GITHUB_OUTPUT!, `any=${prs.length > 0}\nheavy=${heavy}\nrust=${rust}\npacks=${JSON.stringify([...packs])}\n`);
 }
 
+/** Every live crate's tests, and the lints the check runs, as warm.yml keeps them. */
 function build(dir: string): void {
-  const changed = readFileSync(CHANGED, "utf8").split("\n").filter(Boolean);
-  for (const ws of onlyReached(dir, cargoWorkspaces(dir, "linux"), changed).filter((w) => !w.skip)) {
-    const r = Bun.spawnSync(["cargo", ...cargoTestArgs(ws), "--no-run"], { cwd: dir, stdout: "inherit", stderr: "inherit" });
-    // What does not compile is for the check to say.
-    if (r.exitCode !== 0) console.log(`${ws.dir} did not compile`);
-  }
+  const cargo = (...args: string[]) => {
+    if (Bun.spawnSync(["cargo", ...args], { cwd: dir, stdout: "inherit", stderr: "inherit" }).exitCode !== 0) throw new Error(`cargo ${args.join(" ")} failed`);
+  };
+  // A changed lock file reaches every crate.
+  for (const ws of onlyReached(dir, cargoWorkspaces(dir, "linux"), ["Cargo.lock"]).filter((w) => !w.skip)) cargo(...cargoTestArgs(ws), "--no-run");
+  for (const lint of staticSuites(dir).filter((s) => s.name.startsWith("lint clippy"))) cargo(...lint.cmd.slice(1));
 }
 
 if (import.meta.main) {

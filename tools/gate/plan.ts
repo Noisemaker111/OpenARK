@@ -58,7 +58,7 @@ export interface CargoWorkspace {
 
 interface Manifest {
   package?: { name?: string; metadata?: { openark?: { "test-os"?: string[] } } };
-  workspace?: { members?: string[]; metadata?: { openark?: { "test-os"?: string[]; "test-features"?: string[] } } };
+  workspace?: { members?: string[]; metadata?: { openark?: { "test-os"?: string[]; "test-features"?: string[]; paused?: boolean } } };
   profile?: Record<string, unknown>;
 }
 
@@ -66,7 +66,7 @@ function readManifest(file: string): Manifest {
   return Bun.TOML.parse(readFileSync(file, "utf8")) as Manifest;
 }
 
-/** Every Cargo workspace in the repo with what this OS skips in it. */
+/** Every Cargo workspace in the repo with what this OS skips in it, the paused ones whole. */
 export function cargoWorkspaces(root: string, os: GateOs = gateOs()): CargoWorkspace[] {
   const manifests: string[] = [];
   walk(root, (rel, name) => {
@@ -77,7 +77,8 @@ export function cargoWorkspaces(root: string, os: GateOs = gateOs()): CargoWorks
     const m = readManifest(path.join(root, manifest));
     const wsOs = m.workspace?.metadata?.openark?.["test-os"];
     const ws: CargoWorkspace = { dir, manifest, excluded: [], packages: [], fast: "fast" in (m.profile ?? {}), features: m.workspace?.metadata?.openark?.["test-features"] ?? [] };
-    if (wsOs && !wsOs.includes(os)) ws.skip = `runs on ${wsOs.join("/")} only`;
+    if (m.workspace?.metadata?.openark?.paused) ws.skip = "paused: replaced by Blood, kept as source to port from";
+    else if (wsOs && !wsOs.includes(os)) ws.skip = `runs on ${wsOs.join("/")} only`;
     const memberDirs = (m.workspace?.members ?? []).map((d) => path.posix.join(dir, d));
     for (const memberDir of [dir, ...memberDirs]) {
       const file = path.join(root, memberDir, "Cargo.toml");
