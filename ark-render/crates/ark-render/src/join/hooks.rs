@@ -114,7 +114,7 @@ unsafe extern "system" fn load_game_mods_hook(
             .filter(|s| !s.is_empty())
     };
 
-    super::on_load_game_data(mod_count, &mod_ids);
+    super::on_load_game_data(mod_count, &mod_ids, crate::modsync::ready::game_media_loaded());
     let _profile = crate::diag::LoadProfileScope::enter("load_game_mods");
     let _scope = crate::focusfix::LoadingScope::enter();
     let ok = match ORIG_LOAD_GAME_MODS.load() {

@@ -20,7 +20,7 @@
 //                                                              runner that lacks them (stage does this too)
 //
 // `door` lets a change to truth/ in only with the signature of truth/manifest. Nothing here can make one: the key is in a folder this
-// account cannot open, and Jon approves each signature (tokens-and-context tools/sign-truth-pack.ps1).
+// account cannot open, and the recorder has the set signed there (tokens-and-context tools/sign-truth-pack.ps1).
 import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
@@ -30,8 +30,6 @@ import { ACCEPT, accounts, contentDir, filesUnder, LAST_LANDING, type Landing, M
 const ROOT = resolve(import.meta.dir, "..");
 const PACK = MAKING;
 /** The real server's own files for the next pack: the Island, the recorded mods, and what those and the saved worlds refer to. */
-/** The last recordings all made with our own add-on loaded, which is what the scenes recorded again without it are compared with. */
-const WITH_ADDON = join(STORE, "packs", "fd5f0baa7823e57a");
 const NEXT_CONTENT = join(ACCEPT, "game-files", "making");
 /** Everything the signature covers besides itself. */
 const LOCKED = ["truth"];
@@ -68,17 +66,18 @@ function scorer(linux = false): string {
 const HELD = join(STORE, "raw", "to-hold-out");
 
 function cut(from: string, name: string, seconds: string, held = false): void {
-  if (held) for (const part of ["world", "worlds", "settings", "mods.txt"]) cpSync(join(MAKING, part), join(HELD, part), { recursive: true });
+  if (held) for (const part of ["world", "worlds", "settings", "mods.txt", "layouts.txt"]) cpSync(join(MAKING, part), join(HELD, part), { recursive: true });
   const to = join(held ? HELD : PACK, "sessions", name);
   if (!/^[a-z0-9-]+$/.test(name) || existsSync(to)) throw new Error(`${name}: a new name in lower case`);
-  if (existsSync(join(from, "after.txt")) !== name.endsWith("-after")) throw new Error(`${name}: a recording made after a restart, and only that, is called <the first half>-after`);
+  if (existsSync(join(from, "after.txt")) !== name.endsWith("-after")) throw new Error(`${name}: a recording of a player coming back, and only that, is called <the first half>-after`);
   mkdirSync(to, { recursive: true });
   run([existsSync(BUILT) ? BUILT : scorer(), "cut", join(from, "stock.jsonl"), seconds, join(to, "stock.jsonl")]);
   copyFileSync(join(from, "net-layout.txt"), join(to, "net-layout.txt"));
+  console.log(run([scorer(), "learn", join(held ? HELD : PACK, "layouts.txt"), join(from, "net-layout.txt")]).trim());
   // Which world it started from, when that is not the pack's first one.
   if (existsSync(join(from, "world.txt"))) copyFileSync(join(from, "world.txt"), join(to, "world.txt"));
-  // The second half of a restart goes with its first half: `save-take1-after` with `save-take1`.
-  if (name.endsWith("-after")) writeFileSync(join(to, "after.txt"), `${name.slice(0, -"-after".length)}\n`);
+  // The half after the player came back goes with the first: `save-take1-after` with `save-take1`.
+  if (name.endsWith("-after")) writeFileSync(join(to, "after.txt"), readFileSync(join(from, "after.txt"), "utf8").replace(/^.*/, name.slice(0, -"-after".length)));
   if (held) cpSync(from, join(HELD, `raw-${name}`), { recursive: true });
   console.log(held ? `${name} waits in ${HELD} for the signer` : `${name} is in the pack; stage it next`);
 }
@@ -131,7 +130,7 @@ async function share(): Promise<void> {
   if (done.some((d) => d.status === "rejected")) process.exitCode = 1;
 }
 
-/** `same` keeps the recordings and game files that are on this checkout, and changes only what plays and compares them. */
+/** `same` keeps the recordings that are on this checkout, and changes only the game files and what plays and compares them. */
 /** Trunk's recordings, with those of `scenes` replaced by the new ones, which start from a world of their own. */
 function swap(trunk: string, scenes: string[]): string {
   const mixed = join(STORE, "mixed");
@@ -143,7 +142,7 @@ function swap(trunk: string, scenes: string[]): string {
   for (const f of ["mods.txt", ...filesUnder(join(trunk, "settings")).map((x) => `settings/${x}`)]) {
     if (!readFileSync(join(trunk, f)).equals(readFileSync(join(MAKING, f)))) throw new Error(`the new recordings were made with another ${f}`);
   }
-  for (const f of ["mods.txt", "settings", "world", "worlds"]) cpSync(join(trunk, f), join(mixed, f), { recursive: true });
+  for (const f of ["mods.txt", "layouts.txt", "settings", "world", "worlds"]) cpSync(join(trunk, f), join(mixed, f), { recursive: true });
   for (const n of ran(trunk).filter((n) => !of(n))) cpSync(join(trunk, "sessions", n), join(mixed, "sessions", n), { recursive: true });
   for (const n of fresh) {
     const to = join(mixed, "sessions", n);
@@ -161,12 +160,11 @@ async function stage(same = false, scenes: string[] = []): Promise<void> {
   const exe = scorer();
   const now = JSON.parse(readFileSync(join(import.meta.dir, "pack.json"), "utf8")) as Pack;
   const PACK = same ? packDir(now.files) : join(STORE, "stripped");
-  const CONTENT = same || scenes.length ? contentDir(now.content) : NEXT_CONTENT;
+  // Game files a port turned out to need are added here, and every staging takes them along.
+  const CONTENT = NEXT_CONTENT;
   if (!same) {
     rmSync(PACK, { recursive: true, force: true });
     console.log(run([exe, "strip", scenes.length ? swap(packDir(now.files), scenes) : MAKING, join(STORE, "names.txt"), PACK]).trim());
-    // Until every scene is recorded again, what our add-on changed is not asked of a build from the recordings made with it.
-    console.log(run([exe, "addon", WITH_ADDON, PACK, PACK, CONTENT]).trim());
   }
   // A rule the real game breaks against itself is a broken rule, and so is one a fake server passes (src/fakes.rs).
   console.log(run([exe, "check", "--pack", PACK, "--content", CONTENT]).trim());
@@ -218,7 +216,7 @@ async function stage(same = false, scenes: string[] = []): Promise<void> {
   writeFileSync(manifest, [`${before + 1}  serial`, `${sha256(JSON.stringify(block))}  door.json truthPack`, ...files.map((f) => `${stored(f)}  ${f}`)].join("\n") + "\n");
   rmSync(`${manifest}.sig`, { force: true });
   run(["git", "add", "-A", "--", "truth"]);
-  console.log(`staged, not signed: ${Object.keys(pack.files).length} recording files, scorer ${id.slice(0, 12)}, serial ${before + 1}. Jon approves the signature; then commit it as it is and land.`);
+  console.log(`staged, not signed: ${Object.keys(pack.files).length} recording files, scorer ${id.slice(0, 12)}, serial ${before + 1}. Commit it as it is, push, sign it and open the pull request.`);
   await share();
 }
 

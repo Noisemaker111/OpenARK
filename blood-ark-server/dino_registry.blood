@@ -112,11 +112,11 @@ priv fn dino_finds_under(find: DinoFind, depth: u32) -> Vec<DinoFind> needs { st
 /// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
 priv fn DinoRegistry.keep(mut reg: DinoRegistry, finds: Vec<DinoFind>) {
     for i in 0..finds.len() {
-        let take = match reg.index.lookup(finds[i].class_name.clone()) {
+        let take = match reg.index.lookup(ascii_lower_str(finds[i].class_name)) {
             .Some(held) => prefer_package(held, finds[i].game_path)
             .None => true
         }
-        if take { reg.index.insert(finds[i].class_name.clone(), finds[i].game_path.clone()) }
+        if take { reg.index.insert(ascii_lower_str(finds[i].class_name), finds[i].game_path.clone()) }
     }
 }
 
@@ -139,13 +139,22 @@ pub fn DinoRegistry.index_on_all_cores(mut reg: DinoRegistry, content_root: str)
 /// The cooked package of a dino class, or `.None` when no content has it.
 /// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
 pub fn DinoRegistry.package_of(mut reg: DinoRegistry, class_name: str) -> Option<str> needs { std.sys.Fs } {
-    if !reg.indexed && !reg.index.contains(class_name) {
+    // The Alpha Megalodon is spelled one way by its file and another by its class.
+    let key = ascii_lower_str(class_name)
+    if !reg.indexed && !reg.index.contains(key) {
         reg.indexed = true
         if !reg.roots.content_root.is_empty() {
             reg.keep(dino_finds_under(DinoFind { path: reg.roots.content_root.clone(), game_path: "/Game", class_name: "", folder: true }, 0u32))
         }
     }
-    reg.index.lookup(class_name)
+    reg.index.lookup(key)
+}
+
+/// Where a class already seen in a package is, for one no listing has found.
+/// @derived UE4.5 FName comparison ignores ASCII case
+pub fn DinoRegistry.note(mut reg: DinoRegistry, class_name: str, package: str) {
+    let key = ascii_lower_str(class_name)
+    if !reg.index.contains(key) { reg.index.insert(move key, package.clone()) }
 }
 
 /// The class a species id was loaded from, for ids past the built-in ones.

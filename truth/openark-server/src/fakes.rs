@@ -68,7 +68,7 @@ fn noise(events: &[WireEvent]) -> Vec<WireEvent> {
 fn decimals(events: &[WireEvent]) -> Vec<WireEvent> {
     let from = playing(events);
     let mut all = events.to_vec();
-    for e in all.iter_mut().skip(from).filter(|e| is_call(e) && !is(e, "ClientAckGoodMove") && !is(e, "ClientAdjustPosition")) {
+    for e in all.iter_mut().skip(from).filter(|e| is_call(e) && !is(e, "ClientAckGoodMove") && !crate::features::PUTS_RIGHT.iter().any(|n| is(e, n))) {
         for (_, v) in &mut e.args {
             if let WireValue::Float(f) = v {
                 *f = 9999.0;

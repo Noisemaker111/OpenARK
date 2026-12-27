@@ -82,14 +82,14 @@
     },
     {
       "id": "rewrite",
-      "title": "Pure-Rust server rewrite & reverse engineering",
-      "summary": "Engine symbol/layout lookup, Ghidra decompile, 1:1 port translator, movement scoreboard, difftest, wire replay, and native Rust server crates.",
+      "title": "Reverse engineering, stock lookup & recorded replay",
+      "summary": "Engine symbol/layout lookup, Ghidra decompile, 1:1 port translator, wire replay, and the save, package and wire readers the recorded score uses.",
       "keywords": [
-        "rewrite", "rust-server", "ark-server", "port", "porting", "portmap", "movement", "physfalling",
+        "rewrite", "port", "porting", "portmap", "movement", "physfalling",
         "physwalking", "physswimming", "servermove", "decompile", "ghidra", "pseudo-c", "pdb", "lookup",
         "offset", "offsets", "symbol", "symbols", "vtable", "xref", "sdk", "linux-reflect", "difftest",
-        "parity", "stock-compare", "replay", "wire", "net", "packet", "save", "world", "physics",
-        "bpvm", "blueprint", "ai", "navmesh", "ledger", "floor", "translate"
+        "parity", "replay", "wire", "net", "packet", "save", "world", "physics",
+        "bpvm", "blueprint", "ai", "navmesh", "floor", "translate"
       ],
       "startWith": [
         "openark lookup",
@@ -98,24 +98,10 @@
         "openark sdk",
         "openark map",
         "openark decompile",
-        "openark rust-loop",
-        "openark stock-compare",
-        "openark server-ledger",
-        "openark net",
-        "openark native-check"
+        "openark net"
       ],
       "crates": [
-        "ark-server",
         "ark-server-net",
-        "ark-movement",
-        "ark-physics",
-        "ark-world",
-        "ark-ai",
-        "ark-gameplay",
-        "ark-bpvm",
-        "ark-bp-thunks",
-        "ark-mods-runtime",
-        "ark-handover",
         "ark-native-diag",
         "ark-net",
         "ark-save",
@@ -125,7 +111,6 @@
         "arkpdb"
       ],
       "paths": [
-        ".agents/skills/movement-port/SKILL.md",
         "reference.json",
         "tools/port-factory/translate.ts",
         "tools/port-factory/sweep.ts",
@@ -135,7 +120,7 @@
       "reuseBeforeBuilding": [
         "Start any UE4 class/method/field lookup with `openark lookup <Class|Class::Method|field> [--src]` (<150 ms) or `openark pdb <client|server> <src|struct|fields|symbols|search|disasm>` (routes natively through pure-Blood `binary-decompile`, zero Java); never attach to a live map.",
         "Check `openark-engine/portmap/notes/` and `openark-engine/ports/` before porting a stock function; never hardcode hex offsets.",
-        "Run `openark rust-loop plan` for parity scores."
+        "Run `bun truth/score.ts` for the server parity score."
       ]
     },
     {
@@ -250,7 +235,6 @@
         "openark dev",
         "openark reload",
         "openark ram",
-        "openark compat-scenarios",
         "openark diag-reports"
       ],
       "crates": [
@@ -274,7 +258,7 @@
       "reuseBeforeBuilding": [
         "Read `openark live --brief` first for actual running maps/mods/versions — never trust stale prose docs or local ledgers.",
         "Use `openark server <cmd>` or `openark vps <verb>` (never raw ssh); `openark vps` lists every verb from `ark-render/tools/vps/help.ts`.",
-        "Use `openark sweep` for 30 s in-place swaps across settings/maps/clients; never run `ark-server` (prototype) on the live cluster."
+        "Use `openark sweep` for 30 s in-place swaps across settings/maps/clients."
       ]
     }
   ],
@@ -307,9 +291,9 @@
       "id": "preview-and-studio-crates",
       "area": "making-mods",
       "status": "in-flight",
-      "summary": "Four UI/preview/motion crates live side by side: `ark-ui` + `ui-raster` (2D game UI), `helpers/ark-modkit` (studio block descriptors/cost cards), `ark-mesh-preview` (ask 95 offline creature rasterizer), and `dino-motion` (ask 114 procedural casts/audio/fx_timeline), plus `ark-studio` in flight on branch `t3/sweep-live-truth-30s` (ask 121).",
-      "canonical": "ark-ui + ui-raster (2D), helpers/ark-modkit (studio registry), ark-studio (ask 121, in flight)",
-      "note": "Reuse these; do not touch in-flight ask 95/121 crates."
+      "summary": "Four UI/preview/motion crates live side by side: `ark-ui` + `ui-raster` (2D game UI), `helpers/ark-modkit` (studio block descriptors/cost cards), `ark-mesh-preview` (ask 95 offline creature rasterizer), and `dino-motion` (ask 114 procedural casts/audio/fx_timeline), with `openark-blood-studio/` as the Blood preview tool.",
+      "canonical": "ark-ui + ui-raster (2D), helpers/ark-modkit (studio registry), openark-blood-studio (3D preview)",
+      "note": "Reuse these; do not touch in-flight ask 95 crates."
     },
     {
       "id": "deploy-paths",

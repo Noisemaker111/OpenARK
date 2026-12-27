@@ -24,11 +24,6 @@
       "run": "bun ark-render/tools/prologues.ts && bun ark-render/tools/symbols.ts"
     },
     {
-      "name": "legacy Rust server wire schemas (source only, no game files)",
-      "when": ["games/evolved/ark-server/**/*.rs", "games/evolved/ark-server-net/**/*.rs", "tools/wire-pdb-lint*.ts"],
-      "run": "bun tools/wire-pdb-lint.ts --source-only"
-    },
-    {
       "name": "repo docs (no paths that do not exist)",
       "run": "TOOL=\"\"; for p in \"$HOME/door/tools/tools/repo-check.mjs\" \"$HOME/Projects/tokens-and-context/tools/repo-check.mjs\"; do [ -f \"$p\" ] && TOOL=\"$p\" && break; done; test -n \"$TOOL\" && node \"$TOOL\" --docs-only ."
     },
@@ -43,9 +38,7 @@
         "blood-ark-client/**/*.wgsl",
         "blood-ark-server/**/*.blood",
         "blood-ark-core/**/*.blood",
-        "blood-ark-bpvm/**/*.blood",
-        "games/evolved/ark-movement/src/**/*.rs",
-        "games/evolved/ark-server/src/**/*.rs"
+        "blood-ark-bpvm/**/*.blood"
       ],
       "run": "TOOL=\"\"; for p in \"$HOME/door/tools/tools/derived-audit.ts\" \"$HOME/Projects/tokens-and-context/tools/derived-audit.ts\"; do [ -f \"$p\" ] && TOOL=\"$p\" && break; done; test -n \"$TOOL\" && bun \"$TOOL\" . --baseline .derived-baseline.json --check"
     }
@@ -82,12 +75,12 @@
   "queue": {
     "check": [
       {
-        "when": ["**/*.rs", "**/Cargo.{toml,lock}", "ark-render/{crates,.cargo}/**", "tools/{ark-studio,frame-replay}/**", "truth/openark-server/**", "games/evolved/**", "helpers/**", "installer/**", "cluster/**", "tools/parity/**", "tools/check.ts", "tools/gate/**", "tools/ship-inputs.ts", "/rust-toolchain.toml", "/.cargo/**"],
+        "when": ["**/*.rs", "**/Cargo.{toml,lock}", "ark-render/{crates,.cargo}/**", "tools/frame-replay/**", "truth/openark-server/**", "games/evolved/**", "helpers/**", "installer/**", "cluster/**", "tools/parity/**", "tools/check.ts", "tools/gate/**", "tools/ship-inputs.ts", "/rust-toolchain.toml", "/.cargo/**"],
         "run": "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts --rust-only --changed"
       },
       {
         "when": ["blood-ark-core/**", "blood-ark-bpvm/**", "blood-ark-server/**", "openark-blood-studio/**", "blood/cli/**", "/workspace.blood", "/package.lock"],
-        "run": "blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test || { code=$?; timeout 80 blood check; exit $code; }; }"
+        "run": "test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test || { code=$?; timeout 80 blood check; exit $code; }; }"
       }
     ],
     "direct": [
@@ -95,7 +88,7 @@
       "truth-pack/"
     ],
     "build": "bun -e 'import { serverHere } from \"./truth/score.ts\"; console.log(await serverHere())' || true",
-    "together": true
+    "together": false
   },
   "truthPack": [
     {

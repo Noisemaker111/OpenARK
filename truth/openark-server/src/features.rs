@@ -14,15 +14,13 @@ pub struct Session {
     /// Why some recorded requests could not be sent, if any.
     pub unsent: Option<String>,
     pub note: String,
-    /// It was recorded with our own add-on loaded: what the add-on is known to change.
-    pub addon: Option<Arc<BTreeSet<String>>>,
     /// The recording, read: it is the same whatever stands in for the server.
     read: OnceLock<Arc<View>>,
 }
 
 impl Session {
     pub fn new(name: String, world: String, stock: Vec<WireEvent>, ours: Vec<WireEvent>) -> Self {
-        Self { name, world, stock, ours, unsent: None, note: String::new(), addon: None, read: OnceLock::new() }
+        Self { name, world, stock, ours, unsent: None, note: String::new(), read: OnceLock::new() }
     }
 }
 
@@ -41,11 +39,14 @@ pub struct Feature {
 }
 
 /// Requests and replies of the movement stream; they are judged together, as walking.
-const MOVES: [&str; 12] = [
+const MOVES: [&str; 13] = [
     "ServerMove", "ServerMoveDual", "ServerMoveOld", "ServerMoveOnlyRotation", "ServerSetRunning", "ServerUpdateLevelVisibility",
     "ServerRequestActorItems", "ServerStayAlive", "ClientAckGoodMove", "ClientAdjustPosition", "ClientStayAlive",
-    "RPCStayAlive",
+    "RPCStayAlive", "ClientVeryShortAdjustPosition",
 ];
+/// How the server puts a player where it has them. It says the short one when they stand still.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::SendClientAdjustment (0x24dae00)
+pub const PUTS_RIGHT: [&str; 2] = ["ClientAdjustPosition", "ClientVeryShortAdjustPosition"];
 /// What every client asks as it joins; the answers are judged together, as joining.
 const JOINING: [&str; 12] = [
     "ServerReceivedPlayerControllerAck", "ServerSetSupressAdminIcon", "ServerShortTimeout", "ServerReadMessageOFTheDay", "ServerGlobalCommand",
@@ -287,10 +288,10 @@ fn view(events: &[WireEvent]) -> View {
                         if owned.contains(&p) { owned.insert(g); }
                     }
                 }
-                if let Some(n) = e.name.as_deref().filter(|n| ["ClientAckGoodMove", "ClientAdjustPosition"].contains(n))
+                if let Some(n) = e.name.as_deref().filter(|n| *n == "ClientAckGoodMove" || PUTS_RIGHT.contains(n))
                     && let Some(at) = number(&e.args, "TimeStamp")
                 {
-                    v.path.push((at, if n == "ClientAdjustPosition" { place(&e.args, "NewLoc") } else { None }));
+                    v.path.push((at, if PUTS_RIGHT.contains(&n) { place(&e.args, "NewLoc") } else { None }));
                 }
                 if let (Some(n), Some((class, _))) = (&e.name, now.shown.get(&g).cloned())
                     // A wild animal's own calls answer nothing the player did.
@@ -474,6 +475,9 @@ fn few(mut rows: Vec<String>) -> Option<String> {
     Some(rows.join("; ") + &if more > 0 { format!("; and {more} more") } else { String::new() })
 }
 
+/// What every feature about an answered request is called. They are all on the sheet before any scene is judged.
+const ANSWERS: &str = "answers ";
+
 #[derive(Default)]
 struct Sheet(BTreeMap<String, Vec<String>>, Vec<(String, Vec<String>)>);
 
@@ -491,12 +495,20 @@ impl Sheet {
     fn add(&mut self, name: String, bad: Vec<String>) {
         self.0.entry(name).or_default().extend(bad);
     }
+    /// A sheet for one scene, which can see what was answered and is added to this one when the scene is done.
+    fn scene(&self) -> Sheet {
+        Sheet(self.0.iter().filter(|(f, _)| f.starts_with(ANSWERS)).map(|(f, bad)| (f.clone(), bad.clone())).collect(), Vec::new())
+    }
+    fn join(&mut self, scene: Sheet) {
+        self.1.extend(scene.1);
+        for (name, bad) in scene.0.into_iter().filter(|(f, _)| !f.starts_with(ANSWERS)) { self.add(name, bad) }
+    }
     /// Something a build must not do. Doing nothing at all is no way to earn it: it counts only where the build also answered a
     /// request as stock does.
     fn not(&mut self, name: String, takes: &[&Session], mut bad: Vec<String>) {
         let of: BTreeSet<String> = takes.iter().map(|s| label(&s.name)).collect();
         let theirs = |f: &str| of.iter().any(|l| f.ends_with(&format!("({l})")));
-        let answers: Vec<(&String, bool)> = self.0.iter().filter(|(f, _)| f.starts_with("answers ")).map(|(f, bad)| (f, bad.is_empty())).collect();
+        let answers: Vec<(&String, bool)> = self.0.iter().filter(|(f, _)| f.starts_with(ANSWERS)).map(|(f, bad)| (f, bad.is_empty())).collect();
         // Some recordings only walk; then any answer in the pack will do.
         let asked = answers.iter().any(|(f, _)| theirs(f));
         if !answers.iter().any(|(f, right)| *right && (!asked || theirs(f))) {
@@ -509,62 +521,16 @@ impl Sheet {
 type Pair = (Arc<View>, Arc<View>);
 type Take<'a> = (&'a Session, &'a Pair);
 
-/// What a feature is about, whichever scene it is seen in.
-fn kind(feature: &str) -> &str {
-    feature.rsplit_once(" (").map_or(feature, |(k, _)| k)
-}
-
-/// What the add-on changes is judged by the recordings made without it alone, and is no feature where there are none.
 pub fn score(sessions: &[Session]) -> Vec<Feature> {
     let sessions: Vec<&Session> = sessions.iter().collect();
     let views = read(&sessions);
-    let Some(changed) = sessions.iter().find_map(|s| s.addon.clone()) else { return judge(&sessions, &views) };
-    let (clean, clean_views): (Vec<&Session>, Vec<Pair>) = sessions.iter().copied().zip(views.iter().cloned()).filter(|(s, _)| s.addon.is_none()).unzip();
-    let (all, clean) = std::thread::scope(|t| {
-        let clean = t.spawn(|| judge(&clean, &clean_views));
-        (judge(&sessions, &views), clean.join().expect("the recordings without the add-on could not be judged"))
-    });
-    let mut out: Vec<Feature> = all.into_iter().filter(|f| !changed.contains(kind(&f.name))).collect();
-    out.extend(clean.into_iter().filter(|f| changed.contains(kind(&f.name))));
-    out.sort_by(|a, b| a.name.cmp(&b.name));
-    out
+    let shown: BTreeSet<String> = views.iter().flat_map(|(s, _)| s.seen.keys().cloned()).collect();
+    judge(&sessions, &views, &shown)
 }
 
-/// The kinds of feature the add-on changes. In one scene that is what stock does the same way in both recordings made with the add-on
-/// and in both made without, and yet not the same way with it as without. A scene is not played twice in the same way either, so it
-/// has to be so in every scene the feature is seen in, and in two at least.
-pub fn changed(with: &[Session], without: &[Session]) -> BTreeSet<String> {
-    let against = |on: &[&Session], by: &[&Session], shift: usize| -> BTreeMap<String, bool> {
-        let pairs: Vec<Session> = on.iter().enumerate().map(|(k, s)| Session::new(s.name.clone(), String::new(), s.stock.clone(), by[(k + shift) % by.len()].stock.clone())).collect();
-        let pairs: Vec<&Session> = pairs.iter().collect();
-        judge(&pairs, &read(&pairs)).into_iter().map(|f| (kind(&f.name).to_string(), f.why.is_none())).collect()
-    };
-    let one = |of: &str| -> BTreeMap<String, bool> {
-        let takes = |all: &'_ [Session]| -> Vec<usize> { (0..all.len()).filter(|k| scene(&all[*k].name) == of).collect() };
-        let (a, b): (Vec<&Session>, Vec<&Session>) = (takes(with).into_iter().map(|k| &with[k]).collect(), takes(without).into_iter().map(|k| &without[k]).collect());
-        if a.len() < 2 || b.len() < 2 { return BTreeMap::new() }
-        let [same_with, same_without, there, back] = std::thread::scope(|t| {
-            let (against, a, b) = (&against, &a, &b);
-            [(a, a, 1), (b, b, 1), (a, b, 0), (b, a, 0)].map(|(on, by, shift)| t.spawn(move || against(on, by, shift))).map(|r| r.join().expect("the recordings could not be compared"))
-        });
-        let steady = |r: &BTreeMap<String, bool>, k: &String| r.get(k).copied().unwrap_or(true);
-        there.keys().chain(back.keys()).filter(|k| steady(&same_with, k) && steady(&same_without, k)).map(|k| (k.clone(), !(steady(&there, k) && steady(&back, k)))).collect()
-    };
-    let scenes: BTreeSet<String> = with.iter().map(|s| scene(&s.name)).collect();
-    let mut seen: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-    let found: Vec<_> = std::thread::scope(|t| {
-        let runs: Vec<_> = scenes.iter().map(|of| t.spawn(|| one(of))).collect();
-        runs.into_iter().map(|r| r.join().expect("a scene could not be compared")).collect()
-    });
-    for (k, differs) in found.into_iter().flatten() {
-        let n = seen.entry(k).or_default();
-        n.0 += 1;
-        n.1 += usize::from(differs);
-    }
-    seen.into_iter().filter(|(_, (scenes, differ))| *differ >= 2 && differ == scenes).map(|(k, _)| k).collect()
-}
+const SCENES_AT_ONCE: usize = 4;
 
-fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
+fn judge(sessions: &[&Session], views: &[Pair], known: &BTreeSet<String>) -> Vec<Feature> {
     let mut sheet = Sheet::default();
     let t = std::time::Instant::now();
     let said = |what: &str| if std::env::var_os("TRUTH_TIMES").is_some() { eprintln!("  {what} {:.1} s", t.elapsed().as_secs_f64()) };
@@ -590,7 +556,7 @@ fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
     let every: Vec<Take> = sessions.iter().copied().zip(views).collect();
     let mishaps = mishaps(&every);
     if std::env::var_os("TRUTH_MISHAPS").is_some() { eprintln!("{mishaps:#?}") }
-    for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
+    let one = |of: &str, mut sheet: Sheet| -> Sheet {
         let takes: Vec<Take> = sessions.iter().copied().zip(views).filter(|(s, _)| scene(&s.name) == of).collect();
         // Where a drawn thing lands is chance, so no build has to have one at the same place.
         let mut chance = roaming[&takes[0].0.world].clone();
@@ -599,14 +565,30 @@ fn judge(sessions: &[&Session], views: &[Pair]) -> Vec<Feature> {
         let excused = strayed(&takes, roamers);
         // Each recording made after a restart starts from a world of its own, so a scene's own recordings always count.
         shown(&takes, &excused, roamers, &uncounted, &mut sheet);
-        said(&format!("shown {of}"));
         stated(&takes, &sessions.iter().copied().zip(views).filter(|(s, _)| s.world == takes[0].0.world || scene(&s.name) == of).collect::<Vec<_>>(), &excused, roamers, &every, &mishaps, &mut sheet);
-        said(&format!("stated {of}"));
         joined(&takes, &mut sheet);
-        said(&format!("joined {of}"));
-        nothing_more(if of.is_empty() { "daily life" } else { &of }, &takes, &every, &mut sheet);
-    }
-    said("nothing more");
+        nothing_more(if of.is_empty() { "daily life" } else { of }, &takes, &every, known, &mut sheet);
+        said(&format!("scene {of}"));
+        sheet
+    };
+    let scenes: Vec<String> = sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>().into_iter().collect();
+    // A few at a time: each holds a good part of its recordings again while it is judged.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut sheets: Vec<(usize, Sheet)> = std::thread::scope(|t| {
+        let some = || {
+            let mut done = Vec::new();
+            loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(of) = scenes.get(k) else { return done };
+                done.push((k, one(of, sheet.scene())));
+            }
+        };
+        let runs: Vec<_> = (0..SCENES_AT_ONCE).map(|_| t.spawn(some)).collect();
+        runs.into_iter().flat_map(|r| r.join().expect("a scene could not be judged")).collect()
+    });
+    sheets.sort_by_key(|(k, _)| *k);
+    for (_, scene) in sheets { sheet.join(scene) }
+    said("scenes");
     walked(sessions, views, &mut sheet);
     said("walked");
     quiet(sessions, views, extra, &mut sheet);
@@ -633,13 +615,21 @@ fn roamers(takes: &[Take]) -> BTreeSet<Who> {
     }).collect()
 }
 
+/// What stock puts somewhere new each time though the few recordings here that show it happen to agree, and the most of it one
+/// recording had. The hive was at six places in the 14 recordings of 2026-12-25 and 26 that show one, up to three of them in one.
+const PLACED_ANEW: [(&str, u32); 1] = [("BeeHive_C", 3)];
+
+fn placed_anew(class: &str) -> Option<u32> {
+    PLACED_ANEW.iter().find(|(c, _)| *c == class).map(|(_, n)| *n)
+}
+
 /// The kinds of thing that stand somewhere else in most of stock's recordings, as supply crates do: where they land is drawn anew.
 fn drawn(views: &[Pair]) -> BTreeSet<String> {
     let classes: BTreeSet<&String> = views.iter().flat_map(|(s, _)| s.seen.keys()).filter(|c| !is_creature(c)).collect();
     classes.into_iter().filter(|class| {
         let has: Vec<_> = views.iter().filter_map(|(s, _)| s.seen.get(*class)).collect();
         let alone = has.iter().enumerate().filter(|(k, ids)| ids.keys().any(|id| !has.iter().enumerate().any(|(o, other)| o != *k && other.contains_key(id)))).count();
-        most(alone, has.len())
+        placed_anew(class).is_some() || most(alone, has.len())
     }).cloned().collect()
 }
 
@@ -758,7 +748,7 @@ fn shown(takes: &[Take], excused: &[BTreeSet<Who>], roamers: &BTreeSet<Who>, unc
 
 /// Nothing in the world that stock does not have there, and nothing a player's game could not read. What wanders into view
 /// differs between stock's own recordings, so a build may have as many strangers as stock's oddest recording has.
-fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
+fn nothing_more(name: &str, takes: &[Take], every: &[Take], known: &BTreeSet<String>, sheet: &mut Sheet) {
     let runs: Vec<&Session> = takes.iter().map(|t| t.0).collect();
     // How many more of each class than any (other) recording of stock has, and one of them.
     let strangers = |v: &View, takes: &[Take], but: Option<usize>| -> BTreeMap<String, (u32, String)> {
@@ -780,12 +770,12 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
     let family = |class: &str| class.split('_').next().unwrap_or(class).to_string();
     let anew: BTreeSet<&String> = every.iter().flat_map(|(_, (s, _))| s.seen.keys()).filter(|class| {
         let has = every.iter().filter(|(_, (s, _))| s.seen.contains_key(*class)).count();
-        !is_creature(class) && most(elsewhere.iter().filter(|m| m.contains_key(*class)).count(), has)
+        !is_creature(class) && (placed_anew(class).is_some() || most(elsewhere.iter().filter(|m| m.contains_key(*class)).count(), has))
     }).collect();
     let kinds: BTreeSet<String> = anew.iter().map(|class| family(class)).collect();
-    // One kind of crate stock drew only once is still a crate.
-    let drawn: BTreeSet<&String> = every.iter().flat_map(|(_, (s, _))| s.seen.keys()).filter(|class| {
-        anew.contains(class) || (kinds.contains(&family(class)) && every.iter().filter(|(_, (s, _))| s.seen.contains_key(*class)).count() == 1)
+    // One kind of crate stock drew only once, or only in a recording that is not judged here, is still a crate.
+    let drawn: BTreeSet<&String> = known.iter().filter(|class| {
+        anew.contains(class) || (!is_creature(class) && kinds.contains(&family(class)) && every.iter().filter(|(_, (s, _))| s.seen.contains_key(*class)).count() <= 1)
     }).collect();
     let in_all = |v: &View| -> BTreeMap<String, u32> {
         let mut m = BTreeMap::new();
@@ -799,6 +789,7 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
         let m = at_most.entry(of).or_default();
         *m = (*m).max(n);
     }
+    for (class, n) in PLACED_ANEW { at_most.entry(family(class)).and_modify(|m| *m = (*m).max(n)).or_insert(n); }
     // A kind no other recording of this world shows can still wander in: stock's own do, one monkey in twelve recordings. So a build
     // may have as many such kinds as stock's oddest recording of the world has.
     let world: Vec<&Take> = every.iter().filter(|(s, _)| s.world == takes[0].0.world).collect();
@@ -827,6 +818,12 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], sheet: &mut Sheet) {
             let allowed = natural.iter().filter_map(|m| m.get(class)).map(|(n, _)| *n).max().unwrap_or(0);
             if *n > allowed {
                 things.push(format!("{n} {class} stock never shows, such as at {id}; its recordings differ by {allowed} ({})", run.name));
+            }
+        }
+        // Which one it is cannot be chance where stock always says it.
+        for (class, ids) in o.seen.iter().filter(|(class, ids)| is_creature(class) && ids.contains_key(UNNAMED)) {
+            if known.contains(class) && !every.iter().any(|(_, (s, _))| times(s, class, UNNAMED) > 0) {
+                beasts.push(format!("{} {class} it does not say which of, as stock always does ({})", ids[UNNAMED], run.name));
             }
         }
         let new = new_kinds(o, None);

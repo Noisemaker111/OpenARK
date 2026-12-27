@@ -1,0 +1,26 @@
+# world: station
+# Crafts at a mod's own bench: places a crafting station from the Structures Plus mod, puts thatch and fiber in, makes one of the mod's
+# doors there, and takes it out.
+goto:61500,250137
+goto:59057,249303
+goto:59250,249500
+goto:59000,249800
+goto:58790,249620
+look:-50:-38
+build:Thatch Foundation
+look:-50:-38
+sleep:600
+build:S+ Crafting Station
+use:SPlusCraftingStation,access-inventory
+wait:remote_inventory
+sleep:500
+deposit:item=Thatch,target=BP_SPlusCraftingStation_C
+sleep:700
+deposit:item=Fiber,target=BP_SPlusCraftingStation_C
+sleep:700
+craft:item=S+ Thatch Door
+sleep:6000
+withdraw:item=S+ Thatch Door,target=BP_SPlusCraftingStation_C
+sleep:900
+close
+sleep:1500

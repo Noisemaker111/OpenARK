@@ -10,16 +10,17 @@
 //     crates marked `test-os` in their Cargo.toml run only on that OS (Linux-only server crates on
 //     the Linux runner, Windows-only payload/installer on this PC), and the skip is printed by name;
 //   - hygiene-check, tsc (root + ark-render), the prologue and symbol checks, and repo-check;
+//     a workspace marked `paused` in its Cargo.toml (replaced by Blood) is left out, and named;
 //   - `--no-rust` leaves cargo out and `--rust-only` runs just cargo;
 //     `--changed` tests only the crates built from what this branch changes (what a pull request runs);
-//   - on Windows, the Linux lane: Linux-only crates changed since origin/main (or the code they share)
-//     are tested and fast-built on the box (gate/linux.ts), so a Linux-only bug never waits for CI.
+//   - on Linux, a non-test build of each Linux-only server crate the change reaches, so code only tests use
+//     fails here and not when the server library is built. Nothing is built or tested on the game host.
 // Then the 10 slowest tests. Tests run with a private LOCALAPPDATA/APPDATA/TEMP (gate/run.ts).
 import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cargoTestArgs, cargoWorkspaces, changedSinceMain, onlyReached, gateOs, linuxCrates, linuxCratesTouched, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
+import { cargoTestArgs, cargoWorkspaces, changedSinceMain, onlyReached, gateOs, linuxCrates, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
 import { recordBuilds } from "./command-perf.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
 
@@ -87,16 +88,13 @@ export function staticSuites(root: string, rust = true): Suite[] {
     // Root tools/site typecheck. It caught tools/pack-patcher.ts calling removed variables.
     { name: "lint tsc (root)", cmd: [bun, "x", "tsc", "--noEmit", "-p", "."], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     { name: "lint tsc (ark-render)", cmd: [bun, "x", "tsc", "--noEmit", "-p", "."], cwd: path.join(root, "ark-render"), timeoutMs: SUITE_TIMEOUT_MS },
-    // Keep pure-Rust ark-server, ark-server-net, and root workspace free of clippy rot.
+    // Keep the root workspace and ark-server-net free of clippy rot.
     ...(rust ? [{ name: "lint clippy (workspace)", cmd: [cargo, "clippy", "--workspace", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
-    { name: "lint clippy (ark-server-net)", cmd: [cargo, "clippy", "--manifest-path", "games/evolved/ark-server-net/Cargo.toml", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
-    { name: "lint clippy (ark-server)", cmd: [cargo, "clippy", "--manifest-path", "games/evolved/ark-server/Cargo.toml", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS }] : []),
+    { name: "lint clippy (ark-server-net)", cmd: [cargo, "clippy", "--manifest-path", "games/evolved/ark-server-net/Cargo.toml", "--profile", "fast", "--lib", "--", "-D", "warnings"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS }] : []),
     // Every hook prologue paired with its symbol; compared with ShooterGame.exe where its PDB exists (skips elsewhere).
     { name: "lint prologues", cmd: [bun, "ark-render/tools/prologues.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     // Every symbol name the payload source writes resolves in ShooterGame.pdb (PDB part skips where there is none).
     { name: "lint symbols", cmd: [bun, "ark-render/tools/symbols.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
-    // Every stock RPC param, struct schema, and outbound call site checked against ShooterGame.pdb (PDB part skips elsewhere).
-    { name: "lint wire-pdb", cmd: [bun, "tools/wire-pdb-lint.ts"], cwd: root, timeoutMs: SUITE_TIMEOUT_MS },
     // No perf change on by default without a recorded A/B showing the world behaves like stock (Stage 55).
   ];
   const repoCheck = Bun.which("repo-check");
@@ -121,13 +119,19 @@ export function staticSuites(root: string, rust = true): Suite[] {
   return suites;
 }
 
-/** `vps test` plus one fast build per crate on a shared box; a cold box workspace builds from scratch. */
-const LINUX_LANE_TIMEOUT_MS = 20 * 60_000;
-
-/** The Linux lane as a suite (gate/linux.ts), for the crates a Windows gate can't build. */
-export function linuxSuite(root: string, crates: string[]): Suite {
-  return { name: `linux ${crates.join(" ")} on the box (vps test + fast build)`, cmd: [process.execPath, "tools/gate/linux.ts", ...crates], cwd: root, timeoutMs: LINUX_LANE_TIMEOUT_MS };
+/** The non-test build of the Linux-only crates among `workspaces` (`cargo test` builds the test profile, where
+ *  code only tests use counts as used; `warnings = deny` catches it in this one). */
+export function linuxBuildSuites(root: string, workspaces: CargoWorkspace[], crates = linuxCrates(root)): Suite[] {
+  const cargo = Bun.which("cargo.exe") ?? Bun.which("cargo") ?? "cargo";
+  const render = workspaces.find((w) => w.dir === "ark-render");
+  if (!render || render.skip) return [];
+  const names = crates.map((c) => c.name).filter((n) => !render.only || render.only.includes(n));
+  if (!names.length) return [];
+  return [{ name: `lint linux build (${names.join(" ")})`, cmd: [cargo, "build", "--manifest-path", render.manifest, "--profile", "fast", ...names.flatMap((n) => ["-p", n])], cwd: root, timeoutMs: SUITE_TIMEOUT_MS }];
 }
+
+/** The Rust lints: clippy, and the Linux-only crates' non-test build. */
+export const isRustLint = (s: Suite): boolean => /^lint (clippy|linux build)/.test(s.name);
 
 interface CargoArtifact {
   reason: string;
@@ -256,12 +260,8 @@ if (import.meta.main) {
   const junitDir = path.join(sandbox, "junit");
   mkdirSync(junitDir, { recursive: true });
   const ts = rustOnly ? [] : tsSuites(cwd, env, junitDir);
-  const lints = staticSuites(cwd, rust).filter((s) => !rustOnly || (reachesRust && s.name.startsWith("lint clippy")));
-  if (os === "windows") {
-    const linux = linuxCratesTouched(linuxCrates(cwd), changedSinceMain(cwd), cwd).map((c) => c.name);
-    if (linux.length) lints.push(linuxSuite(cwd, linux));
-    else console.log("skip linux lane (no Linux-only crate, nor the code they share, changed since origin/main)");
-  }
+  const lints = staticSuites(cwd, rust).filter((s) => !rustOnly || (reachesRust && isRustLint(s)));
+  if (os === "linux" && rust) lints.push(...linuxBuildSuites(cwd, workspaces).filter(() => !rustOnly || reachesRust));
   if (process.argv.includes("--list")) {
     for (const s of [...lints, ...ts]) console.log(`${s.name}: ${s.cmd.join(" ")}  (cwd ${path.relative(cwd, s.cwd) || "."})`);
     for (const ws of workspaces) {

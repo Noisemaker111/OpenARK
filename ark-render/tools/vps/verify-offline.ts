@@ -1,5 +1,4 @@
 // Fast (<1s) offline repo checks and remote `ark gate verify` command builder for `vps live`.
-import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { checkModInfra } from "../../../tools/mod-infra.ts";
 import { addedLinesVsMain, findOffsetArithmetic } from "../../../tools/offset-lint.ts";
@@ -20,7 +19,6 @@ export interface OfflineRepoCheckReport {
  * Runs the fast offline repo lints that guard `arkfix` and `livemods` before any server binary is promoted:
  * 1. `mod-infra`: built-in mod lockstep, workshop deletion, save paths, config surface.
  * 2. `offset-lint`: no new raw offset arithmetic on game pointers vs `origin/main`.
- * 3. `wire-pdb-lint --source-only`: offline RPC/RepCmd wire schema consistency.
  */
 export function runOfflineRepoChecks(repoRoot: string): OfflineRepoCheckReport {
   const checks: OfflineCheckRow[] = [];
@@ -46,18 +44,6 @@ export function runOfflineRepoChecks(repoRoot: string): OfflineRepoCheckReport {
           : `${hits.length} raw offset hit(s): ${hits.slice(0, 3).map((h) => `${h.file}:${h.line}`).join(", ")}`,
     });
   }
-
-  const wireScript = join(repoRoot, "tools", "wire-pdb-lint.ts");
-  const wire = spawnSync(process.execPath, [wireScript, "--source-only"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  });
-  const wireOut = `${wire.stdout ?? ""}\n${wire.stderr ?? ""}`.trim();
-  checks.push({
-    name: "wire-pdb-lint",
-    ok: wire.status === 0,
-    detail: wire.status === 0 ? "ok (--source-only)" : wireOut.split(/\r?\n/).slice(0, 4).join(" | ") || `exit ${wire.status}`,
-  });
 
   return { ok: checks.every((c) => c.ok), checks };
 }

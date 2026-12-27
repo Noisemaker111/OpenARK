@@ -427,10 +427,17 @@ fn current_placer(f: &Fns, pc: *mut c_void, items: &[PlaceableSnapshot]) -> Opti
 }
 
 pub(super) fn execute_craft(f: &Fns, pc: *mut c_void, _p: *mut c_void, spec: &CraftSpec) -> AgentResponse {
-    let (own_inv_addr, inv, items) = match read_placeable_items_for(f, pc) {
+    let (mut own_inv_addr, mut inv, mut items) = match read_placeable_items_for(f, pc) {
         Ok(v) => v,
         Err(r) => return r,
     };
+    // At an open station or obelisk its own recipe is the one made, from what is in it, as clicking it does.
+    if let Some((station, _)) = super::transfer::remote_container_meta(f, pc)
+        && let Ok(there) = read_placeable_items(f, station)
+        && there.iter().any(|it| (it.item.is_engram || it.item.is_blueprint) && item_matches(&it.item, &spec.selector))
+    {
+        (own_inv_addr, inv, items) = (station.addr(), station, there);
+    }
     let resolved = match resolve_craft(spec, own_inv_addr, &items) {
         Ok(r) => r,
         Err(e) => return AgentResponse::err(e),

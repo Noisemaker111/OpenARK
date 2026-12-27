@@ -808,7 +808,8 @@ pub fn step_ai_and_status_tick(
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus ProneWaterFoodConsumptionMultiplier
         let asleep = gp.unconscious[i] != 0u8 && gp.is_tamed[i] == 0u8 && gp.tame[i].asleep_food_drain >= 0.0f32
         let drain_rate = if asleep { gp.tame[i].asleep_food_drain } else if runs_status(actors, gp, i) { gp.food_drain_rate[i] } else { 0.0f32 }
-        let food = gp.food[i] - drain_rate * mults.food_drain_mult * dt
+        let status_dt = status_seconds(actors, mut gp, i, dt)
+        let food = gp.food[i] - drain_rate * mults.food_drain_mult * status_dt
         if food < 0.0f32 { food = 0.0f32 }
         gp.food[i] = food
 
@@ -824,10 +825,12 @@ pub fn step_ai_and_status_tick(
                 let regen = actors.health[i] + 0.35f32 * dt
                 actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
             }
-        } else if gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i] {
+        } else if gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i]
+            && gp.species_id[i] != SPECIES_BROODMOTHER && gp.species_id[i] != SPECIES_MEGAPITHECUS
+        {
             // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) TimeToRecoverAfterDecreaseStatusValue, GetStatusValueRecoveryRate (0x005704b0), ModifyCurrentStatusValue HealthRecoveryDecreaseFoodMultiplier
             if gp.unhurt_for[i] >= gp.tame[i].heals_after {
-                let healed = gp.tame[i].heals * dt
+                let healed = gp.tame[i].heals * status_dt
                 actors.health[i] = std.f32.min(actors.health[i] + healed, actors.max_health[i])
                 if runs_status(actors, gp, i) { gp.food[i] = std.f32.max(food - healed * gp.tame[i].heal_food, 0.0f32) }
             }
@@ -837,7 +840,7 @@ pub fn step_ai_and_status_tick(
         // scaled by `AddExperience`'s 4.0 * `XPMultiplier`). Clients hear of it with the other values (`share_now`).
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), AddExperience (0x00580d10), ServerSyncReplicatedValues (0x0057b510)
         if actors.kind[i] != KIND_PLAYER && gp.is_tamed[i] != 0u8 && gp.unconscious[i] == 0u8 && !played.is_empty() {
-            gp.xp[i] = gp.xp[i] + 0.01f32 * 4.0f32 * mults.xp_mult * dt
+            gp.xp[i] = gp.xp[i] + 0.01f32 * 4.0f32 * mults.xp_mult * status_dt
         }
 
         // 1b. Torpor decay & unconscious / wakeup state machine
@@ -846,7 +849,7 @@ pub fn step_ai_and_status_tick(
             // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
             let exponent = if gp.unconscious[i] == 0u8 { 0.625f32 } else if gp.is_tamed[i] == 0u8 { 0.525f32 } else { 1.0f32 }
             let scale = if gp.tame[i].torpor_scale == 1.0f32 { 1.0f32 } else { std.f32.pow(gp.tame[i].torpor_scale, exponent) }
-            let t_drain = gp.torpor_drain_rate[i] * scale * mults.torpor_drain_mult * dt
+            let t_drain = gp.torpor_drain_rate[i] * scale * mults.torpor_drain_mult * status_dt
             let nt = gp.torpor[i] - t_drain
             if nt <= 0.0f32 {
                 gp.torpor[i] = 0.0f32
@@ -869,7 +872,7 @@ pub fn step_ai_and_status_tick(
             }
         }
 
-        share_when_due(actors, mut gp, i, dt, tick_num)
+        share_when_due(actors, mut gp, i, status_dt, tick_num)
 
         // Tick timers
         if gp.attack_cooldown[i] > 0.0f32 {
@@ -1027,7 +1030,7 @@ pub fn step_ai_and_status_tick(
                         actors.ax[i] = 0.0f32
                         actors.ay[i] = 0.0f32
                         actors.az[i] = 0.0f32
-                        actors.flags[i] = FLAG_NONE
+                        actors.flags[i] = FLAG_SPRINT
                     } else if d2 > leash * leash {
                         gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
                         gp.target_actor_idx[i] = -1i32
@@ -1068,7 +1071,7 @@ pub fn step_ai_and_status_tick(
                     actors.ax[i] = 0.0f32
                     actors.ay[i] = 0.0f32
                     actors.az[i] = 0.0f32
-                    actors.flags[i] = FLAG_NONE
+                    actors.flags[i] = FLAG_SPRINT
                     actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(dy, dx) * (180.0f32 / std.f32.PI), 360.0f32)
                     if gp.attack_cooldown[i] <= 0.0f32 {
                         if melee_swing(mut actors, mut gp, i, tu, std.f32.sqrt(d2), tick_num, mults) { counters.attacks_landed += 1u32 }

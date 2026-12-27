@@ -691,9 +691,11 @@ fn prewarm_read_file(norm_path: &str) -> bool {
     prewarm_touch_file(norm_path)
 }
 
-/// Immediately prioritizes active Workshop mod folders (`Content/Mods/<id>`) and `CoreBlueprints`
-/// at the front of the 12-thread bulk pre-reader queue when `LoadGameMods` starts (and triggers
-/// background virtual mod prefetch when `-arkstream` thin-client mode is active).
+/// Opens or pre-reads the server's mods (`Content/Mods/<id>`) once they are installed and again
+/// when `LoadGameMods` starts (each file once), and triggers background virtual mod prefetch when
+/// `-arkstream` thin-client mode is active. Opening ahead follows imports, so it queues the mods
+/// behind the core data the game loads first, and adds no folder of `CoreBlueprints` nobody
+/// imports; the pre-reader does not follow imports and takes that folder whole, first.
 pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
     if mod_ids.is_empty() || !crate::in_shootergame() {
         return;
@@ -716,8 +718,9 @@ pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
         .map(|id| sg_dir.join("Content").join("Mods").join(id.to_string()))
         .filter(|d| d.is_dir())
         .collect();
+    let follows_imports = OPEN_AHEAD.load(Relaxed);
     let core_bp = sg_dir.join("Content").join("PrimalEarth").join("CoreBlueprints");
-    if core_bp.is_dir() {
+    if !follows_imports && core_bp.is_dir() {
         roots.push(core_bp);
     }
     if roots.is_empty() {
@@ -732,7 +735,7 @@ pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
             unsafe {
                 SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
             }
-            walk_and_enqueue_roots(&roots, &shared, true);
+            walk_and_enqueue_roots(&roots, &shared, "server mods", !follows_imports);
         })
     {
         if let Ok(mut w) = p.workers.lock() {
@@ -788,7 +791,7 @@ fn prewarm_folders(folders: &[&[&str]]) {
             unsafe {
                 SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
             }
-            walk_and_enqueue_roots(&roots, &shared, false);
+            walk_and_enqueue_roots(&roots, &shared, "MainMenu", false);
         })
     {
         if let Ok(mut w) = p.workers.lock() {
@@ -800,6 +803,7 @@ fn prewarm_folders(folders: &[&[&str]]) {
 fn walk_and_enqueue_roots(
     roots: &[PathBuf],
     shared: &Arc<(Mutex<PrewarmQueue>, Condvar)>,
+    label: &str,
     prioritize_front: bool,
 ) {
     let mut stack: Vec<PathBuf> = roots.to_vec();
@@ -838,8 +842,7 @@ fn walk_and_enqueue_roots(
     }
     if total_enqueued > 0 {
         crate::log(&format!(
-            "loadfix: {} pre-reader queued {total_enqueued} asset files",
-            if prioritize_front { "LoadGameMods" } else { "MainMenu" }
+            "loadfix: {label} pre-reader queued {total_enqueued} asset files"
         ));
     }
 }

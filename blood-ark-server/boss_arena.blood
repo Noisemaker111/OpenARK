@@ -332,7 +332,7 @@ priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, ro
     } else { 0u64 }
     let class_name = "${boss_package[stem_at..boss_package.len()]}_C"
     // The gate names the exact package, so the content tree need not be searched for the class.
-    if !srv.dino_registry.index.contains(class_name) { srv.dino_registry.index.insert(class_name.clone(), move boss_package) }
+    srv.dino_registry.note(class_name, boss_package)
     let .Some(species) = srv.dino_species_from(roots, class_name) else { return }
     let countdown = chain_f32(gate, "DeactivateAfterTime", 0i32, 0.0f32)
     world.tributes.push(BossTribute {

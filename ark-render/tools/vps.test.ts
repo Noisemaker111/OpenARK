@@ -771,10 +771,10 @@ describe("offline server-lib gate verification", () => {
     expect(() => buildRemoteVerifyCommand("/srv/ark/bin/ark", { kinds: [] })).toThrow(/arkfix or livemods/);
   });
 
-  test("runOfflineRepoChecks passes on this repo (mod-infra + offset-lint + wire-pdb-lint --source-only)", () => {
+  test("runOfflineRepoChecks passes on this repo (mod-infra + offset-lint)", () => {
     const repoRoot = join(import.meta.dir, "..", "..");
     const rep = runOfflineRepoChecks(repoRoot);
-    expect(rep.checks.map((c) => c.name)).toEqual(["mod-infra", "offset-lint", "wire-pdb-lint"]);
+    expect(rep.checks.map((c) => c.name)).toEqual(["mod-infra", "offset-lint"]);
     expect(rep.ok).toBe(true);
   });
 });

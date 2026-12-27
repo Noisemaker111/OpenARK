@@ -133,7 +133,7 @@ fn WildSpawner.roll(mut w: WildSpawner) -> f32 {
 
 /// The index picked from cumulative weights, or `.None` when there is nothing to pick.
 /// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs weighted choice
-priv fn weighted(weights: Vec<f32>, roll: f32) -> Option<u64> {
+fn weighted(weights: Vec<f32>, roll: f32) -> Option<u64> {
     let total = 0.0f32
     for i in 0..weights.len() { total += weights[i] }
     if total <= 0.0f32 { return .None }
@@ -428,6 +428,7 @@ priv fn ArkServer.read_zone_map(mut srv: ArkServer, roots: ArkMapRoots, path: st
             let .Some(owner) = export_ref(listed[k].clone()) else { continue }
             if actor_location(pkg, raw.view_of(), owner) is .Some(at) { zone.points.push(at) }
         }
+        if flag_of(pkg, props, chains[ci], "bIgnoreNPCRandomClassReplacements", false) { srv.swaps.exempt_zones.push(w.zones.len()) }
         w.zones.push(move zone)
     }
 }
@@ -437,6 +438,7 @@ priv fn ArkServer.read_zone_map(mut srv: ArkServer, roots: ArkMapRoots, path: st
 pub fn ArkServer.enable_wild_spawning(mut srv: ArkServer) needs { std.sys.Fs } {
     srv.load_spawn_zones()
     for c in 0..srv.wild.containers.len() { srv.load_table_species(c) }
+    srv.load_creature_swaps()
 }
 
 /// Loads one spawn table's species now, so a tick never reads a file.
@@ -490,6 +492,7 @@ pub fn ArkServer.load_spawn_zones(mut srv: ArkServer) needs { std.sys.Fs } {
     }
     for s in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST { srv.load_zone_counting(roots, s, species_asset(s).bp_package) }
     let w = WildSpawner.off()
+    srv.swaps.exempt_zones.clear()
     let maps = "${roots.content_root}/Maps/TheIslandSubMaps"
     let names = [
         "PersistentGameplaySublevel_DinoSpawns", "TheIsland", "Cave_1", "Cave_2", "Cave_5",
@@ -599,6 +602,8 @@ priv fn ArkServer.place_member(mut srv: ArkServer, mut w: WildSpawner, zi: u64, 
     } else if w.zones[zi].never_water && depth > 0.0f32 {
         return false
     }
+    let (first, second) = (srv.swaps.roll(), srv.swaps.roll())
+    let .Some(species) = srv.swapped_species(zi, species, first, second) else { return false }
     let pick = w.roll()
     let within = w.roll()
     let from = w.containers[ci].entries[row.0].levels.for_member(mut w, row.1, w.zones[zi].forced_level, w.zones[zi].level_scale, srv.multipliers.difficulty)

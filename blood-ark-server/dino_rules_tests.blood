@@ -80,7 +80,8 @@ test "a level 1 Dodo tames on cooked berries, loses effectiveness when hit and f
         assert srv.gameplay.taming_effectiveness[0] < 1.0f32 / (1.0f32 + before)
 
         srv.gameplay.torpor[0] = 0.001f32
-        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        // Asleep, its status has a turn every 0.4 to 0.8 seconds.
+        for _ in 0..25u64 { let _ = srv.step_simulation_tick(FIXED_DT_30HZ) }
         assert srv.gameplay.unconscious[0] == 0u8
         assert srv.gameplay.taming_affinity[0] == 0.0f32 && srv.gameplay.tame_ineffectiveness[0] == 0.0f32
 
