@@ -38,7 +38,7 @@ export function fastImage(target: FastTarget): { exe: string; pdb: string } | un
  * private folder, which a box reads through the gateway its git already uses. True when they were just put in place.
  */
 export function fetchBoxEngine(home = homedir()): boolean {
-  if (process.platform !== "linux" || process.env.OPENARK_BINARY_DECOMPILE) return false;
+  if (process.platform !== "linux" || process.env.OPENARK_BINARY_DECOMPILE || !Bun.which("git")) return false;
   const proxy = Bun.spawnSync(["git", "config", "--get-urlmatch", "http.proxy", "https://github.com/"], { stdout: "pipe", stderr: "ignore" });
   const gateway = String(proxy.stdout).trim().replace(/\/$/, "");
   if (!gateway) return false;
