@@ -1,26 +1,22 @@
-# world: obelisk
+# world: tame
 # Puts a dodo to sleep with one tranquilizer dart, feeds it kibble, and names it when it joins the survivor.
+# The world is `obelisk` with its one dodo left hungry, or it never eats: `openark-server-truth hungry <obelisk.ark> <its DinoID1:DinoID2> 10 <tame.ark>`
+# after `obelisk` is made (`arksave dinos <obelisk.ark> Dodo` lists the one near 179000,71750).
 hotbar:2
-# The hungry one of the two dodos is level 17.
-approach:Dodo:17,450
-key:RightMouseButton:press
-sleep:500
-look-at:Dodo:17
-sleep:120
-click
-sleep:600
-key:RightMouseButton:release
-sleep:1500
-approach:Dodo:17,140
-look-at:Dodo:17
-sleep:400
-access-inventory
+# The rifle takes a moment to come up.
+sleep:2500
+# From some metres off: at two metres stock's dart goes past it.
+approach:Dodo,850
+shoot:Dodo
+sleep:6000
+approach:Dodo,180
+use:Dodo,access-inventory
 wait:remote_inventory
 sleep:500
+# It can eat at once, and closing the bag then would close the box that asks for its name.
 deposit:item=Basic Kibble,target=Dodo_Character_BP_C
-sleep:600
 close
-sleep:8000
+sleep:20000
 fill:text=Biscuit
 sleep:300
 click:accept

@@ -30,8 +30,6 @@ import { ACCEPT, accounts, contentDir, filesUnder, LAST_LANDING, type Landing, M
 const ROOT = resolve(import.meta.dir, "..");
 const PACK = MAKING;
 /** The real server's own files for the next pack: the Island, the recorded mods, and what those and the saved worlds refer to. */
-/** The last recordings all made with our own add-on loaded, which is what the scenes recorded again without it are compared with. */
-const WITH_ADDON = join(STORE, "packs", "fd5f0baa7823e57a");
 const NEXT_CONTENT = join(ACCEPT, "game-files", "making");
 /** Everything the signature covers besides itself. */
 const LOCKED = ["truth"];
@@ -71,14 +69,14 @@ function cut(from: string, name: string, seconds: string, held = false): void {
   if (held) for (const part of ["world", "worlds", "settings", "mods.txt"]) cpSync(join(MAKING, part), join(HELD, part), { recursive: true });
   const to = join(held ? HELD : PACK, "sessions", name);
   if (!/^[a-z0-9-]+$/.test(name) || existsSync(to)) throw new Error(`${name}: a new name in lower case`);
-  if (existsSync(join(from, "after.txt")) !== name.endsWith("-after")) throw new Error(`${name}: a recording made after a restart, and only that, is called <the first half>-after`);
+  if (existsSync(join(from, "after.txt")) !== name.endsWith("-after")) throw new Error(`${name}: a recording of a player coming back, and only that, is called <the first half>-after`);
   mkdirSync(to, { recursive: true });
   run([existsSync(BUILT) ? BUILT : scorer(), "cut", join(from, "stock.jsonl"), seconds, join(to, "stock.jsonl")]);
   copyFileSync(join(from, "net-layout.txt"), join(to, "net-layout.txt"));
   // Which world it started from, when that is not the pack's first one.
   if (existsSync(join(from, "world.txt"))) copyFileSync(join(from, "world.txt"), join(to, "world.txt"));
-  // The second half of a restart goes with its first half: `save-take1-after` with `save-take1`.
-  if (name.endsWith("-after")) writeFileSync(join(to, "after.txt"), `${name.slice(0, -"-after".length)}\n`);
+  // The half after the player came back goes with the first: `save-take1-after` with `save-take1`.
+  if (name.endsWith("-after")) writeFileSync(join(to, "after.txt"), readFileSync(join(from, "after.txt"), "utf8").replace(/^.*/, name.slice(0, -"-after".length)));
   if (held) cpSync(from, join(HELD, `raw-${name}`), { recursive: true });
   console.log(held ? `${name} waits in ${HELD} for the signer` : `${name} is in the pack; stage it next`);
 }
@@ -166,8 +164,6 @@ async function stage(same = false, scenes: string[] = []): Promise<void> {
   if (!same) {
     rmSync(PACK, { recursive: true, force: true });
     console.log(run([exe, "strip", scenes.length ? swap(packDir(now.files), scenes) : MAKING, join(STORE, "names.txt"), PACK]).trim());
-    // Until every scene is recorded again, what our add-on changed is not asked of a build from the recordings made with it.
-    console.log(run([exe, "addon", WITH_ADDON, PACK, PACK, CONTENT]).trim());
   }
   // A rule the real game breaks against itself is a broken rule, and so is one a fake server passes (src/fakes.rs).
   console.log(run([exe, "check", "--pack", PACK, "--content", CONTENT]).trim());

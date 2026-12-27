@@ -20,21 +20,17 @@ import { basename, join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const WINDOWS = process.platform === "win32";
-/** What the last landing that played the whole pack scored, and the seconds its own playing took. `record.ts` starts no game until both are good on the runners. */
+/** What the last landing that played the whole pack scored, and the seconds its own playing took. `record.ts` starts no game while that takes too long on the runners. */
 export type Landing = { matched: number; total: number; seconds: number; at: string };
 export const LAST_LANDING = "last-landing.json";
-/** Recording waits until the score is this good and a landing's score this quick: until then those two are the recorder's work. */
-const GROWS_AT = 0.95;
+/** Recording waits until a landing's score is this quick: until then that is the recorder's work. How good the score is does not
+ *  matter: what players do that no recording has is not found by waiting for the rest to match. */
 const LANDING_BAR_S = 60;
 
 /** Why the real server is not to be recorded now, from what the last landing scored on the build servers. There is no way around it. */
 export function whyNotRecord(last: Landing | null): string | null {
   if (!last) return "no landing has said yet how long its score took, so nobody knows whether it is under the bar";
-  const off: string[] = [];
-  if (last.seconds > LANDING_BAR_S) off.push(`a landing's score takes ${last.seconds} s, ${(last.seconds - LANDING_BAR_S).toFixed(1)} s over the bar of ${LANDING_BAR_S} s`);
-  const share = last.matched / last.total;
-  if (!(share >= GROWS_AT)) off.push(`the score is ${last.matched} of ${last.total}, ${Math.ceil(last.total * GROWS_AT) - last.matched} short of where the pack grows (${GROWS_AT * 100}%)`);
-  return off.length ? off.join("; and ") : null;
+  return last.seconds > LANDING_BAR_S ? `a landing's score takes ${last.seconds} s, ${(last.seconds - LANDING_BAR_S).toFixed(1)} s over the bar of ${LANDING_BAR_S} s` : null;
 }
 
 export const EXE = WINDOWS ? ".exe" : "";

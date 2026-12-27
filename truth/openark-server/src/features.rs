@@ -14,15 +14,13 @@ pub struct Session {
     /// Why some recorded requests could not be sent, if any.
     pub unsent: Option<String>,
     pub note: String,
-    /// It was recorded with our own add-on loaded: what the add-on is known to change.
-    pub addon: Option<Arc<BTreeSet<String>>>,
     /// The recording, read: it is the same whatever stands in for the server.
     read: OnceLock<Arc<View>>,
 }
 
 impl Session {
     pub fn new(name: String, world: String, stock: Vec<WireEvent>, ours: Vec<WireEvent>) -> Self {
-        Self { name, world, stock, ours, unsent: None, note: String::new(), addon: None, read: OnceLock::new() }
+        Self { name, world, stock, ours, unsent: None, note: String::new(), read: OnceLock::new() }
     }
 }
 
@@ -474,6 +472,9 @@ fn few(mut rows: Vec<String>) -> Option<String> {
     Some(rows.join("; ") + &if more > 0 { format!("; and {more} more") } else { String::new() })
 }
 
+/// What every feature about an answered request is called. They are all on the sheet before any scene is judged.
+const ANSWERS: &str = "answers ";
+
 #[derive(Default)]
 struct Sheet(BTreeMap<String, Vec<String>>, Vec<(String, Vec<String>)>);
 
@@ -491,12 +492,20 @@ impl Sheet {
     fn add(&mut self, name: String, bad: Vec<String>) {
         self.0.entry(name).or_default().extend(bad);
     }
+    /// A sheet for one scene, which can see what was answered and is added to this one when the scene is done.
+    fn scene(&self) -> Sheet {
+        Sheet(self.0.iter().filter(|(f, _)| f.starts_with(ANSWERS)).map(|(f, bad)| (f.clone(), bad.clone())).collect(), Vec::new())
+    }
+    fn join(&mut self, scene: Sheet) {
+        self.1.extend(scene.1);
+        for (name, bad) in scene.0.into_iter().filter(|(f, _)| !f.starts_with(ANSWERS)) { self.add(name, bad) }
+    }
     /// Something a build must not do. Doing nothing at all is no way to earn it: it counts only where the build also answered a
     /// request as stock does.
     fn not(&mut self, name: String, takes: &[&Session], mut bad: Vec<String>) {
         let of: BTreeSet<String> = takes.iter().map(|s| label(&s.name)).collect();
         let theirs = |f: &str| of.iter().any(|l| f.ends_with(&format!("({l})")));
-        let answers: Vec<(&String, bool)> = self.0.iter().filter(|(f, _)| f.starts_with("answers ")).map(|(f, bad)| (f, bad.is_empty())).collect();
+        let answers: Vec<(&String, bool)> = self.0.iter().filter(|(f, _)| f.starts_with(ANSWERS)).map(|(f, bad)| (f, bad.is_empty())).collect();
         // Some recordings only walk; then any answer in the pack will do.
         let asked = answers.iter().any(|(f, _)| theirs(f));
         if !answers.iter().any(|(f, right)| *right && (!asked || theirs(f))) {
@@ -509,64 +518,14 @@ impl Sheet {
 type Pair = (Arc<View>, Arc<View>);
 type Take<'a> = (&'a Session, &'a Pair);
 
-/// What a feature is about, whichever scene it is seen in.
-fn kind(feature: &str) -> &str {
-    feature.rsplit_once(" (").map_or(feature, |(k, _)| k)
-}
-
-/// What the add-on changes is judged by the recordings made without it alone, and is no feature where there are none.
 pub fn score(sessions: &[Session]) -> Vec<Feature> {
     let sessions: Vec<&Session> = sessions.iter().collect();
     let views = read(&sessions);
-    // Everything stock shows anywhere, so that leaving out the recordings made with the add-on makes no kind of thing unheard of.
     let shown: BTreeSet<String> = views.iter().flat_map(|(s, _)| s.seen.keys().cloned()).collect();
-    let Some(changed) = sessions.iter().find_map(|s| s.addon.clone()) else { return judge(&sessions, &views, &shown) };
-    let (clean, clean_views): (Vec<&Session>, Vec<Pair>) = sessions.iter().copied().zip(views.iter().cloned()).filter(|(s, _)| s.addon.is_none()).unzip();
-    let (all, clean) = std::thread::scope(|t| {
-        let clean = t.spawn(|| judge(&clean, &clean_views, &shown));
-        (judge(&sessions, &views, &shown), clean.join().expect("the recordings without the add-on could not be judged"))
-    });
-    let mut out: Vec<Feature> = all.into_iter().filter(|f| !changed.contains(kind(&f.name))).collect();
-    out.extend(clean.into_iter().filter(|f| changed.contains(kind(&f.name))));
-    out.sort_by(|a, b| a.name.cmp(&b.name));
-    out
+    judge(&sessions, &views, &shown)
 }
 
-/// The kinds of feature the add-on changes. In one scene that is what stock does the same way in both recordings made with the add-on
-/// and in both made without, and yet not the same way with it as without. A scene is not played twice in the same way either, so it
-/// has to be so in every scene the feature is seen in, and in two at least.
-pub fn changed(with: &[Session], without: &[Session]) -> BTreeSet<String> {
-    let against = |on: &[&Session], by: &[&Session], shift: usize| -> BTreeMap<String, bool> {
-        let pairs: Vec<Session> = on.iter().enumerate().map(|(k, s)| Session::new(s.name.clone(), String::new(), s.stock.clone(), by[(k + shift) % by.len()].stock.clone())).collect();
-        let pairs: Vec<&Session> = pairs.iter().collect();
-        let views = read(&pairs);
-        let shown = views.iter().flat_map(|(s, _)| s.seen.keys().cloned()).collect();
-        judge(&pairs, &views, &shown).into_iter().map(|f| (kind(&f.name).to_string(), f.why.is_none())).collect()
-    };
-    let one = |of: &str| -> BTreeMap<String, bool> {
-        let takes = |all: &'_ [Session]| -> Vec<usize> { (0..all.len()).filter(|k| scene(&all[*k].name) == of).collect() };
-        let (a, b): (Vec<&Session>, Vec<&Session>) = (takes(with).into_iter().map(|k| &with[k]).collect(), takes(without).into_iter().map(|k| &without[k]).collect());
-        if a.len() < 2 || b.len() < 2 { return BTreeMap::new() }
-        let [same_with, same_without, there, back] = std::thread::scope(|t| {
-            let (against, a, b) = (&against, &a, &b);
-            [(a, a, 1), (b, b, 1), (a, b, 0), (b, a, 0)].map(|(on, by, shift)| t.spawn(move || against(on, by, shift))).map(|r| r.join().expect("the recordings could not be compared"))
-        });
-        let steady = |r: &BTreeMap<String, bool>, k: &String| r.get(k).copied().unwrap_or(true);
-        there.keys().chain(back.keys()).filter(|k| steady(&same_with, k) && steady(&same_without, k)).map(|k| (k.clone(), !(steady(&there, k) && steady(&back, k)))).collect()
-    };
-    let scenes: BTreeSet<String> = with.iter().map(|s| scene(&s.name)).collect();
-    let mut seen: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-    let found: Vec<_> = std::thread::scope(|t| {
-        let runs: Vec<_> = scenes.iter().map(|of| t.spawn(|| one(of))).collect();
-        runs.into_iter().map(|r| r.join().expect("a scene could not be compared")).collect()
-    });
-    for (k, differs) in found.into_iter().flatten() {
-        let n = seen.entry(k).or_default();
-        n.0 += 1;
-        n.1 += usize::from(differs);
-    }
-    seen.into_iter().filter(|(_, (scenes, differ))| *differ >= 2 && differ == scenes).map(|(k, _)| k).collect()
-}
+const SCENES_AT_ONCE: usize = 4;
 
 fn judge(sessions: &[&Session], views: &[Pair], known: &BTreeSet<String>) -> Vec<Feature> {
     let mut sheet = Sheet::default();
@@ -594,7 +553,7 @@ fn judge(sessions: &[&Session], views: &[Pair], known: &BTreeSet<String>) -> Vec
     let every: Vec<Take> = sessions.iter().copied().zip(views).collect();
     let mishaps = mishaps(&every);
     if std::env::var_os("TRUTH_MISHAPS").is_some() { eprintln!("{mishaps:#?}") }
-    for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
+    let one = |of: &str, mut sheet: Sheet| -> Sheet {
         let takes: Vec<Take> = sessions.iter().copied().zip(views).filter(|(s, _)| scene(&s.name) == of).collect();
         // Where a drawn thing lands is chance, so no build has to have one at the same place.
         let mut chance = roaming[&takes[0].0.world].clone();
@@ -603,14 +562,30 @@ fn judge(sessions: &[&Session], views: &[Pair], known: &BTreeSet<String>) -> Vec
         let excused = strayed(&takes, roamers);
         // Each recording made after a restart starts from a world of its own, so a scene's own recordings always count.
         shown(&takes, &excused, roamers, &uncounted, &mut sheet);
-        said(&format!("shown {of}"));
         stated(&takes, &sessions.iter().copied().zip(views).filter(|(s, _)| s.world == takes[0].0.world || scene(&s.name) == of).collect::<Vec<_>>(), &excused, roamers, &every, &mishaps, &mut sheet);
-        said(&format!("stated {of}"));
         joined(&takes, &mut sheet);
-        said(&format!("joined {of}"));
-        nothing_more(if of.is_empty() { "daily life" } else { &of }, &takes, &every, known, &mut sheet);
-    }
-    said("nothing more");
+        nothing_more(if of.is_empty() { "daily life" } else { of }, &takes, &every, known, &mut sheet);
+        said(&format!("scene {of}"));
+        sheet
+    };
+    let scenes: Vec<String> = sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>().into_iter().collect();
+    // A few at a time: each holds a good part of its recordings again while it is judged.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut sheets: Vec<(usize, Sheet)> = std::thread::scope(|t| {
+        let some = || {
+            let mut done = Vec::new();
+            loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(of) = scenes.get(k) else { return done };
+                done.push((k, one(of, sheet.scene())));
+            }
+        };
+        let runs: Vec<_> = (0..SCENES_AT_ONCE).map(|_| t.spawn(some)).collect();
+        runs.into_iter().flat_map(|r| r.join().expect("a scene could not be judged")).collect()
+    });
+    sheets.sort_by_key(|(k, _)| *k);
+    for (_, scene) in sheets { sheet.join(scene) }
+    said("scenes");
     walked(sessions, views, &mut sheet);
     said("walked");
     quiet(sessions, views, extra, &mut sheet);
