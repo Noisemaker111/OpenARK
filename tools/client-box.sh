@@ -10,7 +10,10 @@
 # "not found" for a file that ARK does have means that nothing opened it before: ask for it to be added there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-from="${HTTPS_PROXY:?only a T3 box has the gateway this reads from}/files/noisemaker111/openark"
+# The box's git already goes through that gateway, with this box's own pass in the address.
+gateway=$(git config --get-urlmatch http.proxy https://github.com/ || true)
+[ -n "$gateway" ] || { echo "only a T3 box has the gateway this reads from" >&2; exit 1; }
+from=${gateway%/}/files/noisemaker111/openark
 home=$HOME/.cache/openark-client-box
 mkdir -p "$home"
 
