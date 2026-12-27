@@ -8,6 +8,7 @@
 #                      they read whole, and the held-out recording
 #   ark-client-maps/   the big maps, read in place a piece at a time: with the decoded scenes only slivers are needed
 # A client that decodes scenes differently (a new `slice_v` number) reads the maps whole, which takes minutes once.
+# The decoded scenes check the size of every map around them, so those maps must all be there, opened or not.
 # "not found" for a file that ARK does have means that nothing opened it before: ask for it to be added there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,10 +39,11 @@ if [ ! -e "$library/lib/libwgpu_native.so" ]; then
   python3 -m zipfile -e "$home/wgpu.zip" "$library"
 fi
 
-if [ ! -e "$home/bundle/files" ]; then
+size=$(curl -fsSI "$from/client.tar.zst" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
+mkdir -p "$HOME/.cache/openark" "$HOME/.openark/truth-captures/pure-stock-v1-heldout"
+if [ "$(cat "$home/bundle/size" 2>/dev/null)" != "$size" ]; then
   # The server is a quarter of a second away, so one stream crawls; sixteen pieces at once do not.
   piece=16777216
-  size=$(curl -fsSI "$from/client.tar.zst" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
   rm -rf "$home/pieces" "$home/bundle.part"
   mkdir -p "$home/pieces" "$home/bundle.part"
   export from piece home
@@ -49,10 +51,11 @@ if [ ! -e "$home/bundle/files" ]; then
     'n=$((10#{})); curl -fsS --retry 5 --retry-all-errors -r $((n * piece))-$((n * piece + piece - 1)) -o "$home/pieces/{}" "$from/client.tar.zst"'
   cat "$home"/pieces/* | tar --zstd -xf - -C "$home/bundle.part"
   rm -rf "$home/pieces" "$home/bundle" "$home/read"
+  cp -r "$home/bundle.part/slice-cache" "$HOME/.cache/openark/"
+  rm -rf "$home/bundle.part/slice-cache"
+  echo "$size" >"$home/bundle.part/size"
   mv "$home/bundle.part" "$home/bundle"
 fi
-mkdir -p "$HOME/.cache/openark" "$HOME/.openark/truth-captures/pure-stock-v1-heldout"
-[ -e "$HOME/.cache/openark/slice-cache" ] || cp -r "$home/bundle/slice-cache" "$HOME/.cache/openark/slice-cache"
 cp "$home"/bundle/heldout_stock_*.json "$HOME/.openark/truth-captures/pure-stock-v1-heldout/"
 
 # ARK's files name each other without minding capitals, as Windows allows. The mount does the same. It lasts as long as this run.
