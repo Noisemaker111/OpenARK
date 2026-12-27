@@ -23,7 +23,7 @@ And for all of it:
 A score is what a locked scorer prints after replaying recordings of the real game. Builders' own tests and notes are not a score.
 
 - **OpenARK server:** 463 of 632 recorded features match (`bun truth/score.ts`, locked, the same on the PC and both build servers)
-- **OpenARK client:** 159 of 165 recorded features match (`bun truth-pack/score.ts`, verified — real `RG11B10Ufloat` `hdr_post` BloomSetup, `THZBBuildPS<0>` HZB pyramid sampled by SSR, `FAtmosphereDayCycleBlendPS` volumetric sky composite with real atmosphere/cloud inputs, previous-frame history Temporal AA feeding Tonemap, 3-stage cooked DXBC `light_shafts`, cooked `translucent_distortion`, and 3-stage cooked DXBC `motion_blur` (`FPostProcessMotionBlurSetupVS`, `FPostProcessMotionBlurSetupPS` -> `FPostProcessMotionBlurPS1` -> `FPostProcessMotionBlurRecombinePS` with real `SceneDepth` & `PrevViewProj` camera-cut reset, 0.00% still-camera smear); `13/13` RTs, `20/25` passes, `39/39` cbuffers, `30/30` geometry, `11/12` visual parity, `2/2` HUD, `8/8` cross-scene, `36/36` held-out; locked)
+- **OpenARK client:** 156 of 182 recorded features match (`bun truth-pack/score.ts`, locked — self-reported `render_passes.*` booleans removed, isolated `--no-cache` build enforced on `--no-cache` and `--base`, and real pixel-parity checks across all 6 world scenes, `home-inventory` UI, and 3 held-out scenes: `13/13` RTs, `39/39` cbuffers, `30/30` geometry, `24/36` visual parity, `5/8` HUD/inventory, `8/8` cross-scene, `37/48` held-out)
 
 What a player can download today is [release v0.1.20](https://github.com/Noisemaker111/OpenARK/releases/latest), `OpenARK.exe` for stock ARK. Its Blood replacement in `openark-blood-ui/` is not published, and the Blood server does not run the live maps. Known gaps (builders' notes, not checked): [server](docs/blood-ark-server-gaps.md), [client](docs/blood-ark-client-roadmap.md#what-is-still-missing). The client's renderer and DXBC→WGSL transpiler are now 100% Blood (`0` custom C renderer/transpiler lines left across `blood-ark-client/c/` after Waves 1–9 deleted all 20 custom C files / 11,712 lines, leaving only vendored `stb_vorbis.c`/WebGPU headers and 739 lines of thin OS/audio/opaque-`u64` FFI bridges), though the repository still holds paused/compatibility Rust, so "all Blood" is not yet met repo-wide.
 
@@ -88,7 +88,7 @@ Each dino's sight, wander, follow and herd-alert distances, reach, speed, flee-o
 
 ### 2. Windows native Blood build (`openark-blood-ui/`, Windows studio/client targets)
 
-Deep worktree paths plus `.blood/store` object paths hit Windows `MAX_PATH` (260 chars). Build from a short directory or junction (such as `C:\b\ui` or `%TEMP%\openark-ui`) using:
+Deep worktree paths plus Blood store object paths hit Windows `MAX_PATH` (260 chars). Build from a short directory or junction (such as `C:\b\ui` or `%TEMP%\openark-ui`) using:
 
 - Compiler: `%LOCALAPPDATA%\Programs\Blood\bin\blood.exe`
 - Clang / LLD: `%LOCALAPPDATA%\Programs\LLVM\bin` (`clang.exe`, `lld-link.exe`)

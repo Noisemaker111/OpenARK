@@ -157,7 +157,7 @@ priv fn ArkServer.read_minion_classes(mut srv: ArkServer, state: Vec<ChainLink>,
             if package.byte(package.len() - 1u64 - k) == 47u8 { break package.len() - k }
         } else { 0u64 }
         let class_name = "${package[stem..package.len()]}_C"
-        if !srv.dino_registry.index.contains(class_name) { srv.dino_registry.index.insert(class_name.clone(), move package) }
+        srv.dino_registry.note(class_name, package)
         let .Some(species) = srv.ensure_dino_species(class_name) else { continue }
         out.minions.push(species)
         out.weights.push(if i < weights.len() { cooked_f32(weights[i].clone()) ?? 1.0f32 } else { 1.0f32 })
