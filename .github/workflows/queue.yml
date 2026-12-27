@@ -68,6 +68,11 @@ jobs:
         run: |
           git worktree add -q --detach ~/.queue/OpenARK HEAD
           [ ! -d .blood ] || mv .blood ~/.queue/OpenARK/
+      - if: steps.needs.outputs.heavy == 'true'
+        name: Trunk's server and its score
+        # Kept on this machine, so the 5 minutes a judged score gets are spent on the change alone.
+        run: |
+          cd ~/.queue/OpenARK && blood pkg fetch && bun truth/score.ts
       - if: steps.needs.outputs.rust == 'true'
         name: Compile trunk's Rust tests
         run: bun tools/queue-needs.ts build ~/.queue/OpenARK
