@@ -33,7 +33,7 @@ All new product, tooling, and engine development lives in Blood. Read the paused
 
 | Directory | Role | What it holds |
 |---|---|---|
-| `blood-ark-client/` | **Client:** the Blood ARK client (`wgpu-native`) | Cooked mesh, texture, landscape, UMG UI and `UFont` rendering over a SoA world. See [docs/blood-ark-client-roadmap.md](docs/blood-ark-client-roadmap.md). |
+| `blood-ark-client/` | **Client:** the Blood ARK client (`wgpu-native`) | Cooked mesh, texture, landscape, UMG UI and `UFont` rendering over a SoA world. The map's post-process volumes blend at the camera (biome colour grading, exposure, bloom). See [docs/blood-ark-client-roadmap.md](docs/blood-ark-client-roadmap.md). |
 | `openark-blood-ui/` | **Public desktop app** (`pkg/ui`, native D3D12 → `OpenARK.exe`) | Not published. Server browser with streaming pings, direct IP/invite, Workshop mods, built-in Mod Studio world-slice tab with cooked `.uasset` browser, asset placement/weapon/inventory controls, one-click render viewer, built-in UE4 Workshop mod validator & multi-mod conflict auditor, and host-preset bridge (single `blood-ark-client.exe` renderer), game-fix install/repair/uninstall, Tiny Install, BattlEye warning, local Blood server hosting + RCON, launching Steam ARK or `blood-ark-client.exe`. |
 | `blood-ark-server/` | **Server:** the Blood dedicated server, meant to run the live maps | `.ark` v9 + `.arkprofile`/`.arktribe` saves, stock wire protocol, cooked collision. See [docs/blood-ark-server-roadmap.md](docs/blood-ark-server-roadmap.md). |
 | `blood-ark-bpvm/` | **Server:** UE 4.5 Kismet Blueprint VM & AOT | Opcode codec, component reflection, native thunks, AOT compiler. See [docs/blood-ark-bpvm.md](docs/blood-ark-bpvm.md). |
