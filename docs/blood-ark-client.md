@@ -30,9 +30,9 @@ Pure-Blood native ARK: Survival Evolved (UE 4.5) client backed ONLY by thin C11 
 ## Common Commands
 
 ```powershell
-# Run unit tests & typecheck (via Linux build host)
-blood-t3 blood-ark-client -- test
-blood-t3 blood-ark-client -- check
+# Unit tests & typecheck, in blood-ark-client/
+blood test
+blood check --all-errors
 
 # Build native Windows executable (requires Clang + MSVC Build Tools + wgpu_native.dll)
 Push-Location blood-ark-client; blood build --release -o C:\b\blood-ark-client.exe; Pop-Location
