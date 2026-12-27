@@ -50,24 +50,26 @@ fn saved_pose(extra: Vec<u8>) -> (Vec<Vec3>, Vec<Rotator>) {
 /// @derived ShooterGameServer.pdb AActor::Serialize CPF_SaveGame properties
 fn ArkServer.load_sleeper_bodies(mut srv: ArkServer, save: ArkSave) {
     srv.sleeper_bodies.clear()
+    for ai in 0..srv.actors.len() { srv.load_sleeper_body(save, ai) }
+}
+
+fn ArkServer.load_sleeper_body(mut srv: ArkServer, save: ArkSave, ai: u64) {
+    if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 || ai >= srv.metadata.len() { return }
+    let at = srv.gameplay.save_object_index[ai].to_u64()
+    if at >= save.objects.len() { return }
+    let obj = save.objects[at]
+    let tribe_name = srv.metadata[ai].tribe_name.clone()
+    let own = Vec.new<(str, RepPropValue)>()
     let native = build_shooter_character_layout().properties.len()
-    for ai in 0..srv.actors.len() {
-        if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 || ai >= srv.metadata.len() { continue }
-        let at = srv.gameplay.save_object_index[ai].to_u64()
-        if at >= save.objects.len() { continue }
-        let obj = save.objects[at]
-        let tribe_name = srv.metadata[ai].tribe_name.clone()
-        let own = Vec.new<(str, RepPropValue)>()
-        for p in 0..obj.properties.len() {
-            for k in native..srv.layout_char.properties.len() {
-                let sent = srv.layout_char.properties[k]
-                if !save.name_is(obj.properties[p].name, sent.name) { continue }
-                if saved_value(save, obj.properties[p], sent.ty) is .Some(v) { own.push((sent.name.clone(), v)) }
-            }
+    for p in 0..obj.properties.len() {
+        for k in native..srv.layout_char.properties.len() {
+            let sent = srv.layout_char.properties[k]
+            if !save.name_is(obj.properties[p].name, sent.name) { continue }
+            if saved_value(save, obj.properties[p], sent.ty) is .Some(v) { own.push((sent.name.clone(), v)) }
         }
-        let (places, turns) = saved_pose(obj.extra)
-        let _ = srv.sleeper_bodies.insert(ai, SavedBody { places: move places, turns: move turns, tribe_name: move tribe_name, own: move own })
     }
+    let (places, turns) = saved_pose(obj.extra)
+    let _ = srv.sleeper_bodies.insert(ai, SavedBody { places: move places, turns: move turns, tribe_name: move tribe_name, own: move own })
 }
 
 /// Puts what the save keeps of body `ai` on its pawn. A name is only looked up again when its player returns.

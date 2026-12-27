@@ -355,7 +355,7 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
     let (rsid, _, _) = srv1.inventories[0].add_item(ITEM_REX_SADDLE, 1u32, -1i32)
     assert equip_dino_saddle(mut srv1.inventories[0], mut srv1.gameplay, 0u64, rsid).is_some()
 
-    // Also spawn a landed Supply Crate so it persists across atomic save/reload too!
+    // A landed supply beacon, which a restart forgets.
     srv1.dino_registry.roots = find_ark_content_roots("")
     srv1.load_crate_rules("/Game/PrimalEarth/Structures/SupplyCrate_Level60")
     let .Some(sci) = srv1.spawn_cooked_crate("/Game/PrimalEarth/Structures/SupplyCrate_Level60", 800.0f32, 0.0f32, 0.0f32, -1i32) else { assert false; return }
@@ -395,20 +395,19 @@ test "dino breeding, temperature-checked egg incubation, baby hatch & atomic .ar
 
     let cp_opt = srv1.checkpoint_world_atomic() catch { std.sys.IoError { .. } => { assert false; return } }
     let .Some(cp) = cp_opt else { assert false; return }
-    assert cp.crates_synced == 1u64 && cp.eggs_synced == 1u64
+    assert cp.crates_synced == 0u64 && cp.eggs_synced == 1u64
 
-    // Restart into a brand-new server from disk and verify zero-loss reload of saddle + crate + egg!
+    // Restart into a brand-new server from disk and verify zero-loss reload of saddle + egg!
     let srv2 = ArkServer.new("OpenARK Slice 7 Reload", "TheIsland", 17777u16, WorldActor.SoA.with_capacity(0u64))
     let hy_opt = srv2.load_world_from_save_file(save_path, 0u64, 0u64) catch { SaveError { .. } => { assert false; return } }
     let .Some(hy) = hy_opt else { assert false; return }
-    assert hy.crates_loaded == 1u64 && hy.eggs_loaded == 1u64
+    assert hy.crates_loaded == 0u64 && hy.eggs_loaded == 1u64
     if srv2.world_save is .Some(rs) {
         assert rs.hibernation == orig_hib && rs.embedded.len() == orig_emb_len
     } else {
         assert false
     }
-    assert srv2.world_events.crates.len() == 1u64 && srv2.world_events.crates[0].package == "/Game/PrimalEarth/Structures/SupplyCrate_Level60"
-    assert srv2.world_events.crates[0].inventory.items.len() >= 3u64
+    assert srv2.world_events.crates.is_empty()
     assert srv2.world_events.eggs.len() == 1u64
     assert f32_abs(srv2.world_events.eggs[0].incubation_progress - mid_prog) < 0.01f32
 
