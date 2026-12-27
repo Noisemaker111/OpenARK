@@ -294,6 +294,41 @@ fn serve(pack: &Path, work: &Path, sessions: usize, server: &str, content: &str)
     Ok(c)
 }
 
+/// Leave to play. As many sessions play at once as this machine has cores: more would be no sooner done, and each has a server's world to
+/// itself, which is half a gigabyte. The longest go first, so that none of them is what everything waits for at the end.
+struct Turn;
+
+/// How many are playing, and how long and which each of the waiting is.
+static TURNS: std::sync::Mutex<(usize, std::collections::BTreeSet<(u64, String)>)> = std::sync::Mutex::new((0, std::collections::BTreeSet::new()));
+static TURN_OVER: std::sync::Condvar = std::sync::Condvar::new();
+
+impl Turn {
+    fn wait(long: u64, name: &str) -> Turn {
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let me = (long, name.to_string());
+        let mut turns = TURNS.lock().expect("no session panics while it waits");
+        turns.1.insert(me.clone());
+        TURN_OVER.notify_all();
+        while turns.0 >= cores || turns.1.last() != Some(&me) { turns = TURN_OVER.wait(turns).expect("no session panics while it waits"); }
+        turns.1.remove(&me);
+        turns.0 += 1;
+        TURN_OVER.notify_all();
+        Turn
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        TURNS.lock().expect("no session panics while it waits").0 -= 1;
+        TURN_OVER.notify_all();
+    }
+}
+
+/// Tells the server a session is over, so it lets go of that session's world.
+fn over(at: gameplay::clock::Session) {
+    let _ = std::net::UdpSocket::bind("127.0.0.1:0").and_then(|s| s.send_to(&[], ("127.0.0.1", at.clock)));
+}
+
 /// What the server said for one session, why the replay stopped early, and how it went.
 type Said = (Vec<WireEvent>, Option<String>, String);
 /// A session played, with its recording.
@@ -314,6 +349,7 @@ fn restarted(pack: &Path, name: &str, folder: &Path, at: gameplay::clock::Sessio
     if !ask().unwrap_or(false) || !folder.join("TheIsland.ark").is_file() {
         return Ok((Vec::new(), Some("the server did not save".into()), "the server did not save".into()));
     }
+    over(at);
     let work = PathBuf::from(format!("{}-{name}", folder.display()));
     let log = stage(pack, folder, &work, 1).map_err(|e| format!("{}: {e}", work.display()))?;
     let (up, at) = gameplay::clock::Server::start(serve(pack, &work, 1, server, content)?, 1, log)?;
@@ -342,6 +378,8 @@ fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String
             s.spawn(move || -> Res<Vec<Played>> {
                 let crashed = |_| "the decoder crashed".to_string();
                 let stock = stock.join().map_err(crashed)??;
+                let long = |n: &str| std::fs::metadata(pack.join("sessions").join(n).join("stock.jsonl")).map_or(0, |m| m.len());
+                let _turn = Turn::wait(long(n) + next.as_ref().map_or(0, |(n, _)| long(n)), n);
                 let (said, left) = ours(pack, n, &stock, at, None)?;
                 let mut all = vec![(n.clone(), said, stock)];
                 if let (Some((then, same)), Some(stock)) = (next, then) {
@@ -349,6 +387,7 @@ fn play_in(pack: &Path, world: &Path, (k, time): (usize, usize), names: &[String
                     let said = if *same { ours(pack, then, &stock, at, Some(left))?.0 } else { restarted(pack, then, &folder, at, &stock, server, content)? };
                     all.push((then.clone(), said, stock));
                 }
+                over(at);
                 Ok(all)
             })
         }).collect();
