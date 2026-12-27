@@ -1,5 +1,5 @@
 name: warm
-# Keeps trunk's compiled Blood and Rust in GitHub's cache, so a branch compiles only what it changed. Built from public
+# Keeps trunk's compiled Blood, server and Rust in GitHub's cache, so a branch compiles only what it changed. Built from public
 # source only: no game file, recording or secret comes near it. Not a check: nobody waits for it
 # and nothing reads its result.
 on:
@@ -15,6 +15,8 @@ jobs:
   warm:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      CARGO_PROFILE_FAST_OPT_LEVEL: "0" # as queue.yml judges
     steps:
       - uses: actions/checkout@v5
         with:
@@ -42,6 +44,42 @@ jobs:
           blood pkg fetch
           blood test --skip-tag game-files
           rm -rf ~/.cache/blood/objs # a second copy of what .blood holds
+      - id: server
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.local/share/OpenARK-accept/truth/servers
+            ~/.local/share/OpenARK-accept/truth/build
+            ~/.local/share/OpenARK-accept/truth/build.index
+          key: server-for-${{ hashFiles('blood-ark-server/**', 'blood-ark-core/**', 'blood-ark-bpvm/**') }}
+          restore-keys: server-for-
+      - if: steps.server.outputs.cache-hit != 'true'
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - if: steps.server.outputs.cache-hit != 'true'
+        name: Trunk's server, so the queue compiles only the change
+        run: |
+          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
+          if [ ! -x ~/.blood/bin/blood ]; then
+            curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+            sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+          fi
+          export PATH="$HOME/.blood/bin:$PATH"
+          # truth/score.ts builds through `compute --here`, our own machines' job runner: here the machine is this one.
+          printf '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n' | sudo tee /usr/local/bin/compute >/dev/null
+          sudo chmod +x /usr/local/bin/compute
+          blood pkg fetch
+          mkdir -p ~/.local/share/OpenARK-accept/truth/servers
+          bun -e 'import { serverHere } from "./truth/score.ts"; console.log(await serverHere())'
+      - if: steps.server.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.local/share/OpenARK-accept/truth/servers
+            ~/.local/share/OpenARK-accept/truth/build
+            ~/.local/share/OpenARK-accept/truth/build.index
+          key: ${{ steps.server.outputs.cache-primary-key }}
       - id: rust
         uses: actions/cache/restore@v4
         with:
