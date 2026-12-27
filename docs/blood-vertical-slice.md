@@ -73,10 +73,10 @@ Same Linux dev host (Blood `0.0.19`, Clang `18.1.3`, Bun `1.4.5`, Rust `cargo` r
 ## Phase 2 Progress (Full `hygiene-check` Parity + `ark-panel` Core Endpoints)
 
 ### 1. `blood/cli/` — Full 11/11 `hygiene-check` Parity
-Added the remaining gates (`blood/cli/offset_lint.blood`, `blood/cli/maps_check.blood`, `blood/cli/stock_drift.blood`) so `openark-cli hygiene-check` now runs all 11 checks from `tools/openark.ts hygiene-check`:
+Added the remaining gates (`blood/cli/offset_lint.blood`, `blood/cli/maps_check.blood`) so `openark-cli hygiene-check` now runs all 11 checks from `tools/openark.ts hygiene-check`:
 - `root-docs-only`, `doc-drift:README.md`, `doc-drift:AGENTS.md`
 - `offset:scan` (`git merge-base HEAD origin/main` + `git diff -U0 --no-renames` with moved-line cancellation)
-- `rails:count`, `heuristics:count`, `drift:count` (`tools/hygiene-drift-baseline.json`, exact 552 uncited float literals across 40 files)
+- `rails:count`, `heuristics:count`
 - `fstring:scan` (exact 1,118 `.rs` files)
 - `capability-map` (`README.md` `"## What OpenARK does"` live path & command verification across `openark`, `vps`, `ark`, `OpenARK.exe`, `bun run`)
 - `have-map` (`tools/have-map.json` domain paths, Cargo crate names, and `startWith` commands)

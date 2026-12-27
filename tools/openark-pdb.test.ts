@@ -41,7 +41,7 @@ describe("openark pdb server-linux", () => {
   });
 });
 
-test("pdb server src header carries portmap notes, Rust ports and checklist status", () => {
+test("pdb server src header carries portmap notes and Rust ports", () => {
   const show = [
     "━━ UCharacterMovementComponent::GetLedgeMove ━━ server ShooterGameServer · build bd3c36349d65",
     "  FVector GetLedgeMove(UCharacterMovementComponent * this, ...)",
@@ -54,11 +54,10 @@ test("pdb server src header carries portmap notes, Rust ports and checklist stat
     "── linux address ──",
     "L\tUCharacterMovementComponent::GetLedgeMove\t0x25802d0",
   ].join("\n");
-  const lines = portHeaderLines(show, "checked line by line by reviewer 2026-12-20");
+  const lines = portHeaderLines(show);
   expect(lines[0]).toBe("// portmap UCharacterMovementComponent::GetLedgeMove | 3 raw lookups and 1 dossier views by 1 other agent(s)");
   expect(lines).toContain("// Rust ports: games/evolved/ark-movement/src/modes.rs:76  CharacterMovement::get_ledge_move");
   expect(lines).toContain("//   2026-12-20 · t:x · Checked line by line against stock by reviewer.");
-  expect(lines).toContain("// movement checklist: checked line by line by reviewer 2026-12-20");
   expect(lines.at(-1)).toBe('// Learned something non-obvious about it? portmap note UCharacterMovementComponent::GetLedgeMove "<finding>"');
   expect(lines.every((l) => l.startsWith("//"))).toBe(true);
   expect(portHeaderLines("── notes: none yet ──\n")).toEqual([]);

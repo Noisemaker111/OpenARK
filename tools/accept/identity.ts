@@ -5,11 +5,9 @@
 // with Steam: ARK hands it to Steam, Steam never answers, and the server drops the client after
 // ~4 s with "Invalid authentication token". Only testmaps with `offpc_client` keep such a client
 // (crates/offpc clears the failed-auth list each GameSession tick). Every testmap gets that by
-// default (panel `testmap up`, `--no-offpc-client` opts out), and `rig.ts openark game join`
-// also accepts a verified local rust-loop clone, which runs without Steam.
+// default (panel `testmap up`, `--no-offpc-client` opts out).
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { readState } from "../rust-loop.ts";
 import {
   goldbergSteamDir,
   installGoldbergIdentity,
@@ -158,26 +156,6 @@ export function assertJoinable(arkDir: string, args: string[], rows: () => Testm
   const target = joinTarget(args);
   const id = target ? goldbergSteamId(arkDir) : null;
   if (!target || !id) return;
-  if (target.startsWith("127.0.0.1:")) {
-    verifiedClonePort(target);
-    return;
-  }
   const why = joinRefusal(target, rows(), id);
   if (why) throw new Error(why);
-}
-
-/** Verify both bound sockets and process identity before sending any recorded input. */
-export function verifiedClonePort(target: string): number {
-  const loop = readState(root);
-  if (loop?.savePath && target === `127.0.0.1:${loop.ports.query}` &&
-      Number.isSafeInteger(loop.pid) && Number.isSafeInteger(loop.ports.query) &&
-      Number.isSafeInteger(loop.ports.game)) {
-    const check = Bun.spawnSync(["powershell.exe", "-NoProfile", "-Command",
-      `$ErrorActionPreference='Stop'; foreach ($port in ${loop.ports.query},${loop.ports.game}) {
-        Get-NetUDPEndpoint -LocalAddress 127.0.0.1 -LocalPort $port -OwningProcess ${loop.pid} | Out-Null
-      }; (Get-Process -Id ${loop.pid}).Path`]);
-    if (check.exitCode === 0 && check.stdout.toString().trim().toLowerCase() ===
-        join(root, "target", "rust-loop-scratch", "ark-server.exe").toLowerCase()) return loop.ports.game;
-  }
-  throw new Error(`refusing to join ${target}: no matching running rust-loop clone`);
 }

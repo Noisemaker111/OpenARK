@@ -14,7 +14,6 @@ priv fn usage() needs { std.sys.Stdio } {
     write_line("  openark-cli status [repo_root] [--json]")
     write_line("  openark-cli maps-check [repo_root] [--json]")
     write_line("  openark-cli offset-lint [repo_root] [--json]")
-    write_line("  openark-cli stock-drift [repo_root] [path...] [--json]")
     write_line("  openark-cli dev-check [file...] [--root <dir>] [--working-only] [--all] [--dry-run] [--json]")
     write_line("  openark-cli symbols <path...> [--root <dir>] [--max=N] [--json]")
     write_line("  openark-cli files [path...] [--root <dir>] [--json]")
@@ -24,7 +23,7 @@ priv fn usage() needs { std.sys.Stdio } {
     write_line("  openark-cli pdb <client|server|payload|server-linux|where> <verb> [args...] [--out <file>] [--json]")
     write_line("  openark-cli hook <inject|hook|trace|events|read|write|symbols|unhook|...> (native runtime-hook)")
     write_line("  openark-cli vps <verb> [args...]")
-    write_line("  openark-cli mod <new|clock|add-clock|ui|studio|check|perf|pack> [args...]")
+    write_line("  openark-cli mod <new|clock|add-clock|ui|check|perf|pack> [args...]")
     write_line("  openark-cli server [help|<words...> [args] [--json]|mcp|token-sync]")
     write_line("  openark-cli setup-worktree [--repo <dir>] [--check] [--json]")
     write_line("  openark-cli mod-pack <input_dir> <output.zip>")
@@ -214,57 +213,6 @@ priv fn cmd_offset_lint(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Proces
         for k in 0u64..report.hits.len() {
             let h = report.hits[k]
             write_line("  [FAIL] ${h.file}:${h.line}: ${h.text}")
-        }
-    }
-    if report.ok { 0u8 } else { 1u8 }
-}
-
-priv fn cmd_stock_drift(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    let root: str = "."
-    let wants_json = false
-    let filters: Vec<str> = []
-    let positional: Vec<str> = []
-    let i: u64 = 1u64
-    while i < args.len() {
-        let a = args[i]
-        if a == "--json" {
-            wants_json = true
-        } else if a == "--root" && i + 1u64 < args.len() {
-            i += 1u64
-            root = args[i].clone()
-        } else {
-            positional.push(a.clone())
-        }
-        i += 1u64
-    }
-    if !positional.is_empty() {
-        let first = positional[0u64]
-        if hygiene_exists(std.path.join(first, "tools/hygiene-drift-baseline.json")) || first == "." {
-            root = first.clone()
-            for k in 1u64..positional.len() {
-                filters.push(positional[k].clone())
-            }
-        } else {
-            for k in 0u64..positional.len() {
-                filters.push(positional[k].clone())
-            }
-        }
-    }
-    let report = match (try run_stock_drift(root, filters)) {
-        .Ok(r) => r,
-        .Err(e) => {
-            std.sys.Stdio.eprintln("regex compile refused: ${std.text.show(e)}")
-            return 2u8
-        }
-    }
-    if wants_json {
-        write_line(std.json.encode(report))
-    } else {
-        write_line("stock-drift: ok=${report.ok} files=${report.files_scanned} with_uncited=${report.files_with_uncited} total_uncited=${report.total_uncited} violations=${report.violations.len()}")
-        for k in 0u64..report.entries.len() {
-            let e = report.entries[k]
-            let tag = if e.exceeded { "FAIL" } else { "ok" }
-            write_line("  [$tag] ${e.file}: ${e.uncited}/${e.ceiling}")
         }
     }
     if report.ok { 0u8 } else { 1u8 }
@@ -523,9 +471,6 @@ pub fn main() -> u8 {
         }
         if cmd == "offset-lint" {
             return cmd_offset_lint(args)
-        }
-        if cmd == "stock-drift" {
-            return cmd_stock_drift(args)
         }
         if cmd == "dev-check" {
             return cmd_dev_check(args)

@@ -64,7 +64,6 @@ export const modUsage = `openark mod — make a mod in <= ${MOD_BUDGET_MIN} min,
   openark mod add-clock --receipt <live-mods.json> [--started <iso>]   check a server's live-mods.json receipt against ${MOD_ADD_BUDGET_MS / 1000} s and ${MOD_ADD_FREEZE_BUDGET_MS} ms freeze
   openark mod add-clock --ms <ms> [--freeze-ms <ms>] [--label <name>]  check a measured add-mod duration (and longest freeze) against budgets
   openark mod ui [scene] [--backdrop <png>] [--out <dir>]     render UI scenes to PNG (ARK textures, game geometry)
-  openark mod studio [--scene <f.json>] [--still|--clip|--side-by-side|--window|--library]  3D GPU studio (real local ARK models, ocean, FX, audio, live cost)
   openark mod ui --dump <file.json> [--out <png>]             render a frame the game dumped (bench script \`ui-dump\`) to PNG
   openark mod check [filter] [--crate ark-ui|livemods|all]    the mod vs the real game API (PDBs), perf gate, then its pure Rust tests
   openark mod check --api                                     the game-API check alone
@@ -82,7 +81,7 @@ During work this loop is the whole check: never reload into Jon's game or The Is
   into Jon's game                                        landing: door queues the one in-game reload`;
 
 export interface ModArgs {
-  sub: "ui" | "studio" | "check" | "perf" | "new" | "clock" | "add-clock" | "pack" | "help";
+  sub: "ui" | "check" | "perf" | "new" | "clock" | "add-clock" | "pack" | "help";
   filter: string;
   packArgs: string[];
   rawArgs: string[];
@@ -129,7 +128,7 @@ export function parseModArgs(args: string[]): ModArgs {
       json,
     };
   }
-  const sub = head === "ui" || head === "studio" || head === "check" || head === "perf" || head === "new" || head === "clock" || head === "add-clock" ? head : "help";
+  const sub = head === "ui" || head === "check" || head === "perf" || head === "new" || head === "clock" || head === "add-clock" ? head : "help";
   const valueFlags = new Set(["--backdrop", "--out", "--crate", "--dump", "--kind", "--landed", "--at", "--started", "--done", "--ms", "--freeze-ms", "--receipt", "--suite", "--label", "--gpu-replay"]);
   const positional = args.slice(1).filter((a, i, all) => !a.startsWith("--") && !valueFlags.has(all[i - 1] ?? ""));
   const crate = flagValue(args, "--crate") ?? (sub === "ui" ? "ark-ui" : "all");
@@ -1329,16 +1328,6 @@ async function cmdPack(packArgs: string[]): Promise<number> {
   return proc.exited;
 }
 
-function cmdStudio(args: string[]): number {
-  const exe = path.join(root, "target", "release", process.platform === "win32" ? "ark-studio.exe" : "ark-studio");
-  if (!existsSync(exe)) {
-    console.error(`mod studio: ${exe} not built yet. Build it with:\n  compute --here -- cargo build --release --manifest-path tools/ark-studio/Cargo.toml`);
-    return 1;
-  }
-  const r = Bun.spawnSync([exe, ...args], { cwd: root, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-  return r.exitCode ?? 1;
-}
-
 export async function main(args: string[]): Promise<number> {
   let a: ModArgs;
   try {
@@ -1369,7 +1358,6 @@ export async function main(args: string[]): Promise<number> {
     }
   }
   if (a.sub === "ui") return ui(a);
-  if (a.sub === "studio") return cmdStudio(a.rawArgs);
   if (a.sub === "check") return check(a);
   if (a.sub === "perf") {
     const mode = a.strict ? "strict" : a.changed ? "changed" : "report";
