@@ -122,6 +122,8 @@ pub struct ArkServer {
     pub aiming: Set<u64>
     /// When each survivor last moved something on or off the ARK.
     pub ark_changed_ms: Map<u32, u64>
+    /// What each creature last stood on, by actor id.
+    pub dino_bases: Map<u32, NetworkGuid>
     /// Creatures dropped from the taming list, by dino id pair.
     pub taming_unlisted: Set<u64>
     /// Survivor rows whose character left the server: no pawn, no body, waiting on a new one.
@@ -430,6 +432,7 @@ pub fn ArkServer.new(
         order_groups: OrderGroupBook.new(),
         aiming: Set.new<u64>(),
         ark_changed_ms: Map.new<u32, u64>(),
+        dino_bases: Map.new<u32, NetworkGuid>(),
         taming_unlisted: Set.new<u64>(),
         departed: Set.new<u64>(),
         landing: Set.new<u64>(),
