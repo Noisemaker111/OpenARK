@@ -19,6 +19,9 @@ pub struct SharedStats {
     pub water: f32
     pub temperature: f32
     pub weight: f32
+    /// Seconds until its status component runs again, and since it last did.
+    pub due: f32
+    pub held: f32
     /// What the last tick left behind; anything else since then came from outside it.
     left_health: f32
     left_torpor: f32
@@ -30,7 +33,7 @@ pub struct SharedStats {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent all zero
 pub fn SharedStats.none() -> SharedStats {
     SharedStats {
-        known: 0u8, watched: 0u8, wait: 0.0f32, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
+        known: 0u8, watched: 0u8, wait: 0.0f32, due: 0.0f32, held: 0.0f32, health: 0.0f32, stamina: 0.0f32, torpor: 0.0f32, oxygen: 0.0f32, food: 0.0f32,
         water: 0.0f32, temperature: 0.0f32, weight: 0.0f32, left_health: 0.0f32, left_torpor: 0.0f32, left_food: 0.0f32, left_water: 0.0f32, left: 0u8,
     }
 }
@@ -59,6 +62,32 @@ pub fn ArkServer.played_survivors(srv: ArkServer) -> Vec<u64> {
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) bIsSleeping, TargetingTeam
 fn runs_status(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> bool {
     actors.kind[i] == KIND_PLAYER || gp.unconscious[i] != 0u8 || gp.is_tamed[i] != 0u8 || gp.targeting_team[i] >= FIRST_OWNED_TEAM
+}
+
+/// A creature's status component runs after 0.4 seconds, and a random part of 0.4 more.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) NextTamedDinoCharacterStatusTickTime = now + rand() / 32767.0 * 0.4 + 0.4
+priv const STATUS_WAIT: f32 = 0.4f32
+priv const STATUS_SPREAD: f32 = 0.4f32
+
+/// The seconds row `i`'s status values move on by this tick: a survivor's and a wild creature's by the tick,
+/// one that is owned or asleep by all the time since its last turn, and by nothing between turns.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) LastTamedDinoCharacterStatusTickTime
+fn status_seconds(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt: f32) -> f32 {
+    if actors.kind[i] == KIND_PLAYER || !runs_status(actors, gp, i) { return dt }
+    let s = gp.shared[i]
+    s.held = s.held + dt
+    s.due = s.due - dt
+    if s.due > 0.0f32 {
+        gp.shared[i] = s
+        return 0.0f32
+    }
+    let gone = s.held
+    let roll = (actors.actor_id[i].to_u64() << 32u64) ^ gp.xp[i].to_bits().to_u64() ^ gp.food[i].to_bits().to_u64()
+    let _ = we_next_rand(mut roll)
+    s.held = 0.0f32
+    s.due = STATUS_WAIT + ((we_next_rand(mut roll) >> 33u64) & 0x7FFFu64).to_f32() / 32767.0f32 * STATUS_SPREAD
+    gp.shared[i] = s
+    gone
 }
 
 /// A creature's experience goes out with a copy of its values, but only with one more than 10 seconds, and a random part of 7, after the last that carried it.
@@ -121,7 +150,7 @@ priv fn note_left(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300)
 fn share_when_due(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, dt: f32) {
     note_left(actors, mut gp, i)
-    if !runs_status(actors, gp, i) { return }
+    if dt <= 0.0f32 || !runs_status(actors, gp, i) { return }
     gp.xp_rep_timer[i] = gp.xp_rep_timer[i] - dt
     let s = gp.shared[i]
     s.wait = s.wait - dt
@@ -188,4 +217,23 @@ fn ArkServer.creature_status_values(srv: ArkServer, ai: u64, layout: RepLayout) 
         if base[0] > 0.0f32 && stat < base.len() { let _ = layout.set_by_name(mut vals, status_value_name("ReplicatedBaseLevelMaxStatusValues", stat), .Float { v: base[stat] }) }
     }
     vals
+}
+
+test "a tame with a great deal of experience still gains it by the second" {
+    let srv = ArkServer.new("Status", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    let ai = 0u64
+    srv.gameplay.is_tamed[ai] = 1u8
+    srv.gameplay.targeting_team[ai] = 1_103_873_111i32
+    // This far up one server tick of it is too small to add at all.
+    srv.gameplay.xp[ai] = 104_569.0f32
+    let turns = 0u64
+    for t in 0..900u64 {
+        let before = srv.gameplay.xp[ai]
+        let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 1.0f32 / 30.0f32, t, srv.multipliers, [ai + 1u64])
+        if srv.gameplay.xp[ai] != before { turns += 1u64 }
+    }
+    // Thirty seconds at 0.04 a second, in turns of 0.4 to 0.8 seconds.
+    let gained = srv.gameplay.xp[ai] - 104_569.0f32
+    assert gained > 1.05f32 && gained < 1.35f32
+    assert turns >= 36u64 && turns <= 76u64
 }
