@@ -391,6 +391,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     } else if cfg.show_inventory {
         let umg_inv = UmgInventoryUi.load(dirs)
         let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
+        umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, 2044u32, 0.35f32, cfg.max_tex)
         umg_hud.hud_state.show_status_bars = false
         umg_hud.hud_state.show_hotbar = true
         let inv_st = build_inventory_ui_state(
@@ -1353,6 +1354,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         if job.show_inv {
             let umg_inv = UmgInventoryUi.load(dirs)
             let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
+            umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, 2044u32, 0.35f32, job.max_tex)
             umg_hud.hud_state.show_status_bars = false
             umg_hud.hud_state.show_hotbar = true
             let inv_st = build_inventory_ui_state(
@@ -1365,6 +1367,8 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
             inv_widgets = istats.widget_count
         } else {
             let _ = ArkWgpuHost.umg_set_enabled(if job.show_hud && hud_batches > 0u64 { 1u32 } else { 0u32 })
+            let empty_u = Vec.filled(UNIFORM_BYTES, 0u8)
+            let _ = ArkWgpuHost.set_preview_viewport(0u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, empty_u.view_of())
         }
         let cam = Camera.from_ue_pose(
             job.ue_x, job.ue_y, job.ue_z, job.eye_z,

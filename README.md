@@ -88,7 +88,7 @@ Each dino's sight, wander, follow and herd-alert distances, reach, speed, flee-o
 
 ### 2. Windows native Blood build (`openark-blood-ui/`, Windows studio/client targets)
 
-Deep worktree paths plus `.blood/store` object paths hit Windows `MAX_PATH` (260 chars). Build from a short directory or junction (such as `C:\b\ui` or `%TEMP%\openark-ui`) using:
+Deep worktree paths plus Blood store object paths hit Windows `MAX_PATH` (260 chars). Build from a short directory or junction (such as `C:\b\ui` or `%TEMP%\openark-ui`) using:
 
 - Compiler: `%LOCALAPPDATA%\Programs\Blood\bin\blood.exe`
 - Clang / LLD: `%LOCALAPPDATA%\Programs\LLVM\bin` (`clang.exe`, `lld-link.exe`)
