@@ -1308,13 +1308,23 @@ pub fn StructureWorld.commit_placement(
     } else {
         base_hp
     }
+    // A piece set down on a floor without snapping is told which; a snapped one is linked instead.
+    let floor = if req.want_snap { NetworkGuid.invalid() } else {
+        match sw.find_by_guid(req.parent_guid) {
+            .Some(on) => {
+                let under = structure_spec(sw.structures[on].kind).category
+                if under == STRUCT_CAT_FOUNDATION || under == STRUCT_CAT_CEILING { req.parent_guid } else { NetworkGuid.invalid() }
+            }
+            .None => NetworkGuid.invalid()
+        }
+    }
     let sidx = sw.structures.len()
     sw.structures.push(PlacedStructure {
         structure_id: sid,
         kind: req.kind,
         actor_guid,
         inv_guid,
-        placed_on_floor_guid: NetworkGuid.invalid(),
+        placed_on_floor_guid: floor,
         x: final_x,
         y: final_y,
         z: final_z,
@@ -1493,4 +1503,26 @@ test "a box asked for in the air against no structure stands on the ground" {
         assert sw.place_structure(req, "Ember", "", col, mut cache) is .Placed { .. }
         assert std.f32.abs(sw.structures[0].z - stands) < 0.5f32
     }
+}
+
+test "a box set down on a foundation is told which, and one on the ground is not" {
+    let cache = NetGuidCache.new()
+    let sw = StructureWorld.new()
+    let col = CollisionWorld.empty()
+    let req = PlaceStructureRequest {
+        kind: STRUCT_STORAGE_BOX, build_location: Vec3.new(2000.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: 1i32, owner_steam_id: 1u64,
+    }
+    assert sw.place_structure(req, "Ember", "", col, mut cache) is .Placed { .. }
+    assert !sw.structures[0].placed_on_floor_guid.is_valid()
+    let floor = req
+    floor.kind = structure_kind_from_item_kind(ITEM_THATCH_FOUNDATION)
+    floor.build_location = Vec3.zero()
+    assert sw.place_structure(floor, "Ember", "", col, mut cache) is .Placed { .. }
+    let on = req
+    on.build_location = Vec3.new(0.0f32, 0.0f32, 40.0f32)
+    on.parent_guid = sw.structures[1].actor_guid
+    assert sw.place_structure(on, "Ember", "", col, mut cache) is .Placed { .. }
+    assert sw.structures[2].placed_on_floor_guid == sw.structures[1].actor_guid
 }

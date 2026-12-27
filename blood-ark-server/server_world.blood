@@ -208,6 +208,12 @@ pub fn ArkServer.load_world_from_save_file(
     srv.load_day_clock_from_save(parsed)
     srv.weather.resume(parsed)
     srv.load_sleeper_rests(parsed)
+    // Those saved dead already left their bodies.
+    for i in 0..srv.actors.len() {
+        if srv.actors.kind[i] == KIND_PLAYER && i < srv.gameplay.len() && srv.gameplay.is_dead[i] != 0u8 {
+            srv.fallen_sleepers.push(FallenSleeper { actor: i, bag_id: 0u32 })
+        }
+    }
     srv.load_script_values(parsed)
     srv.world_save = .Some(move parsed)
     // Snap walking actors to current collision ground height if terrain is loaded,
