@@ -559,6 +559,7 @@ pub struct MapSkySettings {
     pub bloom_dirt_tint_r: f32
     pub auto_exposure_min: f32
     pub auto_exposure_max: f32
+    pub auto_exposure_bias: f32
     pub snow_exposure_max: f32
     pub has_snow_exposure_max: bool
     pub ao_intensity: f32
@@ -624,6 +625,7 @@ pub fn MapSkySettings.neutral() -> MapSkySettings {
         bloom_dirt_tint_r: 0.5f32,
         auto_exposure_min: 1.0f32,
         auto_exposure_max: 2.0f32,
+        auto_exposure_bias: 0.0f32,
         snow_exposure_max: 0.0f32,
         has_snow_exposure_max: false,
         ao_intensity: 0.72f32,
@@ -1025,6 +1027,8 @@ pub fn load_map_sky_and_day_cycles(
                                 out.bloom_threshold = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
                             } else if str_eq_nocase(ppname, "AutoExposureMinBrightness") && ppsz >= 4i32 {
                                 out.auto_exposure_min = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                            } else if str_eq_nocase(ppname, "AutoExposureBias") && ppsz >= 4i32 {
+                                out.auto_exposure_bias = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
                             } else if str_eq_nocase(ppname, "AutoExposureMaxBrightness") && ppsz >= 4i32 {
                                 out.auto_exposure_max = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
                             } else if str_eq_nocase(ppname, "AmbientOcclusionIntensity") && ppsz >= 4i32 {

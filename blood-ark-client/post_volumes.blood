@@ -32,6 +32,7 @@ priv fn pv_setting_index(name: str) -> Option<u32> {
     if name == "FilmContrast" { return .Some(7u32) }
     if name == "ColorGradingIntensity" { return .Some(8u32) }
     if name == "FilmShadowTintAmount" { return .Some(9u32) }
+    if name == "AutoExposureBias" { return .Some(10u32) }
     .None
 }
 
@@ -341,6 +342,7 @@ pub fn apply_post_volumes(mut ms: MapSkySettings, vols: [PostVolume], p: math.Ve
             else if ix == 5u32 { ms.ao_intensity = pv_mix(ms.ao_intensity, val, w) }
             else if ix == 6u32 { ms.film_saturation = pv_mix(ms.film_saturation, val, w) }
             else if ix == 7u32 { ms.film_contrast = pv_mix(ms.film_contrast, val, w) }
+            else if ix == 10u32 { ms.auto_exposure_bias = pv_mix(ms.auto_exposure_bias, val, w) }
             else if ix == 9u32 { ms.shadow_tint_amount = pv_mix(ms.shadow_tint_amount, val, w) }
             else if ix == 8u32 { intensity = val }
         }
@@ -421,6 +423,7 @@ pub fn update_post_process_at(
     let here = ms
     let luts = apply_post_volumes(mut here, vols, p)
     update_ark_post_process_for_scene(mut gpu_passes, here)
+    gpu_passes.eye.exposure_scale = std.f32.pow(2.0f32, here.auto_exposure_bias)
     let strip = bake_grade_strip(content_root, luts.view_of())
     let empty = Vec.new<u8>()
     let _ = ArkWgpuHost.set_post_process(strip.view_of(), 256u32, 16u32, empty.view_of())
