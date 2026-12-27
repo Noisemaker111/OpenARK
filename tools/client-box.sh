@@ -4,7 +4,8 @@
 # Nothing starts ARK. score.ts draws the recorded scenes with our own client, here on the processor (Mesa's llvmpipe),
 # and compares them with the recording. The ARK files the client opens may never go on GitHub, so they stay in T3's
 # private folder on Jon's server (~/private-files/noisemaker111/openark) and a box reads them through T3's gateway:
-#   client.tar.zst     the small files, the scenes already decoded (OSLC cache), and the held-out recording
+#   client.tar.zst     the small files, the scenes already decoded (OSLC cache), the one map
+#                      they read whole, and the held-out recording
 #   ark-client-maps/   the big maps, read in place a piece at a time: with the decoded scenes only slivers are needed
 # A client that decodes scenes differently (a new `slice_v` number) reads the maps whole, which takes minutes once.
 # "not found" for a file that ARK does have means that nothing opened it before: ask for it to be added there.
@@ -47,7 +48,7 @@ if [ ! -e "$home/bundle/files" ]; then
   seq -w 0 1 999 | head -n $(((size + piece - 1) / piece)) | xargs -P16 -I{} bash -c \
     'n=$((10#{})); curl -fsS --retry 5 --retry-all-errors -r $((n * piece))-$((n * piece + piece - 1)) -o "$home/pieces/{}" "$from/client.tar.zst"'
   cat "$home"/pieces/* | tar --zstd -xf - -C "$home/bundle.part"
-  rm -rf "$home/pieces" "$home/bundle"
+  rm -rf "$home/pieces" "$home/bundle" "$home/read"
   mv "$home/bundle.part" "$home/bundle"
 fi
 mkdir -p "$HOME/.cache/openark" "$HOME/.openark/truth-captures/pure-stock-v1-heldout"
@@ -58,11 +59,11 @@ cp "$home"/bundle/heldout_stock_*.json "$HOME/.openark/truth-captures/pure-stock
 ark=$home/ark
 fusermount3 -uz "$ark" 2>/dev/null || true
 mkdir -p "$ark"
-trap 'fusermount3 -uz "$ark"' EXIT
+trap 'fusermount3 -uz "$ark" 2>/dev/null || true' EXIT
 RCLONE_CONFIG_MAPS_TYPE=http RCLONE_CONFIG_MAPS_URL=$from/ark-client-maps/ RCLONE_CONFIG_ARK_TYPE=union \
   RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro maps::ro" \
-  rclone mount ark: "$ark" --daemon --read-only --vfs-case-insensitive --vfs-cache-mode full \
-  --cache-dir "$home/read" --vfs-cache-max-size 4G --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log"
+  rclone mount ark: "$ark" --daemon --read-only --vfs-case-insensitive --dir-cache-time 24h --attr-timeout 1h \
+  --log-file "$home/mount.log"
 # score.ts builds from its own copy of the tree, which needs its packages beside it.
 build=$HOME/.cache/openark-client-truth/source/blood-ark-client
 mkdir -p "$build"
