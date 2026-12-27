@@ -1,12 +1,14 @@
 name: queue
 # Merges green pull requests. Everything waiting is put on trunk together, the recorded score runs once on that, and all of
 # it merges; when a feature is lost, only the change that lost it hears so, on its pull request. Draft ones are left alone.
+# The tests that read the game's files run here, once per batch, and never on a push: a change they cover merges only when
+# they pass. The game's files come from Steam each time and must never be cached or uploaded.
 on:
   workflow_run:
     workflows: [checks]
-    types: [requested, completed] # at the push too: a change is scored while its own checks run
-  schedule:
-    - cron: "*/10 * * * *" # one opened, or taken out of draft, after its checks had ended
+    types: [completed]
+  pull_request_target: # one opened, or taken out of draft, after its checks had ended; runs trunk's copy of this file
+    types: [opened, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
   contents: write
@@ -19,16 +21,63 @@ concurrency:
   cancel-in-progress: false
 jobs:
   queue:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository }}
-    runs-on: [self-hosted, queue] # a runner of its own, ahead of everything else on that machine
-    # Many judgements, each held to 5 minutes by the tool.
-    timeout-minutes: 60
+    if: >-
+      (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository) &&
+      (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    # Each judgement is held to 5 minutes by the tool; fetching the game's files takes 7.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
           ref: main
           fetch-depth: 0
           persist-credentials: false
-      - run: node /opt/checks/tokens-and-context/tools/merge-queue.mjs main
+      - uses: actions/checkout@v5
+        with:
+          repository: Noisemaker111/tokens-and-context
+          ssh-key: ${{ secrets.QUEUE_TOOLS_KEY }} # reads that one repo, writes nothing
+          path: .queue-tools
+          sparse-checkout: tools
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - id: needs
+        run: bun tools/queue-needs.ts list .queue-tools/tools
         env:
           GH_TOKEN: ${{ github.token }}
+      - if: steps.needs.outputs.heavy == 'true'
+        uses: ./.github/actions/queue-machine
+        with:
+          tools-key: ${{ secrets.QUEUE_TOOLS_KEY }}
+          packs: ${{ steps.needs.outputs.packs }}
+      - if: steps.needs.outputs.heavy == 'true'
+        uses: actions/cache/restore@v4 # warm.yml saves it on trunk
+        with:
+          path: |
+            ~/.cache/blood
+            .blood
+          key: blood-for-${{ github.sha }}
+          restore-keys: blood-for-
+      - if: steps.needs.outputs.heavy == 'true'
+        name: The checkout the queue judges in, warm
+        run: |
+          git worktree add -q --detach ~/.queue/OpenARK HEAD
+          [ ! -d .blood ] || mv .blood ~/.queue/OpenARK/
+      - if: steps.needs.outputs.heavy == 'true'
+        name: Trunk's server and its score
+        # Kept on this machine, so the 5 minutes a judged score gets are spent on the change alone.
+        run: |
+          cd ~/.queue/OpenARK && blood pkg fetch && bun truth/score.ts
+      - if: steps.needs.outputs.rust == 'true'
+        name: Compile trunk's Rust tests
+        run: bun tools/queue-needs.ts build ~/.queue/OpenARK
+      - if: steps.needs.outputs.any == 'true'
+        run: node .queue-tools/tools/merge-queue.mjs main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BLOOD_TEST_TIMEOUT_MS: "120000"
