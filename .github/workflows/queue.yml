@@ -97,8 +97,10 @@ jobs:
       - if: steps.needs.outputs.heavy == 'true'
         name: Trunk's server and its score
         # Kept on this machine, so the 5 minutes a judged score gets are spent on the change alone.
+        # It names what trunk still gets wrong: the only place to read that without the game's files.
         run: |
-          cd ~/.queue/OpenARK && blood pkg fetch && bun truth/score.ts
+          set -o pipefail
+          cd ~/.queue/OpenARK && blood pkg fetch && bun truth/score.ts --why "" | sed '/^match  /d'
       - if: steps.needs.outputs.any == 'true'
         run: node .queue-tools/tools/merge-queue.mjs main
         env:
