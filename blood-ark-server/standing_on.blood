@@ -1,0 +1,71 @@
+/// What a walking creature stands on by stock's own floor test: whatever its body meets going down.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) SWEEP_EDGE_REJECT_DISTANCE
+const FLOOR_EDGE: f32 = 0.15f32
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024d1500) MAX_FLOOR_DIST + KINDA_SMALL_NUMBER
+const FLOOR_REACH: f32 = 2.4001f32
+
+/// Whether a hit counts as floor beneath a body of `radius` at `center`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) IsWithinEdgeTolerance
+@budget(max_heap_allocs: 0)
+priv fn PhysHit.is_under(h: PhysHit, center: Vec3, radius: f32) -> bool {
+    let dx = h.impact_point.x - center.x
+    let dy = h.impact_point.y - center.y
+    let within = f32_max(radius - FLOOR_EDGE, 1.0e-4f32)
+    !h.start_penetrating && dx * dx + dy * dy < within * within
+}
+
+/// The floor under a walking body at `center`, and whether it is a mesh rather than terrain. The body
+/// is swept down a little shorter than it is, and again narrower and far shorter when that began inside
+/// something or met an edge.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670)
+@budget(max_heap_allocs: 0)
+fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> Option<(PhysHit, bool)> {
+    let reach = shape.step_height + FLOOR_REACH
+    let barrel = f32_max(shape.half_height - shape.radius, 0.0f32)
+    let radius = shape.radius
+    let shrink = barrel * 0.1f32
+    for turn in 0..2 {
+        let down = Vec3.new(0.0f32, 0.0f32, -(reach + shrink))
+        let segment = f32_max(shape.half_height - shrink - radius, 0.0f32)
+        let .Some(hit) = w.sweep_capsule(center, down, radius, segment, 1.0f32) else { break }
+        if hit.is_under(center, radius) {
+            let limit = match hit.placed_solid() {
+                .Some(n) => if n.to_u64() < w.static_bvh.placed.solids.len() { w.static_bvh.placed.solids[n.to_u64()].limits.creature } else { 0.0f32 }
+                .None => 0.0f32
+            }
+            let need = if limit != 0.0f32 { limit } else { walkable }
+            if hit.normal.z < need && hit.impact_normal.z < need { break }
+            let mesh = match w.static_bvh.sweep_capsule(center, down, radius, segment, 1.0f32) {
+                .Some(m) => m.face_index == hit.face_index && m.t == hit.t
+                .None => false
+            }
+            return .Some((hit, mesh))
+        }
+        if turn == 1 { break }
+        radius = f32_max(radius - FLOOR_EDGE - 1.0e-4f32, 0.0f32)
+        shrink = barrel * 0.9f32
+    }
+    .None
+}
+
+/// @derived UE4.5 FPlane (test ground)
+priv fn level_quad(mut tris: Vec<WorldTri>, x0: f32, x1: f32, z: f32) {
+    let n = tris.len().to_u32()
+    tris.push(WorldTri.new(Vec3.new(x0, -100.0f32, z), Vec3.new(x1, -100.0f32, z), Vec3.new(x1, 100.0f32, z), n, 0u16))
+    tris.push(WorldTri.new(Vec3.new(x0, -100.0f32, z), Vec3.new(x1, 100.0f32, z), Vec3.new(x0, 100.0f32, z), n + 1u32, 0u16))
+}
+
+test "a body stands on the ledge its side is over, not on what lies under its middle" {
+    let tris = Vec.new<WorldTri>()
+    level_quad(mut tris, -200.0f32, 200.0f32, 0.0f32)
+    level_quad(mut tris, 10.0f32, 200.0f32, 2.0f32)
+    let w = CollisionWorld.empty()
+    w.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
+    let shape = CharacterCollisionShape.native()
+    let center = Vec3.new(0.0f32, 0.0f32, shape.half_height + 2.15f32)
+    let .Some((hit, mesh)) = w.body_floor(center, shape, shape.floor_z) else { assert false; return }
+    assert mesh
+    assert hit.impact_point.z > 1.0f32
+}
