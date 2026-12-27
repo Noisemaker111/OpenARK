@@ -19,7 +19,7 @@ export const DRIVE_USAGE = `drive [--owner <who>] [--slot <slot>] [--json] tree 
              inventory | access-inventory (F on the aimed target) | target | look-at:<dino or structure class> | look:<yaw>:<pitch>
              menu:<label> (pick that entry of the aimed target's radial/use menu; a miss lists the entries)
              key:<UE key>[:press|release] (F, I, E, One, SpaceBar, LeftMouseButton, ...)
-             deposit:item=<name>|id=<a>:<b>,target=<class>[,qty=<n>][,equip=1] | withdraw:... | craft:item=<engram>
+             deposit:item=<name>|id=<a>:<b>,target=<class>[,qty=<n>][,equip=1] | withdraw:... | craft:item=<engram> (the open station's, else yours)
              level:<stat> | learn:<engram> (stock drops the craft of an unlearned engram; the tree lists learned ones)
              use:item=<name>|id=<a>:<b> (ARK's use on an item, in the open container if it is there, else yours)
              hotbar-assign:item=<name>|id=<a>:<b>,slot=<0-9> | hotbar:<0-9> | place:equip:item=<name> | place:confirm:item=<name>

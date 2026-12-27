@@ -474,6 +474,9 @@ fn few(mut rows: Vec<String>) -> Option<String> {
     Some(rows.join("; ") + &if more > 0 { format!("; and {more} more") } else { String::new() })
 }
 
+/// What every feature about an answered request is called. They are all on the sheet before any scene is judged.
+const ANSWERS: &str = "answers ";
+
 #[derive(Default)]
 struct Sheet(BTreeMap<String, Vec<String>>, Vec<(String, Vec<String>)>);
 
@@ -491,12 +494,20 @@ impl Sheet {
     fn add(&mut self, name: String, bad: Vec<String>) {
         self.0.entry(name).or_default().extend(bad);
     }
+    /// A sheet for one scene, which can see what was answered and is added to this one when the scene is done.
+    fn scene(&self) -> Sheet {
+        Sheet(self.0.iter().filter(|(f, _)| f.starts_with(ANSWERS)).map(|(f, bad)| (f.clone(), bad.clone())).collect(), Vec::new())
+    }
+    fn join(&mut self, scene: Sheet) {
+        self.1.extend(scene.1);
+        for (name, bad) in scene.0.into_iter().filter(|(f, _)| !f.starts_with(ANSWERS)) { self.add(name, bad) }
+    }
     /// Something a build must not do. Doing nothing at all is no way to earn it: it counts only where the build also answered a
     /// request as stock does.
     fn not(&mut self, name: String, takes: &[&Session], mut bad: Vec<String>) {
         let of: BTreeSet<String> = takes.iter().map(|s| label(&s.name)).collect();
         let theirs = |f: &str| of.iter().any(|l| f.ends_with(&format!("({l})")));
-        let answers: Vec<(&String, bool)> = self.0.iter().filter(|(f, _)| f.starts_with("answers ")).map(|(f, bad)| (f, bad.is_empty())).collect();
+        let answers: Vec<(&String, bool)> = self.0.iter().filter(|(f, _)| f.starts_with(ANSWERS)).map(|(f, bad)| (f, bad.is_empty())).collect();
         // Some recordings only walk; then any answer in the pack will do.
         let asked = answers.iter().any(|(f, _)| theirs(f));
         if !answers.iter().any(|(f, right)| *right && (!asked || theirs(f))) {
@@ -568,6 +579,8 @@ pub fn changed(with: &[Session], without: &[Session]) -> BTreeSet<String> {
     seen.into_iter().filter(|(_, (scenes, differ))| *differ >= 2 && differ == scenes).map(|(k, _)| k).collect()
 }
 
+const SCENES_AT_ONCE: usize = 4;
+
 fn judge(sessions: &[&Session], views: &[Pair], known: &BTreeSet<String>) -> Vec<Feature> {
     let mut sheet = Sheet::default();
     let t = std::time::Instant::now();
@@ -594,7 +607,7 @@ fn judge(sessions: &[&Session], views: &[Pair], known: &BTreeSet<String>) -> Vec
     let every: Vec<Take> = sessions.iter().copied().zip(views).collect();
     let mishaps = mishaps(&every);
     if std::env::var_os("TRUTH_MISHAPS").is_some() { eprintln!("{mishaps:#?}") }
-    for of in sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>() {
+    let one = |of: &str, mut sheet: Sheet| -> Sheet {
         let takes: Vec<Take> = sessions.iter().copied().zip(views).filter(|(s, _)| scene(&s.name) == of).collect();
         // Where a drawn thing lands is chance, so no build has to have one at the same place.
         let mut chance = roaming[&takes[0].0.world].clone();
@@ -603,14 +616,30 @@ fn judge(sessions: &[&Session], views: &[Pair], known: &BTreeSet<String>) -> Vec
         let excused = strayed(&takes, roamers);
         // Each recording made after a restart starts from a world of its own, so a scene's own recordings always count.
         shown(&takes, &excused, roamers, &uncounted, &mut sheet);
-        said(&format!("shown {of}"));
         stated(&takes, &sessions.iter().copied().zip(views).filter(|(s, _)| s.world == takes[0].0.world || scene(&s.name) == of).collect::<Vec<_>>(), &excused, roamers, &every, &mishaps, &mut sheet);
-        said(&format!("stated {of}"));
         joined(&takes, &mut sheet);
-        said(&format!("joined {of}"));
-        nothing_more(if of.is_empty() { "daily life" } else { &of }, &takes, &every, known, &mut sheet);
-    }
-    said("nothing more");
+        nothing_more(if of.is_empty() { "daily life" } else { of }, &takes, &every, known, &mut sheet);
+        said(&format!("scene {of}"));
+        sheet
+    };
+    let scenes: Vec<String> = sessions.iter().map(|s| scene(&s.name)).collect::<BTreeSet<_>>().into_iter().collect();
+    // A few at a time: each holds a good part of its recordings again while it is judged.
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut sheets: Vec<(usize, Sheet)> = std::thread::scope(|t| {
+        let some = || {
+            let mut done = Vec::new();
+            loop {
+                let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(of) = scenes.get(k) else { return done };
+                done.push((k, one(of, sheet.scene())));
+            }
+        };
+        let runs: Vec<_> = (0..SCENES_AT_ONCE).map(|_| t.spawn(some)).collect();
+        runs.into_iter().flat_map(|r| r.join().expect("a scene could not be judged")).collect()
+    });
+    sheets.sort_by_key(|(k, _)| *k);
+    for (_, scene) in sheets { sheet.join(scene) }
+    said("scenes");
     walked(sessions, views, &mut sheet);
     said("walked");
     quiet(sessions, views, extra, &mut sheet);
