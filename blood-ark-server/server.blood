@@ -159,7 +159,9 @@ pub struct ArkServer {
     /// Cooked `Default__PlayerPawnTest_C` `BodyColors` (16 floats), read from `PlayerPawnTest.uasset`.
     pub pawn_cdo_colors: Vec<f32>
     /// Saved team of the weapon each of them holds.
-    pub sleeper_weapon_team: Map<u64, i32>
+    pub held_weapon_team: Map<u64, i32>
+    /// The `PlayerId` each account was first given while this server has run.
+    pub player_state_ids: Map<u64, i32>
     /// What the save keeps of each body for clients beyond its looks, by actor row, until it wakes.
     pub sleeper_bodies: Map<u64, SavedBody>
     /// Where each body the save left lies, and the weapon in its hands, by actor row.
@@ -453,7 +455,8 @@ pub fn ArkServer.new(
         sleeper_look: Map.new<u64, Vec<f32>>(),
         sleeper_bodies: Map.new<u64, SavedBody>(),
         pawn_cdo_colors: Vec.new<f32>(),
-        sleeper_weapon_team: Map.new<u64, i32>(),
+        held_weapon_team: Map.new<u64, i32>(),
+        player_state_ids: Map.new<u64, i32>(),
         sleeper_rest: Map.new<u64, SleeperRest>(),
         explorer_notes: ExplorerNoteState.new(),
         join_gifts: JoinGifts.new(),
@@ -713,6 +716,17 @@ fn ArkServer.find_or_create_peer(mut srv: ArkServer, addr: std.sys.SocketAddr) -
     idx
 }
 
+/// An account that joins again gets the number it had: the game mode hands a returning player their old state.
+/// @derived ShooterGameServer.pdb AGameMode::AddInactivePlayer, AGameMode::FindInactivePlayer
+fn ArkServer.player_state_id(mut srv: ArkServer, pi: u64) -> i32 {
+    let account = srv.peers[pi].handshake.steam_id
+    if srv.player_state_ids.lookup(account) is .Some(id) { return id }
+    let id = 255i32 + srv.peers[pi].handshake.client_id
+    if account != 0u64 { let _ = srv.player_state_ids.insert(account, id) }
+    id
+}
+
+/// How many connections are playing.
 fn ArkServer.joined_count(srv: ArkServer) -> u64 {
     let n = 0u64
     for i in 0..srv.peers.len() {

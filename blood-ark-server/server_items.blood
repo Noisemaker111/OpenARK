@@ -66,6 +66,7 @@ priv fn ArkServer.open_weapon_ordered(mut srv: ArkServer, pi: u64, weapon_item_k
     } else {
         CH_IDX_PLAYER_WEAPON_POOL_BASE + ((swap_seq - 1u32) % 16u32)
     }
+    let _ = srv.held_weapon_team.insert(actor_idx, target_team)
     let cid = srv.peers[pi].handshake.client_id
     let px = srv.actors.px[actor_idx]
     let py = srv.actors.py[actor_idx]

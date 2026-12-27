@@ -30,7 +30,7 @@ pub fn ShooterState.idle() -> ShooterState {
 /// the item itself.
 /// @derived ShooterGameServer.pdb AShooterCharacter::CurrentWeapon, AShooterWeapon::AssociatedPrimalItem, TargetingTeam save properties
 fn ArkServer.load_held_weapons(mut srv: ArkServer, save: ArkSave) {
-    srv.sleeper_weapon_team.clear()
+    srv.held_weapon_team.clear()
     for ai in 0..srv.actors.len() {
         if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 || ai >= srv.inventories.len() { continue }
         let at = srv.gameplay.save_object_index[ai].to_u64()
@@ -41,7 +41,24 @@ fn ArkServer.load_held_weapons(mut srv: ArkServer, save: ArkSave) {
         let .Some(id) = ws_item_id(save, save.objects[item]) else { continue }
         if srv.inventories[ai].find_by_id(id).is_none() { continue }
         let _ = srv.inventories[ai].equip_item(id)
-        if ws_read_i64(save, save.objects[weapon], "TargetingTeam", 0i32) is .Some(team) { let _ = srv.sleeper_weapon_team.insert(ai, team.to_i32()) }
+        if ws_read_i64(save, save.objects[weapon], "TargetingTeam", 0i32) is .Some(team) { let _ = srv.held_weapon_team.insert(ai, team.to_i32()) }
+    }
+}
+
+/// Writes the team each held weapon was last shown with on the weapon's saved object. It takes its
+/// team when equipped, so one drawn again since its owner joined a tribe has the tribe's.
+/// @derived ShooterGameServer.pdb AShooterWeapon::OnEquip (0x00f41300) TargetingTeam, UWorld::SaveToFile
+fn ArkServer.save_held_weapons(srv: ArkServer, mut save: ArkSave, mut idx: SavePatchIndex) {
+    for ai in 0..srv.actors.len() {
+        if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 || ai >= srv.inventories.len() { continue }
+        let .Some(team) = srv.held_weapon_team.lookup(ai) else { continue }
+        let at = srv.gameplay.save_object_index[ai].to_u64()
+        if at >= save.objects.len() { continue }
+        let .Some(weapon) = ws_read_obj_index(save, save.objects[at], "CurrentWeapon") else { continue }
+        let .Some(item) = ws_read_obj_index(save, save.objects[weapon], "AssociatedPrimalItem") else { continue }
+        let .Some(id) = ws_item_id(save, save.objects[item]) else { continue }
+        if srv.inventories[ai].equipped_item_id != .Some(id) { continue }
+        ws_set_i32(mut save, mut idx, weapon, "TargetingTeam", 0i32, team)
     }
 }
 
@@ -55,7 +72,7 @@ fn ArkServer.reopen_held_weapon(mut srv: ArkServer, pi: u64, ai: u64) needs { st
     let kind = srv.inventories[ai].items[slot].kind
     if worn_slot(kind).is_some() || !item_spec(kind).equippable { return }
     let _ = srv.ranged_profile(kind, srv.inventories[ai].items[slot].clip.ammo_kind)
-    let team = srv.sleeper_weapon_team.remove(ai) ?? srv.gameplay.targeting_team[ai]
+    let team = srv.held_weapon_team.lookup(ai) ?? srv.gameplay.targeting_team[ai]
     let prop = srv.weapon_item_prop(pi, ai, slot)
     srv.open_weapon(pi, kind, prop, team)
 }

@@ -25,6 +25,9 @@ pub struct SleeperWeapon {
     pub archetype: NetworkGuid
     pub at: Vec3
     pub turned: Rotator
+    /// The weapon's own object in the save, and where that had it.
+    pub object: u64
+    pub saved_at: Vec3
     pub team: i32
     pub clip: i32
     /// Whether the class shows its loaded rounds to everyone.
@@ -228,9 +231,33 @@ priv fn ArkServer.saved_sleeper_weapon(mut srv: ArkServer, save: ArkSave, index:
         clip_shown,
         at: at.add(root.out(on_mesh)),
         turned: turned.rotator(),
+        object: row,
+        saved_at: Vec3.new(w.x, w.y, w.z),
         team: (ws_read_i64(save, save.objects[row], "TargetingTeam", 0i32) ?? 0i64).to_i32(),
         clip: (ws_read_i64(save, save.objects[row], "CurrentAmmoInClip", 0i32) ?? 0i64).to_i32(),
     })
+}
+
+/// Writes each body nobody has woken where it lies, leaning as it was saved, with its weapon moved as
+/// far as it has. Stock saves an actor where it is, so a restart lifts a body again.
+/// @derived ShooterGameServer.pdb UWorld::SaveToFile actor transform, APrimalCharacter::SetSleeping (0x004d1c00) SetActorLocation Z + 1
+fn ArkServer.save_sleeper_rests(srv: ArkServer, mut save: ArkSave) {
+    for ai in 0..srv.actors.len() {
+        if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 { continue }
+        let .Some(rest) = srv.sleeper_rest.lookup(ai) else { continue }
+        let index = srv.gameplay.save_object_index[ai].to_u64()
+        if index >= save.objects.len() { continue }
+        let pitch = srv.sleeper_pitch.lookup(ai) ?? 0.0f32
+        save.objects[index].location = .Some(ActorTransform {
+            x: rest.at.x, y: rest.at.y, z: rest.at.z, pitch, yaw: srv.actors.yaw[ai], roll: 0.0f32,
+        })
+        let .Some(weapon) = rest.weapon else { continue }
+        let .Some(was) = save.objects[weapon.object].location else { continue }
+        let moved = weapon.saved_at.add(rest.at.sub(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])))
+        save.objects[weapon.object].location = .Some(ActorTransform {
+            x: moved.x, y: moved.y, z: moved.z, pitch: was.pitch, yaw: was.yaw, roll: was.roll,
+        })
+    }
 }
 
 /// Where sleeper `ai` is shown.
@@ -306,4 +333,36 @@ test "a survivor saved awake has no ragdoll and gets up from where they fell" {
     let _ = srv.sleeper_rest.insert(0u64, SleeperRest { at: lying, weapon: .None, fell: true })
     srv.go_to_rest(0u64)
     assert srv.actors.px[0] == 10.0f32 && srv.actors.py[0] == 20.0f32 && srv.actors.pz[0] == 30.0f32
+}
+
+test "a save keeps a body nobody woke where it lies, and saving again moves it no further" {
+    provide { std.sys.Host } {
+    let srv = ArkServer.new("Sleeper save", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    srv.actors.kind[0] = KIND_PLAYER
+    srv.actors.px[0] = 10.0f32
+    srv.actors.py[0] = 20.0f32
+    srv.actors.pz[0] = 30.0f32
+    srv.actors.yaw[0] = 90.0f32
+    srv.gameplay.save_object_index[0] = 0i64
+    let save = create_empty_ark_save("TheIsland")
+    for i in 0u32..2u32 {
+        let at = ActorTransform { x: 10.0f32, y: 20.0f32, z: 30.0f32 + i.to_f32() * 5.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: i.to_f32() }
+        save.objects.push(SaveObject {
+            guid: Guid { a: i, b: 0u32, c: 0u32, d: 1u32 }, class_name: NameRef { index: 0i32, instance: 0i32 }, is_item: 0i32,
+            names: Vec.new<NameRef>(), from_data_file: 0i32, data_file_index: 0i32, location: .Some(at),
+            properties_offset: 0i32, trailing: 0i32, properties: Vec.new<SaveProperty>(), extra: Vec.new<u8>(),
+        })
+    }
+    let _ = srv.sleeper_pitch.insert(0u64, -20.0f32)
+    let weapon = SleeperWeapon {
+        kind: ITEM_NONE, archetype: NetworkGuid.invalid(), at: Vec3.zero(), turned: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+        object: 1u64, saved_at: Vec3.new(10.0f32, 20.0f32, 35.0f32), team: 0i32, clip: 0i32, clip_shown: false,
+    }
+    let _ = srv.sleeper_rest.insert(0u64, SleeperRest { at: Vec3.new(10.0f32, 20.0f32, 31.0f32), weapon: .Some(weapon), fell: false })
+    for _ in 0..2 { srv.save_sleeper_rests(mut save) }
+    let body = save.objects[0].location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+    let held = save.objects[1].location ?? body
+    assert body.z == 31.0f32 && body.pitch == -20.0f32 && body.yaw == 90.0f32
+    assert held.z == 36.0f32 && held.roll == 1.0f32
+    }
 }

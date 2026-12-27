@@ -298,6 +298,8 @@ pub fn ArkServer.checkpoint_world_atomic(
         srv.metadata,
         game_secs,
     )
+    srv.save_sleeper_rests(mut base_save)
+    srv.save_held_weapons(mut base_save, mut patch_idx)
     let (structs_synced, struct_items_synced) = sync_structures_into_save_indexed(
         mut base_save,
         mut patch_idx,
