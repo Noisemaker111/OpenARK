@@ -66,13 +66,14 @@ function scorer(linux = false): string {
 const HELD = join(STORE, "raw", "to-hold-out");
 
 function cut(from: string, name: string, seconds: string, held = false): void {
-  if (held) for (const part of ["world", "worlds", "settings", "mods.txt"]) cpSync(join(MAKING, part), join(HELD, part), { recursive: true });
+  if (held) for (const part of ["world", "worlds", "settings", "mods.txt", "layouts.txt"]) cpSync(join(MAKING, part), join(HELD, part), { recursive: true });
   const to = join(held ? HELD : PACK, "sessions", name);
   if (!/^[a-z0-9-]+$/.test(name) || existsSync(to)) throw new Error(`${name}: a new name in lower case`);
   if (existsSync(join(from, "after.txt")) !== name.endsWith("-after")) throw new Error(`${name}: a recording of a player coming back, and only that, is called <the first half>-after`);
   mkdirSync(to, { recursive: true });
   run([existsSync(BUILT) ? BUILT : scorer(), "cut", join(from, "stock.jsonl"), seconds, join(to, "stock.jsonl")]);
   copyFileSync(join(from, "net-layout.txt"), join(to, "net-layout.txt"));
+  console.log(run([scorer(), "learn", join(held ? HELD : PACK, "layouts.txt"), join(from, "net-layout.txt")]).trim());
   // Which world it started from, when that is not the pack's first one.
   if (existsSync(join(from, "world.txt"))) copyFileSync(join(from, "world.txt"), join(to, "world.txt"));
   // The half after the player came back goes with the first: `save-take1-after` with `save-take1`.
@@ -141,7 +142,7 @@ function swap(trunk: string, scenes: string[]): string {
   for (const f of ["mods.txt", ...filesUnder(join(trunk, "settings")).map((x) => `settings/${x}`)]) {
     if (!readFileSync(join(trunk, f)).equals(readFileSync(join(MAKING, f)))) throw new Error(`the new recordings were made with another ${f}`);
   }
-  for (const f of ["mods.txt", "settings", "world", "worlds"]) cpSync(join(trunk, f), join(mixed, f), { recursive: true });
+  for (const f of ["mods.txt", "layouts.txt", "settings", "world", "worlds"]) cpSync(join(trunk, f), join(mixed, f), { recursive: true });
   for (const n of ran(trunk).filter((n) => !of(n))) cpSync(join(trunk, "sessions", n), join(mixed, "sessions", n), { recursive: true });
   for (const n of fresh) {
     const to = join(mixed, "sessions", n);

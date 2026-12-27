@@ -39,11 +39,14 @@ pub struct Feature {
 }
 
 /// Requests and replies of the movement stream; they are judged together, as walking.
-const MOVES: [&str; 12] = [
+const MOVES: [&str; 13] = [
     "ServerMove", "ServerMoveDual", "ServerMoveOld", "ServerMoveOnlyRotation", "ServerSetRunning", "ServerUpdateLevelVisibility",
     "ServerRequestActorItems", "ServerStayAlive", "ClientAckGoodMove", "ClientAdjustPosition", "ClientStayAlive",
-    "RPCStayAlive",
+    "RPCStayAlive", "ClientVeryShortAdjustPosition",
 ];
+/// How the server puts a player where it has them. It says the short one when they stand still.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::SendClientAdjustment (0x24dae00)
+pub const PUTS_RIGHT: [&str; 2] = ["ClientAdjustPosition", "ClientVeryShortAdjustPosition"];
 /// What every client asks as it joins; the answers are judged together, as joining.
 const JOINING: [&str; 12] = [
     "ServerReceivedPlayerControllerAck", "ServerSetSupressAdminIcon", "ServerShortTimeout", "ServerReadMessageOFTheDay", "ServerGlobalCommand",
@@ -285,10 +288,10 @@ fn view(events: &[WireEvent]) -> View {
                         if owned.contains(&p) { owned.insert(g); }
                     }
                 }
-                if let Some(n) = e.name.as_deref().filter(|n| ["ClientAckGoodMove", "ClientAdjustPosition"].contains(n))
+                if let Some(n) = e.name.as_deref().filter(|n| *n == "ClientAckGoodMove" || PUTS_RIGHT.contains(n))
                     && let Some(at) = number(&e.args, "TimeStamp")
                 {
-                    v.path.push((at, if n == "ClientAdjustPosition" { place(&e.args, "NewLoc") } else { None }));
+                    v.path.push((at, if PUTS_RIGHT.contains(&n) { place(&e.args, "NewLoc") } else { None }));
                 }
                 if let (Some(n), Some((class, _))) = (&e.name, now.shown.get(&g).cloned())
                     // A wild animal's own calls answer nothing the player did.
@@ -815,6 +818,12 @@ fn nothing_more(name: &str, takes: &[Take], every: &[Take], known: &BTreeSet<Str
             let allowed = natural.iter().filter_map(|m| m.get(class)).map(|(n, _)| *n).max().unwrap_or(0);
             if *n > allowed {
                 things.push(format!("{n} {class} stock never shows, such as at {id}; its recordings differ by {allowed} ({})", run.name));
+            }
+        }
+        // Which one it is cannot be chance where stock always says it.
+        for (class, ids) in o.seen.iter().filter(|(class, ids)| is_creature(class) && ids.contains_key(UNNAMED)) {
+            if known.contains(class) && !every.iter().any(|(_, (s, _))| times(s, class, UNNAMED) > 0) {
+                beasts.push(format!("{} {class} it does not say which of, as stock always does ({})", ids[UNNAMED], run.name));
             }
         }
         let new = new_kinds(o, None);
