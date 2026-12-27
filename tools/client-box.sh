@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Scores the Blood client in a T3 box, which has no graphics card and no ARK install:
+#   bash tools/client-box.sh [score.ts arguments]    such as --json or --why hud
+# Nothing starts ARK. score.ts draws the recorded scenes with our own client, here on the processor (Mesa's llvmpipe),
+# and compares them with the recording. The ARK files the client opens may never go on GitHub, so they stay in T3's
+# private folder on Jon's server (~/private-files/noisemaker111/openark) and a box reads them through T3's gateway:
+#   client.tar.zst     the small files, the scenes already decoded (OSLC cache), and the held-out recording
+#   ark-client-maps/   the big maps, read in place a piece at a time: with the decoded scenes only slivers are needed
+# A client that decodes scenes differently (a new `slice_v` number) reads the maps whole, which takes minutes once.
+# "not found" for a file that ARK does have means that nothing opened it before: ask for it to be added there.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+from="${HTTPS_PROXY:?only a T3 box has the gateway this reads from}/files/noisemaker111/openark"
+home=$HOME/.cache/openark-client-box
+mkdir -p "$home"
+
+packages=""
+command -v rclone >/dev/null && command -v fusermount3 >/dev/null || packages="rclone fuse3"
+command -v zstd >/dev/null || packages="$packages zstd"
+[ -e /usr/share/vulkan/icd.d/lvp_icd.json ] || packages="$packages mesa-vulkan-drivers libvulkan1"
+if [ -n "$packages" ]; then
+  # shellcheck disable=SC2086
+  { sudo -n apt-get install -y -q $packages || { sudo -n apt-get update -q && sudo -n apt-get install -y -q $packages; }; } >"$home/apt.log" 2>&1 || {
+    tail -5 "$home/apt.log"
+    exit 1
+  }
+fi
+
+library=$HOME/.cache/wgpu-native
+if [ ! -e "$library/lib/libwgpu_native.so" ]; then
+  curl -fsSL -o "$home/wgpu.zip" https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
+  echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  $home/wgpu.zip" | sha256sum -c --quiet -
+  mkdir -p "$library"
+  python3 -m zipfile -e "$home/wgpu.zip" "$library"
+fi
+
+if [ ! -e "$home/bundle/files" ]; then
+  # The server is a quarter of a second away, so one stream crawls; sixteen pieces at once do not.
+  piece=16777216
+  size=$(curl -fsSI "$from/client.tar.zst" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }')
+  rm -rf "$home/pieces" "$home/bundle.part"
+  mkdir -p "$home/pieces" "$home/bundle.part"
+  export from piece home
+  seq -w 0 1 999 | head -n $(((size + piece - 1) / piece)) | xargs -P16 -I{} bash -c \
+    'n=$((10#{})); curl -fsS --retry 5 --retry-all-errors -r $((n * piece))-$((n * piece + piece - 1)) -o "$home/pieces/{}" "$from/client.tar.zst"'
+  cat "$home"/pieces/* | tar --zstd -xf - -C "$home/bundle.part"
+  rm -rf "$home/pieces" "$home/bundle"
+  mv "$home/bundle.part" "$home/bundle"
+fi
+mkdir -p "$HOME/.cache/openark" "$HOME/.openark/truth-captures/pure-stock-v1-heldout"
+[ -e "$HOME/.cache/openark/slice-cache" ] || cp -r "$home/bundle/slice-cache" "$HOME/.cache/openark/slice-cache"
+cp "$home"/bundle/heldout_stock_*.json "$HOME/.openark/truth-captures/pure-stock-v1-heldout/"
+
+# ARK's files name each other without minding capitals, as Windows allows. The mount does the same.
+ark=$home/ark
+if ! mountpoint -q "$ark"; then
+  mkdir -p "$ark"
+  RCLONE_CONFIG_MAPS_TYPE=http RCLONE_CONFIG_MAPS_URL=$from/ark-client-maps/ RCLONE_CONFIG_ARK_TYPE=union \
+    RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro maps::ro" \
+    rclone mount ark: "$ark" --daemon --read-only --vfs-case-insensitive --vfs-cache-mode full \
+    --cache-dir "$home/read" --vfs-cache-max-size 4G --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log"
+fi
+export ARK_DIR=$ark VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
+exec bun truth-pack/score.ts "$@"
