@@ -305,6 +305,7 @@ pub fn ArkServer.checkpoint_world_atomic(
         mut srv.structures.death_bags,
     )
     sync_depleted_nodes_into_save(mut base_save, mut patch_idx, srv.foliage.depleted_nodes())
+    stand_foliage_in_save(mut base_save, srv.respawns.stood)
     let (crates_synced, eggs_synced, ev_items_synced) = sync_world_events_into_save_indexed(
         mut base_save,
         mut patch_idx,
