@@ -137,6 +137,7 @@ priv fn ArkServer.sleeper_archetype(mut srv: ArkServer, ai: u64) -> NetworkGuid 
 /// client asks for the inventory by path.
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor, AShooterCharacter::GetLifetimeReplicatedProps
 priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
+    srv.mark_shown(ai)
     let guid = srv.sleeper_guid(ai)
     let none = NetworkGuid.invalid()
     srv.inventories[ai].inv_guid = srv.guid_cache.get_or_assign_static(guid, "PrimalInventory1", .None)
