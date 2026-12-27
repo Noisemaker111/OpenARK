@@ -17,7 +17,9 @@ const LIMIT_S = Number(process.env.OPENARK_BINARY_DECOMPILE_LIMIT_S) || 60;
 export function fastBin(): string | undefined {
   const set = process.env.OPENARK_BINARY_DECOMPILE;
   if (set === "off") return;
-  return set || Bun.which("binary-decompile", { PATH: process.env.PATH ?? "" }) || undefined;
+  if (set) return set;
+  const own = join(homedir(), ".local", "bin", "binary-decompile");
+  return Bun.which("binary-decompile", { PATH: process.env.PATH ?? "" }) || (existsSync(own) ? own : undefined);
 }
 
 /** The first ARK folder holding both the target's exe and its PDB. */
@@ -29,6 +31,32 @@ export function fastImage(target: FastTarget): { exe: string; pdb: string } | un
     const base = join(dir, "ShooterGame", "Binaries", "Win64", stem);
     if (existsSync(`${base}.exe`) && existsSync(`${base}.pdb`)) return { exe: `${base}.exe`, pdb: `${base}.pdb` };
   }
+}
+
+/**
+ * A T3 box starts with neither the game's exe and PDB nor the decompiler. They may not be public, so they stay in T3's
+ * private folder, which a box reads through the gateway its git already uses. True when they were just put in place.
+ */
+export function fetchBoxEngine(home = homedir()): boolean {
+  if (process.platform !== "linux" || process.env.OPENARK_BINARY_DECOMPILE) return false;
+  const proxy = Bun.spawnSync(["git", "config", "--get-urlmatch", "http.proxy", "https://github.com/"], { stdout: "pipe", stderr: "ignore" });
+  const gateway = String(proxy.stdout).trim().replace(/\/$/, "");
+  if (!gateway) return false;
+  console.error("fetching the game's programs and symbols into this box (once, about 180 MB)");
+  const got = Bun.spawnSync(["bash", "-c", 'set -o pipefail; curl -fsS --retry 5 --retry-all-errors "$1/files/noisemaker111/openark/engine.tar.zst" | tar --zstd -x -C "$2"', "_", gateway, home], { stdout: "ignore", stderr: "pipe" });
+  if (got.exitCode === 0) return true;
+  // The address carries this box's pass.
+  console.error(`could not fetch them: ${String(got.stderr).trim().replaceAll(gateway, "T3's gateway")}`);
+  return false;
+}
+
+/** The decompiler and the target's files, fetched first in a box that has none. */
+function ready(target: FastTarget) {
+  const find = () => {
+    const bin = fastBin(), image = fastImage(target);
+    return bin && image ? { bin, image } : undefined;
+  };
+  return find() ?? (fetchBoxEngine() ? find() : undefined);
 }
 
 function run(bin: string, args: string[]) {
@@ -53,8 +81,9 @@ function emit(text: string, out?: string) {
 
 /** Pseudo-C of a function; a part of a name lists the matches, like the index reader does. */
 export function fastSource(target: FastTarget, query: string, out?: string): number | undefined {
-  const bin = fastBin(), image = bin && fastImage(target);
-  if (!bin || !image) return;
+  const found = ready(target);
+  if (!found) return;
+  const { bin, image } = found;
   const t0 = performance.now();
   const decompile = (names: string[]) => run(bin, ["decompile", image.exe, "--pdb", image.pdb, ...names]);
   let r = decompile([query]);
@@ -98,9 +127,10 @@ export function fastArgs(verb: string, args: string[], image: { exe: string; pdb
 }
 
 export function fastQuery(target: FastTarget, verb: string, args: string[], out?: string): number | undefined {
-  const bin = fastBin(), image = bin && fastImage(target);
-  const argv = image && fastArgs(verb, args, image);
-  if (!bin || !image || !argv) return;
+  const found = ready(target);
+  const argv = found && fastArgs(verb, args, found.image);
+  if (!found || !argv) return;
+  const { bin, image } = found;
   const r = run(bin, argv);
   if (r.code) {
     console.error(`${r.err || `binary-decompile exited ${r.code}`}\ntrying pdbscan`);
