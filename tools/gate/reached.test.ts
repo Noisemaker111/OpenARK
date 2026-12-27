@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { reachedPackages, testedPackages } from "./plan.ts";
+import { isRustLint, linuxBuildSuites } from "../check.ts";
+import { type CargoWorkspace, reachedPackages, testedPackages } from "./plan.ts";
 
 const crates = [
   { name: "movement", dir: "games/movement", needs: [] },
@@ -24,4 +25,13 @@ test("a crate of a paused product is tested only for a change in that product, n
   const tested = (...f: string[]) => [...testedPackages(all, f, ["live", "helpers/shared"])].sort();
   expect(tested("helpers/shared/src/lib.rs")).toEqual(["helpers/shared", "live"]);
   expect(tested("games/movement/src/fall.rs")).toEqual(["games/movement", "games/old", "games/server", "tools/host"]);
+});
+
+test("a reached Linux-only crate also gets its non-test build, a Rust lint the queue runs", () => {
+  const render = { dir: "ark-render", manifest: "ark-render/Cargo.toml", only: ["arkfix", "livemods"] } as CargoWorkspace;
+  const linux = [{ name: "arkfix", dir: "ark-render/crates/arkfix" }, { name: "offpc", dir: "ark-render/crates/offpc" }];
+  const [suite] = linuxBuildSuites(".", [render], linux);
+  expect(suite!.cmd.slice(1)).toEqual(["build", "--manifest-path", "ark-render/Cargo.toml", "--profile", "fast", "-p", "arkfix"]);
+  expect(isRustLint(suite!)).toBe(true);
+  expect(linuxBuildSuites(".", [{ ...render, skip: "nothing" }], linux)).toEqual([]);
 });

@@ -185,7 +185,7 @@ export function onlyReached(root: string, workspaces: CargoWorkspace[], changed:
 
 /**
  * Linux-only crates (a Cargo.toml under ark-render/crates saying `test-os = ["linux"]`): a Windows
- * gate can't build them, so its Linux lane runs them on the box (gate/linux.ts).
+ * gate can't build them, so the hosted Linux run does (tools/check.ts).
  */
 export function linuxCrates(root: string): { name: string; dir: string }[] {
   const r = Bun.spawnSync(["git", "ls-files", "ark-render/crates/*/Cargo.toml"], { cwd: root });
@@ -197,41 +197,6 @@ export function linuxCrates(root: string): { name: string; dir: string }[] {
     out.push({ name: /^name\s*=\s*"([^"]+)"/m.exec(toml)?.[1] ?? dir.split("/").pop()!, dir });
   }
   return out;
-}
-
-/** Shared code the Linux crates build from: a change there needs them run too. */
-export const LINUX_SHARED = ["helpers/", "games/", "Cargo.lock", "ark-render/Cargo.lock", "ark-render/Cargo.toml", "rust-toolchain"];
-
-// A standalone game crate has its own workspace. Its tests and implementation
-// still run locally. Only omit the extra plugin builds when Cargo confirms it
-// isn't even in the render workspace's full Linux dependency graph.
-export function linuxPackages(root:string, crates:{dir:string}[]): Set<string> | undefined {
-  try {
-    const result=Bun.spawnSync([Bun.which("cargo.exe") ?? "cargo","metadata","--manifest-path","ark-render/Cargo.toml",
-      "--locked","--offline","--all-features","--filter-platform","x86_64-unknown-linux-gnu","--format-version","1"],
-      {cwd:root,timeout:10000});
-    if (result.exitCode!==0) return;
-    const data=JSON.parse(result.stdout.toString());
-    if (!data.resolve?.nodes?.length) return;
-    const dirs=new Set<string>();
-    for (const pkg of data.packages) {
-      if (pkg.source===null) dirs.add(path.relative(root,path.dirname(pkg.manifest_path)).replaceAll("\\","/"));
-    }
-    if (crates.every(c=>dirs.has(c.dir))) return dirs;
-  } catch { /* Missing toolchain, unresolved dependencies or invalid output. Keep the full lane. */ }
-}
-
-/** The Linux-only crates a change to `changed` (repo-relative paths) needs run. */
-export function linuxCratesTouched(crates: { name: string; dir: string }[], changed: string[], root?:string, packagesOf=linuxPackages): { name: string; dir: string }[] {
-  const gameRust=/^(games\/evolved\/[^/]+)\/(?:src|tests)\/.+\.rs$/;
-  const packages=root && changed.some(f=>gameRust.test(f)) ? packagesOf(root,crates) : undefined;
-  const shared = changed.some(f=>{
-    const dir=gameRust.exec(f)?.[1];
-    if (dir && root && packages && existsSync(path.join(root,dir,"Cargo.toml")) &&
-        ![...packages].some(p=>p===dir || p.startsWith(dir+"/"))) return false;
-    return LINUX_SHARED.some(s=>f.startsWith(s));
-  });
-  return crates.filter((c) => shared || changed.some((f) => f.startsWith(`${c.dir}/`)));
 }
 
 /** Files this checkout changes against origin/main: its commits since the merge base, plus anything
