@@ -3,6 +3,7 @@
 # is missing, and the queue on GitHub when a waiting change needs it). The dedicated server is a free Steam download (app
 # 376030, 22.9 GB, 10 GB sent, 5 minutes on a GitHub runner), and the Workshop mods the recordings use are free too. Steam's
 # own steamcmd is 32-bit and on some runners never gets online, so DepotDownloader fetches both.
+# ARK_FILES, when set, lists the only server files to fetch (the queue on GitHub: the ones the score and tests open).
 # The folder gets its name last, so a half-made one never looks whole.
 set -euo pipefail
 version=3.4.0
@@ -17,7 +18,7 @@ if [ ! -x /opt/depotdownloader/DepotDownloader ]; then
   rm -f "$zip"
 fi
 mkdir -p "$part/ShooterGame/Content/Mods"
-(cd /opt/depotdownloader && ./DepotDownloader -app 376030 -os linux -dir "$part" -max-downloads 32 >/tmp/depot.log 2>&1) || { tail -5 /tmp/depot.log; exit 1; }
+(cd /opt/depotdownloader && ./DepotDownloader -app 376030 -os linux -dir "$part" ${ARK_FILES:+-filelist "$ARK_FILES"} -max-downloads 32 >/tmp/depot.log 2>&1) || { tail -5 /tmp/depot.log; exit 1; }
 for id in ${ARK_MODS:-1404697612 1967741708 1428596566 569786012 761535755 562231559 731604991 2016338122}; do
   /opt/depotdownloader/DepotDownloader -app 346110 -pubfile "$id" -dir "$part.mod-$id" >/tmp/depot-mod.log 2>&1 || { tail -5 /tmp/depot-mod.log; exit 1; }
   bun "$(dirname "$0")/workshop-unpack.ts" "$part.mod-$id" "$part/ShooterGame/Content/Mods" "$id"

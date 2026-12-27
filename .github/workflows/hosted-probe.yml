@@ -1,0 +1,73 @@
+name: hosted-probe
+on:
+  push:
+    branches: [ci/live-crates]
+permissions:
+  contents: read
+jobs:
+  files:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: ./.github/actions/queue-machine
+        with:
+          tools-key: ${{ secrets.QUEUE_TOOLS_KEY }}
+          packs: '["refs/openark-pack/9af0ccd2a663580c"]'
+      - name: Which game files every test opens
+        run: |
+          sudo apt-get install -y -qq strace >/dev/null
+          export PATH="$HOME/.blood/bin:$PATH"
+          start=$SECONDS
+          BLOOD_TEST_TIMEOUT_MS=200000 strace -f -qq --seccomp-bpf -e trace=%file -o /tmp/files.trace blood test || echo "BLOOD FAILED"
+          echo "traced blood took $((SECONDS-start)) s"
+          grep -v ' = -1 ' /tmp/files.trace | grep -o '"/srv/ark/server/[^"]*"' | tr -d '"' | sed 's|^/srv/ark/server/||' | sort -u > /tmp/seen
+          while read -r f; do [ ! -f "/srv/ark/server/$f" ] || echo "$f"; done < /tmp/seen > /tmp/tests.list
+          echo "tests open $(wc -l < /tmp/tests.list) files"
+          sort -u .pack-main/game-files.list > /tmp/score.list
+          comm -23 /tmp/tests.list /tmp/score.list > /tmp/extra.list
+          echo "$(wc -l < /tmp/score.list) files the score lists; $(wc -l < /tmp/extra.list) more that tests open"
+          (cd /srv/ark/server && tr '\n' '\0' < /tmp/extra.list | du -ch --files0-from=- | tail -1)
+          sed 's|/[^/]*$||' /tmp/extra.list | sort | uniq -c | sort -rn | head -30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: file-names
+          path: /tmp/extra.list
+      - name: The same tests and score with only those files
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          rm -rf /srv/ark/server ~/.local/share/OpenARK-accept/game-files .blood ~/.cache/blood/objs
+          cat /tmp/score.list /tmp/extra.list > "$RUNNER_TEMP/ark-files"
+          start=$SECONDS; ARK_FILES="$RUNNER_TEMP/ark-files" bash tools/runner-content.sh; bun tools/pack-store.ts game .pack-main /srv/ark/server; echo "download took $((SECONDS-start)) s"
+          du -sh /srv/ark/server
+          blood pkg fetch
+          start=$SECONDS; BLOOD_TEST_TIMEOUT_MS=200000 blood test || echo "BLOOD FAILED"; echo "blood took $((SECONDS-start)) s"
+          start=$SECONDS; bun truth/score.ts || echo "SCORE FAILED"; echo "score took $((SECONDS-start)) s"
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Every live crate from nothing, then a change to the most shared one and to the largest
+        run: |
+          rustup toolchain install
+          bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile)
+          git update-ref refs/remotes/origin/main HEAD
+          start=$SECONDS; bun tools/check.ts --rust-only || echo "RUST FAILED"; echo "cold took $((SECONDS-start)) s"
+          du -sh target ~/.cargo/registry
+          for f in helpers/ark-contracts/src/lib.rs ark-render/crates/ark-stream/src/lib.rs; do
+            echo "pub fn hosted_probe_change() {}" >> "$f"
+            start=$SECONDS; bun tools/check.ts --rust-only --changed || echo "RUST FAILED"; echo "change to $f took $((SECONDS-start)) s"
+            git checkout -q -- "$f"
+          done

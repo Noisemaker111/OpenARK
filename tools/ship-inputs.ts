@@ -70,8 +70,10 @@ export const panelRustInputs = (root: string) => crateInputs(root, PANEL_CRATES)
 /** What the signed client payload compiles from; the mods it carries can be swapped without compiling (payload-mods.ts). */
 export const payloadCode = (root: string) => crateInputs(root, PAYLOAD_CRATES);
 export const payloadInputs = (root: string) => [...payloadCode(root), PAYLOAD_MODS];
-/** The crates something we ship is built from; every other one belongs to a paused product. */
-export const shippedCrates = (root: string) => pathDepClosure(root, [...SERVER_CRATES, ...PANEL_CRATES, ...PAYLOAD_CRATES, "installer"]);
+/** The score's replay driver, whose own crates a change can break without anything shipped noticing. */
+const SCORER_CRATES = ["truth/openark-server"];
+/** The crates something we ship or score with is built from; any other is tested only when a change is in it. */
+export const shippedCrates = (root: string) => pathDepClosure(root, [...SERVER_CRATES, ...PANEL_CRATES, ...PAYLOAD_CRATES, ...SCORER_CRATES, "installer"]);
 
 /** The cooked files of the built-in mods, as the game server loads them. */
 export function modInputs(root: string): string[] {
