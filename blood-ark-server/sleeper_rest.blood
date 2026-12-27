@@ -16,6 +16,10 @@ pub struct SleeperRest {
     pub weapon: Option<SleeperWeapon>
     /// The save held no ragdoll, so the body fell from the idle pose and now lies at its hips.
     pub fell: bool
+    /// Where the save has the actor.
+    pub spot: Vec3
+    /// Whether a client has been shown the body since it was read, which is when stock moves it.
+    pub shown: bool
 }
 
 /// @derived ShooterGameServer.pdb AShooterCharacter::CurrentWeapon, AShooterWeapon::CurrentAmmoInClip, TargetingTeam save properties
@@ -25,9 +29,8 @@ pub struct SleeperWeapon {
     pub archetype: NetworkGuid
     pub at: Vec3
     pub turned: Rotator
-    /// The weapon's own object in the save, and where that had it.
+    /// The weapon's own object in the save.
     pub object: u64
-    pub saved_at: Vec3
     pub team: i32
     pub clip: i32
     /// Whether the class shows its loaded rounds to everyone.
@@ -183,30 +186,31 @@ priv fn load_idle_hips(roots: ArkMapRoots, class: str) -> Option<IdleHips> needs
 /// its spot and takes its root body's turn; one without starts from the idle pose at the hips.
 /// @derived ShooterGameServer.pdb APrimalCharacter::OnRep_RagdollPositions (0x005068f0) SetBodyTransform, UPrimitiveComponent::SyncComponentToRBPhysics (0x0264dc30)
 fn ArkServer.load_sleeper_rests(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
-    let roots = srv.dino_registry.roots.clone()
     srv.sleeper_rest.clear()
-    for ai in 0..srv.actors.len() {
-        if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 || ai >= srv.inventories.len() { continue }
-        let index = srv.gameplay.save_object_index[ai].to_u64()
-        if index >= save.objects.len() { continue }
-        let .Some(l) = save.objects[index].location else { continue }
-        let .Some(saved) = saved_root_turn(save.objects[index].extra) else { continue }
-        let spot = Vec3.new(l.x, l.y, l.z)
-        let stood = Turn.of(l.pitch, l.yaw, l.roll)
-        let class = srv.metadata[ai].class_name.clone()
-        let (at, root) = if saved is .Some(turn) {
-            (spot.add(Vec3.new(0.0f32, 0.0f32, SLEEPER_LIFT)), turn)
-        } else {
-            if !class.starts_with("PlayerPawn") || !class.ends_with("_C") { continue }
-            let .Some(hips) = load_idle_hips(roots, class) else {
-                srv.log_net("[sleepers] $class: its mesh or idle animation could not be read, so the body lies where it was saved and its weapon is not shown")
-                continue
-            }
-            (spot.add(stood.out(hips.at)), Turn { x: stood.out(hips.turn.x), y: stood.out(hips.turn.y), z: stood.out(hips.turn.z) })
+    for ai in 0..srv.actors.len() { srv.load_sleeper_rest(save, ai) }
+}
+
+priv fn ArkServer.load_sleeper_rest(mut srv: ArkServer, save: ArkSave, ai: u64) needs { std.sys.Fs } {
+    if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 || ai >= srv.inventories.len() { return }
+    let index = srv.gameplay.save_object_index[ai].to_u64()
+    if index >= save.objects.len() { return }
+    let .Some(l) = save.objects[index].location else { return }
+    let .Some(saved) = saved_root_turn(save.objects[index].extra) else { return }
+    let spot = Vec3.new(l.x, l.y, l.z)
+    let stood = Turn.of(l.pitch, l.yaw, l.roll)
+    let class = srv.metadata[ai].class_name.clone()
+    let (at, root) = if saved is .Some(turn) {
+        (spot.add(Vec3.new(0.0f32, 0.0f32, SLEEPER_LIFT)), turn)
+    } else {
+        if !class.starts_with("PlayerPawn") || !class.ends_with("_C") { return }
+        let .Some(hips) = load_idle_hips(srv.dino_registry.roots.clone(), class) else {
+            srv.log_net("[sleepers] $class: its mesh or idle animation could not be read, so the body lies where it was saved and its weapon is not shown")
+            return
         }
-        let weapon = srv.saved_sleeper_weapon(save, index, ai, spot, stood, at, root)
-        let _ = srv.sleeper_rest.insert(ai, SleeperRest { at, weapon, fell: saved is .None })
+        (spot.add(stood.out(hips.at)), Turn { x: stood.out(hips.turn.x), y: stood.out(hips.turn.y), z: stood.out(hips.turn.z) })
     }
+    let weapon = srv.saved_sleeper_weapon(save, index, ai, spot, stood, at, root)
+    let _ = srv.sleeper_rest.insert(ai, SleeperRest { at, weapon, fell: saved is .None, spot, shown: false })
 }
 
 /// The weapon saved with a body: it keeps its place on the mesh while the mesh turns with the root body.
@@ -232,32 +236,69 @@ priv fn ArkServer.saved_sleeper_weapon(mut srv: ArkServer, save: ArkSave, index:
         at: at.add(root.out(on_mesh)),
         turned: turned.rotator(),
         object: row,
-        saved_at: Vec3.new(w.x, w.y, w.z),
         team: (ws_read_i64(save, save.objects[row], "TargetingTeam", 0i32) ?? 0i64).to_i32(),
         clip: (ws_read_i64(save, save.objects[row], "CurrentAmmoInClip", 0i32) ?? 0i64).to_i32(),
     })
 }
 
-/// Writes each body nobody has woken where it lies, leaning as it was saved, with its weapon moved as
-/// far as it has. Stock saves an actor where it is, so a restart lifts a body again.
-/// @derived inferred from the recorded real server, not decompiled: UWorld::SaveToFile actor transform, APrimalCharacter::SetSleeping (0x004d1c00) SetActorLocation Z + 1
+/// Writes each body nobody has woken into the save. One a client has seen is kept where and how it was
+/// shown: the actor and its weapon there, and each ragdoll turn as its byte reads back. One nobody has
+/// seen keeps what it had. Inferred from worlds the real server saved again, not decompiled.
 fn ArkServer.save_sleeper_rests(srv: ArkServer, mut save: ArkSave) {
     for ai in 0..srv.actors.len() {
         if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 { continue }
         let .Some(rest) = srv.sleeper_rest.lookup(ai) else { continue }
         let index = srv.gameplay.save_object_index[ai].to_u64()
         if index >= save.objects.len() { continue }
+        let at = if rest.shown { rest.at } else { rest.spot }
         let pitch = srv.sleeper_pitch.lookup(ai) ?? 0.0f32
         save.objects[index].location = .Some(ActorTransform {
-            x: rest.at.x, y: rest.at.y, z: rest.at.z, pitch, yaw: srv.actors.yaw[ai], roll: 0.0f32,
+            x: at.x, y: at.y, z: at.z, pitch, yaw: srv.actors.yaw[ai], roll: 0.0f32,
         })
+        if !rest.shown { continue }
+        if srv.sleeper_bodies.get_view(ai) is .Some(body) { save_shown_turns(mut save.objects[index].extra, body.turns) }
         let .Some(weapon) = rest.weapon else { continue }
-        let .Some(was) = save.objects[weapon.object].location else { continue }
-        let moved = weapon.saved_at.add(rest.at.sub(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])))
         save.objects[weapon.object].location = .Some(ActorTransform {
-            x: moved.x, y: moved.y, z: moved.z, pitch: was.pitch, yaw: was.yaw, roll: was.roll,
+            x: weapon.at.x, y: weapon.at.y, z: weapon.at.z,
+            pitch: weapon.turned.pitch, yaw: weapon.turned.yaw, roll: weapon.turned.roll,
         })
     }
+}
+
+/// A ragdoll that is restored again reads as a saved and reloaded one would: the real server does this
+/// when a player comes to a server everyone had left. Inferred from recordings, not decompiled. One
+/// that fell this run is simulated by physics there, which Blood does not run, so it stays.
+fn ArkServer.restore_sleepers(mut srv: ArkServer) needs { std.sys.Fs } {
+    let .Some(save) = std.mem.take(mut srv.world_save) else { return }
+    srv.save_sleeper_rests(mut save)
+    for ai in 0..srv.actors.len() {
+        let .Some(rest) = srv.sleeper_rest.lookup(ai) else { continue }
+        if !rest.shown || rest.fell { continue }
+        srv.load_sleeper_body(save, ai)
+        srv.load_sleeper_rest(save, ai)
+    }
+    srv.world_save = .Some(move save)
+}
+
+/// Writes over the turns behind a saved pawn's properties with what a client reads of `turns`.
+/// @derived ShooterGameServer.pdb FRotator_NetQuantize::NetSerialize (0x02d4e300)
+priv fn save_shown_turns(mut extra: Vec<u8>, turns: Vec<Rotator>) {
+    if extra.len() < 16u64 { return }
+    let from = 16u64 + u32_le(extra, 8u64).to_u64() * 12u64
+    for i in 0..turns.len() {
+        let axes = [turns[i].pitch, turns[i].yaw, turns[i].roll]
+        for k in 0..3u64 {
+            let at = from + i * 12u64 + k * 4u64
+            if at + 4u64 > extra.len() { return }
+            let bits = std.f32.to_bits(decompress_signed_angle_byte(compress_signed_angle_byte(axes[k])))
+            for b in 0u32..4u32 { extra[at + b.to_u64()] = ((bits >> (b * 8u32)) & 255u32).to_u8() }
+        }
+    }
+}
+
+fn ArkServer.mark_shown(mut srv: ArkServer, ai: u64) {
+    let .Some(rest) = srv.sleeper_rest.lookup(ai) else { return }
+    let _ = srv.sleeper_rest.insert(ai, SleeperRest { at: rest.at, weapon: rest.weapon, fell: rest.fell, spot: rest.spot, shown: true })
 }
 
 /// Where sleeper `ai` is shown.
@@ -327,42 +368,53 @@ test "a survivor saved awake has no ragdoll and gets up from where they fell" {
     let srv = ArkServer.new("Rest", "TheIsland", 0u16, spawn_dino_herd(1u64))
     srv.actors.pz[0] = 100.0f32
     let lying = Vec3.new(10.0f32, 20.0f32, 30.0f32)
-    let _ = srv.sleeper_rest.insert(0u64, SleeperRest { at: lying, weapon: .None, fell: false })
+    let _ = srv.sleeper_rest.insert(0u64, SleeperRest { at: lying, weapon: .None, fell: false, spot: lying, shown: false })
     srv.go_to_rest(0u64)
     assert srv.actors.pz[0] == 100.0f32
-    let _ = srv.sleeper_rest.insert(0u64, SleeperRest { at: lying, weapon: .None, fell: true })
+    let _ = srv.sleeper_rest.insert(0u64, SleeperRest { at: lying, weapon: .None, fell: true, spot: lying, shown: false })
     srv.go_to_rest(0u64)
     assert srv.actors.px[0] == 10.0f32 && srv.actors.py[0] == 20.0f32 && srv.actors.pz[0] == 30.0f32
 }
 
-test "a save keeps a body nobody woke where it lies, and saving again moves it no further" {
+test "a save keeps a body where it was shown, and leaves one nobody saw where it was" {
     provide { std.sys.Host } {
     let srv = ArkServer.new("Sleeper save", "TheIsland", 7777u16, spawn_dino_herd(1u64))
     srv.actors.kind[0] = KIND_PLAYER
-    srv.actors.px[0] = 10.0f32
-    srv.actors.py[0] = 20.0f32
-    srv.actors.pz[0] = 30.0f32
     srv.actors.yaw[0] = 90.0f32
     srv.gameplay.save_object_index[0] = 0i64
     let save = create_empty_ark_save("TheIsland")
     for i in 0u32..2u32 {
-        let at = ActorTransform { x: 10.0f32, y: 20.0f32, z: 30.0f32 + i.to_f32() * 5.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: i.to_f32() }
         save.objects.push(SaveObject {
             guid: Guid { a: i, b: 0u32, c: 0u32, d: 1u32 }, class_name: NameRef { index: 0i32, instance: 0i32 }, is_item: 0i32,
-            names: Vec.new<NameRef>(), from_data_file: 0i32, data_file_index: 0i32, location: .Some(at),
+            names: Vec.new<NameRef>(), from_data_file: 0i32, data_file_index: 0i32, location: .None,
             properties_offset: 0i32, trailing: 0i32, properties: Vec.new<SaveProperty>(), extra: Vec.new<u8>(),
         })
     }
     let _ = srv.sleeper_pitch.insert(0u64, -20.0f32)
     let weapon = SleeperWeapon {
-        kind: ITEM_NONE, archetype: NetworkGuid.invalid(), at: Vec3.zero(), turned: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
-        object: 1u64, saved_at: Vec3.new(10.0f32, 20.0f32, 35.0f32), team: 0i32, clip: 0i32, clip_shown: false,
+        kind: ITEM_NONE, archetype: NetworkGuid.invalid(), at: Vec3.new(1.0f32, 2.0f32, 3.0f32),
+        turned: Rotator { pitch: 4.0f32, yaw: 5.0f32, roll: 6.0f32 }, object: 1u64, team: 0i32, clip: 0i32, clip_shown: false,
     }
-    let _ = srv.sleeper_rest.insert(0u64, SleeperRest { at: Vec3.new(10.0f32, 20.0f32, 31.0f32), weapon: .Some(weapon), fell: false })
+    let rest = SleeperRest { at: Vec3.new(10.0f32, 20.0f32, 31.0f32), weapon: .Some(weapon), fell: false, spot: Vec3.new(10.0f32, 20.0f32, 30.0f32), shown: false }
+    let _ = srv.sleeper_rest.insert(0u64, rest)
+    srv.save_sleeper_rests(mut save)
+    let unseen = save.objects[0].location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
+    assert unseen.z == 30.0f32 && unseen.pitch == -20.0f32 && save.objects[1].location.is_none()
+    srv.mark_shown(0u64)
     for _ in 0..2 { srv.save_sleeper_rests(mut save) }
-    let body = save.objects[0].location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
-    let held = save.objects[1].location ?? body
-    assert body.z == 31.0f32 && body.pitch == -20.0f32 && body.yaw == 90.0f32
-    assert held.z == 36.0f32 && held.roll == 1.0f32
+    let body = save.objects[0].location ?? unseen
+    let held = save.objects[1].location ?? unseen
+    assert body.z == 31.0f32 && body.yaw == 90.0f32
+    assert held.z == 3.0f32 && held.roll == 6.0f32
     }
+}
+
+test "a restored ragdoll turn loses the step its byte cannot hold" {
+    let step = 180.0f32 / 127.0f32
+    let extra = Vec.new<u8>()
+    for _ in 0..40 { extra.push(0u8) }
+    extra[8] = 1u8
+    save_shown_turns(mut extra, [Rotator { pitch: 10.0f32 * step + 0.001f32, yaw: 0.0f32, roll: -26.5f32 * step }])
+    assert f32_le(extra, 28u64) == 10.0f32 * step
+    assert f32_le(extra, 36u64) == -26.0f32 * step
 }
