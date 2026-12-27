@@ -59,11 +59,14 @@ cp "$home"/bundle/heldout_stock_*.json "$HOME/.openark/truth-captures/pure-stock
 ark=$home/ark
 fusermount3 -uz "$ark" 2>/dev/null || true
 mkdir -p "$ark"
-trap 'fusermount3 -uz "$ark" 2>/dev/null || true' EXIT
 RCLONE_CONFIG_MAPS_TYPE=http RCLONE_CONFIG_MAPS_URL=$from/ark-client-maps/ RCLONE_CONFIG_ARK_TYPE=union \
   RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro maps::ro" \
-  rclone mount ark: "$ark" --daemon --read-only --vfs-case-insensitive --dir-cache-time 24h --attr-timeout 1h \
-  --log-file "$home/mount.log"
+  rclone mount ark: "$ark" --read-only --vfs-case-insensitive --dir-cache-time 24h --attr-timeout 1h \
+  --log-file "$home/mount.log" &
+mount=$!
+trap 'fusermount3 -uz "$ark" 2>/dev/null || true; kill $mount 2>/dev/null || true' EXIT
+for _ in $(seq 100); do [ ! -d "$ark/engine" ] || break; sleep 0.2; done
+[ -d "$ark/engine" ] || { grep -v "Config file" "$home/mount.log" | tail -3 | sed 's#//[^@/ ]*@#//#g'; exit 1; }
 # score.ts builds from its own copy of the tree, which needs its packages beside it.
 build=$HOME/.cache/openark-client-truth/source/blood-ark-client
 mkdir -p "$build"
