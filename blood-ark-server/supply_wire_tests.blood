@@ -80,7 +80,7 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
     assert srv.world_events.check_crate_empty_cleanup(c)
 
     // A Level 60 crate's "with quality" sets roll stats: rating, colour tier and durability, which
-    // reach a stock client and survive a save.
+    // reach a stock client and survive a save in a crate that is kept.
     let level60 = "/Game/PrimalEarth/Structures/SupplyCrate_Level60"
     srv.load_crate_rules(level60.clone())
     let rolled: Option<(u64, u64)> = for _ in 0..20 {
@@ -108,6 +108,8 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
     let seen = StockItemNetInfo.read_from(mut r, w.buf.view_of(), cpm, true, -1.0f32) catch { NetError { .. } => { assert false; return } }
     assert r.at_end() && seen.item_stat_values == it.roll.stats && seen.item_quality_index == it.roll.quality && seen.item_rating == it.roll.rating
 
+    // A restart forgets supply beacons, so the item goes into an artifact crate to be saved.
+    srv.world_events.crates[k].package = "/Game/PrimalEarth/Structures/ArtifactCrates/ArtifactCrate_1"
     let tmp = std.r#test.TempDir.with_prefix("blood_ark_loot_") catch { std.sys.IoError { .. } => { assert false; return } }
     defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
     let path = "${tmp.path()}/loot.ark"
@@ -121,6 +123,7 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
         if found is .Some(at) && back.world_events.crates[c].inventory.items[at].roll == it.roll { break true }
     } else { false }
     assert kept
+    for c in 0..back.world_events.crates.len() { assert back.world_events.crates[c].package.contains("/ArtifactCrates/") }
 
     // A looted blueprint crafts its own quality, at the cost its rating adds, with no engram.
     let book = load_recipe_book(srv.dino_registry.roots.clone())
