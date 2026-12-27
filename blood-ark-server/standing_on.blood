@@ -22,10 +22,12 @@ priv fn PhysHit.is_under(h: PhysHit, center: Vec3, radius: f32) -> bool {
 @budget(max_heap_allocs: 0)
 priv fn PhysHit.is_level(h: PhysHit, need: f32) -> bool { h.impact_normal.z >= need }
 
-/// The floor under a walking body at `center`, and whether it is a mesh rather than terrain. The body
+/// The floor under a walking body at `center`, and whether it is a mesh rather than terrain. Nothing
+/// higher above its feet than it can step is a floor: stock's walking is stopped by it, so the body never
+/// gets there, while ours can still walk into a rock. The body
 /// is swept down a little shorter than it is, and again narrower and far shorter when that began inside
 /// something or met an edge.
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670)
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670), UCharacterMovementComponent::StepUp MaxStepHeight
 @budget(max_heap_allocs: 0)
 fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> Option<(PhysHit, bool)> {
     let reach = shape.step_height + FLOOR_REACH
@@ -37,6 +39,7 @@ fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCo
         let segment = f32_max(shape.half_height - shrink - radius, 0.0f32)
         let .Some(hit) = w.sweep_capsule(center, down, radius, segment, 1.0f32) else { break }
         if hit.is_under(center, radius) {
+            if hit.impact_point.z > center.z - shape.half_height - CHARACTER_FLOOR_DIST + shape.step_height { break }
             let limit = match hit.placed_solid() {
                 .Some(n) => if n.to_u64() < w.static_bvh.placed.solids.len() { w.static_bvh.placed.solids[n.to_u64()].limits.creature } else { 0.0f32 }
                 .None => 0.0f32
@@ -85,5 +88,17 @@ test "a body grazing the lip of a wall does not stand on the wall" {
     w.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
     let shape = CharacterCollisionShape.native()
     let center = Vec3.new(0.0f32, 0.0f32, shape.half_height + 2.15f32)
+    assert w.body_floor(center, shape, shape.floor_z) is .None
+}
+
+test "a body does not stand on what is higher than it can step" {
+    let tris = Vec.new<WorldTri>()
+    level_quad(mut tris, -200.0f32, 200.0f32, 0.0f32)
+    level_quad(mut tris, 10.0f32, 200.0f32, 2.0f32)
+    let w = CollisionWorld.empty()
+    w.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
+    let shape = CharacterCollisionShape.native()
+    shape.step_height = 1.0f32
+    let center = Vec3.new(0.0f32, 0.0f32, shape.half_height + CHARACTER_FLOOR_DIST)
     assert w.body_floor(center, shape, shape.floor_z) is .None
 }
