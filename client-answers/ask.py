@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Asks ARK's own client functions for their numbers and writes them down.
 
-    bash tools/client-answers.sh ask [family ...]     (every family by default)
+    bash tools/client-answers.sh ask [sky] [family ...]     (every family by default)
 
-It runs `ShooterGame.exe`'s functions in the emulator of `stock-answers/` (no game, window or graphics card). Each family is a
+It runs the functions of `ShooterGame.exe` and of the sky library that comes with it (trueSKY) in the emulator of `stock-answers/` (no game, window or graphics card). Each family is a
 file of `answers/`, in the same form as the server's: a `#` line with a function's inputs and outputs, a `%` line with how
 many of its basic blocks the questions went through and how many it has, then one line a call. A number that is a float in
 ARK is written as its 32 bits, so nothing is rounded.
@@ -18,11 +18,17 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE.parent / "stock-answers"))
 import ark_image  # noqa: E402
 
-ark_image.PROGRAM = ark_image.PROGRAM.with_name("ShooterGame.exe")
-import engine_calls  # noqa: E402
+# The emulator holds one program. `sky ...` as the first words asks the sky library, anything else ARK's client.
+SKY = sys.argv[1:2] == ["sky"]
+if SKY:
+    import sky_library
+    sky_library.choose(ark_image)
+else:
+    ark_image.PROGRAM = ark_image.PROGRAM.with_name("ShooterGame.exe")
+    import engine_calls
 
-# FName's "the table is ready" flag, from FName::Init's first `cmp byte ptr [rip...]` in the client program.
-engine_calls.NAMES_READY = 0x4BF2DB9
+    # FName's "the table is ready" flag, from FName::Init's first `cmp byte ptr [rip...]` in the client program.
+    engine_calls.NAMES_READY = 0x4BF2DB9
 from ark_image import Ark, Unanswered, bits  # noqa: E402
 
 FAMILIES = {}
@@ -53,7 +59,7 @@ class Sheet:
         out = []
         for name, (inputs, outputs, (entered, blocks)) in self.heads.items():
             out += [f"# {name}\t{inputs}\t{outputs}", f"% {name}\t{len(entered)}\t{len(blocks)}"]
-        path.write_text("\n".join(out + sorted(self.missed) + self.lines) + "\n")
+        path.write_text("\n".join(out + sorted(set(self.missed)) + self.lines) + "\n")
 
     def each(self, subjects, ask):
         """Asks about every subject. One ARK's code cannot answer here is written down with the reason."""
@@ -62,7 +68,7 @@ class Sheet:
             try:
                 ask(s)
             except Unanswered as e:
-                name = s if isinstance(s, str) else str(s[0])
+                name = str(s[0]) if isinstance(s, (tuple, list)) else str(s)
                 self.missed.append(f"! {name}\t{str(e).split(' < ')[0]}")
             self.a.release(mark)
 
@@ -88,8 +94,12 @@ def array(a, data, count):
 
 
 def main():
-    import client_questions  # noqa: F401 - adds the families
-    wanted = [w for w in sys.argv[1:] if not w.startswith("-")] or list(FAMILIES)
+    # Each adds its families.
+    if SKY:
+        import sky_questions  # noqa: F401
+    else:
+        import client_questions  # noqa: F401
+    wanted = sys.argv[2 if SKY else 1:] or list(FAMILIES)
     ark = Ark()
     (HERE / "answers").mkdir(exist_ok=True)
     for name in wanted:
@@ -104,6 +114,6 @@ def main():
 
 
 if __name__ == "__main__":
-    # `client_questions.py` imports this file by name, so the families must be kept in that one copy of it.
+    # The questions import this file by name, so the families must be kept in that one copy of it.
     sys.modules["ask"] = sys.modules["__main__"]
     main()
