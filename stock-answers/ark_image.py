@@ -13,6 +13,7 @@ import re
 import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import unicorn as U
@@ -274,6 +275,8 @@ class Ark:
         # Only the zero-filled tail needs a read check. A retry must restore writes to
         # the file-backed prefix too, including RegisterPlayer's next player number.
         self.data_from = BASE + data[1]
+        # When whoever asks stops waiting, by the machine's own clock.
+        self.until = 0
         self.set_globals = bytearray(self.unset_to - self.data_from)
         self.set_globals[:data[3]] = b"\1" * data[3]
         self.top = HEAP + 0x1000
@@ -1082,7 +1085,11 @@ class Ark:
         uc.reg_write(X.UC_X86_REG_MXCSR, 0x1F80)
         self.running += 1
         try:
-            uc.emu_start(address, end, count=0)
+            # One clock for all that a call calls: when it rings, whichever of them runs then stops.
+            left = 0 if self.running > 1 or not self.until else max(1, int(1e6 * (self.until - time.monotonic())))
+            uc.emu_start(address, end, timeout=left, count=0)
+            if self.until and time.monotonic() >= self.until:
+                self.why = self.why or OutOfTime("still going when its time was up")
             # Some setup calls intentionally stop at a breakpoint. A completed
             # x64 question must instead have popped its actual return address.
             if require_return and not self.why and (uc.reg_read(X.UC_X86_REG_RIP) != end
@@ -1106,6 +1113,10 @@ class Ark:
         if returns == "i32":
             return struct.unpack("<i", struct.pack("<I", value & 0xFFFFFFFF))[0]
         return value
+
+
+class OutOfTime(Unanswered):
+    """What was asked goes on for longer than anybody waits."""
 
 
 class Unfilled(Unanswered):
