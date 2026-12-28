@@ -1,0 +1,48 @@
+/// Who is told of an actor (`stock-answers/told_questions.py`).
+namespace blood_ark_server
+
+struct AskedTold {
+    /// The class the last question was about.
+    subject: str
+    rules: ToldRules
+}
+
+fn AskedTold.new() -> AskedTold { AskedTold { subject: "", rules: ToldRules {} } }
+
+/// @derived stock-answers/told_questions.py FARTHEST, CARRIER
+priv const FARTHEST: i64 = 2097152i64
+priv const CARRIER_SQ: f32 = 2250000.0f32
+
+fn asks_who_is_told(function: str) -> bool {
+    function == "AActor::IsNetRelevantFor" || function == "AActor::PostInitProperties" || function == "AActor::PostInitializeComponents" || function == "AActor::PreReplication"
+}
+
+priv fn yes(b: bool) -> f32 { if b { 1.0f32 } else { 0.0f32 } }
+
+/// @derived stock-answers/told_questions.py told
+fn AskedContent.answer_told(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.told.subject != q.subject { c.told = AskedTold { subject: q.subject.clone(), rules: read_told_rules(c.roots, q.subject) } }
+    let r = c.told.rules
+    if function == "AActor::PostInitProperties" { return [yes(r.replicates), yes(r.is_gone_through()), r.dormancy.to_f32()].to_vec() }
+    if function == "AActor::PostInitializeComponents" { return [r.sphere, r.kinds.to_f32()].to_vec() }
+    if function == "AActor::PreReplication" { return [yes(r.moves), yes(r.moves && !r.turns_whole), 0.0f32, yes(r.moves && r.speed_whole)].to_vec() }
+    let way = q.inputs[0]
+    let least = -1i64
+    let most = FARTHEST
+    if r.tells(asked_from(way, most)) { return [most.to_f32()].to_vec() }
+    while most - least > 1i64 {
+        let middle = (least + most) / 2i64
+        if r.tells(asked_from(way, middle)) { least = middle } else { most = middle }
+    }
+    [least.to_f32()].to_vec()
+}
+
+/// @derived stock-answers/told_questions.py WAYS
+priv fn asked_from(way: str, far: i64) -> Onlooker {
+    let far_sq = far.to_f32() * far.to_f32()
+    let near = far_sq < CARRIER_SQ
+    Onlooker {
+        far_sq, own: way == "mine" || way == "player", set_loose: way == "made", solid: way == "solid", dormant: way == "dormant", asleep: way == "asleep",
+        owner_told: if way == "others" { .Some(near) } else { .None }, carrier_told: if way == "hangs" { .Some(near) } else { .None },
+    }
+}

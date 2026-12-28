@@ -63,6 +63,31 @@ test "an inventory takes only what its class allows, as much as it allows, and o
 }
 
 @tag("game-files")
+test "a stranger is told what is in an open box from a little farther off, but not through a wall" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Looks")
+        let box = beside(mut srv, "StorageBox_Small_C")
+        let .Structure { i } = box else { return }
+        let wall = srv.structures.structures[i].clone()
+        srv.actors.px[0] += 1200.0f32
+        // Their own tribe's box tells them from anywhere.
+        assert srv.is_told_of(0u64, box) && !srv.may_look_into(0u64, box)
+        srv.structures.structures[i].owner_tribe_id = 7i32
+        srv.structures.structures[i].owner_steam_id = 7u64
+        assert srv.is_told_of(0u64, box)
+        srv.actors.px[0] += 600.0f32
+        assert !srv.is_told_of(0u64, box)
+        srv.actors.px[0] -= 1600.0f32
+        assert srv.is_told_of(0u64, box) && srv.may_look_into(0u64, box)
+        wall.kind = for k in 1u16..=MAX_STRUCT_KIND { if structure_spec(k).category == STRUCT_CAT_WALL { break k } } else { STRUCT_NONE }
+        wall.x += 150.0f32
+        wall.yaw = 90.0f32
+        srv.structures.structures.push(move wall)
+        assert !srv.is_told_of(0u64, box) && srv.may_look_into(0u64, box)
+    }
+}
+
+@tag("game-files")
 test "a tamed creature wears what the inventory its class names has a place for" {
     provide { std.sys.Host } {
         let book = ClassBook.new()

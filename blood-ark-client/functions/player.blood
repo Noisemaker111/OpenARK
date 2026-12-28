@@ -1,0 +1,460 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: the functions of the part "player".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe AHUD::GetOwningPlayerController
+pub fn AHUD.get_owning_player_controller(this: AHUD) -> u64 {
+    this.player_owner
+}
+
+/// @derived ShooterGame.exe APrimalStructureExplosiveTransGPS::GetHitPawnCollisionGroup
+pub fn APrimalStructureExplosiveTransGPS.get_hit_pawn_collision_group(this: APrimalStructureExplosiveTransGPS, mut heard: Heard) -> i32 {
+    heard.call(">APrimalStructure::GetHitPawnCollisionGroup(${heard.thing(ark_place(1, 0))})")
+    839006217i32
+}
+
+/// @derived ShooterGame.exe APrimalStructurePlacer::IsItemFlippable
+pub fn APrimalStructurePlacer.is_item_flippable(this: APrimalStructurePlacer, this_item_to_place: UPrimalItem) -> bool {
+    ((this.item_to_place != 0u64) && this_item_to_place.b_is_flippable)
+}
+
+/// @derived ShooterGame.exe APrimalStructurePlacer::IsPlacingActive
+pub fn APrimalStructurePlacer.is_placing_active(this: APrimalStructurePlacer) -> bool {
+    (this.current_state == 2u8)
+}
+
+/// @derived ShooterGame.exe APrimalStructurePlacer::IsStructureFlippable
+pub fn APrimalStructurePlacer.is_structure_flippable(this: APrimalStructurePlacer, this_current_placing_structure: APrimalStructure, this_item_to_place: UPrimalItem, mut heard: Heard) -> bool {
+    let v1 = (this.item_preview_mesh == 0u64)
+    let v2 = ((this.current_placing_structure != 0u64) && this_current_placing_structure.b_is_flippable)
+    let v3 = (this.item_to_place == 0u64)
+    if this.item_preview_mesh != 0u64 {
+        if this.item_to_place != 0u64 {
+            heard.call(">APrimalStructurePlacer::IsItemFlippable(${heard.thing(ark_place(1, 0))})")
+        }
+    }
+    (if v1 { v2 } else { (if v3 { v2 } else { ((this.item_to_place != 0u64) && this_item_to_place.b_is_flippable) }) })
+}
+
+/// @derived ShooterGame.exe APrimalStructureTripwire::CanDetonateMe
+pub fn APrimalStructureTripwire.can_detonate_me(this: APrimalStructureTripwire, arg0: u64, arg1: bool, arg0_at: AShooterCharacter) -> bool {
+    !(arg1 || ((arg0 == 0u64) || !((arg0_at.linked_player_data_id.to_u32() == this.constructor_player_data_id) && ((arg0_at.linked_player_data_id >> 32u64).to_u32() == 0u32))))
+}
+
+/// @derived ShooterGame.exe APrimalStructureTripwire::IsDoingWireCheck
+pub fn APrimalStructureTripwire.is_doing_wire_check(this: APrimalStructureTripwire) -> bool {
+    this.b_doing_wire_check
+}
+
+/// @derived ShooterGame.exe APrimalWeaponBoomerang::IsValidBoomerangAirborn
+pub fn APrimalWeaponBoomerang.is_valid_boomerang_airborn(this: APrimalWeaponBoomerang, this_my_pawn: AShooterCharacter) -> bool {
+    !((this.my_pawn == 0u64) || (this_my_pawn.last_fired_boomerang == 0u64))
+}
+
+/// @derived ShooterGame.exe APrimalWeaponBow::BPSimulatedResetSetPullingTime
+pub fn APrimalWeaponBow.bp_simulated_reset_set_pulling_time(mut this: APrimalWeaponBow) {
+    if this.role == 1u8 {
+        this.pulling_time = 0.0f32
+    }
+}
+
+/// @derived ShooterGame.exe APrimalWeaponBow::CanRun
+pub fn APrimalWeaponBow.can_run(this: APrimalWeaponBow, mut heard: Heard) -> bool {
+    let v1 = (this.current_state == 0u32)
+    heard.call(">AShooterWeapon::CanRun(${heard.thing(ark_place(1, 0))})")
+    !((!this.b_allow_running || ((if this.b_do_melee_swing { (if this.b_allow_running_while_melee_attacking { (if v1 { 1u8 } else { (if (this.current_state == 1u32) { 1u8 } else { (if this.b_allow_running_while_reloading { 1u8 } else { 0u8 }) }) }) } else { 0u8 }) } else { (if v1 { 1u8 } else { (if (this.current_state == 1u32) { 1u8 } else { (if this.b_allow_running_while_reloading { 1u8 } else { 0u8 }) }) }) }) == 0u8)) || ((if v1 { (if this.b_allow_running_while_firing { (if this.b_do_melee_swing { (if this.b_is_pulling_string { 0u8 } else { (if this.b_pending_pull_string { 0u8 } else { (if this.b_pending_reload { 0u8 } else { (if this.b_wants_to_fire { 0u8 } else { 1u8 }) }) }) }) } else { 1u8 }) } else { (if this.b_is_pulling_string { 0u8 } else { (if this.b_pending_pull_string { 0u8 } else { (if this.b_pending_reload { 0u8 } else { (if this.b_wants_to_fire { 0u8 } else { 1u8 }) }) }) }) }) } else { (if this.b_allow_running_while_reloading { (if this.b_allow_running_while_firing { (if this.b_do_melee_swing { (if this.b_is_pulling_string { 0u8 } else { (if this.b_pending_pull_string { 0u8 } else { (if this.b_pending_reload { 0u8 } else { (if this.b_wants_to_fire { 0u8 } else { 1u8 }) }) }) }) } else { 1u8 }) } else { (if this.b_is_pulling_string { 0u8 } else { (if this.b_pending_pull_string { 0u8 } else { (if this.b_pending_reload { 0u8 } else { (if this.b_wants_to_fire { 0u8 } else { 1u8 }) }) }) }) }) } else { 0u8 }) }) == 0u8))
+}
+
+/// @derived ShooterGame.exe APrimalWeaponBow::ServerClampProjectileSpeed
+pub fn APrimalWeaponBow.server_clamp_projectile_speed(this: APrimalWeaponBow, arg0: f32) -> f32 {
+    (if (this.minimum_initial_speed <= arg0) { (if (this.maximum_initial_speed <= arg0) { this.maximum_initial_speed } else { arg0 }) } else { this.minimum_initial_speed })
+}
+
+/// @derived ShooterGame.exe APrimalWeaponBow::UseAlternateAimOffsetAnim
+pub fn APrimalWeaponBow.use_alternate_aim_offset_anim(this: APrimalWeaponBow) -> bool {
+    this.b_is_pulling_string
+}
+
+/// @derived ShooterGame.exe APrimalWeaponGPS::ForceFirstPerson
+pub fn APrimalWeaponGPS.force_first_person(this: APrimalWeaponGPS) -> bool {
+    (this.b_zoom_in_gps || this.b_zoom_in_map)
+}
+
+/// @derived ShooterGame.exe APrimalWeaponGPS::IsShowingGPS
+pub fn APrimalWeaponGPS.is_showing_gps(this: APrimalWeaponGPS) -> bool {
+    this.b_show_gps
+}
+
+/// @derived ShooterGame.exe APrimalWeaponGPS::IsShowingMap
+pub fn APrimalWeaponGPS.is_showing_map(this: APrimalWeaponGPS) -> bool {
+    this.b_show_map
+}
+
+/// @derived ShooterGame.exe APrimalWeaponGPS::ServerSetUseCompassInsteadOfGPS_Implementation
+pub fn APrimalWeaponGPS.server_set_use_compass_instead_of_gps_implementation(mut this: APrimalWeaponGPS, arg0: bool) {
+    this.b_use_compass_instead_of_gps = arg0
+}
+
+/// @derived ShooterGame.exe APrimalWeaponGrenade::ApplyWeaponConfig
+pub fn APrimalWeaponGrenade.apply_weapon_config(this: APrimalWeaponGrenade, mut arg0: FProjectileWeaponData) {
+    let v1 = (this.max_grenade_life - this.cooking_time)
+    if !(this.max_grenade_life <= 0.0f32) {
+        if 0.01f32 <= v1 {
+            arg0.projectile_life = v1
+        } else {
+            arg0.projectile_life = 0.01f32
+        }
+    }
+}
+
+/// @derived ShooterGame.exe AShooterCharacter::GetWeaponAttachPoint
+pub fn AShooterCharacter.get_weapon_attach_point(this: AShooterCharacter) -> u64 {
+    this.weapon_attach_point
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::ForceCraftPressed
+pub fn AShooterPlayerController.force_craft_pressed(mut this: AShooterPlayerController) {
+    this.b_force_craft_button_held = true
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::ForceCraftReleased
+pub fn AShooterPlayerController.force_craft_released(mut this: AShooterPlayerController) {
+    this.b_force_craft_button_held = false
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::ToggleGun
+pub fn AShooterPlayerController.toggle_gun(mut this: AShooterPlayerController) {
+    this.b_hide_gun = !this.b_hide_gun
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::UseWasPressedFromGamepad
+pub fn AShooterPlayerController.use_was_pressed_from_gamepad(this: AShooterPlayerController) -> bool {
+    this.b_use_pressed_from_gamepad
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::CanRun
+pub fn AShooterWeapon.can_run(this: AShooterWeapon) -> bool {
+    (this.b_allow_running && ((if this.b_do_melee_swing { (if this.b_allow_running_while_melee_attacking { (if (this.current_state == 0u32) { 1u8 } else { (if (this.current_state == 1u32) { 1u8 } else { (if this.b_allow_running_while_reloading { 1u8 } else { 0u8 }) }) }) } else { 0u8 }) } else { (if (this.current_state == 0u32) { 1u8 } else { (if (this.current_state == 1u32) { 1u8 } else { (if this.b_allow_running_while_reloading { 1u8 } else { 0u8 }) }) }) }) != 0u8))
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::ClearClientReload
+pub fn AShooterWeapon.clear_client_reload(mut this: AShooterWeapon) {
+    this.b_client_already_reloaded = false
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::EndDoMeleeSwing
+pub fn AShooterWeapon.end_do_melee_swing(mut this: AShooterWeapon) {
+    this.b_do_melee_swing = false
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::GetCurrentAmmo
+pub fn AShooterWeapon.get_current_ammo(this: AShooterWeapon) -> i32 {
+    this.current_ammo
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::GetCurrentAmmoInClip
+pub fn AShooterWeapon.get_current_ammo_in_clip(this: AShooterWeapon) -> i32 {
+    this.current_ammo_in_clip
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::GetCurrentState
+pub fn AShooterWeapon.get_current_state(this: AShooterWeapon) -> u32 {
+    this.current_state
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::GetPawnOwner
+pub fn AShooterWeapon.get_pawn_owner(this: AShooterWeapon) -> u64 {
+    this.my_pawn
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::GetSkeletalMeshComponent
+pub fn AShooterWeapon.get_skeletal_mesh_component(this: AShooterWeapon) -> u64 {
+    this.mesh3_p_object
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::IsFiring
+pub fn AShooterWeapon.is_firing(this: AShooterWeapon) -> bool {
+    (this.current_state == 1u32)
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::IsInMeleeAttack
+pub fn AShooterWeapon.is_in_melee_attack(this: AShooterWeapon) -> bool {
+    (this.b_do_melee_swing || this.b_is_in_melee_swing)
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::IsPlayingCameraAnimFPV
+pub fn AShooterWeapon.is_playing_camera_anim_fpv(this: AShooterWeapon) -> bool {
+    this.b_playing_camera_anim_fpv
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::SetAmmoInClip
+pub fn AShooterWeapon.set_ammo_in_clip(mut this: AShooterWeapon, arg0: i32) {
+    this.current_ammo_in_clip = arg0
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::UseAlternateAimOffsetAnim
+pub fn AShooterWeapon.use_alternate_aim_offset_anim(this: AShooterWeapon) -> bool {
+    this.b_use_alternate_aim_offset
+}
+
+/// @derived ShooterGame.exe AShooterWeapon::UsesAmmo
+pub fn AShooterWeapon.uses_ammo(this: AShooterWeapon) -> bool {
+    this.weapon_config_b_uses_ammo
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_Activated::CanPlayFireEffects
+pub fn AShooterWeapon_Activated.can_play_fire_effects(this: AShooterWeapon_Activated) -> bool {
+    this.b_is_activated
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_FlameThrower::IsPointInCone
+pub fn AShooterWeapon_FlameThrower.is_point_in_cone(this: AShooterWeapon_FlameThrower, arg0: FVector, arg1: FVector, arg2: FVector) -> bool {
+    let v1 = ((((arg0.x - arg1.x) * arg2.x) + ((arg0.y - arg1.y) * arg2.y)) + ((arg0.z - arg1.z) * arg2.z))
+    let v2 = (arg0.x - (arg1.x + (arg2.x * v1)))
+    let v3 = (arg0.y - (arg1.y + (arg2.y * v1)))
+    let v4 = (arg0.z - (arg1.z + (arg2.z * v1)))
+    !((this.flame_hurt_max_distance < v1) || ((this.damage_test_sphere_radius * this.damage_test_sphere_radius) < (((v2 * v2) + (v3 * v3)) + (v4 * v4))))
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_Instant::ComputeAmountOfHitsToProcess
+pub fn AShooterWeapon_Instant.compute_amount_of_hits_to_process(this: AShooterWeapon_Instant, arg0: u64, arg1: u64, arg0_at: TArray_FHitResult_TSizedDefaultAllocator_32, arg1_at: TArray_FVector_NetQuantizeNormal_TSizedDefaultAllocator_32) -> i32 {
+    (if (arg1_at.count < arg0_at.count) { (if (this.num_traces_per_shot < arg1_at.count) { this.num_traces_per_shot } else { arg1_at.count }) } else { (if (this.num_traces_per_shot < arg0_at.count) { this.num_traces_per_shot } else { arg0_at.count }) })
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_InstantCharging::ServerSetCharging_Implementation
+pub fn AShooterWeapon_InstantCharging.server_set_charging_implementation(mut this: AShooterWeapon_InstantCharging, arg0: f64) {
+    this.charge_start_time = arg0
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_InstantPenetrating::ComputeAmountOfHitsToProcess
+pub fn AShooterWeapon_InstantPenetrating.compute_amount_of_hits_to_process(this: AShooterWeapon_InstantPenetrating, arg0: u64, arg1: u64, arg0_at: TArray_FHitResult_TSizedDefaultAllocator_32) -> i32 {
+    arg0_at.count
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_Placer::RefreshLeftArmVisibility
+pub fn AShooterWeapon_Placer.refresh_left_arm_visibility(mut this: AShooterWeapon_Placer) {
+    this.b_hide_left_arm_fpv = (this.b_hide_left_arm_fpv_when_no_ammo && (this.b_waiting_for_placement || (this.current_ammo_in_clip == 0i32)))
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_Placer::UnHideLeftArm
+pub fn AShooterWeapon_Placer.un_hide_left_arm(mut this: AShooterWeapon_Placer) {
+    this.b_hide_left_arm_fpv = false
+}
+
+/// @derived ShooterGame.exe FItemNetID::CombinedNumber
+pub fn FItemNetID.combined_number(this: FItemNetID) -> u64 {
+    (this.item_id2.to_u64() | (this.item_id1.to_u64() << 32u64))
+}
+
+/// @derived ShooterGame.exe FTickFunction::ForcedReset
+pub fn FTickFunction.forced_reset(mut this: FTickFunction) {
+    this.b_registered = false
+    this.tick_task_level = 0u64
+}
+
+/// @derived ShooterGame.exe UActorComponent::GetIsReplicated
+pub fn UActorComponent.get_is_replicated(this: UActorComponent) -> bool {
+    this.b_replicates
+}
+
+/// @derived ShooterGame.exe UAssetObjectProperty::GetID
+pub fn UAssetObjectProperty.get_id(this: UAssetObjectProperty) -> u64 {
+    19u64
+}
+
+/// @derived ShooterGame.exe UCameraModifier_Climbing::StaticConfigName
+pub fn UCameraModifier_Climbing.static_config_name() -> u64 {
+    ark_place(3, 1)
+}
+
+/// @derived ShooterGame.exe UPrimalCharacterStatusComponent::BPModifyMaxExperiencePoints_Implementation
+pub fn UPrimalCharacterStatusComponent.bp_modify_max_experience_points_implementation(this: UPrimalCharacterStatusComponent, arg0: f32) -> f32 {
+    arg0
+}
+
+/// @derived ShooterGame.exe UPrimalCharacterStatusComponent::ConvertIntToCharacterStatusEnum
+pub fn UPrimalCharacterStatusComponent.convert_int_to_character_status_enum(arg0: i32) -> u32 {
+    arg0.to_u32()
+}
+
+/// @derived ShooterGame.exe UPrimalCharacterStatusComponent::GetCharacterLevel
+pub fn UPrimalCharacterStatusComponent.get_character_level(this: UPrimalCharacterStatusComponent) -> i32 {
+    this.extra_character_level.to_u32().to_i32().wrapping_add(this.base_character_level)
+}
+
+/// @derived ShooterGame.exe UPrimalCharacterStatusComponent::GetCraftingSpeedModifier
+pub fn UPrimalCharacterStatusComponent.get_crafting_speed_modifier(this: UPrimalCharacterStatusComponent) -> f32 {
+    (1.0f32 + (this.current_status_values_11 + this.additional_status_values_11))
+}
+
+/// @derived ShooterGame.exe UPrimalCharacterStatusComponent::GetExtraCharacterLevel
+pub fn UPrimalCharacterStatusComponent.get_extra_character_level(this: UPrimalCharacterStatusComponent) -> i32 {
+    this.extra_character_level.to_u32().to_i32()
+}
+
+/// @derived ShooterGame.exe UPrimalCharacterStatusComponent::SetBaseLevelNoStatChange
+pub fn UPrimalCharacterStatusComponent.set_base_level_no_stat_change(mut this: UPrimalCharacterStatusComponent, arg0: i32) {
+    this.base_character_level = arg0
+}
+
+/// @derived ShooterGame.exe UPrimalCharacterStatusComponent::SetExtraCharacterLevel
+pub fn UPrimalCharacterStatusComponent.set_extra_character_level(mut this: UPrimalCharacterStatusComponent, arg0: i32) {
+    this.extra_character_level = arg0.to_u32().to_u16()
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::AllowAddingToArkTribute
+pub fn UPrimalInventoryComponent.allow_adding_to_ark_tribute(this: UPrimalInventoryComponent) -> bool {
+    this.b_allow_adding_to_ark_tribute
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::AllowOwnerStasis
+pub fn UPrimalInventoryComponent.allow_owner_stasis(this: UPrimalInventoryComponent) -> bool {
+    (this.crafting_items_count == 0i32)
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::CanEquipItems
+pub fn UPrimalInventoryComponent.can_equip_items(this: UPrimalInventoryComponent) -> bool {
+    this.b_can_equip_items
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::CanInventoryItems
+pub fn UPrimalInventoryComponent.can_inventory_items(this: UPrimalInventoryComponent) -> bool {
+    this.b_can_inventory_items
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::FinishedLoadingArkItems
+pub fn UPrimalInventoryComponent.finished_loading_ark_items(mut this: UPrimalInventoryComponent) {
+    this.b_receiving_ark_inventory_items = false
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::GetCurrentNumInventoryItems
+pub fn UPrimalInventoryComponent.get_current_num_inventory_items(this: UPrimalInventoryComponent) -> i32 {
+    this.inventory_items_count.wrapping_sub(this.default_inventory_items_count)
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::GetGrinderSettings_Implementation
+pub fn UPrimalInventoryComponent.get_grinder_settings_implementation(this: UPrimalInventoryComponent, mut arg0: i32, mut arg1: f32, mut arg2: i32) {
+    arg0 = 20i32
+    arg1 = 0.2f32
+    arg2 = 100i32
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::GetInventoryUpdatedFrame
+pub fn UPrimalInventoryComponent.get_inventory_updated_frame(this: UPrimalInventoryComponent) -> i32 {
+    this.inv_updated_frame
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::GetMaxInventoryItems
+pub fn UPrimalInventoryComponent.get_max_inventory_items(this: UPrimalInventoryComponent, arg0: bool) -> i32 {
+    ((if (this.max_inventory_items < 0i32) { 0u8 } else { (if this.b_ignore_max_inventory_items { 0u8 } else { (if this.b_add_max_inventory_items_to_default_items { this.max_inventory_items.to_u32().to_u8().wrapping_add((if arg0 { this.display_default_item_inventory_count.to_u32().to_u8() } else { this.default_inventory_items_count.to_u32().to_u8() })) } else { this.max_inventory_items.to_u32().to_u8().wrapping_add(this.default_inventory_items_count.to_u32().to_u8()) }) }) }).to_u32() | ((if (this.max_inventory_items < 0i32) { 0u8 } else { (if this.b_ignore_max_inventory_items { 0u8 } else { (if this.b_add_max_inventory_items_to_default_items { (this.max_inventory_items.to_u32().wrapping_add(((if arg0 { this.display_default_item_inventory_count.to_u32().to_u8() } else { this.default_inventory_items_count.to_u32().to_u8() }).to_u32() | ((if arg0 { (this.display_default_item_inventory_count.to_u32() >> 8u32).to_u8() } else { (this.default_inventory_items_count.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0 { (this.display_default_item_inventory_count.to_u32() >> 16u32).to_u8() } else { (this.default_inventory_items_count.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0 { (this.display_default_item_inventory_count.to_u32() >> 24u32).to_u8() } else { (this.default_inventory_items_count.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32))) >> 8u32).to_u8() } else { (this.max_inventory_items.to_u32().wrapping_add(this.default_inventory_items_count.to_u32()) >> 8u32).to_u8() }) }) }).to_u32() << 8u32) | ((if (this.max_inventory_items < 0i32) { 0u8 } else { (if this.b_ignore_max_inventory_items { 0u8 } else { (if this.b_add_max_inventory_items_to_default_items { (this.max_inventory_items.to_u32().wrapping_add(((if arg0 { this.display_default_item_inventory_count.to_u32().to_u8() } else { this.default_inventory_items_count.to_u32().to_u8() }).to_u32() | ((if arg0 { (this.display_default_item_inventory_count.to_u32() >> 8u32).to_u8() } else { (this.default_inventory_items_count.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0 { (this.display_default_item_inventory_count.to_u32() >> 16u32).to_u8() } else { (this.default_inventory_items_count.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0 { (this.display_default_item_inventory_count.to_u32() >> 24u32).to_u8() } else { (this.default_inventory_items_count.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32))) >> 16u32).to_u8() } else { (this.max_inventory_items.to_u32().wrapping_add(this.default_inventory_items_count.to_u32()) >> 16u32).to_u8() }) }) }).to_u32() << 16u32) | ((if (this.max_inventory_items < 0i32) { 0u8 } else { (if this.b_ignore_max_inventory_items { 0u8 } else { (if this.b_add_max_inventory_items_to_default_items { (this.max_inventory_items.to_u32().wrapping_add(((if arg0 { this.display_default_item_inventory_count.to_u32().to_u8() } else { this.default_inventory_items_count.to_u32().to_u8() }).to_u32() | ((if arg0 { (this.display_default_item_inventory_count.to_u32() >> 8u32).to_u8() } else { (this.default_inventory_items_count.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg0 { (this.display_default_item_inventory_count.to_u32() >> 16u32).to_u8() } else { (this.default_inventory_items_count.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg0 { (this.display_default_item_inventory_count.to_u32() >> 24u32).to_u8() } else { (this.default_inventory_items_count.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32))) >> 24u32).to_u8() } else { (this.max_inventory_items.to_u32().wrapping_add(this.default_inventory_items_count.to_u32()) >> 24u32).to_u8() }) }) }).to_u32() << 24u32)).to_i32()
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::InventoryCustomSortPredicate_Implementation
+pub fn UPrimalInventoryComponent.inventory_custom_sort_predicate_implementation(this: UPrimalInventoryComponent, arg0: u64, arg1: u64) -> bool {
+    false
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::IsAtMaxInventoryItems
+pub fn UPrimalInventoryComponent.is_at_max_inventory_items(this: UPrimalInventoryComponent, mut heard: Heard) -> bool {
+    let v1 = (0i32 < ((if (this.max_inventory_items < 0i32) { 0u8 } else { (if this.b_ignore_max_inventory_items { 0u8 } else { this.max_inventory_items.to_u32().to_u8().wrapping_add(this.default_inventory_items_count.to_u32().to_u8()) }) }).to_u32() | ((if (this.max_inventory_items < 0i32) { 0u8 } else { (if this.b_ignore_max_inventory_items { 0u8 } else { (this.max_inventory_items.to_u32().wrapping_add(this.default_inventory_items_count.to_u32()) >> 8u32).to_u8() }) }).to_u32() << 8u32) | ((if (this.max_inventory_items < 0i32) { 0u8 } else { (if this.b_ignore_max_inventory_items { 0u8 } else { (this.max_inventory_items.to_u32().wrapping_add(this.default_inventory_items_count.to_u32()) >> 16u32).to_u8() }) }).to_u32() << 16u32) | ((if (this.max_inventory_items < 0i32) { 0u8 } else { (if this.b_ignore_max_inventory_items { 0u8 } else { (this.max_inventory_items.to_u32().wrapping_add(this.default_inventory_items_count.to_u32()) >> 24u32).to_u8() }) }).to_u32() << 24u32)).to_i32())
+    heard.call(">UPrimalInventoryComponent::GetMaxInventoryItems(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
+    if !!v1 {
+        heard.call(">UPrimalInventoryComponent::GetMaxInventoryItems(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
+    }
+    ((if v1 { (if (this.inventory_items_count < ((if (this.max_inventory_items < 0i32) { 0u8 } else { (if this.b_ignore_max_inventory_items { 0u8 } else { this.max_inventory_items.to_u32().to_u8().wrapping_add(this.default_inventory_items_count.to_u32().to_u8()) }) }).to_u32() | ((if (this.max_inventory_items < 0i32) { 0u32 } else { (if this.b_ignore_max_inventory_items { 0u32 } else { (this.max_inventory_items.to_u32().wrapping_add(this.default_inventory_items_count.to_u32()) >> 8u32) }) }) << 8u32)).to_i32()) { (if (this.inventory_items_count < this.absolute_max_inventory_items) { 0u8 } else { 1u8 }) } else { 1u8 }) } else { (if (this.inventory_items_count < this.absolute_max_inventory_items) { 0u8 } else { 1u8 }) }) != 0u8)
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::IsServerCustomFolder
+pub fn UPrimalInventoryComponent.is_server_custom_folder(this: UPrimalInventoryComponent, arg0: i32) -> bool {
+    (arg0 != 16i32)
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::SetNextItemConsumptionID_Implementation
+pub fn UPrimalInventoryComponent.set_next_item_consumption_id_implementation(mut this: UPrimalInventoryComponent, arg0: FItemNetID) {
+    this.next_item_consumption_id_item_id1 = arg0.item_id1
+    this.next_item_consumption_id_item_id2 = arg0.item_id2
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::SetNextItemSpoilingID_Implementation
+pub fn UPrimalInventoryComponent.set_next_item_spoiling_id_implementation(mut this: UPrimalInventoryComponent, arg0: FItemNetID) {
+    this.next_item_spoiling_id_item_id1 = arg0.item_id1
+    this.next_item_spoiling_id_item_id2 = arg0.item_id2
+}
+
+/// @derived ShooterGame.exe UPrimalItem::AllowInventoryItem
+pub fn UPrimalItem.allow_inventory_item(this: UPrimalItem, arg0: u64) -> bool {
+    this.b_allow_inventory_item
+}
+
+/// @derived ShooterGame.exe UPrimalItem::AllowSlotting
+pub fn UPrimalItem.allow_slotting(this: UPrimalItem, arg0: u64, arg1: bool) -> bool {
+    ((if this.b_can_slot { (if (this.my_item_type == 1u8) { (if this.b_is_blueprint { 1u8 } else { 0u8 }) } else { 1u8 }) } else { (if this.b_is_blueprint { 1u8 } else { 0u8 }) }) != 0u8)
+}
+
+/// @derived ShooterGame.exe UPrimalItem::BPBreakItemID
+pub fn UPrimalItem.bp_break_item_id(arg0: FItemNetID, mut arg1: i32, mut arg2: i32) {
+    arg1 = arg0.item_id1.to_i32()
+    arg2 = arg0.item_id2.to_i32()
+}
+
+/// @derived ShooterGame.exe UPrimalItem::BPGetItemID
+pub fn UPrimalItem.bp_get_item_id(this: UPrimalItem, mut arg0: i32, mut arg1: i32) {
+    arg0 = this.item_id_item_id1.to_i32()
+    arg1 = this.item_id_item_id2.to_i32()
+}
+
+/// @derived ShooterGame.exe UPrimalItem::BPMatchesItemID
+pub fn UPrimalItem.bp_matches_item_id(this: UPrimalItem, arg0: i32, arg1: i32) -> bool {
+    ((arg0 == this.item_id_item_id1.to_i32()) && (arg1 == this.item_id_item_id2.to_i32()))
+}
+
+/// @derived ShooterGame.exe UPrimalItem::ClearItemIcon
+pub fn UPrimalItem.clear_item_icon(mut this: UPrimalItem) {
+    this.item_icon_material = 0u64
+    this.hud_icon_material = 0u64
+}
+
+/// @derived ShooterGame.exe UPrimalItem::GetAttachedComponentsNum
+pub fn UPrimalItem.get_attached_components_num(this: UPrimalItem, this_item_attachment_infos: TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32) -> i32 {
+    (if (this.item_attachment_infos == 0u64) { (-1i32) } else { this_item_attachment_infos.count })
+}
+
+/// @derived ShooterGame.exe UPrimalItem::GetItemQuantity
+pub fn UPrimalItem.get_item_quantity(this: UPrimalItem) -> i32 {
+    this.item_quantity
+}
+
+/// @derived ShooterGame.exe UPrimalItem::GetWeaponClipAmmo
+pub fn UPrimalItem.get_weapon_clip_ammo(this: UPrimalItem) -> i32 {
+    this.weapon_clip_ammo.to_i32()
+}
+
+/// @derived ShooterGame.exe UPrimalItem::HandleShieldDamageBlocking_Implementation
+pub fn UPrimalItem.handle_shield_damage_blocking_implementation(this: UPrimalItem, arg0: u64, arg1: f32, arg2: FDamageEvent, arg3: u64, arg4: u64) -> f32 {
+    (if (this.shield_damage_to_durability_ratio <= 0.0f32) { 0.0f32 } else { arg1 })
+}
+
+/// @derived ShooterGame.exe UPrimalItem::OverrideCrouchingSound_Implementation
+pub fn UPrimalItem.override_crouching_sound_implementation(this: UPrimalItem, arg0: u64, arg1: bool, arg2: i32) -> u64 {
+    arg0
+}
+
+/// @derived ShooterGame.exe UPrimalItem::SetEngramBlueprint
+pub fn UPrimalItem.set_engram_blueprint(mut this: UPrimalItem) {
+    this.b_allow_equpping_item = false
+    this.b_can_slot = false
+    this.b_is_blueprint = true
+    this.b_is_engram = true
+    this.b_allow_removal_from_inventory = false
+    this.b_hide_from_remote_inventory_display = true
+}
+
+/// @derived ShooterGame.exe UPrimalLocalProfile::GetMapMarkers
+pub fn UPrimalLocalProfile.get_map_markers(this: UPrimalLocalProfile) -> u64 {
+    ark_place(1, 104)
+}
+
+/// @derived ShooterGame.exe UVictoryCore::BPFLerpFast
+pub fn UVictoryCore.bpf_lerp_fast(arg0: f32, arg1: f32, arg2: f32) -> f32 {
+    (((1.0f32 - arg2) * arg0) + (arg2 * arg1))
+}

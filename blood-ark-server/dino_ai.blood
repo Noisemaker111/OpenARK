@@ -63,25 +63,15 @@ pub struct DinoAi {
     pub wild_range_mult: f32
     pub wild_above: f32
     pub wild_below: f32
-    /// `NetworkAndStasisRangeMultiplier`: 0 or 1 shows it in the whole view box, less only that share of its half size.
-    pub net_range: f32
-    /// Radius of its `StasisComponent`, the sphere the view box has to touch.
-    pub stasis_radius: f32
+    /// Who is told of it and from how far, and the sphere the view box has to touch.
+    pub told: ToldRules
     /// `bPreventStasis`: awake wherever it is, as bosses are.
     pub never_sleeps: bool
     /// `NetUpdateFrequency` and `ReplicationIntervalMultiplier`: how often clients hear of it.
     pub net_updates: f32
     pub word_spacing: f32
-    /// `bUseNetworkSpatialization`: false (e.g. Titanosaur) uses `NetCullDistanceSquared` instead of the view box.
-    pub spatialized: bool
-    /// Cooked `NetCullDistanceSquared` used when `spatialized` is false.
-    pub net_cull_sq: f32
     /// `bReplicatePitchWhileSwimming`: replicates pitch in `FRepMovement` while swimming.
     pub replicate_pitch_while_swimming: bool
-    /// `bReplicateVelocityHighQuality`: replicates high-precision linear velocity in `FRepMovement`.
-    pub replicate_velocity_hq: bool
-    /// `bReplicateRotationHighQuality`: replicates 16-bit full rotator in `FRepMovement`.
-    pub replicate_rotation_hq: bool
     /// `bIsBossDino`: arena boss creature (keeps target across the arena).
     pub is_boss: bool
     /// Its damaging cooked attacks, the first `attack_count` of them.
@@ -150,16 +140,11 @@ pub fn DinoAi.unread() -> DinoAi {
         wild_range_mult: 1.0f32,
         wild_above: 2000.0f32,
         wild_below: 1250.0f32,
-        net_range: 0.0f32,
-        stasis_radius: 0.0f32,
+        told: ToldRules { like: .Pawn, sphere: 0.0f32 },
         never_sleeps: false,
         net_updates: 7.0f32,
         word_spacing: 1.0f32,
-        spatialized: true,
-        net_cull_sq: NET_CULL_DIST_SQ,
         replicate_pitch_while_swimming: false,
-        replicate_velocity_hq: false,
-        replicate_rotation_hq: false,
         is_boss: false,
         attacks: [AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none(), AttackSpec.none()],
         attack_count: 0u8,
@@ -359,17 +344,12 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         fear: read_fear(controller),
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
         walk_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxWalkSpeed") ?? 0.0f32,
-        stasis_radius: cooked_stasis_radius(roots, dino, chain_f32(body, "OverrideStasisComponentRadius", 0i32, 0.0f32)),
+        told: read_told_rules(roots, dino),
         never_sleeps: read_cooked_class_bool(roots, dino.clone(), "bPreventStasis") ?? false,
         // @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter NetUpdateFrequency 7, AActor::AActor ReplicationIntervalMultiplier 1
         net_updates: chain_f32(body, "NetUpdateFrequency", 0i32, 7.0f32),
         word_spacing: chain_f32(body, "ReplicationIntervalMultiplier", 0i32, 1.0f32),
-        net_range: chain_f32(body, "NetworkAndStasisRangeMultiplier", 0i32, 0.0f32),
-        spatialized: read_cooked_class_bool(roots, dino.clone(), "bUseNetworkSpatialization") ?? true,
-        net_cull_sq: chain_f32(body, "NetCullDistanceSquared", 0i32, NET_CULL_DIST_SQ),
         replicate_pitch_while_swimming: read_cooked_class_bool(roots, dino.clone(), "bReplicatePitchWhileSwimming") ?? false,
-        replicate_velocity_hq: read_cooked_class_bool(roots, dino.clone(), "bReplicateVelocityHighQuality") ?? false,
-        replicate_rotation_hq: read_cooked_class_bool(roots, dino.clone(), "bReplicateRotationHighQuality") ?? false,
         is_boss: read_cooked_class_bool(roots, dino.clone(), "bIsBossDino") ?? false,
         speeds: CreatureSpeeds.of(look, movement),
         stays_here: chain_mark(body, "bPreventUploading", false),

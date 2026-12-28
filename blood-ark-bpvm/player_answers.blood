@@ -17,14 +17,14 @@ fn has_player_answer(lower: str) -> bool {
 }
 
 /// A field somebody gave this very object, not what its class starts with.
-priv fn ArkNativeHost.own(host: ArkNativeHost, id: ObjectId, prop: str) -> Option<Value> {
+fn ArkNativeHost.own(host: ArkNativeHost, id: ObjectId, prop: str) -> Option<Value> {
     let o = host.memory.objects.lookup(id.id) ?? return .None
     for i in 0..o.properties.len() { if eq_ignore_ascii_case(o.properties[i].name, prop) { return .Some(o.properties[i].val.clone()) } }
     .None
 }
 
 /// One of the twelve scores in a list, one for each kind. ARK looks at no length: past its end lies the list that follows in the component.
-priv fn ArkNativeHost.own_row(host: ArkNativeHost, id: ObjectId, prop: str, next: str, at: i32) -> Option<Value> {
+fn ArkNativeHost.own_row(host: ArkNativeHost, id: ObjectId, prop: str, next: str, at: i32) -> Option<Value> {
     if at < 0i32 { return .None }
     let (list, i) = if at < 12i32 { (prop.clone(), at.to_u64()) } else { (next.clone(), (at - 12i32).to_u64()) }
     let .Some(.Array(rows)) = host.own(id, list) else { return .None }
@@ -32,7 +32,7 @@ priv fn ArkNativeHost.own_row(host: ArkNativeHost, id: ObjectId, prop: str, next
 }
 
 /// Puts one of a list of a fixed length, and says whether the object has it.
-priv fn ArkNativeHost.put_row(mut host: ArkNativeHost, id: ObjectId, prop: str, at: i32, move value: Value) -> bool {
+fn ArkNativeHost.put_row(mut host: ArkNativeHost, id: ObjectId, prop: str, at: i32, move value: Value) -> bool {
     let .Some(.Array(rows)) = host.own(id, prop) else { return false }
     if at < 0i32 || at.to_u64() >= rows.len() { return false }
     rows[at.to_u64()] = move value
@@ -50,7 +50,7 @@ priv fn as_int(v: Value) -> Value {
 }
 
 /// The class a value names, bare or as `TSubclassOf` holds it, or "" for none.
-priv fn named_class(v: Value) -> str {
+fn named_class(v: Value) -> str {
     let inner = v.get_struct_field("Class")
     let name = class_arg_name(if inner is .None { v.clone() } else { inner })
     if eq_ignore_ascii_case(name, "None") { "" } else { name }

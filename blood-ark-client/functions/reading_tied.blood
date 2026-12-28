@@ -22,6 +22,11 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = FConfigCacheIni.are_file_operations_disabled(this)
             f.give(if given { "T" } else { "F" })
         }
+        "FOutputDevice::VerbosityToString" => {
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FOutputDevice.verbosity_to_string(arg0)
+            f.give(f.heard.thing(given))
+        }
         "FProjectManager::IsRestartRequired" => {
             let this = FProjectManager { b_restart_required: f.bool(["this.bRestartRequired"]) }
             let given = FProjectManager.is_restart_required(this)

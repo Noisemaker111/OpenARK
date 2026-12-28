@@ -51,8 +51,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "getoverlappingactors" | "getscaledcapsulehalfheight" | "getscaledcapsuleradius"
         | "setsphereradius" | "setattenuationradius"
         | "setcollisionprofilename" | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
-        | "getnumsplinepoints" | "getsplinelength" | "getworldlocationatdistancealongspline"
-        | "getworldlocationatsplinepoint" | "k2_attachto" | "attachtocomponent"
+        | "k2_attachto" | "attachtocomponent"
         | "detachfromparent" | "getattachparent" | "getchildrencomponents"
         | "k2_destroycomponent" | "isactive" | "setactive" | "activate" | "deactivate"
         | "setvisibility" | "sethiddeningame" | "isvisible" | "setcollisionenabled"
@@ -313,6 +312,9 @@ pub fn call_actor_thunk(
         }
         "getowner" => {
             let owner: Option<ObjectId> = match target { .Some(id) => host.get_owner(id), .None => .None }
+            // A part's owner is the actor it is on, however deep it hangs.
+            // @derived ShooterGameServer.pdb UActorComponent::GetOwner
+            while owner is .Some(o) && host.is_a(o, "ActorComponent") { owner = host.get_owner(o) }
             .Some(.Object(owner))
         }
         "setowner" => {
@@ -515,11 +517,6 @@ pub fn call_actor_thunk(
         }
         "getscaledcapsulehalfheight" => .Some(.Float(88.0f32))
         "getscaledcapsuleradius" => .Some(.Float(42.0f32))
-        "getnumsplinepoints" => .Some(.Int(0i32))
-        "getsplinelength" => .Some(.Float(0.0f32))
-        "getworldlocationatsplinepoint" | "getworldlocationatdistancealongspline" => {
-            .Some(.Vector(match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }))
-        }
         "casttoplayercontroller" => {
             let ok: Option<ObjectId> = match target {
                 .Some(id) => if host.is_a(id, "PlayerController") { .Some(id) } else { .None }

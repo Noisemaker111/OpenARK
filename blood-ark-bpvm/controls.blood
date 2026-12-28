@@ -1,0 +1,136 @@
+/// The buttons of who steers a body, pressed by its player or by a script that steers it: firing, jumping, walking on.
+/// A script presses them on the server too (whoever a brain slug sits on, a mount that runs by itself).
+namespace blood_ark_bpvm
+
+/// Whether who steers it may do anything with it now.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsInputAllowed (0x004dd310) AShooterPlayerController, IsGameInputAllowed
+fn ArkNativeHost.input_allowed(mut host: ArkNativeHost, who: ObjectId) -> bool {
+    let steers = host.held(who, "Controller").as_object()
+    if steers is .Some(c) { if host.is_a(c, "ShooterPlayerController") { return host.keys_count(c) } }
+    host.keys_count(who)
+}
+
+/// A creature's attack `asked` by who steers it: its class may take it over or choose another, the second is a charge for one
+/// that can, and anything else is asked of the server as its rider's game asks.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::OnControllerInitiatedAttack (0x006386d0) bPreventInstigatorAttack, bUseBPAdjustAttackIndex, bCanCharge, Encumbered, SetAttackTargetTime, EndAttackTargetTime, RidingAttackExtraVelocity
+/// @runs APrimalDinoCharacter::BPHandleControllerInitiatedAttack APrimalDinoCharacter::BPAdjustAttackIndex
+fn ArkNativeHost.controls_attack(mut host: ArkNativeHost, who: ObjectId, asked: i32) {
+    if host.held_flag(who, "bHasRider") && host.any_buff_has(who, "bPreventInstigatorAttack") { return }
+    if (host.raise(who, "BPHandleControllerInitiatedAttack", [.Int(asked)]) ?? .Bool(false)).as_bool() { return }
+    let which = asked
+    if host.raise_if(who, "bUseBPAdjustAttackIndex", "BPAdjustAttackIndex", [.Int(asked)]) is .Some(v) { which = v.as_i32() }
+    if which == 1i32 && host.held_flag(who, "bCanCharge") {
+        let charges = host.held_flag(who, "bIsCharging")
+        let state = host.object_prop(who, "MyCharacterStatusComponent")
+        let burdened = match state { .Some(s) => (host.try_native(s, "IsInStatusState", [.Byte(ENCUMBERED)]) ?? .Bool(false)).as_bool(), .None => true }
+        if charges || (!burdened && host.way_of_moving(who) != MOVE_FALLING) { host.toggle_charge(who); return }
+    }
+    let .Some(how) = host.attack_of(who, which) else { return }
+    let aims = how.get_struct_field("SetAttackTargetTime").as_f32()
+    if aims > 0.0f32 { host.keep(who, "EndAttackTargetTime", .Double(host.world_time_seconds() + aims.to_f64())) }
+    // One that is really ridden attacks in the world; its class is asked there whether its rider may.
+    if !host.lists_nobody && host.held_flag(who, "bHasRider") { host.asked.push(AskedOfServer { what: "Attack", who, amount: which }) }
+    else { let _ = host.try_native(who, "ServerRequestAttack", [.Int(which)]) }
+    let leaps = host.held(who, "RidingAttackExtraVelocity").as_vector()
+    if host.held_flag(who, "bHasRider") && leaps.len() > 0.0f32 { let _ = host.set_named_timer(who, RIDING_LEAP, host.held_num(who, "RidingAttackExtraVelocityDelay"), false) }
+}
+
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusState::Encumbered, as OnControllerInitiatedAttack asks for it (0x0063886d)
+priv const ENCUMBERED: u8 = 5u8
+pub const RIDING_LEAP: str = "ApplyRidingAttackExtraVelocity"
+
+/// The leap forward a ridden attack gives, along where the body faces.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ApplyRidingAttackExtraVelocity UCharacterMovementComponent::AddImpulse bVelocityChange
+pub fn ArkNativeHost.riding_leap(mut host: ArkNativeHost, who: ObjectId) {
+    host.shove(who, rotate_vector_by_rotator(host.held(who, "RidingAttackExtraVelocity").as_vector(), host.get_actor_rotation(who)))
+}
+
+priv fn ArkNativeHost.shove(mut host: ArkNativeHost, who: ObjectId, by: Vec3) {
+    let mv = host.take_or_init_movement(who)
+    mv.velocity = Vec3.new(mv.velocity.x + by.x, mv.velocity.y + by.y, mv.velocity.z + by.z)
+    host.movement.insert(who.id, mv)
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerToggleCharging_Implementation bCanCharge, IsCurrentlyPlayingAttackAnimation, APrimalDinoCharacter::StartCharging MinChargeInterval, LastChargeEndTime, ChargingActivationRequiresStamina
+priv fn ArkNativeHost.toggle_charge(mut host: ArkNativeHost, who: ObjectId) {
+    if !host.lists_nobody { host.asked.push(AskedOfServer { what: "ToggleCharge", who }); return }
+    if (host.try_native(who, "IsCurrentlyPlayingAttackAnimation", []) ?? .Bool(false)).as_bool() { return }
+    if host.held_flag(who, "bIsCharging") { let _ = host.try_native(who, "EndCharging", [.Bool(false)]); return }
+    let _ = host.try_native(who, "StartCharging", [.Bool(false)])
+}
+
+/// The jump of a body that was told to: up at the speed its movement part gives, when it may.
+/// @derived ShooterGameServer.pdb ACharacter::CheckJumpInput bPressedJump, CanJumpInternal, UCharacterMovementComponent::DoJump JumpZVelocity, ENGINE_OnJumped
+/// @runs ACharacter::OnJumped
+fn ArkNativeHost.leap(mut host: ArkNativeHost, who: ObjectId) {
+    if host.lists_nobody || !host.held_flag(who, "bPressedJump") { return }
+    host.keep(who, "bPressedJump", .Bool(false))
+    if !(host.try_native(who, "CanJumpInternal", []) ?? .Bool(false)).as_bool() { return }
+    let .Some(part) = host.mover_of(who) else { return }
+    let mv = host.take_or_init_movement(who)
+    mv.velocity = Vec3.new(mv.velocity.x, mv.velocity.y, host.held_num(part, "JumpZVelocity"))
+    mv.movement_mode = MOVE_FALLING
+    host.movement.insert(who.id, mv)
+    let _ = host.raise(who, "OnJumped", [])
+}
+
+/// The jump button goes down.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::OnStartJump (0x0065d3c0) bRiderJumpTogglesFlight, bIsLatched, bIsLatching; APrimalCharacter::OnStartJump (0x004dde40) bJumpOnRelease, bUseBlueprintJumpInputEvents, bWantsToCrouch, bUseBPPreventOnStartJump
+/// @runs APrimalDinoCharacter::BPOnStartJump APrimalCharacter::BP_OnJumpPressed APrimalBuff::BPPreventOnStartJump
+fn ArkNativeHost.jump_pressed(mut host: ArkNativeHost, who: ObjectId) {
+    if host.is_a(who, "PrimalDinoCharacter") {
+        if (host.raise(who, "BPOnStartJump", []) ?? .Bool(false)).as_bool() { return }
+        if host.held_flag(who, "bRiderJumpTogglesFlight") {
+            if host.input_allowed(who) && !host.held_flag(who, "bIsLatched") && !host.held_flag(who, "bIsLatching") { let _ = host.try_native(who, "ServerRequestToggleFlight", []) }
+            return
+        }
+    }
+    host.hear_button(who, "JumpPressed")
+    if !host.input_allowed(who) { return }
+    if !host.held_flag(who, "bJumpOnRelease") { host.keep(who, "bPressedJump", .Bool(true)) }
+    let _ = host.raise_if(who, "bUseBlueprintJumpInputEvents", "BP_OnJumpPressed", [])
+    if host.held_flag(who, "bIsCrouched") || host.held_flag(who, "bIsProne") {
+        host.keep(who, "bIsCrouched", .Bool(false))
+        host.keep(who, "bIsProne", .Bool(false))
+        host.keep(who, "bPressedJump", .Bool(false))
+    }
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        let .Some(no) = host.raise_if(on[i], "bUseBPPreventOnStartJump", "BPPreventOnStartJump", []) else { continue }
+        if no.as_bool() { host.keep(who, "bPressedJump", .Bool(false)); return }
+    }
+    host.leap(who)
+}
+
+/// The jump button comes up.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::OnStopJump (0x0065d640), APrimalCharacter::OnStopJump (0x004de420) bJumpOnRelease
+/// @runs APrimalDinoCharacter::BPOnStopJump APrimalCharacter::BP_OnJumpReleased
+fn ArkNativeHost.jump_released(mut host: ArkNativeHost, who: ObjectId) {
+    if host.is_a(who, "PrimalDinoCharacter") { if (host.raise(who, "BPOnStopJump", []) ?? .Bool(false)).as_bool() { return } }
+    host.hear_button(who, "JumpReleased")
+    host.keep(who, "bPressedJump", .Bool(false))
+    let _ = host.raise_if(who, "bUseBlueprintJumpInputEvents", "BP_OnJumpReleased", [])
+    if host.held_flag(who, "bJumpOnRelease") { host.keep(who, "bPressedJump", .Bool(true)); host.leap(who) }
+}
+
+/// The fire button: a creature attacks with it, and only its own class hears it come up.
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnStartFire (0x004dd390), OnStopFire (0x004dd570), APrimalDinoCharacter::OnStartFire bRepeatPrimaryAttack, bLocalPrimaryAttackPressed, RepeatPrimaryAttackLastSendTime, APrimalDinoCharacter::OnStopFire (0x00638500)
+/// @runs APrimalBuff::BPHandleOnStartFire APrimalBuff::BPHandleOnStopFire APrimalDinoCharacter::BPHandleOnStopFire
+fn ArkNativeHost.fire_button(mut host: ArkNativeHost, who: ObjectId, down: bool, move gamepad: Value) {
+    let creature = host.is_a(who, "PrimalDinoCharacter")
+    host.hear_button(who, if down { "FirePressed" } else { "FireReleased" })
+    if down {
+        host.tell_buffs(who, "bUseBPHandleOnStartFire", "BPHandleOnStartFire", [gamepad])
+        if !creature { return }
+        host.controls_attack(who, 0i32)
+        if host.held_flag(who, "bRepeatPrimaryAttack") {
+            host.keep(who, "bLocalPrimaryAttackPressed", .Bool(true))
+            host.keep(who, "RepeatPrimaryAttackLastSendTime", .Double(-1000.0))
+        }
+        return
+    }
+    if creature {
+        host.keep(who, "bLocalPrimaryAttackPressed", .Bool(false))
+        let _ = host.raise(who, "BPHandleOnStopFire", [])
+    } else { host.tell_buffs(who, "bUseBPHandleOnStopFire", "BPHandleOnStopFire", [gamepad]) }
+}

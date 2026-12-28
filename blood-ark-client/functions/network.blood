@@ -1,0 +1,41 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: the functions of the part "network".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe FDinoSetup::NetSerialize
+pub fn FDinoSetup.net_serialize(mut this: FDinoSetup, arg0: FArchive, arg1: u64, mut arg2: bool) -> bool {
+    let was_b_net_info_from_client = this.b_net_info_from_client
+    arg2 = true
+    this.b_net_info_from_client = (arg0.ar_is_loading || was_b_net_info_from_client)
+    true
+}
+
+/// @derived ShooterGame.exe UChannel::SetClosingFlag
+pub fn UChannel.set_closing_flag(mut this: UChannel) {
+    this.closing = true
+}
+
+/// @derived ShooterGame.exe UIpNetDriver::IsNetResourceValid
+pub fn UIpNetDriver.is_net_resource_valid(this: UIpNetDriver) -> bool {
+    (this.socket != 0u64)
+}
+
+/// @derived ShooterGame.exe UNetConnection::GetDriver
+pub fn UNetConnection.get_driver(this: UNetConnection) -> u64 {
+    this.driver
+}
+
+/// @derived ShooterGame.exe UNetConnection::IsNetReady
+pub fn UNetConnection.is_net_ready(mut this: UNetConnection, arg0: bool) -> i32 {
+    let was_queued_bytes = this.queued_bytes
+    let v1 = (((this.send_buffer_num.to_u64().wrapping_add(7u64) >> 3u64) << 3u64).to_i64() >> 3i64)
+    if arg0 {
+        this.queued_bytes = 0i32.wrapping_sub((this.send_buffer_num.to_u64().wrapping_add(7u64) >> 3u64).to_u32().to_i32())
+    }
+    (if (if arg0 { (((v1.to_u64().wrapping_add(0i32.wrapping_sub((this.send_buffer_num.to_u64().wrapping_add(7u64) >> 3u64).to_u32().to_i32()).to_i64().to_u64()) & 0x8000000000000000u64) != 0u64) || (v1.to_u64().wrapping_add(0i32.wrapping_sub((this.send_buffer_num.to_u64().wrapping_add(7u64) >> 3u64).to_u32().to_i32()).to_i64().to_u64()) == 0u64)) } else { (((v1.to_u64().wrapping_add(was_queued_bytes.to_i64().to_u64()) & 0x8000000000000000u64) != 0u64) || (v1.to_u64().wrapping_add(was_queued_bytes.to_i64().to_u64()) == 0u64)) }) { 1u8 } else { 0u8 }).to_u32().to_i32()
+}
+
+/// @derived ShooterGame.exe UNetDriver::IsServer
+pub fn UNetDriver.is_server(this: UNetDriver) -> bool {
+    (this.server_connection == 0u64)
+}

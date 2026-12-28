@@ -9,7 +9,8 @@ fn has_world_answer(lower: str) -> bool {
         | "raceplayerdata_initialize" | "raceplayerdata_numcheckpoints" | "raceplayerdata_setcheckpointdata" | "raceplayerdata_getplayerranking" | "raceplayerdata_getallplayerrankings"
         | "getlaunchvelocityandgravity" | "ispointincone" | "multiplybypi" | "findactoraistate" | "getcontrollermovementinputs" | "getcolorcodedstencil"
         | "sethudelementvisibility" | "sethudelementlabel" | "ecc_to_bitfield_bp" | "randomfloatfromstream" | "randomfloatinrangefromstream" | "makerotfromxz" | "getstreaminglevel" | "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule"
-        | "drawdebuglinetracehitresult" | "deactivatemissionforplayercharacter" | "movecomponentto" => true
+        | "drawdebuglinetracehitresult" | "deactivatemissionforplayercharacter" | "movecomponentto" | "actorhaslineofsight" | "getrandomreachablepointinminmaxradius"
+        | "startcompanioneventforplayer" | "stopcompanioneventforplayer" | "getitemcoloridfromdyeitemid" | "staticgetdinocolorsetindexforitemcolorid" => true
         _ => false
     }
 }
@@ -49,6 +50,31 @@ priv fn ArkNativeHost.race_order(host: ArkNativeHost, rows: Vec<Value>, start: V
 fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
     let answer: Option<Value> = match lower {
+        // Nothing stands between two in a world without anything in it.
+        // @derived ShooterGameServer.pdb UVictoryCore::ActorHasLineOfSight, ActorHasLineOfSightGeneric
+        "actorhaslineofsight" => {
+            if !host.lists_nobody { return .None }
+            let to = arg_at(args, 3).as_vector()
+            if first.as_object().is_none() { .Some(.Bool(false)) } else if arg_at(args, 1).as_object().is_some() { .Some(.Bool(true)) } else if to.x == 0.0f32 && to.y == 0.0f32 && to.z == 0.0f32 { .Some(.Bool(false)) } else { return .None }
+        }
+        // @derived ShooterGameServer.pdb UNavigationSystem::GetRandomReachablePointInMinMaxRadius: no ways are laid out
+        "getrandomreachablepointinminmaxradius" => if host.lists_nobody { .Some(.Vector(Vec3.zero())) } else { return .None }
+        // Only whoever has a companion hears from it.
+        // @derived ShooterGameServer.pdb UVictoryCore::StartCompanionEventForPlayer, StopCompanionEventForPlayer
+        "startcompanioneventforplayer" | "stopcompanioneventforplayer" => {
+            if first.as_object() is .Some(p) {
+                if host.held(p, "Buffs") is .Array(l) { for i in 0..l.len() { if l[i].as_object() is .Some(b) { if host.is_a(b, "PrimalBuff_Companion") { return .None } } } }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::GetItemColorIDFromDyeItemID MasterItemList
+        "getitemcoloridfromdyeitemid" => {
+            let at = first.as_i32()
+            let .Array(all) = host.held(host.singleton_game_data, "MasterItemList") else { return .None }
+            .Some(.Int(if at < 0i32 || at.to_u64() >= all.len() || no_class(all[at.to_u64()]) { 0i32 } else { at + 1i32 }))
+        }
+        // @derived ShooterGameServer.pdb UPrimalItem::StaticGetDinoColorSetIndexForItemColorID
+        "staticgetdinocolorsetindexforitemcolorid" => if first.as_i32() < 1i32 { .Some(.Int(-1i32)) } else { return .None }
         // One of the lists the world keeps of what stands in it.
         // @derived ShooterGameServer.pdb UVictoryCore::RemoveFromActorList AWorldSettings ActorLists
         "removefromactorlist" => {

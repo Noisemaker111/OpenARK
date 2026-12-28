@@ -71,6 +71,10 @@ What a creature is by its class (family `creature_is`) is asked of every one: it
 gets, what killing it is worth, its drag weight, how far away it is still sent, its capsule, whether it may be tamed asleep and
 awake, and whether torpor touches it. A name its script changes is not asked.
 
+Who is told of an actor, from how far, how its moves are written and what it is looked up by (`AActor::IsNetRelevantFor` and its
+start, family `told`) is asked for every actor class, the way each class really asks it: a pawn and a structure have rules of their
+own. On our side `ToldRules` (`blood-ark-server/who_is_told.blood`) is the one reader: what sends an actor to players asks it.
+
 Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of
 every actor class of the list say something of: the actor is put somewhere and turned every way, and each part hangs on what C++
 or its Blueprint hangs it on. `Cooked.parts` is the one reader of a class's parts, and on our side `ClassParts`; ask what else a
@@ -93,6 +97,11 @@ Who may open one or wake in one is given to both sides, and what its own scripts
 Every item is let go of (family `item_dropped`): whether it lands or is gone, as which actor, what everyone is told it looks like, which
 mesh it falls with at what size, and how long it lies, with the owner's setting at one and at two. Not asked: how it tumbles, a map that
 gives an item another actor, and what a death or a broken container drops.
+
+Every item is used on what its class names and on a stone (family `item_used_onto`): whether one is spent, whose colours
+show, whether the weapon's rounds come out, what it is loaded with from then on, and whether the old attachment comes back.
+And every item is loaded out of a save (family `item_kept`), old, new, a blueprint, on the hotbar and worn, to see which ones
+ARK throws away. Not asked: official servers, an event that brings items back, and custom recipes.
 
 Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
 much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a
@@ -122,6 +131,10 @@ files it needs goes in a `files/*.txt` of its own), run
 engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
 with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files
 the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Those files never go in git.
+
+When an object needs its primary virtual table, the emulator looks for a table named for a base class at
+offset zero in the PDB. A class can also have an unnamed table for an interface at a later offset.
+Constructed objects use the table their constructor actually installed.
 
 When a missing global or class default makes the emulator retry a call, the writes it undoes include initialized
 globals in the server image. Without that, one Join could advance the player number once per retry.
