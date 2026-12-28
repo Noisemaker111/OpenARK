@@ -14,6 +14,9 @@ priv struct IslandClient {
     priv body: Vec<RepPropValue>
     priv parts: Vec<SubobjectDecodeTarget>
     priv creation: bool
+    priv position: Vec3
+    priv velocity: Vec3
+    priv moves: u32
     priv initial_weapon: str
     priv held: NetworkGuid
     priv weapon: Vec<RepPropValue>
@@ -38,6 +41,7 @@ priv fn IslandClient.new(zone: i32) -> IslandClient {
         pc: NetworkGuid.invalid(), ps: NetworkGuid.invalid(), pawn: NetworkGuid.invalid(),
         controller: build_player_controller_layout().client_values(), state: build_player_state_layout().client_values(),
         body: build_shooter_character_layout().client_values(), parts: move parts,
+        position: Vec3.zero(), velocity: Vec3.zero(), moves: 0u32,
         initial_weapon: "", held: NetworkGuid.invalid(), weapon: build_shooter_weapon_layout().client_values(), got_items: false,
         creation: false, possessed: false, zone, events: Vec.new<str>(),
     }
@@ -144,12 +148,30 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
                 look.push("${v.to_bits()}")
             }
             c.events.push("look\t${std.text.join(look, ",")}")
+            c.position = at
             c.events.push("pawn\t$class\t${at.x.to_bits()}\t${at.y.to_bits()}\t${at.z.to_bits()}\t${yaw.to_bits()}")
         }
     }
     for i in 0..dec.blocks.len() {
-        let .Rpc { rpc, .. } = dec.blocks[i] else { continue }
-        if rpc.function_name == "ClientShowCharacterCreationUI" {
+        let .Rpc { rpc, target_guid } = dec.blocks[i] else { continue }
+        if rpc.function_name == "ClientAckGoodMove" || rpc.function_name == "ClientAdjustPosition" {
+            if ch != CH_IDX_SHOOTER_CHARACTER { fail nerr("movement reply outside the pawn channel") }
+            let .Some(part) = c.cache.get_cloned(target_guid) else { fail nerr("missing movement component") }
+            if part.outer != c.pawn || part.path_name != c.parts[2].name_hint { fail nerr("wrong movement component") }
+            c.parts[2].guid = target_guid
+            if rpc.function_name == "ClientAckGoodMove" {
+                let .Float { v: stamp } = rpc.args[0] else { fail nerr("missing move stamp") }
+                c.events.push("ack\t${stamp.to_bits()}")
+            } else {
+                let .Some(adj) = parse_client_adjust_position_args(rpc.args) else { fail nerr("invalid adjustment") }
+                c.position = adj.new_loc
+                c.velocity = adj.new_vel
+                c.events.push("adjust\t${adj.timestamp.to_bits()}\t${adj.server_movement_mode}\t${adj.new_base.is_valid()}\t${adj.has_base}\t${adj.base_relative}")
+            }
+            let at = c.position
+            let v = c.velocity
+            c.events.push("walk\t${at.x.to_bits()}\t${at.y.to_bits()}\t${at.z.to_bits()}\t${v.x.to_bits()}\t${v.y.to_bits()}\t${v.z.to_bits()}")
+        } else if rpc.function_name == "ClientShowCharacterCreationUI" {
             let .Bool { v } = rpc.args[0] else { fail nerr("missing creation option") }
             c.events.push("creation\t$v")
             c.creation = true
@@ -356,6 +378,45 @@ priv fn IslandClient.default_weapon(mut c: IslandClient) fails { NetError } {
     c.stage = 5u8
 }
 
+/// Walk forward, release the key and apply each reply before making the next prediction.
+priv fn IslandClient.walk(mut c: IslandClient) fails { NetError } {
+    let frame = c.moves + 1u32
+    let stamp = frame.to_f32() / 30.0f32
+    let dt = stamp - c.moves.to_f32() / 30.0f32
+    let accel = if frame <= 4u32 { Vec3.new(MAX_ACCELERATION, 0.0f32, 0.0f32) } else { Vec3.zero() }
+    if frame <= 4u32 {
+        c.velocity = c.velocity.add(accel.scale(dt))
+    } else {
+        let (vx, vy, vz) = apply_braking_3d(c.velocity.x, c.velocity.y, c.velocity.z, dt, GROUND_FRICTION, BRAKING_DECEL_WALKING)
+        c.velocity = Vec3.new(vx, vy, vz)
+    }
+    c.position = c.position.add(c.velocity.scale(dt))
+    let args = ServerMoveArgs {
+        timestamp: stamp, in_accel: accel, client_loc: c.position, compressed_move_flags: 0u8, client_roll: 0u8,
+        view: 0u32, client_movement_base: NetworkGuid.invalid(), client_movement_mode: MODE_WALKING,
+    }
+    let calls = build_character_movement_net_cache()
+    let (reliable, rpc) = calls.encode_rpc("ServerMove", args.to_rpc_args(), mut c.pm, c.cache)?
+    let body = BitWriter.new()
+    let movement = c.parts[2].guid
+    if movement.is_valid() {
+        ContentBlockHeader.stable_subobject(false, movement, false).write_to_server(mut body, mut c.pm, c.cache)
+    } else {
+        // A stock client knows the default component by name before the first server export.
+        body.write_bit(false)
+        body.write_bit(false)
+        body.write_u32(1u32)
+        body.write_u32(c.pawn.val)
+        body.write_fstring(c.parts[2].name_hint)
+    }
+    body.write_int_packed(rpc.num_bits.to_u32())
+    body.write_bitwriter(rpc)
+    let (move_call, _) = finalize_actor_bunch(CH_IDX_SHOOTER_CHARACTER, reliable, false, Vec.new<NetworkGuid>(), move body, mut c.pm, c.cache)
+    c.payload("move", move_call)
+    c.conn.send_bunch(move move_call)?
+    c.moves = frame
+}
+
 priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.tasks.Tasks, blood_ark_bpvm.BpAotBridge } fails { std.sys.IoError, NetError, UmapError } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7f000001u32)
     let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
@@ -430,6 +491,12 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
             let packet = c.conn.received_packet(rx.view_of())?
             for i in 0..packet.delivered_bunches.len() { c.receive(packet.delivered_bunches[i])? }
         }
+        if c.stage == 6u8 {
+            let .Some(.Float { v: stamina }) = c.parts[0].layout.get_by_name(c.parts[0].props, "ReplicatedCurrentStatusValues[1]") else { fail nerr("missing stamina") }
+            c.events.push("stamina\t${stamina.to_bits()}")
+            if c.moves == 8u32 { return }
+            c.walk()?
+        }
         if c.stage == 5u8 && c.held.is_valid() && elapsed >= 18u64 {
             let .Some(.Object { v }) = build_shooter_character_layout().get_by_name(c.body, "CurrentWeapon") else { fail nerr("missing current weapon") }
             c.events.push("weapon\t${c.initial_weapon}")
@@ -438,7 +505,8 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
             let .Some(.Bool { v: dead }) = pawn.get_by_name(c.body, "bIsDead") else { fail nerr("missing life flag") }
             let .Some(.Object { v: owner }) = pawn.get_by_name(c.body, "Controller") else { fail nerr("missing controller") }
             c.events.push("ready\t$elapsed\t${v == c.held}\t${owner == c.pc}\t$sleeping\t$dead")
-            return
+            c.stage = 6u8
+            c.walk()?
         }
         if c.stage == 4u8 && c.got_items { c.default_weapon()? }
         if c.pawn.is_valid() && c.possessed && c.stage == 3u8 {

@@ -54,28 +54,47 @@ priv fn ArkServer.bag_place(srv: ArkServer, at: InventoryRef) -> (Vec3, f32) {
 fn ArkServer.may_look_into(mut srv: ArkServer, ai: u64, at: InventoryRef) -> bool needs { std.sys.Fs } {
     if at == own_bag(ai) { return true }
     let s = srv.bag_settings(at)
-    if !s.on("bAllowRemoteInventory") || !(s.on("bCanInventoryItems") || s.on("bCanEquipItems")) { return false }
     if srv.inventory_access(ai, srv.inventory_guid(at)) != .Some(true) { return false }
     if ai >= srv.actors.len() || ai >= srv.inventories.len() { return false }
-    let near = s.number("MaxInventoryAccessDistance")
+    let farther = 0.0f32
     if at is .Actor { i } && srv.actors.kind[i] != KIND_PLAYER {
         let creature = srv.settings_of(srv.character_package(i))
         if creature.on("bPreventInventoryAccess") || creature.on("bForcePreventInventoryAccess") { return false }
-        if srv.gameplay.targeting_team[i] == srv.gameplay.targeting_team[ai] { near += srv.settings_of(SURVIVOR_PACKAGE).number("ControlledInventoryAccessDistanceOffset") }
+        if srv.gameplay.targeting_team[i] == srv.gameplay.targeting_team[ai] { farther = srv.settings_of(SURVIVOR_PACKAGE).number("ControlledInventoryAccessDistanceOffset") }
     }
     let weapon = srv.held_package(ai)
     if !weapon.is_empty() && srv.settings_of(weapon).on("bPreventOpeningInventory") { return false }
     let (place, body) = srv.bag_place(at)
     let (me, _) = srv.body_of(ai)
-    place.sub(me).len_sq() <= (near + body) * (near + body)
+    // Whether another tribe's opens at all was asked above.
+    opens_to(s, true, std.f32.sqrt(place.sub(me).len_sq()) - body, farther)
+}
+
+/// How far over the middle of what is looked into the look goes.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070) 55
+priv const LOOKED_INTO_OVER: f32 = 55.0f32
+
+/// Whether the ground or a wall of the map stands between survivor `ai` and the inventory at `at` of somebody else.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerRequestItems (0x0075e070), AShooterPlayerController::ServerTransferAllFromRemoteInventory_Implementation (0x00e59000) LineTraceSingle ECC_GameTraceChannel11
+fn ArkServer.hidden_by_the_world(mut srv: ArkServer, ai: u64, at: InventoryRef) -> bool needs { std.sys.Fs } {
+    if at == own_bag(ai) || ai >= srv.gameplay.is_dead.len() { return false }
+    let team = match at {
+        .Actor { i } => if i < srv.gameplay.is_dead.len() { srv.gameplay.targeting_team[i] } else { 0i32 }
+        .Structure { i } => srv.structures.structures[i].owner_tribe_id
+        _ => 0i32
+    }
+    if team == srv.gameplay.targeting_team[ai] { return false }
+    let (place, _) = srv.bag_place(at)
+    let from = srv.eye_of(ai)
+    let wall = srv.collision.raycast(from, Vec3.new(place.x, place.y, place.z + LOOKED_INTO_OVER).sub(from), 1.0f32).is_some()
+    !shows_past(srv.bag_settings(at), wall)
 }
 
 /// Whether an item can leave the inventory it is in.
-/// @derived ShooterGameServer.pdb UPrimalItem::CanDrop (0x0081dd70) bAllowRemovalFromInventory, bHideFromInventoryDisplay, bHideFromRemoteInventoryDisplay
+/// @derived ShooterGameServer.pdb UPrimalItem::CanDrop (0x0081dd70) bAllowRemovalFromInventory
 fn ArkServer.can_leave(mut srv: ArkServer, it: InventoryItem) -> bool needs { std.sys.Fs } {
-    if !it.allow_removal || it.is_engram { return false }
     let c = srv.item_class(it.kind)
-    !srv.class_book.classes[c].on("bHideFromInventoryDisplay") && !srv.class_book.classes[c].on("bHideFromRemoteInventoryDisplay")
+    shows_and_leaves(srv.class_book.classes[c], it.allow_removal && !it.is_engram)
 }
 
 /// What the inventory at `at` holds now, as far as the rules of `s`, its class, ask about item `kind` coming in.
@@ -159,13 +178,14 @@ fn ArkServer.can_make_at(mut srv: ArkServer, at: InventoryRef, kind: u16, repair
 }
 
 /// Whether survivor `ai` may have item `kind` made at `at` now; it also readies the bench.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowCraftingItems (0x00768160) bAllowRemoteCrafting, ServerCraftItem (0x007798e0) bOnlyOneCraftQueueItem
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowCraftingItems (0x00768160) bAllowRemoteCrafting, ServerCraftItem (0x007798e0)
 fn ArkServer.may_make_for(mut srv: ArkServer, ai: u64, at: InventoryRef, kind: u16) -> bool needs { std.sys.Fs } {
     if at != own_bag(ai) {
         if !srv.bag_settings(at).on("bAllowRemoteCrafting") || !srv.may_look_into(ai, at) { return false }
     }
     if !srv.can_make_at(at, kind, false) { return false }
-    if srv.bag_settings(at).on("bOnlyOneCraftQueueItem") && srv.copy_inventory(at) is .Some(inv) && !inv.craft_queue.is_empty() { return false }
+    let waiting = if srv.copy_inventory(at) is .Some(inv) { inv.craft_queue.len() } else { 0u64 }
+    if takes_order(srv.bag_settings(at), waiting) == .Refused { return false }
     srv.set_bench(at)
     true
 }
@@ -205,15 +225,15 @@ fn ArkServer.set_bench(mut srv: ArkServer, at: InventoryRef) needs { std.sys.Fs 
     if known { return }
     let s = srv.bag_settings(at)
     let terms = BenchTerms.of(s)
-    let backs = s.list("ItemCraftingConsumptionReplenishments")
-    for n in 0..backs.len() {
-        let back = srv.load_item_class(after_last_dot(backs[n].field("ToReplaceWithClass").as_text()))
-        if back == ITEM_NONE { continue }
-        let starts = srv.item_settings(back).number("NewItemDurabilityOverride")
-        let of = backs[n].field("ItemResourceClasses").as_list()
-        for k in 0..of.len() {
-            let kind = srv.load_item_class(after_last_dot(of[k].as_text()))
-            if kind != ITEM_NONE { terms.gives.push(GiveBack { kind, back, durability: if starts < 0.0f32 { item_max_durability(back) } else { starts } }) }
+    if !s.list("ItemCraftingConsumptionReplenishments").is_empty() {
+        for kind in 1u16..=MAX_ITEM_KIND + srv.item_guids.loaded.len().to_u32().to_u16() {
+            let c = srv.item_class(kind)
+            let named = gives_back(s, srv.class_book.classes[c])
+            if named.is_empty() { continue }
+            let back = srv.load_item_class(after_last_dot(named))
+            if back == ITEM_NONE { continue }
+            let starts = srv.item_settings(back).number("NewItemDurabilityOverride")
+            terms.gives.push(GiveBack { kind, back, durability: if starts < 0.0f32 { item_max_durability(back) } else { starts } })
         }
     }
     match at {
