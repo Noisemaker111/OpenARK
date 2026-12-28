@@ -49,7 +49,8 @@ fi
 if [ "${1:-}" = ask ]; then
   shift
   venv=$cache/venv
-  [ -x "$venv/bin/python" ] || { python3 -m venv "$venv" && "$venv/bin/pip" install -q unicorn==2.1.4 capstone==5.0.7; }
+  [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+  "$venv/bin/python" -c 'import iced_x86, capstone, unicorn' 2>/dev/null || "$venv/bin/pip" install -q unicorn==2.1.4 capstone==5.0.7 iced-x86==1.21.0
   # ARK's server program with its symbols and the cooked files the questions read. A machine that has them says where with
   # ARK_DIR and ARK_CONTENT.
   if [ -z "${ARK_DIR:-}" ]; then

@@ -1,39 +1,3 @@
-# BasePlayerController: ran too long in 0x01fef310
-# BasePlayerController: ran too long in 0x02cd6150
-# BasePlayerController: ran too long in 0x01f829c0
-# BasePlayerController: ran too long in 0x02cdaf90
-# BasePlayerController: ran too long in 0x02cdbbd0
-# BasePlayerController: ran too long in 0x02cfcf20
-# PrimalCharacter: ran too long in 0x02312490
-# PrimalRichTextBlock: c20000cccccccccc at 0x001bcbb0
-# ShooterGame_Menu: ran too long in 0x02cdd420
-# ShooterGame_Menu: ran too long in 0x02ce36f0
-# ShooterGame_Menu: ran too long in 0x02ce4110
-# ShooterGame_Menu: ran too long in 0x02cdea60
-# ShooterGame_Menu: ran too long in 0x02cdee70
-# SlateTypes: no constructor
-# Visual: no constructor
-# EngineBaseTypes: no constructor
-# EngineTypes: no constructor
-# ScriptViewportClient: no constructor
-# Scene: no constructor
-# CurveBase: no constructor
-# NavigationTypes: no constructor
-# PlayerStartPIE: no constructor
-# AnimationAsset: no constructor
-# MaterialInterface: ran too long in 0x02cf0110
-# MaterialInterface: a division by f779348bc2894424 at 0x033f3f8a
-# MaterialInterface: a thread's own memory at 0x03655cec
-# MaterialInterface: ran too long in 0x01fce0b0
-# CapsuleComponent: no constructor
-# BlueprintCore: no constructor
-# LevelScriptBlueprint: no constructor
-# LevelStreamingAlwaysLoaded: no constructor
-# LevelStreamingBounds: no constructor
-# LevelStreamingKismet: no constructor
-# LevelStreamingPersistent: no constructor
-# OnlineSession: no constructor
-# Player: no constructor
 class PrimalDinoAIController
  DieIfLeftWaterWanderMinimumWaterHeightMultiplier[0] FloatProperty 2.0
  DieIfLeftWaterReachedRadiusDistanceCheckMultiplier[0] FloatProperty 2.0
@@ -243,6 +207,14 @@ class PrimalItem
  NextRepairPercentage[0] FloatProperty 1.0
  WidgetCustomBrokenOverlayStyleBrush[0] SlateBrush {ImageSize={X=32.0,Y=32.0},DrawAs=3,TintColor={SpecifiedColor={R=1.0,G=1.0,B=1.0,A=1.0}}}
  CustomBrokenBorderColor[0] Color {R=193,A=255}
+class FogOfWar
+ InterpolationSpeed[0] FloatProperty 2.0
+ SizeX[0] IntProperty 128
+ SizeY[0] IntProperty 128
+ LatitudeOrigin[0] FloatProperty -400000.0
+ LatitudeScale[0] FloatProperty 800.0
+ LongitudeOrigin[0] FloatProperty -400000.0
+ LongitudeScale[0] FloatProperty 800.0
 class BasePlayerController
  bAutoManageActiveCameraTarget[0] BoolProperty true
  bIsAdmin[0] BoolProperty true
@@ -610,6 +582,8 @@ class PrimalStructureItemContainer
  bAutoActivateIfPowered[0] BoolProperty true
  FuelConsumptionIntervalsMultiplier[0] FloatProperty 1.0
  DropInventoryOnDestructionLifespan[0] FloatProperty 1800.0
+ ActivateContainerString[0] StrProperty "Light Fire"
+ DeactivateContainerString[0] StrProperty "Put Out Fire"
  LastActiveStateChangeTime[0] DoubleProperty -1000.0
  MapMarkerLocationInfo[0] PrimalMapMarkerEntryData {bOverrideMarkerTextColor=true,OverrideMarkerTextColor={B=255,G=255,R=255,A=255}}
  PoweredNearbyStructureRange[0] FloatProperty 1000.0
@@ -623,6 +597,7 @@ class PrimalStructureItemContainer
  SinglePlayerFuelConsumptionIntervalsMultiplier[0] FloatProperty 1.0
  PoweredBatteryDurabilityToDecreasePerSecond[0] FloatProperty 0.0555
  DropInventoryDepositTraceDistance[0] FloatProperty 9000.0
+ DescriptiveName[0] StrProperty "Item Container"
 class MissionType
  MissionVersion[0] IntProperty 1
  BuffTagsThatPreventMission[0] Array<NameProperty> ["BrainControl"]
@@ -672,6 +647,7 @@ class MissionType
  bPrepUseTargetingTeamOfStartingPlayer[0] BoolProperty true
  PrepTargetingTeamBehavior[0] ByteProperty 2
  bSetPrepAreaEmitterLifespanToPrepDuration[0] BoolProperty true
+ PrepAreaNotificationPrefix[0] StrProperty "Inside prep area for mission:"
  MissionPhaseIndex[0] IntProperty -1
  bClimbable[0] BoolProperty true
  CustomTimeDilation[0] FloatProperty 1.0
@@ -1327,6 +1303,7 @@ class PrimalStructureSeating
  TPVCameraOffset[0] Vector {Z=400.0}
  TPVCameraOffsetMultiplier[0] Vector {X=1.0,Y=1.0,Z=1.0}
  UnboardDistance[0] FloatProperty 51.0
+ SeatingActionText[0] StrProperty "Sit On"
  bAllowOrbitCam[0] BoolProperty true
  SeatingActionPriority[0] IntProperty 99
 class PrimalStructureSeating_DriverSeat
@@ -1755,6 +1732,7 @@ class PrimalBuff_Grappled
  Tags[0] Array<NameProperty> ["Stun"]
 class PrimalBuff_MissionData
  ActiveMissionIndex[0] IntProperty -1
+ NonHostPrepAreaNotification[0] StrProperty "You are in a Mission Start zone. If you stay, you will join: "
  DeactivationLifespan[0] FloatProperty 0.0
  InstigatorAttachmentSocket[0] NameProperty "BuffSocketCenterDynamic"
  bDestroyOnTargetStasis[0] BoolProperty true
@@ -1789,6 +1767,7 @@ class PrimalHarvestingComponent
  MaxHarvestHealth[0] FloatProperty 100.0
  HarvestHealthGiveResourceInterval[0] FloatProperty 25.0
  bAllowHarvestHealthScaling[0] BoolProperty true
+ UseHarvestString[0] StrProperty "Harvest This!"
  UsableHarvestSphereRadius[0] FloatProperty 220.0
  MinNonCoreStructureDistanceReplenishing[0] FloatProperty 540.0
  ExhaustedDepletionEffectScale[0] FloatProperty 1.0
@@ -1826,6 +1805,7 @@ class PrimalNoClimbingVolume
  bReplicateHidden[0] BoolProperty true
  LastRenderTime[0] DoubleProperty -1000.0
  LastRenderTimeIgnoreShadow[0] DoubleProperty -1000.0
+# PrimalRichTextBlock: c20000cccccccccc at 0x001bcbb0
 class PrimalRichTextBlock
  AutoWrapText[0] BoolProperty true
  LineHeightPercentage[0] FloatProperty 0.7
@@ -2043,6 +2023,7 @@ class PrimalStructureTurretBallista
  DefaultAmmoReloadAnimSpeed[0] FloatProperty 1.0
  InstantFireTraceRange[0] FloatProperty 5700.0
  UnboardDistance[0] FloatProperty -150.0
+ SeatingActionText[0] StrProperty "Mount"
  bAllowOrbitCam[0] BoolProperty false
  bPreventHandcuffLockedSeating[0] BoolProperty true
  bJumpOnDetach[0] BoolProperty true
@@ -2099,6 +2080,7 @@ class PrimalStructureUnderwaterBubble
  bOnlyFoundationIfSnappedToFoundation[0] BoolProperty true
 class PrimalStructureLadder
  bAllowLoadBearing[0] BoolProperty false
+ DescriptiveName[0] StrProperty "Ladder"
 class PrimalStructurePortableLadder
  MaximumHeightAllowedForLadder[0] FloatProperty 500.0
 class PrimalStructureSeaMine
@@ -2158,6 +2140,7 @@ class PrimalWorldSettings
  HerbivoreNaturalTargetingRangeMultiplier[0] FloatProperty 1.0
  DefaultWaterLineStartZ[0] FloatProperty -14460.235
  DefaultDeepWaterStartZ[0] FloatProperty -34600.0
+ DefaultBiomeName[0] StrProperty "Wilderness"
  MaxFallSpeedMultiplier[0] FloatProperty 1.0
  bAllowRidingFliers[0] BoolProperty true
  GlobalDinoCountValue[0] FloatProperty 1.0
@@ -2984,7 +2967,7 @@ class PrimalProjectileFlare
  bAlwaysRelevant[0] BoolProperty true
  bReplicateMovement[0] BoolProperty true
  bReplicates[0] BoolProperty true
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
 class PrimalProjectileGrapplingHook
  MaximumRopeDistance[0] FloatProperty 5000.0
  PullingStrength[0] FloatProperty 1000.0
@@ -2993,9 +2976,9 @@ class PrimalProjectileGrapplingHook
  bReplicateImpact[0] BoolProperty true
  bPreventReflecting[0] BoolProperty true
  bReplicates[0] BoolProperty true
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
 class PrimalProjectileSpiderAcid
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
 class ShooterProjectile_Swarm
  SwarmSize[0] IntProperty 16
  SwarmLeaderCount[0] IntProperty 3
@@ -3017,7 +3000,7 @@ class ShooterProjectile_Swarm
  CrazinessMultiplier[0] FloatProperty 0.6
  LaunchArc[0] ProjectileArc {StartDirection={X=1.0},LaunchSpeed=1500.0}
  bForceUseTickFunction[0] BoolProperty true
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
 class ShooterSpectatorPawn
  BaseTurnRate[0] FloatProperty 45.0
  BaseLookUpRate[0] FloatProperty 45.0
@@ -3041,7 +3024,7 @@ class ShooterSpectatorPawn
  NetCullDistanceSquaredDormant[0] FloatProperty 650250000.0
  NetUpdateFrequency[0] FloatProperty 8.0
  NetPriority[0] FloatProperty 3.0
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
  bAllowReceiveTickEventOnDedicatedServer[0] BoolProperty true
  bFindCameraComponentWhenViewTarget[0] BoolProperty true
  bReplicateHidden[0] BoolProperty true
@@ -3054,13 +3037,13 @@ class ShooterWeapon_Melee
  bAllowTargeting[0] BoolProperty false
  bCanFire[0] BoolProperty true
  bAllowRunningWhileFiring[0] BoolProperty true
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
 class ShooterWeapon_ChainSaw
  WeaponConfig[0] WeaponData {bUsesAmmo=true,AmmoPerClip=20,AmmoPerShot=1,bSilentOverflowReload=true,TimeBetweenShots=0.2,NoAnimReloadDuration=1.0,ItemDurabilityToConsumePerShot=1.0,HarvestResourceMultiplier=2.0}
  bLoopedFireSound[0] BoolProperty true
  bLoopedFireAnim[0] BoolProperty true
  bLoopingSimulateWeaponFire[0] BoolProperty true
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
 class ShooterWeapon_Instant
  NumTracesPerShot[0] IntProperty 1
  bPerformObstructionCheck[0] BoolProperty true
@@ -3073,7 +3056,7 @@ class ShooterWeapon_Instant
  FireCameraShakeSpreadScaleMultiplier[0] FloatProperty 2.0
  bUseFireCameraShakeScale[0] BoolProperty true
  bForceTPVCameraOffset[0] BoolProperty true
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
 class lameThrower
  DamageTestSphereRadius[0] FloatProperty 200.0
  DamageTestBoxExtentSide[0] FloatProperty 60.0
@@ -3085,7 +3068,7 @@ class lameThrower
  bLoopedFireAnim[0] BoolProperty true
  bLoopingSimulateWeaponFire[0] BoolProperty true
  bCanFire[0] BoolProperty true
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
 class ShooterWeapon_Activated
  FXDelay[0] FloatProperty 1.0
  bOverrideAimOffsets[0] BoolProperty true
@@ -3191,7 +3174,7 @@ class ShooterWeapon_Placer
  bCanFire[0] BoolProperty true
  bDirectTargetingToSecondaryAction[0] BoolProperty true
  bDisableWeaponCrosshair[0] BoolProperty false
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
 class PrimalWeaponBow
  MinimumInitialSpeed[0] FloatProperty 1000.0
  MaximumInitialSpeed[0] FloatProperty 3000.0
@@ -3210,9 +3193,9 @@ class PrimalWeaponBow
  bUseAmmoServerOnly[0] BoolProperty true
  bReplicateCurrentAmmoInClipToNonOwners[0] BoolProperty true
  bUseAutoReload[0] BoolProperty true
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
 class PrimalWeaponGrapplingHook
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
 class PrimalWeaponGrenade
  MaxGrenadeLife[0] FloatProperty 5.0
  bHideGrenadeOnFireProjectile[0] BoolProperty true
@@ -3223,7 +3206,19 @@ class PrimalWeaponGrenade
  bConsumeAmmoItemOnReload[0] BoolProperty false
  bUseAutoReload[0] BoolProperty true
  TimeToAutoReload[0] FloatProperty 0.5
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
+class StructurePaintingComponent
+ PaintingSizeX[0] IntProperty 128
+ PaintingSizeY[0] IntProperty 128
+ ColorTable[0] Array<StructProperty> [{B=255,G=255,R=255,A=255},{R=255,A=255},{G=255,A=255},{B=255,A=255}]
+ PaintingTextureUVIndex[0] IntProperty 2
+ PreviewCameraDistanceScaleFactor[0] FloatProperty 0.5
+ PreviewCameraDefaultZoomMultiplier[0] FloatProperty 0.5
+ PreviewCameraMaxZoomMultiplier[0] FloatProperty 2.0
+ bMultiplicativeBlending[0] BoolProperty true
+ bAutoActivate[0] BoolProperty true
+ bWantsInitializeComponent[0] BoolProperty true
+ bReplicates[0] BoolProperty true
 class SupplyCrateSpawningVolume
  bIsEnabled[0] BoolProperty true
  bUseSpawnPointWeights[0] BoolProperty true
@@ -3248,7 +3243,7 @@ class SupplyCrateSpawningVolume
  NetCullDistanceSquaredDormant[0] FloatProperty 650250000.0
  NetUpdateFrequency[0] FloatProperty 0.1
  NetPriority[0] FloatProperty 1.0
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
  bAllowReceiveTickEventOnDedicatedServer[0] BoolProperty true
  bFindCameraComponentWhenViewTarget[0] BoolProperty true
  bReplicateHidden[0] BoolProperty true
@@ -3273,7 +3268,7 @@ class SupplyCrateSpawningSettings
  NetCullDistanceSquaredDormant[0] FloatProperty 650250000.0
  NetUpdateFrequency[0] FloatProperty 0.1
  NetPriority[0] FloatProperty 1.0
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
  bAllowReceiveTickEventOnDedicatedServer[0] BoolProperty true
  bFindCameraComponentWhenViewTarget[0] BoolProperty true
  bReplicateHidden[0] BoolProperty true
@@ -3308,6 +3303,7 @@ class WorldBuffEntryWidget
  RenderTransform[0] WidgetTransform {Scale={X=1.0,Y=1.0}}
  RenderTransformPivot[0] Vector2D {X=0.5,Y=0.5}
  Highlightable[0] BoolProperty true
+# SlateTypes: no constructor
 class AIController
  bSkipExtraLOSChecks[0] BoolProperty true
  MovementGoalHeight[0] FloatProperty 10.0
@@ -3328,12 +3324,13 @@ class AIController
  NetCullDistanceSquaredDormant[0] FloatProperty 650250000.0
  NetUpdateFrequency[0] FloatProperty 0.1
  NetPriority[0] FloatProperty 1.0
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
  bAllowReceiveTickEventOnDedicatedServer[0] BoolProperty true
  bFindCameraComponentWhenViewTarget[0] BoolProperty true
  bReplicateHidden[0] BoolProperty true
  LastRenderTime[0] DoubleProperty -1000.0
  LastRenderTimeIgnoreShadow[0] DoubleProperty -1000.0
+# Visual: no constructor
 class Widget
  bIsVariable[0] BoolProperty true
  bIsEnabled[0] BoolProperty true
@@ -3345,6 +3342,8 @@ class UserWidget
  bSupportsKeyboardFocus[0] BoolProperty true
  DPIScaler[0] FloatProperty 1.0
  Visiblity[0] ByteProperty 4
+# EngineBaseTypes: no constructor
+# EngineTypes: no constructor
 class SceneComponent
  bVisible[0] BoolProperty true
  Mobility[0] ByteProperty 2
@@ -3365,14 +3364,16 @@ class Actor
  NetCullDistanceSquaredDormant[0] FloatProperty 650250000.0
  NetUpdateFrequency[0] FloatProperty 0.1
  NetPriority[0] FloatProperty 1.0
- NetDriverName[0] NameProperty "SphereComp"
+ NetDriverName[0] NameProperty "Projectile"
  bAllowReceiveTickEventOnDedicatedServer[0] BoolProperty true
  bFindCameraComponentWhenViewTarget[0] BoolProperty true
  bReplicateHidden[0] BoolProperty true
  LastRenderTime[0] DoubleProperty -1000.0
  LastRenderTimeIgnoreShadow[0] DoubleProperty -1000.0
+# ScriptViewportClient: no constructor
 class Brush
  bHidden[0] BoolProperty true
+# Scene: no constructor
 class ReverbVolume
  bEnabled[0] BoolProperty true
  Settings[0] ReverbSettings {bApplyReverb=true,Volume=0.5,FadeTime=2.0}
@@ -3402,6 +3403,9 @@ class PlayerCameraManager
  ViewRollMax[0] FloatProperty 89.99
  LastPreModifierCameraCache[0] MinimalViewInfo {FOV=90.0,OrthoWidth=512.0,AspectRatio=1.3333334,PostProcessSettings={FilmWhitePoint={R=1.0,G=1.0,B=1.0,A=1.0},FilmShadowTint={R=1.0,G=1.0,B=1.0,A=1.0},FilmShadowTintBlend=0.5,FilmSaturation=1.0,FilmChannelMixerRed={R=1.0,A=1.0},FilmChannelMixerGreen={G=1.0,A=1.0},FilmChannelMixerBlue={B=1.0,A=1.0},FilmContrast=0.03,FilmToeAmount=1.0,FilmHealAmount=0.18,FilmDynamicRange=4.0,MinExposureFilmToeAmount=1.0,MinFilmToeAmount=0.78,MaxExposureFilmToeAmount=1.7,MaxFilmToeAmount=0.084,SceneColorTint={R=1.0,G=1.0,B=1.0,A=1.0},SceneFringeSaturation=0.5,BloomIntensity=1.0,BloomThreshold=1.0,Bloom1Size=1.0,Bloom2Size=4.0,Bloom3Size=16.0,Bloom4Size=32.0,Bloom5Size=100.0,Bloom1Tint={R=0.5,G=0.5,B=0.5,A=1.0},Bloom2Tint={R=0.5,G=0.5,B=0.5,A=1.0},Bloom3Tint={R=0.5,G=0.5,B=0.5,A=1.0},Bloom4Tint={R=0.5,G=0.5,B=0.5,A=1.0},Bloom5Tint={R=0.5,G=0.5,B=0.5,A=1.0},BloomDirtMaskIntensity=1.0,BloomDirtMaskTint={R=0.5,G=0.5,B=0.5,A=1.0},LPVIntensity=1.0,LPVVplInjectionBias=0.64,LPVSize=5312.0,LPVGeometryVolumeBias=0.384,LPVEmissiveInjectionIntensity=1.0,LPVTransmissionIntensity=1.0,AmbientCubemapTint={R=1.0,G=1.0,B=1.0,A=1.0},AmbientCubemapIntensity=1.0,AutoExposureLowPercent=80.0,AutoExposureHighPercent=98.3,AutoExposureMinBrightness=0.03,AutoExposureMaxBrightness=2.0,AutoExposureSpeedUp=3.0,AutoExposureSpeedDown=1.0,HistogramLogMin=-8.0,HistogramLogMax=4.0,LensFlareIntensity=1.0,LensFlareTint={R=1.0,G=1.0,B=1.0,A=1.0},LensFlareBokehSize=3.0,LensFlareThreshold=8.0,LensFlareTints={R=1.0,G=0.8,B=0.4,A=0.6},VignetteColor={A=1.0},AmbientOcclusionIntensity=0.5,AmbientOcclusionStaticFraction=1.0,AmbientOcclusionRadius=200.0,AmbientOcclusionFadeDistance=8000.0,AmbientOcclusionFadeRadius=5000.0,AmbientOcclusionDistance=80.0,AmbientOcclusionPower=2.0,AmbientOcclusionBias=3.0,AmbientOcclusionQuality=50.0,AmbientOcclusionMipBlend=0.6,AmbientOcclusionMipScale=1.7,AmbientOcclusionMipThreshold=0.01,IndirectLightingColor={R=1.0,G=1.0,B=1.0,A=1.0},IndirectLightingIntensity=1.0,ColorGradingIntensity=1.0,DepthOfFieldFocalDistance=1000.0,DepthOfFieldNearTransitionRegion=300.0,DepthOfFieldFarTransitionRegion=500.0}}
  bHidden[0] BoolProperty true
+# CurveBase: no constructor
+class ForceFeedbackEffect
+ ChannelDetails[0] Array<StructProperty> [{bAffectsLeftLarge=true,bAffectsLeftSmall=true,bAffectsRightLarge=true,bAffectsRightSmall=true}]
 class PlayerController
  bAutoManageActiveCameraTarget[0] BoolProperty true
  bIsAdmin[0] BoolProperty true
@@ -3485,11 +3489,13 @@ class WorldSettings
  bAlwaysRelevant[0] BoolProperty true
  bReplicates[0] BoolProperty true
  RemoteRole[0] ByteProperty 1
+# NavigationTypes: no constructor
 class NavigationObjectBase
  bCollideWhenPlacing[0] BoolProperty true
 class PlayerStart
  SpawnPointRegion[0] IntProperty -1
  bPreventLevelBoundsRelevant[0] BoolProperty true
+# PlayerStartPIE: no constructor
 class Pawn
  BaseEyeHeight[0] FloatProperty 64.0
  bClearOnConsume[0] BoolProperty true
@@ -3500,6 +3506,7 @@ class Pawn
  NetPriority[0] FloatProperty 3.0
  bCanBeDamaged[0] BoolProperty true
  bCollideWhenPlacing[0] BoolProperty true
+# AnimationAsset: no constructor
 class Character
  HarvestingDestructionMeshRangeMultipler[0] FloatProperty 1.0
  ExtraMaxAccelerationModifier[0] FloatProperty 1.0
@@ -3641,8 +3648,11 @@ class ShapeComponent
  ShapeColor[0] Color {B=157,G=149,R=223,A=255}
  bCastDynamicShadow[0] BoolProperty false
  bHiddenInGame[0] BoolProperty true
+# CapsuleComponent: no constructor
+# BlueprintCore: no constructor
 class Blueprint
  bLegacyNeedToPurgeSkelRefs[0] BoolProperty true
+# LevelScriptBlueprint: no constructor
 class Canvas
  DrawColor[0] Color {B=127,G=127,R=127,A=255}
  ColorModulate[0] Plane {W=1.0}
@@ -3685,11 +3695,17 @@ class LevelStreaming
  LevelColor[0] LinearColor {R=1.0,G=1.0,B=1.0,A=1.0}
  MinTimeBetweenVolumeUnloadRequests[0] FloatProperty 2.0
  bEnableTileStreaming[0] BoolProperty true
+# LevelStreamingAlwaysLoaded: no constructor
+# LevelStreamingBounds: no constructor
+# LevelStreamingKismet: no constructor
+# LevelStreamingPersistent: no constructor
 class NetDriver
  MaxInternetClientRate[0] IntProperty 10000
  MaxClientRate[0] IntProperty 15000
  InitialConnectTimeoutToServer[0] FloatProperty 65.0
  ConnectionTimeoutToServer[0] FloatProperty 75.0
  RequireEngineVersionMatch[0] BoolProperty true
+# OnlineSession: no constructor
+# Player: no constructor
 class WorldComposition
  LastTimeSwitchedContainedVolumes[0] DoubleProperty -1000.0

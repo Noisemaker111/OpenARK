@@ -587,7 +587,15 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
     srv.end_spectating_state(pi)
     let first = srv.creating.remove(ai)
     srv.rise(ai, first)
-    srv.spawn_own_pawn(pi, ai, srv.survivor_name(pi))
+    srv.spawn_own_pawn(pi, ai, srv.survivor_name(pi), first)
+    // @derived ShooterGameServer.pdb AShooterPlayerController::SetPawn, AShooterPlayerState::ClearTribe
+    if first {
+        let _ = srv.send_pc_rpc(pi, "ClientNotifyRespawned", [
+            RepPropValue.Object { v: char_guid },
+            RepPropValue.Bool { v: true },
+        ].to_vec())
+        let _ = srv.send_char_rpc(pi, "ClientClearTribeRequest", Vec.new<RepPropValue>())
+    }
     srv.name_possessed_pawn(pi)
     let _ = srv.environment.body_made_ms.insert(ai, srv.last_now_ms)
     srv.restart_player(pi, ai)

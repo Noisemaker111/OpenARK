@@ -68,7 +68,7 @@ fn ArkServer.maximums(srv: ArkServer, i: u64) -> [f32; 12] {
     let gp = srv.gameplay
     [
         srv.actors.max_health[i], srv.actors.max_stamina[i], gp.max_torpor[i], gp.max_oxygen[i], gp.max_food[i], gp.max_water[i],
-        0.0f32, gp.max_weight[i], gp.melee_damage_mult[i] - 1.0f32, gp.speed_mult[i] - 1.0f32, 0.0f32, 0.0f32,
+        0.0f32, gp.max_weight[i], gp.melee_damage_mult[i] - 1.0f32, gp.speed_mult[i] - 1.0f32, 0.0f32, gp.crafting_skill_mult[i] - 1.0f32,
     ]
 }
 
@@ -77,7 +77,7 @@ fn ArkServer.maximums(srv: ArkServer, i: u64) -> [f32; 12] {
 fn ArkServer.keep_base_maximums(mut srv: ArkServer, i: u64) {
     if i >= srv.metadata.len() { return }
     let now = srv.maximums(i)
-    for stat in 0u64..10u64 { srv.metadata[i].base_max_status[stat] = now[stat] }
+    for stat in 0u64..12u64 { srv.metadata[i].base_max_status[stat] = now[stat] }
 }
 
 /// What one more level of its owner's adds to the stat of slot `k`, which was `base` before any of those and is `now`.
@@ -93,13 +93,13 @@ fn LevelRules.own_level(r: LevelRules, k: u64, base: f32, now: f32, limit: f32) 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::CanLevelUp (0x0057b820), ServerApplyLevelUp (0x0057be10) AmountMaxGainedPerLevelUpValueTamed, PerLevelStatsMultiplier_DinoTamed, ExtraTamedHealthMultiplier
 pub fn ArkServer.apply_tame_level(mut srv: ArkServer, i: u64, stat: u8) -> bool {
     if i >= srv.metadata.len() { return false }
-    let slot: Option<u64> = for k in 0u64..7u64 { if status_index(k) == stat.to_u32().to_i32() { break .Some(k) } } else { .None }
+    let slot: Option<u64> = for k in 0u64..8u64 { if status_index(k) == stat.to_u32().to_i32() { break .Some(k) } } else { .None }
     let .Some(k) = slot else { return false }
     let rules = srv.level_rules(srv.gameplay.species_id[i])
     if rules.levelled[k] == 0u8 || rules.unused[k] != 0u8 || srv.metadata[i].tamed_points[k] >= MOST_POINTS || srv.gameplay.wild_points[i][k] >= MOST_POINTS { return false }
     let n = stat.to_u64()
     if !(srv.metadata[i].base_max_status[0] > 0.0f32) { srv.keep_base_maximums(i) }
-    let one = if k == POINT_MELEE || k == POINT_SPEED { 1.0f32 } else { 0.0f32 }
+    let one = over_one(n)
     let .Some(add) = rules.own_level(k, srv.metadata[i].base_max_status[n] + one, srv.maximums(i)[n] + one, srv.growth_rules(i).most_raised[k]) else { return false }
     srv.raise_maximum(i, k, add)
     srv.metadata[i].tamed_points[k] += 1u16
@@ -122,6 +122,8 @@ fn ArkServer.raise_maximum(mut srv: ArkServer, i: u64, k: u64, add: f32) {
         srv.gameplay.melee_damage_mult[i] += add
     } else if k == POINT_OXYGEN {
         srv.gameplay.max_oxygen[i] += add
+    } else if k == POINT_CRAFTING {
+        srv.gameplay.crafting_skill_mult[i] += add
     } else {
         srv.gameplay.speed_mult[i] += add
     }
@@ -161,7 +163,7 @@ fn ArkServer.tell_tame_maximums(mut srv: ArkServer, i: u64) {
     let name = if srv.dino_rules[species] is .Some(r) { r.status_component.clone() } else { "" }
     if name.is_empty() { return }
     let base: [f32; 12] = [0.0f32; 12]
-    for stat in 0u64..10u64 { base[stat] = srv.metadata[i].base_max_status[stat] }
+    for stat in 0u64..12u64 { base[stat] = srv.metadata[i].base_max_status[stat] }
     let most = srv.maximums(i)
     for q in 0..srv.peers.len() {
         if srv.peers[q].blood_compat { continue }
