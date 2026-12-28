@@ -824,7 +824,7 @@ priv fn ArkServer.step_corpses(mut srv: ArkServer) {
         }
         let is_player = srv.actors.kind[ai] == KIND_PLAYER
         let species = if is_player { SPECIES_PLAYER } else { srv.gameplay.species_id[ai] }
-        let span = srv.corpse_lifespans.of(species, !is_player && srv.gameplay.is_tamed[ai] != 0u8)
+        let span = srv.body_span(species, !is_player && srv.gameplay.is_tamed[ai] != 0u8)
         srv.corpses.push(Corpse { actor_idx: ai, destroy_at: now + span.to_f64() })
     }
 }

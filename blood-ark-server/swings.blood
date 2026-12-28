@@ -241,6 +241,7 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
         )
         srv.total_weapon_hits += 1u64
     } else {
+        if srv.swing_at_body(pi, ai, wspec.kind) { return }
         if srv.try_harvest_nearby_corpse(pi, ai, wspec.kind) { return }
         if !is_alt && srv.swing_at_structure(pi, ai, wspec.kind) {
             srv.wear_weapon(pi, ai, 1.0f32)
