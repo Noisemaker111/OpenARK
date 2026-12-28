@@ -7,7 +7,7 @@ use crate::hud::ark_ui::{
     ArkBtnState, ArkUiTex, draw_ark_box, draw_ark_button, draw_ark_divider, draw_ark_panel, tex_ref,
 };
 use crate::hud::beacons::{DEATH_WAYPOINT_ID, WaypointDisplay};
-use crate::hud::canvas::{Color, FontKind, MarkerShape, palette, solid_tri};
+use crate::hud::canvas::{Color, FontKind, palette, solid_tri};
 use crate::hud::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle, TextureRef};
 use crate::hud::esp::{
     FRIEND_DEAD_COLOR, FRIEND_OTHER_COLOR, FRIEND_SKY_COLOR, FRIEND_TRIBE_COLOR, LivePlayerEntry,
@@ -32,6 +32,7 @@ use crate::map::protocol::{
     should_display_shared, simplify_stroke,
 };
 use crate::map::regions;
+use crate::map::species_icon;
 use crate::map::settings::{
     self, LayerFilter, MINIMAP_MAX_SIZE, MINIMAP_MIN_SIZE,
     MapImageryMode, MapSettings, MinimapAnchor, MinimapShape, clamp_minimap_pos_to_fracs,
@@ -310,8 +311,6 @@ enum HitId {
     SpawnPinMinimap,
     SpawnClear,
     SpawnItem(usize),
-    SpawnScrollUp,
-    SpawnScrollDown,
     SetTab(SettingsTab),
     PerformanceToggle(usize),
     SetMinimapToggle,
@@ -2020,8 +2019,6 @@ impl MapUiState {
                     }
                 }
             },
-            HitId::SpawnScrollUp => self.spawn_scroll = self.spawn_scroll.saturating_sub(4),
-            HitId::SpawnScrollDown => self.spawn_scroll = self.spawn_scroll.saturating_add(4),
             HitId::SetTab(t) => self.settings_tab = t,
             HitId::PerformanceToggle(index) => self.toggle_performance(index),
             HitId::SetMinimapToggle => {

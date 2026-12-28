@@ -380,6 +380,17 @@ pub fn draw_outlined_label(
 
 /// Renders all placed region labels onto `ctx` using crisp `#E8FAFF` `OpenSansSemiBold30-em34`
 /// text with `#000000@0.85` outline.
+/// Moves a region name off any landmark pin it would sit under; the pins keep their true places.
+pub fn clear_of_pins(placed: &mut [PlacedRegionLabel], pins: &[[f32; 2]], radius: f32) {
+    for lbl in placed {
+        let (tw, th) = estimate_text_size(lbl.name, FontKind::Small, lbl.scale);
+        let (half_w, gap) = (tw * 0.5 + radius, th * 0.5 + radius);
+        if let Some(&[_, py]) = pins.iter().find(|[px, py]| (px - lbl.x).abs() < half_w && (py - lbl.y).abs() < gap) {
+            lbl.y = if lbl.y < py { py - gap } else { py + gap };
+        }
+    }
+}
+
 pub fn draw_region_labels(ctx: &mut DrawList, placed: &[PlacedRegionLabel]) {
     for lbl in placed {
         let rgb = match lbl.tier {
@@ -407,6 +418,15 @@ pub fn draw_region_labels(ctx: &mut DrawList, placed: &[PlacedRegionLabel]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_steps_off_the_pin_under_it_and_others_stay() {
+        let lbl = |x: f32| PlacedRegionLabel { name: "Redwood Forests", x, y: 100.0, scale: 0.78, alpha: 1.0, tier: RegionTier::Major };
+        let mut placed = [lbl(100.0), lbl(600.0)];
+        clear_of_pins(&mut placed, &[[90.0, 101.0]], 10.0);
+        assert!(placed[0].y < 101.0 - 10.0, "clear above the pin");
+        assert_eq!(placed[1].y, 100.0);
+    }
 
     #[test]
     fn all_six_official_maps_have_curated_regions_with_valid_gps_bounds() {

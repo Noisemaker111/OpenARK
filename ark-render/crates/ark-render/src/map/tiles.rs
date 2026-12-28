@@ -12,9 +12,14 @@ use std::sync::{Mutex, OnceLock};
 
 const SERVER_HOST: &str = "gameservers.noisemakerjon.com";
 const SERVER_PORT: u16 = 443;
-const MAX_TILE_BYTES: usize = 24 * 1024 * 1024;
+const MAX_TILE_BYTES: usize = 48 * 1024 * 1024;
 const MAX_META_BYTES: usize = 64 * 1024;
-const MAX_UPLOAD_DIM: u32 = 2048;
+const MAX_UPLOAD_DIM: u32 = 4096;
+/// Full map zoom from which the sharp picture replaces the overview. The textures have no mips,
+/// so the large one would shimmer when the whole map is in view.
+const DETAIL_ZOOM: f32 = 2.0;
+/// Upload slot of the sharp terrain picture, beside the two `mode_key`s.
+const DETAIL_KEY: u8 = 2;
 
 /// `EObjectFlags::RF_RootSet` prevents UE4 GC from collecting our transient `UTexture2D`.
 const RF_ROOT_SET: u32 = 0x0000_0080;
@@ -116,7 +121,7 @@ pub struct ResolvedTile {
 
 struct DecodedTile {
     map_name: String,
-    mode: MapImageryMode,
+    key: u8,
     width: u32,
     height: u32,
     bgra: Vec<u8>,
@@ -160,10 +165,13 @@ fn mode_key(mode: MapImageryMode) -> u8 {
     }
 }
 
-fn mode_suffix(mode: MapImageryMode) -> &'static str {
-    match mode {
-        MapImageryMode::Stylized => "stylized",
-        MapImageryMode::Terrain => "terrain",
+/// The pictures that can fill a slot, best first. `relief` is baked from the map's own level files
+/// (`tools/gen-map-art-terrain.ts`) and covers GPS 0..100 exactly.
+fn art_names(key: u8) -> &'static [&'static str] {
+    match key {
+        0 => &["stylized"],
+        1 => &["relief", "terrain"],
+        _ => &["relief_detail"],
     }
 }
 
@@ -218,11 +226,14 @@ pub fn should_fetch_tiles(map_ui_enabled: bool) -> bool {
 /// Requests async download/decode for `(map_name, mode)` if not already loaded or in flight.
 /// No-op when custom map UI is opted out (guarantees 0 bytes of map tiles downloaded).
 pub fn ensure_requested(map_name: &str, mode: MapImageryMode) {
+    request(map_name, mode_key(mode));
+}
+
+fn request(map_name: &str, mk: u8) {
     if !should_fetch_tiles(crate::hud::custom_map_ui_enabled()) {
         return;
     }
     let slug = sanitize_map_slug(map_name);
-    let mk = mode_key(mode);
     let mut mgr = match manager().lock() {
         Ok(g) => g,
         Err(_) => return,
@@ -243,59 +254,26 @@ pub fn ensure_requested(map_name: &str, mode: MapImageryMode) {
     let _ = std::thread::Builder::new()
         .name(format!("ark-tile-{slug}"))
         .spawn(move || {
-            fetch_and_decode(&slug, mode, &cache_dir);
+            fetch_and_decode(&slug, mk, &cache_dir);
         });
 }
 
-fn fetch_and_decode(slug: &str, mode: MapImageryMode, cache_dir: &Path) {
-    let suffix = mode_suffix(mode);
+fn fetch_and_decode(slug: &str, key: u8, cache_dir: &Path) {
     let _ = std::fs::create_dir_all(cache_dir);
-    // Versioned local cache filename invalidates older dark-slate tiles automatically after v9 upgrade.
-    let img_path = cache_dir.join(format!("{slug}_{suffix}_v2.png"));
-    let meta_path = cache_dir.join(format!("{slug}_meta.json"));
-
-    let meta = if let Ok(s) = std::fs::read_to_string(&meta_path) {
-        parse_tile_meta(&s)
-    } else if let Ok(bytes) = https_get(&format!("/maps-art/{slug}_meta.json"), MAX_META_BYTES) {
-        let s = String::from_utf8_lossy(&bytes).into_owned();
-        let _ = std::fs::write(&meta_path, &bytes);
-        parse_tile_meta(&s)
-    } else {
-        TileMeta::default()
+    let Some((name, bytes)) = art_names(key)
+        .iter()
+        .find_map(|name| Some((*name, cached_or_fetched(slug, name, cache_dir)?)))
+    else {
+        return;
     };
-
-    let bytes = if let Ok(cached) = std::fs::read(&img_path) {
-        cached
-    } else {
-        // Try both lowercase and original slug conventions on `/maps-art/`.
-        let lower = slug.to_ascii_lowercase();
-        let paths = [
-            format!("/maps-art/{slug}_{suffix}.png"),
-            format!("/maps-art/{lower}_{suffix}.png"),
-            format!("/maps-art/{slug}_{suffix}.jpg"),
-            format!("/maps-art/{lower}_{suffix}.jpg"),
-        ];
-        let mut fetched = None;
-        for p in &paths {
-            if let Ok(b) = https_get(p, MAX_TILE_BYTES) {
-                if b.len() >= 128 {
-                    let _ = std::fs::write(&img_path, &b);
-                    fetched = Some(b);
-                    break;
-                }
-            }
-        }
-        match fetched {
-            Some(b) => b,
-            None => return,
-        }
-    };
+    // Baked relief is rectified already; only the older pictures ship GPS bounds.
+    let meta = if name.starts_with("relief") { TileMeta::default() } else { fetch_meta(slug, cache_dir) };
 
     if let Some((w, h, bgra)) = decode_image_bgra8(&bytes) {
         if let Ok(mut mgr) = manager().lock() {
             mgr.pending_upload.push(DecodedTile {
                 map_name: slug.to_string(),
-                mode,
+                key,
                 width: w,
                 height: h,
                 bgra,
@@ -303,6 +281,37 @@ fn fetch_and_decode(slug: &str, mode: MapImageryMode, cache_dir: &Path) {
             });
         }
     }
+}
+
+fn fetch_meta(slug: &str, cache_dir: &Path) -> TileMeta {
+    let meta_path = cache_dir.join(format!("{slug}_meta.json"));
+    if let Ok(s) = std::fs::read_to_string(&meta_path) {
+        parse_tile_meta(&s)
+    } else if let Ok(bytes) = https_get(&format!("/maps-art/{slug}_meta.json"), MAX_META_BYTES) {
+        let _ = std::fs::write(&meta_path, &bytes);
+        parse_tile_meta(&String::from_utf8_lossy(&bytes))
+    } else {
+        TileMeta::default()
+    }
+}
+
+fn cached_or_fetched(slug: &str, name: &str, cache_dir: &Path) -> Option<Vec<u8>> {
+    // Versioned local cache filename invalidates older dark-slate tiles automatically after v9 upgrade.
+    let img_path = cache_dir.join(format!("{slug}_{name}_v2.png"));
+    if let Ok(cached) = std::fs::read(&img_path) {
+        return Some(cached);
+    }
+    // Try both lowercase and original slug conventions on `/maps-art/`.
+    let lower = slug.to_ascii_lowercase();
+    let paths = [
+        format!("/maps-art/{slug}_{name}.png"),
+        format!("/maps-art/{lower}_{name}.png"),
+        format!("/maps-art/{slug}_{name}.jpg"),
+        format!("/maps-art/{lower}_{name}.jpg"),
+    ];
+    let bytes = paths.iter().find_map(|p| https_get(p, MAX_TILE_BYTES).ok().filter(|b| b.len() >= 128))?;
+    let _ = std::fs::write(&img_path, &bytes);
+    Some(bytes)
 }
 
 /// Resolves the best available map texture on the Game Thread:
@@ -343,14 +352,13 @@ pub fn resolve_texture_resource(
             continue;
         }
         if let Some(uploaded) = unsafe { upload_bgra8_texture(tile.width, tile.height, &tile.bgra, tile.meta) } {
-            let k = mode_key(tile.mode);
-            if let Some(prev) = mgr.uploaded.insert(k, uploaded) {
+            if let Some(prev) = mgr.uploaded.insert(tile.key, uploaded) {
                 unsafe { clear_root_set(prev.tex_obj) };
             }
             crate::log(&format!(
                 "map/tiles: uploaded {} {} ({}x{})",
                 tile.map_name,
-                mode_suffix(tile.mode),
+                art_names(tile.key)[0],
                 tile.width,
                 tile.height
             ));
@@ -384,6 +392,27 @@ pub fn resolve_texture_resource(
     }
 
     other_tile.unwrap_or(local)
+}
+
+/// [`resolve_texture_resource`] for the full map at `zoom`: zoomed in on terrain, the sharp
+/// picture once it has loaded.
+pub fn resolve_zoomed_resource(
+    map_name: &str,
+    mode: MapImageryMode,
+    native_fallback_res: usize,
+    zoom: f32,
+) -> ResolvedTile {
+    let overview = resolve_texture_resource(map_name, mode, native_fallback_res);
+    if mode != MapImageryMode::Terrain || zoom < DETAIL_ZOOM || overview.source != TileSource::CustomTerrain {
+        return overview;
+    }
+    request(map_name, DETAIL_KEY);
+    let Ok(mgr) = manager().lock() else { return overview };
+    mgr.uploaded.get(&DETAIL_KEY).map_or(overview, |u| ResolvedTile {
+        tex_res: u.tex_res,
+        meta: u.meta,
+        source: TileSource::CustomTerrain,
+    })
 }
 
 fn local_or_fallback_tile(map_name: &str, native_fallback_res: usize) -> ResolvedTile {
