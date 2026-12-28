@@ -16,7 +16,7 @@ nothing of ours in it (`client-answers/shader_reference.py`). `client-answers/sh
 hands out the work.
 
 - Inputs: at least three rounds with constants, textures, lists and corners of different sizes and signs, the same for both. Constants ARK
-  reads as whole numbers get small whole numbers. A program that writes nothing on those is asked with others, up to 120 rounds.
+  takes as whole numbers, followed through its registers, get small whole ones. A program that writes nothing on those is asked with others, up to 400 rounds or half a minute.
 - Proven means: every output said something in at least two rounds, and no number was further apart than rounding (0.2 % of itself). A program that
   writes nothing to one of its outputs on all rounds stays unproven, however equal the two are.
 - A program that says something we do not read is not translated at all (`DXBC_UNREAD`): there is no shader with a hole in it.

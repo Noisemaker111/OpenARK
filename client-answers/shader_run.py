@@ -16,7 +16,7 @@ import wgpu
 U, T, B, S = wgpu.ShaderStage, wgpu.TextureUsage, wgpu.BufferUsage, wgpu.TextureSampleType
 SIDE = 8  # pixels each way
 ROUNDS = 3  # different inputs each shader is asked with
-MOST = 120  # and how many at most, for one that writes little on those
+MOST = 400  # and how many at most, for one that writes little on those
 SPOKEN = 3  # in how many of them each thing it gives is to say something before no more are asked
 PATIENCE = 30  # seconds after which no further round is begun
 VERTICES = 24
@@ -93,29 +93,67 @@ def ours(text):
 # ---- the inputs ----
 
 def whole_places(text):
-    """The numbers of the constants ARK reads as whole numbers."""
-    names = {i: int(re.match(r"cb(\d+)", n)[1]) for i, n in re.findall(r'OpName (%\d+) "(cb\d+_?\d*)"', text) if not n.endswith("struct")}
-    whole = {i: int(v) for i, v in re.findall(r"(%\d+) = OpConstant %\d+ (\d+)$", text, re.M)}
-    held, out = {}, set()
-    chains = {}
+    """What ARK reads as whole numbers though it is held as a fraction: constants as (buffer, rows, lane), lists by their name. Every
+    number is followed through the program's registers, in the order of its text, to where its bits are taken as a whole one."""
+    names = dict(re.findall(r'OpName (%\d+) "((?:cb\d+_|[tu])\d+)"', text))
+    kinds = {i: rest.split() for i, rest in re.findall(r"(%\d+) = OpType(.*)", text)}
+    number = {i: int(v) for i, v in re.findall(r"(%\d+) = OpConstant %\d+ (\d+)$", text, re.M)}
+    whole_kinds = {i for i, k in kinds.items() if k[0] == "Int" or k[0] == "Vector" and kinds[k[1]][0] == "Int"}
+    # A row counted from a fixed one is taken for the few from there on.
+    added = {i: (a, b) for i, a, b in re.findall(r"(%\d+) = OpIAdd %\d+ (%\d+) (%\d+)", text)}
+    same = dict(re.findall(r"(%\d+) = OpBitcast %\d+ (%\d+)", text))
+    held, spot, memory, out = {}, {}, {}, set()
     for line in text.splitlines():
-        if m := re.match(r"\s*(%\d+) = Op(?:InBounds)?AccessChain %\d+ (%\d+)((?: %\d+)+)", line):
-            at = [whole.get(x) for x in m[3].split()]
-            if m[2] in names and None not in at[1:]:
-                chains[m[1]] = [(names[m[2]], at[1], c) for c in ([at[2]] if len(at) > 2 else range(4))]
-            elif m[2] in chains and at != [None]:
-                chains[m[1]] = [chains[m[2]][at[0]]]
-        elif m := re.match(r"\s*(%\d+) = OpLoad %\d+ (%\d+)", line):
-            if m[2] in chains:
-                held[m[1]] = chains[m[2]]
-        elif m := re.match(r"\s*(%\d+) = OpVectorShuffle %\d+ (%\d+) (%\d+)((?: \d+)+)", line):
-            both = held.get(m[2], [None] * 4) + held.get(m[3], [None] * 4)
-            held[m[1]] = [both[int(k)] if int(k) < len(both) else None for k in m[4].split()]
-        elif m := re.match(r"\s*(%\d+) = OpCompositeExtract %\d+ (%\d+) (\d+)", line):
-            if m[2] in held:
-                held[m[1]] = [held[m[2]][int(m[3])]]
-        elif m := re.match(r"\s*%\d+ = OpBitcast %\d+ (%\d+)", line):
-            out.update(x for x in held.get(m[1], ()) if x)
+        w = line.split()
+        if w[:1] == ["OpStore"] and w[1] in spot:
+            var, lane = spot[w[1]]
+            if not isinstance(var, tuple) and lane is not None:
+                memory[var, lane] = held.get(w[2], [None])[0]
+        elif w[:1] == ["OpStore"]:
+            for k, one in enumerate(held.get(w[2], [None] * 4)):
+                memory[w[1], k] = one
+        if len(w) < 5 or w[1] != "=":
+            continue
+        me, op, args = w[0], w[2], w[4:]
+        if op in ("OpAccessChain", "OpInBoundsAccessChain"):
+            name, at = names.get(args[0], ""), [number.get(x) for x in args[1:]]
+            if name.startswith("cb"):
+                rows = (at[1],) if len(at) > 1 and at[1] is not None else ()
+                if len(at) > 1 and not rows:
+                    parts = [number.get(same.get(x, x)) for x in added.get(args[2], ())]
+                    rows = next((tuple(range(x, x + 4)) for x in parts if x is not None), ())
+                if rows:
+                    spot[me] = ("constant", int(re.match(r"cb(\d+)", name)[1]), rows), at[2] if len(at) > 2 else None
+            elif name:
+                spot[me] = ("list", name), None
+            elif args[0] in spot and isinstance(spot[args[0]][0], tuple):
+                spot[me] = spot[args[0]][0], at[0]
+            elif len(at) == 1:
+                spot[me] = args[0], at[0]
+        elif op == "OpLoad" and args[0] in spot:
+            var, lane = spot[args[0]]
+            if not isinstance(var, tuple):
+                held[me] = [memory.get((var, lane))]
+            elif var[0] == "list":
+                held[me] = [var[1]]
+            else:
+                held[me] = [(*var[1:], k) for k in ([lane] if lane is not None else range(4))]
+        elif op == "OpLoad":
+            held[me] = [memory.get((args[0], k)) for k in range(4)]
+        elif op == "OpCompositeConstruct":
+            held[me] = [x for a in args for x in held.get(a, [None])]
+        elif op == "OpVectorShuffle":
+            both = held.get(args[0], [None] * 4) + held.get(args[1], [None] * 4)
+            held[me] = [both[int(k)] if int(k) < len(both) else None for k in args[2:]]
+        elif op == "OpCompositeExtract" and args[0] in held:
+            held[me] = [held[args[0]][int(args[1])]] if int(args[1]) < len(held[args[0]]) else [None]
+        elif op == "OpSelect":
+            held[me] = [x or y for x, y in zip(held.get(args[1], [None] * 4), held.get(args[2], [None] * 4))]
+        elif op == "OpBitcast" and args[0] in held:
+            if w[3] in whole_kinds:
+                out.update(x for x in held[args[0]] if x)
+            else:
+                held[me] = held[args[0]]
     return out
 
 
@@ -131,7 +169,7 @@ class Inputs:
         x = self.rng.random(shape, dtype=np.float32)
         if self.round >= ROUNDS:
             # Then each line of numbers is of a size of its own, with one sign or both, so that what is gated by them opens.
-            size = self.rng.choice(np.float32([0, 0.01, 1, 1, 10, 1000, 100000]), (*shape[:-1], 1))
+            size = self.rng.choice(np.float32([0, 0.01, 1, 1, 10] if CALM else [0, 0.01, 1, 1, 10, 1000, 100000]), (*shape[:-1], 1))
             return size * (x * 2 - self.rng.integers(0, 3, (*shape[:-1], 1)).astype(np.float32))
         return x if self.round == 0 else x * 3 - 1 if self.round == 1 else np.float32(np.exp(x * 8 - 4))
 
@@ -139,8 +177,8 @@ class Inputs:
         if k not in self.kept:
             x = self.numbers(4096, 4).copy()
             bits = x.view(np.uint32)
-            for b, row, c in self.whole:
-                if b == k:
+            for b, rows, c in sorted(x for x in self.whole if isinstance(x, tuple)):
+                for row in rows if b == k else ():
                     bits[row, c] = self.rng.integers(0, 4) if self.round < ROUNDS else self.rng.choice([0, 1, 2, 4] if CALM else [0, 1, 2, 4, 16, 64])
             buf = self.dv.create_buffer_with_data(data=x.tobytes(), usage=B.UNIFORM)
             self.kept[k] = buf
@@ -151,7 +189,9 @@ class Inputs:
         if key in self.kept:
             return self.kept[key]
         cube, layers = dim.startswith("Cube"), 6 if dim == "Cube" else 12 if dim == "CubeArray" else 4 if dim in ("2DArray", "3D") else 1
-        size = (16, 16, layers if dim != "3D" else 16)
+        # Later ones are as wide as what is looked up by whole places in ARK's own: its pieces of land.
+        edge = 256 if dim == "2D" and self.round >= ROUNDS and not depth else 16
+        size = (edge, edge, layers if dim != "3D" else 16)
         form = "depth32float" if depth else {"Float": "rgba32float", "Uint": "rgba32uint", "Int": "rgba32sint"}[sampled]
         if many:
             self.kept[key] = self.samples(sampled)
@@ -167,7 +207,7 @@ class Inputs:
             self.dv.queue.submit([enc.finish()])
         else:
             for level in range(levels):
-                w, d = 16 >> level, size[2] >> level if dim == "3D" else size[2]
+                w, d = edge >> level, size[2] >> level if dim == "3D" else size[2]
                 # Most pictures hold what lies between nought and one.
                 plain = self.round >= ROUNDS and self.rng.random() < 0.5
                 data = self.rng.random((d, w, w, 4), dtype=np.float32) if plain and sampled == "Float" else self.numbers(d, w, w, 4) if sampled == "Float" else self.rng.integers(0, 4, (d, w, w, 4), dtype=np.uint32)
@@ -197,8 +237,9 @@ class Inputs:
         """A list's numbers, four an entry."""
         key = "l", k, sampled
         if key not in self.kept:
-            # A list of fractions may carry whole numbers as their bits, and nothing in the program says so.
-            whole = sampled != "Float" or self.round >= ROUNDS and self.rng.random() < 0.5
+            # A list may hold both kinds side by side, so later it is now one and now the other.
+            seen = (k if isinstance(k, str) else f"t{k}") in self.whole
+            whole = sampled != "Float" or (seen if self.round < ROUNDS or seen and CALM else self.rng.random() < (0.5 if seen else 0.2))
             most = 4 if self.round < ROUNDS or CALM else int(self.rng.choice([2, 4, 16, 64]))
             x = self.rng.integers(0, most, (ENTRIES, 4), dtype=np.uint32) if whole else self.numbers(ENTRIES, 4)
             self.kept[key] = x.tobytes()
@@ -475,7 +516,9 @@ def ask_corners(dv, text, wgsl, assemble):
                 taken[place] = dv.create_buffer_with_data(data=x.tobytes(), usage=B.VERTEX), kind, wide
         form = lambda kind, wide: {"Float": "float32", "Uint": "uint32", "Int": "sint32"}[kind] + (f"x{wide}" if wide > 1 else "")
         first = [(k, form(kind, wide), buf) for k, (buf, kind, wide) in taken.items()]
-        second = [(int(m[1]), "float32x4", taken[int(m[1])][0]) for where, *_ in mine["in"] if (m := re.search(r"@location\((\d+)\)", where)) and int(m[1]) in taken]
+        # What ARK's names and never reads, ours takes: it gets something, and must not show it.
+        spare = dv.create_buffer_with_data(data=inputs.numbers(VERTICES, 4).tobytes(), usage=B.VERTEX)
+        second = [(int(m[1]), "float32x4", taken[int(m[1])][0] if int(m[1]) in taken else spare) for where, *_ in mine["in"] if (m := re.search(r"@location\((\d+)\)", where))]
         a = handed(dv, module[0], "main", first, bound(inputs, theirs, None), outs)
         b = handed(dv, module[1], "dxbc_main", second, bound(inputs, theirs, mine), own)
         for k, (kind, *_) in outs.items():
