@@ -45,8 +45,8 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
     l.add(45u16, "bManualPlacementOnShip", .Bool, .None)
     if is_container {
         l.add(46u16, "bContainerActivated", .Bool, .None)
-        l.add(47u16, "bPoweredHasBattery", .Bool, .None)
-        l.add(48u16, "bPoweredUsingBattery", .Bool, .None)
+        l.add(47u16, "bPoweredHasBattery", .Bool, .InitialOnly)
+        l.add(48u16, "bPoweredUsingBattery", .Bool, .InitialOnly)
         l.add(49u16, "bPoweredUsingSolar", .Bool, .None)
         l.add(50u16, "bIsLocked", .Bool, .InitialOnly)
         l.add(51u16, "bIsPinLocked", .Bool, .InitialOnly)
@@ -58,6 +58,13 @@ pub fn build_stock_structure_layout(is_container: bool) -> RepLayout {
         l.add(57u16, "LinkedPowerJunctionStructureID", .Int32, .InitialOnly)
         l.add(58u16, "CurrentItemCount", .Int32, .InitialOnly)
         l.add(59u16, "MaxItemCount", .Int32, .InitialOnly)
+        l.add(71u16, "ReplicatedFuelItemClass", .Object, .InitialOnly)
+        l.add(72u16, "ReplicatedFuelItemColorIndex", .Int16, .InitialOnly)
+        l.add(74u16, "LastDeactivatedTime", .Double, .InitialOnly)
+        l.add(75u16, "LastActivatedTime", .Double, .InitialOnly)
+        for i in 0..l.properties.len() {
+            if l.properties[i].name == "LastDeactivatedTime" || l.properties[i].name == "LastActivatedTime" { l.defaults[i] = .Double { v: NEVER_SWITCHED } }
+        }
     }
     l
 }
@@ -68,6 +75,7 @@ pub fn stock_layout_for(kind: u16) -> RepLayout {
     let spec = structure_spec(kind)
     let l = build_stock_structure_layout(structure_category_has_inventory(spec.category) || spec.category == STRUCT_CAT_BED)
     if water_role(kind) == .Some(ROLE_CROP) { add_stock_crop_props(mut l) }
+    if is_pipe_class(kind) { l.add(46u16, "bHasWater", .Bool, .None) }
     // A sign's one property follows `APrimalStructure`'s.
     if cooked_sign_chars(spec.class_name) is .Some(_) { l.add(46u16, "SignText", .Str, .None) }
     if spec.category == STRUCT_CAT_DOOR {
@@ -165,6 +173,7 @@ pub fn build_stock_structure_values(layout: RepLayout, s: PlacedStructure, capac
     if spec.category == STRUCT_CAT_DOOR {
         let _ = layout.set_by_name(mut vals, "DoorOpenState", .Int8 { v: if s.is_door_open { 1i8 } else { 0i8 } })
     }
+    let _ = layout.set_by_name(mut vals, "bHasWater", .Bool { v: s.carries })
     let _ = layout.set_by_name(mut vals, "SignText", .Str { v: s.given_name.clone() })
     let _ = layout.set_by_name(mut vals, "BoxName", .Str { v: s.given_name.clone() })
     if s.inventory is .Some(inv) {

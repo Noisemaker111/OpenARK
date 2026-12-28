@@ -945,6 +945,11 @@ fn typed(raw: Vec<WireEvent>) -> Recorded {
             .collect()
 }
 
+/// When the recorded player closed their connection. Most recordings stop while they are still in the world.
+fn said_goodbye(events: &Recorded) -> Option<u64> {
+    events.iter().find(|(e, _)| e.dir == Some(WireDir::C2S) && e.name.as_deref() == Some("sns_connection_closed"))?.0.t_ms
+}
+
 fn replay(
     events: Recorded,
     layout: Option<&str>,
@@ -1065,9 +1070,19 @@ fn replay(
         count += 1;
     }
     client.wait_for("reliable acknowledgements", |c| !c.conn.has_unacked_reliable())?;
-    let end = clock::now() + Duration::from_millis(500);
+    let goodbye = said_goodbye(&events).zip(base).map(|(at, (first, start))| start + Duration::from_millis(at.saturating_sub(first)));
+    let end = goodbye.unwrap_or_else(|| clock::now() + Duration::from_millis(500));
     while let Some(left) = end.checked_duration_since(clock::now()) {
         client.receive(left)?;
+    }
+    if goodbye.is_some() {
+        // What `UNetConnection::Close` sends. The recorded player also closed their Steam session, which this one never had.
+        client.conn.close_channel(crate::packet::CONTROL_CHANNEL_INDEX, false)?;
+        client.flush()?;
+        let heard = clock::now() + Duration::from_millis(100);
+        while let Some(left) = heard.checked_duration_since(clock::now()) {
+            client.receive(left)?;
+        }
     }
     if skipped > 0 {
         return Err(format!("incomplete: sent {count}/{total}, unresolved {skipped}: {}", unsent.iter().take(3).cloned().collect::<Vec<_>>().join(", ")));
@@ -1130,6 +1145,20 @@ pub(super) fn exported_path(cache: &NetGuidCache, g: NetworkGuid) -> Option<Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_player_leaves_when_the_recorded_one_closed_their_connection() {
+        let sns = |t_ms, dir, name: &str| {
+            let mut e = WireEvent::new(t_ms, dir, "sns");
+            e.name = Some(name.into());
+            e
+        };
+        let asked = sns(5, WireDir::C2S, "sns_connect_request");
+        assert_eq!(said_goodbye(&typed(vec![asked.clone(), WireEvent::new(9, WireDir::C2S, "rpc")])), None);
+        // The server's answer to a goodbye is one too, and a player who hears none says theirs again.
+        let left = [(20, WireDir::C2S), (24, WireDir::S2C), (48, WireDir::C2S)].map(|(at, dir)| sns(at, dir, "sns_connection_closed"));
+        assert_eq!(said_goodbye(&typed([vec![asked], left.to_vec()].concat())), Some(20));
+    }
 
     fn actor(world: &mut World, id: u32, class: &str, ch: u32) {
         world.observe(

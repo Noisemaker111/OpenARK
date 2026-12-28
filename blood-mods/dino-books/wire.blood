@@ -1,0 +1,291 @@
+/// What the two halves say to each other: `arkmods spellbook <verb> <fields>`, on ARK's own console calls. The texts are
+/// those today's add-ons speak, so either half can be the old one.
+namespace dino_books
+
+pub const VERB: str = "spellbook"
+/// The longest line ARK's console call carries whole.
+priv const MAX_LINE: u64 = 840
+
+pub const FLAG_FEMALE: u8 = 1
+pub const FLAG_BABY: u8 = 2
+pub const FLAG_FAVORITE: u8 = 4
+/// Carried in the book right now; without it the dino is only remembered as discovered.
+pub const FLAG_IN_BOOK: u8 = 8
+pub const FLAG_SHINY: u8 = 16
+
+/// `v` with `places` decimals.
+pub fn fixed(v: f64, places: u32) -> str {
+    let scale = 1u64
+    for _ in 0..places { scale *= 10 }
+    let whole = std.f64.round_ties_even(std.f64.abs(v) * scale.to_f64()).to_u64()
+    let sign = if v < 0.0 && whole > 0 { "-" } else { "" }
+    if places == 0 { return "$sign$whole" }
+    let tail = "${whole % scale}"
+    while tail.len() < places.to_u64() { tail = "0$tail" }
+    "$sign${whole / scale}.$tail"
+}
+
+/// One field: nothing that ends a field or a line, and no longer than a name may be.
+priv fn field(text: str, most: u64, barred: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let n = 0u64
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        // The first byte of a letter, not one that goes on with it.
+        if b & 192 != 128 { n += 1 }
+        if n > most { break }
+        if b < 32 || b == 127 { continue }
+        let bar = false
+        for k in 0..barred.len() { if barred.byte(k) == b { bar = true } }
+        if !bar { out.push_byte(b) }
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+priv fn name(text: str) -> str { field(text, 48, "|;") }
+
+pub fn vec3_text(p: [f64; 3], places: u32) -> str { "${fixed(p[0], places)},${fixed(p[1], places)},${fixed(p[2], places)}" }
+
+pub fn parse_vec3(text: str) -> Option<[f64; 3]> {
+    let parts = text.split(",")
+    if parts.len() < 3 { return .None }
+    let out: [f64; 3] = [0.0, 0.0, 0.0]
+    for i in 0..3u64 {
+        out[i] = std.num.parse_f64(parts[i].trim()) catch { std.Malformed { .. } => return .None }
+        if !std.f64.is_finite(out[i]) { return .None }
+    }
+    .Some(out)
+}
+
+/// Lines on the wire: `label=value[=now,max]` joined by `~`, none of which a field may hold.
+pub fn encode_lines(lines: [Line]) -> str {
+    let all = Vec.new<str>()
+    for i in 0..lines.len() {
+        let gauge = if lines[i].gauge is .Some(g) { "=${fixed(g.0, 0)},${fixed(g.1, 0)}" } else { "" }
+        all.push("${field(lines[i].label, 48, "|;~=")}=${field(lines[i].value, 48, "|;~=")}$gauge")
+    }
+    std.text.join(all, "~")
+}
+
+pub fn decode_lines(text: str) -> Vec<Line> {
+    let out = Vec.new<Line>()
+    for part in text.split("~") {
+        let p = part.split("=")
+        if p.len() < 2 { continue }
+        let gauge: Option<(f64, f64)> = if p.len() > 2 {
+            let g = p[2].split(",")
+            if g.len() == 2 { try { .Some((std.num.parse_f64(g[0])?, std.num.parse_f64(g[1])?)) } catch { std.Malformed { .. } => .None } } else { .None }
+        } else { .None }
+        out.push(Line { label: p[0].clone(), value: p[1].clone(), gauge })
+    }
+    out
+}
+
+/// A dino as the pages show it.
+@derive(Eq, Show)
+pub struct Page {
+    pub id: u64
+    pub species_class: str
+    pub species_name: str
+    pub custom_name: str
+    pub level: u32
+    pub base_level: u32
+    pub flags: u8
+    pub colors: [u8; 6]
+    pub lines: Vec<Line>
+    pub species_path: str
+}
+
+/// A cast as everyone near it watches it: the same for all by its seed.
+@derive(Eq, Show)
+pub struct Cast {
+    pub id: u64
+    pub seed: u64
+    /// 0 deploy, 1 reclaim, 2 discovery begins, 3 discovery done, 4 cancel, 5 scan.
+    pub action: u8
+    pub caster: u64
+    pub caster_at: [f64; 3]
+    pub caster_yaw: f64
+    pub mine: bool
+    pub dino_class: str
+    pub dino: u64
+    pub dino_radius: f64
+    pub variant: u8
+    pub level: u32
+    pub stage: u8
+    pub shiny: bool
+    pub tier: u8
+    pub at: [f64; 3]
+    pub normal: [f64; 3]
+    pub radius: f64
+    pub ms: u32
+    /// When in the show the dino appears or goes.
+    pub appear_ms: u32
+}
+
+pub const SHOW_DEPLOY: u8 = 0
+pub const SHOW_RECLAIM: u8 = 1
+pub const SHOW_DISCOVER: u8 = 2
+pub const SHOW_DISCOVERED: u8 = 3
+pub const SHOW_CANCEL: u8 = 4
+pub const SHOW_SCAN: u8 = 5
+
+/// Takes a show off every screen that has it.
+pub fn Cast.cancelled(id: u64) -> Cast {
+    Cast { id, seed: 0, action: SHOW_CANCEL, caster: 0, caster_at: [0.0, 0.0, 0.0], caster_yaw: 0.0, mine: false, dino_class: "", dino: 0, dino_radius: 0.0, variant: 0, level: 1, stage: 1, shiny: false, tier: 1, at: [0.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], radius: 0.0, ms: 0, appear_ms: 0 }
+}
+
+/// The seal under a held book's aim, as others see it.
+@derive(Eq, Show)
+pub struct Aim {
+    pub caster: u64
+    pub unknown: bool
+    pub progress: f64
+    pub species_class: str
+    pub stage: u8
+    pub shiny: bool
+    pub at: [f64; 3]
+    pub normal: [f64; 3]
+    pub yaw: f64
+    pub radius: f64
+}
+
+priv fn bit(on: bool) -> str { if on { "1" } else { "0" } }
+
+pub fn encode_config(s: Settings) -> str {
+    let title = if s.book_name.is_empty() { "Dino Book" } else { s.book_name.clone() }
+    "$VERB cfg ${bit(s.enabled)}|${name(title)}|${s.direction}|${s.engram_level}|${s.engram_points}|${fixed(s.rules.cast_cooldown_secs, 2)}|${s.rules.book_slots[0]}"
+}
+pub fn encode_reset(slots: u64, tier: u8) -> str { "$VERB lreset $slots|${std.num.clamp(tier, 1u8, 3u8)}" }
+pub fn encode_gone(id: u64) -> str { "$VERB ldel $id" }
+pub fn encode_held(player: u64, tier: u8) -> str { "$VERB held $player|$tier" }
+pub fn encode_result(ok: bool, text: str) -> str { "$VERB res ${if ok { "ok" } else { "err" }}|${name(text)}" }
+pub fn encode_card(dino: u64, title: str, sub: str, lines: [Line]) -> str { "$VERB card $dino|${name(title)}|${name(sub)}|${encode_lines(lines)}" }
+pub fn encode_discover(dino: u64, progress: f64, paused: bool, show: u64) -> str { "$VERB disc $dino|${fixed(progress, 3)}|${bit(paused)}|$show" }
+pub fn encode_show(s: Cast) -> str {
+    "$VERB show ${s.id}|${s.seed}|${s.action}|${s.caster}|${vec3_text(s.caster_at, 1)}|${fixed(s.caster_yaw, 1)}|${bit(s.mine)}|${name(s.dino_class)}|${s.dino}|${fixed(s.dino_radius, 1)}|${s.variant}|${s.level}|${s.stage}|${bit(s.shiny)}|${s.tier}|${vec3_text(s.at, 1)}|${vec3_text(s.normal, 2)}|${fixed(s.radius, 1)}|${s.ms}|${s.appear_ms}"
+}
+pub fn encode_aim(a: Aim) -> str {
+    "$VERB aim ${a.caster}|${bit(a.unknown)}|${fixed(std.f64.clamp(a.progress, 0.0, 1.0), 2)}|${name(a.species_class)}|${std.num.clamp(a.stage, 1u8, 5u8)}|${bit(a.shiny)}|${vec3_text(a.at, 1)}|${vec3_text(a.normal, 2)}|${fixed(a.yaw, 1)}|${fixed(a.radius, 1)}"
+}
+/// The pages, in as few lines as they fit.
+pub fn encode_pages(pages: [Page]) -> Vec<str> {
+    let out = Vec.new<str>()
+    let now = ""
+    for i in 0..pages.len() {
+        let p = pages[i]
+        let c = p.colors
+        let one = "${p.id}|${name(p.species_class)}|${name(p.species_name)}|${name(p.custom_name)}|${p.level}|${p.base_level}|${p.flags}|${c[0]},${c[1]},${c[2]},${c[3]},${c[4]},${c[5]}|${encode_lines(p.lines)}|${field(p.species_path, 200, "|;")}"
+        if !now.is_empty() && now.len() + one.len() + VERB.len() + 7 > MAX_LINE { out.push("$VERB ladd $now"); now = "" }
+        now = if now.is_empty() { move one } else { "$now;$one" }
+    }
+    if !now.is_empty() { out.push("$VERB ladd $now") }
+    out
+}
+
+/// Anything the server's half says.
+@derive(Eq, Show)
+pub enum Said {
+    Config { enabled: bool, book_name: str, direction: str, cooldown_secs: f64 }
+    /// The pages follow; the holder's book carries `slots` dinos.
+    Reset { slots: u64, tier: u8 }
+    Pages { all: Vec<Page> }
+    Gone { id: u64 }
+    Discover { dino: u64, progress: f64, paused: bool, show: u64 }
+    Card { dino: u64, title: str, sub: str, lines: Vec<Line> }
+    Showing { show: Cast }
+    Aiming { aim: Aim }
+    Held { player: u64, tier: u8 }
+    Result { ok: bool, text: str }
+}
+
+priv fn u(text: str) -> u64 fails { std.Malformed } { std.num.parse_u64(text.trim()) catch { std.Overflow { .. } => fail std.Malformed { at: 0 }, _ => ? } }
+priv fn f(text: str) -> f64 fails { std.Malformed } {
+    let v = std.num.parse_f64(text.trim())?
+    if std.f64.is_finite(v) { v } else { fail std.Malformed { at: 0 } }
+}
+priv fn v3(text: str) -> [f64; 3] fails { std.Malformed } { parse_vec3(text) ?? (fail std.Malformed { at: 0 }) }
+
+priv fn parse_page(text: str) -> Page fails { std.Malformed } {
+    let p = text.split("|")
+    if p.len() < 10 { fail std.Malformed { at: 0 } }
+    let c = p[7].split(",")
+    if c.len() != 6 { fail std.Malformed { at: 0 } }
+    let colors: [u8; 6] = [0, 0, 0, 0, 0, 0]
+    for i in 0..6u64 { colors[i] = u(c[i])?.to_u8() }
+    Page {
+        id: u(p[0])?, species_class: p[1].trim(), species_name: p[2].trim(), custom_name: p[3].trim(), level: u(p[4])?.to_u32(), base_level: u(p[5])?.to_u32(),
+        flags: u(p[6])?.to_u8(), colors, lines: decode_lines(p[8]), species_path: p[9].trim(),
+    }
+}
+
+priv fn parse(kind: str, rest: str) -> Option<Said> fails { std.Malformed } {
+    let p = rest.split("|")
+    let n = p.len()
+    if kind == "cfg" && n >= 7 { return .Some(.Config { enabled: p[0].trim() == "1", book_name: p[1].trim(), direction: p[2].trim(), cooldown_secs: f(p[5])? }) }
+    if kind == "lreset" { return .Some(.Reset { slots: u(p[0])?, tier: if n > 1 { std.num.clamp(u(p[1])?, 1, 3).to_u8() } else { 1 } }) }
+    if kind == "ldel" { return .Some(.Gone { id: u(rest)? }) }
+    if kind == "ladd" {
+        let all = Vec.new<Page>()
+        for part in rest.split(";") { if !part.trim().is_empty() { all.push(parse_page(part)?) } }
+        return .Some(.Pages { all: move all })
+    }
+    if kind == "disc" && n >= 3 {
+        let dino = u(p[0])?
+        return .Some(.Discover { dino, progress: std.f64.clamp(f(p[1])?, 0.0, 1.0), paused: p[2].trim() == "1", show: if n > 3 { u(p[3])? } else { dino } })
+    }
+    if kind == "card" && n >= 4 { return .Some(.Card { dino: u(p[0])?, title: p[1].clone(), sub: p[2].clone(), lines: decode_lines(p[3]) }) }
+    if kind == "held" && n == 2 {
+        let tier = u(p[1])?
+        return if tier <= 3 { .Some(.Held { player: u(p[0])?, tier: tier.to_u8() }) } else { .None }
+    }
+    if kind == "res" && n >= 2 { return .Some(.Result { ok: p[0].trim() == "ok", text: p[1].trim() }) }
+    if kind == "show" && n >= 20 {
+        return .Some(.Showing { show: Cast {
+            id: u(p[0])?, seed: u(p[1])?, action: u(p[2])?.to_u8(), caster: u(p[3])?, caster_at: v3(p[4])?, caster_yaw: f(p[5])?, mine: p[6].trim() == "1",
+            dino_class: p[7].trim(), dino: u(p[8])?, dino_radius: f(p[9])?, variant: u(p[10])?.to_u8(), level: u(p[11])?.to_u32(), stage: u(p[12])?.to_u8(),
+            shiny: p[13].trim() == "1", tier: u(p[14])?.to_u8(), at: v3(p[15])?, normal: v3(p[16])?, radius: f(p[17])?, ms: u(p[18])?.to_u32(), appear_ms: u(p[19])?.to_u32(),
+        } })
+    }
+    if kind == "aim" {
+        if rest.trim() == "off" { return .Some(.Aiming { aim: Aim { caster: 0, unknown: false, progress: 0.0, species_class: "", stage: 1, shiny: false, at: [0.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], yaw: 0.0, radius: 0.0 } }) }
+        if n < 10 { return .None }
+        return .Some(.Aiming { aim: Aim {
+            caster: u(p[0])?, unknown: p[1].trim() == "1", progress: std.f64.clamp(f(p[2])?, 0.0, 1.0), species_class: p[3].trim(), stage: std.num.clamp(u(p[4])?, 1, 5).to_u8(),
+            shiny: p[5].trim() == "1", at: v3(p[6])?, normal: v3(p[7])?, yaw: f(p[8])?, radius: f(p[9])?,
+        } })
+    }
+    .None
+}
+
+/// Reads what follows `spellbook `.
+pub fn read_said(text: str) -> Option<Said> {
+    let t = text.trim()
+    let space = t.find(" ") catch { std.NotFound { .. } => t.len() }
+    let rest = if space < t.len() { t[space + 1..t.len()].clone() } else { "" }
+    parse(t[0..space].clone(), rest) catch { std.Malformed { .. } => .None }
+}
+
+priv fn after_verb(line: str) -> str { line[VERB.len() + 1..line.len()].clone() }
+
+test "every message comes back as it was said, and none is longer than the game carries" {
+    let show = Cast { id: 77, seed: 123456, action: SHOW_DEPLOY, caster: 99, caster_at: [1.0, 2.0, 3.0], caster_yaw: 90.0, mine: true, dino_class: "Rex_Character_BP_C", dino: std.u64.MAX, dino_radius: 180.0, variant: 1, level: 280, stage: 4, shiny: true, tier: 3, at: [400.0, 200.0, -10.5], normal: [0.0, 0.0, 1.0], radius: 430.0, ms: 1900, appear_ms: 820 }
+    assert read_said(after_verb(encode_show(show))) == .Some(.Showing { show })
+    let aim = Aim { caster: 99, unknown: true, progress: 0.42, species_class: "Dodo_Character_BP_C", stage: 2, shiny: true, at: [10.0, 20.0, 30.0], normal: [0.0, 0.0, 1.0], yaw: 15.0, radius: 180.0 }
+    assert read_said(after_verb(encode_aim(aim))) == .Some(.Aiming { aim })
+    assert read_said(after_verb(encode_discover(std.u64.MAX, 0.5, true, 9))) == .Some(.Discover { dino: std.u64.MAX, progress: 0.5, paused: true, show: 9 })
+    assert read_said(after_verb(encode_held(42, 2))) == .Some(.Held { player: 42, tier: 2 }) && read_said("held 42|4") == .None
+    assert read_said(after_verb(encode_result(false, "no|t;here"))) == .Some(.Result { ok: false, text: "nothere" })
+    let pages = Vec.new<Page>()
+    for i in 1u64..=40 { pages.push(Page { id: i, species_class: "Rex_Character_BP_C", species_name: "Tyrannosaurus Rex", custom_name: "Rex $i", level: 250, base_level: 200, flags: 1, colors: [1, 2, 3, 4, 5, 6], lines: decode_lines("Health=35000 / 38000=35000,38000~Weight=500"), species_path: "/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP_C" }) }
+    let lines = encode_pages(pages)
+    let back = Vec.new<Page>()
+    assert lines.len() > 1
+    for i in 0..lines.len() {
+        assert lines[i].len() <= MAX_LINE
+        let .Some(.Pages { all }) = read_said(after_verb(lines[i])) else { assert false; return }
+        for k in 0..all.len() { back.push(all[k].clone()) }
+    }
+    assert back == pages
+    assert fixed(-0.04, 1) == "0.0" && fixed(12.345, 2) == "12.35" || fixed(12.345, 2) == "12.34"
+    assert fixed(3.0, 3) == "3.000" && fixed(-7.25, 1) == "-7.2"
+}

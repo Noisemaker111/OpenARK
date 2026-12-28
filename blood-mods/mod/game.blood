@@ -1,0 +1,126 @@
+/// The game, as a mod sees it: whoever loaded the mod, answering one question at a time while the mod runs.
+namespace blood_mod
+
+/// The host's one function: it reads the question and writes the answer. More than the room given is asked for again
+/// with an empty question.
+pub extern service Door {
+    @indirect
+    fn ask(at: u64, host: u64, question: [u8], mut answer: [u8]) -> u64
+}
+
+priv const ROOM: u64 = 4096
+
+@derive(Copy)
+pub struct Game { priv at: u64, priv host: u64 }
+
+pub fn Game.behind(at: u64, host: u64) -> Game { Game { at, host } }
+
+/// Why the game did not do what it was asked.
+pub struct No { pub why: str }
+
+/// Asks the game something; the answer's words, or why not.
+pub fn Game.ask(g: Game, words: [str]) -> Vec<str> needs { Door } fails { No } {
+    let question = pack_words(words)
+    let room = Vec.filled<u8>(ROOM, 0u8)
+    let size = Door.ask(g.at, g.host, question.view_of(), mut room)
+    if size > ROOM {
+        room = Vec.filled<u8>(size, 0u8)
+        let _ = Door.ask(g.at, g.host, [], mut room)
+    }
+    let .Some(answer) = unpack_words(room.view_of()[0..size]) else { fail No { why: "the game's answer to ${words[0]} cannot be read" } }
+    if answer.len() == 0 { fail No { why: "the game does not know ${words[0]}" } }
+    if answer[0] != "ok" { fail No { why: if answer.len() > 1 { answer[1].clone() } else { "the game refused ${words[0]}" } } }
+    answer.slice(1, answer.len())
+}
+
+/// Asks for something where a refusal changes nothing for the caller; the host has said why in its own log.
+pub fn Game.tell(g: Game, words: [str]) needs { Door } { let _ = g.ask(words) catch { No { .. } => Vec.new<str>() } }
+
+/// What ARK's own properties of one object hold, each as JSON, in the order asked for.
+pub struct Facts { priv object: str, priv names: Vec<str>, priv values: Vec<std.json.Value> }
+
+/// Reads properties by ARK's own names: `creature:<id>`, `player:<id>`, `item:<owner>:<id>`, `class:<path>` or `rules`, and
+/// for each a path such as `MyCharacterStatusComponent.ExtraCharacterLevel`.
+pub fn Game.read(g: Game, object: str, names: [str]) -> Facts needs { Door } fails { No } {
+    let words = ["get", object.clone()].to_vec()
+    for i in 0..names.len() { words.push(names[i].clone()) }
+    let said = g.ask(words)?
+    if said.len() != names.len() { fail No { why: "the game answered ${said.len()} of ${names.len()} about $object" } }
+    let values = Vec.with_capacity<std.json.Value>(said.len())
+    for i in 0..said.len() { values.push(std.json.Value.parse(said[i]) catch { std.json.Bad { .. } => fail No { why: "$object ${names[i]} is not JSON" } }) }
+    Facts { object: object.clone(), names: names.to_vec(), values }
+}
+
+/// Every one of `what` there is, each with the same properties: `creatures`, `players`, or `items <object>`.
+pub fn Game.each(g: Game, what: str, names: [str]) -> Vec<Facts> needs { Door } fails { No } {
+    let words = ["each", what.clone()].to_vec()
+    for i in 0..names.len() { words.push(names[i].clone()) }
+    let said = g.ask(words)?
+    let wide = names.len() + 1
+    if said.len() % wide != 0 { fail No { why: "the game's answer about $what is cut" } }
+    let out = Vec.with_capacity<Facts>(said.len() / wide)
+    for row in 0..said.len() / wide {
+        let object = said[row * wide]
+        let values = Vec.with_capacity<std.json.Value>(names.len())
+        for i in 0..names.len() { values.push(std.json.Value.parse(said[row * wide + 1 + i]) catch { std.json.Bad { .. } => fail No { why: "$object ${names[i]} is not JSON" } }) }
+        out.push(Facts { object: object.clone(), names: names.to_vec(), values: move values })
+    }
+    out
+}
+
+/// The name the game knows it by, for another question.
+pub fn Facts.object(f: Facts) -> str { f.object.clone() }
+
+priv fn Facts.at(f: Facts, name: str) -> Option<view std.json.Value> {
+    for i in 0..f.names.len() { if f.names[i] == name { return f.values.get_view(i) } }
+    .None
+}
+
+/// Whether the game has this property at all.
+pub fn Facts.has(f: Facts, name: str) -> bool { if f.at(name) is .Some(v) { !v.is_null() } else { false } }
+pub fn Facts.text(f: Facts, name: str) -> str { if f.at(name) is .Some(v) { v.as_str() ?? "" } else { "" } }
+pub fn Facts.number(f: Facts, name: str, otherwise: f64) -> f64 { if f.at(name) is .Some(v) { v.as_f64() ?? otherwise } else { otherwise } }
+pub fn Facts.whole(f: Facts, name: str) -> i64 { f.number(name, 0.0).to_i64() }
+/// Numbers no double holds, such as a player's id.
+pub fn Facts.id(f: Facts, name: str) -> u64 { if f.at(name) is .Some(v) { v.as_u64() ?? 0 } else { 0 } }
+pub fn Facts.yes(f: Facts, name: str) -> bool { if f.at(name) is .Some(v) { v.as_bool() ?? false } else { false } }
+/// Whether this names another object of the game, or is a list that names one.
+pub fn Facts.refers(f: Facts, name: str) -> bool {
+    let .Some(v) = f.at(name) else { return false }
+    if v.is_null() { return false }
+    if !v.is_array() { return true }
+    for i in 0..v.len() { if v.at_view(i) is .Some(one) { if !one.is_null() { return true } } }
+    false
+}
+pub fn Facts.numbers(f: Facts, name: str) -> Vec<f64> {
+    let out = Vec.new<f64>()
+    if f.at(name) is .Some(v) { for i in 0..v.len() { if v.at_view(i) is .Some(one) { out.push(one.as_f64() ?? 0.0) } } }
+    out
+}
+pub fn Facts.texts(f: Facts, name: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    if f.at(name) is .Some(v) { for i in 0..v.len() { if v.at_view(i) is .Some(one) { out.push(one.as_str() ?? "") } } }
+    out
+}
+/// The rows of a list of structs, each one's fields as its own facts.
+pub fn Facts.rows(f: Facts, name: str) -> Vec<Facts> {
+    let out = Vec.new<Facts>()
+    let .Some(v) = f.at(name) else { return out }
+    for i in 0..v.len() {
+        let .Some(row) = v.at_view(i) else { continue }
+        let .Object { keys, values } = row else { continue }
+        let one = Facts { object: "${f.object}.$name", names: Vec.new<str>(), values: Vec.new<std.json.Value>() }
+        for k in 0..keys.len() { one.names.push(keys[k].clone()); one.values.push(values[k].clone()) }
+        out.push(move one)
+    }
+    out
+}
+
+test "facts are read by name, and one the game lacks is not a zero in disguise" {
+    let f = Facts { object: "creature:7", names: ["A", "B", "C", "D"].to_vec(), values: Vec.new<std.json.Value>() }
+    for text in ["\"Rex\"", "null", "[1, 2.5]", "[{\"Food\": \"Meat\", \"Bite\": 3}]"] { f.values.push(std.json.Value.parse(text) catch { std.json.Bad { .. } => { assert false; return } }) }
+    assert f.text("A") == "Rex" && !f.has("B") && f.number("B", -1.0) == -1.0
+    assert f.numbers("C") == [1.0f64, 2.5f64].to_vec()
+    let rows = f.rows("D")
+    assert rows.len() == 1 && rows[0].text("Food") == "Meat" && rows[0].whole("Bite") == 3
+}

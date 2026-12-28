@@ -99,6 +99,8 @@ pub fn stock_game_rules() -> Vec<GameRule> {
     r.push(rule_flag("AlwaysAllowStructurePickup", "bAlwaysAllowStructurePickup", false, false))
     r.push(rule_number("StructurePickupTimeAfterPlacement", 30.0f32, 0.0f32))
     r.push(rule_number("StructurePickupHoldDuration", 0.5f32, 0.0f32))
+    // Kept by the game mode alone: no client is told it.
+    r.push(rule_number("GlobalPoweredBatteryDurabilityDecreasePerSecond", 3.0f32, 3.0f32))
     r.push(rule_flag("AllowIntegratedSPlusStructures", "bAllowIntegratedSPlusStructures", true, false))
     r.push(rule_flag("AllowHideDamageSourceFromLogs", "bAllowHideDamageSourceFromLogs", true, false))
     r.push(rule_number("GreaterRiftActivationMultiplier", 1.0f32, 0.0f32))
