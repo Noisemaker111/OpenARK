@@ -13,10 +13,10 @@ from questions import dice, family
 LIST = Path(__file__).parent.parent / "ark-server-list" / "content.tsv"
 
 
-def listed(kind, native, origin="ARK"):
-    """Every thing of the list a player can reach, of one kind and C++ class."""
+def listed(kind, native, mods=False):
+    """Every thing of the list a player can reach, of one kind and C++ class; those of the mods our server runs too, when asked."""
     rows = (line.rstrip("\n").split("\t") for line in LIST.open() if not line.startswith("#"))
-    return [r[1] for r in rows if r[0] == kind and r[2] == native and r[3] == origin and not r[4]]
+    return [r[1] for r in rows if r[0] == kind and r[2] == native and (mods or r[3] == "ARK") and not r[4]]
 
 
 def default_object(w, kind, package):

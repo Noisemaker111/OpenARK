@@ -3,7 +3,7 @@ by its own C++ constructor and given its cooked values."""
 import re
 import struct
 
-from ark_image import Ark, Unanswered
+from ark_image import BASE, Ark, Unanswered
 from blueprints import Blueprints
 from cooked import CONTENT, Cooked, apply, class_package, put
 from engine_calls import class_of, construct, has_interfaces, register
@@ -32,21 +32,33 @@ class World:
         a.set(shared, "UPrimalGlobals", "PrimalGameDataOverride", 0)
         engine = a.alloc(a.layouts.size("UEngine"), "UEngine", zero=False)
         a.set(engine, "UEngine", "GameSingleton", shared)
-        # A dedicated server shows no game.
+        # A dedicated server shows no game and plays no sound.
+        a.write(engine, struct.pack("<Q", BASE + a.by_mangled["??_7UShooterEngine@@6BUObject@@@"]))
+        a.set(engine, "UEngine", "AudioDevice", 0)
+        a.set(engine, "UEngine", "ActiveMatinee", bytes(8))
         a.set(engine, "UEngine", "GameViewport", 0)
         a.set_global("GEngine", struct.pack("<Q", engine))
         # A server nobody changed a setting of: the numbers the game mode's own constructor sets.
         self.mode = construct(a, "AShooterGameMode")
-        self.world = a.alloc(a.layouts.size("UWorld"), "UWorld", zero=False)
+        # Nor is there a line in its settings files, so whoever asks for one keeps what they had.
+        a.set_global("GConfig", struct.pack("<Q", a.alloc(8, note="the settings files")))
+        for kind in ("Float", "Int", "Bool", "String"):
+            a.answer(f"FConfigCacheIni::Get{kind}", lambda a: 0)
+        a.set_global("GIsOfficialServer", b"\0")
+        # As the engine hands out memory for one, all zeros, and what a map's start sets set below. Nothing solid is in it.
+        self.world = a.alloc(a.layouts.size("UWorld"), "UWorld")
         a.set(self.world, "UWorld", "AuthorityGameMode", self.mode)
+        a.write(self.world, struct.pack("<Q", BASE + a.by_mangled["??_7UWorld@@6BUObject@@@"]))
         # The part of the map every actor is in.
-        self.level = a.alloc(a.layouts.size("ULevel"), "ULevel", zero=False)
+        self.level = a.alloc(a.layouts.size("ULevel"), "ULevel")
         a.set(self.level, "ULevel", "OwningWorld", self.world)
         a.set(self.level, "ULevel", "ObjectFlags", 0)
         a.set(self.level, "ULevel", "Outer", self.world)
         a.set_global("GWorld", struct.pack("<Q", self.world))
         # The switch translators test a build with, off unless the server is started with it.
         a.set_global("GTestLocalization", b"\0\0\0\0")
+        # What translates is there before anybody asks, and has nothing to do: the server speaks English.
+        a.set(a.call("FTextLocalizationManager::Get"), "FTextLocalizationManager", "bIsEnglish", 1)
         self.state = construct(a, "AShooterGameState")
         a.set(self.world, "UWorld", "GameState", self.state)
         a.set(self.world, "UWorld", "Class", class_of(a, "UWorld"))
@@ -59,8 +71,18 @@ class World:
         a.set(self.world, "UWorld", "FrameCounter", 30000)
         a.set_global("GFrameCounter", struct.pack("<Q", 30000))
         a.set(self.world, "UWorld", "ParameterCollectionInstances", bytes(16))
-        a.set(self.level, "ULevel", "Actors", bytes(16))
+        for field, value in (("Outer", 0), ("ObjectFlags", 0), ("bIsRunningConstructionScript", 0), ("bStartup", 0), ("OnActorSpawned", bytes(a.layouts.field("UWorld", "OnActorSpawned")[1]))):
+            a.set(self.world, "UWorld", field, value)
+        # The game around the map, before a day has begun in it.
+        a.set(self.world, "UWorld", "OwningGameInstance", construct(a, "UShooterGameInstance"))
         a.set(self.world, "UWorld", "PersistentLevel", self.level)
+        a.set(self.world, "UWorld", "CurrentLevel", self.level)
+        a.set(self.world, "UWorld", "WorldType", 1)  # a game's
+        # The trees everything is looked up in by where it stands, empty.
+        for field, of in (("InternalPrimitiveOctree", "UPrimitiveComponent *,FInternalPrimitiveOctreeSemantics"), ("InternalActorComponentOctree", "UActorComponent *,FInternalActorCompOctreeSemantics")):
+            self._tree(field, 0, of)
+        for k in range(19):
+            self._tree("InternalSpecializedPrimitiveOctree", k, "UPrimitiveComponent *,FInternalPrimitiveOctreeSemantics")
         # What waits: timers and the scripts' own delays, none so far.
         timers = a.alloc(a.layouts.size("FTimerManager"), "FTimerManager")
         a.call("??0FTimerManager@@QEAA@XZ", timers)
@@ -70,6 +92,12 @@ class World:
         a.call("??0FLatentActionManager@@QEAA@XZ", delays)
         # The settings a map starts from. A map's own changes to them are not in any class.
         self.settings = construct(a, "APrimalWorldSettings")
+        # A level's first actor is its settings.
+        first = a.alloc(8, note="the actors of the level")
+        a.write(first, struct.pack("<Q", self.settings))
+        a.set(self.level, "ULevel", "Actors", struct.pack("<Qii", first, 1, 1))
+        # What the server tells players the time is: its own.
+        a.set(self.state, "AShooterGameState", "NetworkTime", 1000.0)
         for name in ("UWorld::GetWorldSettings", "AActor::GetWorldSettings"):
             a.answer(name, lambda a: self.settings)
         for name in ("AActor::ForceNetUpdate", "UPrimalCharacterStatusComponent::NetSyncMaxStatusValues", "UPrimalCharacterStatusComponent::ServerSyncReplicatedValues"):
@@ -81,6 +109,14 @@ class World:
         a.answer("UObjectBaseUtility::GetName", self._name)
         # An item's number in the world decides nothing about it.
         a.answer("UPrimalItem::GenerateItemID", lambda a: None)
+
+    def _tree(self, field, k, of):
+        a = self.ark
+        tree = a.alloc(a.layouts.size(f"TOctree<{of}>"), f"TOctree<{of}>")
+        middle = a.alloc(12, note="the middle of the world")
+        a.write(middle, bytes(12))
+        a.call(f"TOctree<{of}>::TOctree<{of}>", tree, middle, 2097152.0)
+        a.write(self.world + a.layouts.field("UWorld", field)[0] + 8 * k, struct.pack("<Q", tree))
 
     def _name(self, a):
         """`GetName(Answer)`: the map's for the world, which some items look different on; a thing's begins with its class's."""
@@ -171,6 +207,18 @@ class World:
             if letter:
                 a.set(at, "UClass", "SuperStruct", class_of(a, letter + native))
         return at
+
+    def new(self, cls):
+        """An object of any class, as ARK's own code makes one."""
+        name = self.ark.class_names[cls]
+        if name[0] != "/":
+            return self.made(name, {})
+        self.cooked.read([name])
+        return self.thing(self.blueprints.native_class(self.cooked.native(name)), name)
+
+    def is_actor(self, cls):
+        name = self.ark.class_names[cls]
+        return (name if name[0] != "/" else self.blueprints.native_class(self.cooked.native(name)))[0] == "A"
 
     def made(self, kind, props):
         """An object as its constructor and then its cooked values leave it."""

@@ -3,6 +3,7 @@ import ctypes
 import math
 import re
 import struct
+from decimal import ROUND_HALF_UP, Context, Decimal
 
 from ark_image import BASE, Double, GoOn, Unanswered
 
@@ -59,6 +60,12 @@ def _strncpy(a):
     return to
 
 
+def _wcsncpy(a):
+    to, source, n = a.arg(0), a.arg(1), a.arg(2)
+    a.write(to, a.wide(source).encode("utf-16-le")[:2 * n].ljust(2 * n, b"\0"))
+    return to
+
+
 def _malloc(a, first=0):
     return a.alloc(max(a.arg(first), 1), note="memory ARK allocated", zero=False)
 
@@ -106,6 +113,49 @@ def _name(wide):
     return make
 
 
+def _name_text(add):
+    """`FName::ToString(FString&)`, or added to what the string holds."""
+    def make(a):
+        index, number = struct.unpack("<ii", a.read(a.arg(0), 8))
+        text = a.name_of_index[index] + (f"_{number - 1}" if number else "")
+        if add and a.i32(a.arg(1) + 8):
+            text = a.wide(a.u64(a.arg(1))) + text
+        raw = text.encode("utf-16-le") + b"\0\0"
+        chars = a.alloc(len(raw), note="text")
+        a.write(chars, raw)
+        a.write(a.arg(1), struct.pack("<Qii", chars, len(raw) // 2, len(raw) // 2))
+    return make
+
+
+def _new_object(a):
+    """`StaticConstructObject(Class, Outer, ...)`: the object as its constructor leaves it."""
+    made = a.make_new(a.arg(0))
+    a.set(made, "UObject", "Outer", a.arg(1))
+    return made
+
+
+def _spawn(a):
+    """`UWorld::SpawnActor(Class, Location, Rotation, Parameters)`: the actor, standing there. What its own scripts do as
+    it comes into the world is theirs, and asked as theirs."""
+    cls, place, turn, more = a.arg(1), a.arg(2), a.arg(3), a.arg(4)
+    if not cls or not a.is_actor(cls):
+        return 0
+    place, turn = a.read(place, 12) if place else bytes(12), a.read(turn, 12) if turn else bytes(12)
+    owner, instigator = a.u64(more + 0x10), a.u64(more + 0x18)
+    made = a.make_new(cls)
+    a.set(made, "AActor", "Owner", owner)
+    a.set(made, "AActor", "Instigator", instigator)
+    root = a.get(made, "AActor", "RootComponent")
+    if root:
+        given = a.alloc(32, note="where it is put")
+        a.write(given, turn)
+        a.call("FRotator::Quaternion", given, given + 16)
+        a.set(root, "USceneComponent", "ComponentToWorld", a.read(given + 16, 16) + place + bytes(4) + struct.pack("<4f", 1, 1, 1, 0))
+        a.set(root, "USceneComponent", "RelativeLocation", place)
+        a.set(root, "USceneComponent", "RelativeRotation", turn)
+    return made
+
+
 def _dice(a):
     """`rand() * (1/32767)` style rolls: the asker lists the results it wants, and both sides are given the same."""
     if a.building:
@@ -125,6 +175,11 @@ def class_of(a, name, parent=None):
         _list_object(a, at, OBJECT_SLOTS - len(a.classes))
         # A loaded class: none of the marks of one being destroyed.
         a.set(at, "UClass", "ObjectFlags", 0)
+        a.set(at, "UClass", "Name", name_bytes(a, name.rsplit("/", 1)[-1] + "_C" if "/" in name else name[1:]))
+        a.set(at, "UClass", "Outer", 0)
+        # How many objects were named after it.
+        a.set(at, "UClass", "ClassUnique", 0)
+        a.set(at, "UClass", "Class", at if name == "UClass" else class_of(a, "UBlueprintGeneratedClass" if "/" in name else "UClass"))
         if name in a.class_flags:
             a.set(at, "UClass", "ClassFlags", a.class_flags[name][0])
         if name[0] in "UA" and "/" not in name:
@@ -253,13 +308,17 @@ def _object_list(a):
     a.set(at, kind, "MaxElements", OBJECT_SLOTS)
 
 
-def construct(a, kind, more=0):
+def construct(a, kind, more=0, before=None):
     """A new object of a native class, as its own C++ constructor leaves it, with room behind it for `more` bytes of
-    Blueprint variables."""
+    Blueprint variables. `before` is told where it is before the constructor runs."""
+    # One constructor may make an object of its own.
+    outer = a.building, a.subobject_classes, a.sealed
     a.subobject_classes, a.sealed = {}, []
     obj = a.alloc(a.layouts.size(kind) + more, kind)
     a.set(obj, kind, "Class", class_of(a, kind))
     register(a, obj)
+    if before:
+        before(obj)
     # What the engine hands a constructor: the object it is for, and lists it keeps for afterwards.
     given = a.alloc(a.layouts.size("FPostConstructInitializeProperties"), "FPostConstructInitializeProperties")
     a.building = True
@@ -271,10 +330,10 @@ def construct(a, kind, more=0):
             # The compiler put this constructor inside the function the engine makes such objects with.
             a.set(given, "FPostConstructInitializeProperties", "Obj", obj)
             a.call(f"InternalConstructor<{kind}>", given)
+        for at, size in a.sealed:
+            a.unfill(at + 8, size - 8)
     finally:
-        a.building = False
-    for at, size in a.sealed:
-        a.unfill(at + 8, size - 8)
+        a.building, a.subobject_classes, a.sealed = outer
     return obj
 
 
@@ -308,7 +367,8 @@ def _part_function(a):
 
 def _asset(m):
     """An asset a constructor names: something to point at. A Blueprint has no class yet, which a constructor looks for."""
-    return lambda a: a.alloc(0x400, note=f"asset {m[1]}", zero=m[1] == "UBlueprint")
+    # A constructor looks an asset up once and keeps it in a static for every object after.
+    return lambda a: a.alloc(0x400, note=f"asset {m[1]}", zero=m[1] == "UBlueprint", keep=True)
 
 
 def _find_function(of_class):
@@ -351,7 +411,44 @@ def _new_year(a):
     a.write(a.arg(0), struct.pack("<8H", 2026, 1, 4, 1, 0, 0, 0, 0))
 
 
+def _printf(a):
+    """`_vsnwprintf(Buffer, Count, Format, Arguments)`."""
+    to, room, form, at = a.arg(0), a.arg(1), a.wide(a.arg(2)), a.arg(3)
+
+    def one(m):
+        nonlocal at
+        if m[4] == "%":
+            return "%"
+        if "*" in m[0]:
+            raise Unanswered(f"a width from the arguments in {form!r}")
+        raw, at = a.u64(at), at + 8
+        flags = "%" + m[1] + m[2]
+        if m[4] in "fFgGeE":
+            x = struct.unpack("<d", struct.pack("<Q", raw))[0]
+            if m[4] in "fF" and math.isfinite(x) and not m[1]:  # Microsoft's rounds a half away from nothing
+                wide, _, after = m[2].partition(".")
+                exact = Decimal(x).quantize(Decimal(1).scaleb(-int(after or 6)), ROUND_HALF_UP, Context(prec=400))
+                return f"{exact:f}".rjust(int(wide or 0))
+            return (flags + m[4]) % x
+        if m[4] in "di":
+            bits = 64 if m[3] in ("ll", "I64") else 32
+            raw &= (1 << bits) - 1
+            return (flags + "d") % (raw - (1 << bits) if raw >> bits - 1 else raw)
+        if m[4] in "uxX":
+            return (flags + m[4].replace("u", "d")) % (raw if m[3] in ("ll", "I64") else raw & 0xFFFFFFFF)
+        if m[4] == "c":
+            return chr(raw & 0xFFFF)
+        if m[4] == "s":
+            return (flags + "s") % (a.wide(raw) if raw else "(null)")
+        raise Unanswered(f"printing {m[0]}")
+    text = re.sub(r"%([-+ 0#]*)([\d*]*(?:\.[\d*]+)?)(ll|I64|l|h)?(\w|%)", one, form)
+    a.write(to, (text[:room].encode("utf-16-le") + bytes(2))[:2 * room])
+    return len(text) if len(text) <= room else -1
+
+
 def install(a):
+    # Names of the channels a part answers to, for the editor and for saving: the game reads the answers themselves.
+    a.answer("FCollisionResponse::UpdateArrayFromResponseContainer", lambda a: None)
     a.built_parts = BUILT_PARTS
     a.classes, a.class_names, a.subobject_classes = {}, {}, {}
     a.functions, a.no_code = {}, set()
@@ -376,6 +473,30 @@ def install(a):
     a.handlers["KERNEL32!GetSystemTime"] = _new_year
     # Collision profiles come from an ini file and decide nothing a number is made of.
     a.answer("FBodyInstance::LoadProfileData", lambda a: None)
+    # Numbers every material shares: only drawing reads them.
+    a.answer("UMaterialParameterCollectionInstance::SetScalarParameterValue", lambda a: 1)
+    a.answer("UMaterialParameterCollectionInstance::SetVectorParameterValue", lambda a: 1)
+    a.answer("?ToString@FName@@QEBAXAEAVFString@@@Z", _name_text(False))
+    a.answer("?AppendString@FName@@QEBAXAEAVFString@@@Z", _name_text(True))
+    a.answer("StaticConstructObject", _new_object)
+    a.answer("?SpawnActor@UWorld@@QEAAPEAVAActor@@PEAVUClass@@PEBVFVector@@PEBVFRotator@@AEBUFActorSpawnParameters@@@Z", _spawn)
+    a.answer("AActor::ExecuteConstruction", lambda a: None)
+    a.answer("AActor::PostActorConstruction", lambda a: None)
+    # What loads pictures and sounds as they come near: a server shows none, so whatever it is told it does nothing.
+    a.handlers["the streaming of pictures"] = lambda a: 0
+    still = a.alloc(8 * 64, note="the streaming manager's functions", keep=True)
+    a.write(still, struct.pack("<Q", a._slot("the streaming of pictures")) * 64)
+    streaming = a.alloc(0x100, note="the streaming manager", keep=True)
+    a.write(streaming, struct.pack("<Q", still))
+    a.set_global("StreamingManagerCollection", struct.pack("<Q", streaming))
+    # The sky is drawn by a program of its own, which a server does not start.
+    a.answer("ATrueSkySequenceActor::SetTime", lambda a: None)
+    # The server is started without options here.
+    a.answer("FCommandLine::Get", lambda a: a.empty_text)
+    a.empty_text = a.alloc(2, note="no options", keep=True)
+    # Undo and saving are the editor's.
+    a.answer("UObject::Modify", lambda a: 0)
+    a.answer("UObjectBaseUtility::MarkPackageDirty", lambda a: None)
     a.answer("FBodyInstance::SetCollisionProfileName", lambda a: None)
     a.answer_all(r"FCollisionResponse::(\w+Array|SetCollisionResponseContainer)", lambda m: lambda a: 1)
     a.answer("UCollisionProfile::Get", lambda a: a.alloc(0x400, note="the collision profiles", zero=False))
@@ -383,7 +504,7 @@ def install(a):
     # A fresh server's folders are empty.
     a.answer_all(r"FFileHelper::LoadFileTo\w+", lambda m: lambda a: 0)
     a.answer("atexit", lambda a: 0)
-    a.building = False
+    a.building, a.sealed = False, []
     a.assets, a.unreadable = {}, {}
     c = "MSVCR120"
     for n in ("sinf", "cosf", "tanf", "asinf", "acosf", "atanf", "sqrtf", "floorf", "expf", "logf", "log10f"):
@@ -399,9 +520,11 @@ def install(a):
     a.handlers[f"{c}!_wcsnicmp"] = _wcsnicmp
     a.handlers[f"{c}!memcpy"] = a.handlers[f"{c}!memmove"] = _memcpy
     a.handlers[f"{c}!strncpy"] = _strncpy
+    a.handlers[f"{c}!wcsncpy"] = _wcsncpy
     a.handlers[f"{c}!strlen"] = lambda a: len(a.text(a.arg(0)))
     a.handlers[f"{c}!wcslen"] = lambda a: len(a.wide(a.arg(0)))
     a.handlers[f"{c}!memset"] = _memset
+    a.handlers[f"{c}!_vsnwprintf"] = _printf
     a.handlers[f"{c}!memcmp"] = _memcmp
     a.handlers[f"{c}!rand"] = _dice
     a.handlers[f"{c}!_isnan"] = lambda a: int(math.isnan(a.darg(0)))
@@ -412,7 +535,8 @@ def install(a):
     a.set_global("GIsGameThreadIdInitialized", b"\1")
     for n in ("InitializeCriticalSection", "SetCriticalSectionSpinCount", "DeleteCriticalSection", "EnterCriticalSection", "LeaveCriticalSection"):
         a.handlers[f"KERNEL32!{n}"] = lambda a: None
-    a.handlers["KERNEL32!InitializeCriticalSectionAndSpinCount"] = lambda a: 1
+    for n in ("InitializeCriticalSectionAndSpinCount", "TryEnterCriticalSection"):
+        a.handlers[f"KERNEL32!{n}"] = lambda a: 1
     a.handlers[f"{c}!_onexit"] = lambda a: a.arg(0)
     a.answer("FMemory::Malloc", _malloc)
     a.answer("FMemory::Realloc", _realloc)

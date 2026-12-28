@@ -9,6 +9,8 @@ pub struct StockFunction {
     /// 1-based first line in `file`, and how many.
     pub line: u64
     pub lines: u64
+    /// Whether it needs an object of its class.
+    pub is_method: bool
 }
 
 /// `Class` and `Function` of `Class::Function`.
@@ -54,6 +56,7 @@ pub fn read_index(dir: str) -> Vec<StockFunction> needs { std.sys.Fs } fails { R
             name: cols[0].clone(), address: hex_of(cols[1]), file: cols[2].clone(),
             line: std.num.parse_u64(cols[3]) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 },
             lines: std.num.parse_u64(cols[4]) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 },
+            is_method: cols.len() > 5u64 && cols[5].contains(" * this"),
         })
     }
     out
@@ -83,13 +86,13 @@ pub struct ProgramFacts {
     pub unnamed: Set<str>
 }
 
-priv fn u32_at(b: [u8], at: u64) -> u32 {
+fn u32_at(b: [u8], at: u64) -> u32 {
     b[at].to_u32() + b[at + 1u64].to_u32() * 256u32 + b[at + 2u64].to_u32() * 65536u32 + b[at + 3u64].to_u32() * 16777216u32
 }
 
 /// The address a rip-relative operand at `at` points at. Bytes that are not an instruction give an address no function has.
 @overflow(wrap)
-priv fn relative(b: [u8], at: u64, va: u64) -> u64 {
+fn relative(b: [u8], at: u64, va: u64) -> u64 {
     let d = u32_at(b, at).to_u64()
     let next = IMAGE_BASE + va + at + 4u64
     if d >= 0x8000_0000u64 { next + d - 0x1_0000_0000u64 } else { next + d }
@@ -129,7 +132,7 @@ pub fn read_program(exe: str, functions: Vec<StockFunction>, gaps: Set<u64>, tab
 }
 
 /// Where the bytes of a loaded address are in the file.
-priv fn file_offset(b: [u8], address: u64) -> Option<u64> {
+fn file_offset(b: [u8], address: u64) -> Option<u64> {
     if address < IMAGE_BASE { return .None }
     let va = address - IMAGE_BASE
     let pe = u32_at(b, 0x3cu64).to_u64()

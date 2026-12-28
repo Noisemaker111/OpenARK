@@ -194,12 +194,14 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let outcome = srv.structures.place_structure(req, owner_nm, tribe_nm, srv.collision, mut srv.guid_cache)
             if outcome is .Rejected { reason } { srv.log_net("[net-place] pi=$pi skind=$skind refused: $reason") }
             if outcome is .Placed { snapped, .. } {
+                srv.tell_piece_builder(srv.structures.structures.len() - 1u64, ai)
                 srv.total_structures_placed += 1u64
                 srv.structures.structures[srv.structures.structures.len() - 1u64].last_ally_secs = srv.world_time_secs()
                 srv.rank_new_structure(pi, srv.structures.structures.len() - 1u64)
                 if std.mem.take(mut srv.structures.replacing) is .Some(old) { srv.demolish_structure(pi, ai, srv.structures.structures[old].actor_guid, false) }
                 srv.snap_wiring(srv.structures.structures.len() - 1u64)
                 srv.piece_built(srv.structures.structures.len() - 1u64, snapped)
+                srv.tell_piece_placed(srv.structures.structures.len() - 1u64, ai)
                 if inv_item_opt.is_some() {
                     if srv.inventories[ai].remove_by_id(pargs.place_using_item_id, 1u32) is .Some((_, rem, _)) {
                         srv.weigh(ai)
@@ -481,8 +483,7 @@ fn ArkServer.respawn_at(mut srv: ArkServer, pi: u64, spawn_point_id: i32, spawn_
                 .Denied { .. } => .None
             }
         } else {
-            let pt = srv.start_point(spawn_point_id, spawn_region_index)
-            .Some((pt, 0.0f32))
+            srv.start_point(spawn_point_id, spawn_region_index)
         }
         if respawn_pt is .Some((pt, yaw)) { srv.respawn_survivor(pi, pt, yaw) }
     }

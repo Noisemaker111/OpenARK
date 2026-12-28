@@ -53,8 +53,9 @@ fn text_of(path: str) -> str needs { std.sys.Fs } fails { ReadFault } {
     }
 }
 
-/// `gone` are the scripts left out before, of which only the count is kept.
-pub fn write_content(dir: str, move entries: Vec<ContentEntry>, gone: Vec<LeftOut>, bases: Map<str, str>) needs { std.sys.Fs } fails { ReadFault } {
+/// `gone` are the scripts left out before, of which only the count is kept, and `known` the names a kept list has: they stay
+/// in their places, so that a rule changes only the lines it is about.
+pub fn write_content(dir: str, move entries: Vec<ContentEntry>, gone: Vec<LeftOut>, known: Vec<str>, bases: Map<str, str>) needs { std.sys.Fs } fails { ReadFault } {
     entries.sort_by { a, b =>
         let x = "${a.from} ${a.native} ${a.key}"
         let y = "${b.from} ${b.native} ${b.key}"
@@ -62,10 +63,12 @@ pub fn write_content(dir: str, move entries: Vec<ContentEntry>, gone: Vec<LeftOu
     }
     let all: Set<str> = Set.new()
     for i in 0..entries.len() { if entries[i].left_out.is_empty() { for k in 0..entries[i].names.len() { let _ = all.insert(entries[i].names[k].clone()) } } }
-    let names = Vec.new<str>()
-    let seen = all.items_view()
-    for i in 0..seen.len() { names.push(seen[i].clone()) }
-    names.sort()
+    let names = known.clone()
+    if names.is_empty() {
+        let seen = all.items_view()
+        for i in 0..seen.len() { names.push(seen[i].clone()) }
+        names.sort()
+    }
     let place: Map<str, u64> = Map.new()
     let table = std.bytes.Bytes.new()
     for i in 0..names.len() { place.insert(names[i].clone(), i); table.push_str("${names[i]}\n") }
@@ -96,6 +99,8 @@ pub fn write_content(dir: str, move entries: Vec<ContentEntry>, gone: Vec<LeftOu
         if package != open { scripts.push_str("@$package\t${e.native}\t${e.from}\n"); open = package.clone() }
         scripts.push_str("${e.key[at + 2u64..e.key.len()]}\t${std.text.join(ids, " ")}${if e.is_event { "\te" } else { "" }}\n")
     }
+    // The classes the values belong to, which a creature's parts are of.
+    for i in 0..names.len() { let at = names[i].find("::") catch { NotFound => continue }; let _ = used.insert(names[i][0u64..at].clone()) }
     let reasons = dropped.keys_view()
     for i in 0..reasons.len() { scripts.push_str("-\t${reasons[i]}\t${dropped.lookup(reasons[i]) ?? 0u64}\n") }
     let kinds = std.bytes.Bytes.new()

@@ -12,6 +12,18 @@ type, by the numbers and names the script itself mentions, and with objects of t
 reaches a statement no run before it did. An event's code sits in its class's event graph, so what counts is what can be
 reached there from that event, also what goes on after a delay.
 
+Some branches no input opens: the made-up world has no tamed dinosaur to find, no trace that hits. Those are opened by an
+answer given to both interpreters. First every call or cast that found nobody leaves an object instead (what ARK really gave
+is compared before that); then the branch itself goes the other way the first time it is reached. What follows is compared
+as always, so this proves the code behind the branch, not the native function whose answer was replaced: that one is
+compared as it came, and is an entry of its own.
+
+A level's script is asked in its map's file, with the actors standing in it that the script speaks of. An actor a script spawns
+is made and put in its place; what its own scripts do as it starts is asked as theirs.
+
+Two parts of our side are made by programs that read ARK's, never by hand: `stock-answers/plain_natives.py` (engine functions
+that only read or set a field) and `stock-answers/struct_starts.py` (what each struct's own constructor leaves in it).
+
 Written down for each run: every statement in order, what each left in the variable it sets, what every call was handed, and
 what came back.
 

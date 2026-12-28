@@ -18,6 +18,9 @@ CHANGES = (*LETS, SET_ARRAY, ADD_MANY, CLEAR_MANY, REMOVE_MANY, BIND)
 NODE_ONLY, POINTER, NUMBER = (0x04, 0x4E, 0x4F, 0x51, 0x5D), (0x00, 0x01, 0x48, 0x20), (0x06, 0x4C, 0x5B, 0x1D, 0x1E)
 TWO, POINTER_NODE = (0x0F, 0x14, 0x43, 0x44, 0x5C, 0x5F, 0x60, 0x62, 0x65), (0x13, 0x2E, 0x42, 0x52, 0x54)
 
+# The answers of ARK's own code in a dedicated server, whatever the script's object is.
+ON_A_SERVER = {"IsDedicatedServer": True, "IsServer": True, "IsStandalone": False, "IsClient": False, "IsRunningOnClient": False}
+
 
 @dataclass
 class Node:
@@ -132,9 +135,24 @@ class Code:
         for s in node.subs:
             yield from self.inside(s)
 
+    def _always(self, n):
+        """What a condition is on every dedicated server, or nothing: only what asks which kind of program it is in."""
+        while n.op in (CONTEXT, CONTEXT_SILENT):
+            n = n.subs[1]
+        if n.op == LOCAL:
+            made = [m.subs[1] for m in self.statements.values() if m.op in LETS and m.subs[0].op == LOCAL and m.subs[0].text == n.text]
+            return self._always(made[0]) if len(made) == 1 and made[0].op != LOCAL else None
+        if n.op not in (FINAL, VIRTUAL):
+            return None
+        name = called(n)
+        if name == "Not_PreBool":
+            inside = self._always(n.subs[0])
+            return None if inside is None else not inside
+        return ON_A_SERVER.get(name)
+
     def reach(self, entry=0):
         """The statements that can run from `entry` on. A jump to a computed place goes nowhere here: who calls with the
-        place asks from there."""
+        place asks from there. What only a player's own program does is left out, and nothing else."""
         found, waiting = set(), [entry]
         while waiting:
             at = waiting.pop()
@@ -142,9 +160,10 @@ class Code:
                 continue
             found.add(at)
             n = self.statements[at]
-            if n.op in (JUMP, JUMP_IF_NOT, PUSH):
+            always = self._always(n.subs[0]) if n.op in (JUMP_IF_NOT, POP_IF_NOT) else None
+            if n.op in (JUMP, PUSH) or n.op == JUMP_IF_NOT and always is not True:
                 waiting.append(n.number)
-            if n.op not in (JUMP, RETURN, POP, COMPUTED, END) and self.after[at] is not None:
+            if n.op not in (JUMP, RETURN, POP, COMPUTED, END) and always is not False and self.after[at] is not None:
                 waiting.append(self.after[at])
         return found
 

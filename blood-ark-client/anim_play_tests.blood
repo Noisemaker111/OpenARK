@@ -1,0 +1,59 @@
+namespace blood_ark_client
+
+priv fn about(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.0001f32 }
+
+priv fn put_at(x: f32) -> SkelTransform { SkelTransform { pos_x: x, ..SkelTransform.identity() } }
+
+/// A leg of three bones, each one further along than the one above it.
+priv fn leg() -> Vec<SkelBone> {
+    [
+        SkelBone { name: "hip", parent: .None, local: put_at(0.0f32) }, SkelBone { name: "knee", parent: .Some(0u64), local: put_at(1.0f32) },
+        SkelBone { name: "foot", parent: .Some(1u64), local: put_at(1.0f32) },
+    ]
+}
+
+test "a bone that is turned takes those below it along, and all of them hang on their parents again after" {
+    let bones = leg()
+    let b = AnimInBody.of(bones.map { x => x.local })
+    let half = SkelTransform { rot_z: 0.70710677f32, rot_w: 0.70710677f32, ..b.bone(bones.view_of(), 1u64) }
+    b.bend(bones.view_of(), 1u64, half, 1.0f32)
+    let foot = b.bone(bones.view_of(), 2u64)
+    assert about(foot.pos_x, 1.0f32) && about(foot.pos_y, 1.0f32)
+    let out = b.on_parents(bones.view_of())
+    assert about(out[2].pos_x, 1.0f32) && about(out[2].pos_y, 0.0f32) && about(out[1].rot_z, 0.70710677f32)
+}
+
+test "a layer comes in over the bones below the one it begins at" {
+    let bones = leg()
+    let raised = bones.map { x => SkelTransform { pos_y: 4.0f32, ..x.local } }
+    let stands = bones.map { x => x.local }
+    let out = blend_layers(bones.view_of(), stands, [raised], [(0u64, 0.0f32), (0u64, 0.5f32), (0u64, 1.0f32)], false)
+    assert about(out[0].pos_y, 0.0f32) && about(out[1].pos_y, 2.0f32) && about(out[2].pos_y, 4.0f32)
+}
+
+/// Two animations of a second each; a script picks one, and half a second is taken to change over.
+priv fn stand_or_walk() -> (AnimGraph, AnimBook) {
+    let book = AnimBook { pictures: [AnimPicture { path: "stand", long: 1.0f32 }, AnimPicture { path: "walk", long: 1.0f32 }] }
+    let sequence = AnimNode { kind: "SequencePlayer", does: .PlaysSequence, repeats: true, set: AnimSet { rate: 1.0f32 } }
+    let g = AnimGraph {
+        root: .Some(0u64),
+        nodes: [
+            AnimNode { kind: "BlendListByBool", does: .PicksByBool, from: [.Some(1u64), .Some(2u64)], over_s: [0.5f32, 0.5f32] },
+            AnimNode { picture: .Some(1u64), ..sequence.clone() }, AnimNode { picture: .Some(0u64), ..sequence.clone() },
+        ],
+    }
+    (g, book)
+}
+
+test "whoever starts to walk changes over from standing, and only what is seen goes on" {
+    let (g, book) = stand_or_walk()
+    let p = PlayingGraph.of(g)
+    p.begin(g, book)
+    p.step(g, book, 0.1f32)
+    assert p.ticks.len() == 1u64 && p.ticks[0].node == 2u64 && about(p.ticks[0].seen, 1.0f32)
+    p.set[0].picks = 1i64
+    p.step(g, book, 0.25f32)
+    assert p.ticks.len() == 2u64 && about(p.ticks[0].seen, 0.5f32) && about(p.time(g, p.ticks[0]), 0.25f32) && about(p.time(g, p.ticks[1]), 0.35f32)
+    p.step(g, book, 0.25f32)
+    assert p.ticks.len() == 1u64 && p.ticks[0].node == 1u64
+}
