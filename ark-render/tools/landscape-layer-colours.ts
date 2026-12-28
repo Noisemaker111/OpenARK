@@ -107,7 +107,7 @@ export function layerColours(content: string, pkg: ParsedPackage, mip: (e: Uasse
   /** A mask stretched over the landscape (`LandscapeLayerCoords`), clamped at its edges. */
   const mask = (ref: UPropVal | undefined, scale: number): Paint => {
     const e = target(ref);
-    if (!e) throw new Error(`a landscape mask is not packed in ${pkg.path}`);
+    if (!e) throw new Error(`a landscape mask is not packed in ${pkg.filePath}`);
     const { format, width, height, data } = mip(e);
     const decode = format === "PF_DXT1" ? decodeDxt1 : format === "PF_DXT5" ? decodeDxt5 : decodeBgra8;
     const rgba = decode(data, width, height);
@@ -135,7 +135,7 @@ export function layerColours(content: string, pkg: ParsedPackage, mip: (e: Uasse
       }
       at = target(p.Parent);
     }
-    if (!at) throw new Error(`${instance.objectName} leads to no material in ${pkg.path}`);
+    if (!at) throw new Error(`${instance.objectName} leads to no material in ${pkg.filePath}`);
     return { material: at, key: (base ?? at).objectName, params };
   };
 
@@ -236,7 +236,7 @@ export function layerColours(content: string, pkg: ParsedPackage, mip: (e: Uasse
     let colour = cache.get(id);
     if (colour === undefined) {
       const blend = blends.find((b) => target(b.Material) === material);
-      if (!blend) throw new Error(`${material.objectName} has no layer blend in ${pkg.path}`);
+      if (!blend) throw new Error(`${material.objectName} has no layer blend in ${pkg.filePath}`);
       const entry = list(blend.Layers).map((l) => obj(l)!).find((l) => l.LayerName === layer);
       const linear = entry ? evaluate(entry.LayerInput, params, new Map()) : null;
       colour = linear === null ? null : combine((c) => c.map(toByte) as RGB, linear);
