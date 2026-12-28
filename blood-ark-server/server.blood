@@ -294,6 +294,8 @@ pub struct ArkServer {
     /// The owner's settings files, as the mods' scripts look options up in them.
     pub script_settings: blood_ark_bpvm.IniConfigState
     pub devices: Vec<DeviceSpec>
+    /// The least charge at which an item kind counts as a battery class, once asked (`container_switch.blood`).
+    pub battery_floors: Map<str, Option<f32>>
     /// Cooked `SpoilingTime`/`SpoilingItem` per item and the multipliers of each inventory owner.
     pub spoil_book: SpoilBook
     pub structure_spoil: Vec<SpoilProfile>
@@ -584,6 +586,7 @@ pub fn ArkServer.new(
         structure_scripts: StructureScripts.empty(),
         script_settings: blood_ark_bpvm.IniConfigState.new(),
         devices: Vec.new<DeviceSpec>(),
+        battery_floors: Map.new<str, Option<f32>>(),
         spoil_book: SpoilBook.empty(),
         structure_spoil: Vec.new<SpoilProfile>(),
         species_spoil: Vec.new<SpoilProfile>(),
