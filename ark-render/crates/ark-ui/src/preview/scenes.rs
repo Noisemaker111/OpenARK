@@ -35,6 +35,7 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "dinobook-metal", about: "Dino Book held open: the first book, inked parchment", w: 1920.0, h: 1080.0, build: crate::preview::book::metal_scene },
     Scene { name: "dinobook-fab", about: "Dino Book held open: the fabricator book", w: 1920.0, h: 1080.0, build: crate::preview::book::fab_scene },
     Scene { name: "dinobook-tek", about: "Dino Book held open: the Tek book", w: 1920.0, h: 1080.0, build: crate::preview::book::tek_scene },
+    Scene { name: "dinobook-full", about: "Dino Book held open with every box taken", w: 1920.0, h: 1080.0, build: crate::preview::book::full_scene },
     Scene { name: "dinobook-empty", about: "Dino Book with no dinos yet", w: 1920.0, h: 1080.0, build: crate::preview::book::empty_scene },
     Scene { name: "dinobook-wake", about: "Dino Book waking as it is taken in hand", w: 1920.0, h: 1080.0, build: crate::preview::book::wake_scene },
     Scene { name: "dinobook-turn", about: "Dino Book turning to the next dino", w: 1920.0, h: 1080.0, build: crate::preview::book::turn_scene },
