@@ -651,6 +651,8 @@ pub fn apply_final_damage(
             gp.tame_ineffectiveness[victim_idx] = gp.tame_ineffectiveness[victim_idx] + dmg / actors.max_health[victim_idx] * p.damage_ineffectiveness
             gp.taming_effectiveness[victim_idx] = p.effectiveness(gp.tame_ineffectiveness[victim_idx])
         }
+    } else if dmg > 0.0f32 && is_waking_tame(gp, victim_idx) && !gp.tame[victim_idx].waking_keeps_when_hurt {
+        end_waking_tame(mut gp, victim_idx)
     }
 
     let was_ko = gp.unconscious[victim_idx] != 0u8
@@ -1019,6 +1021,8 @@ pub fn step_ai_and_status_tick(
             step_sleeping_tame(mut actors, mut gp, i, mults, mut counters)
             continue
         }
+
+        step_waking_tame(mut gp, i, dt)
 
         // 1d. Conscious Dino AI state machine!
         let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
