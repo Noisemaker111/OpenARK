@@ -278,6 +278,12 @@ fn passed_by() -> Vec<PassedBy> {
     // The one that reads them asks whether there are any, for how the extra parts of a node are turned. A dedicated server
     // makes only `AdditionalComponentAttachmentsDedicated`, which no class sets.
     let words = "words for the player's own screen: a server only asks whether there are any, to turn parts it never makes"
+    let pieces = "a dedicated server ends a broken thing's dying before it makes the pieces it falls into"
+    let breaks = [("AActor::IsActorTickAllowed", "return 1;"), ("APrimalTargetableActor::PlayDying", NO_PIECES_ON_A_SERVER)].to_vec()
+    let mesh = breaks.clone()
+    mesh.push(("APrimalStructure::SetStructureCollisionChannels", NO_PIECES_TO_COLLIDE))
+    let puff = "a dedicated server turns back before it makes the effect of a structure being placed"
+    let placed = [("AActor::IsActorTickAllowed", "return 1;"), ("APrimalStructure::NetDoSpawnEffects_Implementation", NO_PUFF_ON_A_SERVER)].to_vec()
     [
         PassedBy {
             value: "APrimalBuff::bHideTimerFromHUD", why: "only the player's own screen looks at it, as it draws the buff's time",
@@ -296,9 +302,22 @@ fn passed_by() -> Vec<PassedBy> {
         PassedBy { value: "UPrimalHarvestingComponent::AdditionalComponentAttachments", why: "a dedicated server gives a node none of its extra parts", shown_by: node_parts.clone() },
         PassedBy { value: "UPrimalHarvestingComponent::UseHarvestString", why: words.clone(), shown_by: [("UPrimalHarvestingComponent::WantsInstanceRotation", "(this->UseHarvestString).Data.ArrayNum < 1")].to_vec() },
         PassedBy { value: "UPrimalHarvestingComponent::UnequipWeaponToUseHarvestString", why: words.clone(), shown_by: [("UPrimalHarvestingComponent::WantsInstanceRotation", "(this->UnequipWeaponToUseHarvestString).Data.ArrayNum < 1")].to_vec() },
+        // `SetStructureCollisionChannels` reads the mesh too, by its place alone: the text does not name it.
+        PassedBy { value: "APrimalTargetableActor::DestroyedMesh", why: pieces.clone(), shown_by: mesh.clone() },
+        PassedBy { value: "APrimalTargetableActor::DestroyedMeshActorClass", why: pieces.clone(), shown_by: breaks.clone() },
+        PassedBy { value: "APrimalTargetableActor::DestructibleMeshScaleOverride", why: pieces.clone(), shown_by: breaks.clone() },
+        PassedBy { value: "APrimalTargetableActor::DestructibleMeshLocationOffset", why: pieces.clone(), shown_by: breaks.clone() },
+        PassedBy { value: "APrimalTargetableActor::DestructibleMeshRotationOffset", why: pieces.clone(), shown_by: breaks.clone() },
+        PassedBy { value: "APrimalTargetableActor::DestructibleMeshDeathImpulseScale", why: pieces.clone(), shown_by: breaks.clone() },
+        PassedBy { value: "APrimalStructure::SpawnEmitter", why: puff.clone(), shown_by: placed.clone() },
+        PassedBy { value: "APrimalStructure::SpawnEmitterLocationOffset", why: puff.clone(), shown_by: placed.clone() },
+        PassedBy { value: "APrimalStructure::SpawnEmitterRotationOffset", why: puff.clone(), shown_by: placed.clone() },
     ].to_vec()
 }
 
+const NO_PIECES_ON_A_SERVER: str = "if ((local_e88 == (UDestructibleMesh *)0x0) ||\n     (iVar7 = AActor::IsActorTickAllowed((AActor *)this), iVar7 == 1)) goto LAB_140a73a3f;"
+const NO_PIECES_TO_COLLIDE: str = "            iVar2 = AActor::IsActorTickAllowed((AActor *)this);\n            if (iVar2 != 1) {"
+const NO_PUFF_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this);\n  if (iVar3 == 1) {\n    return;\n  }\n  this->bDidSpawnEffects = '\\x01';"
 const NO_PARTS_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this->ParentHarvestingComponent), iVar3 != 1)) {"
 const ROOT_ON_A_SERVER: str = "USceneComponent::AttachTo(local_3e8,local_350,(FName)0x0,SnapToTarget,false);\n  }\n  else {"
 
