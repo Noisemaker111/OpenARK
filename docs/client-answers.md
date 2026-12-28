@@ -57,6 +57,11 @@ stopped, are held while the game is paused and push each other off a sound card 
 (`blood-ark-client/sound_player.blood`). After each frame both sides say which voice plays which wave of which sound. ARK's
 own code decides everything; only the sound card is made up: a voice ends after so many frames.
 
+Family `calls` asks what the game does with sounds (`blood-ark-client/sound_calls.blood`): the functions of `UAudioComponent`,
+`PlaySoundAtLocation` and `PlaySoundAttached`, each in sessions of its own, called in every order on the game's own cues.
+After each frame both sides say which sounds are held and which play, and all a voice is told. What walls and doors do to a
+sound is left out there and is not asked yet.
+
 Family `recordings` asks for every sample of a recording: `FVorbisAudioInfo::ExpandFile` with the three Ogg Vorbis libraries
 the game ships, which `ask` fetches, on streams made for it: every rate and number of channels the game's have, coarse to
 fine (`blood-ark-client/vorbis.blood`). The game's own recordings are not public and not in the free server's files.
