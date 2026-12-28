@@ -113,8 +113,23 @@ fn WireType.tell(t: WireType, mut out: Vec<f32>, v: WireValue) {
     }
 }
 
-/// What the client makes of a call or a value, `AActor::ServerDoThis`. Nothing where it could not read it.
+/// How many numbers an answer has, the first 24, and one made of all the others, as `shortened` of the questions tells ARK's.
+/// Nothing for what the client could not read, which ARK never says.
 fn wire_like_ark(function: str, subject: str, n: Vec<f32>) -> Vec<f32> {
+    let told = wire_all_like_ark(function, subject, n)
+    if told.is_empty() || function == "FClassNetCacheMgr::GetClassNetCache" { return told }
+    let out = Vec.new<f32>()
+    out.push(told.len().to_f32())
+    let rest = 0u64
+    for i in 0u64..std.num.max(told.len(), 24u64) {
+        if i < 24u64 { out.push(if i < told.len() { told[i] } else { 0.0f32 }) } else { rest = (rest * 31u64 + told[i].to_u64() + 1u64) % 65521u64 }
+    }
+    out.push(rest.to_f32())
+    out
+}
+
+/// What the client makes of a call or a value, `AActor::ServerDoThis`. Nothing where it could not read it.
+fn wire_all_like_ark(function: str, subject: str, n: Vec<f32>) -> Vec<f32> {
     let names = subject.split("::")
     let class = wire_class(names[0])
     if function == "FClassNetCacheMgr::GetClassNetCache" {

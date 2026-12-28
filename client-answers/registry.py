@@ -89,7 +89,7 @@ class Registry:
         self.packages, self.waiting, self.names, self.texts, self.classes = {}, {}, {}, {}, {}
         # ARK's own class makers and its own table of names, which the other questions answer themselves.
         for name, (rva, first) in a.first_bytes.items():
-            if name.startswith(("GetPrivateStaticClassBody<", "FName::InitInternal_FindOrAddNameEntry<")):
+            if name.startswith(("GetPrivateStaticClassBody<", "FName::InitInternal_FindOrAddNameEntry<")) or "@FName@@" in name:
                 a.uc.mem_write(BASE + rva, first)
         a.uc.mem_write(BASE + engine_calls.NAMES_READY, b"\0")
         a.zeros()

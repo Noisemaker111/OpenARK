@@ -326,15 +326,27 @@ def parameters(r, f):
     return out
 
 
+# How many numbers of an answer are written out.
+WRITTEN = 24
+
+
+def shortened(told):
+    """How many numbers an answer has, the first of them, and one made of all the others: most are short, and one has 1,888."""
+    rest = 0
+    for v in told[WRITTEN:]:
+        rest = (rest * 31 + v + 1) % 65521
+    return [len(told)] + (told + [0] * WRITTEN)[:WRITTEN] + [rest]
+
+
 @family("wire")
 def wire(a, s):
     r = Registry()
     s.a = a = r.a
     classes = r.all_classes()
     x = Crossing(r)
-    s.function("FRepLayout::SendPropertiesForRPC", "items values...", "bits words")
-    s.function("FRepLayout::ReceivePropertiesForRPC", "items bits words...", "values")
-    s.function("FRepLayout::ReceiveProperties", "items bits words...", "place notified values")
+    s.function("FRepLayout::SendPropertiesForRPC", "items values...", "many bits words...")
+    s.function("FRepLayout::ReceivePropertiesForRPC", "items bits words...", "many values...")
+    s.function("FRepLayout::ReceiveProperties", "items bits words...", "many place notified values...")
     s.function("FClassNetCacheMgr::GetClassNetCache", "nothing", "number of")
     # Which number each has among all its class sends, and how many those are, which says how the number is written.
     cache = a.alloc(a.layouts.size("FClassNetCacheMgr"))
@@ -363,11 +375,11 @@ def wire(a, s):
             a.call("FRepLayout::SendPropertiesForRPC", layout, 0, f, 0, w, box)
             bits, raw = x.written(w)
             items = x.told_items(values)
-            s.add("FRepLayout::SendPropertiesForRPC", name, items + values, [bits] + words(raw))
+            s.add("FRepLayout::SendPropertiesForRPC", name, items + values, shortened([bits] + words(raw)))
             back, reader = a.alloc(room), x.reader(bits, raw)
             a.call("FRepLayout::ReceivePropertiesForRPC", layout, 0, f, 0, reader, back)
             x.read_all(reader)
-            s.add("FRepLayout::ReceivePropertiesForRPC", name, items + [bits] + words(raw), [v for p in given for v in x.told(p, back)] or [0])
+            s.add("FRepLayout::ReceivePropertiesForRPC", name, items + [bits] + words(raw), shortened([v for p in given for v in x.told(p, back)] or [0]))
 
     # A new object says which of its values it sends to whom, which decides nothing for the client that reads them.
     nothing = a.alloc(8 * 0x100)
@@ -405,7 +417,7 @@ def wire(a, s):
             place = first if partner < 0 else partner
             told = [v for v in x.told(a.u64(layout.parents + 0x20 * place), to)]
             count = a.i32(state + a.layouts.field("FRepState", "RepNotifies")[0] + 8)
-            s.add("FRepLayout::ReceiveProperties", name, x.told_items(x.told(p, box)) + [bits] + words(raw), [place, count] + told)
+            s.add("FRepLayout::ReceiveProperties", name, x.told_items(x.told(p, box)) + [bits] + words(raw), shortened([place, count] + told))
     for ask, all_of in (ask_call, calls), (ask_value, values):
         for q in all_of:
             try:
