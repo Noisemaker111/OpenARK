@@ -1,0 +1,601 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "widget".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "FButtonStyle::SetNormalPadding" => {
+            let this = FButtonStyle { normal_padding_left: f.f32(["this.NormalPadding.Left"]), normal_padding_top: f.f32(["this.NormalPadding.Top"]), normal_padding_right: f.f32(["this.NormalPadding.Right"]), normal_padding_bottom: f.f32(["this.NormalPadding.Bottom"]) }
+            let arg0 = FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
+            let given = FButtonStyle.set_normal_padding(mut this, arg0)
+            f.put(["this.NormalPadding.Left"], f.heard.f32(this.normal_padding_left))
+            f.put(["this.NormalPadding.Top"], f.heard.f32(this.normal_padding_top))
+            f.put(["this.NormalPadding.Right"], f.heard.f32(this.normal_padding_right))
+            f.put(["this.NormalPadding.Bottom"], f.heard.f32(this.normal_padding_bottom))
+            f.give(f.heard.thing(given))
+        }
+        "FButtonStyle::SetPressedPadding" => {
+            let this = FButtonStyle { pressed_padding_left: f.f32(["this.PressedPadding.Left"]), pressed_padding_top: f.f32(["this.PressedPadding.Top"]), pressed_padding_right: f.f32(["this.PressedPadding.Right"]), pressed_padding_bottom: f.f32(["this.PressedPadding.Bottom"]) }
+            let arg0 = FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
+            let given = FButtonStyle.set_pressed_padding(mut this, arg0)
+            f.put(["this.PressedPadding.Left"], f.heard.f32(this.pressed_padding_left))
+            f.put(["this.PressedPadding.Top"], f.heard.f32(this.pressed_padding_top))
+            f.put(["this.PressedPadding.Right"], f.heard.f32(this.pressed_padding_right))
+            f.put(["this.PressedPadding.Bottom"], f.heard.f32(this.pressed_padding_bottom))
+            f.give(f.heard.thing(given))
+        }
+        "FCheckBoxStyle::SetCheckBoxType" => {
+            let this = FCheckBoxStyle { check_box_type: f.number(["this.CheckBoxType"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = FCheckBoxStyle.set_check_box_type(mut this, arg0)
+            f.put(["this.CheckBoxType"], "${this.check_box_type}")
+            f.give(f.heard.thing(given))
+        }
+        "FCurlHttpResponse::GetContentLength" => {
+            let this = FCurlHttpResponse { content_length: f.number(["this.ContentLength"]).to_i32() }
+            let given = FCurlHttpResponse.get_content_length(this)
+            f.give("${given}")
+        }
+        "FDefaultLayoutBlock::GetLocationOffset" => {
+            let this = FDefaultLayoutBlock { location_offset_x: f.f32(["this.LocationOffset.X"]), location_offset_y: f.f32(["this.LocationOffset.Y"]) }
+            let given = FDefaultLayoutBlock.get_location_offset(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "FDefaultLayoutBlock::GetSize" => {
+            let this = FDefaultLayoutBlock { size_x: f.f32(["this.Size.X"]), size_y: f.f32(["this.Size.Y"]) }
+            let given = FDefaultLayoutBlock.get_size(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "FDefaultLayoutBlock::SetLocationOffset" => {
+            let this = FDefaultLayoutBlock { location_offset_x: f.f32(["this.LocationOffset.X"]), location_offset_y: f.f32(["this.LocationOffset.Y"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            FDefaultLayoutBlock.set_location_offset(mut this, arg0)
+            f.put(["this.LocationOffset.X"], f.heard.f32(this.location_offset_x))
+            f.put(["this.LocationOffset.Y"], f.heard.f32(this.location_offset_y))
+            f.give("-")
+        }
+        "FDockTabStyle::SetOverlapWidth" => {
+            let this = FDockTabStyle { overlap_width: f.f32(["this.OverlapWidth"]) }
+            let arg0 = f.f32(["arg0"])
+            let given = FDockTabStyle.set_overlap_width(mut this, arg0)
+            f.put(["this.OverlapWidth"], f.heard.f32(this.overlap_width))
+            f.give(f.heard.thing(given))
+        }
+        "FDockTabStyle::SetTabPadding" => {
+            let this = FDockTabStyle { tab_padding_left: f.f32(["this.TabPadding.Left"]), tab_padding_top: f.f32(["this.TabPadding.Top"]), tab_padding_right: f.f32(["this.TabPadding.Right"]), tab_padding_bottom: f.f32(["this.TabPadding.Bottom"]) }
+            let arg0 = FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
+            let given = FDockTabStyle.set_tab_padding(mut this, arg0)
+            f.put(["this.TabPadding.Left"], f.heard.f32(this.tab_padding_left))
+            f.put(["this.TabPadding.Top"], f.heard.f32(this.tab_padding_top))
+            f.put(["this.TabPadding.Right"], f.heard.f32(this.tab_padding_right))
+            f.put(["this.TabPadding.Bottom"], f.heard.f32(this.tab_padding_bottom))
+            f.give(f.heard.thing(given))
+        }
+        "FKey::GetFName" => {
+            let this = FKey { key_name: f.name(["this.KeyName"]) }
+            let given = FKey.get_f_name(this)
+            f.give("${f.heard.name(given)}")
+        }
+        "FPointerEvent::GetCursorDelta" => {
+            let this = FPointerEvent { cursor_delta_x: f.f32(["this.CursorDelta.X"]), cursor_delta_y: f.f32(["this.CursorDelta.Y"]) }
+            let given = FPointerEvent.get_cursor_delta(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "FSlateApplication::GetApplicationScale" => {
+            let this = FSlateApplication { scale: f.f32(["this.Scale"]) }
+            let given = FSlateApplication.get_application_scale(this)
+            f.give(f.heard.f32(given))
+        }
+        "FSlateApplication::GetDeltaTime" => {
+            let this = FSlateApplication { current_time: f.f64(["this.CurrentTime"]), last_tick_time: f.f64(["this.LastTickTime"]) }
+            let given = FSlateApplication.get_delta_time(this)
+            f.give(f.heard.f32(given))
+        }
+        "FSlateApplication::GetTickCount" => {
+            let this = FSlateApplication { current_time: f.f64(["this.CurrentTime"]) }
+            let given = FSlateApplication.get_tick_count(this)
+            f.give(f.heard.f64(given))
+        }
+        "FSlateApplication::IsExternalUIOpened" => {
+            let this = FSlateApplication { b_is_external_ui_opened: f.bool(["this.bIsExternalUIOpened"]) }
+            let given = FSlateApplication.is_external_ui_opened(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSlateApplication::IsRedirectedControllerMouse" => {
+            let this = FSlateApplication { b_redirected_controller_mouse: f.bool(["this.bRedirectedControllerMouse"]) }
+            let given = FSlateApplication.is_redirected_controller_mouse(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSlateApplication::OnVirtualDesktopSizeChanged" => {
+            let this = FSlateApplication { virtual_desktop_rect_left: f.f32(["this.VirtualDesktopRect.Left"]), virtual_desktop_rect_top: f.f32(["this.VirtualDesktopRect.Top"]), virtual_desktop_rect_right: f.f32(["this.VirtualDesktopRect.Right"]), virtual_desktop_rect_bottom: f.f32(["this.VirtualDesktopRect.Bottom"]) }
+            let arg0 = FDisplayMetrics { virtual_display_rect_left: f.number(["arg0.VirtualDisplayRect.Left"]).to_i32(), virtual_display_rect_top: f.number(["arg0.VirtualDisplayRect.Top"]).to_i32(), virtual_display_rect_right: f.number(["arg0.VirtualDisplayRect.Right"]).to_i32(), virtual_display_rect_bottom: f.number(["arg0.VirtualDisplayRect.Bottom"]).to_i32() }
+            FSlateApplication.on_virtual_desktop_size_changed(mut this, arg0)
+            f.put(["this.VirtualDesktopRect.Left"], f.heard.f32(this.virtual_desktop_rect_left))
+            f.put(["this.VirtualDesktopRect.Top"], f.heard.f32(this.virtual_desktop_rect_top))
+            f.put(["this.VirtualDesktopRect.Right"], f.heard.f32(this.virtual_desktop_rect_right))
+            f.put(["this.VirtualDesktopRect.Bottom"], f.heard.f32(this.virtual_desktop_rect_bottom))
+            f.give("-")
+        }
+        "FSlateApplication::SetForcedVirtualizedShowKeyboard" => {
+            let this = FSlateApplication { b_allow_forced_virtualized_show_keyboard: f.bool(["this.bAllowForcedVirtualizedShowKeyboard"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = FSlateApplication.set_forced_virtualized_show_keyboard(mut this, arg0)
+            f.put(["this.bAllowForcedVirtualizedShowKeyboard"], if this.b_allow_forced_virtualized_show_keyboard { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSlateBrush::GetResourceName" => {
+            let this = FSlateBrush { resource_object: f.thing(["this.ResourceObject"]), resource_name: f.name(["this.ResourceName"]) }
+            let this_resource_object = UObject { name: f.name(["this.ResourceObject.Name"]) }
+            let given = FSlateBrush.get_resource_name(this, this_resource_object)
+            f.give("${f.heard.name(given)}")
+        }
+        "FSlateFontAtlasRHI::GetEngineTexture" => {
+            let this = FSlateFontAtlasRHI { font_texture_ptr: f.thing(["this.FontTexture.Ptr"]) }
+            let given = FSlateFontAtlasRHI.get_engine_texture(this)
+            f.give(f.heard.thing(given))
+        }
+        "FSlateHyperlinkRun::GetChildren" => {
+            let this = FSlateHyperlinkRun {  }
+            let given = FSlateHyperlinkRun.get_children(this)
+            f.give(f.heard.thing(given))
+        }
+        "FSlateHyperlinkRun::GetTextRange" => {
+            let this = FSlateHyperlinkRun { range_begin_index: f.number(["this.Range.BeginIndex"]).to_i32(), range_end_index: f.number(["this.Range.EndIndex"]).to_i32() }
+            let given = FSlateHyperlinkRun.get_text_range(this)
+            f.give("(TextRange BeginIndex=${given.begin_index},EndIndex=${given.end_index})")
+        }
+        "FSlateHyperlinkRun::SetTextRange" => {
+            let this = FSlateHyperlinkRun { range_begin_index: f.number(["this.Range.BeginIndex"]).to_i32(), range_end_index: f.number(["this.Range.EndIndex"]).to_i32() }
+            let arg0 = FTextRange { begin_index: f.number(["arg0.BeginIndex"]).to_i32(), end_index: f.number(["arg0.EndIndex"]).to_i32() }
+            FSlateHyperlinkRun.set_text_range(mut this, arg0)
+            f.put(["this.Range.BeginIndex"], "${this.range_begin_index}")
+            f.put(["this.Range.EndIndex"], "${this.range_end_index}")
+            f.give("-")
+        }
+        "FSlateImageRun::GetBaseLine" => {
+            let this = FSlateImageRun { baseline: f.number(["this.Baseline"]).to_i16() }
+            let arg0 = f.f32(["arg0"])
+            let given = FSlateImageRun.get_base_line(this, arg0)
+            f.give("${given}")
+        }
+        "FSlateMaterialResource::GetHeight" => {
+            let this = FSlateMaterialResource { height: f.number(["this.Height"]).to_u32() }
+            let given = FSlateMaterialResource.get_height(this)
+            f.give("${given}")
+        }
+        "FSlateRHIRenderer::PrepareToTakeScreenshot" => {
+            let this = FSlateRHIRenderer { b_taking_a_screen_shot: f.bool(["this.bTakingAScreenShot"]), screenshot_rect_min_x: f.number(["this.ScreenshotRect.Min.X"]).to_i32(), screenshot_rect_min_y: f.number(["this.ScreenshotRect.Min.Y"]).to_i32(), screenshot_rect_max_x: f.number(["this.ScreenshotRect.Max.X"]).to_i32(), screenshot_rect_max_y: f.number(["this.ScreenshotRect.Max.Y"]).to_i32(), out_screenshot_data: f.thing(["this.OutScreenshotData"]) }
+            let arg0 = FIntRect { min_x: f.number(["arg0.Min.X"]).to_i32(), min_y: f.number(["arg0.Min.Y"]).to_i32(), max_x: f.number(["arg0.Max.X"]).to_i32(), max_y: f.number(["arg0.Max.Y"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            FSlateRHIRenderer.prepare_to_take_screenshot(mut this, arg0, arg1)
+            f.put(["this.bTakingAScreenShot"], if this.b_taking_a_screen_shot { "T" } else { "F" })
+            f.put(["this.ScreenshotRect.Min.X"], "${this.screenshot_rect_min_x}")
+            f.put(["this.ScreenshotRect.Min.Y"], "${this.screenshot_rect_min_y}")
+            f.put(["this.ScreenshotRect.Max.X"], "${this.screenshot_rect_max_x}")
+            f.put(["this.ScreenshotRect.Max.Y"], "${this.screenshot_rect_max_y}")
+            f.put(["this.OutScreenshotData"], f.heard.thing(this.out_screenshot_data))
+            f.give("-")
+        }
+        "FSlateRect::GetTopLeft" => {
+            let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]) }
+            let given = FSlateRect.get_top_left(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "FSlateRect::InsetBy" => {
+            let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]), right: f.f32(["this.Right"]), bottom: f.f32(["this.Bottom"]) }
+            let arg0 = FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
+            let given = FSlateRect.inset_by(this, arg0)
+            f.give("(SlateRect Left=${f.heard.f32(given.left)},Top=${f.heard.f32(given.top)},Right=${f.heard.f32(given.right)},Bottom=${f.heard.f32(given.bottom)})")
+        }
+        "FSlateRect::IntersectionWith" => {
+            let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]), right: f.f32(["this.Right"]), bottom: f.f32(["this.Bottom"]) }
+            let arg0 = FSlateRect { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
+            let given = FSlateRect.intersection_with(this, arg0)
+            f.give("(SlateRect Left=${f.heard.f32(given.left)},Top=${f.heard.f32(given.top)},Right=${f.heard.f32(given.right)},Bottom=${f.heard.f32(given.bottom)})")
+        }
+        "FSlateRect::IsEmpty" => {
+            let this = FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]), right: f.f32(["this.Right"]), bottom: f.f32(["this.Bottom"]) }
+            let given = FSlateRect.is_empty(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSlateTextRun::GetTextRange" => {
+            let this = FSlateTextRun { range_begin_index: f.number(["this.Range.BeginIndex"]).to_i32(), range_end_index: f.number(["this.Range.EndIndex"]).to_i32() }
+            let given = FSlateTextRun.get_text_range(this)
+            f.give("(TextRange BeginIndex=${given.begin_index},EndIndex=${given.end_index})")
+        }
+        "FSlateTextRun::SetTextRange" => {
+            let this = FSlateTextRun { range_begin_index: f.number(["this.Range.BeginIndex"]).to_i32(), range_end_index: f.number(["this.Range.EndIndex"]).to_i32() }
+            let arg0 = FTextRange { begin_index: f.number(["arg0.BeginIndex"]).to_i32(), end_index: f.number(["arg0.EndIndex"]).to_i32() }
+            FSlateTextRun.set_text_range(mut this, arg0)
+            f.put(["this.Range.BeginIndex"], "${this.range_begin_index}")
+            f.put(["this.Range.EndIndex"], "${this.range_end_index}")
+            f.give("-")
+        }
+        "FSlateWidgetRun::GetChildren" => {
+            let this = FSlateWidgetRun {  }
+            let given = FSlateWidgetRun.get_children(this)
+            f.give(f.heard.thing(given))
+        }
+        "FSlateWidgetRun::GetTextRange" => {
+            let this = FSlateWidgetRun { range_begin_index: f.number(["this.Range.BeginIndex"]).to_i32(), range_end_index: f.number(["this.Range.EndIndex"]).to_i32() }
+            let given = FSlateWidgetRun.get_text_range(this)
+            f.give("(TextRange BeginIndex=${given.begin_index},EndIndex=${given.end_index})")
+        }
+        "FSlateWidgetRun::SetTextRange" => {
+            let this = FSlateWidgetRun { range_begin_index: f.number(["this.Range.BeginIndex"]).to_i32(), range_end_index: f.number(["this.Range.EndIndex"]).to_i32() }
+            let arg0 = FTextRange { begin_index: f.number(["arg0.BeginIndex"]).to_i32(), end_index: f.number(["arg0.EndIndex"]).to_i32() }
+            FSlateWidgetRun.set_text_range(mut this, arg0)
+            f.put(["this.Range.BeginIndex"], "${this.range_begin_index}")
+            f.put(["this.Range.EndIndex"], "${this.range_end_index}")
+            f.give("-")
+        }
+        "FSpinBoxStyle::SetTextPadding" => {
+            let this = FSpinBoxStyle { text_padding_left: f.f32(["this.TextPadding.Left"]), text_padding_top: f.f32(["this.TextPadding.Top"]), text_padding_right: f.f32(["this.TextPadding.Right"]), text_padding_bottom: f.f32(["this.TextPadding.Bottom"]) }
+            let arg0 = FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
+            let given = FSpinBoxStyle.set_text_padding(mut this, arg0)
+            f.put(["this.TextPadding.Left"], f.heard.f32(this.text_padding_left))
+            f.put(["this.TextPadding.Top"], f.heard.f32(this.text_padding_top))
+            f.put(["this.TextPadding.Right"], f.heard.f32(this.text_padding_right))
+            f.put(["this.TextPadding.Bottom"], f.heard.f32(this.text_padding_bottom))
+            f.give(f.heard.thing(given))
+        }
+        "FTSFActivationProxy::AddRef" => {
+            let this = FTSFActivationProxy { reference_count: f.number(["this.ReferenceCount"]).to_u32() }
+            let given = FTSFActivationProxy.add_ref(mut this)
+            f.put(["this.ReferenceCount"], "${this.reference_count}")
+            f.give("${given}")
+        }
+        "FTextBlockStyle::SetFont" => {
+            let this = FTextBlockStyle { font_font_object: f.thing(["this.Font.FontObject"]), font_font_draw_scalar: f.f32(["this.Font.FontDrawScalar"]), font_enable_outline_and_glow_in_shader: f.bool(["this.Font.EnableOutlineAndGlowInShader"]), font_font_name: f.name(["this.Font.FontName"]), font_size: f.number(["this.Font.Size"]).to_i32(), font_hinting: f.number(["this.Font.Hinting"]).to_u8() }
+            let arg0 = FSlateFontInfo { font_object: f.thing(["arg0.FontObject"]), font_draw_scalar: f.f32(["arg0.FontDrawScalar"]), enable_outline_and_glow_in_shader: f.bool(["arg0.EnableOutlineAndGlowInShader"]), font_name: f.name(["arg0.FontName"]), size: f.number(["arg0.Size"]).to_i32(), hinting: f.number(["arg0.Hinting"]).to_u8() }
+            let given = FTextBlockStyle.set_font(mut this, arg0)
+            f.put(["this.Font.FontObject"], f.heard.thing(this.font_font_object))
+            f.put(["this.Font.FontDrawScalar"], f.heard.f32(this.font_font_draw_scalar))
+            f.put(["this.Font.EnableOutlineAndGlowInShader"], if this.font_enable_outline_and_glow_in_shader { "T" } else { "F" })
+            f.put(["this.Font.FontName"], f.heard.name(this.font_font_name))
+            f.put(["this.Font.Size"], "${this.font_size}")
+            f.put(["this.Font.Hinting"], "${this.font_hinting}")
+            f.give(f.heard.thing(given))
+        }
+        "FTextBlockStyle::SetHighlightColor" => {
+            let this = FTextBlockStyle { highlight_color_r: f.f32(["this.HighlightColor.R"]), highlight_color_g: f.f32(["this.HighlightColor.G"]), highlight_color_b: f.f32(["this.HighlightColor.B"]), highlight_color_a: f.f32(["this.HighlightColor.A"]) }
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            let given = FTextBlockStyle.set_highlight_color(mut this, arg0)
+            f.put(["this.HighlightColor.R"], f.heard.f32(this.highlight_color_r))
+            f.put(["this.HighlightColor.G"], f.heard.f32(this.highlight_color_g))
+            f.put(["this.HighlightColor.B"], f.heard.f32(this.highlight_color_b))
+            f.put(["this.HighlightColor.A"], f.heard.f32(this.highlight_color_a))
+            f.give(f.heard.thing(given))
+        }
+        "FTextBlockStyle::SetShadowColorAndOpacity" => {
+            let this = FTextBlockStyle { shadow_color_and_opacity_r: f.f32(["this.ShadowColorAndOpacity.R"]), shadow_color_and_opacity_g: f.f32(["this.ShadowColorAndOpacity.G"]), shadow_color_and_opacity_b: f.f32(["this.ShadowColorAndOpacity.B"]), shadow_color_and_opacity_a: f.f32(["this.ShadowColorAndOpacity.A"]) }
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            let given = FTextBlockStyle.set_shadow_color_and_opacity(mut this, arg0)
+            f.put(["this.ShadowColorAndOpacity.R"], f.heard.f32(this.shadow_color_and_opacity_r))
+            f.put(["this.ShadowColorAndOpacity.G"], f.heard.f32(this.shadow_color_and_opacity_g))
+            f.put(["this.ShadowColorAndOpacity.B"], f.heard.f32(this.shadow_color_and_opacity_b))
+            f.put(["this.ShadowColorAndOpacity.A"], f.heard.f32(this.shadow_color_and_opacity_a))
+            f.give(f.heard.thing(given))
+        }
+        "FTextBlockStyle::SetShadowOffset" => {
+            let this = FTextBlockStyle { shadow_offset_x: f.f32(["this.ShadowOffset.X"]), shadow_offset_y: f.f32(["this.ShadowOffset.Y"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let given = FTextBlockStyle.set_shadow_offset(mut this, arg0)
+            f.put(["this.ShadowOffset.X"], f.heard.f32(this.shadow_offset_x))
+            f.put(["this.ShadowOffset.Y"], f.heard.f32(this.shadow_offset_y))
+            f.give(f.heard.thing(given))
+        }
+        "FTextLayout::GetWrappingDrawWidth" => {
+            let this = FTextLayout { scale: f.f32(["this.Scale"]), wrapping_width: f.f32(["this.WrappingWidth"]), margin_left: f.f32(["this.Margin.Left"]), margin_right: f.f32(["this.Margin.Right"]) }
+            let given = FTextLayout.get_wrapping_draw_width(this)
+            f.give(f.heard.f32(given))
+        }
+        "FTextStoreACP::AddRef" => {
+            let this = FTextStoreACP { reference_count: f.number(["this.ReferenceCount"]).to_u32() }
+            let given = FTextStoreACP.add_ref(mut this)
+            f.put(["this.ReferenceCount"], "${this.reference_count}")
+            f.give("${given}")
+        }
+        "FTextStoreACP::FindNextAttrTransition" => {
+            let this = FTextStoreACP {  }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.number(["arg2"]).to_u32()
+            let arg3 = f.thing(["arg3"])
+            let arg4 = f.number(["arg4"]).to_u32()
+            let arg5 = f.thing(["arg5"])
+            let arg6 = f.thing(["arg6"])
+            let arg7 = f.thing(["arg7"])
+            let given = FTextStoreACP.find_next_attr_transition(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
+            f.give("${given}")
+        }
+        "FTextStoreACP::GetActiveView" => {
+            let this = FTextStoreACP {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = f.number(["arg0*"]).to_u32()
+            let given = FTextStoreACP.get_active_view(this, arg0, mut arg0_at)
+            f.put(["arg0*"], "${arg0_at}")
+            f.give("${given}")
+        }
+        "FTextStoreACP::GetEmbedded" => {
+            let this = FTextStoreACP { lock_manager_lock_type: f.number(["this.LockManager.LockType"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = GUID {  }
+            let arg2 = GUID {  }
+            let arg3 = f.thing(["arg3"])
+            let given = FTextStoreACP.get_embedded(this, arg0, arg1, arg2, arg3)
+            f.give("${given}")
+        }
+        "FTextStoreACP::InsertEmbedded" => {
+            let this = FTextStoreACP { lock_manager_lock_type: f.number(["this.LockManager.LockType"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg3 = f.thing(["arg3"])
+            let arg4 = f.thing(["arg4"])
+            let given = FTextStoreACP.insert_embedded(this, arg0, arg1, arg2, arg3, arg4)
+            f.give("${given}")
+        }
+        "FWidgetLayoutBlock::GetLocationOffset" => {
+            let this = FWidgetLayoutBlock { location_offset_x: f.f32(["this.LocationOffset.X"]), location_offset_y: f.f32(["this.LocationOffset.Y"]) }
+            let given = FWidgetLayoutBlock.get_location_offset(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "FWidgetLayoutBlock::SetLocationOffset" => {
+            let this = FWidgetLayoutBlock { location_offset_x: f.f32(["this.LocationOffset.X"]), location_offset_y: f.f32(["this.LocationOffset.Y"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            FWidgetLayoutBlock.set_location_offset(mut this, arg0)
+            f.put(["this.LocationOffset.X"], f.heard.f32(this.location_offset_x))
+            f.put(["this.LocationOffset.Y"], f.heard.f32(this.location_offset_y))
+            f.give("-")
+        }
+        "FWidgetStyle::BlendColorAndOpacityTint" => {
+            let this = FWidgetStyle { color_and_opacity_tint_r: f.f32(["this.ColorAndOpacityTint.R"]), color_and_opacity_tint_g: f.f32(["this.ColorAndOpacityTint.G"]), color_and_opacity_tint_b: f.f32(["this.ColorAndOpacityTint.B"]), color_and_opacity_tint_a: f.f32(["this.ColorAndOpacityTint.A"]) }
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            let given = FWidgetStyle.blend_color_and_opacity_tint(mut this, arg0)
+            f.put(["this.ColorAndOpacityTint.R"], f.heard.f32(this.color_and_opacity_tint_r))
+            f.put(["this.ColorAndOpacityTint.G"], f.heard.f32(this.color_and_opacity_tint_g))
+            f.put(["this.ColorAndOpacityTint.B"], f.heard.f32(this.color_and_opacity_tint_b))
+            f.put(["this.ColorAndOpacityTint.A"], f.heard.f32(this.color_and_opacity_tint_a))
+            f.give(f.heard.thing(given))
+        }
+        "FWidgetStyle::SetForegroundColor" => {
+            let this = FWidgetStyle { foreground_color_r: f.f32(["this.ForegroundColor.R"]), foreground_color_g: f.f32(["this.ForegroundColor.G"]), foreground_color_b: f.f32(["this.ForegroundColor.B"]), foreground_color_a: f.f32(["this.ForegroundColor.A"]), subdued_foreground_r: f.f32(["this.SubduedForeground.R"]), subdued_foreground_g: f.f32(["this.SubduedForeground.G"]), subdued_foreground_b: f.f32(["this.SubduedForeground.B"]), subdued_foreground_a: f.f32(["this.SubduedForeground.A"]) }
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            let given = FWidgetStyle.set_foreground_color(mut this, arg0)
+            f.put(["this.ForegroundColor.R"], f.heard.f32(this.foreground_color_r))
+            f.put(["this.ForegroundColor.G"], f.heard.f32(this.foreground_color_g))
+            f.put(["this.ForegroundColor.B"], f.heard.f32(this.foreground_color_b))
+            f.put(["this.ForegroundColor.A"], f.heard.f32(this.foreground_color_a))
+            f.put(["this.SubduedForeground.R"], f.heard.f32(this.subdued_foreground_r))
+            f.put(["this.SubduedForeground.G"], f.heard.f32(this.subdued_foreground_g))
+            f.put(["this.SubduedForeground.B"], f.heard.f32(this.subdued_foreground_b))
+            f.put(["this.SubduedForeground.A"], f.heard.f32(this.subdued_foreground_a))
+            f.give(f.heard.thing(given))
+        }
+        "FWindowsWindow::IsVisible" => {
+            let this = FWindowsWindow { b_is_visible: f.bool(["this.bIsVisible"]) }
+            let given = FWindowsWindow.is_visible(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "SAppIconWidget::GetWindowZoneOverride" => {
+            let this = SAppIconWidget {  }
+            let given = SAppIconWidget.get_window_zone_override(this)
+            f.give("${given}")
+        }
+        "SBorder::FArguments::VAlign" => {
+            let this = SBorder_FArguments { v_align: f.number(["this._VAlign"]).to_u32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = SBorder_FArguments.v_align(mut this, arg0, mut f.heard)
+            f.put(["this._VAlign"], "${this.v_align}")
+            f.give(f.heard.thing(given))
+        }
+        "SCheckBox::OnMouseLeave" => {
+            let this = SCheckBox { b_is_hovered: f.bool(["this.bIsHovered"]), b_is_pressed: f.bool(["this.bIsPressed"]), click_method: f.number(["this.ClickMethod"]).to_u32() }
+            let arg0 = FPointerEvent {  }
+            SCheckBox.on_mouse_leave(mut this, arg0)
+            f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
+            f.put(["this.bIsPressed"], if this.b_is_pressed { "T" } else { "F" })
+            f.give("-")
+        }
+        "SCircularThrobber::ComputeDesiredSize" => {
+            let this = SCircularThrobber { radius: f.f32(["this.Radius"]) }
+            let given = SCircularThrobber.compute_desired_size(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SConstraintCanvas::GetChildren" => {
+            let this = SConstraintCanvas {  }
+            let given = SConstraintCanvas.get_children(this)
+            f.give(f.heard.thing(given))
+        }
+        "SCustomPaintWidget::ComputeDesiredSize" => {
+            let this = SCustomPaintWidget {  }
+            let given = SCustomPaintWidget.compute_desired_size(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SDockingCross::ComputeDesiredSize" => {
+            let this = SDockingCross {  }
+            let given = SDockingCross.compute_desired_size(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SGridPanel::ComputeDesiredSize" => {
+            let this = SGridPanel { total_desired_sizes_x: f.f32(["this.TotalDesiredSizes.X"]), total_desired_sizes_y: f.f32(["this.TotalDesiredSizes.Y"]) }
+            let given = SGridPanel.compute_desired_size(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "SListView<UObject_*___ptr64>::GetNumItemsBeingObserved" => {
+            let this = SListView_UObject { items_source: f.thing(["this.ItemsSource"]) }
+            let this_items_source = TArray_UObject_TSizedDefaultAllocator_32 { count: f.number(["this.ItemsSource#num"]).to_i32() }
+            let given = SListView_UObject.get_num_items_being_observed(this, this_items_source)
+            f.give("${given}")
+        }
+        "SObjectWidget::OnCursorQuery" => {
+            let this = SObjectWidget {  }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            let given = SObjectWidget.on_cursor_query(this, arg0, arg1)
+            f.give("(CursorReply bIsHandled=${if given.b_is_handled { "T" } else { "F" }},MouseCursor=${given.mouse_cursor})")
+        }
+        "SPopupLayer::ComputeDesiredSize" => {
+            let this = SPopupLayer {  }
+            let given = SPopupLayer.compute_desired_size(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SRichTextBlock::FArguments::CenterVertically" => {
+            let this = SRichTextBlock_FArguments { center_vertically: f.bool(["this._CenterVertically"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = SRichTextBlock_FArguments.center_vertically(mut this, arg0, mut f.heard)
+            f.put(["this._CenterVertically"], if this.center_vertically { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "SRichTextBlock::FArguments::TextStyle#1" => {
+            let this = SRichTextBlock_FArguments { text_style: f.thing(["this._TextStyle"]) }
+            let arg0 = f.thing(["arg0"])
+            let given = SRichTextBlock_FArguments.text_style_1(mut this, arg0, mut f.heard)
+            f.put(["this._TextStyle"], f.heard.thing(this.text_style))
+            f.give(f.heard.thing(given))
+        }
+        "SScrollPanel::CalculateWrappingAlignment" => {
+            let this = SScrollPanel { orientation: f.number(["this.Orientation"]).to_u32(), num_widgets_before_wrapping: f.number(["this.NumWidgetsBeforeWrapping"]).to_i32(), widget_size_x: f.f32(["this.WidgetSize.X"]), widget_size_y: f.f32(["this.WidgetSize.Y"]), widget_padding_x: f.f32(["this.WidgetPadding.X"]), widget_padding_y: f.f32(["this.WidgetPadding.Y"]), widget_vertical_alignment: f.number(["this.WidgetVerticalAlignment"]).to_u32(), widget_horizontal_alignment: f.number(["this.WidgetHorizontalAlignment"]).to_u32(), use_widget_padding_as_margin: f.bool(["this.UseWidgetPaddingAsMargin"]), widget_margin_left: f.f32(["this.WidgetMargin.Left"]), widget_margin_top: f.f32(["this.WidgetMargin.Top"]), widget_margin_right: f.f32(["this.WidgetMargin.Right"]), widget_margin_bottom: f.f32(["this.WidgetMargin.Bottom"]) }
+            let arg0 = FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let arg1 = f.number(["arg1"]).to_i32()
+            let given = SScrollPanel.calculate_wrapping_alignment(this, arg0, arg1)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SSeparator::ComputeDesiredSize" => {
+            let this = SSeparator { orientation: f.number(["this.Orientation"]).to_u32(), thickness: f.f32(["this.Thickness"]) }
+            let given = SSeparator.compute_desired_size(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SSpinBox<float>::Fraction" => {
+            let arg0 = f.f64(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let given = SSpinBox_float.fraction(arg0, arg1, arg2)
+            f.give(f.heard.f32(given))
+        }
+        "SSpinBox<unsigned_char>::Fraction" => {
+            let arg0 = f.f64(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u8()
+            let arg2 = f.number(["arg2"]).to_u8()
+            let given = SSpinBox_unsigned_char.fraction(arg0, arg1, arg2)
+            f.give(f.heard.f32(given))
+        }
+        "SSplitter::OnMouseLeave" => {
+            let this = SSplitter { hovered_handle_index: f.number(["this.HoveredHandleIndex"]).to_i32(), b_is_resizing: f.bool(["this.bIsResizing"]) }
+            let arg0 = FPointerEvent {  }
+            SSplitter.on_mouse_leave(mut this, arg0)
+            f.put(["this.HoveredHandleIndex"], "${this.hovered_handle_index}")
+            f.give("-")
+        }
+        "STableViewBase::OnKeyboardFocusLost" => {
+            let this = STableViewBase { b_show_software_cursor: f.bool(["this.bShowSoftwareCursor"]) }
+            let arg0 = FKeyboardFocusEvent {  }
+            STableViewBase.on_keyboard_focus_lost(mut this, arg0)
+            f.put(["this.bShowSoftwareCursor"], if this.b_show_software_cursor { "T" } else { "F" })
+            f.give("-")
+        }
+        "STextBlock::FArguments::TextStyle#1" => {
+            let this = STextBlock_FArguments { text_style: f.thing(["this._TextStyle"]) }
+            let arg0 = f.thing(["arg0"])
+            let given = STextBlock_FArguments.text_style_1(mut this, arg0, mut f.heard)
+            f.put(["this._TextStyle"], f.heard.thing(this.text_style))
+            f.give(f.heard.thing(given))
+        }
+        "SThemeColorBlocksBar::ComputeDesiredSize" => {
+            let this = SThemeColorBlocksBar {  }
+            let given = SThemeColorBlocksBar.compute_desired_size(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SWidget::OnMouseEnter" => {
+            let this = SWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
+            let arg0 = FGeometry {  }
+            let arg1 = FPointerEvent {  }
+            SWidget.on_mouse_enter(mut this, arg0, arg1)
+            f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
+            f.give("-")
+        }
+        "SWidget::OnMouseLeave" => {
+            let this = SWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
+            let arg0 = FPointerEvent {  }
+            SWidget.on_mouse_leave(mut this, arg0)
+            f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
+            f.give("-")
+        }
+        "UUMGSequencePlayer::GetAnimation" => {
+            let this = UUMGSequencePlayer { animation: f.thing(["this.Animation"]) }
+            let given = UUMGSequencePlayer.get_animation(this)
+            f.give(f.heard.thing(given))
+        }
+        "UUserWidget::GetDPIScale" => {
+            let this = UUserWidget { dpi_scaler: f.f32(["this.DPIScaler"]) }
+            let given = UUserWidget.get_dpi_scale(this)
+            f.give(f.heard.f32(given))
+        }
+        "UUserWidget::GetFullScreenAlignment" => {
+            let this = UUserWidget { viewport_alignment_x: f.f32(["this.ViewportAlignment.X"]), viewport_alignment_y: f.f32(["this.ViewportAlignment.Y"]) }
+            let given = UUserWidget.get_full_screen_alignment(this)
+            f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "UUserWidget::GetFullScreenZOrder" => {
+            let this = UUserWidget { viewport_z_order: f.number(["this.ViewportZOrder"]).to_i32() }
+            let given = UUserWidget.get_full_screen_z_order(this)
+            f.give("${given}")
+        }
+        "UUserWidget::GetPlayerContext" => {
+            let this = UUserWidget {  }
+            let given = UUserWidget.get_player_context(this)
+            f.give(f.heard.thing(given))
+        }
+        "UUserWidget::GetViewportAnchors" => {
+            let this = UUserWidget { viewport_anchors_minimum_x: f.f32(["this.ViewportAnchors.Minimum.X"]), viewport_anchors_minimum_y: f.f32(["this.ViewportAnchors.Minimum.Y"]), viewport_anchors_maximum_x: f.f32(["this.ViewportAnchors.Maximum.X"]), viewport_anchors_maximum_y: f.f32(["this.ViewportAnchors.Maximum.Y"]) }
+            let given = UUserWidget.get_viewport_anchors(this)
+            f.give("(Anchors Minimum=(Vector2D X=${f.heard.f32(given.minimum_x)},Y=${f.heard.f32(given.minimum_y)}),Maximum=(Vector2D X=${f.heard.f32(given.maximum_x)},Y=${f.heard.f32(given.maximum_y)}))")
+        }
+        "UUserWidget::SetZOrderInViewport" => {
+            let this = UUserWidget { viewport_z_order: f.number(["this.ViewportZOrder"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            UUserWidget.set_z_order_in_viewport(mut this, arg0)
+            f.put(["this.ViewportZOrder"], "${this.viewport_z_order}")
+            f.give("-")
+        }
+        "UWidget::GetCustomToolTipBlueprintOverride" => {
+            let this = UWidget { custom_tool_tip_blueprint_override_class: f.thing(["this.CustomToolTipBlueprintOverride.Class"]) }
+            let given = UWidget.get_custom_tool_tip_blueprint_override(this)
+            f.give("(TSubclassOf<UUserWidget> Class=${f.heard.thing(given.class)})")
+        }
+        "UWidget::GetParent" => {
+            let this = UWidget { slot: f.thing(["this.Slot"]) }
+            let this_slot = UPanelSlot { parent: f.thing(["this.Slot.Parent"]) }
+            let given = UWidget.get_parent(this, this_slot)
+            f.give(f.heard.thing(given))
+        }
+        "UWidget::IsDesignTime" => {
+            let this = UWidget { b_design_time: f.bool(["this.bDesignTime"]) }
+            let given = UWidget.is_design_time(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWidget::SetIsDesignTime" => {
+            let this = UWidget { b_design_time: f.bool(["this.bDesignTime"]) }
+            let arg0 = f.bool(["arg0"])
+            UWidget.set_is_design_time(mut this, arg0)
+            f.put(["this.bDesignTime"], if this.b_design_time { "T" } else { "F" })
+            f.give("-")
+        }
+        "UWidget::UseCustomToolTip" => {
+            let this = UWidget { b_use_custom_tooltip: f.bool(["this.bUseCustomTooltip"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = UWidget.use_custom_tool_tip(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

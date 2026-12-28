@@ -1084,6 +1084,11 @@ pub fn UPrimitiveComponent.get_override_walkable_z(this: UPrimitiveComponent, ar
     0.0f32
 }
 
+/// @derived ShooterGame.exe UProperty::GetID
+pub fn UProperty.get_id(this: UProperty, this_class: UClass) -> u64 {
+    this_class.name
+}
+
 /// @derived ShooterGame.exe UProperty::IsLocalized
 pub fn UProperty.is_localized(this: UProperty) -> bool {
     ((this.property_flags & 0x8000u64) != 0u64)

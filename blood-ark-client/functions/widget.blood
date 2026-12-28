@@ -1,0 +1,580 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: the functions of the part "widget".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe FButtonStyle::SetNormalPadding
+pub fn FButtonStyle.set_normal_padding(mut this: FButtonStyle, arg0: FMargin) -> u64 {
+    this.normal_padding_left = arg0.left
+    this.normal_padding_top = arg0.top
+    this.normal_padding_right = arg0.right
+    this.normal_padding_bottom = arg0.bottom
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FButtonStyle::SetPressedPadding
+pub fn FButtonStyle.set_pressed_padding(mut this: FButtonStyle, arg0: FMargin) -> u64 {
+    this.pressed_padding_left = arg0.left
+    this.pressed_padding_top = arg0.top
+    this.pressed_padding_right = arg0.right
+    this.pressed_padding_bottom = arg0.bottom
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FCheckBoxStyle::SetCheckBoxType
+pub fn FCheckBoxStyle.set_check_box_type(mut this: FCheckBoxStyle, arg0: u32) -> u64 {
+    this.check_box_type = arg0.to_u8()
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FCurlHttpResponse::GetContentLength
+pub fn FCurlHttpResponse.get_content_length(this: FCurlHttpResponse) -> i32 {
+    this.content_length
+}
+
+/// @derived ShooterGame.exe FDefaultLayoutBlock::GetLocationOffset
+pub fn FDefaultLayoutBlock.get_location_offset(this: FDefaultLayoutBlock) -> FVector2D {
+    FVector2D { x: this.location_offset_x, y: this.location_offset_y }
+}
+
+/// @derived ShooterGame.exe FDefaultLayoutBlock::GetSize
+pub fn FDefaultLayoutBlock.get_size(this: FDefaultLayoutBlock) -> FVector2D {
+    FVector2D { x: this.size_x, y: this.size_y }
+}
+
+/// @derived ShooterGame.exe FDefaultLayoutBlock::SetLocationOffset
+pub fn FDefaultLayoutBlock.set_location_offset(mut this: FDefaultLayoutBlock, arg0: FVector2D) {
+    this.location_offset_x = arg0.x
+    this.location_offset_y = arg0.y
+}
+
+/// @derived ShooterGame.exe FDockTabStyle::SetOverlapWidth
+pub fn FDockTabStyle.set_overlap_width(mut this: FDockTabStyle, arg0: f32) -> u64 {
+    this.overlap_width = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FDockTabStyle::SetTabPadding
+pub fn FDockTabStyle.set_tab_padding(mut this: FDockTabStyle, arg0: FMargin) -> u64 {
+    this.tab_padding_left = arg0.left
+    this.tab_padding_top = arg0.top
+    this.tab_padding_right = arg0.right
+    this.tab_padding_bottom = arg0.bottom
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FKey::GetFName
+pub fn FKey.get_f_name(this: FKey) -> u64 {
+    this.key_name
+}
+
+/// @derived ShooterGame.exe FPointerEvent::GetCursorDelta
+pub fn FPointerEvent.get_cursor_delta(this: FPointerEvent) -> FVector2D {
+    FVector2D { x: this.cursor_delta_x, y: this.cursor_delta_y }
+}
+
+/// @derived ShooterGame.exe FSlateApplication::GetApplicationScale
+pub fn FSlateApplication.get_application_scale(this: FSlateApplication) -> f32 {
+    this.scale
+}
+
+/// @derived ShooterGame.exe FSlateApplication::GetDeltaTime
+pub fn FSlateApplication.get_delta_time(this: FSlateApplication) -> f32 {
+    (this.current_time - this.last_tick_time).to_f32()
+}
+
+/// @derived ShooterGame.exe FSlateApplication::GetTickCount
+pub fn FSlateApplication.get_tick_count(this: FSlateApplication) -> f64 {
+    this.current_time
+}
+
+/// @derived ShooterGame.exe FSlateApplication::IsExternalUIOpened
+pub fn FSlateApplication.is_external_ui_opened(this: FSlateApplication) -> bool {
+    this.b_is_external_ui_opened
+}
+
+/// @derived ShooterGame.exe FSlateApplication::IsRedirectedControllerMouse
+pub fn FSlateApplication.is_redirected_controller_mouse(this: FSlateApplication) -> bool {
+    this.b_redirected_controller_mouse
+}
+
+/// @derived ShooterGame.exe FSlateApplication::OnVirtualDesktopSizeChanged
+pub fn FSlateApplication.on_virtual_desktop_size_changed(mut this: FSlateApplication, arg0: FDisplayMetrics) {
+    this.virtual_desktop_rect_left = arg0.virtual_display_rect_left.to_f32()
+    this.virtual_desktop_rect_top = arg0.virtual_display_rect_top.to_f32()
+    this.virtual_desktop_rect_right = arg0.virtual_display_rect_right.to_f32()
+    this.virtual_desktop_rect_bottom = arg0.virtual_display_rect_bottom.to_f32()
+}
+
+/// @derived ShooterGame.exe FSlateApplication::SetForcedVirtualizedShowKeyboard
+pub fn FSlateApplication.set_forced_virtualized_show_keyboard(mut this: FSlateApplication, arg0: bool) -> bool {
+    this.b_allow_forced_virtualized_show_keyboard = arg0
+    arg0
+}
+
+/// @derived ShooterGame.exe FSlateBrush::GetResourceName
+pub fn FSlateBrush.get_resource_name(this: FSlateBrush, this_resource_object: UObject) -> u64 {
+    (if (this.resource_name.to_u32() == 0u32) { (if ((this.resource_name >> 32u64).to_u32() == 0u32) { (if (this.resource_object == 0u64) { this.resource_name } else { this_resource_object.name }) } else { this.resource_name }) } else { this.resource_name })
+}
+
+/// @derived ShooterGame.exe FSlateFontAtlasRHI::GetEngineTexture
+pub fn FSlateFontAtlasRHI.get_engine_texture(this: FSlateFontAtlasRHI) -> u64 {
+    (if (this.font_texture_ptr == 0u64) { this.font_texture_ptr } else { this.font_texture_ptr.wrapping_add(16u64) })
+}
+
+/// @derived ShooterGame.exe FSlateHyperlinkRun::GetChildren
+pub fn FSlateHyperlinkRun.get_children(this: FSlateHyperlinkRun) -> u64 {
+    ark_place(1, 1072)
+}
+
+/// @derived ShooterGame.exe FSlateHyperlinkRun::GetTextRange
+pub fn FSlateHyperlinkRun.get_text_range(this: FSlateHyperlinkRun) -> FTextRange {
+    FTextRange { begin_index: this.range_begin_index, end_index: this.range_end_index }
+}
+
+/// @derived ShooterGame.exe FSlateHyperlinkRun::SetTextRange
+pub fn FSlateHyperlinkRun.set_text_range(mut this: FSlateHyperlinkRun, arg0: FTextRange) {
+    this.range_begin_index = arg0.begin_index
+    this.range_end_index = arg0.end_index
+}
+
+/// @derived ShooterGame.exe FSlateImageRun::GetBaseLine
+pub fn FSlateImageRun.get_base_line(this: FSlateImageRun, arg0: f32) -> i16 {
+    ark_whole_32_32((this.baseline.to_i32().to_f32() * arg0)).to_u32().to_u16().to_i16()
+}
+
+/// @derived ShooterGame.exe FSlateMaterialResource::GetHeight
+pub fn FSlateMaterialResource.get_height(this: FSlateMaterialResource) -> u32 {
+    this.height
+}
+
+/// @derived ShooterGame.exe FSlateRHIRenderer::PrepareToTakeScreenshot
+pub fn FSlateRHIRenderer.prepare_to_take_screenshot(mut this: FSlateRHIRenderer, arg0: FIntRect, arg1: u64) {
+    this.b_taking_a_screen_shot = true
+    this.screenshot_rect_min_x = arg0.min_x
+    this.screenshot_rect_min_y = arg0.min_y
+    this.screenshot_rect_max_x = arg0.max_x
+    this.screenshot_rect_max_y = arg0.max_y
+    this.out_screenshot_data = arg1
+}
+
+/// @derived ShooterGame.exe FSlateRect::GetTopLeft
+pub fn FSlateRect.get_top_left(this: FSlateRect) -> FVector2D {
+    FVector2D { x: this.left, y: this.top }
+}
+
+/// @derived ShooterGame.exe FSlateRect::InsetBy
+pub fn FSlateRect.inset_by(this: FSlateRect, arg0: FMargin) -> FSlateRect {
+    FSlateRect { left: (arg0.left + this.left), top: (arg0.top + this.top), right: (this.right - arg0.right), bottom: (this.bottom - arg0.bottom) }
+}
+
+/// @derived ShooterGame.exe FSlateRect::IntersectionWith
+pub fn FSlateRect.intersection_with(this: FSlateRect, arg0: FSlateRect) -> FSlateRect {
+    let v1 = (arg0.bottom < this.bottom)
+    let v2 = (arg0.right < this.right)
+    let v3 = (arg0.top <= this.top)
+    let v4 = (arg0.left <= this.left)
+    let v5 = (this.top <= arg0.bottom)
+    let v6 = (this.left <= arg0.right)
+    let v7 = (arg0.left <= arg0.right)
+    let v8 = (arg0.top <= arg0.bottom)
+    let v9 = (this.left <= this.right)
+    let v10 = (arg0.left <= this.right)
+    let v11 = (this.top <= this.bottom)
+    let v12 = (arg0.top <= this.bottom)
+    FSlateRect { left: (if v1 { (if v2 { (if v3 { (if v4 { (if v5 { (if v6 { this.left } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v5 { (if v7 { arg0.left } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v8 { (if v6 { this.left } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v7 { arg0.left } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { (if v3 { (if v4 { (if v5 { (if v9 { this.left } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v5 { (if v10 { arg0.left } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v8 { (if v9 { this.left } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v10 { arg0.left } else { 0.0f32 }) } else { 0.0f32 }) }) }) }) } else { (if v2 { (if v3 { (if v4 { (if v11 { (if v6 { this.left } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v11 { (if v7 { arg0.left } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v12 { (if v6 { this.left } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v12 { (if v7 { arg0.left } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { (if v3 { (if v4 { (if v11 { (if v9 { this.left } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v11 { (if v10 { arg0.left } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v12 { (if v9 { this.left } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v12 { (if v10 { arg0.left } else { 0.0f32 }) } else { 0.0f32 }) }) }) }) }), top: (if v1 { (if v2 { (if v3 { (if v4 { (if v5 { (if v6 { this.top } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v5 { (if v7 { this.top } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v8 { (if v6 { arg0.top } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v7 { arg0.top } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { (if v3 { (if v4 { (if v5 { (if v9 { this.top } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v5 { (if v10 { this.top } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v8 { (if v9 { arg0.top } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v10 { arg0.top } else { 0.0f32 }) } else { 0.0f32 }) }) }) }) } else { (if v2 { (if v3 { (if v4 { (if v11 { (if v6 { this.top } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v11 { (if v7 { this.top } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v12 { (if v6 { arg0.top } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v12 { (if v7 { arg0.top } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { (if v3 { (if v4 { (if v11 { (if v9 { this.top } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v11 { (if v10 { this.top } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v12 { (if v9 { arg0.top } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v12 { (if v10 { arg0.top } else { 0.0f32 }) } else { 0.0f32 }) }) }) }) }), right: (if v1 { (if v2 { (if v3 { (if v4 { (if v5 { (if v6 { arg0.right } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v5 { (if v7 { arg0.right } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v8 { (if v6 { arg0.right } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v7 { arg0.right } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { (if v3 { (if v4 { (if v5 { (if v9 { this.right } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v5 { (if v10 { this.right } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v8 { (if v9 { this.right } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v10 { this.right } else { 0.0f32 }) } else { 0.0f32 }) }) }) }) } else { (if v2 { (if v3 { (if v4 { (if v11 { (if v6 { arg0.right } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v11 { (if v7 { arg0.right } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v12 { (if v6 { arg0.right } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v12 { (if v7 { arg0.right } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { (if v3 { (if v4 { (if v11 { (if v9 { this.right } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v11 { (if v10 { this.right } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v12 { (if v9 { this.right } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v12 { (if v10 { this.right } else { 0.0f32 }) } else { 0.0f32 }) }) }) }) }), bottom: (if v1 { (if v2 { (if v3 { (if v4 { (if v5 { (if v6 { arg0.bottom } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v5 { (if v7 { arg0.bottom } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v8 { (if v6 { arg0.bottom } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v7 { arg0.bottom } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { (if v3 { (if v4 { (if v5 { (if v9 { arg0.bottom } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v5 { (if v10 { arg0.bottom } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v8 { (if v9 { arg0.bottom } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v8 { (if v10 { arg0.bottom } else { 0.0f32 }) } else { 0.0f32 }) }) }) }) } else { (if v2 { (if v3 { (if v4 { (if v11 { (if v6 { this.bottom } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v11 { (if v7 { this.bottom } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v12 { (if v6 { this.bottom } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v12 { (if v7 { this.bottom } else { 0.0f32 }) } else { 0.0f32 }) }) }) } else { (if v3 { (if v4 { (if v11 { (if v9 { this.bottom } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v11 { (if v10 { this.bottom } else { 0.0f32 }) } else { 0.0f32 }) }) } else { (if v4 { (if v12 { (if v9 { this.bottom } else { 0.0f32 }) } else { 0.0f32 }) } else { (if v12 { (if v10 { this.bottom } else { 0.0f32 }) } else { 0.0f32 }) }) }) }) }) }
+}
+
+/// @derived ShooterGame.exe FSlateRect::IsEmpty
+pub fn FSlateRect.is_empty(this: FSlateRect) -> bool {
+    let v1 = (this.bottom - this.top)
+    let v2 = (this.right - this.left)
+    let v3 = std.f32.sqrt(((v1 * v1) + (v2 * v2)))
+    ((v3 == 0.0f32) || std.f32.is_nan(v3))
+}
+
+/// @derived ShooterGame.exe FSlateTextRun::GetTextRange
+pub fn FSlateTextRun.get_text_range(this: FSlateTextRun) -> FTextRange {
+    FTextRange { begin_index: this.range_begin_index, end_index: this.range_end_index }
+}
+
+/// @derived ShooterGame.exe FSlateTextRun::SetTextRange
+pub fn FSlateTextRun.set_text_range(mut this: FSlateTextRun, arg0: FTextRange) {
+    this.range_begin_index = arg0.begin_index
+    this.range_end_index = arg0.end_index
+}
+
+/// @derived ShooterGame.exe FSlateWidgetRun::GetChildren
+pub fn FSlateWidgetRun.get_children(this: FSlateWidgetRun) -> u64 {
+    ark_place(1, 192)
+}
+
+/// @derived ShooterGame.exe FSlateWidgetRun::GetTextRange
+pub fn FSlateWidgetRun.get_text_range(this: FSlateWidgetRun) -> FTextRange {
+    FTextRange { begin_index: this.range_begin_index, end_index: this.range_end_index }
+}
+
+/// @derived ShooterGame.exe FSlateWidgetRun::SetTextRange
+pub fn FSlateWidgetRun.set_text_range(mut this: FSlateWidgetRun, arg0: FTextRange) {
+    this.range_begin_index = arg0.begin_index
+    this.range_end_index = arg0.end_index
+}
+
+/// @derived ShooterGame.exe FSpinBoxStyle::SetTextPadding
+pub fn FSpinBoxStyle.set_text_padding(mut this: FSpinBoxStyle, arg0: FMargin) -> u64 {
+    this.text_padding_left = arg0.left
+    this.text_padding_top = arg0.top
+    this.text_padding_right = arg0.right
+    this.text_padding_bottom = arg0.bottom
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FTSFActivationProxy::AddRef
+pub fn FTSFActivationProxy.add_ref(mut this: FTSFActivationProxy) -> u32 {
+    let was_reference_count = this.reference_count
+    this.reference_count = was_reference_count.wrapping_add(1u32)
+    was_reference_count.wrapping_add(1u32)
+}
+
+/// @derived ShooterGame.exe FTextBlockStyle::SetFont
+pub fn FTextBlockStyle.set_font(mut this: FTextBlockStyle, arg0: FSlateFontInfo) -> u64 {
+    this.font_font_object = arg0.font_object
+    this.font_font_draw_scalar = arg0.font_draw_scalar
+    this.font_enable_outline_and_glow_in_shader = arg0.enable_outline_and_glow_in_shader
+    this.font_font_name = arg0.font_name
+    this.font_size = arg0.size
+    this.font_hinting = arg0.hinting
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FTextBlockStyle::SetHighlightColor
+pub fn FTextBlockStyle.set_highlight_color(mut this: FTextBlockStyle, arg0: FLinearColor) -> u64 {
+    this.highlight_color_r = arg0.r
+    this.highlight_color_g = arg0.g
+    this.highlight_color_b = arg0.b
+    this.highlight_color_a = arg0.a
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FTextBlockStyle::SetShadowColorAndOpacity
+pub fn FTextBlockStyle.set_shadow_color_and_opacity(mut this: FTextBlockStyle, arg0: FLinearColor) -> u64 {
+    this.shadow_color_and_opacity_r = arg0.r
+    this.shadow_color_and_opacity_g = arg0.g
+    this.shadow_color_and_opacity_b = arg0.b
+    this.shadow_color_and_opacity_a = arg0.a
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FTextBlockStyle::SetShadowOffset
+pub fn FTextBlockStyle.set_shadow_offset(mut this: FTextBlockStyle, arg0: FVector2D) -> u64 {
+    this.shadow_offset_x = arg0.x
+    this.shadow_offset_y = arg0.y
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FTextLayout::GetWrappingDrawWidth
+pub fn FTextLayout.get_wrapping_draw_width(this: FTextLayout) -> f32 {
+    let v1 = ((this.wrapping_width - (this.margin_right + this.margin_left)) * this.scale)
+    let v2 = (0.01f32 < v1)
+    std.f32.from_bits(((if (v2 && ((std.f32.to_bits(v1) & 0x1u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() | ((if (!v2 || ((std.f32.to_bits(v1) & 0x2u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if (v2 && ((std.f32.to_bits(v1) & 0x4u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if (!v2 || ((std.f32.to_bits(v1) & 0x8u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 3u32) | ((if v2 { ((std.f32.to_bits(v1) >> 4u32).to_u8() & 0xfu8) } else { 0u8 }).to_u32() << 4u32) | ((if v2 { ((std.f32.to_bits(v1) >> 8u32).to_u8() & 0x7u8) } else { 7u8 }).to_u32() << 8u32) | ((if (v2 && ((std.f32.to_bits(v1) & 0x800u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 11u32) | ((if (!v2 || ((std.f32.to_bits(v1) & 0x1000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 12u32) | ((if (v2 && ((std.f32.to_bits(v1) & 0x2000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 13u32) | ((if v2 { ((std.f32.to_bits(v1) >> 14u32).to_u8() & 0xfu8) } else { 15u8 }).to_u32() << 14u32) | ((if v2 { ((std.f32.to_bits(v1) >> 18u32).to_u8() & 0x7u8) } else { 0u8 }).to_u32() << 18u32) | ((if (!v2 || ((std.f32.to_bits(v1) & 0x200000u32) != 0u32)) { 1u8 } else { 0u8 }).to_u32() << 21u32) | ((if v2 { ((std.f32.to_bits(v1) >> 22u32).to_u8() & 0xfu8) } else { 0u8 }).to_u32() << 22u32) | ((if v2 { ((std.f32.to_bits(v1) >> 26u32).to_u8() & 0xfu8) } else { 15u8 }).to_u32() << 26u32) | ((if v2 { (std.f32.to_bits(v1) >> 30u32).to_u8() } else { 0u8 }).to_u32() << 30u32)))
+}
+
+/// @derived ShooterGame.exe FTextStoreACP::AddRef
+pub fn FTextStoreACP.add_ref(mut this: FTextStoreACP) -> u32 {
+    let was_reference_count = this.reference_count
+    this.reference_count = was_reference_count.wrapping_add(1u32)
+    was_reference_count.wrapping_add(1u32)
+}
+
+/// @derived ShooterGame.exe FTextStoreACP::FindNextAttrTransition
+pub fn FTextStoreACP.find_next_attr_transition(this: FTextStoreACP, arg0: i32, arg1: i32, arg2: u32, arg3: u64, arg4: u32, arg5: u64, arg6: u64, arg7: u64) -> i32 {
+    (-2147467263i32)
+}
+
+/// @derived ShooterGame.exe FTextStoreACP::GetActiveView
+pub fn FTextStoreACP.get_active_view(this: FTextStoreACP, arg0: u64, mut arg0_at: u32) -> i32 {
+    arg0_at = 0u32
+    0i32
+}
+
+/// @derived ShooterGame.exe FTextStoreACP::GetEmbedded
+pub fn FTextStoreACP.get_embedded(this: FTextStoreACP, arg0: i32, arg1: GUID, arg2: GUID, arg3: u64) -> i32 {
+    (if ((this.lock_manager_lock_type & 0x2u32) != 0u32) { (-2147467263i32) } else { (-2147220991i32) })
+}
+
+/// @derived ShooterGame.exe FTextStoreACP::InsertEmbedded
+pub fn FTextStoreACP.insert_embedded(this: FTextStoreACP, arg0: u32, arg1: i32, arg2: i32, arg3: u64, arg4: u64) -> i32 {
+    (if (((this.lock_manager_lock_type >> 1u32).to_u8() & 0x3u8) == 3u8) { (-2147467263i32) } else { (-2147220991i32) })
+}
+
+/// @derived ShooterGame.exe FWidgetLayoutBlock::GetLocationOffset
+pub fn FWidgetLayoutBlock.get_location_offset(this: FWidgetLayoutBlock) -> FVector2D {
+    FVector2D { x: this.location_offset_x, y: this.location_offset_y }
+}
+
+/// @derived ShooterGame.exe FWidgetLayoutBlock::SetLocationOffset
+pub fn FWidgetLayoutBlock.set_location_offset(mut this: FWidgetLayoutBlock, arg0: FVector2D) {
+    this.location_offset_x = arg0.x
+    this.location_offset_y = arg0.y
+}
+
+/// @derived ShooterGame.exe FWidgetStyle::BlendColorAndOpacityTint
+pub fn FWidgetStyle.blend_color_and_opacity_tint(mut this: FWidgetStyle, arg0: FLinearColor) -> u64 {
+    let was_color_and_opacity_tint_r = this.color_and_opacity_tint_r
+    let was_color_and_opacity_tint_g = this.color_and_opacity_tint_g
+    let was_color_and_opacity_tint_b = this.color_and_opacity_tint_b
+    let was_color_and_opacity_tint_a = this.color_and_opacity_tint_a
+    this.color_and_opacity_tint_r = (arg0.r * was_color_and_opacity_tint_r)
+    this.color_and_opacity_tint_g = (arg0.g * was_color_and_opacity_tint_g)
+    this.color_and_opacity_tint_b = (arg0.b * was_color_and_opacity_tint_b)
+    this.color_and_opacity_tint_a = (arg0.a * was_color_and_opacity_tint_a)
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FWidgetStyle::SetForegroundColor
+pub fn FWidgetStyle.set_foreground_color(mut this: FWidgetStyle, arg0: FLinearColor) -> u64 {
+    this.foreground_color_r = arg0.r
+    this.foreground_color_g = arg0.g
+    this.foreground_color_b = arg0.b
+    this.foreground_color_a = arg0.a
+    this.subdued_foreground_r = arg0.r
+    this.subdued_foreground_g = arg0.g
+    this.subdued_foreground_b = arg0.b
+    this.subdued_foreground_a = (arg0.a * 0.6f32)
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FWindowsWindow::IsVisible
+pub fn FWindowsWindow.is_visible(this: FWindowsWindow) -> bool {
+    this.b_is_visible
+}
+
+/// @derived ShooterGame.exe SAppIconWidget::GetWindowZoneOverride
+pub fn SAppIconWidget.get_window_zone_override(this: SAppIconWidget) -> u32 {
+    14u32
+}
+
+/// @derived ShooterGame.exe SBorder::FArguments::VAlign
+pub fn SBorder_FArguments.v_align(mut this: SBorder_FArguments, arg0: u32, mut heard: Heard) -> u64 {
+    heard.call(">TSlateBaseNamedArgs<SBorder%3e::Me(${heard.thing(ark_place(1, 0))})")
+    this.v_align = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe SCheckBox::OnMouseLeave
+pub fn SCheckBox.on_mouse_leave(mut this: SCheckBox, arg0: FPointerEvent) {
+    let was_b_is_pressed = this.b_is_pressed
+    this.b_is_hovered = false
+    this.b_is_pressed = ((this.click_method != 1u32) && was_b_is_pressed)
+}
+
+/// @derived ShooterGame.exe SCircularThrobber::ComputeDesiredSize
+pub fn SCircularThrobber.compute_desired_size(this: SCircularThrobber) -> FVector2D {
+    let v1 = (this.radius * 2.0f32)
+    FVector2D { x: v1, y: v1 }
+}
+
+/// @derived ShooterGame.exe SConstraintCanvas::GetChildren
+pub fn SConstraintCanvas.get_children(this: SConstraintCanvas) -> u64 {
+    ark_place(1, 512)
+}
+
+/// @derived ShooterGame.exe SCustomPaintWidget::ComputeDesiredSize
+pub fn SCustomPaintWidget.compute_desired_size(this: SCustomPaintWidget) -> FVector2D {
+    FVector2D { x: 128.0f32, y: 128.0f32 }
+}
+
+/// @derived ShooterGame.exe SDockingCross::ComputeDesiredSize
+pub fn SDockingCross.compute_desired_size(this: SDockingCross) -> FVector2D {
+    FVector2D { x: 16.0f32, y: 16.0f32 }
+}
+
+/// @derived ShooterGame.exe SGridPanel::ComputeDesiredSize
+pub fn SGridPanel.compute_desired_size(this: SGridPanel) -> FVector2D {
+    FVector2D { x: this.total_desired_sizes_x, y: this.total_desired_sizes_y }
+}
+
+/// @derived ShooterGame.exe SListView<UObject_*___ptr64>::GetNumItemsBeingObserved
+pub fn SListView_UObject.get_num_items_being_observed(this: SListView_UObject, this_items_source: TArray_UObject_TSizedDefaultAllocator_32) -> i32 {
+    (if (this.items_source == 0u64) { this.items_source.to_u32().to_i32() } else { this_items_source.count })
+}
+
+/// @derived ShooterGame.exe SObjectWidget::OnCursorQuery
+pub fn SObjectWidget.on_cursor_query(this: SObjectWidget, arg0: FGeometry, arg1: FPointerEvent) -> FCursorReply {
+    FCursorReply { b_is_handled: false, mouse_cursor: 1u32 }
+}
+
+/// @derived ShooterGame.exe SPopupLayer::ComputeDesiredSize
+pub fn SPopupLayer.compute_desired_size(this: SPopupLayer) -> FVector2D {
+    FVector2D { x: 100.0f32, y: 100.0f32 }
+}
+
+/// @derived ShooterGame.exe SRichTextBlock::FArguments::CenterVertically
+pub fn SRichTextBlock_FArguments.center_vertically(mut this: SRichTextBlock_FArguments, arg0: bool, mut heard: Heard) -> u64 {
+    heard.call(">TSlateBaseNamedArgs<SRichTextBlock%3e::Me(${heard.thing(ark_place(1, 0))})")
+    this.center_vertically = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe SRichTextBlock::FArguments::TextStyle#1
+pub fn SRichTextBlock_FArguments.text_style_1(mut this: SRichTextBlock_FArguments, arg0: u64, mut heard: Heard) -> u64 {
+    heard.call(">TSlateBaseNamedArgs<SRichTextBlock%3e::Me(${heard.thing(ark_place(1, 0))})")
+    this.text_style = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe SScrollPanel::CalculateWrappingAlignment
+pub fn SScrollPanel.calculate_wrapping_alignment(this: SScrollPanel, arg0: FVector2D, arg1: i32) -> FVector2D {
+    let v1 = (this.orientation == 1u32)
+    let v2 = ((if (this.num_widgets_before_wrapping < arg1) { this.num_widgets_before_wrapping } else { arg1 }) < 2i32)
+    let v3 = (if (this.num_widgets_before_wrapping < arg1) { this.num_widgets_before_wrapping } else { arg1 }).to_f32()
+    let v4 = (v3 * this.widget_size_x)
+    let v5 = ((v4 + this.widget_padding_x) + this.widget_padding_x)
+    let v6 = (this.widget_horizontal_alignment == 0u32)
+    let v7 = (arg0.x - v5)
+    let v8 = (v7 * 0.5f32)
+    let v9 = (this.widget_horizontal_alignment == 2u32)
+    let v10 = (this.widget_horizontal_alignment.wrapping_add(0xfffffffdu32) == 0u32)
+    let v11 = (if (this.num_widgets_before_wrapping < arg1) { this.num_widgets_before_wrapping } else { arg1 }).wrapping_add((-1i32)).to_f32()
+    let v12 = (v11 * this.widget_padding_x)
+    let v13 = (v5 + v12)
+    let v14 = (arg0.x - v13)
+    let v15 = (v14 * 0.5f32)
+    let v16 = ((v4 + this.widget_margin_left) + this.widget_margin_right)
+    let v17 = (arg0.x - v16)
+    let v18 = (v17 * 0.5f32)
+    let v19 = (v16 + v12)
+    let v20 = (arg0.x - v19)
+    let v21 = (v20 * 0.5f32)
+    let v22 = (v3 * this.widget_size_y)
+    let v23 = ((v22 + this.widget_padding_y) + this.widget_padding_y)
+    let v24 = (this.widget_vertical_alignment == 0u32)
+    let v25 = (arg0.y - v23)
+    let v26 = (v25 * 0.5f32)
+    let v27 = (this.widget_vertical_alignment == 2u32)
+    let v28 = (this.widget_vertical_alignment.wrapping_add(0xfffffffdu32) == 0u32)
+    let v29 = (v11 * this.widget_padding_y)
+    let v30 = (v23 + v29)
+    let v31 = (arg0.y - v30)
+    let v32 = (v31 * 0.5f32)
+    let v33 = ((v22 + this.widget_margin_top) + this.widget_margin_bottom)
+    let v34 = (arg0.y - v33)
+    let v35 = (v34 * 0.5f32)
+    let v36 = (v33 + v29)
+    let v37 = (arg0.y - v36)
+    let v38 = (v37 * 0.5f32)
+    FVector2D { x: (if v1 { (if this.use_widget_padding_as_margin { (if v2 { (if (v5 < arg0.x) { (if v6 { v8 } else { (if v9 { v8 } else { (if v10 { v7 } else { 0.0f32 }) }) }) } else { 0.0f32 }) } else { (if (v13 < arg0.x) { (if v6 { v15 } else { (if v9 { v15 } else { (if v10 { v14 } else { 0.0f32 }) }) }) } else { 0.0f32 }) }) } else { (if v2 { (if (v16 < arg0.x) { (if v6 { v18 } else { (if v9 { v18 } else { (if v10 { v17 } else { 0.0f32 }) }) }) } else { 0.0f32 }) } else { (if (v19 < arg0.x) { (if v6 { v21 } else { (if v9 { v21 } else { (if v10 { v20 } else { 0.0f32 }) }) }) } else { 0.0f32 }) }) }) } else { 0.0f32 }), y: (if v1 { 0.0f32 } else { (if this.use_widget_padding_as_margin { (if v2 { (if (v23 < arg0.y) { (if v24 { v26 } else { (if v27 { v26 } else { (if v28 { v25 } else { 0.0f32 }) }) }) } else { 0.0f32 }) } else { (if (v30 < arg0.y) { (if v24 { v32 } else { (if v27 { v32 } else { (if v28 { v31 } else { 0.0f32 }) }) }) } else { 0.0f32 }) }) } else { (if v2 { (if (v33 < arg0.y) { (if v24 { v35 } else { (if v27 { v35 } else { (if v28 { v34 } else { 0.0f32 }) }) }) } else { 0.0f32 }) } else { (if (v36 < arg0.y) { (if v24 { v38 } else { (if v27 { v38 } else { (if v28 { v37 } else { 0.0f32 }) }) }) } else { 0.0f32 }) }) }) }) }
+}
+
+/// @derived ShooterGame.exe SSeparator::ComputeDesiredSize
+pub fn SSeparator.compute_desired_size(this: SSeparator) -> FVector2D {
+    let v1 = (this.orientation == 0u32)
+    FVector2D { x: (if v1 { 16.0f32 } else { this.thickness }), y: (if v1 { this.thickness } else { 16.0f32 }) }
+}
+
+/// @derived ShooterGame.exe SSpinBox<float>::Fraction
+pub fn SSpinBox_float.fraction(arg0: f64, arg1: f32, arg2: f32) -> f32 {
+    let v1 = (arg1.to_f64() * 0.5f64)
+    let v2 = (((arg0 * 0.5f64) - v1) / ((arg2.to_f64() * 0.5f64) - v1))
+    (if (0.0f64 <= v2) { (if (1.0f64 <= v2) { 1.0f64.to_f32() } else { v2.to_f32() }) } else { 0.0f64.to_f32() })
+}
+
+/// @derived ShooterGame.exe SSpinBox<unsigned_char>::Fraction
+pub fn SSpinBox_unsigned_char.fraction(arg0: f64, arg1: u8, arg2: u8) -> f32 {
+    let v1 = (arg1.to_u32().to_i32().to_f64() * 0.5f64)
+    let v2 = (((arg0 * 0.5f64) - v1) / ((arg2.to_u32().to_i32().to_f64() * 0.5f64) - v1))
+    (if (0.0f64 <= v2) { (if (1.0f64 <= v2) { 1.0f64.to_f32() } else { v2.to_f32() }) } else { 0.0f64.to_f32() })
+}
+
+/// @derived ShooterGame.exe SSplitter::OnMouseLeave
+pub fn SSplitter.on_mouse_leave(mut this: SSplitter, arg0: FPointerEvent) {
+    if !this.b_is_resizing {
+        this.hovered_handle_index = (-1i32)
+    }
+}
+
+/// @derived ShooterGame.exe STableViewBase::OnKeyboardFocusLost
+pub fn STableViewBase.on_keyboard_focus_lost(mut this: STableViewBase, arg0: FKeyboardFocusEvent) {
+    this.b_show_software_cursor = false
+}
+
+/// @derived ShooterGame.exe STextBlock::FArguments::TextStyle#1
+pub fn STextBlock_FArguments.text_style_1(mut this: STextBlock_FArguments, arg0: u64, mut heard: Heard) -> u64 {
+    heard.call(">TSlateBaseNamedArgs<STextBlock%3e::Me(${heard.thing(ark_place(1, 0))})")
+    this.text_style = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe SThemeColorBlocksBar::ComputeDesiredSize
+pub fn SThemeColorBlocksBar.compute_desired_size(this: SThemeColorBlocksBar) -> FVector2D {
+    FVector2D { x: 64.0f32, y: 16.0f32 }
+}
+
+/// @derived ShooterGame.exe SWidget::OnMouseEnter
+pub fn SWidget.on_mouse_enter(mut this: SWidget, arg0: FGeometry, arg1: FPointerEvent) {
+    this.b_is_hovered = true
+}
+
+/// @derived ShooterGame.exe SWidget::OnMouseLeave
+pub fn SWidget.on_mouse_leave(mut this: SWidget, arg0: FPointerEvent) {
+    this.b_is_hovered = false
+}
+
+/// @derived ShooterGame.exe UUMGSequencePlayer::GetAnimation
+pub fn UUMGSequencePlayer.get_animation(this: UUMGSequencePlayer) -> u64 {
+    this.animation
+}
+
+/// @derived ShooterGame.exe UUserWidget::GetDPIScale
+pub fn UUserWidget.get_dpi_scale(this: UUserWidget) -> f32 {
+    this.dpi_scaler
+}
+
+/// @derived ShooterGame.exe UUserWidget::GetFullScreenAlignment
+pub fn UUserWidget.get_full_screen_alignment(this: UUserWidget) -> FVector2D {
+    FVector2D { x: this.viewport_alignment_x, y: this.viewport_alignment_y }
+}
+
+/// @derived ShooterGame.exe UUserWidget::GetFullScreenZOrder
+pub fn UUserWidget.get_full_screen_z_order(this: UUserWidget) -> i32 {
+    this.viewport_z_order
+}
+
+/// @derived ShooterGame.exe UUserWidget::GetPlayerContext
+pub fn UUserWidget.get_player_context(this: UUserWidget) -> u64 {
+    ark_place(1, 552)
+}
+
+/// @derived ShooterGame.exe UUserWidget::GetViewportAnchors
+pub fn UUserWidget.get_viewport_anchors(this: UUserWidget) -> FAnchors {
+    FAnchors { minimum_x: this.viewport_anchors_minimum_x, minimum_y: this.viewport_anchors_minimum_y, maximum_x: this.viewport_anchors_maximum_x, maximum_y: this.viewport_anchors_maximum_y }
+}
+
+/// @derived ShooterGame.exe UUserWidget::SetZOrderInViewport
+pub fn UUserWidget.set_z_order_in_viewport(mut this: UUserWidget, arg0: i32) {
+    this.viewport_z_order = arg0
+}
+
+/// @derived ShooterGame.exe UWidget::GetCustomToolTipBlueprintOverride
+pub fn UWidget.get_custom_tool_tip_blueprint_override(this: UWidget) -> TSubclassOf_UUserWidget {
+    TSubclassOf_UUserWidget { class: this.custom_tool_tip_blueprint_override_class }
+}
+
+/// @derived ShooterGame.exe UWidget::GetParent
+pub fn UWidget.get_parent(this: UWidget, this_slot: UPanelSlot) -> u64 {
+    (if (this.slot == 0u64) { this.slot } else { this_slot.parent })
+}
+
+/// @derived ShooterGame.exe UWidget::IsDesignTime
+pub fn UWidget.is_design_time(this: UWidget) -> bool {
+    this.b_design_time
+}
+
+/// @derived ShooterGame.exe UWidget::SetIsDesignTime
+pub fn UWidget.set_is_design_time(mut this: UWidget, arg0: bool) {
+    this.b_design_time = arg0
+}
+
+/// @derived ShooterGame.exe UWidget::UseCustomToolTip
+pub fn UWidget.use_custom_tool_tip(this: UWidget, arg0: bool) -> bool {
+    this.b_use_custom_tooltip
+}

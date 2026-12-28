@@ -1,0 +1,647 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "screen".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn screen_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AMissionType::StaticGetDifficultyAsInt" => {
+            let arg0 = f.number(["arg0"]).to_u32()
+            let arg1 = f.number(["arg1"]).to_i32()
+            let given = AMissionType.static_get_difficulty_as_int(arg0, mut arg1)
+            f.put(["arg1"], "${arg1}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterGameSession::OnFoundSessionEvent" => {
+            let this = AShooterGameSession {  }
+            let given = AShooterGameSession.on_found_session_event(this)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterGameState::GetServerFramerate" => {
+            let this = AShooterGameState { server_framerate: f.f32(["this.ServerFramerate"]) }
+            let given = AShooterGameState.get_server_framerate(this)
+            f.give(f.heard.f32(given))
+        }
+        "AShooterPlayerController::GetIsMissionWaypointActive" => {
+            let this = AShooterPlayerController { mission_waypoint_b_waypoint_active: f.bool(["this.MissionWaypoint.bWaypointActive"]) }
+            let given = AShooterPlayerController.get_is_mission_waypoint_active(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::GetMissionWaypointID" => {
+            let this = AShooterPlayerController { mission_waypoint_waypoint_id: f.name(["this.MissionWaypoint.WaypointID"]) }
+            let given = AShooterPlayerController.get_mission_waypoint_id(this)
+            f.give("${f.heard.name(given)}")
+        }
+        "FControllerEvent::GetAnalogValue" => {
+            let this = FControllerEvent { analog_value: f.f32(["this.AnalogValue"]) }
+            let given = FControllerEvent.get_analog_value(this)
+            f.give(f.heard.f32(given))
+        }
+        "FEngineShowFlags::SetAmbientOcclusion" => {
+            let this = FEngineShowFlags { ambient_occlusion: f.bool(["this.AmbientOcclusion"]) }
+            let arg0 = f.bool(["arg0"])
+            FEngineShowFlags.set_ambient_occlusion(mut this, arg0)
+            f.put(["this.AmbientOcclusion"], if this.ambient_occlusion { "T" } else { "F" })
+            f.give("-")
+        }
+        "FEngineShowFlags::SetScreenSpaceReflections" => {
+            let this = FEngineShowFlags { screen_space_reflections: f.bool(["this.ScreenSpaceReflections"]) }
+            let arg0 = f.bool(["arg0"])
+            FEngineShowFlags.set_screen_space_reflections(mut this, arg0)
+            f.put(["this.ScreenSpaceReflections"], if this.screen_space_reflections { "T" } else { "F" })
+            f.give("-")
+        }
+        "FGuid::IsValid" => {
+            let this = FGuid { a: f.number(["this.A"]).to_u32(), b: f.number(["this.B"]).to_u32(), c: f.number(["this.C"]).to_u32(), d: f.number(["this.D"]).to_u32() }
+            let given = FGuid.is_valid(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FInputEvent::IsAltDown" => {
+            let this = FInputEvent { modifier_keys_b_is_left_alt_down: f.bool(["this.ModifierKeys.bIsLeftAltDown"]), modifier_keys_b_is_right_alt_down: f.bool(["this.ModifierKeys.bIsRightAltDown"]) }
+            let given = FInputEvent.is_alt_down(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FInputEvent::IsControlDown" => {
+            let this = FInputEvent { modifier_keys_b_is_left_control_down: f.bool(["this.ModifierKeys.bIsLeftControlDown"]), modifier_keys_b_is_right_control_down: f.bool(["this.ModifierKeys.bIsRightControlDown"]) }
+            let given = FInputEvent.is_control_down(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FInputEvent::IsShiftDown" => {
+            let this = FInputEvent { modifier_keys_b_is_left_shift_down: f.bool(["this.ModifierKeys.bIsLeftShiftDown"]), modifier_keys_b_is_right_shift_down: f.bool(["this.ModifierKeys.bIsRightShiftDown"]) }
+            let given = FInputEvent.is_shift_down(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FLinearColor::CopyWithNewOpacity" => {
+            let this = FLinearColor { r: f.f32(["this.R"]), g: f.f32(["this.G"]), b: f.f32(["this.B"]) }
+            let arg0 = f.f32(["arg0"])
+            let given = FLinearColor.copy_with_new_opacity(this, arg0)
+            f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
+        }
+        "FMath::ClosestPointOnLine" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let given = FMath.closest_point_on_line(arg0, arg1, arg2)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "FMath::PointDistToSegment" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let given = FMath.point_dist_to_segment(arg0, arg1, arg2, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "FMath::SegmentDistToSegment" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let arg3 = FVector { x: f.f32(["arg3.X"]), y: f.f32(["arg3.Y"]), z: f.f32(["arg3.Z"]) }
+            let arg4 = FVector { x: f.f32(["arg4.X"]), y: f.f32(["arg4.Y"]), z: f.f32(["arg4.Z"]) }
+            let arg5 = FVector { x: f.f32(["arg5.X"]), y: f.f32(["arg5.Y"]), z: f.f32(["arg5.Z"]) }
+            FMath.segment_dist_to_segment(arg0, arg1, arg2, arg3, mut arg4, mut arg5)
+            f.put(["arg4.X"], f.heard.f32(arg4.x))
+            f.put(["arg4.Y"], f.heard.f32(arg4.y))
+            f.put(["arg4.Z"], f.heard.f32(arg4.z))
+            f.put(["arg5.X"], f.heard.f32(arg5.x))
+            f.put(["arg5.Y"], f.heard.f32(arg5.y))
+            f.put(["arg5.Z"], f.heard.f32(arg5.z))
+            f.give("-")
+        }
+        "FMath::SegmentPlaneIntersection" => {
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arg2 = FPlane { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]), w: f.f32(["arg2.W"]) }
+            let arg3 = FVector { x: f.f32(["arg3.X"]), y: f.f32(["arg3.Y"]), z: f.f32(["arg3.Z"]) }
+            let given = FMath.segment_plane_intersection(arg0, arg1, arg2, mut arg3)
+            f.put(["arg3.X"], f.heard.f32(arg3.x))
+            f.put(["arg3.Y"], f.heard.f32(arg3.y))
+            f.put(["arg3.Z"], f.heard.f32(arg3.z))
+            f.give(if given { "T" } else { "F" })
+        }
+        "FNameEntry::GetAnsiName" => {
+            let this = FNameEntry {  }
+            let given = FNameEntry.get_ansi_name(this)
+            f.give(f.heard.thing(given))
+        }
+        "FPointerEvent::GetWheelDelta" => {
+            let this = FPointerEvent { wheel_or_gesture_delta_y: f.f32(["this.WheelOrGestureDelta.Y"]) }
+            let given = FPointerEvent.get_wheel_delta(this)
+            f.give(f.heard.f32(given))
+        }
+        "FPreviewScene::ConstructionValues::AllowAudioPlayback" => {
+            let this = FPreviewScene_ConstructionValues { b_allow_audio_playback: f.bool(["this.bAllowAudioPlayback"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = FPreviewScene_ConstructionValues.allow_audio_playback(mut this, arg0)
+            f.put(["this.bAllowAudioPlayback"], if this.b_allow_audio_playback { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FPreviewScene::ConstructionValues::ShouldCreateFXSystem" => {
+            let this = FPreviewScene_ConstructionValues { b_should_create_fx_system: f.bool(["this.bShouldCreateFXSystem"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = FPreviewScene_ConstructionValues.should_create_fx_system(mut this, arg0)
+            f.put(["this.bShouldCreateFXSystem"], if this.b_should_create_fx_system { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FPreviewScene::ConstructionValues::ShouldSimulatePhysics" => {
+            let this = FPreviewScene_ConstructionValues { b_should_simulate_physics: f.bool(["this.bShouldSimulatePhysics"]) }
+            let arg0 = f.bool(["arg0"])
+            let given = FPreviewScene_ConstructionValues.should_simulate_physics(mut this, arg0)
+            f.put(["this.bShouldSimulatePhysics"], if this.b_should_simulate_physics { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FRawStaticIndexBuffer::GetArrayView" => {
+            let this = FRawStaticIndexBuffer { index_storage_allocator_instance_data: f.thing(["this.IndexStorage.AllocatorInstance.Data"]), index_storage_array_num: f.number(["this.IndexStorage.ArrayNum"]).to_i32(), b32_bit: f.bool(["this.b32Bit"]) }
+            let given = FRawStaticIndexBuffer.get_array_view(this)
+            f.give("(IndexArrayView UntypedIndexData=${f.heard.thing(given.untyped_index_data)},NumIndices=${given.num_indices},b32Bit=${if given.b32_bit { "T" } else { "F" }})")
+        }
+        "FReply::IsEventHandled" => {
+            let this = FReply { b_is_handled: f.bool(["this.bIsHandled"]) }
+            let given = FReply.is_event_handled(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FReply::ReleaseMouseCapture" => {
+            let this = FReply { b_release_mouse_capture: f.bool(["this.bReleaseMouseCapture"]), b_use_high_precision_mouse: f.bool(["this.bUseHighPrecisionMouse"]) }
+            let given = FReply.release_mouse_capture(mut this)
+            f.put(["this.bReleaseMouseCapture"], if this.b_release_mouse_capture { "T" } else { "F" })
+            f.put(["this.bUseHighPrecisionMouse"], if this.b_use_high_precision_mouse { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FSceneViewProjectionData::SetViewRectangle" => {
+            let this = FSceneViewProjectionData { view_rect_min_x: f.number(["this.ViewRect.Min.X"]).to_i32(), view_rect_min_y: f.number(["this.ViewRect.Min.Y"]).to_i32(), view_rect_max_x: f.number(["this.ViewRect.Max.X"]).to_i32(), view_rect_max_y: f.number(["this.ViewRect.Max.Y"]).to_i32(), constrained_view_rect_min_x: f.number(["this.ConstrainedViewRect.Min.X"]).to_i32(), constrained_view_rect_min_y: f.number(["this.ConstrainedViewRect.Min.Y"]).to_i32(), constrained_view_rect_max_x: f.number(["this.ConstrainedViewRect.Max.X"]).to_i32(), constrained_view_rect_max_y: f.number(["this.ConstrainedViewRect.Max.Y"]).to_i32() }
+            let arg0 = FIntRect { min_x: f.number(["arg0.Min.X"]).to_i32(), min_y: f.number(["arg0.Min.Y"]).to_i32(), max_x: f.number(["arg0.Max.X"]).to_i32(), max_y: f.number(["arg0.Max.Y"]).to_i32() }
+            FSceneViewProjectionData.set_view_rectangle(mut this, arg0)
+            f.put(["this.ViewRect.Min.X"], "${this.view_rect_min_x}")
+            f.put(["this.ViewRect.Min.Y"], "${this.view_rect_min_y}")
+            f.put(["this.ViewRect.Max.X"], "${this.view_rect_max_x}")
+            f.put(["this.ViewRect.Max.Y"], "${this.view_rect_max_y}")
+            f.put(["this.ConstrainedViewRect.Min.X"], "${this.constrained_view_rect_min_x}")
+            f.put(["this.ConstrainedViewRect.Min.Y"], "${this.constrained_view_rect_min_y}")
+            f.put(["this.ConstrainedViewRect.Max.X"], "${this.constrained_view_rect_max_x}")
+            f.put(["this.ConstrainedViewRect.Max.Y"], "${this.constrained_view_rect_max_y}")
+            f.give("-")
+        }
+        "UCharacterViewPanelWidget::GetPreviewWidget" => {
+            let this = UCharacterViewPanelWidget { preview_widget: f.thing(["this.PreviewWidget"]) }
+            let given = UCharacterViewPanelWidget.get_preview_widget(this)
+            f.give(f.heard.thing(given))
+        }
+        "UContextMenu::GetActiveItem" => {
+            let this = UContextMenu { active_item: f.thing(["this.ActiveItem"]) }
+            let given = UContextMenu.get_active_item(this)
+            f.give(f.heard.thing(given))
+        }
+        "UContextMenu::InitializeMe" => {
+            let this = UContextMenu { parent_menu_anchor: f.thing(["this.ParentMenuAnchor"]), parent_context_widget: f.thing(["this.ParentContextWidget"]), parent_context_menu: f.thing(["this.ParentContextMenu"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            UContextMenu.initialize_me(mut this, arg0, arg1, arg2)
+            f.put(["this.ParentMenuAnchor"], f.heard.thing(this.parent_menu_anchor))
+            f.put(["this.ParentContextWidget"], f.heard.thing(this.parent_context_widget))
+            f.put(["this.ParentContextMenu"], f.heard.thing(this.parent_context_menu))
+            f.give("-")
+        }
+        "UDataListEntryButton_HostSession::GetButton" => {
+            let this = UDataListEntryButton_HostSession { button: f.thing(["this.Button"]) }
+            let given = UDataListEntryButton_HostSession.get_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UDataListEntryButton_HostSession::GetSaveDataButton" => {
+            let this = UDataListEntryButton_HostSession { delete_save_data_button: f.thing(["this.DeleteSaveDataButton"]) }
+            let given = UDataListEntryButton_HostSession.get_save_data_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UDataListEntryButton_HostSession::GetServerDataButton" => {
+            let this = UDataListEntryButton_HostSession { delete_server_data_button: f.thing(["this.DeleteServerDataButton"]) }
+            let given = UDataListEntryButton_HostSession.get_server_data_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UDataListEntryButton_ListSession::GetButton" => {
+            let this = UDataListEntryButton_ListSession { button: f.thing(["this.Button"]) }
+            let given = UDataListEntryButton_ListSession.get_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UDataListEntryButton_MainMenu::GetButton" => {
+            let this = UDataListEntryButton_MainMenu { button: f.thing(["this.Button"]) }
+            let given = UDataListEntryButton_MainMenu.get_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UDataListEntryEngramList::GetEngramLevel" => {
+            let this = UDataListEntryEngramList { engram_level: f.number(["this.EngramLevel"]).to_i32() }
+            let given = UDataListEntryEngramList.get_engram_level(this)
+            f.give("${given}")
+        }
+        "UDataListEntryEngramList::IsFull" => {
+            let this = UDataListEntryEngramList { widget_limit: f.number(["this.WidgetLimit"]).to_i32(), entry_count: f.number(["this.EntryCount"]).to_i32() }
+            let given = UDataListEntryEngramList.is_full(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UDataListEntryWidget::GetDataListButton" => {
+            let this = UDataListEntryWidget { my_data_list_button: f.thing(["this.MyDataListButton"]) }
+            let given = UDataListEntryWidget.get_data_list_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UDinoListButtonWidget::GetButton" => {
+            let this = UDinoListButtonWidget { button: f.thing(["this.Button"]) }
+            let given = UDinoListButtonWidget.get_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UDinoListButtonWidget::GetDinoInfo" => {
+            let this = UDinoListButtonWidget {  }
+            let given = UDinoListButtonWidget.get_dino_info(this)
+            f.give(f.heard.thing(given))
+        }
+        "UDinoListButtonWidget::IsValidForUpload" => {
+            let this = UDinoListButtonWidget { b_is_ready_to_upload: f.bool(["this.bIsReadyToUpload"]) }
+            let given = UDinoListButtonWidget.is_valid_for_upload(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UGameUserSettings::GetScreenResolution" => {
+            let this = UGameUserSettings { resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32() }
+            let given = UGameUserSettings.get_screen_resolution(this)
+            f.give("(IntPoint X=${given.x},Y=${given.y})")
+        }
+        "UGameUserSettings::SetFullscreenMode" => {
+            let this = UGameUserSettings { fullscreen_mode: f.number(["this.FullscreenMode"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            UGameUserSettings.set_fullscreen_mode(mut this, arg0)
+            f.put(["this.FullscreenMode"], "${this.fullscreen_mode}")
+            f.give("-")
+        }
+        "UGameUserSettings::SetScreenResolution" => {
+            let this = UGameUserSettings { resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32() }
+            let arg0 = FIntPoint { x: f.number(["arg0.X"]).to_i32(), y: f.number(["arg0.Y"]).to_i32() }
+            UGameUserSettings.set_screen_resolution(mut this, arg0)
+            f.put(["this.ResolutionSizeX"], "${this.resolution_size_x}")
+            f.put(["this.ResolutionSizeY"], "${this.resolution_size_y}")
+            f.give("-")
+        }
+        "UInventoryArkCreaturesPanel::GetParentPrimalUI" => {
+            let this = UInventoryArkCreaturesPanel { inventory_ui: f.thing(["this.InventoryUI"]) }
+            let given = UInventoryArkCreaturesPanel.get_parent_primal_ui(this)
+            f.give(f.heard.thing(given))
+        }
+        "UInventoryPanelWidget::GetArkCreaturesPanel" => {
+            let this = UInventoryPanelWidget { ark_creatures_panel: f.thing(["this.ArkCreaturesPanel"]) }
+            let given = UInventoryPanelWidget.get_ark_creatures_panel(this)
+            f.give(f.heard.thing(given))
+        }
+        "UInventoryPanelWidget::GetCraftingDataList" => {
+            let this = UInventoryPanelWidget { crafting_data_list: f.thing(["this.CraftingDataList"]) }
+            let given = UInventoryPanelWidget.get_crafting_data_list(this)
+            f.give(f.heard.thing(given))
+        }
+        "UInventoryPanelWidget::GetCreaturesTabButton" => {
+            let this = UInventoryPanelWidget { creatures_button: f.thing(["this.CreaturesButton"]) }
+            let given = UInventoryPanelWidget.get_creatures_tab_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UInventoryPanelWidget::GetInventoryDataList" => {
+            let this = UInventoryPanelWidget { inventory_data_list: f.thing(["this.InventoryDataList"]) }
+            let given = UInventoryPanelWidget.get_inventory_data_list(this)
+            f.give(f.heard.thing(given))
+        }
+        "UInventoryPanelWidget::GetParentPrimalUI" => {
+            let this = UInventoryPanelWidget { inventory_ui: f.thing(["this.InventoryUI"]) }
+            let given = UInventoryPanelWidget.get_parent_primal_ui(this)
+            f.give(f.heard.thing(given))
+        }
+        "UInventoryPanelWidget::GetSearchTextBox" => {
+            let this = UInventoryPanelWidget { search_text_box: f.thing(["this.SearchTextBox"]) }
+            let given = UInventoryPanelWidget.get_search_text_box(this)
+            f.give(f.heard.thing(given))
+        }
+        "UInventoryPanelWidget::GetSortMenuButton" => {
+            let this = UInventoryPanelWidget { sort_menu_button: f.thing(["this.SortMenuButton"]) }
+            let given = UInventoryPanelWidget.get_sort_menu_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UInventoryPanelWidget::GetTooltipToggleButton" => {
+            let this = UInventoryPanelWidget { tooltip_toggle_button: f.thing(["this.TooltipToggleButton"]) }
+            let given = UInventoryPanelWidget.get_tooltip_toggle_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UInventoryStatsPanel::GetParentPrimalUI" => {
+            let this = UInventoryStatsPanel { inventory_ui: f.thing(["this.InventoryUI"]) }
+            let given = UInventoryStatsPanel.get_parent_primal_ui(this)
+            f.give(f.heard.thing(given))
+        }
+        "UInventoryStatsPanel::GetPlayerStatsPanel" => {
+            let this = UInventoryStatsPanel { player_stats_panel: f.thing(["this.PlayerStatsPanel"]) }
+            let given = UInventoryStatsPanel.get_player_stats_panel(this)
+            f.give(f.heard.thing(given))
+        }
+        "UInventoryStatsPanel::GetRemoteStatsPanel" => {
+            let this = UInventoryStatsPanel { remote_stats_panel: f.thing(["this.RemoteStatsPanel"]) }
+            let given = UInventoryStatsPanel.get_remote_stats_panel(this)
+            f.give(f.heard.thing(given))
+        }
+        "UMissionBiomeCompletionWidget::GetButton" => {
+            let this = UMissionBiomeCompletionWidget { button: f.thing(["this.Button"]) }
+            let given = UMissionBiomeCompletionWidget.get_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UMissionListEntryWidget::GetButton" => {
+            let this = UMissionListEntryWidget { button: f.thing(["this.Button"]) }
+            let given = UMissionListEntryWidget.get_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UMissionListEntryWidget::GetDistanceToDispatcher" => {
+            let this = UMissionListEntryWidget { distance_to_dispatcher: f.f32(["this.DistanceToDispatcher"]) }
+            let given = UMissionListEntryWidget.get_distance_to_dispatcher(this)
+            f.give(f.heard.f32(given))
+        }
+        "UMissionListEntryWidget::SetDistanceToDispatcher" => {
+            let this = UMissionListEntryWidget { distance_to_dispatcher: f.f32(["this.DistanceToDispatcher"]) }
+            let arg0 = f.f32(["arg0"])
+            UMissionListEntryWidget.set_distance_to_dispatcher(mut this, arg0)
+            f.put(["this.DistanceToDispatcher"], f.heard.f32(this.distance_to_dispatcher))
+            f.give("-")
+        }
+        "UMissionRequirementEntryWidget::SetCustomTag" => {
+            let this = UMissionRequirementEntryWidget { custom_tag: f.name(["this.CustomTag"]) }
+            let arg0 = f.name(["arg0"])
+            UMissionRequirementEntryWidget.set_custom_tag(mut this, arg0)
+            f.put(["this.CustomTag"], f.heard.name(this.custom_tag))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn screen_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPaintingTexture::MarkForSaving" => {
+            let this = UPaintingTexture { b_needs_saving: f.bool(["this.bNeedsSaving"]) }
+            UPaintingTexture.mark_for_saving(mut this)
+            f.put(["this.bNeedsSaving"], if this.b_needs_saving { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalSubMenuUI::GetParentHub" => {
+            let this = UPrimalSubMenuUI { parent_hub_ui: f.thing(["this.ParentHubUI"]) }
+            let given = UPrimalSubMenuUI.get_parent_hub(this)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalUI::CacheSplitScreenValues" => {
+            let this = UPrimalUI { render_transform_translation_y: f.f32(["this.RenderTransform.Translation.Y"]), render_transform_scale_x: f.f32(["this.RenderTransform.Scale.X"]), render_transform_scale_y: f.f32(["this.RenderTransform.Scale.Y"]), render_transform_pivot_y: f.f32(["this.RenderTransformPivot.Y"]), org_render_transform_pivot_y: f.f32(["this.OrgRenderTransformPivotY"]), org_render_transform_translation_y: f.f32(["this.OrgRenderTransformTranslationY"]), org_render_transform_scale_x: f.f32(["this.OrgRenderTransformScale.X"]), org_render_transform_scale_y: f.f32(["this.OrgRenderTransformScale.Y"]) }
+            UPrimalUI.cache_split_screen_values(mut this)
+            f.put(["this.OrgRenderTransformPivotY"], f.heard.f32(this.org_render_transform_pivot_y))
+            f.put(["this.OrgRenderTransformTranslationY"], f.heard.f32(this.org_render_transform_translation_y))
+            f.put(["this.OrgRenderTransformScale.X"], f.heard.f32(this.org_render_transform_scale_x))
+            f.put(["this.OrgRenderTransformScale.Y"], f.heard.f32(this.org_render_transform_scale_y))
+            f.give("-")
+        }
+        "UPrimalUI::GetParentPrimalUI#1" => {
+            let this = UPrimalUI {  }
+            let given = UPrimalUI.get_parent_primal_ui_1(this)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalUI::InitForObjects" => {
+            let this = UPrimalUI {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"]).to_u32()
+            let arg3 = f.number(["arg3"]).to_u32()
+            UPrimalUI.init_for_objects(this, arg0, arg1, arg2, arg3)
+            f.give("-")
+        }
+        "UPrimalUI::OnGamepadActiveChanged" => {
+            let this = UPrimalUI { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]) }
+            let arg0 = f.bool(["arg0"])
+            UPrimalUI.on_gamepad_active_changed(mut this, arg0)
+            f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalUI::OnHoldSelectButton" => {
+            let this = UPrimalUI { b_is_holding_select_button: f.bool(["this.bIsHoldingSelectButton"]) }
+            UPrimalUI.on_hold_select_button(mut this)
+            f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" })
+            f.give("-")
+        }
+        "UShooterGameUserSettings::BPGetScreenResolution" => {
+            let this = UShooterGameUserSettings { resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32() }
+            let given = UShooterGameUserSettings.bp_get_screen_resolution(this, mut f.heard)
+            f.give("(IntPoint X=${given.x},Y=${given.y})")
+        }
+        "UShooterGameUserSettings::GetAmbientSoundVolume" => {
+            let this = UShooterGameUserSettings { ambient_sound_volume: f.f32(["this.AmbientSoundVolume"]) }
+            let given = UShooterGameUserSettings.get_ambient_sound_volume(this)
+            f.give(f.heard.f32(given))
+        }
+        "UShooterGameUserSettings::GetMasterAudioVolume" => {
+            let this = UShooterGameUserSettings { master_audio_volume: f.f32(["this.MasterAudioVolume"]) }
+            let given = UShooterGameUserSettings.get_master_audio_volume(this)
+            f.give(f.heard.f32(given))
+        }
+        "UShooterGameUserSettings::GetQualityLevelPostprocessing" => {
+            let this = UShooterGameUserSettings { scalability_quality_post_process_quality: f.number(["this.ScalabilityQuality.PostProcessQuality"]).to_i32() }
+            let given = UShooterGameUserSettings.get_quality_level_postprocessing(this)
+            f.give("${given}")
+        }
+        "USizeBox::GetMaxDesiredHeight" => {
+            let this = USizeBox { b_override_max_desired_height: f.bool(["this.bOverride_MaxDesiredHeight"]), max_desired_height: f.f32(["this.MaxDesiredHeight"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = f.f32(["arg0*"])
+            let given = USizeBox.get_max_desired_height(this, arg0, mut arg0_at)
+            f.put(["arg0*"], f.heard.f32(arg0_at))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UStatWidget::GetUpgradeButton" => {
+            let this = UStatWidget { stat_upgrade_button: f.thing(["this.StatUpgradeButton"]) }
+            let given = UStatWidget.get_upgrade_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UStatsPanelWidget_Character::GetEquipmentDataList" => {
+            let this = UStatsPanelWidget_Character { equipment_data_list_panel: f.thing(["this.EquipmentDataListPanel"]) }
+            let given = UStatsPanelWidget_Character.get_equipment_data_list(this)
+            f.give(f.heard.thing(given))
+        }
+        "UStatsPanelWidget_Structure::GetEquipmentDataList" => {
+            let this = UStatsPanelWidget_Structure { equipment_data_list_panel: f.thing(["this.EquipmentDataListPanel"]) }
+            let given = UStatsPanelWidget_Structure.get_equipment_data_list(this)
+            f.give(f.heard.thing(given))
+        }
+        "UStructurePaintingComponent::BeginBulkUpdates" => {
+            let this = UStructurePaintingComponent { bulk_updating_counter: f.number(["this.BulkUpdatingCounter"]).to_i32() }
+            UStructurePaintingComponent.begin_bulk_updates(mut this)
+            f.put(["this.BulkUpdatingCounter"], "${this.bulk_updating_counter}")
+            f.give("-")
+        }
+        "UTradeItemButtonWidget::GetButton" => {
+            let this = UTradeItemButtonWidget { button: f.thing(["this.Button"]) }
+            let given = UTradeItemButtonWidget.get_button(this)
+            f.give(f.heard.thing(given))
+        }
+        "UTribeMemberButtonWidget::GetIndex" => {
+            let this = UTribeMemberButtonWidget { index: f.number(["this.Index"]).to_i32() }
+            let given = UTribeMemberButtonWidget.get_index(this)
+            f.give("${given}")
+        }
+        "UTribeMemberButtonWidget::SetIndex" => {
+            let this = UTribeMemberButtonWidget { index: f.number(["this.Index"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            UTribeMemberButtonWidget.set_index(mut this, arg0)
+            f.put(["this.Index"], "${this.index}")
+            f.give("-")
+        }
+        "UUI_ClusterServersListSessions::GetGameSession" => {
+            let this = UUI_ClusterServersListSessions { clusters_servers_list_game_session: f.thing(["this.ClustersServersListGameSession"]) }
+            let given = UUI_ClusterServersListSessions.get_game_session(this)
+            f.give(f.heard.thing(given))
+        }
+        "UUI_ClusterServersListSessions::SetArkTributeLimits" => {
+            let this = UUI_ClusterServersListSessions { b_limit_characters: f.bool(["this.bLimitCharacters"]) }
+            let arg0 = f.bool(["arg0"])
+            UUI_ClusterServersListSessions.set_ark_tribute_limits(mut this, arg0)
+            f.put(["this.bLimitCharacters"], if this.b_limit_characters { "T" } else { "F" })
+            f.give("-")
+        }
+        "UUI_DyeItem::IsErasing" => {
+            let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), preview_widget: f.thing(["this.PreviewWidget"]), gamepad_is_erasing: f.bool(["this.Gamepad_IsErasing"]) }
+            let this_preview_widget = UUI_PreviewWidget { b_right_mouse_button_down: f.bool(["this.PreviewWidget.bRightMouseButtonDown"]), b_left_shift_down: f.bool(["this.PreviewWidget.bLeftShiftDown"]), b_ctrl_down: f.bool(["this.PreviewWidget.bCtrlDown"]) }
+            let given = UUI_DyeItem.is_erasing(this, this_preview_widget, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_DyeItem::IsGamepadMode" => {
+            let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]) }
+            let given = UUI_DyeItem.is_gamepad_mode(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_DyeItem::IsPainting" => {
+            let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), preview_widget: f.thing(["this.PreviewWidget"]), gamepad_is_painting: f.bool(["this.Gamepad_IsPainting"]) }
+            let this_preview_widget = UUI_PreviewWidget { b_left_mouse_button_down: f.bool(["this.PreviewWidget.bLeftMouseButtonDown"]), b_ctrl_down: f.bool(["this.PreviewWidget.bCtrlDown"]) }
+            let given = UUI_DyeItem.is_painting(this, this_preview_widget, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_DyeItem::IsUsingThickStroke" => {
+            let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), preview_widget: f.thing(["this.PreviewWidget"]), gamepad_is_thick_stroke: f.bool(["this.Gamepad_IsThickStroke"]), gamepad_is_painting: f.bool(["this.Gamepad_IsPainting"]), gamepad_is_erasing: f.bool(["this.Gamepad_IsErasing"]) }
+            let this_preview_widget = UUI_PreviewWidget { b_left_mouse_button_down: f.bool(["this.PreviewWidget.bLeftMouseButtonDown"]), b_right_mouse_button_down: f.bool(["this.PreviewWidget.bRightMouseButtonDown"]), b_left_shift_down: f.bool(["this.PreviewWidget.bLeftShiftDown"]), b_ctrl_down: f.bool(["this.PreviewWidget.bCtrlDown"]) }
+            let given = UUI_DyeItem.is_using_thick_stroke(this, this_preview_widget, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_DyeItem::WasErasingLastFrame" => {
+            let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), b_was_right_mouse_button_down_last_frame: f.bool(["this.bWasRightMouseButtonDownLastFrame"]), gamepad_was_erasing_last_frame: f.bool(["this.Gamepad_WasErasingLastFrame"]) }
+            let given = UUI_DyeItem.was_erasing_last_frame(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_DyeItem::WasPaintingLastFrame" => {
+            let this = UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), b_was_left_mouse_button_down_last_frame: f.bool(["this.bWasLeftMouseButtonDownLastFrame"]), gamepad_was_painting_last_frame: f.bool(["this.Gamepad_WasPaintingLastFrame"]) }
+            let given = UUI_DyeItem.was_painting_last_frame(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_Hub::GetActiveSubMenu" => {
+            let this = UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
+            let given = UUI_Hub.get_active_sub_menu(this)
+            f.give(f.heard.thing(given))
+        }
+        "UUI_Inventory::GetPlayerInventoryPanel" => {
+            let this = UUI_Inventory { player_inventory_panel: f.thing(["this.PlayerInventoryPanel"]) }
+            let given = UUI_Inventory.get_player_inventory_panel(this)
+            f.give(f.heard.thing(given))
+        }
+        "UUI_Inventory::GetRemoteInventoryPanel" => {
+            let this = UUI_Inventory { remote_inventory_panel: f.thing(["this.RemoteInventoryPanel"]) }
+            let given = UUI_Inventory.get_remote_inventory_panel(this)
+            f.give(f.heard.thing(given))
+        }
+        "UUI_Inventory::IsDataListOfType" => {
+            let this = UUI_Inventory {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg0_at = UDataListPanel { my_data_list_type: f.number(["arg0*.MyDataListType"]).to_i32() }
+            let given = UUI_Inventory.is_data_list_of_type(this, arg0, arg1, arg0_at)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_Inventory::IsShiftDown" => {
+            let this = UUI_Inventory { b_is_shift_down: f.bool(["this.bIsShiftDown"]) }
+            let given = UUI_Inventory.is_shift_down(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_Inventory::RenameFolder" => {
+            let this = UUI_Inventory {  }
+            let arg0 = f.thing(["arg0"])
+            UUI_Inventory.rename_folder(this, arg0)
+            f.give("-")
+        }
+        "UUI_ListSessions::FindSessions" => {
+            let this = UUI_ListSessions { b_find_sessions: f.bool(["this.bFindSessions"]) }
+            UUI_ListSessions.find_sessions(mut this)
+            f.put(["this.bFindSessions"], if this.b_find_sessions { "T" } else { "F" })
+            f.give("-")
+        }
+        "UUI_ListSessions::OnCheckBoxChecked" => {
+            let this = UUI_ListSessions { b_find_sessions: f.bool(["this.bFindSessions"]) }
+            let arg0 = f.bool(["arg0"])
+            UUI_ListSessions.on_check_box_checked(mut this, arg0, mut f.heard)
+            f.put(["this.bFindSessions"], if this.b_find_sessions { "T" } else { "F" })
+            f.give("-")
+        }
+        "UUI_MissionList::GetListOnlyInfo" => {
+            let this = UUI_MissionList {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.bool(["arg3"])
+            let arg0_at = AMissionType { b_list_entry_only: f.bool(["arg0*.bListEntryOnly"]) }
+            let arg1_at = AMissionType { b_list_entry_only: f.bool(["arg1*.bListEntryOnly"]) }
+            UUI_MissionList.get_list_only_info(this, arg0, arg1, mut arg2, mut arg3, arg0_at, arg1_at)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3"], if arg3 { "T" } else { "F" })
+            f.give("-")
+        }
+        "UUI_ProceduralSettings::SetHostSessionUI" => {
+            let this = UUI_ProceduralSettings { host_session_ui: f.thing(["this.HostSessionUI"]) }
+            let arg0 = f.thing(["arg0"])
+            UUI_ProceduralSettings.set_host_session_ui(mut this, arg0)
+            f.put(["this.HostSessionUI"], f.heard.thing(this.host_session_ui))
+            f.give("-")
+        }
+        "UUI_SurvivorProfile::GetProfileSettingsIndex#1" => {
+            let arg0 = f.number(["arg0"]).to_u32()
+            let given = UUI_SurvivorProfile.get_profile_settings_index_1(arg0)
+            f.give("${given}")
+        }
+        "UUI_SurvivorProfile::GetProfileSettingsIndex#2" => {
+            let arg0 = f.number(["arg0"]).to_u8()
+            let given = UUI_SurvivorProfile.get_profile_settings_index_2(arg0)
+            f.give("${given}")
+        }
+        "UUI_SurvivorProfile::IsDisplayFull" => {
+            let this = UUI_SurvivorProfile { panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32() }
+            let given = UUI_SurvivorProfile.is_display_full(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_SurvivorProfile::IsPanelDisplayed" => {
+            let this = UUI_SurvivorProfile { panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UUI_SurvivorProfile.is_panel_displayed(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_SurvivorProfile::PopDisplay" => {
+            let this = UUI_SurvivorProfile { panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32() }
+            UUI_SurvivorProfile.pop_display(mut this)
+            f.put(["this.PanelSlots.0"], "${this.panel_slots_0}")
+            f.put(["this.PanelSlots.1"], "${this.panel_slots_1}")
+            f.put(["this.PanelSlots.2"], "${this.panel_slots_2}")
+            f.put(["this.PanelSlots.3"], "${this.panel_slots_3}")
+            f.give("-")
+        }
+        "UUI_SurvivorProfile::SetFirstFitDisplay" => {
+            let this = UUI_SurvivorProfile { panel_slots_0: f.number(["this.PanelSlots.0"]).to_i32(), panel_slots_1: f.number(["this.PanelSlots.1"]).to_i32(), panel_slots_2: f.number(["this.PanelSlots.2"]).to_i32(), panel_slots_3: f.number(["this.PanelSlots.3"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            UUI_SurvivorProfile.set_first_fit_display(mut this, arg0)
+            f.put(["this.PanelSlots.0"], "${this.panel_slots_0}")
+            f.put(["this.PanelSlots.1"], "${this.panel_slots_1}")
+            f.put(["this.PanelSlots.2"], "${this.panel_slots_2}")
+            f.put(["this.PanelSlots.3"], "${this.panel_slots_3}")
+            f.give("-")
+        }
+        "UUI_TribeManager::GetSourceOfTextEntry" => {
+            let this = UUI_TribeManager { source_of_text_entry: f.number(["this.SourceOfTextEntry"]).to_u32() }
+            let given = UUI_TribeManager.get_source_of_text_entry(this)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}
