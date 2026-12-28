@@ -90,9 +90,13 @@ class Calls:
         try:
             name, symbol = self.p.callee(address-BASE, self.frame)
         except Unanswered:
-            if self.identity(address, length):
+            target = self.virtual(address, last) if how in (FlowControl.INDIRECT_CALL, FlowControl.INDIRECT_BRANCH) else None
+            if target:
+                name, symbol = target
+            elif self.identity(address, length):
                 return
-            raise
+            else:
+                raise
         if name == "FDebug::AssertFailed":
             # The assertion text is game code. Only its location belongs in a report.
             raise Unanswered("ARK assertion in " + self.a.name_of(last[0]))
@@ -107,6 +111,33 @@ class Calls:
     @lru_cache(maxsize=8192)
     def forwarded(self, address, length):
         return forwarding_slots(self.p, self.frame, address, length)
+
+    @lru_cache(maxsize=8192)
+    def slot(self, address, length):
+        """Only a fixed displacement from a live register can identify a table slot here."""
+        from capstone import x86
+        ops = list(self.p.md.disasm(self.a.read(address, length), address))
+        if not ops or not ops[-1].operands or ops[-1].operands[0].type != x86.X86_OP_MEM:
+            return None
+        op = ops[-1]
+        mem = op.operands[0].mem
+        if not mem.base or mem.index or mem.disp < 0 or mem.disp % 8:
+            return None
+        register = op.reg_name(mem.base).upper()
+        if register in ("RSP", "RIP"):
+            return None
+        return getattr(X, "UC_X86_REG_" + register), mem.disp
+
+    def virtual(self, address, last):
+        target = self.slot(*last)
+        if not target:
+            return None
+        reg, offset = target
+        table = self.a.uc.reg_read(reg)
+        obj = self.a.arg(0)
+        if table-BASE not in self.a.names or not obj or self.a.u64(obj) != table:
+            return None
+        return self.p.virtual_target(table-BASE, offset, address-BASE)
 
     def identity(self, address, length):
         """Even when PDB names disagree, a register copy and return has exactly one live input."""

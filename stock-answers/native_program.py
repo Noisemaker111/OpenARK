@@ -158,6 +158,41 @@ class Program:
         return found
 
     @cached_property
+    def virtual_slots(self):
+        return image.cached("native-virtual-slots", native_codeview.virtual_slots)
+
+    @lru_cache(maxsize=8192)
+    def virtual_target(self, table, slot, r):
+        """Match the observed slot to one declaration and the implementation in this class or a base."""
+        label = self.a.names.get(table, "")
+        if not label.endswith("::`vftable'"):
+            return None
+        kind = label.rsplit("::", 1)[0]
+        if not self.a.layouts.known(kind) or self.a.u64(BASE+table+slot) != BASE+r:
+            return None
+        chain = [kind] + [t for offset, t in self.a.layouts.of(kind)[2] if offset == 0]
+        entries = {entry for t in chain for entry in self.virtual_slots.get((t, slot), ())}
+        if len(entries) != 1:
+            return None
+        method, (_, result, params, declared, _) = entries.pop()
+        for t in chain:
+            matches = []
+            for name, m in self.folded[r]:
+                if name != t+"::"+method:
+                    continue
+                try:
+                    sig = self.prototype(r, name, m)
+                except Unanswered:
+                    continue
+                if sig.member and clean(result) == clean(sig.result) and tuple(map(clean, params)) == tuple(map(clean, sig.params)):
+                    matches.append((name, m))
+            if len(matches) == 1:
+                return matches[0]
+            if matches or t == declared:
+                break
+        return None
+
+    @cached_property
     def layout_aliases(self):
         names = defaultdict(list)
         for t in self.a.layouts.places:
