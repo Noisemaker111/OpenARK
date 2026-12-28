@@ -173,10 +173,7 @@ mod runtime {
             if !is_canonical_ptr(p) {
                 return None;
             }
-            if reflect::name(unsafe { *((p + FIELD_NAME) as *const i32) })
-                .as_deref()
-                .is_some_and(|n| n.eq_ignore_ascii_case(field))
-            {
+            if reflect::fname_eq_ascii(unsafe { *((p + FIELD_NAME) as *const i32) }, field.as_bytes()) {
                 let off = unsafe { *((p + PROP_OFFSET) as *const i32) };
                 let dim = unsafe { *((p + PROP_ARRAY_DIM) as *const i32) }.max(1);
                 let elem = unsafe { *((p + PROP_ELEM_SIZE) as *const i32) }.max(0);

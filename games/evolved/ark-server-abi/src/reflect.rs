@@ -220,10 +220,7 @@ pub fn find_prop_ci(obj: usize, field: &str) -> Option<(usize, String, usize, i3
         if p < 0x10000 {
             return None;
         }
-        if name(unsafe { *((p + FIELD_NAME) as *const i32) })
-            .as_deref()
-            .is_some_and(|n| n.eq_ignore_ascii_case(field))
-        {
+        if fname_eq_ascii(unsafe { *((p + FIELD_NAME) as *const i32) }, field.as_bytes()) {
             let off = unsafe { *((p + PROP_OFFSET) as *const i32) };
             let dim = unsafe { *((p + PROP_ARRAY_DIM) as *const i32) };
             return (off >= 0).then(|| (p, class_name(p), off as usize, dim.max(1)));
