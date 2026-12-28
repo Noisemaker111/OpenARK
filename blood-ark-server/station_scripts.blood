@@ -43,6 +43,9 @@ pub struct StructureScripts {
     pub saved: Map<u32, Vec<(str, RepPropValue)>>
     /// Kinds whose script locks a structure as it starts.
     pub locking: Vec<u16>
+    /// The values of its own each used class keeps, and the structures whose scripts have run.
+    kept: Map<u16, Vec<KeptProp>> = Map.new<u16, Vec<KeptProp>>()
+    bodies: Vec<StructureBody> = []
 }
 
 /// @derived ShooterGameServer.pdb UClass::ClassReps
@@ -134,6 +137,7 @@ fn StructureScripts.extend_values(scripts: StructureScripts, s: PlacedStructure,
     for i in 0..props.len() {
         if props[i].started is .Some(v) { let _ = layout.set_by_name(mut vals, props[i].name, v.dup()) }
     }
+    for i in 0..s.scripted.len() { let _ = layout.set_by_name(mut vals, s.scripted[i].name, s.scripted[i].val.dup()) }
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_VisualItems::NotifyItemAdded ItemClassesToCheck, bIgnoreBlueprints, bIgnoreEngrams
@@ -174,15 +178,29 @@ priv fn ArkServer.saved_maker(mut srv: ArkServer, save: ArkSave, obj: SaveObject
 /// Keeps what the save says of every structure whose Blueprint has something to send, and which creature built it: a
 /// beaver's dam names the beaver.
 /// @derived ShooterGameServer.pdb AActor::Serialize CPF_SaveGame properties
-fn ArkServer.load_structure_script_values(mut srv: ArkServer, save: ArkSave) {
+fn ArkServer.load_structure_script_values(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
     srv.structure_scripts.saved.clear()
+    srv.structure_scripts.bodies.clear()
+    let asked = Set.new<u16>()
     for i in 0..srv.structures.structures.len() {
         let at = srv.structures.structures[i].save_object_index
         if at < 0i64 || at.to_u64() >= save.objects.len() { continue }
         let kept = Vec.new<(str, RepPropValue)>()
         let obj = save.objects[at.to_u64()]
         if srv.saved_maker(save, obj) is .Some(maker) { kept.push(("Instigator", .Object { v: maker })) }
-        if srv.structure_scripts.kinds.get_view(srv.structures.structures[i].kind) is .Some(props) {
+        let kind = srv.structures.structures[i].kind
+        if asked.insert(kind) && srv.structure_settings(kind).on("bBlueprintMultiUseEntries") {
+            srv.kept_props(kind)
+            srv.ready_structure_script(kind)
+        }
+        if srv.structure_scripts.kept.get_view(kind) is .Some(props) {
+            for p in 0..obj.properties.len() {
+                for k in 0..props.len() {
+                    if !props[k].saved || !save.name_is(obj.properties[p].name, props[k].name) { continue }
+                    if saved_value(save, obj.properties[p], props[k].ty) is .Some(v) { kept.push((props[k].name.clone(), v)) }
+                }
+            }
+        } else if srv.structure_scripts.kinds.get_view(kind) is .Some(props) {
             for p in 0..obj.properties.len() {
                 for k in 0..props.len() {
                     if !save.name_is(obj.properties[p].name, props[k].name) { continue }

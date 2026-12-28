@@ -1357,6 +1357,9 @@ pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fai
             || cn == "scriptstruct"
             || cn == "function"
             || cn == "class"
+            // A function library is called through its class's default object, and named no other way.
+            // @derived UE4.5 EX_ObjectConst Default__<library>_C before EX_Context
+            || ascii_lower(pkg_name(pkg, imp.object_name)).starts_with("default__")
         if !is_bp_dep {
             continue
         }

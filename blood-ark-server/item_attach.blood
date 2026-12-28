@@ -13,7 +13,7 @@ priv struct WornRule {
 }
 
 /// @derived UE4.5 cooked UPrimalItem::MyItemType
-priv fn item_type_of(chain: Vec<ChainLink>) -> str {
+fn item_type_of(chain: Vec<ChainLink>) -> str {
     let .Some((c, v)) = chain_value(chain, "MyItemType", 0i32) else { return "" }
     if v is .Enum { v: n } { return chain[c].pkg.name(n) }
     if v is .Name { v: n } { return chain[c].pkg.name(n) }
@@ -22,9 +22,9 @@ priv fn item_type_of(chain: Vec<ChainLink>) -> str {
 
 /// `None` when `kind` is neither a skin nor a weapon attachment.
 /// @derived ShooterGameServer.pdb UPrimalItem::CanUseWithItemSource (0x00821080)
-priv fn worn_rule(roots: ArkMapRoots, kind: u16) -> Option<WornRule> needs { std.sys.Fs } {
+priv fn worn_rule(roots: ArkMapRoots, class_path: str) -> Option<WornRule> needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
-    push_class_chain(roots, package_of_class_path(item_spec(kind).blueprint_path), mut chain)
+    push_class_chain(roots, package_of_class_path(class_path), mut chain)
     let ty = item_type_of(chain)
     if ty.ends_with("::Skin") {
         return .Some(WornRule {
@@ -93,9 +93,9 @@ pub fn ArkServer.wear_dragged_item(mut srv: ArkServer, pi: u64, args: Vec<RepPro
     let .Some(b) = srv.inventories[ai].find_by_id(second) else { return false }
     if a == b { return false }
     let roots = srv.dino_registry.roots.clone()
-    let (rule, worn, target) = match worn_rule(roots.clone(), srv.inventories[ai].items[a].kind) {
+    let (rule, worn, target) = match worn_rule(roots.clone(), srv.item_guids.class_path_of(srv.inventories[ai].items[a].kind)) {
         .Some(r) => (r, a, b),
-        .None => match worn_rule(roots.clone(), srv.inventories[ai].items[b].kind) {
+        .None => match worn_rule(roots.clone(), srv.item_guids.class_path_of(srv.inventories[ai].items[b].kind)) {
             .Some(r) => (r, b, a),
             .None => return false,
         },
@@ -106,7 +106,7 @@ pub fn ArkServer.wear_dragged_item(mut srv: ArkServer, pi: u64, args: Vec<RepPro
     // A skinned item takes no second skin; a new attachment replaces the one on it.
     if rule.skin && item.skin != ITEM_NONE { return true }
     if !rule.skin && item.accessory == source.kind { return true }
-    if !rule.fits(roots, package_of_class_path(item_spec(item.kind).blueprint_path)) { return true }
+    if !rule.fits(roots, package_of_class_path(srv.item_guids.class_path_of(item.kind))) { return true }
     if rule.skin {
         srv.inventories[ai].items[target].skin = source.kind
     } else {
@@ -149,7 +149,7 @@ pub fn ArkServer.take_off_worn(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNet
 pub fn ArkServer.attachment_archetype(mut srv: ArkServer, weapon_kind: u16, accessory: u16) -> Option<NetworkGuid> needs { std.sys.Fs } {
     if accessory == ITEM_NONE { return .None }
     let roots = srv.dino_registry.roots.clone()
-    let weapon = ammo_variant(roots, package_of_class_path(item_spec(accessory).blueprint_path), package_of_class_path(item_spec(weapon_kind).blueprint_path))?
+    let weapon = ammo_variant(roots, package_of_class_path(srv.item_guids.class_path_of(accessory)), package_of_class_path(srv.item_guids.class_path_of(weapon_kind)))?
     let class = class_name_of(weapon.clone())
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(weapon, class, Guid.zero())
     .Some(archetype)
@@ -162,9 +162,9 @@ pub fn ArkServer.toggle_accessory(mut srv: ArkServer, pi: u64, ai: u64) needs { 
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
     let item = srv.inventories[ai].items[slot]
     let roots = srv.dino_registry.roots.clone()
-    let weapon_item = package_of_class_path(item_spec(item.kind).blueprint_path)
+    let weapon_item = package_of_class_path(srv.item_guids.class_path_of(item.kind))
     let weapon: Option<str> = if item.accessory == ITEM_NONE { .None } else {
-        ammo_variant(roots.clone(), package_of_class_path(item_spec(item.accessory).blueprint_path), weapon_item.clone())
+        ammo_variant(roots.clone(), package_of_class_path(srv.item_guids.class_path_of(item.accessory)), weapon_item.clone())
     }
     let package = weapon ?? read_cooked_class_reference(roots.clone(), weapon_item, "WeaponTemplate")
     if package.is_empty() || !(read_cooked_class_bool(roots, package, "bHasToggleableAccessory") ?? false) || !srv.weapon_may_switch(pi, ai) { return }
