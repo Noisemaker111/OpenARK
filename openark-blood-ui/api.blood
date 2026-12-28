@@ -1,0 +1,891 @@
+namespace openark_ui
+
+// The command API of the v0.1.x app (`installer/src/{cli.rs,api/}`). One table, `api_commands`,
+// drives both front ends: `OpenARK.exe <command> [args] [--json]` and the `OpenARK.exe mcp` stdio
+// server. Help, parsing, MCP tool names and input schemas all come from a command's row.
+
+/// One table row. `args` is `name~kind~help` entries joined by `^`; kinds: `p` positional,
+/// `f` flag, `t` text, `n` number.
+pub struct ApiCommand {
+    pub name: str
+    pub summary: str
+    pub args: str = ""
+}
+
+pub struct ApiArg {
+    pub name: str
+    pub kind: str
+    pub help: str
+}
+
+priv const PID_ARGS: str = "pid~n~Game process id (default: the running ShooterGame.exe)^timeout~n~Seconds to wait for the game to answer"
+priv const SIDE_ARGS: str = "tiny~f~Read the Tiny install^full~f~Read the full install"
+priv const MODULE_ARGS: str = "perf~f~Performance patch in the full Steam install^stream~f~Tiny install (separate folder)^all~f~Both"
+
+/// The whole API. Order = help order.
+pub fn api_commands() -> Vec<ApiCommand> {
+    [
+        ApiCommand { name: "status", summary: "App version, Steam, full install, Tiny, payload versions and whether ARK is running" },
+        ApiCommand { name: "servers", summary: "Cluster and recent servers with live player count and ping", args: "no-query~f~List only; skip the live player/ping query" },
+        ApiCommand { name: "join", summary: "Start ARK detached and join a server (map name, listed address or host:query_port)", args: "server~p~Map or server name from `servers`, or host:query_port^password-stdin~f~Read the server password from one line of stdin (CLI only)^tiny~f~Use the Tiny install^full~f~Use the full Steam install^desktop~t~Start ARK on this hidden Windows desktop^no-launch~f~Report what would start after the patch preflight, without starting Steam or the game" },
+        ApiCommand { name: "launch", summary: "Start ARK fully detached (survives the caller); --map starts a local game", args: "tiny~f~Use the Tiny install^full~f~Use the full Steam install^map~t~Start a local game on this map (TheIsland, Ragnarok, ...)^mods~t~With --map: load these installed mods (comma-separated Workshop ids)^desktop~t~Start ARK on this hidden Windows desktop^unattended~f~Start with -unattended so engine dialogs auto-answer^no-launch~f~Report what would start after the patch preflight, without starting Steam or the game" },
+        ApiCommand { name: "stop", summary: "Close the ShooterGame.exe running from this OpenARK's installs (window close, then --force terminates; --pid closes one)", args: "force~f~Terminate if it has not closed after the timeout^timeout~n~Seconds to wait for a clean close (default 20)^pid~n~Close only this ShooterGame.exe" },
+        ApiCommand { name: "tiny status", summary: "Tiny folder, readiness, Steam key/file list, and the next step needed" },
+        ApiCommand { name: "tiny install", summary: "Install Tiny without UI when Steam's key and file list are present; otherwise say which Steam step is needed" },
+        ApiCommand { name: "mods status", summary: "Subscribed Workshop mods with Steam download sizes and Tiny install state", args: "full~f~Report on the full Steam install instead of Tiny^offline~f~Skip the Steam web API size lookup" },
+        ApiCommand { name: "mods install", summary: "Install subscribed Workshop mods into Tiny (copy, unpack, or download from Steam)", args: "full~f~Install into the full Steam install instead of Tiny^offline~f~Skip the Steam web API size lookup^server~t~Also install the mods this server requires^id~t~Also install these Workshop ids (comma-separated)" },
+        ApiCommand { name: "logs", summary: "Tail of the payload log (ark-render.log) and diag events (ark-render-diag.jsonl)", args: "tail~n~Lines/events to return (default 40)^${SIDE_ARGS}" },
+        ApiCommand { name: "stream-stats", summary: "Latest stream_stats and heartbeat diag events as JSON", args: SIDE_ARGS },
+        ApiCommand { name: "game status", summary: "Live ARK launch/join status: starting, payload, mods, loading, in game or closed", args: "${SIDE_ARGS}^win64~t~Read this ShooterGame/Binaries/Win64 folder instead of --tiny/--full" },
+        ApiCommand { name: "game crash", summary: "Newest ARK crash: exception and top stack frames", args: "${SIDE_ARGS}^win64~t~Read this ShooterGame/Binaries/Win64 folder instead of --tiny/--full" },
+        ApiCommand { name: "game log", summary: "The live game's ark-render.log (or diag events) for this session, each line stamped ISO UTC", args: "since~t~From this time: 10m, 2h, or ISO UTC (default: session start)^until~t~Up to this time (same forms)^grep~t~Only lines containing any of a|b|c (case-insensitive)^tail~n~Last N matching lines (default 200)^diag~f~Read ark-render-diag.jsonl events instead of ark-render.log^${SIDE_ARGS}" },
+        ApiCommand { name: "game hello", summary: "Check the running game's agent pipe answers (protocol and payload version)", args: PID_ARGS },
+        ApiCommand { name: "game state", summary: "Snapshot of the running game: phase, map, server, location, player stats, fps", args: PID_ARGS },
+        ApiCommand { name: "game ui", summary: "What ARK shows: named screen, dialog text, and every control with its id, kind and enabled state", args: PID_ARGS },
+        ApiCommand { name: "game click", summary: "Click a button on the current screen by name (as `game ui` lists)", args: "target~p~Button name from `game ui`^${PID_ARGS}" },
+        ApiCommand { name: "game fill", summary: "Type text into a field on the current screen; never echoed", args: "field~p~Field name from `game ui`^text~t~Text to type^text-stdin~f~Read the text from one line of stdin (CLI only)^${PID_ARGS}" },
+        ApiCommand { name: "game close", summary: "Close the top dialog or menu", args: PID_ARGS },
+        ApiCommand { name: "game goto", summary: "Drive from any screen to in-world, main-menu or server:<host:query_port>; reports each step", args: "goal~p~in-world | main-menu | server:<host:query_port>^password-stdin~f~Read the server password from one line of stdin (CLI only)^password~t~Server password (MCP; CLI prefers --password-stdin)^use-saved-password~f~Use the password saved by the OpenARK app for this server^${PID_ARGS}" },
+        ApiCommand { name: "game events", summary: "Game events to react to: screens, dialogs, join stages, connected/disconnected, death, chat, mods, swap, crash", args: "follow~f~Stream events until ARK closes or --timeout^until~t~Wait for the first matching event: any, or kind[:value]^recent~n~How many past events to list (default 20)^pid~n~Game process id^timeout~n~Seconds to wait (default 60 with --until, 3600 with --follow)" },
+        ApiCommand { name: "game console", summary: "Run a console command in the game (quote it if it has spaces)", args: "command~p~Console command as typed in game^${PID_ARGS}" },
+        ApiCommand { name: "game settings", summary: "Read (or --set k=v) game settings live, or GameUserSettings.ini when ARK is closed", args: "set~t~Set one key=value (INI keys look like Section.Key)^tiny~f~Edit the Tiny install's ini (when ARK is closed)^full~f~Edit the full install's ini (when ARK is closed)^ini~t~Edit this exact GameUserSettings.ini file instead^${PID_ARGS}" },
+        ApiCommand { name: "game browser", summary: "Open the in-game server browser, optionally search, and list the rows", args: "filter~t~Server type to list (default unofficial)^search~t~Filter servers by this text^max-rows~n~Stop after this many rows^no-password-servers~f~Hide password-protected servers^${PID_ARGS}" },
+        ApiCommand { name: "game join", summary: "Join a server in the running game; --wait follows it into the world", args: "server~p~Map or server name from `servers`, or host:query_port^password-stdin~f~Read the server password from one line of stdin (CLI only)^password~t~Server password (MCP; CLI prefers --password-stdin)^use-saved-password~f~Use the password saved by the OpenARK app^wait~f~Follow the join until the player is in the world^${PID_ARGS}" },
+        ApiCommand { name: "game spawn", summary: "Spawn a default character and return once in the world", args: PID_ARGS },
+        ApiCommand { name: "game disconnect", summary: "Return the running game to the main menu", args: PID_ARGS },
+        ApiCommand { name: "game move", summary: "Hold movement/look input for a while (bare `game move` walks forward 1s)", args: "forward~t~Forward/back axis -1..1^right~t~Right/left axis -1..1^yaw~t~Degrees of yaw added over the hold^pitch~t~Degrees of pitch added over the hold^ms~n~Hold time in milliseconds (default 1000)^sprint~f~Hold sprint^jump~f~Hold jump^crouch~f~Hold crouch^${PID_ARGS}" },
+        ApiCommand { name: "game look", summary: "Look at an absolute rotation in degrees", args: "yaw~t~Absolute yaw in degrees^pitch~t~Absolute pitch in degrees^${PID_ARGS}" },
+        ApiCommand { name: "game level-up", summary: "Spend one level-up point on a stat", args: "stat~p~Stat name as shown by `game state`^${PID_ARGS}" },
+        ApiCommand { name: "game engrams", summary: "List engrams (name, level, cost, learned/learnable)", args: "learnable~f~Only engrams learnable right now^${PID_ARGS}" },
+        ApiCommand { name: "game learn", summary: "Learn an engram by display name", args: "name~p~Engram display name or blueprint path^${PID_ARGS}" },
+        ApiCommand { name: "game action", summary: "Named player action: use, access-inventory, transfer:list, craft:..., reload, fire, inventory, eat, drink, hotbar:<0-9>, ...", args: "name~p~Action name^${PID_ARGS}" },
+        ApiCommand { name: "game wait", summary: "Wait until world, menu, pawn, loading_done, or any game event", args: "what~p~world | menu | pawn | loading_done | stack:... | an event: kind[:value]^${PID_ARGS}" },
+        ApiCommand { name: "game screenshot", summary: "Save a PNG screenshot of the game window to a path", args: "path~p~Where to save the PNG^${PID_ARGS}" },
+        ApiCommand { name: "verify", summary: "What \"Patch files changed\" checks, which files differ, and how to repair them" },
+        ApiCommand { name: "repair", summary: "Reinstall the newest signed payload into the full and/or Tiny install", args: "full~f~Only the full Steam install^tiny~f~Only the Tiny install" },
+        ApiCommand { name: "install", summary: "Install patch modules (transactional; Steam files are backed up)", args: MODULE_ARGS },
+        ApiCommand { name: "uninstall", summary: "Remove patch modules and restore the original files", args: MODULE_ARGS },
+        ApiCommand { name: "update check", summary: "Current version, the latest release and whether an update is available" },
+        ApiCommand { name: "update install", summary: "Download, verify and install the latest release; relaunches nothing" },
+        ApiCommand { name: "update live", summary: "Send this OpenARK's signed payload to a running ARK; no restart" },
+        ApiCommand { name: "update auto", summary: "Live updates: a running ARK takes a newly published release by itself", args: "set~t~on or off" },
+        ApiCommand { name: "diagnostics status", summary: "Whether OpenARK sends diagnostics, what is queued and when it may send next" },
+        ApiCommand { name: "diagnostics on", summary: "Send diagnostics (scrubbed of names, ids, IPs, passwords)" },
+        ApiCommand { name: "diagnostics off", summary: "Stop sending diagnostics and delete anything still queued" },
+        ApiCommand { name: "diagnostics send-now", summary: "Collect and send diagnostics now, within the rate limit", args: "dry-run~f~Print the scrubbed reports that would be sent; send nothing" },
+    ]
+}
+
+pub fn api_find(name: str) -> Option<ApiCommand> {
+    for c in api_commands() {
+        if c.name == name { return .Some(ApiCommand { name: c.name.clone(), summary: c.summary.clone(), args: c.args.clone() }) }
+    }
+    .None
+}
+
+pub fn api_mcp_name(name: str) -> str {
+    name.replace(" ", "_").replace("-", "_")
+}
+
+pub fn api_arg_specs(c: ApiCommand) -> Vec<ApiArg> {
+    let out: Vec<ApiArg> = []
+    if c.args.is_empty() { return out }
+    for entry in c.args.split("^") {
+        let parts = entry.split("~")
+        if parts.len() == 3u64 {
+            out.push(ApiArg { name: parts[0u64].clone(), kind: parts[1u64].clone(), help: parts[2u64].clone() })
+        }
+    }
+    out
+}
+
+priv fn cli_form(a: ApiArg) -> str {
+    if a.kind == "f" { return "[--${a.name}]" }
+    if a.kind == "t" { return "[--${a.name} <${a.name}>]" }
+    if a.kind == "n" { return "[--${a.name} <N>]" }
+    "<${a.name}>"
+}
+
+priv fn usage_line(c: ApiCommand) -> str {
+    let line = c.name.clone()
+    for a in api_arg_specs(c) {
+        line.push(" ")
+        line.push(cli_form(a))
+    }
+    line
+}
+
+pub fn api_commands_help() -> str {
+    let out = "\nCommands (add --json for machine output; `OpenARK.exe <command> --help` for one):\n"
+    for c in api_commands() {
+        out.push("  ${usage_line(c)}\n      ${c.summary}\n")
+    }
+    out.push("  mcp\n      MCP server on stdio (the same commands as tools)\n")
+    out.push("\nGlobal flags: --json  --steam-root <dir>  --game-dir <dir>  --stream-dir <dir>  --payload-dir <dir>  --stream-url <url>  --game ase\n")
+    out
+}
+
+pub fn api_command_help(c: ApiCommand) -> str {
+    let out = "${c.summary}\n\nUsage: OpenARK.exe ${usage_line(c)} [--json]\n"
+    let specs = api_arg_specs(c)
+    if specs.len() > 0u64 {
+        out.push("\nArguments:\n")
+        for a in specs { out.push("  ${api_pad(cli_form(a), 28u64)} ${a.help}\n") }
+    }
+    out.push("\nMCP tool: ${api_mcp_name(c.name)}\n")
+    out
+}
+
+pub fn api_pad(s: str, width: u64) -> str {
+    let out = s.clone()
+    let n = s.len()
+    while n < width {
+        out.push(" ")
+        n += 1u64
+    }
+    out
+}
+
+// ---------- arguments ----------
+
+/// A command's parsed arguments; a set flag holds "true".
+pub struct ApiArgs {
+    pub vals: Map<str, str> = Map.new()
+}
+
+pub fn ApiArgs.flag(a: ApiArgs, key: str) -> bool { a.vals.contains(key.clone()) }
+
+pub fn ApiArgs.text(a: ApiArgs, key: str) -> Option<str> { a.vals.lookup(key.clone()) }
+
+pub fn ApiArgs.str_or_empty(a: ApiArgs, key: str) -> str { a.vals.lookup(key.clone()) ?? "" }
+
+pub fn ApiArgs.number(a: ApiArgs, key: str) -> Option<u64> {
+    let .Some(raw) = a.vals.lookup(key.clone()) else { return .None }
+    api_parse_u64(raw)
+}
+
+pub fn api_parse_u64(raw: str) -> Option<u64> {
+    try { .Some(std.num.parse_u64(raw)?) } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+}
+
+priv fn find_spec(specs: Vec<ApiArg>, key: str) -> Option<u64> {
+    for i in 0..specs.len() {
+        if specs[i].name.replace("-", "_") == key { return .Some(i) }
+    }
+    .None
+}
+
+priv fn missing_positional(specs: Vec<ApiArg>, vals: Map<str, str>) -> Option<str> {
+    for s in specs {
+        if s.kind == "p" && !vals.contains(s.name.replace("-", "_")) { return .Some(s.name.clone()) }
+    }
+    .None
+}
+
+/// The tokens after the command words.
+pub fn api_parse_args(c: ApiCommand, tokens: Vec<str>) -> Result<ApiArgs, str> {
+    let specs = api_arg_specs(c)
+    let vals: Map<str, str> = Map.new()
+    let i = 0u64
+    while i < tokens.len() {
+        let tok = tokens[i].clone()
+        if tok.starts_with("--") {
+            let flag = tok[2u64..tok.len()].clone()
+            let name = flag.clone()
+            let inline: Option<str> = .None
+            if flag.contains("=") {
+                let parts = flag.split("=")
+                name = parts[0u64].clone()
+                inline = .Some(flag[(name.len() + 1u64)..flag.len()].clone())
+            }
+            let found: Option<u64> = .None
+            for j in 0..specs.len() {
+                if specs[j].name == name && specs[j].kind != "p" { found = .Some(j) }
+            }
+            let .Some(j) = found else { return .Err("Unknown argument: --${name}") }
+            let kind = specs[j].kind.clone()
+            let value = "true"
+            if kind == "f" {
+                if inline.is_some() { return .Err("--${name} takes no value") }
+            } else {
+                match inline {
+                    .Some(v) => { value = v }
+                    .None => {
+                        i += 1u64
+                        if i >= tokens.len() { return .Err("Missing value for --${name}") }
+                        value = tokens[i].clone()
+                    }
+                }
+                if kind == "n" && api_parse_u64(value).is_none() { return .Err("--${name} needs a number, got '${value}'") }
+            }
+            vals.insert(name.replace("-", "_"), value)
+        } else {
+            let .Some(name) = missing_positional(specs, vals) else { return .Err("Unexpected argument: ${tok}") }
+            vals.insert(name.replace("-", "_"), tok)
+        }
+        i += 1u64
+    }
+    if missing_positional(specs, vals) is .Some(name) { return .Err("Missing <${name}>") }
+    .Ok(ApiArgs { vals: move vals })
+}
+
+/// The MCP `arguments` object, checked against the same row.
+pub fn api_args_from_json(c: ApiCommand, obj: std.json.Cursor) -> Result<ApiArgs, str> {
+    let specs = api_arg_specs(c)
+    let vals: Map<str, str> = Map.new()
+    let bad = "${c.name}: invalid arguments"
+    let walk = obj
+    loop {
+        let next = try { walk.next_field()? } catch { std.json.Bad { .. } => return .Err(bad) }
+        let .Some(member) = next else { break }
+        let key = std.text.from_utf8_slice(member.key_raw) catch { std.Malformed { .. } => return .Err(bad) }
+        let .Some(j) = find_spec(specs, key) else { return .Err("${bad} (unknown field `${key}`)") }
+        let kind = specs[j].kind.clone()
+        let v = member.value
+        let is_null = try { v.kind()? is .Null } catch { std.json.Bad { .. } => return .Err(bad) }
+        if is_null { continue }
+        if kind == "f" {
+            let on = try { v.as_bool()? } catch { std.json.Bad { .. } => return .Err("${bad} (`${key}` must be a boolean)") }
+            if on { vals.insert(key, "true") }
+        } else if kind == "n" {
+            let n = try { v.as_u64()? } catch { std.json.Bad { .. } => return .Err("${bad} (`${key}` must be a non-negative integer)") }
+            vals.insert(key, "${n}")
+        } else {
+            let s = try { v.as_str()? } catch { std.json.Bad { .. } => return .Err("${bad} (`${key}` must be a string)") }
+            vals.insert(key, s)
+        }
+    }
+    if missing_positional(specs, vals) is .Some(name) { return .Err("${bad} (missing `${name}`)") }
+    .Ok(ApiArgs { vals: move vals })
+}
+
+pub fn api_input_schema(c: ApiCommand) -> str {
+    let specs = api_arg_specs(c)
+    let w = std.json.Writer.with_capacity(1024u64)
+    w.object { mut w =>
+        w.field_str("type", "object")
+        w.field_object("properties") { mut w =>
+            for a in specs {
+                w.field_object(a.name.replace("-", "_")) { mut w =>
+                    w.field_str("type", if a.kind == "f" { "boolean" } else if a.kind == "n" { "integer" } else { "string" })
+                    w.field_str("description", a.help)
+                    if a.kind == "n" { w.field_u64("minimum", 0u64) }
+                }
+            }
+        }
+        w.field_array("required") { mut w =>
+            for a in specs {
+                if a.kind == "p" { w.str(a.name.replace("-", "_")) }
+            }
+        }
+        w.field_bool("additionalProperties", false)
+    }
+    w.finish()
+}
+
+// ---------- running ----------
+
+/// Runs one command; `.Ok` is its JSON output.
+pub fn api_run(ctx: ApiCtx, name: str, args: ApiArgs) -> Result<str, str>
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Dns, std.sys.Poll, WinHostSys, WinDpapiSys, WinApiSys }
+{
+    if name == "status" { return api_status(ctx) }
+    if name == "servers" { return api_servers(ctx, args) }
+    if name == "join" { return api_join(ctx, args) }
+    if name == "launch" { return api_launch(ctx, args) }
+    if name == "stop" { return api_stop(ctx, args) }
+    if name == "tiny status" { return api_tiny_status(ctx) }
+    if name == "tiny install" { return api_tiny_install(ctx) }
+    if name == "mods status" { return api_mods_status(ctx, args) }
+    if name == "mods install" { return api_mods_install(ctx, args) }
+    if name == "logs" { return api_logs(ctx, args) }
+    if name == "stream-stats" { return api_stream_stats(ctx, args) }
+    if name == "game status" { return api_game_status(ctx, args) }
+    if name == "game crash" { return api_game_crash(ctx, args) }
+    if name == "game log" { return api_game_log(ctx, args) }
+    if name == "game settings" { return api_game_settings(ctx, args) }
+    if name == "game events" { return api_game_events(ctx, args) }
+    if name == "game goto" { return api_game_goto(ctx, args) }
+    if name == "game join" { return api_game_join(ctx, args) }
+    if name == "game wait" { return api_game_wait(ctx, args) }
+    if name == "game spawn" { return api_game_spawn(ctx, args) }
+    if name == "game screenshot" { return api_game_screenshot(ctx, args) }
+    if name.starts_with("game ") { return api_game_request(ctx, name, args) }
+    if name == "verify" { return api_verify(ctx) }
+    if name == "repair" { return api_repair(ctx, args) }
+    if name == "install" { return api_install(ctx, args) }
+    if name == "uninstall" { return api_uninstall(ctx, args) }
+    if name == "update check" { return api_update_check(ctx) }
+    if name == "update install" { return api_update_install(ctx) }
+    if name == "update live" { return api_update_live(ctx) }
+    if name == "update auto" { return api_update_auto(ctx, args) }
+    if name.starts_with("diagnostics ") { return api_diagnostics(ctx, name, args) }
+    .Err("Unknown command '${name}'")
+}
+
+// ---------- text output ----------
+
+priv fn scalar(v: std.json.Cursor) -> Option<str> {
+    try {
+        let k = v.kind()?
+        if k is .Null { return .Some("-") }
+        if k is .Bool { return .Some(if v.as_bool()? { "yes" } else { "no" }) }
+        if k is .Str { return .Some(v.as_str()?) }
+        if k is .Number { return .Some(std.text.from_utf8_slice(v.raw()?)?) }
+        if k is .Array {
+            let a = v
+            if a.next_elem()?.is_none() { return .Some("(none)") }
+        }
+        .None
+    } catch {
+        std.json.Bad { .. } => .Some("-")
+        std.Malformed { .. } => .Some("-")
+    }
+}
+
+priv fn render(v: std.json.Cursor, depth: u64, mut out: str) {
+    if depth > 8u64 { return }
+    let pad = api_pad("", depth * 2u64)
+    if scalar(v) is .Some(s) {
+        out.push("${pad}${s}\n")
+        return
+    }
+    let is_object = try { v.kind()? is .Object } catch { std.json.Bad { .. } => false }
+    let walk = v
+    loop {
+        if is_object {
+            let next = try { walk.next_field()? } catch { std.json.Bad { .. } => break }
+            let .Some(m) = next else { break }
+            let key = std.text.from_utf8_slice(m.key_raw) catch { std.Malformed { .. } => continue }
+            match scalar(m.value) {
+                .Some(s) => out.push("${pad}${key}: ${s}\n")
+                .None => {
+                    out.push("${pad}${key}:\n")
+                    render(m.value, depth + 1u64, mut out)
+                }
+            }
+        } else {
+            let next = try { walk.next_elem()? } catch { std.json.Bad { .. } => break }
+            let .Some(item) = next else { break }
+            match scalar(item) {
+                .Some(s) => out.push("${pad}- ${s}\n")
+                .None => {
+                    out.push("${pad}-\n")
+                    render(item, depth + 1u64, mut out)
+                }
+            }
+        }
+    }
+}
+
+pub fn api_render_text(json: str) -> str {
+    let bytes = std.bytes.of_str(json)
+    let out = ""
+    render(std.json.Cursor.new(bytes.view_of()), 0u64, mut out)
+    out.trim()
+}
+
+/// A scalar field as text, "" when absent or null.
+pub fn api_field(cur: std.json.Cursor, key: str) -> str {
+    let found = try { cur.opt_field(key)? } catch { std.json.Bad { .. } => .None }
+    let .Some(v) = found else { return "" }
+    let s = scalar(v) ?? ""
+    if s == "-" { "" } else { s }
+}
+
+pub fn api_sub(cur: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    let found = try { cur.opt_field(key)? } catch { std.json.Bad { .. } => .None }
+    let .Some(v) = found else { return .None }
+    let is_null = try { v.kind()? is .Null } catch { std.json.Bad { .. } => true }
+    if is_null { .None } else { .Some(v) }
+}
+
+/// The elements of the array at `cur` (empty for anything else).
+pub fn api_elems(cur: std.json.Cursor) -> Vec<std.json.Cursor> {
+    let out: Vec<std.json.Cursor> = []
+    let i = 0u64
+    loop {
+        let item = try { cur.index(i)? } catch { std.json.Bad { .. } => break }
+        out.push(item)
+        i += 1u64
+    }
+    out
+}
+
+priv fn text_of(name: str, json: str) -> str {
+    let bytes = std.bytes.of_str(json)
+    let v = std.json.Cursor.new(bytes.view_of())
+    if name == "status" { return api_status_text(v) }
+    if name == "servers" {
+        let out = ""
+        for r in api_elems(v) {
+            let online = api_field(r, "online")
+            let live = if online == "yes" {
+                "${api_field(r, "players")}/${api_field(r, "max_players")} players, ${api_field(r, "ping_ms")} ms${if api_field(r, "locked") == "yes" { ", password" } else { "" }}"
+            } else if online == "no" { "offline" } else { "-" }
+            let recent = if api_field(r, "cluster") == "yes" { "" } else { "  (recent)" }
+            out.push("${api_pad(api_field(r, "target"), 22u64)} ${api_pad(api_field(r, "map"), 16u64)} ${api_pad(api_field(r, "name"), 38u64)} ${live}${recent}\n")
+        }
+        return out.trim()
+    }
+    if name == "game log" {
+        let running = if api_field(v, "game_running") == "yes" { "ShooterGame.exe running (some install)" } else { "not running" }
+        let out = "# ${api_field(v, "path")} (session started ${api_field(v, "session_start")}, ${running}; ${api_field(v, "matched")} lines match)\n"
+        if api_sub(v, "lines") is .Some(lines) {
+            for l in api_elems(lines) {
+                out.push(scalar(l) ?? "")
+                out.push("\n")
+            }
+        }
+        return out
+    }
+    if name.starts_with("diagnostics ") {
+        let out = api_field(v, "line")
+        for k in ["queued_reports", "sent_last_day", "next_send_in_secs", "last_error", "sent", "endpoint"] {
+            let s = api_field(v, k)
+            if !s.is_empty() { out.push("\n  ${k}: ${s}") }
+        }
+        if api_sub(v, "preview") is .Some(p) { out.push("\n${api_render_cursor(p)}") }
+        return out
+    }
+    if name == "game events" {
+        let out = ""
+        if api_sub(v, "events") is .Some(events) {
+            for e in api_elems(events) { out.push("${api_event_line(e)}\n") }
+        }
+        if api_sub(v, "matched") is .Some(m) { out.push("matched: ${api_event_line(m)}") }
+        return out.trim()
+    }
+    if name == "game goto" {
+        let out = ""
+        if api_sub(v, "steps") is .Some(steps) {
+            for s in api_elems(steps) { out.push("${api_field(s, "from")} --${api_field(s, "action")}--> ${api_field(s, "to")}  (${api_field(s, "why")})\n") }
+        }
+        out.push("at ${api_field(v, "screen")}")
+        return out
+    }
+    if name == "game join" {
+        let response = match api_sub(v, "response") { .Some(r) => api_agent_text(r), .None => "" }
+        return "joined ${api_field(v, "address")}${if api_field(v, "password_sent") == "yes" { " (password sent)" } else { "" }}\n${response}".trim()
+    }
+    let agent: [str; 17] = ["game hello", "game state", "game ui", "game close", "game click", "game fill", "game disconnect", "game console", "game level-up", "game learn", "game action", "game engrams", "game look", "game move", "game browser", "game spawn", "game wait"]
+    for i in 0..17u64 {
+        if agent[i] == name { return api_agent_text(v) }
+    }
+    if name == "game screenshot" { return api_agent_text(v) }
+    api_render_text(json)
+}
+
+priv fn api_render_cursor(v: std.json.Cursor) -> str {
+    let out = ""
+    render(v, 0u64, mut out)
+    out.trim()
+}
+
+// ---------- command line ----------
+
+pub struct ApiGlobals {
+    pub json: bool = false
+    pub help: bool = false
+    pub cli: bool = false
+    pub steam_root: Option<str> = .None
+    pub game_dir: Option<str> = .None
+    pub stream_dir: Option<str> = .None
+    pub payload_dir: Option<str> = .None
+    pub stream_url: Option<str> = .None
+    pub steam_running: Option<bool> = .None
+    pub screenshot: Option<str> = .None
+    pub screenshot_tab: str = ""
+    pub error: str = ""
+}
+
+pub struct ApiArgv {
+    pub globals: ApiGlobals
+    /// Everything that is not a global flag, in order.
+    pub rest: Vec<str>
+}
+
+priv fn takes_value(flag: str) -> bool {
+    flag == "--game" || flag == "--steam-root" || flag == "--game-dir" || flag == "--stream-dir" || flag == "--payload-dir" || flag == "--stream-url" || flag == "--screenshot" || flag == "--screenshot-tab"
+}
+
+/// Splits the flags every mode takes from the rest.
+pub fn api_split_argv(args: Vec<str>) -> ApiArgv {
+    let g = ApiGlobals {}
+    let rest: Vec<str> = []
+    let i = 0u64
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "-h" || a == "--help" || a == "help" {
+            g.help = true
+        } else if a == "--cli" {
+            g.cli = true
+        } else if a == "--json" {
+            g.json = true
+        } else if a == "--simulate-steam-running" {
+            g.steam_running = .Some(true)
+        } else if a == "--simulate-steam-stopped" {
+            g.steam_running = .Some(false)
+        } else if takes_value(a) {
+            if i + 1u64 >= args.len() {
+                g.error = "Missing value for ${a}"
+                break
+            }
+            i += 1u64
+            let v = args[i].clone()
+            if a == "--game" {
+                if v != "ase" { g.error = "Invalid --game '${v}' (expected ase)" }
+            }
+            else if a == "--steam-root" { g.steam_root = .Some(v) }
+            else if a == "--game-dir" { g.game_dir = .Some(v) }
+            else if a == "--stream-dir" { g.stream_dir = .Some(v) }
+            else if a == "--payload-dir" { g.payload_dir = .Some(v) }
+            else if a == "--stream-url" { g.stream_url = .Some(v) }
+            else if a == "--screenshot" { g.screenshot = .Some(v) }
+            else { g.screenshot_tab = v }
+        } else {
+            rest.push(a)
+        }
+        i += 1u64
+    }
+    ApiArgv { globals: move g, rest: move rest }
+}
+
+priv fn is_command_word(w: str) -> bool {
+    if w == "mcp" { return true }
+    for c in api_commands() {
+        if c.name.split(" ")[0u64] == w { return true }
+    }
+    false
+}
+
+/// The command whose words lead `words`, and how many words it took.
+pub fn api_match_words(words: Vec<str>) -> Option<(str, u64)> {
+    if words.len() >= 2u64 {
+        let two = "${words[0u64]} ${words[1u64]}"
+        if api_find(two).is_some() { return .Some((two, 2u64)) }
+    }
+    if words.len() >= 1u64 && api_find(words[0u64]).is_some() { return .Some((words[0u64].clone(), 1u64)) }
+    // `diagnostics` alone has always meant its status.
+    if words.len() == 1u64 && words[0u64] == "diagnostics" { return .Some(("diagnostics status", 1u64)) }
+    .None
+}
+
+/// Whether `argv` is for this API rather than the app window.
+pub fn api_claims(args: Vec<str>) -> bool {
+    let split = api_split_argv(args)
+    if split.rest.len() > 0u64 { return is_command_word(split.rest[0u64]) }
+    let g = split.globals
+    // The v0.1.x `--cli [--json]` with no command meant status.
+    g.help || !g.error.is_empty() || ((g.json || g.cli) && g.screenshot.is_none())
+}
+
+/// The argv the window's own modes see: the v0.1.x global flags it has no use for are dropped, so
+/// an old shortcut still opens the window.
+pub fn api_app_argv(args: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let i = 0u64
+    let shot: Option<str> = .None
+    let tab = ""
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--game" || a == "--stream-url" {
+            i += 2u64
+            continue
+        }
+        if a == "--simulate-steam-running" || a == "--simulate-steam-stopped" {
+            i += 1u64
+            continue
+        }
+        if a == "--screenshot" && i + 1u64 < args.len() {
+            shot = .Some(args[i + 1u64].clone())
+            i += 2u64
+            continue
+        }
+        if a == "--screenshot-tab" && i + 1u64 < args.len() {
+            tab = args[i + 1u64].clone()
+            i += 2u64
+            continue
+        }
+        out.push(a)
+        i += 1u64
+    }
+    if shot is .Some(path) {
+        let flag = if tab == "servers" || tab == "password" { "--screenshot-servers" } else if tab == "mods" || tab == "mod-details" { "--screenshot-mods" } else { "--screenshot-play" }
+        out.push(flag.clone())
+        out.push(path)
+    }
+    out
+}
+
+pub fn api_write_out(text: str) -> bool needs { std.sys.Stdio } {
+    let bytes = std.bytes.of_str(text)
+    try {
+        std.sys.Stdio.write_out(bytes.view_of())?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+priv fn pretty(json: str) -> str {
+    try { std.json.format_pretty(json)? } catch { std.json.Bad { .. } => json.clone() }
+}
+
+/// Runs a claimed argv. Exit 0 done, 1 the command failed, 2 the command line is wrong.
+pub fn run_api_cli(args: Vec<str>) -> u8
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Dns, std.sys.Poll, WinHostSys, WinDpapiSys, WinApiSys }
+{
+    let split = api_split_argv(args)
+    let g = split.globals
+    let rest = split.rest
+    if !g.error.is_empty() {
+        std.sys.Stdio.eprintln("Error: ${g.error}")
+        return 2u8
+    }
+    if rest.len() > 0u64 && rest[0u64] == "mcp" {
+        if rest.len() > 1u64 {
+            std.sys.Stdio.eprintln("Error: Unexpected argument after mcp: ${rest[1u64]}")
+            return 2u8
+        }
+        let ctx = api_context(g, false)
+        return run_mcp(ctx)
+    }
+    let name = "status"
+    let used = 0u64
+    if rest.len() > 0u64 {
+        match api_match_words(rest) {
+            .Some(m) => {
+                name = m.0.clone()
+                used = m.1
+            }
+            .None => {
+                std.sys.Stdio.eprintln("Error: Unknown command '${std.text.join(rest, " ")}'\n${api_commands_help()}")
+                return 2u8
+            }
+        }
+    } else if g.help {
+        let rc = run_help_cli()
+        let _ = api_write_out(api_commands_help())
+        return rc
+    }
+    let .Some(command) = api_find(name) else { return 2u8 }
+    if g.help {
+        let _ = api_write_out(api_command_help(command))
+        return 0u8
+    }
+    let tokens: Vec<str> = []
+    for i in used..rest.len() { tokens.push(rest[i].clone()) }
+    let parsed = match api_parse_args(command, tokens) {
+        .Ok(a) => move a
+        .Err(e) => {
+            std.sys.Stdio.eprintln("Error: ${e}\n\nUsage: OpenARK.exe ${usage_line(command)}")
+            return 2u8
+        }
+    }
+    // `game events --follow` prints one line per event as it happens.
+    if parsed.flag("follow") { parsed.vals.insert("live", "true") }
+    let ctx = api_context(g, true)
+    match api_run(ctx, name, parsed) {
+        .Ok(json) => {
+            let out = if g.json { pretty(json) } else { text_of(name, json) }
+            if !api_write_out("${out}\n") { return 1u8 }
+            0u8
+        }
+        .Err(e) => {
+            std.sys.Stdio.eprintln("Error: ${e}")
+            1u8
+        }
+    }
+}
+
+// ---------- MCP ----------
+
+priv const MCP_PROTOCOL: str = "2025-06-18"
+
+priv const MCP_INSTRUCTIONS: str = "Drive OpenARK (ARK: Survival Evolved launcher): status, servers, join, launch (detached), stop, game status (live launch progress/errors), tiny status/install, logs, stream_stats, verify, repair. In a running game: game_ui shows the screen with its buttons and fields; game_click / game_fill / game_close act on it; game_events (until=kind[:value]) waits for the next screen, dialog, join stage, connect/disconnect, death, chat, mods, swap or crash instead of polling."
+
+pub fn mcp_tools_list() -> str {
+    let w = std.json.Writer.with_capacity(32768u64)
+    w.object { mut w =>
+        w.field_array("tools") { mut w =>
+            for c in api_commands() {
+                w.object { mut w =>
+                    w.field_str("name", api_mcp_name(c.name))
+                    w.field_str("title", "OpenARK ${c.name}")
+                    w.field_str("description", c.summary)
+                    w.key("inputSchema")
+                    mcp_raw(mut w, api_input_schema(c))
+                }
+            }
+        }
+    }
+    w.finish()
+}
+
+/// Writes JSON this app built itself as the next value.
+pub fn mcp_raw(mut w: std.json.Writer, json: str) {
+    let ok = try {
+        w.raw(json)?
+        true
+    } catch { std.json.Bad { .. } => false }
+    if !ok { w.null() }
+}
+
+priv fn mcp_text_result(mut w: std.json.Writer, text: str, is_error: bool) {
+    w.field_array("content") { mut w =>
+        w.object { mut w =>
+            w.field_str("type", "text")
+            w.field_str("text", text)
+        }
+    }
+    w.field_bool("isError", is_error)
+}
+
+priv fn mcp_reply(id: str, result: str) -> str {
+    let w = std.json.Writer.with_capacity(result.len() + 128u64)
+    w.object { mut w =>
+        w.field_str("jsonrpc", "2.0")
+        w.key("id")
+        mcp_raw(mut w, id)
+        w.key("result")
+        mcp_raw(mut w, result)
+    }
+    w.finish()
+}
+
+priv fn mcp_error(id: str, code: i64, message: str) -> str {
+    let w = std.json.Writer.with_capacity(256u64)
+    w.object { mut w =>
+        w.field_str("jsonrpc", "2.0")
+        w.key("id")
+        mcp_raw(mut w, id)
+        w.field_object("error") { mut w =>
+            w.field_i64("code", code)
+            w.field_str("message", message)
+        }
+    }
+    w.finish()
+}
+
+priv fn mcp_tool_call(ctx: ApiCtx, id: str, params: std.json.Cursor) -> str
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Dns, std.sys.Poll, WinHostSys, WinDpapiSys, WinApiSys }
+{
+    let tool = api_field(params, "name")
+    if tool.is_empty() { return mcp_error(id, -32602i64, "tools/call needs a tool name") }
+    let name = ""
+    for c in api_commands() {
+        if api_mcp_name(c.name) == tool { name = c.name.clone() }
+    }
+    let .Some(command) = api_find(name) else { return mcp_error(id, -32602i64, "Unknown tool: ${tool}") }
+    let parsed: Result<ApiArgs, str> = match api_sub(params, "arguments") {
+        .Some(obj) => api_args_from_json(command, obj)
+        .None => api_parse_args(command, [])
+    }
+    let outcome: Result<str, str> = match move parsed {
+        .Ok(a) => api_run(ctx, name, a)
+        .Err(e) => .Err(e)
+    }
+    let w = std.json.Writer.with_capacity(4096u64)
+    w.object { mut w =>
+        match outcome {
+            .Ok(json) => {
+                mcp_text_result(mut w, pretty(json), false)
+                w.key("structuredContent")
+                if json.starts_with("{") {
+                    mcp_raw(mut w, json)
+                } else {
+                    w.object { mut w =>
+                        w.key("result")
+                        mcp_raw(mut w, json)
+                    }
+                }
+            }
+            .Err(e) => mcp_text_result(mut w, e, true)
+        }
+    }
+    mcp_reply(id, w.finish())
+}
+
+/// One JSON-RPC message; `.None` for notifications.
+pub fn mcp_handle(ctx: ApiCtx, line: str) -> Option<str>
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Dns, std.sys.Poll, WinHostSys, WinDpapiSys, WinApiSys }
+{
+    let bytes = std.bytes.of_str(line)
+    let msg = std.json.Cursor.new(bytes.view_of())
+    let valid = try {
+        let _ = std.json.format_pretty(line)?
+        true
+    } catch { std.json.Bad { .. } => false }
+    if !valid { return .Some(mcp_error("null", -32700i64, "Parse error")) }
+    let found = try { msg.opt_field("id")? } catch { std.json.Bad { .. } => .None }
+    let .Some(idc) = found else { return .None }
+    let id = try { std.text.from_utf8_slice(idc.raw()?)? } catch {
+        std.json.Bad { .. } => "null"
+        std.Malformed { .. } => "null"
+    }
+    let method = api_field(msg, "method")
+    if method == "initialize" {
+        let version = match api_sub(msg, "params") {
+            .Some(p) => api_field(p, "protocolVersion")
+            .None => ""
+        }
+        let w = std.json.Writer.with_capacity(1024u64)
+        w.object { mut w =>
+            w.field_str("protocolVersion", if version.is_empty() { MCP_PROTOCOL } else { version })
+            w.field_object("capabilities") { mut w =>
+                w.field_object("tools") { mut w => w.field_bool("listChanged", false) }
+            }
+            w.field_object("serverInfo") { mut w =>
+                w.field_str("name", "openark")
+                w.field_str("version", APP_VERSION)
+            }
+            w.field_str("instructions", MCP_INSTRUCTIONS)
+        }
+        return .Some(mcp_reply(id, w.finish()))
+    }
+    if method == "ping" { return .Some(mcp_reply(id, "{}")) }
+    if method == "tools/list" { return .Some(mcp_reply(id, mcp_tools_list())) }
+    if method == "tools/call" {
+        return match api_sub(msg, "params") {
+            .Some(p) => .Some(mcp_tool_call(ctx, id, p))
+            .None => .Some(mcp_error(id, -32602i64, "tools/call needs a tool name"))
+        }
+    }
+    .Some(mcp_error(id, -32601i64, "Method not found: ${method}"))
+}
+
+/// Serves newline-delimited JSON-RPC until stdin closes.
+pub fn run_mcp(ctx: ApiCtx) -> u8
+    needs { std.tasks.Tasks, std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Dns, std.sys.Poll, WinHostSys, WinDpapiSys, WinApiSys }
+{
+    loop {
+        let .Some(line) = api_read_line() else { break }
+        if line.trim().is_empty() { continue }
+        if mcp_handle(ctx, line.trim()) is .Some(reply) {
+            if !api_write_out("${reply}\n") { return 1u8 }
+        }
+    }
+    0u8
+}
+
+/// One line from stdin without its newline; `.None` at the end. Reads a byte at a time so nothing
+/// past the line is consumed.
+pub fn api_read_line() -> Option<str> needs { WinHostSys } {
+    let line = std.bytes.Bytes.new()
+    let handle = WinHostSys.std_handle(0xFFFF_FFF6u32)
+    let one = std.bytes.Bytes.zeroed(1u64)
+    let got_any = false
+    loop {
+        let got = WinU32 {}
+        if WinHostSys.read_file(handle, mut one.slice_mut(0u64, 1u64), 1u32, mut got, 0u64) == 0i32 || got.value == 0u32 { break }
+        got_any = true
+        let b = one.view_of()[0u64]
+        if b == 10u8 { break }
+        if b != 13u8 { line.push_byte(b) }
+        if line.len() > 4194304u64 { break }
+    }
+    if !got_any { return .None }
+    .Some(line.into_str_lossy())
+}

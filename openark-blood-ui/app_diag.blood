@@ -183,47 +183,6 @@ pub fn run_trail_worker(lines: std.sync.Channel<str>, beat_ms: std.sync.Atomic<u
     }
 }
 
-/// `OpenARK.exe diagnostics on|off|status|send-now`.
-pub fn run_diagnostics_cli(verb: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys, std.sys.Clock } {
-    let .Some(dir) = app_data_dir() else {
-        std.sys.Stdio.eprintln("LOCALAPPDATA is not set.")
-        return 1u8
-    }
-    if verb != "on" && verb != "off" && verb != "status" && verb != "send-now" {
-        std.sys.Stdio.eprintln("Usage: OpenARK.exe diagnostics on|off|status|send-now")
-        return 2u8
-    }
-    let det = detect_steam_install(std.sys.Env.var("LOCALAPPDATA"))
-    let tiny = det.tiny_dir.clone()
-    let full: Option<str> = if det.ark_kind == "tiny" { Option.None } else { det.ark_dir.clone() }
-    let ctx = diag_context(dir, full, tiny, det.steam_root, host_names())
-    let url = diag_ingest_url()
-    let st = load_diag_state(dir)
-    let now = unix_now_ms() / 1000u64
-    if verb == "on" && !st.enabled {
-        diag_turn_on(mut st, ctx, now)
-        let _ = diag_send_queued(mut st, now, url)
-        if !save_diag_state(dir, st) { return 1u8 }
-    } else if verb == "off" {
-        st.turn_off()
-        if !save_diag_state(dir, st) { return 1u8 }
-    } else if verb == "send-now" {
-        if !st.enabled {
-            std.sys.Stdio.eprintln("Diagnostics are off. Run `OpenARK.exe diagnostics on` first.")
-            return 1u8
-        }
-        diag_run_once(ctx, url)
-        st = load_diag_state(dir)
-    }
-    let line = if st.enabled { "Diagnostics are on. ${st.queue.len()} report(s) waiting, ${st.sent_total} sent, next send in ${st.wait_secs(now)} s." } else { "Diagnostics are off. Nothing is collected or sent." }
-    let detail = if st.last_error is .Some(e) { "\n  last_error: ${e}" } else { "" }
-    let _ = try {
-        std.sys.Stdio.write_out(std.bytes.of_str("${line}${detail}\n").view_of())?
-        true
-    } catch { std.sys.IoError { .. } => false }
-    0u8
-}
-
 /// The join/game strip under the top bar: title, progress and the next thing to do.
 pub fn draw_game_status(s: AppState, mut v: ui.View<Msg>) {
     if s.pending_tiny_join is .Some(key) && (s.tiny.open || s.tiny.installing) {

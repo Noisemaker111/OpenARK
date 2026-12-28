@@ -1,0 +1,128 @@
+namespace openark_ui
+
+// `mods install`: the app's installer (`mod_install.blood`) behind the command API, with the
+// v0.1.20 command's arguments and JSON keys.
+
+priv struct ApiModPlan {
+    id: u64
+    source: str
+}
+
+priv fn source_name(source: ModSource) -> str {
+    match source {
+        .Present => "already installed"
+        .CopyFrom(_) => "copied from this PC"
+        .Unpack(_) => "unpacked from Steam's download"
+        .SteamCmd => "downloaded anonymously from Steam Workshop"
+    }
+}
+
+priv fn title_in(details: Vec<WorkshopDetail>, id: u64) -> str {
+    for d in details {
+        if d.id == id { return d.title.clone() }
+    }
+    ""
+}
+
+priv fn size_in(details: Vec<WorkshopDetail>, id: u64) -> u64 {
+    for d in details {
+        if d.id == id { return d.file_size }
+    }
+    0u64
+}
+
+/// Every subscribed mod, plus what `--server` and `--id` name, into Tiny (`--full`: the full ARK).
+pub fn api_mods_install(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, WinHostSys }
+{
+    let inst = api_installs(ctx)
+    if inst.steam_root.is_none() { return .Err("Steam isn't installed. Install Steam and sign in to the account that owns ARK first.") }
+    let full = args.flag("full")
+    let target: Option<str> = if full {
+        if inst.game_dir_valid { inst.game_dir.clone() } else { Option.None }
+    } else {
+        inst.tiny_dir.clone()
+    }
+    let .Some(ark_dir) = target else {
+        return .Err(if full { "No full ARK install found." } else { "No Tiny folder available. Run `OpenARK.exe tiny install` first." })
+    }
+    let dirs = mod_tool_dirs(ctx.local_app_data)
+    let .Some(tool) = dirs.steamcmd else { return .Err("LOCALAPPDATA is not set.") }
+    let .Some(kept) = dirs.cache else { return .Err("LOCALAPPDATA is not set.") }
+    let ids: Vec<u64> = []
+    for lib in inst.libraries {
+        if fs_try_read_text("${lib}\\steamapps\\workshop\\appworkshop_346110.acf") is .Some(acf) {
+            for id in subscribed_mod_ids(acf) {
+                if !ids.contains(id) { ids.push(id) }
+            }
+        }
+    }
+    for part in args.str_or_empty("id").split(",") {
+        if part.trim().is_empty() { continue }
+        let .Ok(id) = validate_workshop_mod_id_str(part.trim()) else { return .Err("Bad Workshop id '${part}'.") }
+        if !ids.contains(id) { ids.push(id) }
+    }
+    let host = ""
+    let query_port = 0u16
+    if args.text("server") is .Some(raw) {
+        match api_resolve(ctx, raw) {
+            .Ok(s) => {
+                host = api_host_of(s.address)
+                query_port = s.query
+            }
+            .Err(e) => return .Err(e)
+        }
+    }
+    let folders = mod_folders(ark_dir, inst.libraries, inst.tiny_dir, tool, kept)
+    let wanted = wanted_mods(ids, host, query_port)
+    let plans: Vec<ApiModPlan> = []
+    let all: Vec<u64> = []
+    for m in wanted {
+        all.push(m.id)
+        plans.push(ApiModPlan { id: m.id, source: source_name(plan_mod(folders, m, false)) })
+    }
+    let details: Vec<WorkshopDetail> = []
+    if !args.flag("offline") && all.len() > 0u64 { details = fetch_workshop_details(all) }
+    let cancel = std.sync.Atomic.new(0u64)
+    // Progress goes to stderr: stdout carries the result or the MCP protocol.
+    let outcome = install_mods(folders, wanted, false, |fetch: Vec<AdvertisedMod>| {
+        steamcmd_download(folders.steamcmd, fetch, cancel, 0u64, |line: str| { std.sys.Stdio.eprintln("mods install: ${line}") })
+    }, |line: str| { std.sys.Stdio.eprintln("mods install: ${line}") })
+    let downloaded = 0u64
+    let w = std.json.Writer.with_capacity(4096u64)
+    w.object { mut w =>
+        w.field_str("target_dir", ark_dir)
+        w.field_str("target_kind", if full { "full" } else { "tiny" })
+        w.field_array("installed") { mut w =>
+            for id in outcome.installed {
+                let source = ""
+                for p in plans {
+                    if p.id == id { source = p.source.clone() }
+                }
+                if source.starts_with("downloaded") { downloaded += size_in(details, id) }
+                w.object { mut w =>
+                    w.field_u64("id", id)
+                    w.field_str("title", title_in(details, id))
+                    w.field_u64("bytes", mod_bytes_at(folders.target, id))
+                    w.field_str("source", source)
+                }
+            }
+        }
+        w.field_array("already_installed") { mut w =>
+            for id in outcome.present { w.u64(id) }
+        }
+        w.field_u64("downloaded_bytes", downloaded)
+        w.key("pending")
+        mcp_raw(mut w, "[]")
+        w.field_array("errors") { mut w =>
+            for f in outcome.failed {
+                w.object { mut w =>
+                    w.field_u64("id", f.id)
+                    w.field_str("title", title_in(details, f.id))
+                    w.field_str("error", f.why)
+                }
+            }
+        }
+    }
+    .Ok(w.finish())
+}

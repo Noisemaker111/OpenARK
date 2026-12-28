@@ -1760,13 +1760,12 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
 
 pub fn main() -> u8 {
     // `std.Unsafe` is what wiring the folder picker's COM calls (`WinComSys`) takes.
-    provide { std.Unsafe } { provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinDpapiSys, WinComSys } {
+    provide { std.Unsafe } { provide { ui.WindowHost, std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinDpapiSys, WinComSys, WinApiSys } {
         win_attach_parent_console()
-        let args = std.os.args()
-        if find_flag_value(args, "--crash-watch") is .Some(pid) { return run_crash_watch(pid) }
-        if args.len() > 0u64 && args[0u64] == "diagnostics" {
-            return run_diagnostics_cli(if args.len() > 1u64 { args[1u64].clone() } else { "status" })
-        }
+        let argv = std.os.args()
+        if find_flag_value(argv, "--crash-watch") is .Some(pid) { return run_crash_watch(pid) }
+        if api_claims(argv) { return run_api_cli(argv) }
+        let args = api_app_argv(argv)
         if has_flag(args, "--version") || has_flag(args, "-V") { return run_version_cli() }
         if has_flag(args, "--help") || has_flag(args, "-h") { return run_help_cli() }
         if has_flag(args, "--status") { return run_status_cli() }
@@ -1803,7 +1802,6 @@ pub fn main() -> u8 {
         if has_flag(args, "--verify-fixes") || has_flag(args, "--install-fixes") || has_flag(args, "--uninstall-fixes") || is_tiny_cli(args) {
             return run_install_cli(args)
         }
-        if args.len() > 0u64 && args[0u64] == "mods" { return run_mods_cli(args) }
         if find_unknown_command(args) is .Some(word) {
             return run_unknown_command_cli(word)
         }

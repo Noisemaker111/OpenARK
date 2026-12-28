@@ -220,6 +220,22 @@ try {
         throw "--rcon-test loopback Source RCON verification failed (exit=$LASTEXITCODE): $rconSmoke"
     }
     Write-Host "      Verified CLI gates: --help, --dry-run-launch, --dry-run-host & --rcon-test OK."
+    # The command API and the MCP server through the built exe, against a folder with no ARK in it.
+    $apiRoot = Join-Path $BuildDir "api-gate"
+    $apiDirs = @("--steam-root", "$apiRoot\steam", "--game-dir", "$apiRoot\ARK", "--stream-dir", "$apiRoot\tiny")
+    $apiStatus = (& $builtExe --game ase status --json @apiDirs | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or (ConvertFrom-Json $apiStatus).game_dir_valid -ne $false) {
+        throw "status --json verification failed (exit=$LASTEXITCODE): $apiStatus"
+    }
+    $mcpIn = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}', '{"jsonrpc":"2.0","id":2,"method":"tools/list"}', '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"verify","arguments":{}}}'
+    # A windowed exe is only waited for and captured when something is downstream of it.
+    $mcpOut = @($mcpIn | & $builtExe mcp @apiDirs | ForEach-Object { $_ })
+    if ($LASTEXITCODE -ne 0 -or $mcpOut.Count -ne 3 -or (ConvertFrom-Json $mcpOut[1]).result.tools.Count -ne 48 -or (ConvertFrom-Json $mcpOut[2]).result.isError) {
+        throw "mcp verification failed (exit=$LASTEXITCODE, $($mcpOut.Count) replies): $mcpOut"
+    }
+    & $builtExe join --json @apiDirs 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 2) { throw "join with no server must exit 2, got $LASTEXITCODE" }
+    Write-Host "      Verified command API gates: status --json, mcp (48 tools) & usage exit code OK."
 
     # Run end-to-end live lifecycle check against staged blood-ark-server.exe when present
     $stagedServerExe = Join-Path $env:USERPROFILE ".cache\blood-bins\blood-ark-server.exe"

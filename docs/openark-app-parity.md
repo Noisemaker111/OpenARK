@@ -7,7 +7,6 @@ The list comes from reading `git show v0.1.20:installer/src/` against trunk. Rem
 
 | Gap | What the player loses |
 |---|---|
-| Commands, `mcp`, legacy flags | `join`, `servers`, `game *` and the rest are gone; `--game ase` exits without a window. |
 | Join while ARK is already running | The old app sent the join into the running game. |
 
 ## Mod Studio

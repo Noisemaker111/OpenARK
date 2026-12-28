@@ -102,9 +102,25 @@ Package {
             "CryptUnprotectData",
             "LocalAlloc",
             "LocalFree",
+            // `api_win.blood`: the command API's process and window calls.
+            "QueryFullProcessImageNameW",
+            "FindWindowExW",
+            "GetWindowThreadProcessId",
+            "PostMessageW",
+            "IsWindowVisible",
+            "GetWindowRect",
+            "PrintWindow",
+            "GetDC",
+            "ReleaseDC",
+            "CreateCompatibleDC",
+            "CreateDIBSection",
+            "SelectObject",
+            "DeleteObject",
+            "DeleteDC",
+            "CreateDesktopW",
         ]
         windows: Link {
-            libs: ["winhttp", "advapi32", "shell32", "ole32", "user32", "uuid", "bcrypt", "crypt32"]
+            libs: ["winhttp", "advapi32", "shell32", "ole32", "user32", "uuid", "bcrypt", "crypt32", "gdi32"]
         }
     }
 }
