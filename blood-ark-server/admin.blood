@@ -51,9 +51,11 @@ priv fn read_id_lines(path: str) -> Vec<(u64, str)> needs { std.sys.Fs } {
     let out = Vec.new<(u64, str)>()
     let lines = (try { std.text.from_utf8_lossy(std.sys.Fs.read(path)?.view_of()) } catch { std.sys.IoError { .. } => "" }).split("\n")
     for i in 0..lines.len() {
-        let parts = lines[i].trim().split(",")
-        let id = read_u64_text(parts[0].trim())
-        if id != 0u64 { out.push((id, if parts.len() > 1u64 { parts[1].trim().clone() } else { "" })) }
+        // Only the first comma parts them: a name may have its own.
+        let line = lines[i].trim()
+        let at = line.find(",") catch { std.NotFound { .. } => line.len() }
+        let id = read_u64_text(line[0u64..at].clone())
+        if id != 0u64 { out.push((id, if at < line.len() { line[at + 1u64..line.len()].clone() } else { "" })) }
     }
     out
 }
@@ -66,13 +68,19 @@ priv fn ArkServer.save_admin_file(mut srv: ArkServer, name: str, text: str) need
     }
 }
 
-/// @derived ShooterGameServer.pdb AShooterGameMode::SaveBannedList
-priv fn id_lines(ids: Vec<u64>, names: Map<u64, str>) -> str {
+/// The ban list as ARK keeps it: the account, a comma and its name on every line, known or not.
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveBannedList (0x00d1f340) BannedMap
+priv fn ban_lines(ids: Vec<u64>, names: Map<u64, str>) -> str {
     let lines = Vec.new<str>()
-    for i in 0..ids.len() {
-        let name = names.get_cloned(ids[i]) ?? ""
-        lines.push(if name.is_empty() { "${ids[i]}\n" } else { "${ids[i]},$name\n" })
-    }
+    for i in 0..ids.len() { lines.push("${ids[i]},${names.get_cloned(ids[i]) ?? ""}\r\n") }
+    std.text.join(lines, "")
+}
+
+/// One account a line.
+/// @derived ShooterGameServer.pdb AShooterGameMode PlayersJoinNoCheckList.txt
+priv fn id_lines(ids: Vec<u64>) -> str {
+    let lines = Vec.new<str>()
+    for i in 0..ids.len() { lines.push("${ids[i]}\n") }
     std.text.join(lines, "")
 }
 
@@ -85,7 +93,7 @@ priv fn ArkServer.list_player(mut srv: ArkServer, ban: bool, id: u64, on: bool) 
         if held[i] != id { next.push(held[i]) }
     }
     if on { next.push(id) }
-    let text = if ban { id_lines(next.clone(), srv.admin.banned_names) } else { id_lines(next.clone(), Map.new<u64, str>()) }
+    let text = if ban { ban_lines(next.clone(), srv.admin.banned_names) } else { id_lines(next.clone()) }
     if ban {
         srv.handshake_cfg.banned = move next
         srv.save_admin_file("BanList.txt", text)
