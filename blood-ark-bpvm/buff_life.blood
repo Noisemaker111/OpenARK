@@ -775,11 +775,13 @@ pub fn ArkNativeHost.rescale_most(mut host: ArkNativeHost, who: ObjectId, stat: 
     host.statuses.insert(who.id, move st)
 }
 
-/// Whether a buff's area reaches `one`: whose side they are on, whether they hunt its wearer, and its own say.
-/// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540), APrimalBuff::ExcludeAoEActor (0x0043d6e0)
+/// Whether a buff's area reaches `one`: whose side they are on, whether they hunt its wearer, and its own say. What it gives
+/// passes its owner by, and what it hurts its instigator: a cloud has no owner, so whoever threw it can be caught in it.
+/// @derived ShooterGameServer.pdb APrimalBuff::Tick (0x00431540) Owner (0x098), Instigator (0x220); APrimalBuff::ExcludeAoEActor (0x0043d6e0)
 priv fn ArkNativeHost.area_takes(mut host: ArkNativeHost, buff: ObjectId, one: ObjectId, sides: bool) -> bool {
     let who = host.wearer(buff)
-    if who is .Some(w) { if w == one { return false } }
+    let spared = if sides { host.held(buff, "Owner").as_object() } else { who }
+    if spared == .Some(one) { return false }
     let (team, theirs) = (host.held(buff, "TargetingTeam").as_i32(), host.held(one, "TargetingTeam").as_i32())
     if sides && host.held_flag(buff, "bAOEApplyOtherBuffIgnoreSameTeam") && theirs == team { return false }
     if sides && host.held_flag(buff, "bAOEApplyOtherBuffRequireSameTeam") && theirs != team { return false }
