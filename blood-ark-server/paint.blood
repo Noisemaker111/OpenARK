@@ -219,11 +219,11 @@ priv fn ArkServer.paint_dino(mut srv: ArkServer, pi: u64, ai: u64, di: u64, brus
     srv.wear_brush(ai, brush)
 }
 
-/// @derived ShooterGameServer.pdb APrimalStructure::ServerRequestUseItemWithActor (0x00959e60) AllowStructureColorSets, LastColorizationTime
-priv fn ArkServer.paint_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, brush: u64, color: i16, part: i32) needs { std.sys.Fs } {
+/// @derived ShooterGameServer.pdb APrimalStructure::ServerRequestUseItemWithActor (0x00959e60) LastColorizationTime
+fn ArkServer.paint_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, brush: u64, color: i16, part: i32) needs { std.sys.Fs } {
     let st = srv.structures.structures[si]
     if !srv.may_paint(ai, st.owner_tribe_id) { return }
-    let spec = structure_spec(st.kind)
+    let class = srv.structure_settings(st.kind)
     let dx = st.x - srv.actors.px[ai]
     let dy = st.y - srv.actors.py[ai]
     let dz = st.z - srv.actors.pz[ai]
@@ -237,7 +237,7 @@ priv fn ArkServer.paint_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64,
     if std.f32.sqrt(dx * dx + dy * dy + dz * dz) > reach { return }
     let now = srv.world_time_secs()
     if now - (srv.paint.structure_painted_at.lookup(st.structure_id) ?? -1.0) < 1.0 { return }
-    if !cooked_flag(srv.dino_registry.roots.clone(), spec.blueprint_path.clone(), "AllowStructureColorSets", part) { return }
+    if !takes_paint(class, part) { return }
     srv.paint.structure_painted_at.insert(st.structure_id, now)
     srv.structures.structures[si].colors = st.colors.with(part, color)
     srv.wear_brush(ai, brush)

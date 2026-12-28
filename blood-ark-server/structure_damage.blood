@@ -106,10 +106,6 @@ fn push_native_ancestry(chain: Vec<ChainLink>, mut out: Vec<str>) {
     }
 }
 
-/// The health of a piece whose class names none.
-/// @derived ShooterGameServer.pdb APrimalTargetableActor::APrimalTargetableActor Health 100
-const NATIVE_HEALTH: f32 = 100.0f32
-
 /// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) UPrimalStructureSettings::BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
 pub fn load_structure_profile(roots: ArkMapRoots, class_path: str) -> Option<StructureProfile> needs { std.sys.Fs } {
     let package = package_of_class_path(class_path)
@@ -117,8 +113,8 @@ pub fn load_structure_profile(roots: ArkMapRoots, class_path: str) -> Option<Str
     push_class_chain(roots, package, mut body)
     if body.is_empty() { return .None }
     let out = StructureProfile.native()
-    let cooked_max = chain_f32(body, "MaxHealth", 0i32, 0.0f32)
-    out.health = chain_f32(body, "Health", 0i32, if cooked_max > 0.0f32 { cooked_max } else { NATIVE_HEALTH })
+    let class = read_class_settings(roots, package)
+    out.health = full_health(class)
     if out.health <= 0.0f32 { return .None }
     let settings = Vec.new<ChainLink>()
     push_class_chain(roots, chain_object(body, "StructureSettingsClass"), mut settings)
@@ -130,8 +126,7 @@ pub fn load_structure_profile(roots: ArkMapRoots, class_path: str) -> Option<Str
     out.can_repair = read_cooked_class_bool(roots, package, "bCanBeRepaired") ?? true
     out.repair_percent = chain_f32(body, "RepairPercentPerInterval", 0i32, out.repair_percent)
     out.repair_interval = chain_f32(body, "RepairCheckInterval", 0i32, out.repair_interval)
-    let period = chain_f32(body, "DecayDestructionPeriod", 0i32, 345600.0f32) * chain_f32(body, "DecayDestructionPeriodMultiplier", 0i32, 1.0f32) * chain_f32(settings, "DecayDestructionPeriodMultiplier", 0i32, 1.0f32)
-    out.decay_secs = period.to_f64()
+    out.decay_secs = decays_after(class, read_class_settings(roots, package_of_class_path(class.text("StructureSettingsClass"))), 1.0f32).to_f64()
     let cull = chain_f32(body, "NetCullDistanceSquared", 0i32, NET_CULL_DIST_SQ)
     out.ally_range = std.f32.sqrt(cull)
     .Some(move out)
@@ -393,6 +388,6 @@ pub fn ArkServer.structure_decayed(srv: ArkServer, idx: u64) -> bool {
     let seen = srv.structures.structures[idx].last_ally_secs
     let k = srv.structures.structures[idx].kind.to_u64()
     if seen <= 0.0 || k >= srv.structure_profiles.len() { return false }
-    if srv.structure_profiles[k] is .Some(p) { return srv.world_time_secs() > seen + p.decay_secs }
+    if srv.structure_profiles[k] is .Some(p) { return srv.world_time_secs() > seen + p.decay_secs * srv.rule_value("PvEStructureDecayPeriodMultiplier").to_f64() }
     false
 }
