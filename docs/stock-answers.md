@@ -11,6 +11,14 @@ bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot    # one, by its na
 It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. It needs no
 game files. The first run builds it (about 20 s); after that only what you changed is built.
 
+Without a name it also writes two tables for other programs, next to `answers/` and not in git:
+
+- `stock-answers/verdicts.tsv`: `function, column, same, differ, not_asked, reason, blocks_reached, blocks_total`. One
+  line for each number a function gives. `same` includes "same but for rounding". `not_asked` counts the subjects ARK's code could not be asked about here, and
+  `reason` says why. The blocks are how much of ARK's function the questions went through: with some missing, no
+  difference means exact on what was asked, and not that the function is right.
+- `stock-answers/verdicts-by-subject.tsv`: `subject, function, same, differ, not_asked`, one line for each creature.
+
 ## To close a function
 
 1. Run the command with its name.

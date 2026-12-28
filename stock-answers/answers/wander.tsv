@@ -1,4 +1,293 @@
 # APrimalDinoAIController::GetRandomWanderDestination	seed fixed_distance random_distance half_height at.x at.y at.z ground.z ground.rise_x ground.rise_y	x y z
+% APrimalDinoAIController::GetRandomWanderDestination	278	1109
+! /Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_Character_BP	no AIControllerClass in its Blueprint
+! /Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_Character_BP_Alpha	no AIControllerClass in its Blueprint
+! /Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_Character_BP_Beta	no AIControllerClass in its Blueprint
+! /Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_Character_BP_Gamma	no AIControllerClass in its Blueprint
+! /Game/Aberration/Dinos/CaveWolf/CaveWolf_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_InitialBuryOnly	Blueprint event OverrideRandomWanderLocation
+! /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Minion	Blueprint event OverrideRandomWanderLocation
+! /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Surface	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Female_Abyssal	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Male_Abyssal	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Male_Abyssal_Tamed	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Offspring_Abyssal	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/AlphaCorruptTridacna/AlphaCorruptTridacna_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/AlphaCorruptTridacna/AlphaCorruptTridacna_Character_BP_Blue	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/AlphaCorruptTridacna/AlphaCorruptTridacna_Character_BP_Green	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/AlphaCorruptTridacna/AlphaCorruptTridacna_Character_BP_Red	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Chrysaora/Alpha/MegaChrysaora_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Chrysaora/Chrysaora_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Cymathoa/Cymathoa_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Cymathoa/Cymathoa_Character_BP_Easy	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Cymathoa/Cymathoa_Character_BP_Hard	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Cymathoa/Cymathoa_Character_BP_Medium	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Dakosaurus/Alpha/Dakosaurus_Character_BP_Alpha	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Dakosaurus/Dakosaurus_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Istiophorus/Istiophorus_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Kathreptis/Kathreptis_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Malleocephalus/Alpha/MegaMalleocephalus_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Malleocephalus/Malleocephalus_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Monodon/Monodon_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Onchopristis/Onchopristis_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Pygocentrus/Minion/PygocentrusMinion_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP_Easy	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP_Hard	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP_Medium	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Qarmoutus/Qarmoutus_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Angler_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Ankylo_Character_BP_Abyssal_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Baryonyx_Character_BP_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Basilosaurus_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Beaver_Character_BP_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/BoaFrill_Character_BP_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Chrysaora_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Cnidaria_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Dakosaurus_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Dunkle_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Eel_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Kaprosuchus_Character_BP_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Liopleurodon_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/MEgaMegalodon_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Malleocephalus_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Manta_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/MantisShrimp_Character_BP_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/MegaDakosaurus_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/MegaRex_Character_BP_Abyssal_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/MegaWyvern_Character_BP_Water_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Mega_Tusoteuthis_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Megalodon_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Monodon_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Mosa_Character_BP_Mega_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Mosa_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Moschops_Character_BP_Abyssal_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Mudpuppy_Character_BP_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Ocepechelon_Character_BP_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Onchopristis_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Piranha_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Plesiosaur_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Procoptodon_Character_BP_Abyssal_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Rex_Character_BP_Abyssal_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Sarco_Character_BP_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Seahorse_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Spino_Character_BP_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Stego_Character_BP_Abyssal_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Takifugu_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Therizino_Character_BP_Abyssal_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Thylacoleo_Character_BP_Abyssal_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Tiktaalik_Character_BP_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Turtle_Character_BP_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Tusoteuthis_Character_BP_Rift	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Rift/Wyvern_Character_BP_Water_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Rift/Yutyrannus_Character_BP_Abyssal_Rift	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Seahorse/Seahorse_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Stereolepis/Stereolepis_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Takifugu/Takifugu_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Thunnus/Thunnus_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Tiktaalik/Tiktaalik_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Abyss/Dinos/Vulcanite/Vulcanite_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Vulcanite/Vulcanite_Character_BP_BossAdd	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Vulcanithys/Vulcanithys_Character_BP	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Vulcanithys/Vulcanithys_Character_BP_Easy	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Vulcanithys/Vulcanithys_Character_BP_Hard	a swimmer: no water is laid yet
+! /Game/Abyss/Dinos/Vulcanithys/Vulcanithys_Character_BP_Medium	a swimmer: no water is laid yet
+! /Game/Extinction/Dinos/Corrupt/Raptor/BabyRaptor_Character_BP_Corrupt	Blueprint event OverrideRandomWanderLocation
+! /Game/Extinction/Dinos/Corrupt/Raptor/Raptor_Character_BP_Corrupt	Blueprint event OverrideRandomWanderLocation
+! /Game/Extinction/Dinos/Gacha/Gacha_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/BiomeVariants/Bog_Raptor/Bog_Raptor_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/BiomeVariants/Lunar_Salmon/Lunar_Salmon_Character_BP	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/BiomeVariants/Lunar_Salmon/Rare_Lunar_Salmon_Character_BP	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/BiomeVariants/Ocean_Basilosaurus/Ocean_Basilosaurus_Character_BP	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/BiomeVariants/Ocean_Dolphin/Ocean_Dolphin_Character_BP	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/BiomeVariants/Ocean_Dunkleosteus/Ocean_Dunkle_Character_BP	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/BiomeVariants/Ocean_Megalodon/Ocean_Megalodon_Character_BP	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/BiomeVariants/Ocean_Mosasaurus/Ocean_Mosa_Character_BP	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/BiomeVariants/VR/VRRaptor_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/BiomeVariants/Volcano_Allosaurus/Volcano_Allo_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/EelBoss/EelBoss_Character_BP	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/EelBoss/EelBoss_Character_BP_Easy	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/EelBoss/EelBoss_Character_BP_Hard	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/EelBoss/EelBoss_Character_BP_Medium	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/EelBoss/EelMinion_Character_BP	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/EelBoss/EelMinion_Character_BP_Easy	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/EelBoss/EelMinion_Character_BP_Hard	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/EelBoss/EelMinion_Character_BP_Medium	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Escort/Arctic/Direwolf_Character_BP_Escort	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Escort/Bog/Bog_Raptor_Character_BP_Escort	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/ChupaCabra_Character_BP_InitialBuryOnly_Escort	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Escort/Ocean/Angler_Character_BP_Escort	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Escort/Ocean/Eel_Character_BP_Escort	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Escort/Ocean/Liopleurodon_Character_BP_Escort	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Escort/Ocean/Manta_Character_BP_Escort	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Escort/Ocean/Ocean_Dolphin_Character_BP_Escort	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Escort/Ocean/Ocean_Dunkle_Character_BP_Escort	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Escort/Ocean/Ocean_Megalodon_Character_BP_Escort	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Escort/Ocean/Plesiosaur_Character_BP_Escort	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Escort/Ocean/Salmon_Character_BP_Escort	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Escort/Volcanic/Raptor_Character_BP_Escort	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Escort/Volcanic/Volcano_Allo_Character_BP_Escort	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Gauntlet/Arctic/Direwolf_Character_BP_Gauntlet	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Gauntlet/Arctic/Shapeshifter_Large_Character_BP_Gauntlet	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Gauntlet/Bog/Bog_Raptor_Character_BP_Gauntlet	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Gauntlet/Lunar/BionicRaptor_Character_BP_Malfunctioned_Gauntlet	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Gauntlet/Lunar/ChupaCabra_Character_BP_InitialBuryOnly_Alpha_Gauntlet	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Gauntlet/Lunar/ChupaCabra_Character_BP_InitialBuryOnly_Gauntlet	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Gauntlet/Volcanic/CaveWolf_Character_BP_Gauntlet	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Gauntlet/Volcanic/Volcano_Allo_Character_BP_Gauntlet	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Arctic/Direwolf_Character_BP_Hunt	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Arctic/Shapeshifter_Large_Character_BP_Hunt	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Bog/Bog_Raptor_Character_BP_Hunt	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Bog/Bog_Raptor_Character_BP_Hunt_Secondary	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Lunar/ChupaCabra_Character_BP_InitialBuryOnly_Hunt	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Ocean/Basilosaurus_Character_BP_Hunt	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Ocean/Eel_Character_BP_Hunt	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Ocean/Leedsichthys_Character_BP_Hunt	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Ocean/Liopleurodon_Character_BP_Hunt	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Ocean/Ocean_Megalodon_Character_BP_Hunt	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Ocean/Ocean_Mosa_Character_BP_Hunt	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Ocean/Plesiosaur_Character_BP_Hunt	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Ocean/Tusoteuthis_Character_BP_Hunt	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Volcanic/Raptor_Character_BP_Hunt_Volcanic	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Hunt/Volcanic/Volcano_Allo_Character_BP_Hunt	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Race/Manta_Character_BP_Race	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Race/RaceDolphin_Character_BP	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Arctic/Direwolf_Character_BP_Retrieve	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Bog/Bog_Raptor_Character_BP_Retrieve	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Lunar/BionicRaptor_Character_BP_Malfunctioned_Retrieve	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Lunar/ChupaCabra_Character_BP_InitialBuryOnly_Retrieve	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Cnidaria_Character_BP_Retrieve	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Eel_Character_BP_Retrieve	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Leedsichthys_Character_BP_Retrieve	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Liopleurodon_Character_BP_Retrieve	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Manta_Character_BP_Retrieve	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Ocean_Megalodon_Character_BP_Retrieve	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Ocean_Megalodon_Character_BP_RetrieveNonTarget	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Ocean_Megalodon_Character_BP_Retrieve_Brute	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Ocean_Mosa_Character_BP_Retrieve	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Plesiosaur_Character_BP_Retrieve	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Ocean/Tusoteuthis_Character_BP_Retrieve	a swimmer: no water is laid yet
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Raptor_Character_BP_Retrieve	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Volcano_Allo_Character_BP_Retrieve	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Dinos/BiomeVariants/Allo_Character_BP_Rockwell	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Dinos/BiomeVariants/Direwolf_Character_BP_Eden	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	no AIControllerClass in its Blueprint
+! /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP_Female	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	Blueprint event OverrideFinalWanderLocation
+! /Game/Genesis2/Dinos/Summoner/SummonedDinos/Allo_Character_BP_Rockwell_Summoned	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Dinos/Summoner/SummonedDinos/CaveWolf_Character_BP_Summoned	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Dinos/Summoner/SummonedDinos/Direwolf_Character_BP_Eden_Summoned	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Dinos/Summoner/SummonedDinos/LionfishLion_Character_BP_Summoned	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Dinos/Summoner/SummonedDinos/Shapeshifter_Large_Character_BP_Summoned	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Dinos/Summoner/Summoner_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Dinos/TekWyvern/TekWyvern_Character_BP	Blueprint event OverrideFinalWanderLocation
+! /Game/Genesis2/Missions/Hunt/Dinos/Direwolf_Character_BP_Eden_Hunt_Enemy	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/Hunt/Dinos/LionfishLion_Character_BP_Hunt	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/Hunt/Dinos/LionfishLion_Character_BP_Hunt_Alpha	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/Hunt/Dinos/MilkGlider_Character_BP_TorporHunt	Blueprint event OverrideFinalWanderLocation
+! /Game/Genesis2/Missions/Hunt/Dinos/Raptor_Character_BP_Hunt_Enemy	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/Hunt/Dinos/Shapeshifter_Large_Character_BP_Hunt_Gen2	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Difficulties/Alpha/Summoner_Character_BP_FinalFight_Alpha	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Difficulties/Beta/Summoner_Character_BP_FinalFight_Beta	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Difficulties/Gamma/Summoner_Character_BP_FinalFight_Gamma	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/Exosuit_Character_BP_FinalFight	no AIControllerClass in its Blueprint
+! /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/Summoner_Character_BP_FinalFight	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Allo_Character_BP_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/CaveWolf_Character_BP_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/ChupaCabra_Character_BP_InitialBuryOnly_Alpha_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/ChupaCabra_Character_BP_InitialBuryOnly_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Deinonychus_Character_BP_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Direwolf_Character_BP_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Gacha_Character_BP_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Hesperornis_Character_BP_STA	a swimmer: no water is laid yet
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Hyaenodon_Character_BP_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/LionfishLion_Character_BP_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/MilkGlider_Character_BP_STA	Blueprint event OverrideFinalWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Raptor_Character_BP_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Raptor_Character_BP_STA_Corrupted	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Shapeshifter_Large_Character_BP_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Summoner_Character_BP_STA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/TekWyvern_Character_BP_STA	Blueprint event OverrideFinalWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Troodon_Character_BP_STA	Blueprint event OverrideFinalWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Allo_Character_BP_TameSTA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/CaveWolf_Character_BP_TameSTA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Dragon_Character_BP_STA	no AIControllerClass in its Blueprint
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Gorilla_Character_BP_STA	no AIControllerClass in its Blueprint
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/LionfishLion_Character_BP_TameSTA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Raptor_Character_BP_TameSTA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/Shapeshifter_Large_Character_BP_TameSTA	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Endless/Tames/SpiderL_Character_BP_STA	no AIControllerClass in its Blueprint
+! /Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/BionicRaptor_Character_BP_Malfunctioned_LifeSupport	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Allo_Character_BP_ExpG_Pod	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Raptor_Character_BP_ExpG	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/DinosAndStructures/Raptor_Character_BP_ExpG_Pod	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Raptor_Character_BP_CorrMaze	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Summoner_Character_BP_CorruptedMaze	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Maze/CorruptedZone/Dinos/Summoner_Character_BP_CorruptedMazeMinion	Blueprint event OverrideRandomWanderLocation
+! /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/TekHoverSkiff_Character_BP_WhaleRescue_StaticCharging	no AIControllerClass in its Blueprint
+! /Game/Genesis2/Missions/Race2/MilkGlider/MilkGlider_Character_BP_Race	Blueprint event OverrideFinalWanderLocation
+! /Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP	no AIControllerClass in its Blueprint
+! /Game/LostIsland/Boss/Minions/Dinopithecus_Character_BP_Minion	Blueprint event OverrideRandomWanderLocation
+! /Game/LostIsland/Boss/Minions/Sinomacrops_Character_BP_Minion	Blueprint event OverrideRandomWanderLocation
+! /Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/LostIsland/Dinos/Sinomacrops/Sinomacrops_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Allosaurus/Allo_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Anglerfish/Angler_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Anglerfish/Angler_Character_BP_Aberrant	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Basilosaurus/Basilosaurus_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Cnidaria/Cnidaria_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Cnidaria/Cnidaria_Character_BP_Aberrant	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Coelacanth/Coel_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Coelacanth/Coel_Character_BP_Aberrant	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Coelacanth/Coel_Character_BP_IceFishMission	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Coelacanth/Coel_Character_BP_Ocean	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Direwolf/Direwolf_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Direwolf/Ghost_Direwolf_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Dolphin/Dolphin_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Dragon/Dragon_Character_BP	no AIControllerClass in its Blueprint
+! /Game/PrimalEarth/Dinos/Dunkleosteus/Dunkle_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Eel/Eel_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Eel/Eel_Character_BP_Aberrant	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Hesperornis/Hesperornis_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Hyaenodon/Hyaenodon_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Leedsichthys/Alpha_Leedsichthys_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Leedsichthys/Leedsichthys_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Liopleurodon/Liopleurodon_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Manta/Manta_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Manta/Manta_Character_BP_Aberrant	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Megalodon/MEgaMegalodon_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Megalodon/Megalodon_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Mosasaurus/Mosa_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Mosasaurus/Mosa_Character_BP_Cave	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Mosasaurus/Mosa_Character_BP_Mega	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Mosasaurus/Mosa_Character_BP_Mega_Cave	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Piranha/Piranha_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Piranha/Piranha_Character_BP_Aberrant	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Piranha/Piranha_Character_BP_BreakNet	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Piranha/Piranha_Character_BP_IceFishMission	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Plesiosaur/Plesiosaur_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Raptor/BionicRaptor_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Raptor/BionicRaptor_Character_BP_Malfunctioned	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Raptor/Bone_MegaRaptor_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Raptor/MegaRaptor_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP_Aberrant	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Deinonychus_Character_BP	Blueprint event OverrideRandomWanderLocation
+! /Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	Blueprint event OverrideFinalWanderLocation
+! /Game/PrimalEarth/Dinos/Salmon/Salmon_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Salmon/Salmon_Character_BP_IceFishMission	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP	Blueprint event OverrideFinalWanderLocation
+! /Game/PrimalEarth/Dinos/Tusoteuthis/Mega_Tusoteuthis_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Tusoteuthis/Tusoteuthis_Character_BP	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Tusoteuthis/Tusoteuthis_Character_BP_CaveBase	a swimmer: no water is laid yet
+! /Game/PrimalEarth/Dinos/Tusoteuthis/Tusoteuthis_Character_BP_Caves	a swimmer: no water is laid yet
 APrimalDinoAIController::GetRandomWanderDestination	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	1 437a0000 43960000 460ca000 447a0000 44fa0000 4612e89a 43c80000 00000000 00000000	4480429f 4514bf9b 43c80000
 APrimalDinoAIController::GetRandomWanderDestination	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	2 437a0000 43960000 460ca000 447a0000 44fa0000 4612e89a 43c80000 3e19999a bd4ccccd	442985fe 44e3f75c 43b44387
 APrimalDinoAIController::GetRandomWanderDestination	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	3 437a0000 43960000 460ca000 447a0000 44fa0000 4612e89a 43c80000 3f000000 3e4ccccd	449d300e 450c1af7 441045a0
