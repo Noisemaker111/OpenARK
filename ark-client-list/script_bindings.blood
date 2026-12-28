@@ -1,0 +1,50 @@
+/// The partial script download also needs the cooked structs and enums that determine field widths.
+namespace ark_client_list
+
+fn field_types(f: ark_server_list.ContentFile) -> Vec<str> needs { std.sys.Fs } {
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(f.path)) catch { std.sys.IoError { .. } => return [] }
+    let types = Vec.new<str>()
+    let got = try blood_ark_core.parse_uasset(map.view_of())
+    if got is .Ok(pkg) {
+        for item in pkg.imports {
+            let kind = pkg.name(item.class_name)
+            if item.outer >= 0i32 || kind != "UserDefinedStruct" && kind != "UserDefinedEnum" { continue }
+            let at = (-(item.outer + 1i32)).to_u64()
+            if at >= pkg.imports.len() || pkg.imports[at].outer != 0i32 { continue }
+            let name = pkg.name(pkg.imports[at].object_name)
+            if name.starts_with("/Game/") && !name.contains(".") && !name.contains("\\") { types.push(name.clone()) }
+        }
+    }
+    std.ReadMap.close(move map) catch { std.os.Errno { .. } => {} }
+    types
+}
+
+fn missing_field_types(root: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    let files = Vec.new<ark_server_list.ContentFile>()
+    let known: Set<str> = Set.new()
+    for f in ark_server_list.content_files(root) {
+        let _ = known.insert(f.package.lower())
+        if !f.is_map && f.mod_name.is_empty() { files.push(f.clone()) }
+    }
+    let found = std.tasks.par_map_dynamic(files, 8u64, { f => field_types(f) })
+    let paths = Vec.new<str>()
+    for row in found {
+        for package in row {
+            if known.insert(package.lower()) { paths.push("ShooterGame/Content/${package[6u64..package.len()]}.uasset") }
+        }
+    }
+    paths.sort()
+    for path in paths { ark_server_list.say(path) }
+}
+
+/// A binding is the exact package, replicated property and callback read by the client's wire decoder.
+fn rep_bindings(text: str) -> Set<str> {
+    let bound: Set<str> = Set.new()
+    for line in text.lines() {
+        let parts = line.split("\t")
+        if parts.len() == 3u64 && parts[0].starts_with("/Game/") && !parts[1].is_empty() && !parts[2].is_empty() {
+            let _ = bound.insert("${parts[0]}::${parts[2]}")
+        }
+    }
+    bound
+}
