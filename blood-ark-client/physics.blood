@@ -13,6 +13,15 @@ pub struct SurvivorStats {
     pub weight: f32
 }
 
+/// Every value times the other's.
+/// @derived APrimalCharacter::GetPercentStatusValue (ShooterGame.pdb)
+pub fn SurvivorStats.times(a: SurvivorStats, b: SurvivorStats) -> SurvivorStats {
+    SurvivorStats {
+        health: a.health * b.health, stamina: a.stamina * b.stamina, oxygen: a.oxygen * b.oxygen,
+        food: a.food * b.food, water: a.water * b.water, weight: a.weight * b.weight,
+    }
+}
+
 /// @derived UPrimalCharacterStatusComponent::InitializeComponent (every status at its maximum, weight at zero)
 pub fn SurvivorStats.healthy_default() -> SurvivorStats {
     SurvivorStats {

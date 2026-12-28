@@ -2597,7 +2597,785 @@
      "silent": "The server only writes down that no arrow of yours was in the air."
     }
    ]
+  },
+  {
+   "name": "The settings when the server starts",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Read the settings",
+     "does": [
+      "file live-settings.kv XPMultiplier=2\\nTamingSpeedMultiplier=3",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "XPMultiplier",
+        "TamingSpeedMultiplier"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-applied.json",
+       "text": "\"count\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Stacks made bigger",
+   "starts": [
+    "file live-settings.kv ItemStackSizeMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Double the stacks",
+     "does": [
+      "file live-settings.kv ItemStackSizeMultiplier=2",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game state",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Stacks made smaller",
+   "starts": [
+    "file live-settings.kv ItemStackSizeMultiplier=2",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Halve the stacks",
+     "does": [
+      "file live-settings.kv ItemStackSizeMultiplier=0.5",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game state",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "because": "A stack bigger than the new limit is made smaller.",
+       "whose": "creature",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "most": 0,
+       "even": "the meat"
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "because": "The rest of it, as stacks of its own.",
+       "whose": "creature",
+       "most": 0,
+       "even": "the meat"
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "because": "A stack bigger than the new limit is made smaller.",
+       "whose": "structure",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "most": 0,
+       "even": "the berries"
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "because": "The rest of it, as stacks of its own.",
+       "whose": "structure",
+       "most": 0,
+       "even": "the berries"
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Stacks made smaller with no room for more",
+   "starts": [
+    "file live-settings.kv ItemStackSizeMultiplier=2",
+    "room 1594 0",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Halve the stacks of a dino that is full",
+     "does": [
+      "file live-settings.kv ItemStackSizeMultiplier=0.5",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game state",
+       "because": "The setting itself.",
+       "fields": [
+        "ItemStackSizeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "item",
+       "because": "A stack bigger than the new limit is made smaller.",
+       "whose": "structure",
+       "fields": [
+        "ItemQuantity"
+       ],
+       "most": 0,
+       "even": "the berries"
+      },
+      {
+       "change": "new",
+       "thing": "item",
+       "because": "The rest of it, as stacks of its own.",
+       "whose": "structure",
+       "most": 0,
+       "even": "the berries"
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Food keeps longer",
+   "starts": [
+    "file live-settings.kv GlobalSpoilingTimeMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Double how long food keeps",
+     "does": [
+      "file live-settings.kv GlobalSpoilingTimeMultiplier=2",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "item",
+       "because": "What has yet to spoil keeps for as much longer as the setting says.",
+       "fields": [
+        "SpoilingTime",
+        "NextSpoilingTime",
+        "LastSpoilingTime"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "GlobalSpoilingTimeMultiplier"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game state",
+       "because": "The setting itself.",
+       "fields": [
+        "GlobalSpoilingTimeMultiplier"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Survivors made stronger",
+   "starts": [
+    "file live-settings.kv XPMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Double what a point of health gives",
+     "does": [
+      "file live-settings.kv XPMultiplier=1\\nPerLevelStatsMultiplier_Player[0]=2",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "player",
+       "because": "A survivor gets the health their points are worth now.",
+       "fields": [
+        "MaxStatusValues",
+        "CurrentStatusValues",
+        "ReplicatedCurrentStatusValues",
+        "ReplicatedGlobalMaxStatusValues",
+        "ReplicatedGlobalCurrentStatusValues"
+       ],
+       "most": 0
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "PerLevelStatsMultiplier_Player"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Mating sooner",
+   "starts": [
+    "set 1594 NextAllowedMatingTime 1082455",
+    "file live-settings.kv MatingIntervalMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Halve the wait to mate",
+     "does": [
+      "file live-settings.kv MatingIntervalMultiplier=0.5",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "creature",
+       "because": "What is left of the wait is halved too.",
+       "fields": [
+        "NextAllowedMatingTime"
+       ]
+      },
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "MatingIntervalMultiplier"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Engrams hidden",
+   "starts": [
+    "file live-settings.kv XPMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Hide an engram",
+     "does": [
+      "file live-settings.kv OpenARKHiddenEngrams=EngramEntry_Campfire_C",
+      "wait 5"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-applied.json",
+       "text": "\"hidden_engrams\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Every engram given",
+   "starts": [
+    "file live-settings.kv XPMultiplier=1",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Give everyone every engram",
+     "does": [
+      "file live-settings.kv bAutoUnlockAllEngrams=True",
+      "wait 5"
+     ],
+     "says": [
+      {
+       "change": "changed",
+       "thing": "shooter game mode",
+       "because": "The setting itself.",
+       "fields": [
+        "bAutoUnlockAllEngrams"
+       ],
+       "most": 0
+      }
+     ],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-applied.json",
+       "text": "\"engrams_unlocked\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Wild levels",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Switch wild dinos to high levels",
+     "does": [
+      "file live-settings.kv wild_level_mode=high",
+      "wait 5"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-applied.json",
+       "text": "\"count\""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A look at the settings",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Ask how the settings stand",
+     "does": [
+      "file live-diag.req 1",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-diag.json",
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Players bumping into dinos",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Switch it off",
+     "does": [
+      "file dino-collision.kv enabled=false",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [],
+     "silent": "Only how bodies block each other changes, and no body moves here."
+    },
+    {
+     "name": "Switch it on",
+     "does": [
+      "file dino-collision.kv enabled=true",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [],
+     "silent": "Only how bodies block each other changes, and no body moves here."
+    }
+   ]
+  },
+  {
+   "name": "Moving players to the updated server",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Write down who is there",
+     "does": [
+      "file handover-players.req 1",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "handover-players-1.tsv",
+       "text": "Name 1"
+      }
+     ]
+    },
+    {
+     "name": "Send them over",
+     "does": [
+      "file live-reconnect.txt 127.0.0.1:7777|27015|",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [
+      "reconnect 127.0.0.1:7777"
+     ],
+     "leaves": [
+      {
+       "name": "handover-players-before.tsv",
+       "text": "Name 1"
+      },
+      {
+       "name": "live-reconnect.done",
+       "text": "players=1"
+      }
+     ]
+    },
+    {
+     "name": "Call it off",
+     "does": [
+      "file handover-thaw.req 1",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [
+      "Server switch cancelled"
+     ],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Map rules",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Show every player",
+     "does": [
+      "file map-policy.txt players=all",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [],
+     "silent": "There is nobody else here to show."
+    }
+   ]
+  },
+  {
+   "name": "Mods on the list",
+   "starts": [
+    "admin",
+    "runs 761535755",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Take a mod off the list",
+     "does": [
+      "file live-mods.txt ",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [
+      "mod_disable 761535755"
+     ],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "Mods switched off by file",
+   "starts": [
+    "admin",
+    "runs 761535755",
+    "wait 1"
+   ],
+   "actions": [
+    {
+     "name": "Switch it off by file",
+     "does": [
+      "file disable-mods.txt 761535755",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [
+      "mod_disable 761535755"
+     ],
+     "leaves": []
+    }
+   ]
+  },
+  {
+   "name": "A mod read again that is not there",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Read it again",
+     "does": [
+      "file live-mod-reload.req 1 999000095",
+      "wait 5"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "live-mod-reload.res",
+       "text": "\"ok\":false"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "The map drawn again",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Draw the map again",
+     "does": [
+      "file map-atlas.req 1",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "map-atlas.json",
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "New files for players",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Name the wanted version",
+     "does": [
+      "file wanted-payload.txt 1027",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [],
+     "silent": "Only the server's line in Steam's list tells of it."
+    }
+   ]
+  },
+  {
+   "name": "Where files come from",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Name another address",
+     "does": [
+      "file stream-origin.kv url=https://example.test",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "stream-origin.json",
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "How often things are sent",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Send more to those near",
+     "does": [
+      "file net-rate.kv near_hz=30\\nlog=1",
+      "wait 6"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "net-rate.jsonl",
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dinos coming back faster, never tried first",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Switch it on",
+     "does": [
+      "file fast-spawns.mode on",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "gate-refusal.json",
+       "text": "no staging pass"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Reports for whoever runs the server",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Ask for all of them",
+     "does": [
+      "file telemetry-hires 1",
+      "file analytics-probe 1",
+      "file sdk-dump.req 1",
+      "file auto-engrams.dump.req 1",
+      "file sampler.start ",
+      "wait 3",
+      "file sampler.stop 1",
+      "wait 2"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [
+      {
+       "name": "telemetry-latest.json",
+       "text": ""
+      },
+      {
+       "name": "sdk-dump.done",
+       "text": ""
+      },
+      {
+       "name": "auto-engrams.dump.json",
+       "text": ""
+      },
+      {
+       "name": "sampler.txt",
+       "text": ""
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Tests that never run on a live map",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Ask for them on a live map",
+     "does": [
+      "file spawn-kill-test.req 1",
+      "file dino-bpscan.req 1",
+      "file dino-bt.req 1",
+      "file dino-ko.req 1",
+      "file dino-probe.req 1",
+      "file parity.req 1",
+      "file parity-wake.req 1",
+      "file weapon-sync.selftest 1",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [],
+     "leaves": [],
+     "silent": "On a live map the server only writes down that it will not."
+    }
+   ]
   }
  ],
- "not_asked": []
+ "not_asked": [
+  {
+   "what": "dino-census.req",
+   "because": "It counts the places where wild dinos come back, and the small world has none."
+  },
+  {
+   "what": "spawn-diag.req",
+   "because": "It writes down the places where wild dinos come back, and the small world has none."
+  },
+  {
+   "what": "payload-latest.json",
+   "because": "It lies in one folder all maps share, outside what the check may write. The same number is asked for through wanted-payload.txt."
+  },
+  {
+   "what": "live-restore.req",
+   "because": "It brings a creature back from a record of it, and the small world has no such record yet."
+  }
+ ]
 }

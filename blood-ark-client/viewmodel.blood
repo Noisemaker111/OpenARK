@@ -2018,7 +2018,7 @@ priv fn pose_fpv_weapon_cs(
             }
             if found_ti is .Some(ti) {
                 let local = wep_bones[i].local
-                if sample_anim_rot(a.tracks[ti].rotations.view_of(), at) is .Some(rq) {
+                if sample_anim_rot(a.tracks[ti].rotations.view_of(), at, a.tracks[ti].has_header) is .Some(rq) {
                     local.rot_x = rq.x
                     local.rot_y = rq.y
                     local.rot_z = rq.z

@@ -16,16 +16,63 @@ priv fn in_sight(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: Colli
     collision.sweep_sphere(from, to.sub(from), 1.0f32, 1.0f32).is_none()
 }
 
+/// What a creature's Blueprint and its controller's say about choosing and being chosen.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
+@derive(Copy, Eq, Show)
+pub struct TargetTraits {
+    /// `BaseTargetingDesirability`, and `AttackPlayerDesirabilityMultiplier`.
+    pub desirability: f32
+    pub player_multiplier: f32
+    /// The controller's `NaturalTargetingRange`, `TargetingDistanceReductionFactorLinear` and `...Exponent`,
+    /// `BeyondTargetingRangeAggroAddition` and `AggroFactorDesirabilityMultiplier`.
+    pub range: f32
+    pub linear: f32
+    pub exponent: f32
+    pub beyond: f32
+    pub aggro_multiplier: f32
+    /// `TRAIT_*`.
+    pub marks: u8
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter bIsCarnivore, bIgnoreTargetingCarnivores, bTargetingIgnoreWildDinos, bTargetingIgnoredByWildDinos, bIgnoreTargetingLiveUnriddenDinos
+pub const TRAIT_CARNIVORE: u8 = 1u8
+pub const TRAIT_SPARES_CARNIVORES: u8 = 2u8
+pub const TRAIT_IGNORES_WILD: u8 = 4u8
+pub const TRAIT_IGNORED_BY_WILD: u8 = 8u8
+pub const TRAIT_IGNORES_LIVE_UNRIDDEN: u8 = 16u8
+/// @derived ShooterGameServer.pdb APrimalDinoAIController bForceOnlyTargetingPlayers, bForceOnlyTargetingPlayerOrTamed
+pub const TRAIT_ONLY_PLAYERS: u8 = 32u8
+pub const TRAIT_ONLY_PLAYERS_OR_TAMED: u8 = 64u8
+
+/// What stands in for whoever has no Blueprint read, a survivor among them: wanted by nearness alone.
+/// @derived ShooterGameServer.pdb APrimalCharacter BaseTargetingDesirability
+pub fn TargetTraits.plain() -> TargetTraits {
+    TargetTraits { desirability: 1.0f32, player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32, marks: 0u8 }
+}
+
+/// @derived cooked PrimalEarth/CoreBlueprints/PlayerPawnTest LoggedOutTargetingDesirability
+const LOGGED_OUT_DESIRABILITY: f32 = 0.2f32
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::AllowDinoTargetingRange (0x00ba26c0)
+const LYING_RANGE_LOSS: f32 = 0.4f32
+const LEAST_SEEN_RANGE: f32 = 105.0f32
+
 /// How much a creature wants a target `distance` away: under 0 is never, and the highest is taken. `allowed` is whether
-/// its own rules let it attack that target at all.
-/// ARK weighs more: `bash tools/stock-answers.sh GetTargetingDesire` lists where ours differs. There a target's own
-/// `BaseTargetingDesirability` is divided by `TargetingDistanceReductionFactorLinear * distance ^
-/// TargetingDistanceReductionFactorExponent`, and beyond `NaturalTargetingRange` that is multiplied by
-/// `1 + BeyondTargetingRangeAggroAddition * AggroFactorDesirabilityMultiplier`.
+/// its teams let it attack that target at all. `bash tools/stock-answers.sh GetTargetingDesire` compares it with ARK's.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
 @budget(max_heap_allocs: 0)
-fn target_desire(allowed: bool, distance: f32) -> f32 {
-    if allowed { 1.0f32 / (1.0f32 + distance) } else { -1.0f32 }
+fn target_desire(allowed: bool, distance: f32, hunter: TargetTraits, prey: TargetTraits, player: bool, tamed: bool) -> f32 {
+    if !allowed { return -1.0f32 }
+    if !player {
+        let spared = (hunter.marks & TRAIT_SPARES_CARNIVORES) != 0u8 && (prey.marks & TRAIT_CARNIVORE) != 0u8
+        let wild = !tamed && ((hunter.marks & (TRAIT_IGNORES_WILD | TRAIT_IGNORES_LIVE_UNRIDDEN)) != 0u8 || (prey.marks & TRAIT_IGNORED_BY_WILD) != 0u8)
+        let players_only = (hunter.marks & TRAIT_ONLY_PLAYERS) != 0u8 || (!tamed && (hunter.marks & TRAIT_ONLY_PLAYERS_OR_TAMED) != 0u8)
+        if spared || wild || players_only { return -1.0f32 }
+    }
+    let far = hunter.linear * std.f32.pow(std.f32.max(distance, 1.0f32), hunter.exponent)
+    let desire = if far > 0.0f32 { prey.desirability / far } else { prey.desirability }
+    let beyond = if distance >= hunter.range { 1.0f32 + hunter.beyond * hunter.aggro_multiplier } else { 1.0f32 }
+    desire * beyond * (if player { hunter.player_multiplier } else { 1.0f32 })
 }
 
 /// A sleeping creature's parts are out of the world, so no search finds it.
@@ -45,7 +92,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
         if is_boss_or_minion || ((tick_num + i) & 7u64) == 0u64 {
             let best_pi = -1i32
             let best_d2 = gp.aggro_range[i] * gp.aggro_range[i]
-            let best_desire = target_desire(true, gp.aggro_range[i])
+            let best_desire = 0.0f32
             let (my_x, my_y) = (actors.px[i], actors.py[i])
             // Only the awake can be prey, and nearly the whole map sleeps.
             let all_rows = lists.awake > AWAKE_LIST
@@ -82,6 +129,12 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
                     let dy = actors.py[j] - actors.py[i]
                     let dz = actors.pz[j] - actors.pz[i]
                     let d2 = dx * dx + dy * dy + dz * dz
+                    // Someone lying asleep or out cold is only seen from nearer.
+                    // @derived ShooterGameServer.pdb AShooterCharacter::AllowDinoTargetingRange (0x00ba26c0) 1 - 0.4, at least 105
+                    if actors.kind[j] == KIND_PLAYER && gp.unconscious[j] != 0u8 {
+                        let seen = std.f32.max(gp.aggro_range[i] * (1.0f32 - LYING_RANGE_LOSS), LEAST_SEEN_RANGE)
+                        if d2 > seen * seen { continue }
+                    }
                     if actors.kind[j] != KIND_PLAYER && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked {
                         // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) wild range and Z limits
                         let reach = gp.aggro_range[i] * gp.ai[i].wild_range_mult
@@ -89,11 +142,14 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
                         if d2 > reach * reach { continue }
                         if actors.mode[j] == MODE_WALKING && (rise > gp.ai[i].wild_above || 0.0f32 - rise > gp.ai[i].wild_below) { continue }
                     }
-                    let desire = target_desire(valid_prey, std.f32.sqrt(d2))
+                    let player = actors.kind[j] == KIND_PLAYER
+                    let prey = if !player && gp.ai[j].cooked { gp.ai[j].traits } else { TargetTraits.plain() }
+                    // Logging out put the body to sleep, with no torpor on it.
+                    if player && gp.unconscious[j] != 0u8 && gp.torpor[j] <= 0.0f32 { prey.desirability = LOGGED_OUT_DESIRABILITY }
+                    let hunter = if gp.ai[i].cooked { gp.ai[i].traits } else { TargetTraits.plain() }
+                    let desire = target_desire(valid_prey, std.f32.sqrt(d2), hunter, prey, player, gp.is_tamed[j] != 0u8)
                     if desire > best_desire && in_sight(actors, gp, collision, shapes, i, j) {
                         best_desire = desire
-                        // While the nearest is wanted most, nobody further away needs a look.
-                        best_d2 = d2
                         best_pi = j.to_i32()
                     }
                 }

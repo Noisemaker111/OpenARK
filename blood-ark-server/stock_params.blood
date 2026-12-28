@@ -1,0 +1,125 @@
+/// Reads the parameter lists of `stock_calls.blood`: `Name:Type` words, `[Type]` for an array, `@Struct` for a struct.
+namespace blood_ark_server
+
+/// The type one word names; nothing for a word this codec does not know.
+/// @derived ShooterGameServer.pdb UProperty::NetSerializeItem per property class
+pub fn listed_type(word: str) -> Option<RepPropType> {
+    if word.starts_with("[") && word.ends_with("]") {
+        let .Some(elem) = listed_elem(word[1u64..word.len() - 1u64].clone()) else { return .None }
+        return .Some(.DynamicArray { elem })
+    }
+    if word.starts_with("@") {
+        let .Some(kind) = listed_kind(word[1u64..word.len()].clone()) else { return .None }
+        return .Some(.Struct { kind })
+    }
+    if word.starts_with("Enum") {
+        let .Some(v) = rcon_parse_f64(word[4u64..word.len()].clone()) else { return .None }
+        return .Some(.Enum { max_value: v.to_u32() })
+    }
+    match word {
+        "Bool" => .Some(.Bool)
+        "Byte" => .Some(.Byte)
+        "Int8" => .Some(.Int8)
+        "Int16" => .Some(.Int16)
+        "Int32" => .Some(.Int32)
+        "Int64" => .Some(.Int64)
+        "UInt16" => .Some(.UInt16)
+        "UInt32" => .Some(.UInt32)
+        "UInt64" => .Some(.UInt64)
+        "Float" => .Some(.Float)
+        "Double" => .Some(.Double)
+        "Name" => .Some(.Name)
+        "Str" => .Some(.Str)
+        "Object" => .Some(.Object)
+        "Vector" => .Some(.Vector)
+        "Vector2D" => .Some(.Vector2D)
+        "VectorWhole" => .Some(.QuantizeVector { q: .Whole })
+        "VectorTenth" => .Some(.QuantizeVector { q: .Tenth })
+        "VectorHundredth" => .Some(.QuantizeVector { q: .Hundredth })
+        "VectorNormal" => .Some(.NormalVector)
+        "RotatorShort" => .Some(.RotatorShort)
+        "RotatorBytes" => .Some(.RotatorBytes)
+        "RotatorSmartPitch" => .Some(.RotatorSmartPitch)
+        "RepMovement" => .Some(.RepMovement)
+        "UniqueNetId" => .Some(.UniqueNetId)
+        "NetworkGuid" => .Some(.NetworkGuid)
+        "PackedFloat" => .Some(.PackedFloat)
+        "PackedObject" => .Some(.PackedObject)
+        "BoolWord" => .Some(.BoolWord)
+        _ => .None
+    }
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::Inner
+priv fn listed_elem(word: str) -> Option<ArrayElemType> {
+    let .Some(ty) = listed_type(word) else { return .None }
+    match ty {
+        .Byte => .Some(.Byte)
+        .Int32 => .Some(.Int32)
+        .UInt32 => .Some(.UInt32)
+        .UInt64 => .Some(.UInt64)
+        .Float => .Some(.Float)
+        .Double => .Some(.Double)
+        .Name => .Some(.Name)
+        .Str => .Some(.Str)
+        .Object => .Some(.Object)
+        .Vector => .Some(.Vector)
+        .QuantizeVector { q } => if q == .Whole { .Some(.VectorQuantizeWhole) } else { .None }
+        .NormalVector => .Some(.NormalVector)
+        .RotatorBytes => .Some(.RotatorBytes)
+        .Struct { kind } => .Some(.Struct { kind })
+        _ => .None
+    }
+}
+
+/// A struct other code builds by name, or one of the listed ones.
+/// @derived ShooterGameServer.pdb UStructProperty::Struct
+priv fn listed_kind(name: str) -> Option<StockStructKind> {
+    match name {
+        "ItemNetId" => .Some(.ItemNetId)
+        "ItemNetInfo" => .Some(.ItemNetInfo)
+        "GuidStruct" => .Some(.GuidStruct)
+        "ViewTargetTransitionParams" => .Some(.ViewTargetTransitionParams)
+        "LinearColor" => .Some(.LinearColor)
+        "HitResult" => .Some(.HitResult)
+        "ChatMessage" => .Some(.ChatMessage)
+        "TribeGovernment" => .Some(.TribeGovernment)
+        "TribeRankGroup" => .Some(.TribeRankGroup)
+        "TribeAlliance" => .Some(.TribeAlliance)
+        "TribeWar" => .Some(.TribeWar)
+        "DinoOrderGroup" => .Some(.DinoOrderGroup)
+        "DinoOrderId" => .Some(.DinoOrderId)
+        "ServerCustomFolder" => .Some(.ServerCustomFolder)
+        "ItemCraftQueueEntry" => .Some(.ItemCraftQueueEntry)
+        "SpawnPointInfo" => .Some(.SpawnPointInfo)
+        "TamingDinoInfo" => .Some(.TamingDinoInfo)
+        "ArkTributePlayerData" => .Some(.ArkTributePlayerData)
+        "ArkPlayerListing" => .Some(.ArkPlayerListing)
+        "ArkTributeDino" => .Some(.ArkTributeDino)
+        "ArkDinoListing" => .Some(.ArkDinoListing)
+        "PlayerCharacterConfig" => .Some(.PlayerCharacterConfig)
+        "DinoAncestorsEntry" => .Some(.DinoAncestorsEntry)
+        "HitMarkerSettings" => .Some(.HitMarkerSettings)
+        "NetExecParamsNative" => .Some(.NetExecParamsNative)
+        "NetExecParams" => .Some(.NetExecParams)
+        _ => {
+            let .Some(index) = listed_struct_index(name) else { return .None }
+            .Some(.Listed { index })
+        }
+    }
+}
+
+/// One `Name:Type Name:Type ...` list. A word nobody knows leaves its call without parameters, which
+/// `stock_params_tests` refuses.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromFunction (0x02665dc0)
+pub fn stock_params(list: str) -> Vec<RpcParamDef> {
+    let out = Vec.new<RpcParamDef>()
+    if list.is_empty() { return out }
+    let words = list.split(" ")
+    for i in 0..words.len() {
+        let at = words[i].find(":") catch { std.NotFound { .. } => return Vec.new<RpcParamDef>() }
+        let .Some(ty) = listed_type(words[i][at + 1u64..words[i].len()].clone()) else { return Vec.new<RpcParamDef>() }
+        out.push(RpcParamDef { name: words[i][0u64..at].clone(), ty })
+    }
+    out
+}

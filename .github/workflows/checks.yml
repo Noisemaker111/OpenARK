@@ -35,6 +35,26 @@ jobs:
     with:
       app: ${{ needs.changed.outputs.app == 'true' }}
       client: ${{ needs.changed.outputs.client == 'true' }}
+  # Whatever stops the client from starting never reaches trunk: its tests, one of which starts it and draws a frame.
+  client:
+    needs: changed
+    if: needs.changed.outputs.client == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            blood-ark-client
+            tools
+      - run: |
+          bash tools/gpu-setup.sh & gpu=$!
+          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
+          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+          export PATH="$HOME/.blood/bin:$PATH"
+          wait $gpu && cd blood-ark-client && blood pkg fetch && { blood test --skip-tag game-files || { timeout 60 blood check; exit 1; }; }
   # A mod that loses, changes or copies something it does not say never reaches trunk, and only trunk is released.
   mods:
     needs: changed

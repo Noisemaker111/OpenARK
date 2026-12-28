@@ -15,16 +15,16 @@
 namespace blood_ark_server
 
 // Verified 1:1 stock v361.7 FClassNetCache checksums (matching Rust ark-server-net)
-pub const STOCK_CHECKSUM_WORLD_SETTINGS: u32 = 0x91685021u32
-pub const STOCK_CHECKSUM_SHOOTER_GAME_STATE: u32 = 0xE00016DEu32
-pub const STOCK_CHECKSUM_DAY_CYCLE_MANAGER: u32 = 0xD405A95Bu32
-pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x7DC86414u32
-pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0x286A8470u32
-pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x3016AB53u32
-pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xA27D37A3u32
-pub const STOCK_CHECKSUM_PRIMAL_CHARACTER_STATUS_COMPONENT: u32 = 0xB64537E5u32
-pub const STOCK_CHECKSUM_PRIMAL_INVENTORY_COMPONENT: u32 = 0x75BC9D79u32
-pub const STOCK_CHECKSUM_CHARACTER_MOVEMENT_COMPONENT: u32 = 0x59DFBDA6u32
+pub const STOCK_CHECKSUM_WORLD_SETTINGS: u32 = 0x22EE2107u32
+pub const STOCK_CHECKSUM_SHOOTER_GAME_STATE: u32 = 0x7F2AB5DCu32
+pub const STOCK_CHECKSUM_DAY_CYCLE_MANAGER: u32 = 0x814E7C9Du32
+pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0xCF8BFB2Cu32
+pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0x6A633D7Eu32
+pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x931210F5u32
+pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xF38F8241u32
+pub const STOCK_CHECKSUM_PRIMAL_CHARACTER_STATUS_COMPONENT: u32 = 0xADC7437Bu32
+pub const STOCK_CHECKSUM_PRIMAL_INVENTORY_COMPONENT: u32 = 0x33F3CB6Bu32
+pub const STOCK_CHECKSUM_CHARACTER_MOVEMENT_COMPONENT: u32 = 0x07C76653u32
 
 // Key stock v361.7 handle constants
 pub const HANDLE_WS_WORLD_GRAVITY_Z: u16 = 17u16
@@ -249,6 +249,7 @@ pub fn build_world_settings_layout() -> RepLayout {
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_world_settings_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("WorldSettings", 29u32, 34u32)
+    add_listed_calls(mut c, "WorldSettings")
     c
 }
 
@@ -442,6 +443,7 @@ pub fn build_game_state_layout() -> RepLayout {
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_game_state_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterGameState", 34u32, 210u32)
+    add_listed_calls(mut c, "ShooterGameState")
     c
 }
 
@@ -458,6 +460,7 @@ pub fn build_day_cycle_manager_layout() -> RepLayout {
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_day_cycle_manager_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("DayCycleManager", 29u32, 30u32)
+    add_listed_calls(mut c, "DayCycleManager")
     c
 }
 
@@ -477,7 +480,8 @@ pub fn build_player_controller_layout() -> RepLayout {
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_player_controller_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterPlayerController", 117u32, 362u32)
-    add_craft_queue_rpcs(mut c); add_travel_rpcs(mut c); add_admin_rpcs(mut c); add_cryopod_rpcs(mut c); add_join_rpcs(mut c); add_net_exec_rpc(mut c); add_effect_rpcs(mut c)
+    add_listed_calls(mut c, "ShooterPlayerController")
+    add_craft_queue_rpcs(mut c); add_travel_rpcs(mut c); add_cryopod_rpcs(mut c); add_join_rpcs(mut c); add_net_exec_rpc(mut c); add_effect_rpcs(mut c)
     let p_35 = Vec.with_capacity<RpcParamDef>(1u64)
     p_35.push(RpcParamDef { name: "Cap", ty: .Int32 })
     c.add_rpc(35u32, "ClientCapBandwidth", 0x01020CC0u32, move p_35)
@@ -696,7 +700,6 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
     c.add_alias("ServerRequestUploadCharacter", 96u32)
     c.add_alias("ServerRequestUploadDino", 96u32)
     c.add_alias("ServerRequestDownloadCharacter", 96u32)
-    c.add_alias("ServerRequestDownloadDino", 96u32)
     c
 }
 
@@ -795,6 +798,7 @@ pub fn build_player_state_layout() -> RepLayout {
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_player_state_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterPlayerState", 40u32, 106u32)
+    add_listed_calls(mut c, "ShooterPlayerState")
     let p_81 = Vec.with_capacity<RpcParamDef>(1u64)
     p_81.push(RpcParamDef { name: "forItemEntry", ty: .ClassRef })
     c.add_rpc(81u32, "ServerRequestApplyEngramPoints", 0x00220CC0u32, move p_81)
@@ -1110,6 +1114,7 @@ pub fn build_dino_character_layout() -> RepLayout {
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_dino_character_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("PrimalDinoCharacter", 126u32, 243u32)
+    add_listed_calls(mut c, "PrimalDinoCharacter")
     let p_121 = Vec.with_capacity<RpcParamDef>(1u64)
     p_121.push(RpcParamDef { name: "bNewRunning", ty: .Bool })
     c.add_rpc(121u32, "ServerSetRunning", 0x00280CC0u32, move p_121)
@@ -1227,6 +1232,7 @@ pub fn build_status_component_layout() -> RepLayout {
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_status_component_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("PrimalCharacterStatusComponent", 2u32, 19u32)
+    add_listed_calls(mut c, "PrimalCharacterStatusComponent")
     c
 }
 
@@ -1312,6 +1318,7 @@ pub fn build_initial_movement_component_values(layout: RepLayout) -> Vec<RepProp
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_inventory_component_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("PrimalInventoryComponent", 2u32, 16u32)
+    add_listed_calls(mut c, "PrimalInventoryComponent")
     let p_6 = Vec.with_capacity<RpcParamDef>(3u64)
     p_6.push(RpcParamDef { name: "ItemId", ty: .Struct { kind: .ItemNetId } })
     p_6.push(RpcParamDef { name: "SlotIndex", ty: .Int32 })
@@ -1334,7 +1341,7 @@ pub fn build_inventory_component_net_cache() -> ClassNetCache {
     let p_12 = Vec.with_capacity<RpcParamDef>(2u64)
     p_12.push(RpcParamDef { name: "ItemID", ty: .Struct { kind: .ItemNetId } }); p_12.push(RpcParamDef { name: "AmountToSplit", ty: .Int32 })
     c.add_rpc(12u32, "ServerSplitItemStack", 0x00220CC0u32, move p_12)
-    c.add_rpc(13u32, "SetNextItemConsumptionID", 0x00024CC0u32, [RpcParamDef { name: "NextItemID", ty: .Struct { kind: .ItemNetId } }])
+    c.add_rpc(13u32, "SetNextItemConsumptionID", 0x01020CC0u32, [RpcParamDef { name: "NextItemID", ty: .Struct { kind: .ItemNetId } }])
     c
 }
 
@@ -1342,6 +1349,7 @@ pub fn build_inventory_component_net_cache() -> ClassNetCache {
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_character_movement_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("CharacterMovementComponent", 2u32, 16u32)
+    add_listed_calls(mut c, "CharacterMovementComponent")
     let p_2 = Vec.with_capacity<RpcParamDef>(1u64)
     p_2.push(RpcParamDef { name: "TimeStamp", ty: .Float })
     c.add_rpc(2u32, "ClientAckGoodMove", 0x01020C40u32, move p_2)
@@ -1449,6 +1457,7 @@ pub fn build_character_movement_net_cache() -> ClassNetCache {
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_shooter_weapon_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterWeapon", 29u32, 56u32)
+    add_listed_calls(mut c, "ShooterWeapon")
     c.add_rpc(36u32, "ClientSimulateWeaponFire", 0x00024C40u32, Vec.new<RpcParamDef>())
     c.add_rpc(40u32, "ClientStopSimulatingWeaponFire", 0x00024CC0u32, Vec.new<RpcParamDef>())
     c.add_rpc(44u32, "PlayUseHarvestAnimation", 0x00024CC0u32, Vec.new<RpcParamDef>())

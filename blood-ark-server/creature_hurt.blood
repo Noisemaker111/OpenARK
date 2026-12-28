@@ -1,0 +1,73 @@
+/// What a survivor's weapon takes from a creature: every row of the creature's own
+/// `DamageTypeAdjusters` and of its `DinoSettings` class's lists that matches the damage type multiplies.
+///
+/// Not here yet: blasts, and what creatures do to each other.
+namespace blood_ark_server
+
+/// One cooked `FDamageTypeAdjuster` row as it applies to a survivor's hit.
+/// @derived ShooterGameServer.pdb FDamageTypeAdjuster DamageTypeClass, DamageMultiplier, bOnlyUseMultiplierIfTamed
+pub struct CreatureAdjuster {
+    pub type_package: str
+    pub multiplier: f32
+    pub tamed_only: bool
+}
+
+/// Adds the rows of `prop` that a survivor's hit can meet; rows only for a dino attacker are left out.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage, FDamageTypeAdjuster bOnlyUseMultiplierIfWildDinoAttacker, bOnlyUseMultiplierIfTamedDinoAttacker
+priv fn read_creature_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<CreatureAdjuster>) {
+    let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return }
+    let .Array { items } = v else { return }
+    for k in 0..items.len() {
+        let .Struct { props } = items[k] else { continue }
+        let rule = CreatureAdjuster { type_package: "", multiplier: 1.0f32, tamed_only: false }
+        let dino_only = false
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = chain[c].pkg.name(p.name)
+            let on = if p.tag is .Bool { value } { value != 0u8 } else { false }
+            if name == "DamageTypeClass" {
+                if p.value is .Object { index } {
+                    let package = ascii_lower_str(import_package_path(chain[c].pkg, index))
+                    rule.type_package = if package.starts_with("/script/") { "" } else { package }
+                }
+            } else if name == "DamageMultiplier" {
+                rule.multiplier = cooked_f32(p.value) ?? 1.0f32
+            } else if name == "bOnlyUseMultiplierIfTamed" {
+                rule.tamed_only = on
+            } else if (name == "bOnlyUseMultiplierIfWildDinoAttacker" || name == "bOnlyUseMultiplierIfTamedDinoAttacker") && on {
+                dino_only = true
+            }
+        }
+        if !dino_only { out.push(move rule) }
+    }
+}
+
+/// @derived cooked APrimalDinoCharacter::DamageTypeAdjusters, DinoSettingsClass BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
+pub fn ArkServer.load_creature_adjusters(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut body)
+    let settings = Vec.new<ChainLink>()
+    push_class_chain(roots, chain_object(body, "DinoSettingsClass"), mut settings)
+    let rows = Vec.new<CreatureAdjuster>()
+    read_creature_adjusters(body, "DamageTypeAdjusters", mut rows)
+    read_creature_adjusters(settings, "BaseDamageTypeAdjusters", mut rows)
+    read_creature_adjusters(settings, "ExtraDamageTypeAdjusters", mut rows)
+    let slot = species.to_u64()
+    while srv.creature_adjusters.len() <= slot { srv.creature_adjusters.push(Vec.new<CreatureAdjuster>()) }
+    srv.creature_adjusters[slot] = move rows
+}
+
+/// How much of a hit of this damage type reaches `victim`; 1 for a survivor.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage
+fn ArkServer.creature_damage_factor(srv: ArkServer, victim: u64, type_ancestry: Vec<str>) -> f32 {
+    if victim >= srv.gameplay.len() || srv.actors.kind[victim] == KIND_PLAYER { return 1.0f32 }
+    let slot = srv.gameplay.species_id[victim].to_u64()
+    if slot >= srv.creature_adjusters.len() { return 1.0f32 }
+    let factor = 1.0f32
+    for i in 0..srv.creature_adjusters[slot].len() {
+        let rule = srv.creature_adjusters[slot][i]
+        if rule.tamed_only && srv.gameplay.is_tamed[victim] == 0u8 { continue }
+        if rule.type_package.is_empty() || type_ancestry.contains(rule.type_package.clone()) { factor = factor * rule.multiplier }
+    }
+    factor
+}

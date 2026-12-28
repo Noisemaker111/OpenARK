@@ -110,3 +110,21 @@ describe("mod infra", () => {
     ]);
   });
 });
+
+// The panel writes every setting nobody chose with its catalog default, live: a wrong one changes every player's game.
+test("a setting nobody chose keeps what ARK itself starts it with", () => {
+  const defaults = readFileSync(path.join(root, "openark-mod-check/game_defaults.txt"), "utf8");
+  const mode = /^class ShooterGameMode\n((?: .*\n)*)/m.exec(defaults)![1]!;
+  const own = new Map([...mode.matchAll(/^ (\w+)\[(\d+)\] \w+ (\S+)$/gm)].map((m) => [`${m[1]}[${m[2]}]`.toLowerCase(), m[3]!]));
+  const number = (v: string) => (/^true$/i.test(v) ? 1 : /^false$/i.test(v) ? 0 : Number(v));
+  for (const file of ["ark-render/crates/panel/static/settings.json", "blood/panel/catalog_data.blood"]) {
+    const text = readFileSync(path.join(root, file), "utf8");
+    const rows = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1)) as { file: string; name: string; default?: string; apply_mode?: string }[];
+    const checked = rows.filter((r) => r.file === "Game.ini" && r.apply_mode !== "restart" && r.default).flatMap((r) => {
+      const ark = own.get((r.name.endsWith("]") ? r.name : `${r.name}[0]`).toLowerCase());
+      return ark === undefined ? [] : [{ name: r.name, ours: number(r.default!), ark: number(ark) }];
+    });
+    expect(checked.length).toBeGreaterThan(20);
+    expect(checked.filter((c) => c.ours !== c.ark)).toEqual([]);
+  }
+});

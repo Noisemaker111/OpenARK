@@ -398,7 +398,7 @@ pub fn read_cooked_container_capacity(roots: ArkMapRoots, class_path: str) -> Op
 /// @derived UE4.5 cooked package import/export tables (PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.uasset)
 fn parse_cooked_package(raw: [u8]) -> Option<blood_ark_core.UassetPackage> {
     try {
-        .Some(blood_ark_core.parse_uasset(raw)?)
+        .Some(blood_ark_core.parse_uasset_objects(raw)?)
     } catch {
         blood_ark_core.UassetError { .. } => .None
     }

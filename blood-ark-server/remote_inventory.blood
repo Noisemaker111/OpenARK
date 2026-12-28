@@ -5,7 +5,7 @@ namespace blood_ark_server
 /// @derived FClassNetCache ShooterPlayerController field 178 ClientPlayLocalSound(aSound, bAttach), field 225 ClientUpdateInventoryCraftQueue(forInventory, CraftQueueEntries)
 pub fn add_remote_inventory_rpcs(mut c: ClassNetCache) {
     c.add_rpc(178u32, "ClientPlayLocalSound", 0x05020CC0u32, [RpcParamDef { name: "aSound", ty: .Object }, RpcParamDef { name: "bAttach", ty: .Bool }])
-    c.add_rpc(220u32, "ClientStopLocalSound", 0x01020CC0u32, [RpcParamDef { name: "aSound", ty: .Object }])
+    c.add_rpc(220u32, "ClientStopLocalSound", 0x05020CC0u32, [RpcParamDef { name: "aSound", ty: .Object }])
     let queue: RepPropType = .DynamicArray { elem: .Struct { kind: .ItemCraftQueueEntry } }
     c.add_rpc(225u32, "ClientUpdateInventoryCraftQueue", 0x01020CC0u32, [RpcParamDef { name: "forInventory", ty: .Object }, RpcParamDef { name: "CraftQueueEntries", ty: queue }])
 }

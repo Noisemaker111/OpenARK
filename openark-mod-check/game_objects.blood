@@ -43,6 +43,9 @@ pub struct Game {
     priv records: Map<u64, str>
     /// Every object ever made, by its number; 0 once it is destroyed.
     pub objects: Vec<u64>
+    /// The objects that stand somewhere, among the first `looked_at` ever made: mods trace thousands of lines.
+    pub standing: Vec<u64>
+    pub looked_at: u64
     pub paths: Map<str, str>
     pub vtable: u64
     pub world: u64
@@ -189,7 +192,7 @@ pub fn Game.new(fields: Vec<GameClass>) -> Game {
     }
     Game {
         heap: Heap.new(), code: CodeRoom.new(), names: Map.new(), spellings: [], fields: move known, functions: move functions, shapes: [], shape_ids: Map.new(), records: Map.new()
-        objects: [], paths: Map.new(), vtable: 0, world: 0, game_mode: 0, controller: 0, net_id_vtable: 0, time: 0.0, started: 0.0, clock: 0.0, own_code: 0, native: Map.new(), next_item: 7_000_000, given: 0, arrow: 0, later: [], memory: Map.new(), sent: [], called: Set.new(), addresses: [], unknown: [], log: []
+        objects: [], standing: [], looked_at: 0, paths: Map.new(), vtable: 0, world: 0, game_mode: 0, controller: 0, net_id_vtable: 0, time: 0.0, started: 0.0, clock: 0.0, own_code: 0, native: Map.new(), next_item: 7_000_000, given: 0, arrow: 0, later: [], memory: Map.new(), sent: [], called: Set.new(), addresses: [], unknown: [], log: []
     }
 }
 

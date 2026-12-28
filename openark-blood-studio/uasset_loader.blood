@@ -39,7 +39,7 @@ priv fn f32_from_le_bytes(bytes: [u8], off: u64) -> f32 {
 
 priv fn infer_species_hint_from_pkg(pkg: blood_ark_core.UassetPackage) -> str {
     for i in 0..pkg.names.len() {
-        let s = pkg.names[i].to_string_lossy()
+        let s = pkg.names.text(i)
         let low = ascii_lower_str(s)
         if low.contains("dodo") { return "Dodo_Character_BP_C" }
         if low.contains("rex_character") || low.contains("tekrex") { return "Rex_Character_BP_C" }
@@ -261,7 +261,7 @@ pub fn inspect_uasset_bytes(source_path: str, raw: [u8]) -> StudioAssetReport fa
     // Detect Tek assets by name table even when not an engram CDO.
     if !is_tek_engram {
         for i in 0..pkg.names.len() {
-            let low = ascii_lower_str(pkg.names[i].to_string_lossy())
+            let low = ascii_lower_str(pkg.names.text(i))
             if low.contains("tek_shield") || low.contains("m_tekgen") || low.contains("dinobook_tek") {
                 is_tek_engram = true
                 break
