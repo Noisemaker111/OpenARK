@@ -13,7 +13,7 @@
 namespace blood_ark_server
 
 pub const CLUSTER_ARCHIVE_MAGIC: u32 = 0x4B52_4143u32 // "CARK"
-pub const CLUSTER_ARCHIVE_VERSION: u16 = 13u16
+pub const CLUSTER_ARCHIVE_VERSION: u16 = 14u16
 pub const CLUSTER_RECORD_SURVIVOR: u8 = 1u8
 pub const CLUSTER_RECORD_DINO: u8 = 2u8
 pub const CLUSTER_RECORD_ARK_ITEMS: u8 = 3u8
@@ -145,8 +145,8 @@ pub struct DinoTransferMore {
     pub owning_player_name: str
     pub wild_random_scale: f32
     /// Levels given by hand, by stat; melee and speed are the last two.
-    pub tamed_points: [u16; 7]
-    pub base_max_status: [f32; 10]
+    pub tamed_points: [u16; 8]
+    pub base_max_status: [f32; 12]
     /// Torpor, oxygen and water now and at most, then speed. The most are 0 in an older record, which leaves the species' own.
     pub torpor: f32
     pub max_torpor: f32
@@ -159,7 +159,7 @@ pub struct DinoTransferMore {
 
 pub fn DinoTransferMore.none() -> DinoTransferMore {
     DinoTransferMore {
-        owning_player_id: 0i32, owning_player_name: "", wild_random_scale: 0.0f32, tamed_points: [0u16; 7], base_max_status: [0.0f32; 10],
+        owning_player_id: 0i32, owning_player_name: "", wild_random_scale: 0.0f32, tamed_points: [0u16; 8], base_max_status: [0.0f32; 12],
         torpor: 0.0f32, max_torpor: 0.0f32, oxygen: 0.0f32, max_oxygen: 0.0f32, water: 0.0f32, max_water: 0.0f32, speed_mult: 0.0f32,
     }
 }
@@ -193,7 +193,7 @@ pub struct DinoTransferRecord {
     pub max_food: f32
     pub max_weight: f32
     pub melee_damage_mult: f32
-    pub wild_points: [u16; 7]
+    pub wild_points: [u16; 8]
     pub saddle_item_kind: u16
     pub saddle_armor: f32
     pub items: Vec<TransferredItem>
@@ -381,7 +381,7 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
             for i in 0..8u64 { roll.stats[i] = read_u16_at(raw, mut pos)? }
         }
         let egg = if std.bytes.load_u16_le(raw, 4u64) >= 10u16 && read_u8_at(raw, mut pos)? != 0u8 {
-            Option<FertilizedEggActor>.Some(read_egg_cargo(raw, mut pos)?)
+            Option<FertilizedEggActor>.Some(read_egg_cargo(raw, mut pos, std.bytes.load_u16_le(raw, 4u64) >= 14u16)?)
         } else {
             Option<FertilizedEggActor>.None
         }
@@ -573,7 +573,7 @@ pub fn encode_dino_transfer(rec: DinoTransferRecord) -> Vec<u8> {
     push_f32(mut b, rec.max_food)
     push_f32(mut b, rec.max_weight)
     push_f32(mut b, rec.melee_damage_mult)
-    for k in 0..7u64 { b.push_u16_le(rec.wild_points[k]) }
+    for k in 0..8u64 { b.push_u16_le(rec.wild_points[k]) }
     b.push_u16_le(rec.saddle_item_kind)
     push_f32(mut b, rec.saddle_armor)
     push_transferred_items(mut b, rec.items)
@@ -584,8 +584,8 @@ pub fn encode_dino_transfer(rec: DinoTransferRecord) -> Vec<u8> {
     b.push_u32_le(m.owning_player_id.to_u32())
     push_len_str(mut b, m.owning_player_name)
     push_f32(mut b, m.wild_random_scale)
-    for k in 0..7u64 { b.push_u16_le(m.tamed_points[k]) }
-    for k in 0..10u64 { push_f32(mut b, m.base_max_status[k]) }
+    for k in 0..8u64 { b.push_u16_le(m.tamed_points[k]) }
+    for k in 0..12u64 { push_f32(mut b, m.base_max_status[k]) }
     for v in [m.torpor, m.max_torpor, m.oxygen, m.max_oxygen, m.water, m.max_water, m.speed_mult] { push_f32(mut b, v) }
     wrap_with_checksum(CLUSTER_RECORD_DINO, b.view_of())
 }
@@ -618,8 +618,8 @@ pub fn decode_dino_transfer(raw: [u8]) -> DinoTransferRecord fails { ClusterErro
     let max_food = read_f32_at(raw, mut pos)?
     let max_weight = read_f32_at(raw, mut pos)?
     let melee_damage_mult = read_f32_at(raw, mut pos)?
-    let wild_points: [u16; 7] = [0u16; 7]
-    let kept = if std.bytes.load_u16_le(raw, 4u64) >= 8u16 { 7u64 } else { 5u64 }
+    let wild_points: [u16; 8] = [0u16; 8]
+    let kept = if std.bytes.load_u16_le(raw, 4u64) >= 14u16 { 8u64 } else if std.bytes.load_u16_le(raw, 4u64) >= 8u16 { 7u64 } else { 5u64 }
     for k in 0..kept { wild_points[k] = read_u16_at(raw, mut pos)? }
     let saddle_item_kind = read_u16_at(raw, mut pos)?
     let saddle_armor = read_f32_at(raw, mut pos)?
@@ -635,8 +635,8 @@ pub fn decode_dino_transfer(raw: [u8]) -> DinoTransferRecord fails { ClusterErro
         more.owning_player_id = read_u32_at(raw, mut pos)?.to_i32()
         more.owning_player_name = read_len_str_at(raw, mut pos)?
         more.wild_random_scale = read_f32_at(raw, mut pos)?
-        for k in 0..7u64 { more.tamed_points[k] = read_u16_at(raw, mut pos)? }
-        for k in 0..10u64 { more.base_max_status[k] = read_f32_at(raw, mut pos)? }
+        for k in 0..kept { more.tamed_points[k] = read_u16_at(raw, mut pos)? }
+        for k in 0..(if kept == 8u64 { 12u64 } else { 10u64 }) { more.base_max_status[k] = read_f32_at(raw, mut pos)? }
         more.torpor = read_f32_at(raw, mut pos)?
         more.max_torpor = read_f32_at(raw, mut pos)?
         more.oxygen = read_f32_at(raw, mut pos)?

@@ -110,6 +110,24 @@ def wearer_of(w, native):
     return who, kind, moves
 
 
+def with_body(w, native, package):
+    """The same with a body of status class `package`, at level 1."""
+    a = w.ark
+    who, kind, moves = wearer_of(w, native)
+    first = w.made(native, w.cooked.defaults(package))
+    cls = w.blueprint_class(package)
+    a.set(cls, "UClass", "ClassDefaultObject", first)
+    status = w.copy(STATUS, first)
+    for obj, k, field, value in ((status, STATUS, "Class", cls), (who, kind, "MyCharacterStatusComponent", status), (status, STATUS, "CachedOwner", who), (status, STATUS, "bHasCachedOwner", 1), (status, STATUS, "World", w.world), (status, STATUS, "bRegistered", 1), (status, STATUS, "BaseCharacterLevel", 1)):
+        a.set(obj, k, field, value)
+    return who, kind, moves, status
+
+
+def bodies():
+    """Every status class of the list with its C++ class."""
+    return [(native, package) for native in ("UPrimalDinoStatusComponent", "UPrimalPlayerStatusComponent") for package in listed("creature stats", native)]
+
+
 @family("body", TICK, PACE, CHANGE)
 def body(w, rows):
     a = w.ark
@@ -142,13 +160,7 @@ def body(w, rows):
 
     def one(thing):
         native, package = thing
-        who, kind, moves = wearer_of(w, native)
-        first = w.made(native, w.cooked.defaults(package))
-        cls = w.blueprint_class(package)
-        a.set(cls, "UClass", "ClassDefaultObject", first)
-        status = w.copy(STATUS, first)
-        for obj, k, field, value in ((status, STATUS, "Class", cls), (who, kind, "MyCharacterStatusComponent", status), (status, STATUS, "CachedOwner", who), (status, STATUS, "bHasCachedOwner", 1), (status, STATUS, "World", w.world), (status, STATUS, "bRegistered", 1), (status, STATUS, "BaseCharacterLevel", 1)):
-            a.set(obj, k, field, value)
+        who, kind, moves, status = with_body(w, native, package)
         most = [a.get(status, STATUS, "MaxStatusValues", i) for i in range(12)]
         # What `InitializeComponent` notes of the class, before a level or a mod changes it.
         a.set(status, STATUS, "OriginalMaxTorpor", most[TORPOR])
@@ -217,7 +229,7 @@ def body(w, rows):
                 given = lives(scene, has, air)
                 rows.add(PACE, package, given, [a.call(PACE, status, returns="float")])
 
-    rows.each([(native, package) for native in ("UPrimalDinoStatusComponent", "UPrimalPlayerStatusComponent") for package in listed("creature stats", native)], one)
+    rows.each(bodies(), one)
 
 
 TICK_MARKS = ("bInfiniteStats", "bInfiniteFood", "bCanSuffocate", "bForceGainOxygen", "bCanSuffocateIfTamed", "bConsumeWaterAutomatically", "bConsumeFoodAutomatically", "bAutomaticallyUpdateTemperature", "bAddExperienceAutomatically", "bRunningConsumesStamina", "bWalkingConsumesStamina", "bNoStaminaRecoveryWhenStarving", "bFreezeStatusValues", "bReplicateGlobalStatusValues")

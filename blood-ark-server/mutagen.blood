@@ -20,10 +20,10 @@ fn ArkServer.apply_mutagen(mut srv: ArkServer, i: u64) {
         if points <= 0i32 { continue }
         if bred { srv.gameplay.extra_level[i] += points.to_u32().to_u16() } else { srv.gameplay.base_level[i] += points }
         // A stat nothing levels only counts towards the level.
-        let own: Option<u64> = for k in 0u64..7u64 { if status_index(k) == stat.to_u32().to_i32() { break .Some(k) } } else { .None }
+        let own: Option<u64> = for k in 0u64..8u64 { if status_index(k) == stat.to_u32().to_i32() { break .Some(k) } } else { .None }
         let .Some(k) = own else { continue }
         if bred { srv.metadata[i].tamed_points[k] += points.to_u32().to_u16() } else { srv.gameplay.wild_points[i][k] += points.to_u32().to_u16() }
-        let one = if k == POINT_MELEE || k == POINT_SPEED { 1.0f32 } else { 0.0f32 }
+        let one = over_one(stat)
         let scale = if srv.multipliers.tamed_level[stat] == 0.0f32 { 1.0f32 } else { srv.multipliers.tamed_level[stat] }
         srv.raise_maximum(i, k, scale * points.to_f32() * gains[k] * (if percent[k] != 0u8 { start[stat] + one } else { 1.0f32 }))
     }

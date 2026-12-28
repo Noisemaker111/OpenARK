@@ -222,6 +222,7 @@ pub struct ArkServer {
     pub patch: MapPatch
     pub bp_runtime: ServerBpRuntime
     pub player_levels: Option<PlayerLevelRules>
+    pub survivor_growth: GrowthRules
     pub guid_cache: NetGuidCache
     pub stock_guids: StockNetGuidRegistry
     pub ws_actor_guid: NetworkGuid
@@ -554,6 +555,7 @@ pub fn ArkServer.new(
         patch: MapPatch.whole(),
         bp_runtime: ServerBpRuntime.new(true),
         player_levels: .None,
+        survivor_growth: GrowthRules.of_survivor(),
         guid_cache: move guid_cache,
         stock_guids,
         ws_actor_guid,
