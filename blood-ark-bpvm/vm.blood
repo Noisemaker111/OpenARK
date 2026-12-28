@@ -736,6 +736,7 @@ pub struct MemoryHost {
     /// Where the cooked file is that an object stands for.
     pub asset_paths: Map<u64, str>
     /// The montages named so far whose files nobody has read yet.
+    pub unread_rift_tiers: Vec<str> = []
     pub unread_montages: Vec<str>
     pub structs: Map<str, Vec<StructFieldDef>>
     pub functions: Vec<CompiledFunction>
