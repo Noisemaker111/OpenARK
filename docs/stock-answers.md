@@ -33,6 +33,14 @@ Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loa
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
 Steam). Without them these functions are not compared and prove nothing; everything else still needs no game files.
 
+A loader that starts to open another kind of file needs it in `content` in `tools/stock-answers.sh`, or the queue's marks
+lose what depends on it. To see it as the queue does, fetch into an empty folder (`STOCK_ANSWERS_CACHE=<folder>`), compare
+with `ARK_CONTENT=<folder>/content/ShooterGame/Content`, and expect the same number of differences.
+
+A spawn list (`ANPCZoneManager::SpawnFromEntries`) is asked for the entry it picks and every creature of the group: who,
+where, at what level, in which colours. The place is given to both sides, so how a zone looks for room is not covered, nor
+is the table that swaps creatures on every map.
+
 ## To close a function
 
 1. Run the command with its name.
@@ -46,7 +54,8 @@ rows: `answer_like_ark` gets it by its name.
 ## To add a function
 
 `ask.py` loads the server program into an x64 emulator, builds the objects the function reads from the symbol file and
-the cooked values, and calls it. Add a `@family` to one of the `*_questions.py` files, run
+the cooked values, and calls it. Add a `@family` in a `*_questions.py` file (a new one is found by itself, and what cooked
+files it needs goes in a `files/*.txt` of its own), run
 `bash tools/stock-answers.sh ask <family>`, and add the function to `answer_like_ark`. What the function asks of the
 engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
 with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files

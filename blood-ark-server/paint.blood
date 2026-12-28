@@ -121,7 +121,8 @@ fn ArkServer.coloured_with(mut srv: ArkServer, item: InventoryItem, source: Inve
     let s = srv.item_settings(item.kind)
     // A thing with no colours of its own may show those of its skin.
     let takes = s.on("bUseItemColors") || (s.on("bForceAllowSkinColorization") && item.skin != ITEM_NONE && srv.item_settings(item.skin).on("bUseItemColors"))
-    if !takes || !s.on("bAllowCustomColors") { return .None }
+    let shown = srv.item_as_worn(item.kind, item.skin, item.clip.ammo_kind)
+    if !takes || !shown.takes_colours { return .None }
     let after = item
     let dye = dye_number(source.kind)
     if dye == 0u32 {
@@ -129,7 +130,7 @@ fn ArkServer.coloured_with(mut srv: ArkServer, item: InventoryItem, source: Inve
         after.colors = ItemColors.none()
         return .Some(after)
     }
-    if part < 0i32 || part >= PAINT_REGIONS || !s.colours_part(part) { return .None }
+    if part < 0i32 || part >= PAINT_REGIONS || !shown.coloured[part.to_u64()] { return .None }
     after.colors = item.colors.with(part, dye_color_id(dye).to_i16())
     if s.on("bRestoreDurabilityWhenColorized") { after.durability = srv.item_guids.full_durability(item.kind, item.roll) }
     .Some(after)

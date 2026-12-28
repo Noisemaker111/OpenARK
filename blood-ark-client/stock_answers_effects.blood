@@ -29,54 +29,200 @@ const EFFECT_TAKEN: [u64; 6] = [1u64, 3u64, 8u64, 15u64, 22u64, 30u64]
 @budget(max_heap_allocs: 0)
 priv fn effect_sum(total: u32, word: u32) -> u32 { std.u32.wrapping_mul(total ^ word, 16777619u32) }
 
-/// Every particle of an effect, tick by tick: how many there are, and a sum over all their bits, both taken down now and then.
-/// Of an emitter of the graphics card, all that the card is given.
+/// An effect on its way through the ticks ARK was asked about.
+struct EffectPlay {
+    e: ParticleEffect
+    show: ParticleShow
+    first: ParticleVec
+    step: ParticleVec
+    eye: ParticleVec
+    seconds: f32
+}
+
 /// Nothing for an effect with parts that are not built yet.
-priv fn effect_like_ark(k: ParticleKinds, path: str, n: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+fn EffectPlay.start(k: ParticleKinds, path: str, n: Vec<f32>) -> Option<EffectPlay> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let file = path.replace("/Game/", "/ShooterGame/Content/").replace("/Engine/", "/Engine/Content/")
     let bytes = effect_file(file)?
     let load = n[0u64].to_u32()
-    let e = try { ParticleEffect.read(k, bytes, mut load)? } catch { Ue4Error { .. } => { return [] } }
+    let e = try { ParticleEffect.read(k, bytes, mut load)? } catch { Ue4Error { .. } => { return .None } }
+    let first = particle_vec(n[1u64], n[2u64], n[3u64])
     let stand = ParticleStand {
         turn: ParticleTurn { x: n[4u64], y: n[5u64], z: n[6u64], w: n[7u64] }
-        at: particle_vec(n[1u64], n[2u64], n[3u64])
+        at: first
         size: particle_vec(n[8u64], n[9u64], n[10u64])
     }
-    let first = stand.at
-    let step = particle_vec(n[11u64], n[12u64], n[13u64])
-    let eye = particle_vec(n[14u64], n[15u64], n[16u64])
-    let w = ParticleShow.start(e, stand, n[0u64].to_u32(), n[0u64].to_u32(), PARTICLE_DETAIL_HIGH, 3i32)
-    for f in w.flows { if f.unplayed.len() > 0u64 { return [] } }
+    let show = ParticleShow.start(e, stand, n[0u64].to_u32(), n[0u64].to_u32(), PARTICLE_DETAIL_HIGH, 3i32)
+    for f in show.flows { if f.unplayed.len() > 0u64 { return .None } }
+    .Some(EffectPlay { e: move e, show: move show, first, step: particle_vec(n[11u64], n[12u64], n[13u64]), eye: particle_vec(n[14u64], n[15u64], n[16u64]), seconds: n[17u64] })
+}
+
+fn EffectPlay.tick(mut p: EffectPlay, t: u64) {
+    p.show.stage.stand.at = p.first.plus(p.step.times(t.to_f32()))
+    p.show.tick(p.e, p.seconds, p.eye)
+}
+
+/// Every particle of an effect, tick by tick: how many there are, and a sum over all their bits, both taken down now and then.
+/// Of an emitter of the graphics card, all that the card is given.
+priv fn effect_like_ark(k: ParticleKinds, path: str, n: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let .Some(p) = EffectPlay.start(k, path, n)? else { return [] }
     let out = Vec.new<f32>()
     let total = 0x811c9dc5u32
     let ticks = EFFECT_TAKEN[EFFECT_TAKEN.len() - 1u64]
-    for i in 0u64..w.flows.len() {
-        if !w.flows[i].runs { continue }
-        if e.emitters[i].card is .Some(card) {
+    for i in 0u64..p.show.flows.len() {
+        if !p.show.flows[i].runs { continue }
+        if p.e.emitters[i].card is .Some(card) {
             total = effect_sum(total, i.to_u32())
             for word in card.sheet.words() { total = effect_sum(total, word) }
         }
     }
     for t in 0u64..ticks {
-        w.stage.stand.at = first.plus(step.times(t.to_f32()))
-        w.tick(e, n[17u64], eye)
+        p.tick(t)
         let alive = 0u64
-        for i in 0u64..w.flows.len() {
-            if !w.flows[i].runs { continue }
-            alive += w.flows[i].active
-            if w.flows[i].kind == ParticleFlowKind.Card {
-                for word in [t, i, w.flows[i].active] { total = effect_sum(total, word.to_u32()) }
-                if w.flows[i].hand_over(e, mut w.stage) is .Some(h) { for word in h.words() { total = effect_sum(total, word) } }
+        for i in 0u64..p.show.flows.len() {
+            if !p.show.flows[i].runs { continue }
+            alive += p.show.flows[i].active
+            if p.show.flows[i].kind == ParticleFlowKind.Card {
+                for word in [t, i, p.show.flows[i].active] { total = effect_sum(total, word.to_u32()) }
+                if p.show.flows[i].hand_over(p.e, mut p.show.stage) is .Some(h) { for word in h.words() { total = effect_sum(total, word) } }
                 continue
             }
-            let f = w.flows[i]
+            let f = p.show.flows[i]
             for word in [t, i, f.active, f.stride] { total = effect_sum(total, word.to_u32()) }
             for j in 0u64..f.active {
-                let p = f.nth(j)
-                for q in 0u64..f.stride { total = effect_sum(total, std.f32.to_bits(f.data[p + q])) }
+                let at = f.nth(j)
+                for q in 0u64..f.stride { total = effect_sum(total, std.f32.to_bits(f.data[at + q])) }
             }
         }
         for taken in EFFECT_TAKEN { if taken == t + 1u64 { for x in [alive.to_f32(), (total >> 16u32).to_f32(), (total & 0xffffu32).to_f32()] { out.push(x) } } }
     }
+    out
+}
+
+/// What the card moves its particles with: its memory, once it is up. A machine that may not have the game's shader file (GitHub's)
+/// takes the numbers a machine with it wrote down, for as long as the code that made them is the same.
+struct EffectCard {
+    tried: bool
+    memory: Option<ParticleMemory>
+    kept: Map<str, str>
+    said: std.bytes.Bytes
+}
+
+fn EffectCard.none() -> EffectCard { EffectCard { tried: false, memory: .None, kept: Map.new(), said: std.bytes.Bytes.new() } }
+
+/// The file of those numbers, and the mark of the code that makes them: `tools/client-answers.sh` gives both.
+priv fn EffectCard.file() -> (str, str) needs { std.sys.Env } { (std.sys.Env.var("CARD_KEPT") ?? "", std.sys.Env.var("CARD_CODE") ?? "") }
+
+priv fn EffectCard.start(mut c: EffectCard, home: str) needs { std.sys.Fs, std.sys.Env, WgpuFfi } fails { std.sys.IoError } {
+    if c.tried { return }
+    c.tried = true
+    let shaders = "$home/.cache/openark/globalshadercache-pcd3d_sm5.bin"
+    if std.sys.Fs.exists(shaders)? && WgpuFfi.init() == 0i32 { c.memory = ParticleMemory.start(shaders) }
+    let (file, code) = EffectCard.file()
+    if c.memory.is_some() || code == "" || !std.sys.Fs.exists(file)? { return }
+    let lines = (std.sys.Fs.read_text(file) catch { std.Malformed { .. } => "", _ => ? }).lines()
+    if lines.len() == 0u64 || lines[0u64] != "# $code" { return }
+    for i in 1u64..lines.len() {
+        let l = lines[i].split("\t")
+        if l.len() == 2u64 { c.kept.insert(l[0u64].clone(), l[1u64].clone()) }
+    }
+}
+
+/// Writes down what the card said of every effect.
+fn EffectCard.keep(c: EffectCard) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let (file, code) = EffectCard.file()
+    if c.said.len() == 0u64 || code == "" { return }
+    std.sys.write_text(file, "# $code\n${c.said.to_str() catch { std.Malformed { .. } => "" }}")?
+}
+
+/// The first of a picture's rows, off the card.
+fn particle_rows_back(tex: u64, each: u32, rows: u32) -> Vec<u8> needs { WgpuFfi } {
+    let wide = PARTICLE_MEMORY * each
+    let size = (wide * rows).to_u64()
+    let buf = WgpuFfi.create_buffer(size, WGPU_BUF_MAP_READ | WGPU_BUF_COPY_DST)
+    let enc = WgpuFfi.begin_encoder()
+    WgpuFfi.copy_tex_to_buf(enc, tex, buf, PARTICLE_MEMORY, rows, 1u32, wide)
+    let _ = WgpuFfi.submit_encoder(enc)
+    let got = Vec.filled(size, 0u8)
+    let _ = WgpuFfi.readback_buffer(buf, mut got.items.slice_mut(0u64, got.len()))
+    let _ = WgpuFfi.release(buf)
+    got
+}
+
+/// How many particles of these tiles live, their middle, their middle speed, and how far from that middle they are.
+fn ParticleMemory.gist(m: ParticleMemory, tiles: [u32]) -> [f32; 8] needs { WgpuFfi } {
+    let last = 0u32
+    for t in tiles { last = std.num.max(last, t) }
+    let rows = if tiles.len() == 0u64 { 0u32 } else { (last / PARTICLE_ROWS_WIDE + 1u32) * 4u32 }
+    if rows == 0u32 { return [0.0f32; 8] }
+    let place = particle_rows_back(m.place[m.now].tex, 16u32, rows)
+    let speed = particle_rows_back(m.speed[m.now].tex, 8u32, rows)
+    let sum = [0.0f64; 6]
+    let live = Vec.new<[f64; 3]>()
+    for t in tiles {
+        for q in 0u32..16u32 {
+            let spot = (((t / PARTICLE_ROWS_WIDE) * 4u32 + q / 4u32) * PARTICLE_MEMORY + (t % PARTICLE_ROWS_WIDE) * 4u32 + q % 4u32).to_u64()
+            let at = spot * 16u64
+            if !(std.f32.from_bits(std.bytes.load_u32_le(place, at + 12u64)) < 1.0f32) { continue }
+            let here = [0.0f64; 3]
+            for a in 0u64..3u64 {
+                here[a] = std.f32.from_bits(std.bytes.load_u32_le(place, at + a * 4u64)).to_f64()
+                sum[a] += here[a]
+                sum[a + 3u64] += decode_half_f16(std.bytes.load_u16_le(speed, spot * 8u64 + a * 2u64)).to_f64()
+            }
+            live.push(here)
+        }
+    }
+    let out = [0.0f32; 8]
+    let count = live.len().to_f64()
+    if live.len() == 0u64 { return out }
+    out[0u64] = count.to_f32()
+    for a in 0u64..6u64 { out[a + 1u64] = (sum[a] / count).to_f32() }
+    let wide = 0.0f64
+    for p in live { for a in 0u64..3u64 { wide += (p[a] - sum[a] / count) * (p[a] - sum[a] / count) } }
+    out[7u64] = std.f64.sqrt(wide / count).to_f32()
+    out
+}
+
+/// The same effect with its particles moved by the card, in the client's own memory for them and by the shaders in the game's own
+/// file. Nothing where there is no card, or not that file.
+fn effect_on_card(k: ParticleKinds, mut card: EffectCard, path: str, n: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Env, WgpuFfi } fails { std.sys.IoError } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    card.start(home)?
+    if card.kept.lookup(path) is .Some(said) { return said.split(" ").map { x => answer_number(x) } }
+    if card.memory.is_none() { return [] }
+    let .Some(p) = EffectPlay.start(k, path, n)? else { return [] }
+    let fields = Vec.new<Option<ParticleForces>>()
+    for i in 0u64..p.show.flows.len() {
+        let name = if p.e.emitters[i].card is .Some(c) { c.field.asset.clone() } else { "" }
+        if name == "" { fields.push(.None); continue }
+        let bytes = std.sys.Fs.read("$home/.cache/openark/effect-fields${name.replace("/Game/", "/ShooterGame/Content/")}.uasset")?
+        let field = try { ParticleForces.read(k, bytes)? } catch { Ue4Error { .. } => { return [] } }
+        fields.push(.Some(move field))
+    }
+    let .Some(m) = std.mem.take(mut card.memory) else { return [] }
+    let seats = Vec.new<Option<u64>>()
+    for i in 0u64..p.show.flows.len() {
+        if p.e.emitters[i].card is .Some(c) { seats.push(.Some(m.seat(c.sheet, fields[i].clone()))) } else { seats.push(.None) }
+    }
+    let out = Vec.new<f32>()
+    for t in 0u64..EFFECT_TAKEN[EFFECT_TAKEN.len() - 1u64] {
+        p.tick(t)
+        let mine = Vec.new<u32>()
+        for i in 0u64..p.show.flows.len() {
+            let .Some(at) = seats[i] else { continue }
+            if p.show.flows[i].hand_over(p.e, mut p.show.stage) is .Some(h) {
+                m.hand(at, h, p.show.flows[i].card.tiles)
+                for x in p.show.flows[i].card.tiles { mine.push(x) }
+            }
+        }
+        let enc = WgpuFfi.begin_encoder()
+        m.frame(enc)
+        let _ = WgpuFfi.submit_encoder(enc)
+        for taken in EFFECT_TAKEN { if taken == t + 1u64 { for x in m.gist(mine) { out.push(x) } } }
+    }
+    for s in seats { if s is .Some(at) { m.leave(at) } }
+    m.fresh = true
+    card.memory = .Some(move m)
+    card.said.push_str("$path\t${std.text.join(out.map { x => answer_cell(x) }, " ")}\n")
     out
 }

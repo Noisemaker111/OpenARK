@@ -16,10 +16,12 @@ pub struct ColourChoice {
 pub struct CreatureColours {
     pub male: Vec<Vec<ColourChoice>>
     pub female: Vec<Vec<ColourChoice>>
+    /// 1 for each part that may be coloured at all.
+    pub open: [u8; 6]
 }
 
 pub fn CreatureColours.none() -> CreatureColours {
-    CreatureColours { male: Vec.new<Vec<ColourChoice>>(), female: Vec.new<Vec<ColourChoice>>() }
+    CreatureColours { male: Vec.new<Vec<ColourChoice>>(), female: Vec.new<Vec<ColourChoice>>(), open: [0u8; 6] }
 }
 
 /// A field of one part's definition, from the most derived class of the set that writes it.
@@ -81,7 +83,7 @@ pub fn load_creature_colours(roots: ArkMapRoots, package: str) -> CreatureColour
     for part in 0u64..6u64 {
         if cooked_flag(roots, package, "PreventColorizationRegions", part.to_u32().to_i32()) { open[part] = 0u8 }
     }
-    CreatureColours { male: load_colour_set(roots, male, open), female: load_colour_set(roots, if female.is_empty() { male.clone() } else { female }, open) }
+    CreatureColours { male: load_colour_set(roots, male, open), female: load_colour_set(roots, if female.is_empty() { male.clone() } else { female }, open), open }
 }
 
 /// The game data's colour names in order: a creature's colour number is one past its place here.
@@ -151,6 +153,21 @@ pub fn weighted_place(weights: Vec<f32>, roll: f32) -> Option<u64> {
         if roll * total <= passed { return .Some(k) }
     }
     .Some(n - 1u64)
+}
+
+/// Colours a creature from the set its spawn list brings it in, leaving out the parts its species never colours.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetupColorization (0x006800c0) SpawnerColorSets, bUseColorization, PreventColorizationRegions
+fn ArkServer.colour_from(mut srv: ArkServer, i: u64, set: Vec<Vec<ColourChoice>>) {
+    let species = srv.gameplay.species_id[i].to_u64()
+    if i >= srv.metadata.len() || species >= srv.dino_rules.len() { return }
+    let .Some(rules) = srv.dino_rules[species] else { return }
+    if rules.colours.male.is_empty() { return }
+    let colours = 0u64
+    for part in 0..set.len() {
+        let roll = ((we_next_rand(mut srv.world_events.rng_state) >> 33u64) % 32768u64).to_f32() * 3.051851e-5f32
+        if rules.colours.open[part] != 0u8 { colours = with_color(colours, part.to_u32().to_i32(), pick_colour(set[part], srv.colour_names, srv.gameplay.base_level[i], roll)) }
+    }
+    srv.metadata[i].colors = colours
 }
 
 /// Colours a creature that has none yet from its species' set for its sex.

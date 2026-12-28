@@ -196,10 +196,11 @@ priv fn drop_read_stream(pkg: Ue4Package, data: [u8], mut r: Reader) -> Vec<Drop
     out
 }
 
-/// Classes whose bytes are not a plain `UObject` property stream; none of them holds drawable data.
+/// Classes whose bytes are not a plain `UObject` property stream; none of them holds drawable data. An animation blueprint's
+/// has its state machines in such a stream before the rest.
 /// @derived UObject::Serialize (ShooterGame.pdb)
 priv fn drop_is_type_export(class_name: str) -> bool {
-    class_name.ends_with("GeneratedClass") || class_name.ends_with("Function") || class_name.ends_with("Property")
+    class_name.ends_with("GeneratedClass") && class_name != "AnimBlueprintGeneratedClass" || class_name.ends_with("Function") || class_name.ends_with("Property")
 }
 
 /// @derived ULinkerLoad::Preload (ShooterGame.pdb)

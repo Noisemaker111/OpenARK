@@ -44,12 +44,34 @@ pub struct SpawnEntry {
     pub weight: f32
     pub min_water: f32
     pub levels: EntryLevels
+    /// Each class and its parents by name, in small letters.
+    pub lines: Vec<Vec<str>>
+    /// The list's limits that count one of its classes, by their place.
+    pub limits: Vec<u64>
+    /// `GroupSpawnOffset`, and the least and most the group is lifted by chance.
+    pub offset: Vec3
+    pub lift: (f32, f32)
+    /// Half the room it needs, none for no such check.
+    pub extent: Vec3
+    /// How far around a placed spawn point it may stand.
+    pub spread: f32
+    /// The deepest water it stands in, 0 for any.
+    pub max_water: f32
+    /// How much of the usual distance to structures, survivors and tamed creatures it keeps, 0 for all of it.
+    pub keeps: (f32, f32, f32)
+    /// Between which shares of open water's height it appears, (0, 0) for the bottom.
+    pub open_water: (f32, f32)
+    /// `NPCRandomSpawnClassWeights`: what its creatures turn into, before the map and the season have their say.
+    pub swaps: Vec<SwapRow>
+    /// The colour set its creatures take instead of their own, and its choices.
+    pub colour_set: str
+    pub colours: Vec<Vec<ColourChoice>>
 }
 
 pub struct SpawnContainer {
     pub package: str
     pub entries: Vec<SpawnEntry>
-    /// `NPCSpawnLimits`: class name and the share of the zone it may fill.
+    /// `NPCSpawnLimits`: class name, in small letters, and the share of the zone it and its children may fill.
     pub limits: Vec<(str, f32)>
 }
 
@@ -84,8 +106,10 @@ pub struct WildSpawner {
     pub cursor: u64
     pub seed: u32
     pub spawned: u64
-    /// Survivors and tames this tick, with how far a spawn must stay from each.
-    pub keepouts: Vec<(Vec3, f32)>
+    /// Survivors and tames this tick, with how far a spawn must stay from each and whether it is a tame.
+    pub keepouts: Vec<(Vec3, f32, bool)>
+    /// The next throws of the dice when they are given, 0 to 32767, last first.
+    pub given: Vec<u32>
 }
 
 
@@ -94,7 +118,7 @@ pub fn WildSpawner.off() -> WildSpawner {
     WildSpawner {
         enabled: false, zones: Vec.new<SpawnZone>(), volumes: Vec.new<SpawnVolume>(),
         containers: Vec.new<SpawnContainer>(), cursor: 0u64, seed: 0x2545_F491u32, spawned: 0u64,
-        keepouts: Vec.new<(Vec3, f32)>(),
+        keepouts: Vec.new<(Vec3, f32, bool)>(), given: Vec.new<u32>(),
     }
 }
 
@@ -108,22 +132,20 @@ pub fn ArkServer.roll_wild_level(mut srv: ArkServer, species: u16) -> i32 {
 
 /// @derived UE4.5 FRandomStream::GetFraction
 fn WildSpawner.roll(mut w: WildSpawner) -> f32 {
+    if !w.given.is_empty() { return w.rand().to_f32() / 32767.0f32 }
     w.seed = w.seed.wrapping_mul(196314165u32).wrapping_add(907633515u32)
     (w.seed >> 8u32).to_f32() / 16_777_216.0f32
 }
 
-/// The index picked from cumulative weights, or `.None` when there is nothing to pick.
-/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs weighted choice
-fn weighted(weights: Vec<f32>, roll: f32) -> Option<u64> {
-    let total = 0.0f32
-    for i in 0..weights.len() { total += weights[i] }
-    if total <= 0.0f32 { return .None }
-    let left = roll * total
-    for i in 0..weights.len() {
-        left -= weights[i]
-        if left < 0.0f32 { return .Some(i) }
+/// One throw as C's `rand` gives it, 0 to 32767.
+/// @derived ShooterGameServer.pdb UVictoryCore::GetWeightedRandomIndex (0x003c0100) rand
+fn WildSpawner.rand(mut w: WildSpawner) -> u32 {
+    if !w.given.is_empty() {
+        let thrown = w.given[w.given.len() - 1u64]
+        w.given.truncate(w.given.len() - 1u64)
+        return thrown
     }
-    .Some(weights.len() - 1u64)
+    (w.roll() * 32768.0f32).to_u32()
 }
 
 /// @derived UE4.5 UBrushComponent convex element outline
@@ -220,11 +242,24 @@ priv fn class_names(pkg: blood_ark_core.UassetPackage, v: Option<blood_ark_core.
     out
 }
 
+/// @derived UE4.5 cooked FVector struct property
+priv fn map_vec3(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, name: str) -> Vec3 {
+    match prop_named(pkg, props, name) { .Some(v) => cooked_vec3(v) ?? Vec3.zero(), .None => Vec3.zero() }
+}
+
 /// @derived cooked UNPCSpawnEntriesContainer::NPCSpawnEntries and NPCSpawnLimits
 fn read_spawn_container(roots: ArkMapRoots, package: str) -> SpawnContainer needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, package.clone(), mut chain)
     let out = SpawnContainer { package: package.clone(), entries: Vec.new<SpawnEntry>(), limits: Vec.new<(str, f32)>() }
+    if chain_value(chain, "NPCSpawnLimits", 0i32) is .Some((c, v)) {
+        let rows = array_of(.Some(v))
+        for r in 0..rows.len() {
+            let .Struct { props } = rows[r] else { continue }
+            let .Some(.Object { index }) = prop_named(chain[c].pkg, props, "NPCClass") else { continue }
+            out.limits.push((ascii_lower_str(import_object_name(chain[c].pkg, index)), map_f32(chain[c].pkg, props, "MaxPercentageOfDesiredNumToAllow", 1.0f32)))
+        }
+    }
     if chain_value(chain, "NPCSpawnEntries", 0i32) is .Some((c, v)) {
         let rows = array_of(.Some(v))
         for r in 0..rows.len() {
@@ -235,7 +270,28 @@ fn read_spawn_container(roots: ArkMapRoots, package: str) -> SpawnContainer need
             let chances = Vec.new<f32>()
             let listed = array_of(prop_named(chain[c].pkg, props, "NPCsToSpawnPercentageChance"))
             for k in 0..listed.len() { chances.push(cooked_f32(listed[k].clone()) ?? 1.0f32) }
+            let pkg = chain[c].pkg
+            let lines = Vec.new<Vec<str>>()
+            let named = array_of(prop_named(pkg, props, "NPCsToSpawn"))
+            for k in 0..named.len() { if named[k] is .Object { index } { lines.push(class_line(roots, import_package_path(pkg, index))) } }
+            let limits = Vec.new<u64>()
+            for l in 0..out.limits.len() {
+                let covers = for k in 0..lines.len() { if lines[k].contains(out.limits[l].0) { break true } } else { false }
+                if covers { limits.push(l) }
+            }
+            let swaps = Vec.new<SwapRow>()
+            push_swap_rows(pkg, prop_named(pkg, props, "NPCRandomSpawnClassWeights"), mut swaps)
+            let colour_set = match prop_named(pkg, props, "ColorSets") { .Some(.Object { index }) => import_package_path(pkg, index), _ => "" }
             out.entries.push(SpawnEntry {
+                lines: move lines, limits: move limits, swaps: move swaps,
+                offset: map_vec3(pkg, props, "GroupSpawnOffset"), extent: map_vec3(pkg, props, "ExtentCheck"),
+                lift: (map_f32(pkg, props, "RandGroupSpawnOffsetZMin", 0.0f32), map_f32(pkg, props, "RandGroupSpawnOffsetZMax", 0.0f32)),
+                spread: map_f32(pkg, props, "ManualSpawnPointSpreadRadius", 650.0f32),
+                max_water: map_f32(pkg, props, "MaximumWaterHeight", 0.0f32),
+                keeps: (map_f32(pkg, props, "SpawnMinDistanceFromStructuresMultiplier", 0.0f32), map_f32(pkg, props, "SpawnMinDistanceFromPlayersMultiplier", 0.0f32), map_f32(pkg, props, "SpawnMinDistanceFromTamedDinosMultiplier", 0.0f32)),
+                open_water: (map_f32(pkg, props, "OpenWaterMinPercent", 0.0f32), map_f32(pkg, props, "OpenWaterMaxPercent", 0.0f32)),
+                colours: if colour_set.is_empty() { Vec.new<Vec<ColourChoice>>() } else { load_colour_set(roots, colour_set, [1u8; 6]) },
+                colour_set: move colour_set,
                 classes: class_names(chain[c].pkg, prop_named(chain[c].pkg, props, "NPCsToSpawn")),
                 species: Vec.new<Option<u16>>(),
                 offsets,
@@ -244,14 +300,6 @@ fn read_spawn_container(roots: ArkMapRoots, package: str) -> SpawnContainer need
                 min_water: map_f32(chain[c].pkg, props, "WaterOnlySpawnMinimumWaterHeight", 0.0f32),
                 levels: read_entry_levels(chain[c].pkg, props),
             })
-        }
-    }
-    if chain_value(chain, "NPCSpawnLimits", 0i32) is .Some((c, v)) {
-        let rows = array_of(.Some(v))
-        for r in 0..rows.len() {
-            let .Struct { props } = rows[r] else { continue }
-            let .Some(.Object { index }) = prop_named(chain[c].pkg, props, "NPCClass") else { continue }
-            out.limits.push((import_object_name(chain[c].pkg, index), map_f32(chain[c].pkg, props, "MaxPercentageOfDesiredNumToAllow", 1.0f32)))
         }
     }
     out
@@ -422,6 +470,13 @@ pub fn ArkServer.load_table_species(mut srv: ArkServer, c: u64) needs { std.sys.
             let species = srv.ensure_dino_species(class_name)
             srv.wild.containers[c].entries[e].species.push(species)
         }
+        for r in 0..srv.wild.containers[c].entries[e].swaps.len() {
+            srv.wild.containers[c].entries[e].swaps[r].species.clear()
+            for k in 0..srv.wild.containers[c].entries[e].swaps[r].to.len() {
+                let species = srv.swap_target(srv.wild.containers[c].entries[e].swaps[r].to[k])
+                srv.wild.containers[c].entries[e].swaps[r].species.push(species)
+            }
+        }
     }
 }
 
@@ -517,106 +572,105 @@ priv fn ArkServer.spawn_floor(srv: ArkServer, v: SpawnVolume, x: f32, y: f32) ->
     best
 }
 
-/// @derived ShooterGameServer.pdb ANPCZoneManager::IsSpawnPointClear minimum distances
-priv fn ArkServer.spawn_point_clear(srv: ArkServer, keepouts: Vec<(Vec3, f32)>, at: Vec3) -> bool {
+priv fn share_or_all(share: f32) -> f32 { if share <= 0.0f32 { 1.0f32 } else { share } }
+
+/// Whether nobody is too near `at`, by the share of each distance the entry keeps (0 for all of it).
+/// @derived ShooterGameServer.pdb ANPCZoneManager::GetValidSpawnPoint (0x003b4b60) TheMinimumPlayerDistanceFromSpawnPoint, TheMinimumTamedDinoDistanceFromSpawnPoint, TheMinimumStructureDistanceFromSpawnPoint, each times the entry's multiplier when that is over 0
+priv fn ArkServer.spawn_point_clear(srv: ArkServer, keepouts: Vec<(Vec3, f32, bool)>, at: Vec3, keeps: (f32, f32, f32)) -> bool {
+    let (built, survivors, tames) = (STRUCTURE_DISTANCE_CM * share_or_all(keeps.0), share_or_all(keeps.1), share_or_all(keeps.2))
     for i in 0..keepouts.len() {
-        let dx = keepouts[i].0.x - at.x
-        let dy = keepouts[i].0.y - at.y
-        let dz = keepouts[i].0.z - at.z
-        if dx * dx + dy * dy + dz * dz < keepouts[i].1 * keepouts[i].1 { return false }
+        let reach = keepouts[i].1 * (if keepouts[i].2 { tames } else { survivors })
+        if keepouts[i].0.sub(at).len_sq() < reach * reach { return false }
     }
     for i in 0..srv.structures.structures.len() {
-        let dx = srv.structures.structures[i].x - at.x
-        let dy = srv.structures.structures[i].y - at.y
-        let dz = srv.structures.structures[i].z - at.z
-        if dx * dx + dy * dy + dz * dz < STRUCTURE_DISTANCE_CM * STRUCTURE_DISTANCE_CM { return false }
+        let s = srv.structures.structures[i]
+        if Vec3.new(s.x, s.y, s.z).sub(at).len_sq() < built * built { return false }
     }
     true
 }
 
 /// Where the survivors and tames stand, gathered once per tick.
 /// @derived ShooterGameServer.pdb ANPCZoneManager::IsSpawnPointClear player and tamed dino lists
-priv fn ArkServer.spawn_keepouts(srv: ArkServer, mut out: Vec<(Vec3, f32)>) {
+priv fn ArkServer.spawn_keepouts(srv: ArkServer, mut out: Vec<(Vec3, f32, bool)>) {
     out.clear()
     for i in 0..srv.actors.len() {
         if srv.actors.mode[i] == MODE_NONE || srv.gameplay.is_dead[i] != 0u8 { continue }
         let keep = if srv.actors.kind[i] == KIND_PLAYER { PLAYER_DISTANCE_CM } else if srv.gameplay.is_tamed[i] != 0u8 { TAMED_DISTANCE_CM } else { continue }
-        out.push((Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]), keep))
+        out.push((Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]), keep, srv.actors.kind[i] != KIND_PLAYER))
     }
 }
 
-/// Creature `row.1` of spawn entry `row.0` at (x, y), when the ground and water there suit it.
-/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs water checks
-priv fn ArkServer.place_member(mut srv: ArkServer, mut w: WildSpawner, zi: u64, vi: u64, species: u16, x: f32, y: f32, row: (u64, u64)) -> bool {
+/// One creature of a group of entry `ei` around (x, y), when the ground and water there suit it.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPC (0x003b94f0) WaterOnlySpawnMinimumWaterHeight, MaximumWaterHeight, SpawnerColorSets
+priv fn ArkServer.place_member(mut srv: ArkServer, mut w: WildSpawner, zi: u64, vi: u64, ei: u64, m: GroupMember, x: f32, y: f32, high: f32) -> bool {
     let ci = w.zones[zi].container
-    let min_water = w.containers[ci].entries[row.0].min_water
+    let (min_water, max_water) = (w.containers[ci].entries[ei].min_water, w.containers[ci].entries[ei].max_water)
+    let of_entry: Option<u16> = match m.becomes {
+        .Some((r, to)) => w.containers[ci].entries[ei].swaps[r].species.get_cloned(to) ?? .None
+        .None => w.containers[ci].entries[ei].species.get_cloned(m.k) ?? .None
+    }
+    let .Some(species) = of_entry else { return false }
+    let (x, y) = (x + m.offset.x, y + m.offset.y)
     let .Some(floor) = srv.spawn_floor(w.volumes[vi], x, y) else { return false }
     let surface = srv.collision.water_z_at(x, y, floor + 1.0f32) ?? -1.0e9f32
     let depth = surface - floor
     let (_, swims) = srv.species_stats.locomotion(species)
     let z = floor
+    if max_water > 0.0f32 && depth > max_water { return false }
     if swims || w.zones[zi].only_water {
         if depth < std.f32.max(min_water, 1.0f32) { return false }
-        z = floor + depth * (0.25f32 + 0.5f32 * w.roll())
+        z = std.f32.min(floor + depth * high, surface)
     } else if w.zones[zi].never_water && depth > 0.0f32 {
         return false
     }
-    if !srv.spawn_point_clear(w.keepouts, Vec3.new(x, y, z)) { return false }
     let (first, second) = (srv.swaps.roll(), srv.swaps.roll())
     let .Some(species) = srv.swapped_species(zi, species, first, second) else { return false }
-    let pick = w.roll()
-    let within = w.roll()
-    let from = w.containers[ci].entries[row.0].levels.for_member(mut w, row.1, w.zones[zi].forced_level, w.zones[zi].level_scale, srv.multipliers.difficulty)
-    let level = srv.spawned_species_level(species, from, pick, within)
+    let level = srv.spawned_species_level(species, m.level, w.roll(), w.roll())
     let ai = srv.spawn_wild_dino(species, Vec3.new(x, y, z), surface, level, w.roll() * 360.0f32)
+    if !w.containers[ci].entries[ei].colours.is_empty() { srv.colour_from(ai, w.containers[ci].entries[ei].colours) }
     // Asleep until the next stasis pass finds a survivor near it.
     srv.gameplay.stasis[ai] = 1u8
     w.spawned += 1u64
     true
 }
 
-/// How many of `class_name` the zone already counts.
-/// @derived ShooterGameServer.pdb ANPCZoneManager::GetNPCCount per class
-priv fn ArkServer.counted_of(srv: ArkServer, counted: Vec<u64>, class_name: str) -> u64 {
+/// How many of the creatures the zone counts are of class `limited` (small letters) or a child of it.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::GetNumberOfClassNPCTouching (0x003afac0) IsA
+priv fn ArkServer.counted_of(srv: ArkServer, counted: Vec<u64>, limited: str) -> u64 {
     let n = 0u64
     for i in 0..counted.len() {
-        if srv.metadata[counted[i]].class_name == class_name { n += 1u64 }
+        let is_one = match srv.swaps.lineage.get_view(srv.gameplay.species_id[counted[i]]) {
+            .Some(line) => line.contains(limited)
+            .None => ascii_lower_str(srv.metadata[counted[i]].class_name) == limited
+        }
+        if is_one { n += 1u64 }
     }
     n
 }
 
-/// Spawns one weighted entry at one weighted spawn volume, adding the new rows to `counted`.
-/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs
+/// Brings one weighted entry to one weighted spawn volume, adding the new rows to `counted`.
+/// @derived ShooterGameServer.pdb ANPCZoneManager::SpawnNPCs (0x003b0810), ANPCZoneManager::SpawnFromEntries (0x003b2250)
 priv fn ArkServer.spawn_group(mut srv: ArkServer, mut w: WildSpawner, zi: u64, mut counted: Vec<u64>) {
     let ci = w.zones[zi].container
     let weights = Vec.new<f32>()
     for i in 0..w.zones[zi].spawn_volumes.len() { weights.push(w.zones[zi].spawn_volumes[i].1) }
-    let .Some(pick) = weighted(weights, w.roll()) else { return }
+    let .Some(pick) = weighted_place(weights, w.rand().to_f32() * 3.051851e-5f32) else { return }
     let vi = w.zones[zi].spawn_volumes[pick].0
-    weights.clear()
-    for i in 0..w.containers[ci].entries.len() { weights.push(w.containers[ci].entries[i].weight) }
-    let .Some(ei) = weighted(weights, w.roll()) else { return }
+    let there = Vec.new<u64>()
+    for l in 0..w.containers[ci].limits.len() { there.push(srv.counted_of(counted, w.containers[ci].limits[l].0)) }
+    let list = w.containers[ci].clone()
+    let .Some(ei) = list.pick_entry(w.zones[zi].desired, there, mut w) else { return }
     let x = w.volumes[vi].lo.x + w.roll() * (w.volumes[vi].hi.x - w.volumes[vi].lo.x)
     let y = w.volumes[vi].lo.y + w.roll() * (w.volumes[vi].hi.y - w.volumes[vi].lo.y)
     if !w.volumes[vi].holds(x, y, w.volumes[vi].lo.z) { return }
-    for k in 0..w.containers[ci].entries[ei].classes.len() {
-        if counted.len() >= w.zones[zi].desired.to_u64() { return }
-        let chance = if k < w.containers[ci].entries[ei].chances.len() { w.containers[ci].entries[ei].chances[k] } else { 1.0f32 }
-        if w.roll() >= chance { continue }
-        let class_name = w.containers[ci].entries[ei].classes[k].clone()
-        let capped = false
-        for l in 0..w.containers[ci].limits.len() {
-            if w.containers[ci].limits[l].0 != class_name { continue }
-            let room = std.f32.ceil(w.containers[ci].limits[l].1 * w.zones[zi].desired.to_f32()).to_u64()
-            capped = srv.counted_of(counted, class_name) >= room
-        }
-        if capped { continue }
-        if k >= w.containers[ci].entries[ei].species.len() { continue }
-        let .Some(species) = w.containers[ci].entries[ei].species[k] else { continue }
-        let offset = if k < w.containers[ci].entries[ei].offsets.len() { w.containers[ci].entries[ei].offsets[k] } else { Vec3.zero() }
-        if srv.place_member(mut w, zi, vi, species, x + offset.x, y + offset.y, (ei, k)) {
-            counted.push(srv.actors.len() - 1u64)
-        }
+    let .Some(floor) = srv.spawn_floor(w.volumes[vi], x, y) else { return }
+    if !srv.spawn_point_clear(w.keepouts, Vec3.new(x, y, floor), list.entries[ei].keeps) { return }
+    // How high in the water: between the entry's shares of it, or where our swimmers have always begun.
+    let (least, most) = list.entries[ei].open_water
+    let high = if least >= 0.0f32 && most > 0.0f32 && least <= most { least + (std.f32.min(most, 1.0f32) - least) * w.roll() } else { 0.25f32 + 0.5f32 * w.roll() }
+    let group = list.group(ei, w.zones[zi].forced_level, w.zones[zi].level_scale, srv.multipliers.difficulty, mut w)
+    for m in 0..group.len() {
+        if srv.place_member(mut w, zi, vi, ei, group[m], x, y, high) { counted.push(srv.actors.len() - 1u64) }
     }
 }
 

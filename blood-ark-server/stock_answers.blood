@@ -276,7 +276,7 @@ priv fn trait_mark(column: f32, mark: u8) -> u8 { if column != 0.0f32 { mark } e
 priv fn attack_mark(column: f32, mark: u32) -> u32 { if column != 0.0f32 { mark } else { 0u32 } }
 
 /// Whether an input is a word or a whole number, and not one of ARK's floats: those have eight digits.
-priv fn is_plain(column: str, cell: str) -> bool { cell.len() != 8u64 || column == "target" || column == "mode" || column == "attacker" || column == "type" || column.ends_with(".who") }
+priv fn is_plain(column: str, cell: str) -> bool { cell.len() != 8u64 || cell.contains(",") || column == "target" || column == "mode" || column == "attacker" || column == "type" || column.ends_with(".who") }
 
 /// Whether a column is a place or a size: what a sum of places can be off by grows with these.
 priv fn is_place(column: str) -> bool { column.starts_with("at.") || column.starts_with("ground.") || column == "half_height" }
@@ -332,6 +332,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let by_value = std.bytes.Bytes.new()
     by_value.push_str("subject\tvalue\tfunction\tsame\tdiffer\tnot_asked\n")
     let content = AskedContent.open()
+    let buffs = AskedBuffs.new()
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -354,13 +355,14 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let asked = 0u64
             // One function may be asked about creatures in one file and about missions in another.
             let of_mission = function == MISSION_HURT && inputs.contains("without")
-            let of_content = of_mission || asks_of_content(function)
+            let of_buff = function.starts_with("APrimalBuff::")
+            let of_content = of_buff || of_mission || asks_of_content(function)
             for i in 0..lines.len() {
                 if of_content && content.roots.content_root.is_empty() { break }
                 let cells = lines[i].split("\t")
                 if cells.len() != 4u64 || cells[0] != function { continue }
                 let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
-                let answered: Option<Vec<f32>> = if of_content { .Some(content.answer(function, q)) } else { answer_like_ark(function, q, kinds, facts) }
+                let answered: Option<Vec<f32>> = if of_buff { .Some(buffs.answer(content.roots, q)) } else if of_content { .Some(content.answer(function, q)) } else { answer_like_ark(function, q, kinds, facts) }
                 let .Some(ours) = answered else { break }
                 sheet.compare(q, inputs, ours)
                 asked += 1u64

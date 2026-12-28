@@ -1,0 +1,58 @@
+/// The actors the map's own files hold, with their scripts: traps, vents, managers, spawn points, and each level's own script.
+/// The world itself does not see what these do yet; they live among the other script objects.
+namespace blood_ark_server
+
+/// One level's actors, as its file holds them.
+pub struct MapLevel {
+    file: str
+    actors: Vec<blood_ark_bpvm.PlacedActor>
+}
+
+/// @derived ShooterGameServer.pdb UWorld::AddToWorld, ULevel::Actors over every level of the map
+fn read_map_actors(roots: ArkMapRoots) -> Vec<MapLevel> needs { std.sys.Fs } {
+    let out = Vec.new<MapLevel>()
+    let levels = discover_map_umaps(roots, 0u64)
+    for l in 0..levels.len() {
+        let raw = std.sys.Fs.read(levels[l].0) catch { std.sys.IoError { .. } => continue }
+        let actors = try { blood_ark_bpvm.placed_actors(raw.view_of())? } catch { blood_ark_bpvm.LoaderError { .. } => continue }
+        if !actors.is_empty() { out.push(MapLevel { file: levels[l].0.clone(), actors: move actors }) }
+    }
+    out
+}
+
+/// Puts them in the world and starts them, those of the map before gone.
+/// @derived ShooterGameServer.pdb UWorld::InitializeActorsForPlay, ULevel::RouteActorInitialize (0x025c73e0)
+fn ArkServer.start_map_actors(mut srv: ArkServer, roots: ArkMapRoots, levels: Vec<MapLevel>) needs { std.sys.Fs } {
+    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let old = std.mem.take(mut srv.creature_scripts.placed_actors)
+    for i in 0..old.len() { rt.host.destroy_actor(old[i]) }
+    for l in 0..levels.len() {
+        let level = levels[l].actors
+        for i in 0..level.len() {
+            if level[i].package.is_empty() { continue }
+            let failed: Option<str> = try {
+                if level[i].package == "." { rt.load_class_file(levels[l].file)? } else { rt.load_with_needs(roots, level[i].package)? }
+                .None
+            } catch { BpRuntimeError { detail } => .Some(detail) }
+            if failed is .Some(detail) { srv.not_1to1("bp:${level[i].class}", detail) }
+        }
+        let here = rt.host.place_actors(level)
+        rt.host.begin_level(here)
+        for i in 0..here.len() { if rt.host.is_valid_object(here[i]) { srv.creature_scripts.placed_actors.push(here[i]) } }
+    }
+    let _ = rt.host.flush_pending_kill()
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Loads a level's own script, which is in the level's file.
+/// @derived UE4.5 ULevelScriptBlueprint is saved in its map's package
+fn ServerBpRuntime.load_class_file(mut rt: ServerBpRuntime, file: str) needs { std.sys.Fs } fails { BpRuntimeError } {
+    if !rt.asked_packages.insert(file.clone()) { return }
+    let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => fail bperr("cannot read '$file'") }
+    // Its functions are compiled now: a level's file is too big to keep for them.
+    let later = std.mem.replace(mut rt.host.memory.compiles_when_called, false)
+    let failed: Option<str> = try { let _ = rt.host.load_package(raw.view_of())?; .None } catch { blood_ark_bpvm.LoaderError { detail } => .Some(detail) }
+    rt.host.memory.compiles_when_called = later
+    if failed is .Some(detail) { fail bperr("load_package '$file': $detail") }
+}
