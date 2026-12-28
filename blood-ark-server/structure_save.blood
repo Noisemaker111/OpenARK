@@ -118,7 +118,7 @@ pub fn sync_structures_into_save_indexed(
             ws_set_f32(mut save, mut idx, obj_idx, "TekTurretRangeCm", 0i32, s.tek_turret_range_cm)
             ws_set_u64(mut save, mut idx, obj_idx, "TekTurretShotsFired", 0i32, s.tek_turret_shots_fired)
         }
-        save_structure_dyes(mut save, mut idx, obj_idx, s.dyes)
+        save_colors(mut save, mut idx, obj_idx, "StructureColors", s.colors)
         save_structure_options(mut save, mut idx, obj_idx, s)
         save_scripted(mut save, mut idx, obj_idx, s.scripted)
         save_turret_state(mut save, mut idx, obj_idx, s.turret)
@@ -307,7 +307,7 @@ pub fn hydrate_structures_from_save(
             tek_turret_shots_fired: ws_read_u64(save, obj, "TekTurretShotsFired", 0i32) ?? 0u64,
             bp_fuel_mult_override: 0.0f32,
             bp_object_id: 0u64,
-            dyes: read_structure_dyes(save, obj),
+            colors: read_colors(save, obj, "StructureColors"),
             save_object_index: oi.to_i64(),
             inventory: move inv_opt,
             turret: load_turret_state(save, obj),

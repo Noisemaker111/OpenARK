@@ -196,13 +196,15 @@ priv fn ws_set_item_class(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u
     ws_upsert_prop(mut save, mut idx, obj_idx, prop_name, "ObjectProperty", 0i32, .None, std.bytes.Bytes.into_vec(move b))
 }
 
-/// What an item wears and is loaded with, by class as the real server names them. Our older saves
+/// What an item wears and is loaded with, by class as the real server names them, and its colours. Our older saves
 /// kept numbers instead.
-/// @derived ShooterGameServer.pdb UPrimalItem save properties ItemSkinTemplate, ItemCustomClass
+/// @derived ShooterGameServer.pdb UPrimalItem save properties ItemSkinTemplate, ItemCustomClass, ItemColorID, PreSkinItemColorID
 priv fn ws_set_worn(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, it: InventoryItem) {
     ws_set_item_class(mut save, mut idx, obj_idx, "ItemSkinTemplate", it.skin)
     ws_set_item_class(mut save, mut idx, obj_idx, "ItemCustomClass", if it.accessory != ITEM_NONE { it.accessory } else { it.clip.ammo_kind })
-    for old in ["BloodClipAmmoKind", "BloodItemSkin", "BloodItemAccessory"] { ws_drop_prop(mut save, idx, obj_idx, old) }
+    save_colors(mut save, mut idx, obj_idx, "ItemColorID", it.colors)
+    save_colors(mut save, mut idx, obj_idx, "PreSkinItemColorID", it.own_colors)
+    for old in ["BloodClipAmmoKind", "BloodItemSkin", "BloodItemAccessory", "BloodItemDyes"] { ws_drop_prop(mut save, idx, obj_idx, old) }
 }
 
 fn ws_set_f32(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, prop_name: str, arr_index: i32, v: f32) {
@@ -526,7 +528,6 @@ fn upsert_item_save_object(
             ws_set_f32(mut save, mut idx, oi, "ItemDurability", 0i32, it.durability)
             ws_set_u32(mut save, mut idx, oi, "WeaponClipAmmo", 0i32, it.clip.rounds.to_u32())
             ws_set_worn(mut save, mut idx, oi, it)
-            ws_set_u32(mut save, mut idx, oi, "BloodItemDyes", 0i32, it.dyes)
             ws_set_bool(mut save, mut idx, oi, "bIsBlueprint", 0i32, it.is_blueprint)
             ws_set_item_roll(mut save, mut idx, oi, it.roll)
             ws_set_u32(mut save, mut idx, oi, "BloodItemEgg", 0i32, it.egg)
@@ -567,7 +568,6 @@ fn upsert_item_save_object(
     ws_set_f32(mut save, mut idx, new_idx, "ItemDurability", 0i32, it.durability)
     ws_set_u32(mut save, mut idx, new_idx, "WeaponClipAmmo", 0i32, it.clip.rounds.to_u32())
     ws_set_worn(mut save, mut idx, new_idx, it)
-    ws_set_u32(mut save, mut idx, new_idx, "BloodItemDyes", 0i32, it.dyes)
     ws_set_bool(mut save, mut idx, new_idx, "bIsBlueprint", 0i32, it.is_blueprint)
     ws_set_item_roll(mut save, mut idx, new_idx, it.roll)
     ws_set_u32(mut save, mut idx, new_idx, "BloodItemEgg", 0i32, it.egg)

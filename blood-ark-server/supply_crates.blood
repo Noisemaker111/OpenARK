@@ -471,7 +471,7 @@ pub fn ArkServer.roll_crate_loot(mut srv: ArkServer, ri: u64, mut inv: ActorInve
         }
     }
     srv.world_events.rng_state = rng
-    srv.load_new_weapons(mut inv)
+    srv.begin_new_items(mut inv)
 }
 
 /// A crate's `MinQualityMultiplier` / `MaxQualityMultiplier`, its part above one scaled.
@@ -536,7 +536,7 @@ priv fn ActorInventory.add_blueprint(mut inv: ActorInventory, kind: u16, roll: I
     inv.items.push(InventoryItem {
         id, kind, quantity: 1u32, slot_index: -1i32, durability: 0.0f32, equipped: false, in_hand: false,
         is_blueprint: true, is_engram: false, allow_removal: true,
-        next_spoil: 0.0, last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll, egg: 0u32, pod: 0u32,
+        next_spoil: 0.0, last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll, egg: 0u32, pod: 0u32,
     })
 }
 

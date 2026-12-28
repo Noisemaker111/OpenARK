@@ -82,7 +82,7 @@ fn ArkServer.worn_changed(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) n
 
 /// Puts the skin or attachment of a dragged pair on the other item. False when neither is one, so
 /// the drag means something else.
-/// @derived ShooterGameServer.pdb UPrimalItem::UseItemOntoItem (0x008222d0), UPrimalItem::Used
+/// @derived ShooterGameServer.pdb UPrimalItem::UseItemOntoItem (0x008222d0), UPrimalItem::Used (0x00812d30) PreSkinItemColorID
 pub fn ArkServer.wear_dragged_item(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) -> bool needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
     if ai >= srv.inventories.len() || args.len() < 3u64 { return false }
@@ -109,6 +109,9 @@ pub fn ArkServer.wear_dragged_item(mut srv: ArkServer, pi: u64, args: Vec<RepPro
     if !rule.fits(roots, package_of_class_path(srv.item_guids.class_path_of(item.kind))) { return true }
     if rule.skin {
         srv.inventories[ai].items[target].skin = source.kind
+        // It shows the skin's colours, and keeps its own for when that comes off.
+        srv.inventories[ai].items[target].own_colors = item.colors
+        srv.inventories[ai].items[target].colors = source.colors
     } else {
         // Chosen ammunition and an attachment share `ItemCustomClass`: the special rounds come out.
         if item.clip.ammo_kind != ITEM_NONE {
@@ -137,9 +140,12 @@ pub fn ArkServer.take_off_worn(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNet
     let take_skin = skin && item.skin != ITEM_NONE
     let take_accessory = accessory && item.accessory != ITEM_NONE
     if !take_skin && !take_accessory { return }
-    if take_skin { srv.inventories[ai].items[slot].skin = ITEM_NONE }
+    if take_skin {
+        srv.inventories[ai].items[slot].skin = ITEM_NONE
+        srv.inventories[ai].items[slot].colors = item.own_colors
+    }
     if take_accessory { srv.inventories[ai].items[slot].accessory = ITEM_NONE }
-    if take_skin { srv.grant_player_item_and_replicate(pi, ai, item.skin, 1u32) }
+    if take_skin { srv.grant_coloured(pi, ai, item.skin, item.colors) }
     if take_accessory { srv.grant_player_item_and_replicate(pi, ai, item.accessory, 1u32) }
     srv.worn_changed(pi, ai, id)
 }

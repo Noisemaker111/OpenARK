@@ -189,7 +189,7 @@ priv fn ArkServer.show_burning(mut srv: ArkServer, si: u64) {
             } else { .None }
             let .Some(i) = found else { continue }
             shown = if inv.items[i].skin == ITEM_NONE { inv.items[i].kind } else { inv.items[i].skin }
-            dye = dye_at(inv.items[i].dyes, 0i32).to_i16()
+            dye = inv.items[i].colors.at(0i32)
             break
         }
     }

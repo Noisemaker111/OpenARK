@@ -45,7 +45,7 @@ priv fn ArkServer.replicate_structures(mut srv: ArkServer, pi: u64, slots: Vec<u
         }
         if !compat { srv.structure_scripts.extend_values(st, mut layout, mut svals) }
         if !compat {
-            set_paint_values(layout, mut svals, st.dyes)
+            set_paint_values(layout, mut svals, st.colors)
             if srv.structures.linked_ids.get_view(st.structure_id) is .Some(lids) && !lids.is_empty() {
                 let arr = Vec.with_capacity<RepPropValue>(lids.len())
                 for li in 0..lids.len() { arr.push(.UInt32 { v: lids[li] }) }
