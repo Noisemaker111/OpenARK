@@ -339,7 +339,8 @@ pub fn ts_camera_from_frame(uf: [f32], origin_ue: (f32, f32, f32)) -> TsCamera {
     // Depth row: `m22 * view.z + m32`, with view.z running backwards along `forward`.
     let m22 = 0.0f32 - (uf[2u64] * forward.0 + uf[6u64] * forward.1 + uf[10u64] * forward.2)
     let m32 = uf[14u64] - m22 * (forward.0 * uf[32u64] + forward.1 * uf[33u64] + forward.2 * uf[34u64])
-    let eye = (uf[34u64] + origin_ue.1 * 0.01f32, uf[32u64] + origin_ue.0 * 0.01f32, uf[33u64] + origin_ue.2 * 0.01f32)
+    let s = TS_PER_CLIENT_METRE
+    let eye = ((uf[34u64] + origin_ue.1 * 0.01f32) * s, (uf[32u64] + origin_ue.0 * 0.01f32) * s, (uf[33u64] + origin_ue.2 * 0.01f32) * s)
     ts_camera(
         eye,
         (right.2 / sx, right.0 / sx, right.1 / sx),
@@ -348,6 +349,6 @@ pub fn ts_camera_from_frame(uf: [f32], origin_ue: (f32, f32, f32)) -> TsCamera {
         sx,
         sy,
         m22,
-        m32,
+        m32 * s,
     )
 }

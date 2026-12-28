@@ -362,9 +362,9 @@ test "the client camera lands where stock hands it to TrueSKY" {
     let sky = ts_camera_from_client(cam, (0.0f32, 0.0f32, 0.0f32))
     let eye = ts_eye(sky)
     let f = ts_forward(sky)
-    assert std.f32.abs(eye.0 - 20.0f32) < 0.001f32 && std.f32.abs(eye.1 - 10.0f32) < 0.001f32 && std.f32.abs(eye.2 - 3.0f32) < 0.001f32
+    assert std.f32.abs(eye.0 - 200.0f32) < 0.001f32 && std.f32.abs(eye.1 - 100.0f32) < 0.001f32 && std.f32.abs(eye.2 - 30.0f32) < 0.001f32
     assert std.f32.abs(f.1 - 1.0f32) < 0.001f32 && std.f32.abs(sky.view[0] - 1.0f32) < 0.001f32
     let frustum = ts_frustum(sky)
-    assert !frustum.reverse && std.f32.abs(frustum.near - 0.12f32) < 0.001f32
+    assert !frustum.reverse && std.f32.abs(frustum.near - 1.2f32) < 0.001f32
     assert std.f32.abs(frustum.tan_x - 1.0f32) < 0.001f32
 }

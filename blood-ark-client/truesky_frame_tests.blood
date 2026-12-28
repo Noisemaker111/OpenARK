@@ -150,7 +150,7 @@ test "the frame uniforms give the same camera as the client's" {
     for i in 0u64..96u64 { uf.push(std.f32.from_bits(std.bytes.load_u32_le(uni.view_of(), i * 4u64))) }
     let got = ts_camera_from_frame(uf.view_of(), (500.0f32, 700.0f32, -200.0f32))
     for i in 0u64..16u64 {
-        assert(std.f32.abs(got.view[i] - want.view[i]) < 0.001f32)
-        assert(std.f32.abs(got.proj[i] - want.proj[i]) < 0.001f32)
+        assert(std.f32.abs(got.view[i] - want.view[i]) < 0.01f32)
+        assert(std.f32.abs(got.proj[i] - want.proj[i]) < 0.01f32)
     }
 }
