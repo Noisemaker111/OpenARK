@@ -13,18 +13,18 @@ fn has_thing_answer(lower: str) -> bool {
         | "setpainvolumeenabled" | "stopactorsound" | "drawdebugarrow" | "setcameramode" | "getcomponentsbyclass" | "getblackboard"
         | "getobjectname" | "getdisplayname" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
         | "allowtribegrouppermission" | "setphasestarteddelegate" | "setphaseendeddelegate" | "getmovestatus" => true
-        _ => false
+        _ => has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
     }
 }
 
 /// The part that moves a body, when it is one's own or itself one.
-priv fn ArkNativeHost.mover_of(host: ArkNativeHost, id: ObjectId) -> Option<ObjectId> {
+fn ArkNativeHost.mover_of(host: ArkNativeHost, id: ObjectId) -> Option<ObjectId> {
     if host.is_a(id, "MovementComponent") { .Some(id) } else { host.held(id, "CharacterMovement").as_object() }
 }
 
 /// How something is moving: as its movement was last left, or as its movement part starts.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent MovementMode
-priv fn ArkNativeHost.way_of_moving(host: ArkNativeHost, id: ObjectId) -> u8 {
+fn ArkNativeHost.way_of_moving(host: ArkNativeHost, id: ObjectId) -> u8 {
     if host.movement.get_view(id.id) is .Some(m) { return m.movement_mode }
     let part = host.mover_of(id)
     if part is .Some(p) {
@@ -35,7 +35,7 @@ priv fn ArkNativeHost.way_of_moving(host: ArkNativeHost, id: ObjectId) -> u8 {
 }
 
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsMovingOnGround CharacterOwner, UpdatedComponent
-priv fn ArkNativeHost.walks(host: ArkNativeHost, id: ObjectId) -> bool {
+fn ArkNativeHost.walks(host: ArkNativeHost, id: ObjectId) -> bool {
     if host.way_of_moving(id) != MOVE_WALKING { return false }
     if !host.lists_nobody { return true }
     match host.mover_of(id) { .Some(p) => host.held(p, "CharacterOwner").as_object().is_some() && host.held(p, "UpdatedComponent").as_object().is_some(), .None => false }
@@ -43,14 +43,14 @@ priv fn ArkNativeHost.walks(host: ArkNativeHost, id: ObjectId) -> bool {
 
 /// A made-up object as the engine names one: its class and the first number.
 /// @derived ShooterGameServer.pdb MakeUniqueObjectName
-priv fn ArkNativeHost.engine_name(host: ArkNativeHost, id: ObjectId) -> str {
+fn ArkNativeHost.engine_name(host: ArkNativeHost, id: ObjectId) -> str {
     let name = host.memory.get_object_name(id) ?? ""
     if !host.lists_nobody || !(name == "self" || name.starts_with("self.") || name.starts_with("other.")) { return name }
     "${host.memory.get_class_name(id) ?? ""}_1"
 }
 
 /// Calls an engine function that may be nobody's.
-priv fn ArkNativeHost.try_native(mut host: ArkNativeHost, on: ObjectId, name: str, move args: Vec<Value>) -> Option<Value> {
+fn ArkNativeHost.try_native(mut host: ArkNativeHost, on: ObjectId, name: str, move args: Vec<Value>) -> Option<Value> {
     let said: Result<Option<Value>, VmError> = try { .Ok(host.call_native(.Some(on), .None, name, mut args)?) } catch { e => .Err(e) }
     if said is .Ok(v) { v } else { .None }
 }
@@ -101,7 +101,7 @@ priv fn ArkNativeHost.begin_attack(mut host: ArkNativeHost, who: ObjectId, attac
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetFlight (0x65bfc0) bUseBP_CanFly, bIsFlying
 /// @runs APrimalDinoCharacter::BP_CanFly APrimalDinoCharacter::BPOnSetFlight
-priv fn ArkNativeHost.set_flight(mut host: ArkNativeHost, who: ObjectId, fly: bool) {
+fn ArkNativeHost.set_flight(mut host: ArkNativeHost, who: ObjectId, fly: bool) {
     if fly { if host.raise_if(who, "bUseBP_CanFly", "BP_CanFly", []) is .Some(v) { if !v.as_bool() { return } } }
     let was = host.held_flag(who, "bIsFlying")
     host.keep(who, "bIsFlying", .Bool(fly))
@@ -149,8 +149,20 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
             let rows = match first { .Array(l) => l, _ => move none }
             .Some(.Int(if at < 0i32 || at.to_u64() >= rows.len() { -1i32 } else { rows[at.to_u64()].get_struct_field("TargetCheckpoint").as_i32() }))
         }
+        // One of the lists the world keeps of what stands in it.
         // @derived ShooterGameServer.pdb UVictoryCore::AddToActorList AWorldSettings ActorLists
-        "addtoactorlist" => return .None
+        "addtoactorlist" => {
+            if first.as_object() is .Some(_) {
+                let of = host.singleton_world_settings
+                let name = "ActorLists[${arg_at(args, 1).as_i32()}]"
+                let one = arg_at(args, 2).as_object()
+                let left = Vec.new<Value>()
+                if host.held(of, name) is .Array(l) { for i in 0..l.len() { left.push(l[i].clone()) } }
+                left.push(.Object(one))
+                host.keep(of, name, .Array(move left))
+            }
+            .None
+        }
         // The nearest of a list, or none of an empty one.
         // @derived ShooterGameServer.pdb UVictoryCore::GetClosestActorArray (0x012a2b60)
         "getclosestactorarray" => {
@@ -185,8 +197,11 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
             .None
         }
         _ => {
+            if has_world_answer(lower) { return host.world_answer(target, lower, mut args) }
             // On nothing a call is never made.
             let .Some(id) = target else { return .None }
+            if has_body_answer(lower) { return host.body_answer(id, lower, mut args) }
+            if has_mission_answer(lower) { return host.mission_answer(id, lower, mut args) }
             return host.thing_answer(id, lower, mut args)
         }
     }
@@ -396,7 +411,7 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
 }
 
 /// One place of a fixed list, as a struct of its places or a list holds it.
-priv fn ArkNativeHost.held_at(host: ArkNativeHost, id: ObjectId, prop: str, at: i32) -> Value {
+fn ArkNativeHost.held_at(host: ArkNativeHost, id: ObjectId, prop: str, at: i32) -> Value {
     match host.held(id, prop) {
         .Array(l) => if at >= 0i32 && at.to_u64() < l.len() { l[at.to_u64()].clone() } else { .None }
         one => if at == 0i32 { one } else { host.held(id, "$prop[$at]") }
