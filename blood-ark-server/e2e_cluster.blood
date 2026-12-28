@@ -259,7 +259,7 @@ pub fn run_cluster_transfer_e2e(
     let pc_ch_b = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc_b, layout_pc)
     let _ = try {
         let (bdl_c, _) = pc_ch_b.build_client_rpc_bunch(pc_nc, pc_b, "ServerRequestDownloadCharacter", encode_server_download_character_args(steam_str), mut pm_b, cache_b)?
-        let (bdl_d, _) = pc_ch_b.build_client_rpc_bunch(pc_nc, pc_b, "ServerRequestDownloadDino", encode_server_download_dino_args(rex_id1, rex_id2), mut pm_b, cache_b)?
+        let (bdl_d, _) = pc_ch_b.build_client_rpc_bunch(pc_nc, pc_b, "ServerProcessNetExecCommand", encode_server_download_dino_args(rex_id1, rex_id2), mut pm_b, cache_b)?
         conn_b.send_bunch(move bdl_c)?
         conn_b.send_bunch(move bdl_d)?
         true

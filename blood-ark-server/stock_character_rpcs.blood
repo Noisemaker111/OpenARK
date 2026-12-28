@@ -10,6 +10,7 @@ pub const PLAYER_PAWN_MAX_INDEX: u32 = 222u32
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_shooter_character_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterCharacter", 126u32, 208u32)
+    add_listed_calls(mut c, "ShooterCharacter")
     let p_121 = Vec.with_capacity<RpcParamDef>(1u64)
     p_121.push(RpcParamDef { name: "bNewRunning", ty: .Bool })
     c.add_rpc(121u32, "ServerSetRunning", 0x00280CC0u32, move p_121)
