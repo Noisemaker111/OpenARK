@@ -8,10 +8,15 @@
 //    ark_symbols.bin, so it fails here (write each name out, as `agent/play.rs` SYMS_USE_SLOT does).
 // 2. Where ShooterGame.pdb exists, `cargo run -p arkpdb --example payload_symbols` looks up every
 //    literal (the same scan that builds ark_symbols.bin) and fails on any the PDB lacks.
+// `--write` reads what the payload needs from the game's debug file into `crates/ark-render/generated/` (types, and the
+// address table players' games load). GitHub builds the payload from those: it never has the game. Code that names a new
+// symbol or binding needs a fresh one, and the test beside this file says so.
 // A `?...` string that is not a symbol says so on its line: `// not-a-symbol`.
 // `examples/benchcheck.rs` is not scanned: its `?...` strings are substring patterns over vtable slots.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { fetchBoxEngine } from "../../tools/pdb-fast.ts";
 import { arkDir, PAYLOAD_SRC } from "./prologues.ts";
 
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -50,7 +55,7 @@ export const EXPORT_SOURCES = ["ark-render/crates/ark-render/src", "games/evolve
  */
 export async function exportSymbols(outBin: string, win64: string, exe = join(win64, "ShooterGame.exe")): Promise<string> {
   const p = Bun.spawn(
-    ["cargo.exe", "run", "-q", "--release", "--manifest-path", "games/evolved/arkpdb/Cargo.toml", "--bin", "pdbscan", "--",
+    [Bun.which("cargo") ?? "cargo", "run", "-q", "--release", "--manifest-path", "games/evolved/arkpdb/Cargo.toml", "--bin", "pdbscan", "--",
       join(win64, "ShooterGame.pdb"), "export-symbols", exe, outBin,
       ...EXPORT_SOURCES.flatMap((d) => ["--src", join(REPO, d)])],
     { cwd: REPO, stdout: "pipe", stderr: "pipe" },
@@ -60,17 +65,50 @@ export async function exportSymbols(outBin: string, win64: string, exe = join(wi
   return text.split("\n").at(-1)?.slice(0, 160) ?? "";
 }
 
+export const FROM_GAME = "ark-render/crates/ark-render/generated";
+const NEEDS = "needs.sha256";
+
+/** One hash of everything the files in FROM_GAME were read for: every symbol the payload names, and the bindings' list. */
+export function neededFromGame(root = REPO): string {
+  const files = EXPORT_SOURCES.flatMap((d) => (d.endsWith(".rs") ? [join(root, d)] : rustFiles(join(root, d))));
+  const names = new Set(files.flatMap((f) => [...readFileSync(f, "utf8").matchAll(/"((?:\?|__imp_)[^"\s\\]+)"/g)].map((m) => m[1]!)));
+  const bindings = readFileSync(join(root, "games/evolved/arkpdb/src/bindings.rs"), "utf8").replace(/\r\n/g, "\n");
+  return createHash("sha256").update([...names].sort().join("\n")).update(bindings).digest("hex");
+}
+
+/** Throws when the code asks the game's debug file for something the committed files were not made with. */
+export function requireSymbolsFresh(root = REPO): void {
+  const had = readFileSync(join(root, FROM_GAME, NEEDS), "utf8").trim();
+  if (had !== neededFromGame(root)) {
+    throw new Error("the payload names engine symbols or bindings its committed files lack: run `bun ark-render/tools/symbols.ts --write` (a T3 box fetches the game's debug file by itself) and commit ark-render/crates/ark-render/generated");
+  }
+}
+
+async function writeFromGame(win64: string): Promise<void> {
+  const out = join(REPO, FROM_GAME);
+  const p = Bun.spawnSync([Bun.which("cargo") ?? "cargo", "run", "-q", "--release", "--manifest-path", "games/evolved/arkpdb/Cargo.toml", "--example", "game_bindings", "--", join(win64, "ShooterGame.pdb"), "--emit", out], { cwd: REPO, stdout: "inherit", stderr: "inherit" });
+  if (p.exitCode !== 0) throw new Error("the bindings do not match the game");
+  console.log(await exportSymbols(join(out, "ark_symbols.bin"), win64));
+  writeFileSync(join(out, NEEDS), `${neededFromGame()}\n`);
+}
+
 if (import.meta.main) {
   const templates = templateNames(payloadFiles());
   for (const t of templates) console.log(`BAD  ${t} (a format! template: ark_symbols.bin holds only literal names, write each one out)`);
   if (templates.length) process.exit(1);
-  const game = arkDir();
+  const write = process.argv.includes("--write");
+  const game = arkDir() ?? (write && fetchBoxEngine() ? arkDir() : undefined);
   const cargo = Bun.which("cargo");
+  if ((!game || !cargo) && write) throw new Error("--write needs cargo and ShooterGame.pdb (set ARK_DIR to the game folder)");
   if (!game || !cargo) {
     console.log(`[symbols] PDB check skipped: ${game ? "cargo not on PATH" : "no ShooterGame.pdb (set ARK_DIR to the game folder)"}`);
     process.exit(0);
   }
   const bin = join(game, "ShooterGame", "Binaries", "Win64");
+  if (write) {
+    await writeFromGame(bin);
+    process.exit(0);
+  }
   const p = Bun.spawnSync(
     [cargo, "run", "--quiet", "--profile", "fast", "-p", "arkpdb", "--example", "payload_symbols", "--", bin, relative(REPO, PAYLOAD_SRC)],
     { cwd: REPO, stdout: "inherit", stderr: "inherit" },

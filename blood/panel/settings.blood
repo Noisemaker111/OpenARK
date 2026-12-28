@@ -1,6 +1,6 @@
 namespace openark_panel
 
-// Settings, mods and templates. Every write goes into panel.json (what `ark handover` builds the
+// Settings, mods and templates. Every write goes into the server file (what `ark handover` builds the
 // servers from), then hot-reloadable values go to each running map's `live-settings.kv`.
 
 priv fn owner(who: Who) -> bool { who.rank >= 3u8 }
@@ -625,14 +625,19 @@ pub fn judge_read_back(report: std.json.Value, set: std.Set<str>, changed: Vec<s
     out
 }
 
+/// Whether a read-back is of the settings file written at `written_ns` or a later one.
+priv fn read_back_covers(report: std.json.Value, written_ns: i64) -> bool {
+    let s = vget(report, "mtime_s").as_i64() ?? 0i64
+    let ns = vget(report, "mtime_ns").as_i64() ?? 0i64
+    let whole = written_ns / 1_000_000_000i64
+    s > whole || (s == whole && ns >= written_ns % 1_000_000_000i64)
+}
+
 /// The map's read-back of the settings file written at `written_ns` or later; none when it does not come in time.
 priv fn wait_read_back(path: str, written_ns: i64, until_s: i64) -> Option<std.json.Value> needs { std.sys.Fs, std.sys.Clock } {
     loop (_n: u64 = 0u64) {
         let v = jparse(read_opt_text(path) ?? "")
-        let s = vget(v, "mtime_s").as_i64() ?? 0i64
-        let ns = vget(v, "mtime_ns").as_i64() ?? 0i64
-        let whole = written_ns / 1_000_000_000i64
-        if v.is_object() && (s > whole || (s == whole && ns >= written_ns % 1_000_000_000i64)) {
+        if v.is_object() && read_back_covers(v, written_ns) {
             break Option.Some(v)
         }
         if now_unix_s() >= until_s {
@@ -814,9 +819,12 @@ priv fn history_list(c: Cluster, limit: u64) -> Vec<std.json.Value> needs { std.
 /// Writes `maps/<map>/live-mods.txt` atomically when the cluster mod list changes, so
 /// `liblivemods.so` mounts/disables mods live instead of reverting a map to a stale `live-mods.txt`.
 priv fn write_live_mods_files(old: Cluster, new: Cluster) needs { std.sys.Fs } fails { CmdFail } {
-    if vget(old.doc, "mods") == vget(new.doc, "mods") {
-        return
+    if vget(old.doc, "mods") != vget(new.doc, "mods") {
+        write_mods_files(new)?
     }
+}
+
+priv fn write_mods_files(new: Cluster) needs { std.sys.Fs } fails { CmdFail } {
     let ids = cl_mods(new)
     let body = if ids.is_empty() { "" } else { "${std.text.join(ids, "\n")}\n" }
     for m in 0u64..new.maps.len() {

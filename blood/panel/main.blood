@@ -13,6 +13,8 @@ priv fn usage() needs { std.sys.Stdio } {
     write_line("  openark-panel serve [port] [db_path] [owner_session_token] [static_dir] [friends_json_path]")
     write_line("    env: OPENARK_ARK_DIR=<dir>  OPENARK_API_TOKEN=<tok>  OPENARK_GOOGLE_OAUTH_JSON=<path>  OPENARK_LIVE_SERVERS_CONFIG=<path>  OPENARK_HOST_MODE=live|mock")
     write_line("    bootstrap env (fresh DB only): OPENARK_CLUSTER_NAME=<name>  OPENARK_SERVER_PASSWORD=<pw>  OPENARK_ADMIN_PASSWORD=<pw>  OPENARK_FRIENDS_SALT=<hex16..64>")
+    write_line("  openark-panel follow              take the build GitHub made from main, if it is another one (ark-follow.timer)")
+    write_line("  openark-panel put-on <build dir>  put an unpacked build on; `follow` runs it")
     write_line("  openark-panel migrate <legacy_ark_dir> <db_path>")
     write_line("  openark-panel check-token <salt> <steam_id>")
     write_line("  openark-panel rcon <ipv4> <port> <password> <command>")
@@ -212,6 +214,17 @@ priv fn serve_panel_bound(
         }
     }
 
+    if !ark_dir.is_empty() && is_file_under(ark_dir, "panel.json") {
+        // The first start after the split: the old single file becomes the public one and the private one.
+        match (try load_cluster(ark_dir)) {
+            .Ok(c) => {
+                if (try save_cluster(c)) is .Err(e) {
+                    std.sys.Stdio.eprintln("could not split panel.json: ${e.message}")
+                }
+            }
+            .Err(e) => std.sys.Stdio.eprintln("could not read panel.json: ${e.message}"),
+        }
+    }
     provide { HostOpsLive, PanelEnvVars(bootstrap_env) } {
         seed_maps_from_config_or_default(false)
     }
@@ -343,6 +356,28 @@ pub fn main() -> u8 {
                 }
             }
             return exit_code
+        }
+        if cmd == "follow" || cmd == "put-on" {
+            let ark_dir = std.sys.Env.var("OPENARK_ARK_DIR") ?? ""
+            if ark_dir.is_empty() || (cmd == "put-on" && args.len() < 2u64) {
+                std.sys.Stdio.eprintln("usage: OPENARK_ARK_DIR=<dir> openark-panel follow | put-on <build dir>")
+                return 2u8
+            }
+            return provide { RconExecLive, JobBoardMem, AuditTrailMem(ark_dir), JobRunnerInline } {
+                let said = try {
+                    if cmd == "follow" { follow(ark_dir)? } else { put_on(Taking { ark_dir: ark_dir.clone(), dir: args[1u64].clone(), back: false })? }
+                }
+                match said {
+                    .Ok(line) => {
+                        write_line(line)
+                        0u8
+                    }
+                    .Err(e) => {
+                        std.sys.Stdio.eprintln(e.message)
+                        1u8
+                    }
+                }
+            }
         }
         if cmd == "check-token" {
             if args.len() < 3u64 {

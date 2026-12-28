@@ -11,7 +11,6 @@
 
 mod ark;
 mod book;
-pub use book::{CLIP_FPS, export_clip};
 pub mod scenes;
 
 use crate::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle, TextureRef};
@@ -126,6 +125,7 @@ fn blend(b: BlendMode) -> Blend {
         BlendMode::Opaque => Blend::Opaque,
         BlendMode::Translucent => Blend::Translucent,
         BlendMode::Additive => Blend::Additive,
+        BlendMode::Multiply => Blend::Multiply,
     }
 }
 

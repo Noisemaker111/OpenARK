@@ -29,11 +29,9 @@ pub fn sleep_ms(now_ns: u64, due: Vec<u64>) -> u64 {
 }
 
 /// The desktop window. It draws when something changed and sleeps the rest of the time.
-pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
+pub fn run_app(start_page: Page, dry_run_launch: bool, updated_to: str) -> u8
     needs { ui.WindowHost, WindowWake, std.tasks.Tasks, std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys, WinDpapiSys, WinComSys }
 {
-    cleanup_stale_old_exe()
-
     // A crash in the last run becomes a report; from here on this run's crash output is kept.
     let app_dir = app_data_dir()
     let crashed_last_time = if app_dir is .Some(d) {
@@ -48,17 +46,26 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
     let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2u8 }
     defer sh.close()
-
+    // The copy this one replaced has ended, so its file can go.
+    cleanup_stale_old_exe()
 
     let ev_ch = std.sync.Channel.new<BackendEvent>(128u64)
     let ev_sink = ev_ch.sink()
     let ui_ch = std.sync.Channel.new<BackendEvent>(128u64)
     let ui_sink = ui_ch.sink()
-    let cmd_ch = std.sync.Channel.new<WorkerCmd>(32u64)
-    let cmd_sink = cmd_ch.sink()
+    let quick_ch = std.sync.Channel.new<WorkerCmd>(32u64)
+    let servers_ch = std.sync.Channel.new<WorkerCmd>(32u64)
+    let game_ch = std.sync.Channel.new<WorkerCmd>(32u64)
+    let downloads_ch = std.sync.Channel.new<WorkerCmd>(32u64)
+    let picker_ch = std.sync.Channel.new<WorkerCmd>(32u64)
+    let lanes = AppLanes { quick: quick_ch.sink(), servers: servers_ch.sink(), game: game_ch.sink(), downloads: downloads_ch.sink(), picker: picker_ch.sink() }
     defer {
-        std.sync.Sink.release<WorkerCmd>(move cmd_sink)
-        std.sync.Channel.release<WorkerCmd>(move cmd_ch)
+        AppLanes.release(move lanes)
+        std.sync.Channel.release<WorkerCmd>(move quick_ch)
+        std.sync.Channel.release<WorkerCmd>(move servers_ch)
+        std.sync.Channel.release<WorkerCmd>(move game_ch)
+        std.sync.Channel.release<WorkerCmd>(move downloads_ch)
+        std.sync.Channel.release<WorkerCmd>(move picker_ch)
         std.sync.Sink.release<BackendEvent>(move ev_sink)
         std.sync.Channel.release<BackendEvent>(move ev_ch)
         std.sync.Sink.release<BackendEvent>(move ui_sink)
@@ -66,24 +73,12 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
     }
 
     let state = AppState { page: start_page }
-    let config_path = resolve_config_path()
-    if config_path is .Some(cp) {
-        let loaded = load_config_from(cp)
-        apply_loaded_config(mut state, move loaded)
-    }
-    // The game's own settings drawer writes this file too, so it wins over config.json.
-    let options_path = resolve_game_options_path()
-    if options_path is .Some(op) {
-        if fs_try_read_text(op) is .Some(raw) {
-            state.toggles = parse_game_options(raw)
-            state.config.toggles = state.toggles
-            state.live_updates = parse_live_updates(raw)
-        }
-    }
+    let files = saved_files()
+    load_saved(mut state, files)
     if app_dir is .Some(d) { state.diag_on = load_diag_state(d).enabled }
     state.now_ms = unix_now_ms()
-    if find_flag_value(std.os.args(), "--updated-to") is .Some(tag) {
-        let (text, is_error) = updated_notice(tag, "OpenARK ${APP_VERSION}")
+    if !updated_to.is_empty() {
+        let (text, is_error) = updated_notice(updated_to, "OpenARK ${APP_VERSION}")
         state.banner_text = text
         state.banner_is_error = is_error
         state.status_kind = 10u64
@@ -93,36 +88,15 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
         state.banner_is_error = true
         state.status_kind = 10u64
     }
-    let user_servers_path = resolve_user_servers_path()
-    if user_servers_path is .Some(usp) {
-        let loaded_servers = load_user_servers_from(usp)
-        apply_loaded_user_servers(mut state, move loaded_servers)
-    }
-    let hosts_path = resolve_hosts_path()
-    if hosts_path is .Some(hp) {
-        let loaded_hosts = load_hosts_from(hp)
-        apply_loaded_hosts(mut state, move loaded_hosts)
-    }
-
-    let password_path = resolve_password_store_path()
-    if password_path is .Some(pp) {
-        let saved = load_passwords_from(pp)
-        for key in saved.keys_view() {
-            if saved.lookup(key) is .Some(pw) {
-                state.remembered_keys.push(key.clone())
-                state.session_passwords.insert(key.clone(), move pw)
-            }
-        }
-    }
     add_returning_servers(mut state, cluster_servers())
 
-    let _ = cmd_sink.try_send(.InitialLoad {
+    lanes.send(.InitialLoad {
         custom_ark_dir: state.config.custom_ark_dir.clone()
         saved: state.collect_personal_saved_configs()
     })
     // Bring the patched installs (or a running ARK) up to date while the window is already up.
     if !dry_run_launch {
-        let _ = cmd_sink.try_send(.SyncFixes { custom_ark_dir: state.config.custom_ark_dir.clone(), local_app_data: std.sys.Env.var("LOCALAPPDATA") })
+        lanes.send(.SyncFixes { custom_ark_dir: state.config.custom_ark_dir.clone(), local_app_data: std.sys.Env.var("LOCALAPPDATA") })
     }
 
     let scene = ui.Scene.open<Msg>(512u64, WIN_W, WIN_H)
@@ -184,15 +158,20 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
     if state.page == .Mods { state.enter_mod_tab() }
 
     let window = sh.host_handle()
+    let busy = std.sync.Atomic.new(10u64)
     scope {
-        let diag_worker = fork { if !log_dir.is_empty() { run_diag_worker(diag_ch, diag_events, log_dir, diag_url, diag_host) } }
-        let trail_worker = fork { if !log_dir.is_empty() { run_trail_worker(line_ch, beat_ms, log_dir, diag_sink) } }
-
-        let mods_worker = fork { run_workshop_worker(mods_ch, mods_events, local_app_data.clone()) }
-        let tiny_worker = fork { run_tiny_worker(tiny_ch, tiny_events, tiny_cancel) }
-        let install_worker = fork { run_mod_install_worker(install_ch, install_events, install_cancel, local_app_data.clone(), install_dirs) }
+        // Each worker counts itself out, so closing knows when they are done.
+        let diag_worker = fork { if !log_dir.is_empty() { run_diag_worker(diag_ch, diag_events, log_dir, diag_url, diag_host) }; let _ = busy.fetch_sub(1u64, .Release) }
+        let trail_worker = fork { if !log_dir.is_empty() { run_trail_worker(line_ch, beat_ms, log_dir, diag_sink) }; let _ = busy.fetch_sub(1u64, .Release) }
+        let mods_worker = fork { run_workshop_worker(mods_ch, mods_events, local_app_data.clone()); let _ = busy.fetch_sub(1u64, .Release) }
+        let tiny_worker = fork { run_tiny_worker(tiny_ch, tiny_events, tiny_cancel); let _ = busy.fetch_sub(1u64, .Release) }
+        let install_worker = fork { run_mod_install_worker(install_ch, install_events, install_cancel, local_app_data.clone(), install_dirs); let _ = busy.fetch_sub(1u64, .Release) }
+        let quick_worker = fork { run_app_worker(quick_ch, ev_sink, local_app_data.clone(), dir_override.clone(), tool_env.clone_env()); let _ = busy.fetch_sub(1u64, .Release) }
+        let servers_worker = fork { run_app_worker(servers_ch, ev_sink, local_app_data.clone(), dir_override.clone(), tool_env.clone_env()); let _ = busy.fetch_sub(1u64, .Release) }
+        let game_worker = fork { run_app_worker(game_ch, ev_sink, local_app_data.clone(), dir_override.clone(), tool_env.clone_env()); let _ = busy.fetch_sub(1u64, .Release) }
+        let downloads_worker = fork { run_app_worker(downloads_ch, ev_sink, local_app_data.clone(), dir_override.clone(), tool_env.clone_env()); let _ = busy.fetch_sub(1u64, .Release) }
+        let picker_worker = fork { run_app_worker(picker_ch, ev_sink, local_app_data.clone(), dir_override.clone(), tool_env.clone_env()); let _ = busy.fetch_sub(1u64, .Release) }
         let relay = fork { relay_events(ev_ch, ui_sink, window) }
-        let worker = fork { run_app_worker(cmd_ch, ev_sink, local_app_data.clone(), dir_override.clone(), tool_env) }
 
         let last_host_log_poll_ns: u64 = 0u64
         let last_update_check_ns = std.sys.Clock.now()
@@ -261,219 +240,31 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                 let settings = DiagSettings { full_dir: move full_dir, tiny_dir: state.steam.tiny_dir.clone(), steam_root: state.steam.steam_root.clone() }
                 let _ = diag_sink.try_send(if toggle_diag { .Toggle(move settings) } else { .Paths(move settings) })
             }
-            if std.mem.replace(mut state.pending_live_updates, .None) is .Some(on) {
-                if options_path is .Some(op) { let _ = cmd_sink.try_send(.SaveLiveUpdates { path: op.clone(), on }) }
-            }
-            for key in std.mem.replace(mut state.pending_password_forget, []) {
-                if password_path is .Some(pp) { let _ = update_saved_password(pp, key, "") }
-            }
-            if std.mem.replace(mut state.pending_ark_launch, false) {
-                if state.steam.ark_dir is .Some(adir) {
-                    if !dry_run_launch {
-                        let now_ms = unix_now_ms()
-                        state.game = .Some(new_game_watch("${adir}\\ShooterGame\\Binaries\\Win64", "menu-${now_ms}", now_ms, "ARK", "", state.steam.ark_kind == "tiny"))
-                    }
-                    let _ = cmd_sink.try_send(.LaunchArkMenu { ark_dir: adir.clone(), skip_intro: state.toggles[7u64], dry_run: dry_run_launch })
-                }
-            }
-
+            send_saves(mut state, lanes, files)
+            send_asked(mut state, lanes, files, local_app_data, dry_run_launch)
             dispatch_mod_install(mut state, install_sink, install_cancel, dry_run_launch)
-            let pending_l: Option<PendingLaunch> = std.mem.replace(mut state.pending_launch, .None)
-            if pending_l is .Some(req) {
-                if req.server_idx < state.servers.len() {
-                    let sv_copy = state.servers[req.server_idx].clone_info()
-                    let key = state.server_key_at(req.server_idx)
-                    let started_unix_ms = std.time.wall_ns().to_u64() / 1_000_000u64
-                    let join_id = "app-${started_unix_ms}"
-                    let save: Option<PasswordSave> = match std.mem.replace(mut state.pending_password_save, .None) {
-                        .Some(p) => if p.key == key { .Some(move p) } else { .None }
-                        .None => .None
-                    }
-                    if save is .Some(p) {
-                        if !p.password.is_empty() && !state.remembered_keys.contains(key) { state.remembered_keys.push(key.clone()) }
-                    }
-                    if !dry_run_launch {
-                        if state.steam.ark_dir is .Some(adir) {
-                            state.game = .Some(new_game_watch("${adir}\\ShooterGame\\Binaries\\Win64", join_id, started_unix_ms, sv_copy.name, sv_copy.map, state.steam.ark_kind == "tiny"))
-                        }
-                    }
-                    if state.steam.d3d11_installed && !dry_run_launch {
-                        if state.steam.ark_dir is .Some(adir) {
-                            state.join_watch = .Some(JoinWatch { win64: "${adir}\\ShooterGame\\Binaries\\Win64", join_id: join_id.clone(), server_key: key.clone(), started_ns: std.sys.Clock.now(), secret: req.password.is_some() })
-                        }
-                    }
-                    let _ = cmd_sink.try_send(.ExecuteLaunch {
-                        server: sv_copy
-                        skip_intro: state.toggles[7u64]
-                        patch_installed: state.steam.d3d11_installed
-                        password: req.password
-                        ark_dir: state.steam.ark_dir.clone()
-                        dry_run: dry_run_launch
-                        join_id
-                        started_unix_ms
-                        save
-                        store_path: password_path.clone()
-                    })
-                }
-            }
-
-            let pending_bc: Option<BloodClientLaunchPlan> = std.mem.replace(mut state.pending_blood_client_launch, .None)
-            if pending_bc is .Some(plan) {
-                let _ = cmd_sink.try_send(.ExecuteBloodClientLaunch { plan, dry_run: dry_run_launch })
-            }
-
-            let pending_cp: Option<PendingClipboardCopy> = std.mem.replace(mut state.pending_clipboard_copy, .None)
-            if pending_cp is .Some(req) {
-                let _ = cmd_sink.try_send(.CopyClipboardText { text: req.text, confirm_banner: req.confirm_banner })
-            }
-
-            let pending_url: Option<str> = std.mem.replace(mut state.pending_open_url, .None)
-            if pending_url is .Some(url) {
-                let _ = cmd_sink.try_send(.OpenUrl { url, dry_run: dry_run_launch })
-            }
-
-            let pending_add: Option<PendingAddProbe> = std.mem.replace(mut state.pending_add_probe, .None)
-            if pending_add is .Some(req) {
-                let _ = cmd_sink.try_send(.ProbeAndAddServer { addr: req.addr, join_after_probe: req.join_after_probe })
-            }
-
-            let pending_probe: Option<ServerTarget> = std.mem.replace(mut state.pending_probe_server, .None)
-            if pending_probe is .Some(target) {
-                let _ = cmd_sink.try_send(.ProbeSingleServer { target })
-            }
-
-            if state.pending_probe_batch.len() > 0u64 {
-                let batch = std.mem.replace(mut state.pending_probe_batch, [])
-                let _ = cmd_sink.try_send(.ProbeServerBatch { targets: move batch })
-            }
-
-            if state.game_options_dirty {
-                state.game_options_dirty = false
-                if options_path is .Some(op) {
-                    let _ = cmd_sink.try_send(.SaveGameOptions { path: op.clone(), toggles: state.toggles })
-                }
-            }
-
-            if state.config_dirty {
-                state.config_dirty = false
-                if config_path is .Some(cp) {
-                    let _ = cmd_sink.try_send(.SaveConfig { path: cp.clone(), cfg: state.config.clone_cfg() })
-                }
-            }
-            if state.user_servers_dirty {
-                state.user_servers_dirty = false
-                if user_servers_path is .Some(usp) {
-                    let _ = cmd_sink.try_send(.SaveUserServers { path: usp.clone(), store: state.user_servers.clone_store() })
-                }
-            }
-            if state.hosts_dirty {
-                state.hosts_dirty = false
-                if hosts_path is .Some(hp) {
-                    let _ = cmd_sink.try_send(.SaveHosts { path: hp.clone(), store: state.hosts_store.clone_store() })
-                }
-            }
-
-            if state.browse_host_save_dir_requested {
-                state.browse_host_save_dir_requested = false
-                let _ = cmd_sink.try_send(.BrowseHostSaveDir { initial_dir: state.host_save_dir_input.clone() })
-            }
-            let pending_hs: Option<HostLaunchPlan> = std.mem.replace(mut state.pending_host_start, .None)
-            let pending_hs_pw: Option<str> = std.mem.replace(mut state.pending_host_start_rcon_pw, .None)
-            if pending_hs is .Some(plan) {
-                let _ = cmd_sink.try_send(.StartHostServer { plan, rcon_password: pending_hs_pw, dry_run: dry_run_launch })
-            }
-            if std.mem.replace(mut state.pending_host_restart, .None) is .Some(req) { let _ = cmd_sink.try_send(.RestartHostServer { old_pid: req.old_pid, plan: req.plan, rcon_password: req.rcon_password, dry_run: dry_run_launch }) }
-            if std.mem.replace(mut state.pending_host_stop_pid, .None) is .Some(pid) { let _ = cmd_sink.try_send(.StopHostServer { pid }) }
-            if std.mem.replace(mut state.pending_host_status_pid, .None) is .Some(pid) { let _ = cmd_sink.try_send(.CheckHostServerStatus { pid }) }
-            if std.mem.replace(mut state.pending_rcon_exec, .None) is .Some(req) {
-                let _ = cmd_sink.try_send(.SendRconCommand { host: req.host, port: req.port, password: req.password, command: req.command, timeout_ms: 3500u64 })
-            }
             if state.host_running {
                 let now_ns = std.sys.Clock.now()
                 if now_ns >= last_host_log_poll_ns + HOST_LOG_EVERY_NS {
                     last_host_log_poll_ns = now_ns
-                    let _ = cmd_sink.try_send(.PollHostLog)
+                    lanes.send(.PollHostLog)
                 }
             }
-            if std.mem.replace(mut state.studio.pending_slice, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchWorldSlice { plan, local_app_data: local_app_data.clone(), dry_run: dry_run_launch }) }
-            if std.mem.replace(mut state.studio.pending_open_slice, .None) is .Some(png_path) { if !dry_run_launch { let _ = win_shell_open_uri(png_path) } }
-            if std.mem.replace(mut state.studio.pending_validate_mod, .None) is .Some(mod_id) { let _ = cmd_sink.try_send(.ValidateWorkshopMod { ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone(), mod_id }) }
-            if state.studio.scan_requested {
-                state.studio.scan_requested = false
-                let _ = cmd_sink.try_send(.ScanStudioAssets { ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone() })
-            }
-            if std.mem.replace(mut state.pending_mod_audit, .None) is .Some(plan) { let _ = cmd_sink.try_send(.RunModPackAudit { plan, ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone() }) }
-
             dispatch_tiny(mut state, tiny_sink, tiny_cancel, local_app_data, std.sys.Clock.now())
-            if state.browse_folder_requested {
-                state.browse_folder_requested = false
-                let init_dir = state.steam.ark_dir.clone() ?? ""
-                let _ = cmd_sink.try_send(.BrowseArkFolder { initial_dir: init_dir, local_app_data: local_app_data.clone() })
-            }
             if !hero_asked {
                 if state.steam.steam_root is .Some(root) {
                     hero_asked = true
-                    let _ = cmd_sink.try_send(.LoadHero { steam_root: root.clone() })
+                    lanes.send(.LoadHero { steam_root: root.clone() })
                 }
-            }
-            if std.mem.replace(mut state.sync_requested, false) {
-                let _ = cmd_sink.try_send(.SyncFixes { custom_ark_dir: state.config.custom_ark_dir.clone(), local_app_data: local_app_data.clone() })
-                state.sync_wanted = true
-            }
-            if std.mem.replace(mut state.sync_wanted, false) {
-                let _ = cmd_sink.try_send(.SyncStatus { custom_ark_dir: state.config.custom_ark_dir.clone(), local_app_data: local_app_data.clone() })
-            }
-            if state.patch_verify_requested {
-                state.patch_verify_requested = false
-                let adir = state.steam.ark_dir.clone() ?? ""
-                let _ = cmd_sink.try_send(.VerifyPatch { ark_dir: adir })
-            }
-            if state.patch_install_requested {
-                state.patch_install_requested = false
-                let adir = state.steam.ark_dir.clone() ?? ""
-                let _ = cmd_sink.try_send(.InstallPatch {
-                    ark_dir: adir
-                    steam_root: state.steam.steam_root.clone()
-                    local_app_data: local_app_data.clone()
-                })
-            }
-            if state.patch_uninstall_requested {
-                state.patch_uninstall_requested = false
-                let adir = state.steam.ark_dir.clone() ?? ""
-                let _ = cmd_sink.try_send(.UninstallPatch {
-                    ark_dir: adir
-                    steam_root: state.steam.steam_root.clone()
-                    local_app_data: local_app_data.clone()
-                    custom_ark_dir: state.config.custom_ark_dir.clone()
-                })
-            }
-            if state.self_update_requested {
-                state.self_update_requested = false
-                let rel_copy: Option<ReleaseMeta> = match state.release {
-                    .Some(r) => .Some(ReleaseMeta {
-                        tag: r.tag.clone()
-                        asset_name: r.asset_name.clone()
-                        asset_url: r.asset_url.clone()
-                        asset_size: r.asset_size
-                        asset_sha256: r.asset_sha256.clone()
-                        payload_asset: r.payload_asset.clone()
-                        payload_url: r.payload_url.clone()
-                        payload_size: r.payload_size
-                        payload_sha256: r.payload_sha256.clone()
-                        source: r.source.clone()
-                    })
-                    .None => .None
-                }
-                let _ = cmd_sink.try_send(.RunSelfUpdate { release: rel_copy })
             }
             // Updates arrive while people play.
             let update_due = !dry_run_launch && std.sys.Clock.now() >= last_update_check_ns + UPDATE_CHECK_EVERY_NS
             if state.release_check_requested || update_due {
                 state.release_check_requested = false
                 last_update_check_ns = std.sys.Clock.now()
-                let _ = cmd_sink.try_send(.CheckRelease)
+                lanes.send(.CheckRelease)
                 if !dry_run_launch {
-                    let _ = cmd_sink.try_send(.LookForFixes { custom_ark_dir: state.config.custom_ark_dir.clone(), local_app_data: local_app_data.clone() })
+                    lanes.send(.LookForFixes { custom_ark_dir: state.config.custom_ark_dir.clone(), local_app_data: local_app_data.clone() })
                 }
             }
             // A staged OpenARK.exe takes over at once, unless this app is hosting a server.
@@ -486,13 +277,6 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         state.banner_is_error = true
                     }
                 }
-            }
-            if state.refresh_requested {
-                state.refresh_requested = false
-                let _ = cmd_sink.try_send(.RefreshServers {
-                    custom_ark_dir: state.config.custom_ark_dir.clone()
-                    saved: state.collect_personal_saved_configs()
-                })
             }
             if got_backend {
                 scene.invalidate()
@@ -531,7 +315,10 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             if !alive || scene.quit { break }
         }
 
-        // Cleanly tear down any locally hosted blood-ark-server.exe before exiting (zero orphan processes!)
+        sh.set_visible(false)
+        send_saves(mut state, lanes, files)
+        win_start_closing()
+        // A server hosted from here never outlives the app.
         win_close_process_output()
         if state.host_pid is .Some(pid) {
             if win_process_alive(pid) {
@@ -539,21 +326,31 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
             }
         }
         eye.hold.release()
-        std.sync.Channel.close<WorkerCmd>(cmd_ch)
+        drop_unread_password_request(state)
+        tiny_cancel.store(true, std.sync.Ordering.Relaxed)
+        install_cancel.store(install_cancel.load(std.sync.Ordering.Relaxed) + 1, std.sync.Ordering.Relaxed)
+        // A closed queue still hands over what is in it, so the last saves are written.
+        std.sync.Channel.close<WorkerCmd>(quick_ch)
+        std.sync.Channel.close<WorkerCmd>(servers_ch)
+        std.sync.Channel.close<WorkerCmd>(game_ch)
+        std.sync.Channel.close<WorkerCmd>(downloads_ch)
+        std.sync.Channel.close<WorkerCmd>(picker_ch)
         std.sync.Channel.close<DiagCmd>(diag_ch)
         std.sync.Channel.close<str>(line_ch)
-        drop_unread_password_request(state)
-        let _ = std.tasks.Task.join_ok(move diag_worker)
-        let _ = std.tasks.Task.join_ok(move trail_worker)
-        tiny_cancel.store(true, std.sync.Ordering.Relaxed)
         std.sync.Channel.close<TinyCmd>(tiny_ch)
         std.sync.Channel.close<WorkshopCmd>(mods_ch)
-        install_cancel.store(install_cancel.load(std.sync.Ordering.Relaxed) + 1, std.sync.Ordering.Relaxed)
         std.sync.Channel.close<ModJob>(install_ch)
-        let _ = std.tasks.Task.join_ok(move tiny_worker)
+        win_wait_for_workers(busy)
+        let _ = std.tasks.Task.join_ok(move diag_worker)
+        let _ = std.tasks.Task.join_ok(move trail_worker)
         let _ = std.tasks.Task.join_ok(move mods_worker)
+        let _ = std.tasks.Task.join_ok(move tiny_worker)
         let _ = std.tasks.Task.join_ok(move install_worker)
-        let _ = std.tasks.Task.join_ok(move worker)
+        let _ = std.tasks.Task.join_ok(move quick_worker)
+        let _ = std.tasks.Task.join_ok(move servers_worker)
+        let _ = std.tasks.Task.join_ok(move game_worker)
+        let _ = std.tasks.Task.join_ok(move downloads_worker)
+        let _ = std.tasks.Task.join_ok(move picker_worker)
         std.sync.Channel.close<BackendEvent>(ui_ch)
         std.sync.Channel.close<BackendEvent>(ev_ch)
         let _ = std.tasks.Task.join_ok(move relay)

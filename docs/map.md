@@ -2,18 +2,44 @@
 
 The M map and minimap drawn by the client payload (`ark-render/crates/ark-render/src/map/`), with its server half in `ark-render/crates/livemods/src/map_social*`.
 
+## The design
+
+Jon, Dec 28, on the first pictures: "same with map, those tabs uptop i hate them, the map doesnt look native or old
+either or the feel of it ... both things are bring ahdn up aniamtion things instead of full page ui, and i need to see
+different resources better and ancient notes dimmer for waht you got and all things show a certain greyness when they
+are under the ground/cave, also dont hsow them the scale for temp of the placements".
+
+- **In the hand.** Opening the map raises an old paper map in the survivor's hands, animated, as the Dino Book is. It is
+  never a full page of menus. Everything is drawn on the paper, and it stays quick to read, zoom and move.
+- **Old and from ARK.** Aged paper and ink, from ARK's own map and note art. No row of buttons along the top, no blue
+  glass panels. The few controls left belong to the paper.
+- **Resources** are told apart at a glance: each has its own mark and colour, never colour alone.
+- **Explorer notes** you already have are dimmed.
+- **Under ground:** anything in a cave or below the surface is greyed, the same way for every kind of thing.
+- **Heatmap:** the colours stay; its number scale is not shown.
+
+## How the paper is made
+
+- **Drawing and game are apart.** `ark-render/crates/ark-ui/src/paper_map/` only draws: the torn sheet, slips, the wax seal, ink lettering, and in `marks.rs` one mark and colour per resource. It knows neither the game nor the map's state. `map/ui/page.rs` lays the open map out with it.
+- **The paper is ARK's:** the blank sheet and the seal of Rockwell's explorer notes (`T_RockwellNote_D`), read from the player's own game. ARK's drawn map is multiplied onto it, so it reads as ink. The photographed `terrain` picture is a choice in Settings.
+- **The page never moves:** the key (resources, wild dinos) on the left, the map, then notes on the right: how to use it, or the pen, the chosen waypoint, or settings. A screen too narrow for the columns gets words under the map and slips over it.
+- **Where the old top buttons went:** Close is Fold (or M), Walk is Tab, Dinos is the key, the skull is the wax seal; ESP, Terrain and Unlock are in Settings (3D Friend Tags, Map Picture, Unlock Minimap).
+- **Marks never overlap** (`marks::settle`): the rarest kind keeps its true place, another steps just clear of it, and what has no room shows when zoomed in.
+- **Under ground** is decided once for everything by `helpers/ark-contracts/src/map_ground.rs`: inside one of ARK's indoor zones (`BiomeZoneVolume` with `bIsOutside` off), or more than 8 m below the lowest of the four nearest ground points. The server traces the ground on a 256 by 256 grid when it scans the map, and sends it in `atlas.json` (version 3). Until a server has done that, nothing is greyed.
+- **Notes you have** come from the game: `UPrimalGameData::LocalIsPerMapExplorerNoteUnlocked`, for the note numbers the server lists.
+
 ## Dino heatmap
 
 It shows the wild dinos alive on the server, counted by the server, never guessed spawn zones.
 
 - While counts are on screen the client sends `arkmods mapheat <species|*>` every 10 s.
 - The server walks its actors a slice per tick (wild only: no tame, dead or tribe-owned creature), caches the result for 10 s and answers in chunks: species totals (with each class path, for ARK's species icon) plus counts per 100 m cell (`helpers/ark-contracts/src/map_heat.rs`).
-- The colour of a spot is the number of the selected dinos within about 250 m of it. The legend gives the range, and hovering gives the number.
+- The colour of a spot is the number of the selected dinos within about 250 m of it. Hovering gives the number; the key says only few to many.
 - A server without this answer gets "This server sends no dino counts"; nothing else is drawn in its place.
 
 ## Checking it
 
-The payload builds only on Windows. `cargo test -p ark-render map::` there runs the map tests, and `render_map_screens` writes the screens as PNGs to `OPENARK_MAP_PREVIEW_OUT` (ARK's UI textures from `OPENARK_UI_TEXTURES`, the map picture from `OPENARK_PREVIEW_MAP`). The counts in those screens are test data.
+The payload builds only on Windows. `cargo test -p ark-render map::` there runs the map tests, and `render_map_screens` writes the screens as PNGs to `OPENARK_MAP_PREVIEW_OUT` (ARK's UI textures from `OPENARK_UI_TEXTURES`, the map picture from `OPENARK_PREVIEW_MAP`, the server's list from `OPENARK_PREVIEW_ATLAS`). The counts, pins and known notes in those screens are test data.
 
 ## The map picture
 
@@ -21,6 +47,6 @@ The payload builds only on Windows. `cargo test -p ark-render map::` there runs 
 
 - Ground colours come from the landscape's own cooked material graph (`tools/landscape-layer-colours.ts`): each layer's textures and tints, and the mask that places rock and erosion on the distant mountains. There is no layer-to-texture table to keep.
 - `extract` reads the client's `Content/` (the dedicated server's textures have no pixels) into one grid file; `shade` paints `<Map>_relief.png` (2048) and `<Map>_relief_detail.png` (4096) from the grid alone, so the look can be retuned without the game.
-- The client shows the overview, switches the full map to the sharp one from 2x zoom (`map/tiles.rs`), and falls back to the older `terrain` picture when `relief` is not served.
+- With the `terrain` picture chosen, the client shows the overview, switches the full map to the sharp one from 2x zoom (`map/tiles.rs`), and falls back to the older `terrain` picture when `relief` is not served.
 - Players see the new pictures only once both files are in the server's `maps-art/` folder, which is a publish.
 - Only The Island is baked. The level reading also covers Ragnarok, Aberration_P, Extinction, Genesis and Gen2 (checked on the server's files, heights from the collision meshes), but their ground colours need the client's texture pixels, so they keep the older pictures until each is baked from a client install.

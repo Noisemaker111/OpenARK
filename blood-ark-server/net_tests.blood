@@ -481,3 +481,26 @@ test "stock v361.7 UDP control, TinyToken, and keepalive parity" {
     }
     assert ok
 }
+
+/// A burst fills the line for its bytes over the client's speed, and an idle line saves two ticks.
+/// @derived ShooterGameServer.pdb UNetConnection::Tick, FlushNet (0x025f4600), IsNetReady
+test "a burst fills the line until the client's speed has carried it" {
+    let conn = NetConnection.new_ark_server()
+    assert conn.is_net_ready()
+    let bytes = 0u64
+    for _ in 0..200u64 {
+        conn.queue_ack(1i32)
+        let packets = conn.flush_net()
+        for p in 0..packets.len() { bytes += packets[p].bytes.len() + 32u64 }
+    }
+    let secs = bytes.to_f32() / conn.current_net_speed.to_f32()
+    assert !conn.is_net_ready()
+    conn.drain_line(secs * 0.9f32)
+    assert !conn.is_net_ready()
+    conn.drain_line(secs * 0.2f32)
+    assert conn.is_net_ready()
+    conn.drain_line(secs * 100.0f32)
+    conn.queue_ack(1i32)
+    let _ = conn.flush_net()
+    assert conn.is_net_ready()
+}

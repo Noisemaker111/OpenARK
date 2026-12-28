@@ -22,6 +22,9 @@ pub struct TameParams {
     pub melee_add: f32
     pub melee_taming_multiplier: f32
     pub speed_add: f32
+    pub torpor_add: f32
+    /// What each base level adds to max torpor, as a part of the level-1 max.
+    pub torpor_per_level: f32
     /// Food points per second lost while knocked out and wild; negative keeps the row's drain.
     pub asleep_food_drain: f32
     /// Cooked max torpor at this level over the level-1 max.
@@ -46,6 +49,8 @@ pub fn TameParams.native() -> TameParams {
         melee_add: 0.0f32,
         melee_taming_multiplier: 0.0f32,
         speed_add: 0.0f32,
+        torpor_add: 0.0f32,
+        torpor_per_level: 0.0f32,
         asleep_food_drain: -1.0f32,
         torpor_scale: 1.0f32,
     }
@@ -334,6 +339,8 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         melee_add: chain_f32(status, "TamingMaxStatAdditions", 8i32, 0.0f32),
         melee_taming_multiplier: chain_f32(status, "TamingMaxStatMultipliers", 8i32, 0.0f32),
         speed_add: chain_f32(status, "TamingMaxStatAdditions", 9i32, 0.0f32),
+        torpor_add: chain_f32(status, "TamingMaxStatAdditions", 2i32, 0.0f32),
+        torpor_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.06f32),
         asleep_food_drain: food_rate * chain_f32(status, "ProneWaterFoodConsumptionMultiplier", 0i32, 1.0f32),
         torpor_scale: 1.0f32,
     }
@@ -376,6 +383,7 @@ pub fn step_sleeping_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA,
     if gp.is_tamed[i] == 0u8 && gp.eat_cooldown[i] <= 0.0f32 && gp.required_tame_affinity[i] > 0.0f32 {
         let p = gp.tame[i]
         gp.eat_cooldown[i] = p.consume_interval
+        counters.tame_checks += 1u32
         if gp.tame_food_count[i] == 0u32 {
             let left = gp.taming_affinity[i] - gp.required_tame_affinity[i] * p.no_food_decay
             gp.taming_affinity[i] = if left > 0.0f32 { left } else { 0.0f32 }
@@ -398,12 +406,19 @@ pub fn step_sleeping_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA,
                 gp.torpor[i] = 0.0f32
                 gp.taming_affinity[i] = gp.required_tame_affinity[i]
                 // The levels taming adds are base levels, as if the creature had been born with them.
-                gp.base_level[i] = gp.base_level[i] + (gp.base_level[i].to_f32() * p.tamed_level_multiplier * eff).to_i32()
-                let hp = actors.max_health[i] * p.health_multiplier + p.health_add
-                actors.max_health[i] = if p.health_taming_multiplier > 0.0f32 { hp * (1.0f32 + p.health_taming_multiplier * eff) } else { hp }
-                actors.health[i] = actors.max_health[i]
-                let melee = gp.melee_damage_mult[i] + p.melee_add
-                gp.melee_damage_mult[i] = if p.melee_taming_multiplier > 0.0f32 { melee * (1.0f32 + p.melee_taming_multiplier * eff) } else { melee }
+                let level = gp.base_level[i]
+                gp.base_level[i] = level + (level.to_f32() * p.tamed_level_multiplier * eff).to_i32()
+                // Each stat then gets its addition and its multiplier, by the server's own scales for health and melee. A creature
+                // keeps the health it had.
+                let hp = actors.max_health[i] * p.health_multiplier + p.health_add * mults.tamed_add[0]
+                actors.max_health[i] = hp * (1.0f32 + p.health_taming_multiplier * mults.tamed_affinity[0] * eff)
+                gp.max_torpor[i] = gp.max_torpor[i] * (1.0f32 + p.torpor_per_level * (gp.base_level[i] - 1i32).to_f32())
+                    / (1.0f32 + p.torpor_per_level * (level - 1i32).to_f32()) + p.torpor_add
+                gp.max_food[i] = gp.max_food[i] * (1.0f32 + p.food_taming_multiplier * mults.tamed_affinity[4] * eff)
+                // Melee is one and what it adds, so its multiplier takes in the one.
+                let melee = gp.melee_damage_mult[i] + p.melee_add * mults.tamed_add[8]
+                gp.melee_damage_mult[i] = melee * (1.0f32 + p.melee_taming_multiplier * mults.tamed_affinity[8] * eff)
+                gp.speed_mult[i] = gp.speed_mult[i] + p.speed_add * mults.tamed_add[9]
                 if gp.taming_team_id[i] > 0i32 {
                     gp.targeting_team[i] = gp.taming_team_id[i]
                 } else if gp.owner_actor_idx[i] >= 0i32 {

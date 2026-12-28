@@ -5,6 +5,7 @@
 //! servers is Jon's call. Changing the in-game name is a one-line edit (`DEFAULT_BOOK_NAME` or
 //! `book_name` in `spell-book.json`).
 
+use crate::dino_books::{Line, decode_lines, encode_lines};
 use crate::map_social::MAX_WIRE_LEN;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -182,6 +183,9 @@ pub struct RulesSettings {
     /// The first discovery of a dino takes between these, longer for a higher level and a bigger body.
     pub discover_min_secs: f32,
     pub discover_max_secs: f32,
+    /// A kind once learned by a survivor or their tribe is learned at once on the next dino of it;
+    /// `false` makes every dino its own discovery.
+    pub learn_by_kind: bool,
     /// How long a hit holds a discovery up.
     pub discover_hit_pause_secs: f32,
     /// Only the survivor's own tames, not the whole tribe's.
@@ -216,6 +220,7 @@ impl Default for RulesSettings {
             book_slots: [3, 5, 7],
             discover_min_secs: 2.0,
             discover_max_secs: 12.0,
+            learn_by_kind: true,
             discover_hit_pause_secs: 0.6,
             own_dinos_only: false,
             allow_capture_ridden: false,
@@ -386,6 +391,12 @@ pub struct DinoSnapshot {
     pub color_ids: [u8; 6],
     /// Real-time Unix timestamp when mating cooldown finishes (0 = ready).
     pub mating_ready_unix_s: u64,
+    /// Unix time it was tamed at; 0 when the game does not say.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub tamed_unix_s: u64,
+    /// ARK's "uploaded from, tamed on" text.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub uploaded_from: String,
     pub light_pet_charge: f32,
     pub sheep_wool: f32,
     pub behavior: DinoBehavior,
@@ -469,17 +480,16 @@ impl RulesSettings {
 pub struct WireSpellSummary {
     pub spell_id: u64,
     pub species_class: String,
+    /// The class's full asset path, so a client can load a species that is nowhere near.
+    pub species_path: String,
     pub species_name: String,
     pub custom_name: String,
     pub level: u16,
     pub base_level: u16,
     pub flags: u8, // FLAG_*
-    pub imprint_pct: u8,
-    pub mating_ready_secs: u32,
-    pub melee_pct: u16,
     pub color_ids: [u8; 6],
-    pub items_count: u16,
-    pub stats: WireStats,
+    /// What the holder's book shows about it (`dino_books::lines`).
+    pub lines: Vec<Line>,
 }
 
 pub const FLAG_FEMALE: u8 = 1;
@@ -489,14 +499,6 @@ pub const FLAG_FAVORITE: u8 = 4;
 pub const FLAG_IN_BOOK: u8 = 8;
 /// Marked shiny (e.g. Shiny! Dinos mod 2016338122).
 pub const FLAG_SHINY: u8 = 16;
-
-/// ARK's bars for a stored dino, each `[health, stamina, torpor, oxygen, food, weight]`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WireStats {
-    pub current: [u32; 6],
-    pub max: [u32; 6],
-    pub speed_pct: u16,
-}
 
 /// Broadcast visual cast FX so every nearby player sees the glyph rise out of the ground!
 #[derive(Clone, Debug, PartialEq)]
@@ -552,6 +554,8 @@ pub enum SpellBookMsg {
     },
     ListAdd(Vec<WireSpellSummary>),
     ListDel(u64),
+    /// What the viewer's book shows about a dino they pinged.
+    Card { dino: u64, title: String, sub: String, lines: Vec<Line> },
     Fx(WireCastFx),
     Show(crate::dino_motion::CastShowEvent),
     Aim(WireAimRune),
@@ -603,6 +607,7 @@ fn action_to_code(a: crate::dino_motion::CastAction) -> u8 {
         crate::dino_motion::CastAction::DiscoverStart => 2,
         crate::dino_motion::CastAction::DiscoverComplete => 3,
         crate::dino_motion::CastAction::Cancel => 4,
+        crate::dino_motion::CastAction::Scan => 5,
     }
 }
 
@@ -613,6 +618,7 @@ fn action_from_code(c: u8) -> Option<crate::dino_motion::CastAction> {
         2 => crate::dino_motion::CastAction::DiscoverStart,
         3 => crate::dino_motion::CastAction::DiscoverComplete,
         4 => crate::dino_motion::CastAction::Cancel,
+        5 => crate::dino_motion::CastAction::Scan,
         _ => return None,
     })
 }
@@ -681,10 +687,8 @@ pub fn encode_list_chunks(entries: &[WireSpellSummary]) -> Vec<String> {
     let mut cur = String::new();
     for e in entries {
         let cols = e.color_ids.map(|c| c.to_string()).join(",");
-        let stats = e.stats.current.iter().chain(&e.stats.max).map(u32::to_string).chain([e.stats.speed_pct.to_string()]);
-        let stats = stats.collect::<Vec<_>>().join(",");
         let item = format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             e.spell_id,
             sanitize(&e.species_class),
             sanitize(&e.species_name),
@@ -692,12 +696,10 @@ pub fn encode_list_chunks(entries: &[WireSpellSummary]) -> Vec<String> {
             e.level,
             e.base_level,
             e.flags,
-            e.imprint_pct,
-            e.mating_ready_secs,
-            e.melee_pct,
             cols,
-            e.items_count,
-            stats,
+            encode_lines(&e.lines),
+            // A modded class's path is longer than a name may be.
+            e.species_path.chars().filter(|&c| !matches!(c, '|' | ';') && !c.is_control()).take(200).collect::<String>(),
         );
         if !cur.is_empty() && head.len() + cur.len() + 1 + item.len() > MAX_WIRE_LEN {
             out.push(format!("{head}{cur}"));
@@ -734,6 +736,15 @@ pub fn encode_fx(fx: &WireCastFx) -> String {
 
 pub fn encode_result(ok: bool, text: &str) -> String {
     format!("{VERB} res {}|{}", if ok { "ok" } else { "err" }, sanitize(text))
+}
+
+pub fn encode_card(dino: u64, title: &str, sub: &str, lines: &[Line]) -> String {
+    format!("{VERB} card {dino}|{}|{}|{}", sanitize(title), sanitize(sub), encode_lines(lines))
+}
+
+/// A dino was pinged: with a book in hand it is learned, and a learned one is answered with its card.
+pub fn encode_client_ping(dino_key: u64) -> String {
+    format!("{VERB} ping {dino_key}")
 }
 
 /// Left click on a dino: discover it the first time, take it into the book after that.
@@ -794,12 +805,11 @@ pub fn decode_server_msg(arg: &str) -> Option<SpellBookMsg> {
             let mut out = Vec::new();
             for part in rest.split(';').filter(|s| !s.trim().is_empty()) {
                 let p: Vec<&str> = part.split('|').collect();
-                if p.len() < 13 {
+                if p.len() < 10 {
                     return None;
                 }
-                let cols: Vec<u8> = p[10].split(',').filter_map(|x| x.trim().parse().ok()).collect();
-                let stats: Vec<u32> = p[12].split(',').filter_map(|x| x.trim().parse().ok()).collect();
-                if cols.len() != 6 || stats.len() != 13 {
+                let cols: Vec<u8> = p[7].split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if cols.len() != 6 {
                     return None;
                 }
                 out.push(WireSpellSummary {
@@ -810,19 +820,16 @@ pub fn decode_server_msg(arg: &str) -> Option<SpellBookMsg> {
                     level: p[4].trim().parse().ok()?,
                     base_level: p[5].trim().parse().ok()?,
                     flags: p[6].trim().parse().ok()?,
-                    imprint_pct: p[7].trim().parse().ok()?,
-                    mating_ready_secs: p[8].trim().parse().ok()?,
-                    melee_pct: p[9].trim().parse().ok()?,
                     color_ids: [cols[0], cols[1], cols[2], cols[3], cols[4], cols[5]],
-                    items_count: p[11].trim().parse().ok()?,
-                    stats: WireStats {
-                        current: std::array::from_fn(|i| stats[i]),
-                        max: std::array::from_fn(|i| stats[6 + i]),
-                        speed_pct: u16::try_from(stats[12]).unwrap_or(u16::MAX),
-                    },
+                    lines: decode_lines(p[8]),
+                    species_path: p[9].trim().to_string(),
                 });
             }
             Some(SpellBookMsg::ListAdd(out))
+        }
+        "card" => {
+            let mut p = rest.splitn(4, '|');
+            Some(SpellBookMsg::Card { dino: p.next()?.trim().parse().ok()?, title: p.next()?.to_string(), sub: p.next()?.to_string(), lines: decode_lines(p.next()?) })
         }
         "fx" => {
             let p: Vec<&str> = rest.split('|').collect();
@@ -947,6 +954,8 @@ mod tests {
             max_stats: [38420.0, 1920.0, 4000.0, 8000.0, 5000.0, 0.0, 0.0, 1140.0, 8.42, 1.0, 0.0, 0.0],
             color_ids: [1, 14, 0, 36, 79, 4],
             mating_ready_unix_s: 0,
+            tamed_unix_s: 0,
+            uploaded_from: String::new(),
             light_pet_charge: 0.0,
             sheep_wool: 0.0,
             behavior: DinoBehavior::default(),
@@ -1070,16 +1079,13 @@ mod tests {
                 spell_id: i,
                 species_class: "Rex_Character_BP_C".into(),
                 species_name: "Tyrannosaurus Rex".into(),
+                species_path: "/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP_C".into(),
                 custom_name: format!("Rex {i}"),
                 level: 250,
                 base_level: 200,
                 flags: 1,
-                imprint_pct: 100,
-                mating_ready_secs: 0,
-                melee_pct: 820,
                 color_ids: [1, 2, 3, 4, 5, 6],
-                items_count: 10,
-                stats: WireStats { current: [35000, 1500, 0, 750, 4200, 310], max: [38000, 1920, 2800, 750, 6000, 500], speed_pct: 108 },
+                lines: decode_lines("Health=35000 / 38000=35000,38000~Weight=500"),
             })
             .collect();
         let chunks = encode_list_chunks(&entries);

@@ -28,6 +28,8 @@ pub struct RangedStats {
     pub gravity_scale: f32
     pub life_secs: f32
     pub origin_error: f32
+    /// Whoever deals this damage to a character is shown a hit marker.
+    pub hit_marker: bool
     /// How the damage type treats armor and weak points.
     pub armor: ArmorFacts
     /// One ammunition item fills the whole clip.
@@ -66,6 +68,8 @@ pub struct RangedProfile {
     pub client_shots: bool
     /// It spends its round when the projectile is fired, not at the trigger, so the server tells clients to show the fire.
     pub spends_on_projectile: bool
+    /// Its holder's client counts the loaded rounds itself, so it is told them once.
+    pub clip_told_once: bool
     /// Cooked `ReloadAnim.Pawn3P` montage package path.
     pub reload_anim_3p: str
     /// What a survivor gets back at the arrow this fires.
@@ -82,7 +86,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
             durability_per_shot: 0.0f32, consume_on_reload: true, consume_on_use: false, damage: 0.0f32,
             torpor_now: 0.0f32, torpor_later: 0.0f32, torpor_secs: 0.0f32, range: 0.0f32, leeway: 0.0f32,
             view_dot: 0.0f32, speed_min: 0.0f32, speed_max: 0.0f32, pull_secs: 0.0f32, gravity_scale: 1.0f32,
-            life_secs: 0.0f32, origin_error: 0.0f32, armor: ArmorFacts.native(),
+            life_secs: 0.0f32, origin_error: 0.0f32, hit_marker: false, armor: ArmorFacts.native(),
             full_reload_single: false, blast_damage: 0.0f32, blast_radius: 0.0f32, blast_armor: ArmorFacts.native(), explodes_on_expiry: false,
             bounciness: 0.0f32, harvest: 1.0f32, sweep: 0.0f32,
         },
@@ -97,6 +101,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
         pierce_radius: 0.0f32,
         client_shots: false,
         spends_on_projectile: false,
+        clip_told_once: false,
         reload_anim_3p: "",
         pickup: ArrowPickup.native(),
     }
@@ -208,6 +213,7 @@ fn chain_packages(chain: Vec<ChainLink>, prop: str) -> Vec<str> {
 priv fn read_torpor(roots: ArkMapRoots, type_package: str, mut out: RangedStats) needs { std.sys.Fs } {
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, type_package, mut chain)
+    out.hit_marker = chain_bool(chain, "bDisplayHitMarker", false)
     out.torpor_now = chain_f32(chain, "DamageTorpidityIncreaseMultiplier", 0i32, 0.0f32)
     let .Some((c, v)) = chain_value(chain, "DamageCharacterStatusValueModifiers", 0i32) else { return }
     let rows = Vec.new<blood_ark_core.PropertyValue>()
@@ -274,6 +280,8 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     out.variant = variant
     out.weapon_class = class_name_of(weapon_package)
     out.weapon_package = weapon_package.clone()
+    out.clip_told_once = (read_cooked_class_bool(roots, weapon_package.clone(), "bClientTriggersHandleFiring") ?? false)
+        && !(read_cooked_class_bool(roots, weapon_package.clone(), "bReplicateCurrentAmmoInClipToNonOwners") ?? false)
     out.reload_anim_3p = member_object(weapon, "ReloadAnim", "Pawn3P")
     let s = out.stats
     s.ammo_kind = ammo
