@@ -46,17 +46,11 @@ priv fn bt_keys(props: Vec<blood_ark_bpvm.PropertyEntry>) -> Vec<str> {
 /// `EBTFlowAbortMode`, `standing` being what the class's constructor sets.
 priv fn bt_abort(props: Vec<blood_ark_bpvm.PropertyEntry>, standing: u8) -> u8 {
     let .Some(v) = bt_value(props, "FlowAbortMode") else { return standing }
-    let text = v.as_str_value()
-    if text.ends_with("::Both") { BT_ABORT_SELF | BT_ABORT_LOWER } else if text.ends_with("::Self") { BT_ABORT_SELF } else if text.ends_with("::LowerPriority") { BT_ABORT_LOWER } else { 0u8 }
+    bt_abort_mode(v.as_str_value())
 }
 
-/// What of a Blueprint node class the executor has to know before it runs one.
-pub struct BtClass {
-    /// Its script hears of its own tick.
-    pub ticks: bool
-    /// Its class's `FlowAbortMode` and `bInverseCondition`.
-    pub abort: u8
-    pub inverse: bool
+priv fn bt_abort_mode(text: str) -> u8 {
+    if text.ends_with("Both") { BT_ABORT_SELF | BT_ABORT_LOWER } else if text.ends_with("Self") { BT_ABORT_SELF } else if text.ends_with("LowerPriority") { BT_ABORT_LOWER } else { 0u8 }
 }
 
 /// One tree being put together.
@@ -79,22 +73,11 @@ fn bt_native_task(class: str) -> bool {
 
 /// The node one object of a tree's file is. A class nothing runs is named in `unrun`.
 /// @derived ShooterGameServer.pdb UBTDecorator_Loop::UBTDecorator_Loop, UBTDecorator_TimeLimit::UBTDecorator_TimeLimit, UBTDecorator_Cooldown::UBTDecorator_Cooldown, UBTTask_Wait::UBTTask_Wait, UBTService::UBTService
-priv fn Building.plain(mut b: Building, x: blood_ark_bpvm.PlacedExport, classes: (str, str) -> Option<BtClass>) -> u64 {
+priv fn Building.plain(mut b: Building, x: blood_ark_bpvm.PlacedExport) -> u64 {
     let v = x.values
     let node = BtNode { kind: .Task, name: x.name.clone(), class: x.class.clone(), package: x.class_package.clone() }
     if x.class_package.starts_with("/Game/") {
-        let class = classes(x.class_package.clone(), x.class.clone())
-        match class {
-            .Some(c) => {
-                node.ticks = c.ticks
-                node.abort = bt_abort(v, c.abort)
-                node.inverse = if bt_value(v, "bInverseCondition").is_some() { bt_yes(v, "bInverseCondition") } else { c.inverse }
-            }
-            .None => b.unrun.push(x.class.clone())
-        }
         node.keys = bt_keys(v)
-        node.value = bt_number(v, "Interval", 0.5f32)
-        node.spread = bt_number(v, "RandomDeviation", 0.1f32)
     } else if x.class == "BTComposite_Selector" {
         node.kind = .Selector
     } else if x.class == "BTComposite_Sequence" {
@@ -136,7 +119,7 @@ priv fn bt_export(all: Vec<blood_ark_bpvm.PlacedExport>, number: u64) -> Option<
 }
 
 /// Puts the node of object `number` and everything below it in, and says where it went.
-priv fn Building.take(mut b: Building, roots: ArkMapRoots, all: Vec<blood_ark_bpvm.PlacedExport>, number: u64, controller: (str) -> str, classes: (str, str) -> Option<BtClass>, deep: u32) -> Option<u64> needs { std.sys.Fs } {
+priv fn Building.take(mut b: Building, roots: ArkMapRoots, all: Vec<blood_ark_bpvm.PlacedExport>, number: u64, controller: (str) -> str, deep: u32) -> Option<u64> needs { std.sys.Fs } {
     let .Some(at) = bt_export(all, number) else { return .None }
     let x = all[at]
     if x.class == "BTTask_RunBehavior" {
@@ -147,15 +130,15 @@ priv fn Building.take(mut b: Building, roots: ArkMapRoots, all: Vec<blood_ark_bp
             return .Some(b.add(BtNode { kind: .Task, name: x.name.clone(), class: x.class.clone(), package: "" }, x.values))
         }
         let here = b.add(BtNode { kind: .Subtree, name: property.clone(), class: x.class.clone(), package: move package }, x.values)
-        let below = b.tree_of(roots, b.nodes[here].package.clone(), controller, classes, deep + 1u32) ?? return .Some(here)
+        let below = b.tree_of(roots, b.nodes[here].package.clone(), controller, deep + 1u32) ?? return .Some(here)
         b.nodes[here].children = [BtChild { node: below, decorators: [] }]
         return .Some(here)
     }
-    let here = b.plain(x, classes)
+    let here = b.plain(x)
     let services = match bt_value(x.values, "Services") { .Some(.Array(items)) => items.clone(), _ => Vec.new<blood_ark_bpvm.Value>() }
     for k in 0..services.len() {
         let .Some(s) = bt_export(all, bt_object(services[k])) else { continue }
-        let at_service = b.plain(all[s], classes)
+        let at_service = b.plain(all[s])
         if !b.nodes[at_service].package.starts_with("/Game/") {
             b.unrun.push(all[s].class.clone())
         }
@@ -166,12 +149,12 @@ priv fn Building.take(mut b: Building, roots: ArkMapRoots, all: Vec<blood_ark_bp
     for k in 0..children.len() {
         let child = children[k]
         let composite = bt_object(child.get_struct_field("ChildComposite"))
-        let below = b.take(roots, all, if composite != 0u64 { composite } else { bt_object(child.get_struct_field("ChildTask")) }, controller, classes, deep) ?? continue
+        let below = b.take(roots, all, if composite != 0u64 { composite } else { bt_object(child.get_struct_field("ChildTask")) }, controller, deep) ?? continue
         let decorators = Vec.new<u64>()
         let listed = match child.get_struct_field("Decorators") { .Array(items) => items.clone(), _ => Vec.new<blood_ark_bpvm.Value>() }
         for d in 0..listed.len() {
             let .Some(o) = bt_export(all, bt_object(listed[d])) else { continue }
-            let at_decorator = b.plain(all[o], classes)
+            let at_decorator = b.plain(all[o])
             if b.nodes[at_decorator].package.starts_with("/Game/") { b.nodes[at_decorator].kind = .Decorator }
             decorators.push(at_decorator)
         }
@@ -183,7 +166,7 @@ priv fn Building.take(mut b: Building, roots: ArkMapRoots, all: Vec<blood_ark_bp
 }
 
 /// Reads the tree in `package` in, and gives the node it begins at.
-priv fn Building.tree_of(mut b: Building, roots: ArkMapRoots, package: str, controller: (str) -> str, classes: (str, str) -> Option<BtClass>, deep: u32) -> Option<u64> needs { std.sys.Fs } {
+priv fn Building.tree_of(mut b: Building, roots: ArkMapRoots, package: str, controller: (str) -> str, deep: u32) -> Option<u64> needs { std.sys.Fs } {
     let .Some(raw) = read_cooked_package(roots, package) else {
         b.unrun.push("missing $package")
         return .None
@@ -192,19 +175,56 @@ priv fn Building.tree_of(mut b: Building, roots: ArkMapRoots, package: str, cont
     for i in 0..all.len() {
         if all[i].class == "BehaviorTree" {
             let root = match bt_value(all[i].values, "RootNode") { .Some(v) => bt_object(v), .None => 0u64 }
-            return b.take(roots, all, root, controller, classes, deep)
+            return b.take(roots, all, root, controller, deep)
         }
     }
     b.unrun.push("no tree in $package")
     .None
 }
 
-/// The tree at `package` as the controller runs it: `controller` gives the package of the tree a property names,
-/// `classes` what a Blueprint node class is.
+/// The tree at `package` as the controller runs it: `controller` gives the package of the tree a property names.
+/// Blueprint defaults and scripts are bound by the server VM after reading the tree.
 /// @derived ShooterGameServer.pdb UBehaviorTreeManager::LoadTree; cooked PrimalEarth/CoreAI/Dino_BT BTTask_RunBehavior ControllerProperty
-pub fn load_behavior_tree(roots: ArkMapRoots, package: str, controller: (str) -> str, classes: (str, str) -> Option<BtClass>) -> Option<LoadedTree> needs { std.sys.Fs } {
+pub fn read_behavior_tree(roots: ArkMapRoots, package: str, controller: (str) -> str) -> Option<LoadedTree> needs { std.sys.Fs } {
     let b = Building {}
-    let root = b.tree_of(roots, package, controller, classes, 0u32) ?? return .None
+    let root = b.tree_of(roots, package, controller, 0u32) ?? return .None
     let tree = BehaviorTree { nodes: std.mem.take(mut b.nodes), root, unrun: std.mem.take(mut b.unrun) }
     .Some(LoadedTree { tree: move tree, values: std.mem.take(mut b.values) })
+}
+
+/// Bind every Blueprint in the tree and its subtrees through the server's script VM. A subtree's package
+/// is a tree asset, never a Blueprint class. Each placed value wins over the defaults of the class.
+/// @derived ShooterGameServer.pdb UBehaviorTreeManager::LoadTree, UBTNode::InitializeInSubtree, UBTService::UBTService
+pub fn ServerBpRuntime.load_behavior_tree(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str, controller: (str) -> str) -> Option<LoadedTree> needs { std.sys.Fs } {
+    let loaded = read_behavior_tree(roots, package, controller) ?? return .None
+    for i in 0..loaded.tree.nodes.len() {
+        let node = loaded.tree.nodes[i].clone()
+        if node.kind == .Subtree || !node.package.starts_with("/Game/") { continue }
+        let failed: Option<str> = try { rt.load_with_needs(roots, node.package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+        if failed is .Some(detail) { loaded.tree.unrun.push("${node.package}: $detail"); continue }
+        let class = rt.host.memory.class_of_package(node.package)
+        if !rt.host.memory.classes.contains(ascii_lower_str(class)) { loaded.tree.unrun.push("missing class ${node.package}"); continue }
+        rt.know_native_base(class)
+        node.class = class.clone()
+        node.ticks = rt.has_script(class, "ReceiveTick")
+        let defaults = rt.host.default_object(class)
+        let values = loaded.values[i]
+        if node.kind == .Decorator {
+            let inverse = try { rt.host.memory.get_property(defaults, "bInverseCondition")?.as_bool() } catch { _ => false }
+            let abort = try { rt.host.memory.get_property(defaults, "FlowAbortMode")?.as_str_value() } catch { _ => "" }
+            node.inverse = if bt_value(values, "bInverseCondition").is_some() { bt_yes(values, "bInverseCondition") } else { inverse }
+            node.abort = bt_abort(values, bt_abort_mode(abort))
+        }
+        if node.kind == .Service {
+            node.value = bt_number(values, "Interval", rt.service_number(defaults, "Interval", 0.5f32))
+            node.spread = bt_number(values, "RandomDeviation", rt.service_number(defaults, "RandomDeviation", 0.1f32))
+        }
+        loaded.tree.nodes[i] = move node
+    }
+    .Some(move loaded)
+}
+
+priv fn ServerBpRuntime.service_number(rt: ServerBpRuntime, defaults: blood_ark_bpvm.ObjectId, property: str, initial: f32) -> f32 {
+    let value = rt.host.memory.get_property(defaults, property) catch { _ => return initial }
+    match value { .Float(n) => n, _ => initial }
 }
