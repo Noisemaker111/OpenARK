@@ -600,6 +600,7 @@ priv fn emit_clutter_batches(
             roughness: mm.roughness,
             specular: mm.specular,
             pigment_contrib: mm.pigment_contrib,
+            cut_m: std.f32.MAX,
             min_x: bucket.min_x, min_y: bucket.min_y, min_z: bucket.min_z,
             max_x: bucket.max_x, max_y: bucket.max_y, max_z: bucket.max_z,
         })
@@ -741,6 +742,7 @@ pub fn upload_prop_batches(
         if !upload_slot(slot, b.gpu_mesh) { continue }
         let _ = ArkWgpuHost.upload_instances_mat4x3(slot, b.instance_mat4x3_bytes.view_of(), b.instance_count)
         let _ = ArkWgpuHost.set_slot_bounds(slot, b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z)
+        let _ = ArkWgpuHost.set_slot_cut(slot, b.cut_m)
         if b.diffuse_tex is .Some(dt) {
             let _ = upload_raw_texture_to_slot(slot, false, dt)
         } else if cliff_diff is .Some(cd) {
