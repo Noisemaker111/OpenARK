@@ -70,6 +70,8 @@ export interface ModManifest {
     spawns?: Array<{ from: string; to: string }>;
     engrams?: Array<{ from: string; to: string }>;
   };
+  /** The crate this mod's actions run in, from the repo root: a build is refused while the mod check finds something in it. */
+  code?: string;
   /** Editor-only source folder (meshes/textures/materials/graphs) cooked via `mod.ts cook` when ARK Dev Kit is installed. */
   devKitModDir?: string;
   /** Automated checks run by `bun tools/mod/mod.ts test <dir>`. */
@@ -133,6 +135,15 @@ function wireStations(folder: string, assets: ModAssetManifest[]) {
     },
     rows: [...stationItems].map(([structure, additions]) => ({ forClass: parseAssetRef(structure), additions })),
   };
+}
+
+/** Refuses a mod whose own code loses, changes or copies something it does not say (docs/mod-check.md). */
+function checkWhatItDoes(dir: string): void {
+  const { code, name } = JSON.parse(readFileSync(join(resolve(dir), "mod.json"), "utf8").replace(/^\uFEFF/, "")) as ModManifest;
+  if (!code) return;
+  const root = resolve(import.meta.dir, "../../..");
+  if (!existsSync(join(root, code, "actions.json"))) throw new Error(`${name} runs ${code}, which has no actions.json: write down what it can be asked to do`);
+  if (spawnSync("bash", [join(root, "tools/mod-check.sh")], { stdio: "inherit" }).status !== 0) throw new Error(`${name} was not packed`);
 }
 
 export function buildMod(dirPath: string): { id: string; folder: string; distDir: string; files: string[]; ms: number } {
@@ -350,6 +361,7 @@ function cmdNew(args: string[]) {
 function cmdBuild(args: string[]) {
   const dir = args[0];
   if (!dir) usage();
+  checkWhatItDoes(dir);
   const res = buildMod(dir);
   console.log(`Built mod ${res.id} (${res.folder}) in ${res.ms} ms -> ${res.distDir}`);
   for (const f of res.files) console.log(`  ${f}`);
