@@ -32,7 +32,7 @@ jobs:
             ~/.cache/blood
             .blood
           # Made from nothing each time: in a state carried on through many merges Blood stops keeping what it checked.
-          key: blood-for-${{ hashFiles('.github/workflows/warm.yml', 'workspace.blood', 'package.lock', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-server/**', 'openark-blood-studio/**', 'blood/cli/**') }}
+          key: blood-for-${{ hashFiles('.github/workflows/warm.yml', 'workspace.blood', 'package.lock', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-server/**', 'openark-blood-studio/**', 'openark-mod-check/**', 'blood/cli/**') }}
       - if: steps.kept.outputs.cache-hit != 'true'
         name: Blood
         run: |
@@ -85,7 +85,8 @@ jobs:
           path: |
             ~/.queue/OpenARK/target
             ~/.cargo/registry
-          key: rust-for-${{ hashFiles('**/*.rs', '**/Cargo.toml', '**/Cargo.lock', 'rust-toolchain.toml') }}
+          # Made again when a dependency changes, 8 of a day's 142 merges and not the 31 with Rust in them: the queue compiles what differs from it.
+          key: rust-for-${{ hashFiles('**/Cargo.toml', '**/Cargo.lock', 'rust-toolchain.toml') }}
           lookup-only: true
       - if: steps.rust.outputs.cache-hit != 'true'
         name: The queue's checkout, where its Rust is compiled

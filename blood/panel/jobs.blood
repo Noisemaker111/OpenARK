@@ -252,7 +252,7 @@ priv fn systemctl(args: Vec<str>) needs { std.sys.Process } fails { CmdFail } {
 /// `ark handover <map>`: starts a stopped map, or moves a running one to a fresh process while
 /// its players stay on.
 priv fn handover(id: u64, c: Cluster, map: str) needs { std.sys.Process, JobBoard } fails { CmdFail } {
-    let config = panel_json_path(c.ark_dir)
+    let config = private_json_path(c.ark_dir)
     let ark = std.path.join(c.ark_dir, "bin/ark")
     run_logged(id, "env", ["ARK_CONFIG=$config", ark, "handover", map.clone(), "--wait-players", "120"], 3600u64)?
 }
@@ -423,8 +423,11 @@ priv fn backup_rel_paths(c: Cluster) -> Vec<str> needs { std.sys.Fs } {
     if is_dir_under(c.ark_dir, "cluster") {
         let _ = parts.insert("cluster")
     }
-    if is_file_under(c.ark_dir, "panel.json") {
-        let _ = parts.insert("panel.json")
+    let files: Vec<str> = [SERVER_FILE, PRIVATE_FILE, SERVER_BASE_FILE]
+    for i in 0u64..files.len() {
+        if is_file_under(c.ark_dir, files[i]) {
+            let _ = parts.insert(files[i].clone())
+        }
     }
     let out: Vec<str> = []
     let items = parts.items_view()
@@ -581,9 +584,9 @@ priv fn restore_backup_job(id: u64, c: Cluster, name: str) needs { std.sys.Fs, s
         remove_if_there(std.path.join(c.ark_dir, "cluster"))
     }
     if new_layout {
-        // Everything unpacks where it came from; panel.json stays out so a restore never
+        // Everything unpacks where it came from; the server's own files stay out so a restore never
         // overwrites the panel's own settings.
-        run_logged(id, "tar", ["-xzf", file.clone(), "-C", c.ark_dir.clone(), "--exclude=panel.json"], 1800u64)?
+        run_logged(id, "tar", ["-xzf", file.clone(), "-C", c.ark_dir.clone(), "--exclude=panel.json", "--exclude=$SERVER_FILE", "--exclude=$PRIVATE_FILE", "--exclude=$SERVER_BASE_FILE"], 1800u64)?
     } else {
         // Older full-cluster archives: worlds unpack into Saved/, cluster into the ARK directory.
         run_logged(id, "tar", ["-xzf", file.clone(), "-C", saved.clone(), "--exclude=cluster"], 1800u64)?

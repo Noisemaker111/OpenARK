@@ -24,6 +24,8 @@ pub const DISCOVER_MAX_MS: u32 = 12_000;
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum CastAction {
+    /// A ping with a book in hand learning a dino: brief, on the dino alone.
+    Scan,
     /// Outward summon from book onto target rune (`appear_ms` = `DEPLOY_APPEAR_MS`).
     #[default]
     Deploy,

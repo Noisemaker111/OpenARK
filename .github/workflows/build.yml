@@ -1,0 +1,233 @@
+name: build
+# Every merge becomes one signed build, under one version, of what the server and its players run, OpenARK.exe included.
+# Making it shows it to nobody: it stays hidden until `openark ship` releases it (release.yml), on Jon's word.
+# A branch named build/** builds the same and keeps nothing.
+on:
+  workflow_run: # what the queue merges starts no push run
+    workflows: [queue]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main, "build/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false # a newer merge's build waits, and holds this one's work too
+jobs:
+  plan: # seconds when nothing that ships has changed. Never skipped: a skipped run would take the place of one that waits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      json: ${{ steps.plan.outputs.json }}
+      build: ${{ steps.plan.outputs.build }}
+      version: ${{ steps.plan.outputs.version }}
+      server: ${{ steps.plan.outputs.server }}
+      panel: ${{ steps.plan.outputs.panel }}
+      client: ${{ steps.plan.outputs.client }}
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || github.ref }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          bun install --frozen-lockfile
+          (cd ark-render && bun install --frozen-lockfile)
+          bun tools/server-build.ts plan
+  linux:
+    needs: plan
+    if: needs.plan.outputs.server == 'true' || needs.plan.outputs.panel == 'true'
+    runs-on: ubuntu-24.04 # the server has the same glibc
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ark-render/target
+          key: server-release-${{ hashFiles('ark-render/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Compile
+        env:
+          SERVER: ${{ needs.plan.outputs.server }}
+          PANEL: ${{ needs.plan.outputs.panel }}
+        run: |
+          mkdir -p out
+          crates=()
+          files=()
+          if [ "$SERVER" = true ]; then crates+=(-p arkfix -p livemods); files+=(libarkfix.so liblivemods.so); fi
+          if [ "$PANEL" = true ]; then crates+=(-p ark-panel -p arkswarm); files+=(ark arkswarm); fi
+          (cd ark-render && CARGO_TARGET_DIR="$PWD/target" cargo build --release "${crates[@]}")
+          for f in "${files[@]}"; do cp "ark-render/target/release/$f" out/; done
+          if [ "$PANEL" = true ]; then
+            command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
+            curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+            sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+            export PATH="$HOME/.blood/bin:$PATH"
+            (cd blood && blood pkg fetch && blood build openark_panel.main --release --target x86_64-unknown-linux-gnu -o "$GITHUB_WORKSPACE/out/openark-panel")
+            blood pkg fetch && blood build blood_ark_restore.main --release --target x86_64-unknown-linux-gnu -o "$GITHUB_WORKSPACE/out/ark-restore"
+            out/openark-panel | head -3
+            out/ark-restore 2>&1 | grep "usage: ark restore creature" # it starts on this system
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: out
+          retention-days: 1
+  client:
+    needs: plan
+    if: needs.plan.outputs.client == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ark-render/target
+          key: client-release-${{ hashFiles('ark-render/Cargo.lock', 'rust-toolchain.toml') }}
+      - name: Compile
+        shell: bash
+        env:
+          ARK_PREGEN_BINDINGS_DIR: ${{ github.workspace }}/ark-render/crates/ark-render/generated
+        run: |
+          (cd ark-render && CARGO_TARGET_DIR="$PWD/target" cargo build --release -p ark-render -p ark-loader)
+          mkdir -p out
+          cp ark-render/target/release/ark_payload.dll out/ark-payload.dll
+          cp ark-render/target/release/d3d11.dll out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: client
+          path: out
+          retention-days: 1
+  pack:
+    needs: [plan, linux, client]
+    if: ${{ !cancelled() && needs.plan.outputs.build == 'true' && needs.linux.result != 'failure' && needs.client.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile && cd ark-render && bun install --frozen-lockfile
+      - uses: actions/download-artifact@v5
+        with:
+          path: compiled
+          merge-multiple: true
+      - name: The server's archive and the players' files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.plan.outputs.json }}
+          KEY: ${{ secrets.ARK_SIGNING_KEY_PEM }}
+        run: |
+          mkdir -p compiled ~/.ark-render
+          (umask 077; printf '%s\n' "$KEY" > ~/.ark-render/signing-key.pem)
+          trap 'rm -f ~/.ark-render/signing-key.pem' EXIT
+          bun tools/server-build.ts pack compiled packed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packed
+          path: packed
+          retention-days: 1
+          compression-level: 0
+  app:
+    needs: [plan, pack]
+    if: ${{ !cancelled() && needs.pack.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - uses: actions/download-artifact@v5
+        with:
+          name: packed
+          path: packed
+      - uses: ./.github/actions/app-blood
+      - name: Build and prove OpenARK.exe
+        # Its tests, a privacy scan, its version, the players' files inside it, and what it costs the PC beside a running game.
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          bun tools/app-files.ts stamp $env:VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'the version was not set' }
+          ./openark-blood-ui/package-release.ps1 -BuildDir "$env:RUNNER_TEMP\openark-build" -ReleaseDir "$env:GITHUB_WORKSPACE\app" -Bundle "$env:GITHUB_WORKSPACE\packed\bundle.zip"
+      - name: What it says it is
+        shell: bash
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          app/OpenARK.exe --version | tr -d '\r' | tee app/version.txt
+          echo "$SHA" > app/source-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: |
+            app/OpenARK.exe
+            app/blood-ark-client.exe
+            app/wgpu_native.dll
+            app/CLIENT-SHA256SUMS.txt
+            app/version.txt
+            app/source-commit.txt
+          retention-days: 1
+          compression-level: 0
+  keep:
+    needs: [plan, pack, app]
+    if: ${{ !cancelled() && needs.app.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile && cd ark-render && bun install --frozen-lockfile
+      - uses: actions/download-artifact@v5
+        with:
+          name: packed
+          path: packed
+      - uses: actions/download-artifact@v5
+        with:
+          name: app
+          path: app
+      - name: One build, kept hidden
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.ARK_SIGNING_KEY_PEM }}
+          PUBLISH: ${{ github.ref == 'refs/heads/main' && '--publish' || '' }}
+        run: |
+          mkdir -p ~/.ark-render
+          (umask 077; printf '%s\n' "$KEY" > ~/.ark-render/signing-key.pem)
+          trap 'rm -f ~/.ark-render/signing-key.pem' EXIT
+          bun tools/server-build.ts keep packed app $PUBLISH

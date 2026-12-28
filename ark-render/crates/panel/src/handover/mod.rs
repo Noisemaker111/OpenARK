@@ -114,7 +114,7 @@ struct SuperviseTarget {
 pub fn supervise_with_engine(c: &Config, map: &str, initial_engine: EngineKind) -> ! {
     let cfg_path = std::env::var_os("ARK_CONFIG")
         .map(PathBuf::from)
-        .unwrap_or_else(|| c.ark_dir.join("panel.json"));
+        .unwrap_or_else(|| c.ark_dir.join("private.json"));
     let _ = gate::seed_map_libraries(c, map);
     let rust_spec = engine::RustServerLaunchSpec::from_cluster_map(c, map).unwrap_or_else(|e| {
         eprintln!("ark supervise {map}: {e}");
@@ -451,7 +451,7 @@ fn supervise_loop(c: &Config, t: SuperviseTarget) -> ! {
                     }
                 }
 
-                // 3. If the crashing change mounted mods, remove them from boot args / panel.json so the respawn does not reload them.
+                // 3. If the crashing change mounted mods, remove them from boot args / server.json so the respawn does not reload them.
                 for bad_mod in pc.parts().iter().filter_map(|p| p.mod_id.as_ref()) {
                     if let Some(ref url_p) = t.testmap_url {
                         strip_mod_from_url_file(url_p, bad_mod);

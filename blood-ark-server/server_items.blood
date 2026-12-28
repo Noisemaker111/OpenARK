@@ -461,6 +461,7 @@ fn ArkServer.send_weapon_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: 
         NetError { .. } => .None
     }
     if res is .Some((b, ex)) {
+        if !b.reliable && !srv.peers[pi].conn.is_net_ready() { return false }
         return srv.queue_peer_bunch(pi, move b, ex)
     }
     false
@@ -486,6 +487,7 @@ fn ArkServer.send_char_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Ve
         NetError { .. } => .None
     }
     if res is .Some((b, ex)) {
+        if !b.reliable && !srv.peers[pi].conn.is_net_ready() { return false }
         return srv.queue_peer_bunch(pi, move b, ex)
     }
     false
@@ -512,6 +514,7 @@ fn ArkServer.send_inv_rpc(mut srv: ArkServer, pi: u64, func_name: str, args: Vec
         NetError { .. } => .None
     }
     if res is .Some((b, ex)) {
+        if !b.reliable && !srv.peers[pi].conn.is_net_ready() { return false }
         return srv.queue_peer_bunch(pi, move b, ex)
     }
     false

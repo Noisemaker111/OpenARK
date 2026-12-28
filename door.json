@@ -75,11 +75,11 @@
   "queue": {
     "check": [
       {
-        "when": ["**/*.rs", "**/Cargo.{toml,lock}", "ark-render/{crates,.cargo}/**", "tools/frame-replay/**", "truth/openark-server/**", "games/evolved/**", "helpers/**", "installer/**", "cluster/**", "tools/parity/**", "tools/check.ts", "tools/gate/**", "tools/ship-inputs.ts", "/rust-toolchain.toml", "/.cargo/**"],
+        "when": ["**/*.rs", "**/Cargo.{toml,lock}", "ark-render/{crates,.cargo}/**", "tools/frame-replay/**", "truth/openark-server/**", "games/evolved/**", "helpers/**", "installer/**", "tools/parity/**", "tools/check.ts", "tools/gate/**", "tools/ship-inputs.ts", "/rust-toolchain.toml", "/.cargo/**"],
         "run": "bun install --frozen-lockfile && (cd ark-render && bun install --frozen-lockfile) && bun tools/check.ts --rust-only --changed"
       },
       {
-        "when": ["blood-ark-core/**", "blood-ark-bpvm/**", "blood-ark-server/**", "openark-blood-studio/**", "blood/cli/**", "/workspace.blood", "/package.lock"],
+        "when": ["blood-ark-core/**", "blood-ark-bpvm/**", "blood-ark-server/**", "openark-blood-studio/**", "openark-mod-check/**", "blood/cli/**", "/workspace.blood", "/package.lock"],
         "run": "test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }"
       }
     ],

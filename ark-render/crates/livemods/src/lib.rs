@@ -26,6 +26,7 @@ pub mod payload_ver;
 pub mod pings;
 pub mod plan;
 pub mod post_mount;
+pub mod restore;
 pub mod sdk_dump;
 pub mod shrink_gate;
 pub mod skin_wardrobe;
@@ -606,6 +607,9 @@ mod tick {
         }
         if ch.has(LIVE_MOD_RELOAD_REQ) {
             check_reload_req(st);
+        }
+        if ch.has(ark_contracts::paths::LIVE_RESTORE_REQ) {
+            crate::restore::check(&st.dir, gm, &on);
         }
         step_reload(st, now);
         let catch_up = st.sync.catch_up(&active_mod_ids());

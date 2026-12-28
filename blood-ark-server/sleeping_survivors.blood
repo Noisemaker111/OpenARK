@@ -67,6 +67,19 @@ fn ArkServer.load_sleeper_pitches(mut srv: ArkServer, save: ArkSave) {
     }
 }
 
+/// How far starting to walk lifts a survivor whose capsule, centred at `at`, is sunk into the ground. A shorter
+/// capsule looks for the floor: on the level it still clears it, on a slope it is sunk too and nothing lifts them.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::OnMovementModeChanged, ComputeFloorDist (0x024d0670) second sweep, AdjustFloorHeight (0x024ccc90) not for a line trace
+fn CollisionWorld.lift_from_ground(w: CollisionWorld, at: Vec3) -> f32 {
+    let shrink = (PAWN_HALF_HEIGHT - PAWN_RADIUS) * 0.9f32
+    let narrow = PAWN_RADIUS - EDGE_REJECT - 1.0e-4f32
+    let fall = shrink + SURVIVOR_MAX_STEP_HEIGHT
+    let .Some(floor) = w.sweep_capsule(at, Vec3.new(0.0f32, 0.0f32, -fall), narrow, PAWN_HALF_HEIGHT - shrink - narrow, 1.0f32) else { return 0.0f32 }
+    if floor.start_penetrating || floor.impact_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { return 0.0f32 }
+    let gap = std.f32.max(floor.t * fall - shrink, -PAWN_RADIUS)
+    if gap >= FLOOR_GAP_MIN && gap <= FLOOR_GAP_MAX { 0.0f32 } else { CHARACTER_FLOOR_DIST - gap }
+}
+
 /// Stands a returning survivor up: over the feet of the body, on the ground below them.
 /// @derived ShooterGameServer.pdb APrimalCharacter::ClearRagdollPhysics (0x004ce0f0) mesh location into DoFindGoodSpot (0x004cedb0), ground + 1, half height, SetActorLocation Z + 1
 fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
@@ -86,6 +99,13 @@ fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
         srv.actors.py[ai] + back * std.f32.sin(yaw),
         srv.actors.pz[ai] - PAWN_MESH_DROP * std.f32.cos(lean),
     )
+    // With the feet under the ground no spot will do: a clear one above it does not see the body. They get up where they lie.
+    // @derived ShooterGameServer.pdb APrimalCharacter::SetSleeping (0x004d1c00) LineTraceSingle from the spot to the mesh
+    let above = Vec3.new(feet.x, feet.y, feet.z + 2.0f32 * PAWN_HALF_HEIGHT)
+    if srv.collision.raycast(above, Vec3.new(0.0f32, 0.0f32, -2.0f32 * PAWN_HALF_HEIGHT), 1.0f32) is .Some(_) {
+        srv.actors.pz[ai] += srv.collision.lift_from_ground(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]))
+        return
+    }
     srv.actors.px[ai] = feet.x
     srv.actors.py[ai] = feet.y
     let .Some(hit) = srv.collision.raycast(feet, Vec3.new(0.0f32, 0.0f32, -WAKE_TRACE), 1.0f32) else {
