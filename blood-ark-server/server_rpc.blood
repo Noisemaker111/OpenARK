@@ -93,10 +93,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
             if ai >= srv.inventories.len() { return }
             if srv.toggle_worn_armor(pi, ai, item_id) { return }
-            let .Some(slot) = srv.inventories[ai].find_by_id(item_id) else { return }
-            if !srv.goes_in_hand(srv.inventories[ai].items[slot].kind) || !srv.may_take_in_hand(ai, item_id) { return }
-            srv.start_weapon_switch(pi)
-            let _ = srv.inventories[ai].equip_item(item_id)
+            srv.take_in_hand(pi, ai, item_id)
         }
         return
     }

@@ -25,7 +25,7 @@ pub fn has_world_ops_thunk(lower_name: str) -> bool {
         | "linetracesingle_new" | "linetracemulti_new" | "linetracesingleforobjects"
         | "linetracemultiforobjects" | "spheretracesingle_new" | "spheretracemulti_new"
         | "spheretracesingleforobjects" | "spheretracemultiforobjects"
-        | "boxtracesingle" | "boxtracemultiforobjects"
+        | "boxtracesingle" | "boxtracesingleforobjects" | "boxtracemultiforobjects"
         | "sphereoverlapactors_new" | "sphereoverlapactorssimple" | "boxoverlapactors_new"
         | "bpfasttrace" | "vtracesinglebp" | "vtracemultibp" | "capsuleoverlapfast"
         | "getgroundlocation"
@@ -504,7 +504,7 @@ pub fn call_world_ops_thunk(
             }
             .Some(.Bool(hit_any))
         }
-        "boxtracesingle" | "boxtracemultiforobjects" => {
+        "boxtracesingle" | "boxtracesingleforobjects" | "boxtracemultiforobjects" => {
             let start = arg_at(args, 1).as_vector()
             let end = arg_at(args, 2).as_vector()
             let half_len = arg_at(args, 3).as_vector().len()
