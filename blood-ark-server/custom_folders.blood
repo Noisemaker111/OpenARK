@@ -253,6 +253,7 @@ priv fn ArkServer.rename_tame(mut srv: ArkServer, ai: u64, i: u64, text: str) {
     if dx * dx + dy * dy + dz * dz > TAME_RENAME_REACH_SQ { return }
     let (name, length) = first_chars(text.trim(), FOLDER_NAME_CHARS)
     srv.metadata[i].tamed_name = if length < 2u64 { "" } else { name }
+    srv.tell_tame_names(i)
 }
 
 /// A sign takes its text, keeping its lines; a bed or container takes a name. Only the piece's
