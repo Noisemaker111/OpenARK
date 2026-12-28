@@ -112,6 +112,38 @@ pub fn order_move(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64,
     gp.ai_state[i] = AI_STATE_ORDERED_MOVE
 }
 
+/// One order to one tame, unless its class will not have it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedProcessOrder
+fn ArkServer.give_order(mut srv: ArkServer, i: u64, by: u64, order: u8, target: i32) {
+    if srv.gameplay.tame[i].orderable && (srv.creature_hears(i, "BP_OnTamedOrderReceived") || srv.creature_hears(i, "BPPreventOrderAllowed") || srv.creature_hears(i, "BPOnTamedProcessOrder")) {
+        if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+            let (own, whistler) = (srv.script_body(mut rt, i), srv.script_body(mut rt, by))
+            let enemy: Option<blood_ark_bpvm.ObjectId> = if target >= 0i32 && target.to_u64() < srv.actors.len() { let e = srv.script_body(mut rt, target.to_u64()); .Some(srv.creature_scripts.bodies[e].object) } else { .None }
+            let obeys = rt.host.creature_takes_order(srv.creature_scripts.bodies[own].object, srv.creature_scripts.bodies[whistler].object, order, enemy)
+            srv.take_all_changes(mut rt)
+            srv.creature_scripts.rt = .Some(move rt)
+            if !obeys { return }
+        }
+    }
+    order_dino(mut srv.actors, mut srv.gameplay, i, by, order, target)
+}
+
+/// Sends one tame to a spot, unless its class makes something else of it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ProcessOrderMoveTo
+fn ArkServer.send_tame_to(mut srv: ArkServer, i: u64, to: Vec3) {
+    let hears = srv.gameplay.tame[i].orderable && (srv.creature_hears(i, "BPOverrideMoveToOrder") || srv.creature_hears(i, "BPOrderedMoveToLoc"))
+    if hears && std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+        let own = srv.script_body(mut rt, i)
+        let (who, spot) = (srv.creature_scripts.bodies[own].object, blood_ark_bpvm.Vec3.new(to.x, to.y, to.z))
+        let goes = rt.host.creature_goes_where_sent(who, spot)
+        if goes { rt.host.creature_sets_out(who, spot) }
+        srv.take_all_changes(mut rt)
+        srv.creature_scripts.rt = .Some(move rt)
+        if !goes { return }
+    }
+    order_move(mut srv.actors, mut srv.gameplay, i, to)
+}
+
 /// Whether actor `i` is a conscious, unridden tame of the whistler's team in earshot.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerCallStay_Implementation TargetingTeam within TamedDinoCallOutRange
 pub fn hears_whistle(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, whistler: u64) -> bool {
@@ -201,8 +233,8 @@ pub fn ArkServer.handle_stance_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
         }
     }
     for k in 0..heard.len() {
-        if name == "ServerCallMoveTo" { order_move(mut srv.actors, mut srv.gameplay, heard[k], to) }
-        else if srv.rank_allows_tame(pi, heard[k], false) { order_dino(mut srv.actors, mut srv.gameplay, heard[k], me, order, target) }
+        if name == "ServerCallMoveTo" { srv.send_tame_to(heard[k], to) }
+        else if srv.rank_allows_tame(pi, heard[k], false) { srv.give_order(heard[k], me, order, target) }
     }
     true
 }

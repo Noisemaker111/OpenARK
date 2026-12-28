@@ -18,7 +18,7 @@ pub fn has_ark_ext_thunk(lower_name: str) -> bool {
         | "getowningprimalcharacter" | "istargeting"
         | "getmaxspeed" | "stopmovementimmediately"
         | "playanimmontage" | "trygetpawnowner"
-        | "getaimoffsetstransform" | "getoverridenmontage"
+        | "getaimoffsetstransform" | "usealtaimoffsetanim" | "usealternatestandinganim" | "getoverridenmontage" | "getoverridenanimsequence" | "getdinoridinganimation" | "getdinoridingmoveanimation"
         | "settekignoremoveinput" | "settekignorelookinput"
         | "bpisbasedondynamicactor" | "forceupdatecharacter"
         | "isattachedtosomething" | "setanimweightsforattackatindex"
@@ -45,6 +45,16 @@ pub fn has_ark_ext_thunk(lower_name: str) -> bool {
 /// @derived UE4.5 UObjectPropertyBase::GetObjectPropertyValue
 fn ArkNativeHost.object_prop(host: ArkNativeHost, id: ObjectId, name: str) -> Option<ObjectId> {
     match host_get_prop_opt(host, id, name) { .Some(v) => v.as_object(), .None => .None }
+}
+
+/// What a survivor plays on this map in place of `shown`.
+/// @derived ShooterGameServer.pdb APrimalWorldSettings::HumanFemaleAnimSequenceOverrides, HumanMaleAnimSequenceOverrides, HumanFemaleAnimMontageOverrides, HumanMaleAnimMontageOverrides
+priv fn ArkNativeHost.of_this_map(host: ArkNativeHost, id: ObjectId, kind: str, shown: Option<ObjectId>) -> Option<ObjectId> {
+    let female = match host_get_prop_opt(host, id, "bIsFemale") { .Some(v) => v.as_bool(), .None => false }
+    if host_get_prop_opt(host, host.singleton_world_settings, "Human${if female { "Female" } else { "Male" }}Anim${kind}Overrides") is .Some(.Map(all)) {
+        for i in 0..all.len() { if all[i].key.as_object() == shown && all[i].val.as_object() is .Some(other) { return .Some(other) } }
+    }
+    shown
 }
 
 /// @derived APrimalCharacter::TargetingTeam property lookup
@@ -385,18 +395,25 @@ priv fn call_ark_ext_char_thunk(
         // --- UAnimInstance::TryGetPawnOwner() -> APawn* ---
         // @derived ShooterGameServer.pdb UAnimInstance::TryGetPawnOwner (0x27c8fe0)
         "trygetpawnowner" => {
-            let pawn: Option<ObjectId> = match target {
-                .Some(id) => match host.get_owner(id) {
-                    .Some(o) => .Some(o)
-                    .None => if host.is_a(id, "Pawn") { .Some(id) } else { .None }
-                }
-                .None => .None
-            }
-            .Some(.Object(pawn))
+            let pawn: Option<ObjectId> = match target { .Some(id) => somebody_with(host, id), .None => .None }
+            .Some(.Object(if pawn is .Some(p) && host.is_a(p, "Pawn") { pawn } else { .None }))
         }
 
-        "getaimoffsetstransform" => .Some(.Transform(Transform.identity()))
-        "getoverridenmontage" => .Some(arg_at(args, 0))
+        "getaimoffsetstransform" => .Some(.Rotator(match target { .Some(id) => host.aims_with_root(id, mut args), .None => Rotator.zero() }))
+        // @derived ShooterGameServer.pdb AShooterCharacter::GetOverridenMontage, AShooterCharacter::GetOverridenAnimSequence
+        // @derived ShooterGameServer.pdb AShooterCharacter::UseAlternateStandingAnim, AShooterCharacter::IsUsingClimbingPick
+        "usealternatestandinganim" => .Some(.Bool(match target {
+            .Some(id) => host.held_flag(id, "bIsViewingInventory") || host.held_flag(id, "bIsOnSeatingStructure") || host.held_flag(id, "bForceSeatingAnim") || host.holds_a_climber(id)
+            .None => false
+        }))
+        // @derived ShooterGameServer.pdb AShooterCharacter::UseAltAimOffsetAnim, AShooterWeapon::UseAlternateAimOffsetAnim
+        "usealtaimoffsetanim" => {
+            let weapon: Option<ObjectId> = match target { .Some(id) => host.object_prop(id, "CurrentWeapon"), .None => .None }
+            .Some(.Bool(match weapon { .Some(w) => host.held_flag(w, "bUseAlternateAimOffset"), .None => false }))
+        }
+        "getoverridenmontage" => .Some(.Object(match target { .Some(id) => host.of_this_map(id, "Montage", arg_at(args, 0).as_object()), .None => .None }))
+        "getoverridenanimsequence" => .Some(.Object(match target { .Some(id) => host.of_this_map(id, "Sequence", arg_at(args, 0).as_object()), .None => .None }))
+        "getdinoridinganimation" | "getdinoridingmoveanimation" => .Some(.Object(match target { .Some(id) => host.riding(id, lower_name == "getdinoridingmoveanimation"), .None => .None }))
         _ => return .None
     }
     .Some(move v)

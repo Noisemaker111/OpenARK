@@ -1,0 +1,102 @@
+/// Tells a container's own scripts what came into its inventory and what went. Which containers want to know is read from their
+/// cooked classes. What each last knew is compared with what is in it now, so nothing that changes an inventory has to say so.
+namespace blood_ark_server
+
+pub struct BagNews {
+    /// Whether a kind of structure listens.
+    kinds: Map<u16, bool> = Map.new<u16, bool>()
+    /// Where those that do are in the world's list, and how long that list was then.
+    ears: Vec<u64> = []
+    counted: u64 = 0u64
+    /// What each has been told is in it.
+    known: Map<u32, Vec<InventoryItem>> = Map.new<u32, Vec<InventoryItem>>()
+}
+
+/// One thing a container is told: what came (or grew) or went, and whether it was put on.
+struct BagChange {
+    flag: str
+    came: bool
+    worn: bool
+    item: InventoryItem
+}
+
+/// What to say to one who knew `was` and now has `now`, in ARK's words.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::NotifyItemAdded (0x009bd750), NotifyItemRemoved (0x009bddd0), NotifyItemQuantityUpdated (0x009bd610), NotifyInventoryItemsSwapped (0x009bd6c0)
+priv fn bag_changes(was: Vec<InventoryItem>, now: Vec<InventoryItem>) -> Vec<BagChange> {
+    let out = Vec.new<BagChange>()
+    for i in 0..was.len() {
+        let stays = for k in 0..now.len() { if now[k].id == was[i].id { break true } } else { false }
+        if !stays && !was[i].is_engram { out.push(BagChange { flag: "bServerBPNotifyInventoryItemChanges", came: false, worn: false, item: was[i].clone() }) }
+    }
+    let swapped = false
+    for k in 0..now.len() {
+        if now[k].is_engram { continue }
+        let had: Option<u64> = for i in 0..was.len() { if was[i].id == now[k].id { break .Some(i) } } else { .None }
+        let .Some(i) = had else { out.push(BagChange { flag: "bServerBPNotifyInventoryItemChanges", came: true, worn: now[k].equipped, item: now[k].clone() }); continue }
+        if now[k].quantity != was[i].quantity { out.push(BagChange { flag: "bServerBPNotifyInventoryItemChangesUseQuantity", came: now[k].quantity > was[i].quantity, worn: false, item: now[k].clone() }) }
+        // Two trade places; the first of them is named.
+        if now[k].slot_index != was[i].slot_index && !swapped { swapped = true; out.push(BagChange { flag: "bServerBPNotifyInventoryItemChangesUseSwapped", came: true, worn: false, item: now[k].clone() }) }
+    }
+    out
+}
+
+/// Whether structures of `kind` want to know.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer bServerBPNotifyInventoryItemChanges, bServerBPNotifyInventoryItemChangesUseQuantity, bServerBPNotifyInventoryItemChangesUseSwapped
+fn ArkServer.bag_listens(mut srv: ArkServer, kind: u16) -> bool needs { std.sys.Fs } {
+    if srv.bag_news.kinds.lookup(kind) is .Some(known) { return known }
+    let s = srv.structure_settings(kind)
+    let told = s.on("bServerBPNotifyInventoryItemChanges") || s.on("bServerBPNotifyInventoryItemChangesUseQuantity") || s.on("bServerBPNotifyInventoryItemChangesUseSwapped")
+    let listens = told && srv.structure_has(kind, "BPNotifyInventoryItemChange")
+    srv.bag_news.kinds.insert(kind, listens)
+    listens
+}
+
+/// Tells every container that listens what changed in it since it was last told.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyItemAdded (0x007555d0), NotifyItemRemoved (0x00756320), NotifyItemQuantityUpdated (0x00792fe0)
+fn ArkServer.step_bag_news(mut srv: ArkServer) needs { std.sys.Fs } {
+    let count = srv.structures.structures.len()
+    if srv.bag_news.counted != count {
+        srv.bag_news.counted = count
+        srv.bag_news.ears.clear()
+        for si in 0..count { if srv.structures.structures[si].inventory.is_some() && srv.bag_listens(srv.structures.structures[si].kind) { srv.bag_news.ears.push(si) } }
+    }
+    let ears = srv.bag_news.ears.clone()
+    for n in 0..ears.len() {
+        let si = ears[n]
+        if srv.structures.structures[si].destroyed { continue }
+        let .Some(inv) = srv.structures.structures[si].inventory else { continue }
+        let id = srv.structures.structures[si].structure_id
+        let same = match srv.bag_news.known.get_view(id) {
+            .Some(was) => was.len() == inv.items.len() && (for i in 0..was.len() { if was[i].id != inv.items[i].id || was[i].quantity != inv.items[i].quantity || was[i].slot_index != inv.items[i].slot_index { break false } } else { true })
+            .None => false
+        }
+        if same { continue }
+        let now = inv.items.clone()
+        // What a save already had in it is no news.
+        let was = srv.bag_news.known.remove(id)
+        let changes = match was { .Some(had) => bag_changes(had, now), .None => Vec.new<BagChange>() }
+        srv.bag_news.known.insert(id, move now)
+        if !changes.is_empty() { srv.tell_bag_changes(si, changes) }
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::BPNotifyInventoryItemChange
+/// @runs APrimalStructureItemContainer::BPNotifyInventoryItemChange
+priv fn ArkServer.tell_bag_changes(mut srv: ArkServer, si: u64, changes: Vec<BagChange>) needs { std.sys.Fs } {
+    let classes = Vec.new<str>()
+    for i in 0..changes.len() { classes.push(match srv.item_mind(changes[i].item.kind) { .Some((package, _)) => class_name_of(package), .None => "" }) }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    srv.tell_script_faults(mut rt)
+    if srv.structure_body(mut rt, si) is .Some(k) {
+        let (object, bag) = (srv.structure_scripts.bodies[k].object, srv.structure_scripts.bodies[k].bag)
+        for i in 0..changes.len() {
+            if classes[i].is_empty() || !rt.host.held(object, changes[i].flag).as_bool() { continue }
+            let it = changes[i].item
+            let item = rt.host.item_of_bag(bag, classes[i], (it.id.item_id1, it.id.item_id2), item_facts(it))
+            let _ = rt.host.raise(object, "BPNotifyInventoryItemChange", [.Bool(changes[i].came), .Object(.Some(item)), .Bool(changes[i].worn)])
+        }
+        let _ = srv.close_structure(mut rt, si)
+        srv.take_all_changes(mut rt)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+}

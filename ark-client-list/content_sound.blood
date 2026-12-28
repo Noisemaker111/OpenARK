@@ -1,8 +1,0 @@
-namespace ark_client_list
-
-fn acoustic_parts(key: str) -> Option<Vec<ContentPart>> {
-    let played = ContentPart { name: "how it is played", by: ["FActiveSound::UpdateWaveInstances"] }
-    if key.contains("SoundCue") { return .Some([played]) }
-    if key.contains("SoundWave") { return .Some([played, ContentPart { name: "the samples of its recording", by: [] }]) }
-    .None
-}

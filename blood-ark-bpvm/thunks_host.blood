@@ -459,6 +459,8 @@ pub struct ArkNativeHost {
     pub bt_nodes: Map<u64, ObjectId> = Map.new<u64, ObjectId>()
     /// The services a script asked to tick again at once.
     pub bt_resets: Set<u64> = Set.new<u64>()
+    /// What each controller looks at.
+    pub focus: Map<u64, AiFocus> = Map.new<u64, AiFocus>()
     pub ai_controllers: Map<u64, AiControllerState>
     pub ini: IniConfigState
     pub rng: DeterministicRng
@@ -1017,6 +1019,7 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
         let _ = host.buff_actors.remove(id)
         let _ = host.blackboards.remove(id)
         let _ = host.bt_nodes.remove(id)
+        let _ = host.focus.remove(id)
         let _ = host.ai_controllers.remove(id)
         let _ = host.memory.objects.remove(id)
         // Remove destroyed buff actor from any owner's buff_actors list
@@ -1588,6 +1591,7 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
     }
     let id = host.memory.spawn_object(short, cls)
     host.memory.named_objects.insert(ascii_lower(path), id)
+    if path.starts_with("/Game/") { host.actor_paths.insert(id.id, path.clone()) }
     .Some(id)
 }
 
@@ -1601,6 +1605,7 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || has_octree_native(lower)
         || has_weapon_native(lower)
         || has_structure_thunk(lower)
+        || has_dino_ai_thunk(lower)
         || only_on_a_screen(lower)
         || is_plain_native(lower)
         || has_engine_answer(lower)
@@ -1661,7 +1666,7 @@ fn ArkNativeHost.call_native_in(
     if family != ANSWERED_NOWHERE && family != PLAIN {
         if host.ask_family(family, target, func_name, lower, mut args) is .Some(res) { return (res, family) }
     }
-    for f in 0u8..PLAIN {
+    for f in 0u8..ANSWERED_NOWHERE {
         if host.ask_family(f, target, func_name, lower, mut args) is .Some(res) { return (res, if plain { PLAIN } else { f }) }
     }
 
@@ -1678,7 +1683,7 @@ fn ArkNativeHost.call_native_in(
 
 /// The families of engine functions a call is looked for in, in this order.
 const PLAIN: u8 = 18u8
-const ANSWERED_NOWHERE: u8 = 19u8
+const ANSWERED_NOWHERE: u8 = 20u8
 
 priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Option<ObjectId>, func_name: str, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match family {
@@ -1703,6 +1708,7 @@ priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Op
         14u8 => call_octree_native(mut host, lower, args)
         15u8 => call_weapon_native(mut host, target, lower, mut args)
         16u8 => call_structure_thunk(mut host, target, lower, args)
+        19u8 => call_dino_ai_thunk(mut host, target, lower, args)
         17u8 => call_engine_answer(mut host, target, lower, mut args)
         10u8 => match unanswered_event(lower) { .Some(nothing) => .Some(.Some(nothing)), .None => .None }
         _ => .None
