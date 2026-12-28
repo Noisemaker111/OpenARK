@@ -23,6 +23,11 @@ pub extern service Answers {
     @c_symbol("omc_count_kind") fn count_kind_() -> std.ffi.CFn<Code>
     @c_symbol("omc_give_to") fn give_to_() -> std.ffi.CFn<Code>
     @c_symbol("omc_take_from") fn take_from_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_teleport") fn teleport_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_trace") fn trace_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_ready") fn ready_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_die") fn die_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_id_text") fn id_text_() -> std.ffi.CFn<Code>
     @c_symbol("omc_exec") fn exec_() -> std.ffi.CFn<Code>
     @c_symbol("omc_clock") fn clock_() -> std.ffi.CFn<Code>
     @c_symbol("omc_unknown") fn unknown_() -> std.ffi.CFn<Code>
@@ -236,6 +241,48 @@ pub fn omc_take_from(controller: u64, inventory: u64, id: u64, count: i32, slot:
     }
 }
 
+/// AActor::TeleportTo.
+@c_fn("omc_teleport")
+pub fn omc_teleport(actor: u64, spot: u64, turn: u64, _test: u32, _no_check: u32) -> u32 {
+    provide { std.Unsafe } {
+        let g = game()
+        let done = g.move_to(actor, spot, turn)
+        keep(move g)
+        if done { 1 } else { 0 }
+    }
+}
+
+/// UWorld::LineTraceSingle: whether it hit, and where in the FHitResult.
+@c_fn("omc_trace")
+pub fn omc_trace(_world: u64, hit: u64, from: u64, to: u64, _channel: i32, _params: u64) -> u32 {
+    provide { std.Unsafe } {
+        let g = game()
+        let ground = g.ground_under(from, to)
+        keep(move g)
+        let .Some(z) = ground else { return 0 }
+        put32(hit + HIT_IMPACT_POINT, get32(from))
+        put32(hit + HIT_IMPACT_POINT + 4, get32(from + 4))
+        put32(hit + HIT_IMPACT_POINT + 8, std.f32.to_bits(z.to_f32()))
+        1
+    }
+}
+
+priv const HIT_IMPACT_POINT: u64 = 0x20
+
+/// FCollisionQueryParams::FCollisionQueryParams: the answer to a trace here needs none of it.
+@c_fn("omc_ready")
+pub fn omc_ready(_params: u64) {}
+
+/// APrimalCharacter::Suicide.
+@c_fn("omc_die")
+pub fn omc_die(body: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.die(body)
+        keep(move g)
+    }
+}
+
 /// Called in place of a function nobody answers for.
 @c_fn("omc_unknown")
 pub fn omc_unknown(which: u64) -> u64 {
@@ -277,7 +324,17 @@ pub fn read_addresses(source: str, mut out: Vec<ProgramFunction>) {
             starts.insert(name[0..name.len() - 9].clone(), move bytes)
         }
     }
-    for i in from..out.len() { if starts.lookup(out[i].name) is .Some(b) { out[i].first_bytes = b } }
+    for i in from..out.len() {
+        // some are written down under the first words of the name
+        let named = out[i].name.clone()
+        loop {
+            if starts.lookup(named) is .Some(b) { out[i].first_bytes = b; break }
+            let cut = named.len()
+            while cut > 0 && named.byte(cut - 1) != '_' { cut -= 1 }
+            if cut < 8 { break }
+            named = named[0..cut - 1].clone()
+        }
+    }
 }
 
 /// Writes each function at its address: its real first bytes, then the way to its answer.
@@ -296,6 +353,10 @@ priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
     answers.insert("PRIMAL_INV_GET_ITEM_TEMPLATE_QUANTITY", Answers.count_kind_().raw())
     answers.insert("SERVER_TRANSFER_TO_REMOTE_INV_IMPL", Answers.give_to_().raw())
     answers.insert("SERVER_TRANSFER_FROM_REMOTE_INV_IMPL", Answers.take_from_().raw())
+    answers.insert("TELEPORT_TO", Answers.teleport_().raw())
+    answers.insert("LINUX_WORLD_LINE_TRACE_SINGLE", Answers.trace_().raw())
+    answers.insert("LINUX_QUERY_PARAMS_CTOR", Answers.ready_().raw())
+    answers.insert("LINUX_PRIMAL_CHAR_SUICIDE", Answers.die_().raw())
     let unknown = Answers.unknown_().raw()
     // Some addresses are places inside a function, close to the start of another: the ones answered are written last.
     for turn in 0..3 {
@@ -324,6 +385,8 @@ priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
         g.code.write(code)
         put64(g.vtable + i * 8, at)
     }
+    g.net_id_vtable = g.heap.take(16 * 8)
+    for i in 0..16 { put64(g.net_id_vtable + i * 8, if i == 6 { Answers.id_text_().raw() } else { get64(g.vtable + i * 8) }) }
     g.own_code = g.code.here()
     g.code.write(go_to(Answers.exec_().raw()))
     for f in g.addresses { if f.name == "PROCESS_EVENT" { put64(g.vtable + 61 * 8, f.at) } }
@@ -354,20 +417,29 @@ priv fn Game.build_world(mut g: Game, scene: Scene, player: u64) -> Map<u64, u64
     for actor in actors {
         if g.is_a(actor, "PrimalStructure") && g.slot(g.class_of(actor), "StructureID") is .Some(s) { numbered += 1; put32(actor + s.at, numbered) }
     }
+    for actor in actors { if g.is_a(actor, "PrimalStructureBed") { g.list_bed(actor) } }
     let body = made.lookup(player) ?? 0
     let mode = g.make("ShooterGameMode", "TestGameMode_C_0", 0)
     let state = g.make("ShooterGameState", "ShooterGameState_0", 0)
-    let who = g.make("ShooterPlayerState", "ShooterPlayerState_0", 0)
-    let controller = g.make("ShooterPlayerController", "ShooterPlayerController_0", 0)
     g.game_mode = mode
-    g.controller = controller
     put64(g.world + 0x250, mode)
     put64(g.world + 0x128, state)
     g.set_pointer(mode, "GameState", state)
     // AShooterGameMode::AShooterGameMode
     g.set(mode, "UseCorpseLifeSpanMultiplier", "1.0")
-    g.set_list(state, "PlayerArray", [who])
     g.set(state, "NetworkTime", "${scene.time}")
+    g.controller = g.log_in(body)
+    let engine = g.make("ShooterEngine", "ShooterEngine_0", 0)
+    put64(0x599_58f8, engine)
+    made
+}
+
+/// A player awake in the body of a survivor: their controller.
+pub fn Game.log_in(mut g: Game, body: u64) -> u64 needs { std.Unsafe } {
+    let state = g.get_pointer(g.game_mode, "GameState")
+    let players = g.list(state, "PlayerArray")
+    let who = g.make("ShooterPlayerState", "ShooterPlayerState_${players.len()}", 0)
+    let controller = g.make("ShooterPlayerController", "ShooterPlayerController_${players.len()}", 0)
     g.set_pointer(who, "Owner", controller)
     g.set_pointer(controller, "PlayerState", who)
     g.set_pointer(controller, "Pawn", body)
@@ -389,9 +461,28 @@ priv fn Game.build_world(mut g: Game, scene: Scene, player: u64) -> Map<u64, u64
         g.put_string(who + tribe.at, tribe_name)
         put32(who + tribe.at + g.place_in_struct("TribeData", "TribeID"), (std.num.parse_u64(g.value_in(body, "TargetingTeam")) ?? 0).to_u32())
     }
-    let engine = g.make("ShooterEngine", "ShooterEngine_0", 0)
-    put64(0x599_58f8, engine)
-    made
+    // FUniqueNetIdSteamOrEOS: a Steam number nobody has
+    if g.slot("ShooterPlayerState", "UniqueId") is .Some(s) {
+        let id = g.heap.take(0x58)
+        put64(id, g.net_id_vtable)
+        put64(id + 0x50, FIRST_STEAM_ID + players.len())
+        put64(who + s.at, id)
+    }
+    players.push(who)
+    g.set_list(state, "PlayerArray", players)
+    controller
+}
+
+pub const FIRST_STEAM_ID: u64 = 76561197960265729
+
+/// FUniqueNetIdSteamOrEOS::ToString.
+@c_fn("omc_id_text")
+pub fn omc_id_text(out: u64, id: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.put_string(out, "${get64(id + 0x50)}")
+        keep(move g)
+    }
 }
 
 /// A library loaded in its world, ready to be told what a player does.

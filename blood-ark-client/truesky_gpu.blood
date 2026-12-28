@@ -243,20 +243,28 @@ priv fn ts_dual_source(wgsl: str) -> str {
     out
 }
 
-/// True when the vertex shader reads anything but the vertex and instance numbers.
+/// The mesh vertex a vertex shader reads: its inputs, bar the vertex and instance numbers, one
+/// after another as floats. Each is (`WGPUVertexFormat`, byte offset, register), with the stride.
 /// @derived DXBC ISGN chunk (D3D11 input signature)
-priv fn ts_reads_vertices(vs: [u8]) -> bool {
-    let .Some((at, len)) = dxbc_find_chunk(vs, 73u8, 83u8, 71u8, 78u8) else { return false }
+priv fn ts_vertex_layout(vs: [u8]) -> (Vec<(u32, u32, u32)>, u32) {
+    let out: Vec<(u32, u32, u32)> = []
+    let .Some((at, len)) = dxbc_find_chunk(vs, 73u8, 83u8, 71u8, 78u8) else { return (out, 0u32) }
     let inputs = dxbc_parse_sig(vs, at, len)
+    let stride = 0u32
     for i in 0..inputs.len() {
-        if inputs[i].sys_val != 6u32 && inputs[i].sys_val != 8u32 { return true }
+        if inputs[i].sys_val == 6u32 || inputs[i].sys_val == 8u32 { continue }
+        let floats = 0u32
+        for bit in 0u32..4u32 { floats += (inputs[i].mask.to_u32() >> bit) & 1u32 }
+        // Float32 to Float32x4 follow each other.
+        out.push((WGPU_VTX_FLOAT32X2 - 2u32 + floats, stride, inputs[i].reg))
+        stride += floats * 4u32
     }
-    false
+    (out, stride)
 }
 
 /// Builds the pipeline for a vertex and pixel pass drawing to targets of `formats`, blended
-/// as the pass's own state block says. These vertex shaders make their corners from the
-/// vertex number, so there are no vertex buffers.
+/// as the pass's own state block says. Most of these vertex shaders make their corners from the
+/// vertex number; one that reads a mesh takes it as a single buffer, laid out by its inputs.
 /// @derived ID3D11DeviceContext::Draw (stock TrueSKY frame)
 pub fn ts_raster_new(
     pass: TsPass,
@@ -265,8 +273,7 @@ pub fn ts_raster_new(
     topology: u32,
 ) -> Option<TsRaster> needs { WgpuFfi } {
     if pass.vs.is_empty() || pass.ps.is_empty() { return .None }
-    // A vertex shader fed by a mesh (the star field) needs that mesh; this runner has none.
-    if ts_reads_vertices(pass.vs.view_of()) { return .None }
+    let (attributes, stride) = ts_vertex_layout(pass.vs.view_of())
     let .Some(vr) = ts_reflect(pass.vs.view_of()) else { return .None }
     let .Some(pr) = ts_reflect(pass.ps.view_of()) else { return .None }
     let .Some((vw, _vi)) = dxbc_to_wgsl(pass.vs.view_of(), DxbcBindMap.default_map()) else { return .None }
@@ -290,7 +297,17 @@ pub fn ts_raster_new(
     if vm == 0u64 || pm == 0u64 { return .None }
     let desc = std.bytes.Bytes.with_capacity(48u64 + formats.len() * 40u64)
     wgpu_rpipe_push_hdr(mut desc, topology, WGPU_FRONT_CCW, WGPU_CULL_NONE,
-        false, 0u32, false, 0u32, 0i32, 0.0f32, 0u32, formats.len().to_u32(), true)
+        false, 0u32, false, 0u32, 0i32, 0.0f32, if stride == 0u32 { 0u32 } else { 1u32 }, formats.len().to_u32(), true)
+    if stride != 0u32 {
+        desc.push_u32_le(stride)
+        desc.push_u32_le(WGPU_STEP_VERTEX)
+        desc.push_u32_le(attributes.len().to_u32())
+        for a in 0..attributes.len() {
+            desc.push_u32_le(attributes[a].0)
+            desc.push_u32_le(attributes[a].1)
+            desc.push_u32_le(attributes[a].2)
+        }
+    }
     for t in 0..formats.len() {
         let mask = if block.is_empty() { WGPU_WRITE_ALL } else { ts_setting(states, block.clone(), 44u32, t.to_u32(), WGPU_WRITE_ALL) }
         // Effects11 blend states blend independently: a target blends only if it says so.
@@ -411,6 +428,19 @@ pub fn ts_draw(
     targets: [u64],
     vertices: u32,
 ) -> bool needs { WgpuFfi } {
+    ts_draw_mesh(r, enc, views, targets, 0u64, vertices)
+}
+
+/// `ts_draw` from the vertex buffer `mesh`; zero for a pass that needs none.
+/// @derived ID3D11DeviceContext::IASetVertexBuffers, Draw (stock TrueSKY frame)
+pub fn ts_draw_mesh(
+    r: TsRaster,
+    enc: u64,
+    views: [TsView],
+    targets: [u64],
+    mesh: u64,
+    vertices: u32,
+) -> bool needs { WgpuFfi } {
     let bg = ts_bind(r.program, views)
     if bg == 0u64 { return false }
     let desc = std.bytes.Bytes.with_capacity(8u64 + targets.len() * 32u64)
@@ -426,6 +456,7 @@ pub fn ts_draw(
     if rp == 0u64 { return false }
     WgpuFfi.rpass_set_pipeline(rp, r.pipe)
     WgpuFfi.rpass_set_bg(rp, 0u32, bg)
+    if mesh != 0u64 { WgpuFfi.rpass_set_vb(rp, 0u32, mesh, 0u64, 0xFFFFFFFFFFFFFFFFu64) }
     WgpuFfi.rpass_draw(rp, vertices, 1u32, 0u32, 0u32)
     WgpuFfi.rpass_end(rp)
     let _ = WgpuFfi.release(bg)

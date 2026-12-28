@@ -1956,6 +1956,68 @@ class PrimalItemStructure_Bed_Simple_C '/Game/PrimalEarth/CoreBlueprints/Items/S
  BaseRepairingXP[0] FloatProperty 8.1
  BaseCraftingResourceRequirements[0] Array<StructProperty> [{BaseResourceRequirement=15.0,ResourceItemType='/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood.PrimalItemResource_Wood_C',bCraftingRequireExactResourceType=false},{BaseResourceRequirement=80.0,ResourceItemType='/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Thatch.PrimalItemResource_Thatch_C',bCraftingRequireExactResourceType=false},{BaseResourceRequirement=30.0,ResourceItemType='/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Fibers.PrimalItemResource_Fibers_C',bCraftingRequireExactResourceType=false},{BaseResourceRequirement=40.0,ResourceItemType='/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Hide.PrimalItemResource_Hide_C',bCraftingRequireExactResourceType=false}]
  DefaultFolderPaths[0] Array<StrProperty> ["Structures","Beds"]
+class BaseFuelBurner_GasOnly_C '/Game/PrimalEarth/Structures/BaseFuelBurner_GasOnly.BaseFuelBurner_GasOnly_C' '/Game/PrimalEarth/Structures/BaseFuelBurner.BaseFuelBurner_C'
+ InsulationRange[0] FloatProperty 0.0
+ HyperThermiaInsulation[0] FloatProperty 0.0
+ HypoThermiaInsulation[0] FloatProperty 0.0
+ ActivateContainerString[0] StrProperty "Turn On"
+ DeactivateContainerString[0] StrProperty "Turn Off"
+ ActiveRequiresFuelItems[0] Array<ObjectProperty> ['/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Gasoline.PrimalItemResource_Gasoline_C']
+ FuelItemsConsumeInterval[0] Array<FloatProperty> [3600.0]
+ BasedCharacterDamageInterval[0] FloatProperty 0.0
+ BasedCharacterDamageAmount[0] FloatProperty 0.0
+class StorageBox_TekTransmitter_C '/Game/PrimalEarth/Structures/StorageBox_TekTransmitter.StorageBox_TekTransmitter_C' '/Game/PrimalEarth/Structures/BaseFuelBurner_GasOnly.BaseFuelBurner_GasOnly_C'
+ bForceNoPinLocking[0] BoolProperty true
+ bDisableActivationUnderwater[0] BoolProperty false
+ bUseBPCanBeActivatedByPlayer[0] BoolProperty true
+ ActiveRequiresFuelItems[0] Array<ObjectProperty> []
+ FuelItemsConsumeInterval[0] Array<FloatProperty> []
+ ConsumesPrimalItem[0] ObjectProperty '/Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_TekTransmitter.PrimalItemStructure_TekTransmitter_C'
+ ScaleFactor[0] FloatProperty 1.3
+ PlacementEncroachmentCheckOffset[0] Vector {X=0.0,Y=0.0,Z=245.0}
+ PlacementEncroachmentBoxExtent[0] Vector {X=50.0,Y=50.0,Z=50.0}
+ PlacementTraceScale[0] Vector {X=90.0,Y=90.0,Z=150.0}
+ bAllowAttachToSaddle[0] BoolProperty false
+ bForceCheckNearbyEnemyFoundation[0] BoolProperty true
+ bPlacementChooseRotation[0] BoolProperty true
+ bTakeGroundNormalDirectly[0] BoolProperty true
+ bDisablePickingUpStructureAfterPlacementOnTryMultiUse[0] BoolProperty true
+ PlacementMaxRange[0] FloatProperty 550.0
+ DecayDestructionPeriodMultiplier[0] FloatProperty 2.0
+ SpawnEmitter[0] ObjectProperty '/Game/PrimalEarth/TekTier/Emitters/Tek_Transmitter_Placement_Emitter.Tek_Transmitter_Placement_Emitter_C'
+ bPreventAttachToSaddle[0] BoolProperty true
+ bDisableStructureOnElectricStorm[0] BoolProperty true
+ DestructibleMeshScaleOverride[0] Vector {X=2.5,Y=2.5,Z=2.5}
+ bDestroyedMeshUseSkeletalMeshComponent[0] BoolProperty true
+ DescriptiveName[0] StrProperty "Tek Transmitter"
+ Health[0] FloatProperty 25000.0
+ TargetableDamageFXDefaultPhysMaterial[0] ByteProperty "EShooterPhysMaterialType::Metal"
+ StructureSettingsClass[0] ObjectProperty '/Game/PrimalEarth/Structures/TekTier/StructureSettings_BrokenByPlasma.StructureSettings_BrokenByPlasma_C'
+ DefaultStasisComponentOctreeFlags[0] IntProperty 16
+ UniqueGuidId[0] Guid "8b9f045b49c2c740b9e1aa20bc79dee5"
+class ElectricGenerator_C '/Game/PrimalEarth/Structures/Electric/ElectricGenerator.ElectricGenerator_C' '/Game/PrimalEarth/Structures/BaseFuelBurner_GasOnly.BaseFuelBurner_GasOnly_C'
+ bForceNoPinLocking[0] BoolProperty true
+ bPoweredWaterSourceWhenActive[0] BoolProperty true
+ bBPOnContainerActiveHealthDecrease[0] BoolProperty true
+ bAllowAutoActivateWhenNoPower[0] BoolProperty true
+ FuelConsumptionIntervalsMultiplier[0] FloatProperty 2.0
+ FuelItemsConsumeInterval[0] Array<FloatProperty> [1800.0]
+ ActivationCooldownTime[0] FloatProperty 2.0
+ SinglePlayerFuelConsumptionIntervalsMultiplier[0] FloatProperty 0.333333
+ ConsumesPrimalItem[0] ObjectProperty '/Game/PrimalEarth/CoreBlueprints/Items/Structures/Pipes/PrimalItemStructure_PowerGenerator.PrimalItemStructure_PowerGenerator_C'
+ StructureSnapTypeFlags[0] IntProperty 268435456
+ bForceCheckNearbyEnemyFoundation[0] BoolProperty true
+ bPlacementChooseRotation[0] BoolProperty true
+ bSnapRequiresPlacementOnGround[0] BoolProperty true
+ bDisablePickingUpStructureAfterPlacementOnTryMultiUse[0] BoolProperty true
+ bDontActuallySnapJustPlacement[0] BoolProperty true
+ DecayDestructionPeriodMultiplier[0] FloatProperty 2.0
+ PassiveDamageHealthReplicationPercentInterval[0] FloatProperty 0.001
+ DescriptiveName[0] StrProperty "Power Generator"
+ Health[0] FloatProperty 1000.0
+ TargetableDamageFXDefaultPhysMaterial[0] ByteProperty "EShooterPhysMaterialType::Metal"
+ StructureSettingsClass[0] ObjectProperty '/Game/PrimalEarth/Structures/Wooden/StructureSettings_BrokenByMetal.StructureSettings_BrokenByMetal_C'
+ DefaultStasisComponentOctreeFlags[0] IntProperty 16
 object 77 MortarAndPestle_C MortarAndPestle_C_0 at -103994.17,220307.39,-14253.941 0.0,-179.47813,-0.0
  MyInventoryComponent[0] ObjectProperty @79
  bContainerActivated[0] BoolProperty true

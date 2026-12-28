@@ -1,0 +1,150 @@
+/// The star field: TrueSKY's own catalogue, read from the install's `SimulSky_MD.dll`, as the
+/// mesh its star pass draws, and the turn of the heavens at a time of day.
+/// @derived SimulSky_MD.dll BaseSkyRenderer::BuildStarsBuffer, SiderealSky::SiderealToEarthMatrix
+namespace blood_ark_client
+
+/// Radius of the sphere the stars are put on.
+/// @derived SimulSky_MD.dll BaseSkyRenderer::BuildStarsBuffer
+priv const TS_STAR_DISTANCE: f64 = 100.0f64
+/// Side of a star's square, in radians of ascension and declination.
+/// @derived SimulSky_MD.dll BaseSkyRenderer::BuildStarsBuffer
+priv const TS_STAR_SIZE: f64 = 0.05f64
+/// Bytes of a catalogue entry: declination, ascension and magnitude, then the constellation.
+/// @derived SimulSky_MD.dll simul::sky::default_stars
+priv const TS_STAR_ENTRY: u64 = 32u64
+/// The sky's pi, as its sidereal code has it.
+/// @derived SimulSky_MD.dll SiderealSky::SiderealToEarthMatrix
+priv const TS_SKY_PI: f64 = 3.1415926536f64
+
+/// One star of the catalogue, in radians.
+/// @derived SimulSky_MD.dll simul::sky::default_stars
+@derive(Copy)
+pub struct TsStar {
+    pub declination: f64
+    pub ascension: f64
+    pub magnitude: f64
+}
+
+/// The stars' vertex buffer. No vertices when the catalogue is missing.
+/// @derived SimulSky_MD.dll BaseSkyRenderer::BuildStarsBuffer
+pub struct TsStarField {
+    pub buffer: u64
+    pub vertices: u32
+}
+
+/// @derived SimulSky_MD.dll simul::sky::default_stars
+priv fn ts_star_at(dll: [u8], at: u64) -> Option<TsStar> {
+    if at + TS_STAR_ENTRY > dll.len() { return .None }
+    let s = TsStar {
+        declination: std.f64.from_bits(std.bytes.load_u64_le(dll, at)),
+        ascension: std.f64.from_bits(std.bytes.load_u64_le(dll, at + 8u64)),
+        magnitude: std.f64.from_bits(std.bytes.load_u64_le(dll, at + 16u64)),
+    }
+    // Written so that a NaN fails. A number too small to be one is a pointer or a count.
+    if !(s.declination >= -1.5708f64 && s.declination <= 1.5708f64) { return .None }
+    if !(s.ascension >= 0.0f64 && s.ascension <= 6.2832f64) { return .None }
+    if !(s.magnitude >= -2.0f64 && s.magnitude <= 10.0f64) { return .None }
+    let parts: Vec<f64> = [s.declination, s.ascension, s.magnitude]
+    for i in 0..parts.len() {
+        if parts[i] != 0.0f64 && std.f64.abs(parts[i]) < 1.0e-9f64 { return .None }
+    }
+    .Some(s)
+}
+
+/// The catalogue: the one long run of star entries in the library, wherever it was linked. It has
+/// a few blank entries inside it, which stock keeps, but does not begin with one. Empty when there
+/// is none.
+/// @derived SimulSky_MD.dll simul::sky::default_stars
+pub fn ts_star_catalogue(dll: [u8]) -> Vec<TsStar> {
+    let at = 0u64
+    while at + TS_STAR_ENTRY <= dll.len() {
+        let run: Vec<TsStar> = []
+        if ts_star_at(dll, at) is .Some(first) && first.ascension == 0.0f64 {
+            at += 8u64
+            continue()
+        }
+        while ts_star_at(dll, at + run.len() * TS_STAR_ENTRY) is .Some(s) { run.push(s) }
+        if run.len() > 1000u64 { return run }
+        at += 8u64
+    }
+    []
+}
+
+/// @derived SimulSky_MD.dll GetDirection (ascension, declination)
+priv fn ts_star_direction(ascension: f64, declination: f64) -> (f32, f32, f32) {
+    let (sd, cd) = std.f64.sin_cos(declination)
+    let (sa, ca) = std.f64.sin_cos(ascension)
+    ((TS_STAR_DISTANCE * cd * ca).to_f32(), (TS_STAR_DISTANCE * cd * sa).to_f32(), (TS_STAR_DISTANCE * sd).to_f32())
+}
+
+/// Two triangles for each star up to `max_magnitude`: the corner and the square's size, then the
+/// star's middle and its light.
+/// @derived SimulSky_MD.dll BaseSkyRenderer::BuildStarsBuffer, Stars::GetNumVisibleStars
+pub fn ts_star_vertices(stars: [TsStar], max_magnitude: f32) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(stars.len() * 192u64)
+    let s = TS_STAR_SIZE
+    let corners: Vec<(f64, f64)> = [(0.0f64, 0.0f64), (0.0f64, s), (s, 0.0f64), (0.0f64, s), (s, s), (s, 0.0f64)]
+    for i in 0..stars.len() {
+        let star = stars[i]
+        if star.magnitude > max_magnitude.to_f64() { continue }
+        let middle = ts_star_direction(star.ascension + s * 0.5f64, star.declination + s * 0.5f64)
+        let light = std.f32.exp(0.0f32 - star.magnitude.to_f32())
+        for c in 0..corners.len() {
+            let p = ts_star_direction(star.ascension + corners[c].0, star.declination + corners[c].1)
+            let v: Vec<f32> = [p.0, p.1, p.2, s.to_f32(), middle.0, middle.1, middle.2, light]
+            for n in 0..v.len() { out.push_u32_le(v[n].to_bits()) }
+        }
+    }
+    out
+}
+
+/// The install's star field, uploaded.
+/// @derived SimulSky_MD.dll BaseSkyRenderer::BuildStarsBuffer
+pub fn ts_star_field(ark_root: str, sky: TsKeyframer) -> TsStarField needs { std.sys.Fs, WgpuFfi } {
+    let path = "$ark_root/Engine/Binaries/ThirdParty/Simul/Win64/SimulSky_MD.dll"
+    let none = TsStarField { buffer: 0u64, vertices: 0u32 }
+    let dll: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return none }
+    let stars = ts_star_catalogue(dll.view_of())
+    let mesh = ts_star_vertices(stars.view_of(), ts_number(sky.settings, "MaxStarMagnitude", 0.0f32))
+    if mesh.is_empty() { return none }
+    let buffer = WgpuFfi.create_buffer(mesh.len(), WGPU_BUF_VERTEX | WGPU_BUF_COPY_DST)
+    if buffer == 0u64 { return none }
+    let _ = WgpuFfi.write_buffer(buffer, 0u64, mesh.view_of())
+    TsStarField { buffer, vertices: (mesh.len() / 32u64).to_u32() }
+}
+
+/// Greenwich's sidereal time in degrees, `day` days after 1 January 2000.
+/// @derived SimulSky_MD.dll SiderealSky::GetSiderealTimeAtGreenwichDegrees
+priv fn ts_greenwich_degrees(day: f64) -> f64 {
+    let t = (day - 2.0f64) / 36525.0f64
+    let d = (day - 2.0f64) * 360.98564736629f64 + 280.46061837f64
+    std.f64.rem_euclid(d + t * 0.000387933f64 * t - t * t * t / 38710000.0f64, 360.0f64)
+}
+
+/// The turn from the stars' own axes to the ground's at the sequence's `daytime`, as a row
+/// vector matrix. Stock hands the longitude over in radians where degrees are meant; so do we.
+/// @derived SimulSky_MD.dll SiderealSky::SiderealToEarthMatrix, SkyKeyframer::DaytimeToEpochTime
+pub fn ts_sidereal(sky: TsKeyframer, daytime: f32) -> Vec<f32> {
+    let day = ts_number(sky.settings, "StartDayNumber", 0.0f32).to_f64() + daytime.to_f64() - ts_number(sky.settings, "Timezone", 0.0f32).to_f64() / 24.0f64
+    let longitude = ts_number(sky.settings, "LongitudeRadians", 0.0f32).to_f64() * TS_SKY_PI / 180.0f64
+    let turn = ts_greenwich_degrees(day) + 180.0f64 + longitude
+    let (st, ct) = std.f64.sin_cos(turn * TS_SKY_PI / 180.0f64)
+    let latitude = ts_number(sky.settings, "LatitudeRadians", 0.0f32)
+    let s = st.to_f32()
+    let c = ct.to_f32()
+    let sl = std.f32.sin(latitude)
+    let cl = std.f32.cos(latitude)
+    let spin: Vec<f32> = [
+        0.0f32 - s, 0.0f32 - c, 0.0f32, 0.0f32,
+        c, 0.0f32 - s, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 1.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 1.0f32,
+    ]
+    let tilt: Vec<f32> = [
+        1.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, sl, 0.0f32 - cl, 0.0f32,
+        0.0f32, cl, sl, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 1.0f32,
+    ]
+    ts_mat_mul(spin.view_of(), tilt.view_of())
+}

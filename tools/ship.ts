@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // The one release, on Jon's word: everything on main live at once, under one version. The server, its settings and mods, the
-// website, the players' files and OpenARK.exe. GitHub has already built it (.github/workflows/build.yml) and does the rest
+// website, the players' files and OpenARK.exe. GitHub builds it when no build holds it yet (.github/workflows/build.yml) and does the rest
 // (.github/workflows/release.yml, tools/release.ts); nothing runs here.
 //
 //   openark ship --dry-run   what players would get that they do not have, what was never tried in the real game, and each
@@ -28,7 +28,7 @@ export function askedBuild(args: string[]): string | null {
 }
 
 export interface Change { title: string; body: string; files: string[] }
-export interface Told { lane: Lane; title: string; says: string | null; untried: string | null }
+export interface Told { lane: Lane; title: string; says: string[]; untried: string | null }
 
 const plain = (s: string) => s.replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
 const paragraphs = (body: string) => body.split(/\n\s*\n/).map(plain);
@@ -51,15 +51,17 @@ export function toldBy(changes: Change[], lanes: Record<Lane, string[]>): Told[]
   return changes.flatMap((c) => {
     const lane = ORDER.find((l) => c.files.some((f) => lanes[l].some((p) => under(f, p))));
     if (!lane) return [];
-    const says = paragraphs(c.body).find((p) => /^Users see:/i.test(p));
-    return [{ lane, title: c.title, says: says ? says.slice(10).trim() : null, untried: untriedIn(c.body) }];
+    // One change can say several things, one line each.
+    const says = paragraphs(c.body).filter((p) => /^Users see:/i.test(p)).flatMap((p) => p.split(/Users see:/i).map((x) => x.trim()).filter(Boolean));
+    if (says.length && says.every((x) => /^nothing\b/i.test(x))) return [];
+    return [{ lane, title: c.title, says, untried: untriedIn(c.body) }];
   });
 }
 
 const HEADS: Record<Lane, string> = { app: "The OpenARK app", mods: "Mods", server: "On the server", client: "In ARK on players' PCs", panel: "The website" };
 
 /** A change nobody wrote up for people: a step of a longer piece of work, or one of the native client, which is still being made. */
-const isStep = (t: Told) => !t.says && (!/\(#\d+\)$/.test(t.title) || /^(blood-ark-client|client): /.test(t.title));
+const isStep = (t: Told) => !t.says.length && (!/\(#\d+\)$/.test(t.title) || /^(blood-ark-client|client): /.test(t.title));
 const named = (t: Told) => t.title.replace(/ \(#\d+\)$/, "");
 
 /** `newApp`: the app players have, when the released one is another program altogether. */
@@ -71,7 +73,7 @@ export function planText(told: Told[], newApp: string | null = null): string {
     out.push(`${HEADS[lane]}:`);
     if (lane === "app" && newApp) out.push(`  - A new app altogether takes the place of ${newApp}; the old one offers it as its update.`);
     const steps = here.filter(isStep).length;
-    for (const t of here) if (!isStep(t)) out.push(`  - ${t.says ?? named(t)}`);
+    for (const t of here) if (!isStep(t)) out.push(...(t.says.length ? t.says : [named(t)]).map((x) => `  - ${x}`));
     if (steps) out.push(`  - and ${steps} smaller steps`);
   }
   if (!told.length) out.push("  nothing they do not have");
