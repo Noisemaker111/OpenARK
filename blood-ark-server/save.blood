@@ -355,9 +355,9 @@ pub struct SavedDino {
 
 /// Bounds-checked little-endian binary reader cursor.
 @derive(Copy)
-priv struct SaveReader {
-    priv pos: u64
-    priv end: u64
+struct SaveReader {
+    pos: u64
+    end: u64
 }
 
 fn SaveReader.new(len: u64) -> SaveReader {
@@ -476,7 +476,7 @@ priv fn write_i16_le(mut b: std.bytes.Bytes, v: i16) {
     b.push_u16_le(v.to_u16())
 }
 
-priv fn write_i32_le(mut b: std.bytes.Bytes, v: i32) {
+fn write_i32_le(mut b: std.bytes.Bytes, v: i32) {
     b.push_u32_le(v.to_u32())
 }
 
@@ -491,7 +491,7 @@ priv fn write_guid_le(mut b: std.bytes.Bytes, g: Guid) {
     b.push_u32_le(g.d)
 }
 
-priv fn write_name_le(mut b: std.bytes.Bytes, n: NameRef) {
+fn write_name_le(mut b: std.bytes.Bytes, n: NameRef) {
     write_i32_le(mut b, n.index)
     write_i32_le(mut b, n.instance)
 }
@@ -898,7 +898,7 @@ pub fn decode_string_array(value: Vec<u8>) -> Vec<str> fails { SaveError } {
     out
 }
 
-priv fn write_tagged_properties(mut b: std.bytes.Bytes, props: Vec<SaveProperty>, end_name: NameRef) {
+fn write_tagged_properties(mut b: std.bytes.Bytes, props: Vec<SaveProperty>, end_name: NameRef) {
     for i in 0..props.len() {
         let p = props[i]
         write_name_le(mut b, p.name)

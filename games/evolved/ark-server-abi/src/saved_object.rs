@@ -74,7 +74,7 @@ impl<'a> Reader<'a> {
             let (&0, body) = raw.split_last().ok_or_else(bad)? else { return Err(bad()) };
             return Ok(body.iter().map(|&b| char::from(b)).collect());
         }
-        let units: Vec<u16> = self.take(n.checked_neg().ok_or_else(bad)? as usize * 2)?.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = self.take(n.checked_neg().ok_or_else(bad)? as usize * 2)?.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
         let (&0, body) = units.split_last().ok_or_else(bad)? else { return Err(bad()) };
         String::from_utf16(body).map_err(|_| bad())
     }

@@ -31,6 +31,7 @@ Three things differ from the save on purpose:
 | Hand it to the map: `live-restore.req`, answer in `live-restore.res` | `helpers/ark-contracts/src/paths.rs` |
 | Pick the owner and the spot, fill a baby's food, answer | `ark-render/crates/livemods/src/restore.rs` |
 | Load and compare | `games/evolved/ark-server-abi/src/saved_object.rs` |
+| Put a record into a save instead, so the Blood server can load it with no running map | `blood-ark-server/restore_load.blood` |
 
 The map loads the record with the engine's own `UObjectSerializer::DeSerializeObject` in save-game mode, in the
 order `UWorld::LoadFromFile` uses. A cryopod's `FARKDinoData` is written in another mode that skips save-game-only
