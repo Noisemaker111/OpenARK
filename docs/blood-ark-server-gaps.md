@@ -72,14 +72,14 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    cooked `BlueprintTimeToCraft`; ingredients are consumed on completion and the queue survives an
    `.ark` reload (`craft_queue.blood`). Air temperature comes from The Island's cooked day cycle
    and biome volumes; worn armor, fortitude, campfires and air conditioners insulate; hypothermia and
-   hyperthermia cost health plus food or water; swimming refills water
+   hyperthermia cost health; water over the head quenches thirst
    (`environment_temperature.blood`). The Island's rain, fog, heat waves and cold fronts start, last and
    repeat as its cooked level script and matinees say, and move the air temperature (`weather.blood`).
    Stock clients are always sent the level's script actor, its replicated `MatineeActor`s where the save
    left them, and `DayCycleManager.bIsRaining`, proven with recorded sessions, not with a real client.
    Missing: weather and climate on other maps, wall and ceiling shelter insulation (The Island's cooked items give it only on
    Tek pieces, which cannot be placed yet),
-   the hot and cold status icons, biome volume shapes past their box,
+   biome volume shapes past their box,
    craft progress and queue counts on the client, crafting speed bonuses,
    other breathing buffs (a worn SCUBA tank gives air, and the wearer's client is given the mask,
    flippers and tank buff actors for sight and swim speed; no stock client has loaded one, the server
@@ -102,9 +102,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    hide its wearer from hunters and weigh prey (`script_strikes.blood`); not yet for tek turrets and mounted attacks. Foods give theirs, and the buff actor goes to a survivor's client. Missing: a buff's speed and crafting-speed raise and recoil on
    the server side, special effects (water walking, shields, shock immunity, repelling creatures),
    buffs through a restart, the minimum time between uses, and no stock client.
-   Stamina and weight (`survivor_stamina.blood`): sprinting and swimming drain cooked stamina, a jump
-   costs 5, it returns after the cooked delay at rest (slower while moving or dehydrated, not while
-   injured), and weight slows walking by `1 - (load / limit)^5` until it stops. A swing costs the
+   A survivor's body (`survivor_status.blood`) runs on ARK's own numbers and order: health, stamina,
+   breath, food, water and torpor change as `UPrimalCharacterStatusComponent::TickStatus` has them, each
+   change with what it costs the others, and clients are told all eight states. Missing: a chair's rest,
+   a sleeper nobody plays drowning, and what a buff's script does to the body's own changes.
+   Weight (`survivor_stamina.blood`) slows walking by `1 - (load / limit)^5` until it stops. A swing costs the
    weapon's cooked stamina and what is missing becomes torpor; a swing that connects wears the tool by
    its cooked amount (harvesting by the node rule's share), and a broken one leaves the hand until
    repaired (`swings.blood`). A slowed, winded or

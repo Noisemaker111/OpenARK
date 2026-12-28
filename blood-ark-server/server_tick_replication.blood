@@ -175,14 +175,7 @@ pub fn ArkServer.replicate_tick_ms(mut srv: ArkServer, game_fd: std.os.Fd, now_m
             let dummy_spawn = ActorSpawnHeader.stably_named(srv.peers[pi].char_guid)
             let status_vals = if ai < srv.gameplay.len() {
                 let sv = build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, ai)
-                let (hypo, hyper) = srv.insulation(ai)
-                if hypo != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut sv, "HypoCharacterInsulationValue", .Float { v: hypo }) }
-                if hyper != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut sv, "HyperCharacterInsulationValue", .Float { v: hyper }) }
-                let _ = srv.layout_player_status.set_by_name(mut sv, "CurrentStatusStates[6]", .Int8 { v: temperature_status_state(srv.gameplay.temperature[ai], hypo, hyper) })
-                // @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP StatusStateThresholds[1] HighThresholdStatusStateType[0]=Crafting
-                if ai < srv.inventories.len() && !srv.inventories[ai].craft_queue.is_empty() {
-                    let _ = srv.layout_player_status.set_by_name(mut sv, "CurrentStatusStates[1]", .Int8 { v: 1i8 })
-                }
+                srv.set_status_states(mut sv, ai)
                 sv
             } else {
                 build_initial_player_status_values(srv.layout_player_status, srv.actors.max_health[ai], srv.actors.health[ai], 200.0f32, 1i32)

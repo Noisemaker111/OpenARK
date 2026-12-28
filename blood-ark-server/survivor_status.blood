@@ -1,0 +1,458 @@
+/// A survivor's own body, second by second: what heals, tires, starves, freezes, drowns and wears off,
+/// with every number read from the class ARK gives survivors. What one value costs another goes through
+/// the same change, as in ARK: getting stamina back makes them hungrier in the cold.
+namespace blood_ark_server
+
+pub const SURVIVOR_STATUS_CLASS: str = "/Game/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP.PlayerCharacterStatusComponent_BP_C"
+
+/// The numbers of the survivor's status class, by the name each has in ARK, and the server's multipliers.
+/// @derived cooked PlayerCharacterStatusComponent_BP over UPrimalPlayerStatusComponent and UPrimalCharacterStatusComponent
+@derive(Copy, Eq, Show)
+pub struct SurvivorBody {
+    pub read: bool
+    pub health_back: f32
+    pub health_pause: f32
+    pub health_costs_food: f32
+    pub stamina_back: f32
+    pub stamina_back_dry: f32
+    pub stamina_back_moving: f32
+    pub stamina_pause: f32
+    pub stamina_out_pause: f32
+    pub running: f32
+    pub swimming: f32
+    pub jump: f32
+    pub crouched_stamina: f32
+    pub prone_stamina: f32
+    pub spend_food: f32
+    pub spend_water: f32
+    pub recover_food: f32
+    pub recover_water: f32
+    pub torpor_back: f32
+    pub torpor_back_asleep: f32
+    pub torpor_pause: f32
+    pub torpor_out_at: f32
+    pub fortitude_wakes: f32
+    pub air_back: f32
+    pub air_spent: f32
+    pub drowning: f32
+    pub drinking: f32
+    pub hunger: f32
+    pub thirst: f32
+    pub hunger_factor: f32
+    pub thirst_factor: f32
+    pub crouched_needs: f32
+    pub prone_needs: f32
+    pub starving_health: f32
+    pub starving_sleep: f32
+    pub dry_health: f32
+    pub dry_sleep: f32
+    pub cold_hunger: f32
+    pub cold_hunger_degree: f32
+    pub hot_thirst: f32
+    pub hot_thirst_degree: f32
+    pub cold_health: f32
+    pub cold_health_degree: f32
+    pub hot_health: f32
+    pub hot_health_degree: f32
+    pub server_food: f32
+    pub server_water: f32
+    pub server_stamina: f32
+    pub server_health: f32
+    /// Food to go through between reliefs, against the usual.
+    pub relief_every: f32
+}
+
+/// When a survivor last spent stamina, ran out of it, and grew more torpid.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent LastDecreasedStatusValuesTimes, LastDepletedStatusValuesTimes, LastIncreasedStatusValuesTimes
+@derive(Copy)
+pub struct BodyClock {
+    pub spent_at: f64
+    pub out_at: f64
+    pub torpor_at: f64
+    pub torpor_was: f32
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0) what Fortitude is multiplied by for torpor
+const FORTITUDE_FOR_TORPOR: f32 = 1.33f32
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) Fortitude * 0.5, from 0 to 199, over the torpor that knocks out
+const FORTITUDE_KEEPS_AWAKE: f32 = 0.5f32
+const MOST_KEPT_AWAKE: f32 = 199.0f32
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0) only a loss smaller than this takes the server's stamina multiplier
+const SMALL_STAMINA_LOSS: f32 = -2.0f32
+/// @derived cooked PlayerCharacterStatusComponent_BP StatusStateThresholds[7] Encumbered
+const ENCUMBERED_SHARE: f32 = 0.85f32
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) treading water against swimming
+const TREADING_WATER: f32 = 0.25f32
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent before its class is read
+pub fn SurvivorBody.unread() -> SurvivorBody {
+    SurvivorBody {
+        read: false, health_back: 0.0f32, health_pause: 0.0f32, health_costs_food: 0.0f32, stamina_back: 0.0f32, stamina_back_dry: 0.0f32,
+        stamina_back_moving: 0.0f32, stamina_pause: 0.0f32, stamina_out_pause: 0.0f32, running: 0.0f32, swimming: 0.0f32, jump: 0.0f32,
+        crouched_stamina: 0.0f32, prone_stamina: 0.0f32, spend_food: 0.0f32, spend_water: 0.0f32, recover_food: 0.0f32, recover_water: 0.0f32,
+        torpor_back: 0.0f32, torpor_back_asleep: 0.0f32, torpor_pause: 0.0f32, torpor_out_at: 0.0f32, fortitude_wakes: 0.0f32,
+        air_back: 0.0f32, air_spent: 0.0f32,
+        drowning: 0.0f32, drinking: 0.0f32, hunger: 0.0f32, thirst: 0.0f32, hunger_factor: 0.0f32, thirst_factor: 0.0f32,
+        crouched_needs: 0.0f32, prone_needs: 0.0f32, starving_health: 0.0f32, starving_sleep: 0.0f32, dry_health: 0.0f32, dry_sleep: 0.0f32,
+        cold_hunger: 0.0f32, cold_hunger_degree: 0.0f32, hot_thirst: 0.0f32, hot_thirst_degree: 0.0f32, cold_health: 0.0f32,
+        cold_health_degree: 0.0f32, hot_health: 0.0f32, hot_health_degree: 0.0f32, server_food: 1.0f32, server_water: 1.0f32,
+        server_stamina: 1.0f32, server_health: 1.0f32, relief_every: 1.0f32,
+    }
+}
+
+/// Reads the survivor's class once.
+/// @derived cooked PlayerCharacterStatusComponent_BP; ShooterGameServer.pdb AShooterGameMode PlayerCharacter*Multiplier
+pub fn ArkServer.load_survivor_body(mut srv: ArkServer) needs { std.sys.Fs } {
+    let s = srv.settings_of(SURVIVOR_STATUS_CLASS)
+    if s.number("BaseFoodConsumptionRate") == 0.0f32 {
+        srv.not_1to1("survivor-status", "the cooked survivor status class was not read: nobody tires, starves or heals")
+        return
+    }
+    let extra = s.number("StaminaRecoveryExtraResourceDecreaseMultiplier")
+    let asleep = s.number("KnockedOutTorpidityRecoveryRateMultiplier")
+    let out = match s.value("StatusStateThresholds[2]") { .Some(row) => row.field("HighThresholdStatusStateValues").as_list(), .None => Vec.new<Setting>() }
+    srv.environment.body = SurvivorBody {
+        read: true,
+        health_back: s.number("RecoveryRateStatusValue"),
+        health_pause: s.number("TimeToRecoverAfterDecreaseStatusValue"),
+        health_costs_food: s.number("HealthRecoveryDecreaseFoodMultiplier"),
+        stamina_back: s.number("RecoveryRateStatusValue[1]"),
+        stamina_back_dry: s.number("DehydrationStaminaRecoveryRate"),
+        stamina_back_moving: s.number("MovingStaminaRecoveryRateMultiplier"),
+        stamina_pause: s.number("TimeToRecoverAfterDecreaseStatusValue[1]"),
+        stamina_out_pause: s.number("TimeToRecoverAfterDepletionStatusValue[1]"),
+        running: s.number("RunningStaminaConsumptionRate"),
+        swimming: s.number("SwimmingOrFlyingStaminaConsumptionRate"),
+        jump: s.number("JumpStaminaConsumption"),
+        crouched_stamina: s.number("CrouchedStaminaConsumptionMultiplier"),
+        prone_stamina: s.number("ProneStaminaConsumptionMultiplier"),
+        spend_food: extra * s.number("StaminaConsumptionDecreaseFoodMultiplier"),
+        spend_water: extra * s.number("StaminaConsumptionDecreaseWaterMultiplier"),
+        recover_food: extra * s.number("StaminaRecoveryDecreaseFoodMultiplier"),
+        recover_water: extra * s.number("StaminaRecoveryDecreaseWaterMultiplier"),
+        torpor_back: s.number("RecoveryRateStatusValue[2]"),
+        torpor_back_asleep: s.number("RecoveryRateStatusValue[2]") * asleep,
+        // Never under a second.
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0)
+        torpor_pause: std.f32.max(s.number("TimeToRecoverAfterDecreaseStatusValue[2]"), 1.0f32),
+        torpor_out_at: if out.is_empty() { 0.0f32 } else { out[0].as_number() },
+        fortitude_wakes: s.number("FortitudeTorpidityDecreaseMultiplier") * FORTITUDE_FOR_TORPOR,
+        air_back: s.number("UnsubmergedOxygenIncreaseSpeed"),
+        air_spent: s.number("SubmergedOxygenDecreaseSpeed"),
+        drowning: s.number("SuffocationHealthPercentDecreaseSpeed"),
+        drinking: s.number("SubmergedWaterIncreaseRate"),
+        hunger: s.number("BaseFoodConsumptionRate"),
+        thirst: s.number("BaseWaterConsumptionRate"),
+        hunger_factor: s.number("FoodConsumptionMultiplier"),
+        thirst_factor: s.number("WaterConsumptionMultiplier"),
+        crouched_needs: s.number("CrouchedWaterFoodConsumptionMultiplier"),
+        prone_needs: s.number("ProneWaterFoodConsumptionMultiplier"),
+        starving_health: s.number("StarvationHealthConsumptionRate"),
+        starving_sleep: s.number("StarvationTorpidityIncreaseRate"),
+        dry_health: s.number("DehyrdationHealthConsumptionRate"),
+        dry_sleep: s.number("DehyrdationTorpidityIncreaseRate"),
+        cold_hunger: s.number("HypothermiaDecreaseFoodMultiplierBase"),
+        cold_hunger_degree: s.number("HypothermiaDecreaseFoodMultiplierPerDegree"),
+        hot_thirst: s.number("HyperthermiaDecreaseWaterMultiplierBase"),
+        hot_thirst_degree: s.number("HyperthermiaDecreaseWaterMultiplierPerDegree"),
+        cold_health: s.number("HypothermicHealthDecreaseRateBase"),
+        cold_health_degree: s.number("HypothermicHealthDecreaseRatePerDegree"),
+        hot_health: s.number("HyperthermicHealthDecreaseRateBase"),
+        hot_health_degree: s.number("HyperthermicHealthDecreaseRatePerDegree"),
+        server_food: srv.mode_number("PlayerCharacterFoodDrainMultiplier", 1.0f32),
+        server_water: srv.mode_number("PlayerCharacterWaterDrainMultiplier", 1.0f32),
+        server_stamina: srv.mode_number("PlayerCharacterStaminaDrainMultiplier", 1.0f32),
+        server_health: srv.mode_number("PlayerCharacterHealthRecoveryMultiplier", 1.0f32),
+        relief_every: srv.mode_number("PoopIntervalMultiplier", 1.0f32),
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent CurrentStatusValues[10], never below nothing
+priv fn ArkServer.fortitude_of(srv: ArkServer, ai: u64) -> f32 { std.f32.max(srv.gameplay.fortitude[ai], 0.0f32) }
+
+/// The torpor at which survivor `ai` falls asleep.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) StatusStateThresholds[2]
+pub fn ArkServer.knocked_out_at(srv: ArkServer, ai: u64) -> f32 {
+    srv.environment.body.torpor_out_at + std.f32.min(srv.fortitude_of(ai) * FORTITUDE_KEEPS_AWAKE, MOST_KEPT_AWAKE)
+}
+
+/// What a survivor's stance leaves of a need. The knocked out need as little as those lying down.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0) IsProneOrSitting, KnockedOut, bIsCrouched
+priv fn ArkServer.stance_need(srv: ArkServer, ai: u64, crouched: f32, prone: f32, asleep_counts: bool) -> f32 {
+    let stance = srv.gameplay.posture[ai]
+    if stance == POSTURE_PRONE || (asleep_counts && srv.gameplay.unconscious[ai] != 0u8) { prone } else if stance == POSTURE_CROUCHED { crouched } else { 1.0f32 }
+}
+
+/// What a change of `amount` really is for survivor `ai`: stance, cold, heat, Fortitude, buffs and the server's settings.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0)
+priv fn ArkServer.felt_change(srv: ArkServer, ai: u64, status: u8, amount: f32) -> f32 {
+    let b = srv.environment.body
+    if status == STATUS_STAMINA && amount < 0.0f32 {
+        let felt = amount * srv.stance_need(ai, b.crouched_stamina, b.prone_stamina, false)
+        return (if felt > SMALL_STAMINA_LOSS { felt * b.server_stamina } else { felt }) * srv.buff_product(ai, "StaminaDrainMultiplier")
+    }
+    if status == STATUS_TORPOR {
+        if amount < 0.0f32 { return amount * (b.fortitude_wakes * srv.fortitude_of(ai) + 1.0f32) }
+        return amount * torpor_felt(srv.actors, srv.gameplay, ai, false)
+    }
+    if (status != STATUS_FOOD && status != STATUS_WATER) || amount >= 0.0f32 { return amount }
+    let (cold, heat) = srv.insulation(ai)
+    let degrees = srv.gameplay.temperature[ai]
+    let state = srv.weather_felt(ai)
+    let (more_food, more_water) = srv.buff_needs(ai)
+    let stance = srv.stance_need(ai, b.crouched_needs, b.prone_needs, true)
+    if status == STATUS_FOOD {
+        let chill = if state < 0i8 { b.cold_hunger + b.cold_hunger_degree * (COLD_DEGREES - INSULATION_DEGREES_PER_POINT * cold - degrees) } else { 1.0f32 }
+        return amount * chill * stance * more_food * b.hunger_factor * b.server_food
+    }
+    let sweat = if state > 0i8 { b.hot_thirst + b.hot_thirst_degree * (degrees - HOT_DEGREES - INSULATION_DEGREES_PER_POINT * heat) } else { 1.0f32 }
+    amount * sweat * stance * more_water * b.thirst_factor * b.server_water
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent StarvationTorpidityMultuplier, DehydrationTorpidityMultiplier, InjuredTorpidityIncreaseMultiplier, FortitudeTorpidityIncreaseResistance; PlayerCharacterStatusComponent_BP sets none of them
+const STARVING_FEELS_TORPOR: f32 = 2.0f32
+const DRY_FEELS_TORPOR: f32 = 2.0f32
+const INJURED_FEELS_TORPOR: f32 = 2.0f32
+const FORTITUDE_RESISTS_TORPOR: f32 = 0.017f32
+
+/// How much of a dose of torpor survivor `ai` feels: the weak feel more, the hardy less. Torpor that
+/// comes with a wound is not doubled for the injured.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0) Starvation, Dehydration, Injured; UpdatedCurrentStatusValue (0x0056ec70) 1 / InjuredTorpidityIncreaseMultiplier
+@budget(max_heap_allocs: 0)
+fn torpor_felt(actors: WorldActor.SoA, gp: ActorGameplay.SoA, ai: u64, with_wound: bool) -> f32 {
+    let felt = 1.0f32 / (FORTITUDE_RESISTS_TORPOR * FORTITUDE_FOR_TORPOR * std.f32.max(gp.fortitude[ai], 0.0f32) + 1.0f32)
+    if !(gp.food[ai] > 0.0f32) { felt = felt * STARVING_FEELS_TORPOR }
+    if !(gp.water[ai] > 0.0f32) { felt = felt * DRY_FEELS_TORPOR }
+    if actors.health[ai] <= INJURED_HEALTH && !with_wound { felt = felt * INJURED_FEELS_TORPOR }
+    felt
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent the times start long ago
+priv fn ArkServer.body_clock(srv: ArkServer, ai: u64) -> BodyClock {
+    srv.environment.clocks.lookup(ai) ?? BodyClock { spent_at: -1000.0f64, out_at: -1000.0f64, torpor_at: -1000.0f64, torpor_was: srv.gameplay.torpor[ai] }
+}
+
+/// Moves one value of survivor `ai`, with what that costs their other values.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue (0x0056be90), UpdatedCurrentStatusValue (0x0056ec70)
+pub fn ArkServer.change_body(mut srv: ArkServer, ai: u64, status: u8, amount: f32) {
+    if amount == 0.0f32 || ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { return }
+    let b = srv.environment.body
+    let clock = srv.body_clock(ai)
+    let now = srv.world_time_secs()
+    if status == STATUS_STAMINA && amount < 0.0f32 { clock.spent_at = now }
+    if status == STATUS_HEALTH && amount < 0.0f32 { srv.gameplay.unhurt[ai] = 0.0f32 }
+    let (had, most) = srv.status_of(ai, status)
+    if (amount > 0.0f32 && had >= most) || (amount < 0.0f32 && had <= 0.0f32) {
+        srv.environment.clocks.insert(ai, clock)
+        return
+    }
+    let has = std.f32.max(std.f32.min(had + srv.felt_change(ai, status, amount), most), 0.0f32)
+    if status == STATUS_STAMINA && has == 0.0f32 { clock.out_at = now }
+    srv.environment.clocks.insert(ai, clock)
+    let moved = has - had
+    if status == STATUS_HEALTH {
+        if has <= 0.0f32 {
+            let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, -1i32, had, 0.0f32)
+            return
+        }
+        srv.actors.health[ai] = has
+        if moved > 0.0f32 { srv.change_body(ai, STATUS_FOOD, -moved * b.health_costs_food) }
+    } else if status == STATUS_STAMINA {
+        srv.actors.stamina[ai] = has
+        srv.change_body(ai, STATUS_FOOD, if moved < 0.0f32 { moved * b.spend_food } else { -moved * b.recover_food })
+        srv.change_body(ai, STATUS_WATER, if moved < 0.0f32 { moved * b.spend_water } else { -moved * b.recover_water })
+    } else if status == STATUS_TORPOR { srv.gameplay.torpor[ai] = has }
+    else if status == STATUS_OXYGEN { srv.gameplay.oxygen[ai] = has }
+    else if status == STATUS_FOOD {
+        srv.gameplay.food[ai] = has
+        if moved < 0.0f32 { srv.digest(ai, -moved) }
+    }
+    else { srv.gameplay.water[ai] = has }
+}
+
+/// Takes `amount` of stamina from survivor `ai`.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue (0x0056be90)
+fn ArkServer.spend_stamina(mut srv: ArkServer, ai: u64, amount: f32) { srv.change_body(ai, STATUS_STAMINA, -amount) }
+
+/// Whether the head of survivor `ai` is under water.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsSubmerged (0x004d8870) WaterSubmergedDepthThreshold
+fn ArkServer.head_under_water(srv: ArkServer, ai: u64) -> bool {
+    let depth = srv.environment.submerged_depth
+    let mouth = srv.actors.pz[ai] + (2.0f32 * depth - 1.0f32) * SURVIVOR_CAPSULE_HALF_HEIGHT
+    depth > 0.0f32 && srv.actors.mode[ai] == MODE_SWIMMING && srv.actors.water_z[ai] > mouth
+}
+
+/// Every survivor someone plays lives on for `dt` seconds.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), APrimalCharacter::IsValidForStatusUpdate (0x004fa9d0)
+pub fn ArkServer.step_survivor_status(mut srv: ArkServer, dt: f32) {
+    if !srv.environment.body.read || !(dt > 0.0f32) { return }
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if ai >= srv.gameplay.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
+        srv.recover(ai, dt)
+        srv.hurt_by_weather(ai, dt)
+        srv.draw_breath(pi, ai, dt)
+        srv.tire_from_moving(ai, dt)
+        srv.hunger_and_thirst(ai, dt)
+        srv.sleep_or_wake(ai)
+    }
+}
+
+/// Whether survivor `ai` is moving under their own power.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsMoving (0x004df060) speed over 1
+priv fn ArkServer.walks_or_swims(srv: ArkServer, ai: u64) -> bool {
+    let (x, y) = (srv.actors.vx[ai], srv.actors.vy[ai])
+    srv.gameplay.mounted_dino_idx[ai] < 0i32 && std.f32.sqrt(x * x + y * y) > 1.0f32
+}
+
+/// Health, stamina and torpor go back to where they rest.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0), GetStatusValueRecoveryRate (0x005704b0), APrimalCharacter::IsValidForStatusRecovery (0x00527df0) walking, flying or carried
+priv fn ArkServer.recover(mut srv: ArkServer, ai: u64, dt: f32) {
+    let b = srv.environment.body
+    let now = srv.world_time_secs()
+    let clock = srv.body_clock(ai)
+    if srv.gameplay.torpor[ai] > clock.torpor_was { clock.torpor_at = now }
+    srv.environment.clocks.insert(ai, clock)
+    let awake = srv.gameplay.unconscious[ai] == 0u8
+    let mode = srv.actors.mode[ai]
+    let floats = mode == MODE_SWIMMING && !srv.walks_or_swims(ai) && srv.buff_allows(ai, "bAllowSwimmingStaminaRecovery")
+    let settled = srv.gameplay.mounted_dino_idx[ai] >= 0i32 || floats || mode == MODE_WALKING || mode == MODE_FLYING
+    let fed = srv.gameplay.food[ai] > 0.0f32
+    let watered = srv.gameplay.water[ai] > 0.0f32
+    if srv.gameplay.unhurt[ai] > b.health_pause && fed && awake && settled {
+        srv.change_body(ai, STATUS_HEALTH, b.health_back * b.server_health * dt)
+    }
+    let rested = now - clock.spent_at > b.stamina_pause.to_f64() && now - clock.out_at > b.stamina_out_pause.to_f64()
+    if rested && awake && settled && srv.actors.health[ai] > INJURED_HEALTH {
+        let rate = if watered { b.stamina_back } else { b.stamina_back_dry }
+        let pace = if srv.walks_or_swims(ai) { b.stamina_back_moving } else { 1.0f32 }
+        srv.change_body(ai, STATUS_STAMINA, rate * pace * srv.actors.max_stamina[ai] * dt)
+    }
+    if now - clock.torpor_at > b.torpor_pause.to_f64() {
+        let rate = if !awake { b.torpor_back_asleep } else if fed && watered { b.torpor_back } else { 0.0f32 }
+        srv.change_body(ai, STATUS_TORPOR, rate * dt)
+    }
+}
+
+/// How survivor `ai` stands the air: 1 hyperthermia, 2 hot, -1 cold, -2 hypothermia, 0 well. Some buffs make them stand all of it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RefreshTemperature (0x0056e190) bIgnoreTemperatureStatusThresholds
+fn ArkServer.weather_felt(srv: ArkServer, ai: u64) -> i8 {
+    if srv.climate.curve.is_empty() || srv.buff_allows(ai, "bIgnoreTemperatureStatusThresholds") { return 0i8 }
+    let (cold, heat) = srv.insulation(ai)
+    temperature_status_state(srv.gameplay.temperature[ai], cold, heat)
+}
+
+/// Cold and heat past what a survivor's insulation covers hurt.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) Hypothermia, Hyperthermia
+priv fn ArkServer.hurt_by_weather(mut srv: ArkServer, ai: u64, dt: f32) {
+    let state = srv.weather_felt(ai)
+    if state == 0i8 { return }
+    let b = srv.environment.body
+    let (cold, heat) = srv.insulation(ai)
+    let degrees = srv.gameplay.temperature[ai]
+    let below = HYPOTHERMIA_DEGREES - INSULATION_DEGREES_PER_POINT * cold - degrees
+    let above = degrees - HYPERTHERMIA_DEGREES - INSULATION_DEGREES_PER_POINT * heat
+    if state == -2i8 { srv.change_body(ai, STATUS_HEALTH, -(b.cold_health + b.cold_health_degree * below) * dt) }
+    if state == 1i8 { srv.change_body(ai, STATUS_HEALTH, -(b.hot_health + b.hot_health_degree * above) * dt) }
+}
+
+/// Breath runs out under water, then health; it comes back in the air. Water all around quenches thirst.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) bCanSuffocate, bPreventDrowning, AShooterCharacter::IsWatered (0x00b8c090)
+priv fn ArkServer.draw_breath(mut srv: ArkServer, pi: u64, ai: u64, dt: f32) {
+    let b = srv.environment.body
+    let under = srv.head_under_water(ai)
+    let spent = srv.buff_breath_factor(ai)
+    if under && spent > 0.0f32 {
+        let air = srv.breathe_from_gear(pi, ai, dt)
+        srv.change_body(ai, STATUS_OXYGEN, (b.air_spent * spent + air) * dt)
+    } else {
+        srv.change_body(ai, STATUS_OXYGEN, b.air_back * srv.gameplay.max_oxygen[ai] * dt)
+    }
+    if under { srv.change_body(ai, STATUS_WATER, b.drinking * dt) }
+    if !(srv.gameplay.oxygen[ai] > 0.0f32) { srv.change_body(ai, STATUS_HEALTH, b.drowning * srv.buff_product(ai, "DrowningDamageMultiplier") * srv.actors.max_health[ai] * dt) }
+}
+
+/// Running and swimming cost stamina by the second, a jump all at once.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), OnJumped (0x0057a6b0), APrimalCharacter::IsRunning (0x004de580) not Encumbered, Winded or Injured
+priv fn ArkServer.tire_from_moving(mut srv: ArkServer, ai: u64, dt: f32) {
+    let b = srv.environment.body
+    let flags = srv.actors.flags[ai]
+    let jumping = (flags & FLAG_JUMP) != 0u8
+    let jumped = jumping && !srv.environment.jumping.contains(ai)
+    if jumping { let _ = srv.environment.jumping.insert(ai) } else { let _ = srv.environment.jumping.remove(ai) }
+    if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.mounted_dino_idx[ai] >= 0i32 || srv.gameplay.unconscious[ai] != 0u8 { return }
+    if jumped { srv.change_body(ai, STATUS_STAMINA, b.jump) }
+    let moving = srv.walks_or_swims(ai)
+    let encumbered = srv.gameplay.max_weight[ai] > 0.0f32 && srv.gameplay.weight[ai] >= srv.gameplay.max_weight[ai] * ENCUMBERED_SHARE
+    let able = !encumbered && srv.actors.health[ai] > INJURED_HEALTH && srv.actors.stamina[ai] > 0.0f32
+    if moving && able && (flags & FLAG_SPRINT) != 0u8 && srv.actors.mode[ai] == MODE_WALKING {
+        srv.change_body(ai, STATUS_STAMINA, b.running * dt)
+    } else if srv.actors.mode[ai] == MODE_SWIMMING && (moving || !srv.buff_allows(ai, "bAllowSwimmingStaminaRecovery")) {
+        srv.change_body(ai, STATUS_STAMINA, b.swimming * (if moving { 1.0f32 } else { TREADING_WATER }) * dt)
+    }
+}
+
+/// Food and water run down; without them health goes and sleep comes.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) bConsumeFoodAutomatically, bConsumeWaterAutomatically
+priv fn ArkServer.hunger_and_thirst(mut srv: ArkServer, ai: u64, dt: f32) {
+    let b = srv.environment.body
+    let awake = srv.gameplay.unconscious[ai] == 0u8
+    if srv.gameplay.food[ai] > 0.0f32 { srv.change_body(ai, STATUS_FOOD, b.hunger * dt) } else {
+        srv.change_body(ai, STATUS_HEALTH, b.starving_health * dt)
+        if awake { srv.change_body(ai, STATUS_TORPOR, b.starving_sleep * dt) }
+    }
+    if srv.gameplay.water[ai] > 0.0f32 { srv.change_body(ai, STATUS_WATER, b.thirst * dt) } else {
+        srv.change_body(ai, STATUS_HEALTH, b.dry_health * dt)
+        if awake { srv.change_body(ai, STATUS_TORPOR, b.dry_sleep * dt) }
+    }
+}
+
+/// Enough torpor puts a survivor to sleep; they wake once all of it is gone.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) KnockedOut, AShooterCharacter::OnBeginSleeping
+priv fn ArkServer.sleep_or_wake(mut srv: ArkServer, ai: u64) {
+    if srv.gameplay.is_dead[ai] != 0u8 { return }
+    let torpor = srv.gameplay.torpor[ai]
+    let clock = srv.body_clock(ai)
+    let was = clock.torpor_was
+    clock.torpor_was = torpor
+    srv.environment.clocks.insert(ai, clock)
+    if srv.gameplay.unconscious[ai] == 0u8 {
+        if srv.environment.body.torpor_out_at > 0.0f32 && torpor >= srv.knocked_out_at(ai) {
+            srv.gameplay.unconscious[ai] = 1u8
+            srv.gameplay.ai_state[ai] = AI_STATE_UNCONSCIOUS_TORPOR
+            srv.actors.vx[ai] = 0.0f32
+            srv.actors.vy[ai] = 0.0f32
+            srv.actors.ax[ai] = 0.0f32
+            srv.actors.ay[ai] = 0.0f32
+            srv.actors.az[ai] = 0.0f32
+        }
+    } else if torpor <= 0.0f32 && was > 0.0f32 {
+        srv.gameplay.unconscious[ai] = 0u8
+        srv.gameplay.ai_state[ai] = AI_STATE_IDLE
+    }
+}
+
+/// The state each value of survivor `ai` is in, by the thresholds of their class: the first one passed counts.
+/// @derived cooked PlayerCharacterStatusComponent_BP StatusStateThresholds; ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70), AShooterCharacter::IsCrafting (0x00b6f940) before Winded
+fn ArkServer.set_status_states(srv: ArkServer, mut vals: Vec<RepPropValue>, ai: u64) {
+    if ai >= srv.gameplay.len() { return }
+    let (cold, heat) = srv.insulation(ai)
+    let crafting = ai < srv.inventories.len() && !srv.inventories[ai].craft_queue.is_empty()
+    let encumbered = srv.gameplay.max_weight[ai] > 0.0f32 && srv.gameplay.weight[ai] >= srv.gameplay.max_weight[ai] * ENCUMBERED_SHARE
+    let health = srv.actors.health[ai]
+    let states: [i8; 8] = [
+        if health <= 0.0f32 { -1i8 } else if health <= INJURED_HEALTH { -2i8 } else { 0i8 },
+        if crafting { 1i8 } else if srv.actors.stamina[ai] <= 0.0f32 { -1i8 } else { 0i8 },
+        if srv.gameplay.unconscious[ai] != 0u8 { 1i8 } else { 0i8 },
+        if srv.gameplay.oxygen[ai] <= 0.0f32 { -1i8 } else { 0i8 },
+        if srv.gameplay.food[ai] <= 0.0f32 { -1i8 } else { 0i8 },
+        if srv.gameplay.water[ai] <= 0.0f32 { -1i8 } else { 0i8 },
+        srv.weather_felt(ai),
+        if encumbered { 1i8 } else { 0i8 },
+    ]
+    if cold != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut vals, "HypoCharacterInsulationValue", .Float { v: cold }) }
+    if heat != 0.0f32 { let _ = srv.layout_player_status.set_by_name(mut vals, "HyperCharacterInsulationValue", .Float { v: heat }) }
+    for k in 0..8u64 {
+        let _ = srv.layout_player_status.set_by_name(mut vals, if k == 0u64 { "CurrentStatusStates" } else { "CurrentStatusStates[$k]" }, .Int8 { v: states[k] })
+    }
+}

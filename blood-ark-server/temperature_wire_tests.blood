@@ -50,11 +50,13 @@ test "over UDP The Island's cooked climate chills a bare survivor, fur and a cam
         srv.day_time_secs = 0.0f32
         srv.actors.health[ai] = 100.0f32
         let food = srv.gameplay.food[ai]
-        srv.step_body_temperature(10.0f32)
+        srv.step_body_temperature()
+        srv.step_survivor_status(10.0f32)
         assert std.f32.abs(srv.gameplay.temperature[ai] - coldest) < 0.01f32
         let below = HYPOTHERMIA_DEGREES - coldest
         assert std.f32.abs(100.0f32 - srv.actors.health[ai] - 10.0f32 * (0.05f32 + 0.002f32 * below)) < 0.01f32
-        assert food - srv.gameplay.food[ai] > 9.0f32 * srv.gameplay.food_drain_rate[ai]
+        // Cold makes hungry: twice as much, and a fifth more for each degree under 16.
+        assert std.f32.abs(food - srv.gameplay.food[ai] - 10.0f32 * 0.00575f32 * 0.67f32 * (2.0f32 + 0.2f32 * (COLD_DEGREES - coldest))) < 0.01f32
 
         // A worn fur set and a lit campfire at the survivor's feet cover the cold.
         let (bare_cold, _) = srv.insulation(ai)
@@ -104,16 +106,18 @@ test "over UDP The Island's cooked climate chills a bare survivor, fur and a cam
         assert std.f32.abs(warm_cold - fur_cold - 100.0f32 * 1.125f32) < 0.5f32
         assert coldest > HYPOTHERMIA_DEGREES - 0.06f32 * warm_cold
         let hp = srv.actors.health[ai]
-        srv.step_body_temperature(10.0f32)
+        srv.step_body_temperature()
+        srv.step_survivor_status(10.0f32)
         assert srv.actors.health[ai] == hp
 
-        // Swimming drinks: 30 water a second, up to the maximum.
+        // Water over the head quenches: 30 a second, up to the maximum.
         srv.gameplay.water[ai] = 10.0f32
         srv.actors.mode[ai] = MODE_SWIMMING
-        srv.step_body_temperature(1.0f32)
-        assert std.f32.abs(srv.gameplay.water[ai] - 40.0f32) < 0.01f32
-        srv.step_body_temperature(100.0f32)
-        assert srv.gameplay.water[ai] == srv.gameplay.max_water[ai]
+        srv.actors.water_z[ai] = srv.actors.pz[ai] + 500.0f32
+        srv.step_survivor_status(1.0f32)
+        assert std.f32.abs(srv.gameplay.water[ai] - 40.0f32) < 0.1f32
+        srv.step_survivor_status(3.0f32)
+        assert srv.gameplay.water[ai] > srv.gameplay.max_water[ai] - 0.5f32
 
         true
     } catch { std.sys.IoError { .. } => false }
