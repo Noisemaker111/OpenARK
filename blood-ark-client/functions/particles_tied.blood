@@ -173,7 +173,7 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Component.EmitterInstances") {
                 this_component_emitter_instances_each_at_sprite_template_at.push(UParticleSpriteEmitter { emitter_name: f.name(["this.Component.EmitterInstances.$i*.SpriteTemplate*.EmitterName"]) })
             }
-            FParticleBeam2EmitterInstance.resolve_source(mut this, this_beam_module_source, this_component, this_component_emitter_instances_each_at_sprite_template_at, mut f.heard)
+            FParticleBeam2EmitterInstance.resolve_source(mut this, this_beam_module_source, this_component, this_component_emitter_instances_each_at_sprite_template_at)
             f.put(["this.SourceActor"], f.heard.thing(this.source_actor))
             f.put(["this.SourceEmitter"], f.heard.thing(this.source_emitter))
             f.give("-")
@@ -194,7 +194,7 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Component.EmitterInstances") {
                 this_component_emitter_instances_each_at_sprite_template_at.push(UParticleSpriteEmitter { emitter_name: f.name(["this.Component.EmitterInstances.$i*.SpriteTemplate*.EmitterName"]) })
             }
-            FParticleBeam2EmitterInstance.resolve_target(mut this, this_beam_module_target, this_component, this_component_emitter_instances_each_at_sprite_template_at, mut f.heard)
+            FParticleBeam2EmitterInstance.resolve_target(mut this, this_beam_module_target, this_component, this_component_emitter_instances_each_at_sprite_template_at)
             f.put(["this.TargetActor"], f.heard.thing(this.target_actor))
             f.put(["this.TargetEmitter"], f.heard.thing(this.target_emitter))
             f.give("-")
@@ -304,7 +304,7 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
         }
         "FParticleEmitterInstance::ParticlePrefetch" => {
             let this = FParticleEmitterInstance {  }
-            FParticleEmitterInstance.particle_prefetch(this, mut f.heard)
+            FParticleEmitterInstance.particle_prefetch(this)
             f.give("-")
         }
         "FParticleEmitterInstance::SetHaltSpawning" => {
@@ -332,7 +332,7 @@ priv fn particles_tied_1(function: str, mut f: Frame) -> bool {
                 row3.push(f.name(["this.CurrentLODLevel.RequiredModule.NamedMaterialOverrides.$i"]))
             }
             let this_current_lod_level_required_module = UParticleModuleRequired { named_material_overrides: row3, named_material_overrides_count: f.number(["this.CurrentLODLevel.RequiredModule.NamedMaterialOverrides#num"]).to_i32() }
-            let given = FParticleEmitterInstance.tick_material_overrides(mut this, this_component, this_component_template, this_current_lod_level, this_current_lod_level_required_module, mut f.heard)
+            let given = FParticleEmitterInstance.tick_material_overrides(mut this, this_component, this_component_template, this_current_lod_level, this_current_lod_level_required_module)
             f.put(["this.CurrentMaterial"], f.heard.thing(this.current_material))
             f.give(if given { "T" } else { "F" })
         }
@@ -763,7 +763,7 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
                 row1.push(FParticleBurst { count: f.number(["this.BurstList.$i.Count"]).to_i32() })
             }
             let this = UParticleModuleSpawn { burst_list: row1, burst_list_count: f.number(["this.BurstList#num"]).to_i32() }
-            let given = UParticleModuleSpawn.get_maximum_burst_count(this, mut f.heard)
+            let given = UParticleModuleSpawn.get_maximum_burst_count(this)
             f.give("${given}")
         }
         "UParticleModuleSpawnBase::GetBurstCount" => {
@@ -881,7 +881,7 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.ReplayClips") {
                 this_replay_clips_each_at.push(UParticleSystemReplay { clip_id_number: f.number(["this.ReplayClips.$i*.ClipIDNumber"]).to_i32() })
             }
-            let given = UParticleSystemComponent.find_replay_clip_for_id_number(this, arg0, this_replay_clips_each_at, mut f.heard)
+            let given = UParticleSystemComponent.find_replay_clip_for_id_number(this, arg0, this_replay_clips_each_at)
             f.give(f.heard.thing(given))
         }
         "UParticleSystemComponent::GetActorParameter" => {
@@ -892,7 +892,7 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let this = UParticleSystemComponent { instance_parameters__: row1, instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
             let arg1 = f.thing(["arg1"])
-            let given = UParticleSystemComponent.get_actor_parameter(this, arg0, mut arg1, mut f.heard)
+            let given = UParticleSystemComponent.get_actor_parameter(this, arg0, mut arg1)
             f.put(["arg1"], f.heard.thing(arg1))
             f.give(if given { "T" } else { "F" })
         }
@@ -922,7 +922,7 @@ priv fn particles_tied_2(function: str, mut f: Frame) -> bool {
             let this = UParticleSystemComponent { instance_parameters__: row1, instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
             let arg1 = f.thing(["arg1"])
-            let given = UParticleSystemComponent.get_material_parameter(this, arg0, mut arg1, mut f.heard)
+            let given = UParticleSystemComponent.get_material_parameter(this, arg0, mut arg1)
             f.put(["arg1"], f.heard.thing(arg1))
             f.give(if given { "T" } else { "F" })
         }

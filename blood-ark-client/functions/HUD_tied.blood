@@ -242,13 +242,56 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             APrimalStructure.blueprint_draw_hud(this, arg0, arg1, arg2, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        "APrimalWeaponGPS::DrawHUD" => {
+            let this = APrimalWeaponGPS { my_pawn: f.thing(["this.MyPawn"]), b_is_equipped: f.bool(["this.bIsEquipped"]) }
+            let arg0 = f.thing(["arg0"])
+            let every_a_primal_structure_seating: Map<u64, APrimalStructureSeating> = Map.new()
+            for who in f.holders() {
+                every_a_primal_structure_seating.insert(f.holder(who), APrimalStructureSeating { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = ArkProgram {}
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.MyPawn.Buffs") {
+                row1.push(f.thing(["this.MyPawn.Buffs.$i"]))
+            }
+            let this_my_pawn = AShooterCharacter { object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), controller: f.thing(["this.MyPawn.Controller"]), buffs: row1, buffs_count: f.number(["this.MyPawn.Buffs#num"]).to_i32(), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), seating_structure_object_index: f.number(["this.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), seating_structure_object_serial_number: f.number(["this.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32() }
+            let this_my_pawn_buffs_each_at: Vec<APrimalBuff> = []
+            for i in 0..f.count("this.MyPawn.Buffs") {
+                this_my_pawn_buffs_each_at.push(APrimalBuff { object_flags: f.number(["this.MyPawn.Buffs.$i*.ObjectFlags"]).to_u32(), b_use_bp_prevent_first_person: f.bool(["this.MyPawn.Buffs.$i*.bUseBPPreventFirstPerson"]) })
+            }
+            let this_my_pawn_buffs_each_at_outer_at: Vec<ULevel> = []
+            for i in 0..f.count("this.MyPawn.Buffs") {
+                this_my_pawn_buffs_each_at_outer_at.push(ULevel { object_flags: f.number(["this.MyPawn.Buffs.$i*.Outer*.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.Buffs.$i*.Outer*.OwningWorld"]) })
+            }
+            let this_my_pawn_buffs_each_at_outer_at_owning_world_at: Vec<UWorld> = []
+            for i in 0..f.count("this.MyPawn.Buffs") {
+                this_my_pawn_buffs_each_at_outer_at_owning_world_at.push(UWorld { persistent_level: f.thing(["this.MyPawn.Buffs.$i*.Outer*.OwningWorld*.PersistentLevel"]), b_actors_initialized: f.bool(["this.MyPawn.Buffs.$i*.Outer*.OwningWorld*.bActorsInitialized"]) })
+            }
+            let this_my_pawn_buffs_each_at_outer_at_owning_world_at_persistent_level_at: Vec<ULevel> = []
+            for i in 0..f.count("this.MyPawn.Buffs") {
+                this_my_pawn_buffs_each_at_outer_at_owning_world_at_persistent_level_at.push(ULevel { actors_items_data_count: f.number(["this.MyPawn.Buffs.$i*.Outer*.OwningWorld*.PersistentLevel*.Actors.Items.Data#num"]).to_i32() })
+            }
+            let this_my_pawn_controller = AController { object_flags: f.number(["this.MyPawn.Controller.ObjectFlags"]).to_u32(), remote_role: f.number(["this.MyPawn.Controller.RemoteRole"]).to_u8(), role: f.number(["this.MyPawn.Controller.Role"]).to_u8() }
+            let this_my_pawn_controller_outer = ULevel { object_flags: f.number(["this.MyPawn.Controller.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.Controller.Outer.OwningWorld"]) }
+            let this_my_pawn_controller_outer_owning_world = UWorld { net_driver: f.thing(["this.MyPawn.Controller.Outer.OwningWorld.NetDriver"]) }
+            let this_my_pawn_controller_outer_owning_world_net_driver = UNetDriver { server_connection: f.thing(["this.MyPawn.Controller.Outer.OwningWorld.NetDriver.ServerConnection"]) }
+            let this_my_pawn_outer = ULevel { object_flags: f.number(["this.MyPawn.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.Outer.OwningWorld"]) }
+            let this_my_pawn_outer_owning_world = UWorld { persistent_level: f.thing(["this.MyPawn.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.MyPawn.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_my_pawn_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.MyPawn.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            APrimalWeaponGPS.draw_hud(this, arg0, every_a_primal_structure_seating, every_fu_object_item, program, this_my_pawn, this_my_pawn_buffs_each_at, this_my_pawn_buffs_each_at_outer_at, this_my_pawn_buffs_each_at_outer_at_owning_world_at, this_my_pawn_buffs_each_at_outer_at_owning_world_at_persistent_level_at, this_my_pawn_controller, this_my_pawn_controller_outer, this_my_pawn_controller_outer_owning_world, this_my_pawn_controller_outer_owning_world_net_driver, this_my_pawn_outer, this_my_pawn_outer_owning_world, this_my_pawn_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
         "AShooterCharacter::ForceCrosshair" => {
             let this = AShooterCharacter { buffs_count: f.number(["this.Buffs#num"]).to_i32() }
             let this_buffs_each_at: Vec<APrimalBuff> = []
             for i in 0..f.count("this.Buffs") {
                 this_buffs_each_at.push(APrimalBuff { b_force_crosshair: f.bool(["this.Buffs.$i*.bForceCrosshair"]) })
             }
-            let given = AShooterCharacter.force_crosshair(this, this_buffs_each_at, mut f.heard)
+            let given = AShooterCharacter.force_crosshair(this, this_buffs_each_at)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterGameState::BPDrawGameStateHUD" => {
@@ -517,6 +560,13 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Scale"], f.heard.f32(this.scale))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementAlphaOnlyPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -530,13 +580,6 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_f_simple_element_alpha_only_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn HUD_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementColorChannelMaskPS>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {

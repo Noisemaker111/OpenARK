@@ -9,8 +9,8 @@ pub fn APrimalBuff.bp_pre_serialize_for_instigator(this: APrimalBuff, arg0: bool
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000172u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 3))},${heard.name(0x80000172u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000173u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 3))},${heard.name(0x80000173u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65624;,nBPPreSerializeForInstigator;)")
     heard.call(">folded-low32(nBPPreSerializeForInstigator;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
@@ -33,8 +33,8 @@ pub fn APrimalCharacter.bp_pre_serialize_save_game(this: APrimalCharacter, progr
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000173u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 4))},${heard.name(0x80000173u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000174u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 4))},${heard.name(0x80000174u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack65624;,nBPPreSerializeSaveGame;)")
     heard.call(">folded-low32(nBPPreSerializeSaveGame;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
@@ -6746,6 +6746,52 @@ pub fn FRadixSortUpsweepCS.serialize(mut this: FRadixSortUpsweepCS, arg0: FArchi
     false
 }
 
+/// @derived ShooterGame.exe FRawCurveTracks::UpdateLastObservedNames
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FRawCurveTracks.update_last_observed_names(mut this: FRawCurveTracks, arg0: u64, arg0_at: FSmartNameMapping, mut heard: Heard) {
+    let round1: u64 = 0
+    let x1: u32 = 0
+    let way1: u8 = 0
+    if arg0 != 0u64 {
+        round1 = 0u64
+        loop {
+            let v1 = round1.to_u32().to_i32() == this.float_curves_count
+            let v2 = round1.to_u32().to_i32().to_i64().to_u64().wrapping_mul(136u64).wrapping_add(this.float_curves_data)
+            let v3 = (this.float_curves.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FFloatCurve {}).curve_uid
+            let v4 = if (arg0_at.uid_map_pairs_hash_secondary_data_data == 0u64) { arg0_at.uid_map_pairs_hash_inline_data_0.to_u32() } else { (arg0_at.uid_map_pairs_hash_secondary_data_data_.get_cloned((arg0_at.uid_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16() & v3).to_u64()) ?? FSetElementId {}).index.to_u32() }
+            if round1.to_u32().to_i32() != this.float_curves_count {
+                heard.call(">FSmartNameMapping::GetName(${heard.thing(arg0)},${heard.thing(v2.wrapping_add(16u64))},${heard.thing(v2.wrapping_add(8u64))})")
+                if arg0_at.uid_map_pairs_hash_size != 0i32 {
+                    if v4 != 0xffffffffu32 {
+                        x1 = v4
+                        loop {
+                            let v5 = (arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key == v3
+                            let v6 = (arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).hash_next_id_index.to_u32()
+                            way1 = if v5 { 1u8 } else if ((arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key != v3) && (v6 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                            if way1 != 0u8 { break }
+                            x1 = v6
+                        }
+                        let v7 = arg0_at.uid_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 2u64)) << 2u64))
+                        if way1 == 1u8 {
+                            if x1 != 0xffffffffu32 {
+                                if v7 != 0u64 {
+                                    if v7 != 0xfffffffffffffffcu64 {
+                                        let at8 = round1.to_u32().to_i32().to_i64().to_u64()
+                                        let put8 = (arg0_at.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_value
+                                        if at8 < this.float_curves.len() { this.float_curves[at8].last_observed_name = put8 }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if v1 { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FRayTracedShadowHeightfieldsPS::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FRayTracedShadowHeightfieldsPS.serialize(mut this: FRayTracedShadowHeightfieldsPS, arg0: FArchive, mut heard: Heard) -> bool {
@@ -8781,20 +8827,20 @@ pub fn FSlateElementVS.serialize(mut this: FSlateElementVS, arg0: FArchive, mut 
 
 /// @derived ShooterGame.exe FSmartNameMapping::GetName
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn FSmartNameMapping.get_name(this: FSmartNameMapping, arg0: u16, mut arg1: u64, mut heard: Heard) -> bool {
+pub fn FSmartNameMapping.get_name(this: FSmartNameMapping, arg0: u16, mut arg1: u64) -> bool {
     let was_arg1 = arg1
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.uid_map_pairs_hash_size == 0i32
-    let v2 = if (this.uid_map_pairs_hash_secondary_data_data == 0u64) { this.uid_map_pairs_hash_inline_data_0.to_u32() } else { (this.uid_map_pairs_hash_secondary_data_data_.get_cloned((arg0 & this.uid_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16()).to_u64()) ?? FSetElementId {}).index.to_u32() }
+    let v2 = if (this.uid_map_pairs_hash_secondary_data_data == 0u64) { this.uid_map_pairs_hash_inline_data_0.to_u32() } else { (this.uid_map_pairs_hash_secondary_data_data__.get_cloned((arg0 & this.uid_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32).to_u16()).to_u64()) ?? FSetElementId {}).index.to_u32() }
     let v3 = v2 == 0xffffffffu32
     if this.uid_map_pairs_hash_size != 0i32 {
         if v2 != 0xffffffffu32 {
             x1 = v2
             loop {
-                let v4 = (this.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key == arg0
-                let v5 = (this.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).hash_next_id_index.to_u32()
-                way1 = if v4 { 1u8 } else if ((this.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key != arg0) && (v5 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                let v4 = (this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key == arg0
+                let v5 = (this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).hash_next_id_index.to_u32()
+                way1 = if v4 { 1u8 } else if ((this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_key != arg0) && (v5 == 0xffffffffu32) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v5
             }
@@ -8811,7 +8857,7 @@ pub fn FSmartNameMapping.get_name(this: FSmartNameMapping, arg0: u16, mut arg1: 
                 if x1 != 0xffffffffu32 {
                     if v8 != 0u64 {
                         if v8 != 0xfffffffffffffffcu64 {
-                            arg1 = (this.uid_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_value
+                            arg1 = (this.uid_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_unsigned_short_FName {}).value_value
                         }
                     }
                 }
@@ -8997,7 +9043,7 @@ pub fn FSplineMeshVertexFactoryShaderParameters.serialize(mut this: FSplineMeshV
 }
 
 /// @derived ShooterGame.exe FStaticLODModel::DoChunksNeedExtraBoneInfluences
-pub fn FStaticLODModel.do_chunks_need_extra_bone_influences(this: FStaticLODModel, mut heard: Heard) -> bool {
+pub fn FStaticLODModel.do_chunks_need_extra_bone_influences(this: FStaticLODModel) -> bool {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = 0i32 < this.chunks_count
@@ -10133,7 +10179,7 @@ pub fn UEnum.get_enum(this: UEnum, arg0: i32) -> u64 {
 
 /// @derived ShooterGame.exe UFont::GetCharSize
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32, mut heard: Heard) {
+pub fn UFont.get_char_size(this: UFont, arg0: u16, mut arg1: f32, mut arg2: f32) {
     let x1: u32 = 0
     let way1: u8 = 0
     let x2: u32 = 0
@@ -10232,7 +10278,7 @@ pub fn UFont.get_kerning(this: UFont, arg0: u16, arg1: u16, arg2: FSlateFontKey)
 }
 
 /// @derived ShooterGame.exe UFont::GetMaxCharHeight
-pub fn UFont.get_max_char_height(this: UFont, mut heard: Heard) -> f32 {
+pub fn UFont.get_max_char_height(this: UFont) -> f32 {
     let round1: u64 = 0
     let x1: u32 = 0
     let v1 = 0i32 < this.max_char_height_count

@@ -213,7 +213,7 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             }
             let this = FSlateApplication { controller_gameplay_active_states_pairs_elements_data: row1, controller_gameplay_active_states_pairs_hash_inline_data_0: f.number(["this.ControllerGameplayActiveStates.Pairs.Hash.InlineData.0"]).to_i32(), controller_gameplay_active_states_pairs_hash_secondary_data_data_: row2, controller_gameplay_active_states_pairs_hash_secondary_data_data: f.thing(["this.ControllerGameplayActiveStates.Pairs.Hash.SecondaryData.Data"]), controller_gameplay_active_states_pairs_hash_size: f.number(["this.ControllerGameplayActiveStates.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = FSlateApplication.get_controller_active(this, arg0, mut f.heard)
+            let given = FSlateApplication.get_controller_active(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "FSlateApplication::GetDeltaTime" => {
@@ -268,7 +268,7 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             }
             let this = FSlateApplication_MouseCaptorHelper { pointer_index_to_mouse_captor_weak_path_map_pairs_elements_data: row1, pointer_index_to_mouse_captor_weak_path_map_pairs_elements_data_data: f.thing(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Elements.Data#data"]), pointer_index_to_mouse_captor_weak_path_map_pairs_hash_inline_data_0: f.number(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Hash.InlineData.0"]).to_i32(), pointer_index_to_mouse_captor_weak_path_map_pairs_hash_secondary_data_data_: row2, pointer_index_to_mouse_captor_weak_path_map_pairs_hash_secondary_data_data: f.thing(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Hash.SecondaryData.Data"]), pointer_index_to_mouse_captor_weak_path_map_pairs_hash_size: f.number(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = FSlateApplication_MouseCaptorHelper.has_capture_for_pointer_index(this, arg0, mut f.heard)
+            let given = FSlateApplication_MouseCaptorHelper.has_capture_for_pointer_index(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "FSlateApplication::OnVirtualDesktopSizeChanged" => {
@@ -365,6 +365,7 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let arg1 = f.number(["arg1"]).to_u8()
             let arg2 = f.number(["arg2"]).to_u8()
+            let arg0_at = FMaterial { rendering_thread_shader_map: f.thing(["arg0*.RenderingThreadShaderMap"]) }
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data") {
                 row1.push(TSetElement_TPair_FShaderType_TRefCountPtr_FShader { value_key: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data.$i.Value.Key"]), value_value_reference: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data.$i.Value.Value.Reference"]), hash_next_id_index: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
@@ -374,7 +375,7 @@ priv fn widget_tied_1(function: str, mut f: Frame) -> bool {
                 row2.push(FSetElementId { index: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let arg0_at_rendering_thread_shader_map = FMaterialShaderMap { shaders_pairs_elements_data: row1, shaders_pairs_elements_data_data: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data#data"]), shaders_pairs_hash_inline_data_0: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = FSlateRHIRenderingPolicy.get_material_pixel_shader(this, arg0, arg1, arg2, arg0_at_rendering_thread_shader_map, mut f.heard)
+            let given = FSlateRHIRenderingPolicy.get_material_pixel_shader(this, arg0, arg1, arg2, arg0_at, arg0_at_rendering_thread_shader_map, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "FSlateRect::GetTopLeft" => {
@@ -498,6 +499,18 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.ShadowOffset.Y"], f.heard.f32(this.shadow_offset_y))
             f.give(f.heard.thing(given))
         }
+        "FTextLayout::ClearWrappingCache" => {
+            let row1: Vec<FTextLayout_FLineModel> = []
+            for i in 0..f.count("this.LineModels") {
+                row1.push(FTextLayout_FLineModel { has_wrapping_information: f.bool(["this.LineModels.$i.HasWrappingInformation"]) })
+            }
+            let this = FTextLayout { line_models: row1, line_models_count: f.number(["this.LineModels#num"]).to_i32() }
+            FTextLayout.clear_wrapping_cache(mut this)
+            for i in 0..this.line_models.len() {
+                f.put(["this.LineModels.$i.HasWrappingInformation"], if this.line_models[i].has_wrapping_information { "T" } else { "F" })
+            }
+            f.give("-")
+        }
         "FTextLayout::FRunModel::BinarySearchForBeginIndex" => {
             let row1: Vec<FTextRange> = []
             for i in 0..f.count("arg0") {
@@ -505,7 +518,7 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             }
             let arg0 = TArray_FTextRange_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
             let arg1 = f.number(["arg1"]).to_i32()
-            let given = FTextLayout_FRunModel.binary_search_for_begin_index(arg0, arg1, mut f.heard)
+            let given = FTextLayout_FRunModel.binary_search_for_begin_index(arg0, arg1)
             f.give("${given}")
         }
         "FTextLayout::FRunModel::BinarySearchForEndIndex" => {
@@ -516,7 +529,7 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let arg0 = TArray_FTextRange_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
             let arg1 = f.number(["arg1"]).to_i32()
             let arg2 = f.number(["arg2"]).to_i32()
-            let given = FTextLayout_FRunModel.binary_search_for_end_index(arg0, arg1, arg2, mut f.heard)
+            let given = FTextLayout_FRunModel.binary_search_for_end_index(arg0, arg1, arg2)
             f.give("${given}")
         }
         "FTextLayout::GetLineViewIndexForTextLocation" => {
@@ -532,7 +545,7 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.LineModels") {
                 this_line_models_each_text_object_at.push(FString { count: f.number(["this.LineModels.$i.Text.Object*#num"]).to_i32() })
             }
-            let given = FTextLayout.get_line_view_index_for_text_location(this, arg0, arg1, arg2, this_line_models_each_text_object_at, mut f.heard)
+            let given = FTextLayout.get_line_view_index_for_text_location(this, arg0, arg1, arg2, this_line_models_each_text_object_at)
             f.give("${given}")
         }
         "FTextLayout::GetWrappingDrawWidth" => {
@@ -732,6 +745,18 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let this = SGridPanel { total_desired_sizes_x: f.f32(["this.TotalDesiredSizes.X"]), total_desired_sizes_y: f.f32(["this.TotalDesiredSizes.Y"]) }
             let given = SGridPanel.compute_desired_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
+        }
+        "SGridPanel::ComputePartialSums" => {
+            let row1: Vec<f32> = []
+            for i in 0..f.count("arg0") {
+                row1.push(f.f32(["arg0.$i"]))
+            }
+            let arg0 = TArray_float_TSizedDefaultAllocator_32 { items__: row1, count: f.number(["arg0#num"]).to_i32() }
+            SGridPanel.compute_partial_sums(mut arg0)
+            for i in 0..arg0.items__.len() {
+                f.put(["arg0.$i"], f.heard.f32(arg0.items__[i]))
+            }
+            f.give("-")
         }
         "SKeyInputWidget::OnMouseButtonUp" => {
             let this = SKeyInputWidget {  }
@@ -956,6 +981,13 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_1_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,0,0,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -982,13 +1014,6 @@ priv fn widget_tied_2(function: str, mut f: Frame) -> bool {
             let given = TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_0_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,1,0,0,0>_>" => {
             let row1: Vec<TSetElement_TPair_FShaderType_TRefCountPtr_FShader> = []
             for i in 0..f.count("this.Shaders.Pairs.Elements.Data") {
@@ -1302,7 +1327,7 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.Components") {
                 this_components_each_at.push(UWidget { name: f.name(["this.Components.$i*.Name"]) })
             }
-            let given = UUserWidget.get_handle_from_f_name(this, arg0, this_components_each_at, mut f.heard)
+            let given = UUserWidget.get_handle_from_f_name(this, arg0, this_components_each_at)
             f.give(f.heard.thing(given))
         }
         "UUserWidget::GetOwningLocalPlayer" => {
@@ -1407,6 +1432,24 @@ priv fn widget_tied_3(function: str, mut f: Frame) -> bool {
             let this_full_screen_widget_weak_reference_count_reference_controller = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.FullScreenWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let given = UUserWidget.is_added_to_viewport(this, this_full_screen_widget_weak_reference_count_reference_controller)
             f.give(if given { "T" } else { "F" })
+        }
+        "UUserWidget::SetIsDesignTime" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Components") {
+                row1.push(f.thing(["this.Components.$i"]))
+            }
+            let this = UUserWidget { b_design_time: f.bool(["this.bDesignTime"]), components: row1, components_count: f.number(["this.Components#num"]).to_i32() }
+            let arg0 = f.bool(["arg0"])
+            let this_components_each_at: Vec<UWidget> = []
+            for i in 0..f.count("this.Components") {
+                this_components_each_at.push(UWidget { b_design_time: f.bool(["this.Components.$i*.bDesignTime"]) })
+            }
+            UUserWidget.set_is_design_time(mut this, arg0, mut this_components_each_at, mut f.heard)
+            f.put(["this.bDesignTime"], if this.b_design_time { "T" } else { "F" })
+            for i in 0..this_components_each_at.len() {
+                f.put(["this.Components.$i*.bDesignTime"], if this_components_each_at[i].b_design_time { "T" } else { "F" })
+            }
+            f.give("-")
         }
         "UUserWidget::SetZOrderInViewport" => {
             let this = UUserWidget { viewport_z_order: f.number(["this.ViewportZOrder"]).to_i32() }

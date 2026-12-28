@@ -31,26 +31,26 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
     if this.player != 0u64 {
         heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
         if this.player != 0u64 {
-            heard.call(">one of several functions with the same code()")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 22))})")
+            heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
         }
         if v2 {
             heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
             if this.player != 0u64 {
-                heard.call(">one of several functions with the same code()")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
+                heard.call(">folded%5bUNetConnection::StaticClass/+2%5d(${"~"})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 24))})")
             }
             if v3 {
                 if this.player != 0u64 {
                     heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                     if this.player != 0u64 {
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 22))})")
+                        heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
                     }
                     heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
                     if this.player != 0u64 {
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
+                        heard.call(">folded%5bUNetConnection::StaticClass/+2%5d(${"~"})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 24))})")
                     }
                     if v2 {
                         if !v5 {
@@ -78,13 +78,13 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
                     if this.player != 0u64 {
                         heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                         if this.player != 0u64 {
-                            heard.call(">one of several functions with the same code()")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 22))})")
+                            heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
                         }
                         heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
                         if this.player != 0u64 {
-                            heard.call(">one of several functions with the same code()")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
+                            heard.call(">folded%5bUNetConnection::StaticClass/+2%5d(${"~"})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 24))})")
                         }
                         if v2 {
                             if !v5 {
@@ -124,13 +124,13 @@ pub fn APlayerController.get_splitscreen_player_count(this: APlayerController, p
                 if this.player != 0u64 {
                     heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                     if this.player != 0u64 {
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 22))})")
+                        heard.call(">folded%5bULocalPlayer::StaticClass/+2%5d(${"~"})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
                     }
                     heard.call(">Cast<UNetConnection%3e(${heard.thing(this.player)})")
                     if this.player != 0u64 {
-                        heard.call(">one of several functions with the same code()")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
+                        heard.call(">folded%5bUNetConnection::StaticClass/+2%5d(${"~"})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 24))})")
                     }
                     if v9 {
                         if !v11 {
@@ -315,7 +315,7 @@ pub fn FPointerEvent.get_effecting_button(this: FPointerEvent, mut this_effectin
 
 /// @derived ShooterGame.exe FScrollBorderStyle::GetTypeName
 pub fn FScrollBorderStyle.get_type_name(this: FScrollBorderStyle) -> u64 {
-    0x80000201u64
+    0x80000202u64
 }
 
 /// @derived ShooterGame.exe FSlateApplication::CalculatePopupWindowPosition
@@ -374,7 +374,7 @@ pub fn FSlateApplication.get_application_scale(this: FSlateApplication) -> f32 {
 
 /// @derived ShooterGame.exe FSlateApplication::GetControllerActive
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn FSlateApplication.get_controller_active(this: FSlateApplication, arg0: i32, mut heard: Heard) -> bool {
+pub fn FSlateApplication.get_controller_active(this: FSlateApplication, arg0: i32) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     let x2: u32 = 0
@@ -496,7 +496,7 @@ pub fn FSlateApplication.is_redirected_controller_mouse(this: FSlateApplication)
 
 /// @derived ShooterGame.exe FSlateApplication::MouseCaptorHelper::HasCaptureForPointerIndex
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn FSlateApplication_MouseCaptorHelper.has_capture_for_pointer_index(this: FSlateApplication_MouseCaptorHelper, arg0: u32, mut heard: Heard) -> bool {
+pub fn FSlateApplication_MouseCaptorHelper.has_capture_for_pointer_index(this: FSlateApplication_MouseCaptorHelper, arg0: u32) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.pointer_index_to_mouse_captor_weak_path_map_pairs_hash_size == 0i32
@@ -603,7 +603,7 @@ pub fn FSlateRHIRenderer.prepare_to_take_screenshot(mut this: FSlateRHIRenderer,
 /// @derived ShooterGame.exe FSlateRHIRenderingPolicy::GetMaterialPixelShader
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 /// Holds where it runs on the game's own thread.
-pub fn FSlateRHIRenderingPolicy.get_material_pixel_shader(this: FSlateRHIRenderingPolicy, arg0: u64, arg1: u8, arg2: u8, arg0_at_rendering_thread_shader_map: FMaterialShaderMap, mut heard: Heard) -> u64 {
+pub fn FSlateRHIRenderingPolicy.get_material_pixel_shader(this: FSlateRHIRenderingPolicy, arg0: u64, arg1: u8, arg2: u8, arg0_at: FMaterial, arg0_at_rendering_thread_shader_map: FMaterialShaderMap, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let x2: u32 = 0
@@ -665,94 +665,98 @@ pub fn FSlateRHIRenderingPolicy.get_material_pixel_shader(this: FSlateRHIRenderi
     let v55 = (v44.to_u32() | (v45.to_u32() << 11u32) | (v46.to_u32() << 18u32) | (v43 & 0xf8000000u32)).wrapping_sub(((v51 & 0x3ffu32) | (v52.to_u32() << 10u32) | (v53.to_u32() << 18u32) | (v54.to_u32() << 25u32))).wrapping_sub((v48.to_u32() | (v49.to_u32() << 8u32) | (v50.to_u32() << 15u32) | (((v43 >> 27u32).to_u8() ^ ((v47 >> 24u32).to_u8() & 0x1fu8)).to_u32() << 24u32) | (v47 & 0xe0000000u32)))
     let v56 = if v4 { arg0_at_rendering_thread_shader_map.shaders_pairs_hash_inline_data_0.to_u32() } else { (arg0_at_rendering_thread_shader_map.shaders_pairs_hash_secondary_data_data_.get_cloned((((v29.to_u8() & 0x7u8) & ((v52 >> 5u8) ^ (v55.to_u8() & 0x7u8))).to_u64() | ((((v29 >> 3u32).to_u8() & 0x7fu8) & (v53 ^ ((v55 >> 3u32).to_u8() & 0x7fu8))).to_u64() << 3u64) | ((((v29 >> 10u32).to_u8() & 0x7fu8) & (v54 ^ ((v55 >> 10u32).to_u8() & 0x7fu8))).to_u64() << 10u64) | ((((((v29 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & (((v55 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64()) & 0x1fffffffffffu64) << 17u64))) ?? FSetElementId {}).index.to_u32() }
     let v57 = v56 == 0xffffffffu32
+    let v58 = arg0_at.rendering_thread_shader_map.wrapping_add(8u64)
+    let v59 = if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 622) } else { ark_place(3, 623) }
+    let v60 = if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 624) } else { ark_place(3, 625) }
     if arg0 != 0u64 {
         heard.call(">FMaterial::GetRenderingThreadShaderMap(${heard.thing(arg0)})")
-        heard.call(">one of several functions with the same code()")
         if v2 {
+            heard.call(">folded%5bTSet<TPair<UObject *%2cint%3e%2cTDefaultMapKeyFuncs<UObject *%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+57%5d(${heard.thing(v58)},${"@stack65504;"},${heard.thing(v59)})")
             if arg0_at_rendering_thread_shader_map.shaders_pairs_hash_size != 0i32 {
                 if v30 != 0xffffffffu32 {
                     x1 = v30
                     loop {
-                        let v58 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 622) } else { ark_place(3, 623) })
-                        let v59 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                        way1 = if v58 { 1u8 } else if ((arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 622) } else { ark_place(3, 623) })) && (v59 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                        let v61 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == v59
+                        let v62 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
+                        way1 = if v61 { 1u8 } else if ((arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != v59) && (v62 == 0xffffffffu32) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
-                        x1 = v59
+                        x1 = v62
                     }
                 }
             }
-            let v60 = way1 == 1u8
-            let v61 = v31 || ((way1 != 1u8) || (x1 == 0xffffffffu32))
-            let v62 = v3 || v61
-            let v63 = if v3 { 0xffffffffu32 } else { (if v31 { 0xffffffffu32 } else { (if v60 { x1 } else { 0xffffffffu32 }) }) }
-            let v64 = arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data_data.wrapping_add(((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v60 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_add(((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v60 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64() << 1u64)) << 3u64))
-            let v65 = v64 == 0u64
-            let v66 = v64 == 0xfffffffffffffff8u64
-            let v67 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v60 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_value_reference
+            let v63 = way1 == 1u8
+            let v64 = v31 || ((way1 != 1u8) || (x1 == 0xffffffffu32))
+            let v65 = v3 || v64
+            let v66 = if v3 { 0xffffffffu32 } else { (if v31 { 0xffffffffu32 } else { (if v63 { x1 } else { 0xffffffffu32 }) }) }
+            let v67 = arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data_data.wrapping_add(((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v63 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_add(((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v63 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64() << 1u64)) << 3u64))
             let v68 = v67 == 0u64
-            if !v62 {
-                if v64 != 0u64 {
-                    if v64 != 0xfffffffffffffff8u64 {
-                        heard.call(">FShader::CheckShaderIsValid(${heard.thing(v67)})")
-                        if v67 != 0u64 {
-                            heard.call(">FShader::CheckShaderIsValid(${heard.thing(v67)})")
+            let v69 = v67 == 0xfffffffffffffff8u64
+            let v70 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v63 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_value_reference
+            let v71 = v70 == 0u64
+            if !v65 {
+                if v67 != 0u64 {
+                    if v67 != 0xfffffffffffffff8u64 {
+                        heard.call(">FShader::CheckShaderIsValid(${heard.thing(v70)})")
+                        if v70 != 0u64 {
+                            heard.call(">FShader::CheckShaderIsValid(${heard.thing(v70)})")
                         }
                     }
                 }
             }
         } else {
+            heard.call(">folded%5bTSet<TPair<UObject *%2cint%3e%2cTDefaultMapKeyFuncs<UObject *%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+57%5d(${heard.thing(v58)},${"@stack65504;"},${heard.thing(v60)})")
             if arg0_at_rendering_thread_shader_map.shaders_pairs_hash_size != 0i32 {
                 if v56 != 0xffffffffu32 {
                     x2 = v56
                     loop {
-                        let v69 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 624) } else { ark_place(3, 625) })
-                        let v70 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
-                        way2 = if v69 { 1u8 } else if ((arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != (if ((arg2 & 0x1u8) != 0u8) { ark_place(3, 624) } else { ark_place(3, 625) })) && (v70 == 0xffffffffu32) { 2u8 } else { 0u8 }
+                        let v72 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key == v60
+                        let v73 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).hash_next_id_index.to_u32()
+                        way2 = if v72 { 1u8 } else if ((arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_key != v60) && (v73 == 0xffffffffu32) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
-                        x2 = v70
+                        x2 = v73
                     }
                 }
             }
-            let v71 = way2 == 1u8
-            let v72 = v57 || ((way2 != 1u8) || (x2 == 0xffffffffu32))
-            let v73 = v3 || v72
-            let v74 = if v3 { 0xffffffffu32 } else { (if v57 { 0xffffffffu32 } else { (if v71 { x2 } else { 0xffffffffu32 }) }) }
-            let v75 = arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data_data.wrapping_add(((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v71 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_add(((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v71 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64() << 1u64)) << 3u64))
-            let v76 = v75 == 0u64
-            let v77 = v75 == 0xfffffffffffffff8u64
-            let v78 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v71 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_value_reference
+            let v74 = way2 == 1u8
+            let v75 = v57 || ((way2 != 1u8) || (x2 == 0xffffffffu32))
+            let v76 = v3 || v75
+            let v77 = if v3 { 0xffffffffu32 } else { (if v57 { 0xffffffffu32 } else { (if v74 { x2 } else { 0xffffffffu32 }) }) }
+            let v78 = arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data_data.wrapping_add(((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v74 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_add(((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v74 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64() << 1u64)) << 3u64))
             let v79 = v78 == 0u64
-            if !v73 {
-                if v75 != 0u64 {
-                    if v75 != 0xfffffffffffffff8u64 {
-                        heard.call(">FShader::CheckShaderIsValid(${heard.thing(v78)})")
-                        if v78 != 0u64 {
-                            heard.call(">FShader::CheckShaderIsValid(${heard.thing(v78)})")
+            let v80 = v78 == 0xfffffffffffffff8u64
+            let v81 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v74 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_value_reference
+            let v82 = v81 == 0u64
+            if !v76 {
+                if v78 != 0u64 {
+                    if v78 != 0xfffffffffffffff8u64 {
+                        heard.call(">FShader::CheckShaderIsValid(${heard.thing(v81)})")
+                        if v81 != 0u64 {
+                            heard.call(">FShader::CheckShaderIsValid(${heard.thing(v81)})")
                         }
                     }
                 }
             }
         }
     }
-    let v80 = way1 == 1u8
-    let v81 = v31 || ((way1 != 1u8) || (x1 == 0xffffffffu32))
-    let v82 = v3 || v81
-    let v83 = if v3 { 0xffffffffu32 } else { (if v31 { 0xffffffffu32 } else { (if v80 { x1 } else { 0xffffffffu32 }) }) }
-    let v84 = arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data_data.wrapping_add(((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v80 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_add(((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v80 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64() << 1u64)) << 3u64))
-    let v85 = v84 == 0u64
-    let v86 = v84 == 0xfffffffffffffff8u64
-    let v87 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v80 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_value_reference
+    let v83 = way1 == 1u8
+    let v84 = v31 || ((way1 != 1u8) || (x1 == 0xffffffffu32))
+    let v85 = v3 || v84
+    let v86 = if v3 { 0xffffffffu32 } else { (if v31 { 0xffffffffu32 } else { (if v83 { x1 } else { 0xffffffffu32 }) }) }
+    let v87 = arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data_data.wrapping_add(((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v83 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_add(((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v83 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64() << 1u64)) << 3u64))
     let v88 = v87 == 0u64
-    let v89 = way2 == 1u8
-    let v90 = v57 || ((way2 != 1u8) || (x2 == 0xffffffffu32))
-    let v91 = v3 || v90
-    let v92 = if v3 { 0xffffffffu32 } else { (if v57 { 0xffffffffu32 } else { (if v89 { x2 } else { 0xffffffffu32 }) }) }
-    let v93 = arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data_data.wrapping_add(((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v89 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_add(((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v89 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64() << 1u64)) << 3u64))
-    let v94 = v93 == 0u64
-    let v95 = v93 == 0xfffffffffffffff8u64
-    let v96 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v89 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_value_reference
+    let v89 = v87 == 0xfffffffffffffff8u64
+    let v90 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned((if v3 { (-1i32) } else { (if v31 { (-1i32) } else { (if v83 { x1.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_value_reference
+    let v91 = v90 == 0u64
+    let v92 = way2 == 1u8
+    let v93 = v57 || ((way2 != 1u8) || (x2 == 0xffffffffu32))
+    let v94 = v3 || v93
+    let v95 = if v3 { 0xffffffffu32 } else { (if v57 { 0xffffffffu32 } else { (if v92 { x2 } else { 0xffffffffu32 }) }) }
+    let v96 = arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data_data.wrapping_add(((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v92 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64().wrapping_add(((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v92 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64() << 1u64)) << 3u64))
     let v97 = v96 == 0u64
-    (if v1 { 0u64 } else { (if v2 { (if v82 { 0u64 } else { (if v85 { 0u64 } else { (if v86 { 0u64 } else { (if v88 { 0u64 } else { v87 }) }) }) }) } else { (if v91 { 0u64 } else { (if v94 { 0u64 } else { (if v95 { 0u64 } else { (if v97 { 0u64 } else { v96 }) }) }) }) }) })
+    let v98 = v96 == 0xfffffffffffffff8u64
+    let v99 = (arg0_at_rendering_thread_shader_map.shaders_pairs_elements_data.get_cloned((if v3 { (-1i32) } else { (if v57 { (-1i32) } else { (if v92 { x2.to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? TSetElement_TPair_FShaderType_TRefCountPtr_FShader {}).value_value_reference
+    let v100 = v99 == 0u64
+    (if v1 { 0u64 } else { (if v2 { (if v85 { 0u64 } else { (if v88 { 0u64 } else { (if v89 { 0u64 } else { (if v91 { 0u64 } else { v90 }) }) }) }) } else { (if v94 { 0u64 } else { (if v97 { 0u64 } else { (if v98 { 0u64 } else { (if v100 { 0u64 } else { v99 }) }) }) }) }) })
 }
 
 /// @derived ShooterGame.exe FSlateRect::GetTopLeft
@@ -883,8 +887,24 @@ pub fn FTextBlockStyle.set_shadow_offset(mut this: FTextBlockStyle, arg0: FVecto
     ark_place(1, 0)
 }
 
+/// @derived ShooterGame.exe FTextLayout::ClearWrappingCache
+pub fn FTextLayout.clear_wrapping_cache(mut this: FTextLayout) {
+    let round1: u64 = 0
+    round1 = 0u64
+    loop {
+        let v1 = round1.to_u32().to_i32() == this.line_models_count
+        if round1.to_u32().to_i32() != this.line_models_count {
+            let at2 = round1.to_u32().to_i32().to_i64().to_u64()
+            let put2 = false
+            if at2 < this.line_models.len() { this.line_models[at2].has_wrapping_information = put2 }
+        }
+        if v1 { break }
+        round1 = round1.wrapping_add(1u64)
+    }
+}
+
 /// @derived ShooterGame.exe FTextLayout::FRunModel::BinarySearchForBeginIndex
-pub fn FTextLayout_FRunModel.binary_search_for_begin_index(arg0: TArray_FTextRange_TSizedDefaultAllocator_32, arg1: i32, mut heard: Heard) -> i32 {
+pub fn FTextLayout_FRunModel.binary_search_for_begin_index(arg0: TArray_FTextRange_TSizedDefaultAllocator_32, arg1: i32) -> i32 {
     let x1: u32 = 0
     let x2: u32 = 0
     let v1 = arg0.count.to_u32().wrapping_add(0xffffffffu32)
@@ -911,7 +931,7 @@ pub fn FTextLayout_FRunModel.binary_search_for_begin_index(arg0: TArray_FTextRan
 }
 
 /// @derived ShooterGame.exe FTextLayout::FRunModel::BinarySearchForEndIndex
-pub fn FTextLayout_FRunModel.binary_search_for_end_index(arg0: TArray_FTextRange_TSizedDefaultAllocator_32, arg1: i32, arg2: i32, mut heard: Heard) -> i32 {
+pub fn FTextLayout_FRunModel.binary_search_for_end_index(arg0: TArray_FTextRange_TSizedDefaultAllocator_32, arg1: i32, arg2: i32) -> i32 {
     let x1: u32 = 0
     let x2: u32 = 0
     let v1 = arg0.count.to_u32().wrapping_add(0xffffffffu32)
@@ -939,7 +959,7 @@ pub fn FTextLayout_FRunModel.binary_search_for_end_index(arg0: TArray_FTextRange
 }
 
 /// @derived ShooterGame.exe FTextLayout::GetLineViewIndexForTextLocation
-pub fn FTextLayout.get_line_view_index_for_text_location(this: FTextLayout, arg0: TArray_FTextLayout_FLineView_TSizedDefaultAllocator_32, arg1: FTextLocation, arg2: bool, this_line_models_each_text_object_at: Vec<FString>, mut heard: Heard) -> i32 {
+pub fn FTextLayout.get_line_view_index_for_text_location(this: FTextLayout, arg0: TArray_FTextLayout_FLineView_TSizedDefaultAllocator_32, arg1: FTextLocation, arg2: bool, this_line_models_each_text_object_at: Vec<FString>) -> i32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = arg1.line_index < this.line_models_count
@@ -1161,6 +1181,27 @@ pub fn SDockingCross.compute_desired_size(this: SDockingCross) -> FVector2D {
 /// @derived ShooterGame.exe SGridPanel::ComputeDesiredSize
 pub fn SGridPanel.compute_desired_size(this: SGridPanel) -> FVector2D {
     FVector2D { x: this.total_desired_sizes_x, y: this.total_desired_sizes_y }
+}
+
+/// @derived ShooterGame.exe SGridPanel::ComputePartialSums
+pub fn SGridPanel.compute_partial_sums(mut arg0: TArray_float_TSizedDefaultAllocator_32) {
+    let round1: u64 = 0
+    let x1: f32 = 0.0
+    if !((arg0.count < 0i32) || (arg0.count == 0i32)) {
+        round1 = 0u64
+        x1 = 0.0f32
+        loop {
+            let v1 = arg0.items__.get_cloned(round1) ?? 0.0f32
+            let at2 = round1
+            let put2 = x1
+            if at2 < arg0.items__.len() { arg0.items__[at2] = put2 }
+            if !(round1.to_u32().to_i32().wrapping_add(1i32) < arg0.count) { break }
+            let next_round1 = round1.wrapping_add(1u64)
+            let next_x1 = x1 + v1
+            round1 = next_round1
+            x1 = next_x1
+        }
+    }
 }
 
 /// @derived ShooterGame.exe SKeyInputWidget::OnMouseButtonUp
@@ -2027,7 +2068,7 @@ pub fn UMenuAnchor.set_ignore_clicks_outside(mut this: UMenuAnchor, arg0: bool, 
 
 /// @derived ShooterGame.exe UObjectBaseUtility::IsA<UMaterialInterface>
 pub fn UObjectBaseUtility.is_a_u_material_interface(this: UObjectBaseUtility, mut heard: Heard) -> bool {
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5bUMaterialInterface::StaticClass/+2%5d(${"~"})")
     heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 99))})")
     heard.is_a(this.class, "UMaterialInterface")
 }
@@ -2093,7 +2134,7 @@ pub fn UUserWidget.get_full_screen_z_order(this: UUserWidget) -> i32 {
 }
 
 /// @derived ShooterGame.exe UUserWidget::GetHandleFromFName
-pub fn UUserWidget.get_handle_from_f_name(this: UUserWidget, arg0: u64, this_components_each_at: Vec<UWidget>, mut heard: Heard) -> u64 {
+pub fn UUserWidget.get_handle_from_f_name(this: UUserWidget, arg0: u64, this_components_each_at: Vec<UWidget>) -> u64 {
     let round1: u64 = 0
     let way1: u8 = 0
     round1 = 0u64
@@ -2386,6 +2427,29 @@ pub fn UUserWidget.get_world(this: UUserWidget, every_fu_object_item: Map<u64, F
 /// @derived ShooterGame.exe UUserWidget::IsAddedToViewport
 pub fn UUserWidget.is_added_to_viewport(this: UUserWidget, this_full_screen_widget_weak_reference_count_reference_controller: SharedPointerInternals_FReferenceControllerState) -> bool {
     !((this.full_screen_widget_object == 0u64) || ((this.full_screen_widget_weak_reference_count_reference_controller == 0u64) || !(0i32 < this_full_screen_widget_weak_reference_count_reference_controller.shared_reference_count)))
+}
+
+/// @derived ShooterGame.exe UUserWidget::SetIsDesignTime
+/// Holds where a `UWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUserWidget.set_is_design_time(mut this: UUserWidget, arg0: bool, mut this_components_each_at: Vec<UWidget>, mut heard: Heard) {
+    let x1: u32 = 0
+    heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d(${"@stack65576;"},${heard.thing(ark_place(1, 408))},${"${0i32}"})")
+    heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d(${"@stack65560;"},${heard.thing(ark_place(1, 408))},${"${this.components_count}"})")
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() == this.components_count
+        if x1.to_i32() != this.components_count {
+            heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack65576;"})")
+            heard.call(">UWidget::SetIsDesignTime(${heard.thing((this.components.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))},${(if arg0 { "T" } else { "F" })})")
+            let at2 = x1.to_i32().to_i64().to_u64()
+            let put2 = arg0
+            if at2 < this_components_each_at.len() { this_components_each_at[at2].b_design_time = put2 }
+            heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::operator++/+34%5d(${"@stack65576;"})")
+        }
+        if v1 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    this.b_design_time = arg0
 }
 
 /// @derived ShooterGame.exe UUserWidget::SetZOrderInViewport

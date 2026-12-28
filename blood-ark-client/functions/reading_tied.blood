@@ -2377,6 +2377,28 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.OutOffsets.NumResources"], "${this.out_offsets_num_resources}")
             f.give(if given { "T" } else { "F" })
         }
+        "FRawCurveTracks::UpdateLastObservedNames" => {
+            let row1: Vec<FFloatCurve> = []
+            for i in 0..f.count("this.FloatCurves") {
+                row1.push(FFloatCurve { last_observed_name: f.name(["this.FloatCurves.$i.LastObservedName"]), curve_uid: f.number(["this.FloatCurves.$i.CurveUid"]).to_u16() })
+            }
+            let this = FRawCurveTracks { float_curves: row1, float_curves_data: f.thing(["this.FloatCurves#data"]), float_curves_count: f.number(["this.FloatCurves#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let row2: Vec<TSetElement_TPair_unsigned_short_FName> = []
+            for i in 0..f.count("arg0*.UidMap.Pairs.Elements.Data") {
+                row2.push(TSetElement_TPair_unsigned_short_FName { value_key: f.number(["arg0*.UidMap.Pairs.Elements.Data.$i.Value.Key"]).to_u16(), value_value: f.name(["arg0*.UidMap.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["arg0*.UidMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("arg0*.UidMap.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["arg0*.UidMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let arg0_at = FSmartNameMapping { uid_map_pairs_elements_data: row2, uid_map_pairs_elements_data_data: f.thing(["arg0*.UidMap.Pairs.Elements.Data#data"]), uid_map_pairs_hash_inline_data_0: f.number(["arg0*.UidMap.Pairs.Hash.InlineData.0"]).to_i32(), uid_map_pairs_hash_secondary_data_data_: row3, uid_map_pairs_hash_secondary_data_data: f.thing(["arg0*.UidMap.Pairs.Hash.SecondaryData.Data"]), uid_map_pairs_hash_size: f.number(["arg0*.UidMap.Pairs.HashSize"]).to_i32() }
+            FRawCurveTracks.update_last_observed_names(mut this, arg0, arg0_at, mut f.heard)
+            for i in 0..this.float_curves.len() {
+                f.put(["this.FloatCurves.$i.LastObservedName"], f.heard.name(this.float_curves[i].last_observed_name))
+            }
+            f.give("-")
+        }
         "FRayTracedShadowHeightfieldsPS::Serialize" => {
             let this = FRayTracedShadowHeightfieldsPS { heightfield_description_parameters_heightfield_descriptions_base_index: f.number(["this.HeightfieldDescriptionParameters.HeightfieldDescriptions.BaseIndex"]).to_u16(), heightfield_description_parameters_heightfield_descriptions_num_resources: f.number(["this.HeightfieldDescriptionParameters.HeightfieldDescriptions.NumResources"]).to_u16(), heightfield_description_parameters_num_heightfields_buffer_index: f.number(["this.HeightfieldDescriptionParameters.NumHeightfields.BufferIndex"]).to_u16(), heightfield_description_parameters_num_heightfields_base_index: f.number(["this.HeightfieldDescriptionParameters.NumHeightfields.BaseIndex"]).to_u16(), heightfield_description_parameters_num_heightfields_num_bytes: f.number(["this.HeightfieldDescriptionParameters.NumHeightfields.NumBytes"]).to_u16(), global_heightfield_parameters_global_heightfield_texture_base_index: f.number(["this.GlobalHeightfieldParameters.GlobalHeightfieldTexture.BaseIndex"]).to_u16(), global_heightfield_parameters_global_heightfield_texture_num_resources: f.number(["this.GlobalHeightfieldParameters.GlobalHeightfieldTexture.NumResources"]).to_u16(), global_heightfield_parameters_global_normal_texture_base_index: f.number(["this.GlobalHeightfieldParameters.GlobalNormalTexture.BaseIndex"]).to_u16(), global_heightfield_parameters_global_normal_texture_num_resources: f.number(["this.GlobalHeightfieldParameters.GlobalNormalTexture.NumResources"]).to_u16(), global_heightfield_parameters_global_diffuse_color_texture_base_index: f.number(["this.GlobalHeightfieldParameters.GlobalDiffuseColorTexture.BaseIndex"]).to_u16(), global_heightfield_parameters_global_diffuse_color_texture_num_resources: f.number(["this.GlobalHeightfieldParameters.GlobalDiffuseColorTexture.NumResources"]).to_u16(), global_heightfield_parameters_global_heightfield_sampler_base_index: f.number(["this.GlobalHeightfieldParameters.GlobalHeightfieldSampler.BaseIndex"]).to_u16(), global_heightfield_parameters_global_heightfield_sampler_num_resources: f.number(["this.GlobalHeightfieldParameters.GlobalHeightfieldSampler.NumResources"]).to_u16(), object_parameters_object_indirect_arguments_srv_parameter_base_index: f.number(["this.ObjectParameters.ObjectIndirectArguments.SRVParameter.BaseIndex"]).to_u16(), object_parameters_object_indirect_arguments_srv_parameter_num_resources: f.number(["this.ObjectParameters.ObjectIndirectArguments.SRVParameter.NumResources"]).to_u16(), object_parameters_object_indirect_arguments_uav_parameter_base_index: f.number(["this.ObjectParameters.ObjectIndirectArguments.UAVParameter.BaseIndex"]).to_u16(), object_parameters_object_indirect_arguments_uav_parameter_num_resources: f.number(["this.ObjectParameters.ObjectIndirectArguments.UAVParameter.NumResources"]).to_u16(), object_parameters_culled_object_bounds_srv_parameter_base_index: f.number(["this.ObjectParameters.CulledObjectBounds.SRVParameter.BaseIndex"]).to_u16(), object_parameters_culled_object_bounds_srv_parameter_num_resources: f.number(["this.ObjectParameters.CulledObjectBounds.SRVParameter.NumResources"]).to_u16(), object_parameters_culled_object_bounds_uav_parameter_base_index: f.number(["this.ObjectParameters.CulledObjectBounds.UAVParameter.BaseIndex"]).to_u16(), object_parameters_culled_object_bounds_uav_parameter_num_resources: f.number(["this.ObjectParameters.CulledObjectBounds.UAVParameter.NumResources"]).to_u16(), object_parameters_culled_object_data_srv_parameter_base_index: f.number(["this.ObjectParameters.CulledObjectData.SRVParameter.BaseIndex"]).to_u16(), object_parameters_culled_object_data_srv_parameter_num_resources: f.number(["this.ObjectParameters.CulledObjectData.SRVParameter.NumResources"]).to_u16(), object_parameters_culled_object_data_uav_parameter_base_index: f.number(["this.ObjectParameters.CulledObjectData.UAVParameter.BaseIndex"]).to_u16(), object_parameters_culled_object_data_uav_parameter_num_resources: f.number(["this.ObjectParameters.CulledObjectData.UAVParameter.NumResources"]).to_u16(), object_parameters_culled_object_box_bounds_srv_parameter_base_index: f.number(["this.ObjectParameters.CulledObjectBoxBounds.SRVParameter.BaseIndex"]).to_u16(), object_parameters_culled_object_box_bounds_srv_parameter_num_resources: f.number(["this.ObjectParameters.CulledObjectBoxBounds.SRVParameter.NumResources"]).to_u16(), object_parameters_culled_object_box_bounds_uav_parameter_base_index: f.number(["this.ObjectParameters.CulledObjectBoxBounds.UAVParameter.BaseIndex"]).to_u16(), object_parameters_culled_object_box_bounds_uav_parameter_num_resources: f.number(["this.ObjectParameters.CulledObjectBoxBounds.UAVParameter.NumResources"]).to_u16(), object_parameters_distance_field_texture_base_index: f.number(["this.ObjectParameters.DistanceFieldTexture.BaseIndex"]).to_u16(), object_parameters_distance_field_texture_num_resources: f.number(["this.ObjectParameters.DistanceFieldTexture.NumResources"]).to_u16(), object_parameters_distance_field_sampler_base_index: f.number(["this.ObjectParameters.DistanceFieldSampler.BaseIndex"]).to_u16(), object_parameters_distance_field_sampler_num_resources: f.number(["this.ObjectParameters.DistanceFieldSampler.NumResources"]).to_u16(), object_parameters_distance_field_atlas_texel_size_buffer_index: f.number(["this.ObjectParameters.DistanceFieldAtlasTexelSize.BufferIndex"]).to_u16(), object_parameters_distance_field_atlas_texel_size_base_index: f.number(["this.ObjectParameters.DistanceFieldAtlasTexelSize.BaseIndex"]).to_u16(), object_parameters_distance_field_atlas_texel_size_num_bytes: f.number(["this.ObjectParameters.DistanceFieldAtlasTexelSize.NumBytes"]).to_u16(), light_direction_buffer_index: f.number(["this.LightDirection.BufferIndex"]).to_u16(), light_direction_base_index: f.number(["this.LightDirection.BaseIndex"]).to_u16(), light_direction_num_bytes: f.number(["this.LightDirection.NumBytes"]).to_u16(), tan_light_angle_buffer_index: f.number(["this.TanLightAngle.BufferIndex"]).to_u16(), tan_light_angle_base_index: f.number(["this.TanLightAngle.BaseIndex"]).to_u16(), tan_light_angle_num_bytes: f.number(["this.TanLightAngle.NumBytes"]).to_u16(), cascade_depth_min_max_buffer_index: f.number(["this.CascadeDepthMinMax.BufferIndex"]).to_u16(), cascade_depth_min_max_base_index: f.number(["this.CascadeDepthMinMax.BaseIndex"]).to_u16(), cascade_depth_min_max_num_bytes: f.number(["this.CascadeDepthMinMax.NumBytes"]).to_u16(), shadow_tile_head_data_unpacked_base_index: f.number(["this.ShadowTileHeadDataUnpacked.BaseIndex"]).to_u16(), shadow_tile_head_data_unpacked_num_resources: f.number(["this.ShadowTileHeadDataUnpacked.NumResources"]).to_u16(), shadow_tile_array_data_base_index: f.number(["this.ShadowTileArrayData.BaseIndex"]).to_u16(), shadow_tile_array_data_num_resources: f.number(["this.ShadowTileArrayData.NumResources"]).to_u16(), shadow_tile_list_group_size_buffer_index: f.number(["this.ShadowTileListGroupSize.BufferIndex"]).to_u16(), shadow_tile_list_group_size_base_index: f.number(["this.ShadowTileListGroupSize.BaseIndex"]).to_u16(), shadow_tile_list_group_size_num_bytes: f.number(["this.ShadowTileListGroupSize.NumBytes"]).to_u16(), world_to_shadow_buffer_index: f.number(["this.WorldToShadow.BufferIndex"]).to_u16(), world_to_shadow_base_index: f.number(["this.WorldToShadow.BaseIndex"]).to_u16(), world_to_shadow_num_bytes: f.number(["this.WorldToShadow.NumBytes"]).to_u16(), two_sided_mesh_distance_bias_buffer_index: f.number(["this.TwoSidedMeshDistanceBias.BufferIndex"]).to_u16(), two_sided_mesh_distance_bias_base_index: f.number(["this.TwoSidedMeshDistanceBias.BaseIndex"]).to_u16(), two_sided_mesh_distance_bias_num_bytes: f.number(["this.TwoSidedMeshDistanceBias.NumBytes"]).to_u16() }
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
@@ -2642,6 +2664,13 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], if arg1 { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "FRuntimeMeshSectionInternal<3,1>::GetInternalVertexComponents" => {
             let this = FRuntimeMeshSectionInternal_3_1 {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -2651,13 +2680,6 @@ priv fn reading_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["arg1"], if arg1 { "T" } else { "F" })
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "FRuntimeMeshSectionInternal<4,0>::GetInternalVertexComponents" => {
             let this = FRuntimeMeshSectionInternal_4_0 {  }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -3261,10 +3283,10 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.UidMap.Pairs.Hash.SecondaryData.Data") {
                 row2.push(FSetElementId { index: f.number(["this.UidMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this = FSmartNameMapping { uid_map_pairs_elements_data: row1, uid_map_pairs_elements_data_data: f.thing(["this.UidMap.Pairs.Elements.Data#data"]), uid_map_pairs_hash_inline_data_0: f.number(["this.UidMap.Pairs.Hash.InlineData.0"]).to_i32(), uid_map_pairs_hash_secondary_data_data_: row2, uid_map_pairs_hash_secondary_data_data: f.thing(["this.UidMap.Pairs.Hash.SecondaryData.Data"]), uid_map_pairs_hash_size: f.number(["this.UidMap.Pairs.HashSize"]).to_i32() }
+            let this = FSmartNameMapping { uid_map_pairs_elements_data_: row1, uid_map_pairs_elements_data_data: f.thing(["this.UidMap.Pairs.Elements.Data#data"]), uid_map_pairs_hash_inline_data_0: f.number(["this.UidMap.Pairs.Hash.InlineData.0"]).to_i32(), uid_map_pairs_hash_secondary_data_data__: row2, uid_map_pairs_hash_secondary_data_data: f.thing(["this.UidMap.Pairs.Hash.SecondaryData.Data"]), uid_map_pairs_hash_size: f.number(["this.UidMap.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_u16()
             let arg1 = f.name(["arg1"])
-            let given = FSmartNameMapping.get_name(this, arg0, mut arg1, mut f.heard)
+            let given = FSmartNameMapping.get_name(this, arg0, mut arg1)
             f.put(["arg1"], f.heard.name(arg1))
             f.give(if given { "T" } else { "F" })
         }
@@ -3331,7 +3353,7 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
                 row1.push(FSkelMeshChunk { max_bone_influences: f.number(["this.Chunks.$i.MaxBoneInfluences"]).to_i32() })
             }
             let this = FStaticLODModel { chunks_: row1, chunks_count: f.number(["this.Chunks#num"]).to_i32() }
-            let given = FStaticLODModel.do_chunks_need_extra_bone_influences(this, mut f.heard)
+            let given = FStaticLODModel.do_chunks_need_extra_bone_influences(this)
             f.give(if given { "T" } else { "F" })
         }
         "FStaticMeshFullVertex::Serialize" => {
@@ -3763,6 +3785,13 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let given = UEnum.get_enum(this, arg0)
             f.give("${f.heard.name(given)}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UFont::GetCharSize" => {
             let row1: Vec<FFontCharacter> = []
             for i in 0..f.count("this.Characters") {
@@ -3788,18 +3817,11 @@ priv fn reading_tied_3(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_u16()
             let arg1 = f.f32(["arg1"])
             let arg2 = f.f32(["arg2"])
-            UFont.get_char_size(this, arg0, mut arg1, mut arg2, mut f.heard)
+            UFont.get_char_size(this, arg0, mut arg1, mut arg2)
             f.put(["arg1"], f.heard.f32(arg1))
             f.put(["arg2"], f.heard.f32(arg2))
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "UFont::GetFontScalingFactor" => {
             let this = UFont { scaling_factor: f.f32(["this.ScalingFactor"]) }
             let given = UFont.get_font_scaling_factor(this)
@@ -3819,7 +3841,7 @@ priv fn reading_tied_4(function: str, mut f: Frame) -> bool {
                 row1.push(f.number(["this.MaxCharHeight.$i"]).to_i32())
             }
             let this = UFont { max_char_height: row1, max_char_height_count: f.number(["this.MaxCharHeight#num"]).to_i32() }
-            let given = UFont.get_max_char_height(this, mut f.heard)
+            let given = UFont.get_max_char_height(this)
             f.give(f.heard.f32(given))
         }
         "UFont::SetFontScalingFactor" => {

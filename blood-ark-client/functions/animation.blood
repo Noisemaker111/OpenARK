@@ -109,6 +109,36 @@ pub fn FAnimNode_ApplyAdditive.cache_bones(this: FAnimNode_ApplyAdditive, arg0: 
     }
 }
 
+/// @derived ShooterGame.exe FAnimNode_BlendListBase::CacheBones
+/// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FAnimNode_BlendListBase.cache_bones(mut this: FAnimNode_BlendListBase, arg0: FAnimationCacheBonesContext, mut heard: Heard) {
+    let round1: u64 = 0
+    if 0i32 < this.blend_pose_count {
+        round1 = 0u64
+        loop {
+            let v1 = (this.blend_pose.get_cloned(round1) ?? FPoseLink {}).b_processed
+            let v2 = (this.blend_pose.get_cloned(round1) ?? FPoseLink {}).linked_node
+            if !v1 {
+                heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65576;"},${heard.thing(this.blend_pose_data.wrapping_add(16u64).wrapping_add(round1.wrapping_mul(24u64)))},${"@stack65528;"})")
+                heard.call(">FNoncopyable::FNoncopyable(${"@stack65576;"})")
+                let at3 = round1
+                let put3 = true
+                if at3 < this.blend_pose.len() { this.blend_pose[at3].b_processed = put3 }
+                if v2 != 0u64 {
+                    heard.call(">FAnimNode_Base::CacheBones(${heard.thing(v2)},${heard.thing(ark_place(16, 0))})")
+                }
+                heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65576;"})")
+                let at4 = round1
+                let put4 = v1
+                if at4 < this.blend_pose.len() { this.blend_pose[at4].b_processed = put4 }
+                heard.call(">FNoncopyable::~FNoncopyable(${"@stack65576;"})")
+            }
+            if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.blend_pose_count) { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+}
+
 /// @derived ShooterGame.exe FAnimNode_ConvertComponentToLocalSpace::CacheBones
 /// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FAnimNode_ConvertComponentToLocalSpace.cache_bones(this: FAnimNode_ConvertComponentToLocalSpace, arg0: FAnimationCacheBonesContext, mut heard: Heard) {
@@ -120,6 +150,45 @@ pub fn FAnimNode_ConvertComponentToLocalSpace.cache_bones(this: FAnimNode_Conver
         }
         heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
         heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
+    }
+}
+
+/// @derived ShooterGame.exe FAnimNode_LayeredBoneBlend::CacheBones
+/// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FAnimNode_LayeredBoneBlend.cache_bones(mut this: FAnimNode_LayeredBoneBlend, arg0: FAnimationCacheBonesContext, mut heard: Heard) {
+    let round1: u64 = 0
+    if !this.base_pose_b_processed {
+        heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65576;"},${heard.thing(ark_place(1, 32))},${"@stack65528;"})")
+        heard.call(">FNoncopyable::FNoncopyable(${"@stack65576;"})")
+        if this.base_pose_linked_node != 0u64 {
+            heard.call(">FAnimNode_Base::CacheBones(${heard.thing(this.base_pose_linked_node)},${heard.thing(ark_place(16, 0))})")
+        }
+        heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65576;"})")
+        heard.call(">FNoncopyable::~FNoncopyable(${"@stack65576;"})")
+    }
+    if 0i32 < this.blend_poses_count {
+        round1 = 0u64
+        loop {
+            let v1 = (this.blend_poses.get_cloned(round1) ?? FPoseLink {}).b_processed
+            let v2 = (this.blend_poses.get_cloned(round1) ?? FPoseLink {}).linked_node
+            if !v1 {
+                heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65576;"},${heard.thing(this.blend_poses_data.wrapping_add(16u64).wrapping_add(round1.wrapping_mul(24u64)))},${"@stack65528;"})")
+                heard.call(">FNoncopyable::FNoncopyable(${"@stack65576;"})")
+                let at3 = round1
+                let put3 = true
+                if at3 < this.blend_poses.len() { this.blend_poses[at3].b_processed = put3 }
+                if v2 != 0u64 {
+                    heard.call(">FAnimNode_Base::CacheBones(${heard.thing(v2)},${heard.thing(ark_place(16, 0))})")
+                }
+                heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65576;"})")
+                let at4 = round1
+                let put4 = v1
+                if at4 < this.blend_poses.len() { this.blend_poses[at4].b_processed = put4 }
+                heard.call(">FNoncopyable::~FNoncopyable(${"@stack65576;"})")
+            }
+            if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.blend_poses_count) { break }
+            round1 = round1.wrapping_add(1u64)
+        }
     }
 }
 
@@ -182,6 +251,69 @@ pub fn FAnimNode_RotationOffsetBlendSpace.cache_bones(this: FAnimNode_RotationOf
         }
         heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65560;"})")
         heard.call(">FNoncopyable::~FNoncopyable(${"@stack65560;"})")
+    }
+}
+
+/// @derived ShooterGame.exe FAnimNode_StateMachine::CacheBones
+/// Holds where a `FAnimNode_Base` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn FAnimNode_StateMachine.cache_bones(mut this: FAnimNode_StateMachine, arg0: FAnimationCacheBonesContext, this_private_machine_description: FBakedAnimationStateMachine, mut heard: Heard) {
+    let round1: u64 = 0
+    let round2: u64 = 0
+    let x1: u64 = 0
+    let x2: f32 = 0.0
+    let v1 = (this.active_transition_array_count < 0i32) || (this.active_transition_array_count == 0i32)
+    if this.private_machine_description != 0u64 {
+        if 0i32 < this_private_machine_description.states_count {
+            round1 = 0u64
+            loop {
+                let v2 = (this.state_pose_links.get_cloned(round1) ?? FPoseLink {}).b_processed
+                let v3 = (this.state_pose_links.get_cloned(round1) ?? FPoseLink {}).linked_node
+                heard.call(">FAnimNode_StateMachine::GetStateWeight(${heard.thing(ark_place(1, 0))},${"${round1.to_u32().to_i32()}"})")
+                if !v1 {
+                    if !v1 {
+                        round2 = 0u64
+                        x1 = this.active_transition_array_count.to_i64().to_u64()
+                        x2 = 0.0f32
+                        loop {
+                            let v4 = std.f32.to_bits((this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).alpha)
+                            let v5 = 1.0f32 - (this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).alpha
+                            let v6 = if (((round2 & 0x80000000u64) != 0u64) || (round2.to_u32() == 0u32)) { (if ((this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).previous_state.to_u32() == round1.to_u32()) { (x2 + v5) } else { x2 }) } else { (x2 * v5) }
+                            let v7 = if ((this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).next_state.to_u32() == round1.to_u32()) { (v6 + (this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).alpha) } else { v6 }
+                            if x1 == 1u64 { break }
+                            let next_round2 = round2.wrapping_add(1u64)
+                            let next_x1 = x1.wrapping_add(0xffffffffffffffffu64)
+                            let next_x2 = v7
+                            round2 = next_round2
+                            x1 = next_x1
+                            x2 = next_x2
+                        }
+                    }
+                }
+                let v8 = std.f32.to_bits((this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).alpha)
+                let v9 = 1.0f32 - (this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).alpha
+                let v10 = if (((round2 & 0x80000000u64) != 0u64) || (round2.to_u32() == 0u32)) { (if ((this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).previous_state.to_u32() == round1.to_u32()) { (x2 + v9) } else { x2 }) } else { (x2 * v9) }
+                let v11 = if ((this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).next_state.to_u32() == round1.to_u32()) { (v10 + (this.active_transition_array.get_cloned(round2) ?? FAnimationActiveTransitionEntry {}).alpha) } else { v10 }
+                if 0.0f32 < (if v1 { (if (round1.to_u32().to_i32() == this.current_state) { 1.0f32 } else { 0.0f32 }) } else { (if (0.0f32 <= v11) { (if (1.0f32 <= v11) { 1.0f32 } else { v11 }) } else { 0.0f32 }) }) {
+                    if !v2 {
+                        heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${"@stack65592;"},${heard.thing(this.state_pose_links_data.wrapping_add(16u64).wrapping_add(round1.wrapping_mul(24u64)))},${"@stack65528;"})")
+                        heard.call(">FNoncopyable::FNoncopyable(${"@stack65592;"})")
+                        let at12 = round1
+                        let put12 = true
+                        if at12 < this.state_pose_links.len() { this.state_pose_links[at12].b_processed = put12 }
+                        if v3 != 0u64 {
+                            heard.call(">FAnimNode_Base::CacheBones(${heard.thing(v3)},${heard.thing(ark_place(16, 0))})")
+                        }
+                        heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${"@stack65592;"})")
+                        let at13 = round1
+                        let put13 = v2
+                        if at13 < this.state_pose_links.len() { this.state_pose_links[at13].b_processed = put13 }
+                        heard.call(">FNoncopyable::~FNoncopyable(${"@stack65592;"})")
+                    }
+                }
+                if !(round1.to_u32().to_i32().wrapping_add(1i32) < this_private_machine_description.states_count) { break }
+                round1 = round1.wrapping_add(1u64)
+            }
+        }
     }
 }
 
@@ -331,7 +463,7 @@ pub fn FQuatFloat32NoW.to_quat(this: FQuatFloat32NoW, mut arg0: FQuat) {
 }
 
 /// @derived ShooterGame.exe FRawCurveTracks::GetCurveData
-pub fn FRawCurveTracks.get_curve_data(this: FRawCurveTracks, arg0: u16, mut heard: Heard) -> u64 {
+pub fn FRawCurveTracks.get_curve_data(this: FRawCurveTracks, arg0: u16) -> u64 {
     let round1: u64 = 0
     let way1: u8 = 0
     round1 = 0u64
@@ -368,7 +500,7 @@ pub fn UAnimInstance.anim_notify_sound(this: UAnimInstance, arg0: u64, mut progr
         heard.call(">UObject::GetWorld(${heard.thing(this.outer)})")
         heard.call(">UAnimNotify::Notify(${heard.thing(arg0)},${heard.thing(this.outer)},${heard.thing(0u64)})")
         heard.call(">UAnimNotify::Received_Notify(${heard.thing(arg0)},${heard.thing(this.outer)},${heard.thing(0u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x80000013u64)},${"${0u32}"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000014u64)},${"${0u32}"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotify;,@stack65688;,nReceived_Notify;)")
         heard.call(">folded-low32(nReceived_Notify;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotify+56;)")
@@ -383,7 +515,7 @@ pub fn UAnimInstance.anim_notify_sound(this: UAnimInstance, arg0: u64, mut progr
 /// Holds where a `UAnimInstance` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimInstance.blueprint_initialize_animation(this: UAnimInstance, mut heard: Heard) {
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000014u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000015u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimInstance;,@stack65560;,nBlueprintInitializeAnimation;)")
     heard.call(">folded-low32(nBlueprintInitializeAnimation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimInstance+56;)")
@@ -396,7 +528,7 @@ pub fn UAnimInstance.blueprint_initialize_animation(this: UAnimInstance, mut hea
 /// Holds where a `UAnimInstance` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimInstance.blueprint_update_animation(this: UAnimInstance, arg0: f32, mut heard: Heard) {
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000015u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000016u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimInstance;,@stack65560;,nBlueprintUpdateAnimation;)")
     heard.call(">folded-low32(nBlueprintUpdateAnimation;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimInstance+56;)")
@@ -860,6 +992,78 @@ pub fn UAnimInstance.montage_get_current_time(this: UAnimInstance, arg0: u64, mu
     !(v1 || (v37 || (v40 || (v41 || (v42 || (v43 || !v44))))))
 }
 
+/// @derived ShooterGame.exe UAnimInstance::Montage_UpdateWeight
+pub fn UAnimInstance.montage_update_weight(this: UAnimInstance, arg0: f32, mut this_montage_instances_each_at: Vec<FAnimMontageInstance>, mut heard: Heard) {
+    let round1: u64 = 0
+    if 0i32 < this.montage_instances_count {
+        round1 = 0u64
+        loop {
+            let v1 = (this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).weight
+            let v2 = (this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).blend_time
+            let v3 = this.montage_instances.get_cloned(round1) ?? 0u64
+            let v4 = std.f32.to_bits((this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight)
+            let v5 = ((this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight - v1) / v2
+            let v6 = (v5 * arg0) + v1
+            let v7 = (this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight <= v6
+            let v8 = v2 - arg0
+            if v3 != 0u64 {
+                if (this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).montage != 0u64 {
+                    let at9 = round1
+                    let put9 = v1
+                    if at9 < this_montage_instances_each_at.len() { this_montage_instances_each_at[at9].previous_weight = put9 }
+                    heard.call(">FAnimationRuntime::TickBlendWeight(${heard.f32(arg0)},${heard.f32((this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight)},${heard.thing(v3.wrapping_add(12u64))},${heard.thing(v3.wrapping_add(16u64))})")
+                    if !(((this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight == v1) || (std.f32.is_nan((this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight) || std.f32.is_nan(v1))) {
+                        if !((v2 == 0.0f32) || std.f32.is_nan(v2)) {
+                            let at10 = round1
+                            let put10 = v6
+                            if at10 < this_montage_instances_each_at.len() { this_montage_instances_each_at[at10].weight = put10 }
+                            if !(0.0f32 < v5) {
+                                let at11 = round1
+                                let put11 = if v7 { (if (1.0f32 <= v6) { 1.0f32 } else { v6 }) } else { (this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight }
+                                if at11 < this_montage_instances_each_at.len() { this_montage_instances_each_at[at11].weight = put11 }
+                                let at12 = round1
+                                let put12 = v8
+                                if at12 < this_montage_instances_each_at.len() { this_montage_instances_each_at[at12].blend_time = put12 }
+                            } else {
+                                if !(0.0f32 <= v6) {
+                                    let at13 = round1
+                                    let put13 = 0.0f32
+                                    if at13 < this_montage_instances_each_at.len() { this_montage_instances_each_at[at13].weight = put13 }
+                                    let at14 = round1
+                                    let put14 = v8
+                                    if at14 < this_montage_instances_each_at.len() { this_montage_instances_each_at[at14].blend_time = put14 }
+                                } else {
+                                    if v7 {
+                                        let at15 = round1
+                                        let put15 = (this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight
+                                        if at15 < this_montage_instances_each_at.len() { this_montage_instances_each_at[at15].weight = put15 }
+                                        let at16 = round1
+                                        let put16 = v8
+                                        if at16 < this_montage_instances_each_at.len() { this_montage_instances_each_at[at16].blend_time = put16 }
+                                    } else {
+                                        let at17 = round1
+                                        let put17 = v6
+                                        if at17 < this_montage_instances_each_at.len() { this_montage_instances_each_at[at17].weight = put17 }
+                                        let at18 = round1
+                                        let put18 = v8
+                                        if at18 < this_montage_instances_each_at.len() { this_montage_instances_each_at[at18].blend_time = put18 }
+                                    }
+                                }
+                            }
+                        } else {
+                            let at19 = round1
+                            let put19 = (this_montage_instances_each_at.get_cloned(round1) ?? FAnimMontageInstance {}).desired_weight
+                            if at19 < this_montage_instances_each_at.len() { this_montage_instances_each_at[at19].weight = put19 }
+                        }
+                    }
+                }
+            }
+            if !(round1.to_u32().to_i32().wrapping_add(1i32) < this.montage_instances_count) { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+}
+
 /// @derived ShooterGame.exe UAnimInstance::UpdateSlotNodeWeight
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn UAnimInstance.update_slot_node_weight(mut this: UAnimInstance, arg0: u64, arg1: f32, mut heard: Heard) {
@@ -949,7 +1153,7 @@ pub fn UAnimMontage.get_anim_composite_section_index_from_pos(this: UAnimMontage
 }
 
 /// @derived ShooterGame.exe UAnimMontage::GetAnimationData
-pub fn UAnimMontage.get_animation_data(this: UAnimMontage, arg0: u64, mut heard: Heard) -> u64 {
+pub fn UAnimMontage.get_animation_data(this: UAnimMontage, arg0: u64) -> u64 {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = 0i32 < this.slot_anim_tracks_count
@@ -999,11 +1203,11 @@ pub fn UAnimMontage.get_group_name(this: UAnimMontage, this_skeleton: USkeleton,
         }
     }
     let v12 = this_skeleton.slot_to_group_name_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
-    (if v1 { 0x80000016u64 } else { (if v2 { (if v3 { 0x80000016u64 } else { (if v6 { 0x80000016u64 } else { (if (way1 == 1u8) { 0x80000016u64 } else { (if (x1 == 0xffffffffu32) { 0x80000016u64 } else { (if (v12 == 0u64) { 0x80000016u64 } else { (if (v12 == 0xfffffffffffffff8u64) { 0x80000016u64 } else { (this_skeleton.slot_to_group_name_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) }) } else { 0x80000016u64 }) })
+    (if v1 { 0x80000017u64 } else { (if v2 { (if v3 { 0x80000017u64 } else { (if v6 { 0x80000017u64 } else { (if (way1 == 1u8) { 0x80000017u64 } else { (if (x1 == 0xffffffffu32) { 0x80000017u64 } else { (if (v12 == 0u64) { 0x80000017u64 } else { (if (v12 == 0xfffffffffffffff8u64) { 0x80000017u64 } else { (this_skeleton.slot_to_group_name_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) }) } else { 0x80000017u64 }) })
 }
 
 /// @derived ShooterGame.exe UAnimMontage::GetSectionIndex
-pub fn UAnimMontage.get_section_index(this: UAnimMontage, arg0: u64, mut heard: Heard) -> i32 {
+pub fn UAnimMontage.get_section_index(this: UAnimMontage, arg0: u64) -> i32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = 0i32 < this.composite_sections_count
@@ -1073,7 +1277,7 @@ pub fn UAnimMontage.is_valid_section_index(this: UAnimMontage, arg0: i32) -> boo
 }
 
 /// @derived ShooterGame.exe UAnimMontage::IsValidSlot
-pub fn UAnimMontage.is_valid_slot(this: UAnimMontage, arg0: u64, mut heard: Heard) -> bool {
+pub fn UAnimMontage.is_valid_slot(this: UAnimMontage, arg0: u64) -> bool {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = 0i32 < this.slot_anim_tracks_count
@@ -1101,7 +1305,7 @@ pub fn UAnimMontage.is_within_pos(this: UAnimMontage, arg0: i32, arg1: i32, arg2
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotify.notify(this: UAnimNotify, arg0: u64, arg1: u64, mut heard: Heard) {
     heard.call(">UAnimNotify::Received_Notify(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x80000013u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x80000014u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotify;,@stack65640;,nReceived_Notify;)")
     heard.call(">folded-low32(nReceived_Notify;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotify+56;)")
@@ -1115,7 +1319,7 @@ pub fn UAnimNotify.notify(this: UAnimNotify, arg0: u64, arg1: u64, mut heard: He
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_begin(this: UAnimNotifyState, arg0: u64, arg1: u64, arg2: f32, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyBegin(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${heard.f32(arg2)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000017u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000018u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyBegin;)")
     heard.call(">folded-low32(nReceived_NotifyBegin;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -1129,7 +1333,7 @@ pub fn UAnimNotifyState.notify_begin(this: UAnimNotifyState, arg0: u64, arg1: u6
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_end(this: UAnimNotifyState, arg0: u64, arg1: u64, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyEnd(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000018u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x80000019u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyEnd;)")
     heard.call(">folded-low32(nReceived_NotifyEnd;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -1143,7 +1347,7 @@ pub fn UAnimNotifyState.notify_end(this: UAnimNotifyState, arg0: u64, arg1: u64,
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UAnimNotifyState.notify_tick(this: UAnimNotifyState, arg0: u64, arg1: u64, arg2: f32, mut heard: Heard) {
     heard.call(">UAnimNotifyState::Received_NotifyTick(${heard.thing(ark_place(1, 0))},${heard.thing(arg0)},${heard.thing(arg1)},${heard.f32(arg2)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x80000019u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 17))},${heard.name(0x8000001au64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UAnimNotifyState;,@stack65592;,nReceived_NotifyTick;)")
     heard.call(">folded-low32(nReceived_NotifyTick;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UAnimNotifyState+56;)")
@@ -1152,8 +1356,1120 @@ pub fn UAnimNotifyState.notify_tick(this: UAnimNotifyState, arg0: u64, arg1: u64
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
 }
 
+/// @derived ShooterGame.exe UAnimNotifyState_TimedParticleEffect::ValidateParameters
+/// Holds where a `USkeletalMeshComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn UAnimNotifyState_TimedParticleEffect.validate_parameters(this: UAnimNotifyState_TimedParticleEffect, arg0: u64, arg0_at: USkeletalMeshComponent, arg0_at_skeletal_mesh: USkeletalMesh, arg0_at_skeletal_mesh_skeleton: USkeleton, arg0_at_skeletal_mesh_skeleton_sockets_each_at: Vec<USkeletalMeshSocket>, arg0_at_skeletal_mesh_sockets_each_at: Vec<USkeletalMeshSocket>, mut heard: Heard) -> bool {
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let round2: u64 = 0
+    let way2: u8 = 0
+    let round3: u64 = 0
+    let way3: u8 = 0
+    let x1: u32 = 0
+    let way4: u8 = 0
+    let x2: u32 = 0
+    let way5: u8 = 0
+    let x3: u32 = 0
+    let way6: u8 = 0
+    let x4: u32 = 0
+    let way7: u8 = 0
+    let x5: u32 = 0
+    let way8: u8 = 0
+    let x6: u32 = 0
+    let way9: u8 = 0
+    let x7: u32 = 0
+    let way10: u8 = 0
+    let round4: u64 = 0
+    let way11: u8 = 0
+    let round5: u64 = 0
+    let way12: u8 = 0
+    let round6: u64 = 0
+    let way13: u8 = 0
+    let x8: u32 = 0
+    let way14: u8 = 0
+    let x9: u32 = 0
+    let way15: u8 = 0
+    let x10: u32 = 0
+    let way16: u8 = 0
+    let x11: u32 = 0
+    let way17: u8 = 0
+    let x12: u32 = 0
+    let way18: u8 = 0
+    let x13: u32 = 0
+    let way19: u8 = 0
+    let x14: u32 = 0
+    let way20: u8 = 0
+    let round7: u64 = 0
+    let way21: u8 = 0
+    let round8: u64 = 0
+    let way22: u8 = 0
+    let round9: u64 = 0
+    let way23: u8 = 0
+    let x15: u32 = 0
+    let way24: u8 = 0
+    let x16: u32 = 0
+    let way25: u8 = 0
+    let x17: u32 = 0
+    let way26: u8 = 0
+    let x18: u32 = 0
+    let way27: u8 = 0
+    let x19: u32 = 0
+    let way28: u8 = 0
+    let x20: u32 = 0
+    let way29: u8 = 0
+    let x21: u32 = 0
+    let way30: u8 = 0
+    let round10: u64 = 0
+    let way31: u8 = 0
+    let round11: u64 = 0
+    let way32: u8 = 0
+    let round12: u64 = 0
+    let way33: u8 = 0
+    let x22: u32 = 0
+    let way34: u8 = 0
+    let x23: u32 = 0
+    let way35: u8 = 0
+    let x24: u32 = 0
+    let way36: u8 = 0
+    let x25: u32 = 0
+    let way37: u8 = 0
+    let x26: u32 = 0
+    let way38: u8 = 0
+    let x27: u32 = 0
+    let way39: u8 = 0
+    let x28: u32 = 0
+    let way40: u8 = 0
+    let x29: u32 = 0
+    let way41: u8 = 0
+    let x30: u32 = 0
+    let way42: u8 = 0
+    let x31: u32 = 0
+    let way43: u8 = 0
+    let x32: u32 = 0
+    let way44: u8 = 0
+    let v1 = arg0_at.skeletal_mesh == 0u64
+    let v2 = this.socket_name.to_u32() == 0u32
+    let v3 = (this.socket_name >> 32u64).to_u32() == 0u32
+    let v4 = arg0_at_skeletal_mesh.skeleton == 0u64
+    let v5 = arg0_at_skeletal_mesh.socket_map_pairs_hash_size == 0i32
+    let v6 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size == 0i32
+    let v7 = if (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_secondary_data_data == 0u64) { arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_inline_data_0.to_u32() } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_secondary_data_data_.get_cloned((arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64() & this.socket_name.to_u32().to_i32().to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+    let v8 = v7 == 0xffffffffu32
+    let v9 = if (arg0_at_skeletal_mesh.socket_map_pairs_hash_secondary_data_data == 0u64) { arg0_at_skeletal_mesh.socket_map_pairs_hash_inline_data_0.to_u32() } else { (arg0_at_skeletal_mesh.socket_map_pairs_hash_secondary_data_data_.get_cloned((this.socket_name.to_u32().to_i32().to_i64().to_u64() & arg0_at_skeletal_mesh.socket_map_pairs_hash_size.wrapping_add((-1i32)).to_i64().to_u64())) ?? FSetElementId {}).index.to_u32() }
+    let v10 = v9 == 0xffffffffu32
+    let v11 = 0i32 < arg0_at_skeletal_mesh.sockets_count
+    let v12 = 0i32 < arg0_at_skeletal_mesh_skeleton.sockets_count
+    let v13 = arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size == 0i32
+    let v14 = arg0_at.skeletal_mesh.wrapping_add(344u64)
+    let v15 = arg0_at.skeletal_mesh.wrapping_add(400u64)
+    let v16 = if (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data == 0u64) { arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_inline_data_0.to_u32() } else { (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_secondary_data_data_.get_cloned((this.socket_name.to_u32() & arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size.to_u32().wrapping_add(0xffffffffu32)).to_i32().to_i64().to_u64()) ?? FSetElementId {}).index.to_u32() }
+    if this.ps_template != 0u64 {
+        heard.call(">USkinnedMeshComponent::DoesSocketExist(${heard.thing(arg0)},${heard.name(this.socket_name)})")
+        if arg0_at.skeletal_mesh != 0u64 {
+            heard.call(">USkeletalMesh::FindSocket(${heard.thing(arg0_at.skeletal_mesh)},${heard.name(this.socket_name)})")
+            if this.socket_name.to_u32() != 0u32 {
+                if !arg0_at_skeletal_mesh.b_built_socket_map {
+                    if !v11 {
+                        if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                            if v12 {
+                                round1 = 0u64
+                                loop {
+                                    let v17 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round1) ?? 0u64
+                                    let v18 = v17 == 0u64
+                                    let v19 = (arg0_at_skeletal_mesh_skeleton_sockets_each_at.get_cloned(round1) ?? USkeletalMeshSocket {}).socket_name
+                                    let v20 = v19.to_u32() == this.socket_name.to_u32()
+                                    let v21 = (v19 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                    way1 = if if v18 { !(round1.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) } else { (if v20 { (((v19 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round1.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) }) } { 1u8 } else if (v17 != 0u64) && (v20 && v21) { 2u8 } else { 0u8 }
+                                    if way1 != 0u8 { break }
+                                    round1 = round1.wrapping_add(1u64)
+                                }
+                            }
+                        }
+                    } else {
+                        round2 = 0u64
+                        loop {
+                            let v22 = arg0_at_skeletal_mesh.sockets.get_cloned(round2) ?? 0u64
+                            let v23 = v22 == 0u64
+                            let v24 = (arg0_at_skeletal_mesh_sockets_each_at.get_cloned(round2) ?? USkeletalMeshSocket {}).socket_name
+                            let v25 = v24.to_u32() == this.socket_name.to_u32()
+                            let v26 = (v24 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                            way2 = if if v23 { !(round2.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count) } else { (if v25 { (((v24 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round2.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count) }) } { 1u8 } else if (v22 != 0u64) && (v25 && v26) { 2u8 } else { 0u8 }
+                            if way2 != 0u8 { break }
+                            round2 = round2.wrapping_add(1u64)
+                        }
+                        let v27 = way2 == 1u8
+                        if v27 {
+                            if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                if v12 {
+                                    round3 = 0u64
+                                    loop {
+                                        let v28 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round3) ?? 0u64
+                                        let v29 = v28 == 0u64
+                                        let v30 = (arg0_at_skeletal_mesh_skeleton_sockets_each_at.get_cloned(round3) ?? USkeletalMeshSocket {}).socket_name
+                                        let v31 = v30.to_u32() == this.socket_name.to_u32()
+                                        let v32 = (v30 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                        way3 = if if v29 { !(round3.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) } else { (if v31 { (((v30 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round3.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count)) } else { !(round3.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) }) } { 1u8 } else if (v28 != 0u64) && (v31 && v32) { 2u8 } else { 0u8 }
+                                        if way3 != 0u8 { break }
+                                        round3 = round3.wrapping_add(1u64)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if v4 {
+                        if v5 {
+                            if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                    if v7 != 0xffffffffu32 {
+                                        x1 = v7
+                                        loop {
+                                            let v33 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                            let v34 = v33.to_u32() == this.socket_name.to_u32()
+                                            let v35 = (v33 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                            let v36 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                            let v37 = v36 == 0xffffffffu32
+                                            way4 = if if v34 { (((v33 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v37) } else { v37 } { 1u8 } else if v34 && v35 { 2u8 } else { 0u8 }
+                                            if way4 != 0u8 { break }
+                                            x1 = v36
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            if v10 {
+                                if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                    if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                        if v7 != 0xffffffffu32 {
+                                            x2 = v7
+                                            loop {
+                                                let v38 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                let v39 = v38.to_u32() == this.socket_name.to_u32()
+                                                let v40 = (v38 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                let v41 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                let v42 = v41 == 0xffffffffu32
+                                                way5 = if if v39 { (((v38 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v42) } else { v42 } { 1u8 } else if v39 && v40 { 2u8 } else { 0u8 }
+                                                if way5 != 0u8 { break }
+                                                x2 = v41
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                x3 = v9
+                                loop {
+                                    let v43 = (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                    let v44 = v43.to_u32() == this.socket_name.to_u32()
+                                    let v45 = (v43 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                    let v46 = (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                    let v47 = v46 == 0xffffffffu32
+                                    way6 = if if v44 { (((v43 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v47) } else { v47 } { 1u8 } else if v44 && v45 { 2u8 } else { 0u8 }
+                                    if way6 != 0u8 { break }
+                                    x3 = v46
+                                }
+                                let v48 = way6 == 1u8
+                                let v49 = x3 == 0xffffffffu32
+                                let v50 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+                                let v51 = v50 == 0u64
+                                let v52 = v50 == 0xfffffffffffffff8u64
+                                if v48 {
+                                    if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                        if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                            if v7 != 0xffffffffu32 {
+                                                x4 = v7
+                                                loop {
+                                                    let v53 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                    let v54 = v53.to_u32() == this.socket_name.to_u32()
+                                                    let v55 = (v53 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                    let v56 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                    let v57 = v56 == 0xffffffffu32
+                                                    way7 = if if v54 { (((v53 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v57) } else { v57 } { 1u8 } else if v54 && v55 { 2u8 } else { 0u8 }
+                                                    if way7 != 0u8 { break }
+                                                    x4 = v56
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    if v49 {
+                                        if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                            if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                if v7 != 0xffffffffu32 {
+                                                    x5 = v7
+                                                    loop {
+                                                        let v58 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x5.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                        let v59 = v58.to_u32() == this.socket_name.to_u32()
+                                                        let v60 = (v58 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                        let v61 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x5.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                        let v62 = v61 == 0xffffffffu32
+                                                        way8 = if if v59 { (((v58 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v62) } else { v62 } { 1u8 } else if v59 && v60 { 2u8 } else { 0u8 }
+                                                        if way8 != 0u8 { break }
+                                                        x5 = v61
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        if v51 {
+                                            if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                    if v7 != 0xffffffffu32 {
+                                                        x6 = v7
+                                                        loop {
+                                                            let v63 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x6.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                            let v64 = v63.to_u32() == this.socket_name.to_u32()
+                                                            let v65 = (v63 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                            let v66 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x6.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                            let v67 = v66 == 0xffffffffu32
+                                                            way9 = if if v64 { (((v63 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v67) } else { v67 } { 1u8 } else if v64 && v65 { 2u8 } else { 0u8 }
+                                                            if way9 != 0u8 { break }
+                                                            x6 = v66
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            if v52 {
+                                                if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                    if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                        if v7 != 0xffffffffu32 {
+                                                            x7 = v7
+                                                            loop {
+                                                                let v68 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                                let v69 = v68.to_u32() == this.socket_name.to_u32()
+                                                                let v70 = (v68 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                                let v71 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                                let v72 = v71 == 0xffffffffu32
+                                                                way10 = if if v69 { (((v68 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v72) } else { v72 } { 1u8 } else if v69 && v70 { 2u8 } else { 0u8 }
+                                                                if way10 != 0u8 { break }
+                                                                x7 = v71
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if !arg0_at_skeletal_mesh_skeleton.b_built_socket_map {
+                            if !v11 {
+                                if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                    if v12 {
+                                        round4 = 0u64
+                                        loop {
+                                            let v73 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round4) ?? 0u64
+                                            let v74 = v73 == 0u64
+                                            let v75 = (arg0_at_skeletal_mesh_skeleton_sockets_each_at.get_cloned(round4) ?? USkeletalMeshSocket {}).socket_name
+                                            let v76 = v75.to_u32() == this.socket_name.to_u32()
+                                            let v77 = (v75 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                            way11 = if if v74 { !(round4.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) } else { (if v76 { (((v75 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round4.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count)) } else { !(round4.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) }) } { 1u8 } else if (v73 != 0u64) && (v76 && v77) { 2u8 } else { 0u8 }
+                                            if way11 != 0u8 { break }
+                                            round4 = round4.wrapping_add(1u64)
+                                        }
+                                    }
+                                }
+                            } else {
+                                round5 = 0u64
+                                loop {
+                                    let v78 = arg0_at_skeletal_mesh.sockets.get_cloned(round5) ?? 0u64
+                                    let v79 = v78 == 0u64
+                                    let v80 = (arg0_at_skeletal_mesh_sockets_each_at.get_cloned(round5) ?? USkeletalMeshSocket {}).socket_name
+                                    let v81 = v80.to_u32() == this.socket_name.to_u32()
+                                    let v82 = (v80 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                    way12 = if if v79 { !(round5.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count) } else { (if v81 { (((v80 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round5.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count)) } else { !(round5.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count) }) } { 1u8 } else if (v78 != 0u64) && (v81 && v82) { 2u8 } else { 0u8 }
+                                    if way12 != 0u8 { break }
+                                    round5 = round5.wrapping_add(1u64)
+                                }
+                                let v83 = way12 == 1u8
+                                if v83 {
+                                    if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                        if v12 {
+                                            round6 = 0u64
+                                            loop {
+                                                let v84 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round6) ?? 0u64
+                                                let v85 = v84 == 0u64
+                                                let v86 = (arg0_at_skeletal_mesh_skeleton_sockets_each_at.get_cloned(round6) ?? USkeletalMeshSocket {}).socket_name
+                                                let v87 = v86.to_u32() == this.socket_name.to_u32()
+                                                let v88 = (v86 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                way13 = if if v85 { !(round6.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) } else { (if v87 { (((v86 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round6.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count)) } else { !(round6.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) }) } { 1u8 } else if (v84 != 0u64) && (v87 && v88) { 2u8 } else { 0u8 }
+                                                if way13 != 0u8 { break }
+                                                round6 = round6.wrapping_add(1u64)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            if v5 {
+                                if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                    if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                        if v7 != 0xffffffffu32 {
+                                            x8 = v7
+                                            loop {
+                                                let v89 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                let v90 = v89.to_u32() == this.socket_name.to_u32()
+                                                let v91 = (v89 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                let v92 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                let v93 = v92 == 0xffffffffu32
+                                                way14 = if if v90 { (((v89 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v93) } else { v93 } { 1u8 } else if v90 && v91 { 2u8 } else { 0u8 }
+                                                if way14 != 0u8 { break }
+                                                x8 = v92
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                if v10 {
+                                    if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                        if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                            if v7 != 0xffffffffu32 {
+                                                x9 = v7
+                                                loop {
+                                                    let v94 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x9.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                    let v95 = v94.to_u32() == this.socket_name.to_u32()
+                                                    let v96 = (v94 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                    let v97 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x9.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                    let v98 = v97 == 0xffffffffu32
+                                                    way15 = if if v95 { (((v94 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v98) } else { v98 } { 1u8 } else if v95 && v96 { 2u8 } else { 0u8 }
+                                                    if way15 != 0u8 { break }
+                                                    x9 = v97
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    x10 = v9
+                                    loop {
+                                        let v99 = (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x10.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                        let v100 = v99.to_u32() == this.socket_name.to_u32()
+                                        let v101 = (v99 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                        let v102 = (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x10.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                        let v103 = v102 == 0xffffffffu32
+                                        way16 = if if v100 { (((v99 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v103) } else { v103 } { 1u8 } else if v100 && v101 { 2u8 } else { 0u8 }
+                                        if way16 != 0u8 { break }
+                                        x10 = v102
+                                    }
+                                    let v104 = way16 == 1u8
+                                    let v105 = x10 == 0xffffffffu32
+                                    let v106 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x10.to_i32().to_i64().to_u64().wrapping_add((x10.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+                                    let v107 = v106 == 0u64
+                                    let v108 = v106 == 0xfffffffffffffff8u64
+                                    if v104 {
+                                        if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                            if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                if v7 != 0xffffffffu32 {
+                                                    x11 = v7
+                                                    loop {
+                                                        let v109 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x11.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                        let v110 = v109.to_u32() == this.socket_name.to_u32()
+                                                        let v111 = (v109 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                        let v112 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x11.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                        let v113 = v112 == 0xffffffffu32
+                                                        way17 = if if v110 { (((v109 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v113) } else { v113 } { 1u8 } else if v110 && v111 { 2u8 } else { 0u8 }
+                                                        if way17 != 0u8 { break }
+                                                        x11 = v112
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        if v105 {
+                                            if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                    if v7 != 0xffffffffu32 {
+                                                        x12 = v7
+                                                        loop {
+                                                            let v114 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x12.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                            let v115 = v114.to_u32() == this.socket_name.to_u32()
+                                                            let v116 = (v114 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                            let v117 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x12.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                            let v118 = v117 == 0xffffffffu32
+                                                            way18 = if if v115 { (((v114 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v118) } else { v118 } { 1u8 } else if v115 && v116 { 2u8 } else { 0u8 }
+                                                            if way18 != 0u8 { break }
+                                                            x12 = v117
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            if v107 {
+                                                if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                    if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                        if v7 != 0xffffffffu32 {
+                                                            x13 = v7
+                                                            loop {
+                                                                let v119 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x13.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                                let v120 = v119.to_u32() == this.socket_name.to_u32()
+                                                                let v121 = (v119 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                                let v122 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x13.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                                let v123 = v122 == 0xffffffffu32
+                                                                way19 = if if v120 { (((v119 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v123) } else { v123 } { 1u8 } else if v120 && v121 { 2u8 } else { 0u8 }
+                                                                if way19 != 0u8 { break }
+                                                                x13 = v122
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                if v108 {
+                                                    if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                        if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                            if v7 != 0xffffffffu32 {
+                                                                x14 = v7
+                                                                loop {
+                                                                    let v124 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x14.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                                    let v125 = v124.to_u32() == this.socket_name.to_u32()
+                                                                    let v126 = (v124 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                                    let v127 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x14.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                                    let v128 = v127 == 0xffffffffu32
+                                                                    way20 = if if v125 { (((v124 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v128) } else { v128 } { 1u8 } else if v125 && v126 { 2u8 } else { 0u8 }
+                                                                    if way20 != 0u8 { break }
+                                                                    x14 = v127
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (this.socket_name >> 32u64).to_u32() != 0u32 {
+                    if !arg0_at_skeletal_mesh.b_built_socket_map {
+                        if !v11 {
+                            if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                if v12 {
+                                    round7 = 0u64
+                                    loop {
+                                        let v129 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round7) ?? 0u64
+                                        let v130 = v129 == 0u64
+                                        let v131 = (arg0_at_skeletal_mesh_skeleton_sockets_each_at.get_cloned(round7) ?? USkeletalMeshSocket {}).socket_name
+                                        let v132 = v131.to_u32() == this.socket_name.to_u32()
+                                        let v133 = (v131 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                        way21 = if if v130 { !(round7.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) } else { (if v132 { (((v131 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round7.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count)) } else { !(round7.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) }) } { 1u8 } else if (v129 != 0u64) && (v132 && v133) { 2u8 } else { 0u8 }
+                                        if way21 != 0u8 { break }
+                                        round7 = round7.wrapping_add(1u64)
+                                    }
+                                }
+                            }
+                        } else {
+                            round8 = 0u64
+                            loop {
+                                let v134 = arg0_at_skeletal_mesh.sockets.get_cloned(round8) ?? 0u64
+                                let v135 = v134 == 0u64
+                                let v136 = (arg0_at_skeletal_mesh_sockets_each_at.get_cloned(round8) ?? USkeletalMeshSocket {}).socket_name
+                                let v137 = v136.to_u32() == this.socket_name.to_u32()
+                                let v138 = (v136 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                way22 = if if v135 { !(round8.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count) } else { (if v137 { (((v136 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round8.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count)) } else { !(round8.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count) }) } { 1u8 } else if (v134 != 0u64) && (v137 && v138) { 2u8 } else { 0u8 }
+                                if way22 != 0u8 { break }
+                                round8 = round8.wrapping_add(1u64)
+                            }
+                            let v139 = way22 == 1u8
+                            if v139 {
+                                if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                    if v12 {
+                                        round9 = 0u64
+                                        loop {
+                                            let v140 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round9) ?? 0u64
+                                            let v141 = v140 == 0u64
+                                            let v142 = (arg0_at_skeletal_mesh_skeleton_sockets_each_at.get_cloned(round9) ?? USkeletalMeshSocket {}).socket_name
+                                            let v143 = v142.to_u32() == this.socket_name.to_u32()
+                                            let v144 = (v142 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                            way23 = if if v141 { !(round9.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) } else { (if v143 { (((v142 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round9.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count)) } else { !(round9.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) }) } { 1u8 } else if (v140 != 0u64) && (v143 && v144) { 2u8 } else { 0u8 }
+                                            if way23 != 0u8 { break }
+                                            round9 = round9.wrapping_add(1u64)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if v4 {
+                            if v5 {
+                                if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                    if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                        if v7 != 0xffffffffu32 {
+                                            x15 = v7
+                                            loop {
+                                                let v145 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x15.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                let v146 = v145.to_u32() == this.socket_name.to_u32()
+                                                let v147 = (v145 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                let v148 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x15.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                let v149 = v148 == 0xffffffffu32
+                                                way24 = if if v146 { (((v145 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v149) } else { v149 } { 1u8 } else if v146 && v147 { 2u8 } else { 0u8 }
+                                                if way24 != 0u8 { break }
+                                                x15 = v148
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                if v10 {
+                                    if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                        if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                            if v7 != 0xffffffffu32 {
+                                                x16 = v7
+                                                loop {
+                                                    let v150 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x16.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                    let v151 = v150.to_u32() == this.socket_name.to_u32()
+                                                    let v152 = (v150 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                    let v153 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x16.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                    let v154 = v153 == 0xffffffffu32
+                                                    way25 = if if v151 { (((v150 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v154) } else { v154 } { 1u8 } else if v151 && v152 { 2u8 } else { 0u8 }
+                                                    if way25 != 0u8 { break }
+                                                    x16 = v153
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    x17 = v9
+                                    loop {
+                                        let v155 = (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x17.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                        let v156 = v155.to_u32() == this.socket_name.to_u32()
+                                        let v157 = (v155 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                        let v158 = (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x17.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                        let v159 = v158 == 0xffffffffu32
+                                        way26 = if if v156 { (((v155 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v159) } else { v159 } { 1u8 } else if v156 && v157 { 2u8 } else { 0u8 }
+                                        if way26 != 0u8 { break }
+                                        x17 = v158
+                                    }
+                                    let v160 = way26 == 1u8
+                                    let v161 = x17 == 0xffffffffu32
+                                    let v162 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x17.to_i32().to_i64().to_u64().wrapping_add((x17.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+                                    let v163 = v162 == 0u64
+                                    let v164 = v162 == 0xfffffffffffffff8u64
+                                    if v160 {
+                                        if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                            if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                if v7 != 0xffffffffu32 {
+                                                    x18 = v7
+                                                    loop {
+                                                        let v165 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x18.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                        let v166 = v165.to_u32() == this.socket_name.to_u32()
+                                                        let v167 = (v165 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                        let v168 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x18.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                        let v169 = v168 == 0xffffffffu32
+                                                        way27 = if if v166 { (((v165 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v169) } else { v169 } { 1u8 } else if v166 && v167 { 2u8 } else { 0u8 }
+                                                        if way27 != 0u8 { break }
+                                                        x18 = v168
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        if v161 {
+                                            if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                    if v7 != 0xffffffffu32 {
+                                                        x19 = v7
+                                                        loop {
+                                                            let v170 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x19.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                            let v171 = v170.to_u32() == this.socket_name.to_u32()
+                                                            let v172 = (v170 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                            let v173 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x19.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                            let v174 = v173 == 0xffffffffu32
+                                                            way28 = if if v171 { (((v170 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v174) } else { v174 } { 1u8 } else if v171 && v172 { 2u8 } else { 0u8 }
+                                                            if way28 != 0u8 { break }
+                                                            x19 = v173
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            if v163 {
+                                                if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                    if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                        if v7 != 0xffffffffu32 {
+                                                            x20 = v7
+                                                            loop {
+                                                                let v175 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x20.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                                let v176 = v175.to_u32() == this.socket_name.to_u32()
+                                                                let v177 = (v175 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                                let v178 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x20.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                                let v179 = v178 == 0xffffffffu32
+                                                                way29 = if if v176 { (((v175 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v179) } else { v179 } { 1u8 } else if v176 && v177 { 2u8 } else { 0u8 }
+                                                                if way29 != 0u8 { break }
+                                                                x20 = v178
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                if v164 {
+                                                    if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                        if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                            if v7 != 0xffffffffu32 {
+                                                                x21 = v7
+                                                                loop {
+                                                                    let v180 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x21.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                                    let v181 = v180.to_u32() == this.socket_name.to_u32()
+                                                                    let v182 = (v180 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                                    let v183 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x21.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                                    let v184 = v183 == 0xffffffffu32
+                                                                    way30 = if if v181 { (((v180 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v184) } else { v184 } { 1u8 } else if v181 && v182 { 2u8 } else { 0u8 }
+                                                                    if way30 != 0u8 { break }
+                                                                    x21 = v183
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            if !arg0_at_skeletal_mesh_skeleton.b_built_socket_map {
+                                if !v11 {
+                                    if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                        if v12 {
+                                            round10 = 0u64
+                                            loop {
+                                                let v185 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round10) ?? 0u64
+                                                let v186 = v185 == 0u64
+                                                let v187 = (arg0_at_skeletal_mesh_skeleton_sockets_each_at.get_cloned(round10) ?? USkeletalMeshSocket {}).socket_name
+                                                let v188 = v187.to_u32() == this.socket_name.to_u32()
+                                                let v189 = (v187 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                way31 = if if v186 { !(round10.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) } else { (if v188 { (((v187 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round10.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count)) } else { !(round10.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) }) } { 1u8 } else if (v185 != 0u64) && (v188 && v189) { 2u8 } else { 0u8 }
+                                                if way31 != 0u8 { break }
+                                                round10 = round10.wrapping_add(1u64)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    round11 = 0u64
+                                    loop {
+                                        let v190 = arg0_at_skeletal_mesh.sockets.get_cloned(round11) ?? 0u64
+                                        let v191 = v190 == 0u64
+                                        let v192 = (arg0_at_skeletal_mesh_sockets_each_at.get_cloned(round11) ?? USkeletalMeshSocket {}).socket_name
+                                        let v193 = v192.to_u32() == this.socket_name.to_u32()
+                                        let v194 = (v192 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                        way32 = if if v191 { !(round11.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count) } else { (if v193 { (((v192 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round11.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count)) } else { !(round11.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh.sockets_count) }) } { 1u8 } else if (v190 != 0u64) && (v193 && v194) { 2u8 } else { 0u8 }
+                                        if way32 != 0u8 { break }
+                                        round11 = round11.wrapping_add(1u64)
+                                    }
+                                    let v195 = way32 == 1u8
+                                    if v195 {
+                                        if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                            if v12 {
+                                                round12 = 0u64
+                                                loop {
+                                                    let v196 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round12) ?? 0u64
+                                                    let v197 = v196 == 0u64
+                                                    let v198 = (arg0_at_skeletal_mesh_skeleton_sockets_each_at.get_cloned(round12) ?? USkeletalMeshSocket {}).socket_name
+                                                    let v199 = v198.to_u32() == this.socket_name.to_u32()
+                                                    let v200 = (v198 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                    way33 = if if v197 { !(round12.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) } else { (if v199 { (((v198 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && !(round12.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count)) } else { !(round12.to_u32().to_i32().wrapping_add(1i32) < arg0_at_skeletal_mesh_skeleton.sockets_count) }) } { 1u8 } else if (v196 != 0u64) && (v199 && v200) { 2u8 } else { 0u8 }
+                                                    if way33 != 0u8 { break }
+                                                    round12 = round12.wrapping_add(1u64)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                if v5 {
+                                    if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                        if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                            if v7 != 0xffffffffu32 {
+                                                x22 = v7
+                                                loop {
+                                                    let v201 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x22.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                    let v202 = v201.to_u32() == this.socket_name.to_u32()
+                                                    let v203 = (v201 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                    let v204 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x22.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                    let v205 = v204 == 0xffffffffu32
+                                                    way34 = if if v202 { (((v201 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v205) } else { v205 } { 1u8 } else if v202 && v203 { 2u8 } else { 0u8 }
+                                                    if way34 != 0u8 { break }
+                                                    x22 = v204
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    if v10 {
+                                        if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                            if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                if v7 != 0xffffffffu32 {
+                                                    x23 = v7
+                                                    loop {
+                                                        let v206 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x23.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                        let v207 = v206.to_u32() == this.socket_name.to_u32()
+                                                        let v208 = (v206 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                        let v209 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x23.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                        let v210 = v209 == 0xffffffffu32
+                                                        way35 = if if v207 { (((v206 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v210) } else { v210 } { 1u8 } else if v207 && v208 { 2u8 } else { 0u8 }
+                                                        if way35 != 0u8 { break }
+                                                        x23 = v209
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        x24 = v9
+                                        loop {
+                                            let v211 = (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x24.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                            let v212 = v211.to_u32() == this.socket_name.to_u32()
+                                            let v213 = (v211 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                            let v214 = (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x24.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                            let v215 = v214 == 0xffffffffu32
+                                            way36 = if if v212 { (((v211 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v215) } else { v215 } { 1u8 } else if v212 && v213 { 2u8 } else { 0u8 }
+                                            if way36 != 0u8 { break }
+                                            x24 = v214
+                                        }
+                                        let v216 = way36 == 1u8
+                                        let v217 = x24 == 0xffffffffu32
+                                        let v218 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x24.to_i32().to_i64().to_u64().wrapping_add((x24.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+                                        let v219 = v218 == 0u64
+                                        let v220 = v218 == 0xfffffffffffffff8u64
+                                        if v216 {
+                                            if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                    if v7 != 0xffffffffu32 {
+                                                        x25 = v7
+                                                        loop {
+                                                            let v221 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x25.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                            let v222 = v221.to_u32() == this.socket_name.to_u32()
+                                                            let v223 = (v221 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                            let v224 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x25.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                            let v225 = v224 == 0xffffffffu32
+                                                            way37 = if if v222 { (((v221 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v225) } else { v225 } { 1u8 } else if v222 && v223 { 2u8 } else { 0u8 }
+                                                            if way37 != 0u8 { break }
+                                                            x25 = v224
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            if v217 {
+                                                if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                    if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                        if v7 != 0xffffffffu32 {
+                                                            x26 = v7
+                                                            loop {
+                                                                let v226 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x26.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                                let v227 = v226.to_u32() == this.socket_name.to_u32()
+                                                                let v228 = (v226 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                                let v229 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x26.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                                let v230 = v229 == 0xffffffffu32
+                                                                way38 = if if v227 { (((v226 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v230) } else { v230 } { 1u8 } else if v227 && v228 { 2u8 } else { 0u8 }
+                                                                if way38 != 0u8 { break }
+                                                                x26 = v229
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                if v219 {
+                                                    if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                        if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                            if v7 != 0xffffffffu32 {
+                                                                x27 = v7
+                                                                loop {
+                                                                    let v231 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x27.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                                    let v232 = v231.to_u32() == this.socket_name.to_u32()
+                                                                    let v233 = (v231 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                                    let v234 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x27.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                                    let v235 = v234 == 0xffffffffu32
+                                                                    way39 = if if v232 { (((v231 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v235) } else { v235 } { 1u8 } else if v232 && v233 { 2u8 } else { 0u8 }
+                                                                    if way39 != 0u8 { break }
+                                                                    x27 = v234
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    if v220 {
+                                                        if arg0_at_skeletal_mesh.skeleton != 0u64 {
+                                                            if arg0_at_skeletal_mesh_skeleton.socket_map_pairs_hash_size != 0i32 {
+                                                                if v7 != 0xffffffffu32 {
+                                                                    x28 = v7
+                                                                    loop {
+                                                                        let v236 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x28.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_key
+                                                                        let v237 = v236.to_u32() == this.socket_name.to_u32()
+                                                                        let v238 = (v236 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32()
+                                                                        let v239 = (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x28.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).hash_next_id_index.to_u32()
+                                                                        let v240 = v239 == 0xffffffffu32
+                                                                        way40 = if if v237 { (((v236 >> 32u64).to_u32() != (this.socket_name >> 32u64).to_u32()) && v240) } else { v240 } { 1u8 } else if v237 && v238 { 2u8 } else { 0u8 }
+                                                                        if way40 != 0u8 { break }
+                                                                        x28 = v239
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let v241 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x15.to_i32().to_i64().to_u64().wrapping_add((x15.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v242 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x16.to_i32().to_i64().to_u64().wrapping_add((x16.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v243 = way26 == 1u8
+        let v244 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x18.to_i32().to_i64().to_u64().wrapping_add((x18.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v245 = x17 == 0xffffffffu32
+        let v246 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x19.to_i32().to_i64().to_u64().wrapping_add((x19.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v247 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x17.to_i32().to_i64().to_u64().wrapping_add((x17.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v248 = v247 == 0u64
+        let v249 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x20.to_i32().to_i64().to_u64().wrapping_add((x20.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v250 = v247 == 0xfffffffffffffff8u64
+        let v251 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x21.to_i32().to_i64().to_u64().wrapping_add((x21.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v252 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x22.to_i32().to_i64().to_u64().wrapping_add((x22.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v253 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x23.to_i32().to_i64().to_u64().wrapping_add((x23.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v254 = way36 == 1u8
+        let v255 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x25.to_i32().to_i64().to_u64().wrapping_add((x25.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v256 = x24 == 0xffffffffu32
+        let v257 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x26.to_i32().to_i64().to_u64().wrapping_add((x26.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v258 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x24.to_i32().to_i64().to_u64().wrapping_add((x24.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v259 = v258 == 0u64
+        let v260 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x27.to_i32().to_i64().to_u64().wrapping_add((x27.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v261 = v258 == 0xfffffffffffffff8u64
+        let v262 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x28.to_i32().to_i64().to_u64().wrapping_add((x28.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v263 = way32 == 1u8
+        let v264 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round12) ?? 0u64
+        let v265 = arg0_at_skeletal_mesh.sockets.get_cloned(round11) ?? 0u64
+        let v266 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round10) ?? 0u64
+        let v267 = way22 == 1u8
+        let v268 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round9) ?? 0u64
+        let v269 = arg0_at_skeletal_mesh.sockets.get_cloned(round8) ?? 0u64
+        let v270 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round7) ?? 0u64
+        let v271 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v272 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v273 = way6 == 1u8
+        let v274 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v275 = x3 == 0xffffffffu32
+        let v276 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x5.to_i32().to_i64().to_u64().wrapping_add((x5.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v277 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v278 = v277 == 0u64
+        let v279 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x6.to_i32().to_i64().to_u64().wrapping_add((x6.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v280 = v277 == 0xfffffffffffffff8u64
+        let v281 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v282 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v283 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x9.to_i32().to_i64().to_u64().wrapping_add((x9.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v284 = way16 == 1u8
+        let v285 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x11.to_i32().to_i64().to_u64().wrapping_add((x11.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v286 = x10 == 0xffffffffu32
+        let v287 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x12.to_i32().to_i64().to_u64().wrapping_add((x12.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v288 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x10.to_i32().to_i64().to_u64().wrapping_add((x10.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v289 = v288 == 0u64
+        let v290 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x13.to_i32().to_i64().to_u64().wrapping_add((x13.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v291 = v288 == 0xfffffffffffffff8u64
+        let v292 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x14.to_i32().to_i64().to_u64().wrapping_add((x14.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+        let v293 = way12 == 1u8
+        let v294 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round6) ?? 0u64
+        let v295 = arg0_at_skeletal_mesh.sockets.get_cloned(round5) ?? 0u64
+        let v296 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round4) ?? 0u64
+        let v297 = way2 == 1u8
+        let v298 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round3) ?? 0u64
+        let v299 = arg0_at_skeletal_mesh.sockets.get_cloned(round2) ?? 0u64
+        let v300 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round1) ?? 0u64
+        let v301 = v1 || ((if v2 { (if v3 { 0u64 } else { (if arg0_at_skeletal_mesh.b_built_socket_map { (if v4 { (if v5 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way24 == 1u8) { 0u64 } else { (if (x15 == 0xffffffffu32) { 0u64 } else { (if (v241 == 0u64) { 0u64 } else { (if (v241 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x15.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v10 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way25 == 1u8) { 0u64 } else { (if (x16 == 0xffffffffu32) { 0u64 } else { (if (v242 == 0u64) { 0u64 } else { (if (v242 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x16.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v243 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way27 == 1u8) { 0u64 } else { (if (x18 == 0xffffffffu32) { 0u64 } else { (if (v244 == 0u64) { 0u64 } else { (if (v244 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x18.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v245 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way28 == 1u8) { 0u64 } else { (if (x19 == 0xffffffffu32) { 0u64 } else { (if (v246 == 0u64) { 0u64 } else { (if (v246 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x19.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v248 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way29 == 1u8) { 0u64 } else { (if (x20 == 0xffffffffu32) { 0u64 } else { (if (v249 == 0u64) { 0u64 } else { (if (v249 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x20.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v250 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way30 == 1u8) { 0u64 } else { (if (x21 == 0xffffffffu32) { 0u64 } else { (if (v251 == 0u64) { 0u64 } else { (if (v251 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x21.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x17.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) } else { (if arg0_at_skeletal_mesh_skeleton.b_built_socket_map { (if v5 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way34 == 1u8) { 0u64 } else { (if (x22 == 0xffffffffu32) { 0u64 } else { (if (v252 == 0u64) { 0u64 } else { (if (v252 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x22.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v10 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way35 == 1u8) { 0u64 } else { (if (x23 == 0xffffffffu32) { 0u64 } else { (if (v253 == 0u64) { 0u64 } else { (if (v253 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x23.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v254 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way37 == 1u8) { 0u64 } else { (if (x25 == 0xffffffffu32) { 0u64 } else { (if (v255 == 0u64) { 0u64 } else { (if (v255 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x25.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v256 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way38 == 1u8) { 0u64 } else { (if (x26 == 0xffffffffu32) { 0u64 } else { (if (v257 == 0u64) { 0u64 } else { (if (v257 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x26.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v259 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way39 == 1u8) { 0u64 } else { (if (x27 == 0xffffffffu32) { 0u64 } else { (if (v260 == 0u64) { 0u64 } else { (if (v260 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x27.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v261 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way40 == 1u8) { 0u64 } else { (if (x28 == 0xffffffffu32) { 0u64 } else { (if (v262 == 0u64) { 0u64 } else { (if (v262 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x28.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x24.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) } else { (if v11 { (if v263 { (if v4 { 0u64 } else { (if v12 { (if (way33 == 1u8) { 0u64 } else { v264 }) } else { 0u64 }) }) } else { v265 }) } else { (if v4 { 0u64 } else { (if v12 { (if (way31 == 1u8) { 0u64 } else { v266 }) } else { 0u64 }) }) }) }) }) } else { (if v11 { (if v267 { (if v4 { 0u64 } else { (if v12 { (if (way23 == 1u8) { 0u64 } else { v268 }) } else { 0u64 }) }) } else { v269 }) } else { (if v4 { 0u64 } else { (if v12 { (if (way21 == 1u8) { 0u64 } else { v270 }) } else { 0u64 }) }) }) }) }) } else { (if arg0_at_skeletal_mesh.b_built_socket_map { (if v4 { (if v5 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way4 == 1u8) { 0u64 } else { (if (x1 == 0xffffffffu32) { 0u64 } else { (if (v271 == 0u64) { 0u64 } else { (if (v271 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v10 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way5 == 1u8) { 0u64 } else { (if (x2 == 0xffffffffu32) { 0u64 } else { (if (v272 == 0u64) { 0u64 } else { (if (v272 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v273 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way7 == 1u8) { 0u64 } else { (if (x4 == 0xffffffffu32) { 0u64 } else { (if (v274 == 0u64) { 0u64 } else { (if (v274 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v275 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way8 == 1u8) { 0u64 } else { (if (x5 == 0xffffffffu32) { 0u64 } else { (if (v276 == 0u64) { 0u64 } else { (if (v276 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x5.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v278 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way9 == 1u8) { 0u64 } else { (if (x6 == 0xffffffffu32) { 0u64 } else { (if (v279 == 0u64) { 0u64 } else { (if (v279 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x6.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v280 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way10 == 1u8) { 0u64 } else { (if (x7 == 0xffffffffu32) { 0u64 } else { (if (v281 == 0u64) { 0u64 } else { (if (v281 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) } else { (if arg0_at_skeletal_mesh_skeleton.b_built_socket_map { (if v5 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way14 == 1u8) { 0u64 } else { (if (x8 == 0xffffffffu32) { 0u64 } else { (if (v282 == 0u64) { 0u64 } else { (if (v282 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v10 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way15 == 1u8) { 0u64 } else { (if (x9 == 0xffffffffu32) { 0u64 } else { (if (v283 == 0u64) { 0u64 } else { (if (v283 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x9.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v284 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way17 == 1u8) { 0u64 } else { (if (x11 == 0xffffffffu32) { 0u64 } else { (if (v285 == 0u64) { 0u64 } else { (if (v285 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x11.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v286 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way18 == 1u8) { 0u64 } else { (if (x12 == 0xffffffffu32) { 0u64 } else { (if (v287 == 0u64) { 0u64 } else { (if (v287 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x12.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v289 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way19 == 1u8) { 0u64 } else { (if (x13 == 0xffffffffu32) { 0u64 } else { (if (v290 == 0u64) { 0u64 } else { (if (v290 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x13.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v291 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way20 == 1u8) { 0u64 } else { (if (x14 == 0xffffffffu32) { 0u64 } else { (if (v292 == 0u64) { 0u64 } else { (if (v292 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x14.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x10.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) } else { (if v11 { (if v293 { (if v4 { 0u64 } else { (if v12 { (if (way13 == 1u8) { 0u64 } else { v294 }) } else { 0u64 }) }) } else { v295 }) } else { (if v4 { 0u64 } else { (if v12 { (if (way11 == 1u8) { 0u64 } else { v296 }) } else { 0u64 }) }) }) }) }) } else { (if v11 { (if v297 { (if v4 { 0u64 } else { (if v12 { (if (way3 == 1u8) { 0u64 } else { v298 }) } else { 0u64 }) }) } else { v299 }) } else { (if v4 { 0u64 } else { (if v12 { (if (way1 == 1u8) { 0u64 } else { v300 }) } else { 0u64 }) }) }) }) }) == 0u64)
+        if v301 {
+            heard.call(">USkinnedMeshComponent::GetBoneIndex(${heard.thing(arg0)},${heard.name(this.socket_name)})")
+            if this.socket_name.to_u32() != 0u32 {
+                if arg0_at.skeletal_mesh != 0u64 {
+                    if this.socket_name.to_u32() != 0u32 {
+                        heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v14)},${"@stack65560;"},${heard.name(this.socket_name)})")
+                        if arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size != 0i32 {
+                            heard.call(">folded-low32(${heard.name(this.socket_name)})")
+                            heard.call(">folded-pointer(${heard.thing(v15)})")
+                            x29 = v16
+                            loop {
+                                let v302 = x29 == 0xffffffffu32
+                                let v303 = (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned(x29.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_key
+                                way41 = if v302 { 1u8 } else if (x29 != 0xffffffffu32) && ((v303.to_u32() == this.socket_name.to_u32()) && ((v303 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+                                if way41 != 0u8 { break }
+                                x29 = (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned(x29.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).hash_next_id_index.to_u32()
+                            }
+                        }
+                        let v304 = way41 == 1u8
+                        let v305 = x29 == 0xffffffffu32
+                        let v306 = v13 || (v304 || v305)
+                        let v307 = if v13 { 0xffffffffu32 } else { (if v304 { 0xffffffffu32 } else { x29 }) }
+                        if !v306 {
+                            heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(v14)},${"${(if v13 { (-1i32) } else { (if v304 { (-1i32) } else { x29.to_i32() }) })}"})")
+                        }
+                    } else {
+                        if (this.socket_name >> 32u64).to_u32() != 0u32 {
+                            heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v14)},${"@stack65560;"},${heard.name(this.socket_name)})")
+                            if arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size != 0i32 {
+                                heard.call(">folded-low32(${heard.name(this.socket_name)})")
+                                heard.call(">folded-pointer(${heard.thing(v15)})")
+                                x30 = v16
+                                loop {
+                                    let v308 = x30 == 0xffffffffu32
+                                    let v309 = (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned(x30.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_key
+                                    way42 = if v308 { 1u8 } else if (x30 != 0xffffffffu32) && ((v309.to_u32() == this.socket_name.to_u32()) && ((v309 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+                                    if way42 != 0u8 { break }
+                                    x30 = (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned(x30.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).hash_next_id_index.to_u32()
+                                }
+                            }
+                            let v310 = way42 == 1u8
+                            let v311 = x30 == 0xffffffffu32
+                            let v312 = v13 || (v310 || v311)
+                            let v313 = if v13 { 0xffffffffu32 } else { (if v310 { 0xffffffffu32 } else { x30 }) }
+                            if !v312 {
+                                heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(v14)},${"${(if v13 { (-1i32) } else { (if v310 { (-1i32) } else { x30.to_i32() }) })}"})")
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (this.socket_name >> 32u64).to_u32() != 0u32 {
+                    if arg0_at.skeletal_mesh != 0u64 {
+                        if this.socket_name.to_u32() != 0u32 {
+                            heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v14)},${"@stack65560;"},${heard.name(this.socket_name)})")
+                            if arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size != 0i32 {
+                                heard.call(">folded-low32(${heard.name(this.socket_name)})")
+                                heard.call(">folded-pointer(${heard.thing(v15)})")
+                                x31 = v16
+                                loop {
+                                    let v314 = x31 == 0xffffffffu32
+                                    let v315 = (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned(x31.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_key
+                                    way43 = if v314 { 1u8 } else if (x31 != 0xffffffffu32) && ((v315.to_u32() == this.socket_name.to_u32()) && ((v315 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+                                    if way43 != 0u8 { break }
+                                    x31 = (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned(x31.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).hash_next_id_index.to_u32()
+                                }
+                            }
+                            let v316 = way43 == 1u8
+                            let v317 = x31 == 0xffffffffu32
+                            let v318 = v13 || (v316 || v317)
+                            let v319 = if v13 { 0xffffffffu32 } else { (if v316 { 0xffffffffu32 } else { x31 }) }
+                            if !v318 {
+                                heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(v14)},${"${(if v13 { (-1i32) } else { (if v316 { (-1i32) } else { x31.to_i32() }) })}"})")
+                            }
+                        } else {
+                            if (this.socket_name >> 32u64).to_u32() != 0u32 {
+                                heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(v14)},${"@stack65560;"},${heard.name(this.socket_name)})")
+                                if arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_hash_size != 0i32 {
+                                    heard.call(">folded-low32(${heard.name(this.socket_name)})")
+                                    heard.call(">folded-pointer(${heard.thing(v15)})")
+                                    x32 = v16
+                                    loop {
+                                        let v320 = x32 == 0xffffffffu32
+                                        let v321 = (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned(x32.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_key
+                                        way44 = if v320 { 1u8 } else if (x32 != 0xffffffffu32) && ((v321.to_u32() == this.socket_name.to_u32()) && ((v321 >> 32u64).to_u32() == (this.socket_name >> 32u64).to_u32())) { 2u8 } else { 0u8 }
+                                        if way44 != 0u8 { break }
+                                        x32 = (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned(x32.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).hash_next_id_index.to_u32()
+                                    }
+                                }
+                                let v322 = way44 == 1u8
+                                let v323 = x32 == 0xffffffffu32
+                                let v324 = v13 || (v322 || v323)
+                                let v325 = if v13 { 0xffffffffu32 } else { (if v322 { 0xffffffffu32 } else { x32 }) }
+                                if !v324 {
+                                    heard.call(">folded%5bTArray<FBiomeMiniMapColor%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+8%5d(${heard.thing(v14)},${"${(if v13 { (-1i32) } else { (if v322 { (-1i32) } else { x32.to_i32() }) })}"})")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v326 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x15.to_i32().to_i64().to_u64().wrapping_add((x15.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v327 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x16.to_i32().to_i64().to_u64().wrapping_add((x16.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v328 = way26 == 1u8
+    let v329 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x18.to_i32().to_i64().to_u64().wrapping_add((x18.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v330 = x17 == 0xffffffffu32
+    let v331 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x19.to_i32().to_i64().to_u64().wrapping_add((x19.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v332 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x17.to_i32().to_i64().to_u64().wrapping_add((x17.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v333 = v332 == 0u64
+    let v334 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x20.to_i32().to_i64().to_u64().wrapping_add((x20.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v335 = v332 == 0xfffffffffffffff8u64
+    let v336 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x21.to_i32().to_i64().to_u64().wrapping_add((x21.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v337 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x22.to_i32().to_i64().to_u64().wrapping_add((x22.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v338 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x23.to_i32().to_i64().to_u64().wrapping_add((x23.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v339 = way36 == 1u8
+    let v340 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x25.to_i32().to_i64().to_u64().wrapping_add((x25.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v341 = x24 == 0xffffffffu32
+    let v342 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x26.to_i32().to_i64().to_u64().wrapping_add((x26.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v343 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x24.to_i32().to_i64().to_u64().wrapping_add((x24.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v344 = v343 == 0u64
+    let v345 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x27.to_i32().to_i64().to_u64().wrapping_add((x27.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v346 = v343 == 0xfffffffffffffff8u64
+    let v347 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x28.to_i32().to_i64().to_u64().wrapping_add((x28.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v348 = way32 == 1u8
+    let v349 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round12) ?? 0u64
+    let v350 = arg0_at_skeletal_mesh.sockets.get_cloned(round11) ?? 0u64
+    let v351 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round10) ?? 0u64
+    let v352 = way22 == 1u8
+    let v353 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round9) ?? 0u64
+    let v354 = arg0_at_skeletal_mesh.sockets.get_cloned(round8) ?? 0u64
+    let v355 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round7) ?? 0u64
+    let v356 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v357 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x2.to_i32().to_i64().to_u64().wrapping_add((x2.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v358 = way6 == 1u8
+    let v359 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x4.to_i32().to_i64().to_u64().wrapping_add((x4.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v360 = x3 == 0xffffffffu32
+    let v361 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x5.to_i32().to_i64().to_u64().wrapping_add((x5.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v362 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x3.to_i32().to_i64().to_u64().wrapping_add((x3.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v363 = v362 == 0u64
+    let v364 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x6.to_i32().to_i64().to_u64().wrapping_add((x6.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v365 = v362 == 0xfffffffffffffff8u64
+    let v366 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x7.to_i32().to_i64().to_u64().wrapping_add((x7.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v367 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x8.to_i32().to_i64().to_u64().wrapping_add((x8.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v368 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x9.to_i32().to_i64().to_u64().wrapping_add((x9.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v369 = way16 == 1u8
+    let v370 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x11.to_i32().to_i64().to_u64().wrapping_add((x11.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v371 = x10 == 0xffffffffu32
+    let v372 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x12.to_i32().to_i64().to_u64().wrapping_add((x12.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v373 = arg0_at_skeletal_mesh.socket_map_pairs_elements_data_data.wrapping_add((x10.to_i32().to_i64().to_u64().wrapping_add((x10.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v374 = v373 == 0u64
+    let v375 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x13.to_i32().to_i64().to_u64().wrapping_add((x13.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v376 = v373 == 0xfffffffffffffff8u64
+    let v377 = arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data_data.wrapping_add((x14.to_i32().to_i64().to_u64().wrapping_add((x14.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
+    let v378 = way12 == 1u8
+    let v379 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round6) ?? 0u64
+    let v380 = arg0_at_skeletal_mesh.sockets.get_cloned(round5) ?? 0u64
+    let v381 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round4) ?? 0u64
+    let v382 = way2 == 1u8
+    let v383 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round3) ?? 0u64
+    let v384 = arg0_at_skeletal_mesh.sockets.get_cloned(round2) ?? 0u64
+    let v385 = arg0_at_skeletal_mesh_skeleton.sockets.get_cloned(round1) ?? 0u64
+    let v386 = v1 || ((if v2 { (if v3 { 0u64 } else { (if arg0_at_skeletal_mesh.b_built_socket_map { (if v4 { (if v5 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way24 == 1u8) { 0u64 } else { (if (x15 == 0xffffffffu32) { 0u64 } else { (if (v326 == 0u64) { 0u64 } else { (if (v326 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x15.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v10 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way25 == 1u8) { 0u64 } else { (if (x16 == 0xffffffffu32) { 0u64 } else { (if (v327 == 0u64) { 0u64 } else { (if (v327 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x16.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v328 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way27 == 1u8) { 0u64 } else { (if (x18 == 0xffffffffu32) { 0u64 } else { (if (v329 == 0u64) { 0u64 } else { (if (v329 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x18.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v330 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way28 == 1u8) { 0u64 } else { (if (x19 == 0xffffffffu32) { 0u64 } else { (if (v331 == 0u64) { 0u64 } else { (if (v331 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x19.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v333 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way29 == 1u8) { 0u64 } else { (if (x20 == 0xffffffffu32) { 0u64 } else { (if (v334 == 0u64) { 0u64 } else { (if (v334 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x20.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v335 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way30 == 1u8) { 0u64 } else { (if (x21 == 0xffffffffu32) { 0u64 } else { (if (v336 == 0u64) { 0u64 } else { (if (v336 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x21.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x17.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) } else { (if arg0_at_skeletal_mesh_skeleton.b_built_socket_map { (if v5 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way34 == 1u8) { 0u64 } else { (if (x22 == 0xffffffffu32) { 0u64 } else { (if (v337 == 0u64) { 0u64 } else { (if (v337 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x22.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v10 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way35 == 1u8) { 0u64 } else { (if (x23 == 0xffffffffu32) { 0u64 } else { (if (v338 == 0u64) { 0u64 } else { (if (v338 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x23.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v339 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way37 == 1u8) { 0u64 } else { (if (x25 == 0xffffffffu32) { 0u64 } else { (if (v340 == 0u64) { 0u64 } else { (if (v340 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x25.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v341 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way38 == 1u8) { 0u64 } else { (if (x26 == 0xffffffffu32) { 0u64 } else { (if (v342 == 0u64) { 0u64 } else { (if (v342 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x26.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v344 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way39 == 1u8) { 0u64 } else { (if (x27 == 0xffffffffu32) { 0u64 } else { (if (v345 == 0u64) { 0u64 } else { (if (v345 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x27.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v346 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way40 == 1u8) { 0u64 } else { (if (x28 == 0xffffffffu32) { 0u64 } else { (if (v347 == 0u64) { 0u64 } else { (if (v347 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x28.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x24.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) } else { (if v11 { (if v348 { (if v4 { 0u64 } else { (if v12 { (if (way33 == 1u8) { 0u64 } else { v349 }) } else { 0u64 }) }) } else { v350 }) } else { (if v4 { 0u64 } else { (if v12 { (if (way31 == 1u8) { 0u64 } else { v351 }) } else { 0u64 }) }) }) }) }) } else { (if v11 { (if v352 { (if v4 { 0u64 } else { (if v12 { (if (way23 == 1u8) { 0u64 } else { v353 }) } else { 0u64 }) }) } else { v354 }) } else { (if v4 { 0u64 } else { (if v12 { (if (way21 == 1u8) { 0u64 } else { v355 }) } else { 0u64 }) }) }) }) }) } else { (if arg0_at_skeletal_mesh.b_built_socket_map { (if v4 { (if v5 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way4 == 1u8) { 0u64 } else { (if (x1 == 0xffffffffu32) { 0u64 } else { (if (v356 == 0u64) { 0u64 } else { (if (v356 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v10 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way5 == 1u8) { 0u64 } else { (if (x2 == 0xffffffffu32) { 0u64 } else { (if (v357 == 0u64) { 0u64 } else { (if (v357 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x2.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v358 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way7 == 1u8) { 0u64 } else { (if (x4 == 0xffffffffu32) { 0u64 } else { (if (v359 == 0u64) { 0u64 } else { (if (v359 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x4.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v360 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way8 == 1u8) { 0u64 } else { (if (x5 == 0xffffffffu32) { 0u64 } else { (if (v361 == 0u64) { 0u64 } else { (if (v361 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x5.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v363 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way9 == 1u8) { 0u64 } else { (if (x6 == 0xffffffffu32) { 0u64 } else { (if (v364 == 0u64) { 0u64 } else { (if (v364 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x6.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v365 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way10 == 1u8) { 0u64 } else { (if (x7 == 0xffffffffu32) { 0u64 } else { (if (v366 == 0u64) { 0u64 } else { (if (v366 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x7.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x3.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) } else { (if arg0_at_skeletal_mesh_skeleton.b_built_socket_map { (if v5 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way14 == 1u8) { 0u64 } else { (if (x8 == 0xffffffffu32) { 0u64 } else { (if (v367 == 0u64) { 0u64 } else { (if (v367 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x8.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v10 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way15 == 1u8) { 0u64 } else { (if (x9 == 0xffffffffu32) { 0u64 } else { (if (v368 == 0u64) { 0u64 } else { (if (v368 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x9.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v369 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way17 == 1u8) { 0u64 } else { (if (x11 == 0xffffffffu32) { 0u64 } else { (if (v370 == 0u64) { 0u64 } else { (if (v370 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x11.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v371 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way18 == 1u8) { 0u64 } else { (if (x12 == 0xffffffffu32) { 0u64 } else { (if (v372 == 0u64) { 0u64 } else { (if (v372 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x12.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v374 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way19 == 1u8) { 0u64 } else { (if (x13 == 0xffffffffu32) { 0u64 } else { (if (v375 == 0u64) { 0u64 } else { (if (v375 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x13.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (if v376 { (if v4 { 0u64 } else { (if v6 { 0u64 } else { (if v8 { 0u64 } else { (if (way20 == 1u8) { 0u64 } else { (if (x14 == 0xffffffffu32) { 0u64 } else { (if (v377 == 0u64) { 0u64 } else { (if (v377 == 0xfffffffffffffff8u64) { 0u64 } else { (arg0_at_skeletal_mesh_skeleton.socket_map_pairs_elements_data.get_cloned(x14.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) }) } else { (arg0_at_skeletal_mesh.socket_map_pairs_elements_data.get_cloned(x10.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_USkeletalMeshSocket {}).value_value }) }) }) }) }) }) } else { (if v11 { (if v378 { (if v4 { 0u64 } else { (if v12 { (if (way13 == 1u8) { 0u64 } else { v379 }) } else { 0u64 }) }) } else { v380 }) } else { (if v4 { 0u64 } else { (if v12 { (if (way11 == 1u8) { 0u64 } else { v381 }) } else { 0u64 }) }) }) }) }) } else { (if v11 { (if v382 { (if v4 { 0u64 } else { (if v12 { (if (way3 == 1u8) { 0u64 } else { v383 }) } else { 0u64 }) }) } else { v384 }) } else { (if v4 { 0u64 } else { (if v12 { (if (way1 == 1u8) { 0u64 } else { v385 }) } else { 0u64 }) }) }) }) }) == 0u64)
+    let v387 = way44 == 1u8
+    let v388 = x32 == 0xffffffffu32
+    let v389 = v13 || (v387 || v388)
+    let v390 = if v13 { 0xffffffffu32 } else { (if v387 { 0xffffffffu32 } else { x32 }) }
+    let v391 = arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data_data.wrapping_add((if v13 { (-1i32) } else { (if v387 { (-1i32) } else { x32.to_i32() }) }).to_i64().to_u64().wrapping_mul(20u64))
+    let v392 = way43 == 1u8
+    let v393 = x31 == 0xffffffffu32
+    let v394 = v13 || (v392 || v393)
+    let v395 = if v13 { 0xffffffffu32 } else { (if v392 { 0xffffffffu32 } else { x31 }) }
+    let v396 = arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data_data.wrapping_add((if v13 { (-1i32) } else { (if v392 { (-1i32) } else { x31.to_i32() }) }).to_i64().to_u64().wrapping_mul(20u64))
+    let v397 = way42 == 1u8
+    let v398 = x30 == 0xffffffffu32
+    let v399 = v13 || (v397 || v398)
+    let v400 = if v13 { 0xffffffffu32 } else { (if v397 { 0xffffffffu32 } else { x30 }) }
+    let v401 = arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data_data.wrapping_add((if v13 { (-1i32) } else { (if v397 { (-1i32) } else { x30.to_i32() }) }).to_i64().to_u64().wrapping_mul(20u64))
+    let v402 = way41 == 1u8
+    let v403 = x29 == 0xffffffffu32
+    let v404 = v13 || (v402 || v403)
+    let v405 = if v13 { 0xffffffffu32 } else { (if v402 { 0xffffffffu32 } else { x29 }) }
+    let v406 = arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data_data.wrapping_add((if v13 { (-1i32) } else { (if v402 { (-1i32) } else { x29.to_i32() }) }).to_i64().to_u64().wrapping_mul(20u64))
+    !((this.ps_template == 0u64) || (v386 && ((if v2 { (if v3 { 0xffffffffu32 } else { (if v1 { 0xffffffffu32 } else { (if v2 { (if v3 { 0xffffffffu32 } else { (if v389 { 0xffffffffu32 } else { (if (v391 == 0u64) { 0xffffffffu32 } else { (if (v391 == 0xfffffffffffffff8u64) { 0xffffffffu32 } else { (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned((if v13 { (-1i32) } else { (if v387 { (-1i32) } else { x32.to_i32() }) }).to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_value.to_u32() }) }) }) }) } else { (if v394 { 0xffffffffu32 } else { (if (v396 == 0u64) { 0xffffffffu32 } else { (if (v396 == 0xfffffffffffffff8u64) { 0xffffffffu32 } else { (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned((if v13 { (-1i32) } else { (if v392 { (-1i32) } else { x31.to_i32() }) }).to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_value.to_u32() }) }) }) }) }) }) } else { (if v1 { 0xffffffffu32 } else { (if v2 { (if v3 { 0xffffffffu32 } else { (if v399 { 0xffffffffu32 } else { (if (v401 == 0u64) { 0xffffffffu32 } else { (if (v401 == 0xfffffffffffffff8u64) { 0xffffffffu32 } else { (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned((if v13 { (-1i32) } else { (if v397 { (-1i32) } else { x30.to_i32() }) }).to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_value.to_u32() }) }) }) }) } else { (if v404 { 0xffffffffu32 } else { (if (v406 == 0u64) { 0xffffffffu32 } else { (if (v406 == 0xfffffffffffffff8u64) { 0xffffffffu32 } else { (arg0_at_skeletal_mesh.ref_skeleton_name_to_index_map_pairs_elements_data.get_cloned((if v13 { (-1i32) } else { (if v402 { (-1i32) } else { x29.to_i32() }) }).to_i64().to_u64()) ?? TSetElement_TPair_FName_int {}).value_value.to_u32() }) }) }) }) }) }) == 0xffffffffu32)))
+}
+
 /// @derived ShooterGame.exe UAnimSequence::GetApproxRawSize
-pub fn UAnimSequence.get_approx_raw_size(this: UAnimSequence, mut heard: Heard) -> i32 {
+pub fn UAnimSequence.get_approx_raw_size(this: UAnimSequence) -> i32 {
     let round1: u64 = 0
     let x1: u8 = 0
     let x2: u32 = 0
@@ -1288,7 +2604,7 @@ pub fn UBlendSpaceBase.get_per_bone_interpolation_index(this: UBlendSpaceBase, a
 
 /// @derived ShooterGame.exe UBlendSpaceBase::IsTooCloseToExistingSamplePoint
 /// Holds where a `UBlendSpaceBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UBlendSpaceBase.is_too_close_to_existing_sample_point(this: UBlendSpaceBase, arg0: FVector, arg1: i32, mut heard: Heard) -> bool {
+pub fn UBlendSpaceBase.is_too_close_to_existing_sample_point(this: UBlendSpaceBase, arg0: FVector, arg1: i32) -> bool {
     false
 }
 
@@ -1357,7 +2673,7 @@ pub fn UScriptStruct_TCppStructOps_FAnimSlotGroup.construct(this: UScriptStruct_
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
     }
     if arg0 != 0u64 {
-        arg0_at.group_name = 0x80000016u64
+        arg0_at.group_name = 0x80000017u64
         arg0_at.slot_names_data = 0u64
         arg0_at.slot_names_count = 0i32
         arg0_at.slot_names_room = 0i32
@@ -1674,7 +2990,7 @@ pub fn UScriptStruct_TCppStructOps_FSkeletonToMeshLinkup.construct(this: UScript
 pub fn UScriptStruct_TCppStructOps_FSlotAnimationTrack.construct(this: UScriptStruct_TCppStructOps_FSlotAnimationTrack, arg0: u64, mut arg0_at: FSlotAnimationTrack) {
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
-        arg0_at.slot_name = 0x8000001au64
+        arg0_at.slot_name = 0x8000001bu64
         arg0_at.anim_track_anim_segments_data = 0u64
         arg0_at.anim_track_anim_segments_count = 0i32
         arg0_at.anim_track_anim_segments_room = 0i32
@@ -1689,7 +3005,7 @@ pub fn UScriptStruct_TCppStructOps_FTrackToSkeletonMap.construct(this: UScriptSt
 }
 
 /// @derived ShooterGame.exe USkeleton::FindAnimSlotGroup
-pub fn USkeleton.find_anim_slot_group(this: USkeleton, arg0: u64, mut heard: Heard) -> u64 {
+pub fn USkeleton.find_anim_slot_group(this: USkeleton, arg0: u64) -> u64 {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = 0i32 < this.slot_groups_count
@@ -1709,7 +3025,7 @@ pub fn USkeleton.find_anim_slot_group(this: USkeleton, arg0: u64, mut heard: Hea
 
 /// @derived ShooterGame.exe USkeleton::GetRefLocalPoses
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn USkeleton.get_ref_local_poses(this: USkeleton, arg0: u64, mut heard: Heard) -> u64 {
+pub fn USkeleton.get_ref_local_poses(this: USkeleton, arg0: u64) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let x2: u32 = 0
@@ -1761,7 +3077,7 @@ pub fn USkeleton.get_ref_local_poses(this: USkeleton, arg0: u64, mut heard: Hear
 
 /// @derived ShooterGame.exe USkeleton::GetSlotGroupName
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn USkeleton.get_slot_group_name(this: USkeleton, arg0: u64, mut heard: Heard) -> u64 {
+pub fn USkeleton.get_slot_group_name(this: USkeleton, arg0: u64) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.slot_to_group_name_map_pairs_hash_size == 0i32
@@ -1783,7 +3099,7 @@ pub fn USkeleton.get_slot_group_name(this: USkeleton, arg0: u64, mut heard: Hear
         }
     }
     let v9 = this.slot_to_group_name_map_pairs_elements_data_data.wrapping_add((x1.to_i32().to_i64().to_u64().wrapping_add((x1.to_i32().to_i64().to_u64() << 1u64)) << 3u64))
-    (if v1 { 0x80000016u64 } else { (if v3 { 0x80000016u64 } else { (if (way1 == 1u8) { 0x80000016u64 } else { (if (x1 == 0xffffffffu32) { 0x80000016u64 } else { (if (v9 == 0u64) { 0x80000016u64 } else { (if (v9 == 0xfffffffffffffff8u64) { 0x80000016u64 } else { (this.slot_to_group_name_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) })
+    (if v1 { 0x80000017u64 } else { (if v3 { 0x80000017u64 } else { (if (way1 == 1u8) { 0x80000017u64 } else { (if (x1 == 0xffffffffu32) { 0x80000017u64 } else { (if (v9 == 0u64) { 0x80000017u64 } else { (if (v9 == 0xfffffffffffffff8u64) { 0x80000017u64 } else { (this.slot_to_group_name_map_pairs_elements_data_.get_cloned(x1.to_i32().to_i64().to_u64()) ?? TSetElement_TPair_FName_FName {}).value_value }) }) }) }) }) })
 }
 
 /// @derived ShooterGame.exe UVertexAnimBase::TermEval

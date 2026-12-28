@@ -613,7 +613,7 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
                 row1.push(FDinoAttackInfo { attack_range: f.f32(["this.AttackInfos.$i.AttackRange"]) })
             }
             let this = APrimalBotCharacter { attack_infos: row1, attack_infos_count: f.number(["this.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8(), last_attack_index: f.number(["this.LastAttackIndex"]).to_u8() }
-            let given = APrimalBotCharacter.get_max_attack_range(this, mut f.heard)
+            let given = APrimalBotCharacter.get_max_attack_range(this)
             f.give(f.heard.f32(given))
         }
         "APrimalBotCharacter::GetMinAttackRange" => {
@@ -622,7 +622,7 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
                 row1.push(FDinoAttackInfo { min_attack_range: f.f32(["this.AttackInfos.$i.MinAttackRange"]) })
             }
             let this = APrimalBotCharacter { attack_infos: row1, attack_infos_count: f.number(["this.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8(), last_attack_index: f.number(["this.LastAttackIndex"]).to_u8() }
-            let given = APrimalBotCharacter.get_min_attack_range(this, mut f.heard)
+            let given = APrimalBotCharacter.get_min_attack_range(this)
             f.give(f.heard.f32(given))
         }
         "APrimalBotCharacter::IsUsingAlternateSkelMesh" => {
@@ -1521,7 +1521,7 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
                 row1.push(FSOTFNotificationInfo { type_: f.number(["this.NotificationsQueue.$i.Type"]).to_u8() })
             }
             let this = ASOTFNotification { notifications_queue: row1, notifications_queue_count: f.number(["this.NotificationsQueue#num"]).to_i32() }
-            let given = ASOTFNotification.is_any_victory_notification_in_queue(this, mut f.heard)
+            let given = ASOTFNotification.is_any_victory_notification_in_queue(this)
             f.give(if given { "T" } else { "F" })
         }
         "ASOTFNotification::IsNotificationActive" => {
@@ -1681,7 +1681,7 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let arg2 = TArray_float_TSizedDefaultAllocator_32 { items_: row2, count: f.number(["arg2#num"]).to_i32() }
             let arg0_at = APrimalDinoCharacter { my_character_status_component: f.thing(["arg0*.MyCharacterStatusComponent"]) }
             let arg0_at_my_character_status_component = UPrimalCharacterStatusComponent { max_status_values_0: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.0"]), max_status_values_1: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.1"]), max_status_values_2: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.2"]), max_status_values_3: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.3"]), max_status_values_4: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.4"]), max_status_values_5: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.5"]), max_status_values_6: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.6"]), max_status_values_7: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.7"]), max_status_values_8: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.8"]), max_status_values_9: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.9"]), max_status_values_10: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.10"]), max_status_values_11: f.f32(["arg0*.MyCharacterStatusComponent.MaxStatusValues.11"]), current_status_values_0: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.0"]), current_status_values_1: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.1"]), current_status_values_2: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.2"]), current_status_values_3: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.3"]), current_status_values_4: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.4"]), current_status_values_5: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.5"]), current_status_values_6: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.6"]), current_status_values_7: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.7"]), current_status_values_8: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.8"]), current_status_values_9: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.9"]), current_status_values_10: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.10"]), current_status_values_11: f.f32(["arg0*.MyCharacterStatusComponent.CurrentStatusValues.11"]) }
-            AShooterPlayerController.client_receive_dino_char_stats_implementation(this, arg0, arg1, arg2, arg0_at, mut arg0_at_my_character_status_component, mut f.heard)
+            AShooterPlayerController.client_receive_dino_char_stats_implementation(this, arg0, arg1, arg2, arg0_at, mut arg0_at_my_character_status_component)
             f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.0"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_0))
             f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.1"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_1))
             f.put(["arg0*.MyCharacterStatusComponent.MaxStatusValues.2"], f.heard.f32(arg0_at_my_character_status_component.max_status_values_2))
@@ -1828,7 +1828,7 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
                 row1.push(FBoid { b_is_alive: f.bool(["this.SwarmData.$i.bIsAlive"]) })
             }
             let this = AShooterProjectile_Swarm { swarm_data: row1, swarm_data_count: f.number(["this.SwarmData#num"]).to_i32() }
-            let given = AShooterProjectile_Swarm.get_number_of_boids_in_flight(this, mut f.heard)
+            let given = AShooterProjectile_Swarm.get_number_of_boids_in_flight(this)
             f.give("${given}")
         }
         "AShooterProjectile_Swarm::TimeSinceProjectileSpawn" => {
@@ -2017,7 +2017,7 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
         }
         "FMath::UnwindRadians" => {
             let arg0 = f.f32(["arg0"])
-            let given = FMath.unwind_radians(arg0, mut f.heard)
+            let given = FMath.unwind_radians(arg0)
             f.give(f.heard.f32(given))
         }
         "FProjectileArc::GetGravityZ" => {
@@ -2145,7 +2145,7 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             }
             let this = FTribeData { tribe_rank_groups: row1, tribe_rank_groups_count: f.number(["this.TribeRankGroups#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = FTribeData.get_best_rank_group_for_rank(this, arg0, mut f.heard)
+            let given = FTribeData.get_best_rank_group_for_rank(this, arg0)
             f.give("${given}")
         }
         "FTribeData::GetTribeRankGroupIndexForPlayer" => {
@@ -2172,7 +2172,7 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             let arg1 = f.thing(["arg1"])
             let arg1_at = UWorld { game_state: f.thing(["arg1*.GameState"]) }
             let arg1_at_game_state = AShooterGameState { day_number: f.number(["arg1*.GameState.DayNumber"]).to_i32(), day_time: f.f32(["arg1*.GameState.DayTime"]) }
-            let given = FTribeData.has_tribe_war_request(this, arg0, arg1, arg1_at, arg1_at_game_state, mut f.heard)
+            let given = FTribeData.has_tribe_war_request(this, arg0, arg1, arg1_at, arg1_at_game_state)
             f.give(if given { "T" } else { "F" })
         }
         "UActorComponent::IsPhysicsStateCreated" => {
@@ -2504,6 +2504,35 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             }
             f.give("-")
         }
+        "UPrimalCableComponent::SpreadOutParticles" => {
+            let row1: Vec<FCableParticle> = []
+            for i in 0..f.count("this.Particles") {
+                row1.push(FCableParticle { position_x: f.f32(["this.Particles.$i.Position.X"]), position_y: f.f32(["this.Particles.$i.Position.Y"]), position_z: f.f32(["this.Particles.$i.Position.Z"]), old_position_x: f.f32(["this.Particles.$i.OldPosition.X"]), old_position_y: f.f32(["this.Particles.$i.OldPosition.Y"]), old_position_z: f.f32(["this.Particles.$i.OldPosition.Z"]) })
+            }
+            let this = UPrimalCableComponent { num_segments: f.number(["this.NumSegments"]).to_i32(), particles: row1, particles_count: f.number(["this.Particles#num"]).to_i32() }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            UPrimalCableComponent.spread_out_particles(mut this, arg0, arg1)
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.OldPosition.X"], f.heard.f32(this.particles[i].old_position_x))
+            }
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.OldPosition.Y"], f.heard.f32(this.particles[i].old_position_y))
+            }
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.OldPosition.Z"], f.heard.f32(this.particles[i].old_position_z))
+            }
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.Position.X"], f.heard.f32(this.particles[i].position_x))
+            }
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.Position.Y"], f.heard.f32(this.particles[i].position_y))
+            }
+            for i in 0..this.particles.len() {
+                f.put(["this.Particles.$i.Position.Z"], f.heard.f32(this.particles[i].position_z))
+            }
+            f.give("-")
+        }
         "UPrimalCharacterStatusComponent::OnRep_CurrentStatusValues" => {
             let this = UPrimalCharacterStatusComponent { current_status_values_0: f.f32(["this.CurrentStatusValues.0"]), current_status_values_1: f.f32(["this.CurrentStatusValues.1"]), current_status_values_2: f.f32(["this.CurrentStatusValues.2"]), current_status_values_3: f.f32(["this.CurrentStatusValues.3"]), current_status_values_4: f.f32(["this.CurrentStatusValues.4"]), current_status_values_5: f.f32(["this.CurrentStatusValues.5"]), current_status_values_6: f.f32(["this.CurrentStatusValues.6"]), current_status_values_7: f.f32(["this.CurrentStatusValues.7"]), current_status_values_8: f.f32(["this.CurrentStatusValues.8"]), current_status_values_9: f.f32(["this.CurrentStatusValues.9"]), current_status_values_10: f.f32(["this.CurrentStatusValues.10"]), current_status_values_11: f.f32(["this.CurrentStatusValues.11"]), replicated_current_status_values_0: f.f32(["this.ReplicatedCurrentStatusValues.0"]), replicated_current_status_values_1: f.f32(["this.ReplicatedCurrentStatusValues.1"]), replicated_current_status_values_2: f.f32(["this.ReplicatedCurrentStatusValues.2"]), replicated_current_status_values_3: f.f32(["this.ReplicatedCurrentStatusValues.3"]), replicated_current_status_values_4: f.f32(["this.ReplicatedCurrentStatusValues.4"]), replicated_current_status_values_5: f.f32(["this.ReplicatedCurrentStatusValues.5"]), replicated_current_status_values_6: f.f32(["this.ReplicatedCurrentStatusValues.6"]), replicated_current_status_values_7: f.f32(["this.ReplicatedCurrentStatusValues.7"]), replicated_current_status_values_8: f.f32(["this.ReplicatedCurrentStatusValues.8"]), replicated_current_status_values_9: f.f32(["this.ReplicatedCurrentStatusValues.9"]), replicated_current_status_values_10: f.f32(["this.ReplicatedCurrentStatusValues.10"]), replicated_current_status_values_11: f.f32(["this.ReplicatedCurrentStatusValues.11"]) }
             UPrimalCharacterStatusComponent.on_rep_current_status_values(mut this)
@@ -2585,7 +2614,7 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             }
             let this = UPrimalGameData { dino_gestation_setups: row1, dino_gestation_setups_data: f.thing(["this.DinoGestationSetups#data"]), dino_gestation_setups_count: f.number(["this.DinoGestationSetups#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
-            let given = UPrimalGameData.get_dino_gestation_setup(this, arg0, mut f.heard)
+            let given = UPrimalGameData.get_dino_gestation_setup(this, arg0)
             f.give(f.heard.thing(given))
         }
         "UPrimalGameData::TickedWorld" => {
@@ -2663,6 +2692,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.OldPosition.Z"], f.heard.f32(arg0_at.old_position_z))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FOriginalMeshData>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FOriginalMeshData {  }
             let arg0 = f.thing(["arg0"])
@@ -2674,13 +2710,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.OriginalMaterials#max"], "${arg0_at.original_materials_room}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FPaintingStreamingJob>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FPaintingStreamingJob {  }
             let arg0 = f.thing(["arg0"])

@@ -654,8 +654,139 @@ pub fn APrimalStructure.blueprint_draw_hud(this: APrimalStructure, arg0: u64, ar
     }
 }
 
+/// @derived ShooterGame.exe APrimalWeaponGPS::DrawHUD
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `APrimalBuff` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn APrimalWeaponGPS.draw_hud(this: APrimalWeaponGPS, arg0: u64, every_a_primal_structure_seating: Map<u64, APrimalStructureSeating>, every_fu_object_item: Map<u64, FUObjectItem>, program: ArkProgram, this_my_pawn: AShooterCharacter, this_my_pawn_buffs_each_at: Vec<APrimalBuff>, this_my_pawn_buffs_each_at_outer_at: Vec<ULevel>, this_my_pawn_buffs_each_at_outer_at_owning_world_at: Vec<UWorld>, this_my_pawn_buffs_each_at_outer_at_owning_world_at_persistent_level_at: Vec<ULevel>, this_my_pawn_controller: AController, this_my_pawn_controller_outer: ULevel, this_my_pawn_controller_outer_owning_world: UWorld, this_my_pawn_controller_outer_owning_world_net_driver: UNetDriver, this_my_pawn_outer: ULevel, this_my_pawn_outer_owning_world: UWorld, this_my_pawn_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
+    let x1: u32 = 0
+    let v1 = this_my_pawn.controller == 0u64
+    let v2 = ((this_my_pawn_controller.object_flags & 0x10u32) != 0u32) || ((((this_my_pawn_controller_outer.object_flags & 0x100u32) != 0u32) || ((this_my_pawn_controller_outer.object_flags & 0x8000u32) != 0u32)) || (this_my_pawn_controller_outer.owning_world == 0u64))
+    let v3 = this_my_pawn_controller_outer_owning_world.net_driver == 0u64
+    let v4 = this_my_pawn_controller_outer_owning_world_net_driver.server_connection == 0u64
+    let v5 = v2 || (v3 || v4)
+    let v6 = this_my_pawn.controller.wrapping_add(149u64)
+    let v7 = this_my_pawn_controller.remote_role == 2u8
+    let v8 = this_my_pawn.controller.wrapping_add(304u64)
+    let v9 = (if v2 { 0u32 } else { (if v3 { 0u32 } else { (if v4 { (if program.g_is_client { 1u8 } else { 0u8 }).to_u32().wrapping_add(1u32) } else { 3u32 }) }) }).wrapping_add(0xffffffffu32)
+    let v10 = (this_my_pawn_controller.role == v9.to_u8()) && ((v9 >> 8u32) == 0u32)
+    let v11 = if v7 { 0u8 } else { (if (this_my_pawn_controller.role == 3u8) { 1u8 } else { 0u8 }) }
+    let v12 = this_my_pawn.seating_structure_object_index.to_u32().wrapping_add((if (this_my_pawn.seating_structure_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v13 = program.gu_object_array_obj_objects_objects.get_cloned((v12 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v14 = v13.wrapping_add(((v12 & 0xffffu32).to_i32().wrapping_sub((if (this_my_pawn.seating_structure_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v15 = (every_fu_object_item.lookup(v14) ?? FUObjectItem {}).object
+    let v16 = (every_a_primal_structure_seating.lookup(v15) ?? APrimalStructureSeating {}).object_flags
+    let v17 = ((this_my_pawn.object_flags & 0x10u32) != 0u32) || ((((this_my_pawn_outer.object_flags & 0x100u32) != 0u32) || ((this_my_pawn_outer.object_flags & 0x8000u32) != 0u32)) || (this_my_pawn_outer.owning_world == 0u64))
+    let v18 = ((this_my_pawn.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+    let v19 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v18 }
+    heard.call(">__chkstk(4792)")
+    if arg0 != 0u64 {
+        if this.b_is_equipped {
+            if this.my_pawn != 0u64 {
+                heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+                if this_my_pawn.controller != 0u64 {
+                    heard.call(">AController::IsLocalController(${heard.thing(this_my_pawn.controller)})")
+                    heard.call(">AActor::GetNetMode(${heard.thing(this_my_pawn.controller)})")
+                    heard.call(">AActor::GetWorld(${heard.thing(this_my_pawn.controller)})")
+                    if !v2 {
+                        if this_my_pawn_controller_outer_owning_world.net_driver != 0u64 {
+                            heard.call(">UNetDriver::IsServer(${heard.thing(this_my_pawn_controller_outer_owning_world.net_driver)})")
+                        }
+                    }
+                    if !(v2 || v3) {
+                        if v5 {
+                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v6)})")
+                            if this_my_pawn_controller.remote_role != 2u8 {
+                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(v8)},${"${3u32}"})")
+                            }
+                        } else {
+                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(v8)},${"${v9}"})")
+                            if !v10 {
+                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v6)})")
+                                if this_my_pawn_controller.remote_role != 2u8 {
+                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(v8)},${"${3u32}"})")
+                                }
+                            }
+                        }
+                    }
+                }
+                if !(v1 || (!(v2 || v3) && ((if v5 { v11 } else { (if v10 { 1u8 } else { v11 }) }) == 0u8))) {
+                    heard.call(">AShooterCharacter::IsFirstPerson(${heard.thing(this.my_pawn)})")
+                    heard.call(">APrimalCharacter::IsAlive(${heard.thing(this.my_pawn.wrapping_add(1752u64))})")
+                    heard.call(">APrimalCharacter::IsDead(${heard.thing(this.my_pawn)})")
+                    if !this_my_pawn.b_is_dead {
+                        heard.call(">AShooterCharacter::IsOnSeatingStructure(${heard.thing(this.my_pawn)})")
+                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(this.my_pawn.wrapping_add(6856u64))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                        if ((this_my_pawn.seating_structure_object_serial_number == 0i32) || ((this_my_pawn.seating_structure_object_index < 0i32) || (!(this_my_pawn.seating_structure_object_index < program.gu_object_array_obj_objects_num_elements) || (((every_fu_object_item.lookup(v14) ?? FUObjectItem {}).serial_number != this_my_pawn.seating_structure_object_serial_number) || (((v12 & 0xffffu32).to_i32().wrapping_sub((if (this_my_pawn.seating_structure_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v13) == 0u64))))) || ((v15 != 0u64) && (((v16 & 0x100u32) != 0u32) || ((v16 & 0x4000u32) != 0u32))) {
+                            heard.call(">folded%5bAPrimalCharacter::CharacterBuffsPreventFirstPerson/AShooterCharacter::BuffsPreventFirstPerson%5d(${heard.thing(this.my_pawn)})")
+                            x1 = 0u32
+                            loop {
+                                let v20 = this_my_pawn.buffs.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+                                let v21 = (this_my_pawn_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).object_flags
+                                let v22 = (((this_my_pawn_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).object_flags & 0x10u32) != 0u32) || ((((v21 & 0x100u32) != 0u32) || ((v21 & 0x8000u32) != 0u32)) || ((this_my_pawn_buffs_each_at_outer_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).owning_world == 0u64))
+                                let v23 = (((this_my_pawn_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
+                                let v24 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v23 }
+                                if x1.to_i32() < this_my_pawn.buffs_count {
+                                    if (this_my_pawn_buffs_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? APrimalBuff {}).b_use_bp_prevent_first_person {
+                                        heard.call(">folded%5bAPrimalBuff::BPPreventFirstPerson/APrimalCharacter::BPPreventFirstPerson%5d(${heard.thing(v20)})")
+                                        heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack70824;"})")
+                                        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v20)},${heard.name(0x80000011u64)})")
+                                        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 3))},${heard.name(0x80000011u64)},${"~"})")
+                                        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack70888;,nBPPreventFirstPerson;)")
+                                        heard.call(">folded-low32(nBPPreventFirstPerson;)")
+                                        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
+                                        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map APrimalBuff;,78)")
+                                        heard.call(">AActor::ProcessEvent(${heard.thing(v20)},${"@function APrimalBuff::BPPreventFirstPerson;"},${"@stack70824;{}"})")
+                                        heard.call(">AActor::GetWorld(${heard.thing(v20)})")
+                                        if !v22 {
+                                            heard.call(">AActor::GetWorld(${heard.thing(v20)})")
+                                        }
+                                        if if v22 { v23 } else { (if ((this_my_pawn_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).persistent_level == 0u64) { v24 } else { (if ((this_my_pawn_buffs_each_at_outer_at_owning_world_at_persistent_level_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? ULevel {}).actors_items_data_count.to_u32() == 0u32) { v24 } else { (if (this_my_pawn_buffs_each_at_outer_at_owning_world_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UWorld {}).b_actors_initialized { !program.g_is_garbage_collecting } else { v24 }) }) }) } {
+                                            heard.call(">UObject::ProcessEvent(${heard.thing(v20)},${"@function APrimalBuff::BPPreventFirstPerson;"},${"@stack70824;{}"})")
+                                            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                                        }
+                                    }
+                                }
+                                if !(x1.to_i32() < this_my_pawn.buffs_count) { break }
+                                x1 = x1.wrapping_add(1u32)
+                            }
+                            heard.call(">APrimalCharacter::BPPreventFirstPerson(${heard.thing(this.my_pawn)})")
+                            heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack70824;"})")
+                            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.my_pawn)},${heard.name(0x80000011u64)})")
+                            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000011u64)},${"~"})")
+                            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterCharacter;,@stack70888;,nBPPreventFirstPerson;)")
+                            heard.call(">folded-low32(nBPPreventFirstPerson;)")
+                            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterCharacter+56;)")
+                            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalCharacter;,@stack70888;,nBPPreventFirstPerson;)")
+                            heard.call(">folded-low32(nBPPreventFirstPerson;)")
+                            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalCharacter+56;)")
+                            heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+62%5d(@map APrimalCharacter;,290)")
+                            heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${"@function APrimalCharacter::BPPreventFirstPerson;"},${"@stack70824;{}"})")
+                            heard.call(">AActor::GetWorld(${heard.thing(this.my_pawn)})")
+                            if !v17 {
+                                heard.call(">AActor::GetWorld(${heard.thing(this.my_pawn)})")
+                            }
+                            if if v17 { v18 } else { (if (this_my_pawn_outer_owning_world.persistent_level == 0u64) { v19 } else { (if (this_my_pawn_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v19 } else { (if this_my_pawn_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v19 }) }) }) } {
+                                heard.call(">UObject::ProcessEvent(${heard.thing(this.my_pawn)},${"@function APrimalCharacter::BPPreventFirstPerson;"},${"@stack70824;{}"})")
+                                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                            }
+                            if this_my_pawn.controller != 0u64 {
+                                heard.call(">AController::IsLocalPlayerController(${heard.thing(this_my_pawn.controller)})")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
 /// @derived ShooterGame.exe AShooterCharacter::ForceCrosshair
-pub fn AShooterCharacter.force_crosshair(this: AShooterCharacter, this_buffs_each_at: Vec<APrimalBuff>, mut heard: Heard) -> bool {
+pub fn AShooterCharacter.force_crosshair(this: AShooterCharacter, this_buffs_each_at: Vec<APrimalBuff>) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -675,8 +806,8 @@ pub fn AShooterGameState.bp_draw_game_state_hud(this: AShooterGameState, arg0: u
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000011u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 7))},${heard.name(0x80000011u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000012u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 8))},${heard.name(0x80000012u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterGameState;,@stack65624;,nBPDrawGameStateHUD;)")
     heard.call(">folded-low32(nBPDrawGameStateHUD;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterGameState+56;)")
@@ -881,7 +1012,7 @@ pub fn AShooterHUD.end_multi_use_radial_selector(mut this: AShooterHUD, mut this
     if this.player_owner != 0u64 {
         heard.call(">AShooterPlayerController::StaticClass()")
         heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player_owner)},${heard.thing(ark_place(5, 8))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player_owner)},${heard.thing(ark_place(5, 9))})")
     }
     if was_current_radial_selector == this.multi_use_radial_selector {
         this.current_radial_selector = 0u64
@@ -921,7 +1052,7 @@ pub fn AShooterHUD.get_current_crosshair_screen_location(this: AShooterHUD) -> F
 pub fn AShooterHUD.get_inventory_radial_selection(this: AShooterHUD, this_inventory_radial_selector: URadialSelectorHUD_Inventory, mut heard: Heard) -> i32 {
     let v1 = this.inventory_radial_selector == 0u64
     if this.inventory_radial_selector != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bFWindowsCursor::GetCursorType/+4%5d(${heard.thing(this.inventory_radial_selector)})")
     }
     (if v1 { (-1i32) } else { this_inventory_radial_selector.current_selection })
 }
@@ -953,7 +1084,7 @@ pub fn AShooterHUD.get_player_action_radial_selection(this: AShooterHUD, this_cu
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 9))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 10))})")
     }
     if !v3 {
         heard.call(">URadialSelectorHUD_PlayerAction::GetSelectedAction(${heard.thing((if v1 { 0u64 } else { (if v2 { this.current_radial_selector } else { 0u64 }) }))})")
@@ -983,7 +1114,7 @@ pub fn AShooterHUD.is_using_any_player_action_radial_selector(this: AShooterHUD,
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 9))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 10))})")
     }
     !(v1 || (!heard.is_a(this_current_radial_selector.class, "URadialSelectorHUD_PlayerAction") || v1))
 }
@@ -1439,7 +1570,7 @@ pub fn UHUDActiveMissionWidget.get_active_mission_widget(arg0: u64, arg0_at: APl
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 10))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 11))})")
         }
     }
     (if v1 { 0u64 } else { (if (v2 || (!heard.is_a(arg0_at_my_hud.class, "AShooterHUD") || v2)) { 0u64 } else { arg0_at_my_hud.my_player_active_mission_hud }) })
@@ -1460,7 +1591,7 @@ pub fn UHUDCustomStatusWidget.get_hud_element_root_widget(arg0: u64, arg0_at: AP
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 10))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 11))})")
         }
     }
     (if v1 { 0u64 } else { (if (v2 || (!heard.is_a(arg0_at_my_hud.class, "AShooterHUD") || v2)) { 0u64 } else { arg0_at_my_hud.my_player_custom_status_hud }) })
@@ -1623,7 +1754,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v5 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 11))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v6)},${heard.thing(ark_place(5, 12))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shirt_bar_name)})")
     round2 = 0u64
@@ -1646,7 +1777,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v11 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 11))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v13)},${heard.thing(ark_place(5, 12))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.gloves_bar_name)})")
     round3 = 0u64
@@ -1665,7 +1796,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v21 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v22)},${heard.thing(ark_place(5, 11))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v22)},${heard.thing(ark_place(5, 12))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.pants_bar_name)})")
     round4 = 0u64
@@ -1684,7 +1815,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v27 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v28)},${heard.thing(ark_place(5, 11))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v28)},${heard.thing(ark_place(5, 12))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boots_bar_name)})")
     round5 = 0u64
@@ -1703,7 +1834,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v33 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v34)},${heard.thing(ark_place(5, 11))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v34)},${heard.thing(ark_place(5, 12))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.shoulder_cannon_bar_name)})")
     round6 = 0u64
@@ -1722,7 +1853,7 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v39 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v40)},${heard.thing(ark_place(5, 11))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v40)},${heard.thing(ark_place(5, 12))})")
     }
     heard.call(">UUserWidget::GetHandleFromFName(${heard.thing(ark_place(1, 0))},${heard.name(this.boost_icon_name)})")
     round7 = 0u64
@@ -1743,8 +1874,8 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     let v50 = v49 == 0u64
     heard.call(">Cast<UImage%3e(${heard.thing(v47)})")
     if !v45 {
-        heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v47)},${heard.thing(ark_place(5, 12))})")
+        heard.call(">folded%5bTClassCompiledInDefer<UImage%3e::Register/UImage::StaticClass%5d(${"~"})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v47)},${heard.thing(ark_place(5, 13))})")
     }
     if !v48 {
         if !v14 {
@@ -1871,8 +2002,8 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
 /// Holds where a `UHUDElementBarWidget` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UHUDElementBarWidget.update_boost_icon_visibility(this: UHUDElementBarWidget, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000012u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 13))},${heard.name(0x80000012u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000013u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 14))},${heard.name(0x80000013u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UHUDElementBarWidget;,@stack65624;,nUpdateBoostIconVisibility;)")
     heard.call(">folded-low32(nUpdateBoostIconVisibility;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UHUDElementBarWidget+56;)")
@@ -1977,7 +2108,7 @@ pub fn URadialSelectorHUD_PlayerAction.get_selected_action(this: URadialSelector
 pub fn UScriptStruct_TCppStructOps_FBoneModifierSlider.construct(this: UScriptStruct_TCppStructOps_FBoneModifierSlider, arg0: u64, mut arg0_at: FBoneModifierSlider, mut heard: Heard) {
     let v1 = arg0 == 0u64
     let v2 = arg0.wrapping_add(8u64)
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(v2)})")
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(v2)})")
@@ -1994,7 +2125,7 @@ pub fn UScriptStruct_TCppStructOps_FBoneModifierSlider.construct(this: UScriptSt
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCharacterPreset>::Construct
 pub fn UScriptStruct_TCppStructOps_FCharacterPreset.construct(this: UScriptStruct_TCppStructOps_FCharacterPreset, arg0: u64, mut arg0_at: FCharacterPreset, mut heard: Heard) {
     let v1 = arg0 == 0u64
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">folded%5bFGuid::FGuid/+23%5d(${heard.thing(arg0.wrapping_add(16u64))})")
     }
@@ -2010,7 +2141,7 @@ pub fn UScriptStruct_TCppStructOps_FCustomWheelEntry.construct(this: UScriptStru
     let was_b_persist_wheel_on_activation = arg0_at.b_persist_wheel_on_activation
     let was_b_is_enabled = arg0_at.b_is_enabled
     let v1 = arg0 == 0u64
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">FCustomWheelEntry::FCustomWheelEntry(${heard.thing(arg0)})")
     }
@@ -2036,7 +2167,7 @@ pub fn UScriptStruct_TCppStructOps_FCustomWheelEntry.construct(this: UScriptStru
 pub fn UScriptStruct_TCppStructOps_FCustomWheelSettings.construct(this: UScriptStruct_TCppStructOps_FCustomWheelSettings, arg0: u64, mut arg0_at: FCustomWheelSettings, mut heard: Heard) {
     let was_b_use_center_text_color_override = arg0_at.b_use_center_text_color_override
     let v1 = arg0 == 0u64
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">FCustomWheelSettings::FCustomWheelSettings(${heard.thing(arg0)})")
     }
@@ -2065,7 +2196,7 @@ pub fn UWorld.get_game_state_a_shooter_game_state(this: UWorld, this_game_state:
     if this.game_state != 0u64 {
         heard.call(">AShooterGameState::StaticClass()")
         heard.call(">AShooterGameState::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.game_state)},${heard.thing(ark_place(5, 7))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.game_state)},${heard.thing(ark_place(5, 8))})")
     }
     (if v1 { 0u64 } else { (if heard.is_a(this_game_state.class, "AShooterGameState") { this.game_state } else { 0u64 }) })
 }

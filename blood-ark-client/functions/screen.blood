@@ -9,7 +9,7 @@ pub fn AActor.bp_consume_use_pin_code(this: AActor, arg0: u64, arg1: u64, arg2: 
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000174u64)},${"${arg1.to_u32()}"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000175u64)},${"${arg1.to_u32()}"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65592;,nBPConsumeUsePinCode;)")
     heard.call(">folded-low32(nBPConsumeUsePinCode;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
@@ -47,8 +47,8 @@ pub fn AMissionType.get_difficulty_as_int(this: AMissionType, arg0: u64, arg1: i
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${"@stack65712;"})")
         heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<int%2cTSizedDefaultAllocator<32%3e %3e/+5%5d(${"@stack65712;"},${"@stack65600;"},${"${0i32}"})")
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65712;"},${"${0i32}"},${"${0i32}"},${"${4u64}"})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000175u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 2))},${heard.name(0x80000175u64)},${"~"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000176u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 2))},${heard.name(0x80000176u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65816;,nBPGetMetaTagsAsInts;)")
         heard.call(">folded-low32(nBPGetMetaTagsAsInts;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -125,8 +125,8 @@ pub fn AMissionType.get_int_from_mission_type(this: AMissionType, arg0: u64, arg
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bLeaderboard_eventBPCountLeaderboardRows_Parms::Leaderboard_eventBPCountLeaderboardRows_Parms/MissionType_eventGetIntFromMissionType_Parms::MissionType_eventGetIntFromMissionType_Parms%5d(${"@stack65568;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000176u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 2))},${heard.name(0x80000176u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000177u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 2))},${heard.name(0x80000177u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack65640;,nGetIntFromMissionType;)")
     heard.call(">folded-low32(nGetIntFromMissionType;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
@@ -211,8 +211,8 @@ pub fn APrimalBuff_Companion.on_made_hexagon_purchase(this: APrimalBuff_Companio
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000177u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x80000177u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000178u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 26))},${heard.name(0x80000178u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff_Companion;,@stack65624;,nOnMadeHexagonPurchase;)")
     heard.call(">folded-low32(nOnMadeHexagonPurchase;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff_Companion+56;)")
@@ -268,8 +268,8 @@ pub fn APrimalStructure.get_additional_component_for_dye_preview(this: APrimalSt
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bFStoredID::FStoredID/+26%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000178u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x80000178u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000179u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x80000179u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nGetAdditionalComponentForDyePreview;)")
     heard.call(">folded-low32(nGetAdditionalComponentForDyePreview;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -298,8 +298,8 @@ pub fn APrimalStructure.get_bed_filter_class(this: APrimalStructure, program: Ar
     let v4 = if v1 { v2 } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
     let v5 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bFStoredID::FStoredID/+26%5d(${"@stack65560;"})")
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000179u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x80000179u64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000017au64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 6))},${heard.name(0x8000017au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65624;,nGetBedFilterClass;)")
     heard.call(">folded-low32(nGetBedFilterClass;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
@@ -776,7 +776,7 @@ pub fn UComboBoxString.get_options_count(this: UComboBoxString) -> i32 {
 }
 
 /// @derived ShooterGame.exe UComboBoxString::GetSelectedIndex
-pub fn UComboBoxString.get_selected_index(this: UComboBoxString, mut heard: Heard) -> i32 {
+pub fn UComboBoxString.get_selected_index(this: UComboBoxString) -> i32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = this.current_option_ptr_object == 0u64
@@ -851,7 +851,7 @@ pub fn UDataListEntryButton_ListSession.get_button(this: UDataListEntryButton_Li
 pub fn UDataListEntryButton_ListSession.set_parent_scroll_box(mut this: UDataListEntryButton_ListSession, arg0: u64, mut this_button: UCustomButtonWidget, mut heard: Heard) {
     let v1 = this.button == 0u64
     if this.button != 0u64 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">folded%5bAPlayerController::ServerAcknowledgePossession_Implementation/UCustomButtonWidget::SetParentScrollBox%5d(${heard.thing(this.button)},${heard.thing(arg0)})")
     }
     this.parent_scroll_box = arg0
     if this.button != 0u64 {
@@ -1104,7 +1104,7 @@ pub fn UDataListEntryWidget.get_pc(this: UDataListEntryWidget, every_a_player_co
                 if v59 != 0u64 {
                     heard.call(">AShooterPlayerController::StaticClass()")
                     heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v59)},${heard.thing(ark_place(5, 8))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v59)},${heard.thing(ark_place(5, 9))})")
                 }
             }
         }
@@ -1535,7 +1535,7 @@ pub fn UDataListPanel.get_selected_entry_widget(mut this: UDataListPanel, this_e
 }
 
 /// @derived ShooterGame.exe UDataListPanel::GetSelectedIndex
-pub fn UDataListPanel.get_selected_index(mut this: UDataListPanel, this_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> i32 {
+pub fn UDataListPanel.get_selected_index(mut this: UDataListPanel, this_entry_widgets_each_at: Vec<UDataListEntryWidget>, this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>) -> i32 {
     let was_selected_entry_widget = this.selected_entry_widget
     let x1: u32 = 0
     let way1: u8 = 0
@@ -2125,8 +2125,8 @@ pub fn UPrimalSubMenuUI.get_parent_hub(this: UPrimalSubMenuUI) -> u64 {
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalUI.added_to_viewport(this: UPrimalUI, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000017au64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 80))},${heard.name(0x8000017au64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000017bu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 80))},${heard.name(0x8000017bu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalUI;,@stack65624;,nAddedToViewport;)")
     heard.call(">folded-low32(nAddedToViewport;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalUI+56;)")
@@ -2357,7 +2357,7 @@ pub fn UPrimalUI.get_pc(this: UPrimalUI, every_a_player_controller: Map<u64, APl
         if v19 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 8))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 9))})")
         }
     }
     (if v18 { 0u64 } else { (if v20 { 0u64 } else { (if heard.is_a((every_a_player_controller.lookup(v19) ?? APlayerController {}).class, "AShooterPlayerController") { v19 } else { 0u64 }) }) })
@@ -2466,7 +2466,7 @@ pub fn UPrimalUI.get_pawn(this: UPrimalUI, every_a_pawn: Map<u64, APawn>, every_
         if v19 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 8))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 9))})")
         }
     }
     if !v21 {
@@ -2635,7 +2635,7 @@ pub fn UPrimalUI.get_player_state(this: UPrimalUI, every_a_player_controller: Ma
         if v19 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 8))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 9))})")
         }
     }
     if !v21 {
@@ -2762,7 +2762,7 @@ pub fn UPrimalUI.get_shooter_hud(this: UPrimalUI, every_a_player_controller: Map
         if v19 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 8))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 9))})")
         }
     }
     if !v22 {
@@ -2805,8 +2805,8 @@ pub fn UPrimalUI.on_hold_select_button(mut this: UPrimalUI) {
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UPrimalUI.removed_from_viewport(this: UPrimalUI, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000017bu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 80))},${heard.name(0x8000017bu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000017cu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 80))},${heard.name(0x8000017cu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalUI;,@stack65624;,nRemovedFromViewport;)")
     heard.call(">folded-low32(nRemovedFromViewport;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalUI+56;)")
@@ -3095,7 +3095,7 @@ pub fn UPrimalUI.wants_visible(this: UPrimalUI, every_a_player_controller: Map<u
         if v19 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 8))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 9))})")
         }
     }
     if !v21 {
@@ -3167,7 +3167,7 @@ pub fn UPrimalUI.wants_visible(this: UPrimalUI, every_a_player_controller: Map<u
             if v19 != 0u64 {
                 heard.call(">AShooterPlayerController::StaticClass()")
                 heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 8))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 9))})")
             }
         }
         heard.call(">AShooterPlayerController::ShouldHideGameplayUI(${heard.thing((if v18 { 0u64 } else { (if v20 { 0u64 } else { (if heard.is_a((every_a_shooter_player_controller.lookup(v19) ?? AShooterPlayerController {}).class, "AShooterPlayerController") { v19 } else { 0u64 }) }) }))})")
@@ -3178,7 +3178,7 @@ pub fn UPrimalUI.wants_visible(this: UPrimalUI, every_a_player_controller: Map<u
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FKeyBindingItem>::Construct
 pub fn UScriptStruct_TCppStructOps_FKeyBindingItem.construct(this: UScriptStruct_TCppStructOps_FKeyBindingItem, arg0: u64, mut arg0_at: FKeyBindingItem, mut heard: Heard) {
     let v1 = arg0 == 0u64
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">folded%5bFGuid::FGuid/+23%5d(${heard.thing(arg0.wrapping_add(16u64))})")
     }
@@ -3194,7 +3194,7 @@ pub fn UScriptStruct_TCppStructOps_FKeyBindingItem.construct(this: UScriptStruct
 pub fn UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition.construct(this: UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition, arg0: u64, mut arg0_at: FLeaderboardColumnDefinition, mut heard: Heard) {
     let was_font_enable_outline_and_glow_in_shader = arg0_at.font_enable_outline_and_glow_in_shader
     let v1 = arg0 == 0u64
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">FLeaderboardColumnDefinition::FLeaderboardColumnDefinition(${heard.thing(arg0)})")
     }
@@ -3214,7 +3214,7 @@ pub fn UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition.construct(this: 
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FPrimalFolderIcons>::Construct
 pub fn UScriptStruct_TCppStructOps_FPrimalFolderIcons.construct(this: UScriptStruct_TCppStructOps_FPrimalFolderIcons, arg0: u64, mut heard: Heard) {
-    heard.call(">one of several functions with the same code()")
+    heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(arg0)})")
 }
 
 /// @derived ShooterGame.exe UScrollBox::GetVisibleChildrenOffset
@@ -3447,7 +3447,7 @@ pub fn UTribeMemberButtonWidget.set_index(mut this: UTribeMemberButtonWidget, ar
 }
 
 /// @derived ShooterGame.exe UUI_AdminMangment::GetSelectedSlotButtonCheatsFunctionNames
-pub fn UUI_AdminMangment.get_selected_slot_button_cheats_function_names(this: UUI_AdminMangment, this_entry_widgets_cheats_function_names_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> i32 {
+pub fn UUI_AdminMangment.get_selected_slot_button_cheats_function_names(this: UUI_AdminMangment, this_entry_widgets_cheats_function_names_each_at_my_data_list_button_at: Vec<UDataListEntryButton>) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -3461,7 +3461,7 @@ pub fn UUI_AdminMangment.get_selected_slot_button_cheats_function_names(this: UU
 }
 
 /// @derived ShooterGame.exe UUI_AdminMangment::GetSelectedSlotButtonIndexBannedPlayers
-pub fn UUI_AdminMangment.get_selected_slot_button_index_banned_players(this: UUI_AdminMangment, this_entry_widgets_banned_players_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> i32 {
+pub fn UUI_AdminMangment.get_selected_slot_button_index_banned_players(this: UUI_AdminMangment, this_entry_widgets_banned_players_each_at_my_data_list_button_at: Vec<UDataListEntryButton>) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -3475,7 +3475,7 @@ pub fn UUI_AdminMangment.get_selected_slot_button_index_banned_players(this: UUI
 }
 
 /// @derived ShooterGame.exe UUI_AdminMangment::GetSelectedSlotButtonIndexConnectedPlayers
-pub fn UUI_AdminMangment.get_selected_slot_button_index_connected_players(this: UUI_AdminMangment, this_entry_widgets_connedted_players_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> i32 {
+pub fn UUI_AdminMangment.get_selected_slot_button_index_connected_players(this: UUI_AdminMangment, this_entry_widgets_connedted_players_each_at_my_data_list_button_at: Vec<UDataListEntryButton>) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -3489,7 +3489,7 @@ pub fn UUI_AdminMangment.get_selected_slot_button_index_connected_players(this: 
 }
 
 /// @derived ShooterGame.exe UUI_AdminMangment::GetSelectedSlotButtonIndexWhiteListedPlayers
-pub fn UUI_AdminMangment.get_selected_slot_button_index_white_listed_players(this: UUI_AdminMangment, this_entry_widgets_white_listed_players_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> i32 {
+pub fn UUI_AdminMangment.get_selected_slot_button_index_white_listed_players(this: UUI_AdminMangment, this_entry_widgets_white_listed_players_each_at_my_data_list_button_at: Vec<UDataListEntryButton>) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -3885,7 +3885,7 @@ pub fn UUI_HexagonConversion.get_currently_selected_trade_item_widget_index(this
 }
 
 /// @derived ShooterGame.exe UUI_HexagonConversion::GetWidgetIndexOfAssociatedItemIndex
-pub fn UUI_HexagonConversion.get_widget_index_of_associated_item_index(this: UUI_HexagonConversion, arg0: i32, this_available_items_widgets_each_at: Vec<UTradeItemButtonWidget>, mut heard: Heard) -> i32 {
+pub fn UUI_HexagonConversion.get_widget_index_of_associated_item_index(this: UUI_HexagonConversion, arg0: i32, this_available_items_widgets_each_at: Vec<UTradeItemButtonWidget>) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -4688,7 +4688,7 @@ pub fn UUI_Inventory.is_weapon_item_active(this: UUI_Inventory, arg0: UPrimalIte
         if v19 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 8))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 9))})")
         }
     }
     if !v22 {
@@ -5074,7 +5074,7 @@ pub fn UUI_ListCharacterData.wants_visible(this: UUI_ListCharacterData, every_a_
         if v19 != 0u64 {
             heard.call(">AShooterPlayerController::StaticClass()")
             heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 8))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 9))})")
         }
     }
     if !v21 {
@@ -5146,7 +5146,7 @@ pub fn UUI_ListCharacterData.wants_visible(this: UUI_ListCharacterData, every_a_
             if v19 != 0u64 {
                 heard.call(">AShooterPlayerController::StaticClass()")
                 heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 8))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v19)},${heard.thing(ark_place(5, 9))})")
             }
         }
         heard.call(">AShooterPlayerController::ShouldHideGameplayUI(${heard.thing((if v18 { 0u64 } else { (if v20 { 0u64 } else { (if heard.is_a((every_a_shooter_player_controller.lookup(v19) ?? AShooterPlayerController {}).class, "AShooterPlayerController") { v19 } else { 0u64 }) }) }))})")
@@ -5388,7 +5388,7 @@ pub fn UUI_ListSessions.on_check_box_checked(mut this: UUI_ListSessions, arg0: b
 }
 
 /// @derived ShooterGame.exe UUI_ListTamedDinos::GetSelectedSlotButtonIndex
-pub fn UUI_ListTamedDinos.get_selected_slot_button_index(this: UUI_ListTamedDinos, this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> i32 {
+pub fn UUI_ListTamedDinos.get_selected_slot_button_index(this: UUI_ListTamedDinos, this_entry_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -5399,6 +5399,49 @@ pub fn UUI_ListTamedDinos.get_selected_slot_button_index(this: UUI_ListTamedDino
         x1 = x1.wrapping_add(1u32)
     }
     (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_MainMenu::ConfirmationDialogCancelled
+/// Holds where a `UDataListEntryButton_MainMenu` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_MainMenu.confirmation_dialog_cancelled(this: UUI_MainMenu, program: ArkProgram, this_total_conversions_entry_widgets_each_at: Vec<UDataListEntryButton_MainMenu>, mut this_total_conversions_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, mut this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) {
+    let x1: u32 = 0
+    x1 = 0u32
+    loop {
+        let v1 = this.total_conversions_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = (this_total_conversions_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_MainMenu {}).button
+        let v3 = (this_total_conversions_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v4 = v3 == 0u64
+        if x1.to_i32() < this.total_conversions_entry_widgets_count {
+            heard.call(">FPackageName::GetTotalConversionId()")
+            if (this_total_conversions_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_MainMenu {}).mod_item_id == program.f_package_name_total_conversion_mod_id {
+                heard.call(">UDataListEntryButton_MainMenu::SetSelected(${heard.thing(v1)},${(if true { "T" } else { "F" })})")
+                heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(v2)},${(if true { "T" } else { "F" })})")
+                let at5 = x1.to_i32().to_i64().to_u64()
+                let put5 = true
+                if at5 < this_total_conversions_entry_widgets_each_at_button_at.len() { this_total_conversions_entry_widgets_each_at_button_at[at5].is_toggled_on = put5 }
+                if v3 != 0u64 {
+                    heard.call(">SCustomButtonWidget::SetToggledState(${heard.thing(v3)},${(if true { "T" } else { "F" })})")
+                    let at6 = x1.to_i32().to_i64().to_u64()
+                    let put6 = true
+                    if at6 < this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at.len() { this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at[at6].b_is_toggled_on = put6 }
+                }
+            } else {
+                heard.call(">UDataListEntryButton_MainMenu::SetSelected(${heard.thing(v1)},${(if false { "T" } else { "F" })})")
+                heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(v2)},${(if false { "T" } else { "F" })})")
+                let at7 = x1.to_i32().to_i64().to_u64()
+                let put7 = false
+                if at7 < this_total_conversions_entry_widgets_each_at_button_at.len() { this_total_conversions_entry_widgets_each_at_button_at[at7].is_toggled_on = put7 }
+                if v3 != 0u64 {
+                    heard.call(">SCustomButtonWidget::SetToggledState(${heard.thing(v3)},${(if false { "T" } else { "F" })})")
+                    let at8 = x1.to_i32().to_i64().to_u64()
+                    let put8 = false
+                    if at8 < this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at.len() { this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at[at8].b_is_toggled_on = put8 }
+                }
+            }
+        }
+        if !(x1.to_i32() < this.total_conversions_entry_widgets_count) { break }
+        x1 = x1.wrapping_add(1u32)
+    }
 }
 
 /// @derived ShooterGame.exe UUI_MainMenu::GetSelectedTCWidgetIndex
@@ -5450,7 +5493,7 @@ pub fn UUI_MainMenu.get_selected_total_conversion(this: UUI_MainMenu, this_total
 }
 
 /// @derived ShooterGame.exe UUI_MapMarkersEntry::GetInterpolatedMarkerColor
-pub fn UUI_MapMarkersEntry.get_interpolated_marker_color(this: UUI_MapMarkersEntry, arg0: f32, mut heard: Heard) -> FLinearColor {
+pub fn UUI_MapMarkersEntry.get_interpolated_marker_color(this: UUI_MapMarkersEntry, arg0: f32) -> FLinearColor {
     let x1: u32 = 0
     let x2: f32 = 0.0
     let v1 = this.color_set_markers_count == 0i32
@@ -5477,6 +5520,35 @@ pub fn UUI_MapMarkersEntry.get_interpolated_marker_color(this: UUI_MapMarkersEnt
     FLinearColor { r: (if v1 { 0.0f32 } else { (if v2 { (this.color_set_markers.get_cloned(0u64) ?? FLinearColor {}).r } else { (((this.color_set_markers.get_cloned((if (x1.to_i32() < this.color_set_markers_count.wrapping_add((-1i32))) { x1.to_i32() } else { this.color_set_markers_count.wrapping_add((-2i32)) }).to_i64().to_u64()) ?? FLinearColor {}).r * v8) + ((this.color_set_markers.get_cloned((if (x1.to_i32() < this.color_set_markers_count.wrapping_add((-1i32))) { x1.to_i32() } else { this.color_set_markers_count.wrapping_add((-2i32)) }).wrapping_add(1i32).to_i64().to_u64()) ?? FLinearColor {}).r * v7)) }) }), g: (if v1 { 0.0f32 } else { (if v2 { (this.color_set_markers.get_cloned(0u64) ?? FLinearColor {}).g } else { (((this.color_set_markers.get_cloned((if (x1.to_i32() < this.color_set_markers_count.wrapping_add((-1i32))) { x1.to_i32() } else { this.color_set_markers_count.wrapping_add((-2i32)) }).to_i64().to_u64()) ?? FLinearColor {}).g * v8) + ((this.color_set_markers.get_cloned((if (x1.to_i32() < this.color_set_markers_count.wrapping_add((-1i32))) { x1.to_i32() } else { this.color_set_markers_count.wrapping_add((-2i32)) }).wrapping_add(1i32).to_i64().to_u64()) ?? FLinearColor {}).g * v7)) }) }), b: (if v1 { 0.0f32 } else { (if v2 { (this.color_set_markers.get_cloned(0u64) ?? FLinearColor {}).b } else { (((this.color_set_markers.get_cloned((if (x1.to_i32() < this.color_set_markers_count.wrapping_add((-1i32))) { x1.to_i32() } else { this.color_set_markers_count.wrapping_add((-2i32)) }).to_i64().to_u64()) ?? FLinearColor {}).b * v8) + ((this.color_set_markers.get_cloned((if (x1.to_i32() < this.color_set_markers_count.wrapping_add((-1i32))) { x1.to_i32() } else { this.color_set_markers_count.wrapping_add((-2i32)) }).wrapping_add(1i32).to_i64().to_u64()) ?? FLinearColor {}).b * v7)) }) }), a: (if v1 { 1.0f32 } else { (if v2 { (this.color_set_markers.get_cloned(0u64) ?? FLinearColor {}).a } else { 1.0f32 }) }) }
 }
 
+/// @derived ShooterGame.exe UUI_MapMarkersEntry::MarkerButtonSelected
+/// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_MapMarkersEntry.marker_button_selected(this: UUI_MapMarkersEntry, arg0: u64, this_entry_widgets_each_at: Vec<UDinoListButtonWidget>, mut this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, mut this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) {
+    let x1: u32 = 0
+    x1 = 0u32
+    loop {
+        let v1 = this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = (this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDinoListButtonWidget {}).button
+        let v3 = if (v2 == arg0) { 1u8 } else { 0u8 }
+        let v4 = (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        if x1.to_i32() < this.entry_widgets_count {
+            heard.call(">folded%5bUDinoListButtonWidget::GetButton/UDyeRegionButtonWidget::GetButton%5d(${heard.thing(v1)})")
+            heard.call(">folded%5bUDinoListButtonWidget::SetSelected/UDyeRegionButtonWidget::SetSelected%5d(${heard.thing(v1)},${(if (v2 == arg0) { "T" } else { "F" })})")
+            heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(v2)},${(if (v2 == arg0) { "T" } else { "F" })})")
+            let at5 = x1.to_i32().to_i64().to_u64()
+            let put5 = v2 == arg0
+            if at5 < this_entry_widgets_each_at_button_at.len() { this_entry_widgets_each_at_button_at[at5].is_toggled_on = put5 }
+            if v4 != 0u64 {
+                heard.call(">SCustomButtonWidget::SetToggledState(${heard.thing(v4)},${(if (v2 == arg0) { "T" } else { "F" })})")
+                let at6 = x1.to_i32().to_i64().to_u64()
+                let put6 = v2 == arg0
+                if at6 < this_entry_widgets_each_at_button_at_my_button_object_at.len() { this_entry_widgets_each_at_button_at_my_button_object_at[at6].b_is_toggled_on = put6 }
+            }
+        }
+        if !(x1.to_i32() < this.entry_widgets_count) { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+}
+
 /// @derived ShooterGame.exe UUI_MissionList::GetListOnlyInfo
 pub fn UUI_MissionList.get_list_only_info(this: UUI_MissionList, arg0: u64, arg1: u64, mut arg2: bool, mut arg3: bool, arg0_at: AMissionType, arg1_at: AMissionType) {
     let was_arg2 = arg2
@@ -5490,7 +5562,7 @@ pub fn UUI_MissionList.get_list_only_info(this: UUI_MissionList, arg0: u64, arg1
 }
 
 /// @derived ShooterGame.exe UUI_MissionList::GetMissionIndexAtSortOrder
-pub fn UUI_MissionList.get_mission_index_at_sort_order(this: UUI_MissionList, arg0: i32, mut heard: Heard) -> i32 {
+pub fn UUI_MissionList.get_mission_index_at_sort_order(this: UUI_MissionList, arg0: i32) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -5533,7 +5605,7 @@ pub fn UUI_MissionList.get_mission_requirement_entry_by_tag(this: UUI_MissionLis
 }
 
 /// @derived ShooterGame.exe UUI_MissionList::GetSelectedMissionIndex
-pub fn UUI_MissionList.get_selected_mission_index(this: UUI_MissionList, mut heard: Heard) -> i32 {
+pub fn UUI_MissionList.get_selected_mission_index(this: UUI_MissionList) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -5582,12 +5654,71 @@ pub fn UUI_ProceduralSettings.set_host_session_ui(mut this: UUI_ProceduralSettin
     this.host_session_ui = arg0
 }
 
+/// @derived ShooterGame.exe UUI_Spawn::MultiSelectSpawnPointButtonSelected
+/// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_Spawn.multi_select_spawn_point_button_selected(this: UUI_Spawn, arg0: u64, this_multi_spawn_point_widgets_each_at: Vec<UDinoListButtonWidget>, mut this_multi_spawn_point_widgets_each_at_button_at: Vec<UCustomButtonWidget>, mut this_multi_spawn_point_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) {
+    let x1: u32 = 0
+    x1 = 0u32
+    loop {
+        let v1 = this.multi_spawn_point_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = (this_multi_spawn_point_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDinoListButtonWidget {}).button
+        let v3 = (this_multi_spawn_point_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        if x1.to_i32() < this.multi_spawn_point_widgets_count {
+            heard.call(">folded%5bUDinoListButtonWidget::GetButton/UDyeRegionButtonWidget::GetButton%5d(${heard.thing(v1)})")
+            if v2 != arg0 {
+                heard.call(">folded%5bUDinoListButtonWidget::SetSelected/UDyeRegionButtonWidget::SetSelected%5d(${heard.thing(v1)},${(if false { "T" } else { "F" })})")
+                heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(v2)},${(if false { "T" } else { "F" })})")
+                let at4 = x1.to_i32().to_i64().to_u64()
+                let put4 = false
+                if at4 < this_multi_spawn_point_widgets_each_at_button_at.len() { this_multi_spawn_point_widgets_each_at_button_at[at4].is_toggled_on = put4 }
+                if v3 != 0u64 {
+                    heard.call(">SCustomButtonWidget::SetToggledState(${heard.thing(v3)},${(if false { "T" } else { "F" })})")
+                    let at5 = x1.to_i32().to_i64().to_u64()
+                    let put5 = false
+                    if at5 < this_multi_spawn_point_widgets_each_at_button_at_my_button_object_at.len() { this_multi_spawn_point_widgets_each_at_button_at_my_button_object_at[at5].b_is_toggled_on = put5 }
+                }
+            }
+        }
+        if !(x1.to_i32() < this.multi_spawn_point_widgets_count) { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+}
+
+/// @derived ShooterGame.exe UUI_Spawn::SavedPresetListButtonSelected
+/// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_Spawn.saved_preset_list_button_selected(this: UUI_Spawn, arg0: u64, this_saved_preset_widgets_each_at: Vec<UDinoListButtonWidget>, mut this_saved_preset_widgets_each_at_button_at: Vec<UCustomButtonWidget>, mut this_saved_preset_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) {
+    let x1: u32 = 0
+    x1 = 0u32
+    loop {
+        let v1 = this.saved_preset_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = (this_saved_preset_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDinoListButtonWidget {}).button
+        let v3 = if (v2 == arg0) { 1u8 } else { 0u8 }
+        let v4 = (this_saved_preset_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        if x1.to_i32() < this.saved_preset_widgets_count {
+            heard.call(">folded%5bUDinoListButtonWidget::GetButton/UDyeRegionButtonWidget::GetButton%5d(${heard.thing(v1)})")
+            heard.call(">folded%5bUDinoListButtonWidget::SetSelected/UDyeRegionButtonWidget::SetSelected%5d(${heard.thing(v1)},${(if (v2 == arg0) { "T" } else { "F" })})")
+            heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(v2)},${(if (v2 == arg0) { "T" } else { "F" })})")
+            let at5 = x1.to_i32().to_i64().to_u64()
+            let put5 = v2 == arg0
+            if at5 < this_saved_preset_widgets_each_at_button_at.len() { this_saved_preset_widgets_each_at_button_at[at5].is_toggled_on = put5 }
+            if v4 != 0u64 {
+                heard.call(">SCustomButtonWidget::SetToggledState(${heard.thing(v4)},${(if (v2 == arg0) { "T" } else { "F" })})")
+                let at6 = x1.to_i32().to_i64().to_u64()
+                let put6 = v2 == arg0
+                if at6 < this_saved_preset_widgets_each_at_button_at_my_button_object_at.len() { this_saved_preset_widgets_each_at_button_at_my_button_object_at[at6].b_is_toggled_on = put6 }
+            }
+        }
+        if !(x1.to_i32() < this.saved_preset_widgets_count) { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+}
+
 /// @derived ShooterGame.exe UUI_Subtitles::OnHideSubtitles
 /// Holds where a `UUI_Subtitles` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UUI_Subtitles.on_hide_subtitles(this: UUI_Subtitles, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000017cu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 84))},${heard.name(0x8000017cu64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000017du64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 84))},${heard.name(0x8000017du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_Subtitles;,@stack65624;,nOnHideSubtitles;)")
     heard.call(">folded-low32(nOnHideSubtitles;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUI_Subtitles+56;)")
@@ -5600,8 +5731,8 @@ pub fn UUI_Subtitles.on_hide_subtitles(this: UUI_Subtitles, mut heard: Heard) {
 /// Holds where a `UUI_Subtitles` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
 pub fn UUI_Subtitles.on_show_subtitles(this: UUI_Subtitles, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000017du64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 84))},${heard.name(0x8000017du64)},${"~"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000017eu64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 84))},${heard.name(0x8000017eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_Subtitles;,@stack65624;,nOnShowSubtitles;)")
     heard.call(">folded-low32(nOnShowSubtitles;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UUI_Subtitles+56;)")
@@ -6402,7 +6533,7 @@ pub fn UUI_TribeManager.get_selected_group_ranks_button_index(this: UUI_TribeMan
 }
 
 /// @derived ShooterGame.exe UUI_TribeManager::GetSelectedMemberRankButtonIndex
-pub fn UUI_TribeManager.get_selected_member_rank_button_index(this: UUI_TribeManager, this_member_rank_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> i32 {
+pub fn UUI_TribeManager.get_selected_member_rank_button_index(this: UUI_TribeManager, this_member_rank_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -6499,7 +6630,7 @@ pub fn UUI_TribeManager.get_source_of_text_entry(this: UUI_TribeManager) -> u32 
 }
 
 /// @derived ShooterGame.exe UUI_TribeManager::IsPlayerOnline
-pub fn UUI_TribeManager.is_player_online(this: UUI_TribeManager, arg0: TArray_unsigned_int64_TSizedDefaultAllocator_32, arg1: i32, mut heard: Heard) -> bool {
+pub fn UUI_TribeManager.is_player_online(this: UUI_TribeManager, arg0: TArray_unsigned_int64_TSizedDefaultAllocator_32, arg1: i32) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -6510,6 +6641,96 @@ pub fn UUI_TribeManager.is_player_online(this: UUI_TribeManager, arg0: TArray_un
         x1 = x1.wrapping_add(1u32)
     }
     (way1 != 1u8)
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::TribeAllianceEntryButtonSelected
+/// Holds where a `UTribeManagerListButton` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.tribe_alliance_entry_button_selected(this: UUI_TribeManager, arg0: u64, this_tribe_alliance_entry_widgets_each_at: Vec<UTribeManagerListButton>, mut this_tribe_alliance_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, mut this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) {
+    let x1: u32 = 0
+    x1 = 0u32
+    loop {
+        let v1 = this.tribe_alliance_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = (this_tribe_alliance_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeManagerListButton {}).button
+        let v3 = (this_tribe_alliance_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        if x1.to_i32() < this.tribe_alliance_entry_widgets_count {
+            heard.call(">folded%5bACharacter::GetMovementBase/+3%5d(${heard.thing(v1)})")
+            if v2 != arg0 {
+                heard.call(">folded%5bUTribeWarButtonWidget::SetSelected/+2%5d(${heard.thing(v1)},${(if false { "T" } else { "F" })})")
+                heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(v2)},${(if false { "T" } else { "F" })})")
+                let at4 = x1.to_i32().to_i64().to_u64()
+                let put4 = false
+                if at4 < this_tribe_alliance_entry_widgets_each_at_button_at.len() { this_tribe_alliance_entry_widgets_each_at_button_at[at4].is_toggled_on = put4 }
+                if v3 != 0u64 {
+                    heard.call(">SCustomButtonWidget::SetToggledState(${heard.thing(v3)},${(if false { "T" } else { "F" })})")
+                    let at5 = x1.to_i32().to_i64().to_u64()
+                    let put5 = false
+                    if at5 < this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at.len() { this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at[at5].b_is_toggled_on = put5 }
+                }
+            }
+        }
+        if !(x1.to_i32() < this.tribe_alliance_entry_widgets_count) { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::TribeAllianceMemberButtonSelected
+/// Holds where a `UTribeMemberButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.tribe_alliance_member_button_selected(this: UUI_TribeManager, arg0: u64, this_tribe_alliance_member_widgets_each_at: Vec<UTribeMemberButtonWidget>, mut this_tribe_alliance_member_widgets_each_at_button_at: Vec<UCustomButtonWidget>, mut this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) {
+    let x1: u32 = 0
+    x1 = 0u32
+    loop {
+        let v1 = this.tribe_alliance_member_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = (this_tribe_alliance_member_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeMemberButtonWidget {}).button
+        let v3 = (this_tribe_alliance_member_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        if x1.to_i32() < this.tribe_alliance_member_widgets_count {
+            heard.call(">folded%5bACharacter::GetMovementBase/+3%5d(${heard.thing(v1)})")
+            if v2 != arg0 {
+                heard.call(">folded%5bUTribeWarButtonWidget::SetSelected/+2%5d(${heard.thing(v1)},${(if false { "T" } else { "F" })})")
+                heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(v2)},${(if false { "T" } else { "F" })})")
+                let at4 = x1.to_i32().to_i64().to_u64()
+                let put4 = false
+                if at4 < this_tribe_alliance_member_widgets_each_at_button_at.len() { this_tribe_alliance_member_widgets_each_at_button_at[at4].is_toggled_on = put4 }
+                if v3 != 0u64 {
+                    heard.call(">SCustomButtonWidget::SetToggledState(${heard.thing(v3)},${(if false { "T" } else { "F" })})")
+                    let at5 = x1.to_i32().to_i64().to_u64()
+                    let put5 = false
+                    if at5 < this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at.len() { this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at[at5].b_is_toggled_on = put5 }
+                }
+            }
+        }
+        if !(x1.to_i32() < this.tribe_alliance_member_widgets_count) { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::TribeWarEntryButtonSelected
+/// Holds where a `UTribeWarButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.tribe_war_entry_button_selected(this: UUI_TribeManager, arg0: u64, this_tribe_war_entry_widgets_each_at: Vec<UTribeWarButtonWidget>, mut this_tribe_war_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, mut this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) {
+    let x1: u32 = 0
+    x1 = 0u32
+    loop {
+        let v1 = this.tribe_war_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = (this_tribe_war_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeWarButtonWidget {}).button
+        let v3 = (this_tribe_war_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        if x1.to_i32() < this.tribe_war_entry_widgets_count {
+            heard.call(">folded%5bACharacter::GetMovementBase/+3%5d(${heard.thing(v1)})")
+            if v2 != arg0 {
+                heard.call(">folded%5bUTribeWarButtonWidget::SetSelected/+2%5d(${heard.thing(v1)},${(if false { "T" } else { "F" })})")
+                heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(v2)},${(if false { "T" } else { "F" })})")
+                let at4 = x1.to_i32().to_i64().to_u64()
+                let put4 = false
+                if at4 < this_tribe_war_entry_widgets_each_at_button_at.len() { this_tribe_war_entry_widgets_each_at_button_at[at4].is_toggled_on = put4 }
+                if v3 != 0u64 {
+                    heard.call(">SCustomButtonWidget::SetToggledState(${heard.thing(v3)},${(if false { "T" } else { "F" })})")
+                    let at5 = x1.to_i32().to_i64().to_u64()
+                    let put5 = false
+                    if at5 < this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at.len() { this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at[at5].b_is_toggled_on = put5 }
+                }
+            }
+        }
+        if !(x1.to_i32() < this.tribe_war_entry_widgets_count) { break }
+        x1 = x1.wrapping_add(1u32)
+    }
 }
 
 /// @derived ShooterGame.exe UVictoryCore::ChangeSaturation

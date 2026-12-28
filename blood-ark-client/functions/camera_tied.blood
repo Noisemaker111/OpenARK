@@ -35,6 +35,29 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg1.Roll"], f.heard.f32(arg1.roll))
             f.give("-")
         }
+        "APlayerCameraManager::ProcessViewRotation" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ModifierList") {
+                row1.push(f.thing(["this.ModifierList.$i"]))
+            }
+            let this = APlayerCameraManager { view_target_target: f.thing(["this.ViewTarget.Target"]), modifier_list: row1, modifier_list_count: f.number(["this.ModifierList#num"]).to_i32(), view_pitch_min: f.f32(["this.ViewPitchMin"]), view_pitch_max: f.f32(["this.ViewPitchMax"]), view_yaw_min: f.f32(["this.ViewYawMin"]), view_yaw_max: f.f32(["this.ViewYawMax"]), view_roll_min: f.f32(["this.ViewRollMin"]), view_roll_max: f.f32(["this.ViewRollMax"]) }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
+            let arg2 = FRotator { pitch: f.f32(["arg2.Pitch"]), yaw: f.f32(["arg2.Yaw"]), roll: f.f32(["arg2.Roll"]) }
+            let program_g_engine = UEngine { stereo_rendering_device_object: f.thing(["program.GEngine.StereoRenderingDevice.Object"]), hmd_device_object: f.thing(["program.GEngine.HMDDevice.Object"]) }
+            let this_modifier_list_each_at: Vec<UCameraModifier> = []
+            for i in 0..f.count("this.ModifierList") {
+                this_modifier_list_each_at.push(UCameraModifier { b_disabled: f.bool(["this.ModifierList.$i*.bDisabled"]) })
+            }
+            APlayerCameraManager.process_view_rotation(this, arg0, mut arg1, mut arg2, program_g_engine, this_modifier_list_each_at, mut f.heard)
+            f.put(["arg1.Pitch"], f.heard.f32(arg1.pitch))
+            f.put(["arg1.Yaw"], f.heard.f32(arg1.yaw))
+            f.put(["arg1.Roll"], f.heard.f32(arg1.roll))
+            f.put(["arg2.Pitch"], f.heard.f32(arg2.pitch))
+            f.put(["arg2.Yaw"], f.heard.f32(arg2.yaw))
+            f.put(["arg2.Roll"], f.heard.f32(arg2.roll))
+            f.give("-")
+        }
         "APlayerController::CalcCamera" => {
             let this = APlayerController { pawn: f.thing(["this.Pawn"]), control_rotation_pitch: f.f32(["this.ControlRotation.Pitch"]), control_rotation_yaw: f.f32(["this.ControlRotation.Yaw"]), control_rotation_roll: f.f32(["this.ControlRotation.Roll"]), spectator_pawn: f.thing(["this.SpectatorPawn"]), spawn_location_x: f.f32(["this.SpawnLocation.X"]), spawn_location_y: f.f32(["this.SpawnLocation.Y"]), spawn_location_z: f.f32(["this.SpawnLocation.Z"]) }
             let arg0 = f.f32(["arg0"])
