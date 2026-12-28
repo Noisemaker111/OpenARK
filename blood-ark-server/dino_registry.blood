@@ -293,7 +293,7 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     let ai = load_dino_ai(roots, package.clone(), srv.dino_registry.teams)
     let inventory = read_cooked_class_reference(roots, package.clone(), "TamedInventoryComponentTemplate")
     let .Some(dino_rules) = rules else {
-        srv.not_1to1("dino-class:$class_name", "cooked status component unreadable; it is not spawned")
+        srv.not_1to1("dino-class:$class_name", "cooked class unreadable; it is not spawned")
         return .None
     }
     let stats = cooked_species_stats(roots, species_id, class_name.clone(), package.clone(), ai, dino_rules)

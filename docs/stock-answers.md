@@ -67,6 +67,10 @@ there: a wearer too heavy for it, a server without diseases, who gave it, and th
 mission and with its item carried, loose or worn as a skin: paces, all twelve values and their most, experience, and what ends.
 Not asked there: whom its area reaches, slowed falls, diseases where the server has none, and wear on its item.
 
+What a creature is by its class (family `creature_is`) is asked of every one: its name with and without a level, the mind it
+gets, what killing it is worth, its drag weight, how far away it is still sent, its capsule, whether it may be tamed asleep and
+awake, and whether torpor touches it. A name its script changes is not asked.
+
 Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of
 every actor class of the list say something of: the actor is put somewhere and turned every way, and each part hangs on what C++
 or its Blueprint hangs it on. `Cooked.parts` is the one reader of a class's parts, and on our side `ClassParts`; ask what else a

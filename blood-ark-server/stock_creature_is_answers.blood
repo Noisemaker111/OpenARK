@@ -1,0 +1,49 @@
+/// What a creature is by its class (`stock-answers/creature_is_questions.py`), by what the server itself reads of it.
+namespace blood_ark_server
+
+struct AskedCreature {
+    subject: str = ""
+    worth: Option<KillWorth> = .None
+    rules: Option<DinoRules> = .None
+    ai: Option<DinoAi> = .None
+}
+
+fn asks_what_a_creature_is(function: str) -> bool {
+    for f in ["APrimalDinoCharacter::GetDescriptiveName", "APrimalDinoCharacter::GetBaseDragWeight", "APrimalDinoCharacter::GetNetStasisAndRangeMultiplier", "APrimalDinoCharacter::CanTame",
+        "APawn::SpawnDefaultController", "UCapsuleComponent::GetCollisionShape", "UPrimalCharacterStatusComponent::AdjustStatusValueModification"] { if function == f { return true } }
+    false
+}
+
+/// `APrimalCharacter::GetKillXP` is asked of bodies too (`growth`), which name the body first.
+fn AskedContent.creature_is(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.creature.subject != q.subject {
+        c.creature = AskedCreature { subject: q.subject.clone(), worth: .Some(read_kill_worth(c.roots, q.subject)), rules: load_dino_rules(c.roots, q.subject, Vec.new<FoodItemFacts>()), ai: load_dino_ai(c.roots, q.subject, Vec.new<TeamRule>()) }
+    }
+    if function == "UCapsuleComponent::GetCollisionShape" {
+        let shape = load_collision_shape(c.roots, q.subject)
+        return [shape.radius, shape.half_height]
+    }
+    if function == "APawn::SpawnDefaultController" {
+        let mind = read_class_settings(c.roots, q.subject).text("AIControllerClass")
+        // One the engine itself has is named by its class alone; what our server loads is a Blueprint's.
+        let ours = mind_of(c.roots, q.subject)
+        return [if mind.is_empty() { 0.0f32 } else if ours.starts_with("/Game/") { name_number(ours) } else { name_number(mind) }]
+    }
+    if function == "APrimalDinoCharacter::GetDescriptiveName" { return [if c.creature.worth is .Some(k) { text_number(k.name_at(answer_int(q.inputs[0]).to_i32())) } else { -1.0f32 }] }
+    if function == "APrimalCharacter::GetKillXP" {
+        let .Some(k) = c.creature.worth else { return [-1.0f32] }
+        return [GrowthRules { worth_per_level: answer_f32(q.inputs[1]), ..GrowthRules.native() }.worth(k.base, answer_int(q.inputs[0]).to_i32())]
+    }
+    if function == "APrimalDinoCharacter::CanTame" {
+        let .Some(r) = c.creature.rules else { return [-1.0f32] }
+        return [one_if(q.inputs[2] == "0" && r.may_tame(q.inputs[0] != "0", q.inputs[1] != "0"))]
+    }
+    if function == "UPrimalCharacterStatusComponent::AdjustStatusValueModification" {
+        let .Some(r) = c.creature.rules else { return [-1.0f32] }
+        return [if r.params.body.can_be_torpid { answer_f32(q.inputs[0]) } else { 0.0f32 }]
+    }
+    let .Some(ai) = c.creature.ai else { return [-1.0f32] }
+    if function == "APrimalDinoCharacter::GetBaseDragWeight" { return [ai.drag_weight] }
+    // One that is told of as far as any other says nothing of its own.
+    [if ai.net_range == 1.0f32 { 0.0f32 } else { ai.net_range }]
+}
