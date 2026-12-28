@@ -10,7 +10,7 @@ priv fn middle_of(actors: WorldActor.SoA, gp: ActorGameplay.SoA, shapes: Vec<Cha
 
 /// Nothing is a target with the world between: stock traces a line to 80 over its middle, and passes it by on a hit.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheckTraces (on unless cooked off), LineTraceSingle ECC_GameTraceChannel11
-priv fn in_sight(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, j: u64) -> bool {
+fn in_sight(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, j: u64) -> bool {
     let from = middle_of(actors, gp, shapes, i)
     let to = middle_of(actors, gp, shapes, j).add(Vec3.new(0.0f32, 0.0f32, 80.0f32))
     collision.sweep_sphere(from, to.sub(from), 1.0f32, 1.0f32).is_none()
@@ -75,6 +75,100 @@ fn target_desire(allowed: bool, distance: f32, hunter: TargetTraits, prey: Targe
     desire * beyond * (if player { hunter.player_multiplier } else { 1.0f32 })
 }
 
+/// What `j` is worth to others before distance counts.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) UTargetableInterface::GetTargetingDesirability
+@budget(max_heap_allocs: 0)
+fn traits_of(actors: WorldActor.SoA, gp: ActorGameplay.SoA, j: u64) -> TargetTraits {
+    let player = actors.kind[j] == KIND_PLAYER
+    let traits = if !player && gp.ai[j].cooked { gp.ai[j].traits } else { TargetTraits.plain() }
+    // Logging out put the body to sleep, with no torpor on it.
+    if player && gp.unconscious[j] != 0u8 && gp.torpor[j] <= 0.0f32 { traits.desirability = LOGGED_OUT_DESIRABILITY }
+    traits
+}
+
+/// How much wild `i` wants `j` by the rules its class cooks; under 0 is never.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010), GetTargetingDesire (0x005aabd0)
+@budget(max_heap_allocs: 0)
+fn prey_desire(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) -> f32 {
+    if j == i || gp.is_dead[j] != 0u8 || gp.stasis[j] != 0u8 { return -1.0f32 }
+    let is_boss_or_minion = is_boss_species(gp.species_id[i])
+    let valid_prey = if is_boss_or_minion {
+        actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8
+    } else if !gp.ai[i].cooked {
+        actors.kind[j] == KIND_PLAYER
+    } else if actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8 {
+        gp.ai[i].hunts_players
+    } else {
+        gp.species_id[j] != gp.species_id[i] && gp.ai[i].hunts_team(gp.targeting_team[j])
+    }
+    if !valid_prey { return -1.0f32 }
+    // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`.
+    if (actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])) && actors.pz[j] >= actors.water_z[i] { return -1.0f32 }
+    // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroDesirability (0x005baad0): negative aggro after dropping target suppresses immediate re-acquisition
+    if gp.aggro[i].of(j.to_i32()) < 0.0f32 { return -1.0f32 }
+    // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010): grounded wild dinos do not aggro flying dinos out of reach
+    if !is_boss_or_minion && actors.kind[i] != KIND_FLYER && actors.mode[j] == MODE_FLYING { return -1.0f32 }
+    let dx = actors.px[j] - actors.px[i]
+    let dy = actors.py[j] - actors.py[i]
+    let dz = actors.pz[j] - actors.pz[i]
+    let d2 = dx * dx + dy * dy + dz * dz
+    let player = actors.kind[j] == KIND_PLAYER
+    // Someone lying asleep or out cold is only seen from nearer.
+    // @derived ShooterGameServer.pdb AShooterCharacter::AllowDinoTargetingRange (0x00ba26c0) 1 - 0.4, at least 105
+    if player && gp.unconscious[j] != 0u8 {
+        let seen = std.f32.max(gp.aggro_range[i] * (1.0f32 - LYING_RANGE_LOSS), LEAST_SEEN_RANGE)
+        if d2 > seen * seen { return -1.0f32 }
+    }
+    if !player && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked {
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) wild range and Z limits
+        let reach = gp.aggro_range[i] * gp.ai[i].wild_range_mult
+        if d2 > reach * reach { return -1.0f32 }
+        if actors.mode[j] == MODE_WALKING && (dz > gp.ai[i].wild_above || 0.0f32 - dz > gp.ai[i].wild_below) { return -1.0f32 }
+    }
+    let hunter = if gp.ai[i].cooked { gp.ai[i].traits } else { TargetTraits.plain() }
+    target_desire(true, std.f32.sqrt(d2), hunter, traits_of(actors, gp, j), player, gp.is_tamed[j] != 0u8)
+}
+
+/// Whether wild `i` looks for prey at all, as calm as it is now.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheck, HasEnemyTree
+@budget(max_heap_allocs: 0)
+fn seeks_prey(gp: ActorGameplay.SoA, i: u64) -> bool {
+    gp.is_tamed[i] == 0u8 && gp.ai[i].searches
+        && (gp.temperament[i] == TEMPER_AGGRESSIVE || (gp.ai[i].flees && (gp.ai[i].hunts_players || gp.ai[i].hunts != 0u64)))
+}
+
+/// Wild `i` goes after `prey`, or runs from it when its class only runs. Gives its new state.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70), HasEnemyTree
+@budget(max_heap_allocs: 0)
+fn take_prey(mut gp: ActorGameplay.SoA, i: u64, prey: i32) -> u8 {
+    startle(mut gp, i)
+    if !gp.ai[i].flees {
+        switch_target(mut gp, i, prey, 15.0f32)
+        return AI_STATE_AGGRO_CHASE
+    }
+    gp.target_actor_idx[i] = prey
+    gp.ai_state[i] = AI_STATE_FLEE
+    gp.ai_state_timer[i] = gp.ai[i].flee_secs
+    AI_STATE_FLEE
+}
+
+/// Whether tame `i`, standing free, turns on `j` by itself: bosses and their minions, and for an aggressive one also any
+/// wild creature that would attack it.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010), APrimalDinoCharacter TamedAggressionLevel
+@budget(max_heap_allocs: 0)
+fn tame_turns_on(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) -> bool {
+    if j == i || gp.is_dead[j] != 0u8 || gp.stasis[j] != 0u8 || gp.is_tamed[j] != 0u8 || actors.kind[j] == KIND_PLAYER { return false }
+    is_boss_species(gp.species_id[j]) || (gp.stance[i] == STANCE_AGGRESSIVE && gp.ai[j].hunts_players && gp.unconscious[j] == 0u8)
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::SetTarget (0x005afe70)
+@budget(max_heap_allocs: 0)
+fn tame_attacks(mut gp: ActorGameplay.SoA, i: u64, foe: i32) {
+    gp.target_actor_idx[i] = foe
+    gp.ai_state[i] = AI_STATE_AGGRO_CHASE
+    gp.ai_state_timer[i] = 20.0f32
+}
+
 /// A sleeping creature's parts are out of the world, so no search finds it.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseOverlapTargetCheck, AActor::Stasis (0x024733b0) StasisUnRegisteredComponents
 @budget(max_heap_allocs: 0)
@@ -82,14 +176,12 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
     let n = if actors.len() < gp.len() { actors.len() } else { gp.len() }
     let st = gp.ai_state[i]
     let is_aquatic = actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])
-    let is_boss_or_minion = is_boss_species(gp.species_id[i])
+    // Where the class's own script has the last word, `ArkServer.step_script_targets` asks it.
+    let decides = !gp.ai[i].asks_script
     // Aggressive wild dinos & Bosses periodically scan nearby enemies (every 8 ticks, staggered).
     // Bosses & Boss minions engage BOTH players AND tribe-tamed dinos in the Boss Arena!
-    // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`.
-    let seeks_target = gp.temperament[i] == TEMPER_AGGRESSIVE
-        || (gp.ai[i].flees && (gp.ai[i].hunts_players || gp.ai[i].hunts != 0u64))
-    if gp.is_tamed[i] == 0u8 && seeks_target && gp.ai[i].searches && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
-        if is_boss_or_minion || ((tick_num + i) & 7u64) == 0u64 {
+    if decides && seeks_prey(gp, i) && (st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
+        if is_boss_species(gp.species_id[i]) || ((tick_num + i) & 7u64) == 0u64 {
             let best_pi = -1i32
             let best_d2 = gp.aggro_range[i] * gp.aggro_range[i]
             let best_desire = 0.0f32
@@ -103,80 +195,24 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
                 if near_x * near_x >= best_d2 { continue }
                 let near_y = actors.py[j] - my_y
                 if near_x * near_x + near_y * near_y >= best_d2 { continue }
-                if j == i || gp.is_dead[j] != 0u8 || gp.stasis[j] != 0u8 { continue }
-                let valid_prey = if is_boss_or_minion {
-                    actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8
-                } else if !gp.ai[i].cooked {
-                    actors.kind[j] == KIND_PLAYER
-                } else if actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8 {
-                    gp.ai[i].hunts_players
-                } else {
-                    gp.species_id[j] != gp.species_id[i] && gp.ai[i].hunts_team(gp.targeting_team[j])
-                }
-                if valid_prey {
-                    if is_aquatic && actors.pz[j] >= actors.water_z[i] {
-                        continue
-                    }
-                    // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroDesirability (0x005baad0): negative aggro after dropping target suppresses immediate re-acquisition
-                    if gp.aggro[i].of(j.to_i32()) < 0.0f32 {
-                        continue
-                    }
-                    // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010): grounded wild dinos do not aggro flying dinos out of reach
-                    if !is_boss_or_minion && actors.kind[i] != KIND_FLYER && actors.mode[j] == MODE_FLYING {
-                        continue
-                    }
-                    let dx = actors.px[j] - actors.px[i]
-                    let dy = actors.py[j] - actors.py[i]
-                    let dz = actors.pz[j] - actors.pz[i]
-                    let d2 = dx * dx + dy * dy + dz * dz
-                    // Someone lying asleep or out cold is only seen from nearer.
-                    // @derived ShooterGameServer.pdb AShooterCharacter::AllowDinoTargetingRange (0x00ba26c0) 1 - 0.4, at least 105
-                    if actors.kind[j] == KIND_PLAYER && gp.unconscious[j] != 0u8 {
-                        let seen = std.f32.max(gp.aggro_range[i] * (1.0f32 - LYING_RANGE_LOSS), LEAST_SEEN_RANGE)
-                        if d2 > seen * seen { continue }
-                    }
-                    if actors.kind[j] != KIND_PLAYER && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked {
-                        // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) wild range and Z limits
-                        let reach = gp.aggro_range[i] * gp.ai[i].wild_range_mult
-                        let rise = actors.pz[j] - actors.pz[i]
-                        if d2 > reach * reach { continue }
-                        if actors.mode[j] == MODE_WALKING && (rise > gp.ai[i].wild_above || 0.0f32 - rise > gp.ai[i].wild_below) { continue }
-                    }
-                    let player = actors.kind[j] == KIND_PLAYER
-                    let prey = if !player && gp.ai[j].cooked { gp.ai[j].traits } else { TargetTraits.plain() }
-                    // Logging out put the body to sleep, with no torpor on it.
-                    if player && gp.unconscious[j] != 0u8 && gp.torpor[j] <= 0.0f32 { prey.desirability = LOGGED_OUT_DESIRABILITY }
-                    let hunter = if gp.ai[i].cooked { gp.ai[i].traits } else { TargetTraits.plain() }
-                    let desire = target_desire(valid_prey, std.f32.sqrt(d2), hunter, prey, player, gp.is_tamed[j] != 0u8)
-                    if desire > best_desire && in_sight(actors, gp, collision, shapes, i, j) {
-                        best_desire = desire
-                        best_pi = j.to_i32()
-                    }
+                let desire = prey_desire(actors, gp, i, j)
+                if desire > best_desire && in_sight(actors, gp, collision, shapes, i, j) {
+                    best_desire = desire
+                    best_pi = j.to_i32()
                 }
             }
-            if best_pi >= 0i32 {
-                startle(mut gp, i)
-                if gp.ai[i].flees {
-                    gp.target_actor_idx[i] = best_pi
-                    gp.ai_state[i] = AI_STATE_FLEE
-                    gp.ai_state_timer[i] = gp.ai[i].flee_secs
-                    st = AI_STATE_FLEE
-                } else {
-                    switch_target(mut gp, i, best_pi, 15.0f32)
-                    st = AI_STATE_AGGRO_CHASE
-                }
-            }
+            if best_pi >= 0i32 { st = take_prey(mut gp, i, best_pi) }
         }
     }
     // A fighting dino turns on whoever has angered it most.
-    if (st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK) && ((tick_num + i) & 7u64) == 0u64 {
+    if decides && (st == AI_STATE_AGGRO_CHASE || st == AI_STATE_MELEE_ATTACK) && ((tick_num + i) & 7u64) == 0u64 {
         if angriest_at(actors, gp, i) is .Some(t) && t != gp.target_actor_idx[i] && gp.aggro[i].of(t) > gp.aggro[i].of(gp.target_actor_idx[i]) {
             switch_target(mut gp, i, t, 12.0f32)
             st = AI_STATE_AGGRO_CHASE
         }
     }
     // Tamed dinos (e.g. tribe Rex squad in a Boss Arena) actively engage nearby hostile Bosses & minions!
-    if gp.is_tamed[i] != 0u8 && gp.stance[i] != STANCE_PASSIVE && (st == AI_STATE_TAMED_FOLLOW || st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
+    if decides && gp.is_tamed[i] != 0u8 && gp.stance[i] != STANCE_PASSIVE && (st == AI_STATE_TAMED_FOLLOW || st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
         if ((tick_num + i) & 3u64) == 0u64 {
             let best_enemy = -1i32
             let scan_r = if gp.aggro_range[i] > 2400.0f32 { gp.aggro_range[i] } else { 2400.0f32 }
@@ -194,24 +230,12 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
                 let dz = actors.pz[j] - actors.pz[i]
                 let d2 = dx * dx + dy * dy + dz * dz
                 if d2 >= best_d2 { continue }
-                if j == i || gp.is_dead[j] != 0u8 || gp.stasis[j] != 0u8 || gp.is_tamed[j] != 0u8 || actors.kind[j] == KIND_PLAYER {
-                    continue
-                }
-                let j_boss_hostile = gp.species_id[j] == SPECIES_BROODMOTHER
-                    || gp.species_id[j] == SPECIES_MEGAPITHECUS
-                    || gp.species_id[j] == SPECIES_ARANEOMORPHUS
-                    || gp.species_id[j] == SPECIES_GIGANTOPITHECUS
-                // An aggressive tame also attacks any wild dino that would attack it.
-                if !j_boss_hostile && !(gp.stance[i] == STANCE_AGGRESSIVE && gp.ai[j].hunts_players && gp.unconscious[j] == 0u8) {
-                    continue
-                }
+                if !tame_turns_on(actors, gp, i, j) { continue }
                 best_d2 = d2
                 best_enemy = j.to_i32()
             }
             if best_enemy >= 0i32 {
-                gp.target_actor_idx[i] = best_enemy
-                gp.ai_state[i] = AI_STATE_AGGRO_CHASE
-                gp.ai_state_timer[i] = 20.0f32
+                tame_attacks(mut gp, i, best_enemy)
                 st = AI_STATE_AGGRO_CHASE
             }
         }

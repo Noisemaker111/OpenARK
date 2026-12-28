@@ -1,0 +1,194 @@
+/// Mixing two poses and moving between them over time, as UE 4.5's animation graph does.
+namespace blood_ark_client
+
+/// `a` times `wa` plus `b` times `wb`, the rotation taken the shorter way round and left unnormalised.
+/// @derived FTransform::AccumulateWithShortestRotation FAnimationRuntime::BlendPosesTogether (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn SkelTransform.mix(a: SkelTransform, wa: f32, b: SkelTransform, wb: f32) -> SkelTransform {
+    let ax = a.rot_x * wa
+    let ay = a.rot_y * wa
+    let az = a.rot_z * wa
+    let aw = a.rot_w * wa
+    let bx = b.rot_x * wb
+    let by = b.rot_y * wb
+    let bz = b.rot_z * wb
+    let bw = b.rot_w * wb
+    let side = if (ax * bx + az * bz) + (ay * by + aw * bw) >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+    SkelTransform {
+        rot_x: ax + bx * side, rot_y: ay + by * side, rot_z: az + bz * side, rot_w: aw + bw * side,
+        pos_x: a.pos_x * wa + b.pos_x * wb, pos_y: a.pos_y * wa + b.pos_y * wb, pos_z: a.pos_z * wa + b.pos_z * wb,
+        scale_x: a.scale_x * wa + b.scale_x * wb, scale_y: a.scale_y * wa + b.scale_y * wb, scale_z: a.scale_z * wa + b.scale_z * wb,
+    }
+}
+
+/// Makes the rotation one again; one too short to have a direction becomes none.
+/// @derived FAnimationRuntime::NormalizeRotations (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn SkelTransform.normalized(t: SkelTransform) -> SkelTransform {
+    let out = t
+    let sq = t.rot_x * t.rot_x + t.rot_y * t.rot_y + t.rot_z * t.rot_z + t.rot_w * t.rot_w
+    if sq >= 1.0e-8f32 {
+        let inv = 1.0f32 / std.f32.sqrt(sq)
+        out.rot_x = t.rot_x * inv
+        out.rot_y = t.rot_y * inv
+        out.rot_z = t.rot_z * inv
+        out.rot_w = t.rot_w * inv
+    } else {
+        out.rot_x = 0.0f32
+        out.rot_y = 0.0f32
+        out.rot_z = 0.0f32
+        out.rot_w = 1.0f32
+    }
+    out
+}
+
+/// `a` moved the part `t` of the way to `b`, bone by bone; both are poses relative to each bone's parent.
+/// @derived FAnimationRuntime::LerpBoneTransforms (ShooterGame.pdb)
+pub fn lerp_bone_transforms(a: [SkelTransform], b: [SkelTransform], t: f32) -> Vec<SkelTransform> {
+    let out = Vec.with_capacity<SkelTransform>(a.len())
+    for i in 0..a.len() {
+        if t >= 0.99999f32 { out.push(b[i]) } else if t <= 0.00001f32 { out.push(a[i]) } else { out.push(SkelTransform.mix(a[i], 1.0f32 - t, b[i], t).normalized()) }
+    }
+    out
+}
+
+/// The share a pose needs before the graph works on it at all (`ZERO_ANIMWEIGHT_THRESH`).
+pub const ANIM_WEIGHT_MIN: f32 = 0.00001f32
+
+/// A choice between two poses that slides over when it changes: the first while a condition holds, else the second.
+/// @derived FAnimNode_BlendListByBool (ShooterGame.pdb)
+@derive(Copy)
+pub struct AnimChoice {
+    /// Seconds to slide to the first and to the second (`BlendTime`).
+    pub first_s: f32
+    pub second_s: f32
+    pub first: f32 = 1.0f32
+    pub second: f32 = 0.0f32
+    priv first_left_s: f32 = 0.0f32
+    priv second_left_s: f32 = 0.0f32
+    /// 0 the first, 1 the second, -1 before the first step.
+    priv active: i32 = -1i32
+}
+
+/// @derived FAnimNode_BlendListBase::Initialize (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn AnimChoice.restart(mut c: AnimChoice) { c = AnimChoice { first_s: c.first_s, second_s: c.second_s } }
+
+/// One weight's step: its new value and the seconds it has left.
+/// @derived FAnimationRuntime::TickBlendWeight (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+priv fn tick_blend_weight(dt: f32, desired: f32, weight: f32, left_s: f32) -> (f32, f32) {
+    if weight == desired { return (weight, left_s) }
+    if left_s == 0.0f32 { return (desired, 0.0f32) }
+    let gap = desired - weight
+    let w = weight + gap / left_s * dt
+    let clamped = if gap > 0.0f32 {
+        if w < 0.0f32 { 0.0f32 } else if w > desired { desired } else { w }
+    } else {
+        if w < desired { desired } else if w > 1.0f32 { 1.0f32 } else { w }
+    }
+    (clamped, left_s - dt)
+}
+
+/// @derived FAnimNode_BlendListBase::Update (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn AnimChoice.step(mut c: AnimChoice, holds: bool, dt: f32) {
+    let active = if holds { 0i32 } else { 1i32 }
+    if active != c.active {
+        let (weight, whole_s) = if holds { (c.first, c.first_s) } else { (c.second, c.second_s) }
+        let gap = if c.active < 0i32 { 0.0f32 } else { std.f32.abs(1.0f32 - weight) }
+        let left = (if gap > 1.0f32 { 1.0f32 } else { gap }) * whole_s
+        c.first_left_s = left
+        c.second_left_s = left
+        c.active = active
+    }
+    let (first, first_left) = tick_blend_weight(dt, if holds { 1.0f32 } else { 0.0f32 }, c.first, c.first_left_s)
+    let (second, second_left) = tick_blend_weight(dt, if holds { 0.0f32 } else { 1.0f32 }, c.second, c.second_left_s)
+    let sum = first + second
+    let scale = if sum > ANIM_WEIGHT_MIN && std.f32.abs(sum - 1.0f32) > ANIM_WEIGHT_MIN { 1.0f32 / sum } else { 1.0f32 }
+    c.first = first * scale
+    c.second = second * scale
+    c.first_left_s = first_left
+    c.second_left_s = second_left
+}
+
+/// One state sliding into the next.
+@derive(Copy)
+priv struct AnimFade {
+    from: u64
+    to: u64
+    whole_s: f32
+    elapsed_s: f32 = 0.0f32
+    alpha: f32 = 0.0f32
+}
+
+/// Which state the graph is in, and the fades that still show the ones before it. Every fade is ARK's cubic one.
+/// @derived FAnimNode_StateMachine (ShooterGame.pdb)
+pub struct AnimStates {
+    pub current: u64 = 0u64
+    priv fades: Vec<AnimFade> = Vec.new<AnimFade>()
+}
+
+/// How much of the pose `state` is.
+/// @derived FAnimNode_StateMachine::GetStateWeight (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn AnimStates.weight(s: AnimStates, state: u64) -> f32 {
+    if s.fades.is_empty() { return if state == s.current { 1.0f32 } else { 0.0f32 } }
+    let w = 0.0f32
+    for i in 0..s.fades.len() {
+        let f = s.fades[i]
+        if i == 0u64 {
+            if f.from == state { w += 1.0f32 - f.alpha }
+        } else {
+            w *= 1.0f32 - f.alpha
+        }
+        if f.to == state { w += f.alpha }
+    }
+    if w < 0.0f32 { 0.0f32 } else if w > 1.0f32 { 1.0f32 } else { w }
+}
+
+/// Goes to `state` over `seconds`, sooner when part of it still shows. True when nothing of it did: it then starts from the beginning.
+/// @derived FAnimationActiveTransitionEntry::FAnimationActiveTransitionEntry FAnimNode_StateMachine::SetState (ShooterGame.pdb)
+pub fn AnimStates.enter(mut s: AnimStates, state: u64, seconds: f32) -> bool {
+    let missing = 1.0f32 - s.weight(state)
+    let part = (missing * missing * missing * 1.3333334f32 - missing * missing * 2.0f32) + missing * 1.6666666f32
+    s.fades.push(AnimFade { from: s.current, to: state, whole_s: part * seconds })
+    s.current = state
+    s.weight(state) <= 0.0f32
+}
+
+/// Moves the fades on; a finished one ends those before it too.
+/// @derived FAnimNode_StateMachine::Update (ShooterGame.pdb)
+pub fn AnimStates.step(mut s: AnimStates, dt: f32) {
+    let keep_from = 0u64
+    for i in 0..s.fades.len() {
+        let f = s.fades[i]
+        f.elapsed_s += dt
+        let t = f.elapsed_s / f.whole_s
+        f.alpha = if t >= 1.0f32 { 1.0f32 } else if t >= 0.0f32 { (3.0f32 - t * 2.0f32) * t * t } else { 0.0f32 }
+        if f.elapsed_s >= f.whole_s { keep_from = i + 1u64 }
+        s.fades[i] = f
+    }
+    if keep_from > 0u64 { s.fades = s.fades.slice(keep_from, s.fades.len()) }
+}
+
+/// Whether `state` is part of what shows, and so moves on.
+@budget(max_heap_allocs: 0)
+pub fn AnimStates.shows(s: AnimStates, state: u64) -> bool {
+    if s.fades.is_empty() { return state == s.current }
+    for i in 0..s.fades.len() { if s.fades[i].from == state || s.fades[i].to == state { return true } }
+    false
+}
+
+/// The pose of all that shows; `poses` holds one for every state that `shows`.
+/// @derived FAnimNode_StateMachine::Evaluate FAnimNode_StateMachine::EvaluateTransitionStandardBlend (ShooterGame.pdb)
+pub fn AnimStates.pose(s: AnimStates, poses: [Vec<SkelTransform>]) -> Vec<SkelTransform> {
+    if s.fades.is_empty() { return poses[s.current].clone() }
+    let out = poses[s.fades[0].from].clone()
+    for i in 0..s.fades.len() {
+        let f = s.fades[i]
+        for b in 0..out.len() { out[b] = SkelTransform.mix(out[b], 1.0f32 - f.alpha, poses[f.to][b], f.alpha) }
+    }
+    for t in mut out { t = t.normalized() }
+    out
+}

@@ -60,7 +60,26 @@ pub struct SurvivorController {
     pub stance: u8 = 0u8
     pub prev_c_down: bool = false
     pub stats: SurvivorStats
+    /// Running on the ground now (`AShooterCharacter::IsRunning`).
+    pub running: bool = false
+    /// The keys push them the way they face, and not nearly straight down.
+    pub forward: bool = false
 }
+
+/// What the survivor's empty hands show of how they move.
+/// @derived APrimalCharacter::GetDefaultMovementSpeed FPVWeaponAnimBP_Base_Carrying_C::ExecuteUbergraph_FPVWeaponAnimBP_Base_Carrying PrimalEarth/CoreBlueprints/BaseAnimBlueprints/FPVWeaponAnimBP_Base_Carrying.uasset
+@budget(max_heap_allocs: 0)
+pub fn SurvivorController.hands_motion(s: SurvivorController, inventory_open: bool) -> HandsMotion {
+    let level = std.f32.sqrt(s.vx * s.vx + s.vz * s.vz)
+    HandsMotion {
+        speed_uu: std.f32.sqrt(level * level + s.vy * s.vy) * 100.0f32,
+        pace: level / (if s.swimming { SWIM_SPEED } else { s.walk_speed }),
+        running: s.running, swimming: s.swimming, forward: s.forward, inventory_open,
+    }
+}
+
+/// How fast a survivor swims without sprinting (m/s).
+const SWIM_SPEED: f32 = 3.9f32
 
 /// Spawns a grounded `SurvivorController` at `(wx, wz)` aimed toward `look_target`,
 /// snapped cleanly onto the decoded terrain/collider support surface.
@@ -287,7 +306,12 @@ pub fn SurvivorController.step(
     let target_eye_h = if s.stance == 2u8 { 0.52f32 } else if s.stance == 1u8 { 1.05f32 } else { 1.72f32 }
     s.eye_height += (target_eye_h - s.eye_height) * std.f32.min(1.0f32, 10.0f32 * dt)
 
-    let want_sprint = moving && s.stance == 0u8 && (input.key_mask & WIN_KEY_SHIFT) != 0u32 && s.stats.stamina > 0.04f32
+    // Only who already goes the way they face runs: strafing and backing off stay a walk.
+    let level = std.f32.sqrt(s.vx * s.vx + s.vz * s.vz)
+    let onward = level > 1.0e-4f32 && (s.vx * fwd_x + s.vz * fwd_z) / level > 0.8f32
+    let want_sprint = moving && onward && s.stance == 0u8 && (input.key_mask & WIN_KEY_SHIFT) != 0u32 && s.stats.stamina > 0.04f32
+    s.running = want_sprint && s.grounded && !s.swimming
+    s.forward = f_in > 0.0f32 && (!s.swimming || std.f32.sin(s.pitch_rad) > -0.9f32)
     let stance_mul = if s.stance == 2u8 { 0.28f32 } else if s.stance == 1u8 { 0.55f32 } else { 1.0f32 }
     let target_speed = (if want_sprint { s.sprint_speed } else { s.walk_speed }) * stance_mul
 
@@ -316,7 +340,7 @@ pub fn SurvivorController.step(
     }
 
     if s.swimming {
-        let swim_speed = if want_sprint { 6.2f32 } else { 3.9f32 }
+        let swim_speed = if want_sprint { 6.2f32 } else { SWIM_SPEED }
         let cp = std.f32.cos(s.pitch_rad)
         let sp = std.f32.sin(s.pitch_rad)
         let up_in = (if (input.key_mask & WIN_KEY_UP) != 0u32 { 1.0f32 } else { 0.0f32 })
