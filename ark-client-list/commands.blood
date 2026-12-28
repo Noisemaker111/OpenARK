@@ -45,7 +45,7 @@ fn wire_names() -> Vec<str> needs { std.sys.Fs } fails { ark_server_list.ReadFau
 /// Puts what crosses the wire on the list anew and leaves the rest of it as it is.
 fn renew_wire() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.ReadFault } {
     let fresh = list_wire(wire_names()?)
-    let kept = read_list(LIST)?.filter { e => e.family != "call it sends" && e.family != "call it answers" && e.family != "value it takes in" }
+    let kept = read_list(LIST)?.filter { e => !e.on_wire() }
     ark_server_list.say("${fresh.len()} calls and values beside ${kept.len()} other entries")
     add_all(mut kept, fresh)
     write_list(LIST, move kept)?
@@ -106,11 +106,11 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
         let k = for n in 0..t.len() { if t[n].family == e.family { break n } } else { t.push(Tally { family: e.family.clone(), total: 0u64, present: 0u64, partly: 0u64, exact: 0u64, left_out: 0u64 }); t.len() - 1u64 }
         if !e.left_out.is_empty() { t[k].left_out += 1u64; continue }
         t[k].total += 1u64
-        if e.key.starts_with("/") || e.is_call() {
-            let parts = if e.is_call() { call_parts(e.key, e.family == "call it sends") } else { content_parts(rules, e.key) }
-            let by = proofs.lookup(if e.is_call() { "/${e.key}" } else { e.key.split(" (")[0u64].clone() }) ?? []
+        if e.key.starts_with("/") || e.on_wire() {
+            let parts = if e.on_wire() { wire_parts(e.key, e.family) } else { content_parts(rules, e.key) }
+            let by = proofs.lookup(if e.on_wire() { "/${e.key}" } else { e.key.split(" (")[0u64].clone() }) ?? []
             // What a call does is a function of its own, asked like any other.
-            if e.is_call() { for one in [e.key.clone(), "${e.key}_Implementation"] { if exact.contains(one) { by.push(one.clone()) } } }
+            if e.on_wire() { for one in [e.key.clone(), "${e.key}_Implementation"] { if exact.contains(one) { by.push(one.clone()) } } }
             let yes = compared(parts, by)
             let count = 0u64
             for p in 0..parts.len() {
@@ -119,9 +119,9 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
                 of.insert(what.clone(), (of.lookup(what) ?? 0u64) + 1u64)
                 if yes[p] { count += 1u64; done.insert(what.clone(), (done.lookup(what) ?? 0u64) + 1u64) }
             }
-            if count > 0u64 && count == parts.len() && e.is_call() { t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue }
+            if count > 0u64 && count == parts.len() && e.on_wire() { t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue }
             if count > 0u64 && count == parts.len() { t[k].exact += 1u64; proven.insert(e.family.clone(), (proven.lookup(e.family) ?? 0u64) + 1u64); continue }
-            if count > 0u64 && e.is_call() { t[k].present += 1u64; t[k].partly += 1u64; marks.insert("${e.family}\t${e.key}", "partly"); continue }
+            if count > 0u64 && e.on_wire() { t[k].present += 1u64; t[k].partly += 1u64; marks.insert("${e.family}\t${e.key}", "partly"); continue }
             if count > 0u64 {
                 t[k].present += 1u64
                 t[k].partly += 1u64
@@ -130,7 +130,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
             }
         }
         // An exact answer proves it is there, cited or not.
-        if !e.key.starts_with("/") && !e.is_call() && (exact.contains(e.key.split(" (")[0u64]) || exact.contains(e.key)) { t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue }
+        if !e.key.starts_with("/") && !e.on_wire() && (exact.contains(e.key.split(" (")[0u64]) || exact.contains(e.key)) { t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue }
         if ours.place(e) is .Some(_) {
             t[k].present += 1u64
             // Of ARK's packages only how many are there: one more kind read brings hundreds.

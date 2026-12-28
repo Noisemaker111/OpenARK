@@ -158,7 +158,7 @@ priv fn emit_oa_building_rpcs(mut sb: std.bytes.Bytes) {
     structs.insert(1u32, ReplicatedStructureState {
         actor_guid: 1u32, inv_comp_guid: 0u32, structure_id: 1u32, kind: STRUCT_KIND_WOOD_FOUNDATION,
         class_name: "WoodFloor_C", px: 1000.0f32, py: 2000.0f32, pz: 100.0f32, yaw_deg: 0.0f32,
-        health: 1000.0f32, max_health: 1000.0f32, tribe_id: 0i32, bed_id: 0i32, is_door_open: false, is_activated: false, destroyed: false, owner_name: "", tribe_name: "",
+        health: 1000.0f32, max_health: 1000.0f32, tribe_id: 0i32, bed_id: 0i32, is_door_open: false, is_activated: false, hidden: false, owner_name: "", tribe_name: "",
     })
     let s_found = snap_build_pose(structs, STRUCT_KIND_WOOD_FOUNDATION, BuildPose { x: 1280.0f32, y: 2010.0f32, z: 100.0f32, yaw_deg: 5.0f32, snapped: false })
     let s_wall = snap_build_pose(structs, STRUCT_KIND_WOOD_WALL, BuildPose { x: 1140.0f32, y: 2005.0f32, z: 100.0f32, yaw_deg: 0.0f32, snapped: false })
