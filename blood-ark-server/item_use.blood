@@ -283,9 +283,8 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
     let shown = s.text("PlayAnimationOnUse")
     if survivor && !shown.is_empty() { srv.play_montage(pi, package_of_class_path(shown)) }
     if s.on("bConsumeItemOnUse") {
-        let before_w = srv.inventories[owner].total_weight_modded(srv.workshop_mods)
         let .Some((_, rem, _)) = srv.inventories[owner].remove_by_id(item_id, 1u32) else { return }
-        srv.apply_weight_delta(owner, before_w, srv.inventories[owner].total_weight_modded(srv.workshop_mods))
+        srv.weigh(owner)
         srv.tell_spent(.Actor { i: owner }, [(item_id, rem)].to_vec(), true)
         return
     }
@@ -300,12 +299,11 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
 priv fn ArkServer.consume_catalog_item(mut srv: ArkServer, ai: u64, held: InventoryItem) needs { std.sys.Fs } {
     let sp = item_spec(held.kind)
     if !held.allow_removal || !sp.consumable && srv.buff_of_item(held.kind).is_none() { return }
-    let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
     let .Some((_, rem, _)) = srv.inventories[ai].remove_by_id(held.id, 1u32) else { return }
     if sp.food_restore > 0.0f32 { srv.add_status(ai, STATUS_FOOD, sp.food_restore) }
     if sp.health_restore > 0.0f32 { srv.add_status(ai, STATUS_HEALTH, sp.health_restore) }
     if sp.torpor_add > 0.0f32 { srv.add_status(ai, STATUS_TORPOR, sp.torpor_add) }
     srv.give_item_buff(ai, held.kind)
-    srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
+    srv.weigh(ai)
     srv.tell_spent(.Actor { i: ai }, [(held.id, rem)].to_vec(), true)
 }

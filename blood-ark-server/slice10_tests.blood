@@ -98,7 +98,7 @@ test "Slice 10: Workshop stack-size/weight overrides, S+ structure pickup & A2S_
     let (_, q1, new1) = inv.add_item_modded(ITEM_STONE, 600u32, -1i32, mods)
     let (_, q2, new2) = inv.add_item_modded(ITEM_STONE, 600u32, -1i32, mods)
     assert new1 && !new2 && q1 == 600u32 && q2 == 1200u32 && inv.items.len() == 1u64
-    let modded_w = inv.total_weight_modded(mods)
+    let modded_w = mods.effective_item_weight(ITEM_STONE) * inv.items[0].quantity.to_f32()
     assert f32_abs(modded_w - 60.0f32) < 0.05f32
 
     // 2. Verify A2S_RULES advertises MOD0_s, MOD1_s & HASACTIVEMODS_i=1

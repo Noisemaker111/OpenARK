@@ -240,7 +240,6 @@ fn ArkServer.resend_item(mut srv: ArkServer, pi: u64, ai: u64, slot: u64) {
 /// Takes `qty` of ammunition `kind` out of the survivor's stacks.
 /// @derived ShooterGameServer.pdb AShooterWeapon::ConsumeAmmoItem (0x00f4d6d0) bIsFromUseConsumption, ShowHUDNotification
 fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32) {
-    let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
     let spent = Vec.new<(ItemNetId, u32)>()
     let left = qty
     while left > 0u32 {
@@ -254,7 +253,7 @@ fn ArkServer.take_ammo(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32
         left = left - take
         spent.push((id, rem))
     }
-    srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
+    srv.weigh(ai)
     srv.tell_spent(.Actor { i: ai }, spent, true)
 }
 

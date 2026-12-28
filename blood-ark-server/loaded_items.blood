@@ -122,6 +122,7 @@ pub fn ArkServer.load_item_class(mut srv: ArkServer, class_name: str) -> u16 nee
     })
     srv.item_guids.most_in_stack.insert(kind, srv.workshop_mods.effective_max_stack(kind))
     srv.item_guids.weight_each.insert(kind, srv.workshop_mods.effective_item_weight(kind))
+    srv.loads.note_item(kind, s.on("bSkinAddWeightToSkinnedItem"), s.number("BaseItemWeight"), s.number("BlueprintWeight"))
     if srv.spoil_book.rules.len() == kind.to_u64() {
         let into_path = s.text("SpoilingItem")
         let into = if into_path.is_empty() { ITEM_NONE } else { srv.item_guids.kind_of_class(class_name_of(package_of_class_path(into_path))) }

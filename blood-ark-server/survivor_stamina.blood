@@ -64,7 +64,7 @@ pub fn ArkServer.survivor_speed_modifier(srv: ArkServer, ai: u64) -> f32 {
     let modifier = if speed > 0.0f32 { speed } else { 1.0f32 }
     if !(srv.actors.stamina[ai] > 0.0f32) { modifier *= WINDED_SPEED_MODIFIER }
     if srv.actors.health[ai] <= INJURED_HEALTH { modifier *= INJURED_SPEED_MODIFIER }
-    let inv_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
+    let inv_w = srv.load_of(.Actor { i: ai }, srv.inventories[ai])
     let weight = if srv.gameplay.weight[ai] > 0.0f32 && srv.gameplay.weight[ai] < inv_w { srv.gameplay.weight[ai] } else { inv_w }
     modifier *= weight_speed_modifier(weight, srv.gameplay.max_weight[ai], srv.environment.stamina.weight_power)
     if modifier < IMMOBILE_BELOW { 0.0f32 } else { modifier }
