@@ -325,6 +325,7 @@ pub struct UmgTextStyleOpts {
     pub has_shadow: bool
     pub shadow_off_x: f32
     pub shadow_off_y: f32
+    /// Already tinted as the widget is: the text's own colour does not touch it.
     pub shadow_color: UmgColor
 }
 
@@ -430,11 +431,7 @@ pub fn umg_emit_text_quads_clipped(
             let is_sh = opts.has_shadow && pass == 0u64
             let ox = if is_sh { opts.shadow_off_x } else { 0.0f32 }
             let oy = if is_sh { opts.shadow_off_y } else { 0.0f32 }
-            let col = if is_sh {
-                UmgColor.rgba(opts.shadow_color.r, opts.shadow_color.g, opts.shadow_color.b, opts.shadow_color.a * color_linear.a)
-            } else {
-                color_linear
-            }
+            let col = if is_sh { opts.shadow_color } else { color_linear }
             let cx = lx
             for code in line.chars() {
                 if font.glyph_for_char(code) is .Some(g) {
