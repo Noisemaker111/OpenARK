@@ -26,10 +26,24 @@ jobs:
             openark-blood-ui
             .github/actions/app-blood
       - uses: ./.github/actions/app-blood
+      - name: Date each file by its content
+        # Blood keeps what it compiled, and a test's result, while the files it came from keep their dates.
+        shell: bash
+        run: git ls-files -sz openark-blood-ui | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/blood
+            ~/AppData/Local/blood
+            openark-blood-ui/.blood
+          key: app-blood-${{ github.sha }}
+          restore-keys: app-blood-
       - name: Compile the app and run its tests
         working-directory: openark-blood-ui
         shell: bash
-        run: blood pkg fetch && blood test
+        run: |
+          blood pkg fetch && blood test
+          du -sh .blood ~/.cache/blood ~/AppData/Local/blood 2>/dev/null || true
   # The client's own checks never build it for Windows, where players run it.
   client:
     if: inputs.client

@@ -1339,6 +1339,8 @@ priv fn draw_servers_page(s: AppState, mut v: ui.View<Msg>) {
                     }
                     v.on_input(|move e| {
                         if e.kind is .Down { clicks: n, .. } && n >= 2u32 { return .Send(Msg.JoinRow(i)) }
+                        // The row under the pointer gets the wheel, not the list around it.
+                        if e.kind is .Wheel { dy: turn, .. } && turn != 0.0 { return .Send(Msg.ListWheel(turn > 0.0)) }
                         .Pass
                     })
                 }
