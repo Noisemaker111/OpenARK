@@ -341,14 +341,31 @@ pub fn leave_out_idle(mut entries: Vec<ContentEntry>) {
 struct PlayersEvent {
     name: str
     owner: str
+    why: str
 }
 
 /// @derived ShooterGameServer.exe: the one call of BPTimerNonDedicated (0x004ea2ea, in APrimalCharacter::Tick) is jumped over (0x004ea232) by what 0x004e3b13 asked; the one of BuffTickClient (in 0x004382d0, a lambda of APrimalBuff's tick) by what 0x0043831a asked. Both ask 0x001d15d0, which is `return 1`
-fn players_events() -> [PlayersEvent; 2] {
-    [PlayersEvent { name: "BPTimerNonDedicated", owner: "APrimalCharacter" }, PlayersEvent { name: "BuffTickClient", owner: "APrimalBuff" }]
+/// @derived ShooterGameServer.pdb: what is drawn hangs on an AShooterHUD, which APlayerController::SpawnDefaultHUD (0x0262a090) makes only for a ULocalPlayer, and a dedicated server has none. APrimalDinoCharacter::DrawDinoFloatingHUD, AShooterCharacter::DrawFloatingHUD, UPrimalCharacterStatusComponent::DrawLocalPlayerHUD and AShooterHUD::DrawCrosshair are the only callers; what GetHUDElements gathers only UHUDCustomStatusWidget reads
+fn players_events() -> Vec<PlayersEvent> {
+    let out = Vec.new<PlayersEvent>()
+    for e in [("BPTimerNonDedicated", "APrimalCharacter"), ("BuffTickClient", "APrimalBuff")] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: UNRAISED.clone() }) }
+    for e in [
+        ("BPGetHUDElements", "APrimalBuff"), ("BPGetHUDElements", "APrimalCharacter"),
+        ("BPDrawBuffStatusHUD", "APrimalBuff"), ("DrawBuffFloatingHUD", "APrimalBuff"), ("BlueprintDrawFloatingHUD", "APrimalDinoCharacter"),
+        ("BPGetCrosshairColor", "APrimalBuff"), ("BPGetCrosshairColor", "APrimalDinoCharacter"), ("BPGetCrosshairColor", "AShooterWeapon"),
+    ] { out.push(PlayersEvent { name: e.0.clone(), owner: e.1.clone(), why: DRAWN.clone() }) }
+    out
 }
 
 const UNRAISED: str = "only the player's own game raises it: a dedicated server's code jumps over the call"
+const DRAWN: str = "it draws on a player's screen, and a dedicated server has none"
+
+/// The values only a player's own game does anything with, whatever other class has one of the same name.
+/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent: DescriptiveName is read by UTargetingInfoToolTipWidget::RefreshInfo alone. The two texts are read by WantsInstanceRotation (0x00751bc0) alone, for the turn FAttachedInstancedHarvestingElement::SetAttachedTo (0x00744250) gives the parts a node carries: it skips AdditionalComponentAttachments on a dedicated server, and no class sets AdditionalComponentAttachmentsDedicated
+fn is_players_value(name: str) -> bool {
+    for v in ["DescriptiveName", "UseHarvestString", "UnequipWeaponToUseHarvestString", "AdditionalComponentAttachments"] { if name == "UPrimalHarvestingComponent::$v" { return true } }
+    false
+}
 
 /// Leaves out the events a server never raises. A script may still call one itself, and then its class and every class
 /// below it keep theirs; so does a class whose parents are not all known.
@@ -366,7 +383,7 @@ fn leave_out_unraised(mut all: Vec<ContentEntry>, bases: Map<str, str>, parents:
                 at = parents.lookup(at) ?? break false
                 if at.is_empty() { break true }
             } else { false }
-            if unraised { all[i].left_out = UNRAISED.clone() }
+            if unraised { all[i].left_out = events[v].why.clone() }
         }
     }
 }
@@ -464,7 +481,7 @@ fn read_values_of(c: Content, code: Map<str, Vec<str>>, called: Set<str>, fields
 fn field_of(bases: Map<str, str>, fields: Map<str, str>, class: str, name: str) -> Option<str> {
     let at = class.clone()
     for _ in 0..64u64 {
-        if fields.lookup("$at::$name") is .Some(ty) { return if type_reason(ty).is_empty() { .Some("$at::$name") } else { .None } }
+        if fields.lookup("$at::$name") is .Some(ty) { return if type_reason(ty).is_empty() && !is_players_value("$at::$name") { .Some("$at::$name") } else { .None } }
         at = bases.lookup(at) ?? return .None
     }
     .None
@@ -552,6 +569,7 @@ pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, de
         let names = Vec.new<str>()
         for n in 0..e.names.len() {
             let name = k.names[e.names[n]]
+            if is_players_value(name) { continue }
             if e.kind != "script" && fields.lookup(name) is .Some(ty) && !type_reason(ty).is_empty() { continue }
             names.push(name.clone())
         }

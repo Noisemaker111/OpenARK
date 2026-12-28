@@ -162,7 +162,7 @@ pub fn handle_live_whistles_and_map(
             let bed_num = 1u32
             for si in 0..sks.len() {
                 let .Some(st) = ls.structures.lookup(sks[si]) else { continue }
-                if st.destroyed || st.bed_id <= 0i32 { continue }
+                if st.hidden || st.bed_id <= 0i32 { continue }
                 let (blat, blon) = ue_xy_to_theisland_lat_lon(st.px, st.py)
                 let lbl = if umg_hud.hud_state.map_state.fast_travel { "[$bed_num] BED #${st.bed_id}" } else { "BED #${st.bed_id}" }
                 markers.push(HudMapMarker { norm_x: blon * 0.01f32, norm_y: blat * 0.01f32, label: move lbl, is_player: false, bed_id: st.bed_id })
@@ -297,7 +297,7 @@ pub fn sync_live_supply_drop_beam(
         let sks = ls.structures.keys_view()
         for si in 0..sks.len() {
             let .Some(st) = ls.structures.lookup(sks[si]) else { continue }
-            if st.destroyed || st.kind != 30u16 { continue }
+            if st.hidden || st.kind != 30u16 { continue }
             let wx = (st.px - ox) * terrain.world_scale
             let wz = (st.py - oy) * terrain.world_scale
             let gy = std.f32.max(terrain.sample_y_m(wx, wz), terrain.sea_y_m + 0.5f32)
@@ -327,7 +327,7 @@ pub fn run_extended_playtest_rpcs(mut sess: LiveUdpSession) -> (bool, bool, bool
     let sks = sess.structures.keys_view()
     for si in 0..sks.len() {
         let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
-        if !st.destroyed && st.inv_comp_guid != 0u32 {
+        if !st.hidden && st.inv_comp_guid != 0u32 {
             cont_ok = sess.send_view_remote_inventory_rpc(st.inv_comp_guid)
             let _ = sess.send_close_remote_inventory_rpc(st.inv_comp_guid)
             break
