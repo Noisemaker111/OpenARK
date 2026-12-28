@@ -193,8 +193,12 @@ pub fn ArkServer.handle_stance_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
     }
     // The caller sees where they pointed, whoever obeyed.
     if !heard.is_empty() {
-        if name == "ServerCallMoveTo" { srv.answer_whistle(pi, me, "ClientOrderedMoveTo", [RepPropValue.Vector { v: to }].to_vec()) }
-        if name == "ServerCallAttackTarget" { srv.answer_whistle(pi, me, "ClientOrderedAttackTarget", [rpc.args[0].clone()].to_vec()) }
+        if name == "ServerCallMoveTo" {
+            srv.answer_whistle(pi, me, "ClientOrderedMoveTo", [RepPropValue.Vector { v: to }].to_vec())
+        }
+        if name == "ServerCallAttackTarget" {
+            srv.answer_whistle(pi, me, "ClientOrderedAttackTarget", [rpc.args[0].clone()].to_vec())
+        }
     }
     for k in 0..heard.len() {
         if name == "ServerCallMoveTo" { order_move(mut srv.actors, mut srv.gameplay, heard[k], to) }

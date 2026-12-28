@@ -300,8 +300,8 @@ pub struct ActorGameplay {
     /// A survivor's total worn armor rating, and damage it absorbed since its wear was applied.
     pub worn_armor: f32
     pub armor_absorbed: f32
-    /// Set when this dino's cooked Blueprint overrides `BPAdjustDamage`: its hits wait in
-    /// `bp_pending` until `ArkServer.step_bp_damage` runs it.
+    /// Set when this dino's cooked Blueprint overrides `BPAdjustDamage`: a hit that did not come through `take_blow`
+    /// waits in `bp_pending` until `ArkServer.step_bp_damage` sends it there.
     pub bp_hooked: u8
     /// `READ_TAME`, `READ_AI`: which cooked facts this row has. A column of its own, because every row is asked every tick and the facts are wide.
     pub facts_read: u8
@@ -334,6 +334,10 @@ pub struct ActorGameplay {
     pub picked: u8
     /// Its attack under way has `bAttackStopsMovement`.
     pub held_by_attack: u8
+    /// Its attack under way has `bAttackStopsRotation`.
+    pub faces_held: u8
+    /// Degrees a second it turns now, for one that builds that up (`CurrentRotationSpeed`).
+    pub turn_speed: f32
     /// Its health at the last status tick, and the seconds since it last fell.
     pub health_was: f32
     /// The same for stamina, and the seconds since any was spent.
@@ -485,6 +489,8 @@ pub fn make_actor_gameplay_row(
         cast_slot: 0u8,
         picked: 0u8,
         held_by_attack: 0u8,
+        faces_held: 0u8,
+        turn_speed: 0.0f32,
         health_was: 0.0f32,
         stamina_was: 0.0f32,
         untired: 0.0f32,
@@ -574,7 +580,7 @@ fn melee_power(gp: ActorGameplay.SoA, i: u64) -> f32 {
 fn attack_power(actors: WorldActor.SoA, gp: ActorGameplay.SoA, attacker_idx: i32, mults: GameplayMultipliers) -> f32 {
     if attacker_idx < 0i32 || attacker_idx.to_u64() >= actors.len() { return 1.0f32 }
     let ai = attacker_idx.to_u64()
-    (if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }) * melee_power(gp, ai) * imprint_deals(gp, ai)
+    (if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }) * melee_power(gp, ai) * imprint_deals(gp, ai) * mate_deals(gp, ai)
 }
 
 /// Applies real melee/ranged damage and torpor to `victim_idx` from optional `attacker_idx`.
@@ -639,6 +645,18 @@ pub fn imprint_deals(gp: ActorGameplay.SoA, i: u64) -> f32 { 1.0f32 + gp.imprint
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0) DinoImprintingQuality
 pub fn imprint_takes(gp: ActorGameplay.SoA, i: u64) -> f32 { 1.0f32 + gp.imprint_ride[i] * (IMPRINT_RIDE_TAKEN - 1.0f32) }
 
+/// A creature with a mate near, in `held_back`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter bHasMateBoost
+pub const HAS_MATE: u8 = 64u8
+
+/// What its attacks are multiplied by while a mate is near (`MateBoostDamageGiveMultiplier`).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DealDamage (bHasMateBoost)
+pub fn mate_deals(gp: ActorGameplay.SoA, i: u64) -> f32 { if (gp.held_back[i] & HAS_MATE) != 0u8 { gp.ai[i].mate_gives } else { 1.0f32 } }
+
+/// What damage to it is multiplied by then (`MateBoostDamageReceiveMultiplier`).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (bHasMateBoost)
+pub fn mate_takes(gp: ActorGameplay.SoA, i: u64) -> f32 { if (gp.held_back[i] & HAS_MATE) != 0u8 { gp.ai[i].mate_takes } else { 1.0f32 } }
+
 /// `killed_by` of a death nobody caused; -1 is one that has not happened.
 /// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c3490) Killer null
 pub const KILLED_BY_NOBODY: i32 = -2i32
@@ -660,7 +678,7 @@ pub fn apply_final_damage(
         gp.bp_pending[victim_idx] = gp.bp_pending[victim_idx] + dmg
         gp.bp_attacker[victim_idx] = attacker_idx
     }
-    let dmg = if held { 0.0f32 } else { dmg * imprint_takes(gp, victim_idx) }
+    let dmg = if held { 0.0f32 } else { dmg * imprint_takes(gp, victim_idx) * mate_takes(gp, victim_idx) }
     if dmg > 0.0f32 {
         gp.hurt[victim_idx] += dmg
         gp.hurt_by[victim_idx] = attacker_idx
@@ -757,7 +775,7 @@ fn ai_hash_f32(seed: u32) -> f32 {
 /// touch. Only an attack that says so holds it in place.
 /// @derived cooked PrimalEarth/CoreAI/DinoAttack_BT.uasset BTComposite_SimpleParallel (Attack Target beside Move To Target); ShooterGameServer.pdb FDinoAttackInfo bAttackStopsMovement
 @budget(max_heap_allocs: 0)
-priv fn close_in(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, t: u64, is_aquatic: bool) {
+priv fn close_in(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: CollisionWorld, shapes: Vec<CharacterCollisionShape>, i: u64, t: u64, is_aquatic: bool, dt: f32) {
     let dx = actors.px[t] - actors.px[i]
     let dy = actors.py[t] - actors.py[i]
     let gap = std.f32.sqrt(dx * dx + dy * dy)
@@ -765,9 +783,9 @@ priv fn close_in(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collisio
     let held = gp.cast_left[i] > 0.0f32 || (gp.attack_cooldown[i] > 0.0f32 && gp.held_by_attack[i] != 0u8)
     if gap > touch && !held {
         if is_aquatic {
-            steer_toward_3d_aquatic(mut actors, mut gp, collision, i, actors.px[t], actors.py[t], actors.pz[t], 1.0f32, true)
+            steer_toward_3d_aquatic(mut actors, mut gp, collision, i, actors.px[t], actors.py[t], actors.pz[t], 1.0f32, true, dt)
         } else {
-            steer_toward_grounded(mut actors, mut gp, collision, shapes, i, actors.px[t], actors.py[t], 1.0f32, true)
+            steer_toward_grounded(mut actors, mut gp, collision, shapes, i, actors.px[t], actors.py[t], 1.0f32, true, dt)
         }
         return
     }
@@ -775,6 +793,7 @@ priv fn close_in(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collisio
     actors.ay[i] = 0.0f32
     actors.az[i] = 0.0f32
     actors.flags[i] = FLAG_NONE
+    turn_toward(mut actors, mut gp, i, dx, dy, dt)
     if gap <= touch && gap > 1.0f32 {
         // The other body is in the way: nothing is left of the speed towards it.
         let into = (actors.vx[i] * dx + actors.vy[i] * dy) / gap
@@ -796,6 +815,7 @@ priv fn steer_toward_grounded(
     ty: f32,
     speed_frac: f32,
     sprint: bool,
+    dt: f32,
 ) {
     let dx = tx - actors.px[i]
     let dy = ty - actors.py[i]
@@ -838,13 +858,14 @@ priv fn steer_toward_grounded(
         }
     }
 
+    actors.flags[i] = if sprint { FLAG_SPRINT } else { FLAG_NONE }
+    turn_toward(mut actors, mut gp, i, dir_x, dir_y, dt)
+    let (push_x, push_y) = push_direction(actors, gp, i, dir_x, dir_y)
     let thrust = 1500.0f32 * speed_frac
-    actors.ax[i] = dir_x * thrust
-    actors.ay[i] = dir_y * thrust
+    actors.ax[i] = push_x * thrust
+    actors.ay[i] = push_y * thrust
     // In the air it holds its height.
     actors.az[i] = if actors.mode[i] == MODE_FLYING { actors.vz[i] * -4.0f32 } else { 0.0f32 }
-    actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(dir_y, dir_x) * (180.0f32 / std.f32.PI), 360.0f32)
-    actors.flags[i] = if sprint { FLAG_SPRINT } else { FLAG_NONE }
 }
 
 /// Zero-allocation 3D underwater steering for marine AI (`Megalodon`, `Coelacanth`, `Mosasaurus`).
@@ -860,6 +881,7 @@ priv fn steer_toward_3d_aquatic(
     target_z: f32,
     throttle: f32,
     sprint: bool,
+    dt: f32,
 ) {
     let px = actors.px[i]
     let py = actors.py[i]
@@ -899,12 +921,13 @@ priv fn steer_toward_3d_aquatic(
     } else {
         gp.stuck_ticks[i] = 0u16
     }
-    let thrust = 1500.0f32 * throttle
-    actors.ax[i] = dir_x * thrust
-    actors.ay[i] = dir_y * thrust
-    actors.az[i] = dir_z * thrust
-    actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(dir_y, dir_x) * (180.0f32 / std.f32.PI), 360.0f32)
     actors.flags[i] = if sprint { FLAG_SPRINT } else { FLAG_NONE }
+    turn_toward(mut actors, mut gp, i, dir_x, dir_y, dt)
+    let (push_x, push_y) = push_direction(actors, gp, i, dir_x, dir_y)
+    let thrust = 1500.0f32 * throttle
+    actors.ax[i] = push_x * thrust
+    actors.ay[i] = push_y * thrust
+    actors.az[i] = dir_z * thrust
 }
 
 /// Summary counters returned by `step_ai_and_status_tick` (zero heap allocations!).
@@ -1123,13 +1146,19 @@ pub fn step_ai_and_status_tick(
                 actors.ay[i] = 0.0f32
                 actors.az[i] = 0.0f32
             } else if is_aquatic {
-                steer_toward_3d_aquatic(mut actors, mut gp, collision, i, gp.goal_x[i], gp.goal_y[i], gp.goal_z[i], 0.70f32, false)
+                steer_toward_3d_aquatic(mut actors, mut gp, collision, i, gp.goal_x[i], gp.goal_y[i], gp.goal_z[i], 0.70f32, false, dt)
             } else {
-                steer_toward_grounded(mut actors, mut gp, collision, shapes, i, gp.goal_x[i], gp.goal_y[i], 0.65f32, false)
+                steer_toward_grounded(mut actors, mut gp, collision, shapes, i, gp.goal_x[i], gp.goal_y[i], 0.65f32, false, dt)
             }
         } else if st == AI_STATE_FLEE {
             let ti = gp.target_actor_idx[i]
-            if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 || gp.ai_state_timer[i] <= 0.0f32 {
+            if gp.fear[i].fleeing_hurt && ti >= 0i32 && ti.to_u64() < n && gp.is_dead[ti.to_u64()] == 0u8 && gp.ai_state_timer[i] <= 0.0f32 {
+                // Its time to run is over: it turns on its attacker.
+                let f = gp.fear[i]
+                f.fleeing_hurt = false
+                gp.fear[i] = f
+                engage(mut gp, i, ti, 12.0f32)
+            } else if ti < 0i32 || ti.to_u64() >= n || gp.is_dead[ti.to_u64()] != 0u8 || gp.ai_state_timer[i] <= 0.0f32 {
                 gp.ai_state[i] = AI_STATE_IDLE
                 gp.target_actor_idx[i] = -1i32
                 gp.ai_state_timer[i] = 2.0f32
@@ -1149,14 +1178,14 @@ pub fn step_ai_and_status_tick(
                     let fy = actors.py[i] + away_y * inv * 600.0f32
                     if is_aquatic {
                         let fz = actors.pz[i] + away_z * inv * 320.0f32
-                        steer_toward_3d_aquatic(mut actors, mut gp, collision, i, fx, fy, fz, 1.0f32, true)
+                        steer_toward_3d_aquatic(mut actors, mut gp, collision, i, fx, fy, fz, 1.0f32, true, dt)
                     } else if actors.kind[i] == KIND_FLYER {
                         // @derived ShooterGame/Content PrimalEarth/CoreAI/DinoFlyerFlee_BT.uasset: fleeing flyers take off and fly away
                         actors.mode[i] = MODE_FLYING
                         let fz = actors.pz[i] + 300.0f32
-                        fly_toward(mut actors, i, .Some(Vec3.new(fx, fy, fz)), gp.ai[i].flight.top_speed, dt)
+                        fly_toward(mut actors, mut gp, i, .Some(Vec3.new(fx, fy, fz)), gp.ai[i].flight.top_speed, dt)
                     } else {
-                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, fx, fy, 1.0f32, true)
+                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, fx, fy, 1.0f32, true, dt)
                     }
                 }
             }
@@ -1210,9 +1239,9 @@ pub fn step_ai_and_status_tick(
                         gp.ai_state_timer[i] = 2.0f32
                         actors.flags[i] = FLAG_NONE
                     } else if is_aquatic {
-                        steer_toward_3d_aquatic(mut actors, mut gp, collision, i, actors.px[tu], actors.py[tu], actors.pz[tu], 1.0f32, true)
+                        steer_toward_3d_aquatic(mut actors, mut gp, collision, i, actors.px[tu], actors.py[tu], actors.pz[tu], 1.0f32, true, dt)
                     } else {
-                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, actors.px[tu], actors.py[tu], 1.0f32, true)
+                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, actors.px[tu], actors.py[tu], 1.0f32, true, dt)
                     }
                 }
             }
@@ -1239,8 +1268,7 @@ pub fn step_ai_and_status_tick(
                 } else if away > gp.attack_range[i] && gp.cast_left[i] <= 0.0f32 {
                     gp.ai_state[i] = AI_STATE_AGGRO_CHASE
                 } else {
-                    close_in(mut actors, mut gp, collision, shapes, i, tu, is_aquatic)
-                    actors.yaw[i] = std.f32.rem_euclid(std.f32.atan2(dy, dx) * (180.0f32 / std.f32.PI), 360.0f32)
+                    close_in(mut actors, mut gp, collision, shapes, i, tu, is_aquatic, dt)
                     if gp.attack_cooldown[i] <= 0.0f32 && gp.bite[i].attack == 0u8 && (gp.ai[i].attack_count == 0u8 || looks_now(i, tick_num)) {
                         if melee_swing(mut actors, mut gp, i, tu, away, tick_num, mults) { counters.attacks_landed += 1u32 }
                     }
@@ -1257,9 +1285,9 @@ pub fn step_ai_and_status_tick(
                 actors.az[i] = 0.0f32
                 actors.flags[i] = FLAG_NONE
             } else if is_aquatic {
-                steer_toward_3d_aquatic(mut actors, mut gp, collision, i, gp.goal_x[i], gp.goal_y[i], gp.goal_z[i], 1.0f32, true)
+                steer_toward_3d_aquatic(mut actors, mut gp, collision, i, gp.goal_x[i], gp.goal_y[i], gp.goal_z[i], 1.0f32, true, dt)
             } else {
-                steer_toward_grounded(mut actors, mut gp, collision, shapes, i, gp.goal_x[i], gp.goal_y[i], 1.0f32, true)
+                steer_toward_grounded(mut actors, mut gp, collision, shapes, i, gp.goal_x[i], gp.goal_y[i], 1.0f32, true, dt)
             }
         } else if st == AI_STATE_TAMED_FOLLOW {
             let fi = gp.follow_target_idx[i]
@@ -1283,9 +1311,9 @@ pub fn step_ai_and_status_tick(
                 } else {
                     let far = d2 > (stop_d * 3.0f32) * (stop_d * 3.0f32)
                     if is_aquatic {
-                        steer_toward_3d_aquatic(mut actors, mut gp, collision, i, actors.px[fu], actors.py[fu], actors.pz[fu], 0.9f32, far)
+                        steer_toward_3d_aquatic(mut actors, mut gp, collision, i, actors.px[fu], actors.py[fu], actors.pz[fu], 0.9f32, far, dt)
                     } else {
-                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, actors.px[fu], actors.py[fu], 0.9f32, far)
+                        steer_toward_grounded(mut actors, mut gp, collision, shapes, i, actors.px[fu], actors.py[fu], 0.9f32, far, dt)
                     }
                 }
             }
@@ -1399,6 +1427,8 @@ pub fn step_world_tick_grounded_ai(
         let running = if gp.ai[i].cooked { gp.ai[i].run_modifier } else { SPRINT_SPEED_MULT }
         let (walk, run) = gp.ai[i].speeds.walk_and_run(running, gp.is_tamed[i] != 0u8, gp.is_female[i] != 0u8, mode == MODE_SWIMMING)
         let max_spd = max_walk * (if wants_sprint { run } else { walk })
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::SetAttackGroundSpeed (0x005c91d0)
+        if mode == MODE_WALKING && takes_aim(gp, i) is .Some(a) { max_spd = max_spd * a.turn_speed }
 
         if mode == MODE_WALKING {
             let shape = character_collision_shape(shapes, gp.species_id[i])
@@ -1426,21 +1456,19 @@ pub fn step_world_tick_grounded_ai(
                 let start = Vec3.new(px, py, pz)
                 let delta = Vec3.new(dvx, dvy, 0.0f32)
                 if collision.sweep_grounded_obstacle(start, delta, shape, walkable_z) is .Some(hit) {
+                    // A low edge is stepped over: the same move from one step higher, onto a floor no further up or down than that.
+                    // @derived ShooterGameServer.pdb UCharacterMovementComponent::StepUp MaxStepHeight
                     let step_floor = collision.ground_z_at(next_px, next_py, pz + shape.step_height, gz0)
-                    let can_step = step_floor > pz && step_floor - pz <= shape.step_height
-                        && collision.sweep_grounded_obstacle(Vec3.new(px, py, step_floor), delta, shape, walkable_z).is_none()
+                    let can_step = std.f32.abs(step_floor - pz) <= shape.step_height
+                        && collision.sweep_grounded_obstacle(Vec3.new(px, py, pz + shape.step_height), delta, shape, walkable_z).is_none()
                     if !can_step {
-                        let safe_t = if hit.t > 0.02f32 { hit.t - 0.02f32 } else { 0.0f32 }
-                        let stop_x = px + dvx * safe_t
-                        let stop_y = py + dvy * safe_t
-                        // Slide residual velocity along obstacle tangent
-                        let vn = vx * hit.normal.x + vy * hit.normal.y
-                        if vn < 0.0f32 {
-                            vx = vx - hit.normal.x * vn
-                            vy = vy - hit.normal.y * vn
-                        }
-                        next_px = stop_x
-                        next_py = stop_y
+                        let went = collision.slide_past(start, delta, hit, shape, walkable_z)
+                        next_px = px + went.x
+                        next_py = py + went.y
+                        // What is told of its speed is what it did.
+                        // @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysWalking Velocity = (Location - OldLocation) / timeTick
+                        vx = went.x / dt
+                        vy = went.y / dt
                     }
                 }
             }
@@ -1632,11 +1660,6 @@ pub fn build_live_player_status_values(
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[4]", .Float { v: if told { s.food } else { gp.food[idx] } })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[5]", .Float { v: if told { s.water } else { gp.water[idx] } })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[6]", .Float { v: if told { s.temperature } else { gp.temperature[idx] } })
-    let _ = layout.set_by_name(mut vals, "CurrentStatusStates[6]", .Int8 { v: temperature_status_state(gp.temperature[idx], 0.0f32, 0.0f32) })
     let _ = layout.set_by_name(mut vals, "ReplicatedCurrentStatusValues[7]", .Float { v: if told { s.weight } else { gp.weight[idx] } })
-    // @derived ShooterGame/Content/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP StatusStateThresholds[7] HighThresholdStatusStateValues[0]=0.85 (Encumbered)
-    if gp.max_weight[idx] > 0.0f32 && gp.weight[idx] >= gp.max_weight[idx] * 0.85f32 {
-        let _ = layout.set_by_name(mut vals, "CurrentStatusStates[7]", .Int8 { v: 1i8 })
-    }
     vals
 }

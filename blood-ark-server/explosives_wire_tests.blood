@@ -107,9 +107,10 @@ test "over UDP a second client sees the thrower's grenade fly and vanish, and a 
         assert std.f32.abs(srv.ranged.projectiles[0].vel.x) < 300.0f32
         srv.actors.max_health[0] = 1000.0f32
         srv.actors.health[0] = 1000.0f32
+        let (near, profile) = (Vec3.zero(), srv.ranged.projectiles[0].profile)
         for _ in 0..15 {
             if !srv.ranged.projectiles.is_empty() {
-                let near = srv.ranged.projectiles[0].pos
+                near = srv.ranged.projectiles[0].pos
                 srv.actors.px[0] = near.x - 200.0f32
                 srv.actors.py[0] = near.y
                 srv.actors.pz[0] = near.z + 20.0f32
@@ -117,8 +118,11 @@ test "over UDP a second client sees the thrower's grenade fly and vanish, and a 
             let _ = srv.step_simulation_tick(0.1f32)
         }
         assert srv.ranged.projectiles.is_empty()
-        // A Dodo takes three fifths of an explosion.
-        assert std.f32.abs(1000.0f32 - srv.actors.health[0] - 175.0f32 * 0.6f32) < 1.0f32
+        // A Dodo takes three fifths of an explosion, less the further it is.
+        let (_, body) = srv.body_of(0u64)
+        let share = srv.ranged.profiles[profile].rules.blast.share(blast_gap(near, srv.meets_body(near, 0u64), std.f32.max(body.half_height, body.radius)), srv.ranged.profiles[profile].stats.blast_radius)
+        // Both still move in the tick it goes off.
+        assert share > 0.0f32 && share < 0.9f32 && std.f32.abs(1000.0f32 - srv.actors.health[0] - 175.0f32 * 0.6f32 * share) < 6.0f32
         srv.replicate_tick(gfd)
         watch(watcher, mut conn_b, mut opened, mut closed)
         assert seen_channel(srv, flying).is_none() && closed.contains(shot_ch)

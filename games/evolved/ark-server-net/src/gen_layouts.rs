@@ -5771,13 +5771,12 @@ pub fn resolve_struct_type(name: &str) -> Option<PropType> {
                 ("HitSound", PropType::Object),
             ],
         ),
-        // 136B (`FHitResult`, excluding non-UPROPERTY `BodyInstance*`)
+        // `FHitResult` as ARK's own field table of `PlayHitEffectPoint` has it: `bVolatileCollision` and `Component` are never sent.
         "HitResult" => st(
             "HitResult",
             vec![
                 ("bBlockingHit", PropType::Bool),
                 ("bStartPenetrating", PropType::Bool),
-                ("bVolatileCollision", PropType::Bool),
                 f("Time"),
                 ("Location", PropType::QuantizeVector(VectorQuantize::Whole)),
                 ("Normal", PropType::NormalVector),
@@ -5789,7 +5788,6 @@ pub fn resolve_struct_type(name: &str) -> Option<PropType> {
                 ("Item", PropType::Int32),
                 ("PhysMaterial", PropType::Object),
                 ("Actor", PropType::Object),
-                ("Component", PropType::Object),
                 ("BoneName", PropType::Name),
                 ("FaceIndex", PropType::Int32),
             ],

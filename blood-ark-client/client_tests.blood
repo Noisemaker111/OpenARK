@@ -186,8 +186,7 @@ test "ARK-LandscapePigmentMap blends instance tint from cooked landscape splatma
     }
     let vista = DecodedIslandVista {
         terrain: move terrain, splatmap_w: 1u32, splatmap_h: 1u32, splat1_rgba: move sp1,
-        land_layers: Vec.new<str>(), land_params: Vec.new<u8>(), tile_batches: Vec.new<LandscapeTileBatch>(),
-        lod0_tiles: 0u64, lod1_tiles: 0u64, lod2_tiles: 0u64, total_tile_verts: 0u64, total_tile_tris: 0u64,
+        land_layers: Vec.new<str>(),
     }
     let rgbs: [[f32; 3]; 1] = [[0.40f32, 0.30f32, 0.20f32]]
     let tinted = apply_landscape_pigment_map_bytes(vista, rgbs, batch.pigment_contrib, batch.instance_count, batch.instance_mat4x3_bytes.view_of())

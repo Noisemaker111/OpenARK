@@ -1,0 +1,38 @@
+/// The stock add-on's records, as its Rust code wrote them until this library took its place: what survivors have in their
+/// books on the live maps.
+namespace dino_books
+
+/// With every kind of value a saved field can hold.
+priv const WRITTEN_BY_STOCK: str = "{\"spell_id\":1152921504606846977,\"owner\":7,\"state\":{\"state\":\"captured\",\"map\":\"TheIsland\",\"boot\":\"100-5\",\"at_unix_s\":1798300000},\"data_file\":\"1152921504606846977-1798300000-TheIsland-0.bin\",\"dino\":{\"dino_id1\":268435456,\"dino_id2\":1,\"species_class\":\"Rex_Character_BP_C\",\"species_path\":\"/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP_C\",\"species_name\":\"Rex\",\"tamed_name\":\"Rex \\\"é\\\" \\\\ |\",\"owner_name\":\"Jon\",\"tribe_id\":1234567890,\"tribe_name\":\"Arcane\",\"imprinter_name\":\"Jon\",\"imprinter_id\":812345678,\"is_female\":true,\"is_neutered\":false,\"is_baby\":true,\"is_shiny\":true,\"baby_age\":0.12345679,\"next_cuddle_secs\":-321.5,\"imprint_quality\":0.35,\"base_level\":224,\"extra_level\":71,\"xp\":12345679.0,\"wild_points\":[31,31,31,31,31,31,31,31,31,31,31,31],\"tamed_points\":[5,5,5,5,5,5,5,5,5,5,5,5],\"current_stats\":[1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5],\"max_stats\":[9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543],\"color_ids\":[1,2,0,0,5,227],\"mating_ready_unix_s\":1798400000,\"tamed_unix_s\":1790000000,\"uploaded_from\":\"Ragnarok\",\"behavior\":{\"aggression_level\":2,\"follow_distance\":1,\"target_range\":3,\"victim_item_collection\":true,\"harvest_resources\":false,\"enable_mating\":false,\"enable_wandering\":true,\"turret_mode\":false,\"ignore_whistles\":false,\"ally_looking\":false,\"ai_special_attacks\":true,\"tribe_rank_group\":4},\"cuddle_food_class\":\"\",\"light_pet_charge\":0.0,\"sheep_wool\":0.0,\"saved\":{\"map\":\"TheIsland\",\"world_time\":5812345.6789,\"at\":[-123456.78,98765.43,-12034.5],\"parts\":[{\"field\":\"\",\"values\":[[\"bIsFlying\",{\"Bool\":true}],[\"TamedAggressionLevel\",{\"Int\":-3}],[\"OwningPlayerID\",{\"UInt\":18446744073709551615}],[\"BabyAge\",{\"Real\":0.12345679104328156}],[\"GestationProgress\",{\"Real\":1.0}],[\"Tiny\",{\"Real\":1.4993893568275543e-42}],[\"TamedName\",{\"Text\":\"Rex \\\"é\\\" \\\\ |\\n\"}],[\"BabyCuddleFood\",{\"Class\":\"/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Berry_Mejoberry.PrimalItemConsumable_Berry_Mejoberry_C\"}],[\"LastEnterStasisTime\",{\"Moment\":5812000.25}],[\"Before\",{\"Moment\":-3.0}],[\"TamedFollowTarget\",{\"Dino\":1152921504606846977}],[\"ImprinterLink\",{\"Survivor\":812345678}],[\"Bed\",{\"Placed\":{\"name\":\"SimpleBed_C_12\",\"class\":\"/Game/Bed.Bed_C\"}}],[\"ColorSetIndices\",{\"List\":[{\"UInt\":4},\"Nothing\",{\"Int\":0}]}],[\"BabyCuddleWalkStartingLocation\",{\"Fields\":[[\"X\",{\"Real\":1.0}],[\"Y\",{\"Real\":-2.5}],[\"Z\",{\"Real\":0.0}]]}],[\"Mate\",\"Nothing\"],[\"Odd\",{\"Left\":\"a list too long to read\"}]]},{\"field\":\"MyCharacterStatusComponent\",\"values\":[[\"NumberOfLevelUpPointsApplied\",{\"List\":[{\"UInt\":31},{\"UInt\":31},{\"UInt\":31},{\"UInt\":31},{\"UInt\":31},{\"UInt\":31},{\"UInt\":31},{\"UInt\":31},{\"UInt\":31},{\"UInt\":31},{\"UInt\":31},{\"UInt\":31}]}]]}],\"followers\":[4611686018427387905],\"paint\":{\"id\":77123,\"revision\":4}},\"buffs\":[],\"items\":[{\"class_path\":\"/Game/Saddle.Saddle_C\",\"custom_name\":\"Mine\",\"quantity\":1,\"quality\":5,\"durability\":88.25,\"armor\":0.0,\"damage\":0.0,\"slot_kind\":\"saddle\",\"skin_class\":\"/Game/Skin.Skin_C\",\"color_ids\":[9,0,0,0,0,0],\"raw_b64\":\"AAECAw==\"}],\"dino_name\":\"Rex\",\"name_in_map\":\"Rex_Character_BP_C_812\",\"captured_unix_s\":1798300000}}"
+/// From before the book kept every saved field: orders apart, and no `saved`, taming time, server it came from or shine.
+priv const WRITTEN_BEFORE_SAVED: str = "{\"spell_id\":1152921504606846977,\"owner\":7,\"state\":{\"state\":\"stored\"},\"data_file\":\"1152921504606846977-1798300000-TheIsland-0.bin\",\"dino\":{\"dino_id1\":268435456,\"dino_id2\":1,\"species_class\":\"Rex_Character_BP_C\",\"species_path\":\"/Game/PrimalEarth/Dinos/Rex/Rex_Character_BP.Rex_Character_BP_C\",\"species_name\":\"Rex\",\"tamed_name\":\"Rex \\\"é\\\" \\\\ |\",\"owner_name\":\"Jon\",\"tribe_id\":1234567890,\"tribe_name\":\"Arcane\",\"imprinter_name\":\"Jon\",\"imprinter_id\":812345678,\"is_female\":true,\"is_neutered\":false,\"is_baby\":true,\"baby_age\":0.12345679,\"next_cuddle_secs\":-321.5,\"imprint_quality\":0.35,\"base_level\":224,\"extra_level\":71,\"xp\":12345679.0,\"wild_points\":[31,31,31,31,31,31,31,31,31,31,31,31],\"tamed_points\":[5,5,5,5,5,5,5,5,5,5,5,5],\"current_stats\":[1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5,1234.5],\"max_stats\":[9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543,9876.543],\"color_ids\":[1,2,0,0,5,227],\"mating_ready_unix_s\":1798400000,\"behavior\":{\"aggression_level\":2,\"follow_distance\":1,\"target_range\":3,\"victim_item_collection\":true,\"harvest_resources\":false,\"enable_mating\":false,\"enable_wandering\":true,\"turret_mode\":false,\"ignore_whistles\":false,\"ally_looking\":false,\"ai_special_attacks\":true,\"tribe_rank_group\":4},\"cuddle_food_class\":\"\",\"light_pet_charge\":0.0,\"sheep_wool\":0.0,\"buffs\":[],\"items\":[{\"class_path\":\"/Game/Saddle.Saddle_C\",\"custom_name\":\"Mine\",\"quantity\":1,\"quality\":5,\"durability\":88.25,\"armor\":0.0,\"damage\":0.0,\"slot_kind\":\"saddle\",\"skin_class\":\"/Game/Skin.Skin_C\",\"color_ids\":[9,0,0,0,0,0],\"raw_b64\":\"AAECAw==\"}],\"dino_name\":\"Rex\",\"name_in_map\":\"Rex_Character_BP_C_812\",\"captured_unix_s\":1798300000}}"
+
+test "a book the stock add-on wrote is read whole, and written so that it reads it again" {
+    let spell = std.json.decode<StoredSpell>(WRITTEN_BY_STOCK)?
+    assert spell.owner == 7 && spell.dino.key() == spell.spell_id && spell.dino.next_cuddle_secs == -321.5 && spell.dino.items[0].slot_kind == .Saddle
+    // Nothing of it is dropped, renamed or rounded.
+    let (before, after) = (std.json.Value.parse(WRITTEN_BY_STOCK)?, std.json.Value.parse(std.json.encode(spell))?)
+    assert same(before, after) && !same(before, std.json.Value.parse(WRITTEN_BEFORE_SAVED)?)
+}
+
+/// The same JSON, whatever order an object's fields are in.
+priv fn same(a: std.json.Value, b: std.json.Value) -> bool {
+    if a is .Object { keys, values } {
+        if b.len() != keys.len() { return false }
+        for i in 0..keys.len() {
+            let .Some(other) = b.get_view(keys[i]) else { return false }
+            if !same(values[i], other) { return false }
+        }
+        return true
+    }
+    if !a.is_array() { return a == b }
+    if !b.is_array() || a.len() != b.len() { return false }
+    for i in 0..a.len() { if a.at_view(i) is .Some(x) { if b.at_view(i) is .Some(y) { if !same(x, y) { return false } } } }
+    true
+}
+
+test "a book from before every field was kept still opens" {
+    let spell = std.json.decode<StoredSpell>(WRITTEN_BEFORE_SAVED)?
+    assert spell.state == .Stored && spell.dino.saved.is_none() && spell.dino.behavior.enable_wandering && spell.dino.behavior.target_range == 3
+    assert spell.dino.uploaded_from.is_empty() && spell.dino.tamed_unix_s == 0 && !spell.dino.is_shiny
+}

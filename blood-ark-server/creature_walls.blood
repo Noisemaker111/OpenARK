@@ -1,0 +1,50 @@
+/// A walking body against something it cannot pass: it goes up to it, and what is left of the step goes along it.
+namespace blood_ark_server
+
+/// How much of a step stays between a body and what it met.
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::MoveComponentImpl PullBackHit
+priv const PULL_BACK: f32 = 0.02f32
+
+/// The way of a wall in the plane one walks in.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::SlideAlongSurface (0x024bbeb0)
+priv fn upright(normal: Vec3) -> Vec3 {
+    let flat = normal.x * normal.x + normal.y * normal.y
+    if flat < 1.0e-8f32 { return Vec3.zero() }
+    let by = 1.0f32 / std.f32.sqrt(flat)
+    Vec3.new(normal.x * by, normal.y * by, 0.0f32)
+}
+
+/// @derived ShooterGameServer.pdb UMovementComponent::ComputeSlideVector
+priv fn along(step: Vec3, wall: Vec3) -> Vec3 { step.sub(wall.scale(step.dot(wall))) }
+
+/// What stops a body on its way; a wall it already leaves or runs beside does not.
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::MoveComponentImpl bStartPenetrating
+@budget(max_heap_allocs: 0)
+priv fn CollisionWorld.wall_ahead(w: CollisionWorld, feet: Vec3, step: Vec3, shape: CharacterCollisionShape, floor_z: f32) -> Option<PhysHit> {
+    match w.sweep_grounded_obstacle(feet, step, shape, floor_z) {
+        .Some(hit) => if upright(hit.normal).dot(step) < -1.0e-4f32 { .Some(hit) } else { .None }
+        .None => .None
+    }
+}
+
+/// How far a body with its feet at `feet` really gets of `step`, once `hit` is in its way.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UMovementComponent::SlideAlongSurface (0x025f1070), TwoWallAdjust
+@budget(max_heap_allocs: 0)
+fn CollisionWorld.slide_past(w: CollisionWorld, feet: Vec3, step: Vec3, hit: PhysHit, shape: CharacterCollisionShape, floor_z: f32) -> Vec3 {
+    let wall = upright(hit.normal)
+    let first = step.scale(std.f32.max(hit.t - PULL_BACK, 0.0f32))
+    let rest = along(step.scale(1.0f32 - std.f32.max(hit.t, 0.0f32)), wall)
+    if rest.dot(step) <= 0.0f32 { return first }
+    let .Some(next) = w.wall_ahead(feet.add(first), rest, shape, floor_z) else { return first.add(rest) }
+    let second = rest.scale(std.f32.max(next.t - PULL_BACK, 0.0f32))
+    // In a corner nothing is left; along two walls that open up it goes on beside the second.
+    let other = upright(next.normal)
+    if wall.dot(other) <= 0.0f32 { return first.add(second) }
+    let last = along(rest.scale(1.0f32 - next.t), other)
+    if last.dot(step) <= 0.0f32 { return first.add(second) }
+    let went = first.add(second)
+    match w.wall_ahead(feet.add(went), last, shape, floor_z) {
+        .Some(end) => went.add(last.scale(std.f32.max(end.t - PULL_BACK, 0.0f32)))
+        .None => went.add(last)
+    }
+}

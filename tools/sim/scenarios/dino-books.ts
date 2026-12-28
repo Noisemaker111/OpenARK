@@ -1,5 +1,5 @@
 // Scenario: real-game Dino Books (Ask 95) capture, vault persistence, reclaim, and deploy proof on
-// an isolated testmap running livemods (`crates/livemods/src/spell_book`).
+// an isolated testmap running livemods (`blood-mods/dino-books`, loaded by `crates/livemods/src/blood_mods`).
 //   1. Spawns a possessed player with the cooked Metal Dino Book.
 //   2. Spawns & tames a Rex ("Cinderjaw") with custom colors, sends `arkmods spellbook take <id>`.
 //   3. Waits for discovery (1-2 s in test config) -> verifies vault record + non-empty `.bin`

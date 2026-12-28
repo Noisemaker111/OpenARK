@@ -27,6 +27,12 @@ pub fn SoundFiles.cue(mut f: SoundFiles, path: str) -> Result<u64, str> needs { 
     .Ok(at)
 }
 
+/// Whether the file at `path` is a wave.
+fn SoundFiles.is_wave(mut f: SoundFiles, path: str) -> bool needs { std.sys.Fs } {
+    let .Ok(at) = f.cue(path) else { return false }
+    f.cues[at].waves.len() == 1u64 && f.cues[at].waves[0].path == drop_object_path(path)
+}
+
 priv fn SoundFiles.read_cue(mut f: SoundFiles, package: str) -> Result<SoundCue, str> needs { std.sys.Fs } {
     let d = match drop_dump(f.content, package) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
     for i in 0..d.exports.len() {
@@ -82,7 +88,7 @@ priv fn SoundFiles.cue_of(mut f: SoundFiles, d: DropDump, at: u64, package: str)
 /// @derived ShooterGame.pdb USoundBase, USoundBase::USoundBase
 priv fn SoundCue.crowd_of(mut c: SoundCue, props: Vec<DropProp>) {
     c.most = drop_num(drop_prop(props, "MaxConcurrentPlayCount"), 16.0f32).to_i64()
-    c.one_more = sound_yes(props, "bForceStopFarthestThenOldest", false)
+    c.one_more = drop_yes(props, "bForceStopFarthestThenOldest", false)
     let rule = drop_text(drop_prop(props, "MaxConcurrentResolutionRule"))
     c.crowd = if rule.ends_with("StopOldest") { .StopOldest } else if rule.ends_with("StopFarthestThenPreventNew") { .StopFarthest } else if rule.ends_with("StopFarthestThenOldest") { .StopFarthestThenOldest } else { .RefuseNew }
 }
@@ -100,7 +106,7 @@ priv fn sound_node_kind(class_name: str) -> Option<SoundNodeKind> {
 priv fn SoundFiles.node_settings(mut f: SoundFiles, mut n: SoundNode, mut cue: SoundCue, props: Vec<DropProp>) -> Option<str> needs { std.sys.Fs } {
     match n.kind {
         .WavePlayer => {
-            n.again = sound_yes(props, "bLooping", false)
+            n.again = drop_yes(props, "bLooping", false)
             let path = drop_object_path(drop_ref(drop_prop(props, "SoundWave")))
             if path.is_empty() { return .None }
             for i in 0..cue.waves.len() { if cue.waves[i].path == path { n.wave = i.to_i64() } }
@@ -113,7 +119,7 @@ priv fn SoundFiles.node_settings(mut f: SoundFiles, mut n: SoundNode, mut cue: S
             n.pitch = sound_range(props, "Pitch", 0.95f32, 1.05f32)
         }
         .Random => {
-            n.again = sound_yes(props, "bRandomizeWithoutReplacement", true)
+            n.again = drop_yes(props, "bRandomizeWithoutReplacement", true)
             n.shares = sound_numbers(props, "Weights")
         }
         .Mixer | .Concatenator => { n.shares = sound_numbers(props, "InputVolume") }
@@ -122,8 +128,8 @@ priv fn SoundFiles.node_settings(mut f: SoundFiles, mut n: SoundNode, mut cue: S
             n.span = SoundRange { least: drop_num(drop_prop(props, "LoopStart"), 0.0f32), most: drop_num(drop_prop(props, "LoopEnd"), 0.0f32) }
             n.after_loop = drop_num(drop_prop(props, "DurationAfterLoop"), 0.0f32)
             n.loops = drop_num(drop_prop(props, "LoopCount"), 0.0f32).to_i64()
-            n.forever = sound_yes(props, "bLoopIndefinitely", false)
-            n.again = sound_yes(props, "bLoop", false)
+            n.forever = drop_yes(props, "bLoopIndefinitely", false)
+            n.again = drop_yes(props, "bLoop", false)
             n.volume = sound_range(props, "Volume", 1.0f32, 1.0f32)
             n.pitch = sound_range(props, "Pitch", 1.0f32, 1.0f32)
             n.volume_curve = sound_curve(props, "VolumeCurve")
@@ -147,8 +153,8 @@ priv fn SoundFiles.node_settings(mut f: SoundFiles, mut n: SoundNode, mut cue: S
             n.fades = sound_fades(props, "EngineSamples", "RPM", "MaxPitchMultiplier")
         }
         .Oscillator => {
-            n.sways_volume = sound_yes(props, "bModulateVolume", false)
-            n.sways_pitch = sound_yes(props, "bModulatePitch", false)
+            n.sways_volume = drop_yes(props, "bModulateVolume", false)
+            n.sways_pitch = drop_yes(props, "bModulatePitch", false)
             n.sway = [sound_range(props, "Amplitude", 0.0f32, 0.0f32), sound_range(props, "Frequency", 0.0f32, 0.0f32), sound_range(props, "Offset", 0.0f32, 0.0f32), sound_range(props, "Center", 0.0f32, 0.0f32)]
         }
         .Looping | .LocalPlayer => {}
@@ -159,7 +165,7 @@ priv fn SoundFiles.node_settings(mut f: SoundFiles, mut n: SoundNode, mut cue: S
 /// The distances a sound is heard over: its own when it has them, else those of the settings it names.
 /// @derived ShooterGame.pdb USoundBase::GetAttenuationSettingsToApply, USoundCue::GetAttenuationSettingsToApply
 priv fn SoundFiles.falloff(mut f: SoundFiles, props: Vec<DropProp>) -> Option<SoundFalloff> needs { std.sys.Fs } {
-    if sound_yes(props, "bOverrideAttenuation", false) { return .Some(sound_falloff_of(drop_prop(props, "AttenuationOverrides"))) }
+    if drop_yes(props, "bOverrideAttenuation", false) { return .Some(sound_falloff_of(drop_prop(props, "AttenuationOverrides"))) }
     f.falloff_named(props)
 }
 
@@ -205,7 +211,7 @@ pub fn SoundFiles.class(mut f: SoundFiles, reference: str, package: str) -> Opti
     for i in 0..kids.len() { if f.class(drop_ref(.Some(kids[i].clone())), home) is .Some(k) { f.board.classes[at].below.push(k) } }
     let asks = drop_items(drop_prop(props, "PassiveSoundMixModifiers"))
     for i in 0..asks.len() {
-        let a = sound_inside(.Some(asks[i].clone()))
+        let a = drop_inside(.Some(asks[i].clone()))
         if f.mix(drop_ref(drop_prop(a, "SoundMix")), home) is .Some(m) {
             f.board.classes[at].asks.push(SoundAsk { mix: m, least: drop_num(drop_prop(a, "MinVolumeThreshold"), 0.0f32), most: drop_num(drop_prop(a, "MaxVolumeThreshold"), 10.0f32) })
         }
@@ -226,8 +232,8 @@ pub fn SoundFiles.mix(mut f: SoundFiles, reference: str, package: str) -> Option
         name: path.clone(), delay_s: drop_num(drop_prop(props, "InitialDelay"), still.delay_s), fade_in_s: drop_num(drop_prop(props, "FadeInTime"), still.fade_in_s),
         lasts_s: drop_num(drop_prop(props, "Duration"), still.lasts_s), fade_out_s: drop_num(drop_prop(props, "FadeOutTime"), still.fade_out_s), rank: drop_num(drop_prop(props, "EQPriority"), still.rank),
     }
-    if sound_yes(props, "bApplyEQ", false) {
-        let (e, t) = (sound_inside(drop_prop(props, "EQSettings")), SoundTone {})
+    if drop_yes(props, "bApplyEQ", false) {
+        let (e, t) = (drop_inside(drop_prop(props, "EQSettings")), SoundTone {})
         m.tone = .Some(SoundTone {
             high_hz: drop_num(drop_prop(e, "HFFrequency"), t.high_hz), high: drop_num(drop_prop(e, "HFGain"), t.high),
             middle_hz: drop_num(drop_prop(e, "MFCutoffFrequency"), t.middle_hz), middle_width: drop_num(drop_prop(e, "MFBandwidth"), t.middle_width), middle: drop_num(drop_prop(e, "MFGain"), t.middle),
@@ -239,11 +245,11 @@ pub fn SoundFiles.mix(mut f: SoundFiles, reference: str, package: str) -> Option
     f.mix_at.insert(path.clone(), at)
     let changes = drop_items(drop_prop(props, "SoundClassEffects"))
     for i in 0..changes.len() {
-        let c = sound_inside(.Some(changes[i].clone()))
+        let c = drop_inside(.Some(changes[i].clone()))
         if f.class(drop_ref(drop_prop(c, "SoundClassObject")), drop_object_path(path)) is .Some(k) {
             f.board.mixes[at].changes.push(SoundChange {
                 class: k, volume: drop_num(drop_prop(c, "VolumeAdjuster"), 1.0f32), pitch: drop_num(drop_prop(c, "PitchAdjuster"), 1.0f32),
-                centre: drop_num(drop_prop(c, "VoiceCenterChannelVolumeAdjuster"), 1.0f32), below_too: sound_yes(c, "bApplyToChildren", false),
+                centre: drop_num(drop_prop(c, "VoiceCenterChannelVolumeAdjuster"), 1.0f32), below_too: drop_yes(c, "bApplyToChildren", false),
             })
         }
     }
@@ -269,12 +275,7 @@ priv fn sound_named(reference: str, package: str) -> str {
 }
 
 priv fn sound_wave_of(props: Vec<DropProp>, path: str) -> SoundCueWave {
-    SoundCueWave { path: path.clone(), volume: drop_num(drop_prop(props, "Volume"), 1.0f32), pitch: drop_num(drop_prop(props, "Pitch"), 1.0f32), looping: sound_yes(props, "bLooping", false), radio: sound_yes(props, "bApplyRadioFilterOverride", false), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32), channels: drop_num(drop_prop(props, "NumChannels"), 0.0f32).to_u64() }
-}
-
-priv fn sound_yes(props: Vec<DropProp>, name: str, fallback: bool) -> bool {
-    let v = drop_text(drop_prop(props, name))
-    if v.is_empty() { fallback } else { v == "true" || v == "1" }
+    SoundCueWave { path: path.clone(), volume: drop_num(drop_prop(props, "Volume"), 1.0f32), pitch: drop_num(drop_prop(props, "Pitch"), 1.0f32), looping: drop_yes(props, "bLooping", false), radio: drop_yes(props, "bApplyRadioFilterOverride", false), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32), channels: drop_num(drop_prop(props, "NumChannels"), 0.0f32).to_u64() }
 }
 
 priv fn sound_range(props: Vec<DropProp>, name: str, least: f32, most: f32) -> SoundRange {
@@ -283,20 +284,11 @@ priv fn sound_range(props: Vec<DropProp>, name: str, least: f32, most: f32) -> S
 
 priv fn sound_numbers(props: Vec<DropProp>, name: str) -> Vec<f32> { drop_items(drop_prop(props, name)).map { v => drop_num(.Some(v.clone()), 0.0f32) } }
 
-/// The settings inside a setting; none when the file leaves it out.
-priv fn sound_inside(v: Option<DropValue>) -> Vec<DropProp> {
-    let .Some(x) = v else { return [] }
-    match x {
-        .Struct { fields } => fields.clone()
-        _ => []
-    }
-}
-
 priv fn sound_curve(props: Vec<DropProp>, name: str) -> Vec<RichKey> {
-    let keys = drop_items(drop_prop(sound_inside(drop_prop(sound_inside(drop_prop(props, name)), "EditorCurveData")), "Keys"))
+    let keys = drop_items(drop_prop(drop_inside(drop_prop(drop_inside(drop_prop(props, name)), "EditorCurveData")), "Keys"))
     let out: Vec<RichKey> = []
     for i in 0..keys.len() {
-        let k = sound_inside(.Some(keys[i].clone()))
+        let k = drop_inside(.Some(keys[i].clone()))
         out.push(RichKey { t: drop_num(drop_prop(k, "Time"), 0.0f32), v: drop_num(drop_prop(k, "Value"), 0.0f32), mode: drop_num(drop_prop(k, "InterpMode"), 0.0f32).to_u8(), arrive: drop_num(drop_prop(k, "ArriveTangent"), 0.0f32), leave: drop_num(drop_prop(k, "LeaveTangent"), 0.0f32) })
     }
     out
@@ -304,13 +296,13 @@ priv fn sound_curve(props: Vec<DropProp>, name: str) -> Vec<RichKey> {
 
 priv fn sound_fades(props: Vec<DropProp>, name: str, of: str, volume: str) -> Vec<SoundFade> {
     drop_items(drop_prop(props, name)).map { v =>
-        let k = sound_inside(.Some(v.clone()))
+        let k = drop_inside(.Some(v.clone()))
         SoundFade { in_start: drop_num(drop_prop(k, "FadeIn${of}Start"), 0.0f32), in_end: drop_num(drop_prop(k, "FadeIn${of}End"), 0.0f32), out_start: drop_num(drop_prop(k, "FadeOut${of}Start"), 0.0f32), out_end: drop_num(drop_prop(k, "FadeOut${of}End"), 0.0f32), volume: drop_num(drop_prop(k, volume), 1.0f32) }
     }
 }
 
 priv fn sound_dial(props: Vec<DropProp>, name: str) -> SoundDial {
-    let k = sound_inside(drop_prop(props, name))
+    let k = drop_inside(drop_prop(props, name))
     let mode = drop_text(drop_prop(k, "ParamMode"))
     SoundDial {
         name: umg_ascii_lower(drop_text(drop_prop(k, "ParameterName"))), fallback: drop_num(drop_prop(k, "Default"), 1.0f32),
@@ -327,16 +319,16 @@ priv fn sound_place_in(names: [str], value: str) -> u8 {
 
 /// @derived ShooterGame.pdb FAttenuationSettings::FAttenuationSettings
 priv fn sound_falloff_of(v: Option<DropValue>) -> SoundFalloff {
-    let k = sound_inside(v)
+    let k = drop_inside(v)
     let f = SoundFalloff {}
-    f.attenuate = sound_yes(k, "bAttenuate", f.attenuate)
-    f.spatialize = sound_yes(k, "bSpatialize", f.spatialize)
-    f.lowpass = sound_yes(k, "bAttenuateWithLPF", f.lowpass)
+    f.attenuate = drop_yes(k, "bAttenuate", f.attenuate)
+    f.spatialize = drop_yes(k, "bSpatialize", f.spatialize)
+    f.lowpass = drop_yes(k, "bAttenuateWithLPF", f.lowpass)
     f.model = sound_place_in(["_Linear", "_Logarithmic", "_Inverse", "_LogReverse", "_NaturalSound"], drop_text(drop_prop(k, "DistanceAlgorithm")))
     f.shape = sound_place_in(["Sphere", "Capsule", "Box", "Cone"], drop_text(drop_prop(k, "AttenuationShape")))
     f.db_at_max = drop_num(drop_prop(k, "dBAttenuationAtMax"), f.db_at_max)
     f.omni_radius = drop_num(drop_prop(k, "OmniRadius"), f.omni_radius)
-    let e = sound_inside(drop_prop(k, "AttenuationShapeExtents"))
+    let e = drop_inside(drop_prop(k, "AttenuationShapeExtents"))
     if !e.is_empty() { f.extents = math.Vec3 { x: drop_num(drop_prop(e, "X"), 0.0f32), y: drop_num(drop_prop(e, "Y"), 0.0f32), z: drop_num(drop_prop(e, "Z"), 0.0f32) } }
     f.cone_offset = drop_num(drop_prop(k, "ConeOffset"), f.cone_offset)
     f.falloff = drop_num(drop_prop(k, "FalloffDistance"), f.falloff)
@@ -347,7 +339,7 @@ priv fn sound_falloff_of(v: Option<DropValue>) -> SoundFalloff {
 
 /// @derived ShooterGame.pdb FSoundClassProperties::FSoundClassProperties
 priv fn sound_group_of(v: Option<DropValue>) -> SoundGroup {
-    let k = sound_inside(v)
+    let k = drop_inside(v)
     let g = SoundGroup {}
     g.volume = drop_num(drop_prop(k, "Volume"), g.volume)
     g.pitch = drop_num(drop_prop(k, "Pitch"), g.pitch)
@@ -356,12 +348,12 @@ priv fn sound_group_of(v: Option<DropValue>) -> SoundGroup {
     g.centre_volume = drop_num(drop_prop(k, "VoiceCenterChannelVolume"), g.centre_volume)
     g.radio_volume = drop_num(drop_prop(k, "RadioFilterVolume"), g.radio_volume)
     g.radio_threshold = drop_num(drop_prop(k, "RadioFilterVolumeThreshold"), g.radio_threshold)
-    g.effects = sound_yes(k, "bApplyEffects", g.effects)
-    g.always_play = sound_yes(k, "bAlwaysPlay", g.always_play)
-    g.ui = sound_yes(k, "bIsUISound", g.ui)
-    g.music = sound_yes(k, "bIsMusic", g.music)
-    g.reverb = sound_yes(k, "bReverb", g.reverb)
-    g.centre_only = sound_yes(k, "bCenterChannelOnly", g.centre_only)
+    g.effects = drop_yes(k, "bApplyEffects", g.effects)
+    g.always_play = drop_yes(k, "bAlwaysPlay", g.always_play)
+    g.ui = drop_yes(k, "bIsUISound", g.ui)
+    g.music = drop_yes(k, "bIsMusic", g.music)
+    g.reverb = drop_yes(k, "bReverb", g.reverb)
+    g.centre_only = drop_yes(k, "bCenterChannelOnly", g.centre_only)
     g.target = sound_place_in(["Speaker", "Controller", "ControllerFallbackToSpeaker"], drop_text(drop_prop(k, "OutputTarget")))
     g
 }

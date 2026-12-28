@@ -1,6 +1,11 @@
 """What every question needs: the list of families, the dice both sides roll, and the answers file."""
 
 from collections import Counter
+from contextlib import contextmanager
+from functools import cache
+from pathlib import Path
+
+import unicorn as U
 
 from ark_image import Unanswered, bits
 from world import STATUS
@@ -17,6 +22,21 @@ def family(name, *functions):
 
 def hexed(v):
     return f"{bits(v):08x}"
+
+
+@cache
+def decisive_names():
+    """The values some thing of the content sets and the server reads: no other is worth noting."""
+    names = (Path(__file__).parent.parent / "ark-server-list" / "names.tsv").read_text().splitlines()
+    return {n.split("::")[1] for n in names if "::" in n}
+
+
+def text_number(text):
+    """A text as a number both sides can say (FNV-1a, its lowest 24 bits, which a float holds): nothing is 0."""
+    h = 0x811C9DC5
+    for b in text.encode():
+        h = (h ^ b) * 0x01000193 & 0xFFFFFFFF
+    return float(h & 0xFFFFFF) if text else 0.0
 
 
 def stats(a, status, field="MaxStatusValues"):
@@ -82,6 +102,23 @@ class Rows:
         text = lambda v: hexed(v) if isinstance(v, float) else str(v)
         line = "\t".join((function, subject, " ".join(map(text, inputs)), " ".join(map(text, outputs))))
         self.answers.append(((self.subject, len(self.answers)), line))
+
+    @contextmanager
+    def reading(self, function, subject, obj, kind, marks=()):
+        """Notes which of a thing's own values ARK's code reads in the questions asked inside: `& <function> <subject> <values>`.
+        Yes-or-no values share a byte, so a read does not say which was meant: `marks` names those the function tests."""
+        read = set()
+        hook = self.a.uc.hook_add(U.UC_HOOK_MEM_READ, lambda uc, access, address, size, value, _: read.add(address - obj), begin=obj, end=obj + self.a.layouts.size(kind) - 1)
+        try:
+            yield
+        finally:
+            self.a.uc.hook_del(hook)
+        names = []
+        for name, (at, size, _, bits, _) in self.a.layouts.of(kind)[1].items():
+            if (not bits or name in marks) and any(at <= k < at + size for k in read):
+                names.append(name)
+        names = sorted(set(names) & decisive_names())
+        self.answers.append(((self.subject, len(self.answers)), f"& {function}\t{subject}\t{' '.join(names)}"))
 
     def _left_out(self, e, part=""):
         why = part + str(e).split(" < ")[0]

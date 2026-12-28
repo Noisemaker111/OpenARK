@@ -8,7 +8,8 @@ second copy for a preview, so what works in Mod Studio's local world is the code
 |---|---|
 | Our server (`--mod-library`, `--mod-folder`; `blood-ark-server/mod_host.blood`) | Runs Dino Books |
 | Our client (`--mod-library`; `blood-ark-client/mod_client.blood`) | Runs Dino Books' keys, clicks, messages and pages. It draws the pages where the book holds them, and says what is on them (`get:mod.shows`); the book itself, the hands and its sounds are not there yet |
-| Stock server and stock client add-ons (`livemods`, the payload) | Not yet: they still run the Rust Dino Books |
+| The stock server's add-on (`ark-render/crates/livemods/src/blood_mods/`) | Runs Dino Books. Its `build.rs` builds the library into the add-on, so the two are one file and go live together. An event that goes wrong is stopped, said in the log, and the mod starts over; five in a row switch it off until the next build |
+| The stock client's add-on (the payload) | Not yet: it still draws and clicks with the Rust Dino Books, and speaks the same lines |
 
 Server and client load the same file. A mod tells them apart by what it is told: only a client sends `frame`.
 
@@ -40,7 +41,7 @@ server names it as not ARK yet.
 | Question | Answer |
 |---|---|
 | `get <object> <name>...` | One value for each name |
-| `each creatures` / `players` / `items <object>` `<name>...` | For each: the object, then its values |
+| `each creatures` / `tames` / `players` / `items <object>` `<name>...` | For each: the object, then its values. `tames` is every creature of a survivor or a tribe: ask for those where they will do, for a full map has twenty thousand wild ones |
 | `each bags @items @at @lasts` | The bags on the ground (our server only) |
 | `set <object> <name> <json>` | |
 | `clock`, `place`, `saved` | The times; the map, this run, its own folder, the cluster's; when the world was last saved |

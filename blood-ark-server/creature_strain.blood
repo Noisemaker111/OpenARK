@@ -9,8 +9,13 @@ pub struct CreatureStrain {
     pub running: f32
     pub hovering: f32
     pub breathes: bool
-    /// Spent at none left, and until it has this much again.
-    pub rested_at: f32
+    /// The share of its stamina at which it is spent.
+    pub spent_at: f32
+    /// Keeps its own switches when it is tamed; any other class has running, swimming and slowing turned on by it.
+    pub keeps_switches: bool
+    pub runs_tire: bool
+    pub strokes_tire: bool
+    pub always_slowed: bool
     pub loaded_at: f32
     /// Health below which it is injured; under 0 for one that never is.
     pub injured_at: f32
@@ -43,7 +48,7 @@ const HOVER_SHARE: f32 = 0.25f32
 
 /// The last number of the first pair a state is entered or left by.
 /// @derived ShooterGameServer.pdb FPrimalCharacterStatusStateThresholds
-priv fn threshold(s: ClassSettings, status: u64, side: str, at: u64, none: f32) -> f32 {
+fn threshold(s: ClassSettings, status: u64, side: str, at: u64, none: f32) -> f32 {
     let .Some(row) = s.value(if status == 0u64 { "StatusStateThresholds" } else { "StatusStateThresholds[$status]" }) else { return none }
     let values = row.field(side).as_list()
     if at < values.len() { values[at].as_number() } else { none }
@@ -51,7 +56,7 @@ priv fn threshold(s: ClassSettings, status: u64, side: str, at: u64, none: f32) 
 
 /// The health a class calls injured, when it does.
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusState::Injured in LowThresholdStatusStateType
-priv fn injured_below(s: ClassSettings) -> f32 {
+fn injured_below(s: ClassSettings) -> f32 {
     let .Some(row) = s.value("StatusStateThresholds") else { return -1.0f32 }
     let kinds = row.field("LowThresholdStatusStateType").as_list()
     for k in 0..kinds.len() { if kinds[k].as_text().ends_with("Injured") { return threshold(s, 0u64, "LowThresholdStatusStateValues", k, -1.0f32) } }
@@ -66,7 +71,11 @@ fn CreatureStrain.of(s: ClassSettings, body: ClassSettings) -> CreatureStrain {
         running: s.number("RunningStaminaConsumptionRate"),
         hovering: s.number("SwimmingOrFlyingStaminaConsumptionRate"),
         breathes: s.on("bCanSuffocate"),
-        rested_at: threshold(s, 1u64, "HighThresholdStatusStateValues", 0u64, 0.0f32),
+        spent_at: threshold(s, 1u64, "LowThresholdStatusStateValues", 0u64, 0.0f32),
+        keeps_switches: s.on("bReplicateGlobalStatusValues"),
+        runs_tire: s.on("bRunningConsumesStamina"),
+        strokes_tire: s.on("bWalkingConsumesStamina"),
+        always_slowed: s.on("bUseStatusSpeedModifiers"),
         loaded_at: threshold(s, 7u64, "HighThresholdStatusStateValues", 0u64, 1.0f32),
         injured_at: injured_below(s),
         winded: s.number("WindedSpeedModifier"),
@@ -88,6 +97,11 @@ fn CreatureStrain.of(s: ClassSettings, body: ClassSettings) -> CreatureStrain {
         raft: body.native == "PrimalRaft",
     }
 }
+
+/// Whether something a class can switch on runs: by the class itself, or because its creature was tamed.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::SetTameable (0x0057ee40) does nothing for a class with bReplicateGlobalStatusValues already on
+@budget(max_heap_allocs: 0)
+fn CreatureStrain.switched_on(b: CreatureStrain, own: bool, owned: bool) -> bool { own || (owned && !b.keeps_switches) }
 
 /// The body of creature `i`, read once for its species; nothing without cooked content.
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetCharacterStatusComponent
@@ -138,7 +152,7 @@ fn creature_pace(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, b: Creat
     let stat = own - 1.0f32
     let full = if b.speed_stat_unused { 1.0f32 } else if out_of_its_depth { (1.0f32 - b.land_swim_learned) + b.land_swim_learned * stat + 1.0f32 } else { own }
     let pace = full
-    if owned || gp.weight[i] > 0.0f32 {
+    if b.switched_on(b.always_slowed, owned) || gp.weight[i] > 0.0f32 {
         let load = load_share(gp, i)
         let loaded = load >= b.loaded_at
         if actors.exhausted[i] != 0u8 { pace = pace * (if actors.mode[i] == MODE_WALKING { b.winded } else { b.winded_afloat }) }
@@ -179,14 +193,10 @@ fn ArkServer.step_creature_strain(mut srv: ArkServer, dt: f32) needs { std.sys.F
     }
 }
 
-/// Weighs a creature with what is on its back, or drags behind it, again, and one that just lost either; and sets what
-/// its bag holds: as much as its own weight stat, a baby less by its age.
+/// Weighs a creature again, with whoever is on its back or drags behind it, and sets what its bag holds: as much as its own weight stat, a baby less by its age.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) Weight, UpdateInventoryWeight (0x0056cdf0) bIsBaby, BabyAge, MinInventoryWeight
 fn ArkServer.bear_load(mut srv: ArkServer, i: u64, b: CreatureStrain) {
-    if srv.gameplay.rider_actor_idx[i] >= 0i32 || srv.gameplay.dragging[i] >= 0i32 {
-        let _ = srv.environment.bearers.insert(i)
-        srv.weigh(i)
-    } else if srv.environment.bearers.remove(i) { srv.weigh(i) }
+    srv.weigh(i)
     if i >= srv.inventories.len() { return }
     let grown = if srv.gameplay.is_baby[i] != 0u8 { srv.gameplay.baby_age[i] } else { 1.0f32 }
     let room = std.f32.max(srv.gameplay.max_weight[i] * grown, b.least_bag)
@@ -197,7 +207,7 @@ fn ArkServer.bear_load(mut srv: ArkServer, i: u64, b: CreatureStrain) {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue (0x0056ec70) StatusStateThresholds[1] Winded
 priv fn ArkServer.see_if_spent(mut srv: ArkServer, i: u64, b: CreatureStrain) {
     if !(srv.actors.max_stamina[i] > 0.0f32) { return }
-    if srv.actors.stamina[i] <= 0.0f32 { srv.actors.exhausted[i] = 1u8 } else if srv.actors.stamina[i] > b.rested_at { srv.actors.exhausted[i] = 0u8 }
+    srv.actors.exhausted[i] = if srv.actors.stamina[i] / srv.actors.max_stamina[i] <= b.spent_at { 1u8 } else { 0u8 }
 }
 
 /// Running, flying and swimming tire a ridden creature.
@@ -206,8 +216,8 @@ priv fn ArkServer.creature_tires(mut srv: ArkServer, i: u64, b: CreatureStrain, 
     if srv.gameplay.rider_actor_idx[i] < 0i32 || srv.actors.stamina[i] <= 0.0f32 { return }
     let moving = is_under_way(srv.actors, i)
     let mode = srv.actors.mode[i]
-    let rate = if creature_runs(srv.actors, srv.gameplay, i, b) { b.running }
-        else if !b.swimmer && (mode == MODE_FLYING || (mode == MODE_SWIMMING && !b.lands_on_water && (moving || (b.breathes && !srv.buff_allows(i, "bAllowSwimmingStaminaRecovery"))))) { b.hovering * (if moving { 1.0f32 } else { HOVER_SHARE }) }
+    let rate = if b.switched_on(b.runs_tire, true) && creature_runs(srv.actors, srv.gameplay, i, b) { b.running }
+        else if b.switched_on(b.strokes_tire, true) && !b.swimmer && (mode == MODE_FLYING || (mode == MODE_SWIMMING && !b.lands_on_water && (moving || (b.breathes && !srv.buff_allows(i, "bAllowSwimmingStaminaRecovery"))))) { b.hovering * (if moving { 1.0f32 } else { HOVER_SHARE }) }
         else { 0.0f32 }
     let amount = rate * secs
     if !(amount < 0.0f32) { return }

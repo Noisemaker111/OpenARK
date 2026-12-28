@@ -61,7 +61,8 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    grab, roll), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
-   Idle wild walkers pick their next place, walk and pause as ARK's do (`wandering.blood`). The scorer
+   Idle wild walkers pick their next place, walk and pause as ARK's do (`wandering.blood`). A walking creature steps
+   over a low edge, slides along what it cannot pass, and is told of at the speed it really moved (`creature_walls.blood`). The scorer
    counts which creatures a random walk brought into view, so a change to walking moves a few features by chance.
 4. **Survival stats and crafting**: survivors take fall damage (cooked `MaxFallSpeed`,
    `FallDamageMultiplier`), lose breath under water and drown (`survivor_environment.blood`).
@@ -343,8 +344,8 @@ skins are only obtainable by admin give, and no stock client.
 
 Bows, thrown spears, instant-hit guns and projectile launchers (Tek rifle, rocket launcher, the
 Longneck loaded with a tranquilizer dart) fire over the stock weapon RPCs (`ranged_weapons.blood`):
-clip, reload, ammunition, durability, server-flown projectiles, checked hit reports, torpor, full-damage
-explosions on creatures, survivors and structures. Guns, launchers, ammunition and armor come from
+clip, reload, ammunition, durability, server-flown projectiles, checked hit reports, torpor, and
+explosions on creatures, survivors and structures that fade towards their edge (`shot_rules.blood`). Guns, launchers, ammunition and armor come from
 `gear_items.blood` (rebuilt with `bun blood-ark-server/gen-gear.ts`). Ammunition goes on a weapon by
 the ammunition Blueprint's own item list.
 

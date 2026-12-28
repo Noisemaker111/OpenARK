@@ -16,13 +16,15 @@ pub struct AdminState {
     pub motd: str
     /// Directory the lists are kept in; empty keeps them in memory only.
     pub dir: str
+    /// What a banned account was called when it was banned.
+    pub banned_names: Map<u64, str>
     /// Connections being closed, with when to close them.
     pub leaving: Vec<(u64, u64)>
 }
 
 /// @derived ShooterGameServer.pdb AShooterGameMode BannedList
 pub fn AdminState.empty() -> AdminState {
-    AdminState { password: "", admins: Vec.new<u64>(), motd: "", dir: "", leaving: Vec.new<(u64, u64)>() }
+    AdminState { password: "", admins: Vec.new<u64>(), motd: "", dir: "", banned_names: Map.new<u64, str>(), leaving: Vec.new<(u64, u64)>() }
 }
 
 /// Reads the ban list, the join-anyway list and the message of the day kept in `dir`.
@@ -30,26 +32,31 @@ pub fn AdminState.empty() -> AdminState {
 pub fn ArkServer.load_admin_lists(mut srv: ArkServer, dir: str) needs { std.sys.Fs } {
     srv.admin.dir = dir.clone()
     srv.handshake_cfg.banned = read_id_list("$dir/BanList.txt")
+    for (id, name) in read_id_lines("$dir/BanList.txt") { if !name.is_empty() { srv.admin.banned_names.insert(id, name.clone()) } }
     srv.handshake_cfg.join_no_check = read_id_list("$dir/PlayersJoinNoCheckList.txt")
     srv.admin.motd = try { std.text.from_utf8_lossy(std.sys.Fs.read("$dir/MessageOfTheDay.txt")?.view_of()) } catch { std.sys.IoError { .. } => "" }
 }
 
-/// One steam id a line.
+/// The accounts of a list, one a line.
 /// @derived ShooterGameServer.pdb AShooterGameMode::LoadBannedList
 priv fn read_id_list(path: str) -> Vec<u64> needs { std.sys.Fs } {
     let out = Vec.new<u64>()
-    let text = try { std.text.from_utf8_lossy(std.sys.Fs.read(path)?.view_of()) } catch { std.sys.IoError { .. } => "" }
-    let value = 0u64
-    let bytes = std.bytes.of_str(text)
-    for i in 0..bytes.len() {
-        let b = bytes[i]
-        if b >= 48u8 && b <= 57u8 { value = value.wrapping_mul(10u64).wrapping_add((b - 48u8).to_u64()) }
-        else if b == 10u8 && value != 0u64 {
-            out.push(value)
-            value = 0u64
-        }
+    for (id, _) in read_id_lines(path) { out.push(id) }
+    out
+}
+
+/// Each account of a list with the name written behind it: `id` or `id,name`.
+/// @derived ShooterGameServer.pdb AShooterGameMode::LoadBannedList ParseIntoArrayLines, Split(",")
+priv fn read_id_lines(path: str) -> Vec<(u64, str)> needs { std.sys.Fs } {
+    let out = Vec.new<(u64, str)>()
+    let lines = (try { std.text.from_utf8_lossy(std.sys.Fs.read(path)?.view_of()) } catch { std.sys.IoError { .. } => "" }).split("\n")
+    for i in 0..lines.len() {
+        // Only the first comma parts them: a name may have its own.
+        let line = lines[i].trim()
+        let at = line.find(",") catch { std.NotFound { .. } => line.len() }
+        let id = read_u64_text(line[0u64..at].clone())
+        if id != 0u64 { out.push((id, if at < line.len() { line[at + 1u64..line.len()].clone() } else { "" })) }
     }
-    if value != 0u64 { out.push(value) }
     out
 }
 
@@ -61,7 +68,16 @@ priv fn ArkServer.save_admin_file(mut srv: ArkServer, name: str, text: str) need
     }
 }
 
-/// @derived ShooterGameServer.pdb AShooterGameMode::SaveBannedList
+/// The ban list as ARK keeps it: the account, a comma and its name on every line, known or not.
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveBannedList (0x00d1f340) BannedMap
+priv fn ban_lines(ids: Vec<u64>, names: Map<u64, str>) -> str {
+    let lines = Vec.new<str>()
+    for i in 0..ids.len() { lines.push("${ids[i]},${names.get_cloned(ids[i]) ?? ""}\r\n") }
+    std.text.join(lines, "")
+}
+
+/// One account a line.
+/// @derived ShooterGameServer.pdb AShooterGameMode PlayersJoinNoCheckList.txt
 priv fn id_lines(ids: Vec<u64>) -> str {
     let lines = Vec.new<str>()
     for i in 0..ids.len() { lines.push("${ids[i]}\n") }
@@ -77,7 +93,7 @@ priv fn ArkServer.list_player(mut srv: ArkServer, ban: bool, id: u64, on: bool) 
         if held[i] != id { next.push(held[i]) }
     }
     if on { next.push(id) }
-    let text = id_lines(next.clone())
+    let text = if ban { ban_lines(next.clone(), srv.admin.banned_names) } else { id_lines(next.clone()) }
     if ban {
         srv.handshake_cfg.banned = move next
         srv.save_admin_file("BanList.txt", text)
@@ -133,7 +149,10 @@ pub fn ArkServer.finish_kicks(mut srv: ArkServer, now_ms: u64) needs { std.sys.F
 pub fn ArkServer.remove_player(mut srv: ArkServer, name: str, id: str, ban: bool) -> str needs { std.sys.Fs } {
     let found: Option<u64> = if srv.joined_named(id) is .Some(pi) { .Some(pi) } else { srv.joined_named(name) }
     let sid = match found { .Some(pi) => srv.peers[pi].handshake.steam_id, .None => read_u64_text(id) }
-    if ban && sid != 0u64 { srv.list_player(true, sid, true) }
+    if ban && sid != 0u64 {
+        if found is .Some(pi) { srv.admin.banned_names.insert(sid, srv.peers[pi].handshake.player_name.clone()) }
+        srv.list_player(true, sid, true)
+    }
     let shown = match found { .Some(pi) => srv.peers[pi].handshake.player_name.clone(), .None => id.clone() }
     if found is .Some(pi) { srv.turn_out(pi, if ban { "You are banned from this server." } else { "You have been kicked." }) }
     else if !ban || sid == 0u64 { return "No player $id $name" }

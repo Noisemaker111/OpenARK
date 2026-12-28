@@ -1,0 +1,247 @@
+/// What happens while an animation plays, and when: a footstep, a sound, a swing that may hit. Every sequence and montage of
+/// ARK carries such moments; which of them a step of time passes is decided here as ARK decides it.
+/// Checked against ARK's own functions: families `moments` and `montages` (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// @derived ShooterGame.pdb FAnimNotifyEvent
+@derive(Copy)
+pub struct AnimMoment {
+    /// Seconds into the animation, and by how much it comes sooner or later than that.
+    pub at: f32 = 0.0f32
+    pub offset: f32 = 0.0f32
+    pub end_offset: f32 = 0.0f32
+    /// How much of the animation must be seen for it to happen.
+    pub least: f32 = 0.0f32
+    /// It goes on for so long; without it, it happens at once.
+    pub lasts: f32 = 0.0f32
+    pub goes_on: bool = false
+    /// Which of the animation's `doings`; `.None`: nothing comes of it.
+    pub doing: Option<u64> = .None
+}
+
+/// What happens at a moment: the class of ARK's that does it, and its settings.
+pub struct AnimDoing {
+    /// `AnimNotify_PlaySound_C`, or empty when there is only a name.
+    pub kind: str = ""
+    pub name: str = ""
+    pub settings: Vec<DropProp> = []
+}
+
+/// A part of a montage that is played on its own or leads to another.
+/// @derived ShooterGame.pdb FCompositeSection
+@derive(Eq, Show)
+pub struct AnimSection {
+    pub name: str
+    pub at: f32 = 0.0f32
+    pub next: str = ""
+}
+
+/// A piece of another animation in a montage.
+/// @derived ShooterGame.pdb FAnimSegment
+pub struct AnimPiece {
+    /// Which of the book's animations.
+    pub of: Option<u64> = .None
+    pub at: f32 = 0.0f32
+    pub from: f32 = 0.0f32
+    pub to: f32 = 0.0f32
+    pub rate: f32 = 1.0f32
+    pub times: i64 = 1i64
+}
+
+/// @derived ShooterGame.pdb FSlotAnimationTrack
+pub struct AnimSlot {
+    pub name: str
+    /// Montages in slots of one group push each other out. The skeleton says which group a slot is in.
+    pub group: str = "DefaultGroup"
+    pub pieces: Vec<AnimPiece> = []
+}
+
+/// Where a montage asks the game whether to go on another way.
+/// @derived ShooterGame.pdb FBranchingPoint
+@derive(Copy)
+pub struct AnimBranch {
+    pub at: f32 = 0.0f32
+    pub offset: f32 = 0.0f32
+    pub name: u64 = 0u64
+}
+
+/// @derived ShooterGame.pdb UAnimSequenceBase, UAnimMontage
+pub struct AnimPicture {
+    pub path: str = ""
+    pub skeleton: str = ""
+    pub montage: bool = false
+    /// It is added to what is shown without it.
+    pub adds: bool = false
+    pub long: f32 = 0.0f32
+    pub rate: f32 = 1.0f32
+    pub moments: Vec<AnimMoment> = []
+    pub doings: Vec<AnimDoing> = []
+    pub sections: Vec<AnimSection> = []
+    pub slots: Vec<AnimSlot> = []
+    pub branches: Vec<AnimBranch> = []
+    pub branch_names: Vec<str> = []
+    pub blend_in: f32 = 0.25f32
+    pub blend_out: f32 = 0.25f32
+    /// Whoever plays it lets it stand still at its end.
+    pub stays: bool = false
+    /// It moves the one who plays it.
+    pub carries: bool = false
+}
+
+/// ARK puts the moments and the branches in order when it loads them.
+/// @derived ShooterGame.pdb UAnimSequenceBase::SortNotifies, UAnimMontage::SortAnimBranchingPointByTime
+pub fn AnimPicture.in_order(mut p: AnimPicture) {
+    sort_as_ark(mut p.moments) { a, b => a.offset + a.at < b.offset + b.at }
+    sort_as_ark(mut p.branches) { a, b => a.offset + a.at < b.offset + b.at }
+}
+
+/// The moments between two times of the animation, forward or backward, by their place among `moments`.
+/// @derived ShooterGame.pdb UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions
+pub fn AnimPicture.moments_between(p: AnimPicture, from: f32, to: f32, mut out: Vec<u64>) {
+    if from == to { return }
+    for i in 0..p.moments.len() {
+        let m = p.moments[i]
+        let begins = m.offset + m.at
+        let ends = begins + m.lasts + m.end_offset
+        let met = if from <= to { begins <= to && from < ends } else { begins < from && to <= ends }
+        if met { out.push(i) }
+    }
+}
+
+/// The moments that `step` seconds from `at` pass, round and round when it repeats.
+/// @derived ShooterGame.pdb UAnimSequenceBase::GetAnimNotifies
+pub fn AnimPicture.moments_over(p: AnimPicture, at: f32, step: f32, repeats: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if p.moments.is_empty() || step == 0.0f32 || p.long <= 0.0f32 { return out }
+    let (forward, from, left) = (step >= 0.0f32, at, step)
+    loop {
+        let to = from + left
+        let past = to < 0.0f32 || to > p.long
+        if past { to = if to < 0.0f32 { 0.0f32 } else { p.long } }
+        p.moments_between(from, to, mut out)
+        if !past || !repeats { return out }
+        left -= to - from
+        from = if forward { 0.0f32 } else { p.long }
+    }
+}
+
+/// Where an animation of `long` seconds is `step` later than `at`.
+/// @derived ShooterGame.pdb FAnimationRuntime::AdvanceTime
+@budget(max_heap_allocs: 0)
+pub fn anim_time_after(at: f32, step: f32, long: f32, repeats: bool) -> f32 {
+    let t = step + at
+    if t >= 0.0f32 && t <= long { return t }
+    if !repeats { return if t < 0.0f32 { 0.0f32 } else { long } }
+    if long == 0.0f32 { return t }
+    let r = t % long
+    if r < 0.0f32 { r + long } else { r }
+}
+
+/// How fast a piece is played; `rate` is that of the animation it is of.
+/// @derived ShooterGame.pdb FAnimSegment::GetValidPlayRate
+@budget(max_heap_allocs: 0)
+pub fn AnimPiece.speed(p: AnimPiece, rate: f32) -> f32 {
+    let r = rate * p.rate
+    if std.f32.abs(r) < 0.00000001f32 { 1.0f32 } else { r }
+}
+
+/// @derived ShooterGame.pdb FAnimSegment::GetLength
+@budget(max_heap_allocs: 0)
+pub fn AnimPiece.long(p: AnimPiece, rate: f32) -> f32 { (p.to - p.from) * p.times.to_f32() / p.speed(rate) }
+
+/// Which time of its own animation a piece shows at the time `at` of the montage.
+/// @derived ShooterGame.pdb FAnimSegment::ConvertTrackPosToAnimPos
+pub fn AnimPiece.shows(p: AnimPiece, rate: f32, at: f32) -> f32 {
+    let once = p.to - p.from
+    let gone = (at - p.at) * p.speed(rate)
+    let rounds = std.f32.round_ties_even(gone / once * 2.0f32 - 0.5f32).to_i64() >> 1i64
+    let round = std.num.min(rounds, std.num.max(p.times - 1i64, 0i64))
+    p.from + gone - round.to_f32() * once
+}
+
+/// The moments of the animation `of` that a montage passes in this piece between two of its times.
+/// @derived ShooterGame.pdb FAnimSegment::GetAnimNotifiesFromTrackPositions
+pub fn AnimPiece.moments_between(p: AnimPiece, of: AnimPicture, from: f32, to: f32, mut out: Vec<u64>) {
+    let forward = from <= to
+    let end = p.long(of.rate) + p.at
+    let (first, last) = if forward { (from, to) } else { (to, from) }
+    if !(first < end && p.at < last) || of.montage { return }
+    let speed = p.speed(of.rate)
+    let begin = if forward { if from < p.at { p.at } else { from } } else if end < from { end } else { from }
+    let here = p.shows(of.rate, begin)
+    let left = to - from
+    let turn = if forward { p.to } else { p.from }
+    for _ in 0..std.num.max(p.times, 1i64) {
+        if !(left > 0.0f32) { return }
+        let until = (turn - here) / speed
+        if std.f32.abs(left) < std.f32.abs(until) {
+            let there = p.shows(of.rate, to)
+            if if forward { there >= here } else { there <= here } { of.moments_between(here, there, mut out) }
+            return
+        }
+        if if forward { turn >= here } else { turn <= here } { of.moments_between(here, turn, mut out) }
+        left -= until
+        here = if forward { p.from } else { p.to }
+    }
+}
+
+/// The animations the game has read, by number.
+pub struct AnimBook { pub pictures: Vec<AnimPicture> = [] }
+
+/// A moment that has come.
+@derive(Copy, Eq, Show)
+pub struct AnimHappens {
+    pub picture: u64
+    pub moment: u64
+}
+
+/// What a moment does: it happens, or it begins, goes on and ends.
+@derive(Copy, Eq, Show)
+pub enum AnimTurn { Happens, Begins, GoesOn, Ends }
+
+/// The moments of whoever is moved by animations, from frame to frame.
+pub struct AnimMoments {
+    /// Those of this frame.
+    pub now: Vec<AnimHappens> = []
+    priv going: Vec<AnimHappens> = []
+}
+
+/// Moments of an animation that is seen this much. One that goes on counts once a frame.
+/// @derived ShooterGame.pdb UAnimInstance::AddAnimNotifies
+pub fn AnimMoments.add(mut m: AnimMoments, book: AnimBook, met: Vec<AnimHappens>, seen: f32) {
+    for i in 0..met.len() {
+        let what = book.pictures[met[i].picture].moments[met[i].moment]
+        if !(what.least <= seen) || (what.goes_on && m.now.contains(met[i])) { continue }
+        m.now.push(met[i])
+    }
+}
+
+/// What this frame's moments do, in ARK's order. A frame without time does nothing.
+/// @derived ShooterGame.pdb UAnimInstance::TriggerAnimNotifies
+pub fn AnimMoments.play(mut m: AnimMoments, book: AnimBook, dt: f32) -> Vec<(AnimTurn, AnimHappens)> {
+    let out: Vec<(AnimTurn, AnimHappens)> = []
+    if dt == 0.0f32 { return out }
+    let (begun, going): (Vec<AnimHappens>, Vec<AnimHappens>) = ([], [])
+    for i in 0..m.now.len() {
+        let a = m.now[i]
+        if !book.pictures[a.picture].moments[a.moment].goes_on {
+            if book.pictures[a.picture].moments[a.moment].doing is .Some(_) { out.push((.Happens, a)) }
+            continue
+        }
+        let was: Option<u64> = .None
+        for k in 0..m.going.len() { if m.going[k] == a { was = .Some(k); break } }
+        if was is .Some(k) {
+            // The last one takes the place of the one that is taken out.
+            let last = m.going.pop() catch { NotFound { .. } => continue }
+            if k < m.going.len() { m.going[k] = last }
+        } else {
+            begun.push(a)
+        }
+        going.push(a)
+    }
+    for i in 0..m.going.len() { out.push((.Ends, m.going[i])) }
+    for i in 0..begun.len() { out.push((.Begins, begun[i])) }
+    for i in 0..going.len() { out.push((.GoesOn, going[i])) }
+    m.going = going
+    out
+}

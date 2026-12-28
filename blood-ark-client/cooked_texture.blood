@@ -1,0 +1,139 @@
+/// A texture as its file keeps it: every size it was made in, how it is packed, and how it repeats past its edge.
+namespace blood_ark_client
+
+pub struct CookedMip {
+    pub width: u32
+    pub height: u32
+    pub bytes: Vec<u8>
+}
+
+/// @derived UTexture2D::Serialize, FTexturePlatformData::Serialize (ShooterGame.pdb)
+pub struct CookedTexture {
+    pub format: str
+    pub srgb: bool
+    pub across: u32
+    pub down: u32
+    pub mips: Vec<CookedMip>
+    /// Which of its largest sizes could not be had, and why.
+    pub wanting: str
+}
+
+/// This size is in a split file. @derived EBulkDataFlags (ShooterGame.pdb)
+const BULKDATA_SPLIT: u32 = 0x80u32
+
+/// @derived TextureAddress (ShooterGame.pdb)
+priv fn cooked_edge(p: UmgProps, name: str) -> u32 {
+    match p.text_opt(name) ?? "TA_Wrap" {
+        "TA_Clamp" => WGPU_ADDR_CLAMP
+        "TA_Mirror" => WGPU_ADDR_MIRROR
+        _ => WGPU_ADDR_REPEAT
+    }
+}
+
+/// The same texture where it was before it went into the seek-free copy of the map: that copy keeps some largest sizes in a split
+/// file beside it. A texture of a package of its own is whole there, and one of the map's in the map's other copy.
+/// @derived FUntypedBulkData::Serialize, FPaths::GameSeekFreeContentDir (ShooterGame.pdb)
+priv fn WornFiles.whole(mut w: WornFiles, file: u64, export: u64) -> CookedTexture needs { std.sys.Fs } fails { Ue4Error } {
+    let name = w.files[file].pkg.exports[export - 1u64].object_name.clone()
+    let outer = w.files[file].pkg.exports[export - 1u64].outer
+    if outer > 0i32 {
+        let of = w.files[file].pkg.exports[(outer - 1i32).to_u64()].object_name.clone()
+        if of.starts_with("/") {
+            let (f, e) = w.find(file, UmgObjRef { name: name.clone(), package: move of, class_name: "Texture2D", export_idx: 0u64 })?
+            return w.picture(f, e)?
+        }
+    }
+    let path = w.files[file].path.replace("/SeekFreeContent/", "/Content/")
+    if path == w.files[file].path { fail uerr("$name keeps a size in a split file") }
+    let at = w.files.len()
+    for i in 0..w.files.len() { if w.files[i].path == path { at = i } }
+    if at == w.files.len() { w.files.push(worn_open(path, path)?) }
+    for i in 0..w.files[at].pkg.exports.len() {
+        if w.files[at].pkg.exports[i].object_name == name && w.files[at].pkg.class_of(w.files[at].pkg.exports[i]) == "Texture2D" { return w.picture(at, i + 1u64)? }
+    }
+    fail uerr("$path holds no $name")
+}
+
+/// Reads all of a texture's sizes, largest first. `export` counts from one.
+/// @derived FTexturePlatformData::SerializeCooked, FTexture2DMipMap::Serialize, FUntypedBulkData::Serialize (ShooterGame.pdb)
+pub fn WornFiles.picture(mut w: WornFiles, file: u64, export: u64) -> CookedTexture needs { std.sys.Fs } fails { Ue4Error } {
+    let pkg = w.files[file].pkg
+    let ex = pkg.exports[export - 1u64]
+    let name = ex.object_name.clone()
+    let raw = worn_read(w.files[file].path, ex.serial_offset, ex.serial_size)?
+    let d = raw.view_of()
+    let r = Reader.new(d.len())
+    let p = umg_read_tagged(pkg, d, mut r, 0u32)?
+    let at = r.pos + 4u64
+    while at + 3u64 <= d.len() && !(d[at] == 80u8 && d[at + 1u64] == 70u8 && d[at + 2u64] == 95u8) { at += 1u64 }
+    if at + 3u64 > d.len() { fail uerr("$name is no picture") }
+    r.pos = at - 4u64
+    let format = r.fstring(d)?
+    r.skip(4u64)?
+    let n = r.count(d, 24u64)?
+    let mips = Vec.new<CookedMip>()
+    let bulk = pkg.bulk_data_start.to_i64()
+    let split = false
+    let srgb = p.bool_opt("SRGB") ?? true
+    let across = cooked_edge(p, "AddressX")
+    let down = cooked_edge(p, "AddressY")
+    for _ in 0..n {
+        r.skip(4u64)?
+        let flags = r.u32(d)?
+        r.skip(4u64)?
+        let size = r.i32(d)?.to_u64()
+        let off = r.i64(d)?
+        let bytes = Vec.new<u8>()
+        // Kept right here, or behind everything else in the file.
+        if (flags & BULKDATA_FORCE_INLINE_PAYLOAD) != 0u32 {
+            let from = r.pos
+            r.skip(size)?
+            bytes = d[from..r.pos].to_vec()
+        } else {
+            if (flags & BULKDATA_SPLIT) != 0u32 { split = true } else { bytes = worn_read(w.files[file].path, (bulk + off).to_u64(), size)? }
+        }
+        let width = r.i32(d)?.to_u32()
+        mips.push(CookedMip { width, height: r.i32(d)?.to_u32(), bytes: move bytes })
+    }
+    if split {
+        let whole = w.whole(file, export) catch {
+            Ue4Error { detail } => {
+                // Its smaller sizes are here all the same: ARK shows those too until the largest have come.
+                while !mips.is_empty() && mips[0u64].bytes.is_empty() { let _ = mips.remove(0u64) catch { std.NotFound { .. } => fail uerr("$name holds no picture") } }
+                if mips.is_empty() { fail uerr(detail) }
+                return CookedTexture { format: move format, srgb, across, down, mips: move mips, wanting: "$name is drawn from ${mips[0u64].width} by ${mips[0u64].height} at most: $detail" }
+            }
+        }
+        let last = mips.len() - 1u64
+        if whole.mips.len() != mips.len() || whole.mips[last].bytes.view_of() != mips[last].bytes.view_of() { fail uerr("$name is not the same in both copies of the map") }
+        return whole
+    }
+    if mips.is_empty() { fail uerr("$name holds no picture") }
+    CookedTexture { format: move format, srgb, across, down, mips: move mips, wanting: "" }
+}
+
+/// Gives a texture to the graphics card, every size exactly as its file has it.
+/// @derived FTexture2DResource::InitRHI, FTexture2DResource::GetData (ShooterGame.pdb)
+pub fn CookedTexture.upload(t: CookedTexture) -> u64 needs { WgpuFfi } fails { Ue4Error } {
+    let (plain, srgb, block, each) = match t.format {
+        "PF_B8G8R8A8" => (WGPU_FMT_BGRA8_UNORM, WGPU_FMT_BGRA8_UNORM_SRGB, 1u32, 4u32)
+        "PF_G8" => (WGPU_FMT_R8_UNORM, WGPU_FMT_R8_UNORM, 1u32, 1u32)
+        "PF_DXT1" => (WGPU_FMT_BC1_RGBA_UNORM, WGPU_FMT_BC1_RGBA_UNORM_SRGB, 4u32, 8u32)
+        "PF_DXT5" => (WGPU_FMT_BC3_RGBA_UNORM, WGPU_FMT_BC3_RGBA_UNORM_SRGB, 4u32, 16u32)
+        "PF_BC5" => (WGPU_FMT_BC5_RG_UNORM, WGPU_FMT_BC5_RG_UNORM, 4u32, 16u32)
+        _ => fail uerr("a texture is packed as ${t.format}, which nothing here unpacks")
+    }
+    let tex = WgpuFfi.create_texture(
+        t.mips[0u64].width, t.mips[0u64].height, 1u32, t.mips.len().to_u32(), WGPU_DIM_2D,
+        if t.srgb { srgb } else { plain }, WGPU_TEX_BINDING | WGPU_TEX_COPY_DST, 0u32,
+    )
+    if tex == 0u64 { fail uerr("the graphics card takes no ${t.format} of ${t.mips[0u64].width} by ${t.mips[0u64].height}") }
+    for i in 0..t.mips.len() {
+        let across = (t.mips[i].width + block - 1u32) / block
+        let down = (t.mips[i].height + block - 1u32) / block
+        let need = across.to_u64() * down.to_u64() * each.to_u64()
+        if t.mips[i].bytes.len() < need { fail uerr("a ${t.format} of ${t.mips[i].width} by ${t.mips[i].height} is cut short") }
+        let _ = WgpuFfi.write_texture(tex, i.to_u32(), 0u32, 0u32, 0u32, across * block, down * block, 1u32, across * each, down, t.mips[i].bytes.view_of()[0u64..need])
+    }
+    WgpuFfi.create_view(tex, 0u32, WGPU_VDIM_2D, 0u32, t.mips.len().to_u32(), 0u32, 1u32, WGPU_ASPECT_ALL)
+}

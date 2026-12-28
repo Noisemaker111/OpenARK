@@ -180,6 +180,17 @@ pub fn ParticleFrame.place(f: ParticleFrame, v: ParticleVec) -> ParticleVec {
     }
 }
 
+/// The same place, added up in the order the card's numbers are.
+/// @derived ShooterGame.pdb FGPUSpriteParticleEmitterInstance::GetDynamicData
+@budget(max_heap_allocs: 0)
+pub fn ParticleFrame.spot(f: ParticleFrame, v: ParticleVec) -> ParticleVec {
+    ParticleVec {
+        x: f.o.x + v.z * f.z.x + v.y * f.y.x + v.x * f.x.x
+        y: f.o.y + v.z * f.z.y + v.y * f.y.y + v.x * f.x.y
+        z: f.o.z + v.z * f.z.z + v.y * f.y.z + v.x * f.x.z
+    }
+}
+
 /// First this, then the other.
 /// @derived ShooterGame.pdb VectorMatrixMultiply
 @budget(max_heap_allocs: 0)
@@ -265,6 +276,16 @@ pub fn ParticleFrame.turned(pitch: f32, yaw: f32, roll: f32, at: ParticleVec) ->
     }
 }
 
+/// A turn given in degrees: up and down, round, and over.
+/// @derived ShooterGame.pdb FRotator::Quaternion
+@budget(max_heap_allocs: 0)
+pub fn ParticleTurn.of_degrees(pitch: f32, yaw: f32, roll: f32) -> ParticleTurn {
+    let (sp, cp) = particle_sin_cos(pitch * 0.008726646f32)
+    let (sy, cy) = particle_sin_cos(yaw * 0.008726646f32)
+    let (sr, cr) = particle_sin_cos(roll * 0.008726646f32)
+    ParticleTurn { x: cr * sp * sy - sr * cp * cy, y: -(cr * sp * cy) - sr * cp * sy, z: cr * cp * sy - sr * sp * cy, w: cr * cp * cy + sr * sp * sy }
+}
+
 /// The turn that takes one way to the other.
 /// @derived ShooterGame.pdb FQuat::FindBetween
 @budget(max_heap_allocs: 0)
@@ -321,7 +342,7 @@ pub fn ParticleTurn.degrees(q: ParticleTurn) -> ParticleVec {
 /// An angle between -180 and 180.
 /// @derived ShooterGame.pdb VectorNormalizeRotator
 @budget(max_heap_allocs: 0)
-priv fn particle_half_circle(angle: f32) -> f32 {
+fn particle_half_circle(angle: f32) -> f32 {
     let turns = angle / 360.0f32
     let a = angle - turns.to_i32().to_f32() * 360.0f32
     if a < 0.0f32 { a += 360.0f32 }

@@ -112,6 +112,7 @@ priv fn answer_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Op
     if detail_like_ark(function, n) is .Some(v) { return .Some(v) }
     if clouds_like_ark(function, n) is .Some(v) { return .Some(v) }
     if sounds_like_ark(function, n) is .Some(v) { return .Some(v) }
+    if animations_like_ark(function, n) is .Some(v) { return .Some(v) }
     sky_like_ark(function, tables, n)
 }
 
@@ -279,6 +280,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     // A sky's own light tables, made once as the client makes them.
     let tables = ts_light_tables(TsAtmosphere {})
     let kinds = ParticleKinds.read()
+    let poses = PoseFiles {}
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -306,6 +308,10 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let ours = Vec.new<f32>()
                 if function == "UParticleSystemComponent::TickComponent" {
                     ours = effect_like_ark(kinds, c[1], n)?
+                } else if function == "UAnimSequence::GetAnimationPose" {
+                    // Too much to fetch for whoever only wants the other functions: then nothing answers it.
+                    if !std.sys.Fs.exists(POSE_FILES)? { break }
+                    ours = poses.like_ark(c[1], n)?
                 } else {
                     let .Some(own) = answer_like_ark(function, tables, n) else { break }
                     ours = own
@@ -323,7 +329,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let c = lines[i].split("\t")
                 if c.len() != 3u64 || c[0] != "%= $function" || !answered.contains(c[1]) { continue }
                 let packages = c[2].split(" ")
-                for k in 0..packages.len() { verdicts.push_str("${packages[k]}\twhole\t${if wrong.contains(c[1]) { "0\t1" } else { "1\t0" }}\t0\t\t\t\n") }
+                for k in 0..packages.len() { verdicts.push_str("${packages[k]}\t$function\t${if wrong.contains(c[1]) { "0\t1" } else { "1\t0" }}\t0\t\t\t\n") }
             }
             let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
             std.sys.write_text(list, std.text.join(s.lines, "\n"))?

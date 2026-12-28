@@ -11,7 +11,7 @@ priv fn ArkServer.throw_real(mut srv: ArkServer, path: str, at: u64, aside: f32,
 }
 
 /// One dodo with 10,000 health at (`x`, 600).
-priv fn ArkServer.sturdy_dodo(mut srv: ArkServer, x: f32) -> u64 needs { std.sys.Fs } {
+fn ArkServer.sturdy_dodo(mut srv: ArkServer, x: f32) -> u64 needs { std.sys.Fs } {
     let kind = srv.ensure_dino_species("Dodo_Character_BP_C") ?? 0u16
     let dodo = srv.spawn_wild_dino(kind, Vec3.new(x, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
     srv.actors.max_health[dodo] = 10000.0f32

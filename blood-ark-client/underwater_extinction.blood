@@ -54,6 +54,7 @@ pub struct MicParameter {
     pub r: f32
     pub g: f32
     pub b: f32
+    pub a: f32
 }
 
 /// The `ScalarParameterValues` and `VectorParameterValues` of one material instance export.
@@ -86,11 +87,11 @@ pub fn mic_parameters(pkg: Ue4Package, d: [u8]) -> Vec<MicParameter> {
         if (is_vec || is_scl) && str_eq_nocase(kind, "ArrayProperty") && psz >= 4i32 {
             let ar = Reader.at(p0, p0 + psz.to_u64())
             let cnt = ar.i32(d) catch { Ue4Error { .. } => 0i32 }
-            if cnt > 0i32 && cnt <= 64i32 {
+            if cnt > 0i32 {
                 for _ in 0..cnt {
                     let vname = ""
                     let sv = 0.0f32
-                    let cr = 0.0f32; let cg = 0.0f32; let cb = 0.0f32
+                    let cr = 0.0f32; let cg = 0.0f32; let cb = 0.0f32; let ca = 0.0f32
                     let got = false
                     loop () {
                         if ar.remaining() < 8u64 { break }
@@ -120,6 +121,7 @@ pub fn mic_parameters(pkg: Ue4Package, d: [u8]) -> Vec<MicParameter> {
                             cr = std.f32.from_bits(std.bytes.load_u32_le(d, sp0))
                             cg = std.f32.from_bits(std.bytes.load_u32_le(d, sp0 + 4u64))
                             cb = std.f32.from_bits(std.bytes.load_u32_le(d, sp0 + 8u64))
+                            ca = std.f32.from_bits(std.bytes.load_u32_le(d, sp0 + 12u64))
                             got = true
                         } else if is_scl && str_eq_nocase(spname, "ParameterValue") && str_eq_nocase(skind, "FloatProperty") && spsz >= 4i32 {
                             sv = std.f32.from_bits(std.bytes.load_u32_le(d, sp0))
@@ -128,7 +130,7 @@ pub fn mic_parameters(pkg: Ue4Package, d: [u8]) -> Vec<MicParameter> {
                         continue()
                     }
                     if got && !vname.is_empty() {
-                        out.push(MicParameter { name: vname, is_vector: is_vec, r: if is_vec { cr } else { sv }, g: cg, b: cb })
+                        out.push(MicParameter { name: vname, is_vector: is_vec, r: if is_vec { cr } else { sv }, g: cg, b: cb, a: ca })
                     }
                 }
             }

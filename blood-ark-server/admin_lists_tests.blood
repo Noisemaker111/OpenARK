@@ -1,0 +1,85 @@
+
+/// The admin's menu, asked for over UDP by two headless stock-protocol clients.
+namespace blood_ark_server
+
+/// The text fields of row `i` of the one list a call carries.
+priv fn row_text(args: Option<Vec<RepPropValue>>, i: u64) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Some(sent) = args else { return out }
+    let .Array { items } = sent[0] else { return out }
+    if i >= items.len() { return out }
+    let .Struct { fields } = items[i] else { return out }
+    for k in 0..fields.len() { if fields[k] is .Str { v } { out.push(v.clone()) } }
+    out
+}
+
+test "over UDP an admin reads who is here, banned and let in unchecked, and the server's settings" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let one = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move one)
+        let two = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move two)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(one, true)?
+        std.sys.Net.set_nonblocking(two, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("Admin lists", "TheIsland", std.sys.Net.local_port(gfd)?, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        let ember = join_as(one, mut srv, qfd, gfd, game, "Ember", "76561198000000780")?
+        let birch = join_as(two, mut srv, qfd, gfd, game, "Birch", "76561198000000781")?
+        srv.peers[0].blood_compat = false
+        srv.peers[1].blood_compat = false
+        srv.handshake_cfg.join_no_check = [76561198000000781u64, 76561198000000799u64].to_vec()
+        srv.handshake_cfg.banned = [76561198000000790u64, 76561198000000791u64].to_vec()
+        srv.admin.banned_names.insert(76561198000000791u64, "Thorn")
+        srv.bp_runtime.host.runtime_ini_overrides.insert("serversettings\u{0000}xpmultiplier", "2.5")
+        srv.bp_runtime.host.runtime_ini_overrides.insert("serversettings\u{0000}serverhardcore", "True")
+        let ps = ActorChannel.new(CH_IDX_PLAYER_STATE, ember.ps, build_player_state_layout())
+        let asks = ["ServerGetPlayerConnectedData", "ServerGetPlayerWhiteListedData", "ServerGetPlayerBannedData", "ServerGetAlivePlayerConnectedData", "ServerGetServerOptions"]
+        let polls = 1u64
+        for admin in [false, true] {
+            if admin { srv.admin.admins.push(0u64) }
+            ember.heard.clear()
+            for k in 0..asks.len() {
+                send_slice9_pc_rpc(one, mut ember.conn, game, mut ps, build_player_state_net_cache(), ember.ps, asks[k], Vec.new<RepPropValue>(), mut ember.pm, ember.cache)?
+            }
+            polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+            ember.listen(one)
+            // Anyone else is told nothing at all.
+            assert ember.last("ClientGetServerOptions").is_some() == admin && ember.last("ClientGetPlayerConnectedData").is_some() == admin
+        }
+        let here = row_text(ember.last("ClientGetPlayerConnectedData"), 1u64)
+        assert here == [srv.name_in_logs(srv.peers[1].player_actor_idx ?? 0u64), "Birch", "76561198000000781"].to_vec()
+        assert row_text(ember.last("ClientGetPlayerWhiteListedData"), 0u64)[1] == "Birch"
+        assert row_text(ember.last("ClientGetPlayerWhiteListedData"), 1u64) == ["76561198000000799", "76561198000000799", "76561198000000799"].to_vec()
+        assert row_text(ember.last("ClientGetPlayerBannedData"), 0u64)[1] == "Name Unknown" && row_text(ember.last("ClientGetPlayerBannedData"), 1u64)[1] == "Thorn"
+        assert ember.last("ClientGetAlivePlayerConnectedData") is .Some(alive) && alive[0] is .Array { items } && items.len() == 2u64
+        let .Some(told) = ember.last("ClientGetServerOptions") else { return }
+        let .Struct { fields } = told[0] else { return }
+        let names = listed_struct_fields(6u32).split(" ")
+        let checked = 0u64
+        for i in 0..names.len() {
+            let .Str { v } = fields[i] else { continue }
+            let want = match names[i] {
+                "MaxStructuresInRange:Str" => "10500", "XPMultiplier:Str" => "2.5", "TamingSpeedMultiplier:Str" => "1.0",
+                "ServerHardcore:Str" => "True", "ServerCrosshair:Str" => "True", "ServerForceNoHUD:Str" => "False", "DontAlwaysNotifyPlayerJoined:Str" => "True"
+                _ => { continue }
+            }
+            assert v == want
+            checked += 1u64
+        }
+        assert checked == 7u64
+        let _ = birch
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}

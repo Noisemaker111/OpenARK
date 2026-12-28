@@ -95,6 +95,8 @@ pub struct ParticleValue {
     pub sub: u64
     pub scale: f32
     pub bias: f32
+    /// The highest number in the table, as the file says.
+    pub most: f32
     pub table: Vec<f32>
     pub rule: Vec<ParticleRule>
 }
@@ -112,7 +114,7 @@ pub struct ParticleParam {
 
 /// A setting that nothing sets: always 0.
 pub fn ParticleValue.none() -> ParticleValue {
-    ParticleValue { op: 0u8, lock: 0u8, entries: 0u64, stride: 0u64, sub: 0u64, scale: 0.0f32, bias: 0.0f32, table: [], rule: [] }
+    ParticleValue { op: 0u8, lock: 0u8, entries: 0u64, stride: 0u64, sub: 0u64, scale: 0.0f32, bias: 0.0f32, most: 0.0f32, table: [], rule: [] }
 }
 
 /// Where in the table `t` falls: two rows, and how far from the first to the second.
@@ -189,7 +191,7 @@ pub fn ParticleValue.ends(v: ParticleValue) -> (ParticleVec, ParticleVec) {
 
 /// The curve at `t`: its low side and its high side.
 @budget(max_heap_allocs: 0)
-priv fn ParticleRule.curve(r: ParticleRule, t: f32) -> (ParticleVec, ParticleVec) {
+fn ParticleRule.curve(r: ParticleRule, t: f32) -> (ParticleVec, ParticleVec) {
     if r.keys.len() == 0u64 { return (PARTICLE_ZERO, PARTICLE_ZERO) }
     let (i, j, a) = scene_curve_place(r.keys.len(), t) { k => (r.keys[k].at, r.keys[k].mode) }
     let p = r.keys[i]
@@ -240,7 +242,7 @@ priv fn particle_brought(given: f32, mode: u8, from_low: f32, from_high: f32, to
 
 /// Makes the axes that follow another the same as it.
 @budget(max_heap_allocs: 0)
-priv fn particle_locked(v: ParticleVec, lock: u8) -> ParticleVec {
+fn particle_locked(v: ParticleVec, lock: u8) -> ParticleVec {
     if lock == 1u8 { return ParticleVec { x: v.x, y: v.x, z: v.z } }
     if lock == 2u8 { return ParticleVec { x: v.x, y: v.y, z: v.x } }
     if lock == 3u8 { return ParticleVec { x: v.x, y: v.y, z: v.y } }
@@ -249,7 +251,7 @@ priv fn particle_locked(v: ParticleVec, lock: u8) -> ParticleVec {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn particle_mirrored(mirror: u8, low: f32, high: f32) -> f32 {
+fn particle_mirrored(mirror: u8, low: f32, high: f32) -> f32 {
     if mirror == 1u8 { low } else if mirror == 2u8 { -high } else { high }
 }
 

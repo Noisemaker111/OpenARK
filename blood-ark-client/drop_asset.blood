@@ -233,6 +233,21 @@ priv fn drop_num(v: Option<DropValue>, fallback: f32) -> f32 {
     try { std.num.parse_f64(s)?.to_f32() } catch { std.Malformed { .. } => fallback }
 }
 
+/// A setting that is on or off.
+priv fn drop_yes(props: Vec<DropProp>, name: str, fallback: bool) -> bool {
+    let v = drop_text(drop_prop(props, name))
+    if v.is_empty() { fallback } else { v == "true" || v == "1" }
+}
+
+/// The settings inside a setting; none when the file leaves it out.
+priv fn drop_inside(v: Option<DropValue>) -> Vec<DropProp> {
+    let .Some(x) = v else { return [] }
+    match x {
+        .Struct { fields } => fields.clone()
+        _ => []
+    }
+}
+
 /// @derived UArrayProperty::SerializeItem (ShooterGame.pdb)
 priv fn drop_items(v: Option<DropValue>) -> Vec<DropValue> {
     let out = Vec.new<DropValue>()
@@ -829,7 +844,7 @@ priv fn drop_mesh(c: DropContent, p: DropPlacement, mut warnings: Vec<str>) -> R
             for k in 0..items.len() { slots.push(drop_ref_package(drop_ref(.Some(items[k].clone())))) }
         }
         sm.lods[0].clone()
-    } else if pkg.find_export_of_class("SkeletalMesh").is_some() {
+    } else if pkg.skinned_export().is_some() {
         let sk = match (try decode_skeletal_mesh(raw.view_of())) {
             .Ok(v) => v.clone()
             .Err(e) => return .Err("skeletal mesh ${p.mesh}: ${e.detail}")
@@ -903,7 +918,7 @@ priv fn load_drop_model(content_root: str, asset: str) -> Result<DropModel, str>
     for i in 0..d.exports.len() {
         let cls = d.exports[i].class_name.clone()
         if cls.ends_with("GeneratedClass") { is_blueprint = true }
-        if cls == "StaticMesh" || cls == "SkeletalMesh" {
+        if cls == "StaticMesh" || cls == "SkeletalMesh" || cls == "DestructibleMesh" {
             kind = cls.clone()
             mesh_name = d.exports[i].name.clone()
         }

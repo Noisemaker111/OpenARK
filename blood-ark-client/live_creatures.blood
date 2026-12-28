@@ -193,17 +193,10 @@ priv fn LiveDinoBank.add_part(
         let move_rel = spec.anim_rel.replace("-idle.uasset", "-move-fwd.uasset")
         let move_opt: Option<DecodedAnimSequence> = if move_rel != spec.anim_rel {
             let mfull = std.path.join(spec.content_root, move_rel)
-            match (try { Option.Some(std.sys.Fs.read(mfull)?) } catch { std.sys.IoError { .. } => .None }) {
-                .Some(mb) => {
-                    let bnames = Vec.with_capacity<str>(sk.bones.len())
-                    for bi in 0..sk.bones.len() { bnames.push(sk.bones[bi].name.clone()) }
-                    match (try { Option.Some(decode_anim_sequence(mb.view_of(), bnames.view_of())?) } catch { Ue4Error { .. } => .None }) {
-                        .Some(ma) => .Some(move ma)
-                        .None => .None
-                    }
-                }
-                .None => .None
-            }
+            let bnames = Vec.with_capacity<str>(sk.bones.len())
+            for bi in 0..sk.bones.len() { bnames.push(sk.bones[bi].name.clone()) }
+            // Its tracks count the bones of the skeleton it was made on, which are not the mesh's.
+            try { .Some(load_anim_sequence_file(mfull, spec.content_root, bnames.view_of())?) } catch { Ue4Error { .. } => .None }
         } else { .None }
         bank.parts.push(LiveDinoMeshPart {
             slot,
