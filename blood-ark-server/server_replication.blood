@@ -137,10 +137,10 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         movement.compressed_rotation_pitch = true
         if actor_idx < srv.metadata.len() { movement.rotation.pitch = srv.metadata[actor_idx].saved_pitch }
     }
-    if actor_idx < srv.gameplay.is_dead.len() && srv.gameplay.ai[actor_idx].replicate_velocity_hq {
+    if actor_idx < srv.gameplay.is_dead.len() && srv.gameplay.ai[actor_idx].told.speed_whole {
         movement.linear_velocity_hq = true
     }
-    if actor_idx < srv.gameplay.is_dead.len() && srv.gameplay.ai[actor_idx].replicate_rotation_hq {
+    if actor_idx < srv.gameplay.is_dead.len() && srv.gameplay.ai[actor_idx].told.turns_whole {
         movement.compressed_rotation = false
     }
     let _ = srv.layout_dino.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: move movement })

@@ -63,6 +63,50 @@ fn shows_colours(c: ClassSettings, coloured_skin: Option<bool>) -> bool {
 /// @derived ShooterGameServer.pdb UPrimalItem::UseItemOntoItem (0x008222d0) bIsItemSkin, MyItemType
 priv fn goes_on_items(s: ClassSettings) -> bool { s.on("bIsItemSkin") || s.text("MyItemType") == "WeaponAttachment" }
 
+/// What using one item on another does to both.
+struct UsedOnto {
+    /// One of the thing used is gone.
+    spent: bool = false
+    /// The other loses its colours, and nothing more happens.
+    clears_colours: bool = false
+    /// The other looks like it, in its colours, and keeps its own for when that comes off.
+    is_skin: bool = false
+    /// What a weapon holds goes back into the bag.
+    empties_clip: bool = false
+    /// It is the attachment on the other, or its ammunition, from now on.
+    is_choice: bool = false
+    /// The attachment that was on it goes back into the bag.
+    gives_back: bool = false
+}
+
+/// What a thing of class `s` does to one it is used on: a weapon or not (`arms`), with something of class `had` chosen for it.
+/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812d30), UPrimalItem::RemoveWeaponAccessory (0x00814160)
+fn used_onto(s: ClassSettings, arms: bool, had: Option<ClassSettings>) -> UsedOnto {
+    let u = UsedOnto { spent: is_spent_on(s) }
+    if s.on("bDragClearDyedItem") { u.clears_colours = true; return u }
+    if s.on("bIsItemSkin") { u.is_skin = true; return u }
+    u.empties_clip = arms && s.on("bUseOnItemWeaponRemoveClipAmmo")
+    u.is_choice = s.on("bUseOnItemSetIndexAsDestinationItemCustomData")
+    u.gives_back = u.is_choice && (if had is .Some(old) { is_spent_on(old) } else { false })
+    u
+}
+
+/// Whether one of these is gone once it was used on another item.
+/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812d30) bConsumeItemOnUse, bPreventConsumeItemOnDrag
+priv fn is_spent_on(s: ClassSettings) -> bool { s.on("bConsumeItemOnUse") && !s.on("bPreventConsumeItemOnDrag") }
+
+/// Takes the one that was used on another item out of the bag.
+/// @derived ShooterGameServer.pdb UPrimalItem::Used (0x00812d30) IncrementItemTemplateQuantity
+fn ArkServer.spend_dragged(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) {
+    let inv_guid = srv.peers[pi].inv_comp_guid
+    let .Some((_, left, _)) = srv.inventories[ai].remove_by_id(id, 1u32) else { return }
+    if left == 0u32 {
+        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, id, false))
+    } else {
+        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, id, left.to_i32()))
+    }
+}
+
 /// Whether item `worn` of survivor `pi` may go on their item `host`.
 /// @derived ShooterGameServer.pdb UPrimalItem::CanUseWithItemSource (0x00821080)
 priv fn ArkServer.may_go_onto(mut srv: ArkServer, pi: u64, worn: InventoryItem, host: InventoryItem) -> bool needs { std.sys.Fs } {
@@ -110,27 +154,24 @@ pub fn ArkServer.wear_dragged_item(mut srv: ArkServer, pi: u64, args: Vec<RepPro
     if skin && item.skin != ITEM_NONE { return true }
     if !skin && item.accessory == source.kind { return true }
     if !srv.may_go_onto(pi, source, item) { return true }
-    if skin {
+    let s = srv.item_settings(source.kind)
+    let had: Option<ClassSettings> = if item.accessory == ITEM_NONE { .None } else { .Some(srv.item_settings(item.accessory)) }
+    let used = used_onto(s, !srv.item_settings(item.kind).text("WeaponTemplate").is_empty(), had)
+    if used.is_skin {
         srv.inventories[ai].items[target].skin = source.kind
-        // It shows the skin's colours, and keeps its own for when that comes off.
         srv.inventories[ai].items[target].own_colors = item.colors
         srv.inventories[ai].items[target].colors = source.colors
-    } else {
-        // Chosen ammunition and an attachment share `ItemCustomClass`: the special rounds come out.
-        if item.clip.ammo_kind != ITEM_NONE {
-            srv.unload_weapon(pi, ai, item.id)
-            srv.inventories[ai].items[target].clip = WeaponClip.empty()
+    }
+    if used.empties_clip { srv.unload_weapon(pi, ai, item.id) }
+    if used.is_choice {
+        // Chosen ammunition and an attachment share `ItemCustomClass`.
+        if srv.inventories[ai].find_by_id(item.id) is .Some(now) {
+            srv.inventories[ai].items[now].clip.ammo_kind = ITEM_NONE
+            srv.inventories[ai].items[now].accessory = source.kind
         }
-        srv.inventories[ai].items[target].accessory = source.kind
     }
-    let inv_guid = srv.peers[pi].inv_comp_guid
-    let .Some((_, left, _)) = srv.inventories[ai].remove_by_id(source.id, 1u32) else { return true }
-    if left == 0u32 {
-        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, source.id, false))
-    } else {
-        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, source.id, left.to_i32()))
-    }
-    if !skin && item.accessory != ITEM_NONE { srv.grant_player_item_and_replicate(pi, ai, item.accessory, 1u32) }
+    if used.spent { srv.spend_dragged(pi, ai, source.id) }
+    if used.gives_back { srv.grant_player_item_and_replicate(pi, ai, item.accessory, 1u32) }
     srv.worn_changed(pi, ai, item.id)
     true
 }

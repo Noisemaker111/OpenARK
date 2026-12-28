@@ -96,13 +96,7 @@ pub fn ArkServer.dye_dragged_item(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     let item = srv.inventories[ai].items[onto]
     let .Some(after) = srv.coloured_with(item, source, part) else { return true }
     srv.inventories[ai].items[onto] = after
-    let inv_guid = srv.peers[pi].inv_comp_guid
-    let .Some((_, left, _)) = srv.inventories[ai].remove_by_id(source.id, 1u32) else { return true }
-    if left == 0u32 {
-        let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, source.id, false))
-    } else {
-        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, source.id, left.to_i32()))
-    }
+    srv.spend_dragged(pi, ai, source.id)
     srv.weigh(ai)
     srv.worn_changed(pi, ai, item.id)
     true
