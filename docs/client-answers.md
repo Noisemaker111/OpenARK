@@ -175,6 +175,20 @@ by the actual name so it is independent of registration order. Bounded, initiali
 both before and after the call. A reference to unknown memory is still a miss. Static numeric constants are
 initialized by the executable outside the argument arena before a question is retried.
 
+For Slate widgets, give the client asker the private Engine directory from the Steam depot.
+
+```
+bash tools/native-answers.sh client /var/tmp/slate.tsv --slate "$ARK_DIR/Engine" --family screen --family widget --family HUD
+```
+
+The client runs FCoreStyle::ResetToDefault before constructing widgets. It checks the local Engine
+directories and the regular Roboto font. The emulated name table also exposes each interned name to
+code that reads the engine's name pool directly. File queries are available only during startup.
+The style copies some obsolete brush fields before initializing them, so the asker starts a fresh
+image twice, filling startup allocations first with zero and then with 0xa5. It replaces the output
+only if both complete files agree, including calls, writes, branch coverage and failure reasons.
+The rate printed for each pass excludes the other pass. No application window or renderer is created.
+
 The client and server also share a standalone world with one persistent level and the server asker's clock.
 The level owns its actor array. Its first entry is the game's own world settings. ARK constructs those settings,
 the game state and the game instance. Ordinary actors have the level as their outer object. Class defaults
