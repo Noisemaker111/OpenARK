@@ -2689,35 +2689,21 @@ pub fn umg_measure_text_line_px(font: UmgFont, text: str, scale: f32) -> f32 {
     w
 }
 
-/// Wraps text into visual lines honoring explicit newlines and optional `AutoWrapText` width.
-/// @derived FSlateTextLayout::CreateLineViews (PrimalEarth/UI/CookingUI.uasset)
+/// The lines of a text as they are drawn: its own, and with `auto_wrap` those that fit in `max_width` pixels.
+/// @derived FTextLayout::FlowLayout (ShooterGame.pdb)
 pub fn umg_wrap_text_lines(font: UmgFont, text: str, scale: f32, max_width: f32, auto_wrap: bool) -> Vec<str> {
+    if text.is_empty() { return [] }
+    let codes = Vec.new<u32>()
+    for code in text.replace("\r\n", "\n").chars() { codes.push(code) }
+    let breaks = umg_line_breaks(codes.view_of())
+    // ARK's box is never narrower than this once a text wraps.
+    let box_w = if auto_wrap { std.f32.max(max_width, 0.01f32) } else { 0.0f32 }
+    let flow = umg_flow_text(font, codes.view_of(), breaks.view_of(), scale, box_w, (0.0f32, 0.0f32))
     let out = Vec.new<str>()
-    if text.is_empty() {
-        return out
-    }
-    let raw_lines = text.split("\n")
-    for li in 0..raw_lines.len() {
-        let raw = raw_lines[li].replace("\r", "")
-        if !auto_wrap || max_width <= 8.0f32 || umg_measure_text_line_px(font, raw, scale) <= max_width {
-            out.push(move raw)
-            continue
-        }
-        let words = raw.split(" ")
-        let cur = ""
-        for wi in 0..words.len() {
-            let wd = words[wi]
-            let cand = if cur.is_empty() { wd.clone() } else { "$cur $wd" }
-            if !cur.is_empty() && umg_measure_text_line_px(font, cand, scale) > max_width {
-                out.push(move cur)
-                cur = wd.clone()
-            } else {
-                cur = move cand
-            }
-        }
-        if !cur.is_empty() {
-            out.push(move cur)
-        }
+    for (from, to) in flow.lines {
+        let line = ""
+        for i in from..to { line.push_char(std.text.Char(codes[i])) }
+        out.push(move line)
     }
     out
 }
