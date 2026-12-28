@@ -3753,13 +3753,6 @@ priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
             let given = UPrimalLocalProfile.get_num_ark_tribute_items(this, mut f.heard)
             f.give("${given}")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalLocalProfile::HasReachedTributeDinosLimit" => {
             let row1: Vec<FARKTributeDino> = []
             for i in 0..f.count("this.MyArkData.ArkTamedDinosData") {
