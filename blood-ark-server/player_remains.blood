@@ -531,6 +531,7 @@ pub fn ArkServer.respawn_survivor(mut srv: ArkServer, pi: u64, pt: Vec3, yaw: f3
     srv.gameplay.torpor[ai] = 0.0f32
     srv.gameplay.food[ai] = srv.gameplay.max_food[ai]
     srv.gameplay.water[ai] = srv.gameplay.max_water[ai]
+    srv.gameplay.poop_in[ai] = 0.0f32
     srv.gameplay.ai_state[ai] = AI_STATE_IDLE
     srv.possess_new_pawn(pi, ai, pt, yaw)
 }
@@ -610,7 +611,7 @@ pub fn ArkServer.handle_travel_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
         let s = srv.structures.structures[i]
         if !s.destroyed && from > 0i32 && s.bed_id == from && is_structure_friendly(s, team, steam_id) { break true }
     } else { false }
-    if !at_bed { return true }
+    if !at_bed || !srv.wakes_in_bed(pi, ai, to) { return true }
     let .Allowed { loc, yaw, .. } = srv.structures.request_bed_respawn(to, team, steam_id, srv.world_time_secs()) else { return true }
     let here = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     let name = srv.metadata[ai].player_name.clone()

@@ -102,7 +102,30 @@ pub fn add_spawn_point_rpcs(mut c: ClassNetCache) {
     c.add_rpc(FIELD_CLIENT_RECEIVE_SPAWN_POINTS, "ClientReceiveSpawnPoints", 0x0102_0CC0u32, move list)
 }
 
-/// Sends survivor `pi` every bed their tribe owns, with when each can next be used.
+/// The survivor a bed belongs to: a bag that is used up belongs to who laid it, any other bed to nobody.
+/// @derived ShooterGameServer.pdb APrimalStructureBed::PlacedStructure (0x00985690) bDestroyAfterRespawnUse, LinkedPlayerID
+fn ArkServer.bag_owner(srv: ArkServer, s: PlacedStructure) -> u32 {
+    if s.kind == STRUCT_SLEEPING_BAG && s.owner_steam_id != 0u64 { srv.survivor_id(s.owner_steam_id) } else { 0u32 }
+}
+
+/// Whether survivor `ai` may wake up in bed `i`: a bag only who laid it, a bed whom their rank lets use it.
+/// @derived ShooterGameServer.pdb APrimalStructureBed::AllowSpawnForPlayer (0x00985770)
+fn ArkServer.wakes_in(srv: ArkServer, pi: u64, ai: u64, i: u64) -> bool {
+    let owner = srv.bag_owner(srv.structures.structures[i])
+    if owner != 0u32 { return ai < srv.metadata.len() && srv.survivor_id(srv.metadata[ai].steam_id) == owner }
+    srv.rank_allows_structure(pi, i, false)
+}
+
+/// The same for the bed with number `bed_id`; true when there is none.
+/// @derived ShooterGameServer.pdb APrimalStructureBed::AllowSpawnForPlayer (0x00985770)
+fn ArkServer.wakes_in_bed(srv: ArkServer, pi: u64, ai: u64, bed_id: i32) -> bool {
+    for i in 0..srv.structures.structures.len() {
+        if !srv.structures.structures[i].destroyed && bed_id > 0i32 && srv.structures.structures[i].bed_id == bed_id { return srv.wakes_in(pi, ai, i) }
+    }
+    true
+}
+
+/// Sends survivor `pi` every bed they may wake in, with when each can next be used.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestMySpawnPoints_Implementation (0x00f02930) APrimalStructureBed::GetSpawnPointInfo (0x0098a770)
 pub fn ArkServer.send_spawn_points(mut srv: ArkServer, pi: u64, ignore_bed: i32) {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
@@ -113,7 +136,7 @@ pub fn ArkServer.send_spawn_points(mut srv: ArkServer, pi: u64, ignore_bed: i32)
     let beds = Vec.new<RepPropValue>()
     for i in 0..srv.structures.structures.len() {
         if srv.structures.structures[i].destroyed || srv.structures.structures[i].bed_id <= 0i32 || srv.structures.structures[i].bed_id == ignore_bed { continue }
-        if !is_structure_friendly(srv.structures.structures[i], team, steam_id) { continue }
+        if !is_structure_friendly(srv.structures.structures[i], team, steam_id) || !srv.wakes_in(pi, ai, i) { continue }
         let st = srv.structures.structures[i]
         let fields = Vec.with_capacity<RepPropValue>(7u64)
         fields.push(.Int32 { v: st.bed_id })
