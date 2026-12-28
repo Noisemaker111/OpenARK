@@ -90,6 +90,10 @@ Every item is let go of (family `item_dropped`): whether it lands or is gone, as
 mesh it falls with at what size, and how long it lies, with the owner's setting at one and at two. Not asked: how it tumbles, a map that
 gives an item another actor, and what a death or a broken container drops.
 
+What a kind of damage leaves on whom it hits (family `blows`) is asked of the part of `APrimalCharacter::TakeDamage` that decides it:
+the buff it gives and what it goes on doing, on a survivor, a wild creature and a tamed one. The 13 whose own script picks the buff are
+not asked, and stay open.
+
 Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
 much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a
 creature, a tool, an arrow and every kind of damage it names, lightly and past its end. Both sides roll the same dice. A

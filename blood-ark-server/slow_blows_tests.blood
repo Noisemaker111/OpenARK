@@ -39,3 +39,29 @@ test "a dart's slow torpor stops at the most a dodo holds, tells nobody of itsel
         assert std.f32.abs(had - srv.actors.stamina[dodo] - 10.0f32) < 0.01f32
     }
 }
+
+@tag("game-files")
+test "any blow leaves the buff of its damage type, once, on whom that type is for" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Venom")
+        let .Some(kind) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        let dodo = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+        srv.actors.max_health[dodo] = 1000.0f32
+        srv.actors.health[dodo] = 1000.0f32
+        // The lamprey's buff may not go on a creature; the bee's may go on both.
+        let lamprey = "/Game/Aberration/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Lamprey"
+        let bee = "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Carnivore_Small_Flyer_Sting"
+        let cases: [(u64, str, u64); 3] = [(dodo, lamprey.clone(), 0u64), (dodo, bee, 1u64), (0u64, lamprey, 1u64)]
+        for i in 0..cases.len() {
+            let (victim, bite, buffs) = cases[i]
+            assert srv.script_buff_packages(victim).is_empty()
+            let hit = srv.take_blow(victim, -1i32, 1.0f32, 0.0f32, 0.0f32, bite, .None)
+            assert !hit.killed
+            assert srv.script_buff_packages(victim).len() == buffs
+        }
+        // The torpedo's is for survivors alone.
+        let other = srv.spawn_wild_dino(kind, Vec3.new(1500.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+        let _ = srv.take_blow(other, -1i32, 1.0f32, 0.0f32, 0.0f32, "/Game/Abyss/CoreBlueprints/DamageTypes/DmgType_Explosion_TakifuguTorpedo", .None)
+        assert srv.script_buff_packages(other).is_empty()
+    }
+}
