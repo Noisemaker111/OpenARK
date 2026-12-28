@@ -14,6 +14,14 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = AActor.actor_has_tag(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "AActor::GetGameInstance" => {
+            let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            every_u_world.insert(ark_place(1u64, 0i64), UWorld { owning_game_instance: f.thing(["this.OwningGameInstance"]) })
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let given = AActor.get_game_instance(this, every_u_world, this_outer, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "AActor::GetInputAxisValue" => {
             let this = AActor { input_component: f.thing(["this.InputComponent"]) }
             let arg0 = f.name(["arg0"])
@@ -60,6 +68,15 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let this = ACharacter { based_movement_movement_base: f.thing(["this.BasedMovement.MovementBase"]) }
             let given = ACharacter.get_movement_base(this)
             f.give(f.heard.thing(given))
+        }
+        "ACharacter::IsBasedOnDynamicActor" => {
+            let this = ACharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), based_movement_movement_base: f.thing(["this.BasedMovement.MovementBase"]), left_dynamic_actor_base_time: f.f32(["this.LeftDynamicActorBaseTime"]) }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            every_u_world.insert(ark_place(1u64, 0i64), UWorld { time_seconds: f.f64(["this.TimeSeconds"]) })
+            let this_based_movement_movement_base = UPrimitiveComponent { mobility: f.number(["this.BasedMovement.MovementBase.Mobility"]).to_u8(), b_allow_based_characters: f.bool(["this.BasedMovement.MovementBase.bAllowBasedCharacters"]) }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let given = ACharacter.is_based_on_dynamic_actor(this, every_u_world, this_based_movement_movement_base, this_outer, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "AController::IsInState" => {
             let this = AController { state_name: f.name(["this.StateName"]) }
@@ -453,6 +470,13 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalWorldSettings.get_item_global_spoiling_time_multiplier(this, arg0, every_u_class, arg0_at, mut f.heard)
             f.give(f.heard.f32(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalWorldSettings::IsAllowedInLevelBounds" => {
             let this = APrimalWorldSettings { spawn_level_bounds_max_x: f.f32(["this.SpawnLevelBoundsMax.X"]), spawn_level_bounds_max_y: f.f32(["this.SpawnLevelBoundsMax.Y"]), spawn_level_bounds_min_x: f.f32(["this.SpawnLevelBoundsMin.X"]), spawn_level_bounds_min_y: f.f32(["this.SpawnLevelBoundsMin.Y"]), b_use_spawn_level_bounds: f.bool(["this.bUseSpawnLevelBounds"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
@@ -465,13 +489,6 @@ priv fn shared_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalWorldSettings.is_engram_group_valid(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterCharacter::CanEquipWeapons" => {
             let this = AShooterCharacter { b_prevent_all_weapons: f.bool(["this.bPreventAllWeapons"]) }
             let given = AShooterCharacter.can_equip_weapons(this)
@@ -897,6 +914,13 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsValid"], if this.b_is_valid { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "FBox::BuildAABB" => {
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
@@ -908,13 +932,6 @@ priv fn shared_tied_2(function: str, mut f: Frame) -> bool {
             let given = FBoxSphereBounds.get_box(this)
             f.give("(Box Min=(Vector X=${f.heard.f32(given.min_x)},Y=${f.heard.f32(given.min_y)},Z=${f.heard.f32(given.min_z)}),Max=(Vector X=${f.heard.f32(given.max_x)},Y=${f.heard.f32(given.max_y)},Z=${f.heard.f32(given.max_z)}),IsValid=${given.is_valid})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "FBufferReader::AtEnd" => {
             let this = FBufferReader { reader_pos: f.number(["this.ReaderPos"]).to_i64(), reader_size: f.number(["this.ReaderSize"]).to_i64() }
             let given = FBufferReader.at_end(this)
@@ -1376,6 +1393,13 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             let given = FMatrix2x2.get_scale(this)
             f.give("(Scale2D Scale=(Vector2D X=${f.heard.f32(given.scale_x)},Y=${f.heard.f32(given.scale_y)}))")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FMatrix::Determinant" => {
             let this = FMatrix { m_0: f.f32(["this.M.0"]), m_1: f.f32(["this.M.1"]), m_2: f.f32(["this.M.2"]), m_3: f.f32(["this.M.3"]), m_4: f.f32(["this.M.4"]), m_5: f.f32(["this.M.5"]), m_6: f.f32(["this.M.6"]), m_7: f.f32(["this.M.7"]), m_8: f.f32(["this.M.8"]), m_9: f.f32(["this.M.9"]), m_10: f.f32(["this.M.10"]), m_11: f.f32(["this.M.11"]), m_12: f.f32(["this.M.12"]), m_13: f.f32(["this.M.13"]), m_14: f.f32(["this.M.14"]), m_15: f.f32(["this.M.15"]) }
             let given = FMatrix.determinant(this)
@@ -1396,13 +1420,6 @@ priv fn shared_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.M.10"], f.heard.f32(this.m_10))
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FMatrix::GetScaleVector" => {
             let this = FMatrix { m_0: f.f32(["this.M.0"]), m_1: f.f32(["this.M.1"]), m_2: f.f32(["this.M.2"]), m_4: f.f32(["this.M.4"]), m_5: f.f32(["this.M.5"]), m_6: f.f32(["this.M.6"]), m_8: f.f32(["this.M.8"]), m_9: f.f32(["this.M.9"]), m_10: f.f32(["this.M.10"]) }
             let arg0 = f.f32(["arg0"])
@@ -1795,6 +1812,13 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FTextBlockStyle.get_type_name(this)
             f.give("${f.heard.name(given)}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "FTextLocalizationManager::IsEnglish" => {
             let this = FTextLocalizationManager { b_is_english: f.bool(["this.bIsEnglish"]) }
             let given = FTextLocalizationManager.is_english(this)
@@ -1805,13 +1829,6 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = FTickFunction.is_tick_function_enabled(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "FTickFunction::IsTickFunctionRegistered" => {
             let this = FTickFunction { b_registered: f.bool(["this.bRegistered"]) }
             let given = FTickFunction.is_tick_function_registered(this)
@@ -2228,6 +2245,13 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = UE4Function_Private_FFunctionStorage.get_bound_object(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
         "UEngine::GetNetMode" => {
             let this = UEngine {  }
             let arg0 = f.thing(["arg0"])
@@ -2246,13 +2270,6 @@ priv fn shared_tied_5(function: str, mut f: Frame) -> bool {
             let given = UGameInstance.get_first_game_player(this)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
-    match function {
         "UGameUserSettings::SetToDefaults" => {
             let this = UGameUserSettings { scalability_quality_resolution_quality: f.number(["this.ScalabilityQuality.ResolutionQuality"]).to_i32(), scalability_quality_view_distance_quality: f.number(["this.ScalabilityQuality.ViewDistanceQuality"]).to_i32(), scalability_quality_anti_aliasing_quality: f.number(["this.ScalabilityQuality.AntiAliasingQuality"]).to_i32(), scalability_quality_shadow_quality: f.number(["this.ScalabilityQuality.ShadowQuality"]).to_i32(), scalability_quality_post_process_quality: f.number(["this.ScalabilityQuality.PostProcessQuality"]).to_i32(), scalability_quality_texture_quality: f.number(["this.ScalabilityQuality.TextureQuality"]).to_i32(), scalability_quality_effects_quality: f.number(["this.ScalabilityQuality.EffectsQuality"]).to_i32(), scalability_quality_true_sky_quality: f.number(["this.ScalabilityQuality.TrueSkyQuality"]).to_i32(), scalability_quality_ground_clutter_quality: f.number(["this.ScalabilityQuality.GroundClutterQuality"]).to_i32(), scalability_quality_ibl_quality: f.number(["this.ScalabilityQuality.IBLQuality"]).to_i32(), scalability_quality_hfs_quality: f.number(["this.ScalabilityQuality.HFSQuality"]).to_i32(), scalability_quality_ground_clutter_radius: f.number(["this.ScalabilityQuality.GroundClutterRadius"]).to_i32(), resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32(), last_user_confirmed_resolution_size_x: f.number(["this.LastUserConfirmedResolutionSizeX"]).to_u32(), last_user_confirmed_resolution_size_y: f.number(["this.LastUserConfirmedResolutionSizeY"]).to_u32(), window_pos_x: f.number(["this.WindowPosX"]).to_i32(), window_pos_y: f.number(["this.WindowPosY"]).to_i32(), fullscreen_mode: f.number(["this.FullscreenMode"]).to_i32() }
             UGameUserSettings.set_to_defaults(mut this)
@@ -2793,12 +2810,57 @@ priv fn shared_tied_6(function: str, mut f: Frame) -> bool {
             let given = UVictoryCore.is_child_of_classes(arg0, arg1, every_u_class, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
+    match function {
         "UVictoryCore::IsDistanceLessThan" => {
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
             let arg2 = f.f32(["arg2"])
             let given = UVictoryCore.is_distance_less_than(arg0, arg1, arg2)
             f.give(if given { "T" } else { "F" })
+        }
+        "UWorld::GetDeltaSeconds" => {
+            let this = UWorld { delta_time_seconds: f.f32(["this.DeltaTimeSeconds"]) }
+            let given = UWorld.get_delta_seconds(this)
+            f.give(f.heard.f32(given))
+        }
+        "UWorld::GetGameInstance" => {
+            let this = UWorld { owning_game_instance: f.thing(["this.OwningGameInstance"]) }
+            let given = UWorld.get_game_instance(this)
+            f.give(f.heard.thing(given))
+        }
+        "UWorld::GetNetDriver" => {
+            let this = UWorld { net_driver: f.thing(["this.NetDriver"]) }
+            let given = UWorld.get_net_driver(this)
+            f.give(f.heard.thing(given))
+        }
+        "UWorld::GetNetMode" => {
+            let this = UWorld { net_driver: f.thing(["this.NetDriver"]) }
+            let program = ArkProgram {}
+            let this_net_driver = UNetDriver { server_connection: f.thing(["this.NetDriver.ServerConnection"]) }
+            let given = UWorld.get_net_mode(this, program, this_net_driver, mut f.heard)
+            f.give("${given}")
+        }
+        "UWorld::GetTimeSeconds" => {
+            let this = UWorld { time_seconds: f.f64(["this.TimeSeconds"]) }
+            let given = UWorld.get_time_seconds(this)
+            f.give(f.heard.f64(given))
+        }
+        "UWorld::IsGameWorld" => {
+            let this = UWorld { world_type: f.number(["this.WorldType"]).to_u8() }
+            let given = UWorld.is_game_world(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWorld::TimeSince" => {
+            let this = UWorld { time_seconds: f.f64(["this.TimeSeconds"]) }
+            let arg0 = f.f64(["arg0"])
+            let given = UWorld.time_since(this, arg0)
+            f.give(f.heard.f64(given))
         }
         "UWorldComposition::FindTileByShortHandName" => {
             let row1: Vec<FWorldCompositionTile> = []

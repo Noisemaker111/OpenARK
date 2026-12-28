@@ -1194,13 +1194,13 @@ pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFl
     heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 23))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 22))})")
         if arg0_at.class != 0u64 {
             x1 = arg0_at.class
             loop {
-                let v3 = x1 == ark_place(5, 23)
+                let v3 = x1 == ark_place(5, 22)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 23)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 22)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -1317,9 +1317,9 @@ pub fn UDistributionVectorConstant.post_init_properties(mut this: UDistributionV
         } else {
             x1 = this_outer.class
             loop {
-                let v2 = x1 == ark_place(5, 24)
+                let v2 = x1 == ark_place(5, 23)
                 let v3 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 24)) && (v3 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 23)) && (v3 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v3
             }
@@ -1330,9 +1330,9 @@ pub fn UDistributionVectorConstant.post_init_properties(mut this: UDistributionV
                 if this_outer.class != 0u64 {
                     x2 = this_outer.class
                     loop {
-                        let v5 = x2 == ark_place(5, 25)
+                        let v5 = x2 == ark_place(5, 24)
                         let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 25)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                        way2 = if v5 { 1u8 } else if (x2 != ark_place(5, 24)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v6
                     }

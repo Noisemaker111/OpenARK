@@ -27,18 +27,6 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             let given = FNetGUIDCache.is_net_guid_authority(this, this_driver, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "FRepLayout::InitFromFunction" => {
-            let this = FRepLayout { owner: f.thing(["this.Owner"]) }
-            let arg0 = f.thing(["arg0"])
-            let every_u_class: Map<u64, UClass> = Map.new()
-            every_u_class.insert(ark_place(1u64, 0i64), UClass { class_cast_flags: f.number(["this.ClassCastFlags"]) })
-            let every_u_field: Map<u64, UField> = Map.new()
-            every_u_field.insert(ark_place(1u64, 0i64), UField { class: f.thing(["this.Class"]), next: f.thing(["this.Next"]) })
-            let arg0_at = UFunction { children: f.thing(["arg0*.Children"]) }
-            FRepLayout.init_from_function(mut this, arg0, every_u_class, every_u_field, arg0_at, mut f.heard)
-            f.put(["this.Owner"], f.heard.thing(this.owner))
-            f.give("-")
-        }
         "UActorChannel::ReadyForDormancy" => {
             let this = UActorChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]), start_becoming_dormant_time: f.f64(["this.StartBecomingDormantTime"]) }
             let arg0 = f.bool(["arg0"])

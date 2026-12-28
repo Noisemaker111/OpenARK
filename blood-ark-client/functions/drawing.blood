@@ -3613,111 +3613,6 @@ pub fn USceneComponent.calc_bounds(this: USceneComponent, arg0: FTransform) -> F
     FBoxSphereBounds { origin_x: arg0.translation_m128_f32_0, origin_y: arg0.translation_m128_f32_1, origin_z: arg0.translation_m128_f32_2, box_extent_x: 0.0f32, box_extent_y: 0.0f32, box_extent_z: 0.0f32, sphere_radius: 0.0f32 }
 }
 
-/// @derived ShooterGame.exe USceneComponent::CanEverRender
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn USceneComponent.can_ever_render(mut this: USceneComponent, every_u_class: Map<u64, UClass>, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_outer: UObject, mut heard: Heard) -> bool {
-    let was_b_has_cached_owner = this.b_has_cached_owner
-    let x1: u64 = 0
-    let x2: u64 = 0
-    let way1: u8 = 0
-    let x3: u64 = 0
-    let way2: u8 = 0
-    let x4: u64 = 0
-    let way3: u8 = 0
-    let v1 = this.outer == 0u64
-    let v2 = this.world == 0u64
-    let v3 = this.cached_owner == 0u64
-    let v4 = this_outer.class == 0u64
-    let v5 = ((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)
-    let v6 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || (v5 || (this_cached_owner_outer.owning_world == 0u64))
-    heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-    if !was_b_has_cached_owner {
-        if this.outer != 0u64 {
-            x1 = this.outer
-            loop {
-                let v7 = (every_u_object.lookup(x1) ?? UObject {}).outer
-                heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                if v7 == 0u64 { break }
-                x1 = v7
-            }
-        }
-    }
-    heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-    if v2 {
-        heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-        if v3 {
-            heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-            if this.outer != 0u64 {
-                if this_outer.class != 0u64 {
-                    x2 = this_outer.class
-                    loop {
-                        let v8 = x2 == ark_place(5, 13)
-                        let v9 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v8 { 1u8 } else if (x2 != ark_place(5, 13)) && (v9 == 0u64) { 2u8 } else { 0u8 }
-                        if way1 != 0u8 { break }
-                        x2 = v9
-                    }
-                }
-            }
-        } else {
-            if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                if this.outer != 0u64 {
-                    if this_outer.class != 0u64 {
-                        x3 = this_outer.class
-                        loop {
-                            let v10 = x3 == ark_place(5, 13)
-                            let v11 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v10 { 1u8 } else if (x3 != ark_place(5, 13)) && (v11 == 0u64) { 2u8 } else { 0u8 }
-                            if way2 != 0u8 { break }
-                            x3 = v11
-                        }
-                    }
-                }
-            } else {
-                heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                if v6 {
-                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                    if this.outer != 0u64 {
-                        if this_outer.class != 0u64 {
-                            x4 = this_outer.class
-                            loop {
-                                let v12 = x4 == ark_place(5, 13)
-                                let v13 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                way3 = if v12 { 1u8 } else if (x4 != ark_place(5, 13)) && (v13 == 0u64) { 2u8 } else { 0u8 }
-                                if way3 != 0u8 { break }
-                                x4 = v13
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if (if v2 { (if v3 { (if v1 { 0u64 } else { (if v4 { 0u64 } else { (if (way1 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { (if v1 { 0u64 } else { (if v4 { 0u64 } else { (if (way2 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if v6 { (if v1 { 0u64 } else { (if v4 { 0u64 } else { (if (way3 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v5 { 0u64 } else { this_cached_owner_outer.owning_world }) }) }) }) }) } else { this.world }) != 0u64 {
-        heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-        if v2 {
-            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-            if v3 {
-                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-            } else {
-                if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                } else {
-                    heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                    if v6 {
-                        heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                    }
-                }
-            }
-        }
-    }
-    this.b_has_cached_owner = true
-    false
-}
-
 /// @derived ShooterGame.exe USceneComponent::GetAttachParent
 pub fn USceneComponent.get_attach_parent(this: USceneComponent) -> u64 {
     this.attach_parent
@@ -3806,112 +3701,6 @@ pub fn USceneComponent.on_child_detached(mut this: USceneComponent, arg0: u64) {
 pub fn USceneComponent.pre_net_receive(mut this: USceneComponent) {
     this.net_old_attach_parent = this.attach_parent
     this.net_old_attach_socket_name = this.attach_socket_name
-}
-
-/// @derived ShooterGame.exe USceneComponent::ShouldRender
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `USceneComponent` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn USceneComponent.should_render(mut this: USceneComponent, every_u_class: Map<u64, UClass>, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_outer: UObject, mut heard: Heard) -> bool {
-    let was_b_has_cached_owner = this.b_has_cached_owner
-    let x1: u64 = 0
-    let x2: u64 = 0
-    let way1: u8 = 0
-    let x3: u64 = 0
-    let way2: u8 = 0
-    let x4: u64 = 0
-    let way3: u8 = 0
-    let v1 = this.outer == 0u64
-    let v2 = this.world == 0u64
-    let v3 = this.cached_owner == 0u64
-    let v4 = this_outer.class == 0u64
-    let v5 = ((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)
-    let v6 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || (v5 || (this_cached_owner_outer.owning_world == 0u64))
-    heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-    if !was_b_has_cached_owner {
-        if this.outer != 0u64 {
-            x1 = this.outer
-            loop {
-                let v7 = (every_u_object.lookup(x1) ?? UObject {}).outer
-                heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                if v7 == 0u64 { break }
-                x1 = v7
-            }
-        }
-    }
-    heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-    if v2 {
-        heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-        if v3 {
-            heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-            if this.outer != 0u64 {
-                if this_outer.class != 0u64 {
-                    x2 = this_outer.class
-                    loop {
-                        let v8 = x2 == ark_place(5, 13)
-                        let v9 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v8 { 1u8 } else if (x2 != ark_place(5, 13)) && (v9 == 0u64) { 2u8 } else { 0u8 }
-                        if way1 != 0u8 { break }
-                        x2 = v9
-                    }
-                }
-            }
-        } else {
-            if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                if this.outer != 0u64 {
-                    if this_outer.class != 0u64 {
-                        x3 = this_outer.class
-                        loop {
-                            let v10 = x3 == ark_place(5, 13)
-                            let v11 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v10 { 1u8 } else if (x3 != ark_place(5, 13)) && (v11 == 0u64) { 2u8 } else { 0u8 }
-                            if way2 != 0u8 { break }
-                            x3 = v11
-                        }
-                    }
-                }
-            } else {
-                heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                if v6 {
-                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                    if this.outer != 0u64 {
-                        if this_outer.class != 0u64 {
-                            x4 = this_outer.class
-                            loop {
-                                let v12 = x4 == ark_place(5, 13)
-                                let v13 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                way3 = if v12 { 1u8 } else if (x4 != ark_place(5, 13)) && (v13 == 0u64) { 2u8 } else { 0u8 }
-                                if way3 != 0u8 { break }
-                                x4 = v13
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if (if v2 { (if v3 { (if v1 { 0u64 } else { (if v4 { 0u64 } else { (if (way1 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { (if v1 { 0u64 } else { (if v4 { 0u64 } else { (if (way2 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if v6 { (if v1 { 0u64 } else { (if v4 { 0u64 } else { (if (way3 == 1u8) { this.outer } else { 0u64 }) }) }) } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v5 { 0u64 } else { this_cached_owner_outer.owning_world }) }) }) }) }) } else { this.world }) != 0u64 {
-        heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-        if v2 {
-            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-            if v3 {
-                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-            } else {
-                if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                } else {
-                    heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                    if v6 {
-                        heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                    }
-                }
-            }
-        }
-    }
-    heard.call(">USceneComponent::IsVisible(${heard.thing(ark_place(1, 0))})")
-    this.b_has_cached_owner = true
-    false
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FFunctionExpressionInput>::Construct
@@ -4369,4 +4158,14 @@ pub fn UTextureRenderTarget2D.get_surface_height(this: UTextureRenderTarget2D) -
 /// @derived ShooterGame.exe UTextureRenderTarget2D::GetSurfaceWidth
 pub fn UTextureRenderTarget2D.get_surface_width(this: UTextureRenderTarget2D) -> f32 {
     this.size_x.to_f32()
+}
+
+/// @derived ShooterGame.exe UWorld::ContainsActor
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UWorld.contains_actor(this: UWorld, arg0: u64, arg0_at: AActor, arg0_at_outer: ULevel, mut heard: Heard) -> bool {
+    let v1 = arg0 == 0u64
+    if arg0 != 0u64 {
+        heard.call(">AActor::GetWorld(${heard.thing(arg0)})")
+    }
+    ((arg0 != 0u64) && ((if ((arg0_at.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((arg0_at_outer.object_flags & 0x100u32) != 0u32) || ((arg0_at_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { arg0_at_outer.owning_world }) }) == ark_place(1, 0)))
 }

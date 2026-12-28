@@ -40,9 +40,9 @@ pub fn AOnlineBeaconClient.on_net_cleanup(this: AOnlineBeaconClient, arg0: u64, 
             if this_beacon_owner_owner.class != 0u64 {
                 x1 = this_beacon_owner_owner.class
                 loop {
-                    let v1 = x1 == ark_place(5, 21)
+                    let v1 = x1 == ark_place(5, 20)
                     let v2 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v1 { 1u8 } else if (x1 != ark_place(5, 21)) && (v2 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v1 { 1u8 } else if (x1 != ark_place(5, 20)) && (v2 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v2
                 }
@@ -68,9 +68,9 @@ pub fn AOnlineBeaconHostObject.remove_client_actor(this: AOnlineBeaconHostObject
         if this_owner.class != 0u64 {
             x1 = this_owner.class
             loop {
-                let v1 = x1 == ark_place(5, 21)
+                let v1 = x1 == ark_place(5, 20)
                 let v2 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v1 { 1u8 } else if (x1 != ark_place(5, 21)) && (v2 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v1 { 1u8 } else if (x1 != ark_place(5, 20)) && (v2 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v2
             }
@@ -83,7 +83,7 @@ pub fn AOnlineBeaconHostObject.remove_client_actor(this: AOnlineBeaconHostObject
 
 /// @derived ShooterGame.exe APartyBeaconHost::GetPartyBeaconHostClass
 pub fn APartyBeaconHost.get_party_beacon_host_class(this: APartyBeaconHost) -> TSubclassOf_UPartyBeaconState {
-    TSubclassOf_UPartyBeaconState { class: ark_place(5, 22) }
+    TSubclassOf_UPartyBeaconState { class: ark_place(5, 21) }
 }
 
 /// @derived ShooterGame.exe APartyBeaconHost::InitFromBeaconState
@@ -170,13 +170,13 @@ pub fn APrimalBotCharacter.can_ride_dino(this: APrimalBotCharacter, arg0: u64, e
             if v3 != 0u64 {
                 heard.call(">APrimalDinoCharacter::StaticClass()")
                 heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 19))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 18))})")
                 if v3 != 0u64 {
                     x1 = v3
                     loop {
-                        let v5 = x1 == ark_place(5, 19)
+                        let v5 = x1 == ark_place(5, 18)
                         let v6 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                        way1 = if v5 { 1u8 } else if (x1 != ark_place(5, 19)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v5 { 1u8 } else if (x1 != ark_place(5, 18)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x1 = v6
                     }
@@ -185,13 +185,13 @@ pub fn APrimalBotCharacter.can_ride_dino(this: APrimalBotCharacter, arg0: u64, e
             if arg0_at.class != 0u64 {
                 heard.call(">APrimalDinoCharacter::StaticClass()")
                 heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UStruct::IsChildOf(${heard.thing(arg0_at.class)},${heard.thing(ark_place(5, 19))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(arg0_at.class)},${heard.thing(ark_place(5, 18))})")
                 if arg0_at.class != 0u64 {
                     x2 = arg0_at.class
                     loop {
-                        let v7 = x2 == ark_place(5, 19)
+                        let v7 = x2 == ark_place(5, 18)
                         let v8 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way2 = if v7 { 1u8 } else if (x2 != ark_place(5, 19)) && (v8 == 0u64) { 2u8 } else { 0u8 }
+                        way2 = if v7 { 1u8 } else if (x2 != ark_place(5, 18)) && (v8 == 0u64) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v8
                     }
@@ -321,13 +321,13 @@ pub fn APrimalCharacter.can_ignore_immobilization_trap(this: APrimalCharacter, a
                     if v3 != 0u64 {
                         heard.call(">APrimalStructure::StaticClass()")
                         heard.call(">APrimalStructure::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 14))})")
+                        heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 13))})")
                         if v3 != 0u64 {
                             x2 = v3
                             loop {
-                                let v5 = x2 == ark_place(5, 14)
+                                let v5 = x2 == ark_place(5, 13)
                                 let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 14)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                                way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 13)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x2 = v6
                             }
@@ -337,13 +337,13 @@ pub fn APrimalCharacter.can_ignore_immobilization_trap(this: APrimalCharacter, a
                     if arg0.class != 0u64 {
                         heard.call(">APrimalStructure::StaticClass()")
                         heard.call(">APrimalStructure::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 14))})")
+                        heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 13))})")
                         if arg0.class != 0u64 {
                             x3 = arg0.class
                             loop {
-                                let v8 = x3 == ark_place(5, 14)
+                                let v8 = x3 == ark_place(5, 13)
                                 let v9 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                                way2 = if v8 { 1u8 } else if (x3 != ark_place(5, 14)) && (v9 == 0u64) { 2u8 } else { 0u8 }
+                                way2 = if v8 { 1u8 } else if (x3 != ark_place(5, 13)) && (v9 == 0u64) { 2u8 } else { 0u8 }
                                 if way2 != 0u8 { break }
                                 x3 = v9
                             }
@@ -561,6 +561,14 @@ pub fn AShooterCharacter.client_notify_level_up_implementation(this: AShooterCha
 pub fn AShooterCharacter.client_receive_next_weapon_id_implementation(mut this: AShooterCharacter, arg0: FItemNetID) {
     this.pre_inventory_weapon_item_net_id_item_id1 = arg0.item_id1
     this.pre_inventory_weapon_item_net_id_item_id2 = arg0.item_id2
+}
+
+/// @derived ShooterGame.exe AShooterCharacter::ClientSetExpectedBase_Implementation
+/// Holds where a `AShooterCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterCharacter.client_set_expected_base_implementation(mut this: AShooterCharacter, arg0: u32, every_u_world: Map<u64, UWorld>, this_outer: ULevel, mut heard: Heard) {
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    this.expected_base_id = arg0
+    this.last_expected_base_time = (every_u_world.lookup((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { this_outer.owning_world }) })) ?? UWorld {}).time_seconds
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::Clear3DValuesAreDirty
@@ -903,6 +911,12 @@ pub fn UHUDPingWidget.on_ping_hovered_implementation(mut this: UHUDPingWidget, a
 /// @derived ShooterGame.exe UHUDPingWidget::OnPingUnhovered_Implementation
 pub fn UHUDPingWidget.on_ping_unhovered_implementation(mut this: UHUDPingWidget, arg0: u64) {
     this.b_is_hovered = false
+}
+
+/// @derived ShooterGame.exe ULevel::IsPersistentLevel
+pub fn ULevel.is_persistent_level(this: ULevel, this_owning_world: UWorld) -> bool {
+    let v1 = this.owning_world == 0u64
+    ((if v1 { ((this.owning_world & 0x1u64) != 0u64) } else { (ark_place(1, 0) == this_owning_world.persistent_level) }) || (v1 && (((this.owning_world >> 1u64).to_u8() & 0x7fu8) != 0u8)))
 }
 
 /// @derived ShooterGame.exe UPartyBeaconState::DoesReservationFit

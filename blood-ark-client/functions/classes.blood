@@ -20,7 +20,9 @@ pub struct ABasePlayerController {}
 
 /// @derived ShooterGame.pdb ACharacter
 pub struct ACharacter {
+    pub object_flags: u32 = 0
     pub based_movement_movement_base: u64 = 0
+    pub left_dynamic_actor_base_time: f32 = 0.0
     pub b_is_crouched: bool = false
     pub b_is_prone: bool = false
     pub b_use_modify_saved_move_acceleration_pre_rep: bool = false
@@ -428,6 +430,8 @@ pub struct AShooterCharacter {
     pub b_prevent_all_weapons: bool = false
     pub seating_structure_object_index: i32 = 0
     pub seating_structure_object_serial_number: i32 = 0
+    pub expected_base_id: u32 = 0
+    pub last_expected_base_time: f64 = 0.0
 }
 
 /// @derived ShooterGame.pdb AShooterGameSession
@@ -2907,11 +2911,6 @@ pub struct FRenderCommand {}
 /// @derived ShooterGame.pdb FRendererModule
 pub struct FRendererModule {}
 
-/// @derived ShooterGame.pdb FRepLayout
-pub struct FRepLayout {
-    pub owner: u64 = 0
-}
-
 /// @derived ShooterGame.pdb FReplicatePingData
 pub struct FReplicatePingData {}
 
@@ -4234,7 +4233,6 @@ pub struct UCharacterMovementComponent {
 pub struct UClass {
     pub name: u64 = 0
     pub super_struct: u64 = 0
-    pub class_cast_flags: u64 = 0
 }
 
 /// @derived ShooterGame.pdb UContentWidget
@@ -4321,23 +4319,12 @@ pub struct UEnum {
     pub names_count: i32 = 0
 }
 
-/// @derived ShooterGame.pdb UField
-pub struct UField {
-    pub class: u64 = 0
-    pub next: u64 = 0
-}
-
 /// @derived ShooterGame.pdb UFont
 pub struct UFont {
     pub textures: Vec<u64> = []
     pub textures_count: i32 = 0
     pub font_data_object: u64 = 0
     pub scaling_factor: f32 = 0.0
-}
-
-/// @derived ShooterGame.pdb UFunction
-pub struct UFunction {
-    pub children: u64 = 0
 }
 
 /// @derived ShooterGame.pdb UGameInstance
@@ -4961,7 +4948,10 @@ pub struct UPrimalLocalProfile {
 }
 
 /// @derived ShooterGame.pdb UPrimitiveComponent
-pub struct UPrimitiveComponent {}
+pub struct UPrimitiveComponent {
+    pub mobility: u8 = 0
+    pub b_allow_based_characters: bool = false
+}
 
 /// @derived ShooterGame.pdb UProperty
 pub struct UProperty {
@@ -4983,10 +4973,6 @@ pub struct UReflectionCaptureComponent {
 
 /// @derived ShooterGame.pdb USceneComponent
 pub struct USceneComponent {
-    pub outer: u64 = 0
-    pub b_has_cached_owner: bool = false
-    pub cached_owner: u64 = 0
-    pub world: u64 = 0
     pub component_to_world_rotation_m128_f32_0: f32 = 0.0
     pub component_to_world_rotation_m128_f32_1: f32 = 0.0
     pub component_to_world_rotation_m128_f32_2: f32 = 0.0
@@ -5298,11 +5284,14 @@ pub struct UWheeledVehicleMovementComponent {
 
 /// @derived ShooterGame.pdb UWorld
 pub struct UWorld {
+    pub persistent_level: u64 = 0
     pub net_driver: u64 = 0
+    pub owning_game_instance: u64 = 0
     pub scene: u64 = 0
     pub physics_scene: u64 = 0
     pub world_type: u8 = 0
     pub time_seconds: f64 = 0.0
+    pub delta_time_seconds: f32 = 0.0
 }
 
 /// @derived ShooterGame.pdb UWorldComposition

@@ -1485,19 +1485,6 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let given = USceneComponent.calc_bounds(this, arg0)
             f.give("(BoxSphereBounds Origin=(Vector X=${f.heard.f32(given.origin_x)},Y=${f.heard.f32(given.origin_y)},Z=${f.heard.f32(given.origin_z)}),BoxExtent=(Vector X=${f.heard.f32(given.box_extent_x)},Y=${f.heard.f32(given.box_extent_y)},Z=${f.heard.f32(given.box_extent_z)}),SphereRadius=${f.heard.f32(given.sphere_radius)})")
         }
-        "USceneComponent::CanEverRender" => {
-            let this = USceneComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]) }
-            let every_u_class: Map<u64, UClass> = Map.new()
-            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
-            let every_u_object: Map<u64, UObject> = Map.new()
-            every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
-            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
-            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
-            let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
-            let given = USceneComponent.can_ever_render(mut this, every_u_class, every_u_object, this_cached_owner, this_cached_owner_outer, this_outer, mut f.heard)
-            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
-            f.give(if given { "T" } else { "F" })
-        }
         "USceneComponent::GetAttachParent" => {
             let this = USceneComponent { attach_parent: f.thing(["this.AttachParent"]) }
             let given = USceneComponent.get_attach_parent(this)
@@ -1587,19 +1574,6 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["this.NetOldAttachParent"], f.heard.thing(this.net_old_attach_parent))
             f.put(["this.NetOldAttachSocketName"], f.heard.name(this.net_old_attach_socket_name))
             f.give("-")
-        }
-        "USceneComponent::ShouldRender" => {
-            let this = USceneComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]) }
-            let every_u_class: Map<u64, UClass> = Map.new()
-            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
-            let every_u_object: Map<u64, UObject> = Map.new()
-            every_u_object.insert(ark_place(1u64, 0i64), UObject { outer: f.thing(["this.Outer"]) })
-            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
-            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
-            let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
-            let given = USceneComponent.should_render(mut this, every_u_class, every_u_object, this_cached_owner, this_cached_owner_outer, this_outer, mut f.heard)
-            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
-            f.give(if given { "T" } else { "F" })
         }
         "UScriptStruct::TCppStructOps<FFunctionExpressionInput>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FFunctionExpressionInput {  }
@@ -1943,6 +1917,14 @@ priv fn drawing_tied_4(function: str, mut f: Frame) -> bool {
             let this = UTextureRenderTarget2D { size_x: f.number(["this.SizeX"]).to_i32() }
             let given = UTextureRenderTarget2D.get_surface_width(this)
             f.give(f.heard.f32(given))
+        }
+        "UWorld::ContainsActor" => {
+            let this = UWorld {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = AActor { object_flags: f.number(["arg0*.ObjectFlags"]).to_u32() }
+            let arg0_at_outer = ULevel { object_flags: f.number(["arg0*.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["arg0*.Outer.OwningWorld"]) }
+            let given = UWorld.contains_actor(this, arg0, arg0_at, arg0_at_outer, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         _ => return false
     }

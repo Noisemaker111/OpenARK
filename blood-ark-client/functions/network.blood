@@ -37,34 +37,6 @@ pub fn FNetGUIDCache.is_net_guid_authority(this: FNetGUIDCache, this_driver: UNe
     (v1 || (this_driver.server_connection == 0u64))
 }
 
-/// @derived ShooterGame.exe FRepLayout::InitFromFunction
-/// Holds where a `UFunction` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn FRepLayout.init_from_function(mut this: FRepLayout, arg0: u64, every_u_class: Map<u64, UClass>, every_u_field: Map<u64, UField>, arg0_at: UFunction, mut heard: Heard) {
-    let x1: u64 = 0
-    let way1: u8 = 0
-    let v1 = arg0 == 0u64
-    if arg0 != 0u64 {
-        x1 = if v1 { 0u64 } else { arg0_at.children }
-        loop {
-            let v2 = x1 == 0u64
-            if x1 != 0u64 {
-                heard.call(">one of several functions with the same code()")
-            }
-            way1 = if v2 { 1u8 } else if (x1 != 0u64) && (((every_u_class.lookup((every_u_field.lookup(x1) ?? UField {}).class) ?? UClass {}).class_cast_flags & 0x8000u64) != 0u64) { 2u8 } else { 0u8 }
-            if way1 != 0u8 { break }
-            x1 = (every_u_field.lookup(x1) ?? UField {}).next
-        }
-        if (arg0 != 0u64) && (way1 == 1u8) {
-            heard.call(">UFunction::GetInheritanceSuper(${heard.thing(arg0)})")
-        }
-    }
-    let v3 = x1 == 0u64
-    if !(v1 || v3) {
-        heard.call(">folded%5bTFieldIterator<UProperty%3e::operator*/TFieldIterator<UProperty%3e::operator-%3e%5d(${"@stack65624;"})")
-    }
-    this.owner = arg0
-}
-
 /// @derived ShooterGame.exe UActorChannel::ReadyForDormancy
 pub fn UActorChannel.ready_for_dormancy(this: UActorChannel, arg0: bool, this_connection_driver: UNetDriver) -> bool {
     (this.b_pending_dormancy && (2.0f64 < (this_connection_driver.time - this.start_becoming_dormant_time)))

@@ -330,6 +330,17 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.PreInventoryWeaponItemNetID.ItemID2"], "${this.pre_inventory_weapon_item_net_id_item_id2}")
             f.give("-")
         }
+        "AShooterCharacter::ClientSetExpectedBase_Implementation" => {
+            let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), expected_base_id: f.number(["this.ExpectedBaseID"]).to_u32(), last_expected_base_time: f.f64(["this.LastExpectedBaseTime"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            every_u_world.insert(ark_place(1u64, 0i64), UWorld { time_seconds: f.f64(["this.TimeSeconds"]) })
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            AShooterCharacter.client_set_expected_base_implementation(mut this, arg0, every_u_world, this_outer, mut f.heard)
+            f.put(["this.ExpectedBaseID"], "${this.expected_base_id}")
+            f.put(["this.LastExpectedBaseTime"], f.heard.f64(this.last_expected_base_time))
+            f.give("-")
+        }
         "AShooterPlayerController::Clear3DValuesAreDirty" => {
             let this = AShooterPlayerController { cached_position_m_dirty: f.bool(["this.CachedPosition.m_dirty"]), cached_forward_vector_m_dirty: f.bool(["this.CachedForwardVector.m_dirty"]), cached_up_vector_m_dirty: f.bool(["this.CachedUpVector.m_dirty"]) }
             AShooterPlayerController.clear3_d_values_are_dirty(mut this)
@@ -416,11 +427,6 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = FCurrentLoginAuthCheck.was_successful_login(this)
             f.give(if given { "T" } else { "F" })
         }
-        "FImageWrapperBase::GetHeight" => {
-            let this = FImageWrapperBase { height: f.number(["this.Height"]).to_i32() }
-            let given = FImageWrapperBase.get_height(this)
-            f.give("${given}")
-        }
         _ => return false
     }
     true
@@ -428,6 +434,11 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "FImageWrapperBase::GetHeight" => {
+            let this = FImageWrapperBase { height: f.number(["this.Height"]).to_i32() }
+            let given = FImageWrapperBase.get_height(this)
+            f.give("${given}")
+        }
         "FJsonValue::TryGetNumber#1" => {
             let this = FJsonValue {  }
             let arg0 = f.f64(["arg0"])
@@ -537,6 +548,12 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             UHUDPingWidget.on_ping_unhovered_implementation(mut this, arg0)
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
+        }
+        "ULevel::IsPersistentLevel" => {
+            let this = ULevel { owning_world: f.thing(["this.OwningWorld"]) }
+            let this_owning_world = UWorld { persistent_level: f.thing(["this.OwningWorld.PersistentLevel"]) }
+            let given = ULevel.is_persistent_level(this, this_owning_world)
+            f.give(if given { "T" } else { "F" })
         }
         "UPartyBeaconState::DoesReservationFit" => {
             let this = UPartyBeaconState { num_consumed_reservations: f.number(["this.NumConsumedReservations"]).to_i32(), max_reservations: f.number(["this.MaxReservations"]).to_i32(), num_players_per_team: f.number(["this.NumPlayersPerTeam"]).to_i32() }
