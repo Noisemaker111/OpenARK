@@ -50,6 +50,8 @@ Run `blood run ark-server-list -- match --starts` with the current script verdic
 
 The server loads a mission's cooked class and its parents, checks the class defaults, then creates the mission and adds its starting player. Its scripts can change phase or end it during setup. A modular mission schedules its next module on the world clock. The module receives its owner before its start script runs. Submodules share that owner and leave the current module in place.
 
+Only an authenticated in-game controller can run `ForceStartMission`, `Mission`, `LeaveMission` or `DeactivateMission`. The caller’s survivor starts the mission and serves as its dispatcher. Run `blood test -k 'missions: admin'` with the server files to check this over local UDP with two survivors.
+
 With the dedicated server files under `ARK_DIR`, run `blood test -k 'missions: one'` in the server package to exercise the startup, clock and cleanup paths. The test advances the interpreter with no running game. It does not exercise client networking or the whole map. The mission class count depends separately on the native comparisons for each setting, including endings, creature damage, rewards, time and text. Run `bash tools/stock-answers.sh AMissionType` for the mission functions and `bash tools/stock-answers.sh APrimalDinoCharacter::AdjustDamage` for damage.
 
 ## Blackboard decisions

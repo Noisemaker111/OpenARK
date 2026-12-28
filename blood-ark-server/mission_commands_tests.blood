@@ -1,0 +1,73 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "missions: admin commands use only the issuing controller's character" {
+    provide { std.sys.Host } {
+    let roots = find_ark_content_roots("")
+    let world = ServerBpRuntime.new(true)
+    world.load_class_chain(roots, SURVIVOR_PAWN)?
+    world.load_with_needs(roots, "/Game/Genesis/Missions/Buff_MissionData")?
+    world.host.keep(world.host.singleton_world_settings, "MissionDataBuff", .Class(.Some("Buff_MissionData_C")))
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let one = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move one)
+        let two = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move two)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(one, true)?
+        std.sys.Net.set_nonblocking(two, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("Mission commands", "Genesis", std.sys.Net.local_port(gfd)?, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        let _ = join_as(one, mut srv, qfd, gfd, game, "Ember", "76561198000000780")?
+        let birch = join_as(two, mut srv, qfd, gfd, game, "Birch", "76561198000000781")?
+        srv.dino_registry.roots = roots.clone()
+        // Spawn outside one another’s area. This mission gathers nearby players during setup.
+        srv.place_actor(srv.peers[0].player_actor_idx ?? 0u64, Vec3.new(100000.0f32, 0.0f32, 0.0f32))
+        let first = srv.script_body(mut world, srv.peers[0].player_actor_idx ?? 0u64)
+        let second = srv.script_body(mut world, srv.peers[1].player_actor_idx ?? 0u64)
+        let other = srv.creature_scripts.bodies[first].object
+        let admin = srv.creature_scripts.bodies[second].object
+        assert other != admin
+        srv.creature_scripts.rt = .Some(move world)
+        let start = "ForceStartMission Blueprint'/Game/Genesis/Missions/EelBossFight/MissionType_EelBossFight.MissionType_EelBossFight'"
+        let _ = execute_rcon_command(mut srv, start)
+        birch.on_controller(two, game, "ServerCheat", [RepPropValue.Str { v: start.clone() }].to_vec())?
+        srv.poll_udp(qfd, gfd, 1u64)
+        let .Some(before) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        assert before.host.mission_book(other, false).is_none()
+        assert before.host.mission_book(admin, false).is_none()
+        srv.creature_scripts.rt = .Some(move before)
+        srv.admin.admins.push(1u64)
+        birch.on_controller(two, game, "ServerCheat", [RepPropValue.Str { v: start }].to_vec())?
+        srv.poll_udp(qfd, gfd, 2u64)
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        if rt.host.mission_book(other, false) is .Some(nearby) { assert rt.host.held(nearby, "ActiveMission").as_object().is_none() }
+        let .Some(book) = rt.host.mission_book(admin, false) else { assert false; return }
+        let .Some(active) = rt.host.held(book, "ActiveMission").as_object() else { assert false; return }
+        assert rt.host.held(active, "MissionDispatcher").as_object() == .Some(admin)
+        assert rt.host.held(active, "StartedByCharacter").as_object() == .Some(admin)
+        assert rt.host.held(active, "PlayersOnMission") is .Array(pairs) && pairs.len() == 1u64 && pairs[0].get_struct_field("Character").as_object() == .Some(admin)
+        assert !rt.host.has_run("MissionType_EelBossFight_C", "BPOnMissionCheat")
+        srv.creature_scripts.rt = .Some(move rt)
+        birch.on_controller(two, game, "ServerCheat", [RepPropValue.Str { v: "Mission Advance 4.25" }].to_vec())?
+        srv.poll_udp(qfd, gfd, 3u64)
+        birch.on_controller(two, game, "ServerCheat", [RepPropValue.Str { v: "LeaveMission" }].to_vec())?
+        srv.poll_udp(qfd, gfd, 4u64)
+        let .Some(after) = srv.creature_scripts.rt else { assert false; return }
+        assert after.host.has_run("MissionType_EelBossFight_C", "BPOnMissionCheat")
+        assert after.host.held(book, "ActiveMission").as_object().is_none()
+        assert after.host.script_faults.is_empty()
+        for i in 0..srv.net_log.len() { if srv.net_log[i].contains("$NOT11_TAG bp:") { std.sys.Stdio.eprintln(srv.net_log[i]); assert false } }
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}

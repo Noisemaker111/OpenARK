@@ -339,7 +339,7 @@ pub fn RconServer.poll(
 // 3. Real ARK Admin Command Dispatcher
 // ============================================================================
 
-priv fn rcon_split_first_word(s: str) -> (str, str) {
+fn rcon_split_first_word(s: str) -> (str, str) {
     let trimmed = s.trim()
     if trimmed.is_empty() {
         return ("", "")
@@ -800,8 +800,6 @@ pub fn execute_rcon_command(
         // One console line carries no more to a client.
         return if said.len() > 30_000u64 { "no: the answer is ${said.len()} letters long; ask for less" } else { said }
     }
-
-    if verb == "forcestartmission" { return srv.command_mission(rest) }
 
     if verb == "summon" || verb == "summontamed" {
         if rest.is_empty() {
