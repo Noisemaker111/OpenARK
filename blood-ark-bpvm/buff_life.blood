@@ -484,7 +484,7 @@ priv fn ArkNativeHost.start_buff_changes(mut host: ArkNativeHost, buff: ObjectId
         let speed = if m.get_struct_field("bSpeedToAddInSeconds").as_bool() { std.f32.abs(amount) / pace } else { pace }
         let known = m.get_struct_field("StatusValueModifierDescriptionIndex").as_i32()
         let by = class_arg_name(m.get_struct_field("ScaleValueByCharacterDamageType"))
-        if !by.is_empty() && !eq_ignore_ascii_case(by, "None") { amount = host.adjusted_damage(who, amount) }
+        if !by.is_empty() && !eq_ignore_ascii_case(by, "None") { amount = host.adjusted_damage(who, amount, Blow { kind: by, causer: .Some(buff), from: host.get_actor_location(buff), blast: false }) }
         extras.start(StatusModifier {
             stat, stops_at: STAT_COUNT, left: amount, amount, speed,
             goes_on_unchanged: m.get_struct_field("bContinueOnUnchangedValue").as_bool(),
@@ -729,6 +729,8 @@ pub fn ArkNativeHost.lose_buff(mut host: ArkNativeHost, buff: ObjectId) {
     if host.held(buff, "Instigator").as_object() is .Some(w) { host.forget_buff(w, buff) }
     host.end_buff(buff)
     let _ = host.raise(buff, "ReceiveDestroyed", [])
+    // `EEndPlayReason::Destroyed` is 0.
+    let _ = host.raise(buff, "ReceiveEndPlay", [.Byte(0u8)])
     host.destroy_actor(buff)
 }
 
@@ -824,7 +826,7 @@ priv fn ArkNativeHost.spread_buff(mut host: ArkNativeHost, buff: ObjectId) {
         for i in 0..near.len() {
             let one = near[i]
             if host.is_a(one, "PrimalBuff") || !(host.is_a(one, "PrimalCharacter") || host.held_flag(buff, "bAoEApplyDamageAllTargetables")) { continue }
-            if host.area_takes(buff, one, false) && host.area_sees(buff, one) { let _ = host.apply_gameplay_damage(one, harm, .Some(buff)) }
+            if host.area_takes(buff, one, false) && host.area_sees(buff, one) { let _ = host.deal_blow(one, harm, Blow { kind: class_arg_name(host.held(buff, "AoEApplyDamageType")), causer: .Some(buff), from: Vec3.zero(), blast: false }) }
         }
     }
     let (strength, hide) = (host.held_num(buff, "CharacterAOEBuffDamage"), host.held_num(buff, "CharacterAOEBuffResistance"))

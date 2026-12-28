@@ -9,6 +9,7 @@ namespace blood_ark_server
 /// @runs APrimalBuff::BuffTickServer APrimalBuff::BPCustomAllowAddBuff APrimalBuff::BPPreventAddingOtherBuff APrimalBuff::BPResetBuffStart
 /// @runs APrimalBuff::BPReactivateWithDamageCauser APrimalBuff::BPPreventCharacterStatusValueModifiers APrimalBuff::BPOverrideBuffToGiveOnDeactivation
 /// @runs APrimalBuff::BPNotifyOtherBuffActivated APrimalBuff::BPNotifyOtherBuffDeactivated APrimalBuff::BPExcludeAoEActor
+/// @runs APrimalBuff::ReceiveEndPlay APrimalBuff::BPPreventRunning APrimalBuff::BPPreventflight APrimalBuff::BPOverrideExtraMaxSpeedModifier
 /// @runs APrimalBuff::BPOverrideValuesToAddPerSecond APrimalBuff::BPAdjustStatusValueModification APrimalBuff::InstigatorDie
 /// @runs APrimalCharacter::BP_ForceAllowAddBuff APrimalCharacter::BPNotifyBPNotifyIsDamageCauserOfAddedBuff
 pub struct ScriptBuffs {
@@ -77,7 +78,7 @@ pub fn ArkServer.give_buff(mut srv: ArkServer, ai: u64, buff: u64, causer: Optio
     let at = srv.script_body(mut rt, ai)
     let by: Option<blood_ark_bpvm.ObjectId> = match causer { .Some(c) => { let k = srv.script_body(mut rt, c); .Some(srv.creature_scripts.bodies[k].object) }, .None => .None }
     let _ = rt.host.add_buff(class_name_of(srv.script_buffs.known[buff]), srv.creature_scripts.bodies[at].object, .None, by)
-    srv.take_body_changes(rt, at)
+    srv.take_body_changes(mut rt, at)
     srv.tell_script_faults(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
 }
@@ -91,13 +92,17 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
         let has = !rt.host.active_buff_actors(object).is_empty()
         if !has && !rt.host.status_extras.contains(object.id) { continue }
         if row >= srv.actors.len() || srv.script_key(row) != srv.creature_scripts.bodies[at].key { continue }
-        srv.creature_scripts.bodies[at].row = row
+        // What another's buff did to it comes first; showing it anew would undo that.
+        srv.take_body_changes(mut rt, at)
         srv.show_creature(mut rt, at)
+        srv.tell_buffs_changes(mut rt, at)
         rt.host.tick_buffs_of(object, dt)
-        srv.take_body_changes(rt, at)
+        srv.take_body_changes(mut rt, at)
         srv.change_hunger(rt, at, dt)
         if !has { let _ = rt.host.status_extras.remove(object.id) }
     }
+    for at in 0..srv.creature_scripts.bodies.len() { if srv.creature_scripts.bodies[at].row < srv.actors.len() && srv.is_changed(rt, at) { srv.take_body_changes(mut rt, at) } }
+    srv.mark_buff_hunters()
     // What scripts call on players' games is not sent from here yet (`docs/blood-ark-server-gaps.md`).
     rt.host.remote_calls.clear()
     srv.tell_script_faults(mut rt)
@@ -106,7 +111,7 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
 
 /// Does to the world's row what scripts did to its body since it was last shown.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent CurrentStatusValues, APrimalCharacter::GetMaxSpeedModifier (0x004faa10) ExtraMaxSpeedModifier, bIsImmobilized
-fn ArkServer.take_body_changes(mut srv: ArkServer, rt: ServerBpRuntime, at: u64) {
+fn ArkServer.take_body_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
     let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
     let .Some(st) = rt.host.statuses.get_view(object.id) else { return }
     let now = st.current_values.clone()
@@ -132,8 +137,19 @@ fn ArkServer.take_body_changes(mut srv: ArkServer, rt: ServerBpRuntime, at: u64)
     let extra_speed = if added.is_empty() { 0.0f32 } else { added[blood_ark_bpvm.STAT_SPEED] }
     let base = srv.gameplay.speed_mult[ai]
     let held = body_value(rt, object, "bIsImmobilized").as_bool()
-    let paced = match body_value(rt, object, "ExtraMaxSpeedModifier") { .Float(v) => v, _ => 1.0f32 }
+    let paced = rt.host.extra_max_speed(object)
+    srv.gameplay.held_back[ai] = (if rt.host.buffs_stop_running(object) { HOLDS_RUN } else { 0u8 }) | (if rt.host.buffs_stop_flight(object) { HOLDS_FLIGHT } else { 0u8 })
+        | (if rt.host.buffs_may_hide(object) { HOLDS_HIDDEN } else { 0u8 }) | (if rt.host.buffs_choose_prey(object) { HOLDS_CHOICE } else { 0u8 }) | (srv.gameplay.held_back[ai] & ASKS_BUFFS)
     srv.gameplay.buff_speed[ai] = if held || base <= 0.0f32 { 0.0f32 } else { std.f32.max((base + extra_speed) / base, 0.0f32) * paced }
+}
+
+/// Whether a script changed the values of a body since they were last taken from it.
+fn ArkServer.is_changed(srv: ArkServer, rt: ServerBpRuntime, at: u64) -> bool {
+    let .Some(st) = rt.host.statuses.get_view(srv.creature_scripts.bodies[at].object.id) else { return false }
+    let told = srv.creature_scripts.bodies[at].told
+    if told.len() != st.current_values.len() { return false }
+    for k in 0..told.len() { if told[k] != st.current_values[k] { return true } }
+    false
 }
 
 /// What a script object holds in a property; nothing when neither it nor its class says.
@@ -151,7 +167,7 @@ fn ArkServer.tell_script_faults(mut srv: ArkServer, mut rt: ServerBpRuntime) {
 }
 
 /// The script object of row `ai` when a buff is on it.
-priv fn ArkServer.buffed_body(srv: ArkServer, ai: u64) -> Option<blood_ark_bpvm.ObjectId> {
+fn ArkServer.buffed_body(srv: ArkServer, ai: u64) -> Option<blood_ark_bpvm.ObjectId> {
     let .Some(rt) = srv.creature_scripts.rt else { return .None }
     let .Some(body) = srv.known_body(ai) else { return .None }
     if rt.host.active_buff_actors(body).is_empty() { .None } else { .Some(body) }
