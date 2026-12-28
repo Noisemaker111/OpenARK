@@ -9,3 +9,11 @@ On a loaded map a standing stock survivor walks from the server's exact position
 The movement clock handles duplicate packets, rollover and switching bodies in one place. Crouch, prone, jumps, mounts and teleport recovery still have separate handling.
 
 A second stock connection joins during wake. Its account has a different name and ID. The test chooses the nearest distinct player start in view in the same region. The first player must receive that player's join notice. The observer follows the first pawn by its network ID, finds its actor channel from the spawn header and reads the position and linear velocity replicated to a simulated proxy. It continues to report the last values between updates. The owner's movement replies include the component ID so the comparison can check subsequent requests against the export.
+
+A dual packet contains two timestamps, accelerations, views and flag sets. Only the last part carries a position. On a free walk the server integrates the two in order and sends one reply. Receiving a duplicate must advance neither the clock nor the survivor. A floor sweep measures the height under the round end of the capsule, including where a hillside touches it off centre.
+
+Tall placed pieces such as standing torches use their cooked collision just as walls do. An open door leaves the opening clear. A low object that the capsule can clear at step height need not stop the player.
+
+On contact the server can use the client's predicted slide within the position error limit after sweeping it against the piece. For trees and rocks it checks every visible instance along the step and under the capsule, including instances beyond the creature collision cutoff. It keeps the packet together when the capsule meets one, checks horizontal travel against speed and elapsed time, checks step height and ground clearance, and tests the line between capsule centres before resolving the reported move. The next step starts with horizontal velocity measured over the actual move time.
+
+This uses the speed and line checks in ARK's `ExecuteStoredMoves` for contact. ARK gates that shortcut on server load and other conditions. Blood selects by contact, so matching a walk in a recording does not establish identical collision response. The scored walk still covers only a clear stretch of ground.

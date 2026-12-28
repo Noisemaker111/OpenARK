@@ -27,8 +27,10 @@ test "every cooked dino class yields behaviour from its own Blueprint and AI con
                 }
             }
         }
-        // The one without is the abstract base Dragon, whose Blueprint names no AI controller.
-        assert seen >= 130u64 && loaded + 1u64 == seen
+        assert seen >= 130u64 && loaded == seen
+        // The abstract base Dragon names no AI controller: it keeps its body and does nothing by itself.
+        let .Some(dragon) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Dragon/Dragon_Character_BP", teams) else { assert false; return }
+        assert dragon.sight_range == 0.0f32 && dragon.dont_wander && !dragon.hunts_players && dragon.attack_count == 0u8 && dragon.drag_weight > 0.0f32
         assert runners >= 10u64 && hunters >= 40u64
     }
 }

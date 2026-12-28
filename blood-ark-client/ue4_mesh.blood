@@ -519,6 +519,13 @@ priv fn resolve_from_vec(names: [str], index: i32, instance: i32) -> str fails {
 /// Skips `UObject::Serialize` tagged `FPropertyTag` stream and optional `FLazyObjectPtr` GUID,
 /// returning the byte offset where the export's native binary payload begins.
 pub fn skip_uobject_header(pkg: Ue4Package, data: [u8], ex: ExportItem) -> u64 fails { Ue4Error } {
+    let (at, _) = walk_uobject_header(pkg, data, ex, "")?
+    at
+}
+
+/// The same, and whether the object's tagged values say yes to `wanted`.
+fn walk_uobject_header(pkg: Ue4Package, data: [u8], ex: ExportItem, wanted: str) -> (u64, bool) fails { Ue4Error } {
+    let yes = false
     if ex.serial_offset > data.len() || ex.serial_size > data.len() - ex.serial_offset {
         fail uerr("export ${ex.object_name} span runs past file end")
     }
@@ -540,6 +547,7 @@ pub fn skip_uobject_header(pkg: Ue4Package, data: [u8], ex: ExportItem) -> u64 f
                 fail uerr("negative property size $size for $prop_name")
             }
             if str_eq_nocase(ty_name, "BoolProperty") {
+                if prop_name == wanted { yes = data[r.pos] != 0u8 }
                 r.skip(1u64)?
             } else if str_eq_nocase(ty_name, "ByteProperty")
                 || str_eq_nocase(ty_name, "StructProperty")
@@ -556,7 +564,7 @@ pub fn skip_uobject_header(pkg: Ue4Package, data: [u8], ex: ExportItem) -> u64 f
             r.skip(16u64)?
         }
     }
-    r.pos
+    (r.pos, yes)
 }
 
 // ============================================================================

@@ -745,6 +745,8 @@ pub struct MemoryHost {
     source_packages: Vec<str>
     /// The package whose class goes by its bare name here: the first one met. Another package's class of that name has the package in it.
     class_homes: Map<str, str>
+    /// The lists of names somebody made in the editor, by their own small name.
+    pub choices: Map<str, Choices>
     uncompiled: Map<u64, (u64, i32)>
     /// The parts the construction script of each class makes, by the class's small name, for those that were asked for.
     parts: Map<str, Vec<MadePart>>
@@ -770,6 +772,7 @@ priv fn memory_host_empty() -> MemoryHost {
         sources: [],
         source_packages: [],
         class_homes: Map.new(),
+        choices: Map.new(),
         uncompiled: Map.new(),
         parts: Map.new(),
         localized_strings: Map.new(),

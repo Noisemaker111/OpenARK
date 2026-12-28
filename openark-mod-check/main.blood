@@ -6,10 +6,10 @@ fn say(s: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$s\n") catch {
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
-        if args.len() == 4 && args[0] == "fields" {
+        if args.len() == 4 && (args[0] == "fields" || args[0] == "every-field") {
             let classes = try {
                 let symbols = std.sys.Fs.read_text(args[2])?
-                with_places(kept_fields(read_game_fields(std.sys.Fs.read(args[1])?, symbols)), symbols, std.sys.Fs.read_text(args[3])?)
+                with_places(kept_fields(read_game_fields(std.sys.Fs.read(args[1])?, symbols), args[0] == "every-field"), symbols, std.sys.Fs.read_text(args[3])?)
             } catch {
                 std.sys.IoError { .. } => { say("cannot read the program"); return 1 }
                 std.Malformed { .. } => { say("the symbols are not text"); return 1 }

@@ -4,6 +4,7 @@ from collections import Counter
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
+import re
 
 import unicorn as U
 
@@ -29,6 +30,23 @@ def decisive_names():
     """The values some thing of the content sets and the server reads: no other is worth noting."""
     names = (Path(__file__).parent.parent / "ark-server-list" / "names.tsv").read_text().splitlines()
     return {n.split("::")[1] for n in names if "::" in n}
+
+
+@cache
+def switches(function):
+    """The values that decide whether ARK's function looks at others at all (`ark-server-list/switches.tsv`)."""
+    lines = (Path(__file__).parent.parent / "ark-server-list" / "switches.tsv").read_text().splitlines()
+    cells = [line.split("\t") for line in lines if line and not line.startswith("#")]
+    return {re.match(r"\w+", way)[0] for c in cells if c[1] == function for way in c[2].split(",")}
+
+
+def stands_at(a, obj, kind, field):
+    """A switch as one number: a list says how many it holds, a class or an object whether there is one."""
+    decl = a.layouts.field(kind, field)[4]
+    if decl.startswith(("TArray", "FString")):
+        return a.u32(obj + a.layouts.field(kind, field)[0] + 8)
+    v = a.get(obj, kind, field)
+    return int(v != 0) if "*" in decl or decl.startswith("TSubclassOf") else v
 
 
 def text_number(text):
@@ -108,19 +126,29 @@ class Rows:
         """Notes which of a thing's own values ARK's code reads in the questions asked inside: `& <function> <subject> <values>`.
         Yes-or-no values share a byte, so a read does not say which was meant: `marks` names those the function tests. `unsaid` are those it reads for something
         the question does not compare, which proves nothing of them. `only` names the
-        thing's own values where it is read through the object that uses it."""
+        thing's own values where it is read through the object that uses it.
+        A switch is noted with how it stood each time ARK read it: `bNeverAllowXP=1`."""
         read = set()
-        hook = self.a.uc.hook_add(U.UC_HOOK_MEM_READ, lambda uc, access, address, size, value, _: read.add(address - obj), begin=obj, end=obj + self.a.layouts.size(kind) - 1)
+        fields = self.a.layouts.of(kind)[1]
+        turned = [(name, *fields[name][:2]) for name in sorted(switches(function)) if name in fields]
+        stood = set()
+
+        def noted(uc, access, address, size, value, _):
+            read.add(address - obj)
+            for name, at, wide in turned:
+                if at < address - obj + size and address - obj < at + wide:
+                    stood.add(f"{name}={stands_at(self.a, obj, kind, name):g}")
+        hook = self.a.uc.hook_add(U.UC_HOOK_MEM_READ, noted, begin=obj, end=obj + self.a.layouts.size(kind) - 1)
         try:
             yield
         finally:
             self.a.uc.hook_del(hook)
         names = []
-        for name, (at, size, _, bits, _) in self.a.layouts.of(kind)[1].items():
-            if (not bits or name in marks) and (not only or name in only) and any(at <= k < at + size for k in read):
+        for name, (at, size, _, bits, _) in fields.items():
+            if (not bits or name in marks or name in switches(function)) and (not only or name in only) and any(at <= k < at + size for k in read):
                 names.append(name)
         names = sorted((set(names) & decisive_names()) - set(unsaid))
-        line = f"& {function}\t{subject}\t{' '.join(names)}"
+        line = f"& {function}\t{subject}\t{' '.join(names + sorted(stood))}"
         if line not in self.noted:
             self.noted.add(line)
             self.answers.append(((self.subject, len(self.answers)), line))

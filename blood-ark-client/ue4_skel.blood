@@ -151,10 +151,82 @@ priv fn SkelReader.count(mut r: SkelReader, data: [u8], min_elem: u64) -> u64 fa
     nu
 }
 
-priv struct SkelChunk {
-    priv base: u64
-    priv end: u64
-    priv bone_map: Vec<u16>
+/// A list in the file: where it begins and how many it holds.
+@derive(Copy)
+struct SkelRun {
+    from: u64
+    count: u64
+}
+
+priv fn SkelReader.run(mut r: SkelReader, data: [u8], each: u64) -> SkelRun fails { Ue4Error } {
+    let count = r.count(data, each)?
+    let from = r.pos
+    r.skip(count * each)?
+    SkelRun { from, count }
+}
+
+/// @derived ShooterGame.pdb FSkelMeshSection
+@derive(Copy)
+struct SkelLevelSection {
+    material: u16
+    chunk: u16
+    first_index: u32
+    triangles: u32
+    sorting: u8
+    disabled: bool
+    cloth_section: u16
+}
+
+/// @derived ShooterGame.pdb FSkelMeshChunk
+struct SkelChunk {
+    base: u32
+    bone_map: Vec<u16>
+    rigid: u32
+    soft: u32
+    influences: u32
+    cloth_map: SkelRun
+    cloth_points: SkelRun
+    cloth_normals: SkelRun
+    cloth_asset: u16
+    cloth_submesh: u16
+}
+
+/// One level of a skinned mesh, its long lists left where the file has them.
+/// @derived ShooterGame.pdb FStaticLODModel
+struct SkelLevel {
+    /// The dedicated server's copy: ARK ships it without the shape.
+    stripped: bool
+    sections: Vec<SkelLevelSection>
+    chunks: Vec<SkelChunk>
+    used_bones: SkelRun
+    required_bones: SkelRun
+    corners: SkelRun
+    corner_bytes: u64
+    size: u32
+    declared_points: u32
+    origins: SkelRun
+    last_origin: u32
+    uv_sets: u32
+    full_uvs: bool
+    influences: u64
+    /// The size of the box around the points, then its middle.
+    box_at: u64
+    points: SkelRun
+    stride: u64
+    colours: SkelRun
+    cloth: SkelRun
+}
+
+/// Everything a cooked skinned mesh says, every level of it.
+struct SkelFile {
+    bounds: BoxSphereBounds
+    materials: Vec<(i32, bool)>
+    bones: Vec<SkelBone>
+    levels: Vec<SkelLevel>
+    factors: SkelRun
+    /// Where a breakable mesh goes on with its physics data.
+    levels_at: u64
+    end: u64
 }
 
 priv fn read_skel_transform(mut r: SkelReader, data: [u8]) -> SkelTransform fails { Ue4Error } {
@@ -209,15 +281,6 @@ fn skeleton_bones(data: [u8]) -> Vec<SkelBone> fails { Ue4Error } {
     read_ref_skeleton(pkg, mut r, data)?
 }
 
-priv fn find_chunk_for_vertex(chunks: [SkelChunk], vert_idx: u64) -> Option<u64> {
-    for i in 0..chunks.len() {
-        if vert_idx >= chunks[i].base && vert_idx < chunks[i].end {
-            return .Some(i)
-        }
-    }
-    .None
-}
-
 /// @derived USkeletalMesh::Serialize FBoxSphereBounds (ShooterGame.pdb)
 priv fn read_skel_bounds(mut r: SkelReader, data: [u8]) -> BoxSphereBounds fails { Ue4Error } {
     BoxSphereBounds {
@@ -244,272 +307,262 @@ pub fn skeletal_mesh_bounds(data: [u8]) -> BoxSphereBounds fails { Ue4Error } {
     read_skel_bounds(mut r, data)?
 }
 
-/// Decodes a cooked UE 4.5 / ARK `USkeletalMesh` `.uasset` package (FReferenceSkeleton + LOD 0).
+priv fn no_run() -> SkelRun { SkelRun { from: 0u64, count: 0u64 } }
+
+/// An index list: how wide a number is, twice, then the numbers.
+/// @derived ShooterGame.pdb FMultiSizeIndexContainer::Serialize
+priv fn read_skel_corners(mut r: SkelReader, data: [u8]) -> (SkelRun, u64) fails { Ue4Error } {
+    r.skip(1u64)?
+    let width = r.i32(data)?
+    if width != 2i32 && width != 4i32 { fail uerr("unsupported skeletal index width $width") }
+    (r.run(data, width.to_u64())?, width.to_u64())
+}
+
+/// A buffer for the graphics card: its strip flags, how long one entry is, and the entries.
+priv fn read_skel_buffer(mut r: SkelReader, data: [u8], each: u64) -> SkelRun fails { Ue4Error } {
+    r.ensure(2u64)?
+    let stripped = data[r.pos] & 2u8 != 0u8
+    r.skip(2u64)?
+    if stripped { return no_run() }
+    let stride = r.i32(data)?
+    if stride.to_i64() != each.to_i64() { fail uerr("skeletal buffer stride $stride, not $each") }
+    r.run(data, each)?
+}
+
+/// @derived ShooterGame.pdb operator<<(FArchive *,FSkelMeshSection *)
+priv fn read_skel_section(mut r: SkelReader, data: [u8]) -> SkelLevelSection fails { Ue4Error } {
+    r.ensure(2u64)?
+    let stripped = data[r.pos] & 2u8 != 0u8
+    r.skip(2u64)?
+    let material = r.u16(data)?
+    let chunk = r.u16(data)?
+    let (first_index, triangles) = if stripped { (0u32, 0u32) } else { (r.u32(data)?, r.u32(data)?) }
+    r.ensure(1u64)?
+    let sorting = data[r.pos]
+    r.skip(1u64)?
+    let disabled = r.u32(data)? != 0u32
+    let cloth_section = r.u16(data)?
+    r.skip(1u64)?
+    SkelLevelSection { material, chunk, first_index, triangles, sorting, disabled, cloth_section }
+}
+
+/// @derived ShooterGame.pdb operator<<(FArchive *,FSkelMeshChunk *)
+priv fn read_skel_chunk(mut r: SkelReader, data: [u8]) -> SkelChunk fails { Ue4Error } {
+    r.ensure(2u64)?
+    let (first, stripped) = (data[r.pos], data[r.pos] & 2u8 != 0u8)
+    r.skip(2u64)?
+    let base = if stripped { 0u32 } else { r.u32(data)? }
+    if first & 1u8 == 0u8 && (r.count(data, 1u64)? != 0u64 || r.count(data, 1u64)? != 0u64) { fail uerr("a skeletal chunk with the editor's points") }
+    let bones = r.count(data, 2u64)?
+    let bone_map = Vec.with_capacity<u16>(bones)
+    for _ in 0..bones { bone_map.push(r.u16(data)?) }
+    SkelChunk {
+        base, bone_map: move bone_map,
+        rigid: r.u32(data)?, soft: r.u32(data)?, influences: r.u32(data)?,
+        cloth_map: r.run(data, 56u64)?, cloth_points: r.run(data, 12u64)?, cloth_normals: r.run(data, 12u64)?,
+        cloth_asset: r.u16(data)?, cloth_submesh: r.u16(data)?,
+    }
+}
+
+/// @derived ShooterGame.pdb FStaticLODModel::Serialize
+priv fn read_skel_level(mut r: SkelReader, data: [u8], coloured: bool) -> SkelLevel fails { Ue4Error } {
+    r.ensure(2u64)?
+    let (first, second) = (data[r.pos], data[r.pos + 1u64])
+    r.skip(2u64)?
+    let stripped = first & 2u8 != 0u8
+    if first & 1u8 == 0u8 { fail uerr("a skeletal level with the editor's data") }
+    let sections = Vec.new<SkelLevelSection>()
+    for _ in 0..r.count(data, 14u64)? { sections.push(read_skel_section(mut r, data)?) }
+    let (corners, corner_bytes) = read_skel_corners(mut r, data)?
+    let used_bones = r.run(data, 2u64)?
+    let chunks = Vec.new<SkelChunk>()
+    for _ in 0..r.count(data, 34u64)? { chunks.push(read_skel_chunk(mut r, data)?) }
+    let size = r.u32(data)?
+    let declared_points = if stripped { 0u32 } else { r.u32(data)? }
+    let required_bones = r.run(data, 2u64)?
+    let origins = r.run(data, 4u64)?
+    let last_origin = r.u32(data)?
+    let level = SkelLevel {
+        stripped, sections: move sections, chunks: move chunks, used_bones, required_bones, corners, corner_bytes, size, declared_points,
+        origins, last_origin, uv_sets: 0u32, full_uvs: false, influences: 4u64, box_at: 0u64, points: no_run(), stride: 0u64, colours: no_run(), cloth: no_run(),
+    }
+    if stripped { return level }
+    level.uv_sets = r.u32(data)?
+    if level.uv_sets > 8u32 { fail uerr("invalid skeletal uv_sets ${level.uv_sets}") }
+
+    // FSkeletalMeshVertexBuffer
+    r.ensure(2u64)?
+    if data[r.pos] & 2u8 != 0u8 { fail uerr("a skeletal level without its points") }
+    r.skip(2u64)?
+    if r.u32(data)? != level.uv_sets { fail uerr("a skeletal level with two counts of texture places") }
+    level.full_uvs = r.i32(data)? != 0i32
+    level.influences = if r.i32(data)? != 0i32 { 8u64 } else { 4u64 }
+    level.box_at = r.pos
+    r.skip(24u64)?
+    let stride = r.i32(data)?
+    level.stride = 20u64 + level.influences * 2u64 + level.uv_sets.to_u64() * (if level.full_uvs { 8u64 } else { 4u64 })
+    if stride.to_i64() != level.stride.to_i64() {
+        fail uerr("skeletal vertex stride $stride != expected ${level.stride} (infl=${level.influences} uv_sets=${level.uv_sets} full=${level.full_uvs})")
+    }
+    level.points = r.run(data, level.stride)?
+    if coloured { level.colours = read_skel_buffer(mut r, data, 4u64)? }
+    // The corners for tessellation, which nothing of ours draws with.
+    if second & 1u8 == 0u8 { let _ = read_skel_corners(mut r, data)? }
+    // @derived FStaticLODModel::HasApexClothData
+    if (for i in 0..level.chunks.len() { if level.chunks[i].cloth_map.count > 0u64 { break true } } else { false }) { level.cloth = read_skel_buffer(mut r, data, 64u64)? }
+    level
+}
+
+/// Reads a skinned mesh to where the class itself is done. A breakable one goes on with its physics data.
+/// @derived ShooterGame.pdb USkeletalMesh::Serialize
+fn read_skel_file(pkg: Ue4Package, ex: ExportItem, data: [u8]) -> SkelFile fails { Ue4Error } {
+    if pkg.ue4_version < 334i32 { fail uerr("a skeletal mesh of version ${pkg.ue4_version}") }
+    // The header takes the tagged values and the object's number, which is there or not.
+    let (native, coloured) = walk_uobject_header(pkg, data, ex, "bHasVertexColors")?
+    let r = SkelReader.at(native, ex.serial_offset + ex.serial_size)
+    r.ensure(2u64)?
+    let first = data[r.pos]
+    r.skip(2u64)?
+    let bounds = read_skel_bounds(mut r, data)?
+    let materials = Vec.new<(i32, bool)>()
+    for _ in 0..r.count(data, 8u64)? { materials.push((r.i32(data)?, r.u32(data)? != 0u32)) }
+    let bones = read_ref_skeleton(pkg, mut r, data)?
+    let levels = Vec.new<SkelLevel>()
+    let count = r.count(data, 4u64)?
+    let levels_at = r.pos
+    for _ in 0..count { levels.push(read_skel_level(mut r, data, coloured)?) }
+    // The objects an old list named, which ARK reads and drops.
+    let _ = r.run(data, 4u64)?
+    let factors = r.run(data, 4u64)?
+    if first & 1u8 == 0u8 { fail uerr("a skeletal mesh with the editor's data") }
+    SkelFile { bounds, materials: move materials, bones: move bones, levels: move levels, factors, levels_at, end: r.pos }
+}
+
+/// The bone in its chunk and the weight, of 255, of one of a point's four or eight pulls.
+fn SkelLevel.pull(l: SkelLevel, data: [u8], point: u64, k: u64) -> (u8, u8) {
+    let at = l.points.from + point * l.stride + 8u64
+    (data[at + k], data[at + l.influences + k])
+}
+
+fn SkelLevel.uv(l: SkelLevel, data: [u8], point: u64, set: u64) -> (f32, f32) {
+    let at = l.points.from + point * l.stride + 20u64 + l.influences * 2u64
+    if l.full_uvs { (skel_float(data, at + set * 8u64), skel_float(data, at + set * 8u64 + 4u64)) }
+    else { (decode_half_f16(std.bytes.load_u16_le(data, at + set * 4u64)), decode_half_f16(std.bytes.load_u16_le(data, at + set * 4u64 + 2u64))) }
+}
+
+fn SkelLevel.corner(l: SkelLevel, data: [u8], i: u64) -> u32 {
+    if l.corner_bytes == 2u64 { std.bytes.load_u16_le(data, l.corners.from + i * 2u64).to_u32() } else { std.bytes.load_u32_le(data, l.corners.from + i * 4u64) }
+}
+
+priv fn skel_float(data: [u8], at: u64) -> f32 { std.f32.from_bits(std.bytes.load_u32_le(data, at)) }
+
+/// A point as it rests, its four strongest pulls by the bones of the whole mesh.
+fn SkelLevel.point(l: SkelLevel, data: [u8], i: u64, bone_map: [u16]) -> SkelMeshVertex fails { Ue4Error } {
+    let base = l.points.from + i * l.stride
+    let (tx, ty, tz, _) = unpack_packed_normal(data[base], data[base + 1u64], data[base + 2u64], data[base + 3u64])
+    let (nx, ny, nz, sign) = unpack_packed_normal(data[base + 4u64], data[base + 5u64], data[base + 6u64], data[base + 7u64])
+    let bones = [0u16, 0u16, 0u16, 0u16]
+    let weights = [0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    for k in 0u64..4u64 {
+        let (bone, weight) = l.pull(data, i, k)
+        if weight == 0u8 { continue }
+        if bone.to_u64() >= bone_map.len() { fail uerr("skeletal vertex $i bone index $bone outside chunk map (${bone_map.len()})") }
+        bones[k] = bone_map[bone.to_u64()]
+        weights[k] = weight.to_f32() / 255.0f32
+    }
+    let at = base + 8u64 + l.influences * 2u64
+    let (u, v) = if l.uv_sets > 0u32 { l.uv(data, i, 0u64) } else { (0.0f32, 0.0f32) }
+    SkelMeshVertex {
+        px: skel_float(data, at), py: skel_float(data, at + 4u64), pz: skel_float(data, at + 8u64),
+        nx, ny, nz, tx, ty, tz, tangent_sign: sign, u, v,
+        bone0: bones[0], bone1: bones[1], bone2: bones[2], bone3: bones[3],
+        weight0: weights[0], weight1: weights[1], weight2: weights[2], weight3: weights[3],
+    }
+}
+
+priv fn SkelChunk.holds(c: SkelChunk, point: u64) -> bool {
+    point >= c.base.to_u64() && point < c.base.to_u64() + c.rigid.to_u64() + c.soft.to_u64()
+}
+
+/// Every point of a level, each with the bones of the chunk it lies in.
+fn SkelLevel.all_points(l: SkelLevel, data: [u8]) -> Vec<SkelMeshVertex> fails { Ue4Error } {
+    let out = Vec.with_capacity<SkelMeshVertex>(l.points.count)
+    let c = 0u64
+    for i in 0..l.points.count {
+        if c >= l.chunks.len() || !l.chunks[c].holds(i) {
+            c = for k in 0..l.chunks.len() { if l.chunks[k].holds(i) { break k } } else { fail uerr("skeletal vertex $i outside every chunk") }
+        }
+        out.push(l.point(data, i, l.chunks[c].bone_map.view_of())?)
+    }
+    out
+}
+
+/// Decodes a cooked UE 4.5 / ARK `USkeletalMesh` `.uasset` package: its bones and its first level.
 pub fn decode_skeletal_mesh(data: [u8]) -> DecodedSkeletalMesh fails { Ue4Error } {
     let pkg = parse_package(data)?
     let .Some(ex_idx) = pkg.skinned_export() else {
         fail uerr("package has no skeletal or destructible mesh export")
     }
     let ex = pkg.exports[ex_idx]
-    // skip_uobject_header consumes tagged properties AND the 4-byte object GUID flag (+16B if set).
-    let native_pos = skip_uobject_header(pkg, data, ex)?
-    let r = SkelReader.at(native_pos, ex.serial_offset + ex.serial_size)
-
-    // FStripDataFlags (2 bytes)
-    r.skip(2u64)?
-
-    let bounds = read_skel_bounds(mut r, data)?
-
-    // Materials: TArray<FSkeletalMaterial> (4B obj_ref + 4B bEnableShadowCasting)
-    let mat_count = r.count(data, 8u64)?
-    let material_names = Vec.with_capacity<str>(mat_count)
-    let material_refs = Vec.with_capacity<i32>(mat_count)
-    for _ in 0..mat_count {
-        let mat_ref = r.i32(data)?
-        r.skip(4u64)? // bEnableShadowCasting
-        material_names.push(pkg.resolve_object_name(mat_ref))
-        material_refs.push(mat_ref)
+    let file = read_skel_file(pkg, ex, data)?
+    let breakable = pkg.class_of(ex) == "DestructibleMesh"
+    if file.levels.is_empty() { fail uerr("SkeletalMesh ${ex.object_name} has 0 LODs") }
+    let mesh = DecodedSkeletalMesh {
+        object_name: ex.object_name.clone(), ue4_version: pkg.ue4_version,
+        material_names: file.materials.map { m => pkg.resolve_object_name(m.0) }, material_refs: file.materials.map { m => m.0 },
+        bones: file.bones.clone(), sections: [], vertices: [], indices: [],
+        full_precision_uvs: true, max_influences: 1u32, bounds: file.bounds,
     }
-
-    // FReferenceSkeleton
-    let bones = read_ref_skeleton(pkg, mut r, data)?
-
-    // LODModels count
-    let lod_count = r.count(data, 4u64)?
-    if lod_count == 0u64 {
-        fail uerr("SkeletalMesh ${ex.object_name} has 0 LODs")
-    }
-
-    if pkg.class_of(ex) == "DestructibleMesh" {
-        let mesh = DecodedSkeletalMesh {
-            object_name: ex.object_name.clone(), ue4_version: pkg.ue4_version,
-            material_names: move material_names, material_refs: move material_refs,
-            bones: move bones, sections: [], vertices: [], indices: [],
-            full_precision_uvs: true, max_influences: 1, bounds,
-        }
-        read_intact_mesh(data[r.pos..r.end], mut mesh)?
+    let level = file.levels[0]
+    if level.stripped {
+        if !breakable { fail uerr("this is the dedicated server's copy of ${ex.object_name}, which ARK ships without its shape") }
+        read_intact_mesh(data[file.levels_at..ex.serial_offset + ex.serial_size], mut mesh)?
         return mesh
     }
-
-    // Decode LOD 0 (`FStaticLODModel`)
-    r.ensure(1u64)?
-    if data[r.pos] & 2u8 != 0u8 { fail uerr("this is the dedicated server's copy of ${ex.object_name}, which ARK ships without its shape") }
-    r.skip(2u64)? // FStripDataFlags
-
-    let sec_count = r.count(data, 12u64)?
-    let sections = Vec.with_capacity<SkelMeshSection>(sec_count)
-    for _ in 0..sec_count {
-        r.skip(2u64)? // FStripDataFlags
-        let mat_idx = r.u16(data)?.to_u32()
-        r.skip(2u64)? // ChunkIndex
-        let base_idx = r.i32(data)?
-        let num_tris = r.i32(data)?
-        r.skip(8u64)? // TriangleSorting(1) + bDisabled(4) + CorrespondClothSectionIndex(2) + bEnableClothLOD(1)
-        if base_idx < 0i32 || num_tris < 0i32 {
-            fail uerr("negative skeletal section range base=$base_idx tris=$num_tris")
-        }
-        sections.push(SkelMeshSection {
-            material_index: mat_idx,
-            first_index: base_idx.to_u32(),
-            num_triangles: num_tris.to_u32(),
-        })
+    mesh.full_precision_uvs = level.full_uvs
+    mesh.max_influences = level.influences.to_u32()
+    mesh.vertices = level.all_points(data)?
+    for i in 0..level.corners.count {
+        let v = level.corner(data, i)
+        if v.to_u64() >= mesh.vertices.len() { fail uerr("skeletal triangle index $v out of vertex range (${mesh.vertices.len()})") }
+        mesh.indices.push(v)
     }
-
-    // FMultiSizeIndexContainer
-    r.skip(1u64)? // DataTypeSize (u8, repeated as i32 below)
-    let idx_width = r.i32(data)?
-    if idx_width != 2i32 && idx_width != 4i32 {
-        fail uerr("unsupported skeletal index width $idx_width")
+    for i in 0..level.sections.len() {
+        let s = level.sections[i]
+        let end = s.first_index.to_u64() + s.triangles.to_u64() * 3u64
+        if end > mesh.indices.len() { fail uerr("skeletal section $i end $end exceeds index count (${mesh.indices.len()})") }
+        mesh.sections.push(SkelMeshSection { material_index: s.material.to_u32(), first_index: s.first_index, num_triangles: s.triangles })
     }
-    let idx_count = r.count(data, idx_width.to_u64())?
-    let idx_bytes = idx_count * idx_width.to_u64()
-    r.ensure(idx_bytes)?
-    let indices = Vec.with_capacity<u32>(idx_count)
-    if idx_width == 2i32 {
-        for i in 0..idx_count {
-            indices.push(std.bytes.load_u16_le(data, r.pos + i * 2u64).to_u32())
+    if breakable { mesh.keep_intact() }
+    mesh
+}
+
+/// A breakable mesh holds every piece it breaks into. Until it breaks ARK shows piece zero alone, which bone one carries.
+/// @derived ShooterGame.pdb UDestructibleComponent::SetChunkVisible
+priv fn DecodedSkeletalMesh.keep_intact(mut m: DecodedSkeletalMesh) {
+    let new: Vec<u32> = Vec.with_capacity<u32>(m.vertices.len())
+    let points = Vec.new<SkelMeshVertex>()
+    for i in 0..m.vertices.len() {
+        new.push(points.len().to_u32())
+        if m.vertices[i].bone0 == 1u16 { points.push(m.vertices[i].clone()) }
+    }
+    let corners = Vec.new<u32>()
+    let sections = Vec.new<SkelMeshSection>()
+    for s in 0..m.sections.len() {
+        let first = corners.len()
+        let from = m.sections[s].first_index.to_u64()
+        for t in 0..m.sections[s].num_triangles.to_u64() {
+            let a = m.indices[from + t * 3u64].to_u64()
+            if m.vertices[a].bone0 != 1u16 { continue }
+            for k in 0u64..3u64 { corners.push(new[m.indices[from + t * 3u64 + k].to_u64()]) }
         }
-    } else {
-        for i in 0..idx_count {
-            indices.push(std.bytes.load_u32_le(data, r.pos + i * 4u64))
+        if corners.len() > first {
+            sections.push(SkelMeshSection { material_index: m.sections[s].material_index, first_index: first.to_u32(), num_triangles: ((corners.len() - first) / 3u64).to_u32() })
         }
     }
-    r.pos += idx_bytes
-
-    // ActiveBoneIndices
-    let active_bones = r.count(data, 2u64)?
-    r.skip(active_bones * 2u64)?
-
-    // Chunks (`TArray<FSkelMeshChunk>`)
-    let chunk_count = r.count(data, 12u64)?
-    let chunks = Vec.with_capacity<SkelChunk>(chunk_count)
-    for _ in 0..chunk_count {
-        r.skip(2u64)? // FStripDataFlags
-        let base_v = r.i32(data)?
-        if base_v < 0i32 {
-            fail uerr("negative chunk base vertex $base_v")
-        }
-        let bmap_count = r.count(data, 2u64)?
-        let bone_map = Vec.with_capacity<u16>(bmap_count)
-        for _ in 0..bmap_count {
-            bone_map.push(r.u16(data)?)
-        }
-        let num_rigid = r.i32(data)?
-        let num_soft = r.i32(data)?
-        if num_rigid < 0i32 || num_soft < 0i32 {
-            fail uerr("negative chunk vertex counts rigid=$num_rigid soft=$num_soft")
-        }
-        r.skip(4u64)? // MaxBoneInfluences
-        let cloth_map = r.count(data, 56u64)?
-        r.skip(cloth_map * 56u64)?
-        let phys_verts = r.count(data, 12u64)?
-        r.skip(phys_verts * 12u64)?
-        let phys_norms = r.count(data, 12u64)?
-        r.skip(phys_norms * 12u64)?
-        r.skip(4u64)? // CorrespondClothAssetIndex (i16) + ClothMovementScale (i16) / i32
-        chunks.push(SkelChunk {
-            base: base_v.to_u64(),
-            end: base_v.to_u64() + num_rigid.to_u64() + num_soft.to_u64(),
-            bone_map: move bone_map,
-        })
-    }
-
-    // Size + NumVertices
-    r.skip(8u64)?
-    // RequiredBones
-    let req_bones = r.count(data, 2u64)?
-    r.skip(req_bones * 2u64)?
-    // MeshToImportVertexMap + MaxImportVertex
-    let imp_map = r.count(data, 4u64)?
-    r.skip(imp_map * 4u64 + 4u64)?
-    // NumTexCoords
-    let uv_sets_i32 = r.i32(data)?
-    if uv_sets_i32 < 0i32 || uv_sets_i32 > 8i32 {
-        fail uerr("invalid skeletal uv_sets $uv_sets_i32")
-    }
-    let uv_sets = uv_sets_i32.to_u64()
-
-    // FSkeletalMeshVertexBuffer (GPU skinning vertex buffer)
-    r.skip(2u64)? // FStripDataFlags
-    r.skip(4u64)? // NumTexCoords (repeated)
-    let full_precision_uvs = r.i32(data)? != 0i32
-    let extra_influences = r.i32(data)? != 0i32
-    let influences = if extra_influences { 8u64 } else { 4u64 }
-    r.skip(24u64)? // MeshExtension (12B) + MeshOrigin (12B)
-
-    let stride_i32 = r.i32(data)?
-    if stride_i32 <= 0i32 {
-        fail uerr("invalid skeletal vertex stride $stride_i32")
-    }
-    let stride = stride_i32.to_u64()
-    let uv_pair_bytes = if full_precision_uvs { 8u64 } else { 4u64 }
-    let expected_stride = 8u64 + influences * 2u64 + 12u64 + uv_sets * uv_pair_bytes
-    if stride != expected_stride {
-        fail uerr("skeletal vertex stride $stride != expected $expected_stride (infl=$influences uv_sets=$uv_sets full=$full_precision_uvs)")
-    }
-    let vert_count = r.count(data, stride)?
-    let total_vbytes = vert_count * stride
-    r.ensure(total_vbytes)?
-
-    let vertices = Vec.with_capacity<SkelMeshVertex>(vert_count)
-    let pos_off = 8u64 + influences * 2u64
-    let uv_off = pos_off + 12u64
-    let cached_chunk = 0u64
-
-    for i in 0..vert_count {
-        // Fast path: check cached chunk first before scanning
-        let ci = if cached_chunk < chunks.len() && i >= chunks[cached_chunk].base && i < chunks[cached_chunk].end {
-            cached_chunk
-        } else {
-            let .Some(found) = find_chunk_for_vertex(chunks.view_of(), i) else {
-                fail uerr("skeletal vertex $i outside every chunk")
-            }
-            cached_chunk = found
-            found
-        }
-        let base = r.pos + i * stride
-        let (tx, ty, tz, _) = unpack_packed_normal(data[base], data[base + 1u64], data[base + 2u64], data[base + 3u64])
-        let (nx, ny, nz, sign) = unpack_packed_normal(data[base + 4u64], data[base + 5u64], data[base + 6u64], data[base + 7u64])
-
-        // Decode top 4 bone influences mapped through chunk.bone_map
-        let b0 = 0u16
-        let b1 = 0u16
-        let b2 = 0u16
-        let b3 = 0u16
-        let w0 = 0.0f32
-        let w1 = 0.0f32
-        let w2 = 0.0f32
-        let w3 = 0.0f32
-        let bmap_len = chunks[ci].bone_map.len()
-        for k in 0u64..4u64 {
-            let w_raw = data[base + 8u64 + influences + k]
-            if w_raw > 0u8 {
-                let bi_local = data[base + 8u64 + k].to_u64()
-                if bi_local >= bmap_len {
-                    fail uerr("skeletal vertex $i bone index $bi_local outside chunk map ($bmap_len)")
-                }
-                let mapped = chunks[ci].bone_map[bi_local]
-                let wf = w_raw.to_f32() / 255.0f32
-                if k == 0u64 { b0 = mapped; w0 = wf }
-                else if k == 1u64 { b1 = mapped; w1 = wf }
-                else if k == 2u64 { b2 = mapped; w2 = wf }
-                else { b3 = mapped; w3 = wf }
-            }
-        }
-
-        let px = std.f32.from_bits(std.bytes.load_u32_le(data, base + pos_off))
-        let py = std.f32.from_bits(std.bytes.load_u32_le(data, base + pos_off + 4u64))
-        let pz = std.f32.from_bits(std.bytes.load_u32_le(data, base + pos_off + 8u64))
-        let u = 0.0f32
-        let v = 0.0f32
-        if uv_sets > 0u64 {
-            if full_precision_uvs {
-                u = std.f32.from_bits(std.bytes.load_u32_le(data, base + uv_off))
-                v = std.f32.from_bits(std.bytes.load_u32_le(data, base + uv_off + 4u64))
-            } else {
-                u = decode_half_f16(std.bytes.load_u16_le(data, base + uv_off))
-                v = decode_half_f16(std.bytes.load_u16_le(data, base + uv_off + 2u64))
-            }
-        }
-
-        vertices.push(SkelMeshVertex {
-            px, py, pz,
-            nx, ny, nz,
-            tx, ty, tz,
-            tangent_sign: sign,
-            u, v,
-            bone0: b0, bone1: b1, bone2: b2, bone3: b3,
-            weight0: w0, weight1: w1, weight2: w2, weight3: w3,
-        })
-    }
-    r.pos += total_vbytes
-
-    // Validate index & section bounds
-    for i in 0..indices.len() {
-        if indices[i].to_u64() >= vertices.len() {
-            fail uerr("skeletal triangle index ${indices[i]} out of vertex range (${vertices.len()})")
-        }
-    }
-    for i in 0..sections.len() {
-        let end = sections[i].first_index.to_u64() + sections[i].num_triangles.to_u64() * 3u64
-        if end > indices.len() {
-            fail uerr("skeletal section $i end $end exceeds index count (${indices.len()})")
-        }
-    }
-
-    DecodedSkeletalMesh {
-        object_name: ex.object_name.clone(),
-        ue4_version: pkg.ue4_version,
-        material_names: move material_names,
-        material_refs: move material_refs,
-        bones: move bones,
-        sections: move sections,
-        vertices: move vertices,
-        indices: move indices,
-        full_precision_uvs,
-        max_influences: influences.to_u32(),
-        bounds,
-    }
+    m.vertices = move points
+    m.indices = move corners
+    m.sections = move sections
 }
 
 /// Encoding options for `encode_cooked_skeletal_mesh_uasset`.
@@ -589,7 +642,7 @@ pub fn encode_cooked_skeletal_mesh_uasset(
 
     // LODModels count = 1
     push_i32(mut body, 1i32)
-    body.push_byte(1u8); body.push_byte(0u8)
+    body.push_byte(1u8); body.push_byte(1u8) // neither the editor's data nor the corners for tessellation
 
     // Sections
     push_i32(mut body, sections.len().to_i32())
@@ -621,7 +674,7 @@ pub fn encode_cooked_skeletal_mesh_uasset(
 
     // Chunks: 1 chunk covering all vertices with bone_map [0, 1]
     push_i32(mut body, 1i32)
-    body.push_byte(0u8); body.push_byte(0u8)
+    body.push_byte(1u8); body.push_byte(0u8)
     push_i32(mut body, 0i32) // BaseVertexIndex
     push_i32(mut body, 2i32); body.push_u16_le(0u16); body.push_u16_le(1u16) // BoneMap
     push_i32(mut body, 0i32) // NumRigidVertices
@@ -686,6 +739,9 @@ pub fn encode_cooked_skeletal_mesh_uasset(
             body.push_u16_le(encode_half_f16(v.v))
         }
     }
+
+    push_i32(mut body, 0i32) // the objects an old list named
+    push_i32(mut body, 0i32) // CachedStreamingTextureFactors
 
     let empty_bulk: Vec<u8> = []
     wrap_single_export_uasset("SkeletalMesh", object_name, body.view_of(), empty_bulk.view_of())

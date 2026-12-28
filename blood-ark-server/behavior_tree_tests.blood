@@ -10,6 +10,8 @@ struct Told {
 }
 
 impl BtHost for Told {
+    fn push_instance(mut h: Told, tree: BehaviorTree, root: u64) {}
+    fn pop_instance(mut h: Told) {}
     fn condition(mut h: Told, tree: BehaviorTree, node: u64) -> bool { h.keys.contains(tree.nodes[node].name) }
     fn execute(mut h: Told, tree: BehaviorTree, node: u64) -> u8 {
         h.log.push(tree.nodes[node].name.clone())
@@ -159,4 +161,30 @@ test "decorators receive the result in order and none on an aborted branch" {
     host.ends.insert("task", BT_FAILED)
     run.tick(tree, mut host, 0.1f32)
     assert(host.finished == [BT_FAILED, BT_SUCCEEDED])
+}
+
+test "nested parallel waits keep separate timers and reject a subtree as their main task" {
+    let outer = node(.Parallel, "outer")
+    outer.children = [child(1u64, []), child(2u64, [])]
+    let long = node(.Wait, "long")
+    long.value = 1.0f32
+    let inner = node(.Parallel, "inner")
+    inner.children = [child(3u64, []), child(4u64, [])]
+    let short = node(.Wait, "short")
+    short.value = 0.25f32
+    let tree = BehaviorTree { nodes: [move outer, move long, move inner, move short, node(.Task, "move")], root: 0u64, unrun: [] }
+    let run = BtRun.fresh()
+    let host = Told {}
+    steps(mut run, tree, mut host, 3u32, 0.25f32)
+    assert(run.path[0].main_wait == 0.5f32)
+    assert(run.path[1].main_wait == 0.25f32)
+    assert(host.log == ["move", "abort move", "move", "abort move", "move"])
+    run.stop(tree, mut host)
+    let subtree = node(.Subtree, "subtree")
+    subtree.children = [child(4u64, [])]
+    tree.nodes[1] = move subtree
+    host.log = []
+    run.tick(tree, mut host, 0.25f32)
+    assert(host.log.is_empty())
+    assert(run.path.is_empty())
 }

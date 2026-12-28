@@ -23,6 +23,12 @@ Without a name it also writes two tables for other programs, next to `answers/` 
 - `stock-answers/verdicts-by-value.tsv`: `subject, value, function, same, differ, not_asked`, one line for each value of
   a thing that ARK's function read while it answered.
 
+## Native tree calls
+
+`bash tools/native-answers.sh server /var/tmp/tree-native.tsv --program --filter UBT` asks the server image for the behaviour tree functions in its symbols. Keep that full working file private. Each function has a header, coverage and a contiguous batch of calls. The numbered cells carry the exact bytes of each argument or effect, two per cell. The shared decoder reads these without rounding.
+
+`bash tools/stock-answers.sh UBT` checks the tree sheets, including the complete batches in `tree-native.tsv` for starting a wait, forcing success and allowing a subtree on a parallel branch. Each effect includes the result, changed memory and calls in order. A difference prints both effects. An unreadable frame, missing Blood answer or incomplete branch coverage leaves the batch unproven. Starting a wait does not prove its tick, and the parallel branch check alone does not prove the composite.
+
 ## What makes a thing of the content count
 
 `ark-server-list` counts a creature, item, engram and so on as exact when each value it sets that decides something was
@@ -30,6 +36,13 @@ read by an ARK function whose every answer about that thing is ours too. A setti
 for everything that sets it. A question notes what was read with `rows.reading` (`content_questions.py`), which also
 takes its subjects from the list itself (`listed`), so nobody keeps a list of names. An array counts as read when its
 length was: what is in it is only as proven as the questions are varied.
+
+Some values ARK never looks at, because a switch of the same thing keeps it from getting there: a creature that never
+earns experience has no use for its multipliers. `ark-server-list/switches.tsv` names the values, the function, how the
+switches stand, and the text in that function that asks them first. A question notes how each such switch stood
+(`bNeverAllowXP=1`). The value then counts for a thing when its own switch always stood so while ARK was asked, nothing
+that function answered about it differed, and every other function that reads the value has a line as well. `relist` fails
+when ARK's code no longer holds the text or another function names the value.
 
 Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loads the thing from its cooked file with
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
@@ -67,6 +80,10 @@ there: a wearer too heavy for it, a server without diseases, who gave it, and th
 mission and with its item carried, loose or worn as a skin: paces, all twelve values and their most, experience, and what ends.
 Not asked there: whom its area reaches, slowed falls, diseases where the server has none, and wear on its item.
 
+What a creature is by its class (family `creature_is`) is asked of every one: its name with and without a level, the mind it
+gets, what killing it is worth, its drag weight, how far away it is still sent, its capsule, whether it may be tamed asleep and
+awake, and whether torpor touches it. A name its script changes is not asked.
+
 Who is told of an actor, from how far, how its moves are written and what it is looked up by (`AActor::IsNetRelevantFor` and its
 start, family `told`) is asked for every actor class, the way each class really asks it: a pawn and a structure have rules of their
 own. On our side `ToldRules` (`blood-ark-server/who_is_told.blood`) is the one reader: what sends an actor to players asks it.
@@ -100,10 +117,18 @@ Every item is let go of (family `item_dropped`): whether it lands or is gone, as
 mesh it falls with at what size, and how long it lies, with the owner's setting at one and at two. Not asked: how it tumbles, a map that
 gives an item another actor, and what a death or a broken container drops.
 
+What a kind of damage leaves on whom it hits (family `blows`) is asked of the part of `APrimalCharacter::TakeDamage` that decides it:
+the buff it gives and what it goes on doing, on a survivor, a wild creature and a tamed one. The 13 whose own script picks the buff are
+not asked, and stay open.
+
 Every item is used on what its class names and on a stone (family `item_used_onto`): whether one is spent, whose colours
 show, whether the weapon's rounds come out, what it is loaded with from then on, and whether the old attachment comes back.
 And every item is loaded out of a save (family `item_kept`), old, new, a blueprint, on the hotbar and worn, to see which ones
 ARK throws away. Not asked: official servers, an event that brings items back, and custom recipes.
+
+What an item is called (family `item_says`: three of one, a fine one, its blueprint, its engram and a coloured one, by the long
+and the short name), whether it may be used where it lies, and whom taking an egg angers are asked for every item too. Not
+asked: a name with what the weapon is loaded with in it, and whether an item is broken.
 
 Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
 much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a

@@ -42,6 +42,9 @@ pub struct BtChild {
 
 pub struct BtNode {
     pub kind: BtKind
+    /// The cooked placement. Export numbers repeat between a tree and its subtrees.
+    pub source_tree: str = ""
+    pub export_number: u64 = 0u64
     /// Its export name in the cooked tree.
     pub name: str
     /// Its class, and for a Blueprint node the package it comes from.
@@ -86,6 +89,8 @@ pub enum BtNotice {
 }
 
 pub trait BtHost {
+    fn push_instance(mut h: Self, tree: BehaviorTree, root: u64)
+    fn pop_instance(mut h: Self)
     fn condition(mut h: Self, tree: BehaviorTree, node: u64) -> bool
     fn execute(mut h: Self, tree: BehaviorTree, node: u64) -> u8
     fn tick_task(mut h: Self, tree: BehaviorTree, node: u64, dt: f32) -> u8
@@ -115,6 +120,8 @@ struct BtStep {
     again: bool
     /// What a parallel's task is doing.
     main: u8
+    /// The main task's memory survives searches through the background branch.
+    main_wait: f32 = 0.0f32
 }
 
 /// What one creature's tree is doing.
@@ -124,8 +131,6 @@ pub struct BtRun {
     busy: bool = false
     /// Seconds a `Wait` still has.
     waiting: f32 = 0.0f32
-    /// The same for a `Wait` that is a parallel's task.
-    parallel_wait: f32 = 0.0f32
     pub clock: f32 = 0.0f32
     /// Seconds to a service's next tick, by node, and since its last.
     due: Map<u64, f32> = Map.new<u64, f32>()
@@ -210,6 +215,10 @@ fn BtRun.remember<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, no
 }
 
 fn BtRun.enter_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node: u64) {
+    if node == tree.root { host.push_instance(tree, node) }
+    else if tree.nodes[node].kind == .Subtree && !tree.nodes[node].children.is_empty() {
+        host.push_instance(tree, tree.nodes[node].children[0].node)
+    }
     let first = bt_next_child(tree.nodes[node].kind, tree.nodes[node].children.len(), .None, BT_RUNNING) ?? return
     run.path.push(BtStep { composite: node, child: first, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE })
     for k in 0..tree.nodes[node].services.len() {
@@ -229,10 +238,34 @@ fn BtRun.leave_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host
         let _ = run.due.remove(s)
         host.tell(tree, s, .Deactivate)
     }
+    let here = tree.nodes[step.composite]
+    if step.composite == tree.root || here.kind == .Subtree && !here.children.is_empty() { host.pop_instance() }
 }
 
 fn BtRun.stop_task<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, task: u64) {
     if tree.nodes[task].kind != .Wait { host.abort_task(tree, task) }
+}
+
+/// @node BTTask_Wait UBTTask_Wait::ExecuteTask UBTTask_Wait::TickTask
+/// @derived ShooterGameServer.pdb UBTTask_Wait::ExecuteTask, UBTTask_Wait::TickTask
+fn bt_begin_wait(seconds: f32, mut remaining: f32) -> u8 {
+    remaining = seconds
+    BT_RUNNING
+}
+
+fn bt_tick_wait(mut remaining: f32, dt: f32) -> u8 {
+    remaining -= dt
+    if remaining <= 0.0f32 { BT_SUCCEEDED } else { BT_RUNNING }
+}
+
+/// @node BTDecorator_ForceSuccess UBTDecorator_ForceSuccess::OnNodeProcessed
+/// @derived ShooterGameServer.pdb UBTDecorator_ForceSuccess::OnNodeProcessed
+fn bt_force_success(mut result: u8) { result = BT_SUCCEEDED }
+
+/// @node BTComposite_SimpleParallel UBTComposite_SimpleParallel::CanPushSubtree UBTComposite_SimpleParallel::GetNextChildHandler UBTComposite_SimpleParallel::NotifyChildExecution UBTComposite_SimpleParallel::NotifyNodeDeactivation
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::PushInstance, UBTComposite_SimpleParallel::CanPushSubtree
+fn bt_can_push_subtree(parent: BtKind, child: u64) -> bool {
+    parent != .Parallel || child != 0u64
 }
 
 /// Ends the child of the last step: its decorators hear of it and may change the result.
@@ -245,7 +278,7 @@ fn BtRun.close_child<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H,
     for k in 0..tree.nodes[step.composite].children[step.child].decorators.len() {
         let d = tree.nodes[step.composite].children[step.child].decorators[k]
         let kind = tree.nodes[d].kind
-        if kind == .ForceSuccess { out = BT_SUCCEEDED }
+        if kind == .ForceSuccess { bt_force_success(mut out) }
         if kind == .Cooldown && step.entered { run.ended.insert(d, run.clock) }
         if kind == .Decorator && step.entered { host.tell(tree, d, .Ends(out)) }
     }
@@ -335,12 +368,15 @@ fn BtRun.search<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
             run.path[at] = entered
         }
         if tree.composite(child) {
+            if tree.nodes[child].kind == .Subtree && !bt_can_push_subtree(tree.nodes[step.composite].kind, step.child) {
+                run.finish(tree, mut host, BT_FAILED)
+                continue
+            }
             run.enter_composite(tree, mut host, child)
             continue
         }
         let result = if tree.nodes[child].kind == .Wait {
-            run.waiting = tree.nodes[child].value
-            BT_RUNNING
+            bt_begin_wait(tree.nodes[child].value, mut run.waiting)
         } else {
             host.execute(tree, child)
         }
@@ -352,8 +388,8 @@ fn BtRun.search<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
             if result == BT_RUNNING || held {
                 let beside = BtStep { composite: parent.composite, child: 1u64, entered: false, since: 0.0f32, loops: 0u32, again: false, main: if held { MAIN_SUCCEEDED } else { MAIN_RUNNING } }
                 // The task's own decorators hear of its end when it ends, not now.
+                beside.main_wait = run.waiting
                 run.path[at_parallel] = beside
-                run.parallel_wait = run.waiting
                 continue
             }
         }
@@ -439,8 +475,7 @@ fn BtRun.tick_parallel<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: 
         if step.main != MAIN_RUNNING { continue }
         let task = tree.nodes[step.composite].children[0].node
         let result = if tree.nodes[task].kind == .Wait {
-            run.parallel_wait = run.parallel_wait - dt
-            if run.parallel_wait <= 0.0f32 { BT_SUCCEEDED } else { BT_RUNNING }
+            bt_tick_wait(mut run.path[depth].main_wait, dt)
         } else {
             host.tick_task(tree, task, dt)
         }
@@ -489,8 +524,7 @@ pub fn BtRun.tick<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt
     run.tick_parallel(tree, mut host, dt)
     if run.task(tree) is .Some(task) {
         let result = if tree.nodes[task].kind == .Wait {
-            run.waiting = run.waiting - dt
-            if run.waiting <= 0.0f32 { BT_SUCCEEDED } else { BT_RUNNING }
+            bt_tick_wait(mut run.waiting, dt)
         } else {
             host.tick_task(tree, task, dt)
         }

@@ -610,7 +610,7 @@ pub fn build_player_controller_net_cache() -> ClassNetCache {
     p_273.push(RpcParamDef { name: "Msg", ty: .Str })
     c.add_rpc(273u32, "ServerGlobalCommand", 0x00220CC0u32, move p_273)
     let p_283 = Vec.with_capacity<RpcParamDef>(2u64)
-    p_283.push(RpcParamDef { name: "ForObject", ty: .Object })
+    p_283.push(RpcParamDef { name: "ForObject", ty: .ClassRef })
     p_283.push(RpcParamDef { name: "UseIndex", ty: .Int32 })
     c.add_rpc(283u32, "ServerMultiUse", 0x00220CC0u32, move p_283)
     c.add_rpc(289u32, "ServerReadMessageOFTheDay", 0x00220CC0u32, Vec.new<RpcParamDef>())

@@ -1,0 +1,311 @@
+/// What ARK decides by asking its own functions first: whether a weapon may fire, whether an item is broken or fits, whose
+/// inventory this is, how strong a blow is and how fast a value comes back. Each asks what ARK asks, in ARK's order.
+namespace blood_ark_bpvm
+
+fn has_decision_answer(lower: str) -> bool {
+    match lower {
+        "isowningclient" | "allowedtofire" | "playweaponanimation" | "canmeleeattack" | "endfxdelay" | "updatetpvbowanimation" | "isbroken" | "usesdurability"
+        | "isatmaxinventoryitems" | "allowaddinventoryitem" | "allowaddinventoryitem_anyquantity" | "allowaddinventoryitem_onlyaddall"
+        | "allowaddinventoryitem_maxquantity" | "getequippedarmorrating" | "islocal" | "islocaltoplayer" | "bpgetitemoftemplate" | "getprimalcharacter"
+        | "getmeleedamagemodifier" | "getstatusvaluerecoveryrate" | "isinstatusstate" | "timesincegivenattackpriority" => true
+        _ => false
+    }
+}
+
+/// Asks an engine function of `kind` by name; what nobody answers is nothing.
+priv fn ArkNativeHost.engine_ask(mut host: ArkNativeHost, on: ObjectId, kind: str, name: str, move args: Vec<Value>) -> Value {
+    let said: Result<Option<Value>, VmError> = try { .Ok(host.call_native(.Some(on), .Some(kind.clone()), name, mut args)?) } catch { e => .Err(e) }
+    if said is .Ok(.Some(v)) { v } else { .None }
+}
+
+fn call_decision_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let id = target ?? return .None
+    if host.is_a(id, "PrimalCharacterStatusComponent") { return host.status_decision(id, lower, args) }
+    if host.is_a(id, "ShooterWeapon") { return host.weapon_decision(id, lower, args) }
+    if host.is_a(id, "PrimalInventoryComponent") { return host.bag_decision(id, lower, mut args) }
+    if host.is_a(id, "PrimalItem") || host.item_object_links.contains(id.id) { return host.item_decision(id, lower) }
+    // @derived ShooterGame.pdb APrimalBotAIController::TimeSinceGivenAttackPriority LastTimeGivenAttackPriority
+    if lower == "timesincegivenattackpriority" && host.is_a(id, "PrimalBotAIController") {
+        let world = host.engine_ask(id, "Actor", "GetWorld", [])
+        let since: Vec<Value> = [world, .Double(host.held_time(id, "LastTimeGivenAttackPriority"))]
+        return .Some(host.call_native(.None, .Some("VictoryCore"), "TimeSince_Network", mut since) catch { _ => return .None })
+    }
+    .None
+}
+
+/// @derived ShooterGame.pdb AShooterWeapon::IsOwningClient, AllowedToFire, PlayWeaponAnimation, CanMeleeAttack
+/// @derived ShooterGame.pdb AShooterWeapon_FlameThrower::EndFXDelay, APrimalWeaponBow::UpdateTPVBowAnimation
+/// @runs AShooterWeapon::BPCanMeleeAttack
+priv fn ArkNativeHost.weapon_decision(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    let answer: Option<Value> = match lower {
+        "isowningclient" => {
+            let pawn = host.engine_ask(id, "ShooterWeapon", "GetPawnOwner", []).as_object() ?? return .Some(.Some(.Bool(false)))
+            .Some(.Bool(host.engine_ask(pawn, "Pawn", "IsLocallyControlledByPlayer", []).as_bool() && !host.is_dedicated_server))
+        }
+        "allowedtofire" => {
+            if !host.engine_ask(id, "ShooterWeapon", "CanFire", [.Bool(arg_at(args, 0).as_bool())]).as_bool() { return .Some(.Some(.Bool(false))) }
+            // A weapon spawned by a script alone names only its pawn.
+            let who = host.held(id, "Instigator").as_object() ?? host.held(id, "MyPawn").as_object() ?? return .Some(.Some(.Bool(false)))
+            if !host.is_a(who, "ShooterCharacter") { return .Some(.Some(.Bool(false))) }
+            // What a mount lets its rider fire is asked where mounts are.
+            if host.held(who, "RidingDino").as_object().is_some() { return .None }
+            .Some(.Bool(true))
+        }
+        "playweaponanimation" => {
+            let given: Vec<Value> = [arg_at(args, 0), .Float(1.0f32)]
+            for i in 1u64..7u64 { given.push(.Bool(arg_at(args, i).as_bool())) }
+            .Some(.Float(host.engine_ask(id, "ShooterWeapon", "PlayWeaponAnimationEx", move given).as_f32()))
+        }
+        "canmeleeattack" => {
+            if host.held(id, "CurrentState").as_u8() == WEAPON_RELOADING || host.held_flag(id, "bIsWeaponBreaking") { return .Some(.Some(.Bool(false))) }
+            if !host.engine_ask(id, "ShooterWeapon", "CanFire", [.Bool(true)]).as_bool() { return .Some(.Some(.Bool(false))) }
+            let pawn = host.held(id, "MyPawn").as_object() ?? return .Some(.Some(.Bool(false)))
+            if host.held_flag(pawn, "bIsProne") { return .Some(.Some(.Bool(false))) }
+            if !(host.held_time(id, "NextAllowedMeleeTime") - host.held_num(id, "AllowMeleeTimeBeforeAnimationEnd").to_f64() < host.world_time_seconds()) { return .Some(.Some(.Bool(false))) }
+            .Some(.Bool(!host.held_flag(id, "bUseBPCanMeleeAttack") || (host.raise(id, "BPCanMeleeAttack", []) ?? .Bool(false)).as_bool()))
+        }
+        "endfxdelay" => {
+            if !host.is_a(id, "ShooterWeapon_FlameThrower") { return .None }
+            if host.engine_ask(id, "ShooterWeapon", "IsFiring", []).as_bool() {
+                host.keep(id, "FXDelayCompleted", .Bool(true))
+                let _ = host.try_native(id, "ServerBeginShootFX", [])
+                host.keep(id, "bAllowLocalExecution", .Bool(true))
+                let _ = host.try_native(id, "BeginShootFX", [])
+                host.keep(id, "bAllowLocalExecution", .Bool(false))
+            }
+            .None
+        }
+        "updatetpvbowanimation" => {
+            if !host.is_a(id, "PrimalWeaponBow") { return .None }
+            let pulling = host.held_flag(id, "bIsPullingString")
+            if host.held_flag(id, "bIsPlayingPullStringAnim") == pulling { return .Some(.None) }
+            let anim = host.held(id, "PullStringAnim")
+            let off = Value.Bool(false)
+            let _ = if pulling { host.engine_ask(id, "ShooterWeapon", "PlayWeaponAnimation", [anim, off.clone(), off.clone(), off.clone(), off.clone(), off.clone(), off.clone()]) }
+                else { host.engine_ask(id, "ShooterWeapon", "StopWeaponAnimation", [anim, off.clone(), off.clone()]) }
+            host.keep(id, "bIsPlayingPullStringAnim", .Bool(pulling))
+            .None
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}
+
+/// @derived ShooterGame.pdb UPrimalItem::IsBroken, UsesDurability
+priv fn ArkNativeHost.item_decision(mut host: ArkNativeHost, id: ObjectId, lower: str) -> Option<Option<Value>> {
+    let answer: bool = match lower {
+        "usesdurability" => {
+            let hatches = named_class(host.held(id, "EggDinoClassToSpawn"))
+            host.held_flag(id, "bUseItemDurability") || host.held_flag(id, "bIsEgg") && !hatches.is_empty() && host.class_is_child_of(hatches, "PrimalDinoCharacter")
+        }
+        "isbroken" => host.engine_ask(id, "PrimalItem", "UsesDurability", []).as_bool() && !(host.held_num(id, "ItemDurability") > 0.0f32) && !host.held_flag(id, "bPreventNativeItemBroken")
+        _ => return .None
+    }
+    .Some(.Some(.Bool(answer)))
+}
+
+/// @derived ShooterGame.pdb UPrimalInventoryComponent::IsAtMaxInventoryItems, AllowAddInventoryItem, AllowAddInventoryItem_AnyQuantity, AllowAddInventoryItem_OnlyAddAll
+/// @derived ShooterGame.pdb UPrimalInventoryComponent::AllowAddInventoryItem_MaxQuantity, GetEquippedArmorRating, IsLocal, IsLocalToPlayer, BPGetItemOfTemplate
+/// @runs UPrimalItem::BPCanAddToInventory
+priv fn ArkNativeHost.bag_decision(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    let answer: Value = match lower {
+        "isatmaxinventoryitems" => {
+            let .Array(held) = host.held(id, "InventoryItems") else { return .None }
+            let many = held.len().to_i32()
+            let limit = host.held(id, "AbsoluteMaxInventoryItems").as_i32()
+            let most = host.engine_ask(id, "PrimalInventoryComponent", "GetMaxInventoryItems", [.Bool(false)]).as_i32()
+            if most < 1i32 { return .Some(.Some(.Bool(limit <= many))) }
+            .Bool(many >= host.engine_ask(id, "PrimalInventoryComponent", "GetMaxInventoryItems", [.Bool(false)]).as_i32() || many >= limit)
+        }
+        "allowaddinventoryitem_anyquantity" | "allowaddinventoryitem_onlyaddall" => {
+            if host.held(id, "AbsoluteMaxInventoryItems") is .None { return .None }
+            host.engine_ask(id, "PrimalInventoryComponent", "AllowAddInventoryItem", [first, .Object(.None), .Bool(lower == "allowaddinventoryitem_anyquantity")])
+        }
+        "allowaddinventoryitem_maxquantity" => {
+            if host.held(id, "AbsoluteMaxInventoryItems") is .None { return .None }
+            let given: Vec<Value> = [first, .Int(arg_at(args, 1).as_i32()), .Bool(false)]
+            let said: Result<Option<Value>, VmError> = try { .Ok(host.call_native(.Some(id), .Some("PrimalInventoryComponent"), "AllowAddInventoryItem", mut given)?) } catch { e => .Err(e) }
+            if args.len() > 2u64 { args[2] = given[1].clone() }
+            if said is .Ok(.Some(v)) { v } else { return .None }
+        }
+        "allowaddinventoryitem" => return host.allow_add(id, mut args)
+        "getequippedarmorrating" => {
+            let worn = host.engine_ask(id, "PrimalInventoryComponent", "GetEquippedItemOfType", [.Byte(first.as_u8())]).as_object() ?? return .Some(.Some(.Float(0.0f32)))
+            .Float(host.engine_ask(worn, "PrimalItem", "GetItemStatModifier", [.Byte(1u8)]).as_f32())
+        }
+        "islocal" | "islocaltoplayer" => {
+            let owner = host.engine_ask(id, "ActorComponent", "GetOwner", []).as_object() ?? return .Some(.Some(.Bool(false)))
+            let role = host.held(owner, "Role").as_u8()
+            if role < 2u8 || !host.is_a(owner, "ShooterCharacter") { return .Some(.Some(.Bool(false))) }
+            let drives = host.held(owner, "Controller").as_object()
+            if lower == "islocaltoplayer" { return .Some(.Some(.Bool(drives.is_some() && drives == first.as_object()))) }
+            if role == 2u8 { return .Some(.Some(.Bool(true))) }
+            .Bool(if drives is .Some(c) { host.engine_ask(c, "PlayerController", "IsLocalController", []).as_bool() } else { false })
+        }
+        "bpgetitemoftemplate" => {
+            let given: Vec<Value> = [first]
+            for i in 1u64..11u64 {
+                if i == 6u64 || i == 7u64 { given.push(.Object(.None)) }
+                given.push(.Bool(arg_at(args, i).as_bool()))
+            }
+            host.engine_ask(id, "PrimalInventoryComponent", "GetItemOfTemplate", move given)
+        }
+        _ => return .None
+    }
+    .Some(.Some(answer))
+}
+
+/// Whether one more item fits: the count, what is hidden from this server, how many of one kind, twice the weight, then the item's own say.
+/// @derived ShooterGame.pdb UPrimalInventoryComponent::AllowAddInventoryItem MaxItemTemplateQuantities, MaxInventoryWeight, bUseBPAllowAddToInventory
+priv fn ArkNativeHost.allow_add(mut host: ArkNativeHost, id: ObjectId, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let no: Option<Option<Value>> = .Some(.Some(.Bool(false)))
+    if host.held(id, "AbsoluteMaxInventoryItems") is .None { return .None }
+    let many = match host.held(id, "InventoryItems") { .Array(l) => l.len().to_i32(), _ => 0i32 }
+    if host.held(id, "AbsoluteMaxInventoryItems").as_i32() <= many { return no }
+    let item = arg_at(args, 0).as_object() ?? return .Some(.Some(.Bool(true)))
+    if host.held_flag(item, "bIsEngram") {
+        let mode = host.singleton_game_mode
+        let changed = if host.held(mode, "OverrideEngramEntries") is .Array(l) { !l.is_empty() } else { false }
+        if changed && host.engine_ask(mode, "ShooterGameMode", "IsEngramClassHidden", [.Class(.Some(host.memory.get_class_name(item) ?? ""))]).as_bool() { return no }
+    }
+    if host.held(id, "MaxItemTemplateQuantities") is .Array(limits) {
+        for i in 0..limits.len() {
+            let kind = limits[i].get_struct_field("ItemClass")
+            let name = named_class(kind)
+            if name.is_empty() || !host.is_a(item, name) { continue }
+            let off = Value.Bool(false)
+            let has = host.engine_ask(id, "PrimalInventoryComponent", "GetItemTemplateQuantity", [kind, .Object(.None), .Bool(true), off.clone(), off.clone(), off.clone()]).as_i32()
+            if limits[i].get_struct_field("ItemMultiplier").as_f32().to_i32() <= has { return no }
+        }
+    }
+    let counts = arg_at(args, 1) is .Int(_)
+    let any = arg_at(args, 2).as_bool()
+    let most = host.held_num(id, "MaxInventoryWeight")
+    if (counts || any) && most > 0.0f32 {
+        let carried = host.engine_ask(id, "PrimalInventoryComponent", "GetInventoryWeight", []).as_f32()
+        let weighs = host.engine_ask(item, "PrimalItem", "GetItemWeight", [.Bool(false), .Bool(false)]).as_f32()
+        if carried + weighs > most * 2.0f32 {
+            let stack = host.held(item, "ItemQuantity").as_i32()
+            if stack < 2i32 || any { return no }
+            let wanted = arg_at(args, 1).as_i32()
+            if wanted == 0i32 || stack < wanted { wanted = stack }
+            let one = host.engine_ask(item, "PrimalItem", "GetItemWeight", [.Bool(true), .Bool(false)]).as_f32()
+            let fits = std.f32.floor((most * 2.0f32 - carried) / one).to_i32()
+            args[1] = .Int(if fits <= wanted { fits } else { wanted })
+            if args[1].as_i32() < 1i32 { return no }
+        }
+    }
+    if host.held_flag(item, "bUseBPAllowAddToInventory") && !(host.raise(item, "BPCanAddToInventory", [.Object(.Some(id))]) ?? .Bool(false)).as_bool() { return no }
+    .Some(.Some(.Bool(true)))
+}
+
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::GetPrimalCharacter, IsInStatusState, GetMeleeDamageModifier, GetStatusValueRecoveryRate
+priv fn ArkNativeHost.status_decision(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    let answer: Value = match lower {
+        "getprimalcharacter" => if host.held_flag(id, "bHasCachedOwner") { .Object(host.held(id, "CachedOwner").as_object()) } else { host.engine_ask(id, "ActorComponent", "GetOwner", []) }
+        "isinstatusstate" => .Bool(host.in_state(id, arg_at(args, 0).as_i32()))
+        "getmeleedamagemodifier" => .Float(host.blow_strength(id) ?? return .None)
+        "getstatusvaluerecoveryrate" => .Float(host.comes_back(id, arg_at(args, 0).as_u8()) ?? return .None)
+        _ => return .None
+    }
+    .Some(.Some(answer))
+}
+
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::IsInStatusState StatusStateDefinitions, CurrentStatusStates
+priv fn ArkNativeHost.in_state(host: ArkNativeHost, id: ObjectId, state: i32) -> bool {
+    let .Array(states) = host.held(host.singleton_game_data, "StatusStateDefinitions") else { return false }
+    if state < 0i32 || state.to_u64() >= states.len() { return false }
+    let of = states[state.to_u64()]
+    let .Array(now) = host.held(id, "CurrentStatusStates") else { return false }
+    let at = of.get_struct_field("StatusValueType").as_u8().to_u64()
+    of.get_struct_field("bUsed").as_bool() && at < now.len() && now[at].as_i32() == of.get_struct_field("StatusValueThresholdIndex").as_i32()
+}
+
+priv fn ArkNativeHost.whose_status(mut host: ArkNativeHost, id: ObjectId) -> Option<ObjectId> { host.engine_ask(id, "PrimalCharacterStatusComponent", "GetPrimalCharacter", []).as_object() }
+
+/// How a blow is multiplied. Nothing where the component holds no values of its own to say it from.
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::GetMeleeDamageModifier
+/// @runs APrimalCharacter::BPGetExtraMeleeDamageModifier
+priv fn ArkNativeHost.blow_strength(mut host: ArkNativeHost, id: ObjectId) -> Option<f32> {
+    let flat = host.held_flag(id, "bDontScaleMeleeDamage")
+    let kept = host.held(id, "MaxStatusValues")
+    if !flat && kept is .None { return .None }
+    let m = (if flat { 1.0f32 } else if kept is .Array(l) && l.len() > STAT_MELEE_DAMAGE { l[STAT_MELEE_DAMAGE].as_f32() } else { 0.0f32 }) + 1.0f32
+    let who = host.whose_status(id) ?? return .Some(m)
+    if host.held(who, "Buffs") is .Array(on) { for i in 0..on.len() { if on[i].as_object() is .Some(b) { m *= host.held_or(b, "MeleeDamageMultiplier", 1.0f32) } } }
+    if host.is_a(who, "ShooterCharacter") { m *= host.held_or(who, "BuffExtraDamageMultiplier", 1.0f32) }
+    m *= host.held_or(who, "ExtraMeleeDamageMultiplier", 1.0f32)
+    if host.is_a(who, "PrimalDinoCharacter") {
+        let team = host.held(who, "TargetingTeam").as_i32()
+        m *= host.held_or(who, "SinglePlayerOutgoingDamageModifier", 1.0f32)
+        m *= host.held_or(id, if team < 50000i32 { "ExtraWildDinoDamageMultiplier" } else { "ExtraTamedDinoDamageMultiplier" }, 1.0f32)
+        m *= host.held_or(who, "ExtraDamageMultiplier", 1.0f32)
+        let raised_by = host.held(who, "ImprinterPlayerDataID").as_i64()
+        if raised_by != 0i64 && host.held(who, "Rider").as_object() is .Some(rider) && host.held(rider, "LinkedPlayerDataID").as_i64() == raised_by && !host.held_flag(host.singleton_game_state, "bDisableImprintDinoBuff") {
+            let bond = host.held_num(id, "DinoImprintingQuality")
+            m *= (1.0f32 - bond) + bond * host.held_or(who, "RiderMaxImprintingQualityDamageMultiplier", 1.0f32)
+        }
+        if team < 50001i32 && host.held(who, "OwnerMission").as_object() is .Some(mission) && host.engine_ask(who, "PrimalDinoCharacter", "IsMissionDino", []).as_bool() { m *= host.held_or(mission, "MissionWildDinoOutgoingDamageScale", 1.0f32) }
+    }
+    .Some(m * (host.raise(who, "BPGetExtraMeleeDamageModifier", []) ?? .Float(1.0f32)).as_f32())
+}
+
+/// @derived ShooterGame.pdb EPrimalCharacterStatusState::Type
+priv const STATE_DEHYDRATED: i32 = 3i32
+priv const STATE_STARVING: i32 = 2i32
+priv const STATE_INJURED: i32 = 8i32
+priv const STATE_KNOCKED_OUT: i32 = 9i32
+
+/// How fast a value comes back each second.
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate
+priv fn ArkNativeHost.comes_back(mut host: ArkNativeHost, id: ObjectId, stat: u8) -> Option<f32> {
+    let .Array(rates) = host.held(id, "RecoveryRateStatusValue") else { return .None }
+    if stat.to_u64() >= rates.len() { return .None }
+    let rate = rates[stat.to_u64()].as_f32()
+    let who = host.whose_status(id) ?? return .Some(rate)
+    if stat > 2u8 { return .Some(rate) }
+    let beast = host.is_a(who, "PrimalDinoCharacter")
+    if stat == 0u8 {
+        if host.in_state(id, STATE_STARVING) || host.in_state(id, STATE_KNOCKED_OUT) || !host.may_recover(who) { return .Some(0.0f32) }
+        return .Some(rate * host.held_or(host.singleton_game_mode, if beast { "DinoCharacterHealthRecoveryMultiplier" } else { "PlayerCharacterHealthRecoveryMultiplier" }, 1.0f32))
+    }
+    if stat == 2u8 {
+        let deep = host.held_num(id, "KnockedOutTorpidityRecoveryRateMultiplier")
+        let most = match host.held(id, "MaxStatusValues") { .Array(l) => l[2].as_f32(), _ => 0.0f32 }
+        let grown = most / host.held_num(id, "OriginalMaxTorpor")
+        if host.in_state(id, STATE_KNOCKED_OUT) {
+            if !beast { return .Some(rate * deep) }
+            return .Some(rate * deep * std.f32.pow(grown, if host.held(who, "TargetingTeam").as_i32() < 50000i32 { 0.525f32 } else { 1.0f32 }))
+        }
+        if host.in_state(id, STATE_STARVING) || host.in_state(id, STATE_DEHYDRATED) { return .Some(0.0f32) }
+        return .Some(rate * (if beast { deep * std.f32.pow(grown, 0.625f32) } else { 1.0f32 }))
+    }
+    if !host.may_recover(who) { return .Some(0.0f32) }
+    let moving = (host.try_native(who, "IsMoving", []) ?? .Bool(false)).as_bool()
+    let swims = host.held_num(id, "SwimmingStaminaRecoveryRateMultiplier")
+    let share = if swims != 0.0f32 && (host.try_native(who, "IsSubmerged", [.Bool(false), .Bool(false), .Bool(false), .Bool(false)]) ?? .Bool(false)).as_bool()
+        && !(host.try_native(who, "IsUnderwaterWalking", []) ?? .Bool(false)).as_bool() { swims } else { 1.0f32 }
+    if share != 1.0f32 && !moving && host.rests_afloat(who) { share = 1.0f32 }
+    if host.in_state(id, STATE_INJURED) || !(host.try_native(who, "IsConscious", []) ?? .Bool(true)).as_bool() { return .Some(0.0f32) }
+    if host.held_flag(id, "bNoStaminaRecoveryWhenStarving") && host.in_state(id, STATE_STARVING) { return .Some(0.0f32) }
+    let at = if host.in_state(id, STATE_DEHYDRATED) { host.held_num(id, "DehydrationStaminaRecoveryRate") } else { rate }
+    let health = (host.try_native(who, "GetHealthPercentage", []) ?? .Float(1.0f32)).as_f32()
+    .Some(share * at * health * (if moving { host.held_num(id, "MovingStaminaRecoveryRateMultiplier") } else { 1.0f32 }))
+}
+
+/// @derived ShooterGame.pdb APrimalCharacter::IsValidForStatusRecovery bIsWaterDino, bCanLandOnWater, bIsAmphibious, bUseAmphibiousTargeting
+priv fn ArkNativeHost.may_recover(mut host: ArkNativeHost, who: ObjectId) -> bool {
+    let mode = match host.movement.get_view(who.id) { .Some(m) => m.movement_mode, .None => 1u8 }
+    if mode == 1u8 || mode == 4u8 || mode == 0u8 { return true }
+    for f in ["bIsWaterDino", "bCanLandOnWater", "bIsAmphibious", "bUseAmphibiousTargeting"] { if host.held_flag(who, f) { return true } }
+    host.rests_afloat(who) && !(host.try_native(who, "IsMoving", []) ?? .Bool(false)).as_bool()
+}
+
+/// Whether one of a swimmer's effects lets it catch its breath in the water.
+/// @derived ShooterGame.pdb APrimalCharacter::IsValidForStatusRecovery bAllowSwimmingStaminaRecovery
+priv fn ArkNativeHost.rests_afloat(host: ArkNativeHost, who: ObjectId) -> bool {
+    let swims = match host.movement.get_view(who.id) { .Some(m) => m.movement_mode == 3u8, .None => false }
+    let .Array(on) = host.held(who, "Buffs") else { return false }
+    swims && on.any({ b => match b.as_object() { .Some(x) => host.held_flag(x, "bAllowSwimmingStaminaRecovery"), .None => false } })
+}

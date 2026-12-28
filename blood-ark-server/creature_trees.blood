@@ -210,7 +210,47 @@ priv fn ArkServer.walk_after(mut srv: ArkServer, node: u64, key: str) -> u8 {
     BT_RUNNING
 }
 
+/// Visit the services of the composite before its children, in their cooked order.
+/// A RunBehavior child is a task here. Its services belong to a separate instance.
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::FindService
+fn BehaviorTree.collect_services(tree: BehaviorTree, composite: u64, mut out: Vec<u64>) {
+    let here = tree.nodes[composite]
+    for i in 0..here.services.len() { out.push(here.services[i]) }
+    for i in 0..here.children.len() {
+        let child = here.children[i].node
+        if tree.nodes[child].kind != .Subtree && tree.composite(child) { tree.collect_services(child, mut out) }
+    }
+}
+
 impl BtHost for ArkServer {
+    fn push_instance(mut h: ArkServer, tree: BehaviorTree, root: u64) {
+        let order = Vec.new<u64>()
+        tree.collect_services(root, mut order)
+        let services = Vec.new<blood_ark_bpvm.ObjectId>()
+        for i in 0..order.len() {
+            if h.tree_object(tree, order[i]) is .Some(object) { services.push(object) }
+            else { h.not_1to1("bt:${tree.nodes[order[i]].name}", "service could not be instantiated") }
+        }
+        let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return }
+        let id = h.creature_trees.controller
+        let stack = rt.host.bt_services.remove(id) ?? Vec.new<Vec<blood_ark_bpvm.ObjectId>>()
+        stack.push(move services)
+        rt.host.bt_services.insert(id, move stack)
+        h.creature_trees.rt = .Some(move rt)
+    }
+
+    fn pop_instance(mut h: ArkServer) {
+        let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return }
+        let id = h.creature_trees.controller
+        if rt.host.bt_services.remove(id) is .Some(stack) {
+            if stack.len() > 1u64 {
+                let _ = stack.pop() catch { NotFound => [] }
+                rt.host.bt_services.insert(id, move stack)
+            }
+        }
+        h.creature_trees.rt = .Some(move rt)
+    }
+
     fn condition(mut h: ArkServer, tree: BehaviorTree, node: u64) -> bool {
         h.tree_event(tree, node, "ReceiveConditionCheck", .None) ?? false
     }
@@ -365,8 +405,10 @@ pub fn ArkServer.step_creature_trees(mut srv: ArkServer, dt: f32) {
 /// @derived ShooterGameServer.pdb UBehaviorTreeComponent::StopTree
 priv fn ArkServer.drop_tree(mut srv: ArkServer, move mine: CreatureTree) {
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
-    for node in 0u64..512u64 {
-        if mine.objects.lookup(node) is .Some(object) {
+    let _ = rt.host.bt_services.remove(mine.controller.id)
+    let nodes = mine.objects.keys_view()
+    for k in 0..nodes.len() {
+        if mine.objects.lookup(nodes[k]) is .Some(object) {
             rt.host.latent_manager.forget(object)
             rt.host.destroy_actor(object)
         }

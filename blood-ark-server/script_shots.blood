@@ -29,6 +29,13 @@ fn ShotScripts.none() -> ShotScripts { ShotScripts { live: Vec.new<ShotScript>()
 fn ArkServer.keep_ranged_profile(mut srv: ArkServer, move profile: RangedProfile) needs { std.sys.Fs } {
     let package = profile.projectile_package.clone()
     if !profile.rules.leaves.package.is_empty() && srv.buff_of_class(profile.rules.leaves.package).is_none() { profile.rules.leaves.package = "" }
+    // The buff of its damage type too.
+    let kind = profile.structure.type_package.clone()
+    if !kind.is_empty() {
+        let own = srv.class_book.find(srv.dino_registry.roots, kind)
+        let buff = package_of_class_path(srv.class_book.classes[own].text("BuffToGiveVictimCharacter"))
+        if !buff.is_empty() { let _ = srv.buff_of_class(buff) }
+    }
     srv.ranged.profiles.push(move profile)
     if package.is_empty() || srv.shot_scripts.known.contains(package) { return }
     let class = class_name_of(package)
@@ -224,8 +231,7 @@ priv fn ArkServer.scripted_profile(mut srv: ArkServer, package: str, grows: bool
     let key = "$package $grows $damage"
     if srv.shot_scripts.fired.lookup(key) is .Some(p) { return p }
     let p = srv.ranged.profiles.len()
-    let (profile, buff) = load_creature_profile(srv.dino_registry.roots, SCRIPTED_SHOTS | p.to_u32(), package)
-    if !buff.is_empty() { profile.victim_buff = srv.buff_of_class(buff) }
+    let profile = load_creature_profile(srv.dino_registry.roots, SCRIPTED_SHOTS | p.to_u32(), package)
     profile.grows_with_shooter = grows
     profile.stats.damage = profile.stats.damage * damage
     srv.keep_ranged_profile(move profile)

@@ -585,6 +585,13 @@ pub fn MemoryHost.read_asset(mut host: MemoryHost, data: [u8], package: str) -> 
 
 /// Reads tagged `FPropertyTag` stream for a UObject/CDO body and advances `r` past the `"None"` terminator.
 fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<PropertyEntry> fails { LoaderError } {
+    let imports: Vec<(str, str)> = []
+    read_props_with_imports(pkg, mut r, data, mut imports)?
+}
+
+/// Preserve references to other packages alongside the VM values of a placement. Imported assets
+/// have paths in the file but no VM object id. Nested fields belong to their own property scope.
+priv fn read_props_with_imports(pkg: ParsedPkg, mut r: PkgReader, data: [u8], mut imports: Vec<(str, str)>) -> Vec<PropertyEntry> fails { LoaderError } {
     let props: Vec<PropertyEntry> = []
     loop {
         let name_ref = pr_name(mut r, data)?
@@ -660,6 +667,7 @@ fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<Proper
             || eq_ignore_ascii_case(type_name, "WeakObjectProperty")
             || eq_ignore_ascii_case(type_name, "InterfaceProperty")) && usize_val == 4 {
             let idx = pr_i32(mut r, data)?
+            if pkg.keeps_places && idx < 0i32 { imports.push((prop_name.clone(), pkg_full_path(pkg, idx))) }
             if idx == 0i32 {
                 if eq_ignore_ascii_case(type_name, "ClassProperty") { .Class(.None) } else { .Object(.None) }
             } else {
@@ -1328,6 +1336,31 @@ priv fn ParsedPkg.tell_classes_apart(mut pkg: ParsedPkg, homes: Map<str, str>, p
     }
 }
 
+/// A list of names made in the editor: what each is called, and what players read for it.
+@derive(Show)
+pub struct Choices {
+    pub names: Vec<str>
+    pub shown: Vec<str>
+}
+
+/// @derived UE4.5 UEnum::Serialize; UUserDefinedEnum's DisplayNames
+priv fn choices_in(pkg: ParsedPkg, data: [u8], e: PkgExport) -> Option<Choices> {
+    try {
+        let df = decode_field_export(pkg, data, e, LAYOUT_ENUM)?
+        let names: Vec<str> = []
+        for k in 0..df.func_map.len() { names.push(pkg_name(pkg, df.func_map[k].0)) }
+        let r = PkgReader { pos: e.serial_offset.to_u64(), end: (e.serial_offset + e.serial_size).to_u64() }
+        let shown: Vec<str> = []
+        let set = read_tagged_props(pkg, mut r, data)?
+        for i in 0..set.len() {
+            if eq_ignore_ascii_case(set[i].name, "DisplayNames") && set[i].val is .Array(list) {
+                for k in 0..list.len() { shown.push(list[k].as_str_value()) }
+            }
+        }
+        .Some(Choices { names: move names, shown: move shown })
+    } catch { LoaderError { .. } => .None }
+}
+
 pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fails { LoaderError } { load_classes_of(data, "", mut host)? }
 
 /// Loads the file of `package`, whose classes stay apart from those of the same name in others.
@@ -1350,6 +1383,9 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
     for i in 0..pkg.exports.len() {
         let e = pkg.exports[i]
         let lay = export_layout(pkg, e)
+        if lay == LAYOUT_ENUM {
+            if choices_in(pkg, data, e) is .Some(of) { host.choices.insert(ascii_lower(pkg_name(pkg, e.object_name)), of) }
+        }
         if lay == LAYOUT_NONE || lay == LAYOUT_ENUM {
             continue
         }
@@ -1654,6 +1690,8 @@ pub struct PlacedExport {
     pub class: str
     /// The package its class comes from, when another one.
     pub class_package: str
+    /// Top-level object properties that refer to other packages, by property and full import path.
+    pub imports: Vec<(str, str)>
     pub values: Vec<PropertyEntry>
 }
 
@@ -1671,13 +1709,14 @@ pub fn placed_exports(data: [u8]) -> Vec<PlacedExport> fails { LoaderError } {
         if end > data.len() { continue }
         let r = PkgReader { pos: start, end }
         // A class or a function is laid out otherwise; it has no values of its own to give here.
-        let values: Vec<PropertyEntry> = try { read_tagged_props(pkg, mut r, data)? } catch { LoaderError { .. } => Vec.new<PropertyEntry>() }
+        let imports: Vec<(str, str)> = []
+        let values: Vec<PropertyEntry> = try { read_props_with_imports(pkg, mut r, data, mut imports)? } catch { LoaderError { .. } => { imports.clear(); Vec.new<PropertyEntry>() } }
         let class_package = if e.class_idx < 0i32 {
             let path = pkg_full_path(pkg, e.class_idx)
             let dot = path.find(".") catch { NotFound => path.len() }
             path[0u64..dot].clone()
         } else { "" }
-        out.push(PlacedExport { number: i + 1u64, name: pkg_name(pkg, e.object_name), class: pkg_class_of(pkg, e), class_package: move class_package, values: move values })
+        out.push(PlacedExport { number: i + 1u64, name: pkg_name(pkg, e.object_name), class: pkg_class_of(pkg, e), class_package: move class_package, imports: move imports, values: move values })
     }
     out
 }

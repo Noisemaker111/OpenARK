@@ -1,0 +1,50 @@
+/// What an item is called.
+namespace blood_ark_bpvm
+
+/// What its name is put together from.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemName (0x007b2ff0) DescriptiveNameBase, bIsBlueprint, bIsAbstractItem, bIsEngram, bIsCustomRecipe, bTekItem, bIsItemSkin, bUseItemStats, bNameForceNoStatQualityRank, ItemQuantity
+pub struct ItemWords {
+    pub name: str
+    pub blueprint: bool = false
+    pub engram: bool = false
+    pub custom_recipe: bool = false
+    pub tek: bool = false
+    pub skin: bool = false
+    /// It is judged by the stats it rolled, and says how it came out.
+    pub ranked: bool = false
+    pub quality: str = ""
+    /// The colour it names, when its class wants that said.
+    pub colour: str = ""
+    pub count: i32 = 1
+}
+
+/// Its name. The short one of a blueprint leaves out how good it is.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemName (0x007b2ff0), GetItemShortName (0x007c3740)
+pub fn ItemWords.said(w: ItemWords, counted: bool, short: bool) -> str {
+    let many = if counted && w.count > 1i32 { " (${w.count}x)" } else { "" }
+    let plain = if w.skin { "${w.name} Skin" } else { w.name.clone() }
+    if !w.blueprint {
+        if w.ranked { return "${w.quality} ${w.name}$many" }
+        return if w.colour.is_empty() { "$plain$many" } else { "${w.name} ${w.colour}" }
+    }
+    let kind = if w.custom_recipe { "Recipe: " } else if !w.engram { "Blueprint: " } else if w.tek { "Tekgram: " } else { "Engram: " }
+    if short { return "$kind$plain" }
+    if !w.ranked { return "$kind$plain$many" }
+    "$kind${if w.engram { "" } else { w.quality.clone() }} ${w.name}$many"
+}
+
+/// The name of an item a script holds, as it stands. Nothing for one that also names its colour or what it is loaded with.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemShortName (0x007c3740); UPrimalGameData ItemQualityDefinitions
+fn ArkNativeHost.short_name_of(host: ArkNativeHost, item: ObjectId) -> Option<str> {
+    if host.held_flag(item, "bAppendPrimaryColorToName") || host.held(item, "WeaponAmmoOverrideItemCDO").as_object().is_some() { return .None }
+    let at = host.held(item, "ItemQualityIndex").as_i32()
+    let quality = if host.held(host.singleton_game_data, "ItemQualityDefinitions") is .Array(all) {
+        if at >= 0i32 && at.to_u64() < all.len() { all[at.to_u64()].get_struct_field("QualityName").as_str_value() } else { "" }
+    } else { "" }
+    let words = ItemWords {
+        name: host.held(item, "DescriptiveNameBase").as_str_value(), blueprint: host.held_flag(item, "bIsBlueprint") && !host.held_flag(item, "bIsAbstractItem"),
+        engram: host.held_flag(item, "bIsEngram"), custom_recipe: host.held_flag(item, "bIsCustomRecipe"), tek: host.held_flag(item, "bTekItem"), skin: host.held_flag(item, "bIsItemSkin"),
+        ranked: host.held_flag(item, "bUseItemStats") && !host.held_flag(item, "bNameForceNoStatQualityRank"), quality,
+    }
+    .Some(words.said(false, true))
+}

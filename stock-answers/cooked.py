@@ -116,7 +116,7 @@ class Cooked:
             r = by_file.get(str(f))
             if r is None:
                 raise Unanswered(f"cannot read cooked package {p}: {run.stderr[-300:]}")
-            keep = [e for e in r["exports"] if e["default"] or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SimpleConstructionScript", *ANIMATIONS) or "Component" in e["class"]]
+            keep = [e for e in r["exports"] if e["default"] or e["class"] in ("UserDefinedEnum", "MaterialParameterCollection") or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SimpleConstructionScript", *ANIMATIONS) or "Component" in e["class"]]
             named = set()
             if f.suffix == ".umap":
                 # What stands in a level that its script speaks of.
@@ -304,6 +304,8 @@ def _bytes(a, decl, value, size):
         return struct.pack("<Q", a.blueprint_class(class_package(value) or value) if "Class'" in value or "TSubclassOf<" in decl else asset(a, value))
     if isinstance(value, dict):
         return _struct(a, bare, value)
+    if bare == "FGuid" and isinstance(value, str) and re.fullmatch(r"[0-9a-f]{32}", value):
+        return bytes.fromhex(value)
     raise Unanswered(f"cooked value {value!r} for a {decl}")
 
 
@@ -313,7 +315,11 @@ def asset(a, reference):
     if kind in ANIMATIONS and getattr(a, "animation", None) and (made := a.animation(path)):
         return made
     if reference not in a.assets:
-        a.assets[reference] = a.alloc(0x400, note=f"asset {reference}", zero=False, keep=True)
+        at = a.assets[reference] = a.alloc(0x400, note=f"asset {reference}", zero=False, keep=True)
+        if a.layouts.known("U" + kind):
+            # A loaded thing of its class. What the file says of it is not here.
+            a.set(at, "UObject", "ObjectFlags", 0)
+            a.set(at, "UObject", "Class", a.blueprint_class("/Script/Engine." + kind))
     return a.assets[reference]
 
 

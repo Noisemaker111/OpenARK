@@ -52,7 +52,7 @@ def item_rules(w, rows):
     a.set(bag, BAG, "CachedOwner", owner)
     shared = a.keep(owner)
 
-    everything = listed("item", ITEM, mods=True)
+    everything = listed("item", None, mods=True)
     w.cooked.read(everything)
     held = weapons_of(w, everything)
     classes = lambda package, name: [class_package(c) for c in w.cooked.defaults(package).get((name, 0), {"value": []})["value"] if c and class_package(c)]
@@ -70,7 +70,7 @@ def item_rules(w, rows):
         for need in w.cooked.defaults(package).get(("BaseCraftingResourceRequirements", 0), {"value": []})["value"]:
             if class_package(need.get("ResourceItemType") or ""):
                 w.default_item(class_package(need["ResourceItemType"]))
-        item, mine = w.copy(ITEM, first), w.blueprint_class(package)
+        item, mine = w.copy(w.item_kind(package), first), w.blueprint_class(package)
         a.set(item, ITEM, "Class", mine)
         again = a.between_questions(item, shared)
         carried = lambda: a.set(item, ITEM, "OwnerInventory", weak(a, bag))

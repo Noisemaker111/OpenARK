@@ -1,0 +1,185 @@
+/// What is on a list or in a slot, and what a thing whose slots are empty says: each as ARK's own function reads it.
+namespace blood_ark_bpvm
+
+fn has_list_answer(lower: str) -> bool {
+    match lower {
+        "isplayercontrollerinpincodevalidationlist" | "bpallowpickupgiveitem" | "getplayerdata" | "openleaderboardsforallplayers" | "restartbraincomponent"
+        | "finalizemissionprep" | "playmissionmusic" | "isplayinganimationmontagesonslotname" | "isowneragainstvalidsurface" | "getinputaxisvalue"
+        | "disableanddestroy" | "refreshinventoryitemcounts" | "isplayeronmission" | "getpendinginputvector" | "shoulddealdamage"
+        | "tempdampeninputacceleration" | "setlastmovementdesiredrotation" | "getattackrotationrangedegrees" | "getattackrotationrate" | "resetaccelerationfollowsrotation" | "resetrotationrate"
+        | "getaggroentry" | "serverrequeststructuresplacedonfloor" => true
+        _ => false
+    }
+}
+
+/// The attack a creature is in the middle of, as its list has it.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetAttackRotationRate CurrentAttackIndex, AttackInfos
+priv fn ArkNativeHost.attack_under_way(host: ArkNativeHost, mind: ObjectId) -> Option<Value> {
+    let body = host.held(mind, "Pawn").as_object()?
+    if host.held(body, "CurrentAttackIndex") is .None { return .None }
+    let at = host.held(body, "CurrentAttackIndex").as_u8()
+    if at == 255u8 { return .None }
+    let .Array(l) = host.held(body, "AttackInfos") else { return .None }
+    if at.to_u64() < l.len() { .Some(l[at.to_u64()].clone()) } else { .None }
+}
+
+priv fn nowhere_at_all(v: Value) -> bool { let at = v.as_vector(); at.x == 0.0f32 && at.y == 0.0f32 && at.z == 0.0f32 }
+
+fn ArkNativeHost.list_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    let who = first.as_object()
+    let answer: Option<Value> = match lower {
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::IsPlayerControllerInPinCodeValidationList ValidatedByPinCodePlayerControllers
+        "isplayercontrollerinpincodevalidationlist" => {
+            if !host.is_a(id, "PrimalStructureItemContainer") { return .None }
+            let .Some(one) = who else { return .Some(.Some(.Bool(false))) }
+            if !host.is_a(one, "ShooterPlayerController") { return .Some(.Some(.Bool(false))) }
+            let l = held_many(host, id, "ValidatedByPinCodePlayerControllers")
+            let found = false
+            for i in 0..l.len() { if l[i].as_object() == .Some(one) { found = true } }
+            .Some(.Bool(found))
+        }
+        // A script that asks one without an answer of its own hears no.
+        // @derived ShooterGameServer.pdb APrimalStructure::BPAllowPickupGiveItem
+        "bpallowpickupgiveitem" => if host.is_a(id, "PrimalStructure") { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AShooterCharacter::GetPlayerData PlayerDatas, LinkedPlayerDataID
+        "getplayerdata" => {
+            if !host.lists_nobody || !host.is_a(id, "ShooterCharacter") { return .None }
+            if !held_many(host, host.singleton_game_mode, "PlayerDatas").is_empty() { return .None }
+            .Some(.Object(.None))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::OpenLeaderboardsForAllPlayers PlayersOnMission
+        "openleaderboardsforallplayers" => {
+            if !host.is_a(id, "MissionType") { return .None }
+            let l = held_many(host, id, "PlayersOnMission")
+            for i in 0..l.len() { if l[i].get_struct_field("Controller").as_object().is_some() { return .None } }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::RestartBrainComponent BrainComponent
+        "restartbraincomponent" => if host.held(id, "BrainComponent").as_object().is_none() { .None } else { return .None }
+        // @derived ShooterGameServer.pdb AMissionType::FinalizeMissionPrep PlayersPendingAddToMission
+        "finalizemissionprep" => {
+            if !host.is_a(id, "MissionType") { return .None }
+            let l = held_many(host, id, "PlayersPendingAddToMission")
+            for i in 0..l.len() { if l[i].as_object().is_some() { return .None } }
+            host.keep(id, "PlayersPendingAddToMission", .Array([]))
+            .Some(.Int(0i32))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::PlayMissionMusic, SetMissionMusic
+        "playmissionmusic" => {
+            if who.is_none() { return .Some(.None) }
+            let _ = host.try_native(id, "SetMissionMusic", [first])
+            .None
+        }
+        // @derived ShooterGameServer.pdb USkeletalMeshComponent::IsPlayingAnimationMontagesOnSlotName AnimScriptInstance, MontageInstances
+        "isplayinganimationmontagesonslotname" => {
+            if host.held(id, "AnimScriptInstance").as_object() is .Some(body) {
+                if !host.lists_nobody || !held_many(host, body, "MontageInstances").is_empty() { return .None }
+            }
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff_Grappled::IsOwnerAgainstValidSurface bIsOwnerAgainstSurface, AgainstSurfaceNormal, DirToAgainstSurface
+        "isowneragainstvalidsurface" => .Some(.Bool(host.held_flag(id, "bIsOwnerAgainstSurface") && !nowhere_at_all(host.held(id, "AgainstSurfaceNormal")) && !nowhere_at_all(host.held(id, "DirToAgainstSurface"))))
+        // @derived ShooterGameServer.pdb AActor::GetInputAxisValue InputComponent, AxisBindings
+        "getinputaxisvalue" => {
+            if host.held(id, "InputComponent").as_object() is .Some(keys) { if !held_many(host, keys, "AxisBindings").is_empty() { return .None } }
+            .Some(.Float(0.0f32))
+        }
+        // @derived ShooterGameServer.pdb AShooterProjectile::DisableAndDestroy bTornOff, TornOffLifeSpan
+        "disableanddestroy" => {
+            if !host.is_a(id, "ShooterProjectile") { return .None }
+            host.keep(id, "bTornOff", .Bool(true))
+            if first.as_bool() { if host.try_native(id, "K2_DestroyActor", []) is .None { return .None } }
+            let left = host.held_num(id, "TornOffLifeSpan")
+            if left >= 0.0f32 { let _ = host.try_native(id, "SetLifeSpan", [.Float(left)]) } else if host.try_native(id, "K2_DestroyActor", []) is .None { return .None }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshInventoryItemCounts MyInventoryComponent, CurrentItemCount, MaxItemCount; UPrimalInventoryComponent::GetCurrentNumInventoryItems InventoryItems, DefaultInventoryItems
+        "refreshinventoryitemcounts" => {
+            if !host.is_a(id, "PrimalStructureItemContainer") { return .None }
+            let now = 0i32
+            let most = 0i32
+            if host.held(id, "MyInventoryComponent").as_object() is .Some(bag) {
+                now = held_many(host, bag, "InventoryItems").len().to_i32() - held_many(host, bag, "DefaultInventoryItems").len().to_i32()
+                let room = host.held(bag, "MaxInventoryItems").as_i32()
+                if room > 0i32 { most = room }
+            }
+            if host.held(id, "CurrentItemCount").as_i32() != now { host.keep(id, "CurrentItemCount", .Int(now)) }
+            if host.held(id, "MaxItemCount").as_i32() != most { host.keep(id, "MaxItemCount", .Int(most)) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType::IsPlayerOnMission PlayersOnMission
+        "isplayeronmission" => {
+            if !host.is_a(id, "MissionType") { return .None }
+            let l = held_many(host, id, "PlayersOnMission")
+            let found = false
+            if who.is_some() { for i in 0..l.len() { if l[i].get_struct_field("Character").as_object() == who { found = true } } }
+            .Some(.Bool(found))
+        }
+        // @derived ShooterGameServer.pdb UPawnMovementComponent::execGetPendingInputVector PawnOwner, ControlInputVector
+        "getpendinginputvector" => .Some(.Vector(match host.held(id, "PawnOwner").as_object() { .Some(body) => host.held(body, "ControlInputVector").as_vector(), .None => Vec3.zero() }))
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::ShouldDealDamage Rider, bCanBeDamaged; AShooterWeapon::ShouldDealDamage bOnlyDamagePawns, bUseBPShouldDealDamage
+        // @runs AShooterWeapon::BPShouldDealDamage
+        "shoulddealdamage" => {
+            let .Some(one) = who else { return .Some(.Some(.Bool(false))) }
+            if !host.held_flag(one, "bCanBeDamaged") { return .Some(.Some(.Bool(false))) }
+            if host.is_a(id, "PrimalDinoCharacter") {
+                if host.held(id, "Rider").as_object() == .Some(one) { return .Some(.Some(.Bool(false))) }
+                if host.is_a(one, "PrimalStructure") { return .None }
+                return .Some(.Some(.Bool(true)))
+            }
+            if !host.is_a(id, "ShooterWeapon") || host.is_a(id, "ShooterWeapon_Activated") || host.is_a(id, "ShooterWeapon_InstantPenetrating") { return .None }
+            if host.held_flag(id, "bOnlyDamagePawns") && !host.is_a(one, "Pawn") { return .Some(.Some(.Bool(false))) }
+            if !host.held_flag(id, "bUseBPShouldDealDamage") { return .Some(.Some(.Bool(true))) }
+            .Some(host.raise(id, "BPShouldDealDamage", [.Object(.Some(one))]) ?? .Bool(false))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::TempDampenInputAcceleration, AShooterCharacter::TempDampenInputAcceleration LastTempDampenMovementInputAccelerationFrame
+        "tempdampeninputacceleration" => {
+            if !host.is_a(id, "PrimalDinoCharacter") && !host.is_a(id, "ShooterCharacter") { return .Some(.None) }
+            host.keep(id, "LastTempDampenMovementInputAccelerationFrame", .Int((host.world_time * 30.0).to_i32()))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetLastMovementDesiredRotation, ACharacter::SetLastMovementDesiredRotation LastMovementDesiredRotation
+        "setlastmovementdesiredrotation" => {
+            host.keep(id, "LastMovementDesiredRotation", .Rotator(first.as_rotator()))
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAttackRotationRangeDegrees AttackRotationRangeDegrees
+        "getattackrotationrangedegrees" => {
+            if !host.is_a(id, "PrimalDinoAIController") { return .None }
+            .Some(.Float(match host.attack_under_way(id) { .Some(of) => of.get_struct_field("AttackRotationRangeDegrees").as_f32(), .None => 0.0f32 }))
+        }
+        // Between attacks ARK hands back whatever was in the place of its answer, which no script reads.
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAttackRotationRate AttackRotationRate
+        "getattackrotationrate" => {
+            if !host.is_a(id, "PrimalDinoAIController") { return .None }
+            let .Some(of) = host.attack_under_way(id) else { return .None }
+            .Some(.Rotator(of.get_struct_field("AttackRotationRate").as_rotator()))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::ResetAccelerationFollowsRotation bAccelerationFollowsRotation, ResetRotationRate RotationRate, bOrientRotationToMovement
+        "resetaccelerationfollowsrotation" | "resetrotationrate" => {
+            if !host.is_a(id, "PrimalDinoAIController") { return .None }
+            if host.held(id, "Pawn").as_object().is_some() { return .None }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroEntry AggroEntries
+        "getaggroentry" => {
+            let l = held_many(host, id, "AggroEntries")
+            let at = first.as_i32()
+            if at < 0i32 || at.to_i64() >= l.len().to_i64() { return .Some(.Some(.Bool(false))) }
+            let one = l[at.to_u64()].clone()
+            if args.len() > 1u64 { args[1] = .Object(one.get_struct_field("Attacker").as_object()) }
+            if args.len() > 2u64 { args[2] = one.get_struct_field("AggroFactor") }
+            if args.len() > 3u64 { args[3] = one.get_struct_field("LastAggroHitTime") }
+            .Some(.Bool(true))
+        }
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestStructuresPlacedOnFloor_Implementation: nobody asked about, nothing told
+        "serverrequeststructuresplacedonfloor" => {
+            let l = match first { .Array(l) => l.clone(), _ => [] }
+            for i in 0..l.len() { if l[i].as_object().is_some() { return .None } }
+            .None
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}

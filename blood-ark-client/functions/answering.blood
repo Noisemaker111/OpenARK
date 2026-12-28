@@ -273,6 +273,12 @@ pub fn UHUDPingWidget.on_ping_unhovered_implementation(mut this: UHUDPingWidget,
     this.b_is_hovered = false
 }
 
+/// @derived ShooterGame.exe ULevel::IsPersistentLevel
+pub fn ULevel.is_persistent_level(this: ULevel, this_owning_world: UWorld) -> bool {
+    let v1 = (this.owning_world == 0u64)
+    ((if v1 { ((this.owning_world & 0x1u64) != 0u64) } else { (ark_place(1, 0) == this_owning_world.persistent_level) }) || (v1 && (((this.owning_world >> 1u64).to_u8() & 0x7fu8) != 0u8)))
+}
+
 /// @derived ShooterGame.exe UPartyBeaconState::DoesReservationFit
 pub fn UPartyBeaconState.does_reservation_fit(this: UPartyBeaconState, arg0: FPartyReservation) -> bool {
     !(((arg0.party_members_count < 0i32) || (arg0.party_members_count == 0i32)) || ((this.num_players_per_team < arg0.party_members_count) || (this.max_reservations < arg0.party_members_count.wrapping_add(this.num_consumed_reservations))))
