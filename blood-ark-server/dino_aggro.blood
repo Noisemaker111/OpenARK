@@ -28,6 +28,8 @@ pub const ATTACK_NEEDS_SWIMMING: u32 = 64
 pub const ATTACK_NOT_SWIMMING: u32 = 128
 /// @derived ShooterGameServer.pdb FDinoAttackInfo bAIForceAttackDotProductCheck
 pub const ATTACK_CHECKS_FACING: u32 = 256
+/// @derived ShooterGameServer.pdb FDinoAttackInfo bAttackStopsMovementAllowFalling
+pub const ATTACK_HOLDS_FALLING: u32 = 512
 
 /// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState, UPrimalAIStateDinoSpiderRangedAcidState, UPrimalAIStateDinoSpiderMinions
@@ -231,6 +233,7 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             }
             else if name == "bSkipOnFlyers" && on { a.flags = a.flags | ATTACK_SKIP_FLYERS }
             else if name == "bAttackStopsMovement" && on { a.flags = a.flags | ATTACK_HOLDS_STILL }
+            else if name == "bAttackStopsMovementAllowFalling" && on { a.flags = a.flags | ATTACK_HOLDS_FALLING }
             else if name == "bSkipUntamed" && on { a.flags = a.flags | ATTACK_SKIP_UNTAMED }
             else if (name == "bSkipTamed" || name == "bOnlyOnWildDinos") && on { a.flags = a.flags | ATTACK_SKIP_TAMED }
             else if name == "DotProductCheckMin" { a.facing_min = cooked_f32(p.value) ?? 0.0f32 }
@@ -283,6 +286,8 @@ pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], scene: AttackScene, roll: f
         if !scene.at_player && (a.flags & ATTACK_PLAYERS_ONLY) != 0u32 { continue }
         let swims = scene.mode == MODE_SWIMMING
         if (scene.mode != MODE_WALKING && (a.flags & ATTACK_NEEDS_WALKING) != 0u32) || (!swims && (a.flags & ATTACK_NEEDS_SWIMMING) != 0u32) || (swims && (a.flags & ATTACK_NOT_SWIMMING) != 0u32) { continue }
+        // One that stops the creature is not begun in the air, unless its class allows that.
+        if scene.mode == MODE_FALLING && (a.flags & ATTACK_HOLDS_STILL) != 0u32 && (a.flags & ATTACK_HOLDS_FALLING) == 0u32 { continue }
         if (a.flags & ATTACK_CHECKS_FACING) != 0u32 && !(scene.facing > a.facing_min && scene.facing < a.facing_max) { continue }
         total += a.weight
         mask = mask | (1u32 << k.to_u32())
