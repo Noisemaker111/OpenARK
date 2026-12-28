@@ -472,7 +472,7 @@ pub fn step_mounted_move(
         let h_delta = Vec3.new(raw_delta.x, raw_delta.y, 0.0f32)
         let h_len = h_delta.len()
         let h_clamped = if h_len > max_step { h_delta.scale(max_step / h_len) } else { h_delta }
-        let next_vz = actors.vz[dino_idx] + GRAVITY_Z * dt
+        let next_vz = actors.vz[dino_idx] + GRAVITY_Z * gp.gravity[dino_idx] * dt
         if next_vz < -TERMINAL_VELOCITY { next_vz = -TERMINAL_VELOCITY }
         let next_x = from.x + h_clamped.x
         let next_y = from.y + h_clamped.y

@@ -1,0 +1,147 @@
+/// What a body's buffs and its own script are asked before something happens to it: what a player may pick on it, what a
+/// player's game tells it, how it falls, and whether it may change how it moves or press a button.
+namespace blood_ark_bpvm
+
+/// Everything the scripts of `who` offer `player` in the use menu, each buff's first; `who` may be a buff itself.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetMultiUseEntries (0x00525110), AActor::GetMultiUseEntries (0x02474a50) bBlueprintMultiUseEntries
+pub fn ArkNativeHost.script_picks(mut host: ArkNativeHost, who: ObjectId, player: ObjectId) -> Vec<Value> {
+    let out = Vec.new<Value>()
+    let asked = host.active_buff_actors(who)
+    asked.push(who)
+    for i in 0..asked.len() {
+        if host.raise_if(asked[i], "bBlueprintMultiUseEntries", "BPGetMultiUseEntries", [.Object(.Some(player)), .Array(out.clone())]) is .Some(.Array(now)) { out = now }
+    }
+    out
+}
+
+/// Whether `picks` has number `index`, and it is not greyed out.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460) FMultiUseEntry UseIndex, bDisableUse
+pub fn is_offered(picks: Vec<Value>, index: i32) -> bool {
+    for i in 0..picks.len() {
+        if picks[i].get_struct_field("UseIndex").as_i32() == index && picks[i].get_struct_field("ForComponent").as_object().is_none() { return !picks[i].get_struct_field("bDisableUse").as_bool() }
+    }
+    false
+}
+
+/// `player` picked `index` on `who`: its buffs do their part, then its own script. Whether the player's game does its part too.
+/// Buffs that allow it hear first of what their wearer picks on itself.
+/// @derived ShooterGameServer.pdb AShooterCharacter::TryMultiUse (0x00b76fb0) GetCharacterController, bAllowMultiUseEntriesFromSelf
+/// @derived ShooterGameServer.pdb APrimalCharacter::TryMultiUse (0x00526420) bBuffHandleInstigatorMultiUseEntries, AActor::TryMultiUse (0x02474cd0)
+pub fn ArkNativeHost.take_pick(mut host: ArkNativeHost, who: ObjectId, player: ObjectId, index: i32) -> bool {
+    let on = host.active_buff_actors(who)
+    if host.is_player(who) && host.pawns.lookup(player.id) == .Some(who) {
+        for i in 0..on.len() {
+            if !host.held_flag(on[i], "bAllowMultiUseEntriesFromSelf") { continue }
+            let _ = host.raise_if(on[i], "bBlueprintMultiUseEntries", "BPTryMultiUse", [.Object(.Some(player)), .Int(index)])
+        }
+    }
+    for i in 0..on.len() {
+        if !host.held_flag(on[i], "bBuffHandleInstigatorMultiUseEntries") { continue }
+        let _ = host.raise_if(on[i], "bBlueprintMultiUseEntries", "BPTryMultiUse", [.Object(.Some(player)), .Int(index)])
+    }
+    if !host.held_flag(who, "bBlueprintMultiUseEntries") { return true }
+    match host.raise(who, "BPTryMultiUse", [.Object(.Some(player)), .Int(index)]) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// How hard the world pulls `who` down, against its usual.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetGravityZScale bUseBPGetGravity, APrimalBuff bUseGetGravityZScale
+pub fn ArkNativeHost.gravity_scale(mut host: ArkNativeHost, who: ObjectId) -> f32 {
+    let out = match host.raise_if(who, "bUseBPGetGravity", "BPGetGravityZScale", []) { .Some(v) => v.as_f32(), .None => 1.0f32 }
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        if host.raise_if(on[i], "bUseGetGravityZScale", "BPGetGravityZScale", [.Float(out)]) is .Some(v) { out = v.as_f32() }
+    }
+    out
+}
+
+/// The fastest `who` may fall: what its script or its first buff to say so allows, else what the air does.
+/// @derived ShooterGameServer.pdb APrimalCharacter::OverrideTerminalVelocity (0x00549b70), APhysicsVolume TerminalVelocity
+/// @runs APrimalBuff::BP_OverrideTerminalVelocity APrimalCharacter::BP_OverrideTerminalVelocity
+pub fn ArkNativeHost.fall_limit(mut host: ArkNativeHost, who: ObjectId) -> f32 {
+    let own = host.raise_if(who, "bUseBP_OverrideTerminalVelocity", "BP_OverrideTerminalVelocity", [])
+    if own is .None {
+        let on = host.active_buff_actors(who)
+        for i in 0..on.len() {
+            own = host.raise_if(on[i], "bUseBP_OverrideTerminalVelocity", "BP_OverrideTerminalVelocity", [])
+            if own.is_some() { break }
+        }
+    }
+    let said = match own { .Some(v) => v.as_f32(), .None => -1.0f32 }
+    if said > 0.0f32 { said } else { AIR_FALL_LIMIT }
+}
+
+/// @derived ShooterGameServer.pdb APhysicsVolume::APhysicsVolume TerminalVelocity = 4000
+priv const AIR_FALL_LIMIT: f32 = 4000.0f32
+
+/// `speed` held to the limit along `gravity`.
+priv fn ArkNativeHost.held_to_limit(mut host: ArkNativeHost, who: ObjectId, speed: Vec3, gravity: Vec3) -> Vec3 {
+    let pull = std.f32.sqrt(gravity.len_sq())
+    if pull * pull < 0.000_000_01f32 { return speed }
+    let down = Vec3.new(gravity.x / pull, gravity.y / pull, gravity.z / pull)
+    let falls = speed.x * down.x + speed.y * down.y + speed.z * down.z
+    let limit = host.fall_limit(who)
+    if falls <= limit { return speed }
+    let over = limit - falls
+    Vec3.new(speed.x + down.x * over, speed.y + down.y * over, speed.z + down.z * over)
+}
+
+/// How fast `who` goes after `dt` seconds of `gravity`; in water its buoyancy bears it up.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::NewFallVelocity (0x024bca00)
+fn ArkNativeHost.new_fall_velocity(mut host: ArkNativeHost, who: ObjectId, speed: Vec3, gravity: Vec3, dt: f32) -> Vec3 {
+    if host.movement.get_view(who.id) is .Some(moves) && moves.movement_mode == MOVE_SWIMMING {
+        return Vec3.new(speed.x, speed.y, speed.z + dt * gravity.z * (1.0f32 - host.held_num(who, "Buoyancy") * moves.immersion))
+    }
+    host.held_to_limit(who, Vec3.new(speed.x + gravity.x * dt, speed.y + gravity.y * dt, speed.z + gravity.z * dt), gravity)
+}
+
+/// Whether a script has a say in how `who` falls.
+/// @derived ShooterGameServer.pdb APrimalCharacter::OverrideNewFallVelocity
+pub fn ArkNativeHost.falls_its_own_way(host: ArkNativeHost, who: ObjectId) -> bool {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { if host.held_flag(on[i], "bBPOverrideCharacterNewFallVelocity") || host.held_flag(on[i], "bUseBP_OverrideTerminalVelocity") { return true } }
+    host.held_flag(who, "bUseBPOverrideCharacterNewFallVelocity") || host.held_flag(who, "bUseBP_OverrideTerminalVelocity")
+}
+
+/// How fast `who` falls after `dt` more seconds, when it would be `speed`: the newest buff is asked first, its own script last.
+/// @derived ShooterGameServer.pdb APrimalCharacter::OverrideNewFallVelocity
+pub fn ArkNativeHost.fall_velocity(mut host: ArkNativeHost, who: ObjectId, speed: Vec3, gravity: Vec3, dt: f32) -> Vec3 {
+    let out = host.held_to_limit(who, speed, gravity)
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        let buff = on[on.len() - 1u64 - i]
+        if host.raise_if(buff, "bBPOverrideCharacterNewFallVelocity", "BPOverrideCharacterNewFallVelocity", [.Vector(out), .Vector(gravity), .Float(dt)]) is .Some(v) { out = v.as_vector() }
+    }
+    if host.raise_if(who, "bUseBPOverrideCharacterNewFallVelocity", "BPOverrideCharacterNewFallVelocity", [.Vector(out), .Vector(gravity), .Float(dt)]) is .Some(v) { out = v.as_vector() }
+    out
+}
+
+/// Whether any buff on `who` answers yes to `event`, asked only of those whose `flag` is set.
+fn ArkNativeHost.any_buff_says(mut host: ArkNativeHost, who: ObjectId, flag: str, event: str, args: Vec<Value>) -> bool {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() {
+        if host.raise_if(on[i], flag, event, args.clone()) is .Some(v) { if v.as_bool() { return true } }
+    }
+    false
+}
+
+/// Whether a buff or its own script keeps `who` from starting to walk, swim, fall or fly.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AllowMovementMode (0x0053f3a0), APrimalBuff::PreventInstigatorMovementMode (0x0043f850)
+pub fn ArkNativeHost.buffs_stop_mode(mut host: ArkNativeHost, who: ObjectId, mode: u8) -> bool {
+    if host.raise(who, "BP_PreventMovementMode", [.Byte(mode), .Byte(0u8)]) is .Some(v) { if v.as_bool() { return true } }
+    host.any_buff_says(who, "bUseBPPreventInstigatorMovementMode", "BPPreventInstigatorMovementMode", [.Byte(mode), .Byte(0u8)])
+}
+
+/// Whether a buff or its own script keeps `who` from an input (`EPrimalCharacterInputType`).
+/// @derived ShooterGameServer.pdb APrimalCharacter::PreventInputType bCheckPreventInput, bBPPreventInputType
+/// @runs APrimalBuff::BPCheckPreventInput APrimalCharacter::BPPreventInputType
+pub fn ArkNativeHost.buffs_stop_input(mut host: ArkNativeHost, who: ObjectId, input: u8) -> bool {
+    if host.any_buff_says(who, "bCheckPreventInput", "BPCheckPreventInput", [.Byte(input)]) { return true }
+    match host.raise_if(who, "bBPPreventInputType", "BPPreventInputType", [.Byte(input)]) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// Tells the buffs their wearer's player let go of it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::UnPossessed bDeactivated
+pub fn ArkNativeHost.buffs_see_unpossession(mut host: ArkNativeHost, who: ObjectId) {
+    let on = host.active_buff_actors(who)
+    for i in 0..on.len() { if !host.held_flag(on[i], "bDeactivated") { let _ = host.raise(on[i], "BPInstigatorUnpossessed", []) } }
+}

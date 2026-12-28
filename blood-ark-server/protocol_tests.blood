@@ -368,8 +368,7 @@ test "every item, structure and dino class path the server replicates exists in 
             let cur = asset.bp_package.clone()
             let matched = false
             for _ in 0..8 {
-                let .Some(raw) = read_cooked_package(roots, cur) else { break }
-                let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+                let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
                 let named = for i in 0..pkg.imports.len() {
                     let name = import_object_name(pkg, -(i.to_i32()) - 1i32)
                     if name.starts_with("DinoTamedInventoryComponent_") { break Option.Some(name) }

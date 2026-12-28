@@ -172,6 +172,7 @@ priv fn clone_actor_metadata(m: ActorMetadata) -> ActorMetadata {
         base_max_status: m.base_max_status,
         unique_painting_id: m.unique_painting_id,
         saved_targeting_team: m.saved_targeting_team,
+        saved_player_id: m.saved_player_id,
     }
 }
 
@@ -398,6 +399,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             flight: src.flight[i],
             buff_speed: src.buff_speed[i],
             held_back: src.held_back[i],
+            gravity: src.gravity[i],
             eat_cooldown: src.eat_cooldown[i],
             home_x: src.home_x[i],
             home_y: src.home_y[i],

@@ -1,0 +1,115 @@
+/// What a player asks of an actor's scripts: a pick from its use menu, or a command its own game sent. ARK gives both to
+/// the scripts of the creature, survivor or buff the player named, and to the buffs on it.
+namespace blood_ark_server
+
+/// The row of the creature or survivor peer `pi` calls `guid`.
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject, UPackageMap::GetObjectFromNetGUID
+priv fn ArkServer.row_named(srv: ArkServer, pi: u64, guid: NetworkGuid) -> Option<u64> {
+    if !guid.is_valid() { return .None }
+    for p in 0..srv.peers.len() { if srv.peers[p].char_guid == guid { return srv.peers[p].player_actor_idx } }
+    for k in 0..srv.peers[pi].view.sleepers.len() {
+        if srv.peers[pi].view.sleepers[k].ch.actor_guid == guid { return .Some(srv.peers[pi].view.sleepers[k].actor) }
+    }
+    srv.find_dino_actor_by_guid(pi, guid)
+}
+
+/// The row of whoever wears the buff peer `pi` calls `guid`.
+/// @derived ShooterGameServer.pdb APrimalBuff::GetInstigatorCharacter
+priv fn ArkServer.wearer_named(srv: ArkServer, pi: u64, guid: NetworkGuid) -> Option<u64> {
+    for k in 0..srv.peers[pi].view.observed.len() {
+        let seen = srv.peers[pi].view.observed[k]
+        if guid.is_valid() && seen.guid == guid && seen.buff.is_valid() { return srv.row_named(pi, seen.on) }
+    }
+    .None
+}
+
+/// The script object peer `pi` calls `guid`: a creature, a survivor, a player's controller, or a buff on someone.
+/// @derived ShooterGameServer.pdb UPackageMapClient::SerializeObject
+priv fn ArkServer.script_named(mut srv: ArkServer, mut rt: ServerBpRuntime, pi: u64, guid: NetworkGuid) -> Option<blood_ark_bpvm.ObjectId> {
+    if !guid.is_valid() { return .None }
+    if srv.row_named(pi, guid) is .Some(row) {
+        let at = srv.script_body(mut rt, row)
+        return .Some(srv.creature_scripts.bodies[at].object)
+    }
+    if guid == srv.peers[pi].pc_guid {
+        let .Some(me) = srv.peers[pi].player_actor_idx else { return .None }
+        let at = srv.script_body(mut rt, me)
+        return .Some(srv.creature_scripts.bodies[at].controller)
+    }
+    for k in 0..srv.peers[pi].view.observed.len() {
+        let seen = srv.peers[pi].view.observed[k]
+        if seen.guid != guid || !seen.buff.is_valid() { continue }
+        let .Some(row) = srv.row_named(pi, seen.on) else { return .None }
+        let class = class_name_of(package_of_class_path(srv.guid_cache.full_path(seen.buff) ?? ""))
+        let at = srv.script_body(mut rt, row)
+        let on = rt.host.active_buff_actors(srv.creature_scripts.bodies[at].object)
+        for i in 0..on.len() { if ascii_lower_str(rt.host.memory.get_class_name(on[i]) ?? "") == ascii_lower_str(class) { return .Some(on[i]) } }
+    }
+    .None
+}
+
+/// Gives pick `index` on `target` to the scripts that offer it. False when none does, so the pick is one of the game's own.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460), ClientDoMultiUse
+/// @runs APrimalBuff::BPGetMultiUseEntries APrimalBuff::BPTryMultiUse APrimalCharacter::BPGetMultiUseEntries APrimalCharacter::BPTryMultiUse
+fn ArkServer.script_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, index: i32) -> bool {
+    let named = srv.row_named(pi, target)
+    if named is .None { named = srv.wearer_named(pi, target) }
+    let .Some(row) = named else { return false }
+    // Someone no script knows yet has no buffs, and is asked nothing before its species' scripts are loaded.
+    if srv.known_body(row).is_none() { return false }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return false }
+    let me = srv.script_body(mut rt, ai)
+    let at = srv.script_body(mut rt, row)
+    let player = srv.creature_scripts.bodies[me].controller
+    let .Some(who) = srv.script_named(mut rt, pi, target) else { srv.creature_scripts.rt = .Some(move rt); return false }
+    let offered = blood_ark_bpvm.is_offered(rt.host.script_picks(who, player), index)
+    let goes_on = offered && rt.host.take_pick(who, player, index)
+    srv.take_body_changes(mut rt, at)
+    if me != at { srv.take_body_changes(mut rt, me) }
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    if goes_on { let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: target }, .Int32 { v: index }]) }
+    offered
+}
+
+/// `FBPNetExecParams` in the order it travels.
+/// @derived ShooterGameServer.pdb FBPNetExecParams
+priv const COMMAND_FIELDS: [str; 10] = ["IntParam1", "IntParam2", "IntParam3", "FloatParam1", "FloatParam2", "FloatParam3", "ObjParam1", "ObjParam2", "ObjParam3", "StringParam1"]
+
+/// Gives a command a player's game sent to the script of the actor it names. False when that actor has no script here.
+/// @derived ShooterGameServer.pdb APlayerController::ServerProcessNetExecCommandUnreliable_Implementation (0x02635580), AActor::BPServerHandleNetExecCommand (0x029fc430)
+/// @runs APrimalBuff::BPServerHandleNetExecCommand APrimalCharacter::BPServerHandleNetExecCommand
+fn ArkServer.script_command(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) -> bool {
+    if args.len() < 3u64 { return false }
+    let .Object { v: target } = args[0] else { return false }
+    let .Name { v: .Dynamic { text: command, .. } } = args[1] else { return false }
+    let .Struct { fields: sent } = args[2] else { return false }
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return false }
+    if sent.len() < COMMAND_FIELDS.len() { return false }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return false }
+    let to = srv.script_named(mut rt, pi, target)
+    if to is .Some(object) {
+        let given = Vec.with_capacity<blood_ark_bpvm.StructFieldEntry>(COMMAND_FIELDS.len())
+        for i in 0..COMMAND_FIELDS.len() {
+            let val: blood_ark_bpvm.Value = match sent[i] {
+                .Int32 { v } => .Int(v)
+                .Float { v } => .Float(v)
+                .Str { v } => .Str(v.clone())
+                .Object { v } => {
+                    let named = srv.script_named(mut rt, pi, v)
+                    if v.is_valid() && named.is_none() { srv.not_1to1("command-object:$command", "it names ${srv.guid_cache.full_path(v) ?? "something"}, which scripts here do not have") }
+                    .Object(named)
+                }
+                _ => .None
+            }
+            given.push(blood_ark_bpvm.StructFieldEntry { name: COMMAND_FIELDS[i], val })
+        }
+        let me = srv.script_body(mut rt, ai)
+        let player = srv.creature_scripts.bodies[me].controller
+        let _ = rt.host.raise(object, "BPServerHandleNetExecCommand", [.Object(.Some(player)), .Name(command.clone()), .Struct { type_name: "BPNetExecParams", fields: move given }])
+        srv.take_body_changes(mut rt, me)
+        srv.tell_script_faults(mut rt)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+    to.is_some()
+}

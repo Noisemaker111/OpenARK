@@ -207,6 +207,13 @@ fn ArkServer.sleeper_archetype(mut srv: ArkServer, ai: u64) -> NetworkGuid {
     archetype
 }
 
+/// The survivor number body `ai` carries: the one its save holds until its player wakes in it, then that player's.
+/// @derived ShooterGameServer.pdb AShooterCharacter::PossessedBy LinkedPlayerDataID, SaveGame and sent as loaded
+fn ArkServer.linked_player_id(srv: ArkServer, ai: u64) -> u64 {
+    let m = srv.metadata[ai]
+    if m.saved_player_id != 0u64 { m.saved_player_id } else { srv.survivor_id(m.steam_id).to_u64() }
+}
+
 /// Opens sleeper `ai` on peer `pi`: its pawn, asleep, and the status its class shows others. The
 /// client asks for the inventory by path.
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor, AShooterCharacter::GetLifetimeReplicatedProps
@@ -227,7 +234,7 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     rest.location = srv.sleeper_at(ai)
     rest.linear_velocity = Vec3.zero()
     let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedMovement", .RepMovement { v: rest })
-    let _ = srv.layout_char.set_by_name(mut vals, "LinkedPlayerDataID", .UInt64 { v: srv.survivor_id(srv.metadata[ai].steam_id).to_u64() })
+    let _ = srv.layout_char.set_by_name(mut vals, "LinkedPlayerDataID", .UInt64 { v: srv.linked_player_id(ai) })
     let linked_pid = srv.metadata[ai].steam_id
     let sent_profile_id = false
     if !srv.metadata[ai].platform_profile_id.is_empty() {

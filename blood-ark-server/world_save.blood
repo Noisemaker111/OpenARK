@@ -1225,6 +1225,7 @@ pub fn hydrate_full_world_from_save(
             base_max_status: [0.0f32; 10],
             unique_painting_id: saved_paint_id,
             saved_targeting_team: team,
+            saved_player_id: if is_player_obj { steam_id } else { 0u64 },
         })
 
         if is_player_obj {
