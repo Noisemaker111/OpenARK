@@ -2228,34 +2228,6 @@
       "job": "game-files"
     },
     {
-      "broken": true,
-      "tip": "7c6d162cdc7bbf453ee415cd4a65c1fe33d730c7",
-      "lines": [
-        "tool failure: the scorer ended with exit 2",
-        "truth-pack: blood build ended with 1: error: [lower] rejected emit: foreign symbol 'RtlMoveMemory' is @target(os = \"windows\") and reachable on x86_64-unknown-linux-gnu (fn_1fe1f67a5bafaaf8a4e6984107fcf708484d058ccf84ad0b0f55ae265e3fa66b)"
-      ],
-      "job": "client",
-      "commit": "3b5ab452bfd8bae5816b90fcf403fd917c13c86f",
-      "pr": 631
-    },
-    {
-      "broken": true,
-      "tracing": true,
-      "from": "976dbbc50026c4188f8e04d43c63e45975c11a09",
-      "to": "0789861d85681412b743873044edb67c6f989383",
-      "tip": "0789861d85681412b743873044edb67c6f989383",
-      "lines": [
-        "tool failure: the scorer ended with exit 2",
-        "building the server (this source has not been scored before)",
-        "truth: compute --here -- blood failed:",
-        "[load] rejected unbound_name: lone_survivor (blood-ark-server/companion_stats.blood) at blood-ark-server/companion_stats.blood:47:19",
-        "  --> blood-ark-server/companion_stats.blood:47:19",
-        "   |",
-        "47 |         let srv = lone_survivor(\"Companion\")"
-      ],
-      "job": "client"
-    },
-    {
       "ids": [
         "answers ServerActorCloseRemoteInventory (tame)",
         "answers ServerRequestInventoryUseItem (tame)",
@@ -2304,6 +2276,34 @@
       "by": "5206e16283ee",
       "why": {},
       "job": "server"
+    },
+    {
+      "broken": true,
+      "tracing": true,
+      "from": "976dbbc50026c4188f8e04d43c63e45975c11a09",
+      "to": "0789861d85681412b743873044edb67c6f989383",
+      "tip": "0789861d85681412b743873044edb67c6f989383",
+      "lines": [
+        "tool failure: the scorer ended with exit 2",
+        "building the server (this source has not been scored before)",
+        "truth: compute --here -- blood failed:",
+        "[load] rejected unbound_name: lone_survivor (blood-ark-server/companion_stats.blood) at blood-ark-server/companion_stats.blood:47:19",
+        "  --> blood-ark-server/companion_stats.blood:47:19",
+        "   |",
+        "47 |         let srv = lone_survivor(\"Companion\")"
+      ],
+      "job": "client"
+    },
+    {
+      "broken": true,
+      "tip": "0789861d85681412b743873044edb67c6f989383",
+      "lines": [
+        "tool failure: the scorer ended with exit 2",
+        "truth-pack: blood build ended with 1: error: [lower] rejected emit: foreign symbol 'RtlMoveMemory' is @target(os = \"windows\") and reachable on x86_64-unknown-linux-gnu (fn_1fe1f67a5bafaaf8a4e6984107fcf708484d058ccf84ad0b0f55ae265e3fa66b)"
+      ],
+      "job": "client",
+      "commit": "3b5ab452bfd8bae5816b90fcf403fd917c13c86f",
+      "pr": 631
     }
   ],
   "judged": {
@@ -2313,5 +2313,5 @@
     "game-files": "76fd98b09f95dc9d22038398d90f2ac69067136d"
   },
   "commit": "976dbbc50026c4188f8e04d43c63e45975c11a09",
-  "at": "2026-12-28T13:03:29.909Z"
+  "at": "2026-12-28T13:04:32.533Z"
 }
