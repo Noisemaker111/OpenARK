@@ -44,6 +44,7 @@ there	animation	FAnimNode_Slot::Update
 there	animation	FAnimNode_StateMachine::Evaluate
 there	animation	FAnimNode_StateMachine::EvaluateTransitionStandardBlend
 exact	animation	FAnimNode_StateMachine::GetStateWeight
+there	animation	FAnimNode_StateMachine::Initialize
 there	animation	FAnimNode_StateMachine::SetState
 there	animation	FAnimNode_StateMachine::Update
 there	animation	FAnimSegment::ConvertTrackPosToAnimPos
@@ -58,11 +59,14 @@ there	animation	FAnimationRuntime::FillWithRefPose
 there	animation	FAnimationRuntime::GetPoseFromAnimTrack
 there	animation	FAnimationRuntime::NormalizeRotations
 exact	animation	FAnimationRuntime::TickBlendWeight
+there	animation	FPoseLinkBase::AttemptRelink
 there	animation	FQuatFloat32NoW::ToQuat
 there	animation	FQuatIntervalFixed32NoW::ToQuat
+there	animation	UAnimBlueprintGeneratedClass::Link
 there	animation	UAnimInstance::AddAnimNotifies
 there	animation	UAnimInstance::BlendRotationOffset
 there	animation	UAnimInstance::ClearSlotNodeWeights
+there	animation	UAnimInstance::EvaluateAnimation
 there	animation	UAnimInstance::GetSlotWeight
 there	animation	UAnimInstance::Montage_Advance
 exact	animation	UAnimInstance::Montage_GetIsStopped
@@ -107,6 +111,7 @@ there	animation	UAnimSequence::ResetRootBoneForRootMotion
 there	animation	UAnimSequence::RetargetBoneTransform
 there	animation	UAnimSequence::Serialize
 there	animation	USkeletalMeshComponent::RefreshBoneTransforms
+there	animation	USkeletalMeshComponent::TickPose
 there	animation	USkeleton::BuildSlotToGroupMap
 there	animation	USkeleton::GetSlotGroupName
 there	answering	AActor::PostNetReceiveLocationAndRotation
@@ -116,7 +121,6 @@ there	answering	APrimalStructureItemContainer::TryMultiUse
 there	answering	APrimalWeaponBow::Tick
 there	answering	AShooterCharacter::TryMultiUse
 there	answering	AShooterPlayerController::ClientAddActorItem_Implementation
-there	answering	AShooterWeapon::Tick
 there	answering	UPrimalCharacterStatusComponent::InitializeComponent
 there	call it answers	APlayerController::ClientMessage
 there	call it answers	APlayerController::ClientRestart
@@ -445,9 +449,12 @@ there	player	AShooterPlayerController::ServerStartWeaponFire
 there	player	AShooterPlayerController::SetupInputComponent
 there	player	AShooterWeapon::AttachMeshToPawn
 there	player	AShooterWeapon::GetMuzzleLocation
+there	player	AShooterWeapon::HandleFiring
+there	player	AShooterWeapon::OnEquip
 there	player	AShooterWeapon::PlayWeaponAnimation
+there	player	AShooterWeapon::PlayWeaponAnimationEx
 there	player	AShooterWeapon::PlayWeaponSound
-there	player	AShooterWeapon::StartReload
+there	player	AShooterWeapon::SelectMeleeAttackAnim
 there	player	AShooterWeapon_Projectile::ServerFireProjectile
 there	player	AShooterWeapon_Projectile::ServerFireProjectileEx
 there	player	AShooterWeapon_Projectile::ServerFireProjectileEx_Implementation
@@ -797,6 +804,7 @@ there	value it takes in	AActor::TargetingTeam
 there	value it takes in	AController::Pawn
 there	value it takes in	AExponentialHeightFog::bEnabled
 there	value it takes in	ALight::bEnabled
+there	value it takes in	AMatineeActor::PlayRate
 there	value it takes in	AMatineeActor::bLooping
 there	value it takes in	APawn::Controller
 there	value it takes in	APawn::RemoteViewPitch
