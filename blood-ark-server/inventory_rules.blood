@@ -18,7 +18,7 @@ fn ActorInventory.stacks_carried(inv: ActorInventory) -> u64 {
 fn ArkServer.bag_carrier(srv: ArkServer, at: InventoryRef) -> str {
     match at {
         .Actor { i } => if i < srv.actors.len() && srv.actors.kind[i] == KIND_PLAYER { SURVIVOR_PACKAGE.clone() } else { srv.character_package(i) }
-        .Structure { i } => package_of_class_path(structure_spec(srv.structures.structures[i].kind).blueprint_path)
+        .Structure { i } => srv.structure_package(srv.structures.structures[i].kind)
         // Until it rots away, what holds a dead survivor's things is still their body.
         .Bag { i } => if srv.structures.death_bags[i].body_secs > 0.0f32 { SURVIVOR_PACKAGE.clone() } else { DEATH_CACHE_PACKAGE.clone() }
         .Crate { i } => srv.world_events.crates[i].package.clone()

@@ -96,3 +96,22 @@ test "a bench makes its own list at its own price, and what needs a bench is not
         for k in 0..recipe.ingredients.len() { assert inv.count_kind(recipe.ingredients[k].kind) == 0u32 }
     }
 }
+
+@tag("game-files")
+test "a mod's own bench opens, takes, makes and gives by what its class says" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Mod bench")
+        srv.load_structure_class("BP_SPlusCraftingStation_C")
+        let kind = srv.structures.loaded_kind("BP_SPlusCraftingStation_C")
+        assert kind != STRUCT_NONE
+        let bench = beside(mut srv, "StorageBox_Small_C")
+        let .Structure { i } = bench else { assert false; return }
+        srv.structures.structures[i].kind = kind
+        assert srv.bag_carrier(bench).contains("SPlusCraftingStation")
+        let wood = given(mut srv, ITEM_WOOD, 40u32)
+        assert srv.may_look_into(0u64, bench)
+        assert srv.may_put_in(0u64, bench, wood, 40u32) == 40u32 && srv.may_take_out(0u64, bench, wood, 40u32) == 40u32
+        let door = srv.load_item_class("PrimalItemStructure_Door_Thatch_C")
+        assert door != ITEM_NONE && srv.may_make_for(0u64, bench, door)
+    }
+}
