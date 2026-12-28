@@ -326,11 +326,53 @@ pub struct NamedTimerEntry {
 
 pub struct BlackboardState {
     pub values: Map<str, Value>
+    /// Types and initial values inherited from the board's cooked data asset.
+    pub initial: Map<str, Value> = Map.new<str, Value>()
+    /// Each notification, including a forced one with no change to the key's value.
+    pub revisions: Map<str, u64> = Map.new<str, u64>()
 }
 
 pub fn BlackboardState.new() -> BlackboardState {
     BlackboardState { values: Map.new() }
 }
+
+/// @derived ShooterGameServer.pdb UBlackboardComponent::NotifyObservers
+pub fn BlackboardState.notify(mut board: BlackboardState, key: str) {
+    let name = ascii_lower(key)
+    if name.is_empty() || name == "none" || !board.initial.is_empty() && !board.initial.contains(name) { return }
+    let revision = board.revisions.lookup(name) ?? 0u64
+    board.revisions.insert(move name, revision.wrapping_add(1u64))
+}
+
+pub fn BlackboardState.write_key(mut board: BlackboardState, key: str, move value: Value) {
+    let name = ascii_lower(key)
+    if name.is_empty() || name == "none" { return }
+    if !board.initial.is_empty() {
+        let .Some(kind) = board.initial.get_view(name) else { return }
+        let fits = match kind {
+            .Bool(_) => value is .Bool(_)
+            .Byte(_) => value is .Byte(_)
+            .Int(_) => value is .Int(_)
+            .Float(_) => value is .Float(_)
+            .Vector(_) => value is .Vector(_)
+            .Object(_) => value is .Object(_)
+            _ => false
+        }
+        if !fits { return }
+    }
+    if board.values.get_view(name) is .Some(before) && before == value { return }
+    board.notify(name)
+    board.values.insert(move name, move value)
+}
+
+pub fn BlackboardState.clear_key(mut board: BlackboardState, key: str) {
+    let name = ascii_lower(key)
+    if board.initial.lookup(name) is .Some(initial) { board.write_key(name, move initial) }
+    else if board.values.remove(name).is_some() { board.notify(name) }
+}
+
+/// @derived ShooterGameServer.pdb UBlackboardKeyType_Vector::Initialize, UBlackboardKeyType_Vector::TestBasicOperation
+pub fn invalid_ai_location() -> Vec3 { Vec3.new(NOWHERE, NOWHERE, NOWHERE) }
 
 @derive(Eq, Show)
 pub struct AiControllerState {
@@ -461,8 +503,10 @@ pub struct ArkNativeHost {
     pub blackboards: Map<u64, BlackboardState>
     /// The controller each behaviour tree node object runs for.
     pub bt_nodes: Map<u64, ObjectId> = Map.new<u64, ObjectId>()
-    /// The services a script asked to tick again at once.
-    pub bt_resets: Set<u64> = Set.new<u64>()
+    /// Service objects in search order for each controller's stack of tree instances.
+    pub bt_services: Map<u64, Vec<Vec<ObjectId>>> = Map.new<u64, Vec<Vec<ObjectId>>>()
+    /// Last interval draw for each reset service. The script consumes each draw when it calls ResetInterval.
+    pub bt_resets: Map<u64, f32> = Map.new<u64, f32>()
     /// What each controller looks at.
     pub focus: Map<u64, AiFocus> = Map.new<u64, AiFocus>()
     pub ai_controllers: Map<u64, AiControllerState>
@@ -506,6 +550,10 @@ pub struct ArkNativeHost {
     tickers: Vec<ObjectId> = []
     /// Actors that began since the server last looked, whose scripts hear who comes into them.
     pub newly_feeling: Vec<ObjectId> = []
+    /// The missions under way, and who is still to be paid for one (mission_life.blood).
+    missions: Vec<ObjectId> = []
+    pub mission_boards: Vec<MissionBoard> = []
+    pub mission_pays: Vec<MissionFinish> = []
 
     // Named timers & UE4 FLatentActionManager
     pub active_timers: Map<str, NamedTimerEntry>
@@ -1041,6 +1089,8 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
         let _ = host.buff_actors.remove(id)
         let _ = host.blackboards.remove(id)
         let _ = host.bt_nodes.remove(id)
+        let _ = host.bt_services.remove(id)
+        let _ = host.bt_resets.remove(id)
         let _ = host.focus.remove(id)
         let _ = host.ai_controllers.remove(id)
         let _ = host.memory.objects.remove(id)
@@ -1639,6 +1689,7 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || has_thing_answer(lower)
         || has_player_answer(lower)
         || has_gear_answer(lower)
+        || has_round_answer(lower)
         || has_growth_answer(lower)
         || has_decision_answer(lower)
         || has_movement_answer(lower)
@@ -1682,7 +1733,26 @@ fn ArkNativeHost.call_native_in(
     family: u8,
     mut args: Vec<Value>,
 ) -> (Option<Value>, u8) fails { VmError } {
-    if host.watched.native { host.watch_native_entry(target, class_hint, func_name, args) }
+    if !host.watched.native { return host.dispatch_native_in(target, class_hint, func_name, lower, family, mut args)? }
+    let parent = host.watched.active_call
+    host.watch_native_entry(target, class_hint, func_name, args)
+    let result = host.dispatch_native_in(target, class_hint, func_name, lower, family, mut args) catch { e => {
+        host.watched.active_call = parent
+        fail e
+    } }
+    host.watched.active_call = parent
+    result
+}
+
+priv fn ArkNativeHost.dispatch_native_in(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    class_hint: Option<str>,
+    func_name: str,
+    lower: str,
+    family: u8,
+    mut args: Vec<Value>,
+) -> (Option<Value>, u8) fails { VmError } {
     if !host.thunks_enabled {
         if dispatch_builtin_native(mut host.memory, func_name, mut args) is .Some(rv) {
             return (rv, family)
@@ -1697,6 +1767,9 @@ fn ArkNativeHost.call_native_in(
     }
     if has_decision_answer(lower) {
         if call_decision_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
+    }
+    if has_round_answer(lower) {
+        if call_round_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
     }
     if has_player_answer(lower) {
         if call_player_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }

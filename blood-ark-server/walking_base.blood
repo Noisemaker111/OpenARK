@@ -1,0 +1,39 @@
+/// A movement correction names the stationary component holding up the survivor.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor, SetBaseFromFloor, ServerMoveHandleClientError
+fn ArkServer.walk_base(mut srv: ArkServer, at: Vec3, half_height: f32) -> NetworkGuid {
+    let shape = CharacterCollisionShape {
+        radius: SURVIVOR_CAPSULE_RADIUS, half_height, step_height: SURVIVOR_MAX_STEP_HEIGHT,
+        floor_z: SURVIVOR_WALKABLE_FLOOR_Z, tamed_floor_z: SURVIVOR_WALKABLE_FLOOR_Z,
+    }
+    let path = srv.collision.support_path(at, shape)
+    if path.is_empty() { return NetworkGuid.invalid() }
+    srv.guid_cache.register_static_path(path, Guid.zero())
+}
+
+/// Use the map's own export chain. A component in a different sublevel can
+/// have the same short name. Ignore terrain farther below a building.
+fn CollisionWorld.support_path(w: CollisionWorld, at: Vec3, shape: CharacterCollisionShape) -> str {
+    let .Some(f) = w.body_floor(at, shape, shape.floor_z) else { return "" }
+    if f.gap > FLOOR_REACH { return "" }
+    if f.hit.tile_index is .Some(index) { return w.extra_tiles[index.to_u64()].component_path.clone() }
+    if f.mesh { static_base_path_for_face(w, f.hit.face_index) } else { "" }
+}
+
+test "a walking correction names the contacted tile, and never one below a gap" {
+    let srv = ArkServer.new("Floor", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+    srv.collision = CollisionWorld.empty()
+    let path = "/Game/Map.Landscape:PersistentLevel.Landscape_0.Collision_1"
+    let id = srv.guid_cache.register_static_path(path, Guid.zero())
+    let heights = Vec.new<i16>()
+    for _ in 0..16u64 { heights.push(0i16) }
+    let tile = LandscapeTile.new(Vec3.zero(), Vec3.new(100.0f32, 100.0f32, 1.0f32), PxHeightField.from_heights(4u32, 4u32, 1.0f32, heights))
+    tile.component_path = path
+    srv.collision.extra_tiles.push(move tile)
+    let half = SURVIVOR_CAPSULE_HALF_HEIGHT
+    let at = Vec3.new(120.0f32, 160.0f32, half + CHARACTER_FLOOR_DIST)
+    assert srv.walk_base(at, half) == id
+    assert !srv.walk_base(at.add(Vec3.new(0.0f32, 0.0f32, 10.0f32)), half).is_valid()
+    assert !srv.walk_base(Vec3.new(-1000.0f32, at.y, at.z), half).is_valid()
+}

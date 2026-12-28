@@ -115,17 +115,19 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
         srv.take_body_changes(mut rt, at)
         srv.show_creature(mut rt, at)
         srv.tell_buffs_changes(mut rt, at)
-        srv.steer_fall(mut rt, at, dt)
+        srv.steer_moves(mut rt, at, dt)
         let rests = srv.gameplay.stasis[row] != 0u8
         // One whose own scripts run has told its buffs already (`tell_creature_moments`).
         if !srv.creature_scripts.bodies[at].started && rests != srv.creature_scripts.bodies[at].mood.rests {
             srv.creature_scripts.bodies[at].mood.rests = rests
             rt.host.buffs_rest(object, rests)
         }
+        srv.tell_buffs_rider(mut rt, at)
         rt.host.tick_buffs_of(object, dt, rests)
         srv.take_body_changes(mut rt, at)
         if !has { let _ = rt.host.status_extras.remove(object.id) }
     }
+    srv.step_cameras(mut rt)
     srv.take_all_changes(mut rt)
     srv.mark_buff_hunters()
     srv.creature_scripts.asked = std.mem.take(mut rt.host.asked)
@@ -138,6 +140,48 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
 priv fn ArkServer.falls_by_script(srv: ArkServer, i: u64) -> bool {
     if srv.actors.kind[i] == KIND_PLAYER || i >= srv.gameplay.is_dead.len() || srv.gameplay.stasis[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 { return false }
     match srv.creature_scripts.species.get_view(srv.gameplay.species_id[i].to_u64()) { .Some(kind) => kind.says_fall, .None => false }
+}
+
+/// Works the camera of every player who looks through a buff, their own or their mount's, or whose mount's class has a say in it.
+/// @derived ShooterGameServer.pdb UWorld::Tick (0x025d0180) APlayerController::UpdateCameraManager, AShooterPlayerCameraManager::UpdateCamera (0x00e035f0)
+priv fn ArkServer.step_cameras(mut srv: ArkServer, mut rt: ServerBpRuntime) {
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if ai >= srv.gameplay.is_dead.len() { continue }
+        let mount = srv.gameplay.mounted_dino_idx[ai]
+        let buffed = [srv.known_body(ai), if mount >= 0i32 { srv.known_body(mount.to_u64()) } else { .None }]
+        let looks = for k in 0..2 { if buffed[k] is .Some(o) { if !rt.host.active_buff_actors(o).is_empty() { break true } } } else { false }
+        if !looks && !(mount >= 0i32 && mount.to_u64() < srv.gameplay.is_dead.len() && srv.creature_hears(mount.to_u64(), "BPModifyFOV")) { continue }
+        let at = srv.script_body(mut rt, ai)
+        let _ = rt.host.camera_looks(srv.creature_scripts.bodies[at].object)
+    }
+}
+
+/// Tells a creature's buffs who got on or off it. One whose own scripts run has told them already (`tell_creature_moments`).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider (0x0061b850), APrimalDinoCharacter::ClearRider (0x00627720)
+priv fn ArkServer.tell_buffs_rider(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
+    let (row, object, was) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object, srv.creature_scripts.bodies[at].mood.rider)
+    let now = srv.gameplay.rider_actor_idx[row]
+    if srv.creature_scripts.bodies[at].started || now == was { return }
+    srv.creature_scripts.bodies[at].mood.rider = now
+    for (who, on) in [(was, false), (now, true)] {
+        if who < 0i32 || who.to_u64() >= srv.actors.len() { continue }
+        let k = srv.script_body(mut rt, who.to_u64())
+        rt.host.creature_ridden(object, srv.creature_scripts.bodies[k].object, on)
+    }
+}
+
+/// Whether a buff on survivor `ai` keeps it in the saddle.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ClearRider (0x00627720) bPreventDinoDismount
+fn ArkServer.held_in_saddle(mut srv: ArkServer, ai: u64) -> bool {
+    if srv.buffed_body(ai).is_none() || srv.gameplay.mounted_dino_idx[ai] < 0i32 { return false }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return false }
+    let (a, m) = (srv.script_body(mut rt, ai), srv.script_body(mut rt, srv.gameplay.mounted_dino_idx[ai].to_u64()))
+    let held = rt.host.buffs_hold_rider(srv.creature_scripts.bodies[a].object, srv.creature_scripts.bodies[m].object)
+    srv.take_all_changes(mut rt)
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    held
 }
 
 /// Does to the world's row what scripts did to its body since it was last shown.
@@ -171,7 +215,7 @@ fn ArkServer.take_body_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at: 
     let paced = rt.host.extra_max_speed(object)
     let buffs = rt.host.active_buff_actors(object)
     let afloat = for i in 0..buffs.len() { if body_value(rt, buffs[i], "bAllowSwimmingStaminaRecovery").as_bool() { break true } } else { false }
-    srv.gameplay.held_back[ai] = (if afloat { RESTS_AFLOAT } else { 0u8 }) | (if rt.host.buffs_stop_running(object) { HOLDS_RUN } else { 0u8 }) | (if rt.host.buffs_stop_flight(object) { HOLDS_FLIGHT } else { 0u8 })
+    srv.gameplay.held_back[ai] = (if afloat { RESTS_AFLOAT } else { 0u8 }) | (if rt.host.buffs_stop_running(object) { HOLDS_RUN } else { 0u8 }) | (if rt.host.buffs_stop_flight(object) { HOLDS_FLIGHT } else { 0u8 }) | (if body_value(rt, object, "bPreventJump").as_bool() || rt.host.buffs_stop_jump(object) { HOLDS_JUMP } else { 0u8 })
         | (if rt.host.buffs_may_hide(object) { HOLDS_HIDDEN } else { 0u8 }) | (if rt.host.buffs_choose_prey(object) { HOLDS_CHOICE } else { 0u8 }) | (srv.gameplay.held_back[ai] & (ASKS_BUFFS | HAS_MATE))
     srv.gameplay.gravity[ai] = rt.host.gravity_scale(object)
     srv.gameplay.buff_speed[ai] = if held || base <= 0.0f32 { 0.0f32 } else { std.f32.max((base + extra_speed) / base, 0.0f32) * paced }

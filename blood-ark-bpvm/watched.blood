@@ -6,6 +6,7 @@ namespace blood_ark_bpvm
 pub enum StepKind { Enter, Statement, Leave }
 
 pub struct WatchedCall {
+    receiver: bool = false
     pub name: str
     pub args: Vec<Value>
 }
@@ -23,7 +24,23 @@ pub struct WatchedStep {
     pub calls: Vec<WatchedCall>
 }
 
+/// Which storage a native passed by reference, separate from the value in that storage.
+enum NativePlace {
+    Argument(u64)
+    Field(ObjectId, u64)
+}
+
+struct NativeLink {
+    call: u64
+    slot: u64
+    place: NativePlace
+    value: Value
+}
+
 pub struct Watched {
+    active_call: u64 = 0u64
+    links: Vec<NativeLink> = []
+    lost_link: bool = false
     pub on: bool
     native: bool
     pub steps: Vec<WatchedStep>
@@ -92,6 +109,39 @@ fn ArkNativeHost.watch_native_frame(mut host: ArkNativeHost) {
     host.watched.steps.push(empty_step(.Enter, "", 0u32, 0u32))
 }
 
+/// Return the actual argument and remember where the next native got its reference.
+/// Both indices are zero-based, excluding the receiver. Never infer a reference from equal values.
+fn ArkNativeHost.native_arg_ref(mut host: ArkNativeHost, args: Vec<Value>, source: u64, slot: u64) -> Value {
+    let value = arg_at(args, source)
+    if !host.watched.native { return value }
+    let place = NativePlace.Argument(source)
+    let parent = host.watched.active_call
+    if parent != 0u64 {
+        let found = false
+        for i in 0..host.watched.links.len() {
+            let link = host.watched.links[i]
+            if link.call == parent && link.slot == source {
+                place = link.place.clone()
+                found = true
+                break
+            }
+        }
+        if !found { host.watched.lost_link = true }
+    }
+    if source >= args.len() { host.watched.lost_link = true }
+    host.watched.links.push(NativeLink { call: host.watched.steps[0].calls.len(), slot, place, value: value.clone() })
+    value
+}
+
+/// A member's byte offset is supplied by the caller's PDB layout.
+fn ArkNativeHost.native_field_ref(mut host: ArkNativeHost, id: ObjectId, field: str, offset: u64, slot: u64) -> Value {
+    let value = host.held(id, field)
+    if host.watched.native {
+        host.watched.links.push(NativeLink { call: host.watched.steps[0].calls.len(), slot, place: .Field(id, offset), value: value.clone() })
+    }
+    value
+}
+
 fn ArkNativeHost.watch_native_entry(mut host: ArkNativeHost, target: Option<ObjectId>, hint: Option<str>, name: str, args: Vec<Value>) {
     let owner = hint.clone()
     let values = Vec.new<Value>()
@@ -105,7 +155,9 @@ fn ArkNativeHost.watch_native_entry(mut host: ArkNativeHost, target: Option<Obje
         qualified = "$prefix$class::$name"
     }
     for i in 0..args.len() { values.push(args[i].clone()) }
+    host.watched.active_call = host.watched.steps[0].calls.len()
     host.watch_call(0u64, qualified, values)
+    host.watched.steps[0].calls[host.watched.active_call].receiver = target.is_some()
 }
 
 fn ArkNativeHost.watch_call(mut host: ArkNativeHost, step: u64, name: str, args: Vec<Value>) {

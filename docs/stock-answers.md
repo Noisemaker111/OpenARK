@@ -13,7 +13,7 @@ bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot    # one, by its na
 It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. Most of it
 needs no game files. The first run builds it (about 20 s); after that only what you changed is built.
 
-Without a name it also writes two tables for other programs, next to `answers/` and not in git:
+Without a name it also writes these tables for other programs, next to `answers/` and not in git:
 
 - `stock-answers/verdicts.tsv`: `function, column, same, differ, not_asked, reason, blocks_reached, blocks_total`. One
   line for each number a function gives. `same` includes "same but for rounding". `not_asked` counts the subjects ARK's code could not be asked about here, and
@@ -22,6 +22,23 @@ Without a name it also writes two tables for other programs, next to `answers/` 
 - `stock-answers/verdicts-by-subject.tsv`: `subject, function, same, differ, not_asked`, one line for each creature.
 - `stock-answers/verdicts-by-value.tsv`: `subject, value, function, same, differ, not_asked`, one line for each value of
   a thing that ARK's function read while it answered.
+
+- `stock-answers/replication-verdicts.tsv` records how each replicated value compared on each server layout, including each element of fixed arrays. A difference on any of them keeps that value open.
+
+## Replicated values
+
+Run `bash tools/stock-answers.sh replication` to check the server's replication layouts and sender. The full check runs this too. A value needs a writer on the server list and a matching update from a layout the server uses. A setting of the same name cannot prove it.
+
+The questioner walks every class named by a value on the server list. In the emulator it registers the class, runs its constructor, then runs `FRepLayout::InitFromObjectClass`, which calls the class default's `GetLifetimeReplicatedProps`. It asks `RebuildConditionalProperties` about all 16 combinations of owner, initial update, simulation and physics, with each parent active. `CompareProperties` selects changes and `SendProperties` writes the bits. The check sets and clears each number, flag or string and repeats both updates. The changed number is one and the string is the field's own name. It also sends the changes together in parent order. The questioner checks that the combined reply is exactly the individual updates with one shared header and terminator.
+
+The Blood comparison uses the server's own `RepLayout.send_properties`. It checks every bit, including the handle, and expects no update on a repeat or for a recipient ARK skipped. It checks the order of fields that matched individually in a combined update. An unsupported layout earns no result. This covers native class defaults with active properties. Blueprint overrides, inactive parents, resends after packet loss, object references, names, structs and dynamic arrays remain open. The writer check measures replication of a supplied change. The gameplay that produces it needs its own questions.
+
+To regenerate the replies with the private server image and symbols, run this at the repository root with the [native questions](#native-tree-calls) virtual environment. Compare the output before replacing the checked-in sheet. No game files belong in git.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/replicated_values.py > /var/tmp/replicated.tsv
+cmp /var/tmp/replicated.tsv stock-answers/replicated.tsv
+```
 
 ## Native tree calls
 
@@ -88,6 +105,12 @@ Who is told of an actor, from how far, how its moves are written and what it is 
 start, family `told`) is asked for every actor class, the way each class really asks it: a pawn and a structure have rules of their
 own. On our side `ToldRules` (`blood-ark-server/who_is_told.blood`) is the one reader: what sends an actor to players asks it.
 
+Whom a creature goes for (`GetTargetingDesire`, families `targets`, `angry_targets` and `hunted`) and which attack it may use
+(`GetWiegthedAttack`, family `attacks`) say only who stands where and what scripts said; what the class says of either, our side
+reads with `load_dino_ai`. `hunted` asks each creature as the one looked at (`by_Raptor`, `by_Rex`). Not asked: swimmers as the
+hunter, as no water is laid. A creature whose own script says what it is worth (`bUseBPGetTargetingDesirability`) still differs:
+the server does not run that script.
+
 Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of
 every actor class of the list say something of: the actor is put somewhere and turned every way, and each part hangs on what C++
 or its Blueprint hangs it on. `Cooked.parts` is the one reader of a class's parts, and on our side `ClassParts`; ask what else a
@@ -111,10 +134,22 @@ Every item is let go of (family `item_dropped`): whether it lands or is gone, as
 mesh it falls with at what size, and how long it lies, with the owner's setting at one and at two. Not asked: how it tumbles, a map that
 gives an item another actor, and what a death or a broken container drops.
 
+What a kind of damage leaves on whom it hits (family `blows`) is asked of the part of `APrimalCharacter::TakeDamage` that decides it:
+the buff it gives and what it goes on doing, on a survivor, a wild creature and a tamed one. The 13 whose own script picks the buff are
+not asked, and stay open.
+
+What is left of a hit of each kind of damage (family `kinds_of_hit`, beside `hurt` and `struck`, which ask about every creature and
+structure) is asked on a dodo, a raft, a survivor who wears nothing and a wall: wild and tamed, ridden and riding, with turrets hurting
+creatures more, soon after a blow of a kind that needs a rest, and from their own tribe. Not asked: armor and shields.
+
 Every item is used on what its class names and on a stone (family `item_used_onto`): whether one is spent, whose colours
 show, whether the weapon's rounds come out, what it is loaded with from then on, and whether the old attachment comes back.
 And every item is loaded out of a save (family `item_kept`), old, new, a blueprint, on the hotbar and worn, to see which ones
 ARK throws away. Not asked: official servers, an event that brings items back, and custom recipes.
+
+What an item is called (family `item_says`: three of one, a fine one, its blueprint, its engram and a coloured one, by the long
+and the short name), whether it may be used where it lies, and whom taking an egg angers are asked for every item too. Not
+asked: a name with what the weapon is loaded with in it, and whether an item is broken.
 
 Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
 much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a

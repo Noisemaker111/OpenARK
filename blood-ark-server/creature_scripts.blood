@@ -151,7 +151,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     let rings = rt.has_script(class, "BPTimerServer")
     let (says_turn, says_run) = (own.contains("BP_GetCustomModifier_RotationRate"), own.contains("BlueprintOverrideWantsToRun"))
     let says_worth = own.contains("BPGetTargetingDesirability")
-    let says_fall = own.contains("BPGetGravityZScale") || own.contains("BP_PreventMovementMode") || own.contains("BPOverrideCharacterNewFallVelocity") || own.contains("BP_OverrideTerminalVelocity")
+    let says_fall = own.contains("BPGetGravityZScale") || own.contains("BP_PreventMovementMode") || own.contains("BPOverrideCharacterNewFallVelocity") || own.contains("BP_OverrideTerminalVelocity") || own.contains("BPOverrideFlyingVelocity")
     let hurt = chain_mark(body, "bUseBPAdjustDamage", false) && rt.has_script(class, "BPAdjustDamage")
     let looks = rt.body_looks(roots, package)
     let unread = rt.read_animations(roots)

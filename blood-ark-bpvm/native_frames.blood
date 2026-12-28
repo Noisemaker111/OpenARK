@@ -116,11 +116,26 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
     cast.known("settings", host.singleton_world_settings)
     cast.known("state", host.singleton_game_state)
     cast.known("instance", host.singleton_game_instance)
-    let id = match class {
-        "World" => host.singleton_world
-        "Level" => level
-        _ => host.memory.spawn_object("this", class)
+    cast.known("mode", host.singleton_game_mode)
+    cast.known("options", host.singleton_user_settings)
+    cast.known("timers", host.memory.spawn_object("timers", "TimerManager"))
+    cast.known("engine", host.memory.spawn_object("engine", "ShooterEngine"))
+    cast.known("context", host.memory.spawn_object("context", "WorldContext"))
+    cast.known("viewport", host.memory.spawn_object("viewport", "ShooterGameViewportClient"))
+    let receiver = match class {
+        "World" => "world"
+        "Level" => "level"
+        "ShooterGameMode" => "mode"
+        "ShooterGameState" => "state"
+        "ShooterGameUserSettings" => "options"
+        "ShooterGameInstance" => "instance"
+        "ShooterEngine" => "engine"
+        "ShooterGameViewportClient" => "viewport"
+        _ => ""
     }
+    let id = if parts[0] == "exec" && !receiver.is_empty() {
+        cast.ids.lookup(receiver) ?? return .None
+    } else { host.memory.spawn_object("this", class) }
     cast.known("this", id)
     let args = Vec.new<Value>()
     let rand = "MSVCR120%21rand()"
@@ -157,7 +172,7 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
     if host.held(host.singleton_world, "DeltaTimeSeconds") is .Float(dt) { host.last_delta_seconds = dt }
     if host.held(host.singleton_game_state, "NetworkTime") is .Double(time) { host.network_time_offset = time - host.world_time }
     let before = Vec.new<ObjectInstance>()
-    for name in ["this", "world", "level", "settings", "state", "instance"] {
+    for name in ["this", "world", "level", "settings", "state", "instance", "mode", "options", "timers", "engine", "context", "viewport"] {
         let obj = cast.ids.lookup(name) ?? return .None
         if obj.id == id.id && name != "this" { continue }
         before.push(host.memory.objects.lookup(obj.id) ?? return .None)
@@ -189,15 +204,37 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
     writes.sort()
     for i in 0..writes.len() { out.push("|${writes[i]}") }
     if host.dice.is_empty() || host.dice.len() > count { return .None }
-    let calls = host.watched.steps[0].calls
+    if !append_native_calls(cast, host.watched, mut out) { return .None }
+    .Some(native_words(out))
+}
+
+fn append_native_calls(cast: Cast, watched: Watched, mut out: str) -> bool {
+    if watched.lost_link { return false }
+    let calls = watched.steps[0].calls
+    let used = 0u64
     // Entry zero is the function being compared. Everything after it was
     // dispatched by Blood, in order, including any intervening random draws.
     for i in 1..calls.len() {
         let values = Vec.new<str>()
         for j in 0..calls[i].args.len() {
-            values.push(frame_value(cast, calls[i].args[j]) ?? return .None)
+            let where = ""
+            for k in 0..watched.links.len() {
+                let link = watched.links[k]
+                if link.call != i || link.slot + (if calls[i].receiver { 1u64 } else { 0u64 }) != j { continue }
+                if !where.is_empty() || !same_frame_value(cast, link.value, calls[i].args[j]) { return false }
+                where = match link.place {
+                    .Argument(index) => "@arg$index;"
+                    .Field(id, offset) => {
+                        let name = cast.names.lookup(id.id) ?? return false
+                        if offset == 0u64 { "@$name;" } else { "@$name+$offset;" }
+                    }
+                }
+                used += 1u64
+            }
+            if where.is_empty() { where = frame_value(cast, calls[i].args[j]) ?? return false }
+            values.push(where.clone())
         }
         out.push("|>${frame_quote(calls[i].name)}(${std.text.join(values, ",")})")
     }
-    .Some(native_words(out))
+    used == watched.links.len()
 }

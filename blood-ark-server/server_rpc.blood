@@ -188,7 +188,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 owner_tribe_id: team,
                 owner_steam_id: steam_id,
             }
-            let outcome = srv.structures.place_structure(req, owner_nm, tribe_nm, srv.collision, mut srv.guid_cache)
+            let outcome = srv.build_piece(ai, req, owner_nm, tribe_nm)
             if outcome is .Rejected { reason } { srv.log_net("[net-place] pi=$pi skind=$skind refused: $reason") }
             if outcome is .Placed { snapped, .. } {
                 let _ = srv.stand_up(srv.structures.structures.len() - 1u64)
@@ -200,6 +200,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 srv.snap_wiring(srv.structures.structures.len() - 1u64)
                 srv.piece_built(srv.structures.structures.len() - 1u64, snapped)
                 srv.tell_piece_placed(srv.structures.structures.len() - 1u64, ai)
+                srv.structures.placing = PlacingNow.new()
                 if inv_item_opt.is_some() {
                     if srv.inventories[ai].remove_by_id(pargs.place_using_item_id, 1u32) is .Some((_, rem, _)) {
                         srv.weigh(ai)
@@ -219,7 +220,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
     if rpc.function_name == "ServerMultiUse" || rpc.function_name == "ServerRepeatMultiUse" {
         srv.total_gameplay_rpcs += 1u64
         srv.peers[pi].gameplay_rpcs_handled += 1u64
-        if parse_server_multi_use_args(rpc.args) is .Some((for_obj, use_idx)) {
+        if parse_server_multi_use_args(rpc.args, srv.guid_cache) is .Some((for_obj, use_idx)) {
             srv.log_net("[net-use] pi=$pi target=${for_obj.val} use_index=$use_idx structure=${srv.structures.find_by_guid(for_obj).is_some()}")
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
             if !srv.may_use(pi, ai) { return }
@@ -253,7 +254,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             // 1. Mount / Dismount / Toggle Mating on a tamed dino!
             if use_idx == MULTI_USE_DISMOUNT && ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
                 srv.note_use(pi)
-                if request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
+                if !srv.held_in_saddle(ai) && request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
                     let char_guid = srv.peers[pi].char_guid
                     let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
                 }
@@ -263,7 +264,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 if srv.take_dino_pick(pi, di, for_obj, use_idx) { srv.note_use(pi); return }
                 if ai < srv.gameplay.is_dead.len() && srv.gameplay.mounted_dino_idx[ai] == di.to_i32() {
                     srv.note_use(pi)
-                    if request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
+                    if !srv.held_in_saddle(ai) && request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32) is .Dismounted { .. } {
                         let char_guid = srv.peers[pi].char_guid
                         let _ = srv.send_pc_rpc(pi, "ClientSetViewTarget", encode_client_set_view_target_args(char_guid, ViewTargetTransitionParams.instant()))
                     }
@@ -355,8 +356,8 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 let _ = srv.send_pc_rpc(pi, "ClientFinishedReceivingActorItems", encode_client_actor_items_fence_args(ig, false))
                 return
             }
-            // 4. Beach / bush / rock / foliage hand-harvesting (`E` / `ServerMultiUse`)!
-            srv.harvest_beach_or_foliage_for_peer(pi, ai, ITEM_NONE, use_idx)
+            // Hand gathering needs a live instance at the target.
+            srv.use_foliage(pi, ai, for_obj, use_idx)
         }
         return
     }

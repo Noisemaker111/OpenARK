@@ -339,11 +339,10 @@ test "math ext text format and deferred spawn roundtrip" {
 
     // KismetTextLibrary::Format
     let fmt_arg = Value.Struct {
-        type_name: "FormatArgumentData",
+        type_name: "FormatTextArgument",
         fields: [
-            StructFieldEntry { name: "ArgumentName", val: .Str("Qty") },
-            StructFieldEntry { name: "ArgumentValueType", val: .Byte(0u8) },
-            StructFieldEntry { name: "ArgumentValueInt", val: .Int(7i32) },
+            StructFieldEntry { name: "ArgumentName", val: .Text(FText.from_string("Qty")) },
+            StructFieldEntry { name: "TextValue", val: .Text(FText.from_string("7")) },
         ],
     }
     let (txt, _) = call_thunk(
@@ -357,6 +356,12 @@ test "math ext text format and deferred spawn roundtrip" {
         ],
     )?
     assert txt == .Some(.Text(FText.from_string("Crafted 7 ingots")))
+    // What ARK's own FText::AsNumber and AsPercent gave for these.
+    let whole = NumberRules { rounding: 0u8, grouped: true, whole_min: 1i32, whole_max: 324i32, places_min: 0i32, places_max: 3i32 }
+    assert number_for_people(1234.5677490234375, whole, false) == "1,234.568"
+    assert number_for_people(2.5, NumberRules { places_max: 0i32, ..whole }, false) == "2"
+    assert number_for_people(0.10000000149011612, NumberRules { places_max: 340i32, ..whole }, true) == "10.0000001490116%"
+    assert number_for_people(-0.4000000059604645, NumberRules { rounding: 3u8, places_max: 0i32, ..whole }, false) == "-1"
 
     // Deterministic RNG & FMod
     let (r1, _) = call_thunk(mut host, .None, .Some("KismetMathLibrary"), "RandomFloatInRange", [.Float(5.0f32), .Float(10.0f32)])?
@@ -792,6 +797,21 @@ test "a weapon says whether it can reload, and an item whether it may be dropped
     assert kept == .Some(.Bool(false))
 }
 
+test "a script reads an item's name with its kind of recipe in front" {
+    let host = ArkNativeHost.new()
+    let item = host.memory.spawn_object("Rifle", "PrimalItem")
+    host.keep(item, "DescriptiveNameBase", .Str("Tek Rifle"))
+    let (plain, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert plain == .Some(.Str("Tek Rifle"))
+    host.keep(item, "bIsBlueprint", .Bool(true))
+    let (drawing, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert drawing == .Some(.Str("Blueprint: Tek Rifle"))
+    host.keep(item, "bIsEngram", .Bool(true))
+    host.keep(item, "bTekItem", .Bool(true))
+    let (learnt, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert learnt == .Some(.Str("Tekgram: Tek Rifle"))
+}
+
 test "taking a change off a survivor ends it and what it said, and leaves the others" {
     let host = ArkNativeHost.new()
     let health = host.memory.spawn_object("Health", "PrimalCharacterStatusComponent")
@@ -933,4 +953,119 @@ test "health does not come back to one knocked out, and a blow grows with what i
     host.keep(status, "CurrentStatusStates", .Array(move states))
     let (out_cold, _) = call_thunk(mut host, .Some(status), .Some("PrimalCharacterStatusComponent"), "GetStatusValueRecoveryRate", [.Byte(0u8)])?
     assert out_cold == .Some(.Float(0.0f32))
+}
+
+test "a shot spends its rounds, and a throw is followed as far as it goes" {
+    let host = ArkNativeHost.new()
+    let gun = host.memory.spawn_object("Gun", "ShooterWeapon")
+    let item = host.memory.spawn_object("GunItem", "PrimalItem")
+    host.keep(gun, "CurrentAmmoInClip", .Int(5i32))
+    host.keep(gun, "AssociatedPrimalItem", .Object(.Some(item)))
+    for (asked, left) in [(0i32, 4i32), (3i32, 1i32), (3i32, 0i32)] {
+        let _ = call_thunk(mut host, .Some(gun), .Some("ShooterWeapon"), "UseAmmo", [.Int(asked)])?
+        assert host.held(gun, "CurrentAmmoInClip").as_i32() == left
+        assert host.held(item, "WeaponClipAmmo").as_i32() == left
+    }
+
+    // Well clear of everything, then with somebody in the way.
+    let from = Vec3.new(10000.0f32, 0.0f32, 0.0f32)
+    for (blocked, x, at) in [(false, 10250.0f32, 0.25f32), (true, 10150.0f32, 0.15f32)] {
+        if blocked { let _ = host.spawn_actor_at("ShooterCharacter", Vec3.new(10150.0f32, 0.0f32, 0.0f32), .None) }
+        let arc: Vec<StructFieldEntry> = [StructFieldEntry { name: "StartLocation", val: .Vector(from) }, StructFieldEntry { name: "StartDirection", val: .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)) },
+            StructFieldEntry { name: "LaunchSpeed", val: .Float(1000.0f32) }, StructFieldEntry { name: "WorldRotation", val: .Rotator(Rotator.zero()) }, StructFieldEntry { name: "OverrideGravityZ", val: .Float(-0.0001f32) }]
+        let (struck, out) = call_thunk(mut host, .None, .Some("VictoryCore"), "TraceProjectileArc", [.Object(.Some(host.singleton_world)), .Struct { type_name: "ProjectileArc", fields: move arc }, .None, .Vector(Vec3.zero()), .Float(0.0f32), .Vector(Vec3.zero()),
+            .Float(250.0f32), .Array([]), .Float(0.1f32), .Byte(0u8), .Bool(false), .Bool(false), .Float(0.0f32)])?
+        assert struck == .Some(.Bool(blocked))
+        assert std.f32.abs(out[3].as_vector().x - x) < 60.0f32
+        if !blocked { assert std.f32.abs(out[4].as_f32() - at) < 0.0001f32 }
+    }
+}
+
+test "FindService looks only in the active tree and takes its first matching service" {
+    let host = ArkNativeHost.new()
+    let controller = host.memory.spawn_object("controller", "Dino_AIController_BP_C")
+    let first = host.memory.spawn_object("First_2", "Look_C")
+    let second = host.memory.spawn_object("Second_3", "Check_C")
+    let nested = host.memory.spawn_object("Inner_4", "Seek@-Game-Other-Seek_C")
+    let _ = host.memory.try_set_property(first, "NodeName", .Str("Watch"))
+    let _ = host.memory.try_set_property(second, "NodeName", .Str("watch"))
+    let _ = host.memory.try_set_property(nested, "NodeName", .Str(""))
+    host.bt_services.insert(controller.id, [[first, second]])
+    assert host.tree_node_named(.Some(controller), [.Str("WATCH")]) == .Some(first)
+    host.bt_services.insert(controller.id, [[first, second], [nested]])
+    assert host.tree_node_named(.Some(controller), [.Str("WATCH")]).is_none()
+    assert host.tree_node_named(.Some(controller), [.Str("seek_C")]) == .Some(nested)
+    assert host.tree_node_named(.Some(controller), [.Str("Inner_4")]).is_none()
+}
+
+test "blackboard enum writes and forced notifications stay on the controller and key" {
+    let host = ArkNativeHost.new()
+    let owner = host.memory.spawn_object("controller", "PrimalDinoAIController")
+    let task = host.memory.spawn_object("task", "BTTask_BlueprintBase")
+    let service = host.memory.spawn_object("service", "BTService_BlueprintBase")
+    host.bt_nodes.insert(task.id, owner)
+    host.bt_nodes.insert(service.id, owner)
+    let library = "BTFunctionLibrary"
+    for _ in 0..2u64 {
+        let _ = call_thunk(mut host, .None, .Some(library.clone()), "SetBlackboardValueAsEnum", [.Object(.Some(task)), .Name("State"), .Byte(127u8)])?
+    }
+    let _ = call_thunk(mut host, .None, .Some(library.clone()), "SetBlackboardValueAsFloat", [.Object(.Some(task)), .Name("None"), .Float(250.0f32)])?
+    let .Some(before) = host.blackboards.lookup(owner.id) else { assert false; return }
+    assert before.revisions.lookup("state") == .Some(1u64)
+    assert !before.values.contains("none")
+    let args: Vec<Value> = [.Object(.Some(service)), .Name("STATE")]
+    let _ = call_thunk(mut host, .None, .Some(library.clone()), "ForceNotifyBlackboardValue", args)?
+    let (read, _) = call_thunk(mut host, .None, .Some(library.clone()), "GetBlackboardValueAsEnum", args)?
+    assert read == .Some(.Byte(127u8))
+    let .Some(after) = host.blackboards.lookup(owner.id) else { assert false; return }
+    assert after.revisions.lookup("state") == .Some(2u64)
+    let _ = call_thunk(mut host, .None, .Some(library.clone()), "ClearBlackboardValue", args)?
+    let .Some(cleared) = host.blackboards.lookup(owner.id) else { assert false; return }
+    assert cleared.revisions.lookup("state") == .Some(3u64)
+    assert cleared.values.is_empty()
+}
+
+test "a reload fills the clip from what is left, and a bow shows its arrow only where there is a screen" {
+    let host = ArkNativeHost.new()
+    let gun = host.memory.spawn_object("Gun", "ShooterWeapon")
+    let item = host.memory.spawn_object("GunItem", "PrimalItem")
+    host.keep(gun, "Role", .Byte(3u8))
+    host.keep(gun, "AssociatedPrimalItem", .Object(.Some(item)))
+    for (single, left, clip, now, rest) in [(false, 20i32, 4i32, 10i32, 14i32), (false, 3i32, 4i32, 7i32, 0i32), (true, 3i32, 4i32, 10i32, 2i32), (true, 3i32, 10i32, 10i32, 3i32)] {
+        host.keep(gun, "WeaponConfig", .Struct { type_name: "WeaponData", fields: [StructFieldEntry { name: "AmmoPerClip", val: .Int(10i32) }, StructFieldEntry { name: "bFullReloadFromSingleItem", val: .Bool(single) }] })
+        host.keep(gun, "CurrentAmmo", .Int(left))
+        host.keep(gun, "CurrentAmmoInClip", .Int(clip))
+        let _ = call_thunk(mut host, .Some(gun), .Some("ShooterWeapon"), "ReloadWeapon", [])?
+        assert host.held(gun, "CurrentAmmoInClip").as_i32() == now && host.held(gun, "CurrentAmmo").as_i32() == rest
+        assert host.held(item, "WeaponClipAmmo").as_i32() == now
+    }
+    let bow = host.memory.spawn_object("Bow", "PrimalWeaponBow")
+    for (server, hidden) in [(true, false), (false, true)] {
+        host.is_dedicated_server = server
+        let _ = call_thunk(mut host, .Some(bow), .Some("PrimalWeaponBow"), "HideArrow", [])?
+        assert host.held_flag(bow, "bHiddenArrowTPV") == hidden
+    }
+    let _ = call_thunk(mut host, .Some(bow), .Some("PrimalWeaponBow"), "UnHideArrow", [])?
+    assert !host.held_flag(bow, "bHiddenArrowTPV")
+}
+
+test "one turn after another is not their sum, and a wheel nobody opened has nothing picked" {
+    let host = ArkNativeHost.new()
+    let (turned, _) = call_thunk(mut host, .None, .Some("VictoryCore"), "BPRTransform", [.Rotator(Rotator.new(0.0f32, 90.0f32, 0.0f32)), .Rotator(Rotator.new(90.0f32, 0.0f32, 0.0f32))])?
+    let r = (turned ?? .None).as_rotator()
+    assert std.f32.abs(r.pitch) < 0.01f32 && std.f32.abs(r.yaw - 90.0f32) < 0.01f32 && std.f32.abs(std.f32.abs(r.roll) - 90.0f32) < 0.01f32
+    let hud = host.memory.spawn_object("Hud", "ShooterHUD")
+    let (picked, _) = call_thunk(mut host, .Some(hud), .Some("ShooterHUD"), "GetSelectedCustomWheelEntry", [.None])?
+    assert picked == .Some(.Bool(false))
+}
+
+test "a spent shot put out lives on for its last seconds" {
+    let host = ArkNativeHost.new()
+    let shot = host.memory.spawn_object("Shot", "ShooterProjectile")
+    for left in [5.0f32, -1.0f32] {
+        host.keep(shot, "TornOffLifeSpan", .Float(left))
+        let _ = call_thunk(mut host, .Some(shot), .Some("ShooterProjectile"), "DisableAndDestroy", [.Bool(false)])?
+        assert host.held_flag(shot, "bTornOff")
+        assert host.held(shot, "InitialLifeSpan").as_f32() == 5.0f32
+    }
 }

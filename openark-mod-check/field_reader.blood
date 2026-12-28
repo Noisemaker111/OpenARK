@@ -227,12 +227,12 @@ pub fn engine_name(cpp: str) -> str {
 
 /// What the check needs of the game: actors, components and items with all they are made of, and the functions
 /// that can be called on them, each in the order it was declared in.
-pub fn kept_fields(all: Vec<GameClass>) -> Vec<GameClass> {
+pub fn kept_fields(all: Vec<GameClass>, every_thing: bool) -> Vec<GameClass> {
     let at: Map<str, u64> = Map.new()
     for i in 0..all.len() { if all[i].what != .Function { at.insert(all[i].name.clone(), i) } }
     let keep: Set<str> = Set.new()
     let todo: Vec<str> = []
-    for c in all { if c.what == .Class && is_kept(c.name) { todo.push(c.name.clone()) } }
+    for c in all { if c.what == .Class && (is_kept(c.name) || every_thing && is_thing(all, at, c.name)) { todo.push(c.name.clone()) } }
     let i = 0u64
     while i < todo.len() {
         let name = todo[i].clone()
@@ -272,6 +272,17 @@ priv const KEPT: [str; 23] = [
     "APrimal", "UPrimal", "AShooter", "ADropped", "ANPCZone", "UDino", "ADayCycle", "ATribute", "ASupply", "AGameMode", "AGameState", "APlayer",
     "UWorld", "UNetDriver", "USceneComp", "UCapsule", "UCharacterMove", "AWorldSettings", "ULevel", "AProjectile", "UGameEngine", "UShooter", "UStructurePainting",
 ]
+
+/// Whether a class is a kind of actor, part of one, or item.
+priv fn is_thing(all: Vec<GameClass>, at: Map<str, u64>, name: str) -> bool {
+    let cur = name.clone()
+    for _ in 0..64 {
+        if cur == "AActor" || cur == "UActorComponent" || cur == "UPrimalItem" { return true }
+        let .Some(k) = at.lookup(cur) else { return false }
+        cur = all[k].parent.clone()
+    }
+    false
+}
 
 priv fn is_kept(name: str) -> bool {
     for k in KEPT { if name.starts_with(k) { return true } }

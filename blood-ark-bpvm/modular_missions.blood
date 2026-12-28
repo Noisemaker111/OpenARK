@@ -1,0 +1,179 @@
+/// Missions made of pieces: each piece is an object of its own, and what the mission hears it hands on to the piece it is at.
+namespace blood_ark_bpvm
+
+/// What a mission hears that its piece is told instead, and as what.
+/// @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::BPOnMissionDinoDied_Implementation, BPOnMissionDinoDamage_Implementation, BPOnMissionStructureDamage_Implementation, BPOnMissionStructureDestroyed_Implementation, BPOnMissionTriggerBeginOverlap_Implementation, BPOnMissionTriggerEndOverlap_Implementation, BPOnMissionDroppedItemPickedUp_Implementation, BPOnMissionPlayerAddedInventoryItem_Implementation, BPOnMissionPlayerRemovedInventoryItem_Implementation
+priv fn handed_on(lower: str) -> Option<str> {
+    match lower {
+        "bponmissiondinodied" => .Some("HandleMissionDinoDied")
+        "bponmissiondinodamage" => .Some("HandleMissionDinoDamaged")
+        "bponmissionstructuredamage" => .Some("HandleMissionStructureDamaged")
+        "bponmissionstructuredestroyed" => .Some("HandleMissionStructureDestroyed")
+        "bponmissiontriggerbeginoverlap" => .Some("HandleMissionTriggerOverlapBegin")
+        "bponmissiontriggerendoverlap" => .Some("HandleMissionTriggerOverlapEnd")
+        "bponmissiondroppeditempickedup" => .Some("HandleMissionDroppedItemPickedUp")
+        "bponmissionplayeraddedinventoryitem" => .Some("HandleMissionPlayerAddedInventoryItem")
+        "bponmissionplayerremovedinventoryitem" => .Some("HandleMissionPlayerRemovedInventoryItem")
+        _ => .None
+    }
+}
+
+fn has_modular_part(lower: str) -> bool {
+    match lower {
+        "bponmissionserversetup" | "setupmissionmodules" | "onthrottledservertick" | "bponmissiondeactivated" | "runmissionmodule" | "runsubmodulesatstart" | "runsubmodulesoncomplete" | "setouter"
+        | "onouterdestroyed" | "triggerhandlemissionmodulebegin" | "getmodulerequirementsmessage" | "generatephaserequirements" | "getperplayerworldindicators" | "spawnactorformissionmodule" => true
+        _ => handed_on(lower).is_some()
+    }
+}
+
+/// Asks a mission or a piece of one: its class's script, else what the game itself does for that. With what came back in the parameters.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent over a BlueprintNativeEvent
+fn ArkNativeHost.ask_mission(mut host: ArkNativeHost, of: ObjectId, event: str, move args: Vec<Value>) -> Option<Value> {
+    let mine = args
+    host.ask_mission_whole(of, event, mut mine)
+}
+
+/// As `ask_mission`; its last parameter holds afterwards what the script put there.
+fn ArkNativeHost.ask_mission_whole(mut host: ArkNativeHost, of: ObjectId, event: str, mut args: Vec<Value>) -> Option<Value> {
+    if host.memory.resolve_function(.Some(of), .None, event) is .Some(.Blueprint(_)) { return host.raise(of, event, args.clone()) }
+    match host.mission_answer(of, ascii_lower(event), mut args) { .Some(said) => said, .None => .None }
+}
+
+/// What the game itself does where a mission of pieces, or a piece, has no script for it, or its script asks for that.
+fn ArkNativeHost.modular_part(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if host.is_a(id, "NewMissionModuleBase") { return host.piece_part(id, lower, args) }
+    if !host.is_a(id, "MissionType_ModularMissionBase") { return .None }
+    let piece = host.held(id, "CurrentModule").as_object()
+    if handed_on(lower) is .Some(event) {
+        if host.held(id, "Role").as_u8() != 3u8 { return .Some(.None) }
+        let .Some(p) = piece else { return .Some(.None) }
+        // @runs UNewMissionModuleBase::HandleMissionDinoDied UNewMissionModuleBase::HandleMissionDinoDamaged UNewMissionModuleBase::HandleMissionStructureDestroyed UNewMissionModuleBase::HandleMissionStructureDamaged
+        let _ = host.ask_mission(p, event, args.clone())
+        // @derived ShooterGameServer.pdb UNewMissionModuleBase::HandleLastMissionDinoDied, HandleLastMissionStructureDestroyed, AMissionType_ModularMissionBase NumDestroyedMissionStructures
+        // @runs UNewMissionModuleBase::HandleLastMissionDinoDied UNewMissionModuleBase::HandleLastMissionStructureDestroyed
+        if lower == "bponmissiondinodied" && host.still_alive(id, "MissionDinos") == 0i32 { let _ = host.ask_mission(p, "HandleLastMissionDinoDied", args.clone()) }
+        if lower == "bponmissionstructuredestroyed" {
+            host.keep(id, "NumDestroyedMissionStructures", .Int(host.held(id, "NumDestroyedMissionStructures").as_i32() + 1i32))
+            if host.still_alive(id, "MissionStructures") == 0i32 { let _ = host.ask_mission(p, "HandleLastMissionStructureDestroyed", args.clone()) }
+        }
+        return .Some(.None)
+    }
+    let answer: Option<Value> = match lower {
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::BPOnMissionServerSetup_Implementation, SetupMissionModules_Implementation DelayBeforeInitalModule
+        // @runs AMissionType_ModularMissionBase::SetupMissionModules AMissionType_ModularMissionBase::ExecuteNextMissionModule
+        "bponmissionserversetup" => host.ask_mission(id, "SetupMissionModules", [])
+        "setupmissionmodules" => {
+            if host.held(id, "Role").as_u8() != 3u8 { return .Some(.None) }
+            host.keep(id, "MissionCompleted", .Bool(false))
+            host.keep(id, "CurrModule", .Int(-1i32))
+            host.keep(id, "MissionProjectiles", .Array([]))
+            host.keep(id, "SpawnedForModuleActors", .Array([]))
+            let _ = host.set_named_timer(id, "ExecuteNextMissionModule", std.f32.max(host.held_num(id, "DelayBeforeInitalModule"), 0.1f32), false)
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::OnThrottledServerTick_Implementation RequiresUpateMissionPrepAreaByMission
+        "onthrottledservertick" => {
+            host.mission_places(id)
+            host.mission_requirements(id)
+            if piece is .Some(p) {
+                if host.held_flag(p, "RequiresUpateMissionPrepAreaByMission") && host.held(id, "MissionDispatcher").as_object() is .Some(from) {
+                    let _ = host.try_native(id, "UpdateMissionPrepArea", [.Vector(host.get_actor_location(from)), .Float(1.0f32)])
+                }
+                let start = host.held_time(id, "CurrentModuleStartTime")
+                let limit = host.held_num(id, "CurrentModuleTimeLimit")
+                if host.held_flag(p, "DeactivateMissionOnModuleLimitPassed") && limit > 0.0f32 && (start == 0.0 || host.world_time_seconds() - start > limit.to_f64()) { host.end_mission(id) }
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::BPOnMissionDeactivated_Implementation MissionProjectiles
+        "bponmissiondeactivated" => {
+            if host.held(id, "MissionProjectiles") is .Array(shots) { let all = shots.clone(); for i in 0..all.len() { if all[i].as_object() is .Some(s) { if host.is_valid_object(s) { host.end_shot(s) } } } }
+            .None
+        }
+        // A piece of the class is made and begins. One that runs beside another does not take its place.
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::RunMissionModule_Implementation (0x003a5cf0) AdditionalModules, CurrentModule, CurrentModuleStartTime, CurrentModuleTimeLimit
+        // @runs UNewMissionModuleBase::SetOuter UNewMissionModuleBase::HandleMissionModuleBegin
+        "runmissionmodule" => {
+            let class = class_arg_name(arg_at(args, 0))
+            if host.lists_nobody || !host.class_is_child_of(class, "NewMissionModuleBase") { return .Some(.Some(.Object(.None))) }
+            let made = host.memory.spawn_object("${class}_${host.memory.objects.len() + 1u64}", class)
+            host.set_owner(made, id)
+            host.made_for(id, "AdditionalModules", made)
+            let _ = host.ask_mission(made, "SetOuter", [.Object(.Some(id))])
+            if !host.held_flag(made, "IsSubModule") {
+                host.keep(id, "CurrentModule", .Object(.Some(made)))
+                let _ = host.ask_mission(made, "HandleMissionModuleBegin", [])
+                host.keep(id, "CurrentModuleStartTime", .Double(host.network_time_seconds()))
+                host.keep(id, "CurrentModuleTimeLimit", .Float(host.held_num(made, "ModuleTimeLimit")))
+            } else { let _ = host.ask_mission(made, "HandleMissionModuleBegin", []) }
+            .Some(.Object(.Some(made)))
+        }
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::GeneratePhaseRequirements_Implementation (0x003a6fe0)
+        // @runs UNewMissionModuleBase::GetModuleRequirementsMessage
+        "generatephaserequirements" => {
+            let asked = match piece { .Some(p) => host.ask_mission(p, "GetModuleRequirementsMessage", []) ?? Value.Array([]), .None => Value.Array([]) }
+            if args.len() > 1u64 { args[1] = move asked }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::GetPerPlayerWorldIndicators_Implementation SpecialWorldIndicators
+        // @runs UNewMissionModuleBase::HandleMissionGetPerPlayerIndicators
+        "getperplayerworldindicators" => {
+            let .Some(p) = piece else { return .Some(.None) }
+            let marks: Vec<Value> = match host.ask_mission(p, "HandleMissionGetPerPlayerIndicators", [arg_at(args, 1)]) { .Some(.Array(l)) => l.clone(), _ => [] }
+            if host.held(id, "SpecialWorldIndicators") is .Array(more) { for i in 0..more.len() { marks.push(more[i].clone()) } }
+            if args.len() > 2u64 { args[2] = .Array(move marks) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::SpawnActorForMissionModule_Implementation SpawnedForModuleActors
+        "spawnactorformissionmodule" => {
+            let class = class_arg_name(arg_at(args, 0))
+            if class.is_empty() || host.lists_nobody { return .None }
+            let made = host.spawn_actor_with_transform(class, arg_at(args, 1).as_transform(), .None)
+            let _ = host.begin_life(made)
+            host.made_for(id, "SpawnedForModuleActors", made)
+            .Some(.Object(.Some(made)))
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}
+
+priv fn ArkNativeHost.still_alive(host: ArkNativeHost, mission: ObjectId, list: str) -> i32 {
+    let n = 0i32
+    if host.held(mission, list) is .Array(all) { for i in 0..all.len() { if all[i].as_object() is .Some(o) { if host.is_valid_object(o) && (list != "MissionDinos" || actor_is_alive(host, o)) { n += 1i32 } } } }
+    n
+}
+
+priv fn ArkNativeHost.piece_part(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    let answer: Option<Value> = match lower {
+        // @derived ShooterGameServer.pdb UNewMissionModuleBase::SetOuter_Implementation MyOuter
+        // @runs UNewMissionModuleBase::OnOuterDestroyed
+        "setouter" => {
+            let .Some(mission) = arg_at(args, 0).as_object() else { return .Some(.Some(.Int(-1i32))) }
+            host.keep(id, "MyOuter", .Object(.Some(mission)))
+            host.bind_multicast_delegate(mission, "OnDestroyed", id, "OnOuterDestroyed") catch { e =>
+                host.script_faults.push(ScriptFault { script: "NewMissionModuleBase::SetOuter", detail: "$e" })
+            }
+            .Some(.Int(0i32))
+        }
+        // @derived ShooterGameServer.pdb UNewMissionModuleBase::OnOuterDestroyed_Implementation
+        "onouterdestroyed" => { host.clear_all_timers_for(id); .None }
+        // @derived ShooterGameServer.pdb UNewMissionModuleBase::TriggerHandleMissionModuleBegin_Implementation
+        "triggerhandlemissionmodulebegin" => { let _ = host.ask_mission(id, "HandleMissionModuleBegin", []); .None }
+        // @derived ShooterGameServer.pdb UNewMissionModuleBase::RunSubModulesAtStart_Implementation SubmodulesToRunAtStart, RunSubModulesOnComplete_Implementation SubmodulesToRunOnComplete
+        // @runs AMissionType_ModularMissionBase::RunMissionModule
+        "runsubmodulesatstart" | "runsubmodulesoncomplete" => {
+            let .Some(mission) = host.held(id, "MyOuter").as_object() else { return .Some(.None) }
+            if host.lists_nobody { return .None }
+            if host.held_flag(id, "IsSubModule") { return .Some(.None) }
+            host.mission_places(mission)
+            let all = host.held_classes(id, if lower == "runsubmodulesatstart" { "SubmodulesToRunAtStart" } else { "SubmodulesToRunOnComplete" })
+            for i in 0..all.len() { let _ = host.ask_mission(mission, "RunMissionModule", [.Class(.Some(all[i].clone()))]) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UNewMissionModuleBase::GetModuleRequirementsMessage_Implementation TravelStruct RequirementsMessage
+        "getmodulerequirementsmessage" => .Some(.Array([Value.Struct { type_name: "MissionPhaseRequirement", fields: [] }.with_struct_field("DescriptionStringTag", .Name(host.held(id, "TravelStruct").get_struct_field("RequirementsMessage").as_str_value()))]))
+        _ => return .None
+    }
+    .Some(answer)
+}

@@ -44,15 +44,17 @@ fn ArkNativeHost.list_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "bpallowpickupgiveitem" => if host.is_a(id, "PrimalStructure") { .Some(.Bool(false)) } else { return .None }
         // @derived ShooterGameServer.pdb AShooterCharacter::GetPlayerData PlayerDatas, LinkedPlayerDataID
         "getplayerdata" => {
-            if !host.lists_nobody || !host.is_a(id, "ShooterCharacter") { return .None }
-            if !held_many(host, host.singleton_game_mode, "PlayerDatas").is_empty() { return .None }
-            .Some(.Object(.None))
+            if !host.is_a(id, "ShooterCharacter") { return .None }
+            .Some(.Object(host.player_data_for(id)))
         }
         // @derived ShooterGameServer.pdb AMissionType::OpenLeaderboardsForAllPlayers PlayersOnMission
         "openleaderboardsforallplayers" => {
             if !host.is_a(id, "MissionType") { return .None }
             let l = held_many(host, id, "PlayersOnMission")
-            for i in 0..l.len() { if l[i].get_struct_field("Controller").as_object().is_some() { return .None } }
+            for i in 0..l.len() {
+                let .Some(controller) = l[i].get_struct_field("Controller").as_object() else { continue }
+                host.show_scores(id, controller, first)
+            }
             .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoAIController::RestartBrainComponent BrainComponent
@@ -89,9 +91,9 @@ fn ArkNativeHost.list_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "disableanddestroy" => {
             if !host.is_a(id, "ShooterProjectile") { return .None }
             host.keep(id, "bTornOff", .Bool(true))
-            if first.as_bool() { if host.try_native(id, "K2_DestroyActor", []) is .None { return .None } }
             let left = host.held_num(id, "TornOffLifeSpan")
-            if left >= 0.0f32 { let _ = host.try_native(id, "SetLifeSpan", [.Float(left)]) } else if host.try_native(id, "K2_DestroyActor", []) is .None { return .None }
+            if first.as_bool() { let _ = host.try_native(id, "K2_DestroyActor", []) }
+            if left >= 0.0f32 { let _ = host.try_native(id, "SetLifeSpan", [.Float(left)]) } else if !first.as_bool() { let _ = host.try_native(id, "K2_DestroyActor", []) }
             .None
         }
         // @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshInventoryItemCounts MyInventoryComponent, CurrentItemCount, MaxItemCount; UPrimalInventoryComponent::GetCurrentNumInventoryItems InventoryItems, DefaultInventoryItems

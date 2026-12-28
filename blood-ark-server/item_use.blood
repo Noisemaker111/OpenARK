@@ -403,6 +403,12 @@ priv fn ArkServer.gain_affinity(mut srv: ArkServer, owner: u64, share: f32) {
     srv.gameplay.taming_affinity[owner] = std.f32.min(srv.gameplay.taming_affinity[owner] + share * need, need)
 }
 
+/// Whether one that is no blueprint may be used where it lies: in its holder's own bag, or from outside.
+/// @derived ShooterGameServer.pdb UPrimalItem::AllowUseInInventory (0x00819e00) bAllowUseInInventory, bAllowRemoteUseInInventory, UPrimalInventoryComponent::bForceAllowAllUseInInventory
+fn usable_in_bag(s: ClassSettings, bag: ClassSettings, from_outside: bool) -> bool {
+    (s.on("bAllowUseInInventory") || bag.on("bForceAllowAllUseInInventory")) && (!from_outside || s.on("bAllowRemoteUseInInventory"))
+}
+
 /// Survivor `pi` uses an item of `owner`'s inventory: their own, or one of a creature they opened.
 /// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40), Used (0x00812be0), UPrimalInventoryComponent::ServerUseInventoryItem (0x0077b3f0)
 fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: ItemNetId) needs { std.sys.Fs } {
@@ -411,8 +417,7 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
     let s = srv.item_settings(it.kind)
     if s.native.is_empty() { srv.consume_catalog_item(owner, it); return }
     let remote = srv.peers[pi].player_actor_idx != .Some(owner)
-    // A class may be used in its owner's own inventory, from outside, or in neither.
-    if !s.on("bAllowUseInInventory") || remote && !s.on("bAllowRemoteUseInInventory") { return }
+    if !usable_in_bag(s, srv.bag_settings(.Actor { i: owner }), remote) { return }
     if !srv.can_use_item(owner, it, remote) { return }
     srv.note_item_use(owner, s)
     srv.tell_item_used(.Actor { i: owner }, s, item_id)

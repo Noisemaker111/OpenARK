@@ -56,3 +56,38 @@ test "the native comparer distinguishes a class default from an actor placed in 
     assert native_answer("AActor::GetWorld", placed) == .Some(native_words("@world;"))
     assert native_answer("AActor::GetWorld", default_actor) == .Some(native_words("@;"))
 }
+
+test "the native trace keeps the source of equal arguments through nested references" {
+    let host = ArkNativeHost.new()
+    let id = host.memory.spawn_object("this", "Actor")
+    let cast = Cast { ids: Map.new(), names: Map.new() }
+    cast.known("this", id)
+    let args: Vec<Value> = [.Int(7i32), .Int(7i32)]
+    host.watch_native_frame()
+    host.watch_native_entry(.Some(id), .Some("Actor"), "First", args)
+    let second = host.native_arg_ref(args, 1u64, 0u64)
+    let inner: Vec<Value> = [second.clone(), args[0].clone()]
+    host.watch_native_entry(.Some(id), .Some("Actor"), "Inner", inner)
+    let again = host.native_arg_ref(inner, 0u64, 1u64)
+    host.watch_native_entry(.None, .Some("Object"), "Last", [args[0].clone(), again])
+    let out = ""
+    assert append_native_calls(cast, host.watched, mut out)
+    assert out == "|>AActor::Inner(@this;,@arg1;,7)|>UObject::Last(7,@arg1;)"
+}
+
+test "a forwarded field keeps its offset and cannot hide a changed value" {
+    let host = ArkNativeHost.new()
+    let id = host.memory.spawn_object("this", "Actor")
+    let cast = Cast { ids: Map.new(), names: Map.new() }
+    cast.known("this", id)
+    host.keep(id, "Amount", .Int(7i32))
+    host.watch_native_frame()
+    host.watch_native_entry(.Some(id), .Some("Actor"), "First", [])
+    let field = host.native_field_ref(id, "Amount", 24u64, 0u64)
+    host.watch_native_entry(.Some(id), .Some("Actor"), "Use", [field])
+    let out = ""
+    assert append_native_calls(cast, host.watched, mut out)
+    assert out == "|>AActor::Use(@this;,@this+24;)"
+    host.watched.steps[0].calls[1].args[1] = .Int(8i32)
+    assert !append_native_calls(cast, host.watched, mut out)
+}

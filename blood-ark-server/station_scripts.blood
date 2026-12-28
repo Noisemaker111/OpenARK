@@ -51,6 +51,10 @@ pub struct StructureScripts {
     hearing: Map<u16, bool> = Map.new<u16, bool>()
     starting: Map<u16, bool> = Map.new<u16, bool>()
     begun: Set<u32> = Set.new<u32>()
+    /// The script object of a piece still being placed; its structure takes it over once it stands.
+    coming: Option<ComingPiece> = .None
+    /// Which kinds have a say in being placed.
+    minding: Map<u16, bool> = Map.new<u16, bool>()
     /// Whether a kind has a script for an event, by both.
     has: Map<str, bool> = Map.new<str, bool>()
 }

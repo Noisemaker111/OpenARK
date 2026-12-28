@@ -1,0 +1,92 @@
+/// What a player's camera asks of the buffs it looks through. A dedicated server keeps a camera for every player and works it
+/// every tick, so these scripts run there although nothing is drawn.
+namespace blood_ark_bpvm
+
+/// How wide a player sees with nothing in hand.
+/// @derived ShooterGameServer.pdb AShooterPlayerCameraManager::AShooterPlayerCameraManager (0x00dfeb90) NormalFOV
+priv const PLAIN_VIEW: f32 = 90.0f32
+/// @derived ShooterGameServer.pdb AShooterPlayerCameraManager::AShooterPlayerCameraManager (0x00dfeb90) TargetingFOV
+priv const AIMED_VIEW: f32 = 60.0f32
+
+/// How fast a view widens or narrows when the weapon does not say.
+/// @derived ShooterGameServer.pdb AShooterPlayerCameraManager::UpdateCamera (0x00e035f0) TargetingFOVInterpSpeed, 7.0
+priv const PLAIN_VIEW_PACE: f32 = 7.0f32
+
+/// One step of the camera of the player in `who`: how wide it sees, then every picture effect a buff may put over it.
+/// Gives how wide.
+/// @derived ShooterGameServer.pdb UWorld::Tick (0x025d0180) and APlayerController::UpdateCameraManager (0x026352a0) for every player; AShooterPlayerCameraManager::UpdateCamera (0x00e035f0). It asks of effects only where the map holds an unbound APostProcessVolume (APostProcessVolume::BeginPlay 0x0263c210), and every map places Global_PostProcess_Blueprint
+pub fn ArkNativeHost.camera_looks(mut host: ArkNativeHost, who: ObjectId) -> f32 {
+    let wide = host.view_width(who)
+    host.buff_effects_on_view(who)
+    wide
+}
+
+/// The view a player has in `who`: narrower while it aims, and then as its class or its newest buff that has a say makes it.
+/// @derived ShooterGameServer.pdb AShooterPlayerCameraManager::UpdateCamera (0x00e035f0), AShooterCharacter::GetActualTargetingFOV (0x00b52580) OverrideTargetingFOV, bIgnoreTargetingFOV; APrimalCharacter::BPModifyFOV_Implementation (0x00544200) bBPModifyCharacterFOV
+/// @runs APrimalBuff::BP_ModifyCharacterFOV APrimalCharacter::BPModifyFOV APrimalCharacter::BPModifyFOVInterpSpeed
+/// @runs mods APrimalBuff::BP_ModifyCharacterFOV
+priv fn ArkNativeHost.view_width(mut host: ArkNativeHost, who: ObjectId) -> f32 {
+    let wide = PLAIN_VIEW
+    if host.object_prop(who, "CurrentWeapon") is .Some(weapon) {
+        if host.held_flag(who, "bIsTargeting") && !host.held_flag(weapon, "bIgnoreTargetingFOV") && host.held_num(who, "TargetingTime") > host.held_num(weapon, "TargetingDelayTime") {
+            let own = host.held_num(weapon, "OverrideTargetingFOV")
+            wide = if own > 0.0f32 { own } else { AIMED_VIEW }
+        }
+    }
+    // Who rides steers the mount, and it is the body steered whose class and buffs are asked.
+    let steered = host.object_prop(who, "RidingDino") ?? who
+    let own_view = host.raise(steered, "BPModifyFOV", [.Float(wide)])
+    let pace = match host.object_prop(who, "CurrentWeapon") { .Some(weapon) => host.held_num(weapon, "TargetingFOVInterpSpeed"), .None => 0.0f32 }
+    let _ = host.raise_if(steered, "bUseBPModifyFOVInterpSpeed", "BPModifyFOVInterpSpeed", [.Float(if pace > 0.0f32 { pace } else { PLAIN_VIEW_PACE })])
+    if own_view is .Some(v) { return v.as_f32() }
+    let on = host.active_buff_actors(steered)
+    for i in 0..on.len() {
+        let buff = on[on.len() - 1u64 - i]
+        if host.held_flag(buff, "bBPModifyCharacterFOV") { return match host.raise(buff, "BP_ModifyCharacterFOV", [.Float(wide)]) { .Some(v) => v.as_f32(), .None => 0.0f32 } }
+    }
+    wide
+}
+
+/// Asks of each picture effect the game has whether a buff shows it, and how strongly.
+/// @derived ShooterGameServer.pdb AShooterPlayerCameraManager::UpdateCamera (0x00e035f0) UPrimalGameData::BuffPostProcessEffects, APrimalBuff::ExcludePostProcessBlendableMaterial (0x0043ca40)
+/// @runs APrimalBuff::AllowPostProcessEffect APrimalBuff::GetBuffPostprocessIntensity
+/// @runs mods APrimalBuff::AllowPostProcessEffect APrimalBuff::GetBuffPostprocessIntensity
+priv fn ArkNativeHost.buff_effects_on_view(mut host: ArkNativeHost, who: ObjectId) {
+    let showing = host.buffs_with_effects(who)
+    if showing.is_empty() { return }
+    let effects = rows_of(host.held(host.singleton_game_data, "BuffPostProcessEffects"))
+    let on = host.active_buff_actors(who)
+    for i in 0..effects.len() {
+        let .Some(effect) = effects[i].as_object() else { continue }
+        let shows: Option<ObjectId> = for k in 0..showing.len() { if showing[k].1 == effect { break .Some(showing[k].0) } } else { .None }
+        let .Some(buff) = shows else { continue }
+        if !(host.raise(buff, "AllowPostProcessEffect", []) ?? .Bool(false)).as_bool() { continue }
+        let kept_off = for k in 0..on.len() {
+            let not = rows_of(host.held(on[k], "PostprocessBlendablesToExclude"))
+            let named = for n in 0..not.len() { if not[n].as_object() == .Some(effect) { break true } } else { false }
+            if named { break true }
+        } else { false }
+        if !kept_off { let _ = host.raise(buff, "GetBuffPostprocessIntensity", []) }
+    }
+}
+
+/// The buffs whose effect lies over what a player in `who` sees, with the effect: its own first, then those of what it rides.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetBuffForPostEffect (0x0052e8e0) bPlayerIgnoreBuffPostprocessEffectWhenRidingDino, bDinoIgnoreBuffPostprocessEffectWhenRidden, AShooterCharacter::bIsRiding, RidingDino
+priv fn ArkNativeHost.buffs_with_effects(host: ArkNativeHost, who: ObjectId) -> Vec<(ObjectId, ObjectId)> {
+    let out: Vec<(ObjectId, ObjectId)> = []
+    let mount = host.object_prop(who, "RidingDino")
+    let rides = mount.is_some()
+    let own = host.active_buff_actors(who)
+    for i in 0..own.len() {
+        if rides && host.held_flag(own[i], "bPlayerIgnoreBuffPostprocessEffectWhenRidingDino") { continue }
+        if host.object_prop(own[i], "BuffPostProcessEffect") is .Some(effect) { out.push((own[i], effect)) }
+    }
+    if mount is .Some(ridden) {
+        let its = host.active_buff_actors(ridden)
+        for i in 0..its.len() {
+            if host.held_flag(its[i], "bDinoIgnoreBuffPostprocessEffectWhenRidden") { continue }
+            if host.object_prop(its[i], "BuffPostProcessEffect") is .Some(effect) { out.push((its[i], effect)) }
+        }
+    }
+    out
+}

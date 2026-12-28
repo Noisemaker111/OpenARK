@@ -8,7 +8,7 @@ const BLOW_EVENTS: [str; 3] = ["ReceiveAnyDamage", "ReceivePointDamage", "Receiv
 
 /// The scripts a creature or its controller can have that the server runs only when something happens to it, besides those of
 /// `creature_life.blood`.
-const CREATURE_EVENTS: [str; 63] = [
+const CREATURE_EVENTS: [str; 66] = [
     "ReceiveAnyDamage", "ReceivePointDamage", "ReceiveRadialDamage", "BPOnLethalDamage", "BPPlayDying", "BlueprintPlayDying", "BPKilledSomethingEvent",
     "BlueprintAdjustOutputDamage", "BPNotifyTargetSet", "BPOnFleeEvent", "ReceivePossessed", "OnPossess", "BPBecomeBaby", "BPBecomeAdult", "BPNotifyBabyAgeIncrement",
     "BP_OnSetRunning", "BPOnSetFlight", "OnLanded", "BPChangedActorTeam", "ReceiveTick", "RidingTick", "OverrideRandomWanderLocation", "BPAdjustDamage", "BPTimerServer",
@@ -18,7 +18,7 @@ const CREATURE_EVENTS: [str; 63] = [
     "BPOverrideGetAttackAnimationIndex", "BP_GetCustomModifier_RotationRate", "BlueprintOverrideWantsToRun", "BPNotifyInventoryItemChange", "BPModifyHarvestingQuantity",
     "BPNotifyLevelUp", "BPSentKilledNotification", "BPOnStaminaDrained", "BPUntamedConsumeFoodItem", "BPTamedConsumeFoodItem", "BPFedWakingTameEvent", "AllowWakingTame",
     "BSetupDinoTameable", "BPUnsetupDinoTameable", "BP_OnCryo", "BPGetTargetingDesirability", "BPSetupFindTarget", "BPUpdateBestTarget", "OnLosingTargetEvent",
-    "BPGetGravityZScale", "BP_PreventMovementMode", "BPOverrideCharacterNewFallVelocity", "BP_OverrideTerminalVelocity",
+    "BPGetGravityZScale", "BP_PreventMovementMode", "BPOverrideCharacterNewFallVelocity", "BPModifyFOV", "BPOverrideFlyingVelocity", "BPModifyFOVInterpSpeed", "BP_OverrideTerminalVelocity",
 ]
 
 /// Which of them a class has, and no others: what is not in here needs no script object.
@@ -53,6 +53,7 @@ pub fn ArkNativeHost.actor_hears_blow(mut host: ArkNativeHost, victim: ObjectId,
         host.fire_delegate(victim, "OnTakePointDamage", args)
     }
     if damage == 0.0f32 { return }
+    host.mission_hears_harm(victim, false, damage, blow)
     let args: Vec<Value> = [.Float(damage), kind, dealer, causer]
     let _ = host.raise(victim, "ReceiveAnyDamage", args.clone())
     host.fire_delegate(victim, "OnTakeAnyDamage", args)
@@ -99,6 +100,7 @@ pub fn ArkNativeHost.actor_falls_dead(mut host: ArkNativeHost, who: ObjectId, da
     let args: Vec<Value> = [.Float(damage), blow.event_value(damage), .Object(blow.causer), .Object(blow.causer)]
     let _ = host.raise(who, "BPPlayDying", args.clone())
     let _ = host.raise(who, "BlueprintPlayDying", args)
+    host.mission_hears_harm(who, true, damage, blow)
 }
 
 /// Tells a controller whom its creature goes for now has changed.
