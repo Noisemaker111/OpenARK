@@ -18,7 +18,7 @@ use dino_motion::discover::{
 use dino_motion::hand_grammar::{CastRecipe, apply_cast_to_skeleton, sample_cast};
 use dino_motion::math::Transform;
 use dino_motion::skeleton::{RigKind, Skeleton, SurvivorRig};
-use dino_motion::{CastAction, CastShowEvent, DISCOVER_MAX_MS, DISCOVER_MIN_MS, DinoMotionSettings};
+use dino_motion::{CastAction, CastShowEvent, DEPLOY_APPEAR_MS, DISCOVER_MAX_MS, DISCOVER_MIN_MS, DinoMotionSettings};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -198,14 +198,27 @@ pub fn current_camera_offset() -> Option<SafeCameraOffset> {
     if !st.cfg.camera_motion_enabled || st.cfg.camera_intensity <= 0.01 {
         return None;
     }
+    let k = st.cfg.camera_intensity.clamp(0.0, 1.0);
     for s in st.shows.values() {
+        // The dino's weight hitting the ground.
+        if s.ev.is_local_player && s.ev.action == CastAction::Deploy {
+            let since = s.started.elapsed().as_secs_f32() - DEPLOY_APPEAR_MS as f32 * 0.001;
+            if (0.0..0.45).contains(&since) {
+                return Some(SafeCameraOffset {
+                    yaw_deg: 0.0,
+                    pitch_deg: -1.6 * k * (1.0 - since / 0.45) * (since * 30.0).cos(),
+                    fov_delta_deg: 0.0,
+                    offset_local_uu: Default::default(),
+                    shake_amp: k * (1.0 - since / 0.45),
+                });
+            }
+        }
         if s.ev.is_local_player && s.ev.action == CastAction::DiscoverStart && !s.paused {
             let p = s.progress_override.unwrap_or_else(|| {
                 let dur = s.ev.duration_ms.max(1000) as f32;
                 (s.started.elapsed().as_millis() as f32 / dur).clamp(0.0, 1.0)
             });
             let f = sample_discover_frame(&s.profile, &s.ev, p);
-            let k = st.cfg.camera_intensity.clamp(0.0, 1.0);
             return Some(SafeCameraOffset {
                 yaw_deg: f.camera.yaw_deg * k,
                 pitch_deg: f.camera.pitch_deg * k,

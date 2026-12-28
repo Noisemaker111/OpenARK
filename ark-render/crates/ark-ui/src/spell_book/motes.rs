@@ -1,0 +1,341 @@
+//! Wisps, embers, sparks and dust in the world around a Dino Book's seal, in stages.
+//!
+//! Every mote is a pure function of its seed and the stage's clock, projected onto the HUD canvas as a
+//! soft sprite or a tapered streak. Light adds (its colour already carries its strength, because the
+//! canvas's additive blend ignores alpha); dust covers.
+
+use crate::color::Color;
+use crate::draw_cmd::{BlendMode, DrawCmd, DrawList, TextureRef, TriVert};
+
+/// What is happening at the seal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MoteStage {
+    /// Waiting for the click: a slow drift off the seal and a path of motes from the book to it.
+    Aim { from: [f32; 3] },
+    /// Reading a dino: embers off the seal and wisps winding into the creature, more as it goes.
+    Learn { progress: f32 },
+    /// A dino on its way: wisps wind up over the seal, then it lands (at [`LANDING_S`]).
+    Arrive,
+    /// A dino taken back: it comes apart into sparks that stream into the book.
+    Store { into: [f32; 3] },
+}
+
+/// Seconds after the cast starts at which the server's dino appears and lands.
+pub const LANDING_S: f32 = 0.82;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Motes {
+    pub stage: MoteStage,
+    /// Centre of the seal on the ground.
+    pub pos: [f32; 3],
+    pub radius_uu: f32,
+    /// The seal's light, sRGB.
+    pub color: [f32; 3],
+    pub seed: u64,
+    pub time_s: f32,
+}
+
+/// Row-vector view-projection, as `UCanvas` holds it.
+pub type ViewProjection = [[f32; 4]; 4];
+
+const EMBER: [f32; 3] = [1.0, 0.5, 0.12];
+const WHITE: [f32; 3] = [1.0, 0.97, 0.9];
+const DUST: [f32; 3] = [0.42, 0.36, 0.27];
+const TAU: f32 = core::f32::consts::TAU;
+const NEAR_W: f32 = 12.0;
+/// A sprite never covers more than this share of the screen's height, however close it passes.
+const MAX_SPRITE: f32 = 0.06;
+
+fn hash(seed: u64, i: u64, k: u64) -> f32 {
+    let mut x = seed ^ i.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ k.wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
+    x ^= x >> 33;
+    (x >> 40) as f32 / (1u64 << 24) as f32
+}
+
+fn ease(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn lerp(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+}
+
+struct Painter<'a> {
+    list: &'a mut DrawList,
+    vp: ViewProjection,
+    light: Vec<[([f32; 2], Color); 3]>,
+    dust: Vec<[([f32; 2], Color); 3]>,
+}
+
+impl Painter<'_> {
+    /// Screen position and pixels per world unit, or `None` behind the eye.
+    fn project(&self, p: [f32; 3]) -> Option<([f32; 2], f32)> {
+        let m = &self.vp;
+        let at = |c: usize| p[0] * m[0][c] + p[1] * m[1][c] + p[2] * m[2][c] + m[3][c];
+        let w = at(3);
+        if !(w > NEAR_W) {
+            return None;
+        }
+        let s = [(at(0) / w * 0.5 + 0.5) * self.list.clip_x, (0.5 - at(1) / w * 0.5) * self.list.clip_y];
+        let x_scale = (m[0][0].powi(2) + m[1][0].powi(2) + m[2][0].powi(2)).sqrt();
+        (s[0].is_finite() && s[1].is_finite()).then_some((s, x_scale / w * 0.5 * self.list.clip_x))
+    }
+
+    /// A round soft sprite: `centre` in the middle, `rim` at its edge.
+    fn disc(out: &mut Vec<[([f32; 2], Color); 3]>, c: [f32; 2], r: f32, centre: Color, rim: Color) {
+        const SIDES: usize = 9;
+        let at = |i: usize| {
+            let a = i as f32 / SIDES as f32 * TAU;
+            [c[0] + r * a.cos(), c[1] + r * a.sin()]
+        };
+        for i in 0..SIDES {
+            out.push([(c, centre), (at(i), rim), (at(i + 1), rim)]);
+        }
+    }
+
+    fn lit(color: [f32; 3], strength: f32) -> Color {
+        let s = strength.clamp(0.0, 1.0);
+        Color::rgba(color[0] * s, color[1] * s, color[2] * s, 1.0)
+    }
+
+    /// A point of light: a tight hot core inside a wide faint halo.
+    fn glow(&mut self, p: [f32; 3], size_uu: f32, color: [f32; 3], strength: f32) {
+        if strength <= 0.01 {
+            return;
+        }
+        let Some((s, px)) = self.project(p) else { return };
+        let r = (size_uu * px).min(self.list.clip_y * MAX_SPRITE);
+        let black = Color::rgba(0.0, 0.0, 0.0, 1.0);
+        Self::disc(&mut self.light, s, (r * 3.2).max(2.0), Self::lit(color, strength * 0.28), black);
+        Self::disc(&mut self.light, s, r.max(1.0), Self::lit(lerp(color, WHITE, 0.55), strength), black);
+    }
+
+    /// Light drawn out along the way it came, from `tail` to `head`.
+    fn streak(&mut self, tail: [f32; 3], head: [f32; 3], size_uu: f32, color: [f32; 3], strength: f32) {
+        if strength <= 0.01 {
+            return;
+        }
+        let (Some((a, _)), Some((b, px))) = (self.project(tail), self.project(head)) else { return };
+        let r = (size_uu * px).min(self.list.clip_y * MAX_SPRITE).max(0.8);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len = d[0].hypot(d[1]).max(1e-3);
+        let n = [-d[1] / len * r, d[0] / len * r];
+        let black = Color::rgba(0.0, 0.0, 0.0, 1.0);
+        let hot = Self::lit(color, strength);
+        for side in [1.0, -1.0] {
+            self.light.push([(a, black), ([b[0] + n[0] * side, b[1] + n[1] * side], black), (b, hot)]);
+        }
+        self.glow(head, size_uu, color, strength);
+    }
+
+    /// One continuous band of light along `points`, thin and faint at the first, bright at the last.
+    fn ribbon(&mut self, points: &[[f32; 3]], size_uu: f32, color: [f32; 3], strength: f32) {
+        if strength <= 0.01 {
+            return;
+        }
+        let Some(on_screen) = points.iter().map(|&p| self.project(p)).collect::<Option<Vec<_>>>() else { return };
+        let black = Color::rgba(0.0, 0.0, 0.0, 1.0);
+        let last = on_screen.len() - 1;
+        // Each point's two edges and its centre, so neighbouring pieces share them exactly.
+        let row = |i: usize| {
+            let (s, px) = on_screen[i];
+            let (a, b) = (on_screen[i.saturating_sub(1)].0, on_screen[(i + 1).min(last)].0);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let len = d[0].hypot(d[1]).max(1e-3);
+            let f = i as f32 / last as f32;
+            let r = (size_uu * px * (0.3 + 1.1 * f)).min(self.list.clip_y * MAX_SPRITE).max(0.8);
+            let n = [-d[1] / len * r, d[0] / len * r];
+            ([s[0] + n[0], s[1] + n[1]], s, [s[0] - n[0], s[1] - n[1]], Self::lit(color, strength * f * f), Self::lit(lerp(color, WHITE, 0.6), strength * f * f * f))
+        };
+        let rows: Vec<_> = (0..=last).map(row).collect();
+        for pair in rows.windows(2) {
+            let (a, b) = (&pair[0], &pair[1]);
+            let mid = |r: &([f32; 2], [f32; 2], [f32; 2], Color, Color)| (r.1, Color::rgba((r.3.r + r.4.r).min(1.0), (r.3.g + r.4.g).min(1.0), (r.3.b + r.4.b).min(1.0), 1.0));
+            for (edge_a, edge_b) in [(a.0, b.0), (a.2, b.2)] {
+                self.light.push([(edge_a, black), (edge_b, black), mid(b)]);
+                self.light.push([(edge_a, black), mid(b), mid(a)]);
+            }
+        }
+        self.glow(points[last], size_uu, color, strength);
+    }
+
+    /// A soft puff of dust, which hides what is behind it.
+    fn puff(&mut self, p: [f32; 3], size_uu: f32, cover: f32) {
+        if cover <= 0.01 {
+            return;
+        }
+        let Some((s, px)) = self.project(p) else { return };
+        let r = (size_uu * px).min(self.list.clip_y * MAX_SPRITE * 2.5);
+        let c = Color::rgba(DUST[0], DUST[1], DUST[2], cover.min(1.0));
+        Self::disc(&mut self.dust, s, r.max(1.0), c, Color::rgba(DUST[0], DUST[1], DUST[2], 0.0));
+    }
+
+    fn finish(self) {
+        for (tris, blend) in [(self.dust, BlendMode::Translucent), (self.light, BlendMode::Additive)] {
+            if !tris.is_empty() {
+                let tris = tris.into_iter().map(|t| t.map(|(at, color)| TriVert::new(at[0], at[1], 0.0, 0.0, color))).collect();
+                self.list.cmds.push(DrawCmd::Triangle { tex: TextureRef::White, blend, tris });
+            }
+        }
+    }
+}
+
+/// Embers lifting off the seal and dying: `count` of them, each on its own loop.
+fn embers(p: &mut Painter<'_>, m: &Motes, count: u64, height: f32, strength: f32) {
+    for i in 0..count {
+        let life = 1.3 + 1.4 * hash(m.seed, i, 1);
+        let age = (m.time_s / life + hash(m.seed, i, 2)).fract();
+        let a = hash(m.seed, i, 3) * TAU;
+        let r = m.radius_uu * (0.25 + 0.7 * hash(m.seed, i, 4).sqrt());
+        let at = |age: f32| {
+            let sway = (age * 7.0 + a * 3.0).sin() * 9.0;
+            add(m.pos, [a.cos() * r + sway, a.sin() * r - sway * 0.6, 4.0 + height * age * (0.5 + hash(m.seed, i, 5))])
+        };
+        let flicker = 0.65 + 0.35 * (m.time_s * 13.0 + i as f32).sin();
+        let fade = ease(0.0, 0.12, age) * (1.0 - ease(0.55, 1.0, age));
+        p.streak(at((age - 0.05).max(0.0)), at(age), 1.6 + 1.6 * hash(m.seed, i, 6), EMBER, strength * fade * flicker);
+    }
+}
+
+/// A wisp `u` of the way along a spiral from the seal's edge to `end`.
+fn spiral(m: &Motes, i: u64, u: f32, end: [f32; 3], turns: f32, bulge: f32) -> [f32; 3] {
+    let a = hash(m.seed, i, 11) * TAU + u * turns * TAU;
+    let r = m.radius_uu * (1.0 - u) * (0.65 + 0.35 * hash(m.seed, i, 12));
+    let centre = lerp(m.pos, end, u * u);
+    add(centre, [a.cos() * r, a.sin() * r, 6.0 + (u * core::f32::consts::PI).sin() * bulge * hash(m.seed, i, 13)])
+}
+
+/// A wisp: a ribbon of its own path behind its head.
+fn wisp(p: &mut Painter<'_>, path: impl Fn(f32) -> [f32; 3], head: f32, size: f32, color: [f32; 3], strength: f32) {
+    const PARTS: usize = 14;
+    let points: [[f32; 3]; PARTS] = core::array::from_fn(|k| path((head - 0.032 * (PARTS - 1 - k) as f32).clamp(0.0, 1.0)));
+    p.ribbon(&points, size, color, strength);
+}
+
+/// Draws one seal's motes into `list`.
+pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection) {
+    let mut p = Painter { list, vp, light: Vec::new(), dust: Vec::new() };
+    let t = m.time_s;
+    match m.stage {
+        MoteStage::Aim { from } => {
+            embers(&mut p, m, 18, 90.0, 0.55);
+            // The throw: motes running from the book, over, and down onto the seal.
+            let lift = 40.0 + 0.12 * ((from[0] - m.pos[0]).hypot(from[1] - m.pos[1]));
+            let arc = |u: f32| add(lerp(from, m.pos, u), [0.0, 0.0, 4.0 * u * (1.0 - u) * lift]);
+            for i in 0..16 {
+                let u = (t * 0.55 + i as f32 / 16.0).fract();
+                let fade = ease(0.0, 0.18, u) * (0.35 + 0.65 * u);
+                p.streak(arc((u - 0.05).max(0.0)), arc(u), 1.2 + 1.8 * u, m.color, 0.85 * fade);
+            }
+        }
+        MoteStage::Learn { progress } => {
+            let k = progress.clamp(0.0, 1.0);
+            embers(&mut p, m, 14 + (26.0 * k) as u64, 140.0, 0.4 + 0.5 * k);
+            let heart = add(m.pos, [0.0, 0.0, m.radius_uu * 0.45]);
+            for i in 0..(7 + (15.0 * k) as u64) {
+                let head = (t * (0.38 + 0.25 * k) + hash(m.seed, i, 21)).fract();
+                let fade = ease(0.0, 0.15, head) * (1.0 - ease(0.82, 1.0, head));
+                wisp(&mut p, |u| spiral(m, i, u, heart, 1.1, 120.0), head, 2.4, m.color, fade * (0.5 + 0.5 * k));
+            }
+        }
+        MoteStage::Arrive => {
+            if t < LANDING_S {
+                // Gathering: ribbons wind in and up, faster and brighter until the instant of arrival.
+                let k = t / LANDING_S;
+                let heart = add(m.pos, [0.0, 0.0, m.radius_uu * 0.5]);
+                for i in 0..22 {
+                    let head = (k * k * 1.35 - 0.35 * hash(m.seed, i, 31)).clamp(0.0, 1.0);
+                    if head > 0.0 && head < 1.0 {
+                        wisp(&mut p, |u| spiral(m, i, u, heart, 1.6, 90.0), head, 2.8, m.color, 0.35 + 0.65 * k);
+                    }
+                }
+                embers(&mut p, m, 24, 160.0, k);
+            } else {
+                let s = t - LANDING_S;
+                // The weight of it: dust thrown out low along the ground, slowing as it spreads.
+                let spread = 1.0 - (-s * 3.2).exp();
+                for i in 0..70u64 {
+                    let a = (i as f32 + hash(m.seed, i, 41)) / 70.0 * TAU;
+                    let r = m.radius_uu * (0.35 + (0.75 + 0.5 * hash(m.seed, i, 42)) * spread);
+                    let rise = 6.0 + s * (18.0 + 55.0 * hash(m.seed, i, 43));
+                    let cover = 0.45 * ease(0.0, 0.05, s) * (1.0 - ease(0.35, 1.5, s));
+                    p.puff(add(m.pos, [a.cos() * r, a.sin() * r, rise]), 16.0 + 46.0 * spread * (0.5 + hash(m.seed, i, 44)), cover);
+                }
+                // Sparks struck from the impact, falling back.
+                for i in 0..90u64 {
+                    let a = hash(m.seed, i, 51) * TAU;
+                    let out = 140.0 + 420.0 * hash(m.seed, i, 52);
+                    let up = 180.0 + 430.0 * hash(m.seed, i, 53);
+                    let at = |s: f32| {
+                        let d = m.radius_uu * 0.3 + out * (1.0 - (-s * 2.0).exp()) / 2.0;
+                        add(m.pos, [a.cos() * d, a.sin() * d, (8.0 + up * s - 650.0 * s * s).max(2.0)])
+                    };
+                    let fade = 1.0 - ease(0.25, 0.45 + 0.6 * hash(m.seed, i, 54), s);
+                    let color = if i % 3 == 0 { m.color } else { EMBER };
+                    p.streak(at((s - 0.045).max(0.0)), at(s), 1.7, color, fade);
+                }
+                // What is left drifts up and goes out.
+                embers(&mut p, m, 30, 220.0, (1.0 - ease(0.4, 1.4, s)) * ease(0.0, 0.3, s));
+            }
+        }
+        MoteStage::Store { into } => {
+            let heart = add(m.pos, [0.0, 0.0, m.radius_uu * 0.4]);
+            for i in 0..80u64 {
+                // Each spark leaves a different part of the body, then all are drawn down into the book.
+                let a = hash(m.seed, i, 61) * TAU;
+                let r = m.radius_uu * 0.6 * hash(m.seed, i, 62).sqrt();
+                let start = add(heart, [a.cos() * r, a.sin() * r, (hash(m.seed, i, 63) - 0.4) * m.radius_uu]);
+                let swirl = [-a.sin() * 90.0, a.cos() * 90.0, 110.0 * hash(m.seed, i, 64)];
+                let at = |u: f32| {
+                    let bow = 4.0 * u * (1.0 - u);
+                    add(lerp(start, into, u * u), [swirl[0] * bow, swirl[1] * bow, swirl[2] * bow])
+                };
+                let u = ((t - 0.3 * hash(m.seed, i, 65)) / 0.62).clamp(0.0, 1.0);
+                if u > 0.0 && u < 1.0 {
+                    let color = if i % 4 == 0 { WHITE } else { m.color };
+                    p.streak(at((u - 0.07).max(0.0)), at(u), 2.4 * (1.0 - 0.75 * u), color, ease(0.0, 0.1, u));
+                }
+            }
+            embers(&mut p, m, 20, 130.0, 1.0 - ease(0.5, 1.2, t));
+        }
+    }
+    p.finish();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A level eye 2 m up looking along +X with a 90 degree view.
+    fn eye() -> ViewProjection {
+        let aspect = 16.0 / 9.0;
+        [[0.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, aspect, 0.0, 0.0], [0.0, -200.0 * aspect, 0.0, 0.0]]
+    }
+
+    fn motes(stage: MoteStage, time_s: f32) -> DrawList {
+        let mut list = DrawList::new(1920.0, 1080.0);
+        let m = Motes { stage, pos: [900.0, 0.0, 0.0], radius_uu: 300.0, color: [0.2, 0.8, 1.0], seed: 7, time_s };
+        draw_motes(&mut list, &m, eye());
+        list
+    }
+
+    #[test]
+    fn every_stage_draws_and_a_seal_behind_the_eye_draws_nothing() {
+        for stage in [MoteStage::Aim { from: [60.0, 20.0, 160.0] }, MoteStage::Learn { progress: 0.5 }, MoteStage::Arrive, MoteStage::Store { into: [40.0, 0.0, 180.0] }] {
+            assert!(!motes(stage, 0.5).cmds.is_empty(), "{stage:?}");
+        }
+        let mut list = DrawList::new(1920.0, 1080.0);
+        let behind = Motes { stage: MoteStage::Arrive, pos: [-900.0, 0.0, 0.0], radius_uu: 100.0, color: [1.0; 3], seed: 1, time_s: 1.0 };
+        draw_motes(&mut list, &behind, eye());
+        assert!(list.cmds.is_empty());
+    }
+}

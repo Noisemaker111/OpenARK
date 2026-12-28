@@ -7,6 +7,7 @@
 
 pub mod catalog;
 pub mod glyph_draw;
+pub mod motes;
 pub mod pages;
 pub mod rune;
 pub mod wheel;

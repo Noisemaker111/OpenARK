@@ -12,10 +12,11 @@ pub(crate) mod held_mesh;
 mod seals;
 pub mod world_fx;
 
-use self::world_fx::{ActiveCastFx, MAX_ACTIVE_CASTS, TriggeredCue, aim_seal, cast_seals, play_spatial_sound, spawn_emitter_at_location};
+use self::world_fx::{ActiveCastFx, MAX_ACTIVE_CASTS, TriggeredCue, aim_seal, cast_motes, cast_seals, play_spatial_sound, spawn_emitter_at_location};
 use ::ark_ui::color::Color;
 use ::ark_ui::draw_cmd::DrawList;
 use ::ark_ui::spell_book::pages::{BookAction, draw_book, draw_cursor, hit_test};
+use ::ark_ui::spell_book::motes::{MoteStage, Motes, draw_motes};
 use ::ark_ui::spell_book::wheel::{draw_hud_notice, draw_slot_wheel, slot_wheel_hover};
 use ::ark_ui::spell_book::{BookModel, BookTab, DinoStats, GlyphDirection, PageLayout, SpellEntry, Swatch};
 use ark_contracts::dino_motion::{CastAction, DinoMotionSettings};
@@ -283,6 +284,8 @@ impl Default for State {
     }
 }
 
+/// ARK's standing eye above the capsule's centre.
+const EYE_ABOVE_CENTRE_UU: f32 = 64.0;
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static CAN_OPEN: AtomicBool = AtomicBool::new(false);
 static HELD_TIER: AtomicU8 = AtomicU8::new(0);
@@ -941,6 +944,18 @@ fn update_aim_rune(st: &mut State, pc: *mut c_void, held_tier: u8, now_inst: Ins
     st.local_aim_rune = next_rune;
 }
 
+/// About where the held book is in the world: ahead of and below the holder's eye, a little right.
+fn book_point(pc: *mut c_void) -> Option<[f32; 3]> {
+    let at = player_location(pc)?;
+    let rotation: [f32; 3] = unsafe { read(pc, AController_ControlRotation) };
+    let [pitch, yaw] = [rotation[0], rotation[1]].map(|v| if v.is_finite() { v.to_radians() } else { 0.0 });
+    let (sp, cp) = pitch.sin_cos();
+    let (sy, cy) = yaw.sin_cos();
+    let (fwd, right, up) = ([cp * cy, cp * sy, sp], [-sy, cy, 0.0], [-sp * cy, -sp * sy, cp]);
+    let eye = [at[0], at[1], at[2] + EYE_ABOVE_CENTRE_UU];
+    Some(core::array::from_fn(|i| eye[i] + fwd[i] * 34.0 + right[i] * 11.0 - up[i] * 9.0))
+}
+
 /// Called every `AShooterHUD::DrawHUD`.
 pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
     if !ACTIVE.load(Ordering::Acquire) {
@@ -1037,6 +1052,19 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         }
         if has_pc {
             st.seals.sync(pc, &wanted);
+        }
+        if let Some(vp) = ctx.view_projection_matrix() {
+            let book = if has_pc { book_point(pc) } else { None };
+            if let (Some(aim), Some(from)) = (&st.local_aim_rune, book) {
+                let seal = aim_seal((1, 0), aim, time_s, 1.0);
+                let color = if aim.unknown { [0.6, 0.5, 1.0] } else { seal.color.map(|v| v.powf(1.0 / 2.2)) };
+                let stage = MoteStage::Aim { from };
+                draw_motes(&mut list, &Motes { stage, pos: aim.pos, radius_uu: seal.radius_uu, color, seed: 1, time_s }, vp);
+            }
+            let scale = st.local_override.as_ref().unwrap_or(&st.cfg).glyph.scale;
+            for motes in cast_motes(&st.active_casts, now, scale, book) {
+                draw_motes(&mut list, &motes, vp);
+            }
         }
 
         if st.wheel_open && held_tier > 0 && !st.open {
