@@ -77,7 +77,7 @@ fn water_refuses(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: Colli
     let w = gp.ai[i].water
     if w == WaterTargets.native() { return false }
     let at = middle_of(actors, gp, shapes, j)
-    let depth = match collision.water_z_at(at.x, at.y, at.z) {
+    let depth: Option<f32> = match collision.water_z_at(at.x, at.y, at.z) {
         .Some(surface) => if at.z > surface { .None } else {
             let below = Vec3.new(0.0f32, 0.0f32, -2.0f32 * w.free_depth)
             let bottom = match collision.raycast(at, below, 1.0f32) { .Some(hit) => hit.impact_point.z, .None => at.z + below.z }
