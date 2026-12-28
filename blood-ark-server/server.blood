@@ -1028,7 +1028,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         let species = srv.gameplay.species_id[i].to_u64()
         let k = species & 1023u64
         if looked[k] == 0u8 || species > 1023u64 {
-            looked[k] = if srv.bp_runtime.events.damage_classes.contains(species) { 2u8 } else { 1u8 }
+            looked[k] = if srv.creature_scripts.species.get_view(species) is .Some(kind) && kind.hurt { 2u8 } else { 1u8 }
         }
         let dino = srv.actors.kind[i] != KIND_PLAYER && looked[k] == 2u8
         if species > 1023u64 { looked[k] = 0u8 }
