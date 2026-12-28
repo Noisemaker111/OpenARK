@@ -17,8 +17,9 @@ pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
         build(Sources { server_code: args[1].clone(), client_code: args[2].clone(), exe: args[3].clone(), types: args[4].clone(), tables: args[5].clone(), game: args[6].clone() })?
         return 0u8
     }
+    if args.len() == 3u64 && args[0] == "relist" { relist(args[1], args[2])?; return 0u8 }
     if args.len() > 0u64 && args[0] == "match" { show_match(args)?; return 0u8 }
-    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> | match [--missing] [--families] [--rank <kind>] [--json <file>]")
+    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> | relist <decompiled server folder> <its types> | match [--missing] [--families] [--rank <kind>] [--json <file>]")
     2u8
 }
 
@@ -42,6 +43,7 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let facts = read_registrations(from.server_code, functions)
     let types = read_types(from.types)?
     check_screen_rules(from.server_code, functions, types.bases)?
+    check_unmade_rule(from.server_code, functions)?
     let tables = read_tables(text_or_empty(from.tables))
     if tables.is_empty() { fail ReadFault { what: "no function tables in ${from.tables}" } }
     let program = read_program(from.exe, functions, gaps, tables, types.bases)?
@@ -63,7 +65,7 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let by_client = read_mentions(from.client_code, read_index(from.client_code)?, words)
     let console = take_console_values(from.server_code, functions, types.bases, mut by_server)?
     let senders = Senders { console: move console, server: move by_server, client: move by_client, scripts: named_by_scripts(content) }
-    let cooked = list_content(content, senders.server, types.fields, native_names, silent_events(functions, facts, program, senders.server))
+    let cooked = list_content(content, own_spawn_rules(functions), senders.server, types.fields, native_names, silent_events(functions, facts, program, senders.server))
     let entries = list_code(functions, facts, program, senders, types.bases, cooked)
     write_list(LIST, entries)?
     let order = deciding_functions(entries, cooked, senders.server, types.bases)
@@ -74,8 +76,26 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let events = std.bytes.Bytes.new()
     events.push_str(events_program(from.server_code, functions, facts.calls))
     save("blood-ark-bpvm/native_events.blood", move events)?
-    write_content(FOLDER, move cooked, types.bases)?
+    write_content(FOLDER, move cooked, [], types.bases)?
     say("the list is made; ${gaps.len()} functions have no text and are read from the machine code; ${program.unnamed.len()} timers fire a function the machine code does not name: each is listed by the function that sets it")
+}
+
+/// Puts the kept list under the rules as they are now. A setting stays while something that counts still sets it.
+fn relist(server_code: str, types_file: str) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFault } {
+    let functions = read_index(server_code)?
+    let types = read_types(types_file)?
+    check_screen_rules(server_code, functions, types.bases)?
+    check_unmade_rule(server_code, functions)?
+    let kept = read_content_list(FOLDER)?
+    let cooked = kept.under_rules(types.bases, types.fields, own_spawn_rules(functions))
+    let set: Set<str> = Set.new()
+    for i in 0..cooked.len() { if cooked[i].kind != "script" && cooked[i].left_out.is_empty() { for n in 0..cooked[i].names.len() { let _ = set.insert(cooked[i].names[n].clone()) } } }
+    let entries = read_list(LIST)?
+    let out = Vec.with_capacity<Entry>(entries.len())
+    for i in 0..entries.len() { if entries[i].kind != "setting" || !entries[i].left_out.is_empty() || set.contains(entries[i].key) { out.push(entries[i].clone()) } }
+    say("${entries.len() - out.len()} settings nothing that counts sets any more")
+    write_list(LIST, out)?
+    write_content(FOLDER, move cooked, kept.left_out, types.bases)?
 }
 
 /// Takes out of `by` the values the server's code reads only for a console, and gives them back as `Class::Value`.
