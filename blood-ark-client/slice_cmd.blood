@@ -427,6 +427,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     }
 
     env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
+    let _ = ArkWgpuHost.set_world_origin(slice.origin_ue_x, slice.origin_ue_y, slice.origin_ue_z)
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
@@ -1382,6 +1383,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         let sky = SkyParams.from_map_settings(map_sky, job.tod, 0.42f32)
         let env_fx = EnvironmentFx.with_sea(slice.sea_y_m, 1.65f32)
         env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
+        let _ = ArkWgpuHost.set_world_origin(slice.origin_ue_x, slice.origin_ue_y, slice.origin_ue_z)
         pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
         let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else { continue }

@@ -5,7 +5,7 @@ import sys, os, re, struct
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import census, fx, zipfile
 
-FMT = {"R32G32B32A32_FLOAT": 16, "R32_FLOAT": 4, "R8G8B8A8_UNORM": 4, "R8G8B8A8_SNORM": 4, "R16G16B16A16_FLOAT": 8}
+FMT = {"R32G32B32A32_FLOAT": 16, "R32_FLOAT": 4, "R8G8B8A8_UNORM": 4, "R8G8B8A8_SNORM": 4, "R16G16B16A16_FLOAT": 8, "R8_UNORM": 1, "R32_FLOAT_X8X24_TYPELESS": 4}
 
 
 def main(scene, out):
@@ -46,6 +46,10 @@ def main(scene, out):
             return None
         row, depth = pitch.get(r, (w * bpp, w * bpp * h))
         depth = depth or row * h
+        if d["fmt"] == "R32_FLOAT_X8X24_TYPELESS" and len(raw) >= w * h * 8:
+            # D32S8X24: keep the depth of each 8-byte texel.
+            row = pitch.get(r, (w * 8, 0))[0]
+            return b"".join(raw[y * row + x * 8 : y * row + x * 8 + 4] for y in range(h) for x in range(w))
         out_ = bytearray()
         for s in range(dp):
             for y in range(h):
@@ -57,16 +61,45 @@ def main(scene, out):
     buffers = census_buffers(scene, z, zn, xml, rid)
     n = 0
     for k in calls:
-        cs = k.get("stages", {}).get("CS")
-        if not cs:
+        stages = k.get("stages", {})
+        compute = "CS" in stages
+        if not compute and "PS" not in stages:
             continue
+        cs = stages["CS" if compute else "PS"]
         name = cs["name"][0]
+        if name.startswith("ue4"):
+            continue
         d = os.path.join(out, "%d" % k["seq"])
         os.makedirs(d, exist_ok=True)
-        lines = ["pass %s" % name, "groups %s %s %s" % tuple(k["args"]["ThreadGroupCount" + a] for a in "XYZ")]
-        for bn, cb in cs["cb"].items():
-            open(os.path.join(d, "cb%d.bin" % cb["slot"]), "wb").write(buffers[(k["seq"], cb["slot"])])
-            lines.append("cb %d cb%d.bin" % (cb["slot"], cb["slot"]))
+        lines = ["pass %s" % name]
+        if compute:
+            lines.append("groups %s %s %s" % tuple(k["args"]["ThreadGroupCount" + a] for a in "XYZ"))
+        else:
+            strip = "STRIP" in k.get("topo", "")
+            lines.append("draw %s %d" % (k["args"]["VertexCount"], 5 if strip else 4))
+            for i, desc in enumerate(x for x in k["rt"] if x):
+                w, h = int(desc["w"]), int(desc["h"] or 1)
+                data = tight(dict(desc, d=desc.get("d") or 1), desc["res"])
+                if data is not None and int(desc.get("d") or 1) > 1:
+                    plane = w * h * FMT[desc["fmt"]]
+                    at = int(desc.get("slice") or 0) * plane
+                    data = data[at : at + plane]
+                f = "-"
+                if data is not None:
+                    f = "rt%d.bin" % i
+                    open(os.path.join(d, f), "wb").write(data)
+                blend = 1 if (k.get("blend") or {}).get("BlendEnable") == "true" else 0
+                lines.append("rt %d %s %d %d %s %d %s" % (i, f, w, h, desc["fmt"], blend, desc.get("slice") or 0))
+        slots = {}
+        for stage in stages.values():
+            for cb in stage["cb"].values():
+                slots[cb["slot"]] = True
+            if not compute:
+                for tn, v in stage["tex"].items():
+                    cs["tex"].setdefault(tn, v)
+        for slot in sorted(slots):
+            open(os.path.join(d, "cb%d.bin" % slot), "wb").write(buffers.get((k["seq"], slot), b""))
+            lines.append("cb %d cb%d.bin" % (slot, slot))
         for kind in ("tex", "uav"):
             for tn, (slot, desc) in cs[kind].items():
                 if desc is None:
@@ -83,21 +116,22 @@ def main(scene, out):
                 lines.append("%s %s %s %d %d %d %s" % (kind, tn, f, int(desc["w"]), int(desc["h"] or 1), int(desc["d"] or 0), desc["fmt"]))
         open(os.path.join(d, "manifest.txt"), "w", newline="\n").write("\n".join(lines) + "\n")
         n += 1
-    print("exported", n, "compute calls to", out)
+    print("exported", n, "calls to", out)
 
 
 def census_buffers(scene, z, zn, xml, rid):
     """(seq, cb slot) -> raw constant bytes at each TrueSky dispatch."""
     lib = census.library()
-    data, shaders, cur_sh, cur_cb, out, seq = {}, {}, 0, {}, {}, 0
+    data, shaders, cur_sh, cur_cb, out, seq = {}, {}, {}, {"VS": {}, "PS": {}, "CS": {}}, {}, 0
     for c in xml:
         m = re.search(r'<chunk[^>]*name="([^"]+)"', c)
         if not m:
             continue
         nm = m.group(1).split("::")[-1]
-        if nm == "CreateComputeShader":
+        if nm.startswith("Create") and nm.endswith("Shader"):
             b = re.search(r'<buffer name="pShaderBytecode"[^>]*>(\d+)<', c)
-            shaders[rid(c, "pShader")] = z.read(zn[int(b.group(1))])
+            if b:
+                shaders[rid(c, "pShader")] = z.read(zn[int(b.group(1))])
         elif nm == "CreateBuffer":
             b = re.search(r'<buffer name="InitialData"[^>]*>(\d+)<', c)
             if b:
@@ -114,18 +148,22 @@ def census_buffers(scene, z, zn, xml, rid):
                     old.extend(b"\0" * (s + len(new) - len(old)))
                 old[s : s + len(new)] = new
                 data[r] = bytes(old)
-        elif nm == "CSSetShader":
-            cur_sh = rid(c, "pShader")
-        elif nm == "CSSetConstantBuffers":
+        elif nm in ("VSSetShader", "PSSetShader", "CSSetShader"):
+            cur_sh[nm[:2]] = rid(c, "pShader")
+        elif nm in ("VSSetConstantBuffers", "PSSetConstantBuffers", "CSSetConstantBuffers"):
             start = int(re.search(r'name="StartSlot"[^>]*>(\d+)<', c).group(1))
             a = re.search(r'<array name="ppConstantBuffers"[^>]*>(.*?)</array>', c, re.S).group(1)
             for i, v in enumerate(re.findall(r">(\d+)</ResourceId>|<null[^>]*/>", a)):
-                cur_cb[start + i] = int(v or 0)
+                cur_cb[nm[:2]][start + i] = int(v or 0)
         elif nm.startswith("Draw") or nm.startswith("Dispatch") or nm in ("CopyResource", "CopySubresourceRegion", "ClearRenderTargetView", "ClearUnorderedAccessViewFloat", "GenerateMips"):
             seq += 1
-            if nm == "Dispatch" and shaders.get(cur_sh) in lib:
-                for slot, r in cur_cb.items():
-                    out[(seq, slot)] = data.get(r, b"")
+            stages = ("CS",) if nm.startswith("Dispatch") else ("PS", "VS") if nm.startswith("Draw") else ()
+            for st in stages:
+                if shaders.get(cur_sh.get(st)) not in lib:
+                    continue
+                for slot, r in cur_cb[st].items():
+                    if data.get(r):
+                        out.setdefault((seq, slot), data[r])
     return out
 
 

@@ -427,6 +427,17 @@ priv fn ge_encode_base_passes(enc: u64, mut r: GpuRenderer, cam_frust: CFrustum,
 }
 
 /// Encodes Pass 1.25: CSM Shadow Depth (via per-instance culled RenderBundles) + R32 Resolve + `FShadowProjectionPS5true` 6x6 PCF.
+/// @derived FDeferredShadingSceneRenderer::RenderLightFunction (ShooterGame.pdb)
+priv fn ge_fs_light_fn(enc: u64, mut b: std.bytes.Bytes, dst: u64, lf: GpuLightFn) -> u32 needs { WgpuFfi } {
+    if dst == 0u64 || lf.pipe == 0u64 || lf.bg == 0u64 { return 0u32 }
+    let rp = ge_begin_c1(enc, mut b, dst, WGPU_LOAD_LOAD, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    WgpuFfi.rpass_set_pipeline(rp, lf.pipe); WgpuFfi.rpass_set_bg(rp, 0u32, lf.bg)
+    WgpuFfi.rpass_set_vb(rp, 0u32, lf.vbo, 0u64, 0u64)
+    WgpuFfi.rpass_draw(rp, 3u32, 1u32, 0u32, 0u32)
+    WgpuFfi.rpass_end(rp)
+    1u32
+}
+
 /// @derived FDeferredShadingSceneRenderer::RenderShadowDepthMaps (ShooterGame.pdb)
 priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats) -> u32 needs { WgpuFfi } {
     let ism_p = r.sh_h[0u64]; let land_p = r.sh_h[1u64]; let msk_p = r.sh_h[2u64]
@@ -551,6 +562,8 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
         }
         WgpuFfi.rpass_end(shp); fs.main_draw_calls += 1u32; sh_exec_all |= (1u32 << 9u32)
     }
+    // The sun's light function goes into the same mask, after every shadow projection.
+    fs.main_draw_calls += ge_fs_light_fn(enc, mut r.scratch_rp, r.targets.light_atten_view, r.light_fn)
     sh_exec_all
 }
 
@@ -704,6 +717,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
     let shadow_m = gr_shadow_distance_m(r.pp_cfg.view_of())
     let csm_h = ge_fnv_mix(ge_frustum_hash(cam_frust, ao_int.to_bits().to_u64() ^ (shadow_m.to_bits().to_u64() << 32u64)), r.scratch_uf[36u64].to_bits().to_u64() ^ (r.scratch_uf[37u64].to_bits().to_u64() << 32u64))
+    gpu_light_fn_update(r.light_fn, r.scratch_uf.view_of())
     if r.last_csm_cb_hash != csm_h {
         r.cached_c_frusts = gc_update_csm_and_ssao_cbs(
             r.scratch_uf.view_of(), r.targets.width, r.targets.height, ao_int,
@@ -945,6 +959,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
             if is_vm || frustum_accepts_aabb(cam_frust, ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z) { r.scratch_vis[i] = 1u8; fs.visible_slots += 1u32 } else { fs.culled_slots += 1u32 }
         }
         let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
+        gpu_light_fn_update(r.light_fn, u_f.view_of())
         r.cached_c_frusts = gc_update_csm_and_ssao_cbs(u_f.view_of(), r.targets.width, r.targets.height, ao_int, r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[77u64], r.pvs_h[62u64], r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64], gr_shadow_distance_m(r.pp_cfg.view_of()), mut r.csm_far_depth, mut r.csm_reach_depth)
         let t1 = std.sys.Clock.now()
         let old_b = r.base_bnd; let (has_vm, _bb) = ge_encode_base_passes(enc, mut r, cam_frust, u_f[32u64], u_f[33u64], u_f[34u64], mut fs); let hit_b = if old_b != 0u64 && old_b == r.base_bnd { 1u32 } else { 0u32 }
@@ -1011,6 +1026,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
         } else { fs.culled_slots += 1u32 }
     }
     let ao_int = if r.pp_cfg_set { r.pp_cfg[16u64] } else { 0.72f32 }
+    gpu_light_fn_update(r.light_fn, u_f.view_of())
     r.cached_c_frusts = gc_update_csm_and_ssao_cbs(u_f.view_of(), r.targets.width, r.targets.height, ao_int, r.pvs_h[59u64], r.pvs_h[60u64], r.pvs_h[61u64], r.pvs_h[77u64], r.pvs_h[62u64], r.pvs_h[47u64], r.pvs_h[48u64], r.pvs_h[51u64], r.pvs_h[52u64], r.pvs_h[55u64], gr_shadow_distance_m(r.pp_cfg.view_of()), mut r.csm_far_depth, mut r.csm_reach_depth)
     if pm == 3u32 {
         let tb0 = std.sys.Clock.now()

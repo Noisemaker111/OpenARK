@@ -42,7 +42,7 @@ pub fn ActorInventory.has_ingredients(inv: ActorInventory, recipe: CookedRecipe)
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0), UPrimalItem::AddToCraftQueue
 pub fn ActorInventory.queue_craft(mut inv: ActorInventory, book: RecipeBook, kind: u16, crafter: u64) -> Result<bool, str> {
-    if item_spec(kind).kind == ITEM_NONE || !inv.has_engram(kind) { return .Err("engram not learned") }
+    if kind == ITEM_NONE || !inv.has_engram(kind) { return .Err("engram not learned") }
     let .Some(ri) = book.index_of(kind) else { return .Err("no cooked recipe") }
     if !inv.has_ingredients(book.recipes[ri]) { return .Err("missing ingredients") }
     for i in 0..inv.craft_queue.len() {

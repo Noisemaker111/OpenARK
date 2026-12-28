@@ -122,13 +122,14 @@ int32_t wgpu_ffi_release(uint64_t h);
         if (ai.device.data && n > 0u) memcpy(g_wf_adp_name, ai.device.data, n);
         g_wf_adp_name[n] = '\0'; g_wf_api.wgpuAdapterInfoFreeMembers(ai);
     }
-    WGPUFeatureName req_feats[5]; size_t n_feats = 0u;
+    WGPUFeatureName req_feats[6]; size_t n_feats = 0u;
     g_wf_has_bc = g_wf_api.wgpuAdapterHasFeature(g_wf_adp, WGPUFeatureName_TextureCompressionBC) ? 1u : 0u;
     if (g_wf_has_bc) req_feats[n_feats++] = WGPUFeatureName_TextureCompressionBC;
     if (g_wf_api.wgpuAdapterHasFeature(g_wf_adp, WGPUFeatureName_Depth32FloatStencil8)) req_feats[n_feats++] = WGPUFeatureName_Depth32FloatStencil8;
     if (g_wf_api.wgpuAdapterHasFeature(g_wf_adp, WGPUFeatureName_RG11B10UfloatRenderable)) req_feats[n_feats++] = WGPUFeatureName_RG11B10UfloatRenderable;
     /* TrueSKY samples its RGBA32F tables with linear filtering and composites with SV_Target1. */
     if (g_wf_api.wgpuAdapterHasFeature(g_wf_adp, WGPUFeatureName_Float32Filterable)) req_feats[n_feats++] = WGPUFeatureName_Float32Filterable;
+    if (g_wf_api.wgpuAdapterHasFeature(g_wf_adp, WGPUFeatureName_Float32Blendable)) req_feats[n_feats++] = WGPUFeatureName_Float32Blendable;
     if (g_wf_api.wgpuAdapterHasFeature(g_wf_adp, WGPUFeatureName_DualSourceBlending)) req_feats[n_feats++] = WGPUFeatureName_DualSourceBlending;
     WGPUDeviceDescriptor dd = WGPU_DEVICE_DESCRIPTOR_INIT;
     if (n_feats > 0u) { dd.requiredFeatureCount = n_feats; dd.requiredFeatures = req_feats; }

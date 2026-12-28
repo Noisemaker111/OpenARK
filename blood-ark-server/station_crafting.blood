@@ -6,7 +6,7 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10)
 fn ArkServer.station_lists(mut srv: ArkServer, kind: u64, recipe_kind: u16) -> bool {
     if kind >= srv.container_blueprints.len() { return false }
-    let want = item_spec(recipe_kind).blueprint_path
+    let want = srv.item_guids.class_path_of(recipe_kind)
     for i in 0..srv.container_blueprints[kind].len() {
         let (guid, _) = srv.container_blueprints[kind][i]
         if srv.guid_cache.register_static_path(want.clone(), Guid.zero()) == guid { return true }
@@ -17,10 +17,25 @@ fn ArkServer.station_lists(mut srv: ArkServer, kind: u64, recipe_kind: u16) -> b
 /// The item whose class a client knows by this id.
 /// @derived ShooterGameServer.pdb UPrimalItem::StaticClass, FItemNetInfo ItemArchetype
 fn ArkServer.kind_of_class(srv: ArkServer, class: NetworkGuid) -> u16 {
-    for kind in 1u16..=MAX_ITEM_KIND {
+    for kind in 1u16..=MAX_ITEM_KIND + srv.item_guids.loaded.len().to_u32().to_u16() {
         if srv.item_guids.guid_for(kind) == class { return kind }
     }
     ITEM_NONE
+}
+
+/// The kind of a listed recipe's class. A mod's own item is outside the catalog, so its class and
+/// its cost are read the first time somebody crafts it.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0), UPrimalItem::BaseCraftingResourceRequirements
+fn ArkServer.load_recipe(mut srv: ArkServer, class: NetworkGuid) -> u16 needs { std.sys.Fs } {
+    let known = srv.kind_of_class(class)
+    if known != ITEM_NONE && known <= MAX_ITEM_KIND { return known }
+    let .Some(path) = srv.guid_cache.full_path(class) else { return known }
+    let kind = srv.load_item_class(class_name_of(package_of_class_path(path.clone())))
+    if kind == ITEM_NONE || srv.recipes.index_of(kind).is_some() { return kind }
+    if read_cooked_recipe_of(srv.dino_registry.roots.clone(), kind, path) is .Some(made) {
+        if !made.ingredients.is_empty() { srv.recipes.recipes.push(made) }
+    }
+    kind
 }
 
 /// Stations with an activation toggle only craft while switched on.
@@ -37,7 +52,7 @@ fn ArkServer.station_running(srv: ArkServer, si: u64) -> bool {
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0), AShooterPlayerState engram ownership
-fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, item_id: ItemNetId) {
+fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, item_id: ItemNetId) needs { std.sys.Fs } {
     if ai >= srv.inventories.len() || ai >= srv.gameplay.len() { return }
     let team = srv.gameplay.targeting_team[ai]
     let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
@@ -48,7 +63,7 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
     let recipe_kind: u16 = if listed != ITEM_NONE {
         listed
     } else if srv.nth_listed_recipe(at, item_id) is .Some(n) {
-        srv.kind_of_class(srv.listed_recipes(at)[n].0)
+        srv.load_recipe(srv.listed_recipes(at)[n].0)
     } else if item_id.item_id1 >= 1u32 && item_id.item_id1 <= MAX_ITEM_KIND.to_u32() {
         item_id.item_id1.to_u16()
     } else {
