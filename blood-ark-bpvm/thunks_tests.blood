@@ -768,3 +768,49 @@ test "census coverage, extended pdb thunks, chunked aot, and real cooked bluepri
         }
     }
 }
+
+test "a weapon says whether it can reload, and an item whether it may be dropped" {
+    let host = ArkNativeHost.new()
+    let gun = host.memory.spawn_object("Gun", "ShooterWeapon")
+    let config: Vec<StructFieldEntry> = [StructFieldEntry { name: "AmmoPerClip", val: .Int(5i32) }]
+    host.keep(gun, "WeaponConfig", .Struct { type_name: "WeaponData", fields: move config })
+    let cases: [(i32, i32, i32, bool); 5] = [(0i32, 3i32, 0i32, true), (0i32, 0i32, 0i32, false), (5i32, 3i32, 0i32, false), (0i32, 3i32, 2i32, false), (0i32, 3i32, 1i32, true)]
+    for i in 0..cases.len() {
+        let (clip, spare, state, may) = cases[i]
+        host.keep(gun, "CurrentAmmoInClip", .Int(clip))
+        host.keep(gun, "CurrentAmmo", .Int(spare))
+        host.keep(gun, "CurrentState", .Int(state))
+        let (said, _) = call_thunk(mut host, .Some(gun), .Some("ShooterWeapon"), "CanReload", [])?
+        assert said == .Some(.Bool(may))
+    }
+    let item = host.memory.spawn_object("Hat", "PrimalItem")
+    host.keep(item, "bAllowRemovalFromInventory", .Bool(true))
+    let (free, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "CanDrop", [])?
+    assert free == .Some(.Bool(true))
+    host.keep(item, "bIsEngram", .Bool(true))
+    let (kept, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "CanDrop", [])?
+    assert kept == .Some(.Bool(false))
+}
+
+test "taking a change off a survivor ends it and what it said, and leaves the others" {
+    let host = ArkNativeHost.new()
+    let health = host.memory.spawn_object("Health", "PrimalCharacterStatusComponent")
+    let (one, two) = (host.memory.spawn_object("One", "Actor"), host.memory.spawn_object("Two", "Actor"))
+    let changes: Vec<Value> = []
+    for (who, told) in [(one, 3i32), (two, 4i32), (one, 4i32)] {
+        let fields: Vec<StructFieldEntry> = [
+            StructFieldEntry { name: "Instigator", val: .Object(.Some(who)) }, StructFieldEntry { name: "ValueType", val: .Int(1i32) },
+            StructFieldEntry { name: "bSetValue", val: .Bool(true) }, StructFieldEntry { name: "bSetAdditionalValue", val: .Bool(true) },
+            StructFieldEntry { name: "StatusValueModifierDescriptionIndex", val: .Int(told) },
+        ]
+        changes.push(.Struct { type_name: "PrimalCharacterStatusValueModifier", fields: move fields })
+    }
+    host.keep(health, "StatusValueModifiers", .Array(move changes))
+    host.keep(health, "StatusValueModifierDescriptionIndices", .Array([.Int(3i32), .Int(4i32)]))
+    host.keep(health, "AdditionalStatusValues", .Array([.Float(7.0f32), .Float(8.0f32)]))
+    let _ = call_thunk(mut host, .Some(health), .Some("PrimalCharacterStatusComponent"), "RemoveStatusValueModifierByInstigator", [.Object(.Some(one))])?
+    let .Array(left) = host.held(health, "StatusValueModifiers") else { assert false; return }
+    assert left.len() == 1u64 && left[0].get_struct_field("Instigator").as_object() == .Some(two)
+    assert host.held(health, "StatusValueModifierDescriptionIndices") == .Array([.Int(4i32)])
+    assert host.held(health, "AdditionalStatusValues") == .Array([.Float(7.0f32), .Float(0.0f32)])
+}
