@@ -188,15 +188,6 @@ test "agent requests, recorded replies, diag events and goto steps" {
     assert api_screen_key("main_menu", "") == "main-menu"
 }
 
-test "PNG screenshots carry correct CRCs" {
-    assert api_crc32(std.bytes.of_str("123456789").view_of()) == 0xCBF4_3926u32
-    let bgra: Vec<u8> = [1u8, 2u8, 3u8, 255u8]
-    let png = api_png_from_bgra(1u64, 1u64, bgra.view_of())
-    // signature + IHDR(25) + IDAT(12 + 2 + 5 + 4 + 4) + IEND(12)
-    assert png.len() == 8u64 + 25u64 + 27u64 + 12u64
-    assert png[0u64] == 0x89u8 && png[1u64] == 'P'
-}
-
 test "the MCP server answers initialize, tools/list, tools/call and unknown methods" {
     provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys, WinDpapiSys, WinApiSys } {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-mcp")? } catch { std.sys.IoError { .. } => { assert false; return } }

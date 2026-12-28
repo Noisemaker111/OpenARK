@@ -601,7 +601,6 @@ priv fn apply_live(c: Cluster, by: str, move reasons: Vec<str>, difficulty: bool
     }
     let results: Vec<std.json.Value> = []
     let hot = 0u64
-    let dynamic = 0u64
     for i in 0u64..order.len() {
         let (map, players) = order[i]
         let title = cl_title(c, map)
@@ -611,7 +610,7 @@ priv fn apply_live(c: Cluster, by: str, move reasons: Vec<str>, difficulty: bool
                 .Ok(_) => save_note = "saved (${std.text.show(players)} on)",
                 .Err(e) => {
                     record_live_change(c, by, map, "live_settings", "apply live settings", "refused", e.message)
-                    results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(0u64)), ("dynamic_config_ok", jbool(false)), ("hot_reload_active", jbool(false))]))
+                    results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(0u64)), ("hot_reload_active", jbool(false))]))
                     continue
                 }
             }
@@ -623,10 +622,9 @@ priv fn apply_live(c: Cluster, by: str, move reasons: Vec<str>, difficulty: bool
         let applied_before = read_opt_text(applied) ?? ""
         if (try write_text_atomic(std.path.join(dir, "live-settings.kv"), live_settings_text(c, map))) is .Err(_) {
             record_live_change(c, by, map, "live_settings", "apply live settings", "refused", "could not write live-settings.kv")
-            results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(0u64)), ("dynamic_config_ok", jbool(false)), ("hot_reload_active", jbool(false))]))
+            results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(0u64)), ("hot_reload_active", jbool(false))]))
             continue
         }
-        let dyn_ok = (try map_rcon(c, map, "ForceUpdateDynamicConfig")) is .Ok(_)
         let count = loop (k: u64 = 0u64) {
             let found = match applied_count(retro, retro_before) {
                 .Some(n) => Option.Some(n),
@@ -641,12 +639,9 @@ priv fn apply_live(c: Cluster, by: str, move reasons: Vec<str>, difficulty: bool
         if count.is_some() {
             hot += 1u64
         }
-        if dyn_ok {
-            dynamic += 1u64
-        }
         let n = count ?? 0u64
         record_live_change(c, by, map, "live_settings", "apply live settings", if players > 0u64 { "saved_and_applied" } else { "applied" }, "$save_note; live_applied=${std.text.show(n)}, hot_reload=${if count.is_some() { "true" } else { "false" }}")
-        results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(n)), ("dynamic_config_ok", jbool(dyn_ok)), ("hot_reload_active", jbool(count.is_some()))]))
+        results.push(jobj([("map", jstr(map)), ("title", jstr(title)), ("live_applied", juint(n)), ("hot_reload_active", jbool(count.is_some()))]))
     }
     let note = if results.is_empty() {
         "Saved. Maps will use these settings when started."
@@ -654,8 +649,6 @@ priv fn apply_live(c: Cluster, by: str, move reasons: Vec<str>, difficulty: bool
         "Saved. Restart running maps to apply: ${std.text.join(reasons, ", ")}."
     } else if hot > 0u64 {
         "Applied live on ${std.text.show(results.len())} running map(s) — no restart needed."
-    } else if dynamic > 0u64 {
-        "Saved and triggered live dynamic config. One handover activates full instant hot-reload for all remaining settings."
     } else {
         "Saved. Running maps will pick up changes after one handover (to load live hot-reload)."
     }

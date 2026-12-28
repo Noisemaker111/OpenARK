@@ -776,7 +776,6 @@ pub struct MapLiveResult {
     pub map: String,
     pub title: String,
     pub live_applied: usize,
-    pub dynamic_config_ok: bool,
     pub hot_reload_active: bool,
 }
 
@@ -788,8 +787,7 @@ pub struct LiveApplyReport {
 }
 
 /// Immediately writes updated ini files + `live-settings.kv` for every running map
-/// (empty maps first, saving populated maps before applying), triggers ARK's native
-/// `ForceUpdateDynamicConfig` over RCON, waits briefly for `liblivemods.so` / `libarkfix.so`
+/// (empty maps first, saving populated maps before applying), waits briefly for `liblivemods.so`
 /// to confirm its hot-reload receipt, and records every live-map change in the audit log.
 pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<String>, difficulty_changed: bool) -> LiveApplyReport {
     let active_maps = running(c).await;
@@ -821,7 +819,6 @@ pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<Stri
                         map,
                         title,
                         live_applied: 0,
-                        dynamic_config_ok: false,
                         hot_reload_active: false,
                     });
                     continue;
@@ -846,7 +843,6 @@ pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<Stri
         if std::fs::write(&tmp, &kv).is_ok() {
             let _ = std::fs::rename(&tmp, &kv_path);
         }
-        let dyn_ok = rcon(c, &map, "ForceUpdateDynamicConfig").await.is_ok();
         // Wait up to 2.0 s via inotify for liblivemods.so's live-retro.json (or libarkfix.so's live-applied.json).
         let map_dir = c.map_dir(&map);
         let rp = retro_path.clone();
@@ -886,7 +882,6 @@ pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<Stri
             map,
             title,
             live_applied: live_count,
-            dynamic_config_ok: dyn_ok,
             hot_reload_active: hot_active,
         });
     }

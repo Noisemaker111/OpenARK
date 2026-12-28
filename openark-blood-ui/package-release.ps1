@@ -280,3 +280,6 @@ try {
 finally {
     Set-Location $origLoc
 }
+
+# Everything above passed. Without this the script ends with the last exe's code, and "join with no server" exits 2.
+exit 0
