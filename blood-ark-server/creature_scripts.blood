@@ -42,6 +42,8 @@ pub struct CreatureScripts {
     pub bodies: Vec<ScriptBody>
     /// Where in `bodies` each is, by `ArkServer.script_key`.
     by_key: Map<u64, u64>
+    /// The same, by script object.
+    by_object: Map<u64, u64>
     /// The state objects of their attacks, by body and attack.
     states: Map<u64, blood_ark_bpvm.ObjectId>
     /// The tick everyone awake was last put in place.
@@ -56,7 +58,7 @@ pub struct CreatureScripts {
 pub fn CreatureScripts.none() -> CreatureScripts {
     CreatureScripts {
         rt: .None, species: Map.new<u64, ScriptedSpecies>(), packages: Map.new<str, str>(),
-        bodies: Vec.new<ScriptBody>(), by_key: Map.new<u64, u64>(), states: Map.new<u64, blood_ark_bpvm.ObjectId>(), placed: std.u64.MAX, saved: Map.new<u64, Vec<(str, blood_ark_bpvm.Value)>>(),
+        bodies: Vec.new<ScriptBody>(), by_key: Map.new<u64, u64>(), by_object: Map.new<u64, u64>(), states: Map.new<u64, blood_ark_bpvm.ObjectId>(), placed: std.u64.MAX, saved: Map.new<u64, Vec<(str, blood_ark_bpvm.Value)>>(),
     }
 }
 
@@ -67,6 +69,7 @@ fn CreatureScripts.package_named(s: CreatureScripts, class: str) -> Option<str> 
 fn CreatureScripts.forget_world(mut s: CreatureScripts) {
     s.bodies.clear()
     s.by_key.clear()
+    s.by_object.clear()
     s.states.clear()
     s.saved.clear()
 }
