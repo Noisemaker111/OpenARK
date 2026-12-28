@@ -201,9 +201,8 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 srv.snap_wiring(srv.structures.structures.len() - 1u64)
                 srv.piece_built(srv.structures.structures.len() - 1u64, snapped)
                 if inv_item_opt.is_some() {
-                    let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
                     if srv.inventories[ai].remove_by_id(pargs.place_using_item_id, 1u32) is .Some((_, rem, _)) {
-                        srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
+                        srv.weigh(ai)
                         srv.tell_spent(.Actor { i: ai }, [(pargs.place_using_item_id, rem)].to_vec(), false)
                     }
                 }
