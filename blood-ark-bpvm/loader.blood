@@ -1220,7 +1220,7 @@ pub fn census_package_bytes(data: [u8], mut census: TokenCensus) -> u64 fails { 
 
 /// Loads all Blueprint classes, CDO default values, script structs, and functions from raw `.uasset` bytes.
 /// A function with its parameters and variables, which lie in the exports after it.
-priv fn compile_field(fields: Map<i32, DecodedField>, df: DecodedField, owner_name: str, tbl: CompileSymbols) -> CompiledFunction {
+priv fn compile_field(package: str, fields: Map<i32, DecodedField>, df: DecodedField, owner_name: str, tbl: CompileSymbols) -> CompiledFunction {
     let params: Vec<ParamDesc> = []
     let locals: Vec<ParamDesc> = []
     let cur = df.children
@@ -1232,7 +1232,9 @@ priv fn compile_field(fields: Map<i32, DecodedField>, df: DecodedField, owner_na
         if (pd.flags & CPF_PARM) != 0 { params.push(move pd) } else { locals.push(move pd) }
         cur = pf.next
     }
-    compile_raw_script(df.name, owner_name, df.func_flags, move params, move locals, df.script, tbl)
+    let f = compile_raw_script(df.name, owner_name, df.func_flags, move params, move locals, df.script, tbl)
+    f.package = package.clone()
+    f
 }
 
 /// Compiles the one function a package holds as export `idx`, as loading the whole package would have.
@@ -1251,7 +1253,7 @@ priv fn compile_export(data: [u8], idx: i32, homes: Map<str, str>, package: str)
         fields.insert(cur, move pf)
         cur = next
     }
-    compile_field(fields, df, resolve_pkg_sym(pkg, e.outer).name, build_pkg_compile_symbols(pkg))
+    compile_field(package, fields, df, resolve_pkg_sym(pkg, e.outer).name, build_pkg_compile_symbols(pkg))
 }
 
 /// Function `id` ready to run: a copy of the compiled one, or compiled now from its package when nobody called it before.
@@ -1470,7 +1472,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                     host.functions.push(compile_raw_script(df.name, owner_name, df.func_flags, [], [], RawScript.empty(), CompileSymbols.empty()))
                     host.uncompiled.insert(fn_id, (host.sources.len(), idx))
                 } else {
-                    host.functions.push(compile_field(fields, df, owner_name, tbl))
+                    host.functions.push(compile_field(package, fields, df, owner_name, tbl))
                 }
                 fn_id_by_export.insert(idx, fn_id)
                 summary.functions.push((owner_name.clone(), df.name.clone()))

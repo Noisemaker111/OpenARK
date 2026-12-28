@@ -4,6 +4,17 @@
 interpreter, inside the emulator of [stock-answers](stock-answers.md), and in ours (`blood-ark-bpvm`). Both start from the
 same object in the same state with the same inputs and the same dice. Nobody names a script to it: it walks the list.
 
+## Evidence that the client started a script
+
+A comparison can call a script directly. The client list also needs evidence that gameplay entered it.
+On the client gameplay host call `record_client_starts()` before the run and load each cooked class with
+`load_package_named` using its mounted `/Game/...` name. Save `client_start_rows()` from that host in
+`client-answers/script-starts.tsv`. It returns tab-separated package and function pairs in sorted order.
+A fresh recording clears previous entries. Each interpreter frame counts once per pair, including nested
+calls and inherited functions under their defining package. Entering a body says nothing about whether it
+finished or matched. Dedicated servers, watched comparisons and anonymous loads supply no starts.
+This observes the interpreter only. The ahead-of-time compiler has a separate entry path.
+
 ## What is asked
 
 `stock-answers/script_questions.py` reads a script's bytecode (`script_code.py`), makes an object of its class as ARK's own
