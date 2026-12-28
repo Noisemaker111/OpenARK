@@ -3,6 +3,7 @@
 /// with what stock left in the output. Every call with a stock output must reproduce it.
 namespace blood_ark_client
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
 priv struct RpTex {
     name: str
     uav: bool
@@ -16,6 +17,7 @@ priv struct RpTex {
     expected: Vec<u8>
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
 priv fn rp_format(fmt: str) -> (u32, u32, str) {
     if fmt == "R32G32B32A32_FLOAT" { (0x29u32, 16u32, "rgba32float") }
     else if fmt == "R32_FLOAT" { (WGPU_FMT_R32_FLOAT, 4u32, "r32float") }
@@ -25,16 +27,19 @@ priv fn rp_format(fmt: str) -> (u32, u32, str) {
     else { (0u32, 0u32, "") }
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
 priv fn rp_u32(s: str) -> u32 {
     try { std.num.parse_u64(s)?.to_u32() } catch { std.Malformed { .. } => 0u32, std.Overflow { .. } => 0u32 }
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
 priv fn rp_read(path: str) -> Vec<u8> needs { std.sys.Fs } {
     try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
 }
 
 /// Dispatches one exported call and returns how many outputs had a stock reference and how
 /// many of those matched it (at least 99% of written texels).
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
 priv fn rp_call(dir: str, passes: [TsPass], states: [TsState]) -> (u64, u64) needs { std.sys.Fs, WgpuFfi } {
     let manifest = try { std.sys.Fs.read_text("$dir/manifest.txt")? } catch { std.sys.IoError { .. } => return (0u64, 0u64), std.Malformed { .. } => return (0u64, 0u64) }
     let lines = manifest.lines()
@@ -174,6 +179,7 @@ priv fn rp_call(dir: str, passes: [TsPass], states: [TsState]) -> (u64, u64) nee
     (referenced, matched)
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
 test "stock TrueSKY compute calls replay through our translation" {
     provide { std.sys.Host, WgpuFfi } {
         let .Some(replay) = std.sys.Env.var("TRUESKY_REPLAY_DIR") else { return }

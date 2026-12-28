@@ -1,5 +1,6 @@
 namespace blood_ark_client
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo
 test "stock TrueSKY effects name the sky and cloud passes and their constants" {
     provide { std.sys.Host } {
     let .Some(root) = dxbc_find_ark_root() else { return }
@@ -22,11 +23,13 @@ test "stock TrueSKY effects name the sky and cloud passes and their constants" {
 
 /// Passes stock ARK's frame does not run here: multisampled variants, Simul's debug views,
 /// the CPU readback queries and the second-bounce light update.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo
 priv fn ts_unused_pass(name: str) -> bool {
     name.contains("msaa") || name.contains("MS") || name.contains("_ms/") || name.starts_with("debug/")
         || name.contains("queries") || name.contains("secondary_compute") || name.contains("resolve_depth")
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo
 test "every TrueSKY pass stock can run translates with no skipped instruction" {
     provide { std.sys.Host } {
     let .Some(root) = dxbc_find_ark_root() else { return }

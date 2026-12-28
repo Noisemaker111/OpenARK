@@ -7,6 +7,7 @@ namespace blood_ark_client
 
 /// One effect pass: `file/group/technique/pass` (empty parts left out), its shaders, and the
 /// names of the state blocks it sets (`file/BlockName`, empty when it leaves a state alone).
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 pub struct TsPass {
     pub name: str
     pub depth: str
@@ -20,23 +21,27 @@ pub struct TsPass {
 /// One `LHS = value` line of a sampler, blend, depth or rasterizer block, numbered as
 /// Effects11 numbers them (`EffectStateBase11.h`): e.g. 45 Filter, 46..48 AddressU..W,
 /// 37 BlendEnable, 38 SrcBlend, 39 DestBlend.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 pub struct TsSetting {
     pub state: u32
     pub index: u32
     pub value: u32
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 pub struct TsState {
     pub name: str
     pub settings: Vec<TsSetting>
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 pub struct TsEffects {
     pub passes: Vec<TsPass>
     pub states: Vec<TsState>
 }
 
 /// A member of a constant buffer, by the name the shader was compiled with.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 pub struct TsConst {
     pub buffer: str
     pub slot: u32
@@ -49,6 +54,7 @@ pub struct TsConst {
 
 /// A bound resource: `kind` is `D3D_SHADER_INPUT_TYPE` (0 cbuffer, 2 texture, 3 sampler,
 /// 4 RWTexture, 5 structured, 6 RWStructured), `dim` is `D3D_SRV_DIMENSION`.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 pub struct TsBind {
     pub name: str
     pub kind: u32
@@ -56,16 +62,19 @@ pub struct TsBind {
     pub slot: u32
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 pub struct TsReflect {
     pub consts: Vec<TsConst>
     pub binds: Vec<TsBind>
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 priv fn ts_u32(d: [u8], off: u64) -> u32 {
     if off + 4u64 > d.len() { return 0u32 }
     std.bytes.load_u32_le(d, off)
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 priv fn ts_str(d: [u8], off: u64) -> str {
     let end = off
     while end < d.len() && d[end] != 0u8 { end += 1u64 }
@@ -73,6 +82,7 @@ priv fn ts_str(d: [u8], off: u64) -> str {
     try { std.text.from_utf8_slice(d[off..end])? } catch { std.Malformed { .. } => "" }
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 priv fn ts_copy(d: [u8], off: u64, len: u64) -> Vec<u8> {
     if off + len > d.len() { return [] }
     let out = Vec.with_capacity<u8>(len)
@@ -81,12 +91,14 @@ priv fn ts_copy(d: [u8], off: u64, len: u64) -> Vec<u8> {
 }
 
 /// Cursor over the structured part of an `fx_5_0` effect (`EffectBinaryFormat.h`).
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 priv struct TsCursor {
     at: u64
     un: u64
     bad: bool
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 priv fn ts_next(d: [u8], mut c: TsCursor) -> u32 {
     if c.at + 4u64 > d.len() {
         c.bad = true
@@ -97,6 +109,7 @@ priv fn ts_next(d: [u8], mut c: TsCursor) -> u32 {
     v
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 priv fn ts_skip_words(d: [u8], mut c: TsCursor, n: u32) {
     for _i in 0..n {
         if c.bad { return }
@@ -105,6 +118,7 @@ priv fn ts_skip_words(d: [u8], mut c: TsCursor, n: u32) {
 }
 
 /// `SBinaryType`: name, variable class, element count, ..., then the object kind.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 priv fn ts_skip_annotations(d: [u8], mut c: TsCursor) {
     let n = ts_next(d, mut c)
     for _i in 0..n {
@@ -117,6 +131,7 @@ priv fn ts_skip_annotations(d: [u8], mut c: TsCursor) {
     }
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 priv fn ts_object_init(d: [u8], mut c: TsCursor, obj: u32, count: u32, mut settings: Vec<TsSetting>) {
     for _i in 0..count {
         if c.bad { return }
@@ -146,6 +161,7 @@ priv fn ts_object_init(d: [u8], mut c: TsCursor, obj: u32, count: u32, mut setti
     }
 }
 
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 priv fn ts_join_name(mut out: std.bytes.Bytes, part: str) {
     if part.is_empty() { return }
     if !out.is_empty() { out.push_byte(47u8) }
@@ -153,6 +169,7 @@ priv fn ts_join_name(mut out: std.bytes.Bytes, part: str) {
 }
 
 /// Reads the shader program type from `SHEX`/`SHDR`: 0 pixel, 1 vertex, 5 compute.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (fx_5_0 EffectBinaryFormat.h, DXBC RDEF)
 priv fn ts_program_type(dx: [u8]) -> u32 {
     let loc = match dxbc_find_chunk(dx, 83u8, 72u8, 69u8, 88u8) {
         .Some(v) => v
