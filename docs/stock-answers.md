@@ -120,6 +120,10 @@ show, whether the weapon's rounds come out, what it is loaded with from then on,
 And every item is loaded out of a save (family `item_kept`), old, new, a blueprint, on the hotbar and worn, to see which ones
 ARK throws away. Not asked: official servers, an event that brings items back, and custom recipes.
 
+What an item is called (family `item_says`: three of one, a fine one, its blueprint, its engram and a coloured one, by the long
+and the short name), whether it may be used where it lies, and whom taking an egg angers are asked for every item too. Not
+asked: a name with what the weapon is loaded with in it, and whether an item is broken.
+
 Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
 much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a
 creature, a tool, an arrow and every kind of damage it names, lightly and past its end. Both sides roll the same dice. A
