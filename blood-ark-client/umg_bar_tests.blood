@@ -99,10 +99,25 @@ test "canvas text is centred line by line in the font's own pixels" {
     let bank = UmgAssetBank.new()
     bank.font_page_slots.insert("0:0", 3u32)
     let quads = Vec.new<UmgDrawQuad>()
-    let at = UmgCanvasText { x: 100.0f32, y: 100.0f32, width: 200.0f32, scale_x: 0.5f32, scale_y: 0.5f32, center_x: true, center_y: true, line_spacing: -7.0f32 }
+    let at = UmgCanvasText { x: 100.0f32, y: 100.0f32, width: .Some(200.0f32), scale_x: 0.5f32, scale_y: 0.5f32, center_x: true, center_y: true, line_spacing: -7.0f32 }
     let screen = UmgRect.new(0.0f32, 0.0f32, 400.0f32, 400.0f32)
-    umg_canvas_text(mut quads, 0i32, "ab\n\nc", font, 0u64, bank, at, UmgColor.white(), screen)
+    umg_canvas_text(mut quads, 0i32, umg_canvas(screen, 1.0f32, screen), "ab\n\nc", font, 0u64, bank, at, UmgColor.white())
     assert quads.len() == 3u64
     assert quads[0u64].x0 == 94.75f32 && quads[0u64].y0 == 93.5f32 && quads[0u64].x1 == 99.75f32
     assert quads[2u64].x0 == 97.5f32 && quads[2u64].y0 == 100.0f32
+    // On a screen twice as large everything is, places and spacing too.
+    let twice = Vec.new<UmgDrawQuad>()
+    umg_canvas_text(mut twice, 0i32, umg_canvas(screen, 2.0f32, screen), "ab\n\nc", font, 0u64, bank, at, UmgColor.white())
+    assert twice[0u64].x0 == 189.5f32 && twice[0u64].y0 == 187.0f32 && twice[2u64].x0 == 195.0f32 && twice[2u64].y0 == 200.0f32
+}
+
+test "a text too long for its place loses its end three characters at a time" {
+    let font = bt_font()
+    let (all, _) = umg_canvas_fit(font, "abcdefghij", 109.0f32, 200.0f32, 1.0f32, 0u64)
+    let (four, wide) = umg_canvas_fit(font, "abcdefghij", 109.0f32, 80.0f32, 1.0f32, 0u64)
+    let (small, _) = umg_canvas_fit(font, "abcdefghij", 109.0f32, 80.0f32, 0.5f32, 0u64)
+    let (ten, _) = umg_canvas_fit(font, "abcdefghij", 109.0f32, 20.0f32, 1.0f32, 10u64)
+    // Seven letters and three points are as wide as all ten, four and three 76.
+    assert all == "abcdefghij" && four == "abcd..." && wide == 76.0f32
+    assert small == "abcdefg..." && ten == "abcd..."
 }

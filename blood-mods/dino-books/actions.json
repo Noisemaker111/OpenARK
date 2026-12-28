@@ -1,0 +1,349 @@
+{
+ "mod_": "Dino Books, in Blood",
+ "settings": [
+  {
+   "name": "spell-book.json",
+   "text": "{\"enabled\":true}"
+  }
+ ],
+ "always": [],
+ "not_asked": [],
+ "cases": [
+  {
+   "name": "Dino Books",
+   "starts": [
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Dino Books, a dino still waiting to mate",
+   "starts": [
+    "set 1594 NextAllowedMatingTime 1082455",
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Store a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 40"
+     ],
+     "says": [
+      {
+       "change": "gone",
+       "thing": "creature",
+       "because": "The dino is in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "gone",
+       "thing": "item",
+       "whose": "creature",
+       "place": "worn",
+       "most": 0,
+       "because": "What the dino wears stays on it in the book.",
+       "back_with": "Place a dino"
+      },
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carries is left in a bag on the ground."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "The bag it leaves."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    },
+    {
+     "name": "Place a dino",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 2"
+     ],
+     "says": [
+      {
+       "change": "moved",
+       "thing": "item",
+       "whose": "creature",
+       "place": "carried",
+       "most": 0,
+       "because": "What the dino carried is still in the bag it left when it was stored."
+      },
+      {
+       "change": "new",
+       "thing": "structure",
+       "because": "That bag."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "ExperiencePoints",
+        "CurrentStatusValues"
+       ],
+       "most": 0,
+       "because": "A dino rests in the book: it heals and gains experience."
+      },
+      {
+       "change": "changed",
+       "thing": "creature",
+       "fields": [
+        "NextAllowedMatingTime",
+        "TamedAtTime"
+       ],
+       "by": 2,
+       "most": 0,
+       "because": "What is counted in the book is kept to the second."
+      }
+     ],
+     "answers": [
+      "spellbook res ok|"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Joining",
+   "starts": [],
+   "actions": [
+    {
+     "name": "Join with the mod",
+     "does": [
+      "say arkmods hello v1026 mods=",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [
+      "arkmods spellbook"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "The pages",
+   "starts": [
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Open the book",
+     "does": [
+      "say arkmods spellbook list",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [
+      "arkmods spellbook"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Looking at a dino of your own",
+   "starts": [
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Ping it",
+     "does": [
+      "say arkmods spellbook ping {key 1594}",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [
+      "arkmods spellbook"
+     ]
+    },
+    {
+     "name": "Make it a favourite",
+     "does": [
+      "say arkmods spellbook fav {key 1594}",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [
+      "arkmods spellbook"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Without a book",
+   "starts": [
+    "stand 2821 300 1594"
+   ],
+   "actions": [
+    {
+     "name": "Try to take a dino",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [
+      "You need a dino book"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "From too far",
+   "starts": [
+    "stand 2821 90000 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Try to take a dino far away",
+     "does": [
+      "say arkmods spellbook take {key 1594}",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [
+      "spellbook res"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "A dino that is not in the book",
+   "starts": [
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Try to place it",
+     "does": [
+      "say arkmods spellbook cast {key 1594}|{spot 1594 700}|0,0,1|0",
+      "wait 3"
+     ],
+     "says": [],
+     "answers": [
+      "That dino is not in your book"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "Pointing the book",
+   "starts": [
+    "stand 2821 300 1594",
+    "give '/Game/Mods/OpenARKSpellBook/PrimalItem_DinoBook_Metal.PrimalItem_DinoBook_Metal_C'"
+   ],
+   "actions": [
+    {
+     "name": "Point at the ground",
+     "does": [
+      "say arkmods spellbook aim {spot 1594 700}|0,0,1|300|1",
+      "wait 1"
+     ],
+     "says": [],
+     "answers": [],
+     "silent": "Only other survivors near by are told, and nobody else is here."
+    }
+   ]
+  }
+ ]
+}

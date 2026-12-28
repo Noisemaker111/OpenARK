@@ -349,15 +349,15 @@ pub fn step_mounted_move(
         prof.charge_speed * speed_mult
     } else if swimming {
         let run = if can_sprint && prof.walk_speed > 0.0f32 { prof.sprint_speed / prof.walk_speed } else { 1.0f32 }
-        prof.swim_speed * run * speed_mult
+        prof.swim_speed * run * (if can_sprint { prof.run_part } else { prof.walk_part }) * speed_mult
     } else if mode == MODE_FLYING {
         (if can_sprint { prof.fly_speed * 1.25f32 } else { prof.fly_speed }) * speed_mult
     } else if mode == MODE_FALLING {
-        std.f32.max(if can_sprint { prof.sprint_speed } else { prof.walk_speed }, prof.swim_speed + prof.surface_jump.x) * speed_mult
+        std.f32.max(if can_sprint { prof.sprint_speed * prof.run_part } else { prof.walk_speed * prof.walk_part }, prof.swim_speed + prof.surface_jump.x) * speed_mult
     } else if can_sprint {
-        prof.sprint_speed * speed_mult
+        prof.sprint_speed * prof.run_part * speed_mult
     } else {
-        prof.walk_speed * speed_mult
+        prof.walk_speed * prof.walk_part * speed_mult
     }
     let max_step = max_spd * dt * 1.5f32 + 45.0f32
 

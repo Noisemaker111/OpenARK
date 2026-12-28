@@ -42,48 +42,60 @@ pub struct BodyFloor {
 @budget(max_heap_allocs: 0)
 fn BodyFloor.settling(f: BodyFloor) -> f32 { settled_height(0.0f32, f.gap, f.from_line) }
 
-/// The floor under a walking body at `center`. The body
-/// is swept down a little shorter than it is, and again narrower and far shorter when that began inside
-/// something or met an edge.
+/// What a walking body finds below it, floor or not.
+pub struct FloorLook {
+    /// What it can stand on there.
+    pub floor: Option<BodyFloor>,
+    /// Stock's `FloorDist`: how far the floor is, or all the way it looked when none holds.
+    pub distance: f32
+    /// Whether it met anything, and how far down that is.
+    pub touches: Option<f32>
+}
+
+/// The floor under a walking body at `center`.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::FindFloor (0x024d1500)
+@budget(max_heap_allocs: 0)
+fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> Option<BodyFloor> {
+    w.look_below(center, shape, walkable).floor
+}
+
+/// Looks for the floor of a walking body at `center`. The body is swept down a little shorter than it is, and again
+/// narrower and far shorter when that began inside something or met an edge; what neither can stand on, a line down its
+/// middle is tried against.
 /// `bash tools/stock-answers.sh UCharacterMovementComponent::FindFloor` compares it with ARK's own.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) Hit.Time * TraceDist - ShrinkHeight
 @budget(max_heap_allocs: 0)
-fn CollisionWorld.body_floor(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> Option<BodyFloor> {
-    let reach = shape.step_height + FLOOR_REACH
+fn CollisionWorld.look_below(w: CollisionWorld, center: Vec3, shape: CharacterCollisionShape, walkable: f32) -> FloorLook {
+    let reach = f32_max(shape.step_height + FLOOR_REACH, FLOOR_GAP_MAX)
     let barrel = f32_max(shape.half_height - shape.radius, 0.0f32)
     let radius = shape.radius
-    let shrink = barrel * 0.1f32
-    // Whether any sweep met something; with nothing at all there, stock looks no further.
-    let met = false
-    // How far the last sweep got, which stock keeps as the floor's distance when the line finds it.
-    let swept = 0.0f32
-    for turn in 0..2 {
-        let down = Vec3.new(0.0f32, 0.0f32, -(reach + shrink))
-        let segment = f32_max(shape.half_height - shrink - radius, 0.0f32)
-        let .Some(hit) = w.sweep_capsule(center, down, radius, segment, 1.0f32) else { break }
-        met = true
-        swept = if hit.start_penetrating { 0.0f32 } else { f32_max(hit.t * (reach + shrink) - shrink, -shape.radius) }
-        if hit.is_under(center, radius) {
-            let limit = match hit.placed_solid() {
-                .Some(n) => if n.to_u64() < w.static_bvh.placed.solids.len() { w.static_bvh.placed.solids[n.to_u64()].limits.creature } else { 0.0f32 }
-                .None => 0.0f32
-            }
-            let need = if limit != 0.0f32 { limit } else { walkable }
-            if !hit.is_level(need) { break }
-            let mesh = match w.static_bvh.sweep_capsule(center, down, radius, segment, 1.0f32) {
-                .Some(m) => m.face_index == hit.face_index && m.t == hit.t
-                .None => false
-            }
-            return .Some(BodyFloor { hit, mesh, gap: swept, from_line: false })
-        }
-        if turn == 1 { break }
+    let shrink = barrel * 0.100000024f32
+    let nothing = FloorLook { floor: .None, distance: reach, touches: .None }
+    let down = Vec3.new(0.0f32, 0.0f32, -(reach + shrink))
+    let .Some(first) = w.sweep_capsule(center, down, radius, f32_max(shape.half_height - shrink - radius, 0.0f32), 1.0f32) else { return nothing }
+    let hit = first
+    if !first.is_under(center, radius) {
         radius = f32_max(radius - FLOOR_EDGE - 1.0e-4f32, 0.0f32)
         shrink = barrel * 0.9f32
+        down = Vec3.new(0.0f32, 0.0f32, -(reach + shrink))
+        let .Some(again) = w.sweep_capsule(center, down, radius, f32_max(shape.half_height - shrink - radius, 0.0f32), 1.0f32) else { return nothing }
+        hit = again
     }
-    if !met { return .None }
+    let gap = f32_max(hit.t * (reach + shrink) - shrink, -f32_max(shape.radius, FLOOR_GAP_MAX))
+    let limit = match hit.placed_solid() {
+        .Some(n) => if n.to_u64() < w.static_bvh.placed.solids.len() { w.static_bvh.placed.solids[n.to_u64()].limits.creature } else { 0.0f32 }
+        .None => 0.0f32
+    }
+    if !hit.start_penetrating && gap <= reach && hit.is_level(if limit != 0.0f32 { limit } else { walkable }) {
+        let mesh = match w.static_bvh.sweep_capsule(center, down, radius, f32_max(shape.half_height - shrink - radius, 0.0f32), 1.0f32) {
+            .Some(m) => m.face_index == hit.face_index && m.t == hit.t
+            .None => false
+        }
+        return FloorLook { floor: .Some(BodyFloor { hit, mesh, gap, from_line: false }), distance: gap, touches: .Some(gap) }
+    }
     match w.floor_under_middle(center, shape, reach, walkable) {
-        .Some((hit, mesh)) => .Some(BodyFloor { hit, mesh, gap: swept, from_line: true })
-        .None => .None
+        .Some((line, mesh)) => FloorLook { floor: .Some(BodyFloor { hit: line, mesh, gap, from_line: true }), distance: gap, touches: .Some(gap) }
+        .None => FloorLook { floor: .None, distance: reach, touches: .Some(gap) }
     }
 }
 
@@ -102,6 +114,16 @@ priv fn CollisionWorld.floor_under_middle(w: CollisionWorld, center: Vec3, shape
         .None => false
     }
     .Some((hit, mesh))
+}
+
+/// How far down a body is put that looks for its height over something it cannot stand on: as if the floor were as far as it
+/// looked, but no farther than what it met.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::AdjustFloorHeight (0x024ccc90) SafeMoveUpdatedComponent sweep
+@budget(max_heap_allocs: 0)
+fn FloorLook.lowering(l: FloorLook) -> f32 {
+    let .Some(gap) = l.touches else { return 0.0f32 }
+    if l.floor is .Some(_) || l.distance <= FLOOR_GAP_MAX { return 0.0f32 }
+    f32_min(l.distance - CHARACTER_FLOOR_DIST, f32_max(gap, 0.0f32))
 }
 
 /// The height a walking body at `z` is moved to when its floor is `gap` below it: a little off the floor. A floor

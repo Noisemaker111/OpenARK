@@ -133,6 +133,12 @@ pub const PROP_LINK_NEXT: usize = 0x50;
 pub const CPF_PARM: u64 = 0x0000_0000_0000_0080;
 pub const CPF_OUT_PARM: u64 = 0x0000_0000_0000_0100;
 pub const CPF_RETURN_PARM: u64 = 0x0000_0000_0000_0400;
+/// Neither a world save nor a dino's save bytes have it (`UProperty::ShouldSerializeValue`).
+pub const CPF_TRANSIENT: u64 = 0x0000_0000_0000_2000;
+/// Written to a world save.
+pub const CPF_SAVE_GAME: u64 = 0x0000_0000_0100_0000;
+/// Written to the save bytes `GetDinoData` makes.
+pub const CPF_SAVE_DATA: u64 = 0x0010_0000_0000_0000;
 pub const CPF_REFERENCE_PARM: u64 = 0x0000_0000_0800_0000;
 pub const ARRAY_INNER: usize = 0x70;
 pub const STRUCT_PROP_STRUCT: usize = 0x70;

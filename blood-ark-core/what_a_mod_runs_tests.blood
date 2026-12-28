@@ -19,7 +19,7 @@ test "a function nobody wrote does nothing, one with any bytecode may do anythin
 }
 
 test "a mod is held back for whatever runs that nobody could look at" {
-    let quiet = ModRuns { mod_: "Nice Torch", code: "", blueprints: [], libraries: [], unread: [] }
+    let quiet = ModRuns { mod_: "Nice Torch", code: "", library: "", blueprints: [], libraries: [], unread: [] }
     assert quiet.only_values() && quiet.held_because().is_empty()
     let loud = ModRuns { blueprints: ["Bag.Empty"], ..quiet.clone() }
     assert !loud.only_values()

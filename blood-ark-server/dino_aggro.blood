@@ -121,6 +121,9 @@ pub struct AttackSpec {
     /// `SPECIAL_*`, and the distance the AI starts it from.
     pub special: u8
     pub activate: f32
+    /// How near the pick has to be, strictly, before it is swung: `ActivateAttackRange`, or else `AttackRange` plus the
+    /// creature's `DefaultActivateAttackRangeOffset`.
+    pub start_within: f32
     /// `AttackAnimationWeights`, used when it lists one weight for every animation.
     pub weights: [f32; 8]
     pub weighted: bool
@@ -130,7 +133,7 @@ pub struct AttackSpec {
 
 /// @derived ShooterGameServer.pdb FDinoAttackInfo
 pub fn AttackSpec.none() -> AttackSpec {
-    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u8, slot: 0u8, anims: 0u8, special: SPECIAL_NONE, activate: 0.0f32, weights: [0.0f32; 8], weighted: false, air_second: false }
+    AttackSpec { weight: 0.0f32, min_range: 0.0f32, range: 0.0f32, interval: 0.0f32, damage: 0.0f32, flags: 0u8, slot: 0u8, anims: 0u8, special: SPECIAL_NONE, activate: 0.0f32, start_within: 0.0f32, weights: [0.0f32; 8], weighted: false, air_second: false }
 }
 
 /// Which of an attack's animations plays: the second one in the air when the attack says so, a
@@ -225,6 +228,7 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             if a.activate > 0.0f32 && a.anims > 0u8 { a.special = SPECIAL_TAUNT }
         }
         if skip_ai || (a.damage <= 0.0f32 && a.special == SPECIAL_NONE) || a.range <= 0.0f32 || a.weight <= 0.0f32 { continue }
+        a.start_within = if a.activate > 0.0f32 { a.activate } else { a.range + chain_f32(body, "DefaultActivateAttackRangeOffset", 0i32, 70.0f32) }
         out[count.to_u64()] = a
         count += 1u8
     }
@@ -240,7 +244,7 @@ pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], distance: f32, tamed: bool,
     let mask = 0u32
     for k in 0..ai.attack_count.to_u64() {
         let a = ai.attacks[k]
-        if ready_in[k] > 0.0f32 || distance < a.min_range || distance > a.range * ATTACK_REACH_SLACK { continue }
+        if ready_in[k] > 0.0f32 || distance < a.min_range || distance > a.range { continue }
         if (tamed && (a.flags & ATTACK_SKIP_TAMED) != 0u8) || (!tamed && (a.flags & ATTACK_SKIP_UNTAMED) != 0u8) { continue }
         if !at_player && (a.flags & ATTACK_PLAYERS_ONLY) != 0u8 { continue }
         total += a.weight
@@ -340,6 +344,25 @@ fn angriest_but(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, refused: 
     best
 }
 
+/// How far row `i` is from having row `j` in reach: from its own middle to the nearest point of `j`'s capsule, less the
+/// `AttackRangeOffset` of `j`'s class. Every attack range is measured against this.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::IsWithinAttackRangeAndCalculateBestAttack (0x005b8ac0) UPrimitiveComponent::GetDistanceToCollision, APrimalDinoCharacter::GetWiegthedAttack (distance - offset)
+@budget(max_heap_allocs: 0)
+pub fn attack_distance(actors: WorldActor.SoA, gp: ActorGameplay.SoA, shapes: Vec<CharacterCollisionShape>, i: u64, j: u64) -> f32 {
+    let body = character_collision_shape(shapes, gp.species_id[j])
+    // A walking creature is kept at its feet, a survivor at their middle.
+    let lift_i = if actors.kind[i] != KIND_PLAYER && actors.mode[i] == MODE_WALKING { character_collision_shape(shapes, gp.species_id[i]).half_height } else { 0.0f32 }
+    let lift_j = if actors.kind[j] != KIND_PLAYER && actors.mode[j] == MODE_WALKING { body.half_height } else { 0.0f32 }
+    let dx = actors.px[i] - actors.px[j]
+    let dy = actors.py[i] - actors.py[j]
+    let dz = (actors.pz[i] + lift_i) - (actors.pz[j] + lift_j)
+    let axis = std.f32.max(body.half_height - body.radius, 0.0f32)
+    let over = dz - std.f32.max(std.f32.min(dz, axis), 0.0f32 - axis)
+    let nearest = std.f32.max(std.f32.sqrt(dx * dx + dy * dy + over * over) - body.radius, 0.0f32)
+    let offset = if actors.kind[j] != KIND_PLAYER && gp.ai[j].cooked { gp.ai[j].reach_offset } else { 0.0f32 }
+    std.f32.abs(nearest - offset)
+}
+
 /// How much harder than its Blueprint's own `MeleeDamageAmount` this creature hits, by its level.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMeleeDamageModifier
 pub fn dino_power(gp: ActorGameplay.SoA, i: u64) -> f32 {
@@ -363,6 +386,7 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
             if actors.kind[target] == KIND_FLYER && (gp.ai[i].attacks[n].flags & ATTACK_SKIP_FLYERS) != 0u8 { ready[n] = 1.0f32 }
         }
         let .Some(k) = choose_attack(gp.ai[i], ready, distance, gp.is_tamed[i] != 0u8, actors.kind[target] == KIND_PLAYER, roll) else { return false }
+        if distance >= gp.ai[i].attacks[k].start_within { return false }
         gp.picked[i] = k.to_u8() + 1u8
         return false
     }

@@ -98,7 +98,7 @@ pub fn ActionResult.report(r: ActionResult) -> str {
 priv const STEP: f64 = 0.05
 
 /// Plays one case on an open stage.
-pub fn Stage.play_case(s: Stage, case_: ModCase, always: Vec<blood_ark_core.Said>, habits: GameHabits) -> Vec<ActionResult> needs { Jump, std.Unsafe, std.mem.Arena, std.sys.Fs } {
+pub fn Stage.play_case(s: Stage, case_: ModCase, always: Vec<blood_ark_core.Said>, habits: GameHabits) -> Vec<ActionResult> needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena, std.sys.Fs } {
     let out: Vec<ActionResult> = []
     let wrong: Vec<str> = []
     s.wait(0.5)
@@ -136,10 +136,10 @@ pub fn Stage.play_case(s: Stage, case_: ModCase, always: Vec<blood_ark_core.Said
     out
 }
 
-priv fn Stage.wait(s: Stage, seconds: f64) needs { Jump, std.Unsafe, std.mem.Arena } { for _ in 0..(seconds / STEP + 0.5).to_u64() { s.tick(STEP) } }
+priv fn Stage.wait(s: Stage, seconds: f64) needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena } { for _ in 0..(seconds / STEP + 0.5).to_u64() { s.tick(STEP) } }
 
 /// Does one line. The answer is why it could not.
-priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, std.Unsafe, std.mem.Arena, std.sys.Fs } {
+priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, Answers, blood_mod_host.ModCalls, std.Unsafe, std.mem.Arena, std.sys.Fs } {
     let line = s.filled_in(step)
     let gap = line.find(" ") ?? line.len()
     let verb = line[0..gap].clone()
