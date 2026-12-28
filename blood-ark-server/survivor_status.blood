@@ -316,7 +316,7 @@ priv fn ArkServer.recover(mut srv: ArkServer, ai: u64, dt: f32) {
     let awake = srv.gameplay.unconscious[ai] == 0u8
     let mode = srv.actors.mode[ai]
     let floats = mode == MODE_SWIMMING && !srv.walks_or_swims(ai) && srv.buff_allows(ai, "bAllowSwimmingStaminaRecovery")
-    let settled = srv.gameplay.mounted_dino_idx[ai] >= 0i32 || floats || (mode != MODE_SWIMMING && mode != MODE_FALLING)
+    let settled = srv.gameplay.mounted_dino_idx[ai] >= 0i32 || floats || mode == MODE_WALKING || mode == MODE_FLYING
     let fed = srv.gameplay.food[ai] > 0.0f32
     let watered = srv.gameplay.water[ai] > 0.0f32
     if srv.gameplay.unhurt[ai] > b.health_pause && fed && awake && settled {
