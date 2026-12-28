@@ -93,7 +93,10 @@ The dispatcher's guarded name initializer runs once outside each question. The e
 and must come back to zero. A frame's fresh local storage is distinct from the event's input parameters.
 Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
 
-Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
+For a method called inside another method the asker also tracks the caller's receiver on the live stack.
+When the linker merged several callers, only a subobject that every PDB layout puts at the observed offset
+can identify the next method. This includes the allocator inside an array on the stack. Returning or reusing
+the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
 signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
