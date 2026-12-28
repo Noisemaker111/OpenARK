@@ -71,16 +71,18 @@ $server = Start-Process node -ArgumentList "`"$PSScriptRoot\player-feed.mjs`"", 
 $steam = Join-Path $work 'Steam'; $ark = Join-Path $steam 'steamapps\common\ARK'; $win64 = Join-Path $ark 'ShooterGame\Binaries\Win64'
 function New-PC($name) {
   $script:pc = Join-Path $work $name; Remove-Item $script:pc, $steam -Recurse -Force -ErrorAction Ignore
-  New-Item -ItemType Directory -Force $win64, "$ark\ShooterGame\Content", "$steam\config", "$pc\local", "$pc\app" | Out-Null
+  New-Item -ItemType Directory -Force $win64, "$ark\ShooterGame\Content", "$steam\config", "$pc\local", "$pc\roaming", "$pc\app" | Out-Null
   Copy-Item "$env:SystemRoot\System32\PING.EXE" "$win64\ShooterGame.exe"
   '"AppState" { "appid" "346110" "installdir" "ARK" "StateFlags" "4" }' | Set-Content "$steam\steamapps\appmanifest_346110.acf"
   New-Item -Force 'HKCU:\Software\Valve\Steam' | Out-Null
   Set-ItemProperty 'HKCU:\Software\Valve\Steam' SteamPath ($steam -replace '\\', '/')
-  $env:LOCALAPPDATA = "$pc\local"; $env:OPENARK_DIAG_URL = 'http://127.0.0.1:9/none'
+  $env:LOCALAPPDATA = "$pc\local"; $env:APPDATA = "$pc\roaming"; $env:OPENARK_DIAG_URL = 'http://127.0.0.1:9/none'
   Fault $null; Offer $null
 }
 function Put-App($from = $Exe) { Copy-Item $from "$pc\app\OpenARK.exe" -Force; "$pc\app\OpenARK.exe" }
-function Apps { @(Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($work) -and $_.Name -like 'OpenARK*' }) }
+function Apps { @(Get-Process | Where-Object { $_.Path -and ($_.Path.StartsWith($work) -or $_.Path -like 'Q:\*') -and $_.Name -like 'OpenARK*' }) }
+# The apps a player sees; each has a small helper that watches for a crash.
+function Copies { @(Get-CimInstance Win32_Process -Filter "Name = 'OpenARK.exe'" | Where-Object { $_.CommandLine -notmatch '--crash-watch' }) }
 function Until($what, [int]$seconds, [scriptblock]$test) {
   $end = (Get-Date).AddSeconds($seconds)
   while ((Get-Date) -lt $end) { $got = & $test; if ($got) { return $got }; Start-Sleep -Milliseconds 200 }
@@ -98,7 +100,9 @@ function Texts($p) {
 function See($p, $like, $seconds = 15) { Until "'$like' on screen" $seconds { Texts $p | Where-Object { $_.Name -like $like } | Select-Object -First 1 } }
 function Click-At($x, $y) { [void][Win]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 80; [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 250 }
 function Press($p, $like, $seconds = 15) {
-  $t = See $p $like $seconds; [void][Win]::SetForegroundWindow((Window $p))
+  # A message arriving moves the page down; press where the button came to rest.
+  $t = See $p $like $seconds; for ($i = 0; $i -lt 20; $i++) { $was = $t.Rect; Start-Sleep -Milliseconds 250; $t = See $p $like $seconds; if ($t.Rect -eq $was) { break } }
+  [void][Win]::SetForegroundWindow((Window $p))
   Click-At ([int]($t.Rect.X + $t.Rect.Width / 2)) ([int]($t.Rect.Y + $t.Rect.Height / 2))
 }
 function Shot($name) {
@@ -115,7 +119,7 @@ function Close-App($p, $seconds = 5) {
 function Same($a, $b) { (Get-FileHash $a).Hash -eq (Get-FileHash $b).Hash }
 function Check($ok, $what) { if (-not $ok) { throw $what } }
 function Leftovers($dir) { @(Get-ChildItem $dir -Recurse -File -ErrorAction Ignore | Where-Object { $_.Name -match '\.(part|tmp|arktmp|new\.exe)$' } | ForEach-Object { $_.FullName.Substring($dir.Length) }) }
-function Deny($dir) { icacls $dir /deny "$($env:USERNAME):(OI)(CI)(W,D,DC)" | Out-Null }
+function Deny($dir) { icacls $dir /deny "$($env:USERNAME):(OI)(CI)(WD,AD,DE,DC)" | Out-Null }
 function Allow($dir) { icacls $dir /remove:d $env:USERNAME | Out-Null }
 
 $results = [ordered]@{}

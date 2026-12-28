@@ -597,7 +597,7 @@ pub fn check_launch_ready(env: FixEnv, ark_dir: str, steam_root: Option<str>) ->
     }
     if report.ok && recorded && active > 0u64 && active >= needed && same_bytes { return .Ok(LaunchReady { note: "", offline }) }
 
-    let has_loader = fs_try_read_text("${win64}\\d3d11.dll").is_some()
+    let has_loader = fs_path_exists("${win64}\\d3d11.dll")
     let usable: Result<ClientFiles, str> = match move files {
         .Some(f) => if f.code >= needed && f.code >= highest && (has_loader || f.find("d3d11.dll").is_some()) { .Ok(f) } else { download_bundle_files(env) }
         .None => download_bundle_files(env)
@@ -651,7 +651,7 @@ pub fn sync_fixes(env: FixEnv, installs: Vec<str>, steam_root: Option<str>) -> R
         if env.ark_running {
             if stage_live(files, dir) is .Err(e) { return .Err("Game fixes ${label} were not sent: ${e}") }
         } else {
-            if files.find("d3d11.dll").is_none() && fs_try_read_text("${win64}\\d3d11.dll").is_none() { continue }
+            if files.find("d3d11.dll").is_none() && !fs_path_exists("${win64}\\d3d11.dll") { continue }
             let copy = copy_client_files(files)
             match apply_client_files(dir, steam_root, copy) {
                 .Ok(done) => { if done.vdfs_updated > 0u64 { restart = steam_restart_note(win_process_running("steam.exe"), done.vdfs_updated) } }

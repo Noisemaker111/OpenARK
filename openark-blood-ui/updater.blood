@@ -16,7 +16,7 @@ priv fn download_problem(code: i32, dir: str) -> str {
         -4i32 => "OpenARK only downloads over a secure connection."
         -11i32 | -12i32 => "The download was cut off. Check your internet connection and try again."
         -13i32 => "The download is larger than it should be, so OpenARK stopped it."
-        -14i32 => "Could not save the download in ${dir}. Check that the disk is not full and that Windows lets OpenARK write there."
+        -14i32 => "The disk is full, or Windows does not let OpenARK save in ${dir}."
         -16i32 => "The disk with ${dir} is full. Free some space and try again."
         WIN_HTTP_CLOSING => "OpenARK is closing."
         _ => "Could not reach the download. Check your internet connection and try again."

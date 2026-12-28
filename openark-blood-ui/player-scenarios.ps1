@@ -12,9 +12,9 @@ Scenario 'v0.1.20 updates itself to this app' {
   Check (Same $old "$feed\new.exe") 'the file was not replaced by the release'
   Until 'The old copy closing' 10 { $p.HasExited } | Out-Null
   See $new 'Play' | Out-Null
-  See $new "*Updated to $tag*" 10 | Out-Null
-  Start-Sleep 3; Check (Test-Path "$win64\d3d11.dll") 'the game fixes were lost'
-  & $old --verify-fixes --game-dir $ark | Out-String
+  See $new "*Updated to $tag*" 10 | ForEach-Object Name
+  Check (Test-Path "$win64\d3d11.dll") 'the game fixes were lost'
+  See $new 'Synced*' 15 | ForEach-Object Name; Shot 'upgrade-2-done'
 }
 
 Scenario 'this app updates itself to the next' {
@@ -105,11 +105,10 @@ Scenario 'the folder picker' {
   Check (-not (Texts $p | Where-Object Name -eq 'Where is ARK installed?')) 'the folder was forgotten after reopening'; 'the right folder is kept after reopening'
 }
 
-Scenario 'the window while the folder picker is open' {
-  Put-App | Out-Null; $p = Start-App; Press $p 'Settings'; Press $p 'Choose…'; $d = Dialog $p
-  $h = Window $p; $el = [Windows.Automation.AutomationElement]::FromHandle([Diagnostics.Process]::GetProcessById($p.Id).MainWindowHandle)
-  [void][Win]::PostMessageW([IntPtr]$d.Current.NativeWindowHandle, 0, 0, 0); "dialog owner: $($h)"
-  Get-Process -Id $p.Id | ForEach-Object { "responding: $($_.Responding)" }
+Scenario 'closing while the folder picker is open' {
+  Put-App | Out-Null; $p = Start-App; $h = Window $p; Press $p 'Settings'; Press $p 'Choose*'; [void](Dialog $p); Start-Sleep 1; $p.Refresh()
+  Check $p.Responding 'the window froze behind the picker'
+  [void][Win]::PostMessageW($h, 0x10, 0, 0); Check ($p.WaitForExit(5000)) 'still running 5 s after its window was closed'
 }
 
 Scenario 'no internet' {
@@ -125,7 +124,7 @@ Scenario 'no internet' {
 }
 
 Scenario 'game fixes install, and a cut-off one' {
-  Put-App | Out-Null; Fault '.dll' 'cut'; $p = Start-App; Press $p 'Settings'; Press $p 'Install' ; Said '*' 40
+  Put-App | Out-Null; Fault 'openark-bundle' 'cut'; $p = Start-App; Press $p 'Settings'; Press $p 'Install' ; Said '*' 40
   Check (-not (Test-Path "$win64\d3d11.dll")) 'half an install was left'; $left = Leftovers $pc; Check (-not $left) "left behind: $left"
   Fault $null; Press $p 'Install'; Until 'The install' 60 { Test-Path "$win64\d3d11.dll" } | Out-Null; Start-Sleep 2; Shot 'fixes-installed'; 'a second try works'
 }
@@ -141,10 +140,10 @@ Scenario 'a full disk' {
     New-Item -ItemType Directory 'Q:\local', 'Q:\app' | Out-Null; $env:LOCALAPPDATA = 'Q:\local'; Copy-Item $Exe 'Q:\app\OpenARK.exe'
     Offer $next; $p = Start-App 'Q:\app\OpenARK.exe'; See $p "Update to $next" 25 | Out-Null
     $free = (Get-PSDrive Q).Free; fsutil file createnew Q:\filler ($free - 1MB) | Out-Null
-    Press $p "Update to $next"; Start-Sleep 5; Shot 'full-disk-update'; "update: $((Errors)[-1])"; Check (Same 'Q:\app\OpenARK.exe' $Exe) 'the app was changed'
+    Press $p "Update to $next"; Start-Sleep 5; Shot 'full-disk-update'; "update: $((See $p '*disk*' 5).Name)"; Check (Same 'Q:\app\OpenARK.exe' $Exe) 'the app was changed'
     fsutil file createnew Q:\filler2 ((Get-PSDrive Q).Free) | Out-Null
     $before = Get-Content 'Q:\local\OpenARK\config.json' -Raw -ErrorAction Ignore
-    Press $p 'Settings'; Press $p 'Look again'; Launch-Slice $p; Start-Sleep 5; Shot 'full-disk-client'
+    Press $p 'Settings'; Press $p 'Look again'; Launch-Slice $p; Start-Sleep 5; Shot 'full-disk-client'; "client: $((See $p '*Blood client did not*disk*' 5).Name)"
     $left = Leftovers 'Q:\'; Check (-not $left) "left behind: $left"
     Close-App $p
   } finally { Apps | Stop-Process -Force -ErrorAction Ignore; Start-Sleep 1; "select vdisk file=`"$vhd`"`ndetach vdisk" | Set-Content "$work\d.txt"; diskpart /s "$work\d.txt" | Out-Null; Remove-Item $vhd -ErrorAction Ignore }
@@ -159,6 +158,6 @@ Scenario 'two copies started at once' {
   $app = Put-App; $a = Start-Process $app -PassThru; $b = Start-Process $app -PassThru; Start-Sleep 6
   $open = @(Apps | Where-Object MainWindowHandle -ne 0); Check ($open.Count -eq 1) "$($open.Count) windows are open"
   $one = $open[0]; [void][Win]::ShowWindow($one.MainWindowHandle, 6); Start-Sleep 1
-  Start-Process $app; Start-Sleep 3; $one.Refresh(); Check (@(Apps).Count -eq 1) 'a third copy stayed'
+  Start-Process $app; Start-Sleep 3; $one.Refresh(); Check (@(Copies).Count -eq 1) 'a third copy stayed'
   Check ([Win]::GetForegroundWindow() -eq $one.MainWindowHandle) 'the open window did not come forward'; 'one window, brought forward'
 }

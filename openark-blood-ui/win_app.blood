@@ -27,7 +27,7 @@ priv fn win_slot(slot: u64) -> u64 needs { WinHostSys } {
 /// True once the player closed the window. Downloads look at it and stop.
 pub fn win_closing() -> bool needs { WinHostSys } { win_slot(WIN_SLOT_CLOSING) != 0u64 }
 
-/// Around work that must not be cut in half: replacing the game's files or this exe.
+/// Around work that must not be cut in half: replacing the game's files or this exe, or starting the game.
 pub fn win_begin_writing() needs { WinHostSys } { win_slot_add(WIN_SLOT_WRITING, 1i64) }
 pub fn win_end_writing() needs { WinHostSys } { win_slot_add(WIN_SLOT_WRITING, -1i64) }
 
