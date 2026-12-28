@@ -220,7 +220,7 @@ priv fn ArkServer.paint_dino(mut srv: ArkServer, pi: u64, ai: u64, di: u64, brus
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructure::ServerRequestUseItemWithActor (0x00959e60) LastColorizationTime
-priv fn ArkServer.paint_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, brush: u64, color: i16, part: i32) needs { std.sys.Fs } {
+fn ArkServer.paint_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, brush: u64, color: i16, part: i32) needs { std.sys.Fs } {
     let st = srv.structures.structures[si]
     if !srv.may_paint(ai, st.owner_tribe_id) { return }
     let class = srv.structure_settings(st.kind)

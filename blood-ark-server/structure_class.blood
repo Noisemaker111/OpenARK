@@ -98,11 +98,11 @@ fn may_take_up(s: ClassSettings, t: TakeUp) -> bool {
     t.recent || ((!s.on("bPickupGiveItemRequiresAccess") || t.opens) && (!s.on("bUseBPAllowPickupGiveItem") || t.script_allows))
 }
 
-/// The class of the item one becomes when taken up, empty for none.
+/// The item one becomes when taken up, by its package; empty for none.
 /// @derived ShooterGameServer.pdb APrimalStructure::PickupStructure (0x0097a630) PickupGivesItem, ConsumesPrimalItem
 fn taken_up_as(s: ClassSettings, recent: bool) -> str {
-    let own = s.text("PickupGivesItem")
-    if !own.is_empty() || !recent { own } else { s.text("ConsumesPrimalItem") }
+    let own = package_of_class_path(s.text("PickupGivesItem"))
+    if !own.is_empty() || !recent { own } else { package_of_class_path(s.text("ConsumesPrimalItem")) }
 }
 
 /// What comes back when one with `share` of its health is torn down: ingredients of the item it was built with, and how many.
