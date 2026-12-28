@@ -55,6 +55,19 @@ fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, 
         if !rt.loaded_uassets.contains(file) { rt.loaded_uassets.push(file) }
         for i in 0..loaded.super_packages.len() { todo.push(loaded.super_packages[i].clone()) }
         for i in 0..loaded.dep_packages.len() { todo.push(loaded.dep_packages[i].clone()) }
+        // Soft class references are absent from the import table. Resolve the ones the
+        // mission data buff will need when its PostBeginPlay timer expires.
+        // @derived ShooterGameServer.pdb APrimalBuff_MissionData::PostBeginPlay FStringAssetReference::TryLoad
+        for i in 0..loaded.classes.len() {
+            let class = loaded.classes[i]
+            if !rt.host.class_is_child_of(class, "PrimalBuff_MissionData") { continue }
+            let defaults = rt.host.default_object(class)
+            let .Array(entries) = rt.host.held(defaults, "ReplicatedMissionDataSubscriptions") else { continue }
+            for k in 0..entries.len() {
+                let path = entries[k].get_struct_field("MissionType").as_str_value()
+                if path.starts_with("/Game/") { todo.push(package_of_class_path(path)) }
+            }
+        }
     }
     rt.load_rift_tiers(roots)?
     if rt.read_animations(roots) is .Some(detail) { fail bperr(detail) }

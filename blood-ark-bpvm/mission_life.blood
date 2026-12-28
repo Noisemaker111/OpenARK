@@ -702,3 +702,19 @@ pub fn ArkNativeHost.mission_hears_death(mut host: ArkNativeHost, who: ObjectId,
         if host.held_flag(all[i], "bRemovePlayerFromMissionOnDeath") { host.leave_mission(all[i], who, false) }
     }
 }
+
+/// The buff calls each subscribed mission's class default object, even if no mission is active.
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::PostBeginPlay (0x00497460)
+/// @runs AMissionType::StaticOnMissionDataInitialized
+fn ArkNativeHost.mission_data_ready(mut host: ArkNativeHost, book: ObjectId) {
+    if !host.is_a(book, "PrimalBuff_MissionData") || host.held(book, "Role").as_u8() != 3u8 { return }
+    let .Array(entries) = host.held(book, "ReplicatedMissionDataSubscriptions") else { return }
+    for i in 0..entries.len() {
+        let path = entries[i].get_struct_field("MissionType").as_str_value()
+        let dot = path.find(".") catch { std.NotFound { .. } => continue }
+        let class = host.memory.class_of_package(path[0u64..dot])
+        if !host.class_is_child_of(class, "MissionType") { continue }
+        let defaults = host.default_object(class)
+        let _ = host.raise(defaults, "StaticOnMissionDataInitialized", [.Object(.Some(book))])
+    }
+}
