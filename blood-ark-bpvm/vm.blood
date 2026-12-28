@@ -1144,7 +1144,7 @@ pub fn Vm.call_by_name_native(
     func_name: str,
     mut args: Vec<Value>,
 ) -> CallResult fails { VmError } {
-    let .Some(target) = host.resolve_function(.Some(object), .None, func_name) else {
+    let .Some((key, target)) = host.find_call(object, .None, func_name) else {
         if host.thunks_enabled {
             let eff_cls = host.memory.get_class_name(object)
             host.record_missing(eff_cls, func_name)
@@ -1153,12 +1153,14 @@ pub fn Vm.call_by_name_native(
     }
     match target {
         .Blueprint(fn_id) => {
-            let bp = host.memory.functions[fn_id].clone()
-            vm.exec_function_native(mut host, object, bp, mut args)?
+            let bp = host.take_function(fn_id)
+            let res = vm.exec_function_native(mut host, object, bp, mut args)?
+            host.put_function(fn_id, move bp)
+            res
         }
         .Native { class_hint, func_name: nat_name } => {
             let rv = if host.thunks_enabled {
-                host.call_native(.Some(object), class_hint, nat_name, mut args)?
+                host.call_known(key, object, class_hint, nat_name, mut args)?
             } else {
                 let .Some(r) = dispatch_builtin_native(mut host.memory, nat_name, mut args) else {
                     fail .FunctionNotFound { target: .Some(object), name: nat_name }
@@ -2260,16 +2262,17 @@ fn eval_node(
                         continue
                     }
                     let .Some(target_obj) = del.object else { continue }
-                    let .Some(target) = host.resolve_function(.Some(target_obj), .None, del.function) else { continue }
+                    let .Some((key, target)) = host.find_call(target_obj, .None, del.function) else { continue }
                     let per_call_args = base_args.clone()
                     match target {
                         .Blueprint(fn_id) => {
-                            let bp = host.memory.functions[fn_id].clone()
+                            let bp = host.take_function(fn_id)
                             let _ = run_frame(vm, mut host, mut frames, mut steps, target_obj, bp, mut per_call_args, call_lvals)?
+                            host.put_function(fn_id, move bp)
                         }
                         .Native { class_hint, func_name: nat_name } => {
                             if host.thunks_enabled {
-                                let _ = host.call_native(.Some(target_obj), class_hint, nat_name, mut per_call_args)?
+                                let _ = host.call_known(key, target_obj, class_hint, nat_name, mut per_call_args)?
                             } else {
                                 let .Some(_) = dispatch_builtin_native(mut host.memory, nat_name, mut per_call_args) else {
                                     fail .FunctionNotFound { target: .Some(target_obj), name: nat_name }
@@ -2348,7 +2351,7 @@ priv fn invoke_call(
         vm, mut host, mut frames, mut steps, depth, func, list_start, list_len, strip_array_meta,
     )?
     let before = call_args.clone()
-    let .Some(target) = host.resolve_function(.Some(ctx_obj), class_hint, callee_name) else {
+    let .Some((key, target)) = host.find_call(ctx_obj, class_hint, callee_name) else {
         if host.thunks_enabled {
             let eff_cls: Option<str> = match class_hint {
                 .Some(c) => if !c.is_empty() { .Some(c.clone()) } else { host.memory.get_class_name(ctx_obj) }
@@ -2360,13 +2363,18 @@ priv fn invoke_call(
     }
     match target {
         .Blueprint(fn_id) => {
-            let bp = host.memory.functions[fn_id].clone()
-            if host.leaves_server(ctx_obj, bp, call_args) { return .None }
-            run_frame(vm, mut host, mut frames, mut steps, ctx_obj, bp, mut call_args, call_lvals)?.0
+            let bp = host.take_function(fn_id)
+            if host.leaves_server(ctx_obj, bp, call_args) {
+                host.put_function(fn_id, move bp)
+                return .None
+            }
+            let given = run_frame(vm, mut host, mut frames, mut steps, ctx_obj, bp, mut call_args, call_lvals)?.0
+            host.put_function(fn_id, move bp)
+            given
         }
         .Native { class_hint: resolved_cls, func_name: nat_name } => {
             let rv = if host.thunks_enabled {
-                host.call_native(.Some(ctx_obj), resolved_cls, nat_name, mut call_args)?
+                host.call_known(key, ctx_obj, resolved_cls, nat_name, mut call_args)?
             } else {
                 let .Some(r) = dispatch_builtin_native(mut host.memory, nat_name, mut call_args) else {
                     fail .FunctionNotFound { target: .Some(ctx_obj), name: nat_name }
