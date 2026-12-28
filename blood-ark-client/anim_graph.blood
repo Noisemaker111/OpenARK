@@ -1,0 +1,105 @@
+/// The graph that decides which animations a body shows, from the game's own animation blueprints: its nodes, how they hang
+/// together, and what a child blueprint puts in place of its parent's. The blueprint's script, which steers it, is not run.
+namespace blood_ark_client
+
+/// One node: `SequencePlayer`, `Slot`, `StateMachine`...
+/// @derived ShooterGame.pdb FAnimNode_Base
+pub struct AnimNode {
+    pub kind: str
+    priv props: Vec<DropProp>
+}
+
+/// @derived ShooterGame.pdb UAnimBlueprintGeneratedClass
+pub struct AnimGraph {
+    pub nodes: Vec<AnimNode> = []
+    /// For each of its state machines the node of each state, and the state it begins in.
+    priv states: Vec<Vec<u64>> = []
+    priv begins: Vec<u64> = []
+}
+
+/// The graph of the blueprint at `package`: the nodes of the oldest parent, and of each the settings nearest to the child.
+/// @derived ShooterGame.pdb UAnimBlueprintGeneratedClass::Link, FBakedAnimationStateMachine
+pub fn AnimGraph.read(content: DropContent, package: str) -> Result<AnimGraph, str> needs { std.sys.Fs } {
+    let chain = match drop_chain(content, package) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
+    let g = AnimGraph {}
+    let numbers: Map<str, u64> = Map.new()
+    for k in 0..chain.len() {
+        let d = chain[chain.len() - 1u64 - k]
+        for i in 0..d.exports.len() {
+            if !d.exports[i].is_default { continue }
+            for p in 0..d.exports[i].props.len() {
+                let name = d.exports[i].props[p].name.clone()
+                if !name.starts_with("AnimGraphNode_") { continue }
+                let set = drop_inside(.Some(d.exports[i].props[p].value.clone()))
+                if numbers.lookup(name) is .Some(at) {
+                    for s in 0..set.len() { g.nodes[at].put(set[s]) }
+                    continue
+                }
+                numbers.insert(name.clone(), g.nodes.len())
+                g.nodes.push(AnimNode { kind: name.split("_")[1].clone(), props: set })
+            }
+        }
+    }
+    let oldest = chain[chain.len() - 1u64]
+    for i in 0..oldest.exports.len() {
+        if !oldest.exports[i].class_name.ends_with("GeneratedClass") { continue }
+        let machines = drop_items(drop_prop(oldest.exports[i].props, "BakedStateMachines"))
+        for m in 0..machines.len() {
+            let machine = drop_inside(.Some(machines[m].clone()))
+            g.begins.push(drop_num(drop_prop(machine, "InitialState"), 0.0f32).to_u64())
+            // The class counts its nodes from the last, the links between them from the first.
+            g.states.push(drop_items(drop_prop(machine, "States")).map { s => g.nodes.len() - 1u64 - drop_num(drop_prop(drop_inside(.Some(s.clone())), "StateRootNodeIndex"), 0.0f32).to_u64() })
+        }
+    }
+    if g.nodes.is_empty() { .Err("$package has no graph") } else { .Ok(g) }
+}
+
+priv fn AnimNode.put(mut n: AnimNode, p: DropProp) {
+    for i in 0..n.props.len() {
+        if n.props[i].name == p.name {
+            n.props[i] = p.clone()
+            return
+        }
+    }
+    n.props.push(p.clone())
+}
+
+/// The node that a setting of `v` links to.
+/// @derived ShooterGame.pdb FPoseLinkBase::AttemptRelink
+priv fn AnimGraph.link(g: AnimGraph, v: Option<DropValue>) -> Option<u64> {
+    let to = drop_num(drop_prop(drop_inside(v), "LinkID"), -1.0f32)
+    if to >= 0.0f32 && to.to_u64() < g.nodes.len() { .Some(to.to_u64()) } else { .None }
+}
+
+/// The sequence that lies below a slot before the blueprint's script has decided anything: machines in the state they begin
+/// in, choices at their second pose. The file of the sequence, and how fast it plays.
+/// @derived ShooterGame.pdb FAnimNode_StateMachine::Initialize, FAnimNode_BlendListByBool::GetActiveChildIndex
+pub fn AnimGraph.at_rest(g: AnimGraph, slot: str) -> Option<(str, f32)> {
+    let at: Option<u64> = .None
+    for i in 0..g.nodes.len() {
+        if g.nodes[i].kind == "Slot" && str_eq_nocase(drop_text(drop_prop(g.nodes[i].props, "SlotName")), slot) { at = g.link(drop_prop(g.nodes[i].props, "Source")) }
+    }
+    // Each step goes down one link.
+    for _ in 0..g.nodes.len() {
+        let .Some(n) = at else { return .None }
+        let props = g.nodes[n].props
+        let kind = g.nodes[n].kind.clone()
+        if kind == "SequencePlayer" { return .Some((drop_ref_package(drop_ref(drop_prop(props, "Sequence"))), drop_num(drop_prop(props, "PlayRate"), 1.0f32))) }
+        at = if kind == "StateMachine" {
+            let m = drop_num(drop_prop(props, "StateMachineIndexInClass"), 0.0f32).to_u64()
+            if m < g.states.len() && g.begins[m] < g.states[m].len() { .Some(g.states[m][g.begins[m]]) } else { .None }
+        } else if kind == "StateResult" {
+            g.link(drop_prop(props, "Result"))
+        } else if kind == "BlendListByBool" {
+            let poses = drop_items(drop_prop(props, "BlendPose"))
+            if poses.len() > 1u64 { g.link(.Some(poses[1].clone())) } else { .None }
+        } else if kind == "ComponentToLocalSpace" || kind == "ModifyBone" {
+            g.link(drop_prop(props, "ComponentPose"))
+        } else if kind == "LocalToComponentSpace" {
+            g.link(drop_prop(props, "LocalPose"))
+        } else {
+            .None
+        }
+    }
+    .None
+}

@@ -36,7 +36,7 @@ pub fn placed_actors(data: [u8]) -> Vec<PlacedActor> fails { LoaderError } {
             let other = named[k] - 1u64
             if other < pkg.exports.len() && stands_in_level(pkg, other) && known.insert(other) { todo.push(other) }
         }
-        out.push(PlacedActor { index: i + 1u64, name: pkg_name(pkg, e.object_name), class: pkg_class_of(pkg, e), package: blueprint_of(pkg, i) ?? "", at: place_of(pkg, data, set)?, set: move set })
+        out.push(PlacedActor { index: i + 1u64, name: pkg_name(pkg, e.object_name), class: pkg_class_of(pkg, e), package: blueprint_of(pkg, i) ?? "", at: placed_actor_transform(pkg, data, set)?, set: move set })
     }
     out
 }
@@ -68,7 +68,7 @@ priv fn placed_props(pkg: ParsedPkg, data: [u8], i: u64) -> Vec<PropertyEntry> f
 
 /// Where an actor stands: its root component's place.
 /// @derived UE4.5 AActor::ActorToWorld RootComponent; USceneComponent RelativeLocation, RelativeRotation, RelativeScale3D
-priv fn place_of(pkg: ParsedPkg, data: [u8], set: Vec<PropertyEntry>) -> Transform fails { LoaderError } {
+priv fn placed_actor_transform(pkg: ParsedPkg, data: [u8], set: Vec<PropertyEntry>) -> Transform fails { LoaderError } {
     let at = Transform.identity()
     let root: Option<ObjectId> = for k in 0..set.len() { if set[k].name == "RootComponent" { break set[k].val.as_object() } } else { .None }
     let .Some(part) = root else { return at }

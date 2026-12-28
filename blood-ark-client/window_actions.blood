@@ -123,8 +123,7 @@ fn handle_hotbar_and_fire(
                     sounds.weapon_sound(vm_bank_opt, "FireProjectileSound")
                     if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
                         bank.set_bow_drawing(false, 0.016f32)
-                        bank.trigger_swing(true)
-                        bank.trigger_reload()
+                        bank.shoot_last()
                         vm_bank_opt = .Some(move bank)
                     }
                     match std.mem.replace(mut live_sess_opt, .None) {
@@ -145,7 +144,7 @@ fn handle_hotbar_and_fire(
                 let is_ranged = if vm_bank_opt is .Some(b) { b.active_is_ranged() } else { false }
                 sounds.weapon_sound(vm_bank_opt, "FireSound")
                 if std.mem.replace(mut vm_bank_opt, .None) is .Some(bank) {
-                    bank.trigger_swing(is_ranged)
+                    bank.use_tool(is_ranged)
                     write_line("weapon_swing: slot=${active_hb_slot + 1u32} weapon='${bank.active_weapon_name}' ranged=$is_ranged")
                     vm_bank_opt = .Some(move bank)
                 }
