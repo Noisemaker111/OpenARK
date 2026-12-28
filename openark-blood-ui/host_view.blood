@@ -161,7 +161,7 @@ priv fn draw_host_panel(s: AppState, mut v: ui.View<Msg>) {
     v.row("panel", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
         v.col("t", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
             v.text("h", "Web panel", st_body(mut v, 14.0, ui.FACE_SEMIBOLD, c_ink()))
-            v.text("u", trunc_label(s.config.host_panel_url.clone() ?? "Manage a server elsewhere from its own web page.", 46u64), st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
+            v.text("u", trunc_label(s.config.host_panel_url.clone() ?? "Manage a server elsewhere from its own web page.", 60u64), st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink3()))
         }
         if s.config.host_panel_url.is_some() {
             draw_btn(mut v, "clr", "Remove", .Ghost, .None, .ClearPanelUrl)
