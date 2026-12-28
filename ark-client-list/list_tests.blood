@@ -11,6 +11,8 @@ test "a pattern's star stands for any run of characters, and only there" {
 
 test "what only phones, headsets or developers see is left out, and says so" {
     assert(!left_out_reason("FRCPassPostProcessTonemapES2::Process", "FRCPassPostProcessTonemapES2").is_empty())
+    assert(left_out_reason("FForwardShadingSceneRenderer::Render", "FForwardShadingSceneRenderer") == "only phones draw it")
+    assert(left_out_reason("FDeferredShadingSceneRenderer::Render", "FDeferredShadingSceneRenderer").is_empty())
     assert(!left_out_reason("FRCPassPostProcessHMD::Process", "FRCPassPostProcessHMD").is_empty())
     assert(left_out_reason("FRCPassPostProcessTonemap::Process", "FRCPassPostProcessTonemap").is_empty())
     assert(!left_out_reason("UParticleModuleColor::Serialize", "UParticleModuleColor").is_empty())
