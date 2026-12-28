@@ -7,6 +7,7 @@ pub struct AskedOfServer {
     pub what: str
     pub who: ObjectId
     pub amount: i32 = 0i32
+    pub item: Option<ObjectId> = .None
 }
 
 fn has_body_thunk(lower_name: str) -> bool {
@@ -42,7 +43,7 @@ priv fn ArkNativeHost.any_buff_has(host: ArkNativeHost, who: ObjectId, flag: str
 
 /// The class's scripts hear of a button first.
 /// @derived ShooterGameServer.pdb APawn::InterceptInputEvent (0x02a09860)
-priv fn ArkNativeHost.hear_button(mut host: ArkNativeHost, who: ObjectId, button: str) {
+fn ArkNativeHost.hear_button(mut host: ArkNativeHost, who: ObjectId, button: str) {
     let _ = host.raise(who, "InterceptInputEvent", [.Str(button.clone())])
 }
 
@@ -107,7 +108,7 @@ priv fn ArkNativeHost.stick_to(mut host: ArkNativeHost, who: ObjectId, other: Ob
 
 /// The six colours a creature wears, by region.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter ColorSetIndices
-priv fn ArkNativeHost.colour_regions(host: ArkNativeHost, who: ObjectId) -> Vec<u8> {
+fn ArkNativeHost.colour_regions(host: ArkNativeHost, who: ObjectId) -> Vec<u8> {
     let out: Vec<u8> = []
     let held = host.dino_colors.lookup(who.id) ?? []
     for i in 0..6u64 { out.push(if i < held.len() { held[i] } else { 0u8 }) }

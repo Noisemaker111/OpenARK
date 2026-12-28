@@ -14,7 +14,7 @@ pub fn has_gameplay_statics_thunk(lower_name: str) -> bool {
         | "beginspawningactorfromclass" | "begindeferredactorspawnfromclass"
         | "finishspawningactor" | "spawnactor"
         | "getallactorsofclass" | "getallactorswithtag" | "getallactorswithinterface"
-        | "applydamage" | "applypointdamage" | "applyradialdamage" | "applyradialdamagewithfalloff"
+        | "applydamage" | "applypointdamage" | "applyradialdamage" | "applyradialdamageignoredamageactors" | "applyradialdamagewithfalloff"
         | "spawnemitteratlocation" | "spawnemitterattached"
         | "playsoundatlocation" | "playsoundattached" | "spawnsoundatlocation"
         | "spawnsoundattached" | "playsound2d" | "spawndecalatlocation" | "spawndecalattached"
@@ -321,7 +321,12 @@ pub fn call_gameplay_statics_thunk(
             }
             .Some(.Float(dealt))
         }
-        "applyradialdamage" => {
+        // The other one has a second list to spare, after the first.
+        // @derived ShooterGameServer.pdb UGameplayStatics::ApplyRadialDamage, ApplyRadialDamageIgnoreDamageActors: ApplyRadialDamageWithFalloff from 0 inside, falling evenly
+        "applyradialdamage" | "applyradialdamageignoredamageactors" => {
+            if lower_name != "applyradialdamage" {
+                if args.len() > 6u64 { if (args.remove(6u64) catch { NotFound => .None }) is .Array(more) { if args[5] is .Array(list) { let both = list.clone(); for i in 0..more.len() { both.push(more[i].clone()) }; args[5] = .Array(move both) } } }
+            }
             let base_dmg = arg_at(args, 1).as_f32()
             let origin = arg_at(args, 2).as_vector()
             let r_raw = arg_at(args, 3).as_f32()

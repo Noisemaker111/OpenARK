@@ -50,7 +50,7 @@ priv fn ArkNativeHost.engine_name(host: ArkNativeHost, id: ObjectId) -> str {
 }
 
 /// Calls an engine function that may be nobody's.
-priv fn ArkNativeHost.try_native(mut host: ArkNativeHost, on: ObjectId, name: str, move args: Vec<Value>) -> Option<Value> {
+fn ArkNativeHost.try_native(mut host: ArkNativeHost, on: ObjectId, name: str, move args: Vec<Value>) -> Option<Value> {
     let said: Result<Option<Value>, VmError> = try { .Ok(host.call_native(.Some(on), .None, name, mut args)?) } catch { e => .Err(e) }
     if said is .Ok(v) { v } else { .None }
 }
@@ -396,14 +396,14 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
 }
 
 /// One place of a fixed list, as a struct of its places or a list holds it.
-priv fn ArkNativeHost.held_at(host: ArkNativeHost, id: ObjectId, prop: str, at: i32) -> Value {
+fn ArkNativeHost.held_at(host: ArkNativeHost, id: ObjectId, prop: str, at: i32) -> Value {
     match host.held(id, prop) {
         .Array(l) => if at >= 0i32 && at.to_u64() < l.len() { l[at.to_u64()].clone() } else { .None }
         one => if at == 0i32 { one } else { host.held(id, "$prop[$at]") }
     }
 }
 
-priv fn ArkNativeHost.beams_of(host: ArkNativeHost, id: ObjectId) -> Vec<ObjectId> {
+fn ArkNativeHost.beams_of(host: ArkNativeHost, id: ObjectId) -> Vec<ObjectId> {
     let out = Vec.new<ObjectId>()
     let owner = host.held(id, "OwnerPrivate").as_object()
     let of = if owner.is_some() { owner } else { host.get_owner(id) }
