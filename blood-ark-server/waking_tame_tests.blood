@@ -65,3 +65,13 @@ test "a creature ARK takes no orders for, or that stays where it was tamed, does
     order_dino(mut srv.actors, mut srv.gameplay, 0u64, 0u64, ORDER_FOLLOW, -1i32)
     assert srv.gameplay.follow_target_idx[0] == -1i32
 }
+
+test "a creature's body worked empty leaves what it held in a cache and fades" {
+    let srv = ArkServer.new("EmptiedBody", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    srv.gameplay.is_dead[0] = 1u8
+    srv.corpses.push(Corpse { actor_idx: 0u64, destroy_at: srv.world_time_secs() + 300.0 })
+    let _ = srv.inventories[0].add_item(ITEM_MEJOBERRY, 5u32, -1i32)
+    srv.creature_body_worked_empty(0u64)
+    assert srv.structures.death_bags.len() == 1u64 && srv.inventories[0].count_kind(ITEM_MEJOBERRY) == 0u32
+    assert srv.corpses[0].destroy_at - srv.world_time_secs() <= 1.5
+}
