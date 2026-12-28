@@ -235,6 +235,8 @@ class Blueprints:
                     parts = made.split("_")
                     for k in range(3, len(parts)):
                         self.makers.setdefault((m[1], "_".join(parts[k:])), places[0])
+        if what == "UClass" and (made := a.by_name.get(f"Z_Construct_UClass_{name}")):
+            self.makers[what, name] = made[0]
         if (what, name) not in self.makers:
             return []
         import capstone

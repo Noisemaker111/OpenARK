@@ -41,7 +41,7 @@ pub struct HarvestRule {
     pub effectiveness: f32
     /// Share of the tool's per-hit durability this harvest costs.
     pub wear: f32
-    /// The burst shown when this empties a node, in place of the map component's own.
+    /// The strike's effect, in place of the map component's own.
     pub effect: str
 }
 
@@ -157,7 +157,7 @@ pub struct HarvestGain {
     pub self_damage: f32
     /// The struck rule's `DamageDurabilityConsumptionMultiplier`; zero when nothing wears.
     pub wear: f32
-    /// The nodes this emptied that burst, and the class each bursts into.
+    /// The affected nodes and the effect class to show for each.
     pub bursts: Vec<(u64, str)>
 }
 
@@ -767,7 +767,11 @@ priv fn ArkServer.strike_cooked(mut srv: ArkServer, node_idx: u64, class: u64, d
     srv.harvest.banked.insert(node.node_id, (struck.damage_bank, struck.effect_bank))
     let _ = srv.foliage.set_node_health(node_idx, struck.health)
     let gain = move struck.gain
-    if gain.depleted_now && !srv.picks_by_hand(class, damage_type) {
+    // A use action can have its own hit effect even while the node has health.
+    // @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage, FHarvestDamageTypeEntry::HarvestDamageFXOverride
+    if srv.picks_by_hand(class, damage_type) {
+        if !struck.effect.is_empty() { gain.bursts.push((node_idx, struck.effect.clone())) }
+    } else if gain.depleted_now {
         let effect = if struck.effect.is_empty() { srv.node_effect(node.component_guid) } else { struck.effect.clone() }
         if !effect.is_empty() { gain.bursts.push((node_idx, effect)) }
     }

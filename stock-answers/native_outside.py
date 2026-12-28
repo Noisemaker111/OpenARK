@@ -6,11 +6,18 @@ Never use a reply for a different key or repeat the last sample of a clock or ra
 from collections import Counter
 import json
 import os
+import struct
 from pathlib import Path
 
-from ark_image import BASE, HEAP, HEAP_SIZE, KEEP, STACK, STACK_SIZE, Unanswered, XMM
+from ark_image import BASE, Double, HEAP, HEAP_SIZE, KEEP, STACK, STACK_SIZE, Unanswered, XMM, bits
+from engine_calls import COUNTER_SAMPLE, performance_counter
 from questions import dice
 from script_questions import quoted
+
+
+LOCK_START = ("KERNEL32!InitializeCriticalSection", "KERNEL32!InitializeCriticalSectionAndSpinCount")
+LOCK_ENTER = ("KERNEL32!TryEnterCriticalSection", "KERNEL32!EnterCriticalSection")
+LOCK_LEAVE = "KERNEL32!LeaveCriticalSection"
 
 
 class Outside:
@@ -18,7 +25,10 @@ class Outside:
         self.ark = ark
         self.rows = {}
         self.transfers = {}
-        self.classifiers = {}
+        self.scalars = {}
+        self.counter = None
+        self.constructed = {}
+        self.locks = {}
         self.reset()
         if not path.exists() and "GGameThreadId" not in ark.by_name:
             # A standalone library has no game thread or item world to record.
@@ -49,6 +59,18 @@ class Outside:
     def reset(self):
         self.used = Counter()
         self.inputs = []
+        self.held = Counter()
+
+    def allocation(self, at):
+        """Use the allocation itself as the lifetime token. A later arena can reuse its address."""
+        a = self.ark
+        if HEAP <= at < HEAP + HEAP_SIZE and a.layouts.known("_RTL_CRITICAL_SECTION"):
+            size = a.layouts.size("_RTL_CRITICAL_SECTION")
+            for objects in (a.objects, a.lasting):
+                for obj in reversed(objects):
+                    if obj[0] <= at and at+size <= obj[0]+obj[1]:
+                        return obj
+        return None
 
     def reply(self, frame, name):
         """Match scalars exactly, floating point as bits, and pointers by frame identity."""
@@ -61,22 +83,48 @@ class Outside:
             value = a.uc.reg_read(XMM[i]) if i < 4 and t in ("float", "double") else a.arg(i)
             args.append(frame.describe(t, value & ((1 << (8 * frame.size(t))) - 1)))
         key = tuple(args)
-        if name in self.classifiers and key not in cases:
-            # Same emulated CRT as construction. Cache the classification by
-            # the full double bit pattern, including signed zero and NaN payloads.
-            cases[key] = [{"value": self.classifiers[name](a)}]
+        if name in self.locks:
+            lock = a.arg(0)
+            if lock not in self.constructed or self.constructed[lock] is not self.allocation(lock):
+                raise Unanswered("unobserved critical section for " + name)
+            if name == LOCK_LEAVE and not self.held[lock]:
+                raise Unanswered("release of an unheld critical section")
+            if key not in cases:
+                cases[key] = [{"value": self.locks[name](a)}]
+        if name == self.counter:
+            cases.setdefault(key, [{"value": 1, "writes": [(0, 0, COUNTER_SAMPLE.hex())]}])
+        if name in self.scalars and key not in cases:
+            # Record exactly the register value Ark._finish would deliver.
+            value = self.scalars[name](a)
+            if isinstance(value, Double):
+                row = {"value": int.from_bytes(struct.pack("<d", value.v), "little"), "xmm": True}
+            elif isinstance(value, float):
+                row = {"value": bits(value), "xmm": True}
+            else:
+                row = {"value": value}
+            cases[key] = [row]
         replies = cases.get(key, ())
         index = self.used[name, key]
-        if name in self.classifiers or (name == "KERNEL32!GetCurrentThreadId" and not args
+        if name == self.counter:
+            # Moving the output buffer cannot give the clock another tick.
+            index = self.used[name]
+        if name in self.scalars or name in self.locks or (name == "KERNEL32!GetCurrentThreadId" and not args
                 and "GGameThreadId" in a.by_name and replies == [{"value": a.u32(BASE + a.rva("GGameThreadId"))}]):
             index = 0
         label = quoted(name) + "(" + ",".join(args) + ")"
         if index >= len(replies):
             raise Unanswered(f"no external reply {index+1} for {label}")
         self.used[name, key] += 1
+        if name == self.counter:
+            self.used[name] += 1
         reply = replies[index]
         value = reply["value"]
-        supplied = [str(value)]
+        if name in self.locks:
+            if name == LOCK_LEAVE:
+                self.held[lock] -= 1
+            elif value is None or value:
+                self.held[lock] += 1
+        supplied = ["-" if value is None else str(value)]
         for i, offset, raw in reply.get("writes", ()):
             if not 0 <= i < len(types) or not types[i].endswith(("*", "&")):
                 raise Unanswered("external write to a scalar for " + name)
@@ -146,9 +194,16 @@ class Outside:
             if "!" not in name:
                 continue
             old = self.ark.handlers.get(name)
-            if old and name in ("MSVCR120!_isnan", "MSVCR120!_finite") and name not in self.rows:
-                self.rows[name] = (("double",), {})
-                self.classifiers[name] = old
+            if old is performance_counter and name not in self.rows:
+                self.counter = name
+                self.rows[name] = (("void *",), {})
+            if old and name not in self.rows and name in (*LOCK_ENTER, LOCK_LEAVE):
+                self.locks[name] = old
+                self.rows[name] = (("void *",), {})
+            service = getattr(self.ark, "scalar_services", {}).get(name)
+            if service and old is service[1] and name not in self.rows:
+                self.rows[name] = (service[0], {})
+                self.scalars[name] = old
 
             def run(a, name=name, old=old):
                 if frame.active:
@@ -157,7 +212,13 @@ class Outside:
                     return self.reply(frame, name)
                 if old is None:
                     raise Unanswered("external during construction " + name)
-                return old(a)
+                result = old(a)
+                if name in LOCK_START and (result is None or result):
+                    if owner := self.allocation(a.arg(0)):
+                        self.constructed[a.arg(0)] = owner
+                elif name == "KERNEL32!DeleteCriticalSection":
+                    self.constructed.pop(a.arg(0), None)
+                return result
             self.ark.handlers[name] = run
 
 

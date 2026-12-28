@@ -13,6 +13,9 @@ permissions:
 concurrency:
   group: app-${{ github.ref }}
   cancel-in-progress: true
+env: # a download that hangs is dropped after half a minute, and actions/checkout asks again: one hung for eleven minutes
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
 jobs:
   app:
     if: inputs.app != false
@@ -53,10 +56,26 @@ jobs:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
+          sparse-checkout: |
+            blood-ark-client
+            blood-ark-bpvm
+            openark-blood-ui
+            .github/actions/app-blood
       - name: The branch as it is once merged
         # Two that each pass alone can break main together. One that conflicts is checked as it is, and the queue says so.
         shell: bash
         run: git -c user.name=checks -c user.email=checks@localhost merge -q --no-edit origin/main || git merge --abort
       - uses: ./.github/actions/app-blood
+      - name: Date each file by its content
+        shell: bash
+        run: git ls-files -sz blood-ark-client blood-ark-bpvm | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - uses: actions/cache/restore@v4 # warm.yml saves it on trunk
+        with:
+          path: |
+            ~/.cache/blood
+            ~/AppData/Local/blood
+            D:/client-build/blood-ark-client/.blood
+          key: client-windows-for-${{ github.sha }}
+          restore-keys: client-windows-for-
       - shell: pwsh
-        run: ./openark-blood-ui/package-client.ps1 -BuildDir "$env:RUNNER_TEMP\client-build" -ReleaseDir "$env:RUNNER_TEMP\client-release"
+        run: ./openark-blood-ui/package-client.ps1 -BuildDir "D:\client-build" -ReleaseDir "$env:RUNNER_TEMP\client-release"
