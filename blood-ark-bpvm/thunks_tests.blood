@@ -169,10 +169,6 @@ test "gameplay status damage buffs and inventory" {
     assert hp1 == .Some(.Float(65.0f32))
 
     // Buffs: StaticAddBuff / HasBuff / BPDeactivate + UE 4.5 deferred pending-kill
-    let brew = ClassDef.new("Buff_MedBrew_C", .Some("PrimalBuff"))
-    // One with no time left to fade goes at once.
-    brew.defaults.push(PropertyEntry { name: "DeactivationLifespan", val: .Float(0.0f32) })
-    host.memory.register_class(move brew)
     let (buff_val, _) = call_thunk(
         mut host,
         .None,
@@ -474,7 +470,6 @@ test "decompile audit ini primal inventory and mod singletons" {
     assert call_thunk(mut host, .Some(wild_dino), .Some("PrimalCharacter"), "IsWildSlow", [])?.0 == .Some(.Bool(true))
     let _ = call_thunk(mut host, .Some(wild_dino), .Some("PrimalDinoCharacter"), "TameDino", [.Object(.None), .Bool(true), .Int(50_005i32), .Bool(false), .Bool(false), .Bool(false)])?
     assert call_thunk(mut host, .Some(wild_dino), .Some("PrimalCharacter"), "IsWildSlow", [])?.0 == .Some(.Bool(false))
-    host.memory.register_class(ClassDef.new("Buff_Shiny_C", .Some("PrimalBuff")))
     let (buff_v, _) = call_thunk(mut host, .None, .Some("PrimalBuff"), "StaticAddBuff", [.Class(.Some("Buff_Shiny_C")), .Object(.Some(wild_dino)), .Object(.None), .Object(.None), .Bool(false)])?
     let .Some(bvv) = buff_v else { assert false; return }
     let .Some(buff_id) = bvv.as_object() else { assert false; return }

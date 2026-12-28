@@ -377,7 +377,6 @@ priv fn build_p5_buffs_host(add_buff: bool) -> (ArkNativeHost, ObjectId) {
     let _ = host.memory.add_blueprint_function("P5Dino_C", move f)
     let dino = host.spawn_actor_at("P5Dino_C", Vec3.zero(), .None)
     if add_buff {
-        host.memory.register_class(ClassDef.new("Buff_Rage_C", .Some("PrimalBuff")))
         let bargs: Vec<Value> = [.Class(.Some("Buff_Rage_C")), .Object(.Some(dino)), .Object(.Some(dino))]
         let _ = host.call_native(.None, .Some("PrimalBuff"), "StaticAddBuff", mut bargs) catch {
             VmError.ObjectNotFound { .. } => .None

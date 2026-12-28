@@ -36,9 +36,6 @@ pub const ATTACK_SPARES_SLEEPERS: u32 = 1024
 pub const ATTACK_WILD_PREY_ONLY: u32 = 2048
 pub const ATTACK_NOT_FEMALE: u32 = 4096
 pub const ATTACK_NOT_MALE: u32 = 8192
-/// A high quality attack ARK keeps for players and tamed creatures.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
-pub const ATTACK_SPARES_WILD: u32 = 16384
 
 /// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState, UPrimalAIStateDinoSpiderRangedAcidState, UPrimalAIStateDinoSpiderMinions
@@ -256,7 +253,6 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
             else if name == "bPreventWhenSwimming" && on { a.flags = a.flags | ATTACK_NOT_SWIMMING }
             else if (name == "bOnlyUseWithPlayers" || name == "bOnlyUseWithPlayersOrRiders") && on { a.flags = a.flags | ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS }
             else if name == "bHighQualityAttack" && on { a.flags = a.flags | ATTACK_SPARES_SLEEPERS }
-            else if name == "bHighQualityAttackOnlyPlayerOrTamed" && on { a.flags = a.flags | ATTACK_SPARES_WILD }
         }
         a.weighted = weights_listed > 0u64 && weights_listed == a.anims.to_u64()
         if null_damage_type && a.special == SPECIAL_NONE {
@@ -308,7 +304,6 @@ pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], scene: AttackScene, roll: f
         if !scene.at_wild && (a.flags & ATTACK_WILD_PREY_ONLY) != 0u32 { continue }
         if (scene.female && (a.flags & ATTACK_NOT_FEMALE) != 0u32) || (!scene.female && (a.flags & ATTACK_NOT_MALE) != 0u32) { continue }
         if scene.at_sleeper && (a.flags & ATTACK_SPARES_SLEEPERS) != 0u32 { continue }
-        if scene.at_wild && (a.flags & ATTACK_SPARES_WILD) != 0u32 { continue }
         // One that stops the creature is not begun in the air, unless its class allows that.
         if scene.mode == MODE_FALLING && (a.flags & ATTACK_HOLDS_STILL) != 0u32 && (a.flags & ATTACK_HOLDS_FALLING) == 0u32 { continue }
         if (a.flags & ATTACK_CHECKS_FACING) != 0u32 && !(scene.facing > a.facing_min && scene.facing < a.facing_max) { continue }
@@ -436,7 +431,7 @@ pub fn facing_cos(actors: WorldActor.SoA, i: u64, j: u64) -> f32 {
     let dy = actors.py[j] - actors.py[i]
     let dz = actors.pz[j] - actors.pz[i]
     let far = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
-    if !(far > 0.0f32) { return 0.0f32 }
+    if !(far > 0.0f32) { return 1.0f32 }
     let yaw = actors.yaw[i] * (std.f32.PI / 180.0f32)
     (std.f32.cos(yaw) * dx + std.f32.sin(yaw) * dy) / far
 }
