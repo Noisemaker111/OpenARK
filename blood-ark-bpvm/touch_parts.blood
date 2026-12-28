@@ -218,6 +218,25 @@ fn ArkNativeHost.add_part(mut host: ArkNativeHost, whose: ObjectId, class: str, 
     .Some(part)
 }
 
+/// Puts a part where its own place on what it hangs on brings it: on the part it is attached to, or on whose it is. A first part is
+/// where its actor is.
+/// @derived ShooterGameServer.pdb USceneComponent::UpdateComponentToWorldWithParent RelativeLocation, RelativeRotation, RelativeScale3D, AttachParent
+fn ArkNativeHost.place_part(mut host: ArkNativeHost, part: ObjectId) {
+    let own = Transform {
+        rotation: rotator_to_quat(host.held(part, "RelativeRotation").as_rotator()),
+        translation: host.held(part, "RelativeLocation").as_vector(),
+        scale3d: match host.held(part, "RelativeScale3D") { .Vector(v) => v, _ => Vec3.one() },
+    }
+    let whose = host.get_owner(part)
+    let first = match whose { .Some(o) => host.held(o, "RootComponent").as_object() == .Some(part), .None => false }
+    let stands = match host.held(part, "AttachParent").as_object() {
+        .Some(on) => compose_transforms(own, host.get_actor_transform(on))
+        .None => if first { own } else { match whose { .Some(o) => compose_transforms(own, host.get_actor_transform(o)), .None => own } }
+    }
+    host.set_actor_transform(part, stands)
+    if first && whose is .Some(o) { host.set_actor_transform(o, stands) }
+}
+
 /// Gives a thing just made the parts its class and those above it make, each in the variable of its name.
 /// @derived UE4.5 AActor::ExecuteConstruction, USimpleConstructionScript::ExecuteScriptOnActor
 fn ArkNativeHost.give_parts(mut host: ArkNativeHost, whose: ObjectId, class: str) {

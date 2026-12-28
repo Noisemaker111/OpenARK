@@ -189,7 +189,10 @@ class Teller:
         if at in self.names:
             return f"@{self.names[at]};"
         if at in a.class_names:
-            return f"@class {quoted(a.class_names[at])};"
+            if (path := a.class_names[at]).startswith("/") and path not in self.told and self.w.cooked.packages.get(path):
+                self.told.add(path)
+                self.tell("line", "|".join([*self.w.cooked.chain(path), "U" + self.w.cooked.native(path)]))
+            return f"@class {quoted(path)};"
         note = a.noted.get(at, "")
         if note.startswith("asset "):
             if (m := re.match(r"asset (\w+)'([^']*)'", note)) and m[2] not in self.told:

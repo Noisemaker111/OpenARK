@@ -2008,7 +2008,7 @@ fn eval_node(
             }
             if target_opt is .Some(lv) {
                 write_lvalue(mut frames, mut host, lv, coerced.clone())?
-            }
+            } else if host.watched.on { host.left_nowhere(frames[depth].step, coerced) }
             coerced
         }
 
