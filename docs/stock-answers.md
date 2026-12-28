@@ -1,5 +1,7 @@
 # Stock answers
 
+The launcher combines the Steam patterns in `stock-answers/files/*.txt` for comparisons and `stock-answers/ask-files/*.txt` for recording.
+
 Our server checked against ARK's own functions. The real function is run on an input, its answer is written down, and
 the Blood function that does the same job is given the same input. No game, no server and no recording is involved.
 
@@ -68,6 +70,9 @@ files it needs goes in a `files/*.txt` of its own), run
 engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
 with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files
 the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Those files never go in git.
+
+When a missing global or class default makes the emulator retry a call, the writes it undoes include initialized
+globals in the server image. Without that, one Join could advance the player number once per retry.
 
 Every question starts from the same state (`between_questions`): a script may change the creature it runs on, and the next
 answer must not depend on that.

@@ -1,5 +1,7 @@
 # Client answers
 
+The launcher sources each family in `client-answers/setup/*.sh` with `phase=ask` or `phase=compare` and the arguments for that phase.
+
 Our client checked against ARK's own functions. The real function of `ShooterGame.exe` is run on an input in an emulator,
 its answer is written down, and the Blood function that does the same job is given the same input. No game, window,
 graphics card or recording is involved.
