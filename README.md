@@ -1,22 +1,22 @@
-# OpenARK server: 726 of 811 recorded features match
+# OpenARK server: 733 of 811 recorded features match
 
 # OpenARK client: 1404 of 1726 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`e89d58a34`](https://github.com/Noisemaker111/OpenARK/commit/e89d58a34b8b701fd2a7227eed84be15b8d1e53d), 2026-12-28 11:55 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`78ee8aefd`](https://github.com/Noisemaker111/OpenARK/commit/78ee8aefd0d69ae690522cda5bde34289cf352d5), 2026-12-28 11:57 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
-| answers | 129 of 141 |
-| every | 14 of 15 |
+| answers | 136 of 141 |
+| every | 15 of 15 |
 | joining | 14 of 17 |
 | makes | 2 of 2 |
 | mentions | 15 of 15 |
 | sends | 10 of 15 |
 | shows | 99 of 113 |
-| state | 432 of 478 |
+| state | 431 of 478 |
 | walks | 11 of 15 |
 
 Trunk is missing, and still expected to have:
 
-- answers ServerActorCloseRemoteInventory (tame), answers ServerActorViewRemoteInventory (tame), answers ServerCraftItem (station), answers ServerGiveDefaultWeapon (tame), answers ServerMultiUse (tame), answers ServerRequestInventoryUseItem (tame), answers ServerSetViewingInventory (tame), answers ServerStopAltFire (tame), answers ServerStopFire (tame), answers ServerTransferFromRemoteInventory (station) and 16 more, since a merge that is being looked for
 - tests: the Blood tests that read the game's files, since #542
+- answers ServerActorCloseRemoteInventory (tame), answers ServerRequestInventoryUseItem (tame), answers ServerSetViewingInventory (tame), answers ServerStopAltFire (tame), answers ServerTransferToRemoteInventory (tame), sends nothing unreadable (rejoin), sends nothing unreadable (rejoin-after), sends nothing unreadable (save), sends nothing unreadable (tribe), shows Dilo_Character_BP_C and 8 more, since a merge that is being looked for
