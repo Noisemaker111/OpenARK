@@ -51,7 +51,31 @@ priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
         return .Some(out)
     }
     if function == "URendererSettings::GetDPIScaleBasedOnSize" { return .Some([umg_dpi_scale_for_viewport(n[0].to_u32(), n[1].to_u32())]) }
+    // The size of a bone is decoded nowhere in the client yet.
+    if function.starts_with("AEF") && !function.ends_with("Scale") { return .Some(bone_like_ark(function, n)) }
     sky_like_ark(function, n)
+}
+
+/// Where a bone is at a moment, from the track in the question. Not numbers at all when we cannot read the track.
+priv fn bone_like_ark(function: str, n: Vec<f32>) -> Vec<f32> {
+    let packed = function.starts_with("AEFPerTrack")
+    let stream = std.bytes.Bytes.new()
+    for i in (if packed { 2u64 } else { 3u64 })..n.len() { stream.push_u32_le(n[i].to_bits()) }
+    let frames = n[1].to_u64()
+    let turn = function.ends_with("Rotation")
+    let nothing = std.f32.from_bits(0x7FC0_0000u32)
+    let unread: Vec<f32> = Vec.filled(if turn { 4u64 } else { 3u64 }, nothing)
+    let open = function.find("<") catch { NotFound => 0u64 }
+    let format = if packed { 0u32 } else { (function.byte(open + 1u64) - '0').to_u32() }
+    let timed = function.contains("Variable")
+    if turn {
+        let keys = try { if packed { read_packed_rot_track(stream.view_of(), 0i64, frames)? } else { read_unpacked_rot_track(stream.view_of(), 0i64, n[2].to_i64(), format, frames, timed)? } } catch { Ue4Error { .. } => return unread }
+        let .Some(q) = sample_anim_rot(keys.view_of(), n[0], packed) else { return unread }
+        return [q.x, q.y, q.z, q.w]
+    }
+    let keys = try { if packed { read_packed_pos_track(stream.view_of(), 0i64, frames)? } else { read_unpacked_pos_track(stream.view_of(), 0i64, n[2].to_i64(), format, frames, timed)? } } catch { Ue4Error { .. } => return unread }
+    let .Some((x, y, z)) = sample_anim_pos(keys.view_of(), n[0]) else { return unread }
+    [x, y, z]
 }
 
 /// The same for the functions of the sky library, asked of a sky as its constructor makes it.
@@ -94,7 +118,10 @@ priv fn sky_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
 priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, asked: Vec<f32>, answers: Vec<str>, ours: Vec<f32>) {
     let line = std.bytes.Bytes.new()
     let largest = 0.0f32
-    for i in 0..asked.len() { largest = std.num.max(largest, std.f32.abs(asked[i])) }
+    // A last name `track...` stands for all the numbers that follow: they are bytes, not sizes to round by.
+    let words = names[names.len() - 1u64].ends_with("...")
+    let sizes = if words { names.len() - 1u64 } else { asked.len() }
+    for i in 0..sizes { largest = std.num.max(largest, std.f32.abs(asked[i])) }
     for i in 0..s.outputs.len() {
         let ark = answer_number(answers[i])
         let mine = ours[i]
@@ -107,7 +134,7 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
     }
     if line.is_empty() { return }
     let q = Vec.new<str>()
-    for i in 0..asked.len() { q.push("${names[i]}=${asked[i]}") }
+    for i in 0..sizes { q.push("${names[i]}=${asked[i]}") }
     s.lines.push("$subject\t${std.text.join(q, " ")}${line.to_str() catch { std.Malformed { .. } => "" }}")
 }
 

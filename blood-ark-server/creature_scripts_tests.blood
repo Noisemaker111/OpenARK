@@ -27,3 +27,44 @@ test "a holiday Gacha rolls what it produces and moves on to another crystal" {
         assert moved
     }
 }
+
+@tag("game-files")
+test "a creature hunts only what its own script lets it" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Targets", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        srv.day_time_secs = 43200.0f32
+        // The hunter, who is near and how far, and whether the hunter's script lets it hunt that one.
+        let cases: [(str, str, f32, bool); 5] = [
+            // Close by, anything goes; further off only what it can drag.
+            ("Troodon_Character_BP_C", "Turtle_Character_BP_C", 200.0f32, true),
+            ("Troodon_Character_BP_C", "Turtle_Character_BP_C", 700.0f32, false),
+            ("Troodon_Character_BP_C", "Dodo_Character_BP_C", 700.0f32, true),
+            ("Hesperornis_Character_BP_C", "Dodo_Character_BP_C", 200.0f32, false),
+            ("Hesperornis_Character_BP_C", "Coel_Character_BP_C", 200.0f32, true),
+        ]
+        for c in 0..cases.len() {
+            let (.Some(hunter), .Some(other)) = (srv.ensure_dino_species(cases[c].0), srv.ensure_dino_species(cases[c].1)) else { assert false; return }
+            let at = Vec3.new(c.to_f32() * 90000.0f32 + 50000.0f32, 0.0f32, 0.0f32)
+            let i = srv.spawn_wild_dino(hunter, at, -1.0e9f32, 10i32, 0.0f32)
+            let j = srv.spawn_wild_dino(other, at.add(Vec3.new(cases[c].2, 0.0f32, 0.0f32)), -1.0e9f32, 10i32, 0.0f32)
+            let both: [u64; 2] = [i, j]
+            for k in both { if srv.dino_ai[srv.gameplay.species_id[k].to_u64()] is .Some(a) { a.apply(mut srv.actors, mut srv.gameplay, k) } }
+            assert srv.gameplay.ai[i].asks_script
+            // A Hesperornis fresh into the world waits before its first dive.
+            srv.run_creature_scripts(600.0f32)
+            // One that is after what its script refuses lets go of it.
+            switch_target(mut srv.gameplay, i, j.to_i32(), 15.0f32)
+            for _ in 0u64..8u64 { srv.tick_count += 1u64; srv.step_script_targets() }
+            assert (srv.gameplay.target_actor_idx[i] == j.to_i32()) == cases[c].3
+            // At rest it goes only for what is also near enough for its class.
+            srv.gameplay.target_actor_idx[i] = -1i32
+            srv.gameplay.aggro[i] = AggroList.empty()
+            srv.gameplay.ai_state[i] = AI_STATE_IDLE
+            let hunts = cases[c].3 && prey_desire(srv.actors, srv.gameplay, i, j) >= 0.0f32
+            for _ in 0u64..8u64 { srv.tick_count += 1u64; srv.step_script_targets() }
+            assert (srv.gameplay.target_actor_idx[i] == j.to_i32()) == hunts
+        }
+        for k in 0..srv.net_log.len() { assert !srv.net_log[k].contains("BPGetTargetingDesire") }
+    }
+}

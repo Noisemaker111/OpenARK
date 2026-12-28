@@ -11,8 +11,10 @@ bash tools/mod-check.sh --mod <folder>       # any mod, by its folder
 ```
 
 It ends with 0 only when every action is accounted for. The list of actions cannot fall behind the mod: every
-`arkmods` word in its sources and every function of the game it takes over as it runs must be asked for by a case, or
-stand under `not_asked` with the reason, which is printed each time. The check itself takes a few seconds. Nobody has to ask for
+`arkmods` word in its sources, every function of the game it takes over as it runs and every file it watches for in the
+map's folder (a setting, a request from the panel) must be asked for by a case, or stand under `not_asked` with the
+reason, which is printed each time. An action that changes nothing shows that it ran by what the server `answers` or
+the file it `leaves`. The check itself takes a few seconds. Nobody has to ask for
 it: every push that reaches a mod runs it (`checks.yml`, so a failing mod never gets to main, and only main is
 released), `openark mod check` ends with it, and Mod Studio says its result by itself each time a mod is saved
 (`openark mod pack watch`), built, cooked, tested, inspected (`validate-mod`) or packed (`openark-cli mod-pack`). None
@@ -34,6 +36,7 @@ What there is to check is read from the mod's folder (`blood-ark-core/what_a_mod
 | `game_defaults.txt` | What each native class's fields start as, read by following its constructor (`defaults`). A `#` line names a constructor step that was not followed. |
 | `game_habits.json` | What the game's own functions always do to a thing, whoever calls them. Anything a player would mind does not belong here. |
 | `stage.blood`, `engine_answers.blood` | The library's calls into the game, each answered as the stock function does it. |
+| `stat_answers.blood` | Health, weight and the rest, worked out from a creature's levels as the game does: a save holds the levels, never the most. |
 | `blood-ark-core/change_check.blood` | The comparison and the judgement. |
 
 What is moved, split or turned into another kind is said with one name in `even`: as many must appear as go, so a

@@ -29,6 +29,9 @@ pub struct TameParams {
     pub asleep_food_drain: f32
     /// Cooked max torpor at this level over the level-1 max.
     pub torpor_scale: f32
+    /// Health regained per second, and the seconds unhurt before it starts to come back.
+    pub heals: f32
+    pub heals_after: f32
 }
 
 /// Native constructor values, used for a row cooked content has not been applied to.
@@ -53,6 +56,8 @@ pub fn TameParams.native() -> TameParams {
         torpor_per_level: 0.0f32,
         asleep_food_drain: -1.0f32,
         torpor_scale: 1.0f32,
+        heals: 1.0f32,
+        heals_after: 5.0f32,
     }
 }
 
@@ -343,6 +348,8 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         torpor_per_level: chain_f32(status, "TheMaxTorporIncreasePerBaseLevel", 0i32, 0.06f32),
         asleep_food_drain: food_rate * chain_f32(status, "ProneWaterFoodConsumptionMultiplier", 0i32, 1.0f32),
         torpor_scale: 1.0f32,
+        heals: chain_f32(status, "RecoveryRateStatusValue", 0i32, 100.0f32),
+        heals_after: chain_f32(status, "TimeToRecoverAfterDecreaseStatusValue", 0i32, native.heals_after),
     }
     .Some(DinoRules {
         params,

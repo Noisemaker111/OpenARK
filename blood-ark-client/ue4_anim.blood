@@ -12,6 +12,7 @@ priv const ACF_FLOAT96: u32 = 1u32
 priv const ACF_FIXED48: u32 = 2u32
 priv const ACF_INTERVAL32: u32 = 3u32
 priv const ACF_FIXED32: u32 = 4u32
+priv const ACF_FLOAT32: u32 = 5u32
 priv const ACF_IDENTITY: u32 = 6u32
 
 // ============================================================================
@@ -124,7 +125,9 @@ pub fn SkelTransform.compose(parent: SkelTransform, child: SkelTransform) -> Ske
 
 @derive(Copy, Eq, Show)
 pub struct AnimPosKey {
-    pub t: f32
+    /// The frame it stands at, of `last` frames after the first.
+    pub frame: f32
+    pub last: f32
     pub x: f32
     pub y: f32
     pub z: f32
@@ -132,7 +135,9 @@ pub struct AnimPosKey {
 
 @derive(Copy, Eq, Show)
 pub struct AnimRotKey {
-    pub t: f32
+    /// The frame it stands at, of `last` frames after the first.
+    pub frame: f32
+    pub last: f32
     pub q: AnimQuat
 }
 
@@ -141,6 +146,8 @@ pub struct AnimTrack {
     pub bone_name: str
     pub positions: Vec<AnimPosKey>
     pub rotations: Vec<AnimRotKey>
+    /// Whether each track has a header of its own: then ARK makes even a lone turn exactly one long.
+    pub has_header: bool
 }
 
 /// Decoded UE 4.5 / ARK `UAnimSequence` ready for per-frame pose evaluation.
@@ -181,6 +188,7 @@ priv struct AnimHeaderProps {
     priv length: f32
     priv key_encoding: str
     priv rot_format: str
+    priv pos_format: str
     priv offsets: Vec<i64>
     priv bone_indices: Vec<u64>
     priv scale_strip_size: u64
@@ -223,6 +231,7 @@ priv fn read_anim_properties(pkg: Ue4Package, data: [u8], ex: ExportItem) -> (An
         length: 0.0f32,
         key_encoding: "",
         rot_format: "",
+        pos_format: "",
         offsets: [],
         bone_indices: [],
         scale_strip_size: 1u64,
@@ -276,6 +285,10 @@ priv fn read_anim_properties(pkg: Ue4Package, data: [u8], ex: ExportItem) -> (An
             let vi = pr.i32(data)?
             let vn = pr.i32(data)?
             out.rot_format = pkg.resolve_name(vi, vn)?
+        } else if pname == "TranslationCompressionFormat" && kind == "ByteProperty" && size == 8u64 {
+            let vi = pr.i32(data)?
+            let vn = pr.i32(data)?
+            out.pos_format = pkg.resolve_name(vi, vn)?
         } else if pname == "Skeleton" && kind == "ObjectProperty" {
             let oi = pr.i32(data)?
             out.skel_import_pkg = resolve_import_root_pkg(pkg, oi)
@@ -381,6 +394,24 @@ priv fn read_anim_range(mut r: Reader, buf: [u8], mask: u32) -> [f32; 6] fails {
     out
 }
 
+/// The range of an animation's own tracks: the three lows, then the three spans. Given back as a low and a span for each axis.
+/// @derived ShooterGame.pdb FQuatIntervalFixed32NoW::ToQuat, AEFConstantKeyLerp<3>::GetBoneAtomRotation
+priv fn read_shared_range(mut r: Reader, buf: [u8]) -> [f32; 6] fails { Ue4Error } {
+    let out: [f32; 6] = [0.0f32; 6]
+    for axis in 0u64..3u64 { out[axis * 2u64] = r.f32(buf)? }
+    for axis in 0u64..3u64 { out[axis * 2u64 + 1u64] = r.f32(buf)? }
+    out
+}
+
+/// A float of a sign, three bits of exponent and `mantissa` bits; no bits at all is zero.
+/// @derived ShooterGame.pdb FQuatFloat32NoW::ToQuat
+priv fn small_float(v: u32, mantissa: u32) -> f32 {
+    if v == 0u32 { return 0.0f32 }
+    let sign = (v >> (mantissa + 3u32)) << 31u32
+    let exponent = ((v >> mantissa) & 7u32) + 123u32
+    std.f32.from_bits(sign | (exponent << 23u32) | ((v & ((1u32 << mantissa) - 1u32)) << (23u32 - mantissa)))
+}
+
 priv fn quat_from_xyz(x: f32, y: f32, z: f32) -> AnimQuat {
     let w2 = 1.0f32 - x * x - y * y - z * z
     let w = if w2 > 0.0f32 { std.f32.sqrt(w2) } else { 0.0f32 }
@@ -416,6 +447,10 @@ priv fn read_anim_quat_key(mut r: Reader, buf: [u8], format: u32, mask: u32, ran
             vy * range[3] + range[2],
             vz * range[5] + range[4],
         )
+    }
+    if format == ACF_FLOAT32 {
+        let p = r.u32(buf)?
+        return quat_from_xyz(small_float(p >> 21u32, 7u32), small_float((p >> 10u32) & 0x7FFu32, 7u32), small_float(p & 0x3FFu32, 6u32))
     }
     if format == ACF_IDENTITY {
         return AnimQuat.identity()
@@ -467,7 +502,7 @@ priv fn read_pos_key_times(mut r: Reader, buf: [u8], vals: Vec<(f32, f32, f32)>,
         let last = if count > 1u64 { (count - 1u64).to_f32() } else { 1.0f32 }
         for i in 0..count {
             let (vx, vy, vz) = vals[i]
-            out.push(AnimPosKey { t: i.to_f32() / last, x: vx, y: vy, z: vz })
+            out.push(AnimPosKey { frame: i.to_f32(), last, x: vx, y: vy, z: vz })
         }
         return out
     }
@@ -476,7 +511,7 @@ priv fn read_pos_key_times(mut r: Reader, buf: [u8], vals: Vec<(f32, f32, f32)>,
     for i in 0..count {
         let fnum = if frames > 255u64 { r.u16(buf)?.to_f32() } else { r.u8(buf)?.to_f32() }
         let (vx, vy, vz) = vals[i]
-        out.push(AnimPosKey { t: fnum / last, x: vx, y: vy, z: vz })
+        out.push(AnimPosKey { frame: fnum, last, x: vx, y: vy, z: vz })
     }
     out
 }
@@ -487,7 +522,7 @@ priv fn read_rot_key_times(mut r: Reader, buf: [u8], vals: Vec<AnimQuat>, frames
     if !timed || count <= 1u64 {
         let last = if count > 1u64 { (count - 1u64).to_f32() } else { 1.0f32 }
         for i in 0..count {
-            out.push(AnimRotKey { t: i.to_f32() / last, q: vals[i] })
+            out.push(AnimRotKey { frame: i.to_f32(), last, q: vals[i] })
         }
         return out
     }
@@ -495,7 +530,7 @@ priv fn read_rot_key_times(mut r: Reader, buf: [u8], vals: Vec<AnimQuat>, frames
     let last = if frames > 1u64 { (frames - 1u64).to_f32() } else { 1.0f32 }
     for i in 0..count {
         let fnum = if frames > 255u64 { r.u16(buf)?.to_f32() } else { r.u8(buf)?.to_f32() }
-        out.push(AnimRotKey { t: fnum / last, q: vals[i] })
+        out.push(AnimRotKey { frame: fnum, last, q: vals[i] })
     }
     out
 }
@@ -576,14 +611,14 @@ priv fn spread_anim_scaled_stream(
     dst
 }
 
-priv fn read_packed_pos_track(stream: [u8], offset_i: i64, frames: u64) -> Vec<AnimPosKey> fails { Ue4Error } {
+fn read_packed_pos_track(stream: [u8], offset_i: i64, frames: u64) -> Vec<AnimPosKey> fails { Ue4Error } {
     if offset_i < 0i64 { return [] }
     let r = Reader.at(offset_i.to_u64(), stream.len())
     let info = r.u32(stream)?
     let format = info >> 28u32
     let mask = (info >> 24u32) & 0xFu32
     let count = (info & 0x00FF_FFFFu32).to_u64()
-    if count > stream.len() { fail uerr("pos track key count $count exceeds stream") }
+    if format != ACF_IDENTITY && count > stream.len() { fail uerr("pos track key count $count exceeds stream") }
     let range = read_anim_range(mut r, stream, if format == ACF_INTERVAL32 { mask } else { 0u32 })?
     let vals = Vec.with_capacity<(f32, f32, f32)>(count)
     for _ in 0..count {
@@ -592,14 +627,14 @@ priv fn read_packed_pos_track(stream: [u8], offset_i: i64, frames: u64) -> Vec<A
     read_pos_key_times(mut r, stream, vals, frames, (mask & 8u32) != 0u32)?
 }
 
-priv fn read_packed_rot_track(stream: [u8], offset_i: i64, frames: u64) -> Vec<AnimRotKey> fails { Ue4Error } {
+fn read_packed_rot_track(stream: [u8], offset_i: i64, frames: u64) -> Vec<AnimRotKey> fails { Ue4Error } {
     if offset_i < 0i64 { return [] }
     let r = Reader.at(offset_i.to_u64(), stream.len())
     let info = r.u32(stream)?
     let format = info >> 28u32
     let mask = (info >> 24u32) & 0xFu32
     let count = (info & 0x00FF_FFFFu32).to_u64()
-    if count > stream.len() { fail uerr("rot track key count $count exceeds stream") }
+    if format != ACF_IDENTITY && count > stream.len() { fail uerr("rot track key count $count exceeds stream") }
     let range = read_anim_range(mut r, stream, if format == ACF_INTERVAL32 { mask } else { 0u32 })?
     let vals = Vec.with_capacity<AnimQuat>(count)
     for _ in 0..count {
@@ -608,13 +643,28 @@ priv fn read_packed_rot_track(stream: [u8], offset_i: i64, frames: u64) -> Vec<A
     read_rot_key_times(mut r, stream, vals, frames, (mask & 8u32) != 0u32)?
 }
 
-priv fn read_unpacked_pos_track(stream: [u8], offset_i: i64, count_i: i64, frames: u64, timed: bool) -> Vec<AnimPosKey> fails { Ue4Error } {
+/// @derived ShooterGame.pdb AEFConstantKeyLerp<1>::GetBoneAtomTranslation, AEFConstantKeyLerp<2>::GetBoneAtomTranslation, AEFConstantKeyLerp<3>::GetBoneAtomTranslation, AEFConstantKeyLerp<6>::GetBoneAtomTranslation
+fn read_unpacked_pos_track(stream: [u8], offset_i: i64, count_i: i64, format: u32, frames: u64, timed: bool) -> Vec<AnimPosKey> fails { Ue4Error } {
     if offset_i < 0i64 || count_i <= 0i64 { return [] }
     let count = count_i.to_u64()
+    if format == ACF_IDENTITY { return [AnimPosKey { frame: 0.0f32, last: 1.0f32, x: 0.0f32, y: 0.0f32, z: 0.0f32 }] }
     if count > stream.len() { fail uerr("unpacked pos keys $count exceeds stream") }
     let r = Reader.at(offset_i.to_u64(), stream.len())
     let vals = Vec.with_capacity<(f32, f32, f32)>(count)
+    if format == ACF_INTERVAL32 && count > 1u64 {
+        let range = read_shared_range(mut r, stream)?
+        for _ in 0..count { vals.push(read_anim_vec_key(mut r, stream, format, 7u32, range)?) }
+        return read_pos_key_times(mut r, stream, vals, frames, timed)?
+    }
     for _ in 0..count {
+        if format == ACF_FIXED48 {
+            // Three 16-bit numbers of 128 cm, in the room of three floats.
+            let v: [f32; 3] = [0.0f32; 3]
+            for axis in 0u64..3u64 { v[axis] = (r.u16(stream)?.to_f32() - 32767.0f32) * 0.00003051851f32 * 128.0f32 }
+            r.skip(6u64)?
+            vals.push((v[0], v[1], v[2]))
+            continue
+        }
         let x = r.f32(stream)?
         let y = r.f32(stream)?
         let z = r.f32(stream)?
@@ -623,18 +673,30 @@ priv fn read_unpacked_pos_track(stream: [u8], offset_i: i64, count_i: i64, frame
     read_pos_key_times(mut r, stream, vals, frames, timed)?
 }
 
-priv fn read_unpacked_rot_track(stream: [u8], offset_i: i64, count_i: i64, rot_fmt: u32, frames: u64, timed: bool) -> Vec<AnimRotKey> fails { Ue4Error } {
+fn read_unpacked_rot_track(stream: [u8], offset_i: i64, count_i: i64, rot_fmt: u32, frames: u64, timed: bool) -> Vec<AnimRotKey> fails { Ue4Error } {
     if offset_i < 0i64 || count_i <= 0i64 { return [] }
     let count = count_i.to_u64()
+    if rot_fmt == ACF_IDENTITY && count > 1u64 { return [AnimRotKey { frame: 0.0f32, last: 1.0f32, q: AnimQuat.identity() }] }
     if count > stream.len() { fail uerr("unpacked rot keys $count exceeds stream") }
     let fmt = if count == 1u64 { ACF_FLOAT96 } else { rot_fmt }
     let r = Reader.at(offset_i.to_u64(), stream.len())
-    let range = read_anim_range(mut r, stream, if fmt == ACF_INTERVAL32 { 7u32 } else { 0u32 })?
+    let range = if fmt == ACF_INTERVAL32 { read_shared_range(mut r, stream)? } else { [0.0f32; 6] }
     let vals = Vec.with_capacity<AnimQuat>(count)
     for _ in 0..count {
         vals.push(read_anim_quat_key(mut r, stream, fmt, 7u32, range)?)
     }
     read_rot_key_times(mut r, stream, vals, frames, timed)?
+}
+
+/// The number of a key format by its name in the asset. A track with a header names its own.
+priv fn key_format(name: str, per_track: bool) -> u32 fails { Ue4Error } {
+    if per_track || name.is_empty() || name == "ACF_Float96NoW" || name == "ACF_None" { return ACF_FLOAT96 }
+    if name == "ACF_Fixed48NoW" { return ACF_FIXED48 }
+    if name == "ACF_IntervalFixed32NoW" { return ACF_INTERVAL32 }
+    if name == "ACF_Fixed32NoW" { return ACF_FIXED32 }
+    if name == "ACF_Float32NoW" { return ACF_FLOAT32 }
+    if name == "ACF_Identity" { return ACF_IDENTITY }
+    fail uerr("unknown UAnimSequence compression format $name")
 }
 
 /// Decodes a cooked UE 4.5 / ARK `UAnimSequence` `.uasset` given the target skeleton's bone names.
@@ -648,19 +710,8 @@ pub fn decode_anim_sequence(data: [u8], skeleton_bone_names: [str]) -> DecodedAn
 
     let per_track = ap.key_encoding == "AKF_PerTrackCompression"
     let timed = ap.key_encoding != "AKF_ConstantKeyLerp"
-    let rot_fmt: u32 = if ap.rot_format.is_empty() || ap.rot_format == "ACF_Float96NoW" || ap.rot_format == "ACF_None" {
-        ACF_FLOAT96
-    } else if ap.rot_format == "ACF_Fixed48NoW" {
-        ACF_FIXED48
-    } else if ap.rot_format == "ACF_IntervalFixed32NoW" {
-        ACF_INTERVAL32
-    } else if ap.rot_format == "ACF_Fixed32NoW" {
-        ACF_FIXED32
-    } else if per_track {
-        ACF_FLOAT96
-    } else {
-        fail uerr("unsupported UAnimSequence RotationCompressionFormat ${ap.rot_format}")
-    }
+    let rot_fmt = key_format(ap.rot_format, per_track)?
+    let pos_fmt = key_format(ap.pos_format, per_track)?
 
     let per_bone = if per_track { 2u64 } else { 4u64 }
     if ap.offsets.len() != ap.bone_indices.len() * per_bone {
@@ -700,7 +751,7 @@ pub fn decode_anim_sequence(data: [u8], skeleton_bone_names: [str]) -> DecodedAn
         let positions = if per_track {
             read_packed_pos_track(sv, o0, ap.num_frames)?
         } else {
-            read_unpacked_pos_track(sv, o0, o1, ap.num_frames, timed)?
+            read_unpacked_pos_track(sv, o0, o1, pos_fmt, ap.num_frames, timed)?
         }
         let rotations = if per_track {
             read_packed_rot_track(sv, o1, ap.num_frames)?
@@ -713,6 +764,7 @@ pub fn decode_anim_sequence(data: [u8], skeleton_bone_names: [str]) -> DecodedAn
             bone_name: skeleton_bone_names[bone_idx].clone(),
             positions: move positions,
             rotations: move rotations,
+            has_header: per_track,
         })
     }
 
@@ -765,37 +817,35 @@ pub fn load_anim_sequence_file(
 // Pose Evaluation, Forward Kinematics, and Real-Time GPU Vertex Skinning
 // ============================================================================
 
-priv fn sample_anim_pos(keys: [AnimPosKey], at: f32) -> Option<(f32, f32, f32)> {
+/// The two keys around the moment `at` (0 to 1) and how far it is from the first to the second. The same key twice is taken
+/// as it is.
+/// @derived ShooterGame.pdb AEFConstantKeyLerp<1>::GetBoneAtomRotation, AEFVariableKeyLerp<1>::GetBoneAtomRotation, AEFPerTrackCompressionCodec::GetBoneAtomTranslation
+priv fn keys_around(count: u64, last: f32, at: f32, frame: u64 -> f32) -> (u64, u64, f32) {
+    let end = count - 1u64
+    if end == 0u64 || at <= 0.0f32 { return (0u64, 0u64, 0.0f32) }
+    if at >= 1.0f32 { return (end, end, 0.0f32) }
+    let moment = last * at
+    let whole = std.f32.floor(moment)
+    let i = 0u64
+    while i < end && frame(i + 1u64) <= whole { i += 1u64 }
+    if i == end { return (end, end, 0.0f32) }
+    (i, i + 1u64, (moment - frame(i)) / std.num.max(1.0f32, frame(i + 1u64) - frame(i)))
+}
+@budget(max_heap_allocs: 0)
+fn sample_anim_pos(keys: [AnimPosKey], at: f32) -> Option<(f32, f32, f32)> {
     if keys.is_empty() { return .None }
-    for i in 0..keys.len() {
-        if keys[i].t >= at {
-            if i == 0u64 { return .Some((keys[0].x, keys[0].y, keys[0].z)) }
-            let a = keys[i - 1u64]
-            let b = keys[i]
-            let f = if b.t > a.t { (at - a.t) / (b.t - a.t) } else { 0.0f32 }
-            return .Some((
-                a.x + (b.x - a.x) * f,
-                a.y + (b.y - a.y) * f,
-                a.z + (b.z - a.z) * f,
-            ))
-        }
-    }
-    let last = keys[keys.len() - 1u64]
-    .Some((last.x, last.y, last.z))
+    let (i, k, f) = keys_around(keys.len(), keys[0].last, at) { n => keys[n].frame }
+    let a = keys[i]
+    let b = keys[k]
+    .Some((a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f))
 }
 
-priv fn sample_anim_rot(keys: [AnimRotKey], at: f32) -> Option<AnimQuat> {
+@budget(max_heap_allocs: 0)
+fn sample_anim_rot(keys: [AnimRotKey], at: f32, has_header: bool) -> Option<AnimQuat> {
     if keys.is_empty() { return .None }
-    for i in 0..keys.len() {
-        if keys[i].t >= at {
-            if i == 0u64 { return .Some(keys[0].q) }
-            let a = keys[i - 1u64]
-            let b = keys[i]
-            let f = if b.t > a.t { (at - a.t) / (b.t - a.t) } else { 0.0f32 }
-            return .Some(AnimQuat.nlerp(a.q, b.q, f))
-        }
-    }
-    .Some(keys[keys.len() - 1u64].q)
+    let (i, k, f) = keys_around(keys.len(), keys[0].last, at) { n => keys[n].frame }
+    if i == k { return .Some(if has_header { AnimQuat.nlerp(keys[i].q, keys[i].q, 0.0f32) } else { keys[i].q }) }
+    .Some(AnimQuat.nlerp(keys[i].q, keys[k].q, f))
 }
 
 /// Computes component-space bind-pose bone transforms from `FReferenceSkeleton`.
@@ -825,7 +875,7 @@ pub fn evaluate_anim_pose_cs(bones: [SkelBone], anim: DecodedAnimSequence, time_
         let local = bones[i].local
         for ti in 0..anim.tracks.len() {
             if anim.tracks[ti].bone_name == bones[i].name {
-                if sample_anim_rot(anim.tracks[ti].rotations.view_of(), at) is .Some(rq) {
+                if sample_anim_rot(anim.tracks[ti].rotations.view_of(), at, anim.tracks[ti].has_header) is .Some(rq) {
                     local.rot_x = rq.x
                     local.rot_y = rq.y
                     local.rot_z = rq.z

@@ -79,6 +79,7 @@ fn read_swings(roots: ArkMapRoots, links: Vec<ChainLink>, list: str, single: str
 /// @derived ShooterGameServer.pdb AShooterWeapon::StartFire, AShooterWeapon::StartAltFire (0x00f46920), AShooterWeapon::CheckForMeleeAttack (0x00f4a460)
 fn ArkServer.press_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) needs { std.sys.Fs } {
     if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || ai >= srv.actors.len() { return }
+    if srv.player_calls.map_held.contains(ai) { return }
     let spec = srv.inventories[ai].equipped_weapon_spec()
     // Bows, spears and guns fire through their own weapon-actor RPCs.
     if spec.is_ranged { return }
@@ -237,7 +238,7 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
         let vi = best_dino.to_u64()
         let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
         let kind = wspec.kind.to_u64()
-        let reaches = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { srv.creature_damage_factor(vi, cooked.type_ancestry) } else { 1.0f32 }
+        let reaches = if kind < srv.weapon_damage.len() && srv.weapon_damage[kind] is .Some(cooked) { srv.creature_damage_factor(vi, cooked.type_ancestry, .None) } else { 1.0f32 }
         let hit = apply_damage_and_torpor(
             mut srv.actors,
             mut srv.gameplay,
@@ -248,11 +249,7 @@ fn ArkServer.land_swing(mut srv: ArkServer, pi: u64, ai: u64, is_alt: bool) need
             eff_mults,
         )
         srv.total_weapon_hits += 1u64
-        if hit.killed || hit.knocked_out {
-            if hit.killed { srv.gameplay.tame_food_count[vi] = 2u32 }
-            srv.gameplay.xp[ai] = srv.gameplay.xp[ai] + (if hit.killed { 12.0f32 } else { 8.0f32 }) * eff_mults.xp_mult
-            srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
-        }
+        if hit.killed { srv.credit_kill(ai, vi) }
     } else {
         if srv.try_harvest_nearby_corpse(pi, ai, wspec.kind) { return }
         if !is_alt && srv.swing_at_structure(pi, ai, wspec.kind) {
