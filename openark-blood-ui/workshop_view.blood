@@ -103,8 +103,12 @@ priv fn draw_browser_card(s: AppState, mut v: ui.View<Msg>, item: WorkshopMod, w
         }
         v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
             draw_small_btn(mut v, "det", "Details", true, false, .OpenModDetail(item.id))
+            draw_mod_install_button(s, mut v, item.id)
             v.space()
-            draw_small_btn(mut v, "ws", "Workshop ↗", false, false, .OpenWorkshopMod(item.id))
+            // A narrow card has room for two buttons; the item view keeps the Workshop link.
+            if wide || !has_mod_install_button(s, item.id) {
+                draw_small_btn(mut v, "ws", "Workshop ↗", false, false, .OpenWorkshopMod(item.id))
+            }
         }
     }
 }
@@ -146,7 +150,7 @@ pub fn draw_mod_browser(s: AppState, mut v: ui.View<Msg>, rows: Vec<WorkshopMod>
         } else if s.workshop.filter == .Updates {
             draw_empty(mut v, "No mods with updates available", "Steam updates subscribed mods on its own while it runs.")
         } else if s.workshop.filter == .Installed {
-            draw_empty(mut v, "No installed mods here", "Subscribe in the Steam Workshop and Steam downloads them.")
+            draw_empty(mut v, "No installed mods here", "Press Install on a mod in the Workshop tab.")
         } else if s.mod_tab == .Installed && s.workshop.query.trim().is_empty() {
             draw_empty(mut v, "No mods downloaded yet", "Switch to Workshop to browse.")
         } else {
@@ -182,6 +186,7 @@ pub fn draw_mod_detail(s: AppState, mut v: ui.View<Msg>, id: u64) {
         v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
             draw_small_btn(mut v, "back", "‹ Back", false, false, .CloseModDetail)
             v.space()
+            draw_mod_install_button(s, mut v, id)
             if status != .NotInstalled { draw_small_btn(mut v, "inspect", "Inspect Mod", false, false, .InspectModInStudio(id)) }
             draw_small_btn(mut v, "copy", if s.copied_single_mod is .Some(c) && c == id { "Copied ✓" } else { "Copy ID" }, false, false, .CopySingleModId(id))
             draw_small_btn(mut v, "open", "Open in Steam Workshop ↗", true, false, .OpenWorkshopMod(id))

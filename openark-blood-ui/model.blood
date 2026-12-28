@@ -128,6 +128,7 @@ pub enum Msg {
     DismissAuditPack
     CopyModIds
     CopySingleModId(u64)
+    ModInstall(ModInstallMsg)
     InspectServerMods
     OpenDocs
     OpenConfiguredPanel
@@ -482,6 +483,7 @@ pub struct AppState {
     // Universal Mods Manager & Server Mod Sync Queue
     pub mod_tab: ModTab = .Workshop
     pub workshop: WorkshopBrowser = WorkshopBrowser {}
+    pub mods_install: ModInstallState = ModInstallState {}
     pub mod_page: u64 = 0u64
     pub copied_mod_ids: bool = false
     pub copied_single_mod: Option<u64> = .None
@@ -1722,6 +1724,7 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
         .SteamReady(det) => merge_steam_detection(mut s, move det)
         .WorkshopPageReady { generation, page, result } => s.workshop.apply_page(generation, page, move result)
         .WorkshopKnown(items) => s.workshop.remember(move items)
+        .ModInstall(event) => apply_mod_install_event(mut s, move event)
         // The window uploads pixels before events reach the model.
         .WorkshopThumb { id, rgba, w, h } => {}
         .LocalToolsReady { client_tool, server_tool, studio_tool } => { s.client_tool = move client_tool; s.server_tool = move server_tool; s.studio_tool = move studio_tool }
@@ -2247,6 +2250,7 @@ pub fn update_state(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> 
             }
         }
         .JoinSelected => join_selected(mut s)
+        .ModInstall(m) => apply_mod_install_msg(mut s, m)
         .JoinWithBloodClient => {
             if s.servers.len() == 0u64 {
                 s.add_modal_open = true

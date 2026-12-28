@@ -1,0 +1,314 @@
+namespace openark_ui
+
+// `fixtures/mods` holds real files: `999000095.mod`, `mod.info` and `modmeta.info` of the mod in
+// `ark-render/tools/mod/spell-book/dist`, and the mod rules of The Island's A2S_RULES reply,
+// recorded 2026-12-27 (other rules left out). Every write goes to a temp folder.
+
+priv const BOOK: u64 = 999000095
+/// A Workshop id (Structures Plus) the book's files are installed under.
+priv const MOD: u64 = 731604991
+priv const BOOK_GUID: str = "9E8A16BF5E9D24B48B9BAD6221DD08B0"
+
+priv fn fixture(name: str) -> Vec<u8> needs { std.sys.Fs } {
+    try { std.sys.Fs.read("fixtures\\mods\\$name")? } catch {
+        std.sys.IoError { .. } => { assert false; return [] }
+    }
+}
+
+priv fn put_file(path: str, data: [u8]) needs { std.sys.Fs } {
+    let owned: Vec<u8> = []
+    for b in data { owned.push(b) }
+    let ok = try {
+        if path_parent_dir(path) is .Some(dir) { std.sys.Fs.make_dir_all(dir)? }
+        std.sys.Fs.write(path, move owned)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert ok
+}
+
+priv fn file_text(path: str) -> str needs { std.sys.Fs } { fs_try_read_text(path) ?? "" }
+
+priv fn same_bytes(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i] != b[i] { return false }
+    }
+    true
+}
+
+/// An ARK `.z` file of `plain` in chunks of `size` bytes.
+priv fn ark_z(plain: str, size: u64) -> Vec<u8> {
+    let data = std.bytes.of_str(plain)
+    let table = std.bytes.Bytes.new()
+    let chunks = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < data.len() {
+        let end = std.num.min<u64>(data.len(), at + size)
+        let packed = std.compress.deflate.deflate_zlib(data.view_of()[at..end])
+        table.push_u64_le(packed.len())
+        table.push_u64_le(end - at)
+        chunks.push_bytes(packed.view_of())
+        at = end
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_u64_le(0x9E2A_83C1u64)
+    out.push_u64_le(size)
+    out.push_u64_le(chunks.len())
+    out.push_u64_le(data.len())
+    out.push_bytes(table.view_of())
+    out.push_bytes(chunks.view_of())
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// What SteamCMD leaves behind for the spell book.
+priv fn put_download(steamcmd: str, id: u64) needs { std.sys.Fs } {
+    let tree = "${steamcmd_tree(steamcmd, id)}\\WindowsNoEditor"
+    put_file("$tree\\mod.info", fixture("mod.info").view_of())
+    put_file("$tree\\modmeta.info", fixture("modmeta.info").view_of())
+    put_file("$tree\\Maps\\Book.uasset.z", ark_z("a cooked asset, long enough for several chunks", 16).view_of())
+    let sidecar = std.bytes.of_str("46")
+    put_file("$tree\\Maps\\Book.uasset.z.uncompressed_size", sidecar.view_of())
+    let plain = std.bytes.of_str("stored as is")
+    put_file("$tree\\PrimalGameData.uasset", plain.view_of())
+}
+
+priv fn test_folders(root: str, ark: str) -> ModFolders {
+    mod_folders("$root\\$ark", ["$root\\Steam"], .None, "$root\\steamcmd", "$root\\cache")
+}
+
+priv fn book(hash: str) -> Vec<AdvertisedMod> { [AdvertisedMod { id: MOD, hash: hash.clone() }] }
+
+test "the descriptor built from a mod's own files is the one ARK wrote, byte for byte" {
+    provide { std.sys.Host } {
+        let info = fixture("mod.info")
+        let real = fixture("999000095.mod")
+        let built = mod_descriptor(BOOK, info.view_of(), .Some(fixture("modmeta.info")))
+        assert built is .Some(d) && same_bytes(d.view_of(), real.view_of())
+        assert dot_mod_guid(real.view_of()) is .Some(g) && g == BOOK_GUID
+        assert modmeta_guid(fixture("modmeta.info").view_of()) is .Some(m) && m == BOOK_GUID
+        assert parse_mod_info(info.view_of()) is .Some(parsed) && parsed.name == "OpenARKSpellBook" && parsed.maps.len() == 1
+        for end in 0..info.len() / 2 { assert parse_mod_info(info.view_of()[0..end]).is_none() }
+        assert dot_mod_guid(real.view_of()[0..40]).is_none()
+        assert mod_version_ok("", .None) && !mod_version_ok(BOOK_GUID, .None)
+    }
+}
+
+test "a server's recorded rules name the same version the installed descriptor holds" {
+    provide { std.sys.Host } {
+        let packet = fixture("island_rules.bin")
+        let rules = parse_a2s_rules(packet.view_of())
+        assert rules.is_some()
+        if rules is .Some(r) {
+            assert r.mods.len() == 9
+            assert r.mods[5].id == 731604991 && r.mods[5].hash == "E3E2E41644CFFFCC8E42AA8B8D748948"
+            assert r.mods[8].id == BOOK && r.mods[8].hash == BOOK_GUID
+        }
+    }
+}
+
+test "ARK .z files unpack, and damaged ones are refused" {
+    let text = "chunk after chunk after chunk after chunk"
+    let packed = ark_z(text, 10)
+    assert decompress_ark_z(packed.view_of()) is .Ok(plain) && same_bytes(plain.view_of(), std.bytes.of_str(text).view_of())
+    assert decompress_ark_z(packed.view_of()[0..(packed.len() - 3)]).is_err()
+    assert decompress_ark_z(std.bytes.of_str("not a z file, but long enough to have a header").view_of()).is_err()
+}
+
+test "a missing mod downloads once, then comes from this PC with no download" {
+    provide { std.sys.Host } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-mods")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+        let folders = test_folders(root, "ARK")
+        let asked: Vec<u64> = []
+        let first = install_mods(folders, book(BOOK_GUID), false, |fetch: Vec<AdvertisedMod>| {
+            for m in fetch {
+                asked.push(m.id)
+                put_download(folders.steamcmd, m.id)
+            }
+            .Ok(())
+        }, |_line: str| {})
+        assert first.failed.is_empty() && first.installed.len() == 1 && asked.len() == 1
+        let mod_dir = "${folders.target}\\$MOD"
+        assert file_text("$mod_dir\\Maps\\Book.uasset") == "a cooked asset, long enough for several chunks"
+        assert file_text("$mod_dir\\PrimalGameData.uasset") == "stored as is"
+        assert !mod_path_exists("$mod_dir\\Maps\\Book.uasset.z") && !mod_path_exists("$mod_dir\\Maps\\Book.uasset.z.uncompressed_size")
+        assert mods_dir_guid(folders.target, MOD) is .Some(g) && g == BOOK_GUID
+        assert mod_bytes_at(folders.target, MOD) > 0
+
+        // Already right: nothing is asked of Steam.
+        let again = install_mods(folders, book(BOOK_GUID), false, |_w: Vec<AdvertisedMod>| { .Err("no download expected") }, |_line: str| {})
+        assert again.failed.is_empty() && again.present.len() == 1 && again.installed.is_empty()
+
+        // A second ARK (a Tiny Install) copies it from the version cache, then from the first.
+        let tiny = test_folders(root, "Tiny")
+        assert plan_mod(tiny, AdvertisedMod { id: MOD, hash: BOOK_GUID }, false) is .CopyFrom(_)
+        let copied = install_mods(tiny, book(BOOK_GUID), false, |_w: Vec<AdvertisedMod>| { .Err("no download expected") }, |_line: str| {})
+        assert copied.failed.is_empty() && copied.installed.len() == 1
+        assert file_text("${tiny.target}\\$MOD\\Maps\\Book.uasset") == "a cooked asset, long enough for several chunks"
+        let third = mod_folders("$root\\Third", [], .Some("$root\\Tiny"), "$root\\none", "$root\\no-cache")
+        assert plan_mod(third, AdvertisedMod { id: MOD, hash: "" }, false) is .CopyFrom(_)
+        assert plan_mod(third, AdvertisedMod { id: MOD, hash: "" }, true) is .SteamCmd
+    }
+}
+
+test "a newer server version fetches again, and a failed download keeps the installed mod" {
+    provide { std.sys.Host } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-mods-new")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let folders = test_folders(tmp.path(), "ARK")
+        put_download(folders.steamcmd, MOD)
+        let first = install_mods(folders, book(""), false, |_w: Vec<AdvertisedMod>| { .Err("no download expected") }, |_line: str| {})
+        assert first.installed.len() == 1
+
+        let newer = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        let asked: Vec<u64> = []
+        let second = install_mods(folders, book(newer), false, |fetch: Vec<AdvertisedMod>| {
+            for m in fetch { asked.push(m.id) }
+            .Err("Steam is away")
+        }, |_line: str| {})
+        // The download Steam already made is the best there is, as in v0.1.20.
+        assert asked.len() == 1 && second.installed.len() == 1
+        assert mod_installed_at(folders.target, MOD)
+
+        let refresh = install_mods(folders, book(""), true, |_w: Vec<AdvertisedMod>| { .Err("Steam is away") }, |_line: str| {})
+        assert refresh.failed.len() == 1 && refresh.failed[0].why == "Steam is away"
+        assert mod_installed_at(folders.target, MOD)
+
+        let gone = install_mods(folders, [AdvertisedMod { id: 5, hash: "" }], false, |_w: Vec<AdvertisedMod>| { .Ok(()) }, |_line: str| {})
+        assert gone.failed.len() == 1 && gone.failed[0].id == 5
+        assert !mod_path_exists("${folders.target}\\5.mod")
+    }
+}
+
+test "a mod OpenARK ships is never asked of the Workshop" {
+    provide { std.sys.Host } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-mods-builtin")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let folders = test_folders(tmp.path(), "ARK")
+        let out = install_mods(folders, [AdvertisedMod { id: BOOK, hash: BOOK_GUID }], false, |_w: Vec<AdvertisedMod>| { .Err("asked Steam") }, |_line: str| {})
+        assert out.failed.is_empty() && out.installed.is_empty() && out.present.is_empty()
+        let state = modded_state()
+        state.servers[0].mod_ids = [BOOK]
+        assert missing_server_mods(state).is_empty()
+    }
+}
+
+test "a mod Steam already downloaded is unpacked from its folder" {
+    provide { std.sys.Host } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-mods-steam")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = tmp.path()
+        put_download("$root\\Steam", MOD)
+        let folders = test_folders(root, "ARK")
+        assert plan_mod(folders, AdvertisedMod { id: MOD, hash: BOOK_GUID }, false) is .Unpack(_)
+        let out = install_mods(folders, book(BOOK_GUID), false, |_w: Vec<AdvertisedMod>| { .Err("no download expected") }, |_line: str| {})
+        assert out.failed.is_empty() && out.installed.len() == 1
+    }
+}
+
+test "SteamCMD is signed in as anonymous and unpacked inside its own folder" {
+    provide { std.sys.Host } {
+        let line = steamcmd_command_line("C:\\sc\\steamcmd.exe", [AdvertisedMod { id: 7, hash: "" }, AdvertisedMod { id: 9, hash: "" }])
+        assert line == "\"C:\\sc\\steamcmd.exe\" +login anonymous +workshop_download_item 346110 7 +workshop_download_item 346110 9 +quit"
+        let acf = "\"AppWorkshop\" { \"WorkshopItemsInstalled\" { \"7\" { } } \"WorkshopItemDetails\" { \"7\" { } \"8\" { } } }"
+        let ids = subscribed_mod_ids(acf)
+        assert ids.len() == 2 && ids[0] == 7 && ids[1] == 8
+
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-steamcmd")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = "${tmp.path()}\\steamcmd"
+        let archive = zip.Archive.new()
+        let body = std.bytes.of_str("MZ-fake")
+        let added = try {
+            archive.put("steamcmd.exe", body.view_of(), .Deflated)?
+            archive.put("public/steambootstrapper_english.txt", body.view_of(), .Stored)?
+            true
+        } catch { _ => false }
+        assert added
+        let packed = archive.to_bytes()
+        assert extract_steamcmd(packed.view_of(), dir).is_ok()
+        assert file_text("$dir\\steamcmd.exe") == "MZ-fake"
+        assert file_text("$dir\\public\\steambootstrapper_english.txt") == "MZ-fake"
+        assert extract_steamcmd(body.view_of(), dir).is_err()
+    }
+}
+
+priv fn modded_state() -> AppState {
+    let state = AppState { page: .Play }
+    let sv = server_from_saved_config(SavedServerConfig { host: "127.0.0.1", game_port: 7777u16, query_port: 27015u16, name: "Modded", map: "The Island" })
+    sv.mod_ids = [MOD]
+    sv.queried = true
+    state.servers = [move sv]
+    state.selected_server = 0
+    state.steam.ark_dir = .Some("C:\\nowhere")
+    state
+}
+
+priv fn job_done(ids: Vec<u64>, installed: Vec<u64>, join_seq: u64) -> BackendEvent {
+    .ModInstall(.Done(ModJobDone { ids, installed, failed: [], cancelled: false, join_seq, steam: SteamDetection.empty() }))
+}
+
+test "a join waits for the server's mods, then launches once" {
+    let state = modded_state()
+    let channel = std.sync.Channel.new<ModJob>(4u64)
+    let sink = channel.sink()
+    let cancel = std.sync.Atomic.new(0u64)
+    defer {
+        std.sync.Sink.release<ModJob>(move sink)
+        std.sync.Channel.release<ModJob>(move channel)
+    }
+    state.pending_launch = .Some(PendingLaunch { server_idx: 0, password: .Some("pw") })
+    dispatch_mod_install(mut state, sink, cancel, false)
+    assert state.pending_launch.is_none() && state.mods_install.held_join.is_some()
+    assert state.mods_install.jobs == 1 && state.mods_install.active.contains(MOD)
+    let sent = channel.try_recv()
+    assert sent.is_ok()
+    if sent is .Ok(job) {
+        assert job.join_seq == 1 && job.query_port == 27015u16 && job.ids.contains(MOD) && job.ark_dir == "C:\\nowhere"
+    }
+
+    apply_backend_event(mut state, job_done([MOD], [MOD], 1))
+    assert state.pending_launch is .Some(held) && held.password is .Some(pw) && pw == "pw"
+    assert state.mods_install.jobs == 0 && state.mods_install.active.is_empty()
+    dispatch_mod_install(mut state, sink, cancel, false)
+    assert state.pending_launch.is_some() && state.mods_install.jobs == 0
+}
+
+test "cancelling a mod download drops the join it was holding" {
+    let state = modded_state()
+    state.pending_launch = .Some(PendingLaunch { server_idx: 0, password: .None })
+    gate_join_on_mods(mut state)
+    apply_mod_install_msg(mut state, .Cancel)
+    assert state.mods_install.cancel_wanted && state.mods_install.held_join.is_none()
+    apply_backend_event(mut state, job_done([MOD], [], 1))
+    assert state.pending_launch.is_none()
+
+    // A server known to have no mods launches at once.
+    let vanilla = modded_state()
+    vanilla.servers[0].mod_ids = []
+    vanilla.pending_launch = .Some(PendingLaunch { server_idx: 0, password: .None })
+    gate_join_on_mods(mut vanilla)
+    assert vanilla.pending_launch.is_some() && vanilla.mods_install.jobs == 0
+}
+
+test "Mods tab: Install asks for the mod and shows it installing" {
+    provide { ui.WindowHost, std.sys.Host } {
+        let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+        assert sh.is_open()
+        defer sh.close()
+        let state = modded_state()
+        let scene = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
+        scene.prefer(.Instant)
+        draw_headless(mut state, mut scene, mut sh)
+        assert drive_step(mut state, mut scene, mut sh, "click:MODS").is_ok()
+        apply_backend_event(mut state, .WorkshopPageReady { generation: state.workshop.generation, page: 1, result: .Ok(recorded_page("browse_popular_1")) })
+        draw_headless(mut state, mut scene, mut sh)
+
+        assert drive_step(mut state, mut scene, mut sh, "click:Install Missing (1)").is_ok()
+        assert state.mods_install.jobs == 1 && state.mods_install.active.contains(MOD)
+        assert drive_step(mut state, mut scene, mut sh, "click:Install").is_ok()
+        assert state.mods_install.jobs == 2 && state.mods_install.active.contains(3862392101)
+        assert state.mods_install.queued.len() == 2 && state.mods_install.queued[1].ids[0] == 3862392101
+    }
+}
