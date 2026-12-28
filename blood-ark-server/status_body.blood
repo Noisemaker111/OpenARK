@@ -331,6 +331,15 @@ fn Body.new(r: BodyRules) -> Body {
     }
 }
 
+/// What a gain and a loss of one are worth to this body, value by value. A loss of over two points of stamina at once is taken as
+/// a smaller one is, by the server's setting too, which ARK leaves out of it.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AdjustStatusValueModification (0x0056a6b0)
+fn Body.felt_each(b: Body, r: BodyRules, w: BodyOwner) -> Vec<(f32, f32)> {
+    let out = Vec.new<(f32, f32)>()
+    for value in 0..12u64 { out.push((b.felt(r, w, value, 1.0f32), -b.felt(r, w, value, -1.0f32))) }
+    out
+}
+
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::IsInStatusState (0x0057a5a0)
 @budget(max_heap_allocs: 0)
 fn Body.is(b: Body, s: BodyState) -> bool {

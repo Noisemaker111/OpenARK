@@ -60,6 +60,14 @@ is part of the answer. It varies scalar references and numeric members too. A co
 gets neighbours of the same precision as the instruction. A missing enum width, a stale heap pointer in an
 integer call argument or conflicting results from the same input stop that sample.
 
+For strings, names and arrays the asker also tries a short package name, its path and an object path.
+Pass --skeleton with a local cooked skeleton from tools/pose-files.sh to include the first three bone
+transforms, individually and as growing arrays. The game supplies their names, rotations, positions and
+scales. This input is optional. It never fetches a file. A name-table index in an FName receiver is represented
+by the actual name so it is independent of registration order. Bounded, initialized heap contents are compared
+both before and after the call. A reference to unknown memory is still a miss. Static numeric constants are
+initialized by the executable outside the argument arena before a question is retried.
+
 A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
 register through copies and stack slots. If the function addresses one contiguous range at constant offsets,
 only that range is initialized. The frame holds its offset and byte values before and after. An indexed access

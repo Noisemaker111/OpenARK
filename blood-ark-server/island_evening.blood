@@ -201,7 +201,16 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             let .Int32 { v: slot } = fields[5] else { fail nerr("missing item slot") }
             let .Bool { v: equip } = rpc.args[2] else { fail nerr("missing equip flag") }
             let .Bool { v: hud } = rpc.args[3] else { fail nerr("missing HUD flag") }
-            c.events.push("item\t${owner == c.parts[1].guid}\t$class\t$id1\t$id2\t$qty\t$slot\t$equip\t$hud")
+            if fields.len() != 14u64 { fail nerr("incomplete client item") }
+            let .Bool { v: blueprint } = fields[6] else { fail nerr("missing blueprint flag") }
+            let .Bool { v: recipe } = fields[7] else { fail nerr("missing recipe flag") }
+            let .Bool { v: removable } = fields[8] else { fail nerr("missing removal flag") }
+            let .Bool { v: hidden } = fields[9] else { fail nerr("missing display flag") }
+            let .Float { v: durability } = fields[10] else { fail nerr("missing durability") }
+            let .Str { v: gender } = fields[11] else { fail nerr("missing implant gender") }
+            let .Str { v: sample } = fields[12] else { fail nerr("missing implant ID") }
+            let .Str { v: name } = fields[13] else { fail nerr("missing implant name") }
+            c.events.push("item\t${owner == c.parts[1].guid}\t$class\t$id1\t$id2\t$qty\t$slot\t$equip\t$hud\t$blueprint\t$recipe\t$removable\t$hidden\t${durability.to_bits()}\t$gender\t$sample\t$name")
         } else if rpc.function_name == "ClientCapBandwidth" {
             let .Int32 { v } = rpc.args[0] else { fail nerr("missing bandwidth cap") }
             c.events.push("call\t${rpc.function_name}\t$v")
@@ -366,6 +375,18 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     if roots.content_root.is_empty() { fail nerr("ARK_DIR must contain the cooked Island") }
     srv.load_creation_colors(roots)
     srv.load_survivor_items(roots)
+    if c.zone == 0i32 {
+        for kind in 1u16..=MAX_ITEM_KIND {
+            let path = item_spec(kind).blueprint_path
+            if path.is_empty() { continue }
+            let package = package_of_class_path(path)
+            if read_cooked_package(roots, package.clone()).is_none() { continue }
+            let stats = read_cooked_class_bool(roots, package, "bUseItemStats") ?? false
+            let durability = item_stat_value(kind, ItemRoll.none(), ITEM_STAT_DURABILITY)
+            c.pm.item_layouts.insert(path.clone(), (stats, durability))
+        }
+        if c.pm.item_layouts.is_empty() { fail nerr("no cooked item classes") }
+    }
     let defaults = load_pawn_cdo_colors(roots)
     let layout = build_shooter_character_layout()
     for i in 0..defaults.len() { let _ = layout.set_by_name(mut c.body, look_prop(i), .Float { v: defaults[i] }) }
