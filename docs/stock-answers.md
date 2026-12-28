@@ -80,6 +80,10 @@ paintable parts, when it has decayed, whether it may be taken back and as what, 
 Who may open one or wake in one is given to both sides, and what its own scripts answer too. On a dedicated server
 `PlayDying` stops before the broken mesh, so `DestroyedMesh` is off the list (`passed_by` in `ark-server-list/content.blood`).
 
+Every item is let go of (family `item_dropped`): whether it lands or is gone, as which actor, what everyone is told it looks like, which
+mesh it falls with at what size, and how long it lies, with the owner's setting at one and at two. Not asked: how it tumbles, a map that
+gives an item another actor, and what a death or a broken container drops.
+
 Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
 much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a
 creature, a tool, an arrow and every kind of damage it names, lightly and past its end. Both sides roll the same dice. A

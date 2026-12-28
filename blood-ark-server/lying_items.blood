@@ -75,20 +75,33 @@ pub fn egg_shelter_of(roots: ArkMapRoots, package: str) -> EggShelter needs { st
     }
 }
 
+/// The class of actor an item of class `item` becomes.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::StaticDropItem (0x00758220)
+fn lies_as(item: ClassSettings) -> str {
+    let named = package_of_class_path(item.text("DroppedItemTemplateOverride"))
+    if named.is_empty() { PLAIN_LYING_PACKAGE.clone() } else { named }
+}
+
+/// How many seconds it lies as an actor of class `as_actor`, with the owner's setting at `scale`; none for good.
+/// @derived ShooterGameServer.pdb ADroppedItem::SetupDroppedItemLifeSpan (0x0029a000)
+fn lying_seconds(item: ClassSettings, as_actor: ClassSettings, scale: f32) -> f32 {
+    let own = item.number("DroppedItemLifeSpanOverride")
+    let whole = if own > 0.0f32 { own } else { as_actor.number("InitialLifeSpan") }
+    if whole > 0.0f32 && scale > 0.0f32 { whole * scale } else { whole }
+}
+
 /// The package of the actor an item of `kind` becomes, and what it says. The owner's setting for how long dropped
 /// things last scales every life span; zero or less counts as one.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::StaticDropItem (0x00758220), ADroppedItem::SetupDroppedItemLifeSpan (0x0029a000)
 fn ArkServer.lying_as(mut srv: ArkServer, kind: u16) -> (str, LyingRules) needs { std.sys.Fs } {
     let of = srv.item_class(kind)
-    let own_life = srv.class_book.classes[of].number("DroppedItemLifeSpanOverride")
-    let named = package_of_class_path(srv.class_book.classes[of].text("DroppedItemTemplateOverride"))
-    let package = if named.is_empty() { PLAIN_LYING_PACKAGE.clone() } else { named }
+    let package = lies_as(srv.class_book.classes[of])
     let at = srv.class_book.find(srv.dino_registry.roots, package)
     let scale = srv.rule_value("GlobalItemDecompositionTimeMultiplier")
     let s = srv.class_book.classes[at]
-    let life = if own_life > 0.0f32 { own_life } else { s.number("InitialLifeSpan") }
+    let life = lying_seconds(srv.class_book.classes[of], s, scale)
     (package, LyingRules {
-        life: if life > 0.0f32 { life * (if scale > 0.0f32 { scale } else { 1.0f32 }) } else { LIES_FOREVER },
+        life: if life > 0.0f32 { life } else { LIES_FOREVER },
         seen_sq: s.number("NetCullDistanceSquared"),
         reach: s.number_or("MaxPickUpDistance", DROPPED_ITEM_REACH),
         gathers: s.number("PickupAllRange"),
