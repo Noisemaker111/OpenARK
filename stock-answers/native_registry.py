@@ -52,6 +52,12 @@ class Functions:
     """Rebuild only the registered fields in the watched heap. Leave any others unreadable."""
 
     def __init__(self, a):
+        # The engine's weak references consult the chunk installed by
+        # engine_calls._object_list. Keep it separate from class metadata.
+        objects = BASE + a.rva("GUObjectArray") + a.layouts.field("FUObjectArray", "ObjObjects")[0]
+        self.chunks = a.get(objects, "FChunkedFixedUObjectArray", "Objects")
+        self.slot_size = a.layouts.size("FUObjectItem")
+        self.slot_fields = {a.layouts.field("FUObjectItem", k)[:2] for k in ("Object", "SerialNumber")}
         self.labels = {}
         self.classes = {}
         self.methods = {}
@@ -120,6 +126,24 @@ class Functions:
         # No package is being post-loaded and the collector is not running during a question.
         for name in ("GIsRoutingPostLoad", "GIsGarbageCollecting", "GAllowActorScriptExecutionInEditor"):
             a.set_global(name, b"\0")
+
+    def registered_read(self, frame, at, size):
+        """Only the directory and an intact slot for a known input object.
+        A stale serial, missing object or changed slot still needs a frame."""
+        a = frame.a
+        if a.u64(self.chunks) != a.object_slots:
+            return False
+        if at == self.chunks and size == 8:
+            return True
+        index, offset = divmod(at - a.object_slots, self.slot_size)
+        if not 0 < index < engine_calls.OBJECT_SLOTS or (offset, size) not in self.slot_fields:
+            return False
+        slot = at - offset
+        obj = a.get(slot, "FUObjectItem", "Object")
+        if not obj or not (obj in frame.labels or obj in self.classes or frame.level and obj in frame.level.objects):
+            return False
+        return (a.get(slot, "FUObjectItem", "SerialNumber") == index
+                and a.get(obj, "UObject", "InternalIndex") == index)
 
     def contains(self, at, size):
         if self.start <= at and at+size <= self.end:

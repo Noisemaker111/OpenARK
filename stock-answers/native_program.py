@@ -165,7 +165,22 @@ class Program:
     @lru_cache(maxsize=None)
     def below(self, kind):
         """The classes made from one."""
-        return [k for k in self.a.class_flags if k != kind and self.a.layouts.known(k) and kind in self.above(k)]
+        if kind in self.a.class_flags or kind in self.a.class_pointers:
+            return [k for k in self.a.class_flags if k != kind and self.a.layouts.known(k) and kind in self.above(k)]
+        return self.plain_below.get(kind, [])
+
+    @cached_property
+    def plain_below(self):
+        """The classes made from each that is no engine object, where both begin at the same place."""
+        def walk():
+            out = {}
+            for name in self.a.layouts.places:
+                if "<" not in name and self.a.layouts.known(name):
+                    for at, base in self.a.layouts.of(name)[2]:
+                        if not at:
+                            out.setdefault(base, []).append(name)
+            return out
+        return image.cached("native-plain-below", walk)
 
     @cached_property
     def class_of_bit(self):
@@ -190,11 +205,20 @@ class Program:
         kind = label.rsplit("::", 1)[0]
         if not self.a.layouts.known(kind) or self.a.u64(BASE+table+slot) != BASE+r:
             return None
-        chain = [kind] + [t for offset, t in self.a.layouts.of(kind)[2] if offset == 0]
-        entries = {entry for t in chain for entry in self.virtual_slots.get((t, slot), ())}
+        bases = self.a.layouts.of(kind)[2]
+        # A secondary vtable names its interface in the decorated symbol.
+        # Only declarations sharing that base offset describe these slots.
+        symbols = {m for at, _, _, m in self.a.by_name[label] if at == table}
+        offsets = {i for i, t in bases for m in symbols if m.endswith("@@6B" + t + "@@@")}
+        if len(offsets) > 1:
+            return None
+        base = next(iter(offsets), 0)
+        chain = [kind] + [t for offset, t in bases if offset == base]
+        entries = {entry for t in (chain[1:] if base else chain) for entry in self.virtual_slots.get((t, slot), ())}
         if len(entries) != 1:
             return None
-        method, (_, result, params, declared, _) = entries.pop()
+        method, declaration = entries.pop()
+        _, result, params, declared, _ = declaration
         for t in chain:
             matches = []
             for name, m in self.folded[r]:
@@ -210,6 +234,12 @@ class Program:
                 return matches[0]
             if matches or t == declared:
                 break
+        # The linker can retain just one of several overloaded public
+        # signatures at a shared target. A unique secondary interface slot
+        # still specifies exactly what the caller supplied. Name that
+        # declaration when the destination also carries the method name.
+        if base and any(name == kind+"::"+method for name, _ in self.folded[r]):
+            return declared+"::"+method, Signature(*declaration)
         return None
 
     @cached_property
@@ -438,6 +468,8 @@ class Program:
         return r, size, self.prototype(r, name, m)
 
     def prototype(self, r, name, symbol):
+        if isinstance(symbol, Signature):
+            return symbol
         try:
             return signature(self.signatures.get(symbol, ""))
         except Unanswered:

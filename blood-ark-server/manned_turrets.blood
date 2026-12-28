@@ -1,5 +1,5 @@
-/// Ballista, catapult, minigun and rocket turrets: a survivor takes the seat, and the client reports
-/// what it fired from the ammunition in the turret's own inventory.
+/// Seats: chairs, benches, and ballista, catapult, minigun and rocket turrets. A survivor takes the nearest
+/// free one, and at a turret the client reports what it fired from the ammunition in the turret's own inventory.
 namespace blood_ark_server
 
 /// `APrimalStructureSeating`'s "use" menu entry.
@@ -16,17 +16,38 @@ pub struct TurretSeat {
     pub ready_at: f64
     pub pitch: f32
     pub yaw: f32
+    /// Which of the structure's seats it is.
+    pub number: i32
+    /// Whether this survivor is the one the structure names as seated.
+    pub named: bool
+}
+
+/// A place to sit, from the structure's middle. A bench has two for each seat, one a side.
+/// @derived ShooterGameServer.pdb FSeatingSpot SeatNumber, LocationOffset
+pub struct SeatSpot {
+    pub number: i32
+    pub at: Vec3
+}
+
+/// How a structure class seats people.
+/// @derived ShooterGameServer.pdb APrimalStructureSeating NumSeats, SeatedCharacterLocationOffset, OtherSeatingSpots, bAllowAnyTeamToSit
+pub struct SeatRules {
+    pub seats: i32
+    pub spots: Vec<SeatSpot>
+    pub any_team: bool
 }
 
 pub struct GunnerSeats {
     pub seats: Vec<TurretSeat>
     /// The ammunition each turret is switched to, by place in its list.
     pub ammo: Map<u32, u64>
+    /// Per structure kind that has seats.
+    pub rules: Map<u16, SeatRules>
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureSeating::SeatedCharacter, none at start
 pub fn GunnerSeats.new() -> GunnerSeats {
-    GunnerSeats { seats: Vec.new<TurretSeat>(), ammo: Map.new<u32, u64>() }
+    GunnerSeats { seats: Vec.new<TurretSeat>(), ammo: Map.new<u32, u64>(), rules: Map.new<u16, SeatRules>() }
 }
 
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) ShooterCharacter ballista calls 180..200, ShooterPlayerController ServerReleaseSeatingStructure 292
@@ -66,38 +87,79 @@ priv fn ArkServer.turret_index(srv: ArkServer, structure_id: u32) -> Option<u64>
     .None
 }
 
-/// @derived ShooterGame/Content StructureTurret* parent /Script/ShooterGame.PrimalStructureTurretBallista
-pub fn is_manned_turret(kind: u16) -> bool {
-    if cooked_station(kind) is .Some(st) { st.role == ROLE_MANNED } else { false }
+/// Reads the seats of a class that comes from ARK's seating class. A bed has none, and a ship's driver's seat is taken from its saddle.
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::PostInitializeComponents (0x00a0a070) CharacterPerSeat by NumSeats
+fn ArkServer.load_seats(mut srv: ArkServer, roots: ArkMapRoots, kind: u16, package: str, native: str) needs { std.sys.Fs } {
+    if !native_is_a(native, "PrimalStructureSeating") || native_is_a(native, "PrimalStructureSeating_DriverSeat") { return }
+    let class = read_class_settings(roots, package)
+    let seats = class.whole("NumSeats")
+    if seats < 1i32 { return }
+    let spots: Vec<SeatSpot> = [SeatSpot { number: 0i32, at: class.vector("SeatedCharacterLocationOffset") }]
+    let others = class.list("OtherSeatingSpots")
+    for i in 0..others.len() {
+        let at = others[i].field("LocationOffset").as_list()
+        let number = others[i].field("SeatNumber").as_whole()
+        if at.len() == 3u64 && number >= 0i32 && number < seats { spots.push(SeatSpot { number, at: Vec3.new(at[0].as_number(), at[1].as_number(), at[2].as_number()) }) }
+    }
+    srv.turrets.rules.insert(kind, SeatRules { seats, spots, any_team: class.on("bAllowAnyTeamToSit") })
 }
 
-/// The turret's "use" entry: take the free seat, or leave it. False for any other pick.
-/// @derived ShooterGameServer.pdb APrimalStructureSeating::TryMultiUse (CanSeat, Control), APrimalStructure::IsOfTribe
+/// Whether a structure of `kind` has seats.
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::IsSeatingStructure (0x001e84f0)
+fn GunnerSeats.seats_on(g: GunnerSeats, kind: u16) -> bool { g.rules.contains(kind) }
+
+/// Where a place to sit is in the world.
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::GetNearestSitSpot (0x00a05e50) FRotator::RotateVector
+priv fn seat_place(st: PlacedStructure, offset: Vec3) -> Vec3 {
+    let turn = st.yaw * std.f32.PI / 180.0f32
+    let (sin, cos) = (std.f32.sin(turn), std.f32.cos(turn))
+    Vec3.new(st.x + offset.x * cos - offset.y * sin, st.y + offset.x * sin + offset.y * cos, st.z - st.lift + offset.z)
+}
+
+/// The free place nearest to `from`: its seat's number and where it is. Nothing when every seat is taken.
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::GetNearestFreeSpot (0x00a09490), HasAvailableSeat (0x00a0d560)
+fn ArkServer.nearest_free_seat(srv: ArkServer, st: PlacedStructure, from: Vec3) -> Option<(i32, Vec3)> {
+    let .Some(rules) = srv.turrets.rules.get_view(st.kind) else { return .None }
+    let best: Option<(i32, Vec3)> = .None
+    let nearest = 0.0f32
+    for i in 0..rules.spots.len() {
+        let number = rules.spots[i].number
+        if (for k in 0..srv.turrets.seats.len() { if srv.turrets.seats[k].structure_id == st.structure_id && srv.turrets.seats[k].number == number { break true } } else { false }) { continue }
+        let at = seat_place(st, rules.spots[i].at)
+        let far = at.sub(from).len_sq()
+        if best is .None || far < nearest { best = .Some((number, at)); nearest = far }
+    }
+    best
+}
+
+/// The "sit" entry: take the nearest free seat, or leave the one held. False for any other pick.
+/// @derived ShooterGameServer.pdb APrimalStructureSeating::TryMultiUse (0x00a0d1e0), CanSeat (0x00a0b6c0) bAllowAnyTeamToSit, AllowStructureAccess; Control (0x00a04420)
 fn ArkServer.seat_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
     if use_idx != MULTI_USE_TAKE_SEAT { return false }
     let .Some(si) = srv.structures.find_by_guid(target) else { return false }
-    let st = srv.structures.structures[si]
-    if !is_manned_turret(st.kind) || st.destroyed { return false }
+    let st = srv.structures.structures[si].clone()
+    let .Some(rules) = srv.turrets.rules.get_view(st.kind) else { return false }
+    let any_team = rules.any_team
+    if st.destroyed { return false }
     if srv.seat_of(pi) is .Some(_) { srv.leave_seat(pi); return true }
     if ai >= srv.gameplay.is_dead.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 || srv.gameplay.mounted_dino_idx[ai] >= 0i32 { return true }
     let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }
-    if !is_structure_friendly(st, srv.gameplay.targeting_team[ai], steam) { return true }
+    if !any_team && !is_structure_friendly(st, srv.gameplay.targeting_team[ai], steam) { return true }
     // A survivor who came back on a new connection gives up the seat the old one still holds.
     for k in 0..srv.turrets.seats.len() {
         let holder = srv.turrets.seats[k].peer
         if holder != pi && holder < srv.peers.len() && srv.peers[holder].player_actor_idx == .Some(ai) { srv.leave_seat(holder); break }
     }
-    let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
     let spec = structure_spec(st.kind)
     let reach = std.f32.max(spec.half_x, spec.half_y) + SEAT_REACH
-    if at.sub(Vec3.new(st.x, st.y, st.z)).len_sq() > reach * reach { return true }
-    for k in 0..srv.turrets.seats.len() {
-        if srv.turrets.seats[k].structure_id == st.structure_id { return true }
-    }
-    srv.turrets.seats.push(TurretSeat { peer: pi, structure_id: st.structure_id, from: at, ready_at: 0.0, pitch: 0.0f32, yaw: st.yaw })
-    srv.actors.px[ai] = st.x
-    srv.actors.py[ai] = st.y
-    srv.actors.pz[ai] = st.z + SURVIVOR_CAPSULE_HALF_HEIGHT
+    if from.sub(Vec3.new(st.x, st.y, st.z)).len_sq() > reach * reach { return true }
+    let .Some((number, at)) = srv.nearest_free_seat(st, from) else { return true }
+    let named = for k in 0..srv.turrets.seats.len() { if srv.turrets.seats[k].structure_id == st.structure_id && srv.turrets.seats[k].named { break false } } else { true }
+    srv.turrets.seats.push(TurretSeat { peer: pi, structure_id: st.structure_id, from, ready_at: 0.0, pitch: 0.0f32, yaw: st.yaw, number, named })
+    srv.actors.px[ai] = at.x
+    srv.actors.py[ai] = at.y
+    srv.actors.pz[ai] = at.z
     srv.structures.rep_revision += 1u64
     true
 }
@@ -132,17 +194,24 @@ pub fn ArkServer.step_turrets(mut srv: ArkServer) {
 
 /// Fills in the structure's `SeatedCharacter` and `CharacterPerSeat`.
 /// @derived ShooterGameServer.pdb APrimalStructureSeating::GetLifetimeReplicatedProps (0x00bd0dc0) handles 78, 79
-fn ArkServer.add_seat_values(srv: ArkServer, mut layout: RepLayout, mut vals: Vec<RepPropValue>, structure_id: u32) {
+fn ArkServer.add_seat_values(srv: ArkServer, mut layout: RepLayout, mut vals: Vec<RepPropValue>, kind: u16, structure_id: u32) {
     layout.add(78u16, "SeatedCharacter", .Object, .None)
     layout.add(79u16, "CharacterPerSeat", .DynamicArray { elem: .Object }, .None)
     let who = NetworkGuid.invalid()
-    for k in 0..srv.turrets.seats.len() {
-        let seat = srv.turrets.seats[k]
-        if seat.structure_id == structure_id && seat.peer < srv.peers.len() { who = srv.peers[seat.peer].char_guid }
+    let per = Vec.new<RepPropValue>()
+    let seats = match srv.turrets.rules.get_view(kind) { .Some(rules) => rules.seats, .None => 0i32 }
+    for number in 0i32..seats {
+        let sitter = NetworkGuid.invalid()
+        for k in 0..srv.turrets.seats.len() {
+            let seat = srv.turrets.seats[k]
+            if seat.structure_id != structure_id || seat.number != number || seat.peer >= srv.peers.len() { continue }
+            sitter = srv.peers[seat.peer].char_guid
+            if seat.named { who = sitter }
+        }
+        per.push(.Object { v: sitter })
     }
     // Values run parallel to the layout's properties, so these follow its last one.
     vals.push(.Object { v: who })
-    let per: Vec<RepPropValue> = [.Object { v: who }]
     vals.push(.Array { items: move per })
 }
 
@@ -164,10 +233,9 @@ priv fn ArkServer.take_turret_round(mut srv: ArkServer, si: u64, kind: u16) -> b
 /// @derived ShooterGame/Content StructureTurret* ammunition and projectile classes
 priv fn ArkServer.turret_profile(mut srv: ArkServer, si: u64) -> Option<u64> needs { std.sys.Fs } {
     let st = srv.structures.structures[si]
-    let .Some(cooked) = cooked_station(st.kind) else { return .None }
     let roots = srv.dino_registry.roots.clone()
     if roots.content_root.is_empty() { return .None }
-    let package = package_of_class_path(cooked.blueprint_path)
+    let package = package_of_class_path(srv.structure_package(st.kind))
     let kinds = turret_ammo_kinds(roots.clone(), package.clone())
     let index = srv.turrets.ammo.lookup(st.structure_id) ?? 0u64
     if index >= kinds.len() { return .None }
@@ -267,8 +335,7 @@ fn ArkServer.handle_turret_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> 
     } else if name == "ServerSwitchBallistaAmmo" {
         let .Some(si) = srv.turret_index(srv.turrets.seats[k].structure_id) else { return true }
         let st = srv.structures.structures[si]
-        let .Some(cooked) = cooked_station(st.kind) else { return true }
-        let count = turret_ammo_kinds(srv.dino_registry.roots.clone(), package_of_class_path(cooked.blueprint_path)).len()
+        let count = turret_ammo_kinds(srv.dino_registry.roots.clone(), package_of_class_path(srv.structure_package(st.kind))).len()
         if count > 1u64 { srv.turrets.ammo.insert(st.structure_id, ((srv.turrets.ammo.lookup(st.structure_id) ?? 0u64) + 1u64) % count) }
     }
     true

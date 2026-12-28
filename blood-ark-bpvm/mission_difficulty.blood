@@ -1,0 +1,42 @@
+/// @derived ShooterGameServer.pdb AMissionType::GetDifficultyString, StaticGetDifficultyString
+namespace blood_ark_bpvm
+
+/// The class provided by world settings maps cooked enum values to ENativeMissionMetaTag.
+/// @derived ShooterGameServer.pdb APrimalWorldSettings::GetMetaTagInfoFast, UMissionMetaTagInfo::GetMetaTagTypeFromID, FMetaTagIDInfo::FMetaTagIDInfo
+priv fn ArkNativeHost.meta_tag_type(host: ArkNativeHost, info: ObjectId, tag: i32) -> i32 {
+    for index in 0i32..11i32 {
+        let entry = host.held_at(info, "MetaTagInfo", index)
+        let value = match entry.get_struct_field("MetaTagEnumIndex") { .Int(n) => n, _ => -1i32 }
+        if tag == value { return index }
+    }
+    0i32
+}
+
+/// @derived ShooterGameServer.pdb UPrimalGlobals::UPrimalGlobals, ENativeMissionMetaTag
+priv fn ArkNativeHost.difficulty_color(mut host: ArkNativeHost, level: i32) -> Value {
+    let globals = host.default_object("PrimalGlobalsBlueprint_C")
+    let (field, value) = match level {
+        8i32 => ("AlphaMissionColor", make_linear_color(1.0f32, 0.396078f32, 0.313726f32, 1.0f32))
+        9i32 => ("BetaMissionColor", make_linear_color(0.26f32, 0.53f32, 0.96f32, 1.0f32))
+        10i32 => ("GammaMissionColor", make_linear_color(0.69f32, 1.0f32, 0.51f32, 1.0f32))
+        _ => return make_linear_color(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    }
+    match host.held(globals, field) { .None => value, color => color.clone() }
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::GetDifficultyString, StaticGetDifficultyString
+/// @runs AMissionType::BPGetMetaTagsAsInts AMissionType_ModularMissionBase::BPGetMetaTagsAsInts
+fn ArkNativeHost.mission_difficulty(mut host: ArkNativeHost, mission: ObjectId, mut args: Vec<Value>) -> bool {
+    if arg_at(args, 0).as_object().is_none() { return false }
+    let .Array(tags) = host.list_from(mission, "BPGetMetaTagsAsInts", "OutTagIds", [.Array([])]) else { return false }
+    let class = class_arg_name(host.held(host.singleton_world_settings, "MetaTagInfoClass"))
+    let info = host.default_object(if host.class_is_child_of(class, "MissionMetaTagInfo") { class } else { "MissionMetaTagInfo" })
+    for k in 0..tags.len() {
+        let level = host.meta_tag_type(info, tags[k].as_i32())
+        let text = match level { 8i32 => "ALPHA", 9i32 => "BETA", 10i32 => "GAMMA", _ => "" }
+        if args.len() > 1u64 { args[1] = .Str(text.clone()) }
+        if args.len() > 2u64 { args[2] = host.difficulty_color(level) }
+        if !text.is_empty() { return true }
+    }
+    false
+}

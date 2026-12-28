@@ -172,6 +172,17 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             UAnimInstance.anim_notify_sound(this, arg0, mut program, mut f.heard)
             f.give("-")
         }
+        "UAnimInstance::BlueprintInitializeAnimation" => {
+            let this = UAnimInstance {  }
+            UAnimInstance.blueprint_initialize_animation(this, mut f.heard)
+            f.give("-")
+        }
+        "UAnimInstance::BlueprintUpdateAnimation" => {
+            let this = UAnimInstance {  }
+            let arg0 = f.f32(["arg0"])
+            UAnimInstance.blueprint_update_animation(this, arg0, mut f.heard)
+            f.give("-")
+        }
         "UAnimInstance::CalculateDirection" => {
             let this = UAnimInstance {  }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -190,6 +201,34 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let given = UAnimInstance.get_world(this, mut program, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "UAnimInstance::IsPlayingSlotAnimation" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.MontageInstances") {
+                row1.push(f.thing(["this.MontageInstances.$i"]))
+            }
+            let this = UAnimInstance { montage_instances: row1, montage_instances_count: f.number(["this.MontageInstances#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.name(["arg1"])
+            let program = ArkProgram {}
+            let this_montage_instances_each_at: Vec<FAnimMontageInstance> = []
+            for i in 0..f.count("this.MontageInstances") {
+                this_montage_instances_each_at.push(FAnimMontageInstance { montage: f.thing(["this.MontageInstances.$i*.Montage"]), desired_weight: f.f32(["this.MontageInstances.$i*.DesiredWeight"]), b_playing: f.bool(["this.MontageInstances.$i*.bPlaying"]) })
+            }
+            let this_montage_instances_each_at_montage_at: Vec<UAnimMontage> = []
+            for i in 0..f.count("this.MontageInstances") {
+                let row2: Vec<FSlotAnimationTrack> = []
+                for i in 0..f.count("this.MontageInstances.$i*.Montage*.SlotAnimTracks") {
+                    let row3: Vec<FAnimSegment> = []
+                    for i in 0..f.count("this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.AnimTrack.AnimSegments") {
+                        row3.push(FAnimSegment { anim_reference: f.thing(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.AnimTrack.AnimSegments.$i.AnimReference"]) })
+                    }
+                    row2.push(FSlotAnimationTrack { slot_name: f.name(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.SlotName"]), anim_track_anim_segments: row3, anim_track_anim_segments_count: f.number(["this.MontageInstances.$i*.Montage*.SlotAnimTracks.$i.AnimTrack.AnimSegments#num"]).to_i32() })
+                }
+                this_montage_instances_each_at_montage_at.push(UAnimMontage { outer: f.thing(["this.MontageInstances.$i*.Montage*.Outer"]), slot_anim_tracks: row2, slot_anim_tracks_data: f.thing(["this.MontageInstances.$i*.Montage*.SlotAnimTracks#data"]), slot_anim_tracks_count: f.number(["this.MontageInstances.$i*.Montage*.SlotAnimTracks#num"]).to_i32() })
+            }
+            let given = UAnimInstance.is_playing_slot_animation(this, arg0, arg1, program, this_montage_instances_each_at, this_montage_instances_each_at_montage_at, mut f.heard)
+            f.give(if given { "T" } else { "F" })
         }
         "UAnimInstance::Montage_GetCurrentSection" => {
             let row1: Vec<u64> = []
@@ -295,10 +334,28 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SlotAnimTracks") {
                 row1.push(FSlotAnimationTrack { slot_name: f.name(["this.SlotAnimTracks.$i.SlotName"]) })
             }
-            let this = UAnimMontage { slot_anim_tracks: row1, slot_anim_tracks_data: f.thing(["this.SlotAnimTracks#data"]), slot_anim_tracks_count: f.number(["this.SlotAnimTracks#num"]).to_i32() }
+            let this = UAnimMontage { slot_anim_tracks_: row1, slot_anim_tracks_data: f.thing(["this.SlotAnimTracks#data"]), slot_anim_tracks_count: f.number(["this.SlotAnimTracks#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
             let given = UAnimMontage.get_animation_data(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
+        }
+        "UAnimMontage::GetGroupName" => {
+            let row1: Vec<FSlotAnimationTrack> = []
+            for i in 0..f.count("this.SlotAnimTracks") {
+                row1.push(FSlotAnimationTrack { slot_name: f.name(["this.SlotAnimTracks.$i.SlotName"]) })
+            }
+            let this = UAnimMontage { skeleton: f.thing(["this.Skeleton"]), slot_anim_tracks_: row1, slot_anim_tracks_data: f.thing(["this.SlotAnimTracks#data"]), slot_anim_tracks_count: f.number(["this.SlotAnimTracks#num"]).to_i32() }
+            let row2: Vec<TSetElement_TPair_FName_FName> = []
+            for i in 0..f.count("this.Skeleton.SlotToGroupNameMap.Pairs.Elements.Data") {
+                row2.push(TSetElement_TPair_FName_FName { value_key: f.name(["this.Skeleton.SlotToGroupNameMap.Pairs.Elements.Data.$i.Value.Key"]), value_value: f.name(["this.Skeleton.SlotToGroupNameMap.Pairs.Elements.Data.$i.Value.Value"]), hash_next_id_index: f.number(["this.Skeleton.SlotToGroupNameMap.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row3: Vec<FSetElementId> = []
+            for i in 0..f.count("this.Skeleton.SlotToGroupNameMap.Pairs.Hash.SecondaryData.Data") {
+                row3.push(FSetElementId { index: f.number(["this.Skeleton.SlotToGroupNameMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this_skeleton = USkeleton { slot_to_group_name_map_pairs_elements_data: row2, slot_to_group_name_map_pairs_elements_data_data: f.thing(["this.Skeleton.SlotToGroupNameMap.Pairs.Elements.Data#data"]), slot_to_group_name_map_pairs_hash_inline_data_0: f.number(["this.Skeleton.SlotToGroupNameMap.Pairs.Hash.InlineData.0"]).to_i32(), slot_to_group_name_map_pairs_hash_secondary_data_data_: row3, slot_to_group_name_map_pairs_hash_secondary_data_data: f.thing(["this.Skeleton.SlotToGroupNameMap.Pairs.Hash.SecondaryData.Data"]), slot_to_group_name_map_pairs_hash_size: f.number(["this.Skeleton.SlotToGroupNameMap.Pairs.HashSize"]).to_i32() }
+            let given = UAnimMontage.get_group_name(this, this_skeleton, mut f.heard)
+            f.give("${f.heard.name(given)}")
         }
         "UAnimMontage::GetSectionIndex" => {
             let row1: Vec<FCompositeSection> = []
@@ -341,9 +398,9 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
                 for i in 0..f.count("this.SlotAnimTracks.$i.AnimTrack.AnimSegments") {
                     row2.push(FAnimSegment { anim_reference: f.thing(["this.SlotAnimTracks.$i.AnimTrack.AnimSegments.$i.AnimReference"]) })
                 }
-                row1.push(FSlotAnimationTrack { anim_track_anim_segments: row2, anim_track_anim_segments_count: f.number(["this.SlotAnimTracks.$i.AnimTrack.AnimSegments#num"]).to_i32() })
+                row1.push(FSlotAnimationTrack { anim_track_anim_segments_: row2, anim_track_anim_segments_count: f.number(["this.SlotAnimTracks.$i.AnimTrack.AnimSegments#num"]).to_i32() })
             }
-            let this = UAnimMontage { slot_anim_tracks: row1, slot_anim_tracks_count: f.number(["this.SlotAnimTracks#num"]).to_i32() }
+            let this = UAnimMontage { slot_anim_tracks_: row1, slot_anim_tracks_count: f.number(["this.SlotAnimTracks#num"]).to_i32() }
             let given = UAnimMontage.is_valid_additive(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
@@ -358,7 +415,7 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SlotAnimTracks") {
                 row1.push(FSlotAnimationTrack { slot_name: f.name(["this.SlotAnimTracks.$i.SlotName"]), anim_track_anim_segments_count: f.number(["this.SlotAnimTracks.$i.AnimTrack.AnimSegments#num"]).to_i32() })
             }
-            let this = UAnimMontage { slot_anim_tracks: row1, slot_anim_tracks_count: f.number(["this.SlotAnimTracks#num"]).to_i32() }
+            let this = UAnimMontage { slot_anim_tracks_: row1, slot_anim_tracks_count: f.number(["this.SlotAnimTracks#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
             let given = UAnimMontage.is_valid_slot(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
@@ -439,6 +496,26 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = f.number(["arg0"]).to_i32()
             let given = UBlendSpaceBase.get_grid_sample_internal(this, arg0)
             f.give(f.heard.thing(given))
+        }
+        "UBlendSpaceBase::GetPerBoneInterpolationIndex" => {
+            let row1: Vec<FPerBoneInterpolation> = []
+            for i in 0..f.count("this.PerBoneBlend") {
+                row1.push(FPerBoneInterpolation { bone_reference_bone_index: f.number(["this.PerBoneBlend.$i.BoneReference.BoneIndex"]).to_i32() })
+            }
+            let this = UBlendSpaceBase { per_bone_blend: row1, per_bone_blend_data: f.thing(["this.PerBoneBlend#data"]), per_bone_blend_count: f.number(["this.PerBoneBlend#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let row2: Vec<u32> = []
+            for i in 0..f.count("arg1.BoneSwitchArray.SecondaryData.Data") {
+                row2.push(f.number(["arg1.BoneSwitchArray.SecondaryData.Data.$i"]).to_u32())
+            }
+            let arg1 = FBoneContainer { bone_switch_array_inline_data_0_padding_pad_0: f.number(["arg1.BoneSwitchArray.InlineData.0.Padding.Pad.0"]).to_u8(), bone_switch_array_inline_data_0_padding_pad_1: f.number(["arg1.BoneSwitchArray.InlineData.0.Padding.Pad.1"]).to_u8(), bone_switch_array_inline_data_0_padding_pad_2: f.number(["arg1.BoneSwitchArray.InlineData.0.Padding.Pad.2"]).to_u8(), bone_switch_array_inline_data_0_padding_pad_3: f.number(["arg1.BoneSwitchArray.InlineData.0.Padding.Pad.3"]).to_u8(), bone_switch_array_inline_data_1_padding_pad_0: f.number(["arg1.BoneSwitchArray.InlineData.1.Padding.Pad.0"]).to_u8(), bone_switch_array_inline_data_1_padding_pad_1: f.number(["arg1.BoneSwitchArray.InlineData.1.Padding.Pad.1"]).to_u8(), bone_switch_array_inline_data_1_padding_pad_2: f.number(["arg1.BoneSwitchArray.InlineData.1.Padding.Pad.2"]).to_u8(), bone_switch_array_inline_data_1_padding_pad_3: f.number(["arg1.BoneSwitchArray.InlineData.1.Padding.Pad.3"]).to_u8(), bone_switch_array_inline_data_2_padding_pad_0: f.number(["arg1.BoneSwitchArray.InlineData.2.Padding.Pad.0"]).to_u8(), bone_switch_array_inline_data_2_padding_pad_1: f.number(["arg1.BoneSwitchArray.InlineData.2.Padding.Pad.1"]).to_u8(), bone_switch_array_inline_data_2_padding_pad_2: f.number(["arg1.BoneSwitchArray.InlineData.2.Padding.Pad.2"]).to_u8(), bone_switch_array_inline_data_2_padding_pad_3: f.number(["arg1.BoneSwitchArray.InlineData.2.Padding.Pad.3"]).to_u8(), bone_switch_array_inline_data_3_padding_pad_0: f.number(["arg1.BoneSwitchArray.InlineData.3.Padding.Pad.0"]).to_u8(), bone_switch_array_inline_data_3_padding_pad_1: f.number(["arg1.BoneSwitchArray.InlineData.3.Padding.Pad.1"]).to_u8(), bone_switch_array_inline_data_3_padding_pad_2: f.number(["arg1.BoneSwitchArray.InlineData.3.Padding.Pad.2"]).to_u8(), bone_switch_array_inline_data_3_padding_pad_3: f.number(["arg1.BoneSwitchArray.InlineData.3.Padding.Pad.3"]).to_u8(), bone_switch_array_secondary_data_data_: row2, bone_switch_array_secondary_data_data: f.thing(["arg1.BoneSwitchArray.SecondaryData.Data"]), ref_skeleton: f.thing(["arg1.RefSkeleton"]) }
+            let row3: Vec<FMeshBoneInfo> = []
+            for i in 0..f.count("arg1.RefSkeleton.RefBoneInfo") {
+                row3.push(FMeshBoneInfo { parent_index: f.number(["arg1.RefSkeleton.RefBoneInfo.$i.ParentIndex"]).to_i32() })
+            }
+            let arg1_ref_skeleton = FReferenceSkeleton { ref_bone_info: row3 }
+            let given = UBlendSpaceBase.get_per_bone_interpolation_index(this, arg0, arg1, arg1_ref_skeleton, mut f.heard)
+            f.give("${given}")
         }
         "UBlendSpaceBase::IsTooCloseToExistingSamplePoint" => {
             let this = UBlendSpaceBase {  }
@@ -812,6 +889,13 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.Ranges.2"], f.heard.f32(arg0_at.ranges_2))
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FRawAnimSequenceTrack>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FRawAnimSequenceTrack {  }
             let arg0 = f.thing(["arg0"])
@@ -871,13 +955,6 @@ priv fn animation_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.BoneTreeIndex"], "${arg0_at.bone_tree_index}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "USkeleton::FindAnimSlotGroup" => {
             let row1: Vec<FAnimSlotGroup> = []
             for i in 0..f.count("this.SlotGroups") {
@@ -911,7 +988,7 @@ priv fn animation_tied_2(function: str, mut f: Frame) -> bool {
             for i in 0..f.count("this.SlotToGroupNameMap.Pairs.Hash.SecondaryData.Data") {
                 row2.push(FSetElementId { index: f.number(["this.SlotToGroupNameMap.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
-            let this = USkeleton { slot_to_group_name_map_pairs_elements_data: row1, slot_to_group_name_map_pairs_elements_data_data: f.thing(["this.SlotToGroupNameMap.Pairs.Elements.Data#data"]), slot_to_group_name_map_pairs_hash_inline_data_0: f.number(["this.SlotToGroupNameMap.Pairs.Hash.InlineData.0"]).to_i32(), slot_to_group_name_map_pairs_hash_secondary_data_data_: row2, slot_to_group_name_map_pairs_hash_secondary_data_data: f.thing(["this.SlotToGroupNameMap.Pairs.Hash.SecondaryData.Data"]), slot_to_group_name_map_pairs_hash_size: f.number(["this.SlotToGroupNameMap.Pairs.HashSize"]).to_i32() }
+            let this = USkeleton { slot_to_group_name_map_pairs_elements_data_: row1, slot_to_group_name_map_pairs_elements_data_data: f.thing(["this.SlotToGroupNameMap.Pairs.Elements.Data#data"]), slot_to_group_name_map_pairs_hash_inline_data_0: f.number(["this.SlotToGroupNameMap.Pairs.Hash.InlineData.0"]).to_i32(), slot_to_group_name_map_pairs_hash_secondary_data_data__: row2, slot_to_group_name_map_pairs_hash_secondary_data_data: f.thing(["this.SlotToGroupNameMap.Pairs.Hash.SecondaryData.Data"]), slot_to_group_name_map_pairs_hash_size: f.number(["this.SlotToGroupNameMap.Pairs.HashSize"]).to_i32() }
             let arg0 = f.name(["arg0"])
             let given = USkeleton.get_slot_group_name(this, arg0, mut f.heard)
             f.give("${f.heard.name(given)}")

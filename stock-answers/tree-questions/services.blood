@@ -1,0 +1,67 @@
+/// The service's native interval is scheduled even when its work is in a Blueprint.
+namespace tree_questions
+
+const SERVICE_TICK: str = "UBTService::TickNode"
+
+fn Emulator.raw_float(mut e: Emulator, ark: u64, obj: u64, class: str, field: str) -> f32 needs { Runtime, std.Unsafe } fails { Unanswered } {
+    let address = e.at(ark, obj, class, field)?
+    let bits = e.method(ark, c"u32", [address])?
+    std.f32.from_bits(e.uint(bits)?.to_u32())
+}
+
+struct ServiceTimes {
+    defaults: Map<str, (f32, f32)> = Map.new<str, (f32, f32)>()
+    times: Vec<(f32, f32)> = []
+    count: u64 = 0u64
+}
+
+
+fn ServiceTimes.questions(s: ServiceTimes, mut e: Emulator, world: u64, ark: u64, brain: u64) -> str needs { Runtime, std.Unsafe, std.sys.Stdio } fails { Unanswered } {
+    if s.times.is_empty() { fail Unanswered { why: "no service intervals" } }
+    let service = e.make(world, "UBTService")?
+    let special = e.text("UBTAuxiliaryNode::GetSpecialMemorySize")?
+    let returned = e.method(ark, c"call", [special, service])?
+    let header = e.uint(returned)? & 65535u64
+    if header < 8u64 { fail Unanswered { why: "service has no interval memory" } }
+    let size = e.number(header)?
+    let start = e.method(ark, c"alloc", [size])?
+    let memory = e.method(start, c"__add__", [size])?
+    let eight = e.number(8u64)?
+    let due = e.method(memory, c"__sub__", [eight])?
+    let rolls = e.attr(ark, c"rolls")?
+    if Runtime.acquire(e.size, rolls) != 0u64 { fail Unanswered { why: "unexpected draws before service tick" } }
+    let name = e.text(SERVICE_TICK)?
+    let watch = e.method(ark, c"watch", [name])?
+    let zero = e.number(0u64)?
+    let one = e.number(1u64)?
+    let covered = e.method(watch, c"__getitem__", [zero])?
+    let blocks = e.method(watch, c"__getitem__", [one])?
+    let dt = e.float_arg(0.0f32)?
+    let values: Vec<u64> = [0u64, 1u64, 16383u64, 16384u64, 32766u64, 32767u64]
+    let rows = ""
+    let mark = e.held.len()
+    for i in 0..s.times.len() {
+        let (seconds, deviation) = s.times[i]
+        let interval = e.float_arg(seconds)?
+        let spread = e.float_arg(deviation)?
+        e.set(ark, service, "UBTService", "Interval", interval)?
+        e.set(ark, service, "UBTService", "RandomDeviation", spread)?
+        for j in 0..values.len() {
+            let raw = e.number(values[j])?
+            let _ = e.method(rolls, c"append", [raw])?
+            let _ = e.method(ark, c"call", [name, service, brain, memory, dt])?
+            if Runtime.acquire(e.size, rolls) != 0u64 { fail Unanswered { why: "service did not consume the draw" } }
+            let bits = e.method(ark, c"u32", [due])?
+            let after = e.uint(bits)?
+            let low = word(std.f32.to_bits((after & 65535u64).to_f32()))
+            let high = word(std.f32.to_bits((after >> 16u64).to_f32()))
+            rows.push("$SERVICE_TICK\t$i.$j\t${word(std.f32.to_bits(seconds))} ${word(std.f32.to_bits(deviation))} ${values[j]}\t$low $high\n")
+        }
+        e.drop_since(mark)
+    }
+    let hit = Runtime.acquire(e.size, covered)
+    let total = Runtime.acquire(e.size, blocks)
+    if hit == 0u64 || hit > total || total == std.u64.MAX { fail Unanswered { why: "service coverage missing" } }
+    std.sys.Stdio.eprintln("${s.count} services in ${s.defaults.len()} classes, ${s.times.len()} interval pairs, $hit of $total blocks")
+    "# $SERVICE_TICK\tinterval deviation draw\tlow high\n% $SERVICE_TICK\t$hit\t$total\n$rows"
+}

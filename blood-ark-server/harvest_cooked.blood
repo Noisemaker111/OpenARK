@@ -126,6 +126,8 @@ pub struct HarvestBook {
     pub banked: Map<u32, (f32, f32)>
     /// Index into `classes` per species' `DeathHarvestingComponent`, `-1` when it names none.
     pub deaths: Map<u32, i32>
+    /// What makes more or less of a species' body than its `DeathHarvestingComponent` says.
+    pub sizing: Map<u32, BodySizing>
     /// Health and banks of the corpses being worked, by actor.
     pub corpses: Map<u32, CorpseWork>
     /// The swing each player is making or holding the button for.
@@ -178,6 +180,7 @@ pub fn HarvestBook.empty() -> HarvestBook {
         tools: Vec.new<HarvestTool>(),
         banked: Map.new<u32, (f32, f32)>(),
         deaths: Map.new<u32, i32>(),
+        sizing: Map.new<u32, BodySizing>(),
         corpses: Map.new<u32, CorpseWork>(),
         swinging: Map.new<u64, SwingState>(),
         seed: 0x9E3779B97F4A7C15u64,
@@ -832,6 +835,35 @@ priv fn ArkServer.strike_cooked(mut srv: ArkServer, receiver: Option<u64>, node_
     .Some(move gain)
 }
 
+/// How a class makes more or less of its body: `ScaleDeathHarvestHealthyByMaxHealthBase`, over 0 where a body holds as many
+/// times more as its most health is of this, and `bUseBPClampMaxHarvestHealth`, a script that says the least it holds.
+@derive(Copy, Eq, Show)
+pub struct BodySizing {
+    pub per_health: f32
+    pub asks_least: bool
+}
+
+/// The harvesting component a creature's body gets, "" for none, and how much of it there is.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c35c0)
+fn read_dead_body(roots: ArkMapRoots, package: str) -> (str, BodySizing) needs { std.sys.Fs } {
+    let links = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut links)
+    (chain_object(links, "DeathHarvestingComponent"), BodySizing { per_health: chain_f32(links, "ScaleDeathHarvestHealthyByMaxHealthBase", 0i32, 0.0f32), asks_least: chain_mark(links, "bUseBPClampMaxHarvestHealth", false) })
+}
+
+/// How much there is to harvest of a creature whose component has `full`: by its `WildRandomScale`, how grown a player's
+/// young one was, its most health, and no less than its script says.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c35c0) MaxHarvestHealth
+@budget(max_heap_allocs: 0)
+fn BodySizing.holds(b: BodySizing, full: f32, size: f32, young: Option<f32>, max_health: f32, least: Option<f32>) -> f32 {
+    let holds = full
+    if size > 0.0f32 { holds = holds * (if size >= 1.25f32 { std.f32.pow(size, 3.4f32) } else { size }) }
+    if young is .Some(age) { holds = holds * f32_max(age, 0.125f32) }
+    if b.per_health > 0.0f32 { holds = holds * (max_health / b.per_health) }
+    if least is .Some(l) { holds = f32_max(holds, l) }
+    holds
+}
+
 /// The harvesting class a creature's or survivor's corpse carries.
 /// @derived cooked APrimalCharacter::DeathHarvestingComponent (PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset, PrimalEarth/CoreBlueprints/PlayerPawnTest.uasset)
 fn ArkServer.death_class(mut srv: ArkServer, species_id: u16) -> Option<u64> needs { std.sys.Fs } {
@@ -844,9 +876,8 @@ fn ArkServer.death_class(mut srv: ArkServer, species_id: u16) -> Option<u64> nee
     if !roots.content_root.is_empty() {
         let bp_package = if species_id == SPECIES_PLAYER { "${SURVIVOR_PAWN}" } else if srv.dino_asset(species_id) is .Some(asset) { asset.bp_package.clone() } else { "" }
         if !bp_package.is_empty() {
-            let links = Vec.new<ChainLink>()
-            push_class_chain(roots.clone(), bp_package, mut links)
-            let package = chain_object(links, "DeathHarvestingComponent")
+            let (package, sizing) = read_dead_body(roots, bp_package)
+            if species_id != SPECIES_PLAYER { srv.harvest.sizing.insert(key, sizing) }
             for i in 0..srv.harvest.classes.len() {
                 if srv.harvest.classes[i].package == package { found = i.to_u32().to_i32() }
             }
@@ -862,11 +893,26 @@ fn ArkServer.death_class(mut srv: ArkServer, species_id: u16) -> Option<u64> nee
     if found < 0i32 { .None } else { .Some(found.to_u32().to_u64()) }
 }
 
+/// How much there is to harvest of the body of actor `di` before anyone has.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Die (0x004c35c0)
+/// @runs APrimalDinoCharacter::BPClampMaxHarvestHealth
+fn ArkServer.body_holds(mut srv: ArkServer, di: u64, class: u64) -> f32 {
+    let full = srv.harvest.classes[class].health
+    let .Some(sizing) = srv.harvest.sizing.lookup(srv.gameplay.species_id[di].to_u32()) else { return full }
+    let least: Option<f32> = .None
+    if sizing.asks_least && srv.known_body(di) is .Some(object) && std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+        if srv.ask_script(mut rt, object, "BPClampMaxHarvestHealth", []) is .Some(v) { least = .Some(v.as_f32()) }
+        srv.creature_scripts.rt = .Some(move rt)
+    }
+    let young: Option<f32> = if srv.gameplay.is_baby[di] != 0u8 && srv.gameplay.targeting_team[di] > 49_999i32 { .Some(srv.gameplay.baby_age[di]) } else { .None }
+    sizing.holds(full, if di < srv.metadata.len() { srv.metadata[di].wild_random_scale } else { 0.0f32 }, young, srv.actors.max_health[di], least)
+}
+
 /// A strike of tool `t` on the corpse of actor `di`; emptying it ends its harvest.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TakeDamage routes a corpse's damage to its DeathHarvestingComponent
 priv fn ArkServer.strike_corpse(mut srv: ArkServer, di: u64, class: u64, damage_type: str, damage: f32, quantity: f32, rate: f32) -> Option<HarvestGain> needs { std.sys.Fs } {
     let age: Option<f32> = if srv.actors.kind[di] == KIND_PLAYER { .None } else if srv.gameplay.is_baby[di] != 0u8 { .Some(srv.gameplay.baby_age[di]) } else { .Some(1.0f32) }
-    let .Some((gain, empty)) = srv.work_corpse(di.to_u32(), srv.gameplay.species_id[di], class, damage_type, damage, quantity, rate, age) else { return .None }
+    let .Some((gain, empty)) = srv.work_corpse(di.to_u32(), srv.gameplay.species_id[di], class, srv.body_holds(di, class), damage_type, damage, quantity, rate, age) else { return .None }
     if empty {
         srv.gameplay.tame_food_count[di] = 0u32
         srv.creature_body_worked_empty(di)
@@ -874,12 +920,12 @@ priv fn ArkServer.strike_corpse(mut srv: ArkServer, di: u64, class: u64, damage_
     .Some(move gain)
 }
 
-/// One strike on the body kept as `key`; what it gave, and whether that emptied it.
+/// One strike on the body kept as `key`, which `holds` that much before the first; what it gave, and whether that emptied it.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) MyDeathHarvestingElement
-priv fn ArkServer.work_corpse(mut srv: ArkServer, key: u32, species: u16, class: u64, damage_type: str, damage: f32, quantity: f32, rate: f32, age: Option<f32>) -> Option<(HarvestGain, bool)> needs { std.sys.Fs } {
+priv fn ArkServer.work_corpse(mut srv: ArkServer, key: u32, species: u16, class: u64, holds: f32, damage_type: str, damage: f32, quantity: f32, rate: f32, age: Option<f32>) -> Option<(HarvestGain, bool)> needs { std.sys.Fs } {
     let held = srv.harvest.corpses.lookup(key) ?? CorpseWork { species, health: -1.0f32, damage_bank: 0.0f32, effect_bank: 0.0f32 }
     let fresh = held.species != species || held.health <= 0.0f32
-    let health = if fresh { srv.harvest.classes[class].health } else { held.health }
+    let health = if fresh { holds } else { held.health }
     let banked = if fresh { (0.0f32, 0.0f32) } else { (held.damage_bank, held.effect_bank) }
     let .Some(struck) = srv.work_harvest(.None, class, damage_type, damage, quantity, rate, health, banked, age) else { return .None }
     srv.harvest.corpses.insert(key, CorpseWork { species, health: struck.health, damage_bank: struck.damage_bank, effect_bank: struck.effect_bank })
@@ -897,7 +943,7 @@ fn ArkServer.swing_at_remains(mut srv: ArkServer, key: u32, species: u16, kind: 
     let .Some(t) = srv.weapon_tool(kind) else { return .None }
     let damage_type = srv.harvest.tools[t].damage_type.clone()
     if !srv.swing_harvests(class, damage_type.clone()) { return .Some((HarvestGain.none(), false)) }
-    srv.work_corpse(key, species, class, damage_type, srv.harvest.tools[t].damage * factor, srv.harvest.tools[t].quantity, rate, .None)
+    srv.work_corpse(key, species, class, srv.harvest.classes[class].health, damage_type, srv.harvest.tools[t].damage * factor, srv.harvest.tools[t].quantity, rate, .None)
 }
 
 /// A swing at a corpse with item `kind`, its damage scaled by the item's rolled `factor`. `.None` when the corpse or tool is not in cooked content.

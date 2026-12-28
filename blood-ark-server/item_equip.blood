@@ -86,6 +86,13 @@ fn ArkServer.rounds_when_new(mut srv: ArkServer, kind: u16) -> u16 needs { std.s
     std.num.clamp(config.field("AmmoPerClip").as_whole(), 0i32, 65535i32).to_u32().to_u16()
 }
 
+/// What wearing an item of this class costs it, `since` seconds after the last time; nothing while that is too soon.
+/// @derived ShooterGameServer.pdb UPrimalItem::EquippedTick (0x00824f00) EquippedReduceDurabilityInterval, EquippedReduceDurabilityPerInterval
+fn ClassSettings.wear_after(c: ClassSettings, since: f64) -> Option<f32> {
+    let every = c.number("EquippedReduceDurabilityInterval")
+    if every <= 0.0f32 || since <= every.to_f64() { .None } else { .Some(c.number("EquippedReduceDurabilityPerInterval")) }
+}
+
 /// Wearing some things wears them down: whatever each interval takes, or gives when the figure is above nothing.
 /// @derived ShooterGameServer.pdb UPrimalItem::EquippedTick EquippedReduceDurabilityInterval, EquippedReduceDurabilityPerInterval, LastEquippedReduceDurabilityTime
 fn ArkServer.wear_while_worn(mut srv: ArkServer, owner: u64) needs { std.sys.Fs } {
@@ -95,10 +102,9 @@ fn ArkServer.wear_while_worn(mut srv: ArkServer, owner: u64) needs { std.sys.Fs 
         let it = srv.inventories[owner].items[i]
         if !it.equipped { continue }
         let c = srv.item_class(it.kind)
-        let every = srv.class_book.classes[c].number("EquippedReduceDurabilityInterval")
-        if every <= 0.0f32 || now - (srv.worn_at.lookup(it.id) ?? NEVER_USED) <= every.to_f64() { continue }
+        let .Some(change) = srv.class_book.classes[c].wear_after(now - (srv.worn_at.lookup(it.id) ?? NEVER_USED)) else { continue }
         srv.worn_at.insert(it.id, now)
-        due.push((it.id, srv.class_book.classes[c].number("EquippedReduceDurabilityPerInterval")))
+        due.push((it.id, change))
     }
     for i in 0..due.len() { let _ = srv.wear_item(owner, due[i].0, due[i].1) }
 }

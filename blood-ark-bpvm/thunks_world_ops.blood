@@ -25,7 +25,7 @@ pub fn has_world_ops_thunk(lower_name: str) -> bool {
         | "linetracesingle_new" | "linetracemulti_new" | "linetracesingleforobjects"
         | "linetracemultiforobjects" | "spheretracesingle_new" | "spheretracemulti_new"
         | "spheretracesingleforobjects" | "spheretracemultiforobjects"
-        | "boxtracesingle" | "boxtracesingleforobjects" | "boxtracemultiforobjects"
+        | "boxtracesingle" | "boxtracesingleforobjects" | "boxtracemultiforobjects" | "boxtracemulti"
         | "sphereoverlapactors_new" | "sphereoverlapactorssimple" | "boxoverlapactors_new"
         | "bpfasttrace" | "vtracesinglebp" | "vtracemultibp" | "capsuleoverlapfast"
         | "getgroundlocation"
@@ -252,7 +252,7 @@ pub fn call_world_ops_thunk(
         "iseditor" => .Some(.Bool(false))
         "ispveserver" => .Some(.Bool(has_valid_world_arg(args) && host.is_pve_server()))
         "getprimaryworld" => .Some(.Object(.Some(host.singleton_world)))
-        "bpgetprimarymapname" => .Some(.Str(host.map_name.clone()))
+        "bpgetprimarymapname" => .Some(.Str(if host.lists_nobody { "" } else { host.map_name.clone() }))
         "getshootergameusersettings" => .Some(.Object(.Some(host.singleton_user_settings)))
 
         // --- World & Network Time ---
@@ -507,7 +507,7 @@ pub fn call_world_ops_thunk(
             }
             .Some(.Bool(hit_any))
         }
-        "boxtracesingle" | "boxtracesingleforobjects" | "boxtracemultiforobjects" => {
+        "boxtracesingle" | "boxtracesingleforobjects" | "boxtracemultiforobjects" | "boxtracemulti" => {
             let start = arg_at(args, 1).as_vector()
             let end = arg_at(args, 2).as_vector()
             let half_len = arg_at(args, 3).as_vector().len()
@@ -529,7 +529,7 @@ pub fn call_world_ops_thunk(
                 perform_line_trace(host, start, end, ignore)
             }
             let hit_any = hit_opt.is_some()
-            if lower_name == "boxtracemultiforobjects" {
+            if lower_name.contains("multi") {
                 if args.len() > 9 {
                     let arr: Vec<Value> = []
                     if hit_opt is .Some(hv) { arr.push(move hv) }

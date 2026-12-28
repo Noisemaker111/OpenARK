@@ -1218,7 +1218,16 @@ priv fn call_plain_native(mut host: ArkNativeHost, id: ObjectId, lower: str, arg
         }
         "setcontaineractive" => {
             if host.is_a(id, "PrimalStructureItemContainer_SupplyCrate") { return .None }
-            if host.is_a(id, "PrimalStructureItemContainer") { return .None }
+            // @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive bContainerActivated, bUseBPActivated
+            // @runs APrimalStructureItemContainer::BPContainerActivated APrimalStructureItemContainer::BPContainerDeactivated
+            if host.is_a(id, "PrimalStructureItemContainer") {
+                if !host.lists_nobody { return .None }
+                let on = arg_at(args, 0).as_bool()
+                let other = host.held_flag(id, "bContainerActivated") != on
+                host.keep(id, "bContainerActivated", .Bool(on))
+                if other { let _ = host.raise_if(id, "bUseBPActivated", if on { "BPContainerActivated" } else { "BPContainerDeactivated" }, []) }
+                return .Some(.None)
+            }
             if host.is_a(id, "PrimalStructure") { return .Some(.None) }
             .None
         }

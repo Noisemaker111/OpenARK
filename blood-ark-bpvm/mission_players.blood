@@ -1,0 +1,89 @@
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::FindCurrentMissionIdx, AddPlayerToMission, RemovePlayerFromMission
+namespace blood_ark_bpvm
+
+priv fn ArkNativeHost.current_missions(host: ArkNativeHost, book: ObjectId) -> Vec<Value> {
+    match host.held(book, "CurrentMissions") { .Array(rows) => rows.clone(), _ => [] }
+}
+
+priv fn current_row(rows: Vec<Value>, mission: ObjectId) -> Option<u64> {
+    for i in 0..rows.len() { if rows[i].get_struct_field("Mission").as_object() == .Some(mission) { return .Some(i) } }
+    .None
+}
+
+fn ArkNativeHost.enter_mission(mut host: ArkNativeHost, book: ObjectId, mission: ObjectId) {
+    host.keep(book, "ActiveMission", .Object(.Some(mission)))
+    let rows = host.current_missions(book)
+    let at = current_row(rows, mission) ?? rows.len()
+    host.keep(book, "ActiveMissionIndex", .Int(at.to_i32()))
+    if at < rows.len() { return }
+    rows.push(Value.Struct { type_name: "ClientMissionData", fields: [] }.with_struct_field("Mission", .Object(.Some(mission))))
+    host.keep(book, "CurrentMissions", .Array(move rows))
+    host.keep(book, "bShouldMulticastCurrentMissions", .Bool(true))
+}
+
+fn ArkNativeHost.exit_mission(mut host: ArkNativeHost, book: ObjectId, mission: ObjectId) {
+    let rows = host.current_missions(book)
+    let .Some(i) = current_row(rows, mission) else { return }
+    let at = host.held(book, "ActiveMissionIndex").as_i32()
+    if host.held(book, "ActiveMission").as_object() == .Some(mission) {
+        host.keep(book, "ActiveMission", .Object(.None))
+        host.keep(book, "ActiveMissionIndex", .Int(-1i32))
+    } else if i.to_i32() < at { host.keep(book, "ActiveMissionIndex", .Int(at - 1i32)) }
+    host.keep(book, "MissionIndicatorParticles", .Object(.None))
+    let _ = rows.swap_remove(i) catch { NotFound => return }
+    host.keep(book, "CurrentMissions", .Array(move rows))
+}
+
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::UpdateMissionWorldIndicators, UpdateMissionRequirements
+fn ArkNativeHost.update_mission_row(mut host: ArkNativeHost, book: ObjectId, mission: ObjectId, field: str, move value: Value) {
+    let rows = host.current_missions(book)
+    let .Some(at) = current_row(rows, mission) else { return }
+    let changed = rows[at].get_struct_field(field) != value
+    if (field == "MissionWorldIndicators" || field == "LocalWorldIndicators") && value is .Array(markers) {
+        for i in 0..markers.len() { if markers[i].get_struct_field("bShowProgress").as_bool() { changed = true } }
+    }
+    rows[at] = rows[at].clone().with_struct_field(field, move value)
+    host.keep(book, "CurrentMissions", .Array(move rows))
+    if changed { host.keep(book, "bShouldMulticastCurrentMissions", .Bool(true)) }
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::OnPlayerSpawned, OnMissionPlayerRespawned
+/// @runs AMissionType::BPOnMissionPlayerRespawned
+fn ArkNativeHost.mission_player_spawned(mut host: ArkNativeHost, mission: ObjectId, who: ObjectId) {
+    let .Some(mind) = host.get_controller_of(who) else { return }
+    let pairs = host.pairs_on_mission(mission)
+    let .Some(i) = current_controller(pairs, mind) else { return }
+    pairs[i] = pairs[i].clone().with_struct_field("Character", .Object(.Some(who)))
+    host.keep(mission, "PlayersOnMission", .Array(move pairs))
+    if host.mission_book(who, true) is .Some(book) {
+        host.enter_mission(book, mission)
+        host.update_mission_row(book, mission, "MissionWorldIndicators", host.held(mission, "ServerCachedWorldIndicators"))
+        host.update_mission_row(book, mission, "LocalRequirements", host.held(mission, "ServerCachedPhaseRequirements"))
+        if host.held_flag(mission, "bUsePerPlayerWorldIndicators") {
+            let mine = host.list_from(mission, "GetPerPlayerWorldIndicators", "OutIndicators", [.Object(.Some(mind)), .Object(.Some(who)), .Array([])])
+            host.update_mission_row(book, mission, "LocalWorldIndicators", mine)
+        }
+        if host.held_flag(mission, "bUsePerPlayerPhaseRequirements") {
+            let name = host.mission_phase_name(mission)
+            let mine = host.list_from(mission, "GeneratePerPlayerPhaseRequirements", "OutRequirements", [.Object(.Some(mind)), .Object(.Some(who)), .Name(name), .Array([])])
+            host.update_mission_row(book, mission, "Requirements", mine)
+        }
+    }
+    if host.held(mission, "TeleportedCharacters") is .Array(away) && current_controller(away, mind) is .Some(k) {
+        let moved = away.clone()
+        moved[k] = moved[k].clone().with_struct_field("Character", .Object(.Some(who)))
+        host.keep(mission, "TeleportedCharacters", .Array(move moved))
+    }
+    let class = class_arg_name(host.held(mission, "MissionBuffType"))
+    if !class.is_empty() && host.class_is_child_of(class, "PrimalBuff") {
+        let on = host.active_buff_actors(who)
+        let has = for k in 0..on.len() { if host.is_a(on[k], class) { break true } } else { false }
+        if !has { let _ = host.add_buff(class, who, .None, .Some(mission)) }
+    }
+    let _ = host.raise_if(mission, "bUsePlayerEvents", "BPOnMissionPlayerRespawned", [.Object(.Some(who)), .Object(.Some(mind))])
+}
+
+priv fn current_controller(pairs: Vec<Value>, mind: ObjectId) -> Option<u64> {
+    for i in 0..pairs.len() { if pairs[i].get_struct_field("Controller").as_object() == .Some(mind) { return .Some(i) } }
+    .None
+}

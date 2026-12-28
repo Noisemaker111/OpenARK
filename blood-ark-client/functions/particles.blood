@@ -32,6 +32,12 @@ pub fn FDynamicSpriteEmitterData.get_dynamic_vertex_stride(this: FDynamicSpriteE
     (if (arg0.to_i32() < 2i32) { 72i32 } else { 64i32 })
 }
 
+/// @derived ShooterGame.exe FDynamicSpriteEmitterDataBase::GetMaterialRenderProxy
+/// Holds where a number that picks one of a row of a known length picks one that is there.
+pub fn FDynamicSpriteEmitterDataBase.get_material_render_proxy(this: FDynamicSpriteEmitterDataBase, arg0: bool) -> u64 {
+    (if arg0 { this.material_resource_1 } else { this.material_resource_0 })
+}
+
 /// @derived ShooterGame.exe FInterpCurve<FTwoVectors>::Eval
 pub fn FInterpCurve_FTwoVectors.eval(this: FInterpCurve_FTwoVectors, arg0: f32, arg1: FTwoVectors, mut heard: Heard) -> FTwoVectors {
     let x1: u32 = 0
@@ -812,7 +818,7 @@ pub fn FInterpCurve_FVector2D.eval(this: FInterpCurve_FVector2D, arg0: f32, arg1
 
 /// @derived ShooterGame.exe FMeshParticleVertexFactory::GetType
 pub fn FMeshParticleVertexFactory.get_type(this: FMeshParticleVertexFactory) -> u64 {
-    ark_place(3, 368)
+    ark_place(3, 580)
 }
 
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::EndTrail
@@ -1234,7 +1240,7 @@ pub fn FParticleBeam2EmitterInstance.resolve_target(mut this: FParticleBeam2Emit
 
 /// @derived ShooterGame.exe FParticleBeamTrailVertexFactory::GetType
 pub fn FParticleBeamTrailVertexFactory.get_type(this: FParticleBeamTrailVertexFactory) -> u64 {
-    ark_place(3, 369)
+    ark_place(3, 581)
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::CalculateOrbitOffset
@@ -1430,6 +1436,7 @@ pub fn FParticleEmitterInstance.get_bounding_box(this: FParticleEmitterInstance)
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::GetModuleInstanceData
+/// Holds where a number that picks one of a row of a known length picks one that is there.
 pub fn FParticleEmitterInstance.get_module_instance_data(this: FParticleEmitterInstance, arg0: u64, mut heard: Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
@@ -1639,7 +1646,7 @@ pub fn FParticleSpriteEmitterInstance.get_allocated_size(this: FParticleSpriteEm
 
 /// @derived ShooterGame.exe FParticleSpriteVertexFactory::GetType
 pub fn FParticleSpriteVertexFactory.get_type(this: FParticleSpriteVertexFactory) -> u64 {
-    ark_place(3, 370)
+    ark_place(3, 582)
 }
 
 /// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::CanBeOccluded
@@ -1750,20 +1757,116 @@ pub fn UDistributionFloatParameterBase.get_value(this: UDistributionFloatParamet
 }
 
 /// @derived ShooterGame.exe UDistributionFloatParticleParameter::GetParamValue
-/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFloatParticleParameter, arg0: u64, arg1: u64, arg2: f32, arg0_at: UObject, mut heard: Heard) -> bool {
+/// Holds where a `UParticleSystemComponent` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it runs on the game's own thread.
+pub fn UDistributionFloatParticleParameter.get_param_value(this: UDistributionFloatParticleParameter, arg0: u64, arg1: u64, mut arg2: f32, arg0_at: UParticleSystemComponent, mut program: ArkProgram, mut heard: Heard) -> bool {
+    let was_arg2 = arg2
+    let was_gs_rand_seed = program.gs_rand_seed
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let round2: u64 = 0
+    let way2: u8 = 0
     let v1 = arg0 == 0u64
     let v2 = heard.is_a(arg0_at.class, "UParticleSystemComponent")
     let v3 = v1 || (!v2 || v1)
+    let v4 = this.parameter_name.to_u32() == 0u32
+    let v5 = (this.parameter_name >> 32u64).to_u32() == 0u32
+    let v6 = 0i32 < arg0_at.instance_parameters_count
+    let v7 = was_gs_rand_seed.to_u32().wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v8 = std.f32.from_bits(((v7 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v7 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()
     heard.call(">Cast<UParticleSystemComponent%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 47))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 58))})")
     }
     if !v3 {
-        heard.call(">one of several functions with the same code()")
+        heard.call(">UParticleSystemComponent::GetFloatParameter(${heard.thing((if v1 { 0u64 } else { (if v2 { arg0 } else { 0u64 }) }))},${heard.name(this.parameter_name)},${heard.thing(ark_place(18, 0))})")
+        if this.parameter_name.to_u32() != 0u32 {
+            if v6 {
+                round1 = 0u64
+                loop {
+                    let v9 = (arg0_at.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).name
+                    let v10 = v9.to_u32() == this.parameter_name.to_u32()
+                    let v11 = (v9 >> 32u64).to_u32() == (this.parameter_name >> 32u64).to_u32()
+                    let v12 = (arg0_at.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).param_type
+                    let v13 = v12 == 1u8
+                    let v14 = v12 == 2u8
+                    way1 = if if v10 { (if v11 { ((v12 != 1u8) && ((v12 != 2u8) && !(round1.to_u32().to_i32().wrapping_add(1i32) < arg0_at.instance_parameters_count))) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < arg0_at.instance_parameters_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < arg0_at.instance_parameters_count) } { 1u8 } else if v10 && (v11 && v13) { 2u8 } else if v10 && (v11 && ((v12 != 1u8) && v14)) { 3u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    round1 = round1.wrapping_add(1u64)
+                }
+                let v15 = way1 == 1u8
+                let v16 = way1 == 2u8
+                if way1 != 1u8 {
+                    if way1 != 2u8 {
+                        if program.g_is_game_thread_id_initialized {
+                            heard.call(">KERNEL32%21GetCurrentThreadId()")
+                        }
+                    }
+                }
+            }
+        } else {
+            if (this.parameter_name >> 32u64).to_u32() != 0u32 {
+                if v6 {
+                    round2 = 0u64
+                    loop {
+                        let v17 = (arg0_at.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).name
+                        let v18 = v17.to_u32() == this.parameter_name.to_u32()
+                        let v19 = (v17 >> 32u64).to_u32() == (this.parameter_name >> 32u64).to_u32()
+                        let v20 = (arg0_at.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).param_type
+                        let v21 = v20 == 1u8
+                        let v22 = v20 == 2u8
+                        way2 = if if v18 { (if v19 { ((v20 != 1u8) && ((v20 != 2u8) && !(round2.to_u32().to_i32().wrapping_add(1i32) < arg0_at.instance_parameters_count))) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < arg0_at.instance_parameters_count) }) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < arg0_at.instance_parameters_count) } { 1u8 } else if v18 && (v19 && v21) { 2u8 } else if v18 && (v19 && ((v20 != 1u8) && v22)) { 3u8 } else { 0u8 }
+                        if way2 != 0u8 { break }
+                        round2 = round2.wrapping_add(1u64)
+                    }
+                    let v23 = way2 == 1u8
+                    let v24 = way2 == 2u8
+                    if way2 != 1u8 {
+                        if way2 != 2u8 {
+                            if program.g_is_game_thread_id_initialized {
+                                heard.call(">KERNEL32%21GetCurrentThreadId()")
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
-    !(v3 && (v1 || (!v2 || (arg0.to_u8() == 0u8))))
+    let v25 = way2 == 1u8
+    let v26 = way2 == 2u8
+    let v27 = std.f32.to_bits((arg0_at.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).scalar)
+    let v28 = way1 == 1u8
+    let v29 = way1 == 2u8
+    let v30 = std.f32.to_bits((arg0_at.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).scalar)
+    if !v3 {
+        if v4 {
+            if (this.parameter_name >> 32u64).to_u32() != 0u32 {
+                if v6 {
+                    if way2 != 1u8 {
+                        if v26 {
+                            arg2 = (arg0_at.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).scalar
+                        } else {
+                            arg2 = ((((arg0_at.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).scalar_low - (arg0_at.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).scalar) * v8) + (arg0_at.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).scalar)
+                            program.gs_rand_seed = was_gs_rand_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32)
+                        }
+                    }
+                }
+            }
+        } else {
+            if v6 {
+                if way1 != 1u8 {
+                    if v29 {
+                        arg2 = (arg0_at.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).scalar
+                    } else {
+                        arg2 = ((((arg0_at.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).scalar_low - (arg0_at.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).scalar) * v8) + (arg0_at.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).scalar)
+                        program.gs_rand_seed = was_gs_rand_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32)
+                    }
+                }
+            }
+        }
+    }
+    ((if v3 { (if v1 { 0u8 } else { (if v2 { arg0.to_u8() } else { 0u8 }) }) } else { (if v4 { (if v5 { (this.parameter_name >> 32u64).to_u8() } else { (if v6 { (if v25 { 0u8 } else { 1u8 }) } else { 0u8 }) }) } else { (if v6 { (if v28 { 0u8 } else { 1u8 }) } else { 0u8 }) }) }) != 0u8)
 }
 
 /// @derived ShooterGame.exe UDistributionFloatUniformCurve::GetMinMaxValue
@@ -1831,6 +1934,77 @@ pub fn UDistributionFloatUniformCurve.get_operation(this: UDistributionFloatUnif
     let v1 = std.f32.to_bits((this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FVector2D {}).out_val_y)
     let v2 = std.f32.to_bits((this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FVector2D {}).out_val_x)
     (if (this.constant_curve_points_count == 1i32) { (if (((this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FVector2D {}).out_val_y == (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FVector2D {}).out_val_x) || (std.f32.is_nan((this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FVector2D {}).out_val_y) || std.f32.is_nan((this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FVector2D {}).out_val_x))) { 1u32 } else { 2u32 }) } else { 2u32 })
+}
+
+/// @derived ShooterGame.exe UDistributionFloatUniformCurve::GetValue
+pub fn UDistributionFloatUniformCurve.get_value(this: UDistributionFloatUniformCurve, arg0: f32, arg1: u64, arg2: u64, mut arg2_at: FRandomStream, mut program: ArkProgram, mut heard: Heard) -> f32 {
+    let was_seed = arg2_at.seed
+    let was_gs_rand_seed = program.gs_rand_seed
+    let x1: u32 = 0
+    let x2: u32 = 0
+    let v1 = arg2 == 0u64
+    let v2 = was_seed.to_u32().wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v3 = was_gs_rand_seed.to_u32().wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v4 = this.constant_curve_points_count == 0i32
+    let v5 = (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FVector2D {}).in_val <= arg0
+    let v6 = this.constant_curve_points_count.to_u32().wrapping_add(0xffffffffu32)
+    let v7 = (this.constant_curve_points.get_cloned(this.constant_curve_points_count.wrapping_add((-1i32)).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).in_val < arg0
+    let v8 = 1i32 < this.constant_curve_points_count
+    heard.call(">FInterpCurve<FVector2D%3e::Eval(${heard.thing(ark_place(1, 56))},${"@stack65504;"},${heard.f32(arg0)},${"@stack65528;"})")
+    if this.constant_curve_points_count != 0i32 {
+        heard.call(">FInterpCurve<FVector2D%3e::GetPointIndexForInputValue(${heard.thing(ark_place(1, 56))},${heard.f32(arg0)})")
+        if v5 {
+            if !v7 {
+                if v8 {
+                    x1 = 0u32
+                    x2 = this.constant_curve_points_count.to_u32()
+                    loop {
+                        let v9 = x2.wrapping_add(x1)
+                        let v10 = (this.constant_curve_points.get_cloned((((v9.wrapping_sub((if ((v9 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).in_val <= arg0
+                        let v11 = if v10 { (((v9.wrapping_sub((if ((v9 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32).to_u32() } else { x1 }
+                        let v12 = if v10 { x2 } else { (((v9.wrapping_sub((if ((v9 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32).to_u32() }
+                        if !(1i32 < (if v10 { x2.to_i32() } else { (((v9.wrapping_sub((if ((v9 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) }).wrapping_sub((if v10 { (((v9.wrapping_sub((if ((v9 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }))) { break }
+                        let next_x1 = v11
+                        let next_x2 = v12
+                        x1 = next_x1
+                        x2 = next_x2
+                    }
+                }
+            }
+        }
+    }
+    let v13 = x2.wrapping_add(x1)
+    let v14 = (this.constant_curve_points.get_cloned((((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).in_val <= arg0
+    let v15 = if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32).to_u32() } else { x1 }
+    let v16 = if v7 { this.constant_curve_points_count.to_u32() } else { (if v8 { v15 } else { 0u32 }) }
+    let v17 = v5 && (v16 != 0xffffffffu32)
+    let v18 = if v5 { v16 } else { 0xffffffffu32 }
+    let v19 = (if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }) < this.constant_curve_points_count.wrapping_add((-1i32))
+    let v20 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).in_val)
+    let v21 = (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).in_val - (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).in_val
+    let v22 = 0.0f32 < v21
+    let v23 = (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).interp_mode
+    let v24 = v23 == 2u8
+    let v25 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y)
+    let v26 = v23 == 0u8
+    let v27 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y)
+    let v28 = (arg0 - (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).in_val) / v21
+    let v29 = v28 * v28
+    let v30 = v29 * v28
+    let v31 = (v30 - (v29 * 2.0f32)) + v28
+    let v32 = v29 * 3.0f32
+    let v33 = ((v30 * 2.0f32) - v32) + 1.0f32
+    let v34 = v30 - v29
+    let v35 = (v30 * (-2.0f32)) + v32
+    let v36 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x)
+    let v37 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x)
+    let v38 = if v4 { 0.0f32 } else { (if v17 { (if v19 { (if v22 { (if v24 { (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x } else { (if v26 { ((((this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x - (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x) * v28) + (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x) } else { (((((v21 * (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).leave_tangent_x) * v31) + (v33 * (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x)) + ((v21 * (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).arrive_tangent_x) * v34)) + (v35 * (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x)) }) }) } else { (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x }) } else { (this.constant_curve_points.get_cloned(this.constant_curve_points_count.wrapping_add((-1i32)).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_x }) } else { (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FVector2D {}).out_val_x }) }
+    if v1 {
+        program.gs_rand_seed = was_gs_rand_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32)
+    } else {
+        arg2_at.seed = was_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32)
+    }
+    ((((if v4 { 0.0f32 } else { (if v17 { (if v19 { (if v22 { (if v24 { (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y } else { (if v26 { ((((this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y - (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y) * v28) + (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y) } else { (((((v21 * (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).leave_tangent_y) * v31) + (v33 * (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y)) + ((v21 * (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).arrive_tangent_y) * v34)) + (v35 * (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y)) }) }) } else { (this.constant_curve_points.get_cloned((if v5 { (if v7 { this.constant_curve_points_count } else { (if v8 { (if v14 { (((v13.wrapping_sub((if ((v13 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y }) } else { (this.constant_curve_points.get_cloned(this.constant_curve_points_count.wrapping_add((-1i32)).to_i64().to_u64()) ?? FInterpCurvePoint_FVector2D {}).out_val_y }) } else { (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FVector2D {}).out_val_y }) }) - v38) * (if v1 { (std.f32.from_bits(((v3 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v3 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()) } else { (std.f32.from_bits(((v2 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v2 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()) })) + v38)
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::GetRange
@@ -1978,6 +2152,136 @@ pub fn UDistributionVectorUniformCurve.get_operation(this: UDistributionVectorUn
     let v9 = std.f32.to_bits((this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z)
     let v10 = ((this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z == (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z) || (std.f32.is_nan((this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z) || std.f32.is_nan((this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z))
     ((if (if v1 { (if v4 { (if v7 { (v10 || this.b_use_extremes) } else { this.b_use_extremes }) } else { this.b_use_extremes }) } else { this.b_use_extremes }) { 1u8 } else { 0u8 }).to_u32() | ((if v1 { (if v4 { (if v7 { (if v10 { 0u32 } else { 1u32 }) } else { 1u32 }) } else { 1u32 }) } else { 1u32 }) << 1u32))
+}
+
+/// @derived ShooterGame.exe UDistributionVectorUniformCurve::GetValue
+/// Holds where a `UDistributionVectorUniformCurve` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UDistributionVectorUniformCurve.get_value(this: UDistributionVectorUniformCurve, arg0: f32, arg1: u64, arg2: i32, arg3: u64, mut arg3_at: FRandomStream, mut program: ArkProgram, mut heard: Heard) -> FVector {
+    let was_seed = arg3_at.seed
+    let was_gs_rand_seed = program.gs_rand_seed
+    let x1: u32 = 0
+    let x2: u32 = 0
+    let v1 = arg2 == 0i32
+    let v2 = arg3 == 0u64
+    let v3 = was_seed.to_u32().wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v4 = if v1 { (if v2 { was_seed.to_u32() } else { v3 }) } else { was_seed.to_u32() }
+    let v5 = if this.b_use_extremes { v4 } else { was_seed.to_u32() }
+    let v6 = v5.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v7 = v6.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v8 = v7.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v9 = was_gs_rand_seed.to_u32().wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v10 = if v1 { (if v2 { v9 } else { was_gs_rand_seed.to_u32() }) } else { was_gs_rand_seed.to_u32() }
+    let v11 = if this.b_use_extremes { v10 } else { was_gs_rand_seed.to_u32() }
+    let v12 = v11.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v13 = v12.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v14 = v13.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v15 = this.b_use_extremes && ((if v1 { (if (0.5f32 < (std.f32.from_bits(((if v2 { (v9 & 0x7fffffu32) } else { (v3 & 0x7fffffu32) }) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((if v2 { (v9 & 0x7fffffu32) } else { (v3 & 0x7fffffu32) }) | (127u16.to_u32() << 23u32)))).to_f32())) { 0u8 } else { 1u8 }) } else { (if (arg2 < 0i32) { 0u8 } else { 1u8 }) }) != 1u8)
+    let v16 = this.constant_curve_points_count == 0i32
+    let v17 = (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).in_val <= arg0
+    let v18 = this.constant_curve_points_count.to_u32().wrapping_add(0xffffffffu32)
+    let v19 = (this.constant_curve_points.get_cloned(this.constant_curve_points_count.wrapping_add((-1i32)).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).in_val < arg0
+    let v20 = 1i32 < this.constant_curve_points_count
+    let v21 = this.locked_axes_0 == 1u8
+    let v22 = this.locked_axes_0 == 2u8
+    let v23 = this.locked_axes_0 == 3u8
+    let v24 = this.locked_axes_0 == 4u8
+    heard.call(">FInterpCurve<FTwoVectors%3e::Eval(${heard.thing(ark_place(1, 56))},${"@stack65584;"},${heard.f32(arg0)},${"@stack65608;"})")
+    if this.constant_curve_points_count != 0i32 {
+        heard.call(">FInterpCurve<FTwoVectors%3e::GetPointIndexForInputValue(${heard.thing(ark_place(1, 56))},${heard.f32(arg0)})")
+        if v17 {
+            if !v19 {
+                if v20 {
+                    x1 = 0u32
+                    x2 = this.constant_curve_points_count.to_u32()
+                    loop {
+                        let v25 = x2.wrapping_add(x1)
+                        let v26 = (this.constant_curve_points.get_cloned((((v25.wrapping_sub((if ((v25 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).in_val <= arg0
+                        let v27 = if v26 { (((v25.wrapping_sub((if ((v25 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32).to_u32() } else { x1 }
+                        let v28 = if v26 { x2 } else { (((v25.wrapping_sub((if ((v25 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32).to_u32() }
+                        if !(1i32 < (if v26 { x2.to_i32() } else { (((v25.wrapping_sub((if ((v25 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) }).wrapping_sub((if v26 { (((v25.wrapping_sub((if ((v25 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }))) { break }
+                        let next_x1 = v27
+                        let next_x2 = v28
+                        x1 = next_x1
+                        x2 = next_x2
+                    }
+                }
+            }
+        }
+    }
+    let v29 = x2.wrapping_add(x1)
+    let v30 = (this.constant_curve_points.get_cloned((((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).in_val <= arg0
+    let v31 = if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32).to_u32() } else { x1 }
+    let v32 = if v19 { this.constant_curve_points_count.to_u32() } else { (if v20 { v31 } else { 0u32 }) }
+    let v33 = v17 && (v32 != 0xffffffffu32)
+    let v34 = if v17 { v32 } else { 0xffffffffu32 }
+    let v35 = (if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }) < this.constant_curve_points_count.wrapping_add((-1i32))
+    let v36 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).in_val)
+    let v37 = (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).in_val - (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).in_val
+    let v38 = 0.0f32 < v37
+    let v39 = (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).interp_mode
+    let v40 = v39 == 2u8
+    let v41 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x)
+    let v42 = v39 == 0u8
+    let v43 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x)
+    let v44 = (arg0 - (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).in_val) / v37
+    let v45 = v44 * v44
+    let v46 = v45 * v44
+    let v47 = v45 * 3.0f32
+    let v48 = ((v46 * 2.0f32) - v47) + 1.0f32
+    let v49 = (v46 - (v45 * 2.0f32)) + v44
+    let v50 = v46 - v45
+    let v51 = (v46 * (-2.0f32)) + v47
+    let v52 = if v16 { 0.0f32 } else { (if v33 { (if v35 { (if v38 { (if v40 { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x } else { (if v42 { ((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x + (((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x - (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x) * v44)) } else { ((((v48 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v1_x) * v49)) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v1_x) * v50)) + (v51 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x)) }) }) } else { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x }) } else { (this.constant_curve_points.get_cloned(this.constant_curve_points_count.wrapping_add((-1i32)).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x }) } else { (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_x }) }
+    let v53 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x)
+    let v54 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x)
+    let v55 = if (this.mirror_flags_0 == 0u8) { v52 } else { (if (this.mirror_flags_0 == 2u8) { std.f32.from_bits(std.f32.to_bits(v52) ^ 0x80000000u32) } else { (if v16 { 0.0f32 } else { (if v33 { (if v35 { (if v38 { (if v40 { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x } else { (if v42 { ((((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x - (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x) * v44) + (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x) } else { ((((v48 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v2_x) * v49)) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v2_x) * v50)) + (v51 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x)) }) }) } else { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x }) } else { (this.constant_curve_points.get_cloned(this.constant_curve_points_count.wrapping_add((-1i32)).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x }) } else { (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_x }) }) }) }
+    let v56 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y)
+    let v57 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y)
+    let v58 = if v16 { 0.0f32 } else { (if v33 { (if v35 { (if v38 { (if v40 { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y } else { (if v42 { ((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y + (((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y - (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y) * v44)) } else { ((((v48 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v1_y) * v49)) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v1_y) * v50)) + (v51 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y)) }) }) } else { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y }) } else { (this.constant_curve_points.get_cloned(this.constant_curve_points_count.wrapping_add((-1i32)).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y }) } else { (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_y }) }
+    let v59 = if v21 { v52 } else { (if v22 { v58 } else { (if v23 { v58 } else { (if v24 { v52 } else { v58 }) }) }) }
+    let v60 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y)
+    let v61 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y)
+    let v62 = if (this.mirror_flags_1 == 0u8) { v58 } else { (if (this.mirror_flags_1 == 2u8) { std.f32.from_bits(std.f32.to_bits(v58) ^ 0x80000000u32) } else { (if v16 { 0.0f32 } else { (if v33 { (if v35 { (if v38 { (if v40 { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y } else { (if v42 { ((((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y - (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y) * v44) + (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y) } else { ((((v48 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v2_y) * v49)) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v2_y) * v50)) + (v51 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y)) }) }) } else { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y }) } else { (this.constant_curve_points.get_cloned(this.constant_curve_points_count.wrapping_add((-1i32)).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y }) } else { (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_y }) }) }) }
+    let v63 = if v21 { v55 } else { (if v22 { v62 } else { (if v23 { v62 } else { (if v24 { v55 } else { v62 }) }) }) }
+    let v64 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z)
+    let v65 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z)
+    let v66 = if v16 { 0.0f32 } else { (if v33 { (if v35 { (if v38 { (if v40 { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z } else { (if v42 { ((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z + (((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z - (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z) * v44)) } else { ((((v48 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v1_z) * v49)) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v1_z) * v50)) + (v51 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z)) }) }) } else { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z }) } else { (this.constant_curve_points.get_cloned(this.constant_curve_points_count.wrapping_add((-1i32)).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z }) } else { (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v1_z }) }
+    let v67 = if v21 { v66 } else { (if v22 { v52 } else { (if v23 { v58 } else { (if v24 { v52 } else { v66 }) }) }) }
+    let v68 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z)
+    let v69 = std.f32.to_bits((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z)
+    let v70 = if (this.mirror_flags_2 == 0u8) { v66 } else { (if (this.mirror_flags_2 == 2u8) { std.f32.from_bits(std.f32.to_bits(v66) ^ 0x80000000u32) } else { (if v16 { 0.0f32 } else { (if v33 { (if v35 { (if v38 { (if v40 { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z } else { (if v42 { ((((this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z - (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z) * v44) + (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z) } else { ((((v48 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).leave_tangent_v2_z) * v49)) + ((v37 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).arrive_tangent_v2_z) * v50)) + (v51 * (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).wrapping_add(1i32).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z)) }) }) } else { (this.constant_curve_points.get_cloned((if v17 { (if v19 { this.constant_curve_points_count } else { (if v20 { (if v30 { (((v29.wrapping_sub((if ((v29 & 0x80000000u32) != 0u32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) } else { x1.to_i32() }) } else { 0i32 }) }) } else { (-1i32) }).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z }) } else { (this.constant_curve_points.get_cloned(this.constant_curve_points_count.wrapping_add((-1i32)).to_i64().to_u64()) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z }) } else { (this.constant_curve_points.get_cloned(0u64) ?? FInterpCurvePoint_FTwoVectors {}).out_val_v2_z }) }) }) }
+    let v71 = if v21 { v70 } else { (if v22 { v55 } else { (if v23 { v62 } else { (if v24 { v55 } else { v70 }) }) }) }
+    heard.call(">UDistributionVectorUniformCurve::LockAndMirror(${heard.thing(ark_place(1, 0))},${"@stack65584;"})")
+    if this.b_use_extremes {
+        if v1 {
+            if v2 {
+                program.gs_rand_seed = was_gs_rand_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32)
+            } else {
+                arg3_at.seed = was_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32)
+            }
+        }
+    } else {
+        if v2 {
+            program.gs_rand_seed = (if this.b_use_extremes { (if v1 { (if v2 { was_gs_rand_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32) } else { was_gs_rand_seed }) } else { was_gs_rand_seed }) } else { was_gs_rand_seed }).wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32)
+            if this.b_use_extremes {
+                if v1 {
+                    if arg3 != 0u64 {
+                        arg3_at.seed = was_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32)
+                    }
+                }
+            }
+        } else {
+            arg3_at.seed = (if this.b_use_extremes { (if v1 { (if v2 { was_seed } else { was_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32) }) } else { was_seed }) } else { was_seed }).wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32)
+            if this.b_use_extremes {
+                if v1 {
+                    if v2 {
+                        program.gs_rand_seed = was_gs_rand_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32)
+                    }
+                }
+            }
+        }
+    }
+    FVector { x: (if this.b_use_extremes { (if v15 { v52 } else { v55 }) } else { (((v55 - v52) * (if v2 { (std.f32.from_bits(((v14 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v14 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()) } else { (std.f32.from_bits(((v8 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v8 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()) })) + v52) }), y: (if this.b_use_extremes { (if v15 { v59 } else { v63 }) } else { (((v63 - v59) * (if v2 { (std.f32.from_bits(((v13 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v13 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()) } else { (std.f32.from_bits(((v7 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v7 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()) })) + v59) }), z: (if this.b_use_extremes { (if v15 { v67 } else { v71 }) } else { (((v71 - v67) * (if v2 { (std.f32.from_bits(((v12 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v12 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()) } else { (std.f32.from_bits(((v6 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v6 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()) })) + v67) }) }
 }
 
 /// @derived ShooterGame.exe UDistributionVectorUniformCurve::LockAndMirror
@@ -2143,6 +2447,93 @@ pub fn UParticleModuleLight_Seeded.required_bytes_per_instance(this: UParticleMo
 /// @derived ShooterGame.exe UParticleModuleLocationBoneSocket::RequiredBytesPerInstance
 pub fn UParticleModuleLocationBoneSocket.required_bytes_per_instance(this: UParticleModuleLocationBoneSocket, arg0: u64) -> u32 {
     ((this.source_locations_count.to_u32().wrapping_add(((this.source_locations_count.to_u32() & 0x7fffffffu32) << 1u32)) & 0x1fffffffu32) << 3u32).wrapping_add(48u32)
+}
+
+/// @derived ShooterGame.exe UParticleModuleLocationPrimitiveBase::DetermineUnitDirection
+pub fn UParticleModuleLocationPrimitiveBase.determine_unit_direction(this: UParticleModuleLocationPrimitiveBase, arg0: u64, mut arg1: FVector, arg2: u64, mut arg2_at: FRandomStream, mut program: ArkProgram) {
+    let was_seed = arg2_at.seed
+    let was_gs_rand_seed = program.gs_rand_seed
+    let v1 = arg2 == 0u64
+    let v2 = was_seed.to_u32().wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v3 = v2.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v4 = v3.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v5 = was_gs_rand_seed.to_u32().wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v6 = v5.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v7 = v6.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v8 = std.f32.from_bits(((if v1 { (v5 & 0x7fffffu32) } else { (v2 & 0x7fffffu32) }) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((if v1 { (v5 & 0x7fffffu32) } else { (v2 & 0x7fffffu32) }) | (127u16.to_u32() << 23u32)))).to_f32()
+    let v9 = if this.negative_x { std.f32.from_bits(std.f32.to_bits(v8) ^ 0x80000000u32) } else { 0.0f32 }
+    let v10 = std.f32.from_bits(((if v1 { (v6 & 0x7fffffu32) } else { (v3 & 0x7fffffu32) }) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((if v1 { (v6 & 0x7fffffu32) } else { (v3 & 0x7fffffu32) }) | (127u16.to_u32() << 23u32)))).to_f32()
+    let v11 = if this.negative_y { std.f32.from_bits(std.f32.to_bits(v10) ^ 0x80000000u32) } else { 0.0f32 }
+    let v12 = std.f32.from_bits(((if v1 { (v7 & 0x7fffffu32) } else { (v4 & 0x7fffffu32) }) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((if v1 { (v7 & 0x7fffffu32) } else { (v4 & 0x7fffffu32) }) | (127u16.to_u32() << 23u32)))).to_f32()
+    let v13 = if this.negative_z { std.f32.from_bits(std.f32.to_bits(v12) ^ 0x80000000u32) } else { 0.0f32 }
+    if this.positive_x {
+        if this.negative_x {
+            arg1.x = ((v8 * 2.0f32) - 1.0f32)
+        } else {
+            if this.positive_x {
+                arg1.x = v8
+            } else {
+                if this.negative_x {
+                    arg1.x = std.f32.from_bits(std.f32.to_bits(v8) ^ 0x80000000u32)
+                } else {
+                    arg1.x = 0.0f32
+                }
+            }
+        }
+    } else {
+        if this.negative_x {
+            arg1.x = std.f32.from_bits(std.f32.to_bits(v8) ^ 0x80000000u32)
+        } else {
+            arg1.x = 0.0f32
+        }
+    }
+    if this.positive_y {
+        if this.negative_y {
+            arg1.y = ((v10 * 2.0f32) - 1.0f32)
+        } else {
+            if this.positive_y {
+                arg1.y = v10
+            } else {
+                if this.negative_y {
+                    arg1.y = std.f32.from_bits(std.f32.to_bits(v10) ^ 0x80000000u32)
+                } else {
+                    arg1.y = 0.0f32
+                }
+            }
+        }
+    } else {
+        if this.negative_y {
+            arg1.y = std.f32.from_bits(std.f32.to_bits(v10) ^ 0x80000000u32)
+        } else {
+            arg1.y = 0.0f32
+        }
+    }
+    if this.positive_z {
+        if this.negative_z {
+            arg1.z = ((v12 * 2.0f32) - 1.0f32)
+        } else {
+            if this.positive_z {
+                arg1.z = v12
+            } else {
+                if this.negative_z {
+                    arg1.z = std.f32.from_bits(std.f32.to_bits(v12) ^ 0x80000000u32)
+                } else {
+                    arg1.z = 0.0f32
+                }
+            }
+        }
+    } else {
+        if this.negative_z {
+            arg1.z = std.f32.from_bits(std.f32.to_bits(v12) ^ 0x80000000u32)
+        } else {
+            arg1.z = 0.0f32
+        }
+    }
+    if v1 {
+        program.gs_rand_seed = was_gs_rand_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32)
+    } else {
+        arg2_at.seed = was_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32)
+    }
 }
 
 /// @derived ShooterGame.exe UParticleModuleLocationPrimitiveCylinder_Seeded::GetRandomSeedInfo
@@ -2799,11 +3190,11 @@ pub fn UParticleSystemComponent.get_actor_parameter(this: UParticleSystemCompone
         if v3 {
             round1 = 0u64
             loop {
-                let v4 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).name
+                let v4 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).name
                 let v5 = v4.to_u32() == arg0.to_u32()
                 let v6 = (v4 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                let v7 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).param_type == 6u8
-                way1 = if if v5 { (if v6 { (((this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).param_type != 6u8) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v5 && (v6 && v7) { 2u8 } else { 0u8 }
+                let v7 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).param_type == 6u8
+                way1 = if if v5 { (if v6 { (((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).param_type != 6u8) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v5 && (v6 && v7) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 round1 = round1.wrapping_add(1u64)
             }
@@ -2813,11 +3204,11 @@ pub fn UParticleSystemComponent.get_actor_parameter(this: UParticleSystemCompone
             if v3 {
                 round2 = 0u64
                 loop {
-                    let v8 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).name
+                    let v8 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).name
                     let v9 = v8.to_u32() == arg0.to_u32()
                     let v10 = (v8 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                    let v11 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).param_type == 6u8
-                    way2 = if if v9 { (if v10 { (((this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).param_type != 6u8) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v9 && (v10 && v11) { 2u8 } else { 0u8 }
+                    let v11 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).param_type == 6u8
+                    way2 = if if v9 { (if v10 { (((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).param_type != 6u8) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v9 && (v10 && v11) { 2u8 } else { 0u8 }
                     if way2 != 0u8 { break }
                     round2 = round2.wrapping_add(1u64)
                 }
@@ -2830,18 +3221,117 @@ pub fn UParticleSystemComponent.get_actor_parameter(this: UParticleSystemCompone
         if (arg0 >> 32u64).to_u32() != 0u32 {
             if v3 {
                 if way2 != 1u8 {
-                    arg1 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).actor
+                    arg1 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).actor
                 }
             }
         }
     } else {
         if v3 {
             if way1 != 1u8 {
-                arg1 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).actor
+                arg1 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).actor
             }
         }
     }
     ((if v1 { (if v2 { (arg0 >> 32u64).to_u8() } else { (if v3 { (if v12 { 0u8 } else { 1u8 }) } else { 0u8 }) }) } else { (if v3 { (if v13 { 0u8 } else { 1u8 }) } else { 0u8 }) }) != 0u8)
+}
+
+/// @derived ShooterGame.exe UParticleSystemComponent::GetFloatParameter
+/// Holds where it runs on the game's own thread.
+pub fn UParticleSystemComponent.get_float_parameter(this: UParticleSystemComponent, arg0: u64, mut arg1: f32, mut program: ArkProgram, mut heard: Heard) -> bool {
+    let was_arg1 = arg1
+    let was_gs_rand_seed = program.gs_rand_seed
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let round2: u64 = 0
+    let way2: u8 = 0
+    let v1 = arg0.to_u32() == 0u32
+    let v2 = (arg0 >> 32u64).to_u32() == 0u32
+    let v3 = 0i32 < this.instance_parameters_count
+    let v4 = was_gs_rand_seed.to_u32().wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v5 = std.f32.from_bits(((v4 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v4 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()
+    if arg0.to_u32() != 0u32 {
+        if v3 {
+            round1 = 0u64
+            loop {
+                let v6 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).name
+                let v7 = v6.to_u32() == arg0.to_u32()
+                let v8 = (v6 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+                let v9 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).param_type
+                let v10 = v9 == 1u8
+                let v11 = v9 == 2u8
+                way1 = if if v7 { (if v8 { ((v9 != 1u8) && ((v9 != 2u8) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count))) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v7 && (v8 && v10) { 2u8 } else if v7 && (v8 && ((v9 != 1u8) && v11)) { 3u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                round1 = round1.wrapping_add(1u64)
+            }
+            let v12 = way1 == 1u8
+            let v13 = way1 == 2u8
+            if way1 != 1u8 {
+                if way1 != 2u8 {
+                    if program.g_is_game_thread_id_initialized {
+                        heard.call(">KERNEL32%21GetCurrentThreadId()")
+                    }
+                }
+            }
+        }
+    } else {
+        if (arg0 >> 32u64).to_u32() != 0u32 {
+            if v3 {
+                round2 = 0u64
+                loop {
+                    let v14 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).name
+                    let v15 = v14.to_u32() == arg0.to_u32()
+                    let v16 = (v14 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+                    let v17 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).param_type
+                    let v18 = v17 == 1u8
+                    let v19 = v17 == 2u8
+                    way2 = if if v15 { (if v16 { ((v17 != 1u8) && ((v17 != 2u8) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count))) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v15 && (v16 && v18) { 2u8 } else if v15 && (v16 && ((v17 != 1u8) && v19)) { 3u8 } else { 0u8 }
+                    if way2 != 0u8 { break }
+                    round2 = round2.wrapping_add(1u64)
+                }
+                let v20 = way2 == 1u8
+                let v21 = way2 == 2u8
+                if way2 != 1u8 {
+                    if way2 != 2u8 {
+                        if program.g_is_game_thread_id_initialized {
+                            heard.call(">KERNEL32%21GetCurrentThreadId()")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v22 = way2 == 1u8
+    let v23 = way2 == 2u8
+    let v24 = std.f32.to_bits((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).scalar)
+    let v25 = way1 == 1u8
+    let v26 = way1 == 2u8
+    let v27 = std.f32.to_bits((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).scalar)
+    if v1 {
+        if (arg0 >> 32u64).to_u32() != 0u32 {
+            if v3 {
+                if way2 != 1u8 {
+                    if v23 {
+                        arg1 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).scalar
+                    } else {
+                        arg1 = ((((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).scalar_low - (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).scalar) * v5) + (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).scalar)
+                        program.gs_rand_seed = was_gs_rand_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32)
+                    }
+                }
+            }
+        }
+    } else {
+        if v3 {
+            if way1 != 1u8 {
+                if v26 {
+                    arg1 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).scalar
+                } else {
+                    arg1 = ((((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).scalar_low - (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).scalar) * v5) + (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).scalar)
+                    program.gs_rand_seed = was_gs_rand_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32)
+                }
+            }
+        }
+    }
+    ((if v1 { (if v2 { (arg0 >> 32u64).to_u8() } else { (if v3 { (if v22 { 0u8 } else { 1u8 }) } else { 0u8 }) }) } else { (if v3 { (if v25 { 0u8 } else { 1u8 }) } else { 0u8 }) }) != 0u8)
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::GetLODLevel
@@ -2863,11 +3353,11 @@ pub fn UParticleSystemComponent.get_material_parameter(this: UParticleSystemComp
         if v3 {
             round1 = 0u64
             loop {
-                let v4 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).name
+                let v4 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).name
                 let v5 = v4.to_u32() == arg0.to_u32()
                 let v6 = (v4 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                let v7 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).param_type == 7u8
-                way1 = if if v5 { (if v6 { (((this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).param_type != 7u8) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v5 && (v6 && v7) { 2u8 } else { 0u8 }
+                let v7 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).param_type == 7u8
+                way1 = if if v5 { (if v6 { (((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).param_type != 7u8) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v5 && (v6 && v7) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 round1 = round1.wrapping_add(1u64)
             }
@@ -2877,11 +3367,11 @@ pub fn UParticleSystemComponent.get_material_parameter(this: UParticleSystemComp
             if v3 {
                 round2 = 0u64
                 loop {
-                    let v8 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).name
+                    let v8 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).name
                     let v9 = v8.to_u32() == arg0.to_u32()
                     let v10 = (v8 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
-                    let v11 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).param_type == 7u8
-                    way2 = if if v9 { (if v10 { (((this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).param_type != 7u8) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v9 && (v10 && v11) { 2u8 } else { 0u8 }
+                    let v11 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).param_type == 7u8
+                    way2 = if if v9 { (if v10 { (((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).param_type != 7u8) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count)) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v9 && (v10 && v11) { 2u8 } else { 0u8 }
                     if way2 != 0u8 { break }
                     round2 = round2.wrapping_add(1u64)
                 }
@@ -2894,14 +3384,14 @@ pub fn UParticleSystemComponent.get_material_parameter(this: UParticleSystemComp
         if (arg0 >> 32u64).to_u32() != 0u32 {
             if v3 {
                 if way2 != 1u8 {
-                    arg1 = (this.instance_parameters_.get_cloned(round2) ?? FParticleSysParam {}).material
+                    arg1 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).material
                 }
             }
         }
     } else {
         if v3 {
             if way1 != 1u8 {
-                arg1 = (this.instance_parameters_.get_cloned(round1) ?? FParticleSysParam {}).material
+                arg1 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).material
             }
         }
     }
@@ -2929,6 +3419,123 @@ pub fn UParticleSystemComponent.get_owned_trail_emitters(this: UParticleSystemCo
         if v1 { break }
         round1 = round1.wrapping_add(1u64)
     }
+}
+
+/// @derived ShooterGame.exe UParticleSystemComponent::GetVectorParameter
+/// Holds where it runs on the game's own thread.
+pub fn UParticleSystemComponent.get_vector_parameter(this: UParticleSystemComponent, arg0: u64, mut arg1: FVector, mut program: ArkProgram, mut heard: Heard) -> bool {
+    let was_x = arg1.x
+    let was_y = arg1.y
+    let was_z = arg1.z
+    let was_gs_rand_seed = program.gs_rand_seed
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let round2: u64 = 0
+    let way2: u8 = 0
+    let v1 = arg0.to_u32() == 0u32
+    let v2 = (arg0 >> 32u64).to_u32() == 0u32
+    let v3 = 0i32 < this.instance_parameters_count
+    let v4 = was_gs_rand_seed.to_u32().wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v5 = v4.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v6 = v5.wrapping_mul(0xbb38435u32).wrapping_add(0x3619636bu32)
+    let v7 = std.f32.from_bits(((v6 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v6 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()
+    let v8 = std.f32.from_bits(((v5 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v5 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()
+    let v9 = std.f32.from_bits(((v4 & 0x7fffffu32) | (127u16.to_u32() << 23u32))) - ark_whole_32_32(std.f32.from_bits(((v4 & 0x7fffffu32) | (127u16.to_u32() << 23u32)))).to_f32()
+    if arg0.to_u32() != 0u32 {
+        if v3 {
+            round1 = 0u64
+            loop {
+                let v10 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).name
+                let v11 = v10.to_u32() == arg0.to_u32()
+                let v12 = (v10 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+                let v13 = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).param_type
+                let v14 = v13 == 3u8
+                let v15 = v13 == 4u8
+                way1 = if if v11 { (if v12 { ((v13 != 3u8) && ((v13 != 4u8) && !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count))) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round1.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v11 && (v12 && v14) { 2u8 } else if v11 && (v12 && ((v13 != 3u8) && v15)) { 3u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                round1 = round1.wrapping_add(1u64)
+            }
+            let v16 = way1 == 1u8
+            let v17 = way1 == 2u8
+            if way1 != 1u8 {
+                if way1 != 2u8 {
+                    if program.g_is_game_thread_id_initialized {
+                        heard.call(">KERNEL32%21GetCurrentThreadId()")
+                    }
+                }
+            }
+        }
+    } else {
+        if (arg0 >> 32u64).to_u32() != 0u32 {
+            if v3 {
+                round2 = 0u64
+                loop {
+                    let v18 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).name
+                    let v19 = v18.to_u32() == arg0.to_u32()
+                    let v20 = (v18 >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()
+                    let v21 = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).param_type
+                    let v22 = v21 == 3u8
+                    let v23 = v21 == 4u8
+                    way2 = if if v19 { (if v20 { ((v21 != 3u8) && ((v21 != 4u8) && !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count))) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) }) } else { !(round2.to_u32().to_i32().wrapping_add(1i32) < this.instance_parameters_count) } { 1u8 } else if v19 && (v20 && v22) { 2u8 } else if v19 && (v20 && ((v21 != 3u8) && v23)) { 3u8 } else { 0u8 }
+                    if way2 != 0u8 { break }
+                    round2 = round2.wrapping_add(1u64)
+                }
+                let v24 = way2 == 1u8
+                let v25 = way2 == 2u8
+                if way2 != 1u8 {
+                    if way2 != 2u8 {
+                        if program.g_is_game_thread_id_initialized {
+                            heard.call(">KERNEL32%21GetCurrentThreadId()")
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v26 = way2 == 1u8
+    let v27 = way2 == 2u8
+    let v28 = std.f32.to_bits((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_x)
+    let v29 = way1 == 1u8
+    let v30 = way1 == 2u8
+    let v31 = std.f32.to_bits((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_x)
+    let v32 = std.f32.to_bits((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_y)
+    let v33 = std.f32.to_bits((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_y)
+    let v34 = std.f32.to_bits((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_z)
+    let v35 = std.f32.to_bits((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_z)
+    if v1 {
+        if (arg0 >> 32u64).to_u32() != 0u32 {
+            if v3 {
+                if way2 != 1u8 {
+                    if v27 {
+                        arg1.x = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_x
+                        arg1.y = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_y
+                        arg1.z = (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_z
+                    } else {
+                        arg1.x = ((((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_low_x - (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_x) * v7) + (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_x)
+                        arg1.y = ((((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_low_y - (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_y) * v8) + (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_y)
+                        arg1.z = ((((this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_low_z - (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_z) * v9) + (this.instance_parameters__.get_cloned(round2) ?? FParticleSysParam {}).vector_z)
+                        program.gs_rand_seed = was_gs_rand_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32)
+                    }
+                }
+            }
+        }
+    } else {
+        if v3 {
+            if way1 != 1u8 {
+                if v30 {
+                    arg1.x = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_x
+                    arg1.y = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_y
+                    arg1.z = (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_z
+                } else {
+                    arg1.x = ((((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_low_x - (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_x) * v7) + (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_x)
+                    arg1.y = ((((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_low_y - (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_y) * v8) + (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_y)
+                    arg1.z = ((((this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_low_z - (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_z) * v9) + (this.instance_parameters__.get_cloned(round1) ?? FParticleSysParam {}).vector_z)
+                    program.gs_rand_seed = was_gs_rand_seed.wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32).wrapping_mul(196314165i32).wrapping_add(907633515i32)
+                }
+            }
+        }
+    }
+    ((if v1 { (if v2 { (arg0 >> 32u64).to_u8() } else { (if v3 { (if v26 { 0u8 } else { 1u8 }) } else { 0u8 }) }) } else { (if v3 { (if v29 { 0u8 } else { 1u8 }) } else { 0u8 }) }) != 0u8)
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::SetTrailSourceData

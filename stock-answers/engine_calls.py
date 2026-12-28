@@ -136,6 +136,8 @@ def name_index(a, text):
     if key not in a.name_table:
         a.name_table[key] = 100000 + len(a.name_table)
         a.name_of_index[a.name_table[key]] = text
+        if hasattr(a, "name_pool"):
+            a.name_pool.add(a.name_table[key], text)
     return a.name_table[key]
 
 

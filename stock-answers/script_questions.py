@@ -30,6 +30,9 @@ LIST = Path(__file__).parent.parent / "ark-server-list/scripts.tsv"
 SEEN = Path(__file__).parent.parent / "ark-client-list/stock.tsv"
 # How many runs one script gets: each variable alone, then several at once while statements are left.
 ALONE, MIXED, TRIES, STEPS = 60, 30, 260, 3000
+OF_DATA = "/Script/ShooterGame.PrimalGameData."
+# Engine functions that look something up there.
+READS_DATA = {"GetItemColorIDFromDyeItemID": "MasterItemList"}
 # And how long: one that copies long lists at each of its steps would be asked for half an hour.
 SECONDS = 60
 KIND_DECL = {"BoolProperty": "bool", "FloatProperty": "float", "IntProperty": "int", "DoubleProperty": "double", "ByteProperty": "unsigned char", "UInt32Property": "unsigned int", "UInt16Property": "unsigned short",
@@ -189,7 +192,10 @@ class Teller:
         if at in self.names:
             return f"@{self.names[at]};"
         if at in a.class_names:
-            return f"@class {quoted(a.class_names[at])};"
+            if (path := a.class_names[at]).startswith("/") and path not in self.told and self.w.cooked.packages.get(path):
+                self.told.add(path)
+                self.tell("line", "|".join([*self.w.cooked.chain(path), "U" + self.w.cooked.native(path)]))
+            return f"@class {quoted(path)};"
         note = a.noted.get(at, "")
         if note.startswith("asset "):
             if (m := re.match(r"asset (\w+)'([^']*)'", note)) and m[2] not in self.told:
@@ -221,7 +227,7 @@ NOWHERE = (0, 0)
 
 class Frame:
     def __init__(self, function, at, thing):
-        self.function, self.at, self.thing, self.waiting = function, at, thing, None
+        self.function, self.at, self.thing, self.waiting, self.step = function, at, thing, None, 0
 
 
 class Follower:
@@ -238,6 +244,8 @@ class Follower:
         self.a.follow_scripts(self._read)
         # Told of every class one of whose scripts runs.
         self.met = lambda package: None
+        # And of every function that runs, by its full path.
+        self.looks = lambda path: None
         self.fresh()
 
     def fresh(self):
@@ -259,6 +267,7 @@ class Follower:
         if node not in self.paths:
             self.paths[node] = a.noted[node][9:]
             self.met(self.paths[node].split(".")[0])
+            self.looks(self.paths[node])
         path = self.paths[node]
         self.last = 0
         self.frames.append(Frame(path, frame, a.arg(0)))
@@ -285,6 +294,7 @@ class Follower:
         self.covered.add((frame.function, at))
         frame.waiting = n
         self.steps.append(str(at))
+        frame.step = len(self.steps) - 1
         key = (frame.function.rsplit(".", 1)[1].lower(), at)
         if key in self.turns and key not in self.turned:
             self.turned.append(key)
@@ -326,7 +336,7 @@ class Follower:
         if left is not None:
             place = self.place(frame, left, frame.thing)
             text = "-" if place == NOWHERE else QUIET if place is None else self.t.value(*place)
-            at = next(k for k in range(len(self.steps) - 1, -1, -1) if self.steps[k].split("!")[0] == str(n.at))
+            at = frame.step  # its own step: a script it called may have a statement at the same place
             head, mark, calls = self.steps[at].partition("!")
             self.steps[at] = f"{head}={text}{mark}{calls}"
             gift = self.gifts.get((frame.function.rsplit(".", 1)[1].lower(), n.at))
@@ -463,7 +473,7 @@ class Asker:
         if text_library.here():
             text_library.start(a)
         self.t = self.f.t
-        self.f.met, self.t.tell = self.met, self.say
+        self.f.met, self.f.looks, self.t.tell = self.met, self.looks, self.say
 
     def animation(self, path):
         """An animation, with how long it lasts. Its other fields are not loaded, so a read of one is an error."""
@@ -580,6 +590,7 @@ class Asker:
             self.thing, self.kind, self.package = made, native, package
             self.t.names[made] = "self"
             self.t.names[self.w.world] = "World"
+            self.t.names[self.w.data], self.of_data = "GameData", set()
             for called, at, of in (("GameState", self.w.state, "AShooterGameState"), ("GameMode", self.w.mode, "AShooterGameMode"), ("WorldSettings", self.w.settings, "APrimalWorldSettings")):
                 self.t.names[at] = called
                 self.tell_state(called, at, of)
@@ -625,6 +636,16 @@ class Asker:
         if blueprint not in self.made_of:
             self.made_of.add(blueprint)
             self.say("makes", "|".join(self.w.cooked.chain(blueprint)))
+
+    def looks(self, path):
+        """Says what the game's own data holds in the variables a function names. All of it would be thousands of lines."""
+        for _, what in self.b.of(path.split(".")[0]).functions[path][2]:
+            field = what[len(OF_DATA):] if isinstance(what, str) and what.startswith(OF_DATA) else READS_DATA.get(str(what).rsplit(".", 1)[-1], "")
+            if field and field not in self.of_data and (f := self.a.layouts.of("UPrimalGameData")[1].get(field)):
+                if not self.of_data:
+                    self.say("object", "GameData", "UPrimalGameData", "")
+                self.of_data.add(field)
+                self.say("set", "GameData", field, self.t.field(self.w.data, f))
 
     def _default(self, cls):
         """Makes the default object of a class, when ARK's code first asks for it. It goes with the class now asked about."""

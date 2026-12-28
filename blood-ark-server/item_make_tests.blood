@@ -83,7 +83,7 @@ test "taking an egg turns its parents on the thief, and nobody else" {
         let rex = srv.gameplay.aggro[1]
         assert rex.of(0i32) == srv.item_settings(egg).number("EggAlertDinosAggroAmount") && srv.gameplay.aggro[2].of(0i32) == 0.0f32
         // It is not forgotten while the forced time runs.
-        rex.fade(100.0f32, 1000.0f32, 1.0f32)
+        rex.update(100.0, true, 1000.0f32, 1.0f32)
         assert rex.of(0i32) > 0.0f32
     }
 }

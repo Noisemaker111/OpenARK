@@ -1,0 +1,211 @@
+namespace tree_questions
+
+fn Emulator.reference_array(mut e: Emulator, ark: u64, obj: u64, kind: str, field: str, items: Vec<u64>) needs { Runtime, std.Unsafe } fails { Unanswered } {
+    let packer = e.module("struct")?
+    let format = e.text("<Qii")?
+    let single = e.text("<Q")?
+    let amount = e.number(items.len())?
+    let capacity = e.number(8u64 * items.len())?
+    let data = e.method(ark, c"alloc", [capacity])?
+    for i in 0..items.len() {
+        let offset = e.number(i * 8u64)?
+        let addr = e.method(data, c"__add__", [offset])?
+        let pointer = e.method(packer, c"pack", [single, items[i]])?
+        let _ = e.method(ark, c"write", [addr, pointer])?
+    }
+    let head = e.method(packer, c"pack", [format, data, amount, amount])?
+    e.set(ark, obj, kind, field, head)?
+}
+
+const BRAIN: str = "UBehaviorTreeComponent"
+const FRAME: str = "FBehaviorTreeInstance"
+const COMPOSITE: str = "UBTCompositeNode"
+const CHILD: str = "FBTCompositeChild"
+
+struct TemplateNode {
+    number: str
+    parent: str
+    role: str
+    slot: u64
+    order: u64
+    obj: u64
+    children: Vec<u64> = []
+}
+
+struct ComponentBatch {
+    world: u64
+    ark: u64
+    lookup: u64
+    child_index: u64
+    trees: Map<str, Vec<TemplateNode>> = Map.new<str, Vec<TemplateNode>>()
+    branches: Map<str, str> = Map.new<str, str>()
+}
+
+fn natural(cell: str) -> u64 fails { Unanswered } {
+    std.num.parse_u64(cell) catch { _ => fail Unanswered { why: "invalid tree index $cell" } }
+}
+
+/// Install only the structural fields read by FindInstanceContainingNode and GetChildIndex.
+/// Task properties and execution memory are separate inputs to the node questioners.
+fn install(mut e: Emulator, b: ComponentBatch, lines: Vec<str>, start: u64, end: u64) -> Vec<TemplateNode> needs { Runtime, std.Unsafe } fails { Unanswered } {
+    let nodes = Vec.new<TemplateNode>()
+    let indices = Map.new<str, u64>()
+    let arrays = Map.new<u64, Vec<u64>>()
+    for i in start..end {
+        let c = lines[i].split("\t")
+        if c.len() != 8u64 || indices.contains(c[0]) { fail Unanswered { why: "invalid placement ${lines[i]}" } }
+        let obj = if c[7].starts_with("/Game/") {
+            let kind = e.text(c[6])?
+            let path = e.text(c[7])?
+            e.method(b.world, c"thing", [kind, path])?
+        } else { e.make(b.world, c[6])? }
+        let n = TemplateNode { number: c[0].clone(), parent: c[1].clone(), role: c[2].clone(), slot: natural(c[3])?, order: natural(c[4])?, obj }
+        let count = natural(c[5])?
+        if count > 0u64 {
+            let (base, stride) = e.array(b.ark, obj, COMPOSITE, "Children", CHILD, count)?
+            for j in 0..count { n.children.push(e.number(base + j * stride)?) }
+        }
+        if nodes.is_empty() {
+            if n.role != "root" || n.parent != "0" { fail Unanswered { why: "no root" } }
+        } else {
+            let at = indices.lookup(n.parent) ?? fail Unanswered { why: "no parent ${n.parent}" }
+            let p = nodes[at]
+            e.set(b.ark, obj, "UBTNode", "ParentNode", p.obj)?
+            if n.role != "service" && n.slot >= p.children.len() { fail Unanswered { why: "missing child ${n.slot}" } }
+            if n.role == "service" || n.role == "decorator" {
+                let owner = if n.role == "service" { p.obj } else { p.children[n.slot] }
+                let list = arrays.remove(owner) ?? Vec.new<u64>()
+                if n.order != list.len() { fail Unanswered { why: "out of order ${n.role}" } }
+                list.push(obj)
+                arrays.insert(owner, move list)
+            } else {
+                let field = if n.role == "task" { "ChildTask" } else if n.role == "composite" { "ChildComposite" } else { fail Unanswered { why: "unknown role ${n.role}" } }
+                e.set(b.ark, p.children[n.slot], CHILD, field, obj)?
+            }
+        }
+        indices.insert(n.number.clone(), nodes.len())
+        nodes.push(move n)
+    }
+    if nodes.is_empty() { fail Unanswered { why: "empty tree" } }
+    for i in 0..nodes.len() {
+        let n = nodes[i]
+        if arrays.get_view(n.obj) is .Some(list) { e.reference_array(b.ark, n.obj, COMPOSITE, "Services", list)? }
+        for j in 0..n.children.len() {
+            let owner = n.children[j]
+            if arrays.get_view(owner) is .Some(list) { e.reference_array(b.ark, owner, CHILD, "Decorators", list)? }
+        }
+        if n.role == "task" || n.role == "composite" {
+            let at = indices.lookup(n.parent) ?? fail Unanswered { why: "missing parent" }
+            let result = e.method(b.ark, c"call", [b.child_index, nodes[at].obj, n.obj])?
+            let slot = e.uint(result)? & 4294967295u64
+            if slot != n.slot { fail Unanswered { why: "export ${n.number} child $slot, expected ${n.slot}" } }
+        }
+    }
+    move nodes
+}
+
+struct StackWalk {
+    brain: u64
+    mind: str
+    paths: Vec<str> = []
+    frames: Vec<u64> = []
+    rows: std.bytes.Bytes = std.bytes.Bytes.new()
+    nodes: u64 = 0u64
+    cycles: u64 = 0u64
+}
+
+fn StackWalk.visit(mut w: StackWalk, mut e: Emulator, b: ComponentBatch, path: str) needs { Runtime, std.Unsafe, std.sys.Stdio } fails { Unanswered } {
+    if w.paths.contains(path) {
+        std.sys.Stdio.eprintln("${w.mind} recursive subtree $path")
+        w.cycles += 1u64
+        return
+    }
+    let nodes = b.trees.get_view(path) ?? fail Unanswered { why: "missing tree $path" }
+    let depth = w.paths.len()
+    let (base, stride) = e.array(b.ark, w.brain, BRAIN, "InstanceStack", FRAME, depth + 1u64)?
+    let index = e.number(depth)?
+    e.set(b.ark, w.brain, BRAIN, "ActiveInstanceIdx", index)?
+    w.paths.push(path.clone())
+    w.frames.push(nodes[0].obj)
+    for j in 0..w.frames.len() {
+        let frame = e.number(base + j * stride)?
+        e.set(b.ark, frame, FRAME, "RootNode", w.frames[j])?
+    }
+    let mark = e.held.len()
+    for i in 0..nodes.len() {
+        let n = nodes[i]
+        let result = e.method(b.ark, c"call", [b.lookup, w.brain, n.obj])?
+        let found = e.uint(result)? & 4294967295u64
+        if found != depth { fail Unanswered { why: "$path export ${n.number} frame $found, expected $depth" } }
+        e.drop_since(mark)
+        w.rows.push_str("$found\t$path\t${n.number}\t${n.parent}\t${n.role}\t${n.slot}\t${n.order}\n")
+        w.nodes += 1u64
+    }
+    for i in 0..nodes.len() {
+        if nodes[i].role != "task" { continue }
+        let key = "${w.mind}\t$path\t${nodes[i].number}"
+        if b.branches.lookup(key) is .Some(sub) {
+            w.rows.push_str("push\t${nodes[i].number}\n")
+            w.visit(mut e, b, sub)?
+            w.rows.push_str("pop\n")
+        }
+    }
+    let _ = w.frames.pop() catch { _ => fail Unanswered { why: "empty stack" } }
+    let _ = w.paths.pop() catch { _ => fail Unanswered { why: "empty path" } }
+}
+
+fn ask_component(mut e: Emulator, inputs: str, links: str) -> u8 needs { Runtime, std.Unsafe, std.sys.Host } fails { Unanswered } {
+    let table = std.sys.Fs.read_text(inputs) catch { _ => fail Unanswered { why: "missing tree inputs" } }
+    let edges = std.sys.Fs.read_text(links) catch { _ => fail Unanswered { why: "missing tree links" } }
+    let world = e.world()?
+    let ark = e.attr(world, c"ark")?
+    let b = ComponentBatch { world, ark, lookup: e.text("UBehaviorTreeComponent::FindInstanceContainingNode")?, child_index: e.text("UBTCompositeNode::GetChildIndex")? }
+    let lines = edges.lines()
+    let owners = Map.new<str, str>()
+    let i = 0u64
+    while i < lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() == 4u64 && c[0] == "mind" {
+            owners.insert("${c[1]}\t${c[3]}", c[2].clone())
+            i += 1u64
+        } else if c.len() == 2u64 && c[0] == "tree" {
+            let start = i + 1u64
+            i = start
+            while i < lines.len() && !lines[i].starts_with("mind\t") && !lines[i].starts_with("tree\t") { i += 1u64 }
+            let nodes = install(mut e, b, lines, start, i) catch { Unanswered { why } => fail Unanswered { why: "${c[1]} $why" } }
+            b.trees.insert(c[1].clone(), move nodes)
+        } else { fail Unanswered { why: "invalid tree link ${lines[i]}" } }
+    }
+    let records = table.lines()
+    for k in 0..records.len() {
+        let c = records[k].split("\t")
+        if c.len() == 6u64 && c[0] == "node" && !c[5].is_empty() {
+            b.branches.insert("${c[1]}\t${c[2]}\t${c[3]}", c[5].clone())
+        }
+    }
+    let mark = e.held.len()
+    let total = 0u64
+    let cycles = 0u64
+    let minds = 0u64
+    for k in 0..records.len() {
+        let c = records[k].split("\t")
+        if c.len() != 3u64 || c[0] != "mind" || c[2].is_empty() { continue }
+        let name = owners.remove("${c[1]}\t${c[2]}") ?? fail Unanswered { why: "missing controller ${c[1]}" }
+        let kind = e.text(name)?
+        let path = e.text(c[1])?
+        let owner = e.method(world, c"thing", [kind, path])?
+        let brain = e.component(world, ark, owner, BRAIN)?
+        let w = StackWalk { brain, mind: c[1].clone() }
+        w.rows.push_str("mind\t${c[1]}\n")
+        w.visit(mut e, b, c[2]) catch { Unanswered { why } => fail Unanswered { why: "${c[1]} $why" } }
+        std.sys.Stdio.write_out(w.rows.view_of()) catch { _ => fail Unanswered { why: "write failed" } }
+        minds += 1u64
+        total += w.nodes
+        cycles += w.cycles
+        e.drop_since(mark)
+    }
+    if !owners.is_empty() || total == 0u64 { fail Unanswered { why: "incomplete controller table" } }
+    e.drop_since(0u64)
+    std.sys.Stdio.eprintln("${b.trees.len()} trees, $minds controllers, $total placements, $cycles recursive edges")
+    0u8
+}

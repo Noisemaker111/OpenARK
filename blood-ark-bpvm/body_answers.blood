@@ -38,7 +38,7 @@ fn ArkNativeHost.tell_listeners(mut host: ArkNativeHost, id: ObjectId, event: st
 
 /// Whether something moves by `mode`, and has a body to move.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsFalling, UCharacterMovementComponent::IsMovingOnGround
-priv fn ArkNativeHost.moves_by(host: ArkNativeHost, id: ObjectId, mode: u8) -> bool {
+fn ArkNativeHost.moves_by(host: ArkNativeHost, id: ObjectId, mode: u8) -> bool {
     if host.way_of_moving(id) != mode { return false }
     if !host.lists_nobody { return true }
     match host.mover_of(id) { .Some(p) => host.held(p, "CharacterOwner").as_object().is_some() && host.held(p, "UpdatedComponent").as_object().is_some(), .None => false }
@@ -280,14 +280,16 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if args.len() > 3u64 { args[3] = .Double(entry.get_struct_field("LastAggroHitTime").as_f64()) }
             .Some(.Bool(true))
         }
-        // @derived ShooterGameServer.pdb AController::Possess, APawn::PossessedBy, AController::SetPawn
-        // @runs APawn::ReceivePossessed
+        // @derived ShooterGameServer.pdb AController::Possess, APawn::PossessedBy, AController::SetPawn, AAIController::Possess, APrimalDinoCharacter::IsValidUnStasisCaster
+        // @runs APawn::ReceivePossessed APrimalDinoCharacter::BPIsValidUnStasisCaster AAIController::OnPossess
         "possess" => {
             let .Some(body) = first.as_object() else { return .Some(.None) }
             host.possess(id, body)
             host.keep(id, "Pawn", .Object(.Some(body)))
             host.keep(body, "Controller", .Object(.Some(id)))
             let _ = host.raise(body, "ReceivePossessed", [.Object(.Some(id))])
+            if !host.held_flag(body, "bForceValidUnstasisCaster") { let _ = host.raise_if(body, "bUseBPIsValidUnStasisCaster", "BPIsValidUnStasisCaster", []) }
+            if host.is_a(id, "AIController") { let _ = host.raise(id, "OnPossess", [.Object(.Some(body))]) }
             .None
         }
         // @derived ShooterGameServer.pdb AController::UnPossess, APawn::UnPossessed

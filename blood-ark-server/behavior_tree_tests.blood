@@ -9,9 +9,11 @@ struct Told {
     ends: Map<str, u8> = Map.new<str, u8>()
     log: Vec<str> = []
     finished: Vec<u8> = []
+    abort_ticks: Map<u64, u64> = Map.new<u64, u64>()
 }
 
 impl BtHost for Told {
+    fn native_service(mut h: Told, tree: BehaviorTree, node: u64) -> Option<f32> { assert false; .None }
     fn push_instance(mut h: Told, tree: BehaviorTree, root: u64) {}
     fn pop_instance(mut h: Told) {}
     fn condition(mut h: Told, tree: BehaviorTree, node: u64) -> bool { h.keys.contains(tree.nodes[node].name) }
@@ -19,8 +21,16 @@ impl BtHost for Told {
         h.log.push(tree.nodes[node].name.clone())
         h.ends.lookup(tree.nodes[node].name) ?? BT_RUNNING
     }
-    fn tick_task(mut h: Told, tree: BehaviorTree, node: u64, dt: f32) -> u8 { BT_RUNNING }
-    fn abort_task(mut h: Told, tree: BehaviorTree, node: u64) { h.log.push("abort ${tree.nodes[node].name}") }
+    fn tick_task(mut h: Told, tree: BehaviorTree, node: u64, dt: f32) -> u8 {
+        let .Some(left) = h.abort_ticks.remove(node) else { return BT_RUNNING }
+        if left == 1u64 { return BT_ABORTED }
+        h.abort_ticks.insert(node, left - 1u64)
+        BT_RUNNING
+    }
+    fn abort_task(mut h: Told, tree: BehaviorTree, node: u64) -> bool {
+        h.log.push("abort ${tree.nodes[node].name}")
+        !h.abort_ticks.contains(node)
+    }
     fn tell(mut h: Told, tree: BehaviorTree, node: u64, notice: BtNotice) {
         if notice is .Tick(_) { h.log.push("tick ${tree.nodes[node].name}") }
         if notice is .Ends(result) { h.finished.push(result) }
@@ -266,4 +276,41 @@ test "auxiliary intervals restart from a service reset without losing elapsed ti
     run.tick(tree, mut host, 0.25f32)
     assert run.timers.lookup(2u64) == .Some(BtInterval { remaining: 1.25f32, elapsed: 0.5f32 })
     assert(host.log == ["tick look", "move"])
+}
+
+test "an aggro service keeps zero until the next call and compacts in the original order" {
+    let list = AggroList.empty()
+    list.add(1i32, 0.25f32)
+    list.add(2i32, 0.125f32)
+    list.add(3i32, -0.5f32)
+    list.update(4.0, true, 1.0f32, 4.0f32)
+    assert list.of(1i32) == 0.25f32
+    list.update(4.5, false, 1.0f32, 4.0f32)
+    assert list.last_had_entries == 4.0
+    list.update(6.0, true, 1.0f32, 4.0f32)
+    assert list.entries[0].who == 1i32 && list.entries[0].factor == 0.0f32
+    assert list.entries[1].who == 3i32 && list.entries[1].factor == -0.25f32
+    list.update(7.0, true, 1.0f32, 4.0f32)
+    assert list.entries[0].who == 3i32 && list.entries[0].factor == 0.0f32
+    list.update(8.0, true, 1.0f32, 4.0f32)
+    assert list.entries[0].who < 0i32 && list.last_had_entries == 7.0
+}
+
+test "a target service checks wild mesh relevance at six seconds" {
+    assert bt_find_interval(1.0f32, 0.5f32, 0.0f32, 49999i32, 6.0) == 1.5f32
+    assert bt_find_interval(1.0f32, 0.5f32, 0.0f32, 49999i32, 5.99) == 0.75f32
+    assert bt_find_interval(1.0f32, 0.5f32, 32767.0f32, 50000i32, 6.0) == 2.25f32
+}
+
+test "an unsupported task suspends the run without choosing a lower branch" {
+    let root = node(.Selector, "root")
+    root.children = [child(1u64, []), child(2u64, [])]
+    let missing = node(.Task, "missing")
+    missing.unsupported = true
+    let tree = BehaviorTree { nodes: [move root, move missing, node(.Task, "other")], root: 0u64, unrun: ["missing"] }
+    let host = Told {}
+    let run = BtRun.fresh()
+    steps(mut run, tree, mut host, 3u32, 0.25f32)
+    assert run.blocked == .Some(1u64)
+    assert host.log.is_empty()
 }

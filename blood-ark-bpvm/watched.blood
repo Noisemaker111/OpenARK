@@ -21,6 +21,8 @@ pub struct WatchedStep {
     settled: bool
     /// What the variable it sets holds after it; nothing for a statement that sets none.
     pub left: Option<Value>
+    /// It set something of nothing: nobody holds what it worked out.
+    pub nowhere: bool
     pub calls: Vec<WatchedCall>
 }
 
@@ -38,6 +40,8 @@ struct NativeLink {
 }
 
 pub struct Watched {
+    recording_starts: bool = false
+    started: Set<str> = Set.new()
     active_call: u64 = 0u64
     links: Vec<NativeLink> = []
     lost_link: bool = false
@@ -84,11 +88,30 @@ fn turn_branch(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut step
 }
 
 priv fn empty_step(kind: StepKind, function: str, at: u32, node: u32) -> WatchedStep {
-    WatchedStep { kind, function: function.clone(), at, node, settled: false, left: .None, calls: Vec.new<WatchedCall>() }
+    WatchedStep { kind, function: function.clone(), at, node, settled: false, left: .None, nowhere: false, calls: Vec.new<WatchedCall>() }
 }
 
-fn ArkNativeHost.watch_enter(mut host: ArkNativeHost, function: str) {
-    if host.watched.on { host.watched.steps.push(empty_step(.Enter, function, 0u32, 0u32)) }
+/// Start a fresh log on a gameplay host. The host used to ask scripts has its own branch and input controls
+/// and cannot supply evidence that the client started an event.
+pub fn ArkNativeHost.record_client_starts(mut host: ArkNativeHost) {
+    host.watched.started = Set.new()
+    host.watched.recording_starts = !host.is_dedicated_server && !host.watched.on
+}
+
+/// One row per actual entry, including inherited bodies and nested calls. Keep the spelling from the loader.
+pub fn ArkNativeHost.client_start_rows(host: ArkNativeHost) -> str {
+    let rows = Vec.new<str>()
+    let seen = host.watched.started.items_view()
+    for i in 0..seen.len() { rows.push(seen[i].clone()) }
+    rows.sort()
+    std.text.join(rows, "")
+}
+
+fn ArkNativeHost.watch_enter(mut host: ArkNativeHost, func: CompiledFunction) {
+    if host.watched.on { host.watched.steps.push(empty_step(.Enter, func.name, 0u32, 0u32)) }
+    else if host.watched.recording_starts && !host.is_dedicated_server && func.package.starts_with("/Game/") {
+        let _ = host.watched.started.insert("${func.package}\t${func.name}\n")
+    }
 }
 
 fn ArkNativeHost.watch_leave(mut host: ArkNativeHost) {
@@ -164,6 +187,11 @@ fn ArkNativeHost.watch_call(mut host: ArkNativeHost, step: u64, name: str, args:
     if host.watched.on { if step < host.watched.steps.len() { host.watched.steps[step].calls.push(WatchedCall { name: name.clone(), args: args.clone() }) } }
 }
 
+/// Tells the comparer of a small function of the engine that a native calls and that has no native of its own here.
+fn ArkNativeHost.watch_native_helper(mut host: ArkNativeHost, name: str, args: Vec<Value>) {
+    if host.watched.native { host.watch_call(0u64, name, args) }
+}
+
 /// Where a statement that is only a call leaves its answer, where that is known: an entry taken from a list.
 priv fn answer_place(func: CompiledFunction, statement: ExprNode) -> Option<u32> {
     let node = statement.clone()
@@ -171,6 +199,15 @@ priv fn answer_place(func: CompiledFunction, statement: ExprNode) -> Option<u32>
     if node.token != 0x1cu8 || node.list_len < 4u32 || node.args_len == 0u32 { return .None }
     let sym = extra_sym(func, node, 0, "EX_FinalFunction") catch { _ => return .None }
     if eq_ignore_ascii_case(sym.name, "Array_Get") { .Some(func.child_ids[node.list_start.to_u64() + 3u64]) } else { .None }
+}
+
+/// What a step would have set on nothing: ARK works it out all the same.
+/// @derived ShooterGameServer.pdb UObject::execLet Crud
+fn ArkNativeHost.left_nowhere(mut host: ArkNativeHost, step: u64, value: Value) {
+    if step >= host.watched.steps.len() || host.watched.steps[step].kind != StepKind.Statement { return }
+    host.watched.steps[step].settled = true
+    host.watched.steps[step].left = .Some(value.clone())
+    host.watched.steps[step].nowhere = true
 }
 
 /// Reads what the statement before this one left in the variable it names first.

@@ -173,7 +173,8 @@ pub fn call_ark_ext3_thunk(
             }
             .Some(.Bool(linked))
         }
-        "canopen" => .Some(.Bool(true))
+        // @derived ShooterGameServer.pdb APrimalStructureDoor::CanOpen bIsLocked
+        "canopen" => if target is .Some(id) && host.held_flag(id, "bIsLocked") { if host.lists_nobody { .Some(.Bool(false)) } else { return .None } } else { .Some(.Bool(true)) }
         // @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::AddWater (0x9d0d00)
         "addwater" => {
             let amt = arg_at(args, 0).as_f32()
@@ -187,10 +188,21 @@ pub fn call_ark_ext3_thunk(
             }
             .Some(.Float(cur))
         }
-        "demolish" | "explodeatlocation" => {
-            if target is .Some(id) {
-                let _ = host.memory.try_set_property(id, "bPendingKill", .Bool(true))
-            }
+        // @derived ShooterGameServer.pdb APrimalStructure::Demolish bDemolished, bUseBPOnDemolish
+        // @runs APrimalStructure::BPOnDemolish
+        "demolish" => {
+            let .Some(id) = target else { return .Some(.None) }
+            if host.held_flag(id, "bDemolished") { return .Some(.None) }
+            host.keep(id, "bDemolished", .Bool(true))
+            let _ = host.raise_if(id, "bUseBPOnDemolish", "BPOnDemolish", [arg_at(args, 0), arg_at(args, 1)])
+            let _ = host.memory.try_set_property(id, "bPendingKill", .Bool(true))
+            .None
+        }
+        // @derived ShooterGameServer.pdb AShooterProjectile::ExplodeAtLocation: a hit there, of nobody
+        "explodeatlocation" => {
+            let .Some(id) = target else { return .Some(.None) }
+            let (at, along) = (arg_at(args, 0).as_vector(), arg_at(args, 1).as_vector())
+            host.shot_explodes(id, PhysicsHitResult { blocking_hit: false, start_penetrating: false, time: 0.0f32, distance: 0.0f32, location: at, impact_point: at, normal: along, impact_normal: along, user_id: 0u32, face_index: -1i32 }, .None)
             .None
         }
         // @derived ShooterGameServer.pdb UPrimalInventoryComponent::IsAtMaxInventoryItems (0x7974f0)

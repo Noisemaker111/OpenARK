@@ -1,0 +1,83 @@
+/// The mission owns the dropped actor. Its stack goes to the player who actually picks it up.
+namespace blood_ark_bpvm
+
+pub struct MissionDrop {
+    pub actor: ObjectId
+    pub item: str
+    pub quality: f32
+    pub count: u32
+    pub force_blueprint: bool
+    pub forbid_blueprint: bool
+    pub life: f32
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::SpawnMissionItem, UPrimalInventoryComponent::StaticDropNewItem, StaticDropItem
+fn ArkNativeHost.mission_drop(mut host: ArkNativeHost, mission: ObjectId, args: Vec<Value>) -> Option<ObjectId> {
+    if host.held(mission, "Role").as_u8() != 3u8 { return .None }
+    let item = class_arg_name(arg_at(args, 0))
+    if !host.class_is_child_of(item, "PrimalItem") { return .None }
+    let source = host.default_object(item)
+    let class = class_arg_name(arg_at(args, 5))
+    if class.is_empty() { class = class_arg_name(host.held(source, "DroppedItemTemplateOverride")) }
+    if !host.class_is_child_of(class, "DroppedItemMission") { return .None }
+    let actor = host.spawn_actor_at(class, arg_at(args, 6).as_vector(), .None)
+    host.set_actor_rotation(actor, arg_at(args, 7).as_rotator())
+    if !host.begin_life(actor) { return .None }
+    let mesh = arg_at(args, 8)
+    let scale = arg_at(args, 9)
+    let material = arg_at(args, 10)
+    if mesh.as_object().is_some() { host.keep(actor, "NetDroppedMeshOverride", mesh) }
+    if scale.as_vector().len_sq() > 0.0f32 { host.keep(actor, "NetDroppedMeshOverrideScale3D", scale) }
+    if material.as_object().is_some() { host.keep(actor, "NetDroppedMeshMaterialOverride", material) }
+    host.keep(actor, "OwnerMission", .Object(.Some(mission)))
+    host.made_for(mission, "MissionDroppedItems", actor)
+    host.mission_drops.push(MissionDrop {
+        actor, item, quality: arg_at(args, 1).as_f32(), count: std.num.max(1i32, arg_at(args, 3).as_i32()).to_u32(),
+        forbid_blueprint: arg_at(args, 2).as_bool(), force_blueprint: arg_at(args, 4).as_bool(), life: arg_at(args, 11).as_f32(),
+    })
+    .Some(actor)
+}
+
+/// @derived ShooterGameServer.pdb ADroppedItemMission::IsAllowedToPickupItem, AShooterPlayerController::GetActiveMission
+fn ArkNativeHost.may_take_drop(mut host: ArkNativeHost, actor: ObjectId, controller: Option<ObjectId>) -> bool {
+    if !host.held_flag(actor, "bPickupOnlyAllowMissionPlayers") { return true }
+    let .Some(pc) = controller else { return false }
+    if !host.is_a(pc, "ShooterPlayerController") { return false }
+    let .Some(who) = host.survivor_of(pc) else { return false }
+    let .Some(book) = host.mission_book(who, false) else { return false }
+    let .Some(owner) = host.held(actor, "OwnerMission").as_object() else { return false }
+    host.is_valid_object(owner) && host.held(book, "ActiveMission").as_object() == .Some(owner)
+}
+
+pub fn ArkNativeHost.can_pick_up_drop(mut host: ArkNativeHost, actor: ObjectId, pc: ObjectId) -> bool {
+    if !host.is_valid_object(actor) { return false }
+    match host.ask_mission(actor, "IsAllowedToPickupItem", [.Object(.Some(pc))]) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// @derived ShooterGameServer.pdb ADroppedItemMission::OnItemPickedUp RemoveAtSwap, AMissionType::OnMissionDroppedItemPickedUp, ADroppedItem::TryMultiUse
+/// @runs AMissionType::BPOnMissionDroppedItemPickedUp
+pub fn ArkNativeHost.picked_up_drop(mut host: ArkNativeHost, actor: ObjectId, pc: ObjectId, item: ObjectId) {
+    if host.held(actor, "OwnerMission").as_object() is .Some(owner) && host.is_valid_object(owner) {
+        if host.held(owner, "MissionDroppedItems") is .Array(drops) {
+            for i in 0..drops.len() {
+                if drops[i].as_object() != .Some(actor) { continue }
+                drops[i] = drops[drops.len() - 1u64].clone()
+                let _ = drops.pop() catch { std.NotFound { .. } => break }
+                host.keep(owner, "MissionDroppedItems", .Array(move drops))
+                break
+            }
+        }
+        if host.held_flag(owner, "bSaveMissionItemData") {
+            let data = Value.Struct { type_name: "CustomItemData", fields: [] }
+                .with_struct_field("CustomDataName", .Name("MissionItemData"))
+                .with_struct_field("CustomDataObjects", .Array([.Object(.Some(owner))]))
+                .with_struct_field("CustomDataClasses", .Array([.Class(host.memory.get_class_name(actor))]))
+            let _ = host.try_native(item, "SetCustomItemData", [data])
+        }
+        let _ = host.ask_mission(owner, "BPOnMissionDroppedItemPickedUp", [.Object(.Some(actor)), .Object(.Some(pc)), .Object(.Some(item))])
+        host.mission_changed(owner)
+    }
+    // @runs ADroppedItem::BPOnItemPickedUp
+    let _ = host.raise_if(actor, "bBPOnItemPickedUp", "BPOnItemPickedUp", [.Object(.Some(pc)), .Object(.Some(item))])
+    host.leave_world(actor)
+}

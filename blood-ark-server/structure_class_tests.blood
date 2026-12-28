@@ -37,3 +37,30 @@ test "a structure outside the built-in list takes paint, decays by the server's 
         assert !srv.structure_decayed(0u64)
     }
 }
+
+/// @derived ShooterGameServer.pdb UObjectBaseUtility::IsA, APrimalStructureItemContainer::PreInitializeComponents (0x009aed70)
+@tag("game-files")
+test "every class that comes from ARK's container is one, and holds items when it cooks an inventory" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Containers")
+        let wanted = [("StructureTurretBaseBP_Heavy_C", true), ("StructureTurretMinigun_C", true), ("StructureTurretRocket_C", true), ("StructureTurretCatapult_C", true), ("Keypad2_C", true), ("WoodElevatorTrack_C", false), ("StructureBP_WoodChairAquatic_C", false)]
+        for n in 0..wanted.len() {
+            let (class, holds) = wanted[n]
+            srv.load_structure_class(class)
+            let loaded = srv.structures.loaded_kind(class)
+            let kind = if loaded != STRUCT_NONE { loaded } else { structure_kind_from_class_name(class) }
+            assert structure_spec(kind).category != STRUCT_CAT_FIXTURE && srv.structures.holds_items(kind) == holds
+            let _ = srv.structures.place_structure(PlaceStructureRequest {
+                kind, build_location: Vec3.new(srv.actors.px[0] + 1500.0f32 * (n + 1u64).to_f32(), srv.actors.py[0], srv.actors.pz[0]), build_yaw: 0.0f32,
+                parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: srv.gameplay.targeting_team[0], owner_steam_id: 0u64,
+            }, "Builder", "", srv.collision, mut srv.guid_cache)
+            assert srv.structures.structures.len() == n + 1u64
+            assert srv.structures.structures[n].inventory.is_some() == holds
+            // What a player is sent about it has the container's own values.
+            let layout = stock_layout_for(kind)
+            let values = srv.native_structure_values(n, layout)
+            assert values.len() == layout.properties.len() && (for i in 0..layout.properties.len() { if layout.properties[i].name == "bContainerActivated" { break true } } else { false })
+        }
+        assert native_is_a("PrimalStructureTurretPlant", "PrimalStructureItemContainer") && native_is_a("PrimalStructureSkeletalDoor", "PrimalStructureDoor") && !native_is_a("PrimalStructureLadder", "PrimalStructureItemContainer")
+    }
+}

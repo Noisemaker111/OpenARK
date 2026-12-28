@@ -4,10 +4,74 @@ namespace blood_ark_functions
 
 priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
     match function {
+        "ACharacter::OnWalkingOffLedge" => {
+            let this = ACharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            ACharacter.on_walking_off_ledge(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        "ACharacter::ReplicateMovementToSimulatedClients" => {
+            let this = ACharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let program = ArkProgram {}
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), net_driver: f.thing(["this.Outer.OwningWorld.NetDriver"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let given = ACharacter.replicate_movement_to_simulated_clients(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FBodyInstance::IsInstanceSimulatingPhysics" => {
             let this = FBodyInstance { b_simulate_physics: f.bool(["this.bSimulatePhysics"]), rigid_actor_sync: f.thing(["this.RigidActorSync"]), rigid_actor_async: f.thing(["this.RigidActorAsync"]) }
             let given = FBodyInstance.is_instance_simulating_physics(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "FFindFloorResult::SetFromSweep" => {
+            let this = FFindFloorResult { b_blocking_hit: f.bool(["this.bBlockingHit"]), b_walkable_floor: f.bool(["this.bWalkableFloor"]), b_line_trace: f.bool(["this.bLineTrace"]), floor_dist: f.f32(["this.FloorDist"]), line_dist: f.f32(["this.LineDist"]), hit_result_b_blocking_hit: f.bool(["this.HitResult.bBlockingHit"]), hit_result_b_start_penetrating: f.bool(["this.HitResult.bStartPenetrating"]), hit_result_b_volatile_collision: f.bool(["this.HitResult.bVolatileCollision"]), hit_result_time: f.f32(["this.HitResult.Time"]), hit_result_location_x: f.f32(["this.HitResult.Location.X"]), hit_result_location_y: f.f32(["this.HitResult.Location.Y"]), hit_result_location_z: f.f32(["this.HitResult.Location.Z"]), hit_result_normal_x: f.f32(["this.HitResult.Normal.X"]), hit_result_normal_y: f.f32(["this.HitResult.Normal.Y"]), hit_result_normal_z: f.f32(["this.HitResult.Normal.Z"]), hit_result_impact_point_x: f.f32(["this.HitResult.ImpactPoint.X"]), hit_result_impact_point_y: f.f32(["this.HitResult.ImpactPoint.Y"]), hit_result_impact_point_z: f.f32(["this.HitResult.ImpactPoint.Z"]), hit_result_impact_normal_x: f.f32(["this.HitResult.ImpactNormal.X"]), hit_result_impact_normal_y: f.f32(["this.HitResult.ImpactNormal.Y"]), hit_result_impact_normal_z: f.f32(["this.HitResult.ImpactNormal.Z"]), hit_result_trace_start_x: f.f32(["this.HitResult.TraceStart.X"]), hit_result_trace_start_y: f.f32(["this.HitResult.TraceStart.Y"]), hit_result_trace_start_z: f.f32(["this.HitResult.TraceStart.Z"]), hit_result_trace_end_x: f.f32(["this.HitResult.TraceEnd.X"]), hit_result_trace_end_y: f.f32(["this.HitResult.TraceEnd.Y"]), hit_result_trace_end_z: f.f32(["this.HitResult.TraceEnd.Z"]), hit_result_penetration_depth: f.f32(["this.HitResult.PenetrationDepth"]), hit_result_item: f.number(["this.HitResult.Item"]).to_i32(), hit_result_phys_material_object_index: f.number(["this.HitResult.PhysMaterial.ObjectIndex"]).to_i32(), hit_result_phys_material_object_serial_number: f.number(["this.HitResult.PhysMaterial.ObjectSerialNumber"]).to_i32(), hit_result_actor_object_index: f.number(["this.HitResult.Actor.ObjectIndex"]).to_i32(), hit_result_actor_object_serial_number: f.number(["this.HitResult.Actor.ObjectSerialNumber"]).to_i32(), hit_result_component_object_index: f.number(["this.HitResult.Component.ObjectIndex"]).to_i32(), hit_result_component_object_serial_number: f.number(["this.HitResult.Component.ObjectSerialNumber"]).to_i32(), hit_result_body_instance: f.thing(["this.HitResult.BodyInstance"]), hit_result_bone_name: f.name(["this.HitResult.BoneName"]), hit_result_face_index: f.number(["this.HitResult.FaceIndex"]).to_i32() }
+            let arg0 = FHitResult { b_blocking_hit: f.bool(["arg0.bBlockingHit"]), b_start_penetrating: f.bool(["arg0.bStartPenetrating"]), b_volatile_collision: f.bool(["arg0.bVolatileCollision"]), time: f.f32(["arg0.Time"]), location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]), location_z: f.f32(["arg0.Location.Z"]), normal_x: f.f32(["arg0.Normal.X"]), normal_y: f.f32(["arg0.Normal.Y"]), normal_z: f.f32(["arg0.Normal.Z"]), impact_point_x: f.f32(["arg0.ImpactPoint.X"]), impact_point_y: f.f32(["arg0.ImpactPoint.Y"]), impact_point_z: f.f32(["arg0.ImpactPoint.Z"]), impact_normal_x: f.f32(["arg0.ImpactNormal.X"]), impact_normal_y: f.f32(["arg0.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg0.ImpactNormal.Z"]), trace_start_x: f.f32(["arg0.TraceStart.X"]), trace_start_y: f.f32(["arg0.TraceStart.Y"]), trace_start_z: f.f32(["arg0.TraceStart.Z"]), trace_end_x: f.f32(["arg0.TraceEnd.X"]), trace_end_y: f.f32(["arg0.TraceEnd.Y"]), trace_end_z: f.f32(["arg0.TraceEnd.Z"]), penetration_depth: f.f32(["arg0.PenetrationDepth"]), item: f.number(["arg0.Item"]).to_i32(), phys_material_object_index: f.number(["arg0.PhysMaterial.ObjectIndex"]).to_i32(), phys_material_object_serial_number: f.number(["arg0.PhysMaterial.ObjectSerialNumber"]).to_i32(), actor_object_index: f.number(["arg0.Actor.ObjectIndex"]).to_i32(), actor_object_serial_number: f.number(["arg0.Actor.ObjectSerialNumber"]).to_i32(), component_object_index: f.number(["arg0.Component.ObjectIndex"]).to_i32(), component_object_serial_number: f.number(["arg0.Component.ObjectSerialNumber"]).to_i32(), body_instance: f.thing(["arg0.BodyInstance"]), bone_name: f.name(["arg0.BoneName"]), face_index: f.number(["arg0.FaceIndex"]).to_i32() }
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            FFindFloorResult.set_from_sweep(mut this, arg0, arg1, arg2, mut f.heard)
+            f.put(["this.bBlockingHit"], if this.b_blocking_hit { "T" } else { "F" })
+            f.put(["this.bWalkableFloor"], if this.b_walkable_floor { "T" } else { "F" })
+            f.put(["this.bLineTrace"], if this.b_line_trace { "T" } else { "F" })
+            f.put(["this.FloorDist"], f.heard.f32(this.floor_dist))
+            f.put(["this.LineDist"], f.heard.f32(this.line_dist))
+            f.put(["this.HitResult.bBlockingHit"], if this.hit_result_b_blocking_hit { "T" } else { "F" })
+            f.put(["this.HitResult.bStartPenetrating"], if this.hit_result_b_start_penetrating { "T" } else { "F" })
+            f.put(["this.HitResult.bVolatileCollision"], if this.hit_result_b_volatile_collision { "T" } else { "F" })
+            f.put(["this.HitResult.Time"], f.heard.f32(this.hit_result_time))
+            f.put(["this.HitResult.Location.X"], f.heard.f32(this.hit_result_location_x))
+            f.put(["this.HitResult.Location.Y"], f.heard.f32(this.hit_result_location_y))
+            f.put(["this.HitResult.Location.Z"], f.heard.f32(this.hit_result_location_z))
+            f.put(["this.HitResult.Normal.X"], f.heard.f32(this.hit_result_normal_x))
+            f.put(["this.HitResult.Normal.Y"], f.heard.f32(this.hit_result_normal_y))
+            f.put(["this.HitResult.Normal.Z"], f.heard.f32(this.hit_result_normal_z))
+            f.put(["this.HitResult.ImpactPoint.X"], f.heard.f32(this.hit_result_impact_point_x))
+            f.put(["this.HitResult.ImpactPoint.Y"], f.heard.f32(this.hit_result_impact_point_y))
+            f.put(["this.HitResult.ImpactPoint.Z"], f.heard.f32(this.hit_result_impact_point_z))
+            f.put(["this.HitResult.ImpactNormal.X"], f.heard.f32(this.hit_result_impact_normal_x))
+            f.put(["this.HitResult.ImpactNormal.Y"], f.heard.f32(this.hit_result_impact_normal_y))
+            f.put(["this.HitResult.ImpactNormal.Z"], f.heard.f32(this.hit_result_impact_normal_z))
+            f.put(["this.HitResult.TraceStart.X"], f.heard.f32(this.hit_result_trace_start_x))
+            f.put(["this.HitResult.TraceStart.Y"], f.heard.f32(this.hit_result_trace_start_y))
+            f.put(["this.HitResult.TraceStart.Z"], f.heard.f32(this.hit_result_trace_start_z))
+            f.put(["this.HitResult.TraceEnd.X"], f.heard.f32(this.hit_result_trace_end_x))
+            f.put(["this.HitResult.TraceEnd.Y"], f.heard.f32(this.hit_result_trace_end_y))
+            f.put(["this.HitResult.TraceEnd.Z"], f.heard.f32(this.hit_result_trace_end_z))
+            f.put(["this.HitResult.PenetrationDepth"], f.heard.f32(this.hit_result_penetration_depth))
+            f.put(["this.HitResult.Item"], "${this.hit_result_item}")
+            f.put(["this.HitResult.PhysMaterial.ObjectIndex"], "${this.hit_result_phys_material_object_index}")
+            f.put(["this.HitResult.PhysMaterial.ObjectSerialNumber"], "${this.hit_result_phys_material_object_serial_number}")
+            f.put(["this.HitResult.Actor.ObjectIndex"], "${this.hit_result_actor_object_index}")
+            f.put(["this.HitResult.Actor.ObjectSerialNumber"], "${this.hit_result_actor_object_serial_number}")
+            f.put(["this.HitResult.Component.ObjectIndex"], "${this.hit_result_component_object_index}")
+            f.put(["this.HitResult.Component.ObjectSerialNumber"], "${this.hit_result_component_object_serial_number}")
+            f.put(["this.HitResult.BodyInstance"], f.heard.thing(this.hit_result_body_instance))
+            f.put(["this.HitResult.BoneName"], f.heard.name(this.hit_result_bone_name))
+            f.put(["this.HitResult.FaceIndex"], "${this.hit_result_face_index}")
+            f.give("-")
         }
         "FMath::FixedTurn" => {
             let arg0 = f.f32(["arg0"])
@@ -26,6 +90,107 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             }
             let given = FNetworkPredictionData_Client_Character.get_saved_move_index(this, arg0, this_last_acked_move_object, this_saved_moves_each_object_at, mut f.heard)
             f.give("${given}")
+        }
+        "FSavedMove_Character::Clear" => {
+            let this = FSavedMove_Character { b_pressed_jump: f.bool(["this.bPressedJump"]), b_wants_to_crouch: f.bool(["this.bWantsToCrouch"]), b_wants_to_prone: f.bool(["this.bWantsToProne"]), b_force_max_accel: f.bool(["this.bForceMaxAccel"]), b_force_no_combine: f.bool(["this.bForceNoCombine"]), b_old_time_stamp_before_reset: f.bool(["this.bOldTimeStampBeforeReset"]), time_stamp: f.f32(["this.TimeStamp"]), delta_time: f.f32(["this.DeltaTime"]), custom_time_dilation: f.f32(["this.CustomTimeDilation"]), jump_key_hold_time: f.f32(["this.JumpKeyHoldTime"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), start_location_x: f.f32(["this.StartLocation.X"]), start_location_y: f.f32(["this.StartLocation.Y"]), start_location_z: f.f32(["this.StartLocation.Z"]), start_relative_location_x: f.f32(["this.StartRelativeLocation.X"]), start_relative_location_y: f.f32(["this.StartRelativeLocation.Y"]), start_relative_location_z: f.f32(["this.StartRelativeLocation.Z"]), start_velocity_x: f.f32(["this.StartVelocity.X"]), start_velocity_y: f.f32(["this.StartVelocity.Y"]), start_velocity_z: f.f32(["this.StartVelocity.Z"]), start_floor_b_blocking_hit: f.bool(["this.StartFloor.bBlockingHit"]), start_floor_b_should_slide: f.bool(["this.StartFloor.bShouldSlide"]), start_floor_b_walkable_floor: f.bool(["this.StartFloor.bWalkableFloor"]), start_floor_b_line_trace: f.bool(["this.StartFloor.bLineTrace"]), start_floor_floor_dist: f.f32(["this.StartFloor.FloorDist"]), start_floor_line_dist: f.f32(["this.StartFloor.LineDist"]), start_floor_hit_result_b_blocking_hit: f.bool(["this.StartFloor.HitResult.bBlockingHit"]), start_floor_hit_result_b_start_penetrating: f.bool(["this.StartFloor.HitResult.bStartPenetrating"]), start_floor_hit_result_b_volatile_collision: f.bool(["this.StartFloor.HitResult.bVolatileCollision"]), start_floor_hit_result_time: f.f32(["this.StartFloor.HitResult.Time"]), start_floor_hit_result_location_x: f.f32(["this.StartFloor.HitResult.Location.X"]), start_floor_hit_result_location_y: f.f32(["this.StartFloor.HitResult.Location.Y"]), start_floor_hit_result_location_z: f.f32(["this.StartFloor.HitResult.Location.Z"]), start_floor_hit_result_normal_x: f.f32(["this.StartFloor.HitResult.Normal.X"]), start_floor_hit_result_normal_y: f.f32(["this.StartFloor.HitResult.Normal.Y"]), start_floor_hit_result_normal_z: f.f32(["this.StartFloor.HitResult.Normal.Z"]), start_floor_hit_result_impact_point_x: f.f32(["this.StartFloor.HitResult.ImpactPoint.X"]), start_floor_hit_result_impact_point_y: f.f32(["this.StartFloor.HitResult.ImpactPoint.Y"]), start_floor_hit_result_impact_point_z: f.f32(["this.StartFloor.HitResult.ImpactPoint.Z"]), start_floor_hit_result_impact_normal_x: f.f32(["this.StartFloor.HitResult.ImpactNormal.X"]), start_floor_hit_result_impact_normal_y: f.f32(["this.StartFloor.HitResult.ImpactNormal.Y"]), start_floor_hit_result_impact_normal_z: f.f32(["this.StartFloor.HitResult.ImpactNormal.Z"]), start_floor_hit_result_trace_start_x: f.f32(["this.StartFloor.HitResult.TraceStart.X"]), start_floor_hit_result_trace_start_y: f.f32(["this.StartFloor.HitResult.TraceStart.Y"]), start_floor_hit_result_trace_start_z: f.f32(["this.StartFloor.HitResult.TraceStart.Z"]), start_floor_hit_result_trace_end_x: f.f32(["this.StartFloor.HitResult.TraceEnd.X"]), start_floor_hit_result_trace_end_y: f.f32(["this.StartFloor.HitResult.TraceEnd.Y"]), start_floor_hit_result_trace_end_z: f.f32(["this.StartFloor.HitResult.TraceEnd.Z"]), start_floor_hit_result_penetration_depth: f.f32(["this.StartFloor.HitResult.PenetrationDepth"]), start_floor_hit_result_item: f.number(["this.StartFloor.HitResult.Item"]).to_i32(), start_floor_hit_result_phys_material_object_index: f.number(["this.StartFloor.HitResult.PhysMaterial.ObjectIndex"]).to_i32(), start_floor_hit_result_phys_material_object_serial_number: f.number(["this.StartFloor.HitResult.PhysMaterial.ObjectSerialNumber"]).to_i32(), start_floor_hit_result_actor_object_index: f.number(["this.StartFloor.HitResult.Actor.ObjectIndex"]).to_i32(), start_floor_hit_result_actor_object_serial_number: f.number(["this.StartFloor.HitResult.Actor.ObjectSerialNumber"]).to_i32(), start_floor_hit_result_component_object_index: f.number(["this.StartFloor.HitResult.Component.ObjectIndex"]).to_i32(), start_floor_hit_result_component_object_serial_number: f.number(["this.StartFloor.HitResult.Component.ObjectSerialNumber"]).to_i32(), start_floor_hit_result_body_instance: f.thing(["this.StartFloor.HitResult.BodyInstance"]), start_floor_hit_result_bone_name: f.name(["this.StartFloor.HitResult.BoneName"]), start_floor_hit_result_face_index: f.number(["this.StartFloor.HitResult.FaceIndex"]).to_i32(), start_rotation_pitch: f.f32(["this.StartRotation.Pitch"]), start_rotation_yaw: f.f32(["this.StartRotation.Yaw"]), start_rotation_roll: f.f32(["this.StartRotation.Roll"]), start_control_rotation_pitch: f.f32(["this.StartControlRotation.Pitch"]), start_control_rotation_yaw: f.f32(["this.StartControlRotation.Yaw"]), start_control_rotation_roll: f.f32(["this.StartControlRotation.Roll"]), start_base_rotation_x: f.f32(["this.StartBaseRotation.X"]), start_base_rotation_y: f.f32(["this.StartBaseRotation.Y"]), start_base_rotation_z: f.f32(["this.StartBaseRotation.Z"]), start_base_rotation_w: f.f32(["this.StartBaseRotation.W"]), start_capsule_radius: f.f32(["this.StartCapsuleRadius"]), start_capsule_half_height: f.f32(["this.StartCapsuleHalfHeight"]), start_base_object_index: f.number(["this.StartBase.ObjectIndex"]).to_i32(), start_base_object_serial_number: f.number(["this.StartBase.ObjectSerialNumber"]).to_i32(), start_bone_name: f.name(["this.StartBoneName"]), saved_location_x: f.f32(["this.SavedLocation.X"]), saved_location_y: f.f32(["this.SavedLocation.Y"]), saved_location_z: f.f32(["this.SavedLocation.Z"]), saved_rotation_pitch: f.f32(["this.SavedRotation.Pitch"]), saved_rotation_yaw: f.f32(["this.SavedRotation.Yaw"]), saved_rotation_roll: f.f32(["this.SavedRotation.Roll"]), saved_relative_location_x: f.f32(["this.SavedRelativeLocation.X"]), saved_relative_location_y: f.f32(["this.SavedRelativeLocation.Y"]), saved_relative_location_z: f.f32(["this.SavedRelativeLocation.Z"]), saved_control_rotation_pitch: f.f32(["this.SavedControlRotation.Pitch"]), saved_control_rotation_yaw: f.f32(["this.SavedControlRotation.Yaw"]), saved_control_rotation_roll: f.f32(["this.SavedControlRotation.Roll"]), end_base_object_index: f.number(["this.EndBase.ObjectIndex"]).to_i32(), end_base_object_serial_number: f.number(["this.EndBase.ObjectSerialNumber"]).to_i32(), end_bone_name: f.name(["this.EndBoneName"]), acceleration_x: f.f32(["this.Acceleration.X"]), acceleration_y: f.f32(["this.Acceleration.Y"]), acceleration_z: f.f32(["this.Acceleration.Z"]), root_motion_montage_object_index: f.number(["this.RootMotionMontage.ObjectIndex"]).to_i32(), root_motion_montage_object_serial_number: f.number(["this.RootMotionMontage.ObjectSerialNumber"]).to_i32(), root_motion_track_position: f.f32(["this.RootMotionTrackPosition"]), root_motion_movement_b_has_root_motion: f.bool(["this.RootMotionMovement.bHasRootMotion"]) }
+            FSavedMove_Character.clear(mut this, mut f.heard)
+            f.put(["this.bPressedJump"], if this.b_pressed_jump { "T" } else { "F" })
+            f.put(["this.bWantsToCrouch"], if this.b_wants_to_crouch { "T" } else { "F" })
+            f.put(["this.bWantsToProne"], if this.b_wants_to_prone { "T" } else { "F" })
+            f.put(["this.bForceMaxAccel"], if this.b_force_max_accel { "T" } else { "F" })
+            f.put(["this.bForceNoCombine"], if this.b_force_no_combine { "T" } else { "F" })
+            f.put(["this.bOldTimeStampBeforeReset"], if this.b_old_time_stamp_before_reset { "T" } else { "F" })
+            f.put(["this.TimeStamp"], f.heard.f32(this.time_stamp))
+            f.put(["this.DeltaTime"], f.heard.f32(this.delta_time))
+            f.put(["this.CustomTimeDilation"], f.heard.f32(this.custom_time_dilation))
+            f.put(["this.JumpKeyHoldTime"], f.heard.f32(this.jump_key_hold_time))
+            f.put(["this.MovementMode"], "${this.movement_mode}")
+            f.put(["this.StartLocation.X"], f.heard.f32(this.start_location_x))
+            f.put(["this.StartLocation.Y"], f.heard.f32(this.start_location_y))
+            f.put(["this.StartLocation.Z"], f.heard.f32(this.start_location_z))
+            f.put(["this.StartRelativeLocation.X"], f.heard.f32(this.start_relative_location_x))
+            f.put(["this.StartRelativeLocation.Y"], f.heard.f32(this.start_relative_location_y))
+            f.put(["this.StartRelativeLocation.Z"], f.heard.f32(this.start_relative_location_z))
+            f.put(["this.StartVelocity.X"], f.heard.f32(this.start_velocity_x))
+            f.put(["this.StartVelocity.Y"], f.heard.f32(this.start_velocity_y))
+            f.put(["this.StartVelocity.Z"], f.heard.f32(this.start_velocity_z))
+            f.put(["this.StartFloor.bBlockingHit"], if this.start_floor_b_blocking_hit { "T" } else { "F" })
+            f.put(["this.StartFloor.bShouldSlide"], if this.start_floor_b_should_slide { "T" } else { "F" })
+            f.put(["this.StartFloor.bWalkableFloor"], if this.start_floor_b_walkable_floor { "T" } else { "F" })
+            f.put(["this.StartFloor.bLineTrace"], if this.start_floor_b_line_trace { "T" } else { "F" })
+            f.put(["this.StartFloor.FloorDist"], f.heard.f32(this.start_floor_floor_dist))
+            f.put(["this.StartFloor.LineDist"], f.heard.f32(this.start_floor_line_dist))
+            f.put(["this.StartFloor.HitResult.bBlockingHit"], if this.start_floor_hit_result_b_blocking_hit { "T" } else { "F" })
+            f.put(["this.StartFloor.HitResult.bStartPenetrating"], if this.start_floor_hit_result_b_start_penetrating { "T" } else { "F" })
+            f.put(["this.StartFloor.HitResult.bVolatileCollision"], if this.start_floor_hit_result_b_volatile_collision { "T" } else { "F" })
+            f.put(["this.StartFloor.HitResult.Time"], f.heard.f32(this.start_floor_hit_result_time))
+            f.put(["this.StartFloor.HitResult.Location.X"], f.heard.f32(this.start_floor_hit_result_location_x))
+            f.put(["this.StartFloor.HitResult.Location.Y"], f.heard.f32(this.start_floor_hit_result_location_y))
+            f.put(["this.StartFloor.HitResult.Location.Z"], f.heard.f32(this.start_floor_hit_result_location_z))
+            f.put(["this.StartFloor.HitResult.Normal.X"], f.heard.f32(this.start_floor_hit_result_normal_x))
+            f.put(["this.StartFloor.HitResult.Normal.Y"], f.heard.f32(this.start_floor_hit_result_normal_y))
+            f.put(["this.StartFloor.HitResult.Normal.Z"], f.heard.f32(this.start_floor_hit_result_normal_z))
+            f.put(["this.StartFloor.HitResult.ImpactPoint.X"], f.heard.f32(this.start_floor_hit_result_impact_point_x))
+            f.put(["this.StartFloor.HitResult.ImpactPoint.Y"], f.heard.f32(this.start_floor_hit_result_impact_point_y))
+            f.put(["this.StartFloor.HitResult.ImpactPoint.Z"], f.heard.f32(this.start_floor_hit_result_impact_point_z))
+            f.put(["this.StartFloor.HitResult.ImpactNormal.X"], f.heard.f32(this.start_floor_hit_result_impact_normal_x))
+            f.put(["this.StartFloor.HitResult.ImpactNormal.Y"], f.heard.f32(this.start_floor_hit_result_impact_normal_y))
+            f.put(["this.StartFloor.HitResult.ImpactNormal.Z"], f.heard.f32(this.start_floor_hit_result_impact_normal_z))
+            f.put(["this.StartFloor.HitResult.TraceStart.X"], f.heard.f32(this.start_floor_hit_result_trace_start_x))
+            f.put(["this.StartFloor.HitResult.TraceStart.Y"], f.heard.f32(this.start_floor_hit_result_trace_start_y))
+            f.put(["this.StartFloor.HitResult.TraceStart.Z"], f.heard.f32(this.start_floor_hit_result_trace_start_z))
+            f.put(["this.StartFloor.HitResult.TraceEnd.X"], f.heard.f32(this.start_floor_hit_result_trace_end_x))
+            f.put(["this.StartFloor.HitResult.TraceEnd.Y"], f.heard.f32(this.start_floor_hit_result_trace_end_y))
+            f.put(["this.StartFloor.HitResult.TraceEnd.Z"], f.heard.f32(this.start_floor_hit_result_trace_end_z))
+            f.put(["this.StartFloor.HitResult.PenetrationDepth"], f.heard.f32(this.start_floor_hit_result_penetration_depth))
+            f.put(["this.StartFloor.HitResult.Item"], "${this.start_floor_hit_result_item}")
+            f.put(["this.StartFloor.HitResult.PhysMaterial.ObjectIndex"], "${this.start_floor_hit_result_phys_material_object_index}")
+            f.put(["this.StartFloor.HitResult.PhysMaterial.ObjectSerialNumber"], "${this.start_floor_hit_result_phys_material_object_serial_number}")
+            f.put(["this.StartFloor.HitResult.Actor.ObjectIndex"], "${this.start_floor_hit_result_actor_object_index}")
+            f.put(["this.StartFloor.HitResult.Actor.ObjectSerialNumber"], "${this.start_floor_hit_result_actor_object_serial_number}")
+            f.put(["this.StartFloor.HitResult.Component.ObjectIndex"], "${this.start_floor_hit_result_component_object_index}")
+            f.put(["this.StartFloor.HitResult.Component.ObjectSerialNumber"], "${this.start_floor_hit_result_component_object_serial_number}")
+            f.put(["this.StartFloor.HitResult.BodyInstance"], f.heard.thing(this.start_floor_hit_result_body_instance))
+            f.put(["this.StartFloor.HitResult.BoneName"], f.heard.name(this.start_floor_hit_result_bone_name))
+            f.put(["this.StartFloor.HitResult.FaceIndex"], "${this.start_floor_hit_result_face_index}")
+            f.put(["this.StartRotation.Pitch"], f.heard.f32(this.start_rotation_pitch))
+            f.put(["this.StartRotation.Yaw"], f.heard.f32(this.start_rotation_yaw))
+            f.put(["this.StartRotation.Roll"], f.heard.f32(this.start_rotation_roll))
+            f.put(["this.StartControlRotation.Pitch"], f.heard.f32(this.start_control_rotation_pitch))
+            f.put(["this.StartControlRotation.Yaw"], f.heard.f32(this.start_control_rotation_yaw))
+            f.put(["this.StartControlRotation.Roll"], f.heard.f32(this.start_control_rotation_roll))
+            f.put(["this.StartBaseRotation.X"], f.heard.f32(this.start_base_rotation_x))
+            f.put(["this.StartBaseRotation.Y"], f.heard.f32(this.start_base_rotation_y))
+            f.put(["this.StartBaseRotation.Z"], f.heard.f32(this.start_base_rotation_z))
+            f.put(["this.StartBaseRotation.W"], f.heard.f32(this.start_base_rotation_w))
+            f.put(["this.StartCapsuleRadius"], f.heard.f32(this.start_capsule_radius))
+            f.put(["this.StartCapsuleHalfHeight"], f.heard.f32(this.start_capsule_half_height))
+            f.put(["this.StartBase.ObjectIndex"], "${this.start_base_object_index}")
+            f.put(["this.StartBase.ObjectSerialNumber"], "${this.start_base_object_serial_number}")
+            f.put(["this.StartBoneName"], f.heard.name(this.start_bone_name))
+            f.put(["this.SavedLocation.X"], f.heard.f32(this.saved_location_x))
+            f.put(["this.SavedLocation.Y"], f.heard.f32(this.saved_location_y))
+            f.put(["this.SavedLocation.Z"], f.heard.f32(this.saved_location_z))
+            f.put(["this.SavedRotation.Pitch"], f.heard.f32(this.saved_rotation_pitch))
+            f.put(["this.SavedRotation.Yaw"], f.heard.f32(this.saved_rotation_yaw))
+            f.put(["this.SavedRotation.Roll"], f.heard.f32(this.saved_rotation_roll))
+            f.put(["this.SavedRelativeLocation.X"], f.heard.f32(this.saved_relative_location_x))
+            f.put(["this.SavedRelativeLocation.Y"], f.heard.f32(this.saved_relative_location_y))
+            f.put(["this.SavedRelativeLocation.Z"], f.heard.f32(this.saved_relative_location_z))
+            f.put(["this.SavedControlRotation.Pitch"], f.heard.f32(this.saved_control_rotation_pitch))
+            f.put(["this.SavedControlRotation.Yaw"], f.heard.f32(this.saved_control_rotation_yaw))
+            f.put(["this.SavedControlRotation.Roll"], f.heard.f32(this.saved_control_rotation_roll))
+            f.put(["this.EndBase.ObjectIndex"], "${this.end_base_object_index}")
+            f.put(["this.EndBase.ObjectSerialNumber"], "${this.end_base_object_serial_number}")
+            f.put(["this.EndBoneName"], f.heard.name(this.end_bone_name))
+            f.put(["this.Acceleration.X"], f.heard.f32(this.acceleration_x))
+            f.put(["this.Acceleration.Y"], f.heard.f32(this.acceleration_y))
+            f.put(["this.Acceleration.Z"], f.heard.f32(this.acceleration_z))
+            f.put(["this.RootMotionMontage.ObjectIndex"], "${this.root_motion_montage_object_index}")
+            f.put(["this.RootMotionMontage.ObjectSerialNumber"], "${this.root_motion_montage_object_serial_number}")
+            f.put(["this.RootMotionTrackPosition"], f.heard.f32(this.root_motion_track_position))
+            f.put(["this.RootMotionMovement.bHasRootMotion"], if this.root_motion_movement_b_has_root_motion { "T" } else { "F" })
+            f.give("-")
         }
         "FSavedMove_Character::GetCompressedFlags" => {
             let this = FSavedMove_Character { b_pressed_jump: f.bool(["this.bPressedJump"]), b_wants_to_crouch: f.bool(["this.bWantsToCrouch"]), b_wants_to_prone: f.bool(["this.bWantsToProne"]) }
@@ -128,6 +293,12 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]) }
             let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
             let given = UCharacterMovementComponent.get_max_acceleration(this, this_character_owner)
+            f.give(f.heard.f32(given))
+        }
+        "UCharacterMovementComponent::GetMaxSpeed" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), max_walk_speed: f.f32(["this.MaxWalkSpeed"]), max_walk_speed_crouched: f.f32(["this.MaxWalkSpeedCrouched"]), max_walk_speed_prone: f.f32(["this.MaxWalkSpeedProne"]), max_custom_movement_speed: f.f32(["this.MaxCustomMovementSpeed"]), max_swim_speed: f.f32(["this.MaxSwimSpeed"]), max_fly_speed: f.f32(["this.MaxFlySpeed"]) }
+            let this_character_owner = ACharacter { b_is_crouched: f.bool(["this.CharacterOwner.bIsCrouched"]), b_is_prone: f.bool(["this.CharacterOwner.bIsProne"]) }
+            let given = UCharacterMovementComponent.get_max_speed(this, this_character_owner, mut f.heard)
             f.give(f.heard.f32(given))
         }
         "UCharacterMovementComponent::GetModifiedMaxAcceleration" => {
@@ -279,6 +450,11 @@ priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]) }
             UCharacterMovementComponent.notify_jump_apex(this, mut f.heard)
             f.give("-")
+        }
+        "UCharacterMovementComponent::PackNetworkMovementMode" => {
+            let this = UCharacterMovementComponent { movement_mode: f.number(["this.MovementMode"]).to_u8(), custom_movement_mode: f.number(["this.CustomMovementMode"]).to_u8() }
+            let given = UCharacterMovementComponent.pack_network_movement_mode(this, mut f.heard)
+            f.give("${given}")
         }
         "UCharacterMovementComponent::PhysCustom" => {
             let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]) }

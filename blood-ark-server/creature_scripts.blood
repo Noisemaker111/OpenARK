@@ -31,6 +31,12 @@ pub struct ScriptedSpecies {
     pub rings: bool
     /// It sends values of its own.
     pub sends: bool
+    /// It has a say in how fast it turns, in whether it runs, and in how it falls or which way it moves (`creature_says.blood`).
+    pub says_turn: bool
+    pub says_run: bool
+    pub says_fall: bool
+    /// And in what it is worth to a hunter.
+    pub says_worth: bool
     pub attacks: Vec<AskedAttack>
     /// How its mesh is animated.
     pub looks: BodyLooks
@@ -143,6 +149,9 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     let (ticks, mind_ticks, ticks_ridden) = (own.contains("ReceiveTick"), minds.contains("ReceiveTick"), own.contains("RidingTick"))
     let starts = moments || sends || !born_with.is_empty() || !tamed_with.is_empty() || rt.has_script(class, STARTS) || rt.host.class_starts(class) || rt.host.class_starts(controller) || !hears.is_empty()
     let rings = rt.has_script(class, "BPTimerServer")
+    let (says_turn, says_run) = (own.contains("BP_GetCustomModifier_RotationRate"), own.contains("BlueprintOverrideWantsToRun"))
+    let says_worth = own.contains("BPGetTargetingDesirability")
+    let says_fall = own.contains("BPGetGravityZScale") || own.contains("BP_PreventMovementMode") || own.contains("BPOverrideCharacterNewFallVelocity") || own.contains("BP_OverrideTerminalVelocity") || own.contains("BPOverrideFlyingVelocity")
     let hurt = chain_mark(body, "bUseBPAdjustDamage", false) && rt.has_script(class, "BPAdjustDamage")
     let looks = rt.body_looks(roots, package)
     let unread = rt.read_animations(roots)
@@ -159,7 +168,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     }
     // Read now, so that a taming finds them known.
     for k in 0..tamed_with.len() { let _ = srv.buff_of_class(tamed_with[k].clone()) }
-    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, mind_ticks, ticks_ridden, hears: move hears, moments, rings, sends, looks: move looks, hurt, attacks: move attacks, born_with: move born_with, tamed_with: move tamed_with })
+    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, mind_ticks, ticks_ridden, hears: move hears, moments, rings, sends, says_turn, says_run, says_fall, says_worth, looks: move looks, hurt, attacks: move attacks, born_with: move born_with, tamed_with: move tamed_with })
 }
 
 /// A saved property as a script reads it; nothing for a kind no script value stands for.

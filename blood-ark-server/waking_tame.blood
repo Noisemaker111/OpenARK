@@ -30,7 +30,8 @@ pub fn step_waking_tame(mut gp: ActorGameplay.SoA, i: u64, dt: f32) {
 }
 
 /// The radial's feed on a creature that tames awake. False when ARK would not offer it.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetMultiUseEntries entry 0x9d (bSupportWakingTame, bPreventWakingTameFeeding, AllowWakingTame, WakingTameMaxDistance, MinPlayerLevelForWakingTame), APrimalDinoCharacter::TryMultiUse case 0x9d ConsumeInventoryFoodItem, WakingTameFoodAffinityMultiplier
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetMultiUseEntries entry 0x9d (bSupportWakingTame, bPreventWakingTameFeeding, AllowWakingTame, WakingTameMaxDistance, MinPlayerLevelForWakingTame), APrimalDinoCharacter::TryMultiUse case 0x9d ConsumeInventoryFoodItem, WakingTameFoodAffinityMultiplier, FedWakingTameDino, BPFedWakingTameEvent
+/// @runs APrimalDinoCharacter::AllowWakingTame APrimalDinoCharacter::BPFedWakingTameEvent
 pub fn ArkServer.feed_waking_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64) -> bool needs { std.sys.Fs } {
     if me >= srv.inventories.len() || me >= srv.gameplay.is_dead.len() || di >= srv.gameplay.is_dead.len() || di >= srv.actors.len() { return false }
     let p = srv.gameplay.tame[di]
@@ -54,7 +55,10 @@ pub fn ArkServer.feed_waking_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64)
         if taken is .Some(food) { break .Some((i, food)) }
     } else { .None }
     let .Some((at, food)) = found else { return false }
+    if srv.class_says(di, "", "AllowWakingTame", [.Player { i: me }]) is .Some(said) && !said.return_value.as_bool() { return false }
     let id = srv.inventories[me].items[at].id
+    let meal = srv.inventories[me].items[at]
+    let first = srv.gameplay.taming_team_id[di] <= 0i32
     let units = std.num.max(std.num.min(srv.inventories[me].items[at].quantity, p.waking_stack), 1u32)
 
     srv.gameplay.taming_team_id[di] = team
@@ -72,6 +76,9 @@ pub fn ArkServer.feed_waking_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64)
     }
     srv.show_dino_anim(di, rules.waking_eats.clone(), false)
     srv.play_pickup(pi)
+    if first { let _ = srv.class_says(di, "", "BSetupDinoTameable", []) }
+    srv.class_hears_meal(di, meal)
+    let _ = srv.class_says(di, "bUseBPFedWakingTameEvent", "BPFedWakingTameEvent", [.Player { i: me }])
 
     if srv.gameplay.taming_affinity[di] >= srv.gameplay.required_tame_affinity[di] {
         let cnt = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }

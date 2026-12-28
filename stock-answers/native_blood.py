@@ -1,4 +1,4 @@
-"""Writes Blood for the functions of ARK's client whose machine code `native_meaning.py` can read whole.
+"""Writes Blood for the functions of ARK whose machine code `native_meaning.py` can read whole.
 
     python stock-answers/native_blood.py <family>... [--only TEXT] [--why]
 
@@ -421,6 +421,8 @@ class Function:
         none = f"{kind} {{}}" if kind[0].isupper() else "false" if kind == "bool" else f"0.0{kind}" if kind[0] == "f" else f"0{kind}"
         if base in self.m.lists:
             holder, held = self.m.lists[base]
+            if holder not in self.m.kinds:
+                raise NotPlain("a row handed over by where it begins")
             field = Leaf(held.at, 0, f"Vec<{kind}>", (held.paths[0].replace("#data", "") + "[]",), base)
             self.touched[holder][field] = True
             whose = self.base_name(holder)
@@ -447,7 +449,9 @@ class Function:
         m = self.m
         self.variables, self.early = {}, set()
         w = Writer(self)
-        writes = dict(m.writes)
+        # What nobody wrote stays as our own result begins, which is nothing: ARK leaves whatever lay there.
+        blank = {k for k, v in m.writes.items() if k[0] == "result" and v.op == "unk" and v.a and v.a[0] != "xor"} if m.result else set()
+        writes = {k: v for k, v in m.writes.items() if k not in blank}
         for (base, leaf), v in writes.items():
             if v.op == "unk" or leaf.kind == "clash":
                 raise NotPlain("leaves something undefined in " + (leaf.paths[0] or base))
@@ -628,13 +632,18 @@ class Function:
         if m.result:
             kind = m.result
             leaves = [x for x in self.made.places.of(kind) if x.width]
-            if any(x not in result for x in leaves):
-                raise NotPlain("leaves part of its result undefined")
             if any(x.kind == "clash" for x in leaves):
                 raise NotPlain("gives a type of several faces")
+            if not result:
+                raise NotPlain("leaves its result undefined")
+            if left := [x.paths[0].lstrip(".") for x in leaves if x not in result]:
+                if len(leaves) == 1:
+                    raise NotPlain("leaves its result undefined")
+                self.made.reader.assumed.add("nobody reads what ARK leaves unwritten in the result, here nothing: " + ", ".join(left))
+            leaves = [x for x in leaves if x in result]
             for x in leaves:
                 self.touched["result"][x] = True
-            if len(leaves) == 1 and simple(leaves[0]):
+            if len(leaves) == 1 and not left and simple(leaves[0]):
                 lines.append(w.as_kind(result[leaves[0]], leaves[0]))
                 self.gives = blood_kind(leaves[0])
             else:
@@ -684,7 +693,7 @@ class Function:
         if owner:
             self.made.types.setdefault(owner, m.kind if m.sig.member else m.name.rsplit("::", 1)[0])
         told = "".join(f"/// Holds where {x}.\n" for x in sorted(self.made.reader.assumed))
-        head = f"/// @derived ShooterGame.exe {m.name}\n{told}pub fn {self.full}({', '.join(params)})" + (f" -> {self.gives}" if self.gives else "")
+        head = f"/// @derived {image.PROGRAM.name} {m.name}\n{told}pub fn {self.full}({', '.join(params)})" + (f" -> {self.gives}" if self.gives else "")
         return head + (" {\n" + body + "\n}" if body else " {}")
 
     def one(self, kind):
@@ -1097,8 +1106,6 @@ class Made:
 
     def show(self, fn):
         m = fn.m
-        if m.gives is not None and m.gives.op == "add" and any(x.op == "leaf" and x.a[0] == "program" for x in m.gives.a):
-            raise NotPlain("gives a place in what only the running program has made")
         if not m.result:
             return self.put("", fn.result_leaf(), "given").split("], ", 1)[1][:-1]
         return '"' + self.spelled(m.result, "", fn) + '"'
@@ -1122,6 +1129,9 @@ class Made:
             num = "given." + self.field(fn.m.result, leaves[path + "#num"])
             return "${f.empty(" + num + ', "' + ("s;" if t == "FString" else "[]") + '")}'
         parts = []
+        if t.startswith(("TSharedPtr<", "TSharedRef<", "TWeakPtr<")) and path + ".Object" in leaves:
+            # The frame says what it holds, not who else does.
+            return self.spelled(t, path + ".Object", fn)
         if t.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<", "TSharedRef<")):
             raise NotPlain("gives a shared pointer")
         for name, (_, _, _, _, decl) in self.places.layouts.of(t)[1].items():
@@ -1131,7 +1141,7 @@ class Made:
         return "(" + t.removeprefix("F") + " " + ",".join(parts) + ")"
 
 
-HEAD = """/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: {what}.
+HEAD = """/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own {side}: {what}.
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_functions
 """
@@ -1139,33 +1149,37 @@ namespace blood_ark_functions
 
 def package(made, families):
     """One file for the classes, and for each family one of functions and one that ties them to the comparer."""
+    side = "server" if image.PROGRAM.name == "ShooterGameServer.exe" else "client"
+    def header(what):
+        return HEAD.format(side=side, what=what)
+
+    pdb = image.PROGRAM.with_suffix(".pdb").name
     out = {}
     blocks = []
     for name in sorted(made.types):
         fields = made.fields.get(name, {})
         body = "\n".join(f"    pub {n}: {blood_kind(x)} = {made.at_start(x) if name == 'ArkProgram' else nothing(blood_kind(x))}" for x, n in sorted(fields.items(), key=lambda p: p[0].at))
-        blocks.append(f"/// @derived ShooterGame.pdb {made.types[name]}\npub struct {name} {{\n{body}\n}}" if body else
-                      f"/// @derived ShooterGame.pdb {made.types[name]}\npub struct {name} {{}}")
-    out["classes.blood"] = HEAD.format(what="the classes its functions work on, with the fields they touch") + "\n" + "\n\n".join(blocks) + "\n"
-    if made.symbols:
-        out["symbols.blood"] = HEAD.format(what="the things of the program itself these functions name") + "\nfn ark_symbols() -> Vec<str> {\n    [\n" + "".join(f"        {json.dumps(x)},\n" for x in made.symbols) + "    ]\n}\n"
-    out["things.blood"] = HEAD.format(what="the classes and names these functions hold") + "\nfn ark_names() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.names) + "    " if made.names else "") + "]\n}\n\nfn ark_classes() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.classes) + "    " if made.classes else "") + "]\n}\n"
+        blocks.append(f"/// @derived {pdb} {made.types[name]}\npub struct {name} {{\n{body}\n}}" if body else
+                      f"/// @derived {pdb} {made.types[name]}\npub struct {name} {{}}")
+    out["classes.blood"] = header("the classes its functions work on, with the fields they touch") + "\n" + "\n\n".join(blocks) + "\n"
+    out["symbols.blood"] = header("the things of the program itself these functions name") + "\nfn ark_symbols() -> Vec<str> {\n    [\n" + "".join(f"        {json.dumps(x)},\n" for x in made.symbols) + "    ]\n}\n"
+    out["things.blood"] = header("the classes and names these functions hold") + "\nfn ark_names() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.names) + "    " if made.names else "") + "]\n}\n\nfn ark_classes() -> Vec<str> {\n    [" + ("\n" + "".join(f"        {json.dumps(quoted(x))},\n" for x in made.classes) + "    " if made.classes else "") + "]\n}\n"
     events = made.reader.events
     above = {kind: chain[1] for kind in sorted(events.classes) if len(chain := list(events.parents(kind))) > 1}
-    out["parents.blood"] = HEAD.format(what="the class each class is made from") + "\npriv fn ark_parent(of: str) -> str {\n    match of {\n" + "".join(f'        "{k}" => "{v}"\n' for k, v in above.items()) + '        _ => ""\n    }\n}\n'
+    out["parents.blood"] = header("the class each class is made from") + "\npriv fn ark_parent(of: str) -> str {\n    match of {\n" + "".join(f'        "{k}" => "{v}"\n' for k, v in above.items()) + '        _ => ""\n    }\n}\n'
     ties = []
     for family, functions in families.items():
         if not functions:
             continue
-        out[f"{family}.blood"] = HEAD.format(what=f"the functions of the part \"{family}\"") + "\n" + "\n\n".join(f.text for f in functions) + "\n"
+        out[f"{family}.blood"] = header(f"the functions of the part \"{family}\"") + "\n" + "\n\n".join(f.text for f in functions) + "\n"
         parts = [functions[i:i + 60] for i in range(0, len(functions), 60)]
         text = []
         for i, some in enumerate(parts):
             arms = "\n".join(f'        "{f.m.name}" => {{\n' + "\n".join("            " + x for x in f.binding) + "\n        }" for f in some)
             text.append(f"priv fn {family}_tied_{i + 1}(function: str, mut f: Frame) -> bool {{\n    match function {{\n{arms}\n        _ => return false\n    }}\n    true\n}}")
             ties.append(f"{family}_tied_{i + 1}")
-        out[f"{family}_tied.blood"] = HEAD.format(what=f"how the general comparer calls the functions of the part \"{family}\"") + "\n" + "\n\n".join(text) + "\n"
-    out["tied.blood"] = HEAD.format(what="which function answers a frame") + "\npriv fn tied(function: str, mut f: Frame) -> bool {\n    " + "\n        || ".join(f"{t}(function, mut f)" for t in ties) + "\n}\n"
+        out[f"{family}_tied.blood"] = header(f"how the general comparer calls the functions of the part \"{family}\"") + "\n" + "\n\n".join(text) + "\n"
+    out["tied.blood"] = header("which function answers a frame") + "\npriv fn tied(function: str, mut f: Frame) -> bool {\n    " + "\n        || ".join(f"{t}(function, mut f)" for t in ties) + "\n}\n"
     return out
 
 

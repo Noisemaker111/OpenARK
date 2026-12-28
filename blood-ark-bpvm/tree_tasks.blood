@@ -1,0 +1,82 @@
+/// One invocation per instantiated task. The same class can be running in another
+/// component or in another placement of a subtree at the same time.
+namespace blood_ark_bpvm
+
+@derive(Copy, Eq, Show)
+pub enum TreeTaskStatus {
+    Active
+    Aborting
+    Inactive
+}
+
+@derive(Copy, Eq, Show)
+pub enum TreeTaskResult {
+    Executed(bool)
+    Aborted
+}
+
+struct TreeMessage {
+    name: str
+    request: Option<i32>
+}
+
+pub struct TreeTask {
+    status: TreeTaskStatus
+    observers: Vec<TreeMessage> = []
+    result: Option<TreeTaskResult> = .None
+}
+
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::GetTaskStatus, UBTTask_BlueprintBase::execIsTaskExecuting
+pub fn ArkNativeHost.tree_task_status(host: ArkNativeHost, id: ObjectId) -> TreeTaskStatus {
+    if host.bt_tasks.get_view(id.id) is .Some(task) { task.status } else { .Inactive }
+}
+
+/// @derived ShooterGameServer.pdb UBTTask_BlueprintBase::ExecuteTask, UBehaviorTreeComponent::AbortCurrentTask
+pub fn ArkNativeHost.begin_tree_task(mut host: ArkNativeHost, node: ObjectId, aborting: bool) {
+    if aborting { host.latent_manager.forget(node) }
+    host.bt_tasks.insert(node.id, TreeTask { status: if aborting { .Aborting } else { .Active } })
+}
+
+/// @derived ShooterGameServer.pdb UBTTask_BlueprintBase::execFinishExecute, UBTTask_BlueprintBase::execFinishAbort, UBehaviorTreeComponent::OnTaskFinished
+pub fn ArkNativeHost.finish_tree_task(mut host: ArkNativeHost, node: ObjectId, result: TreeTaskResult) {
+    let .Some(task) = host.bt_tasks.remove(node.id) else { return }
+    if task.status != .Inactive {
+        task.result = .Some(result)
+        task.status = .Inactive
+        task.observers = []
+    }
+    host.bt_tasks.insert(node.id, move task)
+}
+
+pub fn ArkNativeHost.tree_task_result(host: ArkNativeHost, node: ObjectId) -> Option<TreeTaskResult> {
+    let .Some(task) = host.bt_tasks.get_view(node.id) else { return .None }
+    task.result
+}
+
+/// @derived ShooterGameServer.pdb UBTTaskNode::WaitForMessage, UBehaviorTreeComponent::RegisterMessageObserver
+pub fn ArkNativeHost.observe_tree_message(mut host: ArkNativeHost, node: ObjectId, name: str, request: Option<i32>) {
+    let .Some(task) = host.bt_tasks.remove(node.id) else { return }
+    if task.status != .Inactive { task.observers.push(TreeMessage { name: name.clone(), request }) }
+    host.bt_tasks.insert(node.id, move task)
+}
+
+/// @derived ShooterGameServer.pdb FAIMessageObserver::OnMessage, UBTTaskNode::OnMessage
+pub fn ArkNativeHost.tree_message(mut host: ArkNativeHost, controller: ObjectId, name: str, request: i32, success: bool) {
+    let nodes = host.bt_tasks.keys_view()
+    let receivers = Vec.new<ObjectId>()
+    for i in 0..nodes.len() {
+        let id = nodes[i]
+        if host.bt_nodes.lookup(id) != .Some(controller) { continue }
+        let .Some(task) = host.bt_tasks.get_view(id) else { continue }
+        for j in 0..task.observers.len() {
+            let observer = task.observers[j]
+            if observer.request is .Some(wanted) && wanted != request { continue }
+            if eq_ignore_ascii_case(observer.name, name) { receivers.push(ObjectId { id }); break }
+        }
+    }
+    for i in 0..receivers.len() {
+        let node = receivers[i]
+        if host.tree_task_status(node) == .Aborting { host.finish_tree_task(node, .Aborted) }
+        else { host.finish_tree_task(node, .Executed(success)) }
+    }
+}

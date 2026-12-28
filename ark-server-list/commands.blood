@@ -16,13 +16,15 @@ pub fn say(s: str) needs { std.sys.Stdio } {
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
     if args.len() == 3u64 && args[0] == "tree-inputs" { tree_inputs(args[1], args[2])?; return 0u8 }
+    if args.len() == 4u64 && args[0] == "tree-timers" { tree_timers(args[1], args[2], args[3])?; return 0u8 }
+    if args.len() == 4u64 && args[0] == "tree-links" { tree_links(args[1], args[2], args[3])?; return 0u8 }
     if args.len() == 8u64 && args[0] == "build" {
         build(Sources { server_code: args[1].clone(), client_code: args[2].clone(), exe: args[3].clone(), types: args[4].clone(), tables: args[5].clone(), game: args[6].clone(), calls: args[7].clone() })?
         return 0u8
     }
     if (args.len() == 3u64 || args.len() == 4u64) && args[0] == "relist" { relist(args[1], args[2], if args.len() == 4u64 { args[3].clone() } else { "" })?; return 0u8 }
     if args.len() > 0u64 && args[0] == "match" { show_match(args)?; return 0u8 }
-    say("usage: ark-server-list tree-inputs <Content folder> <output> | build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> <what each function calls> | relist <decompiled server folder> <its types> [<Content folder>] | match [--missing] [--families] [--starts] [--trees] [--rank <kind>] [--json <file>]")
+    say("usage: ark-server-list tree-links <input table> <Content folder> <output> | tree-timers <input table> <Content folder> <output> | tree-inputs <Content folder> <output> | build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> <what each function calls> | relist <decompiled server folder> <its types> [<Content folder>] | match [--missing] [--families] [--starts] [--trees] [--rank <kind>] [--setting-inputs <file>] [--json <file>]")
     2u8
 }
 
@@ -171,6 +173,13 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
     let proven = proven_in(text_or_empty(BY_VALUE), switched_off(text_or_empty(SWITCHES))?)
     let settings = kept.exact_settings(proven).items_view()
     for i in 0..settings.len() { let _ = exact.insert(settings[i].clone()) }
+    for i in 0..args.len() {
+        if args[i] == "--setting-inputs" {
+            if i + 1u64 == args.len() { fail ReadFault { what: "--setting-inputs needs an output file" } }
+            save(args[i + 1u64], setting_inputs(entries, kept, ours, proven, exact))?
+            return
+        }
+    }
     let show = args.contains("--missing")
     let scripts = exact_scripts(text_or_empty(SCRIPT_VERDICTS))
     let marks = kept.marks(ours, scripts, proven)
