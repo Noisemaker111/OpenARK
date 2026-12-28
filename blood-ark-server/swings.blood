@@ -162,6 +162,11 @@ fn ArkServer.step_swings(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
             let (kind, alt) = (state.kind, state.alt)
             state.lands_at = -1.0
             srv.harvest.swinging.insert(pi, state)
+            // @derived ShooterGameServer.pdb AShooterWeapon::EndDoMeleeSwing
+            if srv.peers[pi].weapon_guid.is_valid() {
+                srv.native_runtime.set_field(srv.peers[pi].weapon_guid, "bDoMeleeSwing", "T")
+                srv.schedule_native_timer(srv.peers[pi].weapon_guid, "AShooterWeapon::EndDoMeleeSwing", 0.0)
+            }
             if srv.inventories[ai].equipped_weapon_spec().kind == kind && srv.gameplay.is_dead[ai] == 0u8 { srv.land_swing(pi, ai, alt) }
         }
         srv.start_swing(pi, ai)

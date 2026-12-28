@@ -51,7 +51,7 @@ An entry is *missing*, *present but unproven*, or *exact*. A call or value is pr
 Write that line when you start another event.
 Only the answers of ARK's own functions make an entry exact (`verdicts.tsv` for a call or timed update, `verdicts-by-value.tsv` for a thing and a setting, `replication-verdicts.tsv` for a replicated value, all written by `bash tools/stock-answers.sh`; the rule is in `docs/stock-answers.md`).
 Present is never done.
-`match --families` groups what is missing into families a builder can take, those that touch the most of the base game first;
+`match --families` says which kinds the missing entries are of; it is not a way to share out work, since one cause (a start, a native call, a step the reader cannot read) holds up entries in many kinds at once;
 `functions.tsv` orders ARK's functions by how many entries each decides.
 After every merge `server-list.yml` adds the totals to the `whole-list` branch, which HQ shows on a line of its own.
 
@@ -69,6 +69,8 @@ It fetches the files it reads (`tools/client-score-files.txt`) from ARK's free d
 Run `blood run ark-client-list -- match [--missing [family]]` to see what the Blood client has on the whole list.
 `bash tools/ark-client-list.sh` makes the list anew in half a minute from ARK's own program, code and content; the first run reads all of ARK's content (16 GB, free with its server) and takes about a quarter of an hour, in steps it carries on from when stopped.
 A family (`families.blood`) is what the functions the engine starts every frame lead to in the machine code: camera, sky, clouds (trueSKY's own library), animation, particles, sound, HUD, widgets, screens, movement, player, network, reading files, drawing, and the shaders they ask for; calls and values on the wire come from their registrations.
+A function is left out too when no code a player's game can run calls it. `stock-answers/client_reach.py` walks ARK's client from its start, with the class at each call through a table, and stops at what only the editor, phones or developers use; `ark-client-list/unreached.tsv` holds what it never came to. A doubt counts as reached. It judges functions, never the messages between server and player. About 120 it does not reach were proven already: those stay on the list and count.
+
 The content families (`ark-client-list/kinds/`, their parts in `ark-client-list/parts/`) are every material, particle system, sound, animation, mesh and cooked screen, with the kinds of parts each is made of. One is left out when no map, no game data and nothing in the program leads to it.
 What only phones, headsets, the editor or a developer's view uses is left out, with its reason.
 
@@ -76,7 +78,7 @@ The `script` family includes both shared events and scripts specific to a player
 
 `blood run ark-client-list -- audit-scripts` checks both lists and the individual reasons in `ark-client-list/script-omissions.tsv`. Every mark runs this check too. The totals include empty graphs and shared bodies and must agree separately for ARK and each mod. A server-only script that vanishes from the server list fails the check.
 
-`blood run ark-client-list -- match --missing script` prints package and function together. A client script stays missing until the shipped client starts that exact function. The start log in `client-answers/script-starts.tsv` has one package and function per line separated by a tab. Proof also requires an exact client interpreter comparison for that pair in `client-answers/script-verdicts.tsv`, fetched as `client-verdicts.tsv` from the script-verdicts branch. The older animation package checks remain separate. Without either file no script is proven.
+`blood run ark-client-list -- match --missing script` prints package and function together. A client script stays missing until the shipped client starts that exact function. The scorer reads `@runs Class::Event` or `@runs /Game/Package::Event` at dispatch sites in the shipped client. For `AActor::RepNotifyFunc` the client decoder must also identify the property and callback on that exact package in `ark-client-list/script-bindings.tsv`. A name starting with `OnRep_` proves nothing by itself. The scorer follows only cooked calls resolved by class or interface in `ark-server-list/script-targets.tsv`, and only through entries on the client's list. An exact comparison for the same package and function in `script-verdicts` proves a reached script. A row in `client-verdicts.tsv` supersedes the shared row in `verdicts.tsv`, including a difference or an unfinished run. Unreached scripts stay missing even if their comparisons were exact. The older animation package checks remain separate.
 
 An entry is present when a comment of shipped client code cites the stock function (`@derived Class::Function`) or shader, or the code names the call or value: cite what you port. A piece of content is present when the client's code names every kind of part in it.
 Present is never proven: an entry is exact only when every answer ARK's own function gave equals ours (`bash tools/client-answers.sh`, then `match`).

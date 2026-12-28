@@ -4,6 +4,7 @@ namespace blood_ark_bpvm
 /// @derived ShooterGameServer.pdb UFunction::FunctionFlags FUNC_Net, FUNC_NetMulticast, FUNC_NetClient
 priv const FUNC_NET_MULTICAST: u32 = 0x0000_4000u32
 priv const FUNC_NET_CLIENT: u32 = 0x0100_0000u32
+priv const FUNC_NET_SERVER: u32 = 0x0020_0000u32
 
 /// One call a script made on `object` that the server has to send.
 pub struct RemoteCall {
@@ -14,11 +15,17 @@ pub struct RemoteCall {
     pub args: Vec<Value>
 }
 
-/// Keeps a call that clients should get. True when it does not run here as well: a client event of an
+/// Keeps a call for the other end of the connection. True when it does not run here as well: a client event of an
 /// actor that belongs to someone. A multicast event runs on both sides.
 /// @derived ShooterGameServer.pdb AActor::GetFunctionCallspace (0x02471450)
 pub fn ArkNativeHost.leaves_server(mut host: ArkNativeHost, object: ObjectId, func: CompiledFunction, args: Vec<Value>) -> bool {
-    if !host.is_server || (func.function_flags & FUNC_NET) == 0u32 { return false }
+    if (func.function_flags & FUNC_NET) == 0u32 { return false }
+    // @derived ShooterGame.pdb AActor::GetFunctionCallspace, FUNC_NetServer
+    if !host.is_server {
+        if (func.function_flags & FUNC_NET_SERVER) == 0u32 { return false }
+        host.remote_calls.push(RemoteCall { object, function: func.name.clone(), everyone: false, args: args.clone() })
+        return true
+    }
     let everyone = (func.function_flags & FUNC_NET_MULTICAST) != 0u32
     let owned = (func.function_flags & FUNC_NET_CLIENT) != 0u32 && host.owners.contains(object.id)
     if everyone || owned { host.remote_calls.push(RemoteCall { object, function: func.name.clone(), everyone, args: args.clone() }) }

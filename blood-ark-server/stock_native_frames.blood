@@ -36,7 +36,7 @@ fn stock_frame(cells: Vec<str>) -> Option<str> {
 fn AnswerSheet.compare_frame(mut s: AnswerSheet, q: StockAnswer) -> bool {
     let frame = stock_frame(q.inputs) ?? return false
     let expected = stock_frame(q.outputs) ?? return false
-    let own = answer_tree_frame(q.function, frame) ?? return false
+    let own = answer_tree_frame(q.function, frame) ?? (answer_server_native_frame(q.function, frame) ?? return false)
     if own == expected {
         s.same[0] += 1u64
     } else {

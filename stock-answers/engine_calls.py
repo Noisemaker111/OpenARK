@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_UP, Context, Decimal
 
 from unicorn import x86_const as X
 
-from ark_image import BASE, HEAP, Double, GoOn, Unanswered
+from ark_image import BASE, HEAP, Double, GoOn, Unanswered, UnsetGlobal
 
 M = ctypes.CDLL("libm.so.6")
 # FMalloc's virtual functions, from the jumps of FMemory::Malloc, Realloc and Free.
@@ -401,6 +401,35 @@ def register(a, obj):
     _list_object(a, obj, index)
 
 
+# What only a word on the command line, or saving and loading a file, turns on. The program starts with all of them off.
+SWITCHES_OFF = ("GNoTreebuilding", "UVictoryCore::bForceReturnIsPS4BuildOnPC", "bForceDroppedItemCollisionTrace", "GIsSaveData", "GIsSavingPackage", "GUseItemDupeCheck", "GIsGameInStereoScopic",
+                "GStructureMemOpts", "GIsUnloadingWorld", "GIsGenesis2Map", "bDoDrawDebug", "GIsRequestingExit", "bNoDescriptiveLevel")
+
+
+# Lists and pointers of the program's that hold nothing until something here fills them.
+EMPTY_AT_FIRST = {"WorldSerializedObject::SerializedObjectsStack": 16, "WorldSerializedObject::SerializedObjectsMapStack": 16, "`TThreadSingleton<FThreadIdleStats>::GetTlsSlot'::`2'::TlsSlot": 16, "FSlateApplication::CurrentApplication": 16,
+                  "FUObjectToken::DefaultGetObjectDisplayName": 16, "FUObjectToken::DefaultMessageTokenActivated": 16,
+                  "FMessageLog::GetLog": 16, "FGCObject::GGCObjectReferencer": 8, "UPrimalItem::RawStat_CurrentAccumlated_AddItems": 8}
+
+
+def engine_settings(a):
+    """The engine's own settings (`CVar…`), each as ARK's start-up code makes it: its console manager runs here as in a server."""
+    keeping, a.keeping = a.keeping, True
+    try:
+        for name in [n for n in a.by_name if n.startswith("`dynamic initializer for 'CVar")]:
+            for _ in range(2):
+                try:
+                    a.call(BASE + a.by_name[name][0][0])
+                except UnsetGlobal as e:
+                    a.write(e.address, bytes(4))  # the number it stands for is nought until the setting says otherwise
+                    continue
+                except Unanswered:
+                    pass  # a read of this one is then the error
+                break
+    finally:
+        a.keeping = keeping
+
+
 def weak(a, obj):
     """A `TWeakObjectPtr` to a registered object: its place in the list and its serial number, which is the same here."""
     index = a.u32(obj + 0xC)
@@ -425,6 +454,8 @@ def _object_list(a):
         a.set(at, kind, count, 1)
     a.set(at, kind, "NumElements", OBJECT_SLOTS)
     a.set(at, kind, "MaxElements", OBJECT_SLOTS)
+    # What nobody pointed at weakly so far gets the next number, far from those given here.
+    a.set(at - a.layouts.field("FUObjectArray", "ObjObjects")[0], "FUObjectArray", "MasterSerialNumber", 1 << 20)
 
 
 def construct(a, kind, more=0, before=None):
@@ -509,6 +540,9 @@ def _find_function(of_class):
         if name not in a.functions:
             a.functions[name] = a.alloc(0x100, note=f"function {name}", zero=False, keep=True)
             a.no_code.add(a.functions[name])
+            if not any(n.endswith(f"_event{name}_Parms") for n in a.layouts.places):
+                # A class without such a function is asked for it by name too: like one that takes nothing, it stops nobody.
+                a.set(a.functions[name], "UFunction", "ParmsSize", 0)
         return a.functions[name]
     return find
 
@@ -623,7 +657,12 @@ def install(a):
     # The server was started, with none of the switches that ARK's own makers have.
     a.set_global("FCommandLine::bIsInitialized", b"\1")
     a.set_global("FCommandLine::CmdLine", bytes(2))
-    a.set_global("GNoTreebuilding", b"\0")
+    for switch in SWITCHES_OFF:
+        if a.rva(switch):
+            a.set_global(switch, bytes(4))
+    for name, size in EMPTY_AT_FIRST.items():
+        a.set_global(name, bytes(size))
+    a.set_global("FGenericPlatformTime::SecondsPerCycle", struct.pack("<d", 1e-7))
 
     def depends(a):
         """A material somebody cooked was there first: it is made from nothing a script makes."""

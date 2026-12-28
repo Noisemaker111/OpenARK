@@ -18,6 +18,8 @@ pub fn WireSaid.forget(mut said: WireSaid, guid: u32) { let _ = said.values.remo
 
 /// One value that came.
 pub struct WireNews {
+    priv class: str
+    priv index: u64
     pub name: str
     pub which: u32
     pub v: WireValue
@@ -60,7 +62,7 @@ pub fn WireSaid.hear(mut said: WireSaid, guid: u32, class: str, mut r: ClientBit
             items.known.push(WireItem { object: v.parts[0].n.to_u32(), rounds: 0u32, hardness: 0.0f32, scores: ways[0].2 })
         }
     }
-    for i in came { out.push(WireNews { name: c.values[i].name.clone(), which: c.values[i].which, v: had.lookup(i) ?? c.values[i].ty.nothing() }) }
+    for i in came { out.push(WireNews { class: class.clone(), index: i, name: c.values[i].name.clone(), which: c.values[i].which, v: had.lookup(i) ?? c.values[i].ty.nothing() }) }
     said.values.insert(guid, had)
     out
 }

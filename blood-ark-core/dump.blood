@@ -321,6 +321,9 @@ priv fn native_value(label: str, name: str, b: [u8]) -> DumpValue {
         return math_struct(b, "Vector", ["X", "Y", "Z"])
     } else if name == "Keys" && b.len() == 27u64 {
         return curve_key(b)
+    } else if fstring_at(b, 0u64) is .Some(span) && span.next == b.len() && span.text.starts_with("/") {
+        // In a list a tag says no more than that these are structs: an asset reference is the one that is a path.
+        return .Ref { v: span.text.clone() }
     }
     raw_value(b)
 }

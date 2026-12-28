@@ -57,6 +57,12 @@ test "bag scripts: a creature's inventory begins once, hears what comes and goes
         let .Some(kind) = srv.ensure_dino_species("DungBeetle_Character_BP_C") else { assert false; return }
         let beetle = srv.spawn_wild_dino(kind, Vec3.new(700.0f32, 600.0f32, 9000.0f32), -200.0f32, 10i32, 0.0f32)
         let at: InventoryRef = .Actor { i: beetle }
+        // Awake in the wild it has no inventory to begin.
+        srv.step_bag_scripts()
+        assert !srv.bag_scripts.kept.contains(srv.bag_key(at))
+        srv.gameplay.is_tamed[beetle] = 1u8
+        srv.bag_scripts.looked = 0u64
+        srv.tick_count += EARS_TICKS
         srv.step_bag_scripts()
         let class = "DinoTamedInventoryComponent_Beetle_C"
         assert srv.bag_ran(class, "BPInitializeInventory") && !srv.bag_ran(class, "BPNotifyItemAdded")

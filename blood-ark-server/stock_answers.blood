@@ -141,12 +141,14 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             for _ in 0..outputs.len() { none.push(0u64) }
             let sheet = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: none.clone(), rounded: none.clone(), differ: move none, lines: Vec.new<str>(), subjects: Map.new<str, (u64, u64)>() }
             let inputs = head[1].split(" ")
-            // The native questioner emits all the rows of each function together.
-            if frame {
+            // Native frames and class queries each keep the rows of a function together.
+            let query = function.starts_with("class.") && files[f].name == "class_queries.tsv"
+            if frame || query {
                 let end = h + 1u64
                 while end < lines.len() && !lines[end].starts_with("# ") { end += 1u64 }
                 let batch = lines[h..end].to_vec()
-                let asked = sheet.compare_frames(batch)
+                let asked = if query { sheet.compare_queries(content.roots, batch) } else { sheet.compare_frames(batch) }
+                if query { sheet.values(batch, mut by_value) }
                 let list = std.path.join(lists, "${function.replace("::", ".")}.frames.tsv")
                 std.sys.write_text(list, std.text.join(sheet.lines, "\n"))?
                 std.sys.Stdio.write_out(sheet.report(asked, list))?

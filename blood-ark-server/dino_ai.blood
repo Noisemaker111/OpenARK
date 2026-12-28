@@ -354,7 +354,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         net_updates: chain_f32(body, "NetUpdateFrequency", 0i32, 7.0f32),
         word_spacing: chain_f32(body, "ReplicationIntervalMultiplier", 0i32, 1.0f32),
         replicate_pitch_while_swimming: read_cooked_class_bool(roots, dino.clone(), "bReplicatePitchWhileSwimming") ?? false,
-        is_boss: read_cooked_class_bool(roots, dino.clone(), "bIsBossDino") ?? false,
+        is_boss: look.is_boss_dino(),
         speeds: CreatureSpeeds.of(look, movement),
         stays_here: chain_mark(body, "bPreventUploading", false),
         turning: TurnRules.of(look, movement),
@@ -461,8 +461,10 @@ priv fn read_target_traits(roots: ArkMapRoots, dino: str, brain: str, body: Vec<
     let own = read_class_settings(roots, dino)
     let mind = read_class_settings(roots, brain)
     let marks = 0u32
+    if own.is_corrupted_dino() { marks = marks | TRAIT_CORRUPTED }
+    if own.is_vehicle() { marks = marks | TRAIT_VEHICLE }
     for (name, mark) in [("bIsCarnivore", TRAIT_CARNIVORE), ("bIsBigDino", TRAIT_BIG), ("bIgnoreTargetingCarnivores", TRAIT_SPARES_CARNIVORES), ("bTargetingIgnoreWildDinos", TRAIT_IGNORES_WILD),
-        ("bTargetingIgnoredByWildDinos", TRAIT_IGNORED_BY_WILD), ("bIgnoreTargetingLiveUnriddenDinos", TRAIT_IGNORES_LIVE_UNRIDDEN), ("bIsCorrupted", TRAIT_CORRUPTED), ("bIsVehicle", TRAIT_VEHICLE),
+        ("bTargetingIgnoredByWildDinos", TRAIT_IGNORED_BY_WILD), ("bIgnoreTargetingLiveUnriddenDinos", TRAIT_IGNORES_LIVE_UNRIDDEN),
         ("bPreventTargetingAndMovement", TRAIT_NEVER_WANTED), ("bCanTargetVehicles", TRAIT_TAKES_VEHICLES), ("bIsWaterDino", TRAIT_WATER), ("bIsAmphibious", TRAIT_AMPHIBIOUS), ("bUseAmphibiousTargeting", TRAIT_AMPHIBIOUS),
         ("bFlyerDisableEnemyTargetingMaxDeltaZ", TRAIT_WANTED_AT_ANY_HEIGHT)] { if own.on(name) { marks = marks | mark } }
     for (name, mark) in [("bForceOnlyTargetingPlayers", TRAIT_ONLY_PLAYERS), ("bForceOnlyTargetingPlayerOrTamed", TRAIT_ONLY_PLAYERS_OR_TAMED)] { if mind.on(name) { marks = marks | mark } }

@@ -129,14 +129,56 @@ def compare(made, groups, frames):
     return complete
 
 
+SERVER_OUT = ROOT / "blood-ark-server" / "functions"
+SERVER_NAMESPACE = "blood_ark_server_functions"
+
+
+def write_package(made, groups, out=SERVER_OUT):
+    """Write the generated server Blood package beside `blood-ark-server`."""
+    out.mkdir(parents=True, exist_ok=True)
+    generated = package(made, groups, namespace=SERVER_NAMESPACE, include_lookup=True)
+    for name, text in generated.items():
+        (out / name).write_text(text)
+    for name in ("frame.blood", "numbers.blood"):
+        src = (ROOT / "blood-ark-client/functions" / name).read_text()
+        src = src.replace("namespace blood_ark_functions", f"namespace {SERVER_NAMESPACE}", 1)
+        if name == "frame.blood":
+            src = src.replace(
+                "    odd: bool\n}",
+                "    odd: bool\n    /// Live server execution records newly written fields instead of treating omitted fields as errors.\n    live: bool = false\n}",
+                1,
+            ).replace(
+                "    if there { return }\n    let was = f.find(paths)",
+                '    if there { return }\n    if f.live && !paths.is_empty() {\n        let p = paths[0].clone()\n        let label = if p.starts_with("this.") { "${p[4u64..p.len()]}=" } else { "$p=" }\n        f.parts.push(Part { label, pieces: [Piece { path: p, text: text.clone() }].to_vec(), was: "" })\n        return\n    }\n    let was = f.find(paths)',
+                1,
+            ).replace(
+                "pub fn answer(function: str, frame: str) -> Option<str> {\n",
+                "pub fn answer(function: str, frame: str) -> Option<str> { run_frame(function, frame, false) }\n\n/// Runs the function against live server actor state, recording newly mutated fields.\npub fn run_live(function: str, frame: str) -> Option<str> { run_frame(function, frame, true) }\n\npriv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {\n",
+                1,
+            ).replace(
+                "    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: \"\", named: [], odd: false }",
+                "    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: \"\", named: [], odd: false, live }",
+                1,
+            )
+        (out / name).write_text(src)
+    (out / "package.blood").write_text(
+        '/// Functions of ARK\'s own server in Blood, made from the program\'s machine code by `stock-answers/server_blood.py`:\n'
+        '/// RPC bodies, validators and timed callbacks, each on a struct with the fields it touches.\n'
+        f'Package {{ name: "{SERVER_NAMESPACE}", entry: "{SERVER_NAMESPACE}" }}\n'
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--why", type=Path, help="write the first stop at each unread signature")
     parser.add_argument("--frames", type=Path, help="compare generated Blood with private server questions")
+    parser.add_argument("--write", action="store_true", help="write blood-ark-server/functions/ from the server binary")
     args = parser.parse_args()
     made, groups, reasons = read_all()
     if args.why:
         args.why.write_text("".join(f"{n}\t{why}\n" for n, why in reasons.items()))
+    if args.write:
+        write_package(made, groups)
     if args.frames:
         compare(made, groups, args.frames)
 

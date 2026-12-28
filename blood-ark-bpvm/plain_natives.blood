@@ -1224,6 +1224,14 @@ priv fn call_plain_native(mut host: ArkNativeHost, id: ObjectId, lower: str, arg
                 if !host.lists_nobody { return .None }
                 let on = arg_at(args, 0).as_bool()
                 let other = host.held_flag(id, "bContainerActivated") != on
+                // Who asked may have asked already; it is asked again.
+                if on && other && host.held(id, "Role").as_i32() == 3i32 {
+                    let .Some(may) = host.try_native(id, "CanBeActivated", []) else { return .None }
+                    if !may.as_bool() { return .Some(.None) }
+                }
+                let now = host.world_time_seconds()
+                host.keep(id, "LastActiveStateChangeTime", .Double(now))
+                if other { host.keep(id, if on { "LastActivatedTime" } else { "LastDeactivatedTime" }, .Double(now)) }
                 host.keep(id, "bContainerActivated", .Bool(on))
                 if other { let _ = host.raise_if(id, "bUseBPActivated", if on { "BPContainerActivated" } else { "BPContainerDeactivated" }, []) }
                 return .Some(.None)

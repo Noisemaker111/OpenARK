@@ -1,0 +1,269 @@
+/// Build the shared call sheet from cooked classes. Resolve the owner before considering any function name.
+namespace ark_server_list
+
+struct TypedCall {
+    owner: str
+    name: str
+    how: str
+}
+
+struct TargetFile {
+    package: str
+    classes: Vec<(str, str, Vec<str>)>
+    scripts: Vec<(str, str, Vec<TypedCall>)>
+    error: str
+}
+
+fn receiver(e: blood_ark_bpvm.RawExpr, t: blood_ark_bpvm.ScriptTypes, self_class: str) -> str {
+    if e.token == 0x17u8 { return self_class.clone() }
+    if e.args.is_empty() { return "" }
+    if e.token == 0x51u8 && e.args[0] is .Expr(obj) { return receiver(obj.view(), t, self_class) }
+    if (e.token == 0x19u8 || e.token == 0x1au8) && e.args[4] is .Expr(value) { return receiver(value.view(), t, self_class) }
+    if e.args[0] is .Obj(id) {
+        match e.token {
+            0x00u8 | 0x01u8 | 0x02u8 | 0x48u8 | 0x42u8 => { return t.holds.lookup(id) ?? "" }
+            0x13u8 | 0x2eu8 | 0x52u8 | 0x54u8 => { return t.paths.lookup(id) ?? "" }
+            0x1cu8 => { return t.returns.lookup(id) ?? "" }
+            0x20u8 => {
+                if t.holds.lookup(id) is .Some(kind) { return kind.clone() }
+                let path = t.paths.lookup(id) ?? return ""
+                if path.contains(".Default__") { return path.replace(".Default__", ".") }
+            }
+            _ => {}
+        }
+    }
+    ""
+}
+
+fn graph_entry(e: blood_ark_bpvm.RawExpr) -> Option<u64> {
+    if e.args.len() > 1u64 && e.args[1] is .Exprs(params) && !params.is_empty() {
+        let first = params[0]
+        if first.token == 0x25u8 { return .Some(0u64) }
+        if first.token == 0x26u8 { return .Some(1u64) }
+        if first.token == 0x1du8 && first.args[0] is .U32(n) { return .Some(n.to_u64()) }
+        if first.token == 0x2cu8 && first.args[0] is .U8(n) { return .Some(n.to_u64()) }
+    }
+    .None
+}
+
+/// Context applies to the method, while its arguments are evaluated in the caller's frame.
+/// An unknown receiver stays unknown even when the caller itself has a method with that name.
+fn typed_calls(e: blood_ark_bpvm.RawExpr, t: blood_ark_bpvm.ScriptTypes, home: str, context: str,
+               mut calls: Vec<TypedCall>, mut graphs: Vec<(str, u64)>) {
+    if e.token == 0x19u8 || e.token == 0x1au8 || e.token == 0x12u8 {
+        if !e.args.is_empty() && e.args[0] is .Expr(obj) {
+            typed_calls(obj.view(), t, home, context, mut calls, mut graphs)
+            if e.args.len() > 4u64 && e.args[4] is .Expr(body) {
+                typed_calls(body.view(), t, home, receiver(obj.view(), t, home), mut calls, mut graphs)
+            }
+        }
+        return
+    }
+    // A delay resumes the named graph on its callback object at the linkage stored in FLatentActionInfo.
+    if e.token == 0x2fu8 && e.args[0] is .Obj(id) && t.paths.lookup(id) == .Some("/Script/Engine.LatentActionInfo")
+        && e.args[2] is .Exprs(fields) && fields.len() >= 4u64 && fields[0].token == 0x5bu8 && fields[0].args[0] is .U32(offset)
+        && fields[2].token == 0x21u8 && fields[2].args[0] is .Name(graph) && fields[3].token == 0x17u8
+        && graph.index >= 0i32 && graph.index.to_u64() < t.names.len() && graph.instance == 0i32 {
+        let name = t.names[graph.index.to_u64()]
+        if name.starts_with("ExecuteUbergraph_") { graphs.push((name.clone(), offset.to_u64())) }
+    }
+    let (owner, name, how) = ("", "", "")
+    if (e.token == FINAL_CALL || e.token == 0x63u8) && e.args[0] is .Obj(id) {
+        if t.paths.lookup(id) is .Some(path) {
+            let at = path.rfind(".") catch { NotFound => 0u64 }
+            if at > 0u64 { owner = path[0u64..at].clone(); name = path[at + 1u64..path.len()].clone(); how = "final" }
+        }
+    } else if (e.token == VIRTUAL_CALL || e.token == INSTANCE_DELEGATE || e.token == BIND_DELEGATE) && e.args[0] is .Name(n) {
+        if n.index >= 0i32 && n.index.to_u64() < t.names.len() {
+            name = t.names[n.index.to_u64()].clone()
+            if n.instance > 0i32 { name = "${name}_${n.instance - 1i32}" }
+            owner = context.clone()
+            how = if context == home { "self" } else { "context" }
+            if e.token == INSTANCE_DELEGATE { owner = home.clone(); how = "delegate" }
+            if e.token == BIND_DELEGATE && e.args[2] is .Expr(obj) { owner = receiver(obj.view(), t, home); how = "bind" }
+        }
+    }
+    // Only the setter registers the callback. Other timer operations also carry a function name.
+    if owner == "/Script/Engine.KismetSystemLibrary" && (name == "K2_SetTimer" || name == "K2_SetTimerForNextTick")
+        && e.args[1] is .Exprs(params) && params.len() >= 2u64 && params[1].token == 0x1fu8 && params[1].args[0] is .CStr(bytes) && bytes.len() > 1u64 {
+        let on = receiver(params[0], t, home)
+        if !on.is_empty() {
+            calls.push(TypedCall { owner: move on, name: std.text.from_utf8_lossy(bytes.view_of()[0u64..bytes.len() - 1u64]), how: "timer" })
+        }
+    }
+    if !owner.is_empty() && !name.is_empty() {
+        if name.starts_with("ExecuteUbergraph_") && owner == home {
+            if graph_entry(e) is .Some(entry) { graphs.push((name.clone(), entry)) }
+        } else if owner.starts_with("/Game/") || how != "final" {
+            calls.push(TypedCall { owner: move owner, name: move name, how: move how })
+        }
+    }
+    for i in 0..e.args.len() {
+        match e.args[i] {
+            .Expr(sub) => { typed_calls(sub.view(), t, home, context, mut calls, mut graphs) }
+            .Exprs(list) => { for k in 0..list.len() { typed_calls(list[k], t, home, home, mut calls, mut graphs) } }
+            _ => {}
+        }
+    }
+}
+
+/// Like script_code.py, follow both exits of a conditional and the continuation of a pushed flow.
+/// A computed jump into a shared event graph is replaced by the calling event's literal entry offset.
+fn calls_from(t: blood_ark_bpvm.ScriptTypes, start: u64, by_name: Map<str, u64>, offsets: Vec<Map<u64, u64>>) -> Vec<TypedCall> {
+    let home = t.functions[start].0
+    let calls = Vec.new<TypedCall>()
+    let pending: Vec<(str, u64)> = [(t.functions[start].1.clone(), 0u64)]
+    let seen: Set<str> = Set.new()
+    while !pending.is_empty() {
+        let (name, entry) = pending.pop() catch { NotFound => break }
+        let which = by_name.lookup("$home::$name") ?? continue
+        let code = t.functions[which].2
+        let todo: Vec<u64> = [entry]
+        while !todo.is_empty() {
+            let pc = todo.pop() catch { NotFound => break }
+            let at = offsets[which].lookup(pc) ?? continue
+            if !seen.insert("$which/$at") { continue }
+            let e = code.exprs[at]
+            let op = e.token
+            typed_calls(e, t, home, home, mut calls, mut pending)
+            if (op == 0x06u8 || op == 0x07u8 || op == 0x4cu8) && e.args[0] is .U32(target) { todo.push(target.to_u64()) }
+            if op == 0x06u8 || op == 0x04u8 || op == 0x4du8 || op == 0x4eu8 || op == 0x53u8 { continue }
+            todo.push(pc + blood_ark_bpvm.calc_raw_expr_mem_size(e))
+        }
+    }
+    calls
+}
+
+fn target_file(f: ContentFile) -> TargetFile needs { std.sys.Fs } {
+    let out = TargetFile { package: f.package.clone(), classes: [], scripts: [], error: "" }
+    let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(f.path)) catch { std.sys.IoError { .. } => { out.error = "cannot open"; return out } }
+    let types = blood_ark_bpvm.list_script_types(map.view_of(), f.package) catch {
+        blood_ark_bpvm.LoaderError { detail } => {
+            std.ReadMap.close(move map) catch { std.os.Errno { .. } => {} }
+            out.error = detail.clone()
+            return out
+        }
+    }
+    std.ReadMap.close(move map) catch { std.os.Errno { .. } => {} }
+    let by_name: Map<str, u64> = Map.new()
+    let offsets = Vec.new<Map<u64, u64>>()
+    for i in 0..types.functions.len() {
+        let fcn = types.functions[i]
+        by_name.insert("${fcn.0}::${fcn.1}", i)
+        let offset: Map<u64, u64> = Map.new()
+        let pc = 0u64
+        for j in 0..fcn.2.exprs.len() { offset.insert(pc, j); pc += blood_ark_bpvm.calc_raw_expr_mem_size(fcn.2.exprs[j]) }
+        offsets.push(move offset)
+    }
+    for i in 0..types.functions.len() {
+        let fcn = types.functions[i]
+        if !fcn.1.starts_with("ExecuteUbergraph_") {
+            out.scripts.push((fcn.0.clone(), fcn.1.clone(), calls_from(types, i, by_name, offsets)))
+        }
+    }
+    out.classes = types.classes
+    out
+}
+
+struct ScriptIndex {
+    parent: Map<str, str>
+    faces: Map<str, Vec<str>>
+    defined: Map<str, str>
+    below: Map<str, Vec<str>>
+}
+
+fn ScriptIndex.add(mut idx: ScriptIndex, class: str, name: str, key: str) {
+    idx.defined.insert("$class::$name", key.clone())
+    let at = class.clone()
+    for _ in 0..64u64 {
+        if idx.faces.get_view(at) is .Some(faces) {
+            for j in 0..faces.len() {
+                let members = idx.below.remove("${faces[j]}::$name") ?? Vec.new<str>()
+                members.push(key.clone())
+                idx.below.insert("${faces[j]}::$name", move members)
+            }
+        }
+        at = idx.parent.lookup(at) ?? break
+        if at.is_empty() { break }
+        let members = idx.below.remove("$at::$name") ?? Vec.new<str>()
+        members.push(key.clone())
+        idx.below.insert("$at::$name", move members)
+    }
+}
+
+fn ScriptIndex.resolve(idx: ScriptIndex, call: TypedCall) -> Vec<str> {
+    let out = Vec.new<str>()
+    let at = call.owner.clone()
+    for _ in 0..64u64 {
+        if idx.defined.lookup("$at::${call.name}") is .Some(key) { out.push(key.clone()); break }
+        if call.how == "final" { break }
+        at = idx.parent.lookup(at) ?? break
+    }
+    if call.how != "final" && idx.below.get_view("${call.owner}::${call.name}") is .Some(members) {
+        for j in 0..members.len() { out.push(members[j].clone()) }
+    }
+    out
+}
+
+pub fn write_script_targets(roots: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
+    let wanted: Set<str> = Set.new()
+    let packages: Set<str> = Set.new()
+    for dir in ["ark-server-list", "ark-client-list"] {
+        let k = read_script_list(dir)?
+        for i in 0..k.entries.len() {
+            let _ = wanted.insert(k.entries[i].key.clone())
+            let _ = packages.insert(k.entries[i].key.split("::")[0].clone())
+        }
+    }
+    let files = Vec.new<ContentFile>()
+    for r in 0..roots.len() {
+        let found = content_files(roots[r])
+        for f in found { if !f.is_map || packages.contains(f.package) { files.push(f.clone()) } }
+    }
+    let cooked = std.tasks.par_map_dynamic(files, 8u64, { f => target_file(f) })
+    let index = ScriptIndex { parent: Map.new(), faces: Map.new(), defined: Map.new(), below: Map.new() }
+    let seen: Set<str> = Set.new()
+    for f in cooked {
+        if !f.error.is_empty() && packages.contains(f.package) { fail ReadFault { what: "${f.package}: ${f.error}" } }
+        for c in f.classes {
+            index.parent.insert(c.0.clone(), c.1.clone())
+            index.faces.insert(c.0.clone(), c.2.clone())
+        }
+    }
+    for f in cooked {
+        for s in f.scripts {
+            let key = "${f.package}::${s.1}"
+            if wanted.contains(key) {
+                if !seen.insert(key.clone()) { fail ReadFault { what: "ambiguous cooked script $key" } }
+                index.add(s.0, s.1, key)
+            }
+        }
+    }
+    if seen.len() != wanted.len() {
+        let all = wanted.items_view()
+        for i in 0..all.len() { if !seen.contains(all[i]) { fail ReadFault { what: "${seen.len()} of ${wanted.len()} scripts read, missing ${all[i]}" } } }
+    }
+    let rows = Vec.new<str>()
+    for f in cooked {
+        for s in f.scripts {
+            let key = "${f.package}::${s.1}"
+            if !wanted.contains(key) { continue }
+            let sent: Set<str> = Set.new()
+            for call in s.2 {
+                let to = index.resolve(call)
+                for j in 0..to.len() {
+                    if sent.insert(to[j].clone()) {
+                        let via = if call.owner == s.0 { call.how.clone() } else { "${call.how} ${call.owner}" }
+                        rows.push("$key\t${to[j]}\t$via")
+                    }
+                }
+            }
+        }
+    }
+    rows.sort()
+    let b = std.bytes.Bytes.new()
+    b.push_str("# caller\tcallee\tresolution and receiver\n")
+    for row in rows { b.push_str(row); b.push_byte(10u8) }
+    save("ark-server-list/script-targets.tsv", move b)?
+    say("${seen.len()} distinct scripts from ${packages.len()} packages, ${rows.len()} resolved calls")
+}

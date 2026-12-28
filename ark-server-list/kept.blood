@@ -112,6 +112,13 @@ fn write_cooked(dir: str, move entries: Vec<ContentEntry>, gone: Vec<LeftOut>, k
     for i in 0..names.len() { let at = names[i].find("::") catch { NotFound => continue }; let _ = used.insert(names[i][0u64..at].clone()) }
     let reasons = dropped.keys_view()
     for i in 0..reasons.len() { scripts.push_str("-\t${reasons[i]}\t${dropped.lookup(reasons[i]) ?? 0u64}\n") }
+    save("$dir/names.tsv", move table)?
+    if !scripts_only { save("$dir/content.tsv", move content)? }
+    save("$dir/scripts.tsv", move scripts)?
+    if !scripts_only { write_bases(dir, used, bases)? }
+}
+
+pub fn write_bases(dir: str, used: Set<str>, bases: Map<str, str>) needs { std.sys.Fs } fails { ReadFault } {
     let kinds = std.bytes.Bytes.new()
     let natives = used.items_view()
     let done: Set<str> = Set.new()
@@ -123,10 +130,7 @@ fn write_cooked(dir: str, move entries: Vec<ContentEntry>, gone: Vec<LeftOut>, k
             at = base
         }
     }
-    save("$dir/names.tsv", move table)?
-    if !scripts_only { save("$dir/content.tsv", move content)? }
-    save("$dir/scripts.tsv", move scripts)?
-    if !scripts_only { save("$dir/classes.tsv", move kinds)? }
+    save("$dir/classes.tsv", move kinds)?
 }
 
 fn ids_of(s: str) -> Vec<u64> {
@@ -137,12 +141,18 @@ fn ids_of(s: str) -> Vec<u64> {
     out
 }
 
+pub fn read_bases(dir: str) -> Map<str, str> needs { std.sys.Fs } fails { ReadFault } {
+    let bases: Map<str, str> = Map.new()
+    let classes = text_of("$dir/classes.tsv")?.lines()
+    for i in 0..classes.len() { let c = classes[i].split("\t"); if c.len() == 2u64 { bases.insert(c[0].clone(), c[1].clone()) } }
+    bases
+}
+
 pub fn read_content_list(dir: str) -> Kept needs { std.sys.Fs } fails { ReadFault } {
     let out = Kept { names: [], bases: Map.new(), entries: [], left_out: [] }
     let names = text_of("$dir/names.tsv")?.lines()
     for i in 0..names.len() { out.names.push(names[i].clone()) }
-    let classes = text_of("$dir/classes.tsv")?.lines()
-    for i in 0..classes.len() { let c = classes[i].split("\t"); if c.len() == 2u64 { out.bases.insert(c[0].clone(), c[1].clone()) } }
+    out.bases = read_bases(dir)?
     let content = text_of("$dir/content.tsv")?.split("\n")
     for i in 0..content.len() {
         let c = content[i].split("\t")

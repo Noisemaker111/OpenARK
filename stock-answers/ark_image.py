@@ -735,7 +735,10 @@ class Ark:
                 if self.class_names.get(cls := address - self.templates_at - within, "").startswith("/Game/"):
                     self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_templates))
                     return
-        self._stop(Unfilled(address, size, f"read of {self.label(address)}, which nothing filled, by {self.where()}"))
+        label = self.label(address)
+        if label.startswith("memory ARK allocated") and re.match(r"(?:.*::)?(\w+)::\1\+", self.name_of(uc.reg_read(X.UC_X86_REG_RIP))):
+            return  # A constructor sets one bit of a number whose other bits it sets next.
+        self._stop(Unfilled(address, size, f"read of {label}, which nothing filled, by {self.where()}"))
 
     def _write_heap(self, uc, access, address, size, value, _):
         self._keep(address, size)

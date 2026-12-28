@@ -15,8 +15,7 @@ fn ArkServer.apply_mutagen(mut srv: ArkServer, i: u64) {
     let start = srv.level_one(species)
     for stat in 0u64..12u64 {
         let name = if bred { "MutagenLevelBoost_Bred" } else { "MutagenLevelBoost" }
-        let native = if stat == 0u64 || stat == 1u64 || stat == 7u64 || stat == 8u64 { if bred { 1.0f32 } else { 5.0f32 } } else { 0.0f32 }
-        let points = srv.mode_number("$name[$stat]", native).to_i32()
+        let .Some(.Whole { v: points }) = srv.config_scalar("ShooterGameMode", "$name[$stat]") else { continue }
         if points <= 0i32 { continue }
         if bred { srv.gameplay.extra_level[i] += points.to_u32().to_u16() } else { srv.gameplay.base_level[i] += points }
         // A stat nothing levels only counts towards the level.

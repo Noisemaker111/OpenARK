@@ -1,0 +1,27 @@
+namespace blood_ark_server
+
+test "reflected settings follow the declaring INI, runtime overrides and array bounds" {
+    let srv = ArkServer.new("Rules", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    let mode = "ShooterGameMode"
+    assert srv.config_scalar(mode, "MutagenLevelBoost[0]") == .Some(.Whole { v: 5i32 })
+    assert srv.config_scalar(mode, "MutagenLevelBoost_Bred[8]") == .Some(.Whole { v: 1i32 })
+    assert srv.config_scalar(mode, "MutagenLevelBoost[12]") == .None
+    assert srv.config_scalar(mode, "MaxConnectionsFromSameIP") == .Some(.Whole { v: -1i32 })
+    assert srv.config_scalar("Actor", "bPreventSaving") == .None
+    srv.script_settings.take_text("[/Script/ShooterGame.ShooterGameMode]\nKillXPMultiplier=0\nbAllowCustomRecipes=False\nMutagenLevelBoost[0]=9\n[ServerSettings]\nKillXPMultiplier=7", true)
+    srv.bp_runtime.host.ini.take_text("[/Script/ShooterGame.ShooterGameMode]\nKillXPMultiplier=8", false)
+    assert srv.mode_number("KillXPMultiplier", 1.0f32) == 0.0f32
+    assert srv.config_scalar(mode, "ballowcustomrecipes") == .Some(.Flag { v: false })
+    assert srv.config_scalar(mode, "MutagenLevelBoost[0]") == .Some(.Whole { v: 9i32 })
+    assert srv.config_scalar(mode, "MutagenLevelBoost[1]") == .Some(.Whole { v: 5i32 })
+    srv.bp_runtime.host.runtime_ini_overrides.insert("/script/shootergame.shootergamemode\u{0000}killxpmultiplier", "2.5")
+    assert srv.mode_number("KillXPMultiplier", 1.0f32) == 2.5f32
+}
+
+test "reflected settings keep explicit class overrides above declaring defaults" {
+    let own = ClassSettings.known_by(["primaldinocharacter", "primalcharacter", "actor"])
+    assert own.on("bActorEnableCollision")
+    own.values.insert("bActorEnableCollision", .Flag { v: false })
+    assert !own.on("bActorEnableCollision")
+    assert own.scalar("MissingProperty") == .None
+}

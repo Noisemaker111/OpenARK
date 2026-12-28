@@ -112,3 +112,12 @@ test "client start log reads the cooked package on eager and lazy loads" {
         }
     }
 }
+
+test "a client does not execute a server script locally" {
+    let (host, actor) = told_host(0x0020_0040u32)?
+    host.is_server = false
+    host.is_dedicated_server = false
+    let _ = host.raise(actor, "Ask", [])
+    assert(!ran(host, actor) && host.remote_calls.len() == 1u64)
+    assert(host.remote_calls[0].function == "Tell" && host.remote_calls[0].object == actor)
+}

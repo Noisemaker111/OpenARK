@@ -54,7 +54,7 @@ priv fn read_ours(path: str, shown: str, mut ours: OurCode) needs { std.sys.Fs }
         let at = "$shown:${i + 1u64}"
         if line.starts_with("//") {
             if line.contains("@derived") { cite(line, at, mut ours) }
-            if line.contains("@runs ") { note_runs(line, mut ours) }
+            if line.contains("@runs ") { note_runs(line, mut ours.runs) }
             if line.contains("@node ") { note_node(line, mut ours) }
             continue
         }
@@ -133,15 +133,15 @@ fn note_node(line: str, mut ours: OurCode) {
     if !class.is_empty() { ours.nodes.insert(move class, move functions) }
 }
 
-fn note_runs(line: str, mut ours: OurCode) {
+pub fn note_runs(line: str, mut runs: Set<str>) {
     let words = line.split(" ")
     let mods = words.contains("mods")
     let events = Vec.new<str>()
     let left_out = false
     for i in 0..words.len() {
         if words[i] == "except" { left_out = true; continue }
-        if words[i].contains("::") { let _ = ours.runs.insert(if mods { "mods ${words[i]}" } else { words[i].clone() }); events.push(words[i].clone()) } else if left_out {
-            for k in 0..events.len() { let parts = events[k].split("::"); let _ = ours.runs.insert("not ${words[i]}::${parts[1]}") }
+        if words[i].contains("::") { let _ = runs.insert(if mods { "mods ${words[i]}" } else { words[i].clone() }); events.push(words[i].clone()) } else if left_out {
+            for k in 0..events.len() { let parts = events[k].split("::"); let _ = runs.insert("not ${words[i]}::${parts[1]}") }
         }
     }
 }

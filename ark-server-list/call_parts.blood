@@ -1,0 +1,35 @@
+/// A call has several bodies in the server image. The list of them comes from the
+/// native questioner's symbol selection. Only a full native effect compares the
+/// result, writes and ordered calls together.
+namespace ark_server_list
+
+priv fn positive_count(text: str) -> bool {
+    let n = std.num.parse_u64(text) catch { _ => return false }
+    n > 0u64
+}
+
+fn note_exact_calls(parts: str, verdicts: str, mut exact: Set<str>) {
+    let complete: Set<str> = Set.new()
+    let incomplete: Set<str> = Set.new()
+    let rows = verdicts.lines()
+    for i in 0..rows.len() {
+        let c = rows[i].split("\t")
+        if c.len() < 2u64 || c[1] != "effect" { continue }
+        if c.len() < 8u64 || c[6] != c[7] || !positive_count(c[6]) || !positive_count(c[2]) {
+            let _ = incomplete.insert(c[0].clone())
+            continue
+        }
+        if exact.contains(c[0]) { let _ = complete.insert(c[0].clone()) }
+    }
+    let calls = parts.lines()
+    for i in 0..calls.len() {
+        let row = calls[i].split("\t")
+        if row.len() != 2u64 || row[0].is_empty() { continue }
+        let names = row[1].split(" ")
+        if !names.contains("${row[0]}_Implementation") { continue }
+        let open = for n in 0..names.len() {
+            if !complete.contains(names[n]) || incomplete.contains(names[n]) { break true }
+        } else { false }
+        if !open { let _ = exact.insert("call ${row[0]}") }
+    }
+}

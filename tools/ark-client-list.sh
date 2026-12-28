@@ -35,10 +35,30 @@ PYTHON
     else
       awk -F '\t' '$4 == "ARK" && $2 ~ /^\/Game\// { sub("^/Game/", "ShooterGame/Content/", $2); print $2 ".uasset"; print $2 ".umap" }' ark-server-list/content.tsv | LC_ALL=C sort -u >"$work/script-packages"
       ARK_DOWNLOADER=${ARK_DOWNLOADER:-$work/steam} ARK_SERVER_DIR=$game ARK_FILES=$work/script-packages bash tools/runner-content.sh
+      # A replicated field can refer to an enum or a struct which in turn uses another type.
+      # Complete the partial download before walking the decoder. A user-supplied tree stays untouched.
+      local missing=$work/field-types last=$work/field-types.previous
+      : >"$last"
+      while true; do
+        blood run ark-client-list -- script-field-types "$game/ShooterGame/Content" >"$missing"
+        [ -s "$missing" ] || break
+        if cmp -s "$missing" "$last"; then cat "$missing" >&2; return 1; fi
+        cp "$missing" "$last"
+        ARK_REFRESH=1 ARK_MODS=" " ARK_DOWNLOADER=${ARK_DOWNLOADER:-$work/steam} ARK_SERVER_DIR=$game ARK_FILES=$missing bash tools/runner-content.sh
+      done
       set -- "$game/ShooterGame/Content"
     fi
   fi
   blood run ark-client-list -- scripts "$cache/decompiled/client" "$engine/ShooterGame.exe" "$types" "$tables" "$regs" "$@"
+  blood run ark-client-list -- script-targets "$@"
+  # Keep a binding only on the package that defines the listed event. Inherited listeners appear on
+  # many classes, and two properties on one class can name the same listener.
+  awk -F '\t' '/^@/ { print substr($1,2) }' ark-client-list/scripts.tsv | LC_ALL=C sort -u >"$work/bound-packages"
+  blood run blood-ark-client -- script-fields "$work/bound-packages" "$@" >"$work/bound-fields"
+  awk -F '\t' 'NR == FNR { if (/^@/) p = substr($1,2); else if ($3 == "e") event[p,$1] = 1; next } ($1,$3) in event' \
+    ark-client-list/scripts.tsv "$work/bound-fields" >"$work/script-bindings.tsv"
+  test -s "$work/script-bindings.tsv"
+  mv "$work/script-bindings.tsv" ark-client-list/script-bindings.tsv
 }
 if [ "${1:-}" = scripts ]; then shift; client_scripts "$@"; exit; fi
 
@@ -72,4 +92,15 @@ part maps-other '^ShooterGame/Content/(?!Mods/)(?!Maps/(Genesis2|Genesis|Abyss|T
 for mod in CrystalIsles LostIsland Ragnarok FjordurOfficial TheCenter Valguero; do part "maps-$mod" "^ShooterGame/Content/Mods/$mod/.*\.umap$"; done
 part maps-mods '^ShooterGame/Content/Mods/(?!(CrystalIsles|LostIsland|Ragnarok|FjordurOfficial|TheCenter|Valguero)/).*\.umap$'
 blood run ark-client-list -- build "$cache/decompiled/client" "$engine/ShooterGame.exe" "$tables" "$sky" "$notes"
+# What no player's game can run, walked in its machine code from its start; it needs the list that was just made.
+unreached() {
+  local venv=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}/venv marks=$cache/client-marks.tsv
+  [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+  "$venv/bin/python" -c 'import iced_x86, numpy, unicorn' 2>/dev/null || "$venv/bin/pip" install -q numpy unicorn==2.1.4 iced-x86==1.21.0
+  git fetch -q origin client-list
+  git show FETCH_HEAD:marks.tsv >"$marks"
+  "$venv/bin/python" stock-answers/client_reach.py "$cache/decompiled/client" "$cache/client-calls.tsv" "$marks"
+  blood run ark-client-list -- reasons
+}
+unreached
 client_scripts

@@ -48,6 +48,10 @@ runtime library calls before the reader can emit Blood.
 What cannot be read, and why, is kept outside git for as long as the reader's files are what they are. A run that was cut off (all
 parts take more than five minutes the first time) goes on from there when it is started again.
 
+Before emitting the defaults for `ArkProgram`, the client reader initializes the same offline level as the native
+questions. This supplies values set during world creation, including the clock's seconds per cycle. It runs after
+symbolic reading so the question hooks do not change which machine instructions the reader sees.
+
 What a function reads beyond its own fields comes in as arguments:
 
 - A list is a `Vec` in the struct that holds it. A loop over it is a loop in Blood; one whose rounds are known is written out.

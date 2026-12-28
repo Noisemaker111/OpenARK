@@ -20,6 +20,42 @@ fn lerr(msg: str) -> LoaderError {
     LoaderError { detail: msg.clone() }
 }
 
+/// A replicated Blueprint field in UClass link order. Arrays carry the property kind of the element.
+@derive(Eq, Show)
+pub struct ReplicatedField {
+    pub name: str
+    pub kind: str
+    pub many: u32
+    pub inner: str
+    pub holds: str
+    pub notify: str
+}
+
+/// @derived UClass::SetUpRuntimeReplicationData, UProperty::Serialize, CPF_Net
+priv fn net_properties(pkg: ParsedPkg, fields: Map<i32, DecodedField>, first: i32) -> Vec<ReplicatedField> {
+    let out = Vec.new<ReplicatedField>()
+    let next = first
+    for _ in 0..fields.len() {
+        if next <= 0i32 { break }
+        let f = fields.get_view(next) ?? break
+        next = f.next
+        if (f.prop_flags & 0x20u64) == 0u64 || f.array_dim <= 0i32 { continue }
+        out.push(field_shape(pkg, fields, f))
+    }
+    out
+}
+
+priv fn field_shape(pkg: ParsedPkg, fields: Map<i32, DecodedField>, f: DecodedField) -> ReplicatedField {
+    let inner = ""
+    let holds = f.holds
+    if f.prop_class == "ArrayProperty" && fields.get_view(f.holds) is .Some(element) {
+        inner = element.prop_class.clone()
+        holds = element.holds
+    }
+    ReplicatedField { name: f.name.clone(), kind: f.prop_class.clone(), many: f.array_dim.to_u32(),
+        inner, holds: if holds == 0i32 { "" } else { resolve_pkg_sym(pkg, holds).name }, notify: f.notify.clone() }
+}
+
 /// Summary of Blueprint artifacts extracted from one cooked `.uasset` package.
 pub struct LoadedPackage {
     pub classes: Vec<str>
@@ -29,6 +65,9 @@ pub struct LoadedPackage {
     pub super_packages: Vec<str>
     /// Imported `/Game/...` package paths for Blueprint classes, function libraries, structs, and components.
     pub dep_packages: Vec<str>
+    /// Imports needed to run methods, apart from parents. Class references in defaults may name thousands
+    /// of other actors whose own scripts are only needed when those actors are made.
+    pub script_packages: Vec<str> = []
 }
 
 pub fn LoadedPackage.empty() -> LoadedPackage {
@@ -590,6 +629,16 @@ fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<Proper
     read_props_with_imports(pkg, mut r, data, mut imports)?
 }
 
+/// A reference that loads nothing by itself: the file holds the path of what it names.
+priv fn is_asset_reference(type_name: str) -> bool {
+    eq_ignore_ascii_case(type_name, "AssetObjectProperty") || eq_ignore_ascii_case(type_name, "AssetClassProperty")
+}
+
+/// @derived UE4.5 FArchive::operator<<(FStringAssetReference&): its path is all the file holds of it
+priv fn asset_path_struct(kind: str, path: str) -> Value {
+    .Struct { type_name: kind.clone(), fields: [StructFieldEntry { name: "AssetLongPathname", val: .Str(path.clone()) }] }
+}
+
 /// Preserve references to other packages alongside the VM values of a placement. Imported assets
 /// have paths in the file but no VM object id. Nested fields belong to their own property scope.
 priv fn read_props_with_imports(pkg: ParsedPkg, mut r: PkgReader, data: [u8], mut imports: Vec<(str, str)>) -> Vec<PropertyEntry> fails { LoaderError } {
@@ -653,7 +702,7 @@ priv fn read_props_with_imports(pkg: ParsedPkg, mut r: PkgReader, data: [u8], mu
             .Float(std.f32.from_bits(pr_u32(mut r, data)?))
         } else if eq_ignore_ascii_case(type_name, "DoubleProperty") && usize_val == 8 {
             .Double(std.f64.from_bits(pr_u64(mut r, data)?))
-        } else if eq_ignore_ascii_case(type_name, "StrProperty") || eq_ignore_ascii_case(type_name, "AssetObjectProperty") || eq_ignore_ascii_case(type_name, "AssetClassProperty") {
+        } else if eq_ignore_ascii_case(type_name, "StrProperty") || is_asset_reference(type_name) {
             .Str(pr_fstring(mut r, data)?)
         } else if eq_ignore_ascii_case(type_name, "NameProperty") && usize_val == 8 {
             .Name(pkg_name(pkg, pr_name(mut r, data)?))
@@ -720,6 +769,8 @@ priv fn read_props_with_imports(pkg: ParsedPkg, mut r: PkgReader, data: [u8], mu
                         StructFieldEntry { name: "A", val: .Float(ca) },
                     ],
                 }
+            } else if eq_ignore_ascii_case(struct_name, "StringAssetReference") || eq_ignore_ascii_case(struct_name, "StringClassReference") {
+                asset_path_struct(struct_name, pr_fstring(mut r, data)?)
             } else if eq_ignore_ascii_case(struct_name, "Color") && usize_val == 4 {
                 let cb = pr_u8(mut r, data)?
                 let cg = pr_u8(mut r, data)?
@@ -776,7 +827,7 @@ priv fn read_props_with_imports(pkg: ParsedPkg, mut r: PkgReader, data: [u8], mu
                     for _ in 0..cn { arr.push(.Name(pkg_name(pkg, pr_name(mut r, data)?))) }
                 } else if eq_ignore_ascii_case(inner_type, "NameProperty") && usize_val == 4 + cn * 8 {
                     for _ in 0..cn { arr.push(.Name(pkg_name(pkg, pr_name(mut r, data)?))) }
-                } else if eq_ignore_ascii_case(inner_type, "StrProperty") {
+                } else if eq_ignore_ascii_case(inner_type, "StrProperty") || is_asset_reference(inner_type) {
                     let sr = PkgReader { pos: r.pos, end: val_end }
                     let ok = try {
                         for _ in 0..cn { arr.push(.Str(pr_fstring(mut sr, data)?)) }
@@ -830,7 +881,21 @@ priv fn read_props_with_imports(pkg: ParsedPkg, mut r: PkgReader, data: [u8], mu
                     }
                     if !tagged_ok {
                         arr.clear()
-                        if usize_val == 4 + cn * 12 {
+                        let pr = PkgReader { pos: r.pos, end: val_end }
+                        let paths = try {
+                            let all = true
+                            for _ in 0..cn {
+                                let path = pr_fstring(mut pr, data)?
+                                if !path.is_empty() && !path.starts_with("/") { all = false; break }
+                                arr.push(asset_path_struct("StringAssetReference", path))
+                            }
+                            all && pr.pos == val_end
+                        } catch {
+                            LoaderError { .. } => false
+                        }
+                        if !paths { arr.clear() }
+                        if paths {
+                        } else if usize_val == 4 + cn * 12 {
                             for _ in 0..cn {
                                 let x = std.f32.from_bits(pr_u32(mut r, data)?)
                                 let y = std.f32.from_bits(pr_u32(mut r, data)?)
@@ -888,6 +953,7 @@ priv struct DecodedField {
     /// What a property holds: its struct, its class, its enum or an array's inner property.
     holds: i32
     prop_flags: u64
+    notify: str = ""
     /// A function's flags, or a class's.
     func_flags: u32
     script: RawScript
@@ -934,7 +1000,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         let next = pr_i32(mut r, data)?
         let array_dim = pr_i32(mut r, data)?
         let prop_flags = pr_u64(mut r, data)?
-        let _rep = pr_name(mut r, data)?
+        let rep = pr_name(mut r, data)?
         let holds = 0i32
         if layout == LAYOUT_PROP_BOOL {
             pr_skip(mut r, 2)?
@@ -950,6 +1016,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         }
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
+            notify: if pkg_is_none(pkg, rep) { "" } else { pkg_name(pkg, rep) },
             next, super_struct: 0i32, children: 0i32, array_dim, holds, prop_flags, func_flags: 0u32,
             script: RawScript.empty(), func_map: [], interfaces: [], default_object: 0i32,
         }
@@ -1165,6 +1232,68 @@ pub fn list_package_scripts(data: [u8]) -> ScriptListing fails { LoaderError } {
         exports.push(move full)
     }
     ScriptListing { names: pkg.names.clone(), imports: move imports, exports: move exports, functions: move functions }
+}
+
+/// The scorer needs the full owner of each call, including the package. Keep the script bytes in memory only.
+pub struct ScriptTypes {
+    pub names: Vec<str>
+    pub paths: Map<i32, str>
+    pub classes: Vec<(str, str, Vec<str>)>
+    pub holds: Map<i32, str>
+    pub returns: Map<i32, str>
+    pub functions: Vec<(str, str, RawScript)>
+}
+
+fn owned_path(pkg: ParsedPkg, package: str, idx: i32) -> str {
+    let path = pkg_full_path(pkg, idx)
+    if idx > 0i32 { "$package.$path" } else { path }
+}
+
+/// Read the class named by each object or interface property, including a function's return parameter.
+/// @derived UClass::Serialize, UObjectProperty::Serialize, UInterfaceProperty::Serialize, CPF_ReturnParm
+pub fn list_script_types(data: [u8], package: str) -> ScriptTypes fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    let t = ScriptTypes { names: [], paths: Map.new(), classes: [], holds: Map.new(), returns: Map.new(), functions: [] }
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        if export_layout(pkg, e) != LAYOUT_CLASS { continue }
+        let c = decode_field_export(pkg, data, e, LAYOUT_CLASS)?
+        let faces = Vec.new<str>()
+        for j in 0..c.interfaces.len() { faces.push(owned_path(pkg, package, c.interfaces[j])) }
+        t.classes.push((owned_path(pkg, package, i.to_i32() + 1i32), owned_path(pkg, package, c.super_struct), move faces))
+    }
+    if t.classes.is_empty() { return t }
+    for i in 0..pkg.exports.len() {
+        let idx = i.to_i32() + 1i32
+        let e = pkg.exports[i]
+        let layout = export_layout(pkg, e)
+        if layout == LAYOUT_FUNCTION {
+            let f = decode_field_export(pkg, data, e, layout)?
+            t.functions.push((owned_path(pkg, package, e.outer), f.name, f.script))
+        } else if layout == LAYOUT_PROP_OBJ {
+            let kind = pkg_class_of(pkg, e)
+            if kind != "ObjectProperty" && kind != "InterfaceProperty" && kind != "WeakObjectProperty" { continue }
+            let v = decode_field_export(pkg, data, e, layout)?
+            let held = owned_path(pkg, package, v.holds)
+            if (v.prop_flags & 0x400u64) != 0u64 { t.returns.insert(e.outer, held.clone()) }
+            t.holds.insert(idx, move held)
+        }
+    }
+    if t.functions.is_empty() { return t }
+    for i in 0..pkg.imports.len() {
+        let idx = -1i32 - i.to_i32()
+        t.paths.insert(idx, owned_path(pkg, package, idx))
+    }
+    for i in 0..pkg.exports.len() {
+        let idx = i.to_i32() + 1i32
+        let e = pkg.exports[i]
+        if e.class_idx > 0i32 { t.holds.insert(idx, owned_path(pkg, package, e.class_idx)) }
+        if export_layout(pkg, e) == LAYOUT_FUNCTION || export_layout(pkg, e) == LAYOUT_CLASS {
+            t.paths.insert(idx, owned_path(pkg, package, idx))
+        }
+    }
+    t.names = pkg.names.clone()
+    t
 }
 
 priv fn build_pkg_compile_symbols(pkg: ParsedPkg) -> CompileSymbols {
@@ -1423,7 +1552,8 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                 while cur > 0i32 && guard < 1024 {
                     guard += 1
                     let .Some(pf) = fields.get_view(cur) else { break }
-                    defs.push(StructFieldDef { name: pf.name.clone(), is_array: eq_ignore_ascii_case(pf.prop_class, "ArrayProperty") })
+                    defs.push(StructFieldDef { name: pf.name.clone(), is_array: eq_ignore_ascii_case(pf.prop_class, "ArrayProperty"),
+                        wire: if (pf.prop_flags & 0x8000_0000u64) == 0u64 { .Some(field_shape(pkg, fields, pf)) } else { .None } })
                     cur = pf.next
                 }
                 host.register_struct(df.name, move defs)
@@ -1524,6 +1654,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                     interfaces: move ifaces,
                     defaults: move defaults,
                     functions: move fn_map,
+                    replicated: net_properties(pkg, fields, df.children),
                 })
                 summary.classes.push(df.name.clone())
             }
@@ -1555,6 +1686,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
 
     // 6. Collect `/Game/...` Blueprint/Struct/Component dependency package paths for recursive loading
     let seen_deps: Set<str> = Set.new()
+    let script_deps: Set<str> = Set.new()
     for i in 0..pkg.exports.len() {
         let idx = i.to_i32() + 1i32
         if fields.get_view(idx) is .Some(df) {
@@ -1589,6 +1721,10 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
         let imp_idx = -(i.to_i32() + 1i32)
         if import_root_game_pkg(pkg, imp_idx) is .Some(gp) {
             let low_gp = ascii_lower(gp)
+            if (cn == "function" || cn == "userdefinedstruct" || cn == "userdefinedenum" || cn == "scriptstruct"
+                || ascii_lower(pkg_name(pkg, imp.object_name)).starts_with("default__")) && script_deps.insert(low_gp.clone()) {
+                summary.script_packages.push(gp.clone())
+            }
             if seen_deps.insert(move low_gp) {
                 summary.dep_packages.push(move gp)
             }
