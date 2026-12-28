@@ -13,8 +13,8 @@ everything on it is the same. Nothing of the game itself is on them: a list is e
 
 The same answers prove the functions they hang on: [reached.md](reached.md).
 
-Eight still differ. Five have texts in a font *file*, whose letters ARK's FreeType makes a pixel wider or narrower than the
-file says (`CookingUI`, `SteamInventoryPopupUI`, `SubtitlesUI`, `SponsoredModsUI`, `AdminManagement`); two have texts with
+Seven still differ. Four have texts in a font *file*: ours are as wide as the file says, and ARK's FreeType then fits some letters
+to the pixels and makes them one wider or narrower (`CookingUI`, `SubtitlesUI`, `SponsoredModsUI`, `AdminManagement`); two have texts with
 colours or pictures inside (`TutorialUI`, `PauseMenu`); and of `ToolTipWidgetPrimalDinoExtended` we also draw the texts on its
 bars, which the answers do not hold.
 
@@ -34,8 +34,7 @@ are written.
 `python client-answers/change_questions.py <changes.jsonl>` asks what is left, `… <says.jsonl> say` has every element of 24 screens
 say all it can, and `… write <changes.jsonl> <says.jsonl>` writes the answers; asking everything takes ARK's code half an hour.
 
-Five still differ. The letters of a font file are the reason for `UMultiLineEditableTextBox::SetText`,
-`UPrimalRichTextBlock::SetText`, `UPrimalRichTextBlock::SetString` and `UWidget::GetDesiredSize`, as above;
+Four still differ. The letters of a font file are the reason for `UPrimalRichTextBlock::SetText`, `UPrimalRichTextBlock::SetString` and `UWidget::GetDesiredSize`, as above;
 `UTextBlock::SetFontDrawScalar` differs for a size below nothing.
 
 ## The mouse
@@ -49,3 +48,14 @@ within the screen is -1: the element has no number in the outer screen's file.
 
 `python client-answers/pointer_questions.py <mouse.jsonl>` asks what is left (half an hour for all), `… write <mouse.jsonl>` writes
 `answers/mouse.tsv`, of the screens ours draws the same when nothing touches them.
+
+## Keys and the wheel
+
+`python client-answers/pointer_questions.py keys <keys.jsonl>` asks the same application for what no mouse alone does. A box is
+clicked, written in, gone about in with the arrows, Home and End, has letters taken out, and is left with Enter; over anything
+else, a list first, the wheel turns both ways and is followed by a double click. After each step a tenth of a second goes by
+(`SWidget::TickWidgetsRecursively`): a list goes where the wheel sent it and shows its bar, and the caret goes to its letter. `… keys
+write <keys.jsonl>` writes `answers/keys.tsv`. Ours are `umg_pointer.blood` and `umg_scroll.blood`.
+
+The letters written are ones whose width FreeType leaves as the file has it ("A", "b"). Others stand up to a pixel off, for the
+reason above ("c" is one), and are not asked.

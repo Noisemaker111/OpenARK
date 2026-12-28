@@ -59,6 +59,14 @@ def is_const(n, v=None):
 
 def cat(*parts):
     """Low bits first."""
+    # Kept with the nodes, since it is made of them: a choice of choices would be put together again at every level.
+    key = ("cat of", *(id(p) for p in parts))
+    if key not in Node.made:
+        Node.made[key] = joined(parts)
+    return Node.made[key]
+
+
+def joined(parts):
     out = []
     for p in parts:
         for q in p.a if p.op == "cat" else (p,):
@@ -672,6 +680,12 @@ class Reader:
         except NotPlain as e:
             return str(e)
 
+    def along(self, code, start, at):
+        """The instructions from there on, a few at a time: the decoder works through all it is given before it answers."""
+        while some := list(self.p.md.disasm(code[at - start:at - start + 240], at)):
+            yield from some
+            at = some[-1].address + some[-1].size
+
     def ways(self, start, size):
         blocks, todo, tables = {}, [start], {}
         code = self.a.read(start, size)
@@ -680,7 +694,7 @@ class Reader:
             if at in blocks:
                 continue
             here, here_at = [], at
-            for insn in self.p.md.disasm(code[at - start:], at):
+            for insn in self.along(code, start, at):
                 here.append(insn)
                 name = insn.mnemonic
                 if name == "ret" or name == "int3":
