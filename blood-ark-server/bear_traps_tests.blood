@@ -47,7 +47,7 @@ test "over UDP a bear trap holds the survivor who steps in, hurts them, and lets
         srv.step_bear_traps()
         assert srv.structures.structures[0].sprung && srv.is_held_fast(ai)
         assert std.f32.abs(whole - srv.actors.health[ai] - 50.0f32) < 0.01f32
-        srv.handle_server_move(0u64, ServerMoveArgs {
+        srv.take_client_move(0u64, ai, "ServerMove", ServerMoveArgs {
             timestamp: 5.0f32, in_accel: Vec3.zero(), client_loc: Vec3.new(x + 60.0f32, y, z), compressed_move_flags: 0u8, client_roll: 0u8,
             view: 0u32, client_movement_base: NetworkGuid.invalid(), client_movement_mode: MODE_WALKING,
         })
