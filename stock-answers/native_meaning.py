@@ -306,6 +306,11 @@ def add(a, b):
             return ite(a.a[0], add(a.a[1], b), add(a.a[2], b))
     if "unk" in (a.op, b.op):
         return node("unk", a.w)
+    if a.w == 64 and "sub" in (a.op, b.op):
+        # How far one place is from another is a number, though neither place is.
+        (one, x), (two, y) = linear(a), linear(b)
+        if {k: -v for k, v in one.items()} == two:
+            return const(x + y, 64)
     return node("add", a.w, a, b)
 
 
@@ -475,6 +480,28 @@ class Places:
         if self.made[t] is None:
             raise NotPlain("a type inside itself: " + t)
         return self.made[t]
+
+    def rows(self, t, at=0, depth=0):
+        """The rows of a known length inside a type, outer ones first: `(where, how far apart, how many)`."""
+        if t in ("FString", "FName") or t in NUMBERS or t.endswith(("*", "&")) or t.startswith(("TArray<", "TEnumAsByte<", "enum ")) or depth > 12:
+            return
+        try:
+            _, fields, _ = self.layouts.of(t)
+        except Unanswered:
+            return
+        for name, (off, n, _, bits, decl) in fields.items():
+            if bits:
+                continue
+            each, count = re.sub(r"^(?:(?:const|volatile) )+", "", decl.removesuffix(name).strip()), 1
+            if row := re.fullmatch(r"(.+?) " + re.escape(name) + r"((?:\[\d+\])+)", decl.strip()):
+                each = re.sub(r"^(?:(?:const|volatile) )+", "", row[1])
+                for k in re.findall(r"\d+", row[2]):
+                    count *= int(k)
+                if not count or n % count:
+                    continue
+                yield at + off, n // count, count
+            for i in range(min(count, 64)):
+                yield from self.rows(each, at + off + i * (n // count), depth + 1)
 
     def merge(self, parts):
         parts.sort(key=lambda p: (p.at, p.width))
@@ -1604,6 +1631,50 @@ class Reader:
         self.pointers[base] = p
         return base
 
+    def picks(self, p, n, s=None):
+        """A place in a row of a known length that a number picks: `[(whether it is that one, its place)]`, else `None`."""
+        some, off = linear(p)
+        holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
+        if len(holders) != 1 or len(some) < 2 or holders[0] is node("ptr", 64, "stack", 0):
+            return None
+        holder, = holders
+        kind = None if holder.op == "ptr" else holder.a[-1].to
+        size = 0
+        if kind:
+            try:
+                size = self.places.size(kind)
+            except NotPlain:
+                return None
+        elif holder.op != "ptr":
+            return None
+        inner, at = {}, add(holder, const(off, 64))
+        for x, k in sorted(some.items(), key=lambda t: t[0].n):
+            if x is holder:
+                continue
+            if size and k % size == 0:
+                at = add(at, mul(x, const(k, 64)))
+            else:
+                inner[x] = k
+        if not inner:
+            return None
+        base, off = self.reach(at, s)
+        kind = self.kinds.get(base[0] if isinstance(base, tuple) else base)
+        if not kind or base == "program":
+            return None
+        for start, step, count in self.places.rows(kind):
+            if start <= off < start + step * count and n <= step and not any(k % step for k in inner.values()):
+                break
+        else:
+            return None
+        if count > 64:
+            raise NotPlain("one of a long row")
+        first, more = divmod(off - start, step)
+        index = const(first, 64)
+        for x, k in inner.items():
+            index = add(mul(x, const(k // step, 64)), index)
+        self.assumed.add("a number that picks one of a row of a known length picks one that is there")
+        return [(same(index, const(i, 64)), add(at, const(start + i * step + more - off, 64))) for i in range(count)]
+
     def reach(self, p, s=None):
         """What a pointer points at: `(base, offset)`. A base is what was handed over, what a pointer in it points at, or one
         of a list."""
@@ -1714,6 +1785,11 @@ class Reader:
             p, more = p.a
         if p.op == "ite" and not is_const(p.a[1], 0) and not is_const(p.a[2], 0):
             return ite(p.a[0], self.fetch(add(p.a[1], more), n, s), self.fetch(add(p.a[2], more), n, s))
+        if row := self.picks(add(p, more), n, s):
+            v = self.fetch(row[-1][1], n, s)
+            for c, one in reversed(row[:-1]):
+                v = ite(c, self.fetch(one, n, s), v)
+            return v
         base, off = self.deeper(*self.reach(add(p, more), s), n)
         return self.load(s, base, off, n)
 
@@ -1750,7 +1826,8 @@ class Reader:
             at = self.address(op.mem, insn, s)
             if at.op == "const":
                 raise NotPlain("writes the global " + re.sub(r"\+0x.*", "", self.a.name_of(at.a[0])))
-            self.store(s, *self.deeper(*self.reach(at, s), v.w // 8), v)
+            for c, one in self.picks(at, v.w // 8, s) or [(ONE, at)]:
+                self.store(s, *self.deeper(*self.reach(one, s), v.w // 8), v if c is ONE else ite(c, v, self.fetch(one, v.w // 8, s)))
 
     def condition(self, cc, s):
         if cc not in CONDITIONS:
