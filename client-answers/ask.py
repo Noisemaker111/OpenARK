@@ -30,8 +30,7 @@ else:
     ark_image.PROGRAM = ark_image.PROGRAM.with_name("ShooterGame.exe")
     import engine_calls
 
-    # FName's "the table is ready" flag, from FName::Init's first `cmp byte ptr [rip...]` in the client program.
-    engine_calls.NAMES_READY = 0x4BF2DB9
+    engine_calls.use_client()
 from ark_image import Ark, Unanswered, bits  # noqa: E402
 
 FAMILIES = {}

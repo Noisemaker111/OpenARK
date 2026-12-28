@@ -66,3 +66,29 @@ def same_register(reg, name):
     if reg in ("rsi", "rdi", "rbp", "rsp"):
         return name in (reg, "e"+reg[1:], reg[1:], reg[1:]+"l")
     return name in (reg, reg+"b", reg+"w", reg+"d")
+
+
+def forwarding_slots(program, frame, address, length):
+    """An entry block that adjusts only the stack and this cannot have supplied any extra registers."""
+    from ark_image import BASE, Unanswered
+    if address-BASE not in program.names or length > 64:
+        return 4
+    ops = list(program.md.disasm(program.a.read(address, length), address))
+    if not ops or not ops[-1].group(CS_GRP_CALL) or ops[-1].operands[0].type != x86.X86_OP_IMM:
+        return 4
+    for op in ops[:-1]:
+        if op.mnemonic == "sub" and op.operands[0].reg == x86.X86_REG_RSP:
+            continue
+        if op.mnemonic in ("lea", "mov") and op.operands[0].type == x86.X86_OP_REG and op.operands[0].reg == x86.X86_REG_RCX:
+            continue
+        return 4
+    r = address-BASE
+    try:
+        entry = program.common_call(r) if r in program.folded else program.names[r]
+        if not entry:
+            return 4
+        name, m = entry
+        sig = program.prototype(r, name, m)
+    except Unanswered:
+        return 4
+    return max(1, int(sig.member) + int(frame.storage(sig)) + len(sig.params))

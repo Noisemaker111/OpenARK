@@ -153,7 +153,33 @@ class Program:
         choices = [(name, m) for name, m in self.folded[r] if m and name.rpartition("::")[0] in kinds]
         if len(choices) == 1 and signature(self.signatures.get(choices[0][1], "")).member:
             return choices[0]
-        raise Unanswered("shared call address for " + self.names[r][0])
+        result = self.common_call(r)
+        if not result:
+            raise Unanswered("shared call address for " + self.names[r][0])
+        return result
+
+    @lru_cache(maxsize=4096)
+    def common_call(self, r):
+        """A folded body can still have an unambiguous call frame. Do not pick one alias as its name."""
+        entries = sorted(self.folded[r])
+        published = {k for k, m in entries if m}
+        candidates = [(k, m) for k, m in entries if m or k.replace(" __ptr64", "") not in published]
+        try:
+            sigs = [self.prototype(r, k, m) for k, m in candidates]
+        except Unanswered:
+            return None
+        if len({(s.member, "*" if s.result.endswith(("*", "&")) else s.result, s.params) for s in sigs}) != 1:
+            return None
+        # Prefer a decorated name, which can be read without a private name key.
+        symbol = next((m for k, m in candidates if m in self.signatures), None)
+        if not symbol:
+            return None
+        names = sorted({k for k, _ in candidates})
+        if len(names) > 2:
+            # Large template families may have thousands of aliases. Label the group
+            # by its shortest PDB name and its size, independent of symbol order.
+            names = [min(names, key=len), "+" + str(len(names)-1)]
+        return "folded[" + "/".join(names) + "]", symbol
 
     def order(self, name):
         return min(((r not in self.leaves, -self.callers[r], n, name) for r, n, _ in self.funcs.get(name, ())), default=(True, 0, 1 << 32, name))
