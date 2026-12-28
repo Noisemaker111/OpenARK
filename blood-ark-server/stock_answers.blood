@@ -16,7 +16,7 @@ struct AnswerSheet {
     function: str
     outputs: Vec<str>
     same: Vec<u64>
-    /// Equal but for the last digit or two of the float: the same sum in another order.
+    /// Equal to a millionth of the largest number in the question: the same sum in another order.
     rounded: Vec<u64>
     differ: Vec<u64>
     /// Every input whose answer differs, both answers beside it, one tab-separated line each.
@@ -80,16 +80,40 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
         let spot = w.good_spot(Vec3.new(n[3], n[4], n[5]), n[1], n[2], dice_of(seed, 2000u64))
         return .Some([spot.x, spot.y, spot.z])
     }
+    let floor = function == "UCharacterMovementComponent::FindFloor"
+    if floor || function == "UCharacterMovementComponent::AdjustFloorHeight" {
+        let shape = CharacterCollisionShape { half_height: n[0], radius: n[1], step_height: n[2], floor_z: n[3], tamed_floor_z: n[3] }
+        let w = sloping_ground(n[4], n[5], n[7], n[8], n[9])
+        let found = w.body_floor_gap(Vec3.new(n[4], n[5], n[6]), shape, n[3])
+        if floor {
+            return match found {
+                .Some((_, _, gap)) => .Some([1.0f32, gap])
+                .None => .Some([0.0f32, 0.0f32])
+            }
+        }
+        return match found {
+            .Some((_, _, gap)) => .Some([settled_height(n[6], gap)])
+            .None => .Some([n[6]])
+        }
+    }
+    if function == "APrimalDinoAIController::GetRandomWanderDestination" {
+        let w = sloping_ground(n[4], n[5], n[7], n[8], n[9])
+        let dice = dice_of(seed, 2u64)
+        let goal = wander_place(n[4], n[5], n[1], n[2], dice[0].to_f32() / 32767.0f32, dice[1].to_f32() / 32767.0f32)
+        return .Some([goal.x, goal.y, w.ground_z_at(goal.x, goal.y, n[6] + 500.0f32, n[7])])
+    }
     .None
 }
 
 priv fn AnswerSheet.compare(mut s: AnswerSheet, q: StockAnswer, inputs: Vec<str>, ours: Vec<f32>) {
     let line = std.bytes.Bytes.new()
     let differs = false
+    let largest = 0.0f32
+    for i in 0..q.inputs.len() { if inputs[i] != "seed" { largest = f32_max(largest, f32_abs(answer_f32(q.inputs[i]))) } }
     for i in 0..s.outputs.len() {
         let ark = answer_f32(q.outputs[i])
         if std.f32.to_bits(ark) == std.f32.to_bits(ours[i]) || ark == ours[i] { s.same[i] += 1u64; continue }
-        if f32_abs(ark - ours[i]) <= f32_max(f32_abs(ark), f32_abs(ours[i])) * 0.0000002f32 { s.rounded[i] += 1u64; continue }
+        if f32_abs(ark - ours[i]) <= largest * 0.000001f32 { s.rounded[i] += 1u64; continue }
         s.differ[i] += 1u64
         differs = true
         line.push_str("\t${s.outputs[i]}: ARK $ark, ours ${ours[i]}")

@@ -30,5 +30,7 @@ with its name, never a guess. Asking needs the server program with its symbols a
 
 ## What the answers stand on
 
-The ground is a plane given to both sides, so a difference is in what is done with the ground, not in the ground.
-Every answer is about one body alone on that plane: other bodies, trees and buildings are not asked about yet.
+The ground is a plane given to both sides, so a difference is in what is done with the ground, not in the ground. Like
+ARK's landscape it is a surface: under it there is nothing. "Same but for rounding" is within a millionth of the largest
+number in the question. There is no water, so swimmers are not asked how they stand or wander, and neither are the
+creatures whose Blueprint decides it. Every answer is about one body alone on that plane: other bodies, trees and buildings are not asked about yet.
