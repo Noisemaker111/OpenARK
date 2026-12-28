@@ -18,7 +18,9 @@ runs:
         if ($LASTEXITCODE -ne 0) { throw "Failed to download $zip" }
         $hash = (Get-FileHash "$env:RUNNER_TEMP\$zip" -Algorithm SHA256).Hash.ToLowerInvariant()
         if ($hash -ne $env:BLOOD_ZIP_SHA256) { throw "$zip checksum $hash != pinned $env:BLOOD_ZIP_SHA256" }
-        Expand-Archive "$env:RUNNER_TEMP\$zip" -DestinationPath "$env:RUNNER_TEMP\blood" -Force
+        New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\blood" | Out-Null
+        tar -xf "$env:RUNNER_TEMP\$zip" -C "$env:RUNNER_TEMP\blood"
+        if ($LASTEXITCODE -ne 0) { throw "Failed to unpack $zip" }
         $blood = Get-ChildItem "$env:RUNNER_TEMP\blood" -Recurse -Filter blood.exe | Select-Object -First 1
         if (-not $blood) { throw "$zip holds no blood.exe" }
         $blood.DirectoryName >> $env:GITHUB_PATH
