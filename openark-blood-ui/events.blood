@@ -360,7 +360,8 @@ pub fn apply_backend_event(mut s: AppState, move ev: BackendEvent) {
             merge_steam_detection(mut s, move steam)
             s.sync_wanted = true
             s.uninstall_confirm_armed = false
-            s.banner_text = move text
+            // An update of OpenARK brings its game fixes along; the player hears of both.
+            s.banner_text = if s.banner_text.starts_with("Updated to ") { "${s.banner_text} ${text}" } else { text.clone() }
             s.banner_is_error = is_error
             s.status_kind = 10u64
         }

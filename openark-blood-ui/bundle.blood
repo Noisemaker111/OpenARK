@@ -241,7 +241,7 @@ pub fn apply_client_files(ark_dir: str, steam_root: Option<str>, move files: Cli
         for file in files.files {
             let dest = "${win64}\\${file.rel_path.replace("/", "\\")}"
             // Keep a newer payload the game already took; restore only what is missing.
-            if highest > code && fs_try_read_text(dest).is_some() { continue }
+            if highest > code && fs_path_exists(dest) { continue }
             if atomic_write_verified(dest, file.data.view_of(), .None) is .Err(e) { return .Err(e) }
             record_live_file(ark_dir, file.rel_path, file.data.view_of())
         }

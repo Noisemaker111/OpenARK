@@ -768,6 +768,7 @@ pub fn atomic_write_json_file(path: str, json: str) -> bool needs { std.sys.Fs, 
         true
     } catch { std.sys.IoError { .. } => false }
     if !wrote {
+        let _ = fs_try_remove(tmp)
         return false
     }
     if std.os.target() is .Windows {
