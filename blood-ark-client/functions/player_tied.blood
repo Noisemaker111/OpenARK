@@ -374,6 +374,38 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterPlayerController.use_was_pressed_from_gamepad(this)
             f.give(if given { "T" } else { "F" })
         }
+        "AShooterSpectatorPawn::LookInput" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_pitch: f.f32(["this.OrbitCamRot.Pitch"]) }
+            let arg0 = f.f32(["arg0"])
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_controller = APlayerController { class: f.thing(["this.Controller.Class"]), input_pitch_scale: f.f32(["this.Controller.InputPitchScale"]) }
+            AShooterSpectatorPawn.look_input(mut this, arg0, every_u_class, this_controller, mut f.heard)
+            f.put(["this.OrbitCamRot.Pitch"], f.heard.f32(this.orbit_cam_rot_pitch))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LookUpAtRate" => {
+            let this = AShooterSpectatorPawn { object_flags: f.number(["this.ObjectFlags"]).to_u32(), controller: f.thing(["this.Controller"]), base_look_up_rate: f.f32(["this.BaseLookUpRate"]), b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_pitch: f.f32(["this.OrbitCamRot.Pitch"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { delta_time_seconds: f.f32(["this.Outer.OwningWorld.DeltaTimeSeconds"]) }
+            AShooterSpectatorPawn.look_up_at_rate(mut this, arg0, this_outer, this_outer_owning_world, mut f.heard)
+            f.put(["this.OrbitCamRot.Pitch"], f.heard.f32(this.orbit_cam_rot_pitch))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::TurnAtRate" => {
+            let this = AShooterSpectatorPawn { object_flags: f.number(["this.ObjectFlags"]).to_u32(), controller: f.thing(["this.Controller"]), base_turn_rate: f.f32(["this.BaseTurnRate"]), b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_yaw: f.f32(["this.OrbitCamRot.Yaw"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { delta_time_seconds: f.f32(["this.Outer.OwningWorld.DeltaTimeSeconds"]) }
+            AShooterSpectatorPawn.turn_at_rate(mut this, arg0, this_outer, this_outer_owning_world, mut f.heard)
+            f.put(["this.OrbitCamRot.Yaw"], f.heard.f32(this.orbit_cam_rot_yaw))
+            f.give("-")
+        }
         "AShooterWeapon::CanRun" => {
             let this = AShooterWeapon { b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]), current_state: f.number(["this.CurrentState"]).to_u32(), b_allow_running: f.bool(["this.bAllowRunning"]), b_allow_running_while_reloading: f.bool(["this.bAllowRunningWhileReloading"]), b_allow_running_while_melee_attacking: f.bool(["this.bAllowRunningWhileMeleeAttacking"]) }
             let given = AShooterWeapon.can_run(this)
@@ -481,6 +513,13 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.CurrentAmmoInClip"], "${this.current_ammo_in_clip}")
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
         "AShooterWeapon::UseAlternateAimOffsetAnim" => {
             let this = AShooterWeapon { b_use_alternate_aim_offset: f.bool(["this.bUseAlternateAimOffset"]) }
             let given = AShooterWeapon.use_alternate_aim_offset_anim(this)
@@ -496,13 +535,6 @@ priv fn player_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon_Activated.can_play_fire_effects(this)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_2(function: str, mut f: Frame) -> bool {
-    match function {
         "AShooterWeapon_Climb::AllowStatusRecovery" => {
             let this = AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
             let given = AShooterWeapon_Climb.allow_status_recovery(this)
@@ -561,6 +593,21 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let arg0_at = TArray_FHitResult_TSizedDefaultAllocator_32 { count: f.number(["arg0*#num"]).to_i32() }
             let given = AShooterWeapon_InstantPenetrating.compute_amount_of_hits_to_process(this, arg0, arg1, arg0_at)
             f.give("${given}")
+        }
+        "AShooterWeapon_MeleeLock::PreMeleeAttackCheck" => {
+            let this = AShooterWeapon_MeleeLock { object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_attack_time: f.f64(["this.LastAttackTime"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]) }
+            let this_outer_owning_world_game_state = AShooterGameState { class: f.thing(["this.Outer.OwningWorld.GameState.Class"]), network_time: f.f64(["this.Outer.OwningWorld.GameState.NetworkTime"]) }
+            AShooterWeapon_MeleeLock.pre_melee_attack_check(mut this, every_u_class, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, mut f.heard)
+            f.put(["this.LastAttackTime"], f.heard.f64(this.last_attack_time))
+            f.give("-")
         }
         "AShooterWeapon_Placer::RefreshLeftArmVisibility" => {
             let this = AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), b_hide_left_arm_fpv_when_no_ammo: f.bool(["this.bHideLeftArmFPVWhenNoAmmo"]), b_waiting_for_placement: f.bool(["this.bWaitingForPlacement"]) }
@@ -1094,6 +1141,13 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(f.heard.thing(given))
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalInventoryComponent::GetCraftingSpeed" => {
             let this = UPrimalInventoryComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), crafting_item_speed: f.f32(["this.CraftingItemSpeed"]) }
             let every_u_class: Map<u64, UClass> = Map.new()
@@ -1159,13 +1213,6 @@ priv fn player_tied_2(function: str, mut f: Frame) -> bool {
             let given = UPrimalInventoryComponent.get_equipped_item_of_type(this, arg0, every_u_class, this_equipped_items_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn player_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "UPrimalInventoryComponent::GetFirstUnoccupiedSlot" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.ItemSlots") {
@@ -1789,6 +1836,27 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.Color.A"], f.heard.f32(arg0_at.color_a))
             f.give("-")
         }
+        "UScriptStruct::TCppStructOps<FAvailableMission>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FAvailableMission {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FAvailableMission { mission_class_class: f.thing(["arg0*.MissionClass.Class"]) }
+            UScriptStruct_TCppStructOps_FAvailableMission.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.MissionClass.Class"], f.heard.thing(arg0_at.mission_class_class))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FClimbingTypeSettings>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FClimbingTypeSettings {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FClimbingTypeSettings { wait_time: f.f32(["arg0*.WaitTime"]), stamina_consumption: f.f32(["arg0*.StaminaConsumption"]), consume_durability_multiplier: f.f32(["arg0*.ConsumeDurabilityMultiplier"]), attach_move_trace_distance: f.f32(["arg0*.AttachMoveTraceDistance"]), attach_back_trace_distance: f.f32(["arg0*.AttachBackTraceDistance"]), attach_forward_trace_distance: f.f32(["arg0*.AttachForwardTraceDistance"]) }
+            UScriptStruct_TCppStructOps_FClimbingTypeSettings.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.WaitTime"], f.heard.f32(arg0_at.wait_time))
+            f.put(["arg0*.StaminaConsumption"], f.heard.f32(arg0_at.stamina_consumption))
+            f.put(["arg0*.ConsumeDurabilityMultiplier"], f.heard.f32(arg0_at.consume_durability_multiplier))
+            f.put(["arg0*.AttachMoveTraceDistance"], f.heard.f32(arg0_at.attach_move_trace_distance))
+            f.put(["arg0*.AttachBackTraceDistance"], f.heard.f32(arg0_at.attach_back_trace_distance))
+            f.put(["arg0*.AttachForwardTraceDistance"], f.heard.f32(arg0_at.attach_forward_trace_distance))
+            f.give("-")
+        }
         "UScriptStruct::TCppStructOps<FSlateBrush>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FSlateBrush {  }
             let arg0 = f.thing(["arg0"])
@@ -1821,6 +1889,13 @@ priv fn player_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.bHasUObject_DEPRECATED"], if arg0_at.b_has_u_object_deprecated { "T" } else { "F" })
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn player_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "UScriptStruct::TCppStructOps<FSlateColor>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FSlateColor {  }
             let arg0 = f.thing(["arg0"])

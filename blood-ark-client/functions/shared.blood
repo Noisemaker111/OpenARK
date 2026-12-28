@@ -2774,6 +2774,44 @@ pub fn AShooterPlayerState.is_dino_class_in_order_group(this: AShooterPlayerStat
     (!(arg0 < 0i32) && (v1 && (!(v2 || ((v2 || (way1 != 1u8)) || v2)) && (way6 != 1u8))))
 }
 
+/// @derived ShooterGame.exe AShooterSpectatorPawn::TurnInput
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `AShooterSpectatorPawn` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterSpectatorPawn.turn_input(mut this: AShooterSpectatorPawn, arg0: f32, every_u_class: Map<u64, UClass>, this_controller: APlayerController, mut heard: Heard) {
+    let was_orbit_cam_rot_yaw = this.orbit_cam_rot_yaw
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.controller == 0u64
+    let v2 = this_controller.class == 0u64
+    if !this.b_orbit_camera {
+        heard.call(">APawn::AddControllerYawInput(${heard.thing(ark_place(1, 0))},${heard.f32(arg0)})")
+        if !((arg0 == 0.0f32) || std.f32.is_nan(arg0)) {
+            if this.controller != 0u64 {
+                heard.call(">AController::IsLocalPlayerController(${heard.thing(this.controller)})")
+            }
+        }
+    } else {
+        heard.call(">Cast<APlayerController%3e(${heard.thing(this.controller)})")
+        if this.controller != 0u64 {
+            heard.call(">one of several functions with the same code()")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 13))})")
+            if this_controller.class != 0u64 {
+                x1 = this_controller.class
+                loop {
+                    let v3 = x1 == ark_place(5, 13)
+                    let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                    way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 13)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    x1 = v4
+                }
+            }
+        }
+    }
+    if this.b_orbit_camera {
+        this.orbit_cam_rot_yaw = (was_orbit_cam_rot_yaw + (arg0 * (if (v1 || ((v2 || (way1 != 1u8)) || v1)) { 1.0f32 } else { this_controller.input_yaw_scale })))
+    }
+}
+
 /// @derived ShooterGame.exe FArchive::AtEnd
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 pub fn FArchive.at_end(this: FArchive, mut heard: Heard) -> bool {
@@ -3290,6 +3328,11 @@ pub fn FConsoleVariableRef_int.get_float(this: FConsoleVariableRef_int) -> f32 {
 /// @derived ShooterGame.exe FConstraintInstance::IsTerminated
 pub fn FConstraintInstance.is_terminated(this: FConstraintInstance) -> bool {
     (this.constraint_data == 0u64)
+}
+
+/// @derived ShooterGame.exe FCoreStyle::Get
+pub fn FCoreStyle.get(program: ArkProgram) -> u64 {
+    program.f_core_style_instance_object
 }
 
 /// @derived ShooterGame.exe FDamageEvent::IsOfType
@@ -5291,13 +5334,13 @@ pub fn FMissionWorldIndicator.get_hash(this: FMissionWorldIndicator, every_u_cla
     if this.custom_data_class != 0u64 {
         heard.call(">UPrimalStaticData::StaticClass()")
         heard.call(">UPrimalStaticData::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 13))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 14))})")
         if this.custom_data_class != 0u64 {
             x1 = this.custom_data_class
             loop {
-                let v21 = x1 == ark_place(5, 13)
+                let v21 = x1 == ark_place(5, 14)
                 let v22 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v21 { 1u8 } else if (x1 != ark_place(5, 13)) && (v22 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v21 { 1u8 } else if (x1 != ark_place(5, 14)) && (v22 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v22
             }
@@ -5308,13 +5351,13 @@ pub fn FMissionWorldIndicator.get_hash(this: FMissionWorldIndicator, every_u_cla
         if this.custom_data_class != 0u64 {
             heard.call(">UPrimalStaticData::StaticClass()")
             heard.call(">UPrimalStaticData::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 13))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 14))})")
         }
         if this_custom_data_class.class != 0u64 {
             if this.custom_data_class != 0u64 {
                 heard.call(">UPrimalStaticData::StaticClass()")
                 heard.call(">UPrimalStaticData::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 13))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(this.custom_data_class)},${heard.thing(ark_place(5, 14))})")
             }
             heard.call("><lambda_f12111f4fa1f6f6d53a850bf142aa19e%3e::operator%28%29(${"@stack65723;"},${"${this_custom_data_class_class.internal_index}"})")
             heard.call(">TNumericLimits<unsigned char%3e::Max()")
@@ -5505,6 +5548,47 @@ pub fn FPaintGeometry.get_local_size(this: FPaintGeometry) -> u64 {
 /// @derived ShooterGame.exe FPingData::IsValidPingData
 pub fn FPingData.is_valid_ping_data(this: FPingData) -> bool {
     !((this.ping_id == 0u8) || (this.created_by_player_id == 0u32))
+}
+
+/// @derived ShooterGame.exe FPointDamageEvent::GetBestHitInfo
+pub fn FPointDamageEvent.get_best_hit_info(this: FPointDamageEvent, arg0: u64, arg1: u64, mut arg2: FHitResult, mut arg3: FVector, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
+    arg2.b_blocking_hit = this.hit_info_b_blocking_hit
+    arg2.b_start_penetrating = this.hit_info_b_start_penetrating
+    arg2.b_volatile_collision = this.hit_info_b_volatile_collision
+    arg2.time = this.hit_info_time
+    arg2.location_x = this.hit_info_location_x
+    arg2.location_y = this.hit_info_location_y
+    arg2.location_z = this.hit_info_location_z
+    arg2.normal_x = this.hit_info_normal_x
+    arg2.normal_y = this.hit_info_normal_y
+    arg2.normal_z = this.hit_info_normal_z
+    arg2.impact_point_x = this.hit_info_impact_point_x
+    arg2.impact_point_y = this.hit_info_impact_point_y
+    arg2.impact_point_z = this.hit_info_impact_point_z
+    arg2.impact_normal_x = this.hit_info_impact_normal_x
+    arg2.impact_normal_y = this.hit_info_impact_normal_y
+    arg2.impact_normal_z = this.hit_info_impact_normal_z
+    arg2.trace_start_x = this.hit_info_trace_start_x
+    arg2.trace_start_y = this.hit_info_trace_start_y
+    arg2.trace_start_z = this.hit_info_trace_start_z
+    arg2.trace_end_x = this.hit_info_trace_end_x
+    arg2.trace_end_y = this.hit_info_trace_end_y
+    arg2.trace_end_z = this.hit_info_trace_end_z
+    arg2.penetration_depth = this.hit_info_penetration_depth
+    arg2.item = this.hit_info_item
+    arg2.phys_material_object_index = this.hit_info_phys_material_object_index
+    arg2.phys_material_object_serial_number = this.hit_info_phys_material_object_serial_number
+    arg2.actor_object_index = this.hit_info_actor_object_index
+    arg2.actor_object_serial_number = this.hit_info_actor_object_serial_number
+    arg2.component_object_index = this.hit_info_component_object_index
+    arg2.component_object_serial_number = this.hit_info_component_object_serial_number
+    arg2.body_instance = this.hit_info_body_instance
+    arg2.bone_name = this.hit_info_bone_name
+    arg2.face_index = this.hit_info_face_index
+    arg3.x = this.shot_direction_x
+    arg3.y = this.shot_direction_y
+    arg3.z = this.shot_direction_z
 }
 
 /// @derived ShooterGame.exe FPointDamageEvent::IsOfType
@@ -6483,6 +6567,16 @@ pub fn FWeakObjectPtr.is_valid_2(this: FWeakObjectPtr, every_fu_object_item: Map
     !((this.object_serial_number == 0i32) || ((this.object_index < 0i32) || (!(this.object_index < program.gu_object_array_obj_objects_num_elements) || (((every_fu_object_item.lookup(v2) ?? FUObjectItem {}).serial_number != this.object_serial_number) || ((v3 != 0u64) && (((v5 & 0x100u32) != 0u32) || ((v3 != 0u64) && ((v5 & 0x4000u32) != 0u32))))))))
 }
 
+/// @derived ShooterGame.exe SButton::IsPressed
+pub fn SButton.is_pressed(this: SButton) -> bool {
+    this.b_is_pressed
+}
+
+/// @derived ShooterGame.exe SButton::SupportsKeyboardFocus
+pub fn SButton.supports_keyboard_focus(this: SButton) -> bool {
+    this.b_is_focusable
+}
+
 /// @derived ShooterGame.exe SColorThemesViewer::OnCurrentThemeChanged
 pub fn SColorThemesViewer.on_current_theme_changed(this: SColorThemesViewer) -> u64 {
     ark_place(1, 784)
@@ -6555,6 +6649,24 @@ pub fn SRichTextBlock_FArguments.decorator_style_set(mut this: SRichTextBlock_FA
     heard.call(">TSlateBaseNamedArgs<SRichTextBlock%3e::Me(${heard.thing(ark_place(1, 0))})")
     this.decorator_style_set = arg0
     ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe SScrollBar::GetThumbOpacity
+/// Holds where a `SScrollBar` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn SScrollBar.get_thumb_opacity(this: SScrollBar, mut heard: Heard) -> FLinearColor {
+    if !this.b_dragging_thumb {
+        heard.call(">SWidget::IsHovered(${heard.thing(ark_place(1, 0))})")
+    }
+    FLinearColor { r: 1.0f32, g: 1.0f32, b: 1.0f32, a: (if this.b_dragging_thumb { 1.0f32 } else { (if this.b_is_hovered { 1.0f32 } else { 0.75f32 }) }) }
+}
+
+/// @derived ShooterGame.exe SScrollBar::GetTrackOpacity
+/// Holds where a `SScrollBar` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn SScrollBar.get_track_opacity(this: SScrollBar, mut heard: Heard) -> FSlateColor {
+    if !this.b_dragging_thumb {
+        heard.call(">SWidget::IsHovered(${heard.thing(ark_place(1, 0))})")
+    }
+    FSlateColor { specified_color_r: 1.0f32, specified_color_g: 1.0f32, specified_color_b: 1.0f32, specified_color_a: (if this.b_dragging_thumb { 1.0f32 } else { (if this.b_is_hovered { 1.0f32 } else { 0.0f32 }) }), color_use_rule: 0u8, linked_specified_color_object: 0u64, linked_specified_color_shared_reference_count_reference_controller: 0u64 }
 }
 
 /// @derived ShooterGame.exe SScrollBarTrack::IsNeeded
@@ -6690,6 +6802,55 @@ pub fn SWidget.is_hovered(this: SWidget) -> bool {
 /// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
 pub fn SWidget.on_controller_analog_value_changed(this: SWidget, arg0: FGeometry, arg1: FControllerEvent) -> FReply {
     FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: false, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
+/// @derived ShooterGame.exe SWindow::GetClientRectInScreen
+/// Holds where a `FGenericWindow` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn SWindow.get_client_rect_in_screen(this: SWindow, program: ArkProgram, mut heard: Heard) -> FSlateRect {
+    let v1 = this.size_x + this.screen_position_x
+    let v2 = this.native_window_object == 0u64
+    let v3 = 0i32.to_f32()
+    let v4 = this.size_y + this.screen_position_y
+    if !this.b_has_os_window_border {
+        if this.native_window_object != 0u64 {
+            heard.call(">FGenericWindow::IsMaximized(${heard.thing(this.native_window_object)})")
+            heard.call(">FGenericWindow::GetWindowBorderSize(${heard.thing(this.native_window_object)})")
+        }
+    }
+    FSlateRect { left: (if this.b_has_os_window_border { this.screen_position_x } else { (this.screen_position_x + (if v2 { program.window_border_size_left } else { v3 })) }), top: (if this.b_has_os_window_border { this.screen_position_y } else { ((this.screen_position_y + (if v2 { program.window_border_size_top } else { v3 })) + this.title_bar_size) }), right: (if this.b_has_os_window_border { v1 } else { (v1 - (if v2 { program.window_border_size_right } else { v3 })) }), bottom: (if this.b_has_os_window_border { v4 } else { (v4 - (if v2 { program.window_border_size_bottom } else { v3 })) }) }
+}
+
+/// @derived ShooterGame.exe SWindow::MoveWindowTo
+/// Holds where a `FGenericWindow` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn SWindow.move_window_to(mut this: SWindow, arg0: FVector2D, mut heard: Heard) {
+    let v1 = this.native_window_object == 0u64
+    if this.native_window_object != 0u64 {
+        heard.call(">FGenericWindow::MoveWindowTo(${heard.thing(this.native_window_object)},${"${ark_whole_32_32(arg0.x)}"},${"${ark_whole_32_32(arg0.y)}"})")
+    }
+    if v1 {
+        this.initial_desired_screen_position_x = arg0.x
+        this.initial_desired_screen_position_y = arg0.y
+    }
+}
+
+/// @derived ShooterGame.exe SWindow::ReshapeWindow#1
+/// Holds where a `FGenericWindow` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn SWindow.reshape_window_1(mut this: SWindow, arg0: FVector2D, arg1: FVector2D, mut heard: Heard) {
+    let v1 = this.native_window_object == 0u64
+    if this.native_window_object != 0u64 {
+        heard.call(">FGenericWindow::ReshapeWindow(${heard.thing(this.native_window_object)},${"${ark_whole_32_32(arg0.x)}"},${"${ark_whole_32_32(arg0.y)}"},${"${ark_whole_32_32(arg1.x)}"},${"${ark_whole_32_32(arg1.y)}"})")
+    }
+    if this.native_window_object != 0u64 {
+        heard.call(">FGenericWindow::AdjustCachedSize(${heard.thing(this.native_window_object)},${"@stack65528;"})")
+    }
+    this.size_x = arg1.x
+    this.size_y = arg1.y
+    if v1 {
+        this.initial_desired_screen_position_x = arg0.x
+        this.initial_desired_screen_position_y = arg0.y
+        this.initial_desired_size_x = arg1.x
+        this.initial_desired_size_y = arg1.y
+    }
 }
 
 /// @derived ShooterGame.exe UActorComponent::ComponentHasTag
@@ -6872,6 +7033,11 @@ pub fn UContentWidget.get_content_slot(this: UContentWidget) -> u64 {
     (if (0i32 < this.slots_count) { (this.slots.get_cloned(0u64) ?? 0u64) } else { 0u64 })
 }
 
+/// @derived ShooterGame.exe UCustomButtonWidget::SetParentScrollBox
+pub fn UCustomButtonWidget.set_parent_scroll_box(mut this: UCustomButtonWidget, arg0: u64) {
+    this.parent_scroll_box = arg0
+}
+
 /// @derived ShooterGame.exe UE4Function_Private::FFunctionStorage::GetBoundObject
 pub fn UE4Function_Private_FFunctionStorage.get_bound_object(this: UE4Function_Private_FFunctionStorage, mut heard: Heard) -> u64 {
     let v1 = this.allocated_size == 0i32
@@ -6998,9 +7164,9 @@ pub fn UInterpGroup.has_move_track(this: UInterpGroup, every_u_class: Map<u64, U
                 if v2 != 0u64 {
                     x2 = v2
                     loop {
-                        let v5 = x2 == ark_place(5, 14)
+                        let v5 = x2 == ark_place(5, 15)
                         let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 14)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 15)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v6
                     }
@@ -7009,9 +7175,9 @@ pub fn UInterpGroup.has_move_track(this: UInterpGroup, every_u_class: Map<u64, U
                 if (v2 != 0u64) && (way1 == 1u8) {
                     x2 = v2
                     loop {
-                        let v7 = x2 == ark_place(5, 14)
+                        let v7 = x2 == ark_place(5, 15)
                         let v8 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v7 { 1u8 } else if (x2 != ark_place(5, 14)) && (v8 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v7 { 1u8 } else if (x2 != ark_place(5, 15)) && (v8 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v8
                     }
@@ -7019,9 +7185,9 @@ pub fn UInterpGroup.has_move_track(this: UInterpGroup, every_u_class: Map<u64, U
                     if v2 != 0u64 {
                         x2 = v2
                         loop {
-                            let v9 = x2 == ark_place(5, 14)
+                            let v9 = x2 == ark_place(5, 15)
                             let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                            way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 14)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                            way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 15)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x2 = v10
                         }
@@ -7177,9 +7343,9 @@ pub fn UObject.is_asset(this: UObject, every_u_class: Map<u64, UClass>, program:
             if this_outer.class != 0u64 {
                 x1 = this_outer.class
                 loop {
-                    let v3 = x1 == ark_place(5, 15)
+                    let v3 = x1 == ark_place(5, 16)
                     let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 15)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 16)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v4
                 }
@@ -7232,9 +7398,9 @@ pub fn UObjectBaseUtility.get_typed_outer_a_actor(this: UObjectBaseUtility, ever
                 if v2 != 0u64 {
                     x3 = v2
                     loop {
-                        let v4 = x3 == ark_place(5, 16)
+                        let v4 = x3 == ark_place(5, 17)
                         let v5 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                        way1 = if v4 { 1u8 } else if (x3 != ark_place(5, 16)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v4 { 1u8 } else if (x3 != ark_place(5, 17)) && (v5 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x3 = v5
                     }
@@ -7244,9 +7410,9 @@ pub fn UObjectBaseUtility.get_typed_outer_a_actor(this: UObjectBaseUtility, ever
             if v2 != 0u64 {
                 x3 = v2
                 loop {
-                    let v6 = x3 == ark_place(5, 16)
+                    let v6 = x3 == ark_place(5, 17)
                     let v7 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                    way1 = if v6 { 1u8 } else if (x3 != ark_place(5, 16)) && (v7 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v6 { 1u8 } else if (x3 != ark_place(5, 17)) && (v7 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x3 = v7
                 }
@@ -8011,9 +8177,9 @@ pub fn UProperty.should_serialize_value(this: UProperty, arg0: FArchive, every_u
             } else {
                 x1 = this_outer.class
                 loop {
-                    let v9 = x1 == ark_place(5, 17)
+                    let v9 = x1 == ark_place(5, 18)
                     let v10 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 17)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 18)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v10
                 }
@@ -8217,9 +8383,9 @@ pub fn UProperty.should_serialize_value(this: UProperty, arg0: FArchive, every_u
         } else {
             x2 = this_outer.class
             loop {
-                let v12 = x2 == ark_place(5, 17)
+                let v12 = x2 == ark_place(5, 18)
                 let v13 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                way2 = if v12 { 1u8 } else if (x2 != ark_place(5, 17)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                way2 = if v12 { 1u8 } else if (x2 != ark_place(5, 18)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                 if way2 != 0u8 { break }
                 x2 = v13
             }
@@ -8543,6 +8709,38 @@ pub fn UScriptStruct_TCppStructOps_FMultiUseEntry.construct(this: UScriptStruct_
     }
 }
 
+/// @derived ShooterGame.exe UShooterCharacterMovement::GetDefaultMaxSpeed
+/// Holds where a `APawn` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UShooterCharacterMovement` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UShooterCharacterMovement.get_default_max_speed(this: UShooterCharacterMovement, this_character_owner: ACharacter, mut heard: Heard) -> f32 {
+    let v1 = this.pawn_owner == 0u64
+    let v2 = this.movement_mode == 1u8
+    let v3 = this.character_owner == 0u64
+    let v4 = v3 || !this_character_owner.b_is_prone
+    let v5 = if v2 { (if v4 { (if (v3 || !this_character_owner.b_is_crouched) { this.max_walk_speed } else { this.max_walk_speed_crouched }) } else { this.max_walk_speed_prone }) } else { (if (this.movement_mode == 2u8) { this.max_walk_speed } else { (if (this.movement_mode == 3u8) { this.max_swim_speed } else { (if (this.movement_mode == 4u8) { this.max_fly_speed } else { (if (this.movement_mode == 5u8) { this.max_custom_movement_speed } else { 1.0f32 }) }) }) }) }
+    if v1 {
+        heard.call(">UCharacterMovementComponent::GetMaxSpeed(${heard.thing(ark_place(1, 0))})")
+        heard.call(">one of several functions with the same code()")
+        if v2 {
+            heard.call(">UCharacterMovementComponent::IsProne(${heard.thing(ark_place(1, 0))})")
+            if v4 {
+                heard.call(">UCharacterMovementComponent::IsCrouching(${heard.thing(ark_place(1, 0))})")
+            }
+        }
+    } else {
+        heard.call(">AActor::IsPrimalDino(${heard.thing(this.pawn_owner)})")
+        heard.call(">UCharacterMovementComponent::GetMaxSpeed(${heard.thing(ark_place(1, 0))})")
+        heard.call(">one of several functions with the same code()")
+        if v2 {
+            heard.call(">UCharacterMovementComponent::IsProne(${heard.thing(ark_place(1, 0))})")
+            if v4 {
+                heard.call(">UCharacterMovementComponent::IsCrouching(${heard.thing(ark_place(1, 0))})")
+            }
+        }
+    }
+    (if v1 { v5 } else { (v5 * 1.0f32) })
+}
+
 /// @derived ShooterGame.exe UShooterGameInstance::GetInitialState
 pub fn UShooterGameInstance.get_initial_state(this: UShooterGameInstance) -> u64 {
     0x80000004u64
@@ -8551,6 +8749,172 @@ pub fn UShooterGameInstance.get_initial_state(this: UShooterGameInstance) -> u64
 /// @derived ShooterGame.exe UShooterGameInstance::GetIsOnline
 pub fn UShooterGameInstance.get_is_online(this: UShooterGameInstance) -> bool {
     this.b_is_online
+}
+
+/// @derived ShooterGame.exe UShooterGameViewportClient::IsAnyUIConsumingInput
+/// Holds where a `UGameViewportClient` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `ULocalPlayer` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a read from the null page ends the program.
+pub fn UShooterGameViewportClient.is_any_ui_consuming_input(this: UShooterGameViewportClient, arg0: TSubclassOf_UPrimalUI, arg1: u64, every_fu_object_item: Map<u64, FUObjectItem>, every_u_class: Map<u64, UClass>, every_u_game_viewport_client: Map<u64, UGameViewportClient>, every_u_local_player: Map<u64, ULocalPlayer>, program: ArkProgram, this_view_port_widgets_each_at: Vec<UPrimalUI>, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let x2: u64 = 0
+    let way1: u8 = 0
+    let x3: u64 = 0
+    let way2: u8 = 0
+    let x4: u64 = 0
+    let way3: u8 = 0
+    let way4: u8 = 0
+    let v1 = arg0.class == 0u64
+    x1 = 0u32
+    loop {
+        let v2 = this.view_port_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v3 = v2 == 0u64
+        let v4 = (this_view_port_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalUI {}).class
+        let v5 = v4 == 0u64
+        let v6 = x1.to_i32() < this.view_port_widgets_count
+        let v7 = (this_view_port_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalUI {}).player_context_local_player_object_serial_number.to_u32()
+        let v8 = (this_view_port_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalUI {}).player_context_local_player_object_index.to_u32()
+        let v9 = (this_view_port_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalUI {}).player_context_local_player_object_index < program.gu_object_array_obj_objects_num_elements
+        let v10 = v8.wrapping_add((if ((v8 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+        let v11 = program.gu_object_array_obj_objects_objects.get_cloned((v10 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+        let v12 = v11.wrapping_add(((v10 & 0xffffu32).to_i32().wrapping_sub((if ((v8 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+        let v13 = ((v10 & 0xffffu32).to_i32().wrapping_sub((if ((v8 & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v11) == 0u64
+        let v14 = (v7 == 0u32) || (((v8 & 0x80000000u32) != 0u32) || (!v9 || (((every_fu_object_item.lookup(v12) ?? FUObjectItem {}).serial_number.to_u32() != v7) || v13)))
+        let v15 = (every_fu_object_item.lookup(v12) ?? FUObjectItem {}).object
+        let v16 = v15 == 0u64
+        let v17 = (every_u_local_player.lookup(v15) ?? ULocalPlayer {}).object_flags
+        let v18 = v14 || ((v15 != 0u64) && (((v17 & 0x100u32) != 0u32) || ((v17 & 0x4000u32) != 0u32)))
+        let v19 = if v16 { v15 } else { (if ((v17 & 0x4000u32) != 0u32) { 0u64 } else { v15 }) }
+        let v20 = (every_u_local_player.lookup(v19) ?? ULocalPlayer {}).viewport_client
+        let v21 = v20 == 0u64
+        let v22 = v21 || ((every_u_game_viewport_client.lookup(v20) ?? UGameViewportClient {}).world == 0u64)
+        let v23 = (every_u_local_player.lookup(v15) ?? ULocalPlayer {}).player_controller
+        let v24 = v23 == 0u64
+        let v25 = v14 || ((v15 != 0u64) && ((v17 & 0x100u32) != 0u32))
+        let v26 = v25 || (!v9 || (v13 || (v19 == 0u64)))
+        if v6 {
+            heard.call(">Cast<UPrimalUI%3e(${heard.thing(v2)})")
+            if v2 != 0u64 {
+                heard.call(">UPrimalUI::StaticClass()")
+                heard.call(">UPrimalUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v2)},${heard.thing(ark_place(5, 19))})")
+                if v4 != 0u64 {
+                    x2 = v4
+                    loop {
+                        let v27 = x2 == ark_place(5, 19)
+                        let v28 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                        way1 = if v27 { 1u8 } else if (x2 != ark_place(5, 19)) && (v28 == 0u64) { 2u8 } else { 0u8 }
+                        if way1 != 0u8 { break }
+                        x2 = v28
+                    }
+                }
+            }
+            let v29 = v5 || (way1 != 1u8)
+            let v30 = if v3 { 0u64 } else { (if v29 { 0u64 } else { v2 }) }
+            let v31 = v3 || (v29 || v3)
+            let v32 = (arg1 == 0u64) || ((if v31 { 0u64 } else { (if v18 { 0u64 } else { (if v22 { 0u64 } else { (if v24 { 0u64 } else { (if v26 { 0u64 } else { v23 }) }) }) }) }) == arg1)
+            let v33 = v30.wrapping_add(552u64)
+            if !v31 {
+                heard.call(">UUserWidget::GetOwningPlayer(${heard.thing(v30)})")
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v33)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                if !v18 {
+                    heard.call(">FLocalPlayerContext::GetWorld(${heard.thing(v33)})")
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v33)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v33)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                    heard.call(">ULocalPlayer::GetWorld(${heard.thing((if v25 { 0u64 } else { (if v9 { (if v13 { 0u64 } else { v19 }) } else { 0u64 }) }))})")
+                    if v20 != 0u64 {
+                        heard.call(">UGameViewportClient::GetWorld(${heard.thing(v20)})")
+                    }
+                    if !v22 {
+                        heard.call(">FLocalPlayerContext::GetPlayerController(${heard.thing(v33)})")
+                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v33)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v33)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                        if v23 != 0u64 {
+                            heard.call(">FLocalPlayerContext::GetLocalPlayer(${heard.thing(v33)})")
+                            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v33)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v33)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                            if !v26 {
+                                heard.call(">FLocalPlayerContext::GetPlayerController(${heard.thing(v33)})")
+                                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v33)},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v33)},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                            }
+                        }
+                    }
+                }
+            }
+            if v6 && (!v31 && (((v4 != 0u64) && (way3 == 1u8)) && ((this_view_port_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalUI {}).b_capture_mouse_input && v32))) {
+                if arg0.class != 0u64 {
+                    heard.call(">UPrimalUI::StaticClass()")
+                    heard.call(">UPrimalUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                    heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 19))})")
+                    if arg0.class != 0u64 {
+                        x3 = arg0.class
+                        loop {
+                            let v34 = x3 == ark_place(5, 19)
+                            let v35 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
+                            way2 = if v34 { 1u8 } else if (x3 != ark_place(5, 19)) && (v35 == 0u64) { 2u8 } else { 0u8 }
+                            if way2 != 0u8 { break }
+                            x3 = v35
+                        }
+                    }
+                }
+                let v36 = if v1 { 0u64 } else { (if ((arg0.class != 0u64) && (way2 == 1u8)) { arg0.class } else { 0u64 }) }
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v30)},${heard.thing(v36)})")
+                if v4 != 0u64 {
+                    x4 = v4
+                    loop {
+                        let v37 = x4 == v36
+                        let v38 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
+                        way3 = if v37 { 1u8 } else if (x4 != v36) && (v38 == 0u64) { 2u8 } else { 0u8 }
+                        if way3 != 0u8 { break }
+                        x4 = v38
+                    }
+                }
+            } else {
+                if !v31 {
+                    if arg0.class != 0u64 {
+                        heard.call(">UPrimalUI::StaticClass()")
+                        heard.call(">UPrimalUI::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
+                        heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 19))})")
+                        if arg0.class != 0u64 {
+                            x3 = arg0.class
+                            loop {
+                                let v39 = x3 == ark_place(5, 19)
+                                let v40 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
+                                way2 = if v39 { 1u8 } else if (x3 != ark_place(5, 19)) && (v40 == 0u64) { 2u8 } else { 0u8 }
+                                if way2 != 0u8 { break }
+                                x3 = v40
+                            }
+                        }
+                    }
+                    let v41 = if v1 { 0u64 } else { (if ((arg0.class != 0u64) && (way2 == 1u8)) { arg0.class } else { 0u64 }) }
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v30)},${heard.thing(v41)})")
+                    if v4 != 0u64 {
+                        x4 = v4
+                        loop {
+                            let v42 = x4 == v41
+                            let v43 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
+                            way3 = if v42 { 1u8 } else if (x4 != v41) && (v43 == 0u64) { 2u8 } else { 0u8 }
+                            if way3 != 0u8 { break }
+                            x4 = v43
+                        }
+                    }
+                }
+            }
+        }
+        let v44 = v5 || (way1 != 1u8)
+        let v45 = v3 || (v44 || v3)
+        let v46 = (arg1 == 0u64) || ((if v45 { 0u64 } else { (if v18 { 0u64 } else { (if v22 { 0u64 } else { (if v24 { 0u64 } else { (if v26 { 0u64 } else { v23 }) }) }) }) }) == arg1)
+        let v47 = v6 && (!v45 && (((v4 != 0u64) && (way3 == 1u8)) && ((this_view_port_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalUI {}).b_capture_mouse_input && v46)))
+        way4 = if !v6 { 1u8 } else if v47 { 2u8 } else { 0u8 }
+        if way4 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    let v48 = this.view_port_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    let v49 = v48 == 0u64
+    let v50 = (this_view_port_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UPrimalUI {}).class
+    let v51 = v50 == 0u64
+    (if (way4 == 1u8) { 0u64 } else { (if v49 { 0u64 } else { (if (v51 || (way1 != 1u8)) { 0u64 } else { v48 }) }) })
 }
 
 /// @derived ShooterGame.exe UShooterGameViewportClient::IsTakingPNTScreenshot
@@ -8762,9 +9126,9 @@ pub fn UStructurePaintingComponent.painting_cache(mut this: UStructurePaintingCo
                 if this_outer.class != 0u64 {
                     x2 = this_outer.class
                     loop {
-                        let v12 = x2 == ark_place(5, 18)
+                        let v12 = x2 == ark_place(5, 20)
                         let v13 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v12 { 1u8 } else if (x2 != ark_place(5, 18)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v12 { 1u8 } else if (x2 != ark_place(5, 20)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v13
                     }
@@ -8777,9 +9141,9 @@ pub fn UStructurePaintingComponent.painting_cache(mut this: UStructurePaintingCo
                     if this_outer.class != 0u64 {
                         x3 = this_outer.class
                         loop {
-                            let v14 = x3 == ark_place(5, 18)
+                            let v14 = x3 == ark_place(5, 20)
                             let v15 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v14 { 1u8 } else if (x3 != ark_place(5, 18)) && (v15 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v14 { 1u8 } else if (x3 != ark_place(5, 20)) && (v15 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v15
                         }
@@ -8793,9 +9157,9 @@ pub fn UStructurePaintingComponent.painting_cache(mut this: UStructurePaintingCo
                         if this_outer.class != 0u64 {
                             x4 = this_outer.class
                             loop {
-                                let v16 = x4 == ark_place(5, 18)
+                                let v16 = x4 == ark_place(5, 20)
                                 let v17 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                way3 = if v16 { 1u8 } else if (x4 != ark_place(5, 18)) && (v17 == 0u64) { 2u8 } else { 0u8 }
+                                way3 = if v16 { 1u8 } else if (x4 != ark_place(5, 20)) && (v17 == 0u64) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x4 = v17
                             }
@@ -8833,6 +9197,12 @@ pub fn UStructurePaintingComponent.painting_cache(mut this: UStructurePaintingCo
 /// @derived ShooterGame.exe UTexture2D::GetMaterialType
 pub fn UTexture2D.get_material_type(this: UTexture2D) -> u32 {
     16u32
+}
+
+/// @derived ShooterGame.exe UTexture::CleanupCachedRunningPlatformData
+/// Holds where a `UTexture` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UTexture.cleanup_cached_running_platform_data(this: UTexture, mut heard: Heard) {
+    heard.call(">one of several functions with the same code()")
 }
 
 /// @derived ShooterGame.exe UVictoryCore::CountCharactersResolvingGroundLocationInSphere
@@ -8896,13 +9266,13 @@ pub fn UVictoryCore.get_shooter_character_from_controller(arg0: u64, every_a_sho
             if arg0_at.pawn != 0u64 {
                 heard.call(">AShooterCharacter::StaticClass()")
                 heard.call(">AShooterCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.pawn)},${heard.thing(ark_place(5, 19))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.pawn)},${heard.thing(ark_place(5, 21))})")
                 if arg0_at_pawn.class != 0u64 {
                     x2 = arg0_at_pawn.class
                     loop {
-                        let v20 = x2 == ark_place(5, 19)
+                        let v20 = x2 == ark_place(5, 21)
                         let v21 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way2 = if v20 { 1u8 } else if (x2 != ark_place(5, 19)) && (v21 == 0u64) { 2u8 } else { 0u8 }
+                        way2 = if v20 { 1u8 } else if (x2 != ark_place(5, 21)) && (v21 == 0u64) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v21
                     }
@@ -8971,13 +9341,13 @@ pub fn UVictoryCore.get_shooter_character_from_pawn(arg0: u64, every_a_shooter_c
         if arg0 != 0u64 {
             heard.call(">AShooterCharacter::StaticClass()")
             heard.call(">AShooterCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 19))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0)},${heard.thing(ark_place(5, 21))})")
             if arg0_at.class != 0u64 {
                 x1 = arg0_at.class
                 loop {
-                    let v15 = x1 == ark_place(5, 19)
+                    let v15 = x1 == ark_place(5, 21)
                     let v16 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v15 { 1u8 } else if (x1 != ark_place(5, 19)) && (v16 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v15 { 1u8 } else if (x1 != ark_place(5, 21)) && (v16 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v16
                 }
@@ -9035,13 +9405,13 @@ pub fn UVictoryCore.is_child_of_classes(arg0: TSubclassOf_UObject, arg1: TArray_
     let v1 = arg0.class == 0u64
     if arg0.class != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 20))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 22))})")
         if arg0.class != 0u64 {
             x1 = arg0.class
             loop {
-                let v2 = x1 == ark_place(5, 20)
+                let v2 = x1 == ark_place(5, 22)
                 let v3 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 20)) && (v3 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 22)) && (v3 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v3
             }
@@ -9057,13 +9427,13 @@ pub fn UVictoryCore.is_child_of_classes(arg0: TSubclassOf_UObject, arg1: TArray_
             if v5 {
                 if v6 != 0u64 {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UStruct::IsChildOf(${heard.thing(v6)},${heard.thing(ark_place(5, 20))})")
+                    heard.call(">UStruct::IsChildOf(${heard.thing(v6)},${heard.thing(ark_place(5, 22))})")
                     if v6 != 0u64 {
                         x3 = v6
                         loop {
-                            let v8 = x3 == ark_place(5, 20)
+                            let v8 = x3 == ark_place(5, 22)
                             let v9 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v8 { 1u8 } else if (x3 != ark_place(5, 20)) && (v9 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v8 { 1u8 } else if (x3 != ark_place(5, 22)) && (v9 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v9
                         }
@@ -9072,13 +9442,13 @@ pub fn UVictoryCore.is_child_of_classes(arg0: TSubclassOf_UObject, arg1: TArray_
                 let v10 = if v7 { 0u64 } else { (if ((v6 != 0u64) && (way2 == 1u8)) { v6 } else { 0u64 }) }
                 if arg0.class != 0u64 {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 20))})")
+                    heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 22))})")
                     if arg0.class != 0u64 {
                         x4 = arg0.class
                         loop {
-                            let v11 = x4 == ark_place(5, 20)
+                            let v11 = x4 == ark_place(5, 22)
                             let v12 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                            way3 = if v11 { 1u8 } else if (x4 != ark_place(5, 20)) && (v12 == 0u64) { 2u8 } else { 0u8 }
+                            way3 = if v11 { 1u8 } else if (x4 != ark_place(5, 22)) && (v12 == 0u64) { 2u8 } else { 0u8 }
                             if way3 != 0u8 { break }
                             x4 = v12
                         }
@@ -9191,6 +9561,30 @@ pub fn UVictoryCore.time_since_network(arg0: u64, arg1: f64, every_u_class: Map<
 /// @derived ShooterGame.exe UWorld::GetAuthGameMode
 pub fn UWorld.get_auth_game_mode(this: UWorld) -> u64 {
     this.authority_game_mode
+}
+
+/// @derived ShooterGame.exe UWorld::GetAuthGameMode<AGameMode>
+pub fn UWorld.get_auth_game_mode_a_game_mode(this: UWorld, every_u_class: Map<u64, UClass>, this_authority_game_mode: AGameMode, mut heard: Heard) -> u64 {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.authority_game_mode == 0u64
+    let v2 = this_authority_game_mode.class == 0u64
+    heard.call(">Cast<AGameMode%3e(${heard.thing(this.authority_game_mode)})")
+    if this.authority_game_mode != 0u64 {
+        heard.call(">one of several functions with the same code()")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.authority_game_mode)},${heard.thing(ark_place(5, 23))})")
+        if this_authority_game_mode.class != 0u64 {
+            x1 = this_authority_game_mode.class
+            loop {
+                let v3 = x1 == ark_place(5, 23)
+                let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 23)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                x1 = v4
+            }
+        }
+    }
+    (if v1 { 0u64 } else { (if (v2 || (way1 != 1u8)) { 0u64 } else { this.authority_game_mode }) })
 }
 
 /// @derived ShooterGame.exe UWorld::GetDeltaSeconds

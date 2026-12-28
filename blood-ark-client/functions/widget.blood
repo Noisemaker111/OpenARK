@@ -62,6 +62,17 @@ pub fn FDockTabStyle.set_tab_padding(mut this: FDockTabStyle, arg0: FMargin) -> 
     ark_place(1, 0)
 }
 
+/// @derived ShooterGame.exe FEditableTextBoxStyle::SetFont
+pub fn FEditableTextBoxStyle.set_font(mut this: FEditableTextBoxStyle, arg0: FSlateFontInfo) -> u64 {
+    this.font_font_object = arg0.font_object
+    this.font_font_draw_scalar = arg0.font_draw_scalar
+    this.font_enable_outline_and_glow_in_shader = arg0.enable_outline_and_glow_in_shader
+    this.font_font_name = arg0.font_name
+    this.font_size = arg0.size
+    this.font_hinting = arg0.hinting
+    ark_place(1, 0)
+}
+
 /// @derived ShooterGame.exe FGeometry::AppendTransform
 pub fn FGeometry.append_transform(mut this: FGeometry, arg0: FSlateLayoutTransform) {
     let was_scale = this.scale
@@ -593,6 +604,34 @@ pub fn SBorder_FArguments.v_align(mut this: SBorder_FArguments, arg0: u32, mut h
     ark_place(1, 0)
 }
 
+/// @derived ShooterGame.exe SButton::OnMouseLeave
+pub fn SButton.on_mouse_leave(mut this: SButton, arg0: FPointerEvent) {
+    let was_b_is_pressed = this.b_is_pressed
+    let was_b_is_secondary_pressed = this.b_is_secondary_pressed
+    let v1 = 1u32 < this.click_method
+    let v2 = this.touch_method == 1u32
+    this.b_is_hovered = false
+    this.b_is_pressed = (v1 && (!this.b_force_handle_mouse_down && (if v2 { (!arg0.b_is_touch_event && was_b_is_pressed) } else { was_b_is_pressed })))
+    this.b_is_secondary_pressed = (v1 && (!this.b_force_handle_mouse_down && (if v2 { (!arg0.b_is_touch_event && was_b_is_secondary_pressed) } else { was_b_is_secondary_pressed })))
+}
+
+/// @derived ShooterGame.exe SButton::OnMouseMove
+/// Holds where nobody reads what ARK leaves unwritten in the result, here nothing: RequestedMousePos.Value.Padding.Pad.0, RequestedMousePos.Value.Padding.Pad.1, RequestedMousePos.Value.Padding.Pad.2, RequestedMousePos.Value.Padding.Pad.3, RequestedMousePos.Value.Padding.Pad.4, RequestedMousePos.Value.Padding.Pad.5, RequestedMousePos.Value.Padding.Pad.6, RequestedMousePos.Value.Padding.Pad.7.
+pub fn SButton.on_mouse_move(mut this: SButton, arg0: FGeometry, arg1: FPointerEvent) -> FReply {
+    let was_b_is_pressed = this.b_is_pressed
+    let was_b_is_secondary_pressed = this.b_is_secondary_pressed
+    let v1 = this.touch_method == 1u32
+    let v2 = (arg1.cursor_delta_x * arg1.cursor_delta_x) + (arg1.cursor_delta_y * arg1.cursor_delta_y)
+    let v3 = (v2 == 0.0f32) || std.f32.is_nan(v2)
+    if arg1.b_is_touch_event {
+        if v1 {
+            this.b_is_pressed = (v3 && was_b_is_pressed)
+            this.b_is_secondary_pressed = (v3 && was_b_is_secondary_pressed)
+        }
+    }
+    FReply { requested_mouse_pos_b_is_set: false, event_handler_object: 0u64, event_handler_shared_reference_count_reference_controller: 0u64, mouse_captor_object: 0u64, mouse_captor_shared_reference_count_reference_controller: 0u64, joystick_captor_object: 0u64, joystick_captor_shared_reference_count_reference_controller: 0u64, focus_recipient_object: 0u64, focus_recipient_shared_reference_count_reference_controller: 0u64, mouse_lock_widget_object: 0u64, mouse_lock_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_widget_object: 0u64, detect_drag_for_widget_shared_reference_count_reference_controller: 0u64, detect_drag_for_mouse_button_key_name: 0u64, detect_drag_for_mouse_button_key_details_object: 0u64, detect_drag_for_mouse_button_key_details_shared_reference_count_reference_controller: 0u64, drag_drop_content_object: 0u64, drag_drop_content_shared_reference_count_reference_controller: 0u64, focus_change_reason: 2u32, b_is_handled: false, b_release_mouse_capture: false, b_release_joystick_capture: false, b_all_joysticks: false, b_should_release_mouse_lock: false, b_use_high_precision_mouse: false, b_prevent_throttling: false, b_end_drag_drop: false }
+}
+
 /// @derived ShooterGame.exe SCheckBox::OnMouseLeave
 pub fn SCheckBox.on_mouse_leave(mut this: SCheckBox, arg0: FPointerEvent) {
     let was_b_is_pressed = this.b_is_pressed
@@ -791,9 +830,49 @@ pub fn SWidget.on_mouse_leave(mut this: SWidget, arg0: FPointerEvent) {
     this.b_is_hovered = false
 }
 
+/// @derived ShooterGame.exe SWindow::IsVisible
+/// Holds where a `FGenericWindow` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn SWindow.is_visible(this: SWindow, mut heard: Heard) -> bool {
+    let v1 = this.native_window_object == 0u64
+    if this.native_window_object != 0u64 {
+        heard.call(">FGenericWindow::IsVisible(${heard.thing(this.native_window_object)})")
+    }
+    (this.native_window_object != 0u64)
+}
+
+/// @derived ShooterGame.exe UButton::IsPressed
+/// Holds where a `SButton` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UButton.is_pressed(this: UButton, this_my_button_object: SButton, mut heard: Heard) -> bool {
+    let v1 = this.my_button_object == 0u64
+    if this.my_button_object != 0u64 {
+        heard.call(">SButton::IsPressed(${heard.thing(this.my_button_object)})")
+    }
+    ((this.my_button_object != 0u64) && this_my_button_object.b_is_pressed)
+}
+
 /// @derived ShooterGame.exe UEngine::GetSmallFont
 pub fn UEngine.get_small_font(program_g_engine: UEngine) -> u64 {
     program_g_engine.small_font
+}
+
+/// @derived ShooterGame.exe UObjectBaseUtility::IsA<UMaterialInterface>
+pub fn UObjectBaseUtility.is_a_u_material_interface(this: UObjectBaseUtility, every_u_class: Map<u64, UClass>, mut heard: Heard) -> bool {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.class == 0u64
+    heard.call(">one of several functions with the same code()")
+    heard.call(">UObjectBaseUtility::IsA(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(5, 55))})")
+    if this.class != 0u64 {
+        x1 = this.class
+        loop {
+            let v2 = x1 == ark_place(5, 55)
+            let v3 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+            way1 = if v2 { 1u8 } else if (x1 != ark_place(5, 55)) && (v3 == 0u64) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            x1 = v3
+        }
+    }
+    ((this.class != 0u64) && (way1 == 1u8))
 }
 
 /// @derived ShooterGame.exe UUMGSequencePlayer::GetAnimation
@@ -840,6 +919,164 @@ pub fn UUserWidget.get_handle_from_f_name(this: UUserWidget, arg0: u64, this_com
     (if (way1 == 1u8) { 0u64 } else { (this.components.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64) })
 }
 
+/// @derived ShooterGame.exe UUserWidget::GetOwningLocalPlayer
+/// Holds where a `UGameViewportClient` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `ULocalPlayer` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a read from the null page ends the program.
+pub fn UUserWidget.get_owning_local_player(this: UUserWidget, every_fu_object_item: Map<u64, FUObjectItem>, every_u_game_viewport_client: Map<u64, UGameViewportClient>, every_u_local_player: Map<u64, ULocalPlayer>, program: ArkProgram, mut heard: Heard) -> u64 {
+    let v1 = this.player_context_local_player_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = this.player_context_local_player_object_index.to_u32().wrapping_add((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64
+    let v6 = (this.player_context_local_player_object_serial_number == 0i32) || ((this.player_context_local_player_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.player_context_local_player_object_serial_number) || v5)))
+    let v7 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v8 = v7 == 0u64
+    let v9 = (every_u_local_player.lookup(v7) ?? ULocalPlayer {}).object_flags
+    let v10 = v6 || ((v7 != 0u64) && (((v9 & 0x100u32) != 0u32) || ((v9 & 0x4000u32) != 0u32)))
+    let v11 = if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }
+    let v12 = (every_u_local_player.lookup(v11) ?? ULocalPlayer {}).viewport_client
+    let v13 = v12 == 0u64
+    let v14 = v13 || ((every_u_game_viewport_client.lookup(v12) ?? UGameViewportClient {}).world == 0u64)
+    let v15 = (every_u_local_player.lookup(v7) ?? ULocalPlayer {}).player_controller == 0u64
+    let v16 = v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))
+    let v17 = v16 || (!v1 || (v5 || (v11 == 0u64)))
+    let v18 = if v16 { 0u64 } else { (if v1 { (if v5 { 0u64 } else { v11 }) } else { 0u64 }) }
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    if !v10 {
+        heard.call(">FLocalPlayerContext::GetWorld(${heard.thing(ark_place(1, 552))})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        heard.call(">ULocalPlayer::GetWorld(${heard.thing(v18)})")
+        if v12 != 0u64 {
+            heard.call(">UGameViewportClient::GetWorld(${heard.thing(v12)})")
+        }
+        if !v14 {
+            heard.call(">FLocalPlayerContext::GetPlayerController(${heard.thing(ark_place(1, 552))})")
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            if (every_u_local_player.lookup(v7) ?? ULocalPlayer {}).player_controller != 0u64 {
+                heard.call(">FLocalPlayerContext::GetLocalPlayer(${heard.thing(ark_place(1, 552))})")
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                if !v17 {
+                    heard.call(">FLocalPlayerContext::GetLocalPlayer(${heard.thing(ark_place(1, 552))})")
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                    if !v17 {
+                        heard.call(">FLocalPlayerContext::GetLocalPlayer(${heard.thing(ark_place(1, 552))})")
+                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                    }
+                }
+            }
+        }
+    }
+    (if v10 { 0u64 } else { (if v14 { 0u64 } else { (if v15 { 0u64 } else { (if v17 { 0u64 } else { v18 }) }) }) })
+}
+
+/// @derived ShooterGame.exe UUserWidget::GetOwningPlayer
+/// Holds where a `UGameViewportClient` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `ULocalPlayer` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a read from the null page ends the program.
+pub fn UUserWidget.get_owning_player(this: UUserWidget, every_fu_object_item: Map<u64, FUObjectItem>, every_u_game_viewport_client: Map<u64, UGameViewportClient>, every_u_local_player: Map<u64, ULocalPlayer>, program: ArkProgram, mut heard: Heard) -> u64 {
+    let v1 = this.player_context_local_player_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = this.player_context_local_player_object_index.to_u32().wrapping_add((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64
+    let v6 = (this.player_context_local_player_object_serial_number == 0i32) || ((this.player_context_local_player_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.player_context_local_player_object_serial_number) || v5)))
+    let v7 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v8 = v7 == 0u64
+    let v9 = (every_u_local_player.lookup(v7) ?? ULocalPlayer {}).object_flags
+    let v10 = v6 || ((v7 != 0u64) && (((v9 & 0x100u32) != 0u32) || ((v9 & 0x4000u32) != 0u32)))
+    let v11 = if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }
+    let v12 = (every_u_local_player.lookup(v11) ?? ULocalPlayer {}).viewport_client
+    let v13 = v12 == 0u64
+    let v14 = v13 || ((every_u_game_viewport_client.lookup(v12) ?? UGameViewportClient {}).world == 0u64)
+    let v15 = (every_u_local_player.lookup(v7) ?? ULocalPlayer {}).player_controller
+    let v16 = v15 == 0u64
+    let v17 = v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))
+    let v18 = v17 || (!v1 || (v5 || (v11 == 0u64)))
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    if !v10 {
+        heard.call(">FLocalPlayerContext::GetWorld(${heard.thing(ark_place(1, 552))})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        heard.call(">ULocalPlayer::GetWorld(${heard.thing((if v17 { 0u64 } else { (if v1 { (if v5 { 0u64 } else { v11 }) } else { 0u64 }) }))})")
+        if v12 != 0u64 {
+            heard.call(">UGameViewportClient::GetWorld(${heard.thing(v12)})")
+        }
+        if !v14 {
+            heard.call(">FLocalPlayerContext::GetPlayerController(${heard.thing(ark_place(1, 552))})")
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            if v15 != 0u64 {
+                heard.call(">FLocalPlayerContext::GetLocalPlayer(${heard.thing(ark_place(1, 552))})")
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                if !v18 {
+                    heard.call(">FLocalPlayerContext::GetPlayerController(${heard.thing(ark_place(1, 552))})")
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                }
+            }
+        }
+    }
+    (if v10 { 0u64 } else { (if v14 { 0u64 } else { (if v16 { 0u64 } else { (if v18 { 0u64 } else { v15 }) }) }) })
+}
+
+/// @derived ShooterGame.exe UUserWidget::GetOwningPlayerPawn
+/// Holds where a `UGameViewportClient` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `ULocalPlayer` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a read from the null page ends the program.
+pub fn UUserWidget.get_owning_player_pawn(this: UUserWidget, every_a_player_controller: Map<u64, APlayerController>, every_fu_object_item: Map<u64, FUObjectItem>, every_u_game_viewport_client: Map<u64, UGameViewportClient>, every_u_local_player: Map<u64, ULocalPlayer>, program: ArkProgram, mut heard: Heard) -> u64 {
+    let v1 = this.player_context_local_player_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = this.player_context_local_player_object_index.to_u32().wrapping_add((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64
+    let v6 = (this.player_context_local_player_object_serial_number == 0i32) || ((this.player_context_local_player_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.player_context_local_player_object_serial_number) || v5)))
+    let v7 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v8 = v7 == 0u64
+    let v9 = (every_u_local_player.lookup(v7) ?? ULocalPlayer {}).object_flags
+    let v10 = v6 || ((v7 != 0u64) && (((v9 & 0x100u32) != 0u32) || ((v9 & 0x4000u32) != 0u32)))
+    let v11 = if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }
+    let v12 = (every_u_local_player.lookup(v11) ?? ULocalPlayer {}).viewport_client
+    let v13 = v12 == 0u64
+    let v14 = v13 || ((every_u_game_viewport_client.lookup(v12) ?? UGameViewportClient {}).world == 0u64)
+    let v15 = (every_u_local_player.lookup(v7) ?? ULocalPlayer {}).player_controller
+    let v16 = v15 == 0u64
+    let v17 = v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))
+    let v18 = v17 || (!v1 || (v5 || (v11 == 0u64)))
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    if !v10 {
+        heard.call(">FLocalPlayerContext::GetWorld(${heard.thing(ark_place(1, 552))})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        heard.call(">ULocalPlayer::GetWorld(${heard.thing((if v17 { 0u64 } else { (if v1 { (if v5 { 0u64 } else { v11 }) } else { 0u64 }) }))})")
+        if v12 != 0u64 {
+            heard.call(">UGameViewportClient::GetWorld(${heard.thing(v12)})")
+        }
+        if !v14 {
+            heard.call(">FLocalPlayerContext::GetPlayerController(${heard.thing(ark_place(1, 552))})")
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            if v15 != 0u64 {
+                heard.call(">FLocalPlayerContext::GetLocalPlayer(${heard.thing(ark_place(1, 552))})")
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                if !v18 {
+                    heard.call(">FLocalPlayerContext::GetPlayerController(${heard.thing(ark_place(1, 552))})")
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                }
+            }
+        }
+    }
+    (if v10 { 0u64 } else { (if v14 { 0u64 } else { (if v16 { 0u64 } else { (if v18 { 0u64 } else { (if v16 { 0u64 } else { (every_a_player_controller.lookup(v15) ?? APlayerController {}).pawn }) }) }) }) })
+}
+
 /// @derived ShooterGame.exe UUserWidget::GetPlayerContext
 pub fn UUserWidget.get_player_context(this: UUserWidget) -> u64 {
     ark_place(1, 552)
@@ -853,6 +1090,173 @@ pub fn UUserWidget.get_root_widget_component(this: UUserWidget) -> u64 {
 /// @derived ShooterGame.exe UUserWidget::GetViewportAnchors
 pub fn UUserWidget.get_viewport_anchors(this: UUserWidget) -> FAnchors {
     FAnchors { minimum_x: this.viewport_anchors_minimum_x, minimum_y: this.viewport_anchors_minimum_y, maximum_x: this.viewport_anchors_maximum_x, maximum_y: this.viewport_anchors_maximum_y }
+}
+
+/// @derived ShooterGame.exe UUserWidget::GetWorld
+/// Holds where a `UGameInstance` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UGameViewportClient` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `ULocalPlayer` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a read from the null page ends the program.
+pub fn UUserWidget.get_world(this: UUserWidget, every_fu_object_item: Map<u64, FUObjectItem>, every_u_class: Map<u64, UClass>, every_u_game_viewport_client: Map<u64, UGameViewportClient>, every_u_local_player: Map<u64, ULocalPlayer>, program: ArkProgram, this_outer: UGameInstance, this_outer_world_context: FWorldContext, mut heard: Heard) -> u64 {
+    let x1: u64 = 0
+    let way1: u8 = 0
+    let x2: u64 = 0
+    let way2: u8 = 0
+    let x3: u64 = 0
+    let way3: u8 = 0
+    let x4: u64 = 0
+    let way4: u8 = 0
+    let x5: u64 = 0
+    let way5: u8 = 0
+    let v1 = this.player_context_local_player_object_index < program.gu_object_array_obj_objects_num_elements
+    let v2 = this.player_context_local_player_object_index.to_u32().wrapping_add((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add(((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64))
+    let v5 = ((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() << 4u64).wrapping_add(v3) == 0u64
+    let v6 = (this.player_context_local_player_object_serial_number == 0i32) || ((this.player_context_local_player_object_index < 0i32) || (!v1 || (((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.player_context_local_player_object_serial_number) || v5)))
+    let v7 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v8 = v7 == 0u64
+    let v9 = (every_u_local_player.lookup(v7) ?? ULocalPlayer {}).object_flags
+    let v10 = v6 || ((v7 != 0u64) && (((v9 & 0x100u32) != 0u32) || ((v9 & 0x4000u32) != 0u32)))
+    let v11 = this.outer == 0u64
+    let v12 = this_outer.class == 0u64
+    let v13 = if (this_outer.world_context == 0u64) { this_outer.world_context } else { this_outer_world_context.this_current_world }
+    let v14 = if (v13 == 0u64) { 0u64 } else { v13 }
+    let v15 = if v8 { v7 } else { (if ((v9 & 0x4000u32) != 0u32) { 0u64 } else { v7 }) }
+    let v16 = (every_u_local_player.lookup(v15) ?? ULocalPlayer {}).viewport_client
+    let v17 = v16 == 0u64
+    let v18 = (every_u_game_viewport_client.lookup(v16) ?? UGameViewportClient {}).world
+    let v19 = v17 || (v18 == 0u64)
+    let v20 = (every_u_local_player.lookup(v7) ?? ULocalPlayer {}).player_controller == 0u64
+    let v21 = v6 || ((v7 != 0u64) && ((v9 & 0x100u32) != 0u32))
+    let v22 = v21 || (!v1 || (v5 || (v15 == 0u64)))
+    let v23 = if v21 { 0u64 } else { (if v1 { (if v5 { 0u64 } else { v15 }) } else { 0u64 }) }
+    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+    if v10 {
+        if this.outer != 0u64 {
+            if this_outer.class != 0u64 {
+                x1 = this_outer.class
+                loop {
+                    let v24 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+                    let v25 = x1 == ark_place(5, 56)
+                    way1 = if v25 { 1u8 } else if (x1 != ark_place(5, 56)) && (v24 == 0u64) { 2u8 } else { 0u8 }
+                    if way1 != 0u8 { break }
+                    x1 = v24
+                }
+                let v26 = way1 == 1u8
+                if v26 {
+                    heard.call(">UGameInstance::GetWorld(${heard.thing(this.outer)})")
+                }
+            }
+        }
+    } else {
+        heard.call(">FLocalPlayerContext::GetWorld(${heard.thing(ark_place(1, 552))})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        heard.call(">ULocalPlayer::GetWorld(${heard.thing(v23)})")
+        if v16 != 0u64 {
+            heard.call(">UGameViewportClient::GetWorld(${heard.thing(v16)})")
+        }
+        if v19 {
+            if this.outer != 0u64 {
+                if this_outer.class != 0u64 {
+                    x2 = this_outer.class
+                    loop {
+                        let v27 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+                        let v28 = x2 == ark_place(5, 56)
+                        way2 = if v28 { 1u8 } else if (x2 != ark_place(5, 56)) && (v27 == 0u64) { 2u8 } else { 0u8 }
+                        if way2 != 0u8 { break }
+                        x2 = v27
+                    }
+                    let v29 = way2 == 1u8
+                    if v29 {
+                        heard.call(">UGameInstance::GetWorld(${heard.thing(this.outer)})")
+                    }
+                }
+            }
+        } else {
+            heard.call(">FLocalPlayerContext::GetPlayerController(${heard.thing(ark_place(1, 552))})")
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            if v20 {
+                if this.outer != 0u64 {
+                    if this_outer.class != 0u64 {
+                        x3 = this_outer.class
+                        loop {
+                            let v30 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
+                            let v31 = x3 == ark_place(5, 56)
+                            way3 = if v31 { 1u8 } else if (x3 != ark_place(5, 56)) && (v30 == 0u64) { 2u8 } else { 0u8 }
+                            if way3 != 0u8 { break }
+                            x3 = v30
+                        }
+                        let v32 = way3 == 1u8
+                        if v32 {
+                            heard.call(">UGameInstance::GetWorld(${heard.thing(this.outer)})")
+                        }
+                    }
+                }
+            } else {
+                heard.call(">FLocalPlayerContext::GetLocalPlayer(${heard.thing(ark_place(1, 552))})")
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                if v22 {
+                    if this.outer != 0u64 {
+                        if this_outer.class != 0u64 {
+                            x4 = this_outer.class
+                            loop {
+                                let v33 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
+                                let v34 = x4 == ark_place(5, 56)
+                                way4 = if v34 { 1u8 } else if (x4 != ark_place(5, 56)) && (v33 == 0u64) { 2u8 } else { 0u8 }
+                                if way4 != 0u8 { break }
+                                x4 = v33
+                            }
+                            let v35 = way4 == 1u8
+                            if v35 {
+                                heard.call(">UGameInstance::GetWorld(${heard.thing(this.outer)})")
+                            }
+                        }
+                    }
+                } else {
+                    heard.call(">FLocalPlayerContext::GetWorld(${heard.thing(ark_place(1, 552))})")
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                    heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 552))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+                    heard.call(">ULocalPlayer::GetWorld(${heard.thing(v23)})")
+                    if v16 != 0u64 {
+                        heard.call(">UGameViewportClient::GetWorld(${heard.thing(v16)})")
+                    }
+                    if v19 {
+                        if this.outer != 0u64 {
+                            if this_outer.class != 0u64 {
+                                x5 = this_outer.class
+                                loop {
+                                    let v36 = (every_u_class.lookup(x5) ?? UClass {}).super_struct
+                                    let v37 = x5 == ark_place(5, 56)
+                                    way5 = if v37 { 1u8 } else if (x5 != ark_place(5, 56)) && (v36 == 0u64) { 2u8 } else { 0u8 }
+                                    if way5 != 0u8 { break }
+                                    x5 = v36
+                                }
+                                let v38 = way5 == 1u8
+                                if v38 {
+                                    heard.call(">UGameInstance::GetWorld(${heard.thing(this.outer)})")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let v39 = way1 == 1u8
+    let v40 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
+    let v41 = way2 == 1u8
+    let v42 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
+    let v43 = way3 == 1u8
+    let v44 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
+    let v45 = way4 == 1u8
+    let v46 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
+    let v47 = way5 == 1u8
+    let v48 = (every_u_class.lookup(x5) ?? UClass {}).super_struct
+    (if v10 { (if v11 { 0u64 } else { (if v12 { 0u64 } else { (if v39 { v14 } else { v40 }) }) }) } else { (if v19 { (if v11 { 0u64 } else { (if v12 { 0u64 } else { (if v41 { v14 } else { v42 }) }) }) } else { (if v20 { (if v11 { 0u64 } else { (if v12 { 0u64 } else { (if v43 { v14 } else { v44 }) }) }) } else { (if v22 { (if v11 { 0u64 } else { (if v12 { 0u64 } else { (if v45 { v14 } else { v46 }) }) }) } else { (if v19 { (if v11 { 0u64 } else { (if v12 { 0u64 } else { (if v47 { v14 } else { v48 }) }) }) } else { (if v17 { 0u64 } else { v18 }) }) }) }) }) })
 }
 
 /// @derived ShooterGame.exe UUserWidget::IsAddedToViewport
@@ -892,5 +1296,5 @@ pub fn UWidget.use_custom_tool_tip(this: UWidget, arg0: bool) -> bool {
 
 /// @derived ShooterGame.exe UWidgetSwitcher::GetSlotClass
 pub fn UWidgetSwitcher.get_slot_class(this: UWidgetSwitcher) -> u64 {
-    ark_place(5, 50)
+    ark_place(5, 57)
 }
