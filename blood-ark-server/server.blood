@@ -322,8 +322,9 @@ pub struct ArkServer {
     /// Cooked damage, repair and decay rules per structure kind, and swing damage per item kind.
     pub structure_profiles: Vec<Option<StructureProfile>>
     pub weapon_damage: Vec<Option<WeaponDamage>>
-    /// Per species id, what its cooked damage adjusters do to a survivor's hit.
-    pub creature_adjusters: Vec<Vec<CreatureAdjuster>>
+    /// Per species id, how its class takes a hit, and each damage type that hit anybody.
+    pub creature_hides: Map<u16, Hide>
+    pub damage_kinds: Map<str, WeaponDamage>
     /// Per species id, what killing one is worth.
     pub kill_worth: Vec<KillWorth>
     /// Who died while away, by account: what they are told when they are back, and when it was.
@@ -633,7 +634,8 @@ pub fn ArkServer.new(
         dino_registry: DinoRegistry.empty(),
         structure_profiles: Vec.new<Option<StructureProfile>>(),
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
-        creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
+        creature_hides: Map.new<u16, Hide>(),
+        damage_kinds: Map.new<str, WeaponDamage>(),
         kill_worth: Vec.new<KillWorth>(),
         death_reasons: Map.new<u64, (str, f64)>(),
         being_tamed: Vec.new<u64>(),

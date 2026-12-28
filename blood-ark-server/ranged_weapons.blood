@@ -337,7 +337,6 @@ fn ArkServer.ranged_damage(mut srv: ArkServer, ai: u64, p: u64) -> f32 {
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (torpor follows the damage dealt)
 fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage: f32, from: Vec3, at: Vec3, bone: str) needs { std.sys.Fs } {
     let s = srv.ranged.profiles[p].stats
-    let damage = damage * srv.creature_damage_factor(victim, srv.ranged.profiles[p].structure.type_ancestry, .None)
     let hit = srv.take_blow(victim, ai.to_i32(), damage, s.torpor_now, 0.0f32, srv.ranged.profiles[p].structure.type_package.clone(), .None)
     let by = srv.ranged.profiles[p].structure
     let kind = if by.type_ancestry.is_empty() { "" } else { by.type_ancestry[0].clone() }

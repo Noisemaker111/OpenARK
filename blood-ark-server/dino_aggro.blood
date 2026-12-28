@@ -30,6 +30,8 @@ pub const ATTACK_NOT_SWIMMING: u32 = 128
 pub const ATTACK_CHECKS_FACING: u32 = 256
 /// @derived ShooterGameServer.pdb FDinoAttackInfo bAttackStopsMovementAllowFalling
 pub const ATTACK_HOLDS_FALLING: u32 = 512
+/// Its state's script says for now that no distance is too short or too long.
+pub const ATTACK_ANY_RANGE: u32 = 32768
 /// @derived ShooterGameServer.pdb FDinoAttackInfo bHighQualityAttack
 pub const ATTACK_SPARES_SLEEPERS: u32 = 1024
 /// @derived ShooterGameServer.pdb FDinoAttackInfo bOnlyOnWildDinos (about the target), bPreventOnFemale, bPreventOnMale
@@ -336,7 +338,7 @@ pub fn choose_attack(ai: DinoAi, ready_in: [f32; 8], scene: AttackScene, roll: f
     let mask = 0u32
     for k in 0..ai.attack_count.to_u64() {
         let a = ai.attacks[k]
-        if ready_in[k] > 0.0f32 || scene.distance < a.min_range || scene.distance > a.range { continue }
+        if ready_in[k] > 0.0f32 || ((a.flags & ATTACK_ANY_RANGE) == 0u32 && (scene.distance < a.min_range || scene.distance > a.range)) { continue }
         if (scene.tamed && (a.flags & ATTACK_SKIP_TAMED) != 0u32) || (!scene.tamed && (a.flags & ATTACK_SKIP_UNTAMED) != 0u32) { continue }
         if !scene.at_player && (a.flags & ATTACK_PLAYERS_ONLY) != 0u32 { continue }
         let swims = scene.mode == MODE_SWIMMING

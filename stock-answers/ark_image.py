@@ -441,6 +441,27 @@ class Ark:
         self.uc.mem_write(at, first[:size] + b"\xff\x25\0\0\0\0" + struct.pack("<Q", BASE + rva + size))
         return at
 
+    def hear(self, name, ask, heard):
+        """Lets calls of an ARK function run as they are. `ask(ark)` reads what matters as one begins, and when it returns
+        `heard(asked, number, word)` is told that and the answer, as a float and as a whole number."""
+        waiting = []
+
+        def began(a):
+            rsp = self.uc.reg_read(X.UC_X86_REG_RSP)
+            waiting.append((self.u64(rsp), ask(a)))
+            self.uc.mem_write(rsp, struct.pack("<Q", after))
+            return GoOn(run)
+
+        def ended(a):
+            back, asked = waiting.pop()
+            heard(asked, self.farg(0), self.uc.reg_read(X.UC_X86_REG_RAX))
+            return GoOn(back)
+
+        after = self._slot(f"{name} has answered")
+        self.handlers[f"{name} has answered"] = ended
+        self.answer(name, began)
+        run = self.original(name)
+
     def _divert(self, rva, name, handler):
         slot = self._slot(name)
         self.first_bytes.setdefault(name, (rva, self.read(BASE + rva, 32)))
