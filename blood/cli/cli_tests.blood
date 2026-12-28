@@ -13,7 +13,7 @@ priv fn seed_valid_maps_repo(root: str) needs { std.sys.Fs } fails { std.sys.IoE
 
     std.sys.write_text(
         "$root/README.md",
-        "# OpenARK\n\n## What OpenARK does\n\n| Side | Task | How | Code |\n|---|---|---|---|\n| Both | Hygiene | `openark hygiene-check`; `ark status`; `OpenARK.exe install`; `bun run check` | `tools/openark.ts` |\n",
+        "# OpenARK\n",
     )?
     std.sys.write_text("$root/AGENTS.md", "# OpenARK\n")?
     std.sys.write_text("$root/docs/notes.md", "# Notes\n")?
@@ -46,14 +46,14 @@ test "hygiene-check full parity passes on clean virtual OpenARK repo under MemFs
         let report = run_hygiene_check("/repo")?
         assert report.ok
         assert report.violations.len() == 0u64
-        assert report.checks.len() == 11u64
+        assert report.checks.len() == 10u64
     }
 }
 
-test "hygiene-check catches forbidden md, doc-drift, offset-lint, rails, heuristics, fstring, capability-map, have-map, panel-dist, and panel hardcoded secrets" {
+test "hygiene-check catches forbidden md, doc-drift, offset-lint, rails, heuristics, fstring, have-map, panel-dist, and panel hardcoded secrets" {
     provide { std.sys.MemFs, std.sys.Process.Test } {
         seed_valid_maps_repo("/bad")?
-        std.sys.write_text("/bad/README.md", "# OpenARK\nDeleted legacy renderer\n\n## What OpenARK does\n\n| Side | Task | How | Code |\n|---|---|---|---|\n| Both | Bad | `openark nonexistent-verb` | `missing/file.rs` |\n")?
+        std.sys.write_text("/bad/README.md", "# OpenARK\nDeleted legacy renderer\n")?
         std.sys.write_text("/bad/STATE.md", "forbidden diary\n")?
         std.sys.write_text("/bad/ark-render/crates/ark-render/src/slop.rs", "let a = transmute(x);\nlet f = FString { data: ptr, len: 1 };\n")?
         std.sys.write_text("/bad/games/evolved/ark-server/src/ai.rs", "fn bad(s: &str) -> bool { let _k = 42.5f32; s.contains(\"Rex\") }\n")?
@@ -75,9 +75,9 @@ test "hygiene-check catches forbidden md, doc-drift, offset-lint, rails, heurist
         ]
         let report = run_hygiene_check_with("/bad", .Some(fake_added))?
         assert !report.ok
-        // Must catch all 10 failure categories:
-        // root-docs-only, doc-drift, offset-lint, rails, heuristics, fstring, capability-map, have-map, panel-dist, panel-secret
-        assert report.violations.len() >= 10u64
+        // Must catch all 9 failure categories:
+        // root-docs-only, doc-drift, offset-lint, rails, heuristics, fstring, have-map, panel-dist, panel-secret
+        assert report.violations.len() >= 9u64
     }
 }
 
@@ -113,7 +113,7 @@ test "maps-check, offset-lint, and status standalone runners work under MemFs" {
         seed_valid_maps_repo("/standalone")?
         let maps = run_maps_check("/standalone")?
         assert maps.ok
-        assert maps.checks.len() == 3u64
+        assert maps.checks.len() == 2u64
 
         let off = run_offset_lint("/standalone")?
         assert off.ok
