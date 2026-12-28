@@ -286,6 +286,8 @@ class Ark:
         self.keeping = False
         self.default_at = self.layouts.field("UClass", "ClassDefaultObject")[0] if self.layouts.known("UClass") else None
         self.members_at = self.layouts.field("UClass", "Children")[0] if self.layouts.known("UClass") else None
+        self.make_templates = None
+        self.templates_at = self.layouts.field("UBlueprintGeneratedClass", "ComponentTemplates")[0] if self.layouts.known("UBlueprintGeneratedClass") else None
         self.watching = [uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)]
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.data_from, end=self.unset_to - 1)
         self.heap_watch = [self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)]
@@ -725,6 +727,11 @@ class Ark:
         if self.make_members and (cls := address - self.members_at) in self.class_names and self.class_names[cls].startswith("/Game/"):
             self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_members))
             return
+        if self.make_templates:
+            for within in (0, 8):
+                if self.class_names.get(cls := address - self.templates_at - within, "").startswith("/Game/"):
+                    self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_templates))
+                    return
         self._stop(Unanswered(f"read of {self.label(address)}, which nothing filled, by {self.where()}"))
 
     def _write_heap(self, uc, access, address, size, value, _):

@@ -13,7 +13,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ark_image import KEEP, Unanswered
+from ark_image import BASE, KEEP, Unanswered
 from engine_calls import class_of, name_bytes
 
 THIS_CODE = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -62,6 +62,11 @@ def plain(value):
 
 # What `UAnimSequenceBase` is the base of.
 ANIMATIONS = ("AnimSequence", "AnimMontage", "AnimComposite")
+
+
+# Assets whose own file is read. A server's are small: nothing that is only seen or heard is in them.
+FROM_FILE = (*ANIMATIONS, "SoundCue", "ParticleSystem", "MaterialInstanceConstant", "InterpData", "CurveFloat", "CurveVector", "CurveLinearColor")
+NAMED_WITH = re.compile("|".join(k for k in FROM_FILE if k not in ("AnimSequence", "AnimComposite")) + "|UserDefined|Curve|MaterialParameterCollection|GeneratedClass")
 
 
 class KeepPart(Exception):
@@ -117,12 +122,15 @@ class Cooked:
             if r is None:
                 raise Unanswered(f"cannot read cooked package {p}: {run.stderr[-300:]}")
             keep = [e for e in r["exports"] if e["default"] or e["class"] in ("UserDefinedEnum", "MaterialParameterCollection") or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SimpleConstructionScript", *ANIMATIONS) or "Component" in e["class"]]
+            # What its scripts make parts of: the class lists each by its name.
+            made_of = {n.split(" ")[0] for e in r["exports"] if e["class"] == "BlueprintGeneratedClass" for q in e["props"] if q["name"] == "ComponentTemplates" for n in q["value"] if isinstance(n, str)}
             named = set()
             if f.suffix == ".umap":
                 # What stands in a level that its script speaks of.
                 named = {m[1] for e in keep if e["default"] for v in e["props"] if isinstance(v["value"], str) and (m := REFERENCE.fullmatch(v["value"]))}
             placed = {e["name"]: {"class": e["class"], "props": [v for v in e["props"] if plain(v["value"])]} for e in r["exports"] if e["name"] in named and e["outer"] == "PersistentLevel"}
-            out[p] = {"parent": r["parent_class"], "placed": placed, "refs": [x["path"] for x in r["refs"]],
+            templates = [{"name": e["name"], "class": e["class"], "props": e["props"]} for e in r["exports"] if e["name"] in made_of]
+            out[p] = {"parent": r["parent_class"], "placed": placed, "templates": templates, "refs": [x["path"] for x in r["refs"]],
                       "exports": [{"name": e["name"], "class": e["class"], "default": e["default"], "outer": e["outer"], "props": e["props"]} for e in keep]}
         return out
 
@@ -314,10 +322,15 @@ def asset(a, reference):
     kind, _, path = reference.rstrip("'").partition("'")
     if kind in ANIMATIONS and getattr(a, "animation", None) and (made := a.animation(path)):
         return made
+    if reference not in a.assets and getattr(a, "load_asset", None) and (made := a.load_asset(kind, path, reference)):
+        a.assets[reference] = made
     if reference not in a.assets:
         at = a.assets[reference] = a.alloc(0x400, note=f"asset {reference}", zero=False, keep=True)
         if a.layouts.known("U" + kind):
             # A loaded thing of its class. What the file says of it is not here.
+            table = a.table_of("U" + kind)
+            if table:
+                a.write(at, struct.pack("<Q", BASE + table))
             a.set(at, "UObject", "ObjectFlags", 0)
             a.set(at, "UObject", "Class", a.blueprint_class("/Script/Engine." + kind))
     return a.assets[reference]

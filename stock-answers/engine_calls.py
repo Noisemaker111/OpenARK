@@ -173,6 +173,40 @@ def _new_object(a):
     return made
 
 
+def _bounds(a, kind, field):
+    """`CalcBounds(LocalToWorld)`: how large a thing is comes from its mesh, whose file is not here."""
+    def answer(a):
+        mesh = a.get(a.arg(0), kind, field)
+        if not a.noted.get(mesh, "").startswith("asset "):
+            return GoOn(own)
+        a.sizeless.add(a.arg(0))
+        a.write(a.arg(1), bytes(a.layouts.size("FBoxSphereBounds")))
+        return a.arg(1)
+    a.answer(f"{kind}::CalcBounds", answer)
+    own = a.original(f"{kind}::CalcBounds")
+
+
+def _measured(a):
+    a.sizeless.discard(a.arg(0))
+    return a.arg(0)
+
+
+def _unknown_size(a):
+    """Whoever asks how large that thing is asks what nobody here knows."""
+    def heard(thing, *_):
+        if thing in a.sizeless:
+            a.unfill(thing + a.layouts.field("USceneComponent", "Bounds")[0], a.layouts.size("FBoxSphereBounds"))
+    return heard
+
+
+def _copy_of_template(a):
+    """`StaticDuplicateObject(Source, Outer, ...)` of a part a Blueprint's file describes: what its constructor and the file
+    make of it."""
+    if a.arg(0) not in a.templates:
+        raise Unanswered(f"a copy of {a.label(a.arg(0))}")
+    return a.make_copy(a.arg(0), a.arg(1))
+
+
 def _spawn(a):
     """`UWorld::SpawnActor(Class, Location, Rotation, Parameters)`: the actor, standing there. What its own scripts do as
     it comes into the world is theirs, and asked as theirs."""
@@ -208,7 +242,8 @@ def class_of(a, name, parent=None):
     """The one `UClass` of a class, a C++ name or a Blueprint's package. Only what was set on it can be read: its parent,
     from the symbol file or the Blueprint, and the default object when the asker made one."""
     if name not in a.classes:
-        at = a.classes[name] = a.alloc(a.layouts.size("UClass"), "UClass", f"class {name}", zero=False, keep=True)
+        kind = "UBlueprintGeneratedClass" if "/" in name else "UClass"
+        at = a.classes[name] = a.alloc(a.layouts.size(kind), kind, f"class {name}", zero=False, keep=True)
         a.class_names[at] = name
         # Classes stay for good, so they take their places from the list's end and objects from its start.
         _list_object(a, at, OBJECT_SLOTS - len(a.classes))
@@ -537,6 +572,11 @@ def install(a):
     a.answer("?ToString@FName@@QEBAXAEAVFString@@@Z", _name_text(False))
     a.answer("?AppendString@FName@@QEBAXAEAVFString@@@Z", _name_text(True))
     a.answer("StaticConstructObject", _new_object)
+    a.templates, a.sizeless = {}, set()
+    for kind, field in (("UStaticMeshComponent", "StaticMesh"), ("USplineMeshComponent", "StaticMesh"), ("USkeletalMeshComponent", "SkeletalMesh"), ("UBillboardComponent", "Sprite"), ("UTextRenderComponent", "Font")):
+        _bounds(a, kind, field)
+    a.hear("USceneComponent::UpdateBounds", _measured, _unknown_size(a))
+    a.answer("StaticDuplicateObject", _copy_of_template)
     a.answer("?SpawnActor@UWorld@@QEAAPEAVAActor@@PEAVUClass@@PEBVFVector@@PEBVFRotator@@AEBUFActorSpawnParameters@@@Z", _spawn)
     a.answer("AActor::ExecuteConstruction", lambda a: None)
     a.answer("AActor::PostActorConstruction", lambda a: None)
