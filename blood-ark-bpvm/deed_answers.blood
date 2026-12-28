@@ -11,7 +11,10 @@ fn has_deed_answer(lower: str) -> bool {
         | "ispassengerseatavailable" | "getpassengersandseatindexes" | "hideweapon" | "showweapon" | "handlemissiongetperplayerindicators" | "givesaddle"
         | "getplayercharactername" | "cantakepassenger" | "setmissionwaypointvisible" | "multicastdrawdebugcapsulewithextents" | "trymultiuse"
         | "serversendexeccommandtoplayer" | "getstructurecolorvalue" | "getvelocity" | "getactorbounds" | "k2_destroyactor" | "spawndino" | "spawnactorinworld"
-        | "addnewitem" | "getcapsulebottomlocation" | "getownercontroller" => true
+        | "addnewitem" | "getcapsulebottomlocation" | "getownercontroller"
+        | "getdurabilitypercentage" | "getdefaultmovementspeed" | "getaffinityincreaseforfooditem" | "getmissionleaderboardrows"
+        | "hidesubtitles" | "getitemstatinfo" | "bpgetstructureid" | "getsplinelength" | "dinofireprojectileex" | "basegetallshootercontrollers"
+        | "getinputdirectionvector" => true
         _ => false
     }
 }
@@ -254,6 +257,61 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnDino, UVictoryCore::SpawnActorInWorld, UPrimalItem::AddNewItem: nothing comes of no class
         "spawndino" | "spawnactorinworld" => if no_class(arg_at(args, 1)) && !(first is .Class(_)) { .Some(.Object(.None)) } else { return .None }
         "addnewitem" => if no_class(first) { .Some(.Object(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb UPrimalItem::GetDurabilityPercentage bUseBPGetItemDurabilityPercentage, MaxDurabiltiyOverride, ItemDurability
+        // @runs UPrimalItem::BPGetItemDurabilityPercentage
+        "getdurabilitypercentage" => {
+            if !host.lists_nobody { return .None }
+            if host.held_flag(id, "bUseBPGetItemDurabilityPercentage") { return .Some(.Some(host.raise(id, "BPGetItemDurabilityPercentage", []) ?? .Float(0.0f32))) }
+            let most = host.held_num(id, "MaxDurabiltiyOverride")
+            let whole = if most != 0.0f32 { most } else { match host.try_native(id, "GetItemStatModifier", [.Int(2i32)]) { .Some(v) => v.as_f32(), .None => return .None } }
+            .Some(.Float(host.held_num(id, "ItemDurability") / whole))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetDefaultMovementSpeed AActor::IsInGameplayWorld: one until the world plays
+        "getdefaultmovementspeed" => if host.lists_nobody { .Some(.Float(1.0f32)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetAffinityIncreaseForFoodItem: minus one for nothing to eat
+        "getaffinityincreaseforfooditem" => if who.is_none() { .Some(.Float(-1.0f32)) } else { return .None }
+        // @derived ShooterGameServer.pdb AMissionType::GetMissionLeaderboardRows LeaderboardType
+        "getmissionleaderboardrows" => {
+            if !no_class(host.held(id, "LeaderboardType")) && !host.lists_nobody { return .None }
+            if args.len() > 0u64 { args[0] = .Array([]) }
+            .Some(.Bool(!no_class(host.held(id, "LeaderboardType"))))
+        }
+        // @runs UUI_Subtitles::OnHideSubtitles
+        "hidesubtitles" => { let _ = host.raise(id, "OnHideSubtitles", []); .None }
+        // @derived ShooterGameServer.pdb UPrimalItem::GetItemStatInfo ItemStatInfos: the first where there is none of that number
+        "getitemstatinfo" => {
+            let n = first.as_i32()
+            .Some(host.held_at(id, "ItemStatInfos", if n < 0i32 || n > 7i32 { 0i32 } else { n }))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructure::BPGetStructureID StructureID
+        "bpgetstructureid" => {
+            if !host.lists_nobody { return .None }
+            .Some(.Int(match who { .Some(w) => host.held(w, "StructureID").as_i32(), .None => 0i32 }))
+        }
+        // A path starts as two points, a hundred apart.
+        // @derived ShooterGameServer.pdb USplineComponent::USplineComponent, USplineComponent::GetSplineLength SplineReparamTable
+        "getsplinelength" => {
+            if host.held(id, "SplineInfo").get_struct_field("Points") is .Array(l) { if l.len() != 2u64 { return .None } } 
+            let table = host.held(id, "SplineReparamTable").get_struct_field("Points")
+            .Some(.Float(match table { .Array(l) => if l.is_empty() { 0.0f32 } else { l[l.len() - 1u64].get_struct_field("InVal").as_f32() }, _ => 100.0f32 }))
+        }
+        // @derived ShooterGameServer.pdb AShooterGameState::BaseGetAllShooterControllers ActorLists
+        "basegetallshootercontrollers" => if host.lists_nobody { .Some(.Array([])) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetInputDirectionVector: nobody steers what no player leads
+        "getinputdirectionvector" => if host.lists_nobody { .Some(.Vector(Vec3.zero())) } else { return .None }
+        // A creature's shot, thrown as hard as its class flies and carried along by how the creature moves.
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoFireProjectileEx_Implementation bUseBPOnDinoFiredProjectile, AShooterProjectile::InitVelocity
+        // @runs APrimalDinoCharacter::BPOnDinoFiredProjectile
+        "dinofireprojectileex" => {
+            if no_class(first) { return .Some(.None) }
+            if !host.lists_nobody { return .None }
+            let shot = host.spawn_actor_at(class_arg_name(first), arg_at(args, 1).as_vector(), .Some(id))
+            host.set_actor_rotation(shot, vec_to_rotator(arg_at(args, 2).as_vector()))
+            host.keep(shot, "Instigator", .Object(.Some(id)))
+            host.keep(shot, "DamageCauser", .Object(.Some(id)))
+            let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
+            .None
+        }
         // @derived ShooterGameServer.pdb APrimalCharacter::GetCapsuleBottomLocation CapsuleComponent
         "getcapsulebottomlocation" => {
             if !host.lists_nobody { return .None }
