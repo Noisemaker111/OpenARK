@@ -153,7 +153,6 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
     }
     if function == "APrimalDinoCharacter::GetRandomBaseLevel" || function.starts_with("UPrimalCharacterStatusComponent::") { return level_like_ark(function, q, n, facts) }
     if function == "APrimalDinoCharacter::UpdateStatusComponent" || function == "APrimalDinoCharacter::GetAffinityIncreaseForFoodItem" { return body_like_ark(function, q, n, facts) }
-    if function == "UPrimalItem::GetSpoilingTime" { return .None }
     if function.starts_with("UPrimalItem::") {
         // An item we do not have has no numbers.
         let nothing = Vec.new<f32>()
@@ -241,8 +240,6 @@ priv fn damage_given(text: str, amount: f32) -> WeaponDamage {
 
 /// What this server answers about an item of `kind`.
 priv fn item_like_ark(function: str, q: StockAnswer, kind: u16, kinds: Map<str, u16>, seed: i64, n: Vec<f32>) -> Option<Vec<f32>> {
-    if function == "UPrimalItem::GetItemWeight" { return .Some([item_spec(kind).weight_each]) }
-    if function == "UPrimalItem::GetMaxItemQuantity" { return .Some([item_spec(kind).max_stack.to_f32()]) }
     if function == "UPrimalItem::InitNewItem" {
         let rolled = dice_of(seed, 8u64)
         let dice: [f32; 8] = [0.0f32; 8]

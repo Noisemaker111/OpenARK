@@ -1,0 +1,34 @@
+namespace blood_ark_client
+
+/// The plant has two materials on the intact chunk. The cube's second
+/// material occurs on the inside faces only. The rhododendron's APEX name
+/// is Material1 but its only cooked section uses material zero.
+@tag("game-files")
+test "destructible meshes use the intact partitions and the cooked section slots" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content"
+        let plant = "PrimalEarth/Environment/Jungle/Vegetation/Foliage/Plant01/Plant01_SM_DM"
+        let cube = "PrimalEarth/General/Cube_DM"
+        let bush = "Extinction/Environment/Cave/Foliage/SM_EXT_Rhododendron01_DM"
+        for path in [plant.clone(), cube.clone(), bush] {
+            let bytes = std.sys.Fs.read("$root/$path.uasset") catch { std.sys.IoError { .. } => [] }
+            let mesh = decode_skeletal_mesh(bytes.view_of())?
+            assert(mesh.bounds == skeletal_mesh_bounds(bytes.view_of())?)
+            if path == plant {
+                assert(mesh.vertices.len() == 268 && mesh.indices.len() == 801)
+                assert(mesh.sections.len() == 2 && mesh.sections[1].first_index == 24)
+                for i in 0..24 { assert(mesh.indices[i] < 13) }
+                for i in 24..801 { assert(mesh.indices[i] >= 13 && mesh.indices[i] < 268) }
+            } else if path == cube {
+                assert(mesh.vertices.len() == 24 && mesh.indices.len() == 36)
+                assert(mesh.sections.len() == 1 && mesh.sections[0].num_triangles == 12)
+                for v in mesh.vertices {
+                    assert(std.f32.abs(v.px) == 128.0f32 && std.f32.abs(v.py) == 128.0f32 && std.f32.abs(v.pz) == 128.0f32)
+                }
+            } else {
+                assert(mesh.vertices.len() == 233 && mesh.indices.len() == 462)
+                assert(mesh.sections.len() == 1 && mesh.sections[0].material_index == 0)
+            }
+        }
+    }
+}

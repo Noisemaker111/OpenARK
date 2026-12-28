@@ -1,0 +1,161 @@
+/// Intact geometry of breakable objects. ARK keeps the APEX render mesh even
+/// in a dedicated-server package with no skeletal vertex buffers. A submesh
+/// has one material and separate vertex and index ranges for each chunk.
+/// @derived UDestructibleMesh::Serialize, UDestructibleComponent::SetChunkVisible
+/// and the NvParameterized binary objects in ARK's cooked DestructibleMesh exports.
+namespace blood_ark_client
+
+/// The archive length is little-endian, the NvParameterized header is big-endian,
+/// and the objects in ARK's Win64/Linux64 files use little-endian relative pointers.
+priv fn apex_be(d: [u8], at: u64) -> u64 {
+    (d[at].to_u64() << 24) | (d[at + 1].to_u64() << 16) | (d[at + 2].to_u64() << 8) | d[at + 3].to_u64()
+}
+
+priv fn apex_word(d: [u8], at: u64) -> u64 fails { Ue4Error } {
+    if at + 4 > d.len() { fail Ue4Error { detail: "truncated APEX field" } }
+    std.bytes.load_u32_le(d, at).to_u64()
+}
+
+priv fn apex_ref(d: [u8], at: u64) -> u64 fails { Ue4Error } {
+    let pos = apex_word(d, at)?
+    if pos == 0 || pos >= d.len() || apex_word(d, at + 4)? != 0 { fail Ue4Error { detail: "bad APEX reference" } }
+    pos
+}
+
+priv fn apex_named(d: [u8], pos: u64, name: str) -> bool {
+    if pos + name.len() >= d.len() || d[pos + name.len()] != 0 { return false }
+    for i in 0..name.len() { if d[pos + i] != name.byte(i) { return false } }
+    true
+}
+
+/// Object header followed by the interface and the named parameter block.
+priv fn apex_object(d: [u8], at: u64, class: str) -> u64 fails { Ue4Error } {
+    let obj = apex_ref(d, at)?
+    if !apex_named(d, apex_ref(d, obj + 8)?, class) || apex_word(d, obj)? != 48 {
+        fail Ue4Error { detail: "expected APEX $class" }
+    }
+    obj + 120
+}
+
+/// NvParameterized dynamic array: pointer, allocation flag, element size, length.
+priv fn apex_array(d: [u8], at: u64, stride: u64) -> (u64, u64) fails { Ue4Error } {
+    let start = apex_ref(d, at)?
+    let n = apex_word(d, at + 16)?
+    if apex_word(d, at + 12)? != stride || n > (d.len() - start) / stride {
+        fail Ue4Error { detail: "bad APEX array at $at" }
+    }
+    (start, n)
+}
+
+/// The first part is the unbroken chunk. Its end is the start of the next
+/// part, even when this material is only used inside the broken object.
+priv fn apex_intact_count(d: [u8], at: u64, total: u64) -> u64 fails { Ue4Error } {
+    let (p, n) = apex_array(d, at, 4)?
+    if n < 2 || apex_word(d, p)? != 0 || apex_word(d, p + (n - 1) * 4)? != total {
+        fail Ue4Error { detail: "bad APEX partition" }
+    }
+    let end = apex_word(d, p + 4)?
+    if end > total { fail Ue4Error { detail: "APEX chunk exceeds its buffer" } }
+    end
+}
+
+priv fn apex_stream(d: [u8], formats: u64, buffers: u64, count: u64, semantic: str, vertices: u64, stride: u64) -> u64 fails { Ue4Error } {
+    for i in 0..count {
+        if !apex_named(d, apex_ref(d, formats + 40 * i)?, semantic) { continue }
+        let buffer = apex_object(d, buffers + 8 * i, if stride == 12 { "BufferF32x3" } else { "BufferF32x2" })?
+        let (start, n) = apex_array(d, buffer, stride)?
+        if n != vertices { fail Ue4Error { detail: "wrong APEX vertex count for $semantic" } }
+        return start
+    }
+    fail Ue4Error { detail: "missing APEX $semantic" }
+}
+
+priv fn apex_float(d: [u8], at: u64) -> f32 { std.f32.from_bits(std.bytes.load_u32_le(d, at)) }
+
+priv fn apex_submesh(d: [u8], sub: u64, slot: u32, mut mesh: DecodedSkeletalMesh) fails { Ue4Error } {
+    let vb = apex_object(d, sub, "VertexBufferParameters")?
+    let total = apex_word(d, vb)?
+    let (indices, all_indices) = apex_array(d, sub + 8, 4)?
+    let nv = apex_intact_count(d, sub + 32, total)?
+    let ni = apex_intact_count(d, sub + 56, all_indices)?
+    if ni == 0 { return }
+    if ni % 3 != 0 { fail Ue4Error { detail: "incomplete APEX triangle" } }
+    let format = apex_object(d, vb + 8, "VertexFormatParameters")?
+    let (formats, count) = apex_array(d, format + 8, 40)?
+    let (buffers, streams) = apex_array(d, vb + 16, 8)?
+    if streams != count { fail Ue4Error { detail: "APEX buffers differ from their format" } }
+    let pos = apex_stream(d, formats, buffers, count, "SEMANTIC_POSITION", total, 12)?
+    let normal = apex_stream(d, formats, buffers, count, "SEMANTIC_NORMAL", total, 12)?
+    let tangent = apex_stream(d, formats, buffers, count, "SEMANTIC_TANGENT", total, 12)?
+    let binormal = apex_stream(d, formats, buffers, count, "SEMANTIC_BINORMAL", total, 12)?
+    let uv = apex_stream(d, formats, buffers, count, "SEMANTIC_TEXCOORD0", total, 8)?
+    let base = mesh.vertices.len()
+    let first = mesh.indices.len()
+    for i in 0..nv {
+        let p = pos + i * 12
+        let n = normal + i * 12
+        let t = tangent + i * 12
+        let b = binormal + i * 12
+        let (nx, ny, nz) = (apex_float(d, n), apex_float(d, n + 4), apex_float(d, n + 8))
+        let (tx, ty, tz) = (apex_float(d, t), apex_float(d, t + 4), apex_float(d, t + 8))
+        let det = (ny * tz - nz * ty) * apex_float(d, b) + (nz * tx - nx * tz) * apex_float(d, b + 4) + (nx * ty - ny * tx) * apex_float(d, b + 8)
+        // Chunk zero is bone one: bone zero is the parent of all chunks.
+        mesh.vertices.push(SkelMeshVertex {
+            px: apex_float(d, p), py: apex_float(d, p + 4), pz: apex_float(d, p + 8),
+            nx, ny, nz, tx, ty, tz, tangent_sign: if det < 0.0f32 { -1.0f32 } else { 1.0f32 },
+            u: apex_float(d, uv + i * 8), v: apex_float(d, uv + i * 8 + 4),
+            bone0: 1, bone1: 0, bone2: 0, bone3: 0,
+            weight0: 1.0f32, weight1: 0.0f32, weight2: 0.0f32, weight3: 0.0f32,
+        })
+    }
+    for i in 0..ni {
+        let v = apex_word(d, indices + 4 * i)?
+        if v >= nv { fail Ue4Error { detail: "APEX triangle crosses chunk boundary" } }
+        mesh.indices.push((base + v).to_u32())
+    }
+    mesh.sections.push(SkelMeshSection { material_index: slot, first_index: first.to_u32(), num_triangles: (ni / 3).to_u32() })
+}
+
+priv fn apex_render_mesh(d: [u8], slots: Vec<u32>, mut mesh: DecodedSkeletalMesh) fails { Ue4Error } {
+    let root = apex_object(d, apex_be(d, 24), "DestructibleAssetParameters")?
+    let render = apex_object(d, root + 504, "RenderMeshAssetParameters")?
+    let (subs, count) = apex_array(d, render, 8)?
+    if slots.len() != count || mesh.bones.len() < 2 { fail Ue4Error { detail: "invalid APEX material or chunk table: ${slots.len()} sections, $count submeshes" } }
+    for i in 0..count {
+        let sub = apex_object(d, subs + 8 * i, "SubmeshParameters")?
+        apex_submesh(d, sub, slots[i], mut mesh)?
+    }
+    if mesh.indices.is_empty() { fail Ue4Error { detail: "empty intact APEX mesh" } }
+}
+
+/// The length-prefixed APEX payload follows the variable-sized skeletal LODs.
+/// Check both lengths and the binary version before following any references.
+fn read_intact_mesh(d: [u8], mut mesh: DecodedSkeletalMesh) fails { Ue4Error } {
+    // FSkelMeshSection::MaterialIndex survives server stripping. APEX
+    // material names can be out of order or refer to a discarded slot.
+    let r = Reader.new(d.len())
+    r.skip(2)?
+    let count = r.count(d, 14)?
+    let slots = Vec.new<u32>()
+    for _ in 0..count {
+        let flags = r.u8(d)?
+        r.skip(1)?
+        let slot = r.u16(d)?.to_u32()
+        if slot.to_u64() >= mesh.material_refs.len() { fail Ue4Error { detail: "bad destructible material index" } }
+        slots.push(slot)
+        r.skip(if flags & 2 == 0 { 18 } else { 10 })?
+    }
+    let magic: Vec<u8> = [0x5au8, 0x5bu8, 0x5cu8, 0x5du8]
+    let from = r.pos
+    while from + 48 <= d.len() {
+        let at = std.bytes.find(d, from, d.len(), magic.view_of())
+        if at + 48 > d.len() { break }
+        let length = std.bytes.load_u32_le(d, at - 4).to_u64()
+        if length >= 48 && length <= d.len() - at && apex_be(d, at + 16) == length && apex_be(d, at + 8) == 0x10003 && apex_be(d, at + 12) == 1 {
+            apex_render_mesh(d[at..at + length], slots, mut mesh)?
+            return
+        }
+        from = at + 1
+    }
+    fail Ue4Error { detail: "no supported APEX payload in destructible mesh" }
+}

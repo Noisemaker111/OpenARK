@@ -844,7 +844,7 @@ priv fn drop_mesh(c: DropContent, p: DropPlacement, mut warnings: Vec<str>) -> R
             for k in 0..items.len() { slots.push(drop_ref_package(drop_ref(.Some(items[k].clone())))) }
         }
         sm.lods[0].clone()
-    } else if pkg.find_export_of_class("SkeletalMesh").is_some() {
+    } else if pkg.skinned_export().is_some() {
         let sk = match (try decode_skeletal_mesh(raw.view_of())) {
             .Ok(v) => v.clone()
             .Err(e) => return .Err("skeletal mesh ${p.mesh}: ${e.detail}")
@@ -918,7 +918,7 @@ priv fn load_drop_model(content_root: str, asset: str) -> Result<DropModel, str>
     for i in 0..d.exports.len() {
         let cls = d.exports[i].class_name.clone()
         if cls.ends_with("GeneratedClass") { is_blueprint = true }
-        if cls == "StaticMesh" || cls == "SkeletalMesh" {
+        if cls == "StaticMesh" || cls == "SkeletalMesh" || cls == "DestructibleMesh" {
             kind = cls.clone()
             mesh_name = d.exports[i].name.clone()
         }

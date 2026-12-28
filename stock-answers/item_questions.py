@@ -1,4 +1,4 @@
-"""Numbers of items: what one weighs, how many stack, when it spoils, what a quality roll makes of it, and what it costs."""
+"""Items: what a quality roll makes of one and what it then costs, and how each is set up from its class."""
 import struct
 
 from ark_image import Unanswered
@@ -35,14 +35,11 @@ def make_weapon(w, weapon):
         w.ark.set(w.blueprint_class(weapon), "UClass", "ClassDefaultObject", w.thing("A" + w.cooked.native(weapon), weapon))
 
 
-@family("items", *(f"UPrimalItem::{f}" for f in ("GetItemWeight", "GetMaxItemQuantity", "GetSpoilingTime", "InitNewItem", "calcResourceQuantityRequired")))
+@family("items", *(f"UPrimalItem::{f}" for f in ("InitNewItem", "calcResourceQuantityRequired")))
 def items(w, rows):
-    """Every item class: what one weighs, how many stack, when it spoils, what a quality roll makes of it, and what a
-    blueprint with that roll asks of each ingredient, by the ingredient's own rule of how its cost grows."""
+    """Every item class: what a quality roll makes of it, and what a blueprint with that roll asks of each ingredient, by the
+    ingredient's own rule of how its cost grows."""
     a = w.ark
-    rows.head("UPrimalItem::GetItemWeight", ["BaseItemWeight"], ["weight"])
-    rows.head("UPrimalItem::GetMaxItemQuantity", ["MaxItemQuantity"], ["quantity"])
-    rows.head("UPrimalItem::GetSpoilingTime", ["SpoilingTime"], ["seconds"])
     rows.head("UPrimalItem::InitNewItem", ["seed", "quality", "min_random_quality"], ["quality_index", "rating", "durability", *(f"stat.{i}" for i in range(8)), *(f"modifier.{i}" for i in range(8))])
     rows.head("UPrimalItem::calcResourceQuantityRequired", ["ingredient", "base", "quality_index", "rating", "ResourceRequirementRatingScale", "ingredient.ResourceRequirementRatingIncreasePercentage", "ingredient.ResourceRequirementIncreaseRatingPower"], ["quantity"])
 
@@ -52,9 +49,6 @@ def items(w, rows):
     def one(package):
         make_weapon(w, held[package])
         item = w.item(package)
-        rows.add("UPrimalItem::GetItemWeight", package, [a.get(item, ITEM, "BaseItemWeight")], [a.call("UPrimalItem::GetItemWeight", item, 1, 0, returns="float")])
-        rows.add("UPrimalItem::GetMaxItemQuantity", package, [a.get(item, ITEM, "MaxItemQuantity")], [float(a.call("UPrimalItem::GetMaxItemQuantity", item, w.world, returns="i32"))])
-        rows.add("UPrimalItem::GetSpoilingTime", package, [a.get(item, ITEM, "SpoilingTime")], [a.call("UPrimalItem::GetSpoilingTime", item, returns="float")])
         infos = item + a.layouts.field(ITEM, "ItemStatInfos")[0]
         if not a.get(item, ITEM, "bUseItemStats") or not any(a.get(infos + i * a.layouts.size("FItemStatInfo"), "FItemStatInfo", "bUsed") for i in range(8)):
             return

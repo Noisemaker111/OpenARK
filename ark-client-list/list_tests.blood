@@ -77,7 +77,7 @@ test "content nothing leads to is left out, and content is there only when every
 }
 
 test "a file is exact only when every part of it was compared, and a part that differs is not" {
-    let text = "/Game/A\tUAnimSequenceBase::TickAssetPlayerInstance\t1\t0\t0\n/Game/B\tUAnimSequence::GetBonePose\t0\t1\t0\n/Game/C\tFActiveSound::UpdateWaveInstances\t1\t0\t0\n"
+    let text = "/Game/A\tUAnimSequenceBase::TickAssetPlayerInstance\t1\t0\t0\n/Game/B\tUAnimSequence::GetAnimationPose\t0\t1\t0\n/Game/C\tFActiveSound::UpdateWaveInstances\t1\t0\t0\n"
     let proofs = proofs_in(text)
     assert(compared(content_parts("/Game/A (AnimSequence)"), proofs.lookup("/Game/A") ?? []) == [true, false])
     assert(!proofs.contains("/Game/B"))

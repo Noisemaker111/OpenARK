@@ -300,8 +300,8 @@ static void wf_wrote(size_t len) {
 }
 /* @derived FD3D11DynamicRHI::Init */ uint64_t wgpu_ffi_create_bgl(const uint8_t *entries, size_t len) {
     if (!g_wf_dev) return 0u;
-    size_t cnt = len / 24u; if (cnt > 64u) cnt = 64u;
-    WGPUBindGroupLayoutEntry le[64];
+    size_t cnt = len / 24u; if (cnt > 96u) cnt = 96u;
+    WGPUBindGroupLayoutEntry le[96];
     for (size_t i = 0u; i < cnt; i++) {
         WGPUBindGroupLayoutEntry init = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT; le[i] = init;
         size_t o = i * 24u;
@@ -326,8 +326,8 @@ static void wf_wrote(size_t len) {
 /* @derived FD3D11DynamicRHI::Init */ uint64_t wgpu_ffi_create_bg(uint64_t bgl_h, const uint8_t *entries, size_t len) {
     WGPUBindGroupLayout bgl = (WGPUBindGroupLayout)wf_get_h(bgl_h, WF_H_BGL);
     if (!g_wf_dev || !bgl) return 0u;
-    size_t cnt = len / 32u; if (cnt > 64u) cnt = 64u;
-    WGPUBindGroupEntry be[64];
+    size_t cnt = len / 32u; if (cnt > 96u) cnt = 96u;
+    WGPUBindGroupEntry be[96];
     for (size_t i = 0u; i < cnt; i++) {
         WGPUBindGroupEntry init = WGPU_BIND_GROUP_ENTRY_INIT; be[i] = init;
         size_t o = i * 32u;

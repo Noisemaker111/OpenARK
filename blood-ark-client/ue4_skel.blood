@@ -199,6 +199,16 @@ priv fn read_ref_skeleton(pkg: Ue4Package, mut r: SkelReader, data: [u8]) -> Vec
     bones
 }
 
+/// The bones of a cooked `USkeleton`, each where it rests on its parent.
+/// @derived ShooterGame.pdb USkeleton::Serialize
+fn skeleton_bones(data: [u8]) -> Vec<SkelBone> fails { Ue4Error } {
+    let pkg = parse_package(data)?
+    let .Some(at) = pkg.find_export_of_class("Skeleton") else { fail uerr("package has no Skeleton export") }
+    let ex = pkg.exports[at]
+    let r = SkelReader.at(skip_uobject_header(pkg, data, ex)?, ex.serial_offset + ex.serial_size)
+    read_ref_skeleton(pkg, mut r, data)?
+}
+
 priv fn find_chunk_for_vertex(chunks: [SkelChunk], vert_idx: u64) -> Option<u64> {
     for i in 0..chunks.len() {
         if vert_idx >= chunks[i].base && vert_idx < chunks[i].end {
@@ -217,10 +227,18 @@ priv fn read_skel_bounds(mut r: SkelReader, data: [u8]) -> BoxSphereBounds fails
     }
 }
 
+/// A destructible's skinned data comes before its APEX fracture data. Keep the
+/// exact-class lookup used for other UE4 exports separate from this one.
+/// @derived UDestructibleMesh::Serialize calls USkeletalMesh::Serialize first.
+fn Ue4Package.skinned_export(pkg: Ue4Package) -> Option<u64> {
+    if pkg.find_export_of_class("SkeletalMesh") is .Some(i) { return .Some(i) }
+    pkg.find_export_of_class("DestructibleMesh")
+}
+
 /// How big a skeletal mesh says it is, which the dedicated server's copy says too.
 pub fn skeletal_mesh_bounds(data: [u8]) -> BoxSphereBounds fails { Ue4Error } {
     let pkg = parse_package(data)?
-    let .Some(ex_idx) = pkg.find_export_of_class("SkeletalMesh") else { fail uerr("package has no SkeletalMesh export") }
+    let .Some(ex_idx) = pkg.skinned_export() else { fail uerr("package has no skeletal or destructible mesh export") }
     let ex = pkg.exports[ex_idx]
     let r = SkelReader.at(skip_uobject_header(pkg, data, ex)? + 2u64, ex.serial_offset + ex.serial_size)
     read_skel_bounds(mut r, data)?
@@ -229,8 +247,8 @@ pub fn skeletal_mesh_bounds(data: [u8]) -> BoxSphereBounds fails { Ue4Error } {
 /// Decodes a cooked UE 4.5 / ARK `USkeletalMesh` `.uasset` package (FReferenceSkeleton + LOD 0).
 pub fn decode_skeletal_mesh(data: [u8]) -> DecodedSkeletalMesh fails { Ue4Error } {
     let pkg = parse_package(data)?
-    let .Some(ex_idx) = pkg.find_export_of_class("SkeletalMesh") else {
-        fail uerr("package has no SkeletalMesh export")
+    let .Some(ex_idx) = pkg.skinned_export() else {
+        fail uerr("package has no skeletal or destructible mesh export")
     }
     let ex = pkg.exports[ex_idx]
     // skip_uobject_header consumes tagged properties AND the 4-byte object GUID flag (+16B if set).
@@ -260,6 +278,17 @@ pub fn decode_skeletal_mesh(data: [u8]) -> DecodedSkeletalMesh fails { Ue4Error 
     let lod_count = r.count(data, 4u64)?
     if lod_count == 0u64 {
         fail uerr("SkeletalMesh ${ex.object_name} has 0 LODs")
+    }
+
+    if pkg.class_of(ex) == "DestructibleMesh" {
+        let mesh = DecodedSkeletalMesh {
+            object_name: ex.object_name.clone(), ue4_version: pkg.ue4_version,
+            material_names: move material_names, material_refs: move material_refs,
+            bones: move bones, sections: [], vertices: [], indices: [],
+            full_precision_uvs: true, max_influences: 1, bounds,
+        }
+        read_intact_mesh(data[r.pos..r.end], mut mesh)?
+        return mesh
     }
 
     // Decode LOD 0 (`FStaticLODModel`)

@@ -344,8 +344,8 @@ skins are only obtainable by admin give, and no stock client.
 
 Bows, thrown spears, instant-hit guns and projectile launchers (Tek rifle, rocket launcher, the
 Longneck loaded with a tranquilizer dart) fire over the stock weapon RPCs (`ranged_weapons.blood`):
-clip, reload, ammunition, durability, server-flown projectiles, checked hit reports, torpor, full-damage
-explosions on creatures, survivors and structures. Guns, launchers, ammunition and armor come from
+clip, reload, ammunition, durability, server-flown projectiles, checked hit reports, torpor, and
+explosions on creatures, survivors and structures that fade towards their edge (`shot_rules.blood`). Guns, launchers, ammunition and armor come from
 `gear_items.blood` (rebuilt with `bun blood-ark-server/gen-gear.ts`). Ammunition goes on a weapon by
 the ammunition Blueprint's own item list.
 

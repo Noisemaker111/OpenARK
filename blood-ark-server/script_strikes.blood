@@ -11,6 +11,8 @@ const HOLDS_HIDDEN: u8 = 4u8
 const HOLDS_CHOICE: u8 = 8u8
 /// Whom it goes for has to be asked of buffs, its own or those of somebody near.
 const ASKS_BUFFS: u8 = 16u8
+/// A buff lets it regain stamina afloat.
+const RESTS_AFLOAT: u8 = 32u8
 
 /// Marks every hunter whose choice a buff has a say in: `script_desire` asks for those, and the native search leaves them alone.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) calls GetBaseTargetingDesire of the prey and each buff's BPOverrideTargetingDesire
