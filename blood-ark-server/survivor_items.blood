@@ -32,7 +32,8 @@ fn ArkServer.load_survivor_items(mut srv: ArkServer, roots: ArkMapRoots) needs {
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InitDefaultInventory (0x00762010)
 fn ArkServer.give_survivor_items(mut srv: ArkServer, ai: u64) {
     if srv.survivor_items is .Some(items) {
-        srv.inventories[ai].give_defaults(items, srv.item_guids)
+        // A survivor out of the save has their recipes already: only a new body is given its list.
+        if srv.inventories[ai].held_count().to_u64() == srv.inventories[ai].items.len() { srv.inventories[ai].give_defaults(items, srv.item_guids) }
         srv.name_survivor_implant(ai)
     } else {
         // Content-free protocol fixtures have no player class to read.
@@ -114,4 +115,21 @@ test "a freshly issued implant keeps the body name and survivor number even for 
     assert saved.data[0].floats.len() == 12u64
     srv.name_survivor_implant(0u64)
     assert srv.item_guids.extras.lookup(id) == .Some(saved)
+}
+
+test "a survivor out of the save keeps the recipes saved with them, and a new body is given its list" {
+    let srv = ArkServer.new("Recipes", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+    srv.survivor_items = .Some([SurvivorItem { kind: ITEM_TORCH, flags: 3u32, durability: 0.0f32 }, SurvivorItem { kind: ITEM_STONE_PICK, flags: 3u32, durability: 0.0f32 }])
+    for ai in 0u64..2u64 {
+        srv.inventories.push(ActorInventory.new(ai, NetworkGuid.invalid(), 100.0f32))
+        srv.inventories[ai].unlocked_engrams.push(ITEM_CAMPFIRE)
+    }
+    // A mod's recipe is saved as a blueprint nobody can take out, not as an engram.
+    let .Some(slot) = srv.inventories[0].ensure_engram_item(ITEM_CAMPFIRE) else { assert false; return }
+    srv.inventories[0].items[slot].is_engram = false
+    let saved = srv.inventories[0].items.clone()
+    srv.give_survivor_items(0u64)
+    assert srv.inventories[0].items == saved
+    srv.give_survivor_items(1u64)
+    assert srv.inventories[1].items.len() == 3u64
 }

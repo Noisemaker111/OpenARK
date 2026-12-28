@@ -1,0 +1,354 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "answering".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AActor::GetActorScale3D" => {
+            let this = AActor { root_component: f.thing(["this.RootComponent"]) }
+            let this_root_component = USceneComponent { component_to_world_scale3_d_m128_f32_0: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.0"]), component_to_world_scale3_d_m128_f32_1: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.1"]), component_to_world_scale3_d_m128_f32_2: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.m128_f32.2"]) }
+            let given = AActor.get_actor_scale3_d(this, this_root_component)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "AActor::GetInstigatorController" => {
+            let this = AActor { instigator: f.thing(["this.Instigator"]) }
+            let this_instigator = APawn { controller: f.thing(["this.Instigator.Controller"]) }
+            let given = AActor.get_instigator_controller(this, this_instigator)
+            f.give(f.heard.thing(given))
+        }
+        "AMissionDispatcher::GetMultiUseSelectedMissionCDO" => {
+            let this = AMissionDispatcher { multi_use_selected_mission_cdo: f.thing(["this.MultiUseSelectedMissionCDO"]) }
+            let given = AMissionDispatcher.get_multi_use_selected_mission_cdo(this)
+            f.give(f.heard.thing(given))
+        }
+        "AOnlineBeacon::GetNetConnection" => {
+            let this = AOnlineBeacon { beacon_connection: f.thing(["this.BeaconConnection"]) }
+            let given = AOnlineBeacon.get_net_connection(this)
+            f.give(f.heard.thing(given))
+        }
+        "AOnlineBeacon::SetNetConnection" => {
+            let this = AOnlineBeacon { beacon_connection: f.thing(["this.BeaconConnection"]) }
+            let arg0 = f.thing(["arg0"])
+            AOnlineBeacon.set_net_connection(mut this, arg0)
+            f.put(["this.BeaconConnection"], f.heard.thing(this.beacon_connection))
+            f.give("-")
+        }
+        "AOnlineBeaconHost::GetListenPort" => {
+            let this = AOnlineBeaconHost { listen_port: f.number(["this.ListenPort"]).to_i32() }
+            let given = AOnlineBeaconHost.get_listen_port(this)
+            f.give("${given}")
+        }
+        "APartyBeaconHost::InitFromBeaconState" => {
+            let this = APartyBeaconHost { state: f.thing(["this.State"]) }
+            let arg0 = f.thing(["arg0"])
+            let given = APartyBeaconHost.init_from_beacon_state(mut this, arg0)
+            f.put(["this.State"], f.heard.thing(this.state))
+            f.give(if given { "T" } else { "F" })
+        }
+        "APlayerController::ClientRepObjRef_Implementation" => {
+            let this = APlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            APlayerController.client_rep_obj_ref_implementation(this, arg0)
+            f.give("-")
+        }
+        "APlayerController::ClientVoiceHandshakeComplete_Implementation" => {
+            let this = APlayerController { mute_list_b_has_voice_handshake_completed: f.bool(["this.MuteList.bHasVoiceHandshakeCompleted"]) }
+            APlayerController.client_voice_handshake_complete_implementation(mut this)
+            f.put(["this.MuteList.bHasVoiceHandshakeCompleted"], if this.mute_list_b_has_voice_handshake_completed { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalBotCharacter::IsUsingAlternateSkelMesh" => {
+            let this = APrimalBotCharacter { b_is_using_alternate_mesh: f.bool(["this.bIsUsingAlternateMesh"]) }
+            let given = APrimalBotCharacter.is_using_alternate_skel_mesh(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff_Companion::ClientAllowVRTeleport_Implementation" => {
+            let this = APrimalBuff_Companion { debug_bypass_vr_teleport_restrictions: f.bool(["this.DebugBypassVRTeleportRestrictions"]) }
+            APrimalBuff_Companion.client_allow_vr_teleport_implementation(mut this)
+            f.put(["this.DebugBypassVRTeleportRestrictions"], if this.debug_bypass_vr_teleport_restrictions { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalBuff_Companion::ClientToggleForceMonologue_Implementation" => {
+            let this = APrimalBuff_Companion { forced_monologue_cheat: f.bool(["this.ForcedMonologueCheat"]) }
+            let arg0 = f.bool(["arg0"])
+            APrimalBuff_Companion.client_toggle_force_monologue_implementation(mut this, arg0)
+            f.put(["this.ForcedMonologueCheat"], if this.forced_monologue_cheat { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation" => {
+            let this = APrimalStructure { b_client_received_structures_placed_on_floor: f.bool(["this.bClientReceivedStructuresPlacedOnFloor"]) }
+            APrimalStructure.net_reset_client_received_structuers_placed_on_floors_implementation(mut this)
+            f.put(["this.bClientReceivedStructuresPlacedOnFloor"], if this.b_client_received_structures_placed_on_floor { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructure::NetSetIgnoreDestructionEffects_Implementation" => {
+            let this = APrimalStructure { b_ignore_destruction_effects: f.bool(["this.bIgnoreDestructionEffects"]) }
+            let arg0 = f.bool(["arg0"])
+            APrimalStructure.net_set_ignore_destruction_effects_implementation(mut this, arg0)
+            f.put(["this.bIgnoreDestructionEffects"], if this.b_ignore_destruction_effects { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructureBearTrap::IsTrapPrepared" => {
+            let this = APrimalStructureBearTrap { b_is_preview_structure: f.bool(["this.bIsPreviewStructure"]) }
+            let arg0 = f.f32(["arg0"])
+            let given = APrimalStructureBearTrap.is_trap_prepared(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureElevatorPlatform::PostNetReceiveLocationAndRotation" => {
+            let this = APrimalStructureElevatorPlatform { replicated_movement_location_z: f.f32(["this.ReplicatedMovement.Location.Z"]), replicated_z: f.f32(["this.ReplicatedZ"]) }
+            APrimalStructureElevatorPlatform.post_net_receive_location_and_rotation(mut this)
+            f.put(["this.ReplicatedZ"], f.heard.f32(this.replicated_z))
+            f.give("-")
+        }
+        "APrimalStructureElevatorTrack::ClientHasPlatform_Implementation" => {
+            let this = APrimalStructureElevatorTrack { b_has_base: f.bool(["this.bHasBase"]) }
+            APrimalStructureElevatorTrack.client_has_platform_implementation(mut this)
+            f.put(["this.bHasBase"], if this.b_has_base { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructureExplosive::NetIgnoreDestructionEvents_Implementation" => {
+            let this = APrimalStructureExplosive { b_ignore_destruction_effects: f.bool(["this.bIgnoreDestructionEffects"]) }
+            APrimalStructureExplosive.net_ignore_destruction_events_implementation(mut this)
+            f.put(["this.bIgnoreDestructionEffects"], if this.b_ignore_destruction_effects { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructureTurret::FinishWarning" => {
+            let this = APrimalStructureTurret { b_warned: f.bool(["this.bWarned"]) }
+            APrimalStructureTurret.finish_warning(mut this)
+            f.put(["this.bWarned"], if this.b_warned { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructureTurret::GetSkeletalMeshComponent" => {
+            let this = APrimalStructureTurret { my_skeletal_mesh_comp: f.thing(["this.MySkeletalMeshComp"]) }
+            let given = APrimalStructureTurret.get_skeletal_mesh_component(this)
+            f.give(f.heard.thing(given))
+        }
+        "ASOTFNotification::GetDefaultDisplayInterval" => {
+            let this = ASOTFNotification { default_notification_interval: f.f32(["this.DefaultNotificationInterval"]) }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let given = ASOTFNotification.get_default_display_interval(this, arg0)
+            f.give(f.heard.f32(given))
+        }
+        "ASOTFNotification::IsNotificationActive" => {
+            let this = ASOTFNotification { current_notification_b_is_active: f.bool(["this.CurrentNotification.bIsActive"]) }
+            let given = ASOTFNotification.is_notification_active(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterCharacter::ClientClearTribeRequest_Implementation" => {
+            let this = AShooterCharacter { last_requested_tribe_time: f.f64(["this.LastRequestedTribeTime"]) }
+            AShooterCharacter.client_clear_tribe_request_implementation(mut this)
+            f.put(["this.LastRequestedTribeTime"], f.heard.f64(this.last_requested_tribe_time))
+            f.give("-")
+        }
+        "AShooterCharacter::ClientReceiveNextWeaponID_Implementation" => {
+            let this = AShooterCharacter { pre_inventory_weapon_item_net_id_item_id1: f.number(["this.PreInventoryWeaponItemNetID.ItemID1"]).to_u32(), pre_inventory_weapon_item_net_id_item_id2: f.number(["this.PreInventoryWeaponItemNetID.ItemID2"]).to_u32() }
+            let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
+            AShooterCharacter.client_receive_next_weapon_id_implementation(mut this, arg0)
+            f.put(["this.PreInventoryWeaponItemNetID.ItemID1"], "${this.pre_inventory_weapon_item_net_id_item_id1}")
+            f.put(["this.PreInventoryWeaponItemNetID.ItemID2"], "${this.pre_inventory_weapon_item_net_id_item_id2}")
+            f.give("-")
+        }
+        "AShooterPlayerController::Clear3DValuesAreDirty" => {
+            let this = AShooterPlayerController { cached_position_m_dirty: f.bool(["this.CachedPosition.m_dirty"]), cached_forward_vector_m_dirty: f.bool(["this.CachedForwardVector.m_dirty"]), cached_up_vector_m_dirty: f.bool(["this.CachedUpVector.m_dirty"]) }
+            AShooterPlayerController.clear3_d_values_are_dirty(mut this)
+            f.put(["this.CachedPosition.m_dirty"], if this.cached_position_m_dirty { "T" } else { "F" })
+            f.put(["this.CachedForwardVector.m_dirty"], if this.cached_forward_vector_m_dirty { "T" } else { "F" })
+            f.put(["this.CachedUpVector.m_dirty"], if this.cached_up_vector_m_dirty { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyAdmin_Implementation" => {
+            let this = AShooterPlayerController { b_is_admin: f.bool(["this.bIsAdmin"]) }
+            AShooterPlayerController.client_notify_admin_implementation(mut this)
+            f.put(["this.bIsAdmin"], if this.b_is_admin { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyPaintFinished_Implementation" => {
+            let this = AShooterPlayerController { b_server_is_painting: f.bool(["this.bServerIsPainting"]), b_server_painting_success: f.bool(["this.bServerPaintingSuccess"]) }
+            let arg0 = f.bool(["arg0"])
+            AShooterPlayerController.client_notify_paint_finished_implementation(mut this, arg0)
+            f.put(["this.bServerIsPainting"], if this.b_server_is_painting { "T" } else { "F" })
+            f.put(["this.bServerPaintingSuccess"], if this.b_server_painting_success { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSetPersonalDinoTameCount_Implementation" => {
+            let this = AShooterPlayerController { personal_dino_tame_count: f.number(["this.PersonalDinoTameCount"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            AShooterPlayerController.client_set_personal_dino_tame_count_implementation(mut this, arg0)
+            f.put(["this.PersonalDinoTameCount"], "${this.personal_dino_tame_count}")
+            f.give("-")
+        }
+        "AShooterPlayerController::Get3DValuesAreDirty" => {
+            let this = AShooterPlayerController { cached_position_m_dirty: f.bool(["this.CachedPosition.m_dirty"]), cached_forward_vector_m_dirty: f.bool(["this.CachedForwardVector.m_dirty"]), cached_up_vector_m_dirty: f.bool(["this.CachedUpVector.m_dirty"]) }
+            let given = AShooterPlayerController.get3_d_values_are_dirty(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_MeleeLock::OnRep_LockValue" => {
+            let this = AShooterWeapon_MeleeLock { lock_value: f.f32(["this.LockValue"]), lock_vfx_value: f.f32(["this.LockVFXValue"]) }
+            AShooterWeapon_MeleeLock.on_rep_lock_value(mut this)
+            f.put(["this.LockVFXValue"], f.heard.f32(this.lock_vfx_value))
+            f.give("-")
+        }
+        "AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation" => {
+            let this = AShooterWeapon_PlacerTransGPS { b_show_transponders_info: f.bool(["this.bShowTranspondersInfo"]) }
+            let arg0 = f.bool(["arg0"])
+            AShooterWeapon_PlacerTransGPS.client_show_transponders_implementation(mut this, arg0)
+            f.put(["this.bShowTranspondersInfo"], if this.b_show_transponders_info { "T" } else { "F" })
+            f.give("-")
+        }
+        "FAvoidanceArea::IsPointNear" => {
+            let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), box_extents_x: f.f32(["this.BoxExtents.X"]), box_extents_y: f.f32(["this.BoxExtents.Y"]), box_extents_z: f.f32(["this.BoxExtents.Z"]), sphere_radius: f.f32(["this.SphereRadius"]), b_block_box: f.bool(["this.bBlockBox"]), b_block_sphere: f.bool(["this.bBlockSphere"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.f32(["arg1"])
+            let given = FAvoidanceArea.is_point_near(this, arg0, arg1)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FCollisionObjectQueryParams::IsValid" => {
+            let this = FCollisionObjectQueryParams { object_types_to_query: f.number(["this.ObjectTypesToQuery"]).to_i32() }
+            let given = FCollisionObjectQueryParams.is_valid(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FCurrentLoginAuthCheck::IsFinished" => {
+            let this = FCurrentLoginAuthCheck { b_login_lock_finished: f.bool(["this.bLoginLock_Finished"]), b_auth_check_finished: f.bool(["this.bAuthCheck_Finished"]) }
+            let given = FCurrentLoginAuthCheck.is_finished(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FCurrentLoginAuthCheck::WasSuccessfulLogin" => {
+            let this = FCurrentLoginAuthCheck { b_login_lock_result: f.bool(["this.bLoginLock_Result"]), b_auth_check_result: f.bool(["this.bAuthCheck_Result"]) }
+            let given = FCurrentLoginAuthCheck.was_successful_login(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FImageWrapperBase::GetHeight" => {
+            let this = FImageWrapperBase { height: f.number(["this.Height"]).to_i32() }
+            let given = FImageWrapperBase.get_height(this)
+            f.give("${given}")
+        }
+        "FJsonValue::TryGetNumber#1" => {
+            let this = FJsonValue {  }
+            let arg0 = f.f64(["arg0"])
+            let given = FJsonValue.try_get_number_1(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FMath::CInterpTo" => {
+            let arg0 = FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            let arg1 = FLinearColor { r: f.f32(["arg1.R"]), g: f.f32(["arg1.G"]), b: f.f32(["arg1.B"]), a: f.f32(["arg1.A"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let given = FMath.c_interp_to(arg0, arg1, arg2, arg3)
+            f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
+        }
+        "FSlideData::ForceComplete" => {
+            let this = FSlideData { cur_time: f.f32(["this.CurTime"]), duration: f.f32(["this.Duration"]) }
+            FSlideData.force_complete(mut this)
+            f.put(["this.CurTime"], f.heard.f32(this.cur_time))
+            f.give("-")
+        }
+        "FSlideData::IsActive" => {
+            let this = FSlideData { cur_time: f.f32(["this.CurTime"]), duration: f.f32(["this.Duration"]) }
+            let given = FSlideData.is_active(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSlideData::IsComplete" => {
+            let this = FSlideData { cur_time: f.f32(["this.CurTime"]), duration: f.f32(["this.Duration"]) }
+            let given = FSlideData.is_complete(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UActorComponent::IsPhysicsStateCreated" => {
+            let this = UActorComponent { b_physics_state_created: f.bool(["this.bPhysicsStateCreated"]) }
+            let given = UActorComponent.is_physics_state_created(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UHUDPingWidget::GetPingData" => {
+            let this = UHUDPingWidget {  }
+            let given = UHUDPingWidget.get_ping_data(this)
+            f.give(f.heard.thing(given))
+        }
+        "UHUDPingWidget::HasValidPingData" => {
+            let this = UHUDPingWidget { widget_ping_data_ping_id: f.number(["this.WidgetPingData.PingID"]).to_u8(), widget_ping_data_created_by_player_id: f.number(["this.WidgetPingData.CreatedByPlayerID"]).to_u32() }
+            let given = UHUDPingWidget.has_valid_ping_data(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UHUDPingWidget::IsPingValid" => {
+            let arg0 = FPingData { ping_id: f.number(["arg0.PingID"]).to_u8(), created_by_player_id: f.number(["arg0.CreatedByPlayerID"]).to_u32() }
+            let given = UHUDPingWidget.is_ping_valid(arg0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UHUDPingWidget::OnPingHovered_Implementation" => {
+            let this = UHUDPingWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
+            let arg0 = f.thing(["arg0"])
+            UHUDPingWidget.on_ping_hovered_implementation(mut this, arg0)
+            f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
+            f.give("-")
+        }
+        "UHUDPingWidget::OnPingUnhovered_Implementation" => {
+            let this = UHUDPingWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
+            let arg0 = f.thing(["arg0"])
+            UHUDPingWidget.on_ping_unhovered_implementation(mut this, arg0)
+            f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPartyBeaconState::DoesReservationFit" => {
+            let this = UPartyBeaconState { num_consumed_reservations: f.number(["this.NumConsumedReservations"]).to_i32(), max_reservations: f.number(["this.MaxReservations"]).to_i32(), num_players_per_team: f.number(["this.NumPlayersPerTeam"]).to_i32() }
+            let arg0 = FPartyReservation { party_members_count: f.number(["arg0.PartyMembers#num"]).to_i32() }
+            let given = UPartyBeaconState.does_reservation_fit(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPartyBeaconState::IsBeaconFull" => {
+            let this = UPartyBeaconState { num_consumed_reservations: f.number(["this.NumConsumedReservations"]).to_i32(), max_reservations: f.number(["this.MaxReservations"]).to_i32() }
+            let given = UPartyBeaconState.is_beacon_full(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPreviewImage::GetPreviewMesh" => {
+            let this = UPreviewImage { preview_mesh: f.thing(["this.PreviewMesh"]) }
+            let given = UPreviewImage.get_preview_mesh(this)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalAIState::SetPawn" => {
+            let this = UPrimalAIState { pawn: f.thing(["this.Pawn"]) }
+            let arg0 = f.thing(["arg0"])
+            UPrimalAIState.set_pawn(mut this, arg0)
+            f.put(["this.Pawn"], f.heard.thing(this.pawn))
+            f.give("-")
+        }
+        "UPrimalCharacterStatusComponent::OnRep_ReplicatedExperiencePoints" => {
+            let this = UPrimalCharacterStatusComponent { experience_points: f.f32(["this.ExperiencePoints"]), replicated_experience_points: f.f32(["this.ReplicatedExperiencePoints"]) }
+            UPrimalCharacterStatusComponent.on_rep_replicated_experience_points(mut this)
+            f.put(["this.ExperiencePoints"], f.heard.f32(this.experience_points))
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation" => {
+            let this = UPrimalInventoryComponent { b_free_crafting_mode: f.bool(["this.bFreeCraftingMode"]) }
+            let arg0 = f.bool(["arg0"])
+            UPrimalInventoryComponent.client_update_free_crafting_mode_implementation(mut this, arg0)
+            f.put(["this.bFreeCraftingMode"], if this.b_free_crafting_mode { "T" } else { "F" })
+            f.give("-")
+        }
+        "UTickingHelperComponent::SetComponentTickGroup" => {
+            let this = UTickingHelperComponent { primary_component_tick_tick_group: f.number(["this.PrimaryComponentTick.TickGroup"]).to_u8(), init_with_tick_group: f.number(["this.InitWithTickGroup"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u32()
+            UTickingHelperComponent.set_component_tick_group(mut this, arg0, mut f.heard)
+            f.put(["this.PrimaryComponentTick.TickGroup"], "${this.primary_component_tick_tick_group}")
+            f.put(["this.InitWithTickGroup"], "${this.init_with_tick_group}")
+            f.give("-")
+        }
+        "UVictoryCore::RemovePitchAndRollFromRotator" => {
+            let arg0 = FRotator { yaw: f.f32(["arg0.Yaw"]) }
+            let given = UVictoryCore.remove_pitch_and_roll_from_rotator(arg0)
+            f.give("(Rotator Pitch=${f.heard.f32(given.pitch)},Yaw=${f.heard.f32(given.yaw)},Roll=${f.heard.f32(given.roll)})")
+        }
+        "UVictoryCore::TimeSeconds" => {
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = UWorld { time_seconds: f.f64(["arg0*.TimeSeconds"]) }
+            let given = UVictoryCore.time_seconds(arg0, arg0_at)
+            f.give(f.heard.f64(given))
+        }
+        "UWheeledVehicleMovementComponent::SetSteeringInput" => {
+            let this = UWheeledVehicleMovementComponent { raw_steering_input: f.f32(["this.RawSteeringInput"]) }
+            let arg0 = f.f32(["arg0"])
+            UWheeledVehicleMovementComponent.set_steering_input(mut this, arg0)
+            f.put(["this.RawSteeringInput"], f.heard.f32(this.raw_steering_input))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

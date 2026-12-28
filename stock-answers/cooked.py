@@ -116,14 +116,14 @@ class Cooked:
             r = by_file.get(str(f))
             if r is None:
                 raise Unanswered(f"cannot read cooked package {p}: {run.stderr[-300:]}")
-            keep = [e for e in r["exports"] if e["default"] or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SphereComponent", *ANIMATIONS)]
+            keep = [e for e in r["exports"] if e["default"] or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SimpleConstructionScript", *ANIMATIONS) or "Component" in e["class"]]
             named = set()
             if f.suffix == ".umap":
                 # What stands in a level that its script speaks of.
                 named = {m[1] for e in keep if e["default"] for v in e["props"] if isinstance(v["value"], str) and (m := REFERENCE.fullmatch(v["value"]))}
             placed = {e["name"]: {"class": e["class"], "props": [v for v in e["props"] if plain(v["value"])]} for e in r["exports"] if e["name"] in named and e["outer"] == "PersistentLevel"}
             out[p] = {"parent": r["parent_class"], "placed": placed, "refs": [x["path"] for x in r["refs"]],
-                      "exports": [{"name": e["name"], "class": e["class"], "default": e["default"], "props": e["props"]} for e in keep]}
+                      "exports": [{"name": e["name"], "class": e["class"], "default": e["default"], "outer": e["outer"], "props": e["props"]} for e in keep]}
         return out
 
     def parent(self, package):
@@ -194,6 +194,42 @@ class Cooked:
             if found:
                 break
         return found, own
+
+    def parts(self, package):
+        """Every part a class's files say something of, by its name: the class of it, what is set on it over its parents, and
+        for one its Blueprint adds what it hangs on: a name, whether that is a part C++ made, and the socket."""
+        out = {}
+        for p in reversed(self.chain(package)):
+            exports = self.packages[p]["exports"]
+            by_name = {e["name"]: e for e in exports}
+            refs = self.packages[p]["refs"]
+            under = {}
+            nodes = [(e["name"], {q["name"]: q["value"] for q in e["props"]}) for e in exports if e["class"] == "SCS_Node"]
+            for _, node in nodes:
+                for child in node.get("ChildNodes", ()):
+                    under[child.split(" ")[0]] = node["VariableName"]
+            # A root nobody needed, as C++ made one, stays in the file and is never built.
+            built = {n.split(" ")[0] for e in exports if e["class"] == "SimpleConstructionScript" for q in e["props"] if q["name"] == "RootNodes" for n in q["value"]} | set(under)
+            for name, node in ((n, v) for n, v in nodes if n in built):
+                made = by_name.get(str(node.get("ComponentTemplate", "")).split(" ")[0])
+                if made:
+                    of = next((class_package(r) for r in refs if r.rstrip("'").endswith("." + made["class"])), "") if made["class"].endswith("_C") else ""
+                    above = under.get(name) or node.get("ParentComponentOrVariableName", "None")
+                    values = {}
+                    self._lay(values, made["props"])
+                    out[node["VariableName"]] = {"class": made["class"], "from": of, "values": values, "added": True, "on": "" if above == "None" else above,
+                                                 "native": name not in under and bool(node.get("bIsParentComponentNative")), "socket": node.get("AttachToName", "None")}
+            for e in exports:
+                if e["outer"].startswith("Default__") and "Component" in e["class"]:
+                    self._lay(out.setdefault(e["name"], {"class": e["class"], "values": {}, "added": False})["values"], e["props"])
+        return out
+
+    def roots(self, package):
+        """The parts its Blueprints add that hang on none they add themselves, in the order they are made."""
+        for p in reversed(self.chain(package)):
+            by_name = {e["name"]: {q["name"]: q["value"] for q in e["props"]} for e in self.packages[p]["exports"] if e["class"] in ("SCS_Node", "SimpleConstructionScript")}
+            for script in (v for v in by_name.values() if "RootNodes" in v):
+                yield from (by_name[n.split(" ")[0]]["VariableName"] for n in script["RootNodes"] if n.split(" ")[0] in by_name)
 
     def status_built(self, package):
         """Every status component a creature's classes build, a parent's first: its class's package and its own values."""

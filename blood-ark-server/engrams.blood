@@ -610,27 +610,23 @@ pub fn load_named_teams(roots: ArkMapRoots) -> Vec<str> needs { std.sys.Fs } {
     teams
 }
 
-/// Each species' class-default `TargetingTeamNameOverride` as an index into `teams`
-/// (`load_named_teams`). A species or install without one is left out.
+/// The team a creature is on while nobody owns it: the place of the name its class gives among `teams` (`load_named_teams`),
+/// 0 for one that is not there. A class that gives no name says the team itself.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetUntamedTargetingTeam (0x006e5650) TargetingTeamNameOverride, AActor::TargetingTeam, UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
+fn untamed_team(roots: ArkMapRoots, teams: Vec<str>, package: str) -> i32 needs { std.sys.Fs } {
+    let s = read_class_settings(roots, package)
+    let name = s.text("TargetingTeamNameOverride")
+    if name.is_empty() || name.eq_ignore_ascii_case("None") { return s.whole("TargetingTeam") }
+    for t in 1..teams.len() { if teams[t].eq_ignore_ascii_case(name) { return t.to_u32().to_i32() } }
+    0i32
+}
+
+/// The same for each species; none for an install without the game data.
 /// @derived ShooterGameServer.pdb UPrimalGameData::GetNamedTargetingTeamIndex (0x0072f340)
 pub fn load_wild_teams(roots: ArkMapRoots, teams: Vec<str>, species: Vec<(u16, SpeciesAsset)>) -> Vec<(u16, i32)> needs { std.sys.Fs } {
     let out = Vec.new<(u16, i32)>()
     if teams.is_empty() { return out }
-    let pk = Packages { files: Vec.new<GameDataFile>(), loaded: Map.new<str, u64>() }
-    for s in 0..species.len() {
-        let .Some(bp) = open_package(mut pk, roots, species[s].1.bp_package.clone()) else { continue }
-        let .Some(cls) = pk.files[bp].top_level.lookup(species[s].1.class_name.clone()) else { continue }
-        let values = class_defaults(mut pk, roots, ClassRef { file: bp, index: cls })
-        for i in 0..values.len() {
-            if values[i].name != "TargetingTeamNameOverride" { continue }
-            if values[i].prop.value is .Name { v } {
-                let team = pk.files[values[i].file].pkg.name(v)
-                for t in 1..teams.len() {
-                    if teams[t] == team { out.push((species[s].0, t.to_u32().to_i32())) }
-                }
-            }
-        }
-    }
+    for s in 0..species.len() { out.push((species[s].0, untamed_team(roots, teams, species[s].1.bp_package))) }
     out
 }
 

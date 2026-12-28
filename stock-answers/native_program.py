@@ -1,7 +1,7 @@
 """The executable's call graph, PDB signatures and branch boundaries, shared by both askers."""
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import cached_property, lru_cache
 import re
 import shutil
 import subprocess
@@ -49,6 +49,23 @@ class Signature:
     constructor: bool = False
 
 
+def owner(name):
+    """Class part of a qualified method, including constructors that repeat nested template arguments."""
+    depth = 0
+    for i in range(len(name)-1, 0, -1):
+        if name[i] == ">":
+            depth += 1
+        elif name[i] == "<":
+            depth -= 1
+        elif not depth and name[i-1:i+1] == "::":
+            return name[:i-1]
+    return ""
+
+
+def layout_key(name):
+    return re.sub(r"\b(?:enum|const|__ptr64)\b|\s+", "", name)
+
+
 def signature(text):
     # A constructor or destructor has no return type. Do not parse its access
     # specifier as a type, or put a hidden result pointer before its arguments.
@@ -76,6 +93,13 @@ def graph(ark):
             if flow in (FlowControl.CALL, FlowControl.UNCONDITIONAL_BRANCH, FlowControl.CONDITIONAL_BRANCH) and op.op0_kind == OpKind.NEAR_BRANCH64:
                 target = op.near_branch_target
                 if flow == FlowControl.CALL or not r <= target < r+n:
+                    # In incrementally linked libraries the call often names a jump
+                    # outside all PDB procedures. Count the destination's callers.
+                    pos = target-start
+                    if target not in bodies and 0 <= pos <= size-5 and code[pos] == 0xe9:
+                        body = target+5+int.from_bytes(code[pos+1:pos+5], "little", signed=True)
+                        if body in bodies:
+                            target = body
                     targets.add(target)
                     leaf = False
         callers.update(targets)
@@ -106,7 +130,7 @@ class Program:
                     self.typed[r, name.replace("___ptr64", "")].add(symbol)
         self.signatures = image.cached("native-signatures", lambda: demangle(
             sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
-        self.callers, self.leaves = image.cached("native-graph", lambda: graph(ark))
+        self.callers, self.leaves = image.cached("native-graph-jumps" if ark.default_at is None else "native-graph", lambda: graph(ark))
         self.private = image.cached("native-codeview", lambda: native_codeview.signatures(ark))
         self.diverted = {r for r, _ in ark.first_bytes.values()}
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
@@ -133,6 +157,66 @@ class Program:
                         todo.append((child, delta-at))
         return found
 
+    @cached_property
+    def virtual_slots(self):
+        return image.cached("native-virtual-slots", native_codeview.virtual_slots)
+
+    @lru_cache(maxsize=8192)
+    def virtual_target(self, table, slot, r):
+        """Match the observed slot to one declaration and the implementation in this class or a base."""
+        label = self.a.names.get(table, "")
+        if not label.endswith("::`vftable'"):
+            return None
+        kind = label.rsplit("::", 1)[0]
+        if not self.a.layouts.known(kind) or self.a.u64(BASE+table+slot) != BASE+r:
+            return None
+        chain = [kind] + [t for offset, t in self.a.layouts.of(kind)[2] if offset == 0]
+        entries = {entry for t in chain for entry in self.virtual_slots.get((t, slot), ())}
+        if len(entries) != 1:
+            return None
+        method, (_, result, params, declared, _) = entries.pop()
+        for t in chain:
+            matches = []
+            for name, m in self.folded[r]:
+                if name != t+"::"+method:
+                    continue
+                try:
+                    sig = self.prototype(r, name, m)
+                except Unanswered:
+                    continue
+                if sig.member and clean(result) == clean(sig.result) and tuple(map(clean, params)) == tuple(map(clean, sig.params)):
+                    matches.append((name, m))
+            if len(matches) == 1:
+                return matches[0]
+            if matches or t == declared:
+                break
+        return None
+
+    @cached_property
+    def layout_aliases(self):
+        names = defaultdict(list)
+        for t in self.a.layouts.places:
+            names[layout_key(t)].append(t)
+        return names
+
+    @lru_cache(maxsize=4096)
+    def shared_receivers(self, caller, offset):
+        """A nested receiver is proven only by subobjects common to every possible caller layout."""
+        shared = None
+        kinds = {owner(k) for k, _ in self.folded.get(caller, (self.names[caller],))}
+        for kind in sorted(kinds):
+            layouts = [kind] if self.a.layouts.known(kind) else self.layout_aliases.get(layout_key(kind))
+            if not layouts:
+                return frozenset()
+            for layout in layouts:
+                if not self.a.layouts.known(layout) or not 0 <= offset < self.a.layouts.size(layout):
+                    return frozenset()
+                here = self.receivers(layout, offset)
+                shared = here if shared is None else shared & here
+                if not shared:
+                    return frozenset()
+        return frozenset(shared or ())
+
     def callee(self, r, frame):
         """Resolve linker folding only when a single PDB signature fits the actual receiver."""
         if r not in self.folded:
@@ -150,13 +234,42 @@ class Program:
         for obj, kind, size in frame.buffers.values():
             if obj <= this < obj + size:
                 kinds = self.receivers(kind, this-obj)
-        choices = [(name, m) for name, m in self.folded[r] if m and name.rpartition("::")[0] in kinds]
-        if len(choices) == 1 and signature(self.signatures.get(choices[0][1], "")).member:
-            return choices[0]
+        if not kinds and frame.level:
+            for obj, size, _, kind in frame.level.regions:
+                if obj <= this < obj + size:
+                    kinds = self.receivers(kind, this-obj)
+                    break
+        if not kinds and frame.trace.parent:
+            caller, base = frame.trace.parent
+            if base and 0 <= this-base <= 1024*1024:
+                kinds = self.shared_receivers(caller, this-base)
+        if kinds:
+            choice = self.member_at(r, frozenset(kinds))
+            if choice:
+                return choice
         result = self.common_call(r)
         if not result:
             raise Unanswered("shared call address for " + self.names[r][0])
         return result
+
+    @lru_cache(maxsize=8192)
+    def member_at(self, r, kinds):
+        """Private procedure records also identify methods without a public symbol."""
+        choices = []
+        for name, m in self.folded[r]:
+            # A conversion's target may itself contain a namespace separator.
+            kind = name.partition("::operator ")[0] if "::operator " in name else name.rpartition("::")[0]
+            if kind not in kinds:
+                continue
+            try:
+                sig = self.prototype(r, name, m)
+            except Unanswered:
+                return None
+            if not sig.member or sig.owner and sig.owner != kind:
+                return None
+            choices.append((name, m))
+        if len(choices) == 1:
+            return choices[0]
 
     @lru_cache(maxsize=4096)
     def common_call(self, r):

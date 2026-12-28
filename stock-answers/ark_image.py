@@ -265,7 +265,8 @@ class Ark:
         self.objects, self.lasting, self.lasting_kinds, self.noted = [], [], {}, {}
         self.kept = HEAP + HEAP_SIZE
         self.registered, self.watchers = 0, []
-        self.make_default, self.default_at = None, self.layouts.field("UClass", "ClassDefaultObject")[0]
+        self.make_default = None
+        self.default_at = self.layouts.field("UClass", "ClassDefaultObject")[0] if self.layouts.known("UClass") else None
         self.watching = [uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)]
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.data_from, end=self.unset_to - 1)
         self.heap_watch = [self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)]
@@ -320,6 +321,15 @@ class Ark:
     def table_of(self, kind):
         """The virtual functions of a class. One that also has interfaces has several lists, and its own bears its engine parent's name."""
         head = f"??_7{kind}@@6B"
+        # With multiple inheritance the unnamed table can belong to a secondary
+        # interface. Prefer the table for a base whose PDB offset is zero.
+        if self.layouts.known(kind):
+            primary = {self.by_mangled[head + base + "@@@"] for offset, base in self.layouts.of(kind)[2]
+                       if offset == 0 and head + base + "@@@" in self.by_mangled}
+            if len(primary) > 1:
+                raise Unanswered(f"ambiguous primary virtual table of {kind}")
+            if primary:
+                return primary.pop()
         if head + "@" in self.by_mangled:
             return self.by_mangled[head + "@"]
         own = [rva for name, rva in self.by_mangled.items() if name.startswith(head) and not re.match("I[A-Z]", name[len(head):])]

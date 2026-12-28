@@ -31,7 +31,7 @@ struct with the fields it touches. `stock-answers/native_meaning.py` reads one f
 every function it calls, and `stock-answers/native_blood.py` writes what it means as Blood:
 
 ```
-/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation screen widget HUD --why
+/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles screen widget HUD --why
 ```
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
@@ -56,7 +56,20 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 ```
 
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
-separate cloud library. A direct answer header owns a name. Seeing it called from a different subject
+separate cloud and sky libraries. To cover the clouds family, run the same tool on both library images
+with their local symbol files. The files come from the sky step in tools/ark-client-list.sh.
+
+```
+bash tools/native-answers.sh clouds /var/tmp/clouds.tsv --listed
+bash tools/native-answers.sh sky /var/tmp/sky.tsv --listed
+```
+
+The list uses one family for both. The full namespace selects the PDB body and the sheet uses the list's
+shorter name. The asker follows linker jumps and uses each object's virtual tables to select the receiver.
+A nonzero offset appears as .ReceiverOffset in the frame. Constructors build atmospheric lookup tables
+before the first question. A class needing constructor arguments that the asker cannot supply stays open.
+
+A direct answer header owns a name. Seeing it called from a different subject
 does not replace its direct questions. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
 functions with earlier answers. Successful questions run twice with different contents in unused registers
@@ -80,7 +93,18 @@ The dispatcher's guarded name initializer runs once outside each question. The e
 and must come back to zero. A frame's fresh local storage is distinct from the event's input parameters.
 Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
 
-Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
+For a virtual call the asker reads the slot number from the instruction and checks the live object's
+table against the register and actual destination. It reads both single and overloaded method declarations
+from the CodeView field lists. Only a matching slot, class, method name and signature can resolve an
+ambiguous destination. A disagreement leaves the input unanswered.
+
+For a method called inside another method the asker also tracks the caller's receiver on the live stack.
+When the linker merged several callers, only a subobject that every PDB layout puts at the observed offset
+can identify the next method. This includes the allocator inside an array on the stack.
+Private PDB signatures can also identify a single matching method when the public symbol is missing.
+The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
+is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
+the stack slot discards that evidence. Folded names with the same argument layout share one trace entry marked folded. A leaf that only copies
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
 signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
@@ -88,8 +112,11 @@ signature. The trace marks an omitted register with ~. Both scratch runs must st
 Alongside null pointers the asker tries the receiver or its class when the types fit, and separate storage for
 small values and structures. As with references, those inputs carry the initial value and any changed value
 is part of the answer. It varies scalar references and numeric members too. A comparison with a floating constant
-gets neighbours of the same precision as the instruction. A missing enum width, a stale heap pointer in an
-integer call argument or conflicting results from the same input stop that sample.
+gets neighbours of the same precision as the instruction. A missing enum width or conflicting results from the same input stop that sample.
+If a scalar argument register still holds a pointer into the heap, the asker follows the actual path
+through the callee. A full overwrite or return before any read proves the slot unused on this path.
+Only then can the trace show ~ in that position. A read, an unresolved transfer, a call or an
+unverified stack slot stops the sample instead of recording an address.
 
 For strings, names and arrays the asker also tries a short package name, its path and an object path.
 Pass --skeleton with a local cooked skeleton from tools/pose-files.sh to include the first three bone
@@ -98,6 +125,18 @@ scales. This input is optional. It never fetches a file. A name-table index in a
 by the actual name so it is independent of registration order. Bounded, initialized heap contents are compared
 both before and after the call. A reference to unknown memory is still a miss. Static numeric constants are
 initialized by the executable outside the argument arena before a question is retried.
+
+The client and server also share a standalone world with one persistent level and the server asker's clock.
+The level owns its actor array. Its first entry is the game's own world settings. ARK constructs those settings,
+the game state and the game instance. Ordinary actors have the level as their outer object. Class defaults
+remain unplaced. The frame names these objects, records the fields touched on each (for example
+.level.OwningWorld), and compares any writes. An unspecified world field fails the input. This covers the
+standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
+
+Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
+with the live receiver and table slot before the asker records the arguments. An unsupported alignment
+or unknown allocation stops the input. If the call grows an array field, its contents, capacity and storage
+identity are read while the allocation is still live and compared with the field after rollback.
 
 A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
 register through copies and stack slots. If the function addresses one contiguous range at constant offsets,

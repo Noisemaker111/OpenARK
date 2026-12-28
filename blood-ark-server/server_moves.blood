@@ -8,7 +8,7 @@ const MAX_POSITION_ERROR_SQ: f32 = 9.0f32
 /// Processes an incoming Client -> Server `ServerMove` RPC with authoritative collision &
 /// ground-snap (or mounted dino speed/stamina/jump/fly physics when riding!), replying with
 /// `ClientAdjustPosition` or `ClientAckGoodMove`.
-fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs) needs { std.sys.Fs } {
+fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs, dt: f32) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     // A seated gunner stays on the turret.
     if srv.seat_of(pi) is .Some(_) { return }
@@ -86,7 +86,43 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
     } else {
         srv.peers[pi].last_move_ms = srv.last_now_ms
         let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+        let eff_flags = if srv.peers[pi].wants_to_run {
+            mv.compressed_move_flags | FLAG_SPRINT
+        } else {
+            mv.compressed_move_flags
+        }
+        // Stock wire `CompressedFlags` bit 0x02 is `FLAG_WantsToCrouch` (not sprint); sprint comes
+        // from `ServerSetRunning` (`wants_to_run`). Blood-compat clients still pass `FLAG_SPRINT`/`FLAG_CROUCH`.
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::UpdateFromCompressedFlags (0x024de9a0)
+        let is_sprinting = if srv.peers[pi].blood_compat {
+            (eff_flags & FLAG_SPRINT) != 0u8
+        } else {
+            srv.peers[pi].wants_to_run || (mv.compressed_move_flags == FLAG_SPRINT && srv.actors.flags[ai] == FLAG_SPRINT)
+        }
+        let is_crouching = if srv.peers[pi].blood_compat {
+            (mv.compressed_move_flags & FLAG_CROUCH) != 0u8
+        } else {
+            (mv.compressed_move_flags & 0x02u8) != 0u8 && !is_sprinting
+        }
+        // The client predicts a location from its rounded spawn header. Integrate
+        // grounded motion from the authoritative position, then check its prediction.
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation + 0x3f7
+        let rules = srv.environment.stamina
+        let walking = !teleport_landed && stood && mv.client_movement_mode == MODE_WALKING &&
+            !srv.peers[pi].blood_compat && srv.map_boot.is_some() && rules.walk_speed > 0.0f32 &&
+            !srv.climbs.contains(ai) && (mv.compressed_move_flags & 0x21u8) == 0u8 && !is_crouching
         let req = mv.client_loc
+        if walking {
+            if dt < MIN_TICK_TIME || !std.f32.is_finite(dt) { return }
+            let runs = is_sprinting && srv.survivor_body(ai).can_run()
+            let speed = if runs { rules.walk_speed * rules.running_modifier } else { rules.walk_speed }
+            let accel = Vec3.new(mv.in_accel.x, mv.in_accel.y, 0.0f32)
+            if accel.len_sq() > MAX_ACCELERATION * MAX_ACCELERATION {
+                accel = accel.scale(MAX_ACCELERATION / accel.len())
+            }
+            let (vx, vy) = walking_velocity(srv.actors.vx[ai], srv.actors.vy[ai], accel.x, accel.y, speed * srv.survivor_speed_modifier(ai), dt)
+            req = Vec3.new(from.x + vx * dt, from.y + vy * dt, from.z)
+        }
         // Clamp step length to reasonable single-frame displacement (max 300 cm/frame; allow falling/landing drops after arena teleport)
         let delta = req.sub(from)
         let dist = delta.len()
@@ -119,31 +155,19 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
             )
             srv.actors.floor_z[ai] = gz
             moved = auth_c
+            if walking && swim_wz.is_none() {
+                let standing_z = gz + stance_half_height + CHARACTER_FLOOR_DIST
+                if f32_abs(standing_z - from.z) <= SURVIVOR_MAX_STEP_HEIGHT {
+                    moved = Vec3.new(auth_c.x, auth_c.y, standing_z)
+                }
+            }
             adjusted = adj
             swimming_wz = swim_wz
         } else {
             srv.not_1to1("unvalidated-movement", "no booted map: ServerMove is trusted apart from placed structures; serve with --map-dir")
         }
-        let eff_flags = if srv.peers[pi].wants_to_run {
-            mv.compressed_move_flags | FLAG_SPRINT
-        } else {
-            mv.compressed_move_flags
-        }
-        // Stock wire `CompressedFlags` bit 0x02 is `FLAG_WantsToCrouch` (not sprint); sprint comes
-        // from `ServerSetRunning` (`wants_to_run`). Blood-compat clients still pass `FLAG_SPRINT`/`FLAG_CROUCH`.
-        // @derived ShooterGameServer.pdb UCharacterMovementComponent::UpdateFromCompressedFlags (0x024de9a0)
-        let is_sprinting = if srv.peers[pi].blood_compat {
-            (eff_flags & FLAG_SPRINT) != 0u8
-        } else {
-            srv.peers[pi].wants_to_run || (mv.compressed_move_flags == FLAG_SPRINT && srv.actors.flags[ai] == FLAG_SPRINT)
-        }
-        let is_crouching = if srv.peers[pi].blood_compat {
-            (mv.compressed_move_flags & FLAG_CROUCH) != 0u8
-        } else {
-            (mv.compressed_move_flags & 0x02u8) != 0u8 && !is_sprinting
-        }
-        if !teleport_landed && srv.actors.mode[ai] == MODE_WALKING && mv.client_movement_mode != MODE_FALLING {
-            moved = srv.limit_walk(ai, from, moved, mv.timestamp, is_sprinting, is_crouching)
+        if !walking && !teleport_landed && srv.actors.mode[ai] == MODE_WALKING && mv.client_movement_mode != MODE_FALLING {
+            moved = srv.limit_walk(ai, from, moved, dt, is_sprinting, is_crouching)
         }
         // Placed structures work in feet space: step up onto foundations, stop at walls.
         let feet_from = Vec3.new(from.x, from.y, from.z - 88.0f32)
@@ -189,7 +213,12 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs)
         blocked = blk
         if auth_pos.sub(from).len_sq() > 250_000.0f32 { srv.clear_fall(ai) }
         if srv.track_fall(ai, auth_pos.z, srv.actors.mode[ai]) { srv.announce_landing(pi, ai) }
-        auth_vel = auth_pos.sub(from).scale(30.0f32)
+        // PhysWalking measures travel after collision and keeps walking velocity horizontal.
+        if walking {
+            auth_vel = Vec3.new(auth_pos.x - from.x, auth_pos.y - from.y, 0.0f32).scale(1.0f32 / dt)
+        } else {
+            auth_vel = auth_pos.sub(from).scale(30.0f32)
+        }
         let yaw = mv.yaw()
 
         srv.actors.px[ai] = auth_pos.x

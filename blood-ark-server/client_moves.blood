@@ -24,13 +24,24 @@ pub fn MoveClock.accepts(mut clock: MoveClock, body: u64, stamp: f32) -> bool {
     news
 }
 
+/// @derived ShooterGameServer.pdb FNetworkPredictionData_Server_Character::MaxResponseTime, ServerMove_Implementation + 0x3f7
+const MAX_MOVE_DELTA_SECS: f32 = 0.125f32
+
+/// The previous accepted stamp belongs to the same body until the clock rolls over.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::VerifyClientTimeStamp
+fn MoveClock.seconds(clock: MoveClock, body: u64, stamp: f32) -> f32 {
+    let start = if clock.body == .Some(body) && stamp >= clock.stamp { clock.stamp } else { 0.0f32 }
+    std.f32.min(MAX_MOVE_DELTA_SECS, stamp - start)
+}
+
 /// Takes one `ServerMove*` call. A resent old move says when but not where, and is never answered:
 /// the move behind it carries the place.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::ServerMove_Implementation (0x024d9670), ServerMoveOld_Implementation (0x024d7410)
 fn ArkServer.take_client_move(mut srv: ArkServer, pi: u64, body: u64, call: str, mv: ServerMoveArgs) needs { std.sys.Fs } {
+    let previous = srv.peers[pi].view.move_clock
     if !srv.peers[pi].view.move_clock.accepts(body, mv.timestamp) { return }
     if call.starts_with("ServerMoveOld") { return }
-    srv.handle_server_move(pi, mv)
+    srv.handle_server_move(pi, mv, previous.seconds(body, mv.timestamp))
 }
 
 /// Where the player faces, in degrees: the upper half of the packed view.
@@ -58,7 +69,11 @@ test "a move counts once, and a clock that starts over is believed" {
     assert !clock.accepts(7u64, 7.05f32)
     assert clock.accepts(7u64, 100.0f32)
     assert clock.accepts(7u64, 200.0f32)
+    assert clock.seconds(7u64, 0.05f32) == 0.05f32
     assert clock.accepts(7u64, 0.5f32)
+    assert clock.seconds(7u64, 0.5625f32) == 0.0625f32
+    assert clock.seconds(7u64, 0.8f32) == MAX_MOVE_DELTA_SECS
+    assert clock.seconds(9u64, 0.0625f32) == 0.0625f32
     assert !clock.accepts(7u64, 239.9f32)
     assert clock.accepts(9u64, 0.2f32)
 }

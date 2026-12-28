@@ -9,7 +9,8 @@ test "the dino tree loads with the trees its controller names in place" {
         let roots = find_ark_content_roots("")
         let controller: Vec<ChainLink> = []
         push_class_chain(roots, "/Game/PrimalEarth/CoreAI/Dino_AIController_BP", mut controller)
-        let loaded = load_behavior_tree(roots, "/Game/PrimalEarth/CoreAI/Dino_BT", { property => tree_of_controller(controller, property) }, { package, class => .Some(BtClass { ticks: false, abort: 0u8, inverse: false }) })
+        let rt = ServerBpRuntime.new(false)
+        let loaded = rt.load_behavior_tree(roots, "/Game/PrimalEarth/CoreAI/Dino_BT", { property => tree_of_controller(controller, property) })
         let .Some(dino) = loaded else { assert false; return }
         let trees: Vec<str> = []
         for i in 0..dino.tree.nodes.len() {
@@ -28,5 +29,35 @@ test "the dino tree loads with the trees its controller names in place" {
             if dino.tree.nodes[i].class == "BTDecorator_Blackboard" { assert dino.tree.nodes[i].kind == .Blackboard }
             if dino.tree.nodes[i].class == "BTDecorator_TimeLimit" { assert dino.tree.nodes[i].kind == .TimeLimit }
         }
+    }
+}
+
+@tag("game-files")
+test "each Blueprint placement keeps its own node name and runs the class loaded from its package" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let chain = Vec.new<ChainLink>()
+        push_class_chain(roots, "/Game/PrimalEarth/CoreAI/Dino_AIController_BP", mut chain)
+        let rt = ServerBpRuntime.new(false)
+        let root = tree_of_controller(chain, "NoEnemyTree")
+        let .Some(loaded) = rt.load_behavior_tree(roots, root, { prop => tree_of_controller(chain, prop) }) else { assert false; return }
+        assert loaded.tree.unrun.is_empty()
+        let controller = rt.host.memory.spawn_object("Controller", "PrimalDinoAIController")
+        let named = 0u64
+        for i in 0..loaded.tree.nodes.len() {
+            let n = loaded.tree.nodes[i]
+            if n.kind == .Subtree || !n.package.starts_with("/Game/") { continue }
+            assert rt.host.memory.classes.contains(ascii_lower_str(n.class))
+            let object = rt.make_tree_node(n, loaded.values[i], controller, i)
+            assert rt.host.bt_nodes.lookup(object.id) == .Some(controller)
+            for j in 0..loaded.values[i].len() {
+                let field = loaded.values[i][j]
+                if field.name != "NodeName" { continue }
+                let got = rt.host.memory.get_property(object, field.name) catch { _ => { assert false; return } }
+                assert got.as_str_value() == field.val.as_str_value()
+                named += 1u64
+            }
+        }
+        assert named > 0u64
     }
 }

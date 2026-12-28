@@ -65,16 +65,40 @@ test "a creature is there only when every value it sets is read, exact only when
     ] }
     let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
     ours.sends.insert("A1", "here")
-    let one = proven_in("/Game/One\tA1\tF\t5\t0\t0\n")
-    assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Present, State.Missing])
+    let one = proven_in("/Game/One\tA1\tF\t5\t0\t0\n", [])
+    assert(k.marks(ours, exact_in(""), proven_in("", [])) == [State.Present, State.Missing])
     assert(k.marks(ours, exact_in(""), one) == [State.Exact, State.Missing])
     // Another function that read it and gave another answer takes it back, and a value ARK read nowhere stays open.
-    assert(k.marks(ours, exact_in(""), proven_in("/Game/One\tA1\tF\t5\t0\t0\n/Game/One\tA1\tG\t5\t1\t0\n")) == [State.Present, State.Missing])
+    assert(k.marks(ours, exact_in(""), proven_in("/Game/One\tA1\tF\t5\t0\t0\n/Game/One\tA1\tG\t5\t1\t0\n", [])) == [State.Present, State.Missing])
     ours.sends.insert("B1", "here")
     assert(k.marks(ours, exact_in(""), one) == [State.Exact, State.Present])
     // A setting is exact when it is for everything that sets it.
     assert(k.exact_settings(one).len() == 0u64)
-    assert(k.exact_settings(proven_in("/Game/One\tA1\tF\t5\t0\t0\n/Game/Both\tA1\tF\t5\t0\t0\n")).contains("APrimalDinoCharacter::A1"))
+    assert(k.exact_settings(proven_in("/Game/One\tA1\tF\t5\t0\t0\n/Game/Both\tA1\tF\t5\t0\t0\n", [])).contains("APrimalDinoCharacter::A1"))
+}
+
+/// Whether what `/Game/One` sets for `D::A1` is proven by these answers under these switches.
+fn one_has(rules: str, rows: str) -> bool { proven_in(rows, switched_off(rules) catch { ReadFault { .. } => [] }).has("/Game/One", "D::A1") }
+
+test "a value its own switch keeps ARK from reading is proven, and only while everything about that switch is" {
+    let rule = "D::A1\tD::F\tbOff=1\tthis->bOff == 0\n"
+    let good = "/Game/One\tbOff\tD::F\t5\t0\t0\n/Game/One\tbOff=1\tD::F\t5\t0\t0\n"
+    assert(one_has(rule, good))
+    // No line for it, the switch the other way, or set both ways while ARK was asked.
+    assert(!one_has("", good))
+    assert(!one_has(rule, good.replace("=1", "=0")))
+    assert(!one_has(rule, "$good/Game/One\tbOff=0\tD::F\t5\t0\t0\n"))
+    // The function's answers differ, some could not be asked, or it is another thing's switch or another function's answer.
+    assert(!one_has(rule, good.replace("\t5\t0\t0", "\t5\t1\t0")))
+    assert(!one_has(rule, good.replace("\t5\t0\t0", "\t5\t0\t1")))
+    assert(!one_has(rule, good.replace("One", "Two")))
+    assert(!one_has(rule, good.replace("D::F", "D::G")))
+    // Another function was seen to read the value, of whatever thing, until it has a line of its own.
+    let more = "$good/Game/Two\tA1\tD::G\t5\t0\t0\n"
+    assert(!one_has(rule, more))
+    let both = "${rule}D::A1\tD::G\tbShut<=0\tthis->bShut\n"
+    assert(!one_has(both, more))
+    assert(one_has(both, "$more/Game/One\tbShut\tD::G\t5\t0\t0\n/Game/One\tbShut=0\tD::G\t5\t0\t0\n"))
 }
 
 test "a behaviour whose script does not run is missing however many of its values are read" {
@@ -85,9 +109,16 @@ test "a behaviour whose script does not run is missing however many of its value
     ] }
     let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
     ours.sends.insert("NodeName", "here")
-    assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Missing, State.Present, State.Missing])
+    assert(k.marks(ours, exact_in(""), proven_in("", [])) == [State.Missing, State.Present, State.Missing])
     let _ = ours.runs.insert("UBTDecorator_BlueprintBase::PerformConditionCheck")
-    assert(k.marks(ours, exact_in(""), proven_in("")) == [State.Present, State.Present, State.Present])
+    assert(k.marks(ours, exact_in(""), proven_in("", [])) == [State.Present, State.Present, State.Present])
+    let proven = proven_in("/Game/Deco\tNodeName\tF\t1\t0\t0\n", [])
+    assert(k.marks(ours, exact_in(""), proven)[0] == .Present)
+    let scripts = exact_scripts("/Game/Deco\tPerformConditionCheck\texact\n")
+    assert(k.marks(ours, scripts, proven)[0] == .Exact)
+    k.entries[0].kind = "creature mind"
+    assert(k.marks(ours, exact_in(""), proven)[0] == .Present)
+    assert(k.marks(ours, scripts, proven)[0] == .Exact)
 }
 
 test "a script is exact by its own class and name, not by another's of the same C++ class" {
@@ -98,8 +129,8 @@ test "a script is exact by its own class and name, not by another's of the same 
     let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
     let _ = ours.runs.insert("APrimalDinoCharacter::ReceiveBeginPlay")
     let proven = exact_scripts("/Game/One\tReceiveBeginPlay\texact\t3\t3\t4\n/Game/Two\tReceiveBeginPlay\tdiffers\t3\t3\t4\n")
-    assert(k.marks(ours, proven, proven_in("")) == [State.Exact, State.Present])
-    assert(k.marks(ours, exact_in("APrimalDinoCharacter::ReceiveBeginPlay\tz\t5\t0\t0\t"), proven_in("")) == [State.Present, State.Present])
+    assert(k.marks(ours, proven, proven_in("", [])) == [State.Exact, State.Present])
+    assert(k.marks(ours, exact_in("APrimalDinoCharacter::ReceiveBeginPlay\tz\t5\t0\t0\t"), proven_in("", [])) == [State.Present, State.Present])
 }
 
 test "a count in base 36 comes back as it was" {
@@ -183,6 +214,13 @@ test "a structure need not have what only players' games make of it: its pieces 
     // What a hit looks and sounds like; what a hit does to it stays.
     assert(!passed_reason("APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial").is_empty())
     assert(passed_reason("APrimalTargetableActor::DamageTypeAdjusters").is_empty())
+}
+
+test "a value only a screen, a saved world or nobody looks at is no part of the server, and one a script may ask about stays" {
+    let all = looked_at_only_by()
+    for i in 0..all.len() { assert(!passed_reason(all[i].0).is_empty()) }
+    assert(passed_reason("USceneComponent::bHiddenInGame").is_empty() && passed_reason("UPrimalItem::bUseBPGetItemIcon").is_empty())
+    assert(own_name("AActor::UniqueGuidId") == "UniqueGuidId")
 }
 
 test "which part is which decides nothing, alone or in a list" {
@@ -313,4 +351,31 @@ test "a volume's change of the picture starts nothing on a server, and a script 
     calls.insert("/Game/A::Runs", move run)
     let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), natives, calls, Set.new())
     assert(out[0].names == ["Native"].to_vec())
+}
+
+test "tree inputs keep the placed asset, resolve inherited controller choices and stop at cycles" {
+    let classes: Vec<ClassFacts> = [
+        ClassFacts { package: "/Game/Mind", name: "Mind_C", parent: "Base_C", sets: [], scripts: [] },
+        ClassFacts { package: "/Game/Base", name: "Base_C", parent: "Controller", sets: [], scripts: [],
+        objects: [("BehaviourTree", "/Game/Root"), ("Choice", "/Game/Back")] }]
+    let trees = Map.new<str, Vec<TreeNode>>()
+    let task = TreeNode { number: 5u64, home: "/Script/AIModule", class: "BTTask_RunBehavior", property: "choice", asset: "" }
+    trees.insert("/Game/Root", [task.clone(), TreeNode { number: 8u64, asset: "/Game/Direct", ..task.clone() }])
+    trees.insert("/Game/Back", [TreeNode { asset: "/Game/Root", ..task.clone() }])
+    trees.insert("/Game/Direct", [TreeNode { home: "/Game/Task", property: "", ..task.clone() }])
+    let out = TreeInputs {}
+    out.walk("/Game/Mind", [0u64, 1u64], classes, trees)
+    assert(out.pairs == 3u64 && out.classes.len() == 2u64 && out.missing.is_empty())
+    assert(out.classes.contains("/Game/Task"))
+    let text = out.lines.to_str() catch { std.Malformed { .. } => "" }
+    assert(text.contains("/Game/Root\t5\t/Script/AIModule.BTTask_RunBehavior\t/Game/Back\n"))
+    assert(text.contains("/Game/Root\t8\t/Script/AIModule.BTTask_RunBehavior\t/Game/Direct\n"))
+    classes[0].objects.push(("Choice", ""))
+    let cleared = TreeInputs {}
+    cleared.walk("/Game/Mind", [0u64, 1u64], classes, trees)
+    assert(cleared.pairs == 2u64 && !cleared.trees.contains("/Game/Back"))
+    classes[0].objects.push(("BehaviourTree", ""))
+    let stopped = TreeInputs {}
+    stopped.walk("/Game/Mind", [0u64, 1u64], classes, trees)
+    assert(stopped.trees.is_empty())
 }

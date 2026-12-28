@@ -1,0 +1,26 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "camera".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "FMinimalViewInfo::Equals" => {
+            let this = FMinimalViewInfo { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), fov: f.f32(["this.FOV"]), ortho_width: f.f32(["this.OrthoWidth"]), aspect_ratio: f.f32(["this.AspectRatio"]), b_constrain_aspect_ratio: f.bool(["this.bConstrainAspectRatio"]), projection_mode: f.number(["this.ProjectionMode"]).to_u8() }
+            let arg0 = FMinimalViewInfo { location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]), location_z: f.f32(["arg0.Location.Z"]), rotation_pitch: f.f32(["arg0.Rotation.Pitch"]), rotation_yaw: f.f32(["arg0.Rotation.Yaw"]), rotation_roll: f.f32(["arg0.Rotation.Roll"]), fov: f.f32(["arg0.FOV"]), ortho_width: f.f32(["arg0.OrthoWidth"]), aspect_ratio: f.f32(["arg0.AspectRatio"]), b_constrain_aspect_ratio: f.bool(["arg0.bConstrainAspectRatio"]), projection_mode: f.number(["arg0.ProjectionMode"]).to_u8() }
+            let given = FMinimalViewInfo.equals(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCameraShake::GetLocOscillationMagnitude" => {
+            let this = UCameraShake { loc_oscillation_x_amplitude: f.f32(["this.LocOscillation.X.Amplitude"]), loc_oscillation_y_amplitude: f.f32(["this.LocOscillation.Y.Amplitude"]), loc_oscillation_z_amplitude: f.f32(["this.LocOscillation.Z.Amplitude"]) }
+            let given = UCameraShake.get_loc_oscillation_magnitude(this)
+            f.give(f.heard.f32(given))
+        }
+        "UCameraShake::GetRotOscillationMagnitude" => {
+            let this = UCameraShake { rot_oscillation_pitch_amplitude: f.f32(["this.RotOscillation.Pitch.Amplitude"]), rot_oscillation_yaw_amplitude: f.f32(["this.RotOscillation.Yaw.Amplitude"]), rot_oscillation_roll_amplitude: f.f32(["this.RotOscillation.Roll.Amplitude"]) }
+            let given = UCameraShake.get_rot_oscillation_magnitude(this)
+            f.give(f.heard.f32(given))
+        }
+        _ => return false
+    }
+    true
+}

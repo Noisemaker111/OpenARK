@@ -15,8 +15,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "setcomponenttickenabled" | "bpgetmultiuseentries" | "isragdolled" | "addimpulse"
         | "k2_moveupdatedcomponent" | "setcollisionresponseset" | "setcustomdepthstencilvalue"
         | "setrendercustomdepth" | "getsocketbonename" | "setcapsulesize"
-        | "setbeamsourcepoint" | "setbeamsourcestrength" | "setbeamsourcetangent"
-        | "setbeamtargetstrength" | "getactorscale3d" | "setactorscale3d"
+        | "getactorscale3d" | "setactorscale3d"
         | "getactorforwardvector" | "getactorrightvector" | "getactorupvector"
         | "k2_teleportto" | "k2_getworld" | "k2_getrootcomponent" | "k2_destroyactor"
         | "destroyactor" | "hasauthority" | "flushnetdormancy" | "forcenetupdate"
@@ -52,8 +51,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "getoverlappingactors" | "getscaledcapsulehalfheight" | "getscaledcapsuleradius"
         | "setsphereradius" | "setattenuationradius"
         | "setcollisionprofilename" | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
-        | "getnumsplinepoints" | "getsplinelength" | "getworldlocationatdistancealongspline"
-        | "getworldlocationatsplinepoint" | "k2_attachto" | "attachtocomponent"
+        | "k2_attachto" | "attachtocomponent"
         | "detachfromparent" | "getattachparent" | "getchildrencomponents"
         | "k2_destroycomponent" | "isactive" | "setactive" | "activate" | "deactivate"
         | "setvisibility" | "sethiddeningame" | "isvisible" | "setcollisionenabled"
@@ -192,6 +190,8 @@ pub fn call_actor_thunk(
         }
         "setrelativelocation" | "k2_setrelativelocation" | "setactorrelativelocation" | "k2_setactorrelativelocation" => {
             if target is .Some(id) {
+                // @derived ShooterGame.pdb AActor::SetActorRelativeLocation RootComponent
+                if host.held(id, "RootComponent") is .Object(.None) { return .Some(.None) }
                 let loc = arg_at(args, 0).as_vector()
                 host_set_prop_quiet(mut host, id, "RelativeLocation", .Vector(loc))
                 host.set_actor_location(id, loc)
@@ -267,19 +267,6 @@ pub fn call_actor_thunk(
             }
             .None
         }
-        "setbeamsourcepoint" => {
-            if target is .Some(id) { host_set_prop_quiet(mut host, id, "BeamSourcePoint", arg_at(args, 1)) }
-            .None
-        }
-        "setbeamsourcestrength" | "setbeamsourcetangent" | "setbeamtargetstrength" => {
-            if target is .Some(id) {
-                let prop = if lower_name == "setbeamsourcestrength" { "BeamSourceStrength" }
-                    else if lower_name == "setbeamtargetstrength" { "BeamTargetStrength" }
-                    else { "BeamSourceTangent" }
-                host_set_prop_quiet(mut host, id, prop, arg_at(args, 1))
-            }
-            .None
-        }
         "bpgetmultiuseentries" => {
             let entries: Vec<Value> = match arg_at(args, 1) { .Array(items) => items.clone(), _ => [] }
             if args.len() > 1 { args[1] = .Array(entries.clone()) }
@@ -325,6 +312,14 @@ pub fn call_actor_thunk(
         }
         "getowner" => {
             let owner: Option<ObjectId> = match target { .Some(id) => host.get_owner(id), .None => .None }
+            // A part's owner is the actor it is on, however deep it hangs.
+            // @derived ShooterGameServer.pdb UActorComponent::GetOwner
+            while owner is .Some(o) && host.is_a(o, "ActorComponent") { owner = host.get_owner(o) }
+            // It is looked for once; the part remembers that it was.
+            if target is .Some(part) && host.held(part, "bHasCachedOwner") is .Bool(false) {
+                host.keep(part, "bHasCachedOwner", .Bool(true))
+                if owner is .Some(_) { host.keep(part, "CachedOwner", .Object(owner)) }
+            }
             .Some(.Object(owner))
         }
         "setowner" => {
@@ -527,11 +522,6 @@ pub fn call_actor_thunk(
         }
         "getscaledcapsulehalfheight" => .Some(.Float(88.0f32))
         "getscaledcapsuleradius" => .Some(.Float(42.0f32))
-        "getnumsplinepoints" => .Some(.Int(0i32))
-        "getsplinelength" => .Some(.Float(0.0f32))
-        "getworldlocationatsplinepoint" | "getworldlocationatdistancealongspline" => {
-            .Some(.Vector(match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }))
-        }
         "casttoplayercontroller" => {
             let ok: Option<ObjectId> = match target {
                 .Some(id) => if host.is_a(id, "PlayerController") { .Some(id) } else { .None }

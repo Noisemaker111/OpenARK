@@ -17,6 +17,29 @@ TRIBE_TEAM = 50000 + 1234567
 STAT_NAMES = ["Health", "Stamina", "Torpidity", "Oxygen", "Food", "Water", "Temperature", "Weight", "MeleeDamageMultiplier", "SpeedMultiplier", "TemperatureFortitude", "CraftingSpeedMultiplier"]
 
 
+def make_level(a, world, *, zero=True):
+    level = a.alloc(a.layouts.size("ULevel"), "ULevel", zero=zero)
+    a.set(level, "ULevel", "OwningWorld", world)
+    a.set(level, "ULevel", "ObjectFlags", 0)
+    a.set(level, "ULevel", "Outer", world)
+    a.set_global("GWorld", struct.pack("<Q", world))
+    return level
+
+
+def set_world_time(a, world):
+    """The shared offline world is a thousand seconds old, ticking 30 times a second."""
+    for field, value in (("TimeSeconds", 1000.0), ("DeltaTimeSeconds", 1 / 30)):
+        a.set(world, "UWorld", field, value)
+    a.set(world, "UWorld", "FrameCounter", 30000)
+    a.set_global("GFrameCounter", struct.pack("<Q", 30000))
+
+
+def first_actor(a, level, settings):
+    first = a.alloc(8, note="the actors of the level")
+    a.write(first, struct.pack("<Q", settings))
+    a.set(level, "ULevel", "Actors", struct.pack("<Qii", first, 1, 1))
+
+
 class World:
     def __init__(self):
         a = self.ark = Ark()
@@ -39,6 +62,8 @@ class World:
         a.set(engine, "UEngine", "ActiveMatinee", bytes(8))
         a.set(engine, "UEngine", "GameViewport", 0)
         a.set_global("GEngine", struct.pack("<Q", engine))
+        # What a player chose on their own screen: a server has what the constructor leaves.
+        a.set(engine, "UEngine", "GameUserSettings", construct(a, "UShooterGameUserSettings"))
         # A server nobody changed a setting of: the numbers the game mode's own constructor sets.
         self.mode = construct(a, "AShooterGameMode")
         # Nor is there a line in its settings files, so whoever asks for one keeps what they had.
@@ -53,11 +78,7 @@ class World:
         a.set(self.world, "UWorld", "AuthorityGameMode", self.mode)
         a.write(self.world, struct.pack("<Q", BASE + a.by_mangled["??_7UWorld@@6BUObject@@@"]))
         # The part of the map every actor is in.
-        self.level = a.alloc(a.layouts.size("ULevel"), "ULevel")
-        a.set(self.level, "ULevel", "OwningWorld", self.world)
-        a.set(self.level, "ULevel", "ObjectFlags", 0)
-        a.set(self.level, "ULevel", "Outer", self.world)
-        a.set_global("GWorld", struct.pack("<Q", self.world))
+        self.level = make_level(a, self.world)
         # The switch translators test a build with, off unless the server is started with it.
         a.set_global("GTestLocalization", b"\0\0\0\0")
         # What translates is there before anybody asks, and has nothing to do: the server speaks English.
@@ -68,11 +89,7 @@ class World:
         register(a, self.world)
         # Nobody is connected, so there is nobody to tell what a script tells the players.
         a.set(self.world, "UWorld", "NetDriver", 0)
-        # A server a thousand seconds old, ticking 30 times a second.
-        for field, value in (("TimeSeconds", 1000.0), ("DeltaTimeSeconds", 1 / 30)):
-            a.set(self.world, "UWorld", field, value)
-        a.set(self.world, "UWorld", "FrameCounter", 30000)
-        a.set_global("GFrameCounter", struct.pack("<Q", 30000))
+        set_world_time(a, self.world)
         a.set(self.world, "UWorld", "ParameterCollectionInstances", bytes(16))
         for field, value in (("Outer", 0), ("ObjectFlags", 0), ("bIsRunningConstructionScript", 0), ("bStartup", 0), ("OnActorSpawned", bytes(a.layouts.field("UWorld", "OnActorSpawned")[1]))):
             a.set(self.world, "UWorld", field, value)
@@ -96,9 +113,7 @@ class World:
         # The settings a map starts from. A map's own changes to them are not in any class.
         self.settings = construct(a, "APrimalWorldSettings")
         # A level's first actor is its settings.
-        first = a.alloc(8, note="the actors of the level")
-        a.write(first, struct.pack("<Q", self.settings))
-        a.set(self.level, "ULevel", "Actors", struct.pack("<Qii", first, 1, 1))
+        first_actor(a, self.level, self.settings)
         # What the server tells players the time is: its own.
         a.set(self.state, "AShooterGameState", "NetworkTime", 1000.0)
         for name in ("UWorld::GetWorldSettings", "AActor::GetWorldSettings"):
@@ -165,18 +180,23 @@ class World:
         a = self.ark
         kind = self.blueprint_class(package)
         first = self.default_item(package)
-        item = self.copy("UPrimalItem", first)
+        item = self.copy(self.item_kind(package), first)
         a.set(item, "UPrimalItem", "Class", kind)
         return item
 
     def default_item(self, package):
         """The class default object of an item class, which other items' functions read (a recipe's ingredients)."""
         a = self.ark
-        first = self.made("UPrimalItem", self.cooked.defaults(package))
         kind = self.blueprint_class(package)
+        first = self.made(self.item_kind(package), self.cooked.defaults(package))
         a.set(first, "UPrimalItem", "Class", kind)
         a.set(kind, "UClass", "ClassDefaultObject", first)
         return first
+
+    def item_kind(self, package):
+        """The C++ class an item is of: most are plain items, a dye, a radio and a guided missile have functions of their own."""
+        self.cooked.read([package])
+        return "U" + (self.cooked.native(package) or "PrimalItem")
 
     def default_dino(self, package):
         """The class default object of a creature, as far as others ask it for its name tag."""

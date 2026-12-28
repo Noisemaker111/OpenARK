@@ -31,6 +31,13 @@ for everything that sets it. A question notes what was read with `rows.reading` 
 takes its subjects from the list itself (`listed`), so nobody keeps a list of names. An array counts as read when its
 length was: what is in it is only as proven as the questions are varied.
 
+Some values ARK never looks at, because a switch of the same thing keeps it from getting there: a creature that never
+earns experience has no use for its multipliers. `ark-server-list/switches.tsv` names the values, the function, how the
+switches stand, and the text in that function that asks them first. A question notes how each such switch stood
+(`bNeverAllowXP=1`). The value then counts for a thing when its own switch always stood so while ARK was asked, nothing
+that function answered about it differed, and every other function that reads the value has a line as well. `relist` fails
+when ARK's code no longer holds the text or another function names the value.
+
 Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loads the thing from its cooked file with
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
 Steam). It fetches the Workshop mods our server runs too, as `listed(..., mods=True)` asks about their things as well. Without them these functions are not compared and prove nothing; everything else still needs no game files.
@@ -67,6 +74,16 @@ there: a wearer too heavy for it, a server without diseases, who gave it, and th
 mission and with its item carried, loose or worn as a skin: paces, all twelve values and their most, experience, and what ends.
 Not asked there: whom its area reaches, slowed falls, diseases where the server has none, and wear on its item.
 
+Who is told of an actor, from how far, how its moves are written and what it is looked up by (`AActor::IsNetRelevantFor` and its
+start, family `told`) is asked for every actor class, the way each class really asks it: a pawn and a structure have rules of their
+own. On our side `ToldRules` (`blood-ark-server/who_is_told.blood`) is the one reader: what sends an actor to players asks it.
+
+Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of
+every actor class of the list say something of: the actor is put somewhere and turned every way, and each part hangs on what C++
+or its Blueprint hangs it on. `Cooked.parts` is the one reader of a class's parts, and on our side `ClassParts`; ask what else a
+part does through them. A part on a socket is asked as if on the mesh itself, and which socket is compared. Where the bones are
+is not asked.
+
 Loot (`UPrimalInventoryComponent::GenerateCrateItems`) is asked for everything a crate that holds one set, or one list of
 sets, puts in itself. What a new item then rolls for itself is another function's answer. Every inventory of the list that has
 sets of its own is asked the same (family `bags`), with 0 for how many sets: as many, how and from which its class says. Which
@@ -83,6 +100,11 @@ Who may open one or wake in one is given to both sides, and what its own scripts
 Every item is let go of (family `item_dropped`): whether it lands or is gone, as which actor, what everyone is told it looks like, which
 mesh it falls with at what size, and how long it lies, with the owner's setting at one and at two. Not asked: how it tumbles, a map that
 gives an item another actor, and what a death or a broken container drops.
+
+Every item is used on what its class names and on a stone (family `item_used_onto`): whether one is spent, whose colours
+show, whether the weapon's rounds come out, what it is loaded with from then on, and whether the old attachment comes back.
+And every item is loaded out of a save (family `item_kept`), old, new, a blueprint, on the hotbar and worn, to see which ones
+ARK throws away. Not asked: official servers, an event that brings items back, and custom recipes.
 
 Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
 much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a
@@ -112,6 +134,10 @@ files it needs goes in a `files/*.txt` of its own), run
 engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
 with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files
 the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Those files never go in git.
+
+When an object needs its primary virtual table, the emulator looks for a table named for a base class at
+offset zero in the PDB. A class can also have an unnamed table for an interface at a later offset.
+Constructed objects use the table their constructor actually installed.
 
 When a missing global or class default makes the emulator retry a call, the writes it undoes include initialized
 globals in the server image. Without that, one Join could advance the player number once per retry.

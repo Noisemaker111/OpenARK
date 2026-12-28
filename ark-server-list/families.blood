@@ -139,8 +139,8 @@ pub fn Kept.ranking(k: Kept, ours: OurCode, kind: str) -> Vec<str> {
         read.push(at < n.len() && ours.reads(n[at + 2u64..n.len()].clone()) is .Some(_))
     }
     // A behaviour's scripts that do not run are needed too, named apart from the values.
-    let marks = k.marks(ours, exact_in(""), proven_in(""))
-    let unrun_by = k.unrun_scripts(marks)
+    let marks = k.marks(ours, exact_in(""), proven_in("", []))
+    let unrun_by = k.open_scripts(marks, true)
     let scripts = Vec.new<str>()
     let script_ids: Map<str, u64> = Map.new()
     let need = Vec.new<u64>()

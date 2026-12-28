@@ -1,0 +1,123 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: how the general comparer calls the functions of the part "movement".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn movement_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "FBodyInstance::IsInstanceSimulatingPhysics" => {
+            let this = FBodyInstance { b_simulate_physics: f.bool(["this.bSimulatePhysics"]), rigid_actor_sync: f.thing(["this.RigidActorSync"]), rigid_actor_async: f.thing(["this.RigidActorAsync"]) }
+            let given = FBodyInstance.is_instance_simulating_physics(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSavedMove_Character::GetCompressedFlags" => {
+            let this = FSavedMove_Character { b_pressed_jump: f.bool(["this.bPressedJump"]), b_wants_to_crouch: f.bool(["this.bWantsToCrouch"]), b_wants_to_prone: f.bool(["this.bWantsToProne"]) }
+            let given = FSavedMove_Character.get_compressed_flags(this)
+            f.give("${given}")
+        }
+        "UCharacterMovementComponent::AdjustUpperHemisphereImpact" => {
+            let this = UCharacterMovementComponent { upper_impact_normal_scale: f.f32(["this.UpperImpactNormalScale"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = FHitResult { normal_z: f.f32(["arg1.Normal.Z"]) }
+            let given = UCharacterMovementComponent.adjust_upper_hemisphere_impact(this, arg0, arg1)
+            f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
+        }
+        "UCharacterMovementComponent::BoostAirControl" => {
+            let this = UCharacterMovementComponent { velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), air_control_boost_multiplier: f.f32(["this.AirControlBoostMultiplier"]), air_control_boost_velocity_threshold: f.f32(["this.AirControlBoostVelocityThreshold"]) }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            let arg2 = FVector {  }
+            let given = UCharacterMovementComponent.boost_air_control(this, arg0, arg1, arg2)
+            f.give(f.heard.f32(given))
+        }
+        "UCharacterMovementComponent::ContextMoveReset" => {
+            let this = UCharacterMovementComponent { last_time_stamp: f.f32(["this.LastTimeStamp"]), last_move_at_time: f.f64(["this.LastMoveAtTime"]) }
+            UCharacterMovementComponent.context_move_reset(mut this)
+            f.put(["this.LastTimeStamp"], f.heard.f32(this.last_time_stamp))
+            f.put(["this.LastMoveAtTime"], f.heard.f64(this.last_move_at_time))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::GetJumpZVelocity" => {
+            let this = UCharacterMovementComponent { jump_z_velocity: f.f32(["this.JumpZVelocity"]) }
+            let given = UCharacterMovementComponent.get_jump_z_velocity(this)
+            f.give(f.heard.f32(given))
+        }
+        "UCharacterMovementComponent::GetMaxAcceleration" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]) }
+            let this_character_owner = ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
+            let given = UCharacterMovementComponent.get_max_acceleration(this, this_character_owner)
+            f.give(f.heard.f32(given))
+        }
+        "UCharacterMovementComponent::GetMovementBase" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]) }
+            let this_character_owner = ACharacter { based_movement_movement_base: f.thing(["this.CharacterOwner.BasedMovement.MovementBase"]) }
+            let given = UCharacterMovementComponent.get_movement_base(this, this_character_owner)
+            f.give(f.heard.thing(given))
+        }
+        "UCharacterMovementComponent::GetPerchRadiusThreshold" => {
+            let this = UCharacterMovementComponent { perch_radius_threshold: f.f32(["this.PerchRadiusThreshold"]) }
+            let given = UCharacterMovementComponent.get_perch_radius_threshold(this)
+            f.give(f.heard.f32(given))
+        }
+        "UCharacterMovementComponent::HasPredictionData_Client" => {
+            let this = UCharacterMovementComponent { current_floor_hit_result_phys_material_object_index: f.number(["this.CurrentFloor.HitResult.PhysMaterial.ObjectIndex"]).to_i32(), current_floor_hit_result_phys_material_object_serial_number: f.number(["this.CurrentFloor.HitResult.PhysMaterial.ObjectSerialNumber"]).to_i32() }
+            let given = UCharacterMovementComponent.has_prediction_data_client(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::HasPredictionData_Server" => {
+            let this = UCharacterMovementComponent { current_floor_hit_result_actor_object_index: f.number(["this.CurrentFloor.HitResult.Actor.ObjectIndex"]).to_i32(), current_floor_hit_result_actor_object_serial_number: f.number(["this.CurrentFloor.HitResult.Actor.ObjectSerialNumber"]).to_i32() }
+            let given = UCharacterMovementComponent.has_prediction_data_server(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::HasRootMotion" => {
+            let this = UCharacterMovementComponent { root_motion_params_b_has_root_motion: f.bool(["this.RootMotionParams.bHasRootMotion"]) }
+            let given = UCharacterMovementComponent.has_root_motion(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::IsCrouching" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]) }
+            let this_character_owner = ACharacter { b_is_crouched: f.bool(["this.CharacterOwner.bIsCrouched"]) }
+            let given = UCharacterMovementComponent.is_crouching(this, this_character_owner)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::IsOnWalkableFloor" => {
+            let this = UCharacterMovementComponent { current_floor_b_blocking_hit: f.bool(["this.CurrentFloor.bBlockingHit"]), current_floor_b_walkable_floor: f.bool(["this.CurrentFloor.bWalkableFloor"]) }
+            let given = UCharacterMovementComponent.is_on_walkable_floor(this)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::IsProne" => {
+            let this = UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]) }
+            let this_character_owner = ACharacter { b_is_prone: f.bool(["this.CharacterOwner.bIsProne"]) }
+            let given = UCharacterMovementComponent.is_prone(this, this_character_owner)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::IsWithinEdgeTolerance" => {
+            let this = UCharacterMovementComponent {  }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let arg1 = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]) }
+            let arg2 = f.f32(["arg2"])
+            let given = UCharacterMovementComponent.is_within_edge_tolerance(this, arg0, arg1, arg2)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UCharacterMovementComponent::Launch" => {
+            let this = UCharacterMovementComponent { b_pending_launch_no_lower_velocity: f.bool(["this.bPendingLaunchNoLowerVelocity"]), pending_launch_velocity_x: f.f32(["this.PendingLaunchVelocity.X"]), pending_launch_velocity_y: f.f32(["this.PendingLaunchVelocity.Y"]), pending_launch_velocity_z: f.f32(["this.PendingLaunchVelocity.Z"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.bool(["arg1"])
+            UCharacterMovementComponent.launch(mut this, arg0, arg1)
+            f.put(["this.bPendingLaunchNoLowerVelocity"], if this.b_pending_launch_no_lower_velocity { "T" } else { "F" })
+            f.put(["this.PendingLaunchVelocity.X"], f.heard.f32(this.pending_launch_velocity_x))
+            f.put(["this.PendingLaunchVelocity.Y"], f.heard.f32(this.pending_launch_velocity_y))
+            f.put(["this.PendingLaunchVelocity.Z"], f.heard.f32(this.pending_launch_velocity_z))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::VerifyClientTimeStamp" => {
+            let this = UCharacterMovementComponent { min_time_between_time_stamp_resets: f.f32(["this.MinTimeBetweenTimeStampResets"]) }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = FNetworkPredictionData_Server_Character { current_client_time_stamp: f.f32(["arg1.CurrentClientTimeStamp"]) }
+            let given = UCharacterMovementComponent.verify_client_time_stamp(this, arg0, mut arg1)
+            f.put(["arg1.CurrentClientTimeStamp"], f.heard.f32(arg1.current_client_time_stamp))
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

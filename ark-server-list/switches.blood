@@ -1,0 +1,123 @@
+/// The values ARK's code passes by while a switch of the same thing stands one way, as `switches.tsv` lists them. Nothing
+/// counts as looked at here: that the switch stands so for this very thing, and that the function was asked about it with
+/// nothing differing, both come from the answers (`stock-answers/questions.py` notes a switch as `bNeverAllowXP=1`).
+namespace ark_server_list
+
+pub const SWITCHES: str = "ark-server-list/switches.tsv"
+
+/// One line of the file. A function named with no switch only bears the same word: `texts` then says whose value it is.
+pub struct SwitchedOff {
+    /// `Class::Value`
+    pub values: Vec<str>
+    pub function: str
+    pub ways: Vec<Way>
+    pub texts: Vec<str>
+}
+
+/// How a switch has to stand: `bNeverAllowXP=1`, `RewardLootTable<=0`.
+pub struct Way {
+    pub switch: str
+    pub at_most: bool
+    pub value: f64
+}
+
+pub fn switched_off(text: str) -> Vec<SwitchedOff> fails { ReadFault } {
+    let out = Vec.new<SwitchedOff>()
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        if lines[i].is_empty() || lines[i].starts_with("#") { continue }
+        let c = lines[i].split("\t")
+        if c.len() < 4u64 { fail ReadFault { what: "$SWITCHES: a line has too few parts: ${lines[i]}" } }
+        let ways = Vec.new<Way>()
+        if !c[2].is_empty() {
+            let said = c[2].split(",")
+            for w in 0..said.len() {
+                let at_most = said[w].contains("<=")
+                let parts = said[w].split(if at_most { "<=" } else { "=" })
+                let value = if parts.len() == 2u64 { number_in(parts[1]) } else { Option<f64>.None }
+                let .Some(v) = value else { fail ReadFault { what: "$SWITCHES: ${said[w]} says no way a switch stands" } }
+                ways.push(Way { switch: parts[0].clone(), at_most: at_most, value: v })
+            }
+        }
+        let texts = Vec.new<str>()
+        for t in 3u64..c.len() { texts.push(c[t].replace("\\n", "\n")) }
+        out.push(SwitchedOff { values: c[0].split(","), function: c[1].clone(), ways: move ways, texts: move texts })
+    }
+    out
+}
+
+/// How the switches of each thing stood when ARK read them: `<package> <function> <switch>` and each value seen.
+pub fn noted_way(value: str) -> Option<(str, f64)> {
+    let at = value.find("=") catch { NotFound => return .None }
+    let .Some(v) = number_in(value[at + 1u64..value.len()]) else { return .None }
+    .Some((value[0u64..at].clone(), v))
+}
+
+/// Whether `package` never has `value` looked at: in every function that reads it, a line's switches all stand as it says,
+/// always did while ARK was asked, and none of those answers differed.
+pub fn Proven.passes_by(p: Proven, package: str, value: str) -> bool {
+    let functions = Vec.new<str>()
+    let shut = Vec.new<bool>()
+    for i in 0..p.switched.len() {
+        let s = p.switched[i]
+        if s.ways.is_empty() || !s.values.contains(value) { continue }
+        let n = for k in 0..functions.len() { if functions[k] == s.function { break k } } else { functions.len() }
+        if n == functions.len() { functions.push(s.function.clone()); shut.push(false) }
+        let all = for w in 0..s.ways.len() {
+            let way = s.ways[w]
+            let key = "$package ${s.function} ${way.switch}"
+            let stood = p.stood.lookup(key) ?? break false
+            let as_said = stood == way.value || way.at_most && stood < way.value
+            if !as_said || p.both_ways.contains(key) || !p.good_in.contains(key) || p.bad.contains("$package ${way.switch}") { break false }
+        } else { true }
+        if all { shut[n] = true }
+    }
+    if functions.is_empty() { return false }
+    // The answers saw another function read it: it needs a line too.
+    let name = value.split("::")
+    let readers = p.readers.lookup(name[name.len() - 1u64]) ?? Vec.new<str>()
+    for i in 0..readers.len() { if !functions.contains(readers[i]) { return false } }
+    !shut.contains(false)
+}
+
+/// Fails when ARK's code no longer asks a switch before the value, or when a function no line names reads the value.
+pub fn check_switches(dir: str, functions: Vec<StockFunction>, all: Vec<SwitchedOff>) needs { std.sys.Fs, std.tasks.Tasks } fails { ReadFault } {
+    let words: Set<str> = Set.new()
+    for i in 0..all.len() { for v in 0..all[i].values.len() { let _ = words.insert(last_part(all[i].values[v])) } }
+    let read_by = read_mentions(dir, functions, words)
+    for i in 0..all.len() {
+        let s = all[i]
+        for v in 0..s.values.len() {
+            let word = last_part(s.values[v])
+            let readers = read_by.lookup(word) ?? Vec.new<str>()
+            for r in 0..readers.len() {
+                let named = for k in 0..all.len() { if all[k].function == readers[r] && all[k].values.contains(s.values[v]) { break true } } else { false }
+                if !named { fail ReadFault { what: "${readers[r]} reads ${s.values[v]} too: $SWITCHES has no line for it" } }
+            }
+        }
+        if s.ways.is_empty() { continue }
+        let body = body_named(dir, functions, s.function)?
+        for t in 0..s.texts.len() {
+            let at = body.find(s.texts[t]) catch { NotFound => fail ReadFault { what: "${s.function} does not hold ${s.texts[t]}: the switches of ${s.values[0]} have no ground" } }
+            if t > 0u64 { continue }
+            for v in 0..s.values.len() {
+                let read = body.find("->${last_part(s.values[v])}") catch { NotFound => continue }
+                if read < at { fail ReadFault { what: "${s.function} reads ${s.values[v]} before it asks ${s.texts[t]}" } }
+            }
+        }
+        for w in 0..s.ways.len() {
+            let asked = for t in 0..s.texts.len() { if s.texts[t].contains(s.ways[w].switch) { break true } } else { false }
+            if !asked { fail ReadFault { what: "the text for ${s.values[0]} in ${s.function} does not ask ${s.ways[w].switch}" } }
+        }
+    }
+}
+
+fn last_part(name: str) -> str {
+    let parts = name.split("::")
+    parts[parts.len() - 1u64].clone()
+}
+
+fn number_in(text: str) -> Option<f64> {
+    let v = std.num.parse_f64(text) catch { std.Malformed { .. } => return .None }
+    .Some(v)
+}
