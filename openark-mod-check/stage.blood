@@ -652,6 +652,8 @@ pub fn Game.log_in(mut g: Game, body: u64) -> u64 needs { std.Unsafe } {
     g.set_pointer(controller, "Pawn", body)
     g.set_pointer(controller, "Character", body)
     g.set_pointer(body, "Controller", controller)
+    // @derived ShooterGameServer.pdb APawn::PossessedBy
+    g.set_pointer(body, "PlayerState", who)
     g.set(body, "bIsSleeping", "false")
     for (field, from) in [("TargetingTeam", "TargetingTeam"), ("PlayerName", "PlayerName"), ("TribeName", "TribeName")] {
         if g.slot(g.class_of(body), from) is .Some(s) { g.set(who, field, g.text_of(body + s.at, s)) }
