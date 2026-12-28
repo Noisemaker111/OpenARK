@@ -1,0 +1,131 @@
+/// Where a map puts an arriving player, read from that map's own cooked persistent level, so a slice
+/// of any installed map looks from a real place instead of one map's coordinates.
+/// @derived AGameMode::ChoosePlayerStart (ShooterGame.pdb)
+namespace blood_ark_client
+
+/// A cooked `PlayerStart`: its capsule centre in UE units and its yaw and pitch in degrees.
+priv struct MapSpawn {
+    priv ue_x: f32
+    priv ue_y: f32
+    priv ue_z: f32
+    priv yaw_deg: f32
+    priv pitch_deg: f32
+}
+
+/// `.umap` names to try as the persistent level, most likely first: the folder without its
+/// `submaps` suffix, the map's display name, then every file that is not a streamed tile.
+/// @derived FPackageName::LongPackageNameToFilename (ShooterGame.pdb)
+priv fn persistent_level_names(dir_name: str, map_name: str, files: [str]) -> Vec<str> {
+    let stem = dir_name.clone()
+    let at = dir_name.len()
+    if at > 7u64 && str_eq_nocase(dir_name[(at - 7u64)..at].clone(), "submaps") {
+        stem = dir_name[0u64..(at - 7u64)].clone()
+    }
+    let out = Vec.new<str>()
+    for want in ["$stem.umap", "$map_name.umap"] {
+        for i in 0..files.len() {
+            if str_eq_nocase(files[i], want) && !out.contains(files[i]) { out.push(files[i].clone()) }
+        }
+    }
+    for i in 0..files.len() {
+        let f = files[i]
+        let tile = f.contains("_near") || f.contains("_Near") || f.contains("_far") || f.contains("_Far")
+        if f.ends_with(".umap") && !tile && !out.contains(f) { out.push(f.clone()) }
+    }
+    out
+}
+
+/// A float field of a tagged `Vector` or `Rotator` property.
+/// @derived UStructProperty::SerializeItem (ShooterGame.pdb)
+priv fn spawn_field(props: [DropProp], prop: str, field: str) -> f32 {
+    for i in 0..props.len() {
+        if props[i].name != prop { continue }
+        match props[i].value {
+            .Struct { fields } => {
+                for k in 0..fields.len() {
+                    if fields[k].name != field { continue }
+                    match fields[k].value {
+                        .Num { text } => return parse_f32_or(text, 0.0f32)
+                        _ => return 0.0f32
+                    }
+                }
+            }
+            _ => return 0.0f32
+        }
+    }
+    0.0f32
+}
+
+/// The first `PlayerStart` of one cooked level, `None` when it places none. Only the header and that
+/// actor's capsule are read.
+/// @derived APlayerStart::APlayerStart (ShooterGame.pdb)
+priv fn level_player_start(path: str) -> Option<MapSpawn> needs { std.sys.Fs } fails { Ue4Error } {
+    let (fd, pkg, file_size) = open_umap_header(path)?
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if pkg.class_of(ex) != "CapsuleComponent" || ex.outer <= 0i32 { continue }
+        let owner = (ex.outer - 1i32).to_u64()
+        if owner >= pkg.exports.len() || pkg.class_of(pkg.exports[owner]) != "PlayerStart" { continue }
+        if ex.serial_offset > file_size || ex.serial_size > file_size - ex.serial_offset { continue }
+        let data = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch {
+            std.sys.IoError { .. } => {
+                std.sys.Fs.close_quiet(move fd)
+                fail uerr("failed to read a PlayerStart from $path")
+            }
+        }
+        let r = Reader.at(0u64, ex.serial_size)
+        let props = drop_read_stream(pkg, data.view_of(), mut r) catch {
+            Ue4Error { detail } => {
+                std.sys.Fs.close_quiet(move fd)
+                fail uerr("$path: $detail")
+            }
+        }
+        std.sys.Fs.close_quiet(move fd)
+        return .Some(MapSpawn {
+            ue_x: spawn_field(props.view_of(), "RelativeLocation", "X"),
+            ue_y: spawn_field(props.view_of(), "RelativeLocation", "Y"),
+            ue_z: spawn_field(props.view_of(), "RelativeLocation", "Z"),
+            yaw_deg: spawn_field(props.view_of(), "RelativeRotation", "Yaw"),
+            pitch_deg: spawn_field(props.view_of(), "RelativeRotation", "Pitch"),
+        })
+    }
+    std.sys.Fs.close_quiet(move fd)
+    .None
+}
+
+/// The player start of an installed map's persistent level.
+/// @derived UEngine::LoadMap (ShooterGame.pdb)
+priv fn find_map_spawn(dirs: ArkGameDirs, dm: DiscoveredArkMap) -> Option<MapSpawn> needs { std.sys.Fs } {
+    let roots: [str; 2] = [dirs.seekfree_root.clone(), dirs.content_root.clone()]
+    for ri in 0u64..2u64 {
+        let folder = std.path.join(std.path.join(roots[ri], "Maps"), dm.dir_name)
+        let entries = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
+        let files = Vec.new<str>()
+        for i in 0..entries.len() {
+            if entries[i].kind == std.sys.FileKind.File { files.push(entries[i].name.clone()) }
+        }
+        let names = persistent_level_names(dm.dir_name, dm.name, files.view_of())
+        for n in 0..names.len() {
+            let spawn: Option<MapSpawn> = try { level_player_start(std.path.join(folder, names[n]))? } catch {
+                Ue4Error { .. } => .None
+            }
+            if spawn is .Some(s) { return .Some(MapSpawn { ue_x: s.ue_x, ue_y: s.ue_y, ue_z: s.ue_z, yaw_deg: s.yaw_deg, pitch_deg: s.pitch_deg }) }
+        }
+    }
+    .None
+}
+
+test "the persistent level is tried before streamed tiles" {
+    let files = ["a1_near.umap", "cave_1.umap", "theisland.umap", "a1_far_wip.umap", "notes.txt"]
+    let got = persistent_level_names("theislandsubmaps", "TheIsland", files)
+    assert got.len() == 2u64 && got[0] == "theisland.umap" && got[1] == "cave_1.umap"
+}
+
+test "installed maps start at their own player start" {
+    let .Some(dirs) = find_ark_game_dirs(.None) else { return }
+    let .Some(dm) = resolve_ark_map(dirs, "TheIsland") else { return }
+    let .Some(spawn) = find_map_spawn(dirs, dm) else { assert false; return }
+    // The Island's player starts stand on its beaches, inside its 640,000 uu square.
+    assert spawn.ue_x != 0.0f32 && spawn.ue_x > -320000.0f32 && spawn.ue_x < 320000.0f32
+    assert spawn.ue_y != 0.0f32 && spawn.ue_y > -320000.0f32 && spawn.ue_y < 320000.0f32
+}

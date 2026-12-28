@@ -22,6 +22,9 @@ priv struct SliceConfig {
     priv max_tex: u64
     priv ark_dir: Option<str>
     priv map_name: str
+    /// `--map` without `--ue-pos`: stand at that map's own player start.
+    priv map_named: bool
+    priv pose_given: bool
     priv ue_x: f32
     priv ue_y: f32
     priv ue_z: f32
@@ -63,6 +66,8 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         max_tex: 2048u64,
         ark_dir: .None,
         map_name: "TheIsland",
+        map_named: false,
+        pose_given: false,
         ue_x: -113927.0f32,
         ue_y: 234913.0f32,
         ue_z: -14341.514f32,
@@ -109,10 +114,11 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         } else if a == "--ark-dir" && i + 1u64 < args.len() {
             cfg.ark_dir = .Some(args[i + 1u64].clone()); i += 2u64
         } else if a == "--map" && i + 1u64 < args.len() {
-            cfg.map_name = args[i + 1u64].clone(); i += 2u64
+            cfg.map_name = args[i + 1u64].clone(); cfg.map_named = true; i += 2u64
         } else if a == "--ue-pos" && i + 1u64 < args.len() {
             let (ux, uy, uz) = parse_vec3_csv(args[i + 1u64], cfg.ue_x, cfg.ue_y, cfg.ue_z)
             cfg.ue_x = ux; cfg.ue_y = uy; cfg.ue_z = uz
+            cfg.pose_given = true
             i += 2u64
         } else if a == "--ue-rot" && i + 1u64 < args.len() {
             let parts = args[i + 1u64].split(",")
@@ -188,7 +194,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
 /// verbatim binary slice cache + Bruneton Atmosphere LUT cache so repeat spawns hit ~380 ms
 /// with the exact same single Blood renderer (`blood-ark-client`) used by parity, Mod Studio & live play.
 /// @derived ULevelStreaming / APlayerCameraManager::UpdateViewTarget / FPostProcessTonemapPS (ShooterGame.pdb)
-priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, ArkWgpuHost, WgpuFfi, ArkAudioHost } {
+priv fn cmd_slice(move cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Net, ArkWgpuHost, WgpuFfi, ArkAudioHost } {
     let t_start = std.sys.Clock.now()
     let .Some(dirs) = find_ark_game_dirs(cfg.ark_dir) else {
         write_line("error: could not locate real cooked ARK ShooterGame/Content install (pass --ark-dir or set ARK_DIR)")
@@ -197,6 +203,12 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     let .Some(dm) = resolve_ark_map(dirs, cfg.map_name) else {
         write_line("error: map '${cfg.map_name}' not found under ${dirs.content_root}/Maps or ${dirs.seekfree_root}/Maps")
         return 2u8
+    }
+    if cfg.map_named && !cfg.pose_given {
+        if find_map_spawn(dirs, dm) is .Some(spawn) {
+            cfg.ue_x = spawn.ue_x; cfg.ue_y = spawn.ue_y; cfg.ue_z = spawn.ue_z
+            cfg.yaw_deg = spawn.yaw_deg; cfg.pitch_deg = spawn.pitch_deg
+        }
     }
     // Read the dropped asset before any GPU work, so a bad one fails at once.
     let drop_model: Option<DropModel> = if cfg.drop_asset.is_empty() {
