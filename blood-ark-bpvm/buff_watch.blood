@@ -31,13 +31,13 @@ fn Blow.is_point(blow: Blow) -> bool { blow.point && !blow.blast && blow.causer.
 
 /// The damage event a script is given: of its fields a script reads the damage type.
 /// @derived ShooterGameServer.pdb FDamageEvent DamageTypeClass, OriginalDamage
-priv fn Blow.event_value(blow: Blow, damage: f32) -> Value {
+fn Blow.event_value(blow: Blow, damage: f32) -> Value {
     .Struct { type_name: "DamageEvent", fields: [StructFieldEntry { name: "DamageTypeClass", val: blow.type_value() }, StructFieldEntry { name: "OriginalDamage", val: .Float(damage) }] }
 }
 
 /// Where the blow met its victim, as ARK fills it in for a script.
 /// @derived ShooterGameServer.pdb FDamageEvent::GetBestHitInfo, FPointDamageEvent::GetBestHitInfo
-priv fn Blow.hit_on(blow: Blow, host: ArkNativeHost, victim: ObjectId) -> (Value, Vec3) {
+fn Blow.hit_on(blow: Blow, host: ArkNativeHost, victim: ObjectId) -> (Value, Vec3) {
     if !blow.is_point() { return (empty_hit_result_value(), Vec3.zero()) }
     let at = host.get_actor_location(victim)
     let along = Vec3.new(at.x - blow.from.x, at.y - blow.from.y, at.z - blow.from.z)

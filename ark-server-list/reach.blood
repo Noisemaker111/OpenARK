@@ -1,0 +1,244 @@
+/// Which functions of ARK's program a dedicated server can ever run, walked in the machine code from where the program,
+/// its scripts, its console and its players start one. The program also holds the whole game client: what only a menu or
+/// the player's screen reads decides nothing here.
+///
+/// A doubt always counts as a run: a call through a table of virtual functions runs every class's function in that slot,
+/// and a branch a server never takes is taken.
+namespace ark_server_list
+
+/// One table of virtual functions.
+pub struct VirtualTable {
+    pub address: u64
+    pub class: str
+}
+
+/// Every table in the lines `binary-decompile symbols --filter vftable` prints, by address.
+pub fn all_tables(symbols: str) -> Vec<VirtualTable> {
+    let out = Vec.new<VirtualTable>()
+    let lines = symbols.lines()
+    for i in 0..lines.len() {
+        let mark = lines[i].find("  ??_7") catch { NotFound => continue }
+        let stop = lines[i].find_from("@@6B", mark) catch { NotFound => continue }
+        out.push(VirtualTable { address: IMAGE_BASE + hex_of(lines[i][2u64..10u64].clone()), class: lines[i][mark + 6u64..stop].clone() })
+    }
+    out.sort_by { a, b => if a.address < b.address { .Less } else if a.address > b.address { .Greater } else { .Equal } }
+    out
+}
+
+/// What the machine code says of each function, by its place among the addresses.
+struct Machine {
+    starts: Vec<u64>
+    /// The functions it calls or takes the address of.
+    to: Vec<Vec<u64>>
+    /// The tables it gives an object it makes.
+    makes: Vec<Vec<u64>>
+    /// The slots it calls through.
+    slots: Vec<Vec<u64>>
+    /// What each table holds.
+    held: Vec<Vec<u64>>
+    /// Functions some other data points to.
+    named: Vec<u64>
+}
+
+priv struct Section {
+    address: u64
+    from: u64
+    size: u64
+    is_code: bool
+}
+
+priv fn sections(b: [u8]) -> Vec<Section> {
+    let pe = u32_at(b, 0x3cu64).to_u64()
+    let table = pe + 24u64 + b[pe + 20u64].to_u64() + b[pe + 21u64].to_u64() * 256u64
+    let out = Vec.new<Section>()
+    for s in 0..b[pe + 6u64].to_u64() {
+        let at = table + 40u64 * s
+        out.push(Section {
+            address: IMAGE_BASE + u32_at(b, at + 12u64).to_u64(), size: u32_at(b, at + 16u64).to_u64(), from: u32_at(b, at + 20u64).to_u64(),
+            is_code: (u32_at(b, at + 36u64) & 0x2000_0000u32) != 0u32,
+        })
+    }
+    out
+}
+
+/// The slot of `call [reg + slot]` or `jmp [reg + slot]` at `at`, or nothing.
+pub fn slot_called(b: [u8], at: u64) -> Option<u64> {
+    if b[at] != 0xffu8 { return .None }
+    let how = b[at + 1u64]
+    let does = how & 0x38u8
+    if does != 0x10u8 && does != 0x20u8 || (how & 7u8) == 4u8 { return .None }
+    let slot = match how & 0xc0u8 {
+        0x40u8 => b[at + 2u64].to_u64()
+        0x80u8 => u32_at(b, at + 2u64).to_u64()
+        _ => return .None
+    }
+    if slot < 0x4000u64 && slot % 8u64 == 0u64 { .Some(slot) } else { .None }
+}
+
+fn read_machine(exe: str, functions: Vec<StockFunction>, tables: Vec<VirtualTable>) -> Machine needs { std.sys.Fs } fails { ReadFault } {
+    let bytes = std.sys.Fs.read(exe) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot read $exe" } }
+    let b = bytes.view_of()
+    let m = Machine { starts: [], to: [], makes: [], slots: [], held: [], named: [] }
+    for i in 0..functions.len() { m.starts.push(functions[i].address) }
+    m.starts.sort()
+    let place: Map<u64, u64> = Map.new()
+    for i in 0..m.starts.len() {
+        place.insert(m.starts[i], i)
+        m.to.push(Vec.new<u64>())
+        m.makes.push(Vec.new<u64>())
+        m.slots.push(Vec.new<u64>())
+    }
+    let table_at: Map<u64, u64> = Map.new()
+    for i in 0..tables.len() { table_at.insert(tables[i].address, i) }
+    let parts = sections(b)
+    // A table ends where the next begins or where it holds no more code.
+    let inside: Set<u64> = Set.new()
+    for i in 0..tables.len() {
+        let held = Vec.new<u64>()
+        let at = file_offset(b, tables[i].address) ?? fail ReadFault { what: "the table of ${tables[i].class} is not in $exe" }
+        let n = 0u64
+        loop {
+            let here = tables[i].address + 8u64 * n
+            if n > 0u64 && table_at.contains(here) { break }
+            let v = u32_at(b, at + 8u64 * n).to_u64() + u32_at(b, at + 8u64 * n + 4u64).to_u64() * 0x1_0000_0000u64
+            let code = for s in 0..parts.len() { if parts[s].is_code && v >= parts[s].address && v < parts[s].address + parts[s].size { break true } } else { false }
+            if !code { break }
+            let _ = inside.insert(here)
+            held.push(place.lookup(v) ?? m.starts.len())
+            n += 1u64
+        }
+        m.held.push(move held)
+    }
+    for s in 0..parts.len() {
+        let part = b[parts[s].from..parts[s].from + parts[s].size]
+        if part.len() < 8u64 { continue }
+        if !parts[s].is_code {
+            for k in 0..part.len() / 8u64 {
+                if u32_at(part, 8u64 * k + 4u64) != 1u32 { continue }
+                let v = u32_at(part, 8u64 * k).to_u64() + 0x1_0000_0000u64
+                if place.lookup(v) is .Some(f) && !inside.contains(parts[s].address + 8u64 * k) { m.named.push(f) }
+            }
+            continue
+        }
+        let f = 0u64
+        for at in 0..part.len() - 8u64 {
+            let c = part[at]
+            let is_call = c == 0xe8u8 || c == 0xe9u8
+            let is_address = c == 0x8du8 && (part[at + 1u64] & 0xc7u8) == 5u8
+            if !is_call && !is_address && c != 0xffu8 { continue }
+            while f + 1u64 < m.starts.len() && m.starts[f + 1u64] <= parts[s].address + at { f += 1u64 }
+            if c == 0xffu8 {
+                if slot_called(part, at) is .Some(slot) { if !m.slots[f].contains(slot) { m.slots[f].push(slot) } }
+                continue
+            }
+            let to = relative(part, at + (if is_call { 1u64 } else { 2u64 }), parts[s].address - IMAGE_BASE)
+            if place.lookup(to) is .Some(g) { m.to[f].push(g) } else if is_address { if table_at.lookup(to) is .Some(t) { m.makes[f].push(t) } }
+        }
+    }
+    m
+}
+
+/// The walk itself: what has run, what is still to be followed, and which tables and slots are in use.
+struct Walk {
+    ran: Vec<bool>
+    todo: Vec<u64>
+    used: Vec<bool>
+    slots: Set<u64>
+    /// Methods of what a server never makes: a menu, the player's screen.
+    never: Vec<bool>
+}
+
+fn Walk.run(mut w: Walk, f: u64) {
+    if f < w.ran.len() && !w.ran[f] && !w.never[f] { w.ran[f] = true; w.todo.push(f) }
+}
+
+fn Walk.use_table(mut w: Walk, m: Machine, t: u64) {
+    if w.used[t] { return }
+    w.used[t] = true
+    for k in 0..m.held[t].len() { if w.slots.contains(8u64 * k) { w.run(m.held[t][k]) } }
+}
+
+fn Walk.use_slot(mut w: Walk, m: Machine, slot: u64) {
+    if !w.slots.insert(slot) { return }
+    for t in 0..w.used.len() { if w.used[t] && slot / 8u64 < m.held[t].len() { w.run(m.held[t][slot / 8u64]) } }
+}
+
+const FUNC_EXEC: u32 = 0x200u32
+/// What starts by itself and has to be in every walk that lost nothing.
+const SURE: [str; 4] = ["UWorld::Tick", "APrimalDinoCharacter::Tick", "APrimalCharacter::PlayDying", "UPrimalItem::Use"]
+
+/// The names of all functions a dedicated server can run. `started` are the functions scripts and players' calls name.
+pub fn functions_run(exe: str, functions: Vec<StockFunction>, tables: Vec<VirtualTable>, bases: Map<str, str>, calls: Vec<Registered>, started: Set<str>) -> Set<str> needs { std.sys.Fs } fails { ReadFault } {
+    let m = read_machine(exe, functions, tables)?
+    let place: Map<u64, u64> = Map.new()
+    for i in 0..m.starts.len() { place.insert(m.starts[i], i) }
+    let n = m.starts.len()
+    let w = Walk { ran: Vec.with_capacity<bool>(n), todo: [], used: Vec.with_capacity<bool>(tables.len()), slots: Set.new(), never: Vec.with_capacity<bool>(n) }
+    let who = Vec.with_capacity<u64>(n)
+    for _ in 0..n { w.ran.push(false); w.never.push(false); who.push(0u64) }
+    for _ in 0..tables.len() { w.used.push(false) }
+    let registered: Set<str> = Set.new()
+    for i in 0..calls.len() { let _ = registered.insert(calls[i].name.clone()) }
+    // Each registered function by its name: what runs when a script, a player or the console names it.
+    let by_name: Map<str, Vec<u64>> = Map.new()
+    for i in 0..functions.len() {
+        let f = functions[i]
+        let at = place.lookup(f.address) ?? continue
+        who[at] = i
+        let owner = f.owner()
+        if f.is_method && is_engine_object(owner) && !screen_reason(bases, owner).is_empty() { w.never[at] = true; continue }
+        let short = f.short()
+        let named = if short.ends_with("_Implementation") { short[0u64..short.len() - 15u64].clone() } else if short.starts_with("exec") { short[4u64..short.len()].clone() } else { move short }
+        if !registered.contains(named) { continue }
+        let list = by_name.remove(named) ?? Vec.new<u64>()
+        list.push(at)
+        by_name.insert(move named, move list)
+    }
+    w.use_slot(m, 0u64)
+    for t in 0..tables.len() { if is_engine_object(tables[t].class) && descends(bases, tables[t].class, "UObject") && screen_reason(bases, tables[t].class).is_empty() { w.use_table(m, t) } }
+    for i in 0..m.named.len() { if !functions[who[m.named[i]]].name.contains("::exec") { w.run(m.named[i]) } }
+    for f in 0..n {
+        let name = functions[who[f]].name
+        // The program's own start, and what the system calls when something fails.
+        if name.ends_with("WinMain") || name.ends_with("WinMainCRTStartup") || name.contains("catch$") || name.contains("filt$") || name.contains("fin$") { w.run(f) }
+    }
+    for i in 0..calls.len() {
+        if (calls[i].flags & FUNC_EXEC) == 0u32 && !started.contains(calls[i].name) { continue }
+        if by_name.lookup(calls[i].name) is .Some(list) { for k in 0..list.len() { w.run(list[k]) } }
+    }
+    while !w.todo.is_empty() {
+        let f = w.todo.pop() catch { NotFound => break }
+        let short = functions[who[f]].short()
+        // It hands the names of all its class's functions to scripts, and runs none.
+        if short.starts_with("StaticRegisterNatives") { continue }
+        // An event goes by its name, and may come back to any class's own version.
+        if registered.contains(short) { if by_name.lookup(short) is .Some(list) { for k in 0..list.len() { w.run(list[k]) } } }
+        for k in 0..m.to[f].len() { if !functions[who[m.to[f][k]]].name.contains("::exec") { w.run(m.to[f][k]) } }
+        for k in 0..m.makes[f].len() {
+            let class = tables[m.makes[f][k]].class
+            if !is_engine_object(class) || screen_reason(bases, class).is_empty() { w.use_table(m, m.makes[f][k]) }
+        }
+        for k in 0..m.slots[f].len() { w.use_slot(m, m.slots[f][k]) }
+    }
+    let out: Set<str> = Set.new()
+    for f in 0..n { if w.ran[f] { let _ = out.insert(functions[who[f]].name.clone()) } }
+    for i in 0..SURE.len() { if !out.contains(SURE[i]) { fail ReadFault { what: "the walk of ARK's program never reached ${SURE[i]}, which every server runs" } } }
+    out
+}
+
+pub const UNRUN: str = "only a player's own game looks at it: no code a server can run reads it"
+
+/// Takes out of `by` every reader a server never runs, and gives back the names nobody else reads.
+pub fn drop_unrun(mut by: Map<str, Vec<str>>, runs: Set<str>) -> Set<str> {
+    let out: Set<str> = Set.new()
+    let names = Vec.new<str>()
+    let all = by.keys_view()
+    for i in 0..all.len() { names.push(all[i].clone()) }
+    for i in 0..names.len() {
+        let readers = by.remove(names[i]) ?? continue
+        let left = Vec.new<str>()
+        for k in 0..readers.len() { if runs.contains(readers[k]) { left.push(readers[k].clone()) } }
+        if left.is_empty() { let _ = out.insert(names[i].clone()) } else { by.insert(names[i].clone(), move left) }
+    }
+    out
+}

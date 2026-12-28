@@ -61,7 +61,7 @@ def item_made(w, rows):
     a.answer("UPrimalItem::BPGetItemDurabilityPercentage", lambda a: worn["left"])
     a.answer("UPrimalItem::AddNewItem", lambda a: heard["along"].append(named(a.arg(0))))
 
-    everything = listed("item", ITEM)
+    everything = listed("item", ITEM, mods=True)
     w.cooked.read(everything)
     held = weapons_of(w, everything)
 

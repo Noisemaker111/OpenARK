@@ -1,67 +1,260 @@
 /// The graph that decides which animations a body shows, from the game's own animation blueprints: its nodes, how they hang
-/// together, and what a child blueprint puts in place of its parent's. The blueprint's script, which steers it, is not run.
+/// together, and what a child blueprint puts in place of its parent's. `anim_play.blood` plays it. The blueprint's script, which
+/// steers it, is not run here: `AnimSet` is what a script may set.
 namespace blood_ark_client
 
-/// One node: `SequencePlayer`, `Slot`, `StateMachine`...
+/// What a node does with the poses it is given.
 /// @derived ShooterGame.pdb FAnimNode_Base
+@derive(Copy, Eq, Show)
+pub enum AnimDoes {
+    /// Hands on what it is given: the root, the end of a state, one that asks for a kept pose.
+    HandsOn
+    /// Works its pose out once a frame, for all who ask.
+    Keeps
+    Slot
+    PlaysSequence
+    /// A sequence held at a time that is set.
+    HoldsSequence
+    PlaysSpace
+    /// Lays a space over what it is given, as an aim.
+    Aims
+    PicksByBool
+    PicksByEnum
+    PicksByNumber
+    Adds
+    Mixes
+    Layers
+    States
+    /// Says whether a state may be left.
+    Allows
+    Rests
+    /// Rest, for one that adds: nothing.
+    AddsNothing
+    RestsInBody
+    ToBody
+    ToParents
+    BendsBone
+    CopiesBone
+    LooksAt
+    /// Bends bones to what is around the body: the ground, wheels. Nothing around: it hands on.
+    /// @derived ShooterGame.pdb FAnimNode_GroundBones, FAnimNode_MultiFabrik, FAnimNode_MultiFabrik_Dinos, FAnimNode_ModifyBones, FAnimNode_WheelHandler
+    MeetsWorld
+}
+
+/// @derived ShooterGame.pdb EAnimGroupRole
+@derive(Copy, Eq, Show)
+pub enum AnimLeads { CanLead, Always, Never }
+
+/// @derived ShooterGame.pdb EBoneModificationMode
+@derive(Copy, Eq, Show)
+pub enum AnimBendHow { Leaves, Puts, Adds }
+
+/// @derived ShooterGame.pdb EBoneControlSpace
+@derive(Copy, Eq, Show)
+pub enum AnimBendIn { World, Body, Parent, Bone }
+
+/// @derived ShooterGame.pdb FAnimNode_ModifyBone
+@derive(Copy)
+pub struct AnimBend {
+    pub place: AnimBendHow = AnimBendHow.Leaves
+    pub turn: AnimBendHow = AnimBendHow.Leaves
+    pub size: AnimBendHow = AnimBendHow.Leaves
+    pub place_in: AnimBendIn = AnimBendIn.World
+    pub turn_in: AnimBendIn = AnimBendIn.World
+    pub size_in: AnimBendIn = AnimBendIn.World
+    /// Turned by `AnimSet.turned`, not by degrees.
+    pub by_turned: bool = false
+}
+
+/// What a script may set in a node.
+pub struct AnimSet {
+    /// Which pose is picked; for one that picks by yes or no, 1 is yes.
+    pub picks: i64 = 0i64
+    pub rate: f32 = 0.0f32
+    pub at: f32 = 0.0f32
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+    pub alpha: f32 = 0.0f32
+    pub may: bool = false
+    /// How much of each layer is seen.
+    pub shares: Vec<f32> = []
+    pub place: [f32; 3] = [0.0f32; 3]
+    /// Degrees: up and down, round, and over.
+    pub turn: [f32; 3] = [0.0f32; 3]
+    pub size: [f32; 3] = [0.0f32; 3]
+    pub turned: [f32; 4] = [0.0f32; 4]
+}
+
 pub struct AnimNode {
+    /// `SequencePlayer`, `Slot`, `StateMachine`...
     pub kind: str
-    priv props: Vec<DropProp>
+    pub does: AnimDoes = AnimDoes.HandsOn
+    /// The nodes it takes poses from; what the others are laid over comes first.
+    pub from: Vec<Option<u64>> = []
+    /// The file of the sequence or space, and its number among the book's pictures or the graph's spaces.
+    pub shows: str = ""
+    pub picture: Option<u64> = .None
+    pub space: Option<u64> = .None
+    pub repeats: bool = false
+    /// Those of one group keep step.
+    pub group: Option<u64> = .None
+    pub leads: AnimLeads = AnimLeads.CanLead
+    /// Seconds to slide to each of the poses, and which of them each value picks.
+    pub over_s: Vec<f32> = []
+    pub table: Vec<i64> = []
+    pub machine: Option<u64> = .None
+    /// How many states it may go through in a frame.
+    pub most: u64 = 0u64
+    pub slot: str = ""
+    pub scale: f32 = 0.0f32
+    pub bias: f32 = 0.0f32
+    /// It has a share a script may set.
+    pub has_alpha: bool = false
+    pub bend: AnimBend = AnimBend {}
+    /// The bone it bends, and the one it copies or looks at.
+    pub bone: Option<u64> = .None
+    pub other: Option<u64> = .None
+    priv bone_name: str = ""
+    priv other_name: str = ""
+    pub copies: [bool; 3] = [false; 3]
+    pub looks_to: [f32; 3] = [0.0f32; 3]
+    /// The axis that looks: 0 to 2, and turned round 3 to 5.
+    pub axis: u64 = 0u64
+    /// Of each layer the bones it begins at, and over how many bones it comes in.
+    priv begins: Vec<Vec<(str, i64)>> = []
+    /// For each bone the layer that has it, and how much of it.
+    pub layer: Vec<(u64, f32)> = []
+    /// Layers turn the bones as the body sees them.
+    pub in_body: bool = false
+    /// The blueprint's script speaks to it.
+    pub steered: bool = false
+    /// How it is before a script has set anything.
+    pub set: AnimSet = AnimSet {}
+}
+
+/// @derived ShooterGame.pdb FAnimNode_LookAt::IsValidToEvaluate
+fn AnimNode.names_other(n: AnimNode) -> bool { !n.other_name.is_empty() && n.other_name != "None" }
+
+/// @derived ShooterGame.pdb FBakedStateExitTransition
+@derive(Copy)
+pub struct AnimExit {
+    /// The node that says whether it may be taken, and what it must say.
+    pub asks: Option<u64>
+    pub when: bool
+    pub way: Option<u64>
+}
+
+/// @derived ShooterGame.pdb FBakedAnimationState
+pub struct AnimState {
+    pub root: Option<u64> = .None
+    /// Only leads on to others.
+    pub passes: bool = false
+    pub asks: Option<u64> = .None
+    pub exits: Vec<AnimExit> = []
+    /// Which of the blueprint's moments come when it begins, ends and is all that shows.
+    pub begins: Option<u64> = .None
+    pub ends: Option<u64> = .None
+    pub alone: Option<u64> = .None
+}
+
+/// @derived ShooterGame.pdb FAnimationTransitionBetweenStates
+@derive(Copy)
+pub struct AnimWay {
+    pub to: u64 = 0u64
+    pub over_s: f32 = 0.0f32
+    pub linear: bool = false
+    pub begins: Option<u64> = .None
+    pub ends: Option<u64> = .None
+    pub breaks: Option<u64> = .None
+}
+
+/// @derived ShooterGame.pdb FBakedAnimationStateMachine
+pub struct AnimMachine {
+    pub begins_in: u64 = 0u64
+    pub states: Vec<AnimState> = []
+    pub ways: Vec<AnimWay> = []
 }
 
 /// @derived ShooterGame.pdb UAnimBlueprintGeneratedClass
 pub struct AnimGraph {
+    pub path: str = ""
     pub nodes: Vec<AnimNode> = []
-    /// For each of its state machines the node of each state, and the state it begins in.
-    priv states: Vec<Vec<u64>> = []
-    priv begins: Vec<u64> = []
+    pub machines: Vec<AnimMachine> = []
+    pub root: Option<u64> = .None
+    /// The file of the skeleton it moves.
+    pub skeleton: str = ""
+    pub spaces: Vec<AnimSpace> = []
+    pub groups: u64 = 0u64
 }
 
 /// The graph of the blueprint at `package`: the nodes of the oldest parent, and of each the settings nearest to the child.
 /// @derived ShooterGame.pdb UAnimBlueprintGeneratedClass::Link, FBakedAnimationStateMachine
 pub fn AnimGraph.read(content: DropContent, package: str) -> Result<AnimGraph, str> needs { std.sys.Fs } {
     let chain = match drop_chain(content, package) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
-    let g = AnimGraph {}
+    let g = AnimGraph { path: package.clone() }
+    // The oldest declares them all, the last one first; one that says nothing but what it always is has no settings.
+    let oldest = chain[chain.len() - 1u64]
+    let class = ""
+    for i in 0..oldest.exports.len() { if oldest.exports[i].class_name == "AnimBlueprintGeneratedClass" { class = oldest.exports[i].name.clone() } }
     let numbers: Map<str, u64> = Map.new()
+    let settings: Vec<Vec<DropProp>> = []
+    for k in 0..oldest.exports.len() {
+        let e = oldest.exports[oldest.exports.len() - 1u64 - k]
+        if e.class_name != "StructProperty" || e.outer != class || !e.name.starts_with("AnimGraphNode_") { continue }
+        numbers.insert(e.name.clone(), settings.len())
+        settings.push([])
+        g.nodes.push(AnimNode { kind: e.name.split("_")[1].clone() })
+    }
     for k in 0..chain.len() {
         let d = chain[chain.len() - 1u64 - k]
         for i in 0..d.exports.len() {
             if !d.exports[i].is_default { continue }
             for p in 0..d.exports[i].props.len() {
-                let name = d.exports[i].props[p].name.clone()
+                let name = d.exports[i].props[p].name
                 if !name.starts_with("AnimGraphNode_") { continue }
+                let .Some(at) = numbers.lookup(name) else { return .Err("$package sets $name, which nobody declares") }
                 let set = drop_inside(.Some(d.exports[i].props[p].value.clone()))
-                if numbers.lookup(name) is .Some(at) {
-                    for s in 0..set.len() { g.nodes[at].put(set[s]) }
-                    continue
-                }
-                numbers.insert(name.clone(), g.nodes.len())
-                g.nodes.push(AnimNode { kind: name.split("_")[1].clone(), props: set })
+                for s in 0..set.len() { anim_put(mut settings[at], set[s]) }
             }
         }
     }
-    let oldest = chain[chain.len() - 1u64]
-    for i in 0..oldest.exports.len() {
-        if !oldest.exports[i].class_name.ends_with("GeneratedClass") { continue }
-        let machines = drop_items(drop_prop(oldest.exports[i].props, "BakedStateMachines"))
+    if g.nodes.is_empty() { return .Err("$package has no graph") }
+    for i in 0..g.nodes.len() { if g.settle(i, settings[i]) is .Err(e) { return .Err("$package: $e") } }
+    let own = chain[0]
+    for i in 0..own.exports.len() {
+        if own.exports[i].class_name != "AnimBlueprintGeneratedClass" { continue }
+        let props = own.exports[i].props
+        g.skeleton = drop_ref_package(drop_ref(drop_prop(props, "TargetSkeleton")))
+        g.root = g.counted(props, "RootAnimNodeIndex")
+        let machines = drop_items(drop_prop(props, "BakedStateMachines"))
         for m in 0..machines.len() {
-            let machine = drop_inside(.Some(machines[m].clone()))
-            g.begins.push(drop_num(drop_prop(machine, "InitialState"), 0.0f32).to_u64())
-            // The class counts its nodes from the last, the links between them from the first.
-            g.states.push(drop_items(drop_prop(machine, "States")).map { s => g.nodes.len() - 1u64 - drop_num(drop_prop(drop_inside(.Some(s.clone())), "StateRootNodeIndex"), 0.0f32).to_u64() })
+            let machine = match g.machine(drop_inside(.Some(machines[m].clone()))) { .Ok(x) => x, .Err(e) => return .Err("$package: $e") }
+            g.machines.push(move machine)
         }
     }
-    if g.nodes.is_empty() { .Err("$package has no graph") } else { .Ok(g) }
+    .Ok(g)
 }
 
-priv fn AnimNode.put(mut n: AnimNode, p: DropProp) {
-    for i in 0..n.props.len() {
-        if n.props[i].name == p.name {
-            n.props[i] = p.clone()
+priv fn anim_put(mut set: Vec<DropProp>, p: DropProp) {
+    for i in 0..set.len() {
+        if set[i].name == p.name {
+            set[i] = p.clone()
             return
         }
     }
-    n.props.push(p.clone())
+    set.push(p.clone())
+}
+
+/// A number that is nothing below 0.
+priv fn anim_index(props: Vec<DropProp>, name: str) -> Option<u64> {
+    let v = drop_num(drop_prop(props, name), -1.0f32)
+    if v >= 0.0f32 { .Some(v.to_u64()) } else { .None }
+}
+
+/// The class counts its nodes from the last, the links between them from the first.
+priv fn AnimGraph.counted(g: AnimGraph, props: Vec<DropProp>, name: str) -> Option<u64> {
+    let .Some(at) = anim_index(props, name) else { return .None }
+    if at < g.nodes.len() { .Some(g.nodes.len() - 1u64 - at) } else { .None }
 }
 
 /// The node that a setting of `v` links to.
@@ -71,34 +264,228 @@ priv fn AnimGraph.link(g: AnimGraph, v: Option<DropValue>) -> Option<u64> {
     if to >= 0.0f32 && to.to_u64() < g.nodes.len() { .Some(to.to_u64()) } else { .None }
 }
 
+priv fn anim_three(v: Option<DropValue>, names: [str; 3]) -> [f32; 3] {
+    let p = drop_inside(v)
+    [drop_num(drop_prop(p, names[0]), 0.0f32), drop_num(drop_prop(p, names[1]), 0.0f32), drop_num(drop_prop(p, names[2]), 0.0f32)]
+}
+
+priv fn anim_how(props: Vec<DropProp>, name: str) -> AnimBendHow {
+    let v = drop_text(drop_prop(props, name))
+    if v.ends_with("Replace") { .Puts } else if v.ends_with("Additive") { .Adds } else { .Leaves }
+}
+
+priv fn anim_where(props: Vec<DropProp>, name: str) -> AnimBendIn {
+    let v = drop_text(drop_prop(props, name))
+    if v.ends_with("ComponentSpace") { .Body } else if v.ends_with("ParentBoneSpace") { .Parent } else if v.ends_with("BoneSpace") { .Bone } else { .World }
+}
+
+/// @derived ShooterGame.pdb FBoneReference::Initialize
+priv fn anim_bone_name(props: Vec<DropProp>, name: str) -> str { drop_text(drop_prop(drop_inside(drop_prop(props, name)), "BoneName")).trim() }
+
+/// Reads what a node is from what its blueprint says of it.
+priv fn AnimGraph.settle(mut g: AnimGraph, at: u64, p: Vec<DropProp>) -> Result<u64, str> {
+    let kind = g.nodes[at].kind.clone()
+    let n = AnimNode { kind: kind.clone() }
+    let links: Vec<str> = []
+    let does: AnimDoes = .HandsOn
+    match kind {
+        "Root" => links = ["Result"]
+        "StateResult" => links = ["Result"]
+        "UseCachedPose" => links = ["LinkToCachingNode"]
+        "SaveCachedPose" => { does = .Keeps; links = ["Pose"] }
+        "Slot" => { does = .Slot; links = ["Source"] }
+        "SequencePlayer" => does = .PlaysSequence
+        "SequenceEvaluator" => does = .HoldsSequence
+        "BlendSpacePlayer" => does = .PlaysSpace
+        "RotationOffsetBlendSpace" => { does = .Aims; links = ["BasePose"] }
+        "BlendListByBool" => does = .PicksByBool
+        "BlendListByEnum" => does = .PicksByEnum
+        "BlendListByInt" => does = .PicksByNumber
+        "ApplyAdditive" => { does = .Adds; links = ["Base", "Additive"] }
+        "TwoWayBlend" => { does = .Mixes; links = ["A", "B"] }
+        "LayeredBoneBlend" => { does = .Layers; links = ["BasePose"] }
+        "StateMachine" => does = .States
+        "TransitionResult" => does = .Allows
+        "LocalRefPose" => does = .Rests
+        "IdentityPose" => does = .Rests
+        "MeshRefPose" => does = .RestsInBody
+        "LocalToComponentSpace" => { does = .ToBody; links = ["LocalPose"] }
+        "ComponentToLocalSpace" => { does = .ToParents; links = ["ComponentPose"] }
+        "ModifyBone" => { does = .BendsBone; links = ["ComponentPose"] }
+        "CopyBone" => { does = .CopiesBone; links = ["ComponentPose"] }
+        "LookAt" => { does = .LooksAt; links = ["ComponentPose"] }
+        "GroundBones" => { does = .MeetsWorld; links = ["ComponentPose"] }
+        "MultiFabrik" => { does = .MeetsWorld; links = ["ComponentPose"] }
+        "ModifyBones" => { does = .MeetsWorld; links = ["ComponentPose"] }
+        "WheelHandler" => { does = .MeetsWorld; links = ["ComponentPose"] }
+        _ => return .Err("a node of kind $kind")
+    }
+    if does == .Rests && drop_text(drop_prop(p, "RefPoseType")).ends_with("Additive") { does = .AddsNothing }
+    n.does = does
+    for i in 0..links.len() { n.from.push(g.link(drop_prop(p, links[i]))) }
+    let poses = drop_items(drop_prop(p, if does == .Layers { "BlendPoses" } else { "BlendPose" }))
+    for i in 0..poses.len() { n.from.push(g.link(.Some(poses[i].clone()))) }
+    n.shows = drop_ref_package(drop_ref(drop_prop(p, if does == .PlaysSpace || does == .Aims { "BlendSpace" } else { "Sequence" })))
+    // Either may loop: a sequence says `bLoopAnimation`, a space `bLoop`.
+    n.repeats = drop_yes(p, "bLoopAnimation", false) || drop_yes(p, "bLoop", false)
+    n.group = anim_index(p, "GroupIndex")
+    if n.group is .Some(k) && k >= g.groups { g.groups = k + 1u64 }
+    let role = drop_text(drop_prop(p, "GroupRole"))
+    n.leads = if role.ends_with("AlwaysLeader") { .Always } else if role.ends_with("AlwaysFollower") { .Never } else { .CanLead }
+    n.over_s = drop_items(drop_prop(p, "BlendTime")).map { v => drop_num(.Some(v.clone()), 0.0f32) }
+    n.table = drop_items(drop_prop(p, "EnumToPoseIndex")).map { v => drop_num(.Some(v.clone()), 0.0f32).to_i64() }
+    n.machine = anim_index(p, "StateMachineIndexInClass")
+    n.most = drop_num(drop_prop(p, "MaxTransitionsPerFrame"), 0.0f32).to_u64()
+    n.slot = drop_text(drop_prop(p, "SlotName"))
+    let part = drop_inside(drop_prop(p, "AlphaScaleBias"))
+    n.scale = drop_num(drop_prop(part, "Scale"), 0.0f32)
+    n.bias = drop_num(drop_prop(part, "Bias"), 0.0f32)
+    n.has_alpha = drop_prop(p, "Alpha") is .Some(_)
+    n.bend = AnimBend {
+        place: anim_how(p, "TranslationMode"), turn: anim_how(p, "RotationMode"), size: anim_how(p, "ScaleMode"),
+        place_in: anim_where(p, "TranslationSpace"), turn_in: anim_where(p, "RotationSpace"), size_in: anim_where(p, "ScaleSpace"),
+        by_turned: drop_yes(p, "bUseRotationTransform", false),
+    }
+    n.bone_name = anim_bone_name(p, if does == .CopiesBone { "TargetBone" } else { "BoneToModify" })
+    n.other_name = anim_bone_name(p, if does == .CopiesBone { "SourceBone" } else { "LookAtBone" })
+    n.copies = [drop_yes(p, "bCopyTranslation", false), drop_yes(p, "bCopyRotation", false), drop_yes(p, "bCopyScale", false)]
+    n.looks_to = anim_three(drop_prop(p, "LookAtLocation"), ["X", "Y", "Z"])
+    let axis = drop_text(drop_prop(p, "LookAtAxis"))
+    n.axis = if axis.ends_with("X_Neg") { 3u64 } else if axis.ends_with("Y_Neg") { 4u64 } else if axis.ends_with("Z_Neg") { 5u64 } else if axis.ends_with("Y") { 1u64 } else if axis.ends_with("Z") { 2u64 } else { 0u64 }
+    let layers = drop_items(drop_prop(p, "LayerSetup"))
+    for i in 0..layers.len() {
+        n.begins.push(drop_items(drop_prop(drop_inside(.Some(layers[i].clone())), "BranchFilters")).map { v =>
+            let f = drop_inside(.Some(v.clone()))
+            (drop_text(drop_prop(f, "BoneName")).trim(), drop_num(drop_prop(f, "BlendDepth"), 0.0f32).to_i64())
+        })
+    }
+    n.in_body = drop_yes(p, "bMeshSpaceRotationBlend", false)
+    let script = drop_text(drop_prop(drop_inside(drop_prop(p, "EvaluateGraphExposedInputs")), "BoundFunction"))
+    n.steered = !script.is_empty() && script != "None"
+    let turned = drop_inside(drop_prop(drop_inside(drop_prop(p, "BoneTransform")), "Rotation"))
+    n.set = AnimSet {
+        picks: if does == .PicksByBool { if drop_yes(p, "bActiveValue", false) { 1i64 } else { 0i64 } } else { drop_num(drop_prop(p, if does == .PicksByEnum { "ActiveEnumValue" } else { "ActiveChildIndex" }), 0.0f32).to_i64() },
+        rate: drop_num(drop_prop(p, "PlayRate"), 0.0f32), at: drop_num(drop_prop(p, "ExplicitTime"), 0.0f32), x: drop_num(drop_prop(p, "X"), 0.0f32), y: drop_num(drop_prop(p, "Y"), 0.0f32),
+        alpha: drop_num(drop_prop(p, "Alpha"), 0.0f32), may: drop_yes(p, "bCanEnterTransition", false),
+        shares: if does == .Layers { drop_items(drop_prop(p, "BlendWeights")).map { v => drop_num(.Some(v.clone()), 0.0f32) } } else { [] },
+        place: anim_three(drop_prop(p, "Translation"), ["X", "Y", "Z"]), turn: anim_three(drop_prop(p, "Rotation"), ["Pitch", "Yaw", "Roll"]), size: anim_three(drop_prop(p, "Scale"), ["X", "Y", "Z"]),
+        turned: [drop_num(drop_prop(turned, "X"), 0.0f32), drop_num(drop_prop(turned, "Y"), 0.0f32), drop_num(drop_prop(turned, "Z"), 0.0f32), drop_num(drop_prop(turned, "W"), 0.0f32)],
+    }
+    g.nodes[at] = n
+    .Ok(at)
+}
+
+priv fn AnimGraph.machine(g: AnimGraph, p: Vec<DropProp>) -> Result<AnimMachine, str> {
+    let m = AnimMachine { begins_in: drop_num(drop_prop(p, "InitialState"), 0.0f32).to_u64() }
+    let states = drop_items(drop_prop(p, "States"))
+    for i in 0..states.len() {
+        let s = drop_inside(.Some(states[i].clone()))
+        let state = AnimState {
+            root: g.counted(s, "StateRootNodeIndex"), passes: drop_yes(s, "bIsAConduit", false), asks: g.counted(s, "EntryRuleNodeIndex"),
+            begins: anim_index(s, "StartNotify"), ends: anim_index(s, "EndNotify"), alone: anim_index(s, "FullyBlendedNotify"),
+        }
+        let exits = drop_items(drop_prop(s, "Transitions"))
+        for k in 0..exits.len() {
+            let e = drop_inside(.Some(exits[k].clone()))
+            // None of ARK's does: such a change is a graph of its own.
+            if anim_index(e, "CustomResultNodeIndex") is .Some(_) { return .Err("a change of state with a graph of its own") }
+            state.exits.push(AnimExit { asks: g.counted(e, "CanTakeDelegateIndex"), when: drop_yes(e, "bDesiredTransitionReturnValue", false), way: anim_index(e, "TransitionIndex") })
+        }
+        m.states.push(state)
+    }
+    let ways = drop_items(drop_prop(p, "Transitions"))
+    for i in 0..ways.len() {
+        let w = drop_inside(.Some(ways[i].clone()))
+        if !drop_text(drop_prop(w, "LogicType")).ends_with("StandardBlend") { return .Err("a change of state with a graph of its own") }
+        m.ways.push(AnimWay {
+            to: drop_num(drop_prop(w, "NextState"), 0.0f32).to_u64(), over_s: drop_num(drop_prop(w, "CrossfadeDuration"), 0.0f32), linear: drop_text(drop_prop(w, "CrossfadeMode")).ends_with("Linear"),
+            begins: anim_index(w, "StartNotify"), ends: anim_index(w, "EndNotify"), breaks: anim_index(w, "InterruptNotify"),
+        })
+    }
+    .Ok(m)
+}
+
+/// @derived ShooterGame.pdb FReferenceSkeleton::FindBoneIndex
+priv fn anim_bone_called(bones: Vec<SkelBone>, name: str) -> Option<u64> {
+    if name.is_empty() || name == "None" { return .None }
+    for i in 0..bones.len() { if str_eq_nocase(bones[i].name, name) { return .Some(i) } }
+    .None
+}
+
+/// For each bone the layer that has it and how much of it: a layer begins at a bone and comes in over so many below it.
+/// @derived ShooterGame.pdb FAnimationRuntime::CreateMaskWeights
+priv fn anim_layers(begins: Vec<Vec<(str, i64)>>, bones: Vec<SkelBone>) -> Vec<(u64, f32)> {
+    let out = Vec.filled(bones.len(), (0u64, 0.0f32))
+    for k in 0..begins.len() {
+        for f in 0..begins[k].len() {
+            let (name, depth) = begins[k][f]
+            let .Some(first) = anim_bone_called(bones, name) else { continue }
+            let each = if depth != 0i64 { 1.0f32 / depth.to_f32() } else { 1.0f32 }
+            for i in first..bones.len() {
+                let (up, steps): (Option<u64>, u64) = (.Some(i), 0u64)
+                for _ in 0..=i {
+                    let .Some(b) = up else { break }
+                    if b == first { out[i] = (k, std.num.clamp((steps + 1u64).to_f32() * each + out[i].1, 0.0f32, 1.0f32)); break }
+                    steps += 1u64
+                    up = bones[b].parent
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The graph at `path` with all it shows, ready to be played.
+/// @derived ShooterGame.pdb UAnimInstance::InitializeAnimation
+pub fn AnimFiles.graph(mut f: AnimFiles, mut bones: AnimBones, path: str) -> Result<AnimGraph, str> needs { std.sys.Fs } {
+    let package = drop_object_path(path)
+    let g = match AnimGraph.read(f.content, package) { .Ok(x) => x, .Err(e) => return .Err(e.clone()) }
+    if bones.shape(g.skeleton) is .Err(e) { return .Err("$package: $e") }
+    let body = bones.body(g.skeleton)
+    for i in 0..g.nodes.len() {
+        let n = g.nodes[i].clone()
+        g.nodes[i].bone = anim_bone_called(body, n.bone_name)
+        g.nodes[i].other = anim_bone_called(body, n.other_name)
+        if n.does == .Layers { g.nodes[i].layer = anim_layers(n.begins, body) }
+        if n.shows.is_empty() { continue }
+        if n.does == .PlaysSpace || n.does == .Aims {
+            let at: Option<u64> = .None
+            for k in 0..g.spaces.len() { if g.spaces[k].path == n.shows { at = .Some(k) } }
+            if at is .None {
+                let s = match f.space(n.shows) { .Ok(x) => x, .Err(e) => return .Err("$package: $e") }
+                if s.skeleton == g.skeleton && bones.space(f.book, s) is .Err(e) { return .Err("$package: $e") }
+                g.spaces.push(move s)
+                at = .Some(g.spaces.len() - 1u64)
+            }
+            g.nodes[i].space = at
+        } else {
+            let of = match f.animation(n.shows) { .Ok(x) => x, .Err(e) => return .Err("$package: $e") }
+            if f.book.pictures[of].skeleton == g.skeleton && bones.sequence(n.shows) is .Err(e) { return .Err("$package: $e") }
+            g.nodes[i].picture = .Some(of)
+        }
+    }
+    .Ok(g)
+}
+
 /// The sequence that lies below a slot before the blueprint's script has decided anything: machines in the state they begin
 /// in, choices at their second pose. The file of the sequence, and how fast it plays.
 /// @derived ShooterGame.pdb FAnimNode_StateMachine::Initialize, FAnimNode_BlendListByBool::GetActiveChildIndex
 pub fn AnimGraph.at_rest(g: AnimGraph, slot: str) -> Option<(str, f32)> {
     let at: Option<u64> = .None
-    for i in 0..g.nodes.len() {
-        if g.nodes[i].kind == "Slot" && str_eq_nocase(drop_text(drop_prop(g.nodes[i].props, "SlotName")), slot) { at = g.link(drop_prop(g.nodes[i].props, "Source")) }
-    }
+    for i in 0..g.nodes.len() { if g.nodes[i].does == .Slot && str_eq_nocase(g.nodes[i].slot, slot) { at = g.nodes[i].from[0] } }
     // Each step goes down one link.
     for _ in 0..g.nodes.len() {
         let .Some(n) = at else { return .None }
-        let props = g.nodes[n].props
-        let kind = g.nodes[n].kind.clone()
-        if kind == "SequencePlayer" { return .Some((drop_ref_package(drop_ref(drop_prop(props, "Sequence"))), drop_num(drop_prop(props, "PlayRate"), 1.0f32))) }
-        at = if kind == "StateMachine" {
-            let m = drop_num(drop_prop(props, "StateMachineIndexInClass"), 0.0f32).to_u64()
-            if m < g.states.len() && g.begins[m] < g.states[m].len() { .Some(g.states[m][g.begins[m]]) } else { .None }
-        } else if kind == "StateResult" {
-            g.link(drop_prop(props, "Result"))
-        } else if kind == "BlendListByBool" {
-            let poses = drop_items(drop_prop(props, "BlendPose"))
-            if poses.len() > 1u64 { g.link(.Some(poses[1].clone())) } else { .None }
-        } else if kind == "ComponentToLocalSpace" || kind == "ModifyBone" {
-            g.link(drop_prop(props, "ComponentPose"))
-        } else if kind == "LocalToComponentSpace" {
-            g.link(drop_prop(props, "LocalPose"))
+        let x = g.nodes[n]
+        if x.does == .PlaysSequence { return .Some((x.shows.clone(), x.set.rate)) }
+        at = if x.machine is .Some(m) && m < g.machines.len() && g.machines[m].begins_in < g.machines[m].states.len() {
+            g.machines[m].states[g.machines[m].begins_in].root
+        } else if x.does == .PicksByBool && x.from.len() > 1u64 {
+            x.from[1]
+        } else if !x.from.is_empty() {
+            x.from[0]
         } else {
-            .None
+            Option<u64>.None
         }
     }
     .None

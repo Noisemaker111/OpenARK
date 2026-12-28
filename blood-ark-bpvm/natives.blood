@@ -693,18 +693,8 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
         "conv_booltobyte" => .Byte(if arg_at(args, 0).as_bool() { 1u8 } else { 0u8 })
         "conv_floattoint" => .Int(arg_at(args, 0).as_f32().to_i32())
         "conv_vectortotransform" => .Transform(Transform { rotation: Quat.identity(), translation: arg_at(args, 0).as_vector(), scale3d: Vec3.one() })
-        "conv_rotatortovector" => {
-            let r = arg_at(args, 0).as_rotator()
-            let (sp, cp) = std.f32.sin_cos(deg_to_rad(r.pitch))
-            let (sy, cy) = std.f32.sin_cos(deg_to_rad(r.yaw))
-            .Vector(Vec3.new(cp * cy, cp * sy, sp))
-        }
-        "conv_vectortorotator" => {
-            let vec = arg_at(args, 0).as_vector()
-            let yaw = rad_to_deg(std.f32.atan2(vec.y, vec.x))
-            let pitch = rad_to_deg(std.f32.atan2(vec.z, std.f32.sqrt(vec.x * vec.x + vec.y * vec.y)))
-            .Rotator(Rotator.new(pitch, yaw, 0.0f32))
-        }
+        "conv_rotatortovector" => .Vector(rotator_axes(arg_at(args, 0).as_rotator()).0)
+        "conv_vectortorotator" => .Rotator(vec_to_rotator(arg_at(args, 0).as_vector()))
 
         // Vector
         "makevector" => .Vector(Vec3.new(arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32()))
@@ -774,7 +764,7 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             let u = arg_at(args, 0).as_vector()
             .Float(u.x * u.x + u.y * u.y)
         }
-        "normal" => .Vector(arg_at(args, 0).as_vector().normalized(1.0e-8f32))
+        "normal" => .Vector(arg_at(args, 0).as_vector().direction())
         "vlerp" => {
             let u = arg_at(args, 0).as_vector()
             let w = arg_at(args, 1).as_vector()

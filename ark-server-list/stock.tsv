@@ -1816,15 +1816,15 @@ timed	UScriptContextComponent::TickComponent
 timed	UShooterCheatManager::DestroyMyTarget2 (its timer)	
 timed	UShooterCheatManager::DestroyMyTarget3 (its timer)	
 timed	UShooterGameInstance::Tick	
-timed	UShooterGameViewportClient::ResetSpawnFlag	
-timed	UShooterGameViewportClient::Tick	
+timed	UShooterGameViewportClient::ResetSpawnFlag	the game's window: a program that is no client makes none
+timed	UShooterGameViewportClient::Tick	the game's window: a program that is no client makes none
 timed	UShooterLaserBeamComponent::TickComponent	
 timed	USkeletalMeshComponent::TickComponent	
 timed	USkinnedMeshComponent::TickComponent	
 timed	USpectatorPawnMovement::TickComponent	
 timed	USpringArmComponent::TickComponent	
 timed	UStructurePaintingComponent::ApplyServerQueuedPaints	
-timed	UStructurePaintingComponent::SendQueuedPaintItemsToServer	
+timed	UStructurePaintingComponent::SendQueuedPaintItemsToServer	only a player's own game starts it: no code a server can run does
 timed	UStructurePaintingComponent::TryPaintExtraPaintingComponent	
 timed	UTerrainComponent::TickComponent	
 timed	UTickingHelperComponent::TickComponent	
@@ -1965,7 +1965,7 @@ setting	ADayCycleManager::bCheckForStructureActivation
 setting	ADayCycleManager::bCheckForWeaponFiring	
 setting	ADayCycleManager::bUseBPOverrideItemAutoDecreaseDurability	
 setting	ADayCycleManager::bUsesWaterPressure	
-setting	ADayCycleManager::bUsesWind	
+setting	ADayCycleManager::bUsesWind	only a player's own game looks at it: no code a server can run reads it
 setting	ADestroyedMeshActor::DefaultCollisionProfileName	
 setting	ADestroyedMeshActor::TimeToSetNoCollision	
 setting	ADroppedItem::DroppedItemScale	
@@ -2034,11 +2034,11 @@ setting	AMissionSpline::TriggerKey
 setting	AMissionTrigger::TriggerOrder	
 setting	AMissionType::ActivePreventsMissions	
 setting	AMissionType::CustomItemSets	
-setting	AMissionType::CustomMissionsUIRewardsLabelText	
+setting	AMissionType::CustomMissionsUIRewardsLabelText	only a player's own game looks at it: no code a server can run reads it
 setting	AMissionType::DefaultLeaderboardRows	
 setting	AMissionType::DisableTekArmorBuffs	
 setting	AMissionType::DispatchMode	
-setting	AMissionType::FirstTimeCompletionHexagonRewardBonus	
+setting	AMissionType::FirstTimeCompletionHexagonRewardBonus	only a script that ARK starts by a switch does anything with it, and nothing turns the switch on
 setting	AMissionType::Gen2TeleportBuff	
 setting	AMissionType::GenerateItemSetsQualityMultiplierMax	
 setting	AMissionType::GenerateItemSetsQualityMultiplierMin	
@@ -2080,10 +2080,10 @@ setting	AMissionType::TargetPlayerLevel
 setting	AMissionType::ThrottledClientTickTimeRange	
 setting	AMissionType::ThrottledServerTickTimeRange	
 setting	AMissionType::TriggerKeys	
-setting	AMissionType::UseDynamicMissionStrings	
+setting	AMissionType::UseDynamicMissionStrings	only a player's own game looks at it: no code a server can run reads it
 setting	AMissionType::bAbsoluteForcePreventLeavingMission	
 setting	AMissionType::bAllowHarvestingMissionDinos	
-setting	AMissionType::bAllowNegativeMissionStartNetworkTime	
+setting	AMissionType::bAllowNegativeMissionStartNetworkTime	only a player's own game looks at it: no code a server can run reads it
 setting	AMissionType::bAllowTargetingOtherMissionDinos	
 setting	AMissionType::bAlwaysCreateMissionInventory	
 setting	AMissionType::bAutoDeactivateMissionBuff	
@@ -2097,7 +2097,7 @@ setting	AMissionType::bDisabledOnPS4SinglePlayer	only a PlayStation or Xbox buil
 setting	AMissionType::bDisabledOnXboxSinglePlayer	only a PlayStation or Xbox build looks at it
 setting	AMissionType::bDivideHexogonsOnCompletion	
 setting	AMissionType::bEqualRewardsToAllParticipants	
-setting	AMissionType::bListEntryOnly	
+setting	AMissionType::bListEntryOnly	only a player's own game looks at it: no code a server can run reads it
 setting	AMissionType::bMissionPreventsCryoDeploy	
 setting	AMissionType::bMissionPreventsFlyers	
 setting	AMissionType::bMissionWeaponsHaveInfiniteAmmo	
@@ -2115,9 +2115,9 @@ setting	AMissionType::bSingletonMission
 setting	AMissionType::bSupportsMissionTimeOfDayLocking	
 setting	AMissionType::bUseBPGetExtraLocalMissionIndicators	
 setting	AMissionType::bUseBPOverrideMissionIndicatorString	
-setting	AMissionType::bUseBPOverrideMissionTimerColor	
+setting	AMissionType::bUseBPOverrideMissionTimerColor	only a player's own game looks at it: no code a server can run reads it
 setting	AMissionType::bUseBPStaticIsPlayerEligibleForMission	
-setting	AMissionType::bUseCustomMissionsUIRewardsLabelText	
+setting	AMissionType::bUseCustomMissionsUIRewardsLabelText	only a player's own game looks at it: no code a server can run reads it
 setting	AMissionType::bUseDinoEvents	
 setting	AMissionType::bUseGen2TeleportBuff	
 setting	AMissionType::bUseInventoryEvents	
@@ -2377,7 +2377,7 @@ setting	APrimalBuff::bUseBPOverrideValuesToAddPerSecond
 setting	APrimalBuff::bUseBPPreventFlight	
 setting	APrimalBuff::bUseBPPreventInstigatorAttack	
 setting	APrimalBuff::bUseBPPreventInstigatorMovementMode	
-setting	APrimalBuff::bUseBPPreventNotifySound	
+setting	APrimalBuff::bUseBPPreventNotifySound	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalBuff::bUseBPPreventRunning	
 setting	APrimalBuff::bUseBPPreventTekArmorBuffs	
 setting	APrimalBuff::bUseBPSetupForInstigator	
@@ -2401,7 +2401,7 @@ setting	APrimalBuff_Companion::FinalBossFightFlowTest
 setting	APrimalBuff_Companion::FinalBossFightHard	
 setting	APrimalBuff_Companion::FinalBossFightMed	
 setting	APrimalBuff_Companion::HUDOverlayToolTipWidgetExtended	
-setting	APrimalBuff_Companion::bShowsHexagonsInInventory	
+setting	APrimalBuff_Companion::bShowsHexagonsInInventory	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalBuff_Grappled::AtTetherLimitBelowDistFromEnd	
 setting	APrimalBuff_Grappled::DefaultGrappledBuffClass	
 setting	APrimalBuff_Grappled::ForceFallingStateImpulse	
@@ -2531,7 +2531,7 @@ setting	APrimalCharacter::WaterSubmergedDepthThreshold
 setting	APrimalCharacter::bAllowCharacterPainting	
 setting	APrimalCharacter::bAllowRunningWhileSwimming	
 setting	APrimalCharacter::bBPCameraRotationFinal	
-setting	APrimalCharacter::bBPHUDOverideBuffProgressBar	
+setting	APrimalCharacter::bBPHUDOverideBuffProgressBar	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalCharacter::bBPLimitPlayerRotation	
 setting	APrimalCharacter::bBPManagedFPVViewLocation	
 setting	APrimalCharacter::bBPPreventInputType	
@@ -2610,7 +2610,7 @@ setting	APrimalCharacter::bUseBPGetArmorDurabilityDecreaseMultiplier
 setting	APrimalCharacter::bUseBPGetGravity	
 setting	APrimalCharacter::bUseBPGetHUDElements	
 setting	APrimalCharacter::bUseBPGetOverrideCameraInterpSpeed	
-setting	APrimalCharacter::bUseBPItemSlotOverrides	
+setting	APrimalCharacter::bUseBPItemSlotOverrides	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalCharacter::bUseBPModifyFOVInterpSpeed	
 setting	APrimalCharacter::bUseBPNotifyBumpedByPawn	
 setting	APrimalCharacter::bUseBPNotifyBumpedPawn	
@@ -2630,7 +2630,7 @@ setting	APrimalCharacter::bUseBPOverrideJumpZModifier
 setting	APrimalCharacter::bUseBPPostLoadedFromSaveGame	
 setting	APrimalCharacter::bUseBPPreSerializeSaveGame	
 setting	APrimalCharacter::bUseBPPreventFallDamage	
-setting	APrimalCharacter::bUseBPPreventNotifySound	
+setting	APrimalCharacter::bUseBPPreventNotifySound	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalCharacter::bUseBPPreventStasis	
 setting	APrimalCharacter::bUseBPRemovedAsPassenger	
 setting	APrimalCharacter::bUseBPSetCharacterMeshseMaterialScalarParamValue	
@@ -2677,7 +2677,7 @@ setting	APrimalDinoAIController::DamagedForceAggroInterval
 setting	APrimalDinoAIController::DieIfLeftWaterReachedRadiusDistanceCheckMultiplier	
 setting	APrimalDinoAIController::DieIfLeftWaterTargetUnsubmergedTimeout	
 setting	APrimalDinoAIController::DieIfLeftWaterTargetingRequiresFreeDepth	
-setting	APrimalDinoAIController::DieIfLeftWaterWanderMinimumWaterHeightMultiplier	
+setting	APrimalDinoAIController::DieIfLeftWaterWanderMinimumWaterHeightMultiplier	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoAIController::ExtraCorpseTargetingRange	
 setting	APrimalDinoAIController::FindLandingPositionZOffset	
 setting	APrimalDinoAIController::FleeFromAttackCoolDownTime	
@@ -2945,7 +2945,7 @@ setting	APrimalDinoCharacter::RidingNetUpdateFequency
 setting	APrimalDinoCharacter::RidingSwimmingRunSpeedModifier	
 setting	APrimalDinoCharacter::RootLocSwimOffset	
 setting	APrimalDinoCharacter::SaddleRiderMovementTraceThruSocketName	
-setting	APrimalDinoCharacter::SaddleSlotNameOverride	
+setting	APrimalDinoCharacter::SaddleSlotNameOverride	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::SaddleStruct	
 setting	APrimalDinoCharacter::ScaleExtraRunningSpeedModifierMax	
 setting	APrimalDinoCharacter::ScaleExtraRunningSpeedModifierMin	
@@ -3059,7 +3059,7 @@ setting	APrimalDinoCharacter::bCanMountOnHumans
 setting	APrimalDinoCharacter::bCanMountOnHumansWhenSubmerged	
 setting	APrimalDinoCharacter::bCanRideLatched	
 setting	APrimalDinoCharacter::bCanUnclaimTame	
-setting	APrimalDinoCharacter::bCenterOffscreenFloatingHUDWidgets	
+setting	APrimalDinoCharacter::bCenterOffscreenFloatingHUDWidgets	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::bChargeDamageStructures	
 setting	APrimalDinoCharacter::bCheckBPAllowCarryCharacter	
 setting	APrimalDinoCharacter::bCheckBPAllowClaiming	
@@ -3091,7 +3091,7 @@ setting	APrimalDinoCharacter::bForceAllowCarryWaterDinos
 setting	APrimalDinoCharacter::bForceAllowPvECarry	
 setting	APrimalDinoCharacter::bForceAllowTamedTickEggLay	
 setting	APrimalDinoCharacter::bForceAlwaysAllowBasing	
-setting	APrimalDinoCharacter::bForceDrawCrosshairWhenHUDIsHidden	
+setting	APrimalDinoCharacter::bForceDrawCrosshairWhenHUDIsHidden	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::bForceDrawHUD	
 setting	APrimalDinoCharacter::bForceFoodItemAutoConsume	
 setting	APrimalDinoCharacter::bForceIgnoreRagdollHarvesting	
@@ -3104,7 +3104,7 @@ setting	APrimalDinoCharacter::bGlideWhenFalling
 setting	APrimalDinoCharacter::bGlideWhenMounted	
 setting	APrimalDinoCharacter::bHandleUseButtonPressBP	
 setting	APrimalDinoCharacter::bHasInvisiableSaddle	
-setting	APrimalDinoCharacter::bHideAncestorsButton	
+setting	APrimalDinoCharacter::bHideAncestorsButton	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::bHideFloatingName	
 setting	APrimalDinoCharacter::bHideSaddleInFPV	
 setting	APrimalDinoCharacter::bIKIgnoreSaddleStructures	
@@ -3212,7 +3212,7 @@ setting	APrimalDinoCharacter::bUseBPDoAttack
 setting	APrimalDinoCharacter::bUseBPDoHarvestAttack	
 setting	APrimalDinoCharacter::bUseBPFedWakingTameEvent	
 setting	APrimalDinoCharacter::bUseBPGetAttackWeight	
-setting	APrimalDinoCharacter::bUseBPGetCrosshairLocation	
+setting	APrimalDinoCharacter::bUseBPGetCrosshairLocation	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::bUseBPGetLookOffsetSocketName	
 setting	APrimalDinoCharacter::bUseBPGetOtherActorToIgnore	
 setting	APrimalDinoCharacter::bUseBPGetRiderUnboardLocation	
@@ -3234,12 +3234,12 @@ setting	APrimalDinoCharacter::bUseBPOnDinoStartled
 setting	APrimalDinoCharacter::bUseBPOnEndCharging	
 setting	APrimalDinoCharacter::bUseBPOnMountStateChanged	
 setting	APrimalDinoCharacter::bUseBPOnRefreshColorization	
-setting	APrimalDinoCharacter::bUseBPOnRepIsCharging	
+setting	APrimalDinoCharacter::bUseBPOnRepIsCharging	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::bUseBPOnTamedProcessOrder	
 setting	APrimalDinoCharacter::bUseBPOverrideCameraViewTarget	
 setting	APrimalDinoCharacter::bUseBPOverrideFloatingHUDLocation	
 setting	APrimalDinoCharacter::bUseBPOverrideIsSubmergedForWaterTargeting	
-setting	APrimalDinoCharacter::bUseBPOverrideMutationLabels	
+setting	APrimalDinoCharacter::bUseBPOverrideMutationLabels	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalDinoCharacter::bUseBPOverrideStencilAllianceForTarget	
 setting	APrimalDinoCharacter::bUseBPOverrideTamingDescriptionLabel	
 setting	APrimalDinoCharacter::bUseBPPlayDying	
@@ -3333,14 +3333,14 @@ setting	APrimalRift::RiftTierWeights
 setting	APrimalRift::RiftTiers	
 setting	APrimalRift::RiftType	
 setting	APrimalRift::bRequireCharging	
-setting	APrimalShip::DeathLightColor	
+setting	APrimalShip::DeathLightColor	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalShip::DeathMesh	
 setting	APrimalShip::DiveTraceStartOffset	
 setting	APrimalShip::FPVPitchClamp	
 setting	APrimalShip::FPVYawClamp	
 setting	APrimalShip::HUDHelperBuff	
-setting	APrimalShip::OffLightColor	
-setting	APrimalShip::OnLightColor	
+setting	APrimalShip::OffLightColor	only a player's own game looks at it: no code a server can run reads it
+setting	APrimalShip::OnLightColor	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalShip::ShipMovementSpeedFull	
 setting	APrimalShip::ShipMovementSpeedReversed	
 setting	APrimalShip::ShipMovementSpeedSlow	
@@ -3389,7 +3389,7 @@ setting	APrimalStructure::PlacementTraceScale
 setting	APrimalStructure::PreventBuildStructureReasonStringOverrides	
 setting	APrimalStructure::PreventPlacingOnFloorClasses	
 setting	APrimalStructure::PreventSaddleDinoClasses	
-setting	APrimalStructure::PreviewCameraPivotOffset	
+setting	APrimalStructure::PreviewCameraPivotOffset	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalStructure::PreviewCameraRotation	
 setting	APrimalStructure::ReturnDamageAmount	
 setting	APrimalStructure::ReturnDamageExcludeIncomingTypes	
@@ -3436,7 +3436,7 @@ setting	APrimalStructure::bCanBeRepaired
 setting	APrimalStructure::bCanBeStoredByExosuit	
 setting	APrimalStructure::bCanBuildUpon	
 setting	APrimalStructure::bCanDemolish	
-setting	APrimalStructure::bCenterOffscreenFloatingHUDWidgets	
+setting	APrimalStructure::bCenterOffscreenFloatingHUDWidgets	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalStructure::bDemolishJustDestroy	
 setting	APrimalStructure::bDeprecateStructure	
 setting	APrimalStructure::bDestroyOnStasis	
@@ -3909,7 +3909,7 @@ setting	APrimalWeaponGPS::MapMaterialIndex
 setting	APrimalWeaponGPS::MarkerOffsetZ	
 setting	APrimalWeaponGPS::MarkerRotationMax	
 setting	APrimalWeaponGPS::MarkerRotationMin	
-setting	APrimalWeaponGPS::MaxMapMarkers	
+setting	APrimalWeaponGPS::MaxMapMarkers	only a player's own game looks at it: no code a server can run reads it
 setting	APrimalWeaponGPS::MeleeCompassAnim	
 setting	APrimalWeaponGPS::MeleeCompassMapAnim	
 setting	APrimalWeaponGPS::MeleeGPSAnim	
@@ -4263,9 +4263,9 @@ setting	AShooterWeapon::bFPVMoveOffscreenWhenTurning
 setting	AShooterWeapon::bFoceSimulatedTick	
 setting	AShooterWeapon::bForceAllowPassengerTPV	
 setting	AShooterWeapon::bForceAlwaysPlayEquipAnim	
-setting	AShooterWeapon::bForceKeepEquippedWhileInInventory	
+setting	AShooterWeapon::bForceKeepEquippedWhileInInventory	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon::bForceReloadOnDestruction	
-setting	AShooterWeapon::bForceShowCrosshairWhileFiring	
+setting	AShooterWeapon::bForceShowCrosshairWhileFiring	only a player's own game looks at it: no code a server can run reads it
 setting	AShooterWeapon::bForceTPVCameraOffset	
 setting	AShooterWeapon::bForceTPV_EquippedWhileRiding	
 setting	AShooterWeapon::bForceTargetingOnDino	
@@ -4589,7 +4589,7 @@ setting	UHexagonTradableOption::ItemCost
 setting	UHexagonTradableOption::MaxItemPurchaseTimes	
 setting	UHexagonTradableOption::OverrideDescription	
 setting	UHexagonTradableOption::OverrideName	
-setting	UHexagonTradableOption::OverwrittenRecievedItemCount	
+setting	UHexagonTradableOption::OverwrittenRecievedItemCount	only a player's own game looks at it: no code a server can run reads it
 setting	UHexagonTradableOption::Quantity	
 setting	UHexagonTradableOption::bIsEngramTradeOption	
 setting	UHexagonTradableOption::bOverrideTradeAction	
@@ -4737,7 +4737,7 @@ setting	UPrimalCharacterStatusComponent::ExtraTamedDinoDamageMultiplier
 setting	UPrimalCharacterStatusComponent::ExtraTamedHealthMultiplier	
 setting	UPrimalCharacterStatusComponent::ExtraWildDinoDamageMultiplier	
 setting	UPrimalCharacterStatusComponent::FoodConsumptionMultiplier	
-setting	UPrimalCharacterStatusComponent::FoodStatusNameOverride	
+setting	UPrimalCharacterStatusComponent::FoodStatusNameOverride	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalCharacterStatusComponent::FortitudeTorpidityDecreaseMultiplier	
 setting	UPrimalCharacterStatusComponent::GenericEarnXPMultiplier	
 setting	UPrimalCharacterStatusComponent::GenericXPMultiplier	
@@ -4821,8 +4821,8 @@ setting	UPrimalCharacterStatusComponent::bDontUseSpeedMultipleAsSpeed
 setting	UPrimalCharacterStatusComponent::bForceAllowStatusModifierSortingWhenTamed	
 setting	UPrimalCharacterStatusComponent::bForceDefaultSpeed	
 setting	UPrimalCharacterStatusComponent::bForceGainOxygen	
-setting	UPrimalCharacterStatusComponent::bHideFoodStatusFromHUD	
-setting	UPrimalCharacterStatusComponent::bHideStaminaStatusFromHUD	
+setting	UPrimalCharacterStatusComponent::bHideFoodStatusFromHUD	only a player's own game looks at it: no code a server can run reads it
+setting	UPrimalCharacterStatusComponent::bHideStaminaStatusFromHUD	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalCharacterStatusComponent::bIgnoreStatusSpeedModifierIfSwimming	
 setting	UPrimalCharacterStatusComponent::bInfiniteFood	
 setting	UPrimalCharacterStatusComponent::bNeverAllowXP	
@@ -4908,7 +4908,7 @@ setting	UPrimalGameData::CryopodPersistantBuffsMap
 setting	UPrimalGameData::DeathDestructionDepositInventoryClass	
 setting	UPrimalGameData::DefaultMapItemSets	
 setting	UPrimalGameData::DefaultStructureSettings	
-setting	UPrimalGameData::DefaultToolTipWidget	
+setting	UPrimalGameData::DefaultToolTipWidget	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalGameData::DinoBabySetups	
 setting	UPrimalGameData::DinoEntries	
 setting	UPrimalGameData::DinoGestationSetups	
@@ -4940,8 +4940,8 @@ setting	UPrimalGameData::Remap_Items
 setting	UPrimalGameData::ServerExtraWorldSingletonActorClasses	
 setting	UPrimalGameData::SinglePlayerLevelExperienceRamps	
 setting	UPrimalGameData::UnlockableEmotes	
-setting	UPrimalGlobalUIData::MutagenGoodColor	
-setting	UPrimalGlobalUIData::MutagenGreatColor	
+setting	UPrimalGlobalUIData::MutagenGoodColor	only a player's own game looks at it: no code a server can run reads it
+setting	UPrimalGlobalUIData::MutagenGreatColor	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalGlobalUIData::StatusColorGood	
 setting	UPrimalGlobals::CreditString	
 setting	UPrimalGlobals::GlobalGenericConfirmationDialog	
@@ -5056,7 +5056,7 @@ setting	UPrimalInventoryComponent::bForceInventoryBlueprints
 setting	UPrimalInventoryComponent::bForceInventoryNonRemovable	
 setting	UPrimalInventoryComponent::bGivesAchievementItems	
 setting	UPrimalInventoryComponent::bHideDefaultInventoryItemsFromDisplay	
-setting	UPrimalInventoryComponent::bHideSaddleFromInventoryDisplay	
+setting	UPrimalInventoryComponent::bHideSaddleFromInventoryDisplay	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalInventoryComponent::bHideTributeUploadDinosPanel	
 setting	UPrimalInventoryComponent::bIgnoreDLCEquipRestrictions	
 setting	UPrimalInventoryComponent::bIgnoreEngramEquipRestrictions	
@@ -5126,15 +5126,15 @@ setting	UPrimalItem::CraftingMinLevelRequirement
 setting	UPrimalItem::CraftingRequiresInventoryComponent	
 setting	UPrimalItem::CropMaxFruits	
 setting	UPrimalItem::CropPhasesData	
-setting	UPrimalItem::CustomBrokenBorderColor	
+setting	UPrimalItem::CustomBrokenBorderColor	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::CustomColors	
 setting	UPrimalItem::CustomContextOptionData	
 setting	UPrimalItem::CustomContextSubMenus	
 setting	UPrimalItem::CustomFlags	
-setting	UPrimalItem::CustomInventoryWidgetTextVerticalOffset	
+setting	UPrimalItem::CustomInventoryWidgetTextVerticalOffset	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::CustomItemDatas	
 setting	UPrimalItem::CustomItemName	
-setting	UPrimalItem::CustomRepairText	
+setting	UPrimalItem::CustomRepairText	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::CustomResourceRequirements	
 setting	UPrimalItem::CustomTag	
 setting	UPrimalItem::DefaultFolderPaths	
@@ -5173,9 +5173,9 @@ setting	UPrimalItem::HideAnimationMale
 setting	UPrimalItem::Ingredient_WeightIncreasePerQuantity	
 setting	UPrimalItem::ItemClassToUseAsInitialCustomData	
 setting	UPrimalItem::ItemDescription	
-setting	UPrimalItem::ItemIconScale	
+setting	UPrimalItem::ItemIconScale	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::ItemQuantity	
-setting	UPrimalItem::ItemRatingString	
+setting	UPrimalItem::ItemRatingString	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::ItemSkinAddItemAttachments	
 setting	UPrimalItem::ItemSkinPreventOnItemClasses	
 setting	UPrimalItem::ItemSkinUseOnItemClasses	
@@ -5197,11 +5197,11 @@ setting	UPrimalItem::NewItemDurabilityOverride
 setting	UPrimalItem::NoLevelEngramSortingPriority	
 setting	UPrimalItem::OverrideCooldownTimeItemClass	
 setting	UPrimalItem::OverrideRepairingRequirements	
-setting	UPrimalItem::OverrideUseString	
+setting	UPrimalItem::OverrideUseString	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::PlayAnimationOnUse	
 setting	UPrimalItem::PreservingItemClass	
 setting	UPrimalItem::PreservingItemSpoilingTimeMultiplier	
-setting	UPrimalItem::PreviewCameraPivotOffset	
+setting	UPrimalItem::PreviewCameraPivotOffset	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::PreviewCameraRotation	
 setting	UPrimalItem::PreviewMesh	
 setting	UPrimalItem::RandomChanceToBeBlueprint	
@@ -5238,7 +5238,7 @@ setting	UPrimalItem::UseSpawnActorClass
 setting	UPrimalItem::UseSpawnActorLocOffset	
 setting	UPrimalItem::UseUnlocksEmoteName	
 setting	UPrimalItem::WeaponTemplate	
-setting	UPrimalItem::WidgetCustomBrokenOverlayStyleBrush	
+setting	UPrimalItem::WidgetCustomBrokenOverlayStyleBrush	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bAllowCraftingWithStarterAmmo	
 setting	UPrimalItem::bAllowCustomColors	
 setting	UPrimalItem::bAllowEquppingItem	
@@ -5266,7 +5266,7 @@ setting	UPrimalItem::bCanBuildStructures
 setting	UPrimalItem::bCanSlot	
 setting	UPrimalItem::bCanUseSwimming	
 setting	UPrimalItem::bCheckBPAllowCrafting	
-setting	UPrimalItem::bConfirmBeforeUsing	
+setting	UPrimalItem::bConfirmBeforeUsing	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bConsumeItemOnUse	
 setting	UPrimalItem::bCopyCustomDescriptionIntoSpoiledItem	
 setting	UPrimalItem::bCopyDurabilityIntoSpoiledItem	
@@ -5274,7 +5274,7 @@ setting	UPrimalItem::bCopyItemDurabilityFromCraftingResource
 setting	UPrimalItem::bCraftDontActuallyGiveItem	
 setting	UPrimalItem::bCraftedRequestCustomItemDescription	
 setting	UPrimalItem::bCustomBrokenIcon	
-setting	UPrimalItem::bCustomBrokenOverlayIcon	
+setting	UPrimalItem::bCustomBrokenOverlayIcon	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bDeferWeaponBeginPlayToAssociatedItemSetTime	
 setting	UPrimalItem::bDeprecateBlueprint	
 setting	UPrimalItem::bDeprecateItem	
@@ -5297,17 +5297,17 @@ setting	UPrimalItem::bForceDropDestruction
 setting	UPrimalItem::bForcePreventConsumableWhileHandcuffed	
 setting	UPrimalItem::bForcePreventGrinding	
 setting	UPrimalItem::bForceUseItemAddCharacterStatsOnDinos	
-setting	UPrimalItem::bHideCustomDescription	
+setting	UPrimalItem::bHideCustomDescription	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bHideDuringEquipAnimation	
 setting	UPrimalItem::bHideFromInventoryDisplay	
 setting	UPrimalItem::bHideFromRemoteInventoryDisplay	
-setting	UPrimalItem::bHideMoreOptionsIfNonRemovable	
-setting	UPrimalItem::bIgnoreDrawingItemButtonIcon	
+setting	UPrimalItem::bHideMoreOptionsIfNonRemovable	only a player's own game looks at it: no code a server can run reads it
+setting	UPrimalItem::bIgnoreDrawingItemButtonIcon	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bIgnoreMinimumUseIntervalForDinoAutoEatingFood	
 setting	UPrimalItem::bIsAbstractItem	
 setting	UPrimalItem::bIsBlueprint	
 setting	UPrimalItem::bIsCustomRecipe	
-setting	UPrimalItem::bIsDescriptionOnlyItem	
+setting	UPrimalItem::bIsDescriptionOnlyItem	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bIsDinoAutoHealingItem	
 setting	UPrimalItem::bIsEgg	
 setting	UPrimalItem::bIsFoodRecipe	
@@ -5317,7 +5317,7 @@ setting	UPrimalItem::bIsMapOverrideItemSkin
 setting	UPrimalItem::bIsMisssionItem	
 setting	UPrimalItem::bIsShip	
 setting	UPrimalItem::bItemSkinAllowEquipping	
-setting	UPrimalItem::bItemSkinIgnoreSkinIcon	
+setting	UPrimalItem::bItemSkinIgnoreSkinIcon	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bItemSkinKeepOriginalDescription	
 setting	UPrimalItem::bItemSkinKeepOriginalIcon	
 setting	UPrimalItem::bItemSkinKeepOriginalItemName	
@@ -5330,7 +5330,7 @@ setting	UPrimalItem::bMergeCustomDataFromCraftingResources
 setting	UPrimalItem::bNameForceNoStatQualityRank	
 setting	UPrimalItem::bNewWeaponAutoFillClipAmmo	
 setting	UPrimalItem::bNonBlockingShield	
-setting	UPrimalItem::bNonRemovableSkin	
+setting	UPrimalItem::bNonRemovableSkin	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bOnlyCanUseInFalling	
 setting	UPrimalItem::bOnlyCanUseInWater	
 setting	UPrimalItem::bOnlyEquipWhenUnconscious	
@@ -5347,7 +5347,7 @@ setting	UPrimalItem::bPreventItemBlueprint
 setting	UPrimalItem::bPreventItemSkins	
 setting	UPrimalItem::bPreventModifyArmorValue	
 setting	UPrimalItem::bPreventNativeItemBroken	
-setting	UPrimalItem::bPreventRemovingClipAmmo	
+setting	UPrimalItem::bPreventRemovingClipAmmo	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bPreventUpload	
 setting	UPrimalItem::bPreventUploadingWeaponClipAmmo	
 setting	UPrimalItem::bPreventUseAtTameLimit	
@@ -5370,16 +5370,16 @@ setting	UPrimalItem::bUnappliedItemSkinIgnoreItemAttachments
 setting	UPrimalItem::bUsableWithTekGrenadeLauncher	
 setting	UPrimalItem::bUseBPAddedAttachments	
 setting	UPrimalItem::bUseBPAllowAddToInventory	
-setting	UPrimalItem::bUseBPCanEquipItem	
+setting	UPrimalItem::bUseBPCanEquipItem	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bUseBPCanUnequipSaddleWithStructures	
 setting	UPrimalItem::bUseBPCrafted	
 setting	UPrimalItem::bUseBPCustomAutoDecreaseDurabilityPerInterval	
 setting	UPrimalItem::bUseBPCustomInventoryWidgetText	
-setting	UPrimalItem::bUseBPCustomInventoryWidgetTextColor	
-setting	UPrimalItem::bUseBPCustomInventoryWidgetTextForBlueprint	
-setting	UPrimalItem::bUseBPDrawItemIcon	
+setting	UPrimalItem::bUseBPCustomInventoryWidgetTextColor	only a player's own game looks at it: no code a server can run reads it
+setting	UPrimalItem::bUseBPCustomInventoryWidgetTextForBlueprint	only a player's own game looks at it: no code a server can run reads it
+setting	UPrimalItem::bUseBPDrawItemIcon	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bUseBPForceAllowRemoteAddToInventory	
-setting	UPrimalItem::bUseBPGetItemDescription	
+setting	UPrimalItem::bUseBPGetItemDescription	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bUseBPGetItemDurabilityPercentage	
 setting	UPrimalItem::bUseBPGetItemIcon	
 setting	UPrimalItem::bUseBPGetItemName	
@@ -5396,7 +5396,7 @@ setting	UPrimalItem::bUseBPPreventUpload
 setting	UPrimalItem::bUseBPPreventUseOntoItem	
 setting	UPrimalItem::bUseBlueprintAnimNotifications	
 setting	UPrimalItem::bUseBlueprintEquippedNotifications	
-setting	UPrimalItem::bUseCustomContextMenuOptions	
+setting	UPrimalItem::bUseCustomContextMenuOptions	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bUseEquippedItemBlueprintTick	
 setting	UPrimalItem::bUseInAirRestoreDurability	
 setting	UPrimalItem::bUseInWaterRestoreDurability	
@@ -5604,7 +5604,7 @@ setting	UStaticMeshComponent::StaticMesh
 setting	UStructurePaintingComponent::PaintingSizeX	
 setting	UStructurePaintingComponent::PaintingSizeY	
 setting	UStructurePaintingComponent::PaintingTextureUVIndex	
-setting	UStructurePaintingComponent::PreviewCameraPivotOffset	
+setting	UStructurePaintingComponent::PreviewCameraPivotOffset	only a player's own game looks at it: no code a server can run reads it
 setting	UStructurePaintingComponent::bIsExtraDinoSaddleCanvas	
 setting	UStructurePaintingComponent::bMirroredTexCoordU	
 setting	UStructurePaintingComponent::bMultiplicativeBlending	
