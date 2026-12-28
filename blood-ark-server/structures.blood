@@ -17,6 +17,11 @@ namespace blood_ark_server
 // 1. Structure Catalog, Grid Geometry & Stock Blueprints
 // ============================================================================
 
+/// How far over our bare ground a spot traced against no structure may be and still be where the piece
+/// stands. In the server recordings such a piece stays where it was traced on the ground, and a box asked
+/// for 75 above it is put 75 lower. Stock's own figure is not read; this only has to lie between the two.
+priv const PLACE_FLOAT_CM: f32 = 45.0f32
+
 pub const STRUCT_NONE: u16 = 0u16
 pub const STRUCT_THATCH_FOUNDATION: u16 = 1u16
 pub const STRUCT_WOOD_FOUNDATION: u16 = 2u16
@@ -1225,7 +1230,11 @@ pub fn StructureWorld.place_structure(
         let floor_z_opt = sw.surface_z_at(final_x, final_y, req.build_location.z)
         snapped = floor_z_opt is .Some(_)
         let under = floor_z_opt ?? col.ground_z_at(final_x, final_y, req.build_location.z + 400.0f32, req.build_location.z)
-        final_z = if std.f32.abs(req.build_location.z - under) <= GROUND_REACH_CM { req.build_location.z + sw.rise_of(req.kind) + sw.lift_of(req.kind) } else { under + sw.rest_height(req.kind) }
+        // A piece the client placed against a structure stays where it was traced, off that floor's edge too.
+        // One placed against none and in the air is put down on the ground under it.
+        let floating = !req.parent_guid.is_valid() && floor_z_opt is .None && req.build_location.z - under > PLACE_FLOAT_CM
+        let origin_z = if floating { under } else { req.build_location.z }
+        final_z = if std.f32.abs(req.build_location.z - under) <= GROUND_REACH_CM { origin_z + sw.rise_of(req.kind) + sw.lift_of(req.kind) } else { under + sw.rest_height(req.kind) }
     }
 
     sw.commit_placement(req, owner_name, tribe_name, mut guid_cache, Vec3.new(final_x, final_y, final_z), final_yaw, snapped, parent_id)
@@ -1471,6 +1480,29 @@ pub fn parse_server_multi_use_args(args: Vec<RepPropValue>) -> Option<(NetworkGu
     let obj = match args[0] { .Object { v } => v, _ => return .None }
     let idx = match args[1] { .Int32 { v } => v, _ => return .None }
     .Some((obj, idx))
+}
+
+test "a box asked for in the air against no structure stands on the ground" {
+    let tris = Vec.new<WorldTri>()
+    let a = Vec3.new(-500.0f32, -500.0f32, 0.0f32)
+    let b = Vec3.new(500.0f32, -500.0f32, 0.0f32)
+    let c = Vec3.new(0.0f32, 500.0f32, 0.0f32)
+    tris.push(WorldTri.new(a, b, c, 0u32, 0u16))
+    let col = CollisionWorld.empty()
+    col.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
+    let cache = NetGuidCache.new()
+    let against = cache.assign_dynamic(NetworkGuid.invalid(), "Thatch_Floor_C")
+    let none = NetworkGuid.invalid()
+    for (asked, parent, stands) in [(75.0f32, none, 0.0f32), (10.0f32, none, 10.0f32), (75.0f32, against, 75.0f32)] {
+        let sw = StructureWorld.new()
+        let req = PlaceStructureRequest {
+            kind: STRUCT_STORAGE_BOX, build_location: Vec3.new(0.0f32, 0.0f32, asked), build_yaw: 0.0f32,
+            parent_guid: parent, snap_point_cycle: 0i32, want_snap: false,
+            owner_tribe_id: 1i32, owner_steam_id: 1u64,
+        }
+        assert sw.place_structure(req, "Ember", "", col, mut cache) is .Placed { .. }
+        assert std.f32.abs(sw.structures[0].z - stands) < 0.5f32
+    }
 }
 
 test "a box set down on a foundation is told which, and one on the ground is not" {

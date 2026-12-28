@@ -1,10 +1,12 @@
 # OpenARK
 
+**The goal:** stock ARK players join the Blood server and play normally, mods included, well enough to run Jon's live maps; the Blood client is identical to stock and much faster; players download one Blood desktop app with Mod Studio inside. Work counts when it moves one of those: name which one you are on, take its largest failing family first, and carry on until its score reaches its goal.
+
 Jon's pure-Blood ARK: Survival Evolved stack: 1:1 native client (`blood-ark-client/`), public desktop app (`openark-blood-ui/` → `OpenARK.exe`), dedicated server and Blueprint AOT (`blood-ark-server/`, `blood-ark-bpvm/`), Mod Studio (`openark-blood-studio/`), and live production web panel (`blood/panel/`). `README.md` maps the rest.
 
 - Start with `openark have <words>` (native Blood CLI) so you reuse existing tools and packages before building new ones.
 - Decompile stock first with `openark pdb <client|server> src <Class::Method>` (<1s Ghidra output from `ShooterGame.exe` / `ShooterGameServer.exe`) and port the exact UE4 Slate, wire, and gameplay logic directly.
-- You are in your own cloud box (4 cores, 8 GB): build and test right here, with nothing to route and no other machine to look for. The edit loop is one `blood test` in the package; `blood check --all-errors`, `blood lint` and `BLOOD_RT_SCRUB=1 blood test --release` are only for memory, FFI, or unsafe changes and releases. Put big files in `/var/tmp` (`/tmp` is memory). A command ends after five minutes, and nothing it started outlives it.
+- Build and test where your chat runs, with nothing to route and no other machine to look for: a cloud box of your own (4 cores, 8 GB), or Jon's PC, which every chat there shares, so one build or full score at a time. The edit loop is one `blood test` in the package; `blood check --all-errors`, `blood lint` and `BLOOD_RT_SCRUB=1 blood test --release` are only for memory, FFI, or unsafe changes and releases. Put big files in `/var/tmp` (`/tmp` is memory). A command ends after five minutes, and nothing it started outlives it.
 - Never type a number you could read: `openark asset dump <file|/Game/path|Name> [--filter x] [--inherit]` prints every cooked value, socket and bone; unlisted values are the parent's (`--inherit`) or C++ defaults (`openark pdb`).
 - Keep 1:1 parity by decoding real read-only cooked `.uasset`, `.umap`, and `.ark` files and executing real UE4 Slate/UMG/DXBC shaders and Kismet bytecode.
 - Verify UI against capture-once references with `visual-hillclimb`; drive the desktop app with `OpenARK.exe --drive`.

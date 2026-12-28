@@ -93,11 +93,15 @@ Package {
             "lstrlenW",
             "memcpy",
             "memmove",
-            "windows",
             "@indirect",
+            // `passwords.blood`: DPAPI.
+            "CryptProtectData",
+            "CryptUnprotectData",
+            "LocalAlloc",
+            "LocalFree",
         ]
         windows: Link {
-            libs: ["winhttp", "advapi32", "shell32", "ole32", "user32", "uuid", "bcrypt"]
+            libs: ["winhttp", "advapi32", "shell32", "ole32", "user32", "uuid", "bcrypt", "crypt32"]
         }
     }
 }

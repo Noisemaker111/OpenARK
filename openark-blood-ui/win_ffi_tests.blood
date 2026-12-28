@@ -33,7 +33,7 @@ test "win strings cross to UTF-16 and back, and process slots keep their handles
         let out = std.bytes.Bytes.zeroed(128u64)
         let got: u64 = 0u64
         assert win_utf8_into(wide.view_of(), mut out.slice_mut(0u64, 128u64), mut got) == 0i32
-        assert (out.to_str_range(0u64, got) catch { std.Malformed { .. } => "" }) == text
+        assert (out.to_str_range(0u64, got) catch { std.Malformed { .. } => { assert false; return } }) == text
         assert win_utf8_into(wide.view_of(), mut out.slice_mut(0u64, 4u64), mut got) == -4i32
 
         let first = win_state_lock()
@@ -140,46 +140,48 @@ test "win shell open only lets steam, https and png through" {
     }
 }
 
+priv fn win_clipboard_round_trips(kept: str) -> bool needs { WinHostSys } {
+    let sample = "OpenARK é 🦖 203.0.113.11:27018"
+    let set = win_clipboard_set(sample)
+    let read = win_clipboard_get() ?? ""
+    let restored = win_clipboard_set(kept)
+    set && read == sample && restored
+}
+
 test "win clipboard round trips text and puts back what was there" {
     provide { WinHostSys } {
         // A clipboard holding something that is not text (a picture, files) is left alone.
         let before = win_clipboard_get()
-        if before is .Some(kept) {
-            assert win_clipboard_set("OpenARK é 🦖 203.0.113.11:27018")
-            assert win_clipboard_get() is .Some(now) && now == "OpenARK é 🦖 203.0.113.11:27018"
-            assert win_clipboard_set(kept)
-        }
+        assert before.is_none() || win_clipboard_round_trips(before.clone() ?? "")
     }
 }
 
 test "win folder dialog is a folder picker opened at the given folder" {
-    provide { std.Unsafe } {
-        provide { std.sys.Host, WinHostSys, WinComSys } {
-            let tmp = try { std.r#test.TempDir.with_prefix("openark-win-pick")? } catch { std.sys.IoError { .. } => { assert false; return } }
-            defer std.r#test.TempDir.close_quiet(move tmp)
-            assert WinHostSys.co_initialize(0u64, 6u32) >= 0i32
-            defer { WinHostSys.co_uninitialize() }
-            let title = std.bytes.of_str("Select your ARK folder")
-            let initial = std.bytes.of_str(tmp.path())
-            // Built exactly as `win_pick_folder` builds it, and never shown.
-            let dialog = win_folder_dialog(title.view_of(), initial.view_of())
-            assert dialog != 0u64
-            let options = WinU32 {}
-            assert WinComSys.get_options(win_com_method(dialog, 10u64), dialog, mut options) >= 0i32
-            assert options.value & WIN_FOLDER_OPTIONS == WIN_FOLDER_OPTIONS
-            let folder = WinU64 {}
-            // IFileDialog::GetFolder
-            assert WinComSys.get_item(win_com_method(dialog, 13u64), dialog, mut folder) >= 0i32
-            let out = std.bytes.Bytes.zeroed(1024u64)
-            let got: u64 = 0u64
-            assert win_item_path(folder.value, mut out.slice_mut(0u64, 1024u64), mut got) == 0i32
-            let path = out.to_str_range(0u64, got) catch { std.Malformed { .. } => "" }
-            let parts = tmp.path().replace("/", "\\").split("\\")
-            assert path.ends_with(parts[parts.len() - 1u64])
-            win_com_release(folder.value)
-            win_com_release(dialog)
-        }
-    }
+    provide { std.Unsafe } { provide { std.sys.Host, WinHostSys, WinComSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-win-pick")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        assert WinHostSys.co_initialize(0u64, 6u32) >= 0i32
+        defer { WinHostSys.co_uninitialize() }
+        let title = std.bytes.of_str("Select your ARK folder")
+        let initial = std.bytes.of_str(tmp.path())
+        // Built exactly as `win_pick_folder` builds it, and never shown.
+        let dialog = win_folder_dialog(title.view_of(), initial.view_of())
+        assert dialog != 0u64
+        let options = WinU32 {}
+        assert WinComSys.get_options(win_com_method(dialog, 10u64), dialog, mut options) >= 0i32
+        assert options.value & WIN_FOLDER_OPTIONS == WIN_FOLDER_OPTIONS
+        let folder = WinU64 {}
+        // IFileDialog::GetFolder
+        assert WinComSys.get_item(win_com_method(dialog, 13u64), dialog, mut folder) >= 0i32
+        let out = std.bytes.Bytes.zeroed(1024u64)
+        let got: u64 = 0u64
+        assert win_item_path(folder.value, mut out.slice_mut(0u64, 1024u64), mut got) == 0i32
+        let path = out.to_str_range(0u64, got) catch { std.Malformed { .. } => { assert false; return } }
+        let parts = tmp.path().replace("/", "\\").split("\\")
+        assert path.ends_with(parts[parts.len() - 1u64])
+        win_com_release(folder.value)
+        win_com_release(dialog)
+    } }
 }
 
 test "win run capture returns output and exit code, truncates, and times out" {
@@ -213,14 +215,17 @@ test "win spawned processes are seen, piped and terminated" {
         assert piped != 0u32
         let seen = ""
         let ended = false
-        for _ in 0u64..1000u64 {
+        // SYNCHRONIZE: wait for the child to exit, then drain what it wrote.
+        let child = WinHostSys.open_process(0x0010_0000u32, 0i32, piped)
+        assert child != 0u64 && WinHostSys.wait(child, 20000u32) == 0u32
+        let _ = WinHostSys.close_handle(child)
+        for _ in 0u64..64u64 {
             let chunk = win_poll_process_output()
             seen.push(chunk.text)
             if chunk.eof {
                 ended = true
                 break
             }
-            WinHostSys.sleep(10u32)
         }
         assert ended && seen.contains("127.0.0.1")
         assert !win_process_alive(piped)
