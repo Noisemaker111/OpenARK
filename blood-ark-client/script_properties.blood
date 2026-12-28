@@ -1,0 +1,120 @@
+/// How a Blueprint extends its native actor's replicated fields.
+namespace blood_ark_client
+
+fn cooked_wire_type(memory: blood_ark_bpvm.MemoryHost, kind: str, held: str, depth: u64) -> Option<WireType> {
+    match kind {
+        "BoolProperty" => .Some(wire_plain(.Bit))
+        "Int8Property" => .Some(wire_plain(.I8))
+        "Int16Property" => .Some(wire_plain(.I16))
+        "IntProperty" => .Some(wire_plain(.I32))
+        "Int64Property" => .Some(wire_plain(.I64))
+        "UInt16Property" => .Some(wire_plain(.U16))
+        "UInt32Property" => .Some(wire_plain(.U32))
+        "UInt64Property" => .Some(wire_plain(.U64))
+        "FloatProperty" => .Some(wire_plain(.F32))
+        "DoubleProperty" => .Some(wire_plain(.F64))
+        "StrProperty" => .Some(wire_plain(.Text))
+        "NameProperty" => .Some(wire_plain(.Name))
+        "TextProperty" => .Some(wire_plain(.Said))
+        "ByteProperty" => {
+            let t = wire_plain(.Choice)
+            if !held.is_empty() {
+                let names = memory.choices.get_view(held.lower()) ?? return .None
+                t.names = names.names.len().to_u32()
+                if t.names < 2u32 || t.names > 257u32 { return .None }
+            }
+            .Some(move t)
+        }
+        "ClassProperty" | "ObjectProperty" | "WeakObjectProperty" => .Some(wire_plain(.Object))
+        "StructProperty" => {
+            if !wire_struct_words(held).is_empty() { return .Some(wire_group_type(held)) }
+            let defs = memory.structs.get_view(held.lower()) ?? return .None
+            let t = wire_plain(.Group)
+            t.group = held.clone()
+            for j in 0..defs.len() {
+                let .Some(field) = defs[j].wire else { continue }
+                let ty = field_wire_type(memory, field, depth + 1u64) ?? return .None
+                for i in 0u32..field.many {
+                    t.order.push(t.parts.len())
+                    t.parts.push(WirePart { name: field.name.clone(), ty: ty.clone(), place: t.parts.len().to_u32(), which: i, told: false })
+                }
+            }
+            if t.parts.is_empty() { .None } else { .Some(move t) }
+        }
+        _ => .None
+    }
+}
+
+fn field_wire_type(memory: blood_ark_bpvm.MemoryHost, field: blood_ark_bpvm.ReplicatedField, depth: u64) -> Option<WireType> {
+    if depth > 32u64 { return .None }
+    if field.kind != "ArrayProperty" { return cooked_wire_type(memory, field.kind, field.holds, depth) }
+    let item = cooked_wire_type(memory, field.inner, field.holds, depth) ?? return .None
+    let t = wire_plain(.List)
+    t.parts.push(WirePart { name: "", ty: move item, place: 0u32, which: 0u32, told: false })
+    .Some(move t)
+}
+
+/// Append the parent's fields first. A type of unknown width leaves the rest of the bunch unread.
+/// @derived ShooterGame.pdb FRepLayout::InitFromObjectClass, UClass::SetUpRuntimeReplicationData
+fn ClientScripts.net_layout(mut s: ClientScripts, native: str, class: str) -> Option<WireClass> {
+    let chain = Vec.new<str>()
+    let at = class.lower()
+    for _ in 0..64u64 {
+        let def = s.host.memory.classes.get_view(at) ?? break
+        if !def.replicated.is_empty() { chain.push(at.clone()) }
+        let parent = def.super_class.clone() ?? break
+        at = parent.lower()
+    }
+    if chain.is_empty() { return .None }
+    let wire = wire_class(native)
+    while !chain.is_empty() {
+        let owner = chain.pop() catch { NotFound => break }
+        let def = s.host.memory.classes.get_view(owner) ?? break
+        for field in def.replicated {
+            let .Some(t) = field_wire_type(s.host.memory, field, 0u64) else {
+                let _ = s.faults.insert("$owner::${field.name}  cannot decode replicated ${field.kind} ${field.inner} ${field.holds}")
+                return .Some(move wire)
+            }
+            for i in 0u32..field.many {
+                let end = wire.handles[wire.handles.len() - 1u64]
+                wire.handles.push(end + t.commands())
+                wire.values.push(WirePart { name: field.name.clone(), ty: t.clone(), place: end, which: i,
+                    told: !field.notify.is_empty(), notify: field.notify.clone() })
+            }
+        }
+    }
+    .Some(move wire)
+}
+
+/// Inspect a list of mounted packages through the same layout used on a connection. This loads types
+/// only, without spawning any actor or starting any script. The output contains no property values.
+fn cmd_script_fields(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() < 3u64 { write_line("script-fields <packages> <Content>..."); return 2u8 }
+    let packages = std.sys.Fs.read_text(args[1]) catch { std.sys.IoError { .. } => return 1u8, std.Malformed { .. } => return 1u8 }
+    let lines = packages.lines()
+    let seen: Set<str> = Set.new()
+    let out = Vec.new<str>()
+    for i in 2u64..args.len() {
+        let s = ClientScripts.new("")
+        let files = drop_content(args[i])
+        for line in lines {
+            let package = line.split("\t")[0].clone()
+            if seen.contains(package) || !mounted_blueprint(package) { continue }
+            let native = native_class_of(files, package, "", 24u32)
+            if native.is_empty() { continue }
+            let class = s.load_class(files, package) ?? continue
+            let _ = seen.insert(package.clone())
+            let layout = s.net_layout(native, class) ?? continue
+            for field in layout.values {
+                if field.which == 0u32 && !field.notify.is_empty() {
+                    out.push("$package\t${field.name}\t${field.notify}")
+                }
+            }
+        }
+        for problem in s.faults.items_view() { std.sys.Stdio.eprintln(problem.clone()) }
+    }
+    out.sort()
+    for row in out { write_line(row) }
+    if seen.is_empty() { return 1u8 }
+    0u8
+}

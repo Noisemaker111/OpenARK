@@ -107,7 +107,11 @@ fn ClientScripts.value(s: ClientScripts, t: WireType, v: WireValue) -> Option<bl
     }
 }
 
+/// @derived ShooterGame.pdb FRepLayout::CallRepNotifies, UProperty::RepNotifyFunc
+/// @runs AActor::RepNotifyFunc except ALevelScriptActor AGameMode AAIController
 fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: WireSaid, news: Vec<WireNews>) {
+    let notices = Vec.new<(str, blood_ark_bpvm.Value)>()
+    let queued: Set<str> = Set.new()
     for n in news {
         let class = said.classes.get_view(n.class) ?? continue
         let part = class.values[n.index]
@@ -121,13 +125,23 @@ fn ClientScripts.apply(mut s: ClientScripts, id: blood_ark_bpvm.ObjectId, said: 
         }
         if n.name == "Owner" && value.as_object() is .Some(owner) { s.host.set_owner(id, owner) }
         let array = n.which > 0u32 || n.index + 1u64 < class.values.len() && class.values[n.index + 1u64].name == n.name
+        let previous = if array || !part.notify.is_empty() { s.host.held(id, n.name) } else { blood_ark_bpvm.Value.None }
+        if previous is .None && !array && !part.notify.is_empty() {
+            previous = s.value(part.ty, part.ty.nothing()) ?? .None
+        }
         if array {
-            let items = match s.host.held(id, n.name) { .Array(a) => a.clone(), _ => Vec.new<blood_ark_bpvm.Value>() }
+            let items = match previous { .Array(a) => a.clone(), _ => Vec.new<blood_ark_bpvm.Value>() }
             while items.len() <= n.which.to_u64() { items.push(.None) }
             items[n.which.to_u64()] = move value
-            s.host.keep(id, n.name, .Array(move items))
-        } else { s.host.keep(id, n.name, move value) }
+            value = .Array(move items)
+        }
+        if !part.notify.is_empty() && previous != value && queued.insert(part.notify.clone()) {
+            notices.push((part.notify.clone(), move previous))
+        }
+        s.host.keep(id, n.name, move value)
     }
+    // Finish every write in this update before the first listener can read the object.
+    for notice in notices { let _ = s.host.raise(id, notice.0, [notice.1.clone()]) }
 }
 
 /// @derived ShooterGame.pdb AActor::ExecuteConstruction, AActor::PostActorConstruction, UActorChannel::ProcessBunch, AActor::PostNetInit
@@ -165,6 +179,9 @@ fn ClientScripts.frame(mut s: ClientScripts, dt: f32) {
 
 fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, dt: f32) needs { std.sys.Fs } {
     if sess.scripts is .None && sess.guid_cache.script_events.is_empty() { return }
+    let pending: Set<str> = Set.new()
+    for w in sess.guid_cache.waiting { if w.event is .Some(_) { let _ = pending.insert(w.made.clone()) } }
+    for made in pending.items_view() { sess.resolve_class(content, made) }
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
     if sess.files is .None { sess.files = .Some(drop_content(content)) }
     if sess.files is .Some(files) {

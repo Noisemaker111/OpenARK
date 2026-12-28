@@ -106,3 +106,92 @@ test "a network actor opens its cooked class once with the replicated transform"
     assert(a.archetype == "/Game/Test/BP.Default__BP_C" && a.guid == 12u32)
     assert(a.location.x == 0.1f32 && a.velocity.z == -0.1f32 && a.rotation.yaw == 90.0f32)
 }
+
+test "client scripts notify after the whole bunch and only on a changed field" {
+    let s = ClientScripts.new("TestLevel")
+    let parent = blood_ark_bpvm.ClassDef.new("Parent", .Some("Actor"))
+    parent.replicated.push(blood_ark_bpvm.ReplicatedField { name: "Count", kind: "IntProperty", inner: "", holds: "", notify: "Updated", many: 1u32 })
+    let child = blood_ark_bpvm.ClassDef.new("Child", .Some("Parent"))
+    child.replicated.push(blood_ark_bpvm.ReplicatedField { name: "Amount", kind: "IntProperty", inner: "", holds: "", notify: "", many: 1u32 })
+    s.host.memory.register_class(move parent)
+    s.host.memory.register_class(move child)
+    copy_on(mut s, "Updated", "Amount")
+    let .Some(c) = s.net_layout("AActor", "Child") else { assert false; return }
+    let at = wire_class("AActor").values.len()
+    assert(c.values[at].name == "Count" && c.values[at + 1u64].name == "Amount")
+    let said = WireSaid.new()
+    let w = ClientBitWriter.new()
+    w.write_bit(false)
+    for i in at..c.values.len() {
+        w.write_int_packed(c.handles[i])
+        c.values[i].ty.write(mut w, wire_whole(if i == at { 5i32 } else { 9i32 }), WireItems.none())?
+    }
+    w.write_int_packed(0u32)
+    said.classes.insert("Child", move c)
+    let r = ClientBitReader.new(w.num_bits)
+    let items = WireItems.none()
+    let news = said.hear(12u32, "Child", mut r, w.buf.view_of(), mut items)?
+    let actor = sample_spawn("/Game/Child.Default__Child_C")
+    s.open_actor(actor, "Child", said, news)
+    let .Some(id) = s.actors.lookup(actor.guid) else { assert false; return }
+    assert(s.host.held(id, "Updated").as_i32() == 9i32)
+    s.host.keep(id, "Updated", .Int(0i32))
+    s.apply(id, said, news)
+    assert(s.host.held(id, "Updated").as_i32() == 0i32)
+}
+
+@tag("game-files")
+test "client scripts decode an actual door's RepNotify function from its class" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let s = ClientScripts.new("LostIsland")
+        let path = "/Game/LostIsland/Boss/Arena/LostIslandBossDoor"
+        let .Some(class) = s.load_class(drop_content(root), path) else { assert false; return }
+        let .Some(c) = s.net_layout("AActor", class) else { assert false; return }
+        let at = for i in 0..c.values.len() { if c.values[i].notify == "OnRep_bIsOpen" { break i } } else { c.values.len() }
+        assert(at < c.values.len())
+        let w = ClientBitWriter.new()
+        w.write_bit(false)
+        w.write_int_packed(c.handles[at])
+        let actor = sample_spawn("$path.Default__LostIslandBossDoor_C")
+        s.open_actor(actor, class, WireSaid.new(), [])
+        let .Some(id) = s.actors.lookup(actor.guid) else { assert false; return }
+        let was = s.host.held(id, c.values[at].name).as_bool()
+        c.values[at].ty.write(mut w, wire_bit(!was), WireItems.none())?
+        w.write_int_packed(0u32)
+        let said = WireSaid.new()
+        said.classes.insert(class.clone(), move c)
+        let r = ClientBitReader.new(w.num_bits)
+        let items = WireItems.none()
+        let news = said.hear(12u32, class, mut r, w.buf.view_of(), mut items)?
+        s.apply(id, said, news)
+        assert(s.host.script_faults.is_empty())
+        assert(s.host.held(id, "bIsOpen").as_bool() != was)
+        assert(s.host.has_run(class, "OnRep_bIsOpen"))
+    }
+}
+
+test "client scripts finish deferred fields in bunch order before begin play" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("Actor")))
+    copy_on(mut s, "ReceiveBeginPlay", "Amount")
+    copy_on(mut s, "Updated", "Amount")
+    let c = ClientNetGuidCache.new()
+    let layout = wire_class("AActor")
+    let index = layout.values.len()
+    layout.values.push(WirePart { name: "Amount", ty: wire_plain(.I32), place: 0u32, which: 0u32, told: true, notify: "Updated" })
+    c.said.classes.insert("Parent", move layout)
+    c.script_events.push(.Opened(sample_spawn("/Game/Parent.Default__Parent_C"), []))
+    c.script_events.push(.Changed(12u32, []))
+    for i in 0..2u64 {
+        c.finish_update(i, 12u32, [WireNews { class: "Parent", index, name: "Amount", which: 0u32, v: wire_whole(i.to_i32()) }])
+    }
+    let .Opened(a, initial) = c.script_events[0] else { assert false; return }
+    s.open_actor(a, "Parent", c.said, initial)
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    assert(s.host.held(id, "ReceiveBeginPlay") == blood_ark_bpvm.Value.Int(0i32))
+    assert(!s.host.has_run("Parent", "Updated"))
+    let .Changed(_, news) = c.script_events[1] else { assert false; return }
+    s.apply(id, c.said, news)
+    assert(s.host.held(id, "Updated").as_i32() == 1i32)
+}

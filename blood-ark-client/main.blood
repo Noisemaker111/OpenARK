@@ -2368,6 +2368,7 @@ pub fn main() -> u8 {
             return cmd_audio_check(ark_dir, wav_out)
         }
         if cmd == "truth-probe" { return cmd_truth_probe(args.view_of()) }
+        if cmd == "script-fields" { return cmd_script_fields(args) }
         if cmd == "stock-answers" { return cmd_stock_answers(args) }
         if cmd == "shader-texts" { return if args.len() < 2u64 { 2u8 } else { cmd_shader_texts(args[1]) } }
         if cmd == "cue-files" { return if args.len() < 3u64 { 2u8 } else { cmd_cue_files(args[1], args[2]) } }

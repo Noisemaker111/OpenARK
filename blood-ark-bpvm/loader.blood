@@ -20,6 +20,42 @@ fn lerr(msg: str) -> LoaderError {
     LoaderError { detail: msg.clone() }
 }
 
+/// A replicated Blueprint field in UClass link order. Arrays carry the property kind of the element.
+@derive(Eq, Show)
+pub struct ReplicatedField {
+    pub name: str
+    pub kind: str
+    pub many: u32
+    pub inner: str
+    pub holds: str
+    pub notify: str
+}
+
+/// @derived UClass::SetUpRuntimeReplicationData, UProperty::Serialize, CPF_Net
+priv fn net_properties(pkg: ParsedPkg, fields: Map<i32, DecodedField>, first: i32) -> Vec<ReplicatedField> {
+    let out = Vec.new<ReplicatedField>()
+    let next = first
+    for _ in 0..fields.len() {
+        if next <= 0i32 { break }
+        let f = fields.get_view(next) ?? break
+        next = f.next
+        if (f.prop_flags & 0x20u64) == 0u64 || f.array_dim <= 0i32 { continue }
+        out.push(field_shape(pkg, fields, f))
+    }
+    out
+}
+
+priv fn field_shape(pkg: ParsedPkg, fields: Map<i32, DecodedField>, f: DecodedField) -> ReplicatedField {
+    let inner = ""
+    let holds = f.holds
+    if f.prop_class == "ArrayProperty" && fields.get_view(f.holds) is .Some(element) {
+        inner = element.prop_class.clone()
+        holds = element.holds
+    }
+    ReplicatedField { name: f.name.clone(), kind: f.prop_class.clone(), many: f.array_dim.to_u32(),
+        inner, holds: if holds == 0i32 { "" } else { resolve_pkg_sym(pkg, holds).name }, notify: f.notify.clone() }
+}
+
 /// Summary of Blueprint artifacts extracted from one cooked `.uasset` package.
 pub struct LoadedPackage {
     pub classes: Vec<str>
@@ -917,6 +953,7 @@ priv struct DecodedField {
     /// What a property holds: its struct, its class, its enum or an array's inner property.
     holds: i32
     prop_flags: u64
+    notify: str = ""
     /// A function's flags, or a class's.
     func_flags: u32
     script: RawScript
@@ -963,7 +1000,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         let next = pr_i32(mut r, data)?
         let array_dim = pr_i32(mut r, data)?
         let prop_flags = pr_u64(mut r, data)?
-        let _rep = pr_name(mut r, data)?
+        let rep = pr_name(mut r, data)?
         let holds = 0i32
         if layout == LAYOUT_PROP_BOOL {
             pr_skip(mut r, 2)?
@@ -979,6 +1016,7 @@ priv fn decode_field_export(pkg: ParsedPkg, data: [u8], e: PkgExport, layout: u8
         }
         return DecodedField {
             name: move name, prop_class: move prop_class, layout,
+            notify: if pkg_is_none(pkg, rep) { "" } else { pkg_name(pkg, rep) },
             next, super_struct: 0i32, children: 0i32, array_dim, holds, prop_flags, func_flags: 0u32,
             script: RawScript.empty(), func_map: [], interfaces: [], default_object: 0i32,
         }
@@ -1514,7 +1552,8 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                 while cur > 0i32 && guard < 1024 {
                     guard += 1
                     let .Some(pf) = fields.get_view(cur) else { break }
-                    defs.push(StructFieldDef { name: pf.name.clone(), is_array: eq_ignore_ascii_case(pf.prop_class, "ArrayProperty") })
+                    defs.push(StructFieldDef { name: pf.name.clone(), is_array: eq_ignore_ascii_case(pf.prop_class, "ArrayProperty"),
+                        wire: if (pf.prop_flags & 0x8000_0000u64) == 0u64 { .Some(field_shape(pkg, fields, pf)) } else { .None } })
                     cur = pf.next
                 }
                 host.register_struct(df.name, move defs)
@@ -1615,6 +1654,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                     interfaces: move ifaces,
                     defaults: move defaults,
                     functions: move fn_map,
+                    replicated: net_properties(pkg, fields, df.children),
                 })
                 summary.classes.push(df.name.clone())
             }

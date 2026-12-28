@@ -30,6 +30,8 @@ pub struct WirePart {
     pub which: u32
     /// ARK runs something when it changes.
     pub told: bool
+    /// A cooked property names its listener, which can differ from OnRep_<field>.
+    pub notify: str = ""
 }
 
 /// A value of any of those: a number in its bits, a text, or the values inside it. A name has its number beside its text, and an

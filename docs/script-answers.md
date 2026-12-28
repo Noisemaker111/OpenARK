@@ -98,3 +98,13 @@ timers and latent continuations with the client flags.
 The local world's `gaps` command reports script faults and outgoing script calls with no encoder.
 A call aimed at the server cannot run the server body in the client. A network actor opening does not
 start level scripts, and an unloaded class cannot dispatch an event.
+
+## Replicated properties
+
+A cooked class extends its native wire layout in parent-first order. Each property can name a function
+in `RepNotifyFunc`. After the update has written all its fields, the client calls each changed property's
+listener once, with the previous value available as its argument. The client stops reading new handles
+where it cannot establish a property's width. The local world's `gaps` command names that field.
+
+`blood run blood-ark-client -- script-fields <packages> <Content>...` prints the package, property
+and callback from the same decoder. Give it one mounted package per line. It executes no script.
