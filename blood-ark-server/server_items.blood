@@ -241,6 +241,7 @@ fn ArkServer.send_requested_items(mut srv: ArkServer, pi: u64, inventory: Networ
             return
         }
     }
+    if include_inventory && srv.peers[pi].player_actor_idx is .Some(ai) && srv.inventory_ref(target) is .Some(at) && srv.hidden_by_the_world(ai, at) { return }
     srv.sync_peer_inventory_items(pi, target, !include_inventory)
     if target == srv.peers[pi].inv_comp_guid && include_inventory {
         srv.peers[pi].post_join.initial_items_sent = true

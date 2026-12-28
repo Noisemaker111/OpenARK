@@ -1,0 +1,58 @@
+/// Who may look into each inventory class, how it takes orders, and what it gives back and starts with
+/// (`stock-answers/inventory_use_questions.py`), answered by the rules the server itself asks.
+namespace blood_ark_server
+
+struct AskedInventories {
+    subject: str = ""
+    bag: ClassSettings = ClassSettings.known_by(Vec.new<str>())
+}
+
+const BAG: str = "UPrimalInventoryComponent::"
+const OF_AN_INVENTORY: [str; 6] = ["RemoteInventoryAllowViewing", "ServerRequestItems", "IsRepairingAllowed", "GetCraftingSpeed", "ServerCraftItem", "NotifyCraftingItemConsumption"]
+/// How many are used up at once.
+/// @derived stock-answers/inventory_use_questions.py
+const USED_UP: u32 = 3u32
+
+/// Whether a question is about an inventory class: how an item lies in one is asked of the item.
+fn asks_an_inventory(function: str, q: StockAnswer) -> bool {
+    if function == "UPrimalInventoryComponent::GiveInitialItems" { return q.inputs[0] == "bag" }
+    for i in 0..OF_AN_INVENTORY.len() { if function == "$BAG${OF_AN_INVENTORY[i]}" { return true } }
+    false
+}
+
+fn AskedContent.answer_inventories(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.inventories.subject != q.subject {
+        c.inventories.subject = q.subject.clone()
+        c.inventories.bag = read_class_settings(c.roots, q.subject)
+    }
+    let s = c.inventories.bag
+    let first = q.inputs[0]
+    let item = if first.starts_with("/Game/") || first.starts_with("/Script/") { let at = c.book.find(c.roots, first); c.book.classes[at].clone() } else { ClassSettings.known_by(Vec.new<str>()) }
+    match function[BAG.len()..function.len()].clone() {
+        "RemoteInventoryAllowViewing" => [one_if(opens_to(s, first == "tribe", answer_f32(q.inputs[1]), 0.0f32))]
+        "ServerRequestItems" => [one_if(shows_past(s, first == "wall"))]
+        "IsRepairingAllowed" => [one_if(works_for(s, true, true, false, first == "survivor"))]
+        "GetCraftingSpeed" => [s.number("CraftingItemSpeed")]
+        "ServerCraftItem" => { let order = takes_order(s, answer_int(first).to_u64()); [one_if(order == .Queued), one_if(order == .AtOnce)] }
+        "GiveInitialItems" => {
+            let given = starts_with(s)
+            let (order, engrams, blueprints, hidden, fixed) = (0u64, 0u32, 0u32, 0u32, 0u32)
+            for i in 0..given.len() {
+                let package = package_of_class_path(given[i].class)
+                order = (order + (i + 1u64) * name_number(package).to_u64()) % 1000003u64
+                let at = c.book.find(c.roots, package)
+                let how = given[i].lies(c.book.classes[at], s)
+                if given[i].engram { engrams += 1u32 }
+                if how.blueprint { blueprints += 1u32 }
+                if how.hidden { hidden += 1u32 }
+                if how.fixed { fixed += 1u32 }
+            }
+            [given.len().to_f32(), order.to_f32(), engrams.to_f32(), blueprints.to_f32(), hidden.to_f32(), fixed.to_f32()]
+        }
+        "NotifyCraftingItemConsumption" => {
+            let back = gives_back(s, item)
+            if back.is_empty() { [0.0f32, 0.0f32] } else { [name_number(package_of_class_path(back)), USED_UP.to_f32()] }
+        }
+        _ => [std.f32.NAN]
+    }
+}
