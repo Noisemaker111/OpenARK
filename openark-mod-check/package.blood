@@ -1,0 +1,11 @@
+/// The check that a mod loses, changes or duplicates nothing it did not say it would.
+/// Runs the mod's real code against a world read from a real save, with the engine's side answered here,
+/// and compares everything the world holds before and after.
+Package {
+    name: "openark_mod_check"
+    entry: "openark_mod_check.main"
+    deps: [
+        Dep { name: "blood_ark_core", source: .Path { path: "../blood-ark-core" } }
+        Dep { name: "blood_ark_server", source: .Path { path: "../blood-ark-server" }, allow_ffi: true }
+    ]
+}

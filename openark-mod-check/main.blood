@@ -1,0 +1,51 @@
+namespace openark_mod_check
+
+fn say(s: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$s\n") catch { std.sys.IoError { .. } => {} } }
+
+/// `fields <program> <symbols>`: the game's reflected fields, as `game_fields.txt` keeps them.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 3 && args[0] == "fields" {
+            let classes = try { read_game_fields(std.sys.Fs.read(args[1])?, std.sys.Fs.read_text(args[2])?) } catch {
+                std.sys.IoError { .. } => { say("cannot read the program"); return 1 }
+                std.Malformed { .. } => { say("the symbols are not text"); return 1 }
+            }
+            say(show_game_fields(kept_fields(classes)))
+            return 0
+        }
+        if args.len() >= 2 && args[0] == "look" {
+            let save = try { blood_ark_server.parse_ark_save(std.sys.Fs.read(args[1])?)? } catch {
+                std.sys.IoError { .. } => { say("cannot read the save"); return 1 }
+                blood_ark_server.SaveError { .. } => { say("not a save this reads"); return 1 }
+            }
+            say(list_save(save, if args.len() > 2 { args[2] } else { "" }))
+            return 0
+        }
+        say("usage: openark-mod-check fields <ShooterGameServer.exe> <symbols.txt>")
+        2
+    }
+}
+
+/// One class a paragraph: `Name<Parent` or `struct Name`, then `field kind[=of][xN] flags`.
+pub fn show_game_fields(classes: Vec<GameClass>) -> str {
+    let out = std.bytes.Bytes.new()
+    for c in classes {
+        match c.what {
+            .Class => out.push_str("${c.name}<${c.parent}\n")
+            .Struct => out.push_str("struct ${c.name}\n")
+            .Function => out.push_str("fn ${c.name}\n")
+        }
+        for f in c.fields {
+            let array = if f.is_array { "*" } else { "" }
+            let of = if f.of.is_empty() { "" } else { "=${f.of}" }
+            let dim = if f.dim > 1 { "x${f.dim}" } else { "" }
+            let g = if (f.flags >> 24) & 1 == 1 { "g" } else { "" }
+            let d = if (f.flags >> 52) & 1 == 1 { "d" } else { "" }
+            let o = if (f.flags >> 8) & 1 == 1 { "o" } else { "" }
+            let r = if (f.flags >> 10) & 1 == 1 { "r" } else { "" }
+            out.push_str(" ${f.name} $array${f.kind}$of$dim $g$d$o$r\n")
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
