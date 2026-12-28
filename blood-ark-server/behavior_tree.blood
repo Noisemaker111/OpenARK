@@ -5,7 +5,9 @@ namespace blood_ark_server
 
 pub const BT_SUCCEEDED: u8 = 0u8
 pub const BT_FAILED: u8 = 1u8
-pub const BT_RUNNING: u8 = 2u8
+/// EBTNodeResult::Type in ShooterGameServer.pdb.
+pub const BT_ABORTED: u8 = 2u8
+pub const BT_RUNNING: u8 = 3u8
 
 /// `EBTFlowAbortMode`.
 pub const BT_ABORT_SELF: u8 = 2u8
@@ -145,9 +147,12 @@ fn BehaviorTree.composite(tree: BehaviorTree, node: u64) -> bool {
     kind == .Selector || kind == .Sequence || kind == .Subtree || kind == .Parallel
 }
 
-/// The child after `last` ended as `result`; `.None` when the composite itself is over.
+/// No previous child on entry. No next child when the composite is over.
+/// @node BTComposite_Selector UBTComposite_Selector::GetNextChildHandler
+/// @node BTComposite_Sequence UBTComposite_Sequence::GetNextChildHandler
 /// @derived ShooterGameServer.pdb UBTComposite_Selector::GetNextChildHandler (0x02270060), UBTComposite_Sequence::GetNextChildHandler (0x02270170)
-pub fn bt_next_child(kind: BtKind, children: u64, last: u64, result: u8) -> Option<u64> {
+pub fn bt_next_child(kind: BtKind, children: u64, previous: Option<u64>, result: u8) -> Option<u64> {
+    let .Some(last) = previous else { return .Some(0u64) }
     let goes_on = (kind == .Selector && result == BT_FAILED) || (kind == .Sequence && result == BT_SUCCEEDED)
     if goes_on && last + 1u64 < children { .Some(last + 1u64) } else { .None }
 }
@@ -201,7 +206,8 @@ fn BtRun.remember<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, no
 }
 
 fn BtRun.enter_composite<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, node: u64) {
-    run.path.push(BtStep { composite: node, child: 0u64, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE })
+    let first = bt_next_child(tree.nodes[node].kind, tree.nodes[node].children.len(), .None, BT_RUNNING) ?? return
+    run.path.push(BtStep { composite: node, child: first, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE })
     for k in 0..tree.nodes[node].services.len() {
         let s = tree.nodes[node].services[k]
         // A service ticks as soon as it is in play, and then at its interval.
@@ -266,7 +272,7 @@ fn BtRun.finish<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, resu
             return
         }
         if step.main != MAIN_NONE { now = if step.main == MAIN_SUCCEEDED { BT_SUCCEEDED } else { BT_FAILED } }
-        if bt_next_child(tree.nodes[step.composite].kind, tree.nodes[step.composite].children.len(), step.child, now) is .Some(next) {
+        if bt_next_child(tree.nodes[step.composite].kind, tree.nodes[step.composite].children.len(), .Some(step.child), now) is .Some(next) {
             run.path[at] = BtStep { composite: step.composite, child: next, entered: false, since: 0.0f32, loops: 0u32, again: false, main: MAIN_NONE }
             return
         }
