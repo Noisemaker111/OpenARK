@@ -21,3 +21,23 @@ Eight still differ. Five have texts in a font *file*, whose letters ARK's FreeTy
 file says (`CookingUI`, `SteamInventoryPopupUI`, `SubtitlesUI`, `SponsoredModsUI`, `AdminManagement`); two have texts with
 colours or pictures inside (`TutorialUI`, `PauseMenu`); and of `ToolTipWidgetPrimalDinoExtended` we also draw the texts on its
 bars, which the answers do not hold.
+
+## What changes a screen, and what its elements say
+
+`client-answers/change_questions.py` calls ARK's own functions on the elements of a screen that stands. It reads from the
+client's list every function an element has whose inputs are plain values (`UWidget::SetRenderAngle`,
+`USizeBox::ClearWidthOverride`, `UScrollBox::GetScrollMax`), makes the inputs from their kinds, calls each on one element after
+another until it moved something on two, and has ARK paint the screen again. The answer is what is then on it; of a function that
+gives something back it is that, as the screen opens and after each change. Nobody lists a function there. Ours are the functions
+of `umg_change.blood`, asked in `stock_answers_changes.blood`, and the client changes its screens with the same ones.
+
+A change that shows nowhere but in what another function says is proven by that one: asked on one element with two inputs, it said
+two things (the `%=` lines of `answers/changes.tsv`). One that shows nowhere at all is not asked, and is printed when the answers
+are written.
+
+`python client-answers/change_questions.py <changes.jsonl>` asks what is left, `… <says.jsonl> say` has every element of 24 screens
+say all it can, and `… write <changes.jsonl> <says.jsonl>` writes the answers; asking everything takes ARK's code half an hour.
+
+Five still differ. The letters of a font file are the reason for `UMultiLineEditableTextBox::SetText`,
+`UPrimalRichTextBlock::SetText`, `UPrimalRichTextBlock::SetString` and `UWidget::GetDesiredSize`, as above;
+`UTextBlock::SetFontDrawScalar` differs for a size below nothing.
