@@ -51,8 +51,8 @@ pub struct InstancedPropBatch {
     pub roughness: f32
     pub specular: f32
     pub pigment_contrib: f32
-    /// How far from the eye ARK still draws these, in metres.
-    pub cut_m: f32
+    /// Which of these are drawn from where the eye is. Its group counts within one sublevel.
+    pub detail: DetailRule
     pub min_x: f32
     pub min_y: f32
     pub min_z: f32
@@ -232,29 +232,17 @@ priv fn transform_max_scale(tf: UeAffineTransform) -> f32 {
     if sz > m1 { sz } else { m1 }
 }
 
-/// Some levels are flat pictures that always face the eye, which we cannot draw yet: the nearest finer level that has none.
+/// Whether we can draw a level: some are flat pictures that always face the eye, which we cannot yet. The next finer one stands
+/// in for those.
 /// @derived FStaticMeshSceneProxy::FLODInfo::FLODInfo (ShooterGame.pdb)
-fn detail_level_drawable(lods: [StaticMeshLod], mat_bboard: [bool], level: u64) -> u64 {
-    let idx = level
-    while idx > 0u64 {
-        let l = lods[idx]
-        let whole = !l.vertices.is_empty() && !l.indices.is_empty() && !l.sections.is_empty()
-        for si in 0..l.sections.len() {
-            let m = l.sections[si].material_index
-            let slot = if m >= 0i32 && m.to_u64() < mat_bboard.len() { m.to_u64() } else { 0u64 }
-            if slot < mat_bboard.len() && mat_bboard[slot] { whole = false }
-        }
-        if whole { return idx }
-        idx -= 1u64
+priv fn detail_level_drawable(lod: StaticMeshLod, mat_bboard: [bool]) -> bool {
+    if lod.vertices.is_empty() || lod.indices.is_empty() || lod.sections.is_empty() { return false }
+    for si in 0..lod.sections.len() {
+        let m = lod.sections[si].material_index
+        let slot = if m >= 0i32 && m.to_u64() < mat_bboard.len() { m.to_u64() } else { 0u64 }
+        if slot < mat_bboard.len() && mat_bboard[slot] { return false }
     }
-    0u64
-}
-
-/// How large a thing's own ball is: ARK goes by the longest of its three sides' scales.
-/// @derived FBoxSphereBounds::TransformBy (ShooterGame.pdb)
-priv fn prop_ball(b: BoxSphereBounds, tf: UeAffineTransform) -> (f32, f32, f32, f32) {
-    let (x, y, z) = tf.apply_point(b.origin_x, b.origin_y, b.origin_z)
-    (x, y, z, b.sphere_radius * transform_max_scale(tf))
+    true
 }
 
 /// Streams real placed `StaticMeshActor`s and `HierarchicalInstancedStaticMeshComponent` trees/palms/rocks
@@ -273,7 +261,6 @@ pub fn load_seekfree_umap_instanced_props(
     max_tex: u64,
     max_unique_meshes: u64,
     max_instances_per_mesh: u64,
-    view_share: f32,
 ) -> DecodedInstancedWorldProps needs { std.sys.Fs } fails { Ue4Error } {
     let empty_m1 = GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 }
     let empty_m2 = GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 }
@@ -301,7 +288,7 @@ pub fn load_seekfree_umap_instanced_props(
     }
     load_seekfree_umap_instanced_props_validated(
         umap_path, content_root, center_ue_x, center_ue_y, radius_uu,
-        origin_ue_z, world_scale, max_tex, max_unique_meshes, max_instances_per_mesh, no_terrain, view_share,
+        origin_ue_z, world_scale, max_tex, max_unique_meshes, max_instances_per_mesh, no_terrain,
     )?
 }
 
@@ -321,11 +308,10 @@ pub fn load_seekfree_umap_instanced_props_validated(
     max_unique_meshes: u64,
     max_instances_per_mesh: u64,
     terrain: DecodedIslandTerrain,
-    view_share: f32,
 ) -> DecodedInstancedWorldProps needs { std.sys.Fs } fails { Ue4Error } {
     load_seekfree_umap_instanced_props_ring(
         umap_path, content_root, center_ue_x, center_ue_y, 0.0f32, radius_uu,
-        origin_ue_z, world_scale, max_tex, max_unique_meshes, max_instances_per_mesh, terrain, view_share,
+        origin_ue_z, world_scale, max_tex, max_unique_meshes, max_instances_per_mesh, terrain,
     )?
 }
 
@@ -420,7 +406,6 @@ pub fn load_seekfree_umap_instanced_props_ring(
     max_unique_meshes: u64,
     max_instances_per_mesh: u64,
     terrain: DecodedIslandTerrain,
-    view_share: f32,
 ) -> DecodedInstancedWorldProps needs { std.sys.Fs } fails { Ue4Error } {
     let (fd, pkg, file_size) = open_umap_header(umap_path)?
     defer std.sys.Fs.close_quiet(move fd)
@@ -468,6 +453,7 @@ pub fn load_seekfree_umap_instanced_props_ring(
     }
 
     let batches = Vec.new<InstancedPropBatch>()
+    let group = 0u32
     let colliders = Vec.new<WorldColliderBox>()
     let total_instances = 0u64
     let unique_mesh_count = 0u64
@@ -493,9 +479,7 @@ pub fn load_seekfree_umap_instanced_props_ring(
         // elevation validation on both terrestrial foliage and shallow-cove aquatic flora!
         let mesh_tfs = Vec.new<UeAffineTransform>()
         let mesh_kinds = Vec.new<u64>()
-        let kinds = Vec.new<(u64, f32)>()
-        let span_min_x = 1.0e9f32; let span_max_x = -1.0e9f32
-        let span_min_z = 1.0e9f32; let span_max_z = -1.0e9f32
+        let kinds = Vec.new<(bool, f32)>()
         let t_step_z = if terrain.grid_step_z_m > 1.0e-5f32 { terrain.grid_step_z_m } else { terrain.grid_step_m }
         let t_max_x_m = terrain.grid_min_x_m + (if terrain.grid_w > 1u64 { (terrain.grid_w - 1u64).to_f32() * terrain.grid_step_m } else { 0.0f32 })
         let t_max_z_m = terrain.grid_min_z_m + (if terrain.grid_h > 1u64 { (terrain.grid_h - 1u64).to_f32() * t_step_z } else { 0.0f32 })
@@ -515,27 +499,12 @@ pub fn load_seekfree_umap_instanced_props_ring(
                     continue
                 }
             }
-            // Each is drawn at the level ARK draws it at from the middle of what is loaded.
-            let (bx, by, bz, ball) = prop_ball(sm.bounds, tf)
-            let ex = if placements[pi].planted { tf.tx } else { bx } - center_ue_x
-            let ey = if placements[pi].planted { tf.ty } else { by } - center_ue_y
-            let ez = if placements[pi].planted { tf.tz } else { bz } - origin_ue_z
-            let away = std.f32.sqrt(ex * ex + ey * ey + ez * ez)
-            let level = if placements[pi].planted {
-                detail_level_planted(sm.screen_sizes.view_of(), sm.lods.len(), view_share, sm.bounds.sphere_radius, away)
-            } else {
-                detail_level(sm.screen_sizes.view_of(), sm.lods.len(), detail_covers(view_share, ball, away), DETAIL_SUPER)
-            }
-            // Drawn together: one level, all cut off at the same distance.
+            // Drawn together: all planted or none, and all cut off at the same distance.
             let cut_m = detail_cut(placements[pi].cut) * world_scale
             let kind = 0u64
-            while kind < kinds.len() && !(kinds[kind].0 == level && kinds[kind].1 == cut_m) { kind += 1u64 }
-            if kind == kinds.len() { kinds.push((level, cut_m)) }
+            while kind < kinds.len() && !(kinds[kind].0 == placements[pi].planted && kinds[kind].1 == cut_m) { kind += 1u64 }
+            if kind == kinds.len() { kinds.push((placements[pi].planted, cut_m)) }
             mesh_kinds.push(kind)
-            if wx < span_min_x { span_min_x = wx }
-            if wx > span_max_x { span_max_x = wx }
-            if wz < span_min_z { span_min_z = wz }
-            if wz > span_max_z { span_max_z = wz }
             mesh_tfs.push(tf)
         }
         if mesh_tfs.is_empty() { continue }
@@ -574,22 +543,6 @@ pub fn load_seekfree_umap_instanced_props_ring(
                 }
             }
         }
-
-        // Split wide-spread HISM sets into 4x4 (16), 3x3 (9), or 2x2 (4) spatial clusters for tight camera, LOD & shadow frustum culling
-        let span_x = span_max_x - span_min_x
-        let span_z = span_max_z - span_min_z
-        let grid_dim = if mesh_tfs.len() >= 120u64 && (span_x > 420.0f32 || span_z > 420.0f32) {
-            4u64
-        } else if mesh_tfs.len() >= 96u64 && (span_x > 300.0f32 || span_z > 300.0f32) {
-            3u64
-        } else if mesh_tfs.len() >= 20u64 && (span_x > 160.0f32 || span_z > 160.0f32) {
-            2u64
-        } else {
-            1u64
-        }
-        let n_clusters = grid_dim * grid_dim
-        let cell_dx = if span_x > 1.0f32 { span_x / grid_dim.to_f32() } else { 1.0f32 }
-        let cell_dz = if span_z > 1.0f32 { span_z / grid_dim.to_f32() } else { 1.0f32 }
 
         // Pre-resolve MIC textures & cooked PBR scalar/vector parameters once per unique material index
         let mat_diff = Vec.with_capacity<Option<DecodedRawTexture>>(mat_refs.len())
@@ -661,11 +614,9 @@ pub fn load_seekfree_umap_instanced_props_ring(
         }
 
         let mesh_emitted = false
-        for pass in 0..n_clusters * kinds.len() {
-            // Everything of one kind in one part of the grid is drawn at once.
-            let ci = pass / kinds.len()
-            let kind = pass % kinds.len()
-            let (level, cut_m) = kinds[kind]
+        for kind in 0..kinds.len() {
+            let (planted, cut_m) = kinds[kind]
+            group += 1u32
             let cluster_tfs = Vec.new<UeAffineTransform>()
             let b_min_x = 1.0e9f32; let b_min_y = 1.0e9f32; let b_min_z = 1.0e9f32
             let b_max_x = -1.0e9f32; let b_max_y = -1.0e9f32; let b_max_z = -1.0e9f32
@@ -675,13 +626,6 @@ pub fn load_seekfree_umap_instanced_props_ring(
                 let wx = (tf.tx - center_ue_x) * world_scale
                 let wy = (tf.tz - origin_ue_z) * world_scale
                 let wz = (tf.ty - center_ue_y) * world_scale
-                if grid_dim > 1u64 {
-                    let gx_i = ((wx - span_min_x) / cell_dx).to_i32()
-                    let gz_i = ((wz - span_min_z) / cell_dz).to_i32()
-                    let gx = if gx_i < 0i32 { 0u64 } else if gx_i.to_u64() >= grid_dim { grid_dim - 1u64 } else { gx_i.to_u64() }
-                    let gz = if gz_i < 0i32 { 0u64 } else if gz_i.to_u64() >= grid_dim { grid_dim - 1u64 } else { gz_i.to_u64() }
-                    if gz * grid_dim + gx != ci { continue }
-                }
                 let rad = local_r_m * transform_max_scale(tf)
                 if wx - rad < b_min_x { b_min_x = wx - rad }
                 if wx + rad > b_max_x { b_max_x = wx + rad }
@@ -693,13 +637,20 @@ pub fn load_seekfree_umap_instanced_props_ring(
             }
             if cluster_tfs.is_empty() { continue }
 
-            let lod_idx = detail_level_drawable(sm.lods.view_of(), mat_bboard.view_of(), level)
-            let use_lod = sm.lods[lod_idx]
-            let use_vb = lod_vbs[lod_idx]
-            let sec_count = use_lod.sections.len()
-            if sec_count == 0u64 { continue }
-
-            for si in 0..sec_count {
+            // Every level is loaded: which one an instance shows changes with where the eye is.
+            let levels = std.num.max(std.num.min(sm.lods.len(), sm.screen_sizes.len()), 1u64)
+            let parts = Vec.new<(u64, u64)>()
+            for level in 0..levels {
+                if level > 0u64 && !detail_level_drawable(sm.lods[level], mat_bboard.view_of()) { continue }
+                for si in 0..sm.lods[level].sections.len() { parts.push((level, si)) }
+            }
+            for part in 0..parts.len() {
+                let (level, si) = parts[part]
+                let next = level + 1u64
+                while next < levels && !detail_level_drawable(sm.lods[next], mat_bboard.view_of()) { next += 1u64 }
+                let (most, least) = detail_range(sm.screen_sizes.view_of(), levels, if planted { 1.0f32 } else { DETAIL_SUPER }, level, next)
+                let use_lod = sm.lods[level]
+                let use_vb = lod_vbs[level]
                 let sec = use_lod.sections[si]
                 let midx = if sec.material_index >= 0i32 { sec.material_index.to_u64() } else { 0u64 }
                 let mslot = if midx < mat_bboard.len() { midx } else if !mat_bboard.is_empty() { 0u64 } else { 9999u64 }
@@ -749,7 +700,7 @@ pub fn load_seekfree_umap_instanced_props_ring(
                 }
 
                 batches.push(InstancedPropBatch {
-                    mesh_name: if grid_dim > 1u64 { "${sm.object_name}[L$level/s$si/c$ci]" } else { "${sm.object_name}[L$level/s$si]" },
+                    mesh_name: "${sm.object_name}[L$level/s$si]",
                     gpu_mesh: GpuMeshBuffer {
                         vertex_bytes: use_vb.clone(),
                         index_bytes: std.bytes.Bytes.into_vec(move ib),
@@ -764,7 +715,11 @@ pub fn load_seekfree_umap_instanced_props_ring(
                     roughness: batch_rough,
                     specular: batch_spec,
                     pigment_contrib: batch_pigment,
-                    cut_m,
+                    detail: DetailRule {
+                        group, planted, mid_x: sm.bounds.origin_x, mid_y: sm.bounds.origin_z, mid_z: sm.bounds.origin_y,
+                        ball: if planted { sm.bounds.sphere_radius * world_scale } else { sm.bounds.sphere_radius },
+                        most, least, cut_m,
+                    },
                     min_x: b_min_x,
                     min_y: b_min_y,
                     min_z: b_min_z,
