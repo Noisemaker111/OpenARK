@@ -1,6 +1,6 @@
 // A release against a server and a GitHub made of variables: what is live after it worked, and after each part failed.
 import { describe, expect, test } from "bun:test";
-import { type BoxSays, type Offer, offersFor, release, type World } from "./release.ts";
+import { type BoxSays, type Offer, offersFor, release, takeBack, type World } from "./release.ts";
 
 const start = (): Offer[] => [
   { tag: "v0.1.28", hidden: true, newest: false },
@@ -91,6 +91,24 @@ describe("a release", () => {
     const half = world({}, "before", start().filter((o) => o.tag !== "v0.1.28"));
     await expect(release("v0.1.28", half)).rejects.toThrow("lacks the players' files or the app");
     expect(half.asks).toEqual([]);
+  });
+
+  test("the first one can be taken back after it worked, to what players had, and released again", async () => {
+    const w = world();
+    await release("v0.1.28", w);
+    expect(await takeBack(w)).toBe("v0.1.26");
+    expect(w.live()).toBe("before");
+    expect(w.offersNow()).toEqual(start());
+    await expect(takeBack(w)).rejects.toThrow("no release to take back");
+    await release("v0.1.28", w);
+    expect(w.live()).toBe("v0.1.28");
+  });
+
+  test("a later one goes back to the release before it", async () => {
+    const w = world({}, "v0.1.27", offersFor("v0.1.27", start()).concat(start().filter((o) => !/27$/.test(o.tag)).map((o) => ({ ...o, newest: false }))));
+    await release("v0.1.28", w);
+    expect(await takeBack(w)).toBe("v0.1.27");
+    expect(shown(w).filter((t) => /2[78]/.test(t))).toEqual(["v0.1.27 (newest)", "payload-v0.1.27"]);
   });
 
   test("an older one hides the newer from players", () => {
