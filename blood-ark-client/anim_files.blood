@@ -1,0 +1,158 @@
+/// The game's animations from its own files: what happens while they play and how a montage is put together, each read once.
+/// How the bones move is read elsewhere (`ue4_anim.blood`).
+namespace blood_ark_client
+
+pub struct AnimFiles {
+    pub content: DropContent
+    pub book: AnimBook = AnimBook {}
+    priv by_path: Map<str, u64> = Map.new()
+    /// The group of each slot, by the skeleton's file and the slot.
+    priv groups: Map<str, str> = Map.new()
+    priv skeletons: Set<str> = Set.new()
+    /// What a file names and nobody could read.
+    pub missing: Vec<str> = []
+}
+
+pub fn AnimFiles.at(content_root: str) -> AnimFiles needs { std.sys.Fs } { AnimFiles { content: drop_content(content_root) } }
+
+/// The number of the sequence or montage at `path` in `book`, read with all it is made of the first time it is asked for.
+/// @derived ShooterGame.pdb UAnimSequenceBase::PostLoad, UAnimMontage::PostLoad
+pub fn AnimFiles.animation(mut f: AnimFiles, path: str) -> Result<u64, str> needs { std.sys.Fs } {
+    let package = drop_object_path(path)
+    if f.by_path.lookup(package) is .Some(at) { return .Ok(at) }
+    let d = match drop_dump(f.content, package) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
+    for i in 0..d.exports.len() {
+        let kind = d.exports[i].class_name.clone()
+        if kind != "AnimSequence" && kind != "AnimMontage" { continue }
+        // Its number is its own before the animations it is made of get theirs.
+        let at = f.book.pictures.len()
+        f.book.pictures.push(AnimPicture {})
+        f.by_path.insert(package.clone(), at)
+        let p = f.picture_of(d, i, package)
+        f.book.pictures[at] = p
+        return .Ok(at)
+    }
+    .Err("$package holds no animation")
+}
+
+priv fn AnimFiles.picture_of(mut f: AnimFiles, d: DropDump, at: u64, package: str) -> AnimPicture needs { std.sys.Fs } {
+    let props = d.exports[at].props.clone()
+    let plain = AnimPicture {}
+    let p = AnimPicture {
+        path: package.clone(), skeleton: drop_ref_package(drop_ref(drop_prop(props, "Skeleton"))), montage: d.exports[at].class_name == "AnimMontage",
+        long: drop_num(drop_prop(props, "SequenceLength"), plain.long), rate: drop_num(drop_prop(props, "RateScale"), plain.rate),
+        blend_in: drop_num(drop_prop(props, "BlendInTime"), plain.blend_in), blend_out: drop_num(drop_prop(props, "BlendOutTime"), plain.blend_out),
+        stays: drop_yes(props, "bAnimPauseOnFinish", false),
+        carries: drop_yes(props, "bEnableRootMotionTranslation", false) || drop_yes(props, "bEnableRootMotionRotation", false),
+        adds: anim_adds(props),
+    }
+    let moments = drop_items(drop_prop(props, "Notifies"))
+    for i in 0..moments.len() {
+        let m = drop_inside(.Some(moments[i].clone()))
+        let (once, lasting) = (drop_ref(drop_prop(m, "Notify")), drop_ref(drop_prop(m, "NotifyStateClass")))
+        let goes_on = !lasting.is_empty() && lasting != "None"
+        let does = if goes_on { lasting.clone() } else if once == "None" { "" } else { once.clone() }
+        let doing = AnimDoing { name: drop_text(drop_prop(m, "NotifyName")) }
+        if !does.is_empty() {
+            let thing = drop_ref_name(does)
+            for k in 0..d.exports.len() {
+                if d.exports[k].name != thing { continue }
+                doing.kind = d.exports[k].class_name.clone()
+                doing.settings = d.exports[k].props.clone()
+            }
+        }
+        let nothing = does.is_empty() && (doing.name.is_empty() || doing.name == "None")
+        p.doings.push(doing)
+        p.moments.push(AnimMoment {
+            at: drop_num(drop_prop(m, "DisplayTime"), 0.0f32), offset: drop_num(drop_prop(m, "TriggerTimeOffset"), 0.0f32), end_offset: drop_num(drop_prop(m, "EndTriggerTimeOffset"), 0.0f32),
+            least: drop_num(drop_prop(m, "TriggerWeightThreshold"), 0.0f32), lasts: drop_num(drop_prop(m, "Duration"), 0.0f32), goes_on, doing: if nothing { .None } else { .Some(i) },
+        })
+    }
+    if p.montage { f.montage_of(mut p, props) }
+    p.in_order()
+    p
+}
+
+/// What a montage has besides: its parts, the pieces in its slots, and its branches.
+priv fn AnimFiles.montage_of(mut f: AnimFiles, mut p: AnimPicture, props: Vec<DropProp>) needs { std.sys.Fs } {
+    let parts = drop_items(drop_prop(props, "CompositeSections"))
+    for i in 0..parts.len() {
+        let s = drop_inside(.Some(parts[i].clone()))
+        p.sections.push(AnimSection { name: drop_text(drop_prop(s, "SectionName")), at: drop_num(drop_prop(s, "StartTime"), 0.0f32), next: drop_text(drop_prop(s, "NextSectionName")) })
+    }
+    // A list of one is written like the thing itself, and a list of slots one property a slot.
+    for i in 0..props.len() {
+        if props[i].name != "SlotAnimTracks" { continue }
+        let tracks = drop_items(.Some(props[i].value.clone()))
+        for t in 0..tracks.len() {
+            let track = drop_inside(.Some(tracks[t].clone()))
+            let slot = AnimSlot { name: drop_text(drop_prop(track, "SlotName")) }
+            slot.group = f.group(p.skeleton, slot.name)
+            let pieces = drop_items(drop_prop(drop_inside(drop_prop(track, "AnimTrack")), "AnimSegments"))
+            for k in 0..pieces.len() {
+                let g = drop_inside(.Some(pieces[k].clone()))
+                slot.pieces.push(AnimPiece {
+                    of: f.named(drop_ref(drop_prop(g, "AnimReference"))), at: drop_num(drop_prop(g, "StartPos"), 0.0f32), from: drop_num(drop_prop(g, "AnimStartTime"), 0.0f32),
+                    to: drop_num(drop_prop(g, "AnimEndTime"), 0.0f32), rate: drop_num(drop_prop(g, "AnimPlayRate"), 1.0f32), times: drop_num(drop_prop(g, "LoopingCount"), 1.0f32).to_i64(),
+                })
+            }
+            p.slots.push(slot)
+        }
+    }
+    let branches = drop_items(drop_prop(props, "BranchingPoints"))
+    for i in 0..branches.len() {
+        let b = drop_inside(.Some(branches[i].clone()))
+        p.branches.push(AnimBranch { at: drop_num(drop_prop(b, "DisplayTime"), 0.0f32), offset: drop_num(drop_prop(b, "TriggerTimeOffset"), 0.0f32), name: i })
+        p.branch_names.push(drop_text(drop_prop(b, "EventName")))
+    }
+}
+
+/// The animation a piece names; one that cannot be read is written down in `missing`.
+priv fn AnimFiles.named(mut f: AnimFiles, reference: str) -> Option<u64> needs { std.sys.Fs } {
+    if reference.is_empty() || reference == "None" { return .None }
+    let path = drop_ref_package(reference)
+    match f.animation(path) {
+        .Ok(at) => .Some(at)
+        .Err(_) => {
+            if !f.missing.contains(path) { f.missing.push(path) }
+            .None
+        }
+    }
+}
+
+/// @derived ShooterGame.pdb UAnimSequence::IsValidAdditive
+priv fn anim_adds(props: Vec<DropProp>) -> bool {
+    let how = drop_text(drop_prop(props, "AdditiveAnimType"))
+    if how.is_empty() || how == "AAT_None" { return false }
+    let against = drop_text(drop_prop(props, "RefPoseType"))
+    let other = drop_ref(drop_prop(props, "RefPoseSeq"))
+    let has = !other.is_empty() && other != "None"
+    if against == "ABPT_RefPose" { return true }
+    if against == "ABPT_AnimScaled" { return has }
+    against == "ABPT_AnimFrame" && has && drop_num(drop_prop(props, "RefFrameIndex"), 0.0f32) >= 0.0f32
+}
+
+/// The group the skeleton puts a slot in.
+/// @derived ShooterGame.pdb USkeleton::BuildSlotToGroupMap, USkeleton::GetSlotGroupName
+priv fn AnimFiles.group(mut f: AnimFiles, skeleton: str, slot: str) -> str needs { std.sys.Fs } {
+    if f.skeletons.insert(skeleton.clone()) {
+        match drop_dump(f.content, skeleton) {
+            .Ok(d) => {
+                for i in 0..d.exports.len() {
+                    if d.exports[i].class_name != "Skeleton" { continue }
+                    for k in 0..d.exports[i].props.len() {
+                        if d.exports[i].props[k].name != "SlotGroups" { continue }
+                        let groups = drop_items(.Some(d.exports[i].props[k].value.clone()))
+                        for g in 0..groups.len() {
+                            let one = drop_inside(.Some(groups[g].clone()))
+                            let names = drop_items(drop_prop(one, "SlotNames"))
+                            for n in 0..names.len() { f.groups.insert("$skeleton ${umg_ascii_lower(drop_text(.Some(names[n].clone())))}", drop_text(drop_prop(one, "GroupName"))) }
+                        }
+                    }
+                }
+            }
+            .Err(_) => f.missing.push(skeleton.clone())
+        }
+    }
+    f.groups.lookup("$skeleton ${umg_ascii_lower(slot)}") ?? "DefaultGroup"
+}

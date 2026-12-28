@@ -337,6 +337,8 @@ pub struct ParticleEmitter {
     pub first_count: i32
     pub quality_scale: f32
     pub lods: Vec<ParticleLod>
+    /// Made when the graphics card moves its particles.
+    pub card: Option<ParticleCard>
 }
 
 /// @derived ShooterGame.pdb UParticleSystem
@@ -534,6 +536,7 @@ priv fn ParticleKinds.value(k: ParticleKinds, file: ParticleFile, given: Option<
         out.sub = k.number("", t, "SubEntryStride").to_u64()
         out.scale = k.number("", t, "TimeScale")
         out.bias = k.number("", t, "TimeBias")
+        out.most = k.number("", props, "MaxValue")
         if particle_find(t, "Values", 0u32) is .Some(.Array { items }) {
             for item in items { if item is .Float { v } { out.table.push(v) } }
         }
@@ -650,9 +653,9 @@ fn particle_leftover(class: str, props: UmgProps, words: Vec<str>, mut unread: V
     }
 }
 
-/// Reads an effect from the bytes of its cooked file.
+/// Reads an effect from the bytes of its cooked file. `seed` is ARK's dice, which it rolls for some numbers as it loads.
 /// @derived ShooterGame.pdb UParticleSystem, UParticleEmitter, UParticleLODLevel
-pub fn ParticleEffect.read(k: ParticleKinds, data: [u8]) -> ParticleEffect fails { Ue4Error } {
+pub fn ParticleEffect.read(k: ParticleKinds, data: [u8], mut seed: u32) -> ParticleEffect fails { Ue4Error } {
     let pkg = parse_package(data)?
     let file = ParticleFile { classes: [], props: [] }
     let root = pkg.exports.len()
@@ -674,14 +677,14 @@ pub fn ParticleEffect.read(k: ParticleKinds, data: [u8]) -> ParticleEffect fails
     for item in particle_items(props, "Emitters") {
         let at = particle_export(.Some(item.clone()))
         if at == 0u64 {
-            emitters.push(ParticleEmitter { name: "", detail: 0u8, first_count: 0i32, quality_scale: 0.0f32, lods: [] })
+            emitters.push(ParticleEmitter { name: "", detail: 0u8, first_count: 0i32, quality_scale: 0.0f32, lods: [], card: .None })
             continue
         }
         let ep = file.props[at - 1u64].clone()
         let kind = "ParticleSpriteEmitter"
         let e = ParticleEmitter {
             name: particle_text(ep, "EmitterName"), detail: k.number(kind, ep, "DetailMode").to_u8(), first_count: k.number(kind, ep, "InitialAllocationCount").to_i32()
-            quality_scale: std.f32.min(std.f32.max(k.number(kind, ep, "QualityLevelSpawnRateScale"), 0.0f32), 1.0f32), lods: []
+            quality_scale: std.f32.min(std.f32.max(k.number(kind, ep, "QualityLevelSpawnRateScale"), 0.0f32), 1.0f32), lods: [], card: .None
         }
         for level in particle_items(ep, "LODLevels") {
             let lat = particle_export(.Some(level.clone()))
@@ -723,6 +726,7 @@ pub fn ParticleEffect.read(k: ParticleKinds, data: [u8]) -> ParticleEffect fails
     }
     for item in particle_items(props, "LODDistances") { if item is .Float { v } { out.lod_distances.push(v) } }
     for item in particle_items(props, "NamedMaterialSlots") { if item is .Struct { props: s } { out.material_slots.push(particle_text(s, "Name")) } }
+    out.ready_cards(mut seed)
     out
 }
 

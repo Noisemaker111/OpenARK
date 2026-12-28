@@ -1,0 +1,411 @@
+/// Settings as tables, the way ARK makes them for the graphics card when it loads an effect: each rule is baked anew, tables are
+/// scaled, joined and thinned out, and what is left is packed in a row of colours the card reads. Every step is ARK's, since a
+/// table made another way rounds to other numbers.
+namespace blood_ark_client
+
+/// A setting's numbers at even steps of time. A row holds one set of numbers, or a low and a high one `sub` apart.
+/// @derived ShooterGame.pdb FDistributionLookupTable
+pub struct ParticleTable {
+    pub op: u8
+    pub entries: u64
+    pub stride: u64
+    pub sub: u64
+    pub scale: f32
+    pub bias: f32
+    pub v: Vec<f32>
+}
+
+/// How many rows ARK bakes, and the step between two of them as a part of the whole.
+/// @derived ShooterGame.exe BuildLookupTable, AppendLookupTable
+const PARTICLE_ROWS: u64 = 128u64
+const PARTICLE_ROW_STEP: f32 = 0.007874016f32
+
+@budget(max_heap_allocs: 0)
+priv fn particle_one_over(x: f32) -> f32 { if x == 0.0f32 { 0.0f32 } else { 1.0f32 / x } }
+
+/// The first number at a time, and one between the low and the high one.
+@budget(max_heap_allocs: 0)
+pub fn ParticleTable.low(t: ParticleTable, time: f32) -> f32 { t.between(t.rows(time), 0u64) }
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleTable.rolled(t: ParticleTable, time: f32, roll: f32) -> f32 {
+    let low = t.between(t.rows(time), 0u64)
+    (t.between(t.rows(time), t.sub) - low) * roll + low
+}
+
+/// The same numbers at any time.
+/// @derived ShooterGame.pdb BuildConstantLookupTable, BuildZeroLookupTable
+pub fn ParticleTable.steady(move v: Vec<f32>) -> ParticleTable {
+    ParticleTable { op: PARTICLE_TABLE_CURVE, entries: 1u64, stride: v.len(), sub: 0u64, scale: 0.0f32, bias: 0.0f32, v: move v }
+}
+
+/// How many numbers a set has.
+@budget(max_heap_allocs: 0)
+priv fn ParticleTable.width(t: ParticleTable) -> u64 { t.stride - t.sub }
+
+/// The time of the last row.
+@budget(max_heap_allocs: 0)
+priv fn ParticleTable.end(t: ParticleTable) -> f32 { (t.entries.to_f32() - 1.0f32) * particle_one_over(t.scale) + t.bias }
+
+/// Where in the table `t` falls: two rows, and how far from the first to the second.
+@budget(max_heap_allocs: 0)
+priv fn ParticleTable.rows(t: ParticleTable, time: f32) -> (u64, u64, f32) {
+    let at = (time - t.bias) * t.scale
+    if !(at > 0.0f32) { at = 0.0f32 }
+    let last = t.entries - 1u64
+    let whole = at.to_u64()
+    (std.num.min(whole, last) * t.stride, std.num.min(whole + 1u64, last) * t.stride, at - whole.to_f32())
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleTable.between(t: ParticleTable, r: (u64, u64, f32), k: u64) -> f32 { (t.v[r.1 + k] - t.v[r.0 + k]) * r.2 + t.v[r.0 + k] }
+
+/// The same setting in `rows` rows from `low` to `high`.
+/// @derived ShooterGame.pdb ResampleLookupTable
+priv fn ParticleTable.again(t: ParticleTable, low: f32, high: f32, rows: u64) -> ParticleTable {
+    let every = if rows < 2u64 { 0.0f32 } else { (high - low) / (rows - 1u64).to_f32() }
+    let out = ParticleTable { op: t.op, entries: rows, stride: t.stride, sub: t.sub, scale: if every <= 0.0f32 { 0.0f32 } else { 1.0f32 / every }, bias: low, v: Vec.with_capacity<f32>(rows * t.stride) }
+    for i in 0u64..rows {
+        let at = t.rows(i.to_f32() * every + low)
+        for k in 0u64..t.stride { out.v.push(t.between(at, k)) }
+    }
+    out
+}
+
+/// Over a whole life, for a table the card reads.
+/// @derived ShooterGame.pdb FComposableFloatDistribution::Resample
+pub fn ParticleTable.over_life(t: ParticleTable) -> ParticleTable { t.again(0.0f32, 1.0f32, PARTICLE_ROWS) }
+
+/// How far two tables of one setting are apart at worst.
+/// @derived ShooterGame.pdb ComputeLookupTableError
+@budget(max_heap_allocs: 0)
+priv fn ParticleTable.apart(a: ParticleTable, b: ParticleTable, low: f32, high: f32) -> f32 {
+    let worst = 0.0f32
+    let time = low
+    let step = (high - low) * 0.0078125f32
+    for _ in 0u64..PARTICLE_ROWS {
+        let (p, q) = (a.rows(time), b.rows(time))
+        for from in 0u64..(if a.sub > 0u64 { 2u64 } else { 1u64 }) {
+            let sum = 0.0f32
+            for k in 0u64..a.width() {
+                let d = a.between(p, from * a.sub + k) - b.between(q, from * b.sub + k)
+                sum += d * d
+            }
+            worst = std.f32.max(worst, std.f32.sqrt(sum))
+        }
+        time += step
+    }
+    worst
+}
+
+/// The fewest rows that still say the same.
+/// @derived ShooterGame.pdb OptimizeLookupTable
+pub fn ParticleTable.thinned(t: ParticleTable) -> ParticleTable {
+    let (low, high) = (t.bias, t.end())
+    let rows = 1u64
+    while rows < PARTICLE_ROWS {
+        let less = t.again(low, high, rows)
+        if less.apart(t, low, high) < 0.05f32 { return less }
+        rows *= 2u64
+    }
+    t.clone()
+}
+
+/// The numbers of one and the first number of the other, in one table.
+/// @derived ShooterGame.pdb AppendLookupTable
+priv fn ParticleTable.and(a: ParticleTable, b: ParticleTable) -> ParticleTable {
+    let first = if b.bias < a.bias { b.bias } else { a.bias }
+    let last = if a.end() < b.end() { b.end() } else { a.end() }
+    let every = (last - first) * PARTICLE_ROW_STEP
+    let op = if a.op == PARTICLE_TABLE_CURVE { b.op } else { a.op }
+    let w = a.width()
+    let one = op == PARTICLE_TABLE_CURVE
+    let out = ParticleTable {
+        op, entries: PARTICLE_ROWS, stride: if one { w + 1u64 } else { (w + 1u64) * 2u64 }, sub: if one { 0u64 } else { w + 1u64 }
+        scale: if every <= 0.0f32 { 0.0f32 } else { 1.0f32 / every }, bias: first, v: []
+    }
+    for i in 0u64..PARTICLE_ROWS {
+        let time = i.to_f32() * every + first
+        let (p, q) = (a.rows(time), b.rows(time))
+        for half in 0u64..(if one { 1u64 } else { 2u64 }) {
+            for k in 0u64..w { out.v.push(a.between(p, half * a.sub + k)) }
+            out.v.push(b.between(q, half * b.sub))
+        }
+    }
+    out
+}
+
+/// One table with another multiplied in or added on. A single number of the other goes for all of the first's.
+/// @derived ShooterGame.pdb ScaleLookupTableByLookupTable, AddLookupTableToLookupTable
+priv fn ParticleTable.with(a: ParticleTable, b: ParticleTable, added: bool) -> ParticleTable {
+    let first = if b.bias < a.bias { b.bias } else { a.bias }
+    let last = if a.end() < b.end() { b.end() } else { a.end() }
+    let every = (last - first) * PARTICLE_ROW_STEP
+    let op = if a.op == PARTICLE_TABLE_CURVE { b.op } else { a.op }
+    let (w, bw) = (a.width(), b.width())
+    let one = op == PARTICLE_TABLE_CURVE
+    let out = ParticleTable {
+        op, entries: PARTICLE_ROWS, stride: if one { w } else { w * 2u64 }, sub: if one { 0u64 } else { w }
+        scale: if every <= 0.0f32 { 0.0f32 } else { 1.0f32 / every }, bias: first, v: []
+    }
+    for i in 0u64..PARTICLE_ROWS {
+        let time = i.to_f32() * every + first
+        let (p, q) = (a.rows(time), b.rows(time))
+        for half in 0u64..(if one { 1u64 } else { 2u64 }) {
+            for k in 0u64..w {
+                let x = a.between(p, half * a.sub + k)
+                let y = b.between(q, half * b.sub + k % bw)
+                out.v.push(if added { y + x } else { y * x })
+            }
+        }
+    }
+    out
+}
+
+/// @derived ShooterGame.pdb FComposableFloatDistribution::ScaleByDistribution, FComposableVectorDistribution::ScaleByVectorDistribution
+pub fn ParticleTable.times_rule(t: ParticleTable, v: ParticleValue, wide: bool) -> ParticleTable { t.with(v.baked(wide), false) }
+
+/// Nothing is added for a setting without a rule.
+/// @derived ShooterGame.pdb FComposableVectorDistribution::AddDistribution
+pub fn ParticleTable.plus_rule(t: ParticleTable, v: ParticleValue, wide: bool) -> ParticleTable {
+    if v.rule.len() == 0u64 { return t.clone() }
+    t.with(v.baked(wide), true)
+}
+
+/// Each of its three numbers times one of `by`, and one of `more` on top.
+/// @derived ShooterGame.pdb ScaleLookupTableByConstants, AddConstantToLookupTable
+@budget(max_heap_allocs: 0)
+pub fn ParticleTable.scale_by(mut t: ParticleTable, by: ParticleVec) {
+    let n: [f32; 3] = [by.x, by.y, by.z]
+    for i in 0u64..t.v.len() { t.v[i] = n[i % 3u64] * t.v[i] }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleTable.raise_by(mut t: ParticleTable, by: ParticleVec) {
+    let n: [f32; 3] = [by.x, by.y, by.z]
+    for i in 0u64..t.v.len() { t.v[i] = n[i % 3u64] + t.v[i] }
+}
+
+/// @derived ShooterGame.pdb FComposableFloatDistribution::ScaleByConstant
+@budget(max_heap_allocs: 0)
+pub fn ParticleTable.scale_all(mut t: ParticleTable, by: f32) { for i in 0u64..t.v.len() { t.v[i] = by * t.v[i] } }
+
+/// The lowest of number `k`, and the highest: of the low sets one, of the high sets the other.
+/// @derived ShooterGame.pdb FDistributionLookupTable::GetRange
+@budget(max_heap_allocs: 0)
+priv fn ParticleTable.range(t: ParticleTable, k: u64) -> (f32, f32) {
+    let low = t.v[k]
+    let high = t.v[t.sub + k]
+    for i in 1u64..t.entries {
+        if t.v[i * t.stride + k] < low { low = t.v[i * t.stride + k] }
+        if high < t.v[i * t.stride + t.sub + k] { high = t.v[i * t.stride + t.sub + k] }
+    }
+    (low, high)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleTable.lowest_three(t: ParticleTable) -> ParticleVec { ParticleVec { x: t.range(0u64).0, y: t.range(1u64).0, z: t.range(2u64).0 } }
+
+@budget(max_heap_allocs: 0)
+pub fn ParticleTable.highest_three(t: ParticleTable) -> ParticleVec { ParticleVec { x: t.range(0u64).1, y: t.range(1u64).1, z: t.range(2u64).1 } }
+
+/// The same between 0 and 1, and what brings it back: how much to scale it by and what to add.
+/// @derived ShooterGame.pdb FComposableFloatDistribution::Normalize
+pub fn ParticleTable.in_one(t: ParticleTable) -> (ParticleTable, f32, f32) {
+    let (low, high) = t.range(0u64)
+    let long = high - low
+    let by = if std.f32.abs(long) > 0.00000001f32 { 1.0f32 / long } else { 1.0f32 }
+    let out = t.clone()
+    for i in 0u64..out.v.len() { out.v[i] = (-low + out.v[i]) * by }
+    (out, long, low)
+}
+
+/// A table of four from the first two numbers of one and one number each of two others.
+/// @derived ShooterGame.pdb FComposableDistribution::BuildVector4, SliceLookupTable
+pub fn ParticleTable.two_and_two(a: ParticleTable, b: ParticleTable, c: ParticleTable) -> ParticleTable {
+    let one = a.op == PARTICLE_TABLE_CURVE
+    let two = ParticleTable { op: a.op, entries: a.entries, stride: if one { 2u64 } else { 4u64 }, sub: if one { 0u64 } else { 2u64 }, scale: a.scale, bias: a.bias, v: [] }
+    for i in 0u64..a.entries {
+        for half in 0u64..(if one { 1u64 } else { 2u64 }) { for k in 0u64..2u64 { two.v.push(a.v[i * a.stride + half * a.sub + k]) } }
+    }
+    two.and(b).and(c).thinned()
+}
+
+/// @derived ShooterGame.pdb FComposableDistribution::BuildVector4
+pub fn ParticleTable.four(a: ParticleTable, b: ParticleTable, c: ParticleTable, d: ParticleTable) -> ParticleTable { a.and(b).and(c).and(d).thinned() }
+
+/// A colour and its alpha.
+pub fn ParticleTable.three_and_one(a: ParticleTable, b: ParticleTable) -> ParticleTable { a.and(b).thinned() }
+
+/// Four numbers a row packed in a colour each, and what unpacks them.
+/// @derived ShooterGame.pdb FGPUSpriteResourceData
+pub struct ParticleSamples {
+    pub scale: [f32; 4]
+    pub bias: [f32; 4]
+    /// None when all rows would be the same.
+    pub packed: Vec<u32>
+}
+
+/// @derived ShooterGame.pdb FComposableDistribution::QuantizeVector4
+pub fn ParticleTable.packed(t: ParticleTable) -> ParticleSamples {
+    let out = ParticleSamples { scale: [0.0f32, 0.0f32, 0.0f32, 0.0f32], bias: [0.0f32, 0.0f32, 0.0f32, 0.0f32], packed: [] }
+    let by: [f32; 4] = [0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    for k in 0u64..4u64 {
+        let (low, high) = (t.v[k], t.v[k])
+        for i in 1u64..t.entries {
+            let x = t.v[i * t.stride + k]
+            if x < low { low = x }
+            if high < x { high = x }
+        }
+        out.scale[k] = high - low
+        out.bias[k] = low
+        by[k] = if high - low <= 0.0001f32 { 0.0f32 } else { 1.0f32 / (high - low) * 255.0f32 }
+    }
+    if t.entries == 1u64 { return out }
+    // A colour in memory is blue, green, red, alpha.
+    let shifts: [u32; 4] = [16u32, 8u32, 0u32, 24u32]
+    for i in 0u64..t.entries {
+        let word = 0u32
+        for k in 0u64..4u64 {
+            let n = ((t.v[i * t.stride + k] - out.bias[k]) * by[k]).to_i32()
+            word |= std.i32.cast_unsigned(std.num.min(std.num.max(n, 0i32), 255i32)) << shifts[k]
+        }
+        out.packed.push(word)
+    }
+    out
+}
+
+/// The rule of a setting made into a table, whatever table the file has. Without a rule, or by a rule that the game names, all 0.
+/// @derived ShooterGame.pdb UDistributionFloat::BuildLookupTable, UDistributionVector::BuildLookupTable, FComposableFloatDistribution::Initialize, FComposableVectorDistribution::Initialize
+pub fn ParticleValue.baked(v: ParticleValue, wide: bool) -> ParticleTable {
+    let w = if wide { 3u64 } else { 1u64 }
+    if v.rule.len() == 0u64 || v.rule[0u64].kind == ParticleRuleKind.Named { return ParticleTable.steady(Vec.filled(w, 0.0f32)) }
+    let r = v.rule[0u64]
+    let low = 0.0f32
+    let high = 0.0f32
+    if (r.kind == ParticleRuleKind.Curve || r.kind == ParticleRuleKind.BetweenCurves) && r.keys.len() > 0u64 {
+        low = 340000000000000000000000000000000000000.0f32
+        high = -340000000000000000000000000000000000000.0f32
+        for k in r.keys {
+            low = std.f32.min(low, k.at)
+            high = std.f32.max(high, k.at)
+        }
+    }
+    let every = (high - low) * PARTICLE_ROW_STEP
+    let op = r.table_kind()
+    let one = op == PARTICLE_TABLE_CURVE
+    let out = ParticleTable { op, entries: PARTICLE_ROWS, stride: if one { w } else { w * 2u64 }, sub: if one { 0u64 } else { w }, scale: if 0.0f32 < every { 1.0f32 / every } else { 0.0f32 }, bias: low, v: [] }
+    for i in 0u64..PARTICLE_ROWS {
+        let (a, b) = r.pair(i.to_f32() * every + low, wide)
+        for half in 0u64..(if one { 1u64 } else { 2u64 }) {
+            let n = if half == 0u64 { a } else { b }
+            out.v.push(n.x)
+            if wide {
+                out.v.push(n.y)
+                out.v.push(n.z)
+            }
+        }
+    }
+    out
+}
+
+/// @derived ShooterGame.pdb UDistributionFloat::GetOperation, UDistributionVector::GetOperation and those of what derives from them
+@budget(max_heap_allocs: 0)
+priv fn ParticleRule.table_kind(r: ParticleRule) -> u8 {
+    let rolled = if r.extremes { PARTICLE_TABLE_EXTREME } else { PARTICLE_TABLE_RANDOM }
+    if r.kind == ParticleRuleKind.Between { return if r.low == r.high { PARTICLE_TABLE_CURVE } else { rolled } }
+    if r.kind == ParticleRuleKind.BetweenCurves { return if r.keys.len() == 1u64 && r.keys[0u64].low == r.keys[0u64].high { PARTICLE_TABLE_CURVE } else { rolled } }
+    PARTICLE_TABLE_CURVE
+}
+
+/// The low and the high numbers of the rule at a time.
+/// @derived ShooterGame.pdb UDistributionFloat::InitializeRawEntry, UDistributionVector::InitializeRawEntry and those of what derives from them
+@budget(max_heap_allocs: 0)
+priv fn ParticleRule.pair(r: ParticleRule, t: f32, wide: bool) -> (ParticleVec, ParticleVec) {
+    if r.kind == ParticleRuleKind.Fixed {
+        let n = if wide { particle_locked(r.low, r.locked) } else { r.low }
+        return (n, n)
+    }
+    if r.kind == ParticleRuleKind.Curve {
+        let n = r.curve(t).0
+        if wide { n = particle_locked(n, r.locked) }
+        return (n, n)
+    }
+    if r.kind == ParticleRuleKind.Between {
+        if !wide { return (r.low, r.high) }
+        let low = ParticleVec { x: particle_mirrored(r.mirror[0u64], r.low.x, r.high.x), y: particle_mirrored(r.mirror[1u64], r.low.y, r.high.y), z: particle_mirrored(r.mirror[2u64], r.low.z, r.high.z) }
+        return (particle_locked(low, r.locked), particle_locked(r.high, r.locked))
+    }
+    let (low, high) = r.curve(t)
+    if !wide { return (low, high) }
+    if r.mirror[0u64] == 0u8 { high.x = low.x } else if r.mirror[0u64] == 2u8 { high.x = -low.x }
+    if r.mirror[1u64] == 0u8 { high.y = low.y } else if r.mirror[1u64] == 2u8 { high.y = -low.y }
+    if r.mirror[2u64] == 0u8 { high.z = low.z } else if r.mirror[2u64] == 2u8 { high.z = -low.z }
+    (particle_locked(low, r.locked), particle_locked(high, r.locked))
+}
+
+/// The highest number a setting ever has, of three the highest of all.
+/// @derived ShooterGame.pdb FRawDistributionFloat::GetOutRange, FRawDistributionVector::GetOutRange
+@budget(max_heap_allocs: 0)
+pub fn ParticleValue.highest(v: ParticleValue, wide: bool) -> f32 {
+    if v.table.len() > 0u64 && v.entries > 0u64 { return v.most }
+    if v.rule.len() == 0u64 { return 0.0f32 }
+    let r = v.rule[0u64]
+    match r.kind {
+        .Named => if wide { r.low.top() } else { r.low.x }
+        .Fixed => if wide { particle_locked(r.low, r.locked).top() } else { r.low.x }
+        .Between => if wide { particle_locked(r.high, r.locked).top() } else { r.high.x }
+        .Curve => {
+            let n = r.bounds(false)
+            if wide { particle_locked(n, r.locked).top() } else { n.x }
+        }
+        .BetweenCurves => {
+            let (low, high) = (r.bounds(false), r.bounds(true))
+            if wide { std.f32.max(particle_locked(low, r.locked).top(), particle_locked(high, r.locked).top()) } else { std.f32.max(low.x, high.x) }
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ParticleVec.top(v: ParticleVec) -> f32 { std.f32.max(std.f32.max(v.x, v.y), v.z) }
+
+/// The highest a curve goes, on its way between keys too.
+/// @derived ShooterGame.pdb FInterpCurve::CalcBounds, CurveFindIntervalBounds
+@budget(max_heap_allocs: 0)
+priv fn ParticleRule.bounds(r: ParticleRule, high: bool) -> ParticleVec {
+    if r.keys.len() == 0u64 { return PARTICLE_ZERO }
+    let top = if high { r.keys[0u64].high } else { r.keys[0u64].low }
+    for i in 1u64..r.keys.len() {
+        let (p, q) = (r.keys[i - 1u64], r.keys[i])
+        let (a, b, leave, arrive) = if high { (p.high, q.high, p.leave_high, q.arrive_high) } else { (p.low, q.low, p.leave_low, q.arrive_low) }
+        top.x = particle_top_between(top.x, p.mode, p.at, q.at, a.x, leave.x, b.x, arrive.x)
+        top.y = particle_top_between(top.y, p.mode, p.at, q.at, a.y, leave.y, b.y, arrive.y)
+        top.z = particle_top_between(top.z, p.mode, p.at, q.at, a.z, leave.z, b.z, arrive.z)
+    }
+    top
+}
+
+@budget(max_heap_allocs: 0)
+priv fn particle_top_between(top: f32, mode: u8, t0: f32, t1: f32, p0: f32, leave: f32, p1: f32, arrive: f32) -> f32 {
+    let most = std.f32.max(top, p1)
+    if mode == 0u8 || mode == 2u8 { return most }
+    let span = t1 - t0
+    let a1 = arrive * span
+    let l1 = leave * span
+    let a = (l1 * 3.0f32 + p0 * 6.0f32 + a1 * 3.0f32) - p1 * 6.0f32
+    let b = p1 * 6.0f32 - (l1 * 4.0f32 + p0 * 6.0f32 + a1 * 2.0f32)
+    let d = b * b - a * 4.0f32 * l1
+    if !(d > 0.0f32) { return most }
+    let root = std.f32.sqrt(d)
+    let k = 1.0f32 / (a * 2.0f32)
+    let turns: [f32; 2] = [(root - b) * k, (-b - root) * k]
+    for x in turns {
+        let at = span * x + t0
+        if t0 < at && at < t1 {
+            let x2 = x * x
+            let x3 = x2 * x
+            most = std.f32.max(most, ((x3 - x2 * 2.0f32) + x) * l1 + ((x3 * 2.0f32 - x2 * 3.0f32) + 1.0f32) * p0 + (x3 - x2) * a1 + (x3 * -2.0f32 + x2 * 3.0f32) * p1)
+        }
+    }
+    most
+}
