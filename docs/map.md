@@ -14,3 +14,12 @@ It shows the wild dinos alive on the server, counted by the server, never guesse
 ## Checking it
 
 The payload builds only on Windows. `cargo test -p ark-render map::` there runs the map tests, and `render_map_screens` writes the screens as PNGs to `OPENARK_MAP_PREVIEW_OUT` (ARK's UI textures from `OPENARK_UI_TEXTURES`, the map picture from `OPENARK_PREVIEW_MAP`). The counts in those screens are test data.
+
+## The map picture
+
+`ark-render/tools/gen-map-art-terrain.ts` bakes The Island from its own level files: landscape heights and ground layers, sea and water volumes, biome volumes and every placed tree and boulder.
+
+- `extract` reads the client's `Content/` (the dedicated server's textures have no pixels) into one grid file; `shade` paints `TheIsland_relief.png` (2048) and `TheIsland_relief_detail.png` (4096) from the grid alone, so the look can be retuned without the game.
+- The client shows the overview, switches the full map to the sharp one from 2x zoom (`map/tiles.rs`), and falls back to the older `terrain` picture when `relief` is not served.
+- Players see the new pictures only once both files are in the server's `maps-art/` folder, which is a publish.
+- Other maps are not baked yet; they keep the older pictures.
