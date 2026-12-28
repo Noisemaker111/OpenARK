@@ -55,6 +55,7 @@ Survivors' whistles (follow, stay, move, attack, stance, follow distance, land) 
 Inventories take custom folders and a tame can be named.
 A tribe can demolish its structures for half the cooked cost, and what rested on a piece comes down with it.
 Selectors and sequences use the same child search on entry and after a child ends. The whole list checks both against ARK with `bash tools/stock-answers.sh UBTComposite`.
+A Simple Parallel accepts a subtree only on its background branch. Each parallel keeps its own main task's wait timer while the background branch runs, even when another parallel starts inside it.
 The script VM resolves each Blueprint node by package, including in subtrees. A placement keeps its own settings over the defaults of its class. The exported object name no longer overwrites the name that scripts look up.
 A RunBehavior task uses the tree assigned on the task first, then the property on its controller. An empty choice fails that task. Repeated placements keep their original package and export number, and recursive references are reported.
 A task that finishes during a delay keeps its answer until the next tree step. Aborting a task cancels its old delays before its abort event. Decorators receive the result at their own position in the list, and an aborted branch skips those completion events.
