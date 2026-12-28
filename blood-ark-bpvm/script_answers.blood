@@ -420,13 +420,15 @@ fn AskedClass.keep(mut k: AskedClass) {
 }
 
 fn AskedClass.object(mut k: AskedClass, name: str, class: str) {
-    let id = k.host.memory.spawn_object(name, class_text(class))
+    // A class's own first object goes by the name everything of ours looks it up by.
+    let called = if name.starts_with("default ") { "Default__${class_text(name[8u64..name.len()].clone())}" } else { name.clone() }
+    let id = k.host.memory.spawn_object(called, class_text(class))
     // Spoken of before: that one is this one.
     if k.cast.ids.lookup(name) is .Some(was) {
         if k.host.memory.objects.remove(id.id) is .Some(o) {
             let same = o
             same.id = was
-            k.host.memory.named_objects.insert(ascii_lower(name), was)
+            k.host.memory.named_objects.insert(ascii_lower(called), was)
             k.host.memory.objects.insert(was.id, move same)
         }
         return
