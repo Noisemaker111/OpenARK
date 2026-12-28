@@ -273,7 +273,9 @@ test "stock melee segment reaches a cooked dino capsule ahead and cannot reach b
 @tag("game-files")
 test "engram costs and level points come from the cooked game data" {
     provide { std.sys.Host } {
-        let book = load_engram_book(find_ark_content_roots(""))
+        let roots = find_ark_content_roots("")
+        let (book, sheet) = read_engram_book(roots)
+        book.add_engrams(roots, mut sheet)
         assert book.is_loaded()
         // (kind, required character level, engram points)
         let want = [(ITEM_STONE_PICK, 1i32, 0i32), (ITEM_TORCH, 1i32, 0i32), (ITEM_CAMPFIRE, 2i32, 3i32), (ITEM_SPEAR, 2i32, 3i32), (ITEM_STONE_HATCHET, 2i32, 3i32)]

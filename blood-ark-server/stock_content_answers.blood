@@ -12,6 +12,8 @@ struct AskedContent {
     entries: Map<str, str>
     colour_names: Vec<str>
     engrams: EngramBook
+    /// The same with the engrams of one mod our server runs, and that mod's name.
+    mod_engrams: (str, EngramBook)
     subject: str
     colours: Vec<Vec<ColourChoice>>
     mission: Option<MissionPay>
@@ -35,6 +37,7 @@ fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
         roots: ArkMapRoots.empty(),
         colour_names: Vec.new<str>(),
         engrams: EngramBook.empty(),
+        mod_engrams: ("", EngramBook.empty()),
         subject: "",
         colours: Vec.new<Vec<ColourChoice>>(),
         mission: .None,
@@ -48,7 +51,8 @@ fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
     out.roots.content_root = move folder
     out.roots = out.roots.with_mod_folders().remembering()
     out.colour_names = read_colour_names(out.roots)
-    out.engrams = load_engram_book(out.roots)
+    let (book, sheet) = read_engram_book(out.roots)
+    out.engrams = out.with_engrams(move book, move sheet)
     out
 }
 
@@ -82,7 +86,7 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
     if function.starts_with("APrimalBuff::") { return if c.available() { .Some(c.buffs.answer(c.roots, q)) } else { .None } }
     if function == "UPrimalColorSet::GetRandomColorDefinitionIndex" { return if c.available() { .Some(c.answer_colours(q)) } else { .None } }
     if function == "UPrimalGameData::GetDinoEntry" { return if c.available() { .Some(c.creature_entry(q)) } else { .None } }
-    if function == "UPrimalEngramEntry::MeetsEngramRequirements" { return if c.available() { .Some(c.answer_engrams(q)) } else { .None } }
+    if function == "UPrimalEngramEntry::MeetsEngramRequirements" || function == ENGRAM_ASKED_FOR || function == ENGRAM_GIVEN { return if c.available() { .Some(c.answer_engrams(function, q)) } else { .None } }
     if asks_an_item_rule(function) { return if c.available() { .Some(c.answer_item_rules(function, q)) } else { .None } }
     if asks_item_setup(function) { return if c.available() { .Some(c.answer_item_setup(function, q)) } else { .None } }
     if asks_a_use(function) { return if c.available() { .Some(c.answer_item_use(function, q)) } else { .None } }

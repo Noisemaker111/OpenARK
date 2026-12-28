@@ -52,3 +52,35 @@ test "structure events: a class with scripts for being placed and switched runs 
         assert !srv.structure_has(srv.structures.loaded_kind("BeeHive_C"), "BPContainerActivated")
     }
 }
+
+@tag("game-files")
+test "structure events: a command a player's game sends reaches the script of the structure it names" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Commands")
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        // An auto turret's own script: a level is twenty times what the menu sent, kept within 0 to 20, for its own tribe alone.
+        let turret = srv.sets_down("StructureTurretBaseBP_C")
+        let guid = srv.structures.structures[turret].actor_guid
+        assert srv.script_command(pi, number_command(guid, "MinLevel", 3i32))
+        assert srv.piece_holds(turret, "MinDinoLevel").as_i32() == 60i32
+        assert srv.script_command(pi, number_command(guid, "MaxLevel", 99i32))
+        assert srv.piece_holds(turret, "MaxDinoLevel").as_i32() == 400i32
+        // A piece with no script for commands takes none.
+        srv.actors.px[0] += 1000.0f32
+        let hive = srv.sets_down("BeeHive_C")
+        assert !srv.script_command(pi, number_command(srv.structures.structures[hive].actor_guid, "MinLevel", 3i32))
+        srv.structures.structures[turret].owner_tribe_id += 1i32
+        assert srv.script_command(pi, number_command(guid, "MinLevel", 5i32))
+        assert srv.piece_holds(turret, "MinDinoLevel").as_i32() == 60i32
+    }
+}
+
+/// `ServerProcessNetExecCommand` with one whole number, as a menu sends it.
+priv fn number_command(to: NetworkGuid, command: str, n: i32) -> Vec<RepPropValue> {
+    let none = NetworkGuid.invalid()
+    [.Object { v: to }, .Name { v: .Dynamic { text: command.clone(), number: 0i32 } }, .Struct { fields: [
+        .Int32 { v: n }, .Int32 { v: 0i32 }, .Int32 { v: 0i32 }, .Float { v: 0.0f32 }, .Float { v: 0.0f32 }, .Float { v: 0.0f32 },
+        .Object { v: none }, .Object { v: none }, .Object { v: none }, .Str { v: "" },
+    ] }]
+}

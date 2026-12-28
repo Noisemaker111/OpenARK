@@ -41,7 +41,17 @@ pub fn content_parts(key: str) -> Vec<ContentPart> {
     if blend_space_parts(key) is .Some(parts) { return parts }
     if blueprint_parts(key) is .Some(parts) { return parts }
     if particle_parts(key) is .Some(parts) { return parts }
+    if material_parts(key) is .Some(parts) { return parts }
     []
+}
+
+pub fn Entry.is_call(e: Entry) -> bool { e.family == "call it sends" || e.family == "call it answers" }
+
+/// All there is to compare about a call. When one is sent is up to the functions that send it, which are on the list themselves.
+pub fn call_parts(key: str, sent: bool) -> Vec<ContentPart> {
+    let number = ContentPart { name: "which number it has", by: ["FClassNetCacheMgr::GetClassNetCache"] }
+    if sent { return [number, ContentPart { name: "how it is written", by: ["FRepLayout::SendPropertiesForRPC"] }] }
+    [number, ContentPart { name: "how it is read", by: ["FRepLayout::ReceivePropertiesForRPC"] }, ContentPart { name: "what it does", by: ["${key}_Implementation", key.clone()] }]
 }
 
 /// Which functions' answers say something of each of ARK's files, from the text of `verdicts.tsv`: `!` before those that differ.

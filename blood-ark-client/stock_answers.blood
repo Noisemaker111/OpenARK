@@ -115,6 +115,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let screen = AskedScreen { package: "", rows: [] }
     let card = EffectCard.none()
     let poses = PoseFiles.here()
+    let game = "${std.sys.Env.var("HOME") ?? ""}/$MATERIAL_FILES"
+    let materials = WornFiles.none(game, true)
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -141,6 +143,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
                 let ours = if particle_answer(function, kinds, mut card, c[1], n)? is .Some(x) { x }
                     else if screen.answer(function, c[1], n)? is .Some(x) { x }
+                    else if wire_answer(function, c[1], n) is .Some(x) { x }
+                    else if materials_answer(function, game, mut materials, c[1])? is .Some(x) { x }
                     else if poses.answer(function, c[1], n)? is .Some(x) { x }
                     else { answer_like_ark(function, tables, n) ?? break }
                 if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }

@@ -111,3 +111,32 @@ test "a wait takes its time, a cooldown keeps a child out and a service ticks at
     steps(mut run, tree, mut host, 8u32, 0.25f32)
     assert(host.log == ["once", "tick look", "tick look", "tick look"])
 }
+
+test "a parallel runs beside its task while the task lasts, and stops with it" {
+    let root = node(.Sequence, "root")
+    root.children = [child(1u64, []), child(4u64, [])]
+    let both = node(.Parallel, "both")
+    both.children = [child(2u64, []), child(3u64, [])]
+    let wait = node(.Wait, "wait")
+    wait.value = 1.0f32
+    let tree = BehaviorTree { nodes: [move root, move both, move wait, node(.Task, "move"), node(.Task, "after")], root: 0u64, unrun: [] }
+    let host = Told {}
+    host.ends.insert("move", BT_SUCCEEDED)
+    let run = BtRun.fresh()
+    steps(mut run, tree, mut host, 3u32, 0.25f32)
+    // The task goes on, so what is beside it is run again each time it ends.
+    assert(host.log == ["move", "move", "move"])
+    steps(mut run, tree, mut host, 3u32, 0.25f32)
+    assert(host.log == ["move", "move", "move", "move", "after"])
+
+    let outer = node(.Parallel, "both")
+    outer.children = [child(1u64, []), child(2u64, [])]
+    let short = node(.Wait, "wait")
+    short.value = 0.25f32
+    let stops = BehaviorTree { nodes: [move outer, move short, node(.Task, "move")], root: 0u64, unrun: [] }
+    let other = Told {}
+    let again = BtRun.fresh()
+    steps(mut again, stops, mut other, 2u32, 0.25f32)
+    // The wait over, what runs beside it stops, and the tree begins again.
+    assert(other.log == ["move", "abort move", "move"])
+}
