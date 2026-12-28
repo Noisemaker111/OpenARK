@@ -45,7 +45,7 @@ test "cooked sight, wander, reach and temperament match the dumped Blueprints" {
         let .Some(raptor) = load_dino_ai(roots, species_asset(SPECIES_RAPTOR).bp_package, teams) else { assert false; return }
         assert raptor.temperament() == TEMPER_AGGRESSIVE && raptor.hunts_players
         assert raptor.sight_range == 4000.0f32 && raptor.attack_range == 350.0f32 && raptor.melee_damage == 15.0f32
-        assert raptor.walk_speed == 480.0f32 && f32_abs(raptor.run_modifier - 2.3f32) < 0.001f32
+        assert raptor.walk_speed == 480.0f32 && f32_abs(raptor.speeds.running - 2.3f32) < 0.001f32
         let .Some(trike) = load_dino_ai(roots, species_asset(SPECIES_TRIKE).bp_package, teams) else { assert false; return }
         assert trike.temperament() == TEMPER_NEUTRAL && trike.notify_range == 7000.0f32 && trike.follow_stop == 400.0f32
         let .Some(rex) = load_dino_ai(roots, species_asset(SPECIES_REX).bp_package, teams) else { assert false; return }
@@ -279,10 +279,11 @@ test "a wild creature walks and runs at its class's own parts of its speed" {
     let speeds = CreatureSpeeds.plain()
     speeds.run_wild = 0.9f32
     speeds.walk_tamed = 0.7f32
-    let (walk, run) = speeds.walk_and_run(2.3f32, false, false, false)
-    assert walk == 1.0f32 && f32_abs(run - 2.07f32) < 0.001f32
-    let (tame_walk, tame_run) = speeds.walk_and_run(2.3f32, true, false, false)
-    assert tame_walk == 0.7f32 && f32_abs(tame_run - 2.3f32) < 0.001f32
+    speeds.running = 2.3f32
+    let wild = PaceScene.of(MODE_WALKING, false, false)
+    let tame = PaceScene.of(MODE_WALKING, true, false)
+    assert speeds.modifier(wild) == 1.0f32 && f32_abs(speeds.modifier(PaceScene { runs: true, ..wild }) - 2.07f32) < 0.001f32
+    assert speeds.modifier(tame) == 0.7f32 && f32_abs(speeds.modifier(PaceScene { runs: true, ..tame }) - 2.3f32) < 0.001f32
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::AddToAggro (0x005b0bf0)

@@ -232,15 +232,15 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
             for i in 0..list.len() { all = both(all, c.same(host, list[i], ours[i])) }
             all
         }
-        .Fields { names, values, .. } => {
+        .Fields { kind, names, values } => {
             let all = Same.Yes
-            for i in 0..names.len() { all = both(all, c.same(host, values[i], field_of(v, names[i], i))) }
+            for i in 0..names.len() { all = both(all, c.same(host, values[i], field_of(v, kind, names[i], i))) }
             all
         }
     }
 }
 
-priv fn field_of(v: Value, name: str, at: u64) -> Value {
+priv fn field_of(v: Value, kind: str, name: str, at: u64) -> Value {
     match v {
         .Vector(x) => .Float(if at == 0u64 { x.x } else if at == 1u64 { x.y } else { x.z })
         .Rotator(x) => .Float(if at == 0u64 { x.pitch } else if at == 1u64 { x.yaw } else { x.roll })
@@ -248,8 +248,9 @@ priv fn field_of(v: Value, name: str, at: u64) -> Value {
         .Transform(x) => if at == 0u64 { .Quat(x.rotation) } else if at == 1u64 { .Vector(x.translation) } else { .Vector(x.scale3d) }
         .Struct { fields, .. } => {
             for i in 0..fields.len() { if eq_ignore_ascii_case(fields[i].name, name) { return fields[i].val.clone() } }
-            .None
+            struct_start(ascii_lower(kind), ascii_lower(name)) ?? .None
         }
+        .None => struct_start(ascii_lower(kind), ascii_lower(name)) ?? .None
         _ => .None
     }
 }
@@ -303,9 +304,9 @@ fn Cast.same_thing(c: Cast, host: ArkNativeHost, s: str, v: Value) -> Same {
 /// Where a struct or a list first differs, or nothing when it is no such thing.
 fn Cast.where_differs(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> str {
     match t {
-        .Fields { names, values, .. } => {
+        .Fields { kind, names, values } => {
             for i in 0..names.len() {
-                let ours = field_of(v, names[i], i)
+                let ours = field_of(v, kind, names[i], i)
                 if c.same(host, values[i], ours) == Same.No {
                     let inside = c.where_differs(host, values[i], ours)
                     return if inside.is_empty() { "at ${names[i]} ours is ${c.shown(host, ours)}; " } else { "${names[i]}.$inside" }
@@ -373,7 +374,9 @@ fn AskedClass.load(mut k: AskedClass, content: str) needs { std.sys.Fs } {
 fn AskedClass.load_files(mut k: AskedClass, content: str, chain: Vec<str>) needs { std.sys.Fs } {
     for i in 0..chain.len() {
         if chain[i].len() < 6u64 || !k.files.insert(chain[i].clone()) { continue }
-        let raw = std.sys.Fs.read("$content/${chain[i][6u64..chain[i].len()]}.uasset") catch { std.sys.IoError { .. } => { k.loaded = "no file ${chain[i]}"; return } }
+        let at = "$content/${chain[i][6u64..chain[i].len()]}"
+        // A map's file is named otherwise.
+        let raw = std.sys.Fs.read("$at.uasset") catch { std.sys.IoError { .. } => std.sys.Fs.read("$at.umap") catch { std.sys.IoError { .. } => { k.loaded = "no file ${chain[i]}"; return } } }
         let _ = load_package_bytes(raw.view_of(), mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
     }
 }
@@ -636,6 +639,8 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 k.load_files(content, c[3].split("|"))
                 k.object(c[1], c[2])
             }
+            // Classes a script makes something of.
+            "makes" => k.load_files(content, c[1].split("|"))
             "stands" => if k.cast.ids.lookup(c[1]) is .Some(id) {
                 let at = Vec3.new(place_of(c[2]), place_of(c[3]), place_of(c[4]))
                 k.places.insert(id.id, Transform { rotation: Quat.new(0.0f32, 0.0f32, 0.70710677f32, 0.70710677f32), translation: at, scale3d: Vec3.one() })

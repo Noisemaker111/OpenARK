@@ -967,12 +967,13 @@ pub fn read_cooked_container_blueprints(roots: ArkMapRoots, class_path: str) -> 
         let engram = (all_engrams ?? false) || (i < choices.len() && match choices[i] {
             .BoolItem { v } => v == 1u8, .Byte { v } => v == 1u8, _ => false,
         })
-        if !engram && !(force_bp ?? false) { continue }
         let package = package_of_class_path(path)
-        let stats = read_cooked_class_bool(roots, package.clone(), "bUseItemStats") ?? false
-        let flags = (if engram { 3u32 } else { 1u32 }) | (if hide ?? false { 64u32 } else { 0u32 }) | (if stats { 65536u32 } else { 0u32 })
-        let starts = read_cooked_class_f32(roots, package.clone(), "NewItemDurabilityOverride") ?? -1.0f32
-        let wears = starts > 0.0f32 && (read_cooked_class_bool(roots, package, "bUseItemDurability") ?? false)
+        let c = read_class_settings(roots, package)
+        let start = starts_in_bag(c, force_bp ?? false, hide ?? false)
+        if !engram && !start.blueprint { continue }
+        let flags = (if engram { 3u32 } else { 1u32 }) | (if start.hidden { 64u32 } else { 0u32 }) | (if c.on("bUseItemStats") { 65536u32 } else { 0u32 })
+        let starts = c.number_or("NewItemDurabilityOverride", -1.0f32)
+        let wears = starts > 0.0f32 && c.on("bUseItemDurability")
         out.push(CookedInventoryBlueprint { blueprint_path: path.clone(), flags, durability: if wears { starts } else { 0.0f32 } })
     }
     out

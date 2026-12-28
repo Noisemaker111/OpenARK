@@ -1,0 +1,254 @@
+/// What each node of our animation graphs does by itself while they play, as ARK was asked (`client-answers/graph_node_questions.py`).
+namespace blood_ark_client
+
+/// The functions that are no node's own: what is asked of them, and of which nodes (none: all).
+priv fn asked_beside(function: str) -> Option<(str, Vec<AnimDoes>)> {
+    let bends: Vec<AnimDoes> = [.BendsBone, .LooksAt, .CopiesBone]
+    match function {
+        "FAnimationRuntime::GetPoseFromSequence" => .Some(("shows", [.PlaysSequence, .HoldsSequence]))
+        "UAnimInstance::SequenceEvaluatePose" => .Some(("shows", [.PlaysSequence, .HoldsSequence]))
+        "UAnimInstance::BlendRotationOffset" => .Some(("shows", [.Aims]))
+        "FAnimationRuntime::BlendAdditivePose" => .Some(("adds", [.Adds]))
+        "FAnimationRuntime::BlendLocalPosesPerBoneWeights" => .Some(("layers", [.Layers]))
+        "FAnimationRuntime::BlendMeshPosesPerBoneWeights" => .Some(("layers in body", [.Layers]))
+        "FAnimationRuntime::CreateMaskWeights" => .Some(("masks", [.Layers]))
+        "FA2CSPose::ConvertToLocalPoses" => .Some(("shows", [.ToParents]))
+        "FA2CSPose::AllocateLocalPoses" => .Some(("body", [.ToBody]))
+        "FA2CSPose::LocalBlendCSBoneTransforms" => .Some(("body bent", bends))
+        "FA2CSPose::SafeSetCSBoneTransforms" => .Some(("body bent wholly", bends))
+        "FA2CSPose::GetComponentSpaceTransform" => .Some(("bone", bends))
+        "FA2CSPose::CalculateComponentSpaceTransform" => .Some(("bone calculated", bends))
+        "FPoseLinkBase::Initialize" => .Some(("begins linked", []))
+        "FPoseLink::Evaluate" => .Some(("shows linked", []))
+        "FComponentSpacePoseLink::EvaluateComponentSpace" => .Some(("body linked", []))
+        "FAnimGroupInstance::TestTickRecordForLeadership" => .Some(("leads", []))
+        "FAnimNode_StateMachine::FindValidTransition" => .Some(("finds", [.States]))
+        "FAnimNode_StateMachine::EvaluateState" => .Some(("states", [.States]))
+        _ => .None
+    }
+}
+
+/// What a function is asked, in the words of `graph_node_questions.py`, and of which nodes.
+priv fn asked_of(function: str) -> Option<(str, Vec<AnimDoes>)> {
+    if asked_beside(function) is .Some(x) { return .Some(x) }
+    let name = function.split("::")
+    if name.len() != 2u64 { return .None }
+    let what = match name[1] {
+        "Initialize" => "begins"
+        "Update" => "moves"
+        "Evaluate" => "shows"
+        "EvaluateComponentSpace" => "body"
+        "EvaluateBoneTransforms" => "bends"
+        "GetActiveChildIndex" => "picks"
+        _ => return .None
+    }
+    let does: Vec<AnimDoes> = match name[0] {
+        "FAnimNode_ApplyAdditive" => [.Adds]
+        "FAnimNode_BlendListBase" => [.PicksByBool, .PicksByEnum, .PicksByNumber]
+        "FAnimNode_BlendListByBool" => [.PicksByBool]
+        "FAnimNode_BlendListByEnum" => [.PicksByEnum]
+        "FAnimNode_BlendListByInt" => [.PicksByNumber]
+        "FAnimNode_BlendSpacePlayer" => if what == "shows" { [.PlaysSpace] } else { [.PlaysSpace, .Aims] }
+        "FAnimNode_ConvertComponentToLocalSpace" => [.ToParents]
+        "FAnimNode_ConvertLocalToComponentSpace" => [.ToBody]
+        "FAnimNode_CopyBone" => [.CopiesBone]
+        "FAnimNode_LayeredBoneBlend" => [.Layers]
+        "FAnimNode_LookAt" => [.LooksAt]
+        "FAnimNode_MeshSpaceRefPose" => [.RestsInBody]
+        "FAnimNode_ModifyBone" => [.BendsBone]
+        "FAnimNode_RefPose" => [.Rests, .AddsNothing]
+        "FAnimNode_Root" => [.HandsOn]
+        "FAnimNode_RotationOffsetBlendSpace" => [.Aims]
+        "FAnimNode_SaveCachedPose" => [.Keeps]
+        "FAnimNode_SequenceEvaluator" => [.HoldsSequence]
+        "FAnimNode_SequencePlayer" => [.PlaysSequence]
+        "FAnimNode_SkeletalControlBase" => if what == "body" { [.LooksAt, .CopiesBone] } else { [.BendsBone, .LooksAt, .CopiesBone, .MeetsWorld] }
+        "FAnimNode_Slot" => [.Slot]
+        "FAnimNode_StateMachine" => [.States]
+        "FAnimationNode_TwoWayBlend" => [.Mixes]
+        _ => return .None
+    }
+    .Some((what, does))
+}
+
+fn asks_nodes(function: str) -> bool { asked_of(function) is .Some(_) }
+
+/// One play of a graph: how it went, step by step.
+struct NodesSaid {
+    graph: AnimGraph = AnimGraph {}
+    bones: Vec<SkelBone> = []
+    steps: Vec<NodesStep> = []
+}
+
+/// How the graph was after a step, the last frame before it, and what each of its machines was to do in it.
+priv struct NodesStep {
+    play: PlayingGraph
+    was: u64
+    next: Vec<Option<(u64, u64)>> = []
+    posed: bool = false
+}
+
+priv fn AnimGraph.below(g: AnimGraph, n: u64) -> Vec<Option<u64>> {
+    if g.nodes[n].machine is .Some(m) && g.nodes[n].does == .States { return g.machines[m].states.map { s => s.root } }
+    g.nodes[n].from.clone()
+}
+
+/// Neither begins nor moves on, so ARK was not asked either.
+priv fn AnimNode.rests(n: AnimNode) -> bool { n.does == .Rests || n.does == .AddsNothing || n.does == .RestsInBody }
+
+/// The numbers a function says of a step.
+priv fn NodesStep.said(s: NodesStep, g: AnimGraph, what: str, does: Vec<AnimDoes>, mut out: Vec<f32>) {
+    let p = s.play
+    if what == "leads" {
+        for k in 0..p.groups.len() { if !p.groups[k].ticks.is_empty() { out.push(if p.groups[k].leader is .Some(l) { l.to_f32() } else { -1.0f32 }) } }
+        return
+    }
+    for n in 0..g.nodes.len() {
+        let x = g.nodes[n]
+        // The end of a state is a root too; one that asks for a kept pose is not.
+        if !does.is_empty() && !does.contains(x.does) || (x.kind == "UseCachedPose" && !does.is_empty()) { continue }
+        let (began, moved) = (p.now[n].begun > s.was, p.now[n].moved > s.was)
+        let below = g.below(n)
+        match what {
+            "begins" => if began {
+                out.push(1.0f32)
+                for i in 0..below.len() { out.push(if below[i] is .Some(k) && p.now[k].begun > s.was && g.nodes[k].does != .HoldsSequence && !g.nodes[k].rests() { 1.0f32 } else { 0.0f32 }) }
+            }
+            "moves" => if moved {
+                out.push(p.now[n].seen)
+                for i in 0..below.len() { out.push(if below[i] is .Some(k) && p.now[k].moved > s.was && !g.nodes[k].rests() { p.now[k].seen } else { 0.0f32 }) }
+            }
+            "picks" => if moved { out.push(x.picked(p.set[n].picks).to_f32()) }
+            "finds" => if moved && !began {
+                let (to, way) = if s.next[n] is .Some((a, b)) { (a.to_f32(), b.to_f32()) } else { (-1.0f32, -1.0f32) }
+                out.push(to)
+                out.push(way)
+            }
+            _ => {}
+        }
+    }
+}
+
+priv fn asked_pose(pose: Vec<SkelTransform>) -> Vec<f32> {
+    let out: Vec<f32> = []
+    pose_sums(pose, mut out)
+    out
+}
+
+priv fn asked_body(b: AnimInBody) -> Vec<f32> {
+    let out = asked_pose(b.pose)
+    out.push(b.many().to_f32())
+    out
+}
+
+/// The poses a function says of the pose made after a step.
+priv fn NodesStep.said_of_pose(s: NodesStep, g: AnimGraph, book: AnimBook, f: AnimBones, bones: [SkelBone], what: str, does: Vec<AnimDoes>, mut out: Vec<Vec<f32>>) {
+    let p = s.play.clone()
+    for n in 0..g.nodes.len() {
+        let x = g.nodes[n]
+        if s.play.now[n].shown != s.play.frame || (!does.is_empty() && !does.contains(x.does)) { continue }
+        let bends = x.does == .BendsBone || x.does == .CopiesBone || x.does == .LooksAt
+        let shows = match what {
+            "shows" => true
+            "adds" => p.alpha(g, n) > ANIM_WEIGHT_MIN
+            "layers" => !x.in_body
+            "layers in body" => x.in_body
+            _ => false
+        }
+        if shows { out.push(asked_pose(p.shows(g, book, f, bones, .Some(n)))) }
+        if what == "body" { out.push(asked_body(p.bends(g, book, f, bones, .Some(n)))) }
+        if what == "states" {
+            let states = g.below(n)
+            let fades = p.now[n].states.fades.clone()
+            for i in 0..fades.len() {
+                if i == 0u64 { out.push(asked_pose(p.shows(g, book, f, bones, states[fades[i].from]))) }
+                out.push(asked_pose(p.shows(g, book, f, bones, states[fades[i].to])))
+            }
+        }
+        let .Some(i) = x.bone else { continue }
+        let share = p.alpha(g, n)
+        if !bends || share < ANIM_WEIGHT_MIN { continue }
+        if what == "body bent" || (what == "body bent wholly" && share >= 0.99999f32) { out.push(asked_body(p.bends(g, book, f, bones, .Some(n)))) }
+        if what == "bone" || what == "bone calculated" || what == "bends" {
+            let b = p.bends(g, book, f, bones, x.from[0])
+            let first = if x.does == .CopiesBone { x.other ?? i } else { i }
+            if what == "bends" {
+                if p.bent_to(g, bones, mut b, n, i) is .Some(to) { out.push(asked_pose([to])) }
+            } else if what == "bone" || !b.has(first) {
+                out.push(asked_pose([b.bone(bones, first)]))
+            }
+        }
+    }
+}
+
+priv fn PoseFiles.play_nodes(mut f: PoseFiles, package: str, seed: u32) -> Result<NodesSaid, str> needs { std.sys.Fs } {
+    let g = match f.files.graph(mut f.bones, package) { .Ok(x) => x, .Err(e) => return .Err(e.clone()) }
+    let book = f.files.book
+    let said = NodesSaid { bones: f.bones.body(g.skeleton) }
+    let d = AskedDice { seed }
+    let p = PlayingGraph.of(g)
+    p.stands = asked_stand()
+    p.steer(g, mut d, true)
+    p.begin(g, book)
+    let was = 1u64
+    for step in 0u64..12u64 {
+        let dt = d.step()
+        if step > 0u64 { p.steer(g, mut d, false) }
+        let next: Vec<Option<(u64, u64)>> = []
+        for n in 0..g.nodes.len() {
+            let to: Option<(u64, u64)> = .None
+            let been: Vec<u64> = []
+            if g.nodes[n].does == .States && g.nodes[n].machine is .Some(m) && !g.machines[m].states.is_empty() { to = p.follows(g.machines[m], p.now[n].states.current, mut been) }
+            next.push(to)
+        }
+        p.step(g, book, dt)
+        let posed = step % 4u64 == 3u64
+        if posed { let _ = p.pose(g, book, f.bones, said.bones.view_of()) }
+        said.steps.push(NodesStep { play: p.clone(), was, next, posed })
+        was = p.frame
+    }
+    said.graph = move g
+    .Ok(said)
+}
+
+/// Our answer to one row of family `graph_nodes`: all a function says, each number times a weight of its own. Nothing for a file we
+/// cannot read.
+/// @derived client-answers/graph_node_questions.py Nodes.answers
+fn PoseFiles.node_like_ark(mut f: PoseFiles, function: str, package: str, asked: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Stdio } {
+    if !f.nodes.contains(package) {
+        let said = match f.play_nodes(package, asked[1].to_u32()) { .Ok(x) => x, .Err(e) => { std.sys.Stdio.eprintln(e); NodesSaid {} } }
+        f.nodes.insert(package.clone(), said)
+    }
+    let said = f.nodes.lookup(package) ?? NodesSaid {}
+    let (what, does) = asked_of(function) ?? ("", [])
+    let g = said.graph
+    let numbers: Vec<f32> = []
+    let poses: Vec<Vec<f32>> = []
+    for k in 0..said.steps.len() {
+        said.steps[k].said(g, what, does, mut numbers)
+        if said.steps[k].posed { said.steps[k].said_of_pose(g, f.files.book, f.bones, said.bones.view_of(), what, does, mut poses) }
+    }
+    // A thousand for each step or pose, and the node a link leads to.
+    if what.ends_with("linked") {
+        let posed = said.steps.filter { s => s.posed }
+        for k in 2..asked.len() {
+            let (at, n) = (asked[k].to_u64() / 1000u64, asked[k].to_u64() % 1000u64)
+            if what == "begins linked" { numbers.push(if said.steps[at].play.now[n].begun > said.steps[at].was { 1.0f32 } else { 0.0f32 }); continue }
+            let p = posed[at].play.clone()
+            if what == "shows linked" { poses.push(asked_pose(p.shows(g, f.files.book, f.bones, said.bones.view_of(), .Some(n)))) } else { poses.push(asked_body(p.bends(g, f.files.book, f.bones, said.bones.view_of(), .Some(n)))) }
+        }
+    }
+    if what == "masks" {
+        for n in 0..g.nodes.len() {
+            if g.nodes[n].does != .Layers || said.steps[said.steps.len() - 1u64].play.now[n].begun == 0u64 { continue }
+            for i in 0..g.nodes[n].layer.len() {
+                numbers.push(g.nodes[n].layer[i].0.to_f32())
+                numbers.push(g.nodes[n].layer[i].1)
+            }
+        }
+    }
+    if poses.is_empty() { return [told_in_one(numbers)] }
+    let out: Vec<f32> = []
+    for k in 0..poses[0].len() { out.push(told_in_one(poses.map { x => x[k] })) }
+    out
+}

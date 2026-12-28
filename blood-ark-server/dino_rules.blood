@@ -111,7 +111,7 @@ pub struct DinoRules {
     pub torpor_recovery: f32
     pub torpor_increase_per_level: f32
     pub foods: Vec<DinoFood>
-    /// What it eats by itself once it is tame.
+    /// What each food is worth to it once it is tame.
     pub eats: Vec<EatenFood>
     /// Name of the status component the dino's Blueprint builds on itself; empty when none is cooked.
     pub status_component: str
@@ -400,21 +400,22 @@ pub struct EatenFood {
     /// Not from its own bag, only from a trough.
     pub left_alone: bool
     pub no_wait: bool
+    /// It goes for it unasked; the rest only from a hand.
+    pub by_itself: bool
 }
 
 /// The least filling comes first, moved by how early its row says it goes.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBestInventoryFoodItem (0x00633660) bLookForWorstFood, UntamedFoodConsumptionPriority, bPreventDinoAutoConsume, bForceFoodItemAutoConsume; APrimalDinoCharacter::ConsumeInventoryFoodItem (0x006358d0) HealthEffectivenessMultiplier
 priv fn eaten_food(base: Vec<FoodRule>, extra: Vec<FoodRule>, item: FoodItemFacts, forced: bool) -> Option<EatenFood> {
-    if !item.is_food { return .None }
     let .Some(b) = matching_rule(base, item) else { return .None }
-    let food = item.food_value * base[b].food_mult
+    let food = (if item.food_value == 0.0f32 { 1.0f32 } else { item.food_value }) * base[b].food_mult
     let health = base[b].health_mult
     if matching_rule(extra, item) is .Some(e) {
         food = food * extra[e].food_mult
         health = health * extra[e].health_mult
     }
-    if food <= 0.0f32 || base[b].priority <= 0.0f32 { return .None }
-    .Some(EatenFood { kind: item.kind, food, health: health * item.health_value, order: food / base[b].priority, left_alone: item.left_alone && !forced, no_wait: item.no_wait })
+    let by_itself = item.is_food && item.food_value != 0.0f32 && food > 0.0f32 && base[b].priority > 0.0f32
+    .Some(EatenFood { kind: item.kind, food, health: health * item.health_value, order: food / base[b].priority, left_alone: item.left_alone && !forced, no_wait: item.no_wait, by_itself })
 }
 
 /// Reads the rules of the dino Blueprint at `dino` (any `*_Character_BP`), or `.None` when its
@@ -436,7 +437,7 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
     let forced = chain_mark(body, "bForceFoodItemAutoConsume", false)
     let feeds_itself = chain_mark(body, "bAllowDinoAutoConsumeInventoryFood", true)
     for i in 0..items.len() {
-        if feeds_itself && eaten_food(base, extra, items[i], forced) is .Some(e) { eats.push(e) }
+        if eaten_food(base, extra, items[i], forced) is .Some(e) { eats.push(EatenFood { by_itself: e.by_itself && feeds_itself, ..e }) }
         if food_for(base, extra, items[i]) is .Some(f) {
             if f.affinity > 0.0f32 { foods.push(f) }
         }

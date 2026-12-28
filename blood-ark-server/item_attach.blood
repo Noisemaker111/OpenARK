@@ -2,16 +2,6 @@
 /// attachment's switch. What goes on what is read from the dragged item's cooked class.
 namespace blood_ark_server
 
-/// A dragged skin or attachment's cooked rules.
-priv struct WornRule {
-    skin: bool
-    /// Classes it goes on, subclasses included (`ItemSkinUseOnItemClasses`, `SupportDragOntoItemClass`).
-    bases: Vec<str>
-    /// Classes it goes on exactly (`SupportDragOntoItemClasses`).
-    exact: Vec<str>
-    prevent: Vec<str>
-}
-
 /// @derived UE4.5 cooked UPrimalItem::MyItemType
 fn item_type_of(chain: Vec<ChainLink>) -> str {
     let .Some((c, v)) = chain_value(chain, "MyItemType", 0i32) else { return "" }
@@ -20,52 +10,69 @@ fn item_type_of(chain: Vec<ChainLink>) -> str {
     ""
 }
 
-/// `None` when `kind` is neither a skin nor a weapon attachment.
+/// What a thing is dragged onto.
+struct DraggedOnto {
+    blueprint: bool = false
+    equipped: bool = false
+    has_skin: bool = false
+    /// The colours on it are not all its class's own.
+    dyed: bool = false
+    /// The class of the attachment or the special ammunition on it.
+    custom: str = ""
+    /// The look its map gives it.
+    look: Option<ClassSettings> = .None
+}
+
+/// Whether a thing of class `s` may be dragged onto one of class `host`, in the same bag. `unlocked` says its player has the
+/// emote a cosmetic asks for, `script_no` and `script_yes` what the scripts of the class say when they are asked.
 /// @derived ShooterGameServer.pdb UPrimalItem::CanUseWithItemSource (0x00821080)
-priv fn worn_rule(roots: ArkMapRoots, class_path: str) -> Option<WornRule> needs { std.sys.Fs } {
-    let chain = Vec.new<ChainLink>()
-    push_class_chain(roots, package_of_class_path(class_path), mut chain)
-    let ty = item_type_of(chain)
-    if ty.ends_with("::Skin") {
-        return .Some(WornRule {
-            skin: true,
-            bases: chain_packages(chain, "ItemSkinUseOnItemClasses"),
-            exact: Vec.new<str>(),
-            prevent: chain_packages(chain, "ItemSkinPreventOnItemClasses"),
-        })
-    }
-    if !ty.ends_with("::WeaponAttachment") { return .None }
-    .Some(WornRule {
-        skin: false,
-        bases: chain_packages(chain, "SupportDragOntoItemClass"),
-        exact: chain_packages(chain, "SupportDragOntoItemClasses"),
-        prevent: Vec.new<str>(),
-    })
-}
-
-/// Whether the class in `package` is, or derives from, one of `bases`.
-/// @derived UE4.5 UStruct::IsChildOf over the cooked parent classes
-priv fn is_child_class(roots: ArkMapRoots, package: str, bases: Vec<str>) -> bool needs { std.sys.Fs } {
-    let cur = package.clone()
-    for _ in 0..12 {
-        if cur.is_empty() { break }
-        let low = ascii_lower_str(cur)
-        for i in 0..bases.len() {
-            if ascii_lower_str(bases[i]) == low { return true }
+fn goes_onto(s: ClassSettings, host: ClassSettings, on: DraggedOnto, unlocked: bool, script_no: bool, script_yes: bool) -> bool {
+    if s.on("bIsBlueprint") || s.on("bIsMapOverrideItemSkin") || !s.on("bSupportDragOntoOtherItem") { return false }
+    if s.on("bUseBPPreventUseOntoItem") && script_no { return false }
+    if s.on("bIsItemSkin") && !on.has_skin && !on.blueprint {
+        let emote = s.text("EquippingCosmeticRequiresUnlockedEmoteName")
+        if !emote.is_empty() && emote != "None" && on.equipped && !unlocked { return false }
+        if host.is_listed(s.list("ItemSkinPreventOnItemClasses")) { return false }
+        if on.look is .Some(look) {
+            if s.is_listed(look.list("MapOverrideItemSkinPreventItemSkinClasses")) { return false }
+            let only = look.list("MapOverrideItemSkinAllowItemSkinClasses")
+            if !only.is_empty() && !s.is_listed(only) { return false }
         }
-        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
-        cur = parent_blueprint_package(pkg)
+        if host.is_listed(s.list("ItemSkinUseOnItemClasses")) && !host.on("bPreventItemSkins") { return true }
     }
-    false
+    if s.on("bPreventDragOntoOtherItemIfSameCustomData") && ascii_lower_str(on.custom) == ascii_lower_str(s.package) { return false }
+    if !on.blueprint {
+        if host.is_a(s.text("SupportDragOntoItemClass")) { return true }
+        let exact = s.list("SupportDragOntoItemClasses")
+        for i in 0..exact.len() { if ascii_lower_str(package_of_class_path(exact[i].as_text())) == ascii_lower_str(host.package) { return true } }
+    }
+    s.on("bDragClearDyedItem") && on.dyed || script_yes
 }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::CanUseWithItemSource class lists
-priv fn WornRule.fits(rule: WornRule, roots: ArkMapRoots, item_package: str) -> bool needs { std.sys.Fs } {
-    let low = ascii_lower_str(item_package)
-    for i in 0..rule.exact.len() {
-        if ascii_lower_str(rule.exact[i]) == low { return true }
-    }
-    !is_child_class(roots, item_package, rule.prevent) && is_child_class(roots, item_package, rule.bases)
+/// Whether a colour of `it` shows, so that soap would take it off.
+/// @derived ShooterGameServer.pdb UPrimalItem::IsDyed (0x00822150)
+fn is_dyed(c: ClassSettings, coloured_skin: Option<bool>, coloured: bool, takes: bool) -> bool { coloured && shows_colours(c, coloured_skin) && takes }
+
+/// Whether things of class `c` have colours: of their own, or those of the skin on them, when that has any.
+/// @derived ShooterGameServer.pdb UPrimalItem::IsDyed (0x00822150), UPrimalItem_Dye::CanUseWithItemSource (0x00856d20) bUseItemColors, bForceAllowSkinColorization
+fn shows_colours(c: ClassSettings, coloured_skin: Option<bool>) -> bool {
+    c.on("bUseItemColors") || c.on("bForceAllowSkinColorization") && coloured_skin == .Some(true)
+}
+
+/// Whether this is something worn on another item: a skin, or what goes on a weapon.
+/// @derived ShooterGameServer.pdb UPrimalItem::UseItemOntoItem (0x008222d0) bIsItemSkin, MyItemType
+priv fn goes_on_items(s: ClassSettings) -> bool { s.on("bIsItemSkin") || s.text("MyItemType") == "WeaponAttachment" }
+
+/// Whether item `worn` of survivor `pi` may go on their item `host`.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUseWithItemSource (0x00821080)
+priv fn ArkServer.may_go_onto(mut srv: ArkServer, pi: u64, worn: InventoryItem, host: InventoryItem) -> bool needs { std.sys.Fs } {
+    let (s, h) = (srv.item_settings(worn.kind), srv.item_settings(host.kind))
+    let look = srv.class_book.worn_on(srv.dino_registry.roots.clone(), h.package.clone(), "").look
+    let custom = if host.accessory != ITEM_NONE { host.accessory } else { host.clip.ammo_kind }
+    let on = DraggedOnto { blueprint: host.is_blueprint || host.is_engram, equipped: host.equipped || host.in_hand, has_skin: host.skin != ITEM_NONE, look }
+    if custom != ITEM_NONE { on.custom = package_of_class_path(srv.item_guids.class_path_of(custom)) }
+    let emote = s.text("EquippingCosmeticRequiresUnlockedEmoteName")
+    goes_onto(s, h, on, emote.is_empty() || srv.emotes_of(pi).contains(emote), false, false)
 }
 
 /// Sends the client the item as it now is, and respawns the weapon if it is the one in hand.
@@ -92,22 +99,18 @@ pub fn ArkServer.wear_dragged_item(mut srv: ArkServer, pi: u64, args: Vec<RepPro
     let .Some(a) = srv.inventories[ai].find_by_id(first) else { return false }
     let .Some(b) = srv.inventories[ai].find_by_id(second) else { return false }
     if a == b { return false }
-    let roots = srv.dino_registry.roots.clone()
-    let (rule, worn, target) = match worn_rule(roots.clone(), srv.item_guids.class_path_of(srv.inventories[ai].items[a].kind)) {
-        .Some(r) => (r, a, b),
-        .None => match worn_rule(roots.clone(), srv.item_guids.class_path_of(srv.inventories[ai].items[b].kind)) {
-            .Some(r) => (r, b, a),
-            .None => return false,
-        },
-    }
+    let first_goes = goes_on_items(srv.item_settings(srv.inventories[ai].items[a].kind))
+    if !first_goes && !goes_on_items(srv.item_settings(srv.inventories[ai].items[b].kind)) { return false }
+    let (worn, target) = if first_goes { (a, b) } else { (b, a) }
+    let skin = srv.item_settings(srv.inventories[ai].items[worn].kind).on("bIsItemSkin")
     let source = srv.inventories[ai].items[worn]
     let item = srv.inventories[ai].items[target]
     if source.is_blueprint || source.is_engram || item.is_blueprint || item.is_engram { return true }
     // A skinned item takes no second skin; a new attachment replaces the one on it.
-    if rule.skin && item.skin != ITEM_NONE { return true }
-    if !rule.skin && item.accessory == source.kind { return true }
-    if !rule.fits(roots, package_of_class_path(srv.item_guids.class_path_of(item.kind))) { return true }
-    if rule.skin {
+    if skin && item.skin != ITEM_NONE { return true }
+    if !skin && item.accessory == source.kind { return true }
+    if !srv.may_go_onto(pi, source, item) { return true }
+    if skin {
         srv.inventories[ai].items[target].skin = source.kind
         // It shows the skin's colours, and keeps its own for when that comes off.
         srv.inventories[ai].items[target].own_colors = item.colors
@@ -127,7 +130,7 @@ pub fn ArkServer.wear_dragged_item(mut srv: ArkServer, pi: u64, args: Vec<RepPro
     } else {
         let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(inv_guid, source.id, left.to_i32()))
     }
-    if !rule.skin && item.accessory != ITEM_NONE { srv.grant_player_item_and_replicate(pi, ai, item.accessory, 1u32) }
+    if !skin && item.accessory != ITEM_NONE { srv.grant_player_item_and_replicate(pi, ai, item.accessory, 1u32) }
     srv.worn_changed(pi, ai, item.id)
     true
 }
