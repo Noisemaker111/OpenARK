@@ -50,6 +50,9 @@ pub fn TargetTraits.plain() -> TargetTraits {
     TargetTraits { desirability: 1.0f32, player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32, marks: 0u8 }
 }
 
+/// @derived cooked PrimalEarth/CoreBlueprints/PlayerPawnTest LoggedOutTargetingDesirability
+const LOGGED_OUT_DESIRABILITY: f32 = 0.2f32
+
 /// How much a creature wants a target `distance` away: under 0 is never, and the highest is taken. `allowed` is whether
 /// its teams let it attack that target at all. `bash tools/stock-answers.sh GetTargetingDesire` compares it with ARK's.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
@@ -131,6 +134,8 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
                     }
                     let player = actors.kind[j] == KIND_PLAYER
                     let prey = if !player && gp.ai[j].cooked { gp.ai[j].traits } else { TargetTraits.plain() }
+                    // Logging out put the body to sleep, with no torpor on it.
+                    if player && gp.unconscious[j] != 0u8 && gp.torpor[j] <= 0.0f32 { prey.desirability = LOGGED_OUT_DESIRABILITY }
                     let hunter = if gp.ai[i].cooked { gp.ai[i].traits } else { TargetTraits.plain() }
                     let desire = target_desire(valid_prey, std.f32.sqrt(d2), hunter, prey, player, gp.is_tamed[j] != 0u8)
                     if desire > best_desire && in_sight(actors, gp, collision, shapes, i, j) {
