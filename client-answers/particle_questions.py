@@ -18,6 +18,8 @@ PLACE, TURN, SIZE = (100.0, -50.0, 20.0), (0.1825742, 0.3651484, 0.5477226, 0.73
 STEP, EYE, SECONDS, SEED = (7.0, 3.0, 1.0), (0.0, 0.0, 300.0), 1 / 30, 1
 # After how many ticks the sum over all that came before is taken down.
 TAKEN = (1, 3, 8, 15, 22, 30)
+# The effect whose turn it is.
+NEXT = multiprocessing.Value("i", 0)
 
 
 def add(total, words):
@@ -69,18 +71,24 @@ def play(a, templates, world, dumped):
     return out
 
 
-def share(at):
-    """One of as many parts of the list as there are processors."""
+def share(_):
+    """One processor's part of the list: it takes the next effect whenever it is done with one, as some take a hundred times
+    longer than others."""
     from ark_image import Ark, Unanswered
     import particle_objects as P
-    names = [m[1] for m in re.finditer(r"^particle system\t(/\S+) \(", LIST.read_text(), re.M)][at::os.cpu_count()]
+    names = [m[1] for m in re.finditer(r"^particle system\t(/\S+) \(", LIST.read_text(), re.M)]
     files = [EFFECTS / (re.sub("^/Engine/", "Engine/Content/", re.sub("^/Game/", "ShooterGame/Content/", n)) + ".uasset") for n in names]
     a = Ark()
     P.answer_engine(a)
     templates, world = P.Templates(a), P.World(a)
     reached = a.watch(PLAYS)
     out = []
-    for name, dumped in zip(names, P.read_effects(files), strict=True):
+    while True:
+        with NEXT.get_lock():
+            at, NEXT.value = NEXT.value, NEXT.value + 1
+        if at >= len(names):
+            break
+        name, dumped = names[at], next(iter(P.read_effects([files[at]])))
         on_card = any(e["class"] == "ParticleModuleTypeDataGpu" for e in dumped["exports"])
         mark = a.mark()
         try:
