@@ -71,6 +71,8 @@ class Mouse(Screens):
         self.places = dict.fromkeys(line.split("\t")[1] for line in (HERE / "answers" / self.file).read_text().splitlines() if line.startswith("FSlateApplication::"))
         # What another sheet hangs on already needs not be asked by this one.
         self.known = {name for sheet in (HERE / "answers").glob("*.tsv") if sheet.name != self.file for line in sheet.read_text().splitlines() if line.startswith("%= ") for name in line.split("\t")[2].split(" ")}
+        # Nor what is asked by its own name.
+        self.known |= {line[2:].split("\t")[0] for sheet in (HERE / "answers").glob("*.tsv") if sheet.name != self.file for line in sheet.read_text().splitlines() if line.startswith("# ")}
 
     def subjects(self):
         return sorted(self.places, key=lambda s: len(self.screens[s.split(" ")[0]]["objects"]))
