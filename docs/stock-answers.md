@@ -33,6 +33,11 @@ Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loa
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
 Steam). It fetches the Workshop mods our server runs too, as `listed(..., mods=True)` asks about their things as well. Without them these functions are not compared and prove nothing; everything else still needs no game files.
 
+A creature's settings class (`UPrimalDinoSettings`, families `diets` and `hides`) is given to one and the same creature: what
+it gets from an item of every kind the settings tell apart, in which order it takes them out of its own bag, what is left of
+its trust when it goes hungry, and what each kind of damage does to it. Not asked: food from a trough, and items only a
+creature's own class allows (`ForceAllowFoodAsConsumableList`).
+
 A loader that starts to open another kind of file needs it in `content` in `tools/stock-answers.sh`, or the queue's marks
 lose what depends on it. To see it as the queue does, fetch into an empty folder (`STOCK_ANSWERS_CACHE=<folder>`), compare
 with `ARK_CONTENT=<folder>/content/ShooterGame/Content`, and expect the same number of differences.
@@ -40,11 +45,6 @@ with `ARK_CONTENT=<folder>/content/ShooterGame/Content`, and expect the same num
 A spawn list (`ANPCZoneManager::SpawnFromEntries`) is asked for the entry it picks and every creature of the group: who,
 where, at what level, in which colours. The place is given to both sides, so how a zone looks for room is not covered, nor
 is the table that swaps creatures on every map.
-
-A creature's settings class (`UPrimalDinoSettings`, families `diets` and `hides`) is given to one and the same creature: what
-it gets from an item of every kind the settings tell apart, in which order it takes them out of its own bag, what is left of
-its trust when it goes hungry, and what each kind of damage does to it. Not asked: food from a trough, and items only a
-creature's own class allows (`ForceAllowFoodAsConsumableList`).
 
 ## To close a function
 
