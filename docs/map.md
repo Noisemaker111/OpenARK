@@ -36,6 +36,20 @@ are under the ground/cave, also dont hsow them the scale for temp of the placeme
 - **The cost** is the cuts that make the sheet bend: only long sides and the outline of a thumb are cut, and what is off screen is dropped. A test holds the number of pieces.
 - **Sounds** are ARK's own for its map: `Map_Equip_Cue` and `Map_Unequip_Cue`.
 
+## In Blood
+
+The map moves to one Blood package, `blood-mods/map`, run by our server and our client (`docs/blood-mods.md`) and tried with
+`bash tools/world.sh "dino books+map"`. New map features go there. Both halves speak today's lines, so either works with
+the other's. Players on stock ARK still have the map above until the package does all it does; only its own faults are fixed there.
+
+| In `blood-mods/map` | |
+|---|---|
+| Works | M raises and folds it, the torn paper, ARK's drawn map, the survivor, everyone the server lets them see with today's rules and colours, the compass |
+| Not yet | Zoom and moving the map, clicks, a short hold for a small map, the bend of the paper, hands and sounds, beds, tames, waypoints, drawing, pings, death bags, resources, notes, obelisks and caves, dino counts, settings, the minimap, any map but The Island, the friends' colour |
+
+`bash blood-mods/map/world_test.sh` plays it beside Dino Books. ARK's drawn map is not among the files a box can read yet
+(`tools/world-files.sh`), so a picture taken there shows the bare paper and says which file is missing.
+
 ## Dino heatmap
 
 It shows the wild dinos alive on the server, counted by the server, never guessed spawn zones.

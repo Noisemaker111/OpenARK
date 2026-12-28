@@ -1,0 +1,30 @@
+/// ARK's own drawn map of each map, and how a place in the world falls on it.
+namespace island_map
+
+/// One map's picture: its GPS lines at 0 and at 100 in the world, and where those are in the picture.
+struct Chart { name: str, title: str, picture: str, from: [f64; 2], to: [f64; 2], u: [f64; 2], v: [f64; 2] }
+
+/// The Island's, from its world settings (its GPS starts at -400000 and a degree is 8000 long, both ways) and from the
+/// lines drawn in ARK's picture itself.
+/// @derived ShooterGame.pdb UVictoryCore::CalculateGPSCoordinates, /Game/PrimalEarth/WeaponGPS/Textures/pagesTopSnow_Drawn_MAP_BC
+fn chart_of(map: str) -> Option<Chart> {
+    let slash = 0u64
+    for i in 0..map.len() { if map.byte(i) == 47u8 { slash = i + 1 } }
+    let name = map[slash..map.len()].clone().split(".")[0].clone()
+    if name != "TheIsland" { return .None }
+    .Some(Chart { name, title: "The Island", picture: "/Game/PrimalEarth/WeaponGPS/Textures/pagesTopSnow_Drawn_MAP_BC", from: [-400000.0, -400000.0], to: [400000.0, 400000.0], u: [0.0155, 1.0036], v: [0.0191, 0.9897] })
+}
+
+/// Where a place is on the map, 0 to 1 from its left and its top; none when it is off it.
+fn Chart.place(c: Chart, at: [f64; 3]) -> Option<(f64, f64)> {
+    let x = (at[0] - c.from[0]) / (c.to[0] - c.from[0])
+    let y = (at[1] - c.from[1]) / (c.to[1] - c.from[1])
+    if x < 0.0 || x > 1.0 || y < 0.0 || y > 1.0 { .None } else { .Some((x, y)) }
+}
+
+test "a place falls where ARK's GPS puts it" {
+    let .Some(c) = chart_of("/Game/Maps/TheIslandSubMaps/TheIsland") else { assert false; return }
+    // GPS 79.4 south, 35.8 east: the southern beach.
+    assert c.place([-113927.0, 234913.0, 0.0]) is .Some((x, y)) && std.f64.abs(x - 0.3576) < 0.001 && std.f64.abs(y - 0.7936) < 0.001
+    assert c.place([500000.0, 0.0, 0.0]) is .None && chart_of("Ragnarok") is .None
+}
