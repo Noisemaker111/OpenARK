@@ -191,9 +191,14 @@ pub fn ArkServer.handle_stance_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
             if hears_whistle(srv.actors, srv.gameplay, i, me) && srv.group_allows(srv.player_id(pi), i) { heard.push(i) }
         }
     }
+    // The caller sees where they pointed, whoever obeyed.
+    if !heard.is_empty() {
+        if name == "ServerCallMoveTo" { srv.answer_whistle(pi, me, "ClientOrderedMoveTo", [RepPropValue.Vector { v: to }].to_vec()) }
+        if name == "ServerCallAttackTarget" { srv.answer_whistle(pi, me, "ClientOrderedAttackTarget", [rpc.args[0].clone()].to_vec()) }
+    }
     for k in 0..heard.len() {
         if name == "ServerCallMoveTo" { order_move(mut srv.actors, mut srv.gameplay, heard[k], to) }
-        else { order_dino(mut srv.actors, mut srv.gameplay, heard[k], me, order, target) }
+        else if srv.rank_allows_tame(pi, heard[k], false) { order_dino(mut srv.actors, mut srv.gameplay, heard[k], me, order, target) }
     }
     true
 }

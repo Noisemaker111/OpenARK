@@ -319,6 +319,8 @@ pub struct ArkServer {
     pub kill_worth: Vec<KillWorth>
     /// Who died while away, by account: what they are told when they are back, and when it was.
     pub death_reasons: Map<u64, (str, f64)>
+    /// The wild creatures that carry the name of whoever is taming them.
+    pub being_tamed: Vec<u64>
     pub ranged: RangedState
     pub paint: PaintState
     pub charges: ChargeState
@@ -615,6 +617,7 @@ pub fn ArkServer.new(
         creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
         kill_worth: Vec.new<KillWorth>(),
         death_reasons: Map.new<u64, (str, f64)>(),
+        being_tamed: Vec.new<u64>(),
         ranged: RangedState.new(),
         paint: PaintState.new(),
         charges: ChargeState.new(),
@@ -1084,6 +1087,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_consumption(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
+    srv.step_tamers()
     if cnt.tame_checks > 0u32 { srv.tell_taming_food() }
     if !srv.with_taming_food.is_empty() { srv.tell_woken_without_food() }
     if cnt.tame_bites_eaten > 0u32 || cnt.tames_completed > 0u32 {

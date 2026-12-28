@@ -215,6 +215,12 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         if srv.metadata[actor_idx].owning_player_id != 0i32 {
             let _ = srv.layout_dino.set_by_name(mut vals, "OwningPlayerID", .Int32 { v: srv.metadata[actor_idx].owning_player_id })
         }
+        if srv.metadata[actor_idx].order_rank != 0u8 {
+            let _ = srv.layout_dino.set_by_name(mut vals, "TribeGroupPetOrderingRank", .Byte { v: srv.metadata[actor_idx].order_rank })
+        }
+        if srv.metadata[actor_idx].ride_rank != 0u8 {
+            let _ = srv.layout_dino.set_by_name(mut vals, "TribeGroupPetRidingRank", .Byte { v: srv.metadata[actor_idx].ride_rank })
+        }
         if !srv.metadata[actor_idx].owning_player_name.is_empty() {
             let _ = srv.layout_dino.set_by_name(mut vals, "OwningPlayerName", .Str { v: srv.metadata[actor_idx].owning_player_name.clone() })
         }
