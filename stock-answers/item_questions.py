@@ -119,6 +119,8 @@ def item_setup(w, rows):
     a.set_global("GObjTransientPkg", struct.pack("<Q", a.alloc(a.layouts.size("UPackage"), "UPackage", keep=True)))
     skin = {}
     a.answer("ConstructObject<UBoxComponent>", lambda a: skin["made"])
+    # A class's own script is compared with the scripts.
+    a.answer_all(r"UPrimalItem::(?:BPPreInitializeItem|BPPostInitializeItem|ApplyingSkinOntoItem|RemovedSkinFromItem)", lambda m: lambda a: None)
 
     def ingredients(package):
         for need in w.cooked.defaults(package).get(("BaseCraftingResourceRequirements", 0), {"value": []})["value"]:
@@ -146,7 +148,7 @@ def item_setup(w, rows):
                 text_number(class_at(item + place("WeaponTemplate"))), float(a.get(item, ITEM, "bAllowCustomColors")), float(parts),
                 *(float(a.get(item, ITEM, n)) for n in ("bCanSlot", "bAllowEquppingItem", "SpoilingTime", "bForcePreventGrinding")), text_number("|".join(recipe))])
 
-        with rows.reading(setup, package, item, ITEM, marks=("bCanSlot", "bAllowEquppingItem", "bIsItemSkin", "bItemSkinAllowEquipping", "bUseBPInitializeItem")):
+        with rows.reading(setup, package, item, ITEM, marks=("bCanSlot", "bAllowEquppingItem", "bIsItemSkin", "bItemSkinAllowEquipping"), unsaid=("bUseBPInitializeItem",)):
             say("new")
             again()
             a.set(item, ITEM, "bIsBlueprint", 1)

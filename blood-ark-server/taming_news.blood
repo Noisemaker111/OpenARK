@@ -52,6 +52,13 @@ pub fn ArkServer.summon_tamed(mut srv: ArkServer, i: u64) {
         .None
     }
     let .Some(ai) = owner else { return }
+    srv.tame_at_once(i, ai)
+    srv.not_1to1("cheat:SummonTamed", "ARK also lets the one who summoned it ride without a saddle (bCheatForceTameRide), and asks for its name")
+}
+
+/// Creature `i` is survivor `ai`'s from now on.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TameDino (0x0065ffd0) TamingTeamID
+fn ArkServer.tame_at_once(mut srv: ArkServer, i: u64, ai: u64) {
     srv.gameplay.owner_actor_idx[i] = ai.to_i32()
     srv.gameplay.taming_team_id[i] = srv.gameplay.targeting_team[ai]
     let cnt = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }
@@ -60,5 +67,4 @@ pub fn ArkServer.summon_tamed(mut srv: ArkServer, i: u64) {
     srv.name_tamer(i)
     srv.gameplay.taming_team_id[i] = 0i32
     srv.total_tames_completed += 1u64
-    srv.not_1to1("cheat:SummonTamed", "ARK also lets the one who summoned it ride without a saddle (bCheatForceTameRide), and asks for its name")
 }

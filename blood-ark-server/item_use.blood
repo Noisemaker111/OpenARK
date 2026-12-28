@@ -95,6 +95,8 @@ struct ItemUser {
     rested: bool = true
     /// What the class's own script says.
     script_allows: bool = true
+    /// There is water where the boat it makes would go.
+    over_water: bool = false
     /// The world, or its player, has as many tames as may be.
     at_tame_limit: bool = false
     knows_emote: bool = false
@@ -162,6 +164,7 @@ fn ItemUser.can_use(u: ItemUser, s: ClassSettings, w: ClassSettings, body: Class
     if s.on("bPreventUseAtTameLimit") && u.at_tame_limit { return false }
     if has_name(s.text("UseUnlocksEmoteName")) && (!u.played || u.knows_emote) { return false }
     let builds = s.text("StructureToBuild")
+    if u.survivor && s.on("bSpawnActorOnWaterOnly") && !s.text("UseSpawnActorClass").is_empty() && !u.over_water { return false }
     if !(s.on("bUseSpawnActorWhenRiding") && u.survivor && u.riding) {
         if !s.text("WeaponTemplate").is_empty() {
             if !u.survivor || !u.weapon_allows(w) { return false }
@@ -219,6 +222,7 @@ fn ArkServer.can_use_item(mut srv: ArkServer, owner: u64, it: InventoryItem, rem
     if s.on("bPreventUseAtTameLimit") && (peer.is_none() || srv.rule_value("MaxPersonalTamedDinos") <= srv.tames_of_team(srv.gameplay.targeting_team[owner]).to_f32()) {
         u.at_tame_limit = srv.rule_value("MaxTamedDinos") <= srv.tamed_dino_count().to_f32()
     }
+    if survivor && s.on("bSpawnActorOnWaterOnly") { u.over_water = srv.boat_spot(owner, s, if peer is .Some(p) { srv.peers[p].view_pitch } else { 0.0f32 }).is_some() }
     let emote = s.text("UseUnlocksEmoteName")
     if has_name(emote) && peer is .Some(pi) { u.knows_emote = srv.emotes_of(pi).contains(emote) }
     let buff = s.text("BuffToGiveOwnerCharacter")
@@ -268,6 +272,8 @@ struct UseCase {
     /// The user stands where such a class fills up.
     in_water: bool = false
     submerged: bool = false
+    /// What an item that makes a thing makes was made.
+    made: bool = true
     /// What the user has of each status and the most of it, by the name the class gives it.
     have: Map<str, (f32, f32)> = Map.new<str, (f32, f32)>()
 }
@@ -313,6 +319,8 @@ priv fn amount_of(list: Vec<Setting>, k: u64, quality: f32) -> f32 {
 fn use_of(s: ClassSettings, u: UseCase) -> UseEffect {
     // A blueprint is made from, and a survivor takes a weapon in hand, instead.
     if u.blueprint || s.on("bIsBlueprint") { return UseEffect {} }
+    // Nothing is used up when what it makes could not be made.
+    if makes_a_thing(s) && !u.made { return UseEffect {} }
     if !u.creature && !s.on("bUseSpawnActor") && s.text("MyItemType") == "Weapon" && !s.text("WeaponTemplate").is_empty() { return UseEffect {} }
     let out = UseEffect {
         gives: s.text("GiveItemWhenUsed"),
@@ -355,6 +363,7 @@ fn use_of(s: ClassSettings, u: UseCase) -> UseEffect {
             label: v.field("StatusValueModifierDescriptionIndex").as_number().to_i32(),
             most: v.field("LimitExistingModifierDescriptionToMaxAmount").as_number(),
             replaces: v.field("bResetExistingModifierDescriptionIndex").as_flag(),
+            sets: v.field("bSetValue").as_flag(),
         })
     }
     out
@@ -427,6 +436,7 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
         return
     }
     if s.is_broken(it) { return }
+    if makes_a_thing(s) && !srv.make_thing_of(owner, s) { return }
     srv.item_script_before_use(owner, it)
     let use = use_of(s, srv.use_case(owner, s, it))
     if use.eaten { srv.eat_by_hand(owner, it.kind) }

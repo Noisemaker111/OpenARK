@@ -107,6 +107,8 @@ def item_made(w, rows):
 
         def mend():
             full = a.call("UPrimalItem::GetItemStatModifier", item, 2, returns="float")
+            if not full and not a.call("UPrimalItem::UsesDurability", item) & 0xFF:
+                return  # Nothing of it wears, so ARK's CanRepair never lets it be mended.
             with rows.reading(MEND, package, item, ITEM, marks=("bUseItemStats", "bOverrideRepairingRequirements", "bUseBPGetItemDurabilityPercentage"), unsaid=("EggDinoClassToSpawn", "DurabilityIncreaseMultiplier")):
                 for tier, left in ((0, 0.0), (0, 0.625), (3, 0.25)):
                     ask(MEND, tier, left, (("ItemDurability", full * left),))

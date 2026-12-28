@@ -9,7 +9,7 @@ CAN_USE = "UPrimalItem::CanUse"
 BAG, BODY, STATUS, PLAYER = "UPrimalInventoryComponent", "AShooterCharacter", "UPrimalCharacterStatusComponent", "AShooterPlayerController"
 SURVIVOR = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest"
 # How the survivor is, and the item: hungry and hurt on dry land when nothing else is said.
-WAYS = ("standing", "full", "swimming", "falling", "asleep", "nothing_left", "broken_mendable", "seated", "logged_out", "waiting", "script_says_no", "at_tame_limit")
+WAYS = ("standing", "full", "swimming", "falling", "asleep", "nothing_left", "broken_mendable", "seated", "logged_out", "waiting", "script_says_no", "at_tame_limit", "by_open_water")
 MOVES = {"swimming": 3, "falling": 2, "seated": 0}
 
 
@@ -32,6 +32,8 @@ def item_use(w, rows):
     a.answer("UPrimalItem::IsOwnerInWater", wet)
     a.answer("APrimalCharacter::IsSubmerged", wet)
     a.answer(f"{PLAYER}::IsEmoteUnlocked", lambda a: int(how["now"].startswith("knows:") and a.arg(1) == int.from_bytes(name_bytes(a, how["emote"]), "little")))
+    # Where there is water is a question of the world.
+    a.answer("UPrimalItem::CanSpawnOverWater", lambda a: int(how["now"] == "by_open_water"))
     a.answer("UPrimalItem::IsCooldownReadyForUse", lambda a: int(how["now"] != "waiting"))
     a.answer("AShooterCharacter::IsOnSeatingStructure", lambda a: int(how["now"] == "seated"))
     a.answer(f"{PLAYER}::IsAtPersonalTameLimit", lambda a: int(how["now"] == "at_tame_limit"))
@@ -90,4 +92,4 @@ GIVEN = ("UseItemAddCharacterStatusValues", "BuffToGiveOwnerCharacter", "UseSpaw
 # The yes-or-no values CanUse tests.
 USED_FLAGS = {"bDurabilityRequirementIgnoredInWater", "bUseInAirRestoreDurability", "bDurabilityRequirementIgnoredInAir", "bUseInWaterRestoreDurability", "bAllowRepair", "bPreventUseWhenSleeping",
     "bPreventUseByDinos", "bPreventUseByHumans", "bPreventUseAtTameLimit", "bUseSpawnActorWhenRiding", "bOnlyCanUseInFalling", "bAllowUseWhileRiding", "bCanUseSwimming",
-    "bUsingRequiresStandingOnSolidGround", "bOnlyCanUseInWater", "bCraftedRequestCustomItemDescription", "bUseItemDurability", "bPreventNativeItemBroken", "bBPCanUse"}
+    "bUsingRequiresStandingOnSolidGround", "bOnlyCanUseInWater", "bCraftedRequestCustomItemDescription", "bUseItemDurability", "bPreventNativeItemBroken", "bBPCanUse", "bSpawnActorOnWaterOnly"}

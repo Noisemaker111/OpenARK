@@ -5,6 +5,7 @@ import struct
 
 from content_questions import INVENTORY as BAG, default_object, listed, name_number
 from cooked import class_package
+from engine_calls import construct, weak
 from item_questions import ITEM
 from questions import family
 from world import TRIBE_TEAM
@@ -78,6 +79,7 @@ def inventory_use(w, rows):
     a.answer(f"{ITEM}::GetItemNetInfo", lambda a: a.arg(1))
     a.answer(f"{BAG}::AddItem", no)
     a.answer("FItemNetInfo::~FItemNetInfo", lambda a: None)
+    a.answer("TAssetPtr<UObject>::LoadSynchronous", lambda a: 0)
     shared = [a.keep(o) for o in (box, survivor, player, state)]
 
     def values(package, name):
@@ -101,10 +103,19 @@ def inventory_use(w, rows):
         native, package = thing
         back = [c for r in values(package, "ItemCraftingConsumptionReplenishments") for c in map(class_package, r.get("ItemResourceClasses", [])) if c]
         starts = [c for n in ("", "2", "3", "4") for c in classes(package, f"DefaultInventoryItems{n}")]
-        w.cooked.read(sorted({OTHER, *back, *starts}))
-        for c in starts:
+        by_path = [class_package(path) or path.rsplit(".", 1)[0] for path in values(package, "DefaultInventoryItemsClasses")]
+        w.cooked.read(sorted({OTHER, *back, *starts, *by_path}))
+        for c in (*starts, *by_path):
             w.default_item(c)
         bag = default_object(w, native, package)
+        # These it names by path, and each path is of a Blueprint, which the cooked files hold: only the class it makes matters.
+        held = a.alloc(0x20 * max(len(by_path), 1), note="what it names by path")
+        a.write(held, bytes(0x20 * max(len(by_path), 1)))
+        for i, c in enumerate(by_path):
+            blueprint = construct(a, "UBlueprint")
+            a.set(blueprint, "UBlueprint", "GeneratedClass", w.blueprint_class(c))
+            a.write(held + 0x20 * i, weak(a, blueprint))
+        a.set(bag, BAG, "DefaultInventoryItemsClasses", struct.pack("<Qii", held if by_path else 0, len(by_path), len(by_path)))
         a.set(bag, BAG, "World", w.world)
         a.set(bag, BAG, "bHasCachedOwner", 1)
         a.set(bag, BAG, "CachedOwner", box)

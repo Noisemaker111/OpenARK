@@ -18,6 +18,8 @@ const STATUS_WATER: u8 = 5u8
 /// Any other status, and `StopAtValueNearMax` left at `MAX`.
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::MAX
 const STATUS_NONE: u8 = 255u8
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue::TemperatureFortitude
+const STATUS_FORTITUDE: u8 = 10u8
 
 /// Share of its maximum at which a `StopAtValueNearMax` status ends the other values.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ApplyStatusValueModifiers (0x00561470)
@@ -35,6 +37,8 @@ pub struct UseValue {
     pub stop_near: u8 = STATUS_NONE
     pub keeps_on: bool = false
     pub label: i32 = 0i32
+    /// Holds the status at `amount` for as long as adding it would take.
+    pub sets: bool = false
     /// Not begun while changes of its label have more than this to go; 0 is no limit.
     pub most: f32 = 0.0f32
     /// Takes the place of the first change of its label.
@@ -56,6 +60,9 @@ pub struct PendingUse {
     pub keeps_on: bool
     /// `StatusValueModifierDescriptionIndex`: changes of one kind can be limited together.
     pub label: i32
+    /// Holds the status at this until it is spent.
+    /// @derived ShooterGameServer.pdb FPrimalCharacterStatusValueModifier::bSetValue
+    pub held_at: Option<f32> = .None
 }
 
 /// Changes in progress, and what each class of blow leaves behind once it has been looked up.
@@ -78,6 +85,7 @@ fn status_named(name: str) -> u8 {
     else if name.ends_with("::Oxygen") { STATUS_OXYGEN }
     else if name.ends_with("::Food") { STATUS_FOOD }
     else if name.ends_with("::Water") { STATUS_WATER }
+    else if name.ends_with("::TemperatureFortitude") { STATUS_FORTITUDE }
     else { STATUS_NONE }
 }
 
@@ -89,6 +97,8 @@ fn ArkServer.status_of(srv: ArkServer, ai: u64, status: u8) -> (f32, f32) {
     else if status == STATUS_TORPOR { (srv.gameplay.torpor[ai], srv.gameplay.max_torpor[ai]) }
     else if status == STATUS_OXYGEN { (srv.gameplay.oxygen[ai], srv.gameplay.max_oxygen[ai]) }
     else if status == STATUS_FOOD { (srv.gameplay.food[ai], srv.gameplay.max_food[ai]) }
+    // A body has all the fortitude it can have.
+    else if status == STATUS_FORTITUDE { (srv.gameplay.fortitude[ai], srv.gameplay.fortitude[ai]) }
     else { (srv.gameplay.water[ai], srv.gameplay.max_water[ai]) }
 }
 
@@ -111,6 +121,7 @@ fn ArkServer.add_status(mut srv: ArkServer, ai: u64, status: u8, amount: f32) {
     else if status == STATUS_TORPOR { srv.gameplay.torpor[ai] = next }
     else if status == STATUS_OXYGEN { srv.gameplay.oxygen[ai] = next }
     else if status == STATUS_FOOD { srv.gameplay.food[ai] = next }
+    else if status == STATUS_FORTITUDE { srv.gameplay.fortitude[ai] = next }
     else { srv.gameplay.water[ai] = next }
 }
 
@@ -137,7 +148,7 @@ pub fn ArkServer.absorb(mut srv: ArkServer, ai: u64, values: Vec<UseValue>) {
     for k in 0..values.len() {
         let v = values[k]
         if v.at_once { srv.add_status(ai, v.status, v.amount); continue }
-        srv.begin_change(PendingUse { actor: ai, status: v.status, left: v.amount, speed: v.speed, stop_near: v.stop_near, by: -1i32, keeps_on: v.keeps_on, label: v.label }, v.most, v.replaces)
+        srv.begin_change(PendingUse { actor: ai, status: v.status, left: v.amount, speed: v.speed, stop_near: v.stop_near, by: -1i32, keeps_on: v.keeps_on, label: v.label, held_at: if v.sets { .Some(v.amount) } else { .None } }, v.most, v.replaces)
     }
 }
 
@@ -163,6 +174,13 @@ pub fn ArkServer.step_consumption(mut srv: ArkServer, dt: f32) {
         moved.push((u.actor, u.status))
         let share = std.f32.min(std.f32.abs(u.left), u.speed * dt)
         let step = if u.left > 0.0f32 { share } else { -share }
+        if u.held_at is .Some(at) {
+            let (now, _) = srv.status_of(u.actor, u.status)
+            srv.add_status(u.actor, u.status, at - now)
+            let left = u.left - step
+            if u.speed != 0.0f32 && std.f32.abs(left) > 0.0001f32 { srv.consumption.pending.push(PendingUse { left, ..u }) }
+            continue
+        }
         let s = srv.gameplay.shared[u.actor]
         let told = s.told_all(srv.actors, srv.gameplay, u.actor)
         let slept = srv.gameplay.unconscious[u.actor]

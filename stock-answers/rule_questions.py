@@ -253,6 +253,7 @@ def asked(w, rows, kinds):
     # What moves a shot is built as ARK builds it: its constructor says how fast one flies whose class does not.
     a.built_parts = re.compile(BUILT_PARTS.pattern + "|UProjectileMovementComponent|USphereComponent|USceneComponent")
     a.answer(f"{DINO}::BPCanIgnoreImmobilizationTrap", lambda a: 0)
+    a.answer("APrimalCharacter::IsSubmerged", lambda a: int(heard.get("swims", 0)))
     a.answer(f"{STATUS}::GetCharacterLevel", lambda a: heard["level"])
 
     def changed(a):
@@ -277,6 +278,7 @@ def asked(w, rows, kinds):
     a.answer("?SetValueAsBool@UBlackboardComponent@@QEAAXAEBVFName@@_N@Z", lambda a: None)
     owner_bag = construct(a, BAG)
     a.set(owner_bag, BAG, "Outer", w.level)
+    a.set(owner_bag, BAG, "World", w.world)
     w.cooked.read(TRAPS)
     traps = [w.blueprint_class(p) for p in TRAPS]
 

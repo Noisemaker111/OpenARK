@@ -1,0 +1,78 @@
+/// Items that put a thing into the world when used: a raft, a boat, a canoe, a buggy.
+namespace blood_ark_server
+
+/// How far under the surface the water still has to be where a boat is put.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanSpawnOverWater (0x007dcfe0) 50.0
+const BOAT_DRAUGHT: f32 = 50.0f32
+/// How far a class lets a boat be from its user, unless it says otherwise.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem SpawnOnWaterMaxDistance
+const BOAT_REACH: f32 = 500.0f32
+
+/// Where survivor `ai` would put the boat of an item: on the water, as far off as the class allows, where they look,
+/// or else straight ahead. They must be in the water themselves, and nothing solid may be on the way or on the spot.
+/// The spot is felt with balls as high as the class's box, so the box's edges count as rounded.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanSpawnOverWater (0x007dcfe0) GetLocationPhysicsVolume, SpawnOnWaterMaxDistance, SpawnOnWaterEncroachmentBoxExtent
+fn ArkServer.boat_spot(srv: ArkServer, ai: u64, s: ClassSettings, pitch: f32) -> Option<Vec3> {
+    let me = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let .Some(surface) = srv.collision.water_z_at(me.x, me.y, me.z) else { return .None }
+    let set = s.number("SpawnOnWaterMaxDistance")
+    let reach = if set > 0.0f32 { set } else { BOAT_REACH }
+    if me.z > surface || std.f32.abs(surface - me.z) > reach { return .None }
+    let eye = srv.eye_of(ai)
+    let up = pitch * (std.f32.PI / 180.0f32)
+    let ahead = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
+    let half = s.vector("SpawnOnWaterEncroachmentBoxExtent")
+    for level in [std.f32.cos(up), 1.0f32] {
+        let at = Vec3.new(eye.x + std.f32.cos(ahead) * level * reach, eye.y + std.f32.sin(ahead) * level * reach, surface)
+        let deep = if srv.collision.water_z_at(at.x, at.y, surface - BOAT_DRAUGHT) is .Some(top) { top > surface - BOAT_DRAUGHT } else { false }
+        if deep && !srv.shelter_blocked(eye, at.sub(eye), 0.0f32, false) && !srv.box_blocked(at, half, srv.actors.yaw[ai]) { return .Some(at) }
+    }
+    .None
+}
+
+/// Whether anything solid is inside the box around `at`, felt with balls of its height side by side along it.
+/// @derived ShooterGameServer.pdb UWorld::OverlapSingle
+priv fn ArkServer.box_blocked(srv: ArkServer, at: Vec3, half: Vec3, yaw: f32) -> bool {
+    let ball = half.z
+    if ball <= 0.0f32 { return false }
+    let (long, wide) = (std.f32.max(half.x - ball, 1.0f32), std.f32.max(half.y - ball, 0.0f32))
+    let rows = std.f32.ceil(wide / ball).to_u64() + 1u64
+    let (step_x, step_y) = rotate_xy_yaw(2.0f32 * long, 0.0f32, yaw)
+    for r in 0..rows {
+        let side = if rows == 1u64 { 0.0f32 } else { wide * (2.0f32 * r.to_f32() / (rows - 1u64).to_f32() - 1.0f32) }
+        let (x, y) = rotate_xy_yaw(-long, side, yaw)
+        if srv.shelter_blocked(Vec3.new(at.x + x, at.y + y, at.z), Vec3.new(step_x, step_y, 0.0f32), ball, false) { return true }
+    }
+    false
+}
+
+/// Whether using an item of this class is for the thing it puts into the world.
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40) bUseSpawnActor, UseSpawnActorClass
+fn makes_a_thing(s: ClassSettings) -> bool { s.on("bUseSpawnActor") && !s.text("UseSpawnActorClass").is_empty() }
+
+/// Puts the creature an item of class `s` makes into the world for survivor `ai`, tame and theirs when the class says so.
+/// False when it could not be made, and then the item is kept.
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40) UseSpawnActorLocOffset, bUseSpawnActorRelativeLoc, bUseSpawnActorTakeOwnerRotation, bSpawnActorOnWaterOnly, bAutoTameSpawnedActor
+fn ArkServer.make_thing_of(mut srv: ArkServer, ai: u64, s: ClassSettings) -> bool needs { std.sys.Fs } {
+    let peer = srv.peer_of(ai)
+    let off = s.vector("UseSpawnActorLocOffset")
+    let (x, y) = if s.on("bUseSpawnActorRelativeLoc") { rotate_xy_yaw(off.x, off.y, srv.actors.yaw[ai]) } else { (off.x, off.y) }
+    let at = Vec3.new(srv.actors.px[ai] + x, srv.actors.py[ai] + y, srv.actors.pz[ai] + off.z)
+    if s.on("bSpawnActorOnWaterOnly") && srv.actors.kind[ai] == KIND_PLAYER {
+        let pitch = if peer is .Some(pi) { srv.peers[pi].view_pitch } else { 0.0f32 }
+        let .Some(spot) = srv.boat_spot(ai, s, pitch) else { return false }
+        at = spot
+    } else {
+        at.z = srv.collision.ground_z_at(at.x, at.y, at.z, at.z)
+    }
+    let class = after_last_dot(s.text("UseSpawnActorClass")).replace("'", "")
+    let .Some(species) = srv.ensure_dino_species(class.clone()) else {
+        srv.not_1to1("item-makes:$class", "an item makes something that is no creature; it is not made, and the item is kept")
+        return false
+    }
+    let water = srv.collision.water_z_at(at.x, at.y, at.z) ?? srv.collision.ocean_water_z
+    let level = srv.roll_wild_level(species)
+    let i = srv.spawn_wild_dino(species, at, water, level, if s.on("bUseSpawnActorTakeOwnerRotation") { srv.actors.yaw[ai] } else { 0.0f32 })
+    if s.on("bAutoTameSpawnedActor") && peer.is_some() { srv.tame_at_once(i, ai) }
+    true
+}

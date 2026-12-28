@@ -108,6 +108,11 @@ def item_use_gives(w, rows):
     # Putting a weapon in the hand is asked of the weapon.
     a.answer("AShooterCharacter::GiveDefaultWeapon", lambda a: None)
     way = {"now": ""}
+    # What it puts into the world is made, or cannot be.
+    a.answer("UPrimalItem::CanSpawnOverWater", lambda a: int(way["now"] == "made"))
+    a.answer("UGameplayStatics::BeginSpawningActorFromClass", lambda a: made if way["now"] == "made" else 0)
+    a.answer("UGameplayStatics::FinishSpawningActor", lambda a: a.arg(0))
+    made = construct(a, "AActor")
     a.answer("UPrimalItem::IsOwnerInNoPainWater", lambda a: int(way["now"] == "in_water"))
     a.answer("AShooterCharacter::IsSubmerged", lambda a: int(way["now"] == "in_water"))
     a.answer("APrimalCharacter::IsSubmerged", lambda a: int(way["now"] == "in_water"))
@@ -156,7 +161,7 @@ def item_use_gives(w, rows):
             for k, change in enumerate(changes):
                 rows.add(USE, package, [how, k], [float(len(now["changes"])), *change, *rest])
 
-        for how in WAYS:
+        for how in (*WAYS, *(("made",) if (values.get(("bUseSpawnActor", 0)) or {"value": False})["value"] else ())):
             rows.part(how, lambda: ask(how))
     given = 0
     rows.each(everything, one)

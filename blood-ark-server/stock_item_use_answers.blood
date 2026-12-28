@@ -102,7 +102,7 @@ priv fn used_answer(s: ClassSettings, how: str, k: u64) -> Vec<f32> {
     let roll = ItemRoll.none()
     if how == "fine" { roll.stats[0] = 500u16 }
     let full = whole_durability(s, stat_rule_of(s, ITEM_STAT_DURABILITY).modifier(0u16))
-    let u = UseCase { creature: how == "by_creature", quality: stat_rule_of(s, 0u8).modifier(roll.stats[0]), durability: 30.0f32, unworn: if full > 0.0f32 { 30.0f32 / full } else { 0.0f32 }, in_water: how == "in_water", submerged: how == "in_water" }
+    let u = UseCase { creature: how == "by_creature", quality: stat_rule_of(s, 0u8).modifier(roll.stats[0]), durability: 30.0f32, unworn: if full > 0.0f32 { 30.0f32 / full } else { 0.0f32 }, in_water: how == "in_water", submerged: how == "in_water", made: how == "made" }
     let list = s.list("UseItemAddCharacterStatusValues")
     for i in 0..list.len() {
         let status = status_named("::${status_name_of(list[i])}")
@@ -113,7 +113,7 @@ priv fn used_answer(s: ClassSettings, how: str, k: u64) -> Vec<f32> {
     if k < use.values.len() {
         let v = use.values[k]
         let stop: f32 = if v.stop_near == STATUS_NONE { 12.0f32 } else { v.stop_near.to_f32() }
-        let row = [v.status.to_f32(), v.amount, v.speed, one_if(v.at_once), one_if(v.keeps_on), 0.0f32, v.label.to_f32(), one_if(v.replaces), v.most, 0.0f32, stop]
+        let row = [v.status.to_f32(), v.amount, v.speed, one_if(v.at_once), one_if(v.keeps_on), one_if(v.sets), v.label.to_f32(), one_if(v.replaces), v.most, 0.0f32, stop]
         for i in 0..row.len() { out.push(row[i]) }
     } else { for _ in 0..11 { out.push(0.0f32) } }
     out.push(text_number(ascii_lower_str(package_of_class_path(use.gives))))
@@ -144,6 +144,7 @@ priv fn item_user(way: str, s: ClassSettings) -> ItemUser {
         "logged_out" => { u.played = false }
         "waiting" => { u.rested = false }
         "script_says_no" => { u.script_allows = !s.on("bBPCanUse") }
+        "by_open_water" => { u.over_water = true }
         "at_tame_limit" => { u.at_tame_limit = true }
         _ => {}
     }
