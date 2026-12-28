@@ -1,0 +1,8 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "a stock protocol client requests all twelve regions on the Island" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        assert island_evening() == 0u8
+    }
+}

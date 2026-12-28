@@ -47,8 +47,37 @@ priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool
     if host.held_flag(who, "bPreventOnDedicatedServer") { host.leave_world(who); return false }
     let lasts = host.held_num(who, "InitialLifeSpan")
     if lasts > 0.0f32 { let _ = host.set_named_timer(who, "__lifespan_destroy", lasts, false) }
+    if host.ticks_by_itself(who) { host.tickers.push(who) }
     let _ = host.raise(who, "ReceiveBeginPlay", [])
     host.is_valid_object(who)
+}
+
+/// Classes whose actors the server moves itself, and ticks with that.
+const TICKED_ELSEWHERE: [str; 6] = ["PrimalCharacter", "Controller", "PrimalBuff", "PrimalStructure", "ShooterWeapon", "ShooterProjectile"]
+
+/// Whether an actor has a script for every tick that is for `tick_actors` to run.
+priv fn ArkNativeHost.ticks_by_itself(host: ArkNativeHost, who: ObjectId) -> bool {
+    let class = host.memory.get_class_name(who) ?? ""
+    if !host.class_has_script(class, "ReceiveTick") { return false }
+    for i in 0..TICKED_ELSEWHERE.len() { if host.class_is_child_of(class, TICKED_ELSEWHERE[i]) { return false } }
+    true
+}
+
+/// Ticks the actors that stand in the world for their scripts alone: managers, traps, launchers.
+/// @derived ShooterGameServer.pdb AActor::Tick bAllowReceiveTickEventOnDedicatedServer
+/// @runs AActor::ReceiveTick except APrimalCharacter AController APrimalBuff APrimalStructure AShooterWeapon AShooterProjectile AMissionType AMissionDispatcher AHordeCrateManager AShooterGameMode APrimalRift
+pub fn ArkNativeHost.tick_actors(mut host: ArkNativeHost, dt: f32) {
+    if host.tickers.is_empty() { return }
+    let due = std.mem.take(mut host.tickers)
+    let left: Vec<ObjectId> = []
+    for i in 0..due.len() {
+        if !host.is_valid_object(due[i]) { continue }
+        left.push(due[i])
+        host.actor_ticks(due[i], dt)
+    }
+    // One of them may have made another.
+    for i in 0..host.tickers.len() { left.push(host.tickers[i]) }
+    host.tickers = move left
 }
 
 /// The objects whose scripts have something still to come: a timer they set, or a wait they are in.

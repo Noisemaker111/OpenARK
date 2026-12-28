@@ -113,12 +113,34 @@ where they look. Twenty steps each, of different lengths, inside and beyond its 
 another that leads (`UBlendSpaceBase::TickAssetPlayerInstance`): which animations are seen, how much, at which second of each, and
 which of their moments come. The pose of every fifth step is `FAnimationRuntime::GetPoseFromBlendSpace`. The functions inside are
 asked by themselves too. Ours is `blood-ark-client/anim_space.blood`. No blend space of the game's says how fast single bones follow
-(`PerBoneBlend`), so that is not asked, and ours has no such thing. Nothing in the picture uses it yet: it needs the animation graph.
+(`PerBoneBlend`), so that is not asked, and ours has no such thing.
 
 ```
 bash tools/client-answers.sh BlendSpace        # all but the pose's own files, seconds
 bash tools/client-answers.sh ask spaces        # asks ARK again, 20 seconds
 ```
+
+Family `graphs` has ARK play the graph of every animation blueprint, all 612, with its own nodes, animations and skeleton:
+which of its animations are seen, how much and how far on, those that keep step, the states its machines are in, and which moments
+come (`UAnimInstance::UpdateAnimation`, twelve steps of different lengths), then the pose of every fourth step
+(`UAnimInstance::EvaluateAnimation`): poses laid over each other, by layers from a bone down, added, aimed, and single bones moved,
+turned and sized. A blueprint's script does not run: dice set what it would set, in every node it speaks to, so that each choice is
+taken and left again. The dice are in the row (`seed`), and ours roll the same ones. Ours is `anim_graph.blood` (reads the graph),
+`anim_play.blood` (plays it) and `anim_bends.blood` (single bones).
+
+Not asked, and named so in the list: what the scripts themselves set, and what bends legs to the ground or wheels to the road, as
+the body stands in no world (those nodes hand their pose on, as ARK's do then). Two blueprints roll other dice than their own: they
+mixed a bone from two animations half a turn apart to the last bit, where the way round is the rounding of the processor. Nothing in
+the picture uses the graphs yet: creatures and other survivors need their scripts for that.
+
+```
+bash tools/client-answers.sh UAnimInstance::UpdateAnimation      # or EvaluateAnimation
+bash tools/client-answers.sh ask graphs                          # asks ARK again, 30 seconds
+```
+
+In the picture the hands with a tool in them play this way (`tool_hands.blood`): the tool's own montages over the sequence its
+animation blueprint rests in. That blueprint's nodes are read (`anim_graph.blood`), its script is not run yet. Creatures and
+other survivors still show one of two sequences (`live_creatures.blood`).
 
 ## Sounds
 

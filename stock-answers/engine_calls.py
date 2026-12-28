@@ -535,7 +535,8 @@ def install(a):
     a.set_global("GIsGameThreadIdInitialized", b"\1")
     for n in ("InitializeCriticalSection", "SetCriticalSectionSpinCount", "DeleteCriticalSection", "EnterCriticalSection", "LeaveCriticalSection"):
         a.handlers[f"KERNEL32!{n}"] = lambda a: None
-    a.handlers["KERNEL32!InitializeCriticalSectionAndSpinCount"] = lambda a: 1
+    for n in ("InitializeCriticalSectionAndSpinCount", "TryEnterCriticalSection"):
+        a.handlers[f"KERNEL32!{n}"] = lambda a: 1
     a.handlers[f"{c}!_onexit"] = lambda a: a.arg(0)
     a.answer("FMemory::Malloc", _malloc)
     a.answer("FMemory::Realloc", _realloc)
