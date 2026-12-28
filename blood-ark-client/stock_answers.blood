@@ -28,6 +28,15 @@ priv fn answer_number(cell: str) -> f32 {
 
 priv fn yes(b: bool) -> f32 { if b { 1.0f32 } else { 0.0f32 } }
 
+/// The bone whose ten numbers start at `at`.
+priv fn asked_bone(n: [f32], at: u64) -> SkelTransform {
+    SkelTransform {
+        rot_x: n[at], rot_y: n[at + 1u64], rot_z: n[at + 2u64], rot_w: n[at + 3u64],
+        pos_x: n[at + 4u64], pos_y: n[at + 5u64], pos_z: n[at + 6u64],
+        scale_x: n[at + 7u64], scale_y: n[at + 8u64], scale_z: n[at + 9u64],
+    }
+}
+
 /// What this client answers to a question ARK's `function` was asked: its outputs in the same order. `.None` when nothing
 /// of ours does the function's job.
 priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
@@ -47,11 +56,65 @@ priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     }
     if function == "FLinearColor::ToFColor" {
         let out = Vec.new<f32>()
-        for i in 0..3u64 { out.push(std.f32.floor(linear_to_srgb_ch(n[i]) * 255.999f32)) }
+        for i in 0..3u64 { out.push(std.f32.floor(umg_linear_to_srgb(n[i]) * 255.999f32)) }
         return .Some(out)
     }
+    if function == "FAnimationRuntime::LerpBoneTransforms" {
+        let r = lerp_bone_transforms([asked_bone(n.view_of(), 0u64)], [asked_bone(n.view_of(), 10u64)], n[20])[0]
+        return .Some([r.rot_x, r.rot_y, r.rot_z, r.rot_w, r.pos_x, r.pos_y, r.pos_z, r.scale_x, r.scale_y, r.scale_z])
+    }
     if function == "URendererSettings::GetDPIScaleBasedOnSize" { return .Some([umg_dpi_scale_for_viewport(n[0].to_u32(), n[1].to_u32())]) }
+    if function.contains("Curve") && function.ends_with("::Eval") { return curve_like_ark(function, n) }
+    // The size of a bone is decoded nowhere in the client yet.
+    if function.starts_with("AEF") && !function.ends_with("Scale") { return .Some(bone_like_ark(function, n)) }
     sky_like_ark(function, n)
+}
+
+/// The value of a curve at `n[0]`, from the keys in the question.
+priv fn curve_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FInterpCurve<FVector>::Eval" {
+        let keys = Vec.new<CurveKeyVec3>()
+        loop (i: u64 = 1) {
+            if i + 11u64 > n.len() { break }
+            keys.push(CurveKeyVec3 { t: n[i], x: n[i + 1u64], y: n[i + 2u64], z: n[i + 3u64], arrive: [n[i + 4u64], n[i + 5u64], n[i + 6u64]], leave: [n[i + 7u64], n[i + 8u64], n[i + 9u64]], mode: n[i + 10u64].to_u8() })
+            continue(i + 11u64)
+        }
+        let (x, y, z) = eval_curve_vec3(keys.view_of(), n[0]) ?? return .None
+        return .Some([x, y, z])
+    }
+    let scene = Vec.new<CurveKeyF32>()
+    let rich = Vec.new<RichKey>()
+    loop (i: u64 = 1) {
+        if i + 5u64 > n.len() { break }
+        scene.push(CurveKeyF32 { t: n[i], v: n[i + 1u64], arrive: n[i + 2u64], leave: n[i + 3u64], mode: n[i + 4u64].to_u8() })
+        rich.push(RichKey { t: n[i], v: n[i + 1u64], arrive: n[i + 2u64], leave: n[i + 3u64], mode: n[i + 4u64].to_u8() })
+        continue(i + 5u64)
+    }
+    if function == "FInterpCurve<float>::Eval" { return .Some([eval_curve_f32(scene.view_of(), n[0]) ?? return .None]) }
+    if function == "FRichCurve::Eval" { return .Some([eval_rich_curve(rich.view_of(), n[0]) ?? return .None]) }
+    .None
+}
+
+/// Where a bone is at a moment, from the track in the question. Not numbers at all when we cannot read the track.
+priv fn bone_like_ark(function: str, n: Vec<f32>) -> Vec<f32> {
+    let packed = function.starts_with("AEFPerTrack")
+    let stream = std.bytes.Bytes.new()
+    for i in (if packed { 2u64 } else { 3u64 })..n.len() { stream.push_u32_le(n[i].to_bits()) }
+    let frames = n[1].to_u64()
+    let turn = function.ends_with("Rotation")
+    let nothing = std.f32.from_bits(0x7FC0_0000u32)
+    let unread: Vec<f32> = Vec.filled(if turn { 4u64 } else { 3u64 }, nothing)
+    let open = function.find("<") catch { NotFound => 0u64 }
+    let format = if packed { 0u32 } else { (function.byte(open + 1u64) - '0').to_u32() }
+    let timed = function.contains("Variable")
+    if turn {
+        let keys = try { if packed { read_packed_rot_track(stream.view_of(), 0i64, frames)? } else { read_unpacked_rot_track(stream.view_of(), 0i64, n[2].to_i64(), format, frames, timed)? } } catch { Ue4Error { .. } => return unread }
+        let .Some(q) = sample_anim_rot(keys.view_of(), n[0], packed) else { return unread }
+        return [q.x, q.y, q.z, q.w]
+    }
+    let keys = try { if packed { read_packed_pos_track(stream.view_of(), 0i64, frames)? } else { read_unpacked_pos_track(stream.view_of(), 0i64, n[2].to_i64(), format, frames, timed)? } } catch { Ue4Error { .. } => return unread }
+    let .Some((x, y, z)) = sample_anim_pos(keys.view_of(), n[0]) else { return unread }
+    [x, y, z]
 }
 
 /// The same for the functions of the sky library, asked of a sky as its constructor makes it.
@@ -94,7 +157,10 @@ priv fn sky_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
 priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, asked: Vec<f32>, answers: Vec<str>, ours: Vec<f32>) {
     let line = std.bytes.Bytes.new()
     let largest = 0.0f32
-    for i in 0..asked.len() { largest = std.num.max(largest, std.f32.abs(asked[i])) }
+    // A last name `track...` stands for all the numbers that follow: they are bytes, not sizes to round by.
+    let words = names[names.len() - 1u64].ends_with("...")
+    let sizes = if words { names.len() - 1u64 } else { asked.len() }
+    for i in 0..sizes { largest = std.num.max(largest, std.f32.abs(asked[i])) }
     for i in 0..s.outputs.len() {
         let ark = answer_number(answers[i])
         let mine = ours[i]
@@ -107,7 +173,7 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
     }
     if line.is_empty() { return }
     let q = Vec.new<str>()
-    for i in 0..asked.len() { q.push("${names[i]}=${asked[i]}") }
+    for i in 0..sizes { q.push("${names[i]}=${asked[i]}") }
     s.lines.push("$subject\t${std.text.join(q, " ")}${line.to_str() catch { std.Malformed { .. } => "" }}")
 }
 

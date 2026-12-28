@@ -38,7 +38,7 @@ test "every family of the kept list has entries, and a name our code cites is pr
         let entries = read_list("stock.tsv") catch { ark_server_list.ReadFault { .. } => read_list("ark-client-list/stock.tsv") catch { ark_server_list.ReadFault { .. } => [] } }
         let all = families()
         for k in 0..all.len() { assert(for i in 0..entries.len() { if entries[i].family == all[k].name { break true } } else { false }) }
-        let ours = OurClient { cites: Map.new(), names: Map.new(), numbers: Map.new() }
+        let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
         read_line("/// @derived ShooterGame.pdb FConvexVolume::IntersectSphere, FScreenVS", "here", mut ours)
         read_line("let idx = RPC_PC_SERVER_REQUEST_LEVEL_UP", "there", mut ours)
         assert(ours.place(Entry { family: "shared", key: "FConvexVolume::IntersectSphere", left_out: "", leads: 1u64 }) == .Some("here"))
@@ -46,4 +46,32 @@ test "every family of the kept list has entries, and a name our code cites is pr
         assert(ours.place(Entry { family: "call it sends", key: "AShooterPlayerController::ServerRequestLevelUp", left_out: "", leads: 1u64 }) == .Some("there"))
         assert(ours.place(Entry { family: "drawing", key: "FScene::Release", left_out: "", leads: 1u64 }) == .None)
     }
+}
+
+test "only what stands otherwise than before is told" {
+    let now: Map<str, str> = Map.new()
+    now.insert("sky\tA", "exact")
+    now.insert("sky\tB", "there")
+    now.insert("sky\tC", "there")
+    assert(changes("there\tsky\tA\nthere\tsky\tB\nexact\tsky\tD\n", now) == "exact, was there: sky A\nthere, was missing: sky C\nLOST, was exact: sky D")
+    assert(changes("exact\tsky\tA\nthere\tsky\tB\nthere\tsky\tC\n", now) == "nothing on the list changed")
+}
+
+test "content nothing leads to is left out, and content is there only when every kind in it is read" {
+    let all: Vec<Package> = [
+        Package { name: "/Game/Maps/A", is_map: true, kinds: ["World"], uses: ["/Game/fx/Fire"] },
+        Package { name: "/Game/FX/Fire", is_map: false, kinds: ["ParticleSystem", "ParticleModuleSize"], uses: [] },
+        Package { name: "/Game/FX/Old", is_map: false, kinds: ["ParticleSystem"], uses: ["/Game/FX/Fire"] },
+    ]
+    let e = list_content(all, [])
+    assert(e.len() == 2u64 && e[0u64].left_out.is_empty() && !e[1u64].left_out.is_empty())
+    assert(list_content(all, ["/Game/FX/Old"])[1u64].left_out.is_empty())
+    assert(named_in(std.bytes.of_str("..\"/Game/FX/Old.Old_C\"/Game/FX/Old\"/Game/A_1"), "/Game/", 1u64) == ["/Game/FX/Old", "/Game/A_1"])
+    let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    read_line("if kind == \"ParticleSystem\" {", "here", mut ours)
+    assert(ours.place(e[0u64]) == .None && ours.place(e[1u64]) == .Some("here"))
+    read_line("/// ParticleModuleSize", "talk", mut ours)
+    assert(ours.place(e[0u64]) == .None)
+    read_line("\"ParticleModuleSize\" => {", "there", mut ours)
+    assert(ours.place(e[0u64]) == .Some("there"))
 }

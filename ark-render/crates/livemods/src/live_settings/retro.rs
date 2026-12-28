@@ -208,6 +208,9 @@ fn recalc_spoiling_time(item: usize, world_time: f64, remaining_frac: f32, owner
     true
 }
 
+/// `UPrimalInventoryComponent::ServerSplitItemStack`. The game takes the split part out first and loses it when the
+/// inventory is full, and a stack left too big is cut down when the map next starts
+/// (`UPrimalInventoryComponent::LoadedFromSaveGame`): so there is always room for the part, past the limit if need be.
 fn split_item_stack(inv: usize, item_id: u64, amount_to_split: i32) -> bool {
     if !unsafe { is_valid_uobj(inv) }
         || amount_to_split <= 0
@@ -216,8 +219,13 @@ fn split_item_stack(inv: usize, item_id: u64, amount_to_split: i32) -> bool {
         return false;
     }
     let f: extern "C" fn(usize, u64, i32) = unsafe { std::mem::transmute(SERVER_SPLIT_ITEM_STACK) };
+    let most = reflect::get::<i32>(inv, "AbsoluteMaxInventoryItems");
+    let room = most.is_some_and(|m| reflect::set(inv, "AbsoluteMaxInventoryItems", m.saturating_add(1_000)));
+    if !room {
+        return false;
+    }
     f(inv, item_id, amount_to_split);
-    true
+    reflect::set(inv, "AbsoluteMaxInventoryItems", most.unwrap_or_default())
 }
 
 #[repr(C)]

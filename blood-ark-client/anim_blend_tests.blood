@@ -1,0 +1,61 @@
+namespace blood_ark_client
+
+priv fn near(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.0001f32 }
+
+test "a choice jumps to its first pose at the start and slides when it changes" {
+    let c = AnimChoice { first_s: 0.5f32, second_s: 0.4f32 }
+    c.step(false, 0.016f32)
+    assert near(c.first, 0.0f32) && near(c.second, 1.0f32)
+    c.step(true, 0.1f32)
+    assert near(c.first, 0.2f32) && near(c.second, 0.8f32)
+    // Turned back at a fifth: only that fifth of the way back is left, a fifth of 0.4 s.
+    c.step(false, 0.04f32)
+    assert near(c.first, 0.1f32) && near(c.second, 0.9f32)
+    c.step(false, 0.05f32)
+    assert near(c.first, 0.0f32) && near(c.second, 1.0f32)
+}
+
+test "a state fades in on the cubic curve and a turn back is shorter" {
+    let s = AnimStates {}
+    assert s.enter(1u64, 0.2f32)
+    s.step(0.1f32)
+    assert near(s.weight(1u64), 0.5f32) && near(s.weight(0u64), 0.5f32)
+    // Half of the first state still shows, so it goes on from where it is instead of starting over.
+    assert !s.enter(0u64, 0.2f32)
+    s.step(0.05f32)
+    assert near(s.weight(0u64) + s.weight(1u64), 1.0f32)
+    s.step(0.2f32)
+    assert near(s.weight(0u64), 1.0f32) && !s.shows(1u64)
+}
+
+priv fn still_clip(height: f32) -> DecodedAnimSequence {
+    DecodedAnimSequence {
+        object_name: "clip", length: 1.0f32, num_frames: 2u64,
+        tracks: [AnimTrack { bone_name: "root", positions: [AnimPosKey { frame: 0.0f32, last: 1.0f32, x: 0.0f32, y: 0.0f32, z: height }], rotations: [], has_header: false }],
+    }
+}
+
+test "empty hands lower while walking, sprint, and show the implant with the inventory" {
+    let bones = [SkelBone { name: "root", parent: .None, local: SkelTransform.identity() }]
+    let clips = HandsClips { idle: still_clip(0.0f32), moving: still_clip(1.0f32), swim: still_clip(2.0f32), inventory: still_clip(4.0f32), sprint: still_clip(8.0f32) }
+    let h = HandsAnim {}
+    h.step(clips, HandsMotion {}, 0.016f32)
+    assert near(h.pose(clips, bones)[0].pos_z, 0.0f32)
+    let walk = HandsMotion { speed_uu: 480.0f32, pace: 1.0f32, forward: true }
+    h.step(clips, walk, 0.5f32)
+    assert near(h.pose(clips, bones)[0].pos_z, -4.25f32)
+    h.step(clips, walk, 0.5f32)
+    assert near(h.pose(clips, bones)[0].pos_z, -8.5f32)
+    let run = HandsMotion { speed_uu: 840.0f32, pace: 1.75f32, forward: true, running: true }
+    h.step(clips, run, 0.1f32)
+    assert near(h.pose(clips, bones)[0].pos_z, -0.25f32)
+    h.step(clips, run, 0.1f32)
+    assert near(h.pose(clips, bones)[0].pos_z, 8.0f32)
+    // Back in water, afloat but not pushing on: the hands rest. Pushing on, they swim.
+    h.step(clips, HandsMotion { speed_uu: 100.0f32, swimming: true }, 1.0f32)
+    assert near(h.pose(clips, bones)[0].pos_z, 0.0f32)
+    h.step(clips, HandsMotion { speed_uu: 390.0f32, pace: 1.0f32, swimming: true, forward: true }, 1.0f32)
+    assert near(h.pose(clips, bones)[0].pos_z, 2.0f32)
+    h.step(clips, HandsMotion { inventory_open: true }, 0.5f32)
+    assert near(h.pose(clips, bones)[0].pos_z, 4.0f32)
+}

@@ -25,13 +25,14 @@ pub fn expand_kv_for_engine(
         .get("busesingleplayersettings")
         .map(|s| parse_bool(s))
         .unwrap_or(false);
+    // What `AShooterGameMode`'s constructor starts these with: a file that leaves them out changes no creature.
     for &(k, def) in &[
-        ("perlevelstatsmultiplier_dinotamed[0]", "1.0"),
-        ("perlevelstatsmultiplier_dinotamed[8]", "1.0"),
-        ("perlevelstatsmultiplier_dinotamed_add[0]", "1.0"),
-        ("perlevelstatsmultiplier_dinotamed_add[8]", "1.0"),
-        ("perlevelstatsmultiplier_dinotamed_affinity[0]", "1.0"),
-        ("perlevelstatsmultiplier_dinotamed_affinity[8]", "1.0"),
+        ("perlevelstatsmultiplier_dinotamed[0]", "0.2"),
+        ("perlevelstatsmultiplier_dinotamed[8]", "0.17"),
+        ("perlevelstatsmultiplier_dinotamed_add[0]", "0.14"),
+        ("perlevelstatsmultiplier_dinotamed_add[8]", "0.14"),
+        ("perlevelstatsmultiplier_dinotamed_affinity[0]", "0.44"),
+        ("perlevelstatsmultiplier_dinotamed_affinity[8]", "0.44"),
         ("usecorpselifespanmultiplier", "1.0"),
         ("allowraiddinofeeding", "False"),
     ] {
@@ -50,12 +51,12 @@ pub fn expand_kv_for_engine(
         mul(&mut effective, "cropgrowthspeedmultiplier", 1.0, 4.0);
         mul(&mut effective, "raiddinocharacterfooddrainmultiplier", 1.0, 0.4);
         mul(&mut effective, "hairgrowthspeedmultiplier", 1.0, 0.7);
-        mul(&mut effective, "perlevelstatsmultiplier_dinotamed[0]", 1.0, 2.125);
-        mul(&mut effective, "perlevelstatsmultiplier_dinotamed[8]", 1.0, 2.3529413);
-        mul(&mut effective, "perlevelstatsmultiplier_dinotamed_add[0]", 1.0, 3.5714285);
-        mul(&mut effective, "perlevelstatsmultiplier_dinotamed_add[8]", 1.0, 3.5714285);
-        mul(&mut effective, "perlevelstatsmultiplier_dinotamed_affinity[0]", 1.0, 2.2727273);
-        mul(&mut effective, "perlevelstatsmultiplier_dinotamed_affinity[8]", 1.0, 2.2727273);
+        mul(&mut effective, "perlevelstatsmultiplier_dinotamed[0]", 0.2, 2.125);
+        mul(&mut effective, "perlevelstatsmultiplier_dinotamed[8]", 0.17, 2.3529413);
+        mul(&mut effective, "perlevelstatsmultiplier_dinotamed_add[0]", 0.14, 3.5714285);
+        mul(&mut effective, "perlevelstatsmultiplier_dinotamed_add[8]", 0.14, 3.5714285);
+        mul(&mut effective, "perlevelstatsmultiplier_dinotamed_affinity[0]", 0.44, 2.2727273);
+        mul(&mut effective, "perlevelstatsmultiplier_dinotamed_affinity[8]", 0.44, 2.2727273);
         effective.insert("usecorpselifespanmultiplier".into(), "2.0".into());
         effective.insert("allowraiddinofeeding".into(), "True".into());
         effective.insert("ballowunlimitedrespecs".into(), "True".into());
@@ -223,8 +224,8 @@ mod tests {
         let (_kv2, eff2) = expand_kv_for_engine(&base);
         assert!((f32_of(&eff2, "tamingspeedmultiplier", 0.0) - 2.0).abs() < 1e-4);
         assert!((f32_of(&eff2, "babymaturespeedmultiplier", 0.0) - 2.0).abs() < 1e-4);
-        assert!((f32_of(&eff2, "perlevelstatsmultiplier_dinotamed_add[0]", 0.0) - 1.0).abs() < 1e-4);
-        assert!((f32_of(&eff2, "perlevelstatsmultiplier_dinotamed_affinity[0]", 0.0) - 1.0).abs() < 1e-4);
+        assert!((f32_of(&eff2, "perlevelstatsmultiplier_dinotamed_add[0]", 0.0) - 0.14).abs() < 1e-4);
+        assert!((f32_of(&eff2, "perlevelstatsmultiplier_dinotamed_affinity[0]", 0.0) - 0.44).abs() < 1e-4);
     }
 
     #[test]

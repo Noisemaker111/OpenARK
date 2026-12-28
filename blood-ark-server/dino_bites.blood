@@ -1,0 +1,199 @@
+/// A creature's plain attack from start to finish: which of its cooked animations plays, when in
+/// it the bite lands, how long it is busy, and what the creature bitten makes of it.
+namespace blood_ark_server
+
+/// The behaviour tree of a creature with a target runs on one frame in this many.
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::GetCurrentTickDeltaTimeMultiplier (0x02261830), APrimalDinoCharacter::UseLowQualityBehaviorTreeTick (0x0065eba0)
+const FRAMES_PER_LOOK: u64 = 3
+
+/// An attack under way: `attack` is its row in `DinoAi.attacks` plus one, 0 for none.
+@derive(Copy, Eq, Show)
+pub struct Bite {
+    pub attack: u8
+    /// Seconds until it lands; negative until its animation starts.
+    pub lands_in: f32
+    pub target: i32
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CurrentAttackIndex -1
+pub fn Bite.none() -> Bite { Bite { attack: 0u8, lands_in: -1.0f32, target: -1i32 } }
+
+/// One `AttackAnimations` montage: when its "MeleeSwing" window opens and closes, and its length.
+@derive(Copy, Eq, Show)
+priv struct BiteClip {
+    opens: f32
+    closes: f32
+    lasts: f32
+}
+
+/// How a species answers a push. A `top_speed` of 0 is no limit, and 1 or less cannot be pushed.
+@derive(Copy, Eq, Show)
+priv struct Heft {
+    mass: f32
+    top_speed: f32
+    share: f32
+}
+
+/// The animations of one `AttackInfos` entry, and its damage type with the types it derives from.
+priv struct BiteFacts {
+    clips: Vec<BiteClip>
+    types: Vec<str>
+    /// The push of a hit, and how much less of it a heavier body feels.
+    impulse: f32
+    mass_power: f32
+}
+
+/// What one species bites with, by `AttackInfos` index.
+pub struct SpeciesBites {
+    priv attacks: Vec<BiteFacts>
+    priv heft: Heft
+}
+
+/// @derived cooked APrimalDinoCharacter::AttackInfos AttackAnimations, MeleeDamageType (PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset)
+priv fn read_bite_facts(roots: ArkMapRoots, body: Vec<ChainLink>) -> Vec<BiteFacts> needs { std.sys.Fs } {
+    let out = Vec.new<BiteFacts>()
+    let .Some((c, v)) = chain_value(body, "AttackInfos", 0i32) else { return out }
+    let .Array { items } = v else { return out }
+    for i in 0..items.len() {
+        let facts = BiteFacts { clips: Vec.new<BiteClip>(), types: Vec.new<str>(), impulse: 0.0f32, mass_power: 0.0f32 }
+        if items[i] is .Struct { props } {
+            let own_impulse = 0.0f32
+            for j in 0..props.props.len() {
+                let p = props.props[j]
+                let name = body[c].pkg.name(p.name)
+                if name == "MeleeDamageType" && p.value is .Object { index } {
+                    let package = import_package_path(body[c].pkg, index)
+                    if !package.is_empty() {
+                        facts.types = cooked_class_ancestry(roots, package.clone())
+                        let kind = Vec.new<ChainLink>()
+                        push_class_chain(roots, package, mut kind)
+                        if !(own_impulse > 0.0f32) { facts.impulse = chain_f32(kind, "DefaultImpulse", 0i32, 0.0f32) }
+                        facts.mass_power = chain_f32(kind, "MassScaleDamageImpulseExponent", 0i32, 0.55f32)
+                    }
+                } else if name == "MeleeDamageImpulse" {
+                    own_impulse = cooked_f32(p.value) ?? 0.0f32
+                    if own_impulse > 0.0f32 { facts.impulse = own_impulse }
+                } else if name == "AttackAnimations" && p.value is .Array { items: montages } {
+                    for k in 0..montages.len() {
+                        let montage = if montages[k] is .Object { index } { import_package_path(body[c].pkg, index) } else { "" }
+                        let m = montage_facts(roots, montage, "MeleeSwing")
+                        let rate = if m.rate > 0.0f32 { m.rate } else { 1.0f32 }
+                        let clip = BiteClip { opens: m.lasts / rate, closes: m.lasts / rate, lasts: m.lasts / rate }
+                        if m.event_at >= 0.0f32 {
+                            clip.opens = m.event_at / rate
+                            clip.closes = (m.event_at + m.event_lasts) / rate
+                        }
+                        facts.clips.push(clip)
+                    }
+                }
+            }
+        }
+        out.push(move facts)
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x00529d50) CharacterDamageImpulseMultiplier, MaxImpulseVelocityMagnitude, Mass
+pub fn ArkServer.load_bites(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, package.clone(), mut body)
+    if body.is_empty() { return }
+    let fixed = read_cooked_class_bool(roots, package.clone(), "bNoDamageImpulse") ?? false
+    let heft = Heft {
+        mass: read_cooked_subobject_f32(roots, package.clone(), "CharMoveComp", "Mass") ?? 100.0f32,
+        top_speed: read_cooked_subobject_f32(roots, package, "CharMoveComp", "MaxImpulseVelocityMagnitude") ?? 0.0f32,
+        share: if fixed { 0.0f32 } else { chain_f32(body, "CharacterDamageImpulseMultiplier", 0i32, 1.0f32) },
+    }
+    srv.dino_registry.bites.insert(species, SpeciesBites { attacks: read_bite_facts(roots, body), heft })
+}
+
+/// Whether the creature's behaviour tree runs this frame. Each has its own place in the round.
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::GetCurrentTickDeltaTimeMultiplier (0x02261830) TickingModulus
+@budget(max_heap_allocs: 0)
+pub fn looks_now(i: u64, tick_num: u64) -> bool { (tick_num + i) % FRAMES_PER_LOOK == 0u64 }
+
+/// Starts the attacks the creatures just chose and lands those whose swing window opens.
+/// The attack holds its creature for the whole animation; its interval counts from the moment
+/// the swing window closes.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoMeleeState::OnBegin, OnTick IsCurrentlyPlayingAttackAnimation, EndAnimationState (0x003fe050) SetLastAttackTime; APrimalDinoCharacter::GetWiegthedAttack LastAttackTime + AttackInterval
+pub fn ArkServer.step_bites(mut srv: ArkServer, dt: f32, tick_num: u64) -> u32 {
+    let landed = 0u32
+    for i in 0..srv.gameplay.len() {
+        let bite = srv.gameplay.bite[i]
+        if bite.attack == 0u8 { continue }
+        let k = bite.attack.to_u64() - 1u64
+        let slot = srv.gameplay.ai[i].attacks[k].slot
+        if srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 {
+            srv.gameplay.bite[i] = Bite.none()
+            continue
+        }
+        if bite.lands_in < 0.0f32 {
+            let clip = BiteClip { opens: 0.0f32, closes: 0.0f32, lasts: 0.0f32 }
+            start_swing(mut srv.gameplay, i, k, srv.actors.mode[i], tick_num)
+            let n = (srv.gameplay.swing[i] & 255u32).to_u64()
+            if srv.dino_registry.bites.get_view(srv.gameplay.species_id[i]) is .Some(own) && slot.to_u64() < own.attacks.len() && n < own.attacks[slot.to_u64()].clips.len() {
+                clip = own.attacks[slot.to_u64()].clips[n]
+            }
+            srv.gameplay.attack_cooldown[i] = clip.lasts
+            srv.gameplay.held_by_attack[i] = if (srv.gameplay.ai[i].attacks[k].flags & ATTACK_HOLDS_STILL) != 0u8 { 1u8 } else { 0u8 }
+            srv.gameplay.attack_ready[i][k] = clip.closes + srv.gameplay.ai[i].attacks[k].interval
+            bite.lands_in = clip.opens
+        } else {
+            bite.lands_in = std.f32.max(bite.lands_in - dt, 0.0f32)
+        }
+        srv.gameplay.bite[i] = bite
+        if bite.lands_in > 0.0f32 { continue }
+        srv.gameplay.bite[i] = Bite.none()
+        if srv.land_bite(i, k, bite.target) { landed += 1u32 }
+    }
+    landed
+}
+
+/// The swing window opens: the target is bitten if it is still within reach.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoMeleeState::StartAnimationState, DoMeleeAttackTrace (0x004009d0)
+priv fn ArkServer.land_bite(mut srv: ArkServer, i: u64, k: u64, target: i32) -> bool {
+    if target < 0i32 || target.to_u64() >= srv.actors.len() || srv.gameplay.is_dead[target.to_u64()] != 0u8 { return false }
+    let t = target.to_u64()
+    let dx = srv.actors.px[t] - srv.actors.px[i]
+    let dy = srv.actors.py[t] - srv.actors.py[i]
+    let upright = srv.actors.mode[i] == MODE_WALKING && srv.actors.kind[i] != KIND_FLYER && srv.actors.kind[t] != KIND_FLYER
+    let dz = if upright { 0.0f32 } else { srv.actors.pz[t] - srv.actors.pz[i] }
+    let attack = srv.gameplay.ai[i].attacks[k]
+    let reach = attack.range * ATTACK_REACH_SLACK
+    if dx * dx + dy * dy + dz * dz > reach * reach { return false }
+    let share = 1.0f32
+    let push = 0.0f32
+    if srv.dino_registry.bites.get_view(srv.gameplay.species_id[i]) is .Some(own) && srv.dino_registry.bites.get_view(srv.gameplay.species_id[t]) is .Some(hide) && attack.slot.to_u64() < own.attacks.len() {
+        share = srv.creature_damage_factor(t, own.attacks[attack.slot.to_u64()].types, .Some(srv.gameplay.is_tamed[i] != 0u8))
+        push = pushed_speed(own.attacks[attack.slot.to_u64()], hide.heft)
+    }
+    let damage = attack.damage * dino_power(srv.gameplay, i) * share
+    let _ = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, t, i.to_i32(), damage, 0.0f32, srv.multipliers)
+    // A survivor's own client moves its body.
+    let gap = std.f32.sqrt(dx * dx + dy * dy)
+    if push > 0.0f32 && gap > 1.0f32 && srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 && srv.actors.kind[t] != KIND_PLAYER {
+        srv.actors.vx[t] += dx / gap * push
+        srv.actors.vy[t] += dy / gap * push
+    }
+    true
+}
+
+/// `UCharacterMovementComponent::MinimumImpulseToApply`; no weaker push moves anything.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::UCharacterMovementComponent
+const LEAST_PUSH: f32 = 30.0f32
+
+/// How fast a hit sends a body off, before friction.
+/// @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x00529d50), UCharacterMovementComponent::AddImpulse (0x024cf640) Impulse / ((Mass / 100) ^ MassScaleDamageImpulseExponent * 100)
+priv fn pushed_speed(bite: BiteFacts, heft: Heft) -> f32 {
+    if bite.impulse <= 3.0f32 || (heft.top_speed != 0.0f32 && heft.top_speed <= 1.0f32) || !(heft.mass > 0.0f32) { return 0.0f32 }
+    let speed = bite.impulse * heft.share / (std.f32.pow(heft.mass * 0.01f32, bite.mass_power) * 100.0f32)
+    if heft.top_speed > 0.0f32 && speed > heft.top_speed { speed = heft.top_speed }
+    if speed > LEAST_PUSH { speed } else { 0.0f32 }
+}
+
+test "a bite sends a raptor off at 380 cm a second and does not move a turtle" {
+    let bite = BiteFacts { clips: Vec.new<BiteClip>(), types: Vec.new<str>(), impulse: 50000.0f32, mass_power: 0.55f32 }
+    let speed = pushed_speed(bite, Heft { mass: 165.0f32, top_speed: 0.0f32, share: 1.0f32 })
+    assert speed > 379.0f32 && speed < 381.0f32
+    assert pushed_speed(bite, Heft { mass: 225.0f32, top_speed: 1.0f32, share: 1.0f32 }) == 0.0f32
+}

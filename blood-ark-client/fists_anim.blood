@@ -1,0 +1,129 @@
+/// The empty hands: which of the fists' clips play and how they slide into each other, as their animation blueprint has it.
+namespace blood_ark_client
+
+/// What the survivor does, as far as their empty hands show it.
+@derive(Copy)
+pub struct HandsMotion {
+    /// Speed in every direction (cm/s), a fall's too.
+    pub speed_uu: f32 = 0.0f32
+    /// Level speed over the speed they move at by default.
+    pub pace: f32 = 0.0f32
+    pub running: bool = false
+    pub swimming: bool = false
+    /// Their keys push them the way they face, and not straight down: in water the hands paddle only then.
+    pub forward: bool = false
+    pub inventory_open: bool = false
+}
+
+/// The five sequences (`human_male_fpv`'s, `HumanMaleFPVHands`).
+/// @derived WeaponFistsAnimBlueprint_C PrimalEarth/Human/Male/WeaponFistsAnimBlueprint.uasset
+pub struct HandsClips {
+    pub idle: DecodedAnimSequence
+    pub moving: DecodedAnimSequence
+    pub swim: DecodedAnimSequence
+    pub inventory: DecodedAnimSequence
+    pub sprint: DecodedAnimSequence
+}
+
+/// The blueprint's two states that empty hands use.
+const HANDS_IDLE: u64 = 0u64
+const HANDS_SPRINT: u64 = 1u64
+
+/// `DefaultTranslation`: how much lower the root is while moving (cm).
+const HANDS_MOVING_UP_CM: f32 = -9.5f32
+
+/// Where every clip and every slide of the empty hands stands.
+/// @derived FPVWeaponAnimBP_Base_Carrying_C PrimalEarth/CoreBlueprints/BaseAnimBlueprints/FPVWeaponAnimBP_Base_Carrying.uasset
+pub struct HandsAnim {
+    priv states: AnimStates = AnimStates {}
+    priv by_inventory: AnimChoice = AnimChoice { first_s: 0.5f32, second_s: 0.4f32 }
+    priv by_moving: AnimChoice = AnimChoice { first_s: 1.0f32, second_s: 1.0f32 }
+    priv by_swimming: AnimChoice = AnimChoice { first_s: 0.77f32, second_s: 0.6f32 }
+    priv idle_s: f32 = 0.0f32
+    priv moving_s: f32 = 0.0f32
+    priv swim_s: f32 = 0.0f32
+    priv inventory_s: f32 = 0.0f32
+    priv sprint_s: f32 = 0.0f32
+}
+
+/// The time of a looping clip `dt` later, at `rate` times the clip's own.
+/// @derived FAnimNode_SequencePlayer::Update UAnimSequenceBase::TickAssetPlayerInstance (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+priv fn advance_clip(clip: DecodedAnimSequence, at_s: f32, dt: f32, rate: f32) -> f32 {
+    let t = at_s + dt * rate * clip.rate_scale
+    if clip.length > 0.0f32 { t - std.f32.floor(t / clip.length) * clip.length } else { 0.0f32 }
+}
+
+/// Moves the hands on by `dt`.
+/// @derived FPVWeaponAnimBP_Base_Carrying_C::ExecuteUbergraph_FPVWeaponAnimBP_Base_Carrying PrimalEarth/CoreBlueprints/BaseAnimBlueprints/FPVWeaponAnimBP_Base_Carrying.uasset
+pub fn HandsAnim.step(mut h: HandsAnim, clips: HandsClips, m: HandsMotion, dt: f32) {
+    let faster = m.speed_uu > 20.0f32
+    // `MaxSwimRate`, and the pace to the power `SwimPowerMult`.
+    let pace = if m.pace < 0.0f32 { 0.0f32 } else if m.pace > 3.0f32 { 3.0f32 } else { m.pace }
+    let swim_rate = std.f32.min(2.5f32, std.f32.pow(pace, 0.6f32))
+    let next = if m.running && !m.swimming { HANDS_SPRINT } else { HANDS_IDLE }
+    if next != h.states.current && h.states.enter(next, 0.2f32) {
+        if next == HANDS_SPRINT {
+            h.sprint_s = 0.0f32
+        } else {
+            h.by_inventory.restart()
+            h.by_moving.restart()
+            h.by_swimming.restart()
+            h.idle_s = 0.0f32
+            h.moving_s = 0.0f32
+            h.swim_s = 0.0f32
+            h.inventory_s = 0.0f32
+        }
+    }
+    h.states.step(dt)
+    if h.states.shows(HANDS_SPRINT) { h.sprint_s = advance_clip(clips.sprint, h.sprint_s, dt, 1.0f32) }
+    if !h.states.shows(HANDS_IDLE) { return }
+    h.by_inventory.step(m.inventory_open, dt)
+    if h.by_inventory.first > ANIM_WEIGHT_MIN { h.inventory_s = advance_clip(clips.inventory, h.inventory_s, dt, 1.0f32) }
+    if h.by_inventory.second <= ANIM_WEIGHT_MIN { return }
+    h.by_moving.step(faster && (!m.swimming || m.forward), dt)
+    if h.by_moving.second > ANIM_WEIGHT_MIN { h.idle_s = advance_clip(clips.idle, h.idle_s, dt, 1.0f32) }
+    if h.by_moving.first <= ANIM_WEIGHT_MIN { return }
+    h.by_swimming.step(faster && m.swimming && m.forward, dt)
+    if h.by_swimming.first > ANIM_WEIGHT_MIN { h.swim_s = advance_clip(clips.swim, h.swim_s, dt, swim_rate) }
+    if h.by_swimming.second > ANIM_WEIGHT_MIN { h.moving_s = advance_clip(clips.moving, h.moving_s, dt, pace) }
+}
+
+/// The two poses of a choice in the shares it has now. `.None` stands for one that has no share.
+priv fn chosen_pose(c: AnimChoice, first: Option<Vec<SkelTransform>>, second: Option<Vec<SkelTransform>>) -> Vec<SkelTransform> {
+    if first is .Some(a) {
+        if second is .Some(b) {
+            let out = Vec.with_capacity<SkelTransform>(a.len())
+            for i in 0..a.len() { out.push(SkelTransform.mix(a[i], c.first, b[i], c.second).normalized()) }
+            return out
+        }
+        return a.clone()
+    }
+    if second is .Some(b) { return b.clone() }
+    []
+}
+
+/// The pose of the `Idle` state: the implant with the inventory open, else swimming, moving or resting hands.
+priv fn HandsAnim.idle_pose(h: HandsAnim, clips: HandsClips, bones: [SkelBone]) -> Vec<SkelTransform> {
+    let implant: Option<Vec<SkelTransform>> = if h.by_inventory.first > ANIM_WEIGHT_MIN { .Some(evaluate_anim_pose_local(bones, clips.inventory, h.inventory_s)) } else { .None }
+    if h.by_inventory.second <= ANIM_WEIGHT_MIN { return chosen_pose(h.by_inventory, implant, .None) }
+    let resting: Option<Vec<SkelTransform>> = if h.by_moving.second > ANIM_WEIGHT_MIN { .Some(evaluate_anim_pose_local(bones, clips.idle, h.idle_s)) } else { .None }
+    let going: Option<Vec<SkelTransform>> = if h.by_moving.first > ANIM_WEIGHT_MIN {
+        let swim: Option<Vec<SkelTransform>> = if h.by_swimming.first > ANIM_WEIGHT_MIN { .Some(evaluate_anim_pose_local(bones, clips.swim, h.swim_s)) } else { .None }
+        let moving: Option<Vec<SkelTransform>> = if h.by_swimming.second > ANIM_WEIGHT_MIN {
+            let p = evaluate_anim_pose_local(bones, clips.moving, h.moving_s)
+            for i in 0..bones.len() { if bones[i].parent.is_none() { p[i].pos_z += HANDS_MOVING_UP_CM } }
+            .Some(move p)
+        } else { .None }
+        .Some(chosen_pose(h.by_swimming, swim, moving))
+    } else { .None }
+    chosen_pose(h.by_inventory, implant, .Some(chosen_pose(h.by_moving, going, resting)))
+}
+
+/// The pose the hands show now, every bone relative to its parent.
+pub fn HandsAnim.pose(h: HandsAnim, clips: HandsClips, bones: [SkelBone]) -> Vec<SkelTransform> {
+    let poses: Vec<Vec<SkelTransform>> = []
+    if h.states.shows(HANDS_IDLE) { poses.push(h.idle_pose(clips, bones)) } else { poses.push([]) }
+    if h.states.shows(HANDS_SPRINT) { poses.push(evaluate_anim_pose_local(bones, clips.sprint, h.sprint_s)) } else { poses.push([]) }
+    h.states.pose(poses.view_of())
+}

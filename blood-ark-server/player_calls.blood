@@ -1,0 +1,426 @@
+/// What a survivor's own game asks of the server besides fighting and building: emotes, hiding the
+/// hat, how far they are talking, the map key, muting, and the like.
+namespace blood_ark_server
+
+/// `PlayEmoteAnimation` counts its choices from the radial menu: the hat, then the class's own
+/// emotes, then the ones a survivor unlocks.
+/// @derived ShooterGameServer.pdb AShooterCharacter::PlayEmoteAnimation_Implementation (0x00b92810)
+const EMOTE_HAT: u8 = 0x11u8
+const EMOTE_FIRST: u8 = 0x12u8
+const EMOTE_FIRST_UNLOCKED: u8 = 0x1cu8
+/// @derived ShooterGameServer.pdb AShooterCharacter::PlayEmoteAnimation_Implementation LastEmoteTryPlayTime
+const EMOTE_TRY_SECONDS: f64 = 0.25
+
+priv const PLAYER_CONTROLLER_CLASS: str = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint"
+priv const PLAYER_PAWN_CLASS: str = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male"
+priv const PRIMAL_GAME_DATA: str = "/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP"
+
+/// @derived ShooterGameServer.pdb FUnlockableEmoteEntry
+pub struct UnlockableEmote {
+    pub name: str
+    pub male: str
+    pub female: str
+    pub interval: f64
+    pub given: bool
+}
+
+/// The cooked choices `PlayEmoteAnimation` picks from, and the icons beside a name in chat.
+/// @derived cooked PlayerPawnTest_Male EmoteAnims, COREMEDIA_PrimalGameData_BP UnlockableEmotes, NameTagServerAdmin, NameTagTribeAdmin
+pub struct EmoteBook {
+    pub own: Vec<str>
+    pub unlockable: Vec<UnlockableEmote>
+    pub admin_icon: str
+    pub tribe_owner_icon: str
+}
+
+pub struct PlayerCallState {
+    pub book: Option<EmoteBook>
+    /// Survivors, by actor row, who have their hat hidden.
+    pub hat_hidden: Set<u64>
+    /// How far each survivor's voice is set to carry, and whether they are talking, by actor row.
+    pub voice: Map<u64, (u32, bool)>
+    pub emote_tried: Map<u64, f64>
+    pub emote_played: Map<u64, f64>
+    /// Who muted whom, by account.
+    pub mutes: Vec<(u64, u64)>
+    /// Admins, by account, who show their badge in chat: it starts hidden.
+    pub badge_shown: Set<u64>
+    /// The map in a survivor's hands, by actor row: a weapon with no item behind it.
+    pub map_held: Set<u64>
+    /// The map comes up when what they hold is put away.
+    pub map_next: Set<u64>
+    /// What they held before the map.
+    pub before_map: Map<u64, ItemNetId>
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::AShooterCharacter bHatHidden, bIsActivelyTalking, VoiceModeForCullingTests 0; AShooterPlayerController::AShooterPlayerController bSuppressAdminIcon true
+pub fn PlayerCallState.new() -> PlayerCallState {
+    PlayerCallState {
+        book: .None, hat_hidden: Set.new<u64>(), voice: Map.new<u64, (u32, bool)>(), emote_tried: Map.new<u64, f64>(),
+        emote_played: Map.new<u64, f64>(), mutes: Vec.new<(u64, u64)>(), badge_shown: Set.new<u64>(),
+        map_held: Set.new<u64>(), map_next: Set.new<u64>(), before_map: Map.new<u64, ItemNetId>(),
+    }
+}
+
+/// @derived UE4.5 cooked FStructProperty fields of FUnlockableEmoteEntry
+priv fn read_unlockable_emote(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList) -> UnlockableEmote {
+    let out = UnlockableEmote { name: "", male: "", female: "", interval: 0.0, given: false }
+    for i in 0..props.props.len() {
+        let p = props.props[i]
+        let field = pkg.name(p.name)
+        if field == "EmoteName" { if p.value is .Name { v } { out.name = pkg.name(v) } }
+        else if field == "MaleAnim" { if p.value is .Object { index } { out.male = import_package_path(pkg, index) } }
+        else if field == "FemaleAnim" { if p.value is .Object { index } { out.female = import_package_path(pkg, index) } }
+        else if field == "EmotePlayMinimumInterval" { out.interval = (cooked_f32(p.value) ?? 0.0f32).to_f64() }
+        else if field == "bGiveDefault" { if p.tag is .Bool { value } { out.given = value != 0u8 } }
+    }
+    out
+}
+
+/// Reads the emotes and chat icons on first use.
+/// @derived cooked PlayerPawnTest_Male EmoteAnims, COREMEDIA_PrimalGameData_BP UnlockableEmotes
+priv fn ArkServer.read_emote_book(mut srv: ArkServer) needs { std.sys.Fs } {
+    if srv.player_calls.book.is_some() { return }
+    let roots = srv.dino_registry.roots.clone()
+    let book = EmoteBook { own: Vec.new<str>(), unlockable: Vec.new<UnlockableEmote>(), admin_icon: "", tribe_owner_icon: "" }
+    let pawn = Vec.new<ChainLink>()
+    push_class_chain(roots.clone(), PLAYER_PAWN_CLASS, mut pawn)
+    if chain_value(pawn, "EmoteAnims", 0i32) is .Some((c, v)) && v is .Array { items } {
+        for i in 0..items.len() { book.own.push(if items[i] is .Object { index } { import_package_path(pawn[c].pkg, index) } else { "" }) }
+    }
+    let data = Vec.new<ChainLink>()
+    push_class_chain(roots, PRIMAL_GAME_DATA, mut data)
+    if chain_value(data, "UnlockableEmotes", 0i32) is .Some((c, v)) && v is .Array { items } {
+        for i in 0..items.len() { if items[i] is .Struct { props } { book.unlockable.push(read_unlockable_emote(data[c].pkg, props)) } }
+    }
+    book.admin_icon = chain_object(data, "NameTagServerAdmin")
+    book.tribe_owner_icon = chain_object(data, "NameTagTribeAdmin")
+    if book.own.is_empty() || book.unlockable.is_empty() { srv.not_1to1("emotes-not-read", "the cooked emotes were not read: no emote plays") }
+    srv.player_calls.book = .Some(move book)
+}
+
+/// @derived ShooterGameServer.pdb AShooterPlayerController::IsEmoteUnlocked (0x00eb9620) bGiveDefault, else EmoteUnlocks
+priv fn ArkServer.emote_unlocked(srv: ArkServer, pi: u64, emote: UnlockableEmote) -> bool {
+    if emote.given { return true }
+    let mine = srv.emotes_of(pi)
+    for i in 0..mine.len() { if mine[i] == emote.name { return true } }
+    false
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::PlayEmoteAnimation_Implementation (0x00b92810)
+priv fn ArkServer.play_emote(mut srv: ArkServer, pi: u64, ai: u64, choice: u8) needs { std.sys.Fs } {
+    let now = srv.world_time_secs()
+    if srv.player_calls.emote_tried.lookup(ai) is .Some(last) && now - last < EMOTE_TRY_SECONDS { return }
+    srv.player_calls.emote_tried.insert(ai, now)
+    if choice == EMOTE_HAT {
+        let hide = !srv.player_calls.hat_hidden.contains(ai)
+        if hide { srv.player_calls.hat_hidden.insert(ai) } else { let _ = srv.player_calls.hat_hidden.remove(ai) }
+        srv.multicast_survivor_value(srv.peers[pi].char_guid, "bHatHidden", [if hide { 1u8 } else { 0u8 }])
+        return
+    }
+    if choice < EMOTE_FIRST || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
+    srv.read_emote_book()
+    let montage = ""
+    if srv.player_calls.book is .Some(book) {
+        if choice < EMOTE_FIRST_UNLOCKED {
+            let at = (choice - EMOTE_FIRST).to_u64()
+            if at < book.own.len() { montage = book.own[at].clone() }
+        } else {
+            let at = (choice - EMOTE_FIRST_UNLOCKED).to_u64()
+            if at < book.unlockable.len() && srv.emote_unlocked(pi, book.unlockable[at]) {
+                let due = if srv.player_calls.emote_played.lookup(ai) is .Some(last) { now - last > book.unlockable[at].interval } else { true }
+                if due { montage = if srv.is_female_survivor(pi) { book.unlockable[at].female.clone() } else { book.unlockable[at].male.clone() } }
+            }
+        }
+    }
+    if montage.is_empty() { return }
+    if choice >= EMOTE_FIRST_UNLOCKED { srv.player_calls.emote_played.insert(ai, now) }
+    srv.play_montage(pi, montage)
+}
+
+/// @derived ShooterGameServer.pdb AShooterCharacter::bIsFemale
+priv fn ArkServer.is_female_survivor(srv: ArkServer, pi: u64) -> bool {
+    srv.layout_char.get_by_name(srv.peers[pi].char_channel.rep_state.values, "bIsFemale") is .Some(.Bool { v }) && v
+}
+
+/// One changed property of a survivor, sent to everyone who has them, themselves included.
+/// @derived ShooterGameServer.pdb AActor::MulticastProperty (0x02476490) PropertyServerToClients
+priv fn ArkServer.multicast_survivor_value(mut srv: ArkServer, survivor: NetworkGuid, name: str, value: Vec<u8>) {
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].blood_compat || srv.peers[q].handshake.state != .Joined { continue }
+        let has = srv.peers[q].char_guid == survivor || (for k in 0..srv.peers[q].view.pawns.len() {
+            if srv.peers[q].view.pawns[k].char_guid == survivor { break true }
+        } else { false })
+        if has && !srv.send_property(q, survivor, name, value) { srv.log_net("[net-rpc] pi=$q could not send $name") }
+    }
+}
+
+/// The survivor's own flags that outlast the call that set them.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetLifetimeReplicatedProps bHatHidden, CurrentVoiceModeAsUInt32, VoiceModeForCullingTests; ReplicateVoiceModeToClients (0x00b52450)
+fn ArkServer.set_player_call_props(srv: ArkServer, mut vals: Vec<RepPropValue>, ai: u64) {
+    if srv.player_calls.hat_hidden.contains(ai) { let _ = srv.layout_char.set_by_name(mut vals, "bHatHidden", .Bool { v: true }) }
+    if srv.player_calls.voice.lookup(ai) is .Some((reach, talking)) {
+        let _ = srv.layout_char.set_by_name(mut vals, "VoiceModeForCullingTests", .UInt32 { v: reach })
+        let _ = srv.layout_char.set_by_name(mut vals, "CurrentVoiceModeAsUInt32", .UInt32 { v: if talking { reach } else { 0u32 } })
+    }
+}
+
+/// The map key: raises the map in place of what is held, or puts it back. A map, GPS or compass in
+/// the hand counts as the map being up.
+/// @derived ShooterGameServer.pdb AShooterCharacter::SwitchMap (0x00b1f4d0), GiveMapWeapon (0x00b1edf0), GiveDefaultWeaponTimer
+priv fn ArkServer.switch_map(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+    if srv.gameplay.is_dead[ai] != 0u8 { return }
+    if srv.ranged.shooters.lookup(pi) is .Some(state) && state.away_at >= 0.0 { return }
+    let roots = srv.dino_registry.roots.clone()
+    let held = srv.held_package(ai)
+    if !held.is_empty() && (read_cooked_class_bool(roots.clone(), held, "bPreventOpeningInventory") ?? false) { return }
+    let map_up = srv.player_calls.map_held.contains(ai) || (!held.is_empty() && (for prop in ["MapWeapon", "GPSWeapon", "CompassWeapon"] {
+        if read_cooked_class_reference(roots.clone(), PLAYER_PAWN_CLASS, prop) == held { break true }
+    } else { false }))
+    if !map_up {
+        if srv.inventories[ai].equipped_item_id is .Some(id) { srv.player_calls.before_map.insert(ai, id) } else { let _ = srv.player_calls.before_map.remove(ai) }
+        srv.start_weapon_switch(pi)
+        srv.bare_hands(ai)
+        srv.player_calls.map_next.insert(ai)
+        return
+    }
+    let back = srv.player_calls.before_map.lookup(ai)
+    let _ = srv.player_calls.before_map.remove(ai)
+    srv.start_weapon_switch(pi)
+    srv.bare_hands(ai)
+    if back is .Some(id) && srv.inventories[ai].find_by_id(id).is_some() { let _ = srv.inventories[ai].equip_item(id) }
+}
+
+/// The map leaves the hands without being put back: a new body, or a new connection.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GiveDefaultWeapon (0x00b1e9b0)
+fn ArkServer.drop_map(mut srv: ArkServer, ai: u64) {
+    let _ = srv.player_calls.map_held.remove(ai)
+    let _ = srv.player_calls.map_next.remove(ai)
+    let _ = srv.player_calls.before_map.remove(ai)
+}
+
+/// The map's weapon class while a survivor has the map up.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GiveMapWeapon (0x00b1edf0) MapWeapon
+fn ArkServer.map_archetype(mut srv: ArkServer, ai: u64) -> Option<NetworkGuid> needs { std.sys.Fs } {
+    if !srv.player_calls.map_held.contains(ai) { return .None }
+    let package = read_cooked_class_reference(srv.dino_registry.roots.clone(), PLAYER_PAWN_CLASS, "MapWeapon")
+    if package.is_empty() { srv.not_1to1("map-weapon", "the cooked map was not read: bare hands instead"); return .None }
+    let read = for i in 0..srv.held.weapons.len() { if srv.held.weapons[i].kind == ITEM_NONE { break true } } else { false }
+    if !read { let _ = srv.add_held_weapon(ITEM_NONE, package) }
+    let class = class_name_of(package.clone())
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
+    .Some(archetype)
+}
+
+/// The inventory names nothing in the hand.
+/// @derived ShooterGameServer.pdb AShooterCharacter::SetCurrentWeapon AssociatedPrimalItem
+priv fn ArkServer.bare_hands(mut srv: ArkServer, ai: u64) {
+    for item_ref in mut srv.inventories[ai].items {
+        if item_ref.is_held() { item_ref.equipped = false; item_ref.in_hand = false }
+    }
+    srv.inventories[ai].equipped_item_id = .None
+}
+
+/// The weapon class of the item in the survivor's hand, or empty with bare hands.
+/// @derived ShooterGameServer.pdb UPrimalItem::WeaponTemplate
+priv fn ArkServer.held_package(mut srv: ArkServer, ai: u64) -> str needs { std.sys.Fs } {
+    let .Some(id) = srv.inventories[ai].equipped_item_id else { return "" }
+    let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return "" }
+    let .Some(i) = srv.held_weapon(srv.inventories[ai].items[slot].kind) else { return "" }
+    srv.held.weapons[i].package.clone()
+}
+
+/// The pawn's calls answered here; false for any other.
+/// @derived ShooterGameServer.pdb AShooterCharacter::PlayEmoteAnimation_Implementation, ServerSetIsVoiceActive_Implementation (0x00b52420), ServerUpdateCurrentVoiceModeAsUInt32_Implementation (0x00b523e0), ServerSwitchMap_Implementation (0x00b1fc50)
+fn ArkServer.handle_survivor_call(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    let name = rpc.function_name.clone()
+    if name != "PlayEmoteAnimation" && name != "ServerSetIsVoiceActive" && name != "ServerUpdateCurrentVoiceModeAsUInt32" && name != "ServerSwitchMap" { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return true }
+    let (reach, talking) = srv.player_calls.voice.lookup(ai) ?? (0u32, false)
+    if name == "PlayEmoteAnimation" {
+        if rpc.args.len() == 1u64 && rpc.args[0] is .Byte { v } { srv.play_emote(pi, ai, v) }
+    } else if name == "ServerSetIsVoiceActive" {
+        if rpc.args.len() == 1u64 && rpc.args[0] is .Bool { v } { srv.player_calls.voice.insert(ai, (reach, v)) }
+    } else if name == "ServerUpdateCurrentVoiceModeAsUInt32" {
+        if rpc.args.len() == 1u64 && rpc.args[0] is .UInt32 { v } { srv.player_calls.voice.insert(ai, (v, talking)) }
+    } else {
+        srv.switch_map(pi, ai)
+    }
+    true
+}
+
+/// @derived ShooterGameServer.pdb APlayerController::GetPlayerControllerFromNetId
+priv fn ArkServer.joined_account(srv: ArkServer, account: u64) -> Option<u64> {
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].handshake.state == .Joined && srv.peers[q].handshake.steam_id == account { return .Some(q) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb FUniqueNetIdSteam::ToString
+priv fn account_number(text: str) -> Option<u64> {
+    let n = std.num.parse_u64(text) catch { _ => return .None }
+    .Some(n)
+}
+
+priv fn account_arg(account: u64) -> Vec<RepPropValue> {
+    [RepPropValue.UniqueNetId { v: .Some("$account") }].to_vec()
+}
+
+/// Mutes or unmutes another player's voice. Neither hears the other while either has muted.
+/// @derived ShooterGameServer.pdb FPlayerMuteList::ServerMutePlayer (0x02635c80), FPlayerMuteList::ServerUnmutePlayer (0x02635d70)
+priv fn ArkServer.set_mute(mut srv: ArkServer, pi: u64, other: u64, mute: bool) {
+    let me = srv.peers[pi].handshake.steam_id
+    let kept = Vec.with_capacity<(u64, u64)>(srv.player_calls.mutes.len() + 1u64)
+    for i in 0..srv.player_calls.mutes.len() { if srv.player_calls.mutes[i] != (me, other) { kept.push(srv.player_calls.mutes[i]) } }
+    if mute { kept.push((me, other)) }
+    srv.player_calls.mutes = move kept
+    let them = srv.joined_account(other)
+    if mute {
+        let _ = srv.send_pc_rpc(pi, "ClientMutePlayer", account_arg(other))
+        if them is .Some(q) { let _ = srv.send_pc_rpc(q, "ClientMutePlayer", account_arg(me)) }
+        return
+    }
+    let .Some(q) = them else { return }
+    // They muted this player too: both stay silent.
+    if srv.player_calls.mutes.contains((other, me)) { return }
+    let _ = srv.send_pc_rpc(pi, "ClientUnmutePlayer", account_arg(other))
+    let _ = srv.send_pc_rpc(q, "ClientUnmutePlayer", account_arg(me))
+}
+
+/// An admin's new account name, on every player list.
+/// @derived ShooterGameServer.pdb APlayerController::ServerChangeName_Implementation (0x0262bcc0) bIsAdmin, AGameMode::ChangeName, APlayerState::SetPlayerName (0x02637250)
+priv fn ArkServer.change_account_name(mut srv: ArkServer, pi: u64, name: str) {
+    if name.is_empty() || !srv.admin.admins.contains(pi) { return }
+    srv.peers[pi].handshake.player_name = name.clone()
+    let state = srv.peers[pi].ps_guid
+    for q in 0..srv.peers.len() {
+        if srv.peers[q].handshake.state != .Joined { continue }
+        let at: Option<u64> = if q == pi { .None } else { for k in 0..srv.peers[q].view.players.len() {
+            if srv.peers[q].view.players[k].actor_guid == state { break .Some(k) }
+        } else { .None } }
+        if q != pi && at.is_none() { continue }
+        let vals = if at is .Some(k) { srv.peers[q].view.players[k].rep_state.values.clone() } else { srv.peers[q].ps_channel.rep_state.values.clone() }
+        let _ = srv.layout_ps.set_by_name(mut vals, "PlayerName", .Str { v: name.clone() })
+        let spawn = ActorSpawnHeader.stably_named(state)
+        let flags = ReplicationFlags { net_initial: false, net_owner: q == pi, net_simulated: q != pi, rep_physics: false }
+        if (try {
+            if at is .Some(k) {
+                srv.peers[q].view.players[k].replicate_properties(spawn, Vec.new<NetworkGuid>(), srv.layout_ps, vals, flags, mut srv.peers[q].package_map, srv.guid_cache)?
+            } else {
+                srv.peers[q].ps_channel.replicate_properties(spawn, Vec.new<NetworkGuid>(), srv.layout_ps, vals, flags, mut srv.peers[q].package_map, srv.guid_cache)?
+            }
+        } catch { NetError { detail } => { srv.not_1to1("account-name-not-sent", detail); .None } }) is .Some((b, ex)) { let _ = srv.queue_peer_bunch(q, move b, ex) }
+    }
+}
+
+/// What a controller kept goes with it; the survivor keeps their hat and voice.
+/// @derived ShooterGameServer.pdb APlayerController::MuteList, AShooterPlayerController::bSuppressAdminIcon
+fn ArkServer.forget_controller_calls(mut srv: ArkServer, pi: u64) {
+    let me = srv.peers[pi].handshake.steam_id
+    let _ = srv.player_calls.badge_shown.remove(me)
+    let held = std.mem.take(mut srv.player_calls.mutes)
+    for i in 0..held.len() { if held[i].0 != me { srv.player_calls.mutes.push(held[i]) } }
+}
+
+/// The badge beside `sender`'s name in the chat of `reader`: an admin's when they show it, else a
+/// tribe owner's or tribe admin's to the rest of their tribe.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerSendChatMessage_Implementation SenderIcon, bSuppressAdminIcon, AShooterPlayerState::IsTribeOwner (0x00efbff0) owner or admin
+fn ArkServer.chat_badge(mut srv: ArkServer, sender: u64, reader: u64) -> NetworkGuid needs { std.sys.Fs } {
+    srv.read_emote_book()
+    let icon = ""
+    if srv.player_calls.book is .Some(book) {
+        if srv.admin.admins.contains(sender) && srv.player_calls.badge_shown.contains(srv.peers[sender].handshake.steam_id) {
+            icon = book.admin_icon.clone()
+        } else if sender != reader && srv.my_tribe_as_admin(sender) is .Some((tribe, _)) && srv.my_tribe(reader) is .Some((theirs, _)) && tribe == theirs {
+            icon = book.tribe_owner_icon.clone()
+        }
+    }
+    if icon.is_empty() { NetworkGuid.invalid() } else { srv.montage_guid(icon) }
+}
+
+/// What stands on each of the floors asked about.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestStructuresPlacedOnFloor_Implementation (0x00ed91e0) StructuresPlacedOnFloor
+priv fn ArkServer.tell_structures_on_floors(mut srv: ArkServer, pi: u64, floors: Vec<RepPropValue>) {
+    let out = Vec.new<RepPropValue>()
+    for f in 0..floors.len() {
+        let .Object { v: floor } = floors[f] else { continue }
+        if srv.structures.find_by_guid(floor).is_none() { continue }
+        let standing = Vec.new<RepPropValue>()
+        for si in 0..srv.structures.structures.len() {
+            let s = srv.structures.structures[si]
+            if !s.destroyed && s.placed_on_floor_guid == floor { standing.push(.Object { v: s.actor_guid }) }
+        }
+        out.push(.Struct { fields: [RepPropValue.Object { v: floor }, .Array { items: move standing }].to_vec() })
+    }
+    if !out.is_empty() { let _ = srv.send_pc_rpc(pi, "ClientReceiveStructuresPlacedOnFloor", [RepPropValue.Array { items: move out }].to_vec()) }
+}
+
+/// Grinds one item of a station whose own settings let its inventory grind.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerGrindItemInRemoteInventory_Implementation (0x00e5d4e0), UPrimalInventoryComponent::GrindItem (0x0077cfa0) bUseBPCanGrindItems
+priv fn ArkServer.grind_in_station(mut srv: ArkServer, pi: u64, ai: u64, args: Vec<RepPropValue>) needs { std.sys.Fs } {
+    if args.len() != 3u64 { return }
+    let .Object { v: inventory } = args[0] else { return }
+    let .Some(id) = parse_item_net_id(args[1]) else { return }
+    let .Bool { v: stack } = args[2] else { return }
+    if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return }
+    let .Some(si) = srv.structures.find_storage_by_inv_guid(inventory) else { return }
+    if !srv.may_open_structure(si, ai) { return }
+    let .Some(station) = cooked_station(srv.structures.structures[si].kind) else { return }
+    let roots = srv.dino_registry.roots.clone()
+    if !(read_cooked_container_bool(roots.clone(), station.blueprint_path, "bUseBPCanGrindItems") ?? false) { return }
+    let .Some(settings) = read_grinder_settings(roots, package_of_class_path(station.blueprint_path)) else { return }
+    let at: InventoryRef = .Structure { i: si }
+    srv.refresh_inventory(at, .Some(pi))
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    srv.grind_stack(settings, mut inv, id, stack)
+    srv.commit_inventory(at, move inv, .Some(pi), false)
+}
+
+/// The calls ARK itself answers with nothing on a dedicated server: `ServerStayAlive` has an empty
+/// body and `ServerPause` asks `SetPause`, which always says no.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerStayAlive_Implementation (0x0023db50), APlayerController::ServerPause_Implementation (0x0262bc20), APlayerController::SetPause (0x0262bb80)
+priv fn ark_answers_nothing(name: str) -> bool { name == "ServerStayAlive" || name == "ServerPause" }
+
+/// The cooked switch that must be on before ARK does anything for `name`.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::Server_Ping_Implementation, Server_RespondToPing_Implementation bEnablePingSystem; ServerDPC_Implementation bAllowDPC
+priv fn switch_of_call(name: str) -> Option<(str, str)> {
+    if name == "Server_Ping" || name == "Server_RespondToPing" { return .Some((PLAYER_CONTROLLER_CLASS, "bEnablePingSystem")) }
+    if name == "ServerDPC" { return .Some((PLAYER_PAWN_CLASS, "bAllowDPC")) }
+    .None
+}
+
+/// The controller's calls answered here; false for any other.
+/// @derived ShooterGameServer.pdb APlayerController::ServerMutePlayer_Implementation, ServerUnmutePlayer_Implementation, AShooterPlayerController::ServerSetSupressAdminIcon_Implementation (0x00eaae80)
+fn ArkServer.handle_controller_call(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    let name = rpc.function_name.clone()
+    let known = for call in ["ServerMutePlayer", "ServerUnmutePlayer", "ServerChangeName", "ServerSetSupressAdminIcon", "ServerRequestStructuresPlacedOnFloor", "ServerGrindItemInRemoteInventory"] {
+        if call == name { break true }
+    } else { false }
+    let switched = switch_of_call(name)
+    if !known && switched.is_none() && !ark_answers_nothing(name) { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    if switched is .Some((class, flag)) {
+        // Off in every class ARK cooks; a mod that turns it on is told what is missing.
+        if read_cooked_class_bool(srv.dino_registry.roots.clone(), class, flag) ?? false { srv.not_1to1("rpc-unported:PlayerController::$name", "$flag is on and the call is not answered") }
+        return true
+    }
+    if rpc.args.is_empty() { return true }
+    if name == "ServerMutePlayer" || name == "ServerUnmutePlayer" {
+        if rpc.args[0] is .UniqueNetId { v: .Some(account) } && account_number(account) is .Some(other) { srv.set_mute(pi, other, name == "ServerMutePlayer") }
+    } else if name == "ServerChangeName" {
+        if rpc.args[0] is .Str { v } { srv.change_account_name(pi, v) }
+    } else if name == "ServerSetSupressAdminIcon" {
+        let me = srv.peers[pi].handshake.steam_id
+        if rpc.args[0] is .Bool { v: hidden } { if hidden { let _ = srv.player_calls.badge_shown.remove(me) } else { srv.player_calls.badge_shown.insert(me) } }
+    } else if name == "ServerRequestStructuresPlacedOnFloor" {
+        if rpc.args[0] is .Array { items } { srv.tell_structures_on_floors(pi, items) }
+    } else if name == "ServerGrindItemInRemoteInventory" && srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.gameplay.len() {
+        srv.grind_in_station(pi, ai, rpc.args)
+    }
+    true
+}
