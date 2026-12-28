@@ -320,7 +320,7 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
         // @derived ShooterGameServer.pdb AController::StopMovement, AAIController::StopMovement
         "stopmovement" => {
             if host.pawns.lookup(id.id) is .Some(pawn) {
-                if host.movement.remove(pawn.id) is .Some(mv) { mv.velocity = Vec3.zero(); host.movement.insert(pawn.id, mv) }
+                if host.movement.contains(pawn.id) { let mv = host.take_or_init_movement(pawn); mv.velocity = Vec3.zero(); host.movement.insert(pawn.id, mv) }
             }
             .None
         }
