@@ -136,3 +136,17 @@ test "a class looked up beside a value is no value, and a value filled by a held
     assert(fills_by_held_name("let _ = layout.set_by_name(mut vals, rules[i].prop, move out)"))
     assert(!fills_by_held_name("let _ = layout.set_by_name(mut vals, \"bHidden\", v)"))
 }
+
+test "a script is started for every class below the one a line names, but not for those it leaves out" {
+    let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
+    note_runs("/// @runs AActor::ReceiveBeginPlay except AMissionType", mut ours)
+    let bases: Map<str, str> = Map.new()
+    bases.insert("AVent", "AActor")
+    bases.insert("AMissionType", "AActor")
+    bases.insert("ARace", "AMissionType")
+    let k = Kept { names: ["ReceiveBeginPlay"], bases: move bases, left_out: [], entries: [
+        KeptEntry { kind: "script", key: "/Game/Vent::ReceiveBeginPlay", native: "AVent", from: "ARK", left_out: "", names: [], is_event: true },
+        KeptEntry { kind: "script", key: "/Game/Race::ReceiveBeginPlay", native: "ARace", from: "ARK", left_out: "", names: [], is_event: true },
+    ] }
+    assert(k.is_started(ours, k.entries[0]) && !k.is_started(ours, k.entries[1]))
+}
