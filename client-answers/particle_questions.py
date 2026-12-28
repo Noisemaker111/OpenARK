@@ -92,7 +92,7 @@ def effects(a, sheet):
             sheet.heads[PLAYS][2][0].update(reached)
             for name, numbers, why in answers:
                 if why:
-                    sheet.missed.append(f"! {name}\t{why}")
+                    sheet.missed.append(f"%! {name}\t{why}")
                     continue
                 sheet.add(PLAYS, name, (SEED, *PLACE, *TURN, *SIZE, *STEP, *EYE, SECONDS), numbers)
                 sheet.proves(PLAYS, name, [name])
