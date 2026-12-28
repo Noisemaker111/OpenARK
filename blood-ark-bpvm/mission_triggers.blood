@@ -1,15 +1,18 @@
 /// @derived ShooterGameServer.pdb AMissionType::BeginPlay, AMissionType::Destroyed
 namespace blood_ark_bpvm
 
-fn ArkNativeHost.listen_for_triggers(mut host: ArkNativeHost, mission: ObjectId, on: bool) {
-    if !host.held_flag(mission, "bUseTriggerEvents") || host.held(mission, "Role").as_u8() != 3u8 { return }
-    for event in ["OnMissionTriggerBeginOverlap", "OnMissionTriggerEndOverlap"] {
+fn ArkNativeHost.listen_for_mission_events(mut host: ArkNativeHost, mission: ObjectId, on: bool) {
+    if host.held(mission, "Role").as_u8() != 3u8 { return }
+    for event in ["OnShooterCharacterSpawned", "OnMissionTriggerBeginOverlap", "OnMissionTriggerEndOverlap"] {
+        let spawn = event == "OnShooterCharacterSpawned"
+        if !spawn && !host.held_flag(mission, "bUseTriggerEvents") { continue }
+        let callback = if spawn { "OnPlayerSpawned" } else { event.clone() }
         if on {
-            host.bind_multicast_delegate(host.singleton_game_mode, event, mission, event) catch { e =>
+            host.bind_multicast_delegate(host.singleton_game_mode, event, mission, callback) catch { e =>
                 host.script_faults.push(ScriptFault { script: "MissionType::BeginPlay", detail: "$e" })
             }
         } else {
-            host.unbind_multicast_delegate(host.singleton_game_mode, event, mission, event) catch { e =>
+            host.unbind_multicast_delegate(host.singleton_game_mode, event, mission, callback) catch { e =>
                 host.script_faults.push(ScriptFault { script: "MissionType::Destroyed", detail: "$e" })
             }
         }
