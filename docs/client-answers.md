@@ -52,6 +52,11 @@ Family `mixes` asks how loud, how high and how filtered every sound class is, an
 session in which mixes are pushed, popped, faded and called up by the sounds that play (`blood-ark-client/sound_mixes.blood`):
 the game's own classes and mixes, and made-up ones for what those never do.
 
+Family `player` asks all of it together: `FAudioDevice::Update` over sessions in which the game's own cues start, are
+stopped, are held while the game is paused and push each other off a sound card with few voices
+(`blood-ark-client/sound_player.blood`). After each frame both sides say which voice plays which wave of which sound. ARK's
+own code decides everything; only the sound card is made up: a voice ends after so many frames.
+
 Family `speakers` asks how loud each speaker plays each channel of a heard wave, with its pitch and low-pass filter, for
 every set of speakers ARK knows (`blood-ark-client/sound_speakers.blood`). The game leaves where a sound lies between two
 speakers to `X3DAudio1_7.dll`, a library of Microsoft's; `ask` fetches that and runs it beside the game.
