@@ -29,6 +29,8 @@ pub struct DinoAi {
     pub attack_range: f32
     /// `AttackRangeOffset`: what this class's own size takes off the distance to it.
     pub reach_offset: f32
+    /// `OverrideApproachRadius`: how far in it is reached instead of at its capsule, or under 0 for one that has none.
+    pub approach_radius: f32
     /// How deep, in its own capsule half-heights, the water under a target may be before a land creature passes it by.
     pub water_depth_capsules: f32
     pub melee_damage: f32
@@ -75,7 +77,7 @@ pub struct DinoAi {
     /// `bIsBossDino`: arena boss creature (keeps target across the arena).
     pub is_boss: bool
     /// Its damaging cooked attacks, the first `attack_count` of them.
-    pub attacks: [AttackSpec; 16]
+    pub attacks: [AttackSpec; 20]
     pub attack_count: u8
     /// `AggroFactorDecreaseSpeed` per second, after `AggroFactorDecreaseGracePeriod`.
     pub aggro_fade: f32
@@ -118,6 +120,7 @@ pub fn DinoAi.unread() -> DinoAi {
         draggable: true,
         attack_range: DEFAULT_ATTACK_RANGE_CM,
         reach_offset: 0.0f32,
+        approach_radius: -1.0f32,
         water_depth_capsules: 3.0f32,
         melee_damage: 0.0f32,
         impulse_only_melee: false,
@@ -146,7 +149,7 @@ pub fn DinoAi.unread() -> DinoAi {
         word_spacing: 1.0f32,
         replicate_pitch_while_swimming: false,
         is_boss: false,
-        attacks: [AttackSpec.none(); 16],
+        attacks: [AttackSpec.none(); 20],
         attack_count: 0u8,
         aggro_fade: 0.1f32,
         aggro_grace: 9.0f32,
@@ -331,6 +334,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         drag_weight: chain_f32(body, "DragWeight", 0i32, SURVIVOR_DRAG_WEIGHT),
         draggable: read_cooked_class_bool(roots, dino.clone(), "bCanBeDragged") ?? true,
         reach_offset: chain_f32(body, "AttackRangeOffset", 0i32, 0.0f32),
+        approach_radius: chain_f32(body, "OverrideApproachRadius", 0i32, -1.0f32),
         water_depth_capsules: chain_f32(controller, "LandDinoMaxWaterTargetDepthCapsuleMultiplier", 0i32, 3.0f32),
         attack_range: if reach > 0.0f32 { reach } else { chain_f32(controller, "AttackRange", 0i32, 0.0f32) },
         melee_damage: if impulse_only { 0.0f32 } else if melee > 0.0f32 { melee } else { chain_f32(body, "MeleeDamageAmount", 0i32, 0.0f32) },

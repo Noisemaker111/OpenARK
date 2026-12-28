@@ -22,7 +22,7 @@ def options():
     parser.add_argument("output", type=Path)
     parser.add_argument("--limit", type=int)
     scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--listed", action="store_true", help="recheck the entire player list, including names with previous answers")
+    scope.add_argument("--listed", action="store_true", help="recheck the entire list, including names with previous answers")
     scope.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
     parser.add_argument("--filter", default="")
     parser.add_argument("--family", action="append", help="limit a batch to these list families")
@@ -39,9 +39,9 @@ if __name__ == "__main__":
 from ark_image import BASE, HEAP, HEAP_SIZE, XMM, Unanswered
 from engine_calls import construct
 import engine_calls
-from native_program import Program
+from native_program import Program, layout_key
 from native_inputs import Samples, contents
-from native_ranges import byte_range
+from native_ranges import byte_range, index_limits
 from native_shader_map import GlobalShaders
 from native_calls import Calls
 from native_outside import Outside
@@ -317,6 +317,12 @@ class Ask:
             return self.describe(kind, int.from_bytes(data, "little"))
         if kind.startswith(("TArray<", "FString")) and len(data) == 16:
             return contents(self, kind, data)
+        if kind.startswith("TArray<") and kind.endswith(">") and not any(data) and len(data) == self.size(kind):
+            # A fresh inline array is empty only when its entire storage,
+            # secondary pointer, count and capacity are still clear.
+            allocator = self.a.layouts.field(kind, "AllocatorInstance")[4]
+            if allocator.startswith("TSizedInlineAllocator<"):
+                return "[]"
         if kind.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<")) and not any(data):
             return "@;"
         if kind.startswith(("TEnumAsByte", "enum ")) or len(data) <= 8 and self.a.layouts.enum(kind):
@@ -353,6 +359,7 @@ class Ask:
         self.labels = {self.obj: "this"} if self.obj else {}
         self.buffers = {}
         self.offsets = {}
+        self.pointed = {}
         self.ret = 0
         if sig.result != "void" and not width(sig.result):
             n = self.size(sig.result)
@@ -368,6 +375,12 @@ class Ask:
                 args.append(values(a, t, set(), set())[0] if t.startswith("enum ") else 0)
             else:
                 kind = t.removesuffix("&").strip()
+                if kind.startswith("TArray<") and not a.layouts.known(kind):
+                    # Public signatures close nested templates with >>. CodeView
+                    # often spells the same type with spaces between the brackets.
+                    matches = [name for name in self.p.layout_aliases.get(layout_key(kind), ()) if a.layouts.known(name)]
+                    if len(matches) == 1:
+                        kind = matches[0]
                 loc = self.make(kind)
                 length = self.size(kind)
                 if not t.endswith("&") and length in (1, 2, 4, 8):
@@ -412,24 +425,29 @@ class Ask:
                     a.write(base+offset, bytes(n))
                     self.offsets[i] = offset
                     self.buffers[i] = (base+offset, f"unsigned char data[{n}]", n)
-                    self.roots[base] = f"arg{i}"
+                    self.pointed[i] = base
                     given[i] = base
             elif self.obj and kind in bases:
                 given[i] = self.obj
-            elif self.obj and kind == "UClass" and self.kind in a.classes:
-                given[i] = a.classes[self.kind]
+            elif kind == "UClass" and self.registry:
+                # Static methods need an actual registered class too. A default
+                # instance of UClass has no corresponding registration.
+                given[i] = a.classes[self.kind] if self.obj and self.kind in a.classes else a.classes["UObject"]
+            elif self.level and kind in self.level.by_type:
+                given[i] = self.level.by_type[kind]
             elif kind in a.class_flags or kind in a.class_pointers:
                 # Another object it works with, as that class's own constructor leaves one.
                 cls = engine_calls.class_of(a, kind)
-                if optional and cls in self.default_errors:
+                extra = optional or given != args
+                if extra and cls in self.default_errors:
                     continue
                 try:
                     at = self.default(cls)
                 except image.UnmadeDefault as needed:
-                    if optional:
+                    if extra:
                         needed.maker = self.optional_default
                     raise
-                self.roots[at] = f"arg{i}"
+                self.pointed[i] = at
                 if a.layouts.known(kind) and self.size(kind) > 256:
                     self.buffers[i] = (at, kind, self.size(kind))
                 given[i] = at
@@ -445,7 +463,7 @@ class Ask:
                 except FAULTS:
                     continue
                 self.buffers[i] = (at, kind, n)
-                self.roots[at] = f"arg{i}"
+                self.pointed[i] = at
                 given[i] = at
         return given
 
@@ -562,9 +580,18 @@ class Ask:
         self.labels = self.roots.copy()
         self.payloads, self.decoding = set(), set()
         buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]-self.offsets.get(i, 0)}
+        # Only arguments of this call own labels. A null trial must not
+        # rename later allocations just because another trial supplied an object.
+        for i, at in self.pointed.items():
+            if args[i] == at and self.labels.setdefault(at, f"arg{i}") != f"arg{i}":
+                # Several slots can carry the same class default. Record its
+                # fields once and describe subsequent slots by their identity.
+                buffers.pop(i, None)
+        self.live_buffers = buffers
         # Large reference parameters, like the receiver, are described by the
         # PDB fields actually observed. Keep the storage live for the whole call.
-        sparse = {i for i, (_, kind, n) in buffers.items() if n > 256 and a.layouts.known(kind)}
+        sparse = {i for i, (_, kind, n) in buffers.items()
+                  if n > 256 and not kind.startswith("TArray<") and a.layouts.known(kind)}
         this = self.places.get(self.obj, {}).get(self.start, self.obj)
         before, given = [self.binding], [this] if this else []
         if self.ret:
@@ -589,6 +616,8 @@ class Ask:
         self.active = True
         try:
             raw = a._call(self.start, given, "int", require_return=True)
+            if any(self.outside.held.values()):
+                raise Unanswered("critical section still held after return")
             if self.trace.pending:
                 raise Unanswered(next(iter(self.trace.pending.values())))
             result = self.sig.result
@@ -693,12 +722,19 @@ class Ask:
         self.observed = members
         for i in sorted(members):
             p, kind, _ = buffers[i]
+            if not members[i] and i in self.pointed:
+                # A pointer can be stored or forwarded without dereferencing
+                # it. Its identity is the entire input in that case.
+                before[i+1] = self.describe(self.sig.params[i], p)
+                continue
             old, new = [], []
             for field in sorted(members[i]):
                 was, now = self.field_change(p, field, changes)
                 old.append(f"{field[0]}={was}")
                 new.append(f"{field[0]}={now}")
             label = kind.removeprefix("F").replace(" ", "_")
+            if i in self.pointed and (kind in a.class_flags or kind in a.class_pointers):
+                label = "@" + label
             before[i+1] = "(" + label + " " + ",".join(old) + ")"
             if old != new:
                 writes.append(f"arg{i}=(" + label + " " + ",".join(new) + ")")
@@ -745,8 +781,10 @@ class Ask:
             return self.aggregate(t, data)
         return show(was), show(now)
 
-    def ask(self, name, variant=None):
+    def ask(self, name, variant=None, server_family=None):
         a = self.a
+        self.rpc = server_family in ("client call", "server call")
+        self.tick = server_family == "timed" and name.rsplit("::", 1)[-1] in ("Tick", "TickActor", "ReceiveTick", "TickComponent")
         self.budget = 30000
         r, size, sig = self.p.body(name, variant)
         self.sig, self.kind = sig, sig.owner or name.rsplit("::", 1)[0]
@@ -898,17 +936,26 @@ class Ask:
         choices = [values(a, t, ints, floats) if width(t) and not t.endswith(("*", "&")) else [] for t in sig.params]
         rows = {first: answer}
         reached = edges & path
-        def trial(given):
+        def trial(given, required=False):
             try:
                 inputs, out, hit = self.run(given)
             except FAULTS:
+                if required:
+                    raise
                 return
             if inputs in rows and rows[inputs] != out:
                 raise Unanswered("different effects for the same frame")
-            if (edges & hit) - reached or out not in rows.values() or len(rows) < 2:
+            if required or self.rpc or (edges & hit) - reached or out not in rows.values() or len(rows) < 2:
                 rows[inputs] = out
                 reached.update(edges & hit)
         vary, observed = self.vary, self.observed
+        if self.tick:
+            # A timer callback often takes no delta. For ticks, retain each
+            # duration even when the same branch and effect recur.
+            for i, t in enumerate(sig.params):
+                if t in ("float", "double"):
+                    for value in frame_times(t):
+                        trial(args[:i] + [value] + args[i+1:], required=True)
         if backed != args:
             trial(backed)
             for i, v in enumerate(backed):
@@ -939,11 +986,14 @@ class Ask:
                         trial(given)
                 finally:
                     a.write(loc+offset, original)
+        limits = index_limits(self.p, self.start, self.end, self.kind) if vary else {}
         for name, t in vary[:12]:
             at, n, *_ = a.layouts.field(self.kind, name)
             original = a.read(self.obj+at, n)
             try:
                 for v in values(a, t, ints, floats)[:16]:
+                    if at in limits and not 0 <= v < limits[at]:
+                        continue
                     if t in ("float", "double"):
                         a.write(self.obj+at, v.to_bytes(n, "little"))
                     else:
@@ -954,7 +1004,29 @@ class Ask:
         return rows, edges, reached
 
 
-def families(side, library=False):
+def frame_times(kind):
+    """UGameEngine::GetMaxTickRate bounds a connected server at 10 to 120
+    frames/s and can drop an empty one to 3. Also try uneven frame lengths."""
+    fmt = "<f" if kind == "float" else "<d"
+    return [int.from_bytes(struct.pack(fmt, seconds), "little") for seconds in
+            (0, 1/120, 1/30, 1/10, 1/3, 0.0173, 0.0417)]
+
+
+def server_targets(name, family, functions):
+    """A generated RPC wrapper calls ProcessEvent. Its body and any separate
+    validator have their own symbols, including folded bodies at shared addresses."""
+    if family in ("server call", "client call"):
+        if name + "_Validate" in functions:
+            yield name + "_Validate"
+        yield name + "_Implementation"
+        # An outgoing call also has a sender on the server unless inlined.
+        if family == "server call" and name in functions:
+            yield name
+    elif family == "timed":
+        yield name
+
+
+def families(side, library=False, server_functions=None, wanted=None):
     names = {}
     for line in (ROOT / f"ark-{side}-list/stock.tsv").read_text().splitlines():
         if line.startswith("#"):
@@ -966,7 +1038,13 @@ def families(side, library=False):
             continue
         if why or name.startswith("/") or family in ("clouds", "shader", "value it takes in", "call it answers", "call it sends"):
             continue
-        if side == "client" or "::" in name:
+        if server_functions is not None:
+            # A timer can fire a network call. Filter before deduplication
+            # so that either family can ask that shared function.
+            if not wanted or family in wanted:
+                for target in server_targets(name, family, server_functions):
+                    names.setdefault(target, family)
+        elif side == "client" or "::" in name:
             names.setdefault(name, family)
     return names
 
@@ -1015,7 +1093,8 @@ def main(args):
         engine_calls.name_index(a, "None")
     p = Program(a)
     ask = Ask(p, args.skeleton)
-    family = families("client" if library else args.side, library)
+    server = args.side == "server"
+    family = families("client" if library else args.side, library, p.funcs if server else None, args.family)
     space = ""
     if library and not args.program:
         space = "simul::" + args.side + "::"
@@ -1041,6 +1120,11 @@ def main(args):
         for symbol in wanted:
             name = symbol.removeprefix(space)
             places = p.variants(symbol)
+            if server and not places:
+                why = "timer callback has no name" if name.endswith(" (its timer)") else "no body in the server symbols"
+                print(f"%! {name}\t{why}", file=out)
+                reasons[why] += 1
+                continue
             choices = list(range(1, len(places)+1)) if len(places) > 1 else [None]
             if len(choices) > 1:
                 choices.sort(key=lambda i: (places[i-1][0] not in p.leaves, -p.callers[places[i-1][0]], i))
@@ -1049,7 +1133,7 @@ def main(args):
             for variant in choices:
                 prefix = f"#{variant}:" if variant else ""
                 try:
-                    batch, edges, reached = ask.ask(symbol, variant)
+                    batch, edges, reached = ask.ask(symbol, variant, family.get(symbol) if server else None)
                 except FAULTS as e:
                     why = str(e).split(" < ")[0].replace("\n", " ")
                     print(f"%! {name}{prefix.rstrip(':')}\t{why}", file=out)

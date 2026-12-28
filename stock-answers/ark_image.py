@@ -13,6 +13,7 @@ import re
 import struct
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import unicorn as U
@@ -274,6 +275,8 @@ class Ark:
         # Only the zero-filled tail needs a read check. A retry must restore writes to
         # the file-backed prefix too, including RegisterPlayer's next player number.
         self.data_from = BASE + data[1]
+        # When whoever asks stops waiting, by the machine's own clock.
+        self.until = 0
         self.set_globals = bytearray(self.unset_to - self.data_from)
         self.set_globals[:data[3]] = b"\1" * data[3]
         self.top = HEAP + 0x1000
@@ -286,6 +289,8 @@ class Ark:
         self.keeping = False
         self.default_at = self.layouts.field("UClass", "ClassDefaultObject")[0] if self.layouts.known("UClass") else None
         self.members_at = self.layouts.field("UClass", "Children")[0] if self.layouts.known("UClass") else None
+        self.make_templates = None
+        self.templates_at = self.layouts.field("UBlueprintGeneratedClass", "ComponentTemplates")[0] if self.layouts.known("UBlueprintGeneratedClass") else None
         self.watching = [uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)]
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.data_from, end=self.unset_to - 1)
         self.heap_watch = [self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)]
@@ -725,6 +730,11 @@ class Ark:
         if self.make_members and (cls := address - self.members_at) in self.class_names and self.class_names[cls].startswith("/Game/"):
             self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_members))
             return
+        if self.make_templates:
+            for within in (0, 8):
+                if self.class_names.get(cls := address - self.templates_at - within, "").startswith("/Game/"):
+                    self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_templates))
+                    return
         self._stop(Unfilled(address, size, f"read of {self.label(address)}, which nothing filled, by {self.where()}"))
 
     def _write_heap(self, uc, access, address, size, value, _):
@@ -888,7 +898,7 @@ class Ark:
     # ---- calling -----------------------------------------------------------------------------------------------------
 
     def call(self, target, *args, returns="int", observe=None, fresh_stack=False, rewind=None):
-        """Runs one ARK function. An int argument is a number or address, a float is a C++ float. A handler may call one
+        """Runs one ARK function. An int argument is a number or address, a float is a C++ float, a Double a double. A handler may call one
         too, while the function it answers waits: that one's registers, stack and record of changes stay its own.
         With observe, copy the result out of the successful attempt and undo that attempt exactly like a retry.
         Objects and globals the loader had to initialize before it stay loaded for the next case.
@@ -1066,8 +1076,8 @@ class Ark:
             self.why = None
             rsp = STACK + STACK_SIZE - 0x10000
         for k, a in enumerate(args):
-            if isinstance(a, float):
-                raw = bits(a)
+            if isinstance(a, (float, Double)):
+                raw = bits(a) if isinstance(a, float) else struct.unpack("<Q", struct.pack("<d", a.v))[0]
                 if k < 4:
                     uc.reg_write(XMM[k], raw)
             else:
@@ -1082,7 +1092,11 @@ class Ark:
         uc.reg_write(X.UC_X86_REG_MXCSR, 0x1F80)
         self.running += 1
         try:
-            uc.emu_start(address, end, count=0)
+            # One clock for all that a call calls: when it rings, whichever of them runs then stops.
+            left = 0 if self.running > 1 or not self.until else max(1, int(1e6 * (self.until - time.monotonic())))
+            uc.emu_start(address, end, timeout=left, count=0)
+            if self.until and time.monotonic() >= self.until:
+                self.why = self.why or OutOfTime("still going when its time was up")
             # Some setup calls intentionally stop at a breakpoint. A completed
             # x64 question must instead have popped its actual return address.
             if require_return and not self.why and (uc.reg_read(X.UC_X86_REG_RIP) != end
@@ -1106,6 +1120,10 @@ class Ark:
         if returns == "i32":
             return struct.unpack("<i", struct.pack("<I", value & 0xFFFFFFFF))[0]
         return value
+
+
+class OutOfTime(Unanswered):
+    """What was asked goes on for longer than anybody waits."""
 
 
 class Unfilled(Unanswered):
@@ -1139,7 +1157,7 @@ class GoOn:
 
 
 class Double:
-    """A C++ double, as a handler's return value."""
+    """A C++ double, as a handler's return value or an argument."""
 
     def __init__(self, v):
         self.v = v

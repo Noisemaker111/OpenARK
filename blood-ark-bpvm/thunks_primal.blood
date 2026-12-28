@@ -250,7 +250,8 @@ pub fn call_primal_thunk(
             for i in 0..ids.len() { out.push(.Object(.Some(ids[i]))) }
             .Some(.Array(move out))
         }
-        "getstructurecolor" | "getdinocolor" => .Some(make_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32))
+        "getstructurecolor" => .Some(if target is .Some(who) { host.structure_colour(who, arg_at(args, 0).as_i32()) } else { make_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32) })
+        "getdinocolor" => .Some(make_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32))
         "getstringoption" => {
             let (sec, opt) = if args.len() >= 2 {
                 (arg_at(args, 0).as_str_value(), arg_at(args, 1).as_str_value())

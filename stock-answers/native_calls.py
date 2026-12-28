@@ -165,7 +165,7 @@ class Calls:
             target = self.virtual(address, last) if how in (FlowControl.INDIRECT_CALL, FlowControl.INDIRECT_BRANCH) else None
             if target:
                 name, symbol = target
-            elif self.identity(address, length):
+            elif self.simple_leaf(address, length):
                 return
             else:
                 raise
@@ -211,11 +211,18 @@ class Calls:
             return None
         return self.p.virtual_target(table-BASE, offset, address-BASE)
 
-    def identity(self, address, length):
-        """Even when PDB names disagree, a register copy and return has exactly one live input."""
+    def simple_leaf(self, address, length):
+        """A single move and return proves which inputs are live even when PDB aliases disagree."""
+        from capstone import x86
         ops = list(self.p.md.disasm(self.a.read(address, length), address))
-        if len(ops) != 2 or ops[1].mnemonic != "ret" or ops[0].mnemonic != "mov":
+        if len(ops) != 2 or ops[1].mnemonic != "ret" or ops[1].op_str or ops[0].mnemonic != "mov":
             return False
+        if (ops[0].operands[0].type == x86.X86_OP_REG and ops[0].operands[1].type == x86.X86_OP_IMM
+                and ops[0].reg_name(ops[0].operands[0].reg) in ("al", "ax", "eax", "rax")):
+            # No argument registers or stack slots are read. Use the entire
+            # alias group, never one guessed source-level parameter list.
+            self.heard.append(">" + quoted(self.p.folded_name(address-BASE)) + "()")
+            return True
         value = self.a.arg(0)
         if ops[0].op_str == "rax, rcx":
             arg = self.frame.describe("void *", value)

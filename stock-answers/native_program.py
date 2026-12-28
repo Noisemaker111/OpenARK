@@ -131,7 +131,7 @@ class Program:
         self.signatures = image.cached("native-signatures", lambda: demangle(
             sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
         self.callers, self.leaves = image.cached("native-graph-jumps" if ark.default_at is None else "native-graph", lambda: graph(ark))
-        self.private = image.cached("native-codeview", lambda: native_codeview.signatures(ark))
+        self.private = image.cached("native-codeview-callbacks", lambda: native_codeview.signatures(ark))
         self.diverted = {r for r, _ in ark.first_bytes.values()}
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         self.md.detail = True
@@ -217,21 +217,26 @@ class Program:
                     return frozenset()
         return frozenset(shared or ())
 
-    def callee(self, r, frame):
-        """Resolve linker folding only when a single PDB signature fits the actual receiver."""
-        if r not in self.folded:
-            return self.names[r]
+    @lru_cache(maxsize=8192)
+    def single_symbol(self, r):
         spelled = {(name.replace(" __ptr64", ""), m) for name, m in self.folded[r] if m}
         if len(spelled) == 1:
             one, m = next(iter(spelled))
             if all(name.replace(" __ptr64", "") == one for name, _ in self.folded[r]):
                 return one, m
+
+    def callee(self, r, frame):
+        """Resolve linker folding only when a single PDB signature fits the actual receiver."""
+        if r not in self.folded:
+            return self.names[r]
+        if single := self.single_symbol(r):
+            return single
         kinds, this = set(), self.a.arg(0)
         if frame.obj and frame.obj <= this < frame.obj + self.a.layouts.size(frame.kind):
             kinds = self.receivers(frame.kind, this-frame.obj)
         if frame.ret and frame.ret <= this < frame.ret + frame.size(frame.sig.result):
             kinds = self.receivers(frame.sig.result, this-frame.ret)
-        for obj, kind, size in frame.buffers.values():
+        for obj, kind, size in frame.live_buffers.values():
             if obj <= this < obj + size:
                 kinds = self.receivers(kind, this-obj)
         if not kinds and frame.level:
@@ -274,11 +279,15 @@ class Program:
             return choices[0]
 
     @lru_cache(maxsize=4096)
-    def common_call(self, r):
-        """A folded body can still have an unambiguous call frame. Do not pick one alias as its name."""
+    def aliases(self, r):
         entries = sorted(self.folded[r])
         published = {k for k, m in entries if m}
-        candidates = [(k, m) for k, m in entries if m or k.replace(" __ptr64", "") not in published]
+        return tuple((k, m) for k, m in entries if m or k.replace(" __ptr64", "") not in published)
+
+    @lru_cache(maxsize=4096)
+    def common_call(self, r):
+        """A folded body can still have an unambiguous call frame. Do not pick one alias as its name."""
+        candidates = self.aliases(r)
         try:
             sigs = [self.prototype(r, k, m) for k, m in candidates]
         except Unanswered:
@@ -297,12 +306,16 @@ class Program:
         symbol = next((m for k, m in candidates if m in self.signatures), None)
         if not symbol:
             return None
-        names = sorted({k for k, _ in candidates})
+        return self.folded_name(r), symbol
+
+    @lru_cache(maxsize=4096)
+    def folded_name(self, r):
+        names = sorted({k for k, _ in self.aliases(r)})
         if len(names) > 2:
             # Large template families may have thousands of aliases. Label the group
             # by its shortest PDB name and its size, independent of symbol order.
             names = [min(names, key=len), "+" + str(len(names)-1)]
-        return "folded[" + "/".join(names) + "]", symbol
+        return "folded[" + "/".join(names) + "]"
 
     def order(self, name):
         return min(((r not in self.leaves, -self.callers[r], n, name) for r, n, _ in self.funcs.get(name, ())), default=(True, 0, 1 << 32, name))

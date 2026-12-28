@@ -237,6 +237,7 @@ fn ArkServer.refresh_powered(mut srv: ArkServer, si: u64, junctions: Vec<u64>) n
         let kept_on = !powered && srv.devices[k].switch.burns_without_power && old.has_fuel
         if !kept_off && !kept_on { srv.set_container_active(si, powered) }
         srv.multicast_structure_flag(si, "bIsPowered")
+        srv.tell_power_changed(si)
     }
     if link != old.junction_id { srv.multicast_structure_value(si, "LinkedPowerJunctionStructureID", ws_bytes_i32(link)) }
     if (charged && !fed) != old.on_battery {

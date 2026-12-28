@@ -114,7 +114,7 @@ fn told_screen(doc: UmgDocument, mut bank: UmgAssetBank) -> Vec<Vec<f32>> needs 
         ]
         if d.kind == .Text {
             let (font, points) = if d.font.has_font_obj { (d.font.font_path, 0.0f32) } else { ("/Engine/${d.font.file}", d.font.size.to_f32()) }
-            for v in [screen_number(d.text), screen_number(screen_package(font)), 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, if slate_is_text(doc.nodes[d.node].class_name) { d.font.draw_scalar } else { 1.0f32 }, points] { row.push(v) }
+            for v in [screen_number(d.text), screen_number(screen_package(font)), 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, if slate_is_text(doc.nodes[d.node].class_name) && (d.font.has_font_obj || doc.nodes[d.node].class_name != "TextBlock") { d.font.draw_scalar } else { 1.0f32 }, points] { row.push(v) }
         } else {
             let b = d.brush
             let shape = match b.draw_as { .None => 0.0f32, .Box => 1.0f32, .Border => 2.0f32, .Image => 3.0f32 }
