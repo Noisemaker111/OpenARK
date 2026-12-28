@@ -1,7 +1,9 @@
 """Ask scalar class methods about every listed package, without reading product verdicts."""
 from collections import Counter, defaultdict
+from itertools import product
 from pathlib import Path
 import re
+import struct
 
 import cooked
 import engine_calls
@@ -47,12 +49,67 @@ def scalar(effect):
     raise image.Unanswered("non-scalar effect")
 
 
+def arguments(fn, props):
+    """Keep native scalar argument bits constant through all three states."""
+    choices = []
+    for t in fn.m.sig.params:
+        if t == "bool":
+            choices.append([(0, "F"), (1, "T")])
+        elif t == "float":
+            values = {-1.0, 0.0, 1.0}
+            for leaf in fn.touched.get("this", ()):
+                prop = props.get((leaf.paths[0].lstrip("."), 0))
+                if prop and prop["type"] == "FloatProperty":
+                    x = prop["value"]
+                    values.update((x-1, x, x+1))
+            bits = sorted({struct.unpack("<I", struct.pack("<f", v))[0] for v in values})
+            choices.append([(b, f"f{b:08x}") for b in bits])
+        elif t == "int":
+            choices.append([(0, "i0"), (1, "i1")])
+        elif t.endswith("*"):
+            choices.append([(0, "@;")])
+        else:
+            raise image.Unanswered("unsupported argument: " + t)
+    for trial in product(*choices):
+        yield [x for x, _ in trial], [text for _, text in trial]
+
+
+def contexts(fn, field):
+    """The cooked state first. Try each other direct input separately to open a closed branch."""
+    yield None, []
+    for leaf in sorted(fn.touched["this"], key=lambda item: item.at):
+        name = leaf.paths[0].removeprefix(".")
+        if name == field:
+            continue
+        for value, text in enumerate({"bool": ("F", "T"), "i32": ("i0", "i1"), "f32": ("f00000000", "f3f800000")}[leaf.kind]):
+            yield (name, value), [name + "=" + text]
+
+
+def trials(ask, objects, fn, kind, props, key, values):
+    field = key.partition("::")[2]
+    read = False
+    for state, extra in contexts(fn, field):
+        rows = list(ask_one(ask, objects, fn, kind, props, key, values, state, include_unread=True))
+        if len(rows) != 1 or rows[0][0] != "." + field:
+            raise image.Unanswered("not a direct class setting")
+        _, samples, why = rows[0]
+        if samples is None:
+            raise image.Unanswered(why)
+        read |= why != "unread"
+        results = [scalar(effect) for _, effect in samples]
+        yield extra, results
+        if results[1] != results[2]:
+            return
+    if not read:
+        raise image.Unanswered("no tested branch read the setting")
+
+
 def record():
     pairs = packages()
     a = image.Ark()
     program = Program(a)
     made = Made(Reader(program))
-    for name in sorted(queries(program, pairs)):
+    for name in sorted(queries(program, pairs, expanded=True)):
         made.add(name)
     if made.why or not made.functions:
         raise ValueError("could not reproduce the translated methods")
@@ -72,7 +129,7 @@ def record():
     for fn in made.functions:
         name = fn.m.name
         label = "class." + name
-        lines.append(f"# {label}\tpart native field type change\tdefault cooked changed")
+        lines.append(f"# {label}\tpart native field type change arguments...\tdefault cooked changed")
         ask.ask(name)
         for key in wanted[name]:
             field = key.partition("::")[2]
@@ -83,22 +140,18 @@ def record():
                         continue
                     found = True
                     try:
-                        for member, samples, why in ask_one(ask, objects, fn, kind, props, key):
-                            if samples is None:
-                                raise image.Unanswered(why)
-                            if member != "." + field:
-                                raise image.Unanswered("not a direct class setting")
-                            prop = props[field, 0]
-                            args = [part or "-", cls, field, prop["type"], str(int(not prop["value"]))]
-                            if any(len(v.split()) != 1 or v.strip() != v for v in args):
-                                raise image.Unanswered("not a single name")
-                            results = [scalar(effect) for _, effect in samples]
-                            lines.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(results)}")
-                            counts["asked"] += 1
-                            if results[1] != results[2]:
-                                lines.append(f"& {label}\t{path}\t{field}")
-                                counts["changed"] += 1
-                                dependencies.discard(path)
+                        for values, given in arguments(fn, props):
+                            for extra, results in trials(ask, objects, fn, kind, props, key, values):
+                                prop = props[field, 0]
+                                args = [part or "-", cls, field, prop["type"], str(int(not prop["value"])), *given, *extra]
+                                if any(len(v.split()) != 1 or v.strip() != v for v in args):
+                                    raise image.Unanswered("not a single name")
+                                lines.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(results)}")
+                                counts["asked"] += 1
+                                if results[1] != results[2]:
+                                    lines.append(f"& {label}\t{path}\t{field}")
+                                    counts["changed"] += 1
+                                    dependencies.discard(path)
                     except FAULTS as e:
                         lines.append(f"! {path}\t{field}: {' '.join(str(e).split())}")
                         counts["open"] += 1

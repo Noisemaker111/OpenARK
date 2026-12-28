@@ -2,8 +2,25 @@
 /// one explicit override go into the product. Compare all return bits, including the sign of zero.
 namespace blood_ark_server
 
-priv fn query_result(s: ClassSettings, name: str) -> Option<str> {
-    let answer = s.query(name) ?? return .None
+priv fn query_argument(text: str) -> Option<RepPropValue> {
+    if text == "T" || text == "F" { return .Some(.Bool { v: text == "T" }) }
+    if text == "@;" { return .Some(.UInt64 { v: 0u64 }) }
+    if text.starts_with("f") && text.len() == 9u64 {
+        for i in 1u64..text.len() {
+            let c = text.byte(i)
+            if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') { return .None }
+        }
+        return .Some(.Float { v: answer_f32(text[1u64..text.len()].clone()) })
+    }
+    if text.starts_with("i") {
+        let v = std.num.parse_i64(text[1u64..text.len()].clone()) catch { _ => return .None }
+        if "i${v.to_i32()}" == text { return .Some(.Int32 { v: v.to_i32() }) }
+    }
+    .None
+}
+
+priv fn query_result(s: ClassSettings, name: str, given: Vec<RepPropValue>) -> Option<str> {
+    let answer = s.query_with(name, given) ?? return .None
     match answer {
         .Flag { v } => .Some(if v { "T" } else { "F" })
         .Number { v } => .Some("f${std.f32.to_bits(v)}")
@@ -13,7 +30,7 @@ priv fn query_result(s: ClassSettings, name: str) -> Option<str> {
 }
 
 priv fn query_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
-    if args.len() != 5u64 || (args[4] != "1" && args[4] != "0") { return .None }
+    if args.len() < 5u64 || (args[4] != "1" && args[4] != "0") { return .None }
     // A missing package or part must never get credit through the native default alone.
     if args[0] == "-" {
         if read_cooked_class_value(roots, package, args[2]) is .None { return .None }
@@ -22,8 +39,24 @@ priv fn query_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<st
     let own = if args[0] == "-" { read_class_settings(roots, package) }
         else { read_part_of_kind(roots, package, args[0], args[1]) }
     if own.native != args[1] { return .None }
-    let first = query_result(native, method) ?? return .None
-    let second = query_result(own, method) ?? return .None
+    let given = Vec.new<RepPropValue>()
+    // An additional state (such as sleeping) applies to both sides of the change,
+    // leaving the native constructor trial untouched.
+    for i in 5u64..args.len() {
+        let item = args[i].split("=")
+        if item.len() == 1u64 { given.push(query_argument(args[i]) ?? return .None); continue }
+        if item.len() != 2u64 || item[0].is_empty() || item[0] == args[2] || i + 1u64 != args.len() { return .None }
+        let value = query_argument(item[1]) ?? return .None
+        let state: Setting = match value {
+            .Bool { v } => .Flag { v }
+            .Float { v } => .Number { v }
+            .Int32 { v } => .Whole { v }
+            _ => return .None
+        }
+        own.values.insert(item[0].clone(), move state)
+    }
+    let first = query_result(native, method, given) ?? return .None
+    let second = query_result(own, method, given) ?? return .None
     let one = args[4] == "1"
     let change: Setting = match args[3] {
         "BoolProperty" => .Flag { v: one }
@@ -37,7 +70,7 @@ priv fn query_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<st
         (args[3] == "IntProperty" && !(previous is .Whole { .. })) { return .None }
     if previous == change { return .None }
     own.values.insert(args[2].clone(), move change)
-    let third = query_result(own, method) ?? return .None
+    let third = query_result(own, method, given) ?? return .None
     .Some([first, second, third])
 }
 
