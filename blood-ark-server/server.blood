@@ -1053,6 +1053,10 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                 srv.metadata[i].tamer_string = move tamer_nm
                 srv.metadata[i].tribe_name = move tribe_nm
             }
+            if srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.taming_team_id[i] > 0i32 && cnt.tames_completed > 0u32 {
+                srv.tell_tamed(i)
+                srv.gameplay.taming_team_id[i] = 0i32
+            }
         }
         srv.total_tames_completed += cnt.tames_completed.to_u64()
     }
