@@ -1,0 +1,108 @@
+/// ARK's status bar, its numbers and the canvas text they are printed with.
+namespace blood_ark_client
+
+priv fn bt_style(entries: [(str, UmgPropVal)]) -> UmgBarStyle {
+    let props = UmgProps.empty()
+    for i in 0..entries.len() {
+        let (name, value) = entries[i]
+        props.entries.push(UmgPropEntry { name: name.clone(), slot: 0u32, value: value.clone() })
+    }
+    umg_bar_style(props)
+}
+
+/// The health bar of the player's HUD, as its asset has it.
+priv fn bt_health() -> UmgBarStyle {
+    let written: [(str, UmgPropVal)] = [
+        ("BarFlashSpeed", UmgPropVal.Float { v: 10.0f32 }), ("BarFlashThreshold", UmgPropVal.Float { v: 0.5f32 }),
+        ("BarFlashDuration", UmgPropVal.Float { v: 1.5f32 }), ("bBarFlashThresholdAbsolute", UmgPropVal.Bool { v: true }),
+        ("bDoBarFlashOnDecrease", UmgPropVal.Bool { v: true }), ("bUseDisplayString", UmgPropVal.Bool { v: true }),
+        ("bPrintNumbersInDisplayString", UmgPropVal.Bool { v: true }), ("DisplayString", UmgPropVal.Str { v: "Health\n%i\n--\n%i" }),
+    ]
+    bt_style(written)
+}
+
+test "a bar's numbers are printed as ARK's own text asks" {
+    assert umg_bar_print("Health\n%i\n--\n%i", 99.97f32, 100.0f32) == "Health\n99\n--\n100"
+    assert umg_bar_print("XP\n%.1f\n--\n%.1f", 4.96f32, 10.0f32) == "XP\n5.0\n--\n10.0"
+    assert umg_bar_print("Speed\n%.1f", 0.04f32, 1.0f32) == "Speed\n0.0"
+    assert umg_bar_print("XP", 4.0f32, 10.0f32) == "XP"
+    assert umg_bar_print("%i%%", 40.0f32, 100.0f32) == "40%"
+}
+
+test "a bar is at once where a new character's value is, then eases" {
+    let s = bt_health()
+    let b = UmgBarLive.new()
+    b.set_percent(s, 0.8f32, 7i64, 80.0f32, 100.0f32, 5.0f32)
+    assert b.current == 0.8f32 && !b.flashing && b.text == "Health\n80\n--\n100"
+    b.set_percent(s, 0.4f32, 7i64, 40.0f32, 100.0f32, 5.5f32)
+    // Half a second after the character changed nothing flashes yet.
+    assert !b.flashing && b.current == 0.8f32
+    b.step(s, 5.55f32, 0.05f32)
+    assert std.f32.abs(b.current - 0.6f32) < 0.0001f32
+    b.set_percent(s, 1.4f32, 8i64, 140.0f32, 100.0f32, 6.0f32)
+    assert b.current == 1.0f32
+}
+
+test "a bar flashes for a loss past its threshold and fades at the end" {
+    let s = bt_health()
+    let b = UmgBarLive.new()
+    b.set_percent(s, 1.0f32, 1i64, 100.0f32, 100.0f32, 0.0f32)
+    b.set_percent(s, 0.996f32, 1i64, 99.6f32, 100.0f32, 2.0f32)
+    assert !b.flashing
+    b.set_percent(s, 0.9f32, 1i64, 90.0f32, 100.0f32, 2.0f32)
+    assert b.flashing && b.flash_end == 3.5f32
+    b.step(s, 2.1f32, 0.1f32)
+    assert std.f32.abs(b.flash - std.f32.abs(std.f32.sin(1.0f32))) < 0.0001f32
+    b.step(s, 3.325f32, 0.0f32)
+    assert std.f32.abs(b.flash - std.f32.abs(std.f32.sin(1.0f32)) * 0.5f32) < 0.001f32
+    b.step(s, 3.6f32, 0.1f32)
+    assert !b.flashing && b.flash == 0.0f32
+    // A gain does not flash this bar.
+    b.set_percent(s, 1.0f32, 1i64, 100.0f32, 100.0f32, 9.0f32)
+    assert !b.flashing
+}
+
+test "the clock and the server's values reach the HUD, and stay" {
+    assert hud_clock_text(29_159.9f32) == "08:05" && hud_clock_text(50_400.0f32) == "14:00"
+    let hud = UmgHudUi { base_doc: .None, hud_state: HudUiState.new(SurvivorStats.healthy_default(), true, true, 99u32), dirty: false }
+    let st = ReplicatedPlayerStatus.default_empty()
+    st.received_subobject = true
+    st.max_health = 130.0f32
+    st.current_health = 57.0f32
+    st.current_torpor = 25.0f32
+    let none: [ReplicatedInventoryItem] = []
+    let _ = sync_hud_from_live_session(mut hud, st, none)
+    hud.hud_state.show_own_stats(SurvivorStats.healthy_default())
+    assert hud.hud_state.values.health == 57.0f32 && hud.hud_state.most.health == 130.0f32
+    assert hud.hud_state.torpor_pct == 0.25f32
+}
+
+priv fn bt_font() -> UmgFont {
+    let chars = Vec.new<UmgFontChar>()
+    for i in 0u64..128u64 {
+        chars.push(UmgFontChar { start_u: 0i32, start_v: 0i32, u_size: if i == 32u64 { 4i32 } else { 10i32 }, v_size: 20i32, texture_index: 0u8, vertical_offset: 0i32 })
+    }
+    UmgFont {
+        name: "Test", virtual_path: "/Test", font_face_name: "", em_scale: 20.0f32, ascent: 0.0f32, descent: 0.0f32, leading: 0.0f32,
+        kerning: 1i32, scaling_factor: 1.0f32, import_height: 20.0f32, x_padding: 0i32, y_padding: 0i32, is_distance_field: false,
+        is_remapped: false, characters: move chars, char_remap: Map.new(), pages: [TextureMip { width: 64u64, height: 64u64, rgba: [] }],
+    }
+}
+
+test "canvas text is centred line by line in the font's own pixels" {
+    let font = bt_font()
+    // Two characters with the kerning between them, none before a space.
+    assert umg_canvas_line_width(font, "ab", 1.0f32) == 21.0f32
+    assert umg_canvas_line_width(font, "a b", 1.0f32) == 25.0f32
+    let wrapped = umg_canvas_lines(font, "aa bb\ncc", 1.0f32, 30.0f32)
+    assert wrapped.len() == 3u64 && wrapped[1u64] == "bb"
+    let bank = UmgAssetBank.new()
+    bank.font_page_slots.insert("0:0", 3u32)
+    let quads = Vec.new<UmgDrawQuad>()
+    let at = UmgCanvasText { x: 100.0f32, y: 100.0f32, width: 200.0f32, scale_x: 0.5f32, scale_y: 0.5f32, center_x: true, center_y: true, line_spacing: -7.0f32 }
+    let screen = UmgRect.new(0.0f32, 0.0f32, 400.0f32, 400.0f32)
+    umg_canvas_text(mut quads, 0i32, "ab\n\nc", font, 0u64, bank, at, UmgColor.white(), screen)
+    assert quads.len() == 3u64
+    assert quads[0u64].x0 == 94.75f32 && quads[0u64].y0 == 93.5f32 && quads[0u64].x1 == 99.75f32
+    assert quads[2u64].x0 == 97.5f32 && quads[2u64].y0 == 100.0f32
+}

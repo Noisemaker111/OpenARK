@@ -5,8 +5,6 @@ import os from "node:os";
 import path from "node:path";
 
 export const NATIVE_SUBCOMMANDS = [
-  "hygiene-check",
-  "maps-check",
   "offset-lint",
   "symbols",
   "files",
@@ -84,9 +82,8 @@ function normalizeTargetForCwd(target: string, cwd: string): string | null {
 
 /**
  * Builds the `openark-cli` argv + cwd for a verified native subcommand.
- * Returns `null` when the invocation requires Bun-only behavior (e.g. `hygiene-check --tighten`,
- * invalid/missing required arguments whose usage/error formatting belongs to Bun, or absolute
- * scan paths outside `cwd`).
+ * Returns `null` when the invocation requires Bun-only behavior (invalid or missing arguments, whose
+ * usage errors belong to Bun, or absolute scan paths outside `cwd`).
  */
 export function buildNativeInvocation(
   cmd: string,
@@ -98,28 +95,6 @@ export function buildNativeInvocation(
   const cwd = path.resolve(opts.cwd ?? process.cwd());
 
   switch (cmd) {
-    case "hygiene-check": {
-      if (rest.includes("--tighten")) return null;
-      // Validate arguments so unexpected positional args or empty --rules fall through to Bun's error exit 2.
-      for (let i = 0; i < rest.length; i++) {
-        const a = rest[i]!;
-        if (a === "--json") continue;
-        if (a === "--rules") {
-          const val = rest[i + 1];
-          if (!val) return null;
-          i++;
-          continue;
-        }
-        if (a.startsWith("--rules=")) {
-          if (!a.slice(8)) return null;
-          continue;
-        }
-        return null;
-      }
-      return { args: ["hygiene-check", repoRoot, ...rest], cwd: repoRoot };
-    }
-
-    case "maps-check":
     case "offset-lint": {
       const positional = rest.filter((a) => !a.startsWith("--"));
       if (positional.length > 1) return null;

@@ -119,30 +119,33 @@ pub fn ArkStr.eq_ignore_ascii_case(s: ArkStr, target: str) -> bool {
     }
 }
 
+/// The text of a one-byte name: ASCII or Latin-1 up to its NUL.
+fn narrow_text(bytes: [u8]) -> str {
+    // Nearly every name is plain ASCII up to its NUL: copy it whole.
+    let plain = 0u64
+    while plain < bytes.len() && bytes[plain] != 0u8 && bytes[plain] < 0x80u8 { plain += 1u64 }
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    out.push_bytes(bytes[0u64..plain])
+    for i in plain..bytes.len() {
+        let c = bytes[i]
+        if c == 0u8 {
+            break
+        }
+        if c < 0x80u8 {
+            out.push_byte(c)
+        } else {
+            // Latin-1 to UTF-8
+            out.push_byte(0xC0u8 | (c >> 6u8))
+            out.push_byte(0x80u8 | (c & 0x3Fu8))
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => "<invalid-utf8>" }
+}
+
 pub fn ArkStr.to_string_lossy(s: ArkStr) -> str {
     match s {
         .Empty => ""
-        .Narrow { bytes } => {
-            // Nearly every name is plain ASCII up to its NUL: copy it whole.
-            let plain = 0u64
-            while plain < bytes.len() && bytes[plain] != 0u8 && bytes[plain] < 0x80u8 { plain += 1u64 }
-            let out = std.bytes.Bytes.with_capacity(bytes.len())
-            out.push_bytes(bytes[0u64..plain])
-            for i in plain..bytes.len() {
-                let c = bytes[i]
-                if c == 0u8 {
-                    break
-                }
-                if c < 0x80u8 {
-                    out.push_byte(c)
-                } else {
-                    // Latin-1 to UTF-8
-                    out.push_byte(0xC0u8 | (c >> 6u8))
-                    out.push_byte(0x80u8 | (c & 0x3Fu8))
-                }
-            }
-            out.to_str() catch { std.Malformed { .. } => "<invalid-utf8>" }
-        }
+        .Narrow { bytes } => narrow_text(bytes.view_of())
         .Wide { units } => {
             let out = std.bytes.Bytes.with_capacity(units.len() * 2)
             for i in 0..units.len() {
@@ -186,20 +189,20 @@ pub fn Guid.zero() -> Guid {
 
 /// Bounds-checked little-endian binary reader cursor.
 @derive(Copy)
-priv struct BinReader {
-    priv pos: u64
-    priv end: u64
+struct BinReader {
+    pos: u64
+    end: u64
 }
 
 priv fn BinReader.new(len: u64) -> BinReader {
     BinReader { pos: 0u64, end: len }
 }
 
-priv fn BinReader.at(pos: u64, end: u64) -> BinReader {
+fn BinReader.at(pos: u64, end: u64) -> BinReader {
     BinReader { pos, end }
 }
 
-priv fn BinReader.remaining(r: BinReader) -> u64 {
+fn BinReader.remaining(r: BinReader) -> u64 {
     if r.pos <= r.end { r.end - r.pos } else { 0u64 }
 }
 
@@ -287,7 +290,35 @@ priv fn BinReader.count(mut r: BinReader, data: [u8]) -> u64 fails { UassetError
     n.to_u64()
 }
 
-priv fn BinReader.ark_str(mut r: BinReader, data: [u8]) -> ArkStr fails { UassetError } {
+/// Which form an `FString` on disk has.
+@derive(Copy)
+enum StrForm { Empty, Narrow, Wide }
+
+/// Passes an `FString` over, refusing what `ark_str` refuses.
+fn BinReader.skip_ark_str(mut r: BinReader, data: [u8]) -> StrForm fails { UassetError } {
+    let at = r.pos
+    let n = r.i32(data)?
+    if n == 0i32 { return .Empty }
+    if n > 0i32 {
+        r.ensure(n.to_u64())?
+        r.pos += n.to_u64()
+        return .Narrow
+    }
+    if n == std.i32.MIN { fail uerr("invalid string length $n at $at") }
+    let units = (-n).to_u64()
+    if units > r.remaining() / 2u64 { fail uerr("wide string length $units at $at exceeds remaining") }
+    r.pos += units * 2u64
+    .Wide
+}
+
+/// The bytes from `from` to where the reader stands.
+fn BinReader.copy_of(r: BinReader, data: [u8], from: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(r.pos - from)
+    out.push_bytes(data[from..r.pos])
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn BinReader.ark_str(mut r: BinReader, data: [u8]) -> ArkStr fails { UassetError } {
     let at = r.pos
     let n = r.i32(data)?
     if n == 0i32 {
@@ -333,7 +364,7 @@ priv fn write_name(mut b: std.bytes.Bytes, n: NameRef) {
     write_i32(mut b, n.instance)
 }
 
-priv fn write_ark_str(mut b: std.bytes.Bytes, s: ArkStr) {
+fn write_ark_str(mut b: std.bytes.Bytes, s: ArkStr) {
     match s {
         .Empty => write_i32(mut b, 0i32)
         .Narrow { bytes } => {
@@ -925,7 +956,7 @@ pub struct HeaderRegion {
 @derive(Eq, Show)
 pub struct UassetPackage {
     pub summary: PackageSummary
-    pub names: Vec<ArkStr>
+    pub names: NameTable
     pub imports: Vec<ImportEntry>
     pub exports: Vec<ExportEntry>
     pub depends: Vec<Vec<i32>>
@@ -942,8 +973,26 @@ priv fn checked_offset(v: i64, what: str, limit: u64) -> u64 fails { UassetError
     v.to_u64()
 }
 
+/// `FObjectImport` on disk.
+const IMPORT_BYTES: u64 = 28u64
+
+/// Refuses a table of `n` rows of `row` bytes that does not fit.
+priv fn BinReader.ensure_rows(r: BinReader, n: u64, row: u64) fails { UassetError } {
+    if n > r.remaining() / row { fail uerr("$n rows of $row bytes at ${r.pos} run past end (${r.end})") }
+}
+
+priv fn name_ref_at(data: [u8], at: u64) -> NameRef {
+    NameRef { index: std.bytes.load_i32_le(data, at), instance: std.bytes.load_i32_le(data, at + 4u64) }
+}
+
 /// Parses a UE 4.5 / ARK `.uasset` package header and all tables.
-pub fn parse_uasset(data: [u8]) -> UassetPackage fails { UassetError } {
+pub fn parse_uasset(data: [u8]) -> UassetPackage fails { UassetError } { read_package(data, true)? }
+
+/// `parse_uasset` for one who reads objects and never writes the package back: names, imports and exports only.
+/// `depends`, `string_asset_refs`, `asset_registry`, `world_tile` and `regions` stay empty.
+pub fn parse_uasset_objects(data: [u8]) -> UassetPackage fails { UassetError } { read_package(data, false)? }
+
+priv fn read_package(data: [u8], whole: bool) -> UassetPackage fails { UassetError } {
     let r = BinReader.new(data.len())
     let summary = read_summary(mut r, data)?
     if !summary.compressed_chunks.is_empty() {
@@ -960,10 +1009,7 @@ pub fn parse_uasset(data: [u8]) -> UassetPackage fails { UassetError } {
     if summary.name_count < 0i32 {
         fail uerr("negative name_count ${summary.name_count}")
     }
-    let names = Vec.with_capacity<ArkStr>(summary.name_count.to_u64())
-    for _ in 0..summary.name_count.to_u64() {
-        names.push(nr.ark_str(data)?)
-    }
+    let names = NameTable.read(mut nr, data, summary.name_count.to_u64())?
     raw_regions.push(HeaderRegion { start: name_start, end: nr.pos, kind: .Names })
 
     // 2. Import table
@@ -973,18 +1019,18 @@ pub fn parse_uasset(data: [u8]) -> UassetPackage fails { UassetError } {
         fail uerr("negative import_count ${summary.import_count}")
     }
     let imports = Vec.with_capacity<ImportEntry>(summary.import_count.to_u64())
-    for _ in 0..summary.import_count.to_u64() {
-        let cp = ir.name(data)?
-        let cn = ir.name(data)?
-        let outer = ir.i32(data)?
-        let obj = ir.name(data)?
+    let import_n = summary.import_count.to_u64()
+    ir.ensure_rows(import_n, IMPORT_BYTES)?
+    for i in 0..import_n {
+        let at = import_start + i * IMPORT_BYTES
         imports.push(ImportEntry {
-            class_package: cp,
-            class_name: cn,
-            outer,
-            object_name: obj,
+            class_package: name_ref_at(data, at),
+            class_name: name_ref_at(data, at + 8u64),
+            outer: std.bytes.load_i32_le(data, at + 16u64),
+            object_name: name_ref_at(data, at + 20u64),
         })
     }
+    ir.pos += import_n * IMPORT_BYTES
     raw_regions.push(HeaderRegion { start: import_start, end: ir.pos, kind: .Imports })
 
     // 3. Export table (64-bit serial_size/offset from UE4 ver 405, 32-bit below 405)
@@ -995,37 +1041,38 @@ pub fn parse_uasset(data: [u8]) -> UassetPackage fails { UassetError } {
     }
     let wide = summary.file_version_ue4 >= VER_ARK_64BIT_EXPORT_SERIAL
     let exports = Vec.with_capacity<ExportEntry>(summary.export_count.to_u64())
-    for _ in 0..summary.export_count.to_u64() {
-        let class_index = er.i32(data)?
-        let super_index = er.i32(data)?
-        let outer = er.i32(data)?
-        let object_name = er.name(data)?
-        let object_flags = er.u32(data)?
-        let serial_size = if wide { er.i64(data)? } else { er.i32(data)?.to_i64() }
-        let serial_offset = if wide { er.i64(data)? } else { er.i32(data)?.to_i64() }
-        let forced_export = er.i32(data)?
-        let not_for_client = er.i32(data)?
-        let not_for_server = er.i32(data)?
-        let package_guid = er.guid(data)?
-        let package_flags = er.u32(data)?
-        let not_for_editor_game = er.i32(data)?
+    let export_n = summary.export_count.to_u64()
+    let export_bytes = if wide { 76u64 } else { 68u64 }
+    er.ensure_rows(export_n, export_bytes)?
+    for i in 0..export_n {
+        let at = export_start + i * export_bytes
+        // The serial size and offset are eight bytes each when wide, four when not; the rest follows them.
+        let rest = at + export_bytes - 36u64
         exports.push(ExportEntry {
-            class_index,
-            super_index,
-            outer,
-            object_name,
-            object_flags,
-            serial_size,
-            serial_offset,
-            forced_export,
-            not_for_client,
-            not_for_server,
-            package_guid,
-            package_flags,
-            not_for_editor_game,
+            class_index: std.bytes.load_i32_le(data, at),
+            super_index: std.bytes.load_i32_le(data, at + 4u64),
+            outer: std.bytes.load_i32_le(data, at + 8u64),
+            object_name: name_ref_at(data, at + 12u64),
+            object_flags: std.bytes.load_u32_le(data, at + 20u64),
+            serial_size: if wide { std.bytes.load_i64_le(data, at + 24u64) } else { std.bytes.load_i32_le(data, at + 24u64).to_i64() },
+            serial_offset: if wide { std.bytes.load_i64_le(data, at + 32u64) } else { std.bytes.load_i32_le(data, at + 28u64).to_i64() },
+            forced_export: std.bytes.load_i32_le(data, rest),
+            not_for_client: std.bytes.load_i32_le(data, rest + 4u64),
+            not_for_server: std.bytes.load_i32_le(data, rest + 8u64),
+            package_guid: Guid { lo: std.bytes.load_u64_le(data, rest + 12u64), hi: std.bytes.load_u64_le(data, rest + 20u64) },
+            package_flags: std.bytes.load_u32_le(data, rest + 28u64),
+            not_for_editor_game: std.bytes.load_i32_le(data, rest + 32u64),
         })
     }
+    er.pos += export_n * export_bytes
     raw_regions.push(HeaderRegion { start: export_start, end: er.pos, kind: .Exports })
+
+    if !whole {
+        return UassetPackage {
+            summary: move summary, names: move names, imports: move imports, exports: move exports,
+            depends: [], string_asset_refs: [], asset_registry: [], world_tile: .None, regions: [],
+        }
+    }
 
     // 4. Depends map
     let depends = Vec.new<Vec<i32>>()
@@ -1153,9 +1200,7 @@ pub fn UassetPackage.write_header(pkg: UassetPackage) -> Vec<u8> {
         match pkg.regions[i].kind {
             .Summary => pkg.summary.write_into(mut b)
             .Names => {
-                for j in 0..pkg.names.len() {
-                    write_ark_str(mut b, pkg.names[j])
-                }
+                pkg.names.write_into(mut b)
             }
             .Imports => {
                 for j in 0..pkg.imports.len() {
@@ -1231,7 +1276,7 @@ pub fn UassetPackage.write_header(pkg: UassetPackage) -> Vec<u8> {
 /// Resolves a `NameRef` to text (`Name` or `Name_<N-1>` when `instance > 0`).
 pub fn UassetPackage.name(pkg: UassetPackage, n: NameRef) -> str {
     let base = if n.index >= 0i32 && n.index.to_u64() < pkg.names.len() {
-        pkg.names[n.index.to_u64()].to_string_lossy()
+        pkg.names.text(n.index.to_u64())
     } else {
         "<name ${n.index}>"
     }
@@ -1436,38 +1481,39 @@ pub struct BodyCheck {
     pub first_diff: Option<u64>
 }
 
-priv fn is_binary_struct(name: ArkStr, byte_len: u64) -> bool {
-    if byte_len == 4u64 && (name.eq_ignore_ascii_case("Color") || name.eq_ignore_ascii_case("PackedNormal")) {
+priv fn is_binary_struct(names: NameTable, at: u64, byte_len: u64) -> bool {
+    if byte_len == 4u64 && (names.is_like(at, "Color") || names.is_like(at, "PackedNormal")) {
         return true
     }
-    if byte_len == 8u64 && (name.eq_ignore_ascii_case("Vector2D") || name.eq_ignore_ascii_case("IntPoint")) {
+    if byte_len == 8u64 && (names.is_like(at, "Vector2D") || names.is_like(at, "IntPoint")) {
         return true
     }
     if byte_len == 12u64
-        && (name.eq_ignore_ascii_case("Vector")
-            || name.eq_ignore_ascii_case("Rotator")
-            || name.eq_ignore_ascii_case("IntVector")) {
+        && (names.is_like(at, "Vector")
+            || names.is_like(at, "Rotator")
+            || names.is_like(at, "IntVector")) {
         return true
     }
     if byte_len == 16u64
-        && (name.eq_ignore_ascii_case("Vector4")
-            || name.eq_ignore_ascii_case("Plane")
-            || name.eq_ignore_ascii_case("Quat")
-            || name.eq_ignore_ascii_case("LinearColor")
-            || name.eq_ignore_ascii_case("Guid")) {
+        && (names.is_like(at, "Vector4")
+            || names.is_like(at, "Plane")
+            || names.is_like(at, "Quat")
+            || names.is_like(at, "LinearColor")
+            || names.is_like(at, "Guid")) {
         return true
     }
-    if byte_len == 17u64 && name.eq_ignore_ascii_case("Box2D") { return true }
-    if byte_len == 24u64 && name.eq_ignore_ascii_case("TwoVectors") { return true }
-    if byte_len == 25u64 && name.eq_ignore_ascii_case("Box") { return true }
-    if byte_len == 28u64 && name.eq_ignore_ascii_case("BoxSphereBounds") { return true }
-    if byte_len == 64u64 && name.eq_ignore_ascii_case("Matrix") { return true }
+    if byte_len == 17u64 && names.is_like(at, "Box2D") { return true }
+    if byte_len == 24u64 && names.is_like(at, "TwoVectors") { return true }
+    if byte_len == 25u64 && names.is_like(at, "Box") { return true }
+    if byte_len == 28u64 && names.is_like(at, "BoxSphereBounds") { return true }
+    if byte_len == 64u64 && names.is_like(at, "Matrix") { return true }
     false
 }
 
 /// `FLinkerLoad`'s rule: any name whose text is `"None"` (case-insensitive) ends the stream.
 pub fn UassetPackage.is_none_name(pkg: UassetPackage, n: NameRef) -> bool {
-    entry_is(pkg, n, "None")
+    if n.index < 0i32 || n.index.to_u64() >= pkg.names.len() { return false }
+    match pkg.names.kind(n.index.to_u64()) { .End => true, _ => false }
 }
 
 priv fn decode_item(pkg: UassetPackage, kind: PropKind, mut r: BinReader, data: [u8]) -> PropertyValue fails { UassetError } {
@@ -1502,7 +1548,7 @@ priv fn decode_item(pkg: UassetPackage, kind: PropKind, mut r: BinReader, data: 
             .Multicast { bindings: move list }
         }
         .Struct => .Struct { props: read_props_stream(pkg, mut r, data)? }
-        .Bool | .Byte | .Array | .Other => fail uerr("no fixed item layout")
+        .Bool | .Byte | .Array | .Other | .End => fail uerr("no fixed item layout")
     }
 }
 
@@ -1577,7 +1623,7 @@ priv fn decode_array_value(pkg: UassetPackage, inner: NameRef, raw: [u8]) -> Opt
             }
             .None
         }
-        .Array | .Other => .None
+        .Array | .Other | .End => .None
         _ => {
             let items = Vec.with_capacity<PropertyValue>(count)
             for _ in 0..count {
@@ -1593,15 +1639,19 @@ priv fn decode_array_value(pkg: UassetPackage, inner: NameRef, raw: [u8]) -> Opt
     }
 }
 
-priv fn decode_value(pkg: UassetPackage, ty: NameRef, tag: PropertyTagExtra, move raw: Vec<u8>) -> PropertyValue {
-    let .Some(kind) = kind_at(pkg, ty) else { return .Raw { bytes: move raw } }
-    let view = raw.view_of()
+priv fn bytes_of(raw: [u8]) -> Vec<u8> {
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    out.push_bytes(raw)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn decode_value(pkg: UassetPackage, kind: PropKind, tag: PropertyTagExtra, raw: [u8]) -> PropertyValue {
     match kind {
         .Bool => {
             if tag is .Bool { .. } && raw.is_empty() {
                 return .Bool
             }
-            return .Raw { bytes: move raw }
+            return .Raw { bytes: bytes_of(raw) }
         }
         .Byte => {
             if tag is .Byte { enum_name } {
@@ -1611,23 +1661,23 @@ priv fn decode_value(pkg: UassetPackage, ty: NameRef, tag: PropertyTagExtra, mov
                     }
                 } else if raw.len() == 8u64 {
                     let r = BinReader.new(raw.len())
-                    let decoded: Option<NameRef> = try { .Some(r.name(view)?) } catch { UassetError { .. } => .None }
+                    let decoded: Option<NameRef> = try { .Some(r.name(raw)?) } catch { UassetError { .. } => .None }
                     if decoded is .Some(nm) {
                         return .Enum { v: nm }
                     }
                 }
             }
-            return .Raw { bytes: move raw }
+            return .Raw { bytes: bytes_of(raw) }
         }
         .Struct => {
             if tag is .Struct { struct_name } {
                 if struct_name.index >= 0i32 && struct_name.index.to_u64() < pkg.names.len() {
-                    if is_binary_struct(pkg.names[struct_name.index.to_u64()], raw.len()) {
-                        return .Binary { bytes: move raw }
+                    if is_binary_struct(pkg.names, struct_name.index.to_u64(), raw.len()) {
+                        return .Binary { bytes: bytes_of(raw) }
                     }
                     let r = BinReader.new(raw.len())
                     let parsed: Option<PropertyList> = try {
-                        let pl = read_props_stream(pkg, mut r, view)?
+                        let pl = read_props_stream(pkg, mut r, raw)?
                         if r.remaining() == 0u64 { .Some(pl) } else { .None }
                     } catch {
                         UassetError { .. } => .None
@@ -1637,28 +1687,28 @@ priv fn decode_value(pkg: UassetPackage, ty: NameRef, tag: PropertyTagExtra, mov
                     }
                 }
             }
-            return .Raw { bytes: move raw }
+            return .Raw { bytes: bytes_of(raw) }
         }
         .Array => {
             if tag is .Array { inner_type } {
-                if decode_array_value(pkg, inner_type, view) is .Some(v) {
+                if decode_array_value(pkg, inner_type, raw) is .Some(v) {
                     return v
                 }
             }
-            return .Raw { bytes: move raw }
+            return .Raw { bytes: bytes_of(raw) }
         }
-        .Other => return .Raw { bytes: move raw }
+        .Other | .End => return .Raw { bytes: bytes_of(raw) }
         _ => {
             let r = BinReader.new(raw.len())
             let parsed: Option<PropertyValue> = try {
-                let v = decode_item(pkg, kind, mut r, view)?
+                let v = decode_item(pkg, kind, mut r, raw)?
                 if r.remaining() == 0u64 { .Some(v) } else { .None }
             } catch {
                 UassetError { .. } => .None
             }
             match parsed {
                 .Some(v) => v
-                .None => .Raw { bytes: move raw }
+                .None => .Raw { bytes: bytes_of(raw) }
             }
         }
     }
@@ -1672,28 +1722,29 @@ priv fn read_props_stream(pkg: UassetPackage, mut r: BinReader, data: [u8]) -> P
         if pkg.is_none_name(name) {
             return PropertyList { props: move props, end_name: name }
         }
-        let ty = r.name(data)?
-        let size = r.i32(data)?
-        let array_index = r.i32(data)?
+        r.ensure(16u64)?
+        let ty = name_ref_at(data, r.pos)
+        let size = std.bytes.load_i32_le(data, r.pos + 8u64)
+        let array_index = std.bytes.load_i32_le(data, r.pos + 12u64)
+        r.pos += 16u64
         if ty.index < 0i32 || ty.index.to_u64() >= pkg.names.len() {
             fail uerr("property at $at: type name ${ty.index} outside name table")
         }
-        let tag: PropertyTagExtra = if entry_is(pkg, ty, "BoolProperty") {
-            .Bool { value: r.u8(data)? }
-        } else if entry_is(pkg, ty, "ByteProperty") {
-            .Byte { enum_name: r.name(data)? }
-        } else if entry_is(pkg, ty, "StructProperty") {
-            .Struct { struct_name: r.name(data)? }
-        } else if entry_is(pkg, ty, "ArrayProperty") {
-            .Array { inner_type: r.name(data)? }
-        } else {
-            .None
+        let kind = pkg.names.kind(ty.index.to_u64())
+        let tag: PropertyTagExtra = match kind {
+            .Bool => .Bool { value: r.u8(data)? }
+            .Byte => .Byte { enum_name: r.name(data)? }
+            .Struct => .Struct { struct_name: r.name(data)? }
+            .Array => .Array { inner_type: r.name(data)? }
+            _ => .None
         }
         if size < 0i32 {
             fail uerr("property at $at: negative size $size")
         }
-        let raw_val = r.bytes(data, size.to_u64())?
-        let val = decode_value(pkg, ty, tag, move raw_val)
+        r.ensure(size.to_u64())?
+        let from = r.pos
+        r.pos += size.to_u64()
+        let val = decode_value(pkg, kind, tag, data[from..r.pos])
         props.push(TaggedProperty {
             name,
             ty,

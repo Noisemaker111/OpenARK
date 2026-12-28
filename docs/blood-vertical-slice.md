@@ -78,7 +78,6 @@ Added the remaining gates (`blood/cli/offset_lint.blood`, `blood/cli/maps_check.
 - `offset:scan` (`git merge-base HEAD origin/main` + `git diff -U0 --no-renames` with moved-line cancellation)
 - `rails:count`, `heuristics:count`
 - `fstring:scan` (exact 1,118 `.rs` files)
-- `capability-map` (`README.md` `"## What OpenARK does"` live path & command verification across `openark`, `vps`, `ark`, `OpenARK.exe`, `bun run`)
 - `have-map` (`tools/have-map.json` domain paths, Cargo crate names, and `startWith` commands)
 - `panel-dist` (`ark-render/crates/panel/static/dist` freshness via git status/log/ancestor check, with `mtime` fallback outside git)
 

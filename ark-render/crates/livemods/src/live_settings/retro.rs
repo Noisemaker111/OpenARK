@@ -208,6 +208,13 @@ fn recalc_spoiling_time(item: usize, world_time: f64, remaining_frac: f32, owner
     true
 }
 
+/// Whether one more stack may go in (`UPrimalInventoryComponent::AllowAddInventoryItem`).
+fn has_room(inv: usize) -> bool {
+    let Some(off) = reflect::offset(inv, "InventoryItems") else { return false };
+    let held = unsafe { *((inv + off + 8) as *const i32) };
+    reflect::get::<i32>(inv, "AbsoluteMaxInventoryItems").is_some_and(|most| held < most)
+}
+
 fn split_item_stack(inv: usize, item_id: u64, amount_to_split: i32) -> bool {
     if !unsafe { is_valid_uobj(inv) }
         || amount_to_split <= 0
@@ -384,7 +391,9 @@ fn fixup_inventory(inv: usize, world_time: f64, plan: &RetroPlan, retro: &mut Re
                     if item_id != 0 {
                         let mut remaining = qty;
                         let mut guards = 0;
-                        while remaining > new_max && guards < 64 {
+                        // The game takes the split part out first and loses it when there is no place to put it: a full
+                        // inventory keeps its big stack.
+                        while remaining > new_max && guards < 64 && has_room(inv) {
                             let chunk = (remaining - new_max).min(new_max);
                             if !split_item_stack(inv, item_id, chunk) {
                                 break;

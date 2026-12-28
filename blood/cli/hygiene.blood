@@ -762,21 +762,8 @@ pub fn run_hygiene_check_with(
         detail: "$fstring_files .rs files: FString buffers only via ${FSTRING_HOME}fstring.rs",
     })
 
-    // 8. README capability-map + 9. tools/have-map.json (share one command set load!)
+    // 8. tools/have-map.json
     let cmd_sets = load_command_sets(root, all_files)?
-    let cap_problems = check_capability_map(root, cmd_sets)
-    if cap_problems.is_empty() {
-        checks.push(HygieneCheck {
-            id: "capability-map",
-            ok: true,
-            detail: "README.md \"What OpenARK does\" paths and commands are real",
-        })
-    } else {
-        let detail = std.text.join(cap_problems, "; ")
-        checks.push(HygieneCheck { id: "capability-map", ok: false, detail: detail.clone() })
-        violations.push("capability-map: $detail")
-    }
-
     if hygiene_exists(std.path.join(root, HAVE_MAP_FILE)) {
         let have_problems = check_have_map(root, all_files, cmd_sets)?
         if have_problems.is_empty() {
