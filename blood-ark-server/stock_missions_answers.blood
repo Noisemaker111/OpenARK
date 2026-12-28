@@ -1,5 +1,11 @@
 namespace blood_ark_server
 
+struct AskedMissions {
+    subject: str = ""
+    pay: Option<MissionPay> = .None
+    rules: Option<MissionRules> = .None
+}
+
 fn AskedContent.answer_missions(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
     if function == MISSION_REWARDS { return c.mission_answer(q) }
     c.mission_rule_answer(function, q)
@@ -13,16 +19,16 @@ fn asks_mission(function: str) -> bool {
 
 /// What a mission pays, in the columns the questions have.
 fn AskedContent.mission_answer(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
-    if c.subject != q.subject || c.mission.is_none() {
-        c.subject = q.subject.clone()
-        c.mission = .Some(read_mission_pay(c.roots, q.subject))
+    if c.missions.subject != q.subject || c.missions.pay.is_none() {
+        c.missions.subject = q.subject.clone()
+        c.missions.pay = .Some(read_mission_pay(c.roots, q.subject))
     }
-    let .Some(m) = c.mission else { return [std.f32.NAN; 10].to_vec() }
-    if c.engrams.ramps.is_empty() { return [std.f32.NAN; 10].to_vec() }
+    let .Some(m) = c.missions.pay else { return [std.f32.NAN; 10].to_vec() }
+    if c.engrams.book.ramps.is_empty() { return [std.f32.NAN; 10].to_vec() }
     let paid = MissionReward { hexagons: 0i32, experience: 0.0f32, loot: Vec.new<LootPick>() }
     let dice = answer_int(q.inputs[6]).to_u64()
     if answer_int(q.inputs[0]) != 0i64 {
-        paid = m.reward(c.engrams.ramps[0], answer_int(q.inputs[3]).to_i32(), answer_int(q.inputs[1]).to_i32(), answer_int(q.inputs[2]).to_i32(), answer_f32(q.inputs[4]), answer_f32(q.inputs[5]), mut dice)
+        paid = m.reward(c.engrams.book.ramps[0], answer_int(q.inputs[3]).to_i32(), answer_int(q.inputs[1]).to_i32(), answer_int(q.inputs[2]).to_i32(), answer_f32(q.inputs[4]), answer_f32(q.inputs[5]), mut dice)
     }
     let names = Vec.new<str>()
     let (quality, least, blueprints, clamps, kept) = (0.0f64, 0.0f64, 0.0f32, 0.0f64, 0.0f32)
@@ -49,12 +55,12 @@ const MISSION_SEATS: u64 = 4u64
 
 /// What a mission does besides paying, in the columns the questions have.
 fn AskedContent.mission_rule_answer(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
-    if c.subject != q.subject || c.rules.is_none() || c.mission.is_some() {
-        c.mission = .None
-        c.subject = q.subject.clone()
-        c.rules = .Some(read_mission_rules(c.roots, q.subject))
+    if c.missions.subject != q.subject || c.missions.rules.is_none() || c.missions.pay.is_some() {
+        c.missions.pay = .None
+        c.missions.subject = q.subject.clone()
+        c.missions.rules = .Some(read_mission_rules(c.roots, q.subject))
     }
-    let .Some(m) = c.rules else { return [std.f32.NAN] }
+    let .Some(m) = c.missions.rules else { return [std.f32.NAN] }
     if function == MISSION_TIME { return [m.time_left(answer_f32(q.inputs[0]))] }
     if function == MISSION_HURT { return [answer_f32(q.inputs[1]) * m.hurt_share(answer_int(q.inputs[0]) != 0i64)] }
     if function == MISSION_WORDS {
