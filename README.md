@@ -1,6 +1,6 @@
-# Release v0.4.12: everything on main goes live
+# Release v0.4.11: what goes live
 
-Nothing here is live yet. **Jon says "release" and it all goes out at once.** Today players have v0.1.26 in ARK and v0.1.20 of the app.
+Nothing here is live yet. **Jon says "release" and it all goes out at once.** Today players have v0.1.26 in ARK and v0.1.20 of the app. This page is about build v0.4.11 and nothing merged after it.
 
 ## One thing to choose first: eggs
 
