@@ -22,7 +22,9 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    file and the game's table make holiday and Tek creatures, and `NPCReplacements` in `Game.ini` has the last word.
    A creature sends only the fields its class's settings allow (`class_sent_fields.blood`).
    A creature whose Blueprint sets itself up (`BPDinoPostBeginPlay`, a Gacha's) runs that script when a survivor first sees it
-   and its `ReceiveTick` while awake (`creature_scripts.blood`). Animation notifies do not run, so a Gacha never drops a crystal.
+   and its `ReceiveTick` while awake (`creature_scripts.blood`), every eighth server tick with the time that went by. Its class
+   also hears blows, its bites, kills, death, strolls, new targets, flight, growing up and its rider's ticks
+   (`creature_events.blood`); a structure's class hears blows and its fall. Animation notifies do not run, so a Gacha never drops a crystal.
    The difficulty value is 1 unless a
    `--dynamic-config` file sets `OverrideOfficialDifficulty` (5 gives official levels up to 150) or
    `DifficultyOffset`.

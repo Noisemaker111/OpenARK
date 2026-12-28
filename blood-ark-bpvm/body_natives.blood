@@ -22,7 +22,7 @@ fn has_body_thunk(lower_name: str) -> bool {
         | "getcolorsetinidcesasstring" | "getcolorsetnamesasarray" | "destroycontroller" | "oncryo" | "cancryo"
         | "bpsetrecoveryratestatusvalue" | "setvaluetoaddpersecond" | "convertinttocharacterstatusenum" | "addstatusvaluemodifier" | "setmaxstatusvalue"
         | "gethexcosttopurchasenextengrampoint" | "purchaseengrampoint" | "use"
-        | "disablemovement" | "setwalkablefloorz" | "k2_getwalkablefloorz" | "contextmovereset" | "uncrouch" | "addforce" | "newfallvelocity" => true
+        | "getattackinterval" | "disablemovement" | "setwalkablefloorz" | "k2_getwalkablefloorz" | "contextmovereset" | "uncrouch" | "addforce" | "newfallvelocity" => true
         _ => false
     }
 }
@@ -380,6 +380,15 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
             let stat = stat_index_of(first)
             if stat < STAT_COUNT { let st = host.take_or_init_status(id); st.max_values[stat] = arg_at(args, 1).as_f32(); host.statuses.insert(id.id, move st) }
             .None
+        }
+        // The wait after the attack its creature is making; none while it makes none.
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAttackInterval (0x005b6930) CurrentAttackIndex, FDinoAttackInfo AttackInterval
+        "getattackinterval" => {
+            let pawn = host.pawns.lookup(id.id) ?? id
+            let making = match host.held(pawn, "CurrentAttackIndex") { .None => -1i32, v => v.as_i32() }
+            let .Array(attacks) = host.held(pawn, "AttackInfos") else { return .Some(.Some(.Float(0.0f32))) }
+            if making < 0i32 || making.to_u64() >= attacks.len() { return .Some(.Some(.Float(0.0f32))) }
+            .Some(attacks[making.to_u64()].get_struct_field("AttackInterval"))
         }
         // --- Movement ---
         // @derived ShooterGameServer.pdb UCharacterMovementComponent::DisableMovement (0x024b9530)
