@@ -132,7 +132,9 @@ The client and server also share a standalone world with one persistent level an
 The level owns its actor array. Its first entry is the game's own world settings. ARK constructs those settings,
 the game state and the game instance. Ordinary actors have the level as their outer object. Class defaults
 remain unplaced. The frame names these objects, records the fields touched on each (for example
-.level.OwningWorld), and compares any writes. An unspecified world field fails the input. This covers the
+.level.OwningWorld), and compares any writes. Blood binds those names to its own world, game state, settings, game instance and level, assigns
+each object's starting fields and clocks, and checks each for writes after dispatch. It uses the class-default
+flag to keep defaults out of the level. An unspecified world field fails the emulator input. This covers the
 standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
 
 Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
