@@ -79,6 +79,7 @@ pub fn ArkServer.use_remapped_items(mut srv: ArkServer, roots: ArkMapRoots) need
                 // The native default never spoils.
                 srv.spoil_book.rules[kind.to_u64()].seconds = read_cooked_class_f32(roots, to, "SpoilingTime") ?? 0.0f32
                 srv.spoil_book.rules[kind.to_u64()].ancestry = move ancestry
+                srv.spoil_book.rules[kind.to_u64()].preserves = preserved_by(read_cooked_class_reference(roots, to, "PreservingItemClass"), read_cooked_class_f32(roots, to, "PreservingItemSpoilingTimeMultiplier") ?? 0.0f32)
             }
         }
     }

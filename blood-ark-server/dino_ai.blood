@@ -92,7 +92,6 @@ pub struct DinoAi {
     pub poop_item: u16
     pub poop_min: f32
     pub poop_max: f32
-    pub poop_life: f32
     pub flight: FlightFacts
 }
 
@@ -153,7 +152,6 @@ pub fn DinoAi.unread() -> DinoAi {
         poop_item: ITEM_NONE,
         poop_min: 0.0f32,
         poop_max: 0.0f32,
-        poop_life: 0.0f32,
         flight: FlightFacts.unread(),
     }
 }
@@ -354,7 +352,6 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         aggro_pack_falloff: chain_f32(controller, "AggroNotifyNeighborsRangeFalloff", 0i32, 1.0f32),
         pack_startles: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bAlwaysStartledWhenAggroedByNeighbor") ?? false,
         poop_item,
-        poop_life: if poop_item == ITEM_NONE { 0.0f32 } else { dropped_life_secs(roots, poop_item) },
         poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
         poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),
         flight: load_flight_facts(roots, dino, controller),
