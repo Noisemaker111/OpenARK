@@ -20,6 +20,8 @@ pub struct ContentEntry {
     pub is_event: bool
 }
 
+const NOTHING_SET: str = "it sets nothing the server reads: all it has is its parent's"
+
 /// The kinds of content, by the native class each descends from. The first that fits counts.
 fn content_kinds() -> Vec<(str, str)> {
     [
@@ -172,11 +174,53 @@ pub fn gather(move all: Vec<PackageFacts>, move bases: Map<str, str>, settings: 
     out
 }
 
+/// Why nothing of a Blueprint class with this native ancestor counts, or empty.
+fn class_reason(bases: Map<str, str>, deciders: Vec<str>, native: str) -> str {
+    let shown = screen_reason(bases, native)
+    if shown.is_empty() { unmade_reason(bases, deciders, native) } else { shown }
+}
+
 /// Why no player meets anything of this native class, or empty.
 pub fn screen_reason(bases: Map<str, str>, native: str) -> str {
     let all = screen_classes()
     for i in 0..all.len() { if descends(bases, native, all[i].base) { return all[i].why.clone() } }
     ""
+}
+
+const ALLOWS_SPAWN: str = "::TemplateAllowActorSpawn"
+const NEVER_MADE: str = "APrimalEmitterSpawnable"
+const NEVER_MADE_WHY: str = "an effect: a dedicated server refuses to make one, and only tells each player's game to"
+/// The question whether the program is a dedicated server (1), which a server's program always answers with yes. The
+/// linker kept one function for it and this one, which has the same code.
+const ASKS_NET_MODE: str = "AActor::IsActorTickAllowed"
+
+/// The classes with a word of their own on whether one may be made.
+pub fn own_spawn_rules(functions: Vec<StockFunction>) -> Vec<str> {
+    let out = Vec.new<str>()
+    for i in 0..functions.len() {
+        let name = functions[i].name
+        if name.ends_with(ALLOWS_SPAWN) { out.push(name[0u64..name.len() - ALLOWS_SPAWN.len()].clone()) }
+    }
+    out
+}
+
+/// Why a server never holds one of these, or empty. A class below it that decides for itself (a buff) is made.
+pub fn unmade_reason(bases: Map<str, str>, deciders: Vec<str>, native: str) -> str {
+    let at = native.clone()
+    for _ in 0..64u64 {
+        if at == NEVER_MADE { return NEVER_MADE_WHY.clone() }
+        if deciders.contains(at) { return "" }
+        at = bases.lookup(at) ?? return ""
+    }
+    ""
+}
+
+/// Fails when ARK's code no longer refuses to make an effect on a dedicated server.
+pub fn check_unmade_rule(dir: str, functions: Vec<StockFunction>) needs { std.sys.Fs } fails { ReadFault } {
+    let refuses = body_named(dir, functions, "$NEVER_MADE$ALLOWS_SPAWN")?
+    let asks = body_named(dir, functions, ASKS_NET_MODE)?
+    let refused = "iVar5 = $ASKS_NET_MODE((AActor *)param_1), iVar5 == 1)) {\n    return false;"
+    if !refuses.contains(refused) || !asks.contains("return 1;") { fail ReadFault { what: "$NEVER_MADE$ALLOWS_SPAWN no longer refuses a dedicated server: its rule has no ground" } }
 }
 
 /// Fails when a stock function no longer shows what a rule rests on, or draws something no rule names.
@@ -219,7 +263,9 @@ fn script_reason(s: ScriptFacts, class_reason: str, native_names: Set<str>, sile
 }
 
 /// Why a value of this declared type decides nothing on a server, or empty.
-pub fn type_reason(ty: str) -> str {
+pub fn type_reason(written: str) -> str {
+    // Inside a list the type is written `USCS_Node *`, alone `USCS_Node*`.
+    let ty = std.text.join(written.split(" *"), "*")
     let shown = ["USound", "UTexture", "UMaterial", "UParticleSystem", "USlate", "UFont", "FDecalData", "UDmgFeedback", "UForceFeedback"]
     for i in 0..shown.len() { if ty.contains(shown[i]) { return "a picture or a sound: a server shows and plays none" } }
     if ty.contains("Component*") || ty.contains("TSubobjectPtr<") || ty.contains("USCS_Node*") { return "which part is which: every one is listed with its own values" }
@@ -252,7 +298,7 @@ pub fn value_names(c: Content) -> Set<str> {
     out
 }
 
-pub fn list_content(c: Content, code: Map<str, Vec<str>>, fields: Map<str, str>, native_names: Set<str>, silent: Set<str>) -> Vec<ContentEntry> {
+pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fields: Map<str, str>, native_names: Set<str>, silent: Set<str>) -> Vec<ContentEntry> {
     let kinds = content_kinds()
     let called = named_by_scripts(c)
     let script_names: Set<str> = Set.new()
@@ -265,7 +311,7 @@ pub fn list_content(c: Content, code: Map<str, Vec<str>>, fields: Map<str, str>,
     for i in 0..c.classes.len() {
         let cl = c.classes[i]
         let native = c.native[i]
-        let why = if !c.reached[i] { "no map, setting or game data leads to it" } else { screen_reason(c.bases, native) }
+        let why = if !c.reached[i] { "no map, setting or game data leads to it" } else { class_reason(c.bases, deciders, native) }
         let kind = for k in 0..kinds.len() { if descends(c.bases, native, kinds[k].0) { break kinds[k].1.clone() } } else { "other thing" }
         let names = Vec.new<str>()
         for k in 0..cl.sets.len() {
@@ -282,7 +328,7 @@ pub fn list_content(c: Content, code: Map<str, Vec<str>>, fields: Map<str, str>,
             }
             if !found.is_empty() && !names.contains(found) { names.push(move found) }
         }
-        let reason = if why.is_empty() && names.is_empty() { "it sets nothing the server reads: all it has is its parent's" } else { why }
+        let reason = if why.is_empty() && names.is_empty() { NOTHING_SET.clone() } else { why }
         out.push(ContentEntry { kind: move kind, key: cl.package.clone(), native: native.clone(), from: c.mods[i].clone(), left_out: reason.clone(), names: move names, is_event: false })
         // A delay in the shared body names that body again, which is no call of its own.
         let shared = Vec.new<str>()
@@ -301,6 +347,25 @@ pub fn list_content(c: Content, code: Map<str, Vec<str>>, fields: Map<str, str>,
             for n in 0..seen.len() { list.push(seen[n].clone()) }
             out.push(ContentEntry { kind: "script", key: "${cl.package}::${s.name}", native: native.clone(), from: c.mods[i].clone(), left_out: move reason, names: move list, is_event: native_names.contains(s.name) || s.name.starts_with("BndEvt__") })
         }
+    }
+    out
+}
+
+/// The kept list under the rules as they are now, for a machine without ARK's 17 GB of content. A rule can only take
+/// away here: what an older rule left out comes back when the list is made anew.
+pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, deciders: Vec<str>) -> Vec<ContentEntry> {
+    let out = Vec.with_capacity<ContentEntry>(k.entries.len())
+    for i in 0..k.entries.len() {
+        let e = k.entries[i]
+        let names = Vec.new<str>()
+        for n in 0..e.names.len() {
+            let name = k.names[e.names[n]]
+            if e.kind != "script" && fields.lookup(name) is .Some(ty) && !type_reason(ty).is_empty() { continue }
+            names.push(name.clone())
+        }
+        let why = if e.left_out.is_empty() { class_reason(bases, deciders, e.native) } else { e.left_out.clone() }
+        if why.is_empty() && e.kind != "script" && names.is_empty() { why = NOTHING_SET.clone() }
+        out.push(ContentEntry { kind: e.kind.clone(), key: e.key.clone(), native: e.native.clone(), from: e.from.clone(), left_out: move why, names: move names, is_event: e.is_event })
     }
     out
 }
