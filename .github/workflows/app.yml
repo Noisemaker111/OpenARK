@@ -1,9 +1,8 @@
 name: app
-# The desktop app is Windows-only, so the Linux checks never compile it. This is the release's own gate.
+# The desktop app is Windows-only, so the Linux job never compiles it. This is the release's own gate.
+# checks.yml calls it: the queue waits for that workflow only, so a build of its own could fail after the merge.
 on:
-  push:
-    branches: ["**"]
-    paths: ["openark-blood-ui/**", "blood-ark-client/**", ".github/workflows/app.yml"]
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
