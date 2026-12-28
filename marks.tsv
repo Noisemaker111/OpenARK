@@ -15,6 +15,8 @@ there	HUD	UCanvas::DrawTextWrapped
 there	HUD	UCanvas::MeasureStringInternal
 there	HUD	UCanvas::WrappedPrintReal
 exact	HUD	UCanvasPanelSlot::SetAutoSize
+exact	HUD	UHUDCustomStatusWidget::SetHUDElementImage
+exact	HUD	UHUDCustomStatusWidget::SetHUDElementVisibility
 exact	HUD	UOverlaySlot::SetHorizontalAlignment
 exact	HUD	UOverlaySlot::SetPadding
 exact	HUD	UOverlaySlot::SetVerticalAlignment
@@ -1167,6 +1169,7 @@ exact	drawing	USceneComponent::SetVisibility
 there	drawing	USceneComponent::UpdateComponentToWorld
 there	drawing	USkeletalMeshComponent::CalcBounds
 exact	drawing	USkeletalMeshComponent::GetAnimInstance
+exact	drawing	USkeletalMeshComponent::GetTrueBasedPawns
 exact	drawing	USkeletalMeshComponent::SetAnimInstanceClass
 there	drawing	USkeletalMeshComponent::SetSkeletalMesh
 exact	drawing	USkeletalMeshComponent::SetupBetweenAnimationBlueprintBlending
@@ -1380,6 +1383,7 @@ there	particles	UParticleSystemComponent::GetFloatParameter
 there	particles	UParticleSystemComponent::HasCompleted
 there	particles	UParticleSystemComponent::InitParticles
 there	particles	UParticleSystemComponent::InitializeSystem
+exact	particles	UParticleSystemComponent::SetActorParameter
 exact	particles	UParticleSystemComponent::SetColorParameter
 exact	particles	UParticleSystemComponent::SetEmitterEnable
 exact	particles	UParticleSystemComponent::SetFloatParameter
@@ -1420,6 +1424,7 @@ exact	player	AShooterWeapon::GetWeaponDamageMultiplier
 there	player	AShooterWeapon::HandleFiring
 exact	player	AShooterWeapon::IsFiring
 exact	player	AShooterWeapon::IsLocallyOwned
+exact	player	AShooterWeapon::IsPlayingWeaponAnimMontage
 there	player	AShooterWeapon::OnEquip
 there	player	AShooterWeapon::PlayWeaponAnimation
 exact	player	AShooterWeapon::PlayWeaponAnimationEx
@@ -1694,8 +1699,10 @@ exact	shared	APrimalCharacter::IsInStatusState
 exact	shared	APrimalCharacter::IsWildSlow
 exact	shared	APrimalDinoAIController::GetTarget
 exact	shared	APrimalDinoCharacter::ClearPassengers
+exact	shared	APrimalDinoCharacter::EndCharging
 exact	shared	APrimalDinoCharacter::GetColorForColorizationRegion
 exact	shared	APrimalDinoCharacter::GetDinoColor
+exact	shared	APrimalDinoCharacter::GetNumPassengerSeats
 exact	shared	APrimalDinoCharacter::GetSeatIndexForPassenger
 exact	shared	APrimalDinoCharacter::RemovePassenger
 exact	shared	APrimalStructureElevatorPlatform::GetCurrentLiftedWeight
@@ -1703,6 +1710,8 @@ exact	shared	APrimalStructureWaterPipe::RefreshHasSourceMaterials
 exact	shared	AShooterCharacter::IsTargeting
 exact	shared	AShooterCharacter::IsUsingShield
 exact	shared	AShooterGameState::GetNetworkTimeDelta
+exact	shared	AShooterPlayerCameraManager::GetColorCodedStencil
+exact	shared	AShooterPlayerController::GetControllerPlayer
 exact	shared	AShooterPlayerController::GetShooterHUD
 exact	shared	AShooterPlayerController::IsInTribe
 exact	shared	AShooterPlayerController::IsTribeAdmin
@@ -1843,6 +1852,7 @@ there	shared	UStructProperty::Identical
 exact	shared	UVerticalBoxSlot::BuildSlot
 there	shared	UVictoryCore::FormatAsTime
 exact	shared	UVictoryCore::GetShooterCharacterFromPawn
+exact	shared	UVictoryCore::IsBrainControllingDinoAttached
 exact	shared	UVictoryCore::IsChildOfClasses
 exact	shared	UVictoryCore::IsDistanceLessThan
 exact	shared	UVictoryCore::IsTimeSince_Network
@@ -2803,10 +2813,10 @@ exact	widget	UWidget::IsVisibleRecursive
 exact	widget	UWidget::RemoveFromParent
 there	widget	UWidget::SetClipChildren
 exact	widget	UWidget::SetIsEnabled
-there	widget	UWidget::SetRenderAngle
-there	widget	UWidget::SetRenderScale
+exact	widget	UWidget::SetRenderAngle
+exact	widget	UWidget::SetRenderScale
 there	widget	UWidget::SetRenderTransformPivot
-there	widget	UWidget::SetRenderTranslation
+exact	widget	UWidget::SetRenderTranslation
 exact	widget	UWidget::SetVisibility
 exact	widget	UWidget::SetVisible
 exact	widget	UWidget::SynchronizeProperties
