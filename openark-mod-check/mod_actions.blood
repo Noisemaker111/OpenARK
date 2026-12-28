@@ -1,0 +1,194 @@
+/// What a mod can be asked to do, written down beside the mod, and what it says each of those does.
+///
+/// Each case starts in the small real world of `scene.txt`, gets ready with `starts`, then does its actions one after
+/// another. After each, the whole world is compared with how it was before the first: a dino put in a book and set
+/// down again must be the dino it was.
+///
+///   give 'a class path'        the player holds one
+///   stand 2821 300 1594        the first stands so far from the second
+///   set 1594 Field value       a value the world starts with
+///   say arkmods ...            the player's game sends this line
+///   ask 1594 Function a b      the player's game asks the server to run this on that object
+///   wait 40                    seconds of play
+///
+/// `player` is the player's controller. In any line `{key 1594}` is a creature's own number and `{spot 1594 700}` a
+/// place that far from it.
+namespace openark_mod_check
+
+@derive(Eq, Show, std.Json)
+pub struct ModAction {
+    pub name: str
+    pub does: Vec<str>
+    pub says: Vec<blood_ark_core.Said> = []
+    /// What the server must send back, or part of it: how an action that changes nothing shows that it ran.
+    pub answers: Vec<str> = []
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ModCase { pub name: str, pub starts: Vec<str> = [], pub actions: Vec<ModAction> }
+
+@derive(Eq, Show, std.Json)
+pub struct SettingsFile { pub name: str, pub text: str }
+
+@derive(Eq, Show, std.Json)
+pub struct ModActions {
+    pub mod_: str
+    /// The mod's own settings, as they lie in its folder before it starts.
+    pub settings: Vec<SettingsFile> = []
+    pub cases: Vec<ModCase>
+}
+
+/// What one of the game's own functions always does to a thing, whoever calls it.
+@derive(Eq, Show, std.Json)
+pub struct GameHabit { pub function: str, pub says: Vec<blood_ark_core.Said> }
+
+@derive(Eq, Show, std.Json)
+pub struct GameHabits { pub habits: Vec<GameHabit> }
+
+/// How one action came out. `surprises` are losses and changes nobody was told about; `doubts` are why the check
+/// cannot vouch for it. The mod is fit to pack only when both are empty for every action.
+@derive(Eq, Show, std.Json)
+pub struct ActionResult {
+    pub name: str
+    pub surprises: Vec<str>
+    pub doubts: Vec<str>
+}
+
+pub fn ActionResult.is_fine(r: ActionResult) -> bool { r.surprises.is_empty() && r.doubts.is_empty() }
+
+/// The same in words a player would use.
+pub fn ActionResult.report(r: ActionResult) -> str {
+    if r.is_fine() { return "${r.name}: nothing is lost, changed or copied that the mod does not say.\n" }
+    let out = ""
+    if !r.surprises.is_empty() {
+        out.push("${r.name} does ${r.surprises.len()} ${if r.surprises.len() == 1 { "thing" } else { "things" }} the mod does not say:\n")
+        for s in r.surprises { out.push("  - $s\n") }
+    }
+    if !r.doubts.is_empty() {
+        out.push("${r.name} could not be checked:\n")
+        for s in r.doubts { out.push("  - $s\n") }
+    }
+    out
+}
+
+priv const STEP: f64 = 0.05
+
+/// Plays one case on an open stage.
+pub fn Stage.play_case(s: Stage, case_: ModCase, habits: GameHabits) -> Vec<ActionResult> needs { Jump, std.Unsafe, std.mem.Arena } {
+    let out: Vec<ActionResult> = []
+    let wrong: Vec<str> = []
+    s.wait(0.5)
+    let _ = s.say("arkmods hello v1026 mods=")
+    for step in case_.starts { if s.do_step(step) is .Some(why) { wrong.push(why) } }
+    s.wait(0.5)
+    let before = s.with { g => g.view() }
+    let heard = s.with { g => g.sent.len() }
+    for action in case_.actions {
+        for step in action.does { if s.do_step(step) is .Some(why) { wrong.push(why) } }
+        let after = s.with { g => g.view() }
+        let said = blood_ark_core.SaidAction { name: action.name.clone(), says: action.says.clone() }
+        let called = s.with { g => g.called.clone() }
+        let own = said.says.len()
+        for h in habits.habits { if called.contains(h.function) { for w in h.says { said.says.push(w.clone()) } } }
+        let v = blood_ark_core.judge(blood_ark_core.changes_between(before, after), said)
+        let doubts: Vec<str> = [w.clone() for w in wrong]
+        for u in (s.with { g => g.unknown.clone() }) { doubts.push("This check does not know $u.") }
+        for i in 0..own { if v.unseen.contains(action.says[i]) { doubts.push("It says: ${action.says[i].because} That did not happen.") } }
+        let sent = s.with { g => g.sent.clone() }
+        for a in action.answers {
+            let came = false
+            for i in heard..sent.len() { if sent[i].contains(a) { came = true } }
+            if !came { doubts.push("The server never answered \"$a\".") }
+        }
+        if action.says.is_empty() && action.answers.is_empty() { doubts.push("Nothing shows that it ran: write down what it does, or what the server answers.") }
+        out.push(ActionResult { name: action.name.clone(), surprises: [c.sentence() for c in v.unsaid], doubts: move doubts })
+        heard = sent.len()
+    }
+    out
+}
+
+priv fn Stage.wait(s: Stage, seconds: f64) needs { Jump, std.Unsafe, std.mem.Arena } { for _ in 0..(seconds / STEP + 0.5).to_u64() { s.tick(STEP) } }
+
+/// Does one line. The answer is why it could not.
+priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, std.Unsafe, std.mem.Arena } {
+    let line = s.filled_in(step)
+    let gap = line.find(" ") ?? line.len()
+    let verb = line[0..gap].clone()
+    let rest = if gap < line.len() { line[gap + 1..line.len()].trim().clone() } else { "" }
+    let w = rest.split(" ")
+    if verb == "say" {
+        if s.say(rest) { return .None }
+        return .Some("The mod does not answer to \"$rest\".")
+    }
+    if verb == "wait" { s.wait(std.num.parse_f64(rest) ?? 0.0); return .None }
+    if verb == "give" { s.give(rest.replace("'", "")); return .None }
+    if verb == "stand" && w.len() == 3 {
+        let (who, near) = (s.object(w[0]), s.object(w[2]))
+        let far = std.num.parse_f64(w[1]) ?? 0.0
+        if who == 0 || near == 0 { return .Some("There is no such thing here: \"$line\".") }
+        s.with { g =>
+            let at = g.spot_of(near)
+            g.put_place(who, [at[0] + far, at[1], at[2], 0.0, 0.0, 0.0])
+        }
+        return .None
+    }
+    if (verb == "ask" || verb == "set") && w.len() >= 2 {
+        let what = s.object(w[0])
+        if what == 0 { return .Some("There is no such thing here: \"$line\".") }
+        let more = rest[w[0].len() + 1..rest.len()].clone()
+        if verb == "ask" { return if s.ask(what, more) { .None } else { .Some("The game has no such request: \"$line\".") } }
+        s.with { g => g.set(what, w[1], more[w[1].len()..more.len()].trim()) }
+        return .None
+    }
+    .Some("This is not something a case can do: \"$line\".")
+}
+
+/// The object a line names: its number in the scene, or `player`.
+priv fn Stage.object(s: Stage, word: str) -> u64 needs { std.Unsafe } {
+    if word == "player" { return s.with { g => g.controller } }
+    s.made.lookup(std.num.parse_u64(word) ?? 0) ?? 0
+}
+
+priv fn Stage.filled_in(s: Stage, step: str) -> str needs { std.Unsafe } {
+    let out = ""
+    let at = 0u64
+    while at < step.len() {
+        let open = step.find_from("{", at) ?? step.len()
+        out.push(step[at..open])
+        if open == step.len() { break }
+        let close = step.find_from("}", open) ?? step.len() - 1
+        let inside = step[open + 1..close].clone()
+        let w = inside.split(" ")
+        let what = if w.len() > 1 { s.object(w[1]) } else { 0 }
+        if w[0] == "key" && what != 0 { out.push(s.with { g => g.creature_key(what) }) } else if w[0] == "at" && what != 0 { out.push(s.with { g => "@${hex_short(what)}" }) } else if w[0] == "item" && what != 0 { out.push(s.with { g => g.value_in(what, "ItemID") }) } else if w[0] == "spot" && what != 0 {
+            let far = if w.len() > 2 { std.num.parse_f64(w[2]) ?? 0.0 } else { 0.0 }
+            let p = s.with { g => g.spot_of(what) }
+            out.push("${p[0] + far},${p[1]},${p[2]}")
+        } else { out.push(step[open..close + 1]) }
+        at = close + 1
+    }
+    out
+}
+
+/// The player now holds one more of this, new.
+priv fn Stage.give(s: Stage, path: str) needs { std.Unsafe } {
+    s.with { g =>
+        let class_ = g.class_at(path, "PrimalItem")
+        let item = g.make(g.class_named(class_), "${class_in_path(path)}_0", 0)
+        g.number_item(item)
+        g.add_to(g.get_pointer(g.get_pointer(g.controller, "Pawn"), "MyInventoryComponent"), item, false)
+    }
+}
+
+/// Where an actor stands.
+pub fn Game.spot_of(g: Game, actor: u64) -> Vec<f64> needs { std.Unsafe } {
+    let root = g.get_pointer(actor, "RootComponent")
+    if root == 0 { [0.0, 0.0, 0.0] } else { [std.f32.from_bits(get32(root + 0xe0 + i * 4)).to_f64() for i in 0..3u64] }
+}
+
+/// A creature's two numbers as one, the way a player's game names it to the server.
+pub fn Game.creature_key(g: Game, dino: u64) -> str needs { std.Unsafe } {
+    let a = std.num.parse_u64(g.value_in(dino, "DinoID1")) ?? 0
+    let b = std.num.parse_u64(g.value_in(dino, "DinoID2")) ?? 0
+    "${(a << 32) | b}"
+}

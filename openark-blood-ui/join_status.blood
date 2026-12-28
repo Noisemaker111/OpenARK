@@ -1,0 +1,428 @@
+namespace openark_ui
+
+// Join and game status from `<win64>\openark-join-state.json`: the app writes the launch, the game
+// writes every later stage (mods, connect, load, spawn, failure). Titles and lines match the
+// in-game overlay; a process that goes away reads as closed or crashed.
+
+pub const JOIN_STATE_FILENAME: str = "openark-join-state.json"
+priv const MIN_ETA_READ_BPS: u64 = 65536u64
+priv const MIB: u64 = 1048576u64
+priv const GIB: u64 = 1073741824u64
+priv const PAYLOAD_ATTACH_STUCK_SECS: u64 = 30u64
+priv const PROCESS_START_GRACE_MS: u64 = 180000u64
+
+@derive(std.Json)
+pub struct JoinProgress {
+    pub bytes_done: u64 = 0u64
+    pub bytes_expected: Option<u64> = .None
+    pub bytes_from_disk: u64 = 0u64
+    pub bytes_from_network: u64 = 0u64
+    pub read_bps: u64 = 0u64
+    pub net_bps: u64 = 0u64
+    pub items_done: u64 = 0u64
+    pub items_expected: Option<u64> = .None
+    pub items_per_sec: f64 = 0.0
+    pub expected_is_estimate: bool = false
+    pub fraction: Option<f64> = .None
+    pub eta_secs: Option<u64> = .None
+    pub current_item: Option<str> = .None
+}
+
+@derive(std.Json, Copy)
+pub struct JoinMods {
+    pub ready: u64 = 0u64
+    pub total: u64 = 0u64
+}
+
+@derive(std.Json)
+pub struct JoinStuck {
+    pub reason: str = ""
+    pub quiet_secs: u64 = 0u64
+    pub summary: str = ""
+    pub next_step: str = ""
+    pub top_frames: Vec<str> = []
+}
+
+@derive(std.Json)
+pub struct JoinFailureInfo {
+    pub kind: str = "unknown"
+    pub stage: str = "idle"
+    pub summary: str = ""
+    pub detail: Option<str> = .None
+    pub next_step: str = ""
+    pub engine_code: Option<str> = .None
+    pub exit_code: Option<i64> = .None
+    pub crash_files: Vec<str> = []
+    pub frames: Vec<str> = []
+}
+
+@derive(std.Json, Copy)
+pub struct JoinTotals {
+    pub assets_opened: u64 = 0u64
+    pub ram_mb: u64 = 0u64
+    pub gt_quiet_ms: u64 = 0u64
+}
+
+@derive(std.Json)
+pub struct JoinSnapshot {
+    pub schema: u64 = 1u64
+    pub join_id: str = ""
+    pub seq: u64 = 0u64
+    pub owner: str = "app"
+    pub source: str = "app_button"
+    pub install_mode: str = "full"
+    pub pid: Option<u64> = .None
+    pub payload_version: Option<u64> = .None
+    pub target_label: str = ""
+    pub map: Option<str> = .None
+    pub stage: str = "idle"
+    pub substate: str = "none"
+    pub started_unix_ms: u64 = 0u64
+    pub stage_started_unix_ms: u64 = 0u64
+    pub updated_unix_ms: u64 = 0u64
+    pub elapsed_ms: u64 = 0u64
+    pub stage_elapsed_ms: u64 = 0u64
+    pub progress: JoinProgress = JoinProgress {}
+    pub mods: Option<JoinMods> = .None
+    pub stuck: Option<JoinStuck> = .None
+    pub failure: Option<JoinFailureInfo> = .None
+    pub totals: JoinTotals = JoinTotals {}
+}
+
+pub fn parse_join_snapshot(raw: str) -> Option<JoinSnapshot> {
+    try { .Some(std.json.decode<JoinSnapshot>(raw)?) } catch { std.json.Bad { .. } => .None }
+}
+
+pub fn stage_is_terminal(stage: str) -> bool {
+    stage == "in_world" || stage == "failed" || stage == "crashed" || stage == "closed"
+}
+
+pub fn clean_map_name(raw: str) -> str {
+    let q = raw.trim().split("?")
+    let head = if q.is_empty() { "" } else { q[0u64].clone() }
+    let parts = head.replace("\\", "/").split("/")
+    let tail = if parts.is_empty() { "" } else { parts[parts.len() - 1u64].clone() }
+    if tail.ends_with(".umap") || tail.ends_with(".UMAP") { tail[0u64..tail.len() - 5u64].trim() } else { tail.trim() }
+}
+
+priv fn map_display(s: JoinSnapshot, fallback: str) -> str {
+    let clean = clean_map_name(s.map.clone() ?? "")
+    if clean.is_empty() { fallback.clone() } else { pretty_ark_map(clean) }
+}
+
+priv fn one_decimal(num: u64, den: u64) -> str {
+    let tenths = (num * 10u64 + den / 2u64) / den
+    "${tenths / 10u64}.${tenths % 10u64}"
+}
+
+priv fn two_digits(n: u64) -> str {
+    if n < 10u64 { "0${n}" } else { "${n}" }
+}
+
+pub fn fmt_join_bytes(bytes: u64) -> str {
+    if bytes >= GIB {
+        if bytes >= 10u64 * GIB { return "${one_decimal(bytes, GIB)} GB" }
+        let hundredths = (bytes * 100u64 + GIB / 2u64) / GIB
+        return "${hundredths / 100u64}.${two_digits(hundredths % 100u64)} GB"
+    }
+    if bytes >= 100u64 * MIB { "${(bytes + MIB / 2u64) / MIB} MB" } else { "${one_decimal(bytes, MIB)} MB" }
+}
+
+pub fn fmt_join_duration(secs: u64) -> str {
+    if secs >= 3600u64 {
+        "${secs / 3600u64}:${two_digits((secs / 60u64) % 60u64)}:${two_digits(secs % 60u64)}"
+    } else {
+        "${secs / 60u64}:${two_digits(secs % 60u64)}"
+    }
+}
+
+pub fn join_title(s: JoinSnapshot) -> str {
+    let st = s.stage
+    if st == "setup_tiny" { return "Setting up Tiny Install" }
+    if st == "launch_game" || st == "boot_game" { return "Starting ARK" }
+    if st == "query_server" { return "Finding server" }
+    if st == "update_payload" { return "Updating OpenARK" }
+    if st == "sync_mods" {
+        if s.mods is .Some(m) {
+            if m.total > 0u64 { return "Downloading mods (${m.ready}/${m.total})" }
+        }
+        return "Downloading mods"
+    }
+    if st == "connect_server" { return "Connecting to server" }
+    if st == "load_game_data" {
+        if s.mods is .Some(m) {
+            if m.total > 0u64 {
+                let word = if m.total == 1u64 { "mod" } else { "mods" }
+                return "Loading game data & ${m.total} ${word}"
+            }
+        }
+        return "Loading game data"
+    }
+    if st == "load_map" { return "Loading ${map_display(s, "map")}" }
+    if st == "spawning" {
+        return if s.substate == "spawn_character_creation" { "Choose a spawn point in ARK" } else { "Entering ${map_display(s, "world")}" }
+    }
+    if st == "in_world" { return "In ${map_display(s, "world")}" }
+    if st == "failed" || st == "crashed" {
+        let head = if st == "failed" { "Join failed" } else { "ARK crashed" }
+        if s.failure is .Some(f) {
+            if !f.summary.is_empty() { return "${head}: ${f.summary}" }
+        }
+        return head
+    }
+    if st == "closed" { return "ARK closed" }
+    "Idle"
+}
+
+priv fn substate_note(sub: str) -> str {
+    if sub == "tiny_unlock_steam" { return "Waiting for Steam install prompt" }
+    if sub == "tiny_stop_steam_download" { return "Stopping Steam download" }
+    if sub == "tiny_download_core" { return "Downloading core files" }
+    if sub == "tiny_hydrate_local" { return "Copying local core files" }
+    if sub == "connect_open_sent" { return "Opening connection" }
+    if sub == "connect_browse_entered" { return "Starting network travel" }
+    if sub == "connect_challenge" { return "Server challenge" }
+    if sub == "connect_ticket_signed" { return "Signing Steam auth ticket" }
+    if sub == "connect_welcome" { return "Server accepted connection" }
+    if sub == "connect_mod_list" { return "Verifying server mod list" }
+    if sub == "handover_waiting_new_owner" { return "Waiting for handover server" }
+    if sub == "spawn_waiting_pawn" { return "Waiting for player spawn" }
+    ""
+}
+
+/// Done and expected in the unit the line shows: bytes when the byte rate is measurable, else items.
+priv fn progress_unit(p: JoinProgress) -> (u64, u64, bool) {
+    let bytes = p.bytes_expected ?? 0u64
+    let items = p.items_expected ?? 0u64
+    if bytes > 0u64 {
+        if p.read_bps >= MIN_ETA_READ_BPS { return (p.bytes_done, bytes, true) }
+        if items > 0u64 && (p.items_per_sec >= 1.0f64 || (p.bytes_done == 0u64 && p.items_done > 0u64)) { return (p.items_done, items, false) }
+        return (p.bytes_done, bytes, true)
+    }
+    if items > 0u64 { return (p.items_done, items, false) }
+    (0u64, 0u64, false)
+}
+
+/// The bar's fill, 0..99 while a stage runs.
+pub fn join_percent(s: JoinSnapshot) -> Option<u64> {
+    if s.stage == "in_world" { return .Some(100u64) }
+    if stage_is_terminal(s.stage) { return .None }
+    let (done, expected, _) = progress_unit(s.progress)
+    if expected == 0u64 {
+        if s.stage == "sync_mods" {
+            if s.mods is .Some(m) {
+                if m.total > 0u64 { return .Some(if m.ready >= m.total { 99u64 } else { m.ready * 100u64 / m.total }) }
+            }
+        }
+        return .None
+    }
+    let pct = if done >= expected { 99u64 } else { done * 100u64 / expected }
+    .Some(if pct > 99u64 { 99u64 } else { pct })
+}
+
+pub fn join_line(s: JoinSnapshot) -> str {
+    let title = join_title(s)
+    if s.stage == "idle" { return "Idle" }
+    if s.stage == "in_world" { return "Welcome to ${map_display(s, "the world")} · joined in ${fmt_join_duration(s.elapsed_ms / 1000u64)}" }
+    if s.stage == "failed" || s.stage == "crashed" || s.stage == "closed" {
+        if s.failure is .Some(f) {
+            if !f.next_step.is_empty() { return "${title} · ${f.next_step}" }
+        }
+        return title
+    }
+    if s.stuck is .Some(k) {
+        return if k.next_step.is_empty() { "${title} · ${k.summary}" } else { "${title} · ${k.summary} — ${k.next_step}" }
+    }
+    let p = s.progress
+    let est = if p.expected_is_estimate { "~" } else { "" }
+    let parts: Vec<str> = [title]
+    let (done, expected, is_bytes) = progress_unit(p)
+    if expected > 0u64 {
+        let rate = if is_bytes {
+            if p.read_bps >= MIN_ETA_READ_BPS { "${one_decimal(p.read_bps, MIB)} MB/s" } else { "" }
+        } else if p.items_per_sec >= 1.0f64 {
+            "${(p.items_per_sec + 0.5f64).to_u64()} assets/s"
+        } else {
+            ""
+        }
+        if done >= expected {
+            parts.push(if is_bytes { fmt_join_bytes(done) } else { "${done} assets" })
+            if !rate.is_empty() { parts.push(rate) }
+            parts.push("almost done")
+        } else {
+            parts.push(if is_bytes { "${fmt_join_bytes(done)} / ${est}${fmt_join_bytes(expected)}" } else { "${done} / ${est}${expected} assets" })
+            parts.push("${(done * 100u64 + expected / 2u64) / expected}%")
+            if !rate.is_empty() { parts.push(rate) }
+            if p.eta_secs is .Some(eta) { parts.push("${est}${fmt_join_duration(eta)} left") }
+        }
+    } else {
+        if p.bytes_done > 0u64 {
+            parts.push(fmt_join_bytes(p.bytes_done))
+            if p.read_bps >= MIN_ETA_READ_BPS { parts.push("${one_decimal(p.read_bps, MIB)} MB/s") }
+        } else {
+            let note = substate_note(s.substate)
+            if !note.is_empty() { parts.push(note) }
+        }
+        if s.stage_elapsed_ms >= 1000u64 && s.substate != "spawn_character_creation" {
+            parts.push(fmt_join_duration(s.stage_elapsed_ms / 1000u64))
+        }
+    }
+    std.text.join(parts, " · ")
+}
+
+/// Step number and labels of the five-step join stepper.
+pub fn join_step(s: JoinSnapshot) -> Option<u64> {
+    let st = s.stage
+    if st == "setup_tiny" || st == "launch_game" || st == "boot_game" || st == "query_server" || st == "update_payload" || st == "connect_server" { return .Some(0u64) }
+    if st == "sync_mods" { return .Some(1u64) }
+    if st == "load_game_data" { return .Some(2u64) }
+    if st == "load_map" { return .Some(3u64) }
+    if st == "spawning" || st == "in_world" { return .Some(4u64) }
+    .None
+}
+
+pub const JOIN_STEPS: [str; 5] = ["Connect", "Mods", "Game Data", "Map", "World"]
+
+/// The app's own snapshot for a join that is starting, or one that failed before ARK ran.
+pub fn launch_snapshot(join_id: str, started_ms: u64, target: str, map: str, tiny: bool, now_ms: u64) -> JoinSnapshot {
+    JoinSnapshot {
+        join_id: join_id.clone()
+        seq: 1u64
+        install_mode: if tiny { "tiny" } else { "full" }
+        target_label: target.clone()
+        map: if map.is_empty() { .None } else { .Some(map.clone()) }
+        stage: "launch_game"
+        started_unix_ms: started_ms
+        stage_started_unix_ms: now_ms
+        updated_unix_ms: now_ms
+        elapsed_ms: if now_ms > started_ms { now_ms - started_ms } else { 0u64 }
+    }
+}
+
+pub fn fail_snapshot(mut s: JoinSnapshot, kind: str, summary: str, next_step: str, now_ms: u64) {
+    s.failure = .Some(JoinFailureInfo { kind: kind.clone(), stage: s.stage.clone(), summary: summary.clone(), next_step: next_step.clone() })
+    s.stage = "failed"
+    s.stuck = .None
+    s.seq += 1u64
+    s.updated_unix_ms = now_ms
+}
+
+pub fn write_join_snapshot(path: str, s: JoinSnapshot) -> bool needs { std.sys.Fs, WinHostSys } {
+    atomic_write_json_file(path, std.json.encode(s))
+}
+
+priv fn crash_failure(c: GameCrash, stage: str, exit_code: Option<i64>) -> JoinFailureInfo {
+    JoinFailureInfo {
+        kind: "game_crashed"
+        stage: stage.clone()
+        summary: c.headline.clone()
+        next_step: "Close ARK's crash window and launch again."
+        engine_code: if c.code == 0u64 { .None } else { .Some("0x${hex_u64(c.code, 8u64)}") }
+        exit_code
+        frames: c.copy_crash().frames
+    }
+}
+
+/// What a snapshot means given whether ARK runs and what crash files appeared.
+pub fn reconcile_join(mut s: JoinSnapshot, running: bool, exit_code: Option<i64>, crash: Option<GameCrash>, now_ms: u64) {
+    if running {
+        if s.stage == "launch_game" && s.owner == "app" {
+            if s.started_unix_ms > 0u64 && now_ms > s.started_unix_ms { s.elapsed_ms = now_ms - s.started_unix_ms }
+            if s.stage_started_unix_ms > 0u64 && now_ms > s.stage_started_unix_ms { s.stage_elapsed_ms = now_ms - s.stage_started_unix_ms }
+            let secs = s.stage_elapsed_ms / 1000u64
+            if s.stuck.is_none() && secs >= PAYLOAD_ATTACH_STUCK_SECS {
+                s.stuck = .Some(JoinStuck {
+                    reason: "payload_not_loaded"
+                    quiet_secs: secs
+                    summary: "ARK is running (${secs}s) but OpenARK payload has not attached"
+                    next_step: "Check for a Steam startup dialog, or use Install / Repair in Settings"
+                })
+            }
+        }
+        return
+    }
+    if s.stage == "setup_tiny" || s.stage == "failed" || s.stage == "crashed" { return }
+    let died_in = s.stage.clone()
+    if s.stage == "closed" || s.stage == "idle" {
+        if crash is .Some(c) {
+            let was = if s.failure is .Some(f) { f.stage.clone() } else { died_in }
+            s.stage = "crashed"
+            s.stuck = .None
+            s.failure = .Some(crash_failure(c, was, exit_code))
+            s.seq += 1u64
+        }
+        return
+    }
+    s.stuck = .None
+    s.updated_unix_ms = now_ms
+    if s.started_unix_ms > 0u64 && now_ms > s.started_unix_ms { s.elapsed_ms = now_ms - s.started_unix_ms }
+    s.seq += 1u64
+    if crash is .Some(c) {
+        s.stage = "crashed"
+        s.failure = .Some(crash_failure(c, died_in, exit_code))
+        return
+    }
+    s.stage = "closed"
+    let code = exit_code ?? 0i64
+    if died_in != "in_world" || code != 0i64 {
+        let summary = if code != 0i64 { "ARK exited during ${died_in} (code ${code})" } else { "ARK closed during ${died_in}" }
+        s.failure = .Some(JoinFailureInfo { kind: "process_exited", stage: died_in.clone(), summary, next_step: "Rejoin the server.", exit_code })
+    }
+}
+
+/// The join or game the app is following.
+pub struct GameWatch {
+    pub win64: str
+    pub join_id: str
+    pub started_ms: u64
+    pub snap: JoinSnapshot
+    pub seen_running: bool = false
+    pub next_ns: u64 = 0u64
+    pub dismissed: bool = false
+    /// Last `stage/stuck` written to app.log.
+    pub logged: str = ""
+}
+
+pub fn new_game_watch(win64: str, join_id: str, started_ms: u64, target: str, map: str, tiny: bool) -> GameWatch {
+    GameWatch {
+        win64: win64.clone()
+        join_id: join_id.clone()
+        started_ms
+        snap: launch_snapshot(join_id, started_ms, target, map, tiny, started_ms)
+    }
+}
+
+/// Takes in the state file's snapshot when it belongs to this join or a later one.
+priv fn accept_snapshot(mut w: GameWatch, move inc: JoinSnapshot) {
+    let newer = if inc.join_id == w.snap.join_id {
+        inc.owner == "payload" || inc.seq > w.snap.seq || inc.updated_unix_ms > w.snap.updated_unix_ms
+    } else {
+        inc.updated_unix_ms >= w.started_ms || inc.started_unix_ms >= w.started_ms
+    }
+    if newer { w.snap = move inc }
+}
+
+/// One observation: newest snapshot, crash files and process liveness. Returns a log line when the
+/// stage or a stall changed (the same `JOIN_STAGE <json>` trail the v0.1.x app wrote).
+pub fn GameWatch.observe(mut w: GameWatch, state_json: Option<str>, running: bool, exit_code: Option<i64>, crash: Option<GameCrash>, now_ms: u64) -> Option<str> {
+    if state_json is .Some(raw) {
+        if parse_join_snapshot(raw) is .Some(inc) { accept_snapshot(mut w, move inc) }
+    }
+    if running { w.seen_running = true }
+    let gone = !running && (w.seen_running || crash.is_some() || now_ms >= w.started_ms + PROCESS_START_GRACE_MS)
+    if running || gone {
+        reconcile_join(mut w.snap, running, exit_code, crash, now_ms)
+    } else if !stage_is_terminal(w.snap.stage) && w.snap.owner == "app" {
+        w.snap.elapsed_ms = if now_ms > w.started_ms { now_ms - w.started_ms } else { 0u64 }
+    }
+    let stall = if w.snap.stuck is .Some(k) { k.reason.clone() } else { "" }
+    let key = "${w.snap.stage}/${stall}"
+    if key == w.logged { return .None }
+    w.logged = key
+    .Some("JOIN_STAGE ${std.json.encode(w.snap)}")
+}
+
+/// Whether nothing more can change for this watch.
+pub fn GameWatch.finished(w: GameWatch) -> bool {
+    w.snap.stage == "failed" || w.snap.stage == "crashed" || w.snap.stage == "closed"
+}

@@ -168,7 +168,7 @@ fn world_of(pc: Obj) -> Option<Obj> {
     Obj::from_ptr(unsafe { get_world(pc.as_ptr()) })
 }
 
-fn primal_game_data() -> Option<Obj> {
+pub(crate) fn primal_game_data() -> Option<Obj> {
     let engine = Obj::new(GamePtr::<usize>::new(sym(SYM_GENGINE)?)?.read_at::<usize>(0)?)?;
     let globals = obj_at(engine, UEngine_GameSingleton)?;
     obj_at(globals, UPrimalGlobals_PrimalGameDataOverride).or_else(|| obj_at(globals, UPrimalGlobals_PrimalGameData))

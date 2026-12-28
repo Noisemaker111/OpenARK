@@ -344,7 +344,7 @@ pub fn load_and_upload_survivor_preview_mesh(
     base_slot: u32,
     anim_time: f32,
     max_tex: u64,
-) -> SurvivorPreviewMesh needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
+) -> SurvivorPreviewMesh needs { std.sys.Stdio, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let empty = SurvivorPreviewMesh { loaded: false, body_slot: base_slot, head_slot: base_slot + 1u32, yaw_rad: 0.0f32 }
     let mpath = std.path.join(content_root, SURVIVOR_PREVIEW_MESH_REL)
     let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }
@@ -364,8 +364,10 @@ pub fn load_and_upload_survivor_preview_mesh(
 
     // Section 0 = Human_Male_Head_Colorized_BASEMIC, Section 1 = Human_Male_Body_Colorized_BASEMIC
     // (verified directly from cooked `Human_Male_TPV.uasset` material slot table).
-    let scale = 0.01f32
+    // UI_PreviewWidget MeshScale 1.065 over UE centimetres.
+    let scale = 0.01f32 * 1.065f32
     let head_slot = base_slot
+    upload_preview_scene_lighting(content_root)
     let body_slot = base_slot + 1u32
 
     let gb_head = pack_animated_skeletal_mesh_section_to_gpu(
@@ -518,12 +520,12 @@ priv fn sync_survivor_preview_viewport(
     if rect.w < 8.0f32 || rect.h < 8.0f32 {
         return
     }
-    // CharacterViewPanel_C::UI_PreviewWidget decoded FOV = 30 deg (~0.5236 rad), framing full standing survivor
-    let dist = 4.05f32
+    // UI_PreviewWidget: FOV 30, CameraDistance 80 x DefaultZoomMultiplier 5 around CameraPivotOffset z 100 cm.
+    let dist = 4.0f32
     let sy = std.f32.sin(preview.yaw_rad)
     let cy = std.f32.cos(preview.yaw_rad)
-    let eye = math.Vec3.new(sy * dist, 1.02f32, cy * dist)
-    let target = math.Vec3.new(0.0f32, 0.94f32, 0.0f32)
+    let eye = math.Vec3.new(sy * dist, 1.0f32, cy * dist)
+    let target = math.Vec3.new(0.0f32, 1.0f32, 0.0f32)
     let cam = Camera.look_at(eye, target, rect.w.to_u32(), rect.h.to_u32(), 0.5236f32, 40.0f32)
     let sky = SkyParams.from_time_of_day(11.5f32, 0.0f32)
     sky.fog_density = 0.0f32

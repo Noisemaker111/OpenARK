@@ -8,6 +8,7 @@ use ark_contracts::paths::LIVE_SETTINGS_KV;
 use ark_server_abi::offsets::WILD_TEAM_MAX;
 use ark_server_abi::ue::to_world;
 use std::path::Path;
+pub mod heat;
 pub mod tames;
 
 pub const MAP_POLICY_TXT: &str = "map-policy.txt";
@@ -416,6 +417,8 @@ pub enum SocialCmd {
     PhoneState,
     /// The phone called a tame: the same summon as `TameSummon`, answered on the phone.
     PhoneSummon { id: u64 },
+    /// The map's heatmap asked where the live wild dinos of `species` are (`*`: every species).
+    Heat { species: String },
 }
 
 pub fn is_social_command(text: &str) -> bool {
@@ -432,6 +435,7 @@ pub fn is_social_command(text: &str) -> bool {
         || t.starts_with("arkmods tamesummon ")
         || t == "arkmods phonestate"
         || t.starts_with("arkmods phonesummon ")
+        || t.starts_with("arkmods mapheat ")
 }
 
 pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
@@ -454,6 +458,9 @@ pub fn parse_social_command(text: &str) -> Option<SocialCmd> {
     }
     let (verb, arg) = rest.split_once(' ')?;
     let arg = arg.trim();
+    if verb == "mapheat" {
+        return ark_contracts::map_heat::parse_request(arg).map(|species| SocialCmd::Heat { species });
+    }
     if verb == "maptp_xy" {
         let mut it = arg.split_whitespace();
         let x = it.next()?.parse::<f32>().ok().filter(|v| v.is_finite() && v.abs() < 1e7)?;
@@ -657,6 +664,8 @@ pub fn authorize_admin_tp_xy(
 
 #[cfg(target_os = "linux")]
 pub use live::{client_command, current_policy, sync_player, tick};
+#[cfg(target_os = "linux")]
+pub(crate) use live::{first_hit, teleport_actor_checked};
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -1041,7 +1050,7 @@ mod live {
 
     /// `AActor::TeleportTo` with its blocking-geometry check on: refuses (or nudges out of)
     /// spots where the actor's collision would overlap the world.
-    pub(super) fn teleport_actor_checked(actor: usize, loc: [f32; 3], yaw: f32) -> bool {
+    pub(crate) fn teleport_actor_checked(actor: usize, loc: [f32; 3], yaw: f32) -> bool {
         call_teleport_to(actor, loc, yaw, false)
     }
 
@@ -1065,6 +1074,11 @@ mod live {
     /// First ground Z straight down from `top` to `bottom` at (x, y), via Linux
     /// `UWorld::LineTraceSingle` (`0x2aad860`).
     pub(super) fn trace_ground_z(world: usize, x: f32, y: f32, top: f32, bottom: f32) -> Option<f32> {
+        first_hit(world, [x, y, top], [x, y, bottom]).map(|p| p[2])
+    }
+
+    /// Where a straight line from `from` to `to` first meets terrain, a structure or a body.
+    pub(crate) fn first_hit(world: usize, from: [f32; 3], to: [f32; 3]) -> Option<[f32; 3]> {
         if world < 0x10000
             || !unsafe { prologue_ok(LINUX_WORLD_LINE_TRACE_SINGLE, LINUX_WORLD_LINE_TRACE_PROLOGUE) }
             || !unsafe { prologue_ok(LINUX_QUERY_PARAMS_CTOR, LINUX_QUERY_PARAMS_CTOR_PROLOGUE) }
@@ -1096,8 +1110,8 @@ mod live {
         // Passing IgnoreActor = 0 keeps FCollisionQueryParams heap-free (no destructor needed).
         params_ctor(params.0.as_mut_ptr(), 0, false, 0);
 
-        let start = FVector { x, y, z: top };
-        let end = FVector { x, y, z: bottom };
+        let start = FVector { x: from[0], y: from[1], z: from[2] };
+        let end = FVector { x: to[0], y: to[1], z: to[2] };
         // Try ECC_WorldStatic (0) first for terrain/structures, falling back to ECC_Visibility (2).
         for channel in [0i32, 2i32] {
             let mut hit = HitBuf([0u8; 160]);
@@ -1114,7 +1128,7 @@ mod live {
             ) {
                 let pt = unsafe { *(hit.0.as_ptr().add(HIT_IMPACT_POINT_OFF) as *const [f32; 3]) };
                 if pt[2].is_finite() && pt[2].abs() < 1e6 {
-                    return Some(pt[2]);
+                    return Some(pt);
                 }
             }
         }
@@ -1443,6 +1457,7 @@ mod live {
                 eprintln!("livemods: map_social: {} phone: {state}", players::name(p));
                 players::send(p, &state);
             }
+            SocialCmd::Heat { species } => super::heat::request(p, species),
             SocialCmd::PhoneSummon { id } => {
                 let res = match super::tames::summon(gm, p, id) {
                     Ok(name) => format!("phone_res ok|{name}|{}", super::tames::SUMMON_COOLDOWN_MS / 1000),
@@ -1486,6 +1501,7 @@ mod live {
 
             poll_deaths(&mut l, gm, capable, now);
             super::tames::tick(gm, capable, now);
+            super::heat::tick(gm, capable, now);
 
             if !policy_changed && l.last_stream.is_some_and(|t| now.duration_since(t) < STREAM_INTERVAL) {
                 return;

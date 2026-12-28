@@ -17,7 +17,6 @@ pub fn mod_usage() -> str {
         "  openark mod add-clock --receipt <live-mods.json> [--started <iso>]   check a server's live-mods.json receipt against 5 s and 100 ms freeze",
         "  openark mod add-clock --ms <ms> [--freeze-ms <ms>] [--label <name>]  check a measured add-mod duration (and longest freeze) against budgets",
         "  openark mod ui [scene] [--backdrop <png>] [--out <dir>]     render UI scenes to PNG (ARK textures, game geometry)",
-        "  openark mod studio [--scene <f.json>] [--still|--clip|--side-by-side|--window|--library]  3D GPU studio (real local ARK models, ocean, FX, audio, live cost)",
         "  openark mod ui --dump <file.json> [--out <png>]             render a frame the game dumped (bench script `ui-dump`) to PNG",
         "  openark mod check [filter] [--crate ark-ui|livemods|all]    the mod vs the real game API (PDBs), perf gate, then its pure Rust tests",
         "  openark mod check --api                                     the game-API check alone",
@@ -770,16 +769,6 @@ priv fn cmd_mod_clock(root: str, rest: Vec<str>, wants_json: bool) -> u8 needs {
     if all_ok { 0u8 } else { 1u8 }
 }
 
-priv fn cmd_mod_studio(root: str, rest: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
-    let exe_name = if is_windows() { "ark-studio.exe" } else { "ark-studio" }
-    let exe = std.path.join(root, "target/release/$exe_name")
-    if !hygiene_exists(exe) {
-        std.sys.Stdio.eprintln("mod studio: $exe not built yet. Build it with:\n  compute --here -- cargo build --release --manifest-path tools/ark-studio/Cargo.toml")
-        return 1u8
-    }
-    run_proc_inherit(exe, rest, root, .None) ?? 1u8
-}
-
 priv fn newest_mtime_ns(paths: Vec<str>) -> i64 needs { std.sys.Fs } {
     let newest: i64 = 0i64
     let stack: Vec<str> = []
@@ -987,7 +976,6 @@ pub fn cmd_mod(args: Vec<str>) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys
     if sub == "new" { return cmd_mod_new(root, rest, wants_json) }
     if sub == "clock" { return cmd_mod_clock(root, rest, wants_json) }
     if sub == "add-clock" { return cmd_mod_add_clock(rest, wants_json) }
-    if sub == "studio" { return cmd_mod_studio(root, rest) }
     if sub == "ui" {
         if try_native_mod_ui(root, rest, wants_json) is .Some(code) {
             return code

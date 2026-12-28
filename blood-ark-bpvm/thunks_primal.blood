@@ -21,7 +21,8 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "bpnetaddcharactermovementimpulse" | "ismontageplaying"
         | "getcharacterviewlocationanddirection" | "modifycurrentstatusvalue"
         | "getownercontroller" | "getplayercharacter" | "getshooterhud" | "getpawnowner"
-        | "gettargetingteam" | "settargetingteam" | "getcharacterstatuscomponent"
+        | "gettargetingteam" | "settargetingteam" | "getcharacterstatuscomponent" | "setmyinventorycomponent"
+        | "getbasestatusvalue" | "bpforcereacheddestination" | "forcerefreshbones"
         | "getallbuffs" | "hasbuffwithcustomtag" | "bpdeactivated" | "reducebufftime"
         | "isprimalcharswimming" | "isprimalcharflying" | "isprimalcharfalling"
         | "isprimalcharwalking" | "getprimalcharmovementmode" | "getrole" | "immobilize"
@@ -402,6 +403,10 @@ pub fn call_primal_thunk(
             .None
         }
         "getcharacterstatuscomponent" => .Some(.Object(target))
+        "setmyinventorycomponent" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "MyInventoryComponent", arg_at(args, 0)) }
+            .None
+        }
 
         // --- UPrimalCharacterStatusComponent ---
         "bpgetcurrentstatusvalue" => {
@@ -417,6 +422,20 @@ pub fn call_primal_thunk(
             }
             .Some(.Float(val))
         }
+        "getbasestatusvalue" => {
+            // The class's own maximum, before any level: APrimalCharacter::GetBaseStatusValue (0x004fa750).
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            .Some(.Float(match target {
+                .Some(id) => match host.statuses.get_view(id.id) { .Some(st) => st.base_values[si], .None => 0.0f32 }
+                .None => 0.0f32
+            }))
+        }
+        "bpforcereacheddestination" => {
+            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bForceReachedDestination", .Bool(true)) }
+            .None
+        }
+        // The runtime poses no mesh.
+        "forcerefreshbones" => .None
         "bpgetmaxstatusvalue" => {
             let si = stat_index_from_u8(arg_at(args, 0).as_u8())
             let val = match target {

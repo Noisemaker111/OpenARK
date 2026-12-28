@@ -99,10 +99,15 @@ fn ArkServer.rule_value(srv: ArkServer, key: str) -> f32 {
 
 /// Joins the newest piece to its neighbours, starts its pick-up time and has everyone told.
 /// @derived ShooterGameServer.pdb APrimalStructure::FinalStructurePlacement (0x009081a0) LinkedStructures, SetLinkedIDs, NetDoSpawnEffects; APrimalStructure::PlacedStructure (0x00955920)
+/// @derived cooked bAutoActivateContainer; the structure's own ReceiveBeginPlay sets bIsLocked
 fn ArkServer.piece_built(mut srv: ArkServer, si: u64, snapped: bool) needs { std.sys.Fs } {
     let roots = srv.dino_registry.roots.clone()
     let id = srv.structures.structures[si].structure_id
     let package = srv.structure_package(srv.structures.structures[si].kind)
+    if srv.structures.structures[si].inventory.is_some() {
+        if read_cooked_class_bool(roots.clone(), package.clone(), "bAutoActivateContainer") ?? false { srv.structures.structures[si].processor.active = true }
+        if srv.structure_scripts.locking.contains(srv.structures.structures[si].kind) { srv.structures.structures[si].locked = true }
+    }
     if snapped {
         let exact = read_cooked_class_bool(roots.clone(), package.clone(), "bEnforceStructureLinkExactRotation") ?? false
         let near = srv.structures.neighbours(si)

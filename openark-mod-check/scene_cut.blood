@@ -1,0 +1,261 @@
+/// Cuts a small world out of a real save: the objects asked for, everything they hold and are held by, the Blueprint
+/// classes they are made of with every default value, all as text (see `scene.blood` for the form).
+///
+/// Names people typed are swapped for numbered ones, the same one for the same name, because the text is public.
+namespace openark_mod_check
+
+pub struct Cutter {
+    /// File name without its ending to the file, for every cooked file.
+    priv files: Map<str, str>
+    priv content: str
+    priv typed: Map<str, u64>
+}
+
+pub fn Cutter.new(content: str) -> Cutter needs { std.sys.Fs } fails { std.sys.IoError } {
+    let files: Map<str, str> = Map.new()
+    let todo: Vec<str> = [content.clone()]
+    while !todo.is_empty() {
+        let dir = todo.pop() catch { NotFound => break }
+        for e in std.sys.Fs.list(dir)? {
+            let path = std.path.join(dir, e.name)
+            if e.name.ends_with(".uasset") {
+                let stem = e.name[0..e.name.len() - 7].clone()
+                if !files.contains(stem) { files.insert(move stem, move path) }
+            } else if !e.name.contains(".") {
+                todo.push(move path)
+            }
+        }
+    }
+    Cutter { files: move files, content: content.clone(), typed: Map.new() }
+}
+
+priv fn Cutter.typed_name(mut c: Cutter, s: str) -> str {
+    if s.is_empty() { return "" }
+    let n = c.typed.lookup(s) ?? c.typed.len() + 1
+    c.typed.insert(s.clone(), n)
+    "Name $n"
+}
+
+/// `roots` are object numbers of the save. Objects refer to each other as `@number`, by the save's own numbers.
+pub fn Cutter.cut(mut c: Cutter, save: blood_ark_server.ArkSave, roots: Vec<u64>) -> str needs { std.sys.Fs } {
+    let owned: Map<u64, Vec<u64>> = Map.new()
+    let by_name: Map<str, u64> = Map.new()
+    for i in 0..save.objects.len() { by_name.insert(save.name_of(save.objects[i].names[0]), i) }
+    for i in 0..save.objects.len() {
+        let o = save.objects[i]
+        let holder: Option<u64> = .None
+        if is_recipe(save, o) { continue }
+        for p in o.properties {
+            if save.name_is(p.name, "OwnerInventory") && blood_ark_server.decode_property(save, p) is .ObjIndex { index } && index >= 0 { holder = .Some(index.to_u64()) }
+        }
+        if o.names.len() > 1 { if by_name.lookup(save.name_of(o.names[1])) is .Some(h) { holder = .Some(h) } }
+        if holder is .Some(h) {
+            let list = owned.lookup(h) ?? []
+            list.push(i)
+            owned.insert(h, move list)
+        }
+    }
+    let keep: Set<u64> = Set.new()
+    let todo: Vec<u64> = roots.clone()
+    let at = 0u64
+    while at < todo.len() {
+        let i = todo[at]
+        at += 1
+        if keep.contains(i) || i >= save.objects.len() { continue }
+        let _ = keep.insert(i)
+        for k in owned.lookup(i) ?? [] { todo.push(k) }
+        for p in save.objects[i].properties {
+            let name = save.name_of(p.name)
+            if name == "MyInventoryComponent" || name == "MyCharacterStatusComponent" || name == "OwnerInventory" {
+                if blood_ark_server.decode_property(save, p) is .ObjIndex { index } && index >= 0 { todo.push(index.to_u64()) }
+            }
+        }
+    }
+    let body = std.bytes.Bytes.new()
+    let classes: Vec<str> = []
+    for i in 0..save.objects.len() {
+        if !keep.contains(i) { continue }
+        let o = save.objects[i]
+        let class_name = save.name_of(o.class_name)
+        if !classes.contains(class_name) { classes.push(class_name.clone()) }
+        body.push_str("object $i $class_name ${save.name_of(o.names[0])}")
+        if o.names.len() > 1 { if by_name.lookup(save.name_of(o.names[1])) is .Some(h) { body.push_str(" in $h") } }
+        if o.location is .Some(t) { body.push_str(" at ${t.x},${t.y},${t.z} ${t.pitch},${t.yaw},${t.roll}") }
+        body.push_byte('\n')
+        for p in o.properties { c.value_line(mut body, save, p, keep) }
+    }
+    let head = std.bytes.Bytes.new()
+    head.push_str("time ${save.game_time}\n")
+    let done: Set<str> = Set.new()
+    for name in classes { c.class_lines(mut head, name, mut done) }
+    head.push_bytes(body.view_of())
+    head.to_str() ?? ""
+}
+
+/// A survivor's known recipes are kept as hundreds of items nobody holds: left out.
+priv fn is_recipe(save: blood_ark_server.ArkSave, o: blood_ark_server.SaveObject) -> bool {
+    for p in o.properties { if save.name_is(p.name, "bIsEngram") { return true } }
+    false
+}
+
+priv fn Cutter.value_line(mut c: Cutter, mut out: std.bytes.Bytes, save: blood_ark_server.ArkSave, p: blood_ark_server.SaveProperty, keep: Set<u64>) {
+    let text = c.value_text(save, p, keep)
+    if text.is_empty() { return }
+    let ty = save.name_of(p.ty)
+    let kind = match p.tag {
+        .Struct { struct_name } => save.name_of(struct_name)
+        .Array { elem_type } => "Array<${save.name_of(elem_type)}>"
+        _ => ty
+    }
+    out.push_str(" ${save.name_of(p.name)}[${p.index}] $kind $text\n")
+}
+
+/// Empty for what has no place in the scene: an account's id, or a reference to something that was not cut out.
+priv fn Cutter.value_text(mut c: Cutter, save: blood_ark_server.ArkSave, p: blood_ark_server.SaveProperty, keep: Set<u64>) -> str {
+    match blood_ark_server.decode_property(save, p) {
+        .Bool { v } => "$v"
+        .Int { v } => "$v"
+        .UInt { v } => "$v"
+        .Float { v } => "$v"
+        .Byte { v } => "$v"
+        .Str { v } => quote(c.typed_name(v))
+        .Name { v } => quote(v)
+        .Enum { value, .. } => quote(value)
+        .ObjIndex { index } => if index >= 0 && keep.contains(index.to_u64()) { "@$index" } else { "" }
+        .ObjPath { path } => "'$path'"
+        .Struct { struct_name } => {
+            if struct_name == "UniqueNetIdRepl" { return "" }
+            let numbers = plain_struct(struct_name)
+            if !numbers.is_empty() {
+                let parts: Vec<str> = []
+                for i in 0..numbers.len() { parts.push("${numbers[i]}=${std.f32.from_bits(std.bytes.load_u32_le(p.value.view_of(), i * 4))}") }
+                return "{${std.text.join(parts, ",")}}"
+            }
+            // one struct is written as a struct array's element is
+            let one = std.bytes.Bytes.new()
+            one.push_u32_le(1)
+            one.push_bytes(p.value.view_of())
+            let rows = blood_ark_server.decode_struct_array(save, std.bytes.Bytes.into_vec(move one)) catch { blood_ark_server.SaveError { .. } => return "" }
+            if rows.is_empty() { "" } else { c.fields_text(save, rows[0], keep) }
+        }
+        .Array { elem_type, count } => {
+            let parts: Vec<str> = []
+            let v = p.value.view_of()
+            if elem_type == "StructProperty" {
+                for row in blood_ark_server.decode_struct_array(save, p.value) catch { blood_ark_server.SaveError { .. } => return "" } { parts.push(c.fields_text(save, row, keep)) }
+            } else if elem_type == "StrProperty" {
+                for s in blood_ark_server.decode_string_array(p.value) catch { blood_ark_server.SaveError { .. } => return "" } { parts.push(quote(c.typed_name(s))) }
+            } else if elem_type == "ObjectProperty" {
+                for i in 0..count {
+                    if v.len() < 4 + (i + 1) * 8 { break }
+                    let n = std.bytes.load_i32_le(v, 8 + i * 8)
+                    if std.bytes.load_i32_le(v, 4 + i * 8) == 0 && n >= 0 && keep.contains(n.to_u64()) { parts.push("@$n") }
+                }
+            } else {
+                let size = if count == 0 { 0u64 } else { (v.len() - 4) / count }
+                for i in 0..count {
+                    let one = blood_ark_server.SaveProperty { name: p.name, ty: p.ty, size: size.to_i32(), index: 0, tag: .None, value: p.value.slice(4 + i * size, 4 + (i + 1) * size) }
+                    parts.push(c.plain_item(save, elem_type, one))
+                }
+            }
+            "[${std.text.join(parts, ",")}]"
+        }
+        .Raw { .. } => ""
+    }
+}
+
+priv fn Cutter.plain_item(c: Cutter, save: blood_ark_server.ArkSave, kind: str, one: blood_ark_server.SaveProperty) -> str {
+    let v = one.value.view_of()
+    if kind == "FloatProperty" { return "${std.f32.from_bits(std.bytes.load_u32_le(v, 0))}" }
+    if kind == "DoubleProperty" { return "${std.f64.from_bits(std.bytes.load_u64_le(v, 0))}" }
+    if kind == "IntProperty" { return "${std.bytes.load_i32_le(v, 0)}" }
+    if kind == "UInt32Property" { return "${std.bytes.load_u32_le(v, 0)}" }
+    if kind == "Int16Property" { return "${std.bytes.load_i16_le(v, 0)}" }
+    if kind == "NameProperty" { return quote(save.name_of(blood_ark_server.NameRef { index: std.bytes.load_i32_le(v, 0), instance: std.bytes.load_i32_le(v, 4) })) }
+    if v.len() == 1 { "${v[0]}" } else { "0" }
+}
+
+priv fn Cutter.fields_text(mut c: Cutter, save: blood_ark_server.ArkSave, fields: Vec<blood_ark_server.SaveProperty>, keep: Set<u64>) -> str {
+    let parts: Vec<str> = []
+    for f in fields {
+        let text = c.value_text(save, f, keep)
+        if text.is_empty() { continue }
+        let slot = if f.index > 0 { "[${f.index}]" } else { "" }
+        parts.push("${save.name_of(f.name)}$slot=$text")
+    }
+    "{${std.text.join(parts, ",")}}"
+}
+
+/// Structs the engine writes as bare numbers.
+pub fn plain_struct(name: str) -> Vec<str> {
+    if name == "Vector" || name.starts_with("Vector_Net") { return ["X", "Y", "Z"] }
+    if name == "Rotator" { return ["Pitch", "Yaw", "Roll"] }
+    if name == "LinearColor" { return ["R", "G", "B", "A"] }
+    if name == "Vector2D" { return ["X", "Y"] }
+    if name == "Quat" || name == "Vector4" || name == "Plane" { return ["X", "Y", "Z", "W"] }
+    []
+}
+
+pub fn quote(s: str) -> str { "\"${s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ")}\"" }
+
+/// The class and every Blueprint it is made from, parents first, each with the defaults its own file sets.
+priv fn Cutter.class_lines(mut c: Cutter, mut out: std.bytes.Bytes, class_name: str, mut done: Set<str>) needs { std.sys.Fs } {
+    if !class_name.ends_with("_C") || !done.insert(class_name.clone()) { return }
+    let stem = class_name[0..class_name.len() - 2].clone()
+    let .Some(file) = c.files.lookup(stem) else {
+        out.push_str("class $class_name '' ''\n")
+        return
+    }
+    let dump = try { blood_ark_core.dump_asset(std.sys.Fs.read(file)?)? } catch {
+        std.sys.IoError { .. } => return
+        blood_ark_core.UassetError { .. } => return
+    }
+    if dump.parent_class.starts_with("/Game/") {
+        let dot = dump.parent_class.find(".") ?? 0
+        c.class_lines(mut out, dump.parent_class[dot + 1..dump.parent_class.len()].clone(), mut done)
+    }
+    let path = file[c.content.len()..file.len() - 7].clone()
+    out.push_str("class $class_name '/Game$path.$class_name' '${dump.parent_class}'\n")
+    for e in dump.exports {
+        if !e.is_default { continue }
+        for p in e.props {
+            let text = asset_text(p.value)
+            // the longest are tables of animations and attachments
+            if !text.is_empty() && text.len() < 1500 { out.push_str(" ${p.name}[${p.array_index}] ${p.ty} $text\n") }
+        }
+    }
+}
+
+/// Pictures, sounds and meshes are left out: no action can lose one.
+priv fn asset_text(v: blood_ark_core.DumpValue) -> str {
+    match v {
+        .Num { text } => text.clone()
+        .Text { v: s } => quote(s)
+        .Ref { v: path } => if path.contains("_C'") || path.ends_with("_C") { "'${bare_path(path)}'" } else { "" }
+        .Null => ""
+        .Struct { fields, .. } => {
+            let parts: Vec<str> = []
+            for f in fields {
+                let text = asset_text(f.value)
+                if !text.is_empty() { parts.push("${f.name}=$text") }
+            }
+            "{${std.text.join(parts, ",")}}"
+        }
+        .Array { items } => {
+            let parts: Vec<str> = []
+            for i in items {
+                let text = asset_text(i)
+                if text.is_empty() { return "" }
+                parts.push(move text)
+            }
+            "[${std.text.join(parts, ",")}]"
+        }
+        .Raw { .. } => ""
+    }
+}
+
+/// `BlueprintGeneratedClass'/Game/X.X_C'` as `/Game/X.X_C`.
+priv fn bare_path(path: str) -> str {
+    let open = path.find("'") catch { NotFound => return path.clone() }
+    path[open + 1..path.len() - 1].clone()
+}

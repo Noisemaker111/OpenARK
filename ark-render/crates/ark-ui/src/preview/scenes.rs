@@ -26,18 +26,22 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "wheel-commands", about: "middle-mouse COMMANDS wheel (dino orders right, player left), Follow Me hovered", w: 1920.0, h: 1080.0, build: wheel_commands },
     Scene { name: "wheel-tame", about: "a tame's stock commands wheel (E on a Rex), Ride hovered", w: 1920.0, h: 1080.0, build: wheel_tame },
     Scene { name: "widgets", about: "ARK-native building blocks for mod menus: panel, header, buttons, stat rows, tooltip", w: 1280.0, h: 720.0, build: widgets },
-    Scene { name: "tame-card", about: "card beside a pinged wild dino: fresh, half knocked out and hurt, Ascendant crossbow on the hotbar (2x size)", w: 1100.0, h: 420.0, build: tame_card },
+    Scene { name: "dinobook-card", about: "the panel beside a pinged dino the viewer has learned, as the first, second and Tek books fill it", w: 1920.0, h: 1080.0, build: book_card },
     Scene { name: "reload-card", about: "the what-changed card after a reload, top-right on a 1920x1080 HUD: Dec 21's six lines (the maps still on their way), +16 more", w: 1920.0, h: 1080.0, build: reload_card },
     Scene { name: "coords-card", about: "Coords Card preview", w: 1280.0, h: 720.0, build: coords_card },
     Scene { name: "day-badge", about: "Day Badge preview", w: 1280.0, h: 720.0, build: day_badge },
     Scene { name: "settings-fall-hud", about: "In-world cliff ledge fall-damage HUD + MaxFallSpeedMultiplier preview panel (1.4x vs 0.5x)", w: 1920.0, h: 1080.0, build: settings_fall_hud },
     Scene { name: "settings-regrow-world", about: "In-world base no-regrow ground boundary (50 m -> 12.5 m) + resource regrowth proposal panel", w: 1920.0, h: 1080.0, build: settings_regrow_world },
-    Scene { name: "spellbook-spread", about: "Spell Book, spread: the dino on the left page, its ARK card on the right", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Spread) },
-    Scene { name: "spellbook-index", about: "Dino Book, Layout B (Discovered): searchable list and the chosen dino on its stage rune", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Index) },
-    Scene { name: "dinobook-slots", about: "Dino Book, Slots tab: carried dinos and empty slots", w: 1920.0, h: 1080.0, build: crate::preview::book::slots_scene },
-    Scene { name: "dinobook-slot-wheel", about: "Dino Book, hold right click radial slot picker", w: 1920.0, h: 1080.0, build: crate::preview::book::slot_wheel_scene },
+    Scene { name: "dinobook-metal", about: "Dino Book held open: the first book, inked parchment", w: 1920.0, h: 1080.0, build: crate::preview::book::metal_scene },
+    Scene { name: "dinobook-fab", about: "Dino Book held open: the fabricator book", w: 1920.0, h: 1080.0, build: crate::preview::book::fab_scene },
+    Scene { name: "dinobook-tek", about: "Dino Book held open: the Tek book", w: 1920.0, h: 1080.0, build: crate::preview::book::tek_scene },
+    Scene { name: "dinobook-full", about: "Dino Book held open with every box taken", w: 1920.0, h: 1080.0, build: crate::preview::book::full_scene },
+    Scene { name: "dinobook-empty", about: "Dino Book with no dinos yet", w: 1920.0, h: 1080.0, build: crate::preview::book::empty_scene },
+    Scene { name: "dinobook-wake", about: "Dino Book waking as it is taken in hand", w: 1920.0, h: 1080.0, build: crate::preview::book::wake_scene },
+    Scene { name: "dinobook-turn", about: "Dino Book turning to the next dino", w: 1920.0, h: 1080.0, build: crate::preview::book::turn_scene },
+    Scene { name: "dinobook-learning", about: "six very different species being learned, each from its own symbol", w: 1920.0, h: 1080.0, build: crate::preview::book::learning_scene },
+    Scene { name: "dinobook-learning-steps", about: "one species from the first moment to learned, and the quick reading", w: 1920.0, h: 1080.0, build: crate::preview::book::learning_steps_scene },
     Scene { name: "dinobook-runes", about: "Dino Book: one rune at all five stages and shiny, on the ground", w: 2400.0, h: 1600.0, build: crate::preview::book::rune_sheet },
-    Scene { name: "spellbook-big", about: "Spell Book, big page: one dino across both pages", w: 1920.0, h: 1080.0, build: |l| crate::preview::book::scene(l, crate::spell_book::PageLayout::Big) },
     Scene { name: "spellbook-all-dinos", about: "All 160+ ARK dinos & variants with their Spell Book glyphs on one contact sheet", w: 1960.0, h: 1760.0, build: spellbook_all_dinos },
 ];
 
@@ -64,23 +68,11 @@ fn reload_card(list: &mut DrawList) {
 
 /// As `pings::draw_creature_taming_card` (payload) builds it: a Tapejara with 3850 torpor to fill,
 /// mass 175 / drag weight 160 (net, both bear traps; too heavy for a bola).
-fn tame_card(list: &mut DrawList) {
-    use crate::tame_card::{Capture, Card, HotbarWeapon, Row, TranqWeapon, draw, size, tranq_shots};
-    let asc_xbow = HotbarWeapon { weapon: TranqWeapon::Crossbow, damage_mult: 2.985, quality: 5 };
-    let states: [(f32, f32, &[HotbarWeapon]); 3] = [(0.0, 1.0, &[]), (2100.0, 0.45, &[]), (2100.0, 0.45, &[asc_xbow])];
-    for (i, (torpor, health, hotbar)) in states.into_iter().enumerate() {
-        let card = Card {
-            title: "Tapejara  Lv 125".into(),
-            sex: Some(("F", Color::hex(0xFF8FC7, 0.98))),
-            chip: "PASSIVE",
-            accent: Color::hex(0xF2B84B, 1.0),
-            dist: "23 m".into(),
-            row: Some(Row::Tranq { shots: tranq_shots(torpor, 3850.0, hotbar), captures: vec![Capture::Net, Capture::BearTrap, Capture::LargeBearTrap] }),
-            health: Some(health),
-            torpor: Some(torpor / 3850.0),
-        };
-        let (w, h) = size(list, &card, 2.0);
-        draw(list, &card, 40.0, 30.0 + i as f32 * 130.0, w, h, 1.0, 2.0);
+fn book_card(list: &mut DrawList) {
+    let facts = crate::spell_book::sample_facts();
+    for tier in 1..=3u8 {
+        let x = 180.0 + f32::from(tier - 1) * 560.0;
+        crate::spell_book::pages::draw_card(list, "Rex", "Tyrannosaurus - Male - Level 145 - Wild", &ark_contracts::dino_books::lines(tier, &facts), [x, 540.0, 20.0, 40.0], 1.0);
     }
 }
 

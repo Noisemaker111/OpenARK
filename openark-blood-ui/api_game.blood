@@ -1,0 +1,1259 @@
+namespace openark_ui
+
+// The in-game agent commands: one JSON line each way over the running payload's named pipe
+// `\\.\pipe\openark-agent-<pid>` (`ark-contracts` `AgentRequest` / `AgentResponse`).
+
+pub fn api_pipe_name(pid: u32) -> str { "\\\\.\\pipe\\openark-agent-${pid}" }
+
+/// Writes `line` to the pipe `name` and reads one reply line. `.Ok("")`: closed without answering.
+pub fn api_pipe_exchange(name: str, line: str, connect_ms: u64, read_ms: u64) -> Result<str, str> needs { WinHostSys } {
+    let wide = win_wide_str(name)
+    let start = WinHostSys.tick_count()
+    let handle = WIN_INVALID_HANDLE
+    loop {
+        // GENERIC_READ | GENERIC_WRITE, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL
+        handle = WinHostSys.create_file(wide.view_of(), 0xC000_0000u32, 0u32, .None, 3u32, 0x80u32, 0u64)
+        if handle != WIN_INVALID_HANDLE { break }
+        let code = WinHostSys.get_last_error()
+        // ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY
+        if code != 2u32 && code != 231u32 { return .Err("Could not open the game pipe (Windows error ${code}).") }
+        if WinHostSys.tick_count() - start >= connect_ms {
+            return .Err("No answer from ARK within ${connect_ms / 1000u64}s. Is the game running with the OpenARK payload? Start it with `OpenARK.exe launch --tiny` and retry once the menu is up.")
+        }
+        WinHostSys.sleep(200u32)
+    }
+    defer { let _ = WinHostSys.close_handle(handle) }
+    let payload = std.bytes.of_str("${line}\n")
+    let off = 0u64
+    while off < payload.len() {
+        let written = WinU32 {}
+        if WinHostSys.write_file(handle, payload.view_of()[off..payload.len()], (payload.len() - off).to_u32(), mut written, 0u64) == 0i32 || written.value == 0u32 {
+            return .Err("Could not send to the game.")
+        }
+        off += written.value.to_u64()
+    }
+    let reply = std.bytes.Bytes.new()
+    let buffer = std.bytes.Bytes.zeroed(8192u64)
+    let deadline = WinHostSys.tick_count() + read_ms
+    let done = false
+    while !done {
+        let available = WinU32 {}
+        if WinHostSys.peek_pipe(handle, 0u64, 0u32, 0u64, mut available, 0u64) == 0i32 { break }
+        if available.value == 0u32 {
+            if WinHostSys.tick_count() >= deadline {
+                return .Err("The game did not answer within ${read_ms / 1000u64}s. It may still be loading; retry, or raise --timeout.")
+            }
+            WinHostSys.sleep(20u32)
+            continue
+        }
+        let want = std.num.min(available.value.to_u64(), 8192u64)
+        let got = WinU32 {}
+        if WinHostSys.read_file(handle, mut buffer.slice_mut(0u64, want), want.to_u32(), mut got, 0u64) == 0i32 || got.value == 0u32 { break }
+        reply.push_bytes(buffer.view_of()[0u64..got.value.to_u64()])
+        for i in 0..got.value.to_u64() {
+            if buffer.view_of()[i] == 10u8 { done = true }
+        }
+    }
+    .Ok(reply.into_str_lossy().trim())
+}
+
+/// Checks a reply line: the game's own error, or the reply.
+pub fn api_checked_reply(reply: str) -> Result<str, str> {
+    if !api_is_json(reply) { return .Err("The game sent a reply OpenARK could not read.") }
+    let bytes = std.bytes.of_str(reply)
+    let v = std.json.Cursor.new(bytes.view_of())
+    if api_field(v, "ok") == "yes" { return .Ok(reply.clone()) }
+    let error = api_field(v, "error")
+    .Err(if error.is_empty() { "The game reported a failure (no detail given)." } else { error })
+}
+
+priv fn exchange(pid: u32, line: str, secs: u64) -> Result<str, str> needs { WinHostSys } {
+    let connect = std.num.min(secs, 30u64) * 1000u64
+    let read = (secs + 15u64) * 1000u64
+    for attempt in 0..2u64 {
+        match api_pipe_exchange(api_pipe_name(pid), line, connect, read) {
+            .Ok(reply) => if !reply.is_empty() { return api_checked_reply(reply) }
+            .Err(e) => return .Err(e)
+        }
+    }
+    .Err("The game (pid ${pid}) closed the pipe without answering. It may still be starting; retry in a few seconds.")
+}
+
+/// Every key of an `AgentResponse`, null when the game left it out.
+pub fn api_response_json(reply: str, text: str) -> str {
+    let bytes = std.bytes.of_str(reply)
+    let v = std.json.Cursor.new(bytes.view_of())
+    let w = std.json.Writer.with_capacity(reply.len() + 256u64)
+    w.object { mut w =>
+        w.field_bool("ok", true)
+        w.field_null("error")
+        for key in ["text", "state", "settings", "servers", "engrams", "ui"] {
+            if key == "text" && !text.is_empty() {
+                w.field_str(key, text)
+                continue
+            }
+            let raw = match api_sub(v, key) { .Some(c) => api_raw(c), .None => "" }
+            if raw.is_empty() {
+                w.field_null(key)
+            } else {
+                w.key(key)
+                mcp_raw(mut w, raw)
+            }
+        }
+    }
+    w.finish()
+}
+
+pub fn api_raw(c: std.json.Cursor) -> str {
+    try { std.text.from_utf8_slice(c.raw()?)? } catch {
+        std.json.Bad { .. } => "null"
+        std.Malformed { .. } => "null"
+    }
+}
+
+priv fn resolve_pid(args: ApiArgs) -> Result<u32, str> needs { WinHostSys } {
+    if args.number("pid") is .Some(p) {
+        if p == 0u64 { return .Err("--pid needs a process id, not 0.") }
+        if p > 4294967295u64 { return .Err("--pid ${p} is out of range.") }
+        return .Ok(p.to_u32())
+    }
+    let pids = api_pids_named("ShooterGame.exe")
+    if pids.len() == 0u64 { return .Err("ARK is not running. Start it with `OpenARK.exe launch --tiny` (or `join`), then retry.") }
+    if pids.len() > 1u64 { return .Err("Several ARK processes are running. Pick one with --pid <pid>.") }
+    .Ok(pids[0u64])
+}
+
+priv fn secs_of(args: ApiArgs, fallback: u64) -> u64 {
+    std.num.clamp(args.number("timeout") ?? fallback, 1u64, 3600u64)
+}
+
+// ---------- request encoding ----------
+
+pub fn api_request(op: str, strs: Vec<(str, str)>, nums: Vec<(str, u64)>, raw: Vec<(str, str)>) -> str {
+    let w = std.json.Writer.with_capacity(256u64)
+    w.object { mut w =>
+        w.field_str("op", op)
+        for p in strs { w.field_str(p.0, p.1) }
+        for p in nums { w.field_u64(p.0, p.1) }
+        for p in raw {
+            w.key(p.0)
+            mcp_raw(mut w, p.1)
+        }
+    }
+    w.finish()
+}
+
+priv fn json_bool(on: bool) -> str { if on { "true" } else { "false" } }
+
+priv fn non_empty(what: str, v: str) -> Result<str, str> {
+    let t = v.trim()
+    if t.is_empty() { .Err("${what} must not be empty.") } else { .Ok(t) }
+}
+
+priv fn float_arg(args: ApiArgs, name: str) -> Result<f64, str> {
+    let .Some(s) = args.text(name) else { return .Ok(0.0f64) }
+    let v = try { std.num.parse_f64(s)? } catch { std.Malformed { .. } => return .Err("--${name} needs a number, got '${s}'") }
+    .Ok(v)
+}
+
+priv fn filter_known(filter: str) -> bool {
+    let f = ascii_lower(filter.trim()).replace("_", "-").replace(" ", "-")
+    f.is_empty() || f == "official" || f == "unofficial" || f == "history" || f == "favorites" || f == "friends" || f == "lan" || f == "listen" || f == "unofficial-pc" || f == "official-legacy"
+}
+
+/// The request line and default timeout of a command that is one round trip.
+pub fn api_build_request(name: str, args: ApiArgs) -> Result<(str, u64), str> {
+    if name == "game hello" { return .Ok((api_request("hello", [], [], []), 10u64)) }
+    if name == "game state" { return .Ok((api_request("state", [], [], []), 10u64)) }
+    if name == "game ui" { return .Ok((api_request("ui", [], [], []), 10u64)) }
+    if name == "game close" { return .Ok((api_request("ui_close", [], [], []), 10u64)) }
+    if name == "game disconnect" { return .Ok((api_request("disconnect", [], [], []), 30u64)) }
+    if name == "game click" {
+        return match non_empty("Button name", args.str_or_empty("target")) {
+            .Ok(t) => .Ok((api_request("ui_click", [("target", t)], [], []), 10u64))
+            .Err(e) => .Err(e)
+        }
+    }
+    if name == "game console" {
+        return match non_empty("Console command", args.str_or_empty("command")) {
+            .Ok(c) => .Ok((api_request("console", [("command", c)], [], []), 15u64))
+            .Err(e) => .Err(e)
+        }
+    }
+    if name == "game level-up" {
+        return match non_empty("Stat", args.str_or_empty("stat")) {
+            .Ok(s) => .Ok((api_request("level_up", [("stat", s)], [], []), 15u64))
+            .Err(e) => .Err(e)
+        }
+    }
+    if name == "game learn" {
+        return match non_empty("Engram name", args.str_or_empty("name")) {
+            .Ok(s) => .Ok((api_request("learn_engram", [("name", s)], [], []), 35u64))
+            .Err(e) => .Err(e)
+        }
+    }
+    if name == "game action" {
+        return match non_empty("Action name", args.str_or_empty("name")) {
+            .Ok(s) => .Ok((api_request("action", [("name", s)], [], []), 15u64))
+            .Err(e) => .Err(e)
+        }
+    }
+    if name == "game engrams" {
+        return .Ok((api_request("engrams", [], [], [("learnable_only", json_bool(args.flag("learnable")))]), 15u64))
+    }
+    if name == "game look" || name == "game move" {
+        let axes: Vec<f64> = []
+        for key in ["forward", "right", "yaw", "pitch"] {
+            match float_arg(args, key) {
+                .Ok(v) => axes.push(v)
+                .Err(e) => return .Err(e)
+            }
+        }
+        if name == "game look" {
+            return .Ok((api_request("look", [], [], [("yaw", "${axes[2u64]}"), ("pitch", "${axes[3u64]}")]), 10u64))
+        }
+        let any = args.flag("forward") || args.flag("right") || args.flag("yaw") || args.flag("pitch")
+        let forward = if any { axes[0u64] } else { 1.0f64 }
+        let ms = std.num.clamp(args.number("ms") ?? 1000u64, 1u64, 60000u64)
+        return .Ok((api_request("move", [], [("ms", ms)], [("forward", "${forward}"), ("right", "${axes[1u64]}"), ("yaw", "${axes[2u64]}"), ("pitch", "${axes[3u64]}"), ("sprint", json_bool(args.flag("sprint"))), ("jump", json_bool(args.flag("jump"))), ("crouch", json_bool(args.flag("crouch")))]), 15u64))
+    }
+    if name == "game browser" {
+        let filter = args.str_or_empty("filter")
+        if !filter_known(filter) {
+            return .Err("--filter '${filter}' is not a server type; use one of: official, unofficial, history, favorites, friends, lan, listen, unofficial-pc, official-legacy")
+        }
+        let strs: Vec<(str, str)> = []
+        if !filter.trim().is_empty() { strs.push(("filter", filter)) }
+        let search = args.str_or_empty("search")
+        if !search.trim().is_empty() { strs.push(("search", search)) }
+        let nums: Vec<(str, u64)> = [("timeout_ms", secs_of(args, 60u64) * 1000u64)]
+        if args.number("max_rows") is .Some(n) { nums.push(("max_rows", std.num.clamp(n, 1u64, 10000u64))) }
+        let raw: Vec<(str, str)> = []
+        if args.flag("no_password_servers") { raw.push(("show_password", "false")) }
+        return .Ok((api_request("browser_list", strs, nums, raw), 60u64))
+    }
+    .Err("Unknown command '${name}'")
+}
+
+priv fn call(pid: u32, line: str, secs: u64) -> Result<str, str> needs { WinHostSys } {
+    match exchange(pid, line, secs) {
+        .Ok(reply) => .Ok(api_response_json(reply, ""))
+        .Err(e) => .Err(e)
+    }
+}
+
+pub fn api_game_request(ctx: ApiCtx, name: str, args: ApiArgs) -> Result<str, str> needs { WinHostSys } {
+    if name == "game fill" {
+        let field = match non_empty("Field name", args.str_or_empty("field")) {
+            .Ok(f) => f
+            .Err(e) => return .Err(e)
+        }
+        let text = ""
+        if args.flag("text") && args.flag("text_stdin") { return .Err("Pick --text or --text-stdin, not both.") }
+        if args.text("text") is .Some(t) {
+            text = t
+        } else if args.flag("text_stdin") {
+            match api_stdin_line(ctx, "text-stdin") {
+                .Ok(t) => { text = t }
+                .Err(e) => return .Err(e)
+            }
+        } else {
+            return .Err("Give the text with --text (or --text-stdin on the CLI).")
+        }
+        return match resolve_pid(args) {
+            .Ok(pid) => call(pid, api_request("ui_fill", [("field", field), ("text", text)], [], []), secs_of(args, 10u64))
+            .Err(e) => .Err(e)
+        }
+    }
+    let (line, fallback) = match api_build_request(name, args) {
+        .Ok(r) => r
+        .Err(e) => return .Err(e)
+    }
+    match resolve_pid(args) {
+        .Ok(pid) => call(pid, line, secs_of(args, fallback))
+        .Err(e) => .Err(e)
+    }
+}
+
+pub fn api_game_settings(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    if args.flag("pid") && args.flag("ini") { return .Err("Pick --pid (live game) or --ini (file), not both.") }
+    let key = ""
+    let value = ""
+    if args.text("set") is .Some(s) {
+        if !s.contains("=") { return .Err("--set needs k=v, got '${s}'") }
+        let head = s.split("=")[0u64].clone()
+        key = head.trim()
+        value = s[(head.len() + 1u64)..s.len()].clone()
+        if key.is_empty() { return .Err("--set needs a key before '='.") }
+    }
+    let live = !args.flag("ini") && (args.flag("pid") || api_pids_named("ShooterGame.exe").len() > 0u64)
+    if !live { return api_settings_file(ctx, args, key, value) }
+    let line = if key.is_empty() {
+        api_request("settings_get", [], [], [])
+    } else {
+        let w = std.json.Writer.with_capacity(128u64)
+        w.array { mut w =>
+            w.array { mut w =>
+                w.str(key)
+                w.str(value)
+            }
+        }
+        api_request("settings_set", [], [], [("values", w.finish())])
+    }
+    let pid = match resolve_pid(args) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    let reply = match exchange(pid, line, secs_of(args, 20u64)) {
+        .Ok(r) => r
+        .Err(e) => return .Err(e)
+    }
+    let bytes = std.bytes.of_str(reply)
+    let pairs: Vec<(str, str)> = []
+    if api_sub(std.json.Cursor.new(bytes.view_of()), "settings") is .Some(list) {
+        for row in api_elems(list) {
+            let cols = api_elems(row)
+            if cols.len() != 2u64 { continue }
+            let k = try { cols[0u64].as_str()? } catch { std.json.Bad { .. } => continue }
+            let v = try { cols[1u64].as_str()? } catch { std.json.Bad { .. } => continue }
+            pairs.push((k, v))
+        }
+    }
+    .Ok(api_settings_json("game", pairs, ""))
+}
+
+// ---------- state, spawn, wait ----------
+
+/// The game's reply to `state` when its phase is one of `phases`.
+priv fn phase_now(pid: u32, phases: Vec<str>) -> Option<str> needs { WinHostSys } {
+    let line = api_request("state", [], [], [])
+    let reply = match exchange(pid, line, 3u64) { .Ok(r) => r, .Err(_) => return .None }
+    if phases.contains(api_reply_phase(reply)) { .Some(reply) } else { .None }
+}
+
+pub fn api_reply_phase(reply: str) -> str {
+    let bytes = std.bytes.of_str(reply)
+    match api_sub(std.json.Cursor.new(bytes.view_of()), "state") {
+        .Some(s) => api_field(s, "phase")
+        .None => ""
+    }
+}
+
+pub fn api_game_spawn(ctx: ApiCtx, args: ApiArgs) -> Result<str, str> needs { WinHostSys } {
+    let pid = match resolve_pid(args) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    if phase_now(pid, ["in_world"]) is .Some(reply) { return .Ok(api_response_json(reply, "already in the world")) }
+    let secs = secs_of(args, 120u64)
+    call(pid, api_request("spawn", [], [("timeout_ms", secs * 1000u64)], []), secs)
+}
+
+priv fn ok_reply(text: str) -> str { api_response_json("{\"ok\":true}", text) }
+
+pub fn api_game_wait(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Stdio, WinHostSys, WinApiSys }
+{
+    let what = match non_empty("Wait condition", args.str_or_empty("what")) {
+        .Ok(w) => w
+        .Err(e) => return .Err(e)
+    }
+    let secs = secs_of(args, 60u64)
+    let pid = match resolve_pid(args) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    if what == "world" {
+        let start = WinHostSys.tick_count()
+        loop {
+            if phase_now(pid, ["in_world", "character_creation"]) is .Some(reply) {
+                return .Ok(api_response_json(reply, "${api_reply_phase(reply)} after ${(WinHostSys.tick_count() - start) / 1000u64} s"))
+            }
+            if !win_process_alive(pid) { return .Err("ARK pid ${pid} closed before it reached the world. Check `OpenARK.exe game crash`.") }
+            if WinHostSys.tick_count() - start >= secs * 1000u64 {
+                return .Err("ARK pid ${pid} did not reach the world in ${secs} s. Check `OpenARK.exe game ui --pid ${pid}` / `game status`.")
+            }
+            WinHostSys.sleep(1000u32)
+        }
+    }
+    if what == "menu" || what == "pawn" || what == "loading_done" || what.starts_with("stack:") {
+        return call(pid, api_request("wait_for", [("what", what)], [("timeout_ms", secs * 1000u64)], []), secs)
+    }
+    match api_wait_event(ctx, pid, what, secs) {
+        .Ok(line) => .Ok(ok_reply(line))
+        .Err(e) => .Err(e)
+    }
+}
+
+// ---------- join in the running game ----------
+
+priv fn password_of(ctx: ApiCtx, args: ApiArgs, server: ApiServer) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Env, WinHostSys, WinDpapiSys }
+{
+    if args.flag("password_stdin") {
+        return match api_stdin_line(ctx, "password-stdin") {
+            .Ok(p) => match api_check_password(p) { .Ok(_) => .Ok(p), .Err(e) => .Err(e) }
+            .Err(e) => .Err(e)
+        }
+    }
+    if args.text("password") is .Some(p) {
+        return match api_check_password(p) { .Ok(_) => .Ok(p), .Err(e) => .Err(e) }
+    }
+    let saved = api_saved_password(server)
+    if saved.is_empty() && args.flag("use_saved_password") {
+        return .Err("No saved password for ${api_target_of(server)}. Join once from the OpenARK app to save one, or use --password-stdin.")
+    }
+    .Ok(saved)
+}
+
+priv fn join_request(server: ApiServer, password: str, timeout_ms: u64, join_id: str) -> str {
+    let strs: Vec<(str, str)> = [("address", server.address.clone()), ("join_id", join_id.clone())]
+    if !password.is_empty() { strs.push(("password", password.clone())) }
+    api_request("join", strs, [("timeout_ms", timeout_ms), ("query_port", server.query.to_u64())], [])
+}
+
+pub struct ApiJoined {
+    pub address: str
+    pub password_sent: bool
+    pub stages: Vec<str>
+    pub response: str
+}
+
+priv fn join_stage(win64: str) -> (str, str) needs { std.sys.Fs } {
+    let .Some(raw) = fs_try_read_text("${win64}\\${JOIN_STATE_FILENAME}") else { return ("", "") }
+    let .Some(snap) = parse_join_snapshot(raw) else { return ("", "") }
+    (snap.stage.clone(), join_line(snap))
+}
+
+priv fn join_running(ctx: ApiCtx, pid: u32, server: ApiServer, password: str, wait: bool, secs: u64) -> Result<ApiJoined, str>
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, WinHostSys, WinApiSys }
+{
+    let start = WinHostSys.tick_count()
+    let phase = match exchange(pid, api_request("state", [], [], []), 10u64) { .Ok(r) => api_reply_phase(r), .Err(_) => "" }
+    if phase != "main_menu" && phase != "in_world" && phase != "character_creation" && phase != "dead" {
+        std.sys.Stdio.eprintln("game join: waiting for the main menu")
+        if exchange(pid, api_request("wait_for", [("what", "menu")], [("timeout_ms", secs * 1000u64)], []), secs) is .Err(e) { return .Err(e) }
+    }
+    std.sys.Stdio.eprintln("game join: joining ${server.address} (query port ${server.query})")
+    let join_id = "j-${unix_now_ms()}-${WinHostSys.current_process_id()}"
+    let win64 = match api_exe_of(pid) { .Some(e) => parent_dir_of(e) ?? "", .None => "" }
+    let send_ms = if wait { secs * 1000u64 } else { 4000u64 }
+    let response = match exchange(pid, join_request(server, password, send_ms, join_id), if wait { secs } else { 14u64 }) {
+        .Ok(r) => api_response_json(r, "")
+        .Err(e) => if e.contains("join timed out") || e.contains("No answer from ARK") {
+            ok_reply("join sent to ${server.address}; follow it with `OpenARK.exe game wait world --pid ${pid}`")
+        } else {
+            return .Err(e)
+        }
+    }
+    let stages: Vec<str> = []
+    let limit = start + secs * 1000u64
+    while !win64.is_empty() {
+        let (stage, line) = join_stage(win64)
+        if !stage.is_empty() && stage != "idle" && (stages.len() == 0u64 || stages[stages.len() - 1u64] != stage) {
+            stages.push(stage.clone())
+            std.sys.Stdio.eprintln("game join: ${line}")
+        }
+        if !wait || stage == "in_world" { break }
+        if stage == "failed" || stage == "crashed" || stage == "closed" { return .Err(line) }
+        if !win_process_alive(pid) { return .Err("ARK closed during the join. Run `OpenARK.exe game crash`.") }
+        if WinHostSys.tick_count() >= limit { return .Err("The join did not reach the world in ${secs} s. ${line}") }
+        WinHostSys.sleep(250u32)
+    }
+    .Ok(ApiJoined { address: server.address.clone(), password_sent: !password.is_empty(), stages: move stages, response })
+}
+
+/// The app's Play button while ARK is open: the running game leaves where it is and joins `sv`.
+pub fn join_running_ark(pids: Vec<u32>, sv: ServerInfo, password: str, join_id: str) -> Result<str, str> needs { WinHostSys } {
+    if pids.len() != 1u64 { return .Err("ARK is open more than once. Close the ones you are not playing, then press Play again.") }
+    let line = running_join_line(sv, password, join_id)
+    running_join_answer(exchange(pids[0], line, 10u64), sv.name)
+}
+
+pub fn running_join_line(sv: ServerInfo, password: str, join_id: str) -> str {
+    join_request(ApiServer { name: sv.name.clone(), address: "${sv.host}:${sv.game_port}", query: sv.query_port }, password, 0u64, join_id)
+}
+
+/// The game answers at once and carries on by itself; a join it is still working on is no failure.
+pub fn running_join_answer(reply: Result<str, str>, name: str) -> Result<str, str> {
+    match reply {
+        .Ok(_) => .Ok("Joining $name in the ARK you have open")
+        .Err(e) => if e.contains("join timed out") { .Ok("Joining $name in the ARK you have open") }
+            else if e.contains("No answer from ARK") { .Err("ARK is open but does not answer OpenARK. Wait for its main menu, or close it, then press Play again.") }
+            else { .Err(e.clone()) }
+    }
+}
+
+pub fn api_game_join(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinDpapiSys, WinApiSys }
+{
+    let server = match api_resolve(ctx, args.str_or_empty("server")) {
+        .Ok(s) => move s
+        .Err(e) => return .Err(e)
+    }
+    let password = match password_of(ctx, args, server) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    let pid = match resolve_pid(args) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    let joined = match join_running(ctx, pid, server, password, args.flag("wait"), secs_of(args, 180u64)) {
+        .Ok(j) => move j
+        .Err(e) => return .Err(e)
+    }
+    let w = std.json.Writer.with_capacity(2048u64)
+    w.object { mut w =>
+        w.field_str("address", joined.address)
+        w.field_bool("password_sent", joined.password_sent)
+        w.field_array("stages") { mut w =>
+            for s in joined.stages { w.str(s) }
+        }
+        w.key("response")
+        mcp_raw(mut w, joined.response)
+    }
+    .Ok(w.finish())
+}
+
+// ---------- events ----------
+
+pub struct ApiEvent {
+    pub t_ms: Option<u64> = .None
+    pub kind: str
+    pub value: str = ""
+    pub from: str = ""
+    pub dialog: str = ""
+    pub dialog_kind: str = ""
+    pub map: str = ""
+    pub text: str = ""
+    pub ready: Option<u64> = .None
+    pub total: Option<u64> = .None
+}
+
+priv fn map_of(v: std.json.Cursor) -> str {
+    let raw = api_field(v, "map")
+    if raw.is_empty() { "" } else { clean_map_name(raw) }
+}
+
+/// The event one `ark-render-diag.jsonl` line stands for.
+pub fn api_event_from_diag(line: str) -> Option<ApiEvent> {
+    if !api_is_json(line) { return .None }
+    let bytes = std.bytes.of_str(line)
+    let v = std.json.Cursor.new(bytes.view_of())
+    let kind = api_field(v, "kind")
+    let msg = api_field(v, "msg")
+    let t_ms = api_parse_u64(api_field(v, "t_ms"))
+    if kind == "ui_screen" { return .Some(ApiEvent { t_ms, kind: "screen", value: api_field(v, "screen"), from: api_field(v, "from"), text: api_field(v, "top") }) }
+    if kind == "ui_dialog" {
+        let .Some(d) = api_sub(v, "dialog") else { return .None }
+        let dk = api_field(d, "kind")
+        return .Some(ApiEvent { t_ms, kind: "dialog", value: dk.clone(), dialog_kind: dk, text: "${api_field(d, "title")} ${api_field(d, "message")}".trim(), dialog: api_raw(d) })
+    }
+    if kind == "ui_dialog_closed" { return .Some(ApiEvent { t_ms, kind: "dialog_closed", value: api_field(v, "dialog_kind") }) }
+    if kind == "world_connected" { return .Some(ApiEvent { t_ms, kind: "connected", map: map_of(v) }) }
+    if kind == "world_disconnected" { return .Some(ApiEvent { t_ms, kind: "disconnected", map: map_of(v), text: api_field(v, "reason") }) }
+    if kind == "player_death" { return .Some(ApiEvent { t_ms, kind: "death", map: map_of(v) }) }
+    if kind == "player_respawn" { return .Some(ApiEvent { t_ms, kind: "respawn", map: map_of(v) }) }
+    if kind == "travel_failure" || kind == "net_failure" { return .Some(ApiEvent { t_ms, kind: "disconnected", value: api_field(v, "type"), text: msg }) }
+    if kind == "modsync_start" {
+        let total = 0u64
+        for x in msg.split(",") {
+            if api_parse_u64(x.trim()).is_some() { total += 1u64 }
+        }
+        return .Some(ApiEvent { t_ms, kind: "mods", ready: .Some(0u64), total: .Some(total), text: msg })
+    }
+    if kind == "modsync_progress" {
+        let total: Option<u64> = .None
+        let head = msg.trim().split(" ")
+        if head.len() > 0u64 && head[0u64].contains("/") { total = api_parse_u64(head[0u64].split("/")[1u64]) }
+        return .Some(ApiEvent { t_ms, kind: "mods", ready: api_parse_u64(api_field(v, "ready")), total, text: msg })
+    }
+    if kind == "modsync_ready" { return .Some(ApiEvent { t_ms, kind: "mods_ready", text: msg }) }
+    if kind == "modsync_failed" { return .Some(ApiEvent { t_ms, kind: "mods_failed", text: msg }) }
+    if kind == "payload_loaded" || kind == "payload_hotswapped" || kind == "payload_local_swap" || kind == "payload_rollback" {
+        return .Some(ApiEvent { t_ms, kind: "swap", value: kind, text: msg })
+    }
+    if kind == "chat" || kind == "chat_message" { return .Some(ApiEvent { t_ms, kind: "chat", text: msg }) }
+    if kind == "join_stage" {
+        let stage = api_field(v, "stage")
+        if stage.is_empty() { return .None }
+        return .Some(ApiEvent { t_ms, kind: "join_stage", value: stage.clone(), map: map_of(v), text: if msg.is_empty() { stage } else { msg }, ready: api_parse_u64(api_field(v, "mods_ready")), total: api_parse_u64(api_field(v, "mods_total")) })
+    }
+    .None
+}
+
+pub fn api_until_valid(spec: str) -> Result<(), str> {
+    let kind = spec.trim().split(":")[0u64].trim()
+    let kinds: [str; 15] = ["screen", "dialog", "dialog_closed", "join_stage", "connected", "disconnected", "death", "respawn", "chat", "mods", "mods_ready", "mods_failed", "swap", "crash", "closed"]
+    if kind == "any" { return .Ok(()) }
+    for i in 0..15u64 {
+        if kinds[i] == kind { return .Ok(()) }
+    }
+    .Err("unknown event '${kind}'; use any, or one of: screen, dialog, dialog_closed, join_stage, connected, disconnected, death, respawn, chat, mods, mods_ready, mods_failed, swap, crash, closed (optionally kind:value, e.g. screen:main_menu)")
+}
+
+pub fn api_event_matches(e: ApiEvent, spec: str) -> bool {
+    let s = spec.trim()
+    if s == "any" { return true }
+    let kind = s.split(":")[0u64].clone()
+    if e.kind != kind.trim() { return false }
+    if !s.contains(":") { return true }
+    let want = s[(kind.len() + 1u64)..s.len()].trim()
+    want.is_empty() || e.value == want || e.dialog_kind == want || (!e.text.is_empty() && ascii_lower(e.text).contains(ascii_lower(want)))
+}
+
+pub fn api_event_json(e: ApiEvent) -> str {
+    let w = std.json.Writer.with_capacity(256u64)
+    w.object { mut w =>
+        if e.t_ms is .Some(t) { w.field_u64("t_ms", t) } else { w.field_null("t_ms") }
+        w.field_str("kind", e.kind)
+        if e.value.is_empty() { w.field_null("value") } else { w.field_str("value", e.value) }
+        if e.from.is_empty() { w.field_null("from") } else { w.field_str("from", e.from) }
+        if e.dialog.is_empty() {
+            w.field_null("dialog")
+        } else {
+            w.key("dialog")
+            mcp_raw(mut w, e.dialog)
+        }
+        if e.map.is_empty() { w.field_null("map") } else { w.field_str("map", e.map) }
+        if e.text.is_empty() { w.field_null("text") } else { w.field_str("text", e.text) }
+        if e.ready is .Some(n) { w.field_u64("ready", n) } else { w.field_null("ready") }
+        if e.total is .Some(n) { w.field_u64("total", n) } else { w.field_null("total") }
+    }
+    w.finish()
+}
+
+/// The newest session's last `max` events.
+pub fn api_recent_events(win64: str, max: u64) -> Vec<str> needs { std.sys.Fs } {
+    let stamps: Vec<u64> = []
+    let lines: Vec<str> = []
+    api_current_session(api_log_lines(api_read_log("${win64}\\${DIAG_LOG_FILE}")), true, mut stamps, mut lines)
+    let out: Vec<str> = []
+    for l in lines {
+        if api_event_from_diag(l) is .Some(e) { out.push(api_event_json(e)) }
+    }
+    api_tail(out, max)
+}
+
+priv fn game_win64(ctx: ApiCtx, pid: u32) -> Result<str, str> needs { std.sys.Fs, WinHostSys, WinApiSys } {
+    if api_exe_of(pid) is .Some(exe) && ascii_lower(exe).ends_with("\\shootergame.exe") && parent_dir_of(exe) is .Some(dir) { return .Ok(dir) }
+    api_pick_win64(ctx, ApiArgs {})
+}
+
+/// Follows the diag log until an event matches `until`, the game ends or `secs` pass.
+/// Returns (events, matched, why it stopped).
+priv fn follow(win64: str, pid: u32, until: str, secs: u64, live: bool) -> Result<(Vec<str>, str, str), str>
+    needs { std.sys.Fs, std.sys.Stdio, WinHostSys }
+{
+    let path = "${win64}\\${DIAG_LOG_FILE}"
+    let cursor = try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0u64 }
+    let start = WinHostSys.tick_count()
+    let seen: Vec<str> = []
+    loop {
+        let running = win_process_alive(pid)
+        let (lines, next) = read_new_lines(path, cursor)
+        cursor = next
+        let events: Vec<ApiEvent> = []
+        for l in lines {
+            if api_event_from_diag(l) is .Some(e) { events.push(move e) }
+        }
+        if !running { events.push(ApiEvent { kind: "closed", text: "ARK pid ${pid} is no longer running" }) }
+        for e in events {
+            let json = api_event_json(e)
+            if live {
+                let _ = api_write_out("${json}\n")
+            }
+            if !until.is_empty() && api_event_matches(e, until) { return .Ok((api_tail(seen, 2000u64), json, "matched")) }
+            if !live { seen.push(json.clone()) }
+            if e.kind == "closed" || e.kind == "crash" {
+                if !until.is_empty() && !until.starts_with("crash") && !until.starts_with("closed") && until != "any" {
+                    return .Err("ARK ${e.kind}: ${e.text} (before `${until}` happened)")
+                }
+                return .Ok((api_tail(seen, 2000u64), "", if e.kind == "crash" { "crashed" } else { "closed" }))
+            }
+        }
+        if WinHostSys.tick_count() - start >= secs * 1000u64 {
+            if !until.is_empty() { return .Err("No `${until}` event within ${secs} s. Check `OpenARK.exe game ui` / `game status`.") }
+            return .Ok((api_tail(seen, 2000u64), "", "timeout"))
+        }
+        WinHostSys.sleep(250u32)
+    }
+}
+
+/// `screen:<name>` already showing counts as the event.
+priv fn already_on_screen(pid: u32, spec: str) -> Option<ApiEvent> needs { WinHostSys } {
+    if !spec.starts_with("screen:") { return .None }
+    let want = spec[7u64..spec.len()].trim()
+    let reply = match exchange(pid, api_request("ui", [], [], []), 5u64) { .Ok(r) => r, .Err(_) => return .None }
+    if api_reply_screen(reply) != want { return .None }
+    .Some(ApiEvent { kind: "screen", value: want, text: "already on this screen" })
+}
+
+pub fn api_reply_screen(reply: str) -> str {
+    let bytes = std.bytes.of_str(reply)
+    match api_sub(std.json.Cursor.new(bytes.view_of()), "ui") {
+        .Some(u) => api_field(u, "screen")
+        .None => ""
+    }
+}
+
+pub fn api_event_line(v: std.json.Cursor) -> str {
+    let s = api_field(v, "kind")
+    for k in ["value", "map"] {
+        let x = api_field(v, k)
+        if !x.is_empty() { s.push(" ${x}") }
+    }
+    let from = api_field(v, "from")
+    if !from.is_empty() { s.push(" (from ${from})") }
+    let ready = api_field(v, "ready")
+    let total = api_field(v, "total")
+    if !ready.is_empty() && !total.is_empty() { s.push(" ${ready}/${total}") }
+    let text = api_field(v, "text")
+    if !text.is_empty() { s.push(": ${text}") }
+    s
+}
+
+pub fn api_wait_event(ctx: ApiCtx, pid: u32, spec: str, secs: u64) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Stdio, WinHostSys, WinApiSys }
+{
+    if api_until_valid(spec) is .Err(e) { return .Err(e) }
+    let matched = ""
+    if already_on_screen(pid, spec) is .Some(e) {
+        matched = api_event_json(e)
+    } else {
+        let win64 = match game_win64(ctx, pid) {
+            .Ok(w) => w
+            .Err(e) => return .Err(e)
+        }
+        match follow(win64, pid, spec, secs, false) {
+            .Ok(r) => { matched = r.1.clone() }
+            .Err(e) => return .Err(e)
+        }
+    }
+    let bytes = std.bytes.of_str(matched)
+    .Ok(api_event_line(std.json.Cursor.new(bytes.view_of())))
+}
+
+priv fn events_json(events: Vec<str>, matched: str, stopped: str) -> str {
+    let w = std.json.Writer.with_capacity(4096u64)
+    w.object { mut w =>
+        w.field_array("events") { mut w =>
+            for e in events { mcp_raw(mut w, e) }
+        }
+        if matched.is_empty() {
+            w.field_null("matched")
+        } else {
+            w.key("matched")
+            mcp_raw(mut w, matched)
+        }
+        w.field_str("stopped", stopped)
+    }
+    w.finish()
+}
+
+pub fn api_game_events(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Stdio, WinHostSys, WinApiSys }
+{
+    let until = args.str_or_empty("until")
+    let has_until = args.flag("until")
+    if has_until && api_until_valid(until) is .Err(e) { return .Err(e) }
+    let pid = match resolve_pid(args) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    let follow_flag = args.flag("follow")
+    if has_until && !follow_flag && already_on_screen(pid, until) is .Some(e) {
+        return .Ok(events_json([], api_event_json(e), "matched"))
+    }
+    let win64 = match game_win64(ctx, pid) {
+        .Ok(w) => w
+        .Err(e) => return .Err(e)
+    }
+    if !follow_flag && !has_until {
+        return .Ok(events_json(api_recent_events(win64, std.num.clamp(args.number("recent") ?? 20u64, 1u64, 2000u64)), "", "recent"))
+    }
+    let events: Vec<str> = []
+    if args.number("recent") is .Some(n) && n > 0u64 { events = api_recent_events(win64, std.num.min(n, 2000u64)) }
+    let secs = std.num.clamp(args.number("timeout") ?? (if has_until { 60u64 } else { 3600u64 }), 1u64, 86400u64)
+    let (more, matched, stopped) = match follow(win64, pid, until, secs, args.flag("live")) {
+        .Ok(r) => r
+        .Err(e) => return .Err(e)
+    }
+    for e in more { events.push(e.clone()) }
+    .Ok(events_json(api_tail(events, 2000u64), matched, stopped))
+}
+
+// ---------- goto ----------
+
+/// `from|action|to|goal`: the step each screen takes toward a goal.
+pub fn api_goto_edges() -> Vec<str> {
+    [
+        "inventory|click:close|in-world|in-world",
+        "engrams|click:close|in-world|in-world",
+        "tribe|click:close|in-world|in-world",
+        "map|close|in-world|in-world",
+        "chat|close|in-world|in-world",
+        "pause|click:resume|in-world|in-world",
+        "options|click:cancel|pause|in-world",
+        "dead|spawn|in-world|in-world",
+        "character_creation|spawn|in-world|in-world",
+        "main-menu|join|in-world|in-world",
+        "server_browser|close|main-menu|main-menu",
+        "server_browser|join|in-world|in-world",
+        "password|fill:password|password|in-world",
+        "password|click:cancel|server_browser|main-menu",
+        "connecting|wait:screen:in_world|in-world|in-world",
+        "connecting|wait:screen:main_menu|main-menu|main-menu",
+        "loading|wait:screen:in_world|in-world|in-world",
+        "loading|wait:screen:main_menu|main-menu|main-menu",
+        "mod_download|wait:screen:in_world|in-world|in-world",
+        "mod_download|wait:screen:main_menu|main-menu|main-menu",
+        "dialog|close|main-menu|main-menu",
+        "dialog|close|main-menu|in-world",
+        "in-world|disconnect|main-menu|main-menu",
+        "inventory|disconnect|main-menu|main-menu",
+        "pause|click:quit|main-menu|main-menu",
+    ]
+}
+
+/// (goal, server): `in-world`, `main-menu` or `server:<host:port>`.
+pub fn api_goto_goal(raw: str) -> Result<(str, str), str> {
+    let r = raw.trim()
+    if r == "in-world" || r == "in_world" { return .Ok(("in-world", "")) }
+    if r == "main-menu" || r == "main_menu" { return .Ok(("main-menu", "")) }
+    if r.starts_with("server:") { return .Ok(("in-world", r[7u64..r.len()].trim())) }
+    .Err("unknown goto goal '${r}'; use in-world, main-menu or server:<host:port>")
+}
+
+pub fn api_next_edge(screen: str, goal: str) -> Option<(str, str)> {
+    if screen == goal { return .None }
+    let from = if screen.starts_with("dialog:") { "dialog" } else { screen.clone() }
+    for row in api_goto_edges() {
+        let c = row.split("|")
+        if c[0u64] == from && c[3u64] == goal { return .Some((c[1u64].clone(), c[2u64].clone())) }
+    }
+    .None
+}
+
+pub fn api_screen_key(screen: str, dialog_kind: str) -> str {
+    if screen == "main_menu" { return "main-menu" }
+    if screen == "in_world" { return "in-world" }
+    if screen == "dialog" { return "dialog:${if dialog_kind.is_empty() { "notice" } else { dialog_kind }}" }
+    screen.clone()
+}
+
+priv struct ApiScreen {
+    key: str
+    title: str
+    message: str
+    reply: str
+}
+
+priv fn ui_of(pid: u32) -> Result<ApiScreen, str> needs { WinHostSys } {
+    let reply = match exchange(pid, api_request("ui", [], [], []), 10u64) {
+        .Ok(r) => r
+        .Err(e) => return .Err(e)
+    }
+    let bytes = std.bytes.of_str(reply)
+    let .Some(ui) = api_sub(std.json.Cursor.new(bytes.view_of()), "ui") else { return .Err("the game answered `ui` without a screen; update the payload") }
+    let kind = ""
+    let title = ""
+    let message = ""
+    if api_sub(ui, "dialog") is .Some(d) {
+        kind = api_field(d, "kind")
+        title = api_field(d, "title")
+        message = api_field(d, "message")
+    }
+    .Ok(ApiScreen { key: api_screen_key(api_field(ui, "screen"), kind), title, message, reply })
+}
+
+pub fn api_game_goto(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinDpapiSys, WinApiSys }
+{
+    let raw_goal = args.str_or_empty("goal")
+    let (goal, server) = match api_goto_goal(raw_goal) {
+        .Ok(g) => g
+        .Err(e) => return .Err(e)
+    }
+    let pid = match resolve_pid(args) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    let start_at = WinHostSys.tick_count()
+    let budget = secs_of(args, 180u64) * 1000u64
+    let password = ""
+    if !server.is_empty() {
+        let target = match api_resolve(ctx, server) {
+            .Ok(s) => move s
+            .Err(e) => return .Err(e)
+        }
+        match password_of(ctx, args, target) {
+            .Ok(p) => { password = p }
+            .Err(e) => return .Err(e)
+        }
+    } else if args.flag("password_stdin") {
+        match api_stdin_line(ctx, "password-stdin") {
+            .Ok(p) => { password = p }
+            .Err(e) => return .Err(e)
+        }
+    } else {
+        password = args.str_or_empty("password")
+    }
+    let steps: Vec<(str, str, str, str)> = []
+    let retried = false
+    let filled = false
+    let last = ok_reply("")
+    loop {
+        let screen = match ui_of(pid) {
+            .Ok(s) => move s
+            .Err(e) => return .Err(e)
+        }
+        let key = screen.key.clone()
+        if key == goal {
+            let w = std.json.Writer.with_capacity(4096u64)
+            w.object { mut w =>
+                w.field_str("goal", raw_goal)
+                if server.is_empty() { w.field_null("server") } else { w.field_str("server", server) }
+                w.field_str("screen", key)
+                w.field_array("steps") { mut w =>
+                    for s in steps {
+                        w.object { mut w =>
+                            w.field_str("from", s.0)
+                            w.field_str("action", s.1)
+                            w.field_str("to", s.2)
+                            w.field_str("why", s.3)
+                        }
+                    }
+                }
+                w.key("response")
+                mcp_raw(mut w, last)
+            }
+            return .Ok(w.finish())
+        }
+        let elapsed = WinHostSys.tick_count() - start_at
+        if elapsed >= budget { return .Err("goto ${raw_goal} timed out at screen:${key} after ${steps.len()} step(s)") }
+        if steps.len() > 64u64 { return .Err("goto ${raw_goal} gave up after ${steps.len()} steps: the screen is not changing (${key})") }
+        let left = std.num.max((budget - elapsed) / 1000u64, 5u64)
+        let action = ""
+        let to = ""
+        let why = ""
+        if key.starts_with("dialog:") {
+            let kind = key[7u64..key.len()].clone()
+            let message = "${screen.title} ${screen.message}".trim()
+            if kind == "password" {
+                if password.is_empty() { return .Err("goto ${raw_goal} needs the server password for the password dialog. Give --password-stdin (CLI), --password (MCP) or --use-saved-password.") }
+                action = "fill:password"
+                to = key.clone()
+                why = "dialog rule: password"
+            } else if kind == "mod_mismatch" {
+                return .Err("goto ${raw_goal} refused at screen:${key}: ${message}. Update the server's mods in the app, then run it again.")
+            } else if kind == "timeout" && ascii_lower(message).contains("connect") {
+                if retried { return .Err("goto ${raw_goal} gave up: connection timeout persisted after one retry") }
+                retried = true
+                action = "close"
+                to = "main-menu"
+                why = "dialog rule: timeout — ${message} (retrying the join once)"
+            } else if kind == "error" || kind == "timeout" || kind == "notice" || kind == "confirm" {
+                action = "close"
+                to = "main-menu"
+                why = "dialog rule: ${kind} — ${message}"
+            } else {
+                return .Err("goto ${raw_goal} refused at screen:${key}: dialog '${kind}' (${message}) has no safe automatic step")
+            }
+        } else if key == "password" && filled {
+            action = "click:accept"
+            to = "connecting"
+            why = "edge: accept the password"
+        } else {
+            let .Some(edge) = api_next_edge(key, goal) else { return .Err("goto ${raw_goal} refused: no `game goto` edge from screen:${key}. Run `OpenARK.exe game ui` for every control.") }
+            action = edge.0.clone()
+            to = edge.1.clone()
+            why = "edge table"
+        }
+        std.sys.Stdio.eprintln("[goto] ${key} --${action}--> ${to}")
+        if action == "join" {
+            if server.is_empty() { return .Err("goto ${raw_goal} needs a server:<host:port> goal to join from screen:${key}") }
+            let target = match api_resolve(ctx, server) {
+                .Ok(s) => move s
+                .Err(e) => return .Err(e)
+            }
+            match join_running(ctx, pid, target, password, true, left) {
+                .Ok(j) => {
+                    last = j.response.clone()
+                    why = "joined ${j.address} (stages: ${std.text.join(j.stages, " -> ")})"
+                }
+                .Err(e) => {
+                    // A failed join leaves a dialog the next pass handles.
+                    let after = match ui_of(pid) { .Ok(s) => s.key.clone(), .Err(_) => "" }
+                    if !after.starts_with("dialog:") && after != "password" { return .Err(e) }
+                }
+            }
+        } else if action.starts_with("wait:") {
+            match api_wait_event(ctx, pid, action[5u64..action.len()].clone(), left) {
+                .Ok(_) => {}
+                .Err(e) => return .Err(e)
+            }
+        } else {
+            let line = if action.starts_with("click:") {
+                api_request("ui_click", [("target", action[6u64..action.len()].clone())], [], [])
+            } else if action == "close" {
+                api_request("ui_close", [], [], [])
+            } else if action == "fill:password" {
+                if password.is_empty() { return .Err("goto ${raw_goal} needs the server password at screen:password") }
+                if filled { return .Err("goto ${raw_goal} gave up: still asked for the password after filling it (wrong password?)") }
+                filled = true
+                api_request("ui_fill", [("field", "password"), ("text", password.clone())], [], [])
+            } else if action == "spawn" {
+                api_request("spawn", [], [("timeout_ms", left * 1000u64)], [])
+            } else {
+                api_request("disconnect", [], [], [])
+            }
+            match exchange(pid, line, left) {
+                .Ok(r) => { last = api_response_json(r, "") }
+                .Err(e) => return .Err(e)
+            }
+        }
+        steps.push((key, action, to, why))
+    }
+}
+
+// ---------- screenshot ----------
+
+/// CRC-32 (PNG chunks).
+pub fn api_crc32(data: [u8]) -> u32 {
+    let table: Vec<u32> = Vec.with_capacity(256u64)
+    for n in 0..256u64 {
+        let c = n.to_u32()
+        for _ in 0u64..8u64 {
+            c = if (c & 1u32) != 0u32 { 0xEDB8_8320u32 ^ (c >> 1u32) } else { c >> 1u32 }
+        }
+        table.push(c)
+    }
+    let crc = 0xFFFF_FFFFu32
+    for i in 0..data.len() {
+        crc = table[((crc ^ data[i].to_u32()) & 0xFFu32).to_u64()] ^ (crc >> 8u32)
+    }
+    crc ^ 0xFFFF_FFFFu32
+}
+
+priv fn put_be32(mut out: std.bytes.Bytes, v: u32) {
+    out.push_byte((v >> 24u32).to_u8())
+    out.push_byte(((v >> 16u32) & 0xFFu32).to_u8())
+    out.push_byte(((v >> 8u32) & 0xFFu32).to_u8())
+    out.push_byte((v & 0xFFu32).to_u8())
+}
+
+priv fn put_chunk(mut out: std.bytes.Bytes, kind: str, data: [u8]) {
+    put_be32(mut out, data.len().to_u32())
+    let body = std.bytes.Bytes.with_capacity(data.len() + 4u64)
+    body.push_str(kind)
+    body.push_bytes(data)
+    out.push_bytes(body.view_of())
+    put_be32(mut out, api_crc32(body.view_of()))
+}
+
+/// An 8-bit RGB PNG of top-down BGRA pixels, in stored (uncompressed) deflate blocks.
+pub fn api_png_from_bgra(width: u64, height: u64, bgra: [u8]) -> Vec<u8> {
+    let raw = std.bytes.Bytes.with_capacity((width * 3u64 + 1u64) * height)
+    for y in 0..height {
+        raw.push_byte(0u8)
+        for x in 0..width {
+            let at = (y * width + x) * 4u64
+            raw.push_byte(bgra[at + 2u64])
+            raw.push_byte(bgra[at + 1u64])
+            raw.push_byte(bgra[at])
+        }
+    }
+    let data = raw.view_of()
+    let z = std.bytes.Bytes.with_capacity(data.len() + data.len() / 65535u64 * 5u64 + 16u64)
+    z.push_byte(0x78u8)
+    z.push_byte(0x01u8)
+    let at = 0u64
+    loop {
+        let n = std.num.min(data.len() - at, 65535u64)
+        z.push_byte(if at + n == data.len() { 1u8 } else { 0u8 })
+        z.push_byte((n & 0xFFu64).to_u8())
+        z.push_byte((n >> 8u64).to_u8())
+        z.push_byte(((65535u64 - n) & 0xFFu64).to_u8())
+        z.push_byte(((65535u64 - n) >> 8u64).to_u8())
+        z.push_bytes(data[at..at + n])
+        at += n
+        if at == data.len() { break }
+    }
+    let a = 1u32
+    let b = 0u32
+    for i in 0..data.len() {
+        a = (a + data[i].to_u32()) % 65521u32
+        b = (b + a) % 65521u32
+    }
+    put_be32(mut z, (b << 16u32) | a)
+    let out = std.bytes.Bytes.with_capacity(z.len() + 128u64)
+    for byte in [0x89u8, 0x50u8, 0x4Eu8, 0x47u8, 0x0Du8, 0x0Au8, 0x1Au8, 0x0Au8] { out.push_byte(byte) }
+    let header = std.bytes.Bytes.new()
+    put_be32(mut header, width.to_u32())
+    put_be32(mut header, height.to_u32())
+    for byte in [8u8, 2u8, 0u8, 0u8, 0u8] { header.push_byte(byte) }
+    put_chunk(mut out, "IHDR", header.view_of())
+    put_chunk(mut out, "IDAT", z.view_of())
+    let none = std.bytes.Bytes.new()
+    put_chunk(mut out, "IEND", none.view_of())
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The window's own pixels (`PrintWindow`), top-down BGRA.
+priv fn grab_window(window: u64, width: u64, height: u64) -> Option<Vec<u8>> needs { WinHostSys, WinApiSys } {
+    let screen = WinApiSys.get_dc(0u64)
+    if screen == 0u64 { return .None }
+    defer { let _ = WinApiSys.release_dc(0u64, screen) }
+    let memory = WinApiSys.memory_dc(screen)
+    if memory == 0u64 { return .None }
+    defer { let _ = WinApiSys.delete_dc(memory) }
+    // BITMAPINFOHEADER (40 bytes) plus one colour entry; negative height = top-down, 1 plane, 32 bpp.
+    let info = std.bytes.Bytes.new()
+    info.push_u32_le(40u32)
+    info.push_u32_le(width.to_u32())
+    info.push_u32_le(0u32.wrapping_sub(height.to_u32()))
+    info.push_u16_le(1u16)
+    info.push_u16_le(32u16)
+    for _ in 0u64..7u64 { info.push_u32_le(0u32) }
+    let bits = WinU64 {}
+    let bitmap = WinApiSys.dib_section(memory, info.view_of(), 0u32, mut bits, 0u64, 0u32)
+    if bitmap == 0u64 || bits.value == 0u64 { return .None }
+    defer { let _ = WinApiSys.delete_object(bitmap) }
+    let old = WinApiSys.select_object(memory, bitmap)
+    // PW_RENDERFULLCONTENT
+    let ok = WinApiSys.print_window(window, memory, 2u32)
+    let n = width * height * 4u64
+    let pixels = std.bytes.Bytes.zeroed(n)
+    if ok != 0i32 { WinHostSys.mem_read(mut pixels.slice_mut(0u64, n), bits.value, n) }
+    let _ = WinApiSys.select_object(memory, old)
+    if ok == 0i32 { return .None }
+    .Some(std.bytes.Bytes.into_vec(move pixels))
+}
+
+priv fn is_blank(bgra: Vec<u8>) -> bool {
+    let i = 0u64
+    while i + 2u64 < bgra.len() {
+        if bgra[i] != 0u8 || bgra[i + 1u64] != 0u8 || bgra[i + 2u64] != 0u8 { return false }
+        i += 4u64
+    }
+    true
+}
+
+pub fn api_game_screenshot(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
+    needs { std.sys.Fs, WinHostSys, WinApiSys }
+{
+    let path = match non_empty("Screenshot path", args.str_or_empty("path")) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    let pid = match resolve_pid(args) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    let window = 0u64
+    let width = 0u64
+    let height = 0u64
+    for candidate in api_windows_of(pid) {
+        if WinApiSys.window_visible(candidate) == 0i32 { continue }
+        let r = WinRect {}
+        if WinApiSys.window_rect(candidate, mut r) == 0i32 || r.right <= r.left || r.bottom <= r.top { continue }
+        let w = (r.right - r.left).to_u64()
+        let h = (r.bottom - r.top).to_u64()
+        if w >= 200u64 && h >= 150u64 && w <= 16384u64 && h <= 16384u64 && w * h > width * height {
+            window = candidate
+            width = w
+            height = h
+        }
+    }
+    if window == 0u64 { return .Err("Found no visible game window for pid ${pid}. Is ARK running and not minimized?") }
+    let shot: Option<Vec<u8>> = .None
+    for _ in 0u64..6u64 {
+        if grab_window(window, width, height) is .Some(pixels) && !is_blank(pixels) {
+            shot = .Some(move pixels)
+            break
+        }
+        WinHostSys.sleep(1000u32)
+    }
+    let .Some(pixels) = shot else { return .Err("Capturing the game window produced a blank image (the world may still be loading its first presented frame; retry in a few seconds).") }
+    let png = api_png_from_bgra(width, height, pixels.view_of())
+    let bytes = png.len()
+    let wrote = try {
+        if parent_dir_of(path) is .Some(dir) { std.sys.Fs.make_dir_all(dir)? }
+        std.sys.Fs.write(path, png)?
+        true
+    } catch { std.sys.IoError { .. } => false }
+    if !wrote { return .Err("Failed writing ${path}.") }
+    .Ok(ok_reply("${path} (${width}x${height}, ${bytes} bytes)"))
+}
+
+// ---------- text ----------
+
+priv fn list_of(v: std.json.Cursor, key: str) -> str {
+    let out: Vec<str> = []
+    if api_sub(v, key) is .Some(list) {
+        for item in api_elems(list) {
+            let s = try { item.as_str()? } catch { std.json.Bad { .. } => continue }
+            out.push(s)
+        }
+    }
+    std.text.join(out, ", ")
+}
+
+/// An `AgentResponse` as the v0.1.x CLI printed it.
+pub fn api_agent_text(v: std.json.Cursor) -> str {
+    let lines: Vec<str> = []
+    let text = api_field(v, "text")
+    if !text.is_empty() { lines.push(text) }
+    if api_sub(v, "state") is .Some(s) {
+        lines.push("phase: ${api_field(s, "phase")} · map: ${api_field(s, "map")} · fps: ${api_field(s, "fps")}")
+        let server = api_field(s, "server")
+        if !server.is_empty() { lines.push("server: ${server}") }
+        if api_sub(s, "player") is .Some(p) {
+            lines.push("level: ${api_field(p, "level")} · xp: ${api_field(p, "xp")} · unspent points: ${api_field(p, "unspent_points")} · engram points: ${api_field(p, "engram_points")}")
+            if api_sub(p, "stats") is .Some(stats) {
+                for st in api_elems(stats) {
+                    let c = api_elems(st)
+                    if c.len() != 3u64 { continue }
+                    let name = try { c[0u64].as_str()? } catch { std.json.Bad { .. } => continue }
+                    lines.push("  ${name}: ${api_raw(c[1u64])}/${api_raw(c[2u64])}")
+                }
+            }
+        }
+    }
+    if api_sub(v, "settings") is .Some(rows) {
+        for r in api_elems(rows) {
+            let c = api_elems(r)
+            if c.len() != 2u64 { continue }
+            let k = try { c[0u64].as_str()? } catch { std.json.Bad { .. } => continue }
+            let val = try { c[1u64].as_str()? } catch { std.json.Bad { .. } => continue }
+            lines.push("${k}=${val}")
+        }
+    }
+    if api_sub(v, "servers") is .Some(rows) {
+        for r in api_elems(rows) {
+            lines.push("${api_pad(api_field(r, "name"), 40u64)} ${api_pad(api_field(r, "address"), 16u64)} ${api_field(r, "players")}/${api_field(r, "max_players")} players, ${api_field(r, "ping")} ms${if api_field(r, "password") == "yes" { " (password)" } else { "" }}")
+        }
+    }
+    if api_sub(v, "engrams") is .Some(rows) {
+        for r in api_elems(rows) {
+            let note = if api_field(r, "learned") == "yes" { " — learned" } else if api_field(r, "learnable") == "yes" { " — learnable" } else { "" }
+            lines.push("${api_field(r, "name")} (level ${api_field(r, "level")}, ${api_field(r, "cost")} pts)${note}")
+        }
+    }
+    if api_sub(v, "ui") is .Some(ui) {
+        lines.push("screen: ${api_field(ui, "screen")} · phase: ${api_field(ui, "phase")}")
+        if api_sub(ui, "dialog") is .Some(d) { lines.push("dialog (${api_field(d, "kind")}): ${api_field(d, "title")} ${api_field(d, "message")}".trim()) }
+        if api_sub(ui, "controls") is .Some(controls) {
+            for c in api_elems(controls) {
+                lines.push("control: ${api_field(c, "id")} (${api_field(c, "kind")}, ${api_field(c, "label")}, ${if api_field(c, "enabled") == "yes" { "enabled" } else { "not built yet" }})")
+            }
+        }
+        for key in ["buttons", "fields"] {
+            let joined = list_of(ui, key)
+            if !joined.is_empty() { lines.push("${key}: ${joined}") }
+        }
+    }
+    if lines.len() == 0u64 { "ok" } else { std.text.join(lines, "\n") }
+}

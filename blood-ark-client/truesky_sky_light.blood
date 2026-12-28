@@ -1,0 +1,323 @@
+/// The sky keyframer's CPU lighting: the sunlight, ambient, moonlight and starlight seen from
+/// 2 km, whose sum sets each sky keyframe's brightness. Read from `SimulSky_MD.dll`'s machine
+/// code, in stock's single precision.
+/// @derived SimulSky_MD.dll simul::sky::SkyKeyframer::CalcBrightnessForKeyframe, simul::sky::Sky
+namespace blood_ark_client
+
+/// @derived SimulSky_MD.dll simul::sky::float4
+@derive(Copy)
+pub struct TsFloat4 {
+    pub x: f32
+    pub y: f32
+    pub z: f32
+    pub w: f32
+}
+
+/// @derived SimulSky_MD.dll simul::sky::float4
+pub fn ts_f4(x: f32, y: f32, z: f32, w: f32) -> TsFloat4 { TsFloat4 { x, y, z, w } }
+
+/// @derived SimulSky_MD.dll simul::sky::float4 operator+
+priv fn ts_add(a: TsFloat4, b: TsFloat4) -> TsFloat4 { ts_f4(a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w) }
+
+/// @derived SimulSky_MD.dll simul::sky::float4 operator*
+priv fn ts_mul(a: TsFloat4, b: TsFloat4) -> TsFloat4 { ts_f4(a.x * b.x, a.y * b.y, a.z * b.z, a.w * b.w) }
+
+/// @derived SimulSky_MD.dll simul::sky::float4 operator* (float)
+priv fn ts_scale(a: TsFloat4, s: f32) -> TsFloat4 { ts_f4(a.x * s, a.y * s, a.z * s, a.w * s) }
+
+/// Exponential that is exactly zero below -10.
+/// @derived SimulSky_MD.dll FUN_18002eb50
+priv fn ts_exp_cut(v: f32) -> f32 { if v < -10.0f32 { 0.0f32 } else { std.f32.exp(v) } }
+
+/// Exponential with its argument held to -10..10.
+/// @derived SimulSky_MD.dll simul::sky::Exp
+priv fn ts_exp_held(v: f32) -> f32 {
+    std.f32.exp(if v < -10.0f32 { -10.0f32 } else if v > 10.0f32 { 10.0f32 } else { v })
+}
+
+/// @derived SimulSky_MD.dll FUN_1800670f0
+priv fn ts_unit(v: f32) -> f32 { if v < 0.0f32 { 0.0f32 } else if v > 1.0f32 { 1.0f32 } else { v } }
+
+/// What the lighting reads of a `Sky` and a keyframe: the haze layer, the scattering
+/// coefficients, the lights and their directions.
+/// @derived SimulSky_MD.dll simul::sky::HazeStruct, ??0BaseSky@sky@simul
+pub struct TsSkyAir {
+    pub atmosphere: TsAtmosphere
+    /// Amount of haze, its base and scale height (km) and its eccentricity.
+    pub haze: f32
+    pub haze_base_km: f32
+    pub haze_scale_km: f32
+    pub eccentricity: f32
+    /// Mie coefficients before the haze amount.
+    pub mie: TsFloat4
+    pub rayleigh: TsFloat4
+    /// Ozone coefficients times the ozone strength.
+    pub ozone: TsFloat4
+    pub sun_irradiance: TsFloat4
+    pub starlight: TsFloat4
+    pub sun_dir: (f32, f32, f32)
+    pub moon_dir: (f32, f32, f32)
+    /// Cloud overcast below `overcast_base_km + overcast_height_km`; amount 0 is a clear sky.
+    pub overcast: f32 = 0.0f32
+    pub overcast_base_km: f32 = 0.0f32
+    pub overcast_height_km: f32 = 1.0f32
+}
+
+/// The two CPU tables the lighting reads.
+/// @derived SimulSky_MD.dll Sky::MakeSkyLookupTable, Sky::MakeDensityLookupTable
+pub struct TsLightTables {
+    pub optical: Vec<f32>
+    pub density: Vec<f32>
+}
+
+/// @derived SimulSky_MD.dll Sky::MakeSkyLookupTable, Sky::MakeDensityLookupTable
+pub fn ts_light_tables(a: TsAtmosphere) -> TsLightTables {
+    TsLightTables { optical: ts_optical_depth_table(a), density: ts_density_table(a) }
+}
+
+/// Clamped index and fraction of a coordinate in a table `size` wide.
+/// @derived SimulSky_MD.dll Texture2D4::Get, Texture1D4::Get
+priv fn ts_cell(coord: f32, size: u32) -> (u64, u64, f32) {
+    let at = coord * size.to_u64().to_f64().to_f32()
+    let low: u64 = if at <= 0.0f32 { 0u64 } else { at.to_u64() }
+    let base = if at <= 0.0f32 { -1.0f32 } else { low.to_f64().to_f32() }
+    let top = size.to_u64() - 1u64
+    let first = if low > top { top } else { low }
+    let second = if at <= 0.0f32 { 0u64 } else if low + 1u64 > top { top } else { low + 1u64 }
+    (first, second, at - base)
+}
+
+/// Air, the clear part of the sun disc and ozone along a ray.
+/// @derived SimulSky_MD.dll Sky::Lookup, Texture2D4::Get
+priv fn ts_lookup(air: TsSkyAir, t: TsLightTables, elevation: f32, km: f32) -> (f32, f32, f32) {
+    let size = air.atmosphere.size
+    let (x0, x1, fx) = ts_cell(ts_unit(std.f32.sin(elevation) * 0.5f32 + 0.5f32), size)
+    let (y0, y1, fy) = ts_cell(ts_unit(km / air.atmosphere.top_km), size)
+    let out = Vec.filled(3u64, 0.0f32)
+    for i in 0u64..3u64 {
+        let c = if i == 2u64 { 3u64 } else { i }
+        let row0 = y0 * size.to_u64()
+        let row1 = y1 * size.to_u64()
+        let a = t.optical[(row0 + x0) * 4u64 + c]
+        let b = t.optical[(row0 + x1) * 4u64 + c]
+        let d = t.optical[(row1 + x0) * 4u64 + c]
+        let e = t.optical[(row1 + x1) * 4u64 + c]
+        let low = (b - a) * fx + a
+        let high = (e - d) * fx + d
+        out[i] = (high - low) * fy + low
+    }
+    (out[0u64], out[1u64], out[2u64])
+}
+
+/// Air density and ozone at an altitude.
+/// @derived SimulSky_MD.dll Sky::LookupDensities, Texture1D4::Get
+priv fn ts_densities(air: TsSkyAir, t: TsLightTables, km: f32) -> (f32, f32) {
+    let (x0, x1, f) = ts_cell(ts_unit(km / air.atmosphere.top_km), air.atmosphere.size)
+    let a = t.density[x0 * 4u64]
+    let b = t.density[x1 * 4u64]
+    let c = t.density[x0 * 4u64 + 1u64]
+    let d = t.density[x1 * 4u64 + 1u64]
+    (a * (1.0f32 - f) + b * f, c * (1.0f32 - f) + d * f)
+}
+
+/// @derived SimulSky_MD.dll BaseSky::GetHazeFactorAtAltitude
+priv fn ts_haze_at(air: TsSkyAir, km: f32) -> f32 {
+    let at = if km < air.haze_base_km { air.haze_base_km } else { km }
+    let v = ts_exp_cut((air.haze_base_km - at) / air.haze_scale_km)
+    if v <= 1.0f32 { v } else { 1.0f32 }
+}
+
+/// @derived SimulSky_MD.dll Sky::GetHazeOpticalLength
+priv fn ts_haze_length(air: TsSkyAir, elevation: f32, km: f32) -> f32 {
+    let planet = air.atmosphere.planet_km
+    let scale = air.haze_scale_km
+    let r = planet + (km - air.haze_base_km)
+    let cos_e = std.f32.cos(elevation)
+    let under = planet * planet - r * r * cos_e * cos_e
+    if !(0.0f32 <= elevation || under <= 0.0f32) { return 1000000.0f32 }
+    let length = 0.0f32
+    let near = if 0.0f32 < elevation { r } else { r * cos_e }
+    let slope = std.f32.sin(elevation)
+    if slope < 0.0f32 {
+        length += (scale / slope) * (ts_exp_cut(-(r - planet) / scale) - ts_exp_cut(-(near - planet) / scale))
+        slope = slope * -1.0f32
+    }
+    if slope < 0.01f32 { slope = 0.01f32 }
+    air.haze * (length + (scale / slope) * ts_exp_cut(-std.f32.abs(near - planet) / scale))
+}
+
+/// The part of a light arriving from `dir` that reaches altitude `km`; `w` is how much of the
+/// disc is above the horizon.
+/// @derived SimulSky_MD.dll Sky::GetSunlightFactor
+priv fn ts_light_factor(air: TsSkyAir, t: TsLightTables, km: f32, dir: (f32, f32, f32)) -> TsFloat4 {
+    let elevation = 1.5707964f32 - std.f32.acos(dir.2)
+    let planet = air.atmosphere.planet_km
+    let height = (km + planet) - planet
+    let (path, clear, ozone) = ts_lookup(air, t, elevation, height)
+    let haze = ts_haze_length(air, elevation, height)
+    let r = (-air.rayleigh.x * path - air.ozone.x * ozone) - air.mie.x * haze
+    let g = (-air.rayleigh.y * path - air.ozone.y * ozone) - air.mie.y * haze
+    let b = (-air.rayleigh.z * path - air.ozone.z * ozone) - air.mie.z * haze
+    ts_f4(clear * ts_exp_held(r), clear * ts_exp_held(g), clear * ts_exp_held(b), clear)
+}
+
+/// @derived SimulSky_MD.dll BaseSky::GetSunlightColour
+priv fn ts_sunlight(air: TsSkyAir, t: TsLightTables, km: f32) -> TsFloat4 {
+    let f = ts_light_factor(air, t, km, air.sun_dir)
+    let i = air.sun_irradiance
+    ts_f4(f.x * i.x, f.y * i.y, f.z * i.z, f.w)
+}
+
+/// @derived SimulSky_MD.dll BaseSky::GetLocalMoonIrradiance, Sky::GetMoonIrradiance
+priv fn ts_moonlight(air: TsSkyAir, t: TsLightTables, km: f32) -> TsFloat4 {
+    let (mx, my, mz) = air.moon_dir
+    let (sx, sy, sz) = air.sun_dir
+    let phase = (1.0f32 - (mx * sx + my * sy + mz * sz)) * 0.5f32
+    let moon = ts_scale(ts_scale(ts_scale(air.sun_irradiance, 0.12f32), 0.00005981149f32), phase)
+    ts_mul(ts_light_factor(air, t, km, air.moon_dir), moon)
+}
+
+/// @derived SimulSky_MD.dll BaseSky::GetDistanceToAltitude
+priv fn ts_to_space(air: TsSkyAir, elevation: f32, km: f32) -> f32 {
+    let planet = air.atmosphere.planet_km
+    let r = planet + km
+    let b = r * -2.0f32 * std.f32.cos(elevation + 1.5707964f32)
+    let top = planet + air.atmosphere.top_km
+    let under = b * b - (r * r - top * top) * 4.0f32
+    if under < 0.0f32 { return -1.0f32 }
+    let root = std.f32.sqrt(under)
+    let t = if 0.0f32 <= b + root { -b + root } else { -b - root }
+    t * 0.5f32
+}
+
+/// The overcast averaged over the altitudes between `from` and `to`.
+/// @derived SimulSky_MD.dll BaseSky::GetOvercastAtAltitudeRange
+priv fn ts_overcast_between(air: TsSkyAir, from: f32, to: f32) -> f32 {
+    let base = air.overcast_base_km
+    let height = air.overcast_height_km
+    let low = if from <= to { from } else { to }
+    let high = if from <= to { to } else { from }
+    if high == low { return air.overcast * ts_unit((base + height - low) / height) }
+    let low_below = if low <= base { low } else { base }
+    let high_below = if high <= base { high } else { base }
+    let a = if low - base < 0.0f32 { 0.0f32 } else if low - base <= height { low - base } else { height }
+    let b = if high - base < 0.0f32 { 0.0f32 } else if high - base <= height { high - base } else { height }
+    (((high_below - low_below) + (b - a) + (a * a - b * b) / (height * 2.0f32)) / (high - low)) * air.overcast
+}
+
+/// Light scattered towards the eye along a ray of `steps` equal parts. Sunlit (`bounced`
+/// false) it is single scattering of the sun and moon; `bounced` it is light already
+/// scattered once. `w` of the sunlit result is the haze's share of it.
+/// @derived SimulSky_MD.dll Sky::Integrate
+priv fn ts_integrate(
+    air: TsSkyAir,
+    t: TsLightTables,
+    bounced: bool,
+    km: f32,
+    elevation: f32,
+    end: f32,
+    steps: u32,
+) -> TsFloat4 {
+    let reach = ts_to_space(air, elevation, km)
+    let far = if reach < end { reach } else { end }
+    if !(0.0f32 <= far) { return ts_f4(0.0f32, 0.0f32, 0.0f32, 0.0f32) }
+    let n = steps.to_u64().to_f64().to_f32()
+    let planet = air.atmosphere.planet_km
+    let slope = std.f32.sin(elevation)
+    let flat = std.f32.cos(elevation)
+    let haze_mie = ts_scale(air.mie, air.haze)
+    let acc = ts_f4(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let through_haze = 1.0f32
+    let through = 1.0f32
+    for i in 0u32..steps {
+        let left = (steps - i).to_u64().to_f64().to_f32()
+        let part = left / n - (left - 1.0f32) / n
+        let d = far * ((left - 0.5f32) / n)
+        let length = far * part
+        let up = planet + km + d * slope
+        let across = d * flat
+        let height = std.f32.sqrt(across * across + up * up) - planet
+        let near_height = std.f32.sqrt(up * up) - planet
+        let far_across = far * flat
+        let far_height = std.f32.sqrt(far_across * far_across + up * up) - planet
+        let (density, ozone) = ts_densities(air, t, height)
+        let haze = ts_haze_at(air, height)
+        let source = if bounced {
+            let at = if height < 0.0f32 { 0.0f32 } else { height }
+            let sunlit = ts_integrate_single(air, t, at, 1.5707964f32, 100000.0f32)
+            ts_add(ts_mul(sunlit, ts_angular(air, 0.0f32, sunlit.w)), air.starlight)
+        } else {
+            let direct = ts_add(ts_sunlight(air, t, height), ts_moonlight(air, t, height))
+            ts_scale(direct, 1.0f32 - ts_overcast_between(air, near_height, far_height))
+        }
+        let scatter = ts_add(ts_scale(air.rayleigh, density), ts_scale(haze_mie, haze))
+        let kept = ts_f4(
+            ts_exp_cut(-length * scatter.x),
+            ts_exp_cut(-length * scatter.y),
+            ts_exp_cut(-length * scatter.z),
+            0.0f32,
+        )
+        let loss = ts_f4(
+            ts_exp_cut(-length * (scatter.x + air.ozone.x * ozone)),
+            ts_exp_cut(-length * (scatter.y + air.ozone.y * ozone)),
+            ts_exp_cut(-length * (scatter.z + air.ozone.z * ozone)),
+            0.0f32,
+        )
+        acc = ts_mul(acc, loss)
+        let added = ts_mul(source, ts_f4(1.0f32 - kept.x, 1.0f32 - kept.y, 1.0f32 - kept.z, 1.0f32))
+        acc = ts_add(acc, added)
+        through_haze = through_haze * ts_exp_cut(-source.w * length * haze * haze_mie.x)
+        through = through * loss.x
+    }
+    let share = if bounced { 0.0f32 } else { ts_unit((1.0f32 - through_haze) / ((1.0f32 - through) + 0.0001f32)) }
+    ts_f4(acc.x, acc.y, acc.z, share)
+}
+
+/// The one-step sunlit integral the ambient light nests inside each bounced step.
+/// @derived SimulSky_MD.dll Sky::Integrate, Sky::GetAnisotropicInscatterFactor
+priv fn ts_integrate_single(air: TsSkyAir, t: TsLightTables, km: f32, elevation: f32, end: f32) -> TsFloat4 {
+    ts_integrate(air, t, false, km, elevation, end, 1u32)
+}
+
+/// How bright scattering is at `cosine` to the light when `share` of it is haze.
+/// @derived SimulSky_MD.dll Sky::GetInscatterAngularMultiplier, Sky::HenyeyGreenstein
+priv fn ts_angular(air: TsSkyAir, cosine: f32, share: f32) -> TsFloat4 {
+    let g = air.eccentricity
+    let hg = (1.0f32 - g * g) / (std.f32.pow((g * g + 1.0f32) - g * 2.0f32 * cosine, 1.5f32) * 12.566371f32)
+    let haze = ts_scale(air.mie, share)
+    let molecules = (cosine * cosine + 1.0f32) * 0.0596831f32
+    ts_f4(
+        (air.rayleigh.x * molecules + haze.x * hg) / (air.rayleigh.x + haze.x),
+        (air.rayleigh.y * molecules + haze.y * hg) / (air.rayleigh.y + haze.y),
+        (air.rayleigh.z * molecules + haze.z * hg) / (air.rayleigh.z + haze.z),
+        0.0f32,
+    )
+}
+
+/// Skylight on a surface at altitude `km`: one step straight up, sunlit plus bounced.
+/// @derived SimulSky_MD.dll BaseSky::GetAmbientLight
+priv fn ts_ambient(air: TsSkyAir, t: TsLightTables, km: f32) -> TsFloat4 {
+    let sunlit = ts_integrate_single(air, t, km, 1.5707964f32, 100000.0f32)
+    let bounced = ts_integrate(air, t, true, km, 1.5707964f32, 100000.0f32, 1u32)
+    ts_add(ts_mul(sunlit, ts_angular(air, 0.0f32, sunlit.w)), bounced)
+}
+
+/// @derived SimulSky_MD.dll SkyKeyframer::CalcBrightnessForKeyframe
+priv fn ts_grey(v: TsFloat4) -> f32 { (v.x + v.y + v.z) * 0.33f32 }
+
+/// The light a keyframe's sky gives at 2 km.
+/// @derived SimulSky_MD.dll SkyKeyframer::CalcBrightnessForKeyframe
+pub fn ts_keyframe_light(air: TsSkyAir, t: TsLightTables) -> f32 {
+    let sun = ts_sunlight(air, t, 2.0f32)
+    let sun_part = ts_grey(ts_f4(sun.x / 25.0f32, sun.y / 25.0f32, sun.z / 25.0f32, 0.0f32))
+    let v = ts_grey(ts_ambient(air, t, 2.0f32)) + ts_grey(air.starlight) + 1.0e-23f32
+        + ts_grey(ts_moonlight(air, t, 0.0f32)) + sun_part
+    if v < 1.0e-16f32 { 1.0e-16f32 } else if v > 1.0e16f32 { 1.0e16f32 } else { v }
+}
+
+/// What the keyframer multiplies the sun and star light of a keyframe by: its light raised
+/// to `BrightnessPower` (0.25, the keyframer's own) less one.
+/// @derived SimulSky_MD.dll SkyKeyframer::GetGpuSkyParameters, ??0SkyKeyframer@sky@simul
+pub fn ts_keyframe_brightness(air: TsSkyAir, t: TsLightTables) -> f32 {
+    std.f32.pow(ts_keyframe_light(air, t), 0.25f32 - 1.0f32)
+}

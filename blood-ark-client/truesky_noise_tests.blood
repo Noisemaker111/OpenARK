@@ -1,0 +1,38 @@
+/// The cloud edge noise we make from the player's install against the one in a capture export
+/// (`TRUESKY_REPLAY_DIR`, written by `tools/truesky/export.py`), texel for texel. Run with
+/// `WGPU_BACKEND=dx12`: only the Direct3D sine gives stock's random values.
+namespace blood_ark_client
+
+test "cloud edge noise is the one stock made" {
+    provide { std.sys.Host, WgpuFfi } {
+        let dir = std.sys.Env.var("TRUESKY_REPLAY_DIR") ?? ""
+        if dir == "" || (std.sys.Env.var("WGPU_BACKEND") ?? "") != "dx12" { return }
+        let .Some(root) = dxbc_find_ark_root() else { return }
+        let fx = ts_fx_load(root)
+        if fx.passes.is_empty() { return }
+        assert WgpuFfi.init() == 0i32
+        let settings = TsEdgeNoise {}
+        let enc = WgpuFfi.begin_encoder()
+        let .Some(noise) = ts_edge_noise(fx, settings, enc) else { assert(false); return }
+        let row = settings.size * 4u32
+        let size = (row * settings.size * settings.size).to_u64()
+        let buf = WgpuFfi.create_buffer(size, WGPU_BUF_MAP_READ | WGPU_BUF_COPY_DST)
+        WgpuFfi.copy_tex_to_buf(enc, noise.tex, buf, settings.size, settings.size, settings.size, row)
+        let _ = WgpuFfi.submit_encoder(enc)
+        let got = Vec.filled(size, 0u8)
+        let _ = WgpuFfi.readback_buffer(buf, mut got.items.slice_mut(0u64, got.len()))
+        let want = try { std.sys.Fs.read("$dir/2789/noiseTexture3D.bin")? } catch { std.sys.IoError { .. } => [] }
+        assert(want.len() == size)
+        let close = 0u64
+        for i in 0u64..size {
+            let a = got[i].to_u32()
+            let b = want[i].to_u32()
+            // SNORM bytes: two's complement, so compare them offset into unsigned order.
+            let x = (a + 128u32) & 255u32
+            let y = (b + 128u32) & 255u32
+            if (if x > y { x - y } else { y - x }) <= 2u32 { close += 1u64 }
+        }
+        dbg((close, size))
+        assert(close * 100u64 >= size * 99u64)
+    }
+}

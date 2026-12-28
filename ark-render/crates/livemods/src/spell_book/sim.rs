@@ -3,7 +3,8 @@
 //! any two writes or world changes. No ARK server is booted.
 //!
 //! It proves the file and ordering rules: no dino is ever in two places or in none. It does not
-//! prove that the engine's save bytes carry a whole dino; that rests on `ark_server_abi::dino_data`.
+//! prove that the engine's save bytes carry a whole dino; that rests on `ark_server_abi::dino_data`, and
+//! its saddle and inventory on `pack.rs`.
 
 use super::vault::{Disk, Folder, Refusal, Vault};
 use ark_contracts::spell_book::{DinoBehavior, DinoSnapshot, ItemSlotKind, RulesSettings, StoredItem};
@@ -129,7 +130,7 @@ impl Map {
         let vault = Vault { disk, map: self.name, boot: &boot };
         vault.store(owner, dino, &bytes, now, SLOTS, || {
             disk.fuse.burn();
-            live.remove(&id).is_some()
+            live.remove(&id).map(drop).ok_or_else(|| "gone".into())
         })?;
         self.waiting.push(id);
         Ok(())
@@ -211,6 +212,8 @@ fn creatures() -> Vec<DinoSnapshot> {
                 max_stats: [1500.0 * id as f32, 800.0, 1000.0, 400.0, 2000.0, 0.0, 0.0, 600.0, 4.5, 1.0, 0.0, 0.0],
                 color_ids: [id as u8, 3 * id as u8, 0, 14, 36, 79],
                 mating_ready_unix_s: 0,
+                tamed_unix_s: 0,
+                uploaded_from: String::new(),
                 light_pet_charge: 0.0,
                 sheep_wool: 0.0,
                 behavior: DinoBehavior::default(),
@@ -234,6 +237,27 @@ fn creatures() -> Vec<DinoSnapshot> {
             }
         })
         .collect()
+}
+
+#[test]
+fn what_one_of_a_tribe_learns_all_of_it_knows_and_a_loner_keeps_to_themselves() {
+    let disk = MemDisk::default();
+    let vault = Vault { disk: &disk, map: "TheIsland", boot: "1" };
+    let dino = creatures().remove(0);
+    let id = dino.dino_key();
+    vault.learn(1, 1_000_000, &dino, 5).unwrap();
+    assert!(vault.learned(2, 1_000_000, id).is_some(), "a tribe mate");
+    assert!(vault.learned(3, 2_000_000, id).is_none(), "another tribe");
+    let class = &dino.species_class;
+    assert!(vault.kind_known(2, 1_000_000, class) && !vault.kind_known(3, 2_000_000, class), "the kind is the tribe's");
+    vault.keep_kind("t2000000", class).unwrap();
+    assert!(vault.kind_known(3, 2_000_000, class), "a kind the tribe has tamed");
+    assert!(!vault.kind_known(2, 1_000_000, "Unseen_Character_BP_C"));
+    assert_eq!(vault.learned_all(2, 1_000_000).len(), 1);
+    assert_eq!(vault.learned_all(1, 1_000_000).len(), 1, "their own is listed once");
+    // Team 0 is no tribe at all.
+    vault.learn(4, 0, &dino, 5).unwrap();
+    assert!(vault.learned(5, 0, id).is_none());
 }
 
 #[test]
@@ -301,7 +325,7 @@ fn a_failed_world_change_leaves_the_book_as_it_was() {
     map.live.insert(id, serde_json::to_vec(&dino).unwrap());
 
     let vault = Vault { disk: &disk, map: "island", boot: "island-0" };
-    assert!(vault.store(1, dino.clone(), b"bytes", 100, SLOTS, || false).is_err());
+    assert!(vault.store(1, dino.clone(), b"bytes", 100, SLOTS, || Err("no".into())).is_err());
     assert!(vault.book(1).is_empty());
 
     map.capture(&disk, 1, id, 200).unwrap();
@@ -487,7 +511,7 @@ fn the_real_folder_keeps_a_book_across_processes() {
     let id = dino.dino_key();
     let disk = Folder(root.clone());
     let first = Vault { disk: &disk, map: "island", boot: "a" };
-    first.store(7, dino, b"engine bytes", 100, SLOTS, || true).unwrap();
+    first.store(7, dino, b"engine bytes", 100, SLOTS, || Ok(())).unwrap();
     let next = Vault { disk: &disk, map: "island", boot: "b" };
     assert!(next.recover(|_| false).is_empty());
     let spell = next.get(7, id).unwrap();
@@ -512,4 +536,19 @@ fn passive_progress_is_off_when_its_rates_are_zero() {
     let before = dino.clone();
     super::prepare_for_summon(&mut dino, 10_000, &rules);
     assert!(super::diff_snapshots(&before, &dino).is_empty());
+}
+
+#[test]
+fn a_placed_dino_waits_to_mate_only_as_long_as_it_had_left() {
+    use super::{mating_time, prepare_for_summon};
+    assert_eq!(mating_time(0, 1_000, 50.0), 0.0, "ready when stored");
+    assert_eq!(mating_time(900, 1_000, 50.0), 0.0, "ready since");
+    assert_eq!(mating_time(1_600, 1_000, 50.0), 650.0);
+    // A wait that stands still in the book is all still there when the dino comes out.
+    let mut rules = ark_contracts::spell_book::RulesSettings::default();
+    rules.mating_cooldown_ticks_in_book = false;
+    let mut dino = creatures().remove(0);
+    (dino.captured_unix_s, dino.mating_ready_unix_s) = (1_000, 1_600);
+    prepare_for_summon(&mut dino, 9_000, &rules);
+    assert_eq!(mating_time(dino.mating_ready_unix_s, 9_000, 50.0), 650.0);
 }

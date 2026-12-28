@@ -15,6 +15,8 @@ pub mod clock;
 struct Object {
     class: String,
     spawn_location: Option<[f64; 3]>,
+    /// Where it was last said to be.
+    at: Option<[f64; 3]>,
     previous_weapon: Option<u32>,
     channel: Option<u32>,
     component: Option<(u32, String)>,
@@ -40,9 +42,68 @@ struct World {
     player_state: Option<u32>,
     /// `(target class, RPC name)` for every S2C RPC observed on this session.
     s2c_rpcs: HashSet<(String, String)>,
+    /// Components the client called by actor and name before the server gave them a number.
+    by_path: HashSet<(u32, String)>,
+    /// Every item the server put in an inventory, in order.
+    items: Vec<Item>,
+    /// The game's own files the server gave a number, by number and by path in lower case.
+    files: HashMap<u32, String>,
+    numbers: HashMap<String, u32>,
+}
+
+struct Item {
+    id: (u32, u32),
+    class: String,
+    inventory: u32,
+}
+
+/// What a message's own `ref:` parts say: a number, the actor it is on, and what it is called there.
+pub fn referred(detail: &str) -> Vec<(u32, u32, String)> {
+    detail.split(';').filter_map(|part| {
+        let (id, hex) = part.strip_prefix("ref:")?.split_once('=')?;
+        let bytes = (0..hex.len() / 2).map(|k| u8::from_str_radix(hex.get(2 * k..2 * k + 2)?, 16).ok()).collect::<Option<Vec<u8>>>()?;
+        let word = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+        let name = bytes.get(8..8 + usize::try_from(word(4)?).ok()?)?.strip_suffix(&[0])?;
+        Some((id.parse().ok()?, word(0)?, String::from_utf8(name.to_vec()).ok()?))
+    }).collect()
+}
+
+/// The pair of numbers an item goes by.
+fn item_id(v: &PropValue) -> Option<(u32, u32)> {
+    let (PropValue::Struct(pair) | PropValue::Array(pair)) = v else { return None };
+    match pair.as_slice() {
+        [PropValue::UInt32(a), PropValue::UInt32(b)] => Some((*a, *b)),
+        _ => None,
+    }
 }
 
 impl World {
+    fn add_item(&mut self, event: &ParsedEvent) {
+        let (Some(WireValue::Guid(inventory)), Some(WireValue::Str(info))) = (event.args.get("forInventory"), event.args.get("ItemInfo")) else { return };
+        let number = |key: &str| info.split_once(key)?.1.split([',', ' ']).next()?.parse().ok();
+        let (Some(a), Some(b)) = (number("item_id1: "), number("item_id2: ")) else { return };
+        let class = event.detail.as_deref().and_then(|d| d.split(';').find_map(|p| p.strip_prefix("item_path="))).unwrap_or_default().to_ascii_lowercase();
+        self.items.push(Item { id: (a, b), class, inventory: *inventory });
+    }
+
+    /// The item the server under test made where stock made `id`. A server makes up the number of every new item, so the same split
+    /// stack has another in each session: it is the next new one of its class in the same inventory. None: it is not a new one.
+    fn made_as(&self, id: (u32, u32), live: &World) -> Option<(u32, u32)> {
+        let has = |world: &World, id| world.items.iter().any(|i| i.id == id);
+        if has(live, id) { return None }
+        let it = self.items.iter().find(|i| i.id == id)?;
+        let there = self.resolve(it.inventory, live);
+        let new = |of: &World, other: &World, inventory: u32| {
+            let mut ids: Vec<(u32, u32)> = Vec::new();
+            for i in of.items.iter().filter(|i| i.class == it.class && i.inventory == inventory && !has(other, i.id)) {
+                if !ids.contains(&i.id) { ids.push(i.id) }
+            }
+            ids
+        };
+        let nth = new(self, live, it.inventory).iter().position(|i| *i == id)?;
+        new(live, self, there?).get(nth).copied()
+    }
+
     fn observe(&mut self, event: &ParsedEvent, channel: Option<u32>) {
         if event.dir != Some(WireDir::S2C) {
             return;
@@ -56,8 +117,22 @@ impl World {
                 .or_else(|| event.actor.clone())
                 .unwrap_or_default();
             self.s2c_rpcs.insert((class, name.clone()));
+            if name == "ClientAddActorItem" { self.add_item(event); }
+            // A server can name a component in the call that first uses it, and never describe it.
+            for (id, on, called) in event.detail.as_deref().map(referred).unwrap_or_default() {
+                if !self.objects.contains_key(&id) && self.objects.get(&on).is_some_and(|o| o.component.is_none()) {
+                    self.objects.insert(id, Object { component: Some((on, called)), ..Default::default() });
+                }
+            }
         }
         let Some(id) = event.guid else { return };
+        if event.kind == "path" {
+            if let Some(path) = event.name.as_ref().map(|p| p.to_ascii_lowercase()) {
+                self.numbers.insert(path.clone(), id);
+                self.files.insert(id, path);
+            }
+            return;
+        }
         if event.kind == "spawn" {
             if let Some(ch) = channel {
                 // An actor that comes back into view keeps its number and its components' numbers, and the server does
@@ -106,6 +181,8 @@ impl World {
             }
         }
         if let Some(obj) = self.objects.get_mut(&id) {
+            if event.kind == "spawn" { obj.at = obj.spawn_location; }
+            if let Some(at) = event.props.get("ReplicatedMovement").and_then(moved_to) { obj.at = Some(at); }
             for (name, value) in &event.props {
                 if matches!(
                     name.as_str(),
@@ -147,6 +224,7 @@ impl World {
     /// describing it; every message on it still says which actor it is on and what it is called there.
     fn name_component(&mut self, e: &ParsedEvent) {
         let (Some(id), Some(actor), Some(target)) = (e.guid, e.actor_guid, e.target.as_deref()) else { return };
+        if id == 1 && let Some((_, name)) = target.rsplit_once('/') { self.by_path.insert((actor, name.into())); }
         if id <= 1 || id == actor || self.objects.contains_key(&id) || !self.objects.contains_key(&actor) { return }
         let (Some((_, name)), Some(class)) = (target.rsplit_once('/'), e.class.clone()) else { return };
         self.objects.insert(id, Object { class, component: Some((actor, name.into())), by_name: true, ..Default::default() });
@@ -160,7 +238,8 @@ impl World {
 
     /// The actor and name a component goes by, when the server under test has given it no number of its own.
     fn called<'a>(&'a self, id: u32, live: &World) -> Option<(u32, &'a str)> {
-        let (parent, name) = self.objects.get(&id).filter(|o| o.by_name)?.component.as_ref()?;
+        let object = self.objects.get(&id)?;
+        let (parent, name) = object.component.as_ref().filter(|c| object.by_name || self.by_path.contains(*c))?;
         let actor = self.resolve(*parent, live)?;
         self.resolve(id, live).is_none().then_some((actor, name.as_str()))
     }
@@ -195,11 +274,32 @@ impl World {
             && retiring.channel.is_some() && retiring.component.is_none()).then_some(old)
     }
 
+    /// A player aims at the creature they see. A shot the recorded player sent at one goes to the same one where the server under
+    /// test has it by then, missing its middle by as much as theirs did. A shot at nothing goes where it went.
+    fn aim(&self, live: &World, name: &str, args: &mut [PropValue]) {
+        if name != "ServerFireProjectile" { return }
+        let [PropValue::Vector(from), PropValue::Vector(way), ..] = args else { return };
+        let eye = [from.x, from.y, from.z].map(f64::from);
+        let dir = [way.x, way.y, way.z].map(f64::from);
+        let hit = self.objects.iter().filter(|(_, o)| o.component.is_none() && o.class.contains("Character_BP")).filter_map(|(id, o)| {
+            let at = o.at?;
+            let along: f64 = (0..3).map(|k| (at[k] - eye[k]) * dir[k]).sum();
+            let on: [f64; 3] = std::array::from_fn(|k| eye[k] + dir[k] * along);
+            let off = (0..3).map(|k| (at[k] - on[k]).powi(2)).sum::<f64>().sqrt();
+            (along > 0.0 && off < AIMED_CM).then_some((off, *id, at, on))
+        }).min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, id, theirs, on)) = hit else { return };
+        let Some(ours) = self.resolve(id, live).and_then(|id| live.objects.get(&id)?.at) else { return };
+        let to: [f64; 3] = std::array::from_fn(|k| on[k] + ours[k] - theirs[k] - eye[k]);
+        let far = to.iter().map(|x| x * x).sum::<f64>().sqrt();
+        if far > 0.0 { (way.x, way.y, way.z) = ((to[0] / far) as f32, (to[1] / far) as f32, (to[2] / far) as f32); }
+    }
+
     fn resolve(&self, id: u32, live: &World) -> Option<u32> {
         if id <= 1 {
             return Some(id);
         } // UE null and default-object sentinels
-        let src = self.objects.get(&id)?;
+        let Some(src) = self.objects.get(&id) else { return live.numbers.get(self.files.get(&id)?).copied() };
         // A thing the map itself holds, such as the rock someone stands on, goes by the same path in every session.
         if src.path.is_some() {
             return live.unique(|_, o| o.path == src.path);
@@ -211,7 +311,8 @@ impl World {
             let owner = self.resolve(*parent, live)?;
             return live
                 .unique(|_, o| {
-                    o.component.as_ref().is_some_and(|(p, n)| *p == owner && n == name) && o.class == src.class
+                    // One named in a call has no class said.
+                    o.component.as_ref().is_some_and(|(p, n)| *p == owner && n == name) && (o.class == src.class || o.class.is_empty() || src.class.is_empty())
                 })
                 .or_else(|| {
                     live.unique(|_, o| {
@@ -297,7 +398,7 @@ impl World {
 
     /// What an object of the recording is, for a reader who has only its number.
     fn describe(&self, id: u32) -> String {
-        let Some(o) = self.objects.get(&id) else { return "never described in the recording".into() };
+        let Some(o) = self.objects.get(&id) else { return self.files.get(&id).cloned().unwrap_or_else(|| "never described in the recording".into()) };
         match (&o.component, o.spawn_location) {
             (Some((parent, name)), _) => format!("{name} of {}", self.objects.get(parent).map_or("?", |p| p.class.as_str())),
             (None, Some([x, y, z])) => format!("{} at {x:.0},{y:.0},{z:.0}", o.class),
@@ -331,8 +432,12 @@ impl World {
     }
 }
 
+/// How a replay that lost some of what the server sent ends. It says nothing about the server.
+pub const LOST_PACKETS: &str = "the replay lost packets on this machine:";
+
 struct Client<'a> {
     socket: UdpSocket,
+    server: SocketAddr,
     conn: NetConnection,
     decoder: PassiveDecoder,
     pm: PackageMapClient,
@@ -348,12 +453,12 @@ struct Client<'a> {
 impl Client<'_> {
     fn observe(&mut self, dir: WireDir, data: &[u8]) -> Result<(), String> {
         let mut events = Vec::new();
-        let addr = self.socket.peer_addr().map_err(|e| e.to_string())?;
+        let addr = self.server;
         self.decoder
             .observe(dir, data, addr, clock::ms(), &mut DecodeStats::default(), &mut events);
         for event in events {
             self.out.record(&event);
-            if dir == WireDir::S2C && matches!(event.kind.as_str(), "spawn" | "subobject" | "props" | "rpc") {
+            if dir == WireDir::S2C && matches!(event.kind.as_str(), "path" | "spawn" | "subobject" | "props" | "rpc") {
                 if let Some(g) = event.guid {
                     self.pm.mark_acked(NetworkGuid(g));
                 }
@@ -378,28 +483,36 @@ impl Client<'_> {
 
     fn flush(&mut self) -> Result<(), String> {
         for (_, pkt) in self.conn.flush_net(clock::now().duration_since(self.started).as_secs_f64()) {
-            self.socket.send(&pkt).map_err(|e| e.to_string())?;
+            self.socket.send_to(&pkt, self.server).map_err(|e| e.to_string())?;
             self.observe(WireDir::C2S, &pkt)?;
         }
         Ok(())
     }
 
     fn receive(&mut self, wait_for: Duration) -> Result<(), String> {
-        // Stepped, everything the server sent is already here; Windows would round a tiny wait up to 15 ms.
-        if clock::stepped() {
-            self.socket.set_nonblocking(true).map_err(|e| e.to_string())?;
+        let data = if clock::stepped() {
+            // Everything the server sent in its ticks so far is already here.
+            let Some(data) = clock::received() else { return clock::advance(wait_for) };
+            data
         } else {
             self.socket.set_read_timeout(Some(wait_for.max(Duration::from_micros(1)))).map_err(|e| e.to_string())?;
-        }
-        let mut buf = [0; 65536];
-        let n = match self.socket.recv(&mut buf) {
-            Ok(n) => n,
-            Err(e) if would_block(&e) || e.kind() == std::io::ErrorKind::TimedOut => return clock::advance(wait_for),
-            Err(e) => return Err(e.to_string()),
+            let mut buf = vec![0; 65536];
+            match self.socket.recv_from(&mut buf) {
+                Ok((n, from)) if from == self.server => buf.truncate(n),
+                Ok(_) => return Ok(()),
+                Err(e) if would_block(&e) || e.kind() == std::io::ErrorKind::TimedOut => return Ok(()),
+                Err(e) => return Err(e.to_string()),
+            }
+            buf
         };
-        let data = &buf[..n];
+        let data = data.as_slice();
         self.observe(WireDir::S2C, data)?;
         let rx = self.conn.received_packet(data, clock::now().duration_since(self.started).as_secs_f64())?;
+        // On this machine a packet is only lost when a socket is full, either way, and then what follows is not what the server did.
+        let (lost, unheard) = (self.conn.stats.packets_lost_in, self.conn.stats.packets_lost_out);
+        if clock::stepped() && lost + unheard > 0 {
+            return Err(format!("{LOST_PACKETS} {lost} of the server's, {unheard} of its own"));
+        }
         for (ch, dormant) in &rx.closed_channels {
             if *dormant && !rx.delivered_bunches.iter().any(|b| b.open && b.ch_index == *ch) { self.world.went_dormant(*ch); }
         }
@@ -413,7 +526,8 @@ impl Client<'_> {
                 }
             }
         }
-        self.flush()
+        // The game answers once a frame for all it was sent, not once for each packet.
+        if clock::more() { Ok(()) } else { self.flush() }
     }
 
     fn wait_for(&mut self, label: &str, pred: impl Fn(&Self) -> bool) -> Result<(), String> {
@@ -430,11 +544,12 @@ impl Client<'_> {
         Ok(())
     }
 
-    fn join(&mut self, rig3: bool) -> Result<(), String> {
+    /// `loading` is how long the recorded game took to load the map before it joined. The world goes on meanwhile.
+    fn join(&mut self, rig3: bool, name: &str, loading: Duration) -> Result<(), String> {
         let mut pre = build_ark_preconnect(ARK_BUILD_ID);
         // The real game signs this packet; an unsigned one asks our server for its own client's shortcut.
         pre[0x54..0x68].fill(0x5a);
-        self.socket.send(&pre).map_err(|e| e.to_string())?;
+        self.socket.send_to(&pre, self.server).map_err(|e| e.to_string())?;
         self.observe(WireDir::C2S, &pre)?;
         self.conn.send_bunch(
             ControlMessage::Hello {
@@ -452,7 +567,7 @@ impl Client<'_> {
         self.conn.send_bunch(
             ControlMessage::Login {
                 client_response: "OK".into(),
-                request_url: "?Name=Replay".into(),
+                request_url: format!("?Name={name}"),
                 unique_id: UniqueNetIdRepl::steam(if rig3 { 76561198999000003 } else { 76561198999000001 }),
                 flags: 0,
             }
@@ -460,6 +575,10 @@ impl Client<'_> {
         )?;
         self.flush()?;
         self.wait_for("welcome", |c| c.welcomed)?;
+        let loaded = self.started + loading;
+        while let Some(left) = loaded.checked_duration_since(clock::now()) {
+            self.receive(left)?;
+        }
         self.conn
             .send_bunch(ControlMessage::Netspeed { net_speed: 100000 }.to_bunch(false))?;
         self.conn
@@ -482,6 +601,16 @@ fn remap_args(args: &mut [PropValue], remap: &dyn Fn(u32) -> Option<u32>) -> Res
         }
     }
     Ok(())
+}
+
+/// How far past a creature's middle a shot aimed at it goes, at most, cm: about half the body of the largest anyone shoots at here.
+const AIMED_CM: f64 = 150.0;
+
+/// The place in a `ReplicatedMovement`.
+fn moved_to(v: &WireValue) -> Option<[f64; 3]> {
+    let WireValue::Str(s) = v else { return None };
+    let at = s.split_once("location: Vec3 {")?.1.split_once('}')?.0;
+    at.split(',').filter_map(|p| p.split_once(':')?.1.trim().parse().ok()).collect::<Vec<f64>>().try_into().ok()
 }
 
 fn references(v: &WireValue, ids: &mut Vec<u32>) {
@@ -555,6 +684,13 @@ impl Client<'_> {
                     && Some(&o.class) == e.class.as_ref()
             })
         };
+        // What the server under test never gave a number the client goes on calling by its actor and name.
+        let unnumbered = |world: &World| {
+            let actor = (target == 1 && inline_component(world).is_none()).then(|| original.resolve(owner, world))??;
+            world.objects.get(&actor)?.channel?;
+            Some((actor, e.target.as_deref()?.rsplit_once('/')?.1.to_string()))
+        };
+        let unknown = |world: &World| target == 1 && inline_component(world).is_none() && unnumbered(world).is_none();
         for val in e.args.values() {
             references(val, &mut refs);
         }
@@ -622,7 +758,7 @@ impl Client<'_> {
                 .collect();
             if unresolved.is_empty()
                 && missing_rpcs.is_empty()
-                && !(target == 1 && inline_component(&self.world).is_none())
+                && !unknown(&self.world)
             {
                 if waiting {
                     eprintln!("replay-ready {name} elapsed_us={}", clock::now().duration_since(wait_start).as_micros());
@@ -633,7 +769,7 @@ impl Client<'_> {
                 waiting = true;
                 eprintln!(
                     "replay-wait {name} unresolved={unresolved:?} prerequisites={missing_rpcs:?} inline={}",
-                    target == 1 && inline_component(&self.world).is_none()
+                    unknown(&self.world)
                 );
             }
             // One wait per object: a server that never sent it is not asked again for every request that names it.
@@ -641,7 +777,7 @@ impl Client<'_> {
             let Some(left) = deadline.checked_duration_since(clock::now()).filter(|_| !given_up) else {
                 self.given_up.extend(&unresolved);
                 // A reply that never came does not stop a real client from going on.
-                if clock::stepped() && unresolved.is_empty() && !(target == 1 && inline_component(&self.world).is_none()) {
+                if clock::stepped() && unresolved.is_empty() && !unknown(&self.world) {
                     break;
                 }
                 let mut reasons: Vec<String> =
@@ -682,9 +818,18 @@ impl Client<'_> {
         }
         let actor = remap(owner).ok_or("missing actor")?;
         let named = original.objects.get(&target).filter(|_| by_name(&self.world));
+        let unnumbered = unnumbered(&self.world);
+        let by_its_name = unnumbered.as_ref().map(|(actor, called)| Object {
+            class: e.class.clone().unwrap_or_default(),
+            component: Some((*actor, called.clone())),
+            ..Default::default()
+        });
         let recipient = if let Some((_, called)) = named.and_then(|o| o.component.as_ref()) {
             // The call's arguments are written before its target, and so are their paths.
             self.pm.replay_inline.push_back(by_path((actor, called)));
+            Some(1)
+        } else if let Some((actor, called)) = &unnumbered {
+            self.pm.replay_inline.push_back(by_path((*actor, called)));
             Some(1)
         } else if target == 1 {
             inline_component(&self.world)
@@ -694,15 +839,24 @@ impl Client<'_> {
         .ok_or("missing component")?;
         let root = self.world.objects.get(&actor).ok_or("no root actor")?;
         let channel = root.channel.ok_or("no open channel")?;
-        let object = named.or_else(|| self.world.objects.get(&recipient)).ok_or("no live recipient")?;
+        let object = named.or(by_its_name.as_ref()).or_else(|| self.world.objects.get(&recipient)).ok_or("no live recipient")?;
         if named.is_none() && actor != recipient && object.component.as_ref().map(|p| p.0) != Some(actor) {
             return Err("component not attached to mapped actor".into());
         }
         if self.decoder.state.channels.get(&channel).map(|ch| ch.actor_guid.0) != Some(actor) {
             return Err("channel closed or reassigned".into());
         }
-        let class = &object.class;
+        let said = e.class.clone().unwrap_or_default();
+        let class = if object.class.is_empty() { &said } else { &object.class };
         remap_args(&mut args, &remap)?;
+        original.aim(&self.world, name, &mut args);
+        for arg in &mut args {
+            let Some((a, b)) = item_id(arg).and_then(|id| original.made_as(id, &self.world)) else { continue };
+            *arg = match arg {
+                PropValue::Struct(_) => PropValue::Struct(vec![PropValue::UInt32(a), PropValue::UInt32(b)]),
+                _ => PropValue::Array(vec![PropValue::UInt32(a), PropValue::UInt32(b)]),
+            };
+        }
         let state = &mut self.decoder.state;
         let layout = resolve_class(&mut state.class_cache, &root.class);
         let layout = layout
@@ -712,7 +866,9 @@ impl Client<'_> {
         let ch = ActorChannel::new(channel, NetworkGuid(actor), layout);
         let resolved = resolve_class(&mut state.class_cache, class);
         let generated;
-        let cache = if let Some(c) = resolved.1.as_ref().filter(|c| c.index_of(name).is_some()) {
+        let cache = if let Some(c) = self.decoder.recorded_rpcs.get(class).filter(|c| c.index_of(name).is_some()) {
+            c
+        } else if let Some(c) = resolved.1.as_ref().filter(|c| c.index_of(name).is_some()) {
             c
         } else {
             generated = gen_net_cache_for(class).ok_or_else(|| format!("no RPC table for {class}"))?;
@@ -733,20 +889,41 @@ impl Client<'_> {
 }
 
 /// New session, fresh ACK state, game inputs only. No login tickets, challenges,
-/// packet sequences or channel indices are copied from the source recording.
+/// packet sequences or channel indices are copied from the source recording. `layout` is the recording's own class dump,
+/// without which a request to a class only the game files describe cannot be read, and so is never made.
 pub fn replay_gameplay(
     text: &str,
+    layout: Option<&str>,
     server: SocketAddr,
     out: &dyn WireEventSink,
     rig3: bool,
     diagnostic: bool,
 ) -> Result<usize, String> {
-    if !server.ip().is_loopback() {
-        return Err("gameplay replay requires a loopback clone".into());
-    }
     let events = if text.contains(r#""kind":"datagram""#) {
-        let (_, raw) = redecode_trace(text)?;
-        raw.into_iter()
+        typed(redecode_with_layout(text, false, layout)?.1)
+    } else {
+        crate::wire_diff::parse_trace(text)?
+            .into_iter()
+            .map(|e| (e, None))
+            .collect()
+    };
+    replay(events, layout, server, out, rig3, diagnostic)
+}
+
+/// `replay_gameplay` for a recording already read with its `layout`.
+pub fn replay_events(
+    events: Vec<WireEvent>,
+    layout: &str,
+    server: SocketAddr,
+    out: &dyn WireEventSink,
+) -> Result<usize, String> {
+    replay(typed(events), Some(layout), server, out, false, true)
+}
+
+type Recorded = Vec<(ParsedEvent, Option<Vec<PropValue>>)>;
+
+fn typed(raw: Vec<WireEvent>) -> Recorded {
+    raw.into_iter()
             .map(|e| {
                 let typed = e.typed_args;
                 let event = ParsedEvent {
@@ -765,13 +942,20 @@ pub fn replay_gameplay(
                 };
                 (event, typed)
             })
-            .collect::<Vec<_>>()
-    } else {
-        crate::wire_diff::parse_trace(text)?
-            .into_iter()
-            .map(|e| (e, None))
             .collect()
-    };
+}
+
+fn replay(
+    events: Recorded,
+    layout: Option<&str>,
+    server: SocketAddr,
+    out: &dyn WireEventSink,
+    rig3: bool,
+    diagnostic: bool,
+) -> Result<usize, String> {
+    if !server.ip().is_loopback() {
+        return Err("gameplay replay requires a loopback clone".into());
+    }
     let total = events
         .iter()
         .filter(|(e, _)| e.dir == Some(WireDir::C2S) && e.kind == "rpc")
@@ -779,10 +963,24 @@ pub fn replay_gameplay(
     if total == 0 {
         return Err("no decoded player requests".into());
     }
-    let socket = UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-    socket.connect(server).map_err(|e| e.to_string())?;
+    let socket = match clock::socket(server)? {
+        Some(socket) => socket,
+        None => UdpSocket::bind("127.0.0.1:0").map_err(|e| e.to_string())?,
+    };
+    let joined = events.iter().find(|(e, _)| e.kind == "control" && e.name.as_deref() == Some("NMT_Join"));
+    let loading = joined.and_then(|(e, _)| e.t_ms?.checked_sub(events[0].0.t_ms?)).unwrap_or(0);
+    // The world had been going for a while when the recorded game called: the player's `StartTime` is its age in seconds when they joined.
+    let joined_at = events.iter().find_map(|(e, _)| match e.props.get("StartTime") {
+        Some(WireValue::Int(v)) if e.class.as_deref() == Some("ShooterPlayerState") => u64::try_from(*v).ok(),
+        _ => None,
+    });
+    let called = clock::now() + Duration::from_millis(joined_at.map_or(0, |s| (s * 1000).saturating_sub(loading)));
+    while clock::stepped() && let Some(left) = called.checked_duration_since(clock::now()).filter(|l| !l.is_zero()) {
+        clock::advance(left)?;
+    }
     let mut client = Client {
         socket,
+        server,
         conn: NetConnection::new_ark_client(),
         decoder: PassiveDecoder::new(),
         pm: PackageMapClient::new(),
@@ -793,7 +991,15 @@ pub fn replay_gameplay(
         welcomed: false,
         given_up: HashSet::new(),
     };
-    client.join(rig3)?;
+    if let Some(text) = layout {
+        client.decoder.recorded(text)?;
+    }
+    // The player goes by the name they had: the first the server calls them by.
+    let name = events.iter().find_map(|(e, _)| match e.props.get("PlayerName") {
+        Some(WireValue::Str(name)) if e.dir == Some(WireDir::S2C) && !name.is_empty() => Some(name.as_str()),
+        _ => None,
+    });
+    client.join(rig3, name.unwrap_or("Replay"), Duration::from_millis(loading))?;
     let mut original = World::default();
     let mut base = None;
     let mut count = 0;
@@ -1033,6 +1239,24 @@ mod tests {
     }
 
     #[test]
+    fn a_shot_goes_to_the_creature_it_was_aimed_at_wherever_it_has_walked() {
+        let (mut src, mut dst) = (World::default(), World::default());
+        for (world, g, x) in [(&mut src, 4, "0.0"), (&mut dst, 22, "1000.0")] {
+            actor(world, g, "Dodo_Character_BP_C", g);
+            let mut said = ParsedEvent { dir: Some(WireDir::S2C), kind: "props".into(), guid: Some(g), ..Default::default() };
+            said.props.insert("ReplicatedMovement".into(), WireValue::Str(format!("RepMovement(RepMovement {{ location: Vec3 {{ x: {x}, y: 1000.0, z: 0.0 }}, rotation: Rotator {{ pitch: 0.0 }} }})")));
+            said.props.insert("DinoID1".into(), WireValue::Int(10));
+            said.props.insert("DinoID2".into(), WireValue::Int(17));
+            world.observe(&said, None);
+        }
+        let v = |x, y| PropValue::Vector(crate::bitstream::Vec3 { x, y, z: 0.0 });
+        let shot = |way| { let mut args = vec![v(0.0, 0.0), way]; src.aim(&dst, "ServerFireProjectile", &mut args); args.remove(1) };
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        assert_eq!(shot(v(0.0, 1.0)), v(half, half));
+        assert_eq!(shot(v(0.0, -1.0)), v(0.0, -1.0), "at nothing");
+    }
+
+    #[test]
     fn a_dormant_actor_outlives_the_channel_it_had() {
         let mut world = World::default();
         actor(&mut world, 1404, "BP_SPlusCraftingStation_C", 202);
@@ -1173,6 +1397,33 @@ mod tests {
             expand_static_outer(&cache, w.into_bytes()),
             exported_path(&cache, full).unwrap()
         );
+    }
+
+    #[test]
+    fn a_new_item_goes_by_the_number_this_server_gave_it() {
+        let add = |inventory: u32, id: (u32, u32)| ParsedEvent {
+            dir: Some(WireDir::S2C),
+            kind: "rpc".into(),
+            name: Some("ClientAddActorItem".into()),
+            detail: Some(format!(";item_path=/Game/Wood.Wood_C;ref:{inventory}=080000000400000042616700")),
+            args: [
+                ("forInventory".to_string(), WireValue::Guid(inventory)),
+                ("ItemInfo".to_string(), WireValue::Str(format!("ItemNetInfo(ItemNetInfo {{ item_id1: {}, item_id2: {}, item_quantity: 1 }})", id.0, id.1))),
+            ].into(),
+            ..Default::default()
+        };
+        let world = |inventory: u32, ids: &[(u32, u32)]| {
+            let mut w = World::default();
+            w.objects.insert(8, Object { class: "PlayerControllerBlueprint_C".into(), channel: Some(1), ..Default::default() });
+            for id in ids { w.observe(&add(inventory, *id), None); }
+            w
+        };
+        assert_eq!(referred(";ref:20=080000000400000042616700"), [(20, 8, "Bag".to_string())]);
+        let (stock, ours) = (world(20, &[(1, 1), (5, 5), (6, 6)]), world(30, &[(1, 1), (7, 7), (9, 9)]));
+        assert_eq!(stock.made_as((1, 1), &ours), None, "a saved item keeps its number");
+        assert_eq!(stock.made_as((5, 5), &ours), Some((7, 7)));
+        assert_eq!(stock.made_as((6, 6), &ours), Some((9, 9)));
+        assert_eq!(stock.made_as((6, 6), &world(30, &[(1, 1), (7, 7)])), None, "one this server never made");
     }
 
     #[test]

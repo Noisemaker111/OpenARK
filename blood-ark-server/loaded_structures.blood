@@ -4,7 +4,7 @@
 /// the identity.
 namespace blood_ark_server
 
-/// Loaded kinds come in pairs, the piece without an inventory first, so a kind alone tells its category.
+/// Loaded kinds come in triples (fixture, container, door) so a kind alone tells its category.
 pub const STRUCT_LOADED_FIRST: u16 = MAX_STRUCT_KIND + 1u16
 
 /// A structure class read from cooked content.
@@ -18,7 +18,12 @@ pub struct LoadedStructure {
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::APrimalStructureItemContainer (MyInventoryComponent)
 pub fn is_loaded_container(kind: u16) -> bool {
-    kind >= STRUCT_LOADED_FIRST && (kind - STRUCT_LOADED_FIRST) % 2u16 == 1u16
+    kind >= STRUCT_LOADED_FIRST && (kind - STRUCT_LOADED_FIRST) % 3u16 == 1u16
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureDoor::APrimalStructureDoor
+pub fn is_loaded_door(kind: u16) -> bool {
+    kind >= STRUCT_LOADED_FIRST && (kind - STRUCT_LOADED_FIRST) % 3u16 == 2u16
 }
 
 /// The native class a cooked Blueprint ends in, such as `PrimalStructureItemContainer`.
@@ -112,8 +117,20 @@ fn ArkServer.structure_of_item(mut srv: ArkServer, item: u16) -> u16 needs { std
     srv.structures.loaded_kind(class_name)
 }
 
+/// Gives a mod's own fuel a kind before the container that burns it is read.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ActiveRequiresFuelItems
+priv fn ArkServer.load_fuel_classes(mut srv: ArkServer, roots: ArkMapRoots, package: str) needs { std.sys.Fs } {
+    let burned = read_fuel_classes(roots, package)
+    for i in 0..burned.len() {
+        let item = package_of_class_path(burned[i])
+        if roots.item_kind(item) != ITEM_NONE { continue }
+        let kind = srv.load_item_class(class_name_of(item))
+        if kind != ITEM_NONE { srv.dino_registry.roots.added_items.insert(ascii_lower_str(item), kind) }
+    }
+}
+
 /// @derived ShooterGameServer.pdb APrimalStructure::APrimalStructure class defaults by class name
-priv fn ArkServer.load_structure_class(mut srv: ArkServer, class_name: str) needs { std.sys.Fs } {
+fn ArkServer.load_structure_class(mut srv: ArkServer, class_name: str) needs { std.sys.Fs } {
     if srv.structures.loaded_kind(class_name) != STRUCT_NONE { return }
     let .Some(package) = srv.dino_registry.package_of(class_name.clone()) else { return }
     let roots = srv.dino_registry.roots.clone()
@@ -121,15 +138,21 @@ priv fn ArkServer.load_structure_class(mut srv: ArkServer, class_name: str) need
     // Obelisk terminals and dropped crates have their own replication.
     if !native.starts_with("PrimalStructure") || package.contains("TributeTerminal") || class_name.starts_with("SupplyCrate_") { return }
     let container = native.starts_with("PrimalStructureItemContainer")
-    let first = STRUCT_LOADED_FIRST + 2u16 * srv.structures.loaded.len().to_u32().to_u16()
-    let kind = if container { first + 1u16 } else { first }
+    let door = !container && native.starts_with("PrimalStructureDoor")
+    let first = STRUCT_LOADED_FIRST + 3u16 * srv.structures.loaded.len().to_u32().to_u16()
+    let kind = if container { first + 1u16 } else if door { first + 2u16 } else { first }
     let class_path = "$package.$class_name"
-    for k in first..=first + 1u16 {
+    if container {
+        srv.load_fuel_classes(roots, package)
+        roots = srv.dino_registry.roots.clone()
+    }
+    for k in first..=first + 2u16 {
         let path = if k == kind { class_path.clone() } else { "" }
         srv.push_container_facts(roots, k, path.clone())
         srv.push_structure_rules(roots, k, path, class_name)
     }
     srv.struct_guids.add(mut srv.guid_cache, kind, package, class_name)
+    srv.load_structure_script(roots, kind, package, native)
     let inventory_component = if container { cooked_inventory_component(roots, package) } else { "" }
     srv.structures.loaded.push(LoadedStructure { kind, class_name: class_name.clone(), package: move package, inventory_component: move inventory_component })
 }

@@ -1,0 +1,111 @@
+namespace openark_ui
+
+// The first page: one picture, one name, one button. What the button does is the next thing between
+// this player and the game: find ARK, pick a server, or play.
+
+@derive(Copy, Eq, Show)
+pub enum PlayStep { Looking, NeedsArk, NeedsServer, Ready }
+
+pub fn play_step(s: AppState) -> PlayStep {
+    if s.steam.ark_dir.is_none() { return if s.steam_checked { .NeedsArk } else { .Looking } }
+    if s.play_server().is_some() { .Ready } else { .NeedsServer }
+}
+
+pub fn draw_play_page(s: AppState, mut v: ui.View<Msg>) {
+    v.scroll("play_page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        draw_hero(s, mut v)
+        v.col("play_list", ui.Box { w: .Fill, h: .Hug, gap: 2.0, pad: ui.Insets { left: 16.0, top: 18.0, right: 16.0, bottom: 20.0 } }) { mut v =>
+            draw_jump_in(s, mut v)
+        }
+    }
+}
+
+/// The page's own colour, see-through: what the picture fades into.
+priv fn shade(a: f32) -> ui.Color { ui.Color.from_rgb(0x161616u32, a) }
+
+priv fn hero_height(s: AppState) -> f32 {
+    std.num.max(236.0f32, std.num.min(340.0f32, s.viewport_h * 0.40))
+}
+
+priv fn draw_hero(s: AppState, mut v: ui.View<Msg>) {
+    let w = page_width(s)
+    let h = hero_height(s)
+    let clip = v.style(ui.Style { bg: .Some(c_panel()), clip_children: true })
+    v.stack("hero", ui.Box { w: .Fill, h: .Fixed(h), style: clip }) { mut v =>
+        if s.hero is .Some(art) {
+            // Steam's picture of ARK is 1920 by 620: fill the width, keep its shape.
+            let side = std.num.max(w, h * 1920.0 / 620.0)
+            v.image("art", ui.Size { w: side, h: side * 620.0 / 1920.0 }, art)
+        }
+        v.rect("shade_side", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade(0.88), to: shade(0.0) }) }) })
+        v.rect("shade_foot", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: shade(0.0), to: shade(0.92), vertical: true }) }) })
+        v.col("words", ui.Box { w: .Fill, h: .Fill, gap: 8.0, justify: .End, pad: ui.Insets { left: 24.0, top: 20.0, right: 24.0, bottom: 22.0 } }) { mut v =>
+            match play_step(s) {
+                .Looking => draw_hero_words(mut v, "ARK: Survival Evolved", "Looking for ARK on this PC…")
+                .NeedsArk => {
+                    draw_hero_words(mut v, "Where is ARK installed?", "ARK: Survival Evolved is not in your Steam library folders.")
+                    v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        draw_btn(mut v, "go", "Choose ARK folder", .Primary, .Some(.Folder), .BrowseArkFolder)
+                        if s.steam.steam_root.is_some() { draw_btn(mut v, "tiny", "Install Tiny ARK (0.4 GB)", .Neutral, .None, .Tiny(.Open)) }
+                    }
+                }
+                .NeedsServer => {
+                    draw_hero_words(mut v, "Pick a server to play on", "OpenARK gets the server's mods and starts ARK for you.")
+                    v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        draw_btn(mut v, "go", "Find a server", .Primary, .Some(.Search), .OpenPage(.Servers))
+                        draw_btn(mut v, "menu", "Open ARK", .Neutral, .None, .LaunchArk)
+                    }
+                }
+                .Ready => { if s.play_server() is .Some(i) { draw_hero_server(s, mut v, i) } }
+            }
+        }
+    }
+}
+
+priv fn draw_hero_words(mut v: ui.View<Msg>, title: str, line: str) {
+    v.text("title", title, st_body(mut v, 26.0, ui.FACE_SEMIBOLD, c_ink()))
+    v.text("line", line, st_body(mut v, 14.0, ui.FACE_REGULAR, ui.Color.from_rgb(0xFFFFFFu32, 0.78)))
+}
+
+priv fn draw_hero_server(s: AppState, mut v: ui.View<Msg>, i: u64) {
+    let sv = s.servers[i]
+    draw_hero_words(mut v, trunc_label(sv.name, cols_in(page_width(s) * 0.52)), server_facts(s, i))
+    v.row("acts", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        draw_btn(mut v, "go", "Play", .Primary, .Some(.Play), .JoinRow(i))
+        draw_btn(mut v, "menu", "Open ARK", .Neutral, .None, .LaunchArk)
+        if s.client_tool.found { draw_btn(mut v, "blood", "Blood client", .Neutral, .None, .JoinWithBloodClient) }
+        v.space()
+        draw_sync_strip(s, mut v)
+    }
+}
+
+/// `The Island · 34/70 playing · 28 ms · Played 2h ago`, leaving out what is not known.
+pub fn server_facts(s: AppState, i: u64) -> str {
+    let sv = s.servers[i]
+    let facts: Vec<str> = [sv.map.clone()]
+    if sv.online { facts.push("${sv.players}/${sv.max_players} playing") } else if sv.queried { facts.push("Offline") }
+    if sv.ping_ms > 0u64 { facts.push("${sv.ping_ms} ms") }
+    if s.played_label(i) is .Some(when) && when != "Recent" { facts.push(when) }
+    std.text.join(facts, "  ·  ")
+}
+
+priv fn draw_jump_in(s: AppState, mut v: ui.View<Msg>) {
+    let mine = s.personal_server_indices()
+    let own = !mine.is_empty()
+    let rows = if own { move mine } else { s.play_rail_indices() }
+    v.row("jump_head", ui.Box { w: .Fill, h: .Fixed(32.0), align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        v.text("t", if own { "Your servers" } else { "Popular servers" }, st_body(mut v, 14.0, ui.FACE_SEMIBOLD, c_ink()))
+        v.space()
+        draw_btn(mut v, "add", "Add server", .Ghost, .Some(.Plus), .OpenAddServerModal)
+        draw_btn(mut v, "all", "All servers", .Ghost, .None, .OpenPage(.Servers))
+    }
+    if rows.is_empty() {
+        if s.public_loaded {
+            draw_empty(mut v, "No servers to show", "The public server list did not answer. Add one by its address.")
+        } else {
+            draw_empty(mut v, "Loading servers…", "")
+        }
+        return
+    }
+    for k in 0..std.num.min<u64>(rows.len(), 8u64) { draw_server_row(s, mut v, rows[k], .Play) }
+}

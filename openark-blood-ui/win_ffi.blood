@@ -1,103 +1,8 @@
 namespace openark_ui
 
-/// Thin Windows OS FFI backing:
-/// - HTTPS & streaming file downloads (`winhttp.dll` / Schannel TLS 1.3)
-/// - Read-only Registry lookup (`advapi32.dll`)
-/// - Safe URI open (`ShellExecuteW`, `steam://` / `https://` only)
-/// - Atomic file replace (`MoveFileExW`) & empty-dir prune (`RemoveDirectoryW`)
-/// - Win32 Clipboard (`CF_UNICODETEXT`), Folder Picker (`IFileOpenDialog`), and current exe path.
-@target(os = "windows")
-pub shareable extern service WinHostSys {
-    fn https(
-        method: [u8],
-        url: [u8],
-        headers: [u8],
-        body: [u8],
-        timeout_ms: u32,
-        mut out: [u8],
-        mut out_len: u64,
-        mut out_status: u32,
-    ) -> i32 = "openark_win_https"
-
-    fn download_file(
-        url: [u8],
-        headers: [u8],
-        dest_path: [u8],
-        timeout_ms: u32,
-        max_bytes: u64,
-        mut out_bytes: u64,
-        mut out_total: u64,
-        mut out_status: u32,
-    ) -> i32 = "openark_win_download_file"
-
-    fn reg_sz(
-        hive: u32,
-        subkey: [u8],
-        value_name: [u8],
-        mut out: [u8],
-        mut out_len: u64,
-    ) -> i32 = "openark_win_reg_sz"
-
-    fn shell_open(uri: [u8]) -> i32 = "openark_win_shell_open"
-
-    fn move_replace(src: [u8], dst: [u8]) -> i32 = "openark_win_move_replace"
-
-    fn remove_empty_dir(path: [u8]) -> i32 = "openark_win_remove_empty_dir"
-
-    fn clipboard_set_text(text: [u8]) -> i32 = "openark_win_clipboard_set_text"
-
-    fn clipboard_get_text(mut out: [u8], mut out_len: u64) -> i32 = "openark_win_clipboard_get_text"
-
-    fn pick_folder(
-        title: [u8],
-        initial: [u8],
-        mut out: [u8],
-        mut out_len: u64,
-    ) -> i32 = "openark_win_pick_folder"
-
-    fn current_exe(mut out: [u8], mut out_len: u64) -> i32 = "openark_win_current_exe"
-
-    fn spawn_process(
-        exe: [u8],
-        cmdline: [u8],
-        cwd: [u8],
-        flags: u32,
-        mut out_pid: u32,
-    ) -> i32 = "openark_win_spawn_process"
-
-    fn spawn_process_captured(
-        exe: [u8],
-        cmdline: [u8],
-        cwd: [u8],
-        flags: u32,
-        mut out_pid: u32,
-    ) -> i32 = "openark_win_spawn_process_captured"
-
-    fn poll_process_output(
-        mut out: [u8],
-        mut out_len: u64,
-    ) -> i32 = "openark_win_poll_process_output"
-
-    fn close_process_output() -> i32 = "openark_win_close_process_output"
-
-    fn process_alive(pid: u32) -> i32 = "openark_win_process_alive"
-
-    fn process_running(name: [u8]) -> i32 = "openark_win_process_running"
-
-    fn aes256_decrypt(key: [u8], iv: [u8], data: [u8], mut out: [u8], mut out_len: u64) -> i32 = "openark_win_aes256_decrypt"
-
-    fn terminate_process(pid: u32) -> i32 = "openark_win_terminate_process"
-
-    fn run_capture(
-        exe: [u8],
-        cmdline: [u8],
-        cwd: [u8],
-        timeout_ms: u32,
-        mut out: [u8],
-        mut out_len: u64,
-        mut out_exit_code: i32,
-    ) -> i32 = "openark_win_run_capture"
-}
+// The app's Windows surface: HTTPS and file downloads, the registry, shell open, file replace,
+// clipboard, folder picker, processes and AES. The DLL entry points are in `win_sys.blood`, and each
+// family is implemented beside it in `win_*.blood`.
 
 pub struct HttpReply {
     pub status: u64
@@ -138,7 +43,7 @@ pub fn win_https_request(req: HttpRequest) -> Option<HttpReply> needs { WinHostS
     let b_bytes = std.bytes.of_str(req.body)
     let got_len: u64 = 0u64
     let status: u32 = 0u32
-    let rc: i32 = WinHostSys.https(
+    let rc: i32 = win_https_exchange(
         m_bytes.view_of(),
         u_bytes.view_of(),
         h_bytes.view_of(),
@@ -177,7 +82,7 @@ pub fn win_download_to_file(
     let written: u64 = 0u64
     let total: u64 = 0u64
     let status: u32 = 0u32
-    let rc: i32 = WinHostSys.download_file(
+    let rc: i32 = win_download_stream(
         u_b.view_of(),
         h_b.view_of(),
         d_b.view_of(),
@@ -207,7 +112,7 @@ pub fn win_reg_read_sz(hive: u32, subkey: str, value_name: str) -> Option<str> n
     let sub_b = std.bytes.of_str(subkey)
     let val_b = std.bytes.of_str(value_name)
     let got_len: u64 = 0u64
-    let rc: i32 = WinHostSys.reg_sz(
+    let rc: i32 = win_reg_string(
         hive,
         sub_b.view_of(),
         val_b.view_of(),
@@ -227,7 +132,7 @@ pub fn win_shell_open_uri(uri: str) -> bool needs { WinHostSys } {
         return false
     }
     let b = std.bytes.of_str(uri)
-    WinHostSys.shell_open(b.view_of()) == 0i32
+    win_open_allowed_uri(b.view_of()) == 0i32
 }
 
 /// Atomically replaces `dst` with `src` via `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`.
@@ -237,7 +142,7 @@ pub fn win_move_replace(src: str, dst: str) -> bool needs { WinHostSys } {
     }
     let sb = std.bytes.of_str(src)
     let db = std.bytes.of_str(dst)
-    WinHostSys.move_replace(sb.view_of(), db.view_of()) == 0i32
+    win_replace_file(sb.view_of(), db.view_of()) == 0i32
 }
 
 /// Removes a strictly empty directory via `RemoveDirectoryW` (returns true if removed).
@@ -246,7 +151,7 @@ pub fn win_remove_empty_dir(path: str) -> bool needs { WinHostSys } {
         return false
     }
     let b = std.bytes.of_str(path)
-    WinHostSys.remove_empty_dir(b.view_of()) == 0i32
+    win_prune_dir(b.view_of()) == 0i32
 }
 
 /// Copies UTF-8 text onto the native Win32 clipboard (`CF_UNICODETEXT`).
@@ -255,7 +160,7 @@ pub fn win_clipboard_set(text: str) -> bool needs { WinHostSys } {
         return false
     }
     let b = std.bytes.of_str(text)
-    WinHostSys.clipboard_set_text(b.view_of()) == 0i32
+    win_clipboard_write(b.view_of()) == 0i32
 }
 
 /// Reads UTF-8 text from the native Win32 clipboard (`CF_UNICODETEXT`).
@@ -266,7 +171,7 @@ pub fn win_clipboard_get() -> Option<str> needs { WinHostSys } {
     let cap: u64 = 32768u64
     let out = std.bytes.Bytes.zeroed(cap)
     let got_len: u64 = 0u64
-    let rc = WinHostSys.clipboard_get_text(mut out.slice_mut(0u64, cap), mut got_len)
+    let rc = win_clipboard_read(mut out.slice_mut(0u64, cap), mut got_len)
     if rc != 0i32 || got_len > cap {
         return .None
     }
@@ -276,7 +181,7 @@ pub fn win_clipboard_get() -> Option<str> needs { WinHostSys } {
 
 /// Opens a native Windows folder picker dialog (`IFileOpenDialog` `FOS_PICKFOLDERS`).
 /// Returns `.Some(path)` on selection, `.None` on cancel or error.
-pub fn win_pick_folder(title: str, initial_dir: str) -> Option<str> needs { WinHostSys } {
+pub fn win_pick_folder(title: str, initial_dir: str) -> Option<str> needs { WinHostSys, WinComSys } {
     if !(std.os.target() is .Windows) {
         return .None
     }
@@ -285,7 +190,7 @@ pub fn win_pick_folder(title: str, initial_dir: str) -> Option<str> needs { WinH
     let tb = std.bytes.of_str(title)
     let ib = std.bytes.of_str(initial_dir)
     let got_len: u64 = 0u64
-    let rc = WinHostSys.pick_folder(tb.view_of(), ib.view_of(), mut out.slice_mut(0u64, cap), mut got_len)
+    let rc = win_choose_folder(tb.view_of(), ib.view_of(), mut out.slice_mut(0u64, cap), mut got_len)
     if rc != 0i32 || got_len == 0u64 || got_len > cap {
         return .None
     }
@@ -301,7 +206,7 @@ pub fn win_current_exe_path() -> Option<str> needs { WinHostSys } {
     let cap: u64 = 4096u64
     let out = std.bytes.Bytes.zeroed(cap)
     let got_len: u64 = 0u64
-    let rc = WinHostSys.current_exe(mut out.slice_mut(0u64, cap), mut got_len)
+    let rc = win_module_path(mut out.slice_mut(0u64, cap), mut got_len)
     if rc != 0i32 || got_len == 0u64 || got_len > cap {
         return .None
     }
@@ -320,7 +225,7 @@ pub fn win_spawn_process(exe: str, cmdline: str, cwd: str, no_window: bool) -> R
     let wb = std.bytes.of_str(cwd)
     let flags: u32 = if no_window { 1u32 } else { 0u32 }
     let pid: u32 = 0u32
-    let rc = WinHostSys.spawn_process(eb.view_of(), cb.view_of(), wb.view_of(), flags, mut pid)
+    let rc = win_launch(eb.view_of(), cb.view_of(), wb.view_of(), flags, mut pid)
     if rc != 0i32 || pid == 0u32 {
         return .Err(if rc == 0i32 { -4i32 } else { rc })
     }
@@ -332,7 +237,7 @@ pub fn win_process_alive(pid: u32) -> bool needs { WinHostSys } {
     if !(std.os.target() is .Windows) || pid == 0u32 {
         return false
     }
-    WinHostSys.process_alive(pid) == 1i32
+    win_pid_alive(pid) == 1i32
 }
 
 /// Terminates a locally spawned Windows process `pid`.
@@ -340,7 +245,7 @@ pub fn win_terminate_process(pid: u32) -> bool needs { WinHostSys } {
     if !(std.os.target() is .Windows) || pid == 0u32 {
         return false
     }
-    WinHostSys.terminate_process(pid) == 0i32
+    win_kill_pid(pid) == 0i32
 }
 
 /// Result of one non-blocking poll of captured local server stdout/stderr.
@@ -359,7 +264,7 @@ pub fn win_spawn_process_captured(exe: str, cmdline: str, cwd: str, no_window: b
     let wb = std.bytes.of_str(cwd)
     let flags: u32 = if no_window { 1u32 } else { 0u32 }
     let pid: u32 = 0u32
-    let rc = WinHostSys.spawn_process_captured(eb.view_of(), cb.view_of(), wb.view_of(), flags, mut pid)
+    let rc = win_launch_piped(eb.view_of(), cb.view_of(), wb.view_of(), flags, mut pid)
     if rc != 0i32 || pid == 0u32 {
         return .Err(if rc == 0i32 { -4i32 } else { rc })
     }
@@ -374,7 +279,7 @@ pub fn win_poll_process_output() -> ProcessOutputChunk needs { WinHostSys } {
     let cap: u64 = 16384u64
     let out = std.bytes.Bytes.zeroed(cap)
     let got_len: u64 = 0u64
-    let rc = WinHostSys.poll_process_output(mut out.slice_mut(0u64, cap), mut got_len)
+    let rc = win_read_output(mut out.slice_mut(0u64, cap), mut got_len)
     if rc == 1i32 {
         return ProcessOutputChunk { text: "", eof: true }
     }
@@ -393,7 +298,7 @@ pub fn win_poll_process_output() -> ProcessOutputChunk needs { WinHostSys } {
 /// Closes the captured local server output pipe handle (idempotent).
 pub fn win_close_process_output() needs { WinHostSys } {
     if std.os.target() is .Windows {
-        let _ = WinHostSys.close_process_output()
+        let _ = win_close_output()
     }
 }
 
@@ -422,7 +327,7 @@ pub fn win_run_capture(
     let wb = std.bytes.of_str(cwd)
     let got_len: u64 = 0u64
     let exit_code: i32 = -1i32
-    let rc = WinHostSys.run_capture(
+    let rc = win_capture(
         eb.view_of(),
         cb.view_of(),
         wb.view_of(),
@@ -453,7 +358,7 @@ pub fn win_https_get_bytes(url: str, max_bytes: u64, timeout_ms: u32) -> Option<
     let none = std.bytes.Bytes.new()
     let got_len: u64 = 0u64
     let status: u32 = 0u32
-    let rc: i32 = WinHostSys.https(
+    let rc: i32 = win_https_exchange(
         m_bytes.view_of(),
         u_bytes.view_of(),
         none.view_of(),
@@ -473,7 +378,7 @@ pub fn win_https_get_bytes(url: str, max_bytes: u64, timeout_ms: u32) -> Option<
 pub fn win_process_running(image_name: str) -> bool needs { WinHostSys } {
     if !(std.os.target() is .Windows) { return false }
     let n = std.bytes.of_str(image_name)
-    WinHostSys.process_running(n.view_of()) != 0i32
+    win_image_running(n.view_of()) != 0i32
 }
 
 /// AES-256 decrypt: CBC + PKCS7 with a 16-byte `iv`, or one raw block with an empty `iv`.
@@ -482,7 +387,7 @@ pub fn win_aes256_decrypt(key: [u8], iv: [u8], data: [u8]) -> Option<Vec<u8>> ne
     let cap = data.len()
     let out = std.bytes.Bytes.zeroed(cap)
     let got_len: u64 = 0u64
-    let rc = WinHostSys.aes256_decrypt(key, iv, data, mut out.slice_mut(0u64, cap), mut got_len)
+    let rc = win_aes256(key, iv, data, mut out.slice_mut(0u64, cap), mut got_len)
     if rc != 0i32 || got_len > cap { return .None }
     out.truncate(got_len)
     .Some(std.bytes.Bytes.into_vec(move out))

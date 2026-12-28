@@ -1,10 +1,9 @@
 namespace openark_panel
 
-// The cluster as the map servers know it: `<ark_dir>/panel.json`, the same file `ark supervise`
-// and `ark handover` build every server's ini files and launch script from. The panel reads it
-// for maps, RCON and settings, and writes settings, mods, maps and templates back into it,
-// keeping members it does not know. Where no panel.json exists (tests, a fresh box) the same
-// shape is built from the panel's database.
+// The cluster as the map servers know it: `<ark_dir>/server.json` (what the server is, the repo's file) laid over
+// `<ark_dir>/private.json` (passwords, ports, people), the same two files `ark supervise` and `ark handover` build every
+// server's ini files and launch script from. Members this does not know are kept. Where neither exists (tests, a fresh
+// box) the same shape is built from the panel's database.
 
 pub struct ClusterMap {
     pub map: str,
@@ -141,7 +140,7 @@ pub fn cl_resolve_map(c: Cluster, name: str) -> ClusterMap fails { CmdFail } {
 
 priv fn to_port(n: u64) -> u16 { if n == 0u64 || n > 65535u64 { 27020u16 } else { n.to_u16() } }
 
-/// The maps panel.json lists: official ones in cluster order, then custom ones.
+/// The maps the server file lists: official ones in cluster order, then custom ones.
 priv fn maps_from_doc(doc: std.json.Value) -> Vec<ClusterMap> {
     let game = vget(doc, "game")
     let base = vu64(game, "rcon_port") ?? 32330u64
@@ -176,26 +175,34 @@ priv fn maps_from_doc(doc: std.json.Value) -> Vec<ClusterMap> {
 
 pub fn cluster_from_doc(ark_dir: str, doc: std.json.Value) -> Cluster { Cluster { ark_dir: ark_dir.clone(), doc: doc.clone(), maps: maps_from_doc(doc) } }
 
-pub fn panel_json_path(ark_dir: str) -> str { std.path.join(ark_dir, "panel.json") }
+pub fn private_json_path(ark_dir: str) -> str { std.path.join(ark_dir, PRIVATE_FILE) }
 
-/// panel.json as written, `.None` when there is none.
+/// Before the split everything was in one `panel.json`; the first save moves it into the two files.
+pub fn old_panel_json_path(ark_dir: str) -> str { std.path.join(ark_dir, "panel.json") }
+
+/// The cluster as its files say it, `.None` when there are none.
 pub fn read_cluster_file(ark_dir: str) -> Option<Cluster> needs { std.sys.Fs } fails { CmdFail } {
     if ark_dir.is_empty() {
         return .None
     }
-    let path = panel_json_path(ark_dir)
-    let there = std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false }
-    if !there {
+    let split = is_file_under(ark_dir, PRIVATE_FILE)
+    if !split && !is_file_under(ark_dir, "panel.json") {
         return .None
     }
+    let private_doc = read_doc(if split { private_json_path(ark_dir) } else { old_panel_json_path(ark_dir) })?
+    let doc = if split { joined_doc(private_doc, read_doc(std.path.join(ark_dir, SERVER_FILE))?) } else { private_doc }
+    .Some(cluster_from_doc(ark_dir, doc))
+}
+
+priv fn read_doc(path: str) -> std.json.Value needs { std.sys.Fs } fails { CmdFail } {
     let text = std.sys.Fs.read_text(path) catch {
-        std.sys.IoError { .. } | std.Malformed { .. } => fail cmd_fail(500u16, "could not read panel.json"),
+        std.sys.IoError { .. } | std.Malformed { .. } => fail cmd_fail(500u16, "could not read $path"),
     }
     let doc = jparse(text)
     if !doc.is_object() {
-        fail cmd_fail(500u16, "panel.json is not a JSON object")
+        fail cmd_fail(500u16, "$path is not a JSON object")
     }
-    .Some(cluster_from_doc(ark_dir, doc))
+    doc
 }
 
 priv fn db_str(key: str, fallback: str) -> str needs { sql.Db } fails { CmdFail } {
@@ -284,11 +291,17 @@ pub fn save_cluster(c: Cluster) needs { std.sys.Fs } fails { CmdFail } {
     if c.ark_dir.is_empty() {
         fail cmd_fail(500u16, "no ARK directory is configured")
     }
-    let text = c.doc.encode()
+    let (server, private_doc) = split_doc(c.doc)
+    // The private file last: until it is there, the old single file still counts.
+    write_doc(std.path.join(c.ark_dir, SERVER_FILE), server)?
+    write_doc(private_json_path(c.ark_dir), private_doc)?
+    let _ = try std.sys.Fs.remove(old_panel_json_path(c.ark_dir))
+}
+
+priv fn write_doc(path: str, doc: std.json.Value) needs { std.sys.Fs } fails { CmdFail } {
+    let text = doc.encode()
     let pretty = std.json.format_pretty(text) catch { std.json.Bad { .. } => text.clone() }
-    write_text_atomic(panel_json_path(c.ark_dir), pretty) catch {
-        _ => fail cmd_fail(500u16, "could not write panel.json"),
-    }
+    write_text_atomic(path, pretty) catch { _ => fail cmd_fail(500u16, "could not write $path") }
 }
 
 /// Copies what the rest of the panel reads from its database (join card, dynamic config,
@@ -461,7 +474,8 @@ pub fn live_settings_text(c: Cluster, map: str) -> str {
         let item = all[i]
         let mode = vstr(item, "apply_mode") ?? "restart"
         let kind = vstr(item, "kind") ?? ""
-        if mode == "restart" || (kind != "number" && kind != "int" && kind != "bool") {
+        // A feature file's switch is written to that file, not to the game.
+        if !(vstr(item, "file") ?? "").ends_with(".ini") || mode == "restart" || (kind != "number" && kind != "int" && kind != "bool") {
             continue
         }
         let name = vstr(item, "name") ?? ""

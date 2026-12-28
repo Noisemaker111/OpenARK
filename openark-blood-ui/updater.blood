@@ -143,21 +143,82 @@ pub fn stage_self_update_swap(
     .Ok("Update staged at ${current_exe}. Restart OpenARK to run the new version.")
 }
 
-/// Downloads a new `OpenARK.exe` to `<current_exe>.new`, verifies SHA-256 + PE `MZ` header,
-/// and atomically swaps `<current_exe>` -> `<current_exe>.old` and `<current_exe>.new` -> `<current_exe>`.
-pub fn download_and_stage_self_update(
-    url: str,
-    expected_sha256: str,
-    current_exe: str,
-    max_bytes: u64,
-    timeout_ms: u32,
-) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
-    let staged_new = "${current_exe}.new"
-    let _dl = match download_verified_asset(url, staged_new, expected_sha256, max_bytes, timeout_ms) {
-        .Ok(r) => r
-        .Err(e) => return .Err(e)
+/// How often the open app looks for an update.
+pub const UPDATE_CHECK_EVERY_NS: u64 = 900_000_000_000u64
+
+/// True when a `--version` output names a version at least `tag`.
+pub fn version_matches_tag(output: str, tag: str) -> bool {
+    for word in output.replace("\n", " ").replace("\r", " ").split(" ") {
+        let tok = word.trim()
+        if version_code(tok) is .Some(got) && version_code(tag) is .Some(want) && got >= want { return true }
     }
-    stage_self_update_swap(current_exe, staged_new, expected_sha256)
+    false
+}
+
+/// One app release to install over `current_exe`.
+pub struct SelfUpdate {
+    pub url: str
+    pub sha256: str
+    pub current_exe: str
+    pub tag: str
+    pub state_path: str
+}
+
+/// Downloads the release exe and runs it with `--version` before it replaces this one: a mislabeled
+/// build is refused and its tag remembered, so it is never downloaded again.
+pub fn download_probe_and_stage(update: SelfUpdate) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let current_exe = update.current_exe
+    let tag = update.tag
+    let state_path = update.state_path
+    let expected_sha256 = update.sha256
+    let staged = "${current_exe}.new.exe"
+    if download_verified_asset(update.url, staged, expected_sha256, MAX_RELEASE_ASSET_BYTES, 60000u32) is .Err(e) { return .Err(e) }
+    let reported = match win_run_capture(staged, "\"${staged}\" --version", "", 5000u32, 4096u64) {
+        .Ok(r) => r.stdout
+        .Err(_) => ""
+    }
+    if !version_matches_tag(reported, tag) {
+        let _ = fs_try_remove(staged)
+        let state = load_update_state(state_path)
+        state.blocked_tag = tag.clone()
+        save_update_state(state_path, state)
+        return .Err("The ${tag} download does not report that version; refused. Kept your current version.")
+    }
+    stage_self_update_swap(current_exe, staged, expected_sha256)
+}
+
+/// This run's arguments, telling the next copy which release it was restarted for.
+pub fn relaunch_args(args: Vec<str>, tag: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0u64
+    while i < args.len() {
+        if args[i] == "--updated-to" {
+            i += 2u64
+            continue
+        }
+        out.push(args[i].clone())
+        i += 1u64
+    }
+    out.push("--updated-to")
+    out.push(tag.clone())
+    out
+}
+
+/// What the restarted app says, and whether it is an error.
+pub fn updated_notice(tag: str, running: str) -> (str, bool) {
+    if version_matches_tag(running, tag) { return ("Updated to ${tag}.", false) }
+    ("Update to ${tag} did not change this copy (still ${running}).", true)
+}
+
+/// Starts the freshly staged exe with this run's arguments; the caller then closes.
+pub fn relaunch_self(args: Vec<str>) -> Result<(), str> needs { WinHostSys } {
+    let failed = "Update installed, but OpenARK could not restart itself. Please reopen OpenARK."
+    let .Some(exe) = win_current_exe_path() else { return .Err(failed) }
+    // Windows still reports the launch path, which now holds the new build.
+    match win_spawn_process(exe, format_windows_cmdline(exe, args), "", false) {
+        .Ok(_) => .Ok(())
+        .Err(_) => .Err(failed)
+    }
 }
 
 /// Best-effort startup cleanup of any `<current_exe>.old` left behind by a previous self-update.

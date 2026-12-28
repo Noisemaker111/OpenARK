@@ -9,6 +9,9 @@ priv const CPF_NET: u64 = 0x20u64
 /// @derived ShooterGame/Content PrimalEarth/CoreBlueprints/Dino_Character_BP_Pack.uasset GatherPack ReplicatedPackSize
 priv const PACK_COUNT: str = "ReplicatedPackSize"
 
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Troodon/Troodon_Character_BP.uasset BPTimerServer EyesActivated
+priv const NIGHT_EYES: str = "EyesActivated"
+
 /// What one species' Blueprints add to a creature's replicated properties.
 pub struct ScriptProps {
     /// `APrimalDinoCharacter`'s layout with the Blueprints' own properties behind it.
@@ -17,22 +20,28 @@ pub struct ScriptProps {
     pub defaults: Vec<RepPropValue>
     pub pack_radius: f32
     pub pack_max: u64
+    pub gang_range: f32
+    pub gang_max: u64
+    /// The field names of each list of structs, by property.
+    pub list_fields: Map<str, Vec<str>>
 }
 
 pub struct ScriptValues {
     pub species: Vec<Option<ScriptProps>>
+    /// The places of the native fields each species never sends.
+    pub unsent: Vec<Vec<u64>>
     /// What the save says of each creature (`DinoID1`, `DinoID2`), by property name.
     pub saved: Map<u64, Vec<(str, RepPropValue)>>
 }
 
 /// @derived ShooterGameServer.pdb UClass::ClassReps
 pub fn ScriptValues.empty() -> ScriptValues {
-    ScriptValues { species: Vec.new<Option<ScriptProps>>(), saved: Map.new<u64, Vec<(str, RepPropValue)>>() }
+    ScriptValues { species: Vec.new<Option<ScriptProps>>(), unsent: Vec.new<Vec<u64>>(), saved: Map.new<u64, Vec<(str, RepPropValue)>>() }
 }
 
 /// How a Blueprint property goes over the wire; nothing for a kind this server cannot write yet.
 /// @derived ShooterGameServer.pdb UProperty::NetSerializeItem per property class
-priv fn wire_type(kind: str, inner: str) -> Option<RepPropType> {
+fn wire_type(kind: str, inner: str) -> Option<RepPropType> {
     match kind {
         "BoolProperty" => .Some(.Bool)
         "IntProperty" => .Some(.Int32)
@@ -42,6 +51,8 @@ priv fn wire_type(kind: str, inner: str) -> Option<RepPropType> {
         "ArrayProperty" => match inner {
             "IntProperty" => .Some(.DynamicArray { elem: .Int32 })
             "FloatProperty" => .Some(.DynamicArray { elem: .Float })
+            "StrProperty" => .Some(.DynamicArray { elem: .Str })
+            "ClassProperty" => .Some(.DynamicArray { elem: .Object })
             _ => .None
         }
         _ => .None
@@ -50,7 +61,7 @@ priv fn wire_type(kind: str, inner: str) -> Option<RepPropType> {
 
 /// A Blueprint struct that writes itself takes one handle; any other takes one a field.
 /// @derived ShooterGameServer.pdb FRepLayout::InitFromProperty_r STRUCT_NetSerializeNative
-priv fn takes_one_handle(kind: str, inner: str) -> bool {
+fn takes_one_handle(kind: str, inner: str) -> bool {
     kind != "StructProperty" || inner == "Vector" || inner == "Rotator" || inner.starts_with("Vector_NetQuantize")
 }
 
@@ -59,6 +70,8 @@ struct ScriptProperty {
     kind: str
     /// The element class of an array, the struct of a struct.
     inner: str
+    /// Its own place in the package.
+    export: i32
 }
 
 /// The replicated properties one Blueprint class declares, in the order it links them.
@@ -80,7 +93,7 @@ fn declared_net_properties(pkg: blood_ark_core.UassetPackage, raw: [u8]) -> Vec<
         if end > raw.len() || at + 36u64 > end { continue }
         if (std.bytes.load_u64_le(raw, at + 20u64) & CPF_NET) == 0u64 { continue }
         let inner = if at + 40u64 <= end { object_name_at(pkg, std.bytes.load_i32_le(raw, at + 36u64)) } else { "" }
-        out.push(ScriptProperty { name: pkg.name(e.object_name), kind, inner })
+        out.push(ScriptProperty { name: pkg.name(e.object_name), kind, inner, export: (pkg.exports.len() - back).to_i32() })
     }
     out
 }
@@ -121,7 +134,7 @@ priv fn object_name_at(pkg: blood_ark_core.UassetPackage, index: i32) -> str {
 }
 
 /// @derived UE4.5 UBlueprintGeneratedClass class default object values
-priv fn class_default(chain: Vec<ChainLink>, name: str, ty: RepPropType) -> RepPropValue {
+fn class_default(chain: Vec<ChainLink>, name: str, ty: RepPropType) -> RepPropValue {
     let .Some((_, v)) = chain_value(chain, name, 0i32) else {
         return if ty == .Bool { .Bool { v: chain_bool(chain, name, false) } } else { ty.default_value() }
     }
@@ -132,6 +145,22 @@ priv fn class_default(chain: Vec<ChainLink>, name: str, ty: RepPropType) -> RepP
         .Double => match v { .F64Bits { bits } => .Double { v: std.f64.from_bits(bits) }, _ => ty.default_value() }
         _ => ty.default_value()
     }
+}
+
+/// A list of editor-made structs as one wire type, and its field names; nothing for one with a list or struct inside.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromProperty_r over UArrayProperty of UStructProperty
+priv fn struct_list(wire: Option<ScriptWire>) -> Option<(RepPropType, Vec<str>)> {
+    let .Some(.List { of }) = wire else { return .None }
+    let .Struct { fields } = of[0] else { return .None }
+    if fields.is_empty() || fields.len() > 16u64 { return .None }
+    let (packed, names) = (0u64, Vec.new<str>())
+    for i in 0..fields.len() {
+        let ty: RepPropType = match fields[i].wire { .One { ty } => ty, .Object => .Object, .Class => .Object, _ => return .None }
+        let .Some(code) = cooked_field_code(ty) else { return .None }
+        packed = packed | (code << (i * 4u64).to_u32())
+        names.push(fields[i].name.clone())
+    }
+    .Some((.DynamicArray { elem: .Struct { kind: .Cooked { fields: packed } } }, names))
 }
 
 /// Reads what a species' Blueprints replicate, native class outward; nothing when they add nothing.
@@ -152,6 +181,7 @@ pub fn read_script_props(roots: ArkMapRoots, package: str) -> Option<ScriptProps
     let handle = 1u16
     for i in 0..native { handle = std.num.max(handle, layout.properties[i].handle + 1u16) }
     let known = true
+    let list_fields = Map.new<str, Vec<str>>()
     for k in 0..packages.len() {
         let .Some(raw) = read_cooked_package(roots, packages[packages.len() - 1u64 - k]) else { break }
         let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
@@ -159,7 +189,14 @@ pub fn read_script_props(roots: ArkMapRoots, package: str) -> Option<ScriptProps
         for i in 0..own.len() {
             // Past a struct of unread size no later handle is known.
             if !known { break }
-            if wire_type(own[i].kind, own[i].inner) is .Some(ty) {
+            let kind = wire_type(own[i].kind, own[i].inner)
+            if kind is .None && own[i].kind == "ArrayProperty" && own[i].inner == "StructProperty" {
+                if struct_list(wire_of(roots, pkg, raw.view_of(), own[i].export, 0u32)) is .Some((ty, names)) {
+                    kind = .Some(ty)
+                    list_fields.insert(own[i].name.clone(), names)
+                }
+            }
+            if kind is .Some(ty) {
                 defaults.push(class_default(chain, own[i].name, ty))
                 layout.add(handle, own[i].name, ty, .None)
             }
@@ -167,11 +204,19 @@ pub fn read_script_props(roots: ArkMapRoots, package: str) -> Option<ScriptProps
             handle += 1u16
         }
     }
-    if layout.properties.len() == native { return .None }
+    let use_gang = chain_bool(chain, "bUseGang", false)
+    let gang_range = if use_gang { chain_f32(chain, "GangOverlapRange", 0i32, 3000.0f32) } else { 0.0f32 }
+    let gang_max = if use_gang {
+        match chain_value(chain, "MaxGangCount", 0i32) { .Some((_, v)) => (cooked_i32(v) ?? 0i32).to_u64(), .None => 0u64 }
+    } else { 0u64 }
+    if layout.properties.len() == native && gang_max == 0u64 { return .None }
     .Some(ScriptProps {
         layout: move layout, defaults: move defaults,
         pack_radius: chain_f32(chain, "PackRadius", 0i32, 0.0f32),
         pack_max: match chain_value(chain, "PackSize", 0i32) { .Some((_, v)) => (cooked_i32(v) ?? 0i32).to_u64(), .None => 0u64 },
+        gang_range,
+        gang_max,
+        list_fields: move list_fields,
     })
 }
 
@@ -180,15 +225,20 @@ pub fn ArkServer.load_script_props(mut srv: ArkServer, roots: ArkMapRoots, speci
     let slot = species.to_u64()
     while srv.script_values.species.len() <= slot { srv.script_values.species.push(.None) }
     srv.script_values.species[slot] = read_script_props(roots, package)
+    while srv.script_values.unsent.len() <= slot { srv.script_values.unsent.push(Vec.new<u64>()) }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    srv.script_values.unsent[slot] = unsent_fields(chain, srv.layout_dino)
+    srv.load_creature_script(roots, species, package)
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter DinoID1, DinoID2
-priv fn ArkServer.dino_key(srv: ArkServer, i: u64) -> u64 {
+fn ArkServer.dino_key(srv: ArkServer, i: u64) -> u64 {
     (srv.gameplay.dino_id1[i].to_u64() << 32u32) | srv.gameplay.dino_id2[i].to_u64()
 }
 
 /// @derived ShooterGameServer.pdb UProperty::SerializeItem of saved Blueprint properties
-priv fn saved_value(save: ArkSave, p: SaveProperty, ty: RepPropType) -> Option<RepPropValue> {
+fn saved_value(save: ArkSave, p: SaveProperty, ty: RepPropType) -> Option<RepPropValue> {
     match (ty, decode_property(save, p)) {
         (.Bool, .Bool { v }) => .Some(.Bool { v })
         (.Int32, .Int { v }) => .Some(.Int32 { v: v.to_i32() })
@@ -213,6 +263,7 @@ priv fn saved_value(save: ArkSave, p: SaveProperty, ty: RepPropType) -> Option<R
 /// @derived ShooterGameServer.pdb AActor::Serialize CPF_SaveGame properties
 fn ArkServer.load_script_values(mut srv: ArkServer, save: ArkSave) {
     srv.script_values.saved.clear()
+    srv.creature_scripts.forget_world()
     for i in 0..srv.actors.len() {
         let at = srv.gameplay.save_object_index[i]
         let slot = srv.gameplay.species_id[i].to_u64()
@@ -229,6 +280,7 @@ fn ArkServer.load_script_values(mut srv: ArkServer, save: ArkSave) {
             }
         }
         if !kept.is_empty() { srv.script_values.saved.insert(srv.dino_key(i), kept) }
+        srv.creature_scripts.keep_saved(srv.dino_key(i), slot, save, save.objects[at.to_u64()])
     }
 }
 
@@ -245,6 +297,25 @@ priv fn ArkServer.pack_count(srv: ArkServer, i: u64, radius: f32, most: u64) -> 
         if gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || gp.baby_age[j] < 1.0f32 { continue }
         let (dx, dy, dz) = (srv.actors.px[j] - srv.actors.px[i], srv.actors.py[j] - srv.actors.py[i], srv.actors.pz[j] - srv.actors.pz[i])
         if dx * dx + dy * dy + dz * dz <= radius * radius { count += 1u64 }
+    }
+    count.to_i32()
+}
+
+/// How many nearby wild gang mates creature `i` has (excluding itself), capped at `most`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateGang (0x006d0800)
+priv fn ArkServer.gang_count(srv: ArkServer, i: u64, range: f32, most: u64) -> i32 {
+    let gp = srv.gameplay
+    if gp.targeting_team[i] >= 50000i32 || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 { return 0i32 }
+    let count = 0u64
+    for j in 0..srv.actors.len() {
+        if count >= most { break }
+        if j == i || gp.species_id[j] != gp.species_id[i] || gp.targeting_team[j] != gp.targeting_team[i] || srv.actors.kind[j] == KIND_PLAYER { continue }
+        if gp.is_dead[j] != 0u8 || gp.unconscious[j] != 0u8 || gp.baby_age[j] < 1.0f32 { continue }
+        if std.f32.abs(srv.actors.px[j] - srv.actors.px[i]) <= range
+            && std.f32.abs(srv.actors.py[j] - srv.actors.py[i]) <= range
+            && std.f32.abs(srv.actors.pz[j] - srv.actors.pz[i]) <= range {
+            count += 1u64
+        }
     }
     count.to_i32()
 }
@@ -267,7 +338,41 @@ pub fn ArkServer.with_script_values(srv: ArkServer, i: u64, native: Vec<RepPropV
     if facts.pack_max > 0u64 {
         let _ = facts.layout.set_by_name(mut vals, PACK_COUNT, .Int32 { v: srv.pack_count(i, facts.pack_radius, facts.pack_max) })
     }
+    if facts.gang_max > 0u64 {
+        let _ = facts.layout.set_by_name(mut vals, "GangCount", .Int32 { v: srv.gang_count(i, facts.gang_range, facts.gang_max) })
+    }
+    // Eyes that glow in the dark are lit whenever it is not day.
+    let _ = facts.layout.set_by_name(mut vals, NIGHT_EYES, .Bool { v: !srv.day_clock.is_day(srv.day_time_secs) })
     .Some((facts.layout.clone(), move vals, RepState { values: move known }))
+}
+
+/// At dawn and dusk, the creatures whose eyes glow at night tell everyone who already sees them.
+/// @derived ShooterGame/Content PrimalEarth/Dinos/Troodon/Troodon_Character_BP.uasset BPTimerServer FlushNetDormancy, EyesActivated
+fn ArkServer.turn_night_eyes(mut srv: ArkServer) {
+    let flags = ReplicationFlags { net_initial: false, net_owner: false, net_simulated: true, rep_physics: false }
+    for pi in 0..srv.peers.len() {
+        for k in 0..srv.peers[pi].dino_actor_indices.len() {
+            let ai = srv.peers[pi].dino_actor_indices[k]
+            if ai == NO_ACTOR || ai >= srv.gameplay.len() || srv.gameplay.stasis[ai] != 0u8 || srv.gameplay.is_dead[ai] != 0u8 { continue }
+            let sent = srv.peers[pi].dino_channels[k].rep_state.values.clone()
+            let .Some((layout, vals, _)) = srv.with_script_values(ai, sent) else { continue }
+            let .Some(.Bool { v: lit }) = layout.get_by_name(vals, NIGHT_EYES) else { continue }
+            let native = sent.len()
+            // They hold every other value already, and the eyes as they were.
+            let before = vals.clone()
+            let _ = layout.set_by_name(mut before, NIGHT_EYES, .Bool { v: !lit })
+            srv.peers[pi].dino_channels[k].rep_state = RepState { values: move before }
+            let spawn = ActorSpawnHeader.stably_named(srv.peers[pi].dino_guids[k])
+            if (try {
+                srv.peers[pi].dino_channels[k].replicate_properties(
+                    spawn, Vec.new<NetworkGuid>(), layout, vals, flags, mut srv.peers[pi].package_map, srv.guid_cache,
+                )?
+            } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+                let _ = srv.queue_peer_bunch(pi, move b, ex)
+            }
+            srv.peers[pi].dino_channels[k].rep_state.values.truncate(native)
+        }
+    }
 }
 
 @tag("game-files")
@@ -283,6 +388,8 @@ test "a species sends what its own Blueprints declare, on from the native handle
         assert hesp.layout.property_index("TimeOfLastFeeding") == .Some(hesp.layout.properties.len() - 1u64) && hesp.defaults[1] == .Double { v: 20.0 }
         let .Some(raptor) = read_script_props(roots, "/Game/PrimalEarth/Dinos/Raptor/BionicRaptor_Character_BP") else { assert false; return }
         assert raptor.pack_max == 6u64 && raptor.pack_radius == 6000.0f32
+        let .Some(troodon) = read_script_props(roots, "/Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP") else { assert false; return }
+        assert troodon.layout.get_by_name(troodon.layout.default_values(), NIGHT_EYES) == .Some(.Bool { v: false })
         assert read_script_props(roots, "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP").is_none()
     }
 }

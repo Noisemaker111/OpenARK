@@ -1534,16 +1534,120 @@ mod tests {
         state.lib.loading_more = true;
         state.cleanup_panicked(library::JobKind::ModSearch);
         assert!(!state.lib.loading && !state.lib.loading_more);
-        state.busy_message = Some("Installing…".into());
-        state.cleanup_panicked(library::JobKind::ModuleToggle);
-        assert!(state.busy_message.is_none());
         state.lib.updating = true;
-        state.busy_message = Some("Updating…".into());
         state.cleanup_panicked(library::JobKind::UpdateInstall);
-        assert!(!state.lib.updating && state.busy_message.is_none());
+        assert!(!state.lib.updating);
         state.lib.refreshing = true;
         state.cleanup_panicked(library::JobKind::StartupSync);
         assert!(!state.lib.refreshing);
+    }
+
+    fn poll_until_jobs_end(state: &mut AppState) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !state.lib.jobs.is_empty() {
+            assert!(std::time::Instant::now() < deadline, "a job never ended");
+            state.poll();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// Dec 26: a launch that worked left "Launching…" up, over the game's own status, until the app was closed.
+    #[test]
+    fn a_started_game_ends_launching_and_closing_it_shows_closed() {
+        use ark_contracts::join::JoinStage;
+        for (server, note) in [(None, play::LAUNCHING), (Some(launcher::cluster()[1].clone()), play::JOINING)] {
+            let mut state = test_state();
+            let dir = tempfile::tempdir().unwrap();
+            let win64 = state.game.win64_dir(dir.path());
+            std::fs::create_dir_all(&win64).unwrap();
+            state.busy_message = Some("Launching…".into());
+            let ev_server = server.clone();
+            state.push_job(library::JobKind::Launch, move || {
+                let launched = play::Launched {
+                    note: note.into(),
+                    pid: 4242,
+                    win64,
+                    exit: std::sync::Arc::new(std::sync::Mutex::new(None)),
+                    join_id: Some("j-1".into()),
+                    started_unix_ms: Some(crate::join_observer::now_unix_ms()),
+                    via_pipe: false,
+                };
+                library::Event::LaunchedJob(Ok(launched), ev_server)
+            });
+            poll_until_jobs_end(&mut state);
+            assert_eq!(state.busy_message, None, "{note}");
+
+            // The game exits (0) or crashes: the status line says so.
+            for code in [0, 3] {
+                let obs = state.join_observer.as_mut().expect("the launch is followed");
+                let snap = obs.poll(
+                    crate::game_watch::Poll { running: false, exit_code: Some(code) },
+                    std::time::Instant::now(),
+                );
+                assert!(
+                    matches!(snap.snapshot.stage, JoinStage::Closed | JoinStage::Failed | JoinStage::Crashed),
+                    "exit {code}: {:?}", snap.snapshot.stage
+                );
+                state.game_status = Some(snap);
+                let (line, _) = paint::status_footer_line(
+                    state.busy_message.as_deref(), None, state.game_status.as_ref(), None, "", false,
+                );
+                assert!(!line.contains("Launching"), "exit {code}: {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_busy_job_ends_its_message_whatever_it_returns() {
+        use library::{Event, JobKind};
+        let opening_steam = || play::Launched {
+            note: "Opening Steam.".into(),
+            pid: 0,
+            win64: PathBuf::new(),
+            exit: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            join_id: None,
+            started_unix_ms: None,
+            via_pipe: false,
+        };
+        let ends: Vec<(JobKind, Box<dyn FnOnce() -> Event + Send>)> = vec![
+            (JobKind::Launch, Box::new(move || Event::LaunchedJob(Ok(opening_steam()), None))),
+            (JobKind::Launch, Box::new(|| Event::LaunchedJob(Err("no".into()), None))),
+            (JobKind::DiagnosticsToggle, Box::new(|| Event::DiagnosticsToggled(Err("no".into())))),
+            (JobKind::UpdateInstall, Box::new(|| Event::AppUpdated(Err("no".into()), None))),
+        ];
+        let panics = [
+            JobKind::Launch, JobKind::ModuleToggle, JobKind::DiagnosticsToggle,
+            JobKind::UpdateInstall, JobKind::TinyInstall, JobKind::SyncGameFiles,
+        ]
+        .map(|k| (k, Box::new(|| -> Event { panic!("boom") }) as Box<dyn FnOnce() -> Event + Send>));
+        for (kind, end) in ends.into_iter().chain(panics) {
+            assert!(kind.shows_busy(), "{kind:?}");
+            let mut state = test_state();
+            state.busy_message = Some("Busy…".into());
+            state.push_job(kind, end);
+            poll_until_jobs_end(&mut state);
+            assert_eq!(state.busy_message, None, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_background_job_leaves_another_jobs_busy_message_up() {
+        let mut state = test_state();
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        state.busy_message = Some("Launching…".into());
+        state.push_job(library::JobKind::Launch, move || {
+            let _ = wait.recv();
+            library::Event::LaunchedJob(Err("no".into()), None)
+        });
+        state.push_job(library::JobKind::UpdateCheck, || library::Event::UpdateAvailable(Ok(None), false));
+        while state.lib.jobs.len() > 1 {
+            state.poll();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(state.busy_message.as_deref(), Some("Launching…"));
+        done.send(()).unwrap();
+        poll_until_jobs_end(&mut state);
+        assert_eq!(state.busy_message, None);
     }
 
     #[test]

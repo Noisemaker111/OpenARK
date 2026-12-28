@@ -21,7 +21,7 @@ priv fn run_zero_alloc_ai_ticks(
     ticks: u64,
     mults: GameplayMultipliers,
 ) -> AiTickCounters {
-    let acc = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, wakeups: 0u32 }
+    let acc = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }
     for t in 0..ticks {
         let c = step_ai_and_status_tick(mut actors, mut gp, col, Vec.new<CharacterCollisionShape>(), FIXED_DT_30HZ, t, mults, Vec.new<u64>())
         acc.attacks_landed += c.attacks_landed
@@ -126,7 +126,8 @@ test "zero-alloc 30 Hz grounded Dino AI state machine: Idle, Wander, Flee, Aggro
     gp.unconscious[2] = 1u8
     gp.torpor[2] = 0.05f32
     gp.ai_state[2] = AI_STATE_UNCONSCIOUS_TORPOR
-    let c3 = run_zero_alloc_ai_ticks(mut actors, mut gp, col, 5u64, mults)
+    // Asleep, its status has a turn every 0.4 to 0.8 seconds.
+    let c3 = run_zero_alloc_ai_ticks(mut actors, mut gp, col, 25u64, mults)
     assert c3.wakeups >= 1u32
     assert gp.unconscious[2] == 0u8
     assert gp.ai_state[2] != AI_STATE_UNCONSCIOUS_TORPOR

@@ -7,7 +7,6 @@
 //! client rollback that works even when the owner's PC is offline).
 use super::promote::cmd_promote;
 use super::rollback::{rollback_map, rollback_web};
-use super::stage::cmd_stage;
 use super::store::{
     atomic_copy, atomic_hardlink_or_copy, default_actor, load_known_good_manifest,
     record_live_change, snapshot_known_good, unit_active_sync,
@@ -39,8 +38,8 @@ use std::time::{Duration, Instant};
 
 const RELEASE_USAGE: &str = "usage:
   ark release prepare --sha <sha> [--artifacts-dir <dir>] [--build] [--client-dll <path>] [--client-manifest <path>] [--rollback-manifest <path>] [--note <text>] [--json]
-  ark release start --sha <sha> [--sig <hex>] [--rollback-sig <hex>] [--map <Map>] [--client-mode <swarm|warm|none>] [--skip-build] [--foreground]
-  ark release execute --sha <sha> [--map <Map>] [--client-mode <swarm|warm|none>] [--skip-build]
+  ark release start --sha <sha> [--sig <hex>] [--rollback-sig <hex>] [--skip-build] [--foreground]
+  ark release execute --sha <sha> [--skip-build]
   ark release status [--sha <sha>] [--json]
   ark release watch [--sha <sha>] [--timeout <secs>]
   ark release rollback [--to <sha>] [--from <sha>]";
@@ -1210,8 +1209,6 @@ fn rollback_maps_parallel(c: &Config, maps: &[String], by: &str) {
 fn execute_release(
     c: &Config,
     sha: &str,
-    stage_map: &str,
-    client_mode: &str,
     skip_build: bool,
 ) -> Result<(), String> {
     let releases_dir = c.releases_dir();
@@ -1290,60 +1287,46 @@ fn execute_release(
         }
     }
 
-    // Phase 2: Stage & Gate on resident stage-theisland (0 live mutations!).
+    // Offline verification (replaces booting a test ShooterGameServer): checks ELF exports,
+    // all ShooterGameServer prologues/GOT/globals, and isolated dlopen(RTLD_NOW)+dlsym, then
+    // records the verified per-build pass before any live map is touched.
     if manifest.has_server_libs() {
-        let t0 = Instant::now();
-        state.transition_to(ReleasePhase::Staging, now_unix_ms())?;
-        save_release_state(&releases_dir, &state)?;
-        append_release_event(&releases_dir, sha, ReleasePhase::Staging, "staging server libraries");
-
-        let lm_path = rel_dir.join("liblivemods.so");
-        let af_path = rel_dir.join("libarkfix.so");
-        let lm_s = lm_path.display().to_string();
-        let af_s = af_path.display().to_string();
-        let stage_res = if lm_path.is_file() && af_path.is_file() {
-            cmd_stage(
-                c,
-                &[
-                    "all",
-                    "--livemods",
-                    &lm_s,
-                    "--arkfix",
-                    &af_s,
-                    "--map",
-                    stage_map,
-                    "--client-mode",
-                    client_mode,
-                    "--by",
-                    &by,
-                ],
-            )
-        } else if lm_path.is_file() {
-            cmd_stage(
-                c,
-                &["livemods", &lm_s, "--map", stage_map, "--client-mode", client_mode, "--by", &by],
-            )
-        } else {
-            cmd_stage(
-                c,
-                &["arkfix", &af_s, "--map", stage_map, "--client-mode", client_mode, "--by", &by],
-            )
+        let verify_opts = super::verify::VerifyOpts {
+            server_exe: None,
+            by: by.clone(),
+            record_pass: true,
+            skip_dlopen: false,
         };
-        if let Err(e) = stage_res {
-            return fail_and_err(&mut state, format!("staging failed (0 live mutations): {e}"));
+        for (kind, file) in [("arkfix", "libarkfix.so"), ("livemods", "liblivemods.so")] {
+            let lib_path = rel_dir.join(file);
+            if !lib_path.is_file() {
+                continue;
+            }
+            let lib_hash = hash_file(&lib_path)?;
+            if super::store::read_pass(&c.gate_dir(), kind, "offline", &lib_hash)
+                .is_some_and(|p| p.client_connected && p.save_copied)
+            {
+                continue;
+            }
+            let tv0 = Instant::now();
+            match super::verify::verify_library_offline(c, kind, &lib_path, &verify_opts) {
+                Ok(res) => {
+                    append_release_timing(
+                        &releases_dir,
+                        sha,
+                        &ReleaseTimingEvent {
+                            run: sha.into(),
+                            stage: format!("verify_{kind}"),
+                            ms: tv0.elapsed().as_millis() as u64,
+                            items: res.server.prologues_checked as u64,
+                            detail: format!("offline verify {kind} {}", short_hash(&res.hash)),
+                            ..Default::default()
+                        },
+                    );
+                }
+                Err(e) => return fail_and_err(&mut state, format!("offline verify failed for {kind}: {e}")),
+            }
         }
-        append_release_timing(
-            &releases_dir,
-            sha,
-            &ReleaseTimingEvent {
-                run: sha.into(),
-                stage: "staging".into(),
-                ms: t0.elapsed().as_millis() as u64,
-                items: 2,
-                detail: format!("map={stage_map} client_mode={client_mode}"),
-                ..Default::default()
-            },
-        );
     }
 
     // Capture pre-cutover rollback snapshot for all running maps + panel + client.
@@ -1671,8 +1654,6 @@ pub fn cmd_release(c: &Config, args: &[&str]) -> Result<(), String> {
             let mut sha = String::new();
             let mut sig: Option<String> = None;
             let mut rollback_sig: Option<String> = None;
-            let mut stage_map = "TheIsland".to_string();
-            let mut client_mode = "swarm".to_string();
             let mut skip_build = false;
             let mut foreground = false;
             let mut i = 0;
@@ -1688,14 +1669,6 @@ pub fn cmd_release(c: &Config, args: &[&str]) -> Result<(), String> {
                     }
                     "--rollback-sig" if i + 1 < rest.len() => {
                         rollback_sig = Some(rest[i + 1].to_string());
-                        i += 2;
-                    }
-                    "--map" if i + 1 < rest.len() => {
-                        stage_map = rest[i + 1].to_string();
-                        i += 2;
-                    }
-                    "--client-mode" if i + 1 < rest.len() => {
-                        client_mode = rest[i + 1].to_string();
                         i += 2;
                     }
                     "--skip-build" => {
@@ -1730,7 +1703,7 @@ pub fn cmd_release(c: &Config, args: &[&str]) -> Result<(), String> {
             save_release_state(&releases_dir, &st)?;
 
             if foreground {
-                return execute_release(c, &sha, &stage_map, &client_mode, skip_build);
+                return execute_release(c, &sha, skip_build);
             }
 
             let exe = std::env::current_exe().unwrap_or_else(|_| c.ark_dir.join("bin/ark"));
@@ -1746,10 +1719,6 @@ pub fn cmd_release(c: &Config, args: &[&str]) -> Result<(), String> {
                 "execute",
                 "--sha",
                 &sha,
-                "--map",
-                &stage_map,
-                "--client-mode",
-                &client_mode,
             ]);
             if skip_build {
                 cmd.arg("--skip-build");
@@ -1770,22 +1739,12 @@ pub fn cmd_release(c: &Config, args: &[&str]) -> Result<(), String> {
         }
         ["execute", rest @ ..] => {
             let mut sha = String::new();
-            let mut stage_map = "TheIsland".to_string();
-            let mut client_mode = "swarm".to_string();
             let mut skip_build = false;
             let mut i = 0;
             while i < rest.len() {
                 match rest[i] {
                     "--sha" if i + 1 < rest.len() => {
                         sha = rest[i + 1].to_string();
-                        i += 2;
-                    }
-                    "--map" if i + 1 < rest.len() => {
-                        stage_map = rest[i + 1].to_string();
-                        i += 2;
-                    }
-                    "--client-mode" if i + 1 < rest.len() => {
-                        client_mode = rest[i + 1].to_string();
                         i += 2;
                     }
                     "--skip-build" => {
@@ -1798,7 +1757,7 @@ pub fn cmd_release(c: &Config, args: &[&str]) -> Result<(), String> {
             if !valid_release_sha(&sha) {
                 return Err(format!("invalid or missing --sha '{sha}'"));
             }
-            execute_release(c, &sha, &stage_map, &client_mode, skip_build)
+            execute_release(c, &sha, skip_build)
         }
         ["status", rest @ ..] => {
             let mut sha: Option<String> = None;

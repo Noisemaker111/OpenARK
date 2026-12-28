@@ -65,6 +65,7 @@ pub struct WorldSnapshot {
     pub game_time_secs: f32
     pub day: i32
     pub day_secs: f32
+    pub world_time: f64
     pub actors: WorldActor.SoA
     pub gameplay: ActorGameplay.SoA
     pub inventories: Vec<ActorInventory>
@@ -72,6 +73,7 @@ pub struct WorldSnapshot {
     pub structures: Vec<PlacedStructure>
     pub death_bags: Vec<DeathBag>
     pub depleted_nodes: Vec<DepletedNode>
+    pub stood_foliage: Vec<StoodInstance>
     pub loaded_items: Vec<str>
     pub crates: Vec<SupplyCrate>
     pub eggs: Vec<FertilizedEggActor>
@@ -165,6 +167,8 @@ priv fn clone_actor_metadata(m: ActorMetadata) -> ActorMetadata {
         owning_player_name: m.owning_player_name.clone(),
         tamed_points: m.tamed_points,
         base_max_status: m.base_max_status,
+        unique_painting_id: m.unique_painting_id,
+        saved_targeting_team: m.saved_targeting_team,
     }
 }
 
@@ -333,6 +337,7 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             speed_mult: src.speed_mult[i],
             fortitude: src.fortitude[i],
             gave_items: src.gave_items[i],
+            shared: src.shared[i],
             stasis: src.stasis[i],
             aggro_range: src.aggro_range[i],
             attack_range: src.attack_range[i],
@@ -392,6 +397,8 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
             worn_armor: src.worn_armor[i],
             armor_absorbed: src.armor_absorbed[i],
             bp_hooked: src.bp_hooked[i],
+            facts_read: src.facts_read[i],
+            rest: src.rest[i],
             bp_pending: src.bp_pending[i],
             bp_attacker: src.bp_attacker[i],
             saddle_item_id1: src.saddle_item_id1[i],
@@ -409,6 +416,34 @@ priv fn clone_actor_gameplay_soa(src: ActorGameplay.SoA) -> ActorGameplay.SoA {
         })
     }
     out
+}
+
+/// The actors at the heights a save holds. A walking creature is run at its feet and saved at its
+/// capsule's centre, which is what loading takes half a capsule from.
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveWorld actor location (the capsule component)
+fn ArkServer.actors_as_saved(srv: ArkServer) -> WorldActor.SoA {
+    let actors = clone_world_actor_soa(srv.actors)
+    for i in 0..actors.len() {
+        if i >= srv.gameplay.len() || actors.kind[i] == KIND_PLAYER { continue }
+        if actors.mode[i] != MODE_WALKING && actors.mode[i] != MODE_FALLING { continue }
+        actors.pz[i] += character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
+    }
+    actors
+}
+
+test "a save holds a walking creature at its capsule's centre and everything else where it is" {
+    provide { std.sys.Host } {
+    let srv = ArkServer.new("Creature save", "TheIsland", 7777u16, spawn_dino_herd(2u64))
+    for i in 0..2u64 {
+        srv.actors.kind[i] = KIND_DINO
+        srv.actors.pz[i] = 100.0f32
+    }
+    srv.actors.mode[0] = MODE_WALKING
+    srv.actors.mode[1] = MODE_SWIMMING
+    let half = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[0]).half_height
+    let saved = srv.actors_as_saved()
+    assert half > 0.0f32 && saved.pz[0] == 100.0f32 + half && saved.pz[1] == 100.0f32 && srv.actors.pz[0] == 100.0f32
+    }
 }
 
 /// Captures a complete, self-contained `WorldSnapshot` from `srv` without doing any disk I/O
@@ -454,13 +489,15 @@ pub fn capture_world_snapshot(
         game_time_secs: srv.world_time_secs().to_f32(),
         day: srv.day_number,
         day_secs: srv.day_time_secs,
-        actors: clone_world_actor_soa(srv.actors),
+        world_time: srv.world_time_secs(),
+        actors: srv.actors_as_saved(),
         gameplay: clone_actor_gameplay_soa(srv.gameplay),
         inventories: move invs,
         metadata: move meta,
         structures: move structs,
         death_bags: move bags,
         depleted_nodes: srv.foliage.depleted_nodes(),
+        stood_foliage: srv.respawns.stood.clone(),
         loaded_items: srv.item_guids.loaded_class_names(),
         crates: move crates,
         eggs: move eggs,
@@ -650,6 +687,7 @@ pub fn run_async_save_worker_loop(
                         mut bags,
                     )
                     sync_depleted_nodes_into_save(mut base_save, mut patch_idx, snap.depleted_nodes)
+                    stand_foliage_in_save(mut base_save, snap.stood_foliage)
                     let (crates_synced, eggs_synced, ev_items_synced) = sync_world_events_into_save_indexed(
                         mut base_save,
                         mut patch_idx,
@@ -657,7 +695,7 @@ pub fn run_async_save_worker_loop(
                         mut eggs,
                     )
                     stamp_cryo_pods(mut base_save, mut patch_idx, snap.pods)
-                    stamp_day_clock(mut base_save, mut patch_idx, snap.day, snap.day_secs)
+                    stamp_day_clock(mut base_save, mut patch_idx, snap.day, snap.day_secs, snap.world_time)
 
                     // Record newly assigned object indices both locally and in the main-thread patch
                     for i in 0..n_act {
@@ -919,6 +957,7 @@ pub fn AsyncSaveWorker.save_world_async(
         w.coalesced_force_tribes = false
         w.coalesced_all_profiles = false
         srv.async_save_in_flight = true
+        srv.last_save_time = srv.world_time_secs()
         srv.async_saves_dispatched += 1u64
         return true
     }

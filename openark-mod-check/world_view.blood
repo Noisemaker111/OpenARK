@@ -1,0 +1,137 @@
+/// Reads everything there is in the game's memory into a `WorldView`: every living thing, with every field its class
+/// has, its parents' included. Nothing is picked out: what the game has a field for is compared.
+namespace openark_mod_check
+
+/// Parts of a thing are told as the thing's own values: a creature's level is the creature's, not its status component's.
+priv const PARTS: [(str, str); 3] = [("MyCharacterStatusComponent", ""), ("MyInventoryComponent", "Inventory "), ("RootComponent", "Place ")]
+
+pub fn Game.view(g: Game) -> blood_ark_core.WorldView needs { std.Unsafe } {
+    let alive = g.alive()
+    let part_of: Set<u64> = Set.new()
+    let ids: Map<u64, str> = Map.new()
+    let things: Vec<u64> = []
+    for o in alive {
+        let class_name = g.class_of(o)
+        if g.is_record(o) || g.is_kind_of(class_name, "ActorComponent") { let _ = part_of.insert(o) }
+    }
+    let used: Map<str, u64> = Map.new()
+    for o in alive {
+        if part_of.contains(o) { continue }
+        // an item nothing holds is one the game throws away: a bag and a dropped item hold theirs
+        if g.is_kind_of(g.class_of(o), "PrimalItem") && g.holding(o) == 0 && !g.is_dropped(o, alive) { continue }
+        things.push(o)
+        let id = g.identity(o)
+        let n = used.lookup(id) ?? 0
+        used.insert(id.clone(), n + 1)
+        ids.insert(o, if n == 0 { id } else { "$id again $n" })
+    }
+    for o in alive { if part_of.contains(o) { ids.insert(o, "part of ${ids.lookup(get64(o + OBJECT_OUTER)) ?? "nothing"}") } }
+    let out: Vec<blood_ark_core.Thing> = []
+    for o in things {
+        let class_name = g.class_of(o)
+        let kind = g.kind_of(class_name)
+        let holder = ""
+        let place = ""
+        if kind == .Item {
+            let inventory = g.holding(o)
+            if inventory != 0 {
+                holder = ids.lookup(get64(inventory + OBJECT_OUTER)) ?? ""
+                place = if g.list(inventory, "EquippedItems").contains(o) { "worn" } else if g.list(inventory, "InventoryItems").contains(o) { "carried" } else { "lost track of" }
+            }
+        }
+        let facts: Vec<blood_ark_core.Fact> = []
+        g.facts(o, class_name, "", ids, mut facts)
+        for (field, prefix) in PARTS {
+            let part = g.get_pointer(o, field)
+            if part != 0 && ids.contains(part) { g.facts(part, g.class_of(part), prefix, ids, mut facts) }
+        }
+        // two numbers may share a thing's identity: each is still its own
+        let id = ids.lookup(o) ?? ""
+        if id.contains(" again ") { id = g.identity(o) }
+        out.push(blood_ark_core.Thing { id, kind, name: g.called(o, class_name), class_name: class_name.clone(), holder, place, facts: move facts })
+    }
+    blood_ark_core.WorldView { things: move out }
+}
+
+/// The engine's records of classes and fields, and the object each class starts as, are not things in the world.
+priv fn Game.is_record(g: Game, o: u64) -> bool needs { std.Unsafe } {
+    let c = g.class_of(o)
+    c.is_empty() || c == "Class" || c == "ScriptStruct" || c == "Function" || c == "BlueprintGeneratedClass" || c == "Package"
+}
+
+pub fn Game.holding(g: Game, item: u64) -> u64 needs { std.Unsafe } {
+    let .Some(s) = g.slot(g.class_of(item), "OwnerInventory") else { return 0 }
+    if s.kind == "WeakObject" { g.weak_at(item + s.at) } else { get64(item + s.at) }
+}
+
+/// Whether something lying in the world is this item.
+priv fn Game.is_dropped(g: Game, item: u64, alive: Vec<u64>) -> bool needs { std.Unsafe } {
+    for o in alive { if g.is_kind_of(g.class_of(o), "DroppedItem") && g.get_pointer(o, "MyItem") == item { return true } }
+    false
+}
+
+priv fn Game.kind_of(g: Game, class_name: str) -> blood_ark_core.ThingKind {
+    if g.is_kind_of(class_name, "PrimalItem") { return .Item }
+    if g.is_kind_of(class_name, "PrimalDinoCharacter") { return .Creature }
+    if g.is_kind_of(class_name, "ShooterCharacter") || g.is_kind_of(class_name, "Controller") || g.is_kind_of(class_name, "PlayerState") { return .Player }
+    if g.is_kind_of(class_name, "PrimalStructure") { return .Structure }
+    .Other
+}
+
+/// What the game itself tells a thing apart by, or its name in the world.
+priv fn Game.identity(g: Game, o: u64) -> str needs { std.Unsafe } {
+    let class_name = g.class_of(o)
+    if g.is_kind_of(class_name, "PrimalDinoCharacter") && g.slot(class_name, "DinoID1") is .Some(a) && g.slot(class_name, "DinoID2") is .Some(b) {
+        return "dino ${get32(o + a.at)} ${get32(o + b.at)}"
+    }
+    if g.is_kind_of(class_name, "PrimalItem") { return "item ${get32(o + 0x254)} ${get32(o + 0x258)}" }
+    "object ${g.name_at(o + OBJECT_NAME)}"
+}
+
+/// What a player calls it: the name it was given, else what its class is called.
+priv fn Game.called(g: Game, o: u64, class_name: str) -> str needs { std.Unsafe } {
+    for field in ["TamedName", "CustomItemName", "PlayerName", "BoxName", "DescriptiveName", "DescriptiveNameBase"] {
+        if g.slot(class_name, field) is .Some(s) && s.kind == "Str" {
+            let text = string_at(o + s.at)
+            if !text.is_empty() { return text }
+        }
+    }
+    blood_ark_core.words_of(class_name.replace("PrimalItem", "").replace("_C", "").replace("_BP", ""))
+}
+
+priv fn Game.facts(g: Game, at: u64, shape: str, prefix: str, ids: Map<u64, str>, mut out: Vec<blood_ark_core.Fact>) needs { std.Unsafe } {
+    for s in g.all_slots(shape) {
+        // which items an inventory holds is told by each item's own place
+        if !prefix.is_empty() && (s.name == "InventoryItems" || s.name == "EquippedItems") { continue }
+        if s.name == "OwnerInventory" { continue }
+        for i in 0..s.dim { g.fact(at + s.at + i * s.size, s, if s.dim > 1 { "$prefix${s.name}[$i]" } else { "$prefix${s.name}" }, ids, mut out) }
+    }
+}
+
+priv fn Game.fact(g: Game, at: u64, s: Slot, field: str, ids: Map<u64, str>, mut out: Vec<blood_ark_core.Fact>) needs { std.Unsafe } {
+    if s.is_array {
+        let one = Slot { is_array: false, dim: 1, at: 0, mask: 1, ..s.clone() }
+        let size = g.size_known(s)
+        for i in 0..get32(at + 8).to_u64() { g.fact(get64(at) + i * size, one, "$field[$i]", ids, mut out) }
+        return
+    }
+    if s.kind == "Struct" {
+        for inner in g.all_slots(s.of) {
+            for i in 0..inner.dim { g.fact(at + inner.at + i * inner.size, inner, if inner.dim > 1 { "$field.${inner.name}[$i]" } else { "$field.${inner.name}" }, ids, mut out) }
+        }
+        return
+    }
+    let value = if s.kind == "Object" || s.kind == "Class" || s.kind == "WeakObject" {
+        let to = if s.kind == "WeakObject" { g.weak_at(at) } else { get64(at) }
+        if to == 0 { "nothing" } else if ids.lookup(to) is .Some(id) && !g.is_record(to) { id } else if !g.class_named(to).is_empty() { g.class_named(to) } else { "something gone" }
+    } else if s.kind == "Str" {
+        string_at(at)
+    } else if s.kind == "Name" {
+        g.name_at(at)
+    } else if s.kind.ends_with("Delegate") || s.kind == "Interface" || s.kind.starts_with("Asset") || s.kind == "LazyObject" {
+        return
+    } else {
+        number_text(at, s)
+    }
+    out.push(blood_ark_core.Fact { field: field.clone(), value })
+}

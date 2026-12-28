@@ -1,9 +1,5 @@
-// Play each feature once with the real client, then check server fixes against those recordings without the game.
+// Check server fixes against recordings of features played with the real client, without the game.
 // A corpus is a folder with one recording per feature, each starting from a save, so one replays without the others.
-//   bun tools/accept/replay.ts record <corpus> <feature> --bin <server> [--from <feature>]
-//       starts a loopback server on 27777 (RCON 27779) that logs every input, from the save `--from` (default: the
-//       last recorded feature; `fresh`: an empty world) ended with; join with the rig client, play that feature, `replay.ts rcon doexit`
-//   bun tools/accept/replay.ts rcon <command>...
 //   bun tools/accept/replay.ts run <corpus> [<feature>...] --bin <server> [--bless] [--grep <regex>] [--until <tick>]
 //       feeds each recording back into that build (four at a time) and says which `[net-*]` tags it now logs more or
 //       less often than the recording did, and which channels now send the client something other than the golden
@@ -12,9 +8,7 @@
 //       no server: the lines of the last runs that match (an RPC, item, actor or feature name), with their tick and
 //       what was sent to the client in it
 // A recording holds the players' names and chat: it stays on this PC, never in Git.
-import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -131,33 +125,6 @@ export function query(corpus: string, pattern: string): string[] {
   return out;
 }
 
-async function record(corpus: string, feature: string, bin: string, from?: string): Promise<void> {
-  const dir = join(corpus, feature);
-  const logPath = join(dir, "server.log");
-  if (existsSync(logPath)) throw new Error(`${dir} already holds a recording; use a new feature name`);
-  // `--from fresh`: an empty world.
-  const before = from === "fresh" ? undefined : (from ?? features(corpus).at(-1));
-  const start = join(dir, "start");
-  mkdirSync(join(start, "save"), { recursive: true });
-  mkdirSync(join(start, "cluster"), { recursive: true });
-  if (before) {
-    const ended = join(corpus, before, "live");
-    if (!existsSync(ended)) throw new Error(`${ended} is gone: nothing to start from`);
-    cpSync(ended, start, { recursive: true });
-  }
-  cpSync(start, join(dir, "live"), { recursive: true });
-  writeFileSync(join(dir, "dynamic.ini"), "TamingSpeedMultiplier=20.0\nOverrideOfficialDifficulty=5.0\n");
-  const out = openSync(logPath, "w");
-  const args = [...serveArgs(dir, join(dir, "live"), [27777, 27778, 27779]), "--autosave-ticks", "900", "--record-net"];
-  const server = spawn(bin, args, { detached: true, stdio: ["ignore", out, out], windowsHide: true });
-  server.unref();
-  const t0 = Date.now();
-  const up = spawnSync("watch-run", ["wait", "--log", logPath, "--until", "^READY ", "--pid", `${server.pid}`, "--timeout", "60s"], { encoding: "utf8", windowsHide: true });
-  if (up.status !== 0) throw new Error(`the server did not start:\n${readFileSync(logPath, "utf8").slice(-1500)}`);
-  await rcon("forceupdatedynamicconfig");
-  console.log(`recording ${feature}${before ? ` from where ${before} ended` : ""} (${((Date.now() - t0) / 1000).toFixed(1)}s to start)`);
-}
-
 interface RunOptions { grep?: string; until?: number; bless?: boolean }
 
 async function replay(dir: string, bin: string, slot: number, opts: RunOptions): Promise<string> {
@@ -227,43 +194,9 @@ async function run(corpus: string, names: string[], bin: string, opts: RunOption
   return ok;
 }
 
-/** One Source RCON command on the recording server. */
-export function rcon(command: string, port = 27779): Promise<string> {
-  const packet = (id: number, kind: number, body: string) => {
-    const b = Buffer.alloc(14 + Buffer.byteLength(body));
-    b.writeInt32LE(b.length - 4, 0);
-    b.writeInt32LE(id, 4);
-    b.writeInt32LE(kind, 8);
-    b.write(body, 12);
-    return b;
-  };
-  return new Promise((done, fail) => {
-    const sock = connect(port, "127.0.0.1", () => sock.write(packet(1, 3, PASSWORD)));
-    let buf = Buffer.alloc(0), sent = false;
-    sock.setTimeout(10_000, () => sock.destroy(new Error(`RCON ${command}: no reply`)));
-    sock.on("error", fail);
-    sock.on("data", (d: Buffer) => {
-      buf = Buffer.concat([buf, d]);
-      while (buf.length >= 4 && buf.length >= buf.readInt32LE(0) + 4) {
-        const size = buf.readInt32LE(0) + 4;
-        const id = buf.readInt32LE(4), kind = buf.readInt32LE(8), body = buf.toString("utf8", 12, size - 2);
-        buf = buf.subarray(size);
-        if (!sent && kind === 2) {
-          if (id === -1) return sock.destroy(new Error("RCON password refused"));
-          sent = true;
-          sock.write(packet(2, 2, command));
-        } else if (sent && id === 2) {
-          sock.end();
-          return done(body);
-        }
-      }
-    });
-  });
-}
-
 if (import.meta.main) {
   const [verb, ...rest] = process.argv.slice(2);
-  const valued = ["--bin", "--from", "--grep", "--until"];
+  const valued = ["--bin", "--grep", "--until"];
   const flag = (name: string) => {
     const i = rest.indexOf(name);
     return i < 0 ? undefined : rest[i + 1];
@@ -271,13 +204,11 @@ if (import.meta.main) {
   const words = rest.filter((a, i) => !a.startsWith("--") && !valued.includes(rest[i - 1] ?? ""));
   const [corpus, ...names] = words;
   const bin = flag("--bin");
-  if (verb === "rcon" && rest.length) for (const c of rest) console.log(await rcon(c));
-  else if (verb === "query" && corpus && names[0]) console.log(query(resolve(corpus), names[0]).slice(-80).join("\n") || "nothing matches");
-  else if ((verb === "record" || verb === "run") && corpus && bin && (verb === "run" || names.length === 1)) {
+  if (verb === "query" && corpus && names[0]) console.log(query(resolve(corpus), names[0]).slice(-80).join("\n") || "nothing matches");
+  else if (verb === "run" && corpus && bin) {
     if (!existsSync(CONTENT)) throw new Error(`no server content at ${CONTENT} (copy the server's ShooterGame/Content there once)`);
     const until = flag("--until");
     if (until && rest.includes("--bless")) throw new Error("--bless takes the whole recording, without --until");
-    if (verb === "record") await record(resolve(corpus), names[0]!, resolve(bin), flag("--from"));
-    else if (!(await run(resolve(corpus), names, resolve(bin), { grep: flag("--grep"), until: until ? Number(until) : undefined, bless: rest.includes("--bless") }))) process.exit(1);
-  } else console.log("usage: bun tools/accept/replay.ts record <corpus> <feature> --bin <server> [--from <feature>] | rcon <command>... | run <corpus> [<feature>...] --bin <server> [--bless] [--grep <regex>] [--until <tick>] | query <corpus> <regex>");
+    if (!(await run(resolve(corpus), names, resolve(bin), { grep: flag("--grep"), until: until ? Number(until) : undefined, bless: rest.includes("--bless") }))) process.exit(1);
+  } else console.log("usage: bun tools/accept/replay.ts run <corpus> [<feature>...] --bin <server> [--bless] [--grep <regex>] [--until <tick>] | query <corpus> <regex>");
 }

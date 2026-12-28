@@ -1,7 +1,7 @@
 /// Trees, rocks and bushes a real save says are already harvested. Each level's
 /// `InstancedFoliageActor` saves one row per foliage type, with a bit per instance: set while it
-/// stands. A save this server has written keeps its own list with exact timers
-/// (`resource_respawn.blood`), and that one is used instead.
+/// stands. A save this server has written also lists what was emptied since, with exact timers
+/// (`resource_respawn.blood`), and has the bits of what grew back set again.
 namespace blood_ark_server
 
 /// One row of a level's cooked foliage table: the type's name, the component that draws it and the
@@ -198,7 +198,6 @@ priv fn object_leaf(pk: Packages, index: i32) -> str {
 pub fn ArkServer.empty_saved_foliage(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
     let levels = Vec.new<u64>()
     for i in 0..save.objects.len() {
-        if save.name_is(save.objects[i].class_name, DEPLETED_NODE_CLASS) { return }
         if save.name_is(save.objects[i].class_name, "InstancedFoliageActor") { levels.push(i) }
     }
     if levels.is_empty() || srv.foliage.nodes.is_empty() { return }
@@ -274,6 +273,12 @@ pub fn ArkServer.empty_saved_foliage(mut srv: ArkServer, save: ArkSave) needs { 
                     if !rules.contains(harvest) {
                         rules.insert(harvest.clone(), if harvest.is_empty() { .None } else { load_harvest_respawn(srv.respawns.roots, harvest) })
                     }
+                    srv.respawns.rows_of.insert(srv.foliage.nodes[start].component_guid.val, SavedRowOf {
+                        level: level.clone(),
+                        actor: actor.clone(),
+                        row: r,
+                        visibility_key: "$level|$actor|${ascii_lower_str(table[r].component)}",
+                    })
                     srv.empty_instances(start, rows[r].visible, rules.lookup(harvest) ?? .None)
                 }
             }

@@ -82,7 +82,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         drop_diff: "",
         drop_norm: "",
         drop_dist_m: 6.0f32,
-        drop_scale: 0.01f32,
+        drop_scale: 1.0f32,
         drop_yaw_deg: 0.0f32,
         connect_str: "",
         place_campfire: false,
@@ -154,7 +154,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         } else if a == "--drop-dist" && i + 1u64 < args.len() {
             cfg.drop_dist_m = parse_f32_or(args[i + 1u64], 6.0f32); i += 2u64
         } else if a == "--drop-scale" && i + 1u64 < args.len() {
-            cfg.drop_scale = parse_f32_or(args[i + 1u64], 0.01f32); i += 2u64
+            cfg.drop_scale = parse_f32_or(args[i + 1u64], 1.0f32); i += 2u64
         } else if a == "--drop-yaw" && i + 1u64 < args.len() {
             cfg.drop_yaw_deg = parse_f32_or(args[i + 1u64], 0.0f32); i += 2u64
         } else if a == "--connect" && i + 1u64 < args.len() {
@@ -198,6 +198,18 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
         write_line("error: map '${cfg.map_name}' not found under ${dirs.content_root}/Maps or ${dirs.seekfree_root}/Maps")
         return 2u8
     }
+    // Read the dropped asset before any GPU work, so a bad one fails at once.
+    let drop_model: Option<DropModel> = if cfg.drop_asset.is_empty() {
+        .None
+    } else {
+        match load_drop_model(dirs.content_root, cfg.drop_asset) {
+            .Ok(m) => .Some(m.clone())
+            .Err(e) => {
+                write_line("error: --drop-asset ${cfg.drop_asset}: $e")
+                return 11u8
+            }
+        }
+    }
     let .Ok(bk) = try GpuBookkeeper.new(cfg.width, cfg.height, 1u64) else {
         write_line("error: GpuBookkeeper init failed for ${cfg.width}x${cfg.height}")
         return 2u8
@@ -226,6 +238,8 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
     let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let post_volumes = load_post_volumes(dirs.seekfree_root)
+    update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, math.Vec3.new(cfg.ue_x, cfg.ue_y, cfg.ue_z + cfg.eye_offset_z))
     let t_sky1 = std.sys.Clock.now()
 
     // Select real covering near + coastal sublevels AND distant *_far_wip.umap horizon forest sublevels
@@ -283,61 +297,33 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
         slice.world_scale, cfg.width, cfg.height, 2750.0f32,
     )
 
-    // Optional Mod Studio 1:1 asset drop directly onto real cooked terrain ahead of the camera
+    // Mod Studio asset drop: the asset's own meshes and materials, stood on the cooked terrain ahead of the camera.
     let t_drop0 = std.sys.Clock.now()
     let dropped_label = "none"
     let slot = slice.next_slot
-    if !cfg.drop_asset.is_empty() && slot < 3700u32 {
-        let mpath = resolve_asset_path(dirs.content_root, cfg.drop_asset)
-        let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }
-        if raw_opt is .Some(raw_m) {
-            let fwd = cam.target.sub(cam.position)
-            let fx = fwd.x
-            let fz = fwd.z
-            let fl = std.f32.sqrt(fx * fx + fz * fz)
-            let dx = if fl > 1.0e-4f32 { fx / fl } else { 1.0f32 }
-            let dz = if fl > 1.0e-4f32 { fz / fl } else { 0.0f32 }
-            let px = cam.position.x + dx * cfg.drop_dist_m
-            let pz = cam.position.z + dz * cfg.drop_dist_m
-            let py = slice.sample_y_m(px, pz)
-            let yaw_rad = cfg.drop_yaw_deg * (std.f32.PI / 180.0f32)
-            let gbuf_opt: Option<GpuMeshBuffer> = .None
-            if (try decode_static_mesh(raw_m.view_of())) is .Ok(sm) {
-                dropped_label = "StaticMesh:${sm.object_name}"
-                gbuf_opt = .Some(pack_static_mesh_section_to_gpu(
-                    sm.lods[0], -1i32, px, py, pz, cfg.drop_scale, yaw_rad, true, 1.0f32, 1.0f32, 1.0f32,
-                ))
-            } else if (try decode_skeletal_mesh(raw_m.view_of())) is .Ok(sk) {
-                dropped_label = "SkeletalMesh:${sk.object_name}"
-                gbuf_opt = .Some(pack_skeletal_mesh_section_to_gpu(
-                    sk, -1i32, px, py, pz, cfg.drop_scale, yaw_rad, true, 1.0f32, 1.0f32, 1.0f32,
-                ))
-            }
-            if gbuf_opt is .Some(gb) {
-                if gb.index_count > 0u32 && upload_slot(slot, gb) {
-                    if !cfg.drop_diff.is_empty() {
-                        let dp = resolve_asset_path(dirs.content_root, cfg.drop_diff)
-                        let db_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(dp)?) } catch { std.sys.IoError { .. } => .None }
-                        if db_opt is .Some(db) {
-                            if (try decode_texture2d_raw(db.view_of(), cfg.max_tex)) is .Ok(dt) {
-                                let _ = upload_raw_texture_to_slot(slot, false, dt)
-                            }
-                        }
-                    }
-                    if !cfg.drop_norm.is_empty() {
-                        let np = resolve_asset_path(dirs.content_root, cfg.drop_norm)
-                        let nb_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(np)?) } catch { std.sys.IoError { .. } => .None }
-                        if nb_opt is .Some(nb) {
-                            if (try decode_texture2d_raw(nb.view_of(), cfg.max_tex)) is .Ok(nt) {
-                                let _ = upload_raw_texture_to_slot(slot, true, nt)
-                            }
-                        }
-                    }
-                    let _ = ArkWgpuHost.set_slot_material(slot, 0.0f32, 0.56f32, 0.36f32, 1.0f32, 0.0f32)
-                    slot += 1u32
-                }
-            }
+    if drop_model is .Some(model) {
+        let fwd = cam.target.sub(cam.position)
+        let fx = fwd.x
+        let fz = fwd.z
+        let fl = std.f32.sqrt(fx * fx + fz * fz)
+        let dx = if fl > 1.0e-4f32 { fx / fl } else { 1.0f32 }
+        let dz = if fl > 1.0e-4f32 { fz / fl } else { 0.0f32 }
+        // `--drop-dist` is the clear ground between the camera and the model, however large it is.
+        // Cooked sizes are Unreal units; `--drop-scale` only multiplies them.
+        let scale = slice.world_scale * cfg.drop_scale
+        let dist = cfg.drop_dist_m + drop_radius(model) * scale
+        let px = cam.position.x + dx * dist
+        let pz = cam.position.z + dz * dist
+        let py = slice.sample_y_m(px, pz)
+        let yaw_rad = cfg.drop_yaw_deg * (std.f32.PI / 180.0f32)
+        if upload_drop_model(
+            model, dirs.content_root, px, py, pz, scale, yaw_rad, cfg.max_tex,
+            drop_object_path(cfg.drop_diff), drop_object_path(cfg.drop_norm), mut slot,
+        ) is .Err(e) {
+            write_line("error: --drop-asset ${cfg.drop_asset}: $e")
+            return 11u8
         }
+        dropped_label = model.label.clone()
     }
     let t_drop1 = std.sys.Clock.now()
 
@@ -391,6 +377,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     } else if cfg.show_inventory {
         let umg_inv = UmgInventoryUi.load(dirs)
         let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
+        umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, 2044u32, 0.35f32, cfg.max_tex)
         umg_hud.hud_state.show_status_bars = false
         umg_hud.hud_state.show_hotbar = true
         let inv_st = build_inventory_ui_state(
@@ -424,6 +411,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     }
 
     env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
+    let _ = ArkWgpuHost.set_world_origin(slice.origin_ue_x, slice.origin_ue_y, slice.origin_ue_z)
     let uni_buf = Vec.filled(UNIFORM_BYTES, 0u8)
     pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
@@ -1267,6 +1255,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
     }
 
     let blobs = SliceBlobCache.new(cdir, true)
+    let post_volumes = load_post_volumes(dirs.seekfree_root)
     let tod_skies = Vec.with_capacity<MapSkySettings>(tod_keys.len())
     for ti in 0u64..tod_keys.len() {
         let ms = map_sky_base.clone()
@@ -1346,13 +1335,14 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
             tod_skies.push(move ms)
         }
         let map_sky = tod_skies[sky_idx.to_u64()]
-        update_ark_post_process_for_scene(mut gpu_passes, map_sky)
+        update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, math.Vec3.new(job.ue_x, job.ue_y, job.ue_z + job.eye_z))
 
         let inv_quads = 0u64
         let inv_widgets = 0u64
         if job.show_inv {
             let umg_inv = UmgInventoryUi.load(dirs)
             let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
+            umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, 2044u32, 0.35f32, job.max_tex)
             umg_hud.hud_state.show_status_bars = false
             umg_hud.hud_state.show_hotbar = true
             let inv_st = build_inventory_ui_state(
@@ -1365,6 +1355,8 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
             inv_widgets = istats.widget_count
         } else {
             let _ = ArkWgpuHost.umg_set_enabled(if job.show_hud && hud_batches > 0u64 { 1u32 } else { 0u32 })
+            let empty_u = Vec.filled(UNIFORM_BYTES, 0u8)
+            let _ = ArkWgpuHost.set_preview_viewport(0u32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, empty_u.view_of())
         }
         let cam = Camera.from_ue_pose(
             job.ue_x, job.ue_y, job.ue_z, job.eye_z,
@@ -1375,6 +1367,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         let sky = SkyParams.from_map_settings(map_sky, job.tod, 0.42f32)
         let env_fx = EnvironmentFx.with_sea(slice.sea_y_m, 1.65f32)
         env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
+        let _ = ArkWgpuHost.set_world_origin(slice.origin_ue_x, slice.origin_ue_y, slice.origin_ue_z)
         pack_frame_uniforms_with_fx_into(cam, sky, env_fx, mut uni_buf.items.slice_mut(0u64, UNIFORM_BYTES))
 
         let .Ok(fence0) = try bk.begin_and_submit(UNIFORM_BYTES) else { continue }

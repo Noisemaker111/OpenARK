@@ -12,6 +12,7 @@ pub mod fx_timeline;
 pub mod hand_grammar;
 pub mod math;
 pub mod skeleton;
+pub mod spell_book;
 
 pub use ark_contracts::dino_motion::{
     CastAction, CastShowEvent, DEPLOY_APPEAR_MS, DISCOVER_MAX_MS, DISCOVER_MIN_MS, DinoMotionSettings,

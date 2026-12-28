@@ -16,8 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { flagValue } from "../openark-shared.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { parseCoverage } from "../../ark-render/tools/vps/coverage.ts";
-import { ARK_GAME_MODULES, categorizeModule, classifyWinFuncModule } from "./coverage.ts";
+import { ARK_GAME_MODULES, categorizeModule, classifyWinFuncModule, parseCoverage } from "./coverage.ts";
 import {
   cleanSymbolName,
   defaultLinuxTypesTsv,

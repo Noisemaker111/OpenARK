@@ -925,7 +925,6 @@ impl AppState {
 
     /// Step 3 finished (job result).
     pub(super) fn tiny_install_finished(&mut self, result: Result<String, String>) {
-        self.busy_message = None;
         self.refresh_status_job(false);
         if self.tiny_walk.is_none() {
             // Cancelled while the job was running.

@@ -67,6 +67,19 @@ fn ArkServer.load_sleeper_pitches(mut srv: ArkServer, save: ArkSave) {
     }
 }
 
+/// How far starting to walk lifts a survivor whose capsule, centred at `at`, is sunk into the ground. A shorter
+/// capsule looks for the floor: on the level it still clears it, on a slope it is sunk too and nothing lifts them.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::OnMovementModeChanged, ComputeFloorDist (0x024d0670) second sweep, AdjustFloorHeight (0x024ccc90) not for a line trace
+fn CollisionWorld.lift_from_ground(w: CollisionWorld, at: Vec3) -> f32 {
+    let shrink = (PAWN_HALF_HEIGHT - PAWN_RADIUS) * 0.9f32
+    let narrow = PAWN_RADIUS - EDGE_REJECT - 1.0e-4f32
+    let fall = shrink + SURVIVOR_MAX_STEP_HEIGHT
+    let .Some(floor) = w.sweep_capsule(at, Vec3.new(0.0f32, 0.0f32, -fall), narrow, PAWN_HALF_HEIGHT - shrink - narrow, 1.0f32) else { return 0.0f32 }
+    if floor.start_penetrating || floor.impact_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { return 0.0f32 }
+    let gap = std.f32.max(floor.t * fall - shrink, -PAWN_RADIUS)
+    if gap >= FLOOR_GAP_MIN && gap <= FLOOR_GAP_MAX { 0.0f32 } else { CHARACTER_FLOOR_DIST - gap }
+}
+
 /// Stands a returning survivor up: over the feet of the body, on the ground below them.
 /// @derived ShooterGameServer.pdb APrimalCharacter::ClearRagdollPhysics (0x004ce0f0) mesh location into DoFindGoodSpot (0x004cedb0), ground + 1, half height, SetActorLocation Z + 1
 fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
@@ -76,6 +89,7 @@ fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
         srv.gameplay.ai_state[ai] = AI_STATE_IDLE
     }
     let _ = srv.sleeper_rest.remove(ai)
+    let _ = srv.sleeper_bodies.remove(ai)
     let .Some(pitch) = srv.sleeper_pitch.remove(ai) else { return }
     let lean = pitch * (std.f32.PI / 180.0f32)
     let yaw = srv.actors.yaw[ai] * (std.f32.PI / 180.0f32)
@@ -85,6 +99,13 @@ fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
         srv.actors.py[ai] + back * std.f32.sin(yaw),
         srv.actors.pz[ai] - PAWN_MESH_DROP * std.f32.cos(lean),
     )
+    // With the feet under the ground no spot will do: a clear one above it does not see the body. They get up where they lie.
+    // @derived ShooterGameServer.pdb APrimalCharacter::SetSleeping (0x004d1c00) LineTraceSingle from the spot to the mesh
+    let above = Vec3.new(feet.x, feet.y, feet.z + 2.0f32 * PAWN_HALF_HEIGHT)
+    if srv.collision.raycast(above, Vec3.new(0.0f32, 0.0f32, -2.0f32 * PAWN_HALF_HEIGHT), 1.0f32) is .Some(_) {
+        srv.actors.pz[ai] += srv.collision.lift_from_ground(Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]))
+        return
+    }
     srv.actors.px[ai] = feet.x
     srv.actors.py[ai] = feet.y
     let .Some(hit) = srv.collision.raycast(feet, Vec3.new(0.0f32, 0.0f32, -WAKE_TRACE), 1.0f32) else {
@@ -107,7 +128,7 @@ fn ArkServer.is_sleeper(srv: ArkServer, ai: u64) -> bool {
 }
 
 /// @derived ShooterGameServer.pdb UPackageMapClient::SerializeNewActor (0x02615530) dynamic actor NetGUID
-priv fn ArkServer.sleeper_guid(mut srv: ArkServer, ai: u64) -> NetworkGuid {
+fn ArkServer.sleeper_guid(mut srv: ArkServer, ai: u64) -> NetworkGuid {
     srv.guid_cache.get_or_assign_dynamic(NetworkGuid.invalid(), "Sleeper_${srv.actors.actor_id[ai]}")
 }
 
@@ -124,7 +145,7 @@ fn ArkServer.sleeper_by_guid(srv: ArkServer, guid: NetworkGuid) -> Option<u64> {
 
 /// The archetype of the pawn class the body was saved as.
 /// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints PlayerPawnTest_Male, PlayerPawn_Male_Merperson
-priv fn ArkServer.sleeper_archetype(mut srv: ArkServer, ai: u64) -> NetworkGuid {
+fn ArkServer.sleeper_archetype(mut srv: ArkServer, ai: u64) -> NetworkGuid {
     let class = srv.metadata[ai].class_name.clone()
     if !class.starts_with("PlayerPawn") || !class.ends_with("_C") { return srv.stock_guids.bp_player_pawn_archetype }
     let package = "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}"
@@ -136,6 +157,7 @@ priv fn ArkServer.sleeper_archetype(mut srv: ArkServer, ai: u64) -> NetworkGuid 
 /// client asks for the inventory by path.
 /// @derived ShooterGameServer.pdb UActorChannel::ReplicateActor, AShooterCharacter::GetLifetimeReplicatedProps
 priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
+    srv.mark_shown(ai)
     let guid = srv.sleeper_guid(ai)
     let none = NetworkGuid.invalid()
     srv.inventories[ai].inv_guid = srv.guid_cache.get_or_assign_static(guid, "PrimalInventory1", .None)
@@ -181,6 +203,7 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
     if srv.metadata[ai].original_creation_time > 0.0 {
         let _ = srv.layout_char.set_by_name(mut vals, "UploadEarliestValidTime", .Double { v: srv.metadata[ai].original_creation_time })
     }
+    srv.show_saved_body(ai, mut vals)
     let weapon = srv.sleeper_weapon_guid(ai)
     if weapon.is_valid() { let _ = srv.layout_char.set_by_name(mut vals, "CurrentWeapon", .Object { v: weapon }) }
     let subs = Vec.with_capacity<SubobjectRepEntry>(1u64)
@@ -238,7 +261,12 @@ priv fn ArkServer.open_sleeper(mut srv: ArkServer, pi: u64, ai: u64) {
         ch.replicate_properties_and_subobjects(
             spawn, Vec.new<NetworkGuid>(), srv.layout_char, vals, mut subs, flags, mut srv.peers[pi].package_map, srv.guid_cache,
         )?
-    } catch { NetError { .. } => .None }) is .Some((b, ex)) {
+    } catch {
+        NetError { detail } => {
+            srv.not_1to1("sleeper-not-sent", detail)
+            .None
+        }
+    }) is .Some((b, ex)) {
         if srv.queue_peer_bunch(pi, move b, ex) { srv.peers[pi].actor_spawns_sent += 1u64 }
     }
     let weapon_ch = srv.open_sleeper_weapon(pi, ai, guid, weapon)
@@ -283,7 +311,7 @@ pub fn ArkServer.replicate_sleepers(mut srv: ArkServer, pi: u64) {
 }
 
 /// @derived ShooterGameServer.pdb UActorChannel::Close
-priv fn ArkServer.close_sleeper_channel(mut srv: ArkServer, pi: u64, mut ch: ActorChannel) {
+fn ArkServer.close_sleeper_channel(mut srv: ArkServer, pi: u64, mut ch: ActorChannel) {
     let close = ch.build_close_bunch(false)
     srv.peers[pi].view.free_channels.push(close.ch_index)
     let _ = srv.queue_peer_bunch(pi, move close, Vec.new<NetworkGuid>())

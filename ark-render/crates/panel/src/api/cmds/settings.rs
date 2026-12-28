@@ -214,10 +214,13 @@ impl Command for SettingsUndo {
         let ark_dir = ctx.cfg().ark_dir.clone();
         let (target, patch) = crate::settings_history::undo_plan(&ark_dir, a.id.as_deref())
             .map_err(ApiError::bad)?;
-        let mut out = apply_settings(&ctx, &patch, a.dry_run).await?;
-        if !a.dry_run {
+        let out = apply_settings(&ctx, &patch, a.dry_run).await;
+        // "Saved, but not everything is live" is still an undo that was saved.
+        let saved = out.as_ref().map_or_else(|e| e.status == StatusCode::BAD_GATEWAY, |_| !a.dry_run);
+        if saved {
             crate::settings_history::mark_undone(&ark_dir, &target.id, &ctx.who.name);
         }
+        let mut out = out?;
         out["undone_id"] = json!(target.id);
         Ok(out)
     }

@@ -1,4 +1,4 @@
-/// Pure-Blood Frustum Culling, 3-Cascade CSM Shadow Projection CBs, and High-Preset SSAO CB Packing.
+/// Pure-Blood Frustum Culling, CSM Shadow Projection CBs, and High-Preset SSAO CB Packing.
 /// Replaces the frustum culling, `build_ortho_light_vp_c`, and shadow/SSAO CB logic from deleted `c/wgpu_shim.c`.
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 namespace blood_ark_client
@@ -118,12 +118,91 @@ pub fn gc_build_ortho_light_vp(cx: f32, cy: f32, cz: f32, sx: f32, sy: f32, sz: 
     m
 }
 
-/// Computes the 3 CSM cascade frustums and writes `FShadowProjectionPS3false` `cb0[0..2]` + `cb1` and SSAO CBs via `WgpuFfi`.
+/// Fraction of the shadow distance covered by the cascades before `index`.
+/// @derived FDirectionalLightSceneProxy::ComputeAccumulatedScale (ShooterGame.pdb)
+priv fn gc_accumulated_scale(exponent: f32, index: u32, count: u32) -> f32 {
+    let step = 1.0f32; let total = 0.0f32; let before = 0.0f32
+    for i in 0u32..count {
+        if i < index { before += step }
+        total += step
+        step = step * exponent
+    }
+    before / total
+}
+
+/// The four directional-shadow slices of one view: caster/receiver matrices, each slice's far
+/// bound as scene depth, and the receiver depth bias.
+/// @derived FDirectionalLightSceneProxy::GetShadowSplitBounds (ShooterGame.pdb)
+pub struct CsmCascades {
+    pub vps: Vec<Vec<f32>>
+    pub far_depth: Vec<f32>
+    pub reach_depth: Vec<f32>
+    pub bias: Vec<f32>
+}
+
+/// Splits the view the way stock does: `DynamicShadowDistanceMovableLight` (TheIsland's sun cooks
+/// 13500 UU) times Epic `r.Shadow.DistanceScale` 1.2, three cascades with distribution exponent 3
+/// (`UDirectionalLightComponent` defaults), each bounded by the sphere around its frustum slice.
+/// The fourth slice carries shadows on to 520 m, where stock runs distance-field shadows.
+/// Depth bias is `r.Shadow.CSMDepthBias` 20 x light `ShadowBias` 0.5 x radius / 2048.
+/// @derived FDirectionalLightSceneProxy::GetSplitDistance, FProjectedShadowInfo::UpdateShaderDepthBias
+pub fn gc_csm_cascades(camx: f32, camy: f32, camz: f32, sx: f32, sy: f32, sz: f32, inv_vp: [f32], shadow_distance_m: f32) -> CsmCascades {
+    let out = CsmCascades { vps: [], far_depth: [], reach_depth: [], bias: [] }
+    if inv_vp.len() < 16u64 { return out }
+    // Unproject the screen centre at device depth 0 and 1, and the right/top edges at depth 1.
+    let wn = inv_vp[15u64]
+    let wf = inv_vp[11u64] + inv_vp[15u64]
+    let wr = inv_vp[3u64] + wf
+    let wu = inv_vp[7u64] + wf
+    if wn == 0.0f32 || wf == 0.0f32 || wr == 0.0f32 || wu == 0.0f32 { return out }
+    let fx = (inv_vp[8u64] + inv_vp[12u64]) / wf
+    let fy = (inv_vp[9u64] + inv_vp[13u64]) / wf
+    let fz = (inv_vp[10u64] + inv_vp[14u64]) / wf
+    let dx = fx - camx; let dy = fy - camy; let dz = fz - camz
+    let far = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
+    let ex = inv_vp[12u64] / wn - camx; let ey = inv_vp[13u64] / wn - camy; let ez = inv_vp[14u64] / wn - camz
+    let near = std.f32.sqrt(ex * ex + ey * ey + ez * ez)
+    if far <= near || far <= 0.0f32 { return out }
+    let rx = (inv_vp[0u64] + inv_vp[8u64] + inv_vp[12u64]) / wr - fx
+    let ry = (inv_vp[1u64] + inv_vp[9u64] + inv_vp[13u64]) / wr - fy
+    let rz = (inv_vp[2u64] + inv_vp[10u64] + inv_vp[14u64]) / wr - fz
+    let ux = (inv_vp[4u64] + inv_vp[8u64] + inv_vp[12u64]) / wu - fx
+    let uy = (inv_vp[5u64] + inv_vp[9u64] + inv_vp[13u64]) / wu - fy
+    let uz = (inv_vp[6u64] + inv_vp[10u64] + inv_vp[14u64]) / wu - fz
+    // Squared half-diagonal of the view frustum per unit of depth.
+    let k2 = (rx * rx + ry * ry + rz * rz + ux * ux + uy * uy + uz * uz) / (far * far)
+    let max_m = shadow_distance_m * 1.2f32
+    // Looking along the sun pulls the splits in (`GShadowViewBiasThreshold` 0.7, `Minimum` 0.65).
+    let sun_len = std.f32.sqrt(sx * sx + sy * sy + sz * sz)
+    let dot = if sun_len > 0.0f32 { (dx * sx + dy * sy + dz * sz) / (far * sun_len) } else { 0.0f32 }
+    let adot = if dot < 0.0f32 { -dot } else { dot }
+    let shrink = if adot > 0.7f32 { (1.0f32 - adot) / 0.3f32 * 0.35f32 + 0.65f32 } else { 1.0f32 }
+    for ci in 0u32..4u32 {
+        let n = shrink * (if ci < 3u32 { near + (max_m - near) * gc_accumulated_scale(3.0f32, ci, 3u32) } else { max_m })
+        let f = if ci < 3u32 { shrink * (near + (max_m - near) * gc_accumulated_scale(3.0f32, ci + 1u32, 3u32)) } else { 520.0f32 }
+        // Each map also covers the fade past its split: `CascadeTransitionFraction` 0.1 x Epic
+        // `r.Shadow.CSM.TransitionScale` 0.8 of the slice.
+        let reach = f + (f - n) * 0.08f32
+        let mid = (n + reach) * 0.5f32 * (1.0f32 + k2)
+        let cz = if mid > reach { reach } else if mid < n { n } else { mid }
+        let radius = std.f32.sqrt((reach - cz) * (reach - cz) + reach * reach * k2)
+        let depth_span = 2.0f32 * radius + 600.0f32
+        let along = cz / far
+        out.vps.push(gc_build_ortho_light_vp(camx + dx * along, camy + dy * along, camz + dz * along, sx, sy, sz, radius, depth_span))
+        out.far_depth.push(far / (far - near) * (1.0f32 - near / f))
+        out.reach_depth.push(far / (far - near) * (1.0f32 - near / reach))
+        out.bias.push(0.1f32 * (radius * 100.0f32 / 2048.0f32) / depth_span)
+    }
+    out
+}
+
+/// Computes the four cascade frustums and writes `FShadowProjectionPS5true` `cb0` + `cb1` and SSAO CBs via `WgpuFfi`.
 /// @derived FDeferredShadingSceneRenderer::RenderProjectors, FRCPassPostProcessAmbientOcclusion::Process
 pub fn gc_update_csm_and_ssao_cbs(
     u_f: [f32], width: u32, height: u32, pp_ao_int: f32,
     sp_cb0_0: u64, sp_cb0_1: u64, sp_cb0_2: u64, sp_cb0_3: u64, sp_cb1: u64,
     ssao_setup_cb0: u64, ssao_setup_cb1: u64, ssao_cb0: u64, ssao_cb1: u64, basepass_ao_cb0: u64,
+    shadow_distance_m: f32, mut far_depth: Vec<f32>, mut reach_depth: Vec<f32>,
 ) -> Vec<CFrustum> needs { WgpuFfi } {
     let frusts: Vec<CFrustum> = [cfrustum_empty(), cfrustum_empty(), cfrustum_empty(), cfrustum_empty()]
     if u_f.len() < 72u64 { return frusts }
@@ -160,22 +239,16 @@ pub fn gc_update_csm_and_ssao_cbs(
         if ul > 0.00001f32 { c_up_x = ux / ul; c_up_y = uy / ul; c_up_z = uz / ul }
     }
 
-    let c_rad = [28.0f32, 95.0f32, 260.0f32, 520.0f32]
-    let c_fwd_d = [14.0f32, 52.0f32, 135.0f32, 270.0f32]
-    let c_bias = [0.0012f32, 0.0018f32, 0.0024f32, 0.0032f32]
-    let c_depth = [260.0f32, 380.0f32, 520.0f32, 720.0f32]
+    let csm = gc_csm_cascades(camx, camy, camz, sx, sy, sz, inv_vp.view_of(), shadow_distance_m)
+    if csm.vps.len() < 4u64 { return frusts }
     let c_cbs = [sp_cb0_0, sp_cb0_1, sp_cb0_2, sp_cb0_3]
-    let c_vps: Vec<Vec<f32>> = []
     for ci in 0u64..4u64 {
-        let vp = gc_build_ortho_light_vp(
-            camx + c_fwd_x * c_fwd_d[ci], camy + c_fwd_y * c_fwd_d[ci], camz + c_fwd_z * c_fwd_d[ci],
-            sx, sy, sz, c_rad[ci], c_depth[ci],
-        )
-        frusts[ci] = extract_frustum_from_col_mat4(vp.view_of())
-        c_vps.push(move vp)
+        frusts[ci] = extract_frustum_from_col_mat4(csm.vps[ci].view_of())
+        far_depth[ci] = csm.far_depth[ci]
+        reach_depth[ci] = csm.reach_depth[ci]
     }
 
-    // FShadowProjectionPS3false cb1 + cb0[0..2]
+    // FShadowProjectionPS5false cb1 + cb0
     let a11 = if inv_vp[11u64] < 0.0f32 { -inv_vp[11u64] } else { inv_vp[11u64] }
     if sp_cb1 != 0u64 && a11 > 0.000000001f32 {
         let cb1 = Vec.filled(43u64 * 4u64, 0.0f32)
@@ -198,7 +271,7 @@ pub fn gc_update_csm_and_ssao_cbs(
         for ci in 0u64..4u64 {
             if c_cbs[ci] == 0u64 { continue }
             let cb0 = Vec.filled(32u64 * 4u64, 0.0f32)
-            let cv = c_vps[ci].view_of()
+            let cv = csm.vps[ci].view_of()
             for c in 0u64..4u64 {
                 let b0 = bw[c * 4u64 + 0u64]; let b1 = bw[c * 4u64 + 1u64]; let b2 = bw[c * 4u64 + 2u64]; let b3 = bw[c * 4u64 + 3u64]
                 let sx0 = cv[0u64]*b0 + cv[4u64]*b1 + cv[8u64]*b2  + cv[12u64]*b3
@@ -208,11 +281,12 @@ pub fn gc_update_csm_and_ssao_cbs(
                 let base = (27u64 + c) * 4u64
                 cb0[base + 0u64] =  0.5f32 * sx0 + 0.5f32 * sw0
                 cb0[base + 1u64] = -0.5f32 * sy0 + 0.5f32 * sw0
-                cb0[base + 2u64] =  sz0 - (if c == 3u64 { c_bias[ci] } else { 0.0f32 })
+                cb0[base + 2u64] =  sz0 - (if c == 3u64 { csm.bias[ci] } else { 0.0f32 })
                 cb0[base + 3u64] =  sw0
             }
             // Stock ARK Epic/RenderDoc shadow depth target: r.Shadow.MaxResolution=2048
-            cb0[2u64] = 220.0f32
+            // `SoftTransitionScale` is one over the depth bias (stock: 1020.98 for 0.00098).
+            cb0[2u64] = 1.0f32 / csm.bias[ci]
             cb0[4u64] = 2048.0f32; cb0[5u64] = 2048.0f32; cb0[6u64] = 1.0f32 / 2048.0f32; cb0[7u64] = 1.0f32 / 2048.0f32
             // Stock UE4 FShadowProjectionPS::SetParameters: ShadowFadeFraction = 1.0 for active CSM cascades
             cb0[105u64] = 1.0f32

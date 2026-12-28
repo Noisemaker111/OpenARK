@@ -15,7 +15,6 @@ use std::sync::OnceLock;
 #[derive(Default)]
 pub struct RetroCounts {
     pub game_state_synced: bool,
-    pub world_settings_synced: bool,
     pub players_rescaled: usize,
     pub tamed_dinos_rescaled: usize,
     pub wild_dinos_rescaled: usize,

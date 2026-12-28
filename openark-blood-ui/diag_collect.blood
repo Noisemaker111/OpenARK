@@ -1,0 +1,680 @@
+namespace openark_ui
+
+// Turns what is new in an install's `ark-render-diag.jsonl`, the app's `app.log` and the crash
+// files into report events. Only allow-listed fields are copied; free text is scrubbed later.
+
+pub const DIAG_LOG_FILE: str = "ark-render-diag.jsonl"
+priv const DIAG_MAX_READ: u64 = 8388608u64
+priv const MODS_STALLED_SECS: u64 = 45u64
+priv const STAGE_STUCK_SECS: u64 = 90u64
+priv const STUCK_REPEAT_SECS: u64 = 120u64
+
+priv const STREAM_STATS: [str; 22] = ["wire_fetched_bytes", "raw_fetched_bytes", "raw_served_bytes", "files_opened", "unique_files", "hit_rate_pct", "l1_hits", "l2_hits", "net_misses", "l2_bytes", "l2_fs_bytes", "read_net_ms", "read_disk_ms", "read_decode_ms", "p50_us", "p95_us", "max_us", "chunk_gets", "chunk_get_failures", "chunk_net_bytes", "chunk_p95_ms", "catalog_wire_bytes"]
+priv const MILESTONES: [str; 9] = ["query_ms", "update_ms", "modsync_ms", "connect_ms", "steam_ticket_ms", "load_mods_ms", "load_map_ms", "spawn_ms", "total_ms"]
+priv const STAGE_NUMBERS: [str; 9] = ["elapsed_ms", "prev_ms", "stage_ms", "bytes_read", "stream_wire_bytes", "stream_rate_bps", "mods_ready", "mods_total", "mods_mb"]
+
+priv fn stage_is_pending(stage: str) -> bool {
+    stage == "querying" || stage == "updating_patch" || stage == "downloading_mods" || stage == "connecting" || stage == "steam_ticket" || stage == "loading_mods" || stage == "loading_map" || stage == "spawning" || stage == "launch_game" || stage == "boot_game" || stage == "query_server" || stage == "update_payload" || stage == "sync_mods" || stage == "connect_server" || stage == "load_game_data" || stage == "load_map"
+}
+
+priv fn j_field(cur: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    try { cur.opt_field(key)? } catch { std.json.Bad { .. } => .None }
+}
+
+priv fn j_str(cur: std.json.Cursor, key: str) -> str {
+    json_opt_str_field(cur, key) ?? ""
+}
+
+priv fn j_num(cur: std.json.Cursor, key: str) -> Option<f64> {
+    let .Some(f) = j_field(cur, key) else { return .None }
+    try { .Some(f.as_f64()?) } catch { std.json.Bad { .. } => .None }
+}
+
+priv fn j_u64(cur: std.json.Cursor, key: str) -> Option<u64> {
+    let .Some(f) = j_field(cur, key) else { return .None }
+    try { .Some(f.as_u64()?) } catch { std.json.Bad { .. } => .None }
+}
+
+priv fn cursor_text(cur: std.json.Cursor) -> Option<str> {
+    try { .Some(std.text.from_utf8_slice(cur.raw()?)?) } catch {
+        std.json.Bad { .. } => .None
+        std.Malformed { .. } => .None
+    }
+}
+
+priv fn lookup_num(cur: std.json.Cursor, key: str, mut stats: Map<str, f64>) {
+    if j_num(cur, key) is .Some(v) { stats.insert(key.clone(), v) }
+}
+
+priv struct StreamStage {
+    milestone: str
+    at: u64
+    map: Option<str>
+    stats: Map<str, f64>
+}
+
+/// Summary of one batch window of diag lines.
+priv struct Window {
+    watch: StageWatch
+    events: Vec<DiagEvent> = []
+    payload_version: Option<u64> = .None
+    hitches: u64 = 0u64
+    hitch_at: u64 = 0u64
+    hitch_max: f64 = 0.0
+    hitch_sum: f64 = 0.0
+    hitch_big: u64 = 0u64
+    freezes: u64 = 0u64
+    long_hitches: u64 = 0u64
+    bottleneck: Option<str> = .None
+    worst_frames: Vec<str> = []
+    frame_sum: f64 = 0.0
+    heartbeats: u64 = 0u64
+    streams: Vec<StreamStage> = []
+    last_stream_at: u64 = 0u64
+    mod_emit_set: bool = false
+    mod_emit_ready: u64 = 0u64
+    mod_emit_mb: u64 = 0u64
+}
+
+priv fn Window.event(mut w: Window, kind: str, at: u64, summary: str, detail: str) -> u64 {
+    let e = diag_event(kind, at, summary)
+    if !detail.is_empty() { e.detail = .Some(detail.clone()) }
+    e.map = w.watch.map.clone()
+    w.events.push(move e)
+    w.events.len() - 1u64
+}
+
+priv fn Window.stat(mut w: Window, i: u64, key: str, v: f64) {
+    w.events[i].stats.insert(key.clone(), v)
+}
+
+priv fn Window.set_stage(mut w: Window, stage: str, at: u64) {
+    let pending = stage_is_pending(stage)
+    if pending && !stage_is_pending(w.watch.stage) { w.watch.join_started_at = at }
+    if w.watch.stage != stage {
+        w.watch.stage = stage.clone()
+        w.watch.entered_at = at
+        w.watch.stuck_reported_at = 0u64
+    }
+    w.watch.last_progress_at = at
+    if !pending {
+        w.watch.mods_active = false
+        w.watch.mods_stalled_at = 0u64
+    }
+}
+
+priv fn Window.mods_label(w: Window) -> str {
+    let s = w.watch
+    if s.mods_active { return "downloading ${s.mods_ready}/${s.mods_total} (${s.mods_mb} MB)" }
+    if s.mods_total == 0u64 { return "none" }
+    if s.mods_ready >= s.mods_total { "${s.mods_ready}/${s.mods_total} ready" } else { "${s.mods_ready}/${s.mods_total} (${s.mods_mb} MB)" }
+}
+
+priv fn tenths(v: u64, unit: u64) -> str {
+    let t = (v * 10u64 + unit / 2u64) / unit
+    "${t / 10u64}.${t % 10u64}"
+}
+
+priv fn Window.join_failure(mut w: Window, ev: std.json.Cursor, ty: str, reason: str, at: u64) {
+    let named = j_str(ev, "stage")
+    let stage = if !named.is_empty() { named } else if !w.watch.stage.is_empty() { w.watch.stage.clone() } else { "unknown" }
+    let since_join = if w.watch.join_started_at > 0u64 && at > w.watch.join_started_at { (at - w.watch.join_started_at) * 1000u64 } else { 0u64 }
+    let since_stage = if w.watch.entered_at > 0u64 && at > w.watch.entered_at { (at - w.watch.entered_at) * 1000u64 } else { 0u64 }
+    let elapsed = j_u64(ev, "elapsed_ms") ?? since_join
+    let stage_ms = j_u64(ev, "stage_ms") ?? since_stage
+    let read = j_u64(ev, "bytes_read") ?? w.watch.last_bytes_read
+    let wire = j_u64(ev, "stream_wire_bytes") ?? w.watch.last_stream_wire
+    let rate = j_u64(ev, "stream_rate_bps") ?? w.watch.last_stream_rate_bps
+    let mods_state = json_opt_str_field(ev, "mods_state") ?? w.mods_label()
+    let i = w.event("join_failure", at, "Join failed (${ty}) at ${stage} after ${tenths(elapsed, 1000u64)}s: ${reason.trim()} [read ${tenths(read, 1048576u64)} MB, stream ${tenths(rate, 1048576u64)} MB/s, mods ${mods_state}]", ty)
+    w.stat(i, "elapsed_ms", elapsed.to_f64())
+    w.stat(i, "stage_ms", stage_ms.to_f64())
+    w.stat(i, "bytes_read", read.to_f64())
+    w.stat(i, "stream_wire_bytes", wire.to_f64())
+    w.stat(i, "stream_rate_bps", rate.to_f64())
+    w.stat(i, "mods_ready", (j_u64(ev, "mods_ready") ?? w.watch.mods_ready).to_f64())
+    w.stat(i, "mods_total", (j_u64(ev, "mods_total") ?? w.watch.mods_total).to_f64())
+    w.stat(i, "mods_mb", (j_u64(ev, "mods_mb") ?? w.watch.mods_mb).to_f64())
+    lookup_num(ev, "code", mut w.events[i].stats)
+    for k in 0..9u64 { lookup_num(ev, MILESTONES[k], mut w.events[i].stats) }
+    w.set_stage("failed", at)
+}
+
+/// A typed `join_stage` / `join_progress` line: the join snapshot the game publishes.
+pub fn snapshot_event(s: JoinSnapshot, kind: str, at: u64) -> DiagEvent {
+    let effective = if kind == "join_progress" { "join_stage" } else { kind }
+    let e = diag_event(effective, at, join_line(s))
+    let map = clean_map_name(s.map.clone() ?? "")
+    if !map.is_empty() { e.map = .Some(map) }
+    let detail = if s.failure is .Some(f) {
+        let stage = if f.stage != "idle" { f.stage.clone() } else { s.stage.clone() }
+        "${stage}:${f.kind}"
+    } else if s.stuck is .Some(k) {
+        "${s.stage}:${k.reason}"
+    } else if s.substate != "none" {
+        "${s.stage}:${s.substate}"
+    } else {
+        s.stage.clone()
+    }
+    e.detail = .Some(detail)
+    if s.failure is .Some(f) {
+        for fr in f.frames { if e.frames.len() < 12u64 { e.frames.push(fr.clone()) } }
+    }
+    if e.frames.is_empty() {
+        if s.stuck is .Some(k) {
+            for fr in k.top_frames { if e.frames.len() < 12u64 { e.frames.push(fr.clone()) } }
+        }
+    }
+    e.stats.insert("elapsed_ms", s.elapsed_ms.to_f64())
+    e.stats.insert("stage_elapsed_ms", s.stage_elapsed_ms.to_f64())
+    e.stats.insert("bytes_done", s.progress.bytes_done.to_f64())
+    if s.progress.bytes_expected is .Some(x) { e.stats.insert("bytes_expected", x.to_f64()) }
+    e.stats.insert("read_bps", s.progress.read_bps.to_f64())
+    e.stats.insert("net_bps", s.progress.net_bps.to_f64())
+    if s.progress.eta_secs is .Some(x) { e.stats.insert("eta_secs", x.to_f64()) }
+    if s.mods is .Some(m) {
+        e.stats.insert("mods_ready", m.ready.to_f64())
+        e.stats.insert("mods_total", m.total.to_f64())
+    }
+    let loading = s.stage == "boot_game" || s.stage == "load_game_data" || s.stage == "load_map"
+    let assets = if s.totals.assets_opened > 0u64 { s.totals.assets_opened } else if loading { s.progress.items_done } else { 0u64 }
+    e.stats.insert("assets_opened", assets.to_f64())
+    e.stats.insert("ram_mb", s.totals.ram_mb.to_f64())
+    e.stats.insert("gt_quiet_ms", s.totals.gt_quiet_ms.to_f64())
+    e
+}
+
+/// `done/total` from a `modsync_progress` message such as `2/7 ready, 140 MB`.
+priv fn msg_ratio(msg: str, total: bool) -> Option<u64> {
+    let words = msg.split(" ")
+    if words.is_empty() { return .None }
+    let parts = words[0u64].split("/")
+    if parts.len() != 2u64 { return .None }
+    try { .Some(std.num.parse_u64(parts[if total { 1u64 } else { 0u64 }])?) } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+}
+
+priv fn Window.apply(mut w: Window, ev: std.json.Cursor, at: u64) {
+    let kind = j_str(ev, "kind")
+    let msg = j_str(ev, "msg").trim()
+    let raw_map = clean_map_name(j_str(ev, "map"))
+    if !raw_map.is_empty() { w.watch.map = .Some(raw_map) }
+    if kind == "travel_failure" || kind == "net_failure" {
+        let t = j_str(ev, "type").trim()
+        let r = j_str(ev, "reason")
+        w.join_failure(ev, if t.is_empty() { kind } else { t }, if r.trim().is_empty() { msg } else { r }, at)
+    } else if kind == "steam_ticket_failed" {
+        w.join_failure(ev, "SteamTicketFailed", msg, at)
+    } else if kind == "ui_dialog" {
+        if j_field(ev, "dialog") is .Some(d) {
+            let dkind = j_str(d, "kind")
+            let text = "${j_str(d, "title").trim()} ${j_str(d, "message").trim()}".trim()
+            if dkind == "error" || dkind == "mod_mismatch" {
+                w.join_failure(ev, dkind, if text.is_empty() { dkind } else { text }, at)
+            } else if dkind == "password" {
+                let _ = w.event("join_stage", at, "password dialog: ${text}", "password_dialog")
+            }
+        }
+    } else if kind == "payload_refused" || kind == "payload_rollback" || kind == "payload_none" || kind == "self_update_failed" || kind == "exception" || kind == "exit_requested" {
+        let i = w.event("payload_error", at, "${kind}: ${msg}", kind)
+        lookup_num(ev, "wanted", mut w.events[i].stats)
+    } else if kind == "modsync_failed" || kind == "livemods_failed" {
+        w.watch.mods_active = false
+        let _ = w.event("mods_failed", at, msg, kind)
+    } else if kind == "stream_failed" {
+        let _ = w.event("stream_failed", at, msg, j_str(ev, "origin"))
+    } else if kind == "join_stage" || kind == "join_progress" {
+        // The game's typed snapshot carries `join_id`; older lines carry only loose fields.
+        let snap: Option<JoinSnapshot> = if j_field(ev, "join_id").is_some() {
+            if cursor_text(ev) is .Some(text) { parse_join_snapshot(text) } else { Option.None }
+        } else {
+            .None
+        }
+        if snap is .Some(s) {
+            let map = clean_map_name(s.map.clone() ?? "")
+            if !map.is_empty() { w.watch.map = .Some(map) }
+            if s.payload_version is .Some(v) { w.payload_version = .Some(v) }
+            if s.progress.bytes_done > w.watch.last_bytes_read { w.watch.last_bytes_read = s.progress.bytes_done }
+            if s.progress.read_bps > 0u64 { w.watch.last_stream_rate_bps = s.progress.read_bps }
+            if s.mods is .Some(m) {
+                w.watch.mods_ready = m.ready
+                w.watch.mods_total = m.total
+                w.watch.mods_active = s.stage == "sync_mods" && m.ready < m.total
+            }
+            w.set_stage(s.stage, at)
+            w.events.push(snapshot_event(s, kind, at))
+        } else if kind == "join_stage" {
+            let named = j_str(ev, "stage")
+            let stage = if named.is_empty() { "unknown" } else { named }
+            if j_u64(ev, "bytes_read") is .Some(b) { if b > w.watch.last_bytes_read { w.watch.last_bytes_read = b } }
+            if j_u64(ev, "stream_wire_bytes") is .Some(x) { if x > w.watch.last_stream_wire { w.watch.last_stream_wire = x } }
+            if j_u64(ev, "stream_rate_bps") is .Some(x) { w.watch.last_stream_rate_bps = x }
+            if j_u64(ev, "mods_ready") is .Some(x) { w.watch.mods_ready = x }
+            if j_u64(ev, "mods_total") is .Some(x) { if x > 0u64 { w.watch.mods_total = x } }
+            if j_u64(ev, "mods_mb") is .Some(x) { w.watch.mods_mb = x }
+            let pending = if j_field(ev, "pending") is .Some(p) { try { p.as_bool()? } catch { std.json.Bad { .. } => false } } else { false }
+            if !pending || w.watch.stage != stage { w.set_stage(stage, at) }
+            let i = w.event("join_stage", at, if msg.is_empty() { stage } else { msg }, stage)
+            for k in 0..9u64 { lookup_num(ev, STAGE_NUMBERS[k], mut w.events[i].stats) }
+            if pending { w.stat(i, "pending", 1.0) }
+            for k in 0..9u64 { lookup_num(ev, MILESTONES[k], mut w.events[i].stats) }
+        }
+    } else if kind == "boot" || kind == "payload_boot" {
+        if j_u64(ev, "payload_version") is .Some(v) { w.payload_version = .Some(v) }
+        w.set_stage(kind, at)
+        let i = w.event("join_stage", at, if msg.is_empty() { kind } else { msg }, kind)
+        if w.payload_version is .Some(v) { w.stat(i, "payload_version", v.to_f64()) }
+    } else if kind == "payload_loaded" || kind == "payload_hotswapped" || kind == "payload_local_swap" {
+        if j_u64(ev, "version") is .Some(v) { w.payload_version = .Some(v) } else if j_u64(ev, "active_version") is .Some(v) { w.payload_version = .Some(v) }
+        let v = w.payload_version ?? 0u64
+        let i = w.event("join_stage", at, if msg.is_empty() { "${kind} v${v}" } else { msg }, kind)
+        if w.payload_version is .Some(pv) { w.stat(i, "version", pv.to_f64()) }
+    } else if kind == "payload_offline" {
+        if j_u64(ev, "version") is .Some(v) { w.payload_version = .Some(v) }
+        w.set_stage("closed", at)
+    } else if kind == "join" || kind == "arkjoin_ipc" {
+        w.set_stage("connecting", at)
+        let _ = w.event("join_stage", at, if msg.is_empty() { "connecting" } else { msg }, "connecting")
+    } else if kind == "steam_ticket" {
+        w.set_stage("steam_ticket", at)
+        let i = w.event("join_stage", at, if msg.is_empty() { "steam_ticket" } else { msg }, "steam_ticket")
+        lookup_num(ev, "ms", mut w.events[i].stats)
+    } else if kind == "world_connected" {
+        w.set_stage("in_world", at)
+        let label = w.watch.map.clone() ?? "world"
+        let _ = w.event("join_stage", at, "connected to ${label}", "in_world")
+    } else if kind == "world_disconnected" {
+        w.set_stage("disconnected", at)
+        let r = json_opt_str_field(ev, "reason") ?? msg
+        let _ = w.event("join_stage", at, "disconnected: ${r}", "disconnected")
+    } else if kind == "ui_screen" {
+        let screen = j_str(ev, "screen")
+        if screen == "main_menu" || screen == "loading" || screen == "world" || screen == "character_create" || screen == "respawn" {
+            if screen == "loading" { w.set_stage("loading_map", at) }
+            else if screen == "main_menu" && !stage_is_pending(w.watch.stage) { w.set_stage("main_menu", at) }
+            let from = j_str(ev, "from")
+            let _ = w.event("join_stage", at, if from.is_empty() { "screen ${screen}" } else { "screen ${from} -> ${screen}" }, screen)
+        }
+    } else if kind == "modsync_start" {
+        let total = 0u64
+        for part in msg.split(",") {
+            let is_id = try { let _ = std.num.parse_u64(part.trim())?; true } catch {
+                std.Malformed { .. } => false
+                std.Overflow { .. } => false
+            }
+            if is_id { total += 1u64 }
+        }
+        w.watch.mods_active = true
+        w.watch.mods_ready = 0u64
+        w.watch.mods_total = total
+        w.watch.mods_mb = 0u64
+        w.mod_emit_set = false
+        w.set_stage("downloading_mods", at)
+        let i = w.event("mods_progress", at, "mods start (${total}): ${msg}", "start")
+        w.stat(i, "ready", 0.0)
+        w.stat(i, "total", total.to_f64())
+    } else if kind == "modsync_progress" {
+        let ready = j_u64(ev, "ready") ?? msg_ratio(msg, false) ?? w.watch.mods_ready
+        let total = j_u64(ev, "total") ?? msg_ratio(msg, true) ?? w.watch.mods_total
+        let mb = j_u64(ev, "mb") ?? w.watch.mods_mb
+        w.watch.mods_active = true
+        w.watch.mods_ready = ready
+        w.watch.mods_total = total
+        w.watch.mods_mb = mb
+        w.watch.last_progress_at = at
+        // Frequent lines are coalesced while no mod finishes and under 10 MB moved.
+        let noisy = w.mod_emit_set && w.mod_emit_ready == ready && mb < w.mod_emit_mb + 10u64
+        if !noisy {
+            w.mod_emit_set = true
+            w.mod_emit_ready = ready
+            w.mod_emit_mb = mb
+            let i = w.event("mods_progress", at, msg, "progress")
+            w.stat(i, "ready", ready.to_f64())
+            if total > 0u64 { w.stat(i, "total", total.to_f64()) }
+            w.stat(i, "mb", mb.to_f64())
+        }
+    } else if kind == "modsync_ready" {
+        w.watch.mods_active = false
+        if w.watch.mods_total > 0u64 { w.watch.mods_ready = w.watch.mods_total }
+        w.watch.last_progress_at = at
+        let i = w.event("mods_progress", at, msg, "ready")
+        lookup_num(ev, "seconds", mut w.events[i].stats)
+        if w.watch.mods_total > 0u64 {
+            w.stat(i, "ready", w.watch.mods_ready.to_f64())
+            w.stat(i, "total", w.watch.mods_total.to_f64())
+        }
+    } else if kind == "livemods_get" || kind == "livemods_mounted" || kind == "livemods_reconnect" {
+        let i = w.event("mods_progress", at, "${kind}: ${msg}", kind)
+        lookup_num(ev, "ms", mut w.events[i].stats)
+    } else if kind == "hitch" {
+        let ms = j_num(ev, "frame_ms") ?? 0.0f64
+        w.hitches += 1u64
+        w.hitch_sum += ms
+        if ms >= 100.0f64 { w.hitch_big += 1u64 }
+        if ms >= 500.0f64 { w.freezes += 1u64 }
+        if ms >= 2000.0f64 { w.long_hitches += 1u64 }
+        if ms >= w.hitch_max {
+            w.hitch_max = ms
+            w.hitch_at = at
+            let b = j_str(ev, "bottleneck")
+            if !b.is_empty() { w.bottleneck = .Some(b) }
+            if ms >= 2000.0f64 {
+                let chains: Option<std.json.Cursor> = if j_field(ev, "gt_chains") is .Some(c) { Option.Some(c) } else { j_field(ev, "top_gt") }
+                if chains is .Some(list) {
+                    let frames: Vec<str> = []
+                    let ac = list
+                    loop {
+                        let next = try { ac.next_elem()? } catch { std.json.Bad { .. } => break }
+                        let .Some(item) = next else { break }
+                        let s = try { item.as_str()? } catch { std.json.Bad { .. } => continue }
+                        if frames.len() < 6u64 { frames.push(move s) }
+                    }
+                    w.worst_frames = move frames
+                }
+            }
+        }
+    } else if kind == "heartbeat" {
+        if j_num(ev, "frame_ms") is .Some(ms) {
+            w.frame_sum += ms
+            w.heartbeats += 1u64
+        }
+    } else if kind == "stream_stats" {
+        let stats: Map<str, f64> = Map.new()
+        for k in 0..22u64 { lookup_num(ev, STREAM_STATS[k], mut stats) }
+        let milestone = j_str(ev, "milestone")
+        if j_u64(ev, "raw_served_bytes") is .Some(served) { if served > w.watch.last_bytes_read { w.watch.last_bytes_read = served } }
+        if j_u64(ev, "wire_fetched_bytes") is .Some(wire) {
+            if w.last_stream_at > 0u64 && at > w.last_stream_at && wire >= w.watch.last_stream_wire {
+                w.watch.last_stream_rate_bps = (wire - w.watch.last_stream_wire) / (at - w.last_stream_at)
+            }
+            w.watch.last_stream_wire = wire
+            w.last_stream_at = at
+        }
+        let next = StreamStage { milestone, at, map: w.watch.map.clone(), stats: move stats }
+        for i in 0..w.streams.len() {
+            if w.streams[i].milestone == next.milestone {
+                w.streams[i] = move next
+                return
+            }
+        }
+        w.streams.push(move next)
+    }
+}
+
+/// Appends the hitch summary and one stream summary per stage.
+priv fn Window.finish(mut w: Window, now: u64) {
+    if w.hitches > 0u64 {
+        let at = if w.hitch_at > 0u64 { w.hitch_at } else { now }
+        let summary = "${w.hitches} hitches, worst ${(w.hitch_max + 0.5f64).to_u64()} ms"
+        if w.worst_frames.len() > 0u64 { summary = "${summary} (${w.worst_frames[0u64]})" }
+        let i = w.event("hitches", at, summary, w.bottleneck.clone() ?? "")
+        for f in w.worst_frames { w.events[i].frames.push(f.clone()) }
+        w.stat(i, "count", w.hitches.to_f64())
+        w.stat(i, "max_ms", w.hitch_max)
+        w.stat(i, "over_100ms", w.hitch_big.to_f64())
+        w.stat(i, "over_500ms", w.freezes.to_f64())
+        if w.long_hitches > 0u64 { w.stat(i, "over_2000ms", w.long_hitches.to_f64()) }
+        w.stat(i, "mean_ms", w.hitch_sum / w.hitches.to_f64())
+        if w.heartbeats > 0u64 {
+            w.stat(i, "avg_frame_ms", w.frame_sum / w.heartbeats.to_f64())
+            w.stat(i, "minutes", w.heartbeats.to_f64() / 6.0f64)
+        }
+    }
+    let streams = std.mem.replace(mut w.streams, [])
+    for s in streams {
+        let any = false
+        for k in s.stats.keys_view() { if (s.stats.lookup(k) ?? 0.0f64) != 0.0f64 { any = true } }
+        if !any { continue }
+        let wire = (s.stats.lookup("wire_fetched_bytes") ?? 0.0f64).to_u64()
+        let served = (s.stats.lookup("raw_served_bytes") ?? 0.0f64).to_u64()
+        let files = (s.stats.lookup("files_opened") ?? 0.0f64).to_u64()
+        let hit = ((s.stats.lookup("hit_rate_pct") ?? 0.0f64) + 0.5f64).to_u64()
+        let body = if served > 0u64 {
+            "streamed ${tenths(wire, 1048576u64)} MB wire (${tenths(served, 1048576u64)} MB served, ${files} files, ${hit}% hit)"
+        } else if s.milestone.is_empty() {
+            "streamed ${tenths(wire, 1048576u64)} MB"
+        } else {
+            "streamed ${tenths(wire, 1048576u64)} MB (${files} files)"
+        }
+        let e = diag_event("stream", s.at, if s.milestone.is_empty() { body } else { "${s.milestone}: ${body}" })
+        if !s.milestone.is_empty() { e.detail = .Some(s.milestone.clone()) }
+        e.map = if s.map.is_some() { s.map.clone() } else { w.watch.map.clone() }
+        for k in s.stats.keys_view() { e.stats.insert(k.clone(), s.stats.lookup(k) ?? 0.0f64) }
+        w.events.push(move e)
+    }
+}
+
+/// Stuck stage or mod download while ARK runs.
+pub fn check_stuck(mut w: StageWatch, ark_running: bool, now: u64) -> Vec<DiagEvent> {
+    let out: Vec<DiagEvent> = []
+    if !ark_running { return out }
+    if w.mods_active && w.last_progress_at > 0u64 && now > w.last_progress_at {
+        let stalled = now - w.last_progress_at
+        if stalled >= MODS_STALLED_SECS && now >= w.mods_stalled_at + STUCK_REPEAT_SECS {
+            w.mods_stalled_at = now
+            let e = diag_event("mods_progress", now, "mods stalled at ${w.mods_ready}/${w.mods_total} (${w.mods_mb} MB) for ${stalled}s")
+            e.detail = .Some("stalled")
+            e.map = w.map.clone()
+            e.stats.insert("ready", w.mods_ready.to_f64())
+            e.stats.insert("total", w.mods_total.to_f64())
+            e.stats.insert("mb", w.mods_mb.to_f64())
+            e.stats.insert("stalled_secs", stalled.to_f64())
+            out.push(move e)
+        }
+    }
+    if stage_is_pending(w.stage) && w.entered_at > 0u64 && now > w.entered_at {
+        let stuck = now - w.entered_at
+        if stuck >= STAGE_STUCK_SECS && now >= w.stuck_reported_at + STUCK_REPEAT_SECS {
+            w.stuck_reported_at = now
+            let total = if w.join_started_at > 0u64 && now > w.join_started_at { now - w.join_started_at } else { stuck }
+            let e = diag_event("join_stage", now, "stuck in ${w.stage} for ${stuck}s (total ${total}s, read ${tenths(w.last_bytes_read, 1048576u64)} MB, stream ${tenths(w.last_stream_rate_bps, 1048576u64)} MB/s)")
+            e.detail = .Some("stuck")
+            e.map = w.map.clone()
+            e.stats.insert("stage_ms", (stuck * 1000u64).to_f64())
+            e.stats.insert("elapsed_ms", (total * 1000u64).to_f64())
+            e.stats.insert("bytes_read", w.last_bytes_read.to_f64())
+            e.stats.insert("stream_rate_bps", w.last_stream_rate_bps.to_f64())
+            out.push(move e)
+        }
+    }
+    out
+}
+
+/// A line's own UTC `ts`, else its `t_ms` anchored to `now`.
+priv fn line_time(ev: std.json.Cursor, max_t_ms: u64, now: u64) -> u64 {
+    if j_u64(ev, "ts") is .Some(ts) { if ts > 0u64 { return ts } }
+    if j_u64(ev, "t_ms") is .Some(t) {
+        let back = if max_t_ms > t { (max_t_ms - t) / 1000u64 } else { 0u64 }
+        return if now > back { now - back } else { 0u64 }
+    }
+    now
+}
+
+/// Complete lines of a file from `cursor`, and the next cursor. A shrunken file restarts at 0 and
+/// no pass reads more than 8 MB.
+pub fn read_new_lines(path: str, cursor: u64) -> (Vec<str>, u64) needs { std.sys.Fs } {
+    let none: Vec<str> = []
+    let len = file_len(path)
+    if len == 0u64 { return (none, cursor) }
+    let start = if cursor > len { 0u64 } else { cursor }
+    let floor = if len > DIAG_MAX_READ { len - DIAG_MAX_READ } else { 0u64 }
+    let jumped = floor > start
+    if jumped { start = floor }
+    if start == len { return (none, start) }
+    let buf = read_file_range(path, start, len - start)
+    let v = buf.view_of()
+    let end = v.len()
+    while end > 0u64 && v[end - 1u64] != '\n' { end -= 1u64 }
+    let skip = 0u64
+    if jumped {
+        while skip < end && v[skip] != '\n' { skip += 1u64 }
+        if skip < end { skip += 1u64 }
+    }
+    let text = std.bytes.Bytes.new()
+    for i in skip..end { text.push_byte(v[i]) }
+    (text.into_str_lossy().lines(), start + end)
+}
+
+pub fn app_log_event(line: str, fallback_at: u64) -> Option<DiagEvent> {
+    let at = fallback_at
+    let body = line.trim()
+    let parts = body.split(" ")
+    if parts.len() > 1u64 {
+        let ts: Option<u64> = try { .Some(std.num.parse_u64(parts[0u64])?) } catch {
+            std.Malformed { .. } => .None
+            std.Overflow { .. } => .None
+        }
+        if ts is .Some(t) {
+            at = t
+            body = body[parts[0u64].len()..body.len()].trim()
+        }
+    }
+    if body.is_empty() || body.starts_with("CRASH ") { return .None }
+    if body.starts_with("JOIN_STAGE ") {
+        if parse_join_snapshot(body[11u64..body.len()].trim()) is .Some(s) { return .Some(snapshot_event(s, "join_stage", at)) }
+    }
+    if body.starts_with("FREEZE ") {
+        let blocked = 0u64
+        let ongoing = false
+        let cut = body.split(" last=")
+        for tok in cut[0u64].split(" ") {
+            if tok.starts_with("blocked_ms=") {
+                blocked = std.num.parse_u64(tok[11u64..tok.len()].trim()) catch {
+                    std.Malformed { .. } => 0u64
+                    std.Overflow { .. } => 0u64
+                }
+            } else if tok == "ongoing=1" {
+                ongoing = true
+            }
+        }
+        let suffix = if ongoing { " (ongoing)" } else { "" }
+        let e = diag_event("app_freeze", at, "UI thread blocked ${tenths(blocked, 1000u64)} s${suffix}")
+        if cut.len() > 1u64 && !cut[1u64].trim().is_empty() { e.detail = .Some(cut[1u64].trim()) }
+        e.stats.insert("blocked_ms", blocked.to_f64())
+        e.stats.insert("ongoing", if ongoing { 1.0 } else { 0.0 })
+        return .Some(move e)
+    }
+    if body.starts_with("ERROR ") {
+        let rest: str = body[6u64..body.len()].clone()
+        let src = "app"
+        let msg = rest.clone()
+        if rest.starts_with("[") {
+            let close = rest.split("] ")
+            if close.len() > 1u64 {
+                src = close[0u64][1u64..close[0u64].len()].clone()
+                msg = rest[close[0u64].len() + 2u64..rest.len()].trim()
+            }
+        }
+        let e = diag_event("app_error", at, msg)
+        e.detail = .Some(move src)
+        return .Some(move e)
+    }
+    let cat = if body.starts_with("start ") { "start" } else if body.starts_with("click ") { "click" } else if body.starts_with("tiny ") { "tiny" } else if body.starts_with("busy ") { "busy" } else { "step" }
+    let e = diag_event("app_step", at, body)
+    e.detail = .Some(cat)
+    .Some(move e)
+}
+
+priv fn active_payload_sha(win64: str, version: Option<u64>) -> (Option<u64>, Option<str>) needs { std.sys.Fs } {
+    let v = version
+    if v.is_none() {
+        if fs_try_read_text("${win64}\\ark-payload\\active.json") is .Some(raw) {
+            let bytes = std.bytes.of_str(raw)
+            v = j_u64(std.json.Cursor.new(bytes.view_of()), "version")
+        }
+    }
+    let .Some(n) = v else { return (.None, .None) }
+    let raw = fs_try_read_text("${win64}\\ark-payload\\payload-v${n}.manifest.json") ?? ""
+    let bytes = std.bytes.of_str(raw)
+    let sha = ascii_lower(j_str(std.json.Cursor.new(bytes.view_of()), "sha256"))
+    (.Some(n), if sha.is_empty() { .None } else { .Some(sha) })
+}
+
+priv fn new_report(st: DiagState, mode: str, now: u64, version: Option<u64>, sha: Option<str>, move events: Vec<DiagEvent>) -> DiagReport {
+    DiagReport { install_id: st.install_id.clone(), app_version: APP_VERSION, payload_version: version, payload_sha: sha.clone(), mode: mode.clone(), sent_at: now, events: move events }
+}
+
+priv fn copy_watch(w: StageWatch) -> StageWatch {
+    try { std.json.decode<StageWatch>(std.json.encode(w))? } catch { std.json.Bad { .. } => StageWatch {} }
+}
+
+/// One scrubbed report for an install that has something new, advancing its cursors.
+priv fn collect_install(mut st: DiagState, inst: DiagInstall, names: Vec<str>, now: u64, ark_running: bool) -> Option<DiagReport> needs { std.sys.Fs } {
+    let key = ascii_lower(inst.win64)
+    let path = "${inst.win64}\\${DIAG_LOG_FILE}"
+    let cursor = st.cursors.lookup(key) ?? file_len(path)
+    let (lines, next) = read_new_lines(path, cursor)
+    let prior: StageWatch = if st.stage_state.get_view(key) is .Some(w) { copy_watch(w) } else { StageWatch {} }
+    let win = Window { watch: move prior }
+    let max_t = 0u64
+    for line in lines {
+        let bytes = std.bytes.of_str(line)
+        if j_u64(std.json.Cursor.new(bytes.view_of()), "t_ms") is .Some(t) { if t > max_t { max_t = t } }
+    }
+    for line in lines {
+        let bytes = std.bytes.of_str(line)
+        let cur = std.json.Cursor.new(bytes.view_of())
+        if j_str(cur, "kind").is_empty() { continue }
+        win.apply(cur, line_time(cur, max_t, now))
+    }
+    win.finish(now)
+    for e in check_stuck(mut win.watch, ark_running, now) { win.events.push(e.copy_diag()) }
+    let after = st.crash_after.lookup(key) ?? now
+    let crash_at = after
+    if read_game_crash(crash_logs_dir(inst.win64), after * 1000u64, now * 1000u64) is .Some(c) {
+        if c.complete {
+            let e = diag_event("crash", c.at_ms / 1000u64, c.headline)
+            if c.code != 0u64 { e.detail = .Some("0x${hex_u64(c.code, 8u64)}") }
+            for f in c.frames { e.frames.push(f.clone()) }
+            e.stats.insert("frames", c.frames.len().to_f64())
+            e.map = win.watch.map.clone()
+            win.events.push(move e)
+            crash_at = c.at_ms / 1000u64
+        }
+    }
+    st.cursors.insert(key.clone(), next)
+    st.crash_after.insert(key.clone(), crash_at)
+    st.stage_state.insert(key.clone(), copy_watch(win.watch))
+    if win.events.is_empty() { return .None }
+    let events = std.mem.replace(mut win.events, [])
+    events.sort_by(|a: DiagEvent, b: DiagEvent| a.at.cmp(b.at))
+    let (version, sha) = active_payload_sha(inst.win64, win.payload_version)
+    let report = new_report(st, if inst.tiny { "tiny" } else { "full" }, now, version, sha, move events)
+    report.sanitize(names)
+    .Some(move report)
+}
+
+pub fn DiagEvent.copy_diag(e: DiagEvent) -> DiagEvent {
+    try { std.json.decode<DiagEvent>(std.json.encode(e))? } catch { std.json.Bad { .. } => diag_event(e.kind, e.at, e.summary) }
+}
+
+/// Everything new since the last pass: each install's diag log and crashes, the app trail, and the
+/// app's own crash.
+pub fn diag_collect_all(mut st: DiagState, ctx: DiagContext, now: u64, ark_running: bool) -> Vec<DiagReport> needs { std.sys.Fs } {
+    let built: Vec<DiagReport> = []
+    for inst in ctx.installs {
+        if collect_install(mut st, inst, ctx.names, now, ark_running) is .Some(r) { built.push(move r) }
+    }
+    let log = "${ctx.dir}\\app.log"
+    if st.app_log_cursor is .Some(cursor) {
+        let (lines, next) = read_new_lines(log, cursor)
+        st.app_log_cursor = .Some(next)
+        let events: Vec<DiagEvent> = []
+        for line in lines {
+            if app_log_event(line, now) is .Some(e) { events.push(move e) }
+        }
+        if !events.is_empty() {
+            let report = new_report(st, "app", now, .None, .None, move events)
+            report.sanitize(ctx.names)
+            built.push(move report)
+        }
+    } else {
+        st.app_log_cursor = .Some(file_len(log))
+    }
+    if take_pending_crash(ctx.dir) is .Some(c) {
+        built.push(app_crash_report(st, c, ctx.names))
+    }
+    built
+}

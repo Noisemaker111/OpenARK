@@ -116,6 +116,17 @@ priv fn dxbc_push_u32_lit(mut sb: std.bytes.Bytes, bits: u32) {
 priv fn dxbc_emit_vec_ctor_f(mut sb: std.bytes.Bytes, op: DxbcOp, dst_mask: u8, as_int: bool, as_uint: bool) {
     let nc = dxbc_mask_count(dst_mask)
     if as_int || as_uint {
+        // An integer operand's `-` is two's complement; dropping it turns `iadd a, -b` into a sum
+        // and `imax a, -a` (integer abs) into `a`.
+        if op.mod_bits == DXBC_MOD_NEG || op.mod_bits == DXBC_MOD_ABS_NEG {
+            let plain = op
+            plain.mod_bits = DXBC_MOD_NONE
+            let unsigned = if nc == 1u32 { "bitcast<u32>(-" } else { "bitcast<vec$nc<u32>>(-" }
+            sb.push_str(if as_int { "(-" } else { unsigned })
+            dxbc_emit_vec_ctor_f(mut sb, plain, dst_mask, true, false)
+            sb.push_str(")")
+            return
+        }
         let ct = if as_int { "i32" } else { "u32" }
         if op.ty == DXBC_OTY_IMM32 {
             if nc == 1u32 {
@@ -350,10 +361,16 @@ priv fn dxbc_emit_bool_vec_to_mask_bits(mut sb: std.bytes.Bytes, mask: u8) {
 
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
 priv fn dxbc_emit_tex_sample_args(mut sb: std.bytes.Bytes, coord: DxbcOp, dim: u32) {
-    if dim == 5u32 || dim == 6u32 {
+    if dim == 5u32 || dim == 6u32 || dim == 10u32 {
         dxbc_emit_vec_ctor_f(mut sb, coord, 0x7u8, false, false)
     } else {
         dxbc_emit_vec_ctor_f(mut sb, coord, 0x3u8, false, false)
+    }
+    // An array's slice follows the direction or the texel, and Direct3D rounds it.
+    if dim == 8u32 || dim == 10u32 {
+        sb.push_str(", i32(round(")
+        dxbc_emit_vec_ctor_f(mut sb, coord, if dim == 10u32 { 0x8u8 } else { 0x4u8 }, false, false)
+        sb.push_str("))")
     }
 }
 
@@ -368,7 +385,9 @@ priv fn dxbc_push_indent(mut sb: std.bytes.Bytes, indent: u64) {
 priv fn dxbc_cs_emit_header(mut sb: std.bytes.Bytes, cs: DxbcCsState, uav_grp: u32, uav_base: u32, entry: str) {
     for i in 0..16u32 {
         if (cs.uav_mask & (1u32 << i)) != 0u32 {
-            sb.push_str("@group($uav_grp) @binding(${uav_base + i}) var u$i: texture_storage_2d<rgba16float, write>;\n")
+            let dim = cs.uav_dim[i.to_u64()]
+            let shape = if dim == 5u32 { "3d" } else if dim == 2u32 { "1d" } else { "2d" }
+            sb.push_str("@group($uav_grp) @binding(${uav_base + i}) var u$i: texture_storage_$shape<rgba16float, write>;\n")
         }
     }
     for i in 0..8u64 {
@@ -533,7 +552,9 @@ priv fn dxbc_cs_emit_op(mut sb: std.bytes.Bytes, cs: DxbcCsState, op: u32, ops: 
     if op == DXBC_OP_STORE_UAV_TYPED && nops >= 3u64 && ops[0u64].ty == DXBC_OTY_UAV {
         let u = ops[0u64].idx0.imm
         sb.push_str("textureStore(u$u, ")
-        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 0x3u8, true, false)
+        let dim = if u < 16u32 { cs.uav_dim[u.to_u64()] } else { 3u32 }
+        let lanes = if dim == 5u32 { 0x7u8 } else if dim == 2u32 { 0x1u8 } else { 0x3u8 }
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], lanes, true, false)
         sb.push_str(", ")
         dxbc_emit_vec_ctor_f(mut sb, ops[2u64], 0xfu8, false, false)
         sb.push_str(");\n")
@@ -779,6 +800,26 @@ priv fn dxbc_emit_int_cmp_op(mut sb: std.bytes.Bytes, op: u32, ops: [DxbcOp], sa
         }
         return true
     }
+    if op == DXBC_OP_UDIV && nops >= 4u64 {
+        // `udiv quot, rem, a, b`: read both sources before either write (they may alias).
+        for half in 0u32..2u32 {
+            let dst = ops[half.to_u64()]
+            if dst.ty == DXBC_OTY_NULL { continue }
+            let m = dxbc_dst_mask_of(dst)
+            let nc = dxbc_mask_count(m)
+            sb.push_str("{ let _a=")
+            dxbc_emit_vec_ctor_f(mut sb, ops[2u64], m, false, true)
+            sb.push_str("; let _b=")
+            dxbc_emit_vec_ctor_f(mut sb, ops[3u64], m, false, true)
+            sb.push_str("; ")
+            dxbc_emit_assign_open(mut sb, dst, false, m)
+            if nc == 1u32 { sb.push_str("bitcast<f32>(") } else { sb.push_str("bitcast<vec$nc<f32>>(") }
+            sb.push_str(if half == 0u32 { "_a / _b)" } else { "_a % _b)" })
+            dxbc_emit_assign_close(mut sb, dst, false, m)
+            sb.push_str(" }\n")
+        }
+        return true
+    }
     if (op == DXBC_OP_IMAD || op == DXBC_OP_UMAD) && nops >= 4u64 {
         let m = dxbc_dst_mask_of(ops[0u64])
         let nc = dxbc_mask_count(m)
@@ -863,6 +904,8 @@ priv fn dxbc_emit_tex_op(
     ops: [DxbcOp],
     sat: bool,
     tex_dim: [u32],
+    uav_dim: [u32],
+    ctrl: u32,
     has_tex_off: bool,
     tex_off_u: i32,
     tex_off_v: i32,
@@ -918,24 +961,40 @@ priv fn dxbc_emit_tex_op(
         let tslot = ops[2u64].idx0.imm
         dxbc_emit_assign_open(mut sb, ops[0u64], sat, m)
         sb.push_str("textureLoad(t$tslot, ")
-        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 0x3u8, true, false)
+        // `ld` address: texel in .xy (.xyz for a volume), mip in the last lane.
+        let volume = tslot.to_u64() < tex_dim.len() && tex_dim[tslot.to_u64()] == 5u32
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], if volume { 0x7u8 } else { 0x3u8 }, true, false)
         sb.push_str(", ")
-        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], 0x4u8, true, false)
+        dxbc_emit_vec_ctor_f(mut sb, ops[1u64], if volume { 0x8u8 } else { 0x4u8 }, true, false)
         sb.push_str(")")
         dxbc_push_swiz_for_mask(mut sb, ops[2u64], m)
         dxbc_emit_assign_close(mut sb, ops[0u64], sat, m)
         return true
     }
     if op == DXBC_OP_RESINFO && nops >= 3u64 {
+        // Width, height, depth and mip count of a `t#` or (compute) `u#` resource.
         let m = dxbc_dst_mask_of(ops[0u64])
-        let tslot = ops[2u64].idx0.imm
+        let slot = ops[2u64].idx0.imm
         let nc = dxbc_mask_count(m)
+        let writes = ops[2u64].ty == DXBC_OTY_UAV
+        let dims = if writes { uav_dim } else { tex_dim }
+        let dim = if slot.to_u64() < dims.len() { dims[slot.to_u64()] } else { 3u32 }
+        let name = if writes { "u$slot" } else { "t$slot" }
+        let size = if dim == 5u32 { "vec3<f32>(textureDimensions($name))" }
+            else if dim == 2u32 { "vec3<f32>(f32(textureDimensions($name)), 1.0, 1.0)" }
+            else { "vec3<f32>(vec2<f32>(textureDimensions($name)), 1.0)" }
+        let mips = if writes { "1.0" } else { "f32(textureNumLevels($name))" }
+        // `resinfo` return type: 0 float, 1 reciprocal of the sizes, 2 unsigned integer bits.
+        let kind = ctrl & 3u32
+        let info = if kind == 1u32 { "vec4<f32>(vec3<f32>(1.0) / $size, $mips)" } else { "vec4<f32>($size, $mips)" }
+        let sw = if nc == 1u32 { "x" } else if nc == 2u32 { "xy" } else if nc == 3u32 { "xyz" } else { "xyzw" }
         dxbc_emit_assign_open(mut sb, ops[0u64], false, m)
-        if nc == 1u32 {
-            sb.push_str("f32(textureDimensions(t$tslot).x)")
+        if kind != 2u32 {
+            sb.push_str("$info.$sw")
+        } else if nc == 1u32 {
+            sb.push_str("bitcast<f32>(u32($info.$sw))")
         } else {
-            let sw = if nc == 2u32 { "xy" } else if nc == 3u32 { "xyz" } else { "xyzw" }
-            sb.push_str("vec$nc<f32>(vec4<f32>(vec2<f32>(textureDimensions(t$tslot)), 1.0, f32(textureNumLevels(t$tslot))).$sw)")
+            sb.push_str("bitcast<vec$nc<f32>>(vec$nc<u32>($info.$sw))")
         }
         dxbc_emit_assign_close(mut sb, ops[0u64], false, m)
         return true
@@ -975,6 +1034,7 @@ priv fn dxbc_emit_header(
             let t_type = if d == 5u32 { "texture_3d<f32>" }
                 else if d == 6u32 { "texture_cube<f32>" }
                 else if d == 8u32 { "texture_2d_array<f32>" }
+                else if d == 10u32 { "texture_cube_array<f32>" }
                 else { "texture_2d<f32>" }
             sb.push_str("@group($tex_grp) @binding(${tex_base + i}) var t$i: $t_type;\n")
         }
@@ -998,6 +1058,10 @@ priv fn dxbc_emit_header(
                 sb.push_str("  @builtin(position) in${e.reg}: vec4<f32>,\n")
             } else if info.stage == 0u32 && e.sys_val == 9u32 {
                 sb.push_str("  @builtin(front_facing) in${e.reg}: bool,\n")
+            } else if info.stage == 1u32 && e.sys_val == 6u32 {
+                sb.push_str("  @builtin(vertex_index) in${e.reg}: u32,\n")
+            } else if info.stage == 1u32 && e.sys_val == 8u32 {
+                sb.push_str("  @builtin(instance_index) in${e.reg}: u32,\n")
             } else {
                 sb.push_str("  @location(${e.reg}) in${e.reg}: vec4<f32>,\n")
             }
@@ -1033,6 +1097,8 @@ priv fn dxbc_emit_header(
         }
         if info.stage == 0u32 && e.sys_val == 9u32 {
             sb.push_str("  var v_in${e.reg}: vec4<f32> = select(vec4<f32>(0.0), vec4<f32>(bitcast<f32>(0xffffffffu)), dx_in.in${e.reg});\n")
+        } else if info.stage == 1u32 && (e.sys_val == 6u32 || e.sys_val == 8u32) {
+            sb.push_str("  var v_in${e.reg}: vec4<f32> = vec4<f32>(bitcast<f32>(dx_in.in${e.reg}), 0.0, 0.0, 0.0);\n")
         } else {
             sb.push_str("  var v_in${e.reg}: vec4<f32> = dx_in.in${e.reg};\n")
         }
@@ -1326,7 +1392,7 @@ pub fn dxbc_to_wgsl(dxbc: [u8], bind_map: DxbcBindMap) -> Option<(str, DxbcInfo)
             sb.push_str(if nz { ") != 0u) { continue; }\n" } else { ") == 0u) { continue; }\n" })
         } else if dxbc_emit_alu_op(mut sb, op, ov, sat, indent) {
         } else if dxbc_emit_int_cmp_op(mut sb, op, ov, sat, indent) {
-        } else if dxbc_emit_tex_op(mut sb, op, ov, sat, tex_dim.view_of(), has_tex_off, tex_off_u, tex_off_v) {
+        } else if dxbc_emit_tex_op(mut sb, op, ov, sat, tex_dim.view_of(), cs_st.uav_dim.view_of(), ctrl, has_tex_off, tex_off_u, tex_off_v) {
         } else if info.stage == 5u32 && dxbc_cs_emit_op(mut sb, cs_st, op, ov) {
         } else {
             sb.push_str("// skipped SM5 op=$op (nops=${ov.len()})\n")

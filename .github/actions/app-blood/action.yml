@@ -1,0 +1,28 @@
+name: app-blood
+description: The Blood compiler the desktop app pins, on a Windows runner
+runs:
+  using: composite
+  steps:
+    - name: Install the Blood compiler the app pins
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+        # SHA-256 of blood-<pin>-windows-x86_64.zip; change it together with `toolchain` in package.blood.
+        BLOOD_ZIP_SHA256: 14a9f40f751ad9c623b910f37febeb1b6077b25432b237b0650890751e27f664
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $pin = [regex]::Match((Get-Content openark-blood-ui/package.blood -Raw), 'toolchain:\s*"([0-9.]+)"').Groups[1].Value
+        if (-not $pin) { throw 'openark-blood-ui/package.blood pins no toolchain' }
+        $zip = "blood-$pin-windows-x86_64.zip"
+        gh release download "v$pin" -R anomalyco/blood -p $zip -D $env:RUNNER_TEMP --clobber
+        if ($LASTEXITCODE -ne 0) { throw "Failed to download $zip" }
+        $hash = (Get-FileHash "$env:RUNNER_TEMP\$zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($hash -ne $env:BLOOD_ZIP_SHA256) { throw "$zip checksum $hash != pinned $env:BLOOD_ZIP_SHA256" }
+        New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\blood" | Out-Null
+        tar -xf "$env:RUNNER_TEMP\$zip" -C "$env:RUNNER_TEMP\blood"
+        if ($LASTEXITCODE -ne 0) { throw "Failed to unpack $zip" }
+        $blood = Get-ChildItem "$env:RUNNER_TEMP\blood" -Recurse -Filter blood.exe | Select-Object -First 1
+        if (-not $blood) { throw "$zip holds no blood.exe" }
+        $blood.DirectoryName >> $env:GITHUB_PATH
+        'C:\Program Files\LLVM\bin' >> $env:GITHUB_PATH
+        'BLOOD_CC=C:\Program Files\LLVM\bin\clang.exe' >> $env:GITHUB_ENV

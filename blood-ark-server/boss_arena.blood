@@ -211,6 +211,7 @@ pub fn ArkServer.load_boss_world(mut srv: ArkServer, roots: ArkMapRoots) needs {
     for i in 0..pkg.exports.len() {
         if pkg.class_of(pkg.exports[i]) != "PrimalWorldSettings" { continue }
         let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        srv.keep_inventory_appends(pkg, props)
         let appends = array_of(prop_named(pkg, props, "InventoryComponentAppends"))
         for r in 0..appends.len() {
             let .Struct { props: row } = appends[r] else { continue }
@@ -331,7 +332,7 @@ priv fn ArkServer.read_boss_tribute(mut srv: ArkServer, mut world: BossWorld, ro
     } else { 0u64 }
     let class_name = "${boss_package[stem_at..boss_package.len()]}_C"
     // The gate names the exact package, so the content tree need not be searched for the class.
-    if !srv.dino_registry.index.contains(class_name) { srv.dino_registry.index.insert(class_name.clone(), move boss_package) }
+    srv.dino_registry.note(class_name, boss_package)
     let .Some(species) = srv.dino_species_from(roots, class_name) else { return }
     let countdown = chain_f32(gate, "DeactivateAfterTime", 0i32, 0.0f32)
     world.tributes.push(BossTribute {
@@ -486,7 +487,7 @@ priv fn ArkServer.survivor_level(srv: ArkServer, ai: u64) -> i32 {
 /// `ServerCraftItem` at a terminal: a tribute craft takes the cooked artifacts and trophies from the
 /// terminal and opens the portal.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0); cooked PrimalItem_BossTribute1
-pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, item: ItemNetId) {
+pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, item: ItemNetId) needs { std.sys.Fs } {
     if !srv.terminal_access(ai, t) || ai >= srv.gameplay.len() { return }
     // A terminal's listed entries count what it makes itself, then its own tributes: portals at an
     // obelisk, entrances at the cave.
@@ -582,7 +583,7 @@ pub fn ArkServer.craft_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64,
 
 /// Makes one of the items a terminal's own class lists, from what lies in the terminal.
 /// @derived cooked PrimalInventoryBP_TributeTerminal_Base OnlyAllowCraftingItemClasses; ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0)
-priv fn ArkServer.make_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, kind: u16) {
+priv fn ArkServer.make_at_terminal(mut srv: ArkServer, pi: u64, ai: u64, t: u64, kind: u16) needs { std.sys.Fs } {
     if ai >= srv.inventories.len() || kind == ITEM_NONE || !srv.inventories[ai].has_engram(kind) {
         srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: engram not learned")
         return
@@ -616,7 +617,8 @@ fn ArkServer.place_actor(mut srv: ArkServer, i: u64, at: Vec3) {
     srv.actors.vx[i] = 0.0f32
     srv.actors.vy[i] = 0.0f32
     srv.actors.vz[i] = 0.0f32
-    srv.actors.mode[i] = MODE_WALKING
+    let stand_z = srv.actors.floor_z[i] + SURVIVOR_CAPSULE_HALF_HEIGHT + CHARACTER_FLOOR_DIST
+    srv.actors.mode[i] = if at.z > stand_z + 10.0f32 { MODE_FALLING } else { MODE_WALKING }
     srv.clear_fall(i)
     srv.gameplay.home_x[i] = at.x
     srv.gameplay.home_y[i] = at.y
@@ -673,6 +675,7 @@ priv fn ArkServer.enter_arena(mut srv: ArkServer, mut fight: BossFight) -> bool 
     }
     let home = srv.bosses.arenas[arena].boss_spawn
     fight.boss = srv.spawn_wild_dino(srv.bosses.tributes[t].boss_species, home, home.z - 100_000.0f32, srv.bosses.arenas[arena].boss_level, 0.0f32)
+    if srv.metadata[fight.boss].class_name.starts_with("SpiderL_") { srv.gameplay.is_female[fight.boss] = 1u8 }
     srv.bosses.arriving.push(fight.boss)
     srv.gameplay.target_actor_idx[fight.boss] = fight.players[0].to_u32().to_i32()
     srv.gameplay.ai_state[fight.boss] = AI_STATE_AGGRO_CHASE

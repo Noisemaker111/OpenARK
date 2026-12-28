@@ -336,6 +336,13 @@ priv fn parse_ini_into(text: str, mut dst: Map<str, str>, mut server_pve: bool, 
     }
 }
 
+/// Adds one settings file to what is already there; a later file wins.
+/// @derived FConfigCacheIni::LoadGlobalIniFile (`GameUserSettings.ini` + `Game.ini`)
+pub fn IniConfigState.take_text(mut cfg: IniConfigState, text: str, game: bool) {
+    if game { parse_ini_into(text, mut cfg.game_ini, mut cfg.server_pve, mut cfg.hidden_engrams) }
+    else { parse_ini_into(text, mut cfg.user_settings, mut cfg.server_pve, mut cfg.hidden_engrams) }
+}
+
 /// @derived FConfigCacheIni::LoadGlobalIniFile (`GameUserSettings.ini` + `Game.ini`)
 pub fn IniConfigState.from_ini_texts(gus_text: str, game_text: str) -> IniConfigState {
     let cfg = IniConfigState.new()

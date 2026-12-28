@@ -5,7 +5,7 @@
 //! `ark_contracts::net_layout` defines for `arknet`. Layouts from ShooterGameServer.pdb; a rep
 //! layout whose `Owner` is not its map key counts as a mismatch and is not written.
 use crate::defaults::{ok, rd, Dumper, ENUM_NAMES, PROP_REF};
-use crate::offsets::{OBJ_CLASS, STRUCT_PROP_STRUCT};
+use crate::offsets::{OBJ_CLASS, OBJ_NAME, STRUCT_PROP_STRUCT};
 use ark_contracts::net_layout::{class_line, cmd_line, field_line, guid_line, layout_line, parent_line, ClassCache, Cmd, Field, Guid, Layout, Parent};
 
 /// `UNetDriver::ClientConnections` (`TArray<UNetConnection*>`).
@@ -173,14 +173,105 @@ unsafe fn detail(d: &Dumper, prop: usize, class: &str) -> String {
     }
 }
 
+/// `FRepLayout::ConditionalLifetime` (`TArray<FLifetimeProperty>`: parent index `u16` at +0, condition `i32` at +4).
+const LAYOUT_CONDITIONAL: usize = 0x30;
+const COND_NONE: i32 = 0;
+const COND_INITIAL_ONLY: i32 = 1;
+/// `UNetDriver::RepChangedPropertyTrackerMap` (`TMap<TWeakObjectPtr<UObject>, TSharedPtr<FRepChangedPropertyTracker>>`,
+/// `UNetDriver::FindOrCreateRepChangedPropertyTracker` `0x273d980`: `lea rax,[rbx+258h]`, `shl r14,5`, value at +8).
+const DRIVER_TRACKER_MAP: usize = 0x258;
+/// `FRepChangedPropertyTracker::ActiveStatusChanged` (`FRepLayout::ReplicateProperties` `0x27cbb84`: `cmp eax,[r9+28h]`).
+const TRACKER_ACTIVE_STATUS_CHANGED: usize = 0x28;
+
+/// Has `obj`'s fields named in `written` sent to players who are already on. ARK marks most server settings on the game
+/// state "initial only" (`EggHatchSpeedMultiplier`, `ItemStackSizeMultiplier`, ...): a client gets them when it joins and
+/// never again. This lifts that mark in the class's layout and has every connection rebuild its list of fields to
+/// compare, so the next send carries the new value to each player. Returns the fields newly opened; a field stays open.
+///
+/// # Safety
+/// `driver` is the live `UNetDriver` and `obj` a live object, on the game thread.
+pub unsafe fn send_to_connected(
+    driver: usize,
+    obj: usize,
+    written: &[String],
+    names: &dyn Fn(i32) -> Option<String>,
+    weak: &dyn Fn(i32, i32) -> usize,
+) -> Vec<String> {
+    let class: usize = unsafe { rd(obj + OBJ_CLASS) };
+    let value_of = |map: usize, key: usize| {
+        unsafe { set_elements(driver + map, REP_LAYOUT_ELEMENT) }
+            .into_iter()
+            .find(|&e| weak(unsafe { rd(e) }, unsafe { rd(e + 4) }) == key)
+            .map(|e| unsafe { rd::<usize>(e + 8) })
+            .filter(|&v| ok(v))
+    };
+    let mut opened = Vec::new();
+    // No layout yet: nobody has been sent this object, and whoever joins gets every field.
+    let Some(layout) = value_of(DRIVER_REP_LAYOUT_MAP, class).filter(|&l| unsafe { rd::<usize>(l + 0x50) } == class) else {
+        return opened;
+    };
+    let (parents, n_parents): (usize, i32) = unsafe { (rd(layout), rd(layout + 8)) };
+    let (list, n_list): (usize, i32) = unsafe { (rd(layout + LAYOUT_CONDITIONAL), rd(layout + LAYOUT_CONDITIONAL + 8)) };
+    for i in 0..n_list.clamp(0, 1 << 16) as usize {
+        let entry = list + i * 8;
+        let parent = i32::from(unsafe { rd::<u16>(entry) });
+        if unsafe { rd::<i32>(entry + 4) } != COND_INITIAL_ONLY || parent >= n_parents {
+            continue;
+        }
+        let at = parents + parent as usize * 32;
+        let prop: usize = unsafe { rd(at) };
+        let Some(name) = ok(prop).then(|| names(unsafe { rd(prop + OBJ_NAME) })).flatten() else { continue };
+        let indexed = format!("{name}[{}]", unsafe { rd::<i32>(at + 8) });
+        if written.iter().any(|w| *w == name || *w == indexed) {
+            unsafe { std::ptr::with_exposed_provenance_mut::<i32>(entry + 4).write_unaligned(COND_NONE) };
+            opened.push(name);
+        }
+    }
+    if !opened.is_empty()
+        && let Some(tracker) = value_of(DRIVER_TRACKER_MAP, obj)
+    {
+        let at = std::ptr::with_exposed_provenance_mut::<u32>(tracker + TRACKER_ACTIVE_STATUS_CHANGED);
+        unsafe { at.write_unaligned(at.read_unaligned().wrapping_add(1)) };
+    }
+    opened
+}
+
+/// [`send_to_connected`] in the running server; nothing when the exe is not the one this was read from.
+///
+/// # Safety
+/// Only in the server exe, on the game thread, with a live `obj`.
+#[cfg(target_os = "linux")]
+pub unsafe fn send_written_to_players(world: usize, obj: usize, written: &[String]) -> Vec<String> {
+    use crate::offsets::{
+        REP_LAYOUT_REBUILD_CONDITIONAL, REP_LAYOUT_REBUILD_CONDITIONAL_PROLOGUE, REP_LAYOUT_REBUILD_LOOP,
+        REP_LAYOUT_REBUILD_LOOP_BYTES, WORLD_NET_DRIVER, prologue_ok,
+    };
+    let driver: usize = if ok(world) { unsafe { rd(world + WORLD_NET_DRIVER) } } else { 0 };
+    let known = unsafe {
+        prologue_ok(REP_LAYOUT_REBUILD_CONDITIONAL, REP_LAYOUT_REBUILD_CONDITIONAL_PROLOGUE)
+            && prologue_ok(REP_LAYOUT_REBUILD_LOOP, REP_LAYOUT_REBUILD_LOOP_BYTES)
+    };
+    if !ok(driver) || !known {
+        return Vec::new();
+    }
+    unsafe { send_to_connected(driver, obj, written, &crate::reflect::name, &live_weak) }
+}
+
+/// The object a `TWeakObjectPtr` (index, serial) names in the running server, or 0.
+#[cfg(target_os = "linux")]
+fn live_weak(index: i32, serial: i32) -> usize {
+    use crate::offsets::{GUOBJECT_CHUNKS, GUOBJECT_NUM};
+    let item = unsafe { crate::prefetch::object_item(rd(GUOBJECT_CHUNKS), rd(GUOBJECT_NUM), index) };
+    if item == 0 || serial == 0 || unsafe { rd::<i32>(item + 8) } != serial { 0 } else { unsafe { rd(item) } }
+}
+
 /// The dump for the game world's net driver.
 ///
 /// # Safety
 /// Only in the server exe, on the game thread.
 #[cfg(target_os = "linux")]
 pub unsafe fn dump_server() -> Result<Written, String> {
-    use crate::offsets::{GUOBJECT_CHUNKS, GUOBJECT_NUM, WORLD_NET_DRIVER};
-    use crate::prefetch::object_item;
+    use crate::offsets::WORLD_NET_DRIVER;
     let world = crate::world::game_world();
     if !ok(world) {
         return Err("no game world".into());
@@ -189,24 +280,16 @@ pub unsafe fn dump_server() -> Result<Written, String> {
     if !ok(driver) {
         return Err("no net driver".into());
     }
-    let (chunks, num): (usize, i32) = unsafe { (rd(GUOBJECT_CHUNKS), rd(GUOBJECT_NUM)) };
-    let weak = |index: i32, serial: i32| {
-        let item = unsafe { object_item(chunks, num, index) };
-        if item == 0 || serial == 0 || unsafe { rd::<i32>(item + 8) } != serial {
-            return 0;
-        }
-        unsafe { rd::<usize>(item) }
-    };
     let d = Dumper { names: &crate::reflect::name };
-    Ok(unsafe { dump(&d, driver, &weak) })
+    Ok(unsafe { dump(&d, driver, &live_weak) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::offsets::{OBJ_NAME, OBJ_OUTER};
+    use crate::offsets::OBJ_OUTER;
 
-    const NAMES: &[&str] = &["None", "Class", "Function", "BoolProperty", "ByteProperty", "/Script/Engine", "Actor", "bHidden", "ServerMove", "Role", "EKind", "Package"];
+    const NAMES: &[&str] = &["None", "Class", "Function", "BoolProperty", "ByteProperty", "/Script/Engine", "Actor", "bHidden", "ServerMove", "Role", "EKind", "Package", "GameState", "EggHatchSpeedMultiplier", "ElapsedTime"];
 
     fn n(s: &str) -> i32 {
         NAMES.iter().position(|x| *x == s).unwrap() as i32
@@ -244,6 +327,51 @@ mod tests {
 
     fn put<T: Copy>(at: usize, v: T) {
         unsafe { std::ptr::with_exposed_provenance_mut::<T>(at).write_unaligned(v) }
+    }
+
+    #[test]
+    fn a_changed_setting_ark_sends_only_at_join_goes_to_players_who_are_on() {
+        let mut h = Heap::default();
+        let class = h.obj("GameState", 0, 0);
+        let state = h.obj("GameState", 0, class);
+        let (hatch, elapsed, hidden) = (h.obj("EggHatchSpeedMultiplier", class, 0), h.obj("ElapsedTime", class, 0), h.obj("bHidden", class, 0));
+        let objects = [0, class, state];
+        let weak = |i: i32, serial: i32| if serial == 7 { objects.get(i as usize).copied().unwrap_or(0) } else { 0 };
+        let w = |i: u64| i | 7 << 32;
+        let layout = h.alloc(0x58);
+        let parents = h.alloc(32 * 3);
+        for (i, p) in [hidden, hatch, elapsed].into_iter().enumerate() {
+            put(parents + i * 32, p);
+        }
+        // `bHidden` for the owner only (2), the other two at join only (1).
+        let conditional = h.alloc(24);
+        for (i, (parent, cond)) in [(0u16, 2i32), (1, 1), (2, 1)].into_iter().enumerate() {
+            put(conditional + i * 8, parent);
+            put(conditional + i * 8 + 4, cond);
+        }
+        put(layout, parents);
+        put(layout + 8, 3i32);
+        put(layout + LAYOUT_CONDITIONAL, conditional);
+        put(layout + LAYOUT_CONDITIONAL + 8, 3i32);
+        put(layout + 0x50, class);
+        let tracker = h.alloc(0x30);
+        let driver = h.alloc(0x400);
+        h.set(driver + DRIVER_REP_LAYOUT_MAP, &[vec![(0, w(1)), (8, layout as u64)]], REP_LAYOUT_ELEMENT);
+        h.set(driver + DRIVER_TRACKER_MAP, &[vec![(0, w(2)), (8, tracker as u64)]], REP_LAYOUT_ELEMENT);
+        let names = |i: i32| NAMES.get(usize::try_from(i).ok()?).map(|s| s.to_string());
+        let send = |written: &[&str]| {
+            let written: Vec<String> = written.iter().map(|s| s.to_string()).collect();
+            unsafe { send_to_connected(driver, state, &written, &names, &weak) }
+        };
+        let conditions = || [0, 1, 2].map(|i| unsafe { rd::<i32>(conditional + i * 8 + 4) });
+        let rebuilds = || unsafe { rd::<u32>(tracker + TRACKER_ACTIVE_STATUS_CHANGED) };
+
+        assert!(send(&["bHidden"]).is_empty(), "only join-only fields are opened");
+        assert_eq!((conditions(), rebuilds()), ([2, 1, 1], 0));
+        assert_eq!(send(&["EggHatchSpeedMultiplier", "bHidden"]), ["EggHatchSpeedMultiplier"]);
+        assert_eq!((conditions(), rebuilds()), ([2, 0, 1], 1), "every connection rebuilds its list once");
+        assert!(send(&["EggHatchSpeedMultiplier"]).is_empty());
+        assert_eq!(rebuilds(), 1, "already open: the engine compares it by itself");
     }
 
     #[test]

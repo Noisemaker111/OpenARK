@@ -558,6 +558,8 @@ pub fn plan(
     }
     wanted
         .into_iter()
+        // Built-in mods are written by `ensure_installed`; Steam has none of them.
+        .filter(|(id, _, _)| !crate::builtin_mods::is_builtin(*id))
         .map(|(id, gid, hash)| {
             let (title, download_bytes) = sizes.get(&id).cloned().unwrap_or_default();
             let ready_at = |dir: &Path| {
@@ -734,7 +736,7 @@ pub fn install_missing(
     let mut out = InstallOutcome::default();
     if server_mods.iter().any(|m| crate::builtin_mods::is_builtin(m.id)) {
         match crate::builtin_mods::ensure_installed(target_mods) {
-            Ok(_) => {}
+            Ok(_) => out.already_installed.push(crate::builtin_mods::DINO_BOOKS_MOD_ID),
             Err(e) => out.errors.push((crate::builtin_mods::DINO_BOOKS_MOD_ID, e)),
         }
     }

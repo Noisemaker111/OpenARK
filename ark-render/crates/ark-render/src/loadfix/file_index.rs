@@ -52,15 +52,12 @@ static BASE_DIR_LOWER: OnceLock<String> = OnceLock::new();
 /// True when Product 1 (`client-perf`) local pre-warming and `FMemFileHandle` RAM caching are active.
 /// False in `StreamOnly` mode so `FWindowsPlatformFile` acts purely as the streaming VFS mount.
 static PERF_CACHE_ENABLED: AtomicBool = AtomicBool::new(true);
+/// Tiny: workers open the packages a load needs before the game's own thread asks for them,
+/// following each package's imports (`import_graph`).
 static OPEN_AHEAD: AtomicBool = AtomicBool::new(false);
+/// Set while the player has a body: no worker opens files during play.
+static WALK_PAUSED: AtomicBool = AtomicBool::new(false);
 static BENCH_CONTROL: AtomicBool = AtomicBool::new(false);
-
-// An open-only hint cannot supply stale data. Windows gets a chance to
-// resolve the file in parallel, then we close it. UE always opens the live
-// path itself, with its original flags and sharing checks. No reads or writes.
-fn open_hint(path: &str) -> bool {
-    std::fs::File::open(path).is_ok()
-}
 
 fn held_out(norm: &str) -> bool {
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -70,25 +67,72 @@ fn held_out(norm: &str) -> bool {
     hash.finish() & 7 == 0
 }
 
-fn hint_allowed(path: &str, base: &str) -> bool {
-    let Some(root) = base.strip_suffix(r"\shootergame\binaries\win64") else { return false };
-    let Some(rel) = path.strip_prefix(root) else { return false };
-    (rel.starts_with(r"\shootergame\content\") || rel.starts_with(r"\engine\content\"))
-        && !rel.contains(r"\mods\") && !rel.contains(':')
+/// The install folder (`...\ark (stream)`) this game runs from, lowercase.
+fn install_root(base: &str) -> Option<&str> {
+    base.strip_suffix(r"\shootergame\binaries\win64")
+}
+
+/// Whether a worker may open `path` ahead of the game: a cooked package of this install.
+/// A worker's open cannot supply stale data: the game always opens the live path itself, with
+/// its own flags and sharing checks.
+fn walk_allowed(path: &str, base: &str) -> bool {
+    let Some(rel) = install_root(base).and_then(|root| path.strip_prefix(root)) else { return false };
+    [r"\shootergame\content\", r"\shootergame\seekfreecontent\", r"\engine\content\", r"\engine\seekfreecontent\"]
+        .iter()
+        .any(|tree| rel.starts_with(tree))
+        && !rel.contains(':')
         && !rel.split('\\').any(|p| p == "..")
         && is_prewarmable_ext(rel)
 }
 
-pub(crate) fn end_open_hints() {
-    if !OPEN_AHEAD.load(Relaxed) { return; }
-    if let Some(pool) = PREWARM_POOL.get()
-        && let Ok(mut q) = pool.shared.0.lock()
+fn walk_enabled() -> bool {
+    OPEN_AHEAD.load(Relaxed) && !WALK_PAUSED.load(Relaxed)
+}
+
+/// Queues the local files of `packages` (`/Game/...` names) for the open-ahead workers.
+fn enqueue_packages(packages: &[String]) {
+    let Some(root) = BASE_DIR_LOWER.get().and_then(|b| install_root(b)) else { return };
+    let files: Vec<String> = packages
+        .iter()
+        .flat_map(|p| super::import_graph::package_files(root, p))
+        .filter(|f| lookup_indexed(f, false) == Some(true) && !held_out(f))
+        .collect();
+    if !files.is_empty() {
+        enqueue_prewarm(files);
+    }
+}
+
+/// Starts opening `packages` and everything they import. False when this install does not open ahead.
+pub(crate) fn walk_packages(packages: &[String]) -> bool {
+    if !walk_enabled() {
+        return false;
+    }
+    enqueue_packages(packages);
+    walking()
+}
+
+/// True while queued packages are still being opened ahead.
+pub(crate) fn walking() -> bool {
+    walk_enabled()
+        && PREWARM_POOL.get().is_some_and(|p| {
+            p.started.load(Relaxed) && p.shared.0.lock().is_ok_and(|q| !q.is_idle())
+        })
+}
+
+/// Stops the walk while the player has a body. The next load starts over: Windows may have
+/// dropped what it knew about these files by then.
+pub(crate) fn set_walk_paused(paused: bool) {
+    if WALK_PAUSED.swap(paused, Relaxed) == paused || !paused {
+        return;
+    }
+    if let Some(p) = PREWARM_POOL.get()
+        && OPEN_AHEAD.load(Relaxed)
+        && let Ok(mut q) = p.shared.0.lock()
     {
         q.queue.clear();
         q.seen.clear();
     }
 }
-
 
 static OPEN_READ_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
 static FILE_SIZE_FAST_MISSES: AtomicU64 = AtomicU64::new(0);
@@ -328,6 +372,8 @@ pub(crate) struct PrewarmQueue {
     seen: HashSet<String>,
     max_queue: usize,
     max_seen: usize,
+    /// Entries a worker has taken and not finished.
+    busy: usize,
     shutdown: bool,
 }
 
@@ -338,6 +384,7 @@ impl PrewarmQueue {
             seen: HashSet::with_capacity(max_seen.min(8192)),
             max_queue,
             max_seen,
+            busy: 0,
             shutdown: false,
         }
     }
@@ -373,7 +420,17 @@ impl PrewarmQueue {
     }
 
     pub(crate) fn pop(&mut self) -> Option<String> {
-        self.queue.pop_front()
+        let next = self.queue.pop_front();
+        self.busy += usize::from(next.is_some());
+        next
+    }
+
+    pub(crate) fn finished(&mut self) {
+        self.busy = self.busy.saturating_sub(1);
+    }
+
+    pub(crate) fn is_idle(&self) -> bool {
+        self.shutdown || (self.queue.is_empty() && self.busy == 0)
     }
 
     #[cfg(test)]
@@ -400,7 +457,11 @@ static PREWARM_POOL: OnceLock<PrewarmPool> = OnceLock::new();
 fn pool() -> &'static PrewarmPool {
     PREWARM_POOL.get_or_init(|| PrewarmPool {
         shared: Arc::new((
-            Mutex::new(PrewarmQueue::new(DEFAULT_PREWARM_QUEUE_CAP, DEFAULT_PREWARM_SEEN_CAP)),
+            // Names only when opening ahead: a dropped entry would lose everything it imports.
+            Mutex::new(PrewarmQueue::new(
+                if OPEN_AHEAD.load(Relaxed) { DEFAULT_PREWARM_SEEN_CAP } else { DEFAULT_PREWARM_QUEUE_CAP },
+                DEFAULT_PREWARM_SEEN_CAP,
+            )),
             Condvar::new(),
         )),
         workers: Mutex::new(Vec::new()),
@@ -431,7 +492,6 @@ fn ensure_pool_started() {
         .map(|n| n.get())
         .unwrap_or(8)
         .clamp(8, 12);
-    let n_workers = if hints { 4 } else { n_workers };
     let mut handles = Vec::with_capacity(n_workers);
     for idx in 0..n_workers {
         let shared = Arc::clone(&p.shared);
@@ -447,7 +507,7 @@ fn ensure_pool_started() {
         w.extend(handles);
     }
     if hints {
-        crate::log(&format!("loadfix: {count} local package open workers (no reads)"));
+        crate::log(&format!("loadfix: {count} workers open packages ahead of the game, along their imports"));
         return;
     }
     crate::log(&format!(
@@ -504,11 +564,20 @@ fn prewarm_worker(shared: Arc<(Mutex<PrewarmQueue>, Condvar)>) {
         };
         if let Some(path) = next {
             if OPEN_AHEAD.load(Relaxed) {
-                if super::open_cost::in_load() && open_hint(&path) {
+                // A mod being installed belongs to the installer: an open file blocks its rename.
+                let installing = path.contains(r"\content\mods\") && crate::modsync::is_downloading();
+                if walk_enabled() && !installing
+                    && let Some(imports) = super::import_graph::open_and_list(&path)
+                {
                     PREWARM_COMPLETED.fetch_add(1, Relaxed);
+                    enqueue_packages(&imports);
                 }
             } else if prewarm_read_file(&path) {
                 PREWARM_COMPLETED.fetch_add(1, Relaxed);
+            }
+            // After its imports are queued, so the walk never looks finished in between.
+            if let Ok(mut q) = lock.lock() {
+                q.finished();
             }
         }
     }
@@ -622,9 +691,11 @@ fn prewarm_read_file(norm_path: &str) -> bool {
     prewarm_touch_file(norm_path)
 }
 
-/// Immediately prioritizes active Workshop mod folders (`Content/Mods/<id>`) and `CoreBlueprints`
-/// at the front of the 12-thread bulk pre-reader queue when `LoadGameMods` starts (and triggers
-/// background virtual mod prefetch when `-arkstream` thin-client mode is active).
+/// Opens or pre-reads the server's mods (`Content/Mods/<id>`) once they are installed and again
+/// when `LoadGameMods` starts (each file once), and triggers background virtual mod prefetch when
+/// `-arkstream` thin-client mode is active. Opening ahead follows imports, so it queues the mods
+/// behind the core data the game loads first, and adds no folder of `CoreBlueprints` nobody
+/// imports; the pre-reader does not follow imports and takes that folder whole, first.
 pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
     if mod_ids.is_empty() || !crate::in_shootergame() {
         return;
@@ -632,7 +703,7 @@ pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
     if super::stream_file::is_active() {
         super::stream_file::prefetch_mod_ids(mod_ids);
     }
-    if !PERF_CACHE_ENABLED.load(Relaxed) || crate::has_switch("-noarkprewarm") {
+    if !(PERF_CACHE_ENABLED.load(Relaxed) || walk_enabled()) || crate::has_switch("-noarkprewarm") {
         return;
     }
     let p = pool();
@@ -647,8 +718,9 @@ pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
         .map(|id| sg_dir.join("Content").join("Mods").join(id.to_string()))
         .filter(|d| d.is_dir())
         .collect();
+    let follows_imports = OPEN_AHEAD.load(Relaxed);
     let core_bp = sg_dir.join("Content").join("PrimalEarth").join("CoreBlueprints");
-    if core_bp.is_dir() {
+    if !follows_imports && core_bp.is_dir() {
         roots.push(core_bp);
     }
     if roots.is_empty() {
@@ -663,7 +735,7 @@ pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
             unsafe {
                 SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
             }
-            walk_and_enqueue_roots(&roots, &shared, true);
+            walk_and_enqueue_roots(&roots, &shared, "server mods", !follows_imports);
         })
     {
         if let Ok(mut w) = p.workers.lock() {
@@ -676,7 +748,20 @@ pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
 /// `ShooterGame/Content/PrimalEarth/CoreBlueprints` once the client reaches MainMenu,
 /// warming cold `.uasset`/`.umap`/`.sm4` files before the user clicks Join.
 pub fn trigger_menu_prewarm() {
-    if !PERF_CACHE_ENABLED.load(Relaxed) || crate::has_switch("-noarkprewarm") || !crate::in_shootergame() {
+    if PERF_CACHE_ENABLED.load(Relaxed) {
+        prewarm_folders(&[&["Content", "Mods"], &["Content", "PrimalEarth", "CoreBlueprints"]]);
+    }
+}
+
+/// Tiny: opens every installed mod's packages ahead of a join (once per run, from the menu).
+pub fn walk_installed_mods() {
+    if walk_enabled() {
+        prewarm_folders(&[&["Content", "Mods"]]);
+    }
+}
+
+fn prewarm_folders(folders: &[&[&str]]) {
+    if crate::has_switch("-noarkprewarm") || !crate::in_shootergame() {
         return;
     }
     let p = pool();
@@ -689,13 +774,11 @@ pub fn trigger_menu_prewarm() {
     let Some(sg_dir) = crate::exe_dir().parent().and_then(Path::parent).map(Path::to_path_buf) else {
         return;
     };
-    let roots: Vec<PathBuf> = [
-        sg_dir.join("Content").join("Mods"),
-        sg_dir.join("Content").join("PrimalEarth").join("CoreBlueprints"),
-    ]
-    .into_iter()
-    .filter(|d| d.is_dir())
-    .collect();
+    let roots: Vec<PathBuf> = folders
+        .iter()
+        .map(|parts| parts.iter().fold(sg_dir.clone(), |dir, part| dir.join(part)))
+        .filter(|d| d.is_dir())
+        .collect();
     if roots.is_empty() {
         return;
     }
@@ -708,7 +791,7 @@ pub fn trigger_menu_prewarm() {
             unsafe {
                 SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
             }
-            walk_and_enqueue_roots(&roots, &shared, false);
+            walk_and_enqueue_roots(&roots, &shared, "MainMenu", false);
         })
     {
         if let Ok(mut w) = p.workers.lock() {
@@ -720,6 +803,7 @@ pub fn trigger_menu_prewarm() {
 fn walk_and_enqueue_roots(
     roots: &[PathBuf],
     shared: &Arc<(Mutex<PrewarmQueue>, Condvar)>,
+    label: &str,
     prioritize_front: bool,
 ) {
     let mut stack: Vec<PathBuf> = roots.to_vec();
@@ -758,8 +842,7 @@ fn walk_and_enqueue_roots(
     }
     if total_enqueued > 0 {
         crate::log(&format!(
-            "loadfix: {} pre-reader queued {total_enqueued} asset files",
-            if prioritize_front { "LoadGameMods" } else { "MainMenu" }
+            "loadfix: {label} pre-reader queued {total_enqueued} asset files"
         ));
     }
 }
@@ -929,17 +1012,8 @@ fn lookup_indexed(norm: &str, want_dir: bool) -> Option<bool> {
     let ans = match &entry {
         DirEntry::Missing => false,
         DirEntry::Present { files, dirs } => {
-            let bulk = PERF_CACHE_ENABLED.load(Relaxed);
-            let hints = OPEN_AHEAD.load(Relaxed) && super::open_cost::slow_local_load();
-            if (bulk || hints) && is_indexable_asset_path(parent) {
-                for f in files {
-                    if is_prewarmable_ext(f) {
-                        let path = format!("{parent}\\{f}");
-                        if bulk || (f != leaf && !held_out(&path) && BASE_DIR_LOWER.get().is_some_and(|base| hint_allowed(&path,base))) {
-                            to_prewarm.push(path);
-                        }
-                    }
-                }
+            if PERF_CACHE_ENABLED.load(Relaxed) && is_indexable_asset_path(parent) {
+                to_prewarm.extend(files.iter().filter(|f| is_prewarmable_ext(f)).map(|f| format!("{parent}\\{f}")));
             }
             if want_dir { dirs.contains(leaf) } else { files.contains(leaf) }
         }
@@ -1085,7 +1159,7 @@ unsafe extern "system" fn get_access_timestamp_hook(
 
 unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) -> *mut c_void {
     let perf_cache = PERF_CACHE_ENABLED.load(Relaxed);
-    if perf_cache {
+    if perf_cache || OPEN_AHEAD.load(Relaxed) {
         crate::focusfix::pump_dwm_heartbeat_if_stalled();
     }
     if let (Some(base), Some(raw)) = (BASE_DIR_LOWER.get(), wide_ptr_to_string(path, 1024)) {
@@ -1122,6 +1196,9 @@ unsafe extern "system" fn open_read_hook(this: *mut c_void, path: *const u16) ->
                     }
                 }
                 let control = held_out(&norm);
+                if walk_enabled() && walk_allowed(&norm, base) {
+                    enqueue_prewarm(std::iter::once(norm.clone()));
+                }
                 record_asset_opened(norm);
                 return windows_open(this, path, true, control);
             }
@@ -1369,14 +1446,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hints_exclude_mutable_and_outside_paths() {
+    fn the_walk_stays_inside_this_installs_packages() {
         let base = r"c:\tiny\shootergame\binaries\win64";
-        assert!(hint_allowed(r"c:\tiny\shootergame\content\assets\a.uasset",base));
-        for p in [r"d:\tiny\shootergame\content\a.uasset",r"c:\tiny\shootergame\content\mods\a.uasset",
-                  r"c:\tiny\shootergame\content\..\a.uasset",r"c:\tiny\shootergame\saved\a.umap",
-                  r"c:\tiny\engine\content\a.ini",r"c:\tiny\engine\content\a:stream.uasset"] {
-            assert!(!hint_allowed(p,base));
+        for p in [r"c:\tiny\shootergame\content\assets\a.uasset", r"c:\tiny\shootergame\content\mods\1\a.uasset",
+                  r"c:\tiny\shootergame\seekfreecontent\primalearth\a.uasset"] {
+            assert!(walk_allowed(p, base), "{p}");
         }
+        for p in [r"d:\tiny\shootergame\content\a.uasset", r"c:\tiny\shootergame\content\..\a.uasset",
+                  r"c:\tiny\shootergame\saved\a.umap", r"c:\tiny\engine\content\a.ini",
+                  r"c:\tiny\engine\content\a:stream.uasset"] {
+            assert!(!walk_allowed(p, base), "{p}");
+        }
+    }
+
+    #[test]
+    fn the_walk_is_idle_only_after_the_last_package_queued_its_imports() {
+        let mut q = PrewarmQueue::new(8, 8);
+        assert!(q.is_idle());
+        assert!(q.push(r"c:\tiny\shootergame\content\a.uasset".into()));
+        assert!(!q.is_idle());
+        q.pop().unwrap();
+        assert!(!q.is_idle(), "a worker still has it: its imports may follow");
+        assert!(q.push(r"c:\tiny\shootergame\content\b.uasset".into()));
+        q.finished();
+        assert!(!q.is_idle());
+        q.pop().unwrap();
+        q.finished();
+        assert!(q.is_idle());
     }
 
     #[test]

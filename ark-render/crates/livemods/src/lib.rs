@@ -18,6 +18,7 @@ pub mod map_inspect;
 pub mod map_social;
 pub mod map_sync;
 pub mod mod_disable;
+pub mod mod_reload;
 pub mod mod_rules;
 pub mod netrate;
 pub mod parity_probe;
@@ -25,6 +26,7 @@ pub mod payload_ver;
 pub mod pings;
 pub mod plan;
 pub mod post_mount;
+pub mod restore;
 pub mod sdk_dump;
 pub mod shrink_gate;
 pub mod skin_wardrobe;
@@ -170,8 +172,8 @@ mod tick {
             .unwrap_or(20.0)
     }
 
-    struct State {
-        dir: PathBuf,
+    pub(crate) struct State {
+        pub(crate) dir: PathBuf,
         gm: usize,
         watch: DirWatch,
         last_pass: Option<Instant>,
@@ -196,6 +198,7 @@ mod tick {
         hotswap_announced: bool,
         /// Post-mount conversion waiting on clients: (mounted at, mods, deferred on a failed client).
         pending_remap: Option<(Instant, Vec<u64>, bool)>,
+        pub(crate) reloads: crate::mod_reload::Reloads,
     }
 
     thread_local! {
@@ -235,6 +238,7 @@ mod tick {
                     hotswap_boot: false,
                     hotswap_announced: false,
                     pending_remap: None,
+                    reloads: crate::mod_reload::Reloads::default(),
                 });
             }
             let st = s.as_mut().unwrap();
@@ -484,7 +488,7 @@ mod tick {
             crate::map_beds::sync_player(gm, p);
             crate::shrink_gate::sync_player(p);
             crate::spell_book::sync_player(p);
-            for cmd in disabled_cmds {
+            for cmd in disabled_cmds.into_iter().chain(crate::mod_reload::notices(&dir)) {
                 let _ = players::send(p, &cmd);
             }
             if show_hotswap_live {
@@ -604,6 +608,10 @@ mod tick {
         if ch.has(LIVE_MOD_RELOAD_REQ) {
             check_reload_req(st);
         }
+        if ch.has(ark_contracts::paths::LIVE_RESTORE_REQ) {
+            crate::restore::check(&st.dir, gm, &on);
+        }
+        step_reload(st, now);
         let catch_up = st.sync.catch_up(&active_mod_ids());
         if !catch_up.is_empty() { eprintln!("livemods: catching up players behind the server's mods: {}", sync::describe(&catch_up, |p| players::name(*p))); send(&catch_up); receipt(st); }
         let notices = st.sync.notices(now); if !notices.is_empty() { send(&notices); receipt(st); }
@@ -774,6 +782,7 @@ mod tick {
         st.freeze_ms = Some(max_slice_ms);
         st.max_freeze_ms = Some(max_freeze_ms);
         st.add_total_ms = Some(total_ms);
+        st.reloads.rebuilt(&st.dir, &st.sync.capable, Ok(max_freeze_ms));
         if let Err(why) = update_published_session(st.gm) {
             eprintln!("livemods: post-mount UpdatePublishedSession skipped ({why})");
         }
@@ -797,6 +806,49 @@ mod tick {
         st.last.clear();
     }
 
+    /// Runs the game's own mod load for `wanted`, a slice per tick where `arkfix` can.
+    fn start_mount(st: &mut State, wanted: Vec<u64>, ids_label: String, now: Instant) {
+        if let Some((start_fn, _)) = resolve_async_mount_fns()
+            && unsafe { start_fn(wanted.as_ptr(), wanted.len(), 0) } == 0
+        {
+            st.async_mount = Some(AsyncMount { wanted, ids_label });
+            step_async_mount(st, now);
+            return;
+        }
+        match mount_mods(&wanted, false) {
+            Ok(ms) => finalize_mount(st, wanted, &ids_label, now, ms, ms),
+            Err(e) => {
+                st.add_started = None;
+                eprintln!("livemods: mount failed: {e}");
+                st.reloads.rebuilt(&st.dir, &st.sync.capable, Err(e));
+                broadcast_activity_to(&st.sync.capable, "mod", "warn", 6_000, &format!("Mod {ids_label} update failed"));
+            }
+        }
+    }
+
+    /// One pass of an in-place mod reload (`mod_reload`); the game's merged data is built again
+    /// only when the mod's own lists changed.
+    fn step_reload(st: &mut State, now: Instant) {
+        if st.sync.pending.is_some() || st.async_mount.is_some() {
+            return;
+        }
+        let active = active_mod_ids();
+        match st.reloads.step(&st.dir, &active, &st.sync.capable) {
+            crate::mod_reload::Next::Nothing => {}
+            crate::mod_reload::Next::Done => {
+                st.last.clear();
+                receipt(st);
+            }
+            crate::mod_reload::Next::Rebuild(label) => {
+                st.add_started = Some(now);
+                st.add_max_tick_ms = 0.0;
+                start_mount(st, active, label, now);
+                st.last.clear();
+                receipt(st);
+            }
+        }
+    }
+
     fn step_async_mount(st: &mut State, now: Instant) {
         let Some((_, poll_fn)) = resolve_async_mount_fns() else {
             st.async_mount = None;
@@ -818,6 +870,7 @@ mod tick {
         } else {
             st.add_started = None;
             eprintln!("livemods: async mount failed (rc={rc}) after {total_ms:.0} ms");
+            st.reloads.rebuilt(&st.dir, &st.sync.capable, Err(format!("LoadGameMods failed (rc={rc})")));
             broadcast_activity_to(
                 &st.sync.capable,
                 "mod",
@@ -931,30 +984,7 @@ mod tick {
                             30_000,
                             &format!("Installing mod {ids_label}..."),
                         );
-                        if let Some((start_fn, _poll_fn)) = resolve_async_mount_fns()
-                            && unsafe { start_fn(wanted.as_ptr(), wanted.len(), 0) } == 0
-                        {
-                            st.async_mount = Some(AsyncMount { wanted, ids_label });
-                            step_async_mount(st, now);
-                            receipt(st);
-                            return;
-                        }
-                        match mount_mods(&wanted, false) {
-                            Ok(ms) => {
-                                finalize_mount(st, wanted, &ids_label, now, ms, ms);
-                            }
-                            Err(e) => {
-                                st.add_started = None;
-                                eprintln!("livemods: mount failed: {e}");
-                                broadcast_activity_to(
-                                    &st.sync.capable,
-                                    "mod",
-                                    "warn",
-                                    6_000,
-                                    &format!("Mod {ids_label} update failed"),
-                                );
-                            }
-                        }
+                        start_mount(st, wanted, ids_label, now);
                     }
                     st.last.clear();
                 }
@@ -964,14 +994,16 @@ mod tick {
     }
 
     fn check_reload_req(st: &mut State) {
-        if !is_testmap_env() {
-            return;
-        }
         let req = st.dir.join(LIVE_MOD_RELOAD_REQ);
         let Ok(raw) = std::fs::read_to_string(&req) else { return };
         let _ = std::fs::remove_file(&req);
-        let id = raw.trim().to_string();
-        if id.is_empty() {
+        let Some((id, mods)) = crate::mod_reload::parse_request(&raw) else { return };
+        if !mods.is_empty() {
+            st.reloads.ask(id, mods);
+            return;
+        }
+        // A bare request id is `ark stage` on a testmap: rescan `.mod` files and mount the list.
+        if !is_testmap_env() {
             return;
         }
         let wanted = std::fs::read_to_string(st.dir.join(LIVE_MODS_TXT))

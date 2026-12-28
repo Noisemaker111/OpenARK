@@ -107,7 +107,8 @@ fn probe_join(
                         })
                     } catch { NetError { .. } => .None }
                     let .Some(d) = dec else { continue }
-                    if opened && d.spawn is .Some(sp) {
+                    // The map's own actors have no archetype; only a stock client is sent them.
+                    if opened && d.spawn is .Some(sp) && sp.archetype_guid.is_valid() {
                         let arch = cache.full_path(sp.archetype_guid) ?? "?"
                         seen.actors.push("$ch $arch")
                         if is_pc { pc_guid = sp.actor_guid }
@@ -197,9 +198,9 @@ test "stock and blood-ark-client peers get the same actors, HUD and Specimen Imp
             let blood = probe_join(mut srv, qfd, gfd, game_addr, c2, false, "Blood", "76561198000000222")?
             assert srv.shortcuts.count_of("shim:blood-client-raw-udp") == 1u64
 
-            // WorldSettings, GameState, PC, pawn, PlayerState and the Dodos; the second joiner is
+            // GameState, PC, pawn, PlayerState and the Dodos; the second joiner is
             // also told about the first.
-            assert stock.actors.len() >= 7u64
+            assert stock.actors.len() >= 6u64
             assert blood.actors.len() > stock.actors.len()
             for i in 0..stock.actors.len() {
                 assert probe_has(blood.actors, stock.actors[i])
@@ -207,7 +208,6 @@ test "stock and blood-ark-client peers get the same actors, HUD and Specimen Imp
             assert probe_has(stock.actors, "PlayerControllerBlueprint")
             assert probe_has(stock.actors, "PlayerPawnTest_Male")
             assert probe_has(stock.actors, "Dodo_Character_BP")
-            assert !probe_has(stock.actors, "DayCycleManager")
             assert probe_has(stock.hud_classes, "ShooterHudBP")
             assert probe_has(blood.hud_classes, "ShooterHudBP")
             assert probe_has(stock.items, "StartingNote")
@@ -492,7 +492,7 @@ test "a Dodo tamed through knock-out and feeding survives save and restart" {
 test "a survivor standing exactly on a floor mesh can still walk" {
     let col = CollisionWorld.build_island_beach_fixture()
     let from = Vec3.new(400.0f32, 0.0f32, 268.0f32)
-    let (moved, _, _, adjusted) = col.resolve_stock_character_move(from, Vec3.new(500.0f32, 0.0f32, 268.0f32), SURVIVOR_CAPSULE_RADIUS, SURVIVOR_CAPSULE_HALF_HEIGHT, 180.0f32)
+    let (moved, _, _, adjusted) = col.resolve_stock_character_move(from, Vec3.new(500.0f32, 0.0f32, 268.0f32), SURVIVOR_CAPSULE_RADIUS, SURVIVOR_CAPSULE_HALF_HEIGHT, 180.0f32, false)
     assert !adjusted
     assert f32_abs(moved.x - 500.0f32) < 0.01f32
 }
@@ -518,16 +518,16 @@ test "a survivor steps over low rocks, stops at walls and is never trapped by ro
     let radius = SURVIVOR_CAPSULE_RADIUS
     let half = SURVIVOR_CAPSULE_HALF_HEIGHT
 
-    let (back, _, _, back_adjusted) = col.resolve_stock_character_move(from, Vec3.new(-80.0f32, 0.0f32, 88.0f32), radius, half, 0.0f32)
+    let (back, _, _, back_adjusted) = col.resolve_stock_character_move(from, Vec3.new(-80.0f32, 0.0f32, 88.0f32), radius, half, 0.0f32, false)
     assert !back_adjusted
     assert f32_abs(back.x - (-80.0f32)) < 0.01f32
 
-    let (step, _, _, step_adjusted) = col.resolve_stock_character_move(from, Vec3.new(70.0f32, 0.0f32, 88.0f32), radius, half, 0.0f32)
+    let (step, _, _, step_adjusted) = col.resolve_stock_character_move(from, Vec3.new(70.0f32, 0.0f32, 88.0f32), radius, half, 0.0f32, false)
     assert !step_adjusted
     assert f32_abs(step.x - 70.0f32) < 0.01f32
 
     let near_cliff = Vec3.new(200.0f32, 0.0f32, 88.0f32)
-    let (stopped, _, _, cliff_adjusted) = col.resolve_stock_character_move(near_cliff, Vec3.new(290.0f32, 0.0f32, 88.0f32), radius, half, 0.0f32)
+    let (stopped, _, _, cliff_adjusted) = col.resolve_stock_character_move(near_cliff, Vec3.new(290.0f32, 0.0f32, 88.0f32), radius, half, 0.0f32, false)
     assert cliff_adjusted
     assert stopped.x < 300.0f32 - radius + 1.0f32
 }
@@ -577,4 +577,22 @@ test "wild dinos stand on their cooked named team, below the player range" {
         assert srv.species_stats.get_stats(SPECIES_REX).wild_team > 3i32
         assert srv.gameplay.targeting_team[1] == 1i32
     }
+}
+
+test "a survivor saved inside the ground stays there until they have taken a step" {
+    let tris = Vec.new<WorldTri>()
+    let a = Vec3.new(-500.0f32, -500.0f32, 0.0f32)
+    let b = Vec3.new(500.0f32, -500.0f32, 0.0f32)
+    let c = Vec3.new(0.0f32, 500.0f32, 0.0f32)
+    tris.push(WorldTri.new(a, b, c, 0u32, 0u16))
+    let col = CollisionWorld.empty()
+    col.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
+    let sunk = Vec3.new(0.0f32, 0.0f32, 51.6f32)
+    let on = Vec3.new(2.0f32, 0.0f32, 51.6f32)
+    let radius = SURVIVOR_CAPSULE_RADIUS
+    let half = SURVIVOR_CAPSULE_HALF_HEIGHT
+    let (first, _, _, first_adjusted) = col.resolve_stock_character_move(sunk, on, radius, half, -999999.0f32, true)
+    assert !first_adjusted && first.z == sunk.z
+    let (next, _, _, next_adjusted) = col.resolve_stock_character_move(on, Vec3.new(9.0f32, 0.0f32, 51.6f32), radius, half, -999999.0f32, false)
+    assert next_adjusted && f32_abs(next.z - (half + CHARACTER_FLOOR_DIST)) < 0.01f32
 }

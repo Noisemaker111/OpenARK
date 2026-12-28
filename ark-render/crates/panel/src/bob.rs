@@ -2,7 +2,7 @@
 //!
 //! Reads the exact same Obelisk UE4 creature stats (184 species) and crafting recipes
 //! (1,028 ASE engrams/items) as the web panel, combined with the live server's active
-//! multipliers from `panel.json` (including per-map overrides).
+//! multipliers from the server file (including per-map overrides).
 
 use std::sync::OnceLock;
 

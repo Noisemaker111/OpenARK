@@ -1,0 +1,101 @@
+/// What a world save keeps of a survivor whose player is away, beyond where they lie and how they
+/// look: the pose their ragdoll came to rest in, their tribe's name and their Blueprint's own values.
+namespace blood_ark_server
+
+pub struct SavedBody {
+    /// Each ragdoll body's place and turn, root first. Empty for one saved awake.
+    pub places: Vec<Vec3>
+    pub turns: Vec<Rotator>
+    pub tribe_name: str
+    /// Values the pawn's Blueprints send, by property name.
+    pub own: Vec<(str, RepPropValue)>
+}
+
+/// The survivor's pawn class: every one a player can have adds nothing to what this one sends.
+/// @derived ShooterGame/Content/PrimalEarth/CoreBlueprints PlayerPawnTest_Male, PlayerPawn_Male_Merperson parent
+priv const SURVIVOR_PAWN: str = "/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male"
+
+/// `AShooterCharacter`'s layout with the pawn Blueprints' own properties behind it.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910) (handles run on from the parent's)
+fn survivor_layout(roots: ArkMapRoots) -> RepLayout needs { std.sys.Fs } {
+    let layout = build_shooter_character_layout()
+    let next = 1u16
+    for i in 0..layout.properties.len() { next = std.num.max(next, layout.properties[i].handle + 1u16) }
+    let own = read_structure_props(roots, SURVIVOR_PAWN, next)
+    for i in 0..own.len() {
+        let sent = own[i]
+        layout.add(sent.handle, sent.name.clone(), sent.ty, sent.condition)
+        layout.starts_as(sent.default.dup())
+    }
+    layout
+}
+
+/// The pose behind a saved pawn's properties; nothing for one saved awake.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Serialize (0x00501780) conscious flag, ReplicatedRagdollPositions, ReplicatedRagdollRotations
+fn saved_pose(extra: Vec<u8>) -> (Vec<Vec3>, Vec<Rotator>) {
+    let places = Vec.new<Vec3>()
+    let turns = Vec.new<Rotator>()
+    // The object's empty GUID field comes first.
+    if extra.len() < 16u64 || u32_le(extra, 4u64) != 0u32 { return (places, turns) }
+    let bodies = u32_le(extra, 8u64).to_u64()
+    if bodies > extra.len() / 24u64 || extra.len() < 16u64 + bodies * 24u64 { return (places, turns) }
+    for i in 0..bodies {
+        places.push(vec3_le(extra, 12u64 + i * 12u64))
+        let r = vec3_le(extra, 16u64 + (bodies + i) * 12u64)
+        turns.push(Rotator { pitch: r.x, yaw: r.y, roll: r.z })
+    }
+    (places, turns)
+}
+
+/// @derived ShooterGameServer.pdb AActor::Serialize CPF_SaveGame properties
+fn ArkServer.load_sleeper_bodies(mut srv: ArkServer, save: ArkSave) {
+    srv.sleeper_bodies.clear()
+    for ai in 0..srv.actors.len() { srv.load_sleeper_body(save, ai) }
+}
+
+fn ArkServer.load_sleeper_body(mut srv: ArkServer, save: ArkSave, ai: u64) {
+    if srv.actors.kind[ai] != KIND_PLAYER || srv.gameplay.save_object_index[ai] < 0i64 || ai >= srv.metadata.len() { return }
+    let at = srv.gameplay.save_object_index[ai].to_u64()
+    if at >= save.objects.len() { return }
+    let obj = save.objects[at]
+    let tribe_name = srv.metadata[ai].tribe_name.clone()
+    let own = Vec.new<(str, RepPropValue)>()
+    let native = build_shooter_character_layout().properties.len()
+    for p in 0..obj.properties.len() {
+        for k in native..srv.layout_char.properties.len() {
+            let sent = srv.layout_char.properties[k]
+            if !save.name_is(obj.properties[p].name, sent.name) { continue }
+            if saved_value(save, obj.properties[p], sent.ty) is .Some(v) { own.push((sent.name.clone(), v)) }
+        }
+    }
+    let (places, turns) = saved_pose(obj.extra)
+    let _ = srv.sleeper_bodies.insert(ai, SavedBody { places: move places, turns: move turns, tribe_name: move tribe_name, own: move own })
+}
+
+/// Puts what the save keeps of body `ai` on its pawn. A name is only looked up again when its player returns.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetLifetimeReplicatedProps ReplicatedRagdollPositions, ReplicatedRagdollRotations, TribeName, bUnderwaterWalkingEnabled
+fn ArkServer.show_saved_body(srv: ArkServer, ai: u64, mut vals: Vec<RepPropValue>) {
+    let _ = srv.layout_char.set_by_name(mut vals, "bUnderwaterWalkingEnabled", .Bool { v: srv.walks_sea_floor(ai, false) })
+    let .Some(body) = srv.sleeper_bodies.get_view(ai) else { return }
+    let _ = srv.layout_char.set_by_name(mut vals, "TribeName", .Str { v: body.tribe_name.clone() })
+    let places = Vec.with_capacity<RepPropValue>(body.places.len())
+    let turns = Vec.with_capacity<RepPropValue>(body.turns.len())
+    for i in 0..body.places.len() { places.push(.Vector { v: body.places[i] }) }
+    for i in 0..body.turns.len() { turns.push(.Rotator { v: body.turns[i] }) }
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedRagdollPositions", .Array { items: move places })
+    let _ = srv.layout_char.set_by_name(mut vals, "ReplicatedRagdollRotations", .Array { items: move turns })
+    for i in 0..body.own.len() { let _ = srv.layout_char.set_by_name(mut vals, body.own[i].0, body.own[i].1.dup()) }
+}
+
+test "a saved pose is read behind the pawn's conscious flag" {
+    let extra = Vec.new<u8>()
+    let words = [0u32, 0u32, 1u32, std.f32.to_bits(1.0f32), std.f32.to_bits(2.0f32), std.f32.to_bits(3.0f32),
+        1u32, std.f32.to_bits(10.0f32), std.f32.to_bits(20.0f32), std.f32.to_bits(30.0f32)]
+    for i in 0..words.len() { for b in 0u32..4u32 { extra.push(((words[i] >> (b * 8u32)) & 255u32).to_u8()) } }
+    let (places, turns) = saved_pose(extra)
+    assert places.len() == 1u64 && places[0].y == 2.0f32
+    assert turns.len() == 1u64 && turns[0].pitch == 10.0f32 && turns[0].roll == 30.0f32
+    extra[4] = 1u8
+    let (none, _) = saved_pose(extra)
+    assert none.is_empty()
+}

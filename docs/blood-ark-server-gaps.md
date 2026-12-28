@@ -12,12 +12,17 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
 1. **Wild dino spawning** (`wild_spawner.blood`): on a `--map-dir` boot of TheIsland the cooked
    zone managers (860 of the map's 888, about 17,700 wild dinos wanted; the disabled and
    single-player-only ones stay off and water-only zones hold water creatures) fill from their spawn
-   tables, then top up one group per zone every 45 s after the first two minutes. Wild dinos outside the
+   tables: at once while the world is under two minutes old, else one group per zone every 45 s, one zone looked at each tick. Wild dinos outside the
    24,000-unit waking box of every survivor are in stasis (no AI, hunger or physics). Spawned dinos save in the `.ark` and a restart counts them.
    Each dino rolls its level from the
    cooked weighted ranges and puts one point per level into a random stat its status component
    levels, which raises that stat by the cooked percentage (`level_stats.blood`); eggs, saves and
    cluster uploads carry all seven point counts.
+   As it spawns, a creature may turn into another (`creature_swaps.blood`): the map's own table makes Alphas, the season's
+   file and the game's table make holiday and Tek creatures, and `NPCReplacements` in `Game.ini` has the last word.
+   A creature sends only the fields its class's settings allow (`class_sent_fields.blood`).
+   A creature whose Blueprint sets itself up (`BPDinoPostBeginPlay`, a Gacha's) runs that script when a survivor first sees it
+   and its `ReceiveTick` while awake (`creature_scripts.blood`). Animation notifies do not run, so a Gacha never drops a crystal.
    The difficulty value is 1 unless a
    `--dynamic-config` file sets `OverrideOfficialDifficulty` (5 gives official levels up to 150) or
    `DifficultyOffset`.
@@ -68,11 +73,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    `.ark` reload (`craft_queue.blood`). Air temperature comes from The Island's cooked day cycle
    and biome volumes; worn armor, fortitude, campfires and air conditioners insulate; hypothermia and
    hyperthermia cost health plus food or water; swimming refills water
-   (`environment_temperature.blood`). The Island's rain, heat waves and cold fronts start, last and
+   (`environment_temperature.blood`). The Island's rain, fog, heat waves and cold fronts start, last and
    repeat as its cooked level script and matinees say, and move the air temperature (`weather.blood`).
-   Stock clients are sent the playing `MatineeActor`s and `DayCycleManager.bIsRaining`, proven
-   with the headless client, not with a real one.
-   Missing: fog matinees, weather and climate on other maps, wall and ceiling shelter insulation (The Island's cooked items give it only on
+   Stock clients are always sent the level's script actor, its replicated `MatineeActor`s where the save
+   left them, and `DayCycleManager.bIsRaining`, proven with recorded sessions, not with a real client.
+   Missing: weather and climate on other maps, wall and ceiling shelter insulation (The Island's cooked items give it only on
    Tek pieces, which cannot be placed yet),
    the hot and cold status icons, biome volume shapes past their box,
    craft progress and queue counts on the client, crafting speed bonuses,
@@ -281,7 +286,7 @@ it or can spoil. A save leaves out whatever equals the class default, so a saved
 cooked `ItemQuantity` (15 wood) and an item without `SavedDurability` is broken. An item the catalog does not know (a mod's, or a stock one it leaves out)
 keeps its own class: it is read from the content folder when a save or profile names it, shown to the client as itself with its saved
 description, custom id, rating and custom data, and written back by class name (`loaded_items.blood`). The recipes saved in a survivor or a
-station keep their ids. A stack over its class's limit is cut to it on load, as stock does. Missing: `UploadEarliestValidTime` on items;
+station keep their ids. A stack over its class's limit is cut to it on load, as stock does. Missing: taking or adding uploads on a server without a cluster (they are listed); `UploadEarliestValidTime` on items;
 using, wearing or placing an item the catalog does not know; one whose files the server lacks is left out of the world, and so
 of the next save (logged as `item-class-unread`); the Longneck Rifle and Simple Pistol use 40 durability instead of their cooked 70 and 60.
 Throwing a stack out of your own inventory and unloading a gun you carry work. Transfer all (both ways, with the name filter and the 2 s cooldown), drop all (own or a creature's,
@@ -426,8 +431,12 @@ while a survivor or structure is inside the cooked distance, and the wait surviv
 (`resource_respawn.blood`). Clients hide it and show it again (`foliage_net.blood`).
 An emptied tree or rock stops blocking until it grows back (`foliage_solids.blood`), and a real save's
 harvested ones load emptied, with half the usual wait as the real server gives them
-(`saved_foliage.blood`). Missing: at most 128 instances of one foliage component get collision
-(`--max-hism`), and a harvested kind the server does not count as a resource still blocks.
+(`saved_foliage.blood`). Each kind shares one mesh.
+A swing strikes the tree or rock the player looks at, whichever one it is; how much one takes before it
+is empty is its class's health at the size the map gives it, and whoever empties it sees it burst
+(`swings.blood`, `harvest_effects.blood`).
+Missing: walking bodies still meet only the first 128 of a kind in one map component, and a harvested
+kind the server does not count as a resource still blocks.
 
 A returning survivor holds the weapon their save says they held, with its own rounds, and a reload takes
 the weapon's real time (`held_weapon.blood`). The ammunition a real save has loaded in a weapon loads too.

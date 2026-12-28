@@ -840,6 +840,11 @@ priv fn sync_vdfs_for_receipt(
     .Ok(updated)
 }
 
+/// Steam reads its launch options at start, so options written while it runs wait for a restart.
+pub fn steam_restart_note(steam_running: bool, vdfs_updated: u64) -> str {
+    if steam_running && vdfs_updated > 0u64 { " Restart Steam once before launching." } else { "" }
+}
+
 pub fn generate_loader_state_json(version: u64, prev_version: u64) -> str {
     let pv = if prev_version == version { 0u64 } else { prev_version }
     "{\"highest_version\":${version},\"active_version\":${version},\"prev_version\":${pv},\"pending_probe\":0,\"failed_versions\":[]}\n"
@@ -1011,7 +1016,7 @@ pub fn install_openark_patch(
         files_restored: 0u64
         vdfs_updated
         payload_version: now_active
-        message: "Installed OpenARK (${files_written} files written, ${vdfs_updated} Steam config updated)."
+        message: "Installed OpenARK (${files_written} files written, ${vdfs_updated} Steam config updated).${steam_restart_note(win_process_running("steam.exe"), vdfs_updated)}"
     })
 }
 

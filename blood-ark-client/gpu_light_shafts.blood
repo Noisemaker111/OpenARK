@@ -1,6 +1,6 @@
 /// Pure-Blood cooked UE 4.5 Directional Sun Light Shafts (`TDownsampleLightShaftsPixelShaderLightType_Directionalfalse`,
 /// `FBlurLightShaftsPixelShader`, and `FApplyLightShaftsPixelShader`).
-/// Downsamples bright sky/sun pixels masked by scene depth (`t0=depth, t1=SceneColor`), runs 2 radial blur passes
+/// Downsamples bright sky/sun pixels masked by scene depth (`t0=depth, t1=SceneColor`), runs stock's 3 radial blur passes
 /// toward the projected sun UV, and additively composites the shafts into `SceneColor` (`gbuf_dir_view`).
 /// @derived ShooterGame.exe FDeferredShadingSceneRenderer::RenderLightShaftBloom (rva 0x38b80a0)
 namespace blood_ark_client
@@ -15,16 +15,14 @@ pub struct GpuLightShaftsState {
     pub apply_pipe: u64
     pub ds_cb0: u64
     pub ds_cb1: u64
-    pub blur_cb0_p0: u64
-    pub blur_cb0_p1: u64
+    pub blur_cb0: Vec<u64>
     pub apply_cb0: u64
     pub rt0_tex: u64
     pub rt0_view: u64
     pub rt1_tex: u64
     pub rt1_view: u64
     pub ds_bg: u64
-    pub blur_bg_p0: u64
-    pub blur_bg_p1: u64
+    pub blur_bg: Vec<u64>
     pub apply_bg: u64
     pub active_this_frame: bool
 }
@@ -35,9 +33,9 @@ pub fn gpu_ls_empty() -> GpuLightShaftsState {
     GpuLightShaftsState {
         ds_bgl: 0u64, blur_bgl: 0u64, apply_bgl: 0u64,
         ds_pipe: 0u64, blur_pipe: 0u64, apply_pipe: 0u64,
-        ds_cb0: 0u64, ds_cb1: 0u64, blur_cb0_p0: 0u64, blur_cb0_p1: 0u64, apply_cb0: 0u64,
+        ds_cb0: 0u64, ds_cb1: 0u64, blur_cb0: Vec.filled(LS_BLUR_PASSES, 0u64), apply_cb0: 0u64,
         rt0_tex: 0u64, rt0_view: 0u64, rt1_tex: 0u64, rt1_view: 0u64,
-        ds_bg: 0u64, blur_bg_p0: 0u64, blur_bg_p1: 0u64, apply_bg: 0u64,
+        ds_bg: 0u64, blur_bg: Vec.filled(LS_BLUR_PASSES, 0u64), apply_bg: 0u64,
         active_this_frame: false,
     }
 }
@@ -52,8 +50,7 @@ priv fn ls_rel(h: u64) -> u64 needs { WgpuFfi } {
 /// @derived FSceneRenderTargets::ReleaseDynamicRHI (ShooterGame.pdb)
 pub fn gpu_ls_release_rts(mut st: GpuLightShaftsState) needs { WgpuFfi } {
     st.ds_bg = ls_rel(st.ds_bg)
-    st.blur_bg_p0 = ls_rel(st.blur_bg_p0)
-    st.blur_bg_p1 = ls_rel(st.blur_bg_p1)
+    for i in 0u64..LS_BLUR_PASSES { st.blur_bg[i] = ls_rel(st.blur_bg[i]) }
     st.apply_bg = ls_rel(st.apply_bg)
     st.rt0_view = ls_rel(st.rt0_view); st.rt0_tex = ls_rel(st.rt0_tex)
     st.rt1_view = ls_rel(st.rt1_view); st.rt1_tex = ls_rel(st.rt1_tex)
@@ -132,8 +129,7 @@ pub fn gpu_ls_init(mut st: GpuLightShaftsState, pvs_h: [u64]) needs { std.sys.En
     let cu = WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST
     st.ds_cb0 = WgpuFfi.create_buffer(9u64 * 16u64, cu)
     st.ds_cb1 = WgpuFfi.create_buffer(40u64 * 16u64, cu)
-    st.blur_cb0_p0 = WgpuFfi.create_buffer(11u64 * 16u64, cu)
-    st.blur_cb0_p1 = WgpuFfi.create_buffer(11u64 * 16u64, cu)
+    for i in 0u64..LS_BLUR_PASSES { st.blur_cb0[i] = WgpuFfi.create_buffer(11u64 * 16u64, cu) }
     st.apply_cb0 = WgpuFfi.create_buffer(12u64 * 16u64, cu)
 }
 
@@ -168,88 +164,77 @@ pub fn gpu_ls_rebuild_rts(
     wgpu_bg_push_view(mut dbg, 33u32, src_col)
     st.ds_bg = WgpuFfi.create_bg(st.ds_bgl, dbg.view_of())
 
-    let b0 = std.bytes.Bytes.with_capacity(96u64)
-    wgpu_bg_push_buf(mut b0, 0u32, st.blur_cb0_p0, 0u64, 11u64 * 16u64)
-    wgpu_bg_push_samp(mut b0, 16u32, clamp_samp)
-    wgpu_bg_push_view(mut b0, 32u32, st.rt0_view)
-    st.blur_bg_p0 = WgpuFfi.create_bg(st.blur_bgl, b0.view_of())
-
-    let b1 = std.bytes.Bytes.with_capacity(96u64)
-    wgpu_bg_push_buf(mut b1, 0u32, st.blur_cb0_p1, 0u64, 11u64 * 16u64)
-    wgpu_bg_push_samp(mut b1, 16u32, clamp_samp)
-    wgpu_bg_push_view(mut b1, 32u32, st.rt1_view)
-    st.blur_bg_p1 = WgpuFfi.create_bg(st.blur_bgl, b1.view_of())
+    // Each pass reads the target the one before it drew.
+    for i in 0u64..LS_BLUR_PASSES {
+        let g = std.bytes.Bytes.with_capacity(96u64)
+        wgpu_bg_push_buf(mut g, 0u32, st.blur_cb0[i], 0u64, 11u64 * 16u64)
+        wgpu_bg_push_samp(mut g, 16u32, clamp_samp)
+        wgpu_bg_push_view(mut g, 32u32, if (i & 1u64) == 0u64 { st.rt0_view } else { st.rt1_view })
+        st.blur_bg[i] = WgpuFfi.create_bg(st.blur_bgl, g.view_of())
+    }
 
     let ab = std.bytes.Bytes.with_capacity(96u64)
     wgpu_bg_push_buf(mut ab, 0u32, st.apply_cb0, 0u64, 12u64 * 16u64)
     wgpu_bg_push_samp(mut ab, 16u32, clamp_samp)
-    wgpu_bg_push_view(mut ab, 32u32, st.rt0_view)
+    wgpu_bg_push_view(mut ab, 32u32, if (LS_BLUR_PASSES & 1u64) == 0u64 { st.rt0_view } else { st.rt1_view })
     st.apply_bg = WgpuFfi.create_bg(st.apply_bgl, ab.view_of())
 }
 
-/// Computes projected sun screen UV and facing intensity from camera VP matrix (`uf[0..16]`),
-/// camera position (`uf[32..35]`), sun direction (`uf[36..39]`), and underwater flag (`uf[73]`).
-/// Matches stock `ShouldRenderLightShaftsForLight` (`clip.w > 0.0`).
+/// Where the sun projects to on screen, and whether it is in front of the camera at all, from the
+/// view-projection (`uf[0..16]`), camera position (`uf[32..35]`) and sun direction (`uf[36..39]`).
 /// @derived ShooterGame.exe ShouldRenderLightShaftsForLight (rva 0x38b74f0), FLightShaftPixelShaderParameters::SetParameters (rva 0x38cf200)
-pub fn compute_light_shaft_sun_uv(uf: [f32]) -> (bool, f32, f32, f32) {
-    if uf.len() < 74u64 { return (false, 0.5f32, 0.5f32, 0.0f32) }
-    let uw = uf[73u64]
-    let sdx = uf[36u64]; let sdy = uf[37u64]; let sdz = uf[38u64]
-    if uw > 0.5f32 || sdy <= 0.02f32 { return (false, 0.5f32, 0.5f32, 0.0f32) }
-    let sx = uf[32u64] + sdx * 10000.0f32
-    let sy = uf[33u64] + sdy * 10000.0f32
-    let sz = uf[34u64] + sdz * 10000.0f32
+pub fn compute_light_shaft_sun_uv(uf: [f32]) -> (bool, f32, f32) {
+    if uf.len() < 74u64 { return (false, 0.5f32, 0.5f32) }
+    let sx = uf[32u64] + uf[36u64] * 10000.0f32
+    let sy = uf[33u64] + uf[37u64] * 10000.0f32
+    let sz = uf[34u64] + uf[38u64] * 10000.0f32
     let cx = uf[0u64] * sx + uf[4u64] * sy + uf[8u64] * sz + uf[12u64]
     let cy = uf[1u64] * sx + uf[5u64] * sy + uf[9u64] * sz + uf[13u64]
     let cw = uf[3u64] * sx + uf[7u64] * sy + uf[11u64] * sz + uf[15u64]
-    if cw <= 0.001f32 { return (false, 0.5f32, 0.5f32, 0.0f32) }
-    let su = (cx / cw) * 0.5f32 + 0.5f32
-    let sv = 0.5f32 - (cy / cw) * 0.5f32
-    let su_c = if su < -0.5f32 { -0.5f32 } else if su > 1.5f32 { 1.5f32 } else { su }
-    let sv_c = if sv < -0.5f32 { -0.5f32 } else if sv > 1.5f32 { 1.5f32 } else { sv }
-    let dx = su_c - 0.5f32; let dy = sv_c - 0.5f32
-    let dist = std.f32.sqrt(dx * dx + dy * dy)
-    let fade = if dist >= 1.5f32 { 0.15f32 } else { 0.15f32 + 0.85f32 * (1.0f32 - dist / 1.5f32) }
-    let elev = if sdy > 0.25f32 { 1.0f32 } else { sdy / 0.25f32 }
-    (true, su_c, sv_c, fade * elev)
+    if cw <= 0.0f32 { return (false, 0.5f32, 0.5f32) }
+    (true, (cx / cw) * 0.5f32 + 0.5f32, 0.5f32 - (cy / cw) * 0.5f32)
 }
 
-/// Stock UE 4.5 Directional Light Shaft CVars & defaults.
-/// @derived ShooterGame.exe GLightShaftFirstPassDistance, GLightShaftBlurNumSamples, ULightComponent::LightShaftBloomThreshold
-priv const LS_DISTANCE_FADE: f32 = 0.002f32
-priv const LS_BLOOM_MAX_BRIGHTNESS: f32 = 0.75f32
-priv const LS_BLOOM_THRESHOLD: f32 = 0.75f32
+/// The renderer's own shaft settings, as the executable holds them.
+/// @derived ShooterGame.exe GLightShaftBlurPasses, GLightShaftBlurNumSamples, GLightShaftFirstPassDistance
+priv const LS_BLUR_PASSES: u64 = 3u64
 priv const LS_BLUR_NUM_SAMPLES: f32 = 12.0f32
 priv const LS_FIRST_PASS_DIST: f32 = 0.10f32
-priv const LS_APPLY_SCALE: f32 = 0.28f32
+
+/// The island sun's: `BloomScale` 0.1 is cooked in its map, the range (here in metres) and darkness are the component's.
+/// @derived theisland.umap DirectionalLight.LightComponent0, UDirectionalLightComponent::UDirectionalLightComponent (ShooterGame.pdb)
+priv const LS_BLOOM_SCALE: f32 = 0.1f32
+priv const LS_OCCLUSION_DEPTH_RANGE_M: f32 = 1000.0f32
+priv const LS_OCCLUSION_MASK_DARKNESS: f32 = 0.05f32
+
+/// How strongly the shafts go onto the scene: the value for `GlobalExposure` up to 0.9, and stock never moves that from 0
+/// (`FSceneViewState::bUpdateLastExposure` is never set, so no exposure is read back).
+/// @derived ShooterGame.exe FApplyLightShaftsPixelShader::SetParameters, GLighthshaftValueAtMinExp
+priv const LS_APPLY_INTENSITY: f32 = 1.15f32
 
 /// Updates all Light Shafts constant buffers for the current frame.
 /// @derived ShooterGame.exe FLightShaftPixelShaderParameters::SetParameters (rva 0x38cf200)
 pub fn gpu_ls_update_cbs(mut st: GpuLightShaftsState, uf: [f32], w: u32, h: u32) needs { WgpuFfi } {
     st.active_this_frame = false
     if st.ds_pipe == 0u64 || st.ds_cb0 == 0u64 || w < 4u32 || h < 4u32 || uf.len() < 74u64 { return }
-    let (vis, su, sv, intensity) = compute_light_shaft_sun_uv(uf)
-    if !vis || intensity <= 0.001f32 { return }
+    let (vis, su, sv) = compute_light_shaft_sun_uv(uf)
+    if !vis { return }
     st.active_this_frame = true
 
     let aspect = w.to_f32() / h.to_f32()
-    let inv_aspect = 1.0f32 / aspect
-    let orig_x = su
-    let orig_y = sv * inv_aspect
-    let c0 = uf[64u64]; let c1 = uf[65u64]; let c2 = uf[66u64]
-    let cmax = if c0 > c1 { if c0 > c2 { c0 } else { c2 } } else { if c1 > c2 { c1 } else { c2 } }
-    let inv_c = if cmax > 0.001f32 { 1.0f32 / cmax } else { 1.0f32 }
+    let hw = (w / 2u32).to_f32()
+    let hh = (h / 2u32).to_f32()
 
-    // Downsample CB0[9]
-    let d0 = Vec.filled(9u64 * 4u64, 0.0f32)
-    d0[0u64] = orig_x; d0[1u64] = orig_y
-    d0[22u64] = 1.0f32; d0[23u64] = 1.0f32
-    d0[24u64] = 1.0f32; d0[25u64] = aspect; d0[26u64] = 1.0f32; d0[27u64] = inv_aspect
-    d0[28u64] = LS_DISTANCE_FADE
-    d0[29u64] = LS_BLOOM_MAX_BRIGHTNESS
-    d0[32u64] = c0 * inv_c; d0[33u64] = c1 * inv_c; d0[34u64] = c2 * inv_c
-    d0[35u64] = LS_BLOOM_THRESHOLD
-    let _ = wgpu_write_f32s(st.ds_cb0, d0.view_of())
+    // Rows every pass shares: blur origin, UV bounds, aspect ratio and its inverse.
+    let c = Vec.filled(11u64 * 4u64, 0.0f32)
+    c[0u64] = su; c[1u64] = sv / aspect
+    c[22u64] = (hw - 1.0f32) / hw; c[23u64] = (hh - 1.0f32) / hh
+    c[24u64] = 1.0f32; c[25u64] = aspect; c[26u64] = 1.0f32; c[27u64] = 1.0f32 / aspect
+    // Then the shaft parameters, and `BloomTint` white over `BloomThreshold` 0.
+    c[28u64] = 1.0f32 / LS_OCCLUSION_DEPTH_RANGE_M; c[29u64] = LS_BLOOM_SCALE
+    c[30u64] = 1.0f32; c[31u64] = LS_OCCLUSION_MASK_DARKNESS
+    c[32u64] = 1.0f32; c[33u64] = 1.0f32; c[34u64] = 1.0f32
+    let _ = wgpu_write_f32s(st.ds_cb0, c.view_of()[0u64..36u64])
 
     // Downsample CB1[40]: View.InvDeviceZToWorldZTransform at cb1[39].zw
     let inv_vp = gp_mat4_inv(uf[0u64..16u64])
@@ -258,23 +243,18 @@ pub fn gpu_ls_update_cbs(mut st: GpuLightShaftsState, uf: [f32], w: u32, h: u32)
     d1[159u64] = -inv_vp[15u64]
     let _ = wgpu_write_f32s(st.ds_cb1, d1.view_of())
 
-    // Radial Blur CB0[11] for Pass 0 and Pass 1
-    let b0 = Vec.filled(11u64 * 4u64, 0.0f32)
-    b0[0u64] = orig_x; b0[1u64] = orig_y
-    b0[22u64] = 1.0f32; b0[23u64] = 1.0f32
-    b0[24u64] = 1.0f32; b0[25u64] = aspect; b0[26u64] = 1.0f32; b0[27u64] = inv_aspect
-    b0[40u64] = LS_BLUR_NUM_SAMPLES; b0[41u64] = LS_FIRST_PASS_DIST; b0[43u64] = 1.0f32
-    let _ = wgpu_write_f32s(st.blur_cb0_p0, b0.view_of())
-    b0[42u64] = 1.0f32
-    let _ = wgpu_write_f32s(st.blur_cb0_p1, b0.view_of())
+    for i in 0u64..LS_BLUR_PASSES {
+        c[40u64] = LS_BLUR_NUM_SAMPLES; c[41u64] = LS_FIRST_PASS_DIST; c[42u64] = i.to_f32(); c[43u64] = 1.0f32
+        let _ = wgpu_write_f32s(st.blur_cb0[i], c.view_of())
+    }
 
     // Apply CB0[12]: cb0[11].x = ApplyIntensity
     let acb = Vec.filled(12u64 * 4u64, 0.0f32)
-    acb[44u64] = LS_APPLY_SCALE * intensity
+    acb[44u64] = LS_APPLY_INTENSITY
     let _ = wgpu_write_f32s(st.apply_cb0, acb.view_of())
 }
 
-/// Encodes Downsample -> 2x Radial Blur -> Additive Apply onto `SceneColor` (`gbuf_dir_view`).
+/// Encodes Downsample -> 3x Radial Blur -> Additive Apply onto `SceneColor` (`gbuf_dir_view`).
 /// Returns `(draw_calls, ran)`.
 /// @derived ShooterGame.exe FDeferredShadingSceneRenderer::RenderLightShaftBloom (rva 0x38b80a0)
 pub fn gpu_ls_encode(
@@ -286,32 +266,29 @@ pub fn gpu_ls_encode(
     vbo: u64,
 ) -> (u32, bool) needs { WgpuFfi } {
     if !st.active_this_frame || st.ds_pipe == 0u64 || st.blur_pipe == 0u64 || st.apply_pipe == 0u64 { return (0u32, false) }
-    if st.ds_bg == 0u64 || st.blur_bg_p0 == 0u64 || st.blur_bg_p1 == 0u64 || st.apply_bg == 0u64 { return (0u32, false) }
+    if st.ds_bg == 0u64 || st.blur_bg[0u64] == 0u64 || st.apply_bg == 0u64 { return (0u32, false) }
     if st.rt0_view == 0u64 || st.rt1_view == 0u64 || t.gbuf_dir_tex == 0u64 || t.hdr_sky_tex == 0u64 { return (0u32, false) }
     if vbg1 == 0u64 || vbo == 0u64 { return (0u32, false) }
 
     // Snapshot current SceneColor so Downsample reads t1 safely without hazard against gbuf_dir_view
     WgpuFfi.copy_tex_to_tex(enc, t.gbuf_dir_tex, 0u32, 0u32, t.hdr_sky_tex, 0u32, 0u32, t.width, t.height, 1u32)
     let d0 = ge_fs_pass(enc, mut scratch_rp, st.rt0_view, WGPU_LOAD_CLEAR, st.ds_pipe, st.ds_bg, vbg1, vbo)
-    let d1 = ge_fs_pass(enc, mut scratch_rp, st.rt1_view, WGPU_LOAD_CLEAR, st.blur_pipe, st.blur_bg_p0, vbg1, vbo)
-    let d2 = ge_fs_pass(enc, mut scratch_rp, st.rt0_view, WGPU_LOAD_CLEAR, st.blur_pipe, st.blur_bg_p1, vbg1, vbo)
-    let d3 = ge_fs_pass(enc, mut scratch_rp, t.gbuf_dir_view, WGPU_LOAD_LOAD, st.apply_pipe, st.apply_bg, vbg1, vbo)
-    (d0 + d1 + d2 + d3, d3 > 0u32)
+    let draws = d0
+    for i in 0u64..LS_BLUR_PASSES {
+        draws += ge_fs_pass(enc, mut scratch_rp, if (i & 1u64) == 0u64 { st.rt1_view } else { st.rt0_view }, WGPU_LOAD_CLEAR, st.blur_pipe, st.blur_bg[i], vbg1, vbo)
+    }
+    let applied = ge_fs_pass(enc, mut scratch_rp, t.gbuf_dir_view, WGPU_LOAD_LOAD, st.apply_pipe, st.apply_bg, vbg1, vbo)
+    (draws + applied, applied > 0u32)
 }
 
-test "compute_light_shaft_sun_uv activates for visible daytime sun and disables underwater or at night" {
+test "light shafts blur toward the sun's place on screen and stop when it is behind the camera" {
     let uf = Vec.filled(74u64, 0.0f32)
     // Perspective VP looking along +Z (clip.w = z)
     uf[0u64] = 1.0f32; uf[5u64] = 1.0f32; uf[10u64] = 1.0f32; uf[11u64] = 1.0f32
-    uf[36u64] = 0.0f32; uf[37u64] = 0.35f32; uf[38u64] = 0.93f32 // daytime sun ahead
-    let (v_day, su, sv, inten) = compute_light_shaft_sun_uv(uf.view_of())
-    assert v_day && inten > 0.2f32 && su > 0.0f32 && sv >= 0.0f32
-
-    uf[37u64] = -0.2f32 // night (sun below horizon)
-    let (v_night, _, _, inten_n) = compute_light_shaft_sun_uv(uf.view_of())
-    assert !v_night && inten_n == 0.0f32
-
-    uf[37u64] = 0.35f32; uf[73u64] = 1.0f32 // underwater
-    let (v_uw, _, _, _) = compute_light_shaft_sun_uv(uf.view_of())
-    assert !v_uw
+    uf[37u64] = 0.35f32; uf[38u64] = 0.93f32
+    let (ahead, su, sv) = compute_light_shaft_sun_uv(uf.view_of())
+    assert ahead && std.f32.abs(su - 0.5f32) < 0.001f32 && std.f32.abs(sv - 0.3118f32) < 0.001f32
+    uf[38u64] = -0.93f32
+    let (behind, _, _) = compute_light_shaft_sun_uv(uf.view_of())
+    assert !behind
 }

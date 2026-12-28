@@ -13,14 +13,15 @@ pub struct SurvivorStats {
     pub weight: f32
 }
 
+/// @derived UPrimalCharacterStatusComponent::InitializeComponent (every status at its maximum, weight at zero)
 pub fn SurvivorStats.healthy_default() -> SurvivorStats {
     SurvivorStats {
         health: 1.00f32,
         stamina: 1.00f32,
         oxygen: 1.00f32,
-        food: 0.92f32,
-        water: 0.94f32,
-        weight: 0.14f32,
+        food: 1.00f32,
+        water: 1.00f32,
+        weight: 0.00f32,
     }
 }
 

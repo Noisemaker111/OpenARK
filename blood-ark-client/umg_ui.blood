@@ -242,7 +242,7 @@ priv fn umg_looks_tagged(pkg: Ue4Package, data: [u8], r_in: Reader) -> bool {
 
 /// Reads a sequence of UE 4.5 `FPropertyTag` entries until `"None"`.
 /// @derived UStruct::SerializeTaggedProperties (PrimalEarth/UI/CookingUI.uasset)
-priv fn umg_read_tagged(pkg: Ue4Package, data: [u8], mut r: Reader, depth: u32) -> UmgProps fails { Ue4Error } {
+pub fn umg_read_tagged(pkg: Ue4Package, data: [u8], mut r: Reader, depth: u32) -> UmgProps fails { Ue4Error } {
     let out = UmgProps.empty()
     for _ in 0..4096 {
         if r.pos + 8u64 > r.end {
@@ -2617,8 +2617,7 @@ pub fn umg_compute_font_scale(font: UmgFont, info: UmgFontInfo, ui_scale: f32) -
 /// @derived FSlateFontMeasure::Measure (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset)
 pub fn umg_measure_text_line_px(font: UmgFont, text: str, scale: f32) -> f32 {
     let w = 0.0f32
-    for i in 0..text.len() {
-        let ch = text.byte(i).to_u32()
+    for ch in text.chars() {
         if font.glyph_for_char(ch) is .Some(g) {
             w += font.char_advance_texels(g) * scale
         } else if ch == 32u32 {

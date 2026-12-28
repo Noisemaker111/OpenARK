@@ -306,7 +306,7 @@ async function captureSpawn(outDir: string) {
     } catch {}
     await wait(0.5);
   }
-  for (const c of ["cheat God", "cheat InfiniteStats", "cheat gcm", "t.MaxFPS 0"]) game("console", c);
+  for (const c of ["cheat God", "cheat InfiniteStats", "t.MaxFPS 0"]) game("console", c);
   fs.writeFileSync(path.join(outDir, "settings-frames.json"), game("settings", "--json"));
   await wait(2);
   game("screenshot", path.join(outDir, "size.png"));
@@ -331,7 +331,7 @@ async function captureWait(outDir: string) {
     } catch {}
     await wait(0.5);
   }
-  for (const c of ["cheat God", "cheat InfiniteStats", "cheat gcm", "t.MaxFPS 0"]) game("console", c);
+  for (const c of ["cheat God", "cheat InfiniteStats", "t.MaxFPS 0"]) game("console", c);
   fs.writeFileSync(path.join(outDir, "settings-frames.json"), game("settings", "--json"));
   await wait(2);
   game("screenshot", path.join(outDir, "size.png"));

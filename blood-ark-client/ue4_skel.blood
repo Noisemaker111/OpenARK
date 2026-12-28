@@ -75,6 +75,8 @@ pub struct DecodedSkeletalMesh {
     pub object_name: str
     pub ue4_version: i32
     pub material_names: Vec<str>
+    /// Package object index of each material slot (`<0` import), for following the slot to its `.uasset`.
+    pub material_refs: Vec<i32>
     pub bones: Vec<SkelBone>
     pub sections: Vec<SkelMeshSection>
     pub vertices: Vec<SkelMeshVertex>
@@ -237,10 +239,12 @@ pub fn decode_skeletal_mesh(data: [u8]) -> DecodedSkeletalMesh fails { Ue4Error 
     // Materials: TArray<FSkeletalMaterial> (4B obj_ref + 4B bEnableShadowCasting)
     let mat_count = r.count(data, 8u64)?
     let material_names = Vec.with_capacity<str>(mat_count)
+    let material_refs = Vec.with_capacity<i32>(mat_count)
     for _ in 0..mat_count {
         let mat_ref = r.i32(data)?
         r.skip(4u64)? // bEnableShadowCasting
         material_names.push(pkg.resolve_object_name(mat_ref))
+        material_refs.push(mat_ref)
     }
 
     // FReferenceSkeleton
@@ -460,6 +464,7 @@ pub fn decode_skeletal_mesh(data: [u8]) -> DecodedSkeletalMesh fails { Ue4Error 
         object_name: ex.object_name.clone(),
         ue4_version: pkg.ue4_version,
         material_names: move material_names,
+        material_refs: move material_refs,
         bones: move bones,
         sections: move sections,
         vertices: move vertices,

@@ -1,0 +1,40 @@
+namespace openark_ui
+
+const CLIENT_RELEASE_BASE: str = "https://github.com/Noisemaker111/OpenARK/releases/download"
+
+/// True in a packaged release, which knows which client it may download and run.
+pub fn client_is_pinned() -> bool {
+    is_valid_sha256_hex(CLIENT_EXE_SHA256) && is_valid_sha256_hex(CLIENT_WGPU_SHA256)
+}
+
+/// Where this OpenARK version keeps the client it downloaded; one folder per version, so a running client is
+/// never overwritten by an update.
+pub fn managed_client_dir(local_app_data: str) -> str {
+    "${local_app_data}\\OpenARK\\client\\${APP_VERSION}"
+}
+
+pub fn managed_client_exe(local_app_data: str) -> str {
+    "${managed_client_dir(local_app_data)}\\blood-ark-client.exe"
+}
+
+priv fn ensure_client_file(dir: str, name: str, sha256: str) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let path = "${dir}\\${name}"
+    if sha256_file_hex(path) is .Ok((have, _)) && have == sha256 { return .Ok(path) }
+    let url = "${CLIENT_RELEASE_BASE}/${APP_VERSION}/${name}"
+    match download_verified_asset(url, path, sha256, MAX_RELEASE_ASSET_BYTES, 120000u32) {
+        .Ok(_) => .Ok(path)
+        .Err(e) => .Err("Could not download ${name}: ${e}")
+    }
+}
+
+/// Returns the pinned `blood-ark-client.exe`, downloading it and its GPU library first when missing or altered.
+pub fn ensure_blood_client(local_app_data: Option<str>) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    if !client_is_pinned() { return .Err("This build of OpenARK has no client release to download.") }
+    let .Some(la) = local_app_data else { return .Err("LOCALAPPDATA is not set, so the client has nowhere to go.") }
+    let dir = managed_client_dir(la)
+    let _ = match ensure_client_file(dir, "wgpu_native.dll", CLIENT_WGPU_SHA256) {
+        .Ok(p) => p
+        .Err(e) => return .Err(e)
+    }
+    ensure_client_file(dir, "blood-ark-client.exe", CLIENT_EXE_SHA256)
+}

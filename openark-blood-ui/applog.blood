@@ -1,0 +1,178 @@
+namespace openark_ui
+
+// The app never closes without a trace. Steps, errors and freezes go to `app.log`; a crash is
+// written to `app-crash.json`, both in `%LOCALAPPDATA%\OpenARK\` as the v0.1.x app did.
+
+pub const APP_LOG_MAX_BYTES: u64 = 2u64 * 1024u64 * 1024u64
+pub const FREEZE_THRESHOLD_MS: u64 = 2000u64
+priv const CRASH_TRAIL_MAX: u64 = 40u64
+
+/// `OPENARK_APP_DIR` (tests) or `%LOCALAPPDATA%\OpenARK`.
+pub fn app_data_dir() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var("OPENARK_APP_DIR") is .Some(p) {
+        if !p.trim().is_empty() { return .Some(p.trim()) }
+    }
+    if std.sys.Env.var("LOCALAPPDATA") is .Some(lad) {
+        if !lad.trim().is_empty() { return .Some("${lad.trim()}\\OpenARK") }
+    }
+    .None
+}
+
+pub fn unix_now_ms() -> u64 needs { std.sys.Clock } {
+    std.time.wall_ns().to_u64() / 1000000u64
+}
+
+pub fn file_len(path: str) -> u64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.len } catch { std.sys.IoError { .. } => 0u64 }
+}
+
+/// Bytes `[from, from+len)` of a file; empty when it cannot be read.
+pub fn read_file_range(path: str, from: u64, len: u64) -> std.bytes.Bytes needs { std.sys.Fs } {
+    let out = std.bytes.Bytes.new()
+    let _ = try {
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let at = from
+        while out.len() < len {
+            let got = std.sys.Fs.read_at(fd, at, len - out.len(), mut out)?
+            if got == 0u64 { break }
+            at += got
+        }
+        true
+    } catch { std.sys.IoError { .. } => false }
+    out
+}
+
+/// Appends one `<unix secs> <line>` to `<dir>\app.log`, restarting it past 2 MB.
+pub fn app_log_note(dir: str, line: str) needs { std.sys.Fs, std.sys.Clock } {
+    let path = "${dir}\\app.log"
+    let clean = line.replace("\r", " ").replace("\n", " ")
+    let text = "${unix_now_ms() / 1000u64} ${clean}\n"
+    let _ = try {
+        std.sys.Fs.make_dir_all(dir)?
+        let how = if file_len(path) > APP_LOG_MAX_BYTES { std.sys.OpenHow.WriteOnly } else { std.sys.OpenHow.Append }
+        if how == std.sys.OpenHow.WriteOnly { std.sys.Fs.remove(path)? }
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Append)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// UI freeze state machine: reports at 2 s, 10 s, 30 s, each further minute, and on recovery.
+@derive(Copy)
+pub struct FreezeWatchdog {
+    pub last_beat_ms: u64 = 0u64
+    pub in_freeze: bool = false
+    pub peak_ms: u64 = 0u64
+    pub next_report_ms: u64 = 0u64
+}
+
+@derive(Copy)
+pub struct FreezeReport {
+    pub blocked_ms: u64
+    pub ongoing: bool
+}
+
+pub fn FreezeWatchdog.poll(mut w: FreezeWatchdog, now_ms: u64, beat_ms: u64) -> Option<FreezeReport> {
+    if beat_ms > w.last_beat_ms {
+        let was_frozen = w.in_freeze
+        let gap = beat_ms - w.last_beat_ms
+        let peak = if w.peak_ms > gap { w.peak_ms } else { gap }
+        w.last_beat_ms = beat_ms
+        w.in_freeze = false
+        w.peak_ms = 0u64
+        w.next_report_ms = 0u64
+        if was_frozen && peak >= FREEZE_THRESHOLD_MS { return .Some(FreezeReport { blocked_ms: peak, ongoing: false }) }
+        return .None
+    }
+    let blocked = if now_ms > w.last_beat_ms { now_ms - w.last_beat_ms } else { 0u64 }
+    if blocked < FREEZE_THRESHOLD_MS { return .None }
+    if blocked > w.peak_ms { w.peak_ms = blocked }
+    if !w.in_freeze {
+        w.in_freeze = true
+        w.next_report_ms = 10000u64
+        return .Some(FreezeReport { blocked_ms: blocked, ongoing: true })
+    }
+    if blocked >= w.next_report_ms {
+        w.next_report_ms = if w.next_report_ms <= 10000u64 { 30000u64 } else if w.next_report_ms <= 30000u64 { 60000u64 } else { w.next_report_ms + 60000u64 }
+        return .Some(FreezeReport { blocked_ms: blocked, ongoing: true })
+    }
+    .None
+}
+
+@derive(std.Json)
+pub struct AppCrash {
+    pub at: u64 = 0u64
+    pub version: str = ""
+    /// `panic` or the native exception code (`0xC0000005`).
+    pub kind: str = ""
+    pub message: str = ""
+    pub frames: Vec<str> = []
+    pub trail: Vec<str> = []
+}
+
+/// The last `max` lines of `app.log`.
+priv fn log_tail(dir: str, max: u64) -> Vec<str> needs { std.sys.Fs } {
+    let path = "${dir}\\app.log"
+    let len = file_len(path)
+    let from = if len > 16384u64 { len - 16384u64 } else { 0u64 }
+    let text = read_file_range(path, from, len - from).into_str_lossy()
+    let lines = text.lines()
+    let out: Vec<str> = []
+    let skip = if lines.len() > max { lines.len() - max } else { 0u64 }
+    for i in skip..lines.len() { out.push(lines[i].clone()) }
+    out
+}
+
+/// Reads what the Blood runtime wrote to the armed stderr file.
+pub fn parse_crash_output(raw: str) -> Option<AppCrash> {
+    let crash = AppCrash {}
+    let found = false
+    for line in raw.lines() {
+        let t = line.trim()
+        if t.starts_with("blood trap:") {
+            found = true
+            crash.kind = "panic"
+            crash.message = t.clone()
+        } else if t.starts_with("blood crash:") {
+            found = true
+            let words = t.split(" ")
+            if words.len() > 3u64 { crash.kind = words[3u64].clone() }
+            crash.message = t.clone()
+        } else if found && t.starts_with("#") && crash.frames.len() < 24u64 {
+            crash.frames.push(t.clone())
+        }
+    }
+    if !found { return .None }
+    .Some(crash)
+}
+
+/// Turns the previous run's crash output into `app-crash.json`, before the file is armed again.
+pub fn collect_previous_crash(dir: str, version: str) needs { std.sys.Fs, std.sys.Clock } {
+    let raw_path = "${dir}\\app-stderr.txt"
+    let len = file_len(raw_path)
+    if len == 0u64 { return }
+    let raw = read_file_range(raw_path, 0u64, if len > 65536u64 { 65536u64 } else { len }).into_str_lossy()
+    if parse_crash_output(raw) is .Some(crash) {
+        crash.at = unix_now_ms() / 1000u64
+        let ns = try { std.sys.Fs.stat(raw_path)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
+        if ns > 0i64 { crash.at = ns.to_u64() / 1000000000u64 }
+        crash.version = version.clone()
+        crash.trail = log_tail(dir, CRASH_TRAIL_MAX)
+        let _ = try {
+            std.sys.Fs.write("${dir}\\app-crash.json", std.bytes.of_str(std.json.encode(crash)))?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        app_log_note(dir, "CRASH ${crash.kind} ${crash.message}")
+    }
+    let _ = fs_try_remove(raw_path)
+}
+
+/// The crash the last run left, removed from disk once taken.
+pub fn take_pending_crash(dir: str) -> Option<AppCrash> needs { std.sys.Fs } {
+    let path = "${dir}\\app-crash.json"
+    let .Some(raw) = fs_try_read_text(path) else { return .None }
+    let _ = fs_try_remove(path)
+    try { .Some(std.json.decode<AppCrash>(raw)?) } catch { std.json.Bad { .. } => .None }
+}

@@ -352,17 +352,17 @@ export function decompiledHint(target: "client" | "server", name: string, engine
     " -- read that first; use disasm only for exact offsets or bytes";
 }
 
-/** Shared memory printed above `pdb server src`: portmap notes and Rust ports, plus the movement
- *  checklist status, so every stock lookup shows what earlier agents learned. Empty when portmap
+/** Shared memory printed above `pdb server src`: portmap notes and Rust ports, so every stock
+ *  lookup shows what earlier agents learned. Empty when portmap
  *  is unavailable (it is PC-only) or the query is not a Class::Function. */
 export async function portHeader(query: string): Promise<string[]> {
   if (!/^[A-Za-z_]\w*(?:::~?\w+)+$/.test(query)) return [];
   const r = spawnSync("portmap", ["-C", REPO, "show", query, "--body", "0"], { encoding: "utf8", timeout: 10_000 });
   if (r.error || r.status !== 0 || !r.stdout) return [];
-  return portHeaderLines(r.stdout, await movementStatus(r.stdout));
+  return portHeaderLines(r.stdout);
 }
 
-export function portHeaderLines(show: string, status?: string): string[] {
+export function portHeaderLines(show: string): string[] {
   const lines = show.split("\n");
   const name = lines[0]?.match(/━━ (\S+) ━━/)?.[1];
   if (!name) return [];
@@ -380,27 +380,8 @@ export function portHeaderLines(show: string, status?: string): string[] {
     `// portmap ${name}${history ? " | " + history : ""}`,
     `// Rust ports: ${ports.length ? ports.join("; ") : "none tagged"}`,
     ...(notes.length ? [`// notes (${notes.length}):`, ...notes.map((n) => "//   " + n)] : ["// notes: none yet"]),
-    ...(status ? ["// movement checklist: " + status] : []),
     `// Learned something non-obvious about it? portmap note ${name} "<finding>"`,
   ];
-}
-
-const statusText: Record<string, string> = {
-  verified: "checked line by line",
-  "not-needed": "not needed on the server",
-  stale: "Rust changed since its line-by-line check",
-  ported: "ported, never checked line by line",
-  missing: "not ported",
-};
-
-async function movementStatus(show: string): Promise<string | undefined> {
-  const name = show.match(/━━ (\S+) ━━/)?.[1];
-  const { readPortTree, portLines } = await import("./stock-drift.ts");
-  const tree = readPortTree();
-  const row = tree && name ? portLines(tree).find((l) => l.name === name) : undefined;
-  if (!row) return undefined;
-  const check = row.check ? ` by ${row.check.by} ${row.check.date}${row.check.note ? " (" + row.check.note + ")" : ""}` : "";
-  return statusText[row.status] + check + (row.rust.length ? " | " + row.rust.join(", ") : "");
 }
 
 export async function cmdPdb(args: string[]): Promise<number> {

@@ -1,5 +1,25 @@
 use super::*;
 
+/// Width the picker keeps free for its scroll bar.
+const SCROLLBAR_W: f32 = 7.0;
+
+struct SpeciesRow<'a> {
+    name: &'a str,
+    path: &'a str,
+    count: u32,
+    /// `None` for the every-species row.
+    share: Option<f32>,
+    active: bool,
+}
+
+/// A landmark on the map in ARK's own map art, over a dark halo so it reads on any ground.
+fn draw_landmark_pin(ctx: &mut DrawList, x: f32, y: f32, side: f32, lm: &crate::map::atlas::LandmarkPin) {
+    let tex = if lm.kind == LandmarkKind::Obelisk { ArkUiTex::PoiLocation } else { ArkUiTex::IconExploration };
+    ctx.fill_circle(x, y, side * 0.55, 18, Color::hex(0x02141C, 0.62));
+    let half = side * 0.5;
+    ctx.draw_ui_icon(x - half, y - half, side, side, Color::from_hex(&lm.color_hex, 1.0), tex);
+}
+
 impl MapUiState {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_minimap(
@@ -47,6 +67,11 @@ impl MapUiState {
             0.0
         };
 
+        // The bezel art has a shaded middle, so it goes under the picture, never over it.
+        if !circular {
+            ctx.draw_nine_slice(x - 2.0, y - 2.0, size + 4.0, size + 4.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.88), tex_ref(ArkUiTex::BorderBg));
+            ctx.draw_nine_slice(x - 1.0, y - 1.0, size + 2.0, size + 2.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.78), tex_ref(ArkUiTex::BaseBorderNormal));
+        }
         let forced_tex = extras.force_map_tile_tex;
         let tile = if forced_tex.is_none() {
             Some(tiles::resolve_texture_resource(&snap.map_name, cfg.minimap.imagery, snap.native_map_tex_res))
@@ -79,19 +104,11 @@ impl MapUiState {
             draw_minimap_gps_grid(ctx, rect, snap, pu, pv, uv_half, cfg.minimap.heading_up, snap.player_yaw_deg, alpha);
         }
 
-        if layers.spawns || layers.resources {
-            self.draw_spawn_overlays_minimap(
-                ctx,
-                snap,
-                atlas,
-                rect,
-                pu,
-                pv,
-                cfg.minimap.zoom,
-                cfg.minimap.heading_up,
-                layers.spawns,
-                layers.resources,
-            );
+        if layers.spawns {
+            self.draw_heat_minimap(ctx, snap, rect, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up);
+        }
+        if layers.resources {
+            self.draw_resources_minimap(ctx, snap, atlas, rect, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up);
         }
 
         if layers.show_regions {
@@ -179,8 +196,7 @@ impl MapUiState {
                 let (wx, wy) = snap.gps.lat_lon_to_world(lm.lat, lm.lon);
                 let [u, v] = snap.gps.world_to_uv(wx, wy);
                 if let Some([sx, sy]) = project_to_minimap_marker(u, v, pu, pv, cfg.minimap.zoom, cfg.minimap.heading_up, snap.player_yaw_deg, rect, 7.0) {
-                    let shape = if lm.kind == LandmarkKind::Obelisk { MarkerShape::Boss } else { MarkerShape::Cave };
-                    ctx.draw_marker_shape(sx, sy, 4.5, shape, Color::from_hex(&lm.color_hex, 0.95), palette::OUTLINE);
+                    draw_landmark_pin(ctx, sx, sy, 15.0, lm);
                 }
             }
         }
@@ -443,8 +459,6 @@ impl MapUiState {
         } else {
             // Subtle inner dark vignette strip along minimap edges
             ctx.stroke_rect(x + 1.0, y + 1.0, size - 2.0, size - 2.0, 4.0, Color::hex(0x00141E, 0.42));
-            ctx.draw_nine_slice(x - 2.0, y - 2.0, size + 4.0, size + 4.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.88), tex_ref(ArkUiTex::BorderBg));
-            ctx.draw_nine_slice(x - 1.0, y - 1.0, size + 2.0, size + 2.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.78), tex_ref(ArkUiTex::BaseBorderNormal));
             ctx.stroke_rect(x, y, size, size, 1.0, palette::ARK_HIGHLIGHT.with_alpha(0.35));
         }
         // Subtle ARK compass ticks (`N / E / S / W`) in shadowed `#80E7FF`
@@ -558,6 +572,7 @@ impl MapUiState {
         let alpha = (cfg.fullmap.opacity * 0.88).clamp(0.40, 0.82);
         draw_ark_panel(ctx, map_x - 4.0, map_y - 4.0, side + 8.0, side + 8.0, (alpha * 0.92).max(0.45), true);
 
+        ctx.draw_nine_slice(map_x - 2.0, map_y - 2.0, side + 4.0, side + 4.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.65), tex_ref(ArkUiTex::BaseBorderNormal));
         if let Some(tex_ref) = extras.force_map_tile_tex {
             ctx.draw_textured_rect(map_x, map_y, side, side, 0.5, 0.5, 0.5, 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, alpha), tex_ref);
         } else {
@@ -586,7 +601,6 @@ impl MapUiState {
         if layers.show_grid {
             draw_fullmap_gps_ticks(ctx, vp, snap);
         }
-        ctx.draw_nine_slice(map_x, map_y, side, side, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.65), tex_ref(ArkUiTex::BaseBorderNormal));
 
         if layers.show_regions {
             let placed = regions::layout_fullmap_regions(&snap.map_name, snap.gps, vp.x, vp.y, vp.w, vp.h, 0.5, 0.5, 1.0);
@@ -616,7 +630,7 @@ impl MapUiState {
                 let [u, v] = snap.gps.world_to_uv(wx, wy);
                 let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
                 if point_in_rect(sx, sy, map_x + 6.0, map_y + 6.0, side - 12.0, side - 12.0) {
-                    ctx.draw_marker_shape(sx, sy, 5.0, MarkerShape::Boss, Color::from_hex(&lm.color_hex, 0.94), palette::OUTLINE);
+                    draw_landmark_pin(ctx, sx, sy, 15.0, lm);
                 }
             }
         }
@@ -703,7 +717,7 @@ impl MapUiState {
             ctx,
             map_x + side * 0.5,
             map_y + 12.0,
-            &format!("{}  •  {:.1}, {:.1}", pretty_map.to_ascii_uppercase(), snap.lat, snap.lon),
+            &format!("{}  |  {:.1}, {:.1}", pretty_map.to_ascii_uppercase(), snap.lat, snap.lon),
             TextStyle::HeaderGoBold,
             FontKind::Small,
             0.76,
@@ -792,7 +806,7 @@ impl MapUiState {
                 ("Close", HitId::TopClose, false, 42.0),
                 ("Walk", HitId::TopInteractive, false, 44.0),
                 ("Settings", HitId::TopSettings, self.settings_open, 56.0),
-                ("Spawns", HitId::TopSpawns, self.spawns_open, 52.0),
+                ("Dinos", HitId::TopSpawns, self.spawns_open, 46.0),
                 ("Draw", HitId::TopDraw, self.draw_mode, 40.0),
                 (&esp_lbl, HitId::TopPlayersMode, cfg.player_overlay_mode.esp_enabled(), 62.0),
                 (
@@ -847,9 +861,9 @@ impl MapUiState {
             (snap.lat, snap.lon)
         };
         let cursor_label = if title_avail >= 210.0 {
-            format!("{}  •  {la:04.1}, {lo:04.1}  •  {:.1}x", pretty_map.to_ascii_uppercase(), self.zoom)
+            format!("{}  |  {la:04.1}, {lo:04.1}  |  {:.1}x", pretty_map.to_ascii_uppercase(), self.zoom)
         } else if title_avail >= 110.0 {
-            format!("{la:04.1}, {lo:04.1}  •  {:.1}x", self.zoom)
+            format!("{la:04.1}, {lo:04.1}  |  {:.1}x", self.zoom)
         } else if title_avail >= 52.0 {
             format!("{la:.0},{lo:.0}")
         } else {
@@ -869,6 +883,9 @@ impl MapUiState {
             );
         }
 
+        // ARK's frame around the canvas, under the picture: its shaded middle would dim the map.
+        ctx.draw_nine_slice(map_x - 2.0, map_y - 2.0, map_w + 4.0, map_h + 4.0, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.72), tex_ref(ArkUiTex::BaseBorderNormal));
+
         // Map imagery or clean vector grid
         let uv_half = (0.5 / self.zoom.max(1.0)).min(0.5);
         if let Some(tex_ref) = extras.force_map_tile_tex {
@@ -886,7 +903,7 @@ impl MapUiState {
                 tex_ref,
             );
         } else {
-            let tile = tiles::resolve_texture_resource(&snap.map_name, cfg.fullmap.imagery, snap.native_map_tex_res);
+            let tile = tiles::resolve_zoomed_resource(&snap.map_name, cfg.fullmap.imagery, snap.native_map_tex_res, self.zoom);
             if tile.tex_res >= 0x10000 {
                 let (tu, tv, thw, thh) = remap_tile_uv(self.pan_u, self.pan_v, uv_half, tile.meta);
                 ctx.draw_textured_rect(
@@ -912,17 +929,17 @@ impl MapUiState {
         if layers.show_grid {
             draw_fullmap_gps_ticks(ctx, vp, snap);
         }
-        // Subtle ARK `BaseBorderNormal` framing the official map canvas
-        ctx.draw_nine_slice(map_x, map_y, map_w, map_h, 4.0, Color::rgba(1.0, 1.0, 1.0, 0.72), tex_ref(ArkUiTex::BaseBorderNormal));
-
-        if layers.spawns || layers.resources {
-            self.draw_spawn_overlays_fullmap(ctx, snap, atlas, vp, layers.spawns, layers.resources);
+        if layers.spawns {
+            self.draw_heat_fullmap(ctx, snap, vp);
+        }
+        if layers.resources {
+            self.draw_resources_fullmap(ctx, snap, atlas, vp);
         }
 
         // Dynamic toggleable Region & Landmark Labels (horizontal, crisp shadowed ARK typography,
         // drawn beneath interactive beds/players/waypoints so clickable pins stay unobstructed)
         if layers.show_regions {
-            let placed = regions::layout_fullmap_regions(
+            let mut placed = regions::layout_fullmap_regions(
                 &snap.map_name,
                 snap.gps,
                 vp.x,
@@ -933,6 +950,20 @@ impl MapUiState {
                 vp.center_v,
                 vp.zoom,
             );
+            let pins: Vec<[f32; 2]> = atlas
+                .landmarks
+                .iter()
+                .filter(|lm| match lm.kind {
+                    LandmarkKind::Obelisk => layers.obelisks,
+                    LandmarkKind::Cave => layers.caves,
+                })
+                .map(|lm| {
+                    let (wx, wy) = snap.gps.lat_lon_to_world(lm.lat, lm.lon);
+                    let [u, v] = snap.gps.world_to_uv(wx, wy);
+                    uv_to_fullmap_screen(u, v, vp)
+                })
+                .collect();
+            regions::clear_of_pins(&mut placed, &pins, 10.0);
             regions::draw_region_labels(ctx, &placed);
         }
 
@@ -994,8 +1025,7 @@ impl MapUiState {
                 if !point_in_rect(sx, sy, map_x + 6.0, map_y + 6.0, map_w - 12.0, map_h - 12.0) {
                     continue;
                 }
-                let shape = if lm.kind == LandmarkKind::Obelisk { MarkerShape::Boss } else { MarkerShape::Cave };
-                ctx.draw_marker_shape(sx, sy, 6.0, shape, Color::from_hex(&lm.color_hex, 0.96), palette::OUTLINE);
+                draw_landmark_pin(ctx, sx, sy, 18.0, lm);
                 if lm.kind == LandmarkKind::Obelisk || self.zoom >= 1.6 {
                     ctx.draw_text_centered(sx, sy + 11.0, &lm.name, FontKind::Small, 0.72, palette::TEXT_PRIMARY, true, false);
                 }
@@ -1136,6 +1166,10 @@ impl MapUiState {
         let [psx, psy] = uv_to_fullmap_screen(pu, pv, vp);
         if point_in_rect(psx, psy, map_x, map_y, map_w, map_h) {
             ctx.draw_chevron(psx, psy, snap.player_yaw_deg.to_radians(), 8.0, palette::TEXT_PRIMARY, palette::OUTLINE);
+        }
+
+        if layers.spawns {
+            self.draw_heat_key(ctx, snap, vp);
         }
 
         let hint = if self.draw_mode {
@@ -1400,84 +1434,93 @@ impl MapUiState {
         let mut cy = y + 8.0;
 
         let tw = (iw - 4.0) * 0.5;
-        self.draw_btn(ctx, x + pad, cy, tw, 22.0, "DINOS", self.spawn_tab == SpawnTab::Dinos, HitId::SpawnTabDinos);
-        self.draw_btn(ctx, x + pad + tw + 4.0, cy, tw, 22.0, "RESOURCES", self.spawn_tab == SpawnTab::Resources, HitId::SpawnTabResources);
+        self.draw_tab(ctx, x + pad, cy, tw, 22.0, "DINOS", self.spawn_tab == SpawnTab::Dinos, HitId::SpawnTabDinos);
+        self.draw_tab(ctx, x + pad + tw + 4.0, cy, tw, 22.0, "RESOURCES", self.spawn_tab == SpawnTab::Resources, HitId::SpawnTabResources);
         cy += 28.0;
 
         let focused = self.text_focus == TextFocus::SpawnSearch;
         draw_ark_box(ctx, x + pad, cy, iw, 22.0, focused);
+        ctx.draw_ui_icon(x + pad + 5.0, cy + 4.0, 14.0, 14.0, palette::ARK_MUTED_TEXT, ArkUiTex::IconSearch);
         let search_txt = if self.spawn_search.is_empty() && !focused {
-            "Search species or resource...".to_string()
+            "Search...".to_string()
         } else if focused {
             format!("{}_", self.spawn_search)
         } else {
             self.spawn_search.clone()
         };
         let scol = if self.spawn_search.is_empty() && !focused { palette::TEXT_MUTED } else { palette::TEXT_PRIMARY };
-        ctx.draw_text(x + pad + 5.0, cy + 4.0, &search_txt, FontKind::Small, 0.78, scol);
+        ctx.draw_text(x + pad + 24.0, cy + 4.0, &search_txt, FontKind::Small, 0.78, scol);
         self.hit_boxes.push(HitBox { x: x + pad, y: cy, w: iw, h: 22.0, id: HitId::SpawnSearchBox });
         cy += 28.0;
 
-        let has_active_overlay = self.selected_dino.is_some() || !self.active_resources.is_empty();
-        if has_active_overlay {
-            let clear_w = 50.0;
-            let pin_w = (iw - clear_w - 4.0).max(80.0);
-            self.draw_btn(
-                ctx,
-                x + pad,
-                cy,
-                pin_w,
-                20.0,
-                if pinned_to_minimap { "Pinned to Mini" } else { "Pin to Mini" },
-                pinned_to_minimap,
-                HitId::SpawnPinMinimap,
-            );
-            self.draw_btn(ctx, x + pad + pin_w + 4.0, cy, clear_w, 20.0, "Clear", false, HitId::SpawnClear);
-        } else {
-            self.draw_btn(
-                ctx,
-                x + pad,
-                cy,
-                iw,
-                20.0,
-                if pinned_to_minimap { "Pinned to Minimap" } else { "Pin to Minimap" },
-                pinned_to_minimap,
-                HitId::SpawnPinMinimap,
-            );
+        self.draw_toggle_row(ctx, x + pad, &mut cy, iw, "Show on minimap", pinned_to_minimap, HitId::SpawnPinMinimap);
+        if self.heat.selection.is_some() || !self.active_resources.is_empty() {
+            self.draw_btn(ctx, x + pad, cy, iw, 20.0, "Clear the map", false, HitId::SpawnClear);
+            cy += 24.0;
         }
-        cy += 23.0;
 
-        let status_txt = if atlas.loaded_from_server {
-            format!("{} dinos • {} resources", atlas.dinos.len(), atlas.resources.len())
-        } else {
-            "Loading live map data...".to_string()
+        let now = Instant::now();
+        let (status_txt, status_col) = match self.spawn_tab {
+            SpawnTab::Dinos => match self.heat.status(now) {
+                HeatStatus::Counting => ("Counting wild dinos...".to_string(), palette::TEXT_MUTED),
+                HeatStatus::NoCounts => ("This server sends no dino counts".to_string(), palette::ACCENT_AMBER),
+                HeatStatus::Live { age_s } => {
+                    let total: u32 = self.heat.species().iter().map(|s| s.count).sum();
+                    (format!("{total} wild alive, counted {age_s}s ago"), palette::TEXT_MUTED)
+                }
+            },
+            SpawnTab::Resources if atlas.loaded_from_server => (format!("{} resources", atlas.resources.len()), palette::TEXT_MUTED),
+            SpawnTab::Resources => ("Loading live map data...".to_string(), palette::TEXT_MUTED),
         };
-        ctx.draw_text(x + pad + 2.0, cy, &status_txt, FontKind::Small, 0.66, palette::TEXT_MUTED);
+        ctx.draw_text(x + pad + 2.0, cy, &status_txt, FontKind::Small, 0.66, status_col);
         cy += 14.0;
 
-        let has_stat = self.spawn_tab == SpawnTab::Dinos && self.selected_dino.is_some();
+        let card = self
+            .heat
+            .selection
+            .as_deref()
+            .filter(|_| self.spawn_tab == SpawnTab::Dinos)
+            .and_then(|sel| atlas.dinos.iter().find(|d| d.name == sel && !d.diet.is_empty()));
+        let has_stat = card.is_some();
         let stat_h = if has_stat { 92.0 } else { 0.0 };
-        let scroll_bar_h = 22.0;
-        let list_h = (y + h - cy - stat_h - scroll_bar_h - 10.0).max(40.0);
-        let row_h = 22.0;
+        let list_top = cy;
+        let list_h = (y + h - cy - stat_h - 8.0).max(40.0);
+        let row_h = if self.spawn_tab == SpawnTab::Dinos { 30.0 } else { 22.0 };
         let max_rows = (list_h / row_h).floor() as usize;
+        let shown_rows;
 
         match self.spawn_tab {
             SpawnTab::Dinos => {
-                let matches = atlas.search_dinos(&self.spawn_search);
-                let start = self.spawn_scroll.min(matches.len().saturating_sub(1));
-                for &idx in matches.iter().skip(start).take(max_rows) {
-                    let d = &atlas.dinos[idx];
-                    let active = self.selected_dino == Some(idx);
-                    let label = if d.wild_count > 0 {
-                        format!("{} ({})", d.name, d.wild_count)
-                    } else {
-                        d.name.clone()
+                let search = self.spawn_search.trim().to_ascii_lowercase();
+                let species = if self.heat.status(now) == HeatStatus::NoCounts { &[][..] } else { self.heat.species() };
+                let total: u32 = species.iter().map(|s| s.count).sum();
+                let most = species.first().map_or(1, |s| s.count).max(1);
+                let all = (!species.is_empty() && search.is_empty()).then(|| (ALL.to_string(), total, String::new()));
+                let rows: Vec<(String, u32, String)> = all
+                    .into_iter()
+                    .chain(
+                        species
+                            .iter()
+                            .filter(|s| s.name.to_ascii_lowercase().contains(&search))
+                            .map(|s| (s.name.clone(), s.count, s.path.clone())),
+                    )
+                    .collect();
+                shown_rows = rows.len();
+                self.spawn_scroll = self.spawn_scroll.min(rows.len().saturating_sub(max_rows));
+                self.heat_rows = rows.iter().map(|r| r.0.clone()).collect();
+                for (idx, (name, count, path)) in rows.iter().enumerate().skip(self.spawn_scroll).take(max_rows) {
+                    let row = SpeciesRow {
+                        name: heat::label(name),
+                        path,
+                        count: *count,
+                        // How this species compares with the most numerous one.
+                        share: (name != ALL).then(|| *count as f32 / most as f32),
+                        active: self.heat.selection.as_deref() == Some(name.as_str()),
                     };
-                    self.draw_list_row(ctx, x + pad, cy, iw, row_h - 2.0, &truncate_chars(&label, 26), active, HitId::SpawnItem(idx));
+                    self.draw_species_row(ctx, x + pad, cy, iw - SCROLLBAR_W, row_h - 3.0, &row, HitId::SpawnItem(idx));
                     cy += row_h;
                 }
-                if let Some(d) = self.selected_dino.and_then(|i| atlas.dinos.get(i)) {
+                if let Some(d) = card {
                     let sy = y + h - stat_h - 4.0;
                     draw_ark_box(ctx, x + pad, sy, iw, stat_h, false);
                     ctx.draw_styled_text(x + pad + 6.0, sy + 11.0, &truncate_chars(&d.name.to_ascii_uppercase(), 24), TextStyle::HeaderGoBold, FontKind::Small, 0.80, palette::ARK_HEADER_TEXT, TextAlign::Left, true);
@@ -1502,8 +1545,9 @@ impl MapUiState {
             }
             SpawnTab::Resources => {
                 let matches = atlas.search_resources(&self.spawn_search);
-                let start = self.spawn_scroll.min(matches.len().saturating_sub(1));
-                for &idx in matches.iter().skip(start).take(max_rows) {
+                shown_rows = matches.len();
+                self.spawn_scroll = self.spawn_scroll.min(matches.len().saturating_sub(max_rows));
+                for &idx in matches.iter().skip(self.spawn_scroll).take(max_rows) {
                     let r = &atlas.resources[idx];
                     let active = self.active_resources.contains(&r.id);
                     let label = if r.total_nodes > 0 {
@@ -1511,77 +1555,182 @@ impl MapUiState {
                     } else {
                         r.name.clone()
                     };
-                    self.draw_list_row(ctx, x + pad + 14.0, cy, iw - 14.0, row_h - 2.0, &truncate_chars(&label, 24), active, HitId::SpawnItem(idx));
+                    self.draw_list_row(ctx, x + pad + 14.0, cy, iw - 14.0 - SCROLLBAR_W, row_h - 2.0, &truncate_chars(&label, 24), active, HitId::SpawnItem(idx));
                     ctx.fill_rect(x + pad, cy + 4.0, 10.0, 10.0, Color::from_hex(&r.color_hex, 0.95));
                     cy += row_h;
                 }
             }
         }
 
-        // Scroll buttons remain visible even when a dino stat card is open
-        let sby = y + h - stat_h - scroll_bar_h - if has_stat { 6.0 } else { 2.0 };
-        self.draw_btn(ctx, x + pad, sby, tw, 18.0, "Up", false, HitId::SpawnScrollUp);
-        self.draw_btn(ctx, x + pad + tw + 4.0, sby, tw, 18.0, "Down", false, HitId::SpawnScrollDown);
+        // The list scrolls with the mouse wheel; the bar says where in it you are.
+        if shown_rows > max_rows && max_rows > 0 {
+            let track = max_rows as f32 * row_h - 3.0;
+            let (bx, thumb) = (x + pad + iw - 3.0, (track * max_rows as f32 / shown_rows as f32).max(12.0));
+            let at = self.spawn_scroll as f32 / (shown_rows - max_rows) as f32;
+            ctx.fill_rect(bx, list_top, 3.0, track, palette::ARK_HIGHLIGHT.with_alpha(0.16));
+            ctx.fill_rect(bx, list_top + (track - thumb) * at, 3.0, thumb, palette::ARK_HIGHLIGHT.with_alpha(0.85));
+        }
     }
 
-    pub(super) fn draw_spawn_overlays_fullmap(
-        &self,
-        ctx: &mut DrawList,
-        snap: &WorldHudSnapshot,
-        atlas: &MapAtlas,
-        vp: FullMapViewport,
-        show_spawns: bool,
-        show_resources: bool,
-    ) {
-        if show_spawns {
-            if let Some(d) = self.selected_dino.and_then(|i| atlas.dinos.get(i)) {
-                for z in &d.zones {
-                    let (wx1, wy1) = snap.gps.lat_lon_to_world(z.lat_min, z.lon_min);
-                    let (wx2, wy2) = snap.gps.lat_lon_to_world(z.lat_max, z.lon_max);
-                    let [u1, v1] = snap.gps.world_to_uv(wx1, wy1);
-                    let [u2, v2] = snap.gps.world_to_uv(wx2, wy2);
-                    let p1 = uv_to_fullmap_screen(u1, v1, vp);
-                    let p2 = uv_to_fullmap_screen(u2, v2, vp);
-                    let rx = p1[0].min(p2[0]).max(vp.x);
-                    let ry = p1[1].min(p2[1]).max(vp.y);
-                    let rx2 = p1[0].max(p2[0]).min(vp.x + vp.w);
-                    let ry2 = p1[1].max(p2[1]).min(vp.y + vp.h);
-                    if rx2 > rx && ry2 > ry {
-                        ctx.fill_rect(rx, ry, rx2 - rx, ry2 - ry, z.rarity.color(0.28));
-                        ctx.stroke_rect(rx, ry, rx2 - rx, ry2 - ry, 1.0, z.rarity.color(0.85));
-                    }
-                }
+    /// One species in the picker: its ARK dino icon in an item slot, name, live count and share.
+    fn draw_species_row(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, row: &SpeciesRow<'_>, id: HitId) {
+        let hover = self.hovering(x, y, w, h);
+        if row.active {
+            ctx.draw_nine_slice(x, y, w, h, 3.0, Color::rgba(1.0, 1.0, 1.0, 0.92), tex_ref(ArkUiTex::StatsBtnPressed));
+            draw_ark_box(ctx, x, y, w, h, true);
+        } else if hover {
+            ctx.draw_nine_slice(x, y, w, h, 3.0, Color::rgba(1.0, 1.0, 1.0, 0.85), tex_ref(ArkUiTex::StatsBtnHover));
+        }
+        let slot = h - 2.0;
+        ctx.draw_nine_slice(x + 2.0, y + 1.0, slot, slot, 3.0, Color::rgba(1.0, 1.0, 1.0, 0.95), tex_ref(ArkUiTex::ItemNormalBox));
+        let (ix, iy, side) = (x + 4.0, y + 3.0, slot - 4.0);
+        // ARK's silhouettes are dark art: they read on a lit tile.
+        ctx.fill_rect(ix, iy, side, side, palette::ARK_HIGHLIGHT.with_alpha(0.30));
+        if row.share.is_none() {
+            ctx.draw_ui_icon(ix, iy, side, side, palette::ARK_HEADER_TEXT, ArkUiTex::DinoPteroHead);
+        } else {
+            match species_icon::texture(row.path) {
+                // Still loading, or a species with no dossier entry.
+                TextureRef::ItemIcon { native_res: 0, .. } => ctx.draw_ui_icon(ix, iy, side, side, palette::ARK_HEADER_TEXT, ArkUiTex::DinoPteroHead),
+                icon => ctx.draw_textured_rect(ix, iy, side, side, 0.5, 0.5, 0.5, 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, 1.0), icon),
             }
         }
-        if show_resources {
-            for res in &atlas.resources {
-                if !self.active_resources.contains(&res.id) {
-                    continue;
-                }
-                let base = Color::from_hex(&res.color_hex, 0.45);
-                let ring = Color::from_hex(&res.color_hex, 0.90);
-                if !res.hotspots.is_empty() {
-                    let zoom_k = vp.zoom.sqrt().clamp(1.0, 2.2);
-                    for h in &res.hotspots {
-                        let (wx, wy) = snap.gps.lat_lon_to_world(h.lat, h.lon);
-                        let [u, v] = snap.gps.world_to_uv(wx, wy);
-                        let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
-                        if point_in_rect(sx, sy, vp.x + 4.0, vp.y + 4.0, vp.w - 8.0, vp.h - 8.0) {
-                            let r = (2.4 + (h.count as f32).sqrt().min(5.0) * 1.15) * zoom_k;
-                            ctx.fill_circle(sx, sy, r, 14, base);
-                            ctx.stroke_circle(sx, sy, r, 1.0, 14, ring);
-                        }
+        let tx = x + slot + 8.0;
+        let fg = if row.active { palette::ARK_HEADER_TEXT } else { palette::ARK_UI_TEXT };
+        let name_y = y + h * if row.share.is_some() { 0.40 } else { 0.5 };
+        ctx.draw_styled_text(tx, name_y, &truncate_chars(row.name, 20), TextStyle::UiSemiBold, FontKind::Small, 0.76, fg, TextAlign::Left, true);
+        ctx.draw_styled_text(x + w - 6.0, name_y, &row.count.to_string(), TextStyle::StatValue, FontKind::Small, 0.76, palette::ARK_HEADER_TEXT, TextAlign::Right, true);
+        if let Some(share) = row.share {
+            let bw = x + w - 6.0 - tx;
+            ctx.fill_rect(tx, y + h - 6.0, bw, 2.0, palette::ARK_HIGHLIGHT.with_alpha(0.14));
+            ctx.fill_rect(tx, y + h - 6.0, (bw * share).max(2.0), 2.0, palette::ARK_HIGHLIGHT.with_alpha(0.80));
+        }
+        self.hit_boxes.push(HitBox { x, y, w, h, id });
+    }
+
+    fn hovering(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
+        self.is_cursor_active() && point_in_rect(self.cursor[0], self.cursor[1], x, y, w, h)
+    }
+
+    /// An ARK panel tab: the lit one glows and carries the underline.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_tab(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, label: &str, active: bool, id: HitId) {
+        if active {
+            ctx.draw_ui_icon_blend(x, y, w, h, Color::rgba(0.65, 0.95, 1.0, 0.45), ArkUiTex::PanelTabTextGlow, BlendMode::Additive);
+        }
+        let fg = if active {
+            palette::ARK_HEADER_TEXT
+        } else if self.hovering(x, y, w, h) {
+            palette::ARK_UI_TEXT
+        } else {
+            palette::ARK_MUTED_TEXT
+        };
+        ctx.draw_styled_text(x + w * 0.5, y + h * 0.5 - 1.0, label, TextStyle::HeaderGoBold, FontKind::Small, if w < 80.0 { 0.66 } else { 0.80 }, fg, TextAlign::Center, true);
+        if active {
+            draw_ark_divider(ctx, x, y + h - 2.0, w);
+        } else {
+            ctx.fill_rect(x + 4.0, y + h - 1.0, w - 8.0, 1.0, palette::ARK_MUTED_TEXT.with_alpha(0.30));
+        }
+        self.hit_boxes.push(HitBox { x, y, w, h, id });
+    }
+
+    /// ARK's option checkbox, `side` square.
+    pub(super) fn draw_checkbox(&self, ctx: &mut DrawList, x: f32, y: f32, side: f32, on: bool) {
+        draw_ark_box(ctx, x, y, side, side, on);
+        if on {
+            ctx.fill_rect(x + 2.0, y + 2.0, side - 4.0, side - 4.0, palette::ARK_HIGHLIGHT.with_alpha(0.28));
+            let at = |u: f32, v: f32| (x + side * u, y + side * v);
+            let ((ax, ay), (bx, by), (cx, cy)) = (at(0.22, 0.52), at(0.42, 0.72), at(0.80, 0.28));
+            ctx.draw_line(ax, ay, bx, by, 2.0, palette::ARK_HEADER_TEXT);
+            ctx.draw_line(bx, by, cx, cy, 2.0, palette::ARK_HEADER_TEXT);
+        }
+    }
+
+    /// A labelled option the whole row toggles.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_check_row(&mut self, ctx: &mut DrawList, x: f32, y: f32, w: f32, h: f32, label: &str, on: bool, id: HitId) {
+        let side = (h - 2.0).clamp(10.0, 16.0);
+        if self.hovering(x, y, w, h) {
+            ctx.fill_rect(x - 2.0, y, w + 4.0, h, palette::ARK_HIGHLIGHT.with_alpha(0.12));
+        }
+        // Truncate so a narrow drawer never paints the label under the box.
+        let avail = (w - side - 8.0).max(0.0);
+        let mut shown = label.to_string();
+        while shown.chars().count() > 3 && ctx.measure_text(&shown, FontKind::Small, 0.76).0 > avail {
+            shown = truncate_chars(&shown, shown.chars().count() - 1);
+        }
+        let fg = if on { palette::TEXT_PRIMARY } else { palette::ARK_MUTED_TEXT };
+        ctx.draw_styled_text(x, y + h * 0.5, &shown, TextStyle::UiSemiBold, FontKind::Small, 0.76, fg, TextAlign::Left, true);
+        self.draw_checkbox(ctx, x + w - side, y + (h - side) * 0.5, side, on);
+        self.hit_boxes.push(HitBox { x, y, w, h, id });
+    }
+
+    fn draw_heat_fullmap(&self, ctx: &mut DrawList, snap: &WorldHudSnapshot, vp: FullMapViewport) {
+        let Some((_, _, field)) = self.heat.shown(Instant::now()) else { return };
+        heat::draw(ctx, field, [vp.x, vp.y, vp.w, vp.h], (vp.w / 150.0).max(4.0), |sx, sy| {
+            fullmap_screen_to_uv(sx, sy, vp).map(|(u, v)| snap.gps.uv_to_world(u, v))
+        });
+    }
+
+    /// The legend, the reason there is no heat, and the count under the cursor.
+    fn draw_heat_key(&self, ctx: &mut DrawList, snap: &WorldHudSnapshot, vp: FullMapViewport) {
+        let Some(selected) = self.heat.selection.as_deref() else { return };
+        let now = Instant::now();
+        // Clear of the latitude and longitude axis labels.
+        let (x, y) = (vp.x + vp.w - heat::LEGEND_W - 8.0, vp.y + vp.h - heat::LEGEND_H - 26.0);
+        let Some((name, total, field)) = self.heat.shown(now) else {
+            let text = match self.heat.status(now) {
+                HeatStatus::NoCounts => "This server sends no dino counts",
+                _ => "Counting wild dinos...",
+            };
+            draw_ark_box(ctx, x, y + heat::LEGEND_H - 24.0, heat::LEGEND_W, 24.0, false);
+            ctx.draw_styled_text(x + 9.0, y + heat::LEGEND_H - 12.0, text, TextStyle::UiSemiBold, FontKind::Small, 0.72, palette::ARK_UI_TEXT, TextAlign::Left, true);
+            return;
+        };
+        heat::draw_legend(ctx, x, y, name, total, field.peak);
+        if !self.interactive {
+            return;
+        }
+        let [cx, cy] = self.cursor;
+        let Some((u, v)) = fullmap_screen_to_uv(cx, cy, vp) else { return };
+        let (wx, wy) = snap.gps.uv_to_world(u, v);
+        let near = field.count_within(wx, wy);
+        if near == 0 {
+            return;
+        }
+        let what = if selected == ALL { "wild dinos" } else { selected };
+        let text = format!("{near} {what} within {}", heat::WITHIN_LABEL);
+        regions::draw_outlined_label(ctx, cx, cy + 22.0, &text, TextStyle::UiSemiBold, FontKind::Small, 0.80, palette::ARK_HEADER_TEXT, Color::hex(0x000000, 0.90), TextAlign::Center, true);
+    }
+
+    fn draw_resources_fullmap(&self, ctx: &mut DrawList, snap: &WorldHudSnapshot, atlas: &MapAtlas, vp: FullMapViewport) {
+        for res in &atlas.resources {
+            if !self.active_resources.contains(&res.id) {
+                continue;
+            }
+            let base = Color::from_hex(&res.color_hex, 0.45);
+            let ring = Color::from_hex(&res.color_hex, 0.90);
+            if !res.hotspots.is_empty() {
+                let zoom_k = vp.zoom.sqrt().clamp(1.0, 2.2);
+                for h in &res.hotspots {
+                    let (wx, wy) = snap.gps.lat_lon_to_world(h.lat, h.lon);
+                    let [u, v] = snap.gps.world_to_uv(wx, wy);
+                    let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
+                    if point_in_rect(sx, sy, vp.x + 4.0, vp.y + 4.0, vp.w - 8.0, vp.h - 8.0) {
+                        let r = (2.4 + (h.count as f32).sqrt().min(5.0) * 1.15) * zoom_k;
+                        ctx.fill_circle(sx, sy, r, 14, base);
+                        ctx.stroke_circle(sx, sy, r, 1.0, 14, ring);
                     }
-                } else {
-                    for &[lat2, lon2, dens] in &res.cells {
-                        let (wx, wy) = snap.gps.lat_lon_to_world(lat2 as f32 * 0.5, lon2 as f32 * 0.5);
-                        let [u, v] = snap.gps.world_to_uv(wx, wy);
-                        let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
-                        if point_in_rect(sx, sy, vp.x + 4.0, vp.y + 4.0, vp.w - 8.0, vp.h - 8.0) {
-                            let r = (3.0 + (dens as f32).min(8.0) * 1.4) * vp.zoom.sqrt();
-                            ctx.fill_circle(sx, sy, r, 16, base);
-                            ctx.stroke_circle(sx, sy, r, 1.0, 16, ring);
-                        }
+                }
+            } else {
+                for &[lat2, lon2, dens] in &res.cells {
+                    let (wx, wy) = snap.gps.lat_lon_to_world(lat2 as f32 * 0.5, lon2 as f32 * 0.5);
+                    let [u, v] = snap.gps.world_to_uv(wx, wy);
+                    let [sx, sy] = uv_to_fullmap_screen(u, v, vp);
+                    if point_in_rect(sx, sy, vp.x + 4.0, vp.y + 4.0, vp.w - 8.0, vp.h - 8.0) {
+                        let r = (3.0 + (dens as f32).min(8.0) * 1.4) * vp.zoom.sqrt();
+                        ctx.fill_circle(sx, sy, r, 16, base);
+                        ctx.stroke_circle(sx, sy, r, 1.0, 16, ring);
                     }
                 }
             }
@@ -1589,7 +1738,22 @@ impl MapUiState {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn draw_spawn_overlays_minimap(
+    fn draw_heat_minimap(&self, ctx: &mut DrawList, snap: &WorldHudSnapshot, rect: MinimapRect, pu: f32, pv: f32, zoom: f32, heading_up: bool) {
+        let Some((_, _, field)) = self.heat.shown(Instant::now()) else { return };
+        let uv_half = (0.5 / zoom.max(1.0)).min(0.5);
+        let rot = if heading_up { coords::heading_up_rot_rad(snap.player_yaw_deg) } else { 0.0 };
+        let (sin, cos) = rot.sin_cos();
+        let half = rect.half_size.max(1.0);
+        heat::draw(ctx, field, [rect.cx - half, rect.cy - half, half * 2.0, half * 2.0], 4.0, |sx, sy| {
+            // `project_to_minimap` backwards: screen offset to map UV.
+            let (rx, ry) = ((sx - rect.cx) / half, (sy - rect.cy) / half);
+            let inside = if rect.circular { rx * rx + ry * ry <= 0.99 } else { rx.abs() <= 0.99 && ry.abs() <= 0.99 };
+            inside.then(|| snap.gps.uv_to_world(pu + (rx * cos - ry * sin) * uv_half, pv + (rx * sin + ry * cos) * uv_half))
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_resources_minimap(
         &self,
         ctx: &mut DrawList,
         snap: &WorldHudSnapshot,
@@ -1599,48 +1763,30 @@ impl MapUiState {
         pv: f32,
         zoom: f32,
         heading_up: bool,
-        show_spawns: bool,
-        show_resources: bool,
     ) {
-        if show_spawns {
-            if let Some(d) = self.selected_dino.and_then(|i| atlas.dinos.get(i)) {
-                for z in &d.zones {
-                    let lat_c = (z.lat_min + z.lat_max) * 0.5;
-                    let lon_c = (z.lon_min + z.lon_max) * 0.5;
-                    let (wx, wy) = snap.gps.lat_lon_to_world(lat_c, lon_c);
+        for res in &atlas.resources {
+            if !self.active_resources.contains(&res.id) {
+                continue;
+            }
+            let fill = Color::from_hex(&res.color_hex, 0.55);
+            let ring = Color::from_hex(&res.color_hex, 0.90);
+            if !res.hotspots.is_empty() {
+                for h in &res.hotspots {
+                    let (wx, wy) = snap.gps.lat_lon_to_world(h.lat, h.lon);
                     let [u, v] = snap.gps.world_to_uv(wx, wy);
                     if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, zoom, heading_up, snap.player_yaw_deg, rect) {
-                        ctx.fill_circle(sx, sy, 8.0, 16, z.rarity.color(0.32));
-                        ctx.stroke_circle(sx, sy, 8.0, 1.0, 16, z.rarity.color(0.85));
+                        let r = 2.0 + (h.count as f32).sqrt().min(4.0) * 0.65;
+                        ctx.fill_circle(sx, sy, r, 12, fill);
+                        ctx.stroke_circle(sx, sy, r, 0.8, 12, ring);
                     }
                 }
-            }
-        }
-        if show_resources {
-            for res in &atlas.resources {
-                if !self.active_resources.contains(&res.id) {
-                    continue;
-                }
-                let fill = Color::from_hex(&res.color_hex, 0.55);
-                let ring = Color::from_hex(&res.color_hex, 0.90);
-                if !res.hotspots.is_empty() {
-                    for h in &res.hotspots {
-                        let (wx, wy) = snap.gps.lat_lon_to_world(h.lat, h.lon);
-                        let [u, v] = snap.gps.world_to_uv(wx, wy);
-                        if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, zoom, heading_up, snap.player_yaw_deg, rect) {
-                            let r = 2.0 + (h.count as f32).sqrt().min(4.0) * 0.65;
-                            ctx.fill_circle(sx, sy, r, 12, fill);
-                            ctx.stroke_circle(sx, sy, r, 0.8, 12, ring);
-                        }
-                    }
-                } else {
-                    for &[lat2, lon2, dens] in &res.cells {
-                        let (wx, wy) = snap.gps.lat_lon_to_world(lat2 as f32 * 0.5, lon2 as f32 * 0.5);
-                        let [u, v] = snap.gps.world_to_uv(wx, wy);
-                        if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, zoom, heading_up, snap.player_yaw_deg, rect) {
-                            let r = 2.5 + (dens as f32).min(5.0) * 0.7;
-                            ctx.fill_circle(sx, sy, r, 12, fill);
-                        }
+            } else {
+                for &[lat2, lon2, dens] in &res.cells {
+                    let (wx, wy) = snap.gps.lat_lon_to_world(lat2 as f32 * 0.5, lon2 as f32 * 0.5);
+                    let [u, v] = snap.gps.world_to_uv(wx, wy);
+                    if let Some([sx, sy]) = project_to_minimap(u, v, pu, pv, zoom, heading_up, snap.player_yaw_deg, rect) {
+                        let r = 2.5 + (dens as f32).min(5.0) * 0.7;
+                        ctx.fill_circle(sx, sy, r, 12, fill);
                     }
                 }
             }
@@ -1684,15 +1830,7 @@ impl MapUiState {
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_toggle_row(&mut self, ctx: &mut DrawList, x: f32, cy: &mut f32, w: f32, label: &str, on: bool, id: HitId) {
-        // Truncate the label to the space left of the toggle so narrow drawers
-        // (small logical viewports) never paint text over the button.
-        let label_avail = (w - 60.0).max(0.0);
-        let mut shown = label.to_string();
-        while shown.chars().count() > 3 && ctx.measure_text(&shown, FontKind::Small, 0.76).0 > label_avail {
-            shown = truncate_chars(&shown, shown.chars().count() - 1);
-        }
-        ctx.draw_text(x, *cy + 2.0, &shown, FontKind::Small, 0.76, palette::TEXT_PRIMARY);
-        self.draw_btn(ctx, x + w - 54.0, *cy, 54.0, 18.0, if on { "On" } else { "Off" }, on, id);
+        self.draw_check_row(ctx, x, *cy, w, 19.0, label, on, id);
         *cy += 21.0;
     }
 

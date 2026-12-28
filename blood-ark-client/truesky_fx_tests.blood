@@ -1,0 +1,97 @@
+namespace blood_ark_client
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo
+test "stock TrueSKY effects name the sky and cloud passes and their constants" {
+    provide { std.sys.Host } {
+    let .Some(root) = dxbc_find_ark_root() else { return }
+    let passes = ts_fx_load(root).passes
+    if passes.is_empty() { return }
+    let found = false
+    for i in 0..passes.len() {
+        if passes[i].name != "simul_gpu_sky/gpu_loss_compute/p0" { continue }
+        found = true
+        let .Some(r) = ts_reflect(passes[i].cs.view_of()) else { assert false; return }
+        let has_radius = false
+        for k in 0..r.consts.len() {
+            if r.consts[k].name == "planetRadiusKm" && r.consts[k].used { has_radius = true }
+        }
+        assert has_radius
+    }
+    assert found
+    }
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo
+test "a TrueSKY pass that names a shared vertex shader gets it" {
+    provide { std.sys.Host } {
+    let .Some(root) = dxbc_find_ark_root() else { return }
+    let passes = ts_fx_load(root).passes
+    if passes.is_empty() { return }
+    let whole = 0u64
+    for i in 0..passes.len() {
+        let name = passes[i].name.clone()
+        if name != "sky/illumination_buffer/p0" && name != "clouds/cloud_shadow/p0" { continue }
+        if !passes[i].vs.is_empty() && !passes[i].ps.is_empty() { whole += 1u64 }
+    }
+    assert whole == 2u64
+    }
+}
+
+/// Passes stock ARK's frame does not run here: multisampled variants, Simul's debug views,
+/// the CPU readback queries and the second-bounce light update.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo
+priv fn ts_unused_pass(name: str) -> bool {
+    name.contains("msaa") || name.contains("MS") || name.contains("_ms/") || name.starts_with("debug/")
+        || name.contains("queries") || name.contains("secondary_compute") || name.contains("resolve_depth")
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo
+test "every TrueSKY pass stock can run translates with no skipped instruction" {
+    provide { std.sys.Host } {
+    let .Some(root) = dxbc_find_ark_root() else { return }
+    let passes = ts_fx_load(root).passes
+    let out_dir: Option<str> = std.sys.Env.var("TRUESKY_WGSL_DIR")
+    let short = 0u64
+    for i in 0..passes.len() {
+        for st in 0u32..3u32 {
+            let dx = if st == 0u32 { passes[i].vs.view_of() } else if st == 1u32 { passes[i].ps.view_of() } else { passes[i].cs.view_of() }
+            if dx.len() == 0u64 { continue }
+            let name = passes[i].name.clone()
+            let .Some((wgsl, _info)) = dxbc_to_wgsl(dx, DxbcBindMap.default_map()) else {
+                dbg("untranslated $name $st")
+                short += 1u64
+                continue
+            }
+            if wgsl.contains("// skipped SM5") && !ts_unused_pass(name.clone()) {
+                dbg("skipped instructions in $name $st")
+                short += 1u64
+            }
+            if out_dir is .Some(dir) {
+                let file = name.replace("/", "+")
+                let _ = try { std.sys.Fs.write("$dir/$file.$st.wgsl", std.bytes.of_str(wgsl))? } catch { std.sys.IoError { .. } => () }
+            }
+        }
+    }
+    assert short == 0u64
+    }
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo
+test "every TrueSKY effect file is read, none dropped" {
+    provide { std.sys.Host } {
+    let .Some(root) = dxbc_find_ark_root() else { return }
+    let dir = "$root/Engine/Binaries/ThirdParty/Simul/Win64/shaderbin"
+    let entries: Vec<std.sys.DirEntry> = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => [] }
+    let dropped = 0u64
+    for i in 0..entries.len() {
+        let name = entries[i].name.clone()
+        if !name.ends_with(".fxo") { continue }
+        let bytes: Vec<u8> = try { std.sys.Fs.read("$dir/$name")? } catch { std.sys.IoError { .. } => [] }
+        if ts_fx_parse(name.clone(), bytes.view_of()) is .None {
+            dbg("unread $name")
+            dropped += 1u64
+        }
+    }
+    assert dropped == 0u64
+    }
+}

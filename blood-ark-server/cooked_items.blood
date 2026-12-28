@@ -264,6 +264,29 @@ pub fn read_cooked_subobject_f32(roots: ArkMapRoots, package_path: str, object_n
     cooked_f32(read_cooked_subobject_property(roots, package_path, object_name, prop)?.value)
 }
 
+/// @derived UE4.5 cooked class default subobject inheritance (CharMoveComp DefaultLandMovementMode)
+pub fn read_cooked_subobject_enum_name(roots: ArkMapRoots, package_path: str, object_name: str, prop: str) -> Option<str> needs { std.sys.Fs } {
+    let cur = package_path.clone()
+    for _ in 0..12 {
+        let .Some(raw) = read_cooked_package(roots, cur) else { return .None }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+        for i in 0..pkg.exports.len() {
+            if !pkg.name_is(pkg.exports[i].object_name, object_name) { continue }
+            if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) {
+                for j in 0..props.props.len() {
+                    let p = props.props[j]
+                    if !pkg.name_is(p.name, prop) { continue }
+                    if p.value is .Enum { v } { return .Some(pkg.name(v)) }
+                    if p.value is .Name { v } { return .Some(pkg.name(v)) }
+                }
+            }
+        }
+        cur = parent_blueprint_package(pkg)
+        if cur.is_empty() { break }
+    }
+    .None
+}
+
 /// Returns `true` when any `SCS_Node` export in `package_path`'s Blueprint chain declares a
 /// component with `VariableName == var_name` (e.g. `Gacha_Claus_Character_BP`'s `BaseInventory`).
 /// @derived UE4.5 cooked USimpleConstructionScript / USCS_Node::VariableName
@@ -427,7 +450,13 @@ fn read_ingredients(roots: ArkMapRoots, pkg: blood_ark_core.UassetPackage, v: bl
 /// Reads one item Blueprint's effective crafting recipe. `.None` when the cooked asset is missing.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
 pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe> needs { std.sys.Fs } {
-    let package_path = package_of_class_path(item_spec(kind).blueprint_path)
+    read_cooked_recipe_of(roots, kind, item_spec(kind).blueprint_path)
+}
+
+/// The same for a class outside the catalog, by its path.
+/// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements
+pub fn read_cooked_recipe_of(roots: ArkMapRoots, kind: u16, class_path: str) -> Option<CookedRecipe> needs { std.sys.Fs } {
+    let package_path = package_of_class_path(class_path)
     let ingredients: Option<Vec<CookedIngredient>> = .None
     let output: Option<i32> = .None
     let xp: Option<f32> = .None
@@ -613,6 +642,7 @@ pub struct ContainerProcessor {
     /// `bAutoActivateWhenFueled` (preserving bin): lights itself whenever fuel is present.
     pub auto_activate: bool
     pub replenishments: Vec<ContainerReplenishment>,
+    pub craft_speed: f32
 }
 
 @derive(Eq, Show)
@@ -835,6 +865,28 @@ pub fn read_cooked_container_blueprints(roots: ArkMapRoots, class_path: str) -> 
     out
 }
 
+/// Every item class a container burns or leaves behind.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ActiveRequiresFuelItems, FuelItemsConsumedGiveItems
+fn read_fuel_classes(roots: ArkMapRoots, package: str) -> Vec<str> needs { std.sys.Fs } {
+    let refs = Vec.new<Option<str>>()
+    let left = Vec.new<Option<str>>()
+    let cur = package.clone()
+    for _ in 0..12 {
+        let .Some(raw) = read_cooked_package(roots, cur) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        if default_object_props(pkg, raw.view_of()) is .Some(props) {
+            merge_cooked_item_refs(pkg, props, "ActiveRequiresFuelItems", mut refs)
+            merge_cooked_item_refs(pkg, props, "FuelItemsConsumedGiveItems", mut left)
+        }
+        cur = parent_blueprint_package(pkg)
+        if cur.is_empty() { break }
+    }
+    for i in 0..left.len() { refs.push(left[i].clone()) }
+    let out = Vec.new<str>()
+    for i in 0..refs.len() { if refs[i] is .Some(path) && !path.is_empty() && !out.contains(path) { out.push(path.clone()) } }
+    out
+}
+
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ConsumeFuel (0x009bc500), UPrimalInventoryComponent::CheckForAutoCraftBlueprints (0x0077bfe0)
 pub fn read_container_processor(roots: ArkMapRoots, class_path: str, recipes: RecipeBook, capacity: i32, defaults: Vec<CookedInventoryBlueprint>) -> Option<ContainerProcessor> needs { std.sys.Fs } {
     let cur = package_of_class_path(class_path)
@@ -905,5 +957,6 @@ pub fn read_container_processor(roots: ArkMapRoots, class_path: str, recipes: Re
         activation_distance: distance ?? 0.0f32,
         can_toggle, auto_activate,
         replenishments: read_container_replenishments(roots, class_path),
+        craft_speed: 1.0f32,
     })
 }

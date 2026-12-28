@@ -616,6 +616,8 @@ impl ArmIkTargetHelper {
             finger_splay,
             weight,
             clav_follow: 0.75,
+            max_roll: crate::skeleton::CAST_ROLL,
+            max_bend: crate::skeleton::CAST_BEND,
         }
     }
 }
@@ -870,6 +872,8 @@ fn eval_raw(recipe: &CastRecipe, ev: &CastShowEvent, t: f32, rig_kind: RigKind) 
             finger_splay: l_splay,
             weight: blend_weight,
             clav_follow: 0.85,
+            max_roll: crate::skeleton::CAST_ROLL,
+            max_bend: crate::skeleton::CAST_BEND,
         },
         right_target: ArmIkTarget {
             wrist_pos: r_target_pos,
@@ -880,6 +884,8 @@ fn eval_raw(recipe: &CastRecipe, ev: &CastShowEvent, t: f32, rig_kind: RigKind) 
             finger_splay: r_splay,
             weight: blend_weight,
             clav_follow: 0.85,
+            max_roll: crate::skeleton::CAST_ROLL,
+            max_bend: crate::skeleton::CAST_BEND,
         },
         pelvis_drop_cm: drop_cm,
         lean_fwd_rad: lean,

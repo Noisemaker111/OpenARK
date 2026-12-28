@@ -15,21 +15,23 @@ pub const DEPLOY_APPEAR_MS: u32 = 820;
 /// Timed right as the hand curls closed around the tether and pulls it back into the book!
 pub const RECLAIM_VANISH_MS: u32 = 760;
 
-/// Minimum and maximum duration for a first-time species discovery scene (10 s .. 60 s).
-pub const DISCOVER_MIN_MS: u32 = 10_000;
-pub const DISCOVER_MAX_MS: u32 = 60_000;
+/// Minimum and maximum duration for a first-time species discovery scene (2 s .. 12 s).
+pub const DISCOVER_MIN_MS: u32 = 2_000;
+pub const DISCOVER_MAX_MS: u32 = 12_000;
 
 /// What kind of show the motion engine should play.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
 pub enum CastAction {
+    /// A ping with a book in hand learning a dino: brief, on the dino alone.
+    Scan,
     /// Outward summon from book onto target rune (`appear_ms` = `DEPLOY_APPEAR_MS`).
     #[default]
     Deploy,
     /// Inward pull from live dino back into book (`appear_ms` = `RECLAIM_VANISH_MS`).
     Reclaim,
-    /// First-time species discovery sequence (`10_000..=60_000 ms`, pausable/cancellable).
+    /// First-time species discovery sequence (`2_000..=12_000 ms`, pausable/cancellable).
     DiscoverStart,
     /// Discovery finished cleanly — play final seal burst and return camera smoothly.
     DiscoverComplete,
@@ -117,7 +119,7 @@ pub struct CastShowEvent {
     pub target_pos: [f32; 3],
     pub target_normal: [f32; 3],
     pub radius_uu: f32,
-    /// Show duration in milliseconds (`10_000..=60_000` for discover, `~1200..2600` deploy/reclaim).
+    /// Show duration in milliseconds (`2_000..=12_000` for discover, `~1200..2600` deploy/reclaim).
     pub duration_ms: u32,
     /// Offset from show start when the server spawns (`Deploy`) or removes (`Reclaim`) the dino.
     pub appear_ms: u32,

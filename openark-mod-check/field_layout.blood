@@ -1,0 +1,188 @@
+/// Where each field lies in the Linux server. The Windows program's own debug data lists every member of every class,
+/// shown and hidden, with its type; the Linux compiler lays the same members out by its own published rules (Itanium
+/// C++ ABI): what follows a class or a run of single bits may use the room left at its end.
+/// @derived ShooterGameServer.pdb; ark-server-abi/src/offsets.rs holds the offsets read out of the Linux program
+/// that this is held to in `layout_tests.blood`.
+namespace openark_mod_check
+
+/// A field's byte and, of a yes-or-no kept in one bit, its bit.
+@derive(Copy, Eq, Show)
+pub struct FieldPlace { pub at: u64, pub bit: Option<u64> }
+
+priv struct Member { priv at: u64, priv bits: u64, priv size: u64, priv kind: str, priv name: str, priv count: u64 }
+
+priv struct Base { priv of: str, priv name: str, priv size: u64, priv at: u64 }
+
+priv struct Listed { priv size: u64, priv bases: Vec<Base>, priv members: Map<str, Vec<Member>> }
+
+pub struct LaidOut {
+    pub size: u64
+    /// Where the next class's own fields may begin.
+    pub used: u64
+    pub align: u64
+    pub places: Vec<(str, FieldPlace)>
+}
+
+pub struct Layouts { priv listed: Map<str, Listed>, priv done: Map<str, LaidOut> }
+
+/// `text` is what `openark pdb server fields` prints for each class and struct, one after another.
+pub fn read_members(text: str) -> Layouts {
+    let out = Layouts { listed: Map.new(), done: Map.new() }
+    let name = ""
+    let now = Listed { size: 0, bases: [], members: Map.new() }
+    let section = ""
+    let group: Vec<Member> = []
+    for line in text.lines() {
+        if line.starts_with("class ") || line.starts_with("struct ") {
+            if !name.is_empty() {
+                now.members.insert(section.clone(), std.mem.replace(mut group, []))
+                out.listed.insert(name.clone(), std.mem.replace(mut now, Listed { size: 0, bases: [], members: Map.new() }))
+            }
+            name = line.split(" ")[1].clone()
+            section = name.clone()
+            let s = line.find("size ") ?? 0
+            now.size = if s > 0 { parse_hex(line[s + 5..line.len()]) } else { 0 }
+        } else if line.starts_with("  // fields of ") {
+            now.members.insert(section.clone(), std.mem.replace(mut group, []))
+            section = line[15..line.len()].clone()
+        } else if line.starts_with("  // ") && line.contains(" : base ") {
+            let a = line.find(" : base ") ?? 0
+            let b = line.find(", at 0x") ?? 0
+            let c = line.find(", size ") ?? 0
+            if b > a && c > b { now.bases.push(Base { of: line[5..a].clone(), name: line[a + 8..b].clone(), at: parse_hex(line[b + 5..c]), size: parse_hex(line[c + 7..line.len()]) }) }
+        } else if line.starts_with("  0x") && line.ends_with(";") {
+            if member_in(line) is .Some(m) { group.push(m) }
+        }
+    }
+    if !name.is_empty() {
+        now.members.insert(section.clone(), move group)
+        out.listed.insert(name.clone(), move now)
+    }
+    out
+}
+
+/// `  0x054.18  +0x4     unsigned int bAllowRemovalFromInventory : 1;`
+priv fn member_in(line: str) -> Option<Member> {
+    let size_at = line.find("+0x") ?? 0
+    if size_at == 0 { return .None }
+    let gap = line.find_from(" ", size_at) ?? line.len()
+    let rest = line[gap..line.len() - 1].trim().clone()
+    let bits = 0u64
+    let colon = last_of(rest, " : ")
+    if line[2..size_at].contains(".") && colon > 0 {
+        bits = std.num.parse_u64(rest[colon + 3..rest.len()]) ?? 1
+        rest = rest[0..colon].clone()
+    }
+    let space = last_of(rest, " ")
+    let name = rest[space + 1..rest.len()].clone()
+    let count = 1u64
+    let open = name.find("[") ?? 0
+    if open > 0 {
+        count = std.num.parse_u64(name[open + 1..name.len() - 1]) ?? 1
+        name = name[0..open].clone()
+    }
+    .Some(Member { at: parse_hex(line[2..size_at]), bits, size: parse_hex(line[size_at + 1..gap]), kind: rest[0..space].clone(), name: move name, count })
+}
+
+priv fn last_of(s: str, what: str) -> u64 {
+    let at = 0u64
+    let i = 0u64
+    while i + what.len() <= s.len() {
+        if s.is_char_boundary(i) && s.is_char_boundary(i + what.len()) && s[i..i + what.len()] == what { at = i }
+        i += 1
+    }
+    at
+}
+
+priv fn up_to(v: u64, align: u64) -> u64 { (v + align - 1) / align * align }
+
+/// How much room one of a type takes, and what its place must divide by.
+priv fn Layouts.room(mut l: Layouts, named: str, size: u64) -> (u64, u64) {
+    let kind = named.replace("const ", "").trim().clone()
+    if kind.ends_with("*") || kind.ends_with("&") { return (8, 8) }
+    match kind {
+        "bool" | "char" | "unsigned char" | "signed char" => { return (1, 1) }
+        "short" | "unsigned short" => { return (2, 2) }
+        "int" | "unsigned int" | "float" | "long" | "unsigned long" => { return (4, 4) }
+        "double" | "__int64" | "unsigned __int64" => { return (8, 8) }
+        "FTransform" | "FQuat" | "FVector4" | "FMatrix" | "FPlane" => { return (size, 16) }
+        _ => {}
+    }
+    if l.listed.contains(kind) {
+        let known = l.lay(kind)
+        return (known.size, known.align)
+    }
+    if kind.starts_with("TEnumAsByte") { return (1, 1) }
+    if kind.starts_with("E") && size <= 8 { return (size, size) }
+    if kind.starts_with("TWeakObjectPtr") || kind.starts_with("TSubclassOf<") && size == 4 { return (size, 4) }
+    (size, if size % 8 == 0 { 8 } else if size % 4 == 0 { 4 } else if size % 2 == 0 { 2 } else { 1 })
+}
+
+pub fn Layouts.lay(mut l: Layouts, name: str) -> LaidOut {
+    if l.done.get_cloned(name) is .Some(known) { return known }
+    let .Some(c) = l.listed.get_cloned(name) else { return LaidOut { size: 0, used: 0, align: 1, places: [] } }
+    let places: Vec<(str, FieldPlace)> = []
+    let at = 0u64
+    let align = 1u64
+    for b in c.bases {
+        if b.of != name { continue }
+        if l.listed.contains(b.name) {
+            let up = l.lay(b.name)
+            at = up_to(at, up.align)
+            for (field, p) in up.places { places.push((field.clone(), FieldPlace { at: at + p.at, bit: p.bit })) }
+            at += up.used
+            align = std.num.max(align, up.align)
+        } else {
+            at = up_to(at, 8) + b.size
+            align = std.num.max(align, 8)
+        }
+    }
+    // where the next single bit goes, while a run of them lasts
+    let bit: Option<u64> = .None
+    let own = c.members.get_cloned(name) ?? []
+    for m in own {
+        if m.bits > 0 {
+            let unit = m.size * 8
+            let p = match bit { .Some(b) => b, .None => at * 8 }
+            if p / unit != (p + m.bits - 1) / unit { p = up_to(p, unit) }
+            align = std.num.max(align, m.size)
+            places.push((m.name.clone(), FieldPlace { at: p / 8, bit: .Some(p % 8) }))
+            bit = .Some(p + m.bits)
+            at = (p + m.bits + 7) / 8
+            continue
+        }
+        bit = .None
+        let one = m.size / std.num.max(m.count, 1)
+        let (size, need) = l.room(m.kind, one)
+        at = up_to(at, need)
+        places.push((m.name.clone(), FieldPlace { at, bit: .None }))
+        at += size * m.count
+        align = std.num.max(align, need)
+    }
+    let out = LaidOut { size: up_to(at, align), used: at, align, places: move places }
+    l.done.insert(name.clone(), out.clone())
+    out
+}
+
+/// The same classes and structs, each field now with its place. `symbols` gives each class's name in the program.
+pub fn with_places(classes: Vec<GameClass>, symbols: str, text: str) -> Vec<GameClass> {
+    let l = read_members(text)
+    let full: Map<str, str> = Map.new()
+    for line in symbols.lines() {
+        let at = line.find("Z_Construct_UClass_") ?? 0
+        if at == 0 || line.contains("_NoRegister") { continue }
+        let end = line.find_from(" ", at) ?? line.len()
+        full.insert(engine_name(line[at + 19..end]), line[at + 19..end].clone())
+    }
+    let out: Vec<GameClass> = []
+    for c in classes {
+        if c.what == .Function { out.push(c.clone()); continue }
+        let cpp = if c.what == .Struct { "F${c.name}" } else { full.lookup(c.name) ?? "" }
+        let laid = l.lay(cpp)
+        let where_: Map<str, FieldPlace> = Map.new()
+        for (field, p) in laid.places { where_.insert(field.clone(), p) }
+        let fields: Vec<GameField> = [GameField { place: where_.lookup(if where_.contains(f.name) { f.name } else { "${f.name}_DEPRECATED" }), ..f.clone() } for f in c.fields]
+        out.push(GameClass { name: c.name.clone(), parent: c.parent.clone(), what: c.what, fields: move fields, size: laid.size })
+    }
+    out
+}

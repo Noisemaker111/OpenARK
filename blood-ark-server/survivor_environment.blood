@@ -19,6 +19,9 @@ pub struct SurvivorEnvironment {
     pub submerged_depth: f32,
     /// Highest point of each airborne survivor's current fall, by actor.
     pub falls: Vec<(u64, f32)>,
+    /// When each survivor's landing was last announced, and when a new body was made.
+    pub landed_ms: Map<u64, u64>,
+    pub body_made_ms: Map<u64, u64>,
     /// World seconds of each survivor's last transfer-all and drop-all, by Steam id.
     pub transfer_all_secs: Map<u64, f64>,
     pub drop_all_secs: Map<u64, f64>,
@@ -37,6 +40,8 @@ pub struct SurvivorEnvironment {
     pub breathing: Vec<BreathingGear>,
     /// Gear whose cooked `EquippedBuff` the wearer's client runs, with the buff's package.
     pub worn_buffs: Vec<(u16, str)>,
+    /// Buff packages whose wearer can walk the sea floor.
+    pub sea_walkers: Vec<str>,
     /// What the skins on each saved survivor's worn items give.
     pub skin_buffs: Map<u64, Vec<SkinBuff>>,
     pub shelter: ShelterState,
@@ -44,7 +49,7 @@ pub struct SurvivorEnvironment {
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter fall state before cooked defaults are read
 pub fn SurvivorEnvironment.empty() -> SurvivorEnvironment {
-    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>(), shelter: ShelterState.empty() }
+    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), landed_ms: Map.new<u64, u64>(), body_made_ms: Map.new<u64, u64>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), sea_walkers: Vec.new<str>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>(), shelter: ShelterState.empty() }
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent SubmergedOxygenDecreaseSpeed
@@ -81,6 +86,7 @@ fn ArkServer.load_breathing_gear(mut srv: ArkServer, roots: ArkMapRoots) needs {
         let buff = read_cooked_class_reference(roots, g.blueprint_path, "EquippedBuff")
         if buff.is_empty() { continue }
         srv.environment.worn_buffs.push((kind, buff.clone()))
+        srv.note_buff_walks(roots, buff)
         let chain = Vec.new<ChainLink>()
         push_class_chain(roots, buff.clone(), mut chain)
         let air = chain_f32(chain, "ValuesToAddPerSecond", 3i32, 0.0f32)
@@ -125,8 +131,9 @@ fn ArkServer.clear_fall(mut srv: ArkServer, ai: u64) {
 
 /// One on-foot move: remembers the top of a fall and charges the landing. The speed is the free
 /// fall from that height, so packet timing does not change it.
+/// Answers whether this move ended a fall on the ground.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeFallingDamage (0x004faf90)
-fn ArkServer.track_fall(mut srv: ArkServer, ai: u64, z: f32, mode: u8) {
+fn ArkServer.track_fall(mut srv: ArkServer, ai: u64, z: f32, mode: u8) -> bool {
     let at: Option<u64> = for i in 0..srv.environment.falls.len() {
         let (who, _) = srv.environment.falls[i]
         if who == ai { break .Some(i) }
@@ -138,16 +145,29 @@ fn ArkServer.track_fall(mut srv: ArkServer, ai: u64, z: f32, mode: u8) {
         } else {
             srv.environment.falls.push((ai, z))
         }
-        return
+        return false
     }
-    let .Some(i) = at else { return }
-    let (_, top) = srv.environment.falls.remove(i) catch { std.NotFound { .. } => return }
+    let .Some(i) = at else { return false }
+    let (_, top) = srv.environment.falls.remove(i) catch { std.NotFound { .. } => return false }
     let limit = srv.environment.max_fall_speed
-    if mode == MODE_SWIMMING || top <= z || !(limit > 0.0f32) || srv.gameplay.is_dead[ai] != 0u8 { return }
+    if mode == MODE_SWIMMING || top <= z || !(limit > 0.0f32) || srv.gameplay.is_dead[ai] != 0u8 { return mode == MODE_WALKING }
     let speed = std.f32.sqrt(2.0f32 * -GRAVITY_Z * (top - z))
-    if speed <= limit { return }
+    if speed <= limit { return true }
     let damage = srv.environment.fall_damage_multiplier * (speed - limit) / limit
     let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, -1i32, damage, 0.0f32)
+    true
+}
+
+/// Everyone who sees survivor `pi`, and `pi` too, plays the landing. Not again within 0.3 s, and not
+/// for a body made less than 1.25 s ago.
+/// @derived ShooterGameServer.pdb APrimalCharacter::OnLanded (0x004fbc20) LastNetDidLand, CreationTime, LandedAnim (PlayerPawnTest Human-Jump-Land_Montage)
+fn ArkServer.announce_landing(mut srv: ArkServer, pi: u64, ai: u64) {
+    let now = srv.last_now_ms
+    if srv.environment.landed_ms.lookup(ai) is .Some(last) && now <= last + 300u64 { return }
+    if srv.environment.body_made_ms.lookup(ai) is .Some(made) && now <= made + 1250u64 { return }
+    let _ = srv.environment.landed_ms.insert(ai, now)
+    let _ = srv.send_char_rpc(pi, "NetDidLand", Vec.new<RepPropValue>())
+    srv.multicast_pawn_rpc(pi, "NetDidLand", Vec.new<RepPropValue>())
 }
 
 /// Breath runs out under water, then health; it comes back in the air.

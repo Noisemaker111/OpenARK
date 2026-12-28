@@ -125,9 +125,10 @@ fn measure_arm(_skel: &Skeleton, ref_cs: &[Transform], arm: &mut ArmRig) {
     };
     let palm_norm = match (idx_k, lit_k) {
         (Some(ix), Some(lt)) => {
-            // Left hand: fwd x (little -> index) points out of the palm face; mirrored for right!
+            // Component space is (+X left, +Y forward, +Z up), mirrored against the usual handedness: the
+            // left palm faces along (little -> index) x fwd, the side the thumb and relaxed fingers lie on.
             let side = (ix - lt).normalized_or(Vec3::Y);
-            let n = if arm.is_left { fwd.cross(side) } else { side.cross(fwd) };
+            let n = if arm.is_left { side.cross(fwd) } else { fwd.cross(side) };
             n.normalized_or(if arm.is_left { -Vec3::X } else { Vec3::X })
         }
         _ => if arm.is_left { -Vec3::X } else { Vec3::X },
@@ -316,7 +317,15 @@ pub struct ArmIkTarget {
     pub weight: f32,
     /// Shoulder/clavicle lift boost (`0.0..=1.0`).
     pub clav_follow: f32,
+    /// Most the wrist may roll either way from the rest forearm, radians.
+    pub max_roll: f32,
+    /// Most the wrist may bend off the line of the forearm, radians.
+    pub max_bend: f32,
 }
+
+/// The roll a casting wrist keeps to; a hand holding or turning something goes further.
+pub const CAST_ROLL: f32 = 0.908;
+pub const CAST_BEND: f32 = 0.419;
 
 pub fn solve_arm_ik(
     skel: &Skeleton,
@@ -400,8 +409,8 @@ pub fn solve_arm_ik(
     let ref_h_q = ref_cs[h_idx].quat();
     let forearm_dir = (cs[h_idx].translation() - cs[l_idx].translation()).normalized_or(Vec3::Y);
     let raw_pf = target.palm_fwd.normalized_or(forearm_dir);
-    // Tight natural wrist bend clamp (<= 24° off forearm axis) — prevents swan-neck kinks!
-    let max_wrist_rad = 24.0f32.to_radians();
+    // Wrist bend clamp (`max_bend`) — prevents swan-neck kinks!
+    let max_wrist_rad = target.max_bend;
     let pf = {
         let d = forearm_dir.dot(raw_pf).clamp(-1.0, 1.0);
         let ang = d.acos();
@@ -434,8 +443,8 @@ pub fn solve_arm_ik(
     let proj = forearm_dir * qv.dot(forearm_dir);
     let twist_unclamped = Quat::new(proj.x, proj.y, proj.z, raw_rel_cs.w).normalized();
     let twist_half = twist_unclamped.w.clamp(-1.0, 1.0).acos();
-    // Clamp axial roll <= 52° (0.454 rad half-angle) to prevent candy-wrapper skin collapses!
-    let max_twist_half = 0.454f32;
+    // Clamp axial roll (`max_roll`) to prevent candy-wrapper skin collapses!
+    let max_twist_half = target.max_roll * 0.5;
     let clamped_twist = if twist_half > max_twist_half {
         Quat::IDENTITY.slerp(twist_unclamped, max_twist_half / twist_half)
     } else {
@@ -457,7 +466,8 @@ pub fn solve_arm_ik(
     apply_cs_rotation(skel, local, cs, h_idx, wrist_delta, 1.0);
 
     // 5. Anatomical finger curl & splay across all 5 fingers (computed directly from each finger's rest axis!).
-    let palm_norm_cur = hand_delta_from_ref.rotate(arm.rest_palm_normal).normalized_or(Vec3::X);
+    // The palm as the wrist really ended up: a clamped wrist stops short of the one asked for.
+    let palm_norm_cur = cs[h_idx].quat().mul(ref_h_q.conj()).rotate(arm.rest_palm_normal).normalized_or(Vec3::X);
     for (fi, chain) in arm.fingers.iter().enumerate() {
         let curl = target.finger_curl[fi];
         let splay_factor = match fi {
@@ -474,7 +484,7 @@ pub fn solve_arm_ik(
                 let f_dir = (c_pos - b_pos).normalized_or(pf);
                 // Curl axis lies in palm plane perpendicular to finger direction -> bends straight toward palm!
                 let curl_axis = f_dir.cross(palm_norm_cur).normalized_or(Vec3::Y);
-                let sign = if fi == 0 { -0.75 } else { 1.0 };
+                let sign = if fi == 0 { 0.75 } else { 1.0 };
                 let phal_scale = match pi { 0 => 0.72, 1 => 1.0, _ => 0.85 };
                 let q_curl = Quat::from_axis_angle(curl_axis, curl * phal_scale * sign * w);
                 let q_splay = if pi == 0 {

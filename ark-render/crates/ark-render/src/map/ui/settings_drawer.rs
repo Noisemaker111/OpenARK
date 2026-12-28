@@ -3,7 +3,7 @@
 //! once (lazily, when the Performance tab first draws or toggles); rendering
 //! never reads the options file, and toggling merges with the launcher before saving.
 
-use super::{HitBox, HitId, MapUiState, SettingsTab, point_in_rect, truncate_chars};
+use super::{HitBox, HitId, MapUiState, SettingsTab, point_in_rect};
 use crate::hud::ark_ui::{draw_ark_box, draw_ark_divider};
 use crate::hud::canvas::{FontKind, palette};
 use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
@@ -127,18 +127,14 @@ impl MapUiState {
             ("HUD", SettingsTab::Hud),
             ("Perf", SettingsTab::Performance),
         ];
-        let tw = (iw - 12.0) / 5.0;
-        for (i, (lbl, tab)) in tabs.iter().enumerate() {
-            self.draw_btn(
-                ctx,
-                x + pad + i as f32 * (tw + 3.0),
-                cy,
-                tw,
-                20.0,
-                lbl,
-                self.settings_tab == *tab,
-                HitId::SetTab(*tab),
-            );
+        // Tabs share the row by the length of their names, so the long ones never run together.
+        let spare = iw - 12.0;
+        let chars: usize = tabs.iter().map(|(lbl, _)| lbl.len() + 2).sum();
+        let mut tx = x + pad;
+        for (lbl, tab) in tabs.iter() {
+            let tw = spare * (lbl.len() + 2) as f32 / chars as f32;
+            self.draw_tab(ctx, tx, cy, tw, 20.0, lbl, self.settings_tab == *tab, HitId::SetTab(*tab));
+            tx += tw + 3.0;
         }
         cy += 28.0;
 
@@ -503,30 +499,7 @@ impl MapUiState {
         on: bool,
         id: HitId,
     ) {
-        let label_avail = (w - 60.0).max(0.0);
-        let mut shown = label.to_string();
-        while shown.chars().count() > 3 && ctx.measure_text(&shown, FontKind::Small, 0.76).0 > label_avail {
-            shown = truncate_chars(&shown, shown.chars().count() - 1);
-        }
-        ctx.draw_text(
-            x,
-            y + ((row_h - 11.0) * 0.5).max(0.0),
-            &shown,
-            FontKind::Small,
-            0.76,
-            palette::TEXT_PRIMARY,
-        );
-        let btn_h = (row_h - 3.0).clamp(10.0, 18.0);
-        self.draw_btn(
-            ctx,
-            x + w - 54.0,
-            y + ((row_h - btn_h) * 0.5).max(0.0),
-            54.0,
-            btn_h,
-            if on { "On" } else { "Off" },
-            on,
-            id,
-        );
+        self.draw_check_row(ctx, x, y, w, row_h - 1.0, label, on, id);
     }
 
     fn draw_fps_cap_section(&mut self, ctx: &mut DrawList, x: f32, cy: &mut f32, w: f32, cfg: &MapSettings) {
