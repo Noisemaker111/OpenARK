@@ -1,4 +1,4 @@
-"""Which of ARK's functions the answers about its screens and effects hang on.
+"""Which of ARK's functions the answers about its screens, effects, animations and the wire hang on.
 
     python client-answers/reached.py <screens|effects|wire|animations> ran [<part of a name>]     every function of the client's list that runs while one is made, played and painted
     python client-answers/reached.py <screens|effects|wire|animations> without                    does one again with each of them made to do nothing
