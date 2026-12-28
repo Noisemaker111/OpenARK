@@ -37,6 +37,7 @@ there	animation	FAnimMontageInstance::Stop
 there	animation	FAnimMontageInstance::Terminate
 there	animation	FAnimNode_BlendListBase::Initialize
 there	animation	FAnimNode_BlendListBase::Update
+there	animation	FAnimNode_BlendSpacePlayer::Initialize
 there	animation	FAnimNode_SequencePlayer::Initialize
 there	animation	FAnimNode_SequencePlayer::Update
 there	animation	FAnimNode_Slot::Evaluate
@@ -57,8 +58,14 @@ there	animation	FAnimationRuntime::ConvertPoseToAdditive
 there	animation	FAnimationRuntime::ConvertPoseToMeshRotation
 there	animation	FAnimationRuntime::FillWithRefPose
 there	animation	FAnimationRuntime::GetPoseFromAnimTrack
+exact	animation	FAnimationRuntime::GetPoseFromBlendSpace
 there	animation	FAnimationRuntime::NormalizeRotations
 exact	animation	FAnimationRuntime::TickBlendWeight
+there	animation	FFIRFilterTimeBased::CalculateFilteredOutput
+exact	animation	FFIRFilterTimeBased::GetFilteredData
+there	animation	FFIRFilterTimeBased::GetSafeCurrentStackIndex
+there	animation	FFIRFilterTimeBased::Initialize
+there	animation	FFIRFilterTimeBased::RefreshValidFilters
 there	animation	FPoseLinkBase::AttemptRelink
 there	animation	FQuatFloat32NoW::ToQuat
 there	animation	FQuatIntervalFixed32NoW::ToQuat
@@ -110,6 +117,16 @@ there	animation	UAnimSequence::IsValidAdditive
 there	animation	UAnimSequence::ResetRootBoneForRootMotion
 there	animation	UAnimSequence::RetargetBoneTransform
 there	animation	UAnimSequence::Serialize
+there	animation	UBlendSpace1D::GetRawSamplesFromBlendInput
+there	animation	UBlendSpace::GetGridSamplesFromBlendInput
+exact	animation	UBlendSpaceBase::GetAnimationLengthFromSampleData
+there	animation	UBlendSpaceBase::GetGridSampleInternal
+exact	animation	UBlendSpaceBase::GetNormalizedBlendInput
+exact	animation	UBlendSpaceBase::GetSamplesFromBlendInput
+there	animation	UBlendSpaceBase::InitializeFilter
+exact	animation	UBlendSpaceBase::InterpolateWeightOfSampleData
+exact	animation	UBlendSpaceBase::NormalizeSampleDataWeight
+exact	animation	UBlendSpaceBase::TickAssetPlayerInstance
 there	animation	USkeletalMeshComponent::RefreshBoneTransforms
 there	animation	USkeletalMeshComponent::TickPose
 there	animation	USkeleton::BuildSlotToGroupMap
@@ -650,6 +667,7 @@ exact	shared	FInterpCurve<FVector>::Eval
 exact	shared	FInterpCurve<float>::Eval
 there	shared	FInterpCurve<float>::GetPointIndexForInputValue
 exact	shared	FLinearColor::ToFColor
+there	shared	FMath::FInterpConstantTo
 there	shared	FMath::FInterpTo
 there	shared	FMatrix::GetScaleVector
 exact	shared	FMatrix::Inverse
@@ -911,7 +929,7 @@ there	widget	UWidgetTree::FindWidget
 16307 there	material	of the content
 14117 there	mesh	of the content
 1 there	moving picture	of the content
-15045 exact	moving picture	proven of the content
+15427 exact	moving picture	proven of the content
 5549 exact	sound	proven of the content
 2814 partly	particle system	partly proven of the content
 12952 partly	sound	partly proven of the content
