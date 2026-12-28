@@ -77,6 +77,7 @@ pub fn ArkServer.request_drag(mut srv: ArkServer, pi: u64) {
     if me >= srv.gameplay.is_dead.len() || me >= srv.actors.len() { return }
     if srv.gameplay.dragging[me] >= 0i32 {
         srv.gameplay.dragging[me] = -1i32
+        srv.weigh(me)
         return
     }
     if srv.gameplay.is_dead[me] != 0u8 || srv.gameplay.unconscious[me] != 0u8 || srv.gameplay.mounted_dino_idx[me] >= 0i32 { return }
@@ -100,6 +101,7 @@ pub fn ArkServer.request_drag(mut srv: ArkServer, pi: u64) {
     if best is .Some(t) {
         srv.gameplay.dragging[me] = t.to_i32()
         srv.gameplay.drag_started_ms[me] = srv.last_now_ms
+        srv.weigh(me)
     }
 }
 
@@ -113,6 +115,7 @@ pub fn ArkServer.drag_tick(mut srv: ArkServer) {
         let gone = t >= srv.gameplay.is_dead.len() || t >= srv.actors.len() || me >= srv.actors.len() || srv.actors.mode[t] == MODE_NONE
         if gone || srv.gameplay.is_dead[me] != 0u8 || srv.gameplay.unconscious[me] != 0u8 || (srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8) {
             srv.gameplay.dragging[me] = -1i32
+            srv.weigh(me)
             continue
         }
         let player = srv.actors.kind[t] == KIND_PLAYER

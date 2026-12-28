@@ -55,3 +55,47 @@ test "a glider worn on armour weighs on it, a plain skin does not, and a bluepri
         assert srv.gameplay.weight[0] == 0.05f32
     }
 }
+
+@tag("game-files")
+test "a mount bears its rider, a survivor the body they drag, and a baby's bag holds less" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Bears")
+        let .Some(kind) = srv.ensure_dino_species("Raptor_Character_BP_C") else { assert false; return }
+        let i = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 1i32, 0.0f32)
+        let ai = 0u64
+        let .Some(b) = srv.strain_of(i) else { assert false; return }
+        let _ = srv.inventories[ai].add_item(ITEM_STONE, 40u32, -1i32)
+        srv.weigh(ai)
+        srv.weigh(i)
+        let mine = srv.gameplay.weight[ai]
+        let bare = srv.gameplay.weight[i]
+        assert mine > 0.0f32 && b.rider_weight > 0.0f32
+
+        // On its back the survivor weighs on it, in its bag they take no room; off it, it is light again.
+        srv.gameplay.rider_actor_idx[i] = ai.to_i32()
+        srv.bear_load(i, b)
+        assert std.f32.abs(srv.gameplay.weight[i] - bare - mine * b.rider_weight) < 0.001f32
+        assert std.f32.abs(srv.load_of(.Actor { i }, srv.inventories[i]) - bare) < 0.001f32
+        srv.gameplay.rider_actor_idx[i] = -1i32
+        srv.bear_load(i, b)
+        assert std.f32.abs(srv.gameplay.weight[i] - bare) < 0.001f32
+
+        srv.gameplay.dragging[ai] = i.to_i32()
+        srv.weigh(ai)
+        assert std.f32.abs(srv.gameplay.weight[ai] - mine - srv.drag_weight_of(i)) < 0.001f32
+        srv.gameplay.dragging[ai] = -1i32
+        srv.weigh(ai)
+        assert std.f32.abs(srv.gameplay.weight[ai] - mine) < 0.001f32
+
+        srv.gameplay.is_baby[i] = 1u8
+        srv.gameplay.baby_age[i] = 0.25f32
+        srv.bear_load(i, b)
+        assert std.f32.abs(srv.inventories[i].max_weight - srv.gameplay.max_weight[i] * 0.25f32) < 0.001f32
+        srv.gameplay.baby_age[i] = 0.0f32
+        srv.bear_load(i, b)
+        assert srv.inventories[i].max_weight == b.least_bag && b.least_bag > 0.0f32
+        srv.gameplay.is_baby[i] = 0u8
+        srv.bear_load(i, b)
+        assert srv.inventories[i].max_weight == srv.gameplay.max_weight[i]
+    }
+}

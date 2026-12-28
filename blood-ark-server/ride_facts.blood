@@ -331,8 +331,8 @@ pub fn ArkServer.mount_dino(mut srv: ArkServer, rider: u64, di: u64) -> bool nee
     true
 }
 
-/// A mount carrying more than its weight stat does not move.
+/// A mount carrying as much as its weight stat, its rider with it, does not move.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent encumbrance: weight above MaxStatusValues[7] immobilises
-pub fn mount_overloaded(gp: ActorGameplay.SoA, rider: u64, dino: u64) -> bool {
-    gp.max_weight[dino] > 0.0f32 && gp.weight[dino] + gp.weight[rider] > gp.max_weight[dino]
+pub fn mount_overloaded(gp: ActorGameplay.SoA, dino: u64) -> bool {
+    gp.max_weight[dino] > 0.0f32 && gp.weight[dino] >= gp.max_weight[dino]
 }
