@@ -105,6 +105,8 @@ pub struct ServerBpRuntime {
     priv parked_placeholder: Option<blood_ark_bpvm.ArkNativeHost>
     priv scratch_args: Vec<blood_ark_bpvm.Value>
     pub loaded_uassets: Vec<str>
+    /// Every package `load_with_needs` has been asked for.
+    asked_packages: Set<str>
     pub tick_hooks: Vec<BpTickHook>
     pub actor_bindings: Vec<BpActorBinding>
     pub aot_enabled: bool
@@ -145,6 +147,7 @@ pub fn ServerBpRuntime.new(is_pve: bool) -> ServerBpRuntime {
         parked_placeholder: .Some(move placeholder),
         scratch_args: Vec.with_capacity<blood_ark_bpvm.Value>(8u64),
         loaded_uassets: Vec.new<str>(),
+        asked_packages: Set.new<str>(),
         tick_hooks: Vec.new<BpTickHook>(),
         actor_bindings: Vec.new<BpActorBinding>(),
         aot_enabled: false,
