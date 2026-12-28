@@ -1617,6 +1617,8 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || is_plain_native(lower)
         || has_engine_answer(lower)
         || has_thing_answer(lower)
+        || has_movement_answer(lower)
+        || has_gadget_answer(lower)
         || has_math_ext_thunk(lower)
         || has_gameplay_statics_thunk(lower)
         || has_world_ops_thunk(lower)
@@ -1667,6 +1669,12 @@ fn ArkNativeHost.call_native_in(
     let plain = (family == ANSWERED_NOWHERE || family == PLAIN) && is_plain_native(lower)
     if plain && target is .Some(whose) {
         if call_plain_native(mut host, whose, lower, args) is .Some(res) { return (res, PLAIN) }
+    }
+    if has_movement_answer(lower) {
+        if call_movement_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
+    }
+    if has_gadget_answer(lower) {
+        if call_gadget_answer(mut host, target, lower, args) is .Some(res) { return (res, family) }
     }
     if has_thing_answer(lower) {
         if call_thing_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }

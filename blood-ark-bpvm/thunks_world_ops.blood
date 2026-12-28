@@ -256,7 +256,8 @@ pub fn call_world_ops_thunk(
 
         // --- World & Network Time ---
         "getgametimeinseconds" => .Some(.Double(host.world_time_seconds()))
-        "timeseconds" => .Some(.Float(host.world_time_seconds().to_f32()))
+        // @derived ShooterGame.pdb UVictoryCore::TimeSeconds: a `double`, and nought without a world
+        "timeseconds" => .Some(.Double(if has_valid_world_arg(args) { host.world_time_seconds() } else { 0.0 }))
         "getworldsettings" => .Some(.Object(.Some(host.singleton_world_settings)))
         "getnetworktimeinseconds" => {
             // @derived ShooterGameServer.pdb UVictoryCore::GetNetworkTimeInSeconds: whoever asks, the game's own world answers
