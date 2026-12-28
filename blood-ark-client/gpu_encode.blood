@@ -724,7 +724,7 @@ priv fn ge_record_trace(mut r: GpuRenderer, camx: f32, camy: f32, camz: f32, exe
 
 /// Full 23-pass pure-Blood frame encoder and submitter (`WgpuFfi` only).
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
-pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do_readback: bool, bpr: u32) -> i32 needs { WgpuFfi } {
+pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do_readback: bool, bpr: u32) -> i32 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     if !r.initialized || target_view == 0u64 || uni.len() < 192u64 { return -1i32 }
     let nf = uni.len() / 4u64
     let nlim = if nf > 96u64 { 96u64 } else { nf }
@@ -957,7 +957,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
 
 /// Per-stage GPU/CPU breakdown profiler (`OPENARK_PROFILE=2`). Zero overhead when unused.
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
-pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8], pm: u32) -> i32 needs { WgpuFfi, std.sys.Clock, std.sys.Stdio } {
+pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8], pm: u32) -> i32 needs { std.sys.Env, std.sys.Fs, WgpuFfi, std.sys.Clock, std.sys.Stdio } {
     if pm == 1u32 {
         let t0 = std.sys.Clock.now()
         let enc = WgpuFfi.begin_encoder()
