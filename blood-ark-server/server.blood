@@ -341,6 +341,7 @@ pub struct ArkServer {
     pub weather: Weather
     /// `is_indoors_at` for each egg, refreshed every few seconds.
     pub egg_indoors: Vec<bool>
+    pub egg_weather: Vec<EggWeather>
     pub breeding: Vec<Option<BreedingFacts>>
     /// Blows landed since everyone was last shown them.
     pub blows: Vec<Blow>
@@ -646,6 +647,7 @@ pub fn ArkServer.new(
         climate: Climate.empty(),
         weather: Weather.clear(),
         egg_indoors: Vec.new<bool>(),
+        egg_weather: Vec.new<EggWeather>(),
         respawns: ResourceRespawns.empty(),
         harvest: HarvestBook.empty(),
         dino_anims: DinoAnims.empty(),

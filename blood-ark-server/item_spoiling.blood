@@ -19,6 +19,8 @@ pub struct SpoilRule {
     pub into: u16
     /// Lowercased package path of the item class and every Blueprint parent, for `IsChildOf`.
     pub ancestry: Vec<str>
+    /// What a stack of it does to the food beside it, as preserving salt does.
+    pub preserves: Option<SpoilMultiplier>
 }
 
 /// Spoil rules indexed by item kind; empty until cooked content is loaded.
@@ -60,7 +62,7 @@ pub fn SpoilBook.empty() -> SpoilBook {
 /// @derived ShooterGameServer.pdb UPrimalItem::CanSpoil (0x0081aa90), cooked SpoilingTime / SpoilingItem
 pub fn load_spoil_book(roots: ArkMapRoots) -> SpoilBook needs { std.sys.Fs } {
     let book = SpoilBook.empty()
-    book.rules.push(SpoilRule { seconds: 0.0f32, into: ITEM_NONE, ancestry: Vec.new<str>() })
+    book.rules.push(SpoilRule { seconds: 0.0f32, into: ITEM_NONE, ancestry: Vec.new<str>(), preserves: .None })
     for k in 1u16..=MAX_ITEM_KIND {
         let package = package_of_class_path(item_spec(k).blueprint_path)
         let into_path = read_cooked_class_reference(roots, package, "SpoilingItem")
@@ -71,10 +73,34 @@ pub fn load_spoil_book(roots: ArkMapRoots) -> SpoilBook needs { std.sys.Fs } {
         book.rules.push(SpoilRule {
             seconds: if unported { 0.0f32 } else { seconds },
             into,
+            preserves: preserved_by(read_cooked_class_reference(roots, package, "PreservingItemClass"), read_cooked_class_f32(roots, package, "PreservingItemSpoilingTimeMultiplier") ?? 0.0f32),
             ancestry: cooked_class_ancestry(roots, package),
         })
     }
     book
+}
+
+/// The entry an item that keeps `class_path` fresh adds to the inventory it is in; nothing for one that keeps nothing.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItem (0x00754a40) PreservingItemClass, PreservingItemSpoilingTimeMultiplier
+fn preserved_by(class_path: str, multiplier: f32) -> Option<SpoilMultiplier> {
+    if class_path.is_empty() { return .None }
+    .Some(SpoilMultiplier { item_package: ascii_lower_str(package_of_class_path(class_path)), multiplier })
+}
+
+/// `profile` with what the salts in `inv` add: one entry for each different one, however many stacks there are.
+/// Nothing when it holds none.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItem (0x00754a40), UPrimalInventoryComponent::RemoveItemSpoilingTimer (0x00756e60)
+fn SpoilBook.salted(book: SpoilBook, inv: ActorInventory, profile: SpoilProfile) -> Option<SpoilProfile> {
+    let out: Option<SpoilProfile> = .None
+    for i in 0..inv.items.len() {
+        let it = inv.items[i]
+        if it.is_engram || it.is_blueprint || it.kind.to_u64() >= book.rules.len() { continue }
+        let .Some(adds) = book.rules[it.kind.to_u64()].preserves else { continue }
+        let now = out ?? profile.clone()
+        if !now.multipliers.contains(adds) { now.multipliers.push(adds.clone()) }
+        out = .Some(move now)
+    }
+    out
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0): product of every matching entry
@@ -115,6 +141,7 @@ pub fn ActorInventory.refresh_spoiling(
     mods: WorkshopModState,
 ) -> bool {
     let changed = false
+    let profile = book.salted(inv, profile) ?? profile.clone()
     // `UPrimalInventoryComponent::InventoryRefresh`: when an item container's
     // `bPreventUseItemSpoilingTimeMultipliers` flips from its previous state (native default `false`),
     // `RefreshItemSpoilingTimes` rescales every item's remaining fraction before `InventoryRefreshCheckItem`.
