@@ -20,7 +20,8 @@ import ark_image as image
 import engine_calls
 import native_codeview
 from ark_image import BASE, Unanswered
-from native_program import arguments, clean, demangle, signature
+from native_calls import Calls
+from native_program import Signature, arguments, clean, demangle, signature
 from native_ranges import forwarding_slots
 from native_registry import registrations
 from script_questions import quoted
@@ -1197,17 +1198,8 @@ class Reader:
         except NotPlain:
             # Its names take different things. What it does is known all the same, and one that only copies has one thing it takes.
             ops = [(i.mnemonic, i.op_str) for i in self.p.md.disasm(self.a.read(to, self.sizes[rva]), to)]
-            low = self.reg(s, "ecx")
-            if ops == [("mov", "rax, rcx"), ("ret", "")]:
-                s.calls += ((">folded-pointer", (("void *", self.reg(s, "rcx")),)),)
-            elif ops == [("mov", "eax, ecx"), ("ret", "")] and low.op == "ext" and low.a[0].op in ("leaf", "elem") and low.a[0].a[-1].kind == "name":
-                s.calls += ((">folded-low32", (("FName", low.a[0]),)),)
-            elif len(ops) == 2 and ops[1] == ("ret", "") and re.fullmatch(r"mov (al|ax|eax|rax), (0x)?[0-9a-f]+", " ".join(ops[0])):
-                # It reads nothing it was handed, so it goes by the name of the whole group.
-                s.calls += ((">" + quoted(self.p.folded_name(rva)) + "()", ()),)
-            else:
-                # No answer of ARK's ever comes this way: the asker has no name for it either.
-                s.calls += ((">one of several functions with the same code()", ()),)
+            group = self.folded_slots(rva, ops, s)
+            s.calls += (group or (">one of several functions with the same code()", ()),)
             return self.whole(rva, s)
         except Unanswered as e:
             raise NotPlain(str(e)) from None
@@ -1334,7 +1326,7 @@ class Reader:
                 s.calls = say(f"folded-low32(n{key};)")
                 s.calls = say(f"{self.INLINE}(@map {of}+56;)")
         if found:
-            s.calls = say(f"{self.GET}(@map {found[0]};,{found[1]})")
+            s.calls = say(f"{self.debug_get}(@map {found[0]};,{found[1]})")
         self.forget(s)
         s.regs["rax"] = node("function", 64, *found) if found else const(0, 64)
         return s
@@ -1345,7 +1337,11 @@ class Reader:
 
     FIND = quoted("TSet<TPair<FName,UFunction *>,TDefaultMapKeyFuncs<FName,UFunction *,0>,FDefaultSetAllocator>::FindId")
     INLINE = quoted("TSizedInlineAllocator<1,32,TSizedDefaultAllocator<32> >::ForElementType<FSetElementId>::GetInlineElements")
-    GET = quoted("folded[TArray<FKey,TSizedDefaultAllocator<32> >::DebugGet/+62]")
+
+    @cached_property
+    def debug_get(self):
+        rva = self.a.by_name["TArray<FKey,TSizedDefaultAllocator<32> >::DebugGet"][0][0]
+        return quoted(self.p.folded_name(rva))
 
     def run_event(self, s):
         """A script's function is run, or would be: no script stands behind it here, so nothing is what it does and gives."""
@@ -1558,6 +1554,64 @@ class Reader:
 
     AT_HAND = ("UWorld", "ULevel", "AShooterGameState", "APrimalWorldSettings", "UShooterGameInstance", "AShooterGameMode", "UShooterEngine",
                "UShooterGameUserSettings", "UShooterGameViewportClient")
+
+    @cached_property
+    def call_slots(self):
+        return Calls(self.p, SimpleNamespace(storage=self.stored))
+
+    def unused_slot(self, rva, slot):
+        """Prove the incoming register dead on every branch, before any read or external transfer."""
+        if rva not in self.bodies:
+            self.bodies[rva] = self.control(rva, self.sizes[rva])
+        fn = self.bodies[rva]
+        if isinstance(fn, str):
+            return False
+        todo, visited = [BASE + rva], set()
+        while todo:
+            at = todo.pop()
+            if at in visited:
+                continue
+            visited.add(at)
+            block, after = fn.blocks[at]
+            if not block:
+                return False
+            size = block[-1].address + block[-1].size - at
+            use = self.call_slots.use(at, size, slot)
+            if use == "later" and after:
+                todo.extend(after)
+            elif use != "dead":
+                return False
+        return True
+
+    def folded_slots(self, rva, ops, s):
+        """An alias group can agree on the storage it takes even when its C++ declarations disagree."""
+        if rva not in self.p.folded:
+            return None
+        label = ">" + quoted(self.p.folded_name(rva))
+        if ops and ops[-1] in (("ret", ""), ("ret", "0")):
+            if len(ops) == 1 or len(ops) == 2 and (ops[0] == ("xor", "eax, eax") or
+                    re.fullmatch(r"mov (al|ax|eax|rax), -?(0x)?[0-9a-f]+", " ".join(ops[0]))):
+                return label, ()
+            if len(ops) == 2 and ops[0] == ("mov", "rax, rcx"):
+                return ">folded-pointer", (("void *", self.reg(s, "rcx")),)
+            if len(ops) == 2 and ops[0] == ("mov", "eax, ecx"):
+                low = self.reg(s, "ecx")
+                if low.op == "ext" and low.a[0].op in ("leaf", "elem") and low.a[0].a[-1].kind == "name":
+                    return ">folded-low32", (("FName", low.a[0]),)
+            if len(ops) == 2 and ops[0] in (("mov", "rax, rdx"), ("mov", "eax, edx")):
+                wide = ops[0][1] == "rax, rdx"
+                value = self.reg(s, "rdx" if wide else "edx")
+                return label, (("void *", node("unseen", 64)), ("void *" if wide else "unsigned int", value))
+        try:
+            bounds = self.call_slots.pointer_slots(rva)
+        except NotPlain:
+            return None
+        if bounds:
+            common, possible = bounds
+            if all(self.unused_slot(rva, i) for i in range(common, possible)):
+                args = self.handed(Signature(False, "void", ("void *",) * common), s)
+                return label, args + (("void *", node("unseen", 64)),) * (possible - common)
+        return None
 
     def callee(self, r, s):
         """Several names may share one body: the one that fits what it is called on, as the asker decides it."""
