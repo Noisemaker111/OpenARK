@@ -18,6 +18,7 @@ from pathlib import Path
 import attack_questions  # noqa: F401
 import content_questions  # noqa: F401
 import damage_questions  # noqa: F401
+import item_made_questions  # noqa: F401
 import item_questions  # noqa: F401
 import item_rule_questions  # noqa: F401
 import level_questions  # noqa: F401

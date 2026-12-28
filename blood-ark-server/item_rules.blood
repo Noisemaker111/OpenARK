@@ -62,6 +62,27 @@ fn can_be_ground(c: ClassSettings, is_blueprint: bool) -> bool {
     false
 }
 
+/// What comes of making one: how many times over it is handed over, each time how many, and what stands there instead.
+@derive(Eq, Show)
+pub struct Made {
+    pub times: i32
+    pub each: i32
+    pub stands: str
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20) CraftingActorToSpawn, bCraftDontActuallyGiveItem, CraftingGiveItemCount, CraftingGivesItemQuantityOverride
+fn made_of(c: ClassSettings) -> Made {
+    let stands = c.text("CraftingActorToSpawn")
+    let times = c.whole("CraftingGiveItemCount")
+    if !stands.is_empty() || c.on("bCraftDontActuallyGiveItem") || times < 1i32 { return Made { times: 0i32, each: 0i32, stands } }
+    let instead = c.whole("CraftingGivesItemQuantityOverride")
+    Made { times, each: if instead != 0i32 { instead } else { std.num.max(c.whole("ItemQuantity"), 1i32) }, stands }
+}
+
+/// The most durability it holds, whole, when its stat for that is worth `stat`.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetDurabilityPercentage (0x00801750) MaxDurabiltiyOverride
+fn whole_durability(c: ClassSettings, stat: f32) -> f32 { if c.number("MaxDurabiltiyOverride") != 0.0f32 { c.number("MaxDurabiltiyOverride") } else { stat } }
+
 /// Whether it counts where `wanted` is asked for: itself or a kind of it, and where the very thing is asked for only the
 /// kinds that say they do.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemTemplateQuantity (0x00777e70) bOverrideExactClassCraftingRequirement
