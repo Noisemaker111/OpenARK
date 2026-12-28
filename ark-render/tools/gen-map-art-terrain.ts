@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-// Bakes a map's `<Map>_terrain.png` from the game's own cooked level files: landscape heights and
+// Bakes a map's `<Map>_relief.png` and `_relief_detail.png` from the game's own cooked level files: landscape heights and
 // ground layers, the sea and water volumes, biome volumes and every placed tree and rock.
 /**
  *   bun tools/gen-map-art-terrain.ts extract --content <.../ShooterGame/Content> --grid TheIsland.grid.gz [--size 4096]
- *   bun tools/gen-map-art-terrain.ts shade --grid TheIsland.grid.gz --out TheIsland_terrain.png
+ *   bun tools/gen-map-art-terrain.ts shade --grid TheIsland.grid.gz --out <dir>
  *
  * `extract` needs the client's files (the dedicated server's carry no ground-layer pixels);
  * `shade` needs only the grid, so the picture can be retuned without the game. Reads only.
@@ -523,6 +523,21 @@ export function shade(g: Grid): Uint8Array {
   return rgba;
 }
 
+/** Box-filtered half size, so the overview picture does not shimmer. */
+export function halve(rgba: Uint8Array, size: number): Uint8Array {
+  const half = size >> 1;
+  const out = new Uint8Array(half * half * 4);
+  for (let y = 0; y < half; y++) {
+    for (let x = 0; x < half; x++) {
+      const at = (y * size + x) * 8;
+      for (let c = 0; c < 4; c++) {
+        out[(y * half + x) * 4 + c] = (rgba[at + c]! + rgba[at + 4 + c]! + rgba[at + size * 4 + c]! + rgba[at + size * 4 + 4 + c]! + 2) >> 2;
+      }
+    }
+  }
+  return out;
+}
+
 if (import.meta.main) {
   const [verb, ...args] = process.argv.slice(2);
   const arg = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
@@ -534,9 +549,11 @@ if (import.meta.main) {
     writeFileSync(grid, encodeGrid(extract(content, Number(arg("--size") ?? 4096))));
   } else if (verb === "shade" && grid && out) {
     const g = decodeGrid(readFileSync(grid));
-    writeFileSync(out, encodePngRgb(shade(g), g.size, g.size));
+    const detail = shade(g);
+    writeFileSync(join(out, "TheIsland_relief_detail.png"), encodePngRgb(detail, g.size, g.size));
+    writeFileSync(join(out, "TheIsland_relief.png"), encodePngRgb(halve(detail, g.size), g.size >> 1, g.size >> 1));
   } else {
-    console.error("usage: gen-map-art-terrain.ts extract --content <Content> --grid <file> [--size 4096] | shade --grid <file> --out <png>");
+    console.error("usage: gen-map-art-terrain.ts extract --content <Content> --grid <file> [--size 4096] | shade --grid <file> --out <dir>");
     process.exit(2);
   }
   console.log(`[terrain] ${verb} done in ${((performance.now() - t0) / 1000).toFixed(1)}s`);

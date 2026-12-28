@@ -886,7 +886,7 @@ impl MapUiState {
                 tex_ref,
             );
         } else {
-            let tile = tiles::resolve_texture_resource(&snap.map_name, cfg.fullmap.imagery, snap.native_map_tex_res);
+            let tile = tiles::resolve_zoomed_resource(&snap.map_name, cfg.fullmap.imagery, snap.native_map_tex_res, self.zoom);
             if tile.tex_res >= 0x10000 {
                 let (tu, tv, thw, thh) = remap_tile_uv(self.pan_u, self.pan_v, uv_half, tile.meta);
                 ctx.draw_textured_rect(
