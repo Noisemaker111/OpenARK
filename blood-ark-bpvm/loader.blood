@@ -170,6 +170,9 @@ struct ParsedPkg {
     exports: Vec<PkgExport>
     /// Whether an object a value names is given by its place in this file, for whoever puts it in the world.
     keeps_places: bool = false
+    /// The object that stands for each cooked file its values name, by its place among the imports (from -1), and for each object
+    /// of its own (from 1) when those are made with it.
+    stands_for: Map<i32, ObjectId> = Map.new<i32, ObjectId>()
 }
 
 priv fn pkg_is_none(pkg: ParsedPkg, nr: NameRef) -> bool {
@@ -514,7 +517,71 @@ priv fn push_tagged_prop(mut props: Vec<PropertyEntry>, prop_name: str, arr_idx:
 }
 
 /// @derived UE4.5 FPackageIndex: an export's number from 1
-priv fn placed_object(pkg: ParsedPkg, idx: i32) -> Value { .Object(if pkg.keeps_places && idx > 0i32 { .Some(ObjectId { id: idx.to_u64() }) } else { .None }) }
+priv fn placed_object(pkg: ParsedPkg, idx: i32) -> Value {
+    if pkg.stands_for.lookup(idx) is .Some(id) { return .Object(.Some(id)) }
+    .Object(if pkg.keeps_places && idx > 0i32 { .Some(ObjectId { id: idx.to_u64() }) } else { .None })
+}
+
+/// Whether an import is a cooked file of the game that is no class: an animation, a sound, a mesh, a texture.
+priv fn is_asset(pkg: ParsedPkg, at: i32) -> bool {
+    let imp = pkg.imports[(-at - 1i32).to_u64()]
+    if imp.outer >= 0i32 { return false }
+    let home = (-imp.outer - 1i32).to_u64()
+    if home >= pkg.imports.len() || pkg.imports[home].outer != 0i32 || !pkg_name(pkg, pkg.imports[home].object_name).starts_with("/Game/") { return false }
+    let kind = ascii_lower(pkg_name(pkg, imp.class_name))
+    !(kind.ends_with("class") || kind == "package" || kind == "function" || kind.ends_with("struct") || kind.ends_with("enum") || kind.ends_with("blueprint")) && !pkg_name(pkg, imp.object_name).starts_with("Default__")
+}
+
+/// The object that stands for a cooked file of the game: the same one whoever names it.
+/// @derived UE4.5 StaticFindObjectFast, ULinkerLoad::CreateImport
+pub fn MemoryHost.asset(mut host: MemoryHost, path: str, kind: str) -> ObjectId {
+    let key = ascii_lower(path)
+    if host.named_objects.lookup(key) is .Some(known) { if host.has_object(known) { return known } }
+    let id = host.spawn_object(short_object_name(path), kind)
+    host.named_objects.insert(move key, id)
+    host.asset_paths.insert(id.id, path.clone())
+    if kind == "AnimMontage" { host.unread_montages.push(path.clone()) }
+    id
+}
+
+priv fn ParsedPkg.find_assets(mut pkg: ParsedPkg, mut host: MemoryHost) {
+    for i in 0..pkg.imports.len() {
+        let at = 0i32 - i.to_i32() - 1i32
+        if is_asset(pkg, at) { pkg.stands_for.insert(at, host.asset(pkg_full_path(pkg, at), pkg_name(pkg, pkg.imports[i].class_name))) }
+    }
+}
+
+/// Gives the object that stands for a cooked file the values that file holds, and every other object in the file one of its own.
+/// Gives the packages of the Blueprint classes it is made of.
+/// @derived UE4.5 ULinkerLoad::CreateExport, UObject::Serialize
+pub fn MemoryHost.read_asset(mut host: MemoryHost, data: [u8], package: str) -> Vec<str> fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    pkg.find_assets(mut host)
+    let ids = Vec.with_capacity<ObjectId>(pkg.exports.len())
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        let (name, kind) = (pkg_name(pkg, e.object_name), pkg_class_of(pkg, e))
+        let id = if e.outer == 0i32 { host.asset("$package.$name", kind) } else { host.spawn_object("$package:$name", kind) }
+        pkg.stands_for.insert(i.to_i32() + 1i32, id)
+        ids.push(id)
+    }
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        if e.serial_offset < 0i64 || e.serial_size <= 0i64 { continue }
+        let start = e.serial_offset.to_u64()
+        let end = start + e.serial_size.to_u64()
+        if end > data.len() { fail lerr("$package ends before its object ${i + 1u64}") }
+        let r = PkgReader { pos: start, end }
+        let values = read_tagged_props(pkg, mut r, data)?
+        for k in 0..values.len() { let _ = host.try_set_property(ids[i], values[k].name, values[k].val.clone()) }
+    }
+    let homes = Vec.new<str>()
+    for i in 0..pkg.imports.len() {
+        if !is_made_class(pkg_name(pkg, pkg.imports[i].class_name)) { continue }
+        if import_root_game_pkg(pkg, 0i32 - i.to_i32() - 1i32) is .Some(home) { homes.push(move home) }
+    }
+    homes
+}
 
 /// Reads tagged `FPropertyTag` stream for a UObject/CDO body and advances `r` past the `"None"` terminator.
 fn read_tagged_props(pkg: ParsedPkg, mut r: PkgReader, data: [u8]) -> Vec<PropertyEntry> fails { LoaderError } {
@@ -1274,6 +1341,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
         if !host.class_homes.contains(name) { host.class_homes.insert(move name, ascii_lower(made[i].2)) }
     }
     pkg.tell_classes_apart(host.class_homes, package)
+    pkg.find_assets(mut host)
     if pkg.file_version_ue4 < VER_SCRIPT_LOADED || pkg.file_version_licensee < 0i32 {
         fail lerr("UE4 version ${pkg.file_version_ue4}/${pkg.file_version_licensee} too old for bytecode")
     }
