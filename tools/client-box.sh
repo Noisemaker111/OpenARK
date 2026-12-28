@@ -74,7 +74,7 @@ if [ ! -e "$home/bundle/files/$land" ]; then
 fi
 
 # What the bundle lacks and ARK's free dedicated server has: the sky's shaders, the cubemaps baked for reflections, the
-# maps that place the island-wide ones and the graph of ARK's colour enhancer. Steam gives that server to anyone, so these come from there.
+# maps that place the island-wide ones, the graph of ARK's colour enhancer and the bare arms' pose. Steam gives that server to anyone, so these come from there.
 free=$home/bundle/free
 wanted=$(
   cat <<'FILES'
@@ -82,6 +82,8 @@ regex:(?i)^Engine[/\\]Binaries[/\\]ThirdParty[/\\]Simul[/\\]Win64[/\\]shaderbin[
 regex:(?i)^ShooterGame[/\\]Content[/\\]ReflectionCaptures[/\\]TheIsland[/\\].*\.uasset$
 regex:(?i)^ShooterGame[/\\]Content[/\\]Maps[/\\]TheIslandSubMaps[/\\]MasterIBL.*\.umap$
 regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreBlueprints[/\\]ARK_PostProcess(_MIC)?\.uasset$
+regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]CoreBlueprints[/\\]Weapons[/\\]WeapFists\.uasset$
+regex:(?i)^ShooterGame[/\\]Content[/\\]PrimalEarth[/\\]HumanMaleFPVHands[/\\]Animations[/\\](NoWeapon-Jump-Idle|FPV_NoWeapon_Swim)\.uasset$
 FILES
 )
 if [ "$(cat "$free/done" 2>/dev/null)" != "$wanted" ]; then
@@ -126,6 +128,8 @@ rclone mount ark: "$ark" --read-only --vfs-case-insensitive --dir-cache-time 24h
 mounts+=($!)
 for _ in $(seq 100); do [ ! -d "$ark/engine" ] || break; sleep 0.2; done
 [ -d "$ark/engine" ] || { grep -v "Config file" "$home/mount.log" | tail -3 | sed 's#//[^@/ ]*@#//#g'; exit 1; }
+lacking=$(grep -v '^#' tools/client-files-wanted.txt | grep . | while read -r file; do [ -s "$ark/$file" ] || echo "  $file"; done)
+[ -z "$lacking" ] || printf 'The store lacks these files of an ARK client, so what they draw is missing here (tools/client-files-wanted.txt):\n%s\n' "$lacking" >&2
 # score.ts builds from its own copy of the tree, which needs its packages beside it.
 build=$HOME/.cache/openark-client-truth/source/blood-ark-client
 mkdir -p "$build"

@@ -2207,3 +2207,45 @@ pub fn MultiToolViewmodelBank.update_frame(
     let _ = ArkWgpuHost.clear_mesh_slot(bank.implant_slot)
     .None
 }
+
+/// Draws the empty-handed first-person arms (`WeapFists_C`): the cooked `Mesh1P` posed by the fists
+/// animation blueprint's swim or ground-movement sequence, placed by the weapon's own offset.
+/// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/WeaponFistsAnimBlueprint.uasset
+pub fn upload_unarmed_viewmodel(
+    arms_slot: u32,
+    implant_slot: u32,
+    content_root: str,
+    cam: Camera,
+    time_sec: f32,
+    max_tex: u64,
+    swimming: bool,
+) needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost, WgpuFfi } {
+    let .Some(rig) = load_fpv_arms_rig(arms_slot, implant_slot, content_root, max_tex) else {
+        std.sys.Stdio.eprintln("empty hands not drawn: ${HUMAN_FPV_MESH_REL} is missing or unreadable")
+        return
+    }
+    let bnames = Vec.with_capacity<str>(rig.mesh.bones.len())
+    for bi in 0..rig.mesh.bones.len() { bnames.push(rig.mesh.bones[bi].name.clone()) }
+    let sequence = if swimming { "PrimalEarth/HumanMaleFPVHands/Animations/FPV_NoWeapon_Swim.uasset" } else { "PrimalEarth/HumanMaleFPVHands/Animations/NoWeapon-Jump-Idle.uasset" }
+    let .Some(idle) = load_fpv_anim_opt(content_root, sequence, bnames.view_of()) else {
+        std.sys.Stdio.eprintln("empty hands not drawn: $sequence is missing or unreadable")
+        return
+    }
+    let posed = evaluate_anim_pose_cs(rig.mesh.bones.view_of(), idle, time_sec)
+    let cam_tf = SkelTransform.identity()
+    // The held weapon places `Mesh1P` (UE X forward, Y right, Z up, cm).
+    let place = load_weapon_fpv_blueprint(content_root, "PrimalEarth/CoreBlueprints/Weapons/WeapFists.uasset")
+    // The implant only glows while it is the thing being looked at; at rest it is lit like the arm around it.
+    apply_fpv_skin_material(implant_slot)
+    let sections: [u32; 2] = [arms_slot, implant_slot]
+    for si in 0u64..2u64 {
+        let g = pack_fpv_skinned_section_to_gpu(
+            rig.mesh, rig.bind_cs.view_of(), posed.view_of(), cam_tf, si.to_i32(), cam,
+            place.rel_loc_y_cm * UE4_CM_TO_M, place.rel_loc_z_cm * UE4_CM_TO_M, place.rel_loc_x_cm * UE4_CM_TO_M,
+        )
+        if g.index_count == 0u32 { continue }
+        let slot = sections[si]
+        let _ = gpu_upload_mesh_slot(slot, g.vertex_bytes.view_of(), g.index_bytes.view_of(), g.index_count)
+        let _ = ArkWgpuHost.mark_slot_kind(slot, SLOT_KIND_VIEWMODEL)
+    }
+}
