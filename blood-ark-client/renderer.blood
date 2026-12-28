@@ -79,6 +79,7 @@ pub service ArkWgpuHost default ArkWgpuHostBlood {
     fn umg_add_batch_clipped(tex_slot: u32, shader_kind: u32, clip_x: u32, clip_y: u32, clip_w: u32, clip_h: u32, verts: [u8], indices: [u8], index_count: u32) -> i32
     fn umg_set_enabled(enabled: u32) -> i32
     fn set_preview_viewport(enabled: u32, x: f32, y: f32, w: f32, h: f32, uniforms: [u8]) -> i32
+    fn set_preview_lighting(lights: [u8]) -> i32
     fn get_frame_stats(mut out: [u8]) -> i32
     fn clear_mesh_slot(slot: u32) -> i32
     fn clear_all_meshes() -> i32
