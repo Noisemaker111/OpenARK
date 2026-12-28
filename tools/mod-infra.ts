@@ -206,13 +206,6 @@ export function checkBuiltinCookedMods(root: string, mods: BuiltinMod[]): ModInf
   return { id: "mod-infra:cooked-mods", ok: problems.length === 0, detail: problems.join("; ") || "ok" };
 }
 
-/** Built-in mods the cluster lists that players cannot get yet. */
-export function lockedOutBy(mods: BuiltinMod[], listed: string[], publishedClient: number): string[] {
-  return mods
-    .filter((m) => listed.includes(m.id) && publishedClient < m.min_client_version)
-    .map((m) => `${m.name} (${m.id}) needs client ${m.min_client_version}, published is ${publishedClient}`);
-}
-
 /** Source without comments and without the trailing Rust test module. */
 function code(text: string): string {
   return text.split(/\n#\[cfg\(test\)\]\s*\n(?:pub )?mod /)[0]!.replace(/^\s*\/\/.*$/gm, "");

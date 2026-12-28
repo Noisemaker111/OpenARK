@@ -412,19 +412,11 @@ pub fn resolve_item_icon(bp_path: &str) -> usize {
     resolve_class_icon(bp_path, base, |cdo| unsafe { read(cdo, UPrimalItem_ItemIcon) })
 }
 
-/// Resolves the texture `icon_of` picks from a blueprint class's default object (`bp_path` -> `UClass*`,
-/// loaded under `base_cls` when not resident -> CDO -> `UTexture::Resource`), cached per path and pinned
-/// while the payload is active. Item icons and tamed-dino species icons (`map::species_icon`) use it.
-pub fn resolve_class_icon(bp_path: &str, base_cls: *mut c_void, icon_of: impl FnOnce(*mut c_void) -> *mut c_void) -> usize {
-    let bp = bp_path.trim();
-    let now = Instant::now();
-    if bp.is_empty() {
-        return 0;
-    } else if let Some(res) = cache().lock().ok().and_then(|c| c.item_icons.get(bp).and_then(|e| e.ready(now))) {
-        return res;
-    }
+/// The default object of a class, by name when it is loaded and by path, loading it under
+/// `base_cls`, when it is not.
+pub fn class_default(bp: &str, base_cls: *mut c_void) -> Option<*mut c_void> {
     let Some(f) = loader_fns() else {
-        return 0;
+        return None;
     };
     let mut cls_obj = std::ptr::null_mut();
     let w = wide(bp);
@@ -440,17 +432,31 @@ pub fn resolve_class_icon(bp_path: &str, base_cls: *mut c_void, icon_of: impl Fn
     {
         cls_obj = unsafe { load_cls(base_cls, std::ptr::null_mut(), w.as_ptr(), std::ptr::null(), 0, std::ptr::null_mut()) };
     }
+    if (cls_obj as usize) < 0x10000 {
+        return None;
+    }
+    let cdo: *mut c_void = unsafe { read(cls_obj, UCLASS_CDO_OFF) };
+    ((cdo as usize) >= 0x10000).then_some(cdo)
+}
+
+/// Resolves the texture `icon_of` picks from a blueprint class's default object (`bp_path` -> `UClass*`,
+/// loaded under `base_cls` when not resident -> CDO -> `UTexture::Resource`), cached per path and pinned
+/// while the payload is active. Item icons and tamed-dino species icons (`map::species_icon`) use it.
+pub fn resolve_class_icon(bp_path: &str, base_cls: *mut c_void, icon_of: impl FnOnce(*mut c_void) -> *mut c_void) -> usize {
+    let bp = bp_path.trim();
+    let now = Instant::now();
+    if bp.is_empty() {
+        return 0;
+    } else if let Some(res) = cache().lock().ok().and_then(|c| c.item_icons.get(bp).and_then(|e| e.ready(now))) {
+        return res;
+    }
+    let Some(cdo) = class_default(bp, base_cls) else { return 0 };
     let mut icon_obj = std::ptr::null_mut();
     let mut res = 0usize;
-    if (cls_obj as usize) >= 0x10000 {
-        let cdo: *mut c_void = unsafe { read(cls_obj, UCLASS_CDO_OFF) };
-        if (cdo as usize) >= 0x10000 {
-            let icon = icon_of(cdo);
-            if (icon as usize) >= 0x10000 {
-                icon_obj = icon;
-                res = unsafe { force_tex_resident_and_resource(icon) };
-            }
-        }
+    let icon = icon_of(cdo);
+    if (icon as usize) >= 0x10000 {
+        icon_obj = icon;
+        res = unsafe { force_tex_resident_and_resource(icon) };
     }
     if let Ok(mut c) = cache().lock() {
         if res >= 0x10000 {

@@ -9,7 +9,7 @@ interface Difference {
   what: string;
   file: string;
   game: string;
-  fix: "live" | "mods" | "changeover" | "start" | "stop" | "look";
+  fix: "live" | "mods" | "changeover" | "start" | "stop" | "look" | "build";
 }
 
 const FIX: Record<Difference["fix"], string> = {
@@ -19,6 +19,7 @@ const FIX: Record<Difference["fix"], string> = {
   start: "starts the map",
   stop: "saves and stops the map",
   look: "sends the settings again and looks",
+  build: "the server takes that build by itself",
 };
 
 /** What the running game does not have as the server file says, read from the game itself. */

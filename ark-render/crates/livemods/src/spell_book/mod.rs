@@ -240,6 +240,7 @@ pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, tier: u8
     WireSpellSummary {
         spell_id: d.dino_key(),
         species_class: d.species_class.clone(),
+        species_path: d.species_path.clone(),
         species_name: d.species_name.clone(),
         custom_name: d.tamed_name.clone(),
         level: d.total_level(),
@@ -250,10 +251,8 @@ pub fn to_wire_summary(d: &DinoSnapshot, favorite: bool, in_book: bool, tier: u8
     }
 }
 
-/// How long a ping with a book in hand takes to learn a dino.
-pub const fn ping_learn_secs(tier: u8) -> f32 {
-    if tier >= 3 { 0.6 } else { 1.6 }
-}
+/// How long a ping with a book takes over a dino of a kind already known.
+pub const KNOWN_KIND_SECS: f32 = 1.0;
 
 /// Seconds the first discovery of one dino takes: longer for a higher level and a bigger body,
 /// with a little of its own, inside the settings' two ends.
@@ -281,14 +280,14 @@ impl Discovery {
         Self { dino, need_s, done_s: 0.0, held_s: 0.0, health }
     }
 
-    /// Moves on `dt` seconds and says whether it is paused: walking away holds it for as long as
-    /// that lasts, a hit for `hit_pause_s`. Nothing done is lost.
-    pub fn step(&mut self, dt: f32, near: bool, health: f32, hit_pause_s: f32) -> bool {
+    /// Moves on `dt` seconds and says whether it is paused: a hit holds it for `hit_pause_s`. Nothing
+    /// done is lost.
+    pub fn step(&mut self, dt: f32, health: f32, hit_pause_s: f32) -> bool {
         if health < self.health - 0.5 {
             self.held_s = hit_pause_s.max(0.0);
         }
         self.health = health;
-        let paused = !near || self.held_s > 0.0;
+        let paused = self.held_s > 0.0;
         self.held_s = (self.held_s - dt).max(0.0);
         if !paused {
             self.done_s = (self.done_s + dt.max(0.0)).min(self.need_s);
@@ -366,6 +365,15 @@ fn items_match(a: &StoredItem, b: &StoredItem) -> bool {
         && a.color_ids == b.color_ids
         && (a.armor - b.armor).abs() < 0.05
         && (a.durability - b.durability).abs() < 0.05
+}
+
+/// Unix time `ready` as `NextAllowedMatingTime` on a world whose clock says `world_now`: 0, ready, once
+/// it has passed.
+pub fn mating_time(ready_unix_s: u64, now_unix_s: u64, world_now: f64) -> f64 {
+    match ready_unix_s.saturating_sub(now_unix_s) {
+        0 => 0.0,
+        left => world_now + left as f64,
+    }
 }
 
 /// Applies passive progress to a snapshot and updates its mating timer against wall-clock `now`.
@@ -451,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn a_discovery_takes_two_to_twelve_seconds_and_waits_out_walking_away_and_hits() {
+    fn a_discovery_takes_two_to_twelve_seconds_and_waits_out_hits() {
         let rules = RulesSettings::default();
         let dodo = discover_secs(7, 1, 30.0, &rules);
         let giga = discover_secs(8, 450, 400.0, &rules);
@@ -459,13 +467,12 @@ mod tests {
         assert_ne!(discover_secs(1, 100, 80.0, &rules), discover_secs(2, 100, 80.0, &rules), "every dino its own");
 
         let mut d = Discovery::new(1, 10.0, 100.0);
-        assert!(!d.step(4.0, true, 100.0, 3.0));
-        assert!(d.step(60.0, false, 100.0, 3.0), "walked away");
-        assert!(d.step(1.0, true, 80.0, 3.0), "hit");
-        assert!(d.step(2.0, true, 80.0, 3.0));
-        assert!(!d.step(2.0, true, 90.0, 3.0), "healing is not a hit");
+        assert!(!d.step(4.0, 100.0, 3.0));
+        assert!(d.step(1.0, 80.0, 3.0), "hit");
+        assert!(d.step(2.0, 80.0, 3.0));
+        assert!(!d.step(2.0, 90.0, 3.0), "healing is not a hit");
         assert!((d.progress() - 0.6).abs() < 1e-4 && !d.finished());
-        d.step(5.0, true, 90.0, 3.0);
+        d.step(5.0, 90.0, 3.0);
         assert!(d.finished() && d.progress() == 1.0);
     }
 
@@ -513,6 +520,8 @@ mod tests {
             max_stats: [7850.0, 3480.0, 2000.0, 500.0, 4000.0, 0.0, 0.0, 2910.0, 5.12, 1.0, 0.0, 0.0],
             color_ids: [1, 2, 3, 0, 5, 6],
             mating_ready_unix_s: 1_700_005_000,
+            tamed_unix_s: 0,
+            uploaded_from: String::new(),
             light_pet_charge: 0.0,
             sheep_wool: 0.0,
             behavior: DinoBehavior { aggression_level: 2, ignore_whistles: true, ..DinoBehavior::default() },

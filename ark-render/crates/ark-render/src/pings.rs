@@ -1713,6 +1713,20 @@ pub(crate) fn dino_ping_pos(key: u64) -> Option<[f32; 3]> {
 /// Where dino `key` stands now: its middle, capsule radius and half height. `found` keeps the actor
 /// between frames so the world is searched once; `None` while this client does not have the dino.
 pub(crate) fn dino_body(pc: *mut c_void, key: u64, found: &mut Option<[i32; 2]>, hint: [f32; 3]) -> Option<([f32; 3], f32, f32)> {
+    let actor = dino_actor(pc, key, found, hint)?;
+    let at = actor_location(actor).filter(|p| p.iter().all(|v| v.is_finite()))?;
+    let bounds = unsafe { read_actor_bounds(actor) };
+    Some((at, bounds.radius_uu, bounds.half_height_uu))
+}
+
+/// The world `pc` is in.
+pub(crate) fn world_of(pc: *mut c_void) -> Option<GamePtr<c_void>> {
+    GamePtr::<c_void>::from_ptr(pc)?;
+    GamePtr::from_ptr(unsafe { (FNS.get()?.get_world)(pc) })
+}
+
+/// The dino `key` as this client has it now; `found` keeps it between calls.
+pub(crate) fn dino_actor(pc: *mut c_void, key: u64, found: &mut Option<[i32; 2]>, hint: [f32; 3]) -> Option<*mut c_void> {
     let f = FNS.get()?;
     let get = f.weak_get?;
     GamePtr::<c_void>::from_ptr(pc)?;
@@ -1721,10 +1735,7 @@ pub(crate) fn dino_body(pc: *mut c_void, key: u64, found: &mut Option<[i32; 2]>,
         *found = unsafe { resolve_dino_weak_ptr(f, world.as_ptr().cast_mut(), (key >> 32) as u32, key as u32, hint) };
     }
     let mut weak = (*found)?;
-    let actor = GamePtr::<c_void>::from_ptr(unsafe { get(weak.as_mut_ptr().cast()) })?.as_ptr();
-    let at = actor_location(actor).filter(|p| p.iter().all(|v| v.is_finite()))?;
-    let bounds = unsafe { read_actor_bounds(actor) };
-    Some((at, bounds.radius_uu, bounds.half_height_uu))
+    Some(GamePtr::<c_void>::from_ptr(unsafe { get(weak.as_mut_ptr().cast()) })?.as_ptr().cast_mut())
 }
 
 /// Reads the live fields of ONE tracked `APrimalDinoCharacter` actor in O(1) (~200 ns).

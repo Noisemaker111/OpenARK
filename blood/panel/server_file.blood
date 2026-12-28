@@ -10,7 +10,7 @@ pub const PRIVATE_FILE: str = "private.json"
 pub const SERVER_BASE_FILE: str = "server-base.json"
 
 priv fn public_members() -> Vec<str> {
-    ["about", "maps", "run", "custom_maps", "mods", "mod_names", "settings", "map_settings", "hide_vanilla_reusable_engrams", "hide_vanilla_splus_engrams", "auto_engrams", "auto_engrams_include_tek"]
+    ["about", "version", "maps", "run", "custom_maps", "mods", "mod_names", "settings", "map_settings", "hide_vanilla_reusable_engrams", "hide_vanilla_splus_engrams", "auto_engrams", "auto_engrams_include_tek"]
 }
 
 priv fn public_game_members() -> Vec<str> { ["max_players", "tick_rate", "low_tick_when_empty"] }
@@ -296,9 +296,15 @@ pub fn difference_json(d: Difference) -> std.json.Value {
 
 priv fn read_json(ark_dir: str, name: str) -> std.json.Value needs { std.sys.Fs } { jparse(read_opt_text(std.path.join(ark_dir, name)) ?? "") }
 
-/// The box's own copy and the repo's version it came from: what GitHub reads to carry website edits into the repo.
+/// The box's own copy and the repo's version it came from (GitHub carries website edits into the repo from these), and the
+/// build that runs and the last one that went back (GitHub gives players a build once the server holds it).
 pub fn server_file_json(ark_dir: str) -> std.json.Value needs { std.sys.Fs } {
-    jobj([("base", read_json(ark_dir, SERVER_BASE_FILE)), ("file", read_json(ark_dir, SERVER_FILE))])
+    jobj([
+        ("base", read_json(ark_dir, SERVER_BASE_FILE)),
+        ("file", read_json(ark_dir, SERVER_FILE)),
+        ("live", build_note(ark_dir, "live")),
+        ("refused", build_note(ark_dir, "refused")),
+    ])
 }
 
 /// The cluster as the repo's file and the edits made here since say it. No file given: as this box has it.
@@ -323,7 +329,12 @@ priv fn cluster_with(c: Cluster, repo: std.json.Value) -> Cluster needs { std.sy
 }
 
 pub fn server_plan(c: Cluster, args: std.json.Value) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { CmdFail } {
-    let found = differences(cluster_with(c, vget(args, "file"))?)
+    let asked = cluster_with(c, vget(args, "file"))?
+    let found = build_differences(asked)
+    let game = differences(asked)
+    for i in 0u64..game.len() {
+        found.push(game[i].clone())
+    }
     let rows: Vec<std.json.Value> = []
     for i in 0u64..found.len() {
         rows.push(difference_json(found[i]))
@@ -396,6 +407,10 @@ pub fn server_apply(c: Cluster, args: std.json.Value, who: Who) -> std.json.Valu
     if !left.is_empty() {
         let names: Vec<str> = []
         for i in 0u64..left.len() {
+            if (vstr(left[i], "file") ?? "").is_empty() {
+                names.push("${cl_title(new, vstr(left[i], "map") ?? "")}: ${vstr(left[i], "game") ?? ""}")
+                continue
+            }
             names.push("${cl_title(new, vstr(left[i], "map") ?? "")}: ${vstr(left[i], "what") ?? ""} is ${vstr(left[i], "game") ?? ""}, not ${vstr(left[i], "file") ?? ""}")
         }
         fail cmd_fail(502u16, "Saved, but the running game does not have it all. ${std.text.join(names, ". ")}.")

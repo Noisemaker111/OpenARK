@@ -92,7 +92,7 @@ pub enum ArkUiTex {
     IconTribeRank,
     ArrowDown,
     // Leather and paper of the explorer notes (the Spell Book's covers and pages)
-    ExplorerNote,
+    OldPaper,
     /// Rockwell's note atlas: a blank torn sheet, a strip of paper and two wax seals.
     RockwellNote,
 }
@@ -160,7 +160,7 @@ impl ArkUiTex {
         Self::IconRename,
         Self::IconTribeRank,
         Self::ArrowDown,
-        Self::ExplorerNote,
+        Self::OldPaper,
         Self::RockwellNote,
     ];
 
@@ -227,7 +227,7 @@ impl ArkUiTex {
             Self::IconRename => "/Game/PrimalEarth/UI/Inventory/Textures/IconRename.IconRename",
             Self::IconTribeRank => "/Game/PrimalEarth/UI/Inventory/Textures/IconTribeRank.IconTribeRank",
             Self::ArrowDown => "/Game/PrimalEarth/UI/Textures/ArrowDown.ArrowDown",
-            Self::ExplorerNote => "/Game/PrimalEarth/ExplorerNotes/Elimisha/T_ElimishaNote_D.T_ElimishaNote_D",
+            Self::OldPaper => "/Game/PrimalEarth/CoreBlueprints/DinoEntries/Dossiers/ExplorerNote_Helena_15.ExplorerNote_Helena_15",
             Self::RockwellNote => "/Game/PrimalEarth/ExplorerNotes/Rockwell/T_RockwellNote_D.T_RockwellNote_D",
         }
     }

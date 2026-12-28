@@ -3,7 +3,7 @@
 
 use super::seals::{IMPACT, POOL, SIGILS, Seal};
 use ::ark_ui::color::Color;
-use ::ark_ui::spell_book::motes::{LANDING_S, MoteStage, Motes};
+use ::ark_ui::spell_book::motes::{LANDING_S, MoteStage, Motes, Symbol};
 use ::ark_ui::spell_book::{DinoGlyphSpec, glyph_spec_for};
 use ark_contracts::dino_motion::{CastAction, CastShowEvent};
 use ark_contracts::spell_book::{SoundSettings, WireAimRune, WireCastFx, stage_for_level, variant_code_for_class};
@@ -197,6 +197,9 @@ fn collect_cues(cast: &mut ActiveCastFx, now_ms: u64, sounds: &[ArkSoundCue], ou
     }
 }
 
+/// The light a reading is done by: lamp on old paper.
+pub const READING: [f32; 3] = [1.0, 0.72, 0.36];
+
 /// The species' seal light in sRGB, for the motes over it.
 fn species_light(spec: &DinoGlyphSpec, shiny: bool) -> [f32; 3] {
     if shiny { SHINY } else { [spec.glow.r, spec.glow.g, spec.glow.b] }
@@ -214,10 +217,18 @@ pub fn cast_motes(casts: &[ActiveCastFx], now_ms: u64, scale_mult: f32, book: Op
             let reading = matches!(ev.action, CastAction::DiscoverStart | CastAction::DiscoverComplete | CastAction::Scan);
             // The dino as it stands now; out of this client's sight, where the server last had it.
             let (middle, body_radius, height_uu) = cast.body.unwrap_or((ev.target_pos, ev.dino_radius_uu, ev.dino_radius_uu));
+            // Only a reading looks its picture up. Its class is loaded: the dino is there. Until ARK has
+            // its picture nothing of it shows, so neither does a way of moving not yet known.
+            let symbol = || Symbol {
+                icon: crate::map::species_icon::texture(&ev.dino_class),
+                species: cast.spec.rune_seed,
+                life: crate::map::species_icon::life(&ev.dino_class).unwrap_or_default(),
+                rank: ev.rune_stage,
+            };
             let stage = match ev.action {
-                CastAction::DiscoverStart => MoteStage::Learn { progress: cast.progress(now_ms), height_uu },
-                CastAction::DiscoverComplete => MoteStage::Learned { height_uu },
-                CastAction::Scan => MoteStage::Scan { progress: cast.progress(now_ms), height_uu },
+                CastAction::DiscoverStart => MoteStage::Learn { progress: cast.progress(now_ms), height_uu, symbol: symbol() },
+                CastAction::DiscoverComplete => MoteStage::Learned { height_uu, symbol: symbol() },
+                CastAction::Scan => MoteStage::Scan { progress: cast.progress(now_ms), height_uu, symbol: symbol() },
                 CastAction::Deploy => MoteStage::Arrive,
                 _ => MoteStage::Store { into },
             };
@@ -226,7 +237,7 @@ pub fn cast_motes(casts: &[ActiveCastFx], now_ms: u64, scale_mult: f32, book: Op
                 stage,
                 pos: if reading { middle } else { ev.target_pos },
                 radius_uu: if reading { (body_radius * 1.5).max(70.0) } else { ev.radius_uu * mult },
-                color: if reading { [0.45, 0.8, 1.0].map(|v: f32| v * dim) } else { species_light(&cast.spec, ev.is_shiny) },
+                color: if reading { READING.map(|v: f32| v * dim) } else { species_light(&cast.spec, ev.is_shiny) },
                 seed: ev.show_id,
                 time_s: cast.elapsed_s(now_ms),
             }
