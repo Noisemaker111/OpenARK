@@ -1,0 +1,123 @@
+/// Check the tree the server would step against the independent cooked walk in ark-server-list.
+/// A repeated subtree has multiple runtime instances of each template. The key of the template
+/// is its controller, package and export number. Its class and selected subtree must agree every time.
+namespace blood_ark_server
+
+priv struct TreeGap {
+    name: str
+    trees: Set<str> = Set.new<str>()
+    minds: Set<str> = Set.new<str>()
+    bodies: u64 = 0u64
+}
+
+priv struct TreeLoadCheck {
+    bodies: Set<str> = Set.new<str>()
+    controllers: Set<str> = Set.new<str>()
+    users: Map<str, u64> = Map.new<str, u64>()
+    gaps: Map<str, TreeGap> = Map.new<str, TreeGap>()
+    expected: Map<str, str> = Map.new<str, str>()
+    seen: Set<str> = Set.new<str>()
+    errors: u64 = 0u64
+    minds: u64 = 0u64
+    placements: u64 = 0u64
+}
+
+priv fn TreeLoadCheck.creature(mut c: TreeLoadCheck, roots: ArkMapRoots, body: str, wanted: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if !c.bodies.insert(body.clone()) { c.difference("duplicate body $body"); return }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, body, mut chain)
+    if chain.is_empty() { c.difference("no creature $body"); return }
+    let mind = package_of_class_path(chain_object(chain, "AIControllerClass"))
+    if mind != wanted { c.difference("$body controller $mind, expected $wanted"); return }
+    if mind.starts_with("/Game/") { c.users.insert(mind.clone(), (c.users.lookup(mind) ?? 0u64) + 1u64) }
+}
+
+priv fn TreeLoadCheck.rank(c: TreeLoadCheck) needs { std.sys.Stdio } {
+    let rows = Vec.new<TreeGap>()
+    let names = c.gaps.keys_view()
+    for i in 0..names.len() { if c.gaps.lookup(names[i]) is .Some(gap) { rows.push(gap) } }
+    rows.sort_by { a, b =>
+        if a.bodies != b.bodies { b.bodies.cmp(a.bodies) }
+        else if a.trees.len() != b.trees.len() { b.trees.len().cmp(a.trees.len()) }
+        else { a.name.cmp(b.name) }
+    }
+    std.sys.Stdio.eprintln("creatures\ttrees\tcontrollers\tunimplemented node class")
+    for i in 0..rows.len() { std.sys.Stdio.eprintln("${rows[i].bodies}\t${rows[i].trees.len()}\t${rows[i].minds.len()}\t${rows[i].name}") }
+}
+
+priv fn TreeLoadCheck.difference(mut c: TreeLoadCheck, text: str) needs { std.sys.Stdio } {
+    if c.errors < 20u64 { std.sys.Stdio.eprintln(text) }
+    c.errors += 1u64
+}
+
+priv fn TreeLoadCheck.compare(mut c: TreeLoadCheck, roots: ArkMapRoots, mind: str, root: str) needs { std.sys.Fs, std.sys.Stdio } {
+    if mind.is_empty() { return }
+    if !c.controllers.insert(mind.clone()) { c.difference("duplicate controller $mind"); return }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, mind, mut chain)
+    if chain.is_empty() { c.difference("no controller $mind"); return }
+    let actual = package_of_class_path(chain_object(chain, "BehaviourTree"))
+    if actual != root { c.difference("$mind root $actual, expected $root"); return }
+    if root.is_empty() { return }
+    c.minds += 1u64
+    let loaded = read_behavior_tree(roots, actual, { property => package_of_class_path(chain_object(chain, property)) }) ?? { c.difference("$mind cannot load $root"); return }
+    let classes = Set.new<str>()
+    for i in 0..loaded.tree.nodes.len() {
+        let n = loaded.tree.nodes[i]
+        if loaded.tree.unrun.contains(n.class) {
+            let _ = classes.insert(n.class.clone())
+            let gap = c.gaps.remove(n.class) ?? TreeGap { name: n.class.clone() }
+            if gap.minds.insert(mind.clone()) { gap.bodies += c.users.lookup(mind) ?? 0u64 }
+            let _ = gap.trees.insert(n.source_tree.clone())
+            c.gaps.insert(n.class.clone(), move gap)
+        }
+        let key = "$mind\t${n.source_tree}\t${n.export_number}"
+        let subtree = n.kind == .Subtree
+        let class = if subtree { "/Script/AIModule.${n.class}" } else if n.package.starts_with("/Game/") { n.package.clone() } else { "${n.package}.${n.class}" }
+        let got = "$class\t${if subtree { n.package.clone() } else { "" }}"
+        let want = c.expected.lookup(key) ?? "<absent>"
+        if got != want { c.difference("$key got $got, expected $want") }
+        let _ = c.seen.insert(move key)
+        c.placements += 1u64
+    }
+    for i in 0..loaded.tree.unrun.len() {
+        let problem = loaded.tree.unrun[i]
+        if !classes.insert(problem.clone()) { continue }
+        if problem == "DecoratorOps" || problem.starts_with("recursive subtree ") {
+            std.sys.Stdio.eprintln("unimplemented in $mind ($root) $problem")
+        } else { c.difference("$mind cannot load $root ($problem)") }
+    }
+}
+
+/// This checks inputs only. It cannot produce a gameplay verdict.
+pub fn check_tree_inputs(file: str) -> u8 needs { std.sys.Host } {
+    let text = std.sys.Fs.read_text(file) catch { _ => { std.sys.Stdio.eprintln("cannot read $file"); return 1u8 } }
+    let roots = find_ark_content_roots("")
+    if roots.content_root.is_empty() { std.sys.Stdio.eprintln("set ARK_DIR to the cooked server folder"); return 1u8 }
+    let c = TreeLoadCheck {}
+    let lines = text.lines()
+    let (mind, root) = ("", "")
+    for i in 0..lines.len() {
+        let fields = lines[i].split("\t")
+        if fields.len() == 3u64 && fields[0] == "body" && mind.is_empty() {
+            c.creature(roots, fields[1], fields[2])
+        } else if fields.len() == 3u64 && fields[0] == "mind" && !fields[1].is_empty() {
+            c.compare(roots, mind, root)
+            mind = fields[1].clone()
+            root = fields[2].clone()
+        } else if fields.len() == 6u64 && fields[0] == "node" && !mind.is_empty() && fields[1] == mind {
+            let key = "$mind\t${fields[2]}\t${fields[3]}"
+            if c.expected.contains(key) { c.difference("duplicate $key") }
+            c.expected.insert(move key, "${fields[4]}\t${fields[5]}")
+        } else { c.difference("bad input line ${i + 1u64}") }
+    }
+    c.compare(roots, mind, root)
+    let keys = c.expected.keys_view()
+    for i in 0..keys.len() { if !c.seen.contains(keys[i]) { c.difference("not loaded ${keys[i]}") } }
+    let used = c.users.keys_view()
+    for i in 0..used.len() { if !c.controllers.contains(used[i]) { c.difference("missing controller ${used[i]}") } }
+    std.sys.Stdio.eprintln("${c.bodies.len()} creatures, ${c.minds} controllers with a tree, ${c.expected.len()} templates, ${c.placements} placements, ${c.errors} differences")
+    if c.errors > 0u64 || c.placements == 0u64 || c.bodies.is_empty() { return 1u8 }
+    c.rank()
+    0u8
+}
