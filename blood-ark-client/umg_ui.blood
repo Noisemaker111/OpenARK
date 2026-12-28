@@ -2720,6 +2720,8 @@ pub struct UmgAssetBank {
     pub font_page_slots: Map<str, u32>
     pub white_tex_slot: u32
     pub next_gpu_slot: u32
+    /// The size every text has, and nothing is too small or too far out to be laid out: only while the score asks where elements go.
+    pub asked_text_size: Option<(f32, f32)>
 }
 
 /// Creates an empty `UmgAssetBank` with slot 0 reserved for the 1x1 white tint texture.
@@ -2745,6 +2747,7 @@ pub fn UmgAssetBank.new() -> UmgAssetBank {
         font_page_slots: Map.new<str, u32>()
         white_tex_slot: 0u32
         next_gpu_slot: 1u32
+        asked_text_size: .None
     }
 }
 

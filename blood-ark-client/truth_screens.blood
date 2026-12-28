@@ -247,12 +247,48 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     }
 }
 
-/// Every element of every asked screen, in the order it is drawn. `asked` names a file of the ARK install on each line.
+/// Where our layout puts each element on a glass of 1920 by 1080, as `"name": [left, top, width, height]`. ARK's own answers leave
+/// out what moves or hides an element once it is laid out, and give every text one size, so this does too. It draws nothing.
+/// @derived SWidget::ArrangeChildren (ShooterGame.pdb)
+fn umg_places(move doc: UmgDocument) -> str needs { std.sys.Fs } {
+    let .Some(root) = doc.root_id else { return "" }
+    for i in 0u64..doc.nodes.len() {
+        if doc.nodes[i].visibility == .Hidden { doc.nodes[i].visibility = .HitTestInvisible }
+        doc.nodes[i].render_opacity = 1.0f32
+        doc.nodes[i].render_tx = 0.0f32
+        doc.nodes[i].render_ty = 0.0f32
+        doc.nodes[i].render_sx = 1.0f32
+        doc.nodes[i].render_sy = 1.0f32
+        doc.nodes[i].render_angle = 0.0f32
+        doc.nodes[i].brush.present = false
+        doc.nodes[i].brush_hovered.present = false
+        doc.nodes[i].fill_brush.present = false
+        doc.nodes[i].text = ""
+        doc.nodes[i].hint_text = ""
+    }
+    let bank = UmgAssetBank.new()
+    bank.asked_text_size = .Some((100.0f32, 20.0f32))
+    let quads: Vec<UmgDrawQuad> = []
+    let hits: Vec<UmgHitEntry> = []
+    let rects = Map.new<str, UmgRect>()
+    umg_layout_and_emit_with_hits(doc, root, UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32), UmgColor.white(), 0i32, 1.0f32, "", mut bank, mut quads, mut rects, mut hits, 0u32)
+    let out = std.bytes.Bytes.with_capacity(4096u64)
+    for i in 0u64..doc.nodes.len() {
+        let name = doc.nodes[i].name
+        if rects.lookup(umg_ascii_lower(name)) is .Some(r) {
+            out.push_str("${if out.is_empty() { "" } else { ", " }}${oa_tp_str(name)}: [${r.x}, ${r.y}, ${r.w}, ${r.h}]")
+        }
+    }
+    out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+/// Every element of every asked screen, in the order it is drawn, and then where each is put. `asked` names a file of the ARK install on each line.
 /// A screen our decoder cannot read is said with no element.
 /// @derived UWidgetBlueprintGeneratedClass::WidgetTree (PrimalEarth/UI/CookingUI.uasset)
 pub fn emit_oa_screens(mut sb: std.bytes.Bytes, dirs: ArkGameDirs, asked: str) needs { std.sys.Fs } {
     let content = "ShooterGame/Content/"
     sb.push_str("  \"screens\": {")
+    let placed = std.bytes.Bytes.with_capacity(1u64 << 19u64)
     let first = true
     for line in asked.split("\n") {
         let file = line.trim().clone()
@@ -275,8 +311,9 @@ pub fn emit_oa_screens(mut sb: std.bytes.Bytes, dirs: ArkGameDirs, asked: str) n
                 sb.push_str(if i == 0u64 { "\n" } else { ",\n" })
                 sb.push_str("      {\"name\": ${oa_tp_str(n.name)}, \"kind\": ${oa_tp_str(n.class_name)}, \"parent\": ${oa_tp_str(parent)}, \"values\": {$values}}")
             }
+            placed.push_str("${if placed.is_empty() { "" } else { "," }}\n    ${oa_tp_str(file)}: {${umg_places(move d)}}")
         }
         sb.push_str("]")
     }
-    sb.push_str("\n  },\n")
+    sb.push_str("\n  },\n  \"placed\": {${placed.to_str() catch { std.Malformed { .. } => "" }}\n  },\n")
 }
