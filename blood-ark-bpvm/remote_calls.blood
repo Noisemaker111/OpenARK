@@ -24,3 +24,10 @@ pub fn ArkNativeHost.leaves_server(mut host: ArkNativeHost, object: ObjectId, fu
     if everyone || owned { host.remote_calls.push(RemoteCall { object, function: func.name.clone(), everyone, args: args.clone() }) }
     owned && !everyone
 }
+
+/// Takes back what scripts of `object` called on players' games since it was last sent.
+/// @derived ShooterGameServer.pdb AActor::CallRemoteFunction, for a script whose work was not taken
+pub fn ArkNativeHost.unsay(mut host: ArkNativeHost, object: ObjectId) {
+    let said = std.mem.take(mut host.remote_calls)
+    for i in 0..said.len() { if said[i].object != object { host.remote_calls.push(RemoteCall { object: said[i].object, function: said[i].function.clone(), everyone: said[i].everyone, args: said[i].args.clone() }) } }
+}
