@@ -65,12 +65,15 @@ pub fn content_parts(key: str) -> Vec<ContentPart> {
     []
 }
 
-pub fn Entry.is_call(e: Entry) -> bool { e.family == "call it sends" || e.family == "call it answers" }
+/// Whether it is a call or a value that crosses the wire.
+pub fn Entry.on_wire(e: Entry) -> bool { e.family == "call it sends" || e.family == "call it answers" || e.family == "value it takes in" }
 
-/// All there is to compare about a call. When one is sent is up to the functions that send it, which are on the list themselves.
-pub fn call_parts(key: str, sent: bool) -> Vec<ContentPart> {
+/// All there is to compare about a call or a value. When one is sent is up to the functions that send it, which are on the list themselves.
+/// What a value changes at once when it comes is a function of its own too, of the family "change it shows".
+pub fn wire_parts(key: str, family: str) -> Vec<ContentPart> {
+    if family == "value it takes in" { return [ContentPart { name: "how it is read and kept", by: ["FRepLayout::ReceiveProperties"] }] }
     let number = ContentPart { name: "which number it has", by: ["FClassNetCacheMgr::GetClassNetCache"] }
-    if sent { return [number, ContentPart { name: "how it is written", by: ["FRepLayout::SendPropertiesForRPC"] }] }
+    if family == "call it sends" { return [number, ContentPart { name: "how it is written", by: ["FRepLayout::SendPropertiesForRPC"] }] }
     [number, ContentPart { name: "how it is read", by: ["FRepLayout::ReceivePropertiesForRPC"] }, ContentPart { name: "what it does", by: ["${key}_Implementation", key.clone()] }]
 }
 

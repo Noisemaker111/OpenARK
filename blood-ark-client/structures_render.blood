@@ -642,7 +642,7 @@ pub fn placed_pieces_from_replicated_structures(
     let keys = replicated.keys_view()
     for i in 0..keys.len() {
         let .Some(st) = replicated.lookup(keys[i]) else { continue }
-        if st.destroyed || st.kind == 0u16 { continue }
+        if st.hidden || st.kind == 0u16 { continue }
         // UE4 (X, Y, Z) -> Renderer (X, Z, Y)
         let wx = (st.px - origin_ue_x) * world_scale
         let wz = (st.py - origin_ue_y) * world_scale

@@ -165,17 +165,16 @@ fn wire_all_like_ark(function: str, subject: str, n: Vec<f32>) -> Vec<f32> {
         if words.is_empty() { out.push(0.0f32) }
         return out
     }
-    let state = Vec.new<WireValue>()
-    for v in class.values { state.push(v.ty.nothing()) }
-    let told = class.take(mut state, mut r, raw.view_of(), items) catch { ClientNetError { .. } => return [] }
-    if !r.at_end() { return [] }
+    let state: Map<u64, WireValue> = Map.new()
+    let taken = class.take(mut state, mut r, raw.view_of(), items) catch { ClientNetError { .. } => return [] }
+    if !r.at_end() || taken.more { return [] }
     for i in 0u64..class.values.len() {
         if class.values[i].name != names[1] || class.values[i].which > 0u32 { continue }
         let k = class.keeps(i)
         out.push(k.to_f32())
-        out.push(told.len().to_f32())
+        out.push(taken.told.len().to_f32())
         while true {
-            class.values[k].ty.tell(mut out, state[k])
+            class.values[k].ty.tell(mut out, state.lookup(k) ?? class.values[k].ty.nothing())
             k += 1u64
             if k >= class.values.len() || class.values[k].which == 0u32 { break }
         }
