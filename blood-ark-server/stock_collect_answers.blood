@@ -1,0 +1,27 @@
+/// What our own rules say of a tame at the body of whom it killed, for `left_with_body.tsv` and `collected.tsv`.
+namespace blood_ark_server
+
+const AT_THE_BODY: str = "APrimalCharacter::PlayDying"
+const FROM_THE_BODY: str = "APrimalDinoCharacter::DinoKillerTransferItemsToInventory"
+
+/// @derived stock-answers/collect_questions.py left_with_body, collected
+fn AskedContent.answer_collects(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let at = c.book.find(c.roots, q.subject)
+    if function == AT_THE_BODY {
+        let near = reaches_body(answer_f32(q.inputs[0]), answer_f32(q.inputs[1]), 0.0f32, answer_f32(q.inputs[2]))
+        return [one_if(near && answer_int(q.inputs[3]) > 0i64 && !c.book.classes[at].on("bPreventDinoKillVictimItemCollection"))].to_vec()
+    }
+    let weights = Vec.new<f32>()
+    if q.inputs[4] != "-" {
+        let each = q.inputs[4].split(",")
+        for i in 0..each.len() { weights.push(std.num.parse_f64(each[i]).to_f32() catch { std.Malformed { .. } => std.f32.NAN }) }
+    }
+    let load = BagLoad { carries: answer_f32(q.inputs[0]), most: answer_f32(q.inputs[1]), stacks: answer_int(q.inputs[2]).to_i32(), most_stacks: .Some(answer_int(q.inputs[3]).to_i32()) }
+    let taken = if c.book.classes[at].on("bCollectVictimItems") { load.takes(c.book.classes[at].number("MaxDinoKillerTransferWeightPercent"), weights) } else { Vec.new<u64>() }
+    let (bits, carries) = (0u64, load.carries)
+    for k in 0..taken.len() {
+        bits = bits | (1u64 << taken[k])
+        carries = carries + weights[taken[k]]
+    }
+    [bits.to_f32(), carries].to_vec()
+}

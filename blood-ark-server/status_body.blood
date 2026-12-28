@@ -477,8 +477,13 @@ fn Body.health_part(b: Body, r: BodyRules, w: BodyOwner) -> f32 {
 /// @derived ShooterGameServer.pdb APrimalCharacter::IsValidForStatusRecovery (0x00527df0)
 @budget(max_heap_allocs: 0)
 priv fn BodyOwner.settled(w: BodyOwner) -> bool {
-    w.mode == MODE_WALKING || w.mode == MODE_FLYING || w.mode == MODE_NONE || w.water_dino || w.lands_on_water || w.amphibious || w.hunts_both || (w.mode == MODE_SWIMMING && !w.moves && w.rests_afloat)
+    recovers_in(w.mode, w.water_dino || w.lands_on_water || w.amphibious || w.hunts_both) || (w.mode == MODE_SWIMMING && !w.moves && w.rests_afloat)
 }
+
+/// Whether moving like this lets a body recover: one at home in water does so in any way of moving.
+/// @derived ShooterGameServer.pdb APrimalCharacter::IsValidForStatusRecovery (0x00527df0) bIsWaterDino, bCanLandOnWater, bIsAmphibious, bUseAmphibiousTargeting
+@budget(max_heap_allocs: 0)
+fn recovers_in(mode: u8, at_home_in_water: bool) -> bool { mode == MODE_WALKING || mode == MODE_FLYING || mode == MODE_NONE || at_home_in_water }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0) the torpor of a higher level goes faster, though not by as much as there is more of it
 priv const TORPOR_ASLEEP_WILD: f32 = 0.525f32
