@@ -135,7 +135,6 @@
       ],
       "startWith": [
         "openark client-compile",
-        "openark publish-dll",
         "openark thin",
         "openark seed",
         "openark dev",
@@ -162,13 +161,11 @@
         "ark-render/tools/symbols.ts",
         "ark-render/tools/prologues.ts",
         "ark-render/tools/pawn-fields.ts",
-        "ark-render/tools/publish-client-dll.ts",
-        "ark-render/tools/lib/live-guard.ts"
+        "ark-render/tools/publish-client-dll.ts"
       ],
       "reuseBeforeBuilding": [
         "Use `helpers/game-toolkit` for typed pointers/hooks/rails, `ark-render/crates/ark-render/src/ue/` for FStrings (never hand-build), and `ark-render/tools/{symbols,prologues,pawn-fields}.ts` to catch bad symbols, prologues, and riding-dino pointer reads.",
-        "Compile Windows client crates off-PC with `openark client-compile`; never touch Jon's Steam install with unsigned `ark_payload.dll`.",
-        "Reuse `ark-render/tools/lib/live-guard.ts` so deploys/reloads stay monotonic."
+        "Compile Windows client crates off-PC with `openark client-compile`; never touch Jon's Steam install with unsigned `ark_payload.dll`."
       ]
     },
     {
@@ -188,7 +185,6 @@
         "openark hygiene-check",
         "openark loop-budget",
         "openark ship",
-        "openark app-release",
         "openark env",
         "openark usage",
         "openark prune-worktrees",
@@ -300,8 +296,8 @@
       "id": "deploy-paths",
       "area": "server",
       "status": "overlapping",
-      "summary": "GitHub builds every merge (`.github/workflows/build.yml`) and the server takes the build `server.json` names by itself (`blood/panel/follow.blood`); `openark ship` names it. `openark dev` and `openark reload` swap builds on running games.",
-      "canonical": "openark plan (what differs from server.json), openark apply (settings, mods, maps), openark ship (which build runs)",
+      "summary": "GitHub builds every merge (`.github/workflows/build.yml`) and keeps it hidden; `openark ship`, on Jon's word, is the one release: the server takes the build by itself (`blood/panel/follow.blood`), then players get their files and the app (`tools/release.ts`). `openark dev` and `openark reload` swap builds on running games.",
+      "canonical": "openark plan (what differs from server.json), openark apply (settings, mods, maps), openark ship (the one release)",
       "note": "Do not add another deploy script or local 'live state' JSON ledger."
     },
     {

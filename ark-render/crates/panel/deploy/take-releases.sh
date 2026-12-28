@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Makes this box take every build server.json names, by itself (blood/panel/follow.blood). Once, as root. Safe to run again.
+# Makes this box take each release (`openark ship`) by itself (blood/panel/follow.blood). Once, as root. Safe to run again.
 #
-#   sudo bash follow-main.sh vX.Y.Z    first time: also puts that build's website and map tool on, which can follow
-#   sudo bash follow-main.sh           the website here can follow already: only the timer
+#   sudo bash take-releases.sh vX.Y.Z    first time: also puts that build's website and map tool on, which can follow
+#   sudo bash take-releases.sh           the website here can follow already: only the timer
 #
 # No map is started, stopped or changed here. The website restarts (~1 s).
 set -euo pipefail
@@ -60,14 +60,14 @@ PY
     rm -f /etc/systemd/system/ark-panel.service.d/follow.conf
     systemctl daemon-reload
     systemctl restart ark-panel
-    echo "the new website did not answer: the old one is back, and this box does not follow main"
+    echo "the new website did not answer: the old one is back, and this box takes no releases"
     exit 1
   fi
 fi
 
 cat > /etc/systemd/system/ark-follow.service <<EOF
 [Unit]
-Description=Take the build server.json names
+Description=Take the released build
 After=network-online.target ark-panel.service
 
 [Service]
@@ -81,7 +81,7 @@ Nice=5
 EOF
 cat > /etc/systemd/system/ark-follow.timer <<'EOF'
 [Unit]
-Description=Look for another build every minute
+Description=Look for a release every minute
 
 [Timer]
 OnBootSec=2min
@@ -92,4 +92,4 @@ WantedBy=timers.target
 EOF
 systemctl daemon-reload
 systemctl enable --now ark-follow.timer
-echo "this box follows server.json's version from now on${keep:+; what was here is in $keep}"
+echo "this box takes releases from now on${keep:+; what was here is in $keep}"

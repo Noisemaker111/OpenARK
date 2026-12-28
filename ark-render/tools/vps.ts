@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|staging|release|bench-testmap|stream-origin|stream-service|live|info|cpu-priority|deploy|cmd|exec|mux>`.
+// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|staging|bench-testmap|stream-origin|stream-service|live|info|cpu-priority|cmd|exec|mux>`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
@@ -35,7 +35,6 @@ import {
   WORKTREE_PREFIX,
 } from "./vps/build.ts";
 import { parsePromotePlan, stagingNeeds } from "./vps/promote-plan.ts";
-import { cmdDeploy } from "./vps/deploy.ts";
 import {
   BENCH_TESTMAP_MARKER,
   buildBenchTestmapRemoteScript,
@@ -260,9 +259,6 @@ if (import.meta.main) {
     case "test":
       await cmdTest(rest);
       break;
-    case "deploy":
-      cmdDeploy(rest);
-      break;
     case "live":
       await cmdLive(rest);
       break;
@@ -296,10 +292,7 @@ if (import.meta.main) {
         process.exit(1);
       }
       break;
-    case "promote":
-    case "release":
     case "staging":
-    case "rollback":
     case "gate":
     case "wait":
     case "run":

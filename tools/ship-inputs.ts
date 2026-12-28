@@ -7,13 +7,8 @@ import { join, posix } from "node:path";
 import { builtinModDirs, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
 import { PAYLOAD_MODS } from "./payload-mods.ts";
 
-/** A change under any of these needs a new OpenARK.exe: the app itself, the site and the workflow that builds
- *  it. Everything else that changes only the payload ships payload-only. */
-export const EXE_INPUTS = [
-  "openark-blood-ui",
-  "site",
-  ".github/workflows/release.yml",
-];
+/** The desktop app, and the native client it downloads and knows by hash. */
+const APP_INPUTS = ["openark-blood-ui", "blood-ark-client"];
 
 /** The server libraries `vps live` hot-swaps (live.ts SERVER_LIBS) and the binaries of the website. */
 const SERVER_CRATES = ["ark-render/crates/arkfix", "ark-render/crates/livemods"];
@@ -101,7 +96,7 @@ export function lanePaths(root: string): Record<Lane, string[]> {
     server: crateInputs(root, SERVER_CRATES),
     panel: [...PANEL_BLOOD_INPUTS, ...RESTORE_BLOOD_INPUTS, ...panelRustInputs(root)],
     client: payloadInputs(root),
-    app: EXE_INPUTS,
+    app: APP_INPUTS,
   };
 }
 

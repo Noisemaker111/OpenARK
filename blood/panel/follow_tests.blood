@@ -1,15 +1,17 @@
 namespace openark_panel
 
-// ---------- the box follows main ----------
+// ---------- the box takes releases ----------
 
-priv const FOLLOW_KEY: str = "ed2011180a0a08efcfd236172b779aed2e496d41d39343035b96847ebca6d267"
+priv const FOLLOW_KEY: str = "ce8ca0448cb3710f89655c547bf56299b03826614c740fa63d3ce200755da4ba"
+/// What a release that could not reach players names afterwards.
+priv const TAKEN_BACK: str = "{\"build\":\"{\\\"version\\\":\\\"v0.1.27\\\",\\\"commit\\\":\\\"abc1027\\\",\\\"sha256\\\":\\\"5d5c2a86f4f6126300d238cffd5c1403cd4003e31fb7a0460a8082b9e8bfe1c3\\\",\\\"back\\\":true}\",\"sig\":\"1b283fb408de2d09751d1585d276d207e06a2d1e87f80b913ebd31e45194fb4cea0281e1de94a4bec9501fbce26e796e042940a8a2c80f1038771a324bf0690b\"}"
 
 /// Two builds signed by `tools/server-build.ts`'s own rule with a key made for this test: (version, pointer, players' manifest).
 priv fn signed_builds() -> Vec<(str, str, str)> {
     [
-        ("v0.1.26", "{\"build\":\"{\\\"version\\\":\\\"v0.1.26\\\",\\\"commit\\\":\\\"abc1026\\\",\\\"sha256\\\":\\\"35d79ac10e204d926ba12713b5c916e7b68fb6023e29ebb28e9379dc58032128\\\"}\",\"sig\":\"45f2bc47cdad76f13e332fa393eb455ad1b0ee1bc24213fb25de268c956acc738bd5502a094cd7ed638ab2748d5ddf0ef1a1bc6274ad73845d68d81d707b9106\"}", "{\"version\":1026,\"sha256\":\"ac42fc5b31ecacb19ef1a3fdbdb9ed656bce704b357dff3315227fd1e17ed77b\",\"size\":15,\"abi\":1,\"min_loader\":1,\"built_at\":1798436716,\"note\":\"n\",\"sig\":\"b63ea38cc27da26dc817fbb550f6c4ccb3ee2a3a702be8b5eb5f47779d34f5331b8586c6790722ee61e8b37a86196810888c6fbd18633ab6c915bc2a6491200d\",\"url\":\"/api/client/payload/v/1026/dll\"}"),
-        ("v0.1.27", "{\"build\":\"{\\\"version\\\":\\\"v0.1.27\\\",\\\"commit\\\":\\\"abc1027\\\",\\\"sha256\\\":\\\"5d5c2a86f4f6126300d238cffd5c1403cd4003e31fb7a0460a8082b9e8bfe1c3\\\"}\",\"sig\":\"c405beb01365f130c3f6bc275745cc65cc3eda2a0d47cd867a3a98fb15f9cc73539acd6ea9c8716b3569eb6b92365216caf595328c411078a5aa4c093a018a03\"}", "{\"version\":1027,\"sha256\":\"42702be58456150effd5c70ca013e1e2d10a9c7c3f39eee5f84e34cb930ee5ff\",\"size\":15,\"abi\":1,\"min_loader\":1,\"built_at\":1798436716,\"note\":\"n\",\"sig\":\"eeca047479c38055c6f15836d35e0d36ae8b047606512fedd5f476b8d20c442421b3b6787ca83db0d5638a482e487a20156d4cfdc1e9270a399075831e50170b\",\"url\":\"/api/client/payload/v/1027/dll\"}"),
-        ("v0.1.28", "{\"build\":\"{\\\"version\\\":\\\"v0.1.28\\\",\\\"commit\\\":\\\"abc1028\\\",\\\"sha256\\\":\\\"8d3c3aed1ee7cf489a1a1e482430e21b5947a430cb4411406667e6f2fde6840c\\\"}\",\"sig\":\"968337f025b0e4ffce6899433f4a12ccb03429e05da12cb54e420cde7af83313e0cdaef5a6e29e3f979aa2e980b4df5376cfadbbce13d904c6c6632013783b07\"}", "{\"version\":1028,\"sha256\":\"275ff441a0f92a2e8702d701717b4bcc3a74bedf536ecdf4396cea36a910e970\",\"size\":15,\"abi\":1,\"min_loader\":1,\"built_at\":1798436716,\"note\":\"n\",\"sig\":\"54176c39cb61f18f523c64b07836c40d448c227fcb16de0d9eebb6a85f481b4b5685595ec0ad0fd16e663ffa54d195b33e9896d5a02af6a0517fa356d4d0530a\",\"url\":\"/api/client/payload/v/1028/dll\"}"),
+        ("v0.1.26", "{\"build\":\"{\\\"version\\\":\\\"v0.1.26\\\",\\\"commit\\\":\\\"abc1026\\\",\\\"sha256\\\":\\\"35d79ac10e204d926ba12713b5c916e7b68fb6023e29ebb28e9379dc58032128\\\"}\",\"sig\":\"aff8477874bdcf7891f9bfb0315822ac5b64c7b536d90d6bf49c7338939015030618f20faf63c003d84b747a115a6beebb1172a631b2bbdd00fcfeecaa92e70e\"}", "{\"version\":1026,\"sha256\":\"ac42fc5b31ecacb19ef1a3fdbdb9ed656bce704b357dff3315227fd1e17ed77b\",\"size\":15,\"abi\":1,\"min_loader\":1,\"built_at\":1798440191,\"note\":\"test git=abc1026\",\"sig\":\"0ec52bc8b9f3dfb95a418e4eb29a56eb66e8767b470b2392f034c9e62204d0802299620a72b9520bbcfb0bee942e4de275902069f7eb3cbd3f1ed7a1667f8501\",\"url\":\"/api/client/payload/v/1026/dll\"}"),
+        ("v0.1.27", "{\"build\":\"{\\\"version\\\":\\\"v0.1.27\\\",\\\"commit\\\":\\\"abc1027\\\",\\\"sha256\\\":\\\"5d5c2a86f4f6126300d238cffd5c1403cd4003e31fb7a0460a8082b9e8bfe1c3\\\"}\",\"sig\":\"b835572c584ee634b514ac1d1c300ac3ca3b4ddc39cc7cc92d8db304a3e5318d243125f1f03c0423a52f686a56dd752d671b546e6d22c60ba299e2bf0e0c9d0a\"}", "{\"version\":1027,\"sha256\":\"42702be58456150effd5c70ca013e1e2d10a9c7c3f39eee5f84e34cb930ee5ff\",\"size\":15,\"abi\":1,\"min_loader\":1,\"built_at\":1798440191,\"note\":\"test git=abc1027\",\"sig\":\"419bf2d2f485aaba20f03356ae03fd59af4485ca2ceb704a1e6cb97aa25e74d84ab9fc46e5668d6dc390d7f83aafaf7bb90e3be0ade7e620c8fcc71b7ca46601\",\"url\":\"/api/client/payload/v/1027/dll\"}"),
+        ("v0.1.28", "{\"build\":\"{\\\"version\\\":\\\"v0.1.28\\\",\\\"commit\\\":\\\"abc1028\\\",\\\"sha256\\\":\\\"8d3c3aed1ee7cf489a1a1e482430e21b5947a430cb4411406667e6f2fde6840c\\\"}\",\"sig\":\"d7a7379f9b85e64455f81313cc071c389fbc26d34946c00866df7ca4ea9831bad700357d6ee4949ea464c2f351a4a71fdb85f17b29418eaf76f6d88abd43af03\"}", "{\"version\":1028,\"sha256\":\"275ff441a0f92a2e8702d701717b4bcc3a74bedf536ecdf4396cea36a910e970\",\"size\":15,\"abi\":1,\"min_loader\":1,\"built_at\":1798440191,\"note\":\"test git=abc1028\",\"sig\":\"a2b01509f906af7422f52dd7a9ccb3830eab0b3b2dcf2ac9213195be540a464811dc2b5676579947676a0947ece136cdc8c170a8dc54e813a0592546afc9360d\",\"url\":\"/api/client/payload/v/1028/dll\"}"),
     ]
 }
 
@@ -126,7 +128,7 @@ priv fn outcome(r: Result<str, CmdFail>) -> str {
 
 priv fn said(path: str) -> str needs { std.sys.Fs } { read_opt_text(path) ?? "" }
 
-test "a merge reaches the box by itself, and a build that does not hold goes back by itself" {
+test "a release reaches the box by itself, and a build that does not hold goes back by itself" {
     provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live, RconExecMock } {
         std.sys.Clock.Test.advance(std.time.Duration { ns: 1_798_400_000_000_000_000i64 })
         let map = "/srv/ark/maps/TheIsland"
@@ -215,5 +217,29 @@ test "a map that crashes on the live build later takes the whole box back" {
         assert e.message.contains("v0.1.27 went back to before") && e.message.contains("crashed twice")
         assert said("/proc/77/exe") == "website 0" && said("/srv/ark/maps/TheIsland/libarkfix.so") == "arkfix 0"
         assert follow("/srv/ark")?.contains("not tried again")
+    } }
+}
+
+test "a release that could not reach players is taken back, and the same build can be released again" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live, RconExecMock, BoxPrograms, JobBoardMem, AuditTrailMem("/srv/ark"), JobRunnerInline } { provide { BoxAndPutOn } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_798_400_000_000_000_000i64 })
+        put_text("/srv/ark/private.json", "{\"ark_dir\":\"/srv/ark\",\"game\":{\"session_name\":\"Test\",\"admin_password\":\"SecretAdmin\"}}")?
+        put_text("/srv/ark/server.json", "{\"maps\":[\"TheIsland\"],\"run\":[\"TheIsland\"],\"mods\":[],\"settings\":{}}")?
+        put_text("/srv/ark/client/loader.json", "{\"pubkey\":\"$FOLLOW_KEY\"}")?
+        for f in [("bin/openark-panel", "website 0"), ("bin/ark", "ark 0"), ("bin/arkswarm", "arkswarm 0"), ("panel-static/dist/index.html", "page 0"), ("maps/TheIsland/libarkfix.so", "arkfix 0"), ("maps/TheIsland/liblivemods.so", "livemods 0")] {
+            put_text("/srv/ark/${f.0}", f.1)?
+        }
+        put_text("/proc/77/exe", "website 0")?
+        game_holds_everything("TheIsland")?
+        github_builds(1u64, "arkfix 27", "website 27", "120.0")?
+        assert outcome(try follow("/srv/ark")) == "v0.1.27 is live"
+        put_text("build.json", TAKEN_BACK)?
+        assert outcome(try follow("/srv/ark")) == "v0.1.27 went back to before: the release was taken back"
+        assert said("/proc/77/exe") == "website 0" && said("/srv/ark/maps/TheIsland/libarkfix.so") == "arkfix 0"
+        assert vstr(build_note("/srv/ark", "live"), "version") == .Some("before")
+        assert outcome(try follow("/srv/ark")) == "v0.1.27 was taken back"
+        github_builds(1u64, "arkfix 27", "website 27", "120.0")?
+        assert outcome(try follow("/srv/ark")) == "v0.1.27 is live"
+        assert said("/proc/77/exe") == "website 27"
     } }
 }

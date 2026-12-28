@@ -1,9 +1,10 @@
 namespace openark_panel
 
-// The box follows main. GitHub builds every merge into one signed archive (`tools/server-build.ts`): the website, the map
-// tool, `ark-restore`, the two server libraries, the built-in mods, the players' files and `server.json`. `follow` runs every
-// minute, and when GitHub names another build it fetches it, puts it on with everyone playing, and looks at the running game.
-// A build that does not hold goes back to the one before it and is not tried again. Nothing is compiled here.
+// The box takes releases. GitHub builds every merge into one signed archive (`tools/server-build.ts`): the website, the map
+// tool, `ark-restore`, the two server libraries, the built-in mods, the players' files and `server.json`. A release
+// (`openark ship`, on Jon's word) names one. `follow` looks every minute, fetches the build named, puts it on with everyone
+// playing, and reads the running game. A build that does not hold goes back to the one before it and is not tried again;
+// one the release itself takes back, because players could not get theirs, goes back the same way. Nothing is compiled here.
 
 priv const SERVER_BUILDS: str = "https://github.com/Noisemaker111/OpenARK/releases/download/server"
 /// Long enough for a changeover of every map with players on.
@@ -16,6 +17,8 @@ pub struct Build {
     pub version: str,
     pub commit: str,
     pub sha256: str,
+    /// The release takes this build back.
+    pub back: bool,
 }
 
 pub fn builds_dir(ark_dir: str) -> str { std.path.join(ark_dir, "builds") }
@@ -58,12 +61,12 @@ pub fn read_build(text: str, key: str) -> Build fails { CmdFail } {
     let outer = jparse(text)
     let body = vstr(outer, "build") ?? ""
     if !signed_by("openark-server-build-v1\n$body", vstr(outer, "sig") ?? "", key) {
-        fail cmd_fail(502u16, "GitHub's newest build is not signed by us")
+        fail cmd_fail(502u16, "the released build is not signed by us")
     }
     let v = jparse(body)
-    let b = Build { version: vstr(v, "version") ?? "", commit: vstr(v, "commit") ?? "", sha256: vstr(v, "sha256") ?? "" }
+    let b = Build { version: vstr(v, "version") ?? "", commit: vstr(v, "commit") ?? "", sha256: vstr(v, "sha256") ?? "", back: vbool(v, "back") == .Some(true) }
     if !is_version(b.version) || b.sha256.len() != 64u64 {
-        fail cmd_fail(502u16, "GitHub's newest build has no version or hash")
+        fail cmd_fail(502u16, "the released build has no version or hash")
     }
     b
 }
@@ -376,14 +379,12 @@ priv fn library_differences(c: Cluster, arkfix: str, livemods: str) -> Vec<Diffe
 
 priv fn short(hash: str) -> str { if hash.len() > 8u64 { hash[0u64..8u64].clone() } else { hash.clone() } }
 
-/// Where what runs is not the build `server.json` asks for. Empty on a box that does not follow main.
+/// Where what runs is not the build the last release named. Empty on a box that took none.
 pub fn build_differences(c: Cluster) -> Vec<Difference> needs { std.sys.Fs, std.sys.Process } {
     let live = build_note(c.ark_dir, "live")
     let .Some(version) = vstr(live, "version") else { return [] }
     let out: Vec<Difference> = []
-    let newest = vstr(build_note(c.ark_dir, "newest"), "version") ?? version.clone()
-    let asked = vstr(c.doc, "version") ?? "latest"
-    let want = if is_version(asked) { asked } else { newest }
+    let want = vstr(build_note(c.ark_dir, "newest"), "version") ?? version.clone()
     if want != version {
         let refused = build_note(c.ark_dir, "refused")
         let why = if vstr(refused, "version") == .Some(want.clone()) { ", which went back: ${vstr(refused, "why") ?? ""}" } else { "" }
@@ -470,24 +471,30 @@ priv fn crashed_since(c: Cluster, at: u64) -> Option<str> needs { std.sys.Fs, st
 /// Remembers why, and puts the build before it on again.
 priv fn go_back(ark_dir: str, bad: str, to: str, why: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
     write_note(ark_dir, "refused", jobj([("version", jstr(bad)), ("why", jstr(why)), ("at", jint(now_unix_s()))]))?
+    put_back(ark_dir, bad, to, why)?
+    "$bad went back to $to: $why"
+}
+
+priv fn put_back(ark_dir: str, bad: str, to: str, why: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
     let back = try put_on(Taking { ark_dir: ark_dir.clone(), dir: build_dir(ark_dir, to), back: true })
     // From now on a map's own way back counts against the build it is on, not the one it left.
     let was = build_note(ark_dir, "live")
     let kept = if vstr(was, "version") == .Some(to.clone()) { vstr(was, "previous") ?? "" } else { "" }
-    write_note(ark_dir, "live", live_note(ark_dir, to, kept))?
-    match back {
-        .Ok(_) => "$bad went back to $to: $why",
-        .Err(e) => fail cmd_fail(502u16, "$bad failed ($why), and going back to $to failed too: ${e.message}"),
+    write_note(ark_dir, "live", live_note(ark_dir, to, kept, ""))?
+    if back is .Err(e) {
+        fail cmd_fail(502u16, "$bad failed ($why), and going back to $to failed too: ${e.message}")
     }
 }
 
-priv fn live_note(ark_dir: str, version: str, previous: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } {
+/// `left`: what the running game still does not hold, in words.
+priv fn live_note(ark_dir: str, version: str, previous: str, left: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } {
     let dir = build_dir(ark_dir, version)
     jobj([
         ("version", jstr(version)),
         ("commit", jstr(read_opt_text(std.path.join(dir, "commit")) ?? "")),
         ("previous", jstr(previous)),
         ("at", jint(now_unix_s())),
+        ("left", jstr(left)),
         ("arkfix", jstr(file_hash(std.path.join(dir, "lib/libarkfix.so")))),
         ("livemods", jstr(file_hash(std.path.join(dir, "lib/liblivemods.so")))),
     ])
@@ -508,13 +515,21 @@ pub fn follow(ark_dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.
     }
     let asked = run_tool("curl", ["-sSfL", "-m", "30", "-H", "Cache-Control: no-cache", "$SERVER_BUILDS/build.json"], 40u64)
     if asked.code == 22i64 && asked.stderr.contains("404") {
-        return "GitHub names no build for this server yet"
+        return "no release named a build for this server yet"
     }
     if asked.code != 0i64 {
-        fail cmd_fail(502u16, "could not ask GitHub for the newest build: ${asked.stderr.trim()}")
+        fail cmd_fail(502u16, "could not ask GitHub which build was released: ${asked.stderr.trim()}")
     }
     let text = asked.stdout
     let b = read_build(text, signing_key_hex(std.path.join(ark_dir, "client")))?
+    if b.back {
+        if b.version != on || previous.is_empty() {
+            return "${b.version} was taken back"
+        }
+        write_note(ark_dir, "newest", jobj([("version", jstr(previous))]))?
+        put_back(ark_dir, on, previous, "the release was taken back")?
+        return "$on went back to $previous: the release was taken back"
+    }
     if vstr(build_note(ark_dir, "newest"), "version") != .Some(b.version.clone()) {
         write_note(ark_dir, "newest", jobj([("version", jstr(b.version)), ("commit", jstr(b.commit))]))?
     }
@@ -535,13 +550,13 @@ pub fn follow(ark_dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.
     if done is .Err(e) {
         fail cmd_fail(502u16, go_back(ark_dir, b.version, from, e.message)?)
     }
-    write_note(ark_dir, "live", live_note(ark_dir, b.version, from))?
+    let note = match done { .Ok(line) => line.trim(), .Err(_) => "" }
+    write_note(ark_dir, "live", live_note(ark_dir, b.version, from, note))?
     let kept = std.sys.Fs.list(builds_dir(ark_dir)) catch { std.sys.IoError { .. } => [] }
     for i in 0u64..kept.len() {
         if kept[i].kind == std.sys.FileKind.Dir && kept[i].name != b.version && kept[i].name != from {
             let _ = try std.sys.Fs.remove_tree(std.path.join(builds_dir(ark_dir), kept[i].name))
         }
     }
-    let note = match done { .Ok(line) => line.trim(), .Err(_) => "" }
     if note.is_empty() { "${b.version} is live" } else { "${b.version} is live. $note" }
 }
