@@ -28,6 +28,14 @@ exact	animation	AEFVariableKeyLerp<4>::GetBoneAtomRotation
 exact	animation	AEFVariableKeyLerp<5>::GetBoneAtomRotation
 exact	animation	AEFVariableKeyLerp<6>::GetBoneAtomRotation
 exact	animation	AEFVariableKeyLerp<6>::GetBoneAtomTranslation
+there	animation	FA2CSPose::AllocateLocalPoses
+there	animation	FA2CSPose::CalculateComponentSpaceTransform
+there	animation	FA2CSPose::ConvertBoneToLocalSpace
+there	animation	FA2CSPose::ConvertToLocalPoses
+there	animation	FA2CSPose::GetComponentSpaceTransform
+there	animation	FA2CSPose::LocalBlendCSBoneTransforms
+there	animation	FA2CSPose::SafeSetCSBoneTransforms
+there	animation	FAnimGroupInstance::TestTickRecordForLeadership
 exact	animation	FAnimMontageInstance::Advance
 there	animation	FAnimMontageInstance::HandleEvents
 there	animation	FAnimMontageInstance::JumpToSectionName
@@ -38,43 +46,63 @@ there	animation	FAnimMontageInstance::Terminate
 there	animation	FAnimNode_BlendListBase::Initialize
 there	animation	FAnimNode_BlendListBase::Update
 there	animation	FAnimNode_BlendSpacePlayer::Initialize
+there	animation	FAnimNode_LookAt::EvaluateBoneTransforms
+there	animation	FAnimNode_LookAt::GetAlignVector
+there	animation	FAnimNode_ModifyBone::EvaluateBoneTransforms
+there	animation	FAnimNode_SaveCachedPose::Initialize
 there	animation	FAnimNode_SequencePlayer::Initialize
 there	animation	FAnimNode_SequencePlayer::Update
+there	animation	FAnimNode_SkeletalControlBase::EvaluateComponentSpace
 there	animation	FAnimNode_Slot::Evaluate
 there	animation	FAnimNode_Slot::Update
 there	animation	FAnimNode_StateMachine::Evaluate
+there	animation	FAnimNode_StateMachine::EvaluateState
 there	animation	FAnimNode_StateMachine::EvaluateTransitionStandardBlend
+there	animation	FAnimNode_StateMachine::FindValidTransition
 exact	animation	FAnimNode_StateMachine::GetStateWeight
 there	animation	FAnimNode_StateMachine::Initialize
 there	animation	FAnimNode_StateMachine::SetState
 there	animation	FAnimNode_StateMachine::Update
+there	animation	FAnimNode_StateMachine::UpdateTransitionStates
 there	animation	FAnimSegment::ConvertTrackPosToAnimPos
 there	animation	FAnimSegment::GetAnimNotifiesFromTrackPositions
 there	animation	FAnimSegment::GetLength
 there	animation	FAnimSegment::GetValidPlayRate
 there	animation	FAnimationRuntime::BlendAdditivePose
+there	animation	FAnimationRuntime::BlendLocalPosesPerBoneWeights
+there	animation	FAnimationRuntime::BlendMeshPosesPerBoneWeights
 there	animation	FAnimationRuntime::BlendPosesTogether
+there	animation	FAnimationRuntime::ConvertBoneSpaceTransformToCS
+there	animation	FAnimationRuntime::ConvertCSTransformToBoneSpace
 there	animation	FAnimationRuntime::ConvertPoseToAdditive
 there	animation	FAnimationRuntime::ConvertPoseToMeshRotation
+there	animation	FAnimationRuntime::CreateMaskWeights
 there	animation	FAnimationRuntime::FillWithRefPose
 there	animation	FAnimationRuntime::GetPoseFromAnimTrack
 exact	animation	FAnimationRuntime::GetPoseFromBlendSpace
 there	animation	FAnimationRuntime::NormalizeRotations
 exact	animation	FAnimationRuntime::TickBlendWeight
+there	animation	FBoneReference::Initialize
+there	animation	FComponentSpacePoseLink::EvaluateComponentSpace
 there	animation	FFIRFilterTimeBased::CalculateFilteredOutput
 exact	animation	FFIRFilterTimeBased::GetFilteredData
 there	animation	FFIRFilterTimeBased::GetSafeCurrentStackIndex
 there	animation	FFIRFilterTimeBased::Initialize
 there	animation	FFIRFilterTimeBased::RefreshValidFilters
+there	animation	FPoseLink::Evaluate
 there	animation	FPoseLinkBase::AttemptRelink
+there	animation	FPoseLinkBase::Update
 there	animation	FQuatFloat32NoW::ToQuat
 there	animation	FQuatIntervalFixed32NoW::ToQuat
+there	animation	FTransform::SetToRelativeTransform
 there	animation	UAnimBlueprintGeneratedClass::Link
 there	animation	UAnimInstance::AddAnimNotifies
 there	animation	UAnimInstance::BlendRotationOffset
 there	animation	UAnimInstance::ClearSlotNodeWeights
-there	animation	UAnimInstance::EvaluateAnimation
+there	animation	UAnimInstance::CreateUninitializedTickRecord
+exact	animation	UAnimInstance::EvaluateAnimation
 there	animation	UAnimInstance::GetSlotWeight
+there	animation	UAnimInstance::InitializeAnimation
 there	animation	UAnimInstance::Montage_Advance
 exact	animation	UAnimInstance::Montage_GetIsStopped
 exact	animation	UAnimInstance::Montage_GetPlayRate
@@ -90,11 +118,12 @@ exact	animation	UAnimInstance::Montage_SetPlayRate
 exact	animation	UAnimInstance::Montage_SetPosition
 exact	animation	UAnimInstance::Montage_Stop
 there	animation	UAnimInstance::Montage_UpdateWeight
+there	animation	UAnimInstance::SequenceEvaluatePose
 exact	animation	UAnimInstance::SlotEvaluatePose
 exact	animation	UAnimInstance::StopAllMontages
 exact	animation	UAnimInstance::StopAllMontagesByGroupName
 there	animation	UAnimInstance::TriggerAnimNotifies
-there	animation	UAnimInstance::UpdateAnimation
+exact	animation	UAnimInstance::UpdateAnimation
 there	animation	UAnimInstance::UpdateMontageEvaluationData
 there	animation	UAnimInstance::UpdateSlotNodeWeight
 there	animation	UAnimMontage::FindFirstBranchingPoint
@@ -678,6 +707,7 @@ there	shared	FQuat::Rotator
 there	shared	FRandomStream::GetFraction
 there	shared	FRawDistributionFloat::GetValue
 there	shared	FRawDistributionVector::GetValue
+there	shared	FReferenceSkeleton::FindBoneIndex
 there	shared	FReflectionCaptureFullHDRDerivedData::GetUncompressedData
 exact	shared	FRichCurve::Eval
 exact	shared	FRotator::Quaternion
@@ -685,6 +715,7 @@ exact	shared	FRotator::Vector
 there	shared	FShader::SerializeBase
 there	shared	FSlateFontMeasure::GetMaxCharacterHeight
 there	shared	FText::AsNumber
+there	shared	FTransform::GetRelativeTransform
 there	shared	FWordWrapper::ProcessLine
 there	shared	SBorder::Construct
 there	shared	SButton::GetCombinedPadding
@@ -931,5 +962,6 @@ there	widget	UWidgetTree::FindWidget
 1 there	moving picture	of the content
 15427 exact	moving picture	proven of the content
 5549 exact	sound	proven of the content
+607 partly	moving picture	partly proven of the content
 2814 partly	particle system	partly proven of the content
 12952 partly	sound	partly proven of the content
