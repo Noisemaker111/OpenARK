@@ -125,6 +125,7 @@ def hurt(w, rows):
 
     def one(package):
         as_they_were()
+        start = a.top
         settings = settings_of(w, package, "DinoSettingsClass")
         listed, line = adjusters(w, package, settings), line_of(w, package)
         hit.describe(package, listed, line)
@@ -136,7 +137,7 @@ def hurt(w, rows):
         team = wild_team(w, victim.who)
         victim.put(0.0, 0.0, 0.0)
         scripted = a.get(victim.who, DINO, "bUseBPAdjustDamage")
-        mark = a.mark()
+        alone_with_it = a.between_questions(start, as_they_were)
 
         def hits(kind):
             """All of them where a row, the type or a script looks at who strikes whom; one where nothing does."""
@@ -147,18 +148,18 @@ def hurt(w, rows):
 
         def of(kind):
             hit.with_type(kind)
-            made = a.mark()
+            fresh = a.between_questions(start, as_they_were)
             for who, theirs, its in hits(kind):
                 a.set(victim.who, DINO, "TargetingTeam", PLAYER_TEAM if its else team)
                 attacker = others.get(who)
                 if who == "Rex":
                     a.set(attacker.who, DINO, "TargetingTeam", PLAYER_TEAM + 1 if theirs else wild_rex)
                 rows.add(HURT, package, [kind, who, theirs, its, 100.0], [hit.left(HURT, victim.who, attacker)])
-                a.release(made)
+                fresh()
 
         for kind in told_apart(hit.types, listed, line):
             rows.part(kind, lambda: of(kind))
-            a.release(mark)
+            alone_with_it()
 
     rows.each(w.creatures(), one)
 
@@ -179,6 +180,7 @@ def struck(w, rows):
 
     def one(package):
         as_they_were()
+        start = a.top
         settings = settings_of(w, package, "StructureSettingsClass")
         listed, line = adjusters(w, package, settings), line_of(w, package)
         hit.describe(package, listed, line)
@@ -192,21 +194,21 @@ def struck(w, rows):
         a.set(victim, native, "MyStructureSettingsCDO", w.thing("UPrimalStructureSettings", settings) if settings else 0)
         a.set(victim, native, "TargetingTeam", PLAYER_TEAM)
         a.set(victim, native, "RootComponent", others["Player"].capsule)
-        mark = a.mark()
+        alone_with_it = a.between_questions(start, as_they_were)
 
         def of(kind):
             hit.with_type(kind)
-            made = a.mark()
+            fresh = a.between_questions(start, as_they_were)
             # Who strikes matters only to a script, and to a type that spares its own tribe.
             for who, same in STRIKES if scripted or hit.types[kind][2] else STRIKES[1:2]:
                 attacker = others.get(who)
                 if attacker:
                     a.set(attacker.who, attacker.kind, "TargetingTeam", PLAYER_TEAM if same else wild_rex if who == "Rex" else PLAYER_TEAM + 1)
                 rows.add(STRUCK, package, [kind, who, same, 100.0], [hit.left(STRUCK, victim, attacker)])
-                a.release(made)
+                fresh()
 
         for kind in told_apart(hit.types, listed, line, marked=True):
             rows.part(kind, lambda: of(kind))
-            a.release(mark)
+            alone_with_it()
 
     rows.each(w.structures(), one)
