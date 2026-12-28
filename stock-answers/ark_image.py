@@ -310,7 +310,8 @@ class Ark:
         """The address of a function or global by its full name, or by its mangled name when several share one."""
         if name in self.by_mangled:
             return self.by_mangled[name]
-        found = {r for r, *_ in self.by_name.get(name, [])}
+        # The step through which another of the object's faces reaches the same function bears its name too.
+        found = {r for r, _, _, m in self.by_name.get(name, []) if not re.match(r"\?\w+(@\w+)*@@W[A-P\d]+@E", m or "")}
         if len(found) != 1:
             mangled = [m for *_, m in self.by_name.get(name, [])]
             raise KeyError(f"{name}: {len(found)} addresses {mangled[:6]}")
@@ -853,22 +854,37 @@ class Ark:
 
     # ---- calling -----------------------------------------------------------------------------------------------------
 
-    def call(self, target, *args, returns="int"):
+    def call(self, target, *args, returns="int", observe=None, fresh_stack=False):
         """Runs one ARK function. An int argument is a number or address, a float is a C++ float. A handler may call one
-        too, while the function it answers waits: that one's registers, stack and record of changes stay its own."""
+        too, while the function it answers waits: that one's registers, stack and record of changes stay its own.
+        With observe, copy the result out of the successful attempt and undo that attempt exactly like a retry.
+        Objects and globals the loader had to initialize before it stay loaded for the next case."""
+        if fresh_stack and self.running:
+            raise ValueError("cannot replace a caller's stack")
+        stack = bytes(STACK_SIZE) if fresh_stack else None
         address = target if isinstance(target, int) else BASE + self.rva(target)
         for _ in range(200):
+            # A new top-level request must not inherit locals from earlier attempts or questions.
+            if stack is not None:
+                self.uc.mem_write(STACK, stack)
             start = (self.mark(), list(self.rolls), [len(n) for n in self.notes])
             waiting, self.journal = (self.journal, self.began), {}
             self.began = self.top
             try:
-                return self._call(address, args, returns)
+                result = self._call(address, args, returns)
             except UnsetGlobal as e:
                 self._start_over(*start)
                 self._initialise(e)
             except UnmadeDefault as e:
                 self._start_over(*start)
                 self.make_default(e.cls)
+            else:
+                if observe is None:
+                    return result
+                try:
+                    return observe(result)
+                finally:
+                    self._start_over(*start)
             finally:
                 inner, (self.journal, self.began) = self.journal or {}, waiting
                 if self.journal is not None:

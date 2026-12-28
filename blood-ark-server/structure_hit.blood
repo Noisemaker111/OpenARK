@@ -196,6 +196,7 @@ fn ArkServer.strike_structure(mut srv: ArkServer, si: u64, weapon: WeaponDamage,
         srv.log_structure_end(si, by)
         if their_team != team && by.is_some() && srv.core_death_actor() { let _ = srv.say_of_structure(si, "NetSpawnCoreStructureDeathActor", Vec.new<RepPropValue>()) }
         let _ = srv.say_of_structure(si, call_for(shape, true), args)
+        srv.leave_where_broken(si, weapon.type_package)
         let _ = srv.structure_health_told.remove(id)
     }
     srv.structure_hears_blow(si, by, damage, weapon.type_package, shape, left <= 0.0f32)
@@ -215,6 +216,7 @@ fn ArkServer.bring_down(mut srv: ArkServer, si: u64, broken: bool) needs { std.s
         if down[k] != si || broken {
             let nobody = NetworkGuid.invalid()
             let _ = srv.say_of_structure(down[k], "PlayDyingGeneric", [RepPropValue.Float { v: FELL_WITH_FLOOR }, event_of(.General, 1.0f32, nobody, nobody), .Object { v: nobody }, .Object { v: nobody }])
+            srv.leave_where_broken(down[k], "")
         }
         srv.spill_structure_inventory(down[k])
     }

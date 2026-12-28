@@ -235,15 +235,12 @@ fn build_carried_rpc_bunch(ch_index: u32, target: NetworkGuid, calls: ClassNetCa
 
 /// Whether the piece may still be taken back for having just been built.
 /// @derived ShooterGameServer.pdb APrimalStructure::CanPickupStructureFromRecentPlacement (0x0095ec00)
-fn ArkServer.may_take_back(srv: ArkServer, si: u64) -> bool needs { std.sys.Fs } {
-    let s = srv.structures.structures[si]
-    let package = srv.structure_package(s.kind)
-    let roots = srv.dino_registry.roots.clone()
-    if s.health < s.max_health * WHOLE_SHARE && (read_cooked_class_bool(roots.clone(), package.clone(), "bUsesHealth") ?? true) { return false }
-    if !(read_cooked_class_bool(roots, package, "bAllowPickingUpStructureAfterPlacement") ?? true) { return false }
-    if srv.rule_value("AlwaysAllowStructurePickup") != 0.0f32 { return true }
-    if srv.rule_value("StructurePickupTimeAfterPlacement") <= 0.0f32 { return false }
-    if srv.structures.fresh.until.lookup(s.structure_id) is .Some(until) { srv.world_time_secs() < until } else { false }
+fn ArkServer.may_take_back(mut srv: ArkServer, si: u64) -> bool needs { std.sys.Fs } {
+    let p = srv.structures.structures[si]
+    let ever = srv.rule_value("StructurePickupTimeAfterPlacement") > 0.0f32
+    let in_time = srv.structures.fresh.until.lookup(p.structure_id) is .Some(until) && srv.world_time_secs() < until
+    let t = TakeBack { share: p.health / std.f32.max(p.max_health, 1.0f32), always: srv.rule_value("AlwaysAllowStructurePickup") != 0.0f32, ever, in_time }
+    may_take_new_back(srv.structure_settings(p.kind), t)
 }
 
 /// Damage ends the time in which a piece may be taken back.
@@ -263,23 +260,20 @@ fn ArkServer.pick_up_structure(mut srv: ArkServer, pi: u64, ai: u64, guid: Netwo
     let .Some(si) = srv.structures.find_by_guid(guid) else { return }
     if ai >= srv.gameplay.is_dead.len() || ai >= srv.metadata.len() || srv.structures.structures[si].destroyed { return }
     if srv.structures.structures[si].owner_tribe_id != srv.gameplay.targeting_team[ai] { return }
-    // @derived ShooterGameServer.pdb APrimalStructureBearTrap::AllowPickupForItem CurrentTrapState
-    if srv.structures.structures[si].sprung { return }
-    if srv.structures.structures[si].owner_steam_id != srv.metadata[ai].steam_id && !srv.rank_allows_demolish(pi) { return }
+    let class = srv.structure_settings(srv.structures.structures[si].kind)
+    // A bed asks only who may wake in it.
+    if !class.is_a("PrimalStructureBed") && srv.structures.structures[si].owner_steam_id != srv.metadata[ai].steam_id && !srv.rank_allows_demolish(pi) { return }
     let kind = srv.structures.structures[si].kind
     let roots = srv.dino_registry.roots.clone()
-    let package = srv.structure_package(kind)
     let recent = srv.may_take_back(si)
-    let gives = read_cooked_class_reference(roots.clone(), package.clone(), "PickupGivesItem")
-    let own = !gives.is_empty()
-    if own && !recent {
-        if (read_cooked_class_bool(roots.clone(), package.clone(), "bPickupGiveItemRequiresAccess") ?? false) && !srv.may_open_structure(si, ai) { return }
-        if read_cooked_class_bool(roots.clone(), package.clone(), "bUseBPAllowPickupGiveItem") ?? false {
-            srv.not_1to1("pickup-asks-blueprint:$package", "its Blueprint decides whether it may be picked up and is not asked, so it may not")
-            return
-        }
+    let id = srv.structures.structures[si].structure_id
+    let taken = for k in 0..srv.turrets.seats.len() { if srv.turrets.seats[k].structure_id == id { break true } } else { false }
+    let t = TakeUp { recent, opens: srv.may_open_structure(si, ai), wakes: srv.wakes_in(pi, ai, si), in_use: srv.structures.structures[si].sprung || taken }
+    if !may_take_up(class, t) {
+        if class.on("bUseBPAllowPickupGiveItem") { srv.not_1to1("pickup-asks-blueprint:${srv.structure_package(kind)}", "its Blueprint decides whether it may be picked up and is not asked, so it may not") }
+        return
     }
-    let item = if own { gives } else if recent { read_cooked_class_reference(roots.clone(), package, "ConsumesPrimalItem") } else { "" }
+    let item = taken_up_as(class, recent)
     let given = if !item.is_empty() { srv.load_item_class(class_name_of(item.clone())) } else if recent || srv.structures.mod_rules.allow_pickup { structure_spec(kind).item_kind } else { ITEM_NONE }
     if given == ITEM_NONE { return }
     let share = srv.structures.structures[si].health / std.f32.max(srv.structures.structures[si].max_health, 1.0f32)
