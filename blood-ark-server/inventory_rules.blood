@@ -207,7 +207,19 @@ fn ArkServer.may_make_for(mut srv: ArkServer, ai: u64, at: InventoryRef, kind: u
 fn ArkServer.set_bench(mut srv: ArkServer, at: InventoryRef) needs { std.sys.Fs } {
     let known = if srv.copy_inventory(at) is .Some(inv) { inv.bench.is_some() } else { true }
     if known { return }
-    let terms = BenchTerms.of(srv.bag_settings(at))
+    let s = srv.bag_settings(at)
+    let terms = BenchTerms.of(s)
+    let backs = s.list("ItemCraftingConsumptionReplenishments")
+    for n in 0..backs.len() {
+        let back = srv.load_item_class(after_last_dot(backs[n].field("ToReplaceWithClass").as_text()))
+        if back == ITEM_NONE { continue }
+        let starts = srv.item_settings(back).number("NewItemDurabilityOverride")
+        let of = backs[n].field("ItemResourceClasses").as_list()
+        for k in 0..of.len() {
+            let kind = srv.load_item_class(after_last_dot(of[k].as_text()))
+            if kind != ITEM_NONE { terms.gives.push(GiveBack { kind, back, durability: if starts < 0.0f32 { item_max_durability(back) } else { starts } }) }
+        }
+    }
     match at {
         .Actor { i } => srv.inventories[i].bench = .Some(terms)
         .Structure { i } => if std.mem.take(mut srv.structures.structures[i].inventory) is .Some(inv) {

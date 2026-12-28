@@ -11,24 +11,29 @@ pub const PIN_RETRY_SECS: f64 = 20.0
 /// What a repair from `durability` costs: what mending it whole takes, times the multiplier, times the
 /// missing share, rounded up.
 /// @derived ShooterGameServer.pdb UPrimalItem::RepairItem (0x0080f640) CeilToInt(requirement * RepairResourceRequirementMultiplier * (1 - percentage))
-pub fn item_repair_cost(recipe: CookedRecipe, roll: ItemRoll, multiplier: f32, durability: f32, full: f32) -> Vec<(u16, u32)> {
-    let out = Vec.new<(u16, u32)>()
+pub fn item_repair_cost(recipe: CookedRecipe, roll: ItemRoll, multiplier: f32, durability: f32, full: f32) -> Vec<(CookedIngredient, u32)> {
+    let out = Vec.new<(CookedIngredient, u32)>()
     if !(full > 0.0f32) { return out }
     let kept = std.f32.min(1.0f32, durability / full)
     let whole = recipe.mending(roll)
     for i in 0..whole.len() {
         let up = repair_cost(whole[i].1, kept, multiplier)
-        if up > 0u32 { out.push((whole[i].0, up)) }
+        if up > 0u32 { out.push((whole[i].0.clone(), up)) }
     }
     out
 }
 
-/// @derived ShooterGameServer.pdb UPrimalItem::CanRepair (0x007fff00) requirements must be in the repairing inventory
-pub fn ActorInventory.has_all(inv: ActorInventory, cost: Vec<(u16, u32)>) -> bool {
-    for i in 0..cost.len() {
-        let (kind, qty) = cost[i]
-        if kind == ITEM_NONE || inv.count_kind(kind) < qty { return false }
-    }
+/// Whether the inventory holds what mending costs.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanRepair (0x007fff00), UPrimalItem::MeetRepairingRequirements (0x007fb320)
+pub fn ActorInventory.can_mend_for(inv: ActorInventory, cost: Vec<(CookedIngredient, u32)>) -> bool {
+    for i in 0..cost.len() { if inv.count_any(cost[i].0) < cost[i].1 { return false } }
+    true
+}
+
+/// Whether it holds `times` what making one costs.
+/// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements (0x007f8710)
+pub fn ActorInventory.can_make_for(inv: ActorInventory, cost: Vec<(CookedIngredient, u32)>, times: u32) -> bool {
+    for i in 0..cost.len() { if inv.count_ingredient(cost[i].0) < cost[i].1.saturating_mul(times) { return false } }
     true
 }
 
@@ -373,7 +378,7 @@ priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
         return
     }
     let cost = item_repair_cost(srv.recipes.recipes[ri], it.roll, s.number("RepairResourceRequirementMultiplier"), it.durability, full)
-    if !inv.has_all(cost) { return }
+    if !inv.can_mend_for(cost) { return }
     let seconds = std.f64.max((s.number("TimeForFullRepair") * (1.0f32 - it.durability / full)).to_f64(), CRAFT_MIN_SECONDS)
     let crafter = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     let job = CraftJob { kind: it.kind, count: 1u16, remaining: seconds, crafter, repair: .Some(item), multiplier: s.number("RepairResourceRequirementMultiplier"), blueprint: .None, paid: false }
