@@ -666,7 +666,9 @@ test "census coverage, extended pdb thunks, chunked aot, and real cooked bluepri
     assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(0i32)])?.0 == .Some(.Bool(false))
     let _ = host.try_set_property(rex, "AttackInfos", .Array([.Struct { type_name: "DinoAttackInfo", fields: [] }, .Struct { type_name: "DinoAttackInfo", fields: [StructFieldEntry { name: "bPreventOnMale", val: .Bool(true) }] }]))
     assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(1i32)])?.0 == .Some(.Bool(false))
-    assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(0i32)])?.0 == .Some(.Bool(true)) && call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "DoAttack", [.Int(1i32), .Bool(true), .Bool(false)])?.0 == .Some(.Bool(true))
+    assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "CanAttack", [.Int(0i32)])?.0 == .Some(.Bool(true)) && call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "DoAttack", [.Int(0i32), .Bool(true), .Bool(false)])?.0 == .Some(.Bool(true))
+    // An attack it may not make is not begun: ARK's DoAttack asks CanAttack first.
+    assert call_thunk(mut host, .Some(rex), .Some("PrimalDinoCharacter"), "DoAttack", [.Int(1i32), .Bool(true), .Bool(false)])?.0 == .Some(.Bool(false))
     assert call_thunk(mut host, .Some(rex), .Some("PrimalCharacter"), "GetMaxHealth", [])?.0 == .Some(.Float(1100.0f32))
     let _ = host.apply_gameplay_damage(rex, 550.0f32, .Some(enemy))
     let (pct_r, _) = call_thunk(mut host, .Some(rex), .Some("PrimalCharacter"), "GetHealthPercentage", [])?
