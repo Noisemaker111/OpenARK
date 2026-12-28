@@ -26,7 +26,7 @@ fn call_round_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
 /// @derived ShooterGame.pdb AShooterWeapon::UseAmmo bUseAmmoServerOnly, bConsumeAmmoOnUseAmmo, bUseAmmoSupportsAdjustedAmmoPerShot, bClientTriggersHandleFiring
 priv fn ArkNativeHost.spend_rounds(mut host: ArkNativeHost, id: ObjectId, asked: i32) {
     let none: Vec<Value> = []
-    let free = host.call_native(.Some(id), .Some("ShooterWeapon"), "HasInfiniteAmmo", mut none) catch { _ => return }
+    let free = host.call_native(.Some(id), .Some("ShooterWeapon"), "HasInfiniteAmmo", mut none) catch { _ => .None }
     if (free ?? .Bool(false)).as_bool() || host.held_flag(id, "bUseAmmoServerOnly") && host.held(id, "Role").as_u8() != 3u8 { return }
     let clip = host.held(id, "CurrentAmmoInClip").as_i32()
     if host.held_flag(id, "bConsumeAmmoOnUseAmmo") && clip < 1i32 { clip = 1i32 }
