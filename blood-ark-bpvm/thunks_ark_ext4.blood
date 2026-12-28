@@ -447,7 +447,17 @@ priv fn call_ark_ext4_world_math_ui(
             }
             .Some(move res)
         }
-        "getselectedcustomwheelentry" => .Some(.Int(-1i32))
+        // One that has to be held a while is not picked by letting go.
+        // @derived ShooterGame.pdb AShooterHUD::GetSelectedCustomWheelEntry, URadialSelectorHUD_Custom::GetSelectedEntry CurrentSelection, WheelEntries, ActivationTime
+        "getselectedcustomwheelentry" => {
+            let picked: Option<Value> = .None
+            if target is .Some(id) && host.held(id, "CustomRadialSelector").as_object() is .Some(wheel) && host.held(wheel, "WheelEntries") is .Array(l) {
+                let at = host.held(wheel, "CurrentSelection").as_i32()
+                if at >= 0i32 && at < l.len().to_i32() && l[at.to_u64()].get_struct_field("ActivationTime").as_f32() <= 0.0f32 { picked = .Some(l[at.to_u64()].clone()) }
+            }
+            if args.len() > 0u64 { args[0] = picked ?? .Struct { type_name: "CustomWheelEntry", fields: [] } }
+            .Some(.Bool(picked.is_some()))
+        }
         "getbrush" => .Some(.Struct { type_name: "SlateBrush", fields: [] })
         "setabsolute" | "setlightfalloffexponent" | "actorplaysound"
         | "netplaysoundoncharacter" | "setanimationmode" | "setpadding"
