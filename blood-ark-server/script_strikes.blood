@@ -46,6 +46,7 @@ fn ArkServer.take_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f
     let (damage, torpor) = (damage * before * after, torpor * before * after)
     let health = if victim < srv.actors.len() { std.num.max(srv.actors.health[victim], 0.0f32) } else { 0.0f32 }
     let hit = srv.land_blow(victim, attacker, damage, after, torpor_share, torpor, kind.clone(), blast)
+    if damage > 0.0f32 { srv.rest_from(victim, kind) }
     if attacker >= 0i32 && attacker.to_u64() != victim && hit.damage_dealt > 0.0f32 { srv.strike_back(victim, attacker.to_u64(), std.num.min(hit.damage_dealt, health), kind.clone()) }
     // A creature whose own script settles its damage takes it at the end of the tick.
     if !hit.killed { srv.leave_changes(victim, attacker, if srv.gameplay.bp_hooked[victim] != 0u8 { damage } else { hit.damage_dealt }, asked, kind) }

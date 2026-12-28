@@ -3,12 +3,13 @@ import re
 import struct
 
 from ark_image import BASE, Unanswered
+from content_questions import default_object, listed
 from cooked import CONTENT, class_package
 from ground import Ground
 from nearby import Nearby
 from place_questions import Body
 from questions import Scripts, family
-from target_questions import PLAYER_TEAM, cast, wild_team
+from target_questions import PLAYER_TEAM, SURVIVOR_PACKAGE, cast, wild_team
 from world import DINO
 
 HURT = "APrimalDinoCharacter::AdjustDamage"
@@ -225,3 +226,83 @@ def struck(w, rows):
             alone_with_it()
 
     rows.each(w.structures(), one)
+
+
+KIND = "UShooterDamageType"
+TAKEN = {"creature": HURT, "raft": HURT, "survivor": "AShooterCharacter::AdjustDamage", "wall": STRUCK}
+# Which bits of a damage type each of them tests: they share a word, so a read does not say.
+EVERYONES = ("bNoFriendlyDamage", "bUseBPAdjustDamage")
+KIND_MARKS = {HURT: (*EVERYONES, "bDestroyOnKill", "bIsTurretDamage", "bHasRiderIgnoreDamage"), TAKEN["survivor"]: (*EVERYONES, "bDestroyOnKill", "bRiderIgnoreDamage"), STRUCK: EVERYONES}
+# The creature is tamed; ridden, or the survivor rides; what the server's `DinoTurretDamageMultiplier` is; how many seconds ago a blow of a type that needs a rest hurt it; it is of the striker's tribe.
+STANDS = [(0, 0, 1.0, 1e6, 0), (1, 1, 1.0, 1e6, 0), (1, 0, 2.5, 1e6, 0), (0, 0, 2.5, 1e6, 0), (0, 0, 1.0, 0.25, 0), (1, 0, 1.0, 1e6, 1)]
+
+
+@family("kinds_of_hit", *dict.fromkeys(TAKEN.values()))
+def kinds_of_hit(w, rows):
+    """What is left of 100 damage of each kind of the list: on a creature, a raft, a survivor who wears nothing and a wall,
+    which are all that the kinds name to hurt more or less. The columns of `hurt` hold for the scripts."""
+    a = w.ark
+    for function in dict.fromkeys(TAKEN.values()):
+        rows.head(function, ["victim", "tamed", "ridden", "turret_times", "since_last", "same_team", *SAID], ["damage"])
+    ground = Ground(w)
+    ground.lay((0.0, 0.0, -50000.0, 0.0, 0.0))
+    others, _ = cast(w, ground, Nearby(w), ["Player", "Dodo"])
+    striker = others["Player"].who
+    a.answer("AStructurePreventionZoneVolume::IsWithinAnyVolume", lambda a: 0)
+    a.answer("UVictoryCore::OverlappingActors", lambda a: a.write(a.arg(1), bytes(16)))
+
+    def first(all_of, native):
+        return next(p for p in all_of if w.cooked.native(p) == native)
+
+    creatures, structures = listed("creature", "APrimalRaft"), [p for p in listed("structure", "APrimalStructure") if "Wall" in p]
+    w.cooked.read(creatures + structures)
+    victims = {}
+    for name, native, package in (("creature", DINO, others["Dodo"].package), ("raft", "APrimalRaft", first(creatures, "PrimalRaft")), ("survivor", "AShooterCharacter", None), ("wall", "APrimalStructure", first(structures, "PrimalStructure"))):
+        if name == "wall":
+            who = w.thing(native, package)
+            a.set(who, native, "RootComponent", others["Dodo"].capsule)
+        elif name == "survivor":
+            body = Body(w, ground, native, SURVIVOR_PACKAGE)
+            who, package = body.who, SURVIVOR_PACKAGE
+        else:
+            body = Body(w, ground, native, package)
+            who = body.who
+            w.give_status(who, package)
+        a.set(who, native, "Role", 3)
+        settings = settings_of(w, package, "StructureSettingsClass" if name == "wall" else "DinoSettingsClass")
+        if name != "survivor":
+            what = "UPrimalStructureSettings" if name == "wall" else "UPrimalDinoSettings"
+            a.set(who, native, "MyStructureSettingsCDO" if name == "wall" else "MyDinoSettingsCDO", w.thing(what, settings) if settings else 0)
+        victims[name] = who, native, package
+    scripts = Scripts(a, numbers=SCRIPTS)
+    event, amount = a.alloc(a.layouts.size("FDamageEvent"), "FDamageEvent", keep=True), a.alloc(8, keep=True)
+    a.write(event, struct.pack("<Q", BASE + a.by_mangled["??_7FDamageEvent@@6B@"]))
+    a.set(striker, "AShooterCharacter", "TargetingTeam", PLAYER_TEAM)
+    now = a.get(w.world, "UWorld", "TimeSeconds")
+
+    def ask(package):
+        kind = default_object(w, KIND, package)
+        a.set(event, "FDamageEvent", "DamageTypeClass", a.get(kind, KIND, "Class"))
+        again = a.between_questions(kind, a.keep(striker))
+        for function in dict.fromkeys(TAKEN.values()):
+            with rows.reading(function, package, kind, KIND, marks=KIND_MARKS[function]):
+                for name, (who, native, victim) in victims.items():
+                    if TAKEN[name] != function:
+                        continue
+                    for tamed, ridden, turret, since, same in STANDS:
+                        if name in ("wall", "survivor") and turret != 1.0 or name == "wall" and (ridden or since < 1e6):
+                            continue
+                        again()
+                        a.set(who, native, "TargetingTeam", PLAYER_TEAM if same else PLAYER_TEAM + 1 if tamed or name in ("wall", "survivor") else 0)
+                        a.set(w.mode, "AShooterGameMode", "DinoTurretDamageMultiplier", turret)
+                        if name != "wall":
+                            a.set(who, native, "LastSpecialDamageTime", now - since)
+                            a.set(who, native, "bIsRiding" if name == "survivor" else "bHasRider", ridden)
+                        scripts.fresh()
+                        a.write(amount, struct.pack("<f", 100.0))
+                        a.call(function, who, amount, event, 0, striker)
+                        rows.add(function, package, [victim, tamed, ridden, turret, since, same, *(v for n, _ in SCRIPTS for v in scripts.number(n))], [a.f32(amount)])
+
+    kinds = listed("damage type", KIND, mods=True)
+    w.cooked.read(kinds[::rows.some])
+    rows.each(kinds, ask)

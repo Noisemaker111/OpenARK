@@ -138,6 +138,10 @@ What a kind of damage leaves on whom it hits (family `blows`) is asked of the pa
 the buff it gives and what it goes on doing, on a survivor, a wild creature and a tamed one. The 13 whose own script picks the buff are
 not asked, and stay open.
 
+What is left of a hit of each kind of damage (family `kinds_of_hit`, beside `hurt` and `struck`, which ask about every creature and
+structure) is asked on a dodo, a raft, a survivor who wears nothing and a wall: wild and tamed, ridden and riding, with turrets hurting
+creatures more, soon after a blow of a kind that needs a rest, and from their own tribe. Not asked: armor and shields.
+
 Every item is used on what its class names and on a stone (family `item_used_onto`): whether one is spent, whose colours
 show, whether the weapon's rounds come out, what it is loaded with from then on, and whether the old attachment comes back.
 And every item is loaded out of a save (family `item_kept`), old, new, a blueprint, on the hotbar and worn, to see which ones
