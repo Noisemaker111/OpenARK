@@ -20,7 +20,7 @@ const WORLD_SHOWN_NS: u64 = 2_000_000_000u64
 /// The sky is worked out again once the server's clock has moved this many hours.
 const WORLD_SKY_HOURS: f32 = 0.1f32
 /// How far a look is followed.
-const WORLD_LOOK_UU: f32 = 10000.0f32
+const WORLD_LOOK_UU: f32 = 200000.0f32
 /// Creatures of one class in one picture.
 const WORLD_MAX_OF_CLASS: u64 = 64u64
 
@@ -69,6 +69,9 @@ priv struct LocalWorld {
     priv answer: str
     priv mods: ClientMods
     priv view: ModView
+    /// The pictures and lettering of what the mods show.
+    priv pages: UmgAssetBank
+    priv icons: SpeciesIcons
     /// Each creature class' box about its middle, from its mesh; none for one that cannot be read.
     priv bodies: Map<str, Option<(math.Vec3, math.Vec3)>>
     /// The creatures named in steps so far.
@@ -656,7 +659,10 @@ priv fn LocalWorld.place_actors(mut w: LocalWorld, sess: LiveUdpSession) needs {
 priv fn LocalWorld.picture(mut w: LocalWorld, mut sess: LiveUdpSession) -> Result<Vec<u8>, str> needs { std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     w.follow(mut sess)
     w.place_actors(sess)
-    w.gaps.record_and_print("picture", "the heads-up display, menus and what the survivor holds are not in the local world's pictures yet")
+    w.gaps.record_and_print("picture", "the heads-up display, menus, the survivor's hands and the thing in them are not in the local world's pictures yet; what a mod writes on it is")
+    let lacks = Vec.new<str>()
+    pages_submit(w.sc.dirs.content_root, w.view.shown.view_of(), w.cfg.width, w.cfg.height, w.cfg.fov_deg, mut w.pages, mut w.icons, mut lacks)
+    for l in lacks { w.gaps.record_and_print("mod page: $l", "a mod shows $l, which is not in the picture") }
     if sess.server_day_time_secs is .Some(secs) {
         let hour = server_day_secs_to_hours(secs)
         if std.f32.abs(hour - w.sky_hour) >= WORLD_SKY_HOURS {
@@ -895,7 +901,8 @@ fn cmd_world(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, 
             return 2u8
         }
     }
-    cfg.connect_str = "" // no heads-up display, so its shaders stay out
+    cfg.connect_str = "" // the world joins by itself, below
+    cfg.draws_over = true // what a mod shows
     let here = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: port.to_u16() }
     let listening: Option<std.os.Fd> = try { .Some(std.sys.Net.listen(here, std.sys.ListenOptions { reuse_addr: true, reuse_port: false, backlog: 4i32 })?) } catch { std.sys.IoError { .. } => .None }
     let .Some(listener) = listening else {
@@ -935,7 +942,7 @@ fn cmd_world(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, 
         build: BuildMode.new(0u32, 0u64, 0u32), models: Map.new<str, WorldModel>(), next_slot: first_slot,
         at: math.Vec3.new(st.spawn_ue_x, st.spawn_ue_y, st.spawn_ue_z), stand: 0.0f32, yaw: cfg.yaw_deg, pitch: cfg.pitch_deg,
         move_clock: 0.0f32, adjusts: 0u64, password, is_admin: false, heard: 0u64, answer: "", named: Map.new<str, str>(), sky_hour: cfg.time_of_day, gaps: ParityAuditLog.new(),
-        cfg: move cfg, sc: move sc, mods: move mods, view: ModView.new(), bodies: Map.new<str, Option<(math.Vec3, math.Vec3)>>(),
+        cfg: move cfg, sc: move sc, mods: move mods, view: ModView.new(), pages: UmgAssetBank.new(), icons: SpeciesIcons.new(), bodies: Map.new<str, Option<(math.Vec3, math.Vec3)>>(),
     }
     w.stand = w.at.z - w.ground_at(w.at.x, w.at.y)
     write_line("WORLD-READY after ${(std.sys.Clock.now() - t0) / 1_000_000u64} ms: the patch took ${(t_scene - t0) / 1_000_000u64} ms (renderer ${w.sc.init_ns / 1_000_000u64}, sky ${w.sc.sky_ns / 1_000_000u64}, ground and things ${w.sc.load_ns / 1_000_000u64}), survivor at ${w.at.x},${w.at.y},${w.at.z}")

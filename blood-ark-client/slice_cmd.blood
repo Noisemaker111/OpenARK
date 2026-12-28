@@ -49,6 +49,8 @@ priv struct SliceConfig {
     priv remote_inv_out: str
     priv show_hud: bool
     priv show_inventory: bool
+    /// Something will be drawn over the picture later, whatever the picture itself shows.
+    priv draws_over: bool
     /// What the empty hands of the still do, `--anim-time` in: `walk`, `run`, `swim`, or "" for what the place says.
     priv hands: str = ""
     priv weapon_name: str
@@ -92,6 +94,7 @@ priv fn parse_slice_args(args: [str]) -> SliceConfig {
         remote_inv_out: "",
         show_hud: false,
         show_inventory: false,
+        draws_over: false,
         weapon_name: "",
     }
     let has_prop_r = false
@@ -222,7 +225,7 @@ priv fn open_slice_scene(cfg: SliceConfig) -> Result<SliceScene, u8> needs { std
 
     // Init GPU host: skip unused UMG Slate shader compilation on pure 3D slices (init_flags=1),
     // enable full cooked UMG HUD shaders when `--connect` or `--show-hud` is active (init_flags=0).
-    let need_umg = cfg.show_hud || cfg.show_inventory || !cfg.connect_str.is_empty()
+    let need_umg = cfg.draws_over || cfg.show_hud || cfg.show_inventory || !cfg.connect_str.is_empty()
     let t_init0 = std.sys.Clock.now()
     let init_rc = init_gpu_renderer(cfg.width, cfg.height, if need_umg { 0u32 } else { 1u32 })
     let t_init1 = std.sys.Clock.now()

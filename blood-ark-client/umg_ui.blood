@@ -2909,7 +2909,9 @@ priv fn umg_load_loose_icon(content_root: str, vpath: str) -> Option<TextureMip>
     let raw: Vec<u8> = try { std.sys.Fs.read(disk)? } catch { std.sys.IoError { .. } => return .None }
     let .Ok(pkg) = try parse_package(raw.view_of()) else { return .None }
     if pkg.find_export_of_class("Texture2D").is_none() { return umg_resolve_material_texture(content_root, pkg, raw.view_of(), 2048u64) }
-    let .Ok(dt) = try decode_texture2d(raw.view_of(), 2048u64) else { return .None }
+    // A picture that comes in one size only is taken whole, however big it is.
+    let sized = try decode_texture2d(raw.view_of(), 2048u64)
+    let .Ok(dt) = (if sized.is_ok() { move sized } else { try decode_texture2d(raw.view_of(), 8192u64) }) else { return .None }
     if dt.mips.is_empty() { .None } else { .Some(dt.mips[0].clone()) }
 }
 

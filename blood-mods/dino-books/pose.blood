@@ -1,0 +1,220 @@
+/// How a held book moves. Taking it in hand wakes it: it rises, opens and stays open in both hands, facing the reader,
+/// and every act (turning a page, learning, storing and placing a dino) starts and ends there. Places are in camera
+/// centimetres: forward, right, up.
+namespace dino_books
+
+/// The book's hinge and how far its cover turns, as `books.py` makes it, and the size it is cooked at.
+priv const HINGE_Y: f64 = 9.0
+priv const OPEN_TURN: f64 = std.f64.PI * 0.985
+priv const HELD_SCALE: f64 = 0.66
+/// How long the book takes to wake once it is in hand.
+pub const WAKE_S: f64 = 1.1
+
+/// What the holder is doing. `t` runs from 0 to 1 over the act.
+@derive(Copy)
+pub enum Act {
+    /// Held open: `held_s` since it was taken in hand, `turn` through a page turn, 1 when the page lies flat.
+    Read { held_s: f64, turn: f64 }
+    /// Reading a dino into the book: open, pages turning, for as long as it takes.
+    Learn { progress: f64, elapsed_s: f64 }
+    /// Learned: the book claps shut and lifts.
+    Finish { t: f64 }
+    /// Taking a dino in: the open book is offered to it and snaps shut on it.
+    Store { t: f64 }
+    /// Letting a dino out: drawn in, thrown open towards the aim while the free hand casts it out.
+    Place { t: f64 }
+}
+
+@derive(Copy)
+pub struct Pose {
+    /// The spine when open, the middle of the book when shut.
+    pub at: [f64; 3]
+    /// Turn about the upright, degrees; negative shows the spine.
+    pub turn: f64
+    /// Top tilted away from the eye, degrees, so an open page faces up at the reader.
+    pub lean: f64
+    pub open: f64
+    /// How much of this pose replaces the way ARK holds it.
+    pub weight: f64
+    /// The free left hand: 0 away, 1 under the open book or casting.
+    pub left: f64
+    /// 0 the left hand supports the book, 1 it is flung out, palm to the target.
+    pub cast: f64
+    pub flip: f64
+    /// 1 the left hand is raised beside the open pages, palm in, drawing from them.
+    pub channel: f64
+    /// 1 the left hand is clapped on the shut cover, holding in what was taken.
+    pub clasp: f64
+    /// -1 to 1, the fingers working while the hand draws.
+    pub wave: f64
+}
+
+priv const SHUT: Pose = Pose { at: [28.0, 11.0, -8.0], turn: -18.0, lean: 12.0, open: 0.0, weight: 0.0, left: 0.0, cast: 0.0, flip: 0.0, channel: 0.0, clasp: 0.0, wave: 0.0 }
+priv const READ: Pose = Pose { at: [24.0, 0.0, -2.5], turn: 0.0, lean: 20.0, open: 1.0, weight: 1.0, left: 1.0, cast: 0.0, flip: 0.0, channel: 0.0, clasp: 0.0, wave: 0.0 }
+priv const DRAWING: Pose = Pose { at: [30.0, 2.0, -3.0], turn: 0.0, lean: 34.0, open: 1.0, weight: 1.0, left: 1.0, cast: 0.0, flip: 0.0, channel: 1.0, clasp: 0.0, wave: 0.0 }
+
+priv fn smooth(k: f64) -> f64 { let c = std.f64.clamp(k, 0.0, 1.0); c * c * (3.0 - 2.0 * c) }
+priv fn between(a: f64, b: f64, k: f64) -> f64 { a + (b - a) * k }
+
+priv fn mix(a: Pose, b: Pose, along: f64) -> Pose {
+    let k = smooth(along)
+    Pose {
+        at: [between(a.at[0], b.at[0], k), between(a.at[1], b.at[1], k), between(a.at[2], b.at[2], k)],
+        turn: between(a.turn, b.turn, k), lean: between(a.lean, b.lean, k), open: between(a.open, b.open, k), weight: between(a.weight, b.weight, k),
+        left: between(a.left, b.left, k), cast: between(a.cast, b.cast, k), flip: between(a.flip, b.flip, k), channel: between(a.channel, b.channel, k),
+        clasp: between(a.clasp, b.clasp, k), wave: between(a.wave, b.wave, k),
+    }
+}
+
+/// The pose at `t` along `keys`, each a time and a pose.
+priv fn along(keys: [(f64, Pose)], t: f64) -> Pose {
+    let next = for i in 0..keys.len() { if keys[i].0 >= t { break i } } else { keys.len() - 1 }
+    if next == 0 { return keys[0].1 }
+    let (from, a) = keys[next - 1]
+    let (to, b) = keys[next]
+    mix(a, b, (t - from) / std.f64.max(to - from, 0.0001))
+}
+
+priv fn part_of(v: f64) -> f64 { v - std.f64.floor(v) }
+
+pub fn pose_of(act: Act) -> Pose {
+    match act {
+        .Read { held_s, turn } => {
+            // Out of the hotbar shut, raised, then the cover swings over and the leaves riffle.
+            let raised = Pose { at: [25.0, 6.0, -5.0], turn: -12.0, lean: 14.0, open: 0.0, weight: 1.0, left: 1.0, ..SHUT }
+            let wide = Pose { at: [23.0, 0.0, -1.5], lean: 14.0, ..READ }
+            let p = along([(0.0, SHUT), (0.3, raised), (0.72, wide), (WAKE_S, READ)], held_s)
+            p.flip = if turn < 1.0 { turn } else if held_s >= 0.5 && held_s < WAKE_S { part_of((held_s - 0.5) * 3.3) } else { 0.0 }
+            p
+        }
+        .Learn { progress, elapsed_s } => {
+            // The hand is up beside the pages in the first 0.45 s, whatever the dino's level.
+            let p = mix(READ, DRAWING, elapsed_s / 0.45)
+            p.at[2] += 0.5 * std.f64.sin(elapsed_s * 2.2) * p.weight + 2.0 * std.f64.clamp(progress, 0.0, 1.0)
+            p.flip = part_of(elapsed_s * 1.7)
+            p.wave = std.f64.sin(elapsed_s * 5.0)
+            p
+        }
+        .Finish { t } => {
+            // The covers clap shut and the free hand slaps down on them.
+            let clapped = Pose { open: 0.0, channel: 0.0, clasp: 1.0, ..DRAWING }
+            along([
+                (0.0, DRAWING),
+                (0.16, Pose { at: [28.0, 4.0, -4.0], lean: 20.0, ..clapped }),
+                (0.5, Pose { at: [29.0, 3.0, -1.5], lean: 6.0, turn: -8.0, ..clapped }),
+                (1.0, READ),
+            ], t)
+        }
+        .Store { t } => {
+            let offer = Pose { at: [29.0, 3.0, -3.0], lean: 20.0, ..DRAWING }
+            let reach = Pose { at: [31.0, 3.0, -1.0], lean: 10.0, wave: 1.0, ..DRAWING }
+            let clapped = Pose { open: 0.0, channel: 0.0, clasp: 1.0, ..reach }
+            along([
+                (0.0, READ),
+                (0.22, offer),
+                (0.55, reach),
+                (0.62, clapped),
+                (0.74, Pose { at: [27.0, 4.0, -4.0], lean: 18.0, wave: 0.0, ..clapped }),
+                (1.0, READ),
+            ], t)
+        }
+        .Place { t } => {
+            let drawn = Pose { at: [28.0, 7.0, -3.0], turn: 10.0, lean: 24.0, weight: 1.0, left: 1.0, clasp: 1.0, ..SHUT }
+            let thrown = Pose { at: [33.0, 10.0, -3.0], turn: -24.0, lean: 14.0, open: 1.0, weight: 1.0, left: 1.0, cast: 1.0, ..SHUT }
+            along([
+                (0.0, READ),
+                (0.18, drawn),
+                (0.36, thrown),
+                (0.66, Pose { at: [34.0, 10.0, -2.0], flip: 1.0, ..thrown }),
+                (0.82, Pose { open: 0.0, left: 0.8, cast: 0.5, ..thrown }),
+                (1.0, READ),
+            ], t)
+        }
+    }
+}
+
+/// `v` turned `angle` radians about the upright, and `lean` about the axis across the book before that. The book's own
+/// axes are X away from the holder, Y right, Z up, which is how the camera's are named too.
+priv fn turned(v: [f64; 3], turn: f64, lean: f64) -> [f64; 3] {
+    let (sl, cl) = (std.f64.sin(lean), std.f64.cos(lean))
+    let (x, y, z) = (v[0] * cl + v[2] * sl, v[1], v[2] * cl - v[0] * sl)
+    let (st, ct) = (std.f64.sin(turn), std.f64.cos(turn))
+    // Turning the way a clock does, seen from above, brings the right side nearer.
+    [x * ct + y * st, y * ct - x * st, z]
+}
+
+/// Where the book is and how it stands, for places on it.
+priv struct Stand { root: [f64; 3], turn: f64, lean: f64, swing: f64 }
+
+priv fn stand_of(p: Pose) -> Stand {
+    let (turn, lean) = (-p.turn * std.f64.PI / 180.0, p.lean * std.f64.PI / 180.0)
+    let off = turned([0.0, -HINGE_Y * HELD_SCALE * p.open, 0.0], turn, lean)
+    Stand { root: [p.at[0] - off[0], p.at[1] - off[1], p.at[2] - off[2]], turn, lean, swing: p.open * p.weight * OPEN_TURN }
+}
+
+/// A place on a leaf swung `swing` round the hinge: `x` off the paper, `y` out from the spine, `z` up.
+priv fn Stand.on_leaf(s: Stand, swing: f64, x: f64, y: f64, z: f64) -> [f64; 3] {
+    let (dy, c, n) = (y + HINGE_Y, std.f64.cos(swing), std.f64.sin(swing))
+    let w = turned([(x * c + dy * n) * HELD_SCALE, (dy * c - x * n - HINGE_Y) * HELD_SCALE, z * HELD_SCALE], s.turn, s.lean)
+    [s.root[0] + w[0], s.root[1] + w[1], s.root[2] + w[2]]
+}
+
+/// The paper in `books.py`: from the spine at y -9 to y 8.55, and 23.4 cm tall.
+priv const SPINE_Y: f64 = -8.9
+priv const EDGE_Y: f64 = 8.5
+priv const TOP: f64 = 11.6
+
+/// Whether the pages can be read: not while the book is shut or still held as ARK holds it.
+pub fn Pose.readable(p: Pose) -> bool { p.weight >= 0.98 && p.open >= 0.6 }
+
+/// The left page, on the inside of the cover, as the reader sees its corners: top left first and clockwise.
+pub fn left_corners(p: Pose) -> [[f64; 3]; 4] {
+    let s = stand_of(p)
+    [s.on_leaf(s.swing, 0.4, EDGE_Y, TOP), s.on_leaf(s.swing, 0.4, SPINE_Y, TOP), s.on_leaf(s.swing, 0.4, SPINE_Y, -TOP), s.on_leaf(s.swing, 0.4, EDGE_Y, -TOP)]
+}
+pub fn right_corners(p: Pose) -> [[f64; 3]; 4] {
+    let s = stand_of(p)
+    [s.on_leaf(0.0, -0.4, SPINE_Y, TOP), s.on_leaf(0.0, -0.4, EDGE_Y, TOP), s.on_leaf(0.0, -0.4, EDGE_Y, -TOP), s.on_leaf(0.0, -0.4, SPINE_Y, -TOP)]
+}
+/// A leaf `turn` of its way from the right to the left; past the middle it is its back that is read.
+pub fn leaf_corners(p: Pose, turn: f64) -> [[f64; 3]; 4] {
+    let s = stand_of(p)
+    let swing = s.swing * turn
+    let (first, last) = if turn >= 0.5 { (EDGE_Y, SPINE_Y) } else { (SPINE_Y, EDGE_Y) }
+    [s.on_leaf(swing, 0.0, first, TOP), s.on_leaf(swing, 0.0, last, TOP), s.on_leaf(swing, 0.0, last, -TOP), s.on_leaf(swing, 0.0, first, -TOP)]
+}
+
+pub fn corners_text(c: [[f64; 3]; 4]) -> str { "${vec3_text(c[0], 2)} ${vec3_text(c[1], 2)} ${vec3_text(c[2], 2)} ${vec3_text(c[3], 2)}" }
+
+priv fn near(a: [[f64; 3]; 4], b: [[f64; 3]; 4]) -> bool {
+    for i in 0..4u64 { for k in 0..3u64 { if std.f64.abs(a[i][k] - b[i][k]) > 0.0001 { return false } } }
+    true
+}
+
+test "every act ends open in the hands, and a shut book shows nothing" {
+    let reading = pose_of(.Read { held_s: WAKE_S, turn: 1.0 })
+    assert reading.readable() && !pose_of(.Read { held_s: 0.2, turn: 1.0 }).readable()
+    let acts: [Act; 5] = [.Store { t: 0.0 }, .Store { t: 1.0 }, .Place { t: 1.0 }, .Finish { t: 1.0 }, .Learn { progress: 0.0, elapsed_s: 0.0 }]
+    for a in acts {
+        assert near(left_corners(pose_of(a)), left_corners(reading)) && near(right_corners(pose_of(a)), right_corners(reading))
+    }
+}
+
+test "the open pages fill the reader's view" {
+    // On a 1920 by 1080 screen at ARK's 90 degrees.
+    let p = pose_of(.Read { held_s: 5.0, turn: 1.0 })
+    let sides: [([[f64; 3]; 4], f64); 2] = [(left_corners(p), -1.0), (right_corners(p), 1.0)]
+    for (page, side) in sides {
+        let xs: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+        let ys: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+        for i in 0..4u64 {
+            xs[i] = 960.0 + page[i][1] / page[i][0] * 960.0
+            ys[i] = 540.0 - page[i][2] / page[i][0] * 960.0
+            assert xs[i] >= 0.0 && xs[i] <= 1920.0 && ys[i] >= 0.0 && ys[i] <= 1080.0
+        }
+        assert xs[0] < xs[1] && xs[3] < xs[2] && ys[0] < ys[3] && ((xs[0] + xs[1]) * 0.5 - 960.0) * side > 0.0
+        assert xs[1] - xs[0] > 360.0 && ys[3] - ys[0] > 500.0
+        // Rows of text stay level.
+        assert std.f64.abs(ys[0] - ys[1]) < 12.0 && std.f64.abs(ys[3] - ys[2]) < 12.0
+    }
+}
