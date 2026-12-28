@@ -796,6 +796,7 @@ priv fn drop_skeletal_lod(sk: DecodedSkeletalMesh) -> StaticMeshLod {
     StaticMeshLod {
         global_strip_flags: 0u8, class_strip_flags: 0u8, max_deviation: 0.0f32, num_tex_coords: 1u32,
         full_precision_uvs: sk.full_precision_uvs, has_vertex_colors: false, is_32bit_indices: true,
+ uv_stream: (0u64, 0u64),
         sections, vertices, indices: sk.indices.clone(),
     }
 }
@@ -965,6 +966,7 @@ priv fn drop_transform_lod(lod: StaticMeshLod, tf: UeAffineTransform) -> StaticM
         max_deviation: lod.max_deviation, num_tex_coords: lod.num_tex_coords,
         full_precision_uvs: lod.full_precision_uvs, has_vertex_colors: lod.has_vertex_colors,
         is_32bit_indices: lod.is_32bit_indices, sections: lod.sections.clone(), vertices, indices,
+        uv_stream: (0u64, 0u64),
     }
 }
 

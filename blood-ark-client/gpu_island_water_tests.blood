@@ -1,0 +1,61 @@
+namespace blood_ark_client
+
+fn sea_words(words: [u32]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for i in 0..words.len() { b.push_u32_le(words[i]) }
+    b
+}
+
+test "the colours painted on the placed plane are read, and nothing else is taken for them" {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(1u32)
+    b.push_byte(1u8); b.push_byte(0u8)
+    b.push_u32_le(0u32); b.push_u32_le(0u32)
+    b.push_byte(1u8)
+    b.push_byte(1u8); b.push_byte(0u8)
+    b.push_u32_le(4u32); b.push_u32_le(2u32); b.push_u32_le(4u32); b.push_u32_le(2u32)
+    b.push_u32_le(0xff00ff00u32); b.push_u32_le(0xffffffffu32)
+    let .Some(c) = sea_colours(b.view_of()) else { assert false; return }
+    assert c.len() == 8u64
+    assert c[2u64] == 0u8
+    assert c[1u64] == 255u8
+    assert sea_colours(b.view_of()[0u64..b.len() - 1u64]).is_none()
+    assert sea_colours(sea_words([2u32, 0u32, 0u32, 0u32, 0u32, 0u32]).view_of()).is_none()
+}
+
+test "every depth the water reads becomes stock's, and a shader of another shape is refused" {
+    let src = "@builtin(front_facing) in7: bool,\nvar _dxbc_discard: bool = false;\na = textureSampleLevel(t8, s4, r6.xy, 0.0).x;\nb = textureSampleLevel(t8, s4, r15.xy, 0.0).x;\nc = textureSample(t3, s3, r7.xy).xyz;\n"
+    let .Some(out) = sea_pixel_shader(src) else { assert false; return }
+    assert out.contains("a = sea_depth(textureSampleLevel(t8, s4, r6.xy, 0.0).x);")
+    assert out.contains("b = sea_depth(textureSampleLevel(t8, s4, r15.xy, 0.0).x);")
+    assert out.contains("c = (textureSample(t3, s3, r7.xy).xyz * cb0[1u].x);")
+    assert out.contains("discard;")
+    assert sea_pixel_shader("var _dxbc_discard: bool = false;").is_none()
+    assert sea_vertex_shader("v_out7 = r0;").is_none()
+}
+
+/// One capture as the renderer keeps it: on the x axis at `x`, unturned.
+/// @derived FReflectionCaptureProxy::FReflectionCaptureProxy (ShooterGame.pdb)
+priv fn sea_test_capture(x: f32, radius: f32, is_box: f32, half: f32, cube: f32) -> Vec<f32> {
+    [
+        x, 0.0f32, 0.0f32, radius, 2.0f32, cube, is_box, 0.0f32, half, half, half, 0.0f32,
+        1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32,
+    ]
+}
+
+test "the sea reflects a capture only when that capture reaches its middle" {
+    let near_sphere = sea_test_capture(20000.0f32, 19000.0f32, 0.0f32, 1.0f32, 3.0f32)
+    assert sea_capture(near_sphere.view_of(), 0.0f32, 0.0f32, 0.0f32).is_none()
+    let small_box = sea_test_capture(20000.0f32, 90000.0f32, 1.0f32, 15000.0f32, 4.0f32)
+    assert sea_capture(small_box.view_of(), 0.0f32, 0.0f32, 0.0f32).is_none()
+    let all = Vec.new<f32>()
+    for v in near_sphere { all.push(v) }
+    for v in small_box { all.push(v) }
+    for v in sea_test_capture(-30000.0f32, 90000.0f32, 1.0f32, 40000.0f32, 5.0f32) { all.push(v) }
+    let .Some((_b, box_cube)) = sea_capture(all.view_of(), 0.0f32, 0.0f32, 0.0f32) else { assert false; return }
+    assert box_cube == 5i32
+    // A sphere that reaches wins over every box, however far it is.
+    for v in sea_test_capture(80000.0f32, 81000.0f32, 0.0f32, 1.0f32, 6.0f32) { all.push(v) }
+    let .Some((_c, sphere_cube)) = sea_capture(all.view_of(), 0.0f32, 0.0f32, 0.0f32) else { assert false; return }
+    assert sphere_cube == 6i32
+}
