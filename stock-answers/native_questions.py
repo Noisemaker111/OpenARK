@@ -121,6 +121,11 @@ class Ask:
         self.a.uc.hook_add(U.UC_HOOK_BLOCK, self.block)
         self.a.uc.hook_add(U.UC_HOOK_MEM_READ, self.read, begin=HEAP, end=HEAP+HEAP_SIZE-1)
         self.a.uc.ctl_flush_tb()
+        self.level = None
+        if self.registry:
+            from native_level import Level
+            self.level = Level(self.a)
+            self.defaults.update(UWorld=self.level.world, ULevel=self.level.level)
 
     def block(self, uc, address, length, _):
         self.budget -= 1
@@ -220,7 +225,7 @@ class Ask:
         """One independent backing store per reference, even for two of the same type."""
         a = self.a
         if kind in a.class_flags or kind in a.class_pointers:
-            return construct(a, kind)
+            return construct(a, kind, before=(lambda obj: self.level.place(a, kind, obj)) if self.level else None)
         n = self.size(kind)
         if n > 1024*1024:
             raise Unanswered("object too large " + kind)
@@ -259,6 +264,8 @@ class Ask:
             return "@;"
         if v in self.labels:
             return "@" + self.labels[v] + ";"
+        if self.level and v in self.level.objects:
+            return "@" + self.level.objects[v][0] + ";"
         if self.shaders and v in self.shaders.names:
             return "@shader " + quoted(self.shaders.names[v]) + ";"
         if self.registry and (label := self.registry.labels.get(v) or self.registry.map_pointer(v)):
@@ -436,11 +443,18 @@ class Ask:
             for address, size in accesses:
                 if p <= address < p+extent:
                     for _, offset, n, _, _, t in self.fields(kind, address-p, size):
-                        if n == 16 and (t == "FString" or t.startswith("TArray<")):
+                        if (n == 16 and (t == "FString" or t.startswith("TArray<"))) or t.startswith("TTransArray<"):
                             fields.add((p+offset, t))
         return fields
 
     def container_value(self, address, kind):
+        if kind.startswith("TTransArray<"):
+            bases = [t for offset, t in self.a.layouts.of(kind)[2] if offset == 0 and t.startswith("TArray<")]
+            if len(bases) != 1:
+                raise Unanswered("ambiguous array base " + kind)
+            value = self.container_value(address, bases[0])
+            owner = self.describe("UObject *", self.a.get(address, kind, "Owner"))
+            return f"(TransArray Items={value},Owner={owner})"
         data = self.a.read(address, 16)
         pointer, _, capacity = struct.unpack("<Qii", data)
         value = self.aggregate(kind, data)
@@ -503,7 +517,12 @@ class Ask:
             targets = [buffers[i] for i in sparse]
             if self.obj and not string:
                 targets.append((self.obj, self.kind, self.size(self.kind)))
-            fields = self.container_fields(targets, written) if written else ()
+            if self.level:
+                targets.extend((p, t, n) for p, n, _, t in self.level.regions if p != self.obj)
+            fields = self.container_fields(targets, written) if written else set()
+            if self.level:
+                # A level's Actors array can be traversed without writing its header.
+                fields.update(self.container_fields([(self.level.level, "ULevel", self.size("ULevel"))], self.reads))
             containers = {field: self.container_value(*field) for field in sorted(fields)}
             if string:
                 after = self.aggregate("FString", a.read(self.obj, 16))
@@ -526,6 +545,7 @@ class Ask:
         if self.shaders and self.obj == self.shaders.obj:
             before.append(".Shaders=@asset " + quoted(self.shaders.cache.name) + ";")
         members = {i: set() for i in sparse}
+        surrounding = set()
         for at, size in sorted(self.reads | written):
             if string and self.obj <= at and at+size <= self.obj+16:
                 continue
@@ -556,6 +576,17 @@ class Ask:
                     members[arg].update(fields)
                 continue
             if not self.obj or not self.obj <= at < self.obj + a.layouts.size(self.kind):
+                if self.level:
+                    region = next(((p, label, t) for p, n, label, t in self.level.regions if p <= at and at+size <= p+n), None)
+                    if region:
+                        p, label, kind = region
+                        fields = list(self.fields(kind, at-p, size))
+                        if not fields and at == p and size == 8 and (at, size) not in written:
+                            continue
+                        if not fields:
+                            raise Unanswered(f"no field at {kind}+{at-p:#x}")
+                        surrounding.update((label, p, field) for field in fields)
+                        continue
                 if (at, size) in written and changes[at, size] != a.read(at, size):
                     raise Unanswered("indirect write " + a.label(at))
                 raise Unanswered("indirect read " + a.label(at))
@@ -586,6 +617,11 @@ class Ask:
                 writes.append(f".{name}={new}")
             if width(t) and (count or width(t) == n) and not t.endswith(("*", "&")) and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex", "ComparisonIndex")):
                 self.vary.append((name, t))
+        for label, p, field in sorted(surrounding):
+            old, new = self.field_change(p, field, changes)
+            before.append(f".{label}.{field[0]}={old}")
+            if old != new:
+                writes.append(f".{label}.{field[0]}={new}")
         before.extend(self.outside.inputs)
         return "|".join(before), "|".join([answer, *sorted(writes), *calls]), self.path
 
