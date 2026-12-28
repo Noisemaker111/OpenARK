@@ -51,10 +51,10 @@ export function fetchBoxEngine(home = homedir()): boolean {
   const gateway = process.env.OPENARK_BINARY_DECOMPILE ? undefined : boxGateway();
   if (!gateway) return false;
   console.error("fetching the game's programs and symbols into this box (once, about 180 MB)");
-  // One stream takes over five minutes, longer than a command lives: sixteen pieces at once, kept until all are here.
+  // One stream takes over five minutes, longer than a command lives: so it comes in small pieces, sixteen at once, and the next command goes on with those that are here.
   // What is unpacked gets its place last, so half a file never looks whole.
   const script = `set -o pipefail
-    url="$1/files/noisemaker111/openark/engine.tar.zst"; home=$2; piece=8388608
+    url="$1/files/noisemaker111/openark/engine.tar.zst"; home=$2; piece=1048576
     size=$(curl -fsSI --retry 5 --retry-all-errors "$url" | tr -d '\\r' | awk 'tolower($1) == "content-length:" { print $2 }') || exit 1
     parts=$home/.cache/openark/engine-$size; new=$parts/new
     rm -rf "$new"; mkdir -p "$new"

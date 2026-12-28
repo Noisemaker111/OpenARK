@@ -11,27 +11,41 @@ if [ "${1:-}" = ask ]; then
   shift
   venv=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}/venv
   [ -x "$venv/bin/python" ] || { python3 -m venv "$venv" && "$venv/bin/pip" install -q unicorn==2.1.4 capstone==5.0.7; }
-  # ARK's server program with its symbols, from T3's private folder, and the cooked files the questions read, from the
-  # free server on Steam. A machine that has both says where with ARK_DIR and ARK_CONTENT.
-  if [ -z "${ARK_DIR:-}" ] && [ ! -e "$HOME/.openark/ase-dev/ARK/ShooterGame/Binaries/Win64/ShooterGameServer.pdb" ]; then
-    bun -e 'const { fetchBoxEngine } = await import("./tools/pdb-fast.ts"); process.exit(fetchBoxEngine() ? 0 : 1)'
+  # ARK's server program with its symbols and the cooked files the questions read, from the free server on Steam. A machine
+  # that has them says where with ARK_DIR and ARK_CONTENT.
+  cache=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}
+  want=$(mktemp)
+  trap 'rm -f "$want" "$want.before" "$want.log"' EXIT
+  steam() { # <windows|linux> <folder>: the files $want lists
+    (cd "$cache/steam" && ./DepotDownloader -app 376030 -os "$1" -dir "$2" -filelist "$want" -max-downloads 64) >"$want.log" 2>&1 || { tail -5 "$want.log"; exit 1; }
+  }
+  if [ ! -x "$cache/steam/DepotDownloader" ]; then
+    mkdir -p "$cache/steam"
+    curl -fsSL -o "$cache/steam.zip" https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
+    echo "a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53  $cache/steam.zip" | sha256sum -c --quiet -
+    python3 -I -m zipfile -e "$cache/steam.zip" "$cache/steam"
+    chmod +x "$cache/steam/DepotDownloader"
   fi
-  content=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}/content
-  if [ -z "${ARK_CONTENT:-}" ] && [ ! -e "$content/.whole" ]; then
-    want=$(mktemp)
+  if [ -z "${ARK_DIR:-}" ]; then
+    export ARK_DIR=$cache/server
+    if [ ! -e "$ARK_DIR/.whole" ]; then
+      echo 'regex:(?i)^ShooterGame[/\\]Binaries[/\\]Win64[/\\]ShooterGameServer\.(exe|pdb)$' >"$want"
+      steam windows "$ARK_DIR" && touch "$ARK_DIR/.whole"
+    fi
+  fi
+  if [ -z "${ARK_CONTENT:-}" ] && [ ! -e "$cache/content/.whole" ]; then
     printf '%s\n' 'regex:^ShooterGame/Content/(?!Mods/).*(Character_BP|StatusComponent|PrimalItem|PrimalGameData|DmgType|Proj|Weap|Buff|GameMode|Inventory|Settings|Dino|AIController|AIState|Library|Hazard).*\.uasset$' \
       'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/.*\.uasset$' 'regex:.*/P_Chupa_unburrow_debris\.uasset$' >"$want"
-    [ -d /opt/depotdownloader ] || { sudo mkdir -p /opt/depotdownloader && sudo chown "$USER" /opt/depotdownloader; }
-    ARK_SERVER_DIR=$content ARK_FILES=$want ARK_MODS=" " ARK_DOWNLOADS=64 bash tools/runner-content.sh
+    steam linux "$cache/content"
     # A structure's file is known by the item that builds it, and a parent's by its child.
     while "$venv/bin/python" stock-answers/missing.py >"$want" && grep -q . "$want" && ! cmp -s "$want" "$want.before"; do
       cp "$want" "$want.before"
-      (cd /opt/depotdownloader && ./DepotDownloader -app 376030 -os linux -dir "$content" -filelist "$want" -max-downloads 64) >"$want.log" 2>&1 || { tail -5 "$want.log"; exit 1; }
+      steam linux "$cache/content"
     done
-    rm -f "$want" "$want.before" "$want.log"
-    touch "$content/.whole"
+    touch "$cache/content/.whole"
   fi
-  exec "$venv/bin/python" stock-answers/ask.py "$@"
+  "$venv/bin/python" stock-answers/ask.py "$@"
+  exit
 fi
 out=${TMPDIR:-/var/tmp}/stock-answers-lists
 mkdir -p "$out"
