@@ -1294,6 +1294,7 @@ pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_d
     }
     if blow.causer is .Some(by) && !blow.blast { blow.from = host.get_actor_location(by) }
     let dmg = host.adjusted_damage(victim, base_damage, blow)
+    host.actor_hears_blow(victim, dmg, blow)
     let st = host.take_or_init_status(victim)
     let next_hp = st.current_values[STAT_HEALTH] - dmg
     st.current_values[STAT_HEALTH] = if next_hp < 0.0f32 { 0.0f32 } else { next_hp }
