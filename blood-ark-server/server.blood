@@ -192,6 +192,8 @@ pub struct ArkServer {
     /// Survivors stand on `CollisionWorld.build_island_beach_fixture()` around the origin (tests
     /// and benches) instead of at the real Island beach coordinates a client renders.
     pub on_fixture: bool
+    /// The part of the map `serve --around` loaded; survivors start in its middle.
+    pub patch: MapPatch
     pub bp_runtime: ServerBpRuntime
     pub player_levels: Option<PlayerLevelRules>
     pub guid_cache: NetGuidCache
@@ -298,6 +300,8 @@ pub struct ArkServer {
     /// Cooked damage, repair and decay rules per structure kind, and swing damage per item kind.
     pub structure_profiles: Vec<Option<StructureProfile>>
     pub weapon_damage: Vec<Option<WeaponDamage>>
+    /// Per species id, what its cooked damage adjusters do to a survivor's hit.
+    pub creature_adjusters: Vec<Vec<CreatureAdjuster>>
     pub ranged: RangedState
     pub paint: PaintState
     pub charges: ChargeState
@@ -486,6 +490,7 @@ pub fn ArkServer.new(
         world_bounds: wb,
         map_boot: .None,
         on_fixture: false,
+        patch: MapPatch.whole(),
         bp_runtime: ServerBpRuntime.new(true),
         player_levels: .None,
         guid_cache: move guid_cache,
@@ -578,6 +583,7 @@ pub fn ArkServer.new(
         dino_registry: DinoRegistry.empty(),
         structure_profiles: Vec.new<Option<StructureProfile>>(),
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
+        creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
         ranged: RangedState.new(),
         paint: PaintState.new(),
         charges: ChargeState.new(),
@@ -647,6 +653,13 @@ pub fn ArkServer.load_workshop_mods(
     srv.a2s_state.mods = srv.workshop_mods.to_a2s_mod_entries()
     srv.structures.mod_rules = srv.workshop_mods.structure_rules
     let mod_roots = resolve_ark_map_roots(map_dir)
+    for m in 0..srv.workshop_mods.mods.len() {
+        let dir = srv.workshop_mods.mods[m].disk_dir.clone()
+        if dir.is_empty() { continue }
+        mod_roots.add_mod_folder(dir)
+        srv.dino_registry.roots.add_mod_folder(dir)
+        srv.dino_registry.index_mod(dir)
+    }
     srv.load_mod_actors(mod_roots)
     srv.use_remapped_items(mod_roots)
     srv.engrams.load_mod_engrams(mod_roots, srv.workshop_mods)

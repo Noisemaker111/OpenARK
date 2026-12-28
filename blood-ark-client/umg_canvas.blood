@@ -1,0 +1,110 @@
+/// Text ARK's own widgets print on a canvas, in the font's own pixels: no scaling with the window.
+namespace blood_ark_client
+
+/// The font's picture of a character, or of the one it shows for a character it does not have.
+/// @derived UFont::RemapChar, UFont::GetCharSize (ShooterGame.pdb)
+priv fn umg_canvas_glyph(font: UmgFont, code: u32) -> Option<UmgFontChar> {
+    if font.glyph_for_char(code) is .Some(g) {
+        if font.is_remapped || g.v_size != 0i32 || code < 32u32 { return .Some(g) }
+    }
+    if font.characters.len() > 127u64 { .Some(font.characters[127u64]) } else { .None }
+}
+
+/// @derived FCanvasTextItem::DrawStringInternal_OfflineCache (iswspace, ShooterGame.pdb)
+priv fn umg_canvas_is_space(code: u32) -> bool { code == 32u32 || (code >= 9u32 && code <= 13u32) || code == 160u32 }
+
+/// How wide a line is: the font's kerning goes between two characters unless the second is a space.
+/// @derived UCanvas::MeasureStringInternal (ShooterGame.pdb)
+pub fn umg_canvas_line_width(font: UmgFont, line: str, scale_x: f32) -> f32 {
+    let w = 0.0f32
+    let first = true
+    for code in line.chars() {
+        if !first && !umg_canvas_is_space(code) { w += font.kerning.to_f32() * scale_x }
+        first = false
+        if umg_canvas_glyph(font, code) is .Some(g) { w += g.u_size.to_f32() * scale_x }
+    }
+    w
+}
+
+/// The lines of a text no wider than `width`, broken between words.
+/// @derived UCanvas::WrappedPrintReal, FCanvasWordWrapper::AddLine, FWordWrapper::ProcessLine (ShooterGame.pdb)
+pub fn umg_canvas_lines(font: UmgFont, text: str, scale_x: f32, width: f32) -> Vec<str> {
+    let out = Vec.new<str>()
+    let written = text.replace("\r", "").split("\n")
+    for li in 0..written.len() {
+        let line = ""
+        let words = written[li].split(" ")
+        for wi in 0..words.len() {
+            let longer = if wi == 0u64 { words[wi].clone() } else { "$line ${words[wi]}" }
+            if !line.trim().is_empty() && umg_canvas_line_width(font, longer.trim(), scale_x) > width {
+                out.push(line.trim())
+                line = words[wi].clone()
+            } else {
+                line = move longer
+            }
+        }
+        // The spaces and line ends after a break all go with it, so no line is empty.
+        if !line.trim().is_empty() { out.push(line.trim()) }
+    }
+    out
+}
+
+/// How a canvas text is laid out.
+/// @derived UCanvas::DrawTextWrapped (ShooterGame.pdb)
+@derive(Copy)
+pub struct UmgCanvasText {
+    pub x: f32
+    pub y: f32
+    pub width: f32
+    pub scale_x: f32
+    pub scale_y: f32
+    pub center_x: bool
+    pub center_y: bool
+    /// Added to the font's height for every line, also where the lines are centred as one.
+    pub line_spacing: f32
+}
+
+/// Prints `text`, with `color` as linear light.
+/// @derived UCanvas::WrappedPrintReal, FCanvasTextItem::DrawStringInternal_OfflineCache (ShooterGame.pdb)
+pub fn umg_canvas_text(
+    mut quads: Vec<UmgDrawQuad>,
+    z: i32,
+    text: str,
+    font: UmgFont,
+    font_idx: u64,
+    bank: UmgAssetBank,
+    at: UmgCanvasText,
+    color: UmgColor,
+    clip: UmgRect,
+) {
+    let lines = umg_canvas_lines(font, text, at.scale_x, at.width)
+    let step = (font.native_line_height() + at.line_spacing) * at.scale_y
+    let y = if at.center_y { at.y - lines.len().to_f32() * step * 0.5f32 } else { at.y }
+    let mode = if font.is_distance_field { 1.0f32 } else { 2.0f32 }
+    let shown = umg_color_linear_to_srgb(color)
+    for i in 0..lines.len() {
+        let x = if at.center_x { at.x - umg_canvas_line_width(font, lines[i], at.scale_x) * 0.5f32 } else { at.x }
+        let first = true
+        for code in lines[i].chars() {
+            if !first && !umg_canvas_is_space(code) { x += font.kerning.to_f32() * at.scale_x }
+            first = false
+            let .Some(g) = umg_canvas_glyph(font, code) else { continue }
+            let page = g.texture_index.to_u64()
+            let w = g.u_size.to_f32() * at.scale_x
+            if page < font.pages.len() && !umg_canvas_is_space(code) {
+                if bank.font_page_slots.lookup("${font_idx}:${page}") is .Some(slot) {
+                    let (pw, ph) = (font.pages[page].width.to_f32(), font.pages[page].height.to_f32())
+                    let top = y + g.vertical_offset.to_f32() * at.scale_y
+                    umg_push_quad_clipped(
+                        mut quads, z, slot, 0u32, mode, 0.5f32, 0.0f32, 0.0f32,
+                        x, top, x + w, top + g.v_size.to_f32() * at.scale_y,
+                        g.start_u.to_f32() / pw, g.start_v.to_f32() / ph,
+                        (g.start_u + g.u_size).to_f32() / pw, (g.start_v + g.v_size).to_f32() / ph, shown, clip,
+                    )
+                }
+            }
+            x += w
+        }
+        y += step
+    }
+}

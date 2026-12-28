@@ -355,7 +355,7 @@ priv fn mk_test_node(id: u64, name: str, cls: str, parent: Option<u64>, slot: Um
         is_disabled: false
         is_interactive: false
         action_tag: ""
-        content_padding: UmgMargin.zero()
+        content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark()
         text: ""
         hint_text: ""
         font: UmgFontInfo.default_ark()
@@ -395,7 +395,8 @@ priv fn mk_test_node(id: u64, name: str, cls: str, parent: Option<u64>, slot: Um
         data_list_v_align: .Top
         data_list_horizontal: false
         use_foreground_color: false
-        clip_children: false
+        clip_children: true
+        text_unclipped: true
         display_string: ""
         display_string_color: UmgColor.white()
         display_string_off_x: 0.0f32

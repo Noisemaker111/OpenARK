@@ -1,0 +1,50 @@
+name: server-list
+# Marks the list of everything ARK's own server does against trunk's source and adds the totals to the `whole-list`
+# branch, where HQ reads them on a line of their own, beside the recorded score (`score` branch) and never mixed with it.
+# Needs no game file: the list is in the repo (`bash tools/ark-server-list.sh` makes it).
+on:
+  push:
+    branches: [main]
+  workflow_run: # the queue's own merges start no push run
+    workflows: [queue]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: server-list
+  cancel-in-progress: false # merges come faster than a run ends: a newer one waits, and marks the newest trunk
+jobs:
+  mark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - id: new
+        run: |
+          at=$(git rev-parse HEAD)
+          if git fetch -q origin whole-list && git show FETCH_HEAD:score.json | grep -q "\"$at\""; then echo "$at is marked already"; else echo "yes=1" >>"$GITHUB_OUTPUT"; fi
+      - if: steps.new.outputs.yes
+        run: |
+          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
+          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood pkg fetch
+          # Only the answers of ARK's own functions make an entry exact; the check that compares ours with them writes them down.
+          bash tools/stock-answers.sh >"$RUNNER_TEMP/answers.txt"
+          grep -E '^[A-Z].*: asked' "$RUNNER_TEMP/answers.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ -s stock-answers/verdicts.tsv ] || echo "No verdicts from ARK's own functions in this checkout: nothing can be exact." | tee -a "$GITHUB_STEP_SUMMARY"
+          blood run ark-server-list -- match --json "$RUNNER_TEMP/totals.json" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: steps.new.outputs.yes
+        run: |
+          commit=$(git rev-parse HEAD)
+          said=$(jq -r '"\(.matched) of \(.total) proven, \(.present) more there"' "$RUNNER_TEMP/totals.json")
+          jq --arg commit "$commit" --arg at "$(date -u +%FT%TZ)" '. + {commit: $commit, at: $at}' "$RUNNER_TEMP/totals.json" >"$RUNNER_TEMP/score.json"
+          blob=$(git hash-object -w "$RUNNER_TEMP/score.json")
+          tree=$(printf '100644 blob %s\tscore.json\n' "$blob" | git mktree)
+          git fetch -q origin whole-list && parent=$(git rev-parse FETCH_HEAD) || parent=
+          new=$(git -c user.name=server-list -c user.email=server-list@users.noreply.github.com commit-tree "$tree" ${parent:+-p "$parent"} -m "ARK server, whole list: $said at ${commit:0:9}")
+          git push -q origin "$new:refs/heads/whole-list"

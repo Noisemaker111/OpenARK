@@ -16,6 +16,7 @@ from multiprocessing import get_context
 from pathlib import Path
 
 import place_questions  # noqa: F401 - each file adds its families
+import target_questions  # noqa: F401
 from questions import FAMILIES, Rows
 from world import World
 
@@ -30,13 +31,16 @@ def ask_share(wanted, some, share, shares):
         start = time.time()
         rows = Rows(w, some, share, shares)
         FAMILIES[name][0](w, rows)
-        out[name] = (rows.heads, rows.answers, rows.unanswered, time.time() - start)
+        out[name] = (rows.heads, rows.answers, rows.unanswered, time.time() - start, rows.missed, rows.functions)
     w.ark.layouts.save()
     return out, w.ark.unreadable
 
 
 def main():
-    """`--some N` asks every Nth subject only, for trying a new question out."""
+    """The file starts with, for each function: `#` its inputs and outputs, `%` how many of its basic blocks the questions
+    entered and how many it has. `!` is a subject ARK's code could not be asked about here, and why.
+
+    `--some N` asks every Nth subject only, for trying a new question out."""
     wanted = [a for a in sys.argv[1:] if a in FAMILIES] or list(FAMILIES)
     some = int(sys.argv[sys.argv.index("--some") + 1]) if "--some" in sys.argv else 1
     ANSWERS.mkdir(exist_ok=True)
@@ -47,7 +51,9 @@ def main():
         heads = parts[0][0][name][0]
         answers = sorted((at, line) for part, _ in parts for at, line in part[name][1])
         unanswered = sum((part[name][2] for part, _ in parts), Counter())
-        text = "\n".join([*heads, *(line for _, line in answers)]) + "\n"
+        missed = sorted(line for part, _ in parts for line in part[name][4])
+        reached = [f"% {f}\t{len(set().union(*(part[name][5][f][0] for part, _ in parts)))}\t{len(blocks)}" for f, (_, blocks) in parts[0][0][name][5].items()]
+        text = "\n".join([*heads, *reached, *(line for _, line in missed), *(line for _, line in answers)]) + "\n"
         (ANSWERS / f"{name}.tsv" if some == 1 else Path(f"/tmp/{name}.tsv")).write_text(text)
         print(f"{name}: {len(answers)} answers in {max(part[name][3] for part, _ in parts):.1f} s")
         for why, n in unanswered.most_common(12):

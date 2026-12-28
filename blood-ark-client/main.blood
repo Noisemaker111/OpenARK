@@ -1277,7 +1277,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
     }
     let map_sky = load_map_sky_settings(dirs.seekfree_root); apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
-    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex, ReflReach { x: 0.0f32, y: 0.0f32, radius: 0.0f32 })
     let post_volumes = load_post_volumes(dirs.seekfree_root)
     let post_volume_last = 0u64
     if map_sky.loaded {
@@ -1472,7 +1472,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
     if cfg.underwater_cam {
         base_hud_stats.oxygen = compute_underwater_oxygen_level(9.0f32, 2.6f32 + cfg.anim_time)
     }
-    umg_hud.hud_state.stats = base_hud_stats
+    umg_hud.hud_state.show_own_stats(base_hud_stats)
     umg_hud.hud_state.show_status_bars = umg_hud.base_doc.is_some()
     umg_hud.hud_state.show_hotbar = !cfg.underwater_cam && !cfg.aerial_cam
     umg_hud.hud_state.active_hotbar_slot = cfg.hotbar_slot
@@ -1771,7 +1771,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
     if cfg.underwater_cam {
         let uw_o2 = compute_underwater_oxygen_level(uw_reef.depth_m, 2.8f32 + cfg.anim_time)
         base_hud_stats.oxygen = uw_o2
-        umg_hud.hud_state.stats = base_hud_stats
+        umg_hud.hud_state.show_own_stats(base_hud_stats)
         umg_hud.dirty = true
         write_line(
             "underwater_cam: eye=(${uw_reef.cam_eye.x},${uw_reef.cam_eye.y},${uw_reef.cam_eye.z}) target=(${uw_reef.cam_target.x},${uw_reef.cam_target.y},${uw_reef.cam_target.z}) seabed=${uw_reef.seabed_y} sea_y=${terrain.sea_y_m} depth=${uw_reef.depth_m} oxygen=$uw_o2",
@@ -1892,7 +1892,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                 mut active_hb_slot, mut prev_hb_mask, mut inv_ui_dirty, mut prev_lmb_down, mut build,
             )
 
-            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, last_dt, cfg.time_of_day, eye, active_remote_struct_guid, build.kind != 0u16, mut surv, mut pause_menu, mut inv_ui_on, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
+            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, last_dt, cfg.time_of_day, active_remote_struct_guid, build.kind != 0u16, mut surv, mut pause_menu, mut inv_ui_on, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
             handle_e_interact(
                 pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(), sound_bank,
                 mut surv, mut flyer_ctrl, mut live_sess_opt, mut umg_hud,
@@ -1918,7 +1918,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             if flyer_ctrl.mounted {
                 flyer_ctrl.step(cam_pst, dt, terrain, all_colliders.view_of())
                 surv.stats.stamina = flyer_ctrl.stamina
-                umg_hud.hud_state.stats = surv.stats
+                umg_hud.hud_state.show_own_stats(surv.stats)
                 inv_ui_dirty = true
             } else if cfg.fly_camera || cfg.aerial_cam {
                 let floor_y = terrain.sample_y_m(fly_cam.x, fly_cam.z) + 1.8f32
@@ -1930,11 +1930,11 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                     base_hud_stats.oxygen += 0.24f32 * dt
                     if base_hud_stats.oxygen > 1.0f32 { base_hud_stats.oxygen = 1.0f32 }
                 }
-                umg_hud.hud_state.stats = base_hud_stats
+                umg_hud.hud_state.show_own_stats(base_hud_stats)
                 inv_ui_dirty = true
             } else {
                 surv.step(cam_pst, dt, terrain, all_colliders.view_of()); audio_step.step(surv, terrain, dt, sound_bank)
-                umg_hud.hud_state.stats = surv.stats
+                umg_hud.hud_state.show_own_stats(surv.stats)
                 inv_ui_dirty = true
             }
 
@@ -1997,7 +1997,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
                             write_line("inv_sync: items_rx=${sess.rpc_events.items_received} qty_upd=${sess.rpc_events.item_qty_updates} xp=${sess.player_status.experience_points} hp=${sess.player_status.current_health} dead=${sess.player_status.is_dead} spawn=(${sess.player_status.spawn_ue_x},${sess.player_status.spawn_ue_y},${sess.player_status.spawn_ue_z}) food=${sess.player_status.current_food} items='$inv_log'")
                         }
                         if sess.player_status.received_subobject || !sess.rpc_events.inventory_items.is_empty() {
-                            let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of()); toast_tracker.sync(sess.rpc_events.inventory_items.view_of(), sim_t, mut umg_hud, mut inv_ui_dirty)
+                            let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of()); if sess.player_status.received_subobject { surv.stats = sess.player_status.to_hud_stats() }; toast_tracker.sync(sess.rpc_events.inventory_items.view_of(), sim_t, mut umg_hud, mut inv_ui_dirty)
                         }
                         step_live_death_respawn(
                             pst, eye, target, terrain, all_colliders.view_of(), mut sess, mut surv, mut umg_hud,
@@ -2054,6 +2054,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
             }
             umg_inv.minimap = .Some(MinimapPose { map_name: active_map_name.clone(), ue_x: map_x, ue_y: map_y, yaw_deg: map_yaw, hours: cfg.time_of_day, day: map_day })
 
+            umg_hud.step(sim_t, last_dt)
             if inv_ui_dirty {
                 let ui_st = if live_sess_opt is .Some(ls) {
                     let base_ui = build_inventory_ui_state(
@@ -2153,7 +2154,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
     if !cfg.underwater_cam && cam.position.y < terrain.sea_y_m {
         let uw_o2 = compute_underwater_oxygen_level(terrain.sea_y_m - cam.position.y, 2.5f32 + cfg.anim_time)
         base_hud_stats.oxygen = uw_o2
-        umg_hud.hud_state.stats = base_hud_stats
+        umg_hud.hud_state.show_own_stats(base_hud_stats)
         env_fx.caustic_strength = 2.25f32
         env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
         let _ = ArkWgpuHost.set_world_origin(terrain.origin_ue_x, terrain.origin_ue_y, terrain.origin_ue_z)
@@ -2365,6 +2366,7 @@ pub fn main() -> u8 {
             return cmd_audio_check(ark_dir, wav_out)
         }
         if cmd == "truth-probe" { return cmd_truth_probe(args.view_of()) }
+        if cmd == "stock-answers" { return cmd_stock_answers(args) }
         if dispatch_slice_cmd(cmd, args.view_of()) is .Some(rc) { return rc }
         if cmd == "island" {
             let cfg = IslandConfig {

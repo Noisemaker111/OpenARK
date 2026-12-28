@@ -58,3 +58,9 @@ test "a list on another object is read in place, and past its end gives the empt
     let args: Vec<Value> = []
     assert Vm.new().exec_function_native(mut host, me, count, mut args)?.return_value == .Int(3i32)
 }
+
+test "the list of reachable scripts is read class by class, what ARK starts apart from the rest" {
+    let c = read_listed("# package\n@/Game/A\tAPrimalBuff\tARK\nBuffTickServer\tb c\te\nHelper\t6jh\n-7\tits graph is empty\n@/Game/Mods/M/B\tAActor\tMod\nReceiveBeginPlay\t\te\n")
+    assert(c.len() == 2u64 && c[0].package == "/Game/A" && c[0].events == ["BuffTickServer"] && c[0].others == ["Helper"])
+    assert(c[1].native == "AActor" && c[1].from == "Mod" && c[1].events == ["ReceiveBeginPlay"])
+}

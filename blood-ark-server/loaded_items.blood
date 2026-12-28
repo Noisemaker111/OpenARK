@@ -52,6 +52,27 @@ pub fn SurvivalItemGuidRegistry.class_path_of(reg: SurvivalItemGuidRegistry, kin
     if i < reg.loaded.len() { reg.loaded[i].class_path.clone() } else { "" }
 }
 
+/// The short name of an item, one past the catalog included.
+/// @derived ShooterGameServer.pdb UObject::GetPathName of an item class
+pub fn SurvivalItemGuidRegistry.name_of(reg: SurvivalItemGuidRegistry, kind: u16) -> str {
+    if kind <= MAX_ITEM_KIND { return item_name(kind) }
+    let class = after_last_dot(reg.class_path_of(kind))
+    if class.ends_with("_C") { class[0u64..class.len() - 2u64].clone() } else { class }
+}
+
+/// Whether the class in `package` is an item: its Blueprints end in the native item class or one of its own.
+/// @derived ShooterGameServer.pdb UPrimalItem::StaticClass
+fn is_item_class(roots: ArkMapRoots, package: str) -> bool needs { std.sys.Fs } {
+    native_class_of(roots, package.clone()).starts_with("PrimalItem")
+}
+
+/// Whether using an item puts it in the survivor's hands.
+/// @derived ShooterGameServer.pdb UPrimalItem::WeaponTemplate
+fn ArkServer.goes_in_hand(mut srv: ArkServer, kind: u16) -> bool needs { std.sys.Fs } {
+    if kind <= MAX_ITEM_KIND { return item_spec(kind).equippable }
+    if srv.held_weapon(kind) is .Some(i) { !srv.held.weapons[i].package.is_empty() } else { false }
+}
+
 /// Class names of the kinds past the catalog, in order.
 /// @derived ShooterGameServer.pdb UObject::GetClass: a saved object names its class
 pub fn SurvivalItemGuidRegistry.loaded_class_names(reg: SurvivalItemGuidRegistry) -> Vec<str> {
@@ -124,6 +145,8 @@ pub fn ArkServer.load_item_class(mut srv: ArkServer, class_name: str) -> u16 nee
         source_mod_id: 0u64,
         override_asset: class_name.clone(),
     })
+    srv.item_guids.most_in_stack.insert(kind, srv.workshop_mods.effective_max_stack(kind))
+    srv.item_guids.weight_each.insert(kind, srv.workshop_mods.effective_item_weight(kind))
     if srv.spoil_book.rules.len() == kind.to_u64() {
         let into_path = read_cooked_class_reference(roots, package, "SpoilingItem")
         let into = if into_path.is_empty() { ITEM_NONE } else { srv.item_guids.kind_of_class(class_name_of(package_of_class_path(into_path))) }
@@ -144,7 +167,7 @@ pub fn ArkServer.load_save_items(mut srv: ArkServer, save: ArkSave) needs { std.
         if !seen.contains(obj.class_name.index) {
             seen.insert(obj.class_name.index, true)
             let kind = srv.load_item_class(save.name_of(obj.class_name))
-            if kind != ITEM_NONE {
+            if kind != ITEM_NONE && kind <= MAX_ITEM_KIND {
                 srv.item_guids.most_in_stack.insert(kind, srv.workshop_mods.effective_max_stack(kind))
                 srv.item_guids.weight_each.insert(kind, srv.workshop_mods.effective_item_weight(kind))
             }

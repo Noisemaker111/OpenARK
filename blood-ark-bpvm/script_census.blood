@@ -1,0 +1,247 @@
+/// `blood-ark-bpvm real-scripts <Content> <scripts.tsv>`: runs every event ARK raises into every Blueprint class a player
+/// can reach (the list `ark-server-list` makes), on the class's real cooked script, and says how many run to their end and
+/// what the rest stop on, most scripts first.
+namespace blood_ark_bpvm
+
+/// Every package loaded so far, by its `/Game` path; each is read once whoever asks for it.
+pub struct ScriptShelf {
+    priv content: str
+    /// Folders of the Workshop mods, whose packages call themselves `/Game/Mods/<Name>/...`.
+    priv mods: Vec<str>
+    priv seen: Set<str>
+    pub missing: Vec<str>
+}
+
+/// @derived FPackageName::RegisterMountPoint for each `Content/Mods/<id>`
+pub fn ScriptShelf.new(content: str) -> ScriptShelf needs { std.sys.Fs } {
+    let mods = Vec.new<str>()
+    let listed = std.sys.Fs.list("$content/Mods") catch { std.sys.IoError { .. } => Vec.new<std.sys.DirEntry>() }
+    for i in 0..listed.len() { if listed[i].kind == .Dir { mods.push(listed[i].name.clone()) } }
+    ScriptShelf { content: content.clone(), mods: move mods, seen: Set.new(), missing: [] }
+}
+
+/// @derived FPackageName::LongPackageNameToFilename
+priv fn ScriptShelf.file_of(s: ScriptShelf, package: str) -> Option<str> needs { std.sys.Fs } {
+    if !package.starts_with("/Game/") { return .None }
+    let rel = package[6u64..package.len()].clone()
+    for end in ["uasset", "umap"] {
+        let direct = "${s.content}/$rel.$end"
+        if fs_exists_quiet(direct) { return .Some(move direct) }
+        if !rel.starts_with("Mods/") { continue }
+        let slash = rel.find_from("/", 5u64) catch { NotFound => continue }
+        for i in 0..s.mods.len() {
+            let held = "${s.content}/Mods/${s.mods[i]}${rel[slash..rel.len()]}.$end"
+            if fs_exists_quiet(held) { return .Some(move held) }
+        }
+    }
+    .None
+}
+
+/// Loads a package and everything it builds on into `host`, and gives the classes it holds itself.
+/// @derived ULinkerLoad::CreateImport, UObject::StaticLoadObject
+pub fn ScriptShelf.load(mut s: ScriptShelf, mut host: ArkNativeHost, package: str) -> Vec<str> needs { std.sys.Fs } {
+    let own = Vec.new<str>()
+    let todo: Vec<str> = [package.clone()]
+    let at = 0u64
+    while at < todo.len() {
+        let name = todo[at].clone()
+        at += 1u64
+        if !s.seen.insert(ascii_lower(name)) { continue }
+        let .Some(file) = s.file_of(name) else { s.missing.push(move name); continue }
+        let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => continue }
+        let loaded = host.load_package(raw.view_of()) catch { LoaderError { detail } => { s.missing.push("$name: $detail"); continue } }
+        if at == 1u64 { for i in 0..loaded.classes.len() { own.push(loaded.classes[i].clone()) } }
+        for i in 0..loaded.super_packages.len() { todo.push(loaded.super_packages[i].clone()) }
+        for i in 0..loaded.dep_packages.len() { todo.push(loaded.dep_packages[i].clone()) }
+    }
+    own
+}
+
+/// One class of the list: its package, and the events ARK raises into it.
+priv struct ListedClass {
+    package: str
+    native: str
+    from: str
+    events: Vec<str>
+    others: Vec<str>
+}
+
+priv fn read_listed(text: str) -> Vec<ListedClass> {
+    let out = Vec.new<ListedClass>()
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        if lines[i].starts_with("#") || lines[i].starts_with("-") || lines[i].is_empty() { continue }
+        let cells = lines[i].split("\t")
+        if lines[i].starts_with("@") {
+            out.push(ListedClass { package: cells[0][1u64..cells[0].len()].clone(), native: cells[1].clone(), from: cells[2].clone(), events: [], others: [] })
+        } else if !out.is_empty() {
+            if cells.len() > 2u64 && cells[2] == "e" { out[out.len() - 1u64].events.push(cells[0].clone()) } else { out[out.len() - 1u64].others.push(cells[0].clone()) }
+        }
+    }
+    out
+}
+
+/// What a group of classes came to.
+priv struct ScriptTally {
+    ran: u64
+    stopped: u64
+    absent: u64
+    steps: u64
+    /// By native class and event: how many ran and how many there are.
+    by_event: Map<str, (u64, u64)>
+    /// What a script stopped on, how many did, and one of them.
+    stops: Map<str, (u64, str)>
+    /// An engine function no code of ours answers, how many reachable scripts name it, and one of them.
+    lacks: Map<str, (u64, str)>
+    missing: Vec<str>
+}
+
+priv fn count_up(mut m: Map<str, (u64, str)>, key: str, n: u64, who: str) {
+    let (had, first) = m.lookup(key) ?? (0u64, who.clone())
+    m.insert(key.clone(), (had + n, first))
+}
+
+priv fn stop_name(e: VmError) -> str {
+    match e {
+        .FunctionNotFound { name, .. } => "engine function $name"
+        .UnsupportedOpcode { op } => "opcode ${opcode_name(op)}"
+        .UnsupportedCast { cast_token } => "cast $cast_token"
+        .StepLimitExceeded { .. } => "never ends"
+        .CallDepthExceeded { .. } => "calls itself without end"
+        .ObjectNotFound { .. } => "an object that is gone"
+        .InvalidJumpTarget { .. } => "a jump to nowhere"
+        .EmptyFlowStack { .. } => "a return with nothing to return to"
+        .InvalidOperand { opcode, detail } => "$opcode: $detail"
+        .NativeCallFailed { name, detail } => "inside $name: $detail"
+        .AssertionFailed { .. } => "an assertion"
+    }
+}
+
+/// The engine functions a script's own code names and nothing of ours answers.
+priv fn lacking_in(scripted: Set<str>, func: CompiledFunction) -> Vec<str> {
+    let out = Vec.new<str>()
+    for i in 0..func.nodes.len() {
+        let node = func.nodes[i]
+        if node.args_len == 0u32 || node.fast_u16 != NAT_NONE { continue }
+        let name = if node.token == OP_FINAL_FUNCTION {
+            let .Sym(sym) = func.extra_args[node.args_start.to_u64()] else { continue }
+            if is_game_bp_symbol(sym) || is_supported_thunk(sym.owner, sym.name) { continue }
+            "${sym.owner ?? "?"}::${sym.name}"
+        } else if node.token == OP_VIRTUAL_FUNCTION {
+            let .Name(called) = func.extra_args[node.args_start.to_u64()] else { continue }
+            if is_supported_thunk(.None, called) { continue }
+            if scripted.contains(ascii_lower(called)) { continue }
+            "?::$called"
+        } else { continue }
+        if !out.contains(name) { out.push(move name) }
+    }
+    out
+}
+
+/// @derived UObject::ProcessEvent for each event of a class, on one new object of it
+priv fn run_listed(content: str, listed: Vec<ListedClass>, from: u64, to: u64) -> ScriptTally needs { std.sys.Fs } {
+    let out = ScriptTally { ran: 0u64, stopped: 0u64, absent: 0u64, steps: 0u64, by_event: Map.new(), stops: Map.new(), lacks: Map.new(), missing: [] }
+    let shelf = ScriptShelf.new(content)
+    let host = ArkNativeHost.new()
+    host.is_server = true
+    host.is_dedicated_server = true
+    let vm = Vm.new()
+    vm.step_limit = 200_000u64
+    for c in from..to {
+        let one = listed[c]
+        let _ = shelf.load(mut host, one.package)
+        let parts = one.package.split("/")
+        let class = "${parts[parts.len() - 1u64]}_C"
+        let object = host.spawn_actor_at(class, Vec3.new(1000.0f32, 2000.0f32, 300.0f32), .None)
+        for e in 0..one.events.len() {
+            let event = one.events[e]
+            let key = "${one.native}::$event"
+            let who = "${one.package}::$event"
+            let (ran, all) = out.by_event.lookup(key) ?? (0u64, 0u64)
+            let target = host.memory.resolve_function(.Some(object), .None, event)
+            let id = match target { .Some(.Blueprint(f)) => f, _ => { out.absent += 1u64; out.by_event.insert(key, (ran, all + 1u64)); continue } }
+            let args = Vec.new<Value>()
+            let func = host.memory.functions[id].clone()
+            for p in 0..func.params.len() { if func.params[p].is_parm() && !func.params[p].is_return() { args.push(default_value_for_prop_class(func.params[p].prop_class)) } }
+            let stop: Option<str> = try {
+                let r = vm.call_by_name_native(mut host, object, event, mut args)?
+                out.steps += r.steps
+                .None
+            } catch { e => .Some(stop_name(e)) }
+            if stop is .Some(why) { out.stopped += 1u64; count_up(mut out.stops, why, 1u64, who) } else { out.ran += 1u64 }
+            out.by_event.insert(key, (if stop.is_none() { ran + 1u64 } else { ran }, all + 1u64))
+        }
+        host.destroy_actor(object)
+        let _ = host.flush_pending_kill()
+    }
+    // Whose code names an engine function nobody answers, over every function loaded for these classes.
+    let scripted: Set<str> = Set.new()
+    for f in 0..host.memory.functions.len() { let _ = scripted.insert(ascii_lower(host.memory.functions[f].name)) }
+    for f in 0..host.memory.functions.len() {
+        let func = host.memory.functions[f]
+        let names = lacking_in(scripted, func)
+        for i in 0..names.len() { count_up(mut out.lacks, names[i], 1u64, "${func.owner_class}::${func.name}") }
+    }
+    for i in 0..shelf.missing.len() { out.missing.push(shelf.missing[i].clone()) }
+    out
+}
+
+priv fn most_first(m: Map<str, (u64, str)>) -> Vec<(u64, str, str)> {
+    let out = Vec.new<(u64, str, str)>()
+    let keys = m.keys_view()
+    for i in 0..keys.len() { if m.lookup(keys[i]) is .Some(v) { out.push((v.0, keys[i].clone(), v.1.clone())) } }
+    out.sort_by { a, b => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else if a.1 < b.1 { .Less } else { .Greater } }
+    out
+}
+
+pub fn cmd_real_scripts(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } {
+    if args.len() < 2u64 { write_line("usage: blood-ark-bpvm real-scripts <ShooterGame/Content> <ark-server-list/scripts.tsv> [part of a package's path]"); return 2u8 }
+    let text = std.sys.Fs.read_text(args[1]) catch { _ => { write_line("cannot read ${args[1]}"); return 1u8 } }
+    let all = read_listed(text)
+    let listed = Vec.new<ListedClass>()
+    for i in 0..all.len() { if args.len() < 3u64 || all[i].package.contains(args[2]) { listed.push(ListedClass { package: all[i].package.clone(), native: all[i].native.clone(), from: all[i].from.clone(), events: all[i].events.clone(), others: all[i].others.clone() }) } }
+    let groups = Vec.new<(u64, u64)>()
+    let at = 0u64
+    while at < listed.len() { groups.push((at, std.num.min(at + 500u64, listed.len()))); at += 500u64 }
+    let content = args[0].clone()
+    let found = std.tasks.par_map_dynamic(groups, 1u64, { g => run_listed(content, listed, g.0, g.1) })
+    let (ran, stopped, absent, steps) = (0u64, 0u64, 0u64, 0u64)
+    let by_event: Map<str, (u64, u64)> = Map.new()
+    let stops: Map<str, (u64, str)> = Map.new()
+    let lacks: Map<str, (u64, str)> = Map.new()
+    let missing: Set<str> = Set.new()
+    for g in 0..found.len() {
+        ran += found[g].ran
+        stopped += found[g].stopped
+        absent += found[g].absent
+        steps += found[g].steps
+        let k = found[g].by_event.keys_view()
+        for i in 0..k.len() {
+            let (a, b) = found[g].by_event.lookup(k[i]) ?? (0u64, 0u64)
+            let (x, y) = by_event.lookup(k[i]) ?? (0u64, 0u64)
+            by_event.insert(k[i].clone(), (x + a, y + b))
+        }
+        let s = most_first(found[g].stops)
+        for i in 0..s.len() { count_up(mut stops, s[i].1, s[i].0, s[i].2) }
+        let l = most_first(found[g].lacks)
+        for i in 0..l.len() { count_up(mut lacks, l[i].1, l[i].0, l[i].2) }
+        for i in 0..found[g].missing.len() { let _ = missing.insert(found[g].missing[i].clone()) }
+    }
+    write_line("${listed.len()} classes, ${ran + stopped + absent} events: $ran run to their end, $stopped stop, $absent have no script loaded; $steps steps; ${missing.len()} packages not found or unreadable")
+    write_line("\nevents, most first\nran\tof\tevent")
+    let events: Map<str, (u64, str)> = Map.new()
+    let names = by_event.keys_view()
+    for i in 0..names.len() { let (a, b) = by_event.lookup(names[i]) ?? (0u64, 0u64); events.insert(names[i].clone(), (b, "$a")) }
+    let e = most_first(events)
+    for i in 0..e.len() { write_line("${e[i].2}\t${e[i].0}\t${e[i].1}") }
+    write_line("\nwhat they stop on, most first\nscripts\tstops on\tone of them")
+    let s = most_first(stops)
+    for i in 0..s.len() { write_line("${s[i].0}\t${s[i].1}\t${s[i].2}") }
+    write_line("\nengine functions nothing of ours answers, most first\nscripts\tfunction\tone of them")
+    let l = most_first(lacks)
+    for i in 0..l.len() { write_line("${l[i].0}\t${l[i].1}\t${l[i].2}") }
+    let m = missing.items_view()
+    write_line("\npackages not found or unreadable")
+    for i in 0..m.len() { write_line(m[i]) }
+    0u8
+}

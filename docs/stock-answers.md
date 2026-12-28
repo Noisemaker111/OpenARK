@@ -11,6 +11,14 @@ bash tools/stock-answers.sh APrimalCharacter::DoFindGoodSpot    # one, by its na
 It prints the inputs where ours differs from ARK, with both answers, and names the file with all of them. It needs no
 game files. The first run builds it (about 20 s); after that only what you changed is built.
 
+Without a name it also writes two tables for other programs, next to `answers/` and not in git:
+
+- `stock-answers/verdicts.tsv`: `function, column, same, differ, not_asked, reason, blocks_reached, blocks_total`. One
+  line for each number a function gives. `same` includes "same but for rounding". `not_asked` counts the subjects ARK's code could not be asked about here, and
+  `reason` says why. The blocks are how much of ARK's function the questions went through: with some missing, no
+  difference means exact on what was asked, and not that the function is right.
+- `stock-answers/verdicts-by-subject.tsv`: `subject, function, same, differ, not_asked`, one line for each creature.
+
 ## To close a function
 
 1. Run the command with its name.
@@ -30,5 +38,7 @@ with its name, never a guess. Asking needs the server program with its symbols a
 
 ## What the answers stand on
 
-The ground is a plane given to both sides, so a difference is in what is done with the ground, not in the ground.
-Every answer is about one body alone on that plane: other bodies, trees and buildings are not asked about yet.
+The ground is a plane given to both sides, so a difference is in what is done with the ground, not in the ground. Like
+ARK's landscape it is a surface: under it there is nothing. "Same but for rounding" is within a millionth of the largest
+place or size in the question, or of the answer itself. There is no water, so swimmers are not asked how they stand or wander, and neither are the
+creatures whose Blueprint decides it. Every answer is about one body alone on that plane: other bodies, trees and buildings are not asked about yet.

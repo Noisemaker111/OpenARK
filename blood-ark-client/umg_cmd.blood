@@ -100,16 +100,23 @@ priv fn cmd_render_umg(
                 }
             }
         }
-    } else if lo == "hud" || lo == "playerhud" || lo == "statusbars" {
+    } else if lo == "hud" || lo == "hud-info" || lo == "playerhud" || lo == "statusbars" {
         let bank = UmgAssetBank.new()
         let umg_hud = UmgHudUi.load(dirs, mut bank)
         let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_BOX_VPATH, false)
         let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_HI_VPATH, false)
         let _ = bank.get_or_load_texture(dirs.content_root, UMG_TEX_ITEM_SEL_VPATH, false)
         let quads = Vec.new<UmgDrawQuad>()
+        if lo == "hud-info" {
+            // As it is while the key for more information is held.
+            umg_hud.hud_state.more_info = true
+            umg_hud.hud_state.day = .Some(1i32)
+            umg_hud.hud_state.day_time_s = .Some(8.0f32 * 3600.0f32)
+            umg_hud.hud_state.player_label = "Survivor - Lvl 1"
+        }
         widget_count = umg_hud.emit_quads(width, height, 0i32, dirs.content_root, mut bank, mut quads)
         if !dump_filter.is_empty() && umg_hud.base_doc is .Some(hdoc) {
-            let bound = bind_real_ark_hud_tree(hdoc, umg_hud.hud_state)
+            let bound = bind_real_ark_hud_tree(hdoc, umg_hud.hud_state, umg_hud.bars.view_of())
             let dlo = dump_filter.lower()
             for ni in 0..bound.nodes.len() {
                 let nd = bound.nodes[ni]

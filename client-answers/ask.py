@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Asks ARK's own client functions for their numbers and writes them down.
+
+    bash tools/client-answers.sh ask [sky] [family ...]     (every family by default)
+
+It runs the functions of `ShooterGame.exe` and of the sky library that comes with it (trueSKY) in the emulator of `stock-answers/` (no game, window or graphics card). Each family is a
+file of `answers/`, in the same form as the server's: a `#` line with a function's inputs and outputs, a `%` line with how
+many of its basic blocks the questions went through and how many it has, then one line a call. A number that is a float in
+ARK is written as its 32 bits, so nothing is rounded.
+"""
+import re
+import struct
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).parent
+sys.path.insert(0, str(HERE.parent / "stock-answers"))
+import ark_image  # noqa: E402
+
+# The emulator holds one program. `sky ...` as the first words asks the sky library, anything else ARK's client.
+SKY = sys.argv[1:2] == ["sky"]
+if SKY:
+    import sky_library
+    sky_library.choose(ark_image)
+else:
+    ark_image.PROGRAM = ark_image.PROGRAM.with_name("ShooterGame.exe")
+    import engine_calls
+
+    # FName's "the table is ready" flag, from FName::Init's first `cmp byte ptr [rip...]` in the client program.
+    engine_calls.NAMES_READY = 0x4BF2DB9
+from ark_image import Ark, Unanswered, bits  # noqa: E402
+
+FAMILIES = {}
+
+
+def family(name):
+    def keep(f):
+        FAMILIES[name] = f
+        return f
+    return keep
+
+
+class Sheet:
+    """The answers of one family."""
+
+    def __init__(self, ark):
+        self.a, self.heads, self.lines, self.missed = ark, {}, [], []
+
+    def function(self, name, inputs, outputs, code=None):
+        """`code` is the mangled name, when several functions share `name`."""
+        self.heads[name] = (inputs, outputs, self.a.watch(code or name))
+
+    def add(self, name, subject, inputs, outputs):
+        text = lambda v: f"{bits(v):08x}" if isinstance(v, float) else str(v)
+        self.lines.append("\t".join((name, subject, " ".join(map(text, inputs)), " ".join(map(text, outputs)))))
+
+    def write(self, path):
+        out = []
+        for name, (inputs, outputs, (entered, blocks)) in self.heads.items():
+            out += [f"# {name}\t{inputs}\t{outputs}", f"% {name}\t{len(entered)}\t{len(blocks)}"]
+        path.write_text("\n".join(out + sorted(set(self.missed)) + self.lines) + "\n")
+
+    def each(self, subjects, ask):
+        """Asks about every subject. One ARK's code cannot answer here is written down with the reason."""
+        for s in subjects:
+            mark = self.a.mark()
+            try:
+                ask(s)
+            except Unanswered as e:
+                name = str(s[0]) if isinstance(s, (tuple, list)) else str(s)
+                self.missed.append(f"! {name}\t{str(e).split(' < ')[0]}")
+            self.a.release(mark)
+
+
+def floats(a, *values):
+    """Those floats in memory."""
+    at = a.alloc(4 * len(values))
+    a.write(at, struct.pack(f"<{len(values)}f", *values))
+    return at
+
+
+def read_floats(a, at, count):
+    return list(struct.unpack(f"<{count}f", a.read(at, 4 * count)))
+
+
+def array(a, data, count):
+    """A `TArray` whose `count` elements are `data`."""
+    items = a.alloc(max(len(data), 16))
+    a.write(items, data)
+    at = a.alloc(16)
+    a.write(at, struct.pack("<Qii", items, count, count))
+    return at
+
+
+def main():
+    # Each adds its families.
+    if SKY:
+        import sky_questions  # noqa: F401
+    else:
+        import client_questions  # noqa: F401
+    wanted = sys.argv[2 if SKY else 1:] or list(FAMILIES)
+    ark = Ark()
+    (HERE / "answers").mkdir(exist_ok=True)
+    for name in wanted:
+        start = time.time()
+        sheet = Sheet(ark)
+        FAMILIES[name](ark, sheet)
+        sheet.write(HERE / "answers" / f"{name}.tsv")
+        print(f"{name}: {len(sheet.lines)} answers, {len(sheet.missed)} not answered, {time.time() - start:.0f} s")
+        for line in sheet.missed[:5]:
+            print("  ", line)
+    ark.layouts.save()
+
+
+if __name__ == "__main__":
+    # The questions import this file by name, so the families must be kept in that one copy of it.
+    sys.modules["ask"] = sys.modules["__main__"]
+    main()

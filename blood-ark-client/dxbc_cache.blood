@@ -92,6 +92,34 @@ priv fn dxbc_wgsl_cache_dir() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     .None
 }
 
+/// A stretch of a cooked file, kept beside the translated shaders once read: a few kilobytes of shader lie deep in
+/// maps of hundreds of megabytes, and a start should not have to open those. A file of another size is read again.
+/// @derived FArchiveFileReaderGeneric::Seek (ShooterGame.pdb)
+pub fn kept_range(path: str, off: u64, len: u64) -> Option<Vec<u8>> needs { std.sys.Env, std.sys.Fs } {
+    let size = try { std.sys.Fs.lstat(path)?.len } catch { std.sys.IoError { .. } => return .None }
+    let name = std.path.file_name(path) ?? "file"
+    let kept_at = match dxbc_wgsl_cache_dir() {
+        .Some(dir) => std.path.join(dir, "raw_${dxbc_sanitize_name(name)}_${size}_${off}_$len.bin")
+        .None => ""
+    }
+    if !kept_at.is_empty() {
+        let kept: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(kept_at)?) } catch { std.sys.IoError { .. } => .None }
+        if kept is .Some(k) { if k.len() == len { return .Some(move k) } }
+    }
+    let read: Option<Vec<u8>> = try {
+        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
+        let res = try std.sys.Fs.read_exact_at(fd, off, len)
+        std.sys.Fs.close_quiet(move fd)
+        res.ok()
+    } catch {
+        std.sys.IoError { .. } => .None
+    }
+    if read is .Some(data) {
+        if !kept_at.is_empty() { let _ = try { std.sys.Fs.write_atomic(kept_at, data.view_of())?; true } catch { std.sys.IoError { .. } => false } }
+    }
+    read
+}
+
 /// Transpiles DXBC to WGSL with an automatic on-disk cache keyed by FNV-1a(DXBC + BindMap)
 /// so warm startups skip CPU DXBC decoding and WGSL string emission.
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
@@ -390,19 +418,8 @@ priv fn dxbc_reg_gsc(
 }
 
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
-priv fn dxbc_reg_raw(path: str, off: u64, len: u64, entry: str, bm: DxbcBindMap) needs { std.sys.Fs, ArkWgpuHost } {
-    let bytes_opt: Option<Vec<u8>> = try {
-        let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read)?
-        let res = try std.sys.Fs.read_exact_at(fd, off, len)
-        std.sys.Fs.close_quiet(move fd)
-        match res {
-            .Ok(data) => .Some(move data)
-            .Err(_) => .None
-        }
-    } catch {
-        std.sys.IoError { .. } => .None
-    }
-    if bytes_opt is .Some(dx) {
+priv fn dxbc_reg_raw(path: str, off: u64, len: u64, entry: str, bm: DxbcBindMap) needs { std.sys.Env, std.sys.Fs, ArkWgpuHost } {
+    if kept_range(path, off, len) is .Some(dx) {
         dxbc_register_one("RAW:$entry:$len", dx.view_of(), bm)
     }
 }

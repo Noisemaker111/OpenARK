@@ -3,11 +3,11 @@ namespace blood_ark_server
 
 /// @derived FClassNetCache ShooterPlayerController field 154 ClientNotifyEditText(ForObjectClass, ExtraID1, ExtraID2, ForObject), field 165 ClientNotifyTamedDino(DinoClass)
 pub fn add_tamed_rpcs(mut c: ClassNetCache) {
-    c.add_rpc(154u32, "ClientNotifyEditText", 0x01020CC0u32, [
+    c.add_rpc(154u32, "ClientNotifyEditText", 0x05020CC0u32, [
         RpcParamDef { name: "ForObjectClass", ty: .Object }, RpcParamDef { name: "ExtraID1", ty: .Int32 },
         RpcParamDef { name: "ExtraID2", ty: .Int32 }, RpcParamDef { name: "ForObject", ty: .Object },
     ])
-    c.add_rpc(165u32, "ClientNotifyTamedDino", 0x01020CC0u32, [RpcParamDef { name: "DinoClass", ty: .Object }])
+    c.add_rpc(165u32, "ClientNotifyTamedDino", 0x05020CC0u32, [RpcParamDef { name: "DinoClass", ty: .Object }])
 }
 
 /// Every conscious member of the tribe is told of the tame, and the tamer is asked to name it.

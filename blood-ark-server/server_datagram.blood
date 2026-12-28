@@ -72,6 +72,12 @@ fn ArkServer.process_ue_datagram(
     let had_bunches = !pkt.delivered_bunches.is_empty()
     for bi in 0..pkt.delivered_bunches.len() {
         let bunch = pkt.delivered_bunches[bi].dup()
+        if bunch.ch_index == CONTROL_CHANNEL_INDEX && bunch.close {
+            srv.log_net("[net-ctrl] pi=$pi the client closed the connection")
+            srv.close_control_channel(pi, game_fd)
+            srv.disconnect_peer(pi)
+            return 1u64
+        }
         if bunch.ch_index == CONTROL_CHANNEL_INDEX && bunch.ch_type == CH_TYPE_CONTROL {
             let msgs: Option<Vec<ControlMessage>> = try {
                 .Some(decode_control_bunch(bunch)?)
@@ -108,14 +114,19 @@ fn ArkServer.process_ue_datagram(
                             } else {
                                 let on_island = srv.a2s_state.map_name == "TheIsland" && !srv.on_fixture
                                 let use_island_beach = on_island || srv.map_boot.is_some()
-                                let spawn_x = if on_island {
+                                let on_patch = srv.patch.radius > 0.0f32
+                                let spawn_x = if on_patch {
+                                    srv.patch.x + cur_joined.to_f32() * 120.0f32
+                                } else if on_island {
                                     65_745.0f32 + cur_joined.to_f32() * 120.0f32
                                 } else if srv.map_boot.is_some() {
                                     -40_000.0f32 + cur_joined.to_f32() * 120.0f32
                                 } else {
                                     240.0f32 + cur_joined.to_f32() * 30.0f32
                                 }
-                                let spawn_y = if on_island {
+                                let spawn_y = if on_patch {
+                                    srv.patch.y
+                                } else if on_island {
                                     249_266.0f32
                                 } else if srv.map_boot.is_some() {
                                     225_000.0f32
@@ -210,13 +221,7 @@ fn ArkServer.process_ue_datagram(
                             // `NMT_BuildIdMismatch`), then close channel 0 matching stock
                             // `UWorld::NotifyControlMessage` (`0x02750c50`).
                             let _ = srv.flush_peer(pi, game_fd)
-                            let _ = try {
-                                srv.peers[pi].conn.close_channel(CONTROL_CHANNEL_INDEX, false)?
-                                true
-                            } catch {
-                                NetError { .. } => false
-                            }
-                            let _ = srv.flush_peer(pi, game_fd)
+                            srv.close_control_channel(pi, game_fd)
                         }
                     }
                 }

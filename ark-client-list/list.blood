@@ -1,0 +1,171 @@
+/// The list itself: one line an entry, kept in git as `ark-client-list/stock.tsv`.
+namespace ark_client_list
+
+pub struct Entry {
+    pub family: str
+    /// `Class::Name` as ARK's symbols have it, or a shader's or package's name.
+    pub key: str
+    /// Why no player meets it; empty when one does.
+    pub left_out: str
+    /// How many entries of its family it leads to, itself included: what is waiting behind it.
+    pub leads: u64
+}
+
+/// A function reached by this many families is no single one's: the maths and the objects everything stands on.
+const EVERYONES: u64 = 4u64
+/// Of those only what a family's start leads to within so many calls counts; further down is the engine's housekeeping.
+const NEAR: u64 = 2u64
+const FAR: u64 = 1_000_000u64
+
+struct Reach {
+    /// How many calls from the family's nearest root each function is.
+    depth: Vec<u64>
+    shaders: Set<u64>
+}
+
+fn reach(g: Graph, tables: Vec<Table>, roots: Vec<u64>, others: Set<u64>) -> Reach {
+    let depth = Vec.with_capacity<u64>(g.calls.len())
+    for i in 0..g.calls.len() { depth.push(FAR) }
+    let queue = Vec.new<u64>()
+    for i in 0..roots.len() { if depth[roots[i]] == FAR { depth[roots[i]] = 0u64; queue.push(roots[i]) } }
+    let shaders: Set<u64> = Set.new()
+    let at = 0u64
+    while at < queue.len() {
+        let f = queue[at]
+        at += 1u64
+        for k in 0..g.asks[f].len() { let _ = shaders.insert(g.asks[f][k]) }
+        let next = depth[f] + 1u64
+        for k in 0..g.calls[f].len() { step(g.calls[f][k], next, others, mut depth, mut queue) }
+        for k in 0..g.makes[f].len() {
+            let t = g.makes[f][k]
+            for m in 0..tables[t].functions.len() { step(tables[t].functions[m], next, others, mut depth, mut queue) }
+        }
+    }
+    Reach { depth: move depth, shaders: move shaders }
+}
+
+fn step(f: u64, next: u64, others: Set<u64>, mut depth: Vec<u64>, mut queue: Vec<u64>) {
+    if depth[f] != FAR || others.contains(f) { return }
+    depth[f] = next
+    queue.push(f)
+}
+
+/// Every function of every family, the nearest family's when two lead to it, and every shader they ask for.
+pub fn list_functions(functions: Vec<ark_server_list.StockFunction>, g: Graph, tables: Vec<Table>, shaders: Vec<Shader>) -> Vec<Entry> {
+    let all = families()
+    let roots = Vec.new<Vec<u64>>()
+    for i in 0..all.len() { roots.push([]) }
+    for i in 0..functions.len() {
+        if is_plumbing(functions[i]) { continue }
+        for k in 0..all.len() {
+            let hit = for r in 0..all[k].roots.len() { if fits(functions[i].name, all[k].roots[r]) { break true } } else { false }
+            if hit { roots[k].push(i); break }
+        }
+    }
+    let reached = Vec.new<Reach>()
+    for k in 0..all.len() {
+        let others: Set<u64> = Set.new()
+        for o in 0..all.len() { if o != k { for i in 0..roots[o].len() { let _ = others.insert(roots[o][i]) } } }
+        reached.push(reach(g, tables, roots[k], others))
+    }
+    let out = Vec.new<Entry>()
+    let seen: Set<str> = Set.new()
+    for i in 0..functions.len() {
+        let f = functions[i]
+        if is_plumbing(f) { continue }
+        let best = FAR
+        let mine = 0u64
+        let count = 0u64
+        for k in 0..all.len() {
+            let d = reached[k].depth[i]
+            if d == FAR { continue }
+            count += 1u64
+            if d < best { best = d; mine = k }
+        }
+        if count == 0u64 || count >= EVERYONES && best > NEAR || !seen.insert(f.name.clone()) { continue }
+        let family = if count >= EVERYONES && best > 0u64 { "shared".clone() } else { all[mine].name.clone() }
+        out.push(Entry { family, key: f.name.clone(), left_out: left_out_reason(f.name, f.owner()), leads: g.calls[i].len() })
+    }
+    for i in 0..shaders.len() {
+        let s = shaders[i]
+        let asked = for k in 0..all.len() { if reached[k].shaders.contains(i) { break true } } else { false }
+        let why = left_out_reason(s.name, s.name)
+        if why.is_empty() && !asked { why = "nothing that draws for a player asks for it" }
+        out.push(Entry { family: "shader", key: "${s.name} (${s.file} ${s.entry})", left_out: why, leads: 1u64 })
+    }
+    out
+}
+
+/// The calls that cross the wire and the values the server keeps in step, from their registrations.
+pub fn list_wire(facts: ark_server_list.FileFacts, functions: Vec<ark_server_list.StockFunction>) -> Vec<Entry> {
+    let out = Vec.new<Entry>()
+    let empty: Set<str> = Set.new()
+    for i in 0..facts.empty.len() { let _ = empty.insert(facts.empty[i].clone()) }
+    for i in 0..facts.calls.len() {
+        let c = facts.calls[i]
+        if (c.flags & ark_server_list.FUNC_NET) == 0u32 { continue }
+        let key = "${c.owner}::${c.name}"
+        let sends = (c.flags & ark_server_list.FUNC_NET_SERVER) != 0u32
+        let why = left_out_reason(key, c.owner)
+        if why.is_empty() && !sends && empty.contains(key) { why = "the client's function for it does nothing" }
+        out.push(Entry { family: if sends { "call it sends" } else { "call it answers" }, key: move key, left_out: move why, leads: 1u64 })
+    }
+    for i in 0..facts.values.len() {
+        let v = facts.values[i]
+        out.push(Entry { family: "value it takes in", key: "${v.owner}::${v.name}", left_out: left_out_reason(v.name, v.owner), leads: 1u64 })
+    }
+    for i in 0..functions.len() {
+        if functions[i].short().starts_with("OnRep_") && !is_plumbing(functions[i]) { out.push(Entry { family: "change it shows", key: functions[i].name.clone(), left_out: "", leads: 1u64 }) }
+    }
+    out
+}
+
+/// Every function of the sky library, from the symbols of each of its files.
+pub fn list_sky(dir: str) -> Vec<Entry> needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let out = Vec.new<Entry>()
+    let seen: Set<str> = Set.new()
+    let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $dir" } }
+    for i in 0..files.len() {
+        if !files[i].name.ends_with(".txt") { continue }
+        let text = std.sys.Fs.read_text(std.path.join(dir, files[i].name)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        let lines = text.lines()
+        for k in 0..lines.len() {
+            if lines[k].len() < 29u64 || lines[k][21u64..25u64] != "func" { continue }
+            let rest = lines[k][28u64..lines[k].len()].clone()
+            let end = rest.find("  ") catch { NotFound => rest.len() }
+            let name = sky_name(rest[0u64..end].clone()) ?? continue
+            if seen.insert(name.clone()) { out.push(Entry { family: "clouds", key: name.clone(), left_out: left_out_reason(name, name), leads: 1u64 }) }
+        }
+    }
+    if out.is_empty() { fail ark_server_list.ReadFault { what: "no sky library symbols in $dir" } }
+    out
+}
+
+pub fn write_list(path: str, move entries: Vec<Entry>) needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    entries.sort_by { a, b =>
+        if a.family < b.family { .Less } else if a.family > b.family { .Greater } else if a.key < b.key { .Less } else if a.key > b.key { .Greater } else { .Equal }
+    }
+    let b = std.bytes.Bytes.new()
+    b.push_str("# family\tentry\twhy no player meets it\thow much it leads to\n")
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if i > 0u64 && entries[i - 1u64].key == e.key && entries[i - 1u64].family == e.family { continue }
+        b.push_str("${e.family}\t${e.key}\t${e.left_out}\t${e.leads}\n")
+    }
+    std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move b)) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot write $path" } }
+}
+
+pub fn read_list(path: str) -> Vec<Entry> needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $path" }
+        std.Malformed { .. } => fail ark_server_list.ReadFault { what: "$path is not text" }
+    }
+    let out = Vec.new<Entry>()
+    let lines = text.split("\n")
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() < 4u64 || lines[i].starts_with("#") { continue }
+        out.push(Entry { family: c[0u64].clone(), key: c[1u64].clone(), left_out: c[2u64].clone(), leads: std.num.parse_u64(c[3u64]) catch { std.Malformed { .. } => 1u64, std.Overflow { .. } => 1u64 } })
+    }
+    out
+}

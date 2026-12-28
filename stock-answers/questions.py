@@ -44,8 +44,10 @@ class Rows:
         self.some, self.share, self.shares = some, share, shares
         self.w, self.a = w, w.ark
         self.heads, self.answers, self.unanswered = [], [], Counter()
+        self.functions, self.missed = {}, []
 
     def head(self, function, inputs, outputs):
+        self.functions[function] = self.a.watch(function)
         self.heads.append(f"# {function}\t{' '.join(inputs)}\t{' '.join(outputs)}")
 
     def add(self, function, subject, inputs, outputs):
@@ -61,6 +63,9 @@ class Rows:
             try:
                 ask(chosen[self.subject])
             except Unanswered as e:
-                self.unanswered[str(e).split(" < ")[0]] += 1
+                why = str(e).split(" < ")[0]
+                self.unanswered[why] += 1
+                name = chosen[self.subject] if isinstance(chosen[self.subject], str) else chosen[self.subject][1]
+                self.missed.append(((self.subject, 0), f"! {name}\t{why}"))
             self.a.rolls[:] = []
             self.a.release(mark)
