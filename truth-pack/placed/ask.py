@@ -158,6 +158,18 @@ def application(ark):
     ark.set_global("FSlateApplicationBase::PlatformApplication", struct.pack("<2Q", system, 0))
 
 
+# The fonts in `Engine/Content/Slate/Fonts`, by the file list of ARK's free server (Steam depot 376031).
+FONTS = {f"Slate/Fonts/{n}.ttf" for n in ("DefaultFont", "DroidSansFallback", "DroidSansMono", "LastResort", "NanumGothic", "Roboto-Bold", "Roboto-Light", "Roboto-Regular", "Sansation_Bold")}
+
+
+def file_there(ark):
+    """Whether ARK ships a file: told that a font is missing, `FCoreStyle::Create` makes no style at all."""
+    path = ark.wide(ark.arg(0))
+    if path not in FONTS:
+        raise Unanswered(f"whether ARK ships {path}")
+    return 0x80
+
+
 def text_size(ark):
     """`ComputeDesiredSize() const` of what shows text: its answer goes where the caller says."""
     ark.write(ark.arg(1), struct.pack("<2f", *TEXT_SIZE))
@@ -219,8 +231,7 @@ def install(ark):
     say = ark.handlers
     say["KERNEL32!TryEnterCriticalSection"] = lambda a: 1
     say["KERNEL32!GetModuleFileNameW"] = where_it_is
-    # There is no file on this disk.
-    say["KERNEL32!GetFileAttributesW"] = lambda a: 0xFFFFFFFF
+    say["KERNEL32!GetFileAttributesW"] = file_there
     say["KERNEL32!GetLastError"] = lambda a: 2
     for name, wide, fold, counted in (("wcscmp", 1, 0, 0), ("_wcsicmp", 1, 1, 0), ("wcsncmp", 1, 0, 1), ("_wcsnicmp", 1, 1, 1), ("strcmp", 0, 0, 0), ("_stricmp", 0, 1, 0), ("strncmp", 0, 0, 1), ("_strnicmp", 0, 1, 1)):
         say[f"{RUNTIME}!{name}"] = compare(wide, fold, counted)
