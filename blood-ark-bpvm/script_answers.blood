@@ -418,6 +418,7 @@ fn AskedClass.fresh(mut k: AskedClass) {
     std.mem.swap(mut k.host.memory.choices, mut old.memory.choices)
     std.mem.swap(mut k.host.memory.uncompiled, mut old.memory.uncompiled)
     std.mem.swap(mut k.host.memory.parts, mut old.memory.parts)
+    std.mem.swap(mut k.host.memory.templates, mut old.memory.templates)
     k.host.memory.compiles_when_called = true
     k.host.is_server = true
     k.host.is_dedicated_server = true
@@ -533,6 +534,7 @@ priv fn out_named(outs: Map<str, Value>, name: str) -> Value {
 
 /// Both lists of steps side by side: what differs first, as (`short` or `differs`, the native function there, both answers).
 fn AskedClass.compare(mut k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, mut unseen: u64) -> Option<(str, str, str)> {
+    let behind = Vec.new<str>()
     let inside = Vec.new<str>()
     let last = "the first step"
     for i in 1..did.len() {
@@ -544,11 +546,14 @@ fn AskedClass.compare(mut k: AskedClass, did: Vec<str>, ours: Vec<WatchedStep>, 
             let name = unquoted(theirs[1u64..theirs.len()].clone())
             if o.kind != StepKind.Enter || !eq_ignore_ascii_case(o.function, name) { return .Some(("differs", last, "$where: ARK runs $name, ours ${step_text(o)}")) }
             inside.push(move name)
+            // The call that runs this script goes on once it is done, and may run more.
+            behind.push(last.clone())
             continue
         }
         if theirs == "<" {
             if o.kind != StepKind.Leave { return .Some(("differs", last, "$where: ARK is done, ours ${step_text(o)}")) }
             let _ = inside.pop() catch { std.NotFound { .. } => "" }
+            last = behind.pop() catch { std.NotFound { .. } => "" }
             continue
         }
         let parts = theirs.split("!")
@@ -657,6 +662,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 k.cast.known("GameState", k.host.singleton_game_state)
                 k.cast.known("GameMode", k.host.singleton_game_mode)
                 k.cast.known("WorldSettings", k.host.singleton_world_settings)
+                k.cast.known("GameData", k.host.singleton_game_data)
                 k.owners = Map.new()
                 k.places = Map.new()
                 k.start.clear()
@@ -687,7 +693,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
             "makes" => k.load_files(c[1].split("|"))
             "stands" => if k.cast.ids.lookup(c[1]) is .Some(id) {
                 let at = Vec3.new(place_of(c[2]), place_of(c[3]), place_of(c[4]))
-                k.places.insert(id.id, Transform { rotation: Quat.new(0.0f32, 0.0f32, 0.70710677f32, 0.70710677f32), translation: at, scale3d: Vec3.one() })
+                k.places.insert(id.id, Transform { rotation: rotator_to_quat(Rotator { pitch: 0.0f32, yaw: 90.0f32, roll: 0.0f32 }), translation: at, scale3d: Vec3.one() })
             }
             "set" => {
                 if k.cast.ids.lookup(c[1]) is .Some(id) {

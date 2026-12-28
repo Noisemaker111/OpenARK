@@ -1,0 +1,80 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "rifts: Aquatica volumes select from the cooked tiers on their linked rifts" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let file = "${roots.content_root}/Maps/Abyss/PGS_Rifts.umap"
+        let raw = std.sys.Fs.read(file)?
+        let level = blood_ark_bpvm.placed_actors(raw.view_of())?
+        let rt = ServerBpRuntime.new(true)
+        for i in 0..level.len() {
+            if level[i].package.is_empty() || level[i].package == "." { continue }
+            rt.load_with_needs(roots, level[i].package)?
+        }
+        let here = rt.host.place_actors(level)
+        rt.load_rift_tiers(roots)?
+        rt.host.begin_level(here)
+        let last = 0.0f32
+        let (links, overrides) = (0u64, 0u64)
+        for i in 0..here.len() {
+            if !rt.host.is_a(here[i], "RiftSpawningVolume") { continue }
+            last = std.f32.max(last, rt.host.named_timer_remaining(here[i], "CheckRiftSpawn"))
+            let .Array(entries) = rt.host.held(here[i], "LinkedRifts") else { continue }
+            for k in 0..entries.len() {
+                let .Some(rift) = entries[k].get_struct_field("LinkedRift").as_object() else { continue }
+                assert rt.host.is_a(rift, "PrimalRift")
+                links += 1u64
+                if entries[k].get_struct_field("OverrideRiftTierEntries") is .Array(tiers) {
+                    for t in 0..tiers.len() {
+                        let .Some(data) = tiers[t].as_object() else { assert false; return }
+                        assert rt.host.held(data, "RiftTierInfo").get_struct_field("RiftWaves") is .Array(waves) && !waves.is_empty()
+                        overrides += 1u64
+                    }
+                }
+            }
+        }
+        std.sys.Stdio.eprintln("links=$links overrides=$overrides")
+        assert links > 0u64 && overrides > 0u64
+        let charging: Option<blood_ark_bpvm.ObjectId> = .None
+        assert last > 0.0f32
+        for _ in 0..(last.to_u64() + 1u64) {
+            let _ = blood_ark_bpvm.Vm.new().tick_world_events(mut rt.host, 1.0f32)?
+            for i in 0..here.len() {
+                if rt.host.held(here[i], "CurrentRiftState").as_u8() == 1u8 { charging = .Some(here[i]); break }
+            }
+            if charging.is_some() { break }
+        }
+        for i in 0..std.num.min(6u64, rt.host.script_faults.len()) { std.sys.Stdio.eprintln("${rt.host.script_faults[i].script} ${rt.host.script_faults[i].detail}") }
+        assert rt.host.script_faults.is_empty()
+        let .Some(id) = charging else { assert false; return }
+        let class = rt.host.memory.get_class_name(id) ?? ""
+        assert rt.host.has_run(class, "ReceiveBeginPlay")
+        assert rt.host.has_run(class, "BPOnRiftCharging")
+        assert rt.host.has_run(class, "BPOnRiftChargeChanged")
+        let rate = rt.host.held(id, "AutoChargePercent").as_f32()
+        let interval = rt.host.held(id, "AutoChargeInterval").as_f32()
+        assert rate > 0.0f32 && interval > 0.0f32
+        for _ in 0..(std.f32.ceil(1.0f32 / rate).to_u64() + 1u64) {
+            let _ = blood_ark_bpvm.Vm.new().tick_world_events(mut rt.host, interval)?
+            if rt.host.held(id, "CurrentRiftState").as_u8() != 1u8 { break }
+        }
+        assert rt.host.held(id, "CurrentRiftChargePercent").as_f32() == 1.0f32
+        assert rt.host.held(id, "CurrentRiftState").as_u8() == 2u8
+        assert rt.host.has_run(class, "BPOnRiftActivated")
+        assert rt.host.held(id, "PendingDinoSpawns") is .Array(pending) && !pending.is_empty()
+        let idle = rt.host.held(id, "MaxInactiveSeconds").as_f32()
+        let check = rt.host.held(id, "CheckInactivityInterval").as_f32()
+        assert idle > 0.0f32 && check > 0.0f32
+        for _ in 0..(std.f32.ceil(idle / check).to_u64() + 1u64) {
+            let _ = blood_ark_bpvm.Vm.new().tick_world_events(mut rt.host, check)?
+            if rt.host.held(id, "CurrentRiftState").as_u8() == 0u8 { break }
+        }
+        assert rt.host.held(id, "CurrentRiftState").as_u8() == 0u8
+        assert rt.host.has_run(class, "BPOnRiftDeactivated")
+        assert rt.host.held(id, "PendingDinoSpawns") is .Array(left) && left.is_empty()
+        assert rt.host.held(id, "CurrentRiftChargePercent").as_f32() == 1.0f32
+        for i in 0..std.num.min(6u64, rt.host.script_faults.len()) { std.sys.Stdio.eprintln("${rt.host.script_faults[i].script} ${rt.host.script_faults[i].detail}") }
+        assert rt.host.script_faults.is_empty()
+    }
+}

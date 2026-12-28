@@ -22,7 +22,7 @@ def options():
     parser.add_argument("output", type=Path)
     parser.add_argument("--limit", type=int)
     scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--listed", action="store_true", help="recheck the entire player list, including names with previous answers")
+    scope.add_argument("--listed", action="store_true", help="recheck the entire list, including names with previous answers")
     scope.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
     parser.add_argument("--filter", default="")
     parser.add_argument("--family", action="append", help="limit a batch to these list families")
@@ -616,6 +616,8 @@ class Ask:
         self.active = True
         try:
             raw = a._call(self.start, given, "int", require_return=True)
+            if any(self.outside.held.values()):
+                raise Unanswered("critical section still held after return")
             if self.trace.pending:
                 raise Unanswered(next(iter(self.trace.pending.values())))
             result = self.sig.result
@@ -677,7 +679,8 @@ class Ask:
             if at == self.event_depth and size == 4 and changes.get((at, size)) == bytes(size):
                 # ProcessEvent balances the nesting count, including nested dispatches.
                 continue
-            if self.registry and self.registry.contains(at, size) and (at, size) not in written:
+            if self.registry and (at, size) not in written and (
+                    self.registry.contains(at, size) or self.registry.registered_read(self, at, size)):
                 continue
             if self.shaders and self.obj == self.shaders.obj and self.shaders.contains(at, size):
                 if (at, size) in written and changes[at, size] != a.read(at, size):
@@ -767,6 +770,8 @@ class Ask:
                 now[lo-place:hi-place] = data[lo-address:hi-address]
 
         def show(data):
+            if t == "FLatentActionManager" and self.level and data == self.level.empty_delays:
+                return "(LatentActionManager ObjectToActionListMap=[],ProcessedThisFrame=[],ObjectsToRemove=[])"
             if obj == self.obj and self.kind == "FName" and field[0] == "ComparisonIndex":
                 # A name assigned while loading this particular batch has no
                 # portable numeric ID. Preserve its identity, not the slot.
@@ -779,8 +784,10 @@ class Ask:
             return self.aggregate(t, data)
         return show(was), show(now)
 
-    def ask(self, name, variant=None):
+    def ask(self, name, variant=None, server_family=None):
         a = self.a
+        self.rpc = server_family in ("client call", "server call")
+        self.tick = server_family == "timed" and name.rsplit("::", 1)[-1] in ("Tick", "TickActor", "ReceiveTick", "TickComponent")
         self.budget = 30000
         r, size, sig = self.p.body(name, variant)
         self.sig, self.kind = sig, sig.owner or name.rsplit("::", 1)[0]
@@ -932,17 +939,26 @@ class Ask:
         choices = [values(a, t, ints, floats) if width(t) and not t.endswith(("*", "&")) else [] for t in sig.params]
         rows = {first: answer}
         reached = edges & path
-        def trial(given):
+        def trial(given, required=False):
             try:
                 inputs, out, hit = self.run(given)
             except FAULTS:
+                if required:
+                    raise
                 return
             if inputs in rows and rows[inputs] != out:
                 raise Unanswered("different effects for the same frame")
-            if (edges & hit) - reached or out not in rows.values() or len(rows) < 2:
+            if required or self.rpc or (edges & hit) - reached or out not in rows.values() or len(rows) < 2:
                 rows[inputs] = out
                 reached.update(edges & hit)
         vary, observed = self.vary, self.observed
+        if self.tick:
+            # A timer callback often takes no delta. For ticks, retain each
+            # duration even when the same branch and effect recur.
+            for i, t in enumerate(sig.params):
+                if t in ("float", "double"):
+                    for value in frame_times(t):
+                        trial(args[:i] + [value] + args[i+1:], required=True)
         if backed != args:
             trial(backed)
             for i, v in enumerate(backed):
@@ -991,7 +1007,29 @@ class Ask:
         return rows, edges, reached
 
 
-def families(side, library=False):
+def frame_times(kind):
+    """UGameEngine::GetMaxTickRate bounds a connected server at 10 to 120
+    frames/s and can drop an empty one to 3. Also try uneven frame lengths."""
+    fmt = "<f" if kind == "float" else "<d"
+    return [int.from_bytes(struct.pack(fmt, seconds), "little") for seconds in
+            (0, 1/120, 1/30, 1/10, 1/3, 0.0173, 0.0417)]
+
+
+def server_targets(name, family, functions):
+    """A generated RPC wrapper calls ProcessEvent. Its body and any separate
+    validator have their own symbols, including folded bodies at shared addresses."""
+    if family in ("server call", "client call"):
+        if name + "_Validate" in functions:
+            yield name + "_Validate"
+        yield name + "_Implementation"
+        # An outgoing call also has a sender on the server unless inlined.
+        if family == "server call" and name in functions:
+            yield name
+    elif family == "timed":
+        yield name
+
+
+def families(side, library=False, server_functions=None, wanted=None):
     names = {}
     for line in (ROOT / f"ark-{side}-list/stock.tsv").read_text().splitlines():
         if line.startswith("#"):
@@ -1003,7 +1041,13 @@ def families(side, library=False):
             continue
         if why or name.startswith("/") or family in ("clouds", "shader", "value it takes in", "call it answers", "call it sends"):
             continue
-        if side == "client" or "::" in name:
+        if server_functions is not None:
+            # A timer can fire a network call. Filter before deduplication
+            # so that either family can ask that shared function.
+            if not wanted or family in wanted:
+                for target in server_targets(name, family, server_functions):
+                    names.setdefault(target, family)
+        elif side == "client" or "::" in name:
             names.setdefault(name, family)
     return names
 
@@ -1052,7 +1096,8 @@ def main(args):
         engine_calls.name_index(a, "None")
     p = Program(a)
     ask = Ask(p, args.skeleton)
-    family = families("client" if library else args.side, library)
+    server = args.side == "server"
+    family = families("client" if library else args.side, library, p.funcs if server else None, args.family)
     space = ""
     if library and not args.program:
         space = "simul::" + args.side + "::"
@@ -1078,6 +1123,11 @@ def main(args):
         for symbol in wanted:
             name = symbol.removeprefix(space)
             places = p.variants(symbol)
+            if server and not places:
+                why = "timer callback has no name" if name.endswith(" (its timer)") else "no body in the server symbols"
+                print(f"%! {name}\t{why}", file=out)
+                reasons[why] += 1
+                continue
             choices = list(range(1, len(places)+1)) if len(places) > 1 else [None]
             if len(choices) > 1:
                 choices.sort(key=lambda i: (places[i-1][0] not in p.leaves, -p.callers[places[i-1][0]], i))
@@ -1086,7 +1136,7 @@ def main(args):
             for variant in choices:
                 prefix = f"#{variant}:" if variant else ""
                 try:
-                    batch, edges, reached = ask.ask(symbol, variant)
+                    batch, edges, reached = ask.ask(symbol, variant, family.get(symbol) if server else None)
                 except FAULTS as e:
                     why = str(e).split(" < ")[0].replace("\n", " ")
                     print(f"%! {name}{prefix.rstrip(':')}\t{why}", file=out)

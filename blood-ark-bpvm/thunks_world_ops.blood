@@ -183,7 +183,7 @@ priv fn perform_line_trace(
     }
 }
 
-priv fn weighted_random_pick(mut host: ArkNativeHost, args: Vec<Value>, empty_sentinel: i32, clamp_last: bool) -> i32 {
+fn weighted_random_pick(mut host: ArkNativeHost, args: Vec<Value>, empty_sentinel: i32, clamp_last: bool) -> i32 {
     let weights: Vec<f32> = []
     if !args.is_empty() {
         if args[0] is .Array(items) {
@@ -252,7 +252,7 @@ pub fn call_world_ops_thunk(
         "iseditor" => .Some(.Bool(false))
         "ispveserver" => .Some(.Bool(has_valid_world_arg(args) && host.is_pve_server()))
         "getprimaryworld" => .Some(.Object(.Some(host.singleton_world)))
-        "bpgetprimarymapname" => .Some(.Str(host.map_name.clone()))
+        "bpgetprimarymapname" => .Some(.Str(if host.lists_nobody { "" } else { host.map_name.clone() }))
         "getshootergameusersettings" => .Some(.Object(.Some(host.singleton_user_settings)))
 
         // --- World & Network Time ---

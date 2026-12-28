@@ -16,7 +16,7 @@ test "a function nobody wrote and a frame nobody can read have no answer" {
 }
 
 test "names, places and numbers are written as they are read" {
-    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", odd: false }
+    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
     f.values.insert("a", "nRex_3;")
     f.values.insert("b", "@this+24;")
     f.values.insert("c", "-7")
@@ -34,4 +34,36 @@ test "a number too large for its place becomes the lowest one, as on the process
     assert ark_whole_32_32(3000000000.0f32) == -2147483648i32
     assert ark_whole_32_32(-2.9f32) == -2i32
     assert ark_signed_divide(-7i64, 2i64) == -3i64
+}
+
+test "a tag is looked for in the whole list" {
+    let two = "|.Tags=[nRex;,nTamed_2;]"
+    assert (answer("AActor::ActorHasTag", "member|nTamed_2;$two") ?? "").starts_with("T")
+    assert (answer("AActor::ActorHasTag", "member|nTamed_1;$two") ?? "").starts_with("F")
+    assert (answer("AActor::ActorHasTag", "member|nRex;|.Tags=[]") ?? "").starts_with("F")
+}
+
+test "a name the program makes itself is the same name when the frame says it" {
+    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
+    let own = ark_names()[0].clone()
+    f.values.insert("a", "n$own;")
+    assert f.name(["a"]) == 0x80000000u64
+    assert f.heard.name(0x80000000u64) == "n$own;"
+}
+
+test "a class the frame names has that name" {
+    assert (answer("UProperty::GetID", "member|.Class=@class UProperty;") ?? "") == "nProperty;"
+}
+
+test "a thing the frame names is followed by its name" {
+    let level = "member|.OwningWorld=@world;|.world.PersistentLevel="
+    assert (answer("ULevel::IsPersistentLevel", "$level@this;") ?? "") == "T"
+    assert (answer("ULevel::IsPersistentLevel", "$level@;") ?? "") == "F"
+}
+
+test "a struct handed over by pointer is the argument it is, and an address of nothing here is no crash" {
+    let ask = "member|(IntRect Min=(IntPoint X=0,Y=0),Max=(IntPoint X=0,Y=0))|[]|.OutScreenshotData=@;|.ScreenshotRect=(IntRect Min=(IntPoint X=0,Y=0),Max=(IntPoint X=0,Y=0))|.bTakingAScreenShot=T"
+    assert (answer("FSlateRHIRenderer::PrepareToTakeScreenshot", ask) ?? "") == "-|.OutScreenshotData=@arg1;"
+    assert Heard {}.thing(7u64) == "@nobody's;"
+    assert Heard {}.thing(ark_place(3u64, -1i64)) == "@nobody's;"
 }

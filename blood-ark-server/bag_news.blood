@@ -43,11 +43,9 @@ fn bag_changes(was: Vec<InventoryItem>, now: Vec<InventoryItem>) -> Vec<BagChang
 }
 
 /// Whether nothing came, went or moved between the two.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyItemAdded (0x007555d0)
-fn same_bag(was: Vec<InventoryItem>, now: Vec<InventoryItem>) -> bool {
-    if was.len() != now.len() { return false }
-    for i in 0..was.len() { if was[i].id != now[i].id || was[i].quantity != now[i].quantity || was[i].slot_index != now[i].slot_index { return false } }
-    true
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryItems
+fn same_things(was: Vec<InventoryItem>, now: Vec<InventoryItem>) -> bool {
+    was.len() == now.len() && (for i in 0..was.len() { if was[i].id != now[i].id || was[i].quantity != now[i].quantity || was[i].slot_index != now[i].slot_index { break false } } else { true })
 }
 
 /// Whether structures of `kind` want to know.
@@ -77,7 +75,7 @@ fn ArkServer.step_bag_news(mut srv: ArkServer) needs { std.sys.Fs } {
         let .Some(inv) = srv.structures.structures[si].inventory else { continue }
         let id = srv.structures.structures[si].structure_id
         let same = match srv.bag_news.known.get_view(id) {
-            .Some(was) => same_bag(was, inv.items)
+            .Some(was) => same_things(was, inv.items)
             .None => false
         }
         if same { continue }

@@ -1,4 +1,4 @@
-/// The burst of splinters or stone the player who empties a tree or rock is shown.
+/// The effect a player sees on harvesting a resource.
 namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb Z_Construct_UFunction_APlayerController_NetSpawnActorAtLocation (0x02b40d00) FunctionFlags and parameters
@@ -13,7 +13,7 @@ fn add_effect_rpcs(mut c: ClassNetCache) {
     ].to_vec())
 }
 
-/// Whether `damage_type` is what the use key deals this class: picking by hand bursts nothing.
+/// Whether the use key deals this damage type. A hand action can name a separate effect.
 /// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50) UseHarvestDamageType
 fn ArkServer.picks_by_hand(mut srv: ArkServer, class: u64, damage_type: str) -> bool needs { std.sys.Fs } {
     let by_hand = srv.harvest.classes[class].use_type.clone()
@@ -31,7 +31,7 @@ fn ArkServer.node_effect(mut srv: ArkServer, component: NetworkGuid) -> str need
     effect
 }
 
-/// Shows the striker each node the blow emptied bursting: at the point struck and out along its
+/// Shows the striker each effect at the point struck and out along its
 /// surface, or at the node itself when no trace met it.
 /// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50), AGameState::NetSpawnActorAtLocation (0x0254bc80) bOnlySendToEffectOwner, FRotator_NetQuantize::NetSerialize (0x02d4e300)
 fn ArkServer.show_bursts(mut srv: ArkServer, pi: u64, gain: HarvestGain, struck: StruckNode) {

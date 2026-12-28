@@ -298,7 +298,7 @@ test "over UDP mating is switched on, an Argentavis egg warms to a baby that eat
         }
         assert pushed.contains("FollowStoppingDistance=1") && pushed.contains("TamedAITargetingRange=3") && pushed.contains("bEnableTamedWandering=1") && pushed.contains("bDisableHarvesting=1")
         assert pushed.contains("ClientDoMultiUse=152") && pushed.contains("ClientDoMultiUse=88980") && pushed.contains("ClientDoMultiUse=158")
-        let chosen = TAME_IGNORE_WHISTLES | TAME_WANDERING
+        let chosen = TAME_IGNORE_WHISTLES | TAME_WANDERING | TAME_COLLECT_VICTIM_ITEMS
         assert srv.gameplay.tame_flags[cock] == chosen && srv.gameplay.follow_level[cock] == 1u8 && srv.gameplay.targeting_range[cock] == 3u8
         assert !hears_whistle(srv.actors, srv.gameplay, cock, ai)
         brood_run(mut srv, 1u64)

@@ -1,0 +1,93 @@
+namespace blood_ark_server
+
+// The server's code names none of these classes: each inventory is asked because its own cooked class has the script.
+
+priv fn ArkServer.bag_ran(srv: ArkServer, class: str, event: str) -> bool { match srv.creature_scripts.rt { .Some(rt) => rt.host.has_run(class, event), .None => false } }
+
+priv fn ArkServer.nothing_stopped(srv: ArkServer) -> bool {
+    for n in 0..srv.net_log.len() { if srv.net_log[n].contains(" bp:") { dbg("${srv.net_log[n]}"); return false } }
+    true
+}
+
+priv fn bags_world(name: str) -> (ArkServer, u64) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let srv = lone_survivor(name)
+    let _ = srv.load_workshop_mods("", srv.dino_registry.roots.content_root.clone(), "731604991")
+    let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+    srv.peers[pi].player_actor_idx = .Some(0u64)
+    (srv, pi)
+}
+
+priv fn ArkServer.box_beside(mut srv: ArkServer, class: str) -> InventoryRef needs { std.sys.Fs } {
+    srv.actors.px[0] += 3000.0f32
+    .Structure { i: srv.sets_down(class) }
+}
+
+@tag("game-files")
+test "bag scripts: an inventory's own class says who looks in, what it takes and what it gives" {
+    provide { std.sys.Host } {
+        let (srv, _) = bags_world("Porter")
+        let generator = srv.box_beside("StorageBox_TekGenerator_C")
+        let _ = srv.bag_lets_look(0u64, generator)
+        assert srv.bag_ran("PrimalInventoryBP_TekGenerator_C", "BPRemoteInventoryAllowViewing")
+        let trough = srv.box_beside("BP_TekTroughPlus_C")
+        let (meat, wood) = (given(mut srv, ITEM_RAW_MEAT, 5u32), given(mut srv, ITEM_WOOD, 5u32))
+        // It names one berry it will not have among all that can be eaten.
+        let narcotic = srv.load_item_class("PrimalItemConsumable_Berry_Narcoberry_C")
+        let berries = given(mut srv, narcotic, 5u32)
+        assert srv.bag_takes(trough, meat, 5u32) && !srv.bag_takes(trough, berries, 5u32)
+        assert srv.bag_ran("PrimalInventory_TekTroughPlus_C", "BPAllowAddInventoryItem")
+        let turret = beside(mut srv, "StructureTurretTek_C")
+        let _ = srv.bag_takes_from(0u64, turret, wood, 5u32)
+        assert srv.bag_ran("PrimalInventoryBP_TurretTek_C", "BPCustomRemoteInventoryAllowAddItems")
+        let dam = srv.box_beside("BeaverDam_C")
+        srv.tell_bag_opened(0u64, dam)
+        let _ = srv.bag_parts_with(0u64, dam, wood)
+        assert srv.bag_ran("PrimalInventoryBP_BeaverDam_C", "BPAccessedInventory") && srv.bag_ran("PrimalInventoryBP_BeaverDam_C", "BPRemoteInventoryAllowRemoveItems")
+        // A plain box has nothing to say, and says nothing.
+        let plain = srv.box_beside("StorageBox_Small_C")
+        assert srv.bag_lets_look(0u64, plain) && srv.bag_takes(plain, wood, 5u32) && srv.bag_parts_with(0u64, plain, wood)
+        assert srv.nothing_stopped()
+    }
+}
+
+@tag("game-files")
+test "bag scripts: a creature's inventory begins once, hears what comes and goes, and keeps its script object" {
+    provide { std.sys.Host } {
+        let (srv, _) = bags_world("Keeper")
+        let .Some(kind) = srv.ensure_dino_species("DungBeetle_Character_BP_C") else { assert false; return }
+        let beetle = srv.spawn_wild_dino(kind, Vec3.new(700.0f32, 600.0f32, 9000.0f32), -200.0f32, 10i32, 0.0f32)
+        let at: InventoryRef = .Actor { i: beetle }
+        srv.step_bag_scripts()
+        let class = "DinoTamedInventoryComponent_Beetle_C"
+        assert srv.bag_ran(class, "BPInitializeInventory") && !srv.bag_ran(class, "BPNotifyItemAdded")
+        let .Some(first) = srv.bag_scripts.kept.lookup(srv.bag_key(at)) else { assert false; return }
+        let _ = srv.inventories[beetle].add_item(ITEM_WOOD, 5u32, -1i32)
+        srv.step_bag_scripts()
+        assert srv.bag_ran(class, "BPNotifyItemAdded") && !srv.bag_ran(class, "BPNotifyItemRemoved")
+        let id = srv.inventories[beetle].items[0].id
+        let _ = srv.inventories[beetle].remove_by_id(id, 5u32)
+        srv.step_bag_scripts()
+        assert srv.bag_ran(class, "BPNotifyItemRemoved")
+        srv.refresh_inventory(at, .None)
+        assert srv.bag_ran(class, "BPInventoryRefresh")
+        assert srv.bag_scripts.kept.lookup(srv.bag_key(at)) == .Some(first)
+        assert srv.nothing_stopped()
+    }
+}
+
+@tag("game-files")
+test "bag scripts: a phoenix decides itself what is used in it" {
+    provide { std.sys.Host } {
+        let (srv, _) = bags_world("Feeder")
+        let .Some(kind) = srv.ensure_dino_species("Phoenix_Character_BP_C") else { assert false; return }
+        let bird = srv.spawn_wild_dino(kind, Vec3.new(700.0f32, 600.0f32, 9000.0f32), -200.0f32, 10i32, 0.0f32)
+        let at: InventoryRef = .Actor { i: bird }
+        let _ = srv.inventories[bird].add_item(ITEM_RAW_MEAT, 5u32, -1i32)
+        let meat = srv.inventories[bird].items[0].clone()
+        let _ = srv.bag_lets_use(.Some(0u64), at, meat, true)
+        let _ = srv.bag_uses_itself(at, meat)
+        let class = "DinoTamedInventoryComponent_Phoenix_C"
+        assert srv.bag_ran(class, "BPAllowUseInInventory") && srv.bag_ran(class, "OverrideUseItem")
+        assert srv.nothing_stopped()
+    }
+}

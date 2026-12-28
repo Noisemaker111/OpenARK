@@ -28,10 +28,19 @@ priv struct BiteClip {
 
 /// How a species answers a push. A `top_speed` of 0 is no limit, and 1 or less cannot be pushed.
 @derive(Copy, Eq, Show)
-priv struct Heft {
+struct Heft {
     mass: f32
     top_speed: f32
+    least: f32
     share: f32
+}
+
+/// @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x00529d50) bNoDamageImpulse, CharacterDamageImpulseMultiplier
+fn Heft.of(body: ClassSettings, moves: ClassSettings) -> Heft {
+    Heft {
+        mass: moves.number("Mass"), top_speed: moves.number("MaxImpulseVelocityMagnitude"), least: if moves.on("bPreventAddingImpulse") { std.f32.INFINITY } else { moves.number("MinimumImpulseToApply") },
+        share: if body.on("bNoDamageImpulse") { 0.0f32 } else { body.number("CharacterDamageImpulseMultiplier") },
+    }
 }
 
 /// The animations of one `AttackInfos` entry, and its damage type with the types it derives from.
@@ -98,12 +107,7 @@ pub fn ArkServer.load_bites(mut srv: ArkServer, roots: ArkMapRoots, species: u16
     let body = Vec.new<ChainLink>()
     push_class_chain(roots, package.clone(), mut body)
     if body.is_empty() { return }
-    let fixed = read_cooked_class_bool(roots, package.clone(), "bNoDamageImpulse") ?? false
-    let heft = Heft {
-        mass: read_cooked_subobject_f32(roots, package.clone(), "CharMoveComp", "Mass") ?? 100.0f32,
-        top_speed: read_cooked_subobject_f32(roots, package, "CharMoveComp", "MaxImpulseVelocityMagnitude") ?? 0.0f32,
-        share: if fixed { 0.0f32 } else { chain_f32(body, "CharacterDamageImpulseMultiplier", 0i32, 1.0f32) },
-    }
+    let heft = Heft.of(read_class_settings(roots, package.clone()), read_movement_settings(roots, package))
     srv.dino_registry.bites.insert(species, SpeciesBites { attacks: read_bite_facts(roots, body), heft })
 }
 
@@ -210,22 +214,22 @@ fn ArkServer.class_takes_push(mut srv: ArkServer, t: u64, by: u64, slot: u64, da
     .Some((v.x / bite.impulse * speed, v.y / bite.impulse * speed))
 }
 
-/// `UCharacterMovementComponent::MinimumImpulseToApply`; no weaker push moves anything.
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::UCharacterMovementComponent
-const LEAST_PUSH: f32 = 30.0f32
-
 /// How fast a hit sends a body off, before friction.
 /// @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x00529d50), UCharacterMovementComponent::AddImpulse (0x024cf640) Impulse / ((Mass / 100) ^ MassScaleDamageImpulseExponent * 100)
-priv fn pushed_speed(bite: BiteFacts, heft: Heft) -> f32 {
-    if bite.impulse <= 3.0f32 || (heft.top_speed != 0.0f32 && heft.top_speed <= 1.0f32) || !(heft.mass > 0.0f32) { return 0.0f32 }
-    let speed = bite.impulse * heft.share / (std.f32.pow(heft.mass * 0.01f32, bite.mass_power) * 100.0f32)
-    if heft.top_speed > 0.0f32 && speed > heft.top_speed { speed = heft.top_speed }
-    if speed > LEAST_PUSH { speed } else { 0.0f32 }
+priv fn pushed_speed(bite: BiteFacts, heft: Heft) -> f32 { if bite.impulse <= 3.0f32 { 0.0f32 } else { heft.pushed(bite.impulse * heft.share, bite.mass_power) } }
+
+/// How fast a push sends it off. Too small a push does nothing.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::AddImpulse (0x024cf640) bPreventAddingImpulse, Mass, MaxImpulseVelocityMagnitude, MinimumImpulseToApply
+fn Heft.pushed(h: Heft, by: f32, mass_power: f32) -> f32 {
+    if h.top_speed != 0.0f32 && h.top_speed <= 1.0f32 { return 0.0f32 }
+    let speed = if h.mass > 1.0e-8f32 { by / (std.f32.pow(h.mass * 0.01f32, mass_power) * 100.0f32) } else { by }
+    if h.top_speed > 0.0f32 && speed > h.top_speed { speed = h.top_speed }
+    if speed > h.least { speed } else { 0.0f32 }
 }
 
 test "a bite sends a raptor off at 380 cm a second and does not move a turtle" {
     let bite = BiteFacts { clips: Vec.new<BiteClip>(), types: Vec.new<str>(), impulse: 50000.0f32, mass_power: 0.55f32 }
-    let speed = pushed_speed(bite, Heft { mass: 165.0f32, top_speed: 0.0f32, share: 1.0f32 })
+    let speed = pushed_speed(bite, Heft { mass: 165.0f32, top_speed: 0.0f32, least: 30.0f32, share: 1.0f32 })
     assert speed > 379.0f32 && speed < 381.0f32
-    assert pushed_speed(bite, Heft { mass: 225.0f32, top_speed: 1.0f32, share: 1.0f32 }) == 0.0f32
+    assert pushed_speed(bite, Heft { mass: 225.0f32, top_speed: 1.0f32, least: 30.0f32, share: 1.0f32 }) == 0.0f32
 }

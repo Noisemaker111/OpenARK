@@ -286,6 +286,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if srv.inventory_access(ai, for_obj) is .Some(allowed) {
                 if allowed && use_idx == MULTI_USE_ACCESS_INVENTORY {
                     srv.note_use(pi)
+                    if srv.inventory_ref(for_obj) is .Some(at) { srv.tell_bag_opened(ai, at) }
                     srv.play_open_inventory(pi)
                     let args = Vec.with_capacity<RepPropValue>(2u64)
                     args.push(.Object { v: for_obj })
@@ -334,6 +335,7 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if srv.structures.find_by_guid(for_obj) is .Some(si) {
                 if srv.structures.structures[si].inv_guid.is_valid() && srv.may_open_structure(si, ai) {
                     srv.note_use(pi)
+                    srv.tell_bag_opened(ai, .Structure { i: si })
                     srv.play_open_inventory(pi)
                     let args = Vec.with_capacity<RepPropValue>(2u64)
                     args.push(.Object { v: for_obj })

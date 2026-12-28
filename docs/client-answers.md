@@ -21,7 +21,7 @@ Run `bash tools/answer-families.sh` for the current table of families, functions
 2. Change the Blood function `answer_like_ark` (`blood-ark-client/stock_answers.blood`) calls for it.
 3. Run it again until no answers differ.
 
-`nothing of ours answers this yet` means the client has no function for that job: write it, then call it there. Never do
+`nothing of ours answers this yet` means the client has no function for that job. Do not write it by hand: ask the reader below why it left it out (`--why`), teach the reader that step, and run it over every function, so one fix answers hundreds. Write by hand only what draws or plays, where our own design has to differ from ARK's. Never do
 the work inside `answer_like_ark`: it may only ask the code the client itself runs. `answers/` is what ARK said: never edit it.
 
 ## Functions made from ARK's machine code
@@ -36,8 +36,25 @@ every function it calls, and `stock-answers/native_blood.py` writes what it mean
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
 the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
-it cannot read whole (a loop, a global that changes, a call through a table) is left out, never guessed. A check that ends ARK
-when it fails is taken as held. `native_own` in `stock_answers.blood` asks these first, then the script host: a new owner adds
+it cannot read whole is left out, never guessed. A check that ends ARK when it fails is taken as held.
+
+What cannot be read, and why, is kept outside git for as long as the reader's files are what they are. A run that was cut off (all
+parts take more than five minutes the first time) goes on from there when it is started again.
+
+What a function reads beyond its own fields comes in as arguments:
+
+- A list is a `Vec` in the struct that holds it. A loop over it is a loop in Blood; one whose rounds are known is written out.
+- Objects that point at each other, such as a class and the class it is made from, are a `Map` by address (`every_u_class`).
+- The program's globals are the fields of `ArkProgram`. Each begins as it is when ARK has started.
+- A name or a class of the program's own has a fixed number, listed in `things.blood`.
+
+An object is often of a class below the one its pointer is declared with. The reader takes it for the class the code makes sure of
+(a cast, a weak pointer's own type) or calls a function of; past the end of the declared class, for the one class below that has
+something there. Where two would do, the function is left out.
+
+Two things the machine code cannot say are taken as given, and `/// Holds where ...` above a function names the one it leans on:
+a virtual call goes to the version of the class its pointer names, and a function's statics are already set up. A caller that has
+an object of a class made from that one must ask that class's version instead. An entry past a list's end reads as nothing. `native_own` in `stock_answers.blood` asks these first, then the script host: a new owner adds
 a line there.
 
 ## Asking functions by name in bulk
@@ -263,8 +280,18 @@ An import with no observation, different arguments or an exhausted sequence stop
 
 The import jump and a direct call to its target use the same table. Every query on the sole emulated
 game thread sees its recorded ID. This applies only to a single ID matching the live thread global.
-For _isnan and _finite the table records the existing emulator's classification once per double bit pattern.
-A supplied recording still takes precedence. The clock and random streams remain finite. For the deterministic memory operations
+For deterministic math, character case and classification the table records the existing emulator's
+reply once per argument tuple. Floating inputs and outputs are keyed by their bits, including the
+sign of zero. These are the emulator's runtime services. A measurement on another machine could
+produce different last bits. A supplied recording takes precedence.
+
+The construction clock and the unpaused world cover the same interval. The performance counter can
+replay that one offline observation per question. A different output pointer does not restart the clock.
+The random stream is finite too. On the sole game thread a critical section can be entered only if
+construction initialized it in the same live allocation. Releasing a lock that is not held, reusing
+its address after rollback or returning with the lock held stops the question.
+
+For the deterministic memory operations
 memcpy, memmove, memset and strncpy the table records the existing emulator runtime's output on first use in a batch.
 For strncpy the source must terminate inside the checked range and the bytes read must not overlap
 the destination. Padding after the terminator is irrelevant to the replay key.

@@ -1,0 +1,48 @@
+/// @derived ShooterGameServer.pdb AMissionType::BeginPlay, AMissionType::Destroyed
+namespace blood_ark_bpvm
+
+fn ArkNativeHost.listen_for_triggers(mut host: ArkNativeHost, mission: ObjectId, on: bool) {
+    if !host.held_flag(mission, "bUseTriggerEvents") || host.held(mission, "Role").as_u8() != 3u8 { return }
+    for event in ["OnMissionTriggerBeginOverlap", "OnMissionTriggerEndOverlap"] {
+        if on {
+            host.bind_multicast_delegate(host.singleton_game_mode, event, mission, event) catch { e =>
+                host.script_faults.push(ScriptFault { script: "MissionType::BeginPlay", detail: "$e" })
+            }
+        } else {
+            host.unbind_multicast_delegate(host.singleton_game_mode, event, mission, event) catch { e =>
+                host.script_faults.push(ScriptFault { script: "MissionType::Destroyed", detail: "$e" })
+            }
+        }
+    }
+}
+
+/// @derived ShooterGameServer.pdb AMissionTrigger::OnTriggerBeginOverlap, OnTriggerEndOverlap,
+/// ABaseBoxTrigger::OnTriggerBeginOverlap, OnTriggerEndOverlap
+fn ArkNativeHost.cross_mission_box(mut host: ArkNativeHost, trigger: ObjectId, who: ObjectId, component: Value, comes: bool) {
+    let actor: Value = .Object(.Some(who))
+    if comes {
+        let _ = host.raise_if(trigger, "bUseBPOnTriggerBeginOverlap", "BPOnTriggerBeginOverlap", [actor.clone(), component.clone(), .Int(0i32), .Bool(false), empty_hit_result_value()])
+    } else {
+        let _ = host.raise_if(trigger, "bUseBPOnTriggerEndOverlap", "BPOnTriggerEndOverlap", [actor.clone(), component.clone(), .Int(0i32)])
+    }
+    let event = if comes { "OnMissionTriggerBeginOverlap" } else { "OnMissionTriggerEndOverlap" }
+    let args: Vec<Value> = [.Object(.Some(trigger)), host.held(trigger, "TriggerKey"), actor, component.clone(), .Int(0i32)]
+    let _ = Vm.new().broadcast_multicast_delegate(mut host, host.singleton_game_mode, event, args) catch { e => {
+        host.script_faults.push(ScriptFault { script: "MissionTrigger::$event", detail: "$e" })
+        0u64
+    } }
+}
+
+/// @derived ShooterGameServer.pdb AMissionType::OnMissionTriggerBeginOverlap, OnMissionTriggerEndOverlap
+/// @runs AMissionType::BPOnMissionTriggerBeginOverlap AMissionType::BPOnMissionTriggerEndOverlap
+/// @runs AMissionType_ModularMissionBase::BPOnMissionTriggerBeginOverlap AMissionType_ModularMissionBase::BPOnMissionTriggerEndOverlap
+fn ArkNativeHost.trigger_overlap(mut host: ArkNativeHost, mission: ObjectId, begins: bool, args: Vec<Value>) {
+    let .Array(keys) = host.held(mission, "TriggerKeys") else { return }
+    let key = arg_at(args, 1).as_str_value()
+    for k in 0..keys.len() {
+        if !eq_ignore_ascii_case(keys[k].as_str_value(), key) { continue }
+        let event = if begins { "BPOnMissionTriggerBeginOverlap" } else { "BPOnMissionTriggerEndOverlap" }
+        let _ = host.ask_mission(mission, event, [arg_at(args, 0), arg_at(args, 2), arg_at(args, 3), arg_at(args, 4)])
+        return
+    }
+}

@@ -174,7 +174,17 @@ priv fn call_ark_ext4_dino_status_item(
             host.set_actor_rotation(nid, rot)
             .Some(.Object(.Some(nid)))
         }
-        "startlanding" | "removepassenger" | "setlastattacktimeforattack"
+        // Nothing is under it in a world with nothing in it.
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::StartLanding, APrimalDinoCharacter::GetLandingLocation bIsLanding, bIsLatched, bIsLatching
+        // @runs APrimalDinoCharacter::BP_OnStartLandFailed
+        "startlanding" => {
+            let .Some(id) = target else { return .Some(.None) }
+            if !host.lists_nobody || !is_nothing(arg_at(args, 0)) { return .Some(.None) }
+            if host.held_flag(id, "bIsLanding") || host.held_flag(id, "bIsLatched") || host.held_flag(id, "bIsLatching") { return .Some(.None) }
+            let _ = host.raise(id, "BP_OnStartLandFailed", [.Int(2i32)])
+            .None
+        }
+        "removepassenger" | "setlastattacktimeforattack"
         | "bpdinoprepareforarkuploading" => .None
         "createclonefertilizedegg" => .Some(.Object(.None))
 

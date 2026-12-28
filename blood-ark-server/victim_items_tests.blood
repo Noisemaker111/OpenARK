@@ -1,0 +1,45 @@
+/// A tame at the body of what it killed.
+namespace blood_ark_server
+
+/// A tame `gap` cm from a wild dodo that carries `stacks` stacks of stone, which it kills with a blow of `kind`. The answer is how
+/// many stacks it has then, and how many stay in the body.
+priv fn stacks_after_kill(stacks: u64, room: f32, gap: f32, asks: bool, kind: str) -> (i32, i32) needs { std.sys.Fs, std.sys.Env } {
+    let srv = ArkServer.new("Bodies", "TheIsland", 7777u16, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    srv.load_cooked_content("")
+    let pet = srv.spawn_wild_dino(SPECIES_RAPTOR, Vec3.new(0.0f32, 0.0f32, 9000.0f32), -200.0f32, 5i32, 0.0f32)
+    let dodo = srv.spawn_wild_dino(SPECIES_DODO, Vec3.new(gap, 0.0f32, 9000.0f32), -200.0f32, 1i32, 0.0f32)
+    srv.gameplay.is_tamed[pet] = 1u8
+    srv.gameplay.targeting_team[pet] = FIRST_OWNED_TEAM + 7i32
+    if !asks { srv.set_tame_flag(pet, TAME_COLLECT_VICTIM_ITEMS, false) }
+    srv.inventories[pet] = ActorInventory.new(1u64, NetworkGuid.invalid(), room)
+    srv.inventories[dodo] = ActorInventory.new(2u64, NetworkGuid.invalid(), 1000.0f32)
+    for _ in 0..stacks { let _ = srv.inventories[dodo].add_item_modded(ITEM_STONE, 100u32, -1i32, srv.workshop_mods) }
+    let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, dodo, pet.to_i32(), 100000.0f32, 0.0f32)
+    srv.strike(Blow { victim: dodo, by: pet.to_i32(), asked: 100000.0f32, dealt: hit.damage_dealt, kind: kind.clone(), impulse: 0.0f32, way: .Plain, from: Vec3.zero(), at: Vec3.zero(), bone: "" })
+    srv.show_blows()
+    srv.tames_collect()
+    srv.settle_kills()
+    // A body is gone through once.
+    srv.tames_collect()
+    (srv.inventories[pet].held_count(), srv.inventories[dodo].held_count())
+}
+
+@tag("game-files")
+test "a tame that kills takes stacks up to half its load, unless it is told not to, is too far or its bite forbids it" {
+    provide { std.sys.Host } {
+    // A stack of a hundred stones weighs 50.
+    assert stacks_after_kill(6u64, 400.0f32, 200.0f32, true, "") == (4i32, 2i32)
+    assert stacks_after_kill(2u64, 400.0f32, 200.0f32, true, "") == (2i32, 0i32)
+    assert stacks_after_kill(6u64, 400.0f32, 200.0f32, false, "") == (0i32, 6i32)
+    assert stacks_after_kill(6u64, 400.0f32, 900.0f32, true, "") == (0i32, 6i32)
+    assert stacks_after_kill(6u64, 400.0f32, 200.0f32, true, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Carnivore_Small_AllowSameTeam") == (0i32, 6i32)
+    }
+}
+
+test "a tame takes from the last stack back and stops where the next would pass half" {
+    let bag = BagLoad { carries: 10.0f32, most: 100.0f32, stacks: 1i32, most_stacks: .None }
+    assert bag.takes(0.5f32, [5.0f32, 50.0f32, 20.0f32].to_vec()) == [2u64, 0u64].to_vec()
+    let full = BagLoad { carries: 10.0f32, most: 100.0f32, stacks: 3i32, most_stacks: .Some(3i32) }
+    assert full.takes(0.5f32, [5.0f32].to_vec()).is_empty()
+}

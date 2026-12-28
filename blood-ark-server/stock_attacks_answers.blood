@@ -1,6 +1,8 @@
 namespace blood_ark_server
 
 const ATTACK_CHOICE: str = "APrimalDinoCharacter::GetWiegthedAttack"
+const IN_REACH: str = "APrimalDinoAIController::IsWithinAttackRangeAndCalculateBestAttack"
+const MAY_LAND: str = "APrimalDinoAIController::CanLand"
 
 /// Whether a creature may use one of its attacks now, as `choose_attack` has it of what `read_ai_attacks` read.
 /// What the scripts said is part of the question.
@@ -16,7 +18,7 @@ fn may_attack(own: DinoAi, q: StockAnswer) -> bool {
     let ai = DinoAi.unread()
     ai.attacks[0u64] = a
     ai.attack_count = 1u8
-    let ready_in: [f32; 16] = [0.0f32; 16]
+    let ready_in: [f32; 20] = [0.0f32; 20]
     if n[5] >= 0.0f32 && n[19] != 1.0f32 { ready_in[0u64] = f32_max(a.interval - n[5], 0.0f32) }
     if n[10] != 0.0f32 && (a.flags & ATTACK_SKIP_FLYERS) != 0u32 { ready_in[0u64] = 1.0f32 }
     let target = q.inputs[1]
@@ -24,4 +26,18 @@ fn may_attack(own: DinoAi, q: StockAnswer) -> bool {
     let mode = match q.inputs[6] { "Swimming" => MODE_SWIMMING, "Flying" => MODE_FLYING, "Falling" => MODE_FALLING, _ => MODE_WALKING }
     let scene = AttackScene { distance: f32_abs(n[2] - n[3]), mode, facing: if n[2] == 0.0f32 { 0.0f32 } else { n[4] * (n[2] * ark_inverse_root(n[2] * n[2])) }, tamed: n[7] != 0.0f32, at_player, at_sleeper: target == "Asleep", at_wild: !at_player && n[9] == 0.0f32, female: n[8] != 0.0f32 }
     choose_attack(ai, ready_in, scene, 0.0f32).is_some()
+}
+
+/// Whether the attack a creature settled on may start from here, and the point on its target it measures to. The one it
+/// goes for is a survivor, or the creature asked about with a Raptor coming at it.
+fn AskedHunters.reaches(mut h: AskedHunters, roots: ArkMapRoots, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    let hunted = q.inputs[1] == "by_Raptor"
+    let own = h.of(roots, if hunted { "/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP" } else { q.subject.clone() })
+    let (offset, approach) = if hunted { let met = h.of(roots, q.subject); (met.reach_offset, met.approach_radius) } else { (0.0f32, -1.0f32) }
+    let to = Vec3.new(answer_f32(q.inputs[2]), answer_f32(q.inputs[3]), answer_f32(q.inputs[4]))
+    let near = reached_at(Vec3.zero(), to, answer_f32(q.inputs[6]), answer_f32(q.inputs[5]), approach)
+    let left = reach_left(Vec3.zero(), near, offset)
+    let slot = answer_int(q.inputs[0]).to_u64()
+    let within = for k in 0..own.attack_count.to_u64() { if own.attacks[k].slot.to_u64() == slot { break left < own.attacks[k].start_within } } else { false }
+    [one_if(within), near.x, near.y, near.z]
 }
