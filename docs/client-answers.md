@@ -48,12 +48,22 @@ files (`blood-ark-client/particle_asset.blood`) and plays them (`particle_system
 A third of the effects have emitters whose particles the graphics card moves. ARK makes those ready when it loads the effect:
 it bakes their settings into tables and packs them in rows of colours (`particle_table.blood`, `particle_card.blood`). From then
 on it only brings new particles into the world and hands the card what changed (`particle_card_flow.blood`). All of that is in
-the sum, number for number as the card is given it. How the card then moves and draws them is not, so no `%=` line names such
-an effect.
+the sum, number for number as the card is given it.
+
+What the card then does with them is a second function, `FFXSystem::SimulateGPUParticles`: how many particles live, their middle,
+its speed and how far they spread. ARK's compiled shader is run on what ARK hands over, instruction by instruction and without a card
+(`shader.py`, `particle_card.py`); ours runs the same shader on a card in software (`gpu_particles.blood`, `particle_forces.blood`).
+An effect on the card is proven when both functions say the same. Three things a card decides for itself, and both sides have them
+alike: it multiplies and adds in one step, it cuts off what a half float cannot hold (Direct3D's rule), and between two colours
+of eight bits it counts in 256ths. Where a hundred particles are far apart after ten ticks because of one last bit in the
+fourth, the effect counts as different. ARK's shader file may not go to GitHub, so a run on a T3 box writes what our card said
+to `client-answers/card-moves.tsv`, which goes in git. It counts on GitHub as long as the particles' code is what it was: after
+a change there, run the second command below and commit that file.
 
 ```
 bash tools/client-answers.sh UParticleSystemComponent::TickComponent   # every effect, 16 seconds
-bash tools/client-answers.sh ask effects                               # asks ARK again, 4 minutes on 4 cores
+bash tools/client-answers.sh FFXSystem::SimulateGPUParticles           # those on the card, moved by it, 30 seconds
+bash tools/client-answers.sh ask effects                               # asks ARK again, 4 and a half minutes on 4 cores
 ```
 
 `client-answers/particle_defaults.py <folder of effects>` writes `particle_defaults.blood`: what ARK's constructors leave in
