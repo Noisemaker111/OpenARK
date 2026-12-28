@@ -23,6 +23,7 @@ pub struct KeptEntry {
     pub from: str
     pub left_out: str
     pub names: Vec<u64>
+    pub is_event: bool
 }
 
 /// A count in base 36, which keeps the files small.
@@ -70,7 +71,7 @@ pub fn write_content(dir: str, move entries: Vec<ContentEntry>, bases: Map<str, 
     let content = std.bytes.Bytes.new()
     content.push_str("# kind\tpackage\tnative class\tfrom\twhy no player can reach it\tthe values it sets that decide something\n")
     let scripts = std.bytes.Bytes.new()
-    scripts.push_str("# package\tnative class\tfrom, then a line a function: name\twhat it calls. A line starting with - is a reason with how many it left out\n")
+    scripts.push_str("# package\tnative class\tfrom, then a line a function: name\twhat it calls\te when ARK's own code starts it. A line starting with - is a reason with how many it left out\n")
     let dropped: Map<str, u64> = Map.new()
     let used: Set<str> = Set.new()
     let open = ""
@@ -91,7 +92,7 @@ pub fn write_content(dir: str, move entries: Vec<ContentEntry>, bases: Map<str, 
         let at = e.key.find("::") catch { NotFound => continue }
         let package = e.key[0u64..at].clone()
         if package != open { scripts.push_str("@$package\t${e.native}\t${e.from}\n"); open = package.clone() }
-        scripts.push_str("${e.key[at + 2u64..e.key.len()]}\t${std.text.join(ids, " ")}\n")
+        scripts.push_str("${e.key[at + 2u64..e.key.len()]}\t${std.text.join(ids, " ")}${if e.is_event { "\te" } else { "" }}\n")
     }
     let reasons = dropped.keys_view()
     for i in 0..reasons.len() { scripts.push_str("-\t${reasons[i]}\t${dropped.lookup(reasons[i]) ?? 0u64}\n") }
@@ -130,7 +131,7 @@ pub fn read_content_list(dir: str) -> Kept needs { std.sys.Fs } fails { ReadFaul
     for i in 0..content.len() {
         let c = content[i].split("\t")
         if c.len() < 6u64 || content[i].starts_with("#") { continue }
-        out.entries.push(KeptEntry { kind: c[0].clone(), key: c[1].clone(), native: c[2].clone(), from: c[3].clone(), left_out: c[4].clone(), names: ids_of(c[5]) })
+        out.entries.push(KeptEntry { kind: c[0].clone(), key: c[1].clone(), native: c[2].clone(), from: c[3].clone(), left_out: c[4].clone(), names: ids_of(c[5]), is_event: false })
     }
     let scripts = text_of("$dir/scripts.tsv")?.split("\n")
     let (package, native, from) = ("", "", "")
@@ -144,7 +145,7 @@ pub fn read_content_list(dir: str) -> Kept needs { std.sys.Fs } fails { ReadFaul
             native = c[1].clone()
             from = c[2].clone()
         } else {
-            out.entries.push(KeptEntry { kind: "script", key: "$package::${c[0]}", native: native.clone(), from: from.clone(), left_out: "", names: ids_of(c[1]) })
+            out.entries.push(KeptEntry { kind: "script", key: "$package::${c[0]}", native: native.clone(), from: from.clone(), left_out: "", names: ids_of(c[1]), is_event: c.len() > 2u64 })
         }
     }
     out

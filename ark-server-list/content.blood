@@ -16,6 +16,8 @@ pub struct ContentEntry {
     pub left_out: str
     /// What it sets (`Class::Value`), or what its script calls.
     pub names: Vec<str>
+    /// A script ARK's own code starts, not only another script.
+    pub is_event: bool
 }
 
 /// The kinds of content, by the native class each descends from. The first that fits counts.
@@ -173,7 +175,7 @@ fn named_by_scripts(c: Content) -> Set<str> {
     out
 }
 
-fn script_reason(s: ScriptFacts, class_reason: str, native_names: Set<str>, called: Set<str>) -> str {
+fn script_reason(s: ScriptFacts, class_reason: str, native_names: Set<str>, silent: Set<str>, called: Set<str>) -> str {
     if !class_reason.is_empty() { return class_reason.clone() }
     if !s.does_something { return "its graph is empty" }
     if s.name.starts_with("ExecuteUbergraph_") { return "the shared body of the class's events, each listed itself" }
@@ -181,18 +183,27 @@ fn script_reason(s: ScriptFacts, class_reason: str, native_names: Set<str>, call
     if (s.flags & FUNC_NET_CLIENT) != 0u32 { return "it runs in the game of the client it is sent to" }
     if (s.flags & FUNC_COSMETIC) != 0u32 { return "it is marked cosmetic, which a dedicated server skips" }
     if s.name.starts_with("InpActEvt_") || s.name.starts_with("InpAxisEvt_") { return "a key press, which only a player's own game has" }
+    if silent.contains(s.name) && !called.contains(s.name) { return "only the player's own game calls it: the server's code never does" }
     if native_names.contains(s.name) || called.contains(s.name) || s.name.starts_with("BndEvt__") { return "" }
     "nothing calls it"
 }
 
+/// Why a value of this declared type decides nothing on a server, or empty.
+pub fn type_reason(ty: str) -> str {
+    let shown = ["USound", "UTexture", "UMaterial", "UParticleSystem", "USlate", "UFont", "FDecalData", "UDmgFeedback", "UForceFeedback"]
+    for i in 0..shown.len() { if ty.contains(shown[i]) { return "a picture or a sound: a server shows and plays none" } }
+    if ty.contains("Component*") || ty.contains("TSubobjectPtr<") || ty.contains("USCS_Node*") { return "which part is which: every one is listed with its own values" }
+    ""
+}
+
 /// The values some server code or script reads: the rest decide nothing.
-fn read_values_of(c: Content, code: Map<str, Vec<str>>, called: Set<str>, fields: Set<str>, set: str) -> Option<str> {
+fn read_values_of(c: Content, code: Map<str, Vec<str>>, called: Set<str>, fields: Map<str, str>, set: str) -> Option<str> {
     let dot = set.find(".") catch { NotFound => return .None }
     let name = set[dot + 1u64..set.len()].clone()
     if !code.contains(name) && !called.contains(name) { return .None }
     let at = set[0u64..dot].clone()
     for _ in 0..64u64 {
-        if fields.contains("$at::$name") { return .Some("$at::$name") }
+        if fields.lookup("$at::$name") is .Some(ty) { return if type_reason(ty).is_empty() { .Some("$at::$name") } else { .None } }
         at = c.bases.lookup(at) ?? return .None
     }
     .None
@@ -211,7 +222,7 @@ pub fn value_names(c: Content) -> Set<str> {
     out
 }
 
-pub fn list_content(c: Content, code: Map<str, Vec<str>>, fields: Set<str>, native_names: Set<str>) -> Vec<ContentEntry> {
+pub fn list_content(c: Content, code: Map<str, Vec<str>>, fields: Map<str, str>, native_names: Set<str>, silent: Set<str>) -> Vec<ContentEntry> {
     let kinds = content_kinds()
     let called = named_by_scripts(c)
     let script_names: Set<str> = Set.new()
@@ -242,12 +253,12 @@ pub fn list_content(c: Content, code: Map<str, Vec<str>>, fields: Set<str>, nati
             if !found.is_empty() && !names.contains(found) { names.push(move found) }
         }
         let reason = if why.is_empty() && names.is_empty() { "it sets nothing the server reads: all it has is its parent's" } else { why }
-        out.push(ContentEntry { kind: move kind, key: cl.package.clone(), native: native.clone(), from: c.mods[i].clone(), left_out: reason.clone(), names: move names })
+        out.push(ContentEntry { kind: move kind, key: cl.package.clone(), native: native.clone(), from: c.mods[i].clone(), left_out: reason.clone(), names: move names, is_event: false })
         let shared = Vec.new<str>()
         for k in 0..cl.scripts.len() { if cl.scripts[k].name.starts_with("ExecuteUbergraph_") { for n in 0..cl.scripts[k].names.len() { shared.push(cl.scripts[k].names[n].clone()) } } }
         for k in 0..cl.scripts.len() {
             let s = cl.scripts[k]
-            let reason = script_reason(s, why, native_names, called)
+            let reason = script_reason(s, why, native_names, silent, called)
             let calls: Set<str> = Set.new()
             let runs_shared = false
             for n in 0..s.names.len() {
@@ -257,7 +268,7 @@ pub fn list_content(c: Content, code: Map<str, Vec<str>>, fields: Set<str>, nati
             let list = Vec.new<str>()
             let seen = calls.items_view()
             for n in 0..seen.len() { list.push(seen[n].clone()) }
-            out.push(ContentEntry { kind: "script", key: "${cl.package}::${s.name}", native: native.clone(), from: c.mods[i].clone(), left_out: move reason, names: move list })
+            out.push(ContentEntry { kind: "script", key: "${cl.package}::${s.name}", native: native.clone(), from: c.mods[i].clone(), left_out: move reason, names: move list, is_event: native_names.contains(s.name) || s.name.starts_with("BndEvt__") })
         }
     }
     out

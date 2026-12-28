@@ -37,19 +37,22 @@ test "a script is left out only for a reason its own flags, steps or callers giv
     let _ = called.insert("HelpOut")
     let native: Set<str> = Set.new()
     let _ = native.insert("ReceiveTick")
+    let silent: Set<str> = Set.new()
+    let _ = silent.insert("BuffTickClient")
+    assert(!script_reason(ScriptFacts { name: "BuffTickClient", flags: 0u32, does_something: true, names: ["X1"] }, "", native, silent, called).is_empty())
     let s = ScriptFacts { name: "ReceiveTick", flags: 0u32, does_something: true, names: ["K2_SetActorLocation"] }
-    assert(script_reason(s, "", native, called) == "")
-    assert(script_reason(ScriptFacts { name: "HelpOut", ..s.clone() }, "", native, called) == "")
-    assert(script_reason(ScriptFacts { name: "Forgotten", ..s.clone() }, "", native, called) == "nothing calls it")
-    assert(script_reason(ScriptFacts { names: ["ReceiveTick"], ..s.clone() }, "", native, called) == "it only calls its parent's")
-    assert(script_reason(ScriptFacts { does_something: false, ..s.clone() }, "", native, called) == "its graph is empty")
-    assert(script_reason(ScriptFacts { flags: FUNC_NET | FUNC_NET_CLIENT, ..s.clone() }, "", native, called) != "")
+    assert(script_reason(s, "", native, silent, called) == "")
+    assert(script_reason(ScriptFacts { name: "HelpOut", ..s.clone() }, "", native, silent, called) == "")
+    assert(script_reason(ScriptFacts { name: "Forgotten", ..s.clone() }, "", native, silent, called) == "nothing calls it")
+    assert(script_reason(ScriptFacts { names: ["ReceiveTick"], ..s.clone() }, "", native, silent, called) == "it only calls its parent's")
+    assert(script_reason(ScriptFacts { does_something: false, ..s.clone() }, "", native, silent, called) == "its graph is empty")
+    assert(script_reason(ScriptFacts { flags: FUNC_NET | FUNC_NET_CLIENT, ..s.clone() }, "", native, silent, called) != "")
 }
 
 test "a creature is there only when every value it sets is read, exact only when its answers are ARK's" {
     let k = Kept { names: ["APrimalDinoCharacter::A1", "APrimalDinoCharacter::B1"], bases: Map.new(), left_out: [], entries: [
-        KeptEntry { kind: "creature", key: "/Game/One", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [0u64] },
-        KeptEntry { kind: "creature", key: "/Game/Both", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [0u64, 1u64] },
+        KeptEntry { kind: "creature", key: "/Game/One", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [0u64], is_event: false },
+        KeptEntry { kind: "creature", key: "/Game/Both", native: "APrimalDinoCharacter", from: "ARK", left_out: "", names: [0u64, 1u64], is_event: false },
     ] }
     let ours = OurCode { answers: Map.new(), sends: Map.new(), fills: Map.new(), cites: Map.new(), runs: Set.new() }
     ours.sends.insert("A1", "here")

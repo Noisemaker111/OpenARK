@@ -87,7 +87,9 @@ fn collect_names(e: blood_ark_bpvm.RawExpr, l: blood_ark_bpvm.ScriptListing, mut
                 let full: Option<str> = if o < 0i32 { l.imports.get_cloned((-(o + 1i32)).to_u64()) } else if o > 0i32 { l.exports.get_cloned((o - 1i32).to_u64()) } else { .None }
                 if full is .Some(f) {
                     let parts = f.split(".")
-                    let _ = found.insert(parts[parts.len() - 1u64].clone())
+                    let name = parts[parts.len() - 1u64].clone()
+                    // One of another package: the parent's version, when this class has a function of that name too.
+                    let _ = found.insert(if o < 0i32 { "^$name" } else { name })
                 }
             }
             // Timers and events name their function in a string.
@@ -120,7 +122,12 @@ fn read_scripts(data: [u8], mut classes: Vec<ClassFacts>) fails { blood_ark_bpvm
         for k in 0..script.exprs.len() { collect_names(script.exprs[k], l, mut found, mut steps) }
         let names = Vec.new<str>()
         let seen = found.items_view()
-        for k in 0..seen.len() { names.push(seen[k].clone()) }
+        for k in 0..seen.len() {
+            if !seen[k].starts_with("^") { names.push(seen[k].clone()); continue }
+            let name = seen[k][1u64..seen[k].len()].clone()
+            let own = name != full[dot + 1u64..full.len()] && for n in 0..l.functions.len() { if l.functions[n].0 == "$owner.$name" { break true } } else { false }
+            if !own && !found.contains(name) { names.push(move name) }
+        }
         let facts = ScriptFacts { name: full[dot + 1u64..full.len()].clone(), flags: l.functions[i].1, does_something: steps > EMPTY_STEPS, names: move names }
         let at = for k in 0..classes.len() { if classes[k].name == owner { break k } } else { classes.len() }
         if at < classes.len() { classes[at].scripts.push(move facts) }
@@ -198,8 +205,8 @@ pub fn read_content(root: str) -> Vec<PackageFacts> needs { std.sys.Fs, std.task
 /// The native classes of the symbol file's types, as `binary-decompile struct` prints them.
 pub struct NativeTypes {
     pub bases: Map<str, str>
-    /// `Class::Field`.
-    pub fields: Set<str>
+    /// The declared type of each `Class::Field`.
+    pub fields: Map<str, str>
 }
 
 pub fn read_types(types: str) -> NativeTypes needs { std.sys.Fs } fails { ReadFault } {
@@ -207,7 +214,7 @@ pub fn read_types(types: str) -> NativeTypes needs { std.sys.Fs } fails { ReadFa
         std.sys.IoError { .. } => fail ReadFault { what: "cannot read $types" }
         std.Malformed { .. } => fail ReadFault { what: "$types is not text" }
     }
-    let out = NativeTypes { bases: Map.new(), fields: Set.new() }
+    let out = NativeTypes { bases: Map.new(), fields: Map.new() }
     let owner = ""
     let from = 0u64
     while from < text.len() {
@@ -229,7 +236,8 @@ pub fn read_types(types: str) -> NativeTypes needs { std.sys.Fs } fails { ReadFa
             stop = std.num.min(stop, line.find("[") catch { NotFound => stop })
             let at = stop
             while at > 0u64 && is_word(line.byte(at - 1u64)) { at -= 1u64 }
-            let _ = out.fields.insert("$owner::${line[at..stop]}")
+            let field = "$owner::${line[at..stop]}"
+            if !out.fields.contains(field) { out.fields.insert(field, line[std.num.min(20u64, at)..at].trim()) }
         } else { owner = "" }
     }
     out

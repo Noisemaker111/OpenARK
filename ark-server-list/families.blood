@@ -1,0 +1,129 @@
+/// What to do next: the missing entries in families one builder can take, the ones most of the game touches first,
+/// and the stock functions that decide the most entries.
+namespace ark_server_list
+
+pub struct Family {
+    pub name: str
+    pub missing: u64
+    /// How many creatures, items and so on of the base game, which every map has, the missing part concerns.
+    pub touches: u64
+}
+
+/// The classes every player has from the moment they join, so everything they do goes through them.
+fn every_player_has(bases: Map<str, str>, owner: str) -> bool {
+    let theirs = ["APlayerController", "APlayerState", "AGameState", "AShooterCharacter"]
+    for i in 0..theirs.len() { if descends(bases, owner, theirs[i]) || descends(bases, theirs[i], owner) { return true } }
+    owner == "APrimalCharacter" || descends(bases, owner, "UPrimalInventoryComponent") || descends(bases, owner, "UPrimalCharacterStatusComponent") || descends(bases, owner, "UCharacterMovementComponent")
+}
+
+fn owner_of(key: str) -> str {
+    let at = key.find("::") catch { NotFound => return key.clone() }
+    key[0u64..at].clone()
+}
+
+fn count_in(mut all: Map<str, Family>, name: str, missing: u64, touches: u64) {
+    let f = all.remove(name) ?? Family { name: name.clone(), missing: 0u64, touches: 0u64 }
+    f.missing += missing
+    f.touches += touches
+    all.insert(name.clone(), move f)
+}
+
+pub fn Kept.families(k: Kept, entries: Vec<Entry>, ours: OurCode, exact: Set<str>, marks: Vec<State>) -> Vec<Family> {
+    let all: Map<str, Family> = Map.new()
+    let core = Vec.with_capacity<bool>(k.entries.len())
+    let whole = 0u64
+    let by_native: Map<str, u64> = Map.new()
+    for i in 0..k.entries.len() {
+        let e = k.entries[i]
+        let on = e.key.starts_with("/Game/PrimalEarth/")
+        core.push(on)
+        if !on || e.kind == "script" || !e.left_out.is_empty() { continue }
+        whole += 1u64
+        let at = e.native.clone()
+        for _ in 0..64u64 {
+            by_native.insert(at.clone(), (by_native.lookup(at) ?? 0u64) + 1u64)
+            at = k.bases.lookup(at) ?? break
+        }
+    }
+    let unread: Set<str> = Set.new()
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if !e.left_out.is_empty() || state_of(e, ours, exact) != .Missing { continue }
+        if e.kind == "setting" { let _ = unread.insert(e.key.clone()); continue }
+        let owner = owner_of(e.key)
+        let touches = if every_player_has(k.bases, owner) { whole } else { by_native.lookup(owner) ?? 0u64 }
+        let name = if e.kind == "timed" { "timed updates of $owner" } else { "${e.kind}s of $owner" }
+        let known = all.contains(name)
+        count_in(mut all, name, 1u64, if known { 0u64 } else { touches })
+    }
+    let counted: Set<str> = Set.new()
+    for i in 0..k.entries.len() {
+        let e = k.entries[i]
+        if !e.left_out.is_empty() { continue }
+        if e.kind == "script" {
+            if marks[i] == .Missing { count_in(mut all, if e.is_event { "script ${e.native}::${e.name()}" } else { "own functions the scripts of ${e.native} call" }, 1u64, if core[i] { 1u64 } else { 0u64 }) }
+            continue
+        }
+        // A thing counts once for each class whose values it sets and we do not read.
+        let seen: Set<str> = Set.new()
+        for n in 0..e.names.len() {
+            let value = k.names[e.names[n]]
+            if !unread.contains(value) { continue }
+            let name = "settings of ${owner_of(value)}"
+            let first = counted.insert(value.clone())
+            let mine = seen.insert(name.clone())
+            if first || mine { count_in(mut all, name, if first { 1u64 } else { 0u64 }, if mine && core[i] { 1u64 } else { 0u64 }) }
+        }
+    }
+    let out = Vec.new<Family>()
+    let names = all.keys_view()
+    for i in 0..names.len() { if all.get_view(names[i]) is .Some(f) { out.push(Family { name: f.name.clone(), missing: f.missing, touches: f.touches }) } }
+    out.sort_by { a, b =>
+        if a.touches != b.touches { if a.touches > b.touches { .Less } else { .Greater } }
+        else if a.missing != b.missing { if a.missing > b.missing { .Less } else { .Greater } }
+        else if a.name < b.name { .Less } else if a.name > b.name { .Greater } else { .Equal }
+    }
+    out
+}
+
+/// How many entries each stock function decides: itself when it is one, and every creature, item and so on that sets a
+/// value it reads. The most first, as `function<tab>entries`.
+pub fn deciding_functions(entries: Vec<Entry>, cooked: Vec<ContentEntry>, readers: Map<str, Vec<str>>, bases: Map<str, str>) -> Vec<(str, u64)> {
+    let place: Map<str, u64> = Map.new()
+    let names = Vec.new<str>()
+    let counts = Vec.new<u64>()
+    let stamp = Vec.new<u64>()
+    let by_value: Map<str, Vec<u64>> = Map.new()
+    for i in 0..cooked.len() {
+        if cooked[i].kind == "script" || !cooked[i].left_out.is_empty() { continue }
+        for n in 0..cooked[i].names.len() {
+            let value = cooked[i].names[n]
+            if !by_value.contains(value) {
+                let list = Vec.new<u64>()
+                let at = value.find("::") catch { NotFound => value.len() }
+                if at < value.len() && readers.get_view(value[at + 2u64..value.len()].clone()) is .Some(found) {
+                    for r in 0..found.len() {
+                        if !is_engine_object(found[r]) || !screen_reason(bases, owner_of(found[r])).is_empty() { continue }
+                        let id = place.lookup(found[r]) ?? names.len()
+                        if id == names.len() { place.insert(found[r].clone(), id); names.push(found[r].clone()); counts.push(0u64); stamp.push(0u64) }
+                        list.push(id)
+                    }
+                }
+                by_value.insert(value.clone(), move list)
+            }
+            if by_value.get_view(value) is .Some(list) {
+                for r in 0..list.len() { if stamp[list[r]] != i + 1u64 { stamp[list[r]] = i + 1u64; counts[list[r]] += 1u64 } }
+            }
+        }
+    }
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if !e.left_out.is_empty() || e.kind == "setting" || e.kind == "value" || e.kind == "server call" { continue }
+        let f = if e.kind == "client call" { "${e.key}_Implementation" } else { e.key.clone() }
+        if place.lookup(f) is .Some(id) { counts[id] += 1u64 } else { place.insert(f.clone(), names.len()); names.push(move f); counts.push(1u64) }
+    }
+    let out = Vec.new<(str, u64)>()
+    for i in 0..names.len() { out.push((names[i].clone(), counts[i])) }
+    out.sort_by { a, b => if a.1 > b.1 { .Less } else if a.1 < b.1 { .Greater } else if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
+    out
+}

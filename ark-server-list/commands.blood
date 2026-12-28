@@ -18,7 +18,7 @@ pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
         return 0u8
     }
     if args.len() > 0u64 && args[0] == "match" { show_match(args)?; return 0u8 }
-    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <ShooterGame folder> | match [--missing] [--json <file>]")
+    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <ShooterGame folder> | match [--missing] [--families] [--json <file>]")
     2u8
 }
 
@@ -37,7 +37,8 @@ fn text_or_empty(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(p
 fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ReadFault } {
     let functions = read_index(from.server_code)?
     check_screen_rules(from.server_code, functions)?
-    let program = read_program(from.exe, functions)?
+    let gaps = read_gaps(from.server_code, functions)
+    let program = read_program(from.exe, functions, gaps)?
     let facts = read_registrations(from.server_code, functions)
     let types = read_types(from.types)?
     let packages = read_content("${from.game}/Content")
@@ -50,18 +51,23 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let native_names: Set<str> = Set.new()
     for i in 0..facts.calls.len() {
         let _ = native_names.insert(facts.calls[i].name.clone())
-        if (facts.calls[i].flags & FUNC_NET) != 0u32 { let _ = words.insert(facts.calls[i].name.clone()) }
+        let _ = words.insert(facts.calls[i].name.clone())
     }
     let by_server = read_mentions(from.server_code, functions, words)
     let by_client = read_mentions(from.client_code, read_index(from.client_code)?, words)
     let senders = Senders { server: move by_server, client: move by_client, scripts: named_by_scripts(content) }
-    let cooked = list_content(content, senders.server, types.fields, native_names)
+    let cooked = list_content(content, senders.server, types.fields, native_names, silent_events(functions, facts, program, senders.server))
     let entries = list_code(functions, facts, program, senders, types.bases, cooked)
     write_list(LIST, entries)?
+    let order = deciding_functions(entries, cooked, senders.server, types.bases)
+    let lines = std.bytes.Bytes.new()
+    lines.push_str("# function\tentries it decides\n")
+    for i in 0..order.len() { lines.push_str("${order[i].0}\t${order[i].1}\n") }
+    save("$FOLDER/functions.tsv", move lines)?
     write_content(FOLDER, move cooked, types.bases)?
     let unnamed = 0u64
     for i in 0..functions.len() { if program.timed.contains(functions[i].address) && is_glue(functions[i].short()) { unnamed += 1u64 } }
-    say("the list is made; $unnamed timers fire a function whose name the machine code does not give, and are not in it")
+    say("the list is made; ${gaps.len()} functions have no text and are read from the machine code; $unnamed timers fire a function whose name the machine code does not give, and are not in it")
 }
 
 fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFault } {
@@ -77,6 +83,12 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
             if entries[i].left_out.is_empty() && state_of(entries[i], ours, exact) == .Missing { say("${entries[i].kind}\t${entries[i].key}") }
         }
         for i in 0..marks.len() { if kept.entries[i].left_out.is_empty() && marks[i] == .Missing { say("${kept.entries[i].kind}\t${kept.entries[i].key}") } }
+    }
+    if args.contains("--families") {
+        let f = kept.families(entries, ours, exact, marks)
+        say("missing\ttouches\tfamily")
+        for i in 0..f.len() { say("${f[i].missing}\t${f[i].touches}\t${f[i].name}") }
+        return
     }
     let t = tally(entries, ours, exact)
     kept.add_tallies(marks, mut t)

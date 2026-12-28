@@ -169,8 +169,31 @@ pub fn read_registrations(dir: str, functions: Vec<StockFunction>) -> FileFacts 
     out
 }
 
+priv fn gaps_in(dir: str, run: FileRun, functions: Vec<StockFunction>) -> Vec<u64> needs { std.sys.Fs } {
+    let out = Vec.new<u64>()
+    let text = std.sys.Fs.read_text(std.path.join(dir, run.file)) catch {
+        std.sys.IoError { .. } => return out
+        std.Malformed { .. } => return out
+    }
+    if !text.contains("\n// not decompiled") { return out }
+    let starts = line_starts(text)
+    for i in run.from..run.to {
+        let (a, z) = body_of(text, starts, functions[i])
+        if z - a < 2000u64 && text[a..z].contains("\n// not decompiled") { out.push(functions[i].address) }
+    }
+    out
+}
+
+/// The functions whose text the dump lacks: the decompiler gave up on them.
+pub fn read_gaps(dir: str, functions: Vec<StockFunction>) -> Set<u64> needs { std.sys.Fs, std.tasks.Tasks } {
+    let found = std.tasks.par_map_dynamic(file_runs(functions), 4u64, { r => gaps_in(dir, r, functions) })
+    let out: Set<u64> = Set.new()
+    for i in 0..found.len() { for k in 0..found[i].len() { let _ = out.insert(found[i][k]) } }
+    out
+}
+
 /// Whether a function only declares names (registration, start-up constants, the script glue) and uses none.
-priv fn only_declares(name: str) -> bool {
+fn only_declares(name: str) -> bool {
     name.starts_with("Z_Construct") || name.starts_with("`") || name.contains("::exec") || name.contains("StaticRegisterNatives")
         || name.ends_with("::GetLifetimeReplicatedProps") || name.contains("FDetermineBitMask_") || is_maker(name)
 }

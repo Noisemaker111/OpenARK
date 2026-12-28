@@ -72,6 +72,9 @@ pub fn hex_of(s: str) -> u64 {
 pub struct ProgramFacts {
     /// Addresses some data holds a pointer to.
     pub pointed: Set<u64>
+    /// Addresses called or taken by a function whose text the dump lacks. For every other one the text is the better
+    /// witness: it leaves out branches that a server build can never take, which are still in the machine code.
+    pub called: Set<u64>
     /// Addresses of the functions a timer fires.
     pub timed: Set<u64>
 }
@@ -92,7 +95,7 @@ const IMAGE_BASE: u64 = 0x1_4000_0000u64
 /// A timer's delegate is built just before it is set.
 const DELEGATE_REACH: u64 = 600u64
 
-pub fn read_program(exe: str, functions: Vec<StockFunction>) -> ProgramFacts needs { std.sys.Fs } fails { ReadFault } {
+pub fn read_program(exe: str, functions: Vec<StockFunction>, gaps: Set<u64>) -> ProgramFacts needs { std.sys.Fs } fails { ReadFault } {
     let bytes = std.sys.Fs.read(exe) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot read $exe" } }
     let b = bytes.view_of()
     let starts: Set<u64> = Set.new()
@@ -101,10 +104,13 @@ pub fn read_program(exe: str, functions: Vec<StockFunction>) -> ProgramFacts nee
         let _ = starts.insert(functions[i].address)
         if functions[i].name.contains("FTimerManager::InternalSetTimer") { let _ = setters.insert(functions[i].address) }
     }
+    let order = Vec.with_capacity<(u64, bool)>(functions.len())
+    for i in 0..functions.len() { order.push((functions[i].address, gaps.contains(functions[i].address))) }
+    order.sort_by { a, b => if a.0 < b.0 { .Less } else if a.0 > b.0 { .Greater } else { .Equal } }
     let pe = u32_at(b, 0x3cu64).to_u64()
     let count = b[pe + 6u64].to_u64()
     let table = pe + 24u64 + b[pe + 20u64].to_u64() + b[pe + 21u64].to_u64() * 256u64
-    let facts = ProgramFacts { pointed: Set.new(), timed: Set.new() }
+    let facts = ProgramFacts { pointed: Set.new(), called: Set.new(), timed: Set.new() }
     for s in 0..count {
         let at = table + 40u64 * s
         let va = u32_at(b, at + 12u64).to_u64()
@@ -112,7 +118,7 @@ pub fn read_program(exe: str, functions: Vec<StockFunction>) -> ProgramFacts nee
         let raw = u32_at(b, at + 20u64).to_u64()
         let code = (u32_at(b, at + 36u64) & 0x2000_0000u32) != 0u32
         let part = b[raw..raw + size]
-        if code { read_code(part, va, starts, setters, mut facts) } else { read_pointers(part, starts, mut facts) }
+        if code { read_code(part, va, order, starts, setters, mut facts) } else { read_pointers(part, starts, mut facts) }
     }
     facts
 }
@@ -128,7 +134,8 @@ priv fn read_pointers(part: [u8], starts: Set<u64>, mut facts: ProgramFacts) {
     }
 }
 
-priv fn read_code(part: [u8], va: u64, starts: Set<u64>, setters: Set<u64>, mut facts: ProgramFacts) {
+priv fn read_code(part: [u8], va: u64, order: Vec<(u64, bool)>, starts: Set<u64>, setters: Set<u64>, mut facts: ProgramFacts) {
+    let inside = 0u64
     let last_at = 0u64
     let last_function = 0u64
     let at = 0u64
@@ -136,11 +143,18 @@ priv fn read_code(part: [u8], va: u64, starts: Set<u64>, setters: Set<u64>, mut 
     let end = part.len() - 8u64
     while at < end {
         let c = part[at]
+        while inside + 1u64 < order.len() && order[inside + 1u64].0 <= IMAGE_BASE + va + at { inside += 1u64 }
         if c == 0x8du8 && (part[at + 1u64] & 0xc7u8) == 5u8 {
             let to = relative(part, at + 2u64, va)
-            if starts.contains(to) { last_at = at; last_function = to }
-        } else if c == 0xe8u8 && last_function != 0u64 && at - last_at < DELEGATE_REACH {
-            if setters.contains(relative(part, at + 1u64, va)) {
+            if starts.contains(to) {
+                last_at = at
+                last_function = to
+                if order[inside].1 { let _ = facts.called.insert(to) }
+            }
+        } else if c == 0xe8u8 || c == 0xe9u8 {
+            let to = relative(part, at + 1u64, va)
+            if order[inside].1 && starts.contains(to) { let _ = facts.called.insert(to) }
+            if last_function != 0u64 && at - last_at < DELEGATE_REACH && setters.contains(to) {
                 let _ = facts.timed.insert(last_function)
                 last_function = 0u64
             }
