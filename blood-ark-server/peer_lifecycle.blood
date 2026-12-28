@@ -13,6 +13,7 @@ fn ArkServer.disconnect_peer(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
         let dsid = srv.peers[pi].handshake.steam_id
         let dname = srv.peers[pi].handshake.player_name.clone()
         let dxp = srv.peers[pi].profile_xp
+        srv.tell_left(pi)
         srv.forget_gone_tribe(pi)
         srv.save_peer_profile(dsid, dname, dxp)
         let _ = srv.flush_pending_profile_saves()
