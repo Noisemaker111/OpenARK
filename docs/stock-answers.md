@@ -69,6 +69,9 @@ engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call o
 with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files
 the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Those files never go in git.
 
+When a missing global or class default makes the emulator retry a call, the writes it undoes include initialized
+globals in the server image. Without that, one Join could advance the player number once per retry.
+
 Every question starts from the same state (`between_questions`): a script may change the creature it runs on, and the next
 answer must not depend on that.
 
