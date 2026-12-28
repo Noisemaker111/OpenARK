@@ -1,0 +1,405 @@
+/// What TrueSKY's cloud passes are given, made on the CPU from the weather sequence: the cloud
+/// keyframe at a time of day, the random volume, the light volumes' transforms and the
+/// constant blocks (`GpuCloudConstants`, `CloudConstants`, `Detail2DConstants`).
+/// @derived SimulClouds_MD.dll simul::clouds::CloudKeyframer, BaseGpuCloudGenerator, BaseCloudRenderer
+namespace blood_ark_client
+
+/// `CellularCloudNode`'s `LightExtend` as the keyframer sets it.
+/// @derived SimulClouds_MD.dll CloudKeyframer::CloudKeyframer (SetLightExtend)
+priv const TS_LIGHT_EXTEND: f32 = 0.5f32
+/// Lowest sun the cloud lighting uses: three degrees.
+/// @derived SimulClouds_MD.dll CellularCloudNode::CellularCloudNode (MinimumLightElevationDegrees)
+priv const TS_MIN_LIGHT_SINE: f32 = 0.052335956f32
+/// Above this height of the light direction the light volume is swept vertically.
+/// @derived SimulClouds_MD.dll CellularCloudNode::CalcLightParameters
+priv const TS_VERTICAL_LIGHT_Z: f32 = 0.2f32
+/// One over four pi.
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetLightspaceExtinctions
+priv const TS_PHASE: f32 = 0.07957747f32
+
+/// A number of `SimulMath`'s generator seeded with `seed`: MT19937 with the 1998 `sgenrand`
+/// seeding, its block of 624 numbers handed out from the last one down. `count` is at most 624.
+/// @derived SimulMath_MD.dll simul::math::RandomNumberGenerator::Seed, FRand
+@overflow(wrap)
+pub fn ts_random_floats(seed: u32, count: u64) -> Vec<f32> {
+    let mt = Vec.filled(624u64, 0u32)
+    let s = if seed == 0u32 { 0x1105u32 } else { seed }
+    for i in 0u64..624u64 {
+        let high = s & 0xffff0000u32
+        s = s * 69069u32 + 1u32
+        mt[i] = high | (s >> 16u32)
+        s = s * 69069u32 + 1u32
+    }
+    for i in 0u64..624u64 {
+        let a = mt[i]
+        let b = mt[(i + 1u64) % 624u64]
+        let mix = (((a ^ b) & 0x7ffffffeu32) ^ a) >> 1u32
+        let twist = if (b & 1u32) != 0u32 { 0x9908b0dfu32 } else { 0u32 }
+        mt[i] = mix ^ twist ^ mt[(i + 397u64) % 624u64]
+    }
+    let out = Vec.with_capacity<f32>(count)
+    for n in 0u64..count {
+        let y = mt[623u64 - n]
+        y = y ^ (y >> 11u32)
+        y = y ^ ((y & 0xff3a58adu32) << 7u32)
+        y = y ^ ((y & 0xffffdf8cu32) << 15u32)
+        y = y ^ (y >> 18u32)
+        out.push((y.to_u64().to_f64() / 4294967296.0).to_f32())
+    }
+    out
+}
+
+/// The cloud keyframer's state at one time of day.
+/// @derived SimulClouds_MD.dll simul::clouds::CloudKeyframe
+pub struct TsCloudKey {
+    pub daytime: f32
+    pub cloudiness: f32
+    pub base_layer: f32
+    pub transition: f32
+    pub upper_density: f32
+    pub persistence: f32
+    pub diffusivity: f32
+    pub base_km: f32
+    pub height_km: f32
+    pub width_km: f32
+    pub direct: f32
+    pub indirect: f32
+    pub ambient: f32
+    pub eccentricity: f32
+    pub extinction: f32
+    pub fractal_amplitude: f32
+    pub fractal_wavelength: f32
+    pub edge_sharpness: f32
+    pub base_noise: f32
+    pub churn: f32
+    pub wind_speed: f32
+    pub wind_heading: f32
+    pub offset_x: f32
+    pub offset_y: f32
+}
+
+/// The grid and noise settings of the cloud keyframer.
+/// @derived theisland.umap TheIsland_LessFog_Manual cloudKeyframer
+pub struct TsCloudGrid {
+    pub width: u32
+    pub length: u32
+    pub height: u32
+    pub noise_resolution: u32
+    pub noise_period: f32
+    pub subdivisions: u32
+}
+
+/// @derived SimulClouds_MD.dll CloudKeyframer (GridWidth, GridHeight, NoiseResolution, NoisePeriod)
+pub fn ts_cloud_grid(clouds: TsKeyframer) -> TsCloudGrid {
+    let width = ts_number(clouds.settings, "GridWidth", 128.0f32).to_u64().to_u32()
+    TsCloudGrid {
+        width,
+        length: width,
+        height: ts_number(clouds.settings, "GridHeight", 16.0f32).to_u64().to_u32(),
+        noise_resolution: ts_number(clouds.settings, "NoiseResolution", 4.0f32).to_u64().to_u32(),
+        noise_period: ts_number(clouds.settings, "NoisePeriod", 1.0f32),
+        subdivisions: ts_number(clouds.settings, "NumSubdivisions", 8.0f32).to_u64().to_u32(),
+    }
+}
+
+/// Noise octaves of the density pass: as many as the grid resolves. The keyframes ask for 4;
+/// stock's generator ran this bound (6 on the island), and why is not traced.
+/// @derived SimulClouds_MD.dll CellularCloudGrid::LimitNoiseByGrid
+pub fn ts_cloud_octaves(grid: TsCloudGrid) -> u32 {
+    let side = if grid.width < grid.length { grid.width } else { grid.length }
+    let octaves = 1u32
+    loop (reach: u32 = grid.noise_resolution) {
+        if reach >= side || reach == 0u32 { break }
+        octaves += 1u32
+        continue(reach * 2u32)
+    }
+    octaves
+}
+
+/// The time of keyframe `index`, counting on through later days.
+/// @derived SimulSky_MD.dll simul::sky::BaseKeyframer::GetSubdivision
+priv fn ts_key_time(clouds: TsKeyframer, index: u64) -> f32 {
+    let n = clouds.keys.len()
+    ts_number(clouds.keys[index % n], "time", 0.0f32) + (index / n).to_f64().to_f32()
+}
+
+/// The time of the stored cloud volume `ahead` subdivisions after the one holding `daytime`:
+/// stock keeps the volumes at `ahead` 0, 1 and 2 and mixes the first two. `.None` without keys.
+/// @derived SimulSky_MD.dll simul::sky::BaseKeyframer::GetSubdivision
+pub fn ts_cloud_subdivision(clouds: TsKeyframer, daytime: f32, ahead: u32) -> Option<f32> {
+    let n = clouds.keys.len()
+    let parts = ts_cloud_grid(clouds).subdivisions.to_u64()
+    if n == 0u64 || parts == 0u64 { return .None }
+    let before = 0u64
+    for i in 0..n {
+        if ts_key_time(clouds, i) <= daytime { before = i }
+    }
+    let t0 = ts_key_time(clouds, before)
+    let span = ts_key_time(clouds, before + 1u64) - t0
+    let within = ((daytime - t0) / span * parts.to_f64().to_f32()).to_u64()
+    let at = before * parts + within + ahead.to_u64()
+    let from = ts_key_time(clouds, at / parts)
+    let to = ts_key_time(clouds, at / parts + 1u64)
+    .Some(from + (at % parts).to_f64().to_f32() / parts.to_f64().to_f32() * (to - from))
+}
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InterpolateKeyframe
+priv fn ts_lerp(a: Map<str, str>, b: Map<str, str>, name: str, f: f32) -> f32 {
+    ts_number(a, name, 0.0f32) * (1.0f32 - f) + ts_number(b, name, 0.0f32) * f
+}
+
+/// The keyframe at `daytime`: every setting goes straight from one keyframe to the next.
+/// @derived SimulClouds_MD.dll CloudKeyframer::InterpolateKeyframe
+pub fn ts_cloud_key(clouds: TsKeyframer, daytime: f32) -> Option<TsCloudKey> {
+    let n = clouds.keys.len()
+    if n == 0u64 { return .None }
+    let day = std.f32.rem_euclid(daytime, 1.0f32)
+    let before = n - 1u64
+    for i in 0..n {
+        if ts_key_time(clouds, i) <= day { before = i }
+    }
+    let a = clouds.keys[before].clone()
+    let b = clouds.keys[(before + 1u64) % n].clone()
+    let t0 = ts_number(a, "time", 0.0f32)
+    let span = std.f32.rem_euclid(ts_number(b, "time", 0.0f32) - t0, 1.0f32)
+    let f = if span > 0.0f32 { std.f32.rem_euclid(day - t0, 1.0f32) / span } else { 0.0f32 }
+    .Some(TsCloudKey {
+        daytime,
+        cloudiness: ts_lerp(a, b, "cloudiness", f),
+        base_layer: ts_lerp(a, b, "distributionBaseLayer", f),
+        transition: ts_lerp(a, b, "distributionTransition", f),
+        upper_density: ts_lerp(a, b, "upperDensity", f),
+        persistence: ts_lerp(a, b, "persistence", f),
+        diffusivity: ts_lerp(a, b, "diffusivity", f),
+        base_km: ts_lerp(a, b, "cloud_base_km", f),
+        height_km: ts_lerp(a, b, "cloud_height_km", f),
+        width_km: ts_lerp(a, b, "cloud_width_km", f),
+        direct: ts_lerp(a, b, "direct_light", f),
+        indirect: ts_lerp(a, b, "indirect_light", f),
+        ambient: ts_lerp(a, b, "ambient_light", f),
+        eccentricity: ts_lerp(a, b, "light_asymmetry", f),
+        extinction: ts_lerp(a, b, "extinction", f),
+        fractal_amplitude: ts_lerp(a, b, "fractal_amplitude", f),
+        fractal_wavelength: ts_lerp(a, b, "fractal_wavelength", f),
+        edge_sharpness: ts_lerp(a, b, "edgeSharpness", f),
+        base_noise: ts_lerp(a, b, "baseNoiseFactor", f),
+        churn: ts_lerp(a, b, "churn", f),
+        wind_speed: ts_lerp(a, b, "wind_speed", f),
+        wind_heading: ts_lerp(a, b, "wind_direction", f),
+        offset_x: ts_lerp(a, b, "offsetx", f),
+        offset_y: ts_lerp(a, b, "offsety", f),
+    })
+}
+
+/// `GpuCloudConstants` of `gpu_density_compute`. `quality` is `r.TrueSkyQuality`: below 0.3
+/// the plugin thins the cloudiness.
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::SetGpuCloudConstants, FTrueSkyPlugin::RenderFrame
+pub struct TsDensityConstants {
+    pub noise_scale: (f32, f32, f32)
+    pub octaves: u32
+    pub time: f32
+    pub persistence: f32
+    pub humidity: f32
+    pub z_pixel: f32
+    pub base_layer: f32
+    pub transition: f32
+    pub upper_density: f32
+    pub diffusivity: f32
+}
+
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::SetGpuCloudConstants, CloudKeyframer::GetGpuCloudsParameters
+pub fn ts_density_constants(grid: TsCloudGrid, key: TsCloudKey, quality: f32) -> TsDensityConstants {
+    let thin = std.num.min(std.num.max(quality / 0.3f32, 0.0f32), 1.0f32)
+    let depth = grid.height.to_u64().to_f64().to_f32()
+    TsDensityConstants {
+        noise_scale: (1.0f32, 1.0f32, depth / grid.width.to_u64().to_f64().to_f32()),
+        octaves: ts_cloud_octaves(grid),
+        time: key.daytime / grid.noise_period,
+        persistence: key.persistence,
+        humidity: key.cloudiness * thin,
+        z_pixel: 1.0f32 / depth,
+        base_layer: key.base_layer,
+        transition: key.transition,
+        upper_density: key.upper_density,
+        diffusivity: key.diffusivity,
+    }
+}
+
+/// One light volume: which axis of the cloud box it is swept along, its texel size, the
+/// light-to-cloud transform (column major, as the shader reads it) and the distance in metres
+/// between two of its layers.
+/// @derived SimulClouds_MD.dll CellularCloudNode::CalcLightingSetup, GetTransformLightspaceToCloudspaceMatrix
+pub struct TsLightSetup {
+    pub axis: u64
+    pub size: (u32, u32, u32)
+    pub matrix: Vec<f32>
+    pub step_length: f32
+}
+
+/// The light volume for light coming from `toward` (z up). The ambient volume is the one lit
+/// straight from above.
+/// @derived SimulClouds_MD.dll CellularCloudNode::CalcLightParameters, BaseGpuCloudGenerator::PerformGPURelight
+pub fn ts_light_setup(grid: TsCloudGrid, key: TsCloudKey, toward: (f32, f32, f32)) -> TsLightSetup {
+    let light = [toward.0, toward.1, toward.2]
+    if light[2u64] < TS_MIN_LIGHT_SINE {
+        let flat = std.f32.sqrt(light[0u64] * light[0u64] + light[1u64] * light[1u64])
+        let cosine = std.f32.sqrt(1.0f32 - TS_MIN_LIGHT_SINE * TS_MIN_LIGHT_SINE)
+        light[2u64] = TS_MIN_LIGHT_SINE * flat / cosine
+        let length = std.f32.sqrt(flat * flat + light[2u64] * light[2u64])
+        for i in 0u64..3u64 { light[i] = light[i] / length }
+    }
+    let axis = if std.f32.abs(light[2u64]) > TS_VERTICAL_LIGHT_Z || (grid.height < 4u32 && std.f32.abs(light[2u64]) > 0.001f32) {
+        2u64
+    } else if std.f32.abs(light[1u64]) <= std.f32.abs(light[0u64]) {
+        0u64
+    } else {
+        1u64
+    }
+    let along = std.f32.abs(light[axis])
+    let dir = [-light[0u64] / along, -light[1u64] / along, -light[2u64] / along]
+    let width = key.width_km * 1000.0f32
+    let height = key.height_km * 1000.0f32
+    let base = key.base_km * 1000.0f32
+    let low = [-width / 2.0f32, -width / 2.0f32, base]
+    let high = [width / 2.0f32, width / 2.0f32, base + height]
+    let size = [width, width, height]
+    let origin = low.clone()
+    let extent = size.clone()
+    if dir[axis] <= 0.0f32 {
+        origin[axis] = high[axis]
+        extent[axis] = -extent[axis]
+    }
+    // Where the slant is measured from: the near face, before the reach for wrapping.
+    let face = origin[axis]
+    // The island's clouds wrap, so the light volume reaches past the box it is cast from.
+    if axis != 2u64 {
+        let more = TS_LIGHT_EXTEND * extent[axis]
+        origin[axis] = origin[axis] - std.f32.abs(more)
+        extent[axis] = extent[axis] + more
+        extent[2u64] = extent[2u64] + std.f32.abs(dir[2u64] * extent[axis])
+    }
+    let sides = [(axis + 1u64) % 3u64, (axis + 2u64) % 3u64]
+    for s in 0u64..2u64 {
+        let i = sides[s]
+        if dir[i] > 0.0f32 {
+            origin[i] = high[i]
+            extent[i] = -extent[i]
+        }
+    }
+    // Light coordinates (the two sides, then the sweep) to cloud texture coordinates.
+    let matrix = Vec.filled(16u64, 0.0f32)
+    for s in 0u64..2u64 {
+        let i = sides[s]
+        matrix[s * 4u64 + i] = extent[i] / size[i]
+        matrix[8u64 + i] = dir[i] / dir[axis] * extent[axis] / size[i]
+        matrix[12u64 + i] = (origin[i] - low[i] + dir[i] / dir[axis] * (origin[axis] - face)) / size[i]
+    }
+    matrix[8u64 + axis] = extent[axis] / size[axis]
+    matrix[12u64 + axis] = (origin[axis] - low[axis]) / size[axis]
+    matrix[15u64] = 1.0f32
+    let texels = [grid.width, grid.length, grid.height]
+    let depth = texels[axis].to_u64().to_f64().to_f32()
+    let sx = matrix[8u64] * width / depth
+    let sy = matrix[9u64] * width / depth
+    let sz = matrix[10u64] * height / depth
+    TsLightSetup {
+        axis,
+        size: (texels[sides[0u64]], texels[sides[1u64]], texels[axis]),
+        matrix,
+        step_length: std.f32.sqrt(sx * sx + sy * sy + sz * sz),
+    }
+}
+
+/// Extinction per metre of the two lighting dispatches of one light volume: the light itself,
+/// then what scatters on.
+/// @derived SimulClouds_MD.dll CellularCloudNode::GetLightspaceExtinctions, BaseGpuCloudGenerator::PerformGPURelight
+pub fn ts_light_extinctions(key: TsCloudKey, secondary: bool) -> (f32, f32) {
+    if secondary { (key.extinction * TS_PHASE, 0.0f32) } else { (key.extinction, key.extinction * TS_PHASE) }
+}
+
+/// `CloudConstants` as far as the cloud keyframe, the sun and the sequence give them.
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetCloudConstants
+pub struct TsCloudConstants {
+    pub inverse_scales: (f32, f32, f32)
+    pub corner_pos: (f32, f32, f32)
+    pub fractal_scale: (f32, f32, f32)
+    pub noise_3d_scale: f32
+    pub noise_3d_offset: (f32, f32, f32)
+    pub eccentricity: f32
+    pub light_response: (f32, f32, f32, f32)
+    pub alpha_sharpness: f32
+    pub base_noise_factor: f32
+}
+
+/// `real_seconds` is the renderer's running time, which churns the edge noise.
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetCloudConstants
+pub fn ts_cloud_constants(grid: TsCloudGrid, key: TsCloudKey, real_seconds: f32) -> TsCloudConstants {
+    let width = key.width_km * 1000.0f32
+    let height = key.height_km * 1000.0f32
+    let across = 1.0f32 / width
+    let up = 1.0f32 / height
+    let cell = key.fractal_amplitude * height / grid.height.to_u64().to_f64().to_f32()
+    let noise = 0.01f32 / key.fractal_wavelength
+    let drift = key.churn * key.wind_speed
+    TsCloudConstants {
+        inverse_scales: (across, across, up),
+        corner_pos: (key.offset_x - width / 2.0f32, key.offset_y - width / 2.0f32, key.base_km * 1000.0f32),
+        fractal_scale: (cell * across, cell * across, cell * up),
+        noise_3d_scale: noise,
+        noise_3d_offset: (
+            std.f32.rem_euclid((drift * std.f32.sin(key.wind_heading) * real_seconds - key.offset_x) * noise, 1.0f32),
+            std.f32.rem_euclid((drift * std.f32.cos(key.wind_heading) * real_seconds - key.offset_y) * noise, 1.0f32),
+            std.f32.rem_euclid(key.churn * 5.0f32 * real_seconds * noise, 1.0f32),
+        ),
+        eccentricity: key.eccentricity,
+        light_response: (0.25f32 * key.direct, TS_PHASE * key.indirect, 0.0f32, key.ambient),
+        alpha_sharpness: key.edge_sharpness,
+        base_noise_factor: key.base_noise,
+    }
+}
+
+/// `Detail2DConstants` of the high cloud layer's texture passes.
+/// @derived SimulClouds_MD.dll Base2DCloudRenderer::SetDetail2DCloudConstants
+pub struct TsDetail2D {
+    pub persistence: f32
+    pub octaves: u32
+    pub amplitude: f32
+    pub density: f32
+    pub coverage_octaves: f32
+    pub coverage_persistence: f32
+    pub humidity: f32
+    pub diffusivity: f32
+    pub texture_size: f32
+}
+
+/// The island's sequence hides its 2D layer (`Visible` false): stock then draws these textures
+/// from the 2D keyframer's own starting keyframe, with no cloudiness. A visible layer takes
+/// its keyframes.
+/// @derived SimulClouds_MD.dll CloudKeyframer::CloudKeyframer (2D starting keyframe), InterpKeyframe
+pub fn ts_detail_2d(clouds_2d: TsKeyframer, daytime: f32) -> TsDetail2D {
+    let shown = (clouds_2d.settings.lookup("Visible") ?? "true") != "false"
+    let key: Option<TsCloudKey> = if shown { ts_cloud_key(clouds_2d, daytime) } else { .None }
+    let persistence = ts_number(clouds_2d.settings, "EdgeNoisePersistence", 0.0f32)
+    let octaves = ts_number(clouds_2d.settings, "EdgeNoiseOctaves", 0.0f32).to_u64().to_u32()
+    let texture_size = ts_number(clouds_2d.settings, "EdgeNoiseTextureSize", 0.0f32)
+    let fallback = TsDetail2D {
+        persistence, octaves, texture_size,
+        amplitude: 1.0f32,
+        density: 0.65f32,
+        coverage_octaves: 3.0f32,
+        coverage_persistence: 0.55f32,
+        humidity: 0.0f32,
+        diffusivity: 0.5f32,
+    }
+    let .Some(k) = key else { return fallback }
+    let coverage_octaves = ts_number(clouds_2d.keys[0u64], "octaves", 3.0f32)
+    TsDetail2D {
+        persistence, octaves, texture_size,
+        amplitude: k.fractal_amplitude,
+        density: k.upper_density,
+        coverage_octaves,
+        coverage_persistence: k.persistence,
+        humidity: k.cloudiness,
+        diffusivity: k.diffusivity,
+    }
+}

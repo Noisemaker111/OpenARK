@@ -61,6 +61,9 @@ unsafe extern "system" fn browse_hook(
     error: *mut c_void,
 ) -> i32 {
     let (host, map) = read_furl_host_map(url);
+    if !host.is_empty() || (!map.is_empty() && !super::coordinator::is_menu_map(&map)) {
+        crate::modsync::ready::start_held_media();
+    }
     if !host.is_empty() {
         crate::loadfix::set_mem_cache_enabled(true);
         super::on_connecting(&host, JoinSource::InGameBrowser, StageSubstate::ConnectBrowseEntered);
@@ -111,7 +114,7 @@ unsafe extern "system" fn load_game_mods_hook(
             .filter(|s| !s.is_empty())
     };
 
-    super::on_load_game_data(mod_count, &mod_ids);
+    super::on_load_game_data(mod_count, &mod_ids, crate::modsync::ready::game_media_loaded());
     let _profile = crate::diag::LoadProfileScope::enter("load_game_mods");
     let _scope = crate::focusfix::LoadingScope::enter();
     let ok = match ORIG_LOAD_GAME_MODS.load() {

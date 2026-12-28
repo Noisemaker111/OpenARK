@@ -3,10 +3,38 @@ namespace openark_ui
 /// Fills whichever field asked for the clipboard. True when the screen changed.
 pub fn apply_pastes(mut state: AppState) -> bool needs { WinHostSys } {
     let changed = false
+    if state.workshop.paste_requested {
+        state.workshop.paste_requested = false
+        if state.workshop.focused && win_clipboard_get() is .Some(clip) {
+            let clean = clip.trim()
+            for i in 0..clean.len() {
+                let b = clean.byte(i)
+                if b >= 32u8 && b < 127u8 {
+                    state.workshop.query = append_text_scalar(state.workshop.query, b.to_u32(), 64u64)
+                }
+            }
+            state.workshop.typed = true
+            changed = true
+        }
+    }
+    if std.mem.replace(mut state.search_paste_requested, false) && state.search_focused {
+        if win_clipboard_get() is .Some(clip) {
+            let clean = clip.trim()
+            for i in 0..clean.len() {
+                let b = clean.byte(i)
+                if b >= 32u8 && b != 127u8 {
+                    state.search_query = append_text_scalar(state.search_query, b.to_u32(), 64u64)
+                }
+            }
+            state.server_top = 0u64
+            changed = true
+        }
+    }
     if state.pw_paste_requested {
         state.pw_paste_requested = false
         if state.pw_modal_open {
             if win_clipboard_get() is .Some(clip) {
+                if std.mem.replace(mut state.pw_selected, false) { state.pw_input = "" }
                 for i in 0..clip.len() {
                     let b = clip.byte(i)
                     if b >= 32u8 && b != 127u8 && b != '|' {
@@ -107,13 +135,13 @@ pub fn apply_pastes(mut state: AppState) -> bool needs { WinHostSys } {
                         let ch = b.to_u32()
                         match state.studio.focus {
                             .None => {}
-                            .CustomMap => { state.studio.custom_map_input = append_text_scalar(state.studio.custom_map_input, ch, 64u64) }
                             .AssetPath => { state.studio.asset_input = append_text_scalar(state.studio.asset_input, ch, 240u64) }
                             .AssetSearch => { state.studio.asset_search = append_text_scalar(state.studio.asset_search, ch, 80u64) }
                         }
                     }
                 }
                 changed = true
+                if state.studio.focus == .AssetSearch { state.refilter_studio_assets() }
             }
         }
     }

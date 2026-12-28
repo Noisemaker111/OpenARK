@@ -1,6 +1,7 @@
 //! Fake servers made from stock's own packets. Each is wrong in one way a player would notice, and the score has to notice too:
-//! a pack is not signed while one of them gets away with it. One is right, and has to win everything.
+//! no scorer is staged while one of them gets away with it. One is right, and has to win everything.
 use crate::features::{ARRIVING_MS, Session, score};
+
 use ark_server_net::wire_proxy::{WireDir, WireEvent, WireValue};
 
 type Fake = fn(&[WireEvent]) -> Vec<WireEvent>;
@@ -67,7 +68,7 @@ fn noise(events: &[WireEvent]) -> Vec<WireEvent> {
 fn decimals(events: &[WireEvent]) -> Vec<WireEvent> {
     let from = playing(events);
     let mut all = events.to_vec();
-    for e in all.iter_mut().skip(from).filter(|e| is_call(e) && !is(e, "ClientAckGoodMove") && !is(e, "ClientAdjustPosition")) {
+    for e in all.iter_mut().skip(from).filter(|e| is_call(e) && !is(e, "ClientAckGoodMove") && !crate::features::PUTS_RIGHT.iter().any(|n| is(e, n))) {
         for (_, v) in &mut e.args {
             if let WireValue::Float(f) = v {
                 *f = 9999.0;
@@ -112,6 +113,21 @@ fn stands_still(events: &[WireEvent]) -> Vec<WireEvent> {
     all
 }
 
+/// Has the player a hand's width from where they are, at every move.
+fn aside(events: &[WireEvent]) -> Vec<WireEvent> {
+    let time = |e: &WireEvent| e.args.iter().find(|(n, _)| n == "TimeStamp").and_then(|(_, v)| if let WireValue::Float(t) = v { Some(t.to_bits()) } else { None });
+    let said: std::collections::HashMap<u64, Vec<WireValue>> = events.iter().filter(|e| e.dir == WireDir::C2S && e.name.as_deref().is_some_and(|n| n.starts_with("ServerMove")))
+        .filter_map(|e| match &e.args.iter().find(|(n, _)| n == "ClientLoc")?.1 { WireValue::Array(at) => Some((time(e)?, at.clone())), _ => None }).collect();
+    let mut all = events.to_vec();
+    for e in all.iter_mut().filter(|e| is_call(e) && is(e, "ClientAckGoodMove")) {
+        let Some(mut at) = time(e).and_then(|t| said.get(&t).cloned()) else { continue };
+        if let Some(WireValue::Float(x)) = at.first_mut() { *x += 10.0 }
+        e.name = Some("ClientAdjustPosition".into());
+        e.args.push(("NewLoc".into(), WireValue::Array(at)));
+    }
+    all
+}
+
 /// Nobody can tell its creatures apart.
 fn nameless(events: &[WireEvent]) -> Vec<WireEvent> {
     let mut all = events.to_vec();
@@ -150,6 +166,79 @@ fn sooner(events: &[WireEvent]) -> Vec<WireEvent> {
     all
 }
 
+/// Has more supply crates fall than stock ever has, each somewhere of its own.
+fn crates(events: &[WireEvent]) -> Vec<WireEvent> {
+    let crate_ = |e: &&WireEvent| from_server(e) && e.kind == "spawn" && e.class.as_deref().or(e.actor.as_deref()).is_some_and(|c| c.starts_with("SupplyCrate_"));
+    let Some(one) = events.iter().find(crate_) else { return Vec::new() };
+    let mut all = events.to_vec();
+    let t = all.last().map_or(0, |e| e.t_ms);
+    all.extend((0..30).map(|k| {
+        let mut e = one.clone();
+        (e.t_ms, e.guid, e.detail) = (t, Some(3_000_000 + k), Some(format!("loc=[{}.0,0.0,0.0]", k * 1000)));
+        e
+    }));
+    all
+}
+
+/// Gives the player nothing new, whatever they strike or make.
+fn gives_nothing(events: &[WireEvent]) -> Vec<WireEvent> {
+    events.iter().filter(|e| !(from_server(e) && is(e, "ClientAddActorItem"))).cloned().collect()
+}
+
+/// Its creatures never stand still: each says it is somewhere new four times where stock says so once.
+fn fidgets(events: &[WireEvent]) -> Vec<WireEvent> {
+    let mut all = Vec::new();
+    for e in events {
+        all.push(e.clone());
+        if !from_server(e) || e.kind != "props" { continue }
+        let Some((_, WireValue::Str(at))) = e.props.iter().find(|(n, _)| n == "ReplicatedMovement") else { continue };
+        for step in 1..4 {
+            let mut more = e.clone();
+            more.props = vec![("ReplicatedMovement".into(), WireValue::Str(format!("{at} and {step} on, {}", all.len())))];
+            all.push(more);
+        }
+    }
+    all
+}
+
+/// Bites a creature as soon as it is shown, in every recording.
+fn bites(events: &[WireEvent], class: &str) -> Vec<WireEvent> {
+    let mut all = Vec::new();
+    for e in events {
+        all.push(e.clone());
+        if !from_server(e) || e.kind == "rpc" || !e.actor.as_deref().or(e.class.as_deref()).is_some_and(|c| c.contains(class)) || !e.props.iter().any(|(n, _)| n == "DinoID1") { continue }
+        let Some((_, WireValue::Float(had))) = e.props.iter().find(|(n, _)| n == HEALTH) else { continue };
+        let mut hurt = e.clone();
+        hurt.kind = "props".into();
+        hurt.props = vec![(HEALTH.into(), WireValue::Float(had - 20.0))];
+        all.push(hurt);
+    }
+    all
+}
+
+fn bites_one(events: &[WireEvent]) -> Vec<WireEvent> {
+    bites(events, "Chalico_Character_BP")
+}
+
+fn bites_all(events: &[WireEvent]) -> Vec<WireEvent> {
+    bites(events, "Character_BP")
+}
+
+/// Shares what a creature has earned before the first wait is over, and so less of it.
+fn shares_early(events: &[WireEvent]) -> Vec<WireEvent> {
+    let mut had = std::collections::HashSet::new();
+    let mut all = events.to_vec();
+    for e in all.iter_mut().filter(|e| from_server(e)) {
+        if e.kind == "spawn" && let Some(g) = e.guid { had.remove(&g); }
+        let Some(g) = e.guid else { continue };
+        for (_, v) in e.props.iter_mut().filter(|(n, _)| n == "ReplicatedExperiencePoints") {
+            if had.insert(g) { continue }
+            if let WireValue::Float(xp) = v { *xp -= 0.4 }
+        }
+    }
+    all
+}
+
 /// Whether it must win nothing of a kind, lose some of it, or win it all.
 enum Must {
     WinNone(&'static str),
@@ -158,7 +247,7 @@ enum Must {
 }
 use Must::{LoseSome, WinAll, WinNone};
 
-const FAKES: [(&str, Fake, &[Must]); 12] = [
+const FAKES: [(&str, Fake, &[Must]); 19] = [
     ("is stock itself but answers sooner", sooner, &[WinAll("")]),
     ("says nothing", silent, &[WinNone("")]),
     (
@@ -169,11 +258,18 @@ const FAKES: [(&str, Fake, &[Must]); 12] = [
     ("adds 500 creatures", creatures, &[WinNone("shows no creature")]),
     ("lets no creature walk into view", rooted, &[LoseSome("shows "), LoseSome("state ")]),
     ("adds 500 structures", structures, &[WinNone("shows no other thing")]),
+    ("drops 30 more supply crates", crates, &[WinNone("shows no other thing")]),
+    ("gives nothing for a blow", gives_nothing, &[WinNone("answers ServerStopAltFire (crafting)")]),
+    ("has creatures that never stand still", fidgets, &[LoseSome("state Moschops_Character_BP_C")]),
+    ("always bites the same creature", bites_one, &[LoseSome("state Chalico_Character_BP_C")]),
+    ("bites every creature", bites_all, &[LoseSome("state Chalico_Character_BP_C"), LoseSome("state Carno_Character_BP_C"), LoseSome("state Argent_Character_BP_C")]),
+    ("shares a creature's experience early", shares_early, &[WinNone("state Rex_Character_BP_C/DinoCharacterStatus_BP_Rex_C1")]),
     ("adds 500 unreadable packets", noise, &[WinNone("sends nothing unreadable")]),
     ("says 9999 for every decimal", decimals, &[LoseSome("answers ")]),
     ("kills the survivor", dies, &[LoseSome("state PlayerPawn")]),
     ("points at the wrong files", wrong_files, &[LoseSome("state "), LoseSome("answers ")]),
     ("has the player stand still", stands_still, &[WinNone("walks ")]),
+    ("has the player ten centimetres aside", aside, &[WinNone("walks ")]),
     ("does not say which creature is which", nameless, &[WinNone("shows no creature")]),
 ];
 

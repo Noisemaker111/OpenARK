@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Puts the game content the tests read on a fresh runner (door.json `runnerSetup`; door runs it when a `runnerNeeds` path
-# is missing). The dedicated server is a free Steam download (app 376030, 22.9 GB, 10 GB sent, 206 s on an 8-core Colab
-# session). Steam's own steamcmd is 32-bit and never gets online there, so DepotDownloader fetches it. The workshop mods
-# are not in it: the PC that keeps the session puts them in ~/ark-mods.tar.gz (compute tools/compute-pool/colab-runner.mjs).
+# is missing, and the queue on GitHub when a waiting change needs it). The dedicated server is a free Steam download (app
+# 376030, 22.9 GB, 10 GB sent, 5 minutes on a GitHub runner), and the Workshop mods the recordings use are free too. Steam's
+# own steamcmd is 32-bit and on some runners never gets online, so DepotDownloader fetches both.
+# ARK_FILES, when set, lists the only server files to fetch (the queue on GitHub: the ones the score and tests open).
+# ARK_SERVER_DIR, when set, is where the server goes instead of /srv/ark/server (a T3 box, which may not create /srv/ark).
 # The folder gets its name last, so a half-made one never looks whole.
 set -euo pipefail
 version=3.4.0
-part=/srv/ark/server.part
-[ ! -e /srv/ark/server ] || exit 0
+server=${ARK_SERVER_DIR:-/srv/ark/server}
+part=$server.part
+[ ! -e "$server" ] || exit 0
 mkdir -p /opt/depotdownloader "$part"
 if [ ! -x /opt/depotdownloader/DepotDownloader ]; then
   zip=$(mktemp)
@@ -17,7 +20,14 @@ if [ ! -x /opt/depotdownloader/DepotDownloader ]; then
   rm -f "$zip"
 fi
 mkdir -p "$part/ShooterGame/Content/Mods"
-(cd /opt/depotdownloader && ./DepotDownloader -app 376030 -os linux -dir "$part" -max-downloads 32 >/tmp/depot.log 2>&1) || { tail -5 /tmp/depot.log; exit 1; }
-for _ in {1..120}; do [ ! -e ~/ark-mods.tar.gz ] || break; sleep 1; done
-tar -xzf ~/ark-mods.tar.gz -C "$part/ShooterGame/Content/Mods"
-mv "$part" /srv/ark/server
+# All at once: one after another the eight mods took a minute by themselves.
+(cd /opt/depotdownloader && ./DepotDownloader -app 376030 -os linux -dir "$part" ${ARK_FILES:+-filelist "$ARK_FILES"} -max-downloads "${ARK_DOWNLOADS:-32}" >/tmp/depot.log 2>&1) || { tail -5 /tmp/depot.log; exit 1; } &
+waits=$!
+for id in ${ARK_MODS:-1404697612 1967741708 1428596566 569786012 761535755 562231559 731604991 2016338122}; do
+  { /opt/depotdownloader/DepotDownloader -app 346110 -pubfile "$id" -dir "$part.mod-$id" >"/tmp/depot-mod-$id.log" 2>&1 &&
+    bun "$(dirname "$0")/workshop-unpack.ts" "$part.mod-$id" "$part/ShooterGame/Content/Mods" "$id" &&
+    rm -rf "$part.mod-$id"; } || { tail -5 "/tmp/depot-mod-$id.log"; exit 1; } &
+  waits="$waits $!"
+done
+for pid in $waits; do wait "$pid"; done
+mv "$part" "$server"

@@ -36,7 +36,6 @@ pub fn router(app: Shared) -> Router {
         .route("/auth/google", get(auth::google_start))
         .route("/auth/google/callback", get(auth::google_callback))
         .route("/invite/{token}", get(auth::invite_page).post(auth::invite_accept))
-        .route("/internal/dynamic-config", get(settings::internal_dynamic_config))
         .route("/api/auth/info", get(auth::auth_info))
         .route("/api/me", get(auth::me))
         .route("/api/login", post(auth::login))
@@ -78,7 +77,6 @@ pub fn router(app: Shared) -> Router {
         .route("/api/backups/{name}/{what}", post(table::backup_action))
         .route("/api/logs", get(table::logs))
         .route("/api/gate", get(table::gate))
-        .route("/api/live-truth", get(crate::live_truth::route_live_truth))
         .route("/api/diagnostics", get(diagnostics::diagnostics))
         .route("/api/telemetry", get(diagnostics::telemetry))
         .route("/api/metrics/catalog", get(diagnostics::metrics_catalog))
@@ -127,7 +125,6 @@ pub const NOT_COMMANDS: &[(&str, &str)] = &[
     ("/auth/google", "sign-in"),
     ("/auth/google/callback", "sign-in"),
     ("/invite/{token}", "sign-in by invite link"),
-    ("/internal/dynamic-config", "loopback config ARK itself reads"),
     ("/api/auth/info", "sign-in"),
     ("/api/me", "sign-in: who the caller is and what they were given"),
     ("/api/login", "sign-in"),
@@ -146,7 +143,6 @@ pub const NOT_COMMANDS: &[(&str, &str)] = &[
     ("/api/client-timeline", "game client upload"),
     (ark_contracts::diag_report::INGEST_PATH, "opt-in diagnostics upload (read with `ark diag-reports`)"),
     ("/api/analytics", "read-only chart data for the website"),
-    ("/api/live-truth", "owner-only live-truth snapshot and drift report"),
     ("/api/diagnostics", "read-only chart data for the website"),
     ("/api/telemetry", "read-only chart data for the website"),
     ("/api/metrics/catalog", "read-only chart data for the website"),

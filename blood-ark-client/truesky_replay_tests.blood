@@ -1,0 +1,305 @@
+/// Replays stock TrueSKY compute calls from a capture export (`TRUESKY_REPLAY_DIR`, written by
+/// `tools/truesky/export.py`): the same constants and inputs through our translation, compared
+/// with what stock left in the output. Every call with a stock output must reproduce it.
+namespace blood_ark_client
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+priv struct RpTex {
+    name: str
+    uav: bool
+    tex: u64
+    view: u64
+    w: u32
+    h: u32
+    d: u32
+    bpp: u32
+    float32: bool
+    half: bool
+    target: bool
+    start: Vec<u8>
+    expected: Vec<u8>
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+priv fn rp_format(fmt: str) -> (u32, u32, str) {
+    if fmt == "R32G32B32A32_FLOAT" { (0x29u32, 16u32, "rgba32float") }
+    else if fmt == "R32_FLOAT" { (WGPU_FMT_R32_FLOAT, 4u32, "r32float") }
+    else if fmt == "R8G8B8A8_UNORM" { (WGPU_FMT_RGBA8_UNORM, 4u32, "rgba8unorm") }
+    else if fmt == "R8G8B8A8_SNORM" { (0x18u32, 4u32, "rgba8snorm") }
+    else if fmt == "R16G16B16A16_FLOAT" { (WGPU_FMT_RGBA16_FLOAT, 8u32, "rgba16float") }
+    else if fmt == "R8_UNORM" { (1u32, 1u32, "r8unorm") }
+    else if fmt == "R32_FLOAT_X8X24_TYPELESS" { (WGPU_FMT_R32_FLOAT, 4u32, "r32float") }
+    else { (0u32, 0u32, "") }
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+priv fn rp_u32(s: str) -> u32 {
+    try { std.num.parse_u64(s)?.to_u32() } catch { std.Malformed { .. } => 0u32, std.Overflow { .. } => 0u32 }
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+priv fn rp_read(path: str) -> Vec<u8> needs { std.sys.Fs } {
+    try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+}
+
+/// @derived DXGI_FORMAT_R16G16B16A16_FLOAT (IEEE 754 binary16)
+priv fn rp_half(bits: u32) -> f64 {
+    let sign = if (bits & 0x8000u32) != 0u32 { -1.0 } else { 1.0 }
+    let exp = (bits >> 10u32) & 31u32
+    let man = (bits & 1023u32).to_u64().to_f64()
+    if exp == 31u32 { return sign * 65504.0 }
+    let scale = 1.0 / 1024.0
+    let value = if exp == 0u32 { man * scale / 16384.0 } else {
+        let v = 1.0 + man * scale
+        if exp >= 15u32 { for _i in 15u32..exp { v = v * 2.0 } } else { for _i in exp..15u32 { v = v / 2.0 } }
+        v
+    }
+    sign * value
+}
+
+priv struct RpScore {
+    written: u64
+    close: u64
+    err: f64
+    reference: f64
+}
+
+/// Compares the texels a call wrote (those no longer holding `start`) with stock's.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+priv fn rp_compare(got: [u8], expected: [u8], start: [u8], t: RpTex, row: u32) -> RpScore {
+    let s = RpScore { written: 0u64, close: 0u64, err: 0.0, reference: 0.0 }
+    let wide = if t.float32 { 4u64 } else if t.half { 2u64 } else { 1u64 }
+    for z in 0u32..t.d {
+        for y in 0u32..t.h {
+            for x in 0u32..t.w {
+                let a = ((z * t.h + y) * row + x * t.bpp).to_u64()
+                let e = (((z * t.h + y) * t.w + x) * t.bpp).to_u64()
+                let changed = false
+                for k in 0u64..t.bpp.to_u64() {
+                    if got[a + k] != start[e + k] { changed = true }
+                }
+                if !changed { continue }
+                s.written += 1u64
+                let ok = true
+                for c in 0u64..t.bpp.to_u64() / wide {
+                    let at = c * wide
+                    let g = if t.float32 { std.f32.from_bits(std.bytes.load_u32_le(got, a + at)).to_f64() }
+                        else if t.half { rp_half(got[a + at].to_u32() | (got[a + at + 1u64].to_u32() << 8u32)) }
+                        else { got[a + at].to_u64().to_f64() }
+                    let r = if t.float32 { std.f32.from_bits(std.bytes.load_u32_le(expected, e + at)).to_f64() }
+                        else if t.half { rp_half(expected[e + at].to_u32() | (expected[e + at + 1u64].to_u32() << 8u32)) }
+                        else { expected[e + at].to_u64().to_f64() }
+                    let err = if g > r { g - r } else { r - g }
+                    let mag = if r < 0.0 { -r } else { r }
+                    s.err += err
+                    s.reference += mag
+                    let allowed = if t.float32 || t.half { 0.02 * mag + 0.002 } else { 2.0 }
+                    if err > allowed { ok = false }
+                }
+                if ok { s.close += 1u64 }
+            }
+        }
+    }
+    s
+}
+
+/// Draws whose output is the same from one frame to the next, so the capture's starting contents
+/// are what stock's draw left. The others (jittered raytrace, random noise, composite over the
+/// scene) are only reported.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+priv fn rp_still(pass_name: str) -> bool {
+    pass_name.starts_with("debug/copy_2d") || pass_name.starts_with("sky/fade_3d_to_2d/")
+        || pass_name.starts_with("sky/illumination_buffer/") || pass_name.starts_with("atmospherics/")
+        || pass_name.starts_with("mixed_resolution/") || pass_name.starts_with("simul_clouds_2d/detail_")
+}
+
+/// Dispatches one exported call and returns how many outputs had a stock reference and how
+/// many of those matched it (at least 99% of written texels).
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+priv fn rp_call(dir: str, passes: [TsPass], states: [TsState]) -> (u64, u64) needs { std.sys.Fs, WgpuFfi } {
+    let manifest = try { std.sys.Fs.read_text("$dir/manifest.txt")? } catch { std.sys.IoError { .. } => return (0u64, 0u64), std.Malformed { .. } => return (0u64, 0u64) }
+    let lines = manifest.lines()
+    let pass_name = ""
+    let groups = Vec.filled(3u64, 1u32)
+    let texs: Vec<RpTex> = []
+    let uavs: Vec<TsUavFormat> = []
+    let vertices = 0u32
+    let topology = 0u32
+    let formats: Vec<u32> = []
+    let cbs: Vec<(u32, str)> = []
+    for i in 0..lines.len() {
+        let f = lines[i].split(" ")
+        if f.len() < 2u64 { continue }
+        if f[0u64] == "pass" { pass_name = f[1u64].clone() }
+        else if f[0u64] == "groups" { for g in 0u64..3u64 { groups[g] = rp_u32(f[g + 1u64]) } }
+        else if f[0u64] == "cb" { cbs.push((rp_u32(f[1u64]), f[2u64].clone())) }
+        else if f[0u64] == "draw" { vertices = rp_u32(f[1u64]); topology = rp_u32(f[2u64]) }
+        else if f[0u64] == "rt" {
+            // rt <index> <stock contents> <w> <h> <format> <blended> <slice>
+            let (format, bpp, wgsl) = rp_format(f[5u64])
+            let w = rp_u32(f[3u64])
+            let h = rp_u32(f[4u64])
+            let size = (w * h * bpp).to_u64()
+            let expected = if f[2u64] == "-" { Vec.filled(size, 0u8) } else { rp_read("$dir/${f[2u64]}") }
+            // Stock blends over a cleared target (colour 0, alpha 1); otherwise a marker shows
+            // which texels the draw wrote.
+            let start = Vec.filled(size, if f[6u64] == "1" { 0u8 } else { 0xcdu8 })
+            if f[6u64] == "1" && bpp >= 8u32 {
+                let one = if bpp == 16u32 { 0x3f800000u32 } else { 0x3c000000u32 }
+                for texel in 0u64..(w * h).to_u64() {
+                    let at = texel * bpp.to_u64() + bpp.to_u64() - 4u64
+                    for k in 0u64..4u64 { start[at + k] = (one >> (k.to_u32() * 8u32)).to_u8() }
+                }
+            }
+            let usage = WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_COPY_SRC | WGPU_TEX_COPY_DST
+            let tex = WgpuFfi.create_texture(w, h, 1u32, 1u32, WGPU_DIM_2D, format, usage, 0u32)
+            let _ = WgpuFfi.write_texture(tex, 0u32, 0u32, 0u32, 0u32, w, h, 1u32, w * bpp, h, start.view_of())
+            let view = WgpuFfi.create_view(tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+            formats.push(format)
+            texs.push(RpTex {
+                name: "rt${f[1u64]}", uav: false, tex, view, w, h, d: 1u32, bpp,
+                float32: wgsl.ends_with("32float"), half: wgsl == "rgba16float", target: true,
+                start, expected,
+            })
+        }
+        else if f.len() >= 7u64 {
+            let uav = f[0u64] == "uav"
+            let (format, bpp, wgsl) = rp_format(f[6u64])
+            if format == 0u32 {
+                dbg("$pass_name: ${f[1u64]} is a structured buffer (CPU readback), not replayed")
+                return (0u64, 0u64)
+            }
+            let w = rp_u32(f[3u64])
+            let h = rp_u32(f[4u64])
+            let d = rp_u32(f[5u64])
+            let data = if f[2u64] == "-" { Vec.filled((w * h * (if d == 0u32 { 1u32 } else { d }) * bpp).to_u64(), 0u8) } else { rp_read("$dir/${f[2u64]}") }
+            let depth = if d == 0u32 { 1u32 } else { d }
+            let usage = if uav { WGPU_TEX_STORAGE | WGPU_TEX_COPY_SRC | WGPU_TEX_COPY_DST } else { WGPU_TEX_BINDING | WGPU_TEX_COPY_DST }
+            let dim = if d == 0u32 { WGPU_DIM_2D } else { WGPU_DIM_3D }
+            let tex = WgpuFfi.create_texture(w, h, depth, 1u32, dim, format, usage, 0u32)
+            // Outputs start as a marker so only the texels this call writes are compared.
+            let start = if uav { Vec.filled(data.len(), 0xcdu8) } else { data.clone() }
+            let _ = WgpuFfi.write_texture(tex, 0u32, 0u32, 0u32, 0u32, w, h, depth, w * bpp, h, start.view_of())
+            let view = WgpuFfi.create_view(tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+            let float32 = wgsl.ends_with("32float")
+            let half = wgsl == "rgba16float"
+            if uav { uavs.push(TsUavFormat { name: f[1u64].clone(), wgsl, format }) }
+            texs.push(RpTex {
+                name: f[1u64].clone(), uav, tex, view, w, h, d: depth, bpp,
+                float32, half, target: false,
+                start: start.clone(),
+                expected: data,
+            })
+        }
+    }
+
+    let found = 0xffffffffu64
+    for i in 0..passes.len() {
+        if passes[i].name == pass_name { found = i }
+    }
+    if found == 0xffffffffu64 {
+        dbg("$pass_name: no such pass")
+        return (1u64, 0u64)
+    }
+    if pass_name.starts_with("sky/stars/") {
+        dbg("$pass_name: draws Simul's star mesh, not replayed")
+        return (0u64, 0u64)
+    }
+    let views: Vec<TsView> = []
+    let targets: Vec<u64> = []
+    for i in 0..texs.len() {
+        if texs[i].target { targets.push(texs[i].view) }
+        else { views.push(TsView { name: texs[i].name.clone(), view: texs[i].view }) }
+    }
+    let enc = WgpuFfi.begin_encoder()
+    let ran = false
+    if vertices == 0u32 {
+        let .Some(kernel) = ts_kernel_new(passes[found], states, uavs.view_of()) else {
+            dbg("$pass_name: no pipeline")
+            return (1u64, 0u64)
+        }
+        for i in 0..cbs.len() {
+            let (slot, file) = (cbs[i].0, cbs[i].1.clone())
+            let bytes = rp_read("$dir/$file")
+            ts_set_buffer(mut kernel.program, slot, bytes.view_of())
+        }
+        ran = ts_dispatch(kernel, enc, views.view_of(), groups[0u64], groups[1u64], groups[2u64])
+    } else {
+        let .Some(raster) = ts_raster_new(passes[found], states, formats.view_of(), topology) else {
+            dbg("$pass_name: no pipeline")
+            return (1u64, 0u64)
+        }
+        for i in 0..cbs.len() {
+            let (slot, file) = (cbs[i].0, cbs[i].1.clone())
+            let bytes = rp_read("$dir/$file")
+            ts_set_buffer(mut raster.program, slot, bytes.view_of())
+        }
+        ran = ts_draw(raster, enc, views.view_of(), targets.view_of(), vertices)
+    }
+    let outs: Vec<(u64, u64, u32)> = []
+    for i in 0..texs.len() {
+        if !texs[i].uav && !texs[i].target { continue }
+        let row = ((texs[i].w * texs[i].bpp + 255u32) / 256u32) * 256u32
+        let size = (row * texs[i].h * texs[i].d).to_u64()
+        let buf = WgpuFfi.create_buffer(size, WGPU_BUF_MAP_READ | WGPU_BUF_COPY_DST)
+        WgpuFfi.copy_tex_to_buf(enc, texs[i].tex, buf, texs[i].w, texs[i].h, texs[i].d, row)
+        outs.push((i, buf, row))
+    }
+    let _ = WgpuFfi.submit_encoder(enc)
+    if !ran {
+        dbg("$pass_name: dispatch refused")
+        return (1u64, 0u64)
+    }
+    let referenced = 0u64
+    let matched = 0u64
+    for o in 0..outs.len() {
+        let (i, buf, row) = (outs[o].0, outs[o].1, outs[o].2)
+        let got = Vec.filled((row * texs[i].h * texs[i].d).to_u64(), 0u8)
+        let _ = WgpuFfi.readback_buffer(buf, mut got.items.slice_mut(0u64, got.len()))
+        let got_path = "$dir/got_${texs[i].name}.bin"
+        let _ = try { std.sys.Fs.write(got_path, got.clone())? } catch { std.sys.IoError { .. } => () }
+        let score = rp_compare(got.view_of(), texs[i].expected.view_of(), texs[i].start.view_of(), texs[i], row)
+        let (written, close, sum_err, sum_ref) = (score.written, score.close, score.err, score.reference)
+        // The capture holds no contents for some volumes; there is nothing to compare there.
+        if sum_ref == 0.0 {
+            dbg("$pass_name ${texs[i].name}: wrote $written, no stock reference")
+            continue
+        }
+        let rel = sum_err / sum_ref
+        // A volume dispatch must cover what stock's did, not only agree where it wrote.
+        // Stock refreshes one of the light table's three rows of slices per dispatch.
+        let parts = if pass_name.contains("gpu_light_table_compute") { 3u64 } else { 1u64 }
+        let whole = texs[i].target || written * 100u64 * parts >= (texs[i].w * texs[i].h * texs[i].d).to_u64() * 99u64
+        if !texs[i].target || rp_still(pass_name.clone()) {
+            referenced += 1u64
+            if whole && written > 0u64 && close * 100u64 >= written * 99u64 { matched += 1u64 }
+            else { dbg("MISMATCH $pass_name ${texs[i].name}: wrote $written, close $close") }
+        }
+        dbg("$pass_name ${texs[i].name}: wrote $written, within tolerance $close, mean relative error $rel")
+    }
+    (referenced, matched)
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+test "stock TrueSKY compute calls replay through our translation" {
+    provide { std.sys.Host, WgpuFfi } {
+        let .Some(replay) = std.sys.Env.var("TRUESKY_REPLAY_DIR") else { return }
+        let .Some(root) = dxbc_find_ark_root() else { return }
+        let fx = ts_fx_load(root)
+        if fx.passes.is_empty() { return }
+        assert WgpuFfi.init() == 0i32
+        let referenced = 0u64
+        let matched = 0u64
+        let entries = std.sys.Fs.list(replay)?
+        for i in 0..entries.len() {
+            let name = entries[i].name.clone()
+            dbg(name.clone())
+            let (r, m) = rp_call("$replay/$name", fx.passes.view_of(), fx.states.view_of())
+            referenced += r
+            matched += m
+        }
+        assert referenced > 0u64
+        if matched != referenced { dbg("replay: $matched of $referenced outputs match") }
+        assert matched == referenced
+    }
+}

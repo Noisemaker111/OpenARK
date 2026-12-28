@@ -264,6 +264,8 @@ pub fn short_species_name(class_name: &str) -> String {
 
 #[cfg(target_os = "linux")]
 pub use live::{phone_state, summon, sync_player, tick};
+#[cfg(target_os = "linux")]
+pub(crate) use live::{capsule, put_on_open_ground};
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -441,12 +443,28 @@ mod live {
     }
 
     /// `(radius, half height)` of the dino's collision capsule.
-    fn capsule(dino: usize) -> (f32, f32) {
+    pub(crate) fn capsule(dino: usize) -> (f32, f32) {
         let root = reflect::get::<usize>(dino, "RootComponent").filter(|&r| unsafe { is_valid_uobj(r) });
         let read = |field: &'static str, default: f32| {
             root.and_then(|r| reflect::get::<f32>(r, field)).filter(|v| v.is_finite() && *v > 0.0 && *v < 5_000.0).unwrap_or(default)
         };
         (read("CapsuleRadius", 100.0), read("CapsuleHalfHeight", 150.0))
+    }
+
+    /// Moves `dino` onto the nearest open ground around the player at `at`, facing them.
+    pub(crate) fn put_on_open_ground(world: usize, dino: usize, at: [f32; 3], yaw: f32) -> Option<[f32; 3]> {
+        let (radius, half_height) = capsule(dino);
+        // Look for ground from a little above the player down past their feet, so in a cave the
+        // tame lands on the cave floor rather than on the mountain above it.
+        let (top, bottom) = (at[2] + 1_000.0, at[2] - 4_000.0);
+        summon_spots(at, yaw, radius).into_iter().find_map(|spot| {
+            let ground = super::super::live::trace_ground_z(world, spot[0], spot[1], top, bottom)?;
+            let dest = summon_dest(at, spot, ground, half_height)?;
+            // The checked TeleportTo refuses (or nudges out of) spots where the tame's capsule
+            // would sit inside rock or a wall.
+            let face = (at[1] - dest[1]).atan2(at[0] - dest[0]).to_degrees();
+            super::super::live::teleport_actor_checked(dino, dest, face).then_some(dest)
+        })
     }
 
     /// `arkmods tamesummon <id>`: teleports one of the player's tribe tames onto open ground within
@@ -473,29 +491,10 @@ mod live {
             .filter(|s| !s.is_empty())
             .or_else(|| reflect::get_fstring(dino, "DescriptiveName").filter(|s| !s.trim().is_empty()))
             .unwrap_or_else(|| short_species_name(&reflect::class_name(dino)));
-        let (radius, half_height) = capsule(dino);
-        // Look for ground from a little above the player down past their feet, so in a cave the
-        // tame lands on the cave floor rather than on the mountain above it.
-        let (top, bottom) = (at[2] + 1_000.0, at[2] - 4_000.0);
-        for spot in summon_spots(at, yaw, radius) {
-            let Some(ground) = super::super::live::trace_ground_z(world, spot[0], spot[1], top, bottom) else { continue };
-            let Some(dest) = summon_dest(at, spot, ground, half_height) else { continue };
-            // Face the player. The checked TeleportTo refuses (or nudges out of) spots where the
-            // tame's capsule would sit inside rock or a wall.
-            let face = (at[1] - dest[1]).atan2(at[0] - dest[0]).to_degrees();
-            if super::super::live::teleport_actor_checked(dino, dest, face) {
-                SUMMON_LAST.with(|m| m.borrow_mut().insert(p, now));
-                eprintln!(
-                    "livemods: map_social: {} summoned tame {id:#x} ({name}) to ({:.0}, {:.0}, {:.0})",
-                    players::name(p),
-                    dest[0],
-                    dest[1],
-                    dest[2]
-                );
-                return Ok(name);
-            }
-        }
-        Err(SummonError::NoRoom)
+        let dest = put_on_open_ground(world, dino, at, yaw).ok_or(SummonError::NoRoom)?;
+        SUMMON_LAST.with(|m| m.borrow_mut().insert(p, now));
+        eprintln!("livemods: map_social: {} summoned tame {id:#x} ({name}) to ({:.0}, {:.0}, {:.0})", players::name(p), dest[0], dest[1], dest[2]);
+        Ok(name)
     }
 
     fn send_all(p: Player, msgs: Vec<String>) {

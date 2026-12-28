@@ -125,45 +125,6 @@ pub fn HostLaunchPlan.clone_plan(p: HostLaunchPlan) -> HostLaunchPlan {
     }
 }
 
-/// Supported safe subcommands for inspecting an installed Steam Workshop mod in `openark-blood-studio`.
-@derive(Copy, Eq, Show)
-pub enum StudioInspectMode {
-    ModGallery
-    ValidateMod
-}
-
-pub fn StudioInspectMode.as_str(m: StudioInspectMode) -> str {
-    match m {
-        .ModGallery => "mod-gallery"
-        .ValidateMod => "validate-mod"
-    }
-}
-
-/// Validated launch plan for inspecting an installed Steam Workshop mod in `openark-blood-studio.exe`.
-pub struct StudioLaunchPlan {
-    pub mod_id: u64
-    pub mode: StudioInspectMode
-    pub studio_bin_found: bool
-    pub studio_bin_path: Option<str>
-    pub studio_bin_source: str
-    pub argv: Vec<str>
-    pub command_preview: str
-}
-
-pub fn StudioLaunchPlan.clone_plan(p: StudioLaunchPlan) -> StudioLaunchPlan {
-    let args: Vec<str> = []
-    for a in p.argv { args.push(a.clone()) }
-    StudioLaunchPlan {
-        mod_id: p.mod_id
-        mode: p.mode
-        studio_bin_found: p.studio_bin_found
-        studio_bin_path: p.studio_bin_path.clone()
-        studio_bin_source: p.studio_bin_source.clone()
-        argv: args
-        command_preview: p.command_preview.clone()
-    }
-}
-
 priv fn tool_fs_exists(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
 }
@@ -196,6 +157,7 @@ pub struct ToolSearchEnv {
     pub studio_bin_env: Option<str> = .None
     pub user_home: Option<str> = .None
     pub path_env: Option<str> = .None
+    pub local_app_data: Option<str> = .None
 }
 
 pub fn ToolSearchEnv.clone_env(e: ToolSearchEnv) -> ToolSearchEnv {
@@ -205,6 +167,7 @@ pub fn ToolSearchEnv.clone_env(e: ToolSearchEnv) -> ToolSearchEnv {
         studio_bin_env: e.studio_bin_env.clone()
         user_home: e.user_home.clone()
         path_env: e.path_env.clone()
+        local_app_data: e.local_app_data.clone()
     }
 }
 
@@ -220,6 +183,7 @@ pub fn capture_tool_search_env() -> ToolSearchEnv needs { std.sys.Env } {
         studio_bin_env: std.sys.Env.var("OPENARK_STUDIO_BIN")
         user_home: home
         path_env: std.sys.Env.var("PATH")
+        local_app_data: std.sys.Env.var("LOCALAPPDATA")
     }
 }
 
@@ -252,6 +216,11 @@ pub fn detect_local_tool_with_env(
         }
     }
 
+    let repo_target = join_tool_path("target", exe_name)
+    if tool_fs_exists(repo_target) {
+        return DetectedTool { found: true, path: .Some(repo_target), source: "repo_target" }
+    }
+
     if user_home is .Some(home) {
         let h_clean = home.trim()
         if !h_clean.is_empty() {
@@ -278,10 +247,26 @@ pub fn detect_local_tool_with_env(
     DetectedTool {}
 }
 
-/// Detects local `blood-ark-client.exe` in app dir, `~/.cache/blood-bins/`, or `PATH`.
+/// Finds `blood-ark-client.exe`. A packaged release takes only an explicit override, the copy beside OpenARK.exe,
+/// or its own pinned download: a stale developer build elsewhere on the PC never wins.
+pub fn detect_blood_ark_client_with_env(env: ToolSearchEnv) -> DetectedTool needs { std.sys.Fs, WinHostSys } {
+    let pinned = client_is_pinned()
+    let found = detect_local_tool_with_env(
+        "blood-ark-client.exe",
+        env.client_bin_env.clone(),
+        if pinned { .None } else { env.user_home.clone() },
+        if pinned { .None } else { env.path_env.clone() },
+    )
+    if !pinned || (found.found && (found.source == "env" || found.source == "app_dir")) { return found }
+    if env.local_app_data is .Some(la) {
+        let exe = managed_client_exe(la)
+        if tool_fs_exists(exe) { return DetectedTool { found: true, path: .Some(exe), source: "download" } }
+    }
+    DetectedTool {}
+}
+
 pub fn detect_blood_ark_client() -> DetectedTool needs { std.sys.Fs, std.sys.Env, WinHostSys } {
-    let env = capture_tool_search_env()
-    detect_local_tool_with_env("blood-ark-client.exe", env.client_bin_env, env.user_home, env.path_env)
+    detect_blood_ark_client_with_env(capture_tool_search_env())
 }
 
 /// Detects local `blood-ark-server.exe` in app dir, `~/.cache/blood-bins/`, or `PATH`.
@@ -942,520 +927,6 @@ pub fn execute_host_restart_with_rcon(
         }
     }
     execute_host_launch_with_rcon(plan, rcon_password, false)
-}
-
-/// Configuration for the automated end-to-end `--verify-live-host` check against staged `blood-ark-server.exe`.
-pub struct LiveHostVerifyConfig {
-    pub game_port: u16 = 18777u16
-    pub query_port: u16 = 28015u16
-    pub rcon_port: u16 = 28020u16
-    pub map: str = "Fjordur"
-    pub server_name: str = "OpenARK Live Verify — Fjordur"
-    pub max_players: u64 = 70u64
-    pub mod_ids: Vec<u64> = [731604991u64]
-    pub boot_timeout_ms: u64 = 6000u64
-    pub shutdown_timeout_ms: u64 = 3500u64
-}
-
-/// Full end-to-end verification report for `OpenARK.exe` <-> staged `blood-ark-server.exe`.
-pub struct LiveHostVerifyReport {
-    pub ok: bool = false
-    pub error: str = ""
-    pub server_bin_source: str = "not_found"
-    pub pid: u32 = 0u32
-    pub game_port: u16 = 0u16
-    pub query_port: u16 = 0u16
-    pub rcon_port: u16 = 0u16
-    pub map: str = ""
-    pub boot_ready: bool = false
-    pub boot_ms: u64 = 0u64
-    pub a2s_info_ok: bool = false
-    pub a2s_server_name: str = ""
-    pub a2s_map: str = ""
-    pub a2s_players: u64 = 0u64
-    pub a2s_max_players: u64 = 0u64
-    pub a2s_ping_ms: u64 = 0u64
-    pub a2s_rules_ok: bool = false
-    pub a2s_rules_mods: u64 = 0u64
-    pub rcon_auth_rejection_ok: bool = false
-    pub rcon_list_players_ok: bool = false
-    pub rcon_list_players_reply: str = ""
-    pub rcon_save_world_ok: bool = false
-    pub rcon_save_world_reply: str = ""
-    pub rcon_do_exit_ok: bool = false
-    pub rcon_do_exit_reply: str = ""
-    pub save_file_created: bool = false
-    pub log_lines: Vec<str> = []
-    pub process_exited_cleanly: bool = false
-    pub process_alive_after: bool = false
-    pub temp_dir_cleaned: bool = false
-    pub total_ms: u64 = 0u64
-}
-
-/// Replaces any occurrence of an ephemeral temp save directory path in captured log lines with `<temp-save-dir>`
-/// so neither CLI JSON nor proof screenshots ever leak local user profile paths.
-pub fn redact_temp_path_in_log(line: str, temp_dir: str) -> str {
-    if temp_dir.is_empty() { return line.clone() }
-    let fwd = temp_dir.replace("\\", "/")
-    line.replace(temp_dir, "<temp-save-dir>").replace(fwd, "<temp-save-dir>")
-}
-
-priv fn drain_live_host_output(mut buf: HostLogBuffer, max_reads: u64) -> bool needs { WinHostSys } {
-    let saw_eof = false
-    for _ in 0..max_reads {
-        let chunk = win_poll_process_output()
-        if !chunk.text.is_empty() {
-            buf.push_chunk(chunk.text)
-        }
-        if chunk.eof {
-            saw_eof = true
-            break
-        }
-        if chunk.text.is_empty() {
-            break
-        }
-    }
-    saw_eof
-}
-
-priv fn log_buffer_has_ready(buf: HostLogBuffer) -> bool {
-    for line in buf.lines {
-        if line.contains("READY blood-ark-server") {
-            return true
-        }
-    }
-    buf.partial.contains("READY blood-ark-server")
-}
-
-/// Executes a complete, self-cleaning live end-to-end verification of `OpenARK.exe` <-> `blood-ark-server.exe`:
-/// 1. Launches staged `blood-ark-server.exe` via `CreateProcessW` on ephemeral loopback ports + temp save dir
-/// 2. Streams captured stdout/stderr until `READY blood-ark-server`
-/// 3. Verifies live UDP `A2S_INFO` + `A2S_RULES` via `query_server_live`
-/// 4. Executes real Source RCON wrong-password rejection, `ListPlayers`, `SaveWorld`, and `DoExit`
-/// 5. Verifies clean exit (falling back to `TerminateProcess` if needed), zero orphan processes, and temp cleanup.
-pub fn run_verify_live_host(cfg: LiveHostVerifyConfig) -> LiveHostVerifyReport
-    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, WinHostSys }
-{
-    let t0 = std.sys.Clock.now()
-    let rep = LiveHostVerifyReport {
-        game_port: cfg.game_port
-        query_port: cfg.query_port
-        rcon_port: cfg.rcon_port
-        map: cfg.map.clone()
-    }
-
-    let tool = detect_blood_ark_server()
-    rep.server_bin_source = tool.source.clone()
-    if !tool.found {
-        rep.error = "blood-ark-server.exe not found in app dir, ~/.cache/blood-bins/, or PATH."
-        rep.total_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
-        return rep
-    }
-
-    let temp_root = match std.sys.Env.var("TEMP") {
-        .Some(v) if !v.trim().is_empty() => v.trim()
-        _ => match std.sys.Env.var("TMP") {
-            .Some(v) if !v.trim().is_empty() => v.trim()
-            _ => "."
-        }
-    }
-    let save_dir = join_tool_path(temp_root, "openark-live-host-${t0}")
-    let mk_ok = try {
-        std.sys.Fs.make_dir_all(save_dir)?
-        true
-    } catch { std.sys.IoError { .. } => false }
-    if !mk_ok {
-        rep.error = "Could not create temporary save directory for live host verification."
-        rep.total_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
-        return rep
-    }
-
-    let spawned_pid: u32 = 0u32
-    defer {
-        if spawned_pid > 0u32 && win_process_alive(spawned_pid) {
-            let _ = win_terminate_process(spawned_pid)
-        }
-        win_close_process_output()
-        if !save_dir.is_empty() && tool_fs_exists(save_dir) {
-            let _ = try { std.sys.Fs.remove_tree(save_dir)?; true } catch { std.sys.IoError { .. } => false }
-        }
-    }
-
-    let cfg_mods: Vec<u64> = []
-    for m in cfg.mod_ids {
-        cfg_mods.push(m)
-    }
-    let preset = HostPreset {
-        id: "live-verify"
-        server_name: cfg.server_name.clone()
-        map: cfg.map.clone()
-        game_port: cfg.game_port
-        query_port: cfg.query_port
-        rcon_port: cfg.rcon_port
-        max_players: cfg.max_players
-        mod_ids: cfg_mods
-        save_dir: save_dir.clone()
-        rcon_command: "ListPlayers"
-    }
-    let plan = match build_host_launch_plan(preset, tool, .None) {
-        .Ok(p) => p
-        .Err(e) => {
-            rep.error = e.clone()
-            rep.total_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
-            return rep
-        }
-    }
-
-    let ephemeral_pw = "oa-verify-${t0}"
-    let pid = match execute_host_launch_with_rcon(plan, .Some(ephemeral_pw.clone()), false) {
-        .Ok(.Some(p)) => p
-        .Ok(.None) => {
-            rep.error = "Unexpected dry-run result while launching blood-ark-server.exe."
-            rep.total_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
-            return rep
-        }
-        .Err(e) => {
-            rep.error = e.clone()
-            rep.total_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
-            return rep
-        }
-    }
-    spawned_pid = pid
-    rep.pid = pid
-
-    // 1. Poll live stdout/stderr until READY blood-ark-server
-    let log_buf = HostLogBuffer {}
-    let boot_deadline = std.sys.Clock.now() + cfg.boot_timeout_ms * 1_000_000u64
-    loop {
-        let eof = drain_live_host_output(mut log_buf, 16u64)
-        if log_buffer_has_ready(log_buf) {
-            rep.boot_ready = true
-            rep.boot_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
-            break
-        }
-        if eof || !win_process_alive(pid) {
-            break
-        }
-        if std.sys.Clock.now() >= boot_deadline {
-            break
-        }
-        std.sys.Clock.sleep(std.time.millis(25i64))
-    }
-
-    if !rep.boot_ready {
-        rep.error = "Timed out waiting for blood-ark-server.exe READY banner."
-    }
-
-    // 2. Verify live UDP A2S_INFO + A2S_RULES via openark-blood-ui's own A2S query engine
-    if rep.boot_ready {
-        for attempt in 0..3u64 {
-            if query_server_live("127.0.0.1", cfg.query_port, 2000u64) is .Some(a2s) {
-                rep.a2s_info_ok = true
-                rep.a2s_server_name = a2s.info.server_name.clone()
-                rep.a2s_map = a2s.info.map_raw.clone()
-                rep.a2s_players = a2s.info.players
-                rep.a2s_max_players = a2s.info.max_players
-                rep.a2s_ping_ms = a2s.info.ping_ms
-                if a2s.rules is .Some(rules) {
-                    rep.a2s_rules_ok = true
-                    rep.a2s_rules_mods = rules.mods.len()
-                }
-                break
-            }
-            if attempt < 2u64 {
-                std.sys.Clock.sleep(std.time.millis(100i64))
-            }
-        }
-        if !rep.a2s_info_ok && rep.error.is_empty() {
-            rep.error = "Live A2S_INFO query to 127.0.0.1:${cfg.query_port} failed."
-        } else if !rep.a2s_rules_ok && rep.error.is_empty() {
-            rep.error = "Live A2S_RULES query to 127.0.0.1:${cfg.query_port} failed."
-        }
-    }
-
-    // 3. Execute live Valve Source RCON checks (auth rejection, ListPlayers, SaveWorld, DoExit)
-    if rep.boot_ready {
-        let bad_auth: Result<RconExecResult, RconError> = try {
-            .Ok(rcon_exec_command("127.0.0.1", cfg.rcon_port, "wrong-${ephemeral_pw}", "ListPlayers", 2500u64)?)
-        } catch { e => .Err(e) }
-        rep.rcon_auth_rejection_ok = match bad_auth {
-            .Err(.AuthFailed) => true
-            _ => false
-        }
-        if !rep.rcon_auth_rejection_ok && rep.error.is_empty() {
-            rep.error = "Expected RCON AuthFailed for invalid password."
-        }
-
-        let lp_res: Result<RconExecResult, RconError> = try {
-            .Ok(rcon_exec_command("127.0.0.1", cfg.rcon_port, ephemeral_pw, "ListPlayers", 2500u64)?)
-        } catch { e => .Err(e) }
-        match lp_res {
-            .Ok(r) => {
-                rep.rcon_list_players_reply = r.response.clone()
-                rep.rcon_list_players_ok = !r.response.is_empty()
-            }
-            .Err(e) => {
-                if rep.error.is_empty() {
-                    rep.error = "RCON ListPlayers failed: ${e.message()}"
-                }
-            }
-        }
-
-        let sw_res: Result<RconExecResult, RconError> = try {
-            .Ok(rcon_exec_command("127.0.0.1", cfg.rcon_port, ephemeral_pw, "SaveWorld", 3500u64)?)
-        } catch { e => .Err(e) }
-        match sw_res {
-            .Ok(r) => {
-                rep.rcon_save_world_reply = r.response.clone()
-                rep.rcon_save_world_ok = r.response.contains("World Saved")
-            }
-            .Err(e) => {
-                if rep.error.is_empty() {
-                    rep.error = "RCON SaveWorld failed: ${e.message()}"
-                }
-            }
-        }
-
-        let expected_save = join_tool_path(save_dir, "${cfg.map}.ark")
-        rep.save_file_created = tool_fs_exists(expected_save)
-
-        let exit_res: Result<RconExecResult, RconError> = try {
-            .Ok(rcon_exec_command("127.0.0.1", cfg.rcon_port, ephemeral_pw, "DoExit", 3500u64)?)
-        } catch { e => .Err(e) }
-        match exit_res {
-            .Ok(r) => {
-                rep.rcon_do_exit_reply = r.response.clone()
-                rep.rcon_do_exit_ok = r.response.contains("Exiting")
-            }
-            .Err(e) => {
-                if rep.error.is_empty() {
-                    rep.error = "RCON DoExit failed: ${e.message()}"
-                }
-            }
-        }
-    }
-
-    // 4. Wait for graceful shutdown & drain final stdout/stderr tail; fall back to TerminateProcess if needed
-    let stop_deadline = std.sys.Clock.now() + cfg.shutdown_timeout_ms * 1_000_000u64
-    loop {
-        let eof = drain_live_host_output(mut log_buf, 16u64)
-        let alive = win_process_alive(pid)
-        if !alive && eof {
-            rep.process_exited_cleanly = true
-            break
-        }
-        if !alive {
-            // Process exited; drain one more time for final flushed bytes
-            let _ = drain_live_host_output(mut log_buf, 16u64)
-            rep.process_exited_cleanly = true
-            break
-        }
-        if std.sys.Clock.now() >= stop_deadline {
-            break
-        }
-        std.sys.Clock.sleep(std.time.millis(25i64))
-    }
-
-    if win_process_alive(pid) {
-        let _ = win_terminate_process(pid)
-        let _ = drain_live_host_output(mut log_buf, 16u64)
-        rep.process_exited_cleanly = false
-        if rep.error.is_empty() {
-            rep.error = "Server did not exit cleanly after DoExit and required TerminateProcess."
-        }
-    }
-    win_close_process_output()
-    log_buf.flush_partial()
-
-    // Check save file after graceful DoExit flush (async SaveWorld finishes before shutdown)
-    let expected_save_post = join_tool_path(save_dir, "${cfg.map}.ark")
-    if !rep.save_file_created {
-        rep.save_file_created = tool_fs_exists(expected_save_post)
-    }
-
-    // Sanitize captured log lines so no temp/user profile path leaks out
-    for raw_line in log_buf.lines {
-        rep.log_lines.push(redact_temp_path_in_log(raw_line, save_dir))
-    }
-
-    rep.process_alive_after = win_process_alive(pid)
-    spawned_pid = 0u32
-
-    // 5. Clean up temp save directory and verify zero leftovers
-    let _ = try { std.sys.Fs.remove_tree(save_dir)?; true } catch { std.sys.IoError { .. } => false }
-    rep.temp_dir_cleaned = !tool_fs_exists(save_dir)
-    if !rep.temp_dir_cleaned && rep.error.is_empty() {
-        rep.error = "Temporary save directory could not be completely removed."
-    }
-
-    rep.ok = rep.boot_ready
-        && rep.a2s_info_ok
-        && rep.a2s_rules_ok
-        && rep.rcon_auth_rejection_ok
-        && rep.rcon_list_players_ok
-        && rep.rcon_save_world_ok
-        && rep.rcon_do_exit_ok
-        && rep.process_exited_cleanly
-        && !rep.process_alive_after
-        && rep.temp_dir_cleaned
-        && rep.log_lines.len() >= 2u64
-    rep.total_ms = (std.sys.Clock.now() - t0) / 1_000_000u64
-    rep
-}
-
-/// Formats `LiveHostVerifyReport` as compact, privacy-safe machine-readable JSON for `--verify-live-host`.
-pub fn format_verify_live_host_json(rep: LiveHostVerifyReport) -> str {
-    let w = std.json.Writer.with_capacity(2048u64)
-    w.object { mut w =>
-        w.field_bool("ok", rep.ok)
-        w.field_bool("verify_live_host", true)
-        if !rep.error.is_empty() {
-            w.field_str("error", rep.error)
-        }
-        w.field_str("server_bin_source", rep.server_bin_source)
-        w.field_u64("pid", rep.pid.to_u64())
-        w.field_u64("game_port", rep.game_port.to_u64())
-        w.field_u64("query_port", rep.query_port.to_u64())
-        w.field_u64("rcon_port", rep.rcon_port.to_u64())
-        w.field_str("map", rep.map)
-        w.field_bool("boot_ready", rep.boot_ready)
-        w.field_u64("boot_ms", rep.boot_ms)
-        w.field_object("a2s") { mut w =>
-            w.field_bool("info_ok", rep.a2s_info_ok)
-            w.field_str("server_name", rep.a2s_server_name)
-            w.field_str("map", rep.a2s_map)
-            w.field_u64("players", rep.a2s_players)
-            w.field_u64("max_players", rep.a2s_max_players)
-            w.field_u64("ping_ms", rep.a2s_ping_ms)
-            w.field_bool("rules_ok", rep.a2s_rules_ok)
-            w.field_u64("rules_mods", rep.a2s_rules_mods)
-        }
-        w.field_object("rcon") { mut w =>
-            w.field_bool("auth_rejection_ok", rep.rcon_auth_rejection_ok)
-            w.field_bool("list_players_ok", rep.rcon_list_players_ok)
-            w.field_str("list_players_reply", rep.rcon_list_players_reply)
-            w.field_bool("save_world_ok", rep.rcon_save_world_ok)
-            w.field_str("save_world_reply", rep.rcon_save_world_reply)
-            w.field_bool("do_exit_ok", rep.rcon_do_exit_ok)
-            w.field_str("do_exit_reply", rep.rcon_do_exit_reply)
-        }
-        w.field_bool("save_file_created", rep.save_file_created)
-        w.field_bool("process_exited_cleanly", rep.process_exited_cleanly)
-        w.field_bool("process_alive_after", rep.process_alive_after)
-        w.field_bool("temp_dir_cleaned", rep.temp_dir_cleaned)
-        w.field_u64("log_line_count", rep.log_lines.len())
-        w.field_array("log_lines") { mut w =>
-            for line in rep.log_lines {
-                w.str(line)
-            }
-        }
-        w.field_u64("total_ms", rep.total_ms)
-    }
-    w.finish()
-}
-
-/// Builds a strictly argument-validated launch plan for `openark-blood-studio.exe`:
-/// `openark-blood-studio mod-gallery --mod-id <id>` or `validate-mod --mod-id <id>`.
-/// Strictly rejects non-numeric mod IDs and any shell metacharacters.
-pub fn build_studio_launch_plan(
-    mod_id_raw: str,
-    mode: StudioInspectMode,
-    tool: DetectedTool,
-    ark_dir: Option<str>,
-    out_png: Option<str>,
-) -> Result<StudioLaunchPlan, str> {
-    let mod_id = match validate_workshop_mod_id_str(mod_id_raw) {
-        .Ok(v) => v
-        .Err(e) => return .Err(e)
-    }
-
-    let argv: Vec<str> = [
-        mode.as_str(),
-        "--mod-id",
-        "${mod_id}",
-    ]
-    if ark_dir is .Some(adir) {
-        let clean_ark = adir.trim()
-        if !clean_ark.is_empty() {
-            match validate_host_save_dir(clean_ark) {
-                .Ok(v) => {
-                    argv.push("--ark-dir")
-                    argv.push(v)
-                }
-                .Err(e) => return .Err(e)
-            }
-        }
-    }
-    if mode == .ModGallery {
-        if out_png is .Some(op) {
-            let clean_out = op.trim()
-            if !clean_out.is_empty() {
-                match validate_host_save_dir(clean_out) {
-                    .Ok(v) => {
-                        argv.push("--out")
-                        argv.push(v)
-                    }
-                    .Err(e) => return .Err(e)
-                }
-            }
-        }
-    }
-
-    let display_exe = match tool.path {
-        .Some(p) => p.clone()
-        .None => "openark-blood-studio.exe"
-    }
-    let command_preview = format_windows_cmdline(display_exe, argv)
-
-    .Ok(StudioLaunchPlan {
-        mod_id
-        mode
-        studio_bin_found: tool.found
-        studio_bin_path: tool.path.clone()
-        studio_bin_source: tool.source.clone()
-        argv
-        command_preview
-    })
-}
-
-/// Serializes `StudioLaunchPlan` as clean machine-readable JSON for `--dry-run-studio`.
-pub fn format_studio_launch_plan_json(plan: StudioLaunchPlan) -> str {
-    let w = std.json.Writer.with_capacity(512u64)
-    w.object { mut w =>
-        w.field_bool("ok", true)
-        w.field_bool("dry_run", true)
-        w.field_u64("mod_id", plan.mod_id)
-        w.field_str("action", plan.mode.as_str())
-        w.field_bool("studio_bin_found", plan.studio_bin_found)
-        match plan.studio_bin_path {
-            .Some(p) => w.field_str("studio_bin_path", p)
-            .None => { w.key("studio_bin_path"); w.null() }
-        }
-        w.field_str("studio_bin_source", plan.studio_bin_source)
-        w.field_array("argv") { mut w =>
-            for a in plan.argv { w.str(a) }
-        }
-        w.field_str("command_preview", plan.command_preview)
-    }
-    w.finish()
-}
-
-/// Launches `openark-blood-studio.exe` directly via `CreateProcessW` (zero shell) using a validated `StudioLaunchPlan`.
-pub fn execute_studio_launch(plan: StudioLaunchPlan, dry_run: bool) -> Result<str, str>
-    needs { WinHostSys }
-{
-    if dry_run {
-        return .Ok("Dry-run Studio command: ${plan.command_preview}")
-    }
-    let .Some(exe) = plan.studio_bin_path else {
-        return .Err("openark-blood-studio.exe not found in app dir, ~/.cache/blood-bins/, or PATH. Command: ${plan.command_preview}")
-    }
-    let cmdline = format_windows_cmdline(exe, plan.argv)
-    let cwd = parent_dir_of(exe) ?? ""
-    match win_spawn_process(exe, cmdline, cwd, false) {
-        .Ok(pid) => .Ok("Launched Studio (PID ${pid}) for Workshop Mod ${plan.mod_id}: ${plan.command_preview}")
-        .Err(rc) => .Err("Could not launch openark-blood-studio.exe (Win32 error ${rc}).")
-    }
 }
 
 /// Encodes `HostPresetsStore` as clean pretty-printed JSON for `%APPDATA%\OpenARK\hosts.json`.

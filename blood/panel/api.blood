@@ -282,11 +282,6 @@ pub service PanelApi {
     @http.headers(accept_encoding: "Accept-Encoding")
     fn serve_map_art(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    // --- Loopback internal dynamic config for ARK -UseDynamicConfig ---
-    @http.get(path: "/internal/dynamic-config", public: true, summary: "Loopback dynamic config INI for ARK")
-    @http.headers(forwarded_for: "X-Forwarded-For")
-    fn internal_dynamic_config(forwarded_for: Option<str>) -> http.With<str> fails { PanelError }
-
     // --- Auth & Google OAuth2/PKCE boundary ---
     @http.get(path: "/api/auth/info", public: true, summary: "Sign-in capabilities (Google OAuth / password login toggle)")
     fn auth_info() -> AuthInfoResp fails { PanelError }
@@ -333,15 +328,13 @@ pub service PanelApi {
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
     fn hub_overview(session: Option<str>, auth: Option<str>, actor: Option<str>) -> HubOverviewResp fails { PanelError }
 
-    @http.get(path: "/api/events", summary: "Server-Sent Events stream for SPA refresh and live-truth notifications")
+    @http.get(path: "/api/events", summary: "Server-Sent Events stream for SPA refresh")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
     fn events_stream(session: Option<str>, auth: Option<str>, actor: Option<str>) -> http.With<str> fails { PanelError }
 
-    @http.get(path: "/api/live-truth", summary: "Live cluster truth snapshot and drift detector (passwords redacted for non-owners)")
-    @http.cookies(session: "ark_session")
-    @http.headers(auth: "Authorization", actor: "X-Ark-Actor", accept_encoding: "Accept-Encoding")
-    fn live_truth(session: Option<str>, auth: Option<str>, actor: Option<str>, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
+    @http.get(path: "/api/server.json", public: true, summary: "What this server is (the repo's server.json as this box has it) and the repo version it took")
+    fn server_file() -> http.With<str> fails { PanelError }
 
     @http.get(path: "/api/map/{map}/atlas.json", public: true, summary: "Map art atlas data for web map view")
     @http.headers(accept_encoding: "Accept-Encoding")
@@ -968,20 +961,6 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, StatusCache,
         serve_media_dir_file("maps-art", file, accept_encoding)?
     }
 
-    fn internal_dynamic_config(forwarded_for: Option<str>) -> http.With<str> fails { PanelError } {
-        if forwarded_for is .Some(_) {
-            fail PanelError.Forbidden { message: "loopback only" }
-        }
-        let settings = match (try list_settings()) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let body = render_dynamic_config_ini(settings)
-        http.With.ok(body)
-            .with_header("Content-Type", "text/plain; charset=utf-8")
-            .with_header("Cache-Control", "no-store")
-    }
-
     fn auth_info() -> AuthInfoResp fails { PanelError } {
         let cluster = get_cfg_str(CFG_CLUSTER_NAME, "OpenARK")?
         let google_on = OAuthClient.config().is_some()
@@ -1238,42 +1217,17 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, StatusCache,
 
     fn events_stream(session: Option<str>, auth: Option<str>, actor: Option<str>) -> http.With<str> fails { PanelError } {
         let caller = require_signed_in_auth(session, auth, .None, actor, false)?
-        let ark_dir = PanelPaths.ark_dir()
-        let has_drifts = if caller.ark_role.is_some() && !ark_dir.is_empty() {
-            let now = now_unix_s()
-            let apw = get_cfg_str(CFG_ADMIN_PASSWORD, "")?
-            let spw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
-            match (try collect_live_truth(ark_dir, caller.owns_all, apw, spw, now)) {
-                .Ok(snap) => !snap.drifts.is_empty(),
-                .Err(_) => false,
-            }
-        } else {
-            false
-        }
-        let body = build_sse_events_payload(has_drifts)
+        let body = build_sse_events_payload()
         http.With.ok(body)
             .with_header("Content-Type", "text/event-stream; charset=utf-8")
             .with_header("Cache-Control", "no-cache")
             .with_header("X-Accel-Buffering", "no")
     }
 
-    fn live_truth(
-        session: Option<str>,
-        auth: Option<str>,
-        actor: Option<str>,
-        accept_encoding: Option<str>,
-    ) -> http.With<Vec<u8>> fails { PanelError } {
-        let (_, ark_role) = require_ark_caller(session, auth, .None, actor, false)?
-        let is_owner = role_rank(ark_role) >= 3u8
-        let apw = get_cfg_str(CFG_ADMIN_PASSWORD, "")?
-        let spw = get_cfg_str(CFG_SERVER_PASSWORD, "")?
-        let now = now_unix_s()
-        let snap = match (try collect_live_truth(PanelPaths.ark_dir(), is_owner, apw, spw, now)) {
-            .Ok(v) => v,
-            .Err(e) => fail map_store_err(move e),
-        }
-        let json_bytes = std.bytes.of_str(std.json.encode(snap))
-        gzip_bytes_response(accept_encoding, "application/json", "no-store", move json_bytes)
+    fn server_file() -> http.With<str> fails { PanelError } {
+        http.With.ok(server_file_json(PanelPaths.ark_dir()).encode())
+            .with_header("Content-Type", "application/json")
+            .with_header("Cache-Control", "no-store")
     }
 
     fn map_atlas(map: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError } {

@@ -9,6 +9,7 @@
 // nothing compiles to "0 tests" silently.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { shippedCrates } from "../ship-inputs.ts";
 
 export type GateOs = "windows" | "linux" | "macos";
 
@@ -57,7 +58,7 @@ export interface CargoWorkspace {
 
 interface Manifest {
   package?: { name?: string; metadata?: { openark?: { "test-os"?: string[] } } };
-  workspace?: { members?: string[]; metadata?: { openark?: { "test-os"?: string[]; "test-features"?: string[] } } };
+  workspace?: { members?: string[]; metadata?: { openark?: { "test-os"?: string[]; "test-features"?: string[]; paused?: boolean } } };
   profile?: Record<string, unknown>;
 }
 
@@ -65,7 +66,7 @@ function readManifest(file: string): Manifest {
   return Bun.TOML.parse(readFileSync(file, "utf8")) as Manifest;
 }
 
-/** Every Cargo workspace in the repo with what this OS skips in it. */
+/** Every Cargo workspace in the repo with what this OS skips in it, the paused ones whole. */
 export function cargoWorkspaces(root: string, os: GateOs = gateOs()): CargoWorkspace[] {
   const manifests: string[] = [];
   walk(root, (rel, name) => {
@@ -76,7 +77,8 @@ export function cargoWorkspaces(root: string, os: GateOs = gateOs()): CargoWorks
     const m = readManifest(path.join(root, manifest));
     const wsOs = m.workspace?.metadata?.openark?.["test-os"];
     const ws: CargoWorkspace = { dir, manifest, excluded: [], packages: [], fast: "fast" in (m.profile ?? {}), features: m.workspace?.metadata?.openark?.["test-features"] ?? [] };
-    if (wsOs && !wsOs.includes(os)) ws.skip = `runs on ${wsOs.join("/")} only`;
+    if (m.workspace?.metadata?.openark?.paused) ws.skip = "paused: replaced by Blood, kept as source to port from";
+    else if (wsOs && !wsOs.includes(os)) ws.skip = `runs on ${wsOs.join("/")} only`;
     const memberDirs = (m.workspace?.members ?? []).map((d) => path.posix.join(dir, d));
     for (const memberDir of [dir, ...memberDirs]) {
       const file = path.join(root, memberDir, "Cargo.toml");
@@ -153,6 +155,17 @@ export function reachedPackages(packages: CargoPackage[], changed: string[]): Se
   return reached;
 }
 
+/**
+ * What a change has to test: of the crates it reaches, those something we ship is built from, and those of a paused product
+ * only when the change is in that product. #245 (client) built the paused Rust server for 283 s because one crate is shared.
+ */
+export function testedPackages(packages: CargoPackage[], changed: string[], shipped: string[]): Set<string> {
+  const live = new Set(shipped);
+  const owner = (f: string) => packages.filter((p) => p.dir !== "." && f.startsWith(`${p.dir}/`)).sort((a, b) => b.dir.length - a.dir.length)[0];
+  const own = reachedPackages(packages, changed.filter((f) => owner(f) && !live.has(owner(f)!.dir)));
+  return new Set([...reachedPackages(packages, changed)].filter((d) => live.has(d) || d === "." || own.has(d)));
+}
+
 /** Only what the change reaches: each workspace keeps the packages to test, or is skipped when there are none. */
 export function onlyReached(root: string, workspaces: CargoWorkspace[], changed: string[]): CargoWorkspace[] {
   const rel = (p: string) => path.relative(root, p).replaceAll("\\", "/") || ".";
@@ -162,7 +175,8 @@ export function onlyReached(root: string, workspaces: CargoWorkspace[], changed:
     const meta = JSON.parse(r.stdout.toString()) as { packages: { name: string; manifest_path: string; dependencies: { path?: string }[] }[] };
     return meta.packages.map((p) => ({ name: p.name, dir: rel(path.dirname(p.manifest_path)), needs: p.dependencies.flatMap((d) => (d.path ? [rel(d.path)] : [])) }));
   });
-  const reached = reachedPackages(read.flat(), changed);
+  const packages = read.flat();
+  const reached = testedPackages(packages, changed, shippedCrates(root));
   return workspaces.map((ws, i) => {
     const only = read[i].filter((p) => reached.has(p.dir) && !ws.excluded.some((e) => e.name === p.name)).map((p) => p.name);
     return { ...ws, only, skip: ws.skip ?? (only.length ? undefined : "nothing here is built from this change") };
@@ -171,7 +185,7 @@ export function onlyReached(root: string, workspaces: CargoWorkspace[], changed:
 
 /**
  * Linux-only crates (a Cargo.toml under ark-render/crates saying `test-os = ["linux"]`): a Windows
- * gate can't build them, so its Linux lane runs them on the box (gate/linux.ts).
+ * gate can't build them, so the hosted Linux run does (tools/check.ts).
  */
 export function linuxCrates(root: string): { name: string; dir: string }[] {
   const r = Bun.spawnSync(["git", "ls-files", "ark-render/crates/*/Cargo.toml"], { cwd: root });
@@ -183,41 +197,6 @@ export function linuxCrates(root: string): { name: string; dir: string }[] {
     out.push({ name: /^name\s*=\s*"([^"]+)"/m.exec(toml)?.[1] ?? dir.split("/").pop()!, dir });
   }
   return out;
-}
-
-/** Shared code the Linux crates build from: a change there needs them run too. */
-export const LINUX_SHARED = ["helpers/", "games/", "Cargo.lock", "ark-render/Cargo.lock", "ark-render/Cargo.toml", "rust-toolchain"];
-
-// A standalone game crate has its own workspace. Its tests and implementation
-// still run locally. Only omit the extra plugin builds when Cargo confirms it
-// isn't even in the render workspace's full Linux dependency graph.
-export function linuxPackages(root:string, crates:{dir:string}[]): Set<string> | undefined {
-  try {
-    const result=Bun.spawnSync([Bun.which("cargo.exe") ?? "cargo","metadata","--manifest-path","ark-render/Cargo.toml",
-      "--locked","--offline","--all-features","--filter-platform","x86_64-unknown-linux-gnu","--format-version","1"],
-      {cwd:root,timeout:10000});
-    if (result.exitCode!==0) return;
-    const data=JSON.parse(result.stdout.toString());
-    if (!data.resolve?.nodes?.length) return;
-    const dirs=new Set<string>();
-    for (const pkg of data.packages) {
-      if (pkg.source===null) dirs.add(path.relative(root,path.dirname(pkg.manifest_path)).replaceAll("\\","/"));
-    }
-    if (crates.every(c=>dirs.has(c.dir))) return dirs;
-  } catch { /* Missing toolchain, unresolved dependencies or invalid output. Keep the full lane. */ }
-}
-
-/** The Linux-only crates a change to `changed` (repo-relative paths) needs run. */
-export function linuxCratesTouched(crates: { name: string; dir: string }[], changed: string[], root?:string, packagesOf=linuxPackages): { name: string; dir: string }[] {
-  const gameRust=/^(games\/evolved\/[^/]+)\/(?:src|tests)\/.+\.rs$/;
-  const packages=root && changed.some(f=>gameRust.test(f)) ? packagesOf(root,crates) : undefined;
-  const shared = changed.some(f=>{
-    const dir=gameRust.exec(f)?.[1];
-    if (dir && root && packages && existsSync(path.join(root,dir,"Cargo.toml")) &&
-        ![...packages].some(p=>p===dir || p.startsWith(dir+"/"))) return false;
-    return LINUX_SHARED.some(s=>f.startsWith(s));
-  });
-  return crates.filter((c) => shared || changed.some((f) => f.startsWith(`${c.dir}/`)));
 }
 
 /** Files this checkout changes against origin/main: its commits since the merge base, plus anything

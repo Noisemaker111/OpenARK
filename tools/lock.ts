@@ -1,5 +1,4 @@
-// A pid lock file: one holder at a time, a dead holder's lock taken over. `openark train` holds
-// target/train.lock so two trains never ship at once; parity runs and rust-loop use pidAlive.
+// A pid lock file: one holder at a time, a dead holder's lock taken over. Parity runs use pidAlive.
 import { closeSync, openSync, readFileSync, rmSync, writeSync } from "node:fs";
 
 export interface LockInfo { pid: number; run: string; at: string }

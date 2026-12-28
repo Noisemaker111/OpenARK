@@ -1,0 +1,315 @@
+namespace openark_ui
+
+// Install and updates, end to end over temp folders, a loopback release feed and a throwaway
+// signing key. Nothing here touches Steam or a real ARK.
+
+priv const TEST_SEED: [u8; 32] = [7u8; 32]
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } {
+    if path_parent_dir(path) is .Some(dir) {
+        let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { std.sys.IoError { .. } => false }
+    }
+    let ok = try { std.sys.Fs.write(path, std.bytes.of_str(text))?; true } catch { std.sys.IoError { .. } => false }
+    assert ok
+}
+
+priv fn read(path: str) -> str needs { std.sys.Fs } { fs_try_read_text(path) ?? "" }
+
+priv fn signed_manifest(seed: [u8; 32], code: u64, dll: str) -> str {
+    let bytes = std.bytes.of_str(dll)
+    let sha = sha256_bytes_hex(bytes.view_of())
+    let size = dll.len()
+    let message = std.bytes.of_str("ark-render-payload-v1\nversion=${code}\nsha256=${sha}\nsize=${size}\nabi=1\nmin_loader=1\nbuilt_at=5\nnote=test\n")
+    let sig = std.crypto.ed25519_sign_bytes(seed, message.view_of())
+    let hex = std.bytes.Bytes.with_capacity(128u64)
+    for i in 0..64u64 { hex.push_hex(sig[i].to_u64(), 2u64, std.enc.Case.Lower) }
+    "{\"version\":${code},\"sha256\":\"${sha}\",\"size\":${size},\"abi\":1,\"min_loader\":1,\"built_at\":5,\"note\":\"test\",\"sig\":\"${hex.into_str_lossy()}\"}"
+}
+
+/// A held copy of the client files, as the download cache lays them out.
+priv fn put_held(root: str, code: u64, loader: str) needs { std.sys.Fs } {
+    let dll = "PAYLOAD-${code}"
+    put("${root}\\d3d11.dll", loader)
+    put("${root}\\ark_symbols.bin", "SYMBOLS-${code}")
+    put("${root}\\ark-payload\\payload-v${code}.dll", dll)
+    put("${root}\\ark-payload\\payload-v${code}.manifest.json", signed_manifest(TEST_SEED, code, dll))
+}
+
+priv fn test_env(dir: str) -> FixEnv {
+    FixEnv {
+        cache_dir: "${dir}\\cache"
+        state_path: "${dir}\\update-state.json"
+        feed_url: ""
+        origin: ""
+        key: std.crypto.ed25519_public(TEST_SEED)
+        bundle_exe: ""
+        ark_running: false
+    }
+}
+
+priv fn asset_json(origin: str, tag: str, name: str, text: str) -> str {
+    let bytes = std.bytes.of_str(text)
+    "{\"name\":\"${name}\",\"browser_download_url\":\"${origin}/${tag}/${name}\",\"size\":${text.len()},\"digest\":\"sha256:${sha256_bytes_hex(bytes.view_of())}\"}"
+}
+
+priv fn payload_release_json(origin: str, code: u64, min_app: str, seed: [u8; 32]) -> str {
+    let tag = "payload-${version_label(code)}"
+    let dll = "PAYLOAD-${code}"
+    let manifest = signed_manifest(seed, code, dll)
+    "[{\"tag_name\":\"${tag}\",\"draft\":false,\"prerelease\":false,\"body\":\"Signed game payload\\nchannel: payload-only\\nmin_app: ${min_app}\",\"assets\":[${asset_json(origin, tag, "payload-v${code}.dll", dll)},${asset_json(origin, tag, "payload-v${code}.manifest.json", manifest)},${asset_json(origin, tag, "ark_symbols.bin", "SYMBOLS-${code}")}]}]"
+}
+
+/// Serves the release list, then the three files of one payload release, in the order asked.
+priv fn serve_release(lfd: std.os.Fd, origin: str, code: u64, seed: [u8; 32]) needs { std.sys.Net } {
+    let dll = "PAYLOAD-${code}"
+    serve_one_http_response(lfd, std.bytes.of_str(payload_release_json(origin, code, "v0.1.20", seed)))
+    serve_one_http_response(lfd, std.bytes.of_str(signed_manifest(seed, code, dll)))
+    serve_one_http_response(lfd, std.bytes.of_str(dll))
+    serve_one_http_response(lfd, std.bytes.of_str("SYMBOLS-${code}"))
+}
+
+test "a released payload's real owner signature verifies, and any change is refused" {
+    // The manifest published on release payload-v0.1.26.
+    let real = std.bytes.of_str("{\"version\":1026,\"sha256\":\"059fab4393c83d3bcd9be56a5eb6c1db9275ccfc584378cd4d30d665d8a79e94\",\"size\":10577408,\"abi\":1,\"min_loader\":1,\"built_at\":1798328958,\"note\":\"Creatures whose Blueprint sets itself up run it: a Gacha rolls what it produces (#272)\",\"sig\":\"5c0463bb3277e49bb43d918465510e5b97d983b901391832d35a363f8fdf70656c217281763d677a6b3cc61910510d8a96442c5c2cd7c3607fa05891134e5006\",\"url\":\"/api/client/payload/v/1026/dll\"}")
+    assert verify_payload_manifest(real.view_of(), 1026u64, owner_pubkey()) is .Ok(signed) && signed.1 == 10577408u64
+    assert verify_payload_manifest(real.view_of(), 1027u64, owner_pubkey()) is .Err(_)
+    assert verify_payload_manifest(real.view_of(), 1026u64, std.crypto.ed25519_public(TEST_SEED)) is .Err(_)
+    let mine = std.bytes.of_str(signed_manifest(TEST_SEED, 1042u64, "DLL"))
+    let key = std.crypto.ed25519_public(TEST_SEED)
+    assert verify_signed_pair(mine.view_of(), std.bytes.of_str("DLL").view_of(), 1042u64, key) is .Ok(_)
+    assert verify_signed_pair(mine.view_of(), std.bytes.of_str("DLX").view_of(), 1042u64, key) is .Err(_)
+    assert version_code("v0.1.26") == .Some(1026u64) && version_label(1026u64) == "v0.1.26"
+    assert rewrite_receipt_entry("{\"files\": {\"a.bin\": {\"rel_path\": \"a.bin\", \"sha256\": \"old\", \"bytes\": 3, \"owners\": []}}}", ["a.bin"], "new", 12u64)
+        == .Some("{\"files\": {\"a.bin\": {\"rel_path\": \"a.bin\", \"sha256\": \"new\", \"bytes\": 12, \"owners\": []}}}")
+}
+
+test "the payload channel takes only newer, signed-off releases this app may run" {
+    let o = "https://github.com/Noisemaker111/OpenARK/releases/download"
+    let body = payload_release_json(o, 1043u64, "v0.1.20", TEST_SEED)
+    assert select_payload_release(body, o, 1042u64, "v0.4.6") is .Some(r) && r.code == 1043u64
+    assert select_payload_release(body, o, 1043u64, "v0.4.6").is_none()
+    assert select_payload_release(body, "https://example.com", 1042u64, "v0.4.6").is_none()
+    assert select_payload_release(payload_release_json(o, 1043u64, "v9.0.0", TEST_SEED), o, 1042u64, "v0.4.6").is_none()
+    assert select_payload_release(body.replace("channel: payload-only", "channel: exe"), o, 1042u64, "v0.4.6").is_none()
+    // The same notes keep a bundle this app cannot run out of Install / Repair.
+    let bundle = "[{\"draft\":false,\"body\":\"min_app: v9.0.0\",\"assets\":[{\"name\":\"openark-bundle-v1050.zip\",\"digest\":\"sha256:aa\",\"browser_download_url\":\"https://x\",\"size\":3}]}]"
+    assert parse_client_bundle(bundle).is_none()
+}
+
+test "a join installs, repairs, updates and live-swaps the patch, and refuses when it cannot" {
+    provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-preflight")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        let ark = "${dir}\\ARK"
+        let win64 = "${ark}\\ShooterGame\\Binaries\\Win64"
+        put("${win64}\\ShooterGame.exe", "MZ_ARK")
+        let env = test_env(dir)
+
+        // Nothing held and no feed: the join is refused, not launched unpatched.
+        assert ensure_launch_ready(env, ark, .None) is .Err(_)
+        assert !fs_path_exists_t("${win64}\\d3d11.dll")
+
+        put_held(env.cache_dir, 1042u64, "LOADER-1")
+        assert ensure_launch_ready(env, ark, .None) is .Ok(note) && note.contains("v0.1.42")
+        assert verify_openark_patch(ark).ok && read("${win64}\\ark-payload\\payload-v1042.dll") == "PAYLOAD-1042"
+        assert ensure_launch_ready(env, ark, .None) is .Ok(note) && note.is_empty()
+
+        put("${win64}\\d3d11.dll", "DAMAGED")
+        assert ensure_launch_ready(env, ark, .None) is .Ok(_)
+        assert read("${win64}\\d3d11.dll") == "LOADER-1"
+
+        let lo = try { std.sys.Ipv4Addr.parse("127.0.0.1")? } catch { std.Malformed { .. } => { assert false; return } }
+        let lfd = try { std.sys.Net.listen(std.sys.SocketAddr.v4(lo, 0u16), std.sys.ListenOptions {})? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.sys.Net.close_quiet(move lfd)
+        let port = try { std.sys.Net.local_port(lfd)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let origin = "http://127.0.0.1:${port}"
+
+        // A payload-only release while ARK runs: sent for a live swap, loader untouched.
+        env.feed_url = "${origin}/releases"
+        env.origin = origin.clone()
+        env.ark_running = true
+        let live: Result<str, str> = scope {
+            let srv = fork { serve_release(lfd, origin, 1043u64, TEST_SEED) }
+            let got = ensure_launch_ready(env, ark, .None)
+            let _ = std.tasks.Task.join_ok(move srv)
+            got
+        }
+        assert live is .Ok(note) && note.contains("running ARK")
+        assert read("${win64}\\ark-payload\\${SWAP_TRIGGER}") == "1043"
+        assert read("${win64}\\ark-payload\\payload-v1043.dll") == "PAYLOAD-1043"
+        assert read("${win64}\\ark_symbols.bin") == "SYMBOLS-1043"
+        assert read("${win64}\\d3d11.dll") == "LOADER-1"
+        let symbols = std.bytes.of_str("SYMBOLS-1043")
+        assert read("${win64}\\${PATCHER_RECEIPT_FILE}").contains(sha256_bytes_hex(symbols.view_of()))
+        assert load_update_state(env.state_path).last_payload == 1043u64
+
+        // A release signed by anyone else is never written anywhere.
+        let forged: [u8; 32] = [9u8; 32]
+        let other: Result<Option<u64>, str> = scope {
+            let srv = fork { serve_release(lfd, origin, 1044u64, forged) }
+            let got = refresh_payload(env, 1043u64)
+            let _ = std.tasks.Task.join_ok(move srv)
+            got
+        }
+        assert other is .Err(e) && e.contains("signature")
+        assert !fs_path_exists_t("${env.cache_dir}\\ark-payload\\payload-v1044.dll")
+
+        // A running ARK whose loader must change is refused.
+        env.feed_url = ""
+        save_update_state(env.state_path, UpdateState {})
+        put_held(env.cache_dir, 1045u64, "LOADER-2")
+        assert ensure_launch_ready(env, ark, .None) is .Err(e) && e.contains("Close ARK")
+
+        // A newer payload was published but cannot be had: refused, never launched stale.
+        env.ark_running = false
+        save_update_state(env.state_path, UpdateState { last_payload: 1060u64 })
+        assert ensure_launch_ready(env, ark, .None) is .Err(e) && e.contains("v0.1.60")
+    }
+}
+
+priv fn fs_path_exists_t(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
+}
+
+test "startup sync upgrades patched installs only" {
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-sync")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        let ark = "${dir}\\ARK"
+        let win64 = "${ark}\\ShooterGame\\Binaries\\Win64"
+        put("${win64}\\ShooterGame.exe", "MZ_ARK")
+        let env = test_env(dir)
+        put_held(env.cache_dir, 1042u64, "LOADER-1")
+        // Never patched (or uninstalled): startup leaves it alone.
+        assert patched_installs(.Some(ark.clone()), .None).len() == 0u64
+        assert ensure_launch_ready(env, ark, .None) is .Ok(_)
+        let installs = patched_installs(.Some(ark.clone()), .None)
+        assert installs.len() == 1u64
+        put_held(env.cache_dir, 1043u64, "LOADER-1")
+        assert sync_fixes(env, installs, .None) is .Ok(.Some(_))
+        assert read_loader_versions(win64).1 == 1043u64 && verify_openark_patch(ark).ok
+        assert sync_fixes(env, installs, .None) is .Ok(.None)
+    }
+}
+
+test "an exe carrying the signed bundle installs with no network" {
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-offline")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        let src = "${dir}\\bundle"
+        put_held(src, 1042u64, "LOADER-1")
+        // A release bundle is flat.
+        put("${src}\\payload-v1042.dll", "PAYLOAD-1042")
+        put("${src}\\payload-v1042.manifest.json", signed_manifest(TEST_SEED, 1042u64, "PAYLOAD-1042"))
+        let zip_path = "${dir}\\bundle.zip"
+        let tar = "C:\\Windows\\System32\\tar.exe"
+        assert win_run_capture(tar, "\"${tar}\" -a -cf \"${zip_path}\" d3d11.dll ark_symbols.bin payload-v1042.dll payload-v1042.manifest.json", src, 20000u32, 4096u64) is .Ok(r) && r.exit_code == 0i32
+        let zip = try { std.sys.Fs.read(zip_path)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let exe = std.bytes.Bytes.new()
+        exe.push_str("MZ_OPENARK_EXE")
+        exe.push_bytes(zip.view_of())
+        exe.push_u64_le(zip.len())
+        exe.push_u64_le(1042u64)
+        exe.push_str(EMBEDDED_BUNDLE_MARK)
+        let exe_path = "${dir}\\OpenARK.exe"
+        assert try { std.sys.Fs.write(exe_path, std.bytes.Bytes.into_vec(move exe))?; true } catch { std.sys.IoError { .. } => false }
+
+        let env = test_env(dir)
+        assert local_client_files(env).is_none()
+        env.bundle_exe = exe_path.clone()
+        assert embedded_client_files(exe_path, owner_pubkey()).is_none()
+        let ark = "${dir}\\ARK"
+        put("${ark}\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe", "MZ_ARK")
+        assert ensure_launch_ready(env, ark, .None) is .Ok(_)
+        assert verify_openark_patch(ark).ok
+        assert read("${ark}\\ShooterGame\\Binaries\\Win64\\d3d11.dll") == "LOADER-1"
+    }
+}
+
+test "the update check outlives thirty releases and skips a refused one" {
+    let exe = "{\"name\":\"OpenARK-v0.4.7.exe\",\"browser_download_url\":\"https://g/v0.4.7/OpenARK-v0.4.7.exe\",\"size\":5,\"digest\":\"sha256:bb\"}"
+    let gh = "[{\"tag_name\":\"payload-v0.4.9\",\"draft\":false,\"prerelease\":false,\"assets\":[]},{\"tag_name\":\"v0.4.7\",\"draft\":false,\"prerelease\":false,\"assets\":[${exe}]},{\"tag_name\":\"v0.4.8\",\"draft\":false,\"prerelease\":true,\"assets\":[]}]"
+    assert parse_github_releases_json(gh) is .Some(m) && m.tag == "v0.4.7"
+    let sha = "1111111111111111111111111111111111111111111111111111111111111111"
+    let site = "{\"tag\":\"v0.4.9\",\"asset\":\"OpenARK-v0.4.9.exe\",\"sha256\":\"${sha}\",\"size\":100}"
+    assert parse_site_version_json(site) is .Some(m) && m.asset_url == "https://openark.noisemakerjon.com/OpenARK-v0.4.9.exe"
+    assert parse_site_version_json(site.replace("OpenARK-v0.4.9.exe", "evil.exe")).is_none()
+    // The app release has left the list: the site still offers it.
+    assert pick_release(parse_site_version_json(site), parse_github_releases_json("[]"), "") is .Some(m) && m.tag == "v0.4.9"
+    assert pick_release(parse_site_version_json(site), parse_github_releases_json(gh), "") is .Some(m) && m.source == "site"
+    assert pick_release(parse_site_version_json(site), parse_github_releases_json(gh), "v0.4.9") is .Some(m) && m.tag == "v0.4.7"
+    assert GITHUB_RELEASES_API.ends_with("per_page=30")
+}
+
+test "self-update runs the download's version probe before replacing the exe" {
+    provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-probe")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        // What the v0.1.20 updater and this one read from `--version`.
+        assert version_matches_tag("OpenARK v0.4.6\n", "v0.4.6") && version_matches_tag("OpenARK v0.4.6\n", "v0.1.27")
+        assert !version_matches_tag("OpenARK v0.4.6\n", "v0.4.7") && !version_matches_tag("", "v0.4.7")
+        // A real program that answers `--version` (curl 8.x) stands in for the downloaded build.
+        let build = try { std.sys.Fs.read("C:\\Windows\\System32\\curl.exe")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let sha = sha256_bytes_hex(build.view_of())
+        let lo = try { std.sys.Ipv4Addr.parse("127.0.0.1")? } catch { std.Malformed { .. } => { assert false; return } }
+        let lfd = try { std.sys.Net.listen(std.sys.SocketAddr.v4(lo, 0u16), std.sys.ListenOptions {})? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.sys.Net.close_quiet(move lfd)
+        let port = try { std.sys.Net.local_port(lfd)? } catch { std.sys.IoError { .. } => { assert false; return } }
+        let exe = "${dir}\\OpenARK.exe"
+        let state = "${dir}\\update-state.json"
+        put(exe, "MZ_OLD")
+        for tag in ["v900.0.0", "v1.0.0"] {
+            let update = SelfUpdate { url: "http://127.0.0.1:${port}/OpenARK.exe", sha256: sha.clone(), current_exe: exe.clone(), tag: tag.clone(), state_path: state.clone() }
+            let got: Result<str, str> = scope {
+                let srv = fork { serve_one_http_response(lfd, bytes_of(build.view_of())) }
+                let r = download_probe_and_stage(update)
+                let _ = std.tasks.Task.join_ok(move srv)
+                r
+            }
+            if tag == "v900.0.0" {
+                assert got is .Err(_) && read(exe) == "MZ_OLD"
+                assert load_update_state(state).blocked_tag == "v900.0.0"
+            } else {
+                assert got is .Ok(_) && read("${exe}.old") == "MZ_OLD"
+            }
+        }
+    }
+}
+
+test "removing Tiny takes only its own files and switching back picks the full ARK" {
+    provide { std.sys.Host, WinHostSys } {
+        let tmp = try { std.r#test.TempDir.with_prefix("openark-untiny")? } catch { std.sys.IoError { .. } => { assert false; return } }
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let dir = tmp.path()
+        let tiny = "${dir}\\ARK (Stream)"
+        let full = "${dir}\\ARK"
+        let lad = "${dir}\\Local"
+        put("${tiny}\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe", "MZ_TINY")
+        put("${tiny}\\ShooterGame\\Saved\\Config\\Game.ini", "mine")
+        put("${full}\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe", "MZ_FULL")
+        put("${tiny}\\${TINY_RECEIPT}", "{\"files\":{\"a\":{\"rel_path\":\"ShooterGame/Binaries/Win64/ShooterGame.exe\",\"sha256\":\"x\",\"bytes\":7}}}")
+        put("${lad}\\OpenARK\\launcher.json", "{\"tiny_install\":true,\"skip_intro\":false}")
+        put("${lad}\\OpenARK\\tiny-folder.json", std.json.encode(tiny.clone()))
+
+        assert set_tiny_preference(lad, false) is .Ok(_)
+        assert read("${lad}\\OpenARK\\launcher.json") == "{\"tiny_install\":false,\"skip_intro\":false}"
+
+        assert uninstall_tiny(full, [], "", .Some(lad.clone()), false) is .Err(_)
+        assert uninstall_tiny(tiny, [], full, .Some(lad.clone()), true) is .Err(_)
+        assert uninstall_tiny(tiny, [], full, .Some(lad.clone()), false) is .Ok(_)
+        assert !fs_path_exists_t("${tiny}\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe")
+        assert !fs_path_exists_t("${tiny}\\${TINY_RECEIPT}") && !fs_path_exists_t("${lad}\\OpenARK\\tiny-folder.json")
+        assert read("${tiny}\\ShooterGame\\Saved\\Config\\Game.ini") == "mine"
+        assert read("${full}\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe") == "MZ_FULL"
+    }
+}
+
+priv fn bytes_of(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(data.len())
+    for i in 0..data.len() { out.push(data[i]) }
+    out
+}

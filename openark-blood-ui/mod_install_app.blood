@@ -1,0 +1,373 @@
+namespace openark_ui
+
+// Mod installs in the app: the Mods tab's buttons, the check before a join, the worker that does
+// the work.
+
+/// SteamCMD's folder and the version cache.
+pub struct ModToolDirs {
+    pub steamcmd: Option<str>
+    pub cache: Option<str>
+}
+
+/// One batch of mods for the worker.
+pub struct ModJob {
+    pub ids: Vec<u64>
+    /// The server whose advertised versions are wanted; `query_port` 0 means none.
+    pub host: str = ""
+    pub query_port: u16 = 0u16
+    /// Take Steam's latest even when a copy is already here.
+    pub refresh: bool = false
+    /// The join this batch holds back, `0` for none.
+    pub join_seq: u64 = 0u64
+    pub generation: u64 = 0u64
+    pub ark_dir: str = ""
+    pub custom_ark_dir: Option<str> = .None
+}
+
+pub struct ModJobDone {
+    pub ids: Vec<u64>
+    pub installed: Vec<u64>
+    pub failed: Vec<ModFailure>
+    pub cancelled: bool
+    pub join_seq: u64
+    pub steam: SteamDetection
+}
+
+pub enum ModInstallEvent {
+    Progress { join_seq: u64, line: str }
+    Done(ModJobDone)
+}
+
+@derive(Copy, Eq, Show)
+pub enum ModInstallMsg {
+    One(u64)
+    /// Everything the selected server needs that is not installed.
+    Missing
+    Cancel
+}
+
+pub struct ModInstallState {
+    pub jobs: u64 = 0u64
+    pub note: str = ""
+    pub queued: Vec<ModJob> = []
+    pub active: Vec<u64> = []
+    /// Installed since the app started.
+    pub done: Vec<u64> = []
+    pub failed: Vec<ModFailure> = []
+    /// A join waiting for its server's mods.
+    pub held_join: Option<PendingLaunch> = .None
+    pub join_seq: u64 = 0u64
+    /// The pending launch has had its mods checked.
+    pub join_cleared: bool = false
+    pub cancel_wanted: bool = false
+}
+
+priv fn say(mut s: AppState, text: str, is_error: bool) {
+    s.banner_text = text.clone()
+    s.banner_is_error = is_error
+    s.status_kind = 10u64
+}
+
+priv fn mod_present(s: AppState, id: u64) -> bool {
+    let status = mod_status(s.steam.installed_mods, id)
+    status == .Installed || status == .LocalCopy || status == .UpdateAvailable
+}
+
+/// The mods the Play button's server needs that are not in the ARK folder.
+pub fn missing_server_mods(s: AppState) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let .Some(i) = s.play_server() else { return out }
+    for id in s.servers[i].mod_ids {
+        if !is_builtin_mod(id) && !mod_present(s, id) && !s.mods_install.done.contains(id) { out.push(id) }
+    }
+    out
+}
+
+priv fn queue_job(mut s: AppState, move job: ModJob) {
+    for id in job.ids {
+        if !s.mods_install.active.contains(id) { s.mods_install.active.push(id) }
+    }
+    s.mods_install.jobs += 1
+    s.mods_install.queued.push(move job)
+}
+
+pub fn apply_mod_install_msg(mut s: AppState, msg: ModInstallMsg) {
+    match msg {
+        .One(id) => {
+            if s.mods_install.active.contains(id) { return }
+            if s.steam.ark_dir.is_none() {
+                say(mut s, "Set up Tiny Install or choose your ARK folder first.", true)
+                return
+            }
+            let refresh = mod_status(s.steam.installed_mods, id) == .UpdateAvailable
+            queue_job(mut s, ModJob { ids: [id], refresh })
+        }
+        .Missing => {
+            let ids = missing_server_mods(s)
+            if ids.is_empty() { return }
+            if s.steam.ark_dir.is_none() {
+                say(mut s, "Set up Tiny Install or choose your ARK folder first.", true)
+                return
+            }
+            let .Some(i) = s.play_server() else { return }
+            let host = s.servers[i].host.clone()
+            let query_port = s.servers[i].query_port
+            queue_job(mut s, ModJob { ids, host, query_port })
+        }
+        .Cancel => {
+            s.mods_install.cancel_wanted = true
+            s.mods_install.held_join = .None
+            say(mut s, "Cancelling the mod download…", false)
+        }
+    }
+}
+
+/// Holds a join back until its server's mods are in the ARK folder.
+pub fn gate_join_on_mods(mut s: AppState) {
+    if s.pending_launch.is_none() { return }
+    if s.mods_install.join_cleared {
+        s.mods_install.join_cleared = false
+        return
+    }
+    if s.steam.ark_dir.is_none() { return }
+    let .Some(held) = std.mem.replace(mut s.pending_launch, .None) else { return }
+    let idx = held.server_idx
+    if idx >= s.servers.len() || (s.servers[idx].queried && s.servers[idx].mod_ids.is_empty()) {
+        s.pending_launch = .Some(move held)
+        return
+    }
+    let ids: Vec<u64> = []
+    for id in s.servers[idx].mod_ids { ids.push(id) }
+    let host = s.servers[idx].host.clone()
+    let query_port = s.servers[idx].query_port
+    s.mods_install.held_join = .Some(move held)
+    s.mods_install.join_seq += 1
+    let join_seq = s.mods_install.join_seq
+    let text = "Checking ${s.servers[idx].name}'s mods…"
+    say(mut s, text, false)
+    queue_job(mut s, ModJob { ids, host, query_port, join_seq })
+}
+
+/// Once per frame: the cancel button, the join check and the jobs waiting to be sent.
+pub fn dispatch_mod_install(
+    mut s: AppState,
+    jobs: std.sync.Sink<ModJob>,
+    cancel: std.sync.Atomic<u64>,
+    dry_run: bool,
+) {
+    if s.mods_install.cancel_wanted {
+        s.mods_install.cancel_wanted = false
+        cancel.store(cancel.load(std.sync.Ordering.Relaxed) + 1, std.sync.Ordering.Relaxed)
+    }
+    if !dry_run { gate_join_on_mods(mut s) }
+    let waiting = std.mem.replace(mut s.mods_install.queued, [])
+    for next in move waiting {
+        let job = move next
+        job.generation = cancel.load(std.sync.Ordering.Relaxed)
+        job.ark_dir = s.steam.ark_dir.clone() ?? ""
+        job.custom_ark_dir = s.config.custom_ark_dir.clone()
+        let _ = jobs.try_send(move job)
+    }
+}
+
+pub fn apply_mod_install_event(mut s: AppState, move ev: ModInstallEvent) {
+    match move ev {
+        .Progress { join_seq, line } => {
+            s.mods_install.note = line.clone()
+            if join_seq != 0 && join_seq == s.mods_install.join_seq && s.mods_install.held_join.is_some() {
+                say(mut s, line, false)
+            }
+        }
+        .Done(done) => finish_job(mut s, move done)
+    }
+}
+
+priv fn finish_job(mut s: AppState, move job: ModJobDone) {
+    if s.mods_install.jobs > 0 { s.mods_install.jobs -= 1 }
+    if s.mods_install.jobs == 0 { s.mods_install.note = "" }
+    let failed: Vec<ModFailure> = []
+    for f in s.mods_install.failed {
+        if !job.ids.contains(f.id) { failed.push(ModFailure { id: f.id, why: f.why.clone() }) }
+    }
+    if !job.cancelled {
+        for f in job.failed { failed.push(ModFailure { id: f.id, why: f.why.clone() }) }
+    }
+    s.mods_install.failed = move failed
+    let active: Vec<u64> = []
+    for id in s.mods_install.active {
+        if !job.ids.contains(id) && s.mods_install.jobs > 0 { active.push(id) }
+    }
+    s.mods_install.active = move active
+    for id in job.installed {
+        if !s.mods_install.done.contains(id) { s.mods_install.done.push(id) }
+    }
+    let installed = job.installed.len()
+    let failures = if job.cancelled { 0u64 } else { job.failed.len() }
+    let why = if failures > 0 { job.failed[0].why.clone() } else { "" }
+    let cancelled = job.cancelled
+    let join_seq = job.join_seq
+    let ModJobDone { steam, .. } = move job
+    apply_backend_event(mut s, .SteamReady(move steam))
+    let word = if installed == 1 { "mod" } else { "mods" }
+    if cancelled {
+        say(mut s, "Mod download cancelled.", false)
+    } else if failures > 0 {
+        say(mut s, "${failures} could not be installed: ${why}", true)
+    } else if installed > 0 {
+        say(mut s, "Installed ${installed} ${word}.", false)
+    }
+    if join_seq == 0 || join_seq != s.mods_install.join_seq || cancelled { return }
+    let .Some(held) = std.mem.replace(mut s.mods_install.held_join, .None) else { return }
+    s.pending_launch = .Some(move held)
+    s.mods_install.join_cleared = true
+    // ARK's own mod download still runs while joining, so a failure here does not stop the join.
+    if failures > 0 {
+        say(mut s, "Joining. ${failures} could not be downloaded, so ARK will try again: ${why}", true)
+    } else {
+        say(mut s, "Joining…", false)
+    }
+}
+
+priv fn progress(events: std.sync.Sink<BackendEvent>, join_seq: u64, line: str) {
+    let _ = events.try_send(.ModInstall(.Progress { join_seq, line: line.clone() }))
+}
+
+/// Read before the worker forks: the environment is not safe to read from it.
+pub fn mod_tool_dirs(local_app_data: Option<str>) -> ModToolDirs needs { std.sys.Env } {
+    ModToolDirs {
+        steamcmd: tool_dir("OPENARK_STEAMCMD_DIR", local_app_data, "steamcmd")
+        cache: tool_dir("OPENARK_MOD_CACHE_DIR", local_app_data, "mod-cache")
+    }
+}
+
+priv fn tool_dir(override_name: str, local_app_data: Option<str>, leaf: str) -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var(override_name) is .Some(dir) && !dir.is_empty() { return .Some(dir.clone()) }
+    let .Some(base) = local_app_data else { return .None }
+    .Some("${base}\\OpenARK\\${leaf}")
+}
+
+/// The advertised mods of a server, then any other wanted ids with no version asked.
+pub fn wanted_mods(ids: Vec<u64>, host: str, query_port: u16) -> Vec<AdvertisedMod>
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock }
+{
+    let out: Vec<AdvertisedMod> = []
+    if query_port != 0u16 {
+        if query_server_live(host, query_port, 1600u64) is .Some(reply) {
+            if reply.rules is .Some(rules) {
+                for m in rules.mods { out.push(AdvertisedMod { id: m.id, hash: m.hash.clone() }) }
+            }
+        }
+    }
+    for id in ids {
+        let known = for m in out {
+            if m.id == id { break true }
+        } else { false }
+        if !known { out.push(AdvertisedMod { id, hash: "" }) }
+    }
+    out
+}
+
+priv fn run_mod_job(
+    move job: ModJob,
+    local_app_data: Option<str>,
+    dirs: ModToolDirs,
+    events: std.sync.Sink<BackendEvent>,
+    cancel: std.sync.Atomic<u64>,
+) -> ModJobDone
+    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, WinHostSys }
+{
+    let det = detect_steam_install_with_override(local_app_data, job.custom_ark_dir)
+    let installed: Vec<u64> = []
+    let failed: Vec<ModFailure> = []
+    let ids: Vec<u64> = []
+    for id in job.ids { ids.push(id) }
+    if cancel.load(std.sync.Ordering.Relaxed) == job.generation {
+        if dirs.steamcmd is .Some(tool) && dirs.cache is .Some(kept) && !job.ark_dir.is_empty() {
+            let folders = mod_folders(job.ark_dir, det.libraries, det.tiny_dir, tool, kept)
+            let wanted = wanted_mods(job.ids, job.host, job.query_port)
+            for m in wanted {
+                if !ids.contains(m.id) { ids.push(m.id) }
+            }
+            let outcome = install_mods(folders, wanted, job.refresh, |fetch: Vec<AdvertisedMod>| {
+                steamcmd_download(folders.steamcmd, fetch, cancel, job.generation, |line: str| {
+                    progress(events, job.join_seq, line)
+                })
+            }, |line: str| {
+                progress(events, job.join_seq, line)
+            })
+            installed = std.mem.replace(mut outcome.installed, [])
+            failed = std.mem.replace(mut outcome.failed, [])
+        } else {
+            for id in ids { failed.push(ModFailure { id, why: "No ARK folder to install into." }) }
+        }
+    }
+    let cancelled = cancel.load(std.sync.Ordering.Relaxed) != job.generation
+    let steam = detect_steam_install_with_override(local_app_data, job.custom_ark_dir)
+    ModJobDone { ids, installed, failed, cancelled, join_seq: job.join_seq, steam }
+}
+
+pub fn run_mod_install_worker(
+    jobs: std.sync.Channel<ModJob>,
+    events: std.sync.Sink<BackendEvent>,
+    cancel: std.sync.Atomic<u64>,
+    local_app_data: Option<str>,
+    dirs: ModToolDirs,
+) needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, WinHostSys } {
+    loop {
+        let job = try { jobs.recv()? } catch { std.sync.ChannelClosed { .. } => break }
+        let done = run_mod_job(move job, local_app_data, dirs, events, cancel)
+        let _ = events.try_send(.ModInstall(.Done(move done)))
+    }
+}
+
+/// What the install button says for one item; `.None` when there is nothing to do.
+priv fn install_label(s: AppState, id: u64) -> Option<str> {
+    if s.mods_install.done.contains(id) { return .None }
+    let failed = for f in s.mods_install.failed {
+        if f.id == id { break true }
+    } else { false }
+    if failed { return .Some("Retry install") }
+    match mod_status(s.steam.installed_mods, id) {
+        .NotInstalled => .Some("Install")
+        .Downloaded => .Some("Install")
+        .UpdateAvailable => .Some("Update")
+        .Installed => .None
+        .LocalCopy => .None
+    }
+}
+
+pub fn has_mod_install_button(s: AppState, id: u64) -> bool {
+    s.mods_install.active.contains(id) || install_label(s, id).is_some()
+}
+
+/// The install button or its progress, on a Workshop card and the item view.
+pub fn draw_mod_install_button(s: AppState, mut v: ui.View<Msg>, id: u64) {
+    if s.mods_install.active.contains(id) {
+        v.text("inst_busy", "Installing…", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
+    } else if install_label(s, id) is .Some(label) {
+        draw_small_btn(mut v, "inst", label, true, false, .ModInstall(.One(id)))
+    }
+}
+
+/// The Mods page's line for a running or failed install, and what the server's tab still lacks.
+pub fn draw_mod_install_strip(s: AppState, mut v: ui.View<Msg>) {
+    let missing = if s.mod_tab == .SelectedServer { missing_server_mods(s) } else { [] }
+    let busy = s.mods_install.jobs > 0
+    if !busy && missing.is_empty() && s.mods_install.failed.is_empty() { return }
+    let st = v.style(ui.Style { bg: .Some(c_panel()), border: .Some(c_line()), border_w: 1.0, radius: 6.0, pad: ui.Insets { left: 14.0, top: 0.0, right: 6.0, bottom: 0.0 } })
+    v.row("mod_inst", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 10.0, align: .Center, style: st }) { mut v =>
+        if busy {
+            v.text("mi_note", if s.mods_install.note.is_empty() { "Installing mods…" } else { trunc_label(s.mods_install.note, 90) }, st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink()))
+            v.space()
+            draw_btn(mut v, "mi_cancel", "Cancel", .Neutral, .None, .ModInstall(.Cancel))
+            return
+        }
+        if !s.mods_install.failed.is_empty() {
+            v.text("mi_failed", trunc_label(s.mods_install.failed[0].why, 90), st_body(mut v, 13.0, ui.FACE_REGULAR, c_bad()))
+        } else {
+            v.text("mi_left", "${missing.len()} ${if missing.len() == 1 { "mod" } else { "mods" }} not on this PC yet. Playing downloads them too.", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+        }
+        v.space()
+        if !missing.is_empty() { draw_btn(mut v, "mi_missing", "Install missing", .Primary, .None, .ModInstall(.Missing)) }
+    }
+}

@@ -139,7 +139,7 @@ pub fn validate_workshop_mod_builtin(
     let has_info = false
     let corrupt_paths: Vec<str> = []
     walk_mod_validate(
-        mdir.clone(), "", 0u64, 8u64, cap,
+        mdir, "", 0u64, 8u64, cap,
         mut scanned, mut valid_pkgs, mut corrupt_pkgs, mut maps, mut z_chunks,
         mut total_bytes, mut has_info, mut corrupt_paths,
     )
@@ -245,7 +245,7 @@ pub fn audit_mod_pack_builtin(
         let corrupt_pkgs: u64 = 0u64
         let rel_paths: Vec<str> = []
 
-        if find_installed_mod_dir(ark_dir.clone(), steam_root.clone(), mid) is .Some(mdir) {
+        if find_installed_mod_dir(ark_dir, steam_root, mid) is .Some(mdir) {
             walk_mod_audit_files(mdir, "", 0u64, 8u64, cap, mut scanned, mut valid_pkgs, mut corrupt_pkgs, mut rel_paths)
         }
 

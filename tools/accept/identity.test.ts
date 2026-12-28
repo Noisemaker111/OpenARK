@@ -30,8 +30,7 @@ describe("Goldberg rig slots join only offpc testmaps", () => {
     expect(joinRefusal("TheIsland", rows, id)).toContain("a server name is a live map");
   });
 
-  // On the game host itself its address is loopback, which reads as a local clone; rigs only run on the PC.
-  test.skipIf(GAME_HOST === "127.0.0.1")("only a slot with a forced Goldberg Steam ID is checked", () => {
+  test("only a slot with a forced Goldberg Steam ID is checked", () => {
     const dir = mkdtempSync(join(tmpdir(), "rig-gb-"));
     try {
       const live = ["game", "join", `${GAME_HOST}:27015`];
@@ -41,9 +40,6 @@ describe("Goldberg rig slots join only offpc testmaps", () => {
       mkdirSync(settings, { recursive: true });
       writeFileSync(join(settings, "force_steamid.txt"), "76561198999000002\n");
       expect(goldbergSteamId(dir)).toBe("76561198999000002");
-      expect(() => assertJoinable(dir, ["game", "join", "127.0.0.1:0"], () => {
-        throw new Error("local joins must not contact the VPS");
-      })).toThrow(/no matching running rust-loop clone/);
       expect(() => assertJoinable(dir, live, () => rows)).toThrow(/no testmap answers/);
       expect(() => assertJoinable(dir, ["game", "join", `${GAME_HOST}:27042`], () => rows)).not.toThrow();
       expect(() => assertJoinable(dir, ["game", "state"], () => { throw new Error("must not fetch"); })).not.toThrow();

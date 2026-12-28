@@ -18,7 +18,7 @@ namespace blood_ark_server
 pub const STOCK_CHECKSUM_WORLD_SETTINGS: u32 = 0x91685021u32
 pub const STOCK_CHECKSUM_SHOOTER_GAME_STATE: u32 = 0xE00016DEu32
 pub const STOCK_CHECKSUM_DAY_CYCLE_MANAGER: u32 = 0xD405A95Bu32
-pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0xEE48B2E0u32
+pub const STOCK_CHECKSUM_SHOOTER_PLAYER_CONTROLLER: u32 = 0x7DC86414u32
 pub const STOCK_CHECKSUM_SHOOTER_PLAYER_STATE: u32 = 0x286A8470u32
 pub const STOCK_CHECKSUM_SHOOTER_CHARACTER: u32 = 0x3016AB53u32
 pub const STOCK_CHECKSUM_PRIMAL_DINO_CHARACTER: u32 = 0xA27D37A3u32
@@ -95,6 +95,7 @@ pub struct StockNetGuidRegistry {
     pub status_component_archetype: NetworkGuid
     pub inventory_component_class: NetworkGuid
     pub inventory_component_archetype: NetworkGuid
+    pub painting_component_class: NetworkGuid
     pub movement_component_class: NetworkGuid
     pub movement_component_archetype: NetworkGuid
     pub shooter_hud_class: NetworkGuid
@@ -128,6 +129,7 @@ pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGui
     let (_, primal_dino_character_class, primal_dino_character_archetype) = cache.register_class_and_archetype("/Script/ShooterGame", "PrimalDinoCharacter", z)
     let (_, status_component_class, status_component_archetype) = cache.register_class_and_archetype("/Script/ShooterGame", "PrimalCharacterStatusComponent", z)
     let (_, inventory_component_class, inventory_component_archetype) = cache.register_class_and_archetype("/Script/ShooterGame", "PrimalInventoryComponent", z)
+    let (_, painting_component_class, _) = cache.register_class_and_archetype("/Script/ShooterGame", "StructurePaintingComponent", z)
     let (_, shooter_hud_class, _) = cache.register_class_and_archetype("/Script/ShooterGame", "ShooterHUD", z)
     let (_, _, bp_player_controller_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint", "PlayerControllerBlueprint_C", z)
     let (_, _, bp_player_pawn_archetype) = cache.register_class_and_archetype("/Game/PrimalEarth/CoreBlueprints/PlayerPawnTest_Male", "PlayerPawnTest_Male_C", z)
@@ -169,6 +171,7 @@ pub fn StockNetGuidRegistry.register_all(mut cache: NetGuidCache) -> StockNetGui
         status_component_archetype,
         inventory_component_class,
         inventory_component_archetype,
+        painting_component_class,
         movement_component_class,
         movement_component_archetype,
         shooter_hud_class,
@@ -346,7 +349,7 @@ pub fn build_game_state_layout() -> RepLayout {
     l.add(106u16, "ShowAnniversaryContent", .Bool, .InitialOnly)
     l.add(107u16, "bPreventFloatingFoundationsInAir", .Bool, .InitialOnly)
     l.add(108u16, "LevelExperienceRampOverrides", .DynamicArray { elem: .FlattenedStruct { field_count: 3u8 } }, .InitialOnly)
-    l.add(109u16, "OverrideEngramEntries", .DynamicArray { elem: .FlattenedStruct { field_count: 6u8 } }, .InitialOnly)
+    l.add(109u16, "OverrideEngramEntries", .DynamicArray { elem: .Struct { kind: .EngramEntryOverride } }, .InitialOnly)
     l.add(110u16, "PreventDinoTameClassNames", .DynamicArray { elem: .Str }, .InitialOnly)
     l.add(111u16, "ListenServerTetherDistanceMultiplier", .Float, .InitialOnly)
     l.add(112u16, "PGMapName", .Str, .InitialOnly)
@@ -363,7 +366,7 @@ pub fn build_game_state_layout() -> RepLayout {
     l.add(123u16, "ExtinctionEventSecondsRemaining", .Int32, .None)
     l.add(124u16, "bDoExtinctionEvent", .Bool, .InitialOnly)
     l.add(125u16, "DestroyTamesOverLevelClamp", .Int32, .InitialOnly)
-    l.add(126u16, "InventoryComponentAppends", .DynamicArray { elem: .FlattenedStruct { field_count: 10u8 } }, .InitialOnly)
+    l.add(126u16, "InventoryComponentAppends", .DynamicArray { elem: .Struct { kind: .InventoryComponentAppend } }, .InitialOnly)
     l.add(127u16, "bPreventOfflinePvP", .Bool, .InitialOnly)
     l.add(128u16, "bPvPDinoDecay", .Bool, .InitialOnly)
     l.add(129u16, "bAllowUnclaimDinosConfig", .Bool, .InitialOnly)
@@ -474,7 +477,7 @@ pub fn build_player_controller_layout() -> RepLayout {
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
 pub fn build_player_controller_net_cache() -> ClassNetCache {
     let c = ClassNetCache.new("ShooterPlayerController", 117u32, 362u32)
-    add_craft_queue_rpcs(mut c); add_travel_rpcs(mut c); add_admin_rpcs(mut c); add_cryopod_rpcs(mut c); add_join_rpcs(mut c); add_net_exec_rpc(mut c)
+    add_craft_queue_rpcs(mut c); add_travel_rpcs(mut c); add_admin_rpcs(mut c); add_cryopod_rpcs(mut c); add_join_rpcs(mut c); add_net_exec_rpc(mut c); add_effect_rpcs(mut c)
     let p_35 = Vec.with_capacity<RpcParamDef>(1u64)
     p_35.push(RpcParamDef { name: "Cap", ty: .Int32 })
     c.add_rpc(35u32, "ClientCapBandwidth", 0x01020CC0u32, move p_35)
@@ -859,7 +862,7 @@ pub fn build_shooter_character_layout() -> RepLayout {
     l.add(63u16, "NetDynamicMusicSound", .Object, .InitialOnly)
     l.add(64u16, "MountedDino", .Object, .None)
     l.add(65u16, "ReplicatedRagdollPositions", .DynamicArray { elem: .VectorQuantizeWhole }, .InitialOnly)
-    l.add(66u16, "ReplicatedRagdollRotations", .DynamicArray { elem: .RotatorShort }, .InitialOnly)
+    l.add(66u16, "ReplicatedRagdollRotations", .DynamicArray { elem: .RotatorBytes }, .InitialOnly)
     l.add(67u16, "CorpseDestructionTime", .Double, .None)
     l.add(68u16, "PaintingComponent", .Object, .None)
     l.add(69u16, "TribeGroupInventoryRank", .Byte, .InitialOnly)
@@ -997,7 +1000,7 @@ pub fn build_dino_character_layout() -> RepLayout {
     l.add(63u16, "NetDynamicMusicSound", .Object, .None)
     l.add(64u16, "MountedDino", .Object, .None)
     l.add(65u16, "ReplicatedRagdollPositions", .DynamicArray { elem: .VectorQuantizeWhole }, .InitialOnly)
-    l.add(66u16, "ReplicatedRagdollRotations", .DynamicArray { elem: .RotatorShort }, .InitialOnly)
+    l.add(66u16, "ReplicatedRagdollRotations", .DynamicArray { elem: .RotatorBytes }, .InitialOnly)
     l.add(67u16, "CorpseDestructionTime", .Double, .None)
     l.add(68u16, "PaintingComponent", .Object, .None)
     l.add(69u16, "TribeGroupInventoryRank", .Byte, .InitialOnly)

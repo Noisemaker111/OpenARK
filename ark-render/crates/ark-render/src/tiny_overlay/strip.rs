@@ -328,6 +328,7 @@ fn build_captions(snap: &JoinSnapshot, stage_elapsed_s: u64) -> (String, String,
         }
         _ => {
             let note = match snap.substate {
+                _ if ark_contracts::join::game_is_loading(snap) => "Loading ARK's game files",
                 StageSubstate::ConnectOpenSent => "Opening connection",
                 StageSubstate::ConnectBrowseEntered => "Starting network travel",
                 StageSubstate::ConnectChallenge => "Server challenge",

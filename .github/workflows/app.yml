@@ -1,0 +1,56 @@
+name: app
+# The desktop app is Windows-only, so the Linux job never compiles it. A change to it runs its tests here, in under a
+# minute; the optimized exe, the client beside it and what they cost the PC are proven once, by the release.
+# checks.yml calls it: the queue waits for that workflow only, so a build of its own could fail after the merge.
+on:
+  workflow_call:
+    inputs:
+      app: { type: boolean, default: true }
+      client: { type: boolean, default: false }
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  app:
+    if: inputs.app != false
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            openark-blood-ui
+            .github/actions/app-blood
+      - uses: ./.github/actions/app-blood
+      - name: Date each file by its content
+        # Blood keeps what it compiled, and a test's result, while the files it came from keep their dates.
+        shell: bash
+        run: git ls-files -sz openark-blood-ui | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - uses: actions/cache/restore@v4 # warm.yml saves it on trunk
+        with:
+          path: |
+            ~/.cache/blood
+            ~/AppData/Local/blood
+            openark-blood-ui/.blood
+          key: app-for-${{ github.sha }}
+          restore-keys: app-for-
+      - name: Compile the app and run its tests
+        working-directory: openark-blood-ui
+        shell: bash
+        run: blood pkg fetch && blood test
+  # The client's own checks never build it for Windows, where players run it.
+  client:
+    if: inputs.client
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/app-blood
+      - shell: pwsh
+        run: ./openark-blood-ui/package-client.ps1 -BuildDir "$env:RUNNER_TEMP\client-build" -ReleaseDir "$env:RUNNER_TEMP\client-release"

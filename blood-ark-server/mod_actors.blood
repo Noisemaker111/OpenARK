@@ -4,7 +4,7 @@ namespace blood_ark_server
 
 /// Where the server puts a mod's extra singleton.
 /// @derived the six recordings of the real server: SPlusGlobalActor_C and ShinyCCA_C both spawn at (2, 1, 5)
-priv const MOD_SINGLETON_AT: Vec3 = Vec3 { x: 2.0f32, y: 1.0f32, z: 5.0f32 }
+const MOD_SINGLETON_AT: Vec3 = Vec3 { x: 2.0f32, y: 1.0f32, z: 5.0f32 }
 
 /// Longest a mod's start-up delays are followed.
 priv const MOD_START_SECONDS: i32 = 30i32
@@ -18,6 +18,8 @@ pub struct ModActor {
     pub guid: NetworkGuid
     pub archetype: NetworkGuid
     pub at: Vec3
+    pub layout: RepLayout
+    pub values: Vec<RepPropValue>
 }
 
 /// Reads every loaded mod's singletons and starts them once, in a Blueprint runtime of their own, to
@@ -32,19 +34,103 @@ pub fn ArkServer.load_mod_actors(mut srv: ArkServer, roots: ArkMapRoots) needs {
         push_class_chain(roots, package_of_class_path(game_data), mut chain)
         let singletons = chain_packages(chain, "ServerExtraWorldSingletonActorClasses")
         for i in 0..singletons.len() {
-            // `AActor::bReplicates` is off until a class turns it on.
-            if read_cooked_class_bool(roots, singletons[i], "bReplicates") == .Some(true) { srv.add_mod_actor(singletons[i], MOD_SINGLETON_AT) }
             srv.start_mod_singleton(roots, singletons[i], swaps)
         }
     }
 }
 
+/// Converts a live BPVM property value into its replicated wire value.
+/// @derived ShooterGameServer.pdb UProperty::NetSerializeItem
+fn bpvm_to_rep_value(val: blood_ark_bpvm.Value, ty: RepPropType) -> Option<RepPropValue> {
+    match (ty, val) {
+        (.Bool, .Bool(b)) => .Some(.Bool { v: b })
+        (.Int32, .Int(n)) => .Some(.Int32 { v: n })
+        (.Float, .Float(f)) => .Some(.Float { v: f })
+        (.Double, .Double(d)) => .Some(.Double { v: d })
+        (.Double, .Float(f)) => .Some(.Double { v: f.to_f64() })
+        (.Str, .Str(s)) => .Some(.Str { v: s.clone() })
+        (.DynamicArray { elem }, .Array(items)) => {
+            let out = Vec.with_capacity<RepPropValue>(items.len())
+            for i in 0..items.len() {
+                let v: Option<RepPropValue> = match (elem, items[i].clone()) {
+                    (.Int32, .Int(n)) => .Some(.Int32 { v: n })
+                    (.Float, .Float(f)) => .Some(.Float { v: f })
+                    (.Str, .Str(s)) => .Some(.Str { v: s.clone() })
+                    _ => .None
+                }
+                let .Some(rv) = v else { return .None }
+                out.push(rv)
+            }
+            .Some(.Array { items: move out })
+        }
+        _ => .None
+    }
+}
+
+/// Builds a Blueprint `Actor` subclass's `FRepLayout` (native handles 1..16 plus its own `CPF_NET`
+/// properties) and fills live values from its post-`ReceiveBeginPlay` BPVM object.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910), AActor::BeginPlay
+priv fn build_mod_actor_state(
+    roots: ArkMapRoots,
+    package: str,
+    rt: ServerBpRuntime,
+    oid: Option<blood_ark_bpvm.ObjectId>,
+) -> (RepLayout, Vec<RepPropValue>) needs { std.sys.Fs } {
+    let layout = build_projectile_layout()
+    // @derived ShooterGameServer.pdb AActor::AActor Blueprint Actor subclasses start with RemoteRole = ROLE_None (0)
+    layout.named_starts_as("RemoteRole", .Byte { v: 0u8 })
+    let packages = Vec.new<str>()
+    let cur = package.clone()
+    while !cur.is_empty() && packages.len() < 12u64 {
+        let .Some(class) = read_cooked_class(roots, cur) else { break }
+        packages.push(cur)
+        cur = class.parent.clone()
+    }
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut chain)
+    let handle = 17u16
+    let known = true
+    for k in 0..packages.len() {
+        let .Some(raw) = read_cooked_package(roots, packages[packages.len() - 1u64 - k]) else { break }
+        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let own = declared_net_properties(pkg, raw.view_of())
+        for i in 0..own.len() {
+            if !known { break }
+            if wire_type(own[i].kind, own[i].inner) is .Some(ty) {
+                layout.add(handle, own[i].name.clone(), ty, .None)
+                layout.starts_as(class_default(chain, own[i].name, ty))
+            }
+            known = takes_one_handle(own[i].kind, own[i].inner)
+            handle += 1u16
+        }
+    }
+    let vals = layout.default_values()
+    let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
+    let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+    if oid is .Some(id) {
+        for i in 0..layout.properties.len() {
+            if layout.properties[i].handle < 17u16 { continue }
+            let pname = layout.properties[i].name.clone()
+            let prop_opt: Option<blood_ark_bpvm.Value> = try {
+                .Some(rt.host.memory.get_property(id, pname)?)
+            } catch { _ => .None }
+            if prop_opt is .Some(bv) {
+                if bpvm_to_rep_value(bv, layout.properties[i].ty) is .Some(rv) {
+                    vals[i] = move rv
+                }
+            }
+        }
+    }
+    (move layout, move vals)
+}
+
 /// @derived ShooterGameServer.pdb UWorld::SpawnActor
-priv fn ArkServer.add_mod_actor(mut srv: ArkServer, package: str, at: Vec3) {
+priv fn ArkServer.add_mod_actor(mut srv: ArkServer, roots: ArkMapRoots, package: str, at: Vec3, rt: ServerBpRuntime, oid: Option<blood_ark_bpvm.ObjectId>) needs { std.sys.Fs } {
     let class = class_name_of(package)
-    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class, Guid.zero())
+    let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package.clone(), class.clone(), Guid.zero())
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "ModActor_$class")
-    srv.mod_actors.push(ModActor { guid, archetype, at })
+    let (layout, values) = build_mod_actor_state(roots, package, rt, oid)
+    srv.mod_actors.push(ModActor { guid, archetype, at, layout: move layout, values: move values })
 }
 
 /// Runs the singleton's `ReceiveBeginPlay` in a world that already has a survivor, and keeps the actors
@@ -60,15 +146,19 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
     let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
     let named = named_classes(raw, pkg)
     let rt = ServerBpRuntime.new(srv.a2s_state.is_pve)
+    rt.take_settings(srv.script_settings)
     let packages = Map.new<str, str>()
     note_class_package(mut packages, package)
     for i in 0..named.len() { note_class_package(mut packages, named[i]) }
     rt.take_item_swaps(swaps, mut packages)
     let resident = rt.spawn_bp_actor("ShooterCharacter", MOD_SINGLETON_AT, .None)
+    let singleton_id: Option<blood_ark_bpvm.ObjectId> = .None
     let ran: Result<bool, str> = try {
         let _ = rt.load_uasset_file(path)?
         for i in 0..named.len() { rt.load_class_chain(roots, named[i])? }
         let id = rt.spawn_bp_actor(class.clone(), MOD_SINGLETON_AT, .None)
+        singleton_id = .Some(id)
+        rt.construct(id, class)?
         let _ = rt.call_function(id, "ReceiveBeginPlay", Vec.new<blood_ark_bpvm.Value>())?
         // A mod's start waits a few times before it is done.
         for _ in 0..MOD_START_SECONDS {
@@ -81,6 +171,10 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
         e => .Err("$e")
     }
     if ran is .Err(detail) { srv.not_1to1("bp:$class", detail) }
+    // `AActor::bReplicates` is off until a class turns it on.
+    if read_cooked_class_bool(roots, package.clone(), "bReplicates") == .Some(true) {
+        srv.add_mod_actor(roots, package.clone(), MOD_SINGLETON_AT, rt, singleton_id)
+    }
     let given = buffs_given(rt, resident, named)
     for i in 0..given.len() {
         if !srv.resident_buffs.contains(given[i]) && !kept_from_others(roots, given[i]) { srv.resident_buffs.push(given[i].clone()) }
@@ -97,14 +191,19 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
         let index = -1i32 - i.to_i64().to_i32()
         let name = import_object_name(pkg, index)
         if !name.ends_with("_C") || name == class { continue }
-        let made: Option<Vec3> = for id in 1u64..=rt.host.memory.objects.len() {
+        let made: Option<(blood_ark_bpvm.ObjectId, Vec3)> = for id in 1u64..=rt.host.memory.objects.len() {
             let .Some(o) = rt.host.memory.objects.get_view(id) else { continue }
             if o.class_name != name { continue }
-            if rt.host.transforms.lookup(id) is .Some(t) { break .Some(Vec3.new(t.translation.x, t.translation.y, t.translation.z)) }
+            if rt.host.transforms.lookup(id) is .Some(t) { break .Some((blood_ark_bpvm.ObjectId { id }, Vec3.new(t.translation.x, t.translation.y, t.translation.z))) }
         } else { .None }
-        let .Some(at) = made else { continue }
+        let .Some((child_id, at)) = made else { continue }
         let spawned = import_package_path(pkg, index)
-        if read_cooked_class_bool(roots, spawned, "bReplicates") == .Some(true) { srv.add_mod_actor(spawned, at) }
+        let _ = try {
+            rt.construct(child_id, name)?
+            let _ = rt.call_function(child_id, "ReceiveBeginPlay", Vec.new<blood_ark_bpvm.Value>())?
+            true
+        } catch { _ => false }
+        if read_cooked_class_bool(roots, spawned.clone(), "bReplicates") == .Some(true) { srv.add_mod_actor(roots, spawned, at, rt, .Some(child_id)) }
     }
     // Clients can only ask something of the buffs it gave. What it told them before anyone was here reached nobody.
     if !asked { return }
@@ -195,10 +294,8 @@ pub fn ArkServer.replicate_mod_actors(mut srv: ArkServer, pi: u64) {
     while srv.peers[pi].view.mod_actors < srv.mod_actors.len() {
         let i = srv.peers[pi].view.mod_actors
         srv.peers[pi].view.mod_actors = i + 1u64
-        let layout = build_projectile_layout()
-        let vals = layout.default_values()
-        let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
-        let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
+        let layout = srv.mod_actors[i].layout.clone()
+        let vals = srv.mod_actors[i].values.clone()
         let guid = srv.mod_actors[i].guid
         let ch = ActorChannel.new(srv.take_channel(pi), guid, layout)
         let spawn = ActorSpawnHeader.dynamic(guid, srv.mod_actors[i].archetype, srv.mod_actors[i].at, Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 })

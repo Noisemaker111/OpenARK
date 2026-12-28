@@ -1,0 +1,319 @@
+namespace openark_ui
+
+// Installing Workshop mods the way v0.1.20 did (`workshop_install.rs`, `steamcmd.rs`), for any
+// mod id. Sources, in order: the folder itself, another install on this PC, the version cache, a
+// download Steam already made, then Valve's SteamCMD signed in as `anonymous`. The player never
+// signs in, and nothing in Steam's own folders is written.
+
+priv const STEAMCMD_ZIP_URL: str = "https://steamcdn-a.akamaihd.net/client/installer/steamcmd.zip"
+priv const STEAMCMD_ZIP_MAX: u64 = 67_108_864u64
+priv const STEAMCMD_LIMIT_MS: u64 = 7_200_000u64
+priv const WORKSHOP_CONTENT: str = "steamapps\\workshop\\content\\346110"
+
+/// Where one install reads and writes.
+pub struct ModFolders {
+    /// The `Content\Mods` of the ARK being installed into.
+    pub target: str
+    /// Other installs' `Content\Mods`.
+    pub copies: Vec<str>
+    /// Steam libraries' downloaded Workshop items.
+    pub downloads: Vec<str>
+    /// SteamCMD's own folder.
+    pub steamcmd: str
+    /// Every installed version, kept by GUID.
+    pub cache: str
+}
+
+pub enum ModSource {
+    Present
+    CopyFrom(str)
+    Unpack(str)
+    SteamCmd
+}
+
+pub struct ModFailure {
+    pub id: u64
+    pub why: str
+}
+
+pub struct ModOutcome {
+    pub installed: Vec<u64>
+    pub present: Vec<u64>
+    pub failed: Vec<ModFailure>
+}
+
+/// Mods OpenARK ships itself (`BUILTIN_MODS_JSON` in `blood/panel/builtin_mods.blood`). A server
+/// advertises them, but the Workshop has none of them: the in-game client writes them.
+pub fn is_builtin_mod(id: u64) -> bool { id == 999000095u64 }
+
+priv fn workshop_only(wanted: Vec<AdvertisedMod>) -> Vec<AdvertisedMod> {
+    let out: Vec<AdvertisedMod> = []
+    for m in wanted {
+        if is_builtin_mod(m.id) { continue }
+        out.push(wanted_copy(m))
+    }
+    out
+}
+
+pub fn ark_mods_dir(ark_dir: str) -> str { "${ark_dir}\\ShooterGame\\Content\\Mods" }
+
+/// The folders for installing into `ark_dir`. `downloads_root` is `%LOCALAPPDATA%\OpenARK`.
+pub fn mod_folders(
+    ark_dir: str,
+    libraries: Vec<str>,
+    tiny_dir: Option<str>,
+    steamcmd: str,
+    cache: str,
+) -> ModFolders {
+    let target = ark_mods_dir(ark_dir)
+    let copies: Vec<str> = []
+    let downloads: Vec<str> = []
+    for lib in libraries {
+        let full = ark_mods_dir("${lib}\\steamapps\\common\\ARK")
+        if !eq_ascii_ci(full, target) { copies.push(full) }
+        downloads.push("${lib}\\${WORKSHOP_CONTENT}")
+    }
+    if tiny_dir is .Some(dir) {
+        let tiny = ark_mods_dir(dir)
+        if !eq_ascii_ci(tiny, target) { copies.push(tiny) }
+    }
+    ModFolders { target, copies, downloads, steamcmd: steamcmd.clone(), cache: cache.clone() }
+}
+
+pub fn steamcmd_tree(steamcmd: str, id: u64) -> str { "${steamcmd}\\${WORKSHOP_CONTENT}\\${id}" }
+
+priv fn steamcmd_tree_ready(steamcmd: str, id: u64) -> bool needs { std.sys.Fs } {
+    mod_tree_root(steamcmd_tree(steamcmd, id)).is_some()
+}
+
+priv fn steamcmd_has(steamcmd: str, m: AdvertisedMod) -> bool needs { std.sys.Fs } {
+    steamcmd_tree_ready(steamcmd, m.id) && mod_version_ok(m.hash, mod_tree_guid(steamcmd_tree(steamcmd, m.id)))
+}
+
+priv fn cache_dir(cache: str, id: u64, guid: str) -> str { "${cache}\\${id}\\${ascii_upper(guid)}" }
+
+/// Where one wanted mod comes from. `refresh` skips every local copy, to take Steam's latest.
+pub fn plan_mod(folders: ModFolders, m: AdvertisedMod, refresh: bool) -> ModSource needs { std.sys.Fs } {
+    if refresh { return .SteamCmd }
+    if mod_ready_at(folders.target, m.id, m.hash) { return .Present }
+    for dir in folders.copies {
+        if mod_ready_at(dir, m.id, m.hash) { return .CopyFrom(dir.clone()) }
+    }
+    if !m.hash.is_empty() {
+        let kept = cache_dir(folders.cache, m.id, m.hash)
+        if mod_installed_at(kept, m.id) { return .CopyFrom(kept) }
+    }
+    for dir in folders.downloads {
+        let tree = "${dir}\\${m.id}"
+        if mod_tree_root(tree).is_some() && mod_version_ok(m.hash, mod_tree_guid(tree)) { return .Unpack(tree) }
+    }
+    .SteamCmd
+}
+
+/// Keeps the installed version, so a reinstall needs no network. A mod with no GUID is not kept.
+priv fn keep_version(folders: ModFolders, id: u64) -> bool needs { std.sys.Fs } {
+    let .Some(guid) = mods_dir_guid(folders.target, id) else { return false }
+    let kept = cache_dir(folders.cache, id, guid)
+    if mod_installed_at(kept, id) { return true }
+    mod_make_dirs(kept) && copy_mod_pair(folders.target, kept, id).is_ok()
+}
+
+priv fn wanted_copy(m: AdvertisedMod) -> AdvertisedMod { AdvertisedMod { id: m.id, hash: m.hash.clone() } }
+
+/// Installs every wanted mod. `download` puts the listed items into SteamCMD's folder in one run;
+/// `report` gets one line per step.
+pub fn install_mods(
+    folders: ModFolders,
+    advertised: Vec<AdvertisedMod>,
+    refresh: bool,
+    download: (Vec<AdvertisedMod>) -> Result<(), str>,
+    report: (str) -> (),
+) -> ModOutcome needs { std.sys.Fs } {
+    let wanted = workshop_only(advertised)
+    let out = ModOutcome { installed: [], present: [], failed: [] }
+    if !mod_make_dirs(folders.target) {
+        for m in wanted { out.failed.push(ModFailure { id: m.id, why: "Could not create ${folders.target}." }) }
+        return out
+    }
+    let sources: Vec<ModSource> = []
+    let fetch: Vec<AdvertisedMod> = []
+    for m in wanted {
+        let source = plan_mod(folders, m, refresh)
+        if source is .SteamCmd && (refresh || !steamcmd_has(folders.steamcmd, m)) { fetch.push(wanted_copy(m)) }
+        sources.push(move source)
+    }
+    let download_error = ""
+    if !fetch.is_empty() {
+        if download(fetch) is .Err(why) { download_error = why }
+    }
+    for i in 0..wanted.len() {
+        let id = wanted[i].id
+        let result: Result<bool, str> = match sources[i] {
+            .Present => .Ok(false)
+            .CopyFrom(dir) => {
+                report("Copying mod ${id} from this PC…")
+                match copy_mod_pair(dir, folders.target, id) {
+                    .Ok(_) => .Ok(true)
+                    .Err(why) => .Err(why)
+                }
+            }
+            .Unpack(tree) => {
+                report("Unpacking mod ${id} from Steam's download…")
+                match unpack_mod_tree(tree, folders.target, id) {
+                    .Ok(_) => .Ok(true)
+                    .Err(why) => .Err(why)
+                }
+            }
+            .SteamCmd => {
+                // A refresh that failed must not pass off the old download as the new version.
+                if !steamcmd_tree_ready(folders.steamcmd, id) || (refresh && !download_error.is_empty()) {
+                    .Err(if download_error.is_empty() { "Steam did not send mod ${id}. It may be private or removed." } else { download_error.clone() })
+                } else {
+                    report("Unpacking mod ${id}…")
+                    match unpack_mod_tree(steamcmd_tree(folders.steamcmd, id), folders.target, id) {
+                        .Ok(_) => .Ok(true)
+                        .Err(why) => .Err(why)
+                    }
+                }
+            }
+        }
+        match move result {
+            .Ok(fresh) => {
+                let _ = keep_version(folders, id)
+                if fresh { out.installed.push(id) } else { out.present.push(id) }
+            }
+            .Err(why) => out.failed.push(ModFailure { id, why })
+        }
+    }
+    out
+}
+
+/// Every item Steam records for ARK, downloaded or only subscribed.
+pub fn subscribed_mod_ids(acf: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let doc = parse_vdf(acf)
+    let .Some(root) = doc.find_child(-1i64, "AppWorkshop") else { return out }
+    for section in ["WorkshopItemsInstalled", "WorkshopItemDetails"] {
+        let .Some(at) = doc.find_child(root, section) else { continue }
+        for i in 0..doc.nodes.len() {
+            if doc.nodes[i].parent != at { continue }
+            let id = try { std.num.parse_u64(doc.nodes[i].key.trim())? } catch {
+                std.Malformed { .. } => 0u64
+                std.Overflow { .. } => 0u64
+            }
+            if id > 0 && !out.contains(id) { out.push(id) }
+        }
+    }
+    out
+}
+
+pub fn steamcmd_command_line(exe: str, wanted: Vec<AdvertisedMod>) -> str {
+    let parts: Vec<str> = ["\"${exe}\" +login anonymous"]
+    for m in wanted { parts.push("+workshop_download_item ${ASE_APP_ID} ${m.id}") }
+    parts.push("+quit")
+    std.text.join(parts, " ")
+}
+
+/// Writes SteamCMD's zip into `dir`; entries that would leave the folder are skipped.
+pub fn extract_steamcmd(data: [u8], dir: str) -> Result<(), str> needs { std.sys.Fs } {
+    let damaged = "The SteamCMD download from Steam is damaged."
+    let archive = try { zip.Archive.from_bytes(data)? } catch {
+        _ => return .Err(damaged)
+    }
+    for entry in archive.entries() {
+        let .Some(rel) = safe_depot_rel(entry.path) else { continue }
+        let plain = try { archive.bytes(entry.path, zip.Options.default())? } catch {
+            _ => return .Err(damaged)
+        }
+        let dest = "${dir}\\${rel}"
+        let ok = try {
+            if path_parent_dir(dest) is .Some(parent) { std.sys.Fs.make_dir_all(parent)? }
+            std.sys.Fs.write(dest, plain)?
+            true
+        } catch { std.sys.IoError { .. } => false }
+        if !ok { return .Err("Could not unpack SteamCMD into ${dir}.") }
+    }
+    .Ok(())
+}
+
+priv fn ensure_steamcmd(dir: str) -> Result<str, str> needs { std.sys.Fs, WinHostSys } {
+    let exe = "${dir}\\steamcmd.exe"
+    if mod_path_exists(exe) { return .Ok(exe) }
+    let .Some(data) = win_https_get_bytes(STEAMCMD_ZIP_URL, STEAMCMD_ZIP_MAX, 120000u32) else {
+        return .Err("Could not download SteamCMD from Steam. Check your connection and try again.")
+    }
+    if !mod_make_dirs(dir) { return .Err("Could not create ${dir}.") }
+    if extract_steamcmd(data.view_of(), dir) is .Err(why) { return .Err(why) }
+    if !mod_path_exists(exe) { return .Err("The SteamCMD download did not contain steamcmd.exe.") }
+    .Ok(exe)
+}
+
+priv fn count_ready(dir: str, wanted: Vec<AdvertisedMod>) -> u64 needs { std.sys.Fs } {
+    let n: u64 = 0
+    for m in wanted {
+        if steamcmd_has(dir, m) { n += 1 }
+    }
+    n
+}
+
+/// One SteamCMD process for the whole batch, stopped when `generation` moves on.
+priv fn run_steamcmd(
+    exe: str,
+    dir: str,
+    wanted: Vec<AdvertisedMod>,
+    cancel: std.sync.Atomic<u64>,
+    generation: u64,
+    report: (str) -> (),
+) -> Result<(), str> needs { std.sys.Fs, WinHostSys } {
+    let pid = match win_spawn_process(exe, steamcmd_command_line(exe, wanted), dir, true) {
+        .Ok(p) => p
+        .Err(code) => return .Err("Could not start SteamCMD (Windows error ${code}).")
+    }
+    let word = if wanted.len() == 1 { "mod" } else { "mods" }
+    let waited: u64 = 0
+    let shown: u64 = 0
+    report("Downloading ${wanted.len()} ${word} from Steam…")
+    while win_process_alive(pid) {
+        if cancel.load(std.sync.Ordering.Relaxed) != generation || waited >= STEAMCMD_LIMIT_MS {
+            let _ = win_terminate_process(pid)
+            return .Err(if waited >= STEAMCMD_LIMIT_MS { "Steam's download took too long." } else { "Cancelled." })
+        }
+        WinHostSys.sleep(500u32)
+        waited += 500
+        let ready = count_ready(dir, wanted)
+        if ready != shown {
+            shown = ready
+            report("Downloading ${word} from Steam: ${ready} of ${wanted.len()} done…")
+        }
+    }
+    .Ok(())
+}
+
+priv fn any_tree(dir: str, wanted: Vec<AdvertisedMod>) -> bool needs { std.sys.Fs } {
+    for m in wanted {
+        if steamcmd_tree_ready(dir, m.id) { return true }
+    }
+    false
+}
+
+/// Downloads `wanted` into SteamCMD's folder, getting SteamCMD from Valve on first need.
+pub fn steamcmd_download(
+    dir: str,
+    wanted: Vec<AdvertisedMod>,
+    cancel: std.sync.Atomic<u64>,
+    generation: u64,
+    report: (str) -> (),
+) -> Result<(), str> needs { std.sys.Fs, WinHostSys } {
+    report("Getting SteamCMD ready…")
+    let exe = match ensure_steamcmd(dir) {
+        .Ok(e) => e
+        .Err(why) => return .Err(why)
+    }
+    if run_steamcmd(exe, dir, wanted, cancel, generation, report) is .Err(why) { return .Err(why) }
+    // A new SteamCMD folder updates itself on its first run and can exit without downloading.
+    if !any_tree(dir, wanted) {
+        if run_steamcmd(exe, dir, wanted, cancel, generation, report) is .Err(why) { return .Err(why) }
+    }
+    if !any_tree(dir, wanted) { return .Err("Steam did not send any of the mods. SteamCMD's log is in ${dir}\\logs.") }
+    .Ok(())
+}

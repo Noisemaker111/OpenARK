@@ -37,6 +37,16 @@
 //!      every other case (idle menu, 0-mod join, local `--map`), so nothing ever
 //!      enters `BeginPlay` with `PrimalGameData == NULL`. A call deferred during a
 //!      download is replayed once the download ends (see `replay_deferred_media`).
+//!    - The media is about 29,000 package files, opened one at a time on the game's own
+//!      thread. A first open costs up to 10-16 ms on a busy PC, which froze the menu for
+//!      57 s and a join for 172 s (Dec 26). On Tiny the menu's call is also held while the
+//!      open-ahead workers go over those files (`loadfix::walk_packages`). Browse starts a
+//!      held load at once, so a join sees stock's order. The walk itself starts on the first
+//!      frame: a join from the app leaves the menu before `LoadGameMedia` is ever called, and
+//!      then loaded all of it with nothing opened ahead.
+//! 4. `UPrimalGlobals::FinishLoadGameMedia` (0x8256a0): what Join calls to finish that load
+//!    before anything is sent to the server. It is profiled as a load, and its files are
+//!    opened ahead too.
 
 use core::ffi::c_void;
 use std::path::Path;
@@ -49,6 +59,9 @@ use game_toolkit::ptr::GamePtr;
 const SYM_UPDATE_ITEM_INSTALL: &str = "?UpdateItemInstall@FSteamWorkshop@@AEAA_NAEAUFInstalledItemInfo@@@Z";
 const SYM_GET_STATUS: &str = "?GetStatus@FSteamWorkshop@@QEAAX_KAEAW4ModItemStatus@@AEA_K2@Z";
 const SYM_VT_GAME_INSTANCE: &str = "??_7UShooterGameInstance@@6BUObject@@@";
+const SYM_FINISH_LOAD_GAME_MEDIA: &str = "?FinishLoadGameMedia@UPrimalGlobals@@QEAAXXZ";
+/// The package `AsyncLoadGameMedia` loads by name, beside the `PrimalGameDataAsset` ones.
+const MESH_BUNDLE: &str = "/Game/PrimalEarth/CoreBlueprints/MESHBUNDLE";
 const SLOT_LOAD_GAME_MEDIA: usize = 84; // 0x2A0 / 8 -> UShooterGameInstance::LoadGameMedia (0x00f06340)
 
 const IS_READY: i32 = 1;
@@ -62,6 +75,10 @@ const UPDATE_ITEM_INSTALL_PROLOGUE: [u8; 14] = [0x40, 0x55, 0x53, 0x57, 0x41, 0x
 /// Detour target prologue (0x3aab510): mov [rsp+18h],rbx; push rbp; push rsi; push rdi; push r12; push r15; sub rsp,40h.
 const GET_STATUS_PROLOGUE: [u8; 16] = [0x48, 0x89, 0x5c, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x57, 0x48, 0x83, 0xec, 0x40];
 
+/// Detour target prologue (0x8256a0): mov [rsp+8],rcx; sub rsp,0B8h; mov rax,[rsp+0C0h].
+const FINISH_LOAD_GAME_MEDIA_PROLOGUE: [u8; 20] =
+    [0x48, 0x89, 0x4c, 0x24, 0x08, 0x48, 0x81, 0xec, 0xb8, 0x00, 0x00, 0x00, 0x48, 0x8b, 0x84, 0x24, 0xc0, 0x00, 0x00, 0x00];
+
 type UpdateItemInstallFn = unsafe extern "system" fn(*mut c_void, *mut u8) -> bool;
 type GetStatusFn = unsafe extern "system" fn(*mut c_void, u64, *mut i32, *mut u64, *mut u64);
 type LoadGameMediaFn = unsafe extern "system" fn(*mut c_void);
@@ -69,14 +86,17 @@ type LoadGameMediaFn = unsafe extern "system" fn(*mut c_void);
 static ORIG: OrigSlot<UpdateItemInstallFn> = OrigSlot::new();
 static ORIG_GET_STATUS: OrigSlot<GetStatusFn> = OrigSlot::new();
 static ORIG_LOAD_GAME_MEDIA: AtomicUsize = AtomicUsize::new(0);
+static ORIG_FINISH_LOAD_GAME_MEDIA: OrigSlot<LoadGameMediaFn> = OrigSlot::new();
 static HOOKED: AtomicBool = AtomicBool::new(false);
 static LOGGED_READY: AtomicBool = AtomicBool::new(false);
 static LOGGED_GET_STATUS: AtomicBool = AtomicBool::new(false);
 static LOGGED_DEFERRED_MEDIA: AtomicBool = AtomicBool::new(false);
-/// GameInstance `this` of a `LoadGameMedia` call deferred during a mod download,
-/// replayed by `replay_deferred_media` once the download ends. 0 = nothing deferred.
+/// GameInstance `this` of a `LoadGameMedia` call held for a mod download or for the
+/// open-ahead walk, replayed by `replay_deferred_media`. 0 = nothing held.
 static DEFERRED_MEDIA_THIS: AtomicUsize = AtomicUsize::new(0);
 static ARK_IN_STEAM: OnceLock<bool> = OnceLock::new();
+/// The core data's files are being opened ahead (once per run).
+static MEDIA_WALKED: AtomicBool = AtomicBool::new(false);
 
 fn ark_in_steam() -> bool {
     *ARK_IN_STEAM.get_or_init(super::anon::ark_installed_in_steam)
@@ -112,7 +132,8 @@ pub fn should_override_status_ready(stock_status: i32, complete_on_disk: bool, a
     stock_status != IS_READY && !ark_installed_in_steam && complete_on_disk
 }
 
-/// Pure decision for speculative MainMenu `LoadGameMedia`: defer ONLY while `modsync`
+/// Pure decision for speculative MainMenu `LoadGameMedia`: defer while its files are still
+/// being opened ahead (`walking`; Browse starts a held load itself), or while `modsync`
 /// is actively downloading a batch that has mods pending. A modded join's
 /// `UShooterEngine::LoadGameMods` then loads the media itself (`ModList.Num() > 0`),
 /// so the MainMenu never freezes for 74–104 s during the download. In every other
@@ -121,15 +142,53 @@ pub fn should_override_status_ready(stock_status: i32, complete_on_disk: bool, a
 /// 0 mods, so deferring there leaves `UPrimalGlobals::PrimalGameData` `NULL` and
 /// crashes `AShooterGameState::BeginPlay`. Fail-open to stock whenever the pending
 /// count is not proven nonzero.
-pub fn should_defer_menu_media(modsync_downloading: bool, pending_mods: usize) -> bool {
-    modsync_downloading && pending_mods > 0
+pub fn should_defer_menu_media(modsync_downloading: bool, pending_mods: usize, walking: bool) -> bool {
+    walking || (modsync_downloading && pending_mods > 0)
 }
 
 /// Pure decision for replaying a `LoadGameMedia` call deferred during a download:
 /// replay as soon as the deferral reason is gone, so a cancelled modded join can
 /// never leave the client media-less for its next (possibly 0-mod) travel.
-pub fn should_replay_deferred(deferred: bool, modsync_downloading: bool, pending_mods: usize) -> bool {
-    deferred && !should_defer_menu_media(modsync_downloading, pending_mods)
+pub fn should_replay_deferred(deferred: bool, modsync_downloading: bool, pending_mods: usize, walking: bool) -> bool {
+    deferred && !should_defer_menu_media(modsync_downloading, pending_mods, walking)
+}
+
+/// `/Game/A/B.B` (an asset reference) as the package it is in.
+fn package_of(asset: &str) -> Option<String> {
+    let package = asset.split('.').next().unwrap_or_default();
+    package.starts_with("/Game/").then(|| package.to_string())
+}
+
+fn primal_globals() -> Option<GamePtr<c_void>> {
+    crate::ue::sym(crate::browserfix::SYM_GENGINE)
+        .and_then(GamePtr::<c_void>::new)
+        .and_then(|p| GamePtr::<c_void>::new(p.read_at::<usize>(0)?))
+        .and_then(|engine| GamePtr::<c_void>::new(engine.read_at::<usize>(crate::game::field::UEngine_GameSingleton)?))
+}
+
+/// True once the core game data is in memory. A load with it opens about 4,500 files, one
+/// without it about 40,500.
+pub(crate) fn game_media_loaded() -> bool {
+    primal_globals()
+        .and_then(|g| g.read_at::<u8>(crate::game::field::UPrimalGlobals_bGameMediaLoaded))
+        .is_some_and(|b| b != 0)
+}
+
+/// The packages `AsyncLoadGameMedia` asks for, read from the live game singleton.
+fn media_packages() -> Vec<String> {
+    use crate::game::field::{UPrimalGlobals_PrimalGameDataAsset, UPrimalGlobals_PrimalGameDataAssetExtended};
+    let mut out = vec![MESH_BUNDLE.to_string()];
+    let Some(globals) = primal_globals() else { return out };
+    let string_at = |addr: usize| GamePtr::<crate::ue::FString>::new(addr).map(|s| crate::ue::read_fstring(s.as_ptr()));
+    let base = globals.addr();
+    out.extend(string_at(base + UPrimalGlobals_PrimalGameDataAsset).and_then(|s| package_of(&s)));
+    let list = base + UPrimalGlobals_PrimalGameDataAssetExtended;
+    if let Some((data, num)) = GamePtr::<c_void>::new(list).and_then(|a| Some((a.read_at::<usize>(0)?, a.read_at::<i32>(8)?))) {
+        for i in 0..num.clamp(0, 64) as usize {
+            out.extend(string_at(data + i * core::mem::size_of::<crate::ue::FString>()).and_then(|s| package_of(&s)));
+        }
+    }
+    out
 }
 
 /// `-nomodready` leaves every hook in this module uninstalled, including the
@@ -184,15 +243,37 @@ const READY_FLAG_WRITES: [(usize, u8); 3] = [(OFF_RETRIEVED_INFO, 1), (OFF_INSTA
 /// `bStartedAsyncLoad`, so a replay after `LoadGameMods` already loaded the media
 /// is a no-op. The exchange-to-0 claims the replay exactly once.
 fn replay_deferred_media() {
+    if DEFERRED_MEDIA_THIS.load(Ordering::Acquire) != 0
+        && should_replay_deferred(true, super::is_downloading(), pending_mods(), crate::loadfix::walking())
+    {
+        start_held_media();
+        crate::loadfix::walk_installed_mods();
+    }
+}
+
+/// Game thread, each frame: starts a held media load as soon as nothing holds it, then has the
+/// installed mods' files opened ahead of a join.
+pub(crate) fn on_game_tick() {
+    if !MEDIA_WALKED.load(Ordering::Relaxed) && primal_globals().is_some() {
+        MEDIA_WALKED.store(true, Ordering::Relaxed);
+        if !game_media_loaded() {
+            crate::loadfix::walk_packages(&media_packages());
+        }
+    }
+    replay_deferred_media();
+}
+
+/// Starts a held `LoadGameMedia` now (a join or a local map begins). No-op when none is held.
+pub(crate) fn start_held_media() {
     let this = DEFERRED_MEDIA_THIS.load(Ordering::Acquire);
-    if this == 0 || !should_replay_deferred(true, super::is_downloading(), pending_mods()) {
+    if this == 0 {
         return;
     }
     if DEFERRED_MEDIA_THIS.compare_exchange(this, 0, Ordering::AcqRel, Ordering::Acquire).is_err() {
         return;
     }
     if let Some(f) = GameFn::<LoadGameMediaFn>::from_addr(ORIG_LOAD_GAME_MEDIA.load(Ordering::Acquire)) {
-        crate::log("modsync: replaying deferred LoadGameMedia (no mod download pending)");
+        crate::log("modsync: starting the held LoadGameMedia");
         let this_ptr = GamePtr::<c_void>::new(this).map_or(core::ptr::null_mut(), |gp| gp.as_mut_ptr());
         unsafe { f.as_fn()(this_ptr) };
     }
@@ -265,14 +346,19 @@ unsafe extern "system" fn get_status_hook(
 }
 
 unsafe extern "system" fn load_game_media_hook(this: *mut c_void) {
-    // Defer ONLY during an in-flight modded download: that join's `LoadGameMods`
-    // (`ModList.Num() > 0`) loads the media under the loading screen. Otherwise run
-    // stock — a 0-mod `LoadGameMods` never loads it, and a local `--map` has no
-    // `LoadGameMods` at all, so stock here is the only `PrimalGameData` load.
-    if should_defer_menu_media(super::is_downloading(), pending_mods()) {
+    // Hold it during an in-flight modded download: that join's `LoadGameMods`
+    // (`ModList.Num() > 0`) loads the media under the loading screen. Hold it too while the
+    // workers open its files. Otherwise run stock — a 0-mod `LoadGameMods` never loads it, and
+    // a local `--map` has no `LoadGameMods` at all, so this is the only `PrimalGameData` load.
+    let walking = crate::loadfix::walk_packages(&media_packages());
+    if should_defer_menu_media(super::is_downloading(), pending_mods(), walking) {
         DEFERRED_MEDIA_THIS.store(this.addr(), Ordering::Release);
         if !LOGGED_DEFERRED_MEDIA.swap(true, Ordering::Relaxed) {
-            crate::log("modsync: deferred speculative MainMenu LoadGameMedia during mod download (loaded on mod join)");
+            crate::log(if walking {
+                "modsync: MainMenu LoadGameMedia held while its files are opened ahead"
+            } else {
+                "modsync: deferred speculative MainMenu LoadGameMedia during mod download (loaded on mod join)"
+            });
         }
         return;
     }
@@ -282,8 +368,22 @@ unsafe extern "system" fn load_game_media_hook(this: *mut c_void) {
     }
 }
 
-/// Hooks `FSteamWorkshop::UpdateItemInstall`, `FSteamWorkshop::GetStatus`, and
-/// `UShooterGameInstance::LoadGameMedia`. No-op outside the client, in bench or
+/// Join finishes the media load here, on the game thread, before it contacts the server.
+unsafe extern "system" fn finish_load_game_media_hook(this: *mut c_void) {
+    let loaded = GamePtr::<c_void>::from_ptr(this)
+        .and_then(|g| g.read_at::<u8>(crate::game::field::UPrimalGlobals_bGameMediaLoaded))
+        .is_none_or(|b| b != 0);
+    let _scopes = (!loaded).then(|| {
+        crate::loadfix::walk_packages(&media_packages());
+        (crate::diag::LoadProfileScope::enter("finish_load_game_media"), crate::focusfix::LoadingScope::enter())
+    });
+    if let Some(f) = ORIG_FINISH_LOAD_GAME_MEDIA.load() {
+        unsafe { f(this) };
+    }
+}
+
+/// Hooks `FSteamWorkshop::UpdateItemInstall`, `FSteamWorkshop::GetStatus`,
+/// `UShooterGameInstance::LoadGameMedia` and `UPrimalGlobals::FinishLoadGameMedia`. No-op outside the client, in bench or
 /// headless runs without `-arkplayerhooks`, and with `-nomodready`.
 pub fn install() {
     if !crate::in_shootergame()
@@ -298,6 +398,22 @@ pub fn install() {
     install_update_item_install();
     install_get_status();
     install_load_game_media();
+    install_finish_load_game_media();
+}
+
+fn install_finish_load_game_media() {
+    let Some(addr) = crate::ue::sym(SYM_FINISH_LOAD_GAME_MEDIA) else {
+        crate::log("modsync: FinishLoadGameMedia symbol missing; a join's media load is not profiled");
+        return;
+    };
+    let replacement = game_toolkit::call::fn_addr(finish_load_game_media_hook as LoadGameMediaFn);
+    let hooked = unsafe {
+        crate::host::hook_detour(addr, &FINISH_LOAD_GAME_MEDIA_PROLOGUE, replacement, ORIG_FINISH_LOAD_GAME_MEDIA.slot())
+    };
+    crate::log(match hooked {
+        Ok(orig) if orig != 0 => "modsync: FinishLoadGameMedia hooked (a join's media files are opened ahead)",
+        _ => "modsync: FinishLoadGameMedia hook failed; a join's media load stays stock",
+    });
 }
 
 fn install_update_item_install() {
@@ -365,12 +481,16 @@ fn install_load_game_media() {
         return;
     }
     match unsafe { crate::host::hook_vtable_slot(vt, SLOT_LOAD_GAME_MEDIA, replacement, &ORIG_LOAD_GAME_MEDIA) } {
-        Ok(_) => crate::log("modsync: LoadGameMedia vtable hooked (MainMenu preload deferred only during modded downloads)"),
+        Ok(_) => crate::log("modsync: LoadGameMedia vtable hooked (MainMenu preload held for modded downloads and the open-ahead walk)"),
         Err(e) => crate::log(&format!("modsync: LoadGameMedia vtable hook skipped ({e})")),
     }
 }
 
 pub fn on_deactivate() {
+    // The next payload does not know about a held load, and nothing else would start it.
+    if crate::focusfix::is_game_thread() {
+        start_held_media();
+    }
     super::clear_live_progress();
     LOGGED_READY.store(false, Ordering::Release);
     LOGGED_GET_STATUS.store(false, Ordering::Release);
@@ -447,23 +567,35 @@ mod tests {
     fn menu_media_defers_only_while_modded_download_in_flight() {
         // (b) Modded Tiny join: while mods download, defer — `LoadGameMods`
         // (`ModList.Num() > 0`) loads the media on travel, no MainMenu freeze.
-        assert!(should_defer_menu_media(true, 1));
-        assert!(should_defer_menu_media(true, 8));
+        assert!(should_defer_menu_media(true, 1, false));
+        assert!(should_defer_menu_media(true, 8, false));
         // (a) 0-mod join / local `--map TheIsland`: never defer. `LoadGameMods`
         // skips `AsyncLoadGameMedia` when `ModList.Num() == 0`, so stock here is
         // the only load keeping `PrimalGameData` out of `BeginPlay`'s NULL crash —
         // on Tiny (`stream_active`) exactly as on a full install.
-        assert!(!should_defer_menu_media(false, 0), "idle menu / local map loads stock");
-        assert!(!should_defer_menu_media(true, 0), "0-mod join loads stock even if a batch flag lingers");
-        assert!(!should_defer_menu_media(false, 8), "no download in flight: stock loads, nothing to freeze against");
+        assert!(!should_defer_menu_media(false, 0, false), "idle menu / local map loads stock");
+        assert!(!should_defer_menu_media(true, 0, false), "0-mod join loads stock even if a batch flag lingers");
+        assert!(!should_defer_menu_media(false, 8, false), "no download in flight: stock loads, nothing to freeze against");
     }
 
     #[test]
     fn deferred_media_replays_once_download_ends() {
-        assert!(!should_replay_deferred(true, true, 3), "still downloading: keep deferring");
-        assert!(should_replay_deferred(true, false, 0), "download over/cancelled: replay stock load");
-        assert!(should_replay_deferred(true, true, 0), "batch drained to 0 mods: replay stock load");
-        assert!(!should_replay_deferred(false, false, 0), "nothing was deferred");
+        assert!(!should_replay_deferred(true, true, 3, false), "still downloading: keep deferring");
+        assert!(should_replay_deferred(true, false, 0, false), "download over/cancelled: replay stock load");
+        assert!(should_replay_deferred(true, true, 0, false), "batch drained to 0 mods: replay stock load");
+        assert!(!should_replay_deferred(false, false, 0, false), "nothing was deferred");
+    }
+
+    #[test]
+    fn menu_media_waits_for_its_files_to_be_opened_ahead() {
+        assert!(should_defer_menu_media(false, 0, true));
+        assert!(!should_replay_deferred(true, false, 0, true));
+        assert!(should_replay_deferred(true, false, 0, false), "the walk is over");
+        assert_eq!(
+            package_of("/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP.PrimalGameData_BP").as_deref(),
+            Some("/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP")
+        );
+        assert_eq!(package_of(""), None);
     }
 
     #[test]

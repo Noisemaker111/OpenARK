@@ -1,0 +1,221 @@
+namespace openark_ui
+
+// `fixtures/workshop` holds real public responses recorded 2026-12-27 (browse pages gzipped whole,
+// the visitor's country code blanked).
+
+priv fn recorded_html(name: str) -> str needs { std.sys.Fs } {
+    let packed = try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded("fixtures\\workshop\\$name.html.gz", WORKSHOP_MAX_HTML)?) } catch {
+        std.sys.IoError { .. } => { assert false; return "" }
+    }
+    let plain = std.compress.gzip.decompress(packed.view_of(), WORKSHOP_MAX_HTML) catch {
+        err => { assert false; return "" }
+    }
+    let out = std.bytes.Bytes.with_capacity(plain.len())
+    out.push_bytes(plain.view_of())
+    out.into_str_lossy()
+}
+
+priv fn recorded_page(name: str) -> WorkshopPage needs { std.sys.Fs } {
+    let found = parse_workshop_browse(recorded_html(name))
+    assert found.is_some()
+    match move found {
+        .Some(p) => move p
+        .None => WorkshopPage { rows: [], total: .None, received: 0 }
+    }
+}
+
+test "recorded Steam browse pages parse into the rows Steam showed" {
+    provide { std.sys.Host } {
+        let first = recorded_page("browse_popular_1")
+        assert first.received == 30 && first.rows.len() == 30
+        assert (first.total ?? 0) == 30179
+        let top = first.rows[0]
+        assert top.id == 3862392101 && top.name == "ArmorcoronRex"
+        assert top.download_bytes == 170243782 && top.subscribers == 455 && top.favorites == 77
+        assert top.published == 1798130806 && top.updated == 1798292405
+        assert top.categories == ""
+        assert thumbnail_url_allowed(top.preview_url)
+
+        let second = recorded_page("browse_popular_2")
+        assert second.rows.len() == 30 && second.rows[0].id == 2820742704
+        assert second.rows[0].categories == "Total Conversion · Map"
+
+        let found = recorded_page("browse_search_structures_plus")
+        assert (found.total ?? 0) == 2148
+        let plus = for m in found.rows {
+            if m.id == 731604991 { break m.download_bytes == 60998180 && m.subscribers == 5364107 && m.name == "Structures Plus (S+)" }
+        } else { false }
+        assert plus
+
+        assert parse_workshop_browse("<html>Steam is down</html>").is_none()
+    }
+}
+
+test "recorded item details carry the same facts for mods already on this PC" {
+    provide { std.sys.Host } {
+        let body = try { std.sys.Fs.read_text("fixtures\\workshop\\item_details.json")? } catch {
+            std.sys.IoError { .. } => { assert false; return }
+            std.Malformed { .. } => { assert false; return }
+        }
+        let items = parse_workshop_item_details(body)
+        assert items.len() == 2
+        assert items[0].id == 731604991 && items[0].name == "Structures Plus (S+)"
+        assert items[0].download_bytes == 60998180 && items[0].published == 1469500830 && items[0].updated == 1680660170
+        assert items[0].subscribers == 5364110 && items[0].favorites == 198828
+        assert items[0].categories == "Structures · Rebalancing"
+        assert items[0].summary.starts_with("Building Features:")
+        assert !items[0].summary.contains("[b]")
+        assert items[1].name == "Awesome SpyGlass!"
+        assert workshop_details_form([7u64, 8u64]) == "itemcount=2&publishedfileids[0]=7&publishedfileids[1]=8"
+    }
+}
+
+test "workshop urls, preview rules and labels" {
+    let popular = workshop_browse_url("", 2)
+    assert popular.starts_with("https://steamcommunity.com/workshop/browse/?appid=346110&browsesort=trend")
+    assert popular.ends_with("&p=2&numperpage=30")
+    assert workshop_browse_url("s p+", 0).ends_with("&p=1&numperpage=30&searchtext=s%20p%2B")
+
+    assert thumbnail_url_allowed("https://images.steamusercontent.com/ugc/x")
+    assert !thumbnail_url_allowed("http://images.steamusercontent.com/ugc/x")
+    assert !thumbnail_url_allowed("https://example.com/x.jpg")
+    assert thumbnail_request_url("https://images.steamusercontent.com/ugc/1/?imw=500") == "https://images.steamusercontent.com/ugc/1/?imw=160&imh=160&ima=fit&impolicy=Letterbox"
+    assert (thumbnail_ext([0xFFu8, 0xD8u8, 0xFFu8, 0u8]) ?? "") == "jpg"
+    assert thumbnail_ext(std.bytes.of_str("<html>nope").view_of()).is_none()
+
+    assert mon_year(1469500830) == "Jul 2016"
+    assert mon_year(1798292405) == "Dec 2026"
+    assert mon_year(951782400) == "Feb 2000"
+    assert mon_year(0) == "—"
+    assert count_label(5364107) == "5.36M"
+    assert count_label(30179) == "30,179"
+    assert count_label(1005) == "1,005"
+    assert count_label(455) == "455"
+}
+
+priv const ACF: str = "\"AppWorkshop\"\n{\n\"WorkshopItemsInstalled\"\n{\n\"731604991\" { \"size\" \"500\" \"timeupdated\" \"100\" \"manifest\" \"8\" }\n\"1404697612\" { \"size\" \"600\" \"timeupdated\" \"300\" \"manifest\" \"5\" }\n\"7\" { \"size\" \"10\" \"timeupdated\" \"200\" }\n}\n\"WorkshopItemDetails\"\n{\n\"731604991\" { \"manifest\" \"8\" \"latest_manifest\" \"9\" }\n\"1404697612\" { \"manifest\" \"5\" \"latest_manifest\" \"5\" }\n\"7\" { \"manifest\" \"3\" \"latest_manifest\" \"0\" }\n}\n}\n"
+
+test "install state, filters and sorting come from Steam's manifests" {
+    let local = parse_appworkshop_acf(ACF)
+    assert local.len() == 3
+    assert local[0].outdated && local[0].updated == 100
+    assert !local[1].outdated && !local[2].outdated
+    local[1].in_game_mods_dir = true
+    local.push(InstalledModInfo { id: 9, name: "Hand Copied", local_bytes: 1, in_workshop_dir: false, in_game_mods_dir: true })
+    assert mod_status(local, 731604991) == .UpdateAvailable
+    assert mod_status(local, 1404697612) == .Installed
+    assert mod_status(local, 7) == .Downloaded
+    assert mod_status(local, 9) == .LocalCopy
+    assert mod_status(local, 5) == .NotInstalled
+
+    let rows: Vec<WorkshopMod> = [
+        WorkshopMod { id: 5, name: "zeta", updated: 400 },
+        WorkshopMod { id: 731604991, name: "Structures", updated: 100 },
+        WorkshopMod { id: 1404697612, name: "alpha", updated: 300 },
+    ]
+    let popular = filter_sort_mods(rows, local, .All, .Popular, "")
+    assert popular.len() == 3 && popular[0].id == 5
+    let named = filter_sort_mods(rows, local, .All, .Name, "")
+    assert named[0].name == "alpha" && named[2].name == "zeta"
+    let newest = filter_sort_mods(rows, local, .All, .Updated, "")
+    assert newest[0].id == 5 && newest[2].id == 731604991
+    assert filter_sort_mods(rows, local, .Installed, .Popular, "").len() == 2
+    let updates = filter_sort_mods(rows, local, .Updates, .Popular, "")
+    assert updates.len() == 1 && updates[0].id == 731604991
+    assert filter_sort_mods(rows, local, .All, .Popular, "ALPH").len() == 1
+    assert filter_sort_mods(rows, local, .All, .Popular, "731604991").len() == 1
+
+    let mine = local_workshop_rows(local, [WorkshopMod { id: 7, name: "Seven", subscribers: 50 }])
+    assert mine.len() == 4 && mine[0].name == "Seven" && mine[0].updated == 200
+}
+
+test "searching and paging keep one request per batch and drop stale replies" {
+    provide { std.sys.Host } {
+        let b = WorkshopBrowser {}
+        b.query = "  "
+        b.search()
+        let stale = b.generation
+        assert b.loading && b.pending.is_some()
+        b.search()
+        b.apply_page(stale, 1, .Ok(recorded_page("browse_popular_1")))
+        assert b.rows.is_empty() && b.loading
+
+        b.apply_page(b.generation, 1, .Ok(recorded_page("browse_popular_1")))
+        assert b.rows.len() == 30 && b.more && !b.loading
+        b.pending = .None
+        b.load_more()
+        assert b.pending is .Some(req) && req.page == 2
+        b.pending = .None
+        b.load_more()
+        assert b.pending.is_none()
+        b.apply_page(b.generation, 2, .Err("offline"))
+        assert b.rows.len() == 30 && b.error == "offline" && !b.more
+
+        b.more = true
+        b.load_more()
+        b.apply_page(b.generation, 2, .Ok(recorded_page("browse_popular_2")))
+        assert b.rows.len() == 60 && b.page == 2 && b.error == ""
+        assert !workshop_has_more(12, .Some(12), 12)
+        assert !workshop_has_more(30, .None, 5)
+    }
+}
+
+test "Mods tab: browse, sort, search, page, open an item and filter updates" {
+    provide { ui.WindowHost, std.sys.Host } {
+        let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+        assert sh.is_open()
+        defer sh.close()
+        let state = AppState { page: .Play }
+        state.steam.installed_mods = parse_appworkshop_acf(ACF)
+        let scene = ui.Scene.open<Msg>(1024u64, WIN_W, WIN_H)
+        scene.prefer(.Instant)
+        draw_headless(mut state, mut scene, mut sh)
+
+        assert drive_step(mut state, mut scene, mut sh, "click:Mods").is_ok()
+        assert state.mod_tab == .Workshop && state.workshop.loading && state.workshop.rescan
+        let cmds = workshop_commands(mut state)
+        assert cmds.len() == 2
+        assert cmds[1] is .Page { query, page, generation } && query == "" && page == 1
+        apply_backend_event(mut state, .WorkshopPageReady { generation: state.workshop.generation, page: 1, result: .Ok(recorded_page("browse_popular_1")) })
+        draw_headless(mut state, mut scene, mut sh)
+        assert state.visible_mod_ids().len() == state.mods_per_page()
+        assert state.wanted_thumbs().len() == state.mods_per_page()
+
+        assert drive_step(mut state, mut scene, mut sh, "click:Updated").is_ok()
+        assert state.browser_rows()[0].id == 3864385445
+        assert drive_step(mut state, mut scene, mut sh, "click:Popular").is_ok()
+
+        assert drive_step(mut state, mut scene, mut sh, "key:enter").is_ok()
+        assert state.workshop.detail is .Some(open) && open == 3862392101
+        assert drive_step(mut state, mut scene, mut sh, "key:escape").is_ok()
+        assert state.workshop.detail.is_none()
+
+        // Scrolling on toward the end of the batch asks for the next one.
+        assert drive_step(mut state, mut scene, mut sh, "key:pagedown").is_ok()
+        assert state.mod_top == state.mods_per_page() && state.workshop.pending.is_none()
+        assert drive_step(mut state, mut scene, mut sh, "key:end").is_ok()
+        assert state.workshop.pending is .Some(req) && req.page == 2
+        state.workshop.pending = .None
+        state.workshop.loading = false
+
+        assert drive_step(mut state, mut scene, mut sh, "click:Search the Steam Workshop").is_ok()
+        assert state.workshop.focused
+        assert drive_step(mut state, mut scene, mut sh, "type:s+ 2").is_ok()
+        assert state.workshop.query == "s+ 2" && state.workshop.typed && state.page == .Mods
+        assert drive_step(mut state, mut scene, mut sh, "key:enter").is_ok()
+        assert state.workshop.loaded_query == "s+ 2" && !state.workshop.focused
+        apply_backend_event(mut state, .WorkshopPageReady { generation: state.workshop.generation, page: 1, result: .Ok(recorded_page("browse_search_structures_plus")) })
+        draw_headless(mut state, mut scene, mut sh)
+
+        assert drive_step(mut state, mut scene, mut sh, "click:Has an update").is_ok()
+        let updates = state.browser_rows()
+        assert updates.len() == 1 && updates[0].id == 731604991
+
+        // The same bar on the player's own mods.
+        assert drive_step(mut state, mut scene, mut sh, "click:Has an update").is_ok()
+        assert drive_step(mut state, mut scene, mut sh, "click:Installed").is_ok()
+        assert state.mod_tab == .Installed
+        state.workshop.query = ""
+        assert state.browser_rows().len() == 3
+    }
+}

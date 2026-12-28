@@ -1,0 +1,139 @@
+/// Which of a creature's replicated fields its class sends at all. Stock asks the class's own settings
+/// before it sends a field, so a Yutyrannus never tells how far its charge is and a holiday Gacha, which
+/// nobody can tame, never tells its ID.
+namespace blood_ark_server
+
+/// Fields that go out only when every one of `when` holds. A condition is a class setting, `!` in front
+/// for its opposite, `|` between settings of which one is enough.
+priv struct SentWhen {
+    when: Vec<str>
+    fields: Vec<str>
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps, the test around its tame fields
+priv const TAME: str = "bCanBeTamed|bCanBeRepaired|bIsTrapTamed"
+
+/// The class settings that are on unless a Blueprint turns them off.
+/// @derived recorded stock field lists of 42 creature classes whose Blueprints leave these alone; ShooterGameServer.pdb APrimalCharacter and APrimalDinoCharacter constructors
+priv const ON_BY_DEFAULT: str = " bCanBeTamed bUsesGender bCanBeTorpid bCanBeDragged bDeathUseRagdoll bAllowCharacterPainting "
+
+/// @derived UE4.5 FString::ParseIntoArray
+priv fn sent_when(when: str, fields: str) -> SentWhen {
+    let (conditions, names) = (Vec.new<str>(), Vec.new<str>())
+    let parts = when.split(" ")
+    for i in 0..parts.len() { conditions.push(parts[i].clone()) }
+    let words = fields.split(" ")
+    for i in 0..words.len() { names.push(words[i].clone()) }
+    SentWhen { when: move conditions, fields: move names }
+}
+
+/// `bEggBoosted` is not here: it also hangs on a count this server cannot name yet.
+/// @derived ShooterGameServer.pdb APrimalCharacter::GetLifetimeReplicatedProps, APrimalDinoCharacter::GetLifetimeReplicatedProps
+priv fn field_conditions() -> Vec<SentWhen> {
+    [
+        sent_when("bCanRun", "bRemoteRunning"),
+        sent_when("bSleepingUseRagdoll", "bSleepingDisableRagdoll"),
+        sent_when("bDeathUseRagdoll", "ReplicatedRagdollPositions ReplicatedRagdollRotations"),
+        sent_when("bCanBeTorpid", "bIsSleeping ReplicatedCurrentTorpor ReplicatedMaxTorpor"),
+        sent_when("!bPreventImmobilization", "bIsImmobilized"),
+        sent_when("bCanBeDragged", "bIsBeingDragged DraggingCharacter"),
+        sent_when("bCanUnderwaterWalk", "bUnderwaterWalkingEnabled bUnderwaterWalkingToggledOn"),
+        sent_when("!bIgnoreWaterPressure", "CurrentWaterPressureAcclimation CurrentWaterPressureZone"),
+        sent_when("bUseColorization", "ColorSetIndices"),
+        sent_when("bCanCharge", "bIsCharging"),
+        sent_when("bAllowRiding", "Rider"),
+        sent_when("bSupportsSaddleStructures", "SaddleStruct.Saddle SaddleStruct.SkeletalMesh SaddleStruct.ItemID1 SaddleStruct.ItemID2 bReachedMaxStructures"),
+        sent_when("bSupportsPassengerSeats", "SaddleItemClass PassengerPerSeat"),
+        sent_when("bUsesGender", "bIsFemale"),
+        sent_when("bIsFlyerDino", "bIsFlying"),
+        sent_when("bIsFlyerDino bCanLatch", "bIsLatched bIsLatching bRotateToFaceLatchingObject bIsLatchedDownward"),
+        sent_when("bUseWildRandomScale", "WildRandomScale"),
+        sent_when("bCanBeRepaired", "bBonesHidden bIsRepairing"),
+        sent_when("bCanHaveBaby", "bIsBaby BabyAge NextAllowedMatingTime MatingProgress LastMatingNotificationTime MatingWithDino bEnableTamedMating ImprinterName ImprinterPlayerDataID BabyNextCuddleTime BabyCuddleType BabyCuddleFood bNeutered"),
+        sent_when("bUseBabyGestation", "BabyGestationProgress"),
+        sent_when("bUseGang", "GangCount"),
+        sent_when("bHeldJumpSlowFalling", "bIsHeldJumpSlowFalling"),
+        sent_when("bAllowTogglingPublicSeating", "bAllowPublicSeating"),
+        sent_when("!bIsWaterDino", "bHasDynamicBase"),
+        sent_when("bIsBed", "NextAllowedBedUseTime"),
+        sent_when(TAME, "TribeName TribeGroupInventoryRank bIsAtMaxInventoryItems TamerString TamedName DinoID1 DinoID2 OwningPlayerID OwningPlayerName LastInAllyRangeTime TribeGroupPetOrderingRank bCheatForceTameRide CarriedCharacter TamedAggressionLevel bPassiveFlee bEnableTamedWandering TamedAITargetingRange bCollectVictimItems FollowStoppingDistance bIgnoreAllWhistles bDisableHarvesting bIsCloneDino bIgnoreAllyLook bOnlyTargetConscious MutagenApplied bIsTemporaryMissionDino bForcePreventInventoryAccess"),
+        sent_when("$TAME !bPreventUploading", "UploadEarliestValidTime DinoDownloadedAtTime UploadedFromServerName"),
+        sent_when("bCanBeTamed", "bTamingHasFood TamedFollowTarget AttackMyTargetForPlayerController TamingTeamID CurrentTameAffinity RequiredTameAffinity TameIneffectivenessModifier bHasPlayerController"),
+        sent_when("$TAME bAllowsTurretMode", "bIsInTurretMode"),
+        sent_when("$TAME bAllowRiding", "TribeGroupPetRidingRank RiderSocketName"),
+        sent_when("bCanBeTamed|bCanBeRepaired bCanDrag", "bIsDragging DraggedCharacter"),
+        sent_when("bCanBeTamed|bCanBeRepaired bAllowCharacterPainting !bPreventPerPixelPainting", "PaintingComponent"),
+        sent_when("bCanBeTamed bSupportWakingTame", "bIsWakingTame"),
+        sent_when("$TAME bTamedAIToggleSpecialAttacks", "bTamedAIAllowSpecialAttacks"),
+        sent_when("$TAME bAllowMountedWeaponry", "LastMovementDesiredRotation_MountedWeaponry"),
+        sent_when("$TAME bIsNursingDino", "bIsNursing"),
+        sent_when("$TAME bIsImprintingDino", "bIsImprinting"),
+    ]
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps reading the class default object
+priv fn class_allows(chain: Vec<ChainLink>, condition: str) -> bool {
+    let choices = condition.split("|")
+    for i in 0..choices.len() {
+        let name: str = choices[i].clone()
+        let wanted = !name.starts_with("!")
+        if !wanted { name = name[1u64..name.len()].clone() }
+        if chain_bool(chain, name, ON_BY_DEFAULT.contains(" $name ")) == wanted { return true }
+    }
+    false
+}
+
+/// The places in `layout` of the fields the class of `chain` never sends.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps
+fn unsent_fields(chain: Vec<ChainLink>, layout: RepLayout) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    if chain.is_empty() { return out }
+    let rows = field_conditions()
+    for r in 0..rows.len() {
+        let sent = true
+        for c in 0..rows[r].when.len() { if !class_allows(chain, rows[r].when[c]) { sent = false } }
+        if sent { continue }
+        for f in 0..rows[r].fields.len() {
+            if layout.property_index(rows[r].fields[f]) is .Some(at) { out.push(at) }
+        }
+    }
+    out
+}
+
+/// Puts the fields creature `ai`'s class never sends back to what a client starts with, so they stay unsaid.
+/// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0) over the class's lifetime properties
+fn ArkServer.leave_out_unsent(srv: ArkServer, ai: u64, mut vals: Vec<RepPropValue>) {
+    let slot = srv.gameplay.species_id[ai].to_u64()
+    if slot >= srv.script_values.unsent.len() { return }
+    let gone = srv.script_values.unsent[slot]
+    for i in 0..gone.len() { vals[gone[i]] = srv.layout_dino.defaults[gone[i]].dup() }
+}
+
+test "every conditional field is one a creature has" {
+    let layout = build_dino_character_layout()
+    let rows = field_conditions()
+    for r in 0..rows.len() {
+        for f in 0..rows[r].fields.len() {
+            assert layout.property_index(rows[r].fields[f]).is_some()
+        }
+    }
+}
+
+@tag("game-files")
+test "a holiday Gacha keeps its ID to itself and a Dodo tells it" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let layout = build_dino_character_layout()
+        let (dodo, gacha) = (Vec.new<ChainLink>(), Vec.new<ChainLink>())
+        push_class_chain(roots, "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP", mut dodo)
+        push_class_chain(roots, "/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP", mut gacha)
+        assert !dodo.is_empty() && !gacha.is_empty()
+        let (tells, silent) = (unsent_fields(dodo, layout), unsent_fields(gacha, layout))
+        for name in ["DinoID1", "RequiredTameAffinity", "PaintingComponent"] {
+            let .Some(at) = layout.property_index(name) else { assert false; return }
+            assert !tells.contains(at) && silent.contains(at)
+        }
+        let .Some(charge) = layout.property_index("bIsCharging") else { assert false; return }
+        assert tells.contains(charge)
+    }
+}

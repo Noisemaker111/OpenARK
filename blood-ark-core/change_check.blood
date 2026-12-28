@@ -1,0 +1,354 @@
+/// What a mod's action did to the world, against what the mod says it does.
+///
+/// A `WorldView` is everything there is before or after the action: each creature, item, structure, player and
+/// tribe with every value it holds. `changes_between` lists each thing that is gone, new, there twice, held by
+/// someone else, or different in any value. `judge` takes off what the mod said it would do; whatever is left is a
+/// loss or a change nobody was told about, and the mod is not fit to pack or release.
+namespace blood_ark_core
+
+@derive(Copy, Eq, Show)
+pub enum ThingKind { Creature, Item, Structure, Player, Tribe, Other }
+
+pub fn ThingKind.word(k: ThingKind) -> str {
+    match k {
+        .Creature => "creature"
+        .Item => "item"
+        .Structure => "structure"
+        .Player => "player"
+        .Tribe => "tribe"
+        .Other => "thing"
+    }
+}
+
+/// One value a thing holds, by the path the game gives it: `CustomColors[2]`, `TribeData.TribeName`.
+@derive(Eq, Show)
+pub struct Fact {
+    pub field: str
+    pub value: str
+}
+
+/// One thing in the world. `id` is what the game itself tells it apart by; `holder` is the `id` of what carries or
+/// wears it, and `place` how: worn, carried, in a slot.
+@derive(Eq, Show)
+pub struct Thing {
+    pub id: str
+    pub kind: ThingKind
+    pub name: str
+    pub class_name: str
+    pub holder: str
+    pub place: str
+    pub facts: Vec<Fact>
+}
+
+@derive(Eq, Show)
+pub struct WorldView { pub things: Vec<Thing> }
+
+@derive(Copy, Eq, Show)
+pub enum ChangeKind { Gone, New, Twice, Moved, Changed }
+
+pub fn ChangeKind.word(k: ChangeKind) -> str {
+    match k {
+        .Gone => "gone"
+        .New => "new"
+        .Twice => "twice"
+        .Moved => "moved"
+        .Changed => "changed"
+    }
+}
+
+/// One difference. `whose` names the holder before (after, for something new), `field` is empty unless a value changed.
+@derive(Eq, Show)
+pub struct Change {
+    pub what: ChangeKind
+    pub kind: ThingKind
+    pub name: str
+    pub class_name: str
+    pub whose: str
+    pub whose_kind: ThingKind
+    pub field: str
+    pub before: str
+    pub after: str
+}
+
+/// Everything that is different after the action.
+///
+/// A thing that comes back under a new number is the same thing when its class and most of its values match: its
+/// new number then shows as a changed value, not as one thing lost and another made.
+pub fn changes_between(before: WorldView, after: WorldView) -> Vec<Change> {
+    let out: Vec<Change> = []
+    let was = by_id(before)
+    let is = by_id(after)
+    let taken: Set<u64> = Set.new()
+    let lost: Vec<u64> = []
+    for i in 0..before.things.len() {
+        if is.lookup(before.things[i].id) is .Some(j) && taken.insert(j) {
+            compare(mut out, before, i, after, j)
+        } else {
+            lost.push(i)
+        }
+    }
+    let made: Vec<u64> = [j for j in 0..after.things.len() if !taken.contains(j)]
+    let paired: Set<u64> = Set.new()
+    for i in lost {
+        let best = after.things.len()
+        let best_same = 0u64
+        for j in made {
+            if paired.contains(j) || after.things[j].class_name != before.things[i].class_name { continue }
+            if was.contains(after.things[j].id) { continue }
+            let same = same_facts(before.things[i], after.things[j])
+            if best == after.things.len() || same > best_same {
+                best = j
+                best_same = same
+            }
+        }
+        if best < after.things.len() && best_same * 2 >= before.things[i].facts.len() {
+            let _ = paired.insert(best)
+            compare(mut out, before, i, after, best)
+        } else {
+            out.push(plain_change(.Gone, before, before.things[i]))
+        }
+    }
+    for j in made {
+        if paired.contains(j) { continue }
+        let copied = was.contains(after.things[j].id) || is_copy(before, after.things[j])
+        out.push(plain_change(if copied { .Twice } else { .New }, after, after.things[j]))
+    }
+    out
+}
+
+priv fn by_id(view_: WorldView) -> Map<str, u64> {
+    let at: Map<str, u64> = Map.new()
+    for i in 0..view_.things.len() {
+        if !at.contains(view_.things[i].id) { at.insert(view_.things[i].id.clone(), i) }
+    }
+    at
+}
+
+/// Each fact's place by its field. A class may have a field of the same name as its parent's: the second is its own.
+priv fn by_field(t: Thing) -> Map<str, u64> {
+    let at: Map<str, u64> = Map.new()
+    let seen: Map<str, u64> = Map.new()
+    for i in 0..t.facts.len() { at.insert(next_key(mut seen, t.facts[i].field), i) }
+    at
+}
+
+priv fn next_key(mut seen: Map<str, u64>, field: str) -> str {
+    let n = seen.lookup(field) ?? 0
+    seen.insert(field.clone(), n + 1)
+    if n == 0 { field.clone() } else { "$field again $n" }
+}
+
+priv fn same_facts(a: Thing, b: Thing) -> u64 {
+    let theirs = by_field(b)
+    let seen: Map<str, u64> = Map.new()
+    let same = 0u64
+    for f in a.facts {
+        if theirs.lookup(next_key(mut seen, f.field)) is .Some(i) && b.facts[i].value == f.value { same += 1 }
+    }
+    same
+}
+
+/// Something that was there already, value for value, and is now there once more.
+priv fn is_copy(before: WorldView, t: Thing) -> bool {
+    for b in before.things {
+        if b.class_name != t.class_name || b.facts.len() != t.facts.len() || t.facts.is_empty() { continue }
+        if same_facts(b, t) + 2 >= t.facts.len() && t.facts.len() > 4 { return true }
+    }
+    false
+}
+
+priv fn holder_of(world: WorldView, t: Thing) -> Option<u64> {
+    if t.holder.is_empty() { return .None }
+    for i in 0..world.things.len() { if world.things[i].id == t.holder { return .Some(i) } }
+    .None
+}
+
+priv fn plain_change(what: ChangeKind, world: WorldView, t: Thing) -> Change {
+    let holder = holder_of(world, t)
+    Change {
+        what, kind: t.kind, name: t.name.clone(), class_name: t.class_name.clone()
+        whose: if holder is .Some(h) { world.things[h].name.clone() } else { "" }
+        whose_kind: if holder is .Some(h) { world.things[h].kind } else { .Other }
+        field: "", before: t.place.clone(), after: ""
+    }
+}
+
+priv fn compare(mut out: Vec<Change>, before: WorldView, i: u64, after: WorldView, j: u64) {
+    let a = before.things[i]
+    let b = after.things[j]
+    if a.holder != b.holder || a.place != b.place {
+        let moved = plain_change(.Moved, before, a)
+        moved.before = where_is(before, a)
+        moved.after = where_is(after, b)
+        if moved.before != moved.after || a.holder != b.holder { out.push(move moved) }
+    }
+    let theirs = by_field(b)
+    let seen: Map<str, u64> = Map.new()
+    for f in a.facts {
+        let key = next_key(mut seen, f.field)
+        let now = if theirs.remove(key) is .Some(k) { b.facts[k].value.clone() } else { "" }
+        if now != f.value { out.push(value_change(before, a, f.field, f.value, now)) }
+    }
+    let new_seen: Map<str, u64> = Map.new()
+    for f in b.facts { if theirs.contains(next_key(mut new_seen, f.field)) { out.push(value_change(before, a, f.field, "", f.value)) } }
+}
+
+priv fn value_change(world: WorldView, t: Thing, field: str, was: str, now: str) -> Change {
+    let c = plain_change(.Changed, world, t)
+    c.field = field.clone()
+    c.before = was.clone()
+    c.after = now.clone()
+    c
+}
+
+priv fn where_is(world: WorldView, t: Thing) -> str {
+    if holder_of(world, t) is .Some(h) {
+        let who = world.things[h].name
+        if t.place.is_empty() { "held by $who" } else { "${t.place} by $who" }
+    } else {
+        "on its own in the world"
+    }
+}
+
+/// One thing a mod says an action does. It is as narrow as the mod can make it: which kind of change, to what, whose,
+/// how it was held, and for a changed value which ones. `most` is how many at the most, 0 for as many as there are.
+@derive(Eq, Show, std.Json)
+pub struct Said {
+    pub change: str
+    pub thing: str
+    pub whose: str = ""
+    /// How it was held before: `worn` or `carried`. What is worn and what is carried are never the same promise.
+    pub place: str = ""
+    /// The values that change, by the game's names for them.
+    pub fields: Vec<str> = []
+    /// How far a number may move, 0 for any distance: a wait kept to the second is not a wait lost.
+    pub by: f64 = 0.0
+    pub most: u64 = 1
+    pub because: str
+    /// The action that brings it back, when what is gone is only put away. That action is checked too.
+    pub back_with: str = ""
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SaidAction {
+    pub name: str
+    pub says: Vec<Said> = []
+}
+
+@derive(Eq, Show)
+pub struct Verdict {
+    /// Changes nobody was told about.
+    pub unsaid: Vec<Change>
+    /// Said, and not seen: the words are out of date, or the action did not do its job.
+    pub unseen: Vec<Said>
+}
+
+pub fn judge(changes: Vec<Change>, action: SaidAction) -> Verdict {
+    let used: Vec<u64> = [0u64 for _ in action.says]
+    let unsaid: Vec<Change> = []
+    for c in changes {
+        let told = false
+        for i in 0..action.says.len() {
+            let s = action.says[i]
+            if told || !covers(s, c) || (s.most > 0 && used[i] >= s.most) { continue }
+            used[i] += 1
+            told = true
+        }
+        if !told { unsaid.push(c.clone()) }
+    }
+    Verdict { unsaid: move unsaid, unseen: [action.says[i].clone() for i in 0..action.says.len() if used[i] == 0] }
+}
+
+priv fn covers(s: Said, c: Change) -> bool {
+    if s.change != c.what.word() { return false }
+    if s.thing != c.kind.word() && s.thing != c.class_name && s.thing != c.name { return false }
+    if !s.whose.is_empty() && s.whose != c.whose_kind.word() && s.whose != c.whose { return false }
+    if !s.place.is_empty() && !c.before.starts_with(s.place) { return false }
+    if s.by > 0.0 && !is_within(c.before, c.after, s.by) { return false }
+    c.what != .Changed || s.fields.contains(c.field) || s.fields.contains(head_of(c.field))
+}
+
+priv fn is_within(before: str, after: str, by: f64) -> bool {
+    let (a, b) = (std.num.parse_f64(before) catch { std.Malformed { .. } => return false }, std.num.parse_f64(after) catch { std.Malformed { .. } => return false })
+    if a > b { a - b <= by } else { b - a <= by }
+}
+
+/// `CustomColors[2]` and `TribeData.TribeName` both answer to the field they are part of.
+priv fn head_of(field: str) -> str {
+    for i in 0..field.len() { if field.byte(i) == '[' || field.byte(i) == '.' { return field[0..i].clone() } }
+    field.clone()
+}
+
+/// What is wrong with the words themselves: too wide to mean anything, or missing what a player needs to know.
+pub fn faults_in(actions: Vec<SaidAction>) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in actions {
+        for s in a.says {
+            let head = "\"${a.name}\" says something is ${s.change}"
+            if !is_change_word(s.change) { out.push("$head, which is not one of gone, new, twice, moved or changed.") }
+            if s.thing.is_empty() { out.push("$head but not what.") }
+            if s.because.trim().is_empty() { out.push("$head but not why.") }
+            if (s.change == "gone" || s.change == "moved") && s.thing == "item" && s.most == 0 && s.place.is_empty() { out.push("$head but not whether that is what is worn or what is carried.") }
+            if s.change == "changed" && s.fields.is_empty() { out.push("$head but not which value.") }
+            if !s.back_with.is_empty() && !has_action(actions, s.back_with) { out.push("$head until \"${s.back_with}\", and the mod has no such action.") }
+        }
+    }
+    out
+}
+
+priv fn is_change_word(word: str) -> bool {
+    word == "gone" || word == "new" || word == "twice" || word == "moved" || word == "changed"
+}
+
+priv fn has_action(actions: Vec<SaidAction>, name: str) -> bool {
+    for a in actions { if a.name == name { return true } }
+    false
+}
+
+/// One change in words a player would use.
+pub fn Change.sentence(c: Change) -> str {
+    let its = if c.whose.is_empty() { c.name.clone() } else { "${c.whose}'s ${c.name}" }
+    match c.what {
+        .Gone => if c.whose.is_empty() || c.before.is_empty() { "$its is gone." } else { "$its is gone. It was ${c.before}." }
+        .New => "$its appeared out of nowhere."
+        .Twice => "$its is there twice."
+        .Moved => "$its was ${c.before} and is now ${c.after}."
+        .Changed => {
+            let field = words_of(c.field)
+            if c.after.is_empty() { "$its lost its $field (it was ${c.before})." } else if c.before.is_empty() { "$its now has $field ${c.after}." } else { "$its: $field went from ${c.before} to ${c.after}." }
+        }
+    }
+}
+
+/// `bIsNeutered` as `is neutered`, `CustomColors[2]` as `custom colors 2`.
+pub fn words_of(field: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(field.len() + 8)
+    let from = if field.len() > 1 && field.byte(0) == 'b' && is_upper(field.byte(1)) { 1u64 } else { 0u64 }
+    for i in from..field.len() {
+        let c = field.byte(i)
+        if c == '[' || c == '.' || c == '_' || c == ' ' {
+            out.push_byte(' ')
+        } else if c != ']' {
+            let after_lower = i > from && !is_upper(field.byte(i - 1)) && field.byte(i - 1) > ' ' && field.byte(i - 1) != '[' && field.byte(i - 1) != '.' && field.byte(i - 1) != '_'
+            let ends_capitals = i > from && is_upper(field.byte(i - 1)) && i + 1 < field.len() && field.byte(i + 1) >= 'a' && field.byte(i + 1) <= 'z'
+            if is_upper(c) && (after_lower || ends_capitals) { out.push_byte(' ') }
+            out.push_byte(if is_upper(c) { c + 32 } else { c })
+        }
+    }
+    out.to_str() ?? field.clone()
+}
+
+priv fn is_upper(c: u8) -> bool { c >= 'A' && c <= 'Z' }
+
+/// The whole answer for one action, ready to show: one line when all is well, one sentence for each surprise.
+pub fn Verdict.report(v: Verdict, action: str) -> str {
+    let out = ""
+    if v.unsaid.is_empty() {
+        out.push("$action: nothing is lost, changed or copied that the mod does not say.\n")
+    } else {
+        out.push("$action does ${v.unsaid.len()} ${if v.unsaid.len() == 1 { "thing" } else { "things" }} the mod does not say:\n")
+        for c in v.unsaid { out.push("  - ${c.sentence()}\n") }
+    }
+    for s in v.unseen { out.push("  (It says: ${s.because} That did not happen.)\n") }
+    out
+}

@@ -37,7 +37,7 @@ priv fn ArkServer.open_player_state(mut srv: ArkServer, pi: u64, q: u64, actor: 
     let _ = srv.layout_ps.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
     let _ = srv.layout_ps.set_by_name(mut vals, "TargetingTeam", .Int32 { v: team })
     let _ = srv.layout_ps.set_by_name(mut vals, "PlayerName", .Str { v: name.clone() })
-    let _ = srv.layout_ps.set_by_name(mut vals, "PlayerId", .Int32 { v: cid })
+    let _ = srv.layout_ps.set_by_name(mut vals, "PlayerId", .Int32 { v: srv.player_state_id(q) })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerDataID", .UInt64 { v: srv.player_id(q).to_u64() })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerName", .Str { v: name.clone() })
     let _ = srv.layout_ps.set_by_name(mut vals, "MyPlayerDataStruct.PlayerCharacterName", .Str { v: srv.survivor_name(q) })
@@ -60,7 +60,6 @@ priv fn ArkServer.send_pawn(mut srv: ArkServer, pi: u64, q: u64, actor: u64, slo
     let open = !srv.peers[pi].view.pawns[slot].ch.opened
     let vals = srv.seen_pawn_props(q, actor)
     let status_vals = build_live_player_status_values(srv.layout_player_status, srv.actors, srv.gameplay, actor)
-    srv.set_told_status(srv.layout_player_status, mut status_vals, actor)
     let subs = Vec.with_capacity<SubobjectRepEntry>(1u64)
     subs.push(SubobjectRepEntry {
         guid: srv.peers[q].status_comp_guid,

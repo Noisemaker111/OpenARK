@@ -11,6 +11,7 @@ pub struct DinoSpecies {
     pub bp_package: str
     pub inventory_package: str
     pub has_base_inventory: bool
+    pub has_structure_painting: bool
 }
 
 /// Cooked dino Blueprints by class name, and the species loaded from them so far.
@@ -108,11 +109,11 @@ priv fn dino_finds_under(find: DinoFind, depth: u32) -> Vec<DinoFind> needs { st
 /// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
 priv fn DinoRegistry.keep(mut reg: DinoRegistry, finds: Vec<DinoFind>) {
     for i in 0..finds.len() {
-        let take = match reg.index.lookup(finds[i].class_name.clone()) {
+        let take = match reg.index.lookup(ascii_lower_str(finds[i].class_name)) {
             .Some(held) => prefer_package(held, finds[i].game_path)
             .None => true
         }
-        if take { reg.index.insert(finds[i].class_name.clone(), finds[i].game_path.clone()) }
+        if take { reg.index.insert(ascii_lower_str(finds[i].class_name), finds[i].game_path.clone()) }
     }
 }
 
@@ -135,13 +136,22 @@ pub fn DinoRegistry.index_on_all_cores(mut reg: DinoRegistry, content_root: str)
 /// The cooked package of a dino class, or `.None` when no content has it.
 /// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
 pub fn DinoRegistry.package_of(mut reg: DinoRegistry, class_name: str) -> Option<str> needs { std.sys.Fs } {
-    if !reg.indexed && !reg.index.contains(class_name) {
+    // The Alpha Megalodon is spelled one way by its file and another by its class.
+    let key = ascii_lower_str(class_name)
+    if !reg.indexed && !reg.index.contains(key) {
         reg.indexed = true
         if !reg.roots.content_root.is_empty() {
             reg.keep(dino_finds_under(DinoFind { path: reg.roots.content_root.clone(), game_path: "/Game", class_name: "", folder: true }, 0u32))
         }
     }
-    reg.index.lookup(class_name)
+    reg.index.lookup(key)
+}
+
+/// Where a class already seen in a package is, for one no listing has found.
+/// @derived UE4.5 FName comparison ignores ASCII case
+pub fn DinoRegistry.note(mut reg: DinoRegistry, class_name: str, package: str) {
+    let key = ascii_lower_str(class_name)
+    if !reg.index.contains(key) { reg.index.insert(move key, package.clone()) }
 }
 
 /// The class a species id was loaded from, for ids past the built-in ones.
@@ -158,6 +168,16 @@ pub fn DinoRegistry.find(reg: DinoRegistry, species_id: u16) -> Option<u64> {
 pub fn ArkServer.dino_has_base_inventory(srv: ArkServer, species_id: u16) -> bool {
     if srv.dino_registry.find(species_id) is .Some(i) {
         return srv.dino_registry.species[i].has_base_inventory
+    }
+    false
+}
+
+/// Whether this dino's cooked Blueprint declares a stably-named `StructurePainting1` SCS component
+/// (`UStructurePaintingComponent`, e.g. `Beaver_Character_BP_C`, `Moschops_Character_BP_C`).
+/// @derived UE4.5 cooked USimpleConstructionScript USCS_Node::VariableName = "StructurePainting1"
+pub fn ArkServer.dino_has_structure_painting(srv: ArkServer, species_id: u16) -> bool {
+    if srv.dino_registry.find(species_id) is .Some(i) {
+        return srv.dino_registry.species[i].has_structure_painting
     }
     false
 }
@@ -268,7 +288,8 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     if ai is .None { srv.not_1to1("dino-ai:$class_name", "cooked AI controller unreadable; it stands neutral") }
 
     let has_base_inventory = cooked_has_scs_variable(roots, package.clone(), "BaseInventory")
-    let lands = DinoSpecies { species_id, class_name: class_name.clone(), bp_package: package.clone(), inventory_package: move inventory, has_base_inventory }
+    let has_structure_painting = cooked_has_scs_variable(roots, package.clone(), "StructurePainting1")
+    let lands = DinoSpecies { species_id, class_name: class_name.clone(), bp_package: package.clone(), inventory_package: move inventory, has_base_inventory, has_structure_painting }
     srv.dino_registry.species.push(move lands)
     let .Some(asset) = srv.dino_asset(species_id) else { return .None }
     srv.stock_guids.add_dino(mut srv.guid_cache, species_id, asset.bp_package, asset.class_name, srv.dino_registry.species[srv.dino_registry.species.len() - 1u64].inventory_package.clone(), asset.inventory_class)

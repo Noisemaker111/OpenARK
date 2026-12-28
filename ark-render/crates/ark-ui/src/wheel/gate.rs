@@ -256,7 +256,7 @@ pub fn key_claimed_by_game_binding(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MiddleAction {
     /// Quick middle click (or hold wheel Ping slice): ping what you're looking at (dino with
-    /// knockout panel or plain ground). Never creates a waypoint.
+    /// dino or plain ground). Never creates a waypoint.
     Ping,
     /// Hold wheel Waypoint slice: open the shared waypoint naming box at the captured crosshair spot.
     Waypoint,

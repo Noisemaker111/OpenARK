@@ -11,6 +11,8 @@ const DAY_SECS: f32 = 86400.0f32
 pub struct DayClock {
     /// Clock seconds per real second at speed 1 by night; 0 until the level's day matinee is read.
     pub per_second: f32
+    /// How far the day matinee runs from midnight to midnight, in its own time.
+    pub track: f32
     pub day_start: f32
     pub day_end: f32
     /// The owner's `DayCycleSpeedScale`, `DayTimeSpeedScale` and `NightTimeSpeedScale`.
@@ -21,23 +23,52 @@ pub struct DayClock {
 
 /// @derived ShooterGameServer.pdb ADayCycleManager::ADayCycleManager DayTimeStart, DayTimeEnd; AShooterGameState::AShooterGameState speed scales
 pub fn DayClock.native() -> DayClock {
-    DayClock { per_second: 0.0f32, day_start: 18900.0f32, day_end: 73440.0f32, cycle_speed: 1.0f32, day_speed: 1.0f32, night_speed: 1.0f32 }
+    DayClock { per_second: 0.0f32, track: 0.0f32, day_start: 18900.0f32, day_end: 73440.0f32, cycle_speed: 1.0f32, day_speed: 1.0f32, night_speed: 1.0f32 }
 }
+
+/// @derived ShooterGameServer.pdb ADayCycleManager::IsDaytime (0x00289d40)
+fn DayClock.is_day(c: DayClock, now: f32) -> bool { now > c.day_start && now < c.day_end }
 
 /// Clock seconds one real second adds at `now`.
 /// @derived ShooterGameServer.pdb AShooterGameState::GetMatineePlayRate (0x00d8f890), ADayCycleManager::IsDaytime (0x00289d40)
 pub fn DayClock.rate_at(c: DayClock, now: f32) -> f32 {
-    let by_time = if now > c.day_start && now < c.day_end { DAYTIME_PLAY_RATE * c.day_speed } else { c.night_speed }
+    let by_time = if c.is_day(now) { DAYTIME_PLAY_RATE * c.day_speed } else { c.night_speed }
     c.per_second * c.cycle_speed * by_time
 }
 
 /// A new day starts when the looping matinee brings the clock back past midnight.
 /// @derived ShooterGameServer.pdb ADayCycleManager::Tick DayNumber + 1 when CurrentTime falls below LastCurrentTime
 pub fn ArkServer.step_day_clock(mut srv: ArkServer, dt: f32) {
-    srv.day_time_secs += srv.day_clock.rate_at(srv.day_time_secs) * dt
+    let eff_dt = if srv.last_now_ms > 0u64 {
+        if srv.day_clock_last_ms == 0u64 {
+            srv.day_clock_last_ms = srv.last_now_ms
+            0.0f32
+        } else if srv.last_now_ms >= srv.day_clock_last_ms {
+            let delta = (srv.last_now_ms - srv.day_clock_last_ms).to_f32() / 1000.0f32
+            srv.day_clock_last_ms = srv.last_now_ms
+            if delta > 0.1f32 { 0.1f32 } else { delta }
+        } else {
+            0.0f32
+        }
+    } else {
+        dt
+    }
+    let was_day = srv.day_clock.is_day(srv.day_time_secs)
+    srv.day_time_secs += srv.day_clock.rate_at(srv.day_time_secs) * eff_dt
     if srv.day_time_secs >= DAY_SECS {
         srv.day_time_secs -= DAY_SECS
         srv.day_number += 1i32
+    }
+    let now_day = srv.day_clock.is_day(srv.day_time_secs)
+    if now_day != was_day {
+        srv.turn_night_eyes()
+        let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+        for i in 0..n {
+            let a = srv.gameplay.ai[i]
+            if (a.day_sight_range > 0.0f32 || a.night_sight_range > 0.0f32) && (a.hunts_players || a.hunts != 0u64) {
+                srv.gameplay.aggro_range[i] = a.sight_range_for(now_day)
+            }
+        }
     }
 }
 
@@ -80,6 +111,7 @@ priv fn read_day_clock(path: str, mut c: DayClock) needs { std.sys.Fs } {
         if pkg.class_of(pkg.exports[at]) != "MatineeActor" || secs <= 0.0f32 { continue }
         let .Some(actor) = cooked_export_props(pkg, raw.view_of(), at) else { continue }
         c.per_second = (export_f32(pkg, actor, "PlayRate") ?? 1.0f32) * clock / secs
+        c.track = secs
     }
 }
 
@@ -100,19 +132,21 @@ pub fn ArkServer.load_day_clock_from_save(mut srv: ArkServer, save: ArkSave) {
         if ws_find_prop(save, save.objects[oi], "DayNumber", 0i32) is .Some(.Int { v: day }) && ws_read_f32(save, save.objects[oi], "DayTime", 0i32) is .Some(secs) {
             srv.day_number = day.to_i32()
             srv.day_time_secs = secs
+            if ws_read_f64(save, save.objects[oi], "LastServerSaveTime", 0i32) is .Some(at) { srv.last_save_time = at }
             return
         }
     }
 }
 
-/// Writes the day and time back to the save's game state, adding one to a world that has none.
-/// @derived ShooterGameServer.pdb AShooterGameState DayNumber, DayTime (SaveGame)
-pub fn stamp_day_clock(mut save: ArkSave, mut idx: SavePatchIndex, day: i32, secs: f32) {
+/// Writes the day, the time and the moment of this save back to the save's game state, adding one to a world that has none.
+/// @derived ShooterGameServer.pdb AShooterGameState DayNumber, DayTime, LastServerSaveTime (SaveGame)
+pub fn stamp_day_clock(mut save: ArkSave, mut idx: SavePatchIndex, day: i32, secs: f32, now: f64) {
     let found = false
     for oi in 0..save.objects.len() {
         if save.objects[oi].is_item != 0i32 || ws_find_prop(save, save.objects[oi], "DayNumber", 0i32) is .None { continue }
         ws_set_i32(mut save, mut idx, oi, "DayNumber", 0i32, day)
         ws_set_f32(mut save, mut idx, oi, "DayTime", 0i32, secs)
+        ws_set_f64(mut save, mut idx, oi, "LastServerSaveTime", now)
         found = true
     }
     if found { return }
@@ -126,4 +160,5 @@ pub fn stamp_day_clock(mut save: ArkSave, mut idx: SavePatchIndex, day: i32, sec
     })
     ws_set_i32(mut save, mut idx, oi, "DayNumber", 0i32, day)
     ws_set_f32(mut save, mut idx, oi, "DayTime", 0i32, secs)
+    ws_set_f64(mut save, mut idx, oi, "LastServerSaveTime", now)
 }

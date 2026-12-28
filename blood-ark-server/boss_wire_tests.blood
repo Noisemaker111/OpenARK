@@ -60,7 +60,7 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
 
         let tick = 400u64
         for i in 0..srv.recipes.recipes[ri].ingredients.len() {
-            let ing = srv.recipes.recipes[ri].ingredients[i]
+            let ing = srv.recipes.recipes[ri].ingredients[i].clone()
             let _ = srv.inventories[ai].add_item(ing.kind, ing.qty, -1i32)
             for k in 0..srv.inventories[ai].items.len() {
                 if srv.inventories[ai].items[k].kind != ing.kind { continue }

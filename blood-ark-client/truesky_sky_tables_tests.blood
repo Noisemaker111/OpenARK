@@ -1,0 +1,37 @@
+/// Our CPU sky tables against the ones stock uploaded in a capture export
+/// (`TRUESKY_REPLAY_DIR`, written by `tools/truesky/export.py`), float for float.
+namespace blood_ark_client
+
+/// The largest relative error of `got` against the RGBA32F file at `path`, and how many floats
+/// it was taken over. Values below `floor` compare absolutely.
+/// @derived SimulSky_MD.dll simul::sky::Sky (tables as stock uploaded them)
+priv fn ts_table_error(got: Vec<f32>, path: str) -> (f64, u64) needs { std.sys.Fs } {
+    let raw = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => [] }
+    let n = raw.len() / 4u64
+    let worst = 0.0
+    if n != got.len() { return (1.0, 0u64) }
+    for i in 0u64..n {
+        let want = std.f32.from_bits(std.bytes.load_u32_le(raw, i * 4u64)).to_f64()
+        let have = got[i].to_f64()
+        let scale = if std.f64.abs(want) > 0.001 { std.f64.abs(want) } else { 0.001 }
+        let e = std.f64.abs(have - want) / scale
+        if !(e <= worst) { worst = e }
+    }
+    (worst, n)
+}
+
+test "CPU sky tables are the ones stock uploaded" {
+    provide { std.sys.Host } {
+        let dir = std.sys.Env.var("TRUESKY_REPLAY_DIR") ?? ""
+        if dir == "" { return }
+        let a = TsAtmosphere {}
+        let (density, dn) = ts_table_error(ts_density_table(a), "$dir/2728/density_texture.bin")
+        let (optical, on) = ts_table_error(ts_optical_depth_table(a), "$dir/2729/optical_depth_texture.bin")
+        let (black, bn) = ts_table_error(ts_blackbody_table(a), "$dir/2730/blackbody_texture.bin")
+        dbg((density, optical, black))
+        assert(dn + on + bn == 256u64 + 16384u64 + 256u64)
+        assert(density < 0.001)
+        assert(optical < 0.001)
+        assert(black < 0.001)
+    }
+}

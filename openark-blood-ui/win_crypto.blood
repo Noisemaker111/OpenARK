@@ -1,0 +1,57 @@
+namespace openark_ui
+
+// AES-256 over `bcrypt.dll` for Steam depot data.
+
+priv fn win_aes_run(algorithm: u64, key: [u8], iv: [u8], data: [u8], mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys } {
+    let cbc = iv.len() == 16u64
+    let property = win_wide_str("ChainingMode")
+    let mode = if cbc { win_wide_str("ChainingModeCBC") } else { win_wide_str("ChainingModeECB") }
+    // Both names are 15 characters: 32 bytes with the terminator.
+    if WinHostSys.aes_set_property(algorithm, property.view_of(), mode.view_of(), 32u32, 0u32) < 0i32 {
+        return -2i32
+    }
+    let handle = WinU64 {}
+    if WinHostSys.aes_key(algorithm, mut handle, 0u64, 0u32, key, 32u32, 0u32) < 0i32 {
+        return -2i32
+    }
+    defer { let _ = WinHostSys.aes_destroy_key(handle.value) }
+    // BCryptDecrypt overwrites the IV it chains from.
+    let chain = std.bytes.Bytes.zeroed(16u64)
+    for i in 0u64..iv.len() {
+        let slot = chain.slice_mut(0u64, 16u64)
+        slot[i] = iv[i]
+    }
+    let got = WinU32 {}
+    let input_len = data.len().to_u32()
+    let output_len = out.len().to_u32()
+    // ECB takes a NULL IV; CBC strips PKCS7 (BCRYPT_BLOCK_PADDING).
+    let padding: u32 = if cbc { 1u32 } else { 0u32 }
+    let status = if cbc {
+        WinHostSys.aes_decrypt(handle.value, data, input_len, 0u64, .Some(chain.view_of()), 16u32, mut out, output_len, mut got, padding)
+    } else {
+        WinHostSys.aes_decrypt(handle.value, data, input_len, 0u64, .None, 0u32, mut out, output_len, mut got, padding)
+    }
+    if status < 0i32 {
+        return -3i32
+    }
+    out_len = got.value.to_u64()
+    0i32
+}
+
+/// CBC with PKCS7 for a 16-byte `iv`, one raw ECB block for an empty one.
+pub fn win_aes256(key: [u8], iv: [u8], data: [u8], mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys } {
+    out_len = 0u64
+    let n = data.len()
+    if key.len() != 32u64 || n == 0u64 || n % 16u64 != 0u64 || out.len() < n || n > 0x7fff_ffffu64
+        || (iv.len() != 0u64 && iv.len() != 16u64) || (iv.len() == 0u64 && n != 16u64) {
+        return -1i32
+    }
+    let algorithm = WinU64 {}
+    let id = win_wide_str("AES")
+    if WinHostSys.aes_open(mut algorithm, id.view_of(), 0u64, 0u32) < 0i32 {
+        return -2i32
+    }
+    let rc = win_aes_run(algorithm.value, key, iv, data, mut out, mut out_len)
+    let _ = WinHostSys.aes_close(algorithm.value, 0u32)
+    rc
+}

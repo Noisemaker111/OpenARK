@@ -1,0 +1,100 @@
+namespace openark_panel
+
+// Mods and live features that ship inside OpenARK. This list is the one declaration: the panel
+// enforces it here, and `openark hygiene-check` (tools/mod-infra.ts) reads the same JSON.
+
+/// `min_client_version`: the first signed payload that carries the mod. `toggle`: the live switch,
+/// set with `ark settings set <setting> on|off` and written to `maps/<map>/<file>`.
+pub const BUILTIN_MODS_JSON: str = r#"[
+{"id":"999000095","name":"Dino Books","source":"builtin","min_client_version":1023,"server_files":["999000095.mod","999000095"],"toggle":{"setting":"DinoBooksEnabled","file":"spell-book.json","json_key":"enabled"}}
+]"#
+
+priv fn builtin_mods() -> Vec<std.json.Value> { vitems(jparse(BUILTIN_MODS_JSON)) }
+
+priv fn toggle_value(c: Cluster, map: str, setting: str) -> bool {
+    let eff = effective_settings(c, map)
+    for i in 0u64..eff.len() {
+        let (k, v) = eff[i]
+        if setting_name_of(k) == setting {
+            return v == "True"
+        }
+    }
+    false
+}
+
+priv fn toggled_on(c: Cluster, setting: str) -> bool {
+    for i in 0u64..c.maps.len() {
+        if toggle_value(c, c.maps[i].map, setting) {
+            return true
+        }
+    }
+    false
+}
+
+/// Refuses a change that would turn a built-in mod on before players can get it: the published
+/// client must carry it, and a mod being listed must already be on the server's disk.
+priv fn check_builtin_mods(old: Cluster, new: Cluster) needs { std.sys.Fs } fails { CmdFail } {
+    let all = builtin_mods()
+    for i in 0u64..all.len() {
+        let id = vstr(all[i], "id") ?? ""
+        let name = vstr(all[i], "name") ?? ""
+        let setting = vstr(vget(all[i], "toggle"), "setting") ?? ""
+        let listed = cl_mods(new).contains(id) && !cl_mods(old).contains(id)
+        let switched = toggled_on(new, setting) && !toggled_on(old, setting)
+        if !listed && !switched {
+            continue
+        }
+        let need = vu64(all[i], "min_client_version") ?? 0u64
+        let feed = jparse(read_opt_text(std.path.join(new.ark_dir, "client/payload-latest.json")) ?? "")
+        let have = vu64(feed, "version") ?? 0u64
+        if have < need {
+            fail cmd_fail(409u16, "$name needs client version ${std.text.show(need)}; players can only get ${std.text.show(have)}. Release the client first.")
+        }
+        if listed {
+            let files = vstr_items(vget(all[i], "server_files"))
+            for k in 0u64..files.len() {
+                let there = std.sys.Fs.exists(std.path.join(new.ark_dir, "server/ShooterGame/Content/Mods/${files[k]}")) catch { std.sys.IoError { .. } => false }
+                if !there {
+                    fail cmd_fail(409u16, "$name is missing ${files[k]} in the server's Content/Mods")
+                }
+            }
+        }
+    }
+}
+
+/// Writes each changed switch into its map's feature file, keeping the file's other fields.
+priv fn write_feature_toggles(c: Cluster, diffs: Vec<(str, str, str, str)>) needs { std.sys.Fs } fails { CmdFail } {
+    let all = builtin_mods()
+    for i in 0u64..all.len() {
+        let toggle = vget(all[i], "toggle")
+        let setting = vstr(toggle, "setting") ?? ""
+        let file = vstr(toggle, "file") ?? ""
+        let field = vstr(toggle, "json_key") ?? ""
+        for m in 0u64..c.maps.len() {
+            let map = c.maps[m].map
+            let changed = for d in 0u64..diffs.len() {
+                let (key, scope, _, _) = diffs[d]
+                if setting_name_of(key) == setting && (scope == "cluster" || scope == map) {
+                    break true
+                }
+            } else {
+                false
+            }
+            if !changed {
+                continue
+            }
+            let path = std.path.join(cl_map_dir(c, map), file)
+            let doc = match read_opt_text(path) {
+                .Some(raw) => jparse(raw),
+                .None => jobj([]),
+            }
+            if !doc.is_object() {
+                fail cmd_fail(409u16, "$path is not a JSON object; fix it, then set $setting again")
+            }
+            let next = vset(doc, field, jbool(toggle_value(c, map, setting)))
+            if (try write_text_atomic(path, next.encode())) is .Err(_) {
+                fail cmd_fail(500u16, "could not write $path")
+            }
+        }
+    }
+}

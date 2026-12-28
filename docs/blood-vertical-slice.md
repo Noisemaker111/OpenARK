@@ -73,10 +73,10 @@ Same Linux dev host (Blood `0.0.19`, Clang `18.1.3`, Bun `1.4.5`, Rust `cargo` r
 ## Phase 2 Progress (Full `hygiene-check` Parity + `ark-panel` Core Endpoints)
 
 ### 1. `blood/cli/` — Full 11/11 `hygiene-check` Parity
-Added the remaining gates (`blood/cli/offset_lint.blood`, `blood/cli/maps_check.blood`, `blood/cli/stock_drift.blood`) so `openark-cli hygiene-check` now runs all 11 checks from `tools/openark.ts hygiene-check`:
+Added the remaining gates (`blood/cli/offset_lint.blood`, `blood/cli/maps_check.blood`) so `openark-cli hygiene-check` now runs all 11 checks from `tools/openark.ts hygiene-check`:
 - `root-docs-only`, `doc-drift:README.md`, `doc-drift:AGENTS.md`
 - `offset:scan` (`git merge-base HEAD origin/main` + `git diff -U0 --no-renames` with moved-line cancellation)
-- `rails:count`, `heuristics:count`, `drift:count` (`tools/hygiene-drift-baseline.json`, exact 552 uncited float literals across 40 files)
+- `rails:count`, `heuristics:count`
 - `fstring:scan` (exact 1,118 `.rs` files)
 - `capability-map` (`README.md` `"## What OpenARK does"` live path & command verification across `openark`, `vps`, `ark`, `OpenARK.exe`, `bun run`)
 - `have-map` (`tools/have-map.json` domain paths, Cargo crate names, and `startWith` commands)
@@ -122,14 +122,13 @@ Head-to-head parity & benchmark on real OpenARK `origin/main` (1,971 files, 1,11
 
 1. **Static Asset Completeness + Gzip (`blood/panel/client_routes.blood`, `blood/panel/api.blood`):**
    - Added `/icons/{file}` and `/maps-art/{file}` with strict filename sanitization (`sanitize_media_asset`: ASCII alnum/`-`/`_`/`.`, max 96 bytes, rejects `..`, leading `.`, path separators, and non-allowlisted extensions with `404`), `Cache-Control: public, max-age=604800`, and `Accept-Encoding: gzip` support for `.json` metadata.
-   - Added `Accept-Encoding: gzip` negotiation (`accepts_gzip`, honoring `gzip;q=0` refusal) using Blood's `std.compress.gzip.compress` across `/assets/{file}`, SPA shell routes (`/`, `/access`, `/ark`, `/server/{id}`), `/api/map/{map}/atlas.json`, `/api/live-truth`, and `/api/client/*` endpoints (`>= 1 KiB` threshold, `Vary: Accept-Encoding`), plus verbatim `.dll.gz` precompressed streaming on `/api/client/dll` and `/api/client/payload/v/{ver}/dll`.
-2. **Cluster Settings / INI Apply, Mods, Backups & Loopback Dynamic Config (`blood/panel/ini.blood`, `blood/panel/host.blood`):**
+   - Added `Accept-Encoding: gzip` negotiation (`accepts_gzip`, honoring `gzip;q=0` refusal) using Blood's `std.compress.gzip.compress` across `/assets/{file}`, SPA shell routes (`/`, `/access`, `/ark`, `/server/{id}`), `/api/map/{map}/atlas.json`, and `/api/client/*` endpoints (`>= 1 KiB` threshold, `Vary: Accept-Encoding`), plus verbatim `.dll.gz` precompressed streaming on `/api/client/dll` and `/api/client/payload/v/{ver}/dll`.
+2. **Cluster Settings / INI Apply, Mods & Backups (`blood/panel/ini.blood`, `blood/panel/host.blood`):**
    - Wired atomic `GameUserSettings.ini` (`[ServerSettings]`, `[MessageOfTheDay]`), `Game.ini` (`[/script/shootergame.shootergamemode]`, `[ModInstaller]`), `Engine.ini` (`[/Script/OnlineSubsystemUtils.IpNetDriver]` with `NetServerMaxTickRate` + `1800.0` connect timeouts), and `live-settings.kv` (`OpenARKHiddenEngrams`, `OpenARKAutoEngrams`, `OpenARKAutoEngramsIncludeTek`, hot-reloadable scalars + `PerLevelStatsMultiplier_*`, excluding restart-only keys) updates on `PUT /api/settings`, strictly preserving unrelated INI sections verbatim.
-   - Wired `RconExec.exec(..., "ForceUpdateDynamicConfig")` on active maps during settings apply and added loopback-only `GET /internal/dynamic-config` (rejecting `X-Forwarded-For` with `403`).
    - Added `GET /api/mods/status` (including `always_ours_violations` for retired Workshop `1428596566`), `POST /api/mods/add`, `POST /api/mods/remove` (writing `live-mods.txt` + `Game.ini` atomically), `GET /api/backups`, `POST /api/cluster/backup` (`SaveWorld` + `HostOps.create_backup`), and owner-only `POST /api/backups/{name}/{restore|delete}` with strict `valid_backup_name` traversal protection.
 3. **Client Feed, Diagnostics Ingest, Atlas, Live-Truth, SSE & CLI Auth (`blood/panel/client_routes.blood`, `blood/panel/api.blood`):**
    - Added `/api/client/info`, `/api/client/dll`, `/api/client/payload/latest`, `/api/client/payload/v/{ver}/manifest`, `/api/client/payload/v/{ver}/dll`, `POST /api/client/status` (16 KiB cap, `X-Ark-Report-Token`), `POST /api/client-report` (256 KiB cap, `X-Ark-Report-Token`), and opt-in `POST /api/diag-report` (256 KiB cap, `schema == 1`, `source == "client"`, `dr-` + 16 hex `install_id`, UTC `YYYY-MM-DD.jsonl` storage).
-   - Added `GET /api/map/{map}/atlas.json` (gzip-aware, `Cache-Control: no-cache`), `GET /api/live-truth` (live receipt + drift detection with `normalize_setting_value` and non-owner password redaction), and `GET /api/events` (`text/event-stream; charset=utf-8`, `X-Accel-Buffering: no`, `retry: 4000`, `event: status`, `event: live_truth`, `: ping`).
+   - Added `GET /api/map/{map}/atlas.json` (gzip-aware, `Cache-Control: no-cache`), `GET /api/server.json` and `/api/plan` (what the server is, and what the running game does not have), and `GET /api/events` (`text/event-stream; charset=utf-8`, `X-Accel-Buffering: no`, `retry: 4000`, `event: status`, `: ping`).
    - Enforced `X-Ark-Panel` CSRF header on all browser-cookie mutating endpoints (`403` when absent) and added `Authorization: Bearer <token>` matching `<ark_dir>/.token` (`ct_eq`) + `X-Ark-Actor` audit attribution for `ark` CLI parity.
 4. **One-Time Idempotent Legacy State Importer (`blood/panel/migrate.blood`, `openark-panel migrate`):**
    - Added `openark-panel migrate <legacy_ark_dir> <db_path>` converting legacy `panel.json` (cluster/game settings, official + custom maps, mods, admins, people or legacy `owner_emails`/`friend_emails` fallback) + `sessions.json` (skipping expired sessions) + `friends.json` (salt + allowed/removed records) into `openark-panel.db` without modifying source files; repeated runs are 100% idempotent.
@@ -138,7 +137,7 @@ Head-to-head parity & benchmark on real OpenARK `origin/main` (1,971 files, 1,11
    - `blood lint` on all 11 explicit `.blood` files in `blood/panel/`: `ok: 0 lint findings`
    - `BLOOD_RT_SCRUB=1 blood test --release`: **16/16 passed, 0 failed, 0 skipped, 0 refused**
    - Compiled release binary: `openark-panel` (`7.23 MiB` / `7,577,968 B` stripped; `55.1 s` release build, `99 ms` warm cached build).
-   - Live shadow-port smoke test on the Linux build host (isolated temp `/tmp` state dir, zero touches to live `/srv/ark`) verified idempotent double-run `openark-panel migrate`, live gzipped `/assets/app.js` + `/api/map/TheIsland/atlas.json` + precompressed `/api/client/payload/v/1022/dll` (`gzip -t` valid), `/icons/*` & `/maps-art/*` + traversal `404`, `X-Ark-Panel` CSRF `403` vs `.token` Bearer `200`, atomic INI preservation (`[StructuresPlus]` intact) + `live-settings.kv`, `/internal/dynamic-config` loopback gate, `/api/diag-report`, `/api/live-truth`, `/api/events` SSE, `/api/mods/status`, and `/api/cluster/backup` + `/api/backups`.
+   - Live shadow-port smoke test on the Linux build host (isolated temp `/tmp` state dir, zero touches to live `/srv/ark`) verified idempotent double-run `openark-panel migrate`, live gzipped `/assets/app.js` + `/api/map/TheIsland/atlas.json` + precompressed `/api/client/payload/v/1022/dll` (`gzip -t` valid), `/icons/*` & `/maps-art/*` + traversal `404`, `X-Ark-Panel` CSRF `403` vs `.token` Bearer `200`, atomic INI preservation (`[StructuresPlus]` intact) + `live-settings.kv`, `/api/diag-report`, `/api/events` SSE, `/api/mods/status`, and `/api/cluster/backup` + `/api/backups`.
 
 ## Current State (after cutover)
 
@@ -156,7 +155,6 @@ Phases 1-4 above are a historical log; where they disagree with this section, th
 ### Still Missing
 
 1. **A mod change does not mount on a running map.** It is saved and applies at the map's next restart.
-2. **The old panel's background watchers:** automatic client payload feed (`client-feed` moves it by hand), boot-mods watcher, settings drift watcher and `@bob` chat watcher.
+2. **The old panel's background watchers:** boot-mods watcher, settings drift watcher and `@bob` chat watcher.
 3. **Website routes not ported:** `/api/diagnostics`, `/api/metrics/*`, `/api/analytics`, `/api/client-timeline`, `/api/login`, `/api/bob`, hub actions beyond the disabled overview, and the `pack.zip` / `jonspatch.zip` client packagers.
 4. **No recorded live proof** of the command routes against production, the Google OAuth round trip, a panel-driven map start/stop, a live settings apply or restoring a real backup. The command routes were driven by the real `ark` command against an isolated instance with fake maps, RCON and `systemctl`.
-5. **Restarting `ark-panel` while a job runs** signals the job's child processes too (the unit uses the default `KillMode`).

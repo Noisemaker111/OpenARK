@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 export const PACKAGE_FILE_TAG = 0x9e2a83c1;
 const LEGACY_FILE_VERSION = -3;
 const LEGACY_UE3_VERSION = 864;
-const FILE_VERSION_UE4 = 404;
+const FILE_VERSION_UE4: 404 = 404;
 const FILE_VERSION_LICENSEE_UE4 = 10;
 const PKG_FILTER_EDITOR_ONLY = 0x80000000;
 
@@ -34,6 +34,7 @@ export type PropValue =
   | { type: "name"; value: string }
   | { type: "object"; ref: AssetRef }
   | { type: "object_array"; refs: AssetRef[] }
+  | { type: "class_additions"; entries: Array<{ forClass: AssetRef; additions: AssetRef[] }> }
   | { type: "remap_array"; entries: Array<{ from: AssetRef; to: AssetRef }> }
   | { type: "resource_array"; entries: Array<{ resource: AssetRef; quantity: number; exact?: boolean }> };
 
@@ -52,7 +53,7 @@ export interface BlueprintAssetSpec {
   guidSeed?: string;
 }
 
-class Writer {
+export class Writer {
   private chunks: Buffer[] = [];
   private len = 0;
 
@@ -258,6 +259,11 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
       cdoDepImports.add(ensureObjectImport(prop.ref));
     } else if (prop.type === "object_array") {
       for (const r of prop.refs) cdoDepImports.add(ensureObjectImport(r));
+    } else if (prop.type === "class_additions") {
+      for (const row of prop.entries) {
+        cdoDepImports.add(ensureObjectImport(row.forClass));
+        for (const addition of row.additions) cdoDepImports.add(ensureObjectImport(addition));
+      }
     } else if (prop.type === "remap_array") {
       for (const e of prop.entries) {
         cdoDepImports.add(ensureObjectImport(e.from));
@@ -322,6 +328,9 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
       case "object_array":
         nameSet.add("ArrayProperty");
         nameSet.add("ObjectProperty");
+        break;
+      case "class_additions":
+        for (const name of ["ArrayProperty", "StructProperty", "ObjectProperty", "ForClass", "ClassAdditions"]) nameSet.add(name);
         break;
       case "remap_array":
         nameSet.add("ArrayProperty");
@@ -474,6 +483,24 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
           w.bytes(ib);
           break;
         }
+        case "class_additions": {
+          const inner = new Writer();
+          inner.i32(v.entries.length);
+          for (const row of v.entries) {
+            writeTag(inner, "ForClass", "ObjectProperty", 4);
+            inner.i32(ensureObjectImport(row.forClass));
+            writeTag(inner, "ClassAdditions", "ArrayProperty", 4 * (row.additions.length + 1));
+            inner.fname(nameIdx("ObjectProperty"));
+            inner.i32(row.additions.length);
+            for (const addition of row.additions) inner.i32(ensureObjectImport(addition));
+            inner.fname(NONE);
+          }
+          const bytes = inner.finish();
+          writeTag(w, k, "ArrayProperty", bytes.length);
+          w.fname(nameIdx("StructProperty"));
+          w.bytes(bytes);
+          break;
+        }
         case "resource_array": {
           const inner = new Writer();
           inner.i32(v.entries.length);
@@ -546,6 +573,27 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
     return w.finish();
   })();
 
+  return buildCookedPackage(spec.packagePath, names, imports, [
+    { cls: impIntProperty, sup: 0, outer: 2, name: "EntryPoint", flags: 0x1, notEditorGame: 1 },
+    { cls: impFunction, sup: 0, outer: 3, name: uberName, flags: 0x1, notEditorGame: 1 },
+    { cls: impBpGenClass, sup: impParent, outer: 0, name: className, flags: 0x9, notEditorGame: 1 },
+    { cls: 3, sup: 0, outer: 0, name: cdoName, flags: 0x19, notEditorGame: 0 },
+    { cls: impBlueprint, sup: 0, outer: 0, name: spec.assetName, flags: 0xb, notEditorGame: 0 },
+  ], [exp1, exp2, exp3, exp4, exp5], depends, spec.guidSeed);
+}
+
+/** `version` 405 is stock ARK's own cook (64-bit export size and offset); mods are cooked as 404. */
+export function buildCookedPackage(
+  packagePath: string,
+  names: string[],
+  imports: ImportEntry[],
+  exportDefs: Array<{ cls: number; sup: number; outer: number; name: string; flags: number; notEditorGame: number }>,
+  exportBlobs: Buffer[],
+  depends: Buffer,
+  guidSeed?: string,
+  version: 404 | 405 = FILE_VERSION_UE4,
+): Buffer {
+  const nameIdx = (name: string) => names.indexOf(name);
   // Build NameTable bytes.
   const nameTable = (() => {
     const w = new Writer();
@@ -567,16 +615,15 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
 
   // Layout offsets (header is always 171 bytes for folder="None").
   const HEADER_SIZE = 171;
-  const EXPORT_ENTRY_SIZE = 68;
+  const EXPORT_ENTRY_SIZE = version === 405 ? 76 : 68;
   const nameOffset = HEADER_SIZE;
   const importOffset = nameOffset + nameTable.length;
   const exportOffset = importOffset + importTable.length;
-  const dependsOffset = exportOffset + 5 * EXPORT_ENTRY_SIZE;
+  const dependsOffset = exportOffset + exportDefs.length * EXPORT_ENTRY_SIZE;
   const strRefsOffset = dependsOffset + depends.length;
   const assetRegOffset = strRefsOffset;
   const totalHeaderSize = assetRegOffset + 4; // 4-byte 0 for AssetRegistryData
 
-  const exportBlobs = [exp1, exp2, exp3, exp4, exp5];
   const exportOffsets: number[] = [];
   let curOff = totalHeaderSize;
   for (const b of exportBlobs) {
@@ -585,14 +632,7 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
   }
   const bulkDataStartOffset = BigInt(curOff);
 
-  // Build ExportTable (5 x 68 bytes).
-  const exportDefs = [
-    { cls: impIntProperty, sup: 0, outer: 2, name: "EntryPoint", flags: 0x1, notEditorGame: 1 },
-    { cls: impFunction, sup: 0, outer: 3, name: uberName, flags: 0x1, notEditorGame: 1 },
-    { cls: impBpGenClass, sup: impParent, outer: 0, name: className, flags: 0x9, notEditorGame: 1 },
-    { cls: 3, sup: 0, outer: 0, name: cdoName, flags: 0x19, notEditorGame: 0 },
-    { cls: impBlueprint, sup: 0, outer: 0, name: spec.assetName, flags: 0xb, notEditorGame: 0 },
-  ];
+  // Build ExportTable (68 bytes per entry).
   const exportTable = (() => {
     const w = new Writer();
     for (let i = 0; i < exportDefs.length; i++) {
@@ -602,8 +642,13 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
       w.i32(d.outer);
       w.fname(nameIdx(d.name));
       w.u32(d.flags);
-      w.i32(exportBlobs[i].length);
-      w.i32(exportOffsets[i]);
+      if (version === 405) {
+        w.i64(BigInt(exportBlobs[i].length));
+        w.i64(BigInt(exportOffsets[i]));
+      } else {
+        w.i32(exportBlobs[i].length);
+        w.i32(exportOffsets[i]);
+      }
       w.i32(0); // bForcedExport
       w.i32(0); // bNotForClient
       w.i32(0); // bNotForServer
@@ -615,13 +660,13 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
   })();
 
   // Build 171-byte FPackageFileSummary header.
-  const pkgGuid = deterministicGuid(spec.guidSeed ?? `pkg:${spec.packagePath}`);
+  const pkgGuid = deterministicGuid(guidSeed ?? `pkg:${packagePath}`);
   const pkgSrc = pkgGuid.readUInt32LE(0);
   const hdr = new Writer();
   hdr.u32(PACKAGE_FILE_TAG);
   hdr.i32(LEGACY_FILE_VERSION);
   hdr.i32(LEGACY_UE3_VERSION);
-  hdr.i32(FILE_VERSION_UE4);
+  hdr.i32(version);
   hdr.i32(FILE_VERSION_LICENSEE_UE4);
   hdr.i32(0); // CustomVersions.Num()
   hdr.i32(totalHeaderSize);
@@ -677,6 +722,69 @@ export function buildBlueprintUasset(spec: BlueprintAssetSpec): Buffer {
 }
 
 /** Writes `mod.info` (mod folder name, 1 map entry matching folder, 8-byte timestamp). */
+export function buildIconUasset(packagePath: string, icon: { width: number; height: number; rgba: Uint8Array }): Buffer {
+  const { width, height, rgba } = icon;
+  if (width <= 0 || height <= 0 || rgba.length !== width * height * 4) throw new Error("invalid icon dimensions");
+  const name = packagePath.split("/").pop()!;
+  const format = "PF_B8G8R8A8";
+  const names = [packagePath, "/Script/CoreUObject", "/Script/Engine", "Class", "ImportedSize", "IntPoint",
+    "None", name, "Package", format, "StructProperty", "Texture2D"];
+  const imports = [
+    { classPackage: "/Script/CoreUObject", className: "Class", outerIndex: -2, objectName: "Texture2D" },
+    { classPackage: "/Script/CoreUObject", className: "Package", outerIndex: 0, objectName: "/Script/Engine" },
+  ];
+  const fname = (w: Writer, value: string) => w.fname(names.indexOf(value));
+  const w = new Writer();
+  // UTexture and UTexture2D cooked serialization, as in Stock Note_Icon.uasset.
+  fname(w, "ImportedSize");
+  fname(w, "StructProperty");
+  w.i32(8);
+  w.i32(0);
+  fname(w, "IntPoint");
+  w.i32(width);
+  w.i32(height);
+  fname(w, "None");
+  w.i32(0); // no UObject GUID
+  w.u16(1); // UTexture strip flags
+  w.u16(1); // UTexture2D strip flags
+  w.i32(1); // bCooked
+  fname(w, format);
+  // UTexture::SerializeCookedPlatformData reads this as 4 bytes below package version 405.
+  const skipOffset = w.offset;
+  w.i32(0);
+  w.i32(width);
+  w.i32(height);
+  w.i32(1); // NumSlices
+  w.fstring(format);
+  w.i32(0); // FirstMipToSerialize
+  w.i32(1); // NumMips
+  w.i32(1); // mip bCooked
+  w.i32(0x40); // BULKDATA_ForceInlinePayload
+  w.i32(rgba.length);
+  w.i32(rgba.length);
+  const mipOffset = w.offset;
+  w.i64(0n);
+  const bgra = Buffer.from(rgba);
+  for (let i = 0; i < bgra.length; i += 4) {
+    bgra[i] = rgba[i + 2];
+    bgra[i + 2] = rgba[i];
+  }
+  w.bytes(bgra);
+  w.i32(width);
+  w.i32(height);
+  const endPlatformData = w.offset;
+  fname(w, "None");
+  const deps = new Writer();
+  deps.i32(1);
+  deps.i32(-1);
+  const buf = buildCookedPackage(packagePath, names, imports,
+    [{ cls: -1, sup: 0, outer: 0, name, flags: 3, notEditorGame: 0 }], [w.finish()], deps.finish());
+  const start = parseUasset(buf).exports[0].serialOffset;
+  buf.writeInt32LE(start + endPlatformData, start + skipOffset);
+  buf.writeBigInt64LE(BigInt(start + mipOffset + 8), start + mipOffset);
+  return buf;
+}
+
 export function buildModInfo(folderName: string, maps: string[] = [folderName], timestampMs: bigint = BigInt(Date.now())): Buffer {
   const w = new Writer();
   w.fstring(folderName);

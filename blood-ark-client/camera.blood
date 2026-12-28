@@ -559,6 +559,9 @@ pub struct MapSkySettings {
     pub bloom_dirt_tint_r: f32
     pub auto_exposure_min: f32
     pub auto_exposure_max: f32
+    pub auto_exposure_bias: f32
+    pub snow_exposure_max: f32
+    pub has_snow_exposure_max: bool
     pub ao_intensity: f32
     pub dir_light_mult: f32
     pub sky_light_mult: f32
@@ -589,6 +592,8 @@ pub struct MapSkySettings {
     pub matinee_pos: f32
     pub has_cooked_sky_sh: bool
     pub cooked_sky_sh: [f32; 28]
+    /// The following capture's constants; `[27]` is how far the Matinee is toward it.
+    pub cooked_sky_sh_next: [f32; 28]
 }
 
 /// Returns neutral unit `MapSkySettings` when no `.umap` is available.
@@ -622,6 +627,9 @@ pub fn MapSkySettings.neutral() -> MapSkySettings {
         bloom_dirt_tint_r: 0.5f32,
         auto_exposure_min: 1.0f32,
         auto_exposure_max: 2.0f32,
+        auto_exposure_bias: 0.0f32,
+        snow_exposure_max: 0.0f32,
+        has_snow_exposure_max: false,
         ao_intensity: 0.72f32,
         dir_light_mult: 3.2f32,
         sky_light_mult: 0.25f32,
@@ -650,6 +658,7 @@ pub fn MapSkySettings.neutral() -> MapSkySettings {
         matinee_pos: 61.4f32,
         has_cooked_sky_sh: false,
         cooked_sky_sh: [0.0f32; 28],
+        cooked_sky_sh_next: [0.0f32; 28],
     }
 }
 
@@ -688,6 +697,7 @@ pub fn apply_day_cycle_sample_into(mut ms: MapSkySettings, dc: CookedDayCycleSam
     if dc.has_bloom_intensity { ms.bloom_intensity = dc.bloom_intensity }
     if dc.has_bloom_threshold { ms.bloom_threshold = dc.bloom_threshold }
     if dc.has_auto_exposure_max { ms.auto_exposure_max = dc.auto_exposure_max }
+    if dc.has_snow_exposure_max { ms.snow_exposure_max = dc.snow_exposure_max; ms.has_snow_exposure_max = true }
     ms.atmo_visible = dc.atmo_visible
     if dc.has_truesky_haze { ms.truesky_haze = dc.truesky_haze }
     if dc.has_truesky_clouds {
@@ -697,66 +707,71 @@ pub fn apply_day_cycle_sample_into(mut ms: MapSkySettings, dc: CookedDayCycleSam
 }
 
 /// Loads pre-baked `USkyLightData.SkySHData` (`FSHVectorRGB3`) from Wildcard's
-/// `DynamicCaptureManager1` `Snapshot_0..31.uasset` at `CaptureInterval = 4.0` Matinee seconds
-/// and projects it via UE4 `SetupSkyIrradianceEnvironmentMapConstants`.
+/// `DynamicCaptureManager1` captures at `CaptureInterval = 4.0` Matinee seconds and projects them via
+/// UE4 `SetupSkyIrradianceEnvironmentMapConstants`: the two captures either side of the Matinee
+/// position and the time between them, which stock's sky-light shader blends by.
 /// @derived ADynamicCaptureManager::UpdateCaptures / USkyLightData::Serialize (ShooterGame.pdb rva 0x2f09650)
 priv fn load_dynamic_capture_sh_snapshot(mut ms: MapSkySettings, content_root: str) needs { std.sys.Fs } {
-    let snap_raw = std.f32.floor(ms.matinee_pos * 0.25f32).to_i32()
-    let snap_idx = if snap_raw < 0i32 { 0i32 } else if snap_raw > 31i32 { 31i32 } else { snap_raw }
+    let at = std.f32.max(0.0f32, ms.matinee_pos * 0.25f32)
+    let first = std.f32.floor(at).to_i32()
+    let idx = if first > 31i32 { 31i32 } else { first }
+    let next = if idx >= 31i32 { 31i32 } else { idx + 1i32 }
+    let t = at - std.f32.floor(at)
+    let .Some(a) = load_capture_sh(content_root, idx) else { return }
+    let .Some(b) = load_capture_sh(content_root, next) else { return }
+    for i in 0u64..27u64 { ms.cooked_sky_sh[i] = a[i]; ms.cooked_sky_sh_next[i] = b[i] }
+    ms.cooked_sky_sh[27u64] = 1.0f32
+    // The capture's number and the weight toward the next, packed as one value.
+    ms.cooked_sky_sh_next[27u64] = idx.to_f32() + t
+    ms.has_cooked_sky_sh = true
+}
+
+/// One capture's `SkyIrradianceEnvironmentMap[0..6]` constants.
+/// @derived USkyLightData::Serialize (ShooterGame.pdb)
+priv fn load_capture_sh(content_root: str, idx: i32) -> Option<Vec<f32>> needs { std.sys.Fs } {
     let sh_path = std.path.join(
         content_root,
-        "reflectioncaptures/theisland/persistentlevel/dynamiccapturemanager1/snapshot_${snap_idx}.uasset",
+        "reflectioncaptures/theisland/persistentlevel/dynamiccapturemanager1/snapshot_${idx}.uasset",
     )
     let sh_st: Option<u64> = try { .Some(std.sys.Fs.lstat(sh_path)?.len) } catch { std.sys.IoError { .. } => .None }
-    if sh_st is .Some(fsz) {
-        if fsz >= 152u64 {
-            let fd_opt: Option<std.os.Fd> = try { .Some(std.sys.Fs.open(sh_path, std.sys.OpenHow.Read)?) } catch { std.sys.IoError { .. } => .None }
-            match move fd_opt {
-                .Some(fd) => {
-                    let tail_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read_exact_at(fd, fsz - 148u64, 148u64)?) } catch { std.sys.IoError { .. } => .None }
-                    std.sys.Fs.close_quiet(move fd)
-                    if tail_opt is .Some(tail) {
-                        let tv = tail.view_of()
-                        if std.bytes.load_u32_le(tv, 144u64) == 0x9E2A83C1u32 {
-                            let sp = std.f32.sqrt(std.f32.PI)
-                            let c0 = 1.0f32 / (2.0f32 * sp)
-                            let c1 = std.f32.sqrt(3.0f32) / (3.0f32 * sp)
-                            let c2 = std.f32.sqrt(15.0f32) / (8.0f32 * sp)
-                            let c3 = std.f32.sqrt(5.0f32) / (16.0f32 * sp)
-                            let c4 = 0.5f32 * c2
-                            for ch in 0u64..3u64 {
-                                let base = ch * 48u64
-                                let v0 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 0u64))
-                                let v1 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 4u64))
-                                let v2 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 8u64))
-                                let v3 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 12u64))
-                                let v4 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 16u64))
-                                let v5 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 20u64))
-                                let v6 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 24u64))
-                                let v7 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 28u64))
-                                let v8 = std.f32.from_bits(std.bytes.load_u32_le(tv, base + 32u64))
-                                // SkyIrradianceEnvironmentMap[0..2] (Ar, Ag, Ab: L0 + L1)
-                                ms.cooked_sky_sh[ch * 4u64 + 0u64] = -c1 * v3
-                                ms.cooked_sky_sh[ch * 4u64 + 1u64] = -c1 * v1
-                                ms.cooked_sky_sh[ch * 4u64 + 2u64] =  c1 * v2
-                                ms.cooked_sky_sh[ch * 4u64 + 3u64] =  c0 * v0 - c3 * v6
-                                // SkyIrradianceEnvironmentMap[3..5] (Br, Bg, Bb: L2)
-                                let b_row = 12u64 + ch * 4u64
-                                ms.cooked_sky_sh[b_row + 0u64] =  c2 * v4
-                                ms.cooked_sky_sh[b_row + 1u64] = -c2 * v5
-                                ms.cooked_sky_sh[b_row + 2u64] =  3.0f32 * c3 * v6
-                                ms.cooked_sky_sh[b_row + 3u64] = -c2 * v7
-                                // SkyIrradianceEnvironmentMap[6] (C: L2 m=2)
-                                ms.cooked_sky_sh[24u64 + ch] = c4 * v8
-                            }
-                            ms.cooked_sky_sh[27u64] = 1.0f32
-                            ms.has_cooked_sky_sh = true
-                        }
-                    }
-                }
-                .None => {}
+    let .Some(fsz) = sh_st else { return .None }
+    if fsz < 152u64 { return .None }
+    let fd_opt: Option<std.os.Fd> = try { .Some(std.sys.Fs.open(sh_path, std.sys.OpenHow.Read)?) } catch { std.sys.IoError { .. } => .None }
+    match move fd_opt {
+        .Some(fd) => {
+            let tail_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read_exact_at(fd, fsz - 148u64, 148u64)?) } catch { std.sys.IoError { .. } => .None }
+            std.sys.Fs.close_quiet(move fd)
+            let .Some(tail) = tail_opt else { return .None }
+            let tv = tail.view_of()
+            if std.bytes.load_u32_le(tv, 144u64) != 0x9E2A83C1u32 { return .None }
+            let sp = std.f32.sqrt(std.f32.PI)
+            let c0 = 1.0f32 / (2.0f32 * sp)
+            let c1 = std.f32.sqrt(3.0f32) / (3.0f32 * sp)
+            let c2 = std.f32.sqrt(15.0f32) / (8.0f32 * sp)
+            let c3 = std.f32.sqrt(5.0f32) / (16.0f32 * sp)
+            let c4 = 0.5f32 * c2
+            let out = Vec.filled(27u64, 0.0f32)
+            for ch in 0u64..3u64 {
+                let base = ch * 48u64
+                let v = Vec.filled(9u64, 0.0f32)
+                for k in 0u64..9u64 { v[k] = std.f32.from_bits(std.bytes.load_u32_le(tv, base + k * 4u64)) }
+                // SkyIrradianceEnvironmentMap[0..2] (Ar, Ag, Ab: L0 + L1)
+                out[ch * 4u64 + 0u64] = -c1 * v[3u64]
+                out[ch * 4u64 + 1u64] = -c1 * v[1u64]
+                out[ch * 4u64 + 2u64] =  c1 * v[2u64]
+                out[ch * 4u64 + 3u64] =  c0 * v[0u64] - c3 * v[6u64]
+                // SkyIrradianceEnvironmentMap[3..5] (Br, Bg, Bb: L2)
+                let b_row = 12u64 + ch * 4u64
+                out[b_row + 0u64] =  c2 * v[4u64]
+                out[b_row + 1u64] = -c2 * v[5u64]
+                out[b_row + 2u64] =  3.0f32 * c3 * v[6u64]
+                out[b_row + 3u64] = -c2 * v[7u64]
+                // SkyIrradianceEnvironmentMap[6] (C: L2 m=2)
+                out[24u64 + ch] = c4 * v[8u64]
             }
+            .Some(move out)
         }
+        .None => .None
     }
 }
 
@@ -1020,6 +1035,8 @@ pub fn load_map_sky_and_day_cycles(
                                 out.bloom_threshold = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
                             } else if str_eq_nocase(ppname, "AutoExposureMinBrightness") && ppsz >= 4i32 {
                                 out.auto_exposure_min = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
+                            } else if str_eq_nocase(ppname, "AutoExposureBias") && ppsz >= 4i32 {
+                                out.auto_exposure_bias = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
                             } else if str_eq_nocase(ppname, "AutoExposureMaxBrightness") && ppsz >= 4i32 {
                                 out.auto_exposure_max = std.f32.from_bits(std.bytes.load_u32_le(d, pp0))
                             } else if str_eq_nocase(ppname, "AmbientOcclusionIntensity") && ppsz >= 4i32 {
@@ -1047,11 +1064,15 @@ pub fn load_map_sky_and_day_cycles(
     (out, dcs)
 }
 
+/// ARK's "Film Grain" video option, off as shipped: it alone lets the lens dirt mask show in the bloom.
+/// @derived UShooterGameUserSettings::SetToDefaults, UShooterGameUserSettings::ApplySettings (GAllowPostProcessDirtMask, ShooterGame.pdb)
+priv const FILM_GRAIN_OPTION: bool = false
+
 /// Packs the 80 f32 cooked PostProcess / DayCycleManager3 / TrueSky / AtmosphericFog + USkyLightData L0..L2 SH parameters.
 /// @derived Global_PostProcess_Blueprint_C / DayCycleManager3 / TrueSkySequenceActor_0 / USkyLightData
 priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
-    let pp = Vec.filled(320u64, 0u8)
-    let ps = pp.items.slice_mut(0u64, 320u64)
+    let pp = Vec.filled(432u64, 0u8)
+    let ps = pp.items.slice_mut(0u64, 432u64)
     write_f32_le(mut ps, 0u64,  ms.film_saturation)
     write_f32_le(mut ps, 4u64,  ms.film_contrast)
     write_f32_le(mut ps, 8u64,  ms.shadow_tint_r)
@@ -1069,7 +1090,7 @@ priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
     write_f32_le(mut ps, 56u64, ms.truesky_mul_g)
     write_f32_le(mut ps, 60u64, ms.truesky_mul_b)
     write_f32_le(mut ps, 64u64, ms.ao_intensity)
-    write_f32_le(mut ps, 68u64, ms.sky_ibl_mult)
+    write_f32_le(mut ps, 68u64, ms.skylight_intensity)
     write_f32_le(mut ps, 72u64, ms.atmo_distance_scale)
     write_f32_le(mut ps, 76u64, ms.atmo_start_distance)
     write_f32_le(mut ps, 80u64, ms.fog_multiplier)
@@ -1077,22 +1098,25 @@ priv fn pack_ark_post_process_params(ms: MapSkySettings) -> Vec<u8> {
     write_f32_le(mut ps, 88u64, ms.scatter_g)
     write_f32_le(mut ps, 92u64, ms.scatter_b)
     for i in 0u64..20u64 { write_f32_le(mut ps, 96u64 + i * 4u64, ms.bloom_stages[i]) }
-    write_f32_le(mut ps, 176u64, ms.bloom_dirt_intensity * ms.bloom_dirt_tint_r)
+    write_f32_le(mut ps, 176u64, if FILM_GRAIN_OPTION { ms.bloom_dirt_intensity * ms.bloom_dirt_tint_r } else { 0.0f32 })
     write_f32_le(mut ps, 180u64, if ms.atmo_visible { 1.0f32 } else { 0.0f32 })
     write_f32_le(mut ps, 184u64, ms.truesky_haze)
     write_f32_le(mut ps, 188u64, ms.vignette_intensity)
     write_f32_le(mut ps, 192u64, if ms.has_cooked_sky_sh { 1.0f32 } else { 0.0f32 })
     for i in 0u64..28u64 { write_f32_le(mut ps, 196u64 + i * 4u64, ms.cooked_sky_sh[i]) }
+    for i in 0u64..28u64 { write_f32_le(mut ps, 320u64 + i * 4u64, ms.cooked_sky_sh_next[i]) }
+    write_f32_le(mut ps, 312u64, ms.shadow_distance_m)
+    write_f32_le(mut ps, 316u64, ms.auto_exposure_bias)
     pp
 }
 
 /// Updates the cooked post-process uniforms on `ArkWgpuHost` AND all pure-Blood `GpuWorldPasses`
 /// sub-passes (`ehf`, `env`, `eye`, `sky`), keeping LUT/dirt/cloud textures resident across scenes in `slice-batch`.
 /// @derived Global_PostProcess_Blueprint_C / DayCycleManager3
-pub fn update_ark_post_process_for_scene(mut gpu_passes: GpuWorldPasses, ms: MapSkySettings) needs { ArkWgpuHost, WgpuFfi } {
+pub fn update_ark_post_process_for_scene(mut gpu_passes: GpuWorldPasses, ms: MapSkySettings) needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let pp = pack_ark_post_process_params(ms)
     let empty = Vec.new<u8>()
-    let _ = ArkWgpuHost.set_post_process(empty.view_of(), 0u32, 0u32, pp.view_of()[0u64..192u64])
+    let _ = ArkWgpuHost.set_post_process(empty.view_of(), 0u32, 0u32, pp.view_of())
     let cr = if ms.has_cloud_curve { ms.curve_cloud_r } else { 1.0f32 }
     let cg = if ms.has_cloud_curve { ms.curve_cloud_g } else { 1.0f32 }
     let cbl = if ms.has_cloud_curve { ms.curve_cloud_b } else { 1.0f32 }
@@ -1127,7 +1151,7 @@ pub fn upload_ark_post_process_and_clouds(
             }
         }
     }
-    let _ = ArkWgpuHost.set_post_process(lut_rgba.view_of(), lut_w, lut_h, pp.view_of()[0u64..192u64])
+    let _ = ArkWgpuHost.set_post_process(lut_rgba.view_of(), lut_w, lut_h, pp.view_of())
 
     let ark_root = std.path.parent(sg_dir) ?? ""
     // BloomDirtMask referenced by Global_PostProcess_Blueprint_C

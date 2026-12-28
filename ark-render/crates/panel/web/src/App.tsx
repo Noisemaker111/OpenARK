@@ -40,7 +40,7 @@ import { SystemView } from "./views/SystemView";
 import { GuideView } from "./views/GuideView";
 import { PerformanceView } from "./views/PerformanceView";
 import { AnalyticsView } from "./views/AnalyticsView";
-import { LiveTruthView } from "./views/LiveTruthView";
+import { ServerFileView } from "./views/ServerFileView";
 import { HubHomeView } from "./views/HubHomeView";
 import { HubAccessView } from "./views/HubAccessView";
 import { GameServerView, type GameServerTab } from "./views/GameServerView";
@@ -64,7 +64,7 @@ export function App() {
   const [ratesScope, setRatesScope] = useState("cluster");
   const [ratesSearch, setRatesSearch] = useState("");
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [liveTruthTick, setLiveTruthTick] = useState(0);
+  const [serverFileTick, setServerFileTick] = useState(0);
 
   // Legacy password login fallback (hidden when disabled)
   const [loginName, setLoginName] = useState("");
@@ -239,10 +239,7 @@ export function App() {
       es.addEventListener("settings", () => {
         void refreshSettings();
         void refreshStatus();
-        setLiveTruthTick((n) => n + 1);
-      });
-      es.addEventListener("live_truth", () => {
-        setLiveTruthTick((n) => n + 1);
+        setServerFileTick((n) => n + 1);
       });
       es.addEventListener("tick", () => {
         if (document.hidden) return;
@@ -669,7 +666,7 @@ export function App() {
                 }}
               />
             ) : tab === "live" ? (
-              <LiveTruthView refreshTick={liveTruthTick} />
+              <ServerFileView refreshTick={serverFileTick} canApply={isOwner(status.me, "ark")} />
             ) : tab === "analytics" ? (
               <AnalyticsView />
             ) : tab === "dinos" ? (
@@ -776,8 +773,7 @@ export function App() {
           void track(
             `Applying ${p.name}…`,
             async () => {
-              const r = await putSettings<{ note: string }>({ settings: p.values });
-              await refreshSettings();
+              const r = await putSettings<{ note: string }>({ settings: p.values }).finally(refreshSettings);
               return r;
             },
             (r) => ({ title: `Applied ${p.name}`, description: r.note }),

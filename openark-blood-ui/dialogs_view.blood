@@ -1,0 +1,155 @@
+namespace openark_ui
+
+// The dialogs a player types into: a server's password, a server's address, a shared list, a panel.
+
+pub fn masked_bullets(n: u64) -> str {
+    let out = ""
+    for _ in 0..std.num.min<u64>(n, 32u64) { out = "$out•" }
+    out
+}
+
+/// The line under a text box: what is wrong with it, or what it will do.
+priv fn draw_hint(mut v: ui.View<Msg>, text: str, col: ui.Color) {
+    v.text_box("hint", text, .Fill, .Hug, st_body(mut v, 12.5, ui.FACE_REGULAR, col))
+}
+
+pub fn draw_password_modal(s: AppState, mut v: ui.View<Msg>) {
+    if s.servers.is_empty() { return }
+    let idx = if s.pw_modal_server < s.servers.len() { s.pw_modal_server } else { 0u64 }
+    let sv = s.servers[idx]
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .PasswordCancel)
+    v.key(ui.KeyIn.Enter, ui.Mods {}, .PasswordSubmit)
+    v.key(ui.KeyIn.Backspace, ui.Mods {}, .PasswordBackspace)
+    v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .PasswordPaste)
+    v.key(ui.KeyIn.Char { ch: 97u32 }, ui.Mods { ctrl: true }, .PasswordSelectAll)
+    bind_typing(mut v, |ch: u32| Msg.PasswordChar(ch))
+    draw_dialog(mut v, "pw_modal", 440.0, "This server needs a password", trunc_label(sv.name, 56u64)) { mut v => password_body(s, mut v, idx) }
+}
+
+priv fn password_body(s: AppState, mut v: ui.View<Msg>, idx: u64) {
+    v.col("pw_field", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
+        let shown = if s.pw_reveal { s.pw_input.clone() } else { masked_bullets(s.pw_input.len()) }
+        draw_text_box(mut v, "pw_box", TextBox { value: shown, hint: "Password", bad: !s.pw_error.is_empty(), selected: s.pw_selected, cols: 32u64 }, .None) { mut v =>
+            draw_small_btn(mut v, "btn_reveal", if s.pw_reveal { "Hide" } else { "Show" }, false, false, .PasswordToggleReveal)
+        }
+        if !s.pw_error.is_empty() { draw_hint(mut v, s.pw_error, c_bad()) }
+    }
+    v.row("pw_remember", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+        v.on_click(.PasswordToggleRemember)
+        draw_switch(mut v, "sw", s.pw_remember_session)
+        v.text("rl", "Remember it on this PC", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+    }
+    draw_dialog_foot(mut v) { mut v =>
+        if s.has_remembered_password(idx) { draw_btn(mut v, "pw_forget", "Forget", .Ghost, .None, .ForgetPassword) }
+        v.space()
+        draw_btn(mut v, "pw_cancel", "Cancel", .Neutral, .None, .PasswordCancel)
+        draw_btn(mut v, "pw_join", "Play", .Primary, .None, .PasswordSubmit)
+    }
+}
+
+pub fn draw_add_server_modal(s: AppState, mut v: ui.View<Msg>) {
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseAddServerModal)
+    v.key(ui.KeyIn.Enter, ui.Mods {}, .AddServerSubmit)
+    v.key(ui.KeyIn.Backspace, ui.Mods {}, .AddServerBackspace)
+    v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .AddServerPaste)
+    bind_typing(mut v, |ch: u32| Msg.AddServerChar(ch))
+    draw_dialog(mut v, "add_modal", 480.0, "Add a server", "Paste its address or an invite link.") { mut v => add_server_body(s, mut v) }
+}
+
+priv fn add_server_body(s: AppState, mut v: ui.View<Msg>) {
+    v.col("add_field", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
+        draw_text_box(mut v, "add_box", TextBox { value: s.add_input.clone(), hint: "203.0.113.10:27015", bad: !s.add_error.is_empty(), cols: 48u64 }, .None) { mut v =>
+            draw_small_btn(mut v, "btn_paste", "Paste", false, false, .AddServerPaste)
+        }
+        if !s.add_error.is_empty() {
+            draw_hint(mut v, s.add_error, c_bad())
+        } else if s.add_probing {
+            draw_hint(mut v, "Asking the server for its map, players and mods…", c_ink2())
+        } else if s.add_input.trim().is_empty() {
+            draw_hint(mut v, "steam://connect and openark://join links work too.", c_ink3())
+        } else {
+            match parse_server_address_input(s.add_input) {
+                .Ok(to) => draw_hint(mut v, "${to.host}, port ${to.game_port}, query port ${to.query_port}${if to.password.is_some() { ", with its password" } else { "" }}", c_ink2())
+                .Err(e) => draw_hint(mut v, e, c_warn())
+            }
+        }
+    }
+    draw_dialog_foot(mut v) { mut v =>
+        draw_btn(mut v, "add_many", "Import a list", .Ghost, .None, .OpenClusterModal)
+        v.space()
+        draw_btn(mut v, "add_cancel", "Cancel", .Neutral, .None, .CloseAddServerModal)
+        draw_btn(mut v, "add_join", "Add and play", .Neutral, .None, .AddServerJoinSubmit)
+        draw_btn(mut v, "add_ok", if s.add_probing { "Checking…" } else { "Add" }, .Primary, .None, .AddServerSubmit)
+    }
+}
+
+pub fn draw_cluster_modal(s: AppState, mut v: ui.View<Msg>) {
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .CloseClusterModal)
+    v.key(ui.KeyIn.Enter, ui.Mods {}, .ClusterImportSubmit)
+    v.key(ui.KeyIn.Backspace, ui.Mods {}, .ClusterImportBackspace)
+    v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .ClusterImportPaste)
+    bind_typing(mut v, |ch: u32| Msg.ClusterImportChar(ch))
+    let bundle = s.build_export_cluster_bundle()
+    draw_dialog(mut v, "cluster_modal", 520.0, "Share or import a server list", "One link holds several servers.") { mut v => share_list_body(s, mut v, bundle) }
+}
+
+priv fn share_list_body(s: AppState, mut v: ui.View<Msg>, bundle: ClusterShareBundle) {
+    let count = bundle.servers.len()
+    let mine = !s.personal_server_indices().is_empty()
+    v.row("cl_export", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        let what = if count == 0u64 { "Nothing to share yet" } else if mine { "Your ${count} ${if count == 1u64 { "server" } else { "servers" }}" } else { trunc_label(bundle.cluster_name, 28u64) }
+        v.text("sc", what, st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
+        v.space()
+        if count > 0u64 {
+            draw_small_btn(mut v, "btn_cp_json", if s.cluster_copied_kind == 2u8 { "Copied" } else { "Copy as JSON" }, false, false, .CopyClusterJson)
+            draw_small_btn(mut v, "btn_cp_uri", if s.cluster_copied_kind == 1u8 { "Copied" } else { "Copy link" }, true, false, .CopyClusterShareLink)
+        }
+    }
+    v.col("cl_import", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
+        let one_line = s.cluster_input.replace("\r", " ").replace("\n", " ")
+        draw_text_box(mut v, "cl_box", TextBox { value: one_line, hint: "Paste a shared link or JSON", bad: !s.cluster_error.is_empty(), cols: 46u64 }, .None) { mut v =>
+            if !s.cluster_input.is_empty() { draw_icon_btn(mut v, "btn_clr", "Clear", .Close, c_ink3(), .ClusterImportClear) }
+            draw_small_btn(mut v, "btn_paste", "Paste", false, false, .ClusterImportPaste)
+        }
+        if !s.cluster_error.is_empty() {
+            draw_hint(mut v, s.cluster_error, c_bad())
+        } else if s.cluster_input.trim().is_empty() {
+            draw_hint(mut v, "Imported servers join your own list and are checked right away.", c_ink3())
+        } else {
+            match parse_cluster_import_input(s.cluster_input) {
+                .Ok(found) => {
+                    let fresh: u64 = 0u64
+                    for sv in found.servers { if s.find_server_by_key(sv.key()).is_none() { fresh += 1u64 } }
+                    draw_hint(mut v, "${trunc_label(found.cluster_name, 30u64)}: ${found.servers.len()} servers, $fresh new", c_ink2())
+                }
+                .Err(e) => draw_hint(mut v, e, c_warn())
+            }
+        }
+    }
+    draw_dialog_foot(mut v) { mut v =>
+        draw_btn(mut v, "cl_cancel", "Close", .Neutral, .None, .CloseClusterModal)
+        draw_btn(mut v, "cl_ok", "Import", .Primary, .None, .ClusterImportSubmit)
+    }
+}
+
+pub fn draw_panel_url_modal(s: AppState, mut v: ui.View<Msg>) {
+    v.key(ui.KeyIn.Escape, ui.Mods {}, .ClosePanelModal)
+    v.key(ui.KeyIn.Enter, ui.Mods {}, .PanelSubmit)
+    v.key(ui.KeyIn.Backspace, ui.Mods {}, .PanelBackspace)
+    v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .PanelPaste)
+    bind_typing(mut v, |ch: u32| Msg.PanelChar(ch))
+    draw_dialog(mut v, "panel_modal", 460.0, "Your server's web panel", "Its address stays on this PC.") { mut v => panel_body(s, mut v) }
+}
+
+priv fn panel_body(s: AppState, mut v: ui.View<Msg>) {
+    v.col("p_field", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
+        draw_text_box(mut v, "p_box", TextBox { value: s.panel_input.clone(), hint: "https://panel.example.com", bad: !s.panel_error.is_empty(), cols: 46u64 }, .None) { mut v =>
+            draw_small_btn(mut v, "bp", "Paste", false, false, .PanelPaste)
+        }
+        if !s.panel_error.is_empty() { draw_hint(mut v, s.panel_error, c_bad()) }
+    }
+    draw_dialog_foot(mut v) { mut v =>
+        draw_btn(mut v, "pc", "Cancel", .Neutral, .None, .ClosePanelModal)
+        draw_btn(mut v, "ps", "Save", .Primary, .None, .PanelSubmit)
+    }
+}

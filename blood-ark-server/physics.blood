@@ -1205,6 +1205,8 @@ pub struct TriMeshBvh {
     pub nodes: Vec<BvhNode>
     pub tris: Vec<WorldTri>
     pub double_sided: bool
+    /// The trees and rocks, which share their meshes.
+    pub placed: PlacedSolids
 }
 
 /// @derived ShooterGameServer.pdb UBodySetup::CreatePhysicsMeshes (0x0293ea10)
@@ -1759,10 +1761,9 @@ priv fn hit_is_better(cand: PhysHit, prev: Option<PhysHit>, delta: Vec3) -> bool
 // 5. Zero-Alloc SAH BVH & Heightfield Traversals (`@budget(max_heap_allocs: 0)`)
 // ============================================================================
 
-/// Zero-allocation front-to-back SAH BVH raycast.
 /// @derived ShooterGameServer.pdb UWorld::LineTraceSingle (0x028292c0)
 @budget(max_heap_allocs: 0)
-pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
+fn TriMeshBvh.raycast_tris(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: f32) -> Option<PhysHit> {
     if bvh.nodes.is_empty() {
         return .None
     }
@@ -1802,7 +1803,6 @@ pub fn TriMeshBvh.raycast(bvh: TriMeshBvh, origin: Vec3, delta: Vec3, t_max_in: 
             let end = first + node.count.to_u64()
             for i in first..end {
                 let tri = bvh.tris[i]
-                if tri.face_index >= HIDDEN_TRI { continue }
                 if ray_triangle(origin, delta, t_max, tri.v0, tri.v1, tri.v2, bvh.double_sided, tri.face_index, tri.material_index) is .Some(h) {
                     if hit_is_better(h, best, delta) {
                         t_max = h.t
@@ -1897,9 +1897,9 @@ pub fn TriMeshBvh.sweep_capsule(
     bvh.sweep_capsule_filtered(start, delta, radius, half_height, t_max_in, .None)
 }
 
-/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UPrimitiveComponent::MoveComponentImpl
+/// @derived ShooterGameServer.pdb UWorld::SweepSingle (0x028293d0)
 @budget(max_heap_allocs: 0)
-priv fn TriMeshBvh.sweep_capsule_filtered(
+fn TriMeshBvh.sweep_tris(
     bvh: TriMeshBvh, start: Vec3, delta: Vec3, radius: f32, half_height: f32, t_max_in: f32,
     walkable_floor_z: Option<f32>,
 ) -> Option<PhysHit> {
@@ -1943,7 +1943,6 @@ priv fn TriMeshBvh.sweep_capsule_filtered(
             let end = first + node.count.to_u64()
             for i in first..end {
                 let tri = bvh.tris[i]
-                if tri.face_index >= HIDDEN_TRI { continue }
                 if sweep_capsule_triangle(
                     start, delta, radius, half_height, t_max,
                     tri.v0, tri.v1, tri.v2, tri.face_normal,
@@ -2642,7 +2641,9 @@ pub fn CollisionWorld.ground_z_at(w: CollisionWorld, x: f32, y: f32, probe_z: f3
     // Check walkable static BVH surfaces (foundations, bridges, rocks) below probe_z + step-up
     let ray_start = Vec3 { x, y, z: probe_z + 60.0f32 }
     let ray_delta = Vec3 { x: 0.0f32, y: 0.0f32, z: -2000.0f32 }
-    if w.static_bvh.raycast(ray_start, ray_delta, 1.0f32) is .Some(hit) {
+    // Nothing under the landscape can be the floor, so the ray ends 2 cm below it.
+    let reach = if found { f32_min((ray_start.z - ground + 2.0f32) / 2000.0f32, 1.0f32) } else { 1.0f32 }
+    if w.static_bvh.raycast(ray_start, ray_delta, reach) is .Some(hit) {
         if hit.normal.z >= 0.707f32 {
             let hz = hit.impact_point.z
             if !found || hz > ground {
@@ -2743,6 +2744,13 @@ pub const SURVIVOR_WALKABLE_FLOOR_Z: f32 = 0.7771459f32
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::AdjustFloorHeight
 pub const CHARACTER_FLOOR_DIST: f32 = 2.15f32
 
+/// A height read from a save and the client's rounding of it differ by no more than this.
+/// @derived UE4.5 UCharacterMovementComponent::PhysWalking reuses CurrentFloor until the character has moved
+const SAME_HEIGHT_CM: f32 = 0.1f32
+/// The speed that rounding alone gives a standing survivor: that difference over one 30 Hz move.
+/// @derived UE4.5 UCharacterMovementComponent::PhysWalking reuses CurrentFloor until the character has moved
+const RESTING_SPEED: f32 = SAME_HEIGHT_CM * 30.0f32
+
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor (0x024c7ed0), UCharacterMovementComponent::IsWalkable
 @budget(max_heap_allocs: 0)
 pub fn CollisionWorld.sweep_grounded_obstacle(w: CollisionWorld, feet: Vec3, delta: Vec3, shape: CharacterCollisionShape, floor_z: f32) -> Option<PhysHit> {
@@ -2802,7 +2810,11 @@ pub fn CollisionWorld.resolve_stock_character_move(
     radius: f32,
     half_height: f32,
     fallback_floor_z: f32,
+    from_rest: bool,
 ) -> (Vec3, f32, Option<f32>, bool) {
+    // The first move out of a standstill still walks on the floor it stood on, so one who stands inside
+    // the ground is lifted only by the move after it.
+    let keeps_floor = from_rest && std.f32.abs(to_center.z - from_center.z) <= SAME_HEIGHT_CM
     let horiz = Vec3 { x: to_center.x - from_center.x, y: to_center.y - from_center.y, z: 0.0f32 }
     let adjusted = false
     let res_x = to_center.x
@@ -2852,7 +2864,7 @@ pub fn CollisionWorld.resolve_stock_character_move(
     let min_center_z = gz + half_height + CHARACTER_FLOOR_DIST
     let res_z = to_center.z
     // Reject underground clipping (> 18 cm below cooked heightfield + stance capsule half-height)
-    if res_z < min_center_z - 18.0f32 {
+    if !keeps_floor && res_z < min_center_z - 18.0f32 {
         res_z = min_center_z
         adjusted = true
     }
@@ -2891,5 +2903,6 @@ pub fn CollisionWorld.compute_world_bounds(w: CollisionWorld) -> Aabb {
         b.grow_point(n0.min)
         b.grow_point(n0.max)
     }
+    if !w.static_bvh.placed.nodes.is_empty() { b.grow_aabb(w.static_bvh.placed.nodes[0].aabb()) }
     b
 }

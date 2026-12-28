@@ -13,7 +13,7 @@ pub enum ArrayElemType {
     Str
     Object
     VectorQuantizeWhole
-    RotatorShort
+    RotatorBytes
     FlattenedStruct { field_count: u8 }
     /// A replicated array of a stock struct whose fields are known.
     Struct { kind: StockStructKind }
@@ -52,7 +52,29 @@ pub enum StockStructKind {
     DinoAncestorsEntry
     LinearColor
     ItemCraftQueueEntry
+    HitMarkerSettings
     InterpGroupActorInfo
+    EngramEntryOverride
+    InventoryComponentAppend
+    /// `FRotator_NetQuantize`: pitch, yaw and roll in a signed byte each.
+    RotatorBytes
+    /// A struct made in the editor: one hex digit a field, first field lowest, as `cooked_field_code` numbers them.
+    Cooked { fields: u64 }
+}
+
+/// Where a field's type is written in `StockStructKind.Cooked`; nothing for one it cannot hold.
+/// @derived ShooterGameServer.pdb UUserDefinedStruct cooked children, UProperty::NetSerializeItem per property class
+fn cooked_field_code(ty: RepPropType) -> Option<u64> {
+    match ty {
+        .Bool => .Some(1u64)
+        .Byte => .Some(2u64)
+        .Int32 => .Some(3u64)
+        .Float => .Some(4u64)
+        .Double => .Some(5u64)
+        .Str => .Some(6u64)
+        .Object => .Some(7u64)
+        _ => .None
+    }
 }
 
 /// @derived ShooterGameServer.pdb FRepLayout::SendProperties (0x02662bb0)
@@ -67,7 +89,7 @@ pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
         .Str => .Str
         .Object => .Object
         .VectorQuantizeWhole => .QuantizeVector { q: .Whole }
-        .RotatorShort => .RotatorShort
+        .RotatorBytes => .RotatorBytes
         .FlattenedStruct { .. } => .Byte
         .Struct { kind } => .Struct { kind }
         .SpawnPointInfo => .Struct { kind: .SpawnPointInfo }
@@ -81,14 +103,41 @@ pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
 pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
     let f = Vec.new<RepPropType>()
     match k {
+        .Cooked { fields } => {
+            let types: Vec<RepPropType> = [.Bool, .Byte, .Int32, .Float, .Double, .Str, .Object]
+            let left = fields
+            while (left & 15u64) != 0u64 {
+                f.push(types[(left & 15u64) - 1u64])
+                left = left >> 4u32
+            }
+        }
         .LinearColor => {
             for _ in 0..4u8 { f.push(.Float) }
+        }
+        .RotatorBytes => {
+            for _ in 0..3u8 { f.push(.Int8) }
         }
         .InterpGroupActorInfo => {
             // FInterpGroupActorInfo: GroupName_DEPRECATED, ObjectName, Actors.
             f.push(.Name)
             f.push(.Name)
             f.push(.DynamicArray { elem: .Object })
+        }
+        .EngramEntryOverride => {
+            // FEngramEntryOverride: name, index, hidden, cost, level, whether it drops what it requires.
+            f.push(.Str)
+            f.push(.Int32)
+            f.push(.Bool)
+            f.push(.Int32)
+            f.push(.Int32)
+            f.push(.Bool)
+        }
+        .InventoryComponentAppend => {
+            // InventoryComponentClasses, AddItems, RemoveItems, bAddToForceAllowCrafting.
+            f.push(.DynamicArray { elem: .Object })
+            f.push(.DynamicArray { elem: .Object })
+            f.push(.DynamicArray { elem: .Object })
+            f.push(.Bool)
         }
         .DinoAncestorsEntry => {
             // FDinoAncestorsEntry: the male's name and ids, then the female's.
@@ -169,6 +218,15 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
             f.push(.Float)
             f.push(.UInt32)
             f.push(.UInt32)
+        }
+        .HitMarkerSettings => {
+            // Its two flags, colour, seconds drawn, scale and sound.
+            f.push(.Bool)
+            f.push(.Bool)
+            f.push(.Struct { kind: .LinearColor })
+            f.push(.Float)
+            f.push(.Vector2D)
+            f.push(.Object)
         }
         .ItemCraftQueueEntry => {
             f.push(.Struct { kind: .ItemNetId })

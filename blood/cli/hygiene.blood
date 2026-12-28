@@ -538,7 +538,6 @@ pub fn run_hygiene_check_with(
 ) -> HygieneReport needs { std.sys.Fs, std.sys.Process } fails { regex.Refused } {
     let matchers = compile_matchers()?
     let offset_matchers = compile_offset_matchers()?
-    let drift_matchers = compile_drift_matchers()?
     let checks: Vec<HygieneCheck> = []
     let violations: Vec<str> = []
 
@@ -554,12 +553,6 @@ pub fn run_hygiene_check_with(
     }
     let heur_baseline = parse_u64_baseline(heur_raw)
 
-    let drift_raw = std.sys.Fs.read_text(std.path.join(root, HYGIENE_DRIFT_BASELINE_FILE)) catch {
-        std.sys.IoError { .. } => "{}",
-        std.Malformed { .. } => "{}",
-    }
-    let drift_baseline = parse_u64_baseline(drift_raw)
-
     let all_files = list_repo_files(root)
     let files_scanned = all_files.len()
 
@@ -568,12 +561,10 @@ pub fn run_hygiene_check_with(
     let stale_rails: Vec<str> = []
     let seen_heur: Set<str> = Set.new()
     let stale_heur: Vec<str> = []
-    let drift_counts: Map<str, u64> = Map.new()
-    let total_drift_literals: u64 = 0u64
     let fstring_files: u64 = 0u64
     let panel_secret_files: u64 = 0u64
 
-    // Single pass over repo files for md, rails, heuristics, drift, and fstring checks.
+    // Single pass over repo files for md, rails, heuristics, and fstring checks.
     for idx in 0u64..all_files.len() {
         let rel = all_files[idx]
 
@@ -588,10 +579,9 @@ pub fn run_hygiene_check_with(
 
         let need_rails = is_rails_scoped_path(rel)
         let need_heur = is_heuristics_scoped_path(rel)
-        let need_drift = is_drift_scoped_path(rel)
         let need_fstr = rel.ends_with(".rs") && fstring_root_match(rel) && !rel.starts_with(FSTRING_HOME) && rel != FSTRING_SERVER_HOME
         let need_panel_secret = rel.starts_with("blood/panel/") && rel.ends_with(".blood") && !rel.ends_with("_tests.blood")
-        if !(need_rails || need_heur || need_drift || need_fstr || need_panel_secret) {
+        if !(need_rails || need_heur || need_fstr || need_panel_secret) {
             continue
         }
         let abs = std.path.join(root, rel)
@@ -629,20 +619,6 @@ pub fn run_hygiene_check_with(
                 violations.push("heuristics:$rel: $detail")
             } else if has_entry && hcount == 0u64 {
                 stale_heur.push(rel.clone())
-            }
-        }
-
-        if need_drift {
-            let dcount = count_uncited_drift_literals(text, drift_matchers)
-            if dcount > 0u64 {
-                total_drift_literals += dcount
-                drift_counts.insert(rel.clone(), dcount)
-                let ceil = drift_baseline.lookup(rel) ?? 0u64
-                if dcount > ceil {
-                    let detail = "$rel: $dcount uncited gameplay literals exceed ceiling $ceil"
-                    checks.push(HygieneCheck { id: "drift:$rel", ok: false, detail: detail.clone() })
-                    violations.push("drift:$rel: $detail")
-                }
             }
         }
 
@@ -777,28 +753,6 @@ pub fn run_hygiene_check_with(
         id: "heuristics:count",
         ok: true,
         detail: "${heur_baseline.len()} baselined files in $HYGIENE_HEURISTICS_BASELINE_FILE (ceilings only shrink)",
-    })
-
-    // 6. Stale stock-drift baseline entries + count
-    let stale_drift: Vec<str> = []
-    let drift_keys = drift_baseline.keys_view()
-    for i in 0u64..drift_keys.len() {
-        let dk = drift_keys[i]
-        if !drift_counts.contains(dk) {
-            stale_drift.push(dk.clone())
-        }
-    }
-    if !stale_drift.is_empty() {
-        stale_drift.sort()
-        let joined = std.text.join(stale_drift, ", ")
-        let detail = "stale drift baseline entries (file missing or count now 0): $joined"
-        checks.push(HygieneCheck { id: "ratchet:stale-drift-baseline", ok: false, detail: detail.clone() })
-        violations.push("ratchet:stale-drift-baseline: $detail")
-    }
-    checks.push(HygieneCheck {
-        id: "drift:count",
-        ok: true,
-        detail: "$total_drift_literals uncited gameplay literals across ${drift_counts.len()} files ($HYGIENE_DRIFT_BASELINE_FILE, ceilings only shrink)",
     })
 
     // 7. FString scan summary

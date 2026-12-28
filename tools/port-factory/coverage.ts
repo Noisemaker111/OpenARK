@@ -1,42 +1,33 @@
-// `bun tools/port-factory/coverage.ts`: Live play-coverage runner (off-box only; never the live game host)
-// and offline boot + PDB coverage census analyzer for the Stage 88.7 100x Batched Porting Factory.
+// `bun tools/port-factory/coverage.ts`: boot + PDB coverage census for the Stage 88.7 100x Batched Porting Factory,
+// read from kept coverage dumps. Nothing here starts the game.
 //
-// Subcommands:
 //   census [--handoff-dir <dir>] [--boot-dump <coverage.txt>] [--play-dump <coverage.txt>]
 //          [--exe-json <exe-*.json>] [--out <coverage-census.json>] [--json]
-//   run    --host <ssh-host> [--server-dir /srv/ark/server] [--map TheIsland]
-//          [--empty 30] [--route 120] [--seed 1] [--scenarios idle,moving,combat,spawns,saves]
-//          [--out <coverage-census.json>] [--dry-run]
-//
-// Safety: the live game host (any alias or address resolving to it) is forbidden for testmap spawning
-// here so it takes zero load; coverage runs only on an off-box host that has `/srv/ark/server`.
-import { spawnSync } from "node:child_process";
 import { flagValue } from "../openark-shared.ts";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isLiveGameHost, isLiveHost } from "../../ark-render/tools/lib/env.ts";
-import { offboxHost, SSH_OPTS, sshCommandArgs } from "../../ark-render/tools/lib/ssh.ts";
-import { parseCoverage, parseFuncList, type CoverageHeader } from "../../ark-render/tools/vps/coverage.ts";
-import { COMPUTE_NEED, computeCommand, offBoxBuildScript } from "../../ark-render/tools/vps/offbox.ts";
-import { workspaceManifestScript } from "../../ark-render/tools/vps/manifest.ts";
-import { liveBuildScript } from "../../ark-render/tools/vps/live.ts";
 import { loadSyms, lookup } from "../../ark-render/tools/vps/profile-classify.ts";
 import { assignModules, moduleLabel, moduleOf, SERVER_MODULES } from "../../ark-render/tools/vps/server-modules.ts";
 import { cleanSymbolName, ensureServerIndices, loadLinuxMap, loadWinIndex } from "./winidx.ts";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 
-/** Default dedicated off-box host for live play coverage (keeps the live game host cool). */
-export const DEFAULT_COVERAGE_HOST = offboxHost();
+export interface CoverageHeader { funcs: number; bytes: number; patched: number; hit: number; hit_bytes: number; now_ms: number; load_world_ms: number; first_tick_ms: number }
 
-/** Hosts port-factory must NEVER spawn testmaps on (besides anything `isLiveGameHost` matches). */
-export const FORBIDDEN_COVERAGE_HOSTS = [
-  "ark-vps",
-  "vps",
-  "localhost",
-  "127.0.0.1",
-] as const;
+/** `coverage.txt` (ark-server-abi coverage::format_report): header and `start size ms` lines. */
+export function parseCoverage(text: string): { header: CoverageHeader | null; hits: Map<number, number> } {
+  const h = /^coverage funcs=(\d+) bytes=(\d+) patched=(\d+) hit=(\d+) hit_bytes=(\d+) now_ms=(\d+) load_world_ms=(\d+) first_tick_ms=(\d+)/m.exec(text);
+  const header = h ? { funcs: +h[1]!, bytes: +h[2]!, patched: +h[3]!, hit: +h[4]!, hit_bytes: +h[5]!, now_ms: +h[6]!, load_world_ms: +h[7]!, first_tick_ms: +h[8]! } : null;
+  const hits = new Map<number, number>();
+  for (const x of text.matchAll(/^([0-9a-f]+) ([0-9a-f]+) (\d+)$/gm)) hits.set(parseInt(x[1]!, 16), Number(x[3]));
+  return { header, hits };
+}
+
+/** `start size` hex lines: every function in the exe (the .eh_frame_hdr table). */
+export function parseFuncList(text: string): { start: number; size: number }[] {
+  return [...text.matchAll(/^([0-9a-f]+) ([0-9a-f]+)$/gm)].map((x) => ({ start: parseInt(x[1]!, 16), size: parseInt(x[2]!, 16) }));
+}
 
 export const ARK_GAME_MODULES = new Set([
   "game-character",
@@ -162,19 +153,6 @@ export function categorizeModule(id: string): "ark_game" | "engine_server" | "re
   if (id === "thirdparty") return "thirdparty";
   if (ARK_GAME_MODULES.has(id)) return "ark_game";
   return "engine_server";
-}
-
-/** Reject the live game host (and local hosts) so coverage runs never spawn testmaps on it. */
-export function assertSafeCoverageHost(host: string, resolve?: (h: string) => string): void {
-  const normalized = host.trim().toLowerCase();
-  if (!normalized) {
-    throw new Error("coverage run requires --host <offbox-ssh-host> (the live game host is forbidden)");
-  }
-  const hostPart = normalized.includes("@") ? normalized.split("@").pop()! : normalized;
-  const bare = hostPart.split(":")[0]!;
-  if ((FORBIDDEN_COVERAGE_HOSTS as readonly string[]).includes(bare) || isLiveHost(bare, resolve) || (!resolve && isLiveGameHost(bare))) {
-    throw new Error(`refused to spawn coverage testmap on forbidden host "${host}" (the live game host is off-limits; use an off-box host with /srv/ark/server)`);
-  }
 }
 
 /** Parse `pdb-modules.txt` lines emitted by `openark vps coverage pdb`. */
@@ -598,231 +576,8 @@ export function buildCoverageCensus(opts: {
   };
 }
 
-export interface RemoteCoveragePlan {
-  host: string;
-  sshKey?: string;
-  serverDir: string;
-  map: string;
-  emptySecs: number;
-  routeSecs: number;
-  seed: number;
-  scenarios: string[];
-  arkfixSo?: string;
-  livemodsSo?: string;
-  preflightCmd: string;
-  runScript: string;
-}
-
-/** Build the safe off-box SSH plan for capturing live boot + play INT3 coverage on an off-box host. */
-export function buildRemoteCoveragePlan(opts: {
-  host: string;
-  sshKey?: string;
-  serverDir?: string;
-  map?: string;
-  emptySecs?: number;
-  routeSecs?: number;
-  seed?: number;
-  scenarios?: string[];
-  arkfixSo?: string;
-  livemodsSo?: string;
-}): RemoteCoveragePlan {
-  assertSafeCoverageHost(opts.host);
-  const serverDir = opts.serverDir ?? "/srv/ark/server";
-  const map = opts.map ?? "TheIsland";
-  const emptySecs = opts.emptySecs ?? 30;
-  const routeSecs = opts.routeSecs ?? 120;
-  const seed = opts.seed ?? 1;
-  const scenarios = opts.scenarios ?? ["idle", "moving", "combat", "spawns", "saves"];
-  const bin = `${serverDir}/ShooterGame/Binaries/Linux/ShooterGameServer`;
-  const preflightCmd = `test -x "${bin}" && echo "SERVER_OK" || { echo "MISSING_SERVER ${bin}"; exit 12; }`;
-  const rconCmds: string[] = ["ListPlayers", "SetTimeOfDay 12:00"];
-  if (scenarios.includes("combat")) rconCmds.push("DestroyWildDinos");
-  if (scenarios.includes("spawns")) rconCmds.push("ForcePoop", "GetGameLog");
-  if (scenarios.includes("saves")) rconCmds.push("SaveWorld");
-
-  const rconDriverScript = [
-    `python3 - "/srv/ark/testmaps/$NAME/url.txt" ${rconCmds.map((c) => `"${c}"`).join(" ")} << 'RCON_PY' || true`,
-    `import re, socket, struct, sys, time`,
-    `url = open(sys.argv[1]).read()`,
-    `port = int(re.search(r"RCONPort=(\\d+)", url).group(1))`,
-    `pw = re.search(r"ServerAdminPassword=([^?\\s]+)", url).group(1)`,
-    `def sp(s, i, t, b): d = b.encode() + b"\\x00\\x00"; s.sendall(struct.pack("<iii", len(d)+8, i, t) + d)`,
-    `def rp(s):`,
-    `    h = b""`,
-    `    while len(h) < 12: h += s.recv(12 - len(h))`,
-    `    sz, i, t = struct.unpack("<iii", h); d = b""`,
-    `    while len(d) < sz - 8: d += s.recv(sz - 8 - len(d))`,
-    `    return d[:-2].decode("utf-8", "replace")`,
-    `s = socket.create_connection(("127.0.0.1", port), timeout=15)`,
-    `sp(s, 1, 3, pw); rp(s)`,
-    `for idx, cmd in enumerate(sys.argv[2:], 2): sp(s, idx, 2, cmd); rp(s); time.sleep(2)`,
-    `s.close()`,
-    `RCON_PY`,
-  ];
-
-  const libFlags = [
-    opts.arkfixSo ? `--arkfix "${opts.arkfixSo}"` : "",
-    opts.livemodsSo ? `--livemods "${opts.livemodsSo}"` : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  const runScript = [
-    "set -eu",
-    `NAME="cov-pf-$(date +%s | tail -c 6)"`,
-    `STATE="/srv/ark/testmaps/$NAME/state"`,
-    `trap 'rm -f /tmp/arkfix-coverage.arm; ark testmap down "$NAME" --purge 2>/dev/null || true' EXIT`,
-    `echo "$NAME" > /tmp/arkfix-coverage.arm`,
-    `ark testmap up "$NAME" --owner port-factory-coverage --map "${map}" --from-save "${map}" --arkfix-mask 0 ${libFlags}`.trim(),
-    `ark wait "$NAME" ready`,
-    `rm -f /tmp/arkfix-coverage.arm`,
-    `rm -f "$STATE/coverage.txt" && touch "$STATE/coverage.req"`,
-    `timeout 120 tail -n +1 -F "$STATE/coverage.txt" 2>/dev/null | grep -q -m1 '^coverage '`,
-    `cp "$STATE/coverage.txt" "/tmp/$NAME-boot.txt"`,
-    // Exercise moving dinos via parity stand-in pawn/controller when `moving` is enabled
-    ...(scenarios.includes("moving")
-      ? [
-          `rm -f "$STATE/parity.jsonl"`,
-          `printf 'run cov-%s\\nmask 0x0\\nidle 1\\nempty_secs %d\\nroute_secs %d\\nseed %d\\n' "$NAME" ${Math.max(5, Math.min(30, emptySecs))} ${Math.max(15, Math.min(120, routeSecs))} ${seed} > "$STATE/.parity.req" && mv "$STATE/.parity.req" "$STATE/parity.req"`,
-          `timeout ${Math.max(90, emptySecs + routeSecs + 120)} tail -n +1 -F "$STATE/parity.jsonl" 2>/dev/null | grep -q -m1 '"kind":"end"' || true`,
-        ]
-      : [`sleep ${Math.max(5, Math.min(60, emptySecs))}`]),
-    ...rconDriverScript,
-    `sleep 5`,
-    `rm -f "$STATE/coverage.txt" && touch "$STATE/coverage.req"`,
-    `timeout 120 tail -n +1 -F "$STATE/coverage.txt" 2>/dev/null | grep -q -m1 '^coverage '`,
-    `cp "$STATE/coverage.txt" "/tmp/$NAME-play.txt"`,
-    `echo "COV_BOOT=/tmp/$NAME-boot.txt"`,
-    `echo "COV_PLAY=/tmp/$NAME-play.txt"`,
-  ].join("\n");
-
-  return {
-    host: opts.host,
-    ...(opts.sshKey ? { sshKey: opts.sshKey } : {}),
-    serverDir,
-    map,
-    emptySecs,
-    routeSecs,
-    seed,
-    scenarios,
-    ...(opts.arkfixSo ? { arkfixSo: opts.arkfixSo } : {}),
-    ...(opts.livemodsSo ? { livemodsSo: opts.livemodsSo } : {}),
-    preflightCmd,
-    runScript,
-  };
-}
-
-function defaultSshKey(): string | undefined {
-  const home = process.env.USERPROFILE ?? process.env.HOME ?? "";
-  const k = home ? path.join(home, ".ssh", "vps") : "";
-  return k && existsSync(k) ? k : undefined;
-}
-
-/** Build `libarkfix.so` + `liblivemods.so` on Linux compute without touching the live game host. */
-function buildLibsOffboxForCoverage(): { arkfixLocal: string; livemodsLocal: string } {
-  const cmd = computeCommand();
-  if (!cmd) throw new Error("compute CLI not found on PATH");
-  const built = liveBuildScript("all", true);
-  const req = {
-    ...built.request,
-    packages: ["arkfix", "livemods"],
-    artifacts: ["libarkfix.so", "liblivemods.so"],
-  };
-  const outRel = `target/port-factory/offbox-libs-${process.pid}`;
-  const script = offBoxBuildScript(req, outRel, workspaceManifestScript(req.members));
-  const b64 = Buffer.from(script, "utf8").toString("base64");
-  const res = spawnSync(cmd[0]!, [...cmd.slice(1), "--need", COMPUTE_NEED, "--out", `${outRel}/**`, "bash", "-c", `echo ${b64} | base64 -d | bash`], {
-    cwd: REPO,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  const arkfixLocal = path.join(REPO, outRel, "target", "release", "libarkfix.so");
-  const livemodsLocal = path.join(REPO, outRel, "target", "release", "liblivemods.so");
-  if (res.status !== 0 || !existsSync(arkfixLocal) || !existsSync(livemodsLocal)) {
-    throw new Error(`compute build of arkfix+livemods failed (exit ${res.status}):\n${(res.stdout + res.stderr).slice(-2000)}`);
-  }
-  return { arkfixLocal, livemodsLocal };
-}
-
-function runRemoteCoverage(args: string[]): number {
-  const host = flagValue(args, "--host") ?? process.env.ARK_COVERAGE_HOST ?? DEFAULT_COVERAGE_HOST;
-  const sshKey = flagValue(args, "--ssh-key") ?? defaultSshKey();
-  const serverDir = flagValue(args, "--server-dir") ?? "/srv/ark/server";
-  const map = flagValue(args, "--map") ?? "TheIsland";
-  const emptySecs = Number(flagValue(args, "--empty") ?? "30");
-  const routeSecs = Number(flagValue(args, "--route") ?? "120");
-  const seed = Number(flagValue(args, "--seed") ?? "1");
-  const scenarios = (flagValue(args, "--scenarios") ?? "idle,moving,combat,spawns,saves").split(",").filter(Boolean);
-  let arkfixSo = flagValue(args, "--arkfix");
-  let livemodsSo = flagValue(args, "--livemods");
-  const buildLibs = args.includes("--build-libs");
-  const dryRun = args.includes("--dry-run");
-  const outPath = flagValue(args, "--out") ?? path.join(REPO, "target", "port-factory", "coverage-census.json");
-
-  const sshKeyArgs = sshKey ? ["-i", sshKey] : [];
-  if (buildLibs && !dryRun) {
-    assertSafeCoverageHost(host);
-    console.log("  building libarkfix.so + liblivemods.so off-box via compute (Linux)...");
-    const { arkfixLocal, livemodsLocal } = buildLibsOffboxForCoverage();
-    const remoteDir = `/tmp/pf-cov-libs-${Date.now().toString(36)}`;
-    spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs(`mkdir -p "${remoteDir}"`)], { encoding: "utf8" });
-    const scp = spawnSync("scp", [...SSH_OPTS, ...sshKeyArgs, arkfixLocal, livemodsLocal, `${host}:${remoteDir}/`], { encoding: "utf8" });
-    if (scp.status !== 0) {
-      console.error(`scp libs to ${host} failed:\n${scp.stderr}`);
-      return 1;
-    }
-    spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs(`chmod 755 "${remoteDir}/libarkfix.so" "${remoteDir}/liblivemods.so"`)], { encoding: "utf8" });
-    arkfixSo = `${remoteDir}/libarkfix.so`;
-    livemodsSo = `${remoteDir}/liblivemods.so`;
-    console.log(`  uploaded fresh libraries to ${host}:${remoteDir}`);
-  }
-
-  const plan = buildRemoteCoveragePlan({ host, sshKey, serverDir, map, emptySecs, routeSecs, seed, scenarios, arkfixSo, livemodsSo });
-  if (dryRun) {
-    console.log(JSON.stringify(plan, null, 2));
-    return 0;
-  }
-
-  // Preflight: ensure off-box host actually has ShooterGameServer installed before touching anything.
-  const pre = spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs(plan.preflightCmd)], {
-    encoding: "utf8",
-  });
-  if (pre.status !== 0) {
-    console.error(`off-box coverage preflight failed on ${plan.host} (exit ${pre.status}):\n${(pre.stdout + pre.stderr).trim()}`);
-    return 1;
-  }
-  const exec = spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs("bash -s")], {
-    input: plan.runScript,
-    encoding: "utf8",
-  });
-  if (exec.status !== 0) {
-    console.error(`off-box coverage run failed on ${plan.host} (exit ${exec.status}):\n${(exec.stdout + exec.stderr).trim()}`);
-    return 1;
-  }
-  const bootRemote = /COV_BOOT=(\S+)/.exec(exec.stdout)?.[1];
-  const playRemote = /COV_PLAY=(\S+)/.exec(exec.stdout)?.[1];
-  if (!bootRemote || !playRemote) {
-    console.error("off-box coverage completed without emitting COV_BOOT / COV_PLAY paths");
-    return 1;
-  }
-  const outDir = path.dirname(path.resolve(outPath));
-  mkdirSync(outDir, { recursive: true });
-  const bootLocal = path.join(outDir, "live-boot-coverage.txt");
-  const playLocal = path.join(outDir, "live-play-coverage.txt");
-  const pullBoot = spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs(`cat "${bootRemote}"`)], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  const pullPlay = spawnSync("ssh", [...SSH_OPTS, ...sshKeyArgs, host, ...sshCommandArgs(`cat "${playRemote}"`)], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  writeFileSync(bootLocal, pullBoot.stdout);
-  writeFileSync(playLocal, pullPlay.stdout);
-
-  const census = buildCoverageCensus({ bootDumpPath: bootLocal, playDumpPath: playLocal, livePlayHost: plan.host });
-  writeFileSync(path.resolve(outPath), JSON.stringify(census, null, 2) + "\n");
-  printCensusSummary(census);
-  console.log(`  wrote live play coverage census -> ${path.resolve(outPath)}`);
-  return 0;
-}
-
 function printCensusSummary(c: CoverageCensus): void {
-  console.log("Stage 88.7 Coverage Census (live game host testmaps spawned: 0)");
+  console.log("Stage 88.7 Coverage Census");
   if (c.linux_elf) {
     const e = c.linux_elf;
     const playStr =
@@ -889,14 +644,12 @@ export function cmdCoverage(args: string[]): number {
       [
         "usage:",
         "  bun tools/port-factory/coverage.ts census [--handoff-dir <dir>] [--boot-dump <file>] [--play-dump <file>] [--out <file>] [--json]",
-        "  bun tools/port-factory/coverage.ts run --host <offbox-ssh-host> [--server-dir /srv/ark/server] [--map TheIsland] [--dry-run] [--out <file>]",
       ].join("\n"),
     );
     return 0;
   }
-  if (sub === "run") return runRemoteCoverage(args.slice(1));
   if (sub !== "census") {
-    console.error(`unknown subcommand "${sub}" (expected census or run)`);
+    console.error(`unknown subcommand "${sub}" (expected census)`);
     return 2;
   }
 

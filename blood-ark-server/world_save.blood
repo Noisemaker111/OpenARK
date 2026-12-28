@@ -725,8 +725,12 @@ pub fn sync_live_world_into_save_indexed(
     (actors_synced, items_synced)
 }
 
+/// An artifact crate outlives a restart; a supply beacon does not. The real server shows none of its
+/// beacons again after one, landed or falling. Inferred from recordings, not decompiled.
+priv fn crate_is_saved(package: str) -> bool { package.contains("/ArtifactCrates/") }
+
 /// @derived ShooterGame/Content cooked Blueprint package to its generated class name
-priv fn crate_save_class(package: str) -> str {
+fn crate_save_class(package: str) -> str {
     let path = crate_class_path(package)
     let dot = path.find(".") catch { std.NotFound { .. } => return path }
     path[dot + 1u64..path.len()].clone()
@@ -760,7 +764,7 @@ pub fn sync_world_events_into_save_indexed(
         let cx = crates[ci].x
         let cy = crates[ci].y
         let cz = crates[ci].z
-        if c_state == SUPPLY_STATE_EXPIRED && c_saved_idx < 0i64 {
+        if !crate_is_saved(c_package) || (c_state == SUPPLY_STATE_EXPIRED && c_saved_idx < 0i64) {
             continue
         }
         let obj_idx: u64 = if c_saved_idx >= 0i64 && c_saved_idx.to_u64() < save.objects.len() {
@@ -875,7 +879,7 @@ pub fn hydrate_world_events_from_save(
             if cid >= ev.next_crate_id { ev.next_crate_id = cid + 1u32 }
             // A crate without its class (saved before the cooked volumes) is not brought back.
             let package = ws_read_str(save, obj, "CratePackage", 0i32) ?? ""
-            if package.is_empty() { continue }
+            if package.is_empty() || !crate_is_saved(package) { continue }
             let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
             let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "SupplyCrate_$cid")
             let ig = guid_cache.get_or_assign_static(ag, crate_inventory_component(package), .None)
@@ -1177,6 +1181,13 @@ pub fn hydrate_full_world_from_save(
                 }
             }
         }
+        let saved_paint_id = match ws_read_obj_index(save, obj, "StructurePainting1") {
+            .Some(pi) => (ws_read_i64(save, save.objects[pi], "UniquePaintingId", 0i32) ?? 0i64).to_i32()
+            .None => match ws_read_obj_index(save, obj, "PaintingComponent") {
+                .Some(pi) => (ws_read_i64(save, save.objects[pi], "UniquePaintingId", 0i32) ?? 0i64).to_i32()
+                .None => 0i32
+            }
+        }
         metadata.push(ActorMetadata {
             class_name: move cls_name,
             player_name: move player_name,
@@ -1198,6 +1209,8 @@ pub fn hydrate_full_world_from_save(
             owning_player_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
             tamed_points: tamed_pts,
             base_max_status: [0.0f32; 10],
+            unique_painting_id: saved_paint_id,
+            saved_targeting_team: team,
         })
 
         if is_player_obj {

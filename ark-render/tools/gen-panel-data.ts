@@ -76,7 +76,6 @@ const RESTART_ONLY = new Set([
   "serverhardcore",
   "activetotalconversion",
   "bonlyallowspecifiedengrams",
-  "customdynamicconfigurl",
   "customlivetuningurl",
 ]);
 

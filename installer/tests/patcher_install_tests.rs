@@ -675,3 +675,17 @@ fn steam_running_warning_surfaces_on_perf_vdf_changes_but_not_separate_stream() 
     let r_out = uninstall_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
     assert!(r_out.steam_running_warning);
 }
+
+/// The diagnostics poll runs every 5 s beside the game: it finds ARK without opening a managed file.
+#[test]
+fn finding_the_installs_reads_no_managed_file() {
+    let fx = TempFixture::new("where-is-ark", None);
+    let cfg = fx.cfg();
+    install_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
+    let win64 = Game::Ase.win64_dir(&fx.ase_dir);
+    assert_eq!(ark_patcher::patcher::installed_win64(&cfg, Game::Ase), (None, Some(win64.clone())));
+    // Files that cannot be read change the integrity report and nothing here.
+    fs::remove_file(win64.join("d3d11.dll")).unwrap();
+    assert!(!inspect_status(&cfg, Game::Ase).integrity_warnings.is_empty());
+    assert_eq!(ark_patcher::patcher::installed_win64(&cfg, Game::Ase), (None, Some(win64)));
+}

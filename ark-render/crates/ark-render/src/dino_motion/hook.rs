@@ -150,8 +150,10 @@ unsafe extern "system" fn refresh_bones_detour(this: *mut c_void, tick_fn: *mut 
     let Some(orig_fn) = REFRESH_ORIG.load() else { return };
     unsafe { orig_fn(this, tick_fn) };
 
+    // The held Dino Book mid-act is posed by its own keyframes; any other mesh costs one load.
+    let book_act = crate::spell_book::held_mesh::act_for(this);
     // Fast idle exit: ONE relaxed atomic load when disabled or no cast/discover is running!
-    if !super::is_active() {
+    if book_act.is_none() && !super::is_active() {
         return;
     }
     let Some(comp) = GamePtr::<c_void>::from_ptr(this) else { return };
@@ -190,15 +192,18 @@ unsafe extern "system" fn refresh_bones_detour(this: *mut c_void, tick_fn: *mut 
     }
     let Some(local_ptr) = GamePtr::<Transform>::new(local_arr.data) else { return };
     let local_slice = unsafe { core::slice::from_raw_parts_mut(local_ptr.as_mut_ptr(), n) };
-    let modified = super::apply_to_survivor_atoms(
-        owner_id,
-        super::is_local_owner(owner_id),
-        cached.rig.kind,
-        &cached.skel,
-        &cached.rig,
-        &cached.ref_cs,
-        local_slice,
-    );
+    let modified = match book_act {
+        Some(act) => dino_motion::spell_book::pose_held_book(&cached.skel, &cached.rig, &cached.ref_cs, local_slice, act),
+        None => super::apply_to_survivor_atoms(
+            owner_id,
+            super::is_local_owner(owner_id),
+            cached.rig.kind,
+            &cached.skel,
+            &cached.rig,
+            &cached.ref_cs,
+            local_slice,
+        ),
+    };
     if modified {
         if let Some(fill_fn) = GameFn::<FillSpaceBasesFn>::from_addr(FILL_SPACE_ADDR.load(Ordering::Acquire)) {
             let local_field_ptr = GamePtr::<c_void>::new(comp.addr() + USkeletalMeshComponent_LocalAtoms);

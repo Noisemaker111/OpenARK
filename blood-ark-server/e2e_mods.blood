@@ -54,7 +54,7 @@ pub fn run_slice10_e2e(
     let map_booted = false
     if !map_dir.is_empty() {
         let mb: Option<MapBootSummary> = try {
-            .Some(srv.boot_from_map_dir_named(map_dir, "TheIsland", 1u64, 4u64, 16u64)?)
+            .Some(srv.boot_from_map_dir_named(map_dir, "TheIsland", 1u64, 4u64)?)
         } catch { UmapError { .. } => .None }
         if mb.is_some() { map_booted = true }
     }

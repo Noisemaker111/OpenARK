@@ -1,0 +1,165 @@
+namespace openark_ui
+
+// Folder picker: the `IFileOpenDialog` COM object, with `SHBrowseForFolderW` when it cannot be
+// created.
+
+/// Calls through COM vtables. Separate from `WinHostSys` because calling an address needs
+/// `std.Unsafe` wherever it is wired.
+@target(os = "windows")
+pub shareable extern service WinComSys {
+    @indirect fn release(method: u64, this: u64) -> u32
+    @indirect fn show(method: u64, this: u64, window: u64) -> i32
+    @indirect fn set_options(method: u64, this: u64, options: u32) -> i32
+    @indirect fn get_options(method: u64, this: u64, mut options: WinU32) -> i32
+    @indirect fn set_item(method: u64, this: u64, item: u64) -> i32
+    @indirect fn set_text(method: u64, this: u64, @ptr text: [u16]) -> i32
+    @indirect fn get_item(method: u64, this: u64, mut item: WinU64) -> i32
+    @indirect fn display_name(method: u64, this: u64, form: u32, mut name: WinU64) -> i32
+}
+
+/// `BROWSEINFOW`.
+@repr(C)
+@derive(Copy)
+pub struct WinBrowseInfo {
+    pub owner: u64 = 0u64
+    pub root: u64 = 0u64
+    pub display_name: u64 = 0u64
+    pub title: u64 = 0u64
+    pub flags: u32 = 0u32
+    pub callback: u64 = 0u64
+    pub param: u64 = 0u64
+    pub image: i32 = 0i32
+}
+
+// Vtable slots of IUnknown, IModalWindow, IFileDialog and IShellItem.
+priv const COM_RELEASE: u64 = 2u64
+priv const DIALOG_SHOW: u64 = 3u64
+priv const DIALOG_SET_OPTIONS: u64 = 9u64
+priv const DIALOG_GET_OPTIONS: u64 = 10u64
+priv const DIALOG_SET_FOLDER: u64 = 12u64
+priv const DIALOG_SET_TITLE: u64 = 17u64
+priv const DIALOG_GET_RESULT: u64 = 20u64
+priv const ITEM_DISPLAY_NAME: u64 = 5u64
+
+/// `FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST`.
+pub const WIN_FOLDER_OPTIONS: u32 = 0x860u32
+
+priv fn win_pointer_at(address: u64) -> u64 needs { WinHostSys } {
+    let raw = std.bytes.Bytes.zeroed(8u64)
+    WinHostSys.mem_read(mut raw.slice_mut(0u64, 8u64), address, 8u64)
+    let bytes = raw.view_of()
+    let value: u64 = 0u64
+    for i in 0u64..8u64 {
+        value = value | (bytes[i].to_u64() << (i * 8u64))
+    }
+    value
+}
+
+/// Address of method `slot` in `object`'s vtable.
+pub fn win_com_method(object: u64, slot: u64) -> u64 needs { WinHostSys } {
+    win_pointer_at(win_pointer_at(object) + slot * 8u64)
+}
+
+pub fn win_com_release(object: u64) needs { WinHostSys, WinComSys } {
+    let _ = WinComSys.release(win_com_method(object, COM_RELEASE), object)
+}
+
+/// A shell item's file system path as UTF-8.
+pub fn win_item_path(item: u64, mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys, WinComSys } {
+    let name = WinU64 {}
+    // SIGDN_FILESYSPATH
+    let hr = WinComSys.display_name(win_com_method(item, ITEM_DISPLAY_NAME), item, 0x8005_8000u32, mut name)
+    if hr < 0i32 || name.value == 0u64 {
+        return -3i32
+    }
+    let wide = win_wide_at(name.value)
+    WinHostSys.co_free(name.value)
+    win_utf8_into(wide.view_of(), mut out, mut out_len)
+}
+
+/// A folder-picking `IFileOpenDialog` titled and opened at `initial`, or `0`. COM must be
+/// initialized; the caller releases it.
+pub fn win_folder_dialog(title: [u8], initial: [u8]) -> u64 needs { WinHostSys, WinComSys } {
+    // CLSID_FileOpenDialog, IID_IFileOpenDialog, IID_IShellItem
+    let clsid: Vec<u8> = [0x9c, 0x5a, 0x1c, 0xdc, 0x8a, 0xe8, 0xde, 0x4d, 0xa5, 0xa1, 0x60, 0xf8, 0x2a, 0x20, 0xae, 0xf7]
+    let iid: Vec<u8> = [0x88, 0x72, 0x7c, 0xd5, 0xad, 0xd4, 0x68, 0x47, 0xbe, 0x02, 0x9d, 0x96, 0x95, 0x32, 0xd9, 0x60]
+    let object = WinU64 {}
+    // CLSCTX_INPROC_SERVER
+    if WinHostSys.co_create(clsid.view_of(), 0u64, 1u32, iid.view_of(), mut object) < 0i32 || object.value == 0u64 {
+        return 0u64
+    }
+    let dialog = object.value
+    let options = WinU32 {}
+    if WinComSys.get_options(win_com_method(dialog, DIALOG_GET_OPTIONS), dialog, mut options) >= 0i32 {
+        let _ = WinComSys.set_options(win_com_method(dialog, DIALOG_SET_OPTIONS), dialog, options.value | WIN_FOLDER_OPTIONS)
+    }
+    let wide_title = win_wide(title)
+    let _ = WinComSys.set_text(win_com_method(dialog, DIALOG_SET_TITLE), dialog, wide_title.view_of())
+    if initial.len() > 0u64 {
+        let item_iid: Vec<u8> = [0x1e, 0x6d, 0x82, 0x43, 0x18, 0xe7, 0xee, 0x42, 0xbc, 0x55, 0xa1, 0xe2, 0x61, 0xc3, 0x7b, 0xfe]
+        let path = win_wide(initial)
+        let item = WinU64 {}
+        if WinHostSys.item_from_path(path.view_of(), 0u64, item_iid.view_of(), mut item) >= 0i32 && item.value != 0u64 {
+            let _ = WinComSys.set_item(win_com_method(dialog, DIALOG_SET_FOLDER), dialog, item.value)
+            win_com_release(item.value)
+        }
+    }
+    dialog
+}
+
+priv fn win_show_dialog(dialog: u64, mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys, WinComSys } {
+    let hr = WinComSys.show(win_com_method(dialog, DIALOG_SHOW), dialog, 0u64)
+    // HRESULT_FROM_WIN32(ERROR_CANCELLED) is 0x800704C7.
+    if hr == -2147023673i32 {
+        return 1i32
+    }
+    if hr < 0i32 {
+        return -4i32
+    }
+    let item = WinU64 {}
+    if WinComSys.get_item(win_com_method(dialog, DIALOG_GET_RESULT), dialog, mut item) < 0i32 || item.value == 0u64 {
+        return -2i32
+    }
+    let rc = win_item_path(item.value, mut out, mut out_len)
+    win_com_release(item.value)
+    rc
+}
+
+priv fn win_browse_tree(title: [u8], mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys } {
+    let wide_title = win_wide(title)
+    let text = win_native_wide(wide_title.view_of())
+    defer { win_free(text) }
+    // BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE
+    let info = WinBrowseInfo { title: text, flags: 0x41u32 }
+    let list = WinHostSys.browse_for_folder(mut info)
+    if list == 0u64 {
+        return 1i32
+    }
+    defer { WinHostSys.co_free(list) }
+    let path = win_zeros(260u64)
+    if WinHostSys.path_from_id_list(list, mut path.items.slice_mut(0u64, 260u64)) == 0i32 {
+        return -5i32
+    }
+    win_utf8_into(path.view_of(), mut out, mut out_len)
+}
+
+/// `0` with the chosen path, `1` on cancel.
+pub fn win_choose_folder(title: [u8], initial: [u8], mut out: [u8], mut out_len: u64) -> i32 needs { WinHostSys, WinComSys } {
+    out_len = 0u64
+    let fallback = std.bytes.of_str("Select ARK folder")
+    let shown = if title.len() > 0u64 { title } else { fallback.view_of() }
+    // COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE
+    let com = WinHostSys.co_initialize(0u64, 6u32)
+    defer {
+        if com >= 0i32 {
+            WinHostSys.co_uninitialize()
+        }
+    }
+    let dialog = win_folder_dialog(shown, initial)
+    if dialog == 0u64 {
+        return win_browse_tree(shown, mut out, mut out_len)
+    }
+    let rc = win_show_dialog(dialog, mut out, mut out_len)
+    win_com_release(dialog)
+    rc
+}

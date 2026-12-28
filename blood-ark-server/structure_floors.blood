@@ -4,7 +4,7 @@ namespace blood_ark_server
 
 /// A sweep that only grazes the capsule's side is no floor.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::IsWithinEdgeTolerance SWEEP_EDGE_REJECT_DISTANCE 0.15
-priv const EDGE_REJECT: f32 = 0.15f32
+const EDGE_REJECT: f32 = 0.15f32
 
 /// The walkable faces of one structure kind about its actor origin.
 pub struct StructureFloor {
@@ -41,10 +41,23 @@ fn StructureFloor.rest(f: StructureFloor, at: Vec3, half_height: f32) -> Option<
     let r = SURVIVOR_CAPSULE_RADIUS
     let from = Vec3.new(at.x, at.y, at.z + SURVIVOR_MAX_STEP_HEIGHT)
     let down = Vec3.new(0.0f32, 0.0f32, -SURVIVOR_MAX_STEP_HEIGHT - CHARACTER_FLOOR_DIST)
-    let .Some(hit) = f.faces.sweep_capsule(from, down, r, half_height - r, 1.0f32) else { return .None }
-    if hit.impact_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { return .None }
+    let hit = match f.faces.sweep_capsule(from, down, r, half_height - r, 1.0f32) {
+        .Some(h) => h
+        .None => return .None
+    }
     let (ex, ey) = (hit.impact_point.x - at.x, hit.impact_point.y - at.y)
-    if hit.start_penetrating || ex * ex + ey * ey >= (r - EDGE_REJECT) * (r - EDGE_REJECT) { return .None }
+    let edge_sq = (r - EDGE_REJECT) * (r - EDGE_REJECT)
+    if hit.start_penetrating || ex * ex + ey * ey >= edge_sq {
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::ComputeFloorDist (0x024d0670) shrunk-radius edge retry
+        let narrow = r - EDGE_REJECT - 1.0e-4f32
+        let shrink = (half_height - r) * 0.9f32
+        let seg = if half_height - shrink > narrow { half_height - shrink - narrow } else { 0.0f32 }
+        let down2 = Vec3.new(0.0f32, 0.0f32, down.z - shrink)
+        let .Some(h2) = f.faces.sweep_capsule(from, down2, narrow, seg, 1.0f32) else { return .None }
+        if h2.start_penetrating || h2.impact_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { return .None }
+        return .Some(from.z + down2.z * h2.t + shrink + CHARACTER_FLOOR_DIST)
+    }
+    if hit.impact_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { return .None }
     .Some(from.z + down.z * hit.t + CHARACTER_FLOOR_DIST)
 }
 

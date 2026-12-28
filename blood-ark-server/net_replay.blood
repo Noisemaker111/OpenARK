@@ -203,11 +203,7 @@ priv fn ArkServer.step_sessions(srv: ArkServer, count: u64) -> bool needs { std.
         return false
     }
     let ended = std.tasks.run_workers(count, { k =>
-        // Copies share memory until one of them writes, so a session starts at once and none sees another.
-        let mine = srv.clone()
-        mine.save_dir = "${srv.save_dir}/session-$k"
-        mine.save_file_path = ""
-        try { mine.step_session(k)?; true } catch { std.sys.IoError { .. } => false }
+        try { srv.step_session(k)?; true } catch { std.sys.IoError { .. } => false }
     })
     for k in 0..count { if !ended[k] { return false } }
     true
@@ -228,7 +224,7 @@ priv fn ArkServer.save_session(mut srv: ArkServer, k: u64) -> bool needs { std.s
 }
 
 /// @derived ShooterGameServer.pdb UIpNetDriver::TickDispatch (0x02432170), UNetDriver::TickFlush: the server tick on a given clock
-priv fn ArkServer.step_session(mut srv: ArkServer, k: u64) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+priv fn ArkServer.step_session(shared: ArkServer, k: u64) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let any = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 0u16 }
     let query_fd = std.sys.bind_udp(any)?
     defer std.sys.Net.close_quiet(move query_fd)
@@ -240,23 +236,30 @@ priv fn ArkServer.step_session(mut srv: ArkServer, k: u64) needs { std.sys.Net, 
     defer std.sys.Net.close_quiet(move clock_fd)
     write_line("[session] $k game=${std.sys.Net.local_port(game_fd)?} query=${std.sys.Net.local_port(query_fd)?} clock=${std.sys.Net.local_port(clock_fd)?}")
     let input = std.bytes.Bytes.with_capacity(64u64)
+    let from = std.sys.Net.recv_from(clock_fd, mut input, 64u64)?
+    if input.len() == 0u64 { return }
+    // The world is hundreds of megabytes, so a session has one from its first tick to its last and not while it waits.
+    let srv = shared.clone()
+    srv.save_dir = "${shared.save_dir}/session-$k"
+    srv.save_file_path = ""
     loop {
-        input.clear()
-        let from = std.sys.Net.recv_from(clock_fd, mut input, 64u64)?
-        if input.len() == 0u64 { return }
         let said = input.to_str() catch { std.Malformed { .. } => "" }
         if said == "save" {
             if srv.save_session(k) { let _ = std.sys.Net.send_to(clock_fd, from.addr, "[saved]")? }
-            continue
+        } else {
+            let now_ms = replay_number(said)
+            // The replay's clock is the recording's own Unix time.
+            srv.poll_udp_dated(query_fd, game_fd, now_ms, (now_ms / 1000u64).to_u32())
+            let _ = srv.tick_blueprints(FIXED_DT_30HZ)
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.replicate_tick_ms(game_fd, now_ms)
+            for li in 0..srv.net_log.len() { write_line("[$k] ${srv.net_log[li]}") }
+            srv.net_log.clear()
+            srv.tick_count += 1u64
+            let _ = std.sys.Net.send_to(clock_fd, from.addr, "[step]")?
         }
-        let now_ms = replay_number(said)
-        srv.poll_udp_ms(query_fd, game_fd, now_ms)
-        let _ = srv.tick_blueprints(FIXED_DT_30HZ)
-        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
-        srv.replicate_tick_ms(game_fd, now_ms)
-        for li in 0..srv.net_log.len() { write_line("[$k] ${srv.net_log[li]}") }
-        srv.net_log.clear()
-        srv.tick_count += 1u64
-        let _ = std.sys.Net.send_to(clock_fd, from.addr, "[step]")?
+        input.clear()
+        from = std.sys.Net.recv_from(clock_fd, mut input, 64u64)?
+        if input.len() == 0u64 { return }
     }
 }

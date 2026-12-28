@@ -1,6 +1,6 @@
 //! Live wild dino census coordinator and hot-reload startup deferral policy (`dino-census.req`).
 #[cfg(target_os = "linux")]
-mod aggression;
+pub(crate) mod aggression;
 #[cfg(target_os = "linux")]
 mod scan;
 #[cfg(target_os = "linux")]

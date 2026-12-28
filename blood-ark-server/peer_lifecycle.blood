@@ -13,6 +13,7 @@ fn ArkServer.disconnect_peer(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
         let dsid = srv.peers[pi].handshake.steam_id
         let dname = srv.peers[pi].handshake.player_name.clone()
         let dxp = srv.peers[pi].profile_xp
+        srv.forget_gone_tribe(pi)
         srv.save_peer_profile(dsid, dname, dxp)
         let _ = srv.flush_pending_profile_saves()
         if !srv.save_file_path.is_empty() {
@@ -37,6 +38,18 @@ fn ArkServer.disconnect_peer(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
         if held[i] != pi { srv.admin.admins.push(held[i]) }
     }
     srv.reset_peer_session(pi)
+}
+
+/// A survivor told at login that their tribe is gone leaves no tribe in their saved data.
+/// @derived inferred from the recorded real server, not decompiled: AShooterGameMode::Logout, UPrimalPlayerData::SavePlayerData MyData.TribeID
+fn ArkServer.forget_gone_tribe(mut srv: ArkServer, pi: u64) {
+    if srv.tribes.tribe_id_for_player(srv.player_id(pi)).is_some() { return }
+    let sid = srv.peers[pi].handshake.steam_id
+    let .Some(prof) = srv.profiles.get_view(sid) else { return }
+    if (prof.tribe_id() ?? 0i32) == 0i32 { return }
+    let cleared = prof.dup()
+    let done = try { cleared.set_tribe_id(0i32)?; true } catch { SaveError { .. } => false }
+    if done { srv.profiles.insert(sid, move cleared) } else { srv.log_net("[net-join] pi=$pi saved data would not take the tribe it lost") }
 }
 
 /// Stock closes a connection that has sent nothing for `ConnectionTimeout`: a crashed client says
@@ -64,5 +77,21 @@ fn ArkServer.drop_other_sessions(mut srv: ArkServer, pi: u64, steam_id: u64) nee
         if other != pi && srv.peers[other].handshake.state == .Joined && srv.peers[other].handshake.steam_id == steam_id {
             srv.disconnect_peer(other)
         }
+    }
+}
+
+test "an account that joins again gets the player id it had" {
+    provide { std.sys.Host } {
+    let srv = ArkServer.new("Rejoin", "TheIsland", 7777u16, WorldActor.SoA.with_capacity(0u64))
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let first = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip, port: 50001u16 })
+    srv.peers[first].handshake.steam_id = 76561198000000001u64
+    let had = srv.player_state_id(first)
+    let again = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip, port: 50002u16 })
+    srv.peers[again].handshake.steam_id = 76561198000000001u64
+    assert srv.player_state_id(again) == had
+    let other = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip, port: 50003u16 })
+    srv.peers[other].handshake.steam_id = 76561198000000002u64
+    assert srv.player_state_id(other) != had
     }
 }

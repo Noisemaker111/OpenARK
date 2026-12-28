@@ -11,7 +11,6 @@
 
 mod ark;
 mod book;
-pub use book::{CLIP_FPS, export_clip};
 pub mod scenes;
 
 use crate::draw_cmd::{BlendMode, DrawList, TextAlign, TextStyle, TextureRef};
@@ -28,6 +27,8 @@ use ui_raster::{Blend, Canvas, FontVec, Tri, load_font, text_width};
 #[derive(Default)]
 pub struct Textures {
     loaded: HashMap<ArkUiTex, Image>,
+    /// What `TextureRef::MapTile` draws; without one the map is left blank.
+    map: Option<Image>,
 }
 
 impl Textures {
@@ -47,7 +48,13 @@ impl Textures {
                 }
             }
         }
-        Self { loaded }
+        Self { loaded, map: None }
+    }
+
+    /// Stands `map` in for the game's map texture.
+    pub fn with_map(mut self, map: Image) -> Self {
+        self.map = Some(map);
+        self
     }
 
     pub fn count(&self) -> usize {
@@ -55,6 +62,9 @@ impl Textures {
     }
 
     fn get(&self, tex: TextureRef) -> Option<&Image> {
+        if matches!(tex, TextureRef::MapTile { .. }) {
+            return self.map.as_ref();
+        }
         self.loaded.get(&tex.ark_tex()?)
     }
 }

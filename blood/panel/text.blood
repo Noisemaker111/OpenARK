@@ -269,6 +269,33 @@ priv fn friends_text(v: std.json.Value) -> str {
     std.text.join(lines, "\n")
 }
 
+priv fn plan_text(out: std.json.Value) -> str {
+    let rows = vitems(vget(out, "differences"))
+    if rows.is_empty() {
+        return "the running game is what the file says"
+    }
+    let lines: Vec<str> = []
+    for i in 0u64..rows.len() {
+        let r = rows[i]
+        let file = vstr(r, "file") ?? ""
+        lines.push("${vstr(r, "map") ?? ""}: ${vstr(r, "what") ?? ""} is ${vstr(r, "game") ?? ""}${if file.is_empty() { "" } else { ", the file says $file" }}  [${vstr(r, "fix") ?? ""}]")
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn apply_text(out: std.json.Value) -> str {
+    let lines = vstr_items(vget(out, "changed"))
+    let note = vstr(out, "note") ?? ""
+    if !note.is_empty() {
+        lines.push(note)
+    }
+    let jobs = vitems(vget(out, "jobs"))
+    if !jobs.is_empty() {
+        lines.push("${std.text.show(jobs.len())} map job(s) running")
+    }
+    if lines.is_empty() { "the running game is what the file says" } else { std.text.join(lines, "\n") }
+}
+
 pub fn render_text(command: str, out: std.json.Value) -> str {
     if command == "status" {
         return status_text(out)
@@ -293,6 +320,12 @@ pub fn render_text(command: str, out: std.json.Value) -> str {
     }
     if command == "settings set" || command == "settings put" || command == "settings undo" || command == "mods add" || command == "mods remove" || command == "settings propose" {
         return settings_text(out)
+    }
+    if command == "plan" {
+        return plan_text(out)
+    }
+    if command == "apply" {
+        return apply_text(out)
     }
     if command == "dinos" {
         return dinos_text(out)

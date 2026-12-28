@@ -3,10 +3,6 @@
 // openark-engine repo (game data: never in this public repo; `games/evolved/arkpdb/src/map.rs` is the
 // generator, `pdbscan <pdb> map`).
 //   openark map gen [client|server|all]   regenerate <engine>/map/<target> (default all)
-//   openark map linux [--map TheIsland] [--keep]
-//                                          a stock testmap (this checkout's arkfix, mask 0) writes every
-//                                          native class's and struct's Linux layout (type-layout.req),
-//                                          kept in the dev ARK dir for `gen server`
 //   openark map check [--all]              the server ABI's hand-written offsets and addresses against
 //                                          the server map (tools/map-check.ts); fails on a disagreement
 //   openark map where                      the engine repo, the PDBs and the server files used
@@ -14,28 +10,18 @@
 // symxfer's map of it (Linux addresses). They live on the game host and are pulled once into the dev
 // ARK dir (`ShooterGame/Binaries/{Win64,Linux}`), re-pulled when their size changes; with them there,
 // `openark pdb server ...` runs on this PC too. The Linux server has no debug info and platform `#if`s
-// move fields (`AActor` is 8 bytes shorter on Linux), so its offsets come from `map linux`: the
-// server's own reflection data, lined up with the PDB's fields.
+// move fields (`AActor` is 8 bytes shorter on Linux), so its offsets come from kept
+// layouts of the server's own reflection data, lined up with the PDB's fields.
 import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { flag } from "./openark-shared.ts";
 import { dirname, join, resolve } from "node:path";
 import { mainCheckout, resolveArkDir, resolvePdbscanPath } from "../ark-render/tools/lib/env.ts";
 import { shQuote, sshExec, sshPullFile } from "../ark-render/tools/lib/ssh.ts";
-import { buildServerLibs } from "../ark-render/tools/vps/live.ts";
-import { testmapLineScript } from "../ark-render/tools/vps/testmap.ts";
 import { judge, parseIndex, readAbi, report } from "./map-check.ts";
-import { placeScript, remote } from "./net.ts";
-import { hex } from "./parity/cases.ts";
-import { bootScript, bootVerdict, upWithMask } from "./parity/run.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
 const t0 = performance.now();
 const say = (msg: string) => console.log(`  [${Math.round((performance.now() - t0) / 1000)}s] ${msg}`);
 
-/** `ark_contracts::type_layout` (helpers/ark-contracts/src/type_layout.rs); a test keeps them equal. */
-export const TYPE_LAYOUT_REQ = "type-layout.req";
-export const TYPE_LAYOUT_TXT = "type-layout.txt";
-export const TYPE_LAYOUT_DONE = "arkfix: type layout: ";
 /** Where `map linux` keeps the server's layouts, under the dev ARK dir (game data: never in Git). */
 export const LINUX_LAYOUT = "ShooterGame/Binaries/Linux/type-layout.txt";
 
@@ -99,40 +85,12 @@ async function gen(which: string): Promise<number> {
   for (const t of targets) {
     if (t === "server") await serverFiles(arkDir);
     const layout = existsSync(join(arkDir, LINUX_LAYOUT));
-    if (t === "server" && !layout) console.log("  no Linux layouts yet (openark map linux): the server map gets Windows offsets only");
+    if (t === "server" && !layout) console.log("  no Linux layouts yet (no tool writes them now): the server map gets Windows offsets only");
     const p = Bun.spawnSync([pdbscan, ...mapArgs(t, arkDir, engine, layout)], { stdout: "inherit", stderr: "inherit" });
     if (p.exitCode) return p.exitCode;
   }
   console.log(`regenerated in ${engine}; build with: cd ${engine} && cargo check`);
   return 0;
-}
-
-/** A stock testmap writes its native layouts; they land at [LINUX_LAYOUT] here. */
-async function linux(args: string[]): Promise<number> {
-  const map = flag(args, "--map", "TheIsland");
-  const name = `maplayout-${Math.random().toString(36).slice(2, 8)}`;
-  say("building arkfix + livemods (release) on the box");
-  const build = await buildServerLibs();
-  const mask = hex(0n);
-  try {
-    say(`starting ${name} (${map}, fresh world, no mods, arkfix mask ${mask}: stock)`);
-    const libs = `--arkfix ${shQuote(build.arkfix)} --livemods ${shQuote(build.livemods)}`;
-    if ((await remote(upWithMask(name, `--owner map-layout --map ${map} ${libs}`, mask))).status) throw new Error(`${name} did not start`);
-    if ((await remote(`ark wait ${name} ready`)).status) throw new Error(`${name} never got ready`);
-    const boot = bootVerdict((await remote(bootScript([name]), false)).out, [{ name, label: "stock", mask }], build.hashes);
-    boot.lines.forEach(say);
-    if (boot.errors.length) throw new Error(`${name} did not boot this checkout's build at mask ${mask}:\n  ${boot.errors.join("\n  ")}`);
-    if ((await remote(placeScript(name, TYPE_LAYOUT_REQ, "layout"))).status) throw new Error("the layout request was not placed");
-    if ((await remote(testmapLineScript(name, TYPE_LAYOUT_DONE, 120))).status) throw new Error(`${name} never wrote its type layouts`);
-    const local = join(resolveArkDir(), LINUX_LAYOUT);
-    mkdirSync(dirname(local), { recursive: true });
-    const n = await sshPullFile(`/srv/ark/testmaps/${name}/state/${TYPE_LAYOUT_TXT}`, local);
-    say(`kept ${(n / 1e6).toFixed(1)} MB of Linux layouts at ${local}: openark map gen server uses them`);
-    return 0;
-  } finally {
-    if (args.includes("--keep")) say(`kept ${name}: ark testmap down ${name} --purge`);
-    else await remote(`ark testmap down ${name} --purge`, false);
-  }
 }
 
 function check(args: string[]): number {
@@ -164,10 +122,9 @@ function where(): number {
 async function main(args: string[]): Promise<number> {
   const [verb, ...rest] = args;
   if (verb === "gen") return gen(rest[0] ?? "all");
-  if (verb === "linux") return linux(rest);
   if (verb === "check") return check(rest);
   if (verb === "where") return where();
-  console.error("usage: openark map gen [client|server|all] | linux [--map TheIsland] [--keep] | check [--all] | where");
+  console.error("usage: openark map gen [client|server|all] | check [--all] | where");
   return 2;
 }
 

@@ -1,0 +1,9 @@
+namespace blood_ark_client
+
+/// @derived FCompression::UncompressMemory (ShooterGame.pdb, zlib inflate)
+test "zlib inflate reads fixed, stored and back-referenced blocks" {
+    let fixed: [u8; 13] = [120u8, 218u8, 75u8, 76u8, 74u8, 78u8, 4u8, 35u8, 0u8, 17u8, 61u8, 3u8, 115u8]
+    let .Some(out) = zlib_inflate(fixed, 9u64) else { assert false; return }
+    assert out[0u64] == 97u8
+    assert out[8u64] == 99u8
+}

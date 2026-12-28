@@ -266,8 +266,7 @@ priv fn ArkServer.throw_pod(mut srv: ArkServer, pi: u64, ai: u64, item: ItemNetI
     }
     let .Some(p) = srv.ranged_profile(ITEM_CRYOPOD, ITEM_NONE) else { return }
     let s = srv.ranged.profiles[p].stats
-    let eye = srv.eye_of(ai)
-    let from = if origin.sub(eye).len_sq() <= s.origin_error * s.origin_error { origin } else { eye }
+    let from = srv.shot_origin(ai, origin, s.origin_error)
     let package = srv.ranged.profiles[p].projectile_package.clone()
     let class = class_name_of(package.clone())
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())

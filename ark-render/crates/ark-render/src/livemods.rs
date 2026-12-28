@@ -199,6 +199,7 @@ fn is_map_ui_verb(verb: &str) -> bool {
             | "draw_del"
             | "server_activity"
             | "maptames"
+            | "mapheat"
             | "death_wp"
             | "death_wp_clear"
             | "mapbeds"
@@ -251,6 +252,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
         live_pc.is_some(),
         &HOTSWAP_ANNOUNCED,
     );
+    let reloaded = modsync::builtin_reload::tick(mounted_mods);
     let Some(cur_pc) = live_pc.map(|p| p as usize) else {
         INBOX.lock().unwrap().clear();
         *DOWNLOAD.lock().unwrap() = None;
@@ -371,6 +373,7 @@ pub fn tick(live_pc: Option<*mut c_void>) {
                 }
             }
             "mod_disable" => crate::mod_disable::handle_mod_disable(arg),
+            "modshown" => modsync::builtin_reload::on_shown(arg),
             "reconnect" => {
                 let shown = arg.split('|').next().unwrap_or("");
                 crate::log(&format!("livemods: server handover; reconnecting to {shown}"));
@@ -386,6 +389,9 @@ pub fn tick(live_pc: Option<*mut c_void>) {
     }
     let speaks = *SPEAKS.lock().unwrap() == cur_pc;
     if speaks {
+        if let Some(line) = reloaded {
+            answer(cur_pc, &line);
+        }
         raise_client_netspeed(cur_pc);
         crate::pings::tick(cur_pc as *mut c_void, |t| answer(cur_pc, t));
         crate::map::tick_server(|t| answer(cur_pc, t));
@@ -496,7 +502,7 @@ pub(crate) fn refresh_steam_workshop(sub: *mut c_void) {
     crate::log("livemods: refreshed FSteamWorkshop installed mods from disk");
 }
 
-fn mount(wanted: &[u64]) -> Result<(), String> {
+pub(crate) fn mount(wanted: &[u64]) -> Result<(), String> {
     crate::loadfix::invalidate_file_index();
     let need = |n: &str| sym(n).ok_or_else(|| format!("missing {n}"));
     let engine = unsafe { *(need(SYM_GENGINE)? as *const *mut c_void) };

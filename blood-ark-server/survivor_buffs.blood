@@ -27,37 +27,58 @@ fn ArkServer.load_skin_buffs(mut srv: ArkServer, save: ArkSave) needs { std.sys.
             // A saved class reference is written out as its type, a space and its path.
             let start = path.find("/Game/") ?? 0u64
             let package = read_cooked_class_reference(roots, path[start..path.len()].clone(), "BuffToGiveOwnerWhenEquipped")
-            if !package.is_empty() { buffs.push(SkinBuff { item: id, package }) }
+            if package.is_empty() { continue }
+            srv.note_buff_walks(roots, package)
+            buffs.push(SkinBuff { item: id, package })
         }
         if !buffs.is_empty() { srv.environment.skin_buffs.insert(ai, move buffs) }
     }
 }
 
+/// Keeps whether a buff class lets its wearer walk the sea floor.
+/// @derived ShooterGameServer.pdb APrimalBuff::SetupForInstigator (0x0042dc40) bEnableUnderwaterWalking
+fn ArkServer.note_buff_walks(mut srv: ArkServer, roots: ArkMapRoots, package: str) needs { std.sys.Fs } {
+    if srv.environment.sea_walkers.contains(package) { return }
+    if read_cooked_class_bool(roots, package, "bEnableUnderwaterWalking") ?? false { srv.environment.sea_walkers.push(package.clone()) }
+}
+
+/// Whether a buff on survivor `ai` lets them walk the sea floor.
+/// @derived ShooterGameServer.pdb APrimalCharacter::SetUnderwaterWalkingEnabled (0x0054e520)
+fn ArkServer.walks_sea_floor(srv: ArkServer, ai: u64, joined: bool) -> bool {
+    if srv.environment.sea_walkers.is_empty() { return false }
+    let buffs = srv.buffs_of(ai, joined)
+    for b in 0..buffs.len() {
+        let (package, _) = buffs[b]
+        if srv.environment.sea_walkers.contains(package) { return true }
+    }
+    false
+}
+
 /// Every buff survivor `ai` has, as the package of its class. `joined` is whether they spawned since the
 /// server started, else their body was here before the mods were.
 /// @derived ShooterGame/Content PrimalItemArmor_ScubaBoots_Flippers EquippedBuff; ShooterGameServer.pdb APrimalCharacter::Buffs
-priv fn ArkServer.buffs_of(srv: ArkServer, ai: u64, joined: bool) -> Vec<str> {
-    let out = Vec.new<str>()
+priv fn ArkServer.buffs_of(srv: ArkServer, ai: u64, joined: bool) -> Vec<(str, bool)> {
+    let out = Vec.new<(str, bool)>()
     if ai >= srv.inventories.len() || ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { return out }
-    if srv.cryo_cooldown(ai) > 0.0 { out.push("/Game/Extinction/CoreBlueprints/Buffs/Buff_CryoCooldown") }
+    if srv.cryo_cooldown(ai) > 0.0 { out.push(("/Game/Extinction/CoreBlueprints/Buffs/Buff_CryoCooldown", false)) }
     for g in 0..srv.environment.worn_buffs.len() {
         let (kind, package) = srv.environment.worn_buffs[g]
         let worn = for i in 0..srv.inventories[ai].items.len() {
             let it = srv.inventories[ai].items[i]
             if it.kind == kind && it.equipped && it.durability > 0.0f32 { break true }
         } else { false }
-        if worn { out.push(package.clone()) }
+        if worn { out.push((package.clone(), true)) }
     }
     if srv.environment.skin_buffs.get_view(ai) is .Some(skins) {
         for k in 0..skins.len() {
             let worn = match srv.inventories[ai].find_by_id(skins[k].item) { .Some(i) => srv.inventories[ai].items[i].equipped, .None => false }
-            if worn { out.push(skins[k].package.clone()) }
+            if worn { out.push((skins[k].package.clone(), true)) }
         }
     }
     let modded = if joined { srv.spawn_buffs } else { srv.resident_buffs }
-    for b in 0..modded.len() { out.push(modded[b].clone()) }
+    for b in 0..modded.len() { out.push((modded[b].clone(), false)) }
     let eaten = srv.food_buff_packages(ai)
-    for i in 0..eaten.len() { out.push(eaten[i].clone()) }
+    for i in 0..eaten.len() { out.push((eaten[i].clone(), false)) }
     out
 }
 
@@ -79,16 +100,25 @@ priv fn ArkServer.want_buffs_on(mut srv: ArkServer, pi: u64, ai: u64, pawn: Netw
     let packages = srv.buffs_of(ai, joined)
     let at = if joined { Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai]) } else { srv.sleeper_at(ai) }
     for p in 0..packages.len() {
-        let class = class_name_of(packages[p])
-        let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(packages[p].clone(), class.clone(), Guid.zero())
+        let (pkg, from_gear) = packages[p]
+        let class = class_name_of(pkg)
+        let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(pkg.clone(), class.clone(), Guid.zero())
         let open: Option<NetworkGuid> = for k in 0..srv.peers[pi].view.observed.len() {
             let seen = srv.peers[pi].view.observed[k]
             if seen.guid.is_valid() && seen.buff == archetype && seen.on == pawn { break .Some(seen.guid) }
         } else { .None }
         let guid = open ?? srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "Buff_${class}_${ai}_${srv.peers[pi].handshake.client_id}")
+        // @derived ShooterGameServer.pdb APrimalBuff::SetupForInstigator: mod buffs on a saved survivor attach
+        // with the pawn's saved TargetingTeam before PostLogin team fallback.
+        let buff_team = if !from_gear && (srv.resident_buffs.contains(pkg) || srv.spawn_buffs.contains(pkg)) && ai < srv.metadata.len() && srv.metadata[ai].saved_targeting_team != 0i32 {
+            srv.metadata[ai].saved_targeting_team
+        } else {
+            srv.gameplay.targeting_team[ai]
+        }
         out.push(Wanted {
             guid, archetype, pawn, at, vel: Vec3.zero(),
-            team: srv.gameplay.targeting_team[ai], weapon: false, buff: true,
+            team: buff_team, weapon: false, buff: true, active: true,
+            from_gear, replicates_char_refs: class == "Buff_UnderwaterWalking_C",
         })
     }
 }

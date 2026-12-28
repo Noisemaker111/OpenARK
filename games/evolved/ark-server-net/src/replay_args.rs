@@ -797,7 +797,7 @@ fn convert_at(
                 as_f32(&items[1], &format!("{path}[1]"))?,
             )
         }
-        PropType::Rotator { .. } | PropType::RotatorSmartPitch => {
+        PropType::Rotator { .. } | PropType::RotatorSmartPitch | PropType::RotatorBytes => {
             let WireValue::Array(items) = value else {
                 return Err(format!("{path}: expected a [pitch, yaw, roll] array, got {value:?}"));
             };

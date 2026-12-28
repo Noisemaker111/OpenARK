@@ -1,0 +1,315 @@
+/// The camera-dependent half of the stock TrueSKY frame, in stock's draw order, with its own
+/// render targets at any screen size: illumination buffer, cloud shadow, quarter-resolution
+/// depth, moon and sun, near/far shadow, inscatter volume, cloud raytrace, composite.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+namespace blood_ark_client
+
+/// `WGPUPrimitiveTopology` triangle strip, as the stock quads are drawn.
+/// @derived ID3D11DeviceContext::IASetPrimitiveTopology (stock TrueSKY frame)
+priv const TS_STRIP: u32 = 5u32
+/// `WGPUTextureFormat` RGBA32Float.
+/// @derived ID3D11Device::CreateTexture2D (stock TrueSKY near/far target)
+priv const TS_RGBA32F: u32 = 0x29u32
+/// `BaseWeatherRenderer`'s default downscale.
+/// @derived SimulClouds_MD.dll BaseWeatherRenderer::BaseWeatherRenderer
+pub const TS_DOWNSCALE: u32 = 4u32
+/// Depth slices of the screen-space inscatter volume.
+/// @derived SimulSky_MD.dll BaseAtmosphericsRenderer (stock 481x271x8 volume)
+priv const TS_VOLUME_SLICES: u32 = 8u32
+
+/// The textures the other stages make, the client's scene depth and colour.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock TrueSKY frame resources)
+pub struct TsViewTextures {
+    pub noise_3d: u64
+    pub cloud_density: u64
+    pub light_table: u64
+    pub loss_2d: u64
+    pub insc_2d: u64
+    pub skyl_2d: u64
+    /// The plugin's `Moon` texture; zero leaves the moon out.
+    pub moon: u64
+    /// Full-resolution device depth of the camera's projection, as a float texture.
+    pub scene_depth: u64
+    /// The HDR scene the sun, moon and composite draw over.
+    pub scene_colour: u64
+}
+
+/// A render target or volume this frame owns.
+/// @derived ID3D11Device::CreateTexture2D (stock TrueSKY frame)
+pub struct TsTarget {
+    pub tex: u64
+    pub view: u64
+    pub w: u32
+    pub h: u32
+}
+
+/// Pipelines and targets for one view. `targets` in order: illumination, cloud shadow, double
+/// depth, low depth, near/far shadow, inscatter volume, cloud far, cloud near, cloud near/far,
+/// then the volume's eight slices.
+/// @derived SimulCrossPlatform_MD.dll simul::crossplatform::TwoResFramebuffer
+pub struct TsViewFrame {
+    pub width: u32
+    pub height: u32
+    pub shadow_w: u32
+    pub shadow_h: u32
+    pub reverse_depth: bool
+    pub history: TsViewHistory
+    pub targets: Vec<TsTarget>
+    priv passes: Vec<TsRaster>
+}
+
+/// @derived ID3D11Device::CreateTexture2D (stock TrueSKY frame)
+priv fn ts_target(w: u32, h: u32, format: u32) -> TsTarget needs { WgpuFfi } {
+    let usage = WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING | WGPU_TEX_COPY_SRC | WGPU_TEX_COPY_DST
+    let tex = WgpuFfi.create_texture(w, h, 1u32, 1u32, WGPU_DIM_2D, format, usage, 0u32)
+    let view = WgpuFfi.create_view(tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    TsTarget { tex, view, w, h }
+}
+
+/// @derived ID3D11Device::CreateTexture2D, CreateTexture3D (stock TrueSKY frame)
+priv fn ts_view_targets(width: u32, height: u32, shadow_w: u32, shadow_h: u32) -> Vec<TsTarget> needs { WgpuFfi } {
+    let lw = (width + TS_DOWNSCALE - 1u32) / TS_DOWNSCALE + 1u32
+    let lh = (height + TS_DOWNSCALE - 1u32) / TS_DOWNSCALE + 1u32
+    let out: Vec<TsTarget> = []
+    out.push(ts_target(128u32, 32u32, WGPU_FMT_RGBA16_FLOAT))
+    out.push(ts_target(shadow_w, shadow_h, WGPU_FMT_RGBA8_UNORM))
+    out.push(ts_target(lw * 2u32, lh * 2u32, WGPU_FMT_RGBA16_FLOAT))
+    out.push(ts_target(lw, lh, WGPU_FMT_RGBA16_FLOAT))
+    out.push(ts_target(lw, lh, WGPU_FMT_RGBA16_FLOAT))
+    let usage = WGPU_TEX_BINDING | WGPU_TEX_COPY_DST | WGPU_TEX_COPY_SRC
+    let volume = WgpuFfi.create_texture(lw, lh, TS_VOLUME_SLICES, 1u32, WGPU_DIM_3D, WGPU_FMT_RGBA16_FLOAT, usage, 0u32)
+    let volume_view = WgpuFfi.create_view(volume, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    out.push(TsTarget { tex: volume, view: volume_view, w: lw, h: lh })
+    out.push(ts_target(lw, lh, WGPU_FMT_RGBA16_FLOAT))
+    out.push(ts_target(lw, lh, WGPU_FMT_RGBA16_FLOAT))
+    out.push(ts_target(lw, lh, TS_RGBA32F))
+    for _i in 0u32..TS_VOLUME_SLICES { out.push(ts_target(lw, lh, WGPU_FMT_RGBA16_FLOAT)) }
+    out
+}
+
+/// The stock pass names, for a projection with reversed or forward depth.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (technique and pass names)
+pub fn ts_view_pass_names(reverse_depth: bool) -> Vec<str> {
+    let d = if reverse_depth { "reverse_depth" } else { "forward_depth" }
+    let ray = if reverse_depth { "depth_reverse" } else { "depth_forward" }
+    [
+        "mixed_resolution/halfscale_initial/$d",
+        "mixed_resolution/halfscale/$d",
+        "sky/illumination_buffer/p0",
+        "clouds/cloud_shadow/p0",
+        "sky/planet/$d",
+        "sky/sun/$d",
+        "atmospherics/near_far_shadow/$d",
+        "atmospherics/inscatter_volume/without_godrays/$d",
+        "clouds/raytrace/no_rain/$ray",
+        "hdr/composite_atmospherics/main/$d",
+    ]
+}
+
+/// @derived ID3D11DeviceContext::OMSetRenderTargets (stock TrueSKY frame)
+priv fn ts_view_formats(index: u64, colour_format: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if index == 3 { out.push(WGPU_FMT_RGBA8_UNORM) }
+    else if index == 4 || index == 5 || index == 9 { out.push(colour_format) }
+    else if index == 7 {
+        for _i in 0u32..TS_VOLUME_SLICES { out.push(WGPU_FMT_RGBA16_FLOAT) }
+    } else if index == 8 {
+        out.push(WGPU_FMT_RGBA16_FLOAT)
+        out.push(WGPU_FMT_RGBA16_FLOAT)
+        out.push(TS_RGBA32F)
+    } else { out.push(WGPU_FMT_RGBA16_FLOAT) }
+    out
+}
+
+/// Builds the pipelines and targets. `colour_format` is the scene target's, `shadow_w`/`shadow_h`
+/// the sequence's `ShadowTextureSize` and `GodraysSteps`. `.None` names (by `dbg`) the pass that
+/// could not be built.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo
+pub fn ts_view_new(
+    fx: TsEffects,
+    width: u32,
+    height: u32,
+    colour_format: u32,
+    shadow_w: u32,
+    shadow_h: u32,
+    reverse_depth: bool,
+) -> Option<TsViewFrame> needs { WgpuFfi } {
+    let names = ts_view_pass_names(reverse_depth)
+    let passes: Vec<TsRaster> = []
+    for n in 0..names.len() {
+        let formats = ts_view_formats(n, colour_format)
+        for i in 0..fx.passes.len() {
+            if fx.passes[i].name != names[n] { continue }
+            if ts_raster_new(fx.passes[i], fx.states.view_of(), formats.view_of(), TS_STRIP) is .Some(r) {
+                passes.push(r)
+            }
+            break
+        }
+        if passes.len() != n + 1 {
+            dbg("TrueSKY view pass not built: ${names[n]}")
+            return .None
+        }
+    }
+    let targets = ts_view_targets(width, height, shadow_w, shadow_h)
+    .Some(TsViewFrame { width, height, shadow_w, shadow_h, reverse_depth, history: TsViewHistory.first(), targets, passes })
+}
+
+/// Releases the targets (the volume and its view included).
+/// @derived ID3D11DeviceContext (stock TrueSKY frame)
+priv fn ts_release_targets(targets: [TsTarget]) needs { WgpuFfi } {
+    for i in 0..targets.len() {
+        let _ = WgpuFfi.release(targets[i].view)
+        let _ = WgpuFfi.release(targets[i].tex)
+    }
+}
+
+/// Remakes the targets for a new screen size; the pipelines and jitter history stay.
+/// @derived SimulCrossPlatform_MD.dll TwoResFramebuffer::SetDimensions
+pub fn ts_view_resize(mut f: TsViewFrame, width: u32, height: u32) needs { WgpuFfi } {
+    if f.width == width && f.height == height { return }
+    ts_release_targets(f.targets.view_of())
+    f.width = width
+    f.height = height
+    f.targets = ts_view_targets(width, height, f.shadow_w, f.shadow_h)
+}
+
+/// @derived ID3D11DeviceContext (stock TrueSKY frame)
+pub fn ts_view_release(move f: TsViewFrame) needs { WgpuFfi } {
+    ts_release_targets(f.targets.view_of())
+    for i in 0..f.passes.len() { ts_release(f.passes[i].pipe, f.passes[i].program) }
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (resource names)
+priv fn ts_named(mut out: Vec<TsView>, name: str, view: u64) {
+    out.push(TsView { name: name.clone(), view })
+}
+
+/// @derived ID3D11DeviceContext::Draw (stock TrueSKY frame)
+priv fn ts_quad(f: TsViewFrame, pass: u64, enc: u64, views: [TsView], targets: [u64]) -> bool needs { WgpuFfi } {
+    ts_draw(f.passes[pass], enc, views, targets, 4u32)
+}
+
+/// Stock clears only the far cloud target, to no light and full transmission.
+/// @derived ID3D11DeviceContext::ClearRenderTargetView (stock TrueSKY frame, before the raytrace)
+priv fn ts_clear_transmission(enc: u64, view: u64) needs { WgpuFfi } {
+    let desc = std.bytes.Bytes.with_capacity(40)
+    desc.push_u32_le(1u32)
+    desc.push_u32_le(0u32)
+    desc.push_u64_le(view)
+    desc.push_u32_le(WGPU_LOAD_CLEAR)
+    desc.push_u32_le(WGPU_STORE_STORE)
+    for _c in 0u32..3u32 { desc.push_u32_le(0u32) }
+    desc.push_u32_le(1.0f32.to_bits())
+    let rp = WgpuFfi.begin_render_pass(enc, desc.view_of())
+    if rp != 0u64 { WgpuFfi.rpass_end(rp) }
+}
+
+/// Records this view's TrueSKY passes into `enc`. `cloud_constants` is the weather stage's
+/// `CloudConstants` buffer. False when a pass was refused, or when it is raining: stock's rain
+/// raytrace needs the rain map, which no stage makes yet. Constants live in one buffer per pass,
+/// so record one view per submitted encoder.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (stock ShooterGame.exe RenderDoc frame)
+pub fn ts_view_record(
+    mut f: TsViewFrame,
+    enc: u64,
+    cam: TsCamera,
+    sky: TsViewSky,
+    textures: TsViewTextures,
+    cloud_constants: [u8],
+) -> bool needs { WgpuFfi } {
+    if sky.precipitation > 0.0f32 { return false }
+    if ts_frustum(cam).reverse != f.reverse_depth { return false }
+    ts_update_pixel_offset(mut f.history, cam, f.width, f.height, TS_DOWNSCALE)
+    let mixed = ts_mixed_res(f.width, f.height, TS_DOWNSCALE, f.history)
+    let low = (mixed.low_width, mixed.low_height)
+    let double = (low.0 * 2u32, low.1 * 2u32)
+    let corner = (f.history.x.to_u64().to_u32(), f.history.y.to_u64().to_u32())
+    let ok = true
+
+    ts_apply(mut f.passes[0].program, ts_mixed_resolution_constants(cam, sky, (f.width, f.height), double, corner).view_of())
+    ts_apply(mut f.passes[1].program, ts_mixed_resolution_constants(cam, sky, double, low, (0u32, 0u32)).view_of())
+    ts_apply(mut f.passes[2].program, ts_earth_shadow_constants(cam, sky, f.targets[0].h).view_of())
+    ts_set_buffer(mut f.passes[3].program, 9u32, cloud_constants)
+    ts_apply(mut f.passes[3].program, ts_cloud_shadow_constants(cam, sky).view_of())
+    ts_apply(mut f.passes[4].program, ts_moon_constants(cam, sky).view_of())
+    ts_apply(mut f.passes[5].program, ts_sun_constants(cam, sky).view_of())
+    let per_view = ts_atmosphere_view_constants(cam, sky, mixed)
+    ts_apply(mut f.passes[6].program, ts_atmosphere_uniforms(sky, true).view_of())
+    ts_apply(mut f.passes[6].program, per_view.view_of())
+    ts_apply(mut f.passes[7].program, ts_atmosphere_uniforms(sky, false).view_of())
+    ts_apply(mut f.passes[7].program, per_view.view_of())
+    ts_set_buffer(mut f.passes[8].program, 9u32, cloud_constants)
+    ts_apply(mut f.passes[8].program, ts_cloud_view_constants(cam, sky, mixed).view_of())
+    ts_apply(mut f.passes[9].program, ts_hdr_constants(cam, sky, mixed).view_of())
+
+    // Illumination buffer (sky renderer's fades).
+    let none: Vec<TsView> = []
+    let t0: Vec<u64> = [f.targets[0].view]
+    ok = ts_quad(f, 2, enc, none.view_of(), t0.view_of()) && ok
+
+    // Cloud shadow map.
+    let shadow_in: Vec<TsView> = []
+    ts_named(mut shadow_in, "cloudDensity", textures.cloud_density)
+    let t1: Vec<u64> = [f.targets[1].view]
+    ok = ts_quad(f, 3, enc, shadow_in.view_of(), t1.view_of()) && ok
+
+    // Depth to twice the low resolution, then to it.
+    let first: Vec<TsView> = []
+    ts_named(mut first, "sourceDepthTexture", textures.scene_depth)
+    let t2: Vec<u64> = [f.targets[2].view]
+    ok = ts_quad(f, 0, enc, first.view_of(), t2.view_of()) && ok
+    let second: Vec<TsView> = []
+    ts_named(mut second, "sourceDepthTexture", f.targets[2].view)
+    let t3: Vec<u64> = [f.targets[3].view]
+    ok = ts_quad(f, 1, enc, second.view_of(), t3.view_of()) && ok
+
+    // Celestial background: moon, then sun, over the scene where it is sky.
+    let scene: Vec<u64> = [textures.scene_colour]
+    let disc: Vec<TsView> = []
+    ts_named(mut disc, "depthTexture", textures.scene_depth)
+    ts_named(mut disc, "flareTexture", textures.moon)
+    if textures.moon != 0u64 { ok = ts_quad(f, 4, enc, disc.view_of(), scene.view_of()) && ok }
+    ok = ts_quad(f, 5, enc, disc.view_of(), scene.view_of()) && ok
+
+    // Near/far cloud shadow of the atmosphere.
+    let near_far: Vec<TsView> = []
+    ts_named(mut near_far, "depthTexture", f.targets[3].view)
+    ts_named(mut near_far, "cloudShadowTexture", f.targets[1].view)
+    let t4: Vec<u64> = [f.targets[4].view]
+    ok = ts_quad(f, 6, enc, near_far.view_of(), t4.view_of()) && ok
+
+    // Inscatter volume: one target per slice, gathered into the 3D texture.
+    let insc: Vec<TsView> = []
+    ts_named(mut insc, "inscTexture", textures.insc_2d)
+    ts_named(mut insc, "skylTexture", textures.skyl_2d)
+    ts_named(mut insc, "illuminationTexture", f.targets[0].view)
+    let slices: Vec<u64> = []
+    for z in 0u64..TS_VOLUME_SLICES.to_u64() { slices.push(f.targets[9u64 + z].view) }
+    ok = ts_quad(f, 7, enc, insc.view_of(), slices.view_of()) && ok
+    for z in 0u32..TS_VOLUME_SLICES {
+        WgpuFfi.copy_tex_to_tex(enc, f.targets[9u64 + z.to_u64()].tex, 0u32, 0u32, f.targets[5].tex, 0u32, z, low.0, low.1, 1u32)
+    }
+
+    // Cloud raytrace into the far, near and near/far targets.
+    ts_clear_transmission(enc, f.targets[6].view)
+    let ray: Vec<TsView> = []
+    ts_named(mut ray, "lossTexture", textures.loss_2d)
+    ts_named(mut ray, "depthTexture", f.targets[3].view)
+    ts_named(mut ray, "noiseTexture3D", textures.noise_3d)
+    ts_named(mut ray, "cloudDensity", textures.cloud_density)
+    ts_named(mut ray, "lightTableTexture", textures.light_table)
+    ts_named(mut ray, "volumeInscatterTexture", f.targets[5].view)
+    let clouds: Vec<u64> = [f.targets[6].view, f.targets[7].view, f.targets[8].view]
+    ok = ts_quad(f, 8, enc, ray.view_of(), clouds.view_of()) && ok
+
+    // Composite atmosphere and clouds over the scene.
+    let comp: Vec<TsView> = []
+    ts_named(mut comp, "imageTexture", f.targets[6].view)
+    ts_named(mut comp, "nearImageTexture", f.targets[7].view)
+    ts_named(mut comp, "nearFarTexture", f.targets[8].view)
+    ts_named(mut comp, "depthTexture", textures.scene_depth)
+    ts_named(mut comp, "shadowTexture", f.targets[4].view)
+    ts_named(mut comp, "loss2dTexture", textures.loss_2d)
+    ts_named(mut comp, "screenSpaceInscatterVolumeTexture", f.targets[5].view)
+    ts_quad(f, 9, enc, comp.view_of(), scene.view_of()) && ok
+}

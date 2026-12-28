@@ -39,6 +39,12 @@ pub const LIVE_MODS_TXT: &str = "live-mods.txt";
 pub const LIVE_MODS_JSON: &str = "live-mods.json";
 pub const LIVE_MOD_RELOAD_REQ: &str = "live-mod-reload.req";
 pub const LIVE_MOD_RELOAD_RES: &str = "live-mod-reload.res";
+/// One lost thing to load out of a world save (`ark restore`, `livemods/src/restore.rs`).
+pub const LIVE_RESTORE_REQ: &str = "live-restore.req";
+pub const LIVE_RESTORE_RES: &str = "live-restore.res";
+/// Which mod content a running map shows after an in-place reload: `pid=`, then `<mod id>=<content
+/// sha256>` and `<mod id>.at_ms=` per reloaded mod. Another `pid` means the map restarted since.
+pub const LIVE_MODS_SHOWN_KV: &str = "live-mods-shown.kv";
 pub const LIVE_RECONNECT_TXT: &str = "live-reconnect.txt";
 pub const LIVE_RECONNECT_DONE: &str = "live-reconnect.done";
 pub const LIVE_SETTINGS_KV: &str = "live-settings.kv";
@@ -92,6 +98,8 @@ pub fn check_always_ours(active_mods: &[u64]) -> Vec<&'static ReplacedWorkshopMo
 }
 pub const LIVE_APPLIED_JSON: &str = "live-applied.json";
 pub const LIVE_RETRO_JSON: &str = "live-retro.json";
+/// What the running game holds for every setting it was given: written a few seconds after an apply and then every 20 s.
+pub const LIVE_READBACK_JSON: &str = "live-readback.json";
 pub const LIVE_DIAG_REQ: &str = "live-diag.req";
 pub const LIVE_DIAG_JSON: &str = "live-diag.json";
 pub const DINO_CENSUS_REQ: &str = "dino-census.req";

@@ -783,7 +783,7 @@ pub fn display_line(snap: &JoinSnapshot) -> String {
                 if p.read_bps >= MIN_ETA_READ_BPS {
                     parts.push(fmt_rate_bps(p.read_bps));
                 }
-            } else if let Some(note) = snap.substate.display_note()
+            } else if let Some(note) = stage_note(snap)
                 && (snap.stage != JoinStage::Spawning || snap.substate != StageSubstate::SpawnCharacterCreation)
             {
                 parts.push(note.to_string());
@@ -795,6 +795,19 @@ pub fn display_line(snap: &JoinSnapshot) -> String {
     }
 
     parts.join(" · ")
+}
+
+/// The game's own thread has been busy this long: it is loading files, not talking to a server.
+const GAME_LOADING_MS: u64 = 3_000;
+
+/// True while a join waits on ARK itself. Join loads ARK's core files before it contacts the server.
+pub fn game_is_loading(snap: &JoinSnapshot) -> bool {
+    snap.stage == JoinStage::ConnectServer && snap.totals.gt_quiet_ms >= GAME_LOADING_MS
+}
+
+/// The short note for where a stage is, when no byte or item count says more.
+pub fn stage_note(snap: &JoinSnapshot) -> Option<&'static str> {
+    if game_is_loading(snap) { Some("Loading ARK's game files") } else { snap.substate.display_note() }
 }
 
 /// Pure, detection-only stuck predicates matching Section 1 of the Stage 115 design.
@@ -926,7 +939,7 @@ pub fn detect_stuck(snap: &JoinSnapshot, probe: &StuckProbe) -> Option<StuckInfo
                 top_frames: Vec::new(),
             })
         }
-        JoinStage::ConnectServer => {
+        JoinStage::ConnectServer if !game_is_loading(snap) => {
             if snap.substate == StageSubstate::None || probe.substate_quiet_secs < STUCK_HANDSHAKE_SECS {
                 return None;
             }
@@ -952,7 +965,7 @@ pub fn detect_stuck(snap: &JoinSnapshot, probe: &StuckProbe) -> Option<StuckInfo
                 top_frames: Vec::new(),
             })
         }
-        JoinStage::LoadGameData | JoinStage::LoadMap => {
+        JoinStage::ConnectServer | JoinStage::LoadGameData | JoinStage::LoadMap => {
             // GameThread is legitimately blocked inside synchronous LoadGameMods / LoadMap;
             // only flag LoadStalled when stream bytes, OS read bytes, AND assets_opened all stop.
             let stalled = probe.stream_quiet_secs >= STUCK_LOAD_SECS
@@ -1364,7 +1377,7 @@ const ALL_13_MAP_BASELINES: &[ColdMapSpec] = &[
 pub fn cold_baseline(stage: JoinStage, map_key: Option<&str>) -> Option<(u64, u64)> {
     match stage {
         JoinStage::BootGame => Some((235 * MIB, 200)),
-        JoinStage::LoadGameData => Some((4_608 * MIB, 30_800)),
+        JoinStage::LoadGameData => Some((4_608 * MIB, 40_500)),
         JoinStage::LoadMap => {
             let key = map_key.and_then(canonical_map_key)?;
             ALL_13_MAP_BASELINES
@@ -1443,6 +1456,19 @@ pub fn fmt_duration(secs: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The bytes `openark-blood-ui` writes (its `app_tests.blood` pins the same string): one unknown
+    /// field value and the payload deletes the request, password included.
+    #[test]
+    fn blood_app_join_request_is_accepted() {
+        let json = r#"{"schema":1,"join_id":"jid-1","source":"app_button","server_label":"Fjordur","address":"203.0.113.11:7783","query_port":27018,"expected_map":"Fjordur","password":"hunter2!","started_unix_ms":1700000000000}"#;
+        let req: super::JoinRequest = serde_json::from_str(json).unwrap();
+        assert_eq!(req.source, super::JoinSource::AppButton);
+        assert_eq!(req.password.as_deref(), Some("hunter2!"));
+        assert_eq!(serde_json::to_string(&req).unwrap(), json);
+        let cli = r#"{"schema":1,"join_id":"c","source":"cli_join","server_label":"Old haunt","address":"203.0.113.9:0","query_port":27015,"expected_map":null,"started_unix_ms":5}"#;
+        assert_eq!(serde_json::from_str::<super::JoinRequest>(cli).unwrap().source, super::JoinSource::CliJoin);
+    }
+
     use super::*;
     use crate::diag_report::{DiagReport, SCHEMA as DIAG_SCHEMA};
 
@@ -1569,7 +1595,7 @@ mod tests {
         assert_eq!(stepper_index(JoinStage::Idle, false), None);
 
         assert_eq!(cold_baseline(JoinStage::BootGame, None), Some((235 * MIB, 200)));
-        assert_eq!(cold_baseline(JoinStage::LoadGameData, None), Some((4_608 * MIB, 30_800)));
+        assert_eq!(cold_baseline(JoinStage::LoadGameData, None), Some((4_608 * MIB, 40_500)));
         assert_eq!(cold_baseline(JoinStage::ConnectServer, None), None);
         assert_eq!(cold_baseline(JoinStage::LoadMap, Some("CustomWorkshopMap")), None);
 
@@ -1692,6 +1718,16 @@ mod tests {
         assert!(st.summary.contains("Steam auth ticket"), "{}", st.summary);
         let st_mod = detect_stuck(&s, &StuckProbe { substate_quiet_secs: 20, missing_mod_id: Some(889745138), ..Default::default() }).unwrap();
         assert!(st_mod.summary.contains("889745138"), "{}", st_mod.summary);
+
+        // Join loads ARK's own files before it contacts the server: say so.
+        let s = JoinSnapshot {
+            totals: StreamTotals { gt_quiet_ms: 20_000, ..Default::default() },
+            stage: JoinStage::ConnectServer,
+            substate: StageSubstate::ConnectOpenSent,
+            ..Default::default()
+        };
+        assert!(detect_stuck(&s, &StuckProbe { substate_quiet_secs: 20, ..Default::default() }).is_none());
+        assert!(display_line(&s).contains("Loading ARK's game files"), "{}", display_line(&s));
 
         // 8. LoadGameData & LoadMap -> LoadStalled ignores gt_quiet_ms alone; needs all 3 quiet >= 30s
         let s = JoinSnapshot {

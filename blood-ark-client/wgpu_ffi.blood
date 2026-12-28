@@ -48,6 +48,7 @@ pub const WGPU_DIM_2D: u32 = 2u32
 pub const WGPU_DIM_3D: u32 = 3u32
 pub const WGPU_VDIM_2D: u32 = 2u32
 pub const WGPU_VDIM_CUBE: u32 = 4u32
+pub const WGPU_VDIM_CUBE_ARRAY: u32 = 5u32
 pub const WGPU_VDIM_3D: u32 = 6u32
 pub const WGPU_ASPECT_ALL: u32 = 1u32
 pub const WGPU_ASPECT_DEPTH_ONLY: u32 = 3u32
@@ -58,6 +59,7 @@ pub const WGPU_FILTER_NEAREST: u32 = 1u32
 pub const WGPU_FILTER_LINEAR: u32 = 2u32
 
 pub const WGPU_BGL_BUF_UNIFORM: u32 = 2u32
+pub const WGPU_BGL_BUF_READ_ONLY_STORAGE: u32 = 4u32
 pub const WGPU_BGL_SAMP_FILTERING: u32 = 2u32
 pub const WGPU_BGL_SAMP_NON_FILTERING: u32 = 3u32
 pub const WGPU_BGL_TEX_FLOAT: u32 = 2u32
@@ -159,6 +161,13 @@ pub extern service WgpuFfi {
 pub fn wgpu_bgl_push_buf(mut b: std.bytes.Bytes, binding: u32, vis: u32) {
     b.push_u32_le(binding); b.push_u32_le(vis); b.push_u32_le(1u32)
     b.push_u32_le(WGPU_BGL_BUF_UNIFORM); b.push_u32_le(0u32); b.push_u32_le(0u32)
+}
+
+/// A structured buffer the shader only reads.
+/// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)
+pub fn wgpu_bgl_push_storage_buf(mut b: std.bytes.Bytes, binding: u32, vis: u32) {
+    b.push_u32_le(binding); b.push_u32_le(vis); b.push_u32_le(1u32)
+    b.push_u32_le(WGPU_BGL_BUF_READ_ONLY_STORAGE); b.push_u32_le(0u32); b.push_u32_le(0u32)
 }
 
 /// @derived FD3D11DynamicRHI::Init (ShooterGame.pdb)

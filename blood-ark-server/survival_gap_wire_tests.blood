@@ -140,7 +140,7 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
             let ing = srv.recipes.recipes[ri].ingredients[k]
             let _ = srv.inventories[ai].add_item(ing.kind, ing.qty * 3u32, -1i32)
         }
-        let first = srv.recipes.recipes[ri].ingredients[0]
+        let first = srv.recipes.recipes[ri].ingredients[0].clone()
         let stocked = srv.inventories[ai].count_kind(first.kind)
         let own = srv.peers[0].inv_comp_guid
         for _ in 0..3 {
