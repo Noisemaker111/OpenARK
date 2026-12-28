@@ -1218,7 +1218,7 @@ pub fn decode_texture_pixels(fmt: PixelFormat, raw: [u8], width: u64, height: u6
     out
 }
 
-priv fn decode_texture2d_at(pkg: Ue4Package, data: [u8], at: u64, max_dim: u64) -> DecodedTexture fails { Ue4Error } {
+pub fn decode_texture2d_at(pkg: Ue4Package, data: [u8], at: u64, max_dim: u64) -> DecodedTexture fails { Ue4Error } {
     let r = Reader.at(at, data.len())
     let fmt_str = r.fstring(data)?
     let fmt = if fmt_str == "PF_B8G8R8A8" {
