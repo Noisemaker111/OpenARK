@@ -20,7 +20,7 @@ priv fn put_file(path: str, data: [u8]) needs { std.sys.Fs } {
     for b in data { owned.push(b) }
     let ok = try {
         if path_parent_dir(path) is .Some(dir) { std.sys.Fs.make_dir_all(dir)? }
-        std.sys.Fs.write(path, move owned)?
+        std.sys.Fs.write(path, owned)?
         true
     } catch { std.sys.IoError { .. } => false }
     assert ok
@@ -245,7 +245,7 @@ priv fn modded_state() -> AppState {
     state
 }
 
-priv fn job_done(ids: Vec<u64>, installed: Vec<u64>, join_seq: u64) -> BackendEvent {
+priv fn job_done(move ids: Vec<u64>, move installed: Vec<u64>, join_seq: u64) -> BackendEvent {
     .ModInstall(.Done(ModJobDone { ids, installed, failed: [], cancelled: false, join_seq, steam: SteamDetection.empty() }))
 }
 
