@@ -57,3 +57,9 @@ Try any of them on the running world: `bash tools/world.sh do "server:get|creatu
 Its `mod.json` names the package (`"library": "blood-mods/dino-books"`). The world builds it, starts the server with it
 and gives it the settings in its `actions.json`. `bash blood-mods/dino-books/world_test.sh` is the example: it stores and
 places a dino as a survivor would and checks that nothing was lost.
+
+## What it must not lose
+
+`actions.json` beside the package says what the mod can be asked to do and what each of those does.
+`bash tools/mod-check.sh` builds the library, does all of it in a small real world and compares everything there before and
+after (`docs/mod-check.md`). A mod that loses, changes or copies something it does not say is not merged or packed.
