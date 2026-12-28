@@ -202,3 +202,13 @@ fn MeshCopies.like_ark(mut c: MeshCopies, subject: str) -> Vec<f32> needs { std.
     c.said.push_str("$subject\t${std.text.join(out.map { x => answer_cell(x) }, " ")}\n")
     out
 }
+
+/// Ours to one question about a mesh. Nothing answers it where its files are not: they are too much to fetch for other questions.
+fn MeshCopies.answer(mut c: MeshCopies, function: str, about: str) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError, std.Malformed } {
+    if function == "UStaticMesh::Serialize" {
+        let home = std.sys.Env.var("HOME") ?? ""
+        return if std.sys.Fs.exists("$home/$MESH_FILES")? { .Some(mesh_like_ark(home, about)?) } else { .None }
+    }
+    if function == "FStaticMeshLODResources::Serialize" && c.any()? { return .Some(c.like_ark(about)?) }
+    .None
+}

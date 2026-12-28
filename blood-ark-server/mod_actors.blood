@@ -153,7 +153,7 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
     let resident = rt.spawn_bp_actor("ShooterCharacter", MOD_SINGLETON_AT, .None)
     let singleton_id: Option<blood_ark_bpvm.ObjectId> = .None
     let ran: Result<bool, str> = try {
-        let _ = rt.load_uasset_file(path)?
+        let _ = rt.load_package_file(path, package)?
         for i in 0..named.len() { rt.load_class_chain(roots, named[i])? }
         let id = rt.spawn_bp_actor(class.clone(), MOD_SINGLETON_AT, .None)
         singleton_id = .Some(id)
@@ -244,7 +244,7 @@ fn ServerBpRuntime.load_class_chain(mut rt: ServerBpRuntime, roots: ArkMapRoots,
     let cur = package.clone()
     while resolve_game_uasset_path(roots, cur) is .Some(file) {
         if rt.loaded_uassets.contains(file) { return }
-        let _ = rt.load_uasset_file(file)?
+        let _ = rt.load_package_file(file, cur)?
         let .Some(cooked) = read_cooked_class(roots, cur) else { return }
         cur = cooked.parent.clone()
     }

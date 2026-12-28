@@ -1,0 +1,12 @@
+namespace ark_client_list
+
+/// A level's distance field is read as well; the numbers of a tree's wind are only passed over.
+fn mesh_parts(key: str) -> Option<Vec<ContentPart>> {
+    if key.contains("(StaticMesh") {
+        return .Some([
+            ContentPart { name: "its size, levels, sections and links", by: ["UStaticMesh::Serialize"] },
+            ContentPart { name: "its points and triangles, which only a player's copy has", by: ["FStaticMeshLODResources::Serialize"] },
+        ])
+    }
+    .None
+}
