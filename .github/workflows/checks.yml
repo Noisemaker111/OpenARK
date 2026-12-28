@@ -122,6 +122,8 @@ jobs:
           fail=0
           # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
           blood pkg fetch && { timeout 150 blood test --skip-tag game-files || { timeout 60 blood check; false; }; } || fail=1
+          # `blood test` compiles test files in: only a build sees the server using something they alone have.
+          (cd blood-ark-server && timeout 200 blood build -o "$RUNNER_TEMP/ark-server-check") || fail=1
           # The mods are a workspace of their own.
           (cd blood-mods && { timeout 90 blood test || { timeout 60 blood check; false; }; }) || fail=1
           wait $ts || fail=1
