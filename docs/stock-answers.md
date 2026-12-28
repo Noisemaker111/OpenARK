@@ -270,6 +270,19 @@ Rows are ordered by the number of settings with a server reader and no failed co
 
 Use `--queries` on the ranking command for the methods that take only a receiver and return a boolean, integer or float. The reader rejects methods that write, call another function, need extra inputs or depend on an assumption about execution. This scope follows the symbols and the translated body across all owners. It does not depend on previous answers.
 
+### Ranking direct reads before translation
+
+For a first pass over all the owning classes and their subclasses, use the same exported inputs. These commands need the private image and symbols.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_sites.py /var/tmp/setting-inputs.tsv --why /var/tmp/site-stops.tsv > /var/tmp/sites.tsv
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_readers.py /var/tmp/setting-inputs.tsv --sites /var/tmp/sites.tsv --why /var/tmp/stops.tsv > /var/tmp/readers.tsv
+```
+
+The first command ranks candidates even when the full translator stops inside them. It follows the receiver through register copies and stack spills, checks loads against the PDB layout, and requires a bit test or mask for packed flags. It counts each setting once per function. The second command takes only the function names from that ranking. It asks the shared reader to translate each body and determines the inputs again from the resulting Blood.
+
+The first pass follows one path to an instruction. It can miss other paths, indirect reads, computed indices and reads through arguments. A load can also be discarded by later code. Use the second table for comparisons. Neither a candidate nor its absence proves anything about a setting.
+
 ### Comparing the readers on cooked classes
 
 Run the following command with those two tables and the private cooked server content available to `cooked.py`.
@@ -298,11 +311,11 @@ The default is the native constructor's result before any Blueprint or owner ove
 
 ### Class queries in the Blood server
 
-Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_queries.py` with the private server program and symbols to regenerate `blood-ark-server/class_queries.blood`. The shared reader translates methods with no arguments, writes, calls or execution assumptions. Each input must be a named boolean, signed integer or float on the receiver and occur in the full list of settings. The generator uses the full list so an exact verdict cannot remove a function from the product.
+Run `/var/tmp/stock-answers/venv/bin/python stock-answers/server_queries.py` with the private server program and symbols to regenerate `blood-ark-server/class_queries.blood`. The shared reader translates methods that have no writes, calls or execution assumptions. Each method must read at least one listed setting. Other receiver inputs can be direct boolean, signed integer or float fields such as a container's activation state. Where the body reads only an array count, the generator verifies the count offset in the native array and the server uses the length of the loaded list without copying it. Access to the elements or allocation needs separate support. Arguments can be scalars or pointer identities. Dereferencing a pointer needs additional state and is outside this pass. The generator uses the full list so an exact verdict cannot remove a function from the product.
 
 The class loader follows the native hierarchy before applying cooked overrides. Where its existing constructor table lacks a class or has an empty row, the generator runs that class's constructor for the scalar inputs, checking member offsets and initialized storage. A constructor it cannot run is reported and supplies no extra row. This covers only fields needed by these queries.
 
-Gameplay can call a typed method on `ClassSettings`. The name-based `query` method selects a specific native body and checks that its owner occurs in the class's ancestry. It answers for the state loaded into that class, before changes on an individual actor. Generating a method carries no comparison credit.
+Gameplay can call a typed method on `ClassSettings`. The name-based `query` method selects a specific native body and checks that its owner occurs in the class's ancestry. For a method with arguments, `query_with` checks the argument count and types before dispatch. It answers for the state loaded into that class, before changes on an individual actor. Generating a method carries no comparison credit.
 
 ### Comparing class queries through the server loader
 
@@ -314,7 +327,7 @@ bash tools/stock-answers.sh files
 bash tools/stock-answers.sh class.
 ```
 
-The questioner starts from every listed package for each setting, including packages with earlier verdicts. It asks the server program for each supported class method at its native default, with the package's cooked properties, and after changing one field. A row names the part (a dash means the class itself), native class, property, type and new value. Results preserve every float bit. Only a changed result earns an `&` line naming the property. An unresolved receiver or an unread branch gets a `!` line within that method's batch.
+The questioner starts from every listed package for each setting, including packages with earlier verdicts. It asks the server program for each supported class method at its native default, with the package's cooked properties, and after changing one field. A row names the part (a dash means the class itself), native class, property, type, new value and any arguments. Each group holds the arguments fixed. Booleans run both ways. Float arguments include zero, both signs and samples at and to either side of the cooked inputs. An unused pointer argument is null. The product receives each argument with its native type. When the cooked case shows no effect, the questioner varies one other input at a time, such as whether the creature is asleep. That extra field is written as `name=value` on the row and held fixed for the cooked and changed trials. The original cooked trial stays on the sheet. A change can earn credit only if the binary read that field. Results preserve every float bit. Only a changed result earns an `&` line naming the property. An unresolved receiver or an unread branch gets a `!` line within that method's batch.
 
 Blood loads the class and part from disk and runs the product's method for all three states. A missing property, wrong type or unchanged input leaves the trial unanswered. Run the comparison without a filter to write the verdicts used by the whole list. A matching method on one class cannot cover a missing trial on another class.
 

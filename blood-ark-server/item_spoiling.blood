@@ -109,10 +109,19 @@ fn SpoilBook.salted(book: SpoilBook, inv: ActorInventory, profile: SpoilProfile)
     out
 }
 
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::UseItemSpoilingTimeMultipliers
+fn SpoilProfile.applies(profile: SpoilProfile, active: bool) -> bool {
+    let container = APrimalStructureItemContainer {
+        b_only_use_spoiling_multipliers_if_activated: profile.only_when_active,
+        b_container_activated: active,
+    }
+    container.use_item_spoiling_time_multipliers()
+}
+
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetSpoilingTimeMultiplier (0x00780bf0): product of every matching entry
 pub fn SpoilBook.multiplier(book: SpoilBook, kind: u16, profile: SpoilProfile, active: bool) -> f32 {
     let out = 1.0f32
-    if kind.to_u64() >= book.rules.len() || (profile.only_when_active && !active) { return out }
+    if kind.to_u64() >= book.rules.len() || !profile.applies(active) { return out }
     for i in 0..profile.multipliers.len() {
         if profile.multipliers[i].covers(book.rules[kind.to_u64()]) {
             out = out * profile.multipliers[i].multiplier
@@ -151,7 +160,7 @@ pub fn ActorInventory.refresh_spoiling(
     // `UPrimalInventoryComponent::InventoryRefresh`: when an item container's
     // `bPreventUseItemSpoilingTimeMultipliers` flips from its previous state (native default `false`),
     // `RefreshItemSpoilingTimes` rescales every item's remaining fraction before `InventoryRefreshCheckItem`.
-    let prevent = profile.only_when_active && !active
+    let prevent = !profile.applies(active)
     if prevent != inv.last_prevent_spoil_mult {
         inv.last_prevent_spoil_mult = prevent
         for j in 0..inv.items.len() {

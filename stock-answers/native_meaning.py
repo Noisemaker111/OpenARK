@@ -5,6 +5,7 @@
 leaves in each field it writes. Anything not understood ends in `NotPlain`: nothing is ever guessed.
 """
 import bisect
+import copy
 import re
 import struct
 import sys
@@ -21,6 +22,7 @@ import native_codeview
 from ark_image import BASE, Unanswered
 from native_program import arguments, clean, demangle, signature
 from native_ranges import forwarding_slots
+from native_registry import registrations
 from script_questions import quoted
 
 sys.setrecursionlimit(20000)
@@ -29,6 +31,8 @@ SIZES = {"char": 1, "signed char": 1, "unsigned char": 1, "short": 2, "unsigned 
 NUMBERS = {"char": "i8", "signed char": "i8", "unsigned char": "u8", "short": "i16", "unsigned short": "u16", "wchar_t": "u16", "int": "i32",
            "unsigned int": "u32", "long": "i32", "unsigned long": "u32", "__int64": "i64", "unsigned __int64": "u64", "float": "f32",
            "double": "f64", "bool": "bool"}
+# Where on the stack, far below all of it, stands whether an event was run.
+RAN = -(1 << 40)
 Leaf = namedtuple("Leaf", "at width kind paths to")
 
 
@@ -115,6 +119,7 @@ def unwritten(w, place, lo):
 
 
 ZERO, ONE = const(0, 1), const(1, 1)
+FIRST_NODES = dict(Node.made)
 
 
 def is_const(n, v=None):
@@ -209,6 +214,8 @@ def sext(n, w):
         return const(v - (1 << n.w) if v >> (n.w - 1) else v, w)
     if n.op == "sext":
         return sext(n.a[0], w)
+    if n.op == "ite" and n.a[1].op == n.a[2].op == "const":
+        return ite(n.a[0], sext(n.a[1], w), sext(n.a[2], w))
     if n.op == "cat" and is_const(n.a[-1]) and not n.a[-1].a[0] >> (n.a[-1].w - 1):
         return zext(n, w)
     return node("sext", w, n)
@@ -334,6 +341,12 @@ def bitwise(op, a, b):
                 return node("unk", w, "xor", x, y)
     if "unk" in (a.op, b.op):
         return node("unk", w)
+    for x, y in ((a, b), (b, a)):
+        # A choice made without a jump: a mask of all ones or none, and what is let through by it.
+        if x.op == "ite" and w > 1 and all(k.op == "const" and k.a[0] in (0, (1 << w) - 1) for k in x.a[1:]):
+            return ite(x.a[0], bitwise(op, y, x.a[1]), bitwise(op, y, x.a[2]))
+        if op == "or" and x.op == "ite" and x.a[0].op == "eq" and x.a[0].a[0] is y and is_const(x.a[0].a[1], 0) and is_const(x.a[2], 0):
+            return ite(x.a[0], x.a[1], y)
     if w == 1 and op != "xor":
         return (both if op == "and" else either)(a, b)
     if a is b and not (a.hole and op == "xor"):
@@ -379,6 +392,13 @@ def sub(a, b):
         return const(0, a.w)
     if a.op == b.op == "ptr" and a.a[0] == b.a[0]:
         return const(a.a[1] - b.a[1], 64)
+    if is_const(a, 0) and b.op == "cat" and all(is_const(x, 0) for x in b.a[1:]):
+        # Nothing less a yes: all ones, or none.
+        yes = b.a[0]
+        if yes.op == "ite" and is_const(yes.a[1], 1) and is_const(yes.a[2], 0):
+            yes = yes.a[0]
+        if yes.w == 1:
+            return ite(yes, const(-1, a.w), const(0, a.w))
     if "unk" in (a.op, b.op):
         return node("unk", a.w)
     if is_const(a, 0) and b.op == "cat" and b.a[0].w == 1 and len(b.a) == 2 and is_const(b.a[1], 0):
@@ -417,7 +437,7 @@ def same(a, b):
         return const(a.a[0] == b.a[0], 1)
     if a.op == "const":
         a, b = b, a
-    if a.op == "class" and b.op in ("class", "const"):
+    if a.op in ("class", "function", "property") and b.op in ("class", "function", "property", "const"):
         return ZERO
     if a.op == "ptr" or b.op == "ptr":
         if is_const(b, 0):
@@ -512,7 +532,7 @@ class Places:
         self.layouts, self.made, self.faces = layouts, {}, {}
 
     def size(self, t):
-        if t.endswith(("*", "&")):
+        if t.endswith(("*", "&")) or t == "std::nullptr_t":
             return 8
         if t.startswith("enum "):
             sizes = {n for kind, n, *_ in self.layouts._read(t[5:]) if kind == "enum" and n}
@@ -589,8 +609,8 @@ class Places:
             for i in range(count):
                 yield from self.parts(each, at + 8 * self.size(each) * i, f"{path}.{i}", depth + 1)
             return
-        if t.endswith("*"):
-            yield Leaf(at, 64, "obj", (path,), t[:-1].strip())
+        if t.endswith("*") or t == "std::nullptr_t":
+            yield Leaf(at, 64, "obj", (path,), "void" if t == "std::nullptr_t" else t[:-1].strip())
         elif t.endswith("&"):
             yield Leaf(at, 64, "obj", (path,), "")
         elif t in NUMBERS:
@@ -606,6 +626,17 @@ class Places:
             yield Leaf(at, 64, "data", (path + "#data",), "wchar_t" if t == "FString" else next(arguments(t[7:-1])))
             yield Leaf(at + 64, 32, "i32", (path + "#num",), "")
             yield Leaf(at + 96, 32, "i32", (path + "#max",), "")
+        elif t.startswith("TIndirectArray<") and self.size(t) == 16:
+            # A list of where its things are, kept without saying of what kind.
+            yield Leaf(at, 64, "data", (path + ".Array#data",), next(arguments(t[15:-1])) + " *")
+            yield Leaf(at + 64, 32, "i32", (path + ".Array#num",), "")
+            yield Leaf(at + 96, 32, "i32", (path + ".Array#max",), "")
+        elif t.startswith("TTransArray<") and self.size(t) == 24:
+            # A list that knows whose it is: what it holds stands one deeper in a frame.
+            yield Leaf(at, 64, "data", (path + ".Items.Data#data",), next(arguments(t[12:-1])))
+            yield Leaf(at + 64, 32, "i32", (path + ".Items.Data#num",), "")
+            yield Leaf(at + 96, 32, "i32", (path + ".Items.Capacity",), "")
+            yield Leaf(at + 128, 64, "obj", (path + ".Owner",), "UObject")
         else:
             try:
                 size, fields, _ = self.layouts.of(t)
@@ -626,6 +657,32 @@ class Places:
                 own = next(arguments(t[14:-1]))
                 for part in self.parts(fields["Object"][4].removesuffix("Object").strip(), at, path + ".Object", depth + 1) if "Object" in fields else ():
                     yield part._replace(to=own)
+                return
+            if (weak := re.match(r"(TWeakObjectPtr|TAutoWeakObjectPtr)<", t)):
+                # Two numbers. The first is the place in the engine's list of every object of the thing its type names.
+                own = next(arguments(t[weak.end():-1]))
+                for part in self.parts("FWeakObjectPtr", at, path, depth + 1):
+                    yield part._replace(to=own) if part.paths[0].endswith(".ObjectIndex") else part
+                return
+            if path.endswith(".Hash.InlineData.0"):
+                # A map's one place in itself: a number, kept as bytes.
+                yield Leaf(at, 32, "i32", (path,), "")
+                return
+            if (heap := re.fullmatch(r"TSizedHeapAllocator<32,FMemory>::ForElementType<(.+?) ?>", t)):
+                # Where the things lie is kept without saying of what kind they are. Its own name says it.
+                yield Leaf(at, 64, "obj", (path + ".Data",), heap[1])
+                return
+            if t.startswith("TSparseArray<"):
+                depths, own = 0, t[13:]
+                for k, c in enumerate(own):
+                    depths += (c == "<") - (c == ">")
+                    if c == "," and not depths:
+                        # As the layouts spell it, blanks and all.
+                        own = own[:k]
+                        break
+                for name, (off, n, bit, bits, decl) in fields.items():
+                    for part in self.parts(decl.removesuffix(name).strip(), at + 8 * off, f"{path}.{name}", depth + 1):
+                        yield part._replace(to=own) if part.kind == "data" else part
                 return
             taken = []
             for name, (off, n, bit, bits, decl) in fields.items():
@@ -676,7 +733,7 @@ class Ways:
     """The blocks of a function, where two ways meet again, and its loops: `{head: (blocks, where it is left to)}`."""
 
     def __init__(self, start, blocks, tables):
-        self.blocks, self.tables = blocks, tables
+        self.start, self.blocks, self.tables = start, blocks, tables
         after = {b: set(t) for b, (_, t) in blocks.items()}
         before = {b: set() for b in blocks}
         for b, some in after.items():
@@ -778,6 +835,88 @@ def linear(n):
     return {n: 1}, 0
 
 
+def points(n):
+    """Whether a number is a place: of what was handed over, or of what a pointer says."""
+    return any(p.op == "ptr" or p.op in ("leaf", "elem") and p.a[-1].kind in ("obj", "data") or p.op == "ite" and any(map(points, p.a[1:]))
+               for p in linear(n)[0])
+
+
+class Events:
+    """The scripts' own functions each class of the program has, as its registration code hands them to the engine."""
+    NATIVE = 0x400
+
+    def __init__(self, program):
+        self.p, self.a = program, program.a
+        self.classes = image.cached("native-registered-properties", registrations)
+        # The emulator answers these itself unless their own code is put back.
+        for name in ("UObject::FindFunctionChecked", "AActor::ProcessEvent"):
+            if name in self.a.first_bytes:
+                r, first = self.a.first_bytes[name]
+                self.a.uc.mem_write(BASE + r, first[:5])
+                self.p.diverted.discard(r)
+
+    def parents(self, kind):
+        while kind:
+            yield kind
+            kind = next((base for at, base in self.a.layouts.of(kind)[2] if at == 0), None)
+
+    def find(self, kind, name):
+        """Each map the engine looks in, as `(class, whether it holds any)`, and where it finds it: `(class, number in it)`."""
+        looked = []
+        for of in self.parents(kind):
+            if of not in self.classes:
+                raise NotPlain("an event of a class nobody registers")
+            names = [n for n, *_ in self.classes[of]]
+            looked.append((of, bool(names)))
+            # A name is the same however it is written.
+            if (at := next((i for i, n in enumerate(names) if n.lower() == name.lower()), None)) is not None:
+                return looked, (of, at)
+        return looked, None
+
+    def values(self, of, at):
+        return self.classes[of][at][1]
+
+    def field(self, what, off, n):
+        """A number the registration left in the event itself. No script stands behind one."""
+        values = {**self.values(*what.a), "Script": 0}
+        for name, value in values.items():
+            at, size, *_ = self.a.layouts.field("UFunction", name)
+            if at <= off and off + n <= at + size and name != "Func":
+                return ext(const(value, 8 * size), 8 * (off - at), 8 * n)
+        if (off, n) == (self.a.layouts.field("UFunction", "SuperStruct")[0], 8):
+            # The same event in the nearest class above is what it stands on.
+            of, at = what.a
+            above = next((k for k in list(self.parents(of))[1:] if k in self.classes and any(x[0] == self.classes[of][at][0] for x in self.classes[k])), None)
+            return node("function", 64, *self.find(above, self.classes[of][at][0])[1]) if above else const(0, 64)
+        raise NotPlain(f"reads more of an event than its registration says: +{off:#x}")
+
+    def property(self, what, off, n):
+        """A number the registration left in one of an event's arguments."""
+        of, at, i = what.a
+        name, kind, _, values, chain = self.classes[of][at][2][1][i - 1]
+        for key, value in {**values, **chain}.items():
+            lo, size, *_ = self.a.layouts.field(kind, key)
+            if lo <= off and off + n <= lo + size:
+                v = (node("property", 64, of, at, value) if value else const(0, 64)) if key in chain else const(value, 8 * size)
+                return ext(v, 8 * (off - lo), 8 * n)
+        raise NotPlain("reads more of an event's argument than its registration says")
+
+    def handed(self, of, at):
+        """The struct its arguments lie in, or nothing where it takes none."""
+        name, values, _ = self.classes[of][at]
+        return f"{of[1:]}_event{name}_Parms" if values["ParmsSize"] else None
+
+
+class State:
+    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts")
+
+    def copy(self):
+        s = State()
+        s.regs, s.mem, s.stack, s.flags, s.calls = dict(self.regs), dict(self.mem), dict(self.stack), self.flags, self.calls
+        s.facts = self.facts
+        return s
+
+
 def pointee(n, seen=None):
     """The kind of thing a pointer worked out by the function points at."""
     seen = set() if seen is None else seen
@@ -794,32 +933,22 @@ def pointee(n, seen=None):
     return kinds.pop() if len(kinds) == 1 else None
 
 
-def points(n):
-    """Whether a number is a place: of what was handed over, or of what a pointer says."""
-    return any(p.op == "ptr" or p.op in ("leaf", "elem") and p.a[-1].kind in ("obj", "data") or p.op == "ite" and any(map(points, p.a[1:]))
-               for p in linear(n)[0])
-
-
-class State:
-    __slots__ = ("regs", "mem", "stack", "flags", "calls", "facts")
-
-    def copy(self):
-        s = State()
-        s.regs, s.mem, s.stack, s.flags, s.calls = dict(self.regs), dict(self.mem), dict(self.stack), self.flags, self.calls
-        s.facts = self.facts
-        return s
-
-
 class Reader:
     def __init__(self, program):
+        self.deep, self.frames, self.ran_at, self.comes_back = {}, {}, None, False
+        self.lines, self.looping = {}, 0
+        self.guarded, self.setting, self.statics, self.ready = {}, None, {}, set()
         self.p, self.a = program, program.a
         self.places = Places(program.a.layouts)
         self.sections = self.constant_parts()
         self.bodies, self.globals, self.tables = {}, {}, {}
+        self.events = Events(program)
         self.public_types = {}
         self.own_class = {BASE + at: kind for kind, some in self.a.class_pointers.items() for at in some}
         # The compiler marks what the source calls `const` in the name.
         self.fixed = {name for name, places in self.a.by_name.items() if any(k == "data" and m.startswith("?") and m.endswith("B") for _, _, k, m in places)}
+        # A header's own constants stand once in every file that takes it in, without a name anyone else could use.
+        self.fixed |= {name for name, places in self.a.by_name.items() if len(places) > 8 and all((n, k, m) == (16, "data", "") for _, n, k, m in places)}
         self.starts, self.table_names = sorted(self.a.names), []
         self.sizes = {r: n for places in program.funcs.values() for r, n, _ in places}
 
@@ -912,9 +1041,15 @@ class Reader:
         kind = sig.owner or name.rsplit("::", 1)[0]
         if sig.member and not self.a.layouts.known(kind):
             kind = kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
+        # What one function was worked out of is nothing to the next.
+        Node.made = dict(FIRST_NODES)
+        if len(self.bodies) > 1500:
+            # Read again where needed: instructions taken apart are large.
+            self.bodies.clear()
         self.lists = {}
         self.kinds, self.reads, self.steps, self.inside, self.widths = {"program": "ArkProgram"}, {}, 0, [], {}
         self.called_on, self.assumed = [], set()
+        self.setting, self.statics, self.ready = None, {}, set()
         s = State()
         s.regs = {full: node("unk", w) for full, _, w in FULL.values() if w in (64, 128)}
         s.regs["rsp"] = node("ptr", 64, "stack", 0)
@@ -969,8 +1104,10 @@ class Reader:
         writes = {}
         for (base, leaf), v in s.mem.items():
             if v is not self.initial(base, leaf):
-                if "." in base or base.endswith("*") and self.is_object(self.kinds[base]):
-                    raise NotPlain("writes into another object")
+                for other, of in writes:
+                    # Two of one line may be one thing, which then holds what was written last.
+                    if of.paths == leaf.paths and (self.reached(base) or self.reached(other)) and self.akin(base, other):
+                        raise NotPlain("may write one thing under two names")
                 writes[base, leaf] = v
         method = name.rsplit("::", 1)[-1]
         building = sig.member and (sig.constructor or method == kind.rsplit("::", 1)[-1])
@@ -991,7 +1128,7 @@ class Reader:
 
     # -- blocks
 
-    def whole(self, rva, s, obj=None):
+    def whole(self, rva, s, obj=None, tail=False):
         """All of one function, called or gone on in."""
         if rva not in self.bodies:
             self.bodies[rva] = self.control(rva, self.sizes[rva])
@@ -1002,6 +1139,18 @@ class Reader:
         if isinstance(fn, str):
             raise NotPlain(fn)
         if again:
+            if tail and self.inside[-2] == rva:
+                self.inside.pop()
+                self.called_on.pop()
+                if BASE + rva in fn.loops:
+                    self.comes_back = True
+                    return s
+                # It ends by calling itself: from the second time on, a loop from its first instruction.
+                fn.loops[BASE + rva] = frozenset(fn.blocks), frozenset()
+                try:
+                    return self.run(fn, BASE + rva, s, frozenset()).get(None, (None, None))[1]
+                finally:
+                    del fn.loops[BASE + rva]
             raise NotPlain("calls itself")
         s = self.run(fn, BASE + rva, s, frozenset()).get(None, (None, None))[1]
         self.inside.pop()
@@ -1011,6 +1160,8 @@ class Reader:
     def call(self, to, s, last=None, slot=None):
         """Another function of the program, run here with what it is given. `None` where the program ends."""
         rva = to - BASE
+        if (outside := self.outside(to)) in self.OUTSIDE:
+            return self.OUTSIDE[outside](self, s, outside)
         if rva not in self.p.names:
             raise NotPlain("calls " + self.a.name_of(to))
         name = self.p.names[rva][0]
@@ -1025,6 +1176,14 @@ class Reader:
                 raise NotPlain("a stack of any size")
             s.calls += ((f">__chkstk({n.a[0]})", ()),)
             return s
+        if name == "UClass::FindFunctionByName":
+            return self.find_event(rva, s, last)
+        if self.setting is not None and (made := self.static_made(name, rva, s)):
+            return made
+        if name == "UObject::ProcessEvent":
+            return self.run_event(s)
+        if name == "FFrame::StepExplicitProperty":
+            return self.step_argument(s)
         if rva not in self.sizes or rva in self.p.diverted:
             raise NotPlain("calls " + name)
         try:
@@ -1043,7 +1202,11 @@ class Reader:
                 s.calls += ((">folded-pointer", (("void *", self.reg(s, "rcx")),)),)
             elif ops == [("mov", "eax, ecx"), ("ret", "")] and low.op == "ext" and low.a[0].op in ("leaf", "elem") and low.a[0].a[-1].kind == "name":
                 s.calls += ((">folded-low32", (("FName", low.a[0]),)),)
+            elif len(ops) == 2 and ops[1] == ("ret", "") and re.fullmatch(r"mov (al|ax|eax|rax), (0x)?[0-9a-f]+", " ".join(ops[0])):
+                # It reads nothing it was handed, so it goes by the name of the whole group.
+                s.calls += ((">" + quoted(self.p.folded_name(rva)) + "()", ()),)
             else:
+                # No answer of ARK's ever comes this way: the asker has no name for it either.
                 s.calls += ((">one of several functions with the same code()", ()),)
             return self.whole(rva, s)
         except Unanswered as e:
@@ -1053,11 +1216,348 @@ class Reader:
             # A function that begins by handing on what it was given: the registers it does not touch say nothing.
             entry = BASE + self.inside[-1]
             seen = forwarding_slots(self.p, SimpleNamespace(storage=self.stored), entry, last - entry)
-        s.calls += ((">" + quoted(name), self.handed(sig, s, seen)),)
-        owner = quoted(name).rpartition("::")[0]
-        if sig.member and rva not in self.p.folded and self.is_object(owner):
-            s.facts |= {node("isa", 1, self.solid(self.reg(s, "rcx"))[0], owner)}
-        return self.whole(rva, s, self.reg(s, "rcx") if sig.member else None)
+        if name in ("UObjectBaseUtility::IsA", "UStruct::IsChildOf") and self.reg(s, "rdx").op == "class":
+            # The walk up a class's parents, which are the same in every run: a table of them answers it.
+            s.calls += ((">" + quoted(name), self.handed(sig, s, seen)),)
+            at, above = self.reg(s, "rcx"), self.reg(s, "rdx").a[0]
+            if name.endswith("IsA"):
+                at = self.fetch(add(at, const(self.a.layouts.field("UObject", "Class")[0], 64)), 8, s)
+            yes = const(above in self.events.parents(at.a[0]), 1) if at.op == "class" else ZERO if is_const(at, 0) else node("isa", 1, at, above)
+            self.forget(s)
+            s.regs["rax"] = cat(yes, const(0, 7), node("unk", 56))
+            return s
+        if name.endswith("::ProcessEvent"):
+            # Whether it runs is worked out first, as one condition: the ways there tell nothing else apart.
+            who = [self.reg(s, r) for r in ("rcx", "rdx", "r8")]
+            s.calls += ((">" + quoted(name), self.event_given(s, *who)),)
+            s.stack[RAN], self.ran_at = const(0, 8), None
+            s = self.whole(rva, s, who[0])
+            ran, at = ext(s.stack.pop(RAN), 0, 1), s.regs["rsp"]
+            if is_const(ran, 0):
+                return s
+            on = s.copy()
+            on.regs["rsp"] = self.ran_at
+            on = self.event_ran(on, *who)
+            on.regs["rsp"] = at
+            return on if is_const(ran, 1) else self.join(ran, on, s)
+        else:
+            s.calls += ((">" + quoted(name), self.handed(sig, s, seen)),)
+            owner = quoted(name).rpartition("::")[0]
+            if sig.member and rva not in self.p.folded and self.is_object(owner):
+                s.facts |= {node("isa", 1, self.solid(self.reg(s, "rcx"))[0], owner)}
+        return self.whole(rva, s, self.reg(s, "rcx") if sig.member else None, last is None)
+
+    def outside(self, to):
+        """The name of a function of the system or of the C library, which the program only borrows."""
+        if image.TRAPS <= to < image.TRAPS + 16 * len(self.a.traps):
+            return self.a.traps[(to - image.TRAPS) // 16]
+        name = self.p.names[to - BASE][0] if to - BASE in self.p.names else self.a.name_of(to)
+        return "MSVCR120!" + name if to - BASE not in self.sizes or to - BASE in self.p.diverted else name
+
+    def fills(self, s, name):
+        """`memset`, `memcpy` and `memmove` of so many bytes: all is read before any is written."""
+        to, what, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
+        if count.op != "const" or count.a[0] > 4096:
+            raise NotPlain(f"{name} of a size it works out")
+        n, filled = count.a[0], name.endswith("memset")
+        s.calls += ((">" + quoted(name), (("void *", to), ("int", ext(what, 0, 32)) if filled else ("void *", what), ("unsigned __int64", count))),)
+        steps = [(at, min(8, n - at)) for at in range(0, n, 8)]
+        read = [cat(*[ext(what, 0, 8)] * k) if filled else self.fetch(add(what, const(at, 64)), k, s) for at, k in steps]
+        for (at, k), v in zip(steps, read):
+            self.store(s, *self.reach(add(to, const(at, 64)), s), v)
+        self.forget(s)
+        s.regs["rax"] = to
+        return s
+
+    def thread(self, s, name):
+        s.calls += ((">" + quoted(name), ()),)
+        self.assumed.add("it runs on the game's own thread")
+        ours = self.fetch(const(BASE + self.a.rva("GGameThreadId"), 64), 4, s)
+        self.forget(s)
+        s.regs["rax"] = zext(ours, 64)
+        return s
+
+    def odd_number(self, s, name):
+        """`_isnan` and `_finite`."""
+        v = ext(s.regs["xmm0"], 0, 64)
+        s.calls += ((">" + quoted(name), (("double", v),)),)
+        yes = nan(v) if name.endswith("_isnan") else no(same(ext(v, 52, 11), const(0x7ff, 11)))
+        self.forget(s)
+        s.regs["rax"] = zext(yes, 64)
+        return s
+
+    MATHS = {**{n + "f": (n, 1, 32) for n in "sin cos tan asin acos atan sqrt floor exp log log10".split()}, **{n + "f": (n, 2, 32) for n in ("pow", "atan2", "fmod")},
+             **{n: (n, 1, 64) for n in "sin cos tan asin acos atan sqrt floor ceil exp log log10".split()}, **{n: (n, 2, 64) for n in ("pow", "atan2", "fmod")}}
+
+    def maths(self, s, name):
+        what, count, w = self.MATHS[name.split("!")[1]]
+        given = [ext(s.regs[f"xmm{i}"], 0, w) for i in range(count)]
+        s.calls += ((">" + quoted(name), tuple(("float" if w == 32 else "double", v) for v in given)),)
+        v = node("unk", w) if any(x.op == "unk" for x in given) else f("fsqrt", given[0]) if what == "sqrt" else node("math", w, what, *given)
+        self.forget(s)
+        s.regs["xmm0"] = cat(v, node("unk", 128 - w))
+        return s
+
+    OUTSIDE = {**dict.fromkeys(["MSVCR120!" + n for n in MATHS], maths), "KERNEL32!GetCurrentThreadId": thread, **{f"MSVCR120!{n}": f for n, f in dict(
+        memset=fills, memcpy=fills, memmove=fills, _isnan=odd_number, _finite=odd_number).items()}}
+
+    def find_event(self, rva, s, last):
+        """The engine looks for a script's function by name: in the class's own map, then in those above it."""
+        cls, name = self.reg(s, "rcx"), self.reg(s, "rdx")
+        while cls.op == "ite":
+            # One of two things of one kind, or nothing, which has no class to ask.
+            one, two = cls.a[1:]
+            of = lambda x: self.kinds[x.a[0]] if x.op in ("leaf", "elem") and ".Class" in x.a[-1].paths else None
+            if not (is_const(one, 0) or is_const(two, 0) or of(one) and of(one) == of(two)):
+                break
+            cls = two if is_const(one, 0) else one
+        if cls.op == "leaf" and ".Class" in cls.a[1].paths or cls.op == "elem" and ".Class" in cls.a[-1].paths:
+            base = cls.a[0]
+            self.assumed.add("it is of its own class, with no script's class below it" if base == "this" else
+                             f"a `{self.kinds[base]}` is taken to be of that class itself: one of a class made from it may do something else")
+            cls = node("class", 64, self.kinds[base])
+        if cls.op != "class" or name.op != "named" or name.a[1]:
+            raise NotPlain(f"looks for a script's function it works out: {cls.op} {name.op} {name.a[-1]}")
+        kind, name = cls.a[0], name.a[0]
+        s.regs["rcx"] = cls
+        entry = BASE + self.inside[-1]
+        seen = 4 if last is None else forwarding_slots(self.p, SimpleNamespace(storage=self.stored), entry, last - entry)
+        s.calls += ((">UClass::FindFunctionByName", self.handed(self.p.prototype(rva, *self.p.names[rva]), s, seen)),)
+        looked, found = self.events.find(kind, name)
+        key = quoted(name)
+        # The number found is put where the third argument was handed over.
+        out = f"@stack{0x10000 - (s.regs['rsp'].a[1] + 24)};"
+        say = lambda what: s.calls.__add__(((">" + what, ()),))
+        for of, some in looked:
+            s.calls = say(f"{self.FIND}(@map {of};,{out},n{key};)")
+            if some:
+                s.calls = say(f"folded-low32(n{key};)")
+                s.calls = say(f"{self.INLINE}(@map {of}+56;)")
+        if found:
+            s.calls = say(f"{self.GET}(@map {found[0]};,{found[1]})")
+        self.forget(s)
+        s.regs["rax"] = node("function", 64, *found) if found else const(0, 64)
+        return s
+
+    def forget(self, s):
+        """What a call leaves in the registers it may use for itself is nobody's to read."""
+        s.regs = {k: v if k in ("rsp", "rbx", "rbp", "rsi", "rdi", "r12", "r13", "r14", "r15") or k in (f"xmm{i}" for i in range(6, 16)) else node("unk", v.w) for k, v in s.regs.items()}
+
+    FIND = quoted("TSet<TPair<FName,UFunction *>,TDefaultMapKeyFuncs<FName,UFunction *,0>,FDefaultSetAllocator>::FindId")
+    INLINE = quoted("TSizedInlineAllocator<1,32,TSizedDefaultAllocator<32> >::ForElementType<FSetElementId>::GetInlineElements")
+    GET = quoted("folded[TArray<FKey,TSizedDefaultAllocator<32> >::DebugGet/+62]")
+
+    def run_event(self, s):
+        """A script's function is run, or would be: no script stands behind it here, so nothing is what it does and gives."""
+        this, what, given = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
+        if what.op != "function":
+            raise NotPlain("runs a script's function it works out")
+        if RAN in s.stack:
+            s.stack[RAN], self.ran_at = const(1, 8), s.regs["rsp"]
+        else:
+            s = self.event_ran(s, this, what, given)
+        self.forget(s)
+        return s
+
+    def event_ran(self, s, this, what, given):
+        """`UObject::ProcessEvent`, from its own first instruction."""
+        s.calls += ((">UObject::ProcessEvent", self.event_given(s, this, what, given)),)
+        if self.events.values(*what.a)["FunctionFlags"] & Events.NATIVE:
+            gone = ext(self.fetch(add(this, const(self.a.layouts.field("UObject", "ObjectFlags")[0], 64)), 4, s), 14, 1)
+            if not is_const(gone, 1):
+                on = self.native_event(s.copy(), this, what, given)
+                s = on if is_const(gone, 0) else self.join(gone, s, on)
+        s.calls += ((">__security_check_cookie(@symbol __security_cookie;)", ()),)
+        return s
+
+    def pushed(self, name):
+        """How far a function's own frame reaches down, the pushed registers and what it takes: before any of its calls."""
+        if name not in self.deep:
+            (rva, size, _), = self.p.variants(name)
+            code = bytearray(self.a.read(BASE + rva, size))
+            if name in self.a.first_bytes:
+                first = self.a.first_bytes[name][1]
+                code[:len(first)] = first
+            down = 0
+            for i in self.p.md.disasm(bytes(code), BASE + rva):
+                down += 8 * (i.mnemonic == "push")
+                if i.mnemonic == "sub" and i.op_str.startswith("rsp, "):
+                    self.deep[name] = down + i.operands[1].imm
+                    break
+        return self.deep[name]
+
+    # How the engine copies each kind of argument out of the block: by its bytes, or as a thing.
+    BYTES = frozenset(f"U{k}Property" for k in "Struct Float Int Bool Byte Name UInt32 UInt64 UInt16 Double Int8 Int16 Int64".split())
+    THINGS = frozenset(("UObjectProperty", "UClassProperty"))
+    COPY = quoted("folded[UProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM]")
+
+    def native_event(self, s, this, what, given):
+        """An event the program itself has: it is run here, or goes to the other side of the connection."""
+        of, at = what.a
+        name, values, (links, props) = self.events.classes[of][at]
+        event = quoted(f"{of}::{name}")
+        top = s.regs["rsp"].a[1]
+        own = top - self.pushed("UObject::ProcessEvent")
+        block = self.event_given(s, this, what, given)
+        # Whose it is to run.
+        table = self.fetch(this, 8, s)
+        if table.op != "const":
+            raise NotPlain("an event of a thing whose class it works out")
+
+        def through(slot):
+            to = self.fetch(add(table, const(slot, 64)), 8, s).a[0]
+            named = self.p.virtual_target(table.a[0] - BASE, slot, to - BASE)
+            return to - BASE, quoted((named or self.p.names[to - BASE])[0])
+        rva, whose = through(0x1e8)
+        nothing = ("void *", const(0, 64))
+        s.calls += ((">" + whose, (*block, nothing)),)
+        s.regs.update(rcx=this, rdx=what, r8=given, r9=const(0, 64), rsp=node("ptr", 64, "stack", own - 8))
+        s = self.whole(rva, s, this)
+        space = ext(s.regs["rax"], 0, 32)
+        away, here = ext(space, 0, 1), ext(space, 1, 1)
+        if "unk" in (away.op, here.op):
+            raise NotPlain("an event whose place to run is undefined")
+        if not is_const(away, 0):
+            self.assumed.add("what is to go over the connection is told to whoever listens, not sent")
+            told = ((">" + through(0x1f0)[1], (*block, nothing, nothing)),)
+            s.calls += told if is_const(away, 1) else ((away, told, ()),)
+        self.forget(s)
+        s.regs["rsp"] = node("ptr", 64, "stack", top)
+        if is_const(here, 0):
+            return s
+        on = s.copy()
+        size, taken = values["PropertiesSize"], values["ParmsSize"]
+        if links["FirstPropertyToInit"] or taken and (given.op != "ptr" or given.a[0] != "stack"):
+            raise NotPlain("an event with things of its own to set up")
+        for field, kind, _, data, _ in props:
+            if not data["PropertyFlags"] & 0x100 and kind not in self.BYTES | self.THINGS:
+                raise NotPlain(f"hands an event a {kind[1:]}")
+        stack = lambda off: f"@stack{0x10000 - off};"
+        frame = own + 0x50
+        low, local = own, None
+        say = lambda text: on.calls.__add__(((">" + text, ()),))
+        if size:
+            low -= (size + 15 + 15) & ~15
+            on.calls = say(f"__chkstk({own - low})")
+            local = (low + 0x30 + 15) & ~15
+        ptr = lambda off: const(0, 64) if off is None else node("ptr", 64, "stack", off)
+        first = links["Children"]
+        chain = node("property", 64, of, at, first) if first else const(0, 64)
+        void = lambda v: ("void *", v)
+        on.calls += ((">FFrame::FFrame", (void(ptr(frame)), ("this *", this), ("UFunction *", what), void(ptr(local)), nothing, ("UField *", chain))),)
+        # Where its list of places to come back to would lie once it no longer fits in the eight kept in the frame itself.
+        flow = stack(frame + self.a.layouts.field("FFrame", "FlowStack")[0] + 32)
+        heap = "TSizedHeapAllocator<32,FMemory>::"
+        on.calls = say(quoted(heap + "ForElementType<unsigned int>::ForElementType<unsigned int>") + f"({flow})")
+        on.calls = say(quoted(heap + "ForAnyElementType::ForAnyElementType") + f"({flow})")
+        where = lambda off: "@;" if off is None else stack(off)
+        block_at = given.a[1] if given.op == "ptr" else None
+        on.calls = say(quoted("MSVCR120!memcpy") + f"({where(local)},{where(block_at)},{taken})")
+        on.calls = say(quoted("MSVCR120!memset") + f"({where(None if local is None else local + taken)},0,{size - taken})")
+        for i in range(size):
+            on.stack[local + i] = on.stack.get(block_at + i, node("unk", 8)) if i < taken else const(0, 8)
+        for field, v in {"Node": what, "Object": this, "Code": const(0, 64), "Locals": ptr(local), "PropertyChainForCompiledIn": chain,
+                         "MostRecentPropertyAddress": const(0, 64), "MostRecentProperty": const(0, 64)}.items():
+            if field in self.a.layouts.of("FFrame")[1]:
+                self.store(on, "stack", frame + self.a.layouts.field("FFrame", field)[0], v)
+        # Where an argument is handed back, each such and the result have a note of their own on the stack.
+        back = [data["PropertyFlags"] & 0x500 for _, _, _, data, _ in props if data["PropertyFlags"] & 0x100]
+        low -= 0x30 * len(back) if 0x100 in back else 0
+        gives = values["ReturnValueOffset"]
+        result = ptr(block_at + gives) if block_at is not None else const(0, 64)
+        for label in ("UFunction::Invoke", None):
+            if label:
+                args = (("UFunction *", what), ("this *", this), void(ptr(frame)))
+            else:
+                rva = values["Func"] - BASE if values["Func"] >= BASE else values["Func"]
+                label = f"{of}::exec{name}"
+                args = (("this *", this), void(ptr(frame)))
+            on.calls += ((">" + quoted(label), args + ((void(result),) if block_at is not None else (("nothing", const(0, 64)),))),)
+        on.regs.update(rcx=this, rdx=ptr(frame), r8=result, rsp=ptr(low - 8 - self.pushed("UFunction::Invoke") - 8))
+        self.frames[frame] = of, at, block_at
+        on = self.whole(rva, on, this)
+        say = lambda text: on.calls.__add__(((">" + text, ()),))
+        on.calls = say(f"FFrame::~FFrame({stack(frame)})")
+        on.calls = say(quoted("KERNEL32!GetCurrentThreadId") + "()")
+        on.calls = say(quoted(heap + "ForElementType<unsigned int>::~ForElementType<unsigned int>") + f"({flow})")
+        self.forget(on)
+        on.regs["rsp"] = node("ptr", 64, "stack", top)
+        return on if is_const(here, 1) else self.join(here, on, s)
+
+    def static_made(self, name, rva, s):
+        """What sets a static up by a call: a name from its text. What is to be undone at the end is nobody's to see."""
+        if name == "atexit":
+            self.forget(s)
+            s.regs["rax"] = const(0, 64)
+            return s
+        if name == "FName::Init":
+            to, text = self.reg(s, "rcx"), self.reg(s, "rdx")
+            if to.op != "const" or text.op != "const" or not text.a[0]:
+                return None
+            narrow = self.p.names[rva][1].startswith("?Init@FName@@AEAAXPEBD")
+            said = self.a.text(text.a[0]).decode("latin-1") if narrow else self.a.wide(text.a[0])
+            head, _, tail = said.rpartition("_")
+            number = 0
+            if head and tail.isdigit() and (tail == "0" or tail[0] != "0"):
+                said, number = head, int(tail) + 1
+            v = node("named", 64, said, number)
+            self.setting.update({to.a[0] + i: ext(v, 8 * i, 8) for i in range(8)})
+            self.forget(s)
+            s.regs["rax"] = to
+            return s
+        return None
+
+    def step_argument(self, s):
+        """`FFrame::StepExplicitProperty`: the next argument is taken out of the block an event was handed."""
+        frame, to, what = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
+        if frame.op != "ptr" or frame.a[1] not in self.frames or what.op != "property":
+            raise NotPlain("steps a script it works out")
+        of, at, block = self.frames[frame.a[1]]
+        field, kind, _, data, _ = self.events.classes[of][at][2][1][what.a[2] - 1]
+        label = quoted(f"{of}::{self.events.classes[of][at][0]}.{field}")
+        say = lambda text: s.calls.__add__(((">" + text, ()),))
+        stack = lambda off: f"@stack{0x10000 - off};"
+        s.calls = say(f"FFrame::StepExplicitProperty({stack(frame.a[1])},{stack(to.a[1]) if to.op == 'ptr' else '@;'},@property {label};)")
+        off, size = data["Offset_Internal"], data["ElementSize"] * data["ArrayDim"]
+        recent = frame.a[1] + self.a.layouts.field("FFrame", "MostRecentPropertyAddress")[0]
+        if data["PropertyFlags"] & 0x100:
+            self.store(s, "stack", recent, node("ptr", 64, "stack", block + off))
+        else:
+            local = self.load(s, "stack", frame.a[1] + self.a.layouts.field("FFrame", "Locals")[0], 8).a[1] + off
+            self.store(s, "stack", recent, node("ptr", 64, "stack", local))
+            if to.op == "ptr":
+                if to.a[0] != "stack":
+                    raise NotPlain("takes an argument to somewhere else")
+                if kind in self.THINGS:
+                    s.calls = say(f"UObjectPropertyBase::CopyCompleteValueToScriptVM(@property {label};,{stack(to.a[1])},{stack(local)})")
+                    for i in range(data["ArrayDim"]):
+                        s.calls = say(f"UObjectProperty::GetObjectPropertyValue(@property {label};,{stack(local + 8 * i)})")
+                else:
+                    s.calls = say(f"{self.COPY}(@property {label};,{stack(to.a[1])},{stack(local)})")
+                    s.calls = say(quoted("MSVCR120!memcpy") + f"({stack(to.a[1])},{stack(local)},{size})")
+                for i in range(size):
+                    s.stack[to.a[1] + i] = s.stack.get(local + i, node("unk", 8))
+        self.forget(s)
+        return s
+
+    def event_given(self, s, this, what, given):
+        """What an event is handed, with each argument in the block as it stands."""
+        if what.op != "function":
+            raise NotPlain("runs a script's function it works out")
+        kind = self.events.handed(*what.a)
+        if kind and given.op == "ptr" and given.a[0] == "stack":
+            held = []
+            for leaf in self.places.of(kind):
+                lo, hi = leaf.at // 8, (leaf.at + max(leaf.width, 1) + 7) // 8
+                v = ext(self.load(s, "stack", given.a[1] + lo, hi - lo), leaf.at - 8 * lo, leaf.width) if leaf.width else const(0, 1)
+                held.append(v)
+            given = node("block", 64, kind, given.a[1], *held)
+        elif kind:
+            raise NotPlain("hands an event what lies elsewhere")
+        return ("this *", this), ("UFunction *", what), ("void *", given)
+
+    AT_HAND = ("UWorld", "ULevel", "AShooterGameState", "APrimalWorldSettings", "UShooterGameInstance", "AShooterGameMode", "UShooterEngine",
+               "UShooterGameUserSettings", "UShooterGameViewportClient")
 
     def callee(self, r, s):
         """Several names may share one body: the one that fits what it is called on, as the asker decides it."""
@@ -1071,6 +1571,14 @@ class Reader:
         this, kinds = self.reg(s, "rcx"), set()
         if this.op == "ptr" and this.a[0] != "stack":
             kinds = self.p.receivers(self.kinds[this.a[0]], this.a[1])
+        if not kinds:
+            # The one world, its level, its mode and the engine every question is asked in are of the game's own classes.
+            some, off = linear(self.solid(this)[0])
+            if len(some) == 1 and (p := next(iter(some))).op in ("leaf", "elem") and p.a[-1].kind == "obj":
+                to = self.to_level(p, p.a[-1].to)
+                own = [k for k in self.AT_HAND if to in self.p.above(k)]
+                if len(own) == 1 and to not in ("UObject", "AActor") and 0 <= off < self.places.size(own[0]):
+                    kinds = self.p.receivers(own[0], off)
         if not kinds and (obj := self.called_on[-1]) is not None:
             # A part of the thing its caller was called on.
             at = 0 if this is obj else this.a[1] - obj.a[1] if this.op == obj.op == "ptr" and this.a[0] == obj.a[0] else \
@@ -1255,14 +1763,58 @@ class Reader:
             many = self.a.read(BASE + bytes_at, bound + 1)
         return want, looks, [BASE + self.a.u32(BASE + place + 4 * k) for k in many]
 
+    def guards(self, rva):
+        """Where a function keeps whether its statics are set up: a number it reads, sets one bit of and puts back."""
+        if rva not in self.guarded:
+            found, reads, sets = set(), set(), {}
+            for i in self.p.md.disasm(self.a.read(BASE + rva, self.sizes[rva]), BASE + rva):
+                ops = i.operands
+                if i.mnemonic == "mov" and len(ops) == 2:
+                    mem = next((o for o in ops if o.type == x86.X86_OP_MEM and i.reg_name(o.mem.base) == "rip"), None)
+                    if mem is not None and mem.size == 4:
+                        to = i.address + i.size + mem.mem.disp
+                        if ops[0].type == x86.X86_OP_REG:
+                            reads.add(to)
+                        elif ops[1].type == x86.X86_OP_REG and to in reads and sets.get(ops[1].reg, 0) > 0:
+                            found.add(to)
+                if i.mnemonic == "or" and ops[0].type == x86.X86_OP_REG and ops[1].type == x86.X86_OP_IMM and ops[1].imm > 0 and not ops[1].imm & (ops[1].imm - 1):
+                    sets[ops[0].reg] = 12
+                sets = {k: v - 1 for k, v in sets.items() if v > 1}
+            self.guarded[rva] = found
+        return self.guarded[rva]
+
+    def set_up(self, fn, asks, first, after, s, inside):
+        """The first call's way, for what it leaves in the statics: nothing else it does is of any later call."""
+        key = asks.a[0].a[0], asks.a[1]
+        if key in self.ready:
+            return
+        self.ready.add(key)
+        self.assumed.add("its statics are taken as set up, as they are from the second call on")
+        kept = self.setting, len(self.inside), len(self.called_on), self.steps, dict(self.reads), dict(self.kinds)
+        self.setting = {}
+        try:
+            self.run(fn, first, s.copy(), frozenset({after}), inside)
+            self.statics.update({at: v for at, v in self.setting.items() if v.op in ("const", "ext")})
+        except NotPlain:
+            # What it leaves is not known: whoever reads it is told so.
+            pass
+        self.setting = kept[0]
+        del self.inside[kept[1]:], self.called_on[kept[2]:]
+        self.steps, self.reads, self.kinds = kept[3:]
+
+    def returned(self, fn, s):
+        """After a jump to another function: the end, or the first instruction again where that function is this one."""
+        back, self.comes_back = self.comes_back, False
+        return {fn.start if back else None: (ONE, s)} if s else {}
+
     def run(self, fn, at, s, stops, inside=()):
         """Runs from `at` until each way ends, comes to one of `stops` or returns: `{where: (condition, state)}`, `None` for
         the return. A way that ends the program (a failed check) is in none of them."""
         while True:
-            if at in stops:
+            if at is None or at in stops:
                 return {at: (ONE, s)}
             if at in fn.loops and at not in inside:
-                ends = self.loop(fn, at, s, inside)
+                ends = self.class_walk(fn, at, s) or self.loop(fn, at, s, inside)
                 if not ends:
                     return {}
                 if len(ends) == 1:
@@ -1276,7 +1828,7 @@ class Reader:
             insns, after = fn.blocks[at]
             if not insns:
                 s = self.call(at, s)
-                return {None: (ONE, s)} if s else {}
+                return self.returned(fn, s)
             picks, looks, leads = fn.tables.get(insns[-1].address, (None, (), ()))
             picked = None
             for insn in insns:
@@ -1307,7 +1859,7 @@ class Reader:
                 return {}
             if not after:
                 s = self.call(self.target(insn, s, "a jump through a table"), s, None, self.slot(insn, s))
-                return {None: (ONE, s)} if s else {}
+                return self.returned(fn, s)
             if len(after) == 1:
                 at = after[0]
                 continue
@@ -1333,11 +1885,17 @@ class Reader:
                 at = meet
                 continue
             c = self.condition(insn.mnemonic[1:], s)
+            if (asks := c.a[0] if c.op == "not" else c).op == "ext" and asks.a[0].op == "guard":
+                # Whether a static of the function is set up: it is, from the second call on. What it was set to is found by going that way.
+                yes, other = (after[1], after[0]) if c.op == "not" else after[:2]
+                self.set_up(fn, asks, other, yes, s, inside)
+                at = yes
+                continue
             if c.op == "const":
                 at = after[0 if c.a[0] else 1]
                 continue
             if c.op == "unk":
-                raise NotPlain("a jump on something undefined")
+                raise NotPlain("a jump on something undefined in " + self.p.names[self.inside[-1]][0])
             other = s.copy()
             other.facts, s.facts = s.facts | {c}, s.facts | {no(c)}
             one, two = self.run(fn, after[0], other, until, inside), self.run(fn, after[1], s, until, inside)
@@ -1382,10 +1940,44 @@ class Reader:
                 out[to] = (one or two)[to]
         return out
 
+    def class_walk(self, fn, head, s):
+        """`IsA` and `IsChildOf` written out where they are used: `do { if (at == class) .. } while (at = at->SuperStruct)`. A class's
+        parents are the same in every run, so a table of them answers it. Nothing where the loop is any other."""
+        first, after = fn.blocks[head]
+        if [i.mnemonic for i in first] != ["cmp", "je"] or len(after) != 2 or after[1] not in fn.blocks:
+            return None
+        then, back = fn.blocks[after[1]]
+        if [i.mnemonic for i in then] != ["mov", "test", "jne"] or len(back) != 2 or back[0] != head:
+            return None
+        (x, y), (to, up), (t, u) = first[0].operands, then[0].operands, then[1].operands
+        if not all(o.type == x86.X86_OP_REG for o in (x, y, to, t, u)) or up.type != x86.X86_OP_MEM or t.reg != to.reg or u.reg != to.reg:
+            return None
+        at, above = (x, y) if x.reg == to.reg else (y, x)
+        if at.reg != to.reg or up.mem.base != to.reg or up.mem.index or up.mem.disp != self.a.layouts.field("UStruct", "SuperStruct")[0]:
+            return None
+        walked, kind = first[0].reg_name(at.reg), self.reg(s, first[0].reg_name(above.reg))
+        now = self.reg(s, walked)
+        if kind.op != "class" or now.w != 64 or now.hole:
+            return None
+        found = const(kind.a[0] in self.events.parents(now.a[0]), 1) if now.op == "class" else node("isa", 1, now, kind.a[0])
+        yes, over = s.copy(), s
+        self.set_reg(yes, walked, node("unk", 64))
+        self.set_reg(over, walked, const(0, 64))
+        yes.facts, over.facts = s.facts | {found}, s.facts | {no(found)}
+        ends = {after[0]: (found, yes), back[1]: (no(found), over)}
+        return {k: v for k, v in ends.items() if not is_const(v[0], 0)}
+
     def loop(self, fn, head, s, inside):
         """A loop: round by round where each round's end is known beforehand, else over names for what changes."""
         stops = frozenset({head}) | fn.loops[head][1]
         first = s
+        self.looping += 1
+        try:
+            return self.rounds(fn, head, s, inside, stops, first)
+        finally:
+            self.looping -= 1
+
+    def rounds(self, fn, head, s, inside, stops, first):
         for _ in range(65):
             ends = self.round(fn, head, s.copy(), stops, inside)
             if head not in ends:
@@ -1506,6 +2098,8 @@ class Reader:
                 if step and step == loop.steps.get(whole):
                     continue
             cuts = sorted(seams(was) | seams(now) | loop.places.get(place, set()))
+            # What moves on by one step is one number, however the program takes it apart.
+            cuts = [c for c in cuts if not any(at == place and lo < c < hi for at, lo, hi in loop.steps)]
             for lo, hi in zip(cuts, cuts[1:]):
                 a, b = ext(was, lo, hi - lo), ext(now, lo, hi - lo)
                 if a is b or a.op == "unk":
@@ -1545,9 +2139,26 @@ class Reader:
 
     # -- memory
 
+    def reached(self, base):
+        """Whether it is a thing some pointer leads to, and not what was handed over itself."""
+        return isinstance(base, tuple) or "." in base or base.endswith("*")
+
+    def akin(self, one, two):
+        """Whether two names may be of one thing: their kinds are of one line."""
+        a, b = (self.kinds[x[0] if isinstance(x, tuple) else x] for x in (one, two))
+        return a == b or a in self.line(b) or b in self.line(a)
+
     def initial(self, base, leaf):
+        if isinstance(base, tuple):
+            if leaf.kind == "bool" and leaf.width == 8:
+                return cat(node("elem", 1, *base, leaf), const(0, 7))
+            return node("elem", 1 if leaf.kind == "bool" else leaf.width, *base, leaf)
         if base == "result":
             return unwritten(leaf.width, "result", leaf.at)
+        if leaf.paths == (".NetDriverName",) and "AActor" in self.p.receivers(self.kinds[base], 0):
+            # Set by the class itself, and by nothing in the game to anything else: only a beacon speaks through another.
+            self.assumed.add("an actor speaks through the game's own net driver")
+            return const(self.a.layouts.enum("EName")["NAME_GameNetDriver"], 64)
         return self.leaf(base, leaf)
 
     def leaf(self, base, leaf):
@@ -1570,18 +2181,37 @@ class Reader:
         if at < hi:
             yield None, at, hi
 
+    def unwritten(self, s, base, leaf):
+        """What was written through one name is not known through another that may be of the same thing."""
+        for other, written in s.mem:
+            if other != base and written.paths == leaf.paths and (self.reached(base) or self.reached(other)) and self.akin(base, other):
+                raise NotPlain("may read what it has just written through another name")
+
+    def line(self, kind):
+        """A kind and those it is made from, one above the other."""
+        if kind not in self.lines:
+            try:
+                self.lines[kind] = frozenset(self.events.parents(kind)) if self.a.layouts.known(kind) else frozenset((kind,))
+            except Unanswered:
+                self.lines[kind] = frozenset((kind,))
+        return self.lines[kind]
+
     def load(self, s, base, off, n):
         if base == "stack":
             return cat(*(s.stack.get(off + i) or unwritten(8, "stack", 8 * (off + i)) for i in range(n)))
         if isinstance(base, tuple):
+            whole = base
             base, index = base
             out = []
             for leaf, lo, hi in self.pieces(base, off, n):
                 if leaf is None:
                     out.append(self.table(base) if (lo, hi) == (0, 64) else node("unk", hi - lo))
                     continue
-                if any(k[1].paths == leaf.paths for k in s.mem):
-                    raise NotPlain("may read what it has just written through another name")
+                now = s.mem.get((whole, leaf))
+                if now is not None:
+                    out.append(ext(now, lo - leaf.at, hi - lo))
+                    continue
+                self.unwritten(s, whole, leaf)
                 self.reads[base, leaf] = True
                 v = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, index, leaf)
                 out.append(ext(cat(v, const(0, 7)) if leaf.kind == "bool" and leaf.width == 8 else v, lo - leaf.at, hi - lo))
@@ -1596,9 +2226,8 @@ class Reader:
                 now = self.initial(base, leaf)
                 if base != "result":
                     self.reads[base, leaf] = True
-                if "." in base or base.endswith("*"):
-                    if any(k[1].paths == leaf.paths for k in s.mem):
-                        raise NotPlain("may read what it has just written through another name")
+                if base != "result":
+                    self.unwritten(s, base, leaf)
             out.append(ext(now, lo - leaf.at, hi - lo))
         return cat(*out)
 
@@ -1627,7 +2256,7 @@ class Reader:
 
     def store(self, s, base, off, v):
         n = v.w // 8
-        if isinstance(base, tuple):
+        if isinstance(base, tuple) and (self.looping or base[1].op == "pair" or not (base[0][0] == "*" or base[0] in self.lists and base[0].count("[]") == 1)):
             raise NotPlain("writes into a list")
         if base == "stack":
             self.widths[off] = max(n, self.widths.get(off, 0)) if self.widths.get(off, 0) <= 8 else n
@@ -1635,12 +2264,12 @@ class Reader:
                 s.stack[off + i] = ext(v, 8 * i, 8)
             return
         start = 8 * off
-        for leaf, lo, hi in self.pieces(base, off, n):
+        for leaf, lo, hi in self.pieces(base[0] if isinstance(base, tuple) else base, off, n):
             piece = ext(v, lo - start, hi - lo)
             if leaf is None:
                 if piece.op == "unk" or base == "result":
                     continue
-                raise NotPlain(f"writes {self.kinds[base]}+{lo // 8:#x}, which no field names")
+                raise NotPlain(f"writes {self.kinds[base[0] if isinstance(base, tuple) else base]}+{lo // 8:#x}, which no field names")
             was = s.mem.get((base, leaf)) or self.initial(base, leaf)
             s.mem[base, leaf] = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \
                 if hi - lo < leaf.width else piece
@@ -1665,7 +2294,8 @@ class Reader:
             return self.told[fact]
         out = self.told[fact] = set()
         if fact.op == "isa":
-            out.add(fact.a)
+            # Asked of an object, or of the class read from one.
+            out |= {fact.a} | {(o, fact.a[1]) for o in self.whose_class(fact.a[0], set())}
         elif fact.op == "both":
             out |= self.tests(fact.a[0]) | self.tests(fact.a[1])
         elif fact.op == "not" and fact.a[0].op == "either":
@@ -1816,7 +2446,7 @@ class Reader:
         some, off = linear(p)
         off = (off + (1 << 63)) % (1 << 64) - (1 << 63)
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
-        if len(holders) != 1 or holders[0].op == "elem" and len(some) == 1 and holders[0].a[0].startswith("*"):
+        if len(holders) != 1 or holders[0].op == "elem" and holders[0].a[-1].kind == "obj" and len(some) == 1 and holders[0].a[0].startswith("*"):
             if len(some) == 1 and next(iter(some.values())) == 1:
                 whole, p = p, next(iter(some))
                 if kind := self.to_level(p, pointee(p)):
@@ -1830,6 +2460,10 @@ class Reader:
         rest = {x: k for x, k in some.items() if x is not p}
         if p.op == "ptr":
             if rest:
+                leaf = next((x for x in self.places.of(self.kinds[p.a[0]]) if x.at == 8 * off), None) if p.a[0] not in ("stack", "program") else None
+                if leaf and leaf.paths[0].endswith(".Hash.InlineData.0"):
+                    # A map keeps its one place in itself only while it has no more than one.
+                    return p.a[0], off
                 raise NotPlain("one of a fixed row")
             return p.a[0], off
         leaf = p.a[-1]
@@ -1843,8 +2477,6 @@ class Reader:
         else:
             base, index, _ = p.a
             at = base + leaf.paths[0].replace("#data", "[]") + ("*" if leaf.kind == "obj" else "")
-            if leaf.kind == "data":
-                raise NotPlain("a list of a list")
         if leaf.kind == "obj" and rest and p.op == "leaf":
             at = base + leaf.paths[0] + "[]"
         elif leaf.kind == "obj" and not rest and index is None:
@@ -1870,7 +2502,8 @@ class Reader:
         n = const(off // size, 64)
         for x, k in sorted(rest.items(), key=lambda t: t[0].n):
             n = add(mul(x, const(k // size, 64)), n)
-        return (at, n), off % size
+        # A list that a thing out of a list or a table holds: which thing, and which of its list.
+        return (at, n if index is None else node("pair", 64, index, n)), off % size
 
     def to_level(self, p, kind):
         """What an actor lies in is a level: `AActor::GetLevel` takes it for one unasked."""
@@ -1891,9 +2524,22 @@ class Reader:
             at = add(at, mul(self.reg(s, insn.reg_name(m.index)), const(m.scale, 64)))
         return add(at, const(m.disp, 64))
 
+    @staticmethod
+    def where(s, fact):
+        """The same moment, where a condition is known to hold."""
+        out = copy.copy(s)
+        out.facts = s.facts | {fact}
+        return out
+
     def fetch(self, p, n, s):
         if p.op == "const":
             at = p.a[0]
+            if self.setting and all(at + i in self.setting for i in range(n)):
+                return cat(*(self.setting[at + i] for i in range(n)))
+            if all(at + i in self.statics for i in range(n)):
+                return cat(*(self.statics[at + i] for i in range(n)))
+            if n == 4 and self.inside and at in self.guards(self.inside[-1]):
+                return node("guard", 32, at)
             # The engine installs these two readiness bytes before any question.
             # They have no PDB names and do not belong to the adjacent statics.
             if n == 1 and at - BASE in (engine_calls.NAMES_READY, engine_calls.PROFILES_READY):
@@ -1905,7 +2551,8 @@ class Reader:
                     return node("class", 64, self.own_class[at])
                 if name == "__security_cookie":
                     return node("cookie", 64)
-                if name in self.fixed:
+                if name in self.fixed or re.fullmatch(r"[A-Z][A-Z0-9]*_\w+", name) and re.search(r"@@3VFName@@A$", self.a.by_name[name][0][3]):
+                    # Generated code makes one name for each event of a module, and nothing changes one after the start.
                     if (own := self.own_name(at, n)) is not None:
                         return own
                     return const(int.from_bytes(self.settled(at, n), "little"), 8 * n)
@@ -1920,7 +2567,12 @@ class Reader:
         if p.op == "add" and p.a[0].op == "ite":
             p, more = p.a
         if p.op == "ite" and not is_const(p.a[1], 0) and not is_const(p.a[2], 0):
-            return ite(p.a[0], self.fetch(add(p.a[1], more), n, s), self.fetch(add(p.a[2], more), n, s))
+            return ite(p.a[0], self.fetch(add(p.a[1], more), n, self.where(s, p.a[0])), self.fetch(add(p.a[2], more), n, self.where(s, no(p.a[0]))))
+        some, off = linear(add(p, more))
+        if len(some) == 1 and next(iter(some)).op == "function":
+            return self.events.field(next(iter(some)), off, n)
+        if len(some) == 1 and next(iter(some)).op == "property":
+            return self.events.property(next(iter(some)), off, n)
         if row := self.picks(add(p, more), n, s):
             v = self.fetch(row[-1][1], n, s)
             for c, one in reversed(row[:-1]):
@@ -1965,6 +2617,11 @@ class Reader:
             self.set_reg(s, insn.reg_name(op.reg), v)
         else:
             at = self.address(op.mem, insn, s)
+            if at.op == "const" and self.setting is not None:
+                self.setting.update({at.a[0] + i: ext(v, 8 * i, 8) for i in range(v.w // 8)})
+                return
+            if at.op == "const" and len([1 for _, _, k, _ in self.a.by_name.get(re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(at.a[0])), ()) if k == "data"]) == 1:
+                return self.store(s, "program", at.a[0] - BASE, v)
             if at.op == "const":
                 raise NotPlain("writes the global " + re.sub(r"\+0x.*", "", self.a.name_of(at.a[0])))
             for c, one in self.picks(at, v.w // 8, s) or [(ONE, at)]:
@@ -2031,6 +2688,8 @@ class Reader:
 
     def step(self, insn, s):
         ops, name = insn.operands, insn.mnemonic
+        if name.startswith(("rep movs", "rep stos")):
+            return self.row_of_bytes(insn, s)
         # No other thread looks on, so what is done in one go is done like anything else.
         if name in ("lock inc", "lock dec", "lock add", "lock sub", "lock or", "lock and", "lock xor"):
             name = name[5:]
@@ -2179,6 +2838,25 @@ class Reader:
             put(b)
             return self.put(ops[1], insn, s, a)
         return self.vector(insn, s, ops, name, get, put)
+
+    def row_of_bytes(self, insn, s):
+        """`rep movsb` and `rep stosb`: so many bytes copied, or filled with one value."""
+        each = insn.operands[0].size
+        count, to = self.reg(s, "rcx"), self.reg(s, "rdi")
+        if count.op != "const" or count.a[0] * each > 1024:
+            raise NotPlain(f"{insn.mnemonic} of a size it works out")
+        n = count.a[0] * each
+        copies = "movs" in insn.mnemonic
+        src = self.reg(s, "rsi")
+        fill = None if copies else self.reg(s, {1: "al", 2: "ax", 4: "eax", 8: "rax"}[each])
+        # All is read before any is written: the copies of a compiled program do not lie over what they copy.
+        steps = [(at, min(8, n - at)) for at in range(0, n, 8)]
+        read = [ext(cat(*[fill] * (8 // each)), 0, 8 * k) if fill is not None else self.fetch(add(src, const(at, 64)), k, s) for at, k in steps]
+        for (at, k), v in zip(steps, read):
+            self.store(s, *self.reach(add(to, const(at, 64)), s), v)
+        s.regs["rcx"], s.regs["rdi"] = const(0, 64), add(to, const(n, 64))
+        if copies:
+            s.regs["rsi"] = add(src, const(n, 64))
 
     def saved(self, v, op):
         """A register put aside only to be taken back need not hold anything."""

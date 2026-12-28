@@ -1,0 +1,428 @@
+"""What ARK's own interpreter did with every script, kept from one whole run to the next (.github/workflows/scripts.yml).
+
+ARK's half of a comparison takes most of the time and changes only when a script does. So it is asked once and kept, in
+sixteen shelves of classes, with the hash of the files the class is made of. It is asked again when one of those files
+changes, and, for a script that is not exact yet, when the program that asks changes. Our half runs over what a change
+can reach, and over all of it once a night.
+
+  plan <folder> <verdicts> <index> <manifest> <mods> [all]        which scripts to ask, in parts: `list.tsv`, `ask.tsv`, `parts`
+  reach <folder> <verdicts> <since> [all]                         which classes our interpreter must run on: `reach.txt`
+  touch <shelf> <folder>                                          `skip`, `read` or `write` for one shelf
+  shelve <shelf> <folder> <kept> <run_out> <need_out> <new…>      updated shelf on stdout (when writing), reachable classes in `run_out`,
+                                                                  needed Steam paths in `need_out`, and `index-<shelf>.tsv` beside it
+  merge <folder> <last_verdicts> <out_verdicts> <fresh…>          merges fresh verdicts over last run's, dropping unlisted scripts
+"""
+import collections
+import gzip
+import hashlib
+import math
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).parent
+ROOT = HERE.parent
+LIST = ROOT / "ark-server-list/scripts.tsv"
+CLIENT_LIST = ROOT / "ark-client-list/scripts.tsv"
+# What a player's own game runs too: the blueprints of moving bodies, whose scripts say what their nodes show.
+SEEN = ROOT / "ark-client-list/stock.tsv"
+SHELVES, WORKSHOP = 16, 2  # the last two hold what comes from the Steam Workshop, so only one machine fetches that
+A_PART, MOST_PARTS = 400, 20
+WHOLE = "*"  # a moving body's blueprint is asked by what it carries, all of it at once
+OF_A_SCRIPT = {"script", "run", "did", "gave", "asked", "closed", "stop", "blocked"}
+
+# Files in `blood-ark-bpvm/` that only implement named native functions (not the VM loop, opcodes, loader or comparer).
+NATIVE_ONLY_FILE = re.compile(r"^blood-ark-bpvm/(?:plain_natives|seldom_answers|stat_answers|thunks_[a-z0-9_]+|[a-z0-9_]+_(?:answers|natives))\.blood$")
+QUOTED_NAME = re.compile(r'"([A-Za-z_][A-Za-z0-9_]{2,})"')
+
+
+def _read_list(path):
+    out, at = {}, None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line[0] == "@":
+            package, native, _ = line[1:].split("\t")
+            at = out.setdefault((package, native), [])
+        elif line[0] not in "#-":
+            at.append(line.split("\t")[0])
+    return out
+
+
+def _moving():
+    return {re.sub(r" \(.*", "", line.split("\t")[1]) for line in SEEN.read_text(encoding="utf-8").splitlines() if line.startswith("moving picture\t/") and "AnimBlueprintGeneratedClass" in line}
+
+
+def client_only_set():
+    """`{(package, script)}` listed only for the client (excluding server scripts and moving bodies)."""
+    moving = _moving()
+    server = {(pkg, s) for (pkg, _), scripts in _read_list(LIST).items() for s in scripts}
+    if not CLIENT_LIST.exists():
+        return set()
+    return {(pkg, s) for (pkg, _), scripts in _read_list(CLIENT_LIST).items() if pkg not in moving for s in scripts if (pkg, s) not in server}
+
+
+def scripts_by_class():
+    """`{(package, C++ class): [script]}`, union of `ark-server-list` and `ark-client-list` scripts, ARK's and the mods' alike.
+    A moving body's blueprint has nothing in place of the scripts: all it carries is asked (`carried`)."""
+    moving = _moving()
+    out = {of: list(scripts) for of, scripts in _read_list(LIST).items() if of[0] not in moving}
+    if CLIENT_LIST.exists():
+        for of, scripts in _read_list(CLIENT_LIST).items():
+            if of[0] in moving:
+                continue
+            cur = out.setdefault(of, [])
+            seen = set(cur)
+            for s in scripts:
+                if s not in seen:
+                    seen.add(s)
+                    cur.append(s)
+    for package in moving:
+        out[(package, "")] = None
+    return out
+
+
+def asker():
+    """The program that asks ARK's side: `script_questions.py` and every file here it is made of, but this one."""
+    needs, waiting = {}, ["script_questions"]
+    while waiting:
+        name = waiting.pop()
+        if name in needs or name == Path(__file__).stem or not (HERE / f"{name}.py").exists():
+            continue
+        needs[name] = (HERE / f"{name}.py").read_bytes()
+        waiting += re.findall(r"^\s*(?:from|import) (\w+)", needs[name].decode(), re.M)
+    return hashlib.sha256(b"".join(needs[name] for name in sorted(needs))).hexdigest()[:16]
+
+
+class Files:
+    """ARK's files by the hashes Steam lists, and the mods by the version of each that Steam has now."""
+
+    def __init__(self, manifest, mods):
+        listed = Path(manifest).read_text(encoding="utf-8")
+        # Its own program answers for every script, so another version of it is asked everything.
+        self.program = re.search(r"([0-9a-f]{40})\s+\S+\s+ShooterGame/Binaries/Linux/ShooterGameServer\s*$", listed, re.M)[1]
+        self.of = {}
+        self.paths = {}
+        for line in listed.splitlines():
+            m = re.match(r"\s*\d+\s+\d+\s+([0-9a-f]{40})\s+\S+\s+(ShooterGame/Content/(.+)\.(?:uasset|umap))\s*$", line)
+            if m:
+                low = m[3].lower()
+                self.of[low] = m[1]
+                self.paths[low] = m[2]
+        if len(self.of) < 10000:
+            raise SystemExit(f"{manifest} lists {len(self.of)} files: that is not all of ARK")
+        self.mods = Path(mods).read_text(encoding="utf-8").strip()
+
+    def hash(self, package):
+        return self.of.get(package.removeprefix("/Game/").lower())
+
+    def steam_path(self, package):
+        return self.paths.get(package.removeprefix("/Game/").lower())
+
+    def key(self, chain):
+        """What a class and its parents are made of."""
+        return hashlib.sha256("|".join([self.program, *(self.hash(p) or f"{p} {self.mods}" for p in chain)]).encode()).hexdigest()[:16]
+
+    def shelf(self, package):
+        n = int(hashlib.sha256(package.encode()).hexdigest()[:8], 16)
+        return n % (SHELVES - WORKSHOP) if self.hash(package) else SHELVES - WORKSHOP + n % WORKSHOP
+
+
+def rows(path):
+    if not path or not Path(path).exists():
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [line.rstrip("\n").split("\t") for line in f if line.strip()]
+
+
+def plan(folder, verdicts, index, manifest, mods, everything):
+    files, now, folder = Files(manifest, mods), asker(), Path(folder)
+    client_only = client_only_set()
+    exact = {(r[0], r[1]) for r in rows(verdicts) + rows(folder / "client-last.tsv") if len(r) >= 3 and r[2] == "exact"}
+    kept = collections.defaultdict(dict)
+    for package, script, chain, key, by in rows(index):
+        kept[package][script] = key == files.key(chain.split("|")) and (by == now or (package, script) in exact or script == WHOLE)
+    listed, ask = [], []
+    for (package, _), scripts in sorted(scripts_by_class().items(), key=lambda x: (files.shelf(x[0][0]), x[0][0])):
+        listed += [(package, s) for s in ([WHOLE] if scripts is None else scripts)]
+        had = {} if everything else kept[package]
+        lacks = [WHOLE] * (not had or not all(had.values())) if scripts is None else [s for s in scripts if not had.get(s)]
+        if lacks:
+            # A moving body carries about twenty.
+            ask.append((package, lacks, 5 + (20 if scripts is None else len(lacks))))
+    cost = sum(c for *_, c in ask)
+    parts = min(MOST_PARTS, math.ceil(cost / A_PART))
+    folder.mkdir(parents=True, exist_ok=True)
+    so_far = 0
+    with open(folder / "ask.tsv", "w", encoding="utf-8") as f:
+        for package, lacks, c in ask:
+            part = min(parts - 1, so_far * parts // cost)
+            so_far += c
+            f.writelines(f"{part}\t{package}\t{s}\n" for s in lacks)
+    (folder / "list.tsv").write_text("".join(f"{p}\t{s}\n" for p, s in listed), encoding="utf-8")
+    (folder / "client-list.tsv").write_text("".join(f"{p}\t{s}\n" for p, s in listed if (p, s) in client_only), encoding="utf-8")
+    (folder / "parts").write_text(str(list(range(parts))), encoding="utf-8")
+    asked = sum(len(lacks) for _, lacks, _ in ask)
+    print(f"{asked} of {len(listed)} to ask of ARK's own interpreter, in {parts} parts")
+
+
+def changed_since(since):
+    """Non-test `.blood` files changed in `blood-ark-bpvm/` or `blood-ark-core/` since `since`, or None if `git` cannot tell."""
+    if not since:
+        return None
+    r = subprocess.run(
+        ["git", "diff", "--name-only", since, "HEAD", "--", "blood-ark-bpvm", "blood-ark-core"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        return None
+    return [p for p in r.stdout.splitlines() if p.endswith(".blood") and not p.endswith("_tests.blood")]
+
+
+def diff_natives(since, paths):
+    """Quoted native function names appearing near hunks of `paths` since `since`."""
+    r = subprocess.run(
+        ["git", "diff", "-U20", since, "HEAD", "--", *paths],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if r.returncode != 0:
+        return set()
+    names = set()
+    for line in r.stdout.splitlines():
+        if line.startswith(("+++", "---", "@@")):
+            continue
+        for name in QUOTED_NAME.findall(line):
+            names.add(name)
+    return names
+
+
+def reach(folder, verdicts, since, everything):
+    """Writes `reach.txt` saying which classes our interpreter must run on: `all`, `ask`, or `natives\\t...`."""
+    folder = Path(folder)
+    if everything or not since or not verdicts or not Path(verdicts).exists() or Path(verdicts).stat().st_size == 0:
+        mode = "all"
+    else:
+        changed = changed_since(since)
+        if changed is None:
+            mode = "all"
+        elif not changed:
+            mode = "ask"
+        elif all(NATIVE_ONLY_FILE.match(p) for p in changed):
+            names = sorted(diff_natives(since, changed))
+            mode = "natives\t" + "\t".join(names) if names else "all"
+        else:
+            mode = "all"
+    (folder / "reach.txt").write_text(mode + "\n", encoding="utf-8")
+    print(f"our half: {mode.split(chr(9))[0]}" + (f" ({len(mode.split(chr(9))) - 1} names)" if mode.startswith("natives\t") else ""))
+
+
+def classes(path):
+    """Each class of a file of answers: its first line, and the lines about it."""
+    head, lines = None, []
+    with (gzip.open if str(path).endswith(".gz") else open)(path, "rt", encoding="utf-8", newline="\n") as f:
+        for line in f:
+            if line.startswith("package\t"):
+                if head:
+                    yield head, lines
+                head, lines = line.rstrip("\n").split("\t"), []
+            lines.append(line)
+    if head:
+        yield head, lines
+
+
+def told_of(lines):
+    return [line.rstrip("\n").split("\t")[1] for line in lines if line.startswith("script\t")]
+
+
+def shelf_parts(shelf, folder, files):
+    return {part for part, package, _ in rows(Path(folder) / "ask.tsv") if files.shelf(package) == shelf}
+
+
+def touch(shelf, folder):
+    """Whether `shelf` needs `write` (new ARK answers), `read` (filter for our half), or `skip`."""
+    folder = Path(folder)
+    files = Files(folder / "manifest.txt", folder / "mods.txt")
+    parts = shelf_parts(shelf, folder, files)
+    if any(Path(p).name.split("-")[1] in parts for p in folder.glob("part-*.gz")):
+        print("write")
+        return
+    mode = (folder / "reach.txt").read_text(encoding="utf-8").strip() if (folder / "reach.txt").exists() else "all"
+    print("skip" if mode == "ask" else "read")
+
+
+def packages_in(lines):
+    """Every `/Game/...` package our interpreter reads from disk for one class block."""
+    pkgs = set()
+    for line in lines:
+        c = line.rstrip("\n").split("\t")
+        if c[0] == "package" and len(c) >= 4:
+            pkgs.update(p for p in c[3].split("|") if p.startswith("/Game/"))
+        elif c[0] == "makes" and len(c) >= 2:
+            pkgs.update(p for p in c[1].split("|") if p.startswith("/Game/"))
+        elif c[0] == "object" and len(c) >= 4 and c[3]:
+            pkgs.update(p for p in c[3].split("|") if p.startswith("/Game/"))
+        elif c[0] == "animation" and len(c) >= 2:
+            pkg = c[1].split(".")[0]
+            if pkg.startswith("/Game/"):
+                pkgs.add(pkg)
+    return pkgs
+
+
+def shelve(shelf, folder, kept, run_out, need_out, new):
+    """What was kept of every script still listed whose files are the same and that was not asked again, then what is new.
+    Writes reachable classes to `run_out` and the Steam paths they need to `need_out`."""
+    folder, now = Path(folder), asker()
+    files = Files(folder / "manifest.txt", folder / "mods.txt")
+    listed = {(p, s) for p, s in rows(folder / "list.tsv")}
+    was = {(r[0], r[1]): r for r in rows(folder / "index.tsv")}
+    parts = shelf_parts(shelf, folder, files)
+    new = [path for path in new if Path(path).name.split("-")[1] in parts]  # part-<part>-<core>.gz
+    writing = bool(new) or not (Path(kept).exists() and Path(kept).stat().st_size > 0)
+
+    mode_raw = (folder / "reach.txt").read_text(encoding="utf-8").strip() if (folder / "reach.txt").exists() else "all"
+    mode_parts = mode_raw.split("\t")
+    mode, native_names = mode_parts[0], set(mode_parts[1:])
+    asked_pkgs = {package for _, package, _ in rows(folder / "ask.tsv")}
+    exact = {(r[0], r[1]) for r in rows(folder / "last.tsv") + rows(folder / "client-last.tsv") if len(r) >= 3 and r[2] == "exact"}
+
+    def fresh():
+        return ((head, lines) for path in new for head, lines in classes(path) if files.shelf(head[1]) == shelf)
+
+    def name(package, script):
+        return package, WHOLE if (package, WHOLE) in listed else script
+
+    def is_reachable(package, lines):
+        if mode == "all" or package in asked_pkgs:
+            return True
+        if mode == "ask":
+            return False
+        scripts = told_of(lines)
+        if any((package, s) not in exact for s in scripts):
+            return True
+        if not scripts and (package, WHOLE) in listed:
+            return False
+        blob = "".join(lines)
+        return any(n in blob for n in native_names)
+
+    again = {name(head[1], s) for head, lines in fresh() for s in (told_of(lines) or [WHOLE])}
+    needed_pkgs = set()
+    with open(folder / f"index-{shelf}.tsv", "w", encoding="utf-8") as index, open(run_out, "w", encoding="utf-8") as run_f:
+        for head, lines in classes(kept):
+            package, key = head[1], files.key(head[3].split("|"))
+            told = told_of(lines)
+            if not told and (package, WHOLE) in listed:
+                if (package, WHOLE) in again or (package, WHOLE) not in was or was[package, WHOLE][3] != key:
+                    continue
+                kept_lines = lines
+                index.write("\t".join(was[package, WHOLE]) + "\n")
+            else:
+                stays = {s for s in told if name(package, s) in listed and name(package, s) not in again and (package, s) in was and was[package, s][3] == key}
+                if not stays:
+                    continue
+                this = None
+                kept_lines = []
+                for line in lines:
+                    kind = line.partition("\t")[0]
+                    if kind == "script":
+                        this = line.rstrip("\n").split("\t")[1]
+                    if kind not in OF_A_SCRIPT or this in stays:
+                        kept_lines.append(line)
+                index.writelines("\t".join(was[package, s]) + "\n" for s in told if s in stays)
+            if writing:
+                sys.stdout.writelines(kept_lines)
+            if is_reachable(package, kept_lines):
+                run_f.writelines(kept_lines)
+                needed_pkgs.update(packages_in(kept_lines))
+        for head, lines in fresh():
+            package, key = head[1], files.key(head[3].split("|"))
+            if writing:
+                sys.stdout.writelines(lines)
+            if is_reachable(package, lines):
+                run_f.writelines(lines)
+                needed_pkgs.update(packages_in(lines))
+            told = told_of(lines)
+            if told:
+                index.writelines(f"{package}\t{s}\t{head[3]}\t{key}\t{now}\n" for s in told)
+            elif (package, WHOLE) in listed:
+                index.write(f"{package}\t{WHOLE}\t{head[3]}\t{key}\t{now}\n")
+
+    with open(need_out, "w", encoding="utf-8") as nf:
+        mods_needed = False
+        for pkg in sorted(needed_pkgs):
+            sp = files.steam_path(pkg)
+            if sp:
+                nf.write(sp + "\n")
+            elif pkg.startswith("/Game/Mods/"):
+                mods_needed = True
+        if mods_needed:
+            nf.write("MODS\n")
+
+
+def merge(folder, last_verdicts, out_verdicts, fresh_paths, client_last=None, client_out=None):
+    """Merges fresh verdicts over `last_verdicts` (and `client_last`), keeping only entries still in `list.tsv`,
+    splitting client-only scripts into `client_out` when requested, and updates `index.tsv`."""
+    folder = Path(folder)
+    listed = {(p, s) for p, s in rows(folder / "list.tsv")}
+    client_listed = {(p, s) for p, s in rows(folder / "client-list.tsv")}
+    moving = {p for p, s in listed if s == WHOLE}
+    by_key = {}
+    for prev in (last_verdicts, client_last):
+        if prev and Path(prev).exists():
+            with open(prev, encoding="utf-8") as f:
+                for line in f:
+                    if not line.strip():
+                        continue
+                    c = line.rstrip("\n").split("\t")
+                    if len(c) >= 3 and ((c[0], c[1]) in listed or c[0] in moving):
+                        by_key[(c[0], c[1])] = line if line.endswith("\n") else line + "\n"
+    for path in fresh_paths:
+        if not Path(path).exists():
+            continue
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                c = line.rstrip("\n").split("\t")
+                if len(c) >= 3:
+                    by_key[(c[0], c[1])] = line if line.endswith("\n") else line + "\n"
+    server_keys = sorted(k for k in by_key if k not in client_listed)
+    Path(out_verdicts).write_text("".join(by_key[k] for k in server_keys), encoding="utf-8")
+    if client_out:
+        client_keys = sorted(k for k in by_key if k in client_listed)
+        Path(client_out).parent.mkdir(parents=True, exist_ok=True)
+        Path(client_out).write_text("".join(by_key[k] for k in client_keys), encoding="utf-8")
+
+    # Update `index.tsv` by replacing entries for shelves that ran `shelve` and keeping skipped shelves as-is.
+    updated_shelves = {}
+    for idx_path in sorted(folder.glob("index-*.tsv")):
+        shelf_num = int(idx_path.stem.split("-")[1])
+        updated_shelves[shelf_num] = idx_path.read_text(encoding="utf-8")
+        idx_path.unlink()
+    if updated_shelves:
+        files = Files(folder / "manifest.txt", folder / "mods.txt")
+        kept_lines = []
+        if (folder / "index.tsv").exists():
+            for line in (folder / "index.tsv").read_text(encoding="utf-8").splitlines(True):
+                if not line.strip():
+                    continue
+                pkg = line.split("\t", 1)[0]
+                if files.shelf(pkg) not in updated_shelves:
+                    kept_lines.append(line)
+        for shelf_num in sorted(updated_shelves):
+            kept_lines.append(updated_shelves[shelf_num])
+        (folder / "index.tsv").write_text("".join(kept_lines), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1]
+    if cmd == "plan":
+        plan(*sys.argv[2:7], everything=sys.argv[7:] == ["all"])
+    elif cmd == "reach":
+        reach(sys.argv[2], sys.argv[3], sys.argv[4], everything=sys.argv[5:] == ["all"])
+    elif cmd == "touch":
+        touch(int(sys.argv[2]), sys.argv[3])
+    elif cmd == "shelve":
+        shelve(int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7:])
+    elif cmd == "merge":
+        merge(sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[7:], client_last=sys.argv[5], client_out=sys.argv[6])
+    else:
+        raise SystemExit(f"unknown command: {cmd}")

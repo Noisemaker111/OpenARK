@@ -1,0 +1,70 @@
+namespace blood_ark_client
+
+fn input_frame(keys: u32) -> WindowPollState {
+    WindowPollState { running: true, width: 1200u32, height: 800u32, key_mask: keys, mouse_dx: 0i32, mouse_dy: 0i32 }
+}
+
+test "script input follows possession, both edges, controller consumption and UI focus" {
+    provide { std.sys.Host } {
+        let s = ClientScripts.new("TestLevel")
+        let c = ScriptControls {}
+        c.configure("[/Script/Engine.InputSettings]\n+ActionMappings=(ActionName=\"Leap\",Key=SpaceBar)\n+ActionMappings=(ActionName=\"Leap\",Key=G,bShift=True)\n")
+        assert(c.keys.len() == 1u64)
+        c.listeners.insert("Parent", [
+            InputListener { package: "/Game/Mount", name: "Leap", event: "IE_Pressed", method: "Jump", consumes: true },
+            InputListener { package: "/Game/Mount", name: "Leap", event: "IE_Released", method: "Land", consumes: true },
+        ])
+        for event in ["Jump", "Land"] { copy_on(mut s, event, "Seen") }
+        let a = s.host.memory.spawn_object("Ridden", "Parent")
+        let b = s.host.memory.spawn_object("Other", "Parent")
+        let pc = s.host.memory.spawn_object("Rider", "PlayerController")
+        let files = drop_content("")
+        s.host.keep(a, "Seen", .Int(1i32))
+        s.host.keep(b, "Seen", .Int(2i32))
+        c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(WIN_KEY_UP), false)
+        assert(s.host.held(a, "Jump").as_i32() == 1i32 && s.host.held(b, "Jump") is .None)
+        s.host.keep(a, "Seen", .Int(3i32))
+        c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(WIN_KEY_UP), false)
+        c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(0u32), false)
+        assert(s.host.held(a, "Jump").as_i32() == 1i32 && s.host.held(a, "Land").as_i32() == 3i32)
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(pc))]
+        let _ = blood_ark_bpvm.call_actor_thunk(mut s.host, .Some(b), "enableinput", mut args)
+        for blocked in [true, false] { c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(WIN_KEY_UP), blocked) }
+        c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(0u32), false)
+        assert(s.host.held(b, "Jump") is .None && s.host.held(b, "Land") is .None)
+        c.dispatch(mut s.host, files, .Some(pc), .Some(a), input_frame(WIN_KEY_UP), false)
+        assert(s.host.held(b, "Jump").as_i32() == 2i32 && s.host.held(a, "Jump").as_i32() == 1i32)
+        let _ = blood_ark_bpvm.call_actor_thunk(mut s.host, .Some(b), "disableinput", mut args)
+        assert(s.host.enabled_input.is_empty())
+    }
+}
+
+@tag("game-files")
+test "script input resolves both Crab actions and the skiff axis from cooked binding objects" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let c = ScriptControls {}
+        c.load(root)
+        assert(!c.keys.is_empty())
+        let package = "/Game/Aberration/Dinos/Crab/Crab_Character_BP"
+        let s = ClientScripts.new("Aberration")
+        let .Some(class) = s.load_class(files, package) else { assert false; return }
+        let actor = s.host.memory.spawn_object("Crab", class)
+        let bindings = actor_listeners(files, package)
+        let pressed = ""
+        let released = ""
+        for b in bindings {
+            if b.name != "Crouch" { continue }
+            if b.event == "IE_Pressed" { pressed = b.method.clone() }
+            if b.event == "IE_Released" { released = b.method.clone() }
+        }
+        assert(!pressed.is_empty() && !released.is_empty() && pressed != released)
+        c.dispatch(mut s.host, files, .None, .Some(actor), input_frame(WIN_KEY_C), false)
+        assert(s.host.has_run(class, pressed) && !s.host.has_run(class, released))
+        c.dispatch(mut s.host, files, .None, .Some(actor), input_frame(0u32), false)
+        assert(s.host.has_run(class, released))
+        let skiff = actor_listeners(files, "/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP")
+        assert(skiff.filter { b => b.event == "Axis" && b.name == "MoveUp" }.len() == 1u64)
+    }
+}

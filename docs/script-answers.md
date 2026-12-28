@@ -9,7 +9,9 @@ same object in the same state with the same inputs and the same dice. Nobody nam
 Put `/// @runs Class::Event` on the shipped client code that dispatches the event. This covers event
 implementations in derived classes. Use `except Class` for an excluded branch or `/Game/Package::Function`
 for a dispatch specific to one package. A class hook for generated events can name the particular
-kind it dispatches, such as `AActor::AnimNotify_*` or `UUserWidget::BndEvt__*_OnButtonClickedEvent__DelegateSignature`.
+kind it dispatches, such as `UUserWidget::BndEvt__*_OnButtonClickedEvent__DelegateSignature`.
+A mesh dispatch uses `AnimBlueprintGeneratedClass` on the receiving class. Only the fields read from a cooked
+mesh can supply the animation class, and the method belongs to its implementing package after inheritance.
 There is no general wildcard. The client scans its own sources. Server hooks, test code,
 interpreter comparisons and gameplay logs cannot start a chain for it.
 
@@ -80,9 +82,14 @@ its own and its parents' are all exact, and asks for ground and wheels only wher
 
 ## Where the result goes
 
-`.github/workflows/scripts.yml` does it at most every forty minutes, when a merge touched either interpreter, in twenty parts beside each other,
-and keeps the verdicts on the branch `script-verdicts`. `ark-server-list` marks a script exact by them: by its own package and
-name, and only when it is also present (something of ours starts it and it lacks no native function).
+`.github/workflows/scripts.yml` does it at most every forty minutes, when a merge touched either interpreter,
+and keeps the verdicts on the branch `script-verdicts` (`verdicts.tsv` for server scripts and moving bodies, and
+`client-verdicts.tsv` for client-only scripts from `ark-client-list/scripts.tsv`). `stock-answers/kept_answers.py`
+caches ARK's half of every script in sixteen shelves keyed by the hashes of the script's class chain, server binary,
+and Workshop mod versions, so ARK's own interpreter is asked again only for scripts that are new, changed, or not yet
+`exact` when the asker changed. Our interpreter runs over the scripts a change since the last run can reach, and over
+all of them once a night. `ark-server-list` and `ark-client-list` mark scripts exact by them: by package and name,
+and only when present (something of ours starts it and it lacks no native function).
 
 A script is asked for a minute at most, and a run is followed for 3,000 steps. One that was not asked with every input by then says so as its own reason, and every class that takes over 30 seconds is named as it ends.
 
@@ -125,3 +132,17 @@ animation instance or notify object. Missing animation files appear in the local
 starting an actor. Each row names the actor package, component, animation package and method with its
 defining package. The list covers initialization, frame updates and named primary-mesh montage listeners.
 Exposed inputs of animation graph nodes, other mesh sources and an actor's visual pose are separate.
+
+## Client input
+
+The window passes key changes and axes to the connection's Blueprint host. The controller's input
+stack contains its controlled pawn (including a mount), the controller, and actors that enabled input
+for that controller. A higher component can consume a key. Opening chat, inventory or pause suppresses
+gameplay input until the held controls have been released.
+
+The client reads `DynamicBindingObjects` from the class and its parents, including the press or release,
+callback, consumption and parent override. It reads action and axis mappings from the installed
+`ShooterGame/Config/DefaultInput.ini` and the player's saved input settings. Modified chords,
+gamepad controls and keys that the window cannot distinguish individually remain open.
+`blood run blood-ark-client -- script-inputs <packages> <Content>...` lists the default mappings
+for the supported bindings without starting scripts or reading the player's settings.

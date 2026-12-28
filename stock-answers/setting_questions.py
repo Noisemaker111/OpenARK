@@ -93,7 +93,7 @@ def receiver(ask, objects, kind):
     return objects[kind]
 
 
-def ask_one(ask, objects, fn, kind, props, setting):
+def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=None, include_unread=False):
     """Keep arguments fixed. Each trial changes only one leaf, even for flags sharing a byte."""
     a = ask.a
     paths = targets(fn, kind, setting, props, a.layouts)
@@ -106,6 +106,10 @@ def ask_one(ask, objects, fn, kind, props, setting):
         ask.kind = kind
         ask.obj = obj
         args = ask.prepare()
+        if arguments is not None:
+            if len(arguments) != len(args):
+                raise ValueError("wrong argument count")
+            args = list(arguments)
         default = ask.run(args)[:2]
         inputs = {path.lstrip(".").partition(".")[0].partition("#")[0]
                   for base, leaf in fn.m.reads if base == "this" for path in leaf.paths}
@@ -115,11 +119,17 @@ def ask_one(ask, objects, fn, kind, props, setting):
                     cooked.put(a, ask.obj, kind, name, index, prop["value"])
                 except (cooked.KeepPart, TypeError, AttributeError) as e:
                     raise image.Unanswered(f"cannot load {kind}.{name}: {e}") from e
+        if state is not None:
+            field, v = state
+            if field not in inputs or field == setting.partition("::")[2]:
+                raise ValueError("not an independent receiver input")
+            a.set(ask.obj, kind, field, v)
         original = ask.run(args)[:2]
         reads = ask.reads
         for path, (offset, base, name, leaf, value) in sorted(paths.items()):
             start = ask.obj*8 + leaf.at
-            if not any(p*8 < start + leaf.width and start < (p+n)*8 for p, n in reads):
+            read = any(p*8 < start + leaf.width and start < (p+n)*8 for p, n in reads)
+            if not read and not include_unread:
                 yield path, None, "cooked branch did not read the setting"
                 continue
             obj = ask.obj + offset
@@ -132,9 +142,11 @@ def ask_one(ask, objects, fn, kind, props, setting):
             try:
                 a.set(obj, base, name, int(not before))
                 changed = ask.run(args)[:2]
-                if original[0] == changed[0]:
+                if not read and original[1] != changed[1]:
+                    raise image.Unanswered("changed result without an observed read")
+                if read and original[0] == changed[0]:
                     raise image.Unanswered("no distinct changed input")
-                yield path, (default, original, changed), ""
+                yield path, (default, original, changed), "" if read else "unread"
             except FAULTS as e:
                 yield path, None, str(e)
             finally:

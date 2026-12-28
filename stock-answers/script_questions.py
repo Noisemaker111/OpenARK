@@ -22,12 +22,10 @@ from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, reader
 from cooked import ANIMATIONS, FROM_FILE, NAMED_WITH, apply, asset, class_package, element_type, package_file, put
 from engine_calls import BUILT_PARTS, class_of, construct, name_bytes, weak
+from kept_answers import client_only_set, scripts_by_class
 from questions import dice
 from world import GAME_DATA, World
 
-LIST = Path(__file__).parent.parent / "ark-server-list/scripts.tsv"
-# What a player's own game runs too: the blueprints of moving bodies, whose scripts say what their nodes show.
-SEEN = Path(__file__).parent.parent / "ark-client-list/stock.tsv"
 # How many runs one script gets: each variable alone, then several at once while statements are left.
 ALONE, MIXED, TRIES, STEPS = 60, 30, 260, 3000
 OF_DATA = "/Script/ShooterGame.PrimalGameData."
@@ -580,11 +578,13 @@ class Asker:
         chain = self.w.cooked.chain(package)
         native = native or self.b.native_class(self.w.cooked.native(package))
         self.say("package", package, native, "|".join(chain))
-        # Whose scripts these are decides whose program they run in: what only a player's own does counts with a moving body's.
-        S.Code.server = scripts is not None
+        # Whose scripts these are decides whose program they run in: what only a player's own does counts with a moving body's
+        # and with client-only scripts.
+        is_moving = scripts is None
+        S.Code.server = not is_moving
         # `USkeletalMeshComponent::TickComponentInternal` has this up while a body's blueprint runs.
-        a.set_global("GIsUpdatingFastPathAnimations", bytes([scripts is None]))
-        if scripts is None:
+        a.set_global("GIsUpdatingFastPathAnimations", bytes([is_moving]))
+        if is_moving:
             scripts = carried(self.b, package)
             nodes = {m[1] for p in chain for of in self.b.of(p).variables.values() for v in of if (m := re.match(r"AnimGraphNode_(\w+?)_[0-9A-F]{32}$", v[0]))}
             self.say("carries", len(scripts), "|".join(chain[1:]), " ".join(sorted(nodes & MEETS_WORLD)) or "touches nothing")
@@ -628,7 +628,11 @@ class Asker:
         finally:
             if "made" not in locals():
                 a.release(mark)
+        client_only = getattr(self, "_client_only", None)
+        if client_only is None:
+            client_only = self._client_only = client_only_set()
         for name in scripts:
+            S.Code.server = not is_moving and (package, name) not in client_only
             self.say("script", name)
             try:
                 self.ask_script(name)
@@ -1291,20 +1295,6 @@ def reason(e):
     return re.sub(r"0x[0-9a-f]{6,}", lambda m: m[0] if os.environ.get("PLAIN") else "an address", first.replace("\t", " "))[:220]
 
 
-def scripts_by_class():
-    """`{(package, C++ class): [script]}`, as `ark-server-list` lists them, ARK's and the mods' alike. A moving body's blueprint has nothing in place of the
-    scripts: all it carries is asked (`carried`)."""
-    out, at = {}, None
-    for line in LIST.read_text().splitlines():
-        if line[0] == "@":
-            package, native, _ = line[1:].split("\t")
-            at = out.setdefault((package, native), [])
-        elif line[0] not in "#-":
-            at.append(line.split("\t")[0])
-    moving = {re.sub(r" \(.*", "", line.split("\t")[1]) for line in SEEN.read_text().splitlines() if line.startswith("moving picture\t/") and "AnimBlueprintGeneratedClass" in line}
-    return {**{of: scripts for of, scripts in out.items() if of[0] not in moving}, **{(package, ""): None for package in moving}}
-
-
 def carried(b, package):
     """Every script a moving body's blueprint has of its own that does anything. The shared body of its events is asked through each."""
     out = []
@@ -1376,7 +1366,15 @@ def missing(classes):
 def main():
     """`files <share> <shares> <part of a path>` names the files still needed; `ask <share> <shares> <part> <out>` asks."""
     what, share, shares, part = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
-    classes = sorted(((k, v) for k, v in scripts_by_class().items() if (v is None if part == "moving bodies" else part in k[0])), key=lambda x: x[0])[share::shares]
+    by_class = scripts_by_class()
+    if listed := os.environ.get("ONLY_SCRIPTS"):
+        # `<file>`: a line a script, its class and its name (kept_answers.py). A moving body's is asked whole.
+        only = {}
+        for line in Path(listed).read_text(encoding="utf-8").splitlines():
+            package, script = line.split("\t")
+            only.setdefault(package, set()).add(script)
+        by_class = {of: v if v is None else [s for s in v if s in only[of[0]]] for of, v in by_class.items() if of[0] in only}
+    classes = sorted(((k, v) for k, v in by_class.items() if (v is None if part == "moving bodies" else part in k[0])), key=lambda x: x[0])[share::shares]
     if what == "files":
         print("\n".join(missing(classes)))
         return

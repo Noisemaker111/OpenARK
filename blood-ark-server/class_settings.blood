@@ -355,6 +355,13 @@ fn ClassSettings.whole(s: ClassSettings, name: str) -> i32 { if s.scalar(name) i
 fn ClassSettings.text(s: ClassSettings, name: str) -> str { if s.values.get_view(name) is .Some(v) { v.as_text() } else { "" } }
 fn ClassSettings.list(s: ClassSettings, name: str) -> Vec<Setting> { if s.values.get_view(name) is .Some(v) { v.as_list() } else { Vec.new<Setting>() } }
 
+/// Read a dynamic array count without making a copy of all its elements.
+/// @derived UE4.5 TArray::Num
+fn ClassSettings.count_items(s: ClassSettings, name: str) -> i32 {
+    if s.values.get_view(name) is .Some(value) && value is .List { items } { return items.len().to_i32() }
+    0i32
+}
+
 /// Whether the class is, or descends from, the one `reference` names (`<package>.<class>`, or a native class's name).
 /// @derived UE4.5 UStruct::IsChildOf
 fn ClassSettings.is_a(s: ClassSettings, reference: str) -> bool {
