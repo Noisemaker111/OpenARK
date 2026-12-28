@@ -165,8 +165,9 @@ test "a structure need not have what only players' games make of it: its pieces 
     let made = [ContentEntry { kind: "structure", key: "/Game/A", native: "APrimalStructure", from: "ARK", left_out: "", names: ["APrimalTargetableActor::DestroyedMesh", "APrimalStructure::SpawnEmitter", "APrimalTargetableActor::Health"].to_vec(), is_event: false }].to_vec()
     leave_out_passed(mut made)
     assert(made[0].names == ["APrimalTargetableActor::Health"].to_vec() && made[0].left_out.is_empty())
-    // The climbing pick asks a structure for this one with no look at whether it is on a server.
-    assert(passed_reason("APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial").is_empty())
+    // What a hit looks and sounds like; what a hit does to it stays.
+    assert(!passed_reason("APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial").is_empty())
+    assert(passed_reason("APrimalTargetableActor::DamageTypeAdjusters").is_empty())
 }
 
 test "which part is which decides nothing, alone or in a list" {
