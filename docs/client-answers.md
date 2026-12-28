@@ -40,7 +40,20 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 ```
 
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
-separate cloud library. A direct answer header owns a name. Seeing it called from a different subject
+separate cloud and sky libraries. To cover the clouds family, run the same tool on both library images
+with their local symbol files. The files come from the sky step in tools/ark-client-list.sh.
+
+```
+bash tools/native-answers.sh clouds /var/tmp/clouds.tsv --listed
+bash tools/native-answers.sh sky /var/tmp/sky.tsv --listed
+```
+
+The list uses one family for both. The full namespace selects the PDB body and the sheet uses the list's
+shorter name. The asker follows linker jumps and uses each object's virtual tables to select the receiver.
+A nonzero offset appears as .ReceiverOffset in the frame. Constructors build atmospheric lookup tables
+before the first question. A class needing constructor arguments that the asker cannot supply stays open.
+
+A direct answer header owns a name. Seeing it called from a different subject
 does not replace its direct questions. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
 functions with earlier answers. Successful questions run twice with different contents in unused registers
