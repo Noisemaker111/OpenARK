@@ -72,7 +72,7 @@ fn CollisionWorld.lift_from_ground(w: CollisionWorld, at: Vec3) -> f32 {
     let .Some(floor) = w.sweep_capsule(at, Vec3.new(0.0f32, 0.0f32, -fall), narrow, PAWN_HALF_HEIGHT - shrink - narrow, 1.0f32) else { return 0.0f32 }
     if floor.start_penetrating || floor.impact_normal.z < SURVIVOR_WALKABLE_FLOOR_Z { return 0.0f32 }
     let gap = std.f32.max(floor.t * fall - shrink, -PAWN_RADIUS)
-    settled_height(0.0f32, gap)
+    settled_height(0.0f32, gap, false)
 }
 
 /// Where a body of this capsule stands up whose feet lie at `feet`: a little over the ground below them.
@@ -121,7 +121,7 @@ fn ArkServer.wake_survivor(mut srv: ArkServer, ai: u64) {
     // The capsule's round end meets a slope before its lowest point would.
     let touching = hit.impact_point.z + PAWN_HALF_HEIGHT + PAWN_RADIUS * (1.0f32 / std.f32.max(hit.normal.z, 0.01f32) - 1.0f32)
     let gap = spot.z - touching
-    srv.actors.pz[ai] = settled_height(touching + gap, gap)
+    srv.actors.pz[ai] = settled_height(touching + gap, gap, false)
 }
 
 /// Whether actor `ai` is a living survivor nobody is playing.

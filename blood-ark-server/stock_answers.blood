@@ -87,20 +87,22 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
         let found = w.body_floor_gap(Vec3.new(n[4], n[5], n[6]), shape, n[3])
         if floor {
             return match found {
-                .Some((_, _, gap)) => .Some([1.0f32, gap])
+                .Some((_, _, gap, _)) => .Some([1.0f32, gap])
                 .None => .Some([0.0f32, 0.0f32])
             }
         }
         return match found {
-            .Some((_, _, gap)) => .Some([settled_height(n[6], gap)])
+            .Some((_, _, gap, from_line)) => .Some([settled_height(n[6], gap, from_line)])
             .None => .Some([n[6]])
         }
     }
     if function == "APrimalDinoAIController::GetRandomWanderDestination" {
         let w = sloping_ground(n[4], n[5], n[7], n[8], n[9])
-        let dice = dice_of(seed, 2u64)
-        let goal = wander_place(n[4], n[5], n[1], n[2], dice[0].to_f32() / 32767.0f32, dice[1].to_f32() / 32767.0f32)
-        return .Some([goal.x, goal.y, w.ground_z_at(goal.x, goal.y, n[6] + 500.0f32, n[7])])
+        let dice = dice_of(seed, 12u64)
+        let rolls = [0.0f32; 12]
+        for k in 0..12u64 { rolls[k] = dice[k].to_f32() / 32767.0f32 }
+        let goal = w.wander_place(Vec3.new(n[4], n[5], n[6]), n[3], n[1], n[2], rolls) ?? Vec3.new(0.0f32, 0.0f32, 0.0f32)
+        return .Some([goal.x, goal.y, goal.z])
     }
     .None
 }
