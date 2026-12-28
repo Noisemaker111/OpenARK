@@ -1,0 +1,65 @@
+/// What happens while animations play. Every rule of it is asked against ARK's own functions (docs/client-answers.md).
+namespace blood_ark_client
+
+/// A step to walk to, a sweep that lasts, and two montages in one slot; the second carries whoever plays it.
+priv fn a_few() -> AnimBook {
+    let walk = AnimPicture { long: 1.0f32, moments: [AnimMoment { at: 0.5f32, doing: .Some(0u64) }] }
+    let swing = AnimPicture { long: 1.0f32, moments: [AnimMoment { at: 0.2f32, lasts: 0.3f32, goes_on: true, doing: .Some(0u64) }] }
+    let hit = AnimPicture { montage: true, long: 1.0f32, sections: [AnimSection { name: "Default" }], slots: [AnimSlot { name: "FullBodySlot", pieces: [AnimPiece { of: .Some(1u64), to: 1.0f32 }] }] }
+    let leap = hit.clone()
+    leap.carries = true
+    AnimBook { pictures: [walk, swing, hit, leap] }
+}
+
+test "a walk that repeats steps once a round, and not when it is hardly seen" {
+    let book = a_few()
+    let (p, body, steps) = (PlayingAnim.of(book, 0u64, 1.0f32, true), AnimBody {}, 0u64)
+    for _ in 0u64..32u64 {
+        body.begin(0.125f32)
+        p.step(book, 0.125f32, 1.0f32, mut body.moments)
+        steps += body.finish(book, 0.125f32).len()
+    }
+    assert(steps == 4u64)
+}
+
+test "a montage covers its slot, its sweep begins, goes on and ends, and it goes in time" {
+    let (book, body) = (a_few(), AnimBody {})
+    assert(body.play(book, 2u64, 0.0f32, 0.25f32, 1.0f32, false) == 1.0f32)
+    let (begun, ended, last) = (0u64, 0u64, 0.0f32)
+    for _ in 0u64..15u64 {
+        body.begin(0.0625f32)
+        let (seen, rest) = body.slot(book, "fullbodyslot")
+        assert(std.f32.abs(seen + rest - 1.0f32) < 0.0001f32)
+        last = seen
+        let came = body.finish(book, 0.0625f32)
+        for i in 0..came.len() {
+            if came[i].0 == .Begins { begun += 1u64 }
+            if came[i].0 == .Ends { ended += 1u64 }
+        }
+    }
+    assert(begun == 1u64 && ended == 1u64 && last < 0.5f32)
+    assert(body.told[0].picture == .Some(2u64) && !body.told[0].interrupted)
+}
+
+test "a second montage of the group sends the first away" {
+    let (book, body) = (a_few(), AnimBody {})
+    let _ = body.play(book, 2u64, 0.0f32, 0.25f32, 1.0f32, false)
+    let _ = body.play(book, 3u64, 0.1f32, 0.25f32, 1.0f32, false)
+    assert(body.playing(.None).len() == 1u64 && body.playing(.Some(2u64)).is_empty())
+    assert(body.told.len() == 1u64 && body.told[0].interrupted)
+}
+
+/// Sequences and montages of every sort of moment, with pieces that repeat and parts that lead on. All 484 sessions ARK was
+/// asked for: `client animation-files` (docs/client-answers.md).
+@tag("game-files")
+test "animations read from the game's files move as ARK's own do" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content"
+        let (moved, wrong) = move_animation_files(root, ["../client-answers/answers/moments.tsv", "../client-answers/answers/montages.tsv"], [
+            "/Game/Aberration/Boss/Rockwell/Animations/Rockwell_Attack_01",
+            "/Game/PrimalEarth/Dinos/Tusoteuthis/Animations/Tusoteuthis-Attack_Montage",
+            "/Game/Fjordur/Boss/Animations/Fenrir-Boss-Howl_Montage",
+        ])
+        assert(moved == 5u64 && wrong == 0u64)
+    }
+}

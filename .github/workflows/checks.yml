@@ -56,7 +56,8 @@ jobs:
           curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
           sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
           export PATH="$HOME/.blood/bin:$PATH"
-          wait $gpu && cd blood-ark-client && blood pkg fetch && { blood test --skip-tag game-files || { timeout 60 blood check; exit 1; }; } && blood build -o "$RUNNER_TEMP/client"
+          # Built as a program too, as the judges do: the tests and `blood check` pass a Windows symbol reached on Linux, and a test's helper in the program.
+          wait $gpu && cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client" && { blood test --skip-tag game-files || { timeout 60 blood check; exit 1; }; }
   # A mod that loses, changes or copies something it does not say never reaches trunk, and only trunk is released.
   mods:
     needs: changed
@@ -122,7 +123,7 @@ jobs:
           export PATH="$HOME/.blood/bin:$PATH"
           fail=0
           # Code that does not compile makes `blood test` hang without a word; `blood check` names the error.
-          blood pkg fetch && { timeout 150 blood test --skip-tag game-files || { timeout 60 blood check; false; }; } || fail=1
+          blood pkg fetch && (cd blood-ark-server && blood build --dev -o "$RUNNER_TEMP/server") && { timeout 150 blood test --skip-tag game-files || { timeout 60 blood check; false; }; } || fail=1
           # The mods are a workspace of their own.
           (cd blood-mods && { timeout 90 blood test || { timeout 60 blood check; false; }; }) || fail=1
           wait $ts || fail=1
