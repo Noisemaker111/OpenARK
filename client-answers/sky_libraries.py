@@ -51,12 +51,12 @@ class Made:
         return self.a.call(address, self.places.get(address, self.at), *args, returns=returns)
 
 
-def beside(a, name):
-    """Loads another library next to the program, and lets the program's calls of it run its own code. A global of it that
+def beside(a, name, place=PLACE):
+    """Loads another library, of the folder `place`, next to the program, and lets the program's calls of it run its own code. A global of it that
     nothing in its file gives a value is an error, as the program's own are."""
     import unicorn as U
     from ark_image import BASE, GoOn, Unanswered
-    raw = (PLACE / f"{name}.dll").read_bytes()
+    raw = (place / f"{name}.dll").read_bytes()
     word = lambda form, at, data=raw: struct.unpack_from("<" + form, data, at)
     pe = word("I", 0x3C)[0]
     opt = pe + 24
