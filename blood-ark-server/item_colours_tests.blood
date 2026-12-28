@@ -24,7 +24,7 @@ test "a new pet comes in the game's own colours, no dye takes on it, and its col
 
         let slot = srv.inventories[0].find_by_id(plain.id) ?? 99u64
         srv.inventories[0].items[slot] = pet
-        let .Struct { fields } = srv.inventories[0].to_stock_item_net_info_prop_for(slot, srv.item_guids, "") else { assert false; return }
+        let .Struct { fields } = srv.inventories[0].to_stock_item_net_info_prop(slot, srv.item_guids) else { assert false; return }
         let (_, skin, custom, sent) = item_attachment_fields(fields)
         assert sent == pet.colors
         let w = BitWriter.new()

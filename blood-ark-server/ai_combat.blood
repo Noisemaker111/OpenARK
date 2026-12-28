@@ -20,6 +20,8 @@ namespace blood_ark_server
 // ============================================================================
 
 pub const AI_STATE_IDLE: u8 = 0u8
+pub const TREE_STANDS: u8 = 1u8
+pub const TREE_WALKS: u8 = 2u8
 
 pub const AI_STATE_WANDER: u8 = 1u8
 
@@ -264,6 +266,8 @@ pub struct ActorGameplay {
     pub posture: u8
     /// `FollowStoppingDistance` level, `bPassiveFlee`, and the survivor an attack-target tame assists.
     pub follow_level: u8
+    /// What its behaviour tree says of a following tame: `TREE_STANDS`, `TREE_WALKS`, or 0 where no tree drives it.
+    pub tree_walk: u8
     pub passive_flee: u8
     /// `TAME_*` bits and the `TamedAITargetingRange` level a tame's menu picked.
     pub tame_flags: u8
@@ -431,6 +435,7 @@ pub fn make_actor_gameplay_row(
         stance: STANCE_NEUTRAL,
         posture: POSTURE_STANDING,
         follow_level: 0u8,
+        tree_walk: 0u8,
         passive_flee: 0u8,
         tame_flags: 0u8,
         targeting_range: 0u8,
@@ -1254,7 +1259,8 @@ pub fn step_ai_and_status_tick(
                 let dz = if is_aquatic { actors.pz[fu] - actors.pz[i] } else { 0.0f32 }
                 let d2 = dx * dx + dy * dy + dz * dz
                 let stop_d = follow_stop_at(gp.follow_stop_dist[i], gp.follow_level[i])
-                if d2 <= stop_d * stop_d {
+                // Where its tree drives it, the tree says when it stands.
+                if gp.tree_walk[i] == TREE_STANDS || (gp.tree_walk[i] == 0u8 && d2 <= stop_d * stop_d) {
                     actors.ax[i] = 0.0f32
                     actors.ay[i] = 0.0f32
                     actors.az[i] = 0.0f32

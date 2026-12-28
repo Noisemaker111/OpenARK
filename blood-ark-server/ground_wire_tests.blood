@@ -92,7 +92,7 @@ test "over UDP a dropped stack lies on the ground until used, and a compost bin 
         assert srv.item_guids.sends_creation_time(ITEM_RAW_MEAT, false) && !srv.item_guids.sends_creation_time(ITEM_STONE_PICK, true)
         let loose = ActorInventory.new(wild, NetworkGuid.invalid(), 0.0f32)
         let _ = loose.add_item(dung, 1u32, -1i32)
-        let info = loose.to_stock_item_net_info_prop_for(0u64, srv.item_guids, "")
+        let info = loose.to_stock_item_net_info_prop(0u64, srv.item_guids)
         assert info is .Struct { fields } && fields[6] is .UInt32 { v: flags } && (flags & 65536u32) == 0u32
         srv.step_ground_items(61.0f32)
         assert srv.structures.ground.is_empty()

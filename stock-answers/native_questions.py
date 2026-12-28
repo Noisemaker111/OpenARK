@@ -79,6 +79,7 @@ class Ask:
         self.samples = Samples(skeleton)
         self.payloads = None
         self.shaders = None
+        self.registry = getattr(self.a, "native_registry", None)
         self.default_errors = {}
         self.temporary = False
         self.trace = Calls(p, self)
@@ -140,7 +141,9 @@ class Ask:
                 raise Unanswered(obj)
             return obj
         try:
-            if t == GlobalShaders.kind and image.PROGRAM.name == "ShooterGame.exe":
+            if t == "UClass" and self.registry:
+                obj = self.a.classes["UObject"]
+            elif t == GlobalShaders.kind and image.PROGRAM.name == "ShooterGame.exe":
                 self.budget = 5000000
                 self.shaders = GlobalShaders(self.a)
                 obj = self.shaders.obj
@@ -219,6 +222,8 @@ class Ask:
             return "@" + self.labels[v] + ";"
         if self.shaders and v in self.shaders.names:
             return "@shader " + quoted(self.shaders.names[v]) + ";"
+        if self.registry and (label := self.registry.labels.get(v) or self.registry.map_pointer(v)):
+            return "@" + quoted(label) + ";"
         if v in self.a.class_names:
             return "@class " + quoted(self.a.class_names[v]) + ";"
         if BASE <= v < image.TRAPS:
@@ -449,6 +454,8 @@ class Ask:
             # The emulator's name services can read the receiver from a handler
             # without a CPU load. Its two PDB fields are still inputs.
             touched.update(self.fields("FName", 0, self.size("FName")))
+        if self.registry and self.obj in self.registry.classes:
+            before.append(".RegisteredClass=@class " + quoted(self.registry.classes[self.obj]) + ";")
         if self.shaders and self.obj == self.shaders.obj:
             before.append(".Shaders=@asset " + quoted(self.shaders.cache.name) + ";")
         members = {i: set() for i in sparse}
@@ -456,6 +463,8 @@ class Ask:
             if string and self.obj <= at and at+size <= self.obj+16:
                 continue
             if any(p <= at and at+size <= p+n for p, n in payloads):
+                continue
+            if self.registry and self.registry.contains(at, size) and (at, size) not in written:
                 continue
             if self.shaders and self.obj == self.shaders.obj and self.shaders.contains(at, size):
                 if (at, size) in written and changes[at, size] != a.read(at, size):
@@ -593,11 +602,19 @@ class Ask:
         receiver = self.obj and not building and self.kind in ("FString", "FName", "FTransform", "FQuat", "FVector")
         original = a.read(self.obj, self.size(self.kind)) if receiver else None
         variable = receiver or any(t.startswith(("FString", "FName", "FTransform", "FVector", "FQuat", "TArray<")) for t in self.sig.params)
-        for index in range(-1, 3 if variable else 0):
+        methods = []
+        if self.registry and self.obj and "FName" in self.sig.params:
+            cls = self.obj if self.kind == "UClass" else a.classes.get(self.kind)
+            methods = self.registry.methods.get(cls, [])[:3]
+        for index in range(-1, 3 + len(methods) if variable else 0):
             mark = a.mark()
             try:
                 given = self.prepare()
-                if index >= 0:
+                if index >= 3:
+                    for i, t in enumerate(self.sig.params):
+                        if t == "FName":
+                            given[i] = int.from_bytes(engine_calls.name_bytes(a, methods[index-3]), "little")
+                elif index >= 0:
                     changed = self.samples.fill(self, given, index)
                     if receiver:
                         data = self.samples.data(self, self.kind, index)
@@ -775,11 +792,14 @@ def main():
     start = time.monotonic()
     if args.side == "client":
         image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
-        engine_calls.NAMES_READY = 0x4BF2DB9
-    p = Program(image.Ark())
+        engine_calls.use_client()
+    a = image.Ark()
     sys.path.append(str(ROOT / "client-answers"))
     from registry import text_functions
-    text_functions(p.a)
+    text_functions(a)
+    from native_registry import Functions
+    a.native_registry = Functions(a)
+    p = Program(a)
     ask = Ask(p, args.skeleton)
     engine_calls.name_index(p.a, "None")
     family = families(args.side)
@@ -816,6 +836,9 @@ def main():
                     why = str(e).split(" < ")[0].replace("\n", " ")
                     print(f"%! {name}{prefix.rstrip(':')}\t{why}", file=out)
                     missing.append(prefix+"entry")
+                    # Keep each diagnostic intact above. Group by the last attempted receiver,
+                    # without pairing one attempt's fault with a different attempt's caller.
+                    why = re.split(r" / (?:class default|sampled|typed pointers): ", why)[-1]
                     key = re.split(r" by | at |: | \(", why)[0]
                     if " by " in why and ("access of " in why or "which nothing" in why):
                         key = why.split(" by ")[-1].split("+0x")[0] + ": " + key

@@ -80,6 +80,7 @@ pub const DXBC_OP_ISHL: u32 = 41u32
 pub const DXBC_OP_ISHR: u32 = 42u32
 pub const DXBC_OP_ITOF: u32 = 43u32
 pub const DXBC_OP_LD: u32 = 45u32
+pub const DXBC_OP_LD_MS: u32 = 46u32
 pub const DXBC_OP_LOG: u32 = 47u32
 pub const DXBC_OP_LOOP: u32 = 48u32
 pub const DXBC_OP_LT: u32 = 49u32
@@ -121,30 +122,50 @@ pub const DXBC_OP_XOR: u32 = 87u32
 pub const DXBC_OP_DCL_RESOURCE: u32 = 88u32
 pub const DXBC_OP_DCL_CB: u32 = 89u32
 pub const DXBC_OP_DCL_SAMPLER: u32 = 90u32
+pub const DXBC_OP_DCL_INPUT_PS: u32 = 98u32
+pub const DXBC_OP_DCL_INPUT_PS_SIV: u32 = 100u32
 pub const DXBC_OP_DCL_TEMPS: u32 = 104u32
 pub const DXBC_OP_DCL_INDEXABLE_TEMP: u32 = 105u32
 pub const DXBC_OP_GATHER4: u32 = 109u32
+pub const DXBC_OP_SAMPLE_POS: u32 = 110u32
+pub const DXBC_OP_SAMPLE_INFO: u32 = 111u32
 pub const DXBC_OP_DERIV_RTX_COARSE: u32 = 122u32
 pub const DXBC_OP_DERIV_RTX_FINE: u32 = 123u32
 pub const DXBC_OP_DERIV_RTY_COARSE: u32 = 124u32
 pub const DXBC_OP_DERIV_RTY_FINE: u32 = 125u32
 pub const DXBC_OP_RCP: u32 = 129u32
+pub const DXBC_OP_F32TOF16: u32 = 130u32
+pub const DXBC_OP_F16TOF32: u32 = 131u32
+pub const DXBC_OP_UBFE: u32 = 138u32
+pub const DXBC_OP_IBFE: u32 = 139u32
 pub const DXBC_OP_BFI: u32 = 140u32
+pub const DXBC_OP_BFREV: u32 = 141u32
 pub const DXBC_OP_DCL_THREAD_GROUP: u32 = 155u32
 pub const DXBC_OP_DCL_UAV_TYPED: u32 = 156u32
 pub const DXBC_OP_DCL_TGSM_RAW: u32 = 159u32
 pub const DXBC_OP_DCL_TGSM_STRUCTURED: u32 = 160u32
+pub const DXBC_OP_LD_UAV_TYPED: u32 = 163u32
 pub const DXBC_OP_STORE_UAV_TYPED: u32 = 164u32
 pub const DXBC_OP_LD_RAW: u32 = 165u32
 pub const DXBC_OP_STORE_RAW: u32 = 166u32
 pub const DXBC_OP_LD_STRUCTURED: u32 = 167u32
 pub const DXBC_OP_STORE_STRUCTURED: u32 = 168u32
-pub const DXBC_OP_ATOMIC_IADD: u32 = 171u32
+/// The first and last of the instructions that change shared numbers in one go; those from 178 on also hand back what was there.
+pub const DXBC_OP_ATOMIC_FIRST: u32 = 169u32
+pub const DXBC_OP_ATOMIC_LAST: u32 = 189u32
+pub const DXBC_OP_ATOMIC_AND: u32 = 169u32
+pub const DXBC_OP_ATOMIC_OR: u32 = 170u32
+pub const DXBC_OP_ATOMIC_XOR: u32 = 171u32
+pub const DXBC_OP_ATOMIC_IADD: u32 = 173u32
 pub const DXBC_OP_ATOMIC_UMAX: u32 = 176u32
 pub const DXBC_OP_ATOMIC_UMIN: u32 = 177u32
 pub const DXBC_OP_IMM_ATOMIC_IADD: u32 = 180u32
-pub const DXBC_OP_IMM_ATOMIC_UMAX: u32 = 185u32
-pub const DXBC_OP_IMM_ATOMIC_UMIN: u32 = 186u32
+pub const DXBC_OP_IMM_ATOMIC_AND: u32 = 181u32
+pub const DXBC_OP_IMM_ATOMIC_OR: u32 = 182u32
+pub const DXBC_OP_IMM_ATOMIC_XOR: u32 = 183u32
+pub const DXBC_OP_IMM_ATOMIC_EXCH: u32 = 184u32
+pub const DXBC_OP_IMM_ATOMIC_UMAX: u32 = 188u32
+pub const DXBC_OP_IMM_ATOMIC_UMIN: u32 = 189u32
 pub const DXBC_OP_SYNC: u32 = 190u32
 
 pub struct DxbcBindMap {
@@ -304,8 +325,15 @@ pub struct DxbcCsState {
     pub tg_y: u32
     pub tg_z: u32
     pub uav_mask: u32
-    /// `dcl_uav_typed` resource dimension per `u#` (2 = 1D, 3 = 2D, 5 = 3D).
+    /// `dcl_uav_typed` resource dimension per `u#` (1 = list, 2 = 1D, 3 = 2D, 5 = 3D).
     pub uav_dim: Vec<u32>
+    /// What each `u#` is made of (3 = signed, 4 = unsigned, else fractions).
+    pub uav_kind: Vec<u32>
+    /// Whether a `u#` is read as well as written.
+    pub uav_read: Vec<bool>
+    /// Whether single numbers of a `u#`, or of a `g#`, are changed in one go.
+    pub uav_atomic: Vec<bool>
+    pub tgsm_atomic: Vec<bool>
     pub tgsm_stride: Vec<u32>
     pub tgsm_count: Vec<u32>
     pub tgsm_is_raw: Vec<bool>
@@ -319,9 +347,13 @@ pub fn DxbcCsState.empty() -> DxbcCsState {
         tg_z: 0u32,
         uav_mask: 0u32,
         uav_dim: Vec.filled(16u64, 3u32),
-        tgsm_stride: Vec.filled(8u64, 0u32),
-        tgsm_count: Vec.filled(8u64, 0u32),
-        tgsm_is_raw: Vec.filled(8u64, false),
+        uav_kind: Vec.filled(16u64, 5u32),
+        uav_read: Vec.filled(16u64, false),
+        uav_atomic: Vec.filled(16u64, false),
+        tgsm_atomic: Vec.filled(32u64, false),
+        tgsm_stride: Vec.filled(32u64, 0u32),
+        tgsm_count: Vec.filled(32u64, 0u32),
+        tgsm_is_raw: Vec.filled(32u64, false),
     }
 }
 
@@ -390,11 +422,6 @@ pub fn dxbc_parse_sig(dxbc: [u8], chunk_off: u64, chunk_len: u64) -> Vec<DxbcSig
         let reg = std.bytes.load_u32_le(dxbc, e + 16u64)
         let mask = dxbc[e + 20u64]
         let rw_mask = dxbc[e + 21u64]
-        if reg > 31u32 {
-            sys_val = std.bytes.load_u32_le(dxbc, e + 4u64)
-            comp_type = std.bytes.load_u32_le(dxbc, e + 8u64)
-            reg = std.bytes.load_u32_le(dxbc, e + 12u64)
-        }
         out.push(DxbcSigElem { name, sem_idx, sys_val, comp_type, reg, mask, rw_mask })
     }
     out
@@ -506,6 +533,56 @@ pub fn dxbc_decode_operand(words: [u32], base: u64, ilen: u64, mut at: u64) -> O
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
 pub fn dxbc_is_decl_op(op: u32) -> bool {
     (op >= 88u32 && op <= 106u32) || (op >= 143u32 && op <= 162u32) || op == 206u32
+}
+
+/// What a shader says of the things it reads, by `t#` and `s#`.
+pub struct DxbcReads {
+    /// `dcl_resource` dimension per `t#` (1 = list, 3 = 2D, 4 = 2D of several samples, 5 = 3D, 6 = cube, 8 = 2D array, 10 = cube array).
+    pub dim: Vec<u32>
+    /// What a texel is made of per `t#` (3 = signed, 4 = unsigned, else fractions).
+    pub kind: Vec<u32>
+    /// Whether a `t#` is held against a depth, which makes it a depth picture.
+    pub depth: Vec<bool>
+    /// Whether an `s#` holds what it samples against a depth.
+    pub against: Vec<bool>
+    /// Whether a pixel's input register is the same all over a triangle.
+    pub steady: Vec<bool>
+    /// The table of constants inside the program, as bits.
+    pub table: Vec<u32>
+}
+
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn DxbcReads.empty() -> DxbcReads {
+    DxbcReads {
+        dim: Vec.filled(64u64, 3u32), kind: Vec.filled(64u64, 5u32), depth: Vec.filled(64u64, false),
+        against: Vec.filled(16u64, false), steady: Vec.filled(32u64, false), table: [],
+    }
+}
+
+/// Notes what one instruction says of the things read.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin (SM5 DXBC)
+pub fn dxbc_note_reads(mut reads: DxbcReads, words: [u32], pos: u64, ilen: u64, op: u32) {
+    let ctrl = (words[pos] >> 11u32) & 0x1fu32
+    let at = 1u64
+    if op == DXBC_OP_DCL_RESOURCE || op == DXBC_OP_DCL_INPUT_PS || op == DXBC_OP_DCL_INPUT_PS_SIV {
+        let .Some(d) = dxbc_decode_operand(words, pos, ilen, mut at) else { return }
+        let slot = d.idx0.imm.to_u64()
+        if op == DXBC_OP_DCL_RESOURCE && slot < 64u64 {
+            reads.dim[slot] = ctrl
+            if at < ilen { reads.kind[slot] = words[pos + at] & 15u32 }
+        } else if op != DXBC_OP_DCL_RESOURCE && slot < 32u64 && (ctrl & 15u32) == 1u32 {
+            reads.steady[slot] = true
+        }
+    } else if op == DXBC_OP_SAMPLE_C || op == DXBC_OP_SAMPLE_C_LZ {
+        let ext = words[pos] >> 31u32
+        while ext != 0u32 && at < ilen { ext = words[pos + at] >> 31u32; at += 1u64 }
+        for i in 0..4u32 {
+            let .Some(d) = dxbc_decode_operand(words, pos, ilen, mut at) else { return }
+            let slot = d.idx0.imm.to_u64()
+            if i == 2u32 && slot < 64u64 { reads.depth[slot] = true }
+            if i == 3u32 && slot < 16u64 { reads.against[slot] = true }
+        }
+    }
 }
 
 /// Loads the `u32` token stream from a `SHEX` or `SHDR` chunk payload (`sh_off + 8..`).
@@ -622,12 +699,26 @@ pub fn dxbc_cs_prescan_decl(mut cs: DxbcCsState, words: [u32], pos: u64, ilen: u
             if d.n_idx >= 1u32 && d.idx0.imm < 16u32 {
                 cs.uav_mask = cs.uav_mask | (1u32 << d.idx0.imm)
                 cs.uav_dim[d.idx0.imm.to_u64()] = (words[pos] >> 11u32) & 0x1fu32
+                if at < ilen { cs.uav_kind[d.idx0.imm.to_u64()] = words[pos + at] & 15u32 }
+            }
+        }
+    } else if op == DXBC_OP_LD_UAV_TYPED || (op >= DXBC_OP_ATOMIC_FIRST && op <= DXBC_OP_ATOMIC_LAST) {
+        let ext = words[pos] >> 31u32
+        let at = 1u64
+        while ext != 0u32 && at < ilen { ext = words[pos + at] >> 31u32; at += 1u64 }
+        while at < ilen {
+            let .Some(d) = dxbc_decode_operand(words, pos, ilen, mut at) else { return }
+            let slot = d.idx0.imm.to_u64()
+            if d.ty == DXBC_OTY_UAV && slot < 16u64 {
+                if op == DXBC_OP_LD_UAV_TYPED { cs.uav_read[slot] = true } else { cs.uav_atomic[slot] = true }
+            } else if d.ty == DXBC_OTY_TGSM && slot < 32u64 && op != DXBC_OP_LD_UAV_TYPED {
+                cs.tgsm_atomic[slot] = true
             }
         }
     } else if op == DXBC_OP_DCL_TGSM_RAW && ilen >= 4u64 {
         let at = 1u64
         if dxbc_decode_operand(words, pos, ilen, mut at) is .Some(d) {
-            if d.n_idx >= 1u32 && d.idx0.imm < 8u32 && at < ilen {
+            if d.n_idx >= 1u32 && d.idx0.imm < 32u32 && at < ilen {
                 let slot = d.idx0.imm.to_u64()
                 let byte_cnt = words[pos + at]
                 cs.tgsm_stride[slot] = 4u32
@@ -638,7 +729,7 @@ pub fn dxbc_cs_prescan_decl(mut cs: DxbcCsState, words: [u32], pos: u64, ilen: u
     } else if op == DXBC_OP_DCL_TGSM_STRUCTURED && ilen >= 5u64 {
         let at = 1u64
         if dxbc_decode_operand(words, pos, ilen, mut at) is .Some(d) {
-            if d.n_idx >= 1u32 && d.idx0.imm < 8u32 && at + 1u64 < ilen {
+            if d.n_idx >= 1u32 && d.idx0.imm < 32u32 && at + 1u64 < ilen {
                 let slot = d.idx0.imm.to_u64()
                 cs.tgsm_stride[slot] = words[pos + at]
                 cs.tgsm_count[slot] = words[pos + at + 1u64]

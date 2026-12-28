@@ -8,7 +8,7 @@ fn has_measure_answer(lower: str) -> bool {
         | "getunscaledcapsuleradius" | "getunscaledcapsulehalfheight" | "k2_getrootcomponent" | "setboxextent" | "setsphereradius" | "getlastmovementdesiredrotation"
         | "gethorizontaldotproductto" | "getdotproductto" | "bpgetapproachradius" | "ischaracterhardattached" | "clearcarriedcharacter"
         | "serverrequestattack" | "tamedprocessorder" | "bp_getmaxspeedmodifier" | "getcustomitemdata" | "gettaggedstring" | "updateworldindicators"
-        | "setturretmode" | "getcurrentammotype" | "getboneindex" | "doessocketexist" | "cancarrycharacter" | "getnumsplinepoints"
+        | "getcurrentammotype" | "getboneindex" | "doessocketexist" | "cancarrycharacter" | "getnumsplinepoints"
         | "isimprintplayer" | "isgameinputallowed" | "getscaledsphereradius" | "getmissiontag" | "getmaxinventoryitems" | "getallowedpaintingcolorregion"
         | "getnumavailablepassengerseats" | "gettargetinglocation" | "getworldlocationatsplinepoint" | "getdinoids" | "isdeadordying"
         | "getplayerviewpoint" | "getactoreyesviewpoint" | "getpawnviewlocation" | "getcharacterviewlocationanddirection"
@@ -274,9 +274,6 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             host.keep(id, "ServerCachedWorldIndicators", move marks)
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetTurretMode
-        // @runs APrimalDinoCharacter::SetTurretMode
-        "setturretmode" => if host.is_a(id, "PrimalDinoCharacter") { .Some(host.raise(id, "SetTurretMode", [.Bool(first.as_bool())]) ?? .Bool(false)) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalStructureTurretBallista::GetCurrentAmmoType CurrentAmmoItemTemplate, AmmoItemTemplate
         "getcurrentammotype" => {
             let now = host.held(id, "CurrentAmmoItemTemplate")

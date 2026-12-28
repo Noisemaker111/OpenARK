@@ -65,40 +65,15 @@ pub fn gpu_eye_frame_state(pp: [u8]) -> GpuEyeState {
     st
 }
 
-/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FLUTBlenderPS<1>, FLUTBlenderPS<2>
-priv fn eye_patch_flat_in2(wgsl: str) -> str {
-    let needle = "@location(2) in2: vec4<f32>"
-    let rep = "@location(2) @interpolate(flat) in2: vec4<f32>"
-    let wb = std.bytes.of_str(wgsl); let nb = std.bytes.of_str(needle)
-    let wl = wb.len(); let nl = nb.len()
-    let p = 0u64
-    while p + nl <= wl {
-        if wb[p] == nb[0u64] {
-            let eq = true
-            for j in 1u64..nl { if wb[p + j] != nb[j] { eq = false; break } }
-            if eq {
-                let out = std.bytes.Bytes.with_capacity(wl + 32u64)
-                for i in 0u64..p { out.push_byte(wb[i]) }
-                out.push_str(rep)
-                for i in (p + nl)..wl { out.push_byte(wb[i]) }
-                return std.text.from_utf8_lossy(out.view_of())
-            }
-        }
-        p += 1u64
-    }
-    wgsl.clone()
-}
-
 /// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin
-priv fn eye_compile_gsc(gsc: str, name: str, entry: str, flat_in2: bool) -> u64 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+priv fn eye_compile_gsc(gsc: str, name: str, entry: str) -> u64 needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
     let .Some(dx) = dxbc_find_in_global_cache(gsc, name) else { return 0u64 }
     let bm = DxbcBindMap {
         cb_group: 0u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 32u32,
         samp_group: 0u32, samp_binding_base: 16u32, entry_name: entry.clone(),
         use_explicit_bindings: false, preserve_cb_layout: true,
     }
-    let .Some(w0) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return 0u64 }
-    let wgsl = if flat_in2 { eye_patch_flat_in2(w0) } else { w0 }
+    let .Some(wgsl) = dxbc_to_wgsl_cached(dx.view_of(), bm) else { return 0u64 }
     wgpu_create_shader_str(wgsl)
 }
 
@@ -138,7 +113,7 @@ pub fn gpu_eye_init(pvs: GpuPostVsState) -> GpuEyeState needs { std.sys.Env, std
 
     let h_tex = WgpuFfi.create_texture(16u32, rows, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, WGPU_TEX_STORAGE | WGPU_TEX_BINDING, 0u32)
     let h_view = WgpuFfi.create_view(h_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
-    let hist_cs = eye_compile_gsc(gsc, "FPostProcessHistogramCS", "cs_hist_dxbc", false)
+    let hist_cs = eye_compile_gsc(gsc, "FPostProcessHistogramCS", "cs_hist_dxbc")
     if hist_cs != 0u64 && h_view != 0u64 {
         let hb = std.bytes.Bytes.with_capacity(72u64)
         wgpu_bgl_push_buf(mut hb, 0u32, WGPU_STAGE_COMPUTE)
@@ -157,7 +132,7 @@ pub fn gpu_eye_init(pvs: GpuPostVsState) -> GpuEyeState needs { std.sys.Env, std
     }
 
     // 2. FPostProcessHistogramReducePS + FPostProcessVS
-    let red_ps = eye_compile_gsc(gsc, "FPostProcessHistogramReducePS", "fs_hr_dxbc", false)
+    let red_ps = eye_compile_gsc(gsc, "FPostProcessHistogramReducePS", "fs_hr_dxbc")
     if red_ps != 0u64 && pvs.pp_vs_shader != 0u64 && pvs.vs_bgl != 0u64 && h_view != 0u64 {
         let rb = std.bytes.Bytes.with_capacity(96u64)
         wgpu_bgl_push_buf(mut rb, 0u32, WGPU_STAGE_FRAGMENT)
@@ -190,7 +165,7 @@ pub fn gpu_eye_init(pvs: GpuPostVsState) -> GpuEyeState needs { std.sys.Env, std
     }
 
     // 3. FPostProcessEyeAdaptationPS + FPostProcessVS
-    let eye_ps = eye_compile_gsc(gsc, "FPostProcessEyeAdaptationPS", "fs_eye_dxbc", false)
+    let eye_ps = eye_compile_gsc(gsc, "FPostProcessEyeAdaptationPS", "fs_eye_dxbc")
     if eye_ps != 0u64 && pvs.pp_vs_shader != 0u64 && pvs.vs_bgl != 0u64 && st.red_view != 0u64 {
         let eb2 = std.bytes.Bytes.with_capacity(48u64)
         wgpu_bgl_push_buf(mut eb2, 0u32, WGPU_STAGE_FRAGMENT)
@@ -220,7 +195,7 @@ pub fn gpu_eye_init(pvs: GpuPostVsState) -> GpuEyeState needs { std.sys.Env, std
         wgpu_rpipe_push_target(mut ldesc, WGPU_FMT_RGBA8_UNORM, WGPU_WRITE_ALL, false, 0u32,0u32,0u32,0u32,0u32,0u32)
         let lve = std.bytes.of_str("vs_lut_dxbc")
 
-        let lut1_ps = eye_compile_gsc(gsc, "FLUTBlenderPS<1>", "fs_lut_dxbc", true)
+        let lut1_ps = eye_compile_gsc(gsc, "FLUTBlenderPS<1>", "fs_lut_dxbc")
         if lut1_ps != 0u64 {
             let lb = std.bytes.Bytes.with_capacity(24u64); wgpu_bgl_push_buf(mut lb, 0u32, WGPU_STAGE_FRAGMENT)
             let lbgl = WgpuFfi.create_bgl(lb.view_of()); let lpl = wgpu_create_pipeline_layout_2(lbgl, pvs.lut_vs_bgl)
@@ -233,7 +208,7 @@ pub fn gpu_eye_init(pvs: GpuPostVsState) -> GpuEyeState needs { std.sys.Env, std
             let lg = std.bytes.Bytes.with_capacity(32u64); wgpu_bg_push_buf(mut lg, 0u32, lcb, 0u64, 33u64 * 16u64)
             st.lut_bg = WgpuFfi.create_bg(lbgl, lg.view_of())
         }
-        let lut2_ps = eye_compile_gsc(gsc, "FLUTBlenderPS<2>", "fs_lut2_dxbc", true)
+        let lut2_ps = eye_compile_gsc(gsc, "FLUTBlenderPS<2>", "fs_lut2_dxbc")
         if lut2_ps != 0u64 {
             st.lut_strip_tex = WgpuFfi.create_texture(256u32, 16u32, 1u32, 1u32, WGPU_DIM_2D, WGPU_FMT_RGBA8_UNORM, WGPU_TEX_BINDING | WGPU_TEX_COPY_DST, 0u32)
             let strip_v = WgpuFfi.create_view(st.lut_strip_tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
