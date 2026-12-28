@@ -40,14 +40,16 @@ bash tools/native-answers.sh client /var/tmp/native/answers/batch.tsv --limit 15
 ```
 
 The client walks distinct function names on the player-facing list, excluding packages, wire records, shaders and the
-separate cloud library. Existing answer sheets win. The server uses its own list with the same command and server in
+separate cloud library. A direct answer header owns a name. Seeing it called from a different subject
+does not replace its direct questions. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
 functions with earlier answers. Successful questions run twice with different contents in unused registers
 and the stack area around the call. The inputs, effects and path through the function must be identical.
 A difference means the frame was incomplete. It cannot be published. Add --program to search beyond the list and to include functions
 already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
 identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
-cannot read stops that input. The report groups failures by their first cause. The first functions are leaves with the most distinct direct callers.
+cannot read stops that input. The report groups failures by their first cause. The asker takes turns across list families, starting with the leaves with most distinct callers
+in each. Repeat --family to select several families. Use --overloads to ask only overloaded names.
 A %! line says exactly what stopped one. A %? line lists conditional edges no successful run took as offsets within
 the function, from the end of the jump to the next instruction. The two coverage counts here are entry plus edges.
 No coverage claim is made about untried inputs.
@@ -62,6 +64,12 @@ A void pointer can still have a fixed range of bytes. In a straight-line leaf th
 register through copies and stack slots. If the function addresses one contiguous range at constant offsets,
 only that range is initialized. The frame holds its offset and byte values before and after. An indexed access
 or a call cannot supply a fixed range this way.
+
+An overloaded name keeps a single sheet. Each signature has its own entry and edges. In the input, ^2 after
+the binding selects the second distinct body in ascending (RVA, size, decorated name) order for that build.
+The Blood reader removes that selector and calls the implementation by the key Class::Method#2. It never
+guesses a short script name for an overload. A missing signature has a %! reason, and #2:entry in the %?
+line if another signature answered. Count the name once, and report a match only on the inputs asked.
 
 The frame... column carries a length and pairs of bytes, low byte first, through the existing numeric sheet. An input
 starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
