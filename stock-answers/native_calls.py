@@ -19,6 +19,8 @@ class Calls:
         self.last = None
         self.heard = []
         self.names = {}
+        self.entered = []
+        self.parent = None
 
     @lru_cache(maxsize=65536)
     def transfer(self, address, length):
@@ -75,6 +77,16 @@ class Calls:
             size = self.a.uc.reg_read(X.UC_X86_REG_RAX)
             self.heard.append(f">__chkstk({size})")
             return
+        # The child runs with its own return address on the stack. Discard the
+        # previous invocation on return, including a sibling reusing the same slot.
+        stack = self.a.uc.reg_read(X.UC_X86_REG_RSP)
+        while self.entered and self.entered[-1][0] <= stack:
+            self.entered.pop()
+        self.parent = None
+        if self.entered:
+            _, caller, obj = self.entered[-1]
+            if obj and self.a._function_at(last[0]-BASE) == caller:
+                self.parent = caller, obj
         try:
             name, symbol = self.p.callee(address-BASE, self.frame)
         except Unanswered:
@@ -88,6 +100,7 @@ class Calls:
             sig = self.p.prototype(address-BASE, name, symbol)
         except Unanswered as error:
             raise Unanswered(f"no call signature for {name}: {error}") from None
+        self.entered.append((stack, address-BASE, self.a.arg(0) if sig.member else None))
         args = self.arguments(sig, self.forwarded(*last))
         self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
 
