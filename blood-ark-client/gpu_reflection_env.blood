@@ -125,7 +125,8 @@ fn sh(row: u32, n: vec3<f32>) -> vec3<f32> {
   if (id > 0.5) { id -= 0.5; }
   let model = u32(id * 14.0);
   if (model == 0u) { discard; }
-  let n = normalize(textureLoad(t_nrm, px, 0).xyz * 2.0 - 1.0);
+  // The G-buffer's normals are Y-up; the harmonics and the cubemaps are ARK's Z-up.
+  let n = normalize(textureLoad(t_nrm, px, 0).xzy * 2.0 - 1.0);
   var metal = b.x;
   if (model == 2u || model == 3u || model == 5u || model == 6u) { metal = 0.0; }
   let base = textureLoad(t_alb, px, 0).rgb;
