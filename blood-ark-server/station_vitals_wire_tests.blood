@@ -54,10 +54,11 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
     let steam = srv.metadata[ai].steam_id
 
     let polls = 3u64
+    let start_x = srv.actors.px[ai]
     let stations = [STRUCT_COOKED_STATION_FIRST, STRUCT_COOKED_STATION_FIRST + 1u16, STRUCT_COOKED_STATION_FIRST + 2u16]
     for n in 0..3u64 {
         let kind = stations[n]
-        let at = Vec3.new(srv.actors.px[ai] + 400.0f32 * (n + 1u64).to_f32(), srv.actors.py[ai], srv.actors.pz[ai])
+        let at = Vec3.new(start_x + 400.0f32 * (n + 1u64).to_f32(), srv.actors.py[ai], srv.actors.pz[ai])
         let req = PlaceStructureRequest {
             kind, build_location: at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(),
             snap_point_cycle: 0i32, want_snap: false, owner_tribe_id: team, owner_steam_id: steam,
@@ -65,6 +66,8 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
         assert srv.structures.place_structure(req, "Smith", "Tribe of Smith", srv.collision, mut srv.guid_cache) is .Placed { .. }
         let si = srv.structures.structures.len() - 1u64
         assert structure_kind_from_item_kind(structure_spec(kind).item_kind) == kind
+        // Who asks a station for something stands at it.
+        srv.actors.px[ai] = at.x - 100.0f32
         let guid = srv.structures.structures[si].inv_guid
         let want = station_recipe(mut srv, kind)
         assert want != ITEM_NONE
@@ -134,6 +137,7 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
         assert made >= 1u32
         assert srv.inventories[ai].count_kind(want) == 0u32
     }
+    srv.actors.px[ai] = start_x
     assert structure_spec(STRUCT_COOKED_STATION_FIRST + 2u16).max_health == 2500.0f32
 
     // The Industrial Forge and Grill run from the same cooked fuel and craft lists.

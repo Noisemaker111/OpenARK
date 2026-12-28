@@ -383,10 +383,10 @@ fn cooked_inventory_template(roots: ArkMapRoots, class_path: str) -> Option<(blo
 
 /// The two native inventory classes a Blueprint can extend.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent, UPrimalInventoryComponent_Static
-priv fn is_native_inventory(name: str) -> bool { name == "PrimalInventoryComponent" || name == "PrimalInventoryComponent_Static" }
+fn is_native_inventory(name: str) -> bool { name == "PrimalInventoryComponent" || name == "PrimalInventoryComponent_Static" }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70), UObjectBaseUtility::IsA on UPrimalInventoryComponent
-priv fn is_cooked_inventory_class(roots: ArkMapRoots, package_path: str) -> bool needs { std.sys.Fs } {
+fn is_cooked_inventory_class(roots: ArkMapRoots, package_path: str) -> bool needs { std.sys.Fs } {
     let cur = package_path.clone()
     for _ in 0..12 {
         if !cur.starts_with("/Game/") { break }

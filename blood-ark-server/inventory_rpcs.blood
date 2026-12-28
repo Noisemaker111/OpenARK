@@ -205,8 +205,7 @@ priv fn ArkServer.bulk_stacks(srv: ArkServer, inv: ActorInventory, folder: str, 
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation (0x00e5bb20), ServerTransferAllFromRemoteInventory_Implementation (0x00e59000)
 priv fn ArkServer.transfer_all(mut srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid, outward: bool, folder: str, name_filter: str) needs { std.sys.Fs } {
     let .Some(other) = srv.inventory_ref(comp) else { return }
-    if outward && (other is .Bag { .. } || other is .Crate { .. }) { return }
-    if srv.inventory_access(ai, comp) != .Some(true) { return }
+    if !srv.may_look_into(ai, other) { return }
     let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
     let pawn_owned = other is .Structure { .. } || other is .Actor { .. }
     if pawn_owned {
@@ -249,8 +248,8 @@ priv fn ArkServer.drop_all(mut srv: ArkServer, pi: u64, ai: u64, remote: Option<
     let now = srv.world_time_secs()
     if srv.environment.drop_all_secs.lookup(steam) is .Some(last) && now - last < DROP_ALL_COOLDOWN_SECS { return }
     let owner: u64 = if remote is .Some(comp) {
-        if srv.inventory_access(ai, comp) != .Some(true) { return }
         let .Some(.Actor { i }) = srv.inventory_ref(comp) else { return }
+        if !srv.may_look_into(ai, .Actor { i }) || srv.bag_settings(.Actor { i }).on("bDisableDropAllItems") { return }
         i
     } else { ai }
     srv.environment.drop_all_secs.insert(steam, now)
@@ -340,28 +339,14 @@ priv fn ArkServer.swap_items(mut srv: ArkServer, pi: u64, ai: u64, comp: Network
     }
 }
 
-/// The class name of the inventory component at `at`, when it can repair at all.
-/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowRepairingItems (0x00768220)
-priv fn ArkServer.repairing_class(srv: ArkServer, ai: u64, at: InventoryRef) -> Option<str> {
-    match at {
-        .Actor { i } => if i == ai { .Some("") } else { .None }
-        .Structure { i } => {
-            let .Some(station) = cooked_station(srv.structures.structures[i].kind) else { return .None }
-            if station.role != ROLE_CRAFT { return .None }
-            // The component is named `<class stem>_C1` on the Blueprint.
-            let component = station.inventory_component
-            if component.ends_with("1") { .Some(component[0u64..component.len() - 1u64].clone()) } else { .Some(component.clone()) }
-        }
-        _ => .None
-    }
-}
-
 /// Queues a repair of `item`; it takes the cooked share of the full repair time and is paid as it starts.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRepairItem_Implementation (0x00e56d40), UPrimalInventoryComponent::ServerRepairItem (0x0077a720)
 priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid, item: ItemNetId) needs { std.sys.Fs } {
     let .Some(at) = srv.named_inventory(pi, ai, comp) else { return }
-    if comp != srv.peers[pi].inv_comp_guid && srv.inventory_access(ai, comp) != .Some(true) { return }
-    let .Some(class) = srv.repairing_class(ai, at) else { return }
+    if at != own_bag(ai) {
+        // Mending in another's inventory has a switch of its own.
+        if !srv.bag_settings(at).on("bAllowRemoteRepairing") || !srv.may_look_into(ai, at) { return }
+    }
     srv.refresh_inventory(at, .Some(pi))
     let inv: ActorInventory = match at {
         .Actor { i } => srv.inventories[i].clone()
@@ -375,16 +360,14 @@ priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
     for j in 0..inv.craft_queue.len() {
         if inv.craft_queue[j].repair == .Some(item) { return }
     }
-    if inv.craft_queue.len() >= CRAFT_QUEUE_ENTRIES { return }
+    if !inv.takes_an_entry() { return }
     let s = srv.item_settings(it.kind)
     if !s.on("bUseItemDurability") || !s.on("bAllowRepair") { return }
-    // Some things are only mended at the bench they are made at.
-    let benches = s.list("CraftingRequiresInventoryComponent")
-    let fits = for b in 0..benches.len() { if after_last_dot(benches[b].as_text()) == class { break true } } else { benches.is_empty() }
-    if !fits {
-        srv.log_net("[net-repair] pi=$pi ${item_name(it.kind)} needs ${benches[0].as_text()}")
+    if !srv.can_make_at(at, it.kind, true) {
+        srv.log_net("[net-repair] pi=$pi ${item_name(it.kind)} is not mended here")
         return
     }
+    srv.set_bench(at)
     let .Some(ri) = srv.recipes.index_of(it.kind) else {
         srv.log_net("[net-repair] pi=$pi ${item_name(it.kind)} has no cooked recipe to repair from")
         return
