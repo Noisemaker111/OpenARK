@@ -130,6 +130,7 @@ pub fn DinoAnimFacts.startle_for(f: DinoAnimFacts, on_left: bool, flying: bool, 
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx (0x004f2a80) bReplicate, ClientPlayAnimation NetMulticast
 fn ArkServer.show_dino_anim(mut srv: ArkServer, i: u64, montage: str, to_owner: bool) {
     if montage.is_empty() { return }
+    srv.note_play(i, montage, false, false)
     let guid = srv.montage_guid(montage)
     for q in 0..srv.peers.len() {
         let _ = srv.send_dino_rpc(q, i, "ClientPlayAnimation", [

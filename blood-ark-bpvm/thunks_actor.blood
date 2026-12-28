@@ -37,7 +37,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "getplayerviewpoint" | "gethud" | "getplayerowner"
         | "deprojectscreenpositiontoworld" | "getmouseposition" | "isinputkeydown"
         | "clientplaycamerashake" | "drawtexture" | "getsocketlocation" | "getsocketrotation"
-        | "getsockettransform" | "getcurrentmontage" | "clientsendnetexeccommandtoserver"
+        | "getsockettransform" | "clientsendnetexeccommandtoserver"
         | "getmovementcomponent" | "getmovementbase" | "setmovementmode" | "getphysicsvolume"
         | "launchcharacter"
         // SceneComponent & ActorComponent
@@ -65,8 +65,8 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "settextureparametervalue" | "setstaticmesh" | "setskeletalmesh"
         | "setmasterposecomponent" | "setaniminstanceclass" | "getaniminstance"
         | "getowningactor" | "getowningcomponent" | "getcurvevalue"
-        | "getanimassetplayertimefromend" | "montage_play" | "montage_stop"
-        | "montage_isplaying" | "settemplate" | "setvectorparameter" | "setfloatparameter"
+        | "getanimassetplayertimefromend"
+        | "settemplate" | "setvectorparameter" | "setfloatparameter"
         | "setcolorparameter" | "play" | "stop" | "isplaying" | "fadein" | "fadeout"
         | "setvolumemultiplier" | "setpitchmultiplier" | "setsound" | "setlightcolor"
         | "setintensity" | "playfromstart" | "reverse" | "reversefromend" | "setplayrate"
@@ -632,7 +632,6 @@ pub fn call_actor_thunk(
         "getsocketlocation" => .Some(.Vector(match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }))
         "getsocketrotation" => .Some(.Rotator(match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }))
         "getsockettransform" => .Some(.Transform(match target { .Some(id) => host.get_actor_transform(id), .None => Transform.identity() }))
-        "getcurrentmontage" => .Some(.Object(.None))
         "clientsendnetexeccommandtoserver" => {
             host.replication_events.push("net_exec:${arg_at(args, 0).as_str_value()}")
             .None
@@ -736,7 +735,7 @@ pub fn call_actor_thunk(
         | "play" | "stop" | "fadein" | "fadeout" | "setvolumemultiplier" | "setpitchmultiplier"
         | "setsound" | "setlightcolor" | "setintensity" | "playfromstart" | "reverse"
         | "reversefromend" | "setplayrate" | "setnewtime" | "setposition"
-        | "bpdrawtextcentered" | "setdrawcolor" | "montage_stop" => .None
+        | "bpdrawtextcentered" | "setdrawcolor" => .None
         "getmaterial" => .Some(.Object(match target { .Some(id) => host.material_at(id, arg_at(args, 0).as_i32()), .None => .None }))
         "getbasematerial" => .Some(.Object(target))
         // Its own where the part tells of one, and otherwise one made when first asked for.
@@ -755,8 +754,8 @@ pub fn call_actor_thunk(
         "getowningcomponent" | "getparent" => {
             .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
         }
-        "getcurvevalue" | "getanimassetplayertimefromend" | "montage_play" => .Some(.Float(0.0f32))
-        "montage_isplaying" | "isplaying" => .Some(.Bool(false))
+        "getcurvevalue" | "getanimassetplayertimefromend" => .Some(.Float(0.0f32))
+        "isplaying" => .Some(.Bool(false))
 
         // --- Headless UMG Widget thunks ---
         "getowningplayer" => {

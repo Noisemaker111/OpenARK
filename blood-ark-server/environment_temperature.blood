@@ -298,6 +298,7 @@ fn ArkServer.play_survivor_montage(mut srv: ArkServer, pi: u64, property: str) n
 /// Plays the cooked montage `package` on survivor `pi`, for them and for everyone who sees them.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx (0x004f2a80) ClientPlayAnimation
 fn ArkServer.play_montage(mut srv: ArkServer, pi: u64, package: str) {
+    if srv.peers[pi].player_actor_idx is .Some(ai) { srv.note_play(ai, package, false, true) }
     let guid = srv.montage_guid(package)
     let args: Vec<RepPropValue> = [.Object { v: guid }, .Float { v: 1.0f32 }, .Name { v: .Hardcoded { index: 0u32 } }, .Bool { v: true }, .Bool { v: false }]
     let own = Vec.with_capacity<RepPropValue>(args.len())

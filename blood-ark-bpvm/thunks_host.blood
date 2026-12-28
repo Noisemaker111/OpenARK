@@ -489,6 +489,11 @@ pub struct ArkNativeHost {
     pub float_curves: Map<u64, Vec<(f32, f32)>>
     pub pending_deferred_spawns: Map<u64, Transform>
     pub pending_kill: Set<u64>
+    /// What each animated body plays, by its `AnimScriptInstance`, and what of that is for everyone to see (animation_life.blood).
+    pub animated: Map<u64, AnimatedBody> = Map.new<u64, AnimatedBody>()
+    pub plays_shown: Vec<ShownPlay> = []
+    /// The animations played whose files nobody has read yet.
+    pub unread_animations: Vec<str> = []
     /// The actors `begin_life` has put in the world.
     begun: Set<u64> = Set.new<u64>()
     /// Those of them that have a script for every tick and nobody else to run it.
@@ -894,6 +899,7 @@ pub fn ArkNativeHost.get_object_path_name(host: ArkNativeHost, id: ObjectId) -> 
     if host.actor_paths.get_view(id.id) is .Some(p) {
         return p.to_owned()
     }
+    if host.memory.asset_paths.get_view(id.id) is .Some(p) { return p.to_owned() }
     if host.memory.objects.get_view(id.id) is .Some(obj) {
         if !obj.name.is_empty() {
             return "/Game/PersistentLevel.${obj.name}"
@@ -1603,6 +1609,7 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || has_script_tool(lower)
         || has_shot_native(lower)
         || has_octree_native(lower)
+        || has_animation_native(lower)
         || has_weapon_native(lower)
         || has_structure_thunk(lower)
         || has_dino_ai_thunk(lower)
@@ -1683,7 +1690,7 @@ fn ArkNativeHost.call_native_in(
 
 /// The families of engine functions a call is looked for in, in this order.
 const PLAIN: u8 = 18u8
-const ANSWERED_NOWHERE: u8 = 20u8
+const ANSWERED_NOWHERE: u8 = 22u8
 
 priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Option<ObjectId>, func_name: str, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     match family {
@@ -1710,6 +1717,7 @@ priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Op
         16u8 => call_structure_thunk(mut host, target, lower, args)
         19u8 => call_dino_ai_thunk(mut host, target, lower, args)
         17u8 => call_engine_answer(mut host, target, lower, mut args)
+        21u8 => call_animation_native(mut host, target, lower, mut args)
         10u8 => match unanswered_event(lower) { .Some(nothing) => .Some(.Some(nothing)), .None => .None }
         _ => .None
     }

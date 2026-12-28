@@ -731,6 +731,10 @@ pub struct MemoryHost {
     starts: Map<str, Vec<PropertyEntry>>
     pub objects: Map<u64, ObjectInstance>
     pub named_objects: Map<str, ObjectId>
+    /// Where the cooked file is that an object stands for.
+    pub asset_paths: Map<u64, str>
+    /// The montages named so far whose files nobody has read yet.
+    pub unread_montages: Vec<str>
     pub structs: Map<str, Vec<StructFieldDef>>
     pub functions: Vec<CompiledFunction>
     /// Whether packages loaded from now on leave their functions uncompiled until one is called.
@@ -756,6 +760,8 @@ priv fn memory_host_empty() -> MemoryHost {
         starts: Map.new(),
         objects: Map.new(),
         named_objects: Map.new(),
+        asset_paths: Map.new(),
+        unread_montages: [],
         structs: Map.new(),
         functions: [],
         compiles_when_called: false,

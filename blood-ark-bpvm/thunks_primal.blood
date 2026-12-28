@@ -18,7 +18,7 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "getvalueasbool" | "getvalueasint" | "getvalueasfloat" | "getvalueasobject" | "getvalueasvector"
         | "isshootercharacter" | "isowningclient" | "isalliedwithotherteam"
         | "getdinovelocity" | "getdefaultmovementspeed" | "bpnetsetcharactermovementvelocity"
-        | "bpnetaddcharactermovementimpulse" | "ismontageplaying"
+        | "bpnetaddcharactermovementimpulse"
         | "getcharacterviewlocationanddirection" | "modifycurrentstatusvalue"
         | "getownercontroller" | "getplayercharacter" | "getshooterhud" | "getpawnowner"
         | "gettargetingteam" | "settargetingteam" | "getcharacterstatuscomponent" | "setmyinventorycomponent"
@@ -40,10 +40,10 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"
         | "getweapon" | "getweaponmesh" | "islocallycontrolledbyplayer" | "isfirstperson"
         | "isusingshield" | "islocallyowned" | "bpstartequippednotify"
-        | "getweapondamagemultiplier" | "setammoinclip" | "stopanimex" | "stopweaponanimation"
+        | "getweapondamagemultiplier" | "setammoinclip" | "stopweaponanimation"
         | "getviewdirection" | "isclimbinghanging" | "releaseclimbinganchor"
         | "bpattachedrootcomponent" | "levelupplayeraddedstat" | "setboundsscale"
-        | "getviewlocation" | "playanimex" | "getpassengersandseatindexes" | "getdinodata"
+        | "getviewlocation" | "getpassengersandseatindexes" | "getdinodata"
         | "getdinodescriptivename" | "hidegrenade"
         // PrimalCharacterStatusComponent
         | "bpgetcurrentstatusvalue" | "bpgetmaxstatusvalue" | "bpgetpercentstatusvalue"
@@ -345,7 +345,6 @@ pub fn call_primal_thunk(
             }
             .None
         }
-        "ismontageplaying" => .Some(.Bool(false))
         "getcharacterviewlocationanddirection" => {
             let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
             let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
@@ -1101,7 +1100,7 @@ pub fn call_primal_thunk(
         | "forceupdatecolorsets" | "assertcolornames" | "refreshcolorization"
         | "clearcarriedcharacter" | "clearpassengers" | "setstasiscomponentradius"
         | "bpresetclone" | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"
-        | "bpstartequippednotify" | "stopanimex" | "stopweaponanimation"
+        | "bpstartequippednotify" | "stopweaponanimation"
         | "releaseclimbinganchor" | "bpattachedrootcomponent" => .None
         // Somebody near looked at its body within six seconds. A world that keeps no such time has everybody near.
         // @derived ShooterGameServer.pdb APrimalCharacter::IsMeshGameplayRelevant
@@ -1163,11 +1162,6 @@ pub fn call_primal_thunk(
         "setboundsscale" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "BoundsScale", .Float(arg_at(args, 0).as_f32())) }
             .None
-        }
-        "playanimex" => {
-            if target is .Some(id) { host_set_prop_quiet(mut host, id, "__LastAnimEx", .Name(arg_at(args, 0).as_str_value())) }
-            // How long it plays: nothing without one, and how long ours are is not known here.
-            .Some(.Float(0.0f32))
         }
         "getpassengersandseatindexes" => {
             let passengers: Vec<Value> = []
