@@ -3,6 +3,7 @@
 # each whether all it does is the same (docs/script-answers.md):
 #   bash tools/script-answers.sh                       all of them: 20 minutes on 4 cores
 #   bash tools/script-answers.sh Dodo_Character_BP     the classes with this in their path
+#   bash tools/script-answers.sh "moving bodies"       every animation blueprint, with what only a player's own game runs
 #   bash tools/script-answers.sh --share 3 10          one part of 10, as GitHub does it (.github/workflows/scripts.yml)
 #   bash tools/script-answers.sh --ours                only our half again, on what ARK's half wrote last time
 # Verdicts go to stock-answers/script-verdicts.tsv; what differs, by the native function a fix would be in, is printed.

@@ -2,8 +2,6 @@
 /// names (`AttachedComponentClass` in the map package) gives the replenish window and how far
 /// players and structures hold it off.
 /// `foliage_net.blood` tells clients.
-///
-/// Not built: yields and node health still come from the built-in table.
 namespace blood_ark_server
 
 pub const RESPAWN_RETRY_SECS: f32 = 1.0f32
@@ -228,11 +226,18 @@ fn outer_names(cache: NetGuidCache, guid: NetworkGuid) -> Vec<str> {
     out
 }
 
-/// Seconds inside the cooked window, spread by node and by how often it has been emptied.
+/// How long an emptied node stays away: between half of its class's shortest and half of its longest time, by `roll` (0 to 1).
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50) NextReplenishInterval, AShooterGameMode::ServerConstructedFoliageHiddenAttachedComponent (0x00cf49b0) for one a save says is empty
+pub fn HarvestRespawn.stays_away(rule: HarvestRespawn, roll: f32) -> f32 {
+    let low = rule.min_secs * 0.5f32
+    low + (rule.max_secs * 0.5f32 - low) * roll
+}
+
+/// A node's own time to stay away, spread by node and by how often it has been emptied.
 /// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50)
 pub fn respawn_delay(rule: HarvestRespawn, node_id: u32, depletion: u64) -> f32 {
     let spread = ((node_id.to_u64().wrapping_mul(2654435761u64) ^ depletion.wrapping_mul(40503u64)) % 1000u64).to_u32().to_f32() / 1000.0f32
-    rule.min_secs + (rule.max_secs - rule.min_secs) * spread
+    rule.stays_away(spread)
 }
 
 /// Gives every node emptied since the last tick its component's own timer.
@@ -344,15 +349,21 @@ fn ArkServer.respawn_is_crowded(srv: ArkServer, rule: HarvestRespawn, at: Vec3) 
     false
 }
 
-/// A due node stays away while it is crowded, and is asked about again a moment later.
+/// A due node stays away while it is crowded, and is asked about again a moment later. On Lost Island its whole wait starts over.
 /// @derived ShooterGameServer.pdb AShooterGameMode::CheckForRepopulation (0x00cf4ad0)
 pub fn ArkServer.hold_crowded_respawns(mut srv: ArkServer, dt: f32) {
+    let lost_island = srv.a2s_state.map_name == "LostIsland"
     for d in 0..srv.foliage.depleted_indices.len() {
         let ni = srv.foliage.depleted_indices[d].to_u64()
         if srv.foliage.nodes[ni].regrow_timer > dt { continue }
         let .Some(rule) = srv.respawns.holds.lookup(srv.foliage.nodes[ni].node_id) else { continue }
         let at = Vec3.new(srv.foliage.nodes[ni].x, srv.foliage.nodes[ni].y, srv.foliage.nodes[ni].z)
-        if srv.respawn_is_crowded(rule, at) { srv.foliage.nodes[ni].regrow_timer = dt + RESPAWN_RETRY_SECS }
+        if !srv.respawn_is_crowded(rule, at) { continue }
+        let id = srv.foliage.nodes[ni].node_id
+        srv.foliage.nodes[ni].regrow_timer = if lost_island {
+            let tired = match srv.respawns.tired.lookup(id) { .Some(was) => was.effect, .None => 0.0f32 }
+            dt + rule.tired_wait(respawn_delay(rule, id, srv.foliage.total_depletions), tired)
+        } else { dt + RESPAWN_RETRY_SECS }
     }
 }
 
