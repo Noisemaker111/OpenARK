@@ -35,7 +35,9 @@ priv fn SoundFiles.read_cue(mut f: SoundFiles, package: str) -> Result<SoundCue,
             let wave = sound_wave_of(d.exports[i].props, package)
             // Played by itself a wave keeps its own word on repeating, which a cue takes from its node.
             let node = SoundNode { kind: .WavePlayer, wave: 0i64, again: wave.looping }
-            let cue = SoundCue { first: 0i64, volume: 1.0f32, nodes: [node], waves: [wave] }
+            let lasts = if wave.looping { 10000.0f32 } else { wave.lasts }
+            let cue = SoundCue { first: 0i64, volume: 1.0f32, nodes: [node], waves: [wave], lasts: lasts }
+            cue.crowd_of(d.exports[i].props)
             if f.falloff(d.exports[i].props) is .Some(near) { cue.falloff = .Some(near) }
             cue.class = f.class(drop_ref(drop_prop(d.exports[i].props, "SoundClassObject")), package)
             if cue.class is .Some(k) { cue.group = .Some(f.board.now[k]) }
@@ -49,7 +51,8 @@ priv fn SoundFiles.read_cue(mut f: SoundFiles, package: str) -> Result<SoundCue,
 /// @derived ShooterGame.pdb USoundCue, USoundCue::GetAttenuationSettingsToApply
 priv fn SoundFiles.cue_of(mut f: SoundFiles, d: DropDump, at: u64, package: str) -> Result<SoundCue, str> needs { std.sys.Fs } {
     let props = d.exports[at].props.clone()
-    let cue = SoundCue { volume: drop_num(drop_prop(props, "VolumeMultiplier"), 0.75f32), pitch: drop_num(drop_prop(props, "PitchMultiplier"), 1.0f32) }
+    let cue = SoundCue { volume: drop_num(drop_prop(props, "VolumeMultiplier"), 0.75f32), pitch: drop_num(drop_prop(props, "PitchMultiplier"), 1.0f32), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32) }
+    cue.crowd_of(props)
     if f.falloff(props) is .Some(near) { cue.falloff = .Some(near) }
     cue.class = f.class(drop_ref(drop_prop(props, "SoundClassObject")), package)
     if cue.class is .Some(k) { cue.group = .Some(f.board.now[k]) }
@@ -72,6 +75,15 @@ priv fn SoundFiles.cue_of(mut f: SoundFiles, d: DropDump, at: u64, package: str)
     }
     cue.first = place.lookup(drop_ref_name(drop_ref(drop_prop(props, "FirstNode")))) ?? -1i64
     .Ok(cue)
+}
+
+/// How often a sound may play at once.
+/// @derived ShooterGame.pdb USoundBase, USoundBase::USoundBase
+priv fn SoundCue.crowd_of(mut c: SoundCue, props: Vec<DropProp>) {
+    c.most = drop_num(drop_prop(props, "MaxConcurrentPlayCount"), 16.0f32).to_i64()
+    c.one_more = sound_yes(props, "bForceStopFarthestThenOldest", false)
+    let rule = drop_text(drop_prop(props, "MaxConcurrentResolutionRule"))
+    c.crowd = if rule.ends_with("StopOldest") { .StopOldest } else if rule.ends_with("StopFarthestThenPreventNew") { .StopFarthest } else if rule.ends_with("StopFarthestThenOldest") { .StopFarthestThenOldest } else { .RefuseNew }
 }
 
 /// In the order of `SOUND_NODE_KINDS`.
@@ -241,7 +253,7 @@ priv fn sound_named(reference: str, package: str) -> str {
 }
 
 priv fn sound_wave_of(props: Vec<DropProp>, path: str) -> SoundCueWave {
-    SoundCueWave { path: path.clone(), volume: drop_num(drop_prop(props, "Volume"), 1.0f32), pitch: drop_num(drop_prop(props, "Pitch"), 1.0f32), looping: sound_yes(props, "bLooping", false), radio: sound_yes(props, "bApplyRadioFilterOverride", false) }
+    SoundCueWave { path: path.clone(), volume: drop_num(drop_prop(props, "Volume"), 1.0f32), pitch: drop_num(drop_prop(props, "Pitch"), 1.0f32), looping: sound_yes(props, "bLooping", false), radio: sound_yes(props, "bApplyRadioFilterOverride", false), lasts: drop_num(drop_prop(props, "Duration"), 0.0f32) }
 }
 
 priv fn sound_yes(props: Vec<DropProp>, name: str, fallback: bool) -> bool {

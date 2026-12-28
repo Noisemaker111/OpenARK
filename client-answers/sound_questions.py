@@ -27,6 +27,8 @@ KEY = ["InterpMode", "TangentMode", "TangentWeightMode", "Time", "Value", "Arriv
 HEARD = ["Volume", "VolumeMultiplier", "Pitch", "PlayPriority", "HighFrequencyGain", "StartTime", "OmniRadius", "VoiceCenterChannelVolume",
          "RadioFilterVolume", "RadioFilterVolumeThreshold", "StereoBleed", "LFEBleed"]
 MARKS = ["bApplyRadioFilter", "bUseSpatialization", "bEQFilterApplied", "bIsUISound", "bIsMusic", "bReverb", "bCenterChannelOnly"]
+# Where `FMath::SRand` keeps its number.
+DICE = BASE + 0x4BE3E6C
 # Seconds that pass, and what happens after: 0 nothing, 1 every wave that does not repeat has ended, 2 it is played again.
 STEPS = [(0.0, 0), (0.033, 0), (0.25, 1), (0.033, 0), (1.0, 1), (0.033, 1), (4.0, 0), (0.033, 2), (0.0, 0), (0.1, 1), (0.033, 0)]
 
@@ -141,6 +143,9 @@ def play(a, files, cue_name, cue_props, parts, k):
         kind, props = parts[name]
         props, cls = dict(props), "U" + kind
         kids = [node(c) for c in props.pop("ChildNodes", [])]
+        # ARK tells the places of a tree apart by the addresses of its nodes: evenly spaced ones, unlike a game's, would give
+        # two places the same name.
+        a.alloc(16 * (1 + len(made) * len(made) * 7 % 61))
         obj = construct(a, cls)
         b.array(obj, cls, "ChildNodes", b"".join(struct.pack("<Q", made[c][0] if c >= 0 else 0) for c in kids), len(kids))
         short = kind.replace("SoundNode", "")
@@ -263,13 +268,12 @@ def cues(a, s):
     # What the device holds for a class before a mix changes it: the class's own numbers.
     at_class = a.layouts.field("USoundClass", "Properties")[0]
     a.answer("FAudioDevice::GetSoundClassCurrentProperties", lambda a: a.arg(1) + at_class if a.arg(1) else 0)
-    repeats = a.u64(construct(a, "USoundNodeLooping"))
-    slot = next(k for k in range(200) if a.names.get(a.u64(repeats + 8 * k) - BASE, "") == "USoundNodeLooping::NotifyWaveInstanceFinished")
+    slot = hook_slot(a)
 
     def ask(q):
         cue_name, props, parts, k = q
         cue, waves, params, given, seeds, listener, place, own, settings, numbers = play(a, files, cue_name, props, parts, k)
-        a.write(BASE + 0x4BE3E6C, struct.pack("<I", seeds[0]))
+        a.write(DICE, struct.pack("<I", seeds[0]))
         a.rolls = c_rolls(seeds[1], 400)
         b = Builder(a, files)
         device = a.alloc(a.layouts.size("FXAudio2Device"), "FXAudio2Device")
@@ -362,6 +366,12 @@ def graph(files, props, parts):
             own["SoundWave"] = [waves.setdefault(own["SoundWave"], len(waves)), *(w.get(f) for f in ("Volume", "Pitch", "bLooping"))]
         return [met[name], kind, own, [walk(c) for c in own.pop("ChildNodes", [])]]
     return json.dumps(walk(props.get("FirstNode")), sort_keys=True)
+
+
+def hook_slot(a):
+    """Which of a node's functions is told that a wave has ended."""
+    repeats = a.u64(construct(a, "USoundNodeLooping"))
+    return next(k for k in range(200) if a.names.get(a.u64(repeats + 8 * k) - BASE, "") == "USoundNodeLooping::NotifyWaveInstanceFinished")
 
 
 def finish(a, w, slot):
