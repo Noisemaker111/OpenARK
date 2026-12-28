@@ -225,7 +225,11 @@ class Ark:
         uc.mem_write(BASE, bytes(image))
         data = next(s for s in self.sections if s[0] == ".data")
         self.unset_from, self.unset_to = BASE + data[1] + data[3], BASE + data[1] + data[2]
-        self.set_globals = bytearray(self.unset_to - self.unset_from)
+        # Only the zero-filled tail needs a read check. A retry must restore writes to
+        # the file-backed prefix too, including RegisterPlayer's next player number.
+        self.data_from = BASE + data[1]
+        self.set_globals = bytearray(self.unset_to - self.data_from)
+        self.set_globals[:data[3]] = b"\1" * data[3]
         self.top = HEAP + 0x1000
         self.filled = bytearray(HEAP_SIZE)
         self.objects, self.lasting, self.lasting_kinds, self.noted = [], [], {}, {}
@@ -233,7 +237,7 @@ class Ark:
         self.registered, self.watchers = 0, []
         self.make_default, self.default_at = None, self.layouts.field("UClass", "ClassDefaultObject")[0]
         self.watching = [uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)]
-        uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.unset_from, end=self.unset_to - 1)
+        uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.data_from, end=self.unset_to - 1)
         self.heap_watch = [self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)]
         self._watch_memory(U.UC_HOOK_MEM_WRITE, self._write_heap, HEAP, HEAP + HEAP_SIZE - 1)
         uc.hook_add(U.UC_HOOK_MEM_UNMAPPED, self._unmapped)
@@ -606,7 +610,7 @@ class Ark:
         return at
 
     def _read_global(self, uc, access, address, size, value, _):
-        at = address - self.unset_from
+        at = address - self.data_from
         if any(self.set_globals[at:at + size]):
             return
         name = self.name_of(address)
@@ -616,7 +620,7 @@ class Ark:
         """Notes what a call is about to overwrite, so that a call which must start over starts from the same memory."""
         # What a place held before the call is what counts: later writes there need no note, nor does memory given out since.
         if self.journal is not None and not self.began <= address < HEAP + HEAP_SIZE and (address, size) not in self.journal:
-            flags, base = (self.filled, HEAP) if address < BASE else (self.set_globals, self.unset_from)
+            flags, base = (self.filled, HEAP) if address < BASE else (self.set_globals, self.data_from)
             self.journal[address, size] = bytes(self.uc.mem_read(address, size)), flags, address - base, bytes(flags[address - base:address - base + size])
 
     def _start_over(self, mark, rolls, noted):
@@ -631,7 +635,7 @@ class Ark:
 
     def _write_global(self, uc, access, address, size, value, _):
         self._keep(address, size)
-        at = address - self.unset_from
+        at = address - self.data_from
         self.set_globals[at:at + size] = b"\1" * size
 
     def _read_heap(self, uc, access, address, size, value, _):
@@ -724,13 +728,13 @@ class Ark:
         return back
 
     def write(self, address, data):
-        if HEAP <= address < HEAP + HEAP_SIZE or self.unset_from <= address < self.unset_to:
+        if HEAP <= address < HEAP + HEAP_SIZE or self.data_from <= address < self.unset_to:
             self._keep(address, len(data))
         self.uc.mem_write(address, bytes(data))
         if HEAP <= address < HEAP + HEAP_SIZE:
             self.filled[address - HEAP:address - HEAP + len(data)] = b"\1" * len(data)
-        elif self.unset_from <= address < self.unset_to:
-            at = address - self.unset_from
+        elif self.data_from <= address < self.unset_to:
+            at = address - self.data_from
             self.set_globals[at:at + len(data)] = b"\1" * len(data)
 
     def read(self, address, size):
@@ -857,7 +861,7 @@ class Ark:
         for hook in self.watching:
             self.uc.hook_del(hook)
         self.watching, at = [], self.unset_from
-        for address in sorted({a for a in addresses if self.unset_from <= a < self.unset_to and all(self.set_globals[a - self.unset_from:a - self.unset_from + 8])}) + [self.unset_to]:
+        for address in sorted({a for a in addresses if self.unset_from <= a < self.unset_to and all(self.set_globals[a - self.data_from:a - self.data_from + 8])}) + [self.unset_to]:
             if at < address:
                 self.watching.append(self.uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=at, end=address - 1))
             at = address + 8

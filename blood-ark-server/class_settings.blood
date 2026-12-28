@@ -269,8 +269,12 @@ fn read_bag_settings(roots: ArkMapRoots, owner: str) -> Option<ClassSettings> ne
 
 /// What each Blueprint of the class in `package`, from the oldest on, sets on its part called `part`.
 /// @derived UE4.5 UBlueprintGeneratedClass default subobjects
-fn read_part_settings(roots: ArkMapRoots, package: str, part: str) -> ClassSettings needs { std.sys.Fs } {
-    let s = ClassSettings { package: package.clone(), native: "", line: Vec.new<str>(), values: Map.new() }
+fn read_part_settings(roots: ArkMapRoots, package: str, part: str) -> ClassSettings needs { std.sys.Fs } { read_part_of_kind(roots, package, part, "") }
+
+/// The same over what the part's own C++ class starts with.
+fn read_part_of_kind(roots: ArkMapRoots, package: str, part: str, native: str) -> ClassSettings needs { std.sys.Fs } {
+    let s = ClassSettings { package: package.clone(), native: native.clone(), line: Vec.new<str>(), values: Map.new() }
+    s.add_native(native.clone())
     let links = blueprint_line(roots, package)
     for k in 0..links.len() {
         let from = links[links.len() - 1u64 - k]
@@ -286,6 +290,12 @@ fn read_part_settings(roots: ArkMapRoots, package: str, part: str) -> ClassSetti
         }
     }
     s
+}
+
+/// The settings of what moves a creature or a survivor.
+/// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter SetDefaultSubobjectClass UShooterCharacterMovement "CharMoveComp"
+fn read_movement_settings(roots: ArkMapRoots, package: str) -> ClassSettings needs { std.sys.Fs } {
+    read_part_of_kind(roots, package, "CharMoveComp", "ShooterCharacterMovement")
 }
 
 /// The settings of the status component a creature uses, over those its C++ class starts with.

@@ -5,7 +5,6 @@ namespace blood_ark_server
 /// `APrimalDinoCharacter`'s cooked charge settings for the charge now running.
 @derive(Copy)
 pub struct ChargeFacts {
-    pub speed_mult: f32,
     pub drain_per_sec: f32,
     pub bump_damage: f32,
     /// `UDamageType::DamageTorpidityIncreaseMultiplier` of `ChargeBumpDamageType`.
@@ -17,7 +16,7 @@ pub struct ChargeFacts {
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::EndCharging, nothing left to spend or hit
 fn ChargeFacts.spent() -> ChargeFacts {
-    ChargeFacts { speed_mult: 1.0f32, drain_per_sec: 0.0f32, bump_damage: 0.0f32, torpor_mult: 0.0f32, armor_applies: true, hits_structures: false }
+    ChargeFacts { drain_per_sec: 0.0f32, bump_damage: 0.0f32, torpor_mult: 0.0f32, armor_applies: true, hits_structures: false }
 }
 
 pub struct ChargeState {
@@ -58,7 +57,6 @@ fn ArkServer.toggle_charging(mut srv: ArkServer, di: u64) needs { std.sys.Fs } {
     srv.actors.stamina[di] = std.f32.max(0.0f32, srv.actors.stamina[di] - (read_cooked_class_f32(roots, pkg, "ChargingActivationConsumesStamina") ?? 0.0f32))
 
     let facts = ChargeFacts {
-        speed_mult: read_cooked_class_f32(roots, pkg, "ChargeSpeedMultiplier") ?? 1.0f32,
         drain_per_sec: read_cooked_class_f32(roots, pkg, "ChargingStaminaPerSecondDrain") ?? 0.0f32,
         bump_damage: read_cooked_class_f32(roots, pkg, "ChargeBumpDamage") ?? 0.0f32,
         torpor_mult: 0.0f32,
@@ -71,8 +69,7 @@ fn ArkServer.toggle_charging(mut srv: ArkServer, di: u64) needs { std.sys.Fs } {
         facts.armor_applies = (read_cooked_class_f32(roots, damage_type, "GeneralDamageArmorEffectiveness") ?? 1.0f32) > 0.0f32
         srv.charges.rams.insert(di, damage_of_type(roots, damage_type, facts.bump_damage))
     }
-    // `GetMaxSpeedModifier` multiplies a charge by the running modifier too.
-    srv.gameplay.ride[di].charge_speed = srv.gameplay.ride[di].sprint_speed * facts.speed_mult
+    srv.gameplay.ride[di].charging = true
     srv.charges.active.insert(di, facts)
     srv.not_1to1("charge-physics", "no knock-back, and a charge does not stop on a sharp turn or a wall")
 }
@@ -82,7 +79,7 @@ fn ArkServer.end_charging(mut srv: ArkServer, di: u64) {
     if !srv.charges.active.contains(di) { return }
     let _ = srv.charges.active.remove(di)
     srv.charges.ended_at.insert(di, srv.charges.clock)
-    if di < srv.gameplay.is_dead.len() { srv.gameplay.ride[di].charge_speed = 0.0f32 }
+    if di < srv.gameplay.is_dead.len() { srv.gameplay.ride[di].charging = false }
 }
 
 /// Spends stamina for every running charge and lets it hit. A charge ends with its stamina, its

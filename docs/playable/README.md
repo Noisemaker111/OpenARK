@@ -29,3 +29,5 @@ The server reads each PlayerStart's region and root transform while loading the 
 The server test in [player_starts_tests.blood](../../blood-ark-server/player_starts_tests.blood) walks every draw on the empty Island. It does not prove the evening step. Occupied starts, the history of earlier starts, and the positions a client receives need separate checks.
 
 [The local client](../../blood-ark-server/island_evening.blood) requests creation over UDP and reads the new pawn and possession from the server's replies. [The stock chooser](../../playable/stock_starts.py) draws every first start in the unoccupied world, then runs ARK's position and facing codecs. Compare the decoded float bits. The stock reader multiplies by a rounded reciprocal, so dividing by the scale can miss even when the encoded integer was right.
+
+For local comparison the client reports each control reply and the creation request with their exact bit lengths. It also reads the account and first-spawn flag from the player state, bandwidth and voice from the controller, and both camera turns following possession. Only the score goes on the published branch. The raw messages stay local.

@@ -30,6 +30,8 @@ pub struct DinoRegistry {
     pub named_teams: Vec<str>
     /// How each species bites and what it takes from each damage type.
     pub bites: Map<u16, SpeciesBites>
+    /// The entry of each creature's name tag, which holds its picture for a list (`load_dino_entries`).
+    pub entries: Map<str, str>
 }
 
 /// @derived UE4.5 cooked package tree (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
@@ -44,6 +46,7 @@ pub fn DinoRegistry.empty() -> DinoRegistry {
         teams: Vec.new<TeamRule>(),
         named_teams: Vec.new<str>(),
         bites: Map.new<u16, SpeciesBites>(),
+        entries: Map.new<str, str>(),
     }
 }
 
@@ -243,7 +246,7 @@ priv fn cooked_species_stats(roots: ArkMapRoots, species_id: u16, class_name: st
         max_weight: chain_f32(status, "MaxStatusValues", 7i32, 100.0f32),
         base_melee_damage: a.melee_damage,
         walk_speed: walk,
-        sprint_speed: walk * a.run_modifier,
+        sprint_speed: walk * a.speeds.running,
         aggro_range: if a.hunts_players || a.hunts != 0u64 { a.sight_range } else { 0.0f32 },
         attack_range: a.attack_range,
         torpor_drain_per_sec: rules.torpor_recovery,

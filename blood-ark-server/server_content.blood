@@ -56,6 +56,7 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
     srv.take_item_numbers()
     srv.load_colour_names()
     srv.dino_registry.food = food_items.clone()
+    srv.dino_registry.entries = load_dino_entries(bare_roots)
     srv.dino_registry.teams = teams.clone()
     srv.load_armor_rules(roots)
     srv.load_survivor_environment(roots)
