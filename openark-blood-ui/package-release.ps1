@@ -18,6 +18,8 @@ param(
     [string]$SourceDir = "",
     [string]$BuildDir = (Join-Path $env:USERPROFILE ".cache\openark-blood-ui-build"),
     [string]$ReleaseDir = (Join-Path $env:USERPROFILE ".cache\openark-blood-ui-release"),
+    # A verified openark-bundle-v<code>.zip to carry inside OpenARK.exe, so it installs offline.
+    [string]$Bundle = "",
     [switch]$SkipTests
 )
 
@@ -46,6 +48,7 @@ function Assert-ZeroPersonalLeaks {
 
 if (-not $SourceDir) { $SourceDir = $PSScriptRoot }
 $SourceDir = (Resolve-Path $SourceDir).Path
+if ($Bundle) { $Bundle = (Resolve-Path $Bundle).Path }
 $backendPath = Join-Path $SourceDir "backend.blood"
 if (-not (Test-Path $backendPath)) {
     throw "Cannot locate backend.blood in $SourceDir"
@@ -216,6 +219,29 @@ try {
     $binAscii = [System.Text.Encoding]::ASCII.GetString($binBytes)
     Assert-ZeroPersonalLeaks -Label "OpenARK.exe binary" -Text $binAscii
     Write-Host "      Verified binary privacy scan: CLEAN (zero personal paths/servers)."
+
+    # The offline bundle goes after the PE image: exe ++ zip ++ u64 length ++ u64 payload code ++ mark.
+    if ($Bundle) {
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zipFile = [System.IO.Compression.ZipFile]::OpenRead($Bundle)
+        try {
+            $codes = @($zipFile.Entries | ForEach-Object { if ($_.FullName -match '^payload-v(\d+)\.manifest\.json$') { $Matches[1] } })
+        } finally { $zipFile.Dispose() }
+        if ($codes.Count -ne 1) { throw "Expected one signed payload in $Bundle" }
+        $zipData = [System.IO.File]::ReadAllBytes($Bundle)
+        $out = [System.IO.File]::Open($builtExe, [System.IO.FileMode]::Append)
+        try {
+            $out.Write($zipData, 0, $zipData.Length)
+            $out.Write([System.BitConverter]::GetBytes([uint64]$zipData.Length), 0, 8)
+            $out.Write([System.BitConverter]::GetBytes([uint64]$codes[0]), 0, 8)
+            $out.Write([System.Text.Encoding]::ASCII.GetBytes("OARKBNDL"), 0, 8)
+        } finally { $out.Dispose() }
+        $held = (& $builtExe --bundled-fixes | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $held -ne "{`"ok`":true,`"code`":$($codes[0])}") {
+            throw "The embedded bundle did not verify (exit=$LASTEXITCODE): $held"
+        }
+        Write-Host "      Embedded offline bundle: payload code $($codes[0]), signature verified by the built exe."
+    }
 
     # 8. Stage release artifacts: OpenARK.exe, OpenARK-<version>-win64.zip, SHA256SUMS.txt
     Write-Host "[7/7] Staging release artifacts into $ReleaseDir..."

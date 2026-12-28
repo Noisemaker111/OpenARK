@@ -405,7 +405,7 @@ priv fn win_join(a: str, b: str) -> str {
     if a.ends_with("\\") || a.ends_with("/") { "${a}${b}" } else { "${a}\\${b}" }
 }
 
-priv fn resolve_steam_root_live() -> Option<str> needs { std.sys.Fs, WinHostSys } {
+pub fn resolve_steam_root_live() -> Option<str> needs { std.sys.Fs, WinHostSys } {
     if win_reg_read_sz(REG_HKCU, "Software\\Valve\\Steam", "SteamPath") is .Some(p) {
         let norm = normalize_win_path(p)
         if fs_exists(norm) { return .Some(norm) }

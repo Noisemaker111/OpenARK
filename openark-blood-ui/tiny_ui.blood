@@ -8,7 +8,11 @@ priv const STEAM_UNINSTALL_ARK: str = "steam://uninstall/346110"
 priv const LOOK_EVERY_NS: u64 = 1_000_000_000
 
 @derive(Eq, Show, Copy)
-pub enum TinyMsg { Open, Close, Go, KeepBoth }
+pub enum TinyMsg { Open, Close, Go, KeepBoth, AskRemove, KeepInstall, Remove, UseFull, UseTiny }
+
+/// A Settings change to an installed Tiny, run off the UI thread.
+@derive(Eq, Show, Copy)
+pub enum TinyChange { Remove, UseFull, UseTiny }
 
 pub struct TinyScreen {
     pub open: bool = false
@@ -31,17 +35,22 @@ pub struct TinyScreen {
     pub looked_ns: u64 = 0
     pub install_wanted: bool = false
     pub cancel_wanted: bool = false
+    /// "Remove Tiny" was pressed once; the second press removes it.
+    pub remove_armed: bool = false
+    pub change_wanted: Option<TinyChange> = .None
 }
 
 pub enum TinyEvent {
     Observed { seen: TinySteam, dir: str, libraries: Vec<str>, error: str }
     Progress(TinyProgress)
     Installed(Result<str, str>)
+    Changed(Result<str, str>)
 }
 
 pub enum TinyCmd {
     Look { steam_root: str, dir: str, keep_lists: bool }
     Install { request: TinyRequest }
+    Change { change: TinyChange, steam_root: str, tiny_dir: str, local_app_data: Option<str> }
 }
 
 priv fn open_tiny(mut s: AppState) {
@@ -73,6 +82,14 @@ pub fn update_tiny(mut s: AppState, msg: TinyMsg) {
             if s.tiny.installing { s.tiny.cancel_wanted = true }
         }
         .KeepBoth => { s.tiny.step = .Ready }
+        .AskRemove => { s.tiny.remove_armed = true }
+        .KeepInstall => { s.tiny.remove_armed = false }
+        .Remove => {
+            s.tiny.remove_armed = false
+            s.tiny.change_wanted = .Some(.Remove)
+        }
+        .UseFull => { s.tiny.change_wanted = .Some(.UseFull) }
+        .UseTiny => { s.tiny.change_wanted = .Some(.UseTiny) }
         .Go => match s.tiny.step {
             .Unlock => {
                 // "Next" looks again; a still-locked ARK brings Steam's Install window back.
@@ -136,6 +153,25 @@ pub fn apply_tiny_event(mut s: AppState, move ev: TinyEvent) {
             s.tiny.total = p.total
             s.tiny.setting_up = p.setting_up
         }
+        .Changed(result) => {
+            // A hand-picked folder would otherwise keep winning over the choice just made.
+            if s.config.custom_ark_dir == s.steam.tiny_dir && s.config.custom_ark_dir.is_some() {
+                s.config.custom_ark_dir = .None
+                s.config_dirty = true
+            }
+            s.refresh_requested = true
+            match move result {
+                .Ok(message) => {
+                    s.banner_text = message
+                    s.banner_is_error = false
+                }
+                .Err(e) => {
+                    s.banner_text = e
+                    s.banner_is_error = true
+                }
+            }
+            s.status_kind = 10u64
+        }
         .Installed(result) => {
             s.tiny.installing = false
             s.tiny.cancel_wanted = false
@@ -167,6 +203,12 @@ pub fn apply_tiny_event(mut s: AppState, move ev: TinyEvent) {
 pub fn dispatch_tiny(mut s: AppState, cmds: std.sync.Sink<TinyCmd>, cancel: std.sync.Atomic<bool>, local_app_data: Option<str>, now_ns: u64) {
     if s.tiny.cancel_wanted { cancel.store(true, std.sync.Ordering.Relaxed) }
     let .Some(steam_root) = s.steam.steam_root else { return }
+    let change: Option<TinyChange> = std.mem.replace(mut s.tiny.change_wanted, .None)
+    if change is .Some(c) && !s.tiny.installing {
+        if s.steam.tiny_dir is .Some(dir) {
+            let _ = cmds.try_send(.Change { change: c, steam_root: steam_root.clone(), tiny_dir: dir.clone(), local_app_data: local_app_data.clone() })
+        }
+    }
     if s.tiny.install_wanted && !s.tiny.installing {
         s.tiny.install_wanted = false
         s.tiny.installing = true
@@ -214,6 +256,22 @@ priv fn look_at_steam(steam_root: str, chosen: str, keep_lists: bool) -> TinyEve
     .Observed { seen, dir, libraries, error }
 }
 
+/// Removes Tiny, or records which ARK the player launches.
+pub fn change_tiny(change: TinyChange, steam_root: str, tiny_dir: str, local_app_data: Option<str>)
+    -> Result<str, str> needs { std.sys.Fs, WinHostSys }
+{
+    let libraries = steam_libraries(steam_root)
+    let full_dir = observe_tiny_steam(steam_root, libraries, tiny_dir).full_dir
+    if change == .Remove { return uninstall_tiny(tiny_dir, libraries, full_dir, local_app_data, win_process_running("ShooterGame.exe")) }
+    let .Some(lad) = local_app_data else { return .Err("LOCALAPPDATA is not set.") }
+    if set_tiny_preference(lad, change == .UseTiny) is .Err(e) { return .Err(e) }
+    if change == .UseTiny { return .Ok("OpenARK now starts your Tiny Install.") }
+    if full_dir.is_empty() {
+        return .Ok("Switched. The full ARK is not installed yet: install it in Steam and OpenARK will use it.")
+    }
+    .Ok("OpenARK now starts your full ARK.")
+}
+
 /// Runs beside the app's main worker so a long download never stalls pings or the server list.
 pub fn run_tiny_worker(
     cmds: std.sync.Channel<TinyCmd>,
@@ -225,6 +283,9 @@ pub fn run_tiny_worker(
         match move cmd {
             .Look { steam_root, dir, keep_lists } => {
                 let _ = events.try_send(.Tiny(look_at_steam(steam_root, dir, keep_lists)))
+            }
+            .Change { change, steam_root, tiny_dir, local_app_data } => {
+                let _ = events.try_send(.Tiny(.Changed(change_tiny(change, steam_root, tiny_dir, local_app_data))))
             }
             .Install { request } => {
                 let result = install_tiny(request, cancel, |p: TinyProgress| {
