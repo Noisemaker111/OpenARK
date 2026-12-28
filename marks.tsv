@@ -161,9 +161,8 @@ exact	animation	FFIRFilterTimeBased::Initialize
 there	animation	FFIRFilterTimeBased::RefreshValidFilters
 exact	animation	FPoseLink::Evaluate
 there	animation	FPoseLinkBase::AttemptRelink
-exact	animation	FPoseLinkBase::CacheBones
 exact	animation	FPoseLinkBase::Initialize
-exact	animation	FPoseLinkBase::Update
+there	animation	FPoseLinkBase::Update
 exact	animation	FQuatFloat32NoW::ToQuat
 there	animation	FQuatIntervalFixed32NoW::ToQuat
 there	animation	FTransform::SetToRelativeTransform
@@ -1796,10 +1795,9 @@ exact	movement	UCharacterMovementComponent::RequestDirectMove
 there	movement	UCharacterMovementComponent::ServerMove
 exact	movement	UCharacterMovementComponent::SetBase
 exact	network	FClassNetCacheMgr::GetClassNetCache
-exact	network	FCraftingResourceRequirement::NetSerialize
 exact	network	FItemNetInfo::NetSerialize
-exact	network	FPlane::NetSerialize
-exact	network	FQuat::NetSerialize
+there	network	FPlane::NetSerialize
+there	network	FQuat::NetSerialize
 exact	network	FRepLayout::AddPropertyCmd
 exact	network	FRepLayout::AddReturnCmd
 there	network	FRepLayout::InitFromObjectClass
@@ -1813,12 +1811,12 @@ exact	network	FRepLayout::ReceiveProperties_r
 exact	network	FRepLayout::SendPropertiesForRPC
 exact	network	FRepLayout::SerializeProperties_DynamicArray_r
 there	network	FRepLayout::SerializeProperties_r
-exact	network	FRepMovement::NetSerialize
-exact	network	FRotator::SerializeCompressedShort
+there	network	FRepMovement::NetSerialize
+there	network	FRotator::SerializeCompressedShort
 exact	network	FRotator_NetQuantize::NetSerialize
 exact	network	FRotator_NetQuantizeSmartPitch::NetSerialize
-exact	network	FVector2D::NetSerialize
-exact	network	FVector::NetSerialize
+there	network	FVector2D::NetSerialize
+there	network	FVector::NetSerialize
 there	network	UActorChannel::BeginContentBlock
 there	network	UActorChannel::CleanUp
 there	network	UChannel::ReceivedAcks
@@ -1832,12 +1830,11 @@ there	network	UNetDriver::InternalProcessRemoteFunction
 there	network	UNetDriver::ServerReplicateActors
 there	network	UNetDriver::TickDispatch
 there	network	UPackageMap::SerializeName
-exact	network	UPackageMapClient::InternalLoadObject
+there	network	UPackageMapClient::InternalLoadObject
 exact	network	UPackageMapClient::InternalWriteObject
 there	network	UPendingNetGame::InitNetDriver
 exact	network	UScriptStruct::TCppStructOps<FCraftingResourceRequirement>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FItemNetInfo>::NetSerialize
-exact	network	UScriptStruct::TCppStructOps<FNetworkGUID>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FPlane>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FQuat>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FRepMovement>::NetSerialize
@@ -1914,11 +1911,11 @@ there	particles	FParticleSystemSceneProxy::GatherSimpleLights
 exact	particles	FParticleSystemSceneProxy::GetObjectPositionAndScale
 there	particles	FTexelAllocator::Allocate
 there	particles	FTexelAllocator::Free
-exact	particles	UDistributionFloatParameterBase::GetValue
+there	particles	UDistributionFloatParameterBase::GetValue
 there	particles	UDistributionFloatUniformCurve::GetValue
 exact	particles	UDistributionFloatUniformCurve::InitializeRawEntry
 there	particles	UDistributionVectorConstant::GetValue
-exact	particles	UDistributionVectorParameterBase::GetValue
+there	particles	UDistributionVectorParameterBase::GetValue
 there	particles	UDistributionVectorParticleParameter::GetParamValue
 there	particles	UDistributionVectorUniformCurve::GetValue
 exact	particles	UParticleLODLevel::CalculateMaxActiveParticleCount
@@ -2072,7 +2069,10 @@ there	player	APrimalStructurePlacer::ConfirmPlacingStructure
 exact	player	APrimalStructurePlacer::GetLastPlacementProperties
 exact	player	APrimalStructurePlacer::IsPlacingActive
 there	player	APrimalStructurePlacer::StartPlacingStructure
+exact	player	APrimalWeaponBow::BPSimulatedResetSetPullingTime
 there	player	APrimalWeaponBow::ServerSetPullString
+exact	player	APrimalWeaponGrenade::HidePin
+exact	player	APrimalWeaponGrenade::UnHidePin
 there	player	AShooterCharacter::SetCurrentWeapon
 there	player	AShooterPlayerController::ClientAddActorItem
 there	player	AShooterPlayerController::ClientRemoveActorItem
@@ -2087,12 +2087,15 @@ there	player	AShooterPlayerController::SetupInputComponent
 exact	player	AShooterPlayerController::UseWasPressedFromGamepad
 there	player	AShooterWeapon::AttachMeshToPawn
 exact	player	AShooterWeapon::CanFire
+exact	player	AShooterWeapon::CanReload
 exact	player	AShooterWeapon::ClearClientReload
+exact	player	AShooterWeapon::ForceTPVTargetingAnimation
 exact	player	AShooterWeapon::GetCurrentAmmo
 exact	player	AShooterWeapon::GetCurrentAmmoInClip
 there	player	AShooterWeapon::GetMuzzleLocation
 exact	player	AShooterWeapon::GetPawnOwner
 exact	player	AShooterWeapon::GetWeaponDamageMultiplier
+exact	player	AShooterWeapon::GetWeaponMesh
 there	player	AShooterWeapon::HandleFiring
 exact	player	AShooterWeapon::HasInfiniteAmmo
 exact	player	AShooterWeapon::IsFiring
@@ -2103,7 +2106,7 @@ there	player	AShooterWeapon::OnEquip
 there	player	AShooterWeapon::PlayWeaponAnimation
 exact	player	AShooterWeapon::PlayWeaponAnimationEx
 exact	player	AShooterWeapon::PlayWeaponSound
-there	player	AShooterWeapon::SelectMeleeAttackAnim
+exact	player	AShooterWeapon::SelectMeleeAttackAnim
 exact	player	AShooterWeapon::SetAccessoryEnabled
 exact	player	AShooterWeapon::SetAmmoInClip
 exact	player	AShooterWeapon::StopWeaponAnimation
@@ -2115,6 +2118,7 @@ there	player	AShooterWeapon_Projectile::ServerFireProjectileEx
 there	player	AShooterWeapon_Projectile::ServerFireProjectileEx_Implementation
 there	player	AShooterWeapon_Projectile::ServerFireProjectile_Implementation
 there	player	FRotationMatrix::Make
+exact	player	UPlayerInput::ClearSmoothing
 exact	player	UPrimalCharacterStatusComponent::AddStatusValueModifier
 exact	player	UPrimalCharacterStatusComponent::BPDirectSetCurrentStatusValue
 exact	player	UPrimalCharacterStatusComponent::BPDirectSetMaxStatusValue
@@ -2131,26 +2135,35 @@ exact	player	UPrimalCharacterStatusComponent::GetCraftingSpeedModifier
 exact	player	UPrimalCharacterStatusComponent::GetExtraCharacterLevel
 exact	player	UPrimalCharacterStatusComponent::GetLevelUpPoints
 exact	player	UPrimalCharacterStatusComponent::GetRawStatusValueRecoveryRate
+exact	player	UPrimalCharacterStatusComponent::RemoveStatusValueModifierByIndex
+exact	player	UPrimalCharacterStatusComponent::RemoveStatusValueModifierByInstigator
 exact	player	UPrimalCharacterStatusComponent::SetBaseLevelNoStatChange
 exact	player	UPrimalCharacterStatusComponent::SetExtraCharacterLevel
 exact	player	UPrimalCharacterStatusComponent::SetLevelUpPoints
 there	player	UPrimalCharacterStatusComponent::UpdateStatusValue
+exact	player	UPrimalInventoryComponent::ConsumeArmorDurability
+exact	player	UPrimalInventoryComponent::ConsumeResources
 exact	player	UPrimalInventoryComponent::GetEquippedItemOfClass
 exact	player	UPrimalInventoryComponent::GetEquippedItemOfType
 exact	player	UPrimalInventoryComponent::GetInventoryUpdatedFrame
 there	player	UPrimalInventoryComponent::GetItemAtSlot
 exact	player	UPrimalInventoryComponent::GetItemTemplateQuantity
 exact	player	UPrimalInventoryComponent::GetMaxInventoryItems
+exact	player	UPrimalInventoryComponent::GetTotalEquippedItemStat
+exact	player	UPrimalInventoryComponent::HasItemsEquipped
 exact	player	UPrimalInventoryComponent::HasResources
 exact	player	UPrimalInventoryComponent::IsCraftingAllowed
+exact	player	UPrimalInventoryComponent::IsRepairingAllowed
 there	player	UPrimalInventoryComponent::ServerCraftItem
 there	player	UPrimalInventoryComponent::ServerSplitItemStack
 there	player	UPrimalInventoryComponent::ServerSplitItemStack_Implementation
+exact	player	UPrimalItem::AllowRemoteAddToInventory
 exact	player	UPrimalItem::ApplyColorsFromStructure
 exact	player	UPrimalItem::BPBreakItemID
 exact	player	UPrimalItem::BPGetItemID
 exact	player	UPrimalItem::BPMatchesItemID
 exact	player	UPrimalItem::BPSetWeaponClipAmmo
+exact	player	UPrimalItem::CanDrop
 exact	player	UPrimalItem::CanUseWithItemDestination
 exact	player	UPrimalItem::DoesItemUseColorRegion
 exact	player	UPrimalItem::GetActualEquipmentType
@@ -2165,13 +2178,17 @@ exact	player	UPrimalItem::GetItemStatValues
 exact	player	UPrimalItem::GetStructureToBuild
 exact	player	UPrimalItem::GetUseItemAddCharacterStatusValue
 exact	player	UPrimalItem::GetWeaponClipAmmo
+exact	player	UPrimalItem::GetWeaponTemplateDurabilityToConsumePerMeleeHit
 exact	player	UPrimalItem::GetWeaponTemplateHarvestDamageMultiplier
+exact	player	UPrimalItem::GetWeaponTemplateMeleeDamageAmount
 exact	player	UPrimalItem::HasCustomItemData
 exact	player	UPrimalItem::RemoveCustomItemData
 exact	player	UPrimalItem::SetItemStatValues
 exact	player	UPrimalItem::SetSkinTemplate
 exact	player	UPrimalItem::StaticGetColorForItemColorID
+exact	player	UVictoryCore::BPFLerpFast
 exact	player	UVictoryCore::GetClassDefaultObject
+exact	player	UVictoryCore::HasCraftingRequirementsGreaterThanOne
 exact	reading	FArchive::HasExtraDataArchives
 there	reading	FArchiveFileReaderGeneric::Serialize
 exact	reading	FArchiveFileWriterDummy::Serialize
@@ -4380,11 +4397,11 @@ there	widget	UWidgetTree::FindWidget
 138 exact	cooked screen	proven of the content
 19532 exact	material	proven of the content
 396 exact	mesh	proven of the content
-15427 exact	moving picture	proven of the content
+15667 exact	moving picture	proven of the content
 2814 exact	particle system	proven of the content
 10829 exact	sound	proven of the content
 30 partly	cooked screen	partly proven of the content
 10943 partly	mesh	partly proven of the content
-607 partly	moving picture	partly proven of the content
+367 partly	moving picture	partly proven of the content
 79 partly	particle system	partly proven of the content
 7672 partly	sound	partly proven of the content
