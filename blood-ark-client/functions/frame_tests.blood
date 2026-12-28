@@ -33,6 +33,11 @@ test "names, places and numbers are written as they are read" {
 test "a number too large for its place becomes the lowest one, as on the processor" {
     assert ark_whole_32_32(3000000000.0f32) == -2147483648i32
     assert ark_whole_32_32(-2.9f32) == -2i32
+    assert ark_top_bit(1u64) == 0u64
+    assert ark_top_bit(0x80000001u64) == 31u64
+    assert ark_top_bit(0xffffffffffffffffu64) == 63u64
+    assert ark_product_top(0xffffffffffffffffu64, 0xffffffffffffffffu64) == 0xfffffffffffffffeu64
+    assert ark_product_top(0xccccccccccccccdu64, 1000u64) == 50u64
     assert ark_signed_divide(-7i64, 2i64) == -3i64
 }
 

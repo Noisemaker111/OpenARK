@@ -50,7 +50,7 @@ class Node:
 
 
 STRICT = frozenset("""not both either eq ult slt feq flt fle nan add sub mul and or xor shl shr sar udiv urem sdiv srem sext
-    fadd fsub fmul fdiv fsqrt fneg fabs fround from_int to_int resize""".split())
+    fadd fsub fmul fdiv fsqrt fneg fabs fround from_int to_int resize top_bit product_top""".split())
 
 
 def node(op, w, *a):
@@ -2522,6 +2522,11 @@ class Reader:
             return put(cat(ext(a, k, a.w - k), ext(a, 0, k)) if k else a)
         if name in ("mul", "imul") and len(ops) == 1:
             b = get(0)
+            if b.w == 64 and name == "mul":
+                a = self.reg(s, "rax")
+                s.flags = None
+                self.set_reg(s, "rax", mul(a, b))
+                return self.set_reg(s, "rdx", node("product_top", 64, a, b))
             if b.w != 32:
                 raise NotPlain("a wide multiplication")
             wide = zext if name == "mul" else sext
@@ -2579,6 +2584,12 @@ class Reader:
                 raise NotPlain("a bit of an array")
             s.flags = ("carry", node("unk", 8), c)
             return
+        if name in ("bsr", "bsf"):
+            # The lowest bit set is the only one left of a number and its opposite. Nothing set leaves what was there.
+            a = get(1)
+            one = a if name == "bsr" else bitwise("and", a, sub(const(0, a.w), a))
+            s.flags = ("logic", a, None)
+            return put(ite(same(a, const(0, a.w)), get(0), node("top_bit", a.w, one)))
         if name in ("bts", "btr") and ops[1].type == x86.X86_OP_IMM:
             a, k = get(0), ops[1].imm % (8 * ops[0].size)
             s.flags = None
@@ -2633,6 +2644,13 @@ class Reader:
             return put(zext(v, 128))
         if name in ("xorps", "xorpd", "pxor") and is_reg(1) and ops[0].reg == ops[1].reg:
             return put(const(0, 128))
+        if name in ("psrldq", "pslldq"):
+            a, k = get(0), 8 * min(ops[1].imm, 16)
+            if k == 128:
+                return put(const(0, 128))
+            if k:
+                a = cat(ext(a, k, 128 - k), const(0, k)) if name == "psrldq" else cat(const(0, k), ext(a, 0, 128 - k))
+            return put(a)
         if name in ("andps", "andpd", "pand", "orps", "orpd", "por", "xorps", "xorpd", "pxor", "andnps", "andnpd", "pandn"):
             a, b = get(0), get(1)
             w = 64 if name.endswith("pd") else 32

@@ -12,3 +12,28 @@ fn ark_whole_32_32(v: f32) -> i32 { if v >= -2147483648.0f32 && v < 2147483648.0
 fn ark_whole_64_32(v: f64) -> i32 { if v > -2147483649.0f64 && v < 2147483648.0f64 { v.to_i32() } else { -2147483648i32 } }
 fn ark_whole_32_64(v: f32) -> i64 { if v >= -9223372036854775808.0f32 && v < 9223372036854775808.0f32 { v.to_i64() } else { std.i64.MIN } }
 fn ark_whole_64_64(v: f64) -> i64 { if v >= -9223372036854775808.0f64 && v < 9223372036854775808.0f64 { v.to_i64() } else { std.i64.MIN } }
+
+/// Which is the highest bit set. Of nothing there is none, and nobody reads the answer.
+fn ark_top_bit(a: u64) -> u64 {
+    let rest = a
+    let at = 0u64
+    for step in [32u32, 16u32, 8u32, 4u32, 2u32, 1u32] {
+        if (rest >> step) != 0u64 {
+            rest = rest >> step
+            at += step.to_u64()
+        }
+    }
+    at
+}
+
+/// The upper half of a product twice as wide as its numbers.
+fn ark_product_top(a: u64, b: u64) -> u64 {
+    let al = a & 0xffffffffu64
+    let ah = a >> 32u32
+    let bl = b & 0xffffffffu64
+    let bh = b >> 32u32
+    let low = (al * bl) >> 32u32
+    let mid = ah * bl + low
+    let more = al * bh + (mid & 0xffffffffu64)
+    ah * bh + (mid >> 32u32) + (more >> 32u32)
+}

@@ -140,6 +140,10 @@ class Writer:
             return turned(f"ark_divide({turned(self.u(n.a[0]), t, 'u64')}, {turned(self.u(n.a[1]), t, 'u64')})", "u64", t)
         if op == "urem":
             return turned(f"ark_remainder({turned(self.u(n.a[0]), t, 'u64')}, {turned(self.u(n.a[1]), t, 'u64')})", "u64", t)
+        if op == "top_bit":
+            return turned(f"ark_top_bit({turned(self.u(n.a[0]), t, 'u64')})", "u64", t)
+        if op == "product_top":
+            return f"ark_product_top({self.u(n.a[0])}, {self.u(n.a[1])})"
         if op in ("sar", "sdiv", "srem", "to_int"):
             return f"{self.s(n)}.to_{t}()"
         if n.w in (32, 64) and op in ("fadd", "fsub", "fmul", "fdiv", "fsqrt", "fneg", "fabs", "from_int", "resize", "math"):
