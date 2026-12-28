@@ -346,6 +346,8 @@ pub struct ActorGameplay {
     pub stamina_was: f32
     pub untired: f32
     pub fear: Fear
+    /// Against whom it wants help since `step_ally_calls` last looked, and how much anger there is to share; nobody when under 0.
+    pub calls_out: (i32, f32)
     pub unhurt: f32
     pub bite: Bite
     pub cast_left: f32
@@ -498,6 +500,7 @@ pub fn make_actor_gameplay_row(
         stamina_was: 0.0f32,
         untired: 0.0f32,
         fear: Fear.none(),
+        calls_out: (-1i32, 0.0f32),
         unhurt: 1.0e6f32,
         bite: Bite.none(),
         cast_left: 0.0f32,

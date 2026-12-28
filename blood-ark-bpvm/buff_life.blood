@@ -458,6 +458,7 @@ pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
     host.set_up_buff(buff)
     if !host.is_valid_object(buff) { return }
     host.thin_out_buffs(buff)
+    if host.held_flag(buff, "bUseBuffTickClient") { host.plan_client_tick(buff) }
     if host.held_flag(buff, "bUseBuffTickServer") { host.plan_buff_tick(buff) }
     let name = host.memory.get_object_name(buff) ?? ""
     if ascii_lower(name).contains("buff_mission_shmup") { host.keep(buff, "bIsHighRiskMissionBuff", .Bool(true)) }
@@ -496,6 +497,21 @@ fn ArkNativeHost.plan_buff_tick(mut host: ArkNativeHost, buff: ObjectId) {
     let wait = host.between(low, high)
     host.keep(buff, "LastBuffTickTimeServer", .Double(host.world_time))
     host.keep(buff, "NextBuffTickTimeServer", .Double(host.world_time + wait.to_f64()))
+}
+
+/// A buff's other clock, which players' games tick by. A server starts it too, though it never ticks by it: a script may ask it.
+/// A buff on anyone but the player at this machine may have a slower one, and at a dedicated server sits nobody.
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0), APrimalBuff::EnableTickFunction, APrimalBuff::Unstasis APawn::IsLocallyControlledByPlayer (0x026200c0) bUseBuffTickClient, bUseRemoteClientTick, LastBuffTickTimeClient, NextBuffTickTimeClient
+fn ArkNativeHost.plan_client_tick(mut host: ArkNativeHost, buff: ObjectId) {
+    let far = host.held_flag(buff, "bUseRemoteClientTick") && host.is_dedicated_server && host.wearer(buff).is_some()
+    let (low, high) = if far { (host.held_num(buff, "BuffTickRemoteClientMinTime"), host.held_num(buff, "BuffTickRemoteClientMaxTime")) } else { (host.held_num(buff, "BuffTickClientMinTime"), host.held_num(buff, "BuffTickClientMaxTime")) }
+    host.start_client_clock(buff, low, high)
+}
+
+priv fn ArkNativeHost.start_client_clock(mut host: ArkNativeHost, buff: ObjectId, low: f32, high: f32) {
+    let wait = host.between(low, high)
+    host.keep(buff, "LastBuffTickTimeClient", .Double(host.world_time))
+    host.keep(buff, "NextBuffTickTimeClient", .Double(host.world_time + wait.to_f64()))
 }
 
 /// Starts, or starts over, every change the buff's class works into its wearer's values.
@@ -1078,6 +1094,7 @@ pub fn ArkNativeHost.tick_buffs_of(mut host: ArkNativeHost, who: ObjectId, dt: f
             // @derived ShooterGameServer.pdb APrimalCharacter::PossessedBy, APrimalBuff::EnableTickFunction (0x00439790)
             if !driven { continue }
             host.keep(on[i], "bTickFunctionDisabled", .Bool(false))
+            if host.held_flag(on[i], "bUseBuffTickClient") { host.plan_client_tick(on[i]) }
             if host.held_flag(on[i], "bUseBuffTickServer") { host.plan_buff_tick(on[i]) }
         }
         host.tick_buff(on[i], dt)
@@ -1111,6 +1128,7 @@ pub fn ArkNativeHost.buffs_rest(mut host: ArkNativeHost, who: ObjectId, rests: b
             let _ = host.raise_if(buff, "bTriggerBPUnstasis", "BPUnstasis", [])
             if !host.held_flag(buff, "bWasStasised") { continue }
             host.keep(buff, "bWasStasised", .Bool(false))
+            if host.held_flag(buff, "bUseBuffTickClient") { host.plan_client_tick(buff) }
             if host.held_flag(buff, "bUseBuffTickServer") { host.plan_buff_tick(buff) }
         }
     }
@@ -1122,7 +1140,7 @@ pub fn has_buff_thunk(lower_name: str) -> bool {
     match lower_name {
         "staticaddbuff" | "bpdeactivate" | "deactivate" | "deactivatebuffs" | "bpdeactivated"
         | "extendbufftime" | "reducebufftime" | "resetbuffstart" | "addbufflifetime" | "updatebufflifetime"
-        | "getremainingtime" | "getdeactivationtime" | "resetserverbufftick" | "getbufftickserverdeltatime"
+        | "getremainingtime" | "getdeactivationtime" | "resetserverbufftick" | "getbufftickserverdeltatime" | "resetclientbufftick" | "getbufftickclientdeltatime"
         | "immobilize" | "setunderwaterwalkingenabled" | "getbufftype" | "getbuffdescription" => true
         _ => false
     }
@@ -1187,6 +1205,21 @@ pub fn call_buff_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_
             .None
         }
         "getbufftickserverdeltatime" => .Some(.Float(if host.held_flag(id, "bUseBuffTickServer") { (host.world_time - host.held_time(id, "LastBuffTickTimeServer")).to_f32() } else { host.last_delta_seconds }))
+        // @derived ShooterGameServer.pdb APrimalBuff::ResetClientBuffTick: it starts over by the near range, whoever wears it
+        "resetclientbufftick" => {
+            if host.held_flag(id, "bUseBuffTickClient") {
+                let own = host.default_object(host.memory.get_class_name(id) ?? "PrimalBuff")
+                let (low, high) = (arg_at(args, 0).as_f32(), arg_at(args, 1).as_f32())
+                if low < 0.0f32 { low = host.held_num(own, "BuffTickClientMinTime") }
+                if high < 0.0f32 { high = host.held_num(own, "BuffTickClientMaxTime") }
+                host.keep(id, "BuffTickClientMinTime", .Float(low))
+                host.keep(id, "BuffTickClientMaxTime", .Float(high))
+                host.start_client_clock(id, low, high)
+            }
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff::GetBuffTickClientDeltaTime: a dedicated server always gives its own step
+        "getbufftickclientdeltatime" => .Some(.Float(host.last_delta_seconds))
         _ => .None
     })
 }
