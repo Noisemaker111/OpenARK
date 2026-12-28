@@ -4,7 +4,8 @@
 /// another. After each, the whole world is compared with how it was before the first: a dino put in a book and set
 /// down again must be the dino it was.
 ///
-///   give 'a class path'        the player holds one
+///   give 'a class path'        the player holds one, new
+///   give 'a class path' 77 20  that one holds twenty; `recipe` for how it is made
 ///   stand 2821 300 1594        the first stands so far from the second
 ///   set 1594 Field value       a value the world starts with
 ///   say arkmods ...            the player's game sends this line
@@ -12,7 +13,8 @@
 ///   wait 40                    seconds of play
 ///
 /// `player` is the player's controller. In any line `{key 1594}` is a creature's own number and `{spot 1594 700}` a
-/// place that far from it.
+/// place that far from it. For what a game's request names: `{at 77}` a thing, `{holds 77}` what it carries things in,
+/// `{number 5}` an item's own number, `{given}` that of the last thing given, `{place 77 40}` a spot.
 namespace openark_mod_check
 
 @derive(Eq, Show, std.Json)
@@ -121,7 +123,12 @@ priv fn Stage.do_step(s: Stage, step: str) -> Option<str> needs { Jump, std.Unsa
         return .Some("The mod does not answer to \"$rest\".")
     }
     if verb == "wait" { s.wait(std.num.parse_f64(rest) ?? 0.0); return .None }
-    if verb == "give" { s.give(rest.replace("'", "")); return .None }
+    if verb == "give" && w.len() <= 3 {
+        let to = if w.len() > 1 { s.object(w[1]) } else { s.with { g => g.get_pointer(g.controller, "Pawn") } }
+        let as_ = if w.len() > 2 { w[2].clone() } else { "1" }
+        if to != 0 && s.give(w[0].replace("'", ""), to, as_) { return .None }
+        return .Some("This cannot be given: \"$line\".")
+    }
     if verb == "stand" && w.len() == 3 {
         let (who, near) = (s.object(w[0]), s.object(w[2]))
         let far = std.num.parse_f64(w[1]) ?? 0.0
@@ -160,7 +167,11 @@ priv fn Stage.filled_in(s: Stage, step: str) -> str needs { std.Unsafe } {
         let inside = step[open + 1..close].clone()
         let w = inside.split(" ")
         let what = if w.len() > 1 { s.object(w[1]) } else { 0 }
-        if w[0] == "key" && what != 0 { out.push(s.with { g => g.creature_key(what) }) } else if w[0] == "at" && what != 0 { out.push(s.with { g => "@${hex_short(what)}" }) } else if w[0] == "item" && what != 0 { out.push(s.with { g => g.value_in(what, "ItemID") }) } else if w[0] == "spot" && what != 0 {
+        if w[0] == "key" && what != 0 { out.push(s.with { g => g.creature_key(what) }) } else if w[0] == "at" && what != 0 { out.push(s.with { g => "@${hex_short(what)}" }) } else if w[0] == "number" && what != 0 { out.push(s.with { g => g.value_in(what, "ItemID") }) } else if w[0] == "given" { out.push(s.with { g => g.value_in(g.given, "ItemID") }) } else if w[0] == "holds" && what != 0 { out.push(s.with { g => "@${hex_short(g.get_pointer(what, "MyInventoryComponent"))}" }) } else if w[0] == "place" && what != 0 {
+            let far = if w.len() > 2 { std.num.parse_f64(w[2]) ?? 0.0 } else { 0.0 }
+            let p = s.with { g => g.spot_of(what) }
+            out.push("{X=${p[0] + far},Y=${p[1]},Z=${p[2]}}")
+        } else if w[0] == "spot" && what != 0 {
             let far = if w.len() > 2 { std.num.parse_f64(w[2]) ?? 0.0 } else { 0.0 }
             let p = s.with { g => g.spot_of(what) }
             out.push("${p[0] + far},${p[1]},${p[2]}")
@@ -170,13 +181,17 @@ priv fn Stage.filled_in(s: Stage, step: str) -> str needs { std.Unsafe } {
     out
 }
 
-/// The player now holds one more of this, new.
-priv fn Stage.give(s: Stage, path: str) needs { std.Unsafe } {
+/// `to` now holds this, new: so many of it, or its recipe.
+priv fn Stage.give(s: Stage, path: str, to: u64, as_: str) -> bool needs { std.Unsafe } {
     s.with { g =>
         let class_ = g.class_at(path, "PrimalItem")
-        let item = g.make(g.class_named(class_), "${class_in_path(path)}_0", 0)
-        g.number_item(item)
-        g.add_to(g.get_pointer(g.get_pointer(g.controller, "Pawn"), "MyInventoryComponent"), item, false)
+        let inventory = g.get_pointer(to, "MyInventoryComponent")
+        if class_ == 0 || inventory == 0 { return false }
+        let how = NewItem { stack: false, no_blueprint: as_ != "recipe", quantity: std.num.parse_i64(as_) ?? 1 }
+        let item = g.new_item(inventory, g.class_named(class_), how)
+        if as_ == "recipe" { g.set(item, "bIsBlueprint", "true"); g.set(item, "bIsEngram", "true") }
+        g.given = item
+        item != 0
     }
 }
 
