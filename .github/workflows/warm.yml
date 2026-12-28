@@ -12,6 +12,9 @@ permissions:
 concurrency:
   group: warm
   cancel-in-progress: false # one cut off keeps nothing: 28 of a day's 73 were, and the next made it all again
+env: # a download that hangs is dropped after half a minute, and actions/checkout asks again: one hung for eleven minutes
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 30
 jobs:
   warm:
     runs-on: ubuntu-24.04
@@ -161,3 +164,66 @@ jobs:
         working-directory: openark-blood-ui
         shell: bash
         run: blood pkg fetch && blood test
+  # The client, compiled where its two checks run (checks.yml and app.yml) and as they do, each from nothing.
+  client-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: | # all but the server's answers, half of the whole: every member of the workspace has to be there
+            /*
+            !/stock-answers/answers/
+      - name: Date each file by its content
+        run: git ls-files -sz blood-ark-client blood-ark-bpvm | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - id: kept
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/blood
+            blood-ark-client/.blood
+          key: client-linux-for-${{ hashFiles('blood-ark-client/**', 'blood-ark-bpvm/**', '.github/workflows/warm.yml', 'package.lock', 'workspace.blood') }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        name: Compile the client and its tests
+        run: |
+          bash tools/gpu-setup.sh
+          command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
+          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+          sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
+          export PATH="$HOME/.blood/bin:$PATH"
+          cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client"
+          blood test --skip-tag game-files . || echo "A test fails on trunk; what compiled is kept all the same."
+          rm -rf ~/.cache/blood/objs # a second copy of what .blood holds
+  client-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            blood-ark-client
+            blood-ark-bpvm
+            openark-blood-ui
+            .github/actions/app-blood
+      - name: Date each file by its content
+        shell: bash
+        run: git ls-files -sz blood-ark-client blood-ark-bpvm | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - id: kept
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/blood
+            ~/AppData/Local/blood
+            D:/client-build/blood-ark-client/.blood
+          key: client-windows-for-${{ hashFiles('blood-ark-client/**', 'blood-ark-bpvm/**', '.github/workflows/warm.yml', 'openark-blood-ui/package-client.ps1', '.github/actions/app-blood/**') }}
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: ./.github/actions/app-blood
+      - if: steps.kept.outputs.cache-hit != 'true'
+        name: Compile the client for Windows
+        shell: pwsh
+        run: ./openark-blood-ui/package-client.ps1 -BuildDir "D:\client-build" -ReleaseDir "$env:RUNNER_TEMP\client-release"

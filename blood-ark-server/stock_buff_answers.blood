@@ -1,6 +1,8 @@
 /// What the server's script host answers about a buff (`stock-answers/buff_questions.py`), loaded from its cooked file.
 namespace blood_ark_server
 
+const KEPT_DOWN: str = "APrimalDinoCharacter::HasBuffPreventingFlight"
+
 struct AskedBuffs {
     rt: ServerBpRuntime
     /// What the last question was about and what came of it: the next one looks at another change of the same buff.
@@ -17,6 +19,15 @@ fn AskedBuffs.answer(mut a: AskedBuffs, roots: ArkMapRoots, q: StockAnswer) -> V
     if q.function == "APrimalBuff::BeginPlay" { return a.as_it_starts(roots, q) }
     let class = a.rt.host.memory.class_of_package(q.subject)
     let on: blood_ark_bpvm.AskedWearer = if q.inputs[0] == "creature" { .Creature } else { .Survivor }
+    if q.function == KEPT_DOWN {
+        // A creature with nothing on but this one, which is still going or already over.
+        let who = a.rt.host.spawn_actor_at("PrimalDinoCharacter", blood_ark_bpvm.Vec3.zero(), .None)
+        let buff = a.rt.host.spawn_actor_at(class, blood_ark_bpvm.Vec3.zero(), .Some(who))
+        for part in ["Instigator", "Owner"] { a.rt.host.keep(buff, part, .Object(.Some(who))) }
+        a.rt.host.keep(buff, "bDeactivated", .Bool(q.inputs[0] == "1"))
+        a.rt.host.buff_actors.insert(who.id, [buff])
+        return [one_if(a.rt.host.buffs_stop_flight(who))]
+    }
     if q.function == "APrimalBuff::Deactivate" { return a.rt.host.buff_as_it_ends(class, on) }
     if q.function == "APrimalBuff::Tick" {
         let .Some(wears) = a.worn(roots, q.inputs[1]) else { return [std.f32.NAN] }

@@ -229,15 +229,21 @@ fn outer_names(cache: NetGuidCache, guid: NetworkGuid) -> Vec<str> {
 /// How long an emptied node stays away: between half of its class's shortest and half of its longest time, by `roll` (0 to 1).
 /// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50) NextReplenishInterval, AShooterGameMode::ServerConstructedFoliageHiddenAttachedComponent (0x00cf49b0) for one a save says is empty
 pub fn HarvestRespawn.stays_away(rule: HarvestRespawn, roll: f32) -> f32 {
-    let low = rule.min_secs * 0.5f32
-    low + (rule.max_secs * 0.5f32 - low) * roll
+    rule.scaled_interval(roll, 1.0f32)
 }
 
-/// A node's own time to stay away, spread by node and by how often it has been emptied.
-/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50)
-pub fn respawn_delay(rule: HarvestRespawn, node_id: u32, depletion: u64) -> f32 {
-    let spread = ((node_id.to_u64().wrapping_mul(2654435761u64) ^ depletion.wrapping_mul(40503u64)) % 1000u64).to_u32().to_f32() / 1000.0f32
-    rule.stays_away(spread)
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage +0x2c31..+0x2cd0
+priv fn HarvestRespawn.scaled_interval(rule: HarvestRespawn, roll: f32, period: f32) -> f32 {
+    let low = rule.min_secs * 0.5f32 * period
+    let high = rule.max_secs * 0.5f32 * period
+    low + (high - low) * roll
+}
+
+/// Draw once after the last yield, including when both ends of the range agree.
+/// @derived ShooterGameServer.pdb AShooterGameMode::ServerConstructedFoliageHiddenAttachedComponent +0xb9, FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage +0x2c8d
+fn ArkServer.respawn_delay(mut srv: ArkServer, rule: HarvestRespawn) -> f32 {
+    let period = srv.mode_number("ResourcesRespawnPeriodMultiplier", 1.0f32)
+    rule.scaled_interval(draw(mut srv.harvest.seed), period)
 }
 
 /// Gives every node emptied since the last tick its component's own timer.
@@ -266,7 +272,8 @@ pub fn ArkServer.time_depleted_nodes(mut srv: ArkServer) needs { std.sys.Fs } {
         }
         let found = srv.respawns.by_component.lookup(key)
         if found is .Some(.Some(rule)) {
-            let delay = if rule.replenishes { respawn_delay(rule, events[i].node_id, srv.foliage.total_depletions) } else { std.f32.MAX }
+            let delay = if rule.replenishes { srv.respawn_delay(rule) } else { std.f32.MAX }
+            srv.foliage.nodes[node].regrow_duration = delay
             if rule.replenishes && rule.tires_within > 0.0f32 {
                 let tired = rule.tired_when_emptied(srv.respawns.tired.lookup(events[i].node_id), srv.world_time_secs())
                 srv.respawns.tired.insert(events[i].node_id, tired)
@@ -362,7 +369,7 @@ pub fn ArkServer.hold_crowded_respawns(mut srv: ArkServer, dt: f32) {
         let id = srv.foliage.nodes[ni].node_id
         srv.foliage.nodes[ni].regrow_timer = if lost_island {
             let tired = match srv.respawns.tired.lookup(id) { .Some(was) => was.effect, .None => 0.0f32 }
-            dt + rule.tired_wait(respawn_delay(rule, id, srv.foliage.total_depletions), tired)
+            dt + rule.tired_wait(srv.foliage.nodes[ni].regrow_duration, tired)
         } else { dt + RESPAWN_RETRY_SECS }
     }
 }

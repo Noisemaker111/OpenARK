@@ -435,6 +435,7 @@ fn ArkServer.use_foliage(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGu
     srv.note_use(pi)
     srv.peers[pi].last_harvest_ms = .Some(srv.last_now_ms)
     if srv.pick_node(ni, ITEM_NONE, srv.multipliers.harvest_mult) is .Some(gain) {
+        srv.show_bursts(pi, gain, StruckNode { node: ni, met: .None })
         srv.log_net("[net-harvest] pi=$pi foliage_node=$ni stacks=${gain.items.len()}")
         srv.take_harvest(pi, ai, gain)
     }

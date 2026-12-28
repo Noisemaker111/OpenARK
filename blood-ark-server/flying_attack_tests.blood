@@ -9,6 +9,6 @@ test "an attack whose state is not used in flight is left while its creature fli
     ai.attacks[0].flags = ATTACK_NOT_FLYING
     let walking = AttackScene { distance: 100.0f32, mode: MODE_WALKING, facing: 1.0f32, tamed: false, at_player: false, at_sleeper: false, at_wild: true, female: false }
     let flying = AttackScene { distance: 100.0f32, mode: MODE_FLYING, facing: 1.0f32, tamed: false, at_player: false, at_sleeper: false, at_wild: true, female: false }
-    assert choose_attack(ai, [0.0f32; 16], walking, 0.5f32) == .Some(0u64)
-    assert choose_attack(ai, [0.0f32; 16], flying, 0.5f32) == .None
+    assert choose_attack(ai, [0.0f32; 20], walking, 0.5f32) == .Some(0u64)
+    assert choose_attack(ai, [0.0f32; 20], flying, 0.5f32) == .None
 }

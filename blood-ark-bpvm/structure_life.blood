@@ -1,0 +1,35 @@
+/// What ARK's own code tells and asks a structure's scripts while it stands: that it has been set up, what a blow leaves,
+/// and the colours it is painted in.
+namespace blood_ark_bpvm
+
+/// Tells a structure that has begun play that its collision is set up. One without collision never hears of it.
+/// @derived ShooterGameServer.pdb APrimalStructure::BeginPlay bNoCollision, PostSpawnInitialize (0x008eacc0), SetStructureCollisionChannels (0x008ec7f0) bDontSetStructureCollisionChannels, bBPPostSetStructureCollisionChannels
+/// @runs APrimalStructure::BPPostSetStructureCollisionChannels
+pub fn ArkNativeHost.structure_set_up(mut host: ArkNativeHost, who: ObjectId) {
+    if !host.is_valid_object(who) || host.held_flag(who, "bNoCollision") || host.held_flag(who, "bDontSetStructureCollisionChannels") { return }
+    let _ = host.raise_if(who, "bBPPostSetStructureCollisionChannels", "BPPostSetStructureCollisionChannels", [])
+}
+
+/// What a structure's own script leaves of a blow, `damage` being what everything before it left.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) bUseBPAdjustDamage
+/// @runs APrimalTargetableActor::BPAdjustDamage
+pub fn ArkNativeHost.structure_adjusts_blow(mut host: ArkNativeHost, who: ObjectId, damage: f32, blow: Blow) -> f32 {
+    let (hit, _) = blow.hit_on(host, who)
+    match host.raise_if(who, "bUseBPAdjustDamage", "BPAdjustDamage", [.Float(damage), blow.event_value(damage), blow.controller(host), .Object(blow.causer), .Bool(blow.is_point()), hit]) {
+        .Some(v) => v.as_f32()
+        .None => damage
+    }
+}
+
+/// The colour of a structure's region: that of the dye it is painted with, white where it is not.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetStructureColor (0x0096a550), GetStructureColorForID (0x0094b680) MasterItemList, DyeColor
+pub fn ArkNativeHost.structure_colour(mut host: ArkNativeHost, who: ObjectId, part: i32) -> Value {
+    let white = make_linear_color(1.0f32, 1.0f32, 1.0f32, 1.0f32)
+    if part < 0i32 || part > 5i32 || !host.held_flag(who, "bUsingStructureColors") { return white }
+    let id = host.held_at(who, "StructureColors", part).as_i32()
+    if id < 1i32 { return white }
+    let dye = class_arg_name(host.held_at(host.singleton_game_data, "MasterItemList", id - 1i32))
+    if dye.is_empty() { return white }
+    let own = host.default_object(dye)
+    match host.held(own, "DyeColor") { .None => white, colour => colour }
+}

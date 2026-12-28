@@ -27,7 +27,7 @@ fn has_engine_answer(lower: str) -> bool {
         | "removepitchandrollfromrotator" | "vease" | "makeindexarray" | "bphasplayercontroller" | "bpphasenametoindex" | "numlivingdinos" | "numlivingplayers"
         | "getallplayercontrollersonmission" | "getallplayercharactersinvolvedinmission" | "getmaxacceleration" | "ismovementtethered" | "getfirstdirectionallight"
         | "getcomponentsbycustomtag" | "arerotatorsnearlyequal" | "iscarriedaspassenger" | "getarrayindicessorted_float" | "clearinstances" => true
-        _ => redrawn_field(lower).is_some()
+        _ => has_rift_native(lower) || redrawn_field(lower).is_some()
     }
 }
 
@@ -86,6 +86,7 @@ fn ArkNativeHost.on_mission(host: ArkNativeHost, mission: ObjectId, side: str) -
 }
 
 fn call_engine_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if has_rift_native(lower) && target is .Some(rift) { return host.rift_native(rift, lower, args) }
     if !has_engine_answer(lower) { return .None }
     let first = arg_at(args, 0)
     if redrawn_field(lower) is .Some(field) {
