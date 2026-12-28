@@ -104,7 +104,7 @@ test "a part that is only drawn is found from the code, and one with a body is n
     bases.insert("UMeshComponent", "UPrimitiveComponent")
     let parts = Vec.new<StockFunction>()
     let owners = ["UActorComponent", "UPrimitiveComponent", "USkinnedMeshComponent", "ULightComponent"]
-    for i in 0..owners.len() { parts.push(StockFunction { name: "${owners[i]}::CreateRenderState_Concurrent", address: 0u64, file: "", line: 1u64, lines: 1u64 }) }
+    for i in 0..owners.len() { parts.push(StockFunction { name: "${owners[i]}::CreateRenderState_Concurrent", address: 0u64, file: "", line: 1u64, lines: 1u64, is_method: false }) }
     let found = drawn_in_code(parts, bases)
     assert(found == ["ULightComponent"])
     assert(!screen_reason(bases, "UPointLightComponent").is_empty())
@@ -119,10 +119,27 @@ test "a server never makes an effect, but makes a buff, which decides for itself
     bases.insert("APrimalBuff_Grappled", "APrimalBuff")
     let functions = Vec.new<StockFunction>()
     let owners = ["APrimalEmitterSpawnable", "APrimalBuff"]
-    for i in 0..owners.len() { functions.push(StockFunction { name: "${owners[i]}::TemplateAllowActorSpawn", address: 0u64, file: "", line: 1u64, lines: 1u64 }) }
+    for i in 0..owners.len() { functions.push(StockFunction { name: "${owners[i]}::TemplateAllowActorSpawn", address: 0u64, file: "", line: 1u64, lines: 1u64, is_method: false }) }
     let deciders = own_spawn_rules(functions)
     assert(!unmade_reason(bases, deciders, "APrimalEmitterSpawnable").is_empty() && !unmade_reason(bases, deciders, "AFlash").is_empty())
     assert(unmade_reason(bases, deciders, "APrimalBuff").is_empty() && unmade_reason(bases, deciders, "APrimalBuff_Grappled").is_empty() && unmade_reason(bases, deciders, "AEmitter").is_empty())
+}
+
+test "a value only an idle script pays with counts no more, until something turns the script on" {
+    let bonus = "AMissionType::FirstTimeCompletionHexagonRewardBonus"
+    let made = [
+        ContentEntry { kind: "mission", key: "/Game/A", native: "AMissionType", from: "ARK", left_out: "", names: [bonus.clone(), "AMissionType::HexagonsOnCompletion"].to_vec(), is_event: false },
+        ContentEntry { kind: "mission", key: "/Game/B", native: "AMissionType", from: "ARK", left_out: "", names: [bonus.clone()].to_vec(), is_event: false },
+        ContentEntry { kind: "script", key: "/Game/A::BPGenerateMissionRewards", native: "AMissionType", from: "ARK", left_out: "", names: Vec.new<str>(), is_event: true },
+    ].to_vec()
+    let idle = made.clone()
+    leave_out_idle(mut idle)
+    assert(idle[0].names == ["AMissionType::HexagonsOnCompletion"].to_vec())
+    assert(idle[0].left_out.is_empty())
+    assert(!idle[1].left_out.is_empty() && !idle[2].left_out.is_empty())
+    made[1].names.push("AMissionType::bUseBPGenerateMissionRewards")
+    leave_out_idle(mut made)
+    assert(made[0].names.contains(bonus) && made[2].left_out.is_empty())
 }
 
 test "which part is which decides nothing, alone or in a list" {
@@ -162,4 +179,26 @@ test "a script is started for every class below the one a line names, but not fo
         KeptEntry { kind: "script", key: "/Game/Race::ReceiveBeginPlay", native: "ARace", from: "ARK", left_out: "", names: [], is_event: true },
     ] }
     assert(k.is_started(ours, k.entries[0]) && !k.is_started(ours, k.entries[1]))
+    // What another line says of the class itself stands.
+    note_runs("/// @runs AMissionType::ReceiveBeginPlay", mut ours)
+    assert(k.is_started(ours, k.entries[1]))
+}
+
+test "a call through a table is read with its slot, a plain call and a stack one are not" {
+    assert(slot_called([0xffu8, 0x90u8, 0x08u8, 0x13u8, 0x00u8, 0x00u8, 0u8], 0u64) == .Some(0x1308u64))
+    assert(slot_called([0xffu8, 0x60u8, 0x28u8, 0u8, 0u8, 0u8, 0u8], 0u64) == .Some(0x28u64))
+    assert(slot_called([0xffu8, 0x54u8, 0x24u8, 0x28u8, 0u8, 0u8, 0u8], 0u64) == .None && slot_called([0xffu8, 0x15u8, 0u8, 0u8, 0u8, 0u8, 0u8], 0u64) == .None)
+    let t = all_tables("0x00000020  0x0      data   AInfo::`vftable'  ??_7AInfo@@6B@\n0x00000010  0x0      data   APawn::`vftable'  ??_7APawn@@6BINavAgentInterface@@@\n")
+    assert(t.len() == 2u64 && t[0].class == "APawn" && t[1].address == IMAGE_BASE + 0x20u64)
+}
+
+test "a value only a player's own game reads is dropped, one a server reads too stays" {
+    let by: Map<str, Vec<str>> = Map.new()
+    by.insert("bHideFloatingName", ["APrimalDinoCharacter::DrawDinoFloatingHUD"])
+    by.insert("bIsFlyerDino", ["APrimalDinoCharacter::DrawDinoFloatingHUD", "APrimalDinoCharacter::Tick"])
+    let runs: Set<str> = Set.new()
+    let _ = runs.insert("APrimalDinoCharacter::Tick")
+    let idle = drop_unrun(mut by, runs)
+    assert(idle.contains("bHideFloatingName") && idle.len() == 1u64)
+    assert((by.lookup("bIsFlyerDino") ?? []) == ["APrimalDinoCharacter::Tick"] && !by.contains("bHideFloatingName"))
 }

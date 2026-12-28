@@ -387,20 +387,16 @@ pub fn call_gameplay_statics_thunk(
         }
 
         // --- Headless server cosmetic/audio spawns ---
-        "spawnemitteratlocation" | "spawnemitterattached" => {
-            let loc = if lower_name == "spawnemitteratlocation" { arg_at(args, 2).as_vector() } else { Vec3.zero() }
-            let comp = host.spawn_actor_at("ParticleSystemComponent", loc, .None)
-            .Some(.Object(.Some(comp)))
-        }
-        "playsoundatlocation" | "playsoundattached" | "playsound2d" => .None
+        // A dedicated server makes no particles: ARK's own functions answer nothing there.
+        // @derived ShooterGameServer.exe UGameplayStatics::SpawnEmitterAtLocation, SpawnEmitterAttached
+        "spawnemitteratlocation" | "spawnemitterattached" => .Some(.Object(.None))
+        "playsoundatlocation" | "playsound2d" => .None
+        "playsoundattached" => .Some(.Object(.None))
         "spawnsoundatlocation" | "spawnsoundattached" => {
             let comp = host.spawn_actor_at("AudioComponent", Vec3.zero(), .None)
             .Some(.Object(.Some(comp)))
         }
-        "spawndecalatlocation" | "spawndecalattached" => {
-            let comp = host.spawn_actor_at("DecalComponent", Vec3.zero(), .None)
-            .Some(.Object(.Some(comp)))
-        }
+        "spawndecalatlocation" | "spawndecalattached" => .Some(.Object(.None))
 
         // --- Surface / Projection / Ballistics ---
         "getsurfacetype" => .Some(.Byte(0u8))

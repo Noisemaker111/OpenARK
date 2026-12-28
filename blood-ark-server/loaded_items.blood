@@ -70,7 +70,7 @@ fn is_item_class(roots: ArkMapRoots, package: str) -> bool needs { std.sys.Fs } 
 /// @derived ShooterGameServer.pdb UPrimalItem::WeaponTemplate
 fn ArkServer.goes_in_hand(mut srv: ArkServer, kind: u16) -> bool needs { std.sys.Fs } {
     if kind <= MAX_ITEM_KIND { return item_spec(kind).equippable }
-    if srv.held_weapon(kind) is .Some(i) { !srv.held.weapons[i].package.is_empty() } else { false }
+    if srv.held_weapon(kind, ITEM_NONE) is .Some(i) { !srv.held.weapons[i].package.is_empty() } else { false }
 }
 
 /// Class paths of the kinds past the catalog, in order.

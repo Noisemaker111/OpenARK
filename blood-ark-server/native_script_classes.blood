@@ -2,7 +2,7 @@
 /// it changes, so its scripts would read the rest as nothing.
 namespace blood_ark_server
 
-/// Tells the runtime the native classes `class` comes from, below `AActor`, with what their constructors set.
+/// Tells the runtime the native classes `class` comes from, with what their constructors set.
 /// @derived ShooterGameServer.pdb UClass::GetDefaultObject, each native class's constructor
 fn ServerBpRuntime.know_native_base(mut rt: ServerBpRuntime, class: str) {
     let cur = class.clone()
@@ -11,7 +11,7 @@ fn ServerBpRuntime.know_native_base(mut rt: ServerBpRuntime, class: str) {
         let .Some(base) = def.super_class else { return }
         cur = base.clone()
     }
-    while cur != "Actor" && !rt.host.memory.classes.contains(ascii_lower_str(cur)) {
+    while !cur.is_empty() && !rt.host.memory.classes.contains(ascii_lower_str(cur)) {
         let .Some((base, text)) = native_class(cur) else { return }
         let def = blood_ark_bpvm.ClassDef.new(cur, if base.is_empty() { .None } else { .Some(base.clone()) })
         let rows = text.lines()

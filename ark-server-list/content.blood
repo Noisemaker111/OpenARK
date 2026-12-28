@@ -55,6 +55,7 @@ fn screen_classes() -> Vec<ScreenClass> {
         drawn("ULightComponent"), drawn("UReflectionCaptureComponent"), drawn("USkyLightComponent"), drawn("UWindDirectionalSourceComponent"),
         silent("UAudioComponent"), silent("AAmbientSound"), silent("ADayCycleAmbientSound"),
         ScreenClass { base: "AHUD", why: "the player's screen: made for a local player only", function: "APlayerController::SpawnDefaultHUD", proof: "Cast<ULocalPlayer>" },
+        ScreenClass { base: "UGameViewportClient", why: "the game's window: a program that is no client makes none", function: "UGameEngine::Init", proof: "if (GIsClient != false) {\n    if (this->_padding_ != 0) {" },
     ]
 }
 
@@ -223,6 +224,64 @@ pub fn check_unmade_rule(dir: str, functions: Vec<StockFunction>) needs { std.sy
     if !refuses.contains(refused) || !asks.contains("return 1;") { fail ReadFault { what: "$NEVER_MADE$ALLOWS_SPAWN no longer refuses a dedicated server: its rule has no ground" } }
 }
 
+/// A script ARK starts only with a switch on that no class of ARK's or of a mod's turns on, and a value nothing else does
+/// anything with.
+struct IdleScript {
+    script: str
+    value: str
+    switched_by: str
+    function: str
+    proof: str
+}
+
+const IDLE_WHY: str = "only a script that ARK starts by a switch does anything with it, and nothing turns the switch on"
+const IDLE_SCRIPT_WHY: str = "ARK starts it only with a switch on, and nothing turns it on"
+
+fn idle_scripts() -> Vec<IdleScript> {
+    // The mission that gathers things adds to the bonus as it goes, but only these scripts pay it.
+    [IdleScript {
+        script: "BPGenerateMissionRewards", value: "AMissionType::FirstTimeCompletionHexagonRewardBonus", switched_by: "AMissionType::bUseBPGenerateMissionRewards",
+        function: "AMissionType::GenerateMissionRewardsForPlayer", proof: "this->bUseBPGenerateMissionRewards == 0",
+    }]
+}
+
+/// The idle scripts of a list in which these values are set.
+pub fn still_idle(set: Set<str>) -> Vec<IdleScript> {
+    let out = Vec.new<IdleScript>()
+    let all = idle_scripts()
+    for i in 0..all.len() { if !set.contains(all[i].switched_by) { out.push(all[i].clone()) } }
+    out
+}
+
+/// Fails when ARK's code no longer asks the switch before it starts an idle script.
+pub fn check_idle_rule(dir: str, functions: Vec<StockFunction>) needs { std.sys.Fs } fails { ReadFault } {
+    let all = idle_scripts()
+    for i in 0..all.len() {
+        if !body_named(dir, functions, all[i].function)?.contains(all[i].proof) { fail ReadFault { what: "${all[i].function} does not hold ${all[i].proof}: the rule for ${all[i].script} has no ground" } }
+    }
+}
+
+/// Leaves out the idle scripts and takes their values from what things set. An entry with no other value sets nothing.
+pub fn leave_out_idle(mut entries: Vec<ContentEntry>) {
+    let set: Set<str> = Set.new()
+    for i in 0..entries.len() { if entries[i].kind != "script" { for n in 0..entries[i].names.len() { let _ = set.insert(entries[i].names[n].clone()) } } }
+    let idle = still_idle(set)
+    for i in 0..entries.len() {
+        if !entries[i].left_out.is_empty() { continue }
+        for k in 0..idle.len() {
+            if entries[i].kind == "script" {
+                if entries[i].key.ends_with("::${idle[k].script}") { entries[i].left_out = IDLE_SCRIPT_WHY.clone() }
+                continue
+            }
+            if !entries[i].names.contains(idle[k].value) { continue }
+            let rest = Vec.new<str>()
+            for n in 0..entries[i].names.len() { if entries[i].names[n] != idle[k].value { rest.push(entries[i].names[n].clone()) } }
+            if rest.is_empty() { entries[i].left_out = NOTHING_SET.clone() }
+            entries[i].names = move rest
+        }
+    }
+}
+
 /// Fails when a stock function no longer shows what a rule rests on, or draws something no rule names.
 pub fn check_screen_rules(dir: str, functions: Vec<StockFunction>, bases: Map<str, str>) needs { std.sys.Fs } fails { ReadFault } {
     let all = screen_classes()
@@ -244,6 +303,21 @@ fn named_by_scripts(c: Content) -> Set<str> {
         for k in 0..c.classes[i].scripts.len() {
             let s = c.classes[i].scripts[k]
             for n in 0..s.names.len() { if s.names[n] != s.name && !out.contains(s.names[n]) { let _ = out.insert(s.names[n].clone()) } }
+        }
+    }
+    out
+}
+
+/// Every function something a server has can start by its name: a script of a thing it makes, or a player's call.
+fn started_by_name(c: Content, calls: Vec<Registered>) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for i in 0..calls.len() { if (calls[i].flags & FUNC_NET_SERVER) != 0u32 { let _ = out.insert(calls[i].name.clone()) } }
+    for i in 0..c.classes.len() {
+        if !screen_reason(c.bases, c.native[i]).is_empty() { continue }
+        for k in 0..c.classes[i].scripts.len() {
+            let s = c.classes[i].scripts[k]
+            let _ = out.insert(s.name.clone())
+            for n in 0..s.names.len() { if !out.contains(s.names[n]) { let _ = out.insert(s.names[n].clone()) } }
         }
     }
     out
@@ -277,10 +351,15 @@ fn read_values_of(c: Content, code: Map<str, Vec<str>>, called: Set<str>, fields
     let dot = set.find(".") catch { NotFound => return .None }
     let name = set[dot + 1u64..set.len()].clone()
     if !code.contains(name) && !called.contains(name) { return .None }
-    let at = set[0u64..dot].clone()
+    field_of(c.bases, fields, set[0u64..dot].clone(), name)
+}
+
+/// `Class::Value` of the class that declares it, unless its type decides nothing on a server.
+fn field_of(bases: Map<str, str>, fields: Map<str, str>, class: str, name: str) -> Option<str> {
+    let at = class.clone()
     for _ in 0..64u64 {
         if fields.lookup("$at::$name") is .Some(ty) { return if type_reason(ty).is_empty() { .Some("$at::$name") } else { .None } }
-        at = c.bases.lookup(at) ?? return .None
+        at = bases.lookup(at) ?? return .None
     }
     .None
 }
@@ -298,7 +377,7 @@ pub fn value_names(c: Content) -> Set<str> {
     out
 }
 
-pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fields: Map<str, str>, native_names: Set<str>, silent: Set<str>) -> Vec<ContentEntry> {
+pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fields: Map<str, str>, native_names: Set<str>, silent: Set<str>, idle: Set<str>, mut unrun: Set<str>) -> Vec<ContentEntry> {
     let kinds = content_kinds()
     let called = named_by_scripts(c)
     let script_names: Set<str> = Set.new()
@@ -323,6 +402,10 @@ pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fi
             let look = "$owner.${s[dot + 1u64..s.len()]}"
             let found = known.lookup(look) ?? {
                 let f = if screen_reason(c.bases, owner).is_empty() { read_values_of(c, code, called, fields, look) ?? "" } else { "" }
+                let short = s[dot + 1u64..s.len()].clone()
+                if f.is_empty() && why.is_empty() && idle.contains(short) && !called.contains(short) {
+                    if field_of(c.bases, fields, owner, short) is .Some(value) && screen_reason(c.bases, owner).is_empty() { let _ = unrun.insert(move value) }
+                }
                 known.insert(look.clone(), f.clone())
                 f
             }
@@ -348,6 +431,7 @@ pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fi
             out.push(ContentEntry { kind: "script", key: "${cl.package}::${s.name}", native: native.clone(), from: c.mods[i].clone(), left_out: move reason, names: move list, is_event: native_names.contains(s.name) || s.name.starts_with("BndEvt__") })
         }
     }
+    leave_out_idle(mut out)
     out
 }
 
@@ -367,5 +451,6 @@ pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, de
         if why.is_empty() && e.kind != "script" && names.is_empty() { why = NOTHING_SET.clone() }
         out.push(ContentEntry { kind: e.kind.clone(), key: e.key.clone(), native: e.native.clone(), from: e.from.clone(), left_out: move why, names: move names, is_event: e.is_event })
     }
+    leave_out_idle(mut out)
     out
 }

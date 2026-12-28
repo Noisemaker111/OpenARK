@@ -335,6 +335,9 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 } else if asks_a_space(function) {
                     if !std.sys.Fs.exists(POSE_FILES)? { break }
                     ours = poses.space_like_ark(function, c[1], n)
+                } else if asks_a_graph(function) {
+                    if !std.sys.Fs.exists(POSE_FILES)? { break }
+                    ours = poses.graph_like_ark(function, c[1], n[1].to_u32())
                 } else {
                     let .Some(own) = answer_like_ark(function, tables, n) else { break }
                     ours = own

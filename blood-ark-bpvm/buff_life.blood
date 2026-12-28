@@ -116,6 +116,13 @@ priv const NESTED_SCRIPTS: u32 = 24u32
 /// `script_faults` and answers nothing: what ARK was doing goes on.
 /// @derived ShooterGameServer.pdb UObject::ProcessEvent
 pub fn ArkNativeHost.raise(mut host: ArkNativeHost, object: ObjectId, event: str, move args: Vec<Value>) -> Option<Value> {
+    let .Some(said) = host.raise_whole(object, event, move args) else { return .None }
+    .Some(said.return_value)
+}
+
+/// As `raise`, with what the script gave back in the parameters it may change.
+/// @derived ShooterGameServer.pdb UObject::ProcessEvent CPF_OutParm
+fn ArkNativeHost.raise_whole(mut host: ArkNativeHost, object: ObjectId, event: str, move args: Vec<Value>) -> Option<CallResult> {
     let .Some(.Blueprint(_)) = host.memory.resolve_function(.Some(object), .None, event) else { return .None }
     let class = host.memory.get_class_name(object) ?? "?"
     if host.nested_scripts >= NESTED_SCRIPTS {
@@ -123,7 +130,7 @@ pub fn ArkNativeHost.raise(mut host: ArkNativeHost, object: ObjectId, event: str
         return .None
     }
     host.nested_scripts += 1u32
-    let ran: Result<Value, VmError> = try { .Ok(Vm.new().call_by_name_native(mut host, object, event, mut args)?.return_value) } catch { e => .Err(e) }
+    let ran: Result<CallResult, VmError> = try { .Ok(Vm.new().call_by_name_native(mut host, object, event, mut args)?) } catch { e => .Err(e) }
     host.nested_scripts -= 1u32
     match ran {
         .Ok(v) => .Some(v)
@@ -1027,9 +1034,16 @@ pub fn has_buff_thunk(lower_name: str) -> bool {
         "staticaddbuff" | "bpdeactivate" | "deactivate" | "deactivatebuffs" | "bpdeactivated"
         | "extendbufftime" | "reducebufftime" | "resetbuffstart" | "addbufflifetime" | "updatebufflifetime"
         | "getremainingtime" | "getdeactivationtime" | "resetserverbufftick" | "getbufftickserverdeltatime"
-        | "immobilize" | "setunderwaterwalkingenabled" => true
+        | "immobilize" | "setunderwaterwalkingenabled" | "getbufftype" | "getbuffdescription" => true
         _ => false
     }
+}
+
+/// Whether a buff is good (1), bad (2) or neither: a Tek bed takes the bad ones off whoever lies in it.
+/// @derived ShooterGameServer.pdb APrimalBuff::GetBuffType_Implementation (0x0043e340)
+pub fn ArkNativeHost.buff_type(mut host: ArkNativeHost, buff: ObjectId) -> i32 {
+    let told: Option<Value> = if host.held_flag(buff, "bOverrideBuffType") { host.raise(buff, "GetBuffDescription", []) } else { .None }
+    (told ?? host.held(buff, "BuffDescription")).get_struct_field("BuffType").as_i32()
 }
 
 /// @derived ShooterGameServer.pdb APrimalBuff::exec* natives
@@ -1070,6 +1084,8 @@ pub fn call_buff_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_
         "addbufflifetime" => { host.add_buff_lifetime(id, arg_at(args, 0).as_f32()); .None }
         "updatebufflifetime" => { host.set_buff_lifetime(id, arg_at(args, 0).as_f32(), arg_at(args, 1).as_bool()); .None }
         "getremainingtime" => .Some(.Float(host.buff_time_left(id)))
+        "getbufftype" => .Some(.Int(host.buff_type(id)))
+        "getbuffdescription" => .Some(host.held(id, "BuffDescription"))
         "getdeactivationtime" => .Some(.Double(host.held_time(id, "TickingDeactivationTime")))
         "resetserverbufftick" => {
             if host.held_flag(id, "bUseBuffTickServer") {

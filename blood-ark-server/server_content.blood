@@ -25,7 +25,10 @@ pub fn ArkServer.not_1to1(mut srv: ArkServer, key: str, detail: str) {
 /// `map_dir`, `ARK_DIR` or the usual install locations.
 /// @derived ShooterGameServer.pdb UPrimalItem::UPrimalItem (0x007a4cb0) cooked UPrimalItem::BaseCraftingResourceRequirements and APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
 pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { std.sys.Env, std.sys.Fs } {
-    let bare_roots = find_ark_content_roots(map_dir).remembering()
+    let found = find_ark_content_roots(map_dir)
+    // What some items cost and look like is the map's own.
+    found.map_name = srv.a2s_state.map_name.clone()
+    let bare_roots = found.remembering()
     defer bare_roots.forget()
     let roots = bare_roots.with_classes()
     srv.character_shapes = load_character_collision_shapes(roots)

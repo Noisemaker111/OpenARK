@@ -75,6 +75,7 @@ pub fn ArkServer.enter_map(mut srv: ArkServer, move prepared: PreparedMap, map_d
         let id = booted.foliage.nodes[i].component_guid.val
         booted.foliage.nodes[i].component_guid = NetworkGuid { val: ours.lookup(id) ?? id }
     }
+    srv.player_starts = move booted.player_starts
     srv.collision = move booted.collision
     srv.foliage = move booted.foliage
     srv.world_bounds = booted.summary.world_bounds

@@ -1,0 +1,1756 @@
+/// Made by `stock-answers/plain_natives.py` from ARK's machine code: the engine functions a script can call that only read a
+/// field, set one, give a constant or do nothing, and which engine class each engine class comes from.
+namespace blood_ark_bpvm
+
+/// @derived ShooterGameServer.exe exec* and the bodies they call, read instruction by instruction
+priv fn call_plain_native(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    match lower {
+        "activate" => {
+            if host.is_a(id, "ParticleSystemComponent") { return .Some(.None) }
+            if host.is_a(id, "AchievementQueryCallbackProxy") { return .None }
+            if host.is_a(id, "AchievementWriteCallbackProxy") { return .None }
+            if host.is_a(id, "ConnectionCallbackProxy") { return .None }
+            if host.is_a(id, "OnlineBlueprintCallProxyBase") { return .Some(.None) }
+            .None
+        }
+        "activatedeathlights" | "bp_overridefireabilityc" | "bp_overridefireabilityd" | "bp_overridestopabilitya" | "bp_overridestopabilityb" | "bp_overridestopabilityc" | "bp_overridestopabilityd" | "onshipdiedhandler" | "onshipnotifydamagehandler" => {
+            if host.is_a(id, "PrimalStingerShip") { return .Some(.None) }
+            .None
+        }
+        "addforce" | "addforceatlocation" | "addimpulse" | "addimpulseatlocation" | "addradialforce" | "addradialimpulse" | "applydamage" | "applyradiusdamage" | "setcollisionresponsetoallchannels" => {
+            if host.is_a(id, "DestructibleComponent") { return .Some(.None) }
+            .None
+        }
+        "allowgrappling" => {
+            if host.is_a(id, "PrimalStructureItemContainer_SupplyCrate") { return .Some(.Some(.Bool(false))) }
+            if host.is_a(id, "ShooterCharacter") { return .None }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "allowignorecharacterencroachment" => {
+            if host.is_a(id, "PrimalStructureDoor") { return .None }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "allowplaymontage" | "enableturntofacerotation" | "givekillexperience" => {
+            if host.is_a(id, "PrimalCharacter") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "allowpostprocesseffect" | "interceptinstigatorplayeremoteanim" => {
+            if host.is_a(id, "PrimalBuff") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "allowtargeting" | "bpallownativefireweapon" | "bptryfireweapon" => {
+            if host.is_a(id, "ShooterWeapon") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "allowunequip" => {
+            if host.is_a(id, "ShooterWeapon_Climb") { return .None }
+            if host.is_a(id, "ShooterWeapon") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "applycheatinventoryoverride" | "spawndefaultcontroller" => {
+            if host.is_a(id, "ShooterCharacter") { return .Some(.None) }
+            .None
+        }
+        "authorizeaccounts" | "canshowtweetui" | "showtweetui" | "twitterrequest" => {
+            if host.is_a(id, "TwitterIntegrationBase") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "bpallowequippingitemtype" | "canimprintdino" | "cannursedino" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "bpallowmovementsound" => {
+            if host.is_a(id, "PrimalRaft") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "bpallowseating" => {
+            if host.is_a(id, "PrimalStructureSeating") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "bpallowspawningcrate" => {
+            if host.is_a(id, "DayCycleManager") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "bpallowtimeout" | "bpstaticisplayereligibleformission" | "canstartphase" => {
+            if host.is_a(id, "MissionType") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "bpapplycustomdurabilityonpickup" | "bpgetinfofromconsumeditemforplacedstructure" | "multiaddstructuresplacedonfloor" | "placedondino" => {
+            if host.is_a(id, "PrimalStructure") { return .Some(.None) }
+            .None
+        }
+        "bpbuffpreventuploading" | "bppreventonstartjump" | "buffoverridefinalwanderlocation" | "buffoverrideinventoryaccessinput" | "preventjump" => {
+            if host.is_a(id, "PrimalBuff") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "bpcanunequipsaddlewithstructures" | "bpsupportuseontoitem" => {
+            if host.is_a(id, "PrimalItem") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "bpfedwakingtameevent" | "bpkilledsomethingevent" | "bpmodifyharvestingweightsarray" | "bppreonsaddlestructuresadded" | "handlemounteddinoaction" | "onspawnedforitem" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .Some(.None) }
+            .None
+        }
+        "bpgeneratemissionrewards" | "bpgetmetatagsasints" | "bponmissionactivated" | "bponmissionplayerdied" | "bponmissionplayerrespawned" | "bponmissionsuspended" | "bponmissiontimedout" | "bponplayeraddedtomission" | "bponplayerremovedfrommission" | "onmissionphaseended" | "onmissionphasestarted" | "onthrottledclienttick" | "onthrottledtick" | "onupdaterequirements" | "staticonmissiondatainitialized" | "staticonreplicatedmissiondataupdated" => {
+            if host.is_a(id, "MissionType") { return .Some(.None) }
+            .None
+        }
+        "bpgetaddforwardvelocityonjump" | "bpgetextrameleedamagemodifier" => {
+            if host.is_a(id, "PrimalCharacter") { return .Some(.Some(.Float(1.0f32))) }
+            .None
+        }
+        "bpgetammoboxreloadpercent" => {
+            if host.is_a(id, "PrimalStructure") { return .Some(.Some(.Float(1.0f32))) }
+            .None
+        }
+        "bpgetbabyimprintingspeedmultiplier" | "getbuffpostprocessintensity" => {
+            if host.is_a(id, "PrimalBuff") { return .Some(.Some(.Float(1.0f32))) }
+            .None
+        }
+        "bpgetisburied" | "bpoverrideinventoryaccessinput" | "bpshouldlimitforwarddirection" | "bpshouldlimitrightdirection" => {
+            if host.is_a(id, "PrimalCharacter") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "bpgetplayerhexagoncount" => {
+            if host.is_a(id, "ShooterCharacter") { return .Some(.Some(.Int(-1i32))) }
+            .None
+        }
+        "bpgetridersocket" => {
+            if host.is_a(id, "PrimalShip") { return .None }
+            if host.is_a(id, "PrimalDinoCharacter") { return host.plain_read(id, "RiderSocketName", .Name("None")) }
+            .None
+        }
+        "bphandledeathsink" | "bp_activateshield" | "bp_handleshippitch" | "moveforward" | "onrep_animvelocity" | "onrep_pitch" | "onrep_replicatedmovement" | "onrep_transform" | "updateswimmingstate" => {
+            if host.is_a(id, "PrimalShip") { return .Some(.None) }
+            .None
+        }
+        "bphandlesitterpoop" | "bppreventreleaseseatingstructure" => {
+            if host.is_a(id, "PrimalStructureSeating") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "bpisphasecomplete" => {
+            if host.is_a(id, "MissionType_ModularMissionBase") { return host.plain_read(id, "MissionCompleted", .Bool(false)) }
+            if host.is_a(id, "MissionType") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "bpmodifyharvestdamage" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .Some(.Some(.Float(0.0f32))) }
+            .None
+        }
+        "bpmoveforwardoverride" | "bpmoverightoverride" | "bpmoveupoverride" | "bp_overridefireabilitya" | "bp_overridefireabilityb" => {
+            if host.is_a(id, "PrimalShip") { return .Some(.None) }
+            if host.is_a(id, "PrimalStingerShip") { return .Some(.None) }
+            .None
+        }
+        "bponmissioncomplete" | "bponmissiondeactivated" | "bponmissiondinodamage" | "bponmissiondinodied" | "bponmissiondroppeditempickedup" | "bponmissionplayeraddedinventoryitem" | "bponmissionplayerremovedinventoryitem" | "bponmissionserversetup" | "bponmissionstructuredamage" | "bponmissionstructuredestroyed" | "bponmissiontriggerbeginoverlap" | "bponmissiontriggerendoverlap" | "onthrottledservertick" => {
+            if host.is_a(id, "MissionType_ModularMissionBase") { return .None }
+            if host.is_a(id, "MissionType") { return .Some(.None) }
+            .None
+        }
+        "bponriftactivated" | "bponriftchargechanged" | "bponriftcharging" | "bponriftdeactivated" => {
+            if host.is_a(id, "PrimalRift") { return .Some(.None) }
+            .None
+        }
+        "bponstartjump" | "bponstopjump" | "bpoverrideissubmergedforwatertargeting" | "hasofflinerider" | "hasselfburied" | "interceptmountedonplayeremoteanim" | "interceptrideremoteanim" | "preventshowingdinotooltip" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "bpoverriderandomwanderlocation" => {
+            if host.is_a(id, "MissionType") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "bpsetplayerhexagoncount" => {
+            if host.is_a(id, "ShooterCharacter") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "bptoggleaccessoryfailed" => {
+            if host.is_a(id, "ShooterWeapon") { return .Some(.None) }
+            .None
+        }
+        "bptrymultiuse" => {
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "bp_getanalogueinputmodifier" => {
+            if host.is_a(id, "ShooterCharacterMovement") { return host.plain_read(id, "AnalogInputModifier", .Float(0.0f32)) }
+            .None
+        }
+        "bp_overrideterminalvelocity" => {
+            if host.is_a(id, "PrimalBuff") { return .Some(.Some(.Float(-1.0f32))) }
+            .None
+        }
+        "blueprintoverrideharvestdamagetype" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return host.plain_read(id, "TamedHarvestDamageType", .Class(.None)) }
+            .None
+        }
+        "blueprinttick" | "consumefuelovertime" => {
+            if host.is_a(id, "PrimalAbility") { return .Some(.None) }
+            .None
+        }
+        "buffstackdecrease" | "buffstackincreased" | "bufftimerrefreshed" | "postconstruction" | "predeconstruction" | "updatebuffcustompersistantdata" => {
+            if host.is_a(id, "PrimalWorldBuffCustomImplement") { return .Some(.None) }
+            .None
+        }
+        "buildeverything" | "clearallpaintchannels" | "generateflowfield" | "paintdestinationfromspline" | "paintobstruction" | "paintstrengthfromspline" | "setcellsize" | "setdefaultpaintcolors" | "setdestinationsfromsplineactor" | "setpaintvalueatgridindex" | "setstrengthfromsplineactor" => {
+            if host.is_a(id, "WaterVolumeWithFlow") { return .Some(.None) }
+            .None
+        }
+        "canactivate" => {
+            if host.is_a(id, "HazardTrigger_Slide") { return .None }
+            if host.is_a(id, "HazardTrigger") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "canfly" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return host.plain_read(id, "bRiderJumpTogglesFlight", .Bool(false)) }
+            .None
+        }
+        "cangrinditem" | "cangrinditems" => {
+            if host.is_a(id, "PrimalInventoryComponent") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "canplayenvironmentalcompanionreaction" | "iscompanionabletomonologue" | "iscompanionreadytomonologue" => {
+            if host.is_a(id, "PrimalBuff_Companion") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "cantickcriticalshipstructure" | "isvalidsnappointfrom" | "isvalidsnappointto" => {
+            if host.is_a(id, "PrimalStructure") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "checkjoininprogress" | "shouldspawnatstartspot" => {
+            if host.is_a(id, "ShooterGameMode") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "clearclientreload" => {
+            if host.is_a(id, "ShooterWeapon") { return host.plain_set(id, "bClientAlreadyReloaded", .Bool(false)) }
+            .None
+        }
+        "clearridingdinoaspassenger" | "servercallaggressive" | "servercallattacktarget" | "servercallfollow" | "servercallfollowdistancecycleone" | "servercallfollowone" | "servercalllandflyerone" | "servercallmoveto" | "servercallneutral" | "servercallpassive" | "servercallpassiveflee" | "servercallsetaggressive" | "servercallstay" | "servercallstayone" | "servergivedefaultweapon" | "tempdampeninputacceleration" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .None }
+            if host.is_a(id, "ShooterCharacter") { return .None }
+            if host.is_a(id, "PrimalCharacter") { return .Some(.None) }
+            .None
+        }
+        "clickedbutton" => {
+            if host.is_a(id, "DataListEntryButton_HostSession") { return .None }
+            if host.is_a(id, "DataListEntryButton_ListSession") { return .None }
+            if host.is_a(id, "DataListEntryButton_MainMenu") { return .None }
+            if host.is_a(id, "DinoListButtonWidget") { return .None }
+            if host.is_a(id, "StatsPanelWidget_Character") { return .None }
+            if host.is_a(id, "StatsPanelWidget_Obelisk") { return .None }
+            if host.is_a(id, "TamingListEntryWidget") { return .None }
+            if host.is_a(id, "TradeItemButtonWidget") { return .None }
+            if host.is_a(id, "TribeManagerListButton") { return .None }
+            if host.is_a(id, "TribeMemberButtonWidget") { return .None }
+            if host.is_a(id, "TribeWarButtonWidget") { return .None }
+            if host.is_a(id, "UI_ClusterServersListSessions") { return .None }
+            if host.is_a(id, "UI_DinoOrderGroups") { return .None }
+            if host.is_a(id, "UI_EngramsMenu") { return .None }
+            if host.is_a(id, "UI_MissionList") { return .None }
+            if host.is_a(id, "UI_OptionsMenu") { return .None }
+            if host.is_a(id, "UI_SurvivorProfile") { return .None }
+            if host.is_a(id, "UI_TamingList") { return .None }
+            if host.is_a(id, "UI_TribeManager") { return .None }
+            if host.is_a(id, "DyeRegionButtonWidget") { return .None }
+            if host.is_a(id, "InventoryArkCreaturesPanel") { return .None }
+            if host.is_a(id, "InventoryDinoAncestryPanel") { return .None }
+            if host.is_a(id, "InventoryPanelWidget") { return .None }
+            if host.is_a(id, "InventoryQuickSlotsPanel") { return .Some(.None) }
+            if host.is_a(id, "InventoryStatsPanel") { return .None }
+            if host.is_a(id, "StatsPanelWidget") { return .None }
+            if host.is_a(id, "UI_AdminMangment") { return .None }
+            if host.is_a(id, "UI_AllPlayersList") { return .None }
+            if host.is_a(id, "UI_ChangeTransponderFreqencyEntry") { return .None }
+            if host.is_a(id, "UI_Cooking") { return .None }
+            if host.is_a(id, "UI_DepthOfFieldMenu") { return .None }
+            if host.is_a(id, "UI_DyeItem") { return .None }
+            if host.is_a(id, "UI_GenericConfirmationDialog") { return .None }
+            if host.is_a(id, "UI_Hairstyle") { return .None }
+            if host.is_a(id, "UI_HelpPage") { return .None }
+            if host.is_a(id, "UI_HexagonConversion") { return .None }
+            if host.is_a(id, "UI_HostSession") { return .None }
+            if host.is_a(id, "UI_Hub") { return .None }
+            if host.is_a(id, "UI_LeaderboardWidget") { return .None }
+            if host.is_a(id, "UI_ListCharacterData") { return .None }
+            if host.is_a(id, "UI_ListSessions") { return .None }
+            if host.is_a(id, "UI_ListTamedDinos") { return .None }
+            if host.is_a(id, "UI_MainMenu") { return .None }
+            if host.is_a(id, "UI_MapMarkersEntry") { return .None }
+            if host.is_a(id, "UI_Notification") { return .None }
+            if host.is_a(id, "UI_PaintingsList") { return .None }
+            if host.is_a(id, "UI_PauseMenu") { return .None }
+            if host.is_a(id, "UI_PinEntry") { return .None }
+            if host.is_a(id, "UI_ProceduralSettings") { return .None }
+            if host.is_a(id, "UI_SavePainting") { return .None }
+            if host.is_a(id, "UI_Spawn") { return .None }
+            if host.is_a(id, "UI_SteamInventoryStatusPopup") { return .None }
+            if host.is_a(id, "UI_TextEntry") { return .None }
+            if host.is_a(id, "UI_TribeWarEntry") { return .None }
+            if host.is_a(id, "PrimalUI") { return .Some(.None) }
+            .None
+        }
+        "clickedsecondarybutton" => {
+            if host.is_a(id, "DataListEntryButton_HostSession") { return .None }
+            if host.is_a(id, "DataListEntryButton_ListSession") { return .None }
+            if host.is_a(id, "DataListEntryButton_MainMenu") { return .None }
+            if host.is_a(id, "DinoListButtonWidget") { return .None }
+            if host.is_a(id, "TradeItemButtonWidget") { return .None }
+            if host.is_a(id, "TribeManagerListButton") { return .None }
+            if host.is_a(id, "TribeMemberButtonWidget") { return .None }
+            if host.is_a(id, "TribeWarButtonWidget") { return .None }
+            if host.is_a(id, "DyeRegionButtonWidget") { return .None }
+            if host.is_a(id, "PrimalUI") { return .Some(.None) }
+            .None
+        }
+        "clientallowvrteleport" => {
+            if host.is_a(id, "PrimalBuff_Companion") { return host.plain_set(id, "DebugBypassVRTeleportRestrictions", .Bool(true)) }
+            .None
+        }
+        "clientdrawdebugsphere" => {
+            if host.is_a(id, "CharacterMovementComponent") { return .Some(.None) }
+            .None
+        }
+        "clienthasplatform" => {
+            if host.is_a(id, "PrimalStructureElevatorTrack") { return host.plain_set(id, "bHasBase", .Bool(true)) }
+            .None
+        }
+        "clientmessage" | "clientreceivelocalizedmessage" | "clientrepobjref" | "clientupdatelevelstreamingstatus" | "localtravel" | "restartlevel" | "sendtoconsole" | "servershorttimeout" | "switchlevel" => {
+            if host.is_a(id, "PlayerController") { return .Some(.None) }
+            .None
+        }
+        "clientmultiuse" => {
+            if host.is_a(id, "InstancedFoliageActor") { return .Some(.None) }
+            .None
+        }
+        "clientnotifylevelup" => {
+            if host.is_a(id, "ShooterCharacter") { return .None }
+            if host.is_a(id, "PrimalCharacter") { return .Some(.None) }
+            .None
+        }
+        "clientnotifyreconnected" | "clientnotifyrespawned" | "clientteleportsucceeded" | "handlerespawned" => {
+            if host.is_a(id, "ShooterPlayerController") { return .None }
+            if host.is_a(id, "PlayerController") { return .Some(.None) }
+            .None
+        }
+        "clientping" | "serverpong" => {
+            if host.is_a(id, "TestBeaconClient") { return .Some(.None) }
+            .None
+        }
+        "clientreceivenextweaponid" => {
+            if host.is_a(id, "ShooterCharacter") { return host.plain_set(id, "PreInventoryWeaponItemNetID", arg_at(args, 0)) }
+            .None
+        }
+        "clientsetpersonaldinotamecount" => {
+            if host.is_a(id, "ShooterPlayerController") { return host.plain_set(id, "PersonalDinoTameCount", arg_at(args, 0)) }
+            .None
+        }
+        "clientshowtransponders" => {
+            if host.is_a(id, "ShooterWeapon_PlacerTransGPS") { return host.plain_set(id, "bShowTranspondersInfo", arg_at(args, 0)) }
+            .None
+        }
+        "clienttoggleforcemonologue" => {
+            if host.is_a(id, "PrimalBuff_Companion") { return host.plain_set(id, "ForcedMonologueCheat", arg_at(args, 0)) }
+            .None
+        }
+        "clientuploaddino" | "serverloadworld" | "serversaveworld" | "serverstayalive" | "serversuicide" | "testphysxperf" => {
+            if host.is_a(id, "ShooterPlayerController") { return .Some(.None) }
+            .None
+        }
+        "closescene" => {
+            if host.is_a(id, "PrimalUI") { return .None }
+            if host.is_a(id, "UserWidget") { return .Some(.None) }
+            .None
+        }
+        "construct" | "ondragcancelled" | "ondragdetected" | "onkeyboardfocuslost" | "onmouseleave" | "onpaint" => {
+            if host.is_a(id, "UserWidget") { return .Some(.None) }
+            .None
+        }
+        "customgrappletick" | "modifyoverriddencharvelocity" | "onagainstvalidsurfaceupdated" | "ongrappletetheradded" | "ongrappletetherbroken" | "ongrappletetherremoved" => {
+            if host.is_a(id, "PrimalBuff_Grappled") { return .Some(.None) }
+            .None
+        }
+        "deactivatewarmercolderhud" => {
+            if host.is_a(id, "MissionType_ModularMissionBase") { return .Some(.None) }
+            .None
+        }
+        "debugcapsulesweepchannel" => {
+            if host.is_a(id, "CheatManager") { return host.plain_set(id, "DebugTraceChannel", arg_at(args, 0)) }
+            .None
+        }
+        "debugcreateplayer" | "debugremoveplayer" => {
+            if host.is_a(id, "GameInstance") { return .Some(.None) }
+            .None
+        }
+        "displaywelcomeui" => {
+            if host.is_a(id, "CustomGameState") { return .None }
+            if host.is_a(id, "ShooterGameState") { return .Some(.None) }
+            .None
+        }
+        "doessocketexist" => {
+            if host.is_a(id, "SkinnedMeshComponent") { return .None }
+            if host.is_a(id, "StaticMeshComponent") { return .None }
+            if host.is_a(id, "SceneComponent") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "drawbufffloatinghud" | "notifybumpedbypawn" | "notifybumpedpawn" | "notifydamage" => {
+            if host.is_a(id, "PrimalBuff") { return .Some(.None) }
+            .None
+        }
+        "drawineditorviewport" | "multicastdrawdebugarrow" | "multicastdrawdebugbox" | "multicastdrawdebugcamera" | "multicastdrawdebugcapsule" | "multicastdrawdebugcapsulewithextents" | "multicastdrawdebugcoordinatesystem" | "multicastdrawdebugcylinder" | "multicastdrawdebugline" | "multicastdrawdebuglinetracehitresult" | "multicastdrawdebugplane" | "multicastdrawdebugpoint" | "multicastdrawdebugsphere" | "multicastdrawdebugstring" | "oninventoryitemgrind" | "onrep_instigator" | "performancethrottledtick" | "throttledtick" => {
+            if host.is_a(id, "Actor") { return .Some(.None) }
+            .None
+        }
+        "focusonremotetarget" | "notifyhastameddino" | "notifyitemaddedtocropplot" | "notifyitemcrafted" | "oncompanioneventended" | "oncompanioneventstarted" | "oncompanionstatechanged" | "onmadehexagonpurchase" | "onplayerplayanimation" | "onspawnhexagons" | "playlinkedcompanionreactionsbyexplorernoteindex" | "tick_updatecompaniontransform" => {
+            if host.is_a(id, "PrimalBuff_Companion") { return .Some(.None) }
+            .None
+        }
+        "forcedisablecameraoverrides" => {
+            if host.is_a(id, "ShooterWeapon") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "getactiveitem" => {
+            if host.is_a(id, "ContextMenu") { return host.plain_read(id, "ActiveItem", .Object(.None)) }
+            .None
+        }
+        "getactivemission" => {
+            if host.is_a(id, "PrimalBuff_MissionData") { return host.plain_read(id, "ActiveMission", .Object(.None)) }
+            .None
+        }
+        "getactorclass" => {
+            if host.is_a(id, "Actor") { return host.plain_read(id, "Class", .Object(.None)) }
+            .None
+        }
+        "getaggronotifyneighborsrange" => {
+            if host.is_a(id, "PrimalDinoAIController") { return host.plain_read(id, "AggroNotifyNeighborsRange", .Float(0.0f32)) }
+            .None
+        }
+        "getaniminstance" => {
+            if host.is_a(id, "SkeletalMeshComponent") { return host.plain_read(id, "AnimScriptInstance", .Object(.None)) }
+            .None
+        }
+        "getattachparent" => {
+            if host.is_a(id, "SceneComponent") { return host.plain_read(id, "AttachParent", .Object(.None)) }
+            .None
+        }
+        "getattachedsoundpitchmultiplier" | "getattachedsoundvolumemultiplier" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .None }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Float(1.0f32))) }
+            .None
+        }
+        "getbasedragweight" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .None }
+            if host.is_a(id, "PrimalCharacter") { return host.plain_read(id, "DragWeight", .Float(0.0f32)) }
+            .None
+        }
+        "getcahcedcamerastyle" => {
+            if host.is_a(id, "ShooterPlayerCameraManager") { return host.plain_read(id, "CameraStyle", .Name("None")) }
+            .None
+        }
+        "getcharactercontroller" => {
+            if host.is_a(id, "Pawn") { return host.plain_read(id, "Controller", .Object(.None)) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Object(.None))) }
+            .None
+        }
+        "getcharacterstatuscomponent" => {
+            if host.is_a(id, "PrimalCharacter") { return host.plain_read(id, "MyCharacterStatusComponent", .Object(.None)) }
+            .None
+        }
+        "getchargeupparticlesystem" => {
+            if host.is_a(id, "BeamWeaponComponent") { return host.plain_read(id, "ChargeUpComp", .Object(.None)) }
+            .None
+        }
+        "getchatboxwidget" => {
+            if host.is_a(id, "ShooterHUD") { return host.plain_read(id, "ChatBoxUI", .Object(.None)) }
+            .None
+        }
+        "getcomponentvelocity" => {
+            if host.is_a(id, "PrimitiveComponent") { return .None }
+            if host.is_a(id, "SceneComponent") { return host.plain_read(id, "ComponentVelocity", .Vector(Vec3.zero())) }
+            .None
+        }
+        "getcontrolrotation" => {
+            if host.is_a(id, "Controller") { return host.plain_read(id, "ControlRotation", .Rotator(Rotator.zero())) }
+            .None
+        }
+        "getcontrolleddino" | "getcontrollerpawn" => {
+            if host.is_a(id, "PrimalDinoAIController") { return host.plain_read(id, "Pawn", .Object(.None)) }
+            .None
+        }
+        "getcontroller" => {
+            if host.is_a(id, "Pawn") { return host.plain_read(id, "Controller", .Object(.None)) }
+            .None
+        }
+        "getcurrentammo" => {
+            if host.is_a(id, "ShooterWeapon") { return host.plain_read(id, "CurrentAmmo", .Int(0i32)) }
+            .None
+        }
+        "getcurrentammoinclip" => {
+            if host.is_a(id, "ShooterWeapon") { return host.plain_read(id, "CurrentAmmoInClip", .Int(0i32)) }
+            .None
+        }
+        "getcurrentcrosshairscreenlocation" => {
+            if host.is_a(id, "ShooterHUD") { return host.plain_read(id, "CurrentCrosshairScreenLocation", .None) }
+            .None
+        }
+        "getcurrentliftedweight" => {
+            if host.is_a(id, "PrimalStructureElevatorPlatform") { return host.plain_read(id, "CurrentLiftedWeight", .Float(0.0f32)) }
+            .None
+        }
+        "getcurrentwaterpressureacclimation" => {
+            if host.is_a(id, "PrimalCharacter") { return host.plain_read(id, "CurrentWaterPressureAcclimation", .Float(0.0f32)) }
+            .None
+        }
+        "getcurrentwaterpressurezone" => {
+            if host.is_a(id, "PrimalCharacter") { return host.plain_read(id, "CurrentWaterPressureZone", .Int(0i32)) }
+            .None
+        }
+        "getdatalistbutton" => {
+            if host.is_a(id, "DataListEntryWidget") { return host.plain_read(id, "MyDataListButton", .Object(.None)) }
+            .None
+        }
+        "getdeactivationtime" => {
+            if host.is_a(id, "PrimalBuff") { return host.plain_read(id, "TickingDeactivationTime", .Double(0.0)) }
+            .None
+        }
+        "getduration" => {
+            if host.is_a(id, "DialogueSoundWaveProxy") { return .None }
+            if host.is_a(id, "SoundCue") { return .None }
+            if host.is_a(id, "SoundWave") { return .None }
+            if host.is_a(id, "SoundBase") { return host.plain_read(id, "Duration", .Float(0.0f32)) }
+            .None
+        }
+        "getextracharacterlevel" => {
+            if host.is_a(id, "PrimalCharacterStatusComponent") { return host.plain_read(id, "ExtraCharacterLevel", .Int(0i32)) }
+            .None
+        }
+        "getfacialhairindex" => {
+            if host.is_a(id, "ShooterCharacter") { return host.plain_read(id, "FacialHairIndex", .Byte(0u8)) }
+            .None
+        }
+        "getgridsize" => {
+            if host.is_a(id, "WaterVolumeWithFlow") { return host.plain_read(id, "CachedGridSize", .None) }
+            .None
+        }
+        "gethud" => {
+            if host.is_a(id, "PlayerController") { return host.plain_read(id, "MyHUD", .Object(.None)) }
+            .None
+        }
+        "gethudprogressbarpercent" => {
+            if host.is_a(id, "PrimalBuff") { return .Some(.Some(.Float(0.0f32))) }
+            .None
+        }
+        "gethasattackpriority" => {
+            if host.is_a(id, "PrimalBotAIController") { return host.plain_read(id, "HasAttackPriority", .Bool(false)) }
+            if host.is_a(id, "PrimalDinoAIController") { return host.plain_read(id, "HasAttackPriority", .Bool(false)) }
+            .None
+        }
+        "getheadhairindex" => {
+            if host.is_a(id, "ShooterCharacter") { return host.plain_read(id, "HeadHairIndex", .Byte(0u8)) }
+            .None
+        }
+        "getimpactparticlesystem" => {
+            if host.is_a(id, "BeamWeaponComponent") { return host.plain_read(id, "ImpactComp", .Object(.None)) }
+            .None
+        }
+        "getintfrommissiontype" => {
+            if host.is_a(id, "MissionType") { return .Some(.Some(.Int(0i32))) }
+            .None
+        }
+        "getinventoryupdatedframe" => {
+            if host.is_a(id, "PrimalInventoryComponent") { return host.plain_read(id, "InvUpdatedFrame", .Int(0i32)) }
+            .None
+        }
+        "getischarging" => {
+            if host.is_a(id, "BeamWeaponComponent") { return host.plain_read(id, "IsChargingUp", .Bool(false)) }
+            .None
+        }
+        "getisfiring" => {
+            if host.is_a(id, "BeamWeaponComponent") { return host.plain_read(id, "IsFiring", .Bool(false)) }
+            .None
+        }
+        "getisvulnerable" => {
+            if host.is_a(id, "PrimalShip") { return host.plain_read(id, "bIsVulnerable", .Bool(false)) }
+            .None
+        }
+        "getjustification" => {
+            if host.is_a(id, "ContextMenuItem") { return host.plain_read(id, "Justification", .None) }
+            .None
+        }
+        "getlastattacktime" => {
+            if host.is_a(id, "ShooterCharacter") { return host.plain_read(id, "LastAttackTime", .Double(0.0)) }
+            .None
+        }
+        "getlastcauseddamagetime" => {
+            if host.is_a(id, "PrimalCharacter") { return host.plain_read(id, "LastCausedDamageTime", .Double(0.0)) }
+            .None
+        }
+        "getlaststoppedfiringtime" => {
+            if host.is_a(id, "BeamWeaponComponent") { return host.plain_read(id, "LastStoppedFiringTime", .Double(0.0)) }
+            .None
+        }
+        "getmaterial" => {
+            if host.is_a(id, "SkinnedMeshComponent") { return .None }
+            if host.is_a(id, "StaticMeshComponent") { return .None }
+            if host.is_a(id, "MeshComponent") { return .None }
+            if host.is_a(id, "ModelComponent") { return .None }
+            if host.is_a(id, "NiagaraComponent") { return .Some(.Some(.Object(.None))) }
+            if host.is_a(id, "ParticleSystemComponent") { return .None }
+            if host.is_a(id, "TextRenderComponent") { return .None }
+            if host.is_a(id, "PrimitiveComponent") { return .Some(.Some(.Object(.None))) }
+            .None
+        }
+        "getmaxspeed" => {
+            if host.is_a(id, "ShooterCharacterMovement") { return .None }
+            if host.is_a(id, "CharacterMovementComponent") { return .None }
+            if host.is_a(id, "FloatingPawnMovement") { return host.plain_read(id, "MaxSpeed", .Float(0.0f32)) }
+            if host.is_a(id, "ProjectileMovementComponent") { return host.plain_read(id, "MaxSpeed", .Float(0.0f32)) }
+            if host.is_a(id, "MovementComponent") { return .Some(.Some(.Float(0.0f32))) }
+            .None
+        }
+        "getmaxvalue" => {
+            if host.is_a(id, "ContextMenuItem_Spinner") { return host.plain_read(id, "MaxValue", .Int(0i32)) }
+            .None
+        }
+        "getminvalue" => {
+            if host.is_a(id, "ContextMenuItem_Spinner") { return host.plain_read(id, "MinValue", .Int(0i32)) }
+            .None
+        }
+        "getmovementcomponent" => {
+            if host.is_a(id, "Character") { return host.plain_read(id, "CharacterMovement", .Object(.None)) }
+            if host.is_a(id, "DefaultPawn") { return host.plain_read(id, "MovementComponent", .Object(.None)) }
+            .None
+        }
+        "getmybiomezonevolume" => {
+            if host.is_a(id, "PrimalCharacter") { return host.plain_read(id, "MyBiomeZoneVolume", .Object(.None)) }
+            .None
+        }
+        "getnumaccounts" => {
+            if host.is_a(id, "TwitterIntegrationBase") { return .Some(.Some(.Int(0i32))) }
+            .None
+        }
+        "getnummaterials" => {
+            if host.is_a(id, "CustomMeshComponent") { return .Some(.Some(.Int(1i32))) }
+            if host.is_a(id, "PrimalCableComponent") { return .Some(.Some(.Int(1i32))) }
+            if host.is_a(id, "RuntimeMeshComponent") { return .None }
+            if host.is_a(id, "SkinnedMeshComponent") { return .None }
+            if host.is_a(id, "StaticMeshComponent") { return .None }
+            if host.is_a(id, "MeshComponent") { return .Some(.Some(.Int(0i32))) }
+            if host.is_a(id, "ModelComponent") { return .None }
+            if host.is_a(id, "NiagaraComponent") { return .Some(.Some(.Int(0i32))) }
+            if host.is_a(id, "ParticleSystemComponent") { return .None }
+            if host.is_a(id, "TextRenderComponent") { return .Some(.Some(.Int(1i32))) }
+            if host.is_a(id, "PrimitiveComponent") { return .Some(.Some(.Int(0i32))) }
+            .None
+        }
+        "getowner" => {
+            if host.is_a(id, "Actor") { return host.plain_read(id, "Owner", .Object(.None)) }
+            .None
+        }
+        "getownermission" => {
+            if host.is_a(id, "DroppedItemMission") { return host.plain_read(id, "OwnerMission", .Object(.None)) }
+            .None
+        }
+        "getowningcomponent" => {
+            if host.is_a(id, "PrimalAbility") { return host.plain_read(id, "OwningAbilityComp", .Object(.None)) }
+            .None
+        }
+        "getowningplayercontroller" => {
+            if host.is_a(id, "HUD") { return host.plain_read(id, "PlayerOwner", .Object(.None)) }
+            if host.is_a(id, "PlayerCameraManager") { return host.plain_read(id, "PCOwner", .Object(.None)) }
+            .None
+        }
+        "getpaintingmesh" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .None }
+            if host.is_a(id, "PrimalCharacter") { return host.plain_read(id, "Mesh", .Object(.None)) }
+            .None
+        }
+        "getparticlesystem" => {
+            if host.is_a(id, "BeamWeaponComponent") { return host.plain_read(id, "ParticleComp", .Object(.None)) }
+            .None
+        }
+        "getpawnowner" => {
+            if host.is_a(id, "ShooterWeapon") { return host.plain_read(id, "MyPawn", .Object(.None)) }
+            .None
+        }
+        "getpercentageoffacialhairgrowth" => {
+            if host.is_a(id, "ShooterCharacter") { return host.plain_read(id, "PercentOfFullFacialHairGrowth", .Float(0.0f32)) }
+            .None
+        }
+        "getpercentageofheadhairgrowth" => {
+            if host.is_a(id, "ShooterCharacter") { return host.plain_read(id, "PercentOfFullHeadHairGrowth", .Float(0.0f32)) }
+            .None
+        }
+        "getpincode" => {
+            if host.is_a(id, "PrimalStructureDoor") { return host.plain_read(id, "CurrentPinCode", .Int(0i32)) }
+            if host.is_a(id, "PrimalStructureElevatorPlatform") { return host.plain_read(id, "CurrentPinCode", .Int(0i32)) }
+            if host.is_a(id, "PrimalStructureItemContainer") { return host.plain_read(id, "CurrentPinCode", .Int(0i32)) }
+            if host.is_a(id, "PrimalStructure") { return .Some(.Some(.Int(0i32))) }
+            .None
+        }
+        "getplayerhexagoncount" => {
+            if host.is_a(id, "PrimalPlayerData") { return .Some(.Some(.Int(0i32))) }
+            .None
+        }
+        "getplayerowner" | "getshooterpc" => {
+            if host.is_a(id, "ShooterHUD") { return host.plain_read(id, "PlayerOwner", .Object(.None)) }
+            .None
+        }
+        "getpointofinterestaddedsound" | "getpointofinterestreachedsound" => {
+            if host.is_a(id, "HUDPointOfInterestWidget") { return .Some(.Some(.Object(.None))) }
+            .None
+        }
+        "getrole" => {
+            if host.is_a(id, "PrimalCharacter") { return host.plain_read(id, "Role", .Byte(0u8)) }
+            .None
+        }
+        "getrunningspeedmodifier" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .None }
+            if host.is_a(id, "PrimalCharacter") { return host.plain_read(id, "RunningSpeedModifier", .Float(0.0f32)) }
+            .None
+        }
+        "getsecondarymountedactor" => {
+            if host.is_a(id, "ShooterCharacter") { return .None }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Object(.None))) }
+            .None
+        }
+        "getshooterhud" => {
+            if host.is_a(id, "ShooterPlayerController") { return host.plain_read(id, "MyHUD", .Object(.None)) }
+            .None
+        }
+        "getsizex" => {
+            if host.is_a(id, "ObjectMap") { return host.plain_read(id, "SizeX", .Int(0i32)) }
+            .None
+        }
+        "getsizey" => {
+            if host.is_a(id, "ObjectMap") { return host.plain_read(id, "SizeY", .Int(0i32)) }
+            .None
+        }
+        "getstandinganimation" => {
+            if host.is_a(id, "ShooterWeapon_Climb") { return .None }
+            if host.is_a(id, "ShooterWeapon") { return .Some(.Some(.Object(.None))) }
+            .None
+        }
+        "getstatebegintime" => {
+            if host.is_a(id, "PrimalAIStateBPBase") { return host.plain_read(id, "StateStartTime", .Double(0.0)) }
+            .None
+        }
+        "getsubmenuenabled" => {
+            if host.is_a(id, "ContextMenuItem") { return host.plain_read(id, "SubmenuEnabled", .Bool(false)) }
+            .None
+        }
+        "getsubtitleswidget" => {
+            if host.is_a(id, "ShooterHUD") { return host.plain_read(id, "MySubtitlesHUD", .Object(.None)) }
+            .None
+        }
+        "gettarget" => {
+            if host.is_a(id, "PrimalDinoAIController") { return host.plain_read(id, "Target", .Object(.None)) }
+            .None
+        }
+        "gettargetingspeedmodifier" => {
+            if host.is_a(id, "ShooterCharacter") { return host.plain_read(id, "TargetingSpeedModifier", .Float(0.0f32)) }
+            .None
+        }
+        "gettrackheight" => {
+            if host.is_a(id, "PrimalStructureElevatorPlatform") { return host.plain_read(id, "Height", .Float(0.0f32)) }
+            .None
+        }
+        "getusablepriority" => {
+            if host.is_a(id, "PrimalBuff_Companion") { return .Some(.Some(.Float(-100.0f32))) }
+            if host.is_a(id, "PrimalStructureItemContainer") { return host.plain_read(id, "UsablePriority", .Float(0.0f32)) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Float(0.0f32))) }
+            .None
+        }
+        "getvalue" => {
+            if host.is_a(id, "ContextMenuItem_Spinner") { return host.plain_read(id, "Value", .Int(0i32)) }
+            .None
+        }
+        "getvehiclemovementcomponent" => {
+            if host.is_a(id, "PrimalWheeledVehicleCharacter") { return host.plain_read(id, "VehicleMovement", .Object(.None)) }
+            .None
+        }
+        "getweapon" => {
+            if host.is_a(id, "ShooterCharacter") { return host.plain_read(id, "CurrentWeapon", .Object(.None)) }
+            .None
+        }
+        "getweaponattackplayrate" => {
+            if host.is_a(id, "ShooterWeapon_MeleeLock") { return .None }
+            if host.is_a(id, "ShooterWeapon") { return .Some(.Some(.Float(1.0f32))) }
+            .None
+        }
+        "getweaponclipammo" => {
+            if host.is_a(id, "PrimalItem") { return host.plain_read(id, "WeaponClipAmmo", .Int(0i32)) }
+            .None
+        }
+        "getworldcamerashakescale" => {
+            if host.is_a(id, "ShooterPlayerCameraManager") { return .None }
+            if host.is_a(id, "PlayerCameraManager") { return .Some(.Some(.Float(1.0f32))) }
+            .None
+        }
+        "grantgeneralizedachievementtag" | "setchibilevels" => {
+            if host.is_a(id, "PrimalPlayerData") { return .Some(.None) }
+            .None
+        }
+        "handledlcinstalledevent" => {
+            if host.is_a(id, "UI_MainMenu") { return .Some(.None) }
+            .None
+        }
+        "handleinitializedgamestate" | "loadedworld" => {
+            if host.is_a(id, "ShooterGameState") { return .Some(.None) }
+            .None
+        }
+        "handleontextchanged" => {
+            if host.is_a(id, "ContextMenuItem_Spinner") { return .Some(.None) }
+            .None
+        }
+        "hasgeneralizedachievementtag" | "setplayerhexagoncount" => {
+            if host.is_a(id, "PrimalPlayerData") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "hasgodmode" => {
+            if host.is_a(id, "ShooterPlayerController") { return host.plain_read(id, "bGodMode", .Bool(false)) }
+            .None
+        }
+        "hidebufffromhud" => {
+            if host.is_a(id, "PrimalBuff") { return host.plain_read(id, "bHideBuffFromHUD", .Bool(false)) }
+            .None
+        }
+        "init" => {
+            if host.is_a(id, "TwitterIntegrationBase") { return .Some(.None) }
+            .None
+        }
+        "initgamestatedatasets" | "onlogout" => {
+            if host.is_a(id, "ShooterGameMode") { return .Some(.None) }
+            .None
+        }
+        "interceptinputevent" => {
+            if host.is_a(id, "Pawn") { return .Some(.None) }
+            .None
+        }
+        "inventorycustomsortpredicate" => {
+            if host.is_a(id, "PrimalInventoryComponent") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isaraft" => {
+            if host.is_a(id, "PrimalRaft") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isaship" => {
+            if host.is_a(id, "PrimalShip") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "PrimalStingerShip") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isactive" => {
+            if host.is_a(id, "ActorComponent") { return host.plain_read(id, "bIsActive", .Bool(false)) }
+            .None
+        }
+        "isallowedtobuild" => {
+            if host.is_a(id, "PrimalStructureTurretPlant") { return .Some(.Some(.Int(0i32))) }
+            .None
+        }
+        "isallowedtopickupitem" => {
+            if host.is_a(id, "DroppedItemMission") { return .None }
+            if host.is_a(id, "DroppedItem") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "isbaby" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return host.plain_read(id, "bIsBaby", .Bool(false)) }
+            if host.is_a(id, "PrimalCharacter") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isbossdino" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return host.plain_read(id, "bIsBossDino", .Bool(false)) }
+            if host.is_a(id, "PrimalCharacter") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "ischatboxvisible" => {
+            if host.is_a(id, "ShooterHUD") { return host.plain_read(id, "bChatVisible", .Bool(false)) }
+            .None
+        }
+        "isclimbing" => {
+            if host.is_a(id, "ShooterWeapon_Climb") { return .None }
+            if host.is_a(id, "ShooterWeapon") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "iscorruptdino" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return host.plain_read(id, "bIsCorrupted", .Bool(false)) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "iscrouching" | "isfalling" | "isflying" | "ismovingonground" | "isswimming" => {
+            if host.is_a(id, "CharacterMovementComponent") { return .None }
+            if host.is_a(id, "NavMovementComponent") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "iscustomcontextmenuitemenabled" => {
+            if host.is_a(id, "PrimalItem") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "isdamageoccludedbystructures" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .None }
+            if host.is_a(id, "PrimalCharacter") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isdead" => {
+            if host.is_a(id, "PrimalCharacter") { return host.plain_read(id, "bIsDead", .Bool(false)) }
+            if host.is_a(id, "PrimalTargetableActor") { return host.plain_read(id, "bIsDead", .Bool(false)) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "iseditor" | "islinuxormacbuild" | "islowmemplatform" | "isplayineditor" | "isuwpbuild" => {
+            if host.is_a(id, "VictoryCore") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isfirstperson" | "isonseatingstructure" | "issitting" => {
+            if host.is_a(id, "ShooterCharacter") { return .None }
+            if host.is_a(id, "PrimalCharacter") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isfirstpersonmeshvisible" => {
+            if host.is_a(id, "ShooterWeapon") { return .None }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isinfpvmode" => {
+            if host.is_a(id, "PrimalShip") { return host.plain_read(id, "bIsInFPV", .Bool(false)) }
+            .None
+        }
+        "isjumpprovidingforce" => {
+            if host.is_a(id, "Character") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "islocalplayercontroller" => {
+            if host.is_a(id, "PlayerController") { return .None }
+            if host.is_a(id, "Controller") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "islocallycontrolledbyplayer" => {
+            if host.is_a(id, "Pawn") { return .None }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "ismissioncomplete" => {
+            if host.is_a(id, "MissionType_ModularMissionBase") { return host.plain_read(id, "MissionCompleted", .Bool(false)) }
+            .None
+        }
+        "isoncooldown" => {
+            if host.is_a(id, "PrimalAbility") { return host.plain_read(id, "bIsOnCooldown", .Bool(false)) }
+            .None
+        }
+        "ispinlocked" => {
+            if host.is_a(id, "PrimalStructureDoor") { return host.plain_read(id, "bIsPinLocked", .Bool(false)) }
+            if host.is_a(id, "PrimalStructureElevatorPlatform") { return host.plain_read(id, "bIsPinLocked", .Bool(false)) }
+            if host.is_a(id, "PrimalStructureItemContainer") { return host.plain_read(id, "bIsPinLocked", .Bool(false)) }
+            if host.is_a(id, "PrimalStructure") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isplaying" => {
+            if host.is_a(id, "AudioComponent") { return host.plain_read(id, "bIsActive", .Bool(false)) }
+            .None
+        }
+        "ispointinsidethisraft" => {
+            if host.is_a(id, "PrimalShip") { return .None }
+            if host.is_a(id, "PrimalRaft") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isprimalcharacter" => {
+            if host.is_a(id, "PrimalCharacter") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isprimaldino" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isprimalship" => {
+            if host.is_a(id, "PrimalShip") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isprimalstructure" => {
+            if host.is_a(id, "PrimalStructure") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isprimalstructureitemcontainer" => {
+            if host.is_a(id, "PrimalStructureItemContainer") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isprimalstructureturret" => {
+            if host.is_a(id, "PrimalStructureTurret") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isproneorsitting" => {
+            if host.is_a(id, "ShooterCharacter") { return .None }
+            if host.is_a(id, "PrimalCharacter") { return host.plain_read(id, "bIsProne", .Bool(false)) }
+            .None
+        }
+        "isragdolled" | "isunderwaterwalking" => {
+            if host.is_a(id, "PrimalCharacter") { return .None }
+            if host.is_a(id, "Character") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "israiningatlocation" => {
+            if host.is_a(id, "DayCycleManager") { return host.plain_read(id, "bIsRaining", .Bool(false)) }
+            .None
+        }
+        "isrider" => {
+            if host.is_a(id, "ShooterCharacter") { return host.plain_read(id, "bIsRiding", .Bool(false)) }
+            if host.is_a(id, "PrimalCharacter") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "issatisfied" => {
+            if host.is_a(id, "MissionPrerequisite") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "isshieldactive" => {
+            if host.is_a(id, "PrimalShip") { return host.plain_read(id, "bCurShieldState", .Bool(false)) }
+            .None
+        }
+        "isshipping" => {
+            if host.is_a(id, "VictoryCore") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "isshootercharacter" => {
+            if host.is_a(id, "ShooterCharacter") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "issimulatingphysics" => {
+            if host.is_a(id, "PrimitiveComponent") { return .None }
+            if host.is_a(id, "SceneComponent") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "istargetable" => {
+            if host.is_a(id, "PrimalCharacter") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "PrimalStructure") { return .None }
+            if host.is_a(id, "PrimalTargetableActor") { return .Some(.Some(.Bool(true))) }
+            if host.is_a(id, "Actor") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "isusingalternateskelmesh" => {
+            if host.is_a(id, "PrimalBotCharacter") { return host.plain_read(id, "bIsUsingAlternateMesh", .Bool(false)) }
+            .None
+        }
+        "isvalidfordinofeedingcontainer" => {
+            if host.is_a(id, "PrimalStructureItemContainer") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "isvalidforsnappingfrom" => {
+            if host.is_a(id, "PrimalStructureLadder") { return .None }
+            if host.is_a(id, "PrimalStructure") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "iswakingtame" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return host.plain_read(id, "bIsWakingTame", .Bool(false)) }
+            .None
+        }
+        "k2_destroyactor" => {
+            if host.is_a(id, "Controller") { return .Some(.None) }
+            .None
+        }
+        "listener_lockon_stop" | "listener_lockon_update" => {
+            if host.is_a(id, "ShooterWeapon_Projectile") { return .Some(.None) }
+            .None
+        }
+        "markrenderdynamicdatadirtybp" => {
+            if host.is_a(id, "PrimalCableComponent") { return .Some(.None) }
+            .None
+        }
+        "modifyhudmultiuseloc" => {
+            if host.is_a(id, "PrimalStructurePortableLadder") { return .None }
+            if host.is_a(id, "PrimalStructureUnderwaterBase") { return .None }
+            if host.is_a(id, "Actor") { return .Some(.None) }
+            .None
+        }
+        "moveup" => {
+            if host.is_a(id, "PrimalShip") { return .None }
+            if host.is_a(id, "PrimalRaft") { return .Some(.None) }
+            .None
+        }
+        "onactivemenuitemchanged" => {
+            if host.is_a(id, "ContextMenuItem") { return .Some(.None) }
+            .None
+        }
+        "onbeginoverlap" | "onendoverlap" => {
+            if host.is_a(id, "DamageVolumeSwamp") { return .None }
+            if host.is_a(id, "DamageVolumeBase") { return .Some(.None) }
+            .None
+        }
+        "onconstruct" => {
+            if host.is_a(id, "TerrainComponent") { return .Some(.None) }
+            .None
+        }
+        "onjumped" => {
+            if host.is_a(id, "PrimalCharacter") { return .None }
+            if host.is_a(id, "Character") { return .Some(.None) }
+            .None
+        }
+        "onmouseenter" => {
+            if host.is_a(id, "ContextMenuItem") { return .None }
+            if host.is_a(id, "UserWidget") { return .Some(.None) }
+            .None
+        }
+        "onpingwidgetcreated" | "onpingwidgetremoved" => {
+            if host.is_a(id, "HUDPingWidget") { return .Some(.None) }
+            .None
+        }
+        "onplayercanrestart" => {
+            if host.is_a(id, "CustomGameMode") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "onrep_playerstate" => {
+            if host.is_a(id, "ShooterCharacter") { return .None }
+            if host.is_a(id, "Pawn") { return .Some(.None) }
+            .None
+        }
+        "onrep_score" => {
+            if host.is_a(id, "PlayerState") { return .Some(.None) }
+            .None
+        }
+        "onrep_bisactivated" => {
+            if host.is_a(id, "PrimalStructureElevatorPlatform") { return .Some(.None) }
+            .None
+        }
+        "ontextchanged" => {
+            if host.is_a(id, "UI_TribeWarEntry") { return .Some(.None) }
+            .None
+        }
+        "ontextchangedmessageoftheday" => {
+            if host.is_a(id, "UI_AdminMangment") { return .Some(.None) }
+            .None
+        }
+        "onwalkingoffledge" => {
+            if host.is_a(id, "Character") { return .Some(.None) }
+            .None
+        }
+        "optionsgraphtick" => {
+            if host.is_a(id, "UI_OptionsMenu") { return .Some(.None) }
+            .None
+        }
+        "overridebufftogivevictimcharacter" => {
+            if host.is_a(id, "ShooterDamageType") { return host.plain_read(id, "BuffToGiveVictimCharacter", .Class(.None)) }
+            .None
+        }
+        "overrideterminalvelocity" => {
+            if host.is_a(id, "PrimalCharacter") { return .None }
+            if host.is_a(id, "Character") { return .Some(.Some(.Float(-1.0f32))) }
+            .None
+        }
+        "physicsvolumechanged" => {
+            if host.is_a(id, "CharacterMovementComponent") { return .None }
+            if host.is_a(id, "MovementComponent") { return .Some(.None) }
+            .None
+        }
+        "preventexplosionemitter" => {
+            if host.is_a(id, "ShooterProjectile") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "rebuildsplines" => {
+            if host.is_a(id, "HazardTrigger_Slide") { return .Some(.None) }
+            .None
+        }
+        "refreshhassourcematerials" => {
+            if host.is_a(id, "PrimalStructureWaterPipe") { return .Some(.None) }
+            .None
+        }
+        "replicatemovementtosimulatedclients" => {
+            if host.is_a(id, "Character") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        "rerunconstructionscripts" => {
+            if host.is_a(id, "InstancedFoliageActor") { return .Some(.None) }
+            if host.is_a(id, "LandscapeProxy") { return .Some(.None) }
+            .None
+        }
+        "respawnplayer" | "unlockachievement" | "visualizeworld" | "visualizeworldgeo" | "pgosweep" => {
+            if host.is_a(id, "ShooterCheatManager") { return .Some(.None) }
+            .None
+        }
+        "ssswapcontrollers" | "setconsoletarget" | "showtitlesafearea" => {
+            if host.is_a(id, "GameViewportClient") { return .Some(.None) }
+            .None
+        }
+        "say" => {
+            if host.is_a(id, "BasePlayerController") { return .Some(.None) }
+            .None
+        }
+        "selectedcustomcontextmenuitem" => {
+            if host.is_a(id, "PrimalItem") { return .Some(.None) }
+            .None
+        }
+        "serveracknowledgepossession" => {
+            if host.is_a(id, "PlayerController") { return host.plain_set(id, "AcknowledgedPawn", arg_at(args, 0)) }
+            .None
+        }
+        "serverreleasegraphookcable" => {
+            if host.is_a(id, "ShooterCharacter") { return host.plain_set(id, "bReleasingGrapHook", arg_at(args, 0)) }
+            .None
+        }
+        "serversetcharging" => {
+            if host.is_a(id, "ShooterWeapon_InstantCharging") { return host.plain_set(id, "ChargeStartTime", arg_at(args, 0)) }
+            .None
+        }
+        "serversetsupressadminicon" => {
+            if host.is_a(id, "ShooterPlayerController") { return host.plain_set(id, "bSuppressAdminIcon", arg_at(args, 0)) }
+            .None
+        }
+        "servertoggleailogging" | "toggleailogging" => {
+            if host.is_a(id, "CheatManager") { return .Some(.None) }
+            .None
+        }
+        "setallowcontrollerinputwithcursor" | "setlevelactorfolderpath" | "visuallog_histogram" => {
+            if host.is_a(id, "VictoryCore") { return .Some(.None) }
+            .None
+        }
+        "setammoinclip" => {
+            if host.is_a(id, "ShooterWeapon") { return host.plain_set(id, "CurrentAmmoInClip", arg_at(args, 0)) }
+            .None
+        }
+        "setbaselevelnostatchange" => {
+            if host.is_a(id, "PrimalCharacterStatusComponent") { return host.plain_set(id, "BaseCharacterLevel", arg_at(args, 0)) }
+            .None
+        }
+        "setcontaineractive" => {
+            if host.is_a(id, "PrimalStructureItemContainer_SupplyCrate") { return .None }
+            if host.is_a(id, "PrimalStructureItemContainer") { return .None }
+            if host.is_a(id, "PrimalStructure") { return .Some(.None) }
+            .None
+        }
+        "setcustomtag" => {
+            if host.is_a(id, "MissionRequirementEntryWidget") { return host.plain_set(id, "CustomTag", arg_at(args, 0)) }
+            .None
+        }
+        "setextracharacterlevel" => {
+            if host.is_a(id, "PrimalCharacterStatusComponent") { return host.plain_set(id, "ExtraCharacterLevel", arg_at(args, 0)) }
+            .None
+        }
+        "sethasattackpriority" => {
+            if host.is_a(id, "PrimalBotAIController") { return .None }
+            if host.is_a(id, "PrimalDinoAIController") { return host.plain_set(id, "HasAttackPriority", arg_at(args, 0)) }
+            .None
+        }
+        "setlastcauseddamagetime" => {
+            if host.is_a(id, "PrimalCharacter") { return host.plain_set(id, "LastCausedDamageTime", arg_at(args, 0)) }
+            .None
+        }
+        "setmaterial" => {
+            if host.is_a(id, "MeshComponent") { return .None }
+            if host.is_a(id, "NiagaraComponent") { return .None }
+            if host.is_a(id, "ParticleSystemComponent") { return .None }
+            if host.is_a(id, "TextRenderComponent") { return .None }
+            if host.is_a(id, "PrimitiveComponent") { return .Some(.None) }
+            .None
+        }
+        "setmissionmusic" => {
+            if host.is_a(id, "MissionType") { return host.plain_set(id, "CurrentMissionMusic", arg_at(args, 0)) }
+            .None
+        }
+        "setmyinventorycomponent" => {
+            if host.is_a(id, "PrimalCharacter") { return host.plain_set(id, "MyInventoryComponent", arg_at(args, 0)) }
+            .None
+        }
+        "setnextallowedmatingtime" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return host.plain_set(id, "NextAllowedMatingTime", arg_at(args, 0)) }
+            .None
+        }
+        "setnextitemconsumptionid" => {
+            if host.is_a(id, "PrimalInventoryComponent") { return host.plain_set(id, "NextItemConsumptionID", arg_at(args, 0)) }
+            .None
+        }
+        "setnextitemspoilingid" => {
+            if host.is_a(id, "PrimalInventoryComponent") { return host.plain_set(id, "NextItemSpoilingID", arg_at(args, 0)) }
+            .None
+        }
+        "setphysicsasset" => {
+            if host.is_a(id, "SkeletalMeshComponent") { return .None }
+            if host.is_a(id, "SkinnedMeshComponent") { return host.plain_set(id, "PhysicsAssetOverride", arg_at(args, 0)) }
+            .None
+        }
+        "setzorderinviewport" => {
+            if host.is_a(id, "UserWidget") { return host.plain_set(id, "ViewportZOrder", arg_at(args, 0)) }
+            .None
+        }
+        "setupbetweenanimationblueprintblending" => {
+            if host.is_a(id, "SkeletalMeshComponent") { return .Some(.None) }
+            .None
+        }
+        "shouldforcededicatedmovementtickeveryframe" => {
+            if host.is_a(id, "PrimalDinoCharacter") { return .None }
+            if host.is_a(id, "PrimalCharacter") { return .None }
+            if host.is_a(id, "Character") { return .Some(.Some(.Bool(false))) }
+            .None
+        }
+        "shouldforcededicatedtickeveryframe" => {
+            if host.is_a(id, "CharacterMovementComponent") { return .None }
+            if host.is_a(id, "MovementComponent") { return host.plain_read(id, "bDedicatedForceTickingEveryFrame", .Bool(false)) }
+            .None
+        }
+        "spawnboxbrushactor" | "spawnboxbrushactorfast" => {
+            if host.is_a(id, "VictoryCore") { return .Some(.Some(.Object(.None))) }
+            .None
+        }
+        "spawnemitterattached" => {
+            if host.is_a(id, "GameplayStatics") { return .Some(.Some(.Object(.None))) }
+            .None
+        }
+        "stopactivemovement" => {
+            if host.is_a(id, "CharacterMovementComponent") { return .None }
+            if host.is_a(id, "NavMovementComponent") { return .Some(.None) }
+            .None
+        }
+        "stopmovement" => {
+            if host.is_a(id, "AIController") { return .None }
+            if host.is_a(id, "Controller") { return .Some(.None) }
+            .None
+        }
+        "syncgraphookdistance" => {
+            if host.is_a(id, "ShooterCharacter") { return host.plain_set(id, "GrapHookPulledRopeDistance", arg_at(args, 0)) }
+            .None
+        }
+        "tick" => {
+            if host.is_a(id, "PrimalCryopodTooltipWidget") { return .Some(.None) }
+            if host.is_a(id, "StatsPanelWidget_Character") { return .None }
+            if host.is_a(id, "StatsPanelWidget_Obelisk") { return .None }
+            if host.is_a(id, "StatsPanelWidget_Structure") { return .None }
+            if host.is_a(id, "UI_ClusterServersListSessions") { return .None }
+            if host.is_a(id, "UI_DinoOrderGroups") { return .None }
+            if host.is_a(id, "UI_EngramsMenu") { return .None }
+            if host.is_a(id, "UI_Inventory") { return .None }
+            if host.is_a(id, "UI_MissionList") { return .None }
+            if host.is_a(id, "UI_OptionsMenu") { return .None }
+            if host.is_a(id, "UI_SurvivorProfile") { return .None }
+            if host.is_a(id, "UI_TamingList") { return .None }
+            if host.is_a(id, "UI_TribeManager") { return .None }
+            if host.is_a(id, "HUDActiveMissionWidget") { return .None }
+            if host.is_a(id, "HUDCustomStatusWidget") { return .None }
+            if host.is_a(id, "HUDPingWidget") { return .None }
+            if host.is_a(id, "HUDPingsContainer") { return .None }
+            if host.is_a(id, "HUDPointOfInterestWidget") { return .None }
+            if host.is_a(id, "HUDPointsOfInterestContainer") { return .None }
+            if host.is_a(id, "InventoryArkCreaturesPanel") { return .None }
+            if host.is_a(id, "InventoryDinoAncestryPanel") { return .None }
+            if host.is_a(id, "InventoryPanelWidget") { return .None }
+            if host.is_a(id, "InventoryQuickSlotsPanel") { return .None }
+            if host.is_a(id, "PlayerHUDUI") { return .None }
+            if host.is_a(id, "StatsPanelWidget") { return .None }
+            if host.is_a(id, "UI_AdminMangment") { return .None }
+            if host.is_a(id, "UI_ChatBox") { return .None }
+            if host.is_a(id, "UI_Cooking") { return .None }
+            if host.is_a(id, "UI_DepthOfFieldMenu") { return .None }
+            if host.is_a(id, "UI_DyeItem") { return .None }
+            if host.is_a(id, "UI_Hairstyle") { return .None }
+            if host.is_a(id, "UI_HelpPage") { return .None }
+            if host.is_a(id, "UI_HostSession") { return .None }
+            if host.is_a(id, "UI_Hub") { return .None }
+            if host.is_a(id, "UI_HudOverlay") { return .None }
+            if host.is_a(id, "UI_ListCharacterData") { return .None }
+            if host.is_a(id, "UI_ListSessions") { return .None }
+            if host.is_a(id, "UI_ListTamedDinos") { return .None }
+            if host.is_a(id, "UI_MainMenu") { return .None }
+            if host.is_a(id, "UI_MapMarkersEntry") { return .None }
+            if host.is_a(id, "UI_MultiUse") { return .None }
+            if host.is_a(id, "UI_Notification") { return .None }
+            if host.is_a(id, "UI_PauseMenu") { return .None }
+            if host.is_a(id, "UI_PinEntry") { return .None }
+            if host.is_a(id, "UI_ProceduralSettings") { return .None }
+            if host.is_a(id, "UI_SavingOverlay") { return .None }
+            if host.is_a(id, "UI_Spawn") { return .None }
+            if host.is_a(id, "UI_SteamInventoryStatusPopup") { return .None }
+            if host.is_a(id, "UI_Subtitles") { return .None }
+            if host.is_a(id, "UI_TextEntry") { return .None }
+            if host.is_a(id, "UI_TribeWarEntry") { return .None }
+            if host.is_a(id, "HUDElementBarWidget") { return .None }
+            if host.is_a(id, "HUDStatusBarsWidget") { return .None }
+            if host.is_a(id, "PrimalUI") { return .None }
+            if host.is_a(id, "UI_Compass") { return .None }
+            if host.is_a(id, "UserWidget") { return .Some(.None) }
+            if host.is_a(id, "PrimalWorldBuffCustomImplement") { return .Some(.None) }
+            .None
+        }
+        "updatebuffpersistentdata" => {
+            if host.is_a(id, "PrimalBuff_MissionData") { return .None }
+            if host.is_a(id, "PrimalBuff") { return .Some(.None) }
+            .None
+        }
+        "updateticksetting" => {
+            if host.is_a(id, "PrimalCharacter") { return .Some(.None) }
+            .None
+        }
+        "updatetribegroupstructurerank" => {
+            if host.is_a(id, "PrimalStructure") { return host.plain_set(id, "TribeGroupStructureRank", arg_at(args, 0)) }
+            .None
+        }
+        "usewaspressedfromgamepad" => {
+            if host.is_a(id, "ShooterPlayerController") { return host.plain_read(id, "bUsePressedFromGamepad", .Bool(false)) }
+            .None
+        }
+        "wantsattackpriority" => {
+            if host.is_a(id, "PrimalBotAIController") { return .None }
+            if host.is_a(id, "PrimalDinoAIController") { return .Some(.Some(.Bool(true))) }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// Whether some class has a plain function of that name: which one answers then depends on whose it is.
+fn is_plain_native(lower: str) -> bool {
+    match lower {
+        "activate" | "activatedeathlights" | "addforce" | "addforceatlocation" | "addimpulse" | "addimpulseatlocation" | "addradialforce" | "addradialimpulse" | "allowgrappling" | "allowignorecharacterencroachment" | "allowplaymontage" | "allowpostprocesseffect" | "allowtargeting" | "allowunequip" | "applycheatinventoryoverride" | "applydamage" | "applyradiusdamage" | "authorizeaccounts" | "bpallowequippingitemtype" | "bpallowmovementsound" | "bpallownativefireweapon" | "bpallowseating" | "bpallowspawningcrate" | "bpallowtimeout" | "bpapplycustomdurabilityonpickup" | "bpbuffpreventuploading" | "bpcanunequipsaddlewithstructures" | "bpfedwakingtameevent" | "bpgeneratemissionrewards" | "bpgetaddforwardvelocityonjump" | "bpgetammoboxreloadpercent" | "bpgetbabyimprintingspeedmultiplier" | "bpgetextrameleedamagemodifier" | "bpgetinfofromconsumeditemforplacedstructure" | "bpgetisburied" | "bpgetmetatagsasints" | "bpgetplayerhexagoncount" | "bpgetridersocket" | "bphandledeathsink" | "bphandlesitterpoop" | "bpisphasecomplete" | "bpkilledsomethingevent" | "bpmodifyharvestdamage" | "bpmodifyharvestingweightsarray" | "bpmoveforwardoverride" | "bpmoverightoverride" | "bpmoveupoverride" | "bponmissionactivated" | "bponmissioncomplete" | "bponmissiondeactivated" | "bponmissiondinodamage" | "bponmissiondinodied" | "bponmissiondroppeditempickedup" | "bponmissionplayeraddedinventoryitem" | "bponmissionplayerdied" | "bponmissionplayerremovedinventoryitem" | "bponmissionplayerrespawned" | "bponmissionserversetup" | "bponmissionstructuredamage" | "bponmissionstructuredestroyed" | "bponmissionsuspended" | "bponmissiontimedout" | "bponmissiontriggerbeginoverlap" | "bponmissiontriggerendoverlap" | "bponplayeraddedtomission" | "bponplayerremovedfrommission" | "bponriftactivated" | "bponriftchargechanged" | "bponriftcharging" | "bponriftdeactivated" | "bponstartjump" | "bponstopjump" | "bpoverrideinventoryaccessinput" | "bpoverrideissubmergedforwatertargeting" | "bpoverriderandomwanderlocation" | "bppreonsaddlestructuresadded" | "bppreventonstartjump" | "bppreventreleaseseatingstructure" | "bpsetplayerhexagoncount" | "bpshouldlimitforwarddirection" | "bpshouldlimitrightdirection" | "bpstaticisplayereligibleformission" | "bpsupportuseontoitem" | "bptoggleaccessoryfailed" | "bptryfireweapon" | "bptrymultiuse" | "bp_activateshield" | "bp_getanalogueinputmodifier" | "bp_handleshippitch" | "bp_overridefireabilitya" | "bp_overridefireabilityb" | "bp_overridefireabilityc" | "bp_overridefireabilityd" | "bp_overridestopabilitya" | "bp_overridestopabilityb" | "bp_overridestopabilityc" | "bp_overridestopabilityd" | "bp_overrideterminalvelocity" | "blueprintoverrideharvestdamagetype" | "blueprinttick" | "buffoverridefinalwanderlocation" | "buffoverrideinventoryaccessinput" | "buffstackdecrease" | "buffstackincreased" | "bufftimerrefreshed" | "buildeverything" | "canactivate" | "canfly" | "cangrinditem" | "cangrinditems" | "canimprintdino" | "cannursedino" | "canplayenvironmentalcompanionreaction" | "canshowtweetui" | "canstartphase" | "cantickcriticalshipstructure" | "checkjoininprogress" | "clearallpaintchannels" | "clearclientreload" | "clearridingdinoaspassenger" | "clickedbutton" | "clickedsecondarybutton" | "clientallowvrteleport" | "clientdrawdebugsphere" | "clienthasplatform" | "clientmessage" | "clientmultiuse" | "clientnotifylevelup" | "clientnotifyreconnected" | "clientnotifyrespawned" | "clientping" | "clientreceivelocalizedmessage" | "clientreceivenextweaponid" | "clientrepobjref" | "clientsetpersonaldinotamecount" | "clientshowtransponders" | "clientteleportsucceeded" | "clienttoggleforcemonologue" | "clientupdatelevelstreamingstatus" | "clientuploaddino" | "closescene" | "construct" | "consumefuelovertime" | "customgrappletick" | "deactivatewarmercolderhud" | "debugcapsulesweepchannel" | "debugcreateplayer" | "debugremoveplayer" | "displaywelcomeui" | "doessocketexist" | "drawbufffloatinghud" | "drawineditorviewport" | "enableturntofacerotation" | "focusonremotetarget" | "forcedisablecameraoverrides" | "generateflowfield" | "getactiveitem" | "getactivemission" | "getactorclass" | "getaggronotifyneighborsrange" | "getaniminstance" | "getattachparent" | "getattachedsoundpitchmultiplier" | "getattachedsoundvolumemultiplier" | "getbasedragweight" | "getbuffpostprocessintensity" | "getcahcedcamerastyle" | "getcharactercontroller" | "getcharacterstatuscomponent" | "getchargeupparticlesystem" | "getchatboxwidget" | "getcomponentvelocity" | "getcontrolrotation" | "getcontrolleddino" | "getcontroller" | "getcontrollerpawn" | "getcurrentammo" | "getcurrentammoinclip" | "getcurrentcrosshairscreenlocation" | "getcurrentliftedweight" | "getcurrentwaterpressureacclimation" | "getcurrentwaterpressurezone" | "getdatalistbutton" | "getdeactivationtime" | "getduration" | "getextracharacterlevel" | "getfacialhairindex" | "getgridsize" | "gethud" | "gethudprogressbarpercent" | "gethasattackpriority" | "getheadhairindex" | "getimpactparticlesystem" | "getintfrommissiontype" | "getinventoryupdatedframe" | "getischarging" | "getisfiring" | "getisvulnerable" | "getjustification" | "getlastattacktime" | "getlastcauseddamagetime" | "getlaststoppedfiringtime" | "getmaterial" | "getmaxspeed" | "getmaxvalue" | "getminvalue" | "getmovementcomponent" | "getmybiomezonevolume" | "getnumaccounts" | "getnummaterials" | "getowner" | "getownermission" | "getowningcomponent" | "getowningplayercontroller" | "getpaintingmesh" | "getparticlesystem" | "getpawnowner" | "getpercentageoffacialhairgrowth" | "getpercentageofheadhairgrowth" | "getpincode" | "getplayerhexagoncount" | "getplayerowner" | "getpointofinterestaddedsound" | "getpointofinterestreachedsound" | "getrole" | "getrunningspeedmodifier" | "getsecondarymountedactor" | "getshooterhud" | "getshooterpc" | "getsizex" | "getsizey" | "getstandinganimation" | "getstatebegintime" | "getsubmenuenabled" | "getsubtitleswidget" | "gettarget" | "gettargetingspeedmodifier" | "gettrackheight" | "getusablepriority" | "getvalue" | "getvehiclemovementcomponent" | "getweapon" | "getweaponattackplayrate" | "getweaponclipammo" | "getworldcamerashakescale" | "givekillexperience" | "grantgeneralizedachievementtag" | "handledlcinstalledevent" | "handleinitializedgamestate" | "handlemounteddinoaction" | "handleontextchanged" | "handlerespawned" | "hasgeneralizedachievementtag" | "hasgodmode" | "hasofflinerider" | "hasselfburied" | "hidebufffromhud" | "init" | "initgamestatedatasets" | "interceptinputevent" | "interceptinstigatorplayeremoteanim" | "interceptmountedonplayeremoteanim" | "interceptrideremoteanim" | "inventorycustomsortpredicate" | "isaraft" | "isaship" | "isactive" | "isallowedtobuild" | "isallowedtopickupitem" | "isbaby" | "isbossdino" | "ischatboxvisible" | "isclimbing" | "iscompanionabletomonologue" | "iscompanionreadytomonologue" | "iscorruptdino" | "iscrouching" | "iscustomcontextmenuitemenabled" | "isdamageoccludedbystructures" | "isdead" | "iseditor" | "isfalling" | "isfirstperson" | "isfirstpersonmeshvisible" | "isflying" | "isinfpvmode" | "isjumpprovidingforce" | "islinuxormacbuild" | "islocalplayercontroller" | "islocallycontrolledbyplayer" | "islowmemplatform" | "ismissioncomplete" | "ismovingonground" | "isoncooldown" | "isonseatingstructure" | "ispinlocked" | "isplayineditor" | "isplaying" | "ispointinsidethisraft" | "isprimalcharacter" | "isprimaldino" | "isprimalship" | "isprimalstructure" | "isprimalstructureitemcontainer" | "isprimalstructureturret" | "isproneorsitting" | "isragdolled" | "israiningatlocation" | "isrider" | "issatisfied" | "isshieldactive" | "isshipping" | "isshootercharacter" | "issimulatingphysics" | "issitting" | "isswimming" | "istargetable" | "isuwpbuild" | "isunderwaterwalking" | "isusingalternateskelmesh" | "isvalidfordinofeedingcontainer" | "isvalidforsnappingfrom" | "isvalidsnappointfrom" | "isvalidsnappointto" | "iswakingtame" | "k2_destroyactor" | "listener_lockon_stop" | "listener_lockon_update" | "loadedworld" | "localtravel" | "markrenderdynamicdatadirtybp" | "modifyhudmultiuseloc" | "modifyoverriddencharvelocity" | "moveforward" | "moveup" | "multiaddstructuresplacedonfloor" | "multicastdrawdebugarrow" | "multicastdrawdebugbox" | "multicastdrawdebugcamera" | "multicastdrawdebugcapsule" | "multicastdrawdebugcapsulewithextents" | "multicastdrawdebugcoordinatesystem" | "multicastdrawdebugcylinder" | "multicastdrawdebugline" | "multicastdrawdebuglinetracehitresult" | "multicastdrawdebugplane" | "multicastdrawdebugpoint" | "multicastdrawdebugsphere" | "multicastdrawdebugstring" | "notifybumpedbypawn" | "notifybumpedpawn" | "notifydamage" | "notifyhastameddino" | "notifyitemaddedtocropplot" | "notifyitemcrafted" | "onactivemenuitemchanged" | "onagainstvalidsurfaceupdated" | "onbeginoverlap" | "oncompanioneventended" | "oncompanioneventstarted" | "oncompanionstatechanged" | "onconstruct" | "ondragcancelled" | "ondragdetected" | "onendoverlap" | "ongrappletetheradded" | "ongrappletetherbroken" | "ongrappletetherremoved" | "oninventoryitemgrind" | "onjumped" | "onkeyboardfocuslost" | "onlogout" | "onmadehexagonpurchase" | "onmissionphaseended" | "onmissionphasestarted" | "onmouseenter" | "onmouseleave" | "onpaint" | "onpingwidgetcreated" | "onpingwidgetremoved" | "onplayercanrestart" | "onplayerplayanimation" | "onrep_animvelocity" | "onrep_instigator" | "onrep_pitch" | "onrep_playerstate" | "onrep_replicatedmovement" | "onrep_score" | "onrep_transform" | "onrep_bisactivated" | "onshipdiedhandler" | "onshipnotifydamagehandler" | "onspawnhexagons" | "onspawnedforitem" | "ontextchanged" | "ontextchangedmessageoftheday" | "onthrottledclienttick" | "onthrottledservertick" | "onthrottledtick" | "onupdaterequirements" | "onwalkingoffledge" | "optionsgraphtick" | "overridebufftogivevictimcharacter" | "overrideterminalvelocity" | "paintdestinationfromspline" | "paintobstruction" | "paintstrengthfromspline" | "performancethrottledtick" | "physicsvolumechanged" | "placedondino" | "playlinkedcompanionreactionsbyexplorernoteindex" | "postconstruction" | "predeconstruction" | "preventexplosionemitter" | "preventjump" | "preventshowingdinotooltip" | "rebuildsplines" | "refreshhassourcematerials" | "replicatemovementtosimulatedclients" | "rerunconstructionscripts" | "respawnplayer" | "restartlevel" | "ssswapcontrollers" | "say" | "selectedcustomcontextmenuitem" | "sendtoconsole" | "serveracknowledgepossession" | "servercallaggressive" | "servercallattacktarget" | "servercallfollow" | "servercallfollowdistancecycleone" | "servercallfollowone" | "servercalllandflyerone" | "servercallmoveto" | "servercallneutral" | "servercallpassive" | "servercallpassiveflee" | "servercallsetaggressive" | "servercallstay" | "servercallstayone" | "servergivedefaultweapon" | "serverloadworld" | "serverpong" | "serverreleasegraphookcable" | "serversaveworld" | "serversetcharging" | "serversetsupressadminicon" | "servershorttimeout" | "serverstayalive" | "serversuicide" | "servertoggleailogging" | "setallowcontrollerinputwithcursor" | "setammoinclip" | "setbaselevelnostatchange" | "setcellsize" | "setchibilevels" | "setcollisionresponsetoallchannels" | "setconsoletarget" | "setcontaineractive" | "setcustomtag" | "setdefaultpaintcolors" | "setdestinationsfromsplineactor" | "setextracharacterlevel" | "sethasattackpriority" | "setlastcauseddamagetime" | "setlevelactorfolderpath" | "setmaterial" | "setmissionmusic" | "setmyinventorycomponent" | "setnextallowedmatingtime" | "setnextitemconsumptionid" | "setnextitemspoilingid" | "setpaintvalueatgridindex" | "setphysicsasset" | "setplayerhexagoncount" | "setstrengthfromsplineactor" | "setzorderinviewport" | "setupbetweenanimationblueprintblending" | "shouldforcededicatedmovementtickeveryframe" | "shouldforcededicatedtickeveryframe" | "shouldspawnatstartspot" | "showtitlesafearea" | "showtweetui" | "spawnboxbrushactor" | "spawnboxbrushactorfast" | "spawndefaultcontroller" | "spawnemitterattached" | "staticonmissiondatainitialized" | "staticonreplicatedmissiondataupdated" | "stopactivemovement" | "stopmovement" | "switchlevel" | "syncgraphookdistance" | "tempdampeninputacceleration" | "testphysxperf" | "throttledtick" | "tick" | "tick_updatecompaniontransform" | "toggleailogging" | "twitterrequest" | "unlockachievement" | "updatebuffcustompersistantdata" | "updatebuffpersistentdata" | "updateswimmingstate" | "updateticksetting" | "updatetribegroupstructurerank" | "usewaspressedfromgamepad" | "visuallog_histogram" | "visualizeworld" | "visualizeworldgeo" | "wantsattackpriority" | "pgosweep" => true
+        _ => false
+    }
+}
+
+/// The engine class an engine class comes from.
+/// @derived ShooterGameServer.pdb the base of every class made from UObject
+pub fn native_super_class(lower_cls: str) -> Option<str> {
+    match lower_cls {
+        "aiattackcoordinator" | "ambientsound" | "baseboxtrigger" | "biomezonesettings" | "brush" | "cameraactor" | "controller" | "daycycleambientsound" | "decalactor" | "destructibleactor" | "documentationactor" | "droppeditem" | "dynamiccapturemanager" | "emitter" | "groundclutterlayeractor" | "hexagonvfxactor" | "hibernationmanager" | "hierarchicalinstancedstaticmeshactor" | "hordecratemanager" | "houdiniemptyactor" | "hud" | "info" | "instancedfoliageactor" | "landscapegizmoactor" | "landscapeproxy" | "levelbounds" | "levelscriptactor" | "light" | "materialinstanceactor" | "matineeactor" | "matineecapture" | "metaballs" | "missiondispatcherpoint" | "missiontype" | "navigationdata" | "navigationgraphnode" | "navigationobjectbase" | "navigationtestingactor" | "navlinkproxy" | "niagaraactor" | "note" | "oceandinomanager" | "onlinebeacon" | "onlinebeaconhostobject" | "particleeventmanager" | "pawn" | "playercameramanager" | "pointofinterestactor" | "pointofinterestcosmeticactor" | "primalcableactor" | "primalrift" | "primaltargetableactor" | "primalworldmodifier" | "reflectioncapture" | "rigidbodybase" | "savegameactor" | "scenecapture" | "scripttestactor" | "shooterimpacteffect" | "shooterprojectile" | "shooterweapon" | "skeletalmeshactor" | "skyboxloader" | "sotfnotification" | "sotfnotificationdisplay" | "splineactor" | "staticmeshactor" | "supplycratespawningsettings" | "targetarea" | "targetpoint" | "terrainactor" | "textrenderactor" | "triggerbase" | "trueskyactorparent" | "vectorfieldvolume" => .Some("actor")
+        "aiperceptioncomponent" | "applicationlifecyclecomponent" | "beamweaponcontroller" | "blackboardcomponent" | "braincomponent" | "inputcomponent" | "movementcomponent" | "navigationcomponent" | "navrelevantcomponent" | "paintingstreamingcomponent" | "pawnactionscomponent" | "pawnnoiseemittercomponent" | "pawnsensingcomponent" | "physicshandlecomponent" | "primalbotridingcomponent" | "primalcharacterstatuscomponent" | "primalharvestingcomponent" | "primalinventorycomponent" | "primalshipabilitycomponent" | "scenecomponent" | "scriptcomponent" | "scriptcontextcomponent" | "structurepaintingcomponent" | "terraincomponent" | "tickinghelpercomponent" | "timelinecomponent" | "trueskycomponent" | "vivoxpluginhackfix" => .Some("actorcomponent")
+        "corruptedavatarattackcoordinator" => .Some("aiattackcoordinator")
+        "primaldinoaicontroller" => .Some("aicontroller")
+        "aisense_damage" | "aisense_hearing" | "aisense_prediction" | "aisense_sight" | "aisense_team" | "aisense_touch" => .Some("aisense")
+        "aisystem" => .Some("aisystembase")
+        "animsequencebase" | "blendspacebase" => .Some("animationasset")
+        "animcomposite" | "animmontage" => .Some("animcompositebase")
+        "animcompress_automatic" | "animcompress_bitwisecompressonly" | "animcompress_leastdestructive" | "animcompress_removeeverysecondkey" | "animcompress_removelinearkeys" | "animcompress_removetrivialkeys" | "deprecated_animcompress_reverttoraw" => .Some("animcompress")
+        "animcompress_pertrackcompression" => .Some("animcompress_removelinearkeys")
+        "animinstance_dinoblueprintbase" | "animinstance_dinorootbonename" | "animinstance_dinoroottransform" | "animsinglenodeinstance" | "vehicleaniminstance" => .Some("animinstance")
+        "animnotify_customevent" | "animnotify_stopsound" => .Some("animnotify")
+        "animnotifystate_custom" | "animnotifystate_timedparticleeffect" | "animnotifystate_trail" => .Some("animnotifystate")
+        "animcompositebase" | "animsequence" => .Some("animsequencebase")
+        "assetclassproperty" => .Some("assetobjectproperty")
+        "hazardtrigger" | "missiontrigger" => .Some("baseboxtrigger")
+        "shooterplayercontroller" => .Some("baseplayercontroller")
+        "datalistentrybutton_hostsession" | "datalistentrybutton_listsession" | "datalistentrybutton_mainmenu" | "dinolistbuttonwidget" | "missionbiomecompletionwidget" | "missionlistentrywidget" | "taminglistentrywidget" | "tradeitembuttonwidget" | "tribemanagerlistbutton" | "tribememberbuttonwidget" | "tribewarbuttonwidget" => .Some("baseselectablebuttonwidget")
+        "blackboardkeytype_bool" | "blackboardkeytype_class" | "blackboardkeytype_enum" | "blackboardkeytype_float" | "blackboardkeytype_int" | "blackboardkeytype_name" | "blackboardkeytype_nativeenum" | "blackboardkeytype_object" | "blackboardkeytype_rotator" | "blackboardkeytype_string" | "blackboardkeytype_vector" => .Some("blackboardkeytype")
+        "aimoffsetblendspace" => .Some("blendspace")
+        "aimoffsetblendspace1d" => .Some("blendspace1d")
+        "blendspace" | "blendspace1d" => .Some("blendspacebase")
+        "animblueprint" | "levelscriptblueprint" | "scriptblueprint" => .Some("blueprint")
+        "blueprint" => .Some("blueprintcore")
+        "achievementblueprintlibrary" | "aiblueprinthelperlibrary" | "aiperceptionsystem" | "btfunctionlibrary" | "datatablefunctionlibrary" | "debugdrawservice" | "flockingbehavior" | "gameplaystatics" | "headmounteddisplayfunctionlibrary" | "kismetarraylibrary" | "kismetinputlibrary" | "kismetmateriallibrary" | "kismetmathlibrary" | "kismetnodehelperlibrary" | "kismetrenderinglibrary" | "kismetstringlibrary" | "kismetsystemlibrary" | "kismettextlibrary" | "leaderboardblueprintlibrary" | "navigationsystem" | "oculusfunctionlibrary" | "runtimemeshlibrary" | "slateblueprintlibrary" | "structuresplus" | "telemetryfunctionlibrary" | "widgetblueprintlibrary" | "widgetlayoutlibrary" => .Some("blueprintfunctionlibrary")
+        "animblueprintgeneratedclass" | "scriptblueprintgeneratedclass" | "widgetblueprintgeneratedclass" => .Some("blueprintgeneratedclass")
+        "bodysetup2d" => .Some("bodysetup")
+        "inventorypanelcontainerwidget" => .Some("border")
+        "behaviortreecomponent" => .Some("braincomponent")
+        "brushshape" | "volume" => .Some("brush")
+        "btdecorator" | "btservice" => .Some("btauxiliarynode")
+        "btcomposite_selector" | "btcomposite_sequence" | "btcomposite_simpleparallel" => .Some("btcompositenode")
+        "btdecorator_blackboardbase" | "btdecorator_blueprintbase" | "btdecorator_comparebbentries" | "btdecorator_conecheck" | "btdecorator_cooldown" | "btdecorator_doespathexist" | "btdecorator_forcesuccess" | "btdecorator_keepincone" | "btdecorator_loop" | "btdecorator_reachedmovegoal" | "btdecorator_timelimit" => .Some("btdecorator")
+        "btdecorator_conditionalloop" => .Some("btdecorator_blackboard")
+        "btdecorator_blackboard" => .Some("btdecorator_blackboardbase")
+        "btauxiliarynode" | "btcompositenode" | "bttasknode" => .Some("btnode")
+        "btservice_blackboardbase" | "btservice_blueprintbase" | "btservice_updateaggro" => .Some("btservice")
+        "btservice_defaultfocus" | "btservice_findtarget" => .Some("btservice_blackboardbase")
+        "bttask_getrandomwanderdestination" | "bttask_movedirectlytoward" | "bttask_moveto" | "bttask_rotatetofacebbentry" | "bttask_runeqsquery" => .Some("bttask_blackboardbase")
+        "bttask_attacktarget" | "bttask_blackboardbase" | "bttask_blueprintbase" | "bttask_makenoise" | "bttask_playsound" | "bttask_runbehavior" | "bttask_wait" => .Some("bttasknode")
+        "custombuttonwidget" | "customcanvaswidget" => .Some("button")
+        "cameramodifier_camerashake" | "cameramodifier_climbing" => .Some("cameramodifier")
+        "actorchannel" | "battleyechannel" | "classinfochannel" | "controlchannel" | "voicechannel" => .Some("channel")
+        "eqstestingpawn" | "primalcharacter" => .Some("character")
+        "shootercharactermovement" => .Some("charactermovementcomponent")
+        "shootercheatmanager" => .Some("cheatmanager")
+        "blueprintgeneratedclass" => .Some("class")
+        "smoketestcommandlet" => .Some("commandlet")
+        "border" | "button" | "checkbox" | "menuanchor" | "scalebox" | "sizebox" | "viewport" => .Some("contentwidget")
+        "contextmenu_dinogroupentry" | "contextmenu_inventorysort" | "contextmenu_primalitem" => .Some("contextmenu")
+        "contextmenuitem_sort" | "contextmenuitem_spinner" => .Some("contextmenuitem")
+        "aicontroller" | "playercontroller" => .Some("controller")
+        "curvefloat" | "curvelinearcolor" | "curvevector" => .Some("curvebase")
+        "pointofinterestmanagerlist" => .Some("customactorlist")
+        "datalistentrybutton" | "draggeddecoratorwidget" | "hudoverlaywidget" | "progressbarwidget" | "spawnmapwidget" | "storeitemwidget" | "ui_previewwidget" => .Some("customcanvaswidget")
+        "falldamagetype" | "shooterdamagetype" | "silentdamagetype" => .Some("damagetype")
+        "damagevolumeswamp" => .Some("damagevolumebase")
+        "blackboarddata" | "dinosetupdataasset" | "primalcheatinventorydataasset" | "primalwheeledvehicledusttype" | "rifttierdataasset" | "tiretype" | "vrbattlegroupdataasset" => .Some("dataasset")
+        "database_logindata_redis" => .Some("database_logindata")
+        "database_pubsub_generalnotifications_redis" => .Some("database_pubsub_generalnotifications")
+        "database_logindata" | "database_pubsub_generalnotifications" => .Some("databaseshared")
+        "adminplayerinfoentrybutton" | "allpaintingsentrybutton" | "allplayersentrybutton" | "cheatfunctioninfoentrybutton" | "datalistentrybutton_customoverlay" | "datalistentrybutton_primalfolder" | "datalistentrybutton_primalitem" | "hostsessionentrybutton" | "onlinesessionentrybutton" | "serverinfoinfoentrybutton" => .Some("datalistentrybutton")
+        "logvisualizercameracontroller" => .Some("debugcameracontroller")
+        "logvisualizerhud" => .Some("debugcamerahud")
+        "spectatorpawn" => .Some("defaultpawn")
+        "deprecated_soundnodeambientnonloop" => .Some("deprecated_soundnodeambient")
+        "deprecated_soundnodeambientnonlooptoggle" => .Some("deprecated_soundnodeambientnonloop")
+        "deprecated_soundnodeambient" | "deprecated_soundnodeconcatenatorradio" | "deprecated_soundnodewave" => .Some("deprecated_soundnodedeprecated")
+        "destroyedmeshactor" | "fadingdestructibleactor" => .Some("destructibleactor")
+        "distributionfloat" | "distributionvector" => .Some("distribution")
+        "distributionfloatconstant" | "distributionfloatconstantcurve" | "distributionfloatuniform" | "distributionfloatuniformcurve" => .Some("distributionfloat")
+        "distributionfloatparameterbase" => .Some("distributionfloatconstant")
+        "deprecated_distributionfloatsoundparameter" | "distributionfloatparticleparameter" => .Some("distributionfloatparameterbase")
+        "distributionvectorconstant" | "distributionvectorconstantcurve" | "distributionvectoruniform" | "distributionvectoruniformcurve" => .Some("distributionvector")
+        "distributionvectorparameterbase" => .Some("distributionvectorconstant")
+        "distributionvectorparticleparameter" => .Some("distributionvectorparameterbase")
+        "droppeditemegg" | "droppeditemlowquality" | "droppeditemmission" => .Some("droppeditem")
+        "droppeditemtorch" => .Some("droppeditemlowquality")
+        "componentdelegatebinding" | "inputdelegatebinding" => .Some("dynamicblueprintbinding")
+        "edgraphnode_comment" | "edgraphnode_documentation" => .Some("edgraphnode")
+        "keyinputwidget" => .Some("editabletext")
+        "emittercameralenseffectbase" | "primalemitterspawnable" => .Some("emitter")
+        "gameengine" => .Some("engine")
+        "userdefinedenum" => .Some("enum")
+        "envquerycontext_blueprintbase" | "envquerycontext_item" | "envquerycontext_querier" => .Some("envquerycontext")
+        "envquerygenerator_actorsofclass" | "envquerygenerator_blueprintbase" | "envquerygenerator_composite" | "envquerygenerator_pathinggrid" | "envquerygenerator_projectedpoints" => .Some("envquerygenerator")
+        "envquerygenerator_oncircle" | "envquerygenerator_simplegrid" => .Some("envquerygenerator_projectedpoints")
+        "envqueryitemtype_vectorbase" => .Some("envqueryitemtype")
+        "envqueryitemtype_actor" => .Some("envqueryitemtype_actorbase")
+        "envqueryitemtype_actorbase" | "envqueryitemtype_direction" | "envqueryitemtype_point" => .Some("envqueryitemtype_vectorbase")
+        "envquerytest_distance" | "envquerytest_dot" | "envquerytest_pathfinding" | "envquerytest_trace" => .Some("envquerytest")
+        "enum" | "property" | "struct" => .Some("field")
+        "spectatorpawnmovement" => .Some("floatingpawnmovement")
+        "foliagetype_instancedstaticmesh" => .Some("foliagetype")
+        "shooterengine" => .Some("gameengine")
+        "shootergameinstance" => .Some("gameinstance")
+        "localspawngamemode" | "shootergame_menu" | "shootergamemode" => .Some("gamemode")
+        "shootergamesession" => .Some("gamesession")
+        "shootergamestate" => .Some("gamestate")
+        "shootergameusersettings" => .Some("gameusersettings")
+        "shootergameviewportclient" => .Some("gameviewportclient")
+        "hazardtrigger_slide" => .Some("hazardtrigger")
+        "debugcamerahud" | "shooterhud" => .Some("hud")
+        "atmosphericfog" | "customactorlist" | "daycyclemanager" | "exponentialheightfog" | "gamemode" | "gamenetworkmanager" | "gamesession" | "gamestate" | "matineeactormanager" | "npczonemanager" | "playerstate" | "primalstructureplacer" | "skylight" | "winddirectionalsource" | "worldsettings" => .Some("info")
+        "inputvectoraxisdelegatebinding" => .Some("inputaxiskeydelegatebinding")
+        "inputactiondelegatebinding" | "inputaxisdelegatebinding" | "inputaxiskeydelegatebinding" | "inputkeydelegatebinding" | "inputtouchdelegatebinding" => .Some("inputdelegatebinding")
+        "hierarchicalinstancedstaticmeshcomponent" => .Some("instancedstaticmeshcomponent")
+        "aiperceptionlistenerinterface" | "airesourceinterface" | "aisighttargetinterface" | "blendableinterface" | "crowdagentinterface" | "datalistentryinterface" | "datalistinterface" | "datalistproviderinterface" | "draggableobjectinterface" | "eqsqueryresultsourceinterface" | "foliageattachedcomponentinterface" | "fontproviderinterface" | "genericteamagentinterface" | "hudinterface" | "interface_assetuserdata" | "interface_collisiondataprovider" | "interface_postprocessvolume" | "matineeaniminterface" | "matineeinterface" | "missionmoduleinterface" | "namedslotinterface" | "navagentinterface" | "navigationpathgenerator" | "navlinkcustominterface" | "navlinkhostinterface" | "navnodeinterface" | "navpathobserverinterface" | "navrelevantinterface" | "networkpredictioninterface" | "pointofinterestcompanioninterface" | "pointofinterestinterface" | "runtimemoviesceneplayerinterface" | "slatewidgetstylecontainerinterface" | "targetableinterface" => .Some("interface")
+        "interpfilter_classes" | "interpfilter_custom" => .Some("interpfilter")
+        "interpgroupcamera" | "interpgroupdirector" => .Some("interpgroup")
+        "interpgroupinstcamera" | "interpgroupinstdirector" => .Some("interpgroupinst")
+        "interptrackboolprop" | "interptrackdirector" | "interptrackevent" | "interptrackfloatbase" | "interptracklinearcolorbase" | "interptrackmove" | "interptrackparticlereplay" | "interptracktoggle" | "interptrackvectorbase" | "interptrackvisibility" => .Some("interptrack")
+        "interptrackanimcontrol" | "interptrackfade" | "interptrackfloatmaterialparam" | "interptrackfloatparticleparam" | "interptrackfloatprop" | "interptrackmoveaxis" | "interptrackslomo" => .Some("interptrackfloatbase")
+        "interptrackinstanimcontrol" | "interptrackinstaudiomaster" | "interptrackinstcolorscale" | "interptrackinstdirector" | "interptrackinstevent" | "interptrackinstfade" | "interptrackinstfloatmaterialparam" | "interptrackinstfloatparticleparam" | "interptrackinstmove" | "interptrackinstparticlereplay" | "interptrackinstproperty" | "interptrackinstslomo" | "interptrackinstsound" | "interptrackinsttoggle" | "interptrackinstvectormaterialparam" | "interptrackinstvisibility" => .Some("interptrackinst")
+        "interptrackinstboolprop" | "interptrackinstcolorprop" | "interptrackinstfloatprop" | "interptrackinstlinearcolorprop" | "interptrackinstvectorprop" => .Some("interptrackinstproperty")
+        "interptracklinearcolorprop" => .Some("interptracklinearcolorbase")
+        "interptrackaudiomaster" | "interptrackcolorprop" | "interptrackcolorscale" | "interptracksound" | "interptrackvectormaterialparam" | "interptrackvectorprop" => .Some("interptrackvectorbase")
+        "steamnetconnection" => .Some("ipconnection")
+        "eosnetdriver" | "steammessagingnetdriver" | "steamnetdriver" => .Some("ipnetdriver")
+        "landscapegizmoactiveactor" => .Some("landscapegizmoactor")
+        "landscapemeshcollisioncomponent" => .Some("landscapeheightfieldcollisioncomponent")
+        "landscape" => .Some("landscapeproxy")
+        "level" => .Some("levelbase")
+        "levelstreamingalwaysloaded" | "levelstreamingbounds" | "levelstreamingkismet" | "levelstreamingpersistent" => .Some("levelstreaming")
+        "directionalambientlight" | "directionalinjectedlight" | "directionallight" | "pointlight" | "spotlight" => .Some("light")
+        "directionallightcomponent" | "pointlightcomponent" => .Some("lightcomponent")
+        "lightcomponent" | "skylightcomponent" => .Some("lightcomponentbase")
+        "linkerload" | "linkersave" => .Some("linker")
+        "enginemessage" => .Some("localmessage")
+        "shooterlocalplayer" => .Some("localplayer")
+        "materialexpressionabs" | "materialexpressionactorpositionws" | "materialexpressionadd" | "materialexpressionappendvector" | "materialexpressionatmosphericfogcolor" | "materialexpressionblackbody" | "materialexpressionbreakmaterialattributes" | "materialexpressionbumpoffset" | "materialexpressioncamerapositionws" | "materialexpressioncameravectorws" | "materialexpressionceil" | "materialexpressionclamp" | "materialexpressioncollectionparameter" | "materialexpressioncomment" | "materialexpressioncomponentmask" | "materialexpressionconstant" | "materialexpressionconstant2vector" | "materialexpressionconstant3vector" | "materialexpressionconstant4vector" | "materialexpressionconstantbiasscale" | "materialexpressioncosine" | "materialexpressioncrossproduct" | "materialexpressioncustom" | "materialexpressioncustomtexture" | "materialexpressionddx" | "materialexpressionddy" | "materialexpressiondepthfade" | "materialexpressiondepthoffieldfunction" | "materialexpressionderivenormalz" | "materialexpressiondesaturation" | "materialexpressiondistance" | "materialexpressiondistancecullfade" | "materialexpressiondistancefieldgradient" | "materialexpressiondistancetonearestsurface" | "materialexpressiondivide" | "materialexpressiondotproduct" | "materialexpressiondynamicparameter" | "materialexpressioneyeadaptation" | "materialexpressionfeaturelevelswitch" | "materialexpressionfloor" | "materialexpressionfmod" | "materialexpressionfontsample" | "materialexpressionfrac" | "materialexpressionfresnel" | "materialexpressionfunctioninput" | "materialexpressionfunctionoutput" | "materialexpressiongireplace" | "materialexpressionif" | "materialexpressionlandscapelayerblend" | "materialexpressionlandscapelayercoords" | "materialexpressionlandscapelayersample" | "materialexpressionlandscapelayerswitch" | "materialexpressionlandscapelayerweight" | "materialexpressionlandscapevisibilitymask" | "materialexpressionlightmapuvs" | "materialexpressionlightmassreplace" | "materialexpressionlightvector" | "materialexpressionlinearinterpolate" | "materialexpressionmakematerialattributes" | "materialexpressionmaterialfunctioncall" | "materialexpressionmax" | "materialexpressionmin" | "materialexpressionmultiply" | "materialexpressionnoise" | "materialexpressionnormalize" | "materialexpressionobjectbounds" | "materialexpressionobjectid" | "materialexpressionobjectorientation" | "materialexpressionobjectpositionws" | "materialexpressionobjectradius" | "materialexpressiononeminus" | "materialexpressionpanner" | "materialexpressionparameter" | "materialexpressionparticlecolor" | "materialexpressionparticledirection" | "materialexpressionparticlemacrouv" | "materialexpressionparticlemotionblurfade" | "materialexpressionparticlepositionws" | "materialexpressionparticleradius" | "materialexpressionparticlerelativetime" | "materialexpressionparticlesize" | "materialexpressionparticlespeed" | "materialexpressionperinstancefadeamount" | "materialexpressionperinstancerandom" | "materialexpressionpixeldepth" | "materialexpressionpixelnormalws" | "materialexpressionplatformswitch" | "materialexpressionpower" | "materialexpressionpreskinnednormal" | "materialexpressionpreskinnedposition" | "materialexpressionqualityswitch" | "materialexpressionreflectionvectorws" | "materialexpressionrotateaboutaxis" | "materialexpressionrotator" | "materialexpressionscenecolor" | "materialexpressionscenedepth" | "materialexpressionscenetexelsize" | "materialexpressionscenetexture" | "materialexpressionscreenposition" | "materialexpressionsine" | "materialexpressionspeedtree" | "materialexpressionspheremask" | "materialexpressionsphericalparticleopacity" | "materialexpressionsquareroot" | "materialexpressionstaticbool" | "materialexpressionstaticswitch" | "materialexpressionsubtract" | "materialexpressiontexturebase" | "materialexpressiontexturecoordinate" | "materialexpressiontime" | "materialexpressiontransform" | "materialexpressiontransformposition" | "materialexpressiontwosidedsign" | "materialexpressionvertexcolor" | "materialexpressionvertexnormalws" | "materialexpressionviewsize" | "materialexpressionworldposition" => .Some("materialexpression")
+        "materialexpressionfontsampleparameter" => .Some("materialexpressionfontsample")
+        "materialexpressionscalarparameter" | "materialexpressionstaticboolparameter" | "materialexpressionstaticcomponentmaskparameter" | "materialexpressionvectorparameter" => .Some("materialexpressionparameter")
+        "materialexpressionstaticswitchparameter" => .Some("materialexpressionstaticboolparameter")
+        "materialexpressiontextureobject" | "materialexpressiontexturesample" => .Some("materialexpressiontexturebase")
+        "materialexpressionparticlesubuv" | "materialexpressiontexturesampleparameter" => .Some("materialexpressiontexturesample")
+        "materialexpressiontextureobjectparameter" | "materialexpressiontexturesampleparameter2d" | "materialexpressiontexturesampleparametercube" => .Some("materialexpressiontexturesampleparameter")
+        "materialexpressionantialiasedtexturemask" | "materialexpressiontexturesampleparametersubuv" => .Some("materialexpressiontexturesampleparameter2d")
+        "materialinstanceconstant" | "materialinstancedynamic" => .Some("materialinstance")
+        "landscapematerialinstanceconstant" => .Some("materialinstanceconstant")
+        "material" | "materialinstance" => .Some("materialinterface")
+        "matineeactorcameraanim" => .Some("matineeactor")
+        "custommeshcomponent" | "primalcablecomponent" | "runtimemeshcomponent" | "skinnedmeshcomponent" | "staticmeshcomponent" => .Some("meshcomponent")
+        "missiontype_modularmissionbase" => .Some("missiontype")
+        "stadiamounteddlcmanager" => .Some("mounteddlcmanager")
+        "navmovementcomponent" | "projectilemovementcomponent" | "rotatingmovementcomponent" => .Some("movementcomponent")
+        "moviescene2dtransformtrack" | "moviescene3dtransformtrack" | "moviescenebooltrack" | "moviescenecolortrack" | "moviescenefloattrack" | "moviescenemargintrack" | "moviescenevectortrack" => .Some("moviescenepropertytrack")
+        "moviescene2dtransformsection" | "moviescene3dtransformsection" | "moviesceneanimationsection" | "moviesceneaudiosection" | "moviesceneboolsection" | "moviescenecolorsection" | "moviescenefloatsection" | "moviescenemarginsection" | "moviesceneparticlesection" | "moviesceneshotsection" | "moviescenevectorsection" | "submoviescenesection" => .Some("moviescenesection")
+        "moviesceneanimationtrack" | "moviesceneaudiotrack" | "moviescenedirectortrack" | "moviesceneparticletrack" | "moviescenepropertytrack" | "submoviescenetrack" => .Some("moviescenetrack")
+        "navarea_default" | "navarea_null" | "navareameta" => .Some("navarea")
+        "navareameta_switchbyagent" => .Some("navareameta")
+        "navigationgraph" | "recastnavmesh" => .Some("navigationdata")
+        "playerstart" => .Some("navigationobjectbase")
+        "recastfilter_usedefaultarea" => .Some("navigationqueryfilter")
+        "navlinktrivial" => .Some("navlinkdefinition")
+        "pawnmovementcomponent" => .Some("navmovementcomponent")
+        "navlinkcustomcomponent" | "navmodifiercomponent" => .Some("navrelevantcomponent")
+        "childconnection" | "ipconnection" => .Some("netconnection")
+        "ipnetdriver" => .Some("netdriver")
+        "missionserversidepoint" => .Some("note")
+        "actor" | "actorcomponent" | "ahocorasickmatch" | "aiasynctaskblueprintproxy" | "aisense" | "aisystembase" | "allclustersinventory" | "animationasset" | "animcompress" | "animinstance" | "animnotify" | "animnotifystate" | "animset" | "animstatemachinetypes" | "antidupetransactionlog" | "arkcloudinventorydata" | "assetimportdata" | "assetuserdata" | "audiosettings" | "automationtestsettings" | "avoidancemanager" | "badobject" | "behaviortree" | "behaviortreemanager" | "behaviortreetypes" | "biomezonevolumeeffectutility" | "blackboardkeytype" | "blueprintcore" | "blueprintfunctionlibrary" | "bodysetup" | "bonemaskfilter" | "bookmark" | "bookmark2d" | "breakpoint" | "brushbuilder" | "btnode" | "buttonstyleasset" | "bytemap" | "cameraanim" | "cameraaniminst" | "cameramodifier" | "camerashake" | "canvas" | "channel" | "cheatmanager" | "checkboxstyleasset" | "collisionprofile" | "commandlet" | "console" | "consolesettings" | "curvebase" | "curvetable" | "damagetype" | "dataasset" | "databaseshared" | "datatable" | "deprecated_clippadentry" | "deprecated_curveedpresetcurve" | "deprecated_physicalmaterialpropertybase" | "deprecated_savegamesummary" | "destructiblefracturesettings" | "deviceprofile" | "deviceprofilemanager" | "dialoguetypes" | "dialoguevoice" | "dialoguewave" | "distribution" | "dragdropoperation" | "dynamicblueprintbinding" | "dynamiccapturedata" | "edgraph" | "edgraphnode" | "edgraphpin" | "edgraphschema" | "engine" | "enginebasetypes" | "engineservicemessages" | "enginetypes" | "envquery" | "envquerycontext" | "envquerydebughelpers" | "envquerygenerator" | "envqueryitemtype" | "envquerymanager" | "envqueryoption" | "envquerytest" | "envquerytypes" | "exporter" | "field" | "floatmap" | "fogofwar" | "foliagetype" | "font" | "fontimportoptions" | "forcefeedbackeffect" | "gameinstance" | "gamemapssettings" | "gamenetworkmanagersettings" | "gamesessionsettings" | "gameusersettings" | "gcobjectreferencer" | "generalenginesettings" | "generalprojectsettings" | "generatormodule" | "genericdatalistentry" | "hexagontradableoption" | "hudsettings" | "inapppurchasecallbackproxy" | "inapppurchasequerycallbackproxy" | "inputcoretypes" | "inputsettings" | "interface" | "interpcurveedsetup" | "interpdata" | "interpfilter" | "interpgroup" | "interpgroupinst" | "interptrack" | "interptrackinst" | "intserialization" | "jsonobject" | "landscapeinfo" | "landscapelayerinfoobject" | "landscapesplinecontrolpoint" | "landscapesplinesegment" | "landscapeutils" | "layer" | "leaderboard" | "leaderboardflushcallbackproxy" | "leaderboardquerycallbackproxy" | "levelbase" | "levelstreaming" | "lightmappedsurfacecollection" | "lightmassprimitivesettingsobject" | "linker" | "localmessage" | "materialexpression" | "materialfunction" | "materialinterface" | "materialparametercollection" | "materialparametercollectioninstance" | "mediaplayer" | "metadata" | "missionmetataginfo" | "missionmodulebase" | "missionprerequisite" | "model" | "mounteddlcmanager" | "movieplayersettings" | "moviescene" | "moviescenebindings" | "moviescenesection" | "moviescenetrack" | "namedinterfaces" | "navarea" | "navcollision" | "navigationpath" | "navigationqueryfilter" | "navigationtypes" | "navlinkdefinition" | "netdriver" | "networksettings" | "newmissionmodulebase" | "niagaraeffect" | "niagarascript" | "niagarascriptsourcebase" | "npcspawnentriescontainer" | "objectlibrary" | "objectmap" | "objectredirector" | "objectreferencer" | "objectserializer" | "onlineblueprintcallproxybase" | "onlinesession" | "package" | "packagemap" | "paintingcache" | "paintingtexture" | "particleemitter" | "particlelodlevel" | "particlemodule" | "particlemoduleeventsendtogame" | "particlesystem" | "particlesystemreplay" | "partybeaconstate" | "pawnaction" | "pendingnetgame" | "physicalmaterial" | "physicsasset" | "physicscollisionhandler" | "physicsconstrainttemplate" | "physicssettings" | "platforminterfacebase" | "platforminterfacewebresponse" | "player" | "playerinput" | "polys" | "previewimage" | "primalability" | "primalaistate" | "primalbuffpersistentdata" | "primalcharactersetting" | "primalclimbingsettings" | "primalcolorset" | "primaldinoentry" | "primaldinosettings" | "primalengramentry" | "primalgamedata" | "primalglobals" | "primalglobaluidata" | "primalitem" | "primallocalprofile" | "primalplayerdata" | "primalstaticdata" | "primalstructuresettings" | "primalsupplycrateitemset" | "primalsupplycrateitemsets" | "primaltribedata" | "primalworldbuffcustomimplement" | "primalworldbuffdata" | "primalworldsettingseventoverrides" | "radialselectorhud" | "rconserver" | "reflectioncapturedata" | "renderersettings" | "reporterbase" | "reverbeffect" | "rig" | "runtimemoviesceneplayer" | "savegame" | "scene" | "scriptcontext" | "scriptviewportclient" | "scs_node" | "selection" | "sessionservicemessages" | "simpleconstructionscript" | "skeletalmesh" | "skeletalmeshsocket" | "skeleton" | "skylightdata" | "slatebrushasset" | "slatetypes" | "slatewidgetstyleasset" | "slatewidgetstylecontainerbase" | "soundattenuation" | "soundbase" | "soundclass" | "soundgroups" | "soundmix" | "soundnode" | "staticmesh" | "staticmeshsocket" | "subsurfaceprofile" | "terraingenerator" | "textbuffer" | "textpropertytestobject" | "texture" | "thumbnailinfo" | "timelinetemplate" | "touchinterface" | "trueskysequenceasset" | "udpmessagingsettings" | "umgsequenceplayer" | "vectorfield" | "vehiclewheel" | "vertexanimbase" | "victorycorehighest" | "visual" | "visualloggerextension" | "widgetanimation" | "widgettree" | "world" | "worldcomposition" | "worldmodifierscontainer" => .Some("object")
+        "objectbaseutility" => .Some("objectbase")
+        "classproperty" => .Some("objectproperty")
+        "onlinebeaconclient" | "onlinebeaconhost" => .Some("onlinebeacon")
+        "partybeaconclient" | "testbeaconclient" => .Some("onlinebeaconclient")
+        "partybeaconhost" | "testbeaconhost" => .Some("onlinebeaconhostobject")
+        "achievementquerycallbackproxy" | "achievementwritecallbackproxy" | "connectioncallbackproxy" => .Some("onlineblueprintcallproxybase")
+        "onlinesessionclient" => .Some("onlinesession")
+        "shooteronlinesessionclient" => .Some("onlinesessionclient")
+        "packagemapclient" => .Some("packagemap")
+        "borderslot" | "buttonslot" | "canvaspanelslot" | "gridslot" | "horizontalboxslot" | "overlayslot" | "scaleboxslot" | "scrollboxslot" | "sizeboxslot" | "uniformgridslot" | "verticalboxslot" | "widgetswitcherslot" => .Some("panelslot")
+        "canvaspanel" | "contentwidget" | "gridpanel" | "horizontalbox" | "overlay" | "scrollbar" | "scrollbox" | "uniformgridpanel" | "verticalbox" | "widgetswitcher" => .Some("panelwidget")
+        "particlespriteemitter" => .Some("particleemitter")
+        "particlemoduleaccelerationbase" | "particlemoduleattractorbase" | "particlemodulebeambase" | "particlemodulecamerabase" | "particlemodulecollisionbase" | "particlemodulecolorbase" | "particlemoduleeventbase" | "particlemodulekillbase" | "particlemodulelifetimebase" | "particlemodulelightbase" | "particlemodulelocationbase" | "particlemodulematerialbase" | "particlemoduleorbitbase" | "particlemoduleorientationbase" | "particlemoduleparameterbase" | "particlemodulerequired" | "particlemodulerotationbase" | "particlemodulerotationratebase" | "particlemodulesizebase" | "particlemodulespawnbase" | "particlemodulesubuvbase" | "particlemoduletrailbase" | "particlemoduletypedatabase" | "particlemodulevectorfieldbase" | "particlemodulevelocitybase" => .Some("particlemodule")
+        "particlemoduleacceleration" | "particlemoduleaccelerationconstant" | "particlemoduleaccelerationdrag" | "particlemoduleaccelerationdragscaleoverlife" | "particlemoduleaccelerationoverlifetime" => .Some("particlemoduleaccelerationbase")
+        "particlemoduleattractorline" | "particlemoduleattractorparticle" | "particlemoduleattractorpoint" | "particlemoduleattractorpointgravity" => .Some("particlemoduleattractorbase")
+        "particlemodulebeammodifier" | "particlemodulebeamnoise" | "particlemodulebeamsource" | "particlemodulebeamtarget" => .Some("particlemodulebeambase")
+        "particlemodulecameraoffset" => .Some("particlemodulecamerabase")
+        "particlemodulecollision" | "particlemodulecollisiongpu" => .Some("particlemodulecollisionbase")
+        "particlemodulecolor_seeded" => .Some("particlemodulecolor")
+        "particlemodulecolor" | "particlemodulecoloroverlife" | "particlemodulecolorscaleoverlife" => .Some("particlemodulecolorbase")
+        "particlemoduleeventgenerator" | "particlemoduleeventreceiverbase" => .Some("particlemoduleeventbase")
+        "particlemoduleeventreceiverkillparticles" | "particlemoduleeventreceiverspawn" => .Some("particlemoduleeventreceiverbase")
+        "particlemodulekillbox" | "particlemodulekillheight" => .Some("particlemodulekillbase")
+        "particlemodulelifetime_seeded" => .Some("particlemodulelifetime")
+        "particlemodulelifetime" => .Some("particlemodulelifetimebase")
+        "particlemodulelight_seeded" => .Some("particlemodulelight")
+        "particlemodulelight" => .Some("particlemodulelightbase")
+        "particlemodulelocation_seeded" | "particlemodulelocationworldoffset" => .Some("particlemodulelocation")
+        "particlemodulelocation" | "particlemodulelocationbonesocket" | "particlemodulelocationdirect" | "particlemodulelocationemitter" | "particlemodulelocationemitterdirect" | "particlemodulelocationprimitivebase" | "particlemodulelocationprimitivetriangle" | "particlemodulelocationskelvertsurface" | "particlemodulepivotoffset" | "particlemodulesourcemovement" => .Some("particlemodulelocationbase")
+        "particlemodulelocationprimitivecylinder" | "particlemodulelocationprimitivesphere" => .Some("particlemodulelocationprimitivebase")
+        "particlemodulelocationprimitivecylinder_seeded" => .Some("particlemodulelocationprimitivecylinder")
+        "particlemodulelocationprimitivesphere_seeded" => .Some("particlemodulelocationprimitivesphere")
+        "particlemodulelocationworldoffset_seeded" => .Some("particlemodulelocationworldoffset")
+        "particlemodulemeshmaterial" => .Some("particlemodulematerialbase")
+        "particlemodulemeshrotation_seeded" => .Some("particlemodulemeshrotation")
+        "particlemodulemeshrotationrate_seeded" => .Some("particlemodulemeshrotationrate")
+        "particlemoduleorbit" => .Some("particlemoduleorbitbase")
+        "particlemoduleorientationaxislock" => .Some("particlemoduleorientationbase")
+        "particlemoduleparameterdynamic" => .Some("particlemoduleparameterbase")
+        "particlemoduleparameterdynamic_seeded" => .Some("particlemoduleparameterdynamic")
+        "particlemodulerotation_seeded" => .Some("particlemodulerotation")
+        "particlemodulemeshrotation" | "particlemodulerotation" | "particlemodulerotationoverlifetime" => .Some("particlemodulerotationbase")
+        "particlemodulerotationrate_seeded" => .Some("particlemodulerotationrate")
+        "particlemodulemeshrotationrate" | "particlemodulemeshrotationratemultiplylife" | "particlemodulemeshrotationrateoverlife" | "particlemodulerotationrate" | "particlemodulerotationratemultiplylife" => .Some("particlemodulerotationratebase")
+        "particlemodulesize_seeded" => .Some("particlemodulesize")
+        "particlemodulesize" | "particlemodulesizemultiplylife" | "particlemodulesizescale" | "particlemodulesizescalebyspeed" => .Some("particlemodulesizebase")
+        "particlemodulespawn" | "particlemodulespawnperunit" => .Some("particlemodulespawnbase")
+        "particlemodulesubuvmovie" => .Some("particlemodulesubuv")
+        "particlemodulesubuv" => .Some("particlemodulesubuvbase")
+        "particlemoduletrailsource" => .Some("particlemoduletrailbase")
+        "particlemoduletypedataanimtrail" | "particlemoduletypedatabeam2" | "particlemoduletypedatagpu" | "particlemoduletypedatamesh" | "particlemoduletypedataribbon" => .Some("particlemoduletypedatabase")
+        "particlemodulevectorfieldglobal" | "particlemodulevectorfieldlocal" | "particlemodulevectorfieldrotation" | "particlemodulevectorfieldrotationrate" | "particlemodulevectorfieldscale" | "particlemodulevectorfieldscaleoverlife" => .Some("particlemodulevectorfieldbase")
+        "particlemodulevelocity_seeded" => .Some("particlemodulevelocity")
+        "particlemodulevelocity" | "particlemodulevelocitycone" | "particlemodulevelocityinheritparent" | "particlemodulevelocityoverlifetime" => .Some("particlemodulevelocitybase")
+        "shooterlaserbeamcomponent" => .Some("particlesystemcomponent")
+        "character" | "defaultpawn" | "wheeledvehicle" => .Some("pawn")
+        "pawnaction_blueprintbase" | "pawnaction_move" | "pawnaction_repeat" | "pawnaction_sequence" => .Some("pawnaction")
+        "charactermovementcomponent" | "floatingpawnmovement" | "wheeledvehiclemovementcomponent" => .Some("pawnmovementcomponent")
+        "defaultphysicsvolume" | "killzvolume" | "paincausingvolume" | "spherephysicsvolume" | "watervolumewithbuffs" | "watervolumewithflow" => .Some("physicsvolume")
+        "cloudstoragebase" | "ingameadmanager" | "microtransactionbase" | "twitterintegrationbase" => .Some("platforminterfacebase")
+        "localplayer" | "netconnection" => .Some("player")
+        "shooterplayercameramanager" => .Some("playercameramanager")
+        "baseplayercontroller" | "debugcameracontroller" | "shooterplayercontroller_menu" => .Some("playercontroller")
+        "playerstartpie" => .Some("playerstart")
+        "shooterplayerstate" => .Some("playerstate")
+        "spotlightcomponent" => .Some("pointlightcomponent")
+        "companioneventtrigger" => .Some("pointofinterestactor")
+        "runtimeboxpostprocessvolume" | "runtimespherepostprocessvolume" | "spherepostprocessvolume" => .Some("postprocessvolume")
+        "primalshipability" => .Some("primalability")
+        "primalaistatebpbase" | "primalaistatedinomeleestate" | "primalaistatedinorangedstate" | "primalaistatedinospiderminions" | "primalaistatedinospiderrangedacidstate" => .Some("primalaistate")
+        "primalaistatedinoflyergrab" | "primalaistatedinograbandreleasestate" => .Some("primalaistatedinomeleestate")
+        "primalaistatebotrangedstate" | "primalaistatedinospiderrangedwebstate" | "primalaistatedinospineylizardtailrangestate" => .Some("primalaistatedinorangedstate")
+        "primalbuff_companion" | "primalbuff_grappled" | "primalbuff_missiondata" => .Some("primalbuff")
+        "primalbuffpersistentdata_missiondata" => .Some("primalbuffpersistentdata")
+        "primaldinocharacter" | "shootercharacter" => .Some("primalcharacter")
+        "primaldinostatuscomponent" | "primalplayerstatuscomponent" => .Some("primalcharacterstatuscomponent")
+        "primalbotaicontroller" => .Some("primaldinoaicontroller")
+        "primalbotcharacter" | "primalraft" | "primalstingership" | "primalwheeledvehiclecharacter" | "vrmainboss_character" => .Some("primaldinocharacter")
+        "primalbuff" => .Some("primalemitterspawnable")
+        "primalinventorycomponent_static" => .Some("primalinventorycomponent")
+        "primalitem_cruisemissile" | "primalitem_dye" | "primalitem_radio" | "primalshipcostumeitem" => .Some("primalitem")
+        "primalprojectileboomerang" | "primalprojectilenetgun" => .Some("primalprojectilearrow")
+        "primalship" => .Some("primalraft")
+        "primalshipshieldability" | "primalshipstunability" => .Some("primalshipability")
+        "primalstaticdata_missioncompaniondata" | "primalstaticdata_missioncompanionreactiondata" => .Some("primalstaticdata")
+        "primalstructurebeartrap" | "primalstructuredoor" | "primalstructureelevatorplatform" | "primalstructureexplosive" | "primalstructureitemcontainer" | "primalstructureladder" | "primalstructureseamine" | "primalstructuresign" | "primalstructurewaterpipe" => .Some("primalstructure")
+        "primalstructureskeletaldoor" => .Some("primalstructuredoor")
+        "primalstructureexplosivetransgps" | "primalstructuretripwire" => .Some("primalstructureexplosive")
+        "missiondispatcher" | "primalstructureelevatortrack" | "primalstructureitemcontainer_cropplot" | "primalstructureitemcontainer_supplycrate" | "primalstructureitemcontainer_visualitems" | "primalstructurekeypad" | "primalstructuremovingcontainer" | "primalstructureseating" | "primalstructureturret" | "primalstructureunderwaterbase" | "primalstructureunderwaterbubble" => .Some("primalstructureitemcontainer")
+        "primalstructureitemcontainer_cropplot_visualitems" => .Some("primalstructureitemcontainer_cropplot")
+        "primalstructureitemcontainer_hordecrate" => .Some("primalstructureitemcontainer_supplycrate")
+        "primalstructureportableladder" => .Some("primalstructureladder")
+        "primalstructurebed" | "primalstructureseating_driverseat" | "primalstructureseatingmusic" | "primalstructureturretballista" => .Some("primalstructureseating")
+        "primalstructureturretplant" => .Some("primalstructureturret")
+        "ui_dinoordergroups" | "ui_engramsmenu" | "ui_inventory" | "ui_missionlist" | "ui_optionsmenu" | "ui_survivorprofile" | "ui_taminglist" | "ui_tribemanager" => .Some("primalsubmenuui")
+        "primalstructure" => .Some("primaltargetableactor")
+        "baseselectablebuttonwidget" | "datalistentrybutton_dyeresources" | "datalistentryengramlist" | "datalistentrypressure" | "dinoancestryentrywidget" | "dyeregionbuttonwidget" | "hudactivemissionwidget" | "hudcustomstatuswidget" | "hudpingscontainer" | "hudpingwidget" | "hudpointofinterestwidget" | "hudpointsofinterestcontainer" | "inventoryarkcreaturespanel" | "inventorydinoancestrypanel" | "inventorypanelwidget" | "inventoryquickslotspanel" | "inventorystatspanel" | "leaderboardrowwidget" | "playerhudui" | "primalsubmenuui" | "statspanelwidget" | "structurestatwidget" | "ui_adminmangment" | "ui_allplayerslist" | "ui_changetransponderfreqencyentry" | "ui_chatbox" | "ui_chatmessage" | "ui_cooking" | "ui_depthoffieldmenu" | "ui_dyeitem" | "ui_genericconfirmationdialog" | "ui_hairstyle" | "ui_helppage" | "ui_hexagonconversion" | "ui_hostsession" | "ui_hub" | "ui_hudoverlay" | "ui_leaderboardwidget" | "ui_listcharacterdata" | "ui_listsessions" | "ui_listtameddinos" | "ui_mainmenu" | "ui_mapmarkersentry" | "ui_multiuse" | "ui_notification" | "ui_paintingslist" | "ui_pausemenu" | "ui_pinentry" | "ui_primaltest" | "ui_proceduralsettings" | "ui_savepainting" | "ui_savingoverlay" | "ui_serverbroadcastmessage" | "ui_sessionsortarrow" | "ui_spawn" | "ui_spawnpoint" | "ui_steaminventorystatuspopup" | "ui_subtitles" | "ui_textentry" | "ui_tribewarentry" | "ui_tutorial" | "ui_xboxfooter" => .Some("primalui")
+        "primalweaponboomerang" => .Some("primalweaponbow")
+        "primalweaponuncookgrenade" => .Some("primalweapongrenade")
+        "arrowcomponent" | "beamweaponcomponent" | "billboardcomponent" | "brushcomponent" | "drawfrustumcomponent" | "eqsrenderingcomponent" | "landscapecomponent" | "landscapegizmorendercomponent" | "landscapeheightfieldcollisioncomponent" | "landscapesplinescomponent" | "linebatchcomponent" | "materialbillboardcomponent" | "meshcomponent" | "modelcomponent" | "navlinkrenderingcomponent" | "navmeshrenderingcomponent" | "navtestrenderingcomponent" | "niagaracomponent" | "particlesystemcomponent" | "shapecomponent" | "textrendercomponent" | "vectorfieldcomponent" => .Some("primitivecomponent")
+        "boolproperty" | "numericproperty" | "objectpropertybase" | "structproperty" => .Some("property")
+        "arrayproperty" => .Some("property<fscriptarray,uproperty>")
+        "interfaceproperty" => .Some("property<fscriptinterface,uproperty>")
+        "textproperty" => .Some("property<ftext,uproperty>")
+        "multicastdelegateproperty" => .Some("property<tmulticastscriptdelegate<fweakobjectptr>,uproperty>")
+        "delegateproperty" => .Some("property<tscriptdelegate<fweakobjectptr>,uproperty>")
+        "int64property" => .Some("property_numeric<__int64>")
+        "doubleproperty" => .Some("property_numeric<double>")
+        "floatproperty" => .Some("property_numeric<float>")
+        "intproperty" => .Some("property_numeric<int>")
+        "int16property" => .Some("property_numeric<short>")
+        "int8property" => .Some("property_numeric<signed char>")
+        "uint64property" => .Some("property_numeric<unsigned __int64>")
+        "byteproperty" => .Some("property_numeric<unsigned char>")
+        "uint32property" => .Some("property_numeric<unsigned int>")
+        "uint16property" => .Some("property_numeric<unsigned short>")
+        "nameproperty" => .Some("property_withequalityandserializer<fname,uproperty>")
+        "strproperty" => .Some("property_withequalityandserializer<fstring,uproperty>")
+        "radialselectorhud_custom" | "radialselectorhud_inventory" | "radialselectorhud_multiuse" | "radialselectorhud_playeraction" => .Some("radialselectorhud")
+        "boxreflectioncapture" | "planereflectioncapture" | "spherereflectioncapture" => .Some("reflectioncapture")
+        "boxreflectioncapturecomponent" | "planereflectioncapturecomponent" | "spherereflectioncapturecomponent" => .Some("reflectioncapturecomponent")
+        "reportergraph" => .Some("reporterbase")
+        "physicsconstraintactor" | "physicsthruster" | "radialforceactor" => .Some("rigidbodybase")
+        "shooterpersistentuser" => .Some("savegame")
+        "savegameactortickable" => .Some("savegameactor")
+        "scenecapture2d" | "scenecapturecube" => .Some("scenecapture")
+        "scenecapturecomponent2d" | "scenecapturecomponentcube" => .Some("scenecapturecomponent")
+        "atmosphericfogcomponent" | "audiocomponent" | "cameracomponent" | "childactorcomponent" | "decalcomponent" | "exponentialheightfogcomponent" | "lightcomponentbase" | "navigationgraphnodecomponent" | "physicsconstraintcomponent" | "physicsthrustercomponent" | "postprocesscomponent" | "primitivecomponent" | "radialforcecomponent" | "reflectioncapturecomponent" | "scenecapturecomponent" | "shipmodulecomponent" | "splinecomponent" | "springarmcomponent" | "winddirectionalsourcecomponent" => .Some("scenecomponent")
+        "userdefinedstruct" => .Some("scriptstruct")
+        "gameviewportclient" => .Some("scriptviewportclient")
+        "datalistpanel" => .Some("scrollbox")
+        "boxcomponent" | "capsulecomponent" | "spherecomponent" => .Some("shapecomponent")
+        "customgamemode" => .Some("shootergamemode")
+        "battlegamestate" | "customgamestate" => .Some("shootergamestate")
+        "primalprojectilearrow" | "primalprojectiledilo" | "primalprojectileflare" | "primalprojectilegrapplinghook" | "primalprojectilespideracid" | "shooterprojectile_swarm" => .Some("shooterprojectile")
+        "shooterweapon_chainsaw" | "shooterweapon_flamethrower" | "shooterweapon_instant" | "shooterweapon_melee" | "shooterweapon_placer" | "shooterweapon_projectile" => .Some("shooterweapon")
+        "shooterweapon_activated" => .Some("shooterweapon_flamethrower")
+        "shooterweapon_instantcharging" | "shooterweapon_instantpenetrating" => .Some("shooterweapon_instant")
+        "primalweaponelectronicbinoculars" | "primalweapongps" | "shooterweapon_climb" | "shooterweapon_meleelock" | "shooterweapon_whip" => .Some("shooterweapon_melee")
+        "shooterweapon_placertransgps" => .Some("shooterweapon_placer")
+        "primalweaponbow" | "primalweapongrapplinghook" | "primalweapongrenade" => .Some("shooterweapon_projectile")
+        "destructiblemesh" => .Some("skeletalmesh")
+        "destructiblecomponent" | "poseablemeshcomponent" | "skeletalmeshcomponent" => .Some("skinnedmeshcomponent")
+        "buttonwidgetstyle" | "checkboxwidgetstyle" | "comboboxwidgetstyle" | "combobuttonwidgetstyle" | "editabletextboxwidgetstyle" | "editabletextwidgetstyle" | "progresswidgetstyle" | "scrollbarwidgetstyle" | "scrollboxwidgetstyle" | "spinboxwidgetstyle" | "textblockwidgetstyle" => .Some("slatewidgetstylecontainerbase")
+        "dialoguesoundwaveproxy" | "soundcue" | "soundwave" => .Some("soundbase")
+        "deprecated_soundnodedeprecated" | "soundnodeattenuation" | "soundnodebranch" | "soundnodeconcatenator" | "soundnodedelay" | "soundnodedialogueplayer" | "soundnodedistancecrossfade" | "soundnodedoppler" | "soundnodeenveloper" | "soundnodegroupcontrol" | "soundnodelocalplayer" | "soundnodelooping" | "soundnodemature" | "soundnodemixer" | "soundnodemodulator" | "soundnodemodulatorcontinuous" | "soundnodeoscillator" | "soundnoderandom" | "soundnodesoundclass" | "soundnodeswitch" | "soundnodevehicleengine" | "soundnodewaveparam" | "soundnodewaveplayer" => .Some("soundnode")
+        "soundnodeparamcrossfade" => .Some("soundnodedistancecrossfade")
+        "mediasoundwave" | "soundwavestreaming" => .Some("soundwave")
+        "shooterspectatorpawn" => .Some("spectatorpawn")
+        "drawspherecomponent" => .Some("spherecomponent")
+        "missionspline" => .Some("splineactor")
+        "generatedmesharealight" => .Some("spotlight")
+        "interactivefoliageactor" => .Some("staticmeshactor")
+        "controlpointmeshcomponent" | "groundcluttercomponent" | "instancedstaticmeshcomponent" | "interactivefoliagecomponent" | "splinemeshcomponent" => .Some("staticmeshcomponent")
+        "statspanelwidget_character" | "statspanelwidget_obelisk" | "statspanelwidget_structure" => .Some("statspanelwidget")
+        "class" | "function" | "scriptstruct" => .Some("struct")
+        "listview" | "tileview" => .Some("tableviewbase")
+        "mediatexture" | "texture2d" | "texture2ddynamic" | "texturecube" | "texturerendertarget" => .Some("texture")
+        "lightmaptexture2d" | "shadowmaptexture2d" | "texturelightprofile" => .Some("texture2d")
+        "texturerendertarget2d" | "texturerendertargetcube" => .Some("texturerendertarget")
+        "canvasrendertarget2d" => .Some("texturerendertarget2d")
+        "dinolistitemtooltip" | "primalcryopodtooltipwidget" | "primaliteminventorytooltipwidget" => .Some("tooltipsmartlayoutwidget")
+        "missiondispatchertooltipwidget" | "primaldinotooltipwidget" | "primaleggtooltipwidget" | "primalitemtooltipwidget" | "primalstructuretooltipwidget" | "targetinginfotooltipwidget" | "tooltipsmartlayoutwidget" => .Some("tooltipwidget")
+        "triggerbox" | "triggercapsule" | "triggersphere" => .Some("triggerbase")
+        "trueskysequenceactor" => .Some("trueskyactorparent")
+        "ui_clusterserverslistsessions" => .Some("ui_listsessions")
+        "assetobjectproperty" => .Some("uobjectpropertybase<fassetptr>")
+        "lazyobjectproperty" => .Some("uobjectpropertybase<flazyobjectptr>")
+        "weakobjectproperty" => .Some("uobjectpropertybase<fweakobjectptr>")
+        "objectproperty" => .Some("uobjectpropertybase<uobject *>")
+        "characterviewpanelwidget" | "contextmenu" | "contextmenuitem" | "datalistentrywidget" | "gamepadbuttonlegendwidget" | "hudelementbarwidget" | "hudpressurebarwidget" | "hudstatusbarswidget" | "missionobjectiveentrywidget" | "missionrequiremententrywidget" | "missiontimerwidget" | "primalui" | "statwidget" | "testitemwidget" | "tooltipwidget" | "tooltipwidgetprimalstructuremoduleitemstodisplay" | "tooltipwidgetprimalstructuremoduleitemstodisplaylistitem" | "ui_compass" | "worldbuffentrywidget" => .Some("userwidget")
+        "vectorfieldanimated" | "vectorfieldstatic" => .Some("vectorfield")
+        "morphtarget" | "vertexanimation" => .Some("vertexanimbase")
+        "victorycore" => .Some("victorycorehighest")
+        "panelslot" | "widget" => .Some("visual")
+        "biomezonevolume" | "blockingvolume" | "camerablockingvolume" | "culldistancevolume" | "damagevolumebase" | "foliageinclusionvolume" | "levelstreamingvolume" | "lightmasscharacterindirectdetailvolume" | "lightmassimportancevolume" | "mergemeshvolume" | "navmeshboundsvolume" | "navmodifiervolume" | "npczonespawnvolume" | "npczonevolume" | "physicsvolume" | "postprocessvolume" | "precomputedvisibilityoverridevolume" | "precomputedvisibilityvolume" | "primalnoclimbingvolume" | "reverbvolume" | "riftspawningvolume" | "structurepreventionzonevolume" | "supplycratespawningvolume" | "tilestreamingvolume" | "togglepainvolume" | "triggervolume" => .Some("volume")
+        "wheeledvehiclemovementcomponent4w" => .Some("wheeledvehiclemovementcomponent")
+        "circularthrobber" | "combobox" | "comboboxstring" | "editabletext" | "editabletextbox" | "image" | "inputkeydisplaywidget" | "multilineeditabletext" | "multilineeditabletextbox" | "nativewidgethost" | "panelwidget" | "primalrichtextblock" | "progressbar" | "slider" | "spacer" | "spinbox" | "tableviewbase" | "textblock" | "throbber" | "userwidget" => .Some("widget")
+        "primalworldsettings" => .Some("worldsettings")
+        _ => .None
+    }
+}
