@@ -49,6 +49,7 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     let _ = srv.layout_char.set_by_name(mut vals, "TribeName", .Str { v: srv.pawn_tribe_name(actor_idx) })
     srv.set_drag_props(srv.layout_char, mut vals, actor_idx)
     srv.set_look_props(mut vals, actor_idx)
+    srv.set_player_call_props(mut vals, actor_idx)
     // A rider is carried by the dino's `Rider`. `MountedDino` is a shoulder pet: a stock client
     // told the ridden dino is one pins it to the survivor and stops its movement.
     vals

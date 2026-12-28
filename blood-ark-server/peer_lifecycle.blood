@@ -37,6 +37,7 @@ fn ArkServer.disconnect_peer(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
     for i in 0..held.len() {
         if held[i] != pi { srv.admin.admins.push(held[i]) }
     }
+    srv.forget_controller_calls(pi)
     srv.reset_peer_session(pi)
 }
 

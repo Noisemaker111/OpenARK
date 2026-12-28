@@ -88,6 +88,26 @@ pub fn Game.change_quantity(mut g: Game, item: u64, amount: i64, used: bool, cra
     taken
 }
 
+/// UPrimalInventoryComponent::ServerSplitItemStack: so many go on a stack of their own. An inventory with no room for
+/// another stack loses them, as the game's own does.
+pub fn Game.split(mut g: Game, inventory: u64, id: u64, asked: i64) needs { std.Unsafe } {
+    let from = g.item_numbered(inventory, id, false)
+    if from == 0 || g.whole(from, "ItemQuantity") < 2 || asked < 0 { return }
+    let amount = if asked == 0 { rounded(g.whole(from, "ItemQuantity").to_f64() * 0.5) } else { asked }
+    if g.change_quantity(from, 0 - amount, false, false) != 0 - amount { return }
+    let part = g.item_from(g.item_text(from))
+    g.set(part, "ItemQuantity", "$amount")
+    g.number_item(part)
+    g.set(part, "CreationTime", "${g.time}")
+    let life = g.real(part, "LastSpoilingTime")
+    if g.real(part, "SpoilingTime") > 0.0 && !g.flag(part, "bIsBlueprint") {
+        let times = g.real(g.game_mode, "GlobalSpoilingTimeMultiplier")
+        g.set(part, "SpoilingTime", "${g.real(g.default_of(g.class_of(part)), "SpoilingTime") * (if times > 0.0 { times } else { 1.0 })}")
+        g.set_spoiling(part, g.time, (g.real(part, "NextSpoilingTime") - g.time) / life, 0)
+    }
+    let _ = g.put_in(inventory, part, false, false)
+}
+
 /// UPrimalInventoryComponent::CheckReplenishSlotIndex: the next one of its kind takes the hotbar place.
 priv fn Game.refill_slot(mut g: Game, inventory: u64, slot: i64, kind: str) needs { std.Unsafe } {
     if !g.is_a(g.owner_of(inventory), "ShooterCharacter") { return }

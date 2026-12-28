@@ -6,7 +6,7 @@ use super::{Kind, Snap, dropped, refusal};
 use crate::players::{self, Player};
 use crate::rpc::{self, RetryInstall, Wrapped};
 use ark_contracts::kv::atomic_write_logged;
-use ark_contracts::paths::{WEAPON_SYNC_JSON, WEAPON_SYNC_JSONL, WEAPON_SYNC_SELFTEST, WEAPON_SYNC_SELFTEST_RES};
+use ark_contracts::paths::{is_prod_map, WEAPON_SYNC_JSON, WEAPON_SYNC_JSONL, WEAPON_SYNC_SELFTEST, WEAPON_SYNC_SELFTEST_RES};
 use ark_server_abi::inventory as inv;
 use ark_server_abi::offsets::{DESTROY_ACTOR, SPAWN_ACTOR};
 use ark_server_abi::reflect;
@@ -415,6 +415,10 @@ fn self_test(dir: &Path) {
         return;
     }
     let _ = std::fs::remove_file(&req);
+    if is_prod_map(Some(dir)) {
+        eprintln!("livemods: refused {WEAPON_SYNC_SELFTEST} on a live map; run it on a testmap");
+        return;
+    }
     let res = dir.join(WEAPON_SYNC_SELFTEST_RES);
     let _ = std::fs::write(&res, "");
     let step = |line: String| {

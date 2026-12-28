@@ -351,7 +351,7 @@ fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage
         let total = damage * s.torpor_later
         srv.ranged.torpor.push(PendingTorpor { victim, attacker: ai, per_sec: total / s.torpor_secs, left: total })
     }
-    if hit.killed || hit.knocked_out { srv.credit_hit(ai, victim, hit.killed) }
+    if hit.killed { srv.credit_kill(ai, victim) }
     if srv.ranged.profiles[p].victim_buff is .Some(buff) && !hit.killed { srv.give_buff(victim, buff) }
 }
 
@@ -375,12 +375,12 @@ pub fn add_hit_marker_rpc(mut c: ClassNetCache) {
     c.add_rpc(238u32, "PlayHitMarkerCharacter", 0x01020CC0u32, [RpcParamDef { name: "bHitFriendlyTarget", ty: .Bool }, RpcParamDef { name: "HitMarkerSettings", ty: .Struct { kind: .HitMarkerSettings } }])
 }
 
-/// @derived ShooterGameServer.pdb APrimalCharacter::Die, AShooterPlayerState experience for kills and knockouts
-fn ArkServer.credit_hit(mut srv: ArkServer, ai: u64, victim: u64, killed: bool) {
-    if killed { srv.gameplay.tame_food_count[victim] = 2u32 }
+/// @derived ShooterGameServer.pdb APrimalCharacter::Die (GetKillXP, then AddExperience on whoever is responsible)
+fn ArkServer.credit_kill(mut srv: ArkServer, ai: u64, victim: u64) {
+    srv.gameplay.tame_food_count[victim] = 2u32
     for pi in 0..srv.peers.len() {
         if srv.peers[pi].player_actor_idx == .Some(ai) {
-            let _ = srv.award_player_xp(pi, ai, if killed { 12.0f32 } else { 8.0f32 })
+            let _ = srv.award_player_xp(pi, ai, srv.kill_experience(victim))
             break
         }
     }
