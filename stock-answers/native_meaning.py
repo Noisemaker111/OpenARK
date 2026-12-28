@@ -1529,8 +1529,11 @@ class Reader:
             if n in seen:
                 continue
             seen.add(n)
-            if n.op in ("leaf", "elem") and n.a[-1].paths[0].endswith("ObjectIndex") and n.a[-1].to:
-                kinds.add(n.a[-1].to)
+            if n.op in ("leaf", "elem") and n.a[-1].paths[0].endswith(("ObjectIndex", "ObjectSerialNumber")):
+                # Where the weak pointer itself lies may hang on another one: that is another object's class.
+                if n.a[-1].to:
+                    kinds.add(n.a[-1].to)
+                continue
             todo.extend(x for x in n.a if isinstance(x, Node))
         return kinds.pop() if len(kinds) == 1 else None
 
@@ -1643,6 +1646,9 @@ class Reader:
     def to_level(self, p, kind):
         """What an actor lies in is a level: `AActor::GetLevel` takes it for one unasked."""
         actor = p.op in ("leaf", "elem") and p.a[-1].paths == (".Outer",) and "AActor" in self.p.receivers(self.kinds[p.a[0]], 0)
+        if p.op == "leaf" and p.a[0] == "program.GEngine" and p.a[-1].paths == (".GameSingleton",):
+            # The one thing ARK keeps for the whole game: every function that asks for it takes it for this, unasked.
+            return "UPrimalGlobals"
         return "ULevel" if actor else kind
 
     def address(self, m, insn, s):
