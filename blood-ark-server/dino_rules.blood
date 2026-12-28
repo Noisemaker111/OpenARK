@@ -31,6 +31,8 @@ pub struct TameParams {
     /// Below this part of its food it loses trust.
     pub waking_hungry_below: f32
     pub waking_keeps_when_hurt: bool
+    /// Knocked out it eats for nobody: it is tamed another way or not at all.
+    pub never_asleep: bool
     /// The most of a stack one feeding takes.
     pub waking_stack: u32
     /// Takes whistled orders, follows whoever tamed it, and can be let go for another to claim.
@@ -69,6 +71,7 @@ pub fn TameParams.native() -> TameParams {
         waking_affinity: 1.6f32,
         waking_hungry_below: 0.5f32,
         waking_keeps_when_hurt: false,
+        never_asleep: false,
         waking_stack: 1u32,
         orderable: true,
         follows_when_tamed: true,
@@ -118,6 +121,7 @@ pub struct DinoFood {
 pub struct DinoRules {
     pub params: TameParams
     pub tameable: bool
+    pub by_trap: bool
     pub required_affinity: f32
     pub required_affinity_per_level: f32
     pub food_drain_per_sec: f32
@@ -473,15 +477,14 @@ fn eaten_food(base: Vec<FoodRule>, extra: Vec<FoodRule>, item: FoodItemFacts, fo
     .Some(EatenFood { kind: item.kind, food: m.food, health: m.health, order: m.order, left_alone: item.left_alone && !forced, no_wait: item.no_wait, by_itself })
 }
 
-/// Reads the rules of the dino Blueprint at `dino` (any `*_Character_BP`), or `.None` when its
-/// class chain or status component cannot be read.
+/// Reads the rules of the dino Blueprint at `dino` (any `*_Character_BP`), or `.None` when its class chain cannot be read.
+/// One that builds no status component keeps what the constructors say; `cooked_species_stats` keeps it out of the world.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay, UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
 pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>) -> Option<DinoRules> needs { std.sys.Fs } {
     let body = Vec.new<ChainLink>()
     push_class_chain(roots, dino, mut body)
     if body.is_empty() { return .None }
     let status = status_chain(roots, dino)
-    if status.is_empty() { return .None }
 
     let settings = Vec.new<ChainLink>()
     push_class_chain(roots, chain_object(body, "DinoSettingsClass"), mut settings)
@@ -522,6 +525,7 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         waking_affinity: chain_f32(body, "WakingTameFoodAffinityMultiplier", 0i32, native.waking_affinity),
         waking_hungry_below: chain_f32(body, "WakingTameAffinityDecreaseFoodPercentage", 0i32, native.waking_hungry_below),
         waking_keeps_when_hurt: chain_mark(body, "bKeepAffinityOnDamageRecievedWakingTame", false),
+        never_asleep: chain_mark(body, "bPreventSleepingTame", false),
         orderable: chain_mark(body, "bCanBeOrdered", true),
         wild_hits: native.wild_hits,
         tame_hits: native.tame_hits,
@@ -535,6 +539,7 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
     .Some(DinoRules {
         params,
         tameable: read_cooked_class_bool(roots, dino, "bCanBeTamed") ?? true,
+        by_trap: chain_mark(body, "bIsTrapTamed", false),
         required_affinity: chain_f32(body, "RequiredTameAffinity", 0i32, 100.0f32),
         required_affinity_per_level: chain_f32(body, "RequiredTameAffinityPerBaseLevel", 0i32, 5.0f32),
         food_drain_per_sec: food_rate,
@@ -565,6 +570,12 @@ fn eaten_next(bag: Vec<Option<EatenFood>>) -> Option<u64> {
         best = .Some((i, food.order))
     }
     if best is .Some((i, _)) { .Some(i) } else { .None }
+}
+
+/// Whether its class lets a wild one be tamed, lying `asleep` or not, by hand or by trap (`awake_way`) or by feeding it knocked out.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanTame (0x0065f000) bCanBeTamed, bPreventSleepingTame, bIsTrapTamed
+fn DinoRules.may_tame(r: DinoRules, asleep: bool, awake_way: bool) -> bool {
+    (r.tameable || awake_way && r.by_trap) && (awake_way || !asleep || !r.params.never_asleep)
 }
 
 /// @derived ShooterGameServer.pdb UPrimalDinoSettings::TamingAffinityNoFoodDecreasePercentageSpeed
@@ -615,7 +626,7 @@ pub fn complete_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u
 pub fn step_sleeping_tame(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, mults: GameplayMultipliers, mut counters: AiTickCounters) {
     // One feeding attempt per cooked interval; an empty inventory drains affinity.
     // @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerSleepingTick, APrimalDinoCharacter::GetBestInventoryFoodItem
-    if gp.is_tamed[i] == 0u8 && gp.eat_cooldown[i] <= 0.0f32 && gp.required_tame_affinity[i] > 0.0f32 {
+    if gp.is_tamed[i] == 0u8 && gp.eat_cooldown[i] <= 0.0f32 && gp.required_tame_affinity[i] > 0.0f32 && !gp.tame[i].never_asleep {
         let p = gp.tame[i]
         gp.eat_cooldown[i] = p.consume_interval
         counters.tame_checks += 1u32

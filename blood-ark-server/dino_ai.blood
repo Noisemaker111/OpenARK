@@ -272,6 +272,14 @@ priv fn team_targets(teams: Vec<TeamRule>, own: str) -> (bool, u64) {
     (false, 0u64)
 }
 
+/// The class of the mind a creature gets when it stands up, or nothing for one that has none.
+/// @derived ShooterGameServer.pdb APawn::SpawnDefaultController (0x0261b890) AIControllerClass
+fn mind_of(roots: ArkMapRoots, dino: str) -> str needs { std.sys.Fs } {
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, dino, mut body)
+    chain_object(body, "AIControllerClass")
+}
+
 /// Reads the behaviour of the dino Blueprint at `dino` (any `*_Character_BP`), or `.None` when
 /// its class chain or AI controller cannot be read.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController, APrimalDinoCharacter::APrimalDinoCharacter, APrimalCharacter::APrimalCharacter RunningSpeedModifier
@@ -280,8 +288,8 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     push_class_chain(roots, dino, mut body)
     if body.is_empty() { return .None }
     let controller = Vec.new<ChainLink>()
-    push_class_chain(roots, chain_object(body, "AIControllerClass"), mut controller)
-    if controller.is_empty() { return .None }
+    push_class_chain(roots, mind_of(roots, dino), mut controller)
+    let mindless = controller.is_empty()
 
     let team = ""
     if chain_value(body, "TargetingTeamNameOverride", 0i32) is .Some((c, v)) {
@@ -308,7 +316,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     } else {
         MODE_WALKING
     }
-    .Some(DinoAi {
+    let ai = DinoAi {
         cooked: true,
         sight_range: chain_f32(controller, "NaturalTargetingRange", 0i32, 3000.0f32),
         traits: read_target_traits(roots, dino, chain_object(body, "AIControllerClass"), body, controller),
@@ -372,7 +380,16 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
         poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),
         flight: load_flight_facts(roots, dino, controller),
-    })
+    }
+    .Some(if mindless { ai.without_mind() } else { ai })
+}
+
+/// A creature whose class names no mind (a raft, a boss's tentacle) looks for nobody, goes nowhere and strikes at nothing by itself.
+/// @derived ShooterGameServer.pdb APawn::SpawnDefaultController (0x0261b890): without an AIControllerClass it gets no controller
+fn DinoAi.without_mind(a: DinoAi) -> DinoAi {
+    let anger = a.anger
+    anger.keeps_none = true
+    DinoAi { sight_range: 0.0f32, day_sight_range: 0.0f32, night_sight_range: 0.0f32, dont_wander: true, hunts_players: false, hunts: 0u64, searches: false, flees: false, attack_count: 0u8, anger, ..a }
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0); cooked AIController Blueprints
