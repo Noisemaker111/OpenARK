@@ -274,13 +274,13 @@ pub fn APrimalBotCharacter.can_ride_dino(this: APrimalBotCharacter, arg0: u64, e
             if v3 != 0u64 {
                 heard.call(">APrimalDinoCharacter::StaticClass()")
                 heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 17))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 12))})")
                 if v3 != 0u64 {
                     x1 = v3
                     loop {
-                        let v5 = x1 == ark_place(5, 17)
+                        let v5 = x1 == ark_place(5, 12)
                         let v6 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                        way1 = if v5 { 1u8 } else if (x1 != ark_place(5, 17)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v5 { 1u8 } else if (x1 != ark_place(5, 12)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x1 = v6
                     }
@@ -289,13 +289,13 @@ pub fn APrimalBotCharacter.can_ride_dino(this: APrimalBotCharacter, arg0: u64, e
             if arg0_at.class != 0u64 {
                 heard.call(">APrimalDinoCharacter::StaticClass()")
                 heard.call(">APrimalDinoCharacter::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UStruct::IsChildOf(${heard.thing(arg0_at.class)},${heard.thing(ark_place(5, 17))})")
+                heard.call(">UStruct::IsChildOf(${heard.thing(arg0_at.class)},${heard.thing(ark_place(5, 12))})")
                 if arg0_at.class != 0u64 {
                     x2 = arg0_at.class
                     loop {
-                        let v7 = x2 == ark_place(5, 17)
+                        let v7 = x2 == ark_place(5, 12)
                         let v8 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way2 = if v7 { 1u8 } else if (x2 != ark_place(5, 17)) && (v8 == 0u64) { 2u8 } else { 0u8 }
+                        way2 = if v7 { 1u8 } else if (x2 != ark_place(5, 12)) && (v8 == 0u64) { 2u8 } else { 0u8 }
                         if way2 != 0u8 { break }
                         x2 = v8
                     }
@@ -1235,9 +1235,9 @@ pub fn UBeamWeaponComponent.do_damage_to_actor(mut this: UBeamWeaponComponent, a
                     if this_outer.class != 0u64 {
                         x3 = this_outer.class
                         loop {
-                            let v12 = x3 == ark_place(5, 15)
+                            let v12 = x3 == ark_place(5, 16)
                             let v13 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v12 { 1u8 } else if (x3 != ark_place(5, 15)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v12 { 1u8 } else if (x3 != ark_place(5, 16)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v13
                         }
@@ -1250,9 +1250,9 @@ pub fn UBeamWeaponComponent.do_damage_to_actor(mut this: UBeamWeaponComponent, a
                         if this_outer.class != 0u64 {
                             x4 = this_outer.class
                             loop {
-                                let v14 = x4 == ark_place(5, 15)
+                                let v14 = x4 == ark_place(5, 16)
                                 let v15 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                way3 = if v14 { 1u8 } else if (x4 != ark_place(5, 15)) && (v15 == 0u64) { 2u8 } else { 0u8 }
+                                way3 = if v14 { 1u8 } else if (x4 != ark_place(5, 16)) && (v15 == 0u64) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x4 = v15
                             }
@@ -1266,9 +1266,9 @@ pub fn UBeamWeaponComponent.do_damage_to_actor(mut this: UBeamWeaponComponent, a
                             if this_outer.class != 0u64 {
                                 x5 = this_outer.class
                                 loop {
-                                    let v16 = x5 == ark_place(5, 15)
+                                    let v16 = x5 == ark_place(5, 16)
                                     let v17 = (every_u_class.lookup(x5) ?? UClass {}).super_struct
-                                    way4 = if v16 { 1u8 } else if (x5 != ark_place(5, 15)) && (v17 == 0u64) { 2u8 } else { 0u8 }
+                                    way4 = if v16 { 1u8 } else if (x5 != ark_place(5, 16)) && (v17 == 0u64) { 2u8 } else { 0u8 }
                                     if way4 != 0u8 { break }
                                     x5 = v17
                                 }
