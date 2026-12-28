@@ -286,7 +286,7 @@ pub fn ArkServer.step_survivor_status(mut srv: ArkServer, dt: f32) {
         if ai >= srv.gameplay.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
         srv.recover(ai, dt)
         srv.feel_weather(ai, dt)
-        srv.breathe(pi, ai, dt)
+        srv.draw_breath(pi, ai, dt)
         srv.tire_from_moving(ai, dt)
         srv.hunger_and_thirst(ai, dt)
         srv.sleep_or_wake(ai)
@@ -343,7 +343,7 @@ priv fn ArkServer.feel_weather(mut srv: ArkServer, ai: u64, dt: f32) {
 
 /// Breath runs out under water, then health; it comes back in the air. Water all around quenches thirst.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) bCanSuffocate, bPreventDrowning, AShooterCharacter::IsWatered (0x00b8c090)
-priv fn ArkServer.breathe(mut srv: ArkServer, pi: u64, ai: u64, dt: f32) {
+priv fn ArkServer.draw_breath(mut srv: ArkServer, pi: u64, ai: u64, dt: f32) {
     let b = srv.environment.body
     let under = srv.head_under_water(ai)
     let spent = srv.buff_breath_factor(ai)
