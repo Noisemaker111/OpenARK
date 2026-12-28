@@ -1,0 +1,191 @@
+/// `GpuSkyConstants` for the four sky table passes, built from the map's weather sequence the
+/// way the sky keyframer builds it: a time of day names three keyframes, one subdivision
+/// apart, and each gets its own haze, sun, moon and brightness.
+/// @derived SimulSky_MD.dll SkyKeyframer::GetGpuSkyParameters, BaseGpuSkyGenerator::SetGpuSkyConstants
+namespace blood_ark_client
+
+/// One sky keyframe as the table passes see it.
+/// @derived SimulSky_MD.dll simul::sky::SkyKeyframer::InterpolateKeyframe
+pub struct TsSkyKey {
+    pub daytime: f32
+    pub air: TsSkyAir
+    pub brightness: f32
+    pub sea_level_k: f32
+    pub altitudes: u32
+    pub distances: u32
+    pub elevations: u32
+    pub max_altitude_km: f32
+    pub max_distance_km: f32
+}
+
+/// The keyframes either side of `day` and how far it is from the first to the second.
+/// @derived SimulSky_MD.dll simul::sky::BaseKeyframer::GetSubdivisionInterpolation
+priv fn ts_sky_span(sky: TsKeyframer, day: f32) -> (u64, u64, f32) {
+    let n = sky.keys.len()
+    let before = n - 1u64
+    for i in 0..n {
+        if ts_number(sky.keys[i], "daytime", 0.0f32) <= day { before = i }
+    }
+    let after = (before + 1u64) % n
+    let start = ts_number(sky.keys[before], "daytime", 0.0f32)
+    let span = std.f32.rem_euclid(ts_number(sky.keys[after], "daytime", 0.0f32) - start, 1.0f32)
+    let f = if span > 0.0f32 { std.f32.rem_euclid(day - start, 1.0f32) / span } else { 0.0f32 }
+    (before, after, f)
+}
+
+/// @derived SimulSky_MD.dll simul::sky::SkyKeyframer::InterpolateKeyframe
+priv fn ts_key_lerp(sky: TsKeyframer, a: u64, b: u64, f: f32, name: str) -> f32 {
+    let x = ts_number(sky.keys[a], name, 0.0f32)
+    x + (ts_number(sky.keys[b], name, 0.0f32) - x) * f
+}
+
+/// Component `n` of a comma separated setting.
+/// @derived UTrueSkySequenceAsset::SequenceText (SeekFree theisland.umap)
+priv fn ts_key_part(values: Map<str, str>, name: str, n: u64) -> f32 {
+    let .Some(text) = values.lookup(name) else { return 0.0f32 }
+    let parts = text.split(",")
+    if n >= parts.len() { return 0.0f32 }
+    try { std.num.parse_f64(parts[n].trim())?.to_f32() } catch { std.Malformed { .. } => 0.0f32 }
+}
+
+/// @derived SimulSky_MD.dll simul::sky::SkyKeyframer::InterpolateKeyframe
+priv fn ts_key_mie(sky: TsKeyframer, a: u64, b: u64, f: f32, n: u64) -> f32 {
+    let x = ts_key_part(sky.keys[a], "Mie", n)
+    x + (ts_key_part(sky.keys[b], "Mie", n) - x) * f
+}
+
+/// A direction between two keyframes': along the chord, not along the angles.
+/// @derived SimulSky_MD.dll FUN_18007d690 (matched to stock's lightDir and directionToMoon)
+priv fn ts_key_dir(sky: TsKeyframer, a: u64, b: u64, f: f32, azimuth: str, elevation: str) -> (f32, f32, f32) {
+    let out = Vec.filled(6u64, 0.0f32)
+    let ends: Vec<u64> = [a, b]
+    for i in 0u64..2u64 {
+        let az = ts_number(sky.keys[ends[i]], azimuth, 0.0f32)
+        let el = ts_number(sky.keys[ends[i]], elevation, 0.0f32)
+        out[i * 3u64] = std.f32.sin(az) * std.f32.cos(el)
+        out[i * 3u64 + 1u64] = std.f32.cos(az) * std.f32.cos(el)
+        out[i * 3u64 + 2u64] = std.f32.sin(el)
+    }
+    let x = out[0u64] + (out[3u64] - out[0u64]) * f
+    let y = out[1u64] + (out[4u64] - out[1u64]) * f
+    let z = out[2u64] + (out[5u64] - out[2u64]) * f
+    let length = std.f32.sqrt(x * x + y * y + z * z)
+    (x / length, y / length, z / length)
+}
+
+/// The daytime of the `n`th table keyframe of the frame at `day`: the subdivision `day` is in,
+/// then the ones after it, `NumSubdivisions` to each keyframe interval.
+/// @derived SimulSky_MD.dll SkyKeyframer::GetGpuSkyParameters, BaseKeyframer::GetSubdivisionInterpolation
+pub fn ts_sky_table_daytime(sky: TsKeyframer, day: f32, n: u32) -> f32 {
+    let count = sky.keys.len()
+    if count == 0u64 { return 0.0f32 }
+    let parts = ts_number(sky.settings, "NumSubdivisions", 8.0f32)
+    let wrapped = std.f32.rem_euclid(day, 1.0f32)
+    let (before, _, f) = ts_sky_span(sky, wrapped)
+    let whole = (f * parts).to_u64() + n.to_u64()
+    let each = parts.to_u64()
+    let from = (before + whole / each) % count
+    let to = (from + 1u64) % count
+    let start = ts_number(sky.keys[from], "daytime", 0.0f32)
+    let span = std.f32.rem_euclid(ts_number(sky.keys[to], "daytime", 0.0f32) - start, 1.0f32)
+    std.f32.rem_euclid(start + span * ((whole % each).to_f64().to_f32() / parts), 1.0f32)
+}
+
+/// `SkyConstants.skyInterp`: how far `day` is through its subdivision, which is the blend from
+/// the first table keyframe to the second.
+/// @derived SimulSky_MD.dll simul::sky::BaseKeyframer::GetSubdivisionInterpolation
+pub fn ts_sky_interp(sky: TsKeyframer, day: f32) -> f32 {
+    if sky.keys.is_empty() { return 0.0f32 }
+    let (_, _, f) = ts_sky_span(sky, std.f32.rem_euclid(day, 1.0f32))
+    let at = f * ts_number(sky.settings, "NumSubdivisions", 8.0f32)
+    at - at.to_u64().to_f64().to_f32()
+}
+
+/// The keyframe at `daytime`, with its brightness. `.None` for a sequence with no keyframes.
+/// Rayleigh, haze and directions come from the sequence; the sun's 25, the stars' 0.00001 and
+/// the ozone are the constructors' values, which the sequence does not set.
+/// @derived SimulSky_MD.dll ??0BaseSky, ??0Sky, ??0SkyKeyframer, SkyKeyframer::InterpolateKeyframe
+pub fn ts_sky_key(sky: TsKeyframer, tables: TsLightTables, daytime: f32) -> Option<TsSkyKey> {
+    if sky.keys.is_empty() { return .None }
+    let day = std.f32.rem_euclid(daytime, 1.0f32)
+    let (a, b, f) = ts_sky_span(sky, day)
+    let strength = 0.1f32
+    let air = TsSkyAir {
+        atmosphere: TsAtmosphere {},
+        haze: ts_key_lerp(sky, a, b, f, "Haze"),
+        haze_base_km: ts_key_lerp(sky, a, b, f, "HazeBaseKm"),
+        haze_scale_km: ts_key_lerp(sky, a, b, f, "HazeScaleKm"),
+        eccentricity: ts_key_lerp(sky, a, b, f, "HazeEccentricity"),
+        mie: ts_f4(ts_key_mie(sky, a, b, f, 0u64), ts_key_mie(sky, a, b, f, 1u64), ts_key_mie(sky, a, b, f, 2u64), 0.0f32),
+        rayleigh: ts_f4(
+            ts_key_part(sky.settings, "Rayleigh", 0u64),
+            ts_key_part(sky.settings, "Rayleigh", 1u64),
+            ts_key_part(sky.settings, "Rayleigh", 2u64),
+            0.0f32,
+        ),
+        ozone: ts_f4(0.06f32 * strength, 0.04f32 * strength, 0.01f32 * strength, 0.0f32),
+        sun_irradiance: ts_f4(25.0f32, 25.0f32, 25.0f32, 1.0f32),
+        starlight: ts_f4(0.00001f32, 0.00001f32, 0.00001f32, 0.0f32),
+        sun_dir: ts_key_dir(sky, a, b, f, "SunAzimuth", "SunElevation"),
+        moon_dir: ts_key_dir(sky, a, b, f, "MoonAzimuth", "MoonElevation"),
+    }
+    let brightness = ts_keyframe_brightness(air, tables)
+    .Some(TsSkyKey {
+        daytime: day,
+        air,
+        brightness,
+        sea_level_k: ts_key_lerp(sky, a, b, f, "SeaLevelTemperatureK"),
+        altitudes: ts_number(sky.settings, "NumAltitudes", 4.0f32).to_u64().to_u32(),
+        distances: ts_number(sky.settings, "NumDistances", 32.0f32).to_u64().to_u32(),
+        elevations: ts_number(sky.settings, "NumElevations", 32.0f32).to_u64().to_u32(),
+        max_altitude_km: ts_number(sky.settings, "MaxAltitudeKm", 15.0f32),
+        max_distance_km: ts_number(sky.settings, "MaxDistanceKm", 300.0f32),
+    })
+}
+
+/// @derived GpuSkyConstants (simul_gpu_sky.fxo RDEF, 240 bytes)
+priv fn ts_put(mut out: std.bytes.Bytes, values: [f32]) {
+    for i in 0..values.len() { out.push_u32_le(values[i].to_bits()) }
+}
+
+/// The constant buffer of one keyframe. The light table pass writes row `slot` of a
+/// 3 row table, so it has its own thread offset and target size.
+/// @derived SimulSky_MD.dll BaseGpuSkyGenerator::SetGpuSkyConstants, BaseGpuSkyGenerator::MakeLossAndInscatterTextures
+pub fn ts_gpu_sky_constants(key: TsSkyKey, slot: u32, light_table: bool) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let size = key.air.atmosphere.size.to_u64().to_f64().to_f32()
+    ts_put(mut out, [key.altitudes.to_u64().to_f64().to_f32(), key.distances.to_u64().to_f64().to_f32(), size, size])
+    // threadOffset, emissivity
+    out.push_u32_le(0u32)
+    out.push_u32_le(if light_table { slot } else { 0u32 })
+    out.push_u32_le(0u32)
+    ts_put(mut out, [0.0f32])
+    let (mx, my, mz) = key.air.moon_dir
+    ts_put(mut out, [mx, my, mz, 0.0f32])
+    ts_put(mut out, [0.5f32, 0.0f32, key.max_altitude_km, key.air.atmosphere.planet_km])
+    ts_put(mut out, [key.air.atmosphere.top_km, key.air.haze_base_km, key.air.haze_scale_km, key.sea_level_k])
+    let ray = key.air.rayleigh
+    ts_put(mut out, [ray.x, ray.y, ray.z, key.air.atmosphere.top_km])
+    let mie = key.air.mie
+    let haze = key.air.haze
+    ts_put(mut out, [mie.x * haze, mie.y * haze, mie.z * haze, 0.0f32])
+    let ozone = key.air.ozone
+    ts_put(mut out, [ozone.x, ozone.y, ozone.z, 0.0f32])
+    let sun = key.air.sun_irradiance
+    let bright = key.brightness
+    ts_put(mut out, [sun.x * bright, sun.y * bright, sun.z * bright, key.max_distance_km])
+    let (lx, ly, lz) = key.air.sun_dir
+    // The GPU generator passes an eccentricity of 1, not the keyframe's.
+    ts_put(mut out, [lx, ly, lz, 1.0f32])
+    let stars = key.air.starlight
+    ts_put(mut out, [stars.x * bright, stars.y * bright, stars.z * bright, 0.0f32])
+    ts_put(mut out, [mie.x / ray.x, mie.y / ray.y, mie.z / ray.z, 0.0f32])
+    ts_put(mut out, [0.0f32, 1.0f32, 0.0f32, 0.0f32])
+    ts_put(mut out, [0.0f32, 0.0f32, 0.0f32, 0.0f32])
+    let width = if light_table { key.altitudes * 256u32 } else { key.altitudes }
+    out.push_u32_le(width)
+    out.push_u32_le(if light_table { 3u32 } else { key.distances })
+    out.push_u32_le(if light_table { 4u32 } else { key.elevations })
+    out.push_u32_le(0u32)
+    std.bytes.Bytes.into_vec(move out)
+}
