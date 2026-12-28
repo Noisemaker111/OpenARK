@@ -42,6 +42,8 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    taming rules, behaviour, shape and spawn class from its cooked Blueprint (`dino_registry.blood`);
    a class with no cooked Blueprint stays in the save and is not shown.
 
+Tame names and ownership, container names, activation and destruction time travel as properties on the first update. Later name, ownership and activation changes use their own network calls. The weapon accessory switch uses handle 24. Pausing and reversing a matinee use separate handles in the order ARK reads them. The dropped item layout can send the tribe restriction, tribe ID and drop sound time. Supplying those values from the inventory ejection arguments and sound settings remains open.
+
 Structures sleep on the network as stock's do: about a second after its spawn arrives a structure's channel closes as dormant, a change wakes it, and each 2,500 units the player walks the sleeping ones out of range are deleted and the ones in range opened (`structure_relevancy.blood`). The Blood client cannot read a dormant close yet, so its structures stay on open channels.
 
 Actor relevancy: dinos and structures whose cooked `StasisComponent` sphere touches the 22,000-unit view box, and other survivors inside it, are
