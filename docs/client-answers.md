@@ -86,7 +86,7 @@ client animation-files <Content folder> client-answers/answers/moments.tsv clien
 ```
 
 Family `poses` has ARK pose every bone of every sequence at five moments of it, from the sequence's own file
-(`bash tools/pose-files.sh`: 0.9 GB, seconds, once): `UAnimSequence::GetAnimationPose`, on a body with just the bones of the
+(`bash tools/pose-files.sh`: 1 GB, seconds, once): `UAnimSequence::GetAnimationPose`, on a body with just the bones of the
 skeleton it was made on, at rest where that rests. An answer is three numbers a moment: how the bones are turned, where they are and how large, each number times
 a weight of its own, as a part of all of them together. So a bone that is off by a millionth of all is not seen, and one that is
 off by more is. Sequences that are laid over another pose (`adds`) are asked as what they lay over it. Not asked: bodies with other
@@ -103,6 +103,18 @@ on a body at rest, with the montage whole, seen by a third, twice at once and mo
 next or else at its end. That holds the pieces and their speeds, what is laid over what lies below, and the first bone, which
 a montage that carries whoever plays it holds still. An answer is the same three numbers. Ours is `AnimBody.slot_pose`
 (`blood-ark-client/anim_bones.blood`). Not asked: how two different montages mix, and how far one carries.
+
+Family `spaces` has ARK walk over every blend space, the same way: animations laid out by how fast somebody runs, which way, or
+where they look. Twenty steps each, of different lengths, inside and beyond its edges, forward or backward, sometimes with
+another that leads (`UBlendSpaceBase::TickAssetPlayerInstance`): which animations are seen, how much, at which second of each, and
+which of their moments come. The pose of every fifth step is `FAnimationRuntime::GetPoseFromBlendSpace`. The functions inside are
+asked by themselves too. Ours is `blood-ark-client/anim_space.blood`. No blend space of the game's says how fast single bones follow
+(`PerBoneBlend`), so that is not asked, and ours has no such thing. Nothing in the picture uses it yet: it needs the animation graph.
+
+```
+bash tools/client-answers.sh BlendSpace        # all but the pose's own files, seconds
+bash tools/client-answers.sh ask spaces        # asks ARK again, 20 seconds
+```
 
 ## Sounds
 
