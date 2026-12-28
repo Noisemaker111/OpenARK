@@ -24,6 +24,7 @@ use crate::hud::modals::{
 use crate::hud::widgets::{WorldHudSnapshot, draw_minimap_widgets};
 use crate::map::atlas::{LandmarkKind, MapAtlas};
 use crate::map::coords;
+use crate::map::heat::{self, HeatStatus, HeatView};
 use crate::map::protocol::{
     DrawStroke, MAX_WIRE_DRAW_POINTS, ShareScope, Waypoint,
     WaypointIcon, clip_segment_to_rect, encode_draw_cmd, encode_draw_del_cmd, encode_waypoint_cmd,
@@ -41,9 +42,13 @@ use crate::map::tames::MapTame;
 use crate::map::tiles::{self, TileMeta};
 use crate::pings::ActivePing;
 use std::collections::HashSet;
+use std::time::Instant;
+use ark_contracts::map_heat::ALL;
 
 mod settings_drawer;
 mod tame_pins;
+#[cfg(test)]
+mod render_tests;
 
 /// How close (pixels) a right-click must land to the hovered tame pin's center to open its menu.
 const TAME_PICK_PX: f32 = 18.0;
@@ -389,7 +394,10 @@ pub struct MapUiState {
     pub spawn_tab: SpawnTab,
     pub spawn_search: String,
     pub spawn_scroll: usize,
-    pub selected_dino: Option<usize>,
+    /// The live wild dino counts and which species the map shows.
+    pub heat: HeatView,
+    /// Species behind each `HitId::SpawnItem` row of the Dinos tab, as last drawn.
+    heat_rows: Vec<String>,
     pub active_resources: HashSet<String>,
     pub pin_spawns_to_minimap: bool,
     pub settings_open: bool,
@@ -467,7 +475,8 @@ impl Default for MapUiState {
             spawn_tab: SpawnTab::Dinos,
             spawn_search: String::new(),
             spawn_scroll: 0,
-            selected_dino: None,
+            heat: HeatView::default(),
+            heat_rows: Vec::new(),
             active_resources: HashSet::new(),
             pin_spawns_to_minimap: false,
             settings_open: false,
@@ -1802,6 +1811,14 @@ impl MapUiState {
         best.map(|(_, p)| p)
     }
 
+    /// Whether anything on screen shows the dino counts, so they are worth asking for.
+    pub fn heat_showing(&self, cfg: &MapSettings) -> bool {
+        let full = self.full_open && !self.glance_mode;
+        let drawer = full && self.spawns_open && self.spawn_tab == SpawnTab::Dinos;
+        let overlay = (full && cfg.fullmap_layers.spawns) || (cfg.minimap.enabled && cfg.minimap_layers.spawns);
+        drawer || (self.heat.selection.is_some() && overlay)
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn apply_hit(
         &mut self,
@@ -1826,6 +1843,9 @@ impl MapUiState {
             HitId::TopSpawns => {
                 self.full_open = true;
                 self.spawns_open = !self.spawns_open;
+                if self.spawns_open && self.heat.selection.is_none() {
+                    self.heat.selection = Some(ALL.to_string());
+                }
             }
             HitId::TopDraw => {
                 self.full_open = true;
@@ -1981,12 +2001,16 @@ impl MapUiState {
                 actions.push(UiAction::SaveMinimapSettings);
             }
             HitId::SpawnClear => {
-                self.selected_dino = None;
+                self.heat.selection = None;
                 self.active_resources.clear();
             }
             HitId::SpawnItem(idx) => match self.spawn_tab {
                 SpawnTab::Dinos => {
-                    self.selected_dino = if self.selected_dino == Some(idx) { None } else { Some(idx) };
+                    // Clicking the shown species again goes back to every species.
+                    if let Some(name) = self.heat_rows.get(idx) {
+                        let again = self.heat.selection.as_deref() == Some(name.as_str());
+                        self.heat.selection = Some(if again { ALL.to_string() } else { name.clone() });
+                    }
                 }
                 SpawnTab::Resources => {
                     if let Some(res) = atlas.resources.get(idx) {
