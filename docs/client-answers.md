@@ -15,14 +15,13 @@ It prints the inputs where ours differs from ARK, with both answers, and names t
 
 Run `bash tools/answer-families.sh` for the current table of families, functions and question counts, or `bash tools/answer-families.sh stock` for the server. [Family notes](client-answers/) explain how each comparison works.
 
-## To close a function
+## To close an open client function
 
-1. Run the command with its name.
-2. Change the Blood function `answer_like_ark` (`blood-ark-client/stock_answers.blood`) calls for it.
-3. Run it again until no answers differ.
-
-`nothing of ours answers this yet` means the client has no function for that job. Do not write it by hand: ask the reader below why it left it out (`--why`), teach the reader that step, and run it over every function, so one fix answers hundreds. Write by hand only what draws or plays, where our own design has to differ from ARK's. Never do
-the work inside `answer_like_ark`: it may only ask the code the client itself runs. `answers/` is what ARK said: never edit it.
+Use the shared reader below for every open native function. Find the first operation it cannot read, teach it that operation
+for every function, then regenerate all families together. Compare the generated Blood against the existing native questions.
+Count a list entry once, only when every question agrees and the entry was previously open. A body the reader finished can
+still differ from ARK. `answer_like_ark` may only call code the client runs. Leave the answer sheets and the comparison
+rules unchanged. Drawing and playback use the client's own design.
 
 ## Functions made from ARK's machine code
 
@@ -47,7 +46,9 @@ What a function reads beyond its own fields comes in as arguments:
 
 - A list is a `Vec` in the struct that holds it. A loop over it is a loop in Blood; one whose rounds are known is written out.
 - Objects that point at each other, such as a class and the class it is made from, are a `Map` by address (`every_u_class`).
-- The program's globals are the fields of `ArkProgram`. Each begins as it is when ARK has started.
+- The program's globals are fields of `ArkProgram`. When there is no usable public declaration, the reader looks up
+  file and function statics by address in the PDB's data records. The type must cover the entire read without crossing
+  another declaration. Two statics with the same spelling at different addresses have separate fields.
 - A name or a class of the program's own has a fixed number, listed in `things.blood`.
 
 An object is often of a class below the one its pointer is declared with. The reader takes it for the class the code makes sure of

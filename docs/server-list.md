@@ -44,6 +44,21 @@ cmp /var/tmp/tree-names.tsv stock-answers/answers/tree-names.tsv
 
 The questioner uses the list's Blueprint classes and native parents. It constructs them in the same world as the script questions and calls the server binary's GetNodeName on each. A missing subject or failed call stops generation before the sheet is written. The coverage line describes the code the questions reached. For example, a class that sets a name does not exercise the empty-name branch.
 
+## Inputs for comparing settings
+
+After running the stock answers, run `blood run ark-server-list -- match --setting-inputs /var/tmp/setting-inputs.tsv` from the repository root. The table lists every cooked package that sets each open setting. It includes packages that already matched so a new reader can ask the same question of all classes. A script that names a setting does not set it.
+
+The first column is the setting's owner and name. The second says whether the list found a reader in the Blood server. The next two identify the package and its native class when known. A component's setting can belong to a different class than the package. The last column describes the evidence for that package.
+
+| Evidence | What the list found |
+| --- | --- |
+| matched | ARK read the setting and every recorded comparison for it passed. |
+| failed | A comparison differed, was incomplete or had no successful question. This takes precedence over a match. |
+| switched | The checked switch rules show why ARK passes over this setting on the package. |
+| unasked | Neither a comparison nor a checked switch covers this pair. |
+
+Missing local verdicts leave comparisons open. Exporting this table changes no scores.
+
 ## Mission events
 
 Run `blood run ark-server-list -- match --starts` with the current script verdicts. Filter the event column for `AMissionType` (including its modular subclass), `UNewMissionModuleBase` and `APrimalRift`. Each row asks what starting that event alone would add. Several events can call the same helper, so measure the change in proven scripts with the script total from `match` on both revisions using the same verdicts.

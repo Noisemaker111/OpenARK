@@ -114,7 +114,7 @@ pub fn AOnlineBeaconHost.get_listen_port(this: AOnlineBeaconHost) -> i32 {
 
 /// @derived ShooterGame.exe APartyBeaconHost::GetPartyBeaconHostClass
 pub fn APartyBeaconHost.get_party_beacon_host_class(this: APartyBeaconHost) -> TSubclassOf_UPartyBeaconState {
-    TSubclassOf_UPartyBeaconState { class: ark_place(5, 37) }
+    TSubclassOf_UPartyBeaconState { class: ark_place(5, 38) }
 }
 
 /// @derived ShooterGame.exe APartyBeaconHost::InitFromBeaconState
@@ -190,13 +190,13 @@ pub fn APrimalBotAIController.get_bot_riding_component(this: APrimalBotAIControl
             heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${"@stack65584;"})")
             heard.call(">UPrimalBotRidingComponent::StaticClass()")
             heard.call(">UPrimalBotRidingComponent::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 38))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 39))})")
             if v2 != 0u64 {
                 x2 = v2
                 loop {
-                    let v5 = x2 == ark_place(5, 38)
+                    let v5 = x2 == ark_place(5, 39)
                     let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                    way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 38)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 39)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x2 = v6
                 }
@@ -216,13 +216,13 @@ pub fn APrimalBotAIController.get_bot_riding_component(this: APrimalBotAIControl
         if v8 != 0u64 {
             heard.call(">UPrimalBotRidingComponent::StaticClass()")
             heard.call(">UPrimalBotRidingComponent::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v8)},${heard.thing(ark_place(5, 38))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v8)},${heard.thing(ark_place(5, 39))})")
             if v10 != 0u64 {
                 x3 = v10
                 loop {
-                    let v12 = x3 == ark_place(5, 38)
+                    let v12 = x3 == ark_place(5, 39)
                     let v13 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                    way3 = if v12 { 1u8 } else if (x3 != ark_place(5, 38)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                    way3 = if v12 { 1u8 } else if (x3 != ark_place(5, 39)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                     if way3 != 0u8 { break }
                     x3 = v13
                 }
@@ -493,13 +493,13 @@ pub fn APrimalCharacter.can_ignore_immobilization_trap(this: APrimalCharacter, a
                     if v3 != 0u64 {
                         heard.call(">APrimalStructure::StaticClass()")
                         heard.call(">APrimalStructure::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 33))})")
+                        heard.call(">UStruct::IsChildOf(${heard.thing(v3)},${heard.thing(ark_place(5, 34))})")
                         if v3 != 0u64 {
                             x2 = v3
                             loop {
-                                let v5 = x2 == ark_place(5, 33)
+                                let v5 = x2 == ark_place(5, 34)
                                 let v6 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 33)) && (v6 == 0u64) { 2u8 } else { 0u8 }
+                                way1 = if v5 { 1u8 } else if (x2 != ark_place(5, 34)) && (v6 == 0u64) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x2 = v6
                             }
@@ -509,13 +509,13 @@ pub fn APrimalCharacter.can_ignore_immobilization_trap(this: APrimalCharacter, a
                     if arg0.class != 0u64 {
                         heard.call(">APrimalStructure::StaticClass()")
                         heard.call(">APrimalStructure::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 33))})")
+                        heard.call(">UStruct::IsChildOf(${heard.thing(arg0.class)},${heard.thing(ark_place(5, 34))})")
                         if arg0.class != 0u64 {
                             x3 = arg0.class
                             loop {
-                                let v8 = x3 == ark_place(5, 33)
+                                let v8 = x3 == ark_place(5, 34)
                                 let v9 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                                way2 = if v8 { 1u8 } else if (x3 != ark_place(5, 33)) && (v9 == 0u64) { 2u8 } else { 0u8 }
+                                way2 = if v8 { 1u8 } else if (x3 != ark_place(5, 34)) && (v9 == 0u64) { 2u8 } else { 0u8 }
                                 if way2 != 0u8 { break }
                                 x3 = v9
                             }
@@ -852,6 +852,23 @@ pub fn AShooterWeapon_PlacerTransGPS.client_show_transponders_implementation(mut
     this.b_show_transponders_info = arg0
 }
 
+/// @derived ShooterGame.exe FAvoidanceArea::GetWorldLocation
+pub fn FAvoidanceArea.get_world_location(this: FAvoidanceArea, program: ArkProgram) -> FVector {
+    let v1 = this.transform_scale3_d_w * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_3_) & 0x3f800000u32))
+    let v2 = this.transform_scale3_d_x * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_0__) & std.f32.to_bits(this.location_x)))
+    let v3 = this.transform_scale3_d_y * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_1__) & std.f32.to_bits(this.location_y)))
+    let v4 = this.transform_scale3_d_z * std.f32.from_bits((std.f32.to_bits(program.xyz_mask_m128_f32_2__) & std.f32.to_bits(this.location_z)))
+    let v5 = ((this.transform_rotation_z * v1) * program.qmulti_sign_mask2_m128_f32_2) + (((this.transform_rotation_y * v2) * program.qmulti_sign_mask1_m128_f32_2) + (((this.transform_rotation_x * v3) * program.qmulti_sign_mask0_m128_f32_2) + (this.transform_rotation_w * v4)))
+    let v6 = program.qinv_sign_mask_m128_f32_1_ * this.transform_rotation_y
+    let v7 = ((this.transform_rotation_z * v2) * program.qmulti_sign_mask2_m128_f32_1) + (((this.transform_rotation_y * v1) * program.qmulti_sign_mask1_m128_f32_1) + (((this.transform_rotation_x * v4) * program.qmulti_sign_mask0_m128_f32_1) + (this.transform_rotation_w * v3)))
+    let v8 = program.qinv_sign_mask_m128_f32_2_ * this.transform_rotation_z
+    let v9 = ((this.transform_rotation_z * v3) * program.qmulti_sign_mask2_m128_f32_0) + (((this.transform_rotation_y * v4) * program.qmulti_sign_mask1_m128_f32_0) + (((this.transform_rotation_x * v1) * program.qmulti_sign_mask0_m128_f32_0) + (this.transform_rotation_w * v2)))
+    let v10 = program.qinv_sign_mask_m128_f32_3_ * this.transform_rotation_w
+    let v11 = ((this.transform_rotation_z * v4) * program.qmulti_sign_mask2_m128_f32_3) + (((this.transform_rotation_y * v3) * program.qmulti_sign_mask1_m128_f32_3) + (((this.transform_rotation_x * v2) * program.qmulti_sign_mask0_m128_f32_3) + (this.transform_rotation_w * v1)))
+    let v12 = program.qinv_sign_mask_m128_f32_0_ * this.transform_rotation_x
+    FVector { x: ((((v5 * v6) * program.qmulti_sign_mask2_m128_f32_0) + (((v7 * v8) * program.qmulti_sign_mask1_m128_f32_0) + (((v9 * v10) * program.qmulti_sign_mask0_m128_f32_0) + (v11 * v12)))) + (this.transform_translation_x * 1.0f32)), y: ((((v5 * v12) * program.qmulti_sign_mask2_m128_f32_1) + (((v7 * v10) * program.qmulti_sign_mask1_m128_f32_1) + (((v9 * v8) * program.qmulti_sign_mask0_m128_f32_1) + (v11 * v6)))) + (this.transform_translation_y * 1.0f32)), z: ((((v5 * v10) * program.qmulti_sign_mask2_m128_f32_2) + (((v7 * v12) * program.qmulti_sign_mask1_m128_f32_2) + (((v9 * v6) * program.qmulti_sign_mask0_m128_f32_2) + (v11 * v8)))) + (this.transform_translation_z * 1.0f32)) }
+}
+
 /// @derived ShooterGame.exe FAvoidanceArea::IsPointNear
 pub fn FAvoidanceArea.is_point_near(this: FAvoidanceArea, arg0: FVector, arg1: f32) -> bool {
     let v1 = if this.b_block_sphere { (if (this.sphere_radius <= 0.0f32) { 0.0f32 } else { (this.sphere_radius * this.sphere_radius) }) } else { 0.0f32 }
@@ -917,6 +934,58 @@ pub fn FMath.c_interp_to(arg0: FLinearColor, arg1: FLinearColor, arg2: f32, arg3
     let v7 = arg2 * arg3
     let v8 = if (0.0f32 <= v7) { (if (1.0f32 <= v7) { 1.0f32 } else { v7 }) } else { 0.0f32 }
     FLinearColor { r: (if v1 { (if v6 { (arg0.r + (v8 * (arg1.r - arg0.r))) } else { arg1.r }) } else { arg1.r }), g: (if v1 { (if v6 { (arg0.g + (v8 * (arg1.g - arg0.g))) } else { arg1.g }) } else { arg1.g }), b: (if v1 { (if v6 { (arg0.b + (v8 * (arg1.b - arg0.b))) } else { arg1.b }) } else { arg1.b }), a: (if v1 { (if v6 { (arg0.a + (v8 * (arg1.a - arg0.a))) } else { arg1.a }) } else { arg1.a }) }
+}
+
+/// @derived ShooterGame.exe FMath::RInterpConstantTo#1
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn FMath.r_interp_constant_to_1(arg0: FRotator, arg1: FRotator, arg2: f32, arg3: f32, program: ArkProgram) -> FRotator {
+    let v1 = (arg2 == 0.0f32) || std.f32.is_nan(arg2)
+    let v2 = (arg0.pitch == arg1.pitch) || (std.f32.is_nan(arg0.pitch) || std.f32.is_nan(arg1.pitch))
+    let v3 = (arg1.yaw == arg0.yaw) || (std.f32.is_nan(arg1.yaw) || std.f32.is_nan(arg0.yaw))
+    let v4 = (arg1.roll == arg0.roll) || (std.f32.is_nan(arg1.roll) || std.f32.is_nan(arg0.roll))
+    let v5 = 0.0f32 < arg3
+    let v6 = arg2 * arg3
+    let v7 = std.f32.from_bits(std.f32.to_bits(v6) ^ 0x80000000u32)
+    let v8 = arg1.pitch - arg0.pitch
+    let v9 = v8 / 360.0f32
+    let v10 = std.f32.to_bits(program.float_one_m128_f32_0_) ^ std.f32.to_bits(program.float_zero_m128_f32_0)
+    let v11 = v8 - ((ark_whole_32_32(v9).to_f32() - std.f32.from_bits((std.f32.to_bits(program.float_one_m128_f32_0_) ^ (if (program.float_zero_m128_f32_0 <= v9) { v10 } else { 0u32 })))) * 360.0f32)
+    let v12 = v11 + 360.0f32
+    let v13 = std.f32.to_bits(v12) ^ (if (0.0f32 <= v11) { (std.f32.to_bits(v11) ^ std.f32.to_bits(v12)) } else { 0u32 })
+    let v14 = v13 ^ (if (180.0f32 < std.f32.from_bits(v13)) { (v13 ^ std.f32.to_bits((std.f32.from_bits(v13) - 360.0f32))) } else { 0u32 })
+    let v15 = arg0.pitch + (if (v7 <= std.f32.from_bits(v14)) { (if (v6 <= std.f32.from_bits(v14)) { v6 } else { std.f32.from_bits(v14) }) } else { v7 })
+    let v16 = v15 / 360.0f32
+    let v17 = v15 - ((ark_whole_32_32(v16).to_f32() - std.f32.from_bits((std.f32.to_bits(program.float_one_m128_f32_0_) ^ (if (program.float_zero_m128_f32_0 <= v16) { v10 } else { 0u32 })))) * 360.0f32)
+    let v18 = v17 + 360.0f32
+    let v19 = std.f32.to_bits(v18) ^ (if (0.0f32 <= v17) { (std.f32.to_bits(v17) ^ std.f32.to_bits(v18)) } else { 0u32 })
+    let v20 = if v5 { std.f32.from_bits((v19 ^ (if (180.0f32 < std.f32.from_bits(v19)) { (v19 ^ std.f32.to_bits((std.f32.from_bits(v19) - 360.0f32))) } else { 0u32 }))) } else { arg1.pitch }
+    let v21 = arg1.yaw - arg0.yaw
+    let v22 = v21 / 360.0f32
+    let v23 = std.f32.to_bits(program.float_one_m128_f32_1_) ^ std.f32.to_bits(program.float_zero_m128_f32_1)
+    let v24 = v21 - ((ark_whole_32_32(v22).to_f32() - std.f32.from_bits((std.f32.to_bits(program.float_one_m128_f32_1_) ^ (if (program.float_zero_m128_f32_1 <= v22) { v23 } else { 0u32 })))) * 360.0f32)
+    let v25 = v24 + 360.0f32
+    let v26 = std.f32.to_bits(v25) ^ (if (0.0f32 <= v24) { (std.f32.to_bits(v24) ^ std.f32.to_bits(v25)) } else { 0u32 })
+    let v27 = v26 ^ (if (180.0f32 < std.f32.from_bits(v26)) { (v26 ^ std.f32.to_bits((std.f32.from_bits(v26) - 360.0f32))) } else { 0u32 })
+    let v28 = arg0.yaw + (if (v7 <= std.f32.from_bits(v27)) { (if (v6 <= std.f32.from_bits(v27)) { v6 } else { std.f32.from_bits(v27) }) } else { v7 })
+    let v29 = v28 / 360.0f32
+    let v30 = v28 - ((ark_whole_32_32(v29).to_f32() - std.f32.from_bits((std.f32.to_bits(program.float_one_m128_f32_1_) ^ (if (program.float_zero_m128_f32_1 <= v29) { v23 } else { 0u32 })))) * 360.0f32)
+    let v31 = v30 + 360.0f32
+    let v32 = std.f32.to_bits(v31) ^ (if (0.0f32 <= v30) { (std.f32.to_bits(v30) ^ std.f32.to_bits(v31)) } else { 0u32 })
+    let v33 = if v5 { std.f32.from_bits((v32 ^ (if (180.0f32 < std.f32.from_bits(v32)) { (v32 ^ std.f32.to_bits((std.f32.from_bits(v32) - 360.0f32))) } else { 0u32 }))) } else { arg1.yaw }
+    let v34 = arg1.roll - arg0.roll
+    let v35 = v34 / 360.0f32
+    let v36 = std.f32.to_bits(program.float_one_m128_f32_2_) ^ std.f32.to_bits(program.float_zero_m128_f32_2)
+    let v37 = v34 - ((ark_whole_32_32(v35).to_f32() - std.f32.from_bits((std.f32.to_bits(program.float_one_m128_f32_2_) ^ (if (program.float_zero_m128_f32_2 <= v35) { v36 } else { 0u32 })))) * 360.0f32)
+    let v38 = v37 + 360.0f32
+    let v39 = std.f32.to_bits(v38) ^ (if (0.0f32 <= v37) { (std.f32.to_bits(v37) ^ std.f32.to_bits(v38)) } else { 0u32 })
+    let v40 = v39 ^ (if (180.0f32 < std.f32.from_bits(v39)) { (v39 ^ std.f32.to_bits((std.f32.from_bits(v39) - 360.0f32))) } else { 0u32 })
+    let v41 = arg0.roll + (if (v7 <= std.f32.from_bits(v40)) { (if (v6 <= std.f32.from_bits(v40)) { v6 } else { std.f32.from_bits(v40) }) } else { v7 })
+    let v42 = v41 / 360.0f32
+    let v43 = v41 - ((ark_whole_32_32(v42).to_f32() - std.f32.from_bits((std.f32.to_bits(program.float_one_m128_f32_2_) ^ (if (program.float_zero_m128_f32_2 <= v42) { v36 } else { 0u32 })))) * 360.0f32)
+    let v44 = v43 + 360.0f32
+    let v45 = std.f32.to_bits(v44) ^ (if (0.0f32 <= v43) { (std.f32.to_bits(v43) ^ std.f32.to_bits(v44)) } else { 0u32 })
+    let v46 = if v5 { std.f32.from_bits((v45 ^ (if (180.0f32 < std.f32.from_bits(v45)) { (v45 ^ std.f32.to_bits((std.f32.from_bits(v45) - 360.0f32))) } else { 0u32 }))) } else { arg1.roll }
+    FRotator { pitch: (if v1 { arg0.pitch } else { (if v2 { (if v3 { (if v4 { arg0.pitch } else { v20 }) } else { v20 }) } else { v20 }) }), yaw: (if v1 { arg0.yaw } else { (if v2 { (if v3 { (if v4 { arg0.yaw } else { v33 }) } else { v33 }) } else { v33 }) }), roll: (if v1 { arg0.roll } else { (if v2 { (if v3 { (if v4 { arg0.roll } else { v46 }) } else { v46 }) } else { v46 }) }) }
 }
 
 /// @derived ShooterGame.exe FMath::UnwindRadians
@@ -994,13 +1063,13 @@ pub fn FPropertyWrapper.set_double_value(this: FPropertyWrapper, arg0: f64, ever
     heard.call(">Cast<UNumericProperty%3e(${heard.thing(this.prop)})")
     if this.prop != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 39))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 40))})")
         if this_prop.class != 0u64 {
             x1 = this_prop.class
             loop {
-                let v3 = x1 == ark_place(5, 39)
+                let v3 = x1 == ark_place(5, 40)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 39)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 40)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -1023,13 +1092,13 @@ pub fn FPropertyWrapper.set_enum_value(this: FPropertyWrapper, arg0: FString, ev
     heard.call(">Cast<UNumericProperty%3e(${heard.thing(this.prop)})")
     if this.prop != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 39))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 40))})")
         if this_prop.class != 0u64 {
             x1 = this_prop.class
             loop {
-                let v3 = x1 == ark_place(5, 39)
+                let v3 = x1 == ark_place(5, 40)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 39)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 40)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -1052,13 +1121,13 @@ pub fn FPropertyWrapper.set_float_value(this: FPropertyWrapper, arg0: f32, every
     heard.call(">Cast<UNumericProperty%3e(${heard.thing(this.prop)})")
     if this.prop != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 39))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.prop)},${heard.thing(ark_place(5, 40))})")
         if this_prop.class != 0u64 {
             x1 = this_prop.class
             loop {
-                let v3 = x1 == ark_place(5, 39)
+                let v3 = x1 == ark_place(5, 40)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 39)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 40)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -1226,13 +1295,13 @@ pub fn UBeamWeaponComponent.do_damage_to_actor(mut this: UBeamWeaponComponent, a
     let v7 = ((this_cached_owner.object_flags & 0x10u32) != 0u32) || (v6 || (this_cached_owner_outer.owning_world == 0u64))
     if this.damage_type_class != 0u64 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.damage_type_class)},${heard.thing(ark_place(5, 40))})")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.damage_type_class)},${heard.thing(ark_place(5, 41))})")
         if this.damage_type_class != 0u64 {
             x1 = this.damage_type_class
             loop {
-                let v8 = x1 == ark_place(5, 40)
+                let v8 = x1 == ark_place(5, 41)
                 let v9 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v8 { 1u8 } else if (x1 != ark_place(5, 40)) && (v9 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v8 { 1u8 } else if (x1 != ark_place(5, 41)) && (v9 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v9
             }
@@ -1260,9 +1329,9 @@ pub fn UBeamWeaponComponent.do_damage_to_actor(mut this: UBeamWeaponComponent, a
                     if this_outer.class != 0u64 {
                         x3 = this_outer.class
                         loop {
-                            let v12 = x3 == ark_place(5, 18)
+                            let v12 = x3 == ark_place(5, 19)
                             let v13 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v12 { 1u8 } else if (x3 != ark_place(5, 18)) && (v13 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v12 { 1u8 } else if (x3 != ark_place(5, 19)) && (v13 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v13
                         }
@@ -1275,9 +1344,9 @@ pub fn UBeamWeaponComponent.do_damage_to_actor(mut this: UBeamWeaponComponent, a
                         if this_outer.class != 0u64 {
                             x4 = this_outer.class
                             loop {
-                                let v14 = x4 == ark_place(5, 18)
+                                let v14 = x4 == ark_place(5, 19)
                                 let v15 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                way3 = if v14 { 1u8 } else if (x4 != ark_place(5, 18)) && (v15 == 0u64) { 2u8 } else { 0u8 }
+                                way3 = if v14 { 1u8 } else if (x4 != ark_place(5, 19)) && (v15 == 0u64) { 2u8 } else { 0u8 }
                                 if way3 != 0u8 { break }
                                 x4 = v15
                             }
@@ -1291,9 +1360,9 @@ pub fn UBeamWeaponComponent.do_damage_to_actor(mut this: UBeamWeaponComponent, a
                             if this_outer.class != 0u64 {
                                 x5 = this_outer.class
                                 loop {
-                                    let v16 = x5 == ark_place(5, 18)
+                                    let v16 = x5 == ark_place(5, 19)
                                     let v17 = (every_u_class.lookup(x5) ?? UClass {}).super_struct
-                                    way4 = if v16 { 1u8 } else if (x5 != ark_place(5, 18)) && (v17 == 0u64) { 2u8 } else { 0u8 }
+                                    way4 = if v16 { 1u8 } else if (x5 != ark_place(5, 19)) && (v17 == 0u64) { 2u8 } else { 0u8 }
                                     if way4 != 0u8 { break }
                                     x5 = v17
                                 }
@@ -1348,6 +1417,22 @@ pub fn ULevel.is_persistent_level(this: ULevel, this_owning_world: UWorld) -> bo
     ((if v1 { ((this.owning_world & 0x1u64) != 0u64) } else { (ark_place(1, 0) == this_owning_world.persistent_level) }) || (v1 && (((this.owning_world >> 1u64).to_u8() & 0x7fu8) != 0u8)))
 }
 
+/// @derived ShooterGame.exe UNavMovementComponent::UpdateNavAgent
+pub fn UNavMovementComponent.update_nav_agent(mut this: UNavMovementComponent, arg0: u64, arg0_at: UCapsuleComponent, program: ArkProgram) {
+    let v1 = arg0 == 0u64
+    let v2 = std.f32.to_bits(arg0_at.component_to_world_scale3_d_x) & std.f32.to_bits(program.sign_mask_m128_f32_0___)
+    let v3 = std.f32.to_bits(arg0_at.component_to_world_scale3_d_y) & std.f32.to_bits(program.sign_mask_m128_f32_1___)
+    let v4 = if (std.f32.from_bits(v2) < std.f32.from_bits(v3)) { v2 } else { v3 }
+    let v5 = std.f32.to_bits(arg0_at.component_to_world_scale3_d_z) & std.f32.to_bits(program.sign_mask_m128_f32_2___)
+    let v6 = if ((if (std.f32.from_bits(v2) < std.f32.from_bits(v3)) { std.f32.from_bits(v2) } else { std.f32.from_bits(v3) }) < std.f32.from_bits(v5)) { v4 } else { v5 }
+    if arg0 != 0u64 {
+        if this.b_update_nav_agent_with_owners_collision {
+            this.nav_agent_props_agent_radius = ((if ((if (std.f32.from_bits(v2) < std.f32.from_bits(v3)) { std.f32.from_bits(v2) } else { std.f32.from_bits(v3) }) < std.f32.from_bits(v5)) { (if (std.f32.from_bits(v2) < std.f32.from_bits(v3)) { std.f32.from_bits(v2) } else { std.f32.from_bits(v3) }) } else { std.f32.from_bits(v5) }) * arg0_at.capsule_radius)
+            this.nav_agent_props_agent_height = (((if ((if (std.f32.from_bits(v2) < std.f32.from_bits(v3)) { std.f32.from_bits(v2) } else { std.f32.from_bits(v3) }) < std.f32.from_bits(v5)) { (if (std.f32.from_bits(v2) < std.f32.from_bits(v3)) { std.f32.from_bits(v2) } else { std.f32.from_bits(v3) }) } else { std.f32.from_bits(v5) }) * arg0_at.capsule_half_height) * 2.0f32)
+        }
+    }
+}
+
 /// @derived ShooterGame.exe UPartyBeaconState::DoesReservationFit
 pub fn UPartyBeaconState.does_reservation_fit(this: UPartyBeaconState, arg0: FPartyReservation) -> bool {
     !(((arg0.party_members_count < 0i32) || (arg0.party_members_count == 0i32)) || ((this.num_players_per_team < arg0.party_members_count) || (this.max_reservations < arg0.party_members_count.wrapping_add(this.num_consumed_reservations))))
@@ -1389,13 +1474,13 @@ pub fn UPawnActionsComponent.cache_controlled_pawn(mut this: UPawnActionsCompone
             heard.call(">Cast<APawn%3e(${heard.thing(v4)})")
             if was_b_has_cached_owner && (this.cached_owner != 0u64) {
                 heard.call(">one of several functions with the same code()")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v4)},${heard.thing(ark_place(5, 41))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v4)},${heard.thing(ark_place(5, 42))})")
                 if this_cached_owner.class != 0u64 {
                     x2 = this_cached_owner.class
                     loop {
-                        let v6 = x2 == ark_place(5, 41)
+                        let v6 = x2 == ark_place(5, 42)
                         let v7 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v6 { 1u8 } else if (x2 != ark_place(5, 41)) && (v7 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v6 { 1u8 } else if (x2 != ark_place(5, 42)) && (v7 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v7
                     }
@@ -1407,13 +1492,13 @@ pub fn UPawnActionsComponent.cache_controlled_pawn(mut this: UPawnActionsCompone
                 heard.call(">Cast<AController%3e(${heard.thing(v4)})")
                 if was_b_has_cached_owner && (this.cached_owner != 0u64) {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v4)},${heard.thing(ark_place(5, 42))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v4)},${heard.thing(ark_place(5, 43))})")
                     if this_cached_owner.class != 0u64 {
                         x3 = this_cached_owner.class
                         loop {
-                            let v10 = x3 == ark_place(5, 42)
+                            let v10 = x3 == ark_place(5, 43)
                             let v11 = (every_u_class.lookup(x3) ?? UClass {}).super_struct
-                            way2 = if v10 { 1u8 } else if (x3 != ark_place(5, 42)) && (v11 == 0u64) { 2u8 } else { 0u8 }
+                            way2 = if v10 { 1u8 } else if (x3 != ark_place(5, 43)) && (v11 == 0u64) { 2u8 } else { 0u8 }
                             if way2 != 0u8 { break }
                             x3 = v11
                         }

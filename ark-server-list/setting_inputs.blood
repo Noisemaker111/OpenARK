@@ -1,0 +1,34 @@
+/// The actual package and setting pairs used by match. A setting that matched on
+/// one package still needs that input when a different package keeps it open.
+namespace ark_server_list
+
+pub fn setting_inputs(entries: Vec<Entry>, kept: Kept, ours: OurCode, proven: Proven, exact: Set<str>) -> std.bytes.Bytes {
+    let open: Map<str, str> = Map.new()
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if e.kind != "setting" || !e.left_out.is_empty() { continue }
+        match state_of(e, ours, exact) {
+            .Exact => {}
+            .Present => open.insert(e.key.clone(), "present")
+            .Missing => open.insert(e.key.clone(), "missing")
+        }
+    }
+    let table = std.bytes.Bytes.new()
+    table.push_str("setting\tserver\tpackage\tnative\tproof\n")
+    for i in 0..kept.entries.len() {
+        let e = kept.entries[i]
+        if e.kind == "script" || !e.left_out.is_empty() { continue }
+        for j in 0..e.names.len() {
+            let setting = kept.names[e.names[j]]
+            let state = open.lookup(setting) ?? continue
+            let at = setting.find("::") catch { NotFound => continue }
+            let pair = "${e.key} ${setting[at + 2u64..setting.len()]}"
+            let proof = if proven.bad.contains(pair) { "failed" }
+                else if proven.good.contains(pair) { "matched" }
+                else if proven.passes_by(e.key, setting) { "switched" }
+                else { "unasked" }
+            table.push_str("$setting\t$state\t${e.key}\t${e.native}\t$proof\n")
+        }
+    }
+    table
+}

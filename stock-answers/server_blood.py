@@ -68,6 +68,21 @@ def decode(cells):
     return data[:size].decode()
 
 
+def run_generated(made, groups, attempts):
+    """Give the generated Blood only the names and inputs, in question order."""
+    with tempfile.TemporaryDirectory(dir="/var/tmp", prefix="server-functions-") as folder:
+        root = Path(folder)
+        for name, text in package(made, groups).items():
+            (root / name).write_text(text)
+        for name in ("frame.blood", "numbers.blood"):
+            shutil.copyfile(ROOT / "blood-ark-client/functions" / name, root / name)
+        (root / "package.blood").write_text('Package { name: "blood_ark_functions", entry: "blood_ark_functions.main" }\n')
+        shutil.copyfile(ROOT / "stock-answers/server_functions.blood.in", root / "main.blood")
+        (root / "inputs.tsv").write_text("".join(f"{name}\t{given}\n" for name, given, _ in attempts))
+        subprocess.run(["blood", "build", "--dev", "-o", "check"], cwd=root, check=True)
+        return subprocess.check_output(["./check"], cwd=root, text=True).splitlines()
+
+
 def compare(made, groups, frames):
     """Build the reader's Blood privately with the same frame decoder used by the client."""
     readable = {f.m.name for f in made.functions}
@@ -98,17 +113,7 @@ def compare(made, groups, frames):
             tested.add(key)
     if not attempts:
         raise ValueError("no server frames for the generated functions")
-    with tempfile.TemporaryDirectory(dir="/var/tmp", prefix="server-functions-") as folder:
-        root = Path(folder)
-        for name, text in package(made, groups).items():
-            (root / name).write_text(text)
-        for name in ("frame.blood", "numbers.blood"):
-            shutil.copyfile(ROOT / "blood-ark-client/functions" / name, root / name)
-        (root / "package.blood").write_text('Package { name: "blood_ark_functions", entry: "blood_ark_functions.main" }\n')
-        shutil.copyfile(ROOT / "stock-answers/server_functions.blood.in", root / "main.blood")
-        (root / "inputs.tsv").write_text("".join(f"{name}\t{given}\n" for name, given, _ in attempts))
-        subprocess.run(["blood", "build", "--dev", "-o", "check"], cwd=root, check=True)
-        answers = subprocess.check_output(["./check"], cwd=root, text=True).splitlines()
+    answers = run_generated(made, groups, attempts)
     failed = set()
     for (name, _, expected), got in zip(attempts, answers, strict=True):
         if got != expected and name not in failed:

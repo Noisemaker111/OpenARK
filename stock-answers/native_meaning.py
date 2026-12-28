@@ -9,11 +9,13 @@ import re
 import struct
 import sys
 from collections import namedtuple
+from functools import cached_property
 from types import SimpleNamespace
 
 from capstone import x86
 
 import ark_image as image
+import native_codeview
 from ark_image import BASE, Unanswered
 from native_program import arguments, clean, demangle, signature
 from native_ranges import forwarding_slots
@@ -781,31 +783,45 @@ class Reader:
         self.places = Places(program.a.layouts)
         self.sections = self.constant_parts()
         self.bodies, self.globals, self.tables = {}, {}, {}
+        self.public_types = {}
         self.own_class = {BASE + at: kind for kind, some in self.a.class_pointers.items() for at in some}
         # The compiler marks what the source calls `const` in the name.
         self.fixed = {name for name, places in self.a.by_name.items() if any(k == "data" and m.startswith("?") and m.endswith("B") for _, _, k, m in places)}
         self.starts, self.table_names = sorted(self.a.names), []
         self.sizes = {r: n for places in program.funcs.values() for r, n, _ in places}
 
-    def global_value(self, at, n, name, s):
-        """Something the running program holds: a field of `program`."""
-        if len([1 for _, _, k, _ in self.a.by_name.get(name, ()) if k == "data"]) != 1:
-            raise NotPlain("reads the global " + name)
-        return self.load(s, "program", at - BASE, n)
+    @cached_property
+    def data_symbols(self):
+        symbols = image.cached("native-data-symbols", lambda: native_codeview.data_symbols(self.a))
+        return sorted(symbols), symbols
+
+    def private_global(self, lo, hi, name):
+        """A preceding public name can belong to a different object. Require the whole read inside one typed symbol."""
+        starts, symbols = self.data_symbols
+        i = bisect.bisect_right(starts, lo // 8) - 1
+        if i >= 0 and (i + 1 == len(starts) or hi <= 8 * starts[i+1]):
+            start = starts[i]
+            if entry := symbols[start]:
+                label, spelling = entry
+                kind = clean(spelling)
+                if hi <= 8 * (start + self.places.size(kind)):
+                    return start, label, kind
+        raise NotPlain("reads the global " + name)
 
     def globe(self, lo, hi):
-        """The leaves of the program's globals that lie in those bits."""
-        at = BASE + lo // 8
-        name = re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(at))
-        if name not in self.globals:
-            places = [(r, n, m) for r, n, k, m in self.a.by_name.get(name, ()) if k == "data" and m.startswith("?")]
-            text = demangle([places[0][2], ""]).get(places[0][2], "") if len(places) == 1 else ""
+        """The leaves of the program's globals that lie in those bits. File statics may share a name, never a cache key."""
+        name = re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(BASE + lo // 8))
+        if name not in self.public_types:
+            places = [(r, m) for r, _, k, m in self.a.by_name.get(name, ()) if k == "data" and m.startswith("?")]
+            text = demangle([places[0][1], ""]).get(places[0][1], "") if len(places) == 1 else ""
             m = re.fullmatch(r"(?:(?:public|private|protected): static )?(.+?) ?(?:\b|(?<=[*&]))" + re.escape(name), text)
-            if not m:
-                raise NotPlain("reads the global " + name)
-            kind = clean(m[1])
-            self.globals[name] = [p._replace(at=p.at + 8 * places[0][0], paths=tuple("." + name + q for q in p.paths)) for p in self.places.merge([x for x in self.places.parts(kind, 0, "", 0) if not x.kind.startswith("face:")])]
-        return self.globals[name]
+            self.public_types[name] = (places[0][0], name, clean(m[1])) if m else None
+        start, label, kind = self.public_types[name] or self.private_global(lo, hi, name)
+        key = (start, label)
+        if key not in self.globals:
+            leaves = self.places.merge([x for x in self.places.parts(kind, 0, "", 0) if not x.kind.startswith("face:")])
+            self.globals[key] = [p._replace(at=p.at + 8 * start, paths=tuple("." + label + q for q in p.paths)) for p in leaves]
+        return self.globals[key]
 
     def settled(self, at, n):
         """A constant the program works out while it starts."""
@@ -1825,7 +1841,7 @@ class Reader:
                     # A static of a function is taken as set up: it is from the second call on.
                     self.assumed.add("its statics are taken as set up, as they are from the second call on")
                     return const(-1, 8 * n)
-                return self.global_value(at, n, name, s)
+                return self.load(s, "program", at - BASE, n)
             return const(int.from_bytes(self.a.read(at, n), "little"), 8 * n)
         # Read through one of two pointers: one of two values. Nobody reads through nothing.
         more = const(0, 64)
