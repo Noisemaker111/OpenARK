@@ -69,7 +69,7 @@ priv fn ArkServer.land_blow(mut srv: ArkServer, victim: u64, attacker: i32, dama
     if damage <= 0.0f32 || srv.gameplay.is_dead[victim] != 0u8 || (!speaks && srv.gameplay.bp_hooked[victim] == 0u8 && !srv.hears_blows(victim) && srv.buffed_body(victim).is_none()) {
         return apply_final_damage(mut srv.actors, mut srv.gameplay, victim, attacker, damage, damage * torpor_share + torpor)
     }
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     if !kind.is_empty() {
         let roots = srv.dino_registry.roots.clone()
         let failed: Option<str> = try { rt.load_with_needs(roots, kind)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }

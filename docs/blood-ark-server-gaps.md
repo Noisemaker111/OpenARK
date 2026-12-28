@@ -595,3 +595,12 @@ and no stock client.
 group names in `dino_order_groups.blood`, the tribe governance names in `tribe_governance.blood` and the folder
 names in `custom_folders.blood`). A name two classes share counts only for the class whose call is
 handled.
+
+## What comes into a part a script listens on
+
+Structures, buffs, the map's own actors and those scripts spawn hear who comes into their balls, boxes and capsules
+(`touches.blood`, `blood-ark-bpvm/touch_parts.blood`): bindings, shapes, places and which bodies count are read from the
+cooked class and, for the map's actors, from the level. Not there yet: parts shaped by a mesh or a brush (each is named in the
+log as `touch:`), parts of creatures and projectiles, things other than survivors and creatures coming in, answers a script
+changes while it runs, and the tilt of a structure set on a slope. Who is where is looked at every fourth tick; ARK looks at
+every move.

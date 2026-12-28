@@ -27,6 +27,12 @@ pub struct TouchParts {
     pub unread: Vec<str>
 }
 
+/// What a map sets on one part of an actor it holds, over what the class has.
+pub struct PlacedPart {
+    pub name: str
+    pub set: Vec<PropertyEntry>
+}
+
 /// One class's file, opened.
 priv struct OpenClass {
     pkg: ParsedPkg
@@ -72,6 +78,19 @@ priv struct FoundPart {
     set: Vec<PropertyEntry>
     class: str
     parent: str
+}
+
+/// Finds a part of a class, with what the map sets on it when `placed` has that.
+priv fn part_with(line: Vec<OpenClass>, placed: Vec<PlacedPart>, name: str) -> Option<FoundPart> fails { LoaderError } {
+    let .Some(found) = find_part(line, name)? else { return .None }
+    for i in 0..placed.len() {
+        if !eq_ignore_ascii_case(placed[i].name, name) { continue }
+        let set: Vec<PropertyEntry> = []
+        for k in 0..placed[i].set.len() { let own = placed[i].set[k]; set.push(PropertyEntry { name: own.name.clone(), val: laid_over(value_of(found.set, own.name), own.val) }) }
+        for k in 0..found.set.len() { if value_of(placed[i].set, found.set[k].name) is .None { set.push(found.set[k].clone()) } }
+        return .Some(FoundPart { set: move set, class: found.class.clone(), parent: found.parent.clone() })
+    }
+    .Some(move found)
 }
 
 /// Finds a part among those the class's construction script makes, or those its native class does.
@@ -171,9 +190,15 @@ priv fn form_of(class: str, set: Vec<PropertyEntry>) -> Option<(TouchForm, Vec3)
 
 priv fn fn_or(v: Value, otherwise: f32) -> f32 { if v is .None { otherwise } else { v.as_f32() } }
 
-/// Every part a class listens on. `files` are its cooked files, the most derived first.
+/// A root part's place is its actor's; only its size is its own, and that of an actor of a map is in the actor's place already.
+priv fn root_place(own: Transform, in_map: bool) -> Transform {
+    Transform { translation: Vec3.zero(), rotation: Transform.identity().rotation, scale3d: if in_map { Vec3.new(1.0f32, 1.0f32, 1.0f32) } else { own.scale3d } }
+}
+
+/// Every part a class listens on. `files` are its cooked files, the most derived first; `placed` is what a map sets on the parts
+/// of one actor it holds, none for an actor made while the game runs.
 /// @derived UE4.5 UComponentDelegateBinding ComponentDelegateBindings: ComponentPropertyName, DelegatePropertyName, FunctionNameToBind
-pub fn touch_parts(move files: Vec<Vec<u8>>) -> TouchParts fails { LoaderError } {
+pub fn touch_parts(files: Vec<Vec<u8>>, placed: Option<Vec<PlacedPart>>) -> TouchParts fails { LoaderError } {
     let out = TouchParts { parts: [], unread: [] }
     let line: Vec<OpenClass> = []
     let listens = false
@@ -197,6 +222,8 @@ pub fn touch_parts(move files: Vec<Vec<u8>>) -> TouchParts fails { LoaderError }
         }
     }
     if bound.is_empty() { return out }
+    let in_map = placed.is_some()
+    let set_there = match placed { .Some(p) => p.clone(), .None => [] }
     let native_root = root_of(line)?
     let root = if native_root.is_empty() { made_root_of(line)? } else { native_root }
     for b in 0..bound.len() {
@@ -204,17 +231,17 @@ pub fn touch_parts(move files: Vec<Vec<u8>>) -> TouchParts fails { LoaderError }
         let known: Option<u64> = for p in 0..out.parts.len() { if out.parts[p].name == name { break .Some(p) } } else { .None }
         if known is .Some(p) { if begins { out.parts[p].begins.push(script) } else { out.parts[p].ends.push(script) }; continue }
         if out.unread.contains(name) { continue }
-        let .Some(found) = find_part(line, name)? else { out.unread.push(name); continue }
+        let .Some(found) = part_with(line, set_there, name)? else { out.unread.push(name); continue }
         let .Some((form, size)) = form_of(found.class, found.set) else { out.unread.push(name); continue }
         let at = own_place(found.set)
-        if name == root { at = Transform { translation: Vec3.zero(), rotation: Transform.identity().rotation, scale3d: at.scale3d } }
+        if name == root { at = root_place(at, in_map) }
         let (above, seen) = (found.parent.clone(), 0u64)
         if above.is_empty() && name != root { above = root.clone() }
         while !above.is_empty() && name != root && seen < 16u64 {
             seen += 1u64
-            let .Some(over) = find_part(line, above)? else { break }
+            let .Some(over) = part_with(line, set_there, above)? else { break }
             let on = own_place(over.set)
-            if above == root { on = Transform { translation: Vec3.zero(), rotation: Transform.identity().rotation, scale3d: on.scale3d } }
+            if above == root { on = root_place(on, in_map) }
             at = compose_transforms(at, on)
             if above == root { break }
             above = if over.parent.is_empty() { root.clone() } else { over.parent.clone() }
@@ -287,5 +314,16 @@ pub fn TouchPart.holds(p: TouchPart, owner: Transform, body: Vec3, radius: f32, 
             }
             from_box(plus(a, way, (from + to) * 0.5f32), sides) <= radius * radius
         }
+    }
+}
+
+/// Tells an actor's scripts that `who` came into one of its parts, or went out.
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::BeginComponentOverlap (0x02644000), EndComponentOverlap (0x026442d0): the other actor, its part, which body of it; a begin also whether a move swept it there, and where
+pub fn ArkNativeHost.part_feels(mut host: ArkNativeHost, owner: ObjectId, part: TouchPart, who: ObjectId, comes: bool) {
+    let its: Value = .Object(host.held(who, "CapsuleComponent").as_object())
+    let scripts = if comes { part.begins } else { part.ends }
+    for i in 0..scripts.len() {
+        if !host.is_valid_object(owner) { return }
+        let _ = if comes { host.raise(owner, scripts[i], [.Object(.Some(who)), its.clone(), .Int(0i32), .Bool(false), empty_hit_result_value()]) } else { host.raise(owner, scripts[i], [.Object(.Some(who)), its.clone(), .Int(0i32)]) }
     }
 }
