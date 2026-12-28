@@ -73,6 +73,7 @@ pub const DXBC_OP_IMAD: u32 = 35u32
 pub const DXBC_OP_IMAX: u32 = 36u32
 pub const DXBC_OP_IMIN: u32 = 37u32
 pub const DXBC_OP_IMUL: u32 = 38u32
+pub const DXBC_OP_UDIV: u32 = 78u32
 pub const DXBC_OP_INE: u32 = 39u32
 pub const DXBC_OP_INEG: u32 = 40u32
 pub const DXBC_OP_ISHL: u32 = 41u32
@@ -303,6 +304,8 @@ pub struct DxbcCsState {
     pub tg_y: u32
     pub tg_z: u32
     pub uav_mask: u32
+    /// `dcl_uav_typed` resource dimension per `u#` (2 = 1D, 3 = 2D, 5 = 3D).
+    pub uav_dim: Vec<u32>
     pub tgsm_stride: Vec<u32>
     pub tgsm_count: Vec<u32>
     pub tgsm_is_raw: Vec<bool>
@@ -315,6 +318,7 @@ pub fn DxbcCsState.empty() -> DxbcCsState {
         tg_y: 0u32,
         tg_z: 0u32,
         uav_mask: 0u32,
+        uav_dim: Vec.filled(16u64, 3u32),
         tgsm_stride: Vec.filled(8u64, 0u32),
         tgsm_count: Vec.filled(8u64, 0u32),
         tgsm_is_raw: Vec.filled(8u64, false),
@@ -617,6 +621,7 @@ pub fn dxbc_cs_prescan_decl(mut cs: DxbcCsState, words: [u32], pos: u64, ilen: u
         if dxbc_decode_operand(words, pos, ilen, mut at) is .Some(d) {
             if d.n_idx >= 1u32 && d.idx0.imm < 16u32 {
                 cs.uav_mask = cs.uav_mask | (1u32 << d.idx0.imm)
+                cs.uav_dim[d.idx0.imm.to_u64()] = (words[pos] >> 11u32) & 0x1fu32
             }
         }
     } else if op == DXBC_OP_DCL_TGSM_RAW && ilen >= 4u64 {

@@ -125,45 +125,6 @@ pub fn HostLaunchPlan.clone_plan(p: HostLaunchPlan) -> HostLaunchPlan {
     }
 }
 
-/// Supported safe subcommands for inspecting an installed Steam Workshop mod in `openark-blood-studio`.
-@derive(Copy, Eq, Show)
-pub enum StudioInspectMode {
-    ModGallery
-    ValidateMod
-}
-
-pub fn StudioInspectMode.as_str(m: StudioInspectMode) -> str {
-    match m {
-        .ModGallery => "mod-gallery"
-        .ValidateMod => "validate-mod"
-    }
-}
-
-/// Validated launch plan for inspecting an installed Steam Workshop mod in `openark-blood-studio.exe`.
-pub struct StudioLaunchPlan {
-    pub mod_id: u64
-    pub mode: StudioInspectMode
-    pub studio_bin_found: bool
-    pub studio_bin_path: Option<str>
-    pub studio_bin_source: str
-    pub argv: Vec<str>
-    pub command_preview: str
-}
-
-pub fn StudioLaunchPlan.clone_plan(p: StudioLaunchPlan) -> StudioLaunchPlan {
-    let args: Vec<str> = []
-    for a in p.argv { args.push(a.clone()) }
-    StudioLaunchPlan {
-        mod_id: p.mod_id
-        mode: p.mode
-        studio_bin_found: p.studio_bin_found
-        studio_bin_path: p.studio_bin_path.clone()
-        studio_bin_source: p.studio_bin_source.clone()
-        argv: args
-        command_preview: p.command_preview.clone()
-    }
-}
-
 priv fn tool_fs_exists(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
 }
@@ -196,6 +157,7 @@ pub struct ToolSearchEnv {
     pub studio_bin_env: Option<str> = .None
     pub user_home: Option<str> = .None
     pub path_env: Option<str> = .None
+    pub local_app_data: Option<str> = .None
 }
 
 pub fn ToolSearchEnv.clone_env(e: ToolSearchEnv) -> ToolSearchEnv {
@@ -205,6 +167,7 @@ pub fn ToolSearchEnv.clone_env(e: ToolSearchEnv) -> ToolSearchEnv {
         studio_bin_env: e.studio_bin_env.clone()
         user_home: e.user_home.clone()
         path_env: e.path_env.clone()
+        local_app_data: e.local_app_data.clone()
     }
 }
 
@@ -220,6 +183,7 @@ pub fn capture_tool_search_env() -> ToolSearchEnv needs { std.sys.Env } {
         studio_bin_env: std.sys.Env.var("OPENARK_STUDIO_BIN")
         user_home: home
         path_env: std.sys.Env.var("PATH")
+        local_app_data: std.sys.Env.var("LOCALAPPDATA")
     }
 }
 
@@ -283,10 +247,26 @@ pub fn detect_local_tool_with_env(
     DetectedTool {}
 }
 
-/// Detects local `blood-ark-client.exe` in app dir, `~/.cache/blood-bins/`, or `PATH`.
+/// Finds `blood-ark-client.exe`. A packaged release takes only an explicit override, the copy beside OpenARK.exe,
+/// or its own pinned download: a stale developer build elsewhere on the PC never wins.
+pub fn detect_blood_ark_client_with_env(env: ToolSearchEnv) -> DetectedTool needs { std.sys.Fs, WinHostSys } {
+    let pinned = client_is_pinned()
+    let found = detect_local_tool_with_env(
+        "blood-ark-client.exe",
+        env.client_bin_env.clone(),
+        if pinned { .None } else { env.user_home.clone() },
+        if pinned { .None } else { env.path_env.clone() },
+    )
+    if !pinned || (found.found && (found.source == "env" || found.source == "app_dir")) { return found }
+    if env.local_app_data is .Some(la) {
+        let exe = managed_client_exe(la)
+        if tool_fs_exists(exe) { return DetectedTool { found: true, path: .Some(exe), source: "download" } }
+    }
+    DetectedTool {}
+}
+
 pub fn detect_blood_ark_client() -> DetectedTool needs { std.sys.Fs, std.sys.Env, WinHostSys } {
-    let env = capture_tool_search_env()
-    detect_local_tool_with_env("blood-ark-client.exe", env.client_bin_env, env.user_home, env.path_env)
+    detect_blood_ark_client_with_env(capture_tool_search_env())
 }
 
 /// Detects local `blood-ark-server.exe` in app dir, `~/.cache/blood-bins/`, or `PATH`.
@@ -1357,110 +1337,6 @@ pub fn format_verify_live_host_json(rep: LiveHostVerifyReport) -> str {
         w.field_u64("total_ms", rep.total_ms)
     }
     w.finish()
-}
-
-/// Builds a strictly argument-validated launch plan for `openark-blood-studio.exe`:
-/// `openark-blood-studio mod-gallery --mod-id <id>` or `validate-mod --mod-id <id>`.
-/// Strictly rejects non-numeric mod IDs and any shell metacharacters.
-pub fn build_studio_launch_plan(
-    mod_id_raw: str,
-    mode: StudioInspectMode,
-    tool: DetectedTool,
-    ark_dir: Option<str>,
-    out_png: Option<str>,
-) -> Result<StudioLaunchPlan, str> {
-    let mod_id = match validate_workshop_mod_id_str(mod_id_raw) {
-        .Ok(v) => v
-        .Err(e) => return .Err(e)
-    }
-
-    let argv: Vec<str> = [
-        mode.as_str(),
-        "--mod-id",
-        "${mod_id}",
-    ]
-    if ark_dir is .Some(adir) {
-        let clean_ark = adir.trim()
-        if !clean_ark.is_empty() {
-            match validate_host_save_dir(clean_ark) {
-                .Ok(v) => {
-                    argv.push("--ark-dir")
-                    argv.push(v)
-                }
-                .Err(e) => return .Err(e)
-            }
-        }
-    }
-    if mode == .ModGallery {
-        if out_png is .Some(op) {
-            let clean_out = op.trim()
-            if !clean_out.is_empty() {
-                match validate_host_save_dir(clean_out) {
-                    .Ok(v) => {
-                        argv.push("--out")
-                        argv.push(v)
-                    }
-                    .Err(e) => return .Err(e)
-                }
-            }
-        }
-    }
-
-    let display_exe = match tool.path {
-        .Some(p) => p.clone()
-        .None => "openark-blood-studio.exe"
-    }
-    let command_preview = format_windows_cmdline(display_exe, argv)
-
-    .Ok(StudioLaunchPlan {
-        mod_id
-        mode
-        studio_bin_found: tool.found
-        studio_bin_path: tool.path.clone()
-        studio_bin_source: tool.source.clone()
-        argv
-        command_preview
-    })
-}
-
-/// Serializes `StudioLaunchPlan` as clean machine-readable JSON for `--dry-run-studio`.
-pub fn format_studio_launch_plan_json(plan: StudioLaunchPlan) -> str {
-    let w = std.json.Writer.with_capacity(512u64)
-    w.object { mut w =>
-        w.field_bool("ok", true)
-        w.field_bool("dry_run", true)
-        w.field_u64("mod_id", plan.mod_id)
-        w.field_str("action", plan.mode.as_str())
-        w.field_bool("studio_bin_found", plan.studio_bin_found)
-        match plan.studio_bin_path {
-            .Some(p) => w.field_str("studio_bin_path", p)
-            .None => { w.key("studio_bin_path"); w.null() }
-        }
-        w.field_str("studio_bin_source", plan.studio_bin_source)
-        w.field_array("argv") { mut w =>
-            for a in plan.argv { w.str(a) }
-        }
-        w.field_str("command_preview", plan.command_preview)
-    }
-    w.finish()
-}
-
-/// Launches `openark-blood-studio.exe` directly via `CreateProcessW` (zero shell) using a validated `StudioLaunchPlan`.
-pub fn execute_studio_launch(plan: StudioLaunchPlan, dry_run: bool) -> Result<str, str>
-    needs { WinHostSys }
-{
-    if dry_run {
-        return .Ok("Dry-run Studio command: ${plan.command_preview}")
-    }
-    let .Some(exe) = plan.studio_bin_path else {
-        return .Err("openark-blood-studio.exe not found in app dir, ~/.cache/blood-bins/, or PATH. Command: ${plan.command_preview}")
-    }
-    let cmdline = format_windows_cmdline(exe, plan.argv)
-    let cwd = parent_dir_of(exe) ?? ""
-    match win_spawn_process(exe, cmdline, cwd, false) {
-        .Ok(pid) => .Ok("Launched Studio (PID ${pid}) for Workshop Mod ${plan.mod_id}: ${plan.command_preview}")
-        .Err(rc) => .Err("Could not launch openark-blood-studio.exe (Win32 error ${rc}).")
-    }
 }
 
 /// Encodes `HostPresetsStore` as clean pretty-printed JSON for `%APPDATA%\OpenARK\hosts.json`.

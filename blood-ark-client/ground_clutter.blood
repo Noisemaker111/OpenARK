@@ -14,11 +14,9 @@ namespace blood_ark_client
 /// Tile edge in UE units. @derived FGroundClutterSceneProxy::BaseDrawCommandlistWrapper (ShooterGame.pdb)
 pub const CLUTTER_TILE_UU: f32 = 10000.0f32
 
-/// `r.GroundClutterRadius` default. @derived `CVarGroundClutterRadius` initializer (ShooterGame.pdb)
-pub const CLUTTER_RADIUS_UU: f32 = 10000.0f32
-
-/// `r.GroundClutterQuality` of `[GroundClutterQuality@2]` (High). @derived Engine/Config/BaseScalability.ini
-pub const CLUTTER_QUALITY_HIGH: f32 = 0.75f32
+/// Radius stock's generator runs with at Epic clutter quality: `cb0[113].y` of its dispatches, which
+/// also keep the cooked densities unscaled. @derived TGenerateClutterCS constants (stock Epic frame)
+pub const CLUTTER_RADIUS_UU: f32 = 20000.0f32
 
 /// Candidates per tile at density 1. @derived FGroundClutterRenderData::FMeshLayerResource::FMeshLayerResource
 pub const CLUTTER_MAX_PER_TILE: u64 = 6144u64
@@ -319,7 +317,7 @@ priv fn load_clutter_land(
             let wi = al.tex_index.to_u64()
             if wi >= weights.len() { continue }
             let id = for k in 0..id_names.len() {
-                if id_names[k] == meta.names[ai] { break id_values[k] }
+                if id_names[k] == meta.packages[ai] { break id_values[k] }
             } else {
                 0u64
             }
@@ -377,6 +375,7 @@ priv fn generate_clutter(
     land: ClutterLand,
     random: [u8],
     layer: ClutterMeshLayer,
+    mesh_index: u64,
     layer_id: u64,
     mesh_radius_uu: f32,
     view_x: f32,
@@ -389,10 +388,11 @@ priv fn generate_clutter(
     mut near: ClutterBucket,
     mut far: ClutterBucket,
 ) {
-    let density = layer.density * CLUTTER_QUALITY_HIGH
+    let density = layer.density
     if density <= 0.0f32 { return }
     let max_count = std.f32.clamp(density * CLUTTER_MAX_PER_TILE.to_f32(), 1.0f32, CLUTTER_MAX_PER_TILE.to_f32()).to_u64()
-    let row = if density >= 1.0f32 { 0u64 } else { layer.seed }
+    // `cb0[6].x` of every stock dispatch: the mesh's place in its component, not `GenerationSeed`.
+    let row = if density >= 1.0f32 { 0u64 } else { mesh_index % CLUTTER_RANDOM_ROWS }
     // Each of the 1024 threads emits six candidates.
     let candidates = clutter_min((max_count + 5u64) / 6u64 * 6u64, CLUTTER_MAX_PER_TILE)
     let min_size = std.f32.max(layer.min_size, 0.01f32) * 1.585f32
@@ -408,13 +408,11 @@ priv fn generate_clutter(
         for tile_j in 0..tiles {
             let tile_y = first_y + tile_j.to_f32() * CLUTTER_TILE_UU
             for c in 0..candidates {
-                // Loads past the texture return zero, so seeds >= 5 stack on one spot, as in stock.
-                let inside = row < CLUTTER_RANDOM_ROWS
-                let at = if inside { (row * CLUTTER_MAX_PER_TILE + c) * 4u64 } else { 0u64 }
-                let r0 = if inside { random[at].to_f32() / 255.0f32 } else { 0.0f32 }
-                let r1 = if inside { random[at + 1u64].to_f32() / 255.0f32 } else { 0.0f32 }
-                let r2 = if inside { random[at + 2u64].to_f32() / 255.0f32 } else { 0.0f32 }
-                let r3 = if inside { random[at + 3u64].to_f32() / 255.0f32 } else { 0.0f32 }
+                let at = (row * CLUTTER_MAX_PER_TILE + c) * 4u64
+                let r0 = random[at].to_f32() / 255.0f32
+                let r1 = random[at + 1u64].to_f32() / 255.0f32
+                let r2 = random[at + 2u64].to_f32() / 255.0f32
+                let r3 = random[at + 3u64].to_f32() / 255.0f32
                 let lx = (r2 - 0.5f32) * 0.003922f32 + r0
                 let ly = (r3 - 0.5f32) * 0.003922f32 + r1
                 let wx = lx * CLUTTER_TILE_UU + tile_x
@@ -620,6 +618,7 @@ priv fn append_clutter_mesh(
     land: ClutterLand,
     random: [u8],
     layer: ClutterMeshLayer,
+    mesh_index: u64,
     layer_id: u64,
     view_x: f32,
     view_y: f32,
@@ -640,7 +639,7 @@ priv fn append_clutter_mesh(
     let near = new_clutter_bucket()
     let far = new_clutter_bucket()
     generate_clutter(
-        land, random, layer, layer_id, mesh_radius,
+        land, random, layer, mesh_index, layer_id, mesh_radius,
         view_x, view_y, view_z, render_x, render_y, render_z, world_scale, mut near, mut far,
     )
     let mat_refs = parse_static_mesh_mat_refs(pkg, sm_bytes.view_of())
@@ -681,7 +680,7 @@ pub fn load_island_ground_clutter(
         let buf = std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size) catch {
             std.sys.IoError { .. } => fail uerr("read failed: LandscapeLayerInfoObject")
         }
-        id_names.push(ex.object_name.clone())
+        id_names.push(referenced_object_package(pkg, i.to_i32() + 1i32))
         id_values.push(parse_landscape_info_id(pkg, buf.view_of()))
     }
     let reach = CLUTTER_RADIUS_UU + CLUTTER_TILE_UU
@@ -706,7 +705,7 @@ pub fn load_island_ground_clutter(
                 fail uerr("no export for clutter mesh ${layer.mesh_ref} '${pkg.resolve_object_name(layer.mesh_ref)}' root=${resolve_import_root_pkg(pkg, layer.mesh_ref)} exports=${pkg.exports.len()}")
             }
             append_clutter_mesh(
-                fd, pkg, file_size, mx, content_root, max_tex, land, random.view_of(), layer, set.layer_id,
+                fd, pkg, file_size, mx, content_root, max_tex, land, random.view_of(), layer, mi, set.layer_id,
                 view_x, view_y, view_z, render_x, render_y, render_z, world_scale, mut batches,
             )?
         }

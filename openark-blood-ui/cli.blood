@@ -40,7 +40,6 @@ Usage:
   OpenARK.exe --tiny-status|--tiny-install [--tiny-dir D] [--steam-root S]
   OpenARK.exe --dry-run-launch [--server host:port] [--engine auto|steam|blood-client] [--map MapName]
   OpenARK.exe --dry-run-host [--name Name] [--map MapName] [--mods csv] [--game-port P] [--query-port P] [--rcon-port P]
-  OpenARK.exe --dry-run-studio --mod-id <id> [--mode mod-gallery|validate-mod]
   OpenARK.exe --dry-run-slice [--map MapName] [--time-of-day H] [--drop-asset path.uasset] [--show-hud] [--window] [--connect host:port]
   OpenARK.exe --join <host:port|steam://connect/...|openark://join/...> [--dry-run]
   OpenARK.exe --import-cluster <openark://cluster/...|json> [--dry-run]
@@ -262,62 +261,6 @@ pub fn run_dry_run_host_cli(args: Vec<str>) -> u8
     let bytes = std.bytes.of_str(line)
     let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
     if failed { 2u8 } else { 0u8 }
-}
-
-/// Strictly validates `--mod-id <id>` and prints the safe `openark-blood-studio.exe` launch plan as JSON
-/// without spawning Studio (`--dry-run-studio --mod-id 731604991 [--mode mod-gallery|validate-mod]`).
-pub fn run_dry_run_studio_cli(args: Vec<str>) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
-{
-    let mod_id_raw = find_flag_value(args, "--mod-id") ?? ""
-    let mode: StudioInspectMode = if has_flag(args, "--validate-mod") {
-        .ValidateMod
-    } else if find_flag_value(args, "--mode") is .Some(m) {
-        let low = ascii_lower(m.trim())
-        if low == "validate-mod" {
-            .ValidateMod
-        } else if low == "mod-gallery" {
-            .ModGallery
-        } else {
-            let w = std.json.Writer.with_capacity(256u64)
-            w.object { mut w =>
-                w.field_bool("ok", false)
-                w.field_bool("dry_run", true)
-                w.field_str("error", "Invalid Studio mode '${m}'. Allowed modes: mod-gallery, validate-mod.")
-            }
-            let out_line = "${w.finish()}\n"
-            let bytes = std.bytes.of_str(out_line)
-            let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
-            return 2u8
-        }
-    } else {
-        .ModGallery
-    }
-
-    let out_png = find_flag_value(args, "--out")
-    let cfg = match resolve_config_path() {
-        .Some(p) => load_config_from(p)
-        .None => AppConfig {}
-    }
-    let det = detect_steam_install_with_override(std.sys.Env.var("LOCALAPPDATA"), cfg.custom_ark_dir)
-    let studio_tool = detect_blood_studio()
-
-    let (json, exit_code) = match build_studio_launch_plan(mod_id_raw, mode, studio_tool, det.ark_dir, out_png) {
-        .Ok(plan) => (format_studio_launch_plan_json(plan), 0u8)
-        .Err(e) => {
-            let w = std.json.Writer.with_capacity(256u64)
-            w.object { mut w =>
-                w.field_bool("ok", false)
-                w.field_bool("dry_run", true)
-                w.field_str("error", e)
-            }
-            (w.finish(), 2u8)
-        }
-    }
-    let line = "${json}\n"
-    let bytes = std.bytes.of_str(line)
-    let _ = try { std.sys.Stdio.write_out(bytes.view_of())? } catch { std.sys.IoError { .. } => return 4u8 }
-    exit_code
 }
 
 /// Validates and prints the Mod Studio 1:1 world-slice launch plan (`blood-ark-client.exe slice`) as JSON

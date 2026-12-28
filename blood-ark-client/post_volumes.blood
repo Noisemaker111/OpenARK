@@ -99,7 +99,7 @@ priv fn pv_vec3(d: [u8], at: u64) -> math.Vec3 {
 /// The `/Game/...` package of a referenced object: its outer, whether imported or (as in this
 /// seek-free map) force-exported into the package itself.
 /// @derived FPropertyTag serialization (ShooterGame.exe), SeekFree theisland.umap
-priv fn pv_object_package(pkg: Ue4Package, index: i32) -> str {
+pub fn referenced_object_package(pkg: Ue4Package, index: i32) -> str {
     if index < 0i32 {
         let i = (-index - 1i32).to_u64()
         return if i < pkg.imports.len() { pkg.resolve_object_name(pkg.imports[i].outer) } else { "" }
@@ -126,7 +126,7 @@ priv fn pv_read_settings(pkg: Ue4Package, d: [u8], at: u64, mut v: PostVolume) {
         } else if t.name == "FilmShadowTint" && t.size >= 12u64 {
             v.shadow_tint = .Some((pv_f32(d, t.at), pv_f32(d, t.at + 4u64), pv_f32(d, t.at + 8u64)))
         } else if t.name == "ColorGradingLUT" && t.size >= 4u64 {
-            v.lut = pv_object_package(pkg, std.bytes.load_i32_le(d, t.at))
+            v.lut = referenced_object_package(pkg, std.bytes.load_i32_le(d, t.at))
         }
     }
 }

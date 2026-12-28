@@ -7,41 +7,21 @@ priv const FILE_SHARE_READ_WRITE: u32 = 3u32
 priv const CREATE_ALWAYS: u32 = 2u32
 priv const FILE_ATTRIBUTE_NORMAL: u32 = 128u32
 priv const STD_ERROR_HANDLE: u32 = 4294967284u32
-priv const INVALID_HANDLE: u64 = 18446744073709551615u64
 priv const PROCESS_QUERY_LIMITED: u32 = 4096u32
 priv const STILL_ACTIVE: u32 = 259u32
 
-@target(os = "windows")
-pub shareable extern service WinProcSys {
-    fn create_file(@ptr name: [u8], access: u32, share: u32, security: u64, disposition: u32, flags: u32, template: u64) -> u64 = "CreateFileW"
-    fn set_std_handle(which: u32, handle: u64) -> i32 = "SetStdHandle"
-    fn open_process(access: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess"
-    fn exit_code(handle: u64, mut code: u32) -> i32 = "GetExitCodeProcess"
-    fn close_handle(handle: u64) -> i32 = "CloseHandle"
-}
-
 /// Sends this process's crash output (a Blood panic or a native fault) to `<dir>\app-stderr.txt`;
 /// the next start turns it into the crash report.
-pub fn arm_crash_capture(dir: str) -> bool needs { std.sys.Fs, WinProcSys } {
+pub fn arm_crash_capture(dir: str) -> bool needs { std.sys.Fs, WinHostSys } {
     let ready = try {
         std.sys.Fs.make_dir_all(dir)?
         true
     } catch { std.sys.IoError { .. } => false }
     if !ready { return false }
-    let wide = std.bytes.Bytes.new()
-    for c in "${dir}\\app-stderr.txt".chars() {
-        if c < 65536u32 {
-            wide.push_u16_le((c & 65535u32).to_u16())
-        } else {
-            let v = c - 65536u32
-            wide.push_u16_le((55296u32 + (v >> 10u32)).to_u16())
-            wide.push_u16_le((56320u32 + (v & 1023u32)).to_u16())
-        }
-    }
-    wide.push_u16_le(0u16)
-    let handle = WinProcSys.create_file(wide.view_of(), GENERIC_WRITE, FILE_SHARE_READ_WRITE, 0u64, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0u64)
-    if handle == INVALID_HANDLE { return false }
-    WinProcSys.set_std_handle(STD_ERROR_HANDLE, handle) != 0i32
+    let wide = win_wide_str("${dir}\\app-stderr.txt")
+    let handle = WinHostSys.create_file(wide.view_of(), GENERIC_WRITE, FILE_SHARE_READ_WRITE, .None, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0u64)
+    if handle == WIN_INVALID_HANDLE { return false }
+    WinHostSys.set_std_handle(STD_ERROR_HANDLE, handle) != 0i32
 }
 
 /// The game process the join watch holds open, so its exit code survives it.
@@ -51,28 +31,28 @@ pub struct ProcHold {
     pub handle: u64 = 0u64
 }
 
-pub fn ProcHold.follow(mut p: ProcHold, pid: u64) needs { WinProcSys } {
+pub fn ProcHold.follow(mut p: ProcHold, pid: u64) needs { WinHostSys } {
     if pid == p.pid || pid == 0u64 || pid > 4294967295u64 { return }
     p.release()
     p.pid = pid
-    p.handle = WinProcSys.open_process(PROCESS_QUERY_LIMITED, 0i32, pid.to_u32())
+    p.handle = WinHostSys.open_process(PROCESS_QUERY_LIMITED, 0i32, pid.to_u32())
 }
 
-pub fn ProcHold.ended_with(p: ProcHold) -> Option<i64> needs { WinProcSys } {
+pub fn ProcHold.ended_with(p: ProcHold) -> Option<i64> needs { WinHostSys } {
     if p.handle == 0u64 { return .None }
-    let code = 0u32
-    if WinProcSys.exit_code(p.handle, mut code) == 0i32 || code == STILL_ACTIVE { return .None }
-    .Some(code.to_i64())
+    let code = WinU32 {}
+    if WinHostSys.exit_code(p.handle, mut code) == 0i32 || code.value == STILL_ACTIVE { return .None }
+    .Some(code.value.to_i64())
 }
 
-pub fn ProcHold.release(mut p: ProcHold) needs { WinProcSys } {
-    if p.handle != 0u64 { let _ = WinProcSys.close_handle(p.handle) }
+pub fn ProcHold.release(mut p: ProcHold) needs { WinHostSys } {
+    if p.handle != 0u64 { let _ = WinHostSys.close_handle(p.handle) }
     p.handle = 0u64
     p.pid = 0u64
 }
 
 /// Looks at the watched join once a second. True when the screen changed.
-pub fn poll_game_watch(mut s: AppState, mut hold: ProcHold, now_ns: u64, running: bool) -> bool needs { std.sys.Fs, WinProcSys, std.sys.Clock } {
+pub fn poll_game_watch(mut s: AppState, mut hold: ProcHold, now_ns: u64, running: bool) -> bool needs { std.sys.Fs, WinHostSys, std.sys.Clock } {
     let .Some(watch) = std.mem.replace(mut s.game, .None) else { return false }
     if now_ns < watch.next_ns || watch.finished() {
         s.game = .Some(move watch)

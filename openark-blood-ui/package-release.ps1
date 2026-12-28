@@ -46,6 +46,21 @@ function Assert-ZeroPersonalLeaks {
     }
 }
 
+# A desktop app, not a console program: double-clicking OpenARK.exe must not open a terminal window.
+# Blood's manifest refuses linker flags, so set the PE subsystem (2 = Windows GUI) on the linked exe.
+function Set-GuiSubsystem {
+    param([string]$Path)
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $pe = [System.BitConverter]::ToInt32($bytes, 0x3C)
+    # "PE\0\0" (4) + COFF header (20) + offset of Subsystem in the optional header (68).
+    $at = $pe + 92
+    if ([System.BitConverter]::ToUInt32($bytes, $pe) -ne 0x4550 -or $bytes[$at] -notin 2, 3) {
+        throw "Not a Windows executable: $Path"
+    }
+    $bytes[$at] = 2
+    [System.IO.File]::WriteAllBytes($Path, $bytes)
+}
+
 if (-not $SourceDir) { $SourceDir = $PSScriptRoot }
 $SourceDir = (Resolve-Path $SourceDir).Path
 if ($Bundle) { $Bundle = (Resolve-Path $Bundle).Path }
@@ -122,6 +137,21 @@ $origLoc = Get-Location
 try {
     Set-Location $BuildDir
 
+    # The client ships with the app: build it first, and pin its hashes into the app's build mirror.
+    Write-Host "      Building blood-ark-client.exe and staging wgpu_native.dll..."
+    & (Join-Path $SourceDir "package-client.ps1") -BuildDir "$BuildDir-client" -ReleaseDir $ReleaseDir
+    $pinsPath = Join-Path $BuildDir "client_pins.blood"
+    $pins = Get-Content -Path $pinsPath -Raw -Encoding UTF8
+    foreach ($pin in @(@{ Name = "CLIENT_EXE_SHA256"; File = "blood-ark-client.exe" }, @{ Name = "CLIENT_WGPU_SHA256"; File = "wgpu_native.dll" })) {
+        $hash = (Get-FileHash (Join-Path $ReleaseDir $pin.File) -Algorithm SHA256).Hash.ToLowerInvariant()
+        $empty = "$($pin.Name): str = `"`""
+        if (-not $pins.Contains($empty)) { throw "client_pins.blood has no empty $($pin.Name) to fill" }
+        $pins = $pins.Replace($empty, "$($pin.Name): str = `"$hash`"")
+    }
+    [System.IO.File]::WriteAllText($pinsPath, $pins, [System.Text.UTF8Encoding]::new($false))
+    $clientAscii = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes((Join-Path $ReleaseDir "blood-ark-client.exe")))
+    Assert-ZeroPersonalLeaks -Label "blood-ark-client.exe binary" -Text $clientAscii
+
     & blood pkg fetch
     if ($LASTEXITCODE -ne 0) {
         throw "blood pkg fetch failed with exit code $LASTEXITCODE"
@@ -163,8 +193,9 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $builtExe)) {
         throw "blood build --release failed (exit=$LASTEXITCODE)"
     }
+    Set-GuiSubsystem -Path $builtExe
 
-    # Verify --version, --help, --dry-run-launch, --dry-run-host, and --dry-run-studio CLI gates
+    # Verify --version, --help, --dry-run-launch, and --dry-run-host CLI gates
     $gotVersion = (& $builtExe --version | Out-String).Trim()
     $expectedVersion = "OpenARK $appVersion"
     if ($gotVersion -ne $expectedVersion) {
@@ -184,15 +215,11 @@ try {
     if ($LASTEXITCODE -ne 0 -or $dryHost -notmatch '"ok":true' -or $dryHost -notmatch '"map":"Fjordur"') {
         throw "--dry-run-host verification failed (exit=$LASTEXITCODE): $dryHost"
     }
-    $dryStudio = (& $builtExe --dry-run-studio --mod-id 731604991 | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or $dryStudio -notmatch '"ok":true' -or $dryStudio -notmatch '"mod_id":731604991') {
-        throw "--dry-run-studio verification failed (exit=$LASTEXITCODE): $dryStudio"
-    }
     $rconSmoke = (& $builtExe --rcon-test | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or $rconSmoke -notmatch '"ok":true' -or $rconSmoke -notmatch '"rcon_test":true' -or $rconSmoke -notmatch '"multipacket_count":3') {
         throw "--rcon-test loopback Source RCON verification failed (exit=$LASTEXITCODE): $rconSmoke"
     }
-    Write-Host "      Verified CLI gates: --help, --dry-run-launch, --dry-run-host, --dry-run-studio & --rcon-test OK."
+    Write-Host "      Verified CLI gates: --help, --dry-run-launch, --dry-run-host & --rcon-test OK."
 
     # Run end-to-end live lifecycle check against staged blood-ark-server.exe when present
     $stagedServerExe = Join-Path $env:USERPROFILE ".cache\blood-bins\blood-ark-server.exe"

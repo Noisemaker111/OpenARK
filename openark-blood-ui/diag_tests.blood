@@ -207,7 +207,7 @@ test "consent and queue saved by the v0.1.x app carry over" {
 }
 
 test "the watched game's exit code is read after it ends" {
-    provide { std.sys.Host, WinHostSys, WinProcSys } {
+    provide { std.sys.Host, WinHostSys } {
         let started = win_spawn_process("C:\\Windows\\System32\\cmd.exe", "cmd.exe /d /c \"ping -n 2 127.0.0.1 >nul & exit 7\"", "", true)
         if started is .Ok(pid) {
             let hold = ProcHold {}

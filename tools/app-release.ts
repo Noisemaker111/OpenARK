@@ -135,6 +135,9 @@ export function expectedReleaseAssetNames(tag: string): string[] {
     `OpenARK-${tag}.exe`,
     "OpenARK.exe.sha256",
     `OpenARK-${tag}.exe.sha256`,
+    "blood-ark-client.exe",
+    "wgpu_native.dll",
+    "CLIENT-SHA256SUMS.txt",
     "ark-payload.dll",
     "ark-payload.manifest.json",
     "source-commit.txt",
@@ -169,6 +172,10 @@ export function verifyDownloadedGitHubReleaseDir(
   const pinnedVer = readFileSync(join(dir, `OpenARK-${want.tag}.exe.sha256`), "utf8").trim().split(/\s+/)[0]?.toLowerCase();
   if (pinnedPlain !== exeSha || pinnedVer !== exeSha) {
     return { ok: false, why: `sha256 manifest mismatch (${pinnedPlain?.slice(0, 12)} / ${pinnedVer?.slice(0, 12)} vs ${exeSha.slice(0, 12)})` };
+  }
+  for (const line of readFileSync(join(dir, "CLIENT-SHA256SUMS.txt"), "utf8").trim().split("\n")) {
+    const [sha, name] = line.trim().split(/\s+/);
+    if (!name || !names.includes(name) || sha256File(join(dir, name)) !== sha) return { ok: false, why: `client file does not match CLIENT-SHA256SUMS.txt: ${line}` };
   }
   const dllSha = sha256File(join(dir, "ark-payload.dll"));
   if (dllSha !== want.payloadDllSha256.toLowerCase()) {

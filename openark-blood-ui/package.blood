@@ -6,14 +6,104 @@ Package {
         Dep { name: "ui.tokens", source: .Blood }
         Dep { name: "ui.inbox", source: .Blood }
         Dep { name: "zip", source: .Blood }
+        Dep { name: "image", source: .Blood }
     ]
     toolchain: "0.0.21"
     ffi: Ffi {
-        symbols: ["openark_win_*", "CryptProtectData", "CryptUnprotectData", "LocalAlloc", "LocalFree", "RtlMoveMemory", "CreateFileW", "SetStdHandle", "OpenProcess", "GetExitCodeProcess", "CloseHandle"]
+        // The Windows entry points `win_sys.blood` calls; `@indirect` is the folder picker's COM calls.
+        symbols: [
+            "AssignProcessToJobObject",
+            "AttachConsole",
+            "BCryptCloseAlgorithmProvider",
+            "BCryptDecrypt",
+            "BCryptDestroyKey",
+            "BCryptGenerateSymmetricKey",
+            "BCryptOpenAlgorithmProvider",
+            "BCryptSetProperty",
+            "CloseClipboard",
+            "CloseHandle",
+            "CoCreateInstance",
+            "CoInitializeEx",
+            "CoTaskMemFree",
+            "CoUninitialize",
+            "CreateFileMappingW",
+            "CreateFileW",
+            "CreateJobObjectW",
+            "CreateMutexW",
+            "CreatePipe",
+            "CreateProcessW",
+            "CreateToolhelp32Snapshot",
+            "DeleteFileW",
+            "EmptyClipboard",
+            "FlushFileBuffers",
+            "GetClipboardData",
+            "GetCurrentProcessId",
+            "GetExitCodeProcess",
+            "GetLastError",
+            "GetModuleFileNameW",
+            "GetProcessHeap",
+            "GetStdHandle",
+            "GetTickCount64",
+            "GlobalAlloc",
+            "GlobalFree",
+            "GlobalLock",
+            "GlobalUnlock",
+            "HeapAlloc",
+            "HeapFree",
+            "IsClipboardFormatAvailable",
+            "MapViewOfFile",
+            "MoveFileExW",
+            "MultiByteToWideChar",
+            "OpenClipboard",
+            "OpenFileMappingW",
+            "OpenProcess",
+            "PeekNamedPipe",
+            "Process32FirstW",
+            "Process32NextW",
+            "ReadFile",
+            "RegGetValueW",
+            "ReleaseMutex",
+            "RemoveDirectoryW",
+            "RtlMoveMemory",
+            "SHBrowseForFolderW",
+            "SHCreateItemFromParsingName",
+            "SHGetPathFromIDListW",
+            "SetClipboardData",
+            "SetHandleInformation",
+            "SetInformationJobObject",
+            "SetStdHandle",
+            "ShellExecuteW",
+            "Sleep",
+            "TerminateProcess",
+            "UnmapViewOfFile",
+            "WaitForSingleObject",
+            "WideCharToMultiByte",
+            "WinHttpAddRequestHeaders",
+            "WinHttpCloseHandle",
+            "WinHttpConnect",
+            "WinHttpCrackUrl",
+            "WinHttpOpen",
+            "WinHttpOpenRequest",
+            "WinHttpQueryDataAvailable",
+            "WinHttpQueryHeaders",
+            "WinHttpReadData",
+            "WinHttpReceiveResponse",
+            "WinHttpSendRequest",
+            "WinHttpSetTimeouts",
+            "WriteFile",
+            "_wcsicmp",
+            "lstrlenW",
+            "memcpy",
+            "memmove",
+            "@indirect",
+            // `passwords.blood`: DPAPI.
+            "CryptProtectData",
+            "CryptUnprotectData",
+            "LocalAlloc",
+            "LocalFree",
+        ]
         windows: Link {
-            c_sources: ["native/openark_win.c"]
-            c_flags: ["-std=c23", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE", "-D_UNICODE"]
-            libs: ["winhttp", "advapi32", "shell32", "ole32", "user32", "uuid", "bcrypt", "crypt32", "kernel32"]
+            libs: ["winhttp", "advapi32", "shell32", "ole32", "user32", "uuid", "bcrypt", "crypt32"]
         }
     }
 }

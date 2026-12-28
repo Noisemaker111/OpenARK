@@ -1152,7 +1152,7 @@ test "host presets json round-trip, validation, and safe launch/rcon command bui
     assert validate_remote_panel_url("javascript:alert(1)").is_err()
 }
 
-test "studio mod inspect validator strictly enforces numeric mod ids and blocks shell injection" {
+test "workshop mod id validator strictly enforces numeric mod ids and blocks shell injection" {
     let .Ok(id) = validate_workshop_mod_id_str("731604991") else { assert false; return }
     assert id == 731604991u64
 
@@ -1168,27 +1168,6 @@ test "studio mod inspect validator strictly enforces numeric mod ids and blocks 
     assert validate_workshop_mod_id_str("abc123").is_err()
     assert validate_workshop_mod_id_str("9999999999999999").is_err()
 
-    let studio_tool = DetectedTool { found: true, path: .Some("C:\\OpenARK\\openark-blood-studio.exe"), source: "blood_bins" }
-
-    // mod-gallery plan
-    let .Ok(gplan) = build_studio_launch_plan("731604991", .ModGallery, studio_tool, .None, .None) else { assert false; return }
-    assert gplan.mod_id == 731604991u64
-    assert gplan.mode == .ModGallery
-    assert gplan.argv.len() == 3u64
-    assert gplan.argv[0] == "mod-gallery" && gplan.argv[1] == "--mod-id" && gplan.argv[2] == "731604991"
-    let gjson = format_studio_launch_plan_json(gplan)
-    assert gjson.contains("\"ok\":true") && gjson.contains("\"mod_id\":731604991") && gjson.contains("\"action\":\"mod-gallery\"")
-
-    // validate-mod plan
-    let .Ok(vplan) = build_studio_launch_plan("731604991", .ValidateMod, studio_tool, .None, .None) else { assert false; return }
-    assert vplan.mode == .ValidateMod
-    assert vplan.argv[0] == "validate-mod" && vplan.argv[1] == "--mod-id" && vplan.argv[2] == "731604991"
-    let vjson = format_studio_launch_plan_json(vplan)
-    assert vjson.contains("\"action\":\"validate-mod\"")
-
-    // Shell injection rejected in build_studio_launch_plan
-    assert build_studio_launch_plan("731604991;calc.exe", .ModGallery, studio_tool, .None, .None).is_err()
-    assert build_studio_launch_plan("731604991", .ModGallery, studio_tool, .Some("C:\\ARK;whoami"), .None).is_err()
 }
 
 test "host server tab state transitions and mods tab inspect in studio action" {
