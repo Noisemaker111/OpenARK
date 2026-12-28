@@ -266,10 +266,21 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     c.control(.Hello { is_little_endian: 1u8, client_info: "", remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
         remote_net_version: ARK_ENGINE_NET_VERSION_WIN, project_id: ark_project_id(), ark_build_id: ARK_BUILD_ID }, true)?
     let rx = std.bytes.Bytes.with_capacity(4096u64)
+    let giving_choice = false
     for turn in 1u64..=60u64 {
         let packets = c.conn.flush_net()
         for i in 0..packets.len() { let _ = std.sys.Net.send_to(fd, game, packets[i].bytes.view_of())? }
-        srv.poll_udp(qfd, gfd, turn)
+        let now = std.sys.Clock.wall().ns
+        let utc = (now / 1_000_000_000i64).to_u32()
+        let ms = turn * 1000u64
+        if giving_choice {
+            // The same clock and CRT draw are inputs to the stock function. No result comes from srv.
+            let draw = (now.to_u64() & 32767u64).to_u32()
+            c.events.push("draw\t$utc\t$ms\t$draw")
+            srv.wild.given.push(draw)
+            giving_choice = false
+        }
+        srv.poll_udp_dated(qfd, gfd, ms, utc)
         srv.replicate_tick(gfd)
         loop () {
             rx.clear()
@@ -279,7 +290,10 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
             for i in 0..packet.delivered_bunches.len() { c.receive(packet.delivered_bunches[i])? }
         }
         if c.pawn.is_valid() && c.possessed && c.stage == 3u8 { c.possession()?; return }
-        if c.stage == 2u8 && c.pc.is_valid() && c.ps.is_valid() && c.creation { c.create()? }
+        if c.stage == 2u8 && c.pc.is_valid() && c.ps.is_valid() && c.creation {
+            c.create()?
+            giving_choice = true
+        }
     }
     fail nerr("no possessed pawn after 60 network turns")
 }
