@@ -295,7 +295,7 @@ pub fn WornFiles.collection(mut w: WornFiles, master: UmgProps, state: [u8]) -> 
             if items[k] is .Struct { props } {
                 let .Some(o) = props.obj_opt("ParameterCollection") else { continue }
                 let (file, export) = w.find(0u64, o)?
-                let (p, _) = w.props(file, export)?
+                let p = w.props(file, export)?
                 if p.get_idx("StateId") is .Some(s) {
                     if p.entries[s].value is .Guid { v } { if v.view_of() != state { continue } } else { fail uerr("${o.name} does not say which it is") }
                 }
@@ -325,7 +325,7 @@ pub fn WornFiles.collection(mut w: WornFiles, master: UmgProps, state: [u8]) -> 
 
 priv fn LandDraw.collection(mut l: LandDraw, m: WornMaterial, state: [u8]) -> u64 needs { std.sys.Fs, WgpuFfi } fails { Ue4Error } {
     for i in 0..l.collections.len() { let (s, b) = l.collections[i]; if s.view_of() == state { return b } }
-    let v = l.files[0u64].collection(m.master, state)?
+    let v = l.files[0u64].collection(m.master.props, state)?
     let b = WgpuFfi.create_buffer(v.len() * 4u64, WGPU_BUF_UNIFORM | WGPU_BUF_COPY_DST)
     let _ = wgpu_write_f32s(b, v.view_of())
     l.collections.push((state.to_vec(), b))
@@ -464,7 +464,8 @@ priv fn land_constants(p: LandPiece, heights: f32) -> Vec<f32> {
 /// Makes what a piece is drawn with.
 /// @derived FMaterialShader::SetParameters, FMeshMaterialShader::SetMesh, SetShaderResourcesFromBuffer (ShooterGame.pdb)
 priv fn LandDraw.dress(mut l: LandDraw, at: u64) needs { std.sys.Env, std.sys.Fs, WgpuFfi } fails { Ue4Error } {
-    let m = l.files[0u64].worn(l.pieces[at].material)?
+    let m = l.files[0u64].worn(0u64, l.pieces[at].material)?
+    if m.shaders_file != 0u64 { fail uerr("the shaders of ${m.name} are not in the map") }
     let ci = l.compile(m.shaders_of)?
     let si = l.compiled[ci].shader
     let pixel = l.compiled[ci].pixel
@@ -485,8 +486,7 @@ priv fn LandDraw.dress(mut l: LandDraw, at: u64) needs { std.sys.Env, std.sys.Fs
     let vertex = WgpuFfi.create_bg(l.vertex_bgl, vb.view_of())
 
     let numbers = 0u64
-    let given = MatInputs { over: Vec.new<MicParameter>(), time: 0.0f32, real_time: 0.0f32 }
-    for i in 0..m.numbers.len() { given.over.push(m.numbers[i].clone()) }
+    let given = MatInputs { over: m.numbers(), time: 0.0f32, real_time: 0.0f32 }
     let moving = false
     for i in 0..l.compiled[ci].map.steps.len() { if l.compiled[ci].map.steps[i].op is .Time | .RealTime { moving = true } }
     let count = l.compiled[ci].map.textures.len().to_u32()
@@ -553,7 +553,7 @@ priv fn LandDraw.dress(mut l: LandDraw, at: u64) needs { std.sys.Env, std.sys.Fs
             continue
         }
         let ti = (u.resource / 2u32).to_u64()
-        let .Some(o) = m.texture(l.compiled[ci].map.textures[ti]) else { fail uerr("${m.name} reads a texture it does not name") }
+        let .Some(o) = l.files[0u64].texture(m, l.compiled[ci].map.textures[ti]) else { fail uerr("${m.name} reads a texture it does not name") }
         let p = l.picture_or_white(o)?
         if sampler { wgpu_bg_push_samp(mut pb, binding, l.pictures[p].sampler) } else { wgpu_bg_push_view(mut pb, binding, l.pictures[p].view) }
     }

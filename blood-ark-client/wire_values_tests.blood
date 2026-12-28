@@ -1,0 +1,55 @@
+/// What `tools/client-answers.sh` does not ask: what the client does with a call that is broken or of a class it has not met.
+namespace blood_ark_client
+
+fn wire_said_by_server(call: WireCall, params: ClientBitWriter, max: u32) -> ClientBitWriter {
+    let w = ClientBitWriter.new()
+    w.write_int_wrapped(call.field, max)
+    w.write_int_packed(params.num_bits.to_u32())
+    w.write_bits(params.buf.view_of(), params.num_bits)
+    w
+}
+
+test "a call cut short or with too much in it is refused" {
+    let .Some(call) = wire_class("UCharacterMovementComponent").call("ClientAckGoodMove") else { assert false; return }
+    for wrong in [1u64, 40u64] {
+        let params = ClientBitWriter.new()
+        for _ in 0u64..wrong { params.write_bit(true) }
+        let w = wire_said_by_server(call, params, 16u32)
+        let r = ClientBitReader.new(w.num_bits)
+        let known = WireItems.none()
+        let read = try wire_hear("UCharacterMovementComponent", mut r, w.buf.view_of(), mut known)
+        assert read.is_err()
+    }
+}
+
+test "how an item of a class not met before is written shows in the length of the call, once" {
+    let .Some(call) = wire_class("AShooterPlayerController").call("ClientAddActorItem") else { assert false; return }
+    let known = WireItems.none()
+    for scores in [true, false] {
+        let object = if scores { 10u32 } else { 12u32 }
+        let item = call.words[1].ty.nothing()
+        item.parts[0] = wire_object(object)
+        let params = ClientBitWriter.new()
+        call.write(mut params, [wire_object(3u32), item, wire_bit(false), wire_bit(true)], WireItems { known: [WireItem { object, rounds: 0u32, hardness: 0.0f32, scores }] })?
+        let w = wire_said_by_server(call, params, PC_CLASS_NET_CACHE_MAX_INDEX)
+        let r = ClientBitReader.new(w.num_bits)
+        let .Some(h) = wire_hear("AShooterPlayerController", mut r, w.buf.view_of(), mut known)? else { assert false; return }
+        assert h.word("ShowHUDNotification").n == 1u64 && h.word("forInventory").n == 3u64
+    }
+    assert known.known.len() == 2u64 && known.known[0].scores && !known.known[1].scores
+}
+
+test "an object without a number is named inside its package" {
+    let w = build_server_apply_engram_points_rpc_bunch("/Game/A/B.B_C")
+    // One bit for a word, three numbers, both names and which build the package is of.
+    let r = ClientBitReader.new(w.num_bits)
+    let buf = w.buf.view_of()
+    assert !r.read_bit(buf)? && r.read_bit(buf)?
+    let _ = r.read_int_packed(buf)?
+    let class = wire_class("AShooterPlayerState")
+    let .Some(call) = class.numbered(r.read_int_wrapped(buf, class.fields)?) else { assert false; return }
+    let _ = r.read_int_packed(buf)?
+    let words = call.read(mut r, buf, WireItems.none())?
+    assert call.name == "ServerRequestApplyEngramPoints" && r.at_end()
+    assert words[0].text == "B_C" && words[0].parts[0].text == "/Game/A/B" && words[0].parts[0].parts[0].n == 0u64
+}

@@ -438,7 +438,7 @@ priv fn hud_append_hotbar_tile(
         child_tint: UmgColor.white()
         hover_child_tint: UmgColor.white()
         pressed_child_tint: UmgColor.white()
-        disabled_child_tint: UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32)
+        disabled_child_tint: UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false
         is_hovered: false
         is_pressed: false
         is_selected: is_active
@@ -636,14 +636,14 @@ pub fn UmgHudUi.emit_quads_and_hits(
     if doc.root_id is .Some(rid) {
         umg_layout_and_emit_with_hits(
             doc, rid, viewport, UmgColor.white(), base_z, ui_scale,
-            content_root, mut bank, mut quads, mut rects, mut hits, 0u32,
+            content_root, mut bank, mut quads, mut rects, mut hits,
         )
     }
     widget_count
 }
 
 /// Appends real cooked `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C` quads into `quads` using
-/// the exact same ported UE 4.5 Slate layout engine (`umg_layout_and_emit_clipped`).
+/// the exact same Slate walk (`slate_paint`).
 /// @derived UUI_HUD, UPlayerHUDStatusBarsWidget, SWidget::OnPaint (ShooterGame.pdb)
 pub fn UmgHudUi.emit_quads(
     hud: UmgHudUi,

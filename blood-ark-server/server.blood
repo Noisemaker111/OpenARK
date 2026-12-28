@@ -734,7 +734,9 @@ pub fn ArkServer.load_workshop_mods(
     }
     srv.load_mod_actors(mod_roots)
     srv.use_remapped_items(mod_roots)
-    srv.engrams.load_mod_engrams(mod_roots, srv.workshop_mods)
+    let game_data = Vec.new<str>()
+    for m in 0..srv.workshop_mods.mods.len() { game_data.push(srv.workshop_mods.mods[m].primal_game_data_virtual.clone()) }
+    srv.add_engrams(read_mod_engrams(srv.dino_registry.roots, game_data))
     warnings
 }
 
