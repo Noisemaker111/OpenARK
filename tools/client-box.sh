@@ -113,7 +113,24 @@ fusermount3 -uz "$ark" 2>/dev/null || true
 fusermount3 -uz "$far" 2>/dev/null || true
 mkdir -p "$ark" "$far"
 export RCLONE_CONFIG_MAPS_TYPE=http RCLONE_CONFIG_MAPS_URL=$from/ark-client-maps/ RCLONE_CONFIG_ARK_TYPE=union
-export RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro $free:ro $far:ro"
+# The server's own files (tools/server-box.sh fetches them) come last: they hold every creature and item, without the
+# pictures. The other parts are all in small letters, and a folder in capitals would hide theirs: so these get links that match.
+named=$HOME/ark-server/ShooterGame/Content
+server=
+if [ -d "$named" ]; then
+  [ -e "$home/server/done" ] && [ ! "$named" -nt "$home/server/done" ] || {
+    rm -rf "$home/server"
+    bun -e '
+      const { mkdirSync, linkSync, symlinkSync, readdirSync } = require("node:fs");
+      const [from, to] = process.argv.slice(1);
+      const link = (a, b) => { try { linkSync(a, b); } catch { try { symlinkSync(a, b); } catch {} } };
+      const walk = (a, b) => { mkdirSync(b, { recursive: true }); for (const e of readdirSync(a, { withFileTypes: true })) e.isDirectory() ? walk(`${a}/${e.name}`, `${b}/${e.name.toLowerCase()}`) : link(`${a}/${e.name}`, `${b}/${e.name.toLowerCase()}`); };
+      walk(from, to);' "$named" "$home/server/shootergame/content"
+    touch "$home/server/done"
+  }
+  server=" $home/server:ro"
+fi
+export RCLONE_CONFIG_ARK_UPSTREAMS="$home/bundle/files:ro $free:ro $far:ro$server"
 mounts=()
 trap 'fusermount3 -uz "$ark" 2>/dev/null || true; fusermount3 -uz "$far" 2>/dev/null || true; kill "${mounts[@]}" 2>/dev/null || true' EXIT
 rclone mount maps: "$far" --read-only --dir-cache-time 24h --attr-timeout 1h --log-file "$home/mount.log" \

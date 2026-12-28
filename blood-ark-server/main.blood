@@ -621,6 +621,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { blood_ark_bpvm.BpAotBridge, std.
         srv.verbose_net = verbose_net; srv.record_net = record_net; srv.handshake_cfg.steam_auth_mode = steam_auth_mode
         srv.handshake_cfg.no_steam_auth = steam_auth_mode == .LoopbackNoAuth; srv.admin.password = admin_password.clone()
         srv.set_max_players(max_players)
+        srv.patch = patch
         let rcon_holders = Vec.new_linear<RconServer>()
         defer rcon_holders.drain_with { move rs => rs.close() }
         provide { ContentOnceFs } {
