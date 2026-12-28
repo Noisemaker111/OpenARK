@@ -1130,6 +1130,12 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = UPrimitiveComponent.get_override_walkable_z(this, arg0)
             f.give(f.heard.f32(given))
         }
+        "UProperty::GetID" => {
+            let this = UProperty {  }
+            let this_class = UClass { name: f.name(["this.Class.Name"]) }
+            let given = UProperty.get_id(this, this_class)
+            f.give("${f.heard.name(given)}")
+        }
         "UProperty::IsLocalized" => {
             let this = UProperty { property_flags: f.number(["this.PropertyFlags"]) }
             let given = UProperty.is_localized(this)

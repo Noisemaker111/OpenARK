@@ -1,0 +1,333 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: the functions of the part "answering".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe AActor::GetInstigatorController
+pub fn AActor.get_instigator_controller(this: AActor, this_instigator: APawn) -> u64 {
+    (if (this.instigator == 0u64) { this.instigator } else { this_instigator.controller })
+}
+
+/// @derived ShooterGame.exe AMissionDispatcher::GetMultiUseSelectedMissionCDO
+pub fn AMissionDispatcher.get_multi_use_selected_mission_cdo(this: AMissionDispatcher) -> u64 {
+    this.multi_use_selected_mission_cdo
+}
+
+/// @derived ShooterGame.exe AOnlineBeacon::GetNetConnection
+pub fn AOnlineBeacon.get_net_connection(this: AOnlineBeacon) -> u64 {
+    this.beacon_connection
+}
+
+/// @derived ShooterGame.exe AOnlineBeacon::SetNetConnection
+pub fn AOnlineBeacon.set_net_connection(mut this: AOnlineBeacon, arg0: u64) {
+    this.beacon_connection = arg0
+}
+
+/// @derived ShooterGame.exe AOnlineBeaconHost::GetListenPort
+pub fn AOnlineBeaconHost.get_listen_port(this: AOnlineBeaconHost) -> i32 {
+    this.listen_port
+}
+
+/// @derived ShooterGame.exe APartyBeaconHost::InitFromBeaconState
+pub fn APartyBeaconHost.init_from_beacon_state(mut this: APartyBeaconHost, arg0: u64) -> bool {
+    let was_state = this.state
+    let v1 = (was_state == 0u64)
+    let v2 = (arg0 == 0u64)
+    if v1 {
+        if arg0 != 0u64 {
+            this.state = arg0
+        }
+    }
+    (v1 && (arg0 != 0u64))
+}
+
+/// @derived ShooterGame.exe APlayerController::ClientRepObjRef_Implementation
+pub fn APlayerController.client_rep_obj_ref_implementation(this: APlayerController, arg0: u64) {}
+
+/// @derived ShooterGame.exe APlayerController::ClientVoiceHandshakeComplete_Implementation
+pub fn APlayerController.client_voice_handshake_complete_implementation(mut this: APlayerController) {
+    this.mute_list_b_has_voice_handshake_completed = true
+}
+
+/// @derived ShooterGame.exe APrimalBotCharacter::IsUsingAlternateSkelMesh
+pub fn APrimalBotCharacter.is_using_alternate_skel_mesh(this: APrimalBotCharacter) -> bool {
+    this.b_is_using_alternate_mesh
+}
+
+/// @derived ShooterGame.exe APrimalBuff_Companion::ClientAllowVRTeleport_Implementation
+pub fn APrimalBuff_Companion.client_allow_vr_teleport_implementation(mut this: APrimalBuff_Companion) {
+    this.debug_bypass_vr_teleport_restrictions = true
+}
+
+/// @derived ShooterGame.exe APrimalBuff_Companion::ClientToggleForceMonologue_Implementation
+pub fn APrimalBuff_Companion.client_toggle_force_monologue_implementation(mut this: APrimalBuff_Companion, arg0: bool) {
+    this.forced_monologue_cheat = arg0
+}
+
+/// @derived ShooterGame.exe APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation
+pub fn APrimalStructure.net_reset_client_received_structuers_placed_on_floors_implementation(mut this: APrimalStructure) {
+    this.b_client_received_structures_placed_on_floor = false
+}
+
+/// @derived ShooterGame.exe APrimalStructure::NetSetIgnoreDestructionEffects_Implementation
+pub fn APrimalStructure.net_set_ignore_destruction_effects_implementation(mut this: APrimalStructure, arg0: bool) {
+    this.b_ignore_destruction_effects = arg0
+}
+
+/// @derived ShooterGame.exe APrimalStructureBearTrap::IsTrapPrepared
+pub fn APrimalStructureBearTrap.is_trap_prepared(this: APrimalStructureBearTrap, arg0: f32) -> bool {
+    !this.b_is_preview_structure
+}
+
+/// @derived ShooterGame.exe APrimalStructureElevatorPlatform::PostNetReceiveLocationAndRotation
+pub fn APrimalStructureElevatorPlatform.post_net_receive_location_and_rotation(mut this: APrimalStructureElevatorPlatform) {
+    this.replicated_z = this.replicated_movement_location_z
+}
+
+/// @derived ShooterGame.exe APrimalStructureElevatorTrack::ClientHasPlatform_Implementation
+pub fn APrimalStructureElevatorTrack.client_has_platform_implementation(mut this: APrimalStructureElevatorTrack) {
+    this.b_has_base = true
+}
+
+/// @derived ShooterGame.exe APrimalStructureExplosive::NetIgnoreDestructionEvents_Implementation
+pub fn APrimalStructureExplosive.net_ignore_destruction_events_implementation(mut this: APrimalStructureExplosive) {
+    this.b_ignore_destruction_effects = true
+}
+
+/// @derived ShooterGame.exe APrimalStructureTurret::FinishWarning
+pub fn APrimalStructureTurret.finish_warning(mut this: APrimalStructureTurret) {
+    this.b_warned = true
+}
+
+/// @derived ShooterGame.exe APrimalStructureTurret::GetSkeletalMeshComponent
+pub fn APrimalStructureTurret.get_skeletal_mesh_component(this: APrimalStructureTurret) -> u64 {
+    this.my_skeletal_mesh_comp
+}
+
+/// @derived ShooterGame.exe ASOTFNotification::GetDefaultDisplayInterval
+pub fn ASOTFNotification.get_default_display_interval(this: ASOTFNotification, arg0: u8) -> f32 {
+    this.default_notification_interval
+}
+
+/// @derived ShooterGame.exe ASOTFNotification::IsNotificationActive
+pub fn ASOTFNotification.is_notification_active(this: ASOTFNotification) -> bool {
+    this.current_notification_b_is_active
+}
+
+/// @derived ShooterGame.exe AShooterCharacter::ClientClearTribeRequest_Implementation
+pub fn AShooterCharacter.client_clear_tribe_request_implementation(mut this: AShooterCharacter) {
+    this.last_requested_tribe_time = (-1000.0f64)
+}
+
+/// @derived ShooterGame.exe AShooterCharacter::ClientReceiveNextWeaponID_Implementation
+pub fn AShooterCharacter.client_receive_next_weapon_id_implementation(mut this: AShooterCharacter, arg0: FItemNetID) {
+    this.pre_inventory_weapon_item_net_id_item_id1 = arg0.item_id1
+    this.pre_inventory_weapon_item_net_id_item_id2 = arg0.item_id2
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::Clear3DValuesAreDirty
+pub fn AShooterPlayerController.clear3_d_values_are_dirty(mut this: AShooterPlayerController) {
+    this.cached_position_m_dirty = false
+    this.cached_forward_vector_m_dirty = false
+    this.cached_up_vector_m_dirty = false
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::ClientNotifyAdmin_Implementation
+pub fn AShooterPlayerController.client_notify_admin_implementation(mut this: AShooterPlayerController) {
+    this.b_is_admin = true
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::ClientNotifyPaintFinished_Implementation
+pub fn AShooterPlayerController.client_notify_paint_finished_implementation(mut this: AShooterPlayerController, arg0: bool) {
+    this.b_server_is_painting = false
+    this.b_server_painting_success = arg0
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::ClientSetPersonalDinoTameCount_Implementation
+pub fn AShooterPlayerController.client_set_personal_dino_tame_count_implementation(mut this: AShooterPlayerController, arg0: i32) {
+    this.personal_dino_tame_count = arg0
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::Get3DValuesAreDirty
+pub fn AShooterPlayerController.get3_d_values_are_dirty(this: AShooterPlayerController) -> bool {
+    (this.cached_position_m_dirty || (this.cached_forward_vector_m_dirty || this.cached_up_vector_m_dirty))
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_MeleeLock::OnRep_LockValue
+pub fn AShooterWeapon_MeleeLock.on_rep_lock_value(mut this: AShooterWeapon_MeleeLock) {
+    this.lock_vfx_value = this.lock_value
+}
+
+/// @derived ShooterGame.exe AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation
+pub fn AShooterWeapon_PlacerTransGPS.client_show_transponders_implementation(mut this: AShooterWeapon_PlacerTransGPS, arg0: bool) {
+    this.b_show_transponders_info = arg0
+}
+
+/// @derived ShooterGame.exe FAvoidanceArea::IsPointNear
+pub fn FAvoidanceArea.is_point_near(this: FAvoidanceArea, arg0: FVector, arg1: f32) -> bool {
+    let v1 = (this.box_extents_x - std.f32.from_bits(std.f32.to_bits(this.box_extents_x) ^ 0x80000000u32))
+    let v2 = (this.box_extents_y - std.f32.from_bits(std.f32.to_bits(this.box_extents_y) ^ 0x80000000u32))
+    let v3 = (this.box_extents_z - std.f32.from_bits(std.f32.to_bits(this.box_extents_z) ^ 0x80000000u32))
+    let v4 = (((v1 * v1) + (v2 * v2)) + (v3 * v3))
+    let v5 = (arg1 * arg1)
+    let v6 = (this.location_x - arg0.x)
+    let v7 = (this.location_y - arg0.y)
+    let v8 = (this.location_z - arg0.z)
+    let v9 = (((v6 * v6) + (v7 * v7)) + (v8 * v8))
+    let v10 = (this.sphere_radius * this.sphere_radius)
+    ((if this.b_block_sphere { (if (this.sphere_radius <= 0.0f32) { (if this.b_block_box { (if (0.0f32 < v4) { (if ((v4 * v5) <= v9) { 0u8 } else { 1u8 }) } else { 0u8 }) } else { 0u8 }) } else { (if this.b_block_box { (if (v10 < v4) { (if (0.0f32 < v4) { (if ((v4 * v5) <= v9) { 0u8 } else { 1u8 }) } else { 0u8 }) } else { (if (0.0f32 < v10) { (if ((v10 * v5) <= v9) { 0u8 } else { 1u8 }) } else { 0u8 }) }) } else { (if (0.0f32 < v10) { (if ((v10 * v5) <= v9) { 0u8 } else { 1u8 }) } else { 0u8 }) }) }) } else { (if this.b_block_box { (if this.b_block_sphere { (if (this.sphere_radius <= 0.0f32) { (if this.b_block_box { (if (0.0f32 < v4) { (if ((v4 * v5) <= v9) { 0u8 } else { 1u8 }) } else { 0u8 }) } else { 0u8 }) } else { (if this.b_block_box { (if (v10 < v4) { (if (0.0f32 < v4) { (if ((v4 * v5) <= v9) { 0u8 } else { 1u8 }) } else { 0u8 }) } else { (if (0.0f32 < v10) { (if ((v10 * v5) <= v9) { 0u8 } else { 1u8 }) } else { 0u8 }) }) } else { (if (0.0f32 < v10) { (if ((v10 * v5) <= v9) { 0u8 } else { 1u8 }) } else { 0u8 }) }) }) } else { (if this.b_block_box { (if (0.0f32 < v4) { (if ((v4 * v5) <= v9) { 0u8 } else { 1u8 }) } else { 0u8 }) } else { 0u8 }) }) } else { 0u8 }) }) != 0u8)
+}
+
+/// @derived ShooterGame.exe FCollisionObjectQueryParams::IsValid
+pub fn FCollisionObjectQueryParams.is_valid(this: FCollisionObjectQueryParams) -> bool {
+    (this.object_types_to_query != 0i32)
+}
+
+/// @derived ShooterGame.exe FCurrentLoginAuthCheck::IsFinished
+pub fn FCurrentLoginAuthCheck.is_finished(this: FCurrentLoginAuthCheck) -> bool {
+    (this.b_login_lock_finished && this.b_auth_check_finished)
+}
+
+/// @derived ShooterGame.exe FCurrentLoginAuthCheck::WasSuccessfulLogin
+pub fn FCurrentLoginAuthCheck.was_successful_login(this: FCurrentLoginAuthCheck) -> bool {
+    (this.b_login_lock_result && this.b_auth_check_result)
+}
+
+/// @derived ShooterGame.exe FImageWrapperBase::GetHeight
+pub fn FImageWrapperBase.get_height(this: FImageWrapperBase) -> i32 {
+    this.height
+}
+
+/// @derived ShooterGame.exe FJsonValue::TryGetNumber#1
+pub fn FJsonValue.try_get_number_1(this: FJsonValue, arg0: f64) -> bool {
+    false
+}
+
+/// @derived ShooterGame.exe FMath::CInterpTo
+pub fn FMath.c_interp_to(arg0: FLinearColor, arg1: FLinearColor, arg2: f32, arg3: f32) -> FLinearColor {
+    let v1 = (0.0f32 < arg3)
+    let v2 = (arg0.g - arg1.g)
+    let v3 = (arg0.r - arg1.r)
+    let v4 = (arg0.b - arg1.b)
+    let v5 = (arg0.a - arg1.a)
+    let v6 = (0.0001f32 <= std.f32.sqrt(((((v2 * v2) + (v3 * v3)) + (v4 * v4)) + (v5 * v5))))
+    let v7 = (arg2 * arg3)
+    let v8 = (0.0f32 <= v7)
+    let v9 = (1.0f32 <= v7)
+    let v10 = (arg1.r - arg0.r)
+    let v11 = (arg1.g - arg0.g)
+    let v12 = (arg1.b - arg0.b)
+    let v13 = (arg1.a - arg0.a)
+    FLinearColor { r: (if v1 { (if v6 { (if v8 { (if v9 { (arg0.r + (1.0f32 * v10)) } else { (arg0.r + (v7 * v10)) }) } else { (arg0.r + (0.0f32 * v10)) }) } else { arg1.r }) } else { arg1.r }), g: (if v1 { (if v6 { (if v8 { (if v9 { (arg0.g + (1.0f32 * v11)) } else { (arg0.g + (v7 * v11)) }) } else { (arg0.g + (0.0f32 * v11)) }) } else { arg1.g }) } else { arg1.g }), b: (if v1 { (if v6 { (if v8 { (if v9 { (arg0.b + (1.0f32 * v12)) } else { (arg0.b + (v7 * v12)) }) } else { (arg0.b + (0.0f32 * v12)) }) } else { arg1.b }) } else { arg1.b }), a: (if v1 { (if v6 { (if v8 { (if v9 { (arg0.a + (1.0f32 * v13)) } else { (arg0.a + (v7 * v13)) }) } else { (arg0.a + (0.0f32 * v13)) }) } else { arg1.a }) } else { arg1.a }) }
+}
+
+/// @derived ShooterGame.exe FSlideData::ForceComplete
+pub fn FSlideData.force_complete(mut this: FSlideData) {
+    this.cur_time = (this.duration + 1.0f32)
+}
+
+/// @derived ShooterGame.exe FSlideData::IsActive
+pub fn FSlideData.is_active(this: FSlideData) -> bool {
+    (!(this.cur_time <= 0.0f32) && (this.cur_time < this.duration))
+}
+
+/// @derived ShooterGame.exe FSlideData::IsComplete
+pub fn FSlideData.is_complete(this: FSlideData) -> bool {
+    !(this.cur_time < this.duration)
+}
+
+/// @derived ShooterGame.exe UActorComponent::IsPhysicsStateCreated
+pub fn UActorComponent.is_physics_state_created(this: UActorComponent) -> bool {
+    this.b_physics_state_created
+}
+
+/// @derived ShooterGame.exe UHUDPingWidget::GetPingData
+pub fn UHUDPingWidget.get_ping_data(this: UHUDPingWidget) -> u64 {
+    ark_place(1, 1368)
+}
+
+/// @derived ShooterGame.exe UHUDPingWidget::HasValidPingData
+pub fn UHUDPingWidget.has_valid_ping_data(this: UHUDPingWidget, mut heard: Heard) -> bool {
+    heard.call(">FPingData::IsValidPingData(${heard.thing(ark_place(1, 1368))})")
+    !((this.widget_ping_data_ping_id == 0u8) || (this.widget_ping_data_created_by_player_id == 0u32))
+}
+
+/// @derived ShooterGame.exe UHUDPingWidget::IsPingValid
+pub fn UHUDPingWidget.is_ping_valid(arg0: FPingData, mut heard: Heard) -> bool {
+    heard.call(">FPingData::IsValidPingData(${heard.thing(ark_place(16, 0))})")
+    !((arg0.ping_id == 0u8) || (arg0.created_by_player_id == 0u32))
+}
+
+/// @derived ShooterGame.exe UHUDPingWidget::OnPingHovered_Implementation
+pub fn UHUDPingWidget.on_ping_hovered_implementation(mut this: UHUDPingWidget, arg0: u64) {
+    this.b_is_hovered = true
+}
+
+/// @derived ShooterGame.exe UHUDPingWidget::OnPingUnhovered_Implementation
+pub fn UHUDPingWidget.on_ping_unhovered_implementation(mut this: UHUDPingWidget, arg0: u64) {
+    this.b_is_hovered = false
+}
+
+/// @derived ShooterGame.exe UPartyBeaconState::DoesReservationFit
+pub fn UPartyBeaconState.does_reservation_fit(this: UPartyBeaconState, arg0: FPartyReservation) -> bool {
+    !(((arg0.party_members_count < 0i32) || (arg0.party_members_count == 0i32)) || ((this.num_players_per_team < arg0.party_members_count) || (this.max_reservations < arg0.party_members_count.wrapping_add(this.num_consumed_reservations))))
+}
+
+/// @derived ShooterGame.exe UPartyBeaconState::IsBeaconFull
+pub fn UPartyBeaconState.is_beacon_full(this: UPartyBeaconState) -> bool {
+    (this.num_consumed_reservations == this.max_reservations)
+}
+
+/// @derived ShooterGame.exe UPreviewImage::GetPreviewMesh
+pub fn UPreviewImage.get_preview_mesh(this: UPreviewImage) -> u64 {
+    this.preview_mesh
+}
+
+/// @derived ShooterGame.exe UPrimalAIState::SetPawn
+pub fn UPrimalAIState.set_pawn(mut this: UPrimalAIState, arg0: u64) {
+    this.pawn = arg0
+}
+
+/// @derived ShooterGame.exe UPrimalCharacterStatusComponent::OnRep_ReplicatedExperiencePoints
+pub fn UPrimalCharacterStatusComponent.on_rep_replicated_experience_points(mut this: UPrimalCharacterStatusComponent) {
+    this.experience_points = this.replicated_experience_points
+}
+
+/// @derived ShooterGame.exe UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation
+pub fn UPrimalInventoryComponent.client_update_free_crafting_mode_implementation(mut this: UPrimalInventoryComponent, arg0: bool) {
+    this.b_free_crafting_mode = arg0
+}
+
+/// @derived ShooterGame.exe UTickingHelperComponent::SetComponentTickGroup
+pub fn UTickingHelperComponent.set_component_tick_group(mut this: UTickingHelperComponent, arg0: u32, mut heard: Heard) {
+    let v1 = (arg0 == 9u32)
+    if arg0 != 9u32 {
+        heard.call(">UActorComponent::SetTickGroup(${heard.thing(ark_place(1, 0))},${"${arg0}"})")
+    }
+    if arg0 != 9u32 {
+        this.primary_component_tick_tick_group = arg0.to_u8()
+        this.init_with_tick_group = arg0.to_u8()
+    }
+}
+
+/// @derived ShooterGame.exe UVictoryCore::RemovePitchAndRollFromRotator
+pub fn UVictoryCore.remove_pitch_and_roll_from_rotator(arg0: FRotator) -> FRotator {
+    FRotator { pitch: 0.0f32, yaw: arg0.yaw, roll: 0.0f32 }
+}
+
+/// @derived ShooterGame.exe UVictoryCore::TimeSeconds
+pub fn UVictoryCore.time_seconds(arg0: u64, arg0_at: UWorld) -> f64 {
+    (if (arg0 == 0u64) { 0.0f64 } else { arg0_at.time_seconds })
+}
+
+/// @derived ShooterGame.exe UWheeledVehicleMovementComponent::SetSteeringInput
+pub fn UWheeledVehicleMovementComponent.set_steering_input(mut this: UWheeledVehicleMovementComponent, arg0: f32) {
+    if (-1.0f32) <= arg0 {
+        if 1.0f32 <= arg0 {
+            this.raw_steering_input = 1.0f32
+        } else {
+            this.raw_steering_input = arg0
+        }
+    } else {
+        this.raw_steering_input = (-1.0f32)
+    }
+}
