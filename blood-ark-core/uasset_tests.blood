@@ -106,7 +106,7 @@ priv fn build_package_with_names(
     ]
     let base_pkg = UassetPackage {
         summary: move summary,
-        names: move names,
+        names: NameTable.of(names),
         imports: move imports,
         exports: move exports,
         depends: move depends,
@@ -161,7 +161,7 @@ priv fn build_package_with_names(
 
 priv fn find_name(pkg: UassetPackage, label: str) -> NameRef {
     for i in 0..pkg.names.len() {
-        if pkg.names[i].eq_ignore_ascii_case(label) {
+        if pkg.names.is_like(i, label) {
             return NameRef { index: i.to_i32(), instance: 0i32 }
         }
     }

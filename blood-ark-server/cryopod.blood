@@ -84,7 +84,7 @@ pub fn add_cryopod_rpcs(mut c: ClassNetCache) {
         RpcParamDef { name: "MessageIcon", ty: .Object }, RpcParamDef { name: "SoundToPlay", ty: .Object },
         RpcParamDef { name: "MessageTypeID", ty: .Int32 },
     ].to_vec()
-    c.add_rpc(FIELD_CLIENT_NOTIFICATION_SINGLE, "ClientServerNotificationSingle", 0x0102_0CC0u32, move params)
+    c.add_rpc(FIELD_CLIENT_NOTIFICATION_SINGLE, "ClientServerNotificationSingle", 0x0582_0CC0u32, move params)
 }
 
 /// The pod's `ReportSuccess` / "Cannot Deploy" pop-up, in the Blueprint's colors and timings.

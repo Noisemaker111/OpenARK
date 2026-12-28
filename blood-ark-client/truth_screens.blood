@@ -119,6 +119,31 @@ priv fn sv_size(mut v: ScreenValues, name: str, size: f32, used: Option<f32>) {
     sv_num(mut v, name, size)
 }
 
+/// @derived UProgressBarWidget (ShooterGame.pdb)
+priv fn sv_bar(mut v: ScreenValues, b: UmgBarStyle) {
+    sv_num(mut v, "PercentInterpolationSpeed", b.speed)
+    sv_colour(mut v, "BarFlashColor", b.flash_color)
+    sv_colour(mut v, "BarFlashColorBackground", b.flash_color_background)
+    sv_colour(mut v, "BackgroundColor", b.background_color)
+    sv_num(mut v, "BarFlashSpeed", b.flash_speed)
+    sv_num(mut v, "BarFlashThreshold", b.flash_threshold)
+    sv_num(mut v, "BarFlashDuration", b.flash_duration)
+    sv_yes(mut v, "bBarFlashThresholdAbsolute", b.flash_absolute)
+    sv_yes(mut v, "bDoBarFlashOnIncrease", b.flash_on_increase)
+    sv_yes(mut v, "bDoBarFlashOnDecrease", b.flash_on_decrease)
+    sv_yes(mut v, "bUseDisplayString", b.use_text)
+    sv_yes(mut v, "bAlwaysDrawDisplayString", b.always_text)
+    sv_yes(mut v, "bPrintNumbersInDisplayString", b.print_numbers)
+    sv_yes(mut v, "bDisplayStringNumbersUseFloats", b.numbers_use_floats)
+    sv_text(mut v, "DisplayString", b.text)
+    sv_colour(mut v, "DisplayStringColor", b.text_color)
+    sv_object(mut v, "DisplayStringFont", b.text_font.package, b.text_font.name)
+    sv_pair(mut v, "DisplayStringOffset", b.text_x, b.text_y)
+    sv_pair(mut v, "DisplayStringScale", b.text_scale_x, b.text_scale_y)
+    sv_yes(mut v, "bDisplayStringCenterX", b.text_center_x)
+    sv_yes(mut v, "bDisplayStringCenterY", b.text_center_y)
+}
+
 /// @derived UWidget and its kinds (PrimalEarth/UI/CookingUI.uasset)
 priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     let k = n.class_name
@@ -184,6 +209,7 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
         sv_object(mut v, "ProgressBarForeground", n.fill_brush.resource_path, n.fill_brush.resource_name)
         sv_colour(mut v, "BarBackgroundColor", n.brush.tint)
         sv_colour(mut v, "BarForegroundColor", n.fill_brush.tint)
+        if n.bar is .Some(b) { sv_bar(mut v, b) }
     } else if k == "Slider" {
         sv_num(mut v, "Value", n.percent)
         sv_brush(mut v, "WidgetStyle.NormalBarImage", n.brush)
