@@ -211,10 +211,10 @@ priv fn IslandClient.possession(mut c: IslandClient) fails { NetError } {
     c.events.push("links\t$ct\t$st\t$team\t$linked\t${state == c.ps}\t${owner == c.pc}\t${body == c.pawn}")
     let .Some(.Str { v: name }) = pawn.get_by_name(c.body, "PlayerName") else { fail nerr("missing pawn name") }
     let .Some(.Str { v: user }) = pawn.get_by_name(c.body, "PlatformProfileName") else { fail nerr("missing player profile") }
-    let .Some(.UniqueNetId { v: .Some(platform) }) = pawn.get_by_name(c.body, "PlatformProfileID") else { fail nerr("missing profile account") }
+    let .Some(.UniqueNetId { v: platform }) = pawn.get_by_name(c.body, "PlatformProfileID") else { fail nerr("missing profile ID field") }
     let .Some(.UInt32 { v: hash }) = pawn.get_by_name(c.body, "UniqueNetIdTypeHash") else { fail nerr("missing account type") }
     let .Some(.Str { v: voice }) = pawn.get_by_name(c.body, "VivoxUsername") else { fail nerr("missing voice identity") }
-    c.events.push("profile\t$name\t$user\t$platform\t$hash\t$voice")
+    c.events.push("profile\t$name\t$user\t${platform ?? ""}\t$hash\t$voice")
     let .Some(.Byte { v: role }) = pawn.get_by_name(c.body, "Role") else { fail nerr("missing pawn role") }
     let .Some(.Byte { v: remote }) = pawn.get_by_name(c.body, "RemoteRole") else { fail nerr("missing remote pawn role") }
     let .Some(.Bool { v: dead }) = pawn.get_by_name(c.body, "bIsDead") else { fail nerr("missing pawn life") }
