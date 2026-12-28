@@ -284,8 +284,9 @@ pub fn list_content(c: Content, code: Map<str, Vec<str>>, fields: Map<str, str>,
         }
         let reason = if why.is_empty() && names.is_empty() { "it sets nothing the server reads: all it has is its parent's" } else { why }
         out.push(ContentEntry { kind: move kind, key: cl.package.clone(), native: native.clone(), from: c.mods[i].clone(), left_out: reason.clone(), names: move names, is_event: false })
+        // A delay in the shared body names that body again, which is no call of its own.
         let shared = Vec.new<str>()
-        for k in 0..cl.scripts.len() { if cl.scripts[k].name.starts_with("ExecuteUbergraph_") { for n in 0..cl.scripts[k].names.len() { shared.push(cl.scripts[k].names[n].clone()) } } }
+        for k in 0..cl.scripts.len() { if cl.scripts[k].name.starts_with("ExecuteUbergraph_") { for n in 0..cl.scripts[k].names.len() { if !cl.scripts[k].names[n].starts_with("ExecuteUbergraph_") { shared.push(cl.scripts[k].names[n].clone()) } } } }
         for k in 0..cl.scripts.len() {
             let s = cl.scripts[k]
             let reason = script_reason(s, why, native_names, silent, called)

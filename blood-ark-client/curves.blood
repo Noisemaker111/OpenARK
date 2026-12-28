@@ -1,0 +1,84 @@
+/// ARK's two kinds of curve between keys: the one its scenes and particles use (`FInterpCurve`: the day's light, exposure
+/// and fog) and the one of curve assets and settings (`FRichCurve`: the colour of the sky, the size of the interface).
+namespace blood_ark_client
+
+/// How a scene curve gets from its key to the next: any other number is a bend by the two keys' slopes.
+/// @derived ShooterGame.pdb EInterpCurveMode
+pub const SCENE_CURVE_LINEAR: u8 = 0u8
+pub const SCENE_CURVE_CONSTANT: u8 = 2u8
+
+/// @derived ShooterGame.pdb EInterpCurveMode
+pub fn scene_curve_mode(name: str) -> u8 {
+    if name == "CIM_Linear" { SCENE_CURVE_LINEAR } else if name == "CIM_Constant" { SCENE_CURVE_CONSTANT } else { 1u8 }
+}
+
+/// Which key `t` comes after, and how far it is to the next (0 to 1). At or past an end, and after a constant key, it is the
+/// key itself: `next` is then the same key.
+/// @derived ShooterGame.pdb FInterpCurve<float>::GetPointIndexForInputValue, FInterpCurve<float>::Eval
+@budget(max_heap_allocs: 0)
+pub fn scene_curve_place(count: u64, t: f32, key: u64 -> (f32, u8)) -> (u64, u64, f32) {
+    if t < key(0u64).0 { return (0u64, 0u64, 0.0f32) }
+    let i = 0u64
+    while i + 1u64 < count && key(i + 1u64).0 <= t { i += 1u64 }
+    if i + 1u64 >= count { return (i, i, 0.0f32) }
+    let (from, mode) = key(i)
+    let span = key(i + 1u64).0 - from
+    if span <= 0.0f32 || mode == SCENE_CURVE_CONSTANT { return (i, i, 0.0f32) }
+    (i, i + 1u64, (t - from) / span)
+}
+
+/// One number between two keys, `a` of the way: `leave` is the slope out of the first, `arrive` the slope into the second.
+/// @derived ShooterGame.pdb FInterpCurve<float>::Eval
+@budget(max_heap_allocs: 0)
+pub fn scene_curve_between(mode: u8, a: f32, span: f32, from: f32, leave: f32, to: f32, arrive: f32) -> f32 {
+    if mode == SCENE_CURVE_LINEAR { return (to - from) * a + from }
+    let a2 = a * a
+    let a3 = a2 * a
+    ((a3 - a2 * 2.0f32) + a) * (span * leave) + ((a3 * 2.0f32 - a2 * 3.0f32) + 1.0f32) * from + span * arrive * (a3 - a2) + (a3 * -2.0f32 + a2 * 3.0f32) * to
+}
+
+/// How a curve asset gets from a key to the next.
+/// @derived ShooterGame.pdb ERichCurveInterpMode
+pub const RICH_LINEAR: u8 = 0u8
+pub const RICH_CONSTANT: u8 = 1u8
+pub const RICH_CUBIC: u8 = 2u8
+
+/// @derived ShooterGame.pdb FRichCurveKey
+@derive(Copy, Eq, Show)
+pub struct RichKey {
+    pub t: f32
+    pub v: f32
+    pub mode: u8 = 0u8
+    pub arrive: f32 = 0.0f32
+    pub leave: f32 = 0.0f32
+}
+
+/// @derived ShooterGame.pdb ERichCurveInterpMode
+pub fn rich_curve_mode(name: str) -> u8 {
+    if name == "RCIM_Constant" { RICH_CONSTANT } else if name == "RCIM_Cubic" { RICH_CUBIC } else { RICH_LINEAR }
+}
+
+/// @derived ShooterGame.pdb FRichCurve::Eval
+@budget(max_heap_allocs: 0)
+pub fn eval_rich_curve(keys: [RichKey], t: f32) -> Option<f32> {
+    if keys.is_empty() { return .None }
+    let last = keys.len() - 1u64
+    if last == 0u64 || t <= keys[0].t { return .Some(keys[0].v) }
+    if t >= keys[last].t { return .Some(keys[last].v) }
+    let i = 1u64
+    while keys[i].t <= t { i += 1u64 }
+    let a = keys[i - 1u64]
+    let b = keys[i]
+    let span = b.t - a.t
+    if span <= 0.0f32 || a.mode == RICH_CONSTANT { return .Some(a.v) }
+    let u = (t - a.t) / span
+    if a.mode == RICH_LINEAR { return .Some((b.v - a.v) * u + a.v) }
+    // A Bezier curve with its two inner points a third of the way along each slope.
+    let p1 = span * a.leave * 0.33333334f32 + a.v
+    let p2 = b.v - span * b.arrive * 0.33333334f32
+    let q0 = (p1 - a.v) * u + a.v
+    let q1 = (p2 - p1) * u + p1
+    let q2 = (b.v - p2) * u + p2
+    let r0 = (q1 - q0) * u + q0
+    .Some((((q2 - q1) * u + q1) - r0) * u + r0)
+}

@@ -81,9 +81,8 @@ class Cooked:
             r = by_file.get(str(f))
             if r is None:
                 raise Unanswered(f"cannot read cooked package {p}: {run.stderr[-300:]}")
-            keep = [e for e in r["exports"] if e["default"] or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] == "SCS_Node"]
-            functions = {e["name"].lower() for e in r["exports"] if e["class"] == "Function"}
-            out[p] = {"functions": functions, "parent": r["parent_class"], "refs": [x["path"] for x in r["refs"]],
+            keep = [e for e in r["exports"] if e["default"] or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SphereComponent")]
+            out[p] = {"parent": r["parent_class"], "refs": [x["path"] for x in r["refs"]],
                       "exports": [{"name": e["name"], "class": e["class"], "default": e["default"], "props": e["props"]} for e in keep]}
         return out
 
@@ -134,10 +133,6 @@ class Cooked:
             if under and isinstance(prop["value"], dict) and isinstance(under["value"], dict):
                 prop = {**prop, "value": {**under["value"], **prop["value"]}}
             out[key] = prop
-
-    def implements(self, package, event):
-        """Whether the class or a parent of it has Blueprint code for an event."""
-        return any(event.lower() in self.packages[p]["functions"] for p in self.chain(package))
 
     def part(self, package, word):
         """The component whose class name holds `word`: its class's package and the values the Blueprint's own copy sets."""

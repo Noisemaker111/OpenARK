@@ -315,3 +315,37 @@ def biomes(a, s):
         for day in (-60.0, -5.0, 0.0, 8.0, 14.0, 21.5, 33.0, 48.0, 90.0):
             s.add(name, "zone", [day, *values], [a.call(name, at, day, returns="float")])
     s.each(zones, ask)
+
+
+@family("curves")
+def curves(a, s):
+    """A number or a place at a moment of a curve: the day's light, a door that opens, the colour of the sky. Every way a
+    curve gets from a key to the next, the slopes ARK's editor makes by itself among them, and two keys at one moment."""
+    rng = random.Random(3)
+    scene, place, rich = "FInterpCurve<float>::Eval", "FInterpCurve<FVector>::Eval", "FRichCurve::Eval"
+    for name, outputs in ((scene, "value"), (place, "x y z"), (rich, "value")):
+        s.function(name, "at keys...", outputs)
+
+    def ask(q):
+        name, times, modes = q
+        parts = 3 if name == place else 1
+        value = lambda size: [rng.uniform(-size, size) for _ in range(parts)]
+        keys = [(t, value(20.0), value(4.0), value(4.0), mode) for t, mode in zip(times, modes)]
+        if name == rich:
+            data = b"".join(struct.pack("<3Bx6f", mode, 0, 0, t, *v, *arrive, 0.0, *leave, 0.0) for t, v, arrive, leave, mode in keys)
+        else:
+            data = b"".join(struct.pack(f"<f{3 * parts}fB3x", t, *v, *arrive, *leave, mode) for t, v, arrive, leave, mode in keys)
+        shown = [float(n) for t, v, arrive, leave, mode in keys for n in (t, *v, *arrive, *leave, mode)]
+        curve = a.alloc(a.layouts.size("FRichCurve"), "FRichCurve") if name == rich else a.alloc(32)
+        a.write(curve + (a.layouts.field("FRichCurve", "Keys")[0] if name == rich else 0), a.read(array(a, data, len(keys)), 16))
+        for at in sorted({times[0] - 1.0, *times, *(t + d for t in times for d in (0.13, 0.5, 2.9)), times[-1] + 1.0}):
+            if name == place:
+                out = a.alloc(16)
+                a.call(name, curve, out, at, floats(a, 0.0, 0.0, 0.0))
+                got = read_floats(a, out, 3)
+            else:
+                got = [a.call(name, curve, at, 0.0 if name == rich else floats(a, 0.0), returns="float")]
+            s.add(name, f"keys {len(keys)}", [at, *shown], got)
+    times = ([0.0], [0.0, 5.0], [-2.0, 0.5, 0.5, 4.0], [0.0, 3.0, 7.5, 12.0, 24.0])
+    s.each([(name, t, [mode] * len(t)) for name in (scene, place, rich) for t in times for mode in range(3 if name == rich else 6)]
+           + [(name, times[3], modes) for name in (scene, place, rich) for modes in ((0, 1, 2, 1, 0), (2, 1, 0, 2, 1))], ask)

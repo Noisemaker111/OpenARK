@@ -66,13 +66,30 @@ fn target_desire(allowed: bool, distance: f32, hunter: TargetTraits, prey: Targe
     if !player {
         let spared = (hunter.marks & TRAIT_SPARES_CARNIVORES) != 0u8 && (prey.marks & TRAIT_CARNIVORE) != 0u8
         let wild = !tamed && ((hunter.marks & (TRAIT_IGNORES_WILD | TRAIT_IGNORES_LIVE_UNRIDDEN)) != 0u8 || (prey.marks & TRAIT_IGNORED_BY_WILD) != 0u8)
-        let players_only = (hunter.marks & TRAIT_ONLY_PLAYERS) != 0u8 || (!tamed && (hunter.marks & TRAIT_ONLY_PLAYERS_OR_TAMED) != 0u8)
-        if spared || wild || players_only { return -1.0f32 }
+        if spared || wild { return -1.0f32 }
     }
     let far = hunter.linear * std.f32.pow(std.f32.max(distance, 1.0f32), hunter.exponent)
     let desire = if far > 0.0f32 { prey.desirability / far } else { prey.desirability }
     let beyond = if distance >= hunter.range { 1.0f32 + hunter.beyond * hunter.aggro_multiplier } else { 1.0f32 }
     desire * beyond * (if player { hunter.player_multiplier } else { 1.0f32 })
+}
+
+/// Whether a creature that looks `range` far notices someone `away` from it, who can be seen from `seen` of that. A wild
+/// creature is noticed only within `wild_part` of that, and one that walks not more than `above` over it or `below` under it.
+/// ARK looks in a box and not a ball, and notices a survivor who crouches or lies down later:
+/// `bash tools/stock-answers.sh FindTarget` lists where ours differs.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) RangeTargetWildDinosMultiplier, WildAboveDeltaZTargetingRange, WildBelowDeltaZTargetingRange
+@budget(max_heap_allocs: 0)
+fn notices(range: f32, seen: f32, wild_part: f32, above: f32, below: f32, is_wild: bool, walks: bool, away: Vec3) -> bool {
+    let d2 = away.x * away.x + away.y * away.y + away.z * away.z
+    if d2 >= range * range { return false }
+    if seen < 1.0f32 {
+        let near = std.f32.max(range * seen, LEAST_SEEN_RANGE)
+        if d2 > near * near { return false }
+    }
+    if !is_wild { return true }
+    let reach = range * wild_part
+    d2 <= reach * reach && !(walks && (away.z > above || 0.0f32 - away.z > below))
 }
 
 /// What `j` is worth to others before distance counts.
@@ -102,6 +119,10 @@ fn prey_desire(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) ->
         gp.species_id[j] != gp.species_id[i] && gp.ai[i].hunts_team(gp.targeting_team[j])
     }
     if !valid_prey { return -1.0f32 }
+    // The search only overlaps the object types these two ask for; the desire itself never reads them.
+    // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget bForceOnlyTargetingPlayers, bForceOnlyTargetingPlayerOrTamed
+    let marks = if gp.ai[i].cooked { gp.ai[i].traits.marks } else { 0u8 }
+    if actors.kind[j] != KIND_PLAYER && ((marks & TRAIT_ONLY_PLAYERS) != 0u8 || (gp.is_tamed[j] == 0u8 && (marks & TRAIT_ONLY_PLAYERS_OR_TAMED) != 0u8)) { return -1.0f32 }
     // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`.
     if (actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])) && actors.pz[j] >= actors.water_z[i] { return -1.0f32 }
     // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroDesirability (0x005baad0): negative aggro after dropping target suppresses immediate re-acquisition
@@ -111,22 +132,13 @@ fn prey_desire(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) ->
     let dx = actors.px[j] - actors.px[i]
     let dy = actors.py[j] - actors.py[i]
     let dz = actors.pz[j] - actors.pz[i]
-    let d2 = dx * dx + dy * dy + dz * dz
     let player = actors.kind[j] == KIND_PLAYER
+    let is_wild = !player && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked
     // Someone lying asleep or out cold is only seen from nearer.
-    // @derived ShooterGameServer.pdb AShooterCharacter::AllowDinoTargetingRange (0x00ba26c0) 1 - 0.4, at least 105
-    if player && gp.unconscious[j] != 0u8 {
-        let seen = std.f32.max(gp.aggro_range[i] * (1.0f32 - LYING_RANGE_LOSS), LEAST_SEEN_RANGE)
-        if d2 > seen * seen { return -1.0f32 }
-    }
-    if !player && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked {
-        // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) wild range and Z limits
-        let reach = gp.aggro_range[i] * gp.ai[i].wild_range_mult
-        if d2 > reach * reach { return -1.0f32 }
-        if actors.mode[j] == MODE_WALKING && (dz > gp.ai[i].wild_above || 0.0f32 - dz > gp.ai[i].wild_below) { return -1.0f32 }
-    }
+    let seen = if player && gp.unconscious[j] != 0u8 { 1.0f32 - LYING_RANGE_LOSS } else { 1.0f32 }
+    if !notices(gp.aggro_range[i], seen, gp.ai[i].wild_range_mult, gp.ai[i].wild_above, gp.ai[i].wild_below, is_wild, actors.mode[j] == MODE_WALKING, Vec3.new(dx, dy, dz)) { return -1.0f32 }
     let hunter = if gp.ai[i].cooked { gp.ai[i].traits } else { TargetTraits.plain() }
-    target_desire(true, std.f32.sqrt(d2), hunter, traits_of(actors, gp, j), player, gp.is_tamed[j] != 0u8)
+    target_desire(true, std.f32.sqrt(dx * dx + dy * dy + dz * dz), hunter, traits_of(actors, gp, j), player, gp.is_tamed[j] != 0u8)
 }
 
 /// Whether wild `i` looks for prey at all, as calm as it is now.

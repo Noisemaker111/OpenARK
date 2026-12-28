@@ -542,6 +542,11 @@ pub struct ArkNativeHost {
     pub water_level_z: f32
     pub replication_events: Vec<str>
     pub remote_calls: Vec<RemoteCall> = []
+    /// What every call named so far leads to, and copies of the functions called, both kept by `call_cache.blood`.
+    known_calls: Map<str, KnownCall> = Map.new()
+    known_classes: u64 = 0u64
+    known_functions: u64 = 0u64
+    idle_functions: Map<u64, Vec<CompiledFunction>> = Map.new()
     pub notifications: Vec<str>
     pub debug_draws: u64
 
@@ -1650,52 +1655,30 @@ pub fn ArkNativeHost.call_native(
     func_name: str,
     mut args: Vec<Value>,
 ) -> Option<Value> fails { VmError } {
-    let lower = ascii_lower(func_name)
+    host.call_native_in(target, class_hint, func_name, ascii_lower(func_name), ANSWERED_NOWHERE, mut args)?.0
+}
+
+/// As `call_native`, asking the family of engine functions that answered this name before first; also gives the one that did.
+fn ArkNativeHost.call_native_in(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    class_hint: Option<str>,
+    func_name: str,
+    lower: str,
+    family: u8,
+    mut args: Vec<Value>,
+) -> (Option<Value>, u8) fails { VmError } {
     if !host.thunks_enabled {
         if dispatch_builtin_native(mut host.memory, func_name, mut args) is .Some(rv) {
-            return rv
+            return (rv, family)
         }
         fail .FunctionNotFound { target, name: func_name.clone() }
     }
-    // Intercept `IsValid` so pending-kill actors report invalid while remaining readable in-frame.
-    if lower == "isvalid" {
-        let ok = if !args.is_empty() {
-            match args[0].as_object() {
-                .Some(id) => host.is_valid_object(id)
-                .None => false
-            }
-        } else { false }
-        return .Some(.Bool(ok))
+    if family != ANSWERED_NOWHERE {
+        if host.ask_family(family, target, func_name, lower, mut args) is .Some(res) { return (res, family) }
     }
-
-    // 1. Core Kismet builtins (except `maprange` where `math_ext` has exact unclamped parity - identical behavior)
-    if has_builtin_native(func_name) {
-        if dispatch_builtin_native(mut host.memory, func_name, mut args) is .Some(rv) {
-            return rv
-        }
-    }
-
-    // 2. Domain-specific native C++ thunk dispatch
-    if call_math_ext_thunk(mut host, target, lower, mut args) is .Some(res) {
-        return res
-    }
-    if call_gameplay_statics_thunk(mut host, target, lower, mut args) is .Some(res) {
-        return res
-    }
-    if call_world_ops_thunk(mut host, target, lower, mut args) is .Some(res) {
-        return res
-    }
-    if call_actor_thunk(mut host, target, lower, mut args) is .Some(res) {
-        return res
-    }
-    if call_primal_thunk(mut host, target, lower, mut args) is .Some(res) {
-        return res
-    }
-    if call_inventory_thunk(mut host, target, lower, mut args) is .Some(res) {
-        return res
-    }
-    if call_ark_ext_thunk(mut host, target, lower, mut args) is .Some(res) {
-        return res
+    for f in 0u8..ANSWERED_NOWHERE {
+        if host.ask_family(f, target, func_name, lower, mut args) is .Some(res) { return (res, f) }
     }
 
     let eff_hint: Option<str> = match class_hint {
@@ -1707,4 +1690,27 @@ pub fn ArkNativeHost.call_native(
     }
     host.record_missing(eff_hint, func_name)
     fail .FunctionNotFound { target, name: func_name.clone() }
+}
+
+/// The families of engine functions a call is looked for in, in this order.
+const ANSWERED_NOWHERE: u8 = 9u8
+
+priv fn ArkNativeHost.ask_family(mut host: ArkNativeHost, family: u8, target: Option<ObjectId>, func_name: str, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    match family {
+        // `IsValid` says no to an actor about to go, though it can still be read this frame.
+        0u8 => {
+            if lower != "isvalid" { return .None }
+            let ok = if args.is_empty() { false } else { match args[0].as_object() { .Some(id) => host.is_valid_object(id), .None => false } }
+            .Some(.Some(.Bool(ok)))
+        }
+        1u8 => if has_builtin_native(func_name) { dispatch_builtin_native(mut host.memory, func_name, mut args) } else { .None }
+        2u8 => call_math_ext_thunk(mut host, target, lower, mut args)
+        3u8 => call_gameplay_statics_thunk(mut host, target, lower, mut args)
+        4u8 => call_world_ops_thunk(mut host, target, lower, mut args)
+        5u8 => call_actor_thunk(mut host, target, lower, mut args)
+        6u8 => call_primal_thunk(mut host, target, lower, mut args)
+        7u8 => call_inventory_thunk(mut host, target, lower, mut args)
+        8u8 => call_ark_ext_thunk(mut host, target, lower, mut args)
+        _ => .None
+    }
 }
