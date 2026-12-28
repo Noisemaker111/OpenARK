@@ -326,11 +326,53 @@ pub struct NamedTimerEntry {
 
 pub struct BlackboardState {
     pub values: Map<str, Value>
+    /// Types and initial values inherited from the board's cooked data asset.
+    pub initial: Map<str, Value> = Map.new<str, Value>()
+    /// Each notification, including a forced one with no change to the key's value.
+    pub revisions: Map<str, u64> = Map.new<str, u64>()
 }
 
 pub fn BlackboardState.new() -> BlackboardState {
     BlackboardState { values: Map.new() }
 }
+
+/// @derived ShooterGameServer.pdb UBlackboardComponent::NotifyObservers
+pub fn BlackboardState.notify(mut board: BlackboardState, key: str) {
+    let name = ascii_lower(key)
+    if name.is_empty() || name == "none" || !board.initial.is_empty() && !board.initial.contains(name) { return }
+    let revision = board.revisions.lookup(name) ?? 0u64
+    board.revisions.insert(move name, revision.wrapping_add(1u64))
+}
+
+pub fn BlackboardState.write_key(mut board: BlackboardState, key: str, move value: Value) {
+    let name = ascii_lower(key)
+    if name.is_empty() || name == "none" { return }
+    if !board.initial.is_empty() {
+        let .Some(kind) = board.initial.get_view(name) else { return }
+        let fits = match kind {
+            .Bool(_) => value is .Bool(_)
+            .Byte(_) => value is .Byte(_)
+            .Int(_) => value is .Int(_)
+            .Float(_) => value is .Float(_)
+            .Vector(_) => value is .Vector(_)
+            .Object(_) => value is .Object(_)
+            _ => false
+        }
+        if !fits { return }
+    }
+    if board.values.get_view(name) is .Some(before) && before == value { return }
+    board.notify(name)
+    board.values.insert(move name, move value)
+}
+
+pub fn BlackboardState.clear_key(mut board: BlackboardState, key: str) {
+    let name = ascii_lower(key)
+    if board.initial.lookup(name) is .Some(initial) { board.write_key(name, move initial) }
+    else if board.values.remove(name).is_some() { board.notify(name) }
+}
+
+/// @derived ShooterGameServer.pdb UBlackboardKeyType_Vector::Initialize, UBlackboardKeyType_Vector::TestBasicOperation
+pub fn invalid_ai_location() -> Vec3 { Vec3.new(NOWHERE, NOWHERE, NOWHERE) }
 
 @derive(Eq, Show)
 pub struct AiControllerState {
@@ -1643,6 +1685,7 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || has_thing_answer(lower)
         || has_player_answer(lower)
         || has_gear_answer(lower)
+        || has_round_answer(lower)
         || has_growth_answer(lower)
         || has_decision_answer(lower)
         || has_movement_answer(lower)
@@ -1720,6 +1763,9 @@ priv fn ArkNativeHost.dispatch_native_in(
     }
     if has_decision_answer(lower) {
         if call_decision_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
+    }
+    if has_round_answer(lower) {
+        if call_round_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
     }
     if has_player_answer(lower) {
         if call_player_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }

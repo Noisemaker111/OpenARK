@@ -48,6 +48,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
     let mount = if ai < srv.gameplay.is_dead.len() { srv.gameplay.mounted_dino_idx[ai] } else { -1i32 }
     let body = if mount >= 0i32 { mount.to_u64() } else { ai }
     let stood = srv.actors.mode[body] == MODE_WALKING
+    let was_falling = srv.actors.mode[body] == MODE_FALLING
     srv.peers[pi].view_pitch = mv.pitch()
     let auth_pos = Vec3.zero()
     let auth_vel = Vec3.zero()
@@ -154,7 +155,11 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
             }
             walk_speed = speed * srv.survivor_speed_modifier(ai)
             let (vx, vy) = walking_velocity(srv.actors.vx[ai], srv.actors.vy[ai], accel.x, accel.y, walk_speed, dt)
-            req = Vec3.new(from.x + vx * dt, from.y + vy * dt, from.z)
+            // Sweep between the actual world-space endpoints. At large map
+            // coordinates even the direction of a grazing contact can round.
+            let step = Vec3.new(vx * dt, vy * dt, 0.0f32)
+            from = srv.clear_walk_start(from, from.add(step).sub(from))
+            req = from.add(step)
         }
         // Clamp step length to reasonable single-frame displacement (max 300 cm/frame; allow falling/landing drops after arena teleport)
         let delta = req.sub(from)
@@ -199,6 +204,9 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
                     moved.z = settled_height(auth_c.z, floor.gap, floor.from_line)
                     srv.actors.floor_z[ai] = auth_c.z - floor.gap - stance_half_height
                 }
+                let rest = srv.collision.walk_instances(from, moved)
+                if rest.z != moved.z { srv.actors.floor_z[ai] = rest.z - stance_half_height - CHARACTER_FLOOR_DIST }
+                moved = rest
             }
             adjusted = adj
             swimming_wz = swim_wz
@@ -266,7 +274,7 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
         if auth_pos.sub(from).len_sq() > 250_000.0f32 { srv.clear_fall(ai) }
         if srv.track_fall(ai, auth_pos.z, srv.actors.mode[ai]) { srv.announce_landing(pi, ai) }
         // PhysWalking measures travel after collision and keeps walking velocity horizontal.
-        if !teleport_landed && stood && srv.standing_walk(pi, ai, mv) && dt >= MIN_TICK_TIME {
+        if !teleport_landed && (stood || was_falling) && srv.standing_walk(pi, ai, mv) && dt >= MIN_TICK_TIME {
             auth_vel = Vec3.new(auth_pos.x - from.x, auth_pos.y - from.y, 0.0f32).scale(1.0f32 / dt)
         } else {
             auth_vel = auth_pos.sub(from).scale(30.0f32)

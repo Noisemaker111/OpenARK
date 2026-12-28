@@ -1,0 +1,9 @@
+/// Offline only. Calls the same emulator as stock-answers through its interpreter's public ABI.
+Package {
+    name: "tree_questions"
+    entry: "tree_questions.main"
+    ffi: Ffi {
+        symbols: ["dlopen", "dlsym", "@indirect"]
+        linux: Link { libs: ["dl"] }
+    }
+}

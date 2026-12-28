@@ -37,7 +37,7 @@ def arguments(text):
 
 
 def clean(t):
-    return re.sub(r"\b(class|struct|const|volatile)\b *", "", t).replace(" >", ">").replace(", ", ",").strip()
+    return re.sub(r"\b(class|struct|const|volatile|__restrict)\b *", "", t).replace(" >", ">").replace(", ", ",").strip()
 
 
 @dataclass(frozen=True)
@@ -239,6 +239,8 @@ class Program:
                 if obj <= this < obj + size:
                     kinds = self.receivers(kind, this-obj)
                     break
+        if not kinds and frame.registry and (offset := frame.registry.map_offset(this)) is not None:
+            kinds = self.receivers("UClass", offset)
         if not kinds and frame.trace.parent:
             caller, base = frame.trace.parent
             if base and 0 <= this-base <= 1024*1024:

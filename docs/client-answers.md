@@ -72,8 +72,11 @@ before the first question. A class needing constructor arguments that the asker 
 A direct answer header owns a name. Seeing it called from a different subject
 does not replace its direct questions. The server uses its own list with the same command and server in
 place of client. Use --filter for part of a name. Use --listed to recheck the whole player list, including
-functions with earlier answers. Successful questions run twice with different contents in unused registers
-and the stack area around the call. The inputs, effects and path through the function must be identical.
+functions with earlier answers. Successful questions run twice with different contents in unused registers, arithmetic flags
+and the stack area around the call. The instruction pointer must reach the return address with the stack
+pointer just past it. A stopped emulation cannot supply an answer even when the output register holds a value.
+Each emulator caches its two initial CPU contexts. Heap and global
+writes are still tracked and rolled back separately on every call. The inputs, effects and path through the function must be identical.
 A difference means the frame was incomplete. It cannot be published. Add --program to search beyond the list and to include functions
 already covered by other sheets. Where several functions share an address, the receiver's type, base classes and embedded fields can
 identify the callee. A remaining ambiguity, an assertion in the game, a missing type or a value the emulator
@@ -91,6 +94,10 @@ carry the named parameters from the PDB when the program hands the dispatcher a 
 Registration also supplies the property chain, including offsets, flags and links for output parameters.
 The dispatcher's guarded name initializer runs once outside each question. The event depth starts at zero
 and must come back to zero. A frame's fresh local storage is distinct from the event's input parameters.
+For a parameterless void event the engine can pass its all-ones return offset relative to null locals.
+The trace records `@no result;` only when the live stack frame, registered node, zero parameter size,
+return offset and actual dispatch destination all agree. Other unknown pointers still fail.
+The nullptr_t type accepts only null. A restrict qualifier does not change pointer storage.
 Unfilled metadata, missing layouts and reads of uninitialized arguments fail the question.
 
 For a virtual call the asker reads the slot number from the instruction and checks the live object's
@@ -101,6 +108,9 @@ ambiguous destination. A disagreement leaves the input unanswered.
 For a method called inside another method the asker also tracks the caller's receiver on the live stack.
 When the linker merged several callers, only a subobject that every PDB layout puts at the observed offset
 can identify the next method. This includes the allocator inside an array on the stack.
+For a pointer into a registered class's function map the class layout supplies the receiver
+directly. Only addresses inside the map qualify. This identifies the function lookup and its
+inline storage even when the caller could belong to several unrelated classes.
 Private PDB signatures can also identify a single matching method when the public symbol is missing.
 The receiver may be a field of a surrounding object in the level. A conversion such as an enum wrapper
 is selected by the wrapper's type, including the namespace of the enum. Returning or reusing
@@ -110,6 +120,11 @@ By-value types, pointer types and the return convention must still agree. A leaf
 its pointer input or a name's low word to the result records that single live input. A forwarding entry
 block that adjusts only the stack and receiver supplies no further register arguments beyond its own
 signature. The trace marks an omitted register with ~. Both scratch runs must still agree.
+
+Only a default allocator on the outer array qualifies it for the short array header. An inline
+allocator can itself contain a default allocator. The PDB gives the size of the entire inline array.
+If constructing an extra pointer argument fails, the asker keeps a completed call with a null argument.
+When the function requires the object, the construction error still explains why it cannot be asked.
 
 Alongside null pointers the asker tries the receiver or its class when the types fit, and separate storage for
 small values and structures. As with references, those inputs carry the initial value and any changed value
@@ -141,6 +156,13 @@ ARK also constructs the engine, game mode, user settings and timer manager. Its 
 creation and assignment routines connect the engine to this world and game instance. On the client,
 a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
 the fields on each object separately. This supplies no renderer, graphics card or operating-system replies.
+
+The offline world has only the game thread. There is no separate rendering or RHI thread.
+ARK's own thread tests decide how a caller proceeds. When every attempted input stops at the same
+uninitialized global, the asker rolls back the temporary inputs and invokes the emulator's startup
+logic. A read inside a named global may run its initializer only within the PDB extent of that global.
+This can establish a constant, a static initialization guard or a variable used and set only
+by that procedure. A read with no such evidence still fails.
 
 Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
 with the live receiver and table slot before the asker records the arguments. An unsupported alignment
@@ -225,7 +247,10 @@ During a question the import table is shared by every function on both lists. It
 dice from the existing item questions. These describe the offline world. There is no capture of a player's devices.
 An import with no observation, different arguments or an exhausted sequence stops that input and names the missing call.
 
-The import jump and a direct call to its target use the same table. For the deterministic memory operations
+The import jump and a direct call to its target use the same table. Every query on the sole emulated
+game thread sees its recorded ID. This applies only to a single ID matching the live thread global.
+For _isnan and _finite the table records the existing emulator's classification once per double bit pattern.
+A supplied recording still takes precedence. The clock and random streams remain finite. For the deterministic memory operations
 memcpy, memmove and memset the table records the existing emulator runtime's output on first use in a batch.
 It replays only for the same operation, length and source bytes or fill byte. The trace includes argument
 identities and lengths. Source and destination contents stay private, and a heap access must stay within

@@ -1439,8 +1439,13 @@ priv fn call_system_native(mut host: MemoryHost, f: str, args: Vec<Value>) -> Op
         }
         "conv_stringtotext" => .Some(.Some(.Text(FText.from_string(arg_str_at(args, 0)))))
         "conv_texttostring" => .Some(.Some(.Str(arg_str_at(args, 0))))
-        "conv_inttotext" => .Some(.Some(.Text(FText.from_string("${arg_at(args, 0).as_i32()}"))))
-        "conv_floattotext" => .Some(.Some(.Text(FText.from_string("${arg_at(args, 0).as_f32()}"))))
+        "conv_inttotext" => {
+            // @derived ShooterGameServer.pdb UKismetTextLibrary::Conv_IntToText
+            let rules = NumberRules { rounding: 3u8, grouped: arg_at(args, 1).as_bool(), whole_min: arg_at(args, 2).as_i32(), whole_max: arg_at(args, 3).as_i32(), places_min: 0i32, places_max: 0i32 }
+            .Some(.Some(.Text(FText.from_string(number_for_people(arg_at(args, 0).as_i32().to_f64(), rules, false)))))
+        }
+        // @derived ShooterGameServer.pdb UKismetTextLibrary::Conv_FloatToText
+        "conv_floattotext" => .Some(.Some(.Text(FText.from_string(number_for_people(arg_at(args, 0).as_f32().to_f64(), number_rules(args, 1u64), false)))))
         "conv_nametotext" => .Some(.Some(.Text(FText.from_string(arg_str_at(args, 0)))))
         "equalequal_texttext" => .Some(.Some(.Bool(arg_str_at(args, 0) == arg_str_at(args, 1))))
         "equalequal_ignorecase_texttext" => .Some(.Some(.Bool(eq_ignore_ascii_case(arg_str_at(args, 0), arg_str_at(args, 1)))))

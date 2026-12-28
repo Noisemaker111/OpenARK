@@ -56,6 +56,9 @@ class Functions:
         self.classes = {}
         self.methods = {}
         self.parameters = {}
+        self.void_functions = set()
+        self.no_result = (1 << (8 * a.layouts.field("UFunction", "ReturnValueOffset")[1])) - 1
+        self.invoke = BASE + a.rva("UFunction::Invoke")
         self.start = a.top
         functions = image.cached("native-registered-properties", registrations)
         offset, size, *_ = a.layouts.field("UClass", "FuncMap")
@@ -70,6 +73,8 @@ class Functions:
                 label = kind + "::" + name
                 f = a.alloc(a.layouts.size("UFunction"), "UFunction", note=label, zero=False)
                 self.labels[f] = "function " + label
+                if not values["ParmsSize"] and values["ReturnValueOffset"] == self.no_result:
+                    self.void_functions.add(f)
                 if values["ParmsSize"]:
                     self.parameters[f] = (f"{kind[1:]}_event{name}_Parms", values["ParmsSize"])
                 a.write(f, struct.pack("<Q", BASE + a.by_mangled["??_7UFunction@@6B@"]))
@@ -122,13 +127,32 @@ class Functions:
         index = bisect_right(self.bases, at) - 1
         return index >= 0 and at+size <= self.bases[index]+self.size
 
-    def map_pointer(self, at):
+    def map_offset(self, at):
+        """Class-relative address inside a registered UClass's own function map."""
         index = bisect_right(self.bases, at) - 1
         if index >= 0:
-            base = self.bases[index]
-            offset = at - base - self.offset
-            if 0 <= offset < self.extent:
-                return self.labels[base+self.offset] + (f"+{offset}" if offset else "")
+            offset = at - self.bases[index]
+            if self.offset <= offset < self.offset + self.extent:
+                return offset
+
+    def map_pointer(self, at):
+        if (offset := self.map_offset(at)) is not None:
+            delta = offset - self.offset
+            return self.labels[at-delta] + (f"+{delta}" if delta else "")
+
+    def empty_result(self, a, target, slot, value):
+        """A parameterless void event passes its return offset relative to null locals."""
+        if value != self.no_result or slot not in (2, 3):
+            return False
+        at = a.arg(slot-1)
+        if not image.STACK <= at <= image.STACK + image.STACK_SIZE - a.layouts.size("FFrame"):
+            return False
+        node = a.get(at, "FFrame", "Node")
+        if node not in self.void_functions or a.get(at, "FFrame", "Locals"):
+            return False
+        if slot == 3:
+            return target == self.invoke and a.arg(0) == node
+        return target == a.get(node, "UFunction", "Func")
 
     def arguments(self, frame, function, at):
         """Decode an event's input block from the generated parameter layout, excluding return storage."""

@@ -23,6 +23,8 @@ pub struct CookedSnap {
 pub struct SnapFacts {
     pub flags: u32
     pub points: Vec<CookedSnap>
+    /// What each point is called.
+    pub names: Vec<str> = []
     /// `bAllowSnapRotation`: without it a snapped piece keeps its parent's heading.
     pub turns: bool
     pub turn_offset: f32
@@ -75,12 +77,15 @@ pub const GROUND_REACH_CM: f32 = 300.0f32
 /// One place the new piece can go.
 /// @derived ShooterGameServer.pdb FAttachmentPoint
 @derive(Copy, Eq, Show)
-priv struct Attachment {
+struct Attachment {
     distance: f32
     turn: f32
     origin: Vec3
     yaw: f32
     parent_id: u32
+    /// Which of the new piece's points is on which of the other's.
+    mine: u64
+    theirs: u64
 }
 
 /// @derived UE4.5 FBoolProperty value kept in the property tag
@@ -246,6 +251,7 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
     let .Some((c, v)) = chain_value(chain, "SnapPoints", 0i32) else { return .None }
     let .Array { items } = v else { return .None }
     let points = Vec.new<CookedSnap>()
+    let names = Vec.new<str>()
     let rules = Vec.new<SnapRule>()
     for k in 0..items.len() {
         let .Struct { props } = items[k] else { continue }
@@ -258,6 +264,9 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
             if socket != "None" && socket_point(roots, package, socket) is .Some(at) { snap.at = at }
         }
         points.push(snap)
+        let called = "None"
+        for j in 0..props.props.len() { if chain[c].pkg.name_is(props.props[j].name, "SnapPointDescription") && props.props[j].value is .Name { v } { called = chain[c].pkg.name(v) } }
+        names.push(move called)
     }
     for k in 0..3u64 {
         let list = ["SnapToStructureTypesToExclude", "OnlyAllowStructureClassesToAttach", "OnlyAllowStructureClassesFromAttach"]
@@ -272,6 +281,7 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
     .Some(SnapFacts {
         flags: chain_bits(chain, "StructureSnapTypeFlags"),
         points,
+        names,
         turns: read_cooked_class_bool(roots, package.clone(), "bAllowSnapRotation") ?? true,
         turn_offset,
         scale: chain_f32(chain, "ScaleFactor", 0i32, 1.0f32),
@@ -350,13 +360,13 @@ priv fn StructureWorld.kept_away(sw: StructureWorld, mine: SnapFacts, origin: Ve
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild (0x008fae10) encroachment, AllowReplacementByStructureClassType
-priv fn StructureWorld.slot_taken(sw: StructureWorld, req: PlaceStructureRequest, at: Vec3) -> bool {
+fn StructureWorld.slot_taken(sw: StructureWorld, req: PlaceStructureRequest, at: Vec3) -> bool {
     sw.has_slot_overlap(req.kind, at.x, at.y, at.z) && sw.replaceable_at(req, at) is .None
 }
 
 /// Every free place `req` can snap to among its owner's pieces, best first.
 /// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) flag, match group and range tests
-priv fn StructureWorld.attachments(sw: StructureWorld, facts: SnapFacts, req: PlaceStructureRequest) -> Vec<Attachment> {
+fn StructureWorld.attachments(sw: StructureWorld, facts: SnapFacts, req: PlaceStructureRequest) -> Vec<Attachment> {
     let out = Vec.new<Attachment>()
     let want = req.build_location
     let met = sw.meetings(facts, req)
@@ -364,7 +374,7 @@ priv fn StructureWorld.attachments(sw: StructureWorld, facts: SnapFacts, req: Pl
         let origin = met[m].origin
         let distance = std.f32.sqrt(origin.sub(want).len_sq())
         if distance > facts.max_range || sw.slot_taken(req, Vec3.new(origin.x, origin.y, origin.z + facts.lift)) || sw.kept_away(facts, origin) { continue }
-        let found = Attachment { distance, turn: heading_gap(met[m].yaw + met[m].extra_yaw, req.build_yaw), origin, yaw: met[m].yaw, parent_id: sw.structures[met[m].parent].structure_id }
+        let found = Attachment { distance, turn: heading_gap(met[m].yaw + met[m].extra_yaw, req.build_yaw), origin, yaw: met[m].yaw, parent_id: sw.structures[met[m].parent].structure_id, mine: met[m].mine, theirs: met[m].theirs }
         let at = 0u64
         while at < out.len() && !comes_first(found, out[at]) { at += 1u64 }
         out.push(found)
@@ -405,16 +415,18 @@ fn StructureWorld.neighbours(sw: StructureWorld, si: u64) -> Vec<(u64, f32)> {
 
 /// Where a snap point of a standing piece would put the new one.
 @derive(Copy)
-priv struct Meeting {
+struct Meeting {
     origin: Vec3
     yaw: f32
     extra_yaw: f32
     parent: u64
+    mine: u64
+    theirs: u64
 }
 
 /// Every way the piece could join its owner's pieces around it, taken places included.
 /// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0), GetSnapToParentStructures (0x00923340) IsValidSnapPointTo, IsValidSnapPointFrom
-priv fn StructureWorld.meetings(sw: StructureWorld, facts: SnapFacts, req: PlaceStructureRequest) -> Vec<Meeting> {
+fn StructureWorld.meetings(sw: StructureWorld, facts: SnapFacts, req: PlaceStructureRequest) -> Vec<Meeting> {
     let out = Vec.new<Meeting>()
     let want = req.build_location
     for i in 0..sw.structures.len() {
@@ -435,12 +447,19 @@ priv fn StructureWorld.meetings(sw: StructureWorld, facts: SnapFacts, req: Place
                 let yaw = wrap_yaw_deg(s.yaw + facts.turn_offset + (if facts.turns { theirs.yaw + mine.yaw } else { 0.0f32 }))
                 let (mx, my) = rotate_xy_yaw(mine.at.x * facts.scale, mine.at.y * facts.scale, yaw)
                 let origin = Vec3.new(base.x + tx - mx, base.y + ty - my, base.z + theirs.at.z * parent.scale - mine.at.z * facts.scale)
-                if origin.sub(base).len_sq() < SAME_SPOT_CM * SAME_SPOT_CM { continue }
-                out.push(Meeting { origin, yaw, extra_yaw: theirs.extra_yaw, parent: i })
+                if origin.sub(base).len_sq() < SAME_SPOT_CM * SAME_SPOT_CM || sw.placing.barred.contains((s.structure_id, j, k)) { continue }
+                out.push(Meeting { origin, yaw, extra_yaw: theirs.extra_yaw, parent: i, mine: k, theirs: j })
             }
         }
     }
     out
+}
+
+/// The place a player turned to of those there are, else the best.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) SnapPointCycle
+fn picked(found: Vec<Attachment>, req: PlaceStructureRequest) -> Attachment {
+    let cycle = req.snap_point_cycle.to_i64()
+    found[if cycle > 0i64 && cycle.to_u64() < found.len() { cycle.to_u64() } else { 0u64 }]
 }
 
 /// Places a piece that cooks snap points: on the best point its owner's pieces offer, else where the
@@ -458,13 +477,13 @@ pub fn StructureWorld.place_snapped(
     let .Some(facts) = sw.snaps[k] else { return .Rejected { reason: "no snap points" } }
     let found = sw.attachments(facts, req)
     if !found.is_empty() {
-        let cycle = req.snap_point_cycle.to_i64()
-        let pick = if cycle > 0i64 && cycle.to_u64() < found.len() { cycle.to_u64() } else { 0u64 }
-        let best = found[pick]
+        let best = picked(found, req)
+        if sw.placing.moved is .Some((to, turned)) { best.origin = to; best.yaw = turned }
+        sw.placing.joined = .Some((best.mine, best.theirs))
         let at = Vec3.new(best.origin.x, best.origin.y, best.origin.z + facts.lift)
         return sw.commit_placement(req, owner_name, tribe_name, mut guid_cache, at, best.yaw, true, best.parent_id)
     }
-    if facts.needs_snap { return .Rejected { reason: "no snap point of a friendly piece is in range" } }
+    if facts.needs_snap && !sw.refuses(NEEDS_SNAP) { return .Rejected { reason: "no snap point of a friendly piece is in range" } }
     let want = req.build_location
     let ground = col.ground_z_at(want.x, want.y, want.z + 400.0f32, want.z)
     let base = if std.f32.abs(want.z - ground) <= GROUND_REACH_CM { want.z } else { ground }

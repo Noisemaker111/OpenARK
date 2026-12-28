@@ -1,13 +1,15 @@
 """Whom a creature wants to attack: how much ARK's own function says a wild creature wants each of a set of targets."""
 import math
+from contextlib import nullcontext
 from itertools import product
 
 from ark_image import Unanswered
+from cooked import class_package
 from ground import Ground
 from nearby import Nearby
 from place_questions import CONTROLLER, SURVIVOR, SURVIVOR_PACKAGE, Body, brain_of
-from questions import family
-from world import DINO
+from questions import Scripts, family
+from world import DINO, STATUS
 
 DESIRE = "APrimalDinoAIController::GetTargetingDesire"
 DINOS = "/Game/PrimalEarth/Dinos/"
@@ -16,10 +18,13 @@ PLAYER_TEAM = 1000001
 # One target of each kind a creature tells apart: a player, one who logged out and sleeps there, prey, plant eaters, hunters, a flyer, and its own kind.
 TARGETS = [("Player", 600.0), ("Player", 3000.0), ("Player", 20000.0), ("Asleep", 600.0), ("Dodo", 600.0), ("Dodo", 3000.0), ("Trike", 600.0), ("Raptor", 600.0),
            ("Troodon", 600.0), ("Rex", 600.0), ("Turtle", 600.0), ("Ptero", 600.0), ("itself", 600.0)]
-HUNTER_MARKS = ["bIsCarnivore", "bIgnoreTargetingCarnivores", "bTargetingIgnoreWildDinos", "bIgnoreTargetingLiveUnriddenDinos", "bIsWaterDino", "bIsFlyerDino", "bIsBossDino"]
-BRAIN_MARKS = ["bForceOnlyTargetingPlayerOrTamed", "bForceOnlyTargetingPlayers", "bIgnoreWaterOrAmphibiousTargets"]
-TARGET_MARKS = ["bIsCarnivore", "bTargetingIgnoredByWildDinos", "bIsWaterDino", "bIsFlyerDino", "bIsBossDino"]
-REACH = ["NaturalTargetingRange", "TargetingDistanceReductionFactorLinear", "TargetingDistanceReductionFactorExponent", "BeyondTargetingRangeAggroAddition", "AggroFactorDesirabilityMultiplier"]
+# The yes-or-no values of the creature that looks, of its mind, and of the one looked at, that the answer hangs on.
+HUNTER_MARKS = ["bIsCarnivore", "bIgnoreTargetingCarnivores", "bTargetingIgnoreWildDinos", "bIgnoreTargetingLiveUnriddenDinos", "bTargetEverything"]
+BRAIN_MARKS = ["bForceOnlyTargetingPlayerOrTamed", "bForceOnlyTargetingPlayers", "bUseBPTargetingDesire"]
+TARGET_MARKS = ["bIsCarnivore", "bTargetingIgnoredByWildDinos"]
+ASKS = "APrimalDinoAIController::BPGetTargetingDesire"
+# A hunter that goes for every other team's, and one that leaves other hunters alone.
+HUNTERS = ["Raptor", "Rex"]
 
 
 def wild_team(w, who):
@@ -59,7 +64,7 @@ FOES = [("Player", 600.0), ("Player", 2999.0), ("Player", 20000.0), ("Dodo", 600
 def targets(w, rows):
     """How much a wild creature at rest, angry at nobody, wants each target standing in front of it. Under nought is
     never. `teams_allow` is what ARK's own `CanTeamTarget` says of the two teams."""
-    wanted(w, rows, TARGETS, [])
+    wanted(w, rows, TARGETS, [(0.0, 0)])
 
 
 @family("angry_targets", DESIRE)
@@ -68,11 +73,18 @@ def angry_targets(w, rows):
     wanted(w, rows, FOES, MOODS)
 
 
-def wanted(w, rows, places, moods):
+@family("hunted", DESIRE)
+def hunted(w, rows):
+    """The same turned round: how much a hunter (`by_Raptor`) wants each creature, whose own class says what it is worth and who leaves it alone."""
+    wanted(w, rows, [(name, 600.0) for name in HUNTERS], [(0.0, 0), (3.0, 0)], hunters=True)
+
+
+def wanted(w, rows, places, moods, hunters=False):
+    """Who looks at whom, each creature of the list on one side and the same few on the other. What a script says of the
+    target is given to both sides: `script_given` is what ARK hands it and `script_says` its answer."""
     a = w.ark
-    rows.head(DESIRE, ["target", "hunter_team", "target_team", "teams_allow", "distance", "desirability", "player_multiplier", *REACH, *(f"hunter.{m}" for m in HUNTER_MARKS),
-                       *(f"brain.{m}" for m in BRAIN_MARKS), *(f"target.{m}" for m in TARGET_MARKS),
-                       *(["anger", "bUseImprovedAggroFalloffBehavior"] if moods else [])], ["desire"])
+    rows.head(DESIRE, ["target", "distance", "teams_allow", "hunter_flies", "anger", "bUseImprovedAggroFalloffBehavior", "script_given", "script_says", "flies_off", "health"], ["desire"])
+    scripts = Scripts(a, [], [(ASKS, 2)])
     ground = Ground(w)
     ground.lay((0.0, 0.0, 0.0, 0.0, 0.0))
     nearby = Nearby(w)
@@ -82,42 +94,49 @@ def wanted(w, rows, places, moods):
         body.moves_by("Flying" if body.kind == DINO and a.get(body.who, DINO, "bIsFlyerDino") else "Walking")
         body.put(x, 0.0, body.half + 2.15)
 
+    def creature(package):
+        body = Body(w, ground, DINO, package)
+        body.package = package
+        brain_of(body, package)
+        wild_team(w, body.who)
+        return body
+
     def one(package):
         as_they_were()
         start = a.top
-        hunter = Body(w, ground, DINO, package)
-        if a.get(hunter.who, DINO, "bIsWaterDino"):
+        own = creature(package)
+        if not hunters and a.get(own.who, DINO, "bIsWaterDino"):
             raise Unanswered("a swimmer: no water is laid yet")
-        brain = brain_of(hunter, package)
-        team = wild_team(w, hunter.who)
-        stands(hunter, 0.0)
+        # One that hides when it is hurt is asked about whole and hurt.
+        hides = a.get(own.who, DINO, "PlayAnimBelowHealthPercent") > 0
+        status = w.give_status(own.who, package) if hides else 0
         nearby.clear()
-        nearby.add(hunter, package)
+        nearby.add(own, package)
         fresh = a.between_questions(start, as_they_were)
-        for (name, away), (anger, weighs) in product(places, moods or [(0.0, 0)]):
+        for (name, away), (anger, weighs), health in product(places, moods, (1.0, 0.1) if hides else (1.0,)):
             fresh()
-            if name == "itself":
-                target = Body(w, ground, DINO, package)
-                target.package = package
-                brain_of(target, package)
-                wild_team(w, target.who)
-            else:
-                target = others[name]
-            player, kind = target.kind == SURVIVOR, target.kind
-            its_team = a.get(target.who, kind, "TargetingTeam")
+            if hides:
+                a.set(status, STATUS, "CurrentStatusValues", health * a.get(status, STATUS, "MaxStatusValues", 0), 0)
+            other = creature(package) if name == "itself" else others[name]
+            hunter, target = (other, own) if hunters else (own, other)
+            brain = a.get(hunter.who, DINO, "Controller")
+            stands(hunter, 0.0)
             stands(target, away)
-            nearby.add(target, target.package)
+            nearby.add(other, other.package)
+            team, its_team = (a.get(x.who, x.kind, "TargetingTeam") for x in (hunter, target))
             allow = a.call("UPrimalGameData::CanTeamTarget", w.data, team, its_team, its_team, hunter.who, target.who, returns="bool")
-            marks = [a.get(hunter.who, DINO, m) for m in HUNTER_MARKS] + [a.get(brain, CONTROLLER, m) for m in BRAIN_MARKS]
-            marks += [0 if player else a.get(target.who, DINO, m) for m in TARGET_MARKS]
-            asked = [float(team), float(its_team), float(allow), math.dist(hunter.at(), target.at()), a.get(target.who, kind, "LoggedOutTargetingDesirability" if name == "Asleep" else "BaseTargetingDesirability"),
-                     a.get(hunter.who, DINO, "AttackPlayerDesirabilityMultiplier"),
-                     *(a.get(brain, CONTROLLER, f) for f in REACH), *map(float, marks)]
-            if moods:
-                a.set(brain, CONTROLLER, "bUseImprovedAggroFalloffBehavior", weighs)
+            weighs = weighs or a.get(brain, CONTROLLER, "bUseImprovedAggroFalloffBehavior")
+            a.set(brain, CONTROLLER, "bUseImprovedAggroFalloffBehavior", weighs)
+            angry = 0.0
+            if anger:
                 a.call("APrimalDinoAIController::AddToAggro", brain, target.who, anger, 0, 0, 0, 0)
-                asked += [a.call("APrimalDinoAIController::GetAggroDesirability", brain, target.who, returns="float"), float(weighs)]
-            rows.add(DESIRE, package, [name, *asked], [a.call(DESIRE, brain, target.who, returns="float")])
+                angry = a.call("APrimalDinoAIController::GetAggroDesirability", brain, target.who, returns="float")
+            scripts.fresh()
+            mind = class_package(w.cooked.defaults(package)[("AIControllerClass", 0)]["value"])
+            looks = nullcontext() if hunters else rows.reading(DESIRE, mind, brain, CONTROLLER, marks=BRAIN_MARKS)
+            with rows.reading(DESIRE, package, own.who, DINO, marks=TARGET_MARKS if hunters else HUNTER_MARKS), looks:
+                desire = a.call(DESIRE, brain, target.who, returns="float")
+            rows.add(DESIRE, package, [f"by_{name}" if hunters else name, math.dist(hunter.at(), target.at()), float(allow), a.get(hunter.who, DINO, "bIsFlyerDino"), angry, int(weighs), *scripts.number(ASKS), abs(hunter.at()[2] - target.at()[2]) if name != "Asleep" and target.kind == DINO and a.get(target.who, DINO, "bIsFlyerDino") else 0.0, health], [desire])
             nearby.bodies.pop()
 
     rows.each(w.creatures(), one)

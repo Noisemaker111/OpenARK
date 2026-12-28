@@ -1,0 +1,65 @@
+namespace blood_ark_server
+
+// The server's code names none of these classes: each is asked because its own cooked parents have the script.
+
+priv fn ArkServer.asks_for(srv: ArkServer, class: str, at: Vec3, snap: bool) -> PlaceStructureRequest {
+    PlaceStructureRequest {
+        kind: srv.structures.loaded_kind(class), build_location: at, build_yaw: 0.0f32, parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: snap,
+        owner_tribe_id: srv.gameplay.targeting_team[0], owner_steam_id: 0u64,
+    }
+}
+
+priv fn ArkServer.builds(mut srv: ArkServer, class: str, at: Vec3, snap: bool) -> bool needs { std.sys.Fs } {
+    let req = srv.asks_for(class, at, snap)
+    let out = srv.build_piece(0u64, req, "Builder", "")
+    out is .Placed { .. }
+}
+
+@tag("game-files")
+test "placing: a piece's own class has the last word, over what the rules said too" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Asker")
+        let _ = srv.load_workshop_mods("", srv.dino_registry.roots.content_root.clone(), "731604991")
+        let here = Vec3.new(srv.actors.px[0], srv.actors.py[0], srv.actors.pz[0])
+        let class = "BP_CampfirePlus_C"
+        srv.load_structure_class(class)
+        assert srv.builds(class, here, false) && srv.piece_ran(class, "BPIsAllowedToBuild")
+        // Structures Plus lets one stand in deep water, which ARK's rules refuse as -9, and leaves every other refusal be.
+        for n in 1..16i32 {
+            assert srv.make_coming_piece(srv.asks_for(class, here, false))
+            srv.structures.placing = PlacingNow { asks: true, said: 0i32 - n }
+            assert srv.ask_placed(0u64, 0u64) == if n == 9i32 { 1i32 } else { 0i32 - n }
+            srv.unmake_coming_piece()
+        }
+        // In the way of the first, and then beside an enemy's: refused, and nothing of it stays.
+        assert !srv.builds(class, here, false) && srv.structures.placing.said == IN_THE_WAY
+        srv.structures.structures[0].owner_tribe_id = 2_000_000_000i32
+        srv.structures.structures[0].owner_steam_id = 5u64
+        assert !srv.builds(class, Vec3.new(here.x + 400.0f32, here.y, here.z), false) && srv.structures.placing.said == NEAR_ENEMY
+        assert srv.structures.structures.len() == 1u64 && srv.structure_scripts.coming is .None
+        assert match srv.creature_scripts.rt { .Some(rt) => rt.host.script_faults.is_empty(), .None => false }
+    }
+}
+
+@tag("game-files")
+test "placing: scripts of both pieces choose which snap points take it" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Snapper")
+        srv.load_structure_class("Base_Foundation_Tri_C")
+        let _ = srv.load_workshop_mods("", srv.dino_registry.roots.content_root.clone(), "731604991")
+        for class in ["Base_Foundation_C", "BP_CompostBinPlus_C"] { srv.load_structure_class(class) }
+        let here = Vec3.new(srv.actors.px[0], srv.actors.py[0], srv.actors.pz[0])
+        for (floor, piece) in [("Base_Foundation_C", "Base_Foundation_C"), ("Base_Foundation_C", "BP_CompostBinPlus_C"), ("Base_Foundation_Tri_C", "Base_Foundation_Tri_C")] {
+            srv.structures.structures.clear()
+            assert srv.builds(floor, here, false)
+            let near = Vec3.new(here.x + 250.0f32, here.y, srv.structures.structures[0].z)
+            srv.structures.placing = PlacingNow.new()
+            let all = srv.ways_to_join(srv.asks_for(piece, near, true)).len()
+            assert srv.builds(piece, near, true) && srv.structures.placing.joined.is_some()
+            assert srv.piece_ran(floor, "IsValidSnapPointTo") && srv.piece_ran(piece, "IsValidSnapPointFrom") == (floor == "Base_Foundation_C")
+            // A triangle takes another only by the sides that match.
+            assert srv.structures.placing.barred.is_empty() == (floor == "Base_Foundation_C")
+        }
+        assert match srv.creature_scripts.rt { .Some(rt) => rt.host.script_faults.is_empty(), .None => false }
+    }
+}
