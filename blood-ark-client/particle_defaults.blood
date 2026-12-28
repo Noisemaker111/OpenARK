@@ -1,0 +1,200 @@
+/// What each of ARK's particle classes holds before its cooked file changes anything, and the numbers behind the choices those
+/// files spell as names. Written by `client-answers/particle_defaults.py` from ARK's own constructors and symbols: never by hand.
+namespace blood_ark_client
+
+/// A class a line: its name, then every field its constructor leaves with something in it.
+/// @derived ShooterGame.exe, the constructor of each class named
+const PARTICLE_DEFAULTS: str = """
+DistributionFloatConstant bCanBeBaked=1
+DistributionFloatConstantCurve bCanBeBaked=1
+DistributionFloatParticleParameter bCanBeBaked=1 MaxInput=1 MaxOutput=1
+DistributionFloatUniform bCanBeBaked=1
+DistributionFloatUniformCurve bCanBeBaked=1
+DistributionVectorConstant bCanBeBaked=1
+DistributionVectorConstantCurve bCanBeBaked=1
+DistributionVectorParticleParameter bCanBeBaked=1 MaxInput.X=1 MaxInput.Y=1 MaxInput.Z=1 MaxOutput.X=1 MaxOutput.Y=1 MaxOutput.Z=1
+DistributionVectorUniform bCanBeBaked=1 MirrorFlags[0]=1 MirrorFlags[1]=1 MirrorFlags[2]=1
+DistributionVectorUniformCurve bCanBeBaked=1 MirrorFlags[0]=1 MirrorFlags[1]=1 MirrorFlags[2]=1
+ParticleLODLevel bEnabled=1
+ParticleModuleAcceleration bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleAccelerationConstant bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleAccelerationDrag bUpdateModule=1 bEnabled=1
+ParticleModuleAccelerationDragScaleOverLife bEnabled=1
+ParticleModuleAccelerationOverLifetime bUpdateModule=1 bEnabled=1
+ParticleModuleAttractorLine bUpdateModule=1 bEnabled=1
+ParticleModuleAttractorPoint bUpdateModule=1 bEnabled=1 StrengthByDistance=1 Positive_X=1 Positive_Y=1 Positive_Z=1 Negative_X=1 Negative_Y=1 Negative_Z=1
+ParticleModuleAttractorPointGravity bEnabled=1
+ParticleModuleBeamModifier bEnabled=1
+ParticleModuleBeamNoise bEnabled=1 NoiseLockRadius=1 NoiseTension=0.5 NoiseTessellation=1
+ParticleModuleBeamSource bEnabled=1
+ParticleModuleBeamTarget bEnabled=1 LockRadius=10
+ParticleModuleCameraOffset bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleCollision bSpawnModule=1 bUpdateModule=1 bEnabled=1 DirScalar=3.5 bPawnsDoNotDecrementCount=1 VerticalFudgeFactor=0.100000001 bDropDetail=1 bCollideOnlyIfVisible=1 bIgnoreSourceActor=1 MaxCollisionDistance=1000
+ParticleModuleCollisionGPU bEnabled=1 RadiusScale=1
+ParticleModuleColor bSpawnModule=1 bEnabled=1 bClampAlpha=1
+ParticleModuleColorOverLife bSpawnModule=1 bUpdateModule=1 bEnabled=1 bClampAlpha=1
+ParticleModuleColorScaleOverLife bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleColor_Seeded bSpawnModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 bClampAlpha=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModuleEventGenerator bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleEventReceiverSpawn bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleKillBox bUpdateModule=1 bEnabled=1 bAxisAlignedAndFixedSize=1
+ParticleModuleKillHeight bUpdateModule=1 bEnabled=1
+ParticleModuleLifetime bSpawnModule=1 bEnabled=1
+ParticleModuleLifetime_Seeded bSpawnModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModuleLight bSpawnModule=1 bUpdateModule=1 bEnabled=1 bUseInverseSquaredFalloff=1 SpawnFraction=1
+ParticleModuleLight_Seeded bSpawnModule=1 bUpdateModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 bUseInverseSquaredFalloff=1 SpawnFraction=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModuleLocation bSpawnModule=1 bEnabled=1
+ParticleModuleLocationBoneSocket bSpawnModule=1 bUpdateModule=1 bFinalUpdateModule=1 bUpdateForGPUEmitter=1 bEnabled=1 SourceType=1 bOrientMeshEmitters=1
+ParticleModuleLocationDirect bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleLocationEmitter bSpawnModule=1 bEnabled=1 InheritSourceVelocityScale=1 InheritSourceRotationScale=1
+ParticleModuleLocationEmitterDirect bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleLocationPrimitiveCylinder bSpawnModule=1 bEnabled=1 Positive_X=1 Positive_Y=1 Positive_Z=1 Negative_X=1 Negative_Y=1 Negative_Z=1 RadialVelocity=1 HeightAxis=2
+ParticleModuleLocationPrimitiveCylinder_Seeded bSpawnModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 Positive_X=1 Positive_Y=1 Positive_Z=1 Negative_X=1 Negative_Y=1 Negative_Z=1 RadialVelocity=1 HeightAxis=2 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModuleLocationPrimitiveSphere bSpawnModule=1 bEnabled=1 Positive_X=1 Positive_Y=1 Positive_Z=1 Negative_X=1 Negative_Y=1 Negative_Z=1
+ParticleModuleLocationPrimitiveSphere_Seeded bSpawnModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 Positive_X=1 Positive_Y=1 Positive_Z=1 Negative_X=1 Negative_Y=1 Negative_Z=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModuleLocationPrimitiveTriangle bSpawnModule=1 bEnabled=1
+ParticleModuleLocationSkelVertSurface bSpawnModule=1 bUpdateModule=1 bFinalUpdateModule=1 bUpdateForGPUEmitter=1 bEnabled=1 bOrientMeshEmitters=1
+ParticleModuleLocationWorldOffset bSpawnModule=1 bEnabled=1
+ParticleModuleLocation_Seeded bSpawnModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModuleMeshMaterial bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleMeshRotation bSpawnModule=1 bEnabled=1
+ParticleModuleMeshRotationRate bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleMeshRotationRateMultiplyLife bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleMeshRotationRateOverLife bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleMeshRotationRate_Seeded bSpawnModule=1 bUpdateModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModuleMeshRotation_Seeded bSpawnModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModuleOrbit bSpawnModule=1 bUpdateModule=1 bEnabled=1 OffsetOptions.bProcessDuringSpawn=1 RotationOptions.bProcessDuringSpawn=1 RotationRateOptions.bProcessDuringSpawn=1
+ParticleModuleOrientationAxisLock bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleParameterDynamic bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleParameterDynamic_Seeded bSpawnModule=1 bUpdateModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModulePivotOffset bEnabled=1
+ParticleModuleRequired bSpawnModule=1 bUpdateModule=1 bEnabled=1 ScreenAlignment=1 bUseLegacyEmitterTime=1 EmitterDuration=1 SubImages_Horizontal=1 SubImages_Vertical=1 bUseMaxDrawCount=1 MaxDrawCount=500 NormalsSphereCenter.Z=100 NormalsCylinderDirection.Z=1
+ParticleModuleRotation bSpawnModule=1 bEnabled=1
+ParticleModuleRotationOverLifetime bUpdateModule=1 bEnabled=1 Scale=1
+ParticleModuleRotationRate bSpawnModule=1 bEnabled=1
+ParticleModuleRotationRateMultiplyLife bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleRotationRate_Seeded bSpawnModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModuleRotation_Seeded bSpawnModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModuleSize bSpawnModule=1 bEnabled=1
+ParticleModuleSizeMultiplyLife bSpawnModule=1 bUpdateModule=1 bEnabled=1 MultiplyX=1 MultiplyY=1 MultiplyZ=1
+ParticleModuleSizeScale bSpawnModule=1 bUpdateModule=1 bEnabled=1 EnableX=1 EnableY=1 EnableZ=1
+ParticleModuleSizeScaleBySpeed bUpdateModule=1 bEnabled=1 MaxScale.X=1 MaxScale.Y=1
+ParticleModuleSize_Seeded bSpawnModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleModuleSourceMovement bFinalUpdateModule=1 bEnabled=1
+ParticleModuleSpawn bEnabled=1 bProcessSpawnRate=1 bProcessBurstList=1
+ParticleModuleSpawnPerUnit bEnabled=1 bProcessSpawnRate=1 bProcessBurstList=1 UnitScalar=50 MovementTolerance=0.100000001
+ParticleModuleSubUV bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleSubUVMovie bSpawnModule=1 bUpdateModule=1 bEnabled=1 StartingFrame=1
+ParticleModuleTrailSource bEnabled=1 SelectionMethod=1
+ParticleModuleTypeDataAnimTrail bEnabled=1 bDeadTrailsOnDeactivate=1 bEnablePreviousTangentRecalculation=1 DistanceTessellationStepSize=10
+ParticleModuleTypeDataBeam2 bEnabled=1 BeamMethod=1 TextureTile=1 Sheets=1 Speed=10 RenderGeometry=1
+ParticleModuleTypeDataGpu bEnabled=1
+ParticleModuleTypeDataMesh bEnabled=1
+ParticleModuleTypeDataRibbon bEnabled=1 MaxTessellationBetweenParticles=25 SheetsPerTrail=1 MaxTrailCount=1 MaxParticleInTrailCount=500 bDeadTrailsOnDeactivate=1 bDeadTrailsOnSourceLoss=1 bClipSourceSegement=1 bEnablePreviousTangentRecalculation=1 bRenderGeometry=1 DistanceTessellationStepSize=15 TangentTessellationScalar=5
+ParticleModuleVectorFieldGlobal bEnabled=1
+ParticleModuleVectorFieldLocal bEnabled=1 RelativeScale3D.X=1 RelativeScale3D.Y=1 RelativeScale3D.Z=1 Intensity=1
+ParticleModuleVectorFieldRotation bEnabled=1
+ParticleModuleVectorFieldRotationRate bEnabled=1
+ParticleModuleVectorFieldScale bEnabled=1
+ParticleModuleVectorFieldScaleOverLife bEnabled=1
+ParticleModuleVelocity bSpawnModule=1 bEnabled=1
+ParticleModuleVelocityCone bSpawnModule=1 bEnabled=1 Direction.Z=1
+ParticleModuleVelocityInheritParent bSpawnModule=1 bEnabled=1
+ParticleModuleVelocityOverLifetime bSpawnModule=1 bUpdateModule=1 bEnabled=1
+ParticleModuleVelocity_Seeded bSpawnModule=1 bEnabled=1 bSupportsRandomSeed=1 bRequiresLoopingNotification=1 RandomSeedInfo.bResetSeedOnEmitterLooping=1
+ParticleSpriteEmitter QualityLevelSpawnRateScale=1
+ParticleSystem UpdateTime_FPS=60 UpdateTime_Delta=0.0166666675 CustomTimeDilation=1 LODDistanceCheckTime=0.25 OverrideMaxDrawDistance=-1 MacroUVRadius=200
+"""
+
+/// @derived ShooterGame.pdb, the enums of the particle classes
+const PARTICLE_CHOICES: str = """
+BONESOCKETSEL_Random 1
+BONESOCKETSOURCE_Bones 0
+CIM_Constant 2
+CIM_CurveAuto 1
+CIM_CurveAutoClamped 5
+CIM_CurveBreak 4
+CIM_CurveUser 3
+CIM_Linear 0
+DM_High 2
+DM_Medium 1
+DPM_Abs 1
+DPM_Direct 2
+EDPV_UserSet 0
+EDPV_VelocityY 2
+EDVLF_XY 1
+EDVLF_XYZ 4
+EDVLF_XZ 2
+EDVLF_YZ 3
+EDVMF_Mirror 2
+EDVMF_Same 0
+ELESM_Sequential 1
+ENM_Cylindrical 2
+ENM_Spherical 1
+EOChainMode_Link 2
+EPAL_NEGATIVE_X 4
+EPAL_NEGATIVE_Y 5
+EPAL_NEGATIVE_Z 6
+EPAL_ROTATE_X 7
+EPAL_ROTATE_Y 8
+EPAL_ROTATE_Z 9
+EPAL_X 1
+EPAL_Y 2
+EPAL_Z 3
+EPBM_Interpolated 1
+EPCC_Freeze 1
+EPCC_FreezeMovement 5
+EPCC_FreezeRotation 4
+EPCC_FreezeTranslation 3
+EPCC_HaltCollisions 2
+EPET_Collision 3
+EPET_Death 2
+EPET_Spawn 1
+EPSOBM_CustomBounds 2
+EPSOBM_ParticleBounds 1
+EPSUM_FixedTime 1
+ERM_Cross 2
+ERM_LightsOnly 3
+ERM_None 4
+ERM_Point 1
+LockedAxis_NegativeYAxisFacing 8
+LockedAxis_YAxisFacing 7
+LockedAxis_ZAxisFacing 5
+PARTICLESYSTEMLODMETHOD_DirectSet 1
+PEB2MT_Target 1
+PEB2STM_Actor 4
+PEB2STM_Emitter 2
+PEB2STM_Particle 3
+PEB2STM_UserSet 1
+PEB2STTM_Emitter 3
+PEB2STTM_UserSet 1
+PEBTM_Full 1
+PEBTM_Partial 2
+PET2SRCM_Actor 2
+PET2SRCM_Particle 1
+PMLPC_HEIGHTAXIS_X 0
+PMLPC_HEIGHTAXIS_Y 1
+PSA_AwayFromCenter 4
+PSA_FacingCameraPosition 0
+PSA_Rectangle 2
+PSA_TypeSpecific 5
+PSA_Velocity 3
+PSMA_MeshFaceCameraWithLockedAxis 2
+PSMA_MeshFaceCameraWithSpin 1
+PSORTMODE_Age_NewestFirst 4
+PSORTMODE_Age_OldestFirst 3
+PSORTMODE_DistanceToView 2
+PSORTMODE_ViewProjDepth 1
+PSUVIM_Linear 1
+PSUVIM_Linear_Blend 2
+PSUVIM_Random 3
+PSUVIM_Random_Blend 4
+Trails_SourceUp 1
+Trails_WorldUp 2
+VERTSURFACESOURCE_Surface 1
+VelocityAligned_NegativeYAxisFacing 12
+VelocityAligned_NegativeZAxisFacing 10
+VelocityAligned_ZAxisFacing 9
+XAxisFacing_NegativeYUp 4
+XAxisFacing_ZUp 1
+"""
