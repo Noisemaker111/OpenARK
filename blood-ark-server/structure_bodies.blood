@@ -215,7 +215,7 @@ fn ArkServer.close_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u6
 
 /// Lets scripts ask what survivor `ai` of peer `pi` may do with the structure of body `k`: whose team they are on, whether they run its tribe, and whether they may use it or open it.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::OnPossess, AController TargetingTeam, APrimalStructure::AllowStructureAccess
-priv fn ArkServer.introduce(mut srv: ArkServer, mut rt: ServerBpRuntime, pi: u64, ai: u64, k: u64, si: u64, player: blood_ark_bpvm.ObjectId) {
+fn ArkServer.introduce(mut srv: ArkServer, mut rt: ServerBpRuntime, pi: u64, ai: u64, k: u64, si: u64, player: blood_ark_bpvm.ObjectId) {
     let team = srv.gameplay.targeting_team[ai]
     let _ = rt.host.memory.try_set_property(player, "TargetingTeam", .Int(team))
     if srv.my_tribe_as_admin(pi).is_some() { let _ = rt.host.tribe_admins.insert(player.id) } else { let _ = rt.host.tribe_admins.remove(player.id) }
