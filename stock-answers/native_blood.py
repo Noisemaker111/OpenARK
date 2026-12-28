@@ -1190,16 +1190,17 @@ class Unread:
                     self.known[name] = why
 
     def find(self, made, names):
-        """Reads those nobody read yet, two at a time."""
+        """Reads those nobody read yet, on every core this machine may use."""
         names = [n for n in names if n not in self.known]
         children = []
-        for k in range(2 if len(names) > 40 else 0):
+        cores = len(os.sched_getaffinity(0)) if len(names) > 40 else 0
+        for k in range(cores):
             if pid := os.fork():
                 children.append(pid)
                 continue
             try:
                 with self.path.open("a", buffering=1) as out:
-                    for name in names[k::2]:
+                    for name in names[k::cores]:
                         made.add(name)
                         # Whether two types have one name hangs on what was read before.
                         if not (why := made.why.get(name, "")).startswith("two types"):
