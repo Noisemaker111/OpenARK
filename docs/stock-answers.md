@@ -35,9 +35,11 @@ For object, weak object and class references the questioner follows the reflecte
 
 The questioner also sends the changes together in parent order. The questioner checks that the combined reply is exactly the individual updates with one shared header and terminator.
 
-The Blood comparison uses the server's own `RepLayout.send_properties`. It checks every bit, including the handle, and expects no update on a repeat or for a recipient ARK skipped. It checks the order of fields that matched individually in a combined update. An unsupported layout earns no result. This covers native class defaults with active properties. Blueprint overrides, inactive parents, resends after packet loss, other structs and dynamic arrays remain open. The writer check measures replication of a supplied change. The gameplay that produces it needs its own questions.
+The Blood comparison uses the server's own `RepLayout.send_properties`. It checks every bit, including the handle, and expects no update on a repeat or for a recipient ARK skipped. It checks the order of fields that matched individually in a combined update. An unsupported layout earns no result. This covers active native properties. Inactive parents, extra Blueprint properties, resends after packet loss, other structs and dynamic arrays remain open. The writer check measures replication of a supplied change. The gameplay that produces it needs its own questions.
 
-To regenerate the replies with the private server image and symbols, run this at the repository root with the [native questions](#native-tree-calls) virtual environment. Compare the output before replacing the checked-in sheet. No game files belong in git.
+For creatures whose native base is `APrimalDinoCharacter`, the questioner also runs `GetLifetimeReplicatedProps` on the settings of every listed class. A memory hook finds the receiver fields it reads. The questioner applies inherited overrides and repeats until a new branch reads no further inputs. It chooses real packages covering each additional property index and condition. Each selected package gets a fresh layout and a full sender comparison. A package path in the layout column asks Blood to load that creature and check its actual class filter before sending. Missing packages or suppressed updates count as failures.
+
+To regenerate the replies with the private server image, symbols and cooked classes from `bash tools/stock-answers.sh files`, run this at the repository root with the [native questions](#native-tree-calls) virtual environment. Compare the output before replacing the checked-in sheet. No game files belong in git.
 
 ```sh
 /var/tmp/stock-answers/venv/bin/python stock-answers/replicated_values.py > /var/tmp/replicated.tsv
