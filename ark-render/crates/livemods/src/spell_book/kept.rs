@@ -9,7 +9,7 @@ use ark_contracts::spell_book::{DinoBehavior, KeptValue, Paint, SavedDino, Saved
 use ark_server_abi::offsets::{CPF_SAVE_DATA, CPF_SAVE_GAME, CPF_TRANSIENT, OBJ_OUTER};
 use ark_server_abi::reflect;
 use ark_server_abi::reflect_call::{PropInfo, ReflectValue, call_ufunc, list_props, read_prop, write_prop};
-use ark_server_abi::ue::{WeakPtr, is_valid_uobj, weak_get, weak_of};
+use ark_server_abi::ue::{WeakPtr, is_valid_uobj, read, weak_get, weak_of};
 use ark_server_abi::world::{actor_location_arr, class_cdo, find_object, for_each_actor_while, object_asset_path};
 
 /// Fields of the dino that are not as they were.
@@ -95,7 +95,7 @@ fn fields_of(obj: usize, part: &str) -> Vec<PropInfo> {
 }
 
 fn is_part(dino: usize, obj: usize) -> bool {
-    unsafe { is_valid_uobj(obj) && *((obj + OBJ_OUTER) as *const usize) == dino }
+    unsafe { is_valid_uobj(obj) && read::<usize>(obj + OBJ_OUTER) == dino }
 }
 
 /// The dino and the objects of its own that its saved fields link to.
