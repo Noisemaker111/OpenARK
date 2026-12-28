@@ -412,7 +412,7 @@ class Ask:
         a = self.a
         self.budget = 30000
         r, size, sig = self.p.body(name)
-        self.sig, self.kind = sig, name.rsplit("::", 1)[0]
+        self.sig, self.kind = sig, sig.owner or name.rsplit("::", 1)[0]
         if sig.member and not a.layouts.known(self.kind):
             self.kind = self.kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
         self.start, self.end = BASE+r, BASE+r+size
@@ -420,7 +420,7 @@ class Ask:
         self.binding = ("exec" if sig.member else "exec-static") if native else ("member" if sig.member else "static")
         # A constructor is asked on fresh storage. Ordinary methods need a constructed receiver.
         method = name.rsplit("::", 1)[-1]
-        building = sig.member and method == self.kind.rsplit("::", 1)[-1]
+        building = sig.member and (sig.constructor or method == self.kind.rsplit("::", 1)[-1])
         try:
             self.obj = self.instance(self.kind) if sig.member and not building else 0
             return self.batch(r, size, building)
