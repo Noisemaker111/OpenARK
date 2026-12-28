@@ -1,0 +1,214 @@
+/// A montage that plays: which part of it is shown, how much of it is seen, which part follows, and what happens on the way.
+/// Checked against ARK's own functions: family `montages` (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// @derived ShooterGame.pdb FAnimMontageInstance
+pub struct PlayingMontage {
+    /// Which of the book's animations; `.None`: it is over.
+    pub of: Option<u64> = .None
+    pub at: f32 = 0.0f32
+    pub rate: f32 = 1.0f32
+    /// How much of it is seen, was seen a frame ago, and shall be seen in `blend_s` seconds.
+    pub seen: f32 = 0.0f32
+    pub was_seen: f32 = 0.0f32
+    pub wish: f32 = 0.0f32
+    pub blend_s: f32 = 0.0f32
+    /// How long it takes to go once its last part ends.
+    pub blend_out_s: f32 = 0.0f32
+    /// It stands still at its end instead of going.
+    pub stays: bool = false
+    pub plays: bool = false
+    /// Another took its place.
+    pub interrupted: bool = false
+    /// Which part follows each part, and which it follows; -1 for none.
+    pub next: Vec<i64> = []
+    pub before: Vec<i64> = []
+}
+
+/// What a montage has done in a frame.
+pub struct MontageStep {
+    pub met: Vec<AnimHappens> = []
+    /// The branches it has passed, by their names' number.
+    pub branches: Vec<u64> = []
+    /// It has begun to go.
+    pub leaves: bool = false
+}
+
+/// @derived ShooterGame.pdb UAnimInstance::Montage_Play_WithBlending, FAnimMontageInstance::RefreshNextPrevSections
+pub fn PlayingMontage.of(book: AnimBook, of: u64, rate: f32, blend_in: f32, blend_out: f32, stays: bool) -> PlayingMontage {
+    let p = PlayingMontage { of: .Some(of), rate, wish: 1.0f32, blend_s: blend_in, blend_out_s: blend_out, stays, plays: true }
+    let a = book.pictures[of]
+    for _ in 0..a.sections.len() { p.before.push(-1i64) }
+    for i in 0..a.sections.len() {
+        let to = a.section(a.sections[i].next)
+        p.next.push(to)
+        if to >= 0i64 { p.before[to.to_u64()] = i.to_i64() }
+    }
+    p
+}
+
+/// Which part has this name; -1 when none has.
+/// @derived ShooterGame.pdb UAnimMontage::GetSectionIndex
+@budget(max_heap_allocs: 0)
+pub fn AnimPicture.section(p: AnimPicture, name: str) -> i64 {
+    for i in 0..p.sections.len() { if str_eq_nocase(p.sections[i].name, name) { return i.to_i64() } }
+    -1i64
+}
+
+/// Where a part begins and where it ends.
+/// @derived ShooterGame.pdb UAnimMontage::GetSectionStartAndEndTime, UAnimMontage::GetSectionLength
+@budget(max_heap_allocs: 0)
+pub fn AnimPicture.section_span(p: AnimPicture, i: u64) -> (f32, f32) {
+    (if i < p.sections.len() { p.sections[i].at } else { 0.0f32 }, if i + 1u64 < p.sections.len() { p.sections[i + 1u64].at } else { p.long })
+}
+
+/// Which part this time is in.
+/// @derived ShooterGame.pdb UAnimMontage::GetAnimCompositeSectionIndexFromPos, UAnimMontage::IsWithinPos
+@budget(max_heap_allocs: 0)
+pub fn AnimPicture.section_at(p: AnimPicture, at: f32) -> Option<u64> {
+    for i in 0..p.sections.len() {
+        let (from, to) = p.section_span(i)
+        if at >= from && at < to { return .Some(i) }
+    }
+    .None
+}
+
+/// The first branch on the way from one time to another.
+/// @derived ShooterGame.pdb UAnimMontage::FindFirstBranchingPoint
+@budget(max_heap_allocs: 0)
+pub fn AnimPicture.first_branch(p: AnimPicture, from: f32, to: f32) -> Option<u64> {
+    let n = p.branches.len()
+    for k in 0..n {
+        let i = if to < from { n - 1u64 - k } else { k }
+        let at = p.branches[i].offset + p.branches[i].at
+        if to < from && at < from { return if at < to { .None } else { .Some(i) } }
+        if to >= from && from < at { return if to < at { .None } else { .Some(i) } }
+    }
+    .None
+}
+
+/// A frame passes for how much of it is seen; before `step`.
+/// @derived ShooterGame.pdb UAnimInstance::Montage_UpdateWeight
+@budget(max_heap_allocs: 0)
+pub fn PlayingMontage.blend(mut p: PlayingMontage, dt: f32) {
+    p.was_seen = p.seen
+    let (seen, left) = tick_blend_weight(dt, p.wish, p.seen, p.blend_s)
+    p.seen = seen
+    p.blend_s = left
+}
+
+/// It goes, in `over` seconds; `true` when it was not going yet.
+/// @derived ShooterGame.pdb FAnimMontageInstance::Stop
+@budget(max_heap_allocs: 0)
+pub fn PlayingMontage.stop(mut p: PlayingMontage, over: f32, interrupted: bool) -> bool {
+    if interrupted { p.interrupted = true }
+    if p.wish == 0.0f32 {
+        if over < p.blend_s { p.blend_s = over }
+        return false
+    }
+    p.wish = 0.0f32
+    p.blend_s = over
+    if over == 0.0f32 { p.plays = false }
+    true
+}
+
+/// It goes on from the beginning, or the end, of the part of that name; `false` when it has none.
+/// @derived ShooterGame.pdb FAnimMontageInstance::JumpToSectionName
+pub fn PlayingMontage.jump(mut p: PlayingMontage, book: AnimBook, name: str, to_end: bool) -> bool {
+    let .Some(of) = p.of else { return false }
+    let i = book.pictures[of].section(name)
+    if i < 0i64 { return false }
+    let (from, to) = book.pictures[of].section_span(i.to_u64())
+    p.at = (if to_end { to - from - 0.0001f32 } else { 0.0f32 }) + from
+    true
+}
+
+/// Part `next` follows part `after` from now on; -1 for none.
+/// @derived ShooterGame.pdb FAnimMontageInstance::SetNextSectionID
+pub fn PlayingMontage.follow(mut p: PlayingMontage, after: i64, next: i64) -> bool {
+    let n = p.next.len().to_i64()
+    let known = after >= 0i64 && after < n
+    if known {
+        let was = p.next[after.to_u64()]
+        if was >= 0i64 && was < n { p.before[was.to_u64()] = -1i64 }
+    }
+    if next >= 0i64 && next < n { p.before[next.to_u64()] = after }
+    if !known { return false }
+    p.next[after.to_u64()] = next
+    true
+}
+
+/// A frame of `dt` seconds. `shown` are the slots that the one who plays it shows, with how much of each is seen.
+/// @derived ShooterGame.pdb FAnimMontageInstance::Advance
+pub fn PlayingMontage.step(mut p: PlayingMontage, book: AnimBook, dt: f32, shown: Vec<(str, f32)>) -> MontageStep {
+    let out = MontageStep {}
+    let .Some(of) = p.of else { return out }
+    if p.plays && (p.seen > 0.00001f32 || p.was_seen > 0.00001f32) { p.advance(book, of, dt, shown, mut out) }
+    if p.seen <= 0.00001f32 && p.wish <= 0.00001f32 { p.of = .None }
+    out
+}
+
+priv fn PlayingMontage.advance(mut p: PlayingMontage, book: AnimBook, of: u64, dt: f32, shown: Vec<(str, f32)>, mut out: MontageStep) {
+    let a = book.pictures[of]
+    let speed = a.rate * p.rate
+    let back = speed <= 0.0f32
+    let wanted = speed * dt
+    let left = wanted
+    loop {
+        if std.f32.abs(left) <= 0.0001f32 || wanted * left <= 0.0f32 { return }
+        let .Some(i) = a.section_at(p.at) else {
+            if !p.stays && p.stop(p.blend_out_s, false) { out.leaves = true }
+            return
+        }
+        let (from, to) = a.section_span(i)
+        let long = to - from
+        let follows = if back { p.before[i] } else { p.next[i] }
+        let top = from + long
+        let branch = a.first_branch(p.at, clamp_as_ark(p.at + left, from, top))
+        let stop_at = if branch is .Some(b) { a.branches[b].offset + a.branches[b].at - from } else { long }
+        let was_in = p.at - from
+        let now_in = was_in + left
+        let past = now_in < 0.0f32 || stop_at < now_in
+        if past { now_in = if now_in < 0.0f32 { 0.0f32 } else { stop_at } }
+        let before = p.at
+        let moved = now_in - was_in
+        left -= moved
+        p.at = clamp_as_ark(before + moved, from, top)
+        if std.f32.abs(moved) <= 0.0f32 { return }
+        // With nothing to follow it goes in time to be gone at the end.
+        if follows == -1i64 {
+            let rest = (if back { now_in } else { long - now_in }) / speed
+            if rest <= std.f32.max(p.blend_out_s, 0.0001f32) && !p.stays && p.stop(rest, false) { out.leaves = true }
+        }
+        let after = p.at
+        if !p.interrupted { p.passes(book, of, before, after, branch, shown, mut out) }
+        if past && branch is .None && after == p.at && follows != -1i64 {
+            let (first, last) = a.section_span(follows.to_u64())
+            p.at = if back { last - 0.00005f32 } else { first }
+        }
+        if !p.plays { return }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn clamp_as_ark(x: f32, least: f32, most: f32) -> f32 { if x < least { least } else if x < most { x } else { most } }
+
+/// @derived ShooterGame.pdb FAnimMontageInstance::HandleEvents
+priv fn PlayingMontage.passes(p: PlayingMontage, book: AnimBook, of: u64, from: f32, to: f32, branch: Option<u64>, shown: Vec<(str, f32)>, mut out: MontageStep) {
+    let a = book.pictures[of]
+    let own: Vec<u64> = []
+    a.moments_between(from, to, mut own)
+    for i in 0..own.len() { out.met.push(AnimHappens { picture: of, moment: own[i] }) }
+    for s in 0..a.slots.len() {
+        let seen = false
+        for k in 0..shown.len() { if str_eq_nocase(shown[k].0, a.slots[s].name) && shown[k].1 > 0.00001f32 { seen = true } }
+        if !seen || from == to { continue }
+        for k in 0..a.slots[s].pieces.len() {
+            let .Some(piece) = a.slots[s].pieces[k].of else { continue }
+            let met: Vec<u64> = []
+            a.slots[s].pieces[k].moments_between(book.pictures[piece], from, to, mut met)
+            for i in 0..met.len() { out.met.push(AnimHappens { picture: piece, moment: met[i] }) }
+        }
+    }
+    if branch is .Some(b) { out.branches.push(a.branches[b].name) }
+}

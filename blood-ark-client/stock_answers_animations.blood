@@ -1,0 +1,241 @@
+/// Our animations, moved as ARK's own were (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// The numbers of a question, read one after another.
+priv struct AskedBody {
+    n: Vec<f32>
+    at: u64 = 0u64
+    book: AnimBook = AnimBook {}
+    groups: Vec<u64> = []
+}
+
+priv fn AskedBody.one(mut a: AskedBody) -> f32 {
+    a.at += 1u64
+    a.n[a.at - 1u64]
+}
+
+priv fn AskedBody.count(mut a: AskedBody) -> u64 { a.one().to_u64() }
+
+/// Which one, or `.None` for -1.
+priv fn AskedBody.which(mut a: AskedBody) -> Option<u64> {
+    let v = a.one()
+    if v < 0.0f32 { .None } else { .Some(v.to_u64()) }
+}
+
+priv fn part_name(i: Option<u64>) -> str { if i is .Some(k) { "part$k" } else { "None" } }
+
+/// The animations of a question, with only a number for what each moment does.
+priv fn AskedBody.pictures(mut a: AskedBody) {
+    let n = a.count()
+    for _ in 0..a.count() { a.groups.push(a.count()) }
+    for _ in 0..n { a.book.pictures.push(AnimPicture {}) }
+    for _ in 0..n {
+        let k = a.count()
+        let p = AnimPicture { montage: a.one() != 0.0f32, long: a.one(), rate: a.one(), adds: a.one() != 0.0f32, carries: a.one() != 0.0f32, blend_in: a.one(), blend_out: a.one() }
+        for i in 0..a.count() {
+            let m = AnimMoment { at: a.one(), offset: a.one(), end_offset: a.one(), least: a.one(), lasts: a.one() }
+            let what = a.count()
+            m.goes_on = what == 3u64
+            m.doing = if what == 0u64 { .None } else { .Some(i) }
+            // Its place in the file, which the order in time changes.
+            p.doings.push(AnimDoing {})
+            p.moments.push(m)
+        }
+        if p.montage {
+            for _ in 0..a.count() {
+                let name = part_name(a.which())
+                p.sections.push(AnimSection { name, at: a.one(), next: part_name(a.which()) })
+            }
+            for _ in 0..a.count() {
+                let slot = a.count()
+                let s = AnimSlot { name: "slot$slot", group: "group${a.groups[slot]}" }
+                for _ in 0..a.count() { s.pieces.push(AnimPiece { of: a.which(), at: a.one(), from: a.one(), to: a.one(), rate: a.one(), times: a.one().to_i64() }) }
+                p.slots.push(s)
+            }
+            for i in 0..a.count() { p.branches.push(AnimBranch { at: a.one(), offset: a.one(), name: i }) }
+        }
+        p.in_order()
+        a.book.pictures[k] = p
+    }
+}
+
+/// `.None`: another subject's function.
+fn animations_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> { animations_from(function, n, AnimBook {}) }
+
+/// The first animations of the question are those of `files`, as the client reads them from the game's files.
+priv fn animations_from(function: str, n: Vec<f32>, files: AnimBook) -> Option<Vec<f32>> {
+    let steers = function.starts_with("UAnimInstance::Montage_") || function.starts_with("UAnimInstance::StopAllMontages")
+    if function != "UAnimSequenceBase::TickAssetPlayerInstance" && function != "FAnimMontageInstance::Advance" && !steers { return .None }
+    let a = AskedBody { n: n.clone() }
+    a.pictures()
+    for i in 0..files.pictures.len() {
+        // A question has numbers for the names of slots.
+        let p = files.pictures[i].clone()
+        p.skeleton = ""
+        for k in 0..p.slots.len() {
+            p.slots[k].name = a.book.pictures[i].slots[k].name.clone()
+            p.slots[k].group = a.book.pictures[i].slots[k].group.clone()
+        }
+        a.book.pictures[i] = p
+    }
+    let out: Vec<f32> = []
+    let (body, slots): (AnimBody, Vec<f32>) = (AnimBody {}, [])
+    if function == "UAnimSequenceBase::TickAssetPlayerInstance" {
+        let p = PlayingAnim { of: 0u64, rate: a.one(), repeats: a.one() != 0.0f32, at: a.one() }
+        while a.at < a.n.len() { a.frame(a.one(), mut body, mut p, [], mut slots, mut out) }
+        return .Some(out)
+    }
+    let p = PlayingAnim.of(a.book, a.count(), 1.0f32, true)
+    let chain: Vec<str> = []
+    for _ in 0..a.count() { chain.push("slot${a.count()}") }
+    slots = Vec.filled(chain.len() * 2u64, 0.0f32)
+    let asks = ["IsActive", "IsPlaying", "GetIsStopped", "GetPosition", "GetPlayRate"]
+    let asked = false
+    for i in 0..asks.len() { if function == "UAnimInstance::Montage_${asks[i]}" { asked = true } }
+    while a.at < a.n.len() {
+        let dt = a.one()
+        for _ in 0..a.count() { out.push(a.steer(mut body)) }
+        if !asked {
+            a.frame(dt, mut body, mut p, chain, mut slots, mut out)
+            continue
+        }
+        let which = a.which()
+        let playing = body.playing(which)
+        out.push(if function.ends_with("IsPlaying") {
+            if body.plays(a.book, which, a.one()) { 1.0f32 } else { 0.0f32 }
+        } else if function.ends_with("IsActive") {
+            if playing.is_empty() { 0.0f32 } else { 1.0f32 }
+        } else if function.ends_with("GetIsStopped") {
+            if which is .None || playing.is_empty() { 1.0f32 } else { 0.0f32 }
+        } else if playing.is_empty() {
+            0.0f32
+        } else if function.ends_with("GetPosition") {
+            body.montages[playing[0]].at
+        } else {
+            body.montages[playing[0]].rate
+        })
+        let unheard: Vec<f32> = []
+        a.frame(dt, mut body, mut p, chain, mut slots, mut unheard)
+    }
+    .Some(out)
+}
+
+/// Tells the montages one thing, as ARK's were told.
+priv fn AskedBody.steer(mut a: AskedBody, mut body: AnimBody) -> f32 {
+    let call = a.count()
+    if call == 0u64 {
+        let of = a.count()
+        let (blend_in, blend_out, rate, stays) = (a.one(), a.one(), a.one(), a.one() != 0.0f32)
+        return body.play(a.book, of, blend_in, blend_out, rate, stays)
+    }
+    if call == 1u64 {
+        let of = a.count()
+        let rate = a.one()
+        return body.play_as_made(a.book, of, rate, a.one() != 0.0f32)
+    }
+    if call == 8u64 {
+        let _ = a.one()
+        body.stop_all()
+        return 0.0f32
+    }
+    if call == 9u64 {
+        let group = "group${a.count()}"
+        body.stop_group(a.book, group, a.one())
+        return 0.0f32
+    }
+    let which = a.which()
+    if call == 2u64 { body.stop(which, a.one()) }
+    if call == 3u64 || call == 4u64 { body.jump(a.book, which, part_name(a.which()), call == 4u64) }
+    if call == 5u64 {
+        let after = part_name(a.which())
+        body.follow(a.book, which, after, part_name(a.which()))
+    }
+    if call == 6u64 { body.set_at(which, a.one()) }
+    if call == 7u64 { body.set_rate(which, a.one()) }
+    0.0f32
+}
+
+/// One frame of slots over a sequence, and all that ARK said of its own.
+priv fn AskedBody.frame(a: AskedBody, dt: f32, mut body: AnimBody, mut p: PlayingAnim, chain: Vec<str>, mut slots: Vec<f32>, mut out: Vec<f32>) {
+    body.begin(dt)
+    let through = 1.0f32
+    for i in 0..chain.len() {
+        // What a slot covers whole is not asked for, and keeps what it said last.
+        let (seen, rest) = body.slot(a.book, chain[i])
+        slots[i * 2u64] = seen
+        slots[i * 2u64 + 1u64] = rest
+        through = if rest > 0.00001f32 { through * rest } else { 0.0f32 }
+        if through == 0.0f32 { break }
+    }
+    if through > 0.0f32 { p.step(a.book, dt, through, mut body.moments) }
+    let came = body.finish(a.book, dt)
+    out.push(p.at)
+    for i in 0..slots.len() { out.push(slots[i]) }
+    out.push(body.montages.len().to_f32())
+    for i in 0..body.montages.len() {
+        let m = body.montages[i]
+        let of = if m.of is .Some(k) { k.to_f32() } else { -1.0f32 }
+        let all = [of, m.at, m.seen, m.wish, m.blend_s, if m.plays { 1.0f32 } else { 0.0f32 }, if m.interrupted { 1.0f32 } else { 0.0f32 }]
+        for k in 0..all.len() { out.push(all[k]) }
+    }
+    out.push(body.told.len().to_f32())
+    for i in 0..body.told.len() {
+        let t = body.told[i]
+        let all = [if t.over { 1.0f32 } else { 0.0f32 }, if t.picture is .Some(k) { k.to_f32() } else { -1.0f32 }, if t.interrupted { 1.0f32 } else { 0.0f32 }]
+        for k in 0..all.len() { out.push(all[k]) }
+    }
+    body.told.clear()
+    out.push((body.branches.len() + came.len()).to_f32())
+    for i in 0..body.branches.len() {
+        out.push(4.0f32)
+        out.push(body.branches[i].picture.to_f32())
+        out.push(body.branches[i].moment.to_f32())
+    }
+    for i in 0..came.len() {
+        let (turn, what) = came[i]
+        out.push(match turn { .Happens => 0.0f32, .Begins => 1.0f32, .GoesOn => 2.0f32, .Ends => 3.0f32 })
+        out.push(what.picture.to_f32())
+        let place = a.book.pictures[what.picture].moments[what.moment].doing ?? 0u64
+        out.push(place.to_f32())
+    }
+}
+
+/// Moves the animations of ARK's answers as the game's own files have them instead of by the numbers of the question, and
+/// prints those that do not come out as ARK's did: `animation-files <Content folder> <moments.tsv> <montages.tsv>`.
+fn cmd_animation_files(content_root: str, sheets: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let (moved, wrong) = move_animation_files(content_root, sheets, [])
+    std.sys.Stdio.eprintln("$moved sessions moved from their files, $wrong not as ARK's")
+    if wrong > 0u64 || moved == 0u64 { 1u8 } else { 0u8 }
+}
+
+/// How many sessions were played, and how many of them not as ARK's; `only` names the animations, all when it is empty.
+fn move_animation_files(content_root: str, sheets: Vec<str>, only: Vec<str>) -> (u64, u64) needs { std.sys.Fs, std.sys.Stdio } {
+    let (moved, wrong) = (0u64, 0u64)
+    for s in 0..sheets.len() {
+        let text = std.sys.Fs.read_text(sheets[s]) catch {
+            std.sys.IoError { .. } => ""
+            std.Malformed { .. } => ""
+        }
+        let lines = text.lines()
+        for i in 0..lines.len() {
+            let c = lines[i].split("\t")
+            if c.len() != 4u64 || (c[0] != "UAnimSequenceBase::TickAssetPlayerInstance" && c[0] != "FAnimMontageInstance::Advance") || (!only.is_empty() && !only.contains(c[1])) { continue }
+            moved += 1u64
+            let files = AnimFiles.at(content_root)
+            if files.animation(c[1]) is .Err(e) {
+                wrong += 1u64
+                std.sys.Stdio.eprintln("${c[1]}: $e")
+                continue
+            }
+            let ours = animations_from(c[0], c[2].split(" ").map { x => answer_number(x) }, files.book) ?? []
+            let ark = c[3].split(" ").map { x => answer_number(x) }
+            while ours.len() < ark.len() { ours.push(0.0f32) }
+            let k = 0u64
+            while k < ark.len() && ours.len() == ark.len() && ours[k] == ark[k] { k += 1u64 }
+            if k == ark.len() { continue }
+            wrong += 1u64
+            std.sys.Stdio.eprintln("${c[1]}: number $k of ${ark.len()} differs: ${if k < ours.len() { ours[k] } else { 0.0f32 }}, ARK ${ark[k]}")
+        }
+    }
+    (moved, wrong)
+}

@@ -1,0 +1,49 @@
+/// ARK's own way to put things in order. Which of two alike comes first is seen in the game, so they are moved as it moves them.
+namespace blood_ark_client
+
+/// @derived ShooterGame.pdb SortInternal
+pub fn sort_as_ark<T: std.Copy>(mut c: Vec<T>, before: |T, T| -> bool from { before }) {
+    if c.len() < 2u64 { return }
+    let left: Vec<(i64, i64)> = [(0i64, c.len().to_i64() - 1i64)]
+    while !left.is_empty() {
+        let (lo, hi) = left.pop() catch { NotFound { .. } => return }
+        loop (low: i64 = lo, high: i64 = hi) {
+            if high - low < 8i64 {
+                while low < high {
+                    let top = low
+                    for k in low + 1i64..=high { if before(c[top.to_u64()], c[k.to_u64()]) { top = k } }
+                    swap_two(mut c, top, high)
+                    high -= 1i64
+                }
+                break
+            }
+            swap_two(mut c, low, low + (high - low + 1i64) / 2i64)
+            let middle = c[low.to_u64()].clone()
+            let (up, down) = (low, high + 1i64)
+            loop {
+                up += 1i64
+                while up <= high && !before(middle, c[up.to_u64()]) { up += 1i64 }
+                down -= 1i64
+                while down > low && !before(c[down.to_u64()], middle) { down -= 1i64 }
+                if up > down { break }
+                swap_two(mut c, up, down)
+            }
+            swap_two(mut c, low, down)
+            // The longer part waits.
+            if down - 1i64 - low < high - up {
+                if up < high { left.push((up, high)) }
+                if down <= low + 1i64 { break }
+                continue(low, down - 1i64)
+            }
+            if low + 1i64 < down { left.push((low, down - 1i64)) }
+            if high <= up { break }
+            continue(up, high)
+        }
+    }
+}
+
+priv fn swap_two<T: std.Copy>(mut c: Vec<T>, a: i64, b: i64) {
+    let kept = c[a.to_u64()].clone()
+    c[a.to_u64()] = c[b.to_u64()].clone()
+    c[b.to_u64()] = kept
+}
