@@ -1080,8 +1080,10 @@ pub fn step_ai_and_status_tick(
                 } else {
                     let rolls = [0.0f32; 12]
                     for k in 0..12u32 { rolls[k.to_u64()] = ai_hash_f32(seed.wrapping_add(k.wrapping_mul(2654435761u32))) }
-                    let at = Vec3.new(actors.px[i], actors.py[i], actors.pz[i])
-                    collision.wander_place(at, character_collision_shape(shapes, gp.species_id[i]).half_height, gp.ai[i].wander_min, gp.ai[i].wander_extra, rolls)
+                    let half = character_collision_shape(shapes, gp.species_id[i]).half_height
+                    // ARK looks from the body's centre; `pz` is where its feet are.
+                    let at = Vec3.new(actors.px[i], actors.py[i], actors.pz[i] + half + CHARACTER_FLOOR_DIST)
+                    collision.wander_place(at, half, gp.ai[i].wander_min, gp.ai[i].wander_extra, rolls)
                 }
                 if picked is .Some(goal) {
                     gp.goal_x[i] = goal.x
