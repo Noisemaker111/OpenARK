@@ -491,6 +491,8 @@ pub struct ArkNativeHost {
     begun: Set<u64> = Set.new<u64>()
     /// Those of them that have a script for every tick and nobody else to run it.
     tickers: Vec<ObjectId> = []
+    /// Actors that began since the server last looked, whose scripts hear who comes into them.
+    pub newly_feeling: Vec<ObjectId> = []
 
     // Named timers & UE4 FLatentActionManager
     pub active_timers: Map<str, NamedTimerEntry>

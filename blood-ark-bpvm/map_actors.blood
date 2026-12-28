@@ -10,6 +10,8 @@ pub struct PlacedActor {
     pub package: str
     pub at: Transform
     pub set: Vec<PropertyEntry>
+    /// What the map sets on the parts of it that something can come into.
+    pub parts: Vec<PlacedPart>
 }
 
 /// Reads the actors of a level whose class is a Blueprint, those something listens on, and those either of them names.
@@ -36,7 +38,20 @@ pub fn placed_actors(data: [u8]) -> Vec<PlacedActor> fails { LoaderError } {
             let other = named[k] - 1u64
             if other < pkg.exports.len() && stands_in_level(pkg, other) && known.insert(other) { todo.push(other) }
         }
-        out.push(PlacedActor { index: i + 1u64, name: pkg_name(pkg, e.object_name), class: pkg_class_of(pkg, e), package: blueprint_of(pkg, i) ?? "", at: placed_actor_transform(pkg, data, set)?, set: move set })
+        out.push(PlacedActor { index: i + 1u64, name: pkg_name(pkg, e.object_name), class: pkg_class_of(pkg, e), package: blueprint_of(pkg, i) ?? "", at: placed_actor_transform(pkg, data, set)?, parts: touched_parts(pkg, data, set)?, set: move set })
+    }
+    out
+}
+
+/// @derived UE4.5 UShapeComponent: a ball, a box or a capsule is an object of its actor's in the level's file
+priv fn touched_parts(pkg: ParsedPkg, data: [u8], set: Vec<PropertyEntry>) -> Vec<PlacedPart> fails { LoaderError } {
+    let out: Vec<PlacedPart> = []
+    for k in 0..set.len() {
+        let .Object(.Some(id)) = set[k].val else { continue }
+        if id.id == 0u64 || id.id > pkg.exports.len() { continue }
+        let class = pkg_class_of(pkg, pkg.exports[id.id - 1u64])
+        if class != "SphereComponent" && class != "BoxComponent" && class != "CapsuleComponent" { continue }
+        out.push(PlacedPart { name: set[k].name.clone(), set: placed_props(pkg, data, id.id - 1u64)? })
     }
     out
 }
@@ -56,7 +71,7 @@ priv fn blueprint_of(pkg: ParsedPkg, i: u64) -> Option<str> {
 }
 
 /// @derived UE4.5 UObject::SerializeScriptProperties; an object with a state frame has it first
-priv fn placed_props(pkg: ParsedPkg, data: [u8], i: u64) -> Vec<PropertyEntry> fails { LoaderError } {
+fn placed_props(pkg: ParsedPkg, data: [u8], i: u64) -> Vec<PropertyEntry> fails { LoaderError } {
     let e = pkg.exports[i]
     if e.serial_offset < 0i64 || e.serial_size <= 0i64 { return [] }
     let start = e.serial_offset.to_u64()

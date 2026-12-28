@@ -33,7 +33,7 @@ pub fn ArkServer.buff_of_class(mut srv: ArkServer, package: str) -> Option<u64> 
     for i in 0..srv.script_buffs.known.len() { if srv.script_buffs.known[i] == package { return .Some(i) } }
     let roots = srv.dino_registry.roots.clone()
     if resolve_game_uasset_path(roots, package).is_none() { return .None }
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     rt.take_settings(srv.script_settings)
     let failed: Option<str> = try {
         rt.load_class_chain(roots, SURVIVOR_PAWN)?

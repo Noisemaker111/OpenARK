@@ -32,8 +32,8 @@ priv fn IslandClient.new(zone: i32) -> IslandClient {
     IslandClient {
         conn: NetConnection.new_ark_client(), pm: move pm, cache: NetGuidCache.new(), stage: 0u8,
         pc: NetworkGuid.invalid(), ps: NetworkGuid.invalid(), pawn: NetworkGuid.invalid(),
-        controller: build_player_controller_layout().default_values(), state: build_player_state_layout().default_values(),
-        body: build_shooter_character_layout().default_values(), parts: move parts,
+        controller: build_player_controller_layout().client_values(), state: build_player_state_layout().client_values(),
+        body: build_shooter_character_layout().client_values(), parts: move parts,
         creation: false, possessed: false, zone, events: Vec.new<str>(),
     }
 }
@@ -68,7 +68,7 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
                     if c.stage != 1u8 { fail nerr("unexpected welcome") }
                     c.events.push("welcome\t$level_name\t$game_name")
                     c.control(.Netspeed { net_speed: 60_000i32 }, false)?
-                    c.control(.Join { join_token: 7777u64 }, false)?
+                    c.control(.Join { join_token: 0u64 }, false)?
                     c.stage = 2u8
                 }
                 _ => { fail nerr("unexpected control message ${messages[i].opcode()}") }
@@ -108,6 +108,18 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             let .Some(.Bool { v: first }) = layout.get_by_name(c.state, "MyPlayerDataStruct.bFirstSpawned") else { fail nerr("missing first spawn flag") }
             let .Some(.UniqueNetId { v: .Some(id) }) = layout.get_by_name(c.state, "UniqueID") else { fail nerr("missing account on player state") }
             c.events.push("account\t$id\t$first")
+            let ctl = build_player_controller_layout()
+            let .Some(.Byte { v: cr }) = ctl.get_by_name(c.controller, "Role") else { fail nerr("missing controller role") }
+            let .Some(.Byte { v: rr }) = ctl.get_by_name(c.controller, "RemoteRole") else { fail nerr("missing controller remote role") }
+            let .Some(.Byte { v: sr }) = layout.get_by_name(c.state, "Role") else { fail nerr("missing state role") }
+            let .Some(.Byte { v: remote }) = layout.get_by_name(c.state, "RemoteRole") else { fail nerr("missing state remote role") }
+            let .Some(.Int32 { v: ct }) = ctl.get_by_name(c.controller, "TargetingTeam") else { fail nerr("missing controller team") }
+            let .Some(.Int32 { v: team }) = layout.get_by_name(c.state, "TargetingTeam") else { fail nerr("missing team") }
+            let .Some(.Int32 { v: number }) = layout.get_by_name(c.state, "PlayerId") else { fail nerr("missing player number") }
+            let .Some(.Int32 { v: time }) = layout.get_by_name(c.state, "StartTime") else { fail nerr("missing start time") }
+            // Report the server's roles. The client sees each actor's roles exchanged.
+            c.events.push("roles\t$rr\t$cr\t$remote\t$sr\t$ct\t$team\t$number\t$time")
+            c.identity("survivor")?
         } else {
             c.pawn = sp.actor_guid
             let .Some(at) = sp.location else { fail nerr("missing pawn position") }
@@ -131,6 +143,13 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
         } else if rpc.function_name == "ClientEnableNetworkVoice" {
             let .Bool { v } = rpc.args[0] else { fail nerr("missing voice setting") }
             c.events.push("call\t${rpc.function_name}\t$v")
+        } else if rpc.function_name == "ClientSetSpectatorCamera" {
+            let .Vector { v: at } = rpc.args[0] else { fail nerr("missing spectator position") }
+            let .Rotator { v: rot } = rpc.args[1] else { fail nerr("missing spectator rotation") }
+            c.events.push("call\t${rpc.function_name}\t${at.x.to_bits()}\t${at.y.to_bits()}\t${at.z.to_bits()}\t${rot.pitch.to_bits()}\t${rot.yaw.to_bits()}\t${rot.roll.to_bits()}")
+        } else if rpc.function_name == "ClientLoginToVivox" {
+            let .Str { v } = rpc.args[0] else { fail nerr("missing voice account") }
+            c.events.push("call\t${rpc.function_name}\t$v")
         } else if rpc.function_name == "ClientSetRotation" {
             let .Rotator { v: rot } = rpc.args[0] else { fail nerr("missing facing") }
             let .Bool { v: reset } = rpc.args[1] else { fail nerr("missing camera option") }
@@ -141,6 +160,16 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             c.events.push("call\t${rpc.function_name}\t$path")
         } else { c.events.push("call\t${rpc.function_name}\t${rpc.args.len()}") }
     }
+}
+
+priv fn IslandClient.identity(mut c: IslandClient, label: str) fails { NetError } {
+    let layout = build_player_state_layout()
+    let .Some(.UInt64 { v: data }) = layout.get_by_name(c.state, "MyPlayerDataStruct.PlayerDataID") else { fail nerr("missing survivor ID") }
+    let .Some(.UniqueNetId { v: account }) = layout.get_by_name(c.state, "MyPlayerDataStruct.UniqueID") else { fail nerr("missing survivor account") }
+    let .Some(.Str { v: user }) = layout.get_by_name(c.state, "MyPlayerDataStruct.PlayerName") else { fail nerr("missing survivor user") }
+    let .Some(.Str { v: character }) = layout.get_by_name(c.state, "MyPlayerDataStruct.PlayerCharacterName") else { fail nerr("missing character name") }
+    let .Some(.Int32 { v: tribe }) = layout.get_by_name(c.state, "MyPlayerDataStruct.TribeId") else { fail nerr("missing tribe") }
+    c.events.push("$label\t$data\t${account.is_some()}\t$user\t$character\t$tribe")
 }
 
 priv fn IslandClient.create(mut c: IslandClient) fails { NetError } {
@@ -198,7 +227,7 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
             let packet = c.conn.received_packet(rx.view_of())?
             for i in 0..packet.delivered_bunches.len() { c.receive(packet.delivered_bunches[i])? }
         }
-        if c.pawn.is_valid() && c.possessed && c.stage == 3u8 { return }
+        if c.pawn.is_valid() && c.possessed && c.stage == 3u8 { c.identity("created")?; return }
         if c.stage == 2u8 && c.pc.is_valid() && c.ps.is_valid() && c.creation { c.create()? }
     }
     fail nerr("no possessed pawn after 60 network turns")

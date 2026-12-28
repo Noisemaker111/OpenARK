@@ -42,7 +42,7 @@ jobs:
           export PATH="$HOME/.blood/bin:$PATH"
           blood pkg fetch
           blood test --skip-tag game-files $(grep -o '"[^"]*"' workspace.blood | tr -d '"' | grep -vx blood-ark-client) # as checks.yml
-          (cd blood-ark-server && blood build --dev -o "$RUNNER_TEMP/server") # checks.yml builds it as well
+          blood build --dev blood-ark-server -o "$RUNNER_TEMP/server" # checks.yml builds it as well, from here: in its own folder Blood keeps what it knows there, and .blood here holds nothing of it
           rm -rf ~/.cache/blood/objs # a second copy of what .blood holds
       - id: server
         uses: actions/cache/restore@v4

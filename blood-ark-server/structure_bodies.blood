@@ -112,7 +112,7 @@ fn ArkServer.native_structure_values(srv: ArkServer, si: u64, layout: RepLayout)
 /// @derived ShooterGameServer.pdb ULinkerLoad::CreateImport
 fn ArkServer.ready_structure_script(mut srv: ArkServer, kind: u16) needs { std.sys.Fs } {
     let (roots, package) = (srv.dino_registry.roots.clone(), srv.structure_package(kind))
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
     srv.creature_scripts.rt = .Some(move rt)
     if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(package)}", detail) }
@@ -168,7 +168,7 @@ fn ArkServer.structure_has(mut srv: ArkServer, kind: u16, event: str) -> bool ne
 priv fn listens_on(rt: ServerBpRuntime, class: str) -> bool {
     let heard = ["BPSetPlayerConstructor", "BPPlacedStructure", "BPContainerActivated", "BPContainerDeactivated"]
     for i in 0..heard.len() { if rt.host.class_has_script(class, heard[i]) { return true } }
-    rt.host.hears_its_end(class)
+    rt.host.hears_its_end(class) || rt.host.class_feels(class)
 }
 
 /// Runs structure `si`'s own script for `event`, when its class has one and sets `flag` (empty for an event without one), and
@@ -280,7 +280,7 @@ priv fn ArkServer.own_values(srv: ArkServer, rt: ServerBpRuntime, kind: u16, obj
 
 /// The script object of structure `si`, made and started when it has none yet.
 /// @derived ShooterGameServer.pdb AActor::PostActorConstruction BPPostInitializeComponents, AActor::BeginPlay ReceiveBeginPlay
-priv fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) -> Option<u64> needs { std.sys.Fs } {
+fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) -> Option<u64> needs { std.sys.Fs } {
     let (id, kind) = (srv.structures.structures[si].structure_id, srv.structures.structures[si].kind)
     for k in 0..srv.structure_scripts.bodies.len() { if srv.structure_scripts.bodies[k].id == id { srv.show_structure(mut rt, k, si); return .Some(k) } }
     let package = srv.structure_package(kind)
@@ -368,7 +368,7 @@ priv fn ArkServer.take_structure_changes(mut srv: ArkServer, mut rt: ServerBpRun
 }
 
 /// Settles what scripts did to body `k`, all of it or none. Whether it crossed.
-priv fn ArkServer.settle_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64, si: u64) -> bool {
+fn ArkServer.settle_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64, si: u64) -> bool {
     let stopped = !rt.host.script_faults.is_empty()
     srv.tell_script_faults(mut rt)
     let undone = srv.stays_undone(rt, k)
@@ -407,7 +407,7 @@ fn ArkServer.settle_structures(mut srv: ArkServer, mut rt: ServerBpRuntime) {
 fn ArkServer.structure_multi_use(mut srv: ArkServer, pi: u64, ai: u64, si: u64, index: i32) -> bool needs { std.sys.Fs } {
     if !srv.structure_settings(srv.structures.structures[si].kind).on("bBlueprintMultiUseEntries") { return false }
     let roots = srv.dino_registry.roots.clone()
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     rt.take_settings(srv.script_settings)
     let ready: Option<str> = try { rt.load_class_chain(roots, SURVIVOR_PAWN)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
     if ready is .Some(detail) { srv.not_1to1("bp:survivor", detail); srv.creature_scripts.rt = .Some(move rt); return false }
