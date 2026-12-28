@@ -114,3 +114,17 @@ where it cannot establish a property's width. The local world's `gaps` command n
 
 `blood run blood-ark-client -- script-fields <packages> <Content>...` prints the package, property
 and callback from the same decoder. Give it one mounted package per line. It executes no script.
+
+## Client input
+
+The window passes key changes and axes to the connection's Blueprint host. The controller's input
+stack contains its controlled pawn (including a mount), the controller, and actors that enabled input
+for that controller. A higher component can consume a key. Opening chat, inventory or pause suppresses
+gameplay input until the held controls have been released.
+
+The client reads `DynamicBindingObjects` from the class and its parents, including the press or release,
+callback, consumption and parent override. It reads action and axis mappings from the installed
+`ShooterGame/Config/DefaultInput.ini` and the player's saved input settings. Modified chords,
+gamepad controls and keys that the window cannot distinguish individually remain open.
+`blood run blood-ark-client -- script-inputs <packages> <Content>...` lists the default mappings
+for the supported bindings without starting scripts or reading the player's settings.
