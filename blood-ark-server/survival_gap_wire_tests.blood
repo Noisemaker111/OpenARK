@@ -66,7 +66,8 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         srv.day_time_secs = noon
         srv.actors.health[ai] = 100.0f32
         let water = srv.gameplay.water[ai]
-        srv.step_body_temperature(10.0f32)
+        srv.step_body_temperature()
+        srv.step_survivor_status(10.0f32)
         let above = hottest - HYPERTHERMIA_DEGREES
         assert std.f32.abs(100.0f32 - srv.actors.health[ai] - 10.0f32 * (0.025f32 + 0.001f32 * above)) < 0.01f32
         assert water - srv.gameplay.water[ai] > 0.3f32
@@ -103,7 +104,8 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         // Cooked 120 hyperthermal insulation at no distance, times 1.125, over the fortitude.
         assert std.f32.abs(cooled - heat - 135.0f32) < 1.0f32
         let hp = srv.actors.health[ai]
-        srv.step_body_temperature(10.0f32)
+        srv.step_body_temperature()
+        srv.step_survivor_status(10.0f32)
         let still = hottest - HYPERTHERMIA_DEGREES - 0.06f32 * cooled
         let harm = if still > 0.0f32 { 10.0f32 * (0.025f32 + 0.001f32 * still) } else { 0.0f32 }
         assert still < above - 8.0f32 && std.f32.abs(hp - srv.actors.health[ai] - harm) < 0.01f32

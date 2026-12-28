@@ -169,8 +169,7 @@ pub fn ArkServer.give_buff(mut srv: ArkServer, ai: u64, buff: u64) {
     srv.food_buffs.active.push(ActiveBuff { actor: ai, buff, left: srv.food_buffs.cooked[buff].seconds })
 }
 
-/// Runs the buffs down: what they feed in or take, and the food and water a thrifty one saves or a
-/// hungry one adds on top of the usual drain.
+/// Runs the buffs down: what they feed in or take.
 /// @derived ShooterGameServer.pdb APrimalBuff::TickActor, UPrimalCharacterStatusComponent::TickStatus
 pub fn ArkServer.step_food_buffs(mut srv: ArkServer, dt: f32) {
     if srv.food_buffs.active.is_empty() { return }
@@ -189,10 +188,6 @@ pub fn ArkServer.step_food_buffs(mut srv: ArkServer, dt: f32) {
         if burn > 0.0f32 { let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, -1i32, burn, 0.0f32) }
         if health != 0.0f32 { srv.absorb(ai, [UseValue { status: 0u8, amount: health, speed: 0.0f32, stop_near: 255u8 }].to_vec()) }
         if stamina != 0.0f32 { srv.absorb(ai, [UseValue { status: 1u8, amount: stamina, speed: 0.0f32, stop_near: 255u8 }].to_vec()) }
-        let spared_food = srv.gameplay.food_drain_rate[ai] * srv.multipliers.food_drain_mult * step * (1.0f32 - srv.food_buffs.cooked[on.buff].food_mult)
-        let spared_water = PLAYER_WATER_PER_SECOND * step * (1.0f32 - srv.food_buffs.cooked[on.buff].water_mult)
-        srv.gameplay.food[ai] = std.f32.max(std.f32.min(srv.gameplay.food[ai] + spared_food, srv.gameplay.max_food[ai]), 0.0f32)
-        srv.gameplay.water[ai] = std.f32.max(std.f32.min(srv.gameplay.water[ai] + spared_water, srv.gameplay.max_water[ai]), 0.0f32)
         if on.left > dt { srv.food_buffs.active.push(ActiveBuff { actor: ai, buff: on.buff, left: on.left - dt }) }
     }
 }
@@ -205,6 +200,19 @@ pub fn ArkServer.food_buff_packages(srv: ArkServer, ai: u64) -> Vec<str> {
         if srv.food_buffs.active[i].actor == ai { out.push(srv.food_buffs.cooked[srv.food_buffs.active[i].buff].package.clone()) }
     }
     out
+}
+
+/// What the buffs on `ai` multiply hunger and thirst by.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent ExtraFoodConsumptionMultiplier (0xb0c), ExtraWaterConsumptionMultiplier (0xb08)
+pub fn ArkServer.buff_needs(srv: ArkServer, ai: u64) -> (f32, f32) {
+    let food = 1.0f32
+    let water = 1.0f32
+    for i in 0..srv.food_buffs.active.len() {
+        if srv.food_buffs.active[i].actor != ai { continue }
+        food = food * srv.food_buffs.cooked[srv.food_buffs.active[i].buff].food_mult
+        water = water * srv.food_buffs.cooked[srv.food_buffs.active[i].buff].water_mult
+    }
+    (food, water)
 }
 
 /// Cold and heat insulation the buffs on `ai` add.

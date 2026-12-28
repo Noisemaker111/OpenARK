@@ -37,10 +37,6 @@ pub const AI_STATE_DEAD: u8 = 7u8
 
 pub const AI_STATE_MOUNTED: u8 = 8u8
 
-/// A survivor's water drain.
-/// @derived cooked PlayerCharacterStatusComponent_BP BaseWaterConsumptionRate (-0.023) * WaterConsumptionMultiplier (0.85)
-const PLAYER_WATER_PER_SECOND: f32 = 0.01955f32
-
 /// A tame walking to the spot a move-to whistle named.
 pub const AI_STATE_ORDERED_MOVE: u8 = 9u8
 
@@ -669,7 +665,8 @@ pub fn apply_final_damage(
     }
 
     let was_ko = gp.unconscious[victim_idx] != 0u8
-    let new_torp = gp.torpor[victim_idx] + torp
+    let felt = if actors.kind[victim_idx] == KIND_PLAYER { torp * torpor_felt(actors, gp, victim_idx, dmg > 0.0f32) } else { torp }
+    let new_torp = gp.torpor[victim_idx] + felt
     let max_t = gp.max_torpor[victim_idx]
     if new_torp > max_t {
         new_torp = max_t
@@ -697,7 +694,7 @@ pub fn apply_final_damage(
 
     CombatHitOutcome {
         damage_dealt: dmg,
-        torpor_dealt: torp,
+        torpor_dealt: felt,
         knocked_out,
         killed: false,
         victim_new_state: gp.ai_state[victim_idx],
@@ -923,26 +920,15 @@ pub fn step_ai_and_status_tick(
         // 1a. Food, water, oxygen & health regeneration ticks
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus ProneWaterFoodConsumptionMultiplier
         let asleep = gp.unconscious[i] != 0u8 && gp.is_tamed[i] == 0u8 && gp.tame[i].asleep_food_drain >= 0.0f32
-        let drain_rate = if asleep { gp.tame[i].asleep_food_drain } else if runs_status(actors, gp, i) { gp.food_drain_rate[i] } else { 0.0f32 }
+        // A survivor's own body runs in `step_survivor_status`.
+        let drain_rate = if actors.kind[i] == KIND_PLAYER { 0.0f32 } else if asleep { gp.tame[i].asleep_food_drain } else if runs_status(actors, gp, i) { gp.food_drain_rate[i] } else { 0.0f32 }
         let status_dt = status_seconds(actors, mut gp, i, dt)
         let food = gp.food[i] - drain_rate * mults.food_drain_mult * status_dt
         if food < 0.0f32 { food = 0.0f32 }
         gp.food[i] = food
 
         gp.unhurt[i] = if actors.health[i] < gp.health_was[i] { 0.0f32 } else { gp.unhurt[i] + dt }
-        if actors.kind[i] == KIND_PLAYER {
-            let wat = gp.water[i] - PLAYER_WATER_PER_SECOND * dt
-            if wat < 0.0f32 { wat = 0.0f32 }
-            gp.water[i] = wat
-            // Starvation / dehydration ticks
-            if food <= 0.0f32 || wat <= 0.0f32 {
-                let starv_hp = actors.health[i] - 0.5f32 * dt
-                actors.health[i] = if starv_hp < 1.0f32 { 1.0f32 } else { starv_hp }
-            } else if actors.health[i] < actors.max_health[i] && gp.unconscious[i] == 0u8 {
-                let regen = actors.health[i] + 0.35f32 * dt
-                actors.health[i] = if regen > actors.max_health[i] { actors.max_health[i] } else { regen }
-            }
-        } else if gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i] && gp.unhurt[i] > gp.tame[i].heals_after
+        if actors.kind[i] != KIND_PLAYER && gp.unconscious[i] == 0u8 && food > 0.0f32 && actors.health[i] < actors.max_health[i] && gp.unhurt[i] > gp.tame[i].heals_after
             && gp.species_id[i] != SPECIES_BROODMOTHER && gp.species_id[i] != SPECIES_MEGAPITHECUS
         {
             // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdateStatusValue (0x005649d0) TimeToRecoverAfterDecreaseStatusValue, GetStatusValueRecoveryRate (0x005704b0)
@@ -958,7 +944,7 @@ pub fn step_ai_and_status_tick(
         }
 
         // 1b. Torpor decay & unconscious / wakeup state machine
-        if gp.torpor[i] > 0.0f32 {
+        if gp.torpor[i] > 0.0f32 && actors.kind[i] != KIND_PLAYER {
             // Stock slows the recovery of a higher max torpor less than linearly.
             // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
             let exponent = if gp.unconscious[i] == 0u8 { 0.625f32 } else if gp.is_tamed[i] == 0u8 { 0.525f32 } else { 1.0f32 }

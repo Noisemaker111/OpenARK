@@ -253,22 +253,22 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
     assert std.f32.abs(200.0f32 - srv.actors.health[ai] - expected) < 1.0f32
     assert srv.environment.landed_ms.lookup(ai).is_some()
 
-    // Under water the breath lasts 100 / 3 seconds, then 8% of max health goes each second.
+    // Under water the breath lasts 100 / 3 seconds, then 4% of max health goes each second.
     srv.actors.mode[ai] = MODE_SWIMMING
     srv.actors.water_z[ai] = srv.actors.pz[ai] + 500.0f32
     let hp = srv.actors.health[ai]
     let full = srv.gameplay.max_oxygen[ai]
-    srv.step_survivor_environment(10.0f32)
+    srv.step_survivor_status(10.0f32)
     assert std.f32.abs(srv.gameplay.oxygen[ai] - (full - 30.0f32)) < 0.1f32
     assert srv.actors.health[ai] == hp
-    srv.step_survivor_environment(23.0f32)
+    srv.step_survivor_status(23.0f32)
     assert srv.gameplay.oxygen[ai] > 0.0f32 && srv.actors.health[ai] == hp
-    srv.step_survivor_environment(1.0f32)
+    srv.step_survivor_status(1.0f32)
     assert srv.gameplay.oxygen[ai] == 0.0f32
-    assert std.f32.abs(hp - srv.actors.health[ai] - 0.08f32 * srv.actors.max_health[ai]) < 0.1f32
+    assert std.f32.abs(hp - srv.actors.health[ai] - 0.04f32 * srv.actors.max_health[ai]) < 0.1f32
     let drowned = srv.actors.health[ai]
     srv.actors.water_z[ai] = srv.actors.pz[ai]
-    srv.step_survivor_environment(1.0f32)
+    srv.step_survivor_status(1.0f32)
     assert std.f32.abs(srv.gameplay.oxygen[ai] - 0.3f32 * full) < 0.1f32
     assert srv.actors.health[ai] == drowned
 
@@ -277,7 +277,7 @@ test "over UDP stations craft from cooked recipes, and a survivor takes fall dam
     let (id, _, _) = srv.inventories[ai].add_item(tank, 1u32, -1i32)
     assert srv.toggle_worn_armor(0u64, ai, id)
     srv.actors.water_z[ai] = srv.actors.pz[ai] + 500.0f32
-    srv.step_survivor_environment(100.0f32)
+    srv.step_survivor_status(100.0f32)
     assert srv.gameplay.oxygen[ai] == full
     assert std.f32.abs(srv.inventories[ai].items[srv.inventories[ai].find_by_id(id) ?? 0u64].durability - (45.0f32 - 2.5f32)) < 0.01f32
 

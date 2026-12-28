@@ -1,4 +1,4 @@
-/// Survivor fall damage, breath and drowning, from the cooked survivor pawn and the stock
+/// Survivor fall damage and diving gear, from the cooked survivor pawn and the stock
 /// character status component.
 namespace blood_ark_server
 
@@ -32,10 +32,11 @@ pub struct SurvivorEnvironment {
     pub pin_failures: Map<u64, f64>,
     /// World seconds each container (by structure id) last changed its lock.
     pub lock_changes: Map<u32, f64>,
-    /// Cooked stamina and walking rules, each survivor's last move time and when their stamina ran out.
+    /// Cooked walking rules, what a survivor's body does by itself, each one's last move and when their values last changed.
     pub stamina: StaminaRules,
+    pub body: SurvivorBody,
+    pub clocks: Map<u64, BodyClock>,
     pub move_stamps: Map<u64, f32>,
-    pub depleted_at: Map<u64, f64>,
     pub jumping: Set<u64>,
     pub breathing: Vec<BreathingGear>,
     /// Gear whose cooked `EquippedBuff` the wearer's client runs, with the buff's package.
@@ -49,15 +50,8 @@ pub struct SurvivorEnvironment {
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter fall state before cooked defaults are read
 pub fn SurvivorEnvironment.empty() -> SurvivorEnvironment {
-    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), landed_ms: Map.new<u64, u64>(), body_made_ms: Map.new<u64, u64>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), move_stamps: Map.new<u64, f32>(), depleted_at: Map.new<u64, f64>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), sea_walkers: Vec.new<str>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>(), shelter: ShelterState.empty() }
+    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), landed_ms: Map.new<u64, u64>(), body_made_ms: Map.new<u64, u64>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), body: SurvivorBody.unread(), clocks: Map.new<u64, BodyClock>(), move_stamps: Map.new<u64, f32>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), sea_walkers: Vec.new<str>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>(), shelter: ShelterState.empty() }
 }
-
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent SubmergedOxygenDecreaseSpeed
-const OXYGEN_PER_SECOND_SUBMERGED: f32 = 3.0f32
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent UnsubmergedOxygenIncreaseSpeed (share of max)
-const OXYGEN_SHARE_PER_SECOND_BREATHING: f32 = 0.3f32
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent SuffocationHealthPercentDecreaseSpeed (share of max)
-const DROWN_SHARE_PER_SECOND: f32 = 0.08f32
 
 /// @derived ShooterGame/Content PlayerPawnTest_Male MaxFallSpeed, FallDamageMultiplier, WaterSubmergedDepthThreshold
 fn ArkServer.load_survivor_environment(mut srv: ArkServer, roots: ArkMapRoots) needs { std.sys.Fs } {
@@ -73,6 +67,7 @@ fn ArkServer.load_survivor_environment(mut srv: ArkServer, roots: ArkMapRoots) n
     srv.environment.fall_damage_multiplier = multiplier ?? 0.0f32
     srv.environment.submerged_depth = depth ?? 0.0f32
     srv.load_stamina_rules()
+    srv.load_survivor_body()
     srv.load_shelter(roots)
     srv.load_breathing_gear(roots)
 }
@@ -172,30 +167,4 @@ fn ArkServer.announce_landing(mut srv: ArkServer, pi: u64, ai: u64) {
     let _ = srv.environment.landed_ms.insert(ai, now)
     let _ = srv.send_char_rpc(pi, "NetDidLand", Vec.new<RepPropValue>())
     srv.multicast_pawn_rpc(pi, "NetDidLand", Vec.new<RepPropValue>())
-}
-
-/// Breath runs out under water, then health; it comes back in the air.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus, APrimalCharacter::IsSubmerged (0x004d8870)
-pub fn ArkServer.step_survivor_environment(mut srv: ArkServer, dt: f32) {
-    srv.step_survivor_stamina(dt)
-    let depth = srv.environment.submerged_depth
-    if !(depth > 0.0f32) { return }
-    for pi in 0..srv.peers.len() {
-        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
-        if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 { continue }
-        let mouth = srv.actors.pz[ai] + (2.0f32 * depth - 1.0f32) * SURVIVOR_CAPSULE_HALF_HEIGHT
-        let max = srv.gameplay.max_oxygen[ai]
-        if srv.actors.mode[ai] == MODE_SWIMMING && srv.actors.water_z[ai] > mouth {
-            let air = srv.breathe_from_gear(pi, ai, dt)
-            let left = std.f32.min(srv.gameplay.oxygen[ai] + (air - OXYGEN_PER_SECOND_SUBMERGED * srv.buff_breath_factor(ai)) * dt, max)
-            srv.gameplay.oxygen[ai] = if left > 0.0f32 { left } else { 0.0f32 }
-            if !(left > 0.0f32) {
-                let harm = DROWN_SHARE_PER_SECOND * srv.actors.max_health[ai] * dt
-                let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, -1i32, harm, 0.0f32)
-            }
-        } else if srv.gameplay.oxygen[ai] < max {
-            let back = srv.gameplay.oxygen[ai] + OXYGEN_SHARE_PER_SECOND_BREATHING * max * dt
-            srv.gameplay.oxygen[ai] = if back < max { back } else { max }
-        }
-    }
 }
