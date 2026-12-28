@@ -206,6 +206,7 @@ fn ArkServer.process_ue_datagram(
                                 new_idx
                             }
                             srv.peers[pi].player_actor_idx = .Some(p_idx)
+                            srv.metadata[p_idx].saved_player_id = 0u64
                             srv.settle_arrival(pi, p_idx, existing_idx.is_none(), steam_id)
                             srv.not_1to1("handwritten-item-stats", "item weights, stacks and damage come from a hand-written catalog, not cooked PrimalItem defaults")
                             if srv.species_stats.uassets_loaded == 0u64 {
