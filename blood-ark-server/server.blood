@@ -370,6 +370,7 @@ pub struct ArkServer {
     pub dino_anims: DinoAnims
     pub script_values: ScriptValues
     pub creature_scripts: CreatureScripts
+    pub creature_trees: CreatureTrees
     pub shot_scripts: ShotScripts
     pub weapon_scripts: WeaponScripts
     pub item_scripts: ItemScripts
@@ -677,6 +678,7 @@ pub fn ArkServer.new(
         dino_anims: DinoAnims.empty(),
         script_values: ScriptValues.empty(),
         creature_scripts: CreatureScripts.none(),
+        creature_trees: CreatureTrees.none(),
         shot_scripts: ShotScripts.none(),
         weapon_scripts: WeaponScripts.none(),
         item_scripts: ItemScripts.none(),
@@ -1076,6 +1078,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_script_targets()
     srv.step_script_attacks()
     let woke = srv.step_bodies(dt)
+    srv.step_creature_trees(dt)
     let cnt = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, dt, srv.tick_count, srv.multipliers, srv.played_survivors())
     cnt.wakeups += woke
     srv.step_strolls()

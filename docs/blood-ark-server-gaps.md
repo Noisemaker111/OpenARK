@@ -59,7 +59,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    attack from wherever they are, without taking off for it, and turn at once). Hunters no longer find sleeping creatures or ones far above or below, and one whose controller does not search
    (`bUseOverlapTargetCheck`) only turns on what angers it. Missing: the prey choice Troodon and Hesperornis make in
    their own Blueprint (`BPGetTargetingDesire`), so Troodons ignore Dodos and Hesperornis attack them. Also missing: the
-   behaviour trees themselves, roars and other zero-damage abilities, attack state effects (pounce,
+   behaviour trees themselves (only calm wild wandering runs by one), roars and other zero-damage abilities, attack state effects (pounce,
    grab, roll), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.

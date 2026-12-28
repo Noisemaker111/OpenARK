@@ -14,6 +14,7 @@ from ark_image import BASE, HEAP, HEAP_SIZE, XMM, Unanswered
 from engine_calls import construct
 import engine_calls
 from native_program import Program
+from native_ranges import byte_range
 from native_calls import Calls
 from native_outside import Outside
 from script_questions import WHOLE, quoted
@@ -267,6 +268,7 @@ class Ask:
         a, sig = self.a, self.sig
         self.labels = {self.obj: "this"} if self.obj else {}
         self.buffers = {}
+        self.offsets = {}
         self.ret = 0
         if sig.result != "void" and not width(sig.result):
             n = self.size(sig.result)
@@ -304,7 +306,18 @@ class Ask:
             if not t.endswith("*"):
                 continue
             kind = t[:-1].strip()
-            if self.obj and kind in bases:
+            if kind == "void":
+                slot = i + int(self.sig.member) + int(bool(self.ret))
+                extent = byte_range(self.p, self.start, self.end, slot)
+                if extent:
+                    offset, n = extent
+                    base = a.alloc(offset+n, note="pointer argument", zero=False)
+                    a.write(base+offset, bytes(n))
+                    self.offsets[i] = offset
+                    self.buffers[i] = (base+offset, f"unsigned char data[{n}]", n)
+                    self.roots[base] = f"arg{i}"
+                    given[i] = base
+            elif self.obj and kind in bases:
                 given[i] = self.obj
             elif self.obj and kind == "UClass" and self.kind in a.classes:
                 given[i] = a.classes[self.kind]
@@ -324,7 +337,43 @@ class Ask:
                 given[i] = at
         return given
 
+    def buffer(self, i):
+        at, kind, n = self.buffers[i]
+        value = self.aggregate(kind, self.a.read(at, n))
+        if i in self.offsets:
+            return f"(Bytes Offset={self.offsets[i]},Data={value})"
+        return value
+
     def run(self, args):
+        """Unused registers and stack space are not inputs to a C++ function."""
+        self.scratch(0)
+        first = self.observe(args)
+        self.scratch(0x51)
+        try:
+            second = self.observe(args)
+        except image.UnmadeDefault:
+            raise
+        except FAULTS as e:
+            raise Unanswered(f"changed scratch state: {e}") from e
+        for what, left, right in zip(("inputs", "effects", "path"), first, second):
+            if left != right:
+                raise Unanswered(f"{what} depend on unused registers or stack")
+        return first
+
+    def scratch(self, byte):
+        # Set only before entering from the top level. The x64 call path then
+        # writes all live arguments, the return address and the stack pointer.
+        uc, x = self.a.uc, image.X
+        for reg in (x.UC_X86_REG_RAX, x.UC_X86_REG_RBX, x.UC_X86_REG_RCX, x.UC_X86_REG_RDX,
+                    x.UC_X86_REG_RSI, x.UC_X86_REG_RDI, x.UC_X86_REG_RBP, x.UC_X86_REG_R8,
+                    x.UC_X86_REG_R9, x.UC_X86_REG_R10, x.UC_X86_REG_R11, x.UC_X86_REG_R12,
+                    x.UC_X86_REG_R13, x.UC_X86_REG_R14, x.UC_X86_REG_R15):
+            uc.reg_write(reg, byte * 0x0101010101010101)
+        for reg in XMM:
+            uc.reg_write(reg, byte * 0x01010101010101010101010101010101)
+        uc.mem_write(image.STACK + image.STACK_SIZE - 0x20000, bytes([byte]) * 0x10400)
+
+    def observe(self, args):
         a = self.a
         self.budget = 4096
         self.path, self.reads, self.last = set(), set(), 0
@@ -332,7 +381,7 @@ class Ask:
         self.trace.reset()
         self.outside.reset()
         self.labels = self.roots.copy()
-        buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]}
+        buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]-self.offsets.get(i, 0)}
         # Large reference parameters, like the receiver, are described by the
         # PDB fields actually observed. Keep the storage live for the whole call.
         sparse = {i for i, (_, kind, n) in buffers.items() if n > 256 and a.layouts.known(kind)}
@@ -343,8 +392,7 @@ class Ask:
             if i in sparse:
                 before.append(None)
             elif i in buffers:
-                at, kind, n = self.buffers[i]
-                before.append(self.aggregate(kind, a.read(at, n)))
+                before.append(self.buffer(i))
             else:
                 before.append(self.describe(t, v))
             if t in ("float", "double") and len(given) < 4:
@@ -369,7 +417,7 @@ class Ask:
             calls = self.trace.heard
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}
-            outputs = {i: self.aggregate(t, a.read(at, n)) for i, (at, t, n) in buffers.items() if i not in sparse}
+            outputs = {i: self.buffer(i) for i in buffers if i not in sparse}
         finally:
             self.active = False
             a._start_over(mark, [], [])
@@ -600,7 +648,9 @@ def main():
     parser.add_argument("side", choices=["client", "server"])
     parser.add_argument("output", type=Path)
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--listed", action="store_true", help="recheck the entire player list, including names with previous answers")
+    scope.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
     parser.add_argument("--filter", default="")
     args = parser.parse_args()
     start = time.monotonic()
@@ -625,7 +675,7 @@ def main():
                     known.add(line.split("\t")[0][2:])
                 elif line.startswith("%= "):
                     known.update(line.rstrip().split("\t")[-1].split())
-    wanted = sorted((n for n in names if args.filter in n and (args.program or n not in known)), key=p.order)
+    wanted = sorted((n for n in names if args.filter in n and (args.program or args.listed or n not in known)), key=p.order)
     reasons, count, complete = Counter(), 0, 0
     with args.output.open("w") as out:
         for name in wanted[:args.limit]:
