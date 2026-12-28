@@ -3,14 +3,14 @@
 namespace blood_ark_bpvm
 
 /// The next roll: one of those the host was given, or its own.
-fn ArkNativeHost.roll(mut host: ArkNativeHost) -> f32 {
+pub fn ArkNativeHost.roll(mut host: ArkNativeHost) -> f32 {
     if host.watched.native { host.watch_call(0u64, "MSVCR120!rand", []) }
     let r = host.dice.pop() catch { std.NotFound { .. } => host.rng.next_u32() >> 17u32 }
     r.to_f32()
 }
 
 /// From 0 to 1, both included.
-fn ArkNativeHost.chance(mut host: ArkNativeHost) -> f32 { host.roll() * 3.051851e-05f32 }
+pub fn ArkNativeHost.chance(mut host: ArkNativeHost) -> f32 { host.roll() * 3.051851e-05f32 }
 
 /// A whole number from 0 up to but not including `n`.
 fn ArkNativeHost.one_of(mut host: ArkNativeHost, n: i32) -> i32 {
@@ -41,4 +41,21 @@ fn dice_from(seed: str) -> Vec<u32> {
     }
     out.reverse()
     out
+}
+
+test "controller dice are consumed in script order on each active service reset" {
+    let host = ArkNativeHost.new()
+    let owner = host.memory.spawn_object("controller", "PrimalDinoAIController")
+    let service = host.memory.spawn_object("service", "BTService_BlueprintBase")
+    host.bt_nodes.insert(service.id, owner)
+    host.bt_services.insert(owner.id, [[service]])
+    host.dice = [5u32, 17u32, 42u32]
+    let args: Vec<Value> = [.Object(.Some(owner))]
+    let _ = host.call_native(.Some(service), .Some("BTService_BlueprintBase"), "ResetInterval", mut args)?
+    assert host.bt_resets.lookup(service.id) == .Some(42.0f32 * 3.051851e-05f32)
+    let _ = host.call_native(.Some(service), .Some("BTService_BlueprintBase"), "ResetInterval", mut args)?
+    assert host.bt_resets.lookup(service.id) == .Some(17.0f32 * 3.051851e-05f32)
+    let _ = host.bt_services.remove(owner.id)
+    let _ = host.call_native(.Some(service), .Some("BTService_BlueprintBase"), "ResetInterval", mut args)?
+    assert host.roll() == 5.0f32
 }
