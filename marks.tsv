@@ -12,6 +12,7 @@ exact	HUD	AShooterHUD::EndWhistleRadialSelector
 exact	HUD	AShooterHUD::GetChatBoxWidget
 exact	HUD	AShooterHUD::GetCurrentCrosshairScreenLocation
 exact	HUD	AShooterHUD::GetInventoryRadialSelection
+exact	HUD	AShooterHUD::GetMultiUseRadialSelection
 exact	HUD	AShooterHUD::GetMultiUseRadialSelectorTargetActor
 exact	HUD	AShooterHUD::GetPlayerActionRadialSelection
 exact	HUD	AShooterHUD::GetPlayerOwner
@@ -2165,6 +2166,7 @@ exact	drawing	USkeletalMeshComponent::GetTrueBasedPawns
 exact	drawing	USkeletalMeshComponent::IgnoreStaggeredUpdatesOnNextTick
 exact	drawing	USkeletalMeshComponent::IsAnySimulatingPhysics
 exact	drawing	USkeletalMeshComponent::IsPlayingAnimationMontagesOnSlotName
+exact	drawing	USkeletalMeshComponent::IsPlayingMontage
 exact	drawing	USkeletalMeshComponent::IsPlayingRootMotion
 exact	drawing	USkeletalMeshComponent::SetAnimInstanceClass
 there	drawing	USkeletalMeshComponent::SetSkeletalMesh
@@ -2725,6 +2727,7 @@ exact	player	AShooterWeapon::SetAmmoInClip
 exact	player	AShooterWeapon::StopWeaponAnimation
 exact	player	AShooterWeapon::UseAlternateAimOffsetAnim
 exact	player	AShooterWeapon::UsesAmmo
+exact	player	AShooterWeapon_Activated::ActivateWeapon
 exact	player	AShooterWeapon_Activated::CanPlayFireEffects
 exact	player	AShooterWeapon_Activated::GetBeamTarget
 exact	player	AShooterWeapon_Climb::AllowStatusRecovery
@@ -3178,6 +3181,7 @@ exact	screen	FInputEvent::IsAltDown
 exact	screen	FInputEvent::IsControlDown
 exact	screen	FInputEvent::IsShiftDown
 exact	screen	FLinearColor::CopyWithNewOpacity
+exact	screen	FLocalPlayerContext::IsValid
 exact	screen	FMath::ClosestPointOnLine
 exact	screen	FMath::PointDistToSegment
 exact	screen	FMath::SegmentDistToSegment
@@ -3230,6 +3234,7 @@ exact	screen	UDataListEntryEngramList::IsFull
 exact	screen	UDataListEntryWidget::DoesDataListPanelUseListWidgets
 exact	screen	UDataListEntryWidget::GetDataListButton
 exact	screen	UDataListEntryWidget::GetMyDataListPanelType
+exact	screen	UDataListEntryWidget::GetPC
 exact	screen	UDataListEntryWidget::UseCustomToolTip
 there	screen	UDataListPanel::RefreshDataList
 exact	screen	UDinoListButtonWidget::GetButton
@@ -3275,8 +3280,14 @@ exact	screen	UPrimalItemInventoryToolTipWidget::InitToolTip
 exact	screen	UPrimalItemToolTipWidget::InitToolTip
 exact	screen	UPrimalSubMenuUI::GetParentHub
 exact	screen	UPrimalUI::CacheSplitScreenValues
+exact	screen	UPrimalUI::CanControlScene
 exact	screen	UPrimalUI::CheckGamepadActiveChanged
+exact	screen	UPrimalUI::GetPC
+exact	screen	UPrimalUI::GetPawn
+exact	screen	UPrimalUI::GetPlayerOwner
+exact	screen	UPrimalUI::GetPlayerState
 exact	screen	UPrimalUI::GetPrimalUiWithOpenTooltip
+exact	screen	UPrimalUI::GetShooterHud
 exact	screen	UPrimalUI::GetTopLevelParentPrimalUI
 exact	screen	UPrimalUI::InitForObjects
 exact	screen	UPrimalUI::OnConfirmationDialogClosed
@@ -3284,6 +3295,7 @@ exact	screen	UPrimalUI::OnGamepadActiveChanged
 exact	screen	UPrimalUI::OnHoldSelectButton
 exact	screen	UPrimalUI::ShouldHighlightParentPanel
 exact	screen	UPrimalUI::StadiaDetermineIfButtonShouldTriggerHeldActivation
+exact	screen	UPrimalUI::WantsVisible
 exact	screen	UProgressBar::SetFillColorAndOpacity
 exact	screen	URendererSettings::GetDPIScaleBasedOnSize
 exact	screen	UScrollBox::GetScrollContentSize
@@ -3345,6 +3357,7 @@ exact	screen	UUI_Hub::NotifyInventoryPrimalItemRemoved
 exact	screen	UUI_Hub::NotifyInventoryPrimalItemStatus
 exact	screen	UUI_Hub::NotifyInventoryPrimalItemSwapped
 there	screen	UUI_Hub::RecenterHub
+exact	screen	UUI_Inventory::CanAddItemToSlot
 exact	screen	UUI_Inventory::CanRemoveSkin
 exact	screen	UUI_Inventory::CanRemoveWeaponAccessory
 exact	screen	UUI_Inventory::CanSplitItem
@@ -3356,6 +3369,7 @@ exact	screen	UUI_Inventory::IsShiftDown
 exact	screen	UUI_Inventory::IsTributeInventory
 exact	screen	UUI_Inventory::RenameFolder
 exact	screen	UUI_ListCharacterData::GetSelectedSlotButtonIndex
+exact	screen	UUI_ListCharacterData::WantsVisible
 exact	screen	UUI_ListSessions::FindSessions
 exact	screen	UUI_ListSessions::GetCurrentDLCSearchType
 exact	screen	UUI_ListSessions::GetSelectedGameModeType
@@ -4012,7 +4026,9 @@ exact	shared	APlayerController::GetPawnOrSpectator
 exact	shared	APointOfInterestActor::GetMyPointOfInterestData
 exact	shared	APrimalBuff::ExtendBuffTime
 exact	shared	APrimalBuff::StaticAddBuff
+exact	shared	APrimalBuff_Companion::IsPlayingCompanionReaction
 exact	shared	APrimalBuff_Grappled::GetActorAttachParentChar
+exact	shared	APrimalBuff_Grappled::SyncGrappleTetherLengths
 exact	shared	APrimalBuff_MissionData::GetActiveMission
 exact	shared	APrimalBuff_MissionData::IsMissionTypeActive
 exact	shared	APrimalCharacter::AttachToOtherCharacter
@@ -4376,7 +4392,6 @@ exact	shared	FWeakObjectPtr::IsValid
 there	shared	FWordWrapper::ProcessLine
 exact	shared	SBorder::Construct
 exact	shared	SBorder::FArguments::BorderImage<SMultiLineEditableTextBox>
-exact	shared	SBox::Construct
 exact	shared	SButton::Construct
 there	shared	SButton::GetBorder
 there	shared	SButton::GetCombinedPadding
@@ -4548,6 +4563,7 @@ exact	shared	UScriptStruct::TCppStructOps<FInputActionKeyMapping>::Construct
 exact	shared	UScriptStruct::TCppStructOps<FKey>::Construct
 exact	shared	UShooterGameInstance::GetInitialState
 exact	shared	UShooterGameInstance::GetIsOnline
+exact	shared	UShooterGameViewportClient::IsAnyUIConsumingInput
 exact	shared	UShooterGameViewportClient::IsTakingPNTScreenshot
 exact	shared	USoundBase::IsAudibleSimple
 there	shared	USoundBase::PostInitProperties
@@ -5692,9 +5708,13 @@ exact	widget	UUserWidget::GetDPIScale
 exact	widget	UUserWidget::GetFullScreenAlignment
 exact	widget	UUserWidget::GetFullScreenZOrder
 exact	widget	UUserWidget::GetHandleFromFName
+exact	widget	UUserWidget::GetOwningLocalPlayer
+exact	widget	UUserWidget::GetOwningPlayer
+exact	widget	UUserWidget::GetOwningPlayerPawn
 exact	widget	UUserWidget::GetPlayerContext
 exact	widget	UUserWidget::GetRootWidgetComponent
 exact	widget	UUserWidget::GetViewportAnchors
+exact	widget	UUserWidget::GetWorld
 there	widget	UUserWidget::Initialize
 exact	widget	UUserWidget::IsAddedToViewport
 exact	widget	UUserWidget::PlayAnimation
