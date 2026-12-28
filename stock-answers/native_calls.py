@@ -2,9 +2,9 @@
 from functools import lru_cache
 
 from iced_x86 import Decoder, FlowControl
-from ark_image import BASE, TRAPS, XMM, Unanswered
-from native_program import signature
+from ark_image import BASE, TRAPS, XMM, X, Unanswered
 from script_questions import quoted
+from ark_image import HEAP, HEAP_SIZE
 
 
 class Calls:
@@ -43,14 +43,27 @@ class Calls:
                     return
                 raise Unanswered("external " + self.a.traps[i])
             raise Unanswered("no call signature for " + self.a.name_of(address))
+        # The compiler's own checks have no C++ type records. They still run
+        # inside the image. Keep their actual arguments without publishing the
+        # runtime cookie, whose identity is verified against this image.
+        if dest[0] == "__security_check_cookie":
+            if self.a.arg(0) != self.a.u64(BASE + self.a.rva("__security_cookie")):
+                raise Unanswered("runtime cookie mismatch in " + self.a.name_of(last[0]))
+            self.heard.append(">__security_check_cookie(@symbol __security_cookie;)")
+            return
+        if dest[0] in ("__chkstk", "_alloca_probe"):
+            # These are two public names for the same x64 stack probe.
+            size = self.a.uc.reg_read(X.UC_X86_REG_RAX)
+            self.heard.append(f">__chkstk({size})")
+            return
         name, symbol = self.p.callee(address-BASE, self.frame)
         if name == "FDebug::AssertFailed":
             # The assertion text is game code. Only its location belongs in a report.
             raise Unanswered("ARK assertion in " + self.a.name_of(last[0]))
         try:
-            sig = signature(self.p.signatures.get(symbol, ""))
-        except Unanswered:
-            raise Unanswered("no call signature for " + name) from None
+            sig = self.p.prototype(address-BASE, name, symbol)
+        except Unanswered as error:
+            raise Unanswered(f"no call signature for {name}: {error}") from None
         args = self.arguments(sig)
         self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
 
@@ -65,4 +78,10 @@ class Calls:
             n = self.frame.size(t)
             if n not in (1, 2, 4, 8):
                 t, n = t + " &", 8
-            yield self.frame.describe(t, value & ((1 << (8*n))-1))
+            value &= (1 << (8*n))-1
+            # Optimisation can leave an old pointer in the register of an
+            # unused scalar. Reject that input instead of recording an address.
+            if t in ("int", "unsigned int", "__int64", "unsigned __int64") and HEAP <= value < HEAP+HEAP_SIZE:
+                if any(p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting):
+                    raise Unanswered(f"heap address in scalar call argument {i} of {self.a.where()}")
+            yield self.frame.describe(t, value)

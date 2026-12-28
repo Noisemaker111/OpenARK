@@ -1,0 +1,365 @@
+/// Calm wild land creatures wander as their controller's `NoEnemyTree` says: the cooked tree is stepped here, its
+/// Blueprint nodes run their own scripts, and its native tasks pick a place and walk the creature to it.
+namespace blood_ark_server
+
+/// The wander tree the server carries out in full; a creature with another still has the older brain's wandering.
+priv const WANDER_TREE: str = "/Game/PrimalEarth/CoreAI/DinoSeek_BT"
+
+/// Server ticks between two steps of one creature's tree, which gets the whole time since the last.
+priv const TREE_TICKS: u64 = 4u64
+
+/// The tree a species wanders by.
+pub struct SpeciesTree {
+    pub tree: BehaviorTree
+    pub values: Vec<Vec<blood_ark_bpvm.PropertyEntry>>
+}
+
+/// One creature going through its tree, with its own object of every Blueprint node.
+pub struct CreatureTree {
+    pub species: u64
+    pub run: BtRun
+    pub controller: blood_ark_bpvm.ObjectId
+    objects: Map<u64, blood_ark_bpvm.ObjectId>
+}
+
+pub struct CreatureTrees {
+    pub species: Map<u64, SpeciesTree>
+    pub runs: Map<u64, CreatureTree>
+    /// The one being stepped: what kind, its row, its controller and its node objects; and the scripts' runtime
+    /// while it is. Taken out and put back, never looked into where they lie, which would copy them.
+    kind: u64
+    row: u64
+    controller: u64
+    objects: Map<u64, blood_ark_bpvm.ObjectId>
+    rt: Option<ServerBpRuntime>
+    rolls: u32
+    /// Walks the trees have started.
+    pub walks: u64
+}
+
+pub fn CreatureTrees.none() -> CreatureTrees {
+    CreatureTrees { species: Map.new<u64, SpeciesTree>(), runs: Map.new<u64, CreatureTree>(), kind: 0u64, row: 0u64, controller: 0u64, objects: Map.new<u64, blood_ark_bpvm.ObjectId>(), rt: .None, rolls: 0u32, walks: 0u64 }
+}
+
+/// Reads the `NoEnemyTree` of the controller at `mind` for a species, once.
+/// @derived ShooterGame/Content PrimalEarth/CoreAI/Dino_BT BTTask_RunBehavior ControllerProperty NoEnemyTree
+fn ArkServer.load_species_tree(mut srv: ArkServer, roots: ArkMapRoots, mut rt: ServerBpRuntime, species: u64, mind: str) needs { std.sys.Fs } {
+    let chain = Vec.new<ChainLink>()
+    push_class_chain(roots, mind, mut chain)
+    let root = package_of_class_path(chain_object(chain, "NoEnemyTree"))
+    if root != WANDER_TREE { return }
+    let .Some(loaded) = load_behavior_tree(roots, root, { property => package_of_class_path(chain_object(chain, property)) }, { package, class => .Some(BtClass { ticks: false, abort: 0u8, inverse: false }) }) else { return }
+    let tree = std.mem.replace(mut loaded.tree, BehaviorTree { nodes: Vec.new<BtNode>(), root: 0u64, unrun: Vec.new<str>() })
+    for i in 0..tree.nodes.len() {
+        let package = tree.nodes[i].package.clone()
+        if !package.starts_with("/Game/") { continue }
+        let class = tree.nodes[i].class.clone()
+        let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+        if failed is .Some(detail) { srv.not_1to1("bt:$class", detail); continue }
+        rt.know_native_base(class)
+        tree.nodes[i].ticks = rt.has_script(class, "ReceiveTick")
+        // What the tree's file leaves unsaid, the node class's defaults say.
+        let made = rt.host.memory.spawn_object("Default_$class", class)
+        let inverse: Option<bool> = try { .Some(rt.host.memory.get_property(made, "bInverseCondition")?.as_bool()) } catch { _ => .None }
+        let abort: Option<str> = try { .Some("${rt.host.memory.get_property(made, "FlowAbortMode")?.as_str_value()}") } catch { _ => .None }
+        let said = loaded.values[i]
+        let (says_inverse, says_abort) = tree_node_says(said)
+        if !says_inverse && inverse is .Some(v) { tree.nodes[i].inverse = v }
+        if !says_abort && abort is .Some(text) {
+            tree.nodes[i].abort = if text.ends_with("Both") { BT_ABORT_SELF | BT_ABORT_LOWER } else if text.ends_with("Self") { BT_ABORT_SELF } else if text.ends_with("LowerPriority") { BT_ABORT_LOWER } else { 0u8 }
+        }
+    }
+    srv.creature_trees.species.insert(species, SpeciesTree { tree: move tree, values: std.mem.take(mut loaded.values) })
+}
+
+priv fn tree_node_says(values: Vec<blood_ark_bpvm.PropertyEntry>) -> (bool, bool) {
+    let (inverse, abort) = (false, false)
+    for i in 0..values.len() {
+        if values[i].name == "bInverseCondition" { inverse = true }
+        if values[i].name == "FlowAbortMode" { abort = true }
+    }
+    (inverse, abort)
+}
+
+/// The value the tree's file gives a node under `name`.
+priv fn ArkServer.tree_value(srv: ArkServer, node: u64, name: str) -> Option<blood_ark_bpvm.Value> {
+    let .Some(kind) = srv.creature_trees.species.get_view(srv.creature_trees.kind) else { return .None }
+    for i in 0..kind.values[node].len() { if kind.values[node][i].name == name { return .Some(kind.values[node][i].val.clone()) } }
+    .None
+}
+
+priv fn ArkServer.tree_key(mut srv: ArkServer, key: str) -> Option<blood_ark_bpvm.Value> {
+    let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { return .None }
+    let out: Option<blood_ark_bpvm.Value> = .None
+    if rt.host.blackboards.get_view(srv.creature_trees.controller) is .Some(board) {
+        if board.values.get_view(ascii_lower_str(key)) is .Some(v) { out = .Some(v.to_owned()) }
+    }
+    srv.creature_trees.rt = .Some(move rt)
+    out
+}
+
+priv fn ArkServer.set_tree_key(mut srv: ArkServer, key: str, move val: blood_ark_bpvm.Value) {
+    let at = srv.creature_trees.controller
+    let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { return }
+    let board = match rt.host.blackboards.remove(at) { .Some(b) => b, .None => blood_ark_bpvm.BlackboardState.new() }
+    board.values.insert(ascii_lower_str(key), move val)
+    rt.host.blackboards.insert(at, move board)
+    srv.creature_trees.rt = .Some(move rt)
+}
+
+/// The creature's own object of a Blueprint node, holding what the tree's file says of it.
+priv fn ArkServer.tree_object(mut srv: ArkServer, tree: BehaviorTree, node: u64) -> Option<blood_ark_bpvm.ObjectId> {
+    if srv.creature_trees.objects.lookup(node) is .Some(made) { return .Some(made) }
+    let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { return .None }
+    let controller = blood_ark_bpvm.ObjectId { id: srv.creature_trees.controller }
+    let name = tree.nodes[node].name.clone()
+    let object = rt.host.memory.spawn_object("${name}_${controller.id}", tree.nodes[node].class.clone())
+    if srv.creature_trees.species.get_view(srv.creature_trees.kind) is .Some(kind) {
+        for i in 0..kind.values[node].len() {
+            // Objects in the file are its own exports; no script of these nodes reads one.
+            match kind.values[node][i].val { .Object(_) => {}, _ => { let _ = rt.host.memory.try_set_property(object, kind.values[node][i].name, kind.values[node][i].val.clone()) } }
+        }
+    }
+    let _ = rt.host.memory.try_set_property(object, "NodeName", .Name(name))
+    rt.host.bt_nodes.insert(object.id, controller)
+    srv.creature_trees.rt = .Some(move rt)
+    srv.creature_trees.objects.insert(node, object)
+    .Some(object)
+}
+
+/// Runs one of a node's events, when its class has a script for it, and gives what it finished with.
+priv fn ArkServer.tree_event(mut srv: ArkServer, tree: BehaviorTree, node: u64, event: str, dt: Option<f32>) -> Option<bool> {
+    let .Some(object) = srv.tree_object(tree, node) else { return .None }
+    let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { return .None }
+    let out: Option<bool> = .None
+    if rt.has_script(tree.nodes[node].class, event) {
+        let _ = rt.host.memory.try_set_property(object, "__BTReturn", .None)
+        let args = Vec.new<blood_ark_bpvm.Value>()
+        args.push(.Object(.Some(blood_ark_bpvm.ObjectId { id: srv.creature_trees.controller })))
+        if dt is .Some(seconds) { args.push(.Float(seconds)) }
+        let _ = srv.ask_script(mut rt, object, event, args)
+        out = try {
+            match rt.host.memory.get_property(object, "__BTReturn")? { .Bool(b) => .Some(b), _ => .None }
+        } catch { _ => .None }
+    }
+    srv.creature_trees.rt = .Some(move rt)
+    out
+}
+
+/// Picks a place to wander to and puts it on the blackboard.
+/// @derived ShooterGameServer.pdb UBTTask_GetRandomWanderDestination::ExecuteTask (0x207bb0), APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80)
+priv fn ArkServer.pick_wander_place(mut srv: ArkServer, tree: BehaviorTree, node: u64) -> u8 {
+    let i = srv.creature_trees.row
+    let key = match srv.tree_value(node, "BlackboardKey") { .Some(v) => v.get_struct_field("SelectedKeyName").as_str_value(), .None => "" }
+    if srv.gameplay.ai[i].dont_wander || srv.gameplay.dont_wander[i] != 0u8 { return BT_FAILED }
+    let rolls = [0.0f32; 12]
+    for k in 0..12u64 { rolls[k] = srv.tree_roll() }
+    let half = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).half_height
+    let at = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i] + half + CHARACTER_FLOOR_DIST)
+    let .Some(goal) = srv.collision.wander_place(at, half, srv.gameplay.ai[i].wander_min, srv.gameplay.ai[i].wander_extra, rolls) else { return BT_FAILED }
+    let to = blood_ark_bpvm.Vec3.new(goal.x, goal.y, goal.z)
+    // Its class may send it elsewhere.
+    if srv.creature_hears(i, "OverrideRandomWanderLocation") {
+        let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { return BT_FAILED }
+        let at_body = srv.script_body(mut rt, i)
+        to = rt.host.creature_strolls_to(srv.creature_scripts.bodies[at_body].object, to)
+        srv.take_all_changes(mut rt)
+        srv.creature_trees.rt = .Some(move rt)
+    }
+    srv.set_tree_key(key, .Vector(to))
+    BT_SUCCEEDED
+}
+
+priv fn ArkServer.tree_roll(mut srv: ArkServer) -> f32 {
+    srv.creature_trees.rolls = srv.creature_trees.rolls.wrapping_add(1u32)
+    ai_hash_f32(srv.creature_trees.rolls.wrapping_mul(2654435761u32) ^ srv.tick_count.to_u32())
+}
+
+/// Starts or goes on with a walk to the vector on the blackboard.
+/// @derived ShooterGameServer.pdb UBTTask_MoveDirectlyToward::ExecuteTask (0x02277380): a zero vector fails
+priv fn ArkServer.walk_toward(mut srv: ArkServer, node: u64, starts: bool) -> u8 {
+    let i = srv.creature_trees.row
+    let key = match srv.tree_value(node, "BlackboardKey") { .Some(v) => v.get_struct_field("SelectedKeyName").as_str_value(), .None => "" }
+    let .Some(.Vector(goal)) = srv.tree_key(key) else { return BT_FAILED }
+    if goal.x == 0.0f32 && goal.y == 0.0f32 && goal.z == 0.0f32 { return BT_FAILED }
+    let radius = match srv.tree_value(node, "AcceptableRadius") { .Some(v) => v.as_f32(), .None => 5.0f32 }
+    let dx = goal.x - srv.actors.px[i]
+    let dy = goal.y - srv.actors.py[i]
+    if dx * dx + dy * dy <= radius * radius {
+        srv.gameplay.ai_state[i] = AI_STATE_IDLE
+        return BT_SUCCEEDED
+    }
+    if starts {
+        srv.gameplay.goal_x[i] = goal.x
+        srv.gameplay.goal_y[i] = goal.y
+        srv.gameplay.goal_z[i] = goal.z
+        srv.gameplay.ai_state[i] = AI_STATE_WANDER
+        srv.gameplay.stuck_ticks[i] = 0u16
+        srv.creature_trees.walks += 1u64
+        return BT_RUNNING
+    }
+    // The walk gave up where it stands.
+    if srv.gameplay.ai_state[i] != AI_STATE_WANDER { return BT_FAILED }
+    BT_RUNNING
+}
+
+impl BtHost for ArkServer {
+    fn condition(mut h: ArkServer, tree: BehaviorTree, node: u64) -> bool {
+        h.tree_event(tree, node, "ReceiveConditionCheck", .None) ?? false
+    }
+
+    fn execute(mut h: ArkServer, tree: BehaviorTree, node: u64) -> u8 {
+        if tree.nodes[node].class == "BTTask_GetRandomWanderDestination" { return h.pick_wander_place(tree, node) }
+        if tree.nodes[node].class == "BTTask_MoveDirectlyToward" { return h.walk_toward(node, true) }
+        match h.tree_event(tree, node, "ReceiveExecute", .None) { .Some(done) => if done { BT_SUCCEEDED } else { BT_FAILED }, .None => BT_RUNNING }
+    }
+
+    fn tick_task(mut h: ArkServer, tree: BehaviorTree, node: u64, dt: f32) -> u8 {
+        if tree.nodes[node].class == "BTTask_MoveDirectlyToward" { return h.walk_toward(node, false) }
+        let ticked = h.tree_event(tree, node, "ReceiveTick", .Some(dt))
+        let finished = if ticked.is_some() { ticked } else { h.tree_finished(tree, node) }
+        match finished { .Some(done) => if done { BT_SUCCEEDED } else { BT_FAILED }, .None => BT_RUNNING }
+    }
+
+    fn abort_task(mut h: ArkServer, tree: BehaviorTree, node: u64) {
+        if tree.nodes[node].class == "BTTask_MoveDirectlyToward" {
+            let i = h.creature_trees.row
+            if h.gameplay.ai_state[i] == AI_STATE_WANDER { h.gameplay.ai_state[i] = AI_STATE_IDLE }
+            return
+        }
+        let _ = h.tree_event(tree, node, "ReceiveAbort", .None)
+        let .Some(object) = h.tree_object(tree, node) else { return }
+        let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return }
+        rt.host.latent_manager.forget(object)
+        h.creature_trees.rt = .Some(move rt)
+    }
+
+    fn tell(mut h: ArkServer, tree: BehaviorTree, node: u64, phase: u8, dt: f32) {
+        let service = tree.nodes[node].kind == .Service
+        if phase == BT_BEGINS { let _ = h.tree_event(tree, node, if service { "ReceiveActivation" } else { "ReceiveExecutionStart" }, .None) }
+        else if phase == BT_TICKS { let _ = h.tree_event(tree, node, "ReceiveTick", .Some(dt)) }
+        else { let _ = h.tree_event(tree, node, if service { "ReceiveDeactivation" } else { "ReceiveExecutionFinish" }, .None) }
+    }
+
+    fn roll(mut h: ArkServer) -> f32 { h.tree_roll() }
+
+    fn key_set(mut h: ArkServer, key: str) -> bool {
+        match h.tree_key(key) {
+            .Some(.Bool(b)) => b
+            .Some(.Object(o)) => o.is_some()
+            .Some(.None) => false
+            .Some(_) => true
+            .None => false
+        }
+    }
+
+    fn key_float(mut h: ArkServer, key: str) -> f32 { match h.tree_key(key) { .Some(v) => v.as_f32(), .None => 0.0f32 } }
+
+    fn key_stamp(mut h: ArkServer, key: str) -> u64 {
+        match h.tree_key(key) {
+            .Some(.Bool(b)) => if b { 2u64 } else { 1u64 }
+            .Some(.Int(n)) => n.to_u32().to_u64() + 3u64
+            .Some(.Float(f)) => f.to_bits().to_u64() + 3u64
+            .Some(.Object(.Some(id))) => id.id + 3u64
+            .Some(.Vector(v)) => v.x.to_bits().to_u64().wrapping_mul(1099511628211u64) ^ v.y.to_bits().to_u64().wrapping_mul(16777619u64) ^ v.z.to_bits().to_u64()
+            .Some(.None) => 1u64
+            .Some(_) => 3u64
+            .None => 0u64
+        }
+    }
+
+    fn take_resets(mut h: ArkServer, tree: BehaviorTree) -> Vec<u64> {
+        let out = Vec.new<u64>()
+        let .Some(rt) = std.mem.take(mut h.creature_trees.rt) else { return out }
+        for i in 0..tree.nodes.len() {
+            if h.creature_trees.objects.lookup(i) is .Some(object) && rt.host.bt_resets.remove(object.id) { out.push(i) }
+        }
+        h.creature_trees.rt = .Some(move rt)
+        out
+    }
+}
+
+/// What a task's script finished with since it was last looked at, as after a delay.
+priv fn ArkServer.tree_finished(mut srv: ArkServer, tree: BehaviorTree, node: u64) -> Option<bool> {
+    let .Some(object) = srv.tree_object(tree, node) else { return .None }
+    let .Some(rt) = std.mem.take(mut srv.creature_trees.rt) else { return .None }
+    let out: Option<bool> = try { match rt.host.memory.get_property(object, "__BTReturn")? { .Bool(b) => .Some(b), _ => .None } } catch { _ => .None }
+    srv.creature_trees.rt = .Some(move rt)
+    out
+}
+
+/// Steps the tree of every awake wild land creature that nothing has stirred up.
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::TickComponent
+pub fn ArkServer.step_creature_trees(mut srv: ArkServer, dt: f32) {
+    if srv.creature_trees.species.is_empty() { return }
+    if srv.tick_count % 256u64 == 0u64 { srv.drop_gone_trees() }
+    for i in 0..srv.actors.len() {
+        if i >= srv.gameplay.is_dead.len() || srv.actors.kind[i] == KIND_PLAYER || srv.actors.kind[i] == KIND_FLYER { continue }
+        let slot = srv.gameplay.species_id[i].to_u64()
+        if !srv.creature_trees.species.contains(slot) || is_aquatic_species(srv.gameplay.species_id[i]) || srv.actors.mode[i] == MODE_SWIMMING { continue }
+        if srv.gameplay.stasis[i] != 0u8 { continue }
+        let key = srv.script_key(i)
+        let state = srv.gameplay.ai_state[i]
+        let calm = srv.gameplay.is_dead[i] == 0u8 && srv.gameplay.unconscious[i] == 0u8 && srv.gameplay.is_tamed[i] == 0u8 && (state == AI_STATE_IDLE || state == AI_STATE_WANDER)
+        if !calm && !srv.creature_trees.runs.contains(key) { continue }
+        if calm {
+            // Only the tree sends a calm creature anywhere.
+            srv.gameplay.ai_state_timer[i] = 1.0f32
+            if (srv.tick_count + i) % TREE_TICKS != 0u64 { continue }
+        }
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+        let at = srv.script_body(mut rt, i)
+        let controller = srv.creature_scripts.bodies[at].controller
+        let mine = srv.creature_trees.runs.remove(key) ?? CreatureTree { species: slot, run: BtRun.fresh(), controller, objects: Map.new<u64, blood_ark_bpvm.ObjectId>() }
+        let run = std.mem.replace(mut mine.run, BtRun.fresh())
+        let .Some(kind) = srv.creature_trees.species.remove(slot) else { srv.creature_scripts.rt = .Some(move rt); continue }
+        // The node's values are looked up by species while the tree itself is in hand.
+        let tree = std.mem.replace(mut kind.tree, BehaviorTree { nodes: Vec.new<BtNode>(), root: 0u64, unrun: Vec.new<str>() })
+        srv.creature_trees.species.insert(slot, move kind)
+        srv.creature_trees.rt = .Some(move rt)
+        srv.creature_trees.kind = slot
+        srv.creature_trees.row = i
+        srv.creature_trees.controller = mine.controller.id
+        srv.creature_trees.objects = std.mem.replace(mut mine.objects, Map.new<u64, blood_ark_bpvm.ObjectId>())
+        if calm {
+            run.tick(tree, mut srv, dt * TREE_TICKS.to_f32())
+        } else {
+            run.stop(tree, mut srv)
+        }
+        mine.objects = std.mem.replace(mut srv.creature_trees.objects, Map.new<u64, blood_ark_bpvm.ObjectId>())
+        srv.creature_scripts.rt = std.mem.take(mut srv.creature_trees.rt)
+        if calm {
+            mine.run = move run
+            srv.creature_trees.runs.insert(key, move mine)
+        } else {
+            srv.drop_tree(move mine)
+        }
+        if srv.creature_trees.species.remove(slot) is .Some(again) {
+            again.tree = move tree
+            srv.creature_trees.species.insert(slot, move again)
+        }
+    }
+}
+
+/// Lets go of a stopped tree's node objects and whatever they still wait for.
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::StopTree
+priv fn ArkServer.drop_tree(mut srv: ArkServer, move mine: CreatureTree) {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    for node in 0u64..512u64 {
+        if mine.objects.lookup(node) is .Some(object) {
+            rt.host.latent_manager.forget(object)
+            rt.host.destroy_actor(object)
+        }
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// The trees of creatures no longer in the world.
+priv fn ArkServer.drop_gone_trees(mut srv: ArkServer) {
+    let here = Set.new<u64>()
+    for i in 0..srv.actors.len() { if i < srv.gameplay.is_dead.len() { let _ = here.insert(srv.script_key(i)) } }
+    let keys = srv.creature_trees.runs.keys_view()
+    let gone = Vec.new<u64>()
+    for k in 0..keys.len() { if !here.contains(keys[k]) { gone.push(keys[k]) } }
+    for k in 0..gone.len() { if srv.creature_trees.runs.remove(gone[k]) is .Some(mine) { srv.drop_tree(move mine) } }
+}

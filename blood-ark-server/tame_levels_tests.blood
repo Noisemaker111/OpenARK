@@ -31,7 +31,7 @@ test "over UDP a player levels their tame's health with the experience it earned
         srv.actors.px[dodo] = srv.actors.px[ai] + 200.0f32
         srv.actors.py[dodo] = srv.actors.py[ai]
         srv.actors.pz[dodo] = srv.actors.pz[ai]
-        srv.apply_stat_points(dodo, [0u16; 7])
+        srv.apply_stat_points(dodo, [0u16; 8])
         for _ in 0..4 { polls += 40u64; srv.poll_udp(qfd, gfd, polls) }
         me.listen(fd)
         let shown = srv.shown_guid(0u64, dodo)

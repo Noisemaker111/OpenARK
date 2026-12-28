@@ -30,9 +30,9 @@ pub struct ActorMetadata {
     /// Saved `TribeGroupPetOrderingRank`, `TribeGroupPetRidingRank`: the rank a member needs to order it, and to ride it.
     pub order_rank: u8
     pub ride_rank: u8
-    pub tamed_points: [u16; 7]
+    pub tamed_points: [u16; 8]
     /// Pre-tamed-levelup `ReplicatedBaseLevelMaxStatusValues[0..9]` (wild + taming + imprint).
-    pub base_max_status: [f32; 10]
+    pub base_max_status: [f32; 12]
     /// Saved `StructurePainting1.UniquePaintingId` (`UStructurePaintingComponent`).
     pub unique_painting_id: i32
     /// Saved `TargetingTeam` from `.ark` before `PostLogin` team reassignment (used by resident mod buffs attached at `BeginPlay`).
@@ -64,8 +64,8 @@ pub fn ActorMetadata.wild(class_name: str) -> ActorMetadata {
         owning_player_name: "",
         order_rank: 0u8,
         ride_rank: 0u8,
-        tamed_points: [0u16; 7],
-        base_max_status: [0.0f32; 10],
+        tamed_points: [0u16; 8],
+        base_max_status: [0.0f32; 12],
         unique_painting_id: 0i32,
         saved_targeting_team: 0i32,
         saved_player_id: 0u64,
@@ -95,8 +95,8 @@ pub fn ActorMetadata.player(player_name: str, steam_id: u64, tribe_name: str) ->
         owning_player_name: "",
         order_rank: 0u8,
         ride_rank: 0u8,
-        tamed_points: [0u16; 7],
-        base_max_status: [0.0f32; 10],
+        tamed_points: [0u16; 8],
+        base_max_status: [0.0f32; 12],
         unique_painting_id: 0i32,
         saved_targeting_team: 0i32,
         saved_player_id: 0u64,

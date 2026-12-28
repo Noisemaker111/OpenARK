@@ -11,6 +11,7 @@ from capstone import x86
 from iced_x86 import Decoder, FlowControl, OpKind
 
 import ark_image as image
+import native_codeview
 from ark_image import BASE, Unanswered
 
 
@@ -44,6 +45,8 @@ class Signature:
     member: bool
     result: str
     params: tuple
+    owner: str = ""
+    constructor: bool = False
 
 
 def signature(text):
@@ -104,6 +107,7 @@ class Program:
         self.signatures = image.cached("native-signatures", lambda: demangle(
             sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
         self.callers, self.leaves = image.cached("native-graph", lambda: graph(ark))
+        self.private = image.cached("native-codeview", lambda: native_codeview.signatures(ark))
         self.diverted = {r for r, _ in ark.first_bytes.values()}
         self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         self.md.detail = True
@@ -167,11 +171,22 @@ class Program:
             typed = self.typed.get((r, name.replace("___ptr64", "")), ())
             if len(typed) == 1:
                 m, = typed
-        return r, size, signature(self.signatures.get(m, ""))
+        return r, size, self.prototype(r, name, m)
+
+    def prototype(self, r, name, symbol):
+        try:
+            return signature(self.signatures.get(symbol, ""))
+        except Unanswered:
+            private = self.private.get((r, name.replace(" ", "_")))
+            if private is None:
+                raise
+            if isinstance(private, str):
+                raise Unanswered(private) from None
+            return Signature(*private)
 
     def explore(self, r, size):
         """Both edges of each conditional jump. Read integer thresholds and floating constants from this image."""
-        edges, integers, floats = set(), {0, 1, -1}, set()
+        edges, integers, floats = set(), {0, 1, -1}, {4: set(), 8: set()}
         for op in self.md.disasm(self.a.read(BASE + r, size), BASE + r):
             if op.mnemonic.startswith("j") and op.mnemonic != "jmp" and op.operands[0].type == x86.X86_OP_IMM:
                 edges.add((op.address + op.size, op.operands[0].imm))
@@ -180,6 +195,8 @@ class Program:
                 for arg in op.operands:
                     if arg.type == x86.X86_OP_IMM:
                         integers.add(arg.imm)
-                    if arg.type == x86.X86_OP_MEM and arg.mem.base == x86.X86_REG_RIP and op.mnemonic.endswith("ss"):
-                        floats.add(self.a.u32(op.address + op.size + arg.mem.disp))
+                    if arg.type == x86.X86_OP_MEM and arg.mem.base == x86.X86_REG_RIP:
+                        at = op.address + op.size + arg.mem.disp
+                        if op.mnemonic.endswith(("ss", "sd")) and arg.size in floats:
+                            floats[arg.size].add(int.from_bytes(self.a.read(at, arg.size), "little"))
         return edges, integers, floats

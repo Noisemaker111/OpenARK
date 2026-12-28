@@ -358,7 +358,7 @@ pub struct ActorGameplay {
     pub next_allowed_mating_time: f32
     pub is_baby: u8
     pub baby_age: f32
-    pub wild_points: [u16; 7]
+    pub wild_points: [u16; 8]
     pub crafting_skill_mult: f32
 }
 
@@ -499,7 +499,7 @@ pub fn make_actor_gameplay_row(
         next_allowed_mating_time: 0.0f32,
         is_baby: 0u8,
         baby_age: 1.0f32,
-        wild_points: [0u16; 7],
+        wild_points: [0u16; 8],
         crafting_skill_mult: 1.0f32,
     }
 }
@@ -560,7 +560,7 @@ pub struct CombatHitOutcome {
 /// What row `i`'s own levels and class make of its hits.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMeleeDamageModifier (0x0057a740) TargetingTeam < 50000: ExtraWildDinoDamageMultiplier, else ExtraTamedDinoDamageMultiplier
 fn melee_power(gp: ActorGameplay.SoA, i: u64) -> f32 {
-    gp.melee_damage_mult[i] * (if gp.targeting_team[i] < FIRST_OWNED_TEAM { gp.tame[i].wild_hits } else { gp.tame[i].tame_hits })
+    gp.tame[i].hits_of(gp.melee_damage_mult[i], gp.targeting_team[i] >= FIRST_OWNED_TEAM)
 }
 
 /// What the attacker's own strength and the server's settings make of a hit.

@@ -38,24 +38,43 @@ fn screens_here() -> bool needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoEr
 /// The numbers of one thing a screen draws. Without the screens' files, which are too much to fetch for whoever only wants the
 /// other functions, nothing answers it; a thing ARK draws and we do not is no number at all.
 fn AskedScreen.answer(mut s: AskedScreen, function: str, package: str, n: Vec<f32>) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if changes_a_screen(function) { return if screens_here()? { s.change(function, package, n)? } else { .None } }
     if function != "SWidget::Paint" || !screens_here()? { return .None }
     if s.package != package { s = asked_screen(package)? }
     let at = n[2].to_u64()
     .Some(if at < s.rows.len() { s.rows[at].clone() } else { [] })
 }
 
-priv fn asked_screen(package: str) -> AskedScreen needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+/// A screen as it opens, with its fonts, and what its elements want for room is not known yet.
+fn screen_as_it_opens(package: str) -> Option<(UmgDocument, UmgAssetBank)> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let root = "${std.sys.Env.var("HOME") ?? ""}/$SCREEN_FILES"
-    let out = AskedScreen { package: package.clone(), rows: [] }
-    let doc = try { decode_umg_blueprint(std.sys.Fs.read("$root/${package.replace("/Game/", "")}.uasset")?.view_of(), package)? } catch { Ue4Error { .. } => { return out }, _ => ? }
-    let .Some(top) = doc.root_id else { return out }
+    let doc = try { decode_umg_blueprint(std.sys.Fs.read("$root/${package.replace("/Game/", "")}.uasset")?.view_of(), package)? } catch { Ue4Error { .. } => { return .None }, _ => ? }
     umg_open_inner_screens(root, mut doc)
     let bank = UmgAssetBank.new()
     umg_preload_fonts(doc, root, mut bank)
     // ARK is asked for the screen's first moment.
     for i in 0u64..doc.nodes.len() { if doc.nodes[i].fills_up { doc.nodes[i].percent = 0.0f32 } }
+    .Some((move doc, move bank))
+}
+
+priv fn asked_screen(package: str) -> AskedScreen needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let .Some((doc, bank)) = screen_as_it_opens(package)? else { return AskedScreen { package: package.clone(), rows: [] } }
+    AskedScreen { package: package.clone(), rows: told_screen(doc, mut bank) }
+}
+
+/// A screen painted on the glass ARK was asked with.
+fn screen_painted(doc: UmgDocument, bank: UmgAssetBank) -> SlatePaint {
     let glass = UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32)
-    let p = slate_paint(doc, top, glass, glass, 1.0f32, UmgColor.white(), 0i32, bank)
+    slate_paint(doc, doc.root_id ?? 0u64, glass, glass, 1.0f32, UmgColor.white(), 0i32, bank)
+}
+
+/// Everything a screen draws, as rows of numbers from the lowest layer up.
+fn told_screen(doc: UmgDocument, mut bank: UmgAssetBank) -> Vec<Vec<f32>> needs { std.sys.Fs, std.sys.Env } {
+    let root = "${std.sys.Env.var("HOME") ?? ""}/$SCREEN_FILES"
+    let rows: Vec<Vec<f32>> = []
+    let .Some(_) = doc.root_id else { return rows }
+    let glass = UmgRect.new(0.0f32, 0.0f32, 1920.0f32, 1080.0f32)
+    let p = screen_painted(doc, bank)
     let order = Vec.with_capacity<(i32, u64)>(p.drawn.len())
     for i in 0u64..p.drawn.len() { order.push((p.drawn[i].layer, i)) }
     order.sort_by { a, b => if a.0 < b.0 || (a.0 == b.0 && a.1 < b.1) { Ordering.Less } else if a.0 == b.0 && a.1 == b.1 { Ordering.Equal } else { Ordering.Greater } }
@@ -69,12 +88,12 @@ priv fn asked_screen(package: str) -> AskedScreen needs { std.sys.Fs, std.sys.En
             for k in 0u64..parts.len() {
                 if parts[k] is .Tile { picture, at, of, color } {
                     let shown = if picture.is_empty() { "/engine/whitetexture" } else { screen_package(picture) }
-                    out.rows.push([
+                    rows.push([
                         0.0f32, 3.0f32, d.layer.to_f32(), at.w * c.scale, at.h * c.scale, 1.0f32, 1.0f32, 0.0f32, 0.0f32, 1.0f32, c.x + at.x * c.scale, c.y + at.y * c.scale,
                         d.seen.left, d.seen.top, d.seen.right, d.seen.bottom, color.r, color.g, color.b, color.a, 0.0f32,
                         screen_number(shown), 0.0f32, 2.0f32, 0.0f32, 0.0f32, of.x, of.y, of.x + of.w, of.y + of.h, 0.0f32, 0.0f32,
                     ])
-                } else { out.rows.push(Vec.filled(SCREEN_TOLD, -1.0f32)) }
+                } else { rows.push(Vec.filled(SCREEN_TOLD, -1.0f32)) }
             }
             continue
         }
@@ -92,10 +111,10 @@ priv fn asked_screen(package: str) -> AskedScreen needs { std.sys.Fs, std.sys.En
             let tiles = match b.tiling { .NoTile => 0.0f32, .Horizontal => 1.0f32, .Vertical => 2.0f32, .Both => 3.0f32 }
             for v in [screen_number(screen_package(b.resource_path)), 0.0f32, shape, tiles, 0.0f32, b.margin.left, b.margin.top, b.margin.right, b.margin.bottom, b.image_w, b.image_h] { row.push(v) }
         }
-        out.rows.push(row)
+        rows.push(row)
     }
-    let all = out.rows.len()
-    if all == 0u64 { out.rows.push(Vec.filled(SCREEN_TOLD, 0.0f32)) }
-    for i in 0u64..all { out.rows[i][0] = all.to_f32() }
-    out
+    let all = rows.len()
+    if all == 0u64 { rows.push(Vec.filled(SCREEN_TOLD, 0.0f32)) }
+    for i in 0u64..all { rows[i][0] = all.to_f32() }
+    rows
 }

@@ -371,7 +371,7 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
                 stat, stops_at: stat_index_of(arg_at(args, 9)), left: amount, amount, speed: arg_at(args, 2).as_f32(),
                 goes_on_unchanged: arg_at(args, 3).as_bool(), sets: arg_at(args, 8).as_bool(), sets_additional: arg_at(args, 4).as_bool(),
                 description: arg_at(args, 5).as_i32(), from,
-            }, arg_at(args, 6).as_bool(), arg_at(args, 7).as_f32())
+            }, arg_at(args, 6).as_bool(), arg_at(args, 7).as_f32(), host.sorts_changes(id))
             host.status_extras.insert(id.id, move extras)
             .None
         }

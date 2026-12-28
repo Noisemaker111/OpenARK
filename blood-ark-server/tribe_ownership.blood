@@ -2,8 +2,8 @@
 /// both survive a restart.
 namespace blood_ark_server
 
-/// A survivor's lasting player data id, the same every session. It starts at 100 million so a
-/// lone survivor's team never lands on a tribe id (those count up from `MIN_VALID_TRIBE_ID`).
+/// Identifier for old profiles without a distinct survivor ID. New characters draw an ID in
+/// GeneratePlayerDataId and keep it in the profile.
 /// @derived ShooterGameServer.pdb UPrimalPlayerData::PlayerDataID (stock draws a lasting id per character)
 pub fn player_data_id(steam_id: u64) -> u32 {
     (steam_id % 900_000_000u64).to_u32() + 100_000_000u32

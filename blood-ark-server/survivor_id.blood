@@ -1,0 +1,52 @@
+/// Survivor IDs on a new character. The profile owns the chosen number from then on.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb PCG_Random::pcg32_boundedrand_r, AShooterGameMode::GeneratePlayerDataId (0x00d24c70)
+const PLAYER_ID_MULTIPLIER: u64 = 0x5851_f42d_4c95_7f2du64
+const PLAYER_ID_BOUND: u32 = 1_000_000_000u32
+const FIRST_PLAYER_ID: u32 = 50_001u32
+
+pub struct SurvivorIds {
+    pub state: u64
+    pub stream: u64
+}
+
+/// @derived ShooterGameServer.pdb PCG_Random::PCG_Random (0x012fc9f0)
+/// The server image mixes the clock with process addresses. Blood uses the first
+/// connection's clock and account as the seed and stream, with the same odd increment.
+fn SurvivorIds.begin(mut ids: SurvivorIds, utc: u32, now: u64, account: u64) {
+    ids.stream = (account << 1u64) | 1u64
+    ids.state = (utc.to_u64() ^ now).wrapping_add(ids.stream).wrapping_mul(PLAYER_ID_MULTIPLIER).wrapping_add(ids.stream)
+}
+
+/// @derived ShooterGameServer.pdb PCG_Random::pcg32_boundedrand_r (0x00348210)
+fn SurvivorIds.draw(mut ids: SurvivorIds) -> u32 {
+    let threshold = 0u32.wrapping_sub(PLAYER_ID_BOUND) % PLAYER_ID_BOUND
+    loop () {
+        let old = ids.state
+        ids.state = old.wrapping_mul(PLAYER_ID_MULTIPLIER).wrapping_add(ids.stream)
+        let x = (((old >> 45u64) ^ (old >> 27u64)) & 0xffff_ffffu64).to_u32()
+        let rotate = (old >> 59u64).to_u32()
+        let value = (x >> rotate) | (x << ((32u32 - rotate) & 31u32))
+        if value >= threshold { return FIRST_PLAYER_ID + value % PLAYER_ID_BOUND }
+    }
+}
+
+/// @derived ShooterGameServer.pdb AShooterGameMode::GeneratePlayerDataId checks the world's
+/// existing players, including sleeping survivors, and draws again on a collision.
+fn ArkServer.new_survivor_id(mut srv: ArkServer, account: u64) -> u64 {
+    if srv.survivor_ids.stream == 0u64 { srv.survivor_ids.begin(srv.utc_secs, srv.last_now_ms, account) }
+    let accounts = srv.profiles.keys()
+    loop () {
+        let id = srv.survivor_ids.draw()
+        let taken = for i in 0..accounts.len() {
+            if srv.survivor_id(accounts[i]) == id { break true }
+        } else { false }
+        if taken || srv.tribes.tribe_id_for_player(id).is_some() { continue }
+        let in_world = for ai in 0..srv.metadata.len() {
+            if srv.metadata[ai].saved_player_id == id.to_u64() { break true }
+            if srv.metadata[ai].steam_id != 0u64 && srv.survivor_id(srv.metadata[ai].steam_id) == id { break true }
+        } else { false }
+        if !in_world { return id.to_u64() }
+    }
+}
