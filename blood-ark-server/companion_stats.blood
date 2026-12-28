@@ -1,0 +1,42 @@
+/// A creature's stats, as a survivor with a companion asks for them.
+namespace blood_ark_server
+
+/// The statuses a creature has (`EPrimalCharacterStatusValue::MAX`).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestDinoCharStats_Implementation (0x00e8ca80) 0xc
+priv const STATUSES: u64 = 12u64
+
+/// What `ClientReceiveDinoCharStats` carries for creature `di`, asked by survivor `ai`: every status now and
+/// its most. Nothing for a survivor without a companion.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestDinoCharStats_Implementation (0x00e8ca80) HasBuff(APrimalBuff_Companion), CurrentStatusValues, MaxStatusValues
+fn ArkServer.companion_stats(srv: ArkServer, ai: u64, di: u64) -> Option<(Vec<RepPropValue>, Vec<RepPropValue>)> needs { std.sys.Fs } {
+    if ai >= srv.gameplay.len() || di >= srv.gameplay.len() || di >= srv.actors.len() || srv.actors.kind[di] == KIND_PLAYER { return .None }
+    let buffs = srv.script_buff_packages(ai)
+    let with = for k in 0..buffs.len() {
+        if native_class_of(srv.dino_registry.roots.clone(), buffs[k].clone()) == "PrimalBuff_Companion" { break true }
+    } else { false }
+    if !with { return .None }
+    let most = srv.maximums(di)
+    let now: [f32; 12] = [srv.actors.health[di], srv.actors.stamina[di], srv.gameplay.torpor[di], srv.gameplay.oxygen[di], srv.gameplay.food[di], srv.gameplay.water[di], srv.gameplay.temperature[di], srv.gameplay.weight[di], most[8], most[9], 0.0f32, 0.0f32]
+    let values = Vec.with_capacity<RepPropValue>(STATUSES)
+    let maximums = Vec.with_capacity<RepPropValue>(STATUSES)
+    for stat in 0u64..STATUSES {
+        values.push(.Float { v: now[stat] })
+        maximums.push(.Float { v: most[stat] })
+    }
+    .Some((values, maximums))
+}
+
+/// Answers the request; false for any other call.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestDinoCharStats_Implementation (0x00e8ca80) ClientReceiveDinoCharStats
+fn ArkServer.handle_dino_stats_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> bool needs { std.sys.Fs } {
+    if rpc.function_name != "ServerRequestDinoCharStats" { return false }
+    srv.total_gameplay_rpcs += 1u64
+    srv.peers[pi].gameplay_rpcs_handled += 1u64
+    let .Some(ai) = srv.peers[pi].player_actor_idx else { return true }
+    if rpc.args.is_empty() { return true }
+    let .Object { v: asked } = rpc.args[0] else { return true }
+    let .Some(di) = srv.find_dino_actor_by_guid(pi, asked) else { return true }
+    let .Some((now, most)) = srv.companion_stats(ai, di) else { return true }
+    let _ = srv.send_pc_rpc(pi, "ClientReceiveDinoCharStats", [RepPropValue.Object { v: asked }, .Array { items: move now }, .Array { items: move most }].to_vec())
+    true
+}

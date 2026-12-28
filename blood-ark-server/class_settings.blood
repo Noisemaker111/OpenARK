@@ -278,6 +278,23 @@ fn read_part_settings(roots: ArkMapRoots, package: str, part: str) -> ClassSetti
     s
 }
 
+/// The settings of the status component a creature uses, over those its C++ class starts with.
+/// @derived ShooterGameServer.pdb UPrimalDinoStatusComponent::UPrimalDinoStatusComponent (0x006f6780), APrimalCharacter::PreInitializeComponents (0x004b6ce0)
+fn read_status_settings(roots: ArkMapRoots, creature: str) -> Option<ClassSettings> needs { std.sys.Fs } {
+    let links = status_chain(roots, creature)
+    if links.is_empty() { return .None }
+    let s = ClassSettings { package: creature.clone(), native: "PrimalDinoStatusComponent", line: Vec.new<str>(), values: Map.new() }
+    s.add_native(s.native.clone())
+    for k in 0..links.len() {
+        let at = links.len() - 1u64 - k
+        for i in 0..links[at].props.props.len() {
+            let p = links[at].props.props[i]
+            s.write(setting_key(links[at].pkg.name(p.name), p.array_index), cooked_setting(links[at].pkg, creature, p.tag, p.value))
+        }
+    }
+    .Some(s)
+}
+
 /// The place in the book of the inventory that things of the class in `owner` carry.
 /// @derived ShooterGameServer.pdb AActor::MyInventoryComponent
 fn ClassBook.find_bag(mut b: ClassBook, roots: ArkMapRoots, owner: str) -> u64 needs { std.sys.Fs } {

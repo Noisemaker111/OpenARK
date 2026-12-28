@@ -23,21 +23,30 @@ Package {
             "ark_win32_poll",
             "ark_win32_destroy",
             "ark_process_peak_rss_bytes",
-            "ark_audio_play_wav",
             "wgpu_ffi_*",
             "ark_client_mod_ask",
+            // `sound_out.blood`: Windows' own sound objects.
+            "CoInitializeEx",
+            "CoCreateInstance",
+            "CoTaskMemFree",
+            "CreateEventW",
+            "WaitForSingleObject",
+            "CloseHandle",
+            "RtlMoveMemory",
+            "memmove",
+            "@indirect",
         ]
         linux: Link {
-            c_sources: ["c/wgpu_ffi.c", "c/win32_window.c", "c/sound_card.c"]
+            c_sources: ["c/wgpu_ffi.c", "c/win32_window.c", "c/memory_used.c"]
             include_dirs: ["c/include"]
             c_flags: ["-std=c11", "-Wall", "-Wextra", "-O2"]
             libs: ["dl", "m"]
         }
         windows: Link {
-            c_sources: ["c/wgpu_ffi.c", "c/win32_window.c", "c/sound_card.c"]
+            c_sources: ["c/wgpu_ffi.c", "c/win32_window.c", "c/memory_used.c"]
             include_dirs: ["c/include"]
             c_flags: ["-std=c11", "-O2"]
-            libs: ["user32"]
+            libs: ["user32", "ole32"]
         }
     }
 }

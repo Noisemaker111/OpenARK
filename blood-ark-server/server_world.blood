@@ -237,7 +237,7 @@ pub fn ArkServer.load_world_from_save_file(
                     let (sub_thresh, land_mode) = if i < srv.gameplay.is_dead.len() {
                         let sp = srv.gameplay.species_id[i].to_u64()
                         if sp < srv.dino_ai.len() {
-                            match srv.dino_ai[sp] { .Some(a) => (a.water_submerged_depth, a.default_land_mode), .None => (0.5f32, MODE_WALKING) }
+                            match srv.dino_ai[sp] { .Some(a) => (a.water_submerged_depth, a.default_land_mode), .None => (0.7f32, MODE_WALKING) }
                         } else { (0.5f32, MODE_WALKING) }
                     } else { (0.5f32, MODE_WALKING) }
                     let water_opt = srv.collision.water_z_at(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
@@ -296,7 +296,7 @@ pub fn ArkServer.checkpoint_world_atomic(
     }
     let game_secs = srv.world_time_secs().to_f32()
     let patch_idx = SavePatchIndex.from_save(base_save)
-    patch_idx.loaded_items = srv.item_guids.loaded_class_names()
+    patch_idx.loaded_items = srv.item_guids.loaded_class_paths()
     let saved_actors = srv.actors_as_saved()
     let (actors_synced, items_synced) = sync_live_world_into_save_indexed(
         mut base_save,

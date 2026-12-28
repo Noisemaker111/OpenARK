@@ -85,7 +85,7 @@ test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar &
     assert f32_abs(hit_arm.damage_dealt - 20.0f32) < 0.2f32
     assert f32_abs((hp_before - actors.health[1]) - 20.0f32) < 0.2f32
 
-    // 2. Mount Raptor -> sprint drains stamina -> jump enters MODE_FALLING -> lands on ground!
+    // 2. Mount Raptor -> sprint (which tires it on the server tick, not here: `creature_strain_tests`) -> jump enters MODE_FALLING -> lands on ground!
     assert request_mount_dino(mut actors, mut gp, 0u64, 1u64) is .Mounted { .. }
     assert gp.mounted_dino_idx[0] == 1i32 && gp.rider_actor_idx[1] == 0i32
     let stam0 = actors.stamina[1]
@@ -100,7 +100,7 @@ test "riding: saddle slot, armor mitigation, raptor jump/pounce, rex bite/roar &
         client_movement_mode: MODE_WALKING,
     }
     let mr1 = step_mounted_move(mut actors, mut gp, col, sw, 0u64, 1u64, mv_sprint, FIXED_DT_30HZ)
-    assert mr1.stamina < stam0
+    assert mr1.stamina == stam0 && mr1.dino_pos.x > 0.0f32
     assert mr1.rider_pos.z == mr1.dino_pos.z + gp.ride[1].rider_up
 
     // Raptor jump!
@@ -215,8 +215,8 @@ test "cluster transfer: atomic rename-on-claim prevents dupes & tamper detection
     let cfg_other = ClusterConfig.new(tmp.path(), "WrongCluster", "srv_c")
 
     let items = Vec.new<TransferredItem>()
-    items.push(TransferredItem { kind: ITEM_BOW, quantity: 1u32, slot_index: 0i32, durability: 100.0f32, equipped: true, pod: "", pod_id: 0u32, spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false, skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: .None })
-    items.push(TransferredItem { kind: ITEM_CRYOPOD, quantity: 1u32, slot_index: 1i32, durability: 100.0f32, equipped: false, pod: "0a0b", pod_id: 0u32, spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false, skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: .None })
+    items.push(TransferredItem { kind: ITEM_BOW, quantity: 1u32, slot_index: 0i32, durability: 100.0f32, equipped: true, pod: "", pod_id: 0u32, spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false, skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll: ItemRoll.none(), egg: .None })
+    items.push(TransferredItem { kind: ITEM_CRYOPOD, quantity: 1u32, slot_index: 1i32, durability: 100.0f32, equipped: false, pod: "0a0b", pod_id: 0u32, spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip.empty(), is_blueprint: false, skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll: ItemRoll.none(), egg: .None })
     let engs = Vec.new<u16>()
     engs.push(ITEM_REX_SADDLE)
     engs.push(ITEM_CRYOPOD)

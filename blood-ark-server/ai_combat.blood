@@ -347,6 +347,8 @@ pub struct ActorGameplay {
     pub flight: FlightState
     /// What buffs like `Buff_Webbed` leave of its speed.
     pub buff_speed: f32
+    /// What tiredness, wounds, its load and water leave of a creature's speed.
+    pub body_speed: f32
     /// What a buff keeps it from: `HOLDS_RUN`, `HOLDS_FLIGHT`.
     pub held_back: u8
     /// How hard gravity pulls it, against the usual.
@@ -491,6 +493,7 @@ pub fn make_actor_gameplay_row(
         fly_cap: 0.0f32,
         flight: FlightState.fresh(),
         buff_speed: 1.0f32,
+        body_speed: 1.0f32,
         held_back: 0u8,
         gravity: 1.0f32,
         ride_tag: "",
@@ -558,12 +561,18 @@ pub struct CombatHitOutcome {
     pub victim_new_state: u8
 }
 
+/// What row `i`'s own levels and class make of its hits.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetMeleeDamageModifier (0x0057a740) TargetingTeam < 50000: ExtraWildDinoDamageMultiplier, else ExtraTamedDinoDamageMultiplier
+fn melee_power(gp: ActorGameplay.SoA, i: u64) -> f32 {
+    gp.melee_damage_mult[i] * (if gp.targeting_team[i] < FIRST_OWNED_TEAM { gp.tame[i].wild_hits } else { gp.tame[i].tame_hits })
+}
+
 /// What the attacker's own strength and the server's settings make of a hit.
 /// @derived ShooterGameServer.pdb AShooterGameMode::PlayerDamageMultiplier, DinoDamageMultiplier; UPrimalCharacterStatusComponent::GetMeleeDamageModifier (0x0057a740)
 fn attack_power(actors: WorldActor.SoA, gp: ActorGameplay.SoA, attacker_idx: i32, mults: GameplayMultipliers) -> f32 {
     if attacker_idx < 0i32 || attacker_idx.to_u64() >= actors.len() { return 1.0f32 }
     let ai = attacker_idx.to_u64()
-    (if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }) * gp.melee_damage_mult[ai] * imprint_deals(gp, ai)
+    (if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }) * melee_power(gp, ai) * imprint_deals(gp, ai)
 }
 
 /// Applies real melee/ranged damage and torpor to `victim_idx` from optional `attacker_idx`.
@@ -957,11 +966,11 @@ pub fn step_ai_and_status_tick(
             gp.health_was[i] = actors.health[i]
         }
         if gp.is_dead[i] != 0u8 { continue }
-        // Conscious tamed dinos accumulate passive XP (`ExperienceAutomaticConsciousIncreaseSpeed` = 0.01,
+        // Conscious tamed dinos accumulate passive XP (its class's `ExperienceAutomaticConsciousIncreaseSpeed`,
         // scaled by `AddExperience`'s 4.0 * `XPMultiplier`). Clients hear of it with the other values (`share_now`).
         // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), AddExperience (0x00580d10), ServerSyncReplicatedValues (0x0057b510)
         if actors.kind[i] != KIND_PLAYER && gp.is_tamed[i] != 0u8 && gp.unconscious[i] == 0u8 && gp.is_baby[i] == 0u8 && !played.is_empty() {
-            gp.xp[i] = gp.xp[i] + XP_PER_SECOND * 4.0f32 * mults.xp_mult * status_dt
+            gp.xp[i] = gp.xp[i] + gp.tame[i].xp_by_second * 4.0f32 * mults.xp_mult * status_dt
         }
 
         // 1b. One whose torpor is gone wakes up
@@ -1381,8 +1390,8 @@ pub fn step_world_tick_grounded_ai(
 
         let mode = actors.mode[i]
         let flags = actors.flags[i]
-        let max_walk = finite_or_zero(actors.max_walk_speed[i]) * gp.speed_mult[i] * gp.buff_speed[i]
-        if max_walk < 50.0f32 { max_walk = 50.0f32 }
+        let max_walk = finite_or_zero(actors.max_walk_speed[i]) * gp.speed_mult[i] * gp.buff_speed[i] * gp.body_speed[i]
+        if max_walk < 50.0f32 && gp.body_speed[i] > 0.0f32 { max_walk = 50.0f32 }
         let wants_sprint = (flags & FLAG_SPRINT) != 0u8 && (gp.held_back[i] & HOLDS_RUN) == 0u8
         let running = if gp.ai[i].cooked { gp.ai[i].run_modifier } else { SPRINT_SPEED_MULT }
         let (walk, run) = gp.ai[i].speeds.walk_and_run(running, gp.is_tamed[i] != 0u8, gp.is_female[i] != 0u8, mode == MODE_SWIMMING)
