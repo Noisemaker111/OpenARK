@@ -983,6 +983,7 @@ fn hand_motes(pc: *mut c_void, color: [f32; 3], reading: Option<[f32; 3]>, time_
         palm: world_of(eye, basis, light.palm),
         ahead: basis[0],
         open: light.open,
+        channel: light.channel,
         cast: light.cast,
         snap: light.snap,
         reading,
