@@ -36,10 +36,10 @@ describe("dev-check multi-platform planner", () => {
   });
 
   test("a TypeScript tool edit plans root tsc + its sibling test without remote Rust work", () => {
-    const plan = planDevChecks(["tools/ship-artifacts.ts"]);
+    const plan = planDevChecks(["tools/server-file.ts"]);
     expect(plan.remoteTasks).toHaveLength(0);
     expect(plan.tsRoots).toEqual(["root"]);
-    expect(plan.bunTests).toContain("tools/ship-artifacts.test.ts");
+    expect(plan.bunTests).toContain("tools/server-file.test.ts");
   });
 
   test("a panel web edit targets panel-web tsc without unnecessary Rust builds", () => {

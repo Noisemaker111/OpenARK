@@ -1,0 +1,404 @@
+namespace openark_panel
+
+// What the server is, in one file: `server.json` in the repo, with the same file beside the maps on the box. The website
+// edits the box's copy and GitHub carries those edits back to the repo (`tools/server-file.ts`). Passwords, ports and who
+// may do what are never in it: they stay in `private.json`, on the box alone.
+
+pub const SERVER_FILE: str = "server.json"
+pub const PRIVATE_FILE: str = "private.json"
+/// The repo's file as this box last took it: what tells an edit made here from one made in the repo.
+pub const SERVER_BASE_FILE: str = "server-base.json"
+
+priv fn public_members() -> Vec<str> {
+    ["about", "maps", "run", "custom_maps", "mods", "mod_names", "settings", "map_settings", "hide_vanilla_reusable_engrams", "hide_vanilla_splus_engrams", "auto_engrams", "auto_engrams_include_tek"]
+}
+
+priv fn public_game_members() -> Vec<str> { ["max_players", "tick_rate", "low_tick_when_empty"] }
+
+/// A setting that is a password or an address: never published.
+priv fn is_private_setting(key: str) -> bool {
+    let name = lower_ascii(setting_name_of(key))
+    name.contains("password") || name.ends_with("url")
+}
+
+/// `over` laid on `under`, object by object.
+priv fn laid_over(under: std.json.Value, over: std.json.Value) -> std.json.Value {
+    if !under.is_object() || !over.is_object() {
+        return over.clone()
+    }
+    let out = under.clone()
+    let keys = vkeys(over)
+    for i in 0u64..keys.len() {
+        out = vset(out, keys[i], if vhas(under, keys[i]) { laid_over(vget(under, keys[i]), vget(over, keys[i])) } else { vget(over, keys[i]) })
+    }
+    out
+}
+
+/// The whole cluster document from its two files.
+pub fn joined_doc(private_doc: std.json.Value, server: std.json.Value) -> std.json.Value { laid_over(private_doc, server) }
+
+priv fn settings_part(settings: std.json.Value, private_part: bool) -> std.json.Value {
+    let out = jobj([])
+    let keys = vkeys(settings)
+    keys.sort()
+    for i in 0u64..keys.len() {
+        if is_private_setting(keys[i]) == private_part {
+            out = vset(out, keys[i], vget(settings, keys[i]))
+        }
+    }
+    out
+}
+
+priv fn maps_part(maps: std.json.Value, private_part: bool) -> std.json.Value {
+    let out = jobj([])
+    let names = vkeys(maps)
+    names.sort()
+    for i in 0u64..names.len() {
+        let part = settings_part(vget(maps, names[i]), private_part)
+        if !vkeys(part).is_empty() {
+            out = vset(out, names[i], part)
+        }
+    }
+    out
+}
+
+/// The part anyone may read, and the rest: (server.json, private.json).
+pub fn split_doc(doc: std.json.Value) -> (std.json.Value, std.json.Value) {
+    let server = jobj([])
+    let private_doc = doc.clone()
+    let members = public_members()
+    for i in 0u64..members.len() {
+        let k = members[i]
+        if !vhas(doc, k) {
+            continue
+        }
+        let v = vget(doc, k)
+        if k == "settings" || k == "map_settings" {
+            let kept = if k == "settings" { settings_part(v, true) } else { maps_part(v, true) }
+            private_doc = if vkeys(kept).is_empty() { vremove(private_doc, k) } else { vset(private_doc, k, kept) }
+            v = if k == "settings" { settings_part(v, false) } else { maps_part(v, false) }
+        } else {
+            private_doc = vremove(private_doc, k)
+        }
+        server = vset(server, k, v)
+    }
+    let game = vget(doc, "game")
+    let shown = jobj([])
+    let game_members = public_game_members()
+    for i in 0u64..game_members.len() {
+        if vhas(game, game_members[i]) {
+            shown = vset(shown, game_members[i], vget(game, game_members[i]))
+            game = vremove(game, game_members[i])
+        }
+    }
+    if !vkeys(shown).is_empty() {
+        server = vset(server, "game", shown)
+        private_doc = vset(private_doc, "game", game)
+    }
+    (server, private_doc)
+}
+
+/// Two edits of `base` in one file: a value the repo changed is the repo's, any other is the box's.
+pub fn merged_server_file(base: std.json.Value, box_file: std.json.Value, repo: std.json.Value) -> std.json.Value {
+    let out = jobj([])
+    let keys = vkeys(repo)
+    let more = vkeys(box_file)
+    for i in 0u64..more.len() {
+        if !keys.contains(more[i]) {
+            keys.push(more[i].clone())
+        }
+    }
+    for i in 0u64..keys.len() {
+        let k = keys[i]
+        let (b, x, r) = (vget(base, k), vget(box_file, k), vget(repo, k))
+        if x.is_object() && r.is_object() {
+            out = vset(out, k, merged_server_file(if b.is_object() { b } else { jobj([]) }, x, r))
+        } else {
+            let from_box = r == b && vhas(repo, k) == vhas(base, k)
+            if from_box && vhas(box_file, k) {
+                out = vset(out, k, x)
+            } else if !from_box && vhas(repo, k) {
+                out = vset(out, k, r)
+            }
+        }
+    }
+    out
+}
+
+/// The first private thing in a file that is about to be public; none when it is clean.
+pub fn private_in_server_file(server: std.json.Value) -> Option<str> {
+    let (_, left) = split_doc(server)
+    let keys = vkeys(left)
+    for i in 0u64..keys.len() {
+        if keys[i] == "game" && vkeys(vget(left, "game")).is_empty() {
+            continue
+        }
+        return .Some(keys[i].clone())
+    }
+    .None
+}
+
+/// One thing the running game does not have as the file says, and what puts it right.
+pub struct Difference {
+    pub map: str,
+    pub what: str,
+    pub file: str,
+    pub game: str,
+    /// `live` (into the running game), `mods` (mounted or dropped live), `changeover` (a fresh process, players stay on),
+    /// `start`, `stop`, or `look` when the game does not say what it holds.
+    pub fix: str,
+}
+
+/// How long a map may be silent about what it holds; it writes every twenty seconds.
+const READ_BACK_STALE_S: i64 = 90i64
+
+priv const NOWHERE: str = "(nowhere)"
+
+/// What a running map holds for each setting it was given (lower-case name to value), from its last read of its own
+/// memory; none when it has not read the newest settings file or stopped reporting.
+priv fn held_settings(c: Cluster, map: str) -> Option<std.Map<str, str>> needs { std.sys.Fs, std.sys.Clock } {
+    let dir = cl_map_dir(c, map)
+    let kv = std.path.join(dir, "live-settings.kv")
+    let report = jparse(read_opt_text(std.path.join(dir, "live-readback.json")) ?? "")
+    let asked = written_ns(kv)
+    if !report.is_object() || !read_back_covers(report, asked) || (vget(report, "checked_at").as_i64() ?? 0i64) + READ_BACK_STALE_S < now_unix_s() {
+        return .None
+    }
+    let held: std.Map<str, str> = Map.new()
+    let lines = (read_opt_text(kv) ?? "").lines()
+    for i in 0u64..lines.len() {
+        let at = lines[i].find("=") catch { std.NotFound { .. } => continue }
+        held.insert(lower_ascii(lines[i][0u64..at].clone()), lines[i][(at + 1u64)..lines[i].len()].clone())
+    }
+    // Asked for, but with no place in a running game: known, and never different.
+    let nowhere = vstr_items(vget(report, "nowhere"))
+    for i in 0u64..nowhere.len() {
+        held.insert(nowhere[i].clone(), NOWHERE.clone())
+    }
+    let lists: Vec<str> = ["overridden", "differ"]
+    for l in 0u64..lists.len() {
+        let rows = vitems(vget(report, lists[l]))
+        for i in 0u64..rows.len() {
+            held.insert(vstr(rows[i], "setting") ?? "", vstr(rows[i], "got") ?? "?")
+        }
+    }
+    .Some(held)
+}
+
+/// `?Key=Value` options the running process was started with, lower-case names.
+priv fn started_options(c: Cluster, map: str) -> std.Map<str, str> needs { std.sys.Fs } {
+    let out: std.Map<str, str> = Map.new()
+    let pid = file_u64(std.path.join(cl_map_dir(c, map), "child.pid")) ?? 0u64
+    let line = (read_opt_text("/proc/${std.text.show(pid)}/cmdline") ?? "").replace("\0", " ")
+    let parts = line.split("?")
+    for i in 1u64..parts.len() {
+        let one = parts[i].split(" ")[0u64].clone()
+        let at = one.find("=") catch { std.NotFound { .. } => continue }
+        out.insert(lower_ascii(one[0u64..at].clone()), one[(at + 1u64)..one.len()].clone())
+    }
+    out
+}
+
+priv fn same_setting(a: str, b: str) -> bool { normalize_setting_value(a) == normalize_setting_value(b) }
+
+priv fn map_differences(c: Cluster, map: str, mut out: Vec<Difference>) needs { std.sys.Fs, std.sys.Clock } {
+    match held_settings(c, map) {
+        .None => out.push(Difference { map: map.clone(), what: "settings", file: "", game: "the map does not say what it holds", fix: "look" }),
+        .Some(held) => {
+            let asked: std.Set<str> = Set.new()
+            let lines = live_settings_text(c, map).lines()
+            for i in 0u64..lines.len() {
+                let at = lines[i].find("=") catch { std.NotFound { .. } => continue }
+                let name = lines[i][0u64..at].clone()
+                let want = lines[i][(at + 1u64)..lines[i].len()].clone()
+                let _ = asked.insert(lower_ascii(name))
+                let got = held.lookup(lower_ascii(name)) ?? "never given it"
+                if got != NOWHERE && !same_setting(got, want) {
+                    out.push(Difference { map: map.clone(), what: name, file: want, game: got, fix: "live" })
+                }
+            }
+            let given = (read_opt_text(std.path.join(cl_map_dir(c, map), "live-settings.kv")) ?? "").lines()
+            for i in 0u64..given.len() {
+                let at = given[i].find("=") catch { std.NotFound { .. } => continue }
+                let name = given[i][0u64..at].clone()
+                let got = held.lookup(lower_ascii(name)) ?? NOWHERE
+                if got != NOWHERE && !asked.contains(lower_ascii(name)) {
+                    out.push(Difference { map: map.clone(), what: name, file: "ARK's own", game: got, fix: "live" })
+                }
+            }
+        }
+    }
+    let started = started_options(c, map)
+    if !started.is_empty() {
+        let eff = effective_settings(c, map)
+        for i in 0u64..eff.len() {
+            let (key, want) = eff[i]
+            if !key.contains("|ServerSettings|") || !setting_needs_restart(key) {
+                continue
+            }
+            let name = setting_name_of(key)
+            let got = started.lookup(lower_ascii(name)) ?? "not set"
+            if !same_setting(got, want) {
+                out.push(Difference { map: map.clone(), what: name, file: want.clone(), game: if is_private_setting(key) { "another value" } else { got }, fix: "changeover" })
+            }
+        }
+    }
+    let receipt = jparse(read_opt_text(std.path.join(cl_map_dir(c, map), "live-mods.json")) ?? "")
+    if vget(receipt, "mods").is_array() {
+        let have = vstr_items(vget(receipt, "mods"))
+        let want = cl_mods(c)
+        if cl_map(c, map) is .Some(m) {
+            if m.mod_id is .Some(id) {
+                want.push(id)
+            }
+        }
+        for i in 0u64..want.len() {
+            if !have.contains(want[i]) {
+                out.push(Difference { map: map.clone(), what: "mod ${mod_label(c, want[i])}", file: "on", game: "off", fix: "mods" })
+            }
+        }
+        for i in 0u64..have.len() {
+            if !want.contains(have[i]) {
+                out.push(Difference { map: map.clone(), what: "mod ${mod_label(c, have[i])}", file: "off", game: "on", fix: "mods" })
+            }
+        }
+    }
+}
+
+priv fn mod_label(c: Cluster, id: str) -> str {
+    match vstr(vget(c.doc, "mod_names"), id) {
+        .Some(name) => "$name ($id)",
+        .None => id.clone(),
+    }
+}
+
+/// Everything the running game does not have as `c` says.
+pub fn differences(c: Cluster) -> Vec<Difference> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let out: Vec<Difference> = []
+    let running = running_maps(c)
+    let says_run = vhas(c.doc, "run")
+    let run = vstr_items(vget(c.doc, "run"))
+    for i in 0u64..c.maps.len() {
+        let map = c.maps[i].map
+        let up = running.contains(map)
+        if says_run && up != run.contains(map) {
+            out.push(Difference { map: map.clone(), what: "map", file: if up { "stopped" } else { "running" }, game: if up { "running" } else { "stopped" }, fix: if up { "stop" } else { "start" } })
+        } else if up {
+            map_differences(c, map, mut out)
+        }
+    }
+    out
+}
+
+pub fn difference_json(d: Difference) -> std.json.Value {
+    jobj([("map", jstr(d.map)), ("what", jstr(d.what)), ("file", jstr(d.file)), ("game", jstr(d.game)), ("fix", jstr(d.fix))])
+}
+
+priv fn read_json(ark_dir: str, name: str) -> std.json.Value needs { std.sys.Fs } { jparse(read_opt_text(std.path.join(ark_dir, name)) ?? "") }
+
+/// The box's own copy and the repo's version it came from: what GitHub reads to carry website edits into the repo.
+pub fn server_file_json(ark_dir: str) -> std.json.Value needs { std.sys.Fs } {
+    jobj([("base", read_json(ark_dir, SERVER_BASE_FILE)), ("file", read_json(ark_dir, SERVER_FILE))])
+}
+
+/// The cluster as the repo's file and the edits made here since say it. No file given: as this box has it.
+priv fn cluster_with(c: Cluster, repo: std.json.Value) -> Cluster needs { std.sys.Fs } fails { CmdFail } {
+    if repo.is_null() {
+        return c.clone()
+    }
+    if !repo.is_object() {
+        fail cmd_fail(400u16, "the server file must be a JSON object")
+    }
+    if private_in_server_file(repo) is .Some(k) {
+        fail cmd_fail(400u16, "`$k` does not belong in the server file: it is public")
+    }
+    let (server, private_doc) = split_doc(c.doc)
+    let base = read_json(c.ark_dir, SERVER_BASE_FILE)
+    // Nothing taken yet: nobody can tell which side changed, so the box keeps its values and the file adds what it lacks.
+    let merged = if base.is_object() { merged_server_file(base, server, repo) } else { laid_over(repo, server) }
+    let new = cluster_from_doc(c.ark_dir, joined_doc(private_doc, merged))
+    check_cluster(new)?
+    check_builtin_mods(c, new)?
+    new
+}
+
+pub fn server_plan(c: Cluster, args: std.json.Value) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { CmdFail } {
+    let found = differences(cluster_with(c, vget(args, "file"))?)
+    let rows: Vec<std.json.Value> = []
+    for i in 0u64..found.len() {
+        rows.push(difference_json(found[i]))
+    }
+    jobj([("ok", jbool(found.is_empty())), ("differences", jlist(rows))])
+}
+
+/// Makes the running game what the file says, changing only what differs, then looks again. Fails when anything is left
+/// that no running job is taking care of.
+pub fn server_apply(c: Cluster, args: std.json.Value, who: Who) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
+    let repo = vget(args, "file")
+    let new = cluster_with(c, repo)?
+    let changes = change_lines(c, new)
+    save_cluster(new)?
+    if repo.is_object() {
+        let path = std.path.join(c.ark_dir, SERVER_BASE_FILE)
+        write_text_atomic(path, repo.encode()) catch { _ => fail cmd_fail(500u16, "could not write $path") }
+    }
+    AuditTrail.cluster_changed()
+    write_feature_toggles(new, setting_diffs(c, new))?
+    let before = differences(new)
+    let live = false
+    let mods = false
+    let over: Vec<str> = []
+    let start: Vec<str> = []
+    let stop: Vec<str> = []
+    for i in 0u64..before.len() {
+        let d = before[i]
+        if d.fix == "live" || d.fix == "look" {
+            live = true
+        } else if d.fix == "mods" {
+            mods = true
+        } else if d.fix == "changeover" && !over.contains(d.map) {
+            over.push(d.map.clone())
+        } else if d.fix == "start" {
+            start.push(d.map.clone())
+        } else if d.fix == "stop" {
+            stop.push(d.map.clone())
+        }
+    }
+    if mods {
+        write_mods_files(new)?
+    }
+    let note: str = ""
+    if live {
+        let applied = apply_live(new, who.name, [], false, setting_diffs(c, new))
+        note = vstr(applied, "note") ?? ""
+        let _ = record_history(new, who.name, vstr_items(vget(applied, "maps")), setting_diffs(c, new), note)
+    }
+    let jobs: Vec<std.json.Value> = []
+    let kinds: Vec<(str, Vec<str>)> = [("stop", stop), ("restart", over), ("start", start)]
+    for k in 0u64..kinds.len() {
+        let (kind, maps) = kinds[k]
+        for i in 0u64..maps.len() {
+            let title = cl_title(new, maps[i])
+            let label = if kind == "restart" { "handover $title" } else { "$kind $title" }
+            jobs.push(vget(start_job(new, who, kind, label, .Some(maps[i].clone()), [maps[i].clone()], false, "")?, "job"))
+        }
+    }
+    let left: Vec<std.json.Value> = []
+    let after = differences(new)
+    for i in 0u64..after.len() {
+        if after[i].fix == "live" || after[i].fix == "look" {
+            left.push(difference_json(after[i]))
+        }
+    }
+    if !changes.is_empty() {
+        AuditTrail.record(who, "took the server file: ${std.text.join(changes, "; ")}")
+    }
+    if !left.is_empty() {
+        let names: Vec<str> = []
+        for i in 0u64..left.len() {
+            names.push("${cl_title(new, vstr(left[i], "map") ?? "")}: ${vstr(left[i], "what") ?? ""} is ${vstr(left[i], "game") ?? ""}, not ${vstr(left[i], "file") ?? ""}")
+        }
+        fail cmd_fail(502u16, "Saved, but the running game does not have it all. ${std.text.join(names, ". ")}.")
+    }
+    jobj([("ok", jbool(true)), ("changed", jstrs(changes)), ("fixed", juint(before.len())), ("jobs", jlist(jobs)), ("mods", jbool(mods)), ("note", jstr(note))])
+}

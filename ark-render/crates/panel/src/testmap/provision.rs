@@ -329,7 +329,7 @@ pub(crate) fn up(c: &Config, name: &str, opts: &[&str], bind_to: Option<&str>) -
                  export ARK_CONFIG={cfg}\n\
                  export ARK_CRASH_WINDOW_SECS=\"${{ARK_CRASH_WINDOW_SECS:-180}}\"\n\
                  exec {ark} supervise --testmap {name}\n",
-                cfg = shell_escape(&c.ark_dir.join("panel.json").display().to_string()),
+                cfg = shell_escape(&c.ark_dir.join("private.json").display().to_string()),
                 ark = shell_escape(&ark_bin.display().to_string()),
                 name = shell_escape(name),
             );

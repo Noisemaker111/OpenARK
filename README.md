@@ -135,7 +135,8 @@ Synthetic self-written fixtures are only for unit-level codec regression tests. 
 | Both | Find existing pieces before building (CLIs, crates, scripts, overlaps, unlanded branches, sibling repos) | `openark have`, `openark have --domains`, `openark have --audit`, `openark have --check` | `tools/have.ts`, `tools/have-map.json` |
 | Both | Hygiene, doc-drift, rails, FString & raw-offset gate | `openark hygiene-check`, `openark hygiene-check --rules` | `tools/openark-hygiene.ts`, `tools/openark-hygiene-rules.ts` |
 | Both | Pull request checks, and shipping trunk to players in one command | `gh pr create --fill`, `openark ship --dry-run`, `openark ship` | `.github/workflows/checks.yml`, `.github/workflows/queue.yml`, `tools/check.ts`, `tools/ship.ts`, `ark-render/tools/vps/live-build.ts`, `tools/ship-inputs.ts`, `tools/app-release.ts`, `tools/app-version.ts`, `.github/workflows/release.yml` |
-| Both | Live cluster truth, 30 s sweeps, and live payload reload (live stock shims) | `openark live`, `openark sweep`, `openark reload` | `cluster/wanted.json`, `tools/sweep.ts`, `tools/reload.ts` |
+| Server | What the server is (maps, settings, mods) in one file: what the running game does not have, and making it match | `openark plan`, `openark apply`, the website's settings page | `server.json`, `tools/server-file.ts`, `blood/panel/server_file.blood`, `.github/workflows/server-file.yml` |
+| Both | Put what landed into Jon's game and the maps (live stock shims) | `openark reload` | `tools/reload.ts` |
 | Both | Offline mod UI previews, API checks & cooked `.uasset`/`.mod` packager (legacy TS/Rust mod tooling) | `openark mod ui`, `openark mod check`, `openark mod pack` | `tools/mod.ts`, `ark-render/tools/mod/mod.ts`, `ark-render/crates/ark-ui`, `ark-render/crates/ui-raster` |
 | Both | Live-swap frozen shims into Tiny / Steam / server maps | `openark dev` | `tools/dev.ts`, `ark-render/crates/ark-loader/src/local_swap.rs`, `ark-render/tools/vps/live.ts`, `ark-render/crates/arkfix/src/hotswap.rs` |
 | Both | Symbol/layout queries & Ghidra pseudo-C lookup (reference ground truth from Windows PDB + Linux server) | `openark lookup`, `openark pdb where`, `openark sdk`, `openark map check`, `openark decompile` | `tools/lookup.ts`, `tools/openark-pdb.ts`, `tools/pdb-fast.ts` (its src, symbols, struct and disasm verbs use binary-decompile when it is on PATH: no Java), `tools/map.ts`, `tools/decompile.ts`, `games/evolved/arkpdb/src/bin/pdbscan.rs`, `games/evolved/ark-server-abi/src/offsets.rs` |
@@ -176,7 +177,7 @@ This section applies only to the frozen D3D11 shim inside stock `ShooterGame.exe
 
 - **Active Blood stack:** [docs/blood-vertical-slice.md](docs/blood-vertical-slice.md), [docs/blood-ark-server-roadmap.md](docs/blood-ark-server-roadmap.md), [docs/blood-ark-bpvm.md](docs/blood-ark-bpvm.md), [docs/blood-ark-client-roadmap.md](docs/blood-ark-client-roadmap.md), [docs/blood-ark-client.md](docs/blood-ark-client.md)
 - **Frozen live-mod shims:** [docs/dino-books.md](docs/dino-books.md), [docs/dino-books-motion.md](docs/dino-books-motion.md), [docs/live-mod-add-speed.md](docs/live-mod-add-speed.md)
-- **Archived / historical notes:** [docs/live-truth-and-rollout-audit.md](docs/live-truth-and-rollout-audit.md), [docs/unlanded-work.md](docs/unlanded-work.md), [docs/possible-mobile.md](docs/possible-mobile.md)
+- **Archived / historical notes:** [docs/unlanded-work.md](docs/unlanded-work.md), [docs/possible-mobile.md](docs/possible-mobile.md)
 
 ## Commands
 
@@ -185,7 +186,7 @@ bun tools/openark.ts have <words>  # Find existing CLIs, packages, crates, overl
 bun tools/openark.ts commands      # List all CLI commands
 bun tools/openark.ts hygiene-check # Docs, drift, rails, FString & raw-offset gate
 bun tools/openark.ts dev-check     # Fast off-PC cross-platform verification
-bun tools/openark.ts live --brief  # Live running cluster truth (never guess from prose)
+bun tools/openark.ts plan          # What the running server does not have as server.json says
 bun run check                      # Every test, by hand
 ```
 
