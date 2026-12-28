@@ -1060,7 +1060,7 @@ pub fn step_ai_and_status_tick(
                 } else {
                     let dx = actors.px[tu] - actors.px[i]
                     let dy = actors.py[tu] - actors.py[i]
-                    let dz = if is_aquatic { actors.pz[tu] - actors.pz[i] } else { 0.0f32 }
+                    let dz = if is_aquatic || actors.kind[i] == KIND_FLYER || actors.kind[tu] == KIND_FLYER { actors.pz[tu] - actors.pz[i] } else { 0.0f32 }
                     let d2 = dx * dx + dy * dy + dz * dz
                     let atk_r = gp.attack_range[i]
                     let leash = if is_boss_or_minion {
@@ -1109,7 +1109,8 @@ pub fn step_ai_and_status_tick(
                 let tu = ti.to_u64()
                 let dx = actors.px[tu] - actors.px[i]
                 let dy = actors.py[tu] - actors.py[i]
-                let dz = if is_aquatic { actors.pz[tu] - actors.pz[i] } else { 0.0f32 }
+                // A bite to or from a flyer has to cross the height between them too.
+                let dz = if is_aquatic || actors.kind[i] == KIND_FLYER || actors.kind[tu] == KIND_FLYER { actors.pz[tu] - actors.pz[i] } else { 0.0f32 }
                 let d2 = dx * dx + dy * dy + dz * dz
                 let atk_r = gp.attack_range[i] * 1.15f32
                 if is_aquatic && actors.pz[tu] >= actors.water_z[i] {

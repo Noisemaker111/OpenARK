@@ -140,9 +140,10 @@ priv fn already_current(move message: str, payload_version: u64) -> PatchActionS
 }
 
 /// Fetches the newest bundle and installs it: the Settings button and `--install-fixes` both run this.
-pub fn install_latest_fixes(ark_dir: str, steam_root: Option<str>, local_app_data: Option<str>)
+pub fn install_latest_fixes(ark_dir: str, steam_root: Option<str>, local_app_data: Option<str>, ark_running: bool)
     -> Result<PatchActionSummary, str> needs { std.sys.Fs, std.sys.Clock, WinHostSys }
 {
+    if require_ark_closed(ark_running) is .Err(e) { return .Err(e) }
     let held = local_client_files(FixEnv {
         cache_dir: match local_app_data {
             .Some(lad) => "${lad}\\OpenARK\\payloads"
@@ -169,6 +170,27 @@ pub fn install_latest_fixes(ark_dir: str, steam_root: Option<str>, local_app_dat
         .None => "${ark_dir}\\OpenARK-downloads"
     }
     install_client_fixes(ark_dir, steam_root, bundle, download_dir)
+}
+
+/// A running ARK holds its DLLs open, so changing the install would stop halfway.
+pub fn require_ark_closed(ark_running: bool) -> Result<(), str> {
+    if ark_running { .Err("Close ARK before changing the installation.") } else { .Ok(()) }
+}
+
+/// Uninstall, refused while ARK runs so no file is removed first.
+pub fn uninstall_fixes(ark_dir: str, steam_root: Option<str>, ark_running: bool)
+    -> Result<PatchActionSummary, str> needs { std.sys.Fs, WinHostSys }
+{
+    if require_ark_closed(ark_running) is .Err(e) { return .Err(e) }
+    match move uninstall_openark_patch(ark_dir, steam_root) {
+        .Ok(removed) => {
+            let done = move removed
+            let note = steam_restart_note(win_process_running("steam.exe"), done.vdfs_updated)
+            done.message.push(note)
+            .Ok(move done)
+        }
+        .Err(e) => .Err(e)
+    }
 }
 
 /// Install / Repair: brings `ark_dir` to the newest published client fixes. Downloads nothing when the

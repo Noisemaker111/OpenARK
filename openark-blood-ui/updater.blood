@@ -143,8 +143,8 @@ pub fn stage_self_update_swap(
     .Ok("Update staged at ${current_exe}. Restart OpenARK to run the new version.")
 }
 
-/// How often the open app looks for an update, as the v0.1.x app did.
-pub const UPDATE_CHECK_EVERY_NS: u64 = 300_000_000_000u64
+/// How often the open app looks for an update.
+pub const UPDATE_CHECK_EVERY_NS: u64 = 900_000_000_000u64
 
 /// True when a `--version` output names a version at least `tag`.
 pub fn version_matches_tag(output: str, tag: str) -> bool {
@@ -185,6 +185,29 @@ pub fn download_probe_and_stage(update: SelfUpdate) -> Result<str, str> needs { 
         return .Err("The ${tag} download does not report that version; refused. Kept your current version.")
     }
     stage_self_update_swap(current_exe, staged, expected_sha256)
+}
+
+/// This run's arguments, telling the next copy which release it was restarted for.
+pub fn relaunch_args(args: Vec<str>, tag: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0u64
+    while i < args.len() {
+        if args[i] == "--updated-to" {
+            i += 2u64
+            continue
+        }
+        out.push(args[i].clone())
+        i += 1u64
+    }
+    out.push("--updated-to")
+    out.push(tag.clone())
+    out
+}
+
+/// What the restarted app says, and whether it is an error.
+pub fn updated_notice(tag: str, running: str) -> (str, bool) {
+    if version_matches_tag(running, tag) { return ("Updated to ${tag}.", false) }
+    ("Update to ${tag} did not change this copy (still ${running}).", true)
 }
 
 /// Starts the freshly staged exe with this run's arguments; the caller then closes.

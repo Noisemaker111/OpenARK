@@ -42,6 +42,7 @@ pub shareable extern service WinHostSys {
     fn std_handle(which: u32) -> u64 = "GetStdHandle"
     fn set_std_handle(which: u32, handle: u64) -> i32 = "SetStdHandle"
     fn attach_console(pid: u32) -> i32 = "AttachConsole"
+    fn message_box(window: u64, @ptr text: [u16], @ptr title: [u16], flags: u32) -> i32 = "MessageBoxW"
 
     // kernel32: processes, pipes and jobs
     fn create_process(@ptr exe: [u16], @ptr mut cmdline: [u16], process_security: u64, thread_security: u64, inherit: i32, flags: u32, environment: u64, @ptr cwd: Option<[u16]>, mut startup: WinStartupInfo, mut info: WinProcessInfo) -> i32 = "CreateProcessW"
