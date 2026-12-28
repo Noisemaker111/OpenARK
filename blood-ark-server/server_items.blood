@@ -539,6 +539,20 @@ pub fn ArkServer.grant_player_item_and_replicate(
     srv.grant_item(pi, actor_idx, kind, qty, false)
 }
 
+/// Gives back a skin taken off a thing, in the colours it had on it.
+/// @derived ShooterGameServer.pdb UPrimalItem::ServerRemoveItemSkin (0x00814590) ItemColorID
+fn ArkServer.grant_coloured(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, colors: ItemColors) needs { std.sys.Fs } {
+    let from = srv.inventories[ai].next_item_seq
+    srv.grant_item(pi, ai, kind, 1u32, false)
+    for i in 0..srv.inventories[ai].items.len() {
+        let it = srv.inventories[ai].items[i]
+        if it.kind != kind || it.id.item_id2 < from || it.colors == colors { continue }
+        srv.inventories[ai].items[i].colors = colors
+        srv.resend_item(pi, ai, i)
+        return
+    }
+}
+
 /// Gives an item and tells its owner. A harvested stack is made empty and then counted.
 /// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::GiveHarvestResource (UPrimalItem::AddNewItem, UPrimalItem::IncrementItemQuantity)
 fn ArkServer.grant_item(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16, qty: u32, counted_after: bool) needs { std.sys.Fs } {
@@ -547,7 +561,7 @@ fn ArkServer.grant_item(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16, 
     let (iid, new_qty, is_new) = srv.inventories[actor_idx].add_item_modded(kind, qty, -1i32, srv.workshop_mods)
     srv.weigh(actor_idx)
     if is_new {
-        if srv.inventories[actor_idx].find_by_id(iid) is .Some(slot) { srv.inventories[actor_idx].items[slot].clip.rounds = srv.rounds_when_new(kind) }
+        if srv.inventories[actor_idx].find_by_id(iid) is .Some(slot) { srv.inventories[actor_idx].items[slot] = srv.begun(srv.inventories[actor_idx].items[slot]) }
         // Start the new stack's timer before it is sent.
         let (profile, book_now) = (srv.player_spoil.clone(), srv.world_time_secs())
         let inv = std.mem.replace(mut srv.inventories[actor_idx], ActorInventory.new(actor_idx, NetworkGuid.invalid(), 0.0f32))

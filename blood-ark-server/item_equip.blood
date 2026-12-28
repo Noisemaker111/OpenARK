@@ -48,14 +48,30 @@ fn ArkServer.may_take_in_hand(mut srv: ArkServer, ai: u64, id: ItemNetId) -> boo
     (s.native.is_empty() || srv.knows_how_to_equip(ai, s)) && srv.weapon_accepts(ai, at)
 }
 
-/// Loads the weapons just made among an inventory's items: a found or given one comes full, a crafted one does not.
-/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) bNewWeaponAutoFillClipAmmo, WeaponTemplate WeaponConfig.AmmoPerClip
-fn ArkServer.load_new_weapons(mut srv: ArkServer, mut inv: ActorInventory) needs { std.sys.Fs } {
+/// Gives the items just put in an inventory what every new one starts with.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10)
+fn ArkServer.begin_new_items(mut srv: ArkServer, mut inv: ActorInventory) needs { std.sys.Fs } {
     for i in 0..inv.items.len() {
         let it = inv.items[i]
-        if it.created > 0.0 || it.is_blueprint || it.is_engram || it.clip != WeaponClip.empty() { continue }
-        inv.items[i].clip.rounds = srv.rounds_when_new(it.kind)
+        if it.created <= 0.0 && !it.is_engram && it.clip == WeaponClip.empty() && !it.colors.any() { inv.items[i] = srv.begun(it) }
     }
+}
+
+/// A new item as it starts: its colours, its magazine full, and now and then only the blueprint of it. A crafted
+/// weapon comes empty.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) RandomColorSet, RandomChanceToBeBlueprint, bCanBeBlueprint, bNewWeaponAutoFillClipAmmo
+fn ArkServer.begun(mut srv: ArkServer, it: InventoryItem) -> InventoryItem needs { std.sys.Fs } {
+    let out = it
+    out.colors = srv.colours_when_new(it.kind, it.roll.rating)
+    let c = srv.item_class(it.kind)
+    let chance = srv.class_book.classes[c].number("RandomChanceToBeBlueprint")
+    if !it.is_blueprint && chance > 0.0f32 && srv.class_book.classes[c].on("bCanBeBlueprint") {
+        let rng = srv.world_events.rng_state
+        out.is_blueprint = crate_frand(mut rng) < chance
+        srv.world_events.rng_state = rng
+    }
+    if !out.is_blueprint { out.clip.rounds = srv.rounds_when_new(it.kind) }
+    out
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) bNewWeaponAutoFillClipAmmo

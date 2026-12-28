@@ -1092,7 +1092,7 @@ pub fn ActorInventory.ensure_engram_item(mut inv: ActorInventory, kind: u16) -> 
         is_engram: true,
         allow_removal: false,
         next_spoil: 0.0,
-        last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
+        last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
     })
     .Some(inv.items.len() - 1u64)
 }
@@ -1140,7 +1140,7 @@ pub fn ActorInventory.add_item_with_stack_cap(
         is_engram: false,
         allow_removal: kind != ITEM_SPECIMEN_IMPLANT,
         next_spoil: 0.0,
-        last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
+        last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
     })
     (id, qty, true)
 }
@@ -1188,7 +1188,7 @@ pub fn ActorInventory.seed_stock_survivor_defaults(mut inv: ActorInventory) {
             is_engram: false,
             allow_removal: false,
             next_spoil: 0.0,
-            last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, dyes: 0u32, roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
+            last_spoil: 0.0, created: 0.0, clip: WeaponClip.empty(), skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll: ItemRoll.none(), egg: 0u32, pod: 0u32,
         })
     }
     // A survivor out of the save has their recipes already. A new body gets the cooked survivor's
