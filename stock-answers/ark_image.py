@@ -265,7 +265,8 @@ class Ark:
         self.objects, self.lasting, self.lasting_kinds, self.noted = [], [], {}, {}
         self.kept = HEAP + HEAP_SIZE
         self.registered, self.watchers = 0, []
-        self.make_default, self.default_at = None, self.layouts.field("UClass", "ClassDefaultObject")[0]
+        self.make_default = None
+        self.default_at = self.layouts.field("UClass", "ClassDefaultObject")[0] if self.layouts.known("UClass") else None
         self.watching = [uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)]
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.data_from, end=self.unset_to - 1)
         self.heap_watch = [self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)]

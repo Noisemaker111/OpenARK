@@ -19,6 +19,9 @@ class Outside:
         self.rows = {}
         self.transfers = {}
         self.reset()
+        if not path.exists() and "GGameThreadId" not in ark.by_name:
+            # A standalone library has no game thread or item world to record.
+            return
         if not path.exists():
             # The existing item questions supply the roll seed for the shared world.
             file = Path(__file__).parent / "answers" / "items.tsv"

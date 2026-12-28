@@ -10,6 +10,32 @@ import sys
 
 import unicorn as U
 import ark_image as image
+# The image must be selected before code that imports its base and trap addresses.
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.append(str(ROOT / "client-answers"))
+from sky_libraries import PROGRAMS, choose, receiver_places
+
+
+def options():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("side", choices=["client", "server", *PROGRAMS])
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--limit", type=int)
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--listed", action="store_true", help="recheck the entire player list, including names with previous answers")
+    scope.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
+    parser.add_argument("--filter", default="")
+    parser.add_argument("--family", action="append", help="limit a batch to these list families")
+    parser.add_argument("--overloads", action="store_true", help="only names with multiple bodies")
+    parser.add_argument("--skeleton", type=Path, help="private cooked skeleton to sample its reference pose")
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    request = options()
+    if request.side in PROGRAMS:
+        choose(image, request.side)
+
 from ark_image import BASE, HEAP, HEAP_SIZE, XMM, Unanswered
 from engine_calls import construct
 import engine_calls
@@ -21,7 +47,6 @@ from native_calls import Calls
 from native_outside import Outside
 from script_questions import WHOLE, quoted
 
-ROOT = Path(__file__).resolve().parents[1]
 SIZES = {k: struct.calcsize("<" + v) for k, v in WHOLE.items()} | {
     "long": 4, "unsigned long": 4, "float": 4, "double": 8, "bool": 1, "wchar_t": 2}
 FAULTS = (KeyError, Unanswered, U.UcError, struct.error, ValueError)
@@ -76,6 +101,7 @@ class Ask:
         self.p, self.a = p, p.a
         self.active = False
         self.defaults = {}
+        self.places = {}
         self.samples = Samples(skeleton)
         self.payloads = None
         self.shaders = None
@@ -90,7 +116,8 @@ class Ask:
         self.outside = Outside(self.a)
         self.outside.install(self)
         self.budget = 30000
-        self.a.make_default = self.default
+        if self.a.default_at is not None:
+            self.a.make_default = self.default
         self.a.uc.hook_add(U.UC_HOOK_BLOCK, self.block)
         self.a.uc.hook_add(U.UC_HOOK_MEM_READ, self.read, begin=HEAP, end=HEAP+HEAP_SIZE-1)
         self.a.uc.ctl_flush_tb()
@@ -152,7 +179,12 @@ class Ask:
                 self.shaders = GlobalShaders(self.a)
                 obj = self.shaders.obj
             else:
+                if self.a.default_at is None:
+                    # Sky and cloud constructors calculate atmospheric tables before use.
+                    self.budget = 5000000
                 obj = self.make(t)
+                if self.a.default_at is None:
+                    self.places[obj] = receiver_places(self.a, obj, self.size(t))
         except FAULTS as e:
             self.defaults[t] = f"constructor {t}: {e}"
             raise Unanswered(self.defaults[t]) from e
@@ -193,7 +225,8 @@ class Ask:
         if n > 1024*1024:
             raise Unanswered("object too large " + kind)
         obj = a.alloc(n, kind)
-        ctor = f"??0{kind}@@QEAA@XZ"
+        decorated = "@".join(reversed(kind.split("::")))
+        ctor = f"??0{decorated}@@QEAA@XZ"
         identity = kind + "::Identity"
         if identity in a.by_name and any(size == n and k == "data" for _, size, k, _ in a.by_name[identity]):
             at = BASE + a.rva(identity)
@@ -202,6 +235,8 @@ class Ask:
             a.write(obj, a.read(at, n))
         elif ctor in a.by_mangled:
             a.call(ctor, obj)
+        elif a.default_at is None and kind+"::"+kind.rsplit("::", 1)[-1] in a.by_name:
+            raise Unanswered("constructor needs arguments for " + kind)
         elif f"??_7{kind}@@6B@" in a.by_mangled:
             a.write(obj, struct.pack("<Q", BASE + a.table_of(kind)))
         return obj
@@ -407,7 +442,8 @@ class Ask:
         # Large reference parameters, like the receiver, are described by the
         # PDB fields actually observed. Keep the storage live for the whole call.
         sparse = {i for i, (_, kind, n) in buffers.items() if n > 256 and a.layouts.known(kind)}
-        before, given = [self.binding], [self.obj] if self.obj else []
+        this = self.places.get(self.obj, {}).get(self.start, self.obj)
+        before, given = [self.binding], [this] if this else []
         if self.ret:
             given.append(self.ret)
         for i, (t, v) in enumerate(zip(self.sig.params, args)):
@@ -420,6 +456,8 @@ class Ask:
             if t in ("float", "double") and len(given) < 4:
                 a.uc.reg_write(XMM[len(given)], v)
             given.append(v)
+        if this != self.obj:
+            before.append(f".ReceiverOffset={this-self.obj}")
         string = self.obj and self.kind == "FString"
         if string:
             before.append(".Data=" + self.aggregate("FString", a.read(self.obj, 16)))
@@ -741,12 +779,16 @@ class Ask:
         return rows, edges, reached
 
 
-def families(side):
+def families(side, library=False):
     names = {}
     for line in (ROOT / f"ark-{side}-list/stock.tsv").read_text().splitlines():
         if line.startswith("#"):
             continue
         family, name, why, *_ = line.split("\t")
+        if library:
+            if family == "clouds" and not why:
+                names[name] = family
+            continue
         if why or name.startswith("/") or family in ("clouds", "shader", "value it takes in", "call it answers", "call it sends"):
             continue
         if side == "client" or "::" in name:
@@ -783,37 +825,30 @@ def sheet(out, name, rows, total, covered):
         print(name, i, " ".join(map(str, args)), " ".join(map(str, result)), sep="\t", file=out)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("side", choices=["client", "server"])
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--limit", type=int)
-    scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--listed", action="store_true", help="recheck the entire player list, including names with previous answers")
-    scope.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
-    parser.add_argument("--filter", default="")
-    parser.add_argument("--family", action="append", help="limit a batch to these list families")
-    parser.add_argument("--overloads", action="store_true", help="only names with multiple bodies")
-    parser.add_argument("--skeleton", type=Path, help="private cooked skeleton to sample its reference pose")
-    args = parser.parse_args()
+def main(args):
     start = time.monotonic()
     if args.side == "client":
         image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
         engine_calls.use_client()
     a = image.Ark()
-    sys.path.append(str(ROOT / "client-answers"))
-    from registry import text_functions
-    text_functions(a)
-    from native_registry import Functions
-    a.native_registry = Functions(a)
+    library = args.side in PROGRAMS
+    if not library:
+        from registry import text_functions
+        from native_registry import Functions
+        text_functions(a)
+        a.native_registry = Functions(a)
+        engine_calls.name_index(a, "None")
     p = Program(a)
     ask = Ask(p, args.skeleton)
-    engine_calls.name_index(p.a, "None")
-    family = families(args.side)
+    family = families("client" if library else args.side, library)
+    space = ""
+    if library and not args.program:
+        space = "simul::" + args.side + "::"
+        family = {space+k: v for k, v in family.items() if space+k in p.funcs}
     names = set(p.funcs) if args.program else set(family)
     # A call observed while asking a different subject (%=) is not a
     # direct question. Only a function header owns its name.
-    folder = ROOT / ("client-answers" if args.side == "client" else "stock-answers") / "answers"
+    folder = ROOT / ("client-answers" if args.side != "server" else "stock-answers") / "answers"
     known = set()
     for file in folder.glob("*.tsv"):
         if file.resolve() == args.output.resolve():
@@ -821,15 +856,16 @@ def main():
         with file.open() as rows:
             for line in rows:
                 if line.startswith("# "):
-                    known.add(line.split("\t")[0][2:])
+                    known.add(space + line.split("\t")[0][2:])
     eligible = [n for n in names if args.filter in n and (args.program or args.listed or n not in known)
                 and (not args.family or family.get(n) in args.family)
                 and (not args.overloads or len(p.variants(n)) > 1)]
     wanted = list(ranked(p, eligible, {} if args.program else family))[:args.limit]
     reasons, count, complete, answered = Counter(), 0, 0, 0
     with args.output.open("w") as out:
-        for name in wanted:
-            places = p.variants(name)
+        for symbol in wanted:
+            name = symbol.removeprefix(space)
+            places = p.variants(symbol)
             choices = list(range(1, len(places)+1)) if len(places) > 1 else [None]
             if len(choices) > 1:
                 choices.sort(key=lambda i: (places[i-1][0] not in p.leaves, -p.callers[places[i-1][0]], i))
@@ -838,7 +874,7 @@ def main():
             for variant in choices:
                 prefix = f"#{variant}:" if variant else ""
                 try:
-                    batch, edges, reached = ask.ask(name, variant)
+                    batch, edges, reached = ask.ask(symbol, variant)
                 except FAULTS as e:
                     why = str(e).split(" < ")[0].replace("\n", " ")
                     print(f"%! {name}{prefix.rstrip(':')}\t{why}", file=out)
@@ -873,4 +909,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(request)
