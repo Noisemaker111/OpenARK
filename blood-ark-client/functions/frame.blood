@@ -21,6 +21,24 @@ pub struct Heard {
     pub said: Vec<str> = []
     names: Vec<str> = []
     things: Vec<str> = []
+    /// How many places the question itself gives a name. Memory handed out while the function runs is numbered on from there.
+    known: u64 = 1u64
+    rooms: Vec<u64> = []
+}
+
+/// Memory the function asks for while it runs, by the number of the request.
+priv const FIRST_ROOM: u64 = 1073741824u64
+pub fn ark_room(request: u64) -> u64 { ark_place(FIRST_ROOM + request, 0i64) }
+
+/// Memory was handed out. It is named the first time anybody speaks of it, which is right after.
+pub fn Heard.room(mut h: Heard, request: u64) {
+    if !h.rooms.contains(request) { h.rooms.push(request) }
+}
+
+/// Makes a list as long as it says it is, before anything is put into its new places.
+pub fn longer<T: Clone>(mut list: Vec<T>, count: i32, empty: T) {
+    if count > 65536i32 { return }
+    while list.len().to_i32() < count { list.push(empty.clone()) }
 }
 
 pub fn Heard.call(mut h: Heard, what: str) {
@@ -37,6 +55,12 @@ pub fn Heard.thing(h: Heard, v: u64) -> str {
     if v == 0u64 { return "@;" }
     let who = (v + 0x80000000u64) >> 32u64
     let off = v.to_i64() - (who << 32u64).to_i64()
+    if who >= FIRST_ROOM {
+        for i in 0..h.rooms.len() {
+            if h.rooms[i] == who - FIRST_ROOM { return if off == 0i64 { "@object${h.known + i};" } else { "@object${h.known + i}+$off;" } }
+        }
+        return "@nobody's;"
+    }
     if who >= FIRST_THING {
         if who - FIRST_THING >= h.things.len() { return "@nobody's;" }
         let thing = h.things[who - FIRST_THING].clone()
@@ -103,6 +127,7 @@ struct Frame {
 /// How many things a list or a text holds. What they are the frame shows, where they lie it does not.
 fn Frame.held(mut f: Frame, path: str, n: u64) {
     f.values.insert("$path#num", "$n")
+    f.values.insert("$path#max", "$n")
     if n > 0u64 { f.values.insert("$path#data", "@what $path holds;") }
 }
 
@@ -135,7 +160,7 @@ fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece
         return i + 1u64
     }
     if c == '[' {
-        pieces.push(Piece { path: "", text: "[" })
+        pieces.push(Piece { path: "$path#list", text: "[" })
         i += 1u64
         let n = 0u64
         while i < text.len() && text.byte(i) != ']' {
@@ -146,7 +171,7 @@ fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<Piece
                 i += 1u64
             }
         }
-        pieces.push(Piece { path: "", text: "]" })
+        pieces.push(Piece { path: "$path#end", text: "]" })
         f.held(path, n)
         return i + 1u64
     }
@@ -219,6 +244,19 @@ fn known(mut list: Vec<str>, text: str) -> u64 {
     list.len() - 1u64
 }
 
+/// The heap's own name and those of the places the function is handed come before any memory it asks for.
+fn Frame.name_places(mut f: Frame, member: bool, gives: bool, places: Vec<u64>) {
+    let n = 1u64
+    if member { n += 1u64 }
+    if gives { n += 1u64 }
+    for i in 0..f.parts.len() {
+        for k in 0..places.len() {
+            if f.parts[i].label == "arg${places[k]}=" && !f.parts[i].was.ends_with("=@;") { n += 1u64 }
+        }
+    }
+    f.heard.known = n
+}
+
 /// How many things a list holds.
 fn Frame.count(f: Frame, path: str) -> u64 {
     std.num.parse_u64(f.values.lookup("$path#num") ?? "0") catch { _ => 0u64 }
@@ -226,7 +264,7 @@ fn Frame.count(f: Frame, path: str) -> u64 {
 
 /// The place an argument points at: `arg1`, or `arg1+8` inside it.
 fn Frame.argument(mut f: Frame, text: str) -> u64 {
-    let parts = text[3u64..text.len()].split("+")
+    let parts = text[3u64..text.len()].clone().split("+")
     let which = std.num.parse_u64(parts[0]) catch { _ => { f.odd = true; 0u64 } }
     let off = if parts.len() > 1u64 { std.num.parse_i64(parts[1]) catch { _ => { f.odd = true; 0i64 } } } else { 0i64 }
     ark_place(16u64 + which, off)
@@ -253,6 +291,8 @@ fn Frame.thing(mut f: Frame, paths: Vec<str>) -> u64 {
         return 0u64
     }
     if text == "@;" { return 0u64 }
+    // What an argument points at is told in its place where that is a plain value.
+    if !text.starts_with("@") && paths[0].starts_with("arg") && !paths[0].contains(".") { return f.argument(paths[0]) }
     if text.starts_with("@this;") { return ark_place(1u64, 0i64) }
     if text.starts_with("@this+") {
         return ark_place(1u64, std.num.parse_i64(text[6u64..text.len() - 1u64].clone()) catch { _ => { f.odd = true; 0i64 } })
@@ -302,6 +342,46 @@ fn Frame.put(mut f: Frame, paths: Vec<str>, text: str) {
     let was = f.find(paths) ?? ""
     let nothing = text == "F" || text == "0" || text == "f00000000" || text == "d0000000000000000" || text == "@;" || text == "nNone;"
     if text != was && !(was.is_empty() && nothing) { f.odd = true }
+}
+
+/// A text as the frame writes it, from the numbers of its characters without the nothing it ends in.
+priv fn spelled_text(mut f: Frame, told: Vec<str>) -> str {
+    let out = "s"
+    for i in 0..told.len() {
+        let c = std.num.parse_u64(told[i]) catch { _ => { f.odd = true; 0u64 } }
+        if i + 1u64 == told.len() { if c != 0u64 { f.odd = true } break }
+        // What the frame spells otherwise, and what is no letter of ours, has no words here.
+        if c < 32u64 || c > 126u64 { f.odd = true; break }
+        let letter = std.text.from_byte(c.to_u8())
+        if "%;|!()=,[]@>".contains(letter) { out.push("%${hex(c, 2u64)}") } else { out.push(letter) }
+    }
+    out.push(";")
+    out
+}
+
+/// Puts a whole list back: what it holds, how much it has room for and where that lies.
+fn Frame.list(mut f: Frame, path: str, told: Vec<str>, room: i32, place: u64, text: bool) {
+    let count = std.num.parse_u64(f.find(["$path#num"]) ?? "0") catch { _ => 0u64 }
+    // One that is as it was, where it was, is as nobody touched it. One thing of it may be another: that shows in the words.
+    let before = f.thing(["$path#data"])
+    let moved = before != place || count != told.len() || f.number(["$path#max"]).to_i32() != room
+    let now = if text { spelled_text(mut f, told) } else { "[${std.text.join(told, ",")}]" }
+    if moved && path.starts_with("this.") && (place != 0u64 || room != 0i32) {
+        now = "(Container Data=$now,Capacity=$room,Storage=${f.heard.thing(place)})"
+    }
+    for p in 0..f.parts.len() {
+        let first = f.parts[p].pieces.len()
+        let last = first
+        for i in 0..f.parts[p].pieces.len() {
+            if f.parts[p].pieces[i].path == "$path#list" { first = i }
+            if f.parts[p].pieces[i].path == "$path#end" { last = i }
+            if text && f.parts[p].pieces[i].path == path { first = i; last = i }
+        }
+        if last == f.parts[p].pieces.len() { continue }
+        for i in first..last + 1u64 { f.parts[p].pieces[i].text = if i == first { now.clone() } else { "" } }
+        return
+    }
+    if moved { f.odd = true }
 }
 
 fn Frame.empty(mut f: Frame, count: i32, text: str) -> str {
@@ -354,6 +434,12 @@ pub fn answer(function: str, frame: str) -> Option<str> {
         if !parts[i].starts_with(".") { continue }
         let who = parts[i].split("=")[0].split(".")
         if who.len() < 3u64 || f.named.contains(who[1]) { continue }
+        // The engine and the world are at hand whether or not anything in the frame points at them.
+        if who[1] == "engine" || who[1] == "world" {
+            f.values.insert(who[1].clone(), "@${who[1]};")
+            f.named.push(who[1].clone())
+            continue
+        }
         for k in 0..f.parts.len() {
             if f.parts[k].was.ends_with("=@${who[1]};") {
                 f.values.insert(who[1].clone(), "@${who[1]};")

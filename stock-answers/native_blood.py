@@ -94,6 +94,8 @@ class Writer:
             return turned(place, blood_kind(n.a[1]), t)
         if op == "ptr":
             return self.fn.pointer(n)
+        if op == "room":
+            return f"ark_room({n.a[0]})"
         if op == "named":
             return self.fn.made.own_name(*n.a)
         if op == "class":
@@ -332,7 +334,7 @@ def a_place(n, seen=()):
     if n.op == "var":
         loop = n.a[0]
         return n.w == 64 and all(a_place(x, (*seen, n)) for x in (loop.first.get(n), loop.next.get(n)) if x is not None)
-    return n.op in ("ptr", "class") or n.op == "const" and (n.a[0] == 0 or BASE <= n.a[0] < image.TRAPS) or n.op == "add" and a_place(n.a[0], seen)
+    return n.op in ("ptr", "class", "room") or n.op == "const" and (n.a[0] == 0 or BASE <= n.a[0] < image.TRAPS) or n.op == "add" and a_place(n.a[0], seen)
 
 
 def simple(leaf):
@@ -591,6 +593,7 @@ class Function:
             lines.append(f"let left{i + 1} = {bare(w.as_kind(v, leaf))}")
             put_back += self.put_into(base, leaf, f"which{i + 1}", f"left{i + 1}")
         lines.extend(self.effects(w, {k: v for k, v in writes.items() if k[0] != "result"}))
+        self.lists_left(writes, lines)
         self.gives = None
         if m.result:
             kind = m.result
@@ -688,6 +691,30 @@ class Function:
             raise NotPlain("gives a small struct in a register")
         return leaves[0]
 
+    def lists_left(self, writes, lines):
+        """The lists of which the function changed how many things they hold, or where: each is as long as it says before
+        anything is put into it, and is told whole."""
+        self.told_whole = {}
+        for base, leaf in writes:
+            if base in ("result", "program") or isinstance(base, tuple) or not leaf.paths[0].endswith(("#num", "#max", "#data")):
+                continue
+            path = leaf.paths[0].rsplit("#", 1)[0]
+            if (base, path) in self.told_whole:
+                continue
+            some = {x.paths[0].rsplit("#", 1)[1]: x for x in self.made.places.of(self.m.kinds[base]) if x.paths[0].rsplit("#", 1)[0] == path and "#" in x.paths[0]}
+            if set(some) != {"num", "max", "data"}:
+                raise NotPlain("leaves a list of another kind")
+            of = base + path + "[]"
+            if of not in self.m.lists:
+                self.m.kinds[of] = some["data"].to
+                self.m.lists[of] = base, some["data"]
+            kind = self.struct_of(of)
+            row = Leaf(some["data"].at, 0, f"Vec<{kind}>", (path + "[]",), of)
+            for x in (*some.values(), row):
+                self.touched[base][x] = True
+            self.told_whole[base, path] = some, row, of
+            lines.append(f"longer(mut {self.spot(base, row)}, {self.spot(base, some['num'])}, {kind + ' {}' if kind[0].isupper() else nothing(kind)})")
+
     def put_into(self, base, leaf, which, value):
         """One value put into a thing out of a table or a list, where it holds such a one."""
         self.touched[base][leaf] = True
@@ -759,6 +786,9 @@ class Function:
         return [*out, "loop {", *("    " + x for x in body), "}"]
 
     def heard(self, w, name, args):
+        if name == "room":
+            (_, size), (_, room) = args
+            return f"if {w.u(size)} != 0 {{ heard.room({room.a[0]}) }}"
         if not args and name.endswith(")"):
             return f'heard.call("{name}")'
         return f'heard.call("{name}(' + ",".join("${" + self.shown(w, t, v) + "}" for t, v in args) + ')")'
@@ -811,6 +841,8 @@ class Function:
             of, at, i = v.a
             name, _, (_, props) = self.made.reader.events.classes[of][at]
             return f'"@property {of}::{name}.{props[i - 1][0]};"'
+        if v.op == "heap":
+            return '"@GMalloc;"'
         if t == "nothing":
             return '"@no result;"'
         if v.op == "block":
@@ -819,7 +851,7 @@ class Function:
             return '"~"'
         if v.op == "unk":
             raise NotPlain("hands on something undefined")
-        if t.endswith(("*", "&")):
+        if t.endswith(("*", "&")) or t == "std::nullptr_t":
             if v.op == "ptr" and v.a[0] == "stack":
                 return f'"@stack{0x10000 - v.a[1]};"'
             return f"heard.thing({w.u(v)})"
@@ -955,6 +987,9 @@ class Made:
             else:
                 leaf = next(iter(fn.touched.get(base, ())), None) or fn.one(m.kinds[base])
                 lines.append(f"let {name} = {self.get(base, leaf)}")
+        if "heard.room(" in fn.text:
+            owned = [i for i, t in enumerate(m.sig.params) if t.endswith(("*", "&")) or self.places.size(t) not in (1, 2, 4, 8)]
+            lines.append(f"f.name_places({str(bool(m.sig.member)).lower()}, {str(bool(m.result)).lower()}, [{', '.join(map(str, owned))}])")
         args = ", ".join([("mut " if changed else "") + name for _, name, _, changed in fn.params] + (["mut f.heard"] if fn.calls else []))
         call = f"{fn.full}({args})"
         if fn.gives is None:
@@ -966,8 +1001,16 @@ class Made:
                 # What the program keeps for itself is in no frame.
                 continue
             where = self.where(base)
-            for (b, leaf), _ in sorted(m.writes.items(), key=lambda x: x[0][1].at):
+            for (b, path), (some, row, of) in fn.told_whole.items():
                 if b == base:
+                    each = self.spelled_of(some["data"].to, "", lambda leaf: "it" if simple(leaf) else f"it.{self.field(some['data'].to, leaf)}", some["data"].to)
+                    at = f"{name}.{self.field(m.kinds[base], row)}"
+                    lines += ["let told: Vec<str> = []", f"for i in 0..{name}.{self.field(m.kinds[base], some['num'])}.to_u64() {{",
+                              f"    let it = {at}.get_cloned(i) ?? {{ f.odd = true; break }}", f'    told.push("{each}")', "}",
+                              f'f.list("{where}{path}", told, {name}.{self.field(m.kinds[base], some["max"])}, {name}.{self.field(m.kinds[base], some["data"])}, {"true" if some["data"].to == "wchar_t" else "false"})']
+            whole = {(b, x) for (b, _), (some, *_) in fn.told_whole.items() for x in some.values()}
+            for (b, leaf), _ in sorted(m.writes.items(), key=lambda x: x[0][1].at):
+                if b == base and (b, leaf) not in whole:
                     value = name if simple(leaf) else f"{name}.{self.field(m.kinds[base], leaf)}"
                     lines.append(self.put(where, leaf, value))
             for face, _ in turned_too[base]:
@@ -980,6 +1023,8 @@ class Made:
         """What the function left in the things a table or a list holds becomes the frame again."""
         m, lines = fn.m, []
         for (b, leaf) in dict.fromkeys((k[0][0], k[1]) for k in m.writes if isinstance(k[0], tuple)):
+            if any(of == b for _, _, of in fn.told_whole.values()):
+                continue
             value = lambda x: x if simple(leaf) else f"{x}.{self.field(m.kinds[b], leaf)}"
             if b == base and base[0] == "*":
                 lines += ["for who in f.holders() {", f"    if {name}.lookup(f.holder(who)) is .Some(left) {{",
@@ -1068,25 +1113,25 @@ class Made:
             raise NotPlain("gives a place in what only the running program has made")
         if not m.result:
             return self.put("", fn.result_leaf(), "given").split("], ", 1)[1][:-1]
-        return '"' + self.spelled(m.result, "", fn) + '"'
+        return '"' + self.spelled_of(m.result, "", lambda leaf: "given" if simple(leaf) else "given." + self.field(m.result, leaf), m.result) + '"'
 
-    def spelled(self, t, path, fn):
+    def spelled_of(self, t, path, of, whole):
         """A struct as the frame writes it: `(Vector X=..,Y=..)`."""
-        leaves = {p: x for x in self.places.of(fn.m.result) for p in x.paths}
+        leaves = {p: x for x in self.places.of(whole) for p in x.paths}
         t = re.sub(r"\bconst ", "", t).strip()
         if array := re.fullmatch(r"(.+?) [a-zA-Z_0-9]+((?:\[\d+\])+)", t):
             many = 1
             for n in re.findall(r"\d+", array[2]):
                 many *= int(n)
-            return "[" + ",".join(self.spelled(array[1], f"{path}.{i}", fn) for i in range(many)) + "]"
-        faces = {p: x for x in self.places.faces[fn.m.result] for p in x.paths}
+            return "[" + ",".join(self.spelled_of(array[1], f"{path}.{i}", of, whole) for i in range(many)) + "]"
+        faces = {p: x for x in self.places.faces[whole] for p in x.paths}
         if path in leaves or path in faces:
             leaf = leaves.get(path) or faces[path]
-            value = self.seen(fn.m.result, leaf, "given") if path in faces else "given" if simple(leaf) else "given." + self.field(fn.m.result, leaf)
+            value = self.seen(whole, leaf, of(Leaf(0, 0, "", ("",), ""))) if path in faces else of(leaf)
             text = self.put("", leaf, value).split("], ", 1)[1][:-1]
             return text[1:-1] if text.startswith('"') else "${" + text + "}"
         if path + "#num" in leaves:
-            num = "given." + self.field(fn.m.result, leaves[path + "#num"])
+            num = of(leaves[path + "#num"])
             return "${f.empty(" + num + ', "' + ("s;" if t == "FString" else "[]") + '")}'
         parts = []
         if t.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<", "TSharedRef<")):
@@ -1094,7 +1139,7 @@ class Made:
         for name, (_, _, _, _, decl) in self.places.layouts.of(t)[1].items():
             if t == "FTransform" and decl.startswith("__m128 "):
                 decl = ("FQuat " if name == "Rotation" else "FVector ") + name
-            parts.append(name + "=" + self.spelled(decl.split(name + " : ")[0] if " : " in decl else decl.removesuffix(name).strip(), f"{path}.{name}", fn))
+            parts.append(name + "=" + self.spelled_of(decl.split(name + " : ")[0] if " : " in decl else decl.removesuffix(name).strip(), f"{path}.{name}", of, whole))
         return "(" + t.removeprefix("F") + " " + ",".join(parts) + ")"
 
 

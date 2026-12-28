@@ -365,6 +365,10 @@ def shift_left(a, k):
     return cat(const(0, k), ext(a, 0, a.w - k)) if k else a
 
 
+# What is somewhere, and nowhere the program itself could name.
+THERE = ("class", "function", "property", "heap", "room")
+
+
 def same(a, b):
     """a == b"""
     if a is b and not a.hole:
@@ -373,7 +377,7 @@ def same(a, b):
         return const(a.a[0] == b.a[0], 1)
     if a.op == "const":
         a, b = b, a
-    if a.op in ("class", "function", "property") and b.op in ("class", "function", "property", "const"):
+    if a.op in THERE and b.op in (*THERE, "const"):
         return ZERO
     if a.op == "ptr" or b.op == "ptr":
         if is_const(b, 0):
@@ -752,7 +756,7 @@ def linear(n):
 def points(n):
     """Whether a number is a place: of what was handed over, or of what a pointer says."""
     return any(p.op == "ptr" or p.op in ("leaf", "elem") and p.a[-1].kind in ("obj", "data") or p.op == "ite" and any(map(points, p.a[1:]))
-               for p in linear(n)[0])
+               or p.op == "room" for p in linear(n)[0])
 
 
 class Events:
@@ -851,6 +855,8 @@ class Reader:
     def __init__(self, program):
         self.deep, self.frames, self.ran_at, self.comes_back = {}, {}, None, False
         self.lines, self.looping = {}, 0
+        self.heap_slots = {method: at for (kind, at), entries in program.virtual_slots.items() if kind == "FMalloc" for method, _ in entries
+                           if method in ("Malloc", "Realloc", "Free")}
         self.guarded, self.setting, self.statics, self.ready = {}, None, {}, set()
         self.p, self.a = program, program.a
         self.places = Places(program.a.layouts)
@@ -950,6 +956,7 @@ class Reader:
         self.kinds, self.reads, self.steps, self.inside, self.widths = {"program": "ArkProgram"}, {}, 0, [], {}
         self.called_on, self.assumed = [], set()
         self.setting, self.statics, self.ready = None, {}, set()
+        self.rooms = 0
         s = State()
         s.regs = {full: node("unk", w) for full, _, w in FULL.values() if w in (64, 128)}
         s.regs["rsp"] = node("ptr", 64, "stack", 0)
@@ -1055,6 +1062,8 @@ class Reader:
 
     def call(self, to, s, last=None, slot=None):
         """Another function of the program, run here with what it is given. `None` where the program ends."""
+        if isinstance(to, Node):
+            return self.heap(s, to.a[0])
         rva = to - BASE
         if (outside := self.outside(to)) in self.OUTSIDE:
             return self.OUTSIDE[outside](self, s, outside)
@@ -1078,6 +1087,12 @@ class Reader:
             return made
         if name == "UObject::ProcessEvent":
             return self.run_event(s)
+        if name in ("FMemory::Malloc", "FMemory::Realloc", "FMemory::Free"):
+            # Each only hands on what it was given to the one thing that keeps the memory.
+            given = [self.reg(s, r) for r in ("rcx", "rdx", "r8")]
+            s.calls += ((">" + name, self.handed(self.p.prototype(rva, *self.p.names[rva]), s)),)
+            s.regs.update(rcx=node("heap", 64), rdx=given[0], r8=given[1], r9=given[2])
+            return self.heap(s, self.heap_slots[name.split("::")[1]])
         if name == "FFrame::StepExplicitProperty":
             return self.step_argument(s)
         if rva not in self.sizes or rva in self.p.diverted:
@@ -1138,6 +1153,32 @@ class Reader:
             if sig.member and rva not in self.p.folded and self.is_object(owner):
                 s.facts |= {node("isa", 1, self.solid(self.reg(s, "rcx"))[0], owner)}
         return self.whole(rva, s, self.reg(s, "rcx") if sig.member else None, last is None)
+
+    def heap(self, s, slot):
+        """`GMalloc`, the one thing that hands out memory. What was in a list is in its new place too, so a list that moved is
+        still read and written under its own name: only where it lies is new."""
+        name = next((k for k, v in self.heap_slots.items() if v == slot), None)
+        if name is None or self.reg(s, "rcx").op != "heap":
+            raise NotPlain("asks the memory something else")
+        old = self.reg(s, "rdx") if name != "Malloc" else const(0, 64)
+        size, align = (self.reg(s, r) for r in (("r8", "r9") if name == "Realloc" else ("rdx", "r8")))
+        told = [("void *", self.reg(s, "rcx"))]
+        if name != "Malloc":
+            told.append(("void *", old))
+        if name != "Free":
+            told += [("unsigned __int64", size), ("unsigned int", ext(align, 0, 32))]
+        s.calls += ((">FMalloc::" + name, tuple(told)),)
+        self.forget(s)
+        if name == "Free":
+            return s
+        if self.looping:
+            raise NotPlain("new memory in every round")
+        self.rooms += 1
+        room = node("room", 64, self.rooms, old)
+        none = same(size, const(0, 64))
+        s.calls += (("room", (("unsigned __int64", size), ("void *", room))),)
+        s.regs["rax"] = ite(none, const(0, 64), room)
+        return s
 
     def outside(self, to):
         """The name of a function of the system or of the C library, which the program only borrows."""
@@ -1337,7 +1378,8 @@ class Reader:
         chain = node("property", 64, of, at, first) if first else const(0, 64)
         void = lambda v: ("void *", v)
         on.calls += ((">FFrame::FFrame", (void(ptr(frame)), ("this *", this), ("UFunction *", what), void(ptr(local)), nothing, ("UField *", chain))),)
-        flow = stack(frame + self.a.layouts.field("FFrame", "FlowStack")[0])
+        # Where its list of places to come back to would lie once it no longer fits in the eight kept in the frame itself.
+        flow = stack(frame + self.a.layouts.field("FFrame", "FlowStack")[0] + 32)
         heap = "TSizedHeapAllocator<32,FMemory>::"
         on.calls = say(quoted(heap + "ForElementType<unsigned int>::ForElementType<unsigned int>") + f"({flow})")
         on.calls = say(quoted(heap + "ForAnyElementType::ForAnyElementType") + f"({flow})")
@@ -1761,6 +1803,8 @@ class Reader:
         if op.type == x86.X86_OP_IMM:
             return op.imm
         v = self.value(op, insn, s, 64)
+        if v.op == "heap method":
+            return v
         if v.op != "const" or not v.a[0]:
             raise NotPlain(why)
         return v.a[0]
@@ -2220,6 +2264,10 @@ class Reader:
             inner, held = self.solid(p.a[0])
             p = add(inner, p.a[1])
         some, off = linear(p)
+        if moved := next((x for x, k in some.items() if x.op == "room" and k == 1), None):
+            if is_const(moved.a[1], 0):
+                raise NotPlain("memory of its own")
+            return self.reach(add(sub(p, moved), moved.a[1]), s)
         off = (off + (1 << 63)) % (1 << 64) - (1 << 63)
         holders = [x for x, k in some.items() if k == 1 and (x.op == "ptr" or x.op in ("leaf", "elem") and x.a[-1].kind in ("obj", "data"))]
         if len(holders) != 1 or holders[0].op == "elem" and holders[0].a[-1].kind == "obj" and len(some) == 1 and holders[0].a[0].startswith("*"):
@@ -2311,6 +2359,8 @@ class Reader:
                 return node("guard", 32, at)
             if not any(lo <= at and at + n <= hi for lo, hi in self.sections):
                 name = re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(at))
+                if name == "GMalloc" and n == 8:
+                    return node("heap", 64)
                 if at in self.own_class and n == 8:
                     return node("class", 64, self.own_class[at])
                 if name == "__security_cookie":
@@ -2333,6 +2383,10 @@ class Reader:
         if p.op == "ite" and not is_const(p.a[1], 0) and not is_const(p.a[2], 0):
             return ite(p.a[0], self.fetch(add(p.a[1], more), n, s), self.fetch(add(p.a[2], more), n, s))
         some, off = linear(add(p, more))
+        if len(some) == 1 and next(iter(some)).op == "heap":
+            return node("heap methods", 64)
+        if len(some) == 1 and next(iter(some)).op == "heap methods":
+            return node("heap method", 64, off)
         if len(some) == 1 and next(iter(some)).op == "function":
             return self.events.field(next(iter(some)), off, n)
         if len(some) == 1 and next(iter(some)).op == "property":
