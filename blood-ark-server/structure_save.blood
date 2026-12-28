@@ -234,7 +234,7 @@ pub fn hydrate_structures_from_save(
         if bed_id >= sw.next_bed_id { sw.next_bed_id = bed_id + 1i32 }
         let loc = obj.location ?? ActorTransform { x: 0.0f32, y: 0.0f32, z: 0.0f32, pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 }
         let ag = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${sw.class_name_of(skind_u16)}_$sid")
-        let has_inv = structure_category_has_inventory(spec.category)
+        let has_inv = sw.holds_items(skind_u16)
         let ig = if has_inv {
             guid_cache.assign_component(ag, sw.inventory_component_of(skind_u16))
         } else {

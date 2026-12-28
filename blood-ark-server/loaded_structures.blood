@@ -44,6 +44,18 @@ pub fn native_base_class(roots: ArkMapRoots, package: str) -> str needs { std.sy
     ""
 }
 
+/// Whether a class of ARK's own code is `ancestor` or comes from it.
+/// @derived ShooterGameServer.pdb UObjectBaseUtility::IsA over the native parents
+pub fn native_is_a(class: str, ancestor: str) -> bool {
+    let cur = class.clone()
+    while !cur.is_empty() {
+        if cur == ancestor { return true }
+        let .Some((base, _)) = native_class(cur) else { return false }
+        cur = base
+    }
+    false
+}
+
 /// The variable name a class cooks its inventory component under.
 /// @derived UE4.5 USimpleConstructionScript node VariableName; the component template is `<VariableName>`
 priv fn cooked_inventory_component(roots: ArkMapRoots, package: str) -> str needs { std.sys.Fs } {
@@ -83,6 +95,12 @@ fn StructureWorld.loaded_names(sw: StructureWorld) -> Map<u16, str> {
 pub fn StructureWorld.class_name_of(sw: StructureWorld, kind: u16) -> str {
     for i in 0..sw.loaded.len() { if sw.loaded[i].kind == kind { return sw.loaded[i].class_name.clone() } }
     structure_spec(kind).class_name
+}
+
+/// Whether a placed piece of `kind` holds items: a chair or a bed is a container in ARK's code and cooks no inventory.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70) MyInventoryComponent
+pub fn StructureWorld.holds_items(sw: StructureWorld, kind: u16) -> bool {
+    structure_category_has_inventory(structure_spec(kind).category) && !sw.inventory_component_of(kind).is_empty()
 }
 
 /// The cooked name of any placed kind's inventory component.
@@ -142,9 +160,9 @@ fn ArkServer.load_structure_class(mut srv: ArkServer, class_name: str) needs { s
     let roots = srv.dino_registry.roots.clone()
     let native = native_base_class(roots, package)
     // Obelisk terminals and dropped crates have their own replication.
-    if !native.starts_with("PrimalStructure") || package.contains("TributeTerminal") || class_name.starts_with("SupplyCrate_") { return }
-    let container = native.starts_with("PrimalStructureItemContainer")
-    let door = !container && native.starts_with("PrimalStructureDoor")
+    if !native_is_a(native, "PrimalStructure") || package.contains("TributeTerminal") || class_name.starts_with("SupplyCrate_") { return }
+    let container = native_is_a(native, "PrimalStructureItemContainer")
+    let door = !container && native_is_a(native, "PrimalStructureDoor")
     let first = STRUCT_LOADED_FIRST + 3u16 * srv.structures.loaded.len().to_u32().to_u16()
     let kind = if container { first + 1u16 } else if door { first + 2u16 } else { first }
     let class_path = "$package.$class_name"

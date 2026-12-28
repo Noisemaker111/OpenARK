@@ -455,6 +455,69 @@ priv fn HUD_tied_1(function: str, mut f: Frame) -> bool {
             let given = URadialSelectorHUD_PlayerAction.get_selected_action(this)
             f.give("${given}")
         }
+        "UScriptStruct::TCppStructOps<FBoneModifierSlider>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FBoneModifierSlider {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FBoneModifierSlider { slider_widget_name: f.name(["arg0*.SliderWidgetName"]), bone_modifier_ranges_data: f.thing(["arg0*.BoneModifierRanges#data"]), bone_modifier_ranges_count: f.number(["arg0*.BoneModifierRanges#num"]).to_i32(), bone_modifier_ranges_room: f.number(["arg0*.BoneModifierRanges#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FBoneModifierSlider.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.SliderWidgetName"], f.heard.name(arg0_at.slider_widget_name))
+            f.put(["arg0*.BoneModifierRanges#data"], f.heard.thing(arg0_at.bone_modifier_ranges_data))
+            f.put(["arg0*.BoneModifierRanges#num"], "${arg0_at.bone_modifier_ranges_count}")
+            f.put(["arg0*.BoneModifierRanges#max"], "${arg0_at.bone_modifier_ranges_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FCharacterPreset>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FCharacterPreset {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FCharacterPreset { bone_modifier_slider_values_data: f.thing(["arg0*.BoneModifierSliderValues#data"]), bone_modifier_slider_values_count: f.number(["arg0*.BoneModifierSliderValues#num"]).to_i32(), bone_modifier_slider_values_room: f.number(["arg0*.BoneModifierSliderValues#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FCharacterPreset.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.BoneModifierSliderValues#data"], f.heard.thing(arg0_at.bone_modifier_slider_values_data))
+            f.put(["arg0*.BoneModifierSliderValues#num"], "${arg0_at.bone_modifier_slider_values_count}")
+            f.put(["arg0*.BoneModifierSliderValues#max"], "${arg0_at.bone_modifier_slider_values_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FCustomWheelEntry>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FCustomWheelEntry {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FCustomWheelEntry { target_object_index: f.number(["arg0*.Target.ObjectIndex"]).to_i32(), target_object_serial_number: f.number(["arg0*.Target.ObjectSerialNumber"]).to_i32(), target_function_name_data: f.thing(["arg0*.TargetFunctionName#data"]), target_function_name_count: f.number(["arg0*.TargetFunctionName#num"]).to_i32(), target_function_name_room: f.number(["arg0*.TargetFunctionName#max"]).to_i32(), label_data: f.thing(["arg0*.Label#data"]), label_count: f.number(["arg0*.Label#num"]).to_i32(), label_room: f.number(["arg0*.Label#max"]).to_i32(), priority: f.number(["arg0*.Priority"]).to_i32(), activation_time: f.f32(["arg0*.ActivationTime"]), activation_sound: f.thing(["arg0*.ActivationSound"]), custom_data_name: f.name(["arg0*.CustomDataName"]), b_persist_wheel_on_activation: f.bool(["arg0*.bPersistWheelOnActivation"]), b_is_enabled: f.bool(["arg0*.bIsEnabled"]) }
+            UScriptStruct_TCppStructOps_FCustomWheelEntry.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.Target.ObjectIndex"], "${arg0_at.target_object_index}")
+            f.put(["arg0*.Target.ObjectSerialNumber"], "${arg0_at.target_object_serial_number}")
+            f.put(["arg0*.TargetFunctionName#data"], f.heard.thing(arg0_at.target_function_name_data))
+            f.put(["arg0*.TargetFunctionName#num"], "${arg0_at.target_function_name_count}")
+            f.put(["arg0*.TargetFunctionName#max"], "${arg0_at.target_function_name_room}")
+            f.put(["arg0*.Label#data"], f.heard.thing(arg0_at.label_data))
+            f.put(["arg0*.Label#num"], "${arg0_at.label_count}")
+            f.put(["arg0*.Label#max"], "${arg0_at.label_room}")
+            f.put(["arg0*.Priority"], "${arg0_at.priority}")
+            f.put(["arg0*.ActivationTime"], f.heard.f32(arg0_at.activation_time))
+            f.put(["arg0*.ActivationSound"], f.heard.thing(arg0_at.activation_sound))
+            f.put(["arg0*.CustomDataName"], f.heard.name(arg0_at.custom_data_name))
+            f.put(["arg0*.bPersistWheelOnActivation"], if arg0_at.b_persist_wheel_on_activation { "T" } else { "F" })
+            f.put(["arg0*.bIsEnabled"], if arg0_at.b_is_enabled { "T" } else { "F" })
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FCustomWheelSettings>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FCustomWheelSettings {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FCustomWheelSettings { center_text_data: f.thing(["arg0*.CenterText#data"]), center_text_count: f.number(["arg0*.CenterText#num"]).to_i32(), center_text_room: f.number(["arg0*.CenterText#max"]).to_i32(), center_text_color_override_r: f.f32(["arg0*.CenterTextColorOverride.R"]), center_text_color_override_g: f.f32(["arg0*.CenterTextColorOverride.G"]), center_text_color_override_b: f.f32(["arg0*.CenterTextColorOverride.B"]), center_text_color_override_a: f.f32(["arg0*.CenterTextColorOverride.A"]), center_image_size_x: f.f32(["arg0*.CenterImageSize.X"]), center_image_size_y: f.f32(["arg0*.CenterImageSize.Y"]), center_image: f.thing(["arg0*.CenterImage"]), min_num_divisions: f.number(["arg0*.MinNumDivisions"]).to_i32(), inner_distance: f.f32(["arg0*.InnerDistance"]), outer_distance: f.f32(["arg0*.OuterDistance"]), b_use_center_text_color_override: f.bool(["arg0*.bUseCenterTextColorOverride"]) }
+            UScriptStruct_TCppStructOps_FCustomWheelSettings.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.CenterText#data"], f.heard.thing(arg0_at.center_text_data))
+            f.put(["arg0*.CenterText#num"], "${arg0_at.center_text_count}")
+            f.put(["arg0*.CenterText#max"], "${arg0_at.center_text_room}")
+            f.put(["arg0*.CenterTextColorOverride.R"], f.heard.f32(arg0_at.center_text_color_override_r))
+            f.put(["arg0*.CenterTextColorOverride.G"], f.heard.f32(arg0_at.center_text_color_override_g))
+            f.put(["arg0*.CenterTextColorOverride.B"], f.heard.f32(arg0_at.center_text_color_override_b))
+            f.put(["arg0*.CenterTextColorOverride.A"], f.heard.f32(arg0_at.center_text_color_override_a))
+            f.put(["arg0*.CenterImageSize.X"], f.heard.f32(arg0_at.center_image_size_x))
+            f.put(["arg0*.CenterImageSize.Y"], f.heard.f32(arg0_at.center_image_size_y))
+            f.put(["arg0*.CenterImage"], f.heard.thing(arg0_at.center_image))
+            f.put(["arg0*.MinNumDivisions"], "${arg0_at.min_num_divisions}")
+            f.put(["arg0*.InnerDistance"], f.heard.f32(arg0_at.inner_distance))
+            f.put(["arg0*.OuterDistance"], f.heard.f32(arg0_at.outer_distance))
+            f.put(["arg0*.bUseCenterTextColorOverride"], if arg0_at.b_use_center_text_color_override { "T" } else { "F" })
+            f.give("-")
+        }
         "UWorld::GetGameState<AShooterGameState>" => {
             let this = UWorld { game_state: f.thing(["this.GameState"]) }
             let every_u_class: Map<u64, UClass> = Map.new()

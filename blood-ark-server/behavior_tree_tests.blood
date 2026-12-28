@@ -9,6 +9,7 @@ struct Told {
     ends: Map<str, u8> = Map.new<str, u8>()
     log: Vec<str> = []
     finished: Vec<u8> = []
+    abort_ticks: Map<u64, u64> = Map.new<u64, u64>()
 }
 
 impl BtHost for Told {
@@ -20,8 +21,16 @@ impl BtHost for Told {
         h.log.push(tree.nodes[node].name.clone())
         h.ends.lookup(tree.nodes[node].name) ?? BT_RUNNING
     }
-    fn tick_task(mut h: Told, tree: BehaviorTree, node: u64, dt: f32) -> u8 { BT_RUNNING }
-    fn abort_task(mut h: Told, tree: BehaviorTree, node: u64) { h.log.push("abort ${tree.nodes[node].name}") }
+    fn tick_task(mut h: Told, tree: BehaviorTree, node: u64, dt: f32) -> u8 {
+        let .Some(left) = h.abort_ticks.remove(node) else { return BT_RUNNING }
+        if left == 1u64 { return BT_ABORTED }
+        h.abort_ticks.insert(node, left - 1u64)
+        BT_RUNNING
+    }
+    fn abort_task(mut h: Told, tree: BehaviorTree, node: u64) -> bool {
+        h.log.push("abort ${tree.nodes[node].name}")
+        !h.abort_ticks.contains(node)
+    }
     fn tell(mut h: Told, tree: BehaviorTree, node: u64, notice: BtNotice) {
         if notice is .Tick(_) { h.log.push("tick ${tree.nodes[node].name}") }
         if notice is .Ends(result) { h.finished.push(result) }

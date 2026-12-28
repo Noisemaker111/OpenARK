@@ -1,0 +1,54 @@
+namespace blood_ark_bpvm
+
+test "tree task messages match the controller, name and optional request then unregister" {
+    let host = ArkNativeHost.new()
+    let owner = host.memory.spawn_object("owner", "PrimalDinoAIController")
+    let other = host.memory.spawn_object("other", "PrimalDinoAIController")
+    let task = host.memory.spawn_object("task", "BTTask_BlueprintBase")
+    let parallel = host.memory.spawn_object("parallel", "BTTask_BlueprintBase")
+    host.bt_nodes.insert(task.id, owner)
+    host.bt_nodes.insert(parallel.id, owner)
+    host.begin_tree_task(task, false)
+    host.begin_tree_task(parallel, false)
+    let args: Vec<Value> = [.Name("DinoAttack"), .Int(44i32)]
+    let _ = host.call_native(.Some(task), .Some("BTTask_BlueprintBase"), "SetFinishOnMessageWithId", mut args)?
+    let any: Vec<Value> = [.Name("DinoAttack")]
+    let _ = host.call_native(.Some(parallel), .Some("BTTask_BlueprintBase"), "SetFinishOnMessage", mut any)?
+    host.tree_message(other, "DinoAttack", 44i32, true)
+    host.tree_message(owner, "MoveFinished", 44i32, true)
+    assert host.tree_task_result(task).is_none() && host.tree_task_result(parallel).is_none()
+    host.tree_message(owner, "dinoattack", 43i32, false)
+    assert host.tree_task_result(parallel) == .Some(.Executed(false))
+    assert host.tree_task_result(task).is_none()
+    host.tree_message(owner, "DinoAttack", 44i32, true)
+    assert host.tree_task_result(task) == .Some(.Executed(true))
+    assert host.tree_task_result(parallel) == .Some(.Executed(false))
+    host.begin_tree_task(task, false)
+    host.tree_message(owner, "DinoAttack", 44i32, true)
+    assert host.tree_task_result(task).is_none()
+}
+
+test "tree task abort clears old observers and waits for the abort event to finish" {
+    let host = ArkNativeHost.new()
+    let owner = host.memory.spawn_object("owner", "PrimalDinoAIController")
+    let task = host.memory.spawn_object("task", "BTTask_BlueprintBase")
+    host.bt_nodes.insert(task.id, owner)
+    let args = Vec.new<Value>()
+    host.begin_tree_task(task, false)
+    host.observe_tree_message(task, "MoveFinished", .None)
+    assert host.call_native(.Some(task), .Some("BTTask_BlueprintBase"), "IsTaskExecuting", mut args)? == .Some(.Bool(true))
+    host.begin_tree_task(task, true)
+    assert host.call_native(.Some(task), .Some("BTTask_BlueprintBase"), "IsTaskExecuting", mut args)? == .Some(.Bool(false))
+    host.tree_message(owner, "MoveFinished", 1i32, true)
+    assert host.tree_task_status(task) == .Aborting
+    let _ = host.call_native(.Some(task), .Some("BTTask_BlueprintBase"), "FinishAbort", mut args)?
+    assert host.tree_task_result(task) == .Some(.Aborted)
+    assert host.tree_task_status(task) == .Inactive
+    host.begin_tree_task(task, false)
+    args.push(.Bool(false))
+    let _ = host.call_native(.Some(task), .Some("BTTask_BlueprintBase"), "FinishExecute", mut args)?
+    assert host.tree_task_result(task) == .Some(.Executed(false))
+    host.destroy_actor(task)
+    let _ = host.flush_pending_kill()
+    assert host.tree_task_result(task).is_none()
+}
