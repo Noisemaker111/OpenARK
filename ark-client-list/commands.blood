@@ -3,6 +3,8 @@ namespace ark_client_list
 
 const LIST: str = "ark-client-list/stock.tsv"
 const WIRE: str = "ark-client-list/wire.tsv"
+/// What a walk of ARK's client from its start never comes to: `stock-answers/client_reach.py` writes it.
+const UNREACHED: str = "ark-client-list/unreached.tsv"
 /// What ARK's own answers say of ours, when `bash tools/client-answers.sh` has run in this checkout.
 const VERDICTS: str = "client-answers/verdicts.tsv"
 const MOVING_BODY_VERDICTS: str = "stock-answers/script-verdicts.tsv"
@@ -48,6 +50,7 @@ fn build(code: str, exe: str, table_file: str, sky: str, notes: str) needs { std
     if content.is_empty() { fail ark_server_list.ReadFault { what: "no content noted in $notes" } }
     add_all(mut entries, content)
     ark_server_list.say("${functions.len()} functions, ${tables.len()} tables, ${shaders.len()} shaders: ${entries.len()} entries")
+    name_unreached(mut entries, script_text(UNREACHED)?)
     check_cited(entries, functions, read_client(".")?)
     write_list(LIST, move entries)?
 }
@@ -66,17 +69,22 @@ fn renew_wire() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.Read
     write_list(LIST, move kept)?
 }
 
-/// Says anew why nobody meets a function or a shader, for those the list has no reason of yet: `left_out_reason` learned more.
+/// Says anew why nobody meets a function or a shader, for those the list has no reason of yet: `left_out_reason` or the walk
+/// of ARK's client learned more. What the walk said before and no longer says comes back on the list.
 fn renew_reasons() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.ReadFault } {
     let kept = read_list(LIST)?
-    let more = 0u64
+    let before = 0u64
+    for e in kept { if !e.left_out.is_empty() { before += 1u64 } }
     for e in mut kept {
+        if e.left_out == NO_CALLER { e.left_out = "" }
         if !e.left_out.is_empty() || e.key.starts_with("/") || e.family != "shader" && !e.key.contains("::") { continue }
         let name = e.key.split(" (")[0u64].clone()
         e.left_out = if e.family == "shader" { left_out_reason(name, name) } else { left_out_reason(e.key, e.key.split("::")[0u64]) }
-        if !e.left_out.is_empty() { more += 1u64 }
     }
-    ark_server_list.say("$more more are named with a reason")
+    name_unreached(mut kept, script_text(UNREACHED)?)
+    let after = 0u64
+    for e in kept { if !e.left_out.is_empty() { after += 1u64 } }
+    ark_server_list.say("$after are named with a reason, $before were")
     write_list(LIST, move kept)?
 }
 

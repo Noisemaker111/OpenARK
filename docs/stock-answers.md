@@ -265,6 +265,8 @@ The command asks the shared Blood reader about the functions in the server list'
 
 Rows are ordered by the number of settings with a server reader and no failed comparison, then by all open settings they touch and the number of distinct packages setting them. These are candidates. A method on one subclass may cover only some packages, and the relevant branch may stay closed. The separate stops table identifies functions the reader could not translate. Missing rows cannot establish that a setting goes unused. Neither table changes the score.
 
+Use `--queries` on the ranking command for the methods that take only a receiver and return a boolean, integer or float. The reader rejects methods that write, call another function, need extra inputs or depend on an assumption about execution. This scope follows the symbols and the translated body across all owners. It does not depend on previous answers.
+
 ### Comparing the readers on cooked classes
 
 Run the following command with those two tables and the private cooked server content available to `cooked.py`.
@@ -273,7 +275,7 @@ Run the following command with those two tables and the private cooked server co
 /var/tmp/stock-answers/venv/bin/python stock-answers/setting_questions.py /var/tmp/setting-inputs.tsv /var/tmp/readers.tsv /var/tmp/setting-results.tsv
 ```
 
-Each group asks the server binary with the native constructor defaults, the class's cooked inputs and then one changed number or flag. The receiver can be the class itself or a native component. Parent settings apply first. The changed member must occur in the cooked data, agree with the symbol layout, reach memory with its cooked value and be read on the cooked path. Packed flags change one bit at a time. The trial uses the same initial arguments throughout.
+Each group asks the server binary with the native constructor defaults, the class's cooked inputs and then one changed number or flag. The receiver can be the class itself or a native component. Parent settings apply first. The changed member must occur in the cooked data, agree with the symbol layout, reach memory with its cooked value and be read on the cooked path. Packed flags change one bit at a time. The trial uses the same initial arguments throughout. The questioner keeps one native object per concrete class and restores its constructor bytes, subobjects and record of which bytes were initialized between trials, including failed ones.
 
 A temporary build of the shared reader's Blood receives only the input frames. The report names the package, component and member. A difference in any return, write or ordered call names the trial that differed. `same` requires all three to match and the change to affect ARK's answer. `no effect` leaves the setting open, as do unread branches, unsupported types and missing receivers. These are private comparisons of generated functions. They neither prove the server loads those inputs nor award list credit. A setting still needs the product's own class loader and every listed class checked.
 

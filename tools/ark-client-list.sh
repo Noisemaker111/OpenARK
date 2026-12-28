@@ -73,4 +73,15 @@ part maps-other '^ShooterGame/Content/(?!Mods/)(?!Maps/(Genesis2|Genesis|Abyss|T
 for mod in CrystalIsles LostIsland Ragnarok FjordurOfficial TheCenter Valguero; do part "maps-$mod" "^ShooterGame/Content/Mods/$mod/.*\.umap$"; done
 part maps-mods '^ShooterGame/Content/Mods/(?!(CrystalIsles|LostIsland|Ragnarok|FjordurOfficial|TheCenter|Valguero)/).*\.umap$'
 blood run ark-client-list -- build "$cache/decompiled/client" "$engine/ShooterGame.exe" "$tables" "$sky" "$notes"
+# What no player's game can run, walked in its machine code from its start; it needs the list that was just made.
+unreached() {
+  local venv=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}/venv marks=$cache/client-marks.tsv
+  [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+  "$venv/bin/python" -c 'import iced_x86, numpy, unicorn' 2>/dev/null || "$venv/bin/pip" install -q numpy unicorn==2.1.4 iced-x86==1.21.0
+  git fetch -q origin client-list
+  git show FETCH_HEAD:marks.tsv >"$marks"
+  "$venv/bin/python" stock-answers/client_reach.py "$cache/decompiled/client" "$cache/client-calls.tsv" "$marks"
+  blood run ark-client-list -- reasons
+}
+unreached
 client_scripts

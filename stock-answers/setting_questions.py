@@ -73,17 +73,33 @@ def targets(fn, kind, setting, props, layouts):
     return paths
 
 
-def ask_one(ask, fn, kind, props, setting):
+def receiver(ask, objects, kind):
+    """Keep a pristine native object and its subobjects outside the per-question arena."""
+    if kind not in objects:
+        a = ask.a
+        mark = a.mark()
+        ask.budget = 30000
+        try:
+            obj = ask.make(kind)
+            objects[kind] = obj, a.keep(mark[0])
+        except FAULTS:
+            a.release(mark)
+            raise
+    return objects[kind]
+
+
+def ask_one(ask, objects, fn, kind, props, setting):
     """Keep arguments fixed. Each trial changes only one leaf, even for flags sharing a byte."""
     a = ask.a
     paths = targets(fn, kind, setting, props, a.layouts)
+    obj, restore = receiver(ask, objects, kind)
     mark = a.mark()
     saved = ask.kind, ask.obj
     ask.temporary = True
     try:
         ask.budget = 30000
         ask.kind = kind
-        ask.obj = ask.make(kind)
+        ask.obj = obj
         args = ask.prepare()
         default = ask.run(args)[:2]
         inputs = {path.lstrip(".").partition(".")[0].partition("#")[0]
@@ -121,6 +137,7 @@ def ask_one(ask, fn, kind, props, setting):
     finally:
         ask.kind, ask.obj = saved
         ask.temporary = False
+        restore()
         a.release(mark)
 
 
@@ -146,6 +163,7 @@ def compare(table, rank, report):
     engine_calls.name_index(a, "None")
     # The registry installs hooks. Exclude those entry points from native questions.
     ask = Ask(Program(a))
+    objects = {}
     attempts, cases, stops = [], [], []
     for key, settings in wanted.items():
         name, _, variant = key.partition("#")
@@ -171,7 +189,7 @@ def compare(table, rank, report):
                 for part, kind, props in receivers:
                     case = key, setting, path, part
                     try:
-                        for leaf, samples, why in ask_one(ask, fn, kind, props, setting):
+                        for leaf, samples, why in ask_one(ask, objects, fn, kind, props, setting):
                             if samples is None:
                                 stops.append((*case, leaf, why))
                                 continue
