@@ -463,6 +463,27 @@ priv fn join_running(ctx: ApiCtx, pid: u32, server: ApiServer, password: str, wa
     .Ok(ApiJoined { address: server.address.clone(), password_sent: !password.is_empty(), stages: move stages, response })
 }
 
+/// The app's Play button while ARK is open: the running game leaves where it is and joins `sv`.
+pub fn join_running_ark(pids: Vec<u32>, sv: ServerInfo, password: str, join_id: str) -> Result<str, str> needs { WinHostSys } {
+    if pids.len() != 1u64 { return .Err("ARK is open more than once. Close the ones you are not playing, then press Play again.") }
+    let line = running_join_line(sv, password, join_id)
+    running_join_answer(exchange(pids[0], line, 10u64), sv.name)
+}
+
+pub fn running_join_line(sv: ServerInfo, password: str, join_id: str) -> str {
+    join_request(ApiServer { name: sv.name.clone(), address: "${sv.host}:${sv.game_port}", query: sv.query_port }, password, 0u64, join_id)
+}
+
+/// The game answers at once and carries on by itself; a join it is still working on is no failure.
+pub fn running_join_answer(reply: Result<str, str>, name: str) -> Result<str, str> {
+    match reply {
+        .Ok(_) => .Ok("Joining $name in the ARK you have open")
+        .Err(e) => if e.contains("join timed out") { .Ok("Joining $name in the ARK you have open") }
+            else if e.contains("No answer from ARK") { .Err("ARK is open but does not answer OpenARK. Wait for its main menu, or close it, then press Play again.") }
+            else { .Err(e.clone()) }
+    }
+}
+
 pub fn api_game_join(ctx: ApiCtx, args: ApiArgs) -> Result<str, str>
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, WinHostSys, WinDpapiSys, WinApiSys }
 {

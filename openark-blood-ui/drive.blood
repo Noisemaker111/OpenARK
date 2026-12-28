@@ -128,6 +128,10 @@ pub fn find_control(nodes: Vec<DriveNode>, target: str) -> Result<u64, str> {
 pub fn drive_key(name: str) -> Option<ui.KeyIn> {
     let k = ascii_lower(name)
     if k == "enter" { return .Some(ui.KeyIn.Enter) }
+    if k == "home" { return .Some(ui.KeyIn.Home) }
+    if k == "end" { return .Some(ui.KeyIn.End) }
+    if k == "pageup" { return .Some(ui.KeyIn.PageUp) }
+    if k == "pagedown" { return .Some(ui.KeyIn.PageDown) }
     if k == "escape" || k == "esc" { return .Some(ui.KeyIn.Escape) }
     if k == "backspace" { return .Some(ui.KeyIn.Backspace) }
     if k == "tab" { return .Some(ui.KeyIn.Tab) }

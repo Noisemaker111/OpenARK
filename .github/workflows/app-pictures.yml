@@ -1,0 +1,36 @@
+name: app-pictures
+on:
+  push:
+    branches: ["app/one-window-redesign"]
+permissions:
+  contents: read
+jobs:
+  pictures:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/app-blood
+      - shell: pwsh
+        run: |
+          # Steam's own picture of ARK, where a player's Steam keeps it.
+          $steam = "$env:RUNNER_TEMP\Steam"; New-Item -ItemType Directory "$steam\appcache\librarycache\346110" -Force | Out-Null
+          Invoke-WebRequest https://cdn.cloudflare.steamstatic.com/steam/apps/346110/library_hero.jpg -OutFile "$steam\appcache\librarycache\346110\library_hero.jpg"
+          New-Item HKCU:\Software\Valve\Steam -Force | Out-Null; Set-ItemProperty HKCU:\Software\Valve\Steam SteamPath $steam
+          git worktree add -q "$env:RUNNER_TEMP/old" origin/main
+          foreach ($side in @(@("after", $PWD.Path), @("before", "$env:RUNNER_TEMP/old"))) {
+            Push-Location "$($side[1])/openark-blood-ui"
+            blood pkg fetch; blood build -o "$env:RUNNER_TEMP\$($side[0]).exe"
+            if ($LASTEXITCODE) { throw 'build' }
+            Pop-Location
+            $p = Start-Process "$env:RUNNER_TEMP\$($side[0]).exe" -ArgumentList '--screenshot-all', "pictures\$($side[0])" -PassThru -Wait
+            "$($side[0]) exit $($p.ExitCode)"
+          }
+          Get-ChildItem pictures -Recurse -File | ForEach-Object { "$($_.FullName) $($_.Length)" }
+          ./openark-blood-ui/measure-idle.ps1 -Exe "$env:RUNNER_TEMP\after.exe"
+      - uses: actions/upload-artifact@v4
+        with: { name: pictures, path: pictures }

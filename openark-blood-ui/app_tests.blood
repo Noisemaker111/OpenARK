@@ -922,7 +922,7 @@ test "workshop mod sync compares installed vs missing mods, orders queue, and co
         payload_active_version: .None
         active_steam_id64: .None
         installed_mods: [
-            InstalledModInfo { id: 731604991u64, name: "Structures Plus (S+)", local_bytes: 61_000_000u64, in_workshop_dir: true, in_game_mods_dir: false },
+            InstalledModInfo { id: 731604991u64, name: "Structures Plus (S+)", local_bytes: 61_000_000u64, in_workshop_dir: true, in_game_mods_dir: true },
             InstalledModInfo { id: 1404697612u64, name: "Awesome SpyGlass!", local_bytes: 3_400_000u64, in_workshop_dir: true, in_game_mods_dir: false },
         ]
     }))
@@ -968,7 +968,9 @@ test "workshop mod sync compares installed vs missing mods, orders queue, and co
 
     // What is missing comes first, and Copy takes the whole list in that order.
     let needed = s.browser_rows()
-    assert needed.len() == 3u64 && needed[0].id == 821530042u64 && needed[1].id == 1609138312u64 && needed[2].id == 731604991u64
+    let ids: Vec<u64> = []
+    for m in needed { ids.push(m.id) }
+    assert ids == [821530042u64, 1609138312u64, 731604991u64]
     assert missing_server_mods(s) == [821530042u64, 1609138312u64]
     cmds = update_state(mut s, .CopyModIds, move cmds)
     assert s.pending_clipboard_copy is .Some(cp) && cp.text == "821530042,1609138312,731604991"
