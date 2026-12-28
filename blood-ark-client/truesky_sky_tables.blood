@@ -25,7 +25,7 @@ fn ts_layer(base: f32, t_base: f32, lapse: f32, above_m: f32) -> f32 {
     let molar = 28.9644f32
     let gas = 8314.32f32
     if lapse == 0.0f32 {
-        base * std.f32.exp((-g * molar * above_m) / (gas * t_base))
+        base * ts_exp((-g * molar * above_m) / (gas * t_base))
     } else {
         base * std.f32.pow(t_base / (t_base + lapse * above_m), g * molar / (gas * lapse) + 1.0f32)
     }
@@ -91,7 +91,7 @@ pub fn ts_density_table(a: TsAtmosphere) -> Vec<f32> {
 fn ts_optical_length(a: TsAtmosphere, elevation: f32, km: f32) -> (f32, f32) {
     let top = a.planet_km + a.top_km
     let r = a.planet_km + km
-    let cos_zenith = std.f32.cos(elevation + 1.5707964f32)
+    let cos_zenith = ts_cos(elevation + 1.5707964f32)
     let b = r * -2.0f32 * cos_zenith
     let c = r * r - top * top
     let reach = (-b + std.f32.sqrt(b * b - c * 4.0f32)) * 0.5f32

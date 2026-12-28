@@ -336,14 +336,15 @@ class Ark:
 
     def _class_flags(self):
         """Each C++ class's `EClassFlags` and `EClassCastFlags`: the numbers its `GetPrivateStaticClassBody` hands to the
-        constructor of `UClass`. A number that comes from a function is what that function returns."""
+        constructor of `UClass`. A number that comes from a function is what that function returns. The sky library has no classes."""
+        bodies = [(name, places) for name, places in self.by_name.items() if name.startswith("GetPrivateStaticClassBody<")]
+        if not bodies:
+            return {}
         import capstone
         cs = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
         made = {hex(BASE + rva) for rva, *_ in self.by_name["UClass::UClass"]}
         found = {}
-        for name, places in self.by_name.items():
-            if not name.startswith("GetPrivateStaticClassBody<"):
-                continue
+        for name, places in bodies:
             # What each register and stack place holds: a number, or the function that returned it.
             held = {}
             for op in cs.disasm(self.read(BASE + places[0][0], places[0][1]), BASE + places[0][0]):

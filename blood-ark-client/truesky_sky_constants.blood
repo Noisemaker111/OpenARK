@@ -21,7 +21,7 @@ pub struct TsSkyKey {
 /// What the constructors of a `Sky` and its keyframer set that the weather sequence does not:
 /// the ozone absorption per wavelength and its strength, and the sun's and stars' light.
 /// @derived SimulSky_MD.dll ??0Sky@sky@simul, ??0BaseSky@sky@simul, ??0SkyKeyframer@sky@simul
-priv struct TsSkyMade {
+struct TsSkyMade {
     ozone_630nm: f32 = 0.06f32
     ozone_540nm: f32 = 0.04f32
     ozone_450nm: f32 = 0.01f32
@@ -75,9 +75,9 @@ priv fn ts_key_dir(sky: TsKeyframer, a: u64, b: u64, f: f32, azimuth: str, eleva
     for i in 0u64..2u64 {
         let az = ts_number(sky.keys[ends[i]], azimuth, 0.0f32)
         let el = ts_number(sky.keys[ends[i]], elevation, 0.0f32)
-        out[i * 3u64] = std.f32.sin(az) * std.f32.cos(el)
-        out[i * 3u64 + 1u64] = std.f32.cos(az) * std.f32.cos(el)
-        out[i * 3u64 + 2u64] = std.f32.sin(el)
+        out[i * 3u64] = ts_sin(az) * ts_cos(el)
+        out[i * 3u64 + 1u64] = ts_cos(az) * ts_cos(el)
+        out[i * 3u64 + 2u64] = ts_sin(el)
     }
     let x = out[0u64] + (out[3u64] - out[0u64]) * f
     let y = out[1u64] + (out[4u64] - out[1u64]) * f
