@@ -302,28 +302,6 @@ pub fn load_fpv_base_socket_transform(content_root: str) -> ViewmodelPose needs 
     extract_fpv_socket_transform(sk.bones.view_of()) ?? ViewmodelPose.identity()
 }
 
-/// Loads the real cooked first-person swing animation length (seconds) from
-/// `PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset`.
-/// @derived AShooterWeapon::PlayWeaponAnimation PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset
-pub fn load_fpv_swing_duration_s(content_root: str) -> f32 needs { std.sys.Fs } {
-    let mp = std.path.join(content_root, HUMAN_FPV_MESH_REL)
-    let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mp)?) } catch { std.sys.IoError { .. } => .None }
-    let .Some(raw) = raw_opt else { return 0.0f32 }
-    let .Ok(sk) = try decode_skeletal_mesh(raw.view_of()) else { return 0.0f32 }
-    let bnames = Vec.with_capacity<str>(sk.bones.len())
-    for bi in 0..sk.bones.len() { bnames.push(sk.bones[bi].name.clone()) }
-    let apath = std.path.join(content_root, "PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset")
-    let anim_opt: Option<DecodedAnimSequence> = try {
-        .Some(load_anim_sequence_file(apath, content_root, bnames.view_of())?)
-    } catch {
-        Ue4Error { .. } => .None
-    }
-    if anim_opt is .Some(a) {
-        if a.length > 0.0f32 { return a.length }
-    }
-    0.0f32
-}
-
 /// Loads a weapon Blueprint `.uasset` (`Weap*.uasset`) from `content_root` and parses its cooked
 /// `FPVRelativeLocation` / `FPVRelativeRotation` CDO properties.
 /// @derived AShooterWeapon PrimalEarth/CoreBlueprints/Weapons/WeapBasePick.uasset
@@ -974,14 +952,10 @@ pub fn pack_torch_heat_to_gpu(
     }
 }
 
-/// Real cooked 1st-person arms/hands (`Human_Male_FPV.uasset`) and shared weapon animations.
+/// Real cooked 1st-person arms/hands (`Human_Male_FPV.uasset`).
 pub struct FpvArmsRig {
     pub mesh: DecodedSkeletalMesh
     pub bind_cs: Vec<SkelTransform>
-    pub melee_idle_anim: Option<DecodedAnimSequence>
-    pub melee_swing_anim: Option<DecodedAnimSequence>
-    pub rifle_idle_anim: Option<DecodedAnimSequence>
-    pub bow_idle_anim: Option<DecodedAnimSequence>
     pub loaded: bool
 }
 
@@ -1007,8 +981,7 @@ priv fn apply_fpv_implant_material(implant_slot: u32) needs { ArkWgpuHost } {
     let _ = ArkWgpuHost.set_slot_emissive(implant_slot, 0.14f32, 0.78f32, 1.00f32, 0u32)
 }
 
-/// Loads `human_male_fpv.uasset` + cooked skin/normal/implant textures onto `arms_slot`/`implant_slot`,
-/// and decodes the real cooked FPV animations shared with `stonepick_fpv_rig`, `hatchet_fpv`, `torch_fpv`, and `tekrifle_fpv_rig`.
+/// Loads `human_male_fpv.uasset` + cooked skin/normal/implant textures onto `arms_slot`/`implant_slot`.
 /// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/human_male_fpv.uasset
 pub fn load_fpv_arms_rig(
     arms_slot: u32,
@@ -1021,19 +994,6 @@ pub fn load_fpv_arms_rig(
     let .Some(raw) = raw_opt else { return .None }
     let .Ok(sk) = try decode_skeletal_mesh(raw.view_of()) else { return .None }
     let bind_cs = compute_bind_cs(sk.bones.view_of())
-    let bnames = Vec.with_capacity<str>(sk.bones.len() + 4u64)
-    for bi in 0..sk.bones.len() { bnames.push(sk.bones[bi].name.clone()) }
-    // Include weapon attach joints so `fvp_torch_wp_idle`/`swing` keep `torch_jnt` (and sibling tool joints) tracks!
-    bnames.push("torch_jnt")
-    bnames.push("hatchet_jnt")
-    bnames.push("pick_jnt")
-    bnames.push("bow_jnt")
-
-    let melee_idle = load_fpv_anim_opt(content_root, "PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_idle.uasset", bnames.view_of())
-    let melee_swing = load_fpv_anim_opt(content_root, "PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset", bnames.view_of())
-    let rifle_idle = load_fpv_anim_opt(content_root, "PrimalEarth/WeaponTekRifle/animations/fpv/fpv_tekrifle-idle.uasset", bnames.view_of())
-    let bow_idle = load_fpv_anim_opt(content_root, "PrimalEarth/WeaponBow/animations/fpv_bow_wp_idle.uasset", bnames.view_of())
-
     // Upload real cooked Human_Male_FPV skin diffuse + colorize mask + BC5 normal
     let _ = ArkWgpuHost.mark_slot_kind(arms_slot, SLOT_KIND_VIEWMODEL)
     let dp = std.path.join(content_root, HUMAN_FPV_DIFF_REL)
@@ -1094,40 +1054,8 @@ pub fn load_fpv_arms_rig(
     .Some(FpvArmsRig {
         mesh: move sk,
         bind_cs: move bind_cs,
-        melee_idle_anim: move melee_idle,
-        melee_swing_anim: move melee_swing,
-        rifle_idle_anim: move rifle_idle,
-        bow_idle_anim: move bow_idle,
         loaded: true,
     })
-}
-
-/// Evaluates the active FPV arms component-space bone pose for `weapon_key`, `time_sec`, and `swing_phase`.
-/// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/human_male_fpv.uasset
-pub fn FpvArmsRig.evaluate_pose_cs(
-    rig: FpvArmsRig,
-    weapon_key: str,
-    time_sec: f32,
-    swing_phase: f32,
-) -> Vec<SkelTransform> {
-    if weapon_key == "tekrifle" {
-        if rig.rifle_idle_anim is .Some(a) {
-            return evaluate_anim_pose_cs(rig.mesh.bones.view_of(), a, time_sec)
-        }
-    } else if weapon_key == "bow" {
-        if rig.bow_idle_anim is .Some(a) {
-            return evaluate_anim_pose_cs(rig.mesh.bones.view_of(), a, time_sec)
-        }
-    } else if swing_phase > 0.0f32 && swing_phase < 1.0f32 {
-        if rig.melee_swing_anim is .Some(a) {
-            return evaluate_anim_pose_cs(rig.mesh.bones.view_of(), a, swing_phase * a.length)
-        }
-    } else {
-        if rig.melee_idle_anim is .Some(a) {
-            return evaluate_anim_pose_cs(rig.mesh.bones.view_of(), a, time_sec)
-        }
-    }
-    rig.bind_cs.clone()
 }
 
 /// Transforms a point from `human_male_fpv` component space (centered on `cam_bone_tf`) into
@@ -1608,6 +1536,8 @@ pub struct LoadedWeaponSlot {
     pub entry: WeaponCatalogEntry
     pub tpv_asset: Option<CookedViewmodelAsset>
     pub fpv_mesh: Option<DecodedSkeletalMesh>
+    /// How the hands move with it; `.None` when its blueprint moves none.
+    pub hands: Option<ToolHands> = .None
 }
 
 /// Preloaded multi-tool first-person viewmodel bank tied to the ARK hotbar, with real cooked
@@ -1632,11 +1562,7 @@ pub struct MultiToolViewmodelBank {
     pub total_verts: u64
     pub total_tris: u64
     pub loaded_count: u32
-    pub swing_phase: f32
-    pub swing_is_ranged: bool
-    pub swing_dur_s: f32
     pub draw_hold: f32
-    pub reload_phase: f32
     pub audit_notes: Vec<(str, str)>
 }
 
@@ -1700,12 +1626,11 @@ pub fn load_multi_tool_viewmodel_bank(
     initial_hotbar_slot: u32,
     weapon_override: Option<str>,
     max_tex: u64,
-) -> MultiToolViewmodelBank needs { std.sys.Fs, ArkWgpuHost } {
+) -> MultiToolViewmodelBank needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
     let flame_embers_slot = implant_slot + 1u32
     let flame_smoke_slot = implant_slot + 2u32
     let flame_heat_slot = implant_slot + 3u32
     let base_socket = load_fpv_base_socket_transform(content_root)
-    let swing_dur_s = load_fpv_swing_duration_s(content_root)
     let catalog = default_weapon_catalog()
     let weapon_slots = Vec.new<LoadedWeaponSlot>()
     let tv = 0u64; let tt = 0u64; let cnt = 0u32
@@ -1715,7 +1640,16 @@ pub fn load_multi_tool_viewmodel_bank(
         let tpv_opt = load_cooked_weapon_asset(content_root, entry.desc.key, base_socket)
         let fpv_opt = load_cooked_fpv_weapon_mesh(content_root, entry.desc.key)
         if tpv_opt is .Some(a) { tv += a.mesh.vertices.len(); tt += a.mesh.indices.len() / 3u64; cnt += 1u32 }
-        weapon_slots.push(LoadedWeaponSlot { entry: move entry, tpv_asset: move tpv_opt, fpv_mesh: move fpv_opt })
+        let hands: Option<ToolHands> = if fpv_opt.is_some() {
+            match ToolHands.read(content_root, "/Game/${entry.desc.bp_rel.replace(".uasset", "")}") {
+                .Ok(h) => .Some(h)
+                .Err(why) => {
+                    std.sys.Stdio.eprintln("the hands do not move with ${entry.desc.key}: $why")
+                    .None
+                }
+            }
+        } else { .None }
+        weapon_slots.push(LoadedWeaponSlot { entry: move entry, tpv_asset: move tpv_opt, fpv_mesh: move fpv_opt, hands: move hands })
     }
     let arms_rig = load_fpv_arms_rig(arms_slot, implant_slot, content_root, max_tex)
     let bare_hands: Option<BareHands> = if arms_rig is .Some(rig) { load_bare_hands(content_root, rig) } else { .None }
@@ -1764,20 +1698,40 @@ pub fn load_multi_tool_viewmodel_bank(
         total_verts: tv,
         total_tris: tt,
         loaded_count: cnt,
-        swing_phase: 0.0f32,
-        swing_is_ranged: false,
-        swing_dur_s,
         draw_hold: 0.0f32,
-        reload_phase: 0.0f32,
         audit_notes: move audit_notes,
     }
 }
 
-/// Starts a first-person swing (melee) or recoil (ranged) animation from phase 0.
-/// @derived AShooterWeapon::PlayWeaponAnimation PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset
-pub fn MultiToolViewmodelBank.trigger_swing(mut bank: MultiToolViewmodelBank, is_ranged: bool) {
-    bank.swing_phase = 0.001f32
-    bank.swing_is_ranged = is_ranged
+/// What the hands do with the tool that is in them; nothing with empty hands or a tool that moves none.
+/// @derived AShooterWeapon::PlayWeaponAnimation (ShooterGame.pdb)
+priv fn MultiToolViewmodelBank.with_hands(mut bank: MultiToolViewmodelBank, does: (mut ToolHands) -> ()) {
+    for i in 0..bank.weapon_slots.len() {
+        if bank.active_weapon_name.is_empty() || !str_eq_nocase(bank.weapon_slots[i].entry.desc.key, bank.active_weapon_name) { continue }
+        if std.mem.replace(mut bank.weapon_slots[i].hands, .None) is .Some(hands) {
+            does(mut hands)
+            bank.weapon_slots[i].hands = .Some(move hands)
+        }
+        return
+    }
+}
+
+/// A blow or a shot with the tool in the hands.
+pub fn MultiToolViewmodelBank.use_tool(mut bank: MultiToolViewmodelBank, is_ranged: bool) {
+    bank.with_hands { mut h => let _ = h.play(if is_ranged { .Fires } else { .Strikes }) }
+}
+
+/// The only arrow of a bow leaves, and the next is put on the string.
+pub fn MultiToolViewmodelBank.shoot_last(mut bank: MultiToolViewmodelBank) { bank.with_hands { mut h => h.shoot_last() } }
+
+/// The hands `part` of the way through a blow or shot, for a still.
+pub fn MultiToolViewmodelBank.show_use(mut bank: MultiToolViewmodelBank, part: f32) {
+    if part <= 0.0f32 { return }
+    let is_ranged = bank.active_is_ranged()
+    bank.with_hands { mut h =>
+        let long = h.play(if is_ranged { .Fires } else { .Strikes })
+        for _ in 0u64..32u64 { h.step(long * part / 32.0f32) }
+    }
 }
 
 /// Updates bow/spear draw pullback (`0.0..1.0`) while holding LMB.
@@ -1790,25 +1744,9 @@ pub fn MultiToolViewmodelBank.set_bow_drawing(mut bank: MultiToolViewmodelBank, 
     }
 }
 
-/// Triggers a first-person ranged weapon reload/nock animation dip.
-/// @derived AShooterWeapon::StartReload (ShooterGame.pdb)
-pub fn MultiToolViewmodelBank.trigger_reload(mut bank: MultiToolViewmodelBank) {
-    bank.reload_phase = 0.001f32
-}
-
-/// Advances the active swing/recoil and reload animation timers using the cooked `UAnimSequence` length.
-/// @derived AShooterWeapon::Tick PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_swing.uasset
-pub fn MultiToolViewmodelBank.step_swing(mut bank: MultiToolViewmodelBank, dt: f32) {
-    if bank.swing_phase > 0.0f32 && bank.swing_dur_s > 0.0f32 {
-        let dur = if bank.swing_is_ranged { bank.swing_dur_s * 0.5f32 } else { bank.swing_dur_s }
-        bank.swing_phase += dt / dur
-        if bank.swing_phase >= 1.0f32 { bank.swing_phase = 0.0f32 }
-    }
-    if bank.reload_phase > 0.0f32 {
-        bank.reload_phase += dt / 0.95f32
-        if bank.reload_phase >= 1.0f32 { bank.reload_phase = 0.0f32 }
-    }
-}
+/// Moves the hands with the tool in them on by `dt`.
+/// @derived USkeletalMeshComponent::TickPose (ShooterGame.pdb)
+pub fn MultiToolViewmodelBank.step_tool(mut bank: MultiToolViewmodelBank, dt: f32) { bank.with_hands { mut h => h.step(dt) } }
 
 /// Switches the active held weapon directly to `weapon_key` (`""` = unarmed empty hands) for `slot_zero_based`.
 /// Used when a live server replicates the exact item occupying a hotbar slot.
@@ -1825,7 +1763,6 @@ pub fn MultiToolViewmodelBank.select_weapon_key(
         return false
     }
     bank.active_hotbar_slot = slot_zero_based
-    bank.swing_phase = 0.0f32
     let _ = ArkWgpuHost.clear_mesh_slot(bank.vm_slot)
     let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_core_slot)
     let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_aura_slot)
@@ -1840,6 +1777,7 @@ pub fn MultiToolViewmodelBank.select_weapon_key(
         return true
     }
     bank.active_weapon_name = weapon_key.clone()
+    bank.with_hands { mut h => h.take_out() }
     let entry = find_weapon_catalog_entry(weapon_key)
     let desc = entry.desc
     apply_weapon_descriptor_textures(bank.vm_slot, content_root, seekfree_root, desc, max_tex)
@@ -1943,142 +1881,26 @@ priv fn clear_torch_extra_slots(bank: MultiToolViewmodelBank) needs { ArkWgpuHos
     let _ = ArkWgpuHost.clear_mesh_slot(bank.flame_heat_slot)
 }
 
-/// Poses a weapon FPV skeletal mesh (`torch_fpv`, `stonepick_fpv_rig`, `hatchet_fpv`, `tekrifle_fpv_rig`)
-/// sharing the 76 `human_male_fpv` arm/hand bones AND driving weapon-only bones (`torch_jnt`, `hatchet_jnt`)
-/// from the real cooked `UAnimSequence` track (falling back to the posed `r_wrist1` right-hand grip!).
-/// @derived AShooterWeapon::AttachMeshToPawn PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_idle.uasset
-priv fn pose_fpv_weapon_cs(
-    rig: FpvArmsRig,
-    wep_bones: [SkelBone],
-    wep_bind: [SkelTransform],
-    arms_posed: [SkelTransform],
-    weapon_key: str,
-    time_sec: f32,
-    swing_phase: f32,
-) -> (Vec<SkelTransform>, u64) {
-    let (base_out, matched) = evaluate_master_pose_cs(wep_bones, rig.mesh.bones.view_of(), arms_posed)
-    let anim_opt: Option<DecodedAnimSequence> = if weapon_key == "tekrifle" {
-        rig.rifle_idle_anim
-    } else if weapon_key == "bow" {
-        rig.bow_idle_anim
-    } else if swing_phase > 0.0f32 && swing_phase < 1.0f32 {
-        rig.melee_swing_anim
-    } else {
-        rig.melee_idle_anim
-    }
-    let at: f32 = if anim_opt is .Some(a) && a.length > 1.0e-5f32 {
-        if swing_phase > 0.0f32 && swing_phase < 1.0f32 {
-            swing_phase
-        } else {
-            let raw = time_sec / a.length
-            raw - std.f32.floor(raw)
-        }
-    } else {
-        0.0f32
-    }
-    // Locate posed & bind right wrist (`r_wrist1`) so any unmatched grip bone rides cleanly with the closed fist
-    let rw_arms_idx: Option<u64> = .None
-    let rw_wep_idx: Option<u64> = .None
-    for i in 0..rig.mesh.bones.len() {
-        if str_eq_nocase(rig.mesh.bones[i].name, "r_wrist1") {
-            rw_arms_idx = .Some(i)
-            break
-        }
-    }
-    for i in 0..wep_bones.len() {
-        if str_eq_nocase(wep_bones[i].name, "r_wrist1") {
-            rw_wep_idx = .Some(i)
-            break
-        }
-    }
-    for i in 0..wep_bones.len() {
-        let bn = wep_bones[i].name
-        let in_arms = for hi in 0..rig.mesh.bones.len() {
-            if str_eq_nocase(bn, rig.mesh.bones[hi].name) { break true }
-        } else {
-            false
-        }
-        if in_arms { continue }
-        // Match bone track from `anim_opt`, reusing `torch_jnt` for sibling melee joints (`hatchet_jnt`/`pick_jnt`)
-        // @derived USkeletalMeshComponent::SetMasterPoseComponent PrimalEarth/WeaponTorch/animations/fpv/fvp_torch_wp_idle.uasset
-        let applied_track = false
-        if anim_opt is .Some(a) {
-            let want_track = bn
-            let found_ti: Option<u64> = .None
-            for ti in 0..a.tracks.len() {
-                if str_eq_nocase(a.tracks[ti].bone_name, want_track) {
-                    found_ti = .Some(ti)
-                    break
-                }
-            }
-            if found_ti.is_none() && (str_eq_nocase(bn, "hatchet_jnt") || str_eq_nocase(bn, "pick_jnt")) {
-                for ti in 0..a.tracks.len() {
-                    if str_eq_nocase(a.tracks[ti].bone_name, "torch_jnt") {
-                        found_ti = .Some(ti)
-                        break
-                    }
-                }
-            }
-            if found_ti is .Some(ti) {
-                let local = wep_bones[i].local
-                if sample_anim_rot(a.tracks[ti].rotations.view_of(), at, a.tracks[ti].has_header) is .Some(rq) {
-                    local.rot_x = rq.x
-                    local.rot_y = rq.y
-                    local.rot_z = rq.z
-                    local.rot_w = rq.w
-                }
-                if sample_anim_pos(a.tracks[ti].positions.view_of(), at) is .Some((px, py, pz)) {
-                    local.pos_x = px
-                    local.pos_y = py
-                    local.pos_z = pz
-                }
-                let world = match wep_bones[i].parent {
-                    .Some(pi) => if pi < base_out.len() { SkelTransform.compose(base_out[pi], local) } else { local }
-                    .None => local
-                }
-                base_out[i] = world
-                applied_track = true
-            }
-        }
-        // If no animation track exists for an unmatched root-parented weapon joint, rigid-bind it to `r_wrist1`
-        if !applied_track {
-            let is_grip_jnt = str_eq_nocase(bn, "torch_jnt") || str_eq_nocase(bn, "hatchet_jnt") || str_eq_nocase(bn, "pick_jnt")
-            if is_grip_jnt {
-                if rw_arms_idx is .Some(rai) && rw_wep_idx is .Some(rwi) && rai < arms_posed.len() && rwi < wep_bind.len() && i < wep_bind.len() {
-                    let (rx, ry, rz) = wep_bind[rwi].unpoint(wep_bind[i].pos_x, wep_bind[i].pos_y, wep_bind[i].pos_z)
-                    let (px, py, pz) = arms_posed[rai].point(rx, ry, rz)
-                    let tf = arms_posed[rai]
-                    tf.pos_x = px
-                    tf.pos_y = py
-                    tf.pos_z = pz
-                    base_out[i] = tf
-                }
-            }
-        }
-    }
-    (move base_out, matched)
-}
-
 /// @derived AShooterWeapon::AttachMeshToPawn PrimalEarth/Human/Male/human_male_fpv.uasset
 priv fn upload_active_fpv_arms_and_weapon(
     bank: MultiToolViewmodelBank,
     rig: FpvArmsRig,
     wep_mesh: DecodedSkeletalMesh,
+    hands: ToolHands,
     desc: WeaponAssetDescriptor,
     cam: Camera,
     time_sec: f32,
 ) -> Option<(f32, f32, f32)> needs { ArkWgpuHost, WgpuFfi } {
-    let arms_posed = rig.evaluate_pose_cs(desc.key, time_sec, bank.swing_phase)
-    let cam_tf = find_camera_bone_tf(rig.mesh.bones.view_of(), arms_posed.view_of())
     let wep_bind = compute_bind_cs(wep_mesh.bones.view_of())
-    let (wep_posed, _matched) = pose_fpv_weapon_cs(
-        rig, wep_mesh.bones.view_of(), wep_bind.view_of(), arms_posed.view_of(), desc.key, time_sec, bank.swing_phase,
-    )
+    // The tool's skeleton has the arms in it, and theirs follow those.
+    let wep_posed = hands.pose(wep_mesh.bones.view_of())
+    let (arms_posed, _matched) = evaluate_master_pose_cs(rig.mesh.bones.view_of(), wep_mesh.bones.view_of(), wep_posed.view_of())
+    let cam_tf = find_camera_bone_tf(rig.mesh.bones.view_of(), arms_posed.view_of())
 
     // Frame the full forearm, curled hand gripping the handle, and weapon head from the catalog entry
     let entry = find_weapon_catalog_entry(desc.key)
     let off_r = entry.off_right_m + bank.draw_hold * 0.02f32
-    let off_u = entry.off_up_m - (if bank.reload_phase > 0.0f32 { std.f32.sin(bank.reload_phase * std.f32.PI) * 0.09f32 } else { 0.0f32 })
+    let off_u = entry.off_up_m
     let off_f = entry.off_fwd_m - bank.draw_hold * 0.065f32
     let two_handed = desc.is_horizontal
     apply_fpv_implant_material(bank.implant_slot)
@@ -2197,8 +2019,8 @@ pub fn MultiToolViewmodelBank.update_frame(
     let desc = weapon_asset_descriptor(wname)
     for si in 0..bank.weapon_slots.len() {
         if str_eq_nocase(bank.weapon_slots[si].entry.desc.key, desc.key) {
-            if bank.arms_rig is .Some(rig) && bank.weapon_slots[si].fpv_mesh is .Some(wep_mesh) {
-                return upload_active_fpv_arms_and_weapon(bank, rig, wep_mesh, desc, cam, time_sec)
+            if bank.arms_rig is .Some(rig) && bank.weapon_slots[si].fpv_mesh is .Some(wep_mesh) && bank.weapon_slots[si].hands is .Some(hands) {
+                return upload_active_fpv_arms_and_weapon(bank, rig, wep_mesh, hands, desc, cam, time_sec)
             }
             match bank.weapon_slots[si].tpv_asset {
                 .Some(a) => return upload_active_weapon_mesh(bank, a, cam, time_sec)
