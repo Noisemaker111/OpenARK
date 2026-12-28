@@ -53,6 +53,16 @@ pub fn Heard.roll(mut h: Heard) -> u32 {
 priv const FIRST_DEFAULT: u64 = 1610612736u64
 pub fn ark_default(class: u64) -> u64 { ark_place(FIRST_DEFAULT + class, 0i64) }
 
+/// The first so many of a list, for one that becomes a copy of it.
+pub fn first_of<T: Clone>(list: Vec<T>, count: u64) -> Vec<T> {
+    let out: Vec<T> = []
+    for i in 0..list.len() {
+        if i >= count { break }
+        out.push(list[i].clone())
+    }
+    out
+}
+
 /// Makes a list as long as it says it is, before anything is put into its new places.
 pub fn longer<T: Clone>(mut list: Vec<T>, count: i32, empty: T) {
     if count > 65536i32 { return }

@@ -371,6 +371,8 @@ def shift_left(a, k):
 
 
 # What is somewhere, and nowhere the program itself could name.
+# Everything a list holds, as one thing.
+WHOLE = Leaf(0, 0, "whole", ("",), "")
 THERE = ("class", "function", "property", "heap", "room", "default")
 
 
@@ -1042,7 +1044,7 @@ class Reader:
             if v is not self.initial(base, leaf):
                 for other, of in writes:
                     # Two of one line may be one thing, which then holds what was written last.
-                    if of.paths == leaf.paths and (self.reached(base) or self.reached(other)) and self.akin(base, other):
+                    if of.paths == leaf.paths and leaf is not WHOLE and of is not WHOLE and (self.reached(base) or self.reached(other)) and self.akin(base, other):
                         raise NotPlain("may write one thing under two names")
                 writes[base, leaf] = v
         method = name.rsplit("::", 1)[-1]
@@ -1234,6 +1236,12 @@ class Reader:
     def fills(self, s, name):
         """`memset`, `memcpy` and `memmove` of so many bytes: all is read before any is written."""
         to, what, count = (self.reg(s, r) for r in ("rcx", "rdx", "r8"))
+        if count.op != "const" and not name.endswith("memset"):
+            s.calls += ((">" + quoted(name), (("void *", to), ("void *", what), ("unsigned __int64", count))),)
+            self.copied(s, to, what, count)
+            self.forget(s)
+            s.regs["rax"] = to
+            return s
         if count.op != "const" or count.a[0] > 4096:
             raise NotPlain(f"{name} of a size it works out")
         n, filled = count.a[0], name.endswith("memset")
@@ -2009,7 +2017,7 @@ class Reader:
         if where == "regs":
             return s.regs[key]
         if where == "mem":
-            return s.mem.get(key) or self.initial(*key)
+            return s.mem.get(key) or self.now(s, *key)
         if where == "round":
             return add(node("var", 64, key, "round", 0), const(1, 64))
         off, n = key
@@ -2098,7 +2106,7 @@ class Reader:
     def join(self, c, a, b):
         s = State()
         s.regs = {r: ite(c, v, b.regs[r]) for r, v in a.regs.items()}
-        s.mem = {k: ite(c, a.mem.get(k) or self.initial(*k), b.mem.get(k) or self.initial(*k)) for k in {**a.mem, **b.mem}}
+        s.mem = {k: ite(c, a.mem.get(k) or self.now(a, *k), b.mem.get(k) or self.now(b, *k)) for k in {**a.mem, **b.mem}}
         s.stack = {k: ite(c, a.stack.get(k, node("unk", 8)), b.stack.get(k, node("unk", 8))) for k in {**a.stack, **b.stack}}
         s.flags = a.flags if a.flags == b.flags else ("one", (c, a.flags), b.flags) if a.flags and b.flags else None
         s.calls = both_calls(c, a.calls, b.calls)
@@ -2116,7 +2124,49 @@ class Reader:
         a, b = (self.kinds[x[0] if isinstance(x, tuple) else x] for x in (one, two))
         return a == b or a in self.line(b) or b in self.line(a)
 
+    def copied(self, s, to, what, count):
+        """So many bytes from one list to another, however many: the one holds from then on what the other held."""
+        if self.looping:
+            raise NotPlain("copies a list in every round")
+        (one, at), (two, start) = self.reach(to, s), self.reach(what, s)
+        if at or start or not isinstance(one, tuple) or not isinstance(two, tuple) or one[0] not in self.lists or two[0] not in self.lists:
+            raise NotPlain("copies what is no list")
+        (one, i), (two, k) = one, two
+        size = self.places.size(self.kinds[one])
+        if not is_const(i, 0) or self.places.size(self.kinds[two]) != size or [x[:3] for x in self.places.of(self.kinds[one])] != [x[:3] for x in self.places.of(self.kinds[two])]:
+            raise NotPlain("copies a part of a list")
+        outer = None
+        if k.op == "pair":
+            outer, k = k.a
+        if not is_const(k, 0):
+            raise NotPlain("copies a part of a list")
+        some, more = linear(count)
+        if more % size or any(x % size for x in some.values()):
+            raise NotPlain("copies parts of things")
+        n = const(more // size, 64)
+        for x, times in sorted(some.items(), key=lambda t: t[0].n):
+            n = add(mul(x, const(times // size, 64)), n)
+        if any(isinstance(b, tuple) and b[0] in (one, two) for b, _ in s.mem) or (two, WHOLE) in s.mem:
+            raise NotPlain("copies a list it has written into")
+        holder, leaf = self.lists[two]
+        self.reads[holder, leaf] = True
+        s.mem[one, WHOLE] = node("whole", 0, two, outer, n)
+
+    def now(self, s, base, leaf):
+        """What stands somewhere where nothing was put there itself: in a list that became another, what that one held."""
+        if not isinstance(base, tuple) or (whole := s.mem.get((base[0], WHOLE))) is None:
+            return self.initial(base, leaf)
+
+        def of(w):
+            if w.op == "ite":
+                return ite(w.a[0], of(w.a[1]), of(w.a[2]))
+            two, outer, _ = w.a
+            return self.initial((two, base[1] if outer is None else node("pair", 64, outer, base[1])), leaf)
+        return of(whole)
+
     def initial(self, base, leaf):
+        if leaf is WHOLE:
+            return node("whole", 0, base, None, None)
         if isinstance(base, tuple):
             if leaf.kind == "bool" and leaf.width == 8:
                 return cat(node("elem", 1, *base, leaf), const(0, 7))
@@ -2179,6 +2229,10 @@ class Reader:
                 if now is not None:
                     out.append(ext(now, lo - leaf.at, hi - lo))
                     continue
+                if (whole[0], WHOLE) in s.mem:
+                    v = self.now(s, whole, leaf)
+                    out.append(ext(v, lo - leaf.at, hi - lo))
+                    continue
                 self.unwritten(s, whole, leaf)
                 self.reads[base, leaf] = True
                 v = node("elem", 1 if leaf.kind == "bool" else leaf.width, base, index, leaf)
@@ -2238,7 +2292,7 @@ class Reader:
                 if piece.op == "unk" or base == "result":
                     continue
                 raise NotPlain(f"writes {self.kinds[base[0] if isinstance(base, tuple) else base]}+{lo // 8:#x}, which no field names")
-            was = s.mem.get((base, leaf)) or self.initial(base, leaf)
+            was = s.mem.get((base, leaf)) or self.now(s, base, leaf)
             s.mem[base, leaf] = cat(ext(was, 0, lo - leaf.at), piece, ext(was, hi - leaf.at, leaf.at + leaf.width - hi)) \
                 if hi - lo < leaf.width else piece
 
@@ -2817,6 +2871,11 @@ class Reader:
         """`rep movsb` and `rep stosb`: so many bytes copied, or filled with one value."""
         each = insn.operands[0].size
         count, to = self.reg(s, "rcx"), self.reg(s, "rdi")
+        if count.op != "const" and "movs" in insn.mnemonic:
+            n, src = mul(count, const(each, 64)), self.reg(s, "rsi")
+            self.copied(s, to, src, n)
+            s.regs.update(rcx=const(0, 64), rdi=add(to, n), rsi=add(src, n))
+            return
         if count.op != "const" or count.a[0] * each > 1024:
             raise NotPlain(f"{insn.mnemonic} of a size it works out")
         n = count.a[0] * each

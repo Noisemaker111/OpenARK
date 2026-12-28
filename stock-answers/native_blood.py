@@ -451,7 +451,8 @@ class Function:
         m = self.m
         self.variables = {}
         w = Writer(self)
-        writes = dict(m.writes)
+        writes = {k: v for k, v in m.writes.items() if k[1].kind != "whole"}
+        wholes = {k[0]: v for k, v in m.writes.items() if k[1].kind == "whole"}
         for (base, leaf), v in writes.items():
             if v.op == "unk" or leaf.kind == "clash":
                 raise NotPlain("leaves something undefined in " + (leaf.paths[0] or base))
@@ -459,7 +460,7 @@ class Function:
                 raise NotPlain("makes a place out of numbers")
         others = {k: v for k, v in writes.items() if isinstance(k[0], tuple)}
         writes = {k: v for k, v in writes.items() if k not in others}
-        finals = list(writes.values()) + list(others.values()) + [k[0][1] for k in others] + ([m.gives] if m.gives is not None else [])
+        finals = list(writes.values()) + list(wholes.values()) + list(others.values()) + [k[0][1] for k in others] + ([m.gives] if m.gives is not None else [])
         uses, order, level, live = Counter(), [], {}, {}
 
         def roots(told):
@@ -571,7 +572,7 @@ class Function:
             def name_some(rest):
                 near = reach(rest, ends)
                 for n in order:
-                    if n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "block", "named", "pair", "sext", "roll", "room", "default", "heap") \
+                    if n.w and n in near and (uses[n] > 1 or n in steps) and level[n] <= known and n.op not in ("leaf", "const", "ptr", "ext", "cat", "not", "unk", "unseen", "var", "class", "function", "block", "named", "pair", "sext", "roll", "room", "default", "heap") \
                             and (n, view(n)) not in w.named:
                         text = getattr(w, view(n))(n)
                         self.lets += 1
@@ -616,8 +617,12 @@ class Function:
             lines.append(f"let which{i + 1} = {bare(w.u(index))}")
             lines.append(f"let left{i + 1} = {bare(w.as_kind(v, leaf))}")
             put_back += self.put_into(base, leaf, f"which{i + 1}", f"left{i + 1}")
+        for i, (base, v) in enumerate(wholes.items()):
+            lines.append(f"let whole{i + 1} = {self.whole(w, v)}")
         lines.extend(self.effects(w, {k: v for k, v in writes.items() if k[0] != "result"}))
-        self.lists_left(writes, lines)
+        for i, base in enumerate(wholes):
+            lines.append(f"{self.row_of(w, base, None)} = move whole{i + 1}")
+        self.lists_left(writes, wholes, lines)
         self.gives = None
         if m.result:
             kind = m.result
@@ -649,7 +654,7 @@ class Function:
         self.params = []
         order = (["this"] if m.sig.member else []) + [f"arg{i}" for i in range(len(m.sig.params))]
         for base in [*order, *sorted(b for b in self.touched if b not in order and b != "result" and b not in m.lists)]:
-            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others)
+            changed = any(b == base for b, _ in writes) or any(b == base or m.lists.get(b, ("",))[0] == base for (b, _), _ in others) or any(m.lists[b][0] == base for b in wholes)
             name = self.base_name(base)
             simple_leaf = next((x for x in self.touched[base] if simple(x)), None)
             if base in order and base != "this" and m.sig.params[int(base[3:])].endswith("*"):
@@ -715,11 +720,30 @@ class Function:
             raise NotPlain("gives a small struct in a register")
         return leaves[0]
 
-    def lists_left(self, writes, lines):
+    def row_of(self, w, base, outer):
+        """A list as one thing."""
+        holder, held = self.m.lists[base]
+        if holder not in self.m.kinds or outer is None and "[]" in holder or holder == "result":
+            raise NotPlain("a list of a list as one thing")
+        row = Leaf(held.at, 0, f"Vec<{self.struct_of(base)}>", (held.paths[0].replace("#data", "") + "[]",), base)
+        self.touched[holder][row] = True
+        whose = self.base_name(holder) if outer is None else self.one_of(w, holder, outer)
+        return f"{whose}.{self.made.field(self.m.kinds[holder], row)}"
+
+    def whole(self, w, v):
+        if v.op == "ite":
+            return f"if {bare(w.b(v.a[0]))} {{ {self.whole(w, v.a[1])} }} else {{ {self.whole(w, v.a[2])} }}"
+        base, outer, n = v.a
+        for leaf in self.made.places.of(self.m.kinds[base]):
+            self.touched[base][leaf] = True
+        row = self.row_of(w, base, outer)
+        return f"{row}.clone()" if n is None else f"first_of({row}, {w.u(n)})"
+
+    def lists_left(self, writes, wholes, lines):
         """The lists of which the function changed how many things they hold, or where: each is as long as it says before
         anything is put into it, and is told whole."""
         self.told_whole = {}
-        for base, leaf in writes:
+        for base, leaf in [*writes, *(self.m.lists[b] for b in wholes)]:
             if base in ("result", "program") or isinstance(base, tuple) or not leaf.paths[0].endswith(("#num", "#max", "#data")):
                 continue
             path = leaf.paths[0].rsplit("#", 1)[0]
