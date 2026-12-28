@@ -1,0 +1,49 @@
+namespace ark_client_list
+
+test "a pattern's star stands for any run of characters, and only there" {
+    assert(fits("AShooterHUD::DrawHUD", "*::DrawHUD"))
+    assert(fits("FAnimNode_Slot::Evaluate", "FAnimNode_*::Evaluate*"))
+    assert(fits("AShooterPlayerCameraManager::UpdateCamera", "*PlayerCameraManager::UpdateCamera"))
+    assert(!fits("AShooterHUD::DrawHUDText", "*::DrawHUD"))
+    assert(!fits("AShooterHUD::DrawHUD", "AHUD::DrawHUD"))
+    assert(!fits("AB", "AB*B"))
+}
+
+test "what only phones, headsets or developers see is left out, and says so" {
+    assert(!left_out_reason("FRCPassPostProcessTonemapES2::Process", "FRCPassPostProcessTonemapES2").is_empty())
+    assert(!left_out_reason("FRCPassPostProcessHMD::Process", "FRCPassPostProcessHMD").is_empty())
+    assert(left_out_reason("FRCPassPostProcessTonemap::Process", "FRCPassPostProcessTonemap").is_empty())
+}
+
+test "the sky library's functions go by the names our code cites" {
+    assert(sky_name("simul::sky::BaseSky::GetAmbientLight") == .Some("BaseSky::GetAmbientLight"))
+    assert(sky_name("simul::sky::BaseSky::BaseSky") == .None)
+    assert(sky_name("simul::base::MemoryInterface::Allocate") == .None)
+}
+
+test "a family leads through calls and made classes but stops at another family's start" {
+    let g = Graph { calls: [[1u64], [2u64], [], [], []], makes: [[], [0u64], [], [], []], asks: [[], [0u64], [], [], []] }
+    let tables: Vec<Table> = [Table { class: "FPass", address: 0u64, functions: [3u64] }]
+    let others: Set<u64> = Set.new()
+    let _ = others.insert(2u64)
+    let from: Vec<u64> = [0u64]
+    let r = reach(g, tables, from, others)
+    assert(r.depth[1u64] == 1u64 && r.depth[3u64] == 2u64)
+    assert(r.depth[2u64] == FAR && r.depth[4u64] == FAR)
+    assert(r.shaders.contains(0u64))
+}
+
+test "every family of the kept list has entries, and a name our code cites is present" {
+    provide { std.sys.Host } {
+        let entries = read_list("stock.tsv") catch { ark_server_list.ReadFault { .. } => read_list("ark-client-list/stock.tsv") catch { ark_server_list.ReadFault { .. } => [] } }
+        let all = families()
+        for k in 0..all.len() { assert(for i in 0..entries.len() { if entries[i].family == all[k].name { break true } } else { false }) }
+        let ours = OurClient { cites: Map.new(), names: Map.new(), numbers: Map.new() }
+        read_line("/// @derived ShooterGame.pdb FConvexVolume::IntersectSphere, FScreenVS", "here", mut ours)
+        read_line("let idx = RPC_PC_SERVER_REQUEST_LEVEL_UP", "there", mut ours)
+        assert(ours.place(Entry { family: "shared", key: "FConvexVolume::IntersectSphere", left_out: "", leads: 1u64 }) == .Some("here"))
+        assert(ours.place(Entry { family: "shader", key: "FScreenVS (ScreenVertexShader Main)", left_out: "", leads: 1u64 }) == .Some("here"))
+        assert(ours.place(Entry { family: "call it sends", key: "AShooterPlayerController::ServerRequestLevelUp", left_out: "", leads: 1u64 }) == .Some("there"))
+        assert(ours.place(Entry { family: "drawing", key: "FScene::Release", left_out: "", leads: 1u64 }) == .None)
+    }
+}
