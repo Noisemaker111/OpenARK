@@ -1,0 +1,292 @@
+/// A blow on a structure: whom its class and the server's rules let hurt it, what is left of it, what those who see it are
+/// told, what it does back, and what the tribes read of its end.
+namespace blood_ark_server
+
+/// Teams from here on belong to players, and from the second on to tribes.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::TakeDamage (0x00a6d0a0) TargetingTeam > 40000, APrimalStructure::TakeDamage (0x00943bb0) 49999 < TargetingTeam, 0x3b9b8d50 < TargetingTeam
+const TEAM_OF_PLAYERS: i32 = 40000i32
+const TEAM_KEPT_IN_LOGS: i32 = 50000i32
+const TEAM_OF_TRIBES: i32 = 0x3b9b8d50i32
+
+/// The damage that brings down what stood on a structure.
+/// @derived ShooterGameServer.pdb APrimalStructure::PlayDying (0x009442d0) Die(1000000, UDamageType)
+const FELL_WITH_FLOOR: f32 = 1000000.0f32
+
+/// `FDamageEvent::GetTypeID`: 0, 1 or 2.
+/// @derived ShooterGameServer.pdb FDamageEvent, FPointDamageEvent, FRadialDamageEvent GetTypeID
+@derive(Copy)
+pub enum BlowShape {
+    General
+    /// Where it came from and where it struck.
+    Point { from: Vec3, at: Vec3 }
+    Radial { centre: Vec3, radius: f32 }
+}
+
+/// The event's arguments as its call carries them.
+/// @derived ShooterGameServer.pdb FDamageEvent, FPointDamageEvent, FRadialDamageEvent net fields; UGameplayStatics::ApplyRadialDamageIgnoreDamageActors MinimumDamage 0, InnerRadius 0, DamageFalloff 0
+priv fn event_of(shape: BlowShape, damage: f32, type_guid: NetworkGuid, struck: NetworkGuid) -> RepPropValue {
+    let f = Vec.new<RepPropValue>()
+    f.push(.Float { v: 0.0f32 })
+    f.push(.Float { v: damage })
+    f.push(.Int32 { v: -1i32 })
+    f.push(.Object { v: type_guid })
+    match shape {
+        .General => {}
+        .Point { from, at } => {
+            let way = at.sub(from)
+            let far = std.f32.sqrt(way.len_sq())
+            let dir = if far > 0.0f32 { Vec3.new(way.x / far, way.y / far, way.z / far) } else { Vec3.zero() }
+            let back = Vec3.new(-dir.x, -dir.y, -dir.z)
+            f.push(.Vector { v: dir })
+            let hit = Vec.new<RepPropValue>()
+            hit.push(.Bool { v: true })
+            hit.push(.Bool { v: false })
+            hit.push(.Float { v: 1.0f32 })
+            hit.push(.Vector { v: at })
+            hit.push(.Vector { v: back })
+            hit.push(.Vector { v: at })
+            hit.push(.Vector { v: back })
+            hit.push(.Vector { v: from })
+            hit.push(.Vector { v: at })
+            hit.push(.Float { v: 0.0f32 })
+            hit.push(.Int32 { v: 0i32 })
+            hit.push(.Object { v: NetworkGuid.invalid() })
+            hit.push(.Object { v: struck })
+            hit.push(.Name { v: .Hardcoded { index: 0u32 } })
+            hit.push(.Int32 { v: -1i32 })
+            f.push(.Struct { fields: move hit })
+        }
+        .Radial { centre, radius } => {
+            f.push(.Struct { fields: [RepPropValue.Float { v: 0.0f32 }, .Float { v: 0.0f32 }, .Float { v: radius }, .Float { v: 0.0f32 }].to_vec() })
+            f.push(.Vector { v: centre })
+            f.push(.Array { items: Vec.new<RepPropValue>() })
+        }
+    }
+    .Struct { fields: move f }
+}
+
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::TakeDamage (0x00a6d0a0), Die (0x00a70070) GetTypeID 1 Point, 2 Radial
+priv fn call_for(shape: BlowShape, dying: bool) -> str {
+    match shape {
+        .General => if dying { "PlayDyingGeneric" } else { "PlayHitEffectGeneric" }
+        .Point { .. } => if dying { "PlayDyingPoint" } else { "PlayHitEffectPoint" }
+        .Radial { .. } => if dying { "PlayDyingRadial" } else { "PlayHitEffectRadial" }
+    }
+}
+
+/// Every call a structure's class has, native ones and the count of its own.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
+priv fn structure_calls(fields: u32) -> ClassNetCache {
+    let c = ClassNetCache.new("PrimalStructure", 39u32, fields)
+    add_actor_calls(mut c)
+    add_primal_targetable_actor_calls(mut c)
+    add_primal_structure_calls(mut c)
+    add_primal_structure_item_container_calls(mut c)
+    c
+}
+
+/// Says one call of structure `si` to every client that has it. How many were told.
+/// @derived ShooterGameServer.pdb UNetDriver::ProcessRemoteFunction NetMulticast
+fn ArkServer.say_of_structure(mut srv: ArkServer, si: u64, name: str, args: Vec<RepPropValue>) -> u64 needs { std.sys.Fs } {
+    let kind = srv.structures.structures[si].kind
+    srv.count_piece_fields(kind)
+    let fields = srv.structures.fresh.fields.lookup(kind) ?? 0u32
+    if fields == 0u32 { return 0u64 }
+    let told = 0u64
+    let id = srv.structures.structures[si].structure_id
+    let calls = structure_calls(fields)
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].blood_compat { continue }
+        let .Some(k) = srv.piece_slot(pi, id) else { continue }
+        if !srv.peers[pi].view.structure_sleep.asleep[k] && !srv.peers[pi].structure_channels[k].opened { continue }
+        srv.send_piece_rpc(pi, k, calls, name, args)
+        told += 1u64
+    }
+    told
+}
+
+/// The settings of a structure's class.
+/// @derived ShooterGameServer.pdb UObject::GetClass of an APrimalStructure
+fn ArkServer.structure_settings(mut srv: ArkServer, kind: u16) -> ClassSettings needs { std.sys.Fs } {
+    srv.settings_of(srv.structure_package(kind))
+}
+
+/// Who clients know actor `i` as.
+/// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30)
+fn ArkServer.known_as(srv: ArkServer, i: u64) -> NetworkGuid {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(i) { return srv.peers[pi].char_guid }
+        for k in 0..srv.peers[pi].dino_actor_indices.len() {
+            if srv.peers[pi].dino_actor_indices[k] == i && k < srv.peers[pi].dino_guids.len() { return srv.peers[pi].dino_guids[k] }
+        }
+    }
+    NetworkGuid.invalid()
+}
+
+/// A yes-or-no setting of the server's own files.
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitOptions (0x00c98a00) GetBool
+fn ArkServer.mode_flag(srv: ArkServer, section: str, key: str, unset: bool) -> bool {
+    let .Some(said) = srv.bp_runtime.host.lookup_ini_str(section, key) else { return unset }
+    let word = ascii_lower_str(said.trim())
+    word == "true" || word == "1"
+}
+
+priv fn any_is(s: ClassSettings, list: Vec<Setting>) -> bool {
+    for i in 0..list.len() { if s.is_a(list[i].as_text()) { return true } }
+    false
+}
+
+/// Whether the server's rules, the damage and the structure's own class let team `by` hurt a structure of `team`.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::TakeDamage (0x00a6d0a0) bServerPVE, bPvEDisableFriendlyFire, IsTribeWar, bDisableFriendlyFire, bAllowDamageByFriendlyDinos, bDinoDamageCauserAllowSameTeam, bDamageImpulseOnly, bDontActuallyDealDamage, DamageIgnoreActorClasses, DamageOnlyActorClasses
+priv fn ArkServer.may_hurt_structure(srv: ArkServer, team: i32, by: i32, by_creature: bool, s: ClassSettings, t: ClassSettings) -> bool {
+    if srv.a2s_state.is_pve && team > 0i32 {
+        let own = by == team && srv.rule_value("bPvEDisableFriendlyFire") == 0.0f32
+        if !own && by > TEAM_OF_PLAYERS && !srv.at_war(team, by) { return false }
+    }
+    if by == team && by > TEAM_OF_PLAYERS && srv.mode_flag("/Script/ShooterGame.ShooterGameMode", "bDisableFriendlyFire", false) { return false }
+    if by_creature && !s.on("bAllowDamageByFriendlyDinos") && !t.on("bDinoDamageCauserAllowSameTeam") && (by == team || srv.tribes_allied(team, by)) { return false }
+    if t.on("bDamageImpulseOnly") || t.on("bDontActuallyDealDamage") || any_is(s, t.list("DamageIgnoreActorClasses")) { return false }
+    let only = t.list("DamageOnlyActorClasses")
+    only.is_empty() || any_is(s, only)
+}
+
+/// Strikes structure `si` with `weapon`, its amount times `factor`, dealt by actor `by`. The health it lost.
+/// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalTargetableActor::TakeDamage (0x00a6d0a0), AdjustDamage (0x00a6aa10)
+fn ArkServer.strike_structure(mut srv: ArkServer, si: u64, weapon: WeaponDamage, factor: f32, by: Option<u64>, shape: BlowShape) -> f32 needs { std.sys.Fs } {
+    if si >= srv.structures.structures.len() || srv.structures.structures[si].destroyed { return 0.0f32 }
+    let kind = srv.structures.structures[si].kind
+    let team = srv.structures.structures[si].owner_tribe_id
+    let their_team: i32 = if by is .Some(a) { srv.gameplay.targeting_team[a] } else { 0i32 }
+    let by_creature = if by is .Some(a) { srv.actors.kind[a] != KIND_PLAYER } else { false }
+    let s = srv.structure_settings(kind)
+    let t = srv.settings_of(weapon.type_package)
+    if by.is_some() && !srv.may_hurt_structure(team, their_team, by_creature, s, t) { return 0.0f32 }
+    let damage = 0.0f32
+    if kind.to_u64() < srv.structure_profiles.len() && srv.structure_profiles[kind.to_u64()] is .Some(target) {
+        damage = structure_damage_of(weapon, target, by.is_some() && their_team == team) * factor
+    }
+    if by.is_some() && !by_creature { damage = damage * eval_ini_multipliers(srv.bp_runtime, srv.multipliers).player_damage_mult }
+    if team >= TEAM_KEPT_IN_LOGS { damage = damage * (parse_bp_ini_f32(srv.bp_runtime.host, "ServerSettings", "StructureResistanceMultiplier") ?? 1.0f32) }
+    if by is .Some(a) && t.on("bDamageInstigator") && t.number("DamageInstigatorPercentage") > 0.0f32 && (damage > 0.0f32 || !s.on("bPreventZeroDamageInstigatorSelfDamage")) {
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, a, a.to_i32(), std.f32.max(damage, 1.0f32) * t.number("DamageInstigatorPercentage"), 0.0f32)
+    }
+    if damage <= 0.0f32 && !s.on("bForceZeroDamageProcessing") { return 0.0f32 }
+    if by is .Some(a) { srv.mark_structure_hit(a, team, their_team, t) }
+    srv.wake_defenders(si, by, damage, s)
+    let id = srv.structures.structures[si].structure_id
+    let left = srv.structures.structures[si].health - damage
+    // Burning or gas tells clients only once enough of it has added up.
+    let most = srv.structures.structures[si].max_health
+    let told = srv.structure_health_told.lookup(id) ?? most
+    let quiet = t.on("bIsPassiveDamage") && std.f32.abs(told - left) / std.f32.max(most, 1.0f32) < s.number("PassiveDamageHealthReplicationPercentInterval")
+    let me = srv.structures.structures[si].actor_guid
+    let causer = if by is .Some(a) { srv.known_as(a) } else { NetworkGuid.invalid() }
+    let type_guid = if weapon.type_package.is_empty() { NetworkGuid.invalid() } else { srv.group_class_guid(weapon.type_package) }
+    let args = [RepPropValue.Float { v: damage }, event_of(shape, damage, type_guid, me), .Object { v: causer }, .Object { v: causer }].to_vec()
+    if !quiet {
+        srv.structure_health_told.insert(id, left)
+        let _ = srv.say_of_structure(si, call_for(shape, false), args)
+    }
+    if left <= 0.0f32 {
+        srv.log_structure_end(si, by)
+        if their_team != team && by.is_some() && srv.core_death_actor() { let _ = srv.say_of_structure(si, "NetSpawnCoreStructureDeathActor", Vec.new<RepPropValue>()) }
+        let _ = srv.say_of_structure(si, call_for(shape, true), args)
+        let _ = srv.structure_health_told.remove(id)
+    }
+    if damage > 0.0f32 {
+        srv.damage_structure(si, damage)
+        if by is .Some(a) { srv.structure_strikes_back(a, damage, weapon.type_ancestry, s) }
+    }
+    damage
+}
+
+/// Takes structure `si` down with all that stood on it, which falls as if struck. `broken` when it was not hit but should
+/// still break for those who see it. What containers held is left in a bag.
+/// @derived ShooterGameServer.pdb APrimalStructure::PlayDying (0x009442d0) Die(1000000, UDamageType) of StructuresPlacedOnFloor and ReprocessTree, APrimalStructureItemContainer::PlayDying (0x009c1810)
+fn ArkServer.bring_down(mut srv: ArkServer, si: u64, broken: bool) needs { std.sys.Fs } {
+    let down = srv.structures.collapse(si)
+    for k in 0..down.len() {
+        if down[k] != si || broken {
+            let nobody = NetworkGuid.invalid()
+            let _ = srv.say_of_structure(down[k], "PlayDyingGeneric", [RepPropValue.Float { v: FELL_WITH_FLOOR }, event_of(.General, 1.0f32, nobody, nobody), .Object { v: nobody }, .Object { v: nobody }])
+        }
+        srv.spill_structure_inventory(down[k])
+    }
+}
+
+/// A structure that hurts whoever strikes it, as spikes and thorns do.
+/// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0) bReturnDamageOnHitFromPawn, ReturnDamageExcludeIncomingTypes, ReturnDamageOnlyForIncomingTypes, ReturnDamageAmount, ReturnDamageType
+priv fn ArkServer.structure_strikes_back(mut srv: ArkServer, by: u64, damage: f32, types: Vec<str>, s: ClassSettings) needs { std.sys.Fs } {
+    if !s.on("bReturnDamageOnHitFromPawn") || damage <= 0.0f32 || types.is_empty() || srv.gameplay.is_dead[by] != 0u8 { return }
+    let except = s.list("ReturnDamageExcludeIncomingTypes")
+    for i in 0..except.len() { if types.contains(ascii_lower_str(package_of_class_path(except[i].as_text()))) { return } }
+    let only = s.list("ReturnDamageOnlyForIncomingTypes")
+    if !only.is_empty() {
+        let fits = for i in 0..only.len() { if types.contains(ascii_lower_str(package_of_class_path(only[i].as_text()))) { break true } } else { false }
+        if !fits { return }
+    }
+    let armor = load_armor_facts(srv.dino_registry.roots, package_of_class_path(s.text("ReturnDamageType")))
+    let amount = s.number("ReturnDamageAmount")
+    let dealt = if armor.physical { armor_reduce(mut srv.gameplay, by, amount) } else { amount }
+    let _ = srv.take_blow(by, -1i32, dealt, 0.0f32, 0.0f32, package_of_class_path(s.text("ReturnDamageType")), .None)
+}
+
+/// The marker on the screen of a survivor whose shot struck a structure.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::TakeDamage (0x00a6d0a0) bDisplayHitMarker, bAllowHitMarkers, AreTribesAllied, PlayHitMarkerStructureAlly
+priv fn ArkServer.mark_structure_hit(mut srv: ArkServer, ai: u64, team: i32, by: i32, t: ClassSettings) {
+    if !t.on("bDisplayHitMarker") { return }
+    if !srv.mode_flag("ServerSettings", "AllowHitMarkers", true) { return }
+    let .Some(pi) = srv.peer_of(ai) else { return }
+    let _ = srv.send_pc_rpc(pi, if team == by || srv.tribes_allied(team, by) { "PlayHitMarkerStructureAlly" } else { "PlayHitMarkerStructure" }, Vec.new<RepPropValue>())
+}
+
+/// Whether the game's data names something to show where an enemy's structure fell.
+/// @derived ShooterGameServer.pdb UPrimalGameData::ActorToSpawnUponEnemyCoreStructureDeath
+priv fn ArkServer.core_death_actor(mut srv: ArkServer) -> bool needs { std.sys.Fs } {
+    !srv.settings_of("/Game/PrimalEarth/CoreBlueprints/PrimalGameData_BP").text("ActorToSpawnUponEnemyCoreStructureDeath").is_empty()
+}
+
+/// Creatures of the owner's near a structure that calls for help turn on whoever hurts it, less from afar.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::TakeDamage (0x00a6d0a0) bDamageNotifyTeamAggroAI, DamageNotifyTeamAggroRange, (1 - distance / range) ^ DamageNotifyTeamAggroRangeFalloff, AddToAggro(damage / GetMaxHealth * DamageNotifyTeamAggroMultiplier)
+priv fn ArkServer.wake_defenders(mut srv: ArkServer, si: u64, by: Option<u64>, damage: f32, s: ClassSettings) {
+    let .Some(a) = by else { return }
+    if !s.on("bDamageNotifyTeamAggroAI") { return }
+    let st = srv.structures.structures[si]
+    let at = Vec3.new(st.x, st.y, st.z)
+    let team = st.owner_tribe_id
+    let range = s.number("DamageNotifyTeamAggroRange")
+    for i in 0..srv.gameplay.len() {
+        if srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.targeting_team[i] != team || srv.gameplay.is_dead[i] != 0u8 { continue }
+        let far = std.f32.sqrt(Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]).sub(at).len_sq())
+        if far >= range { continue }
+        let near = std.f32.pow(1.0f32 - far / range, s.number("DamageNotifyTeamAggroRangeFalloff"))
+        let list = srv.gameplay.aggro[i]
+        list.add(a.to_i32(), damage / std.f32.max(srv.actors.max_health[i], 1.0f32) * s.number("DamageNotifyTeamAggroMultiplier") * near)
+        srv.gameplay.aggro[i] = list
+    }
+}
+
+/// What the owner's tribe and the destroyer's read of it.
+/// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0) AddToTribeLog, bTribeLogDestroyedEnemyStructures
+priv fn ArkServer.log_structure_end(mut srv: ArkServer, si: u64, by: Option<u64>) needs { std.sys.Fs } {
+    let team = srv.structures.structures[si].owner_tribe_id
+    if team < TEAM_KEPT_IN_LOGS { return }
+    let name = srv.structure_settings(srv.structures.structures[si].kind).text("DescriptiveName")
+    let red = "<RichColor Color=\"1, 0, 0, 1\">"
+    let .Some(a) = by else {
+        if team > TEAM_OF_TRIBES { srv.add_tribe_log(team, "${red}Your '$name' was destroyed!</>") }
+        return
+    }
+    let who = srv.name_in_logs(a)
+    let their_tribe = if a < srv.metadata.len() { srv.metadata[a].tribe_name.clone() } else { "" }
+    let theirs = srv.gameplay.targeting_team[a]
+    if team > TEAM_OF_TRIBES {
+        let line = if !srv.mode_flag("ServerSettings", "TribeLogDestroyedEnemyStructures", false) { "${red}Your '$name' was destroyed!</>" }
+            else if their_tribe.is_empty() { "${red}$who destroyed your '$name'!</>" } else { "${red}$who ($their_tribe) destroyed your '$name'!</>" }
+        srv.add_tribe_log(team, line)
+    }
+    if theirs > TEAM_OF_TRIBES && theirs != team {
+        let owner = srv.structures.structures[si].owner_name.clone()
+        srv.add_tribe_log(theirs, "<RichColor Color=\"1, 0.75, 0.3, 1\">$who destroyed their '$name ($owner)')!</>")
+    }
+}

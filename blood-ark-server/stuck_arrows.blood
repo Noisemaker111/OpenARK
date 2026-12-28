@@ -58,7 +58,7 @@ fn ArkServer.stick_arrow(mut srv: ArkServer, pickup: ArrowPickup, at: Vec3, acto
 /// Hands each stuck arrow to the nearest conscious survivor whose body its pickup sphere touches. One in a
 /// conscious creature or survivor waits, and one whose body is gone goes with it.
 /// @derived ShooterGameServer.pdb APrimalProjectileArrow::PickUpCheck_Implementation (0x0087f900), PickedUp_Implementation (0x00880180)
-fn ArkServer.step_stuck_arrows(mut srv: ArkServer, dt: f32) {
+fn ArkServer.step_stuck_arrows(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     let i = 0u64
     while i < srv.ranged.stuck.len() {
         let arrow = srv.ranged.stuck[i]

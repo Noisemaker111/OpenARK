@@ -1,6 +1,6 @@
 # Dino Books
 
-> **Scope:** Frozen live-mod shims (`ark-render` / `livemods`) for stock `ShooterGame.exe` / `ShooterGameServer`. Active Mod Studio preview/packing work lives in `openark-blood-studio/`. Its server half is also written in Blood, in `blood-mods/dino-books/`, and runs in Mod Studio's local world; stock ARK still runs the Rust until it loads that library too (`docs/blood-mods.md`).
+> **Scope:** Frozen live-mod shims (`ark-render` / `livemods`) for stock `ShooterGame.exe` / `ShooterGameServer`. Active Mod Studio preview/packing work lives in `openark-blood-studio/`. It is also written in Blood, in `blood-mods/dino-books/`, and runs in Mod Studio's local world: the server's half (`library.blood`) and, on the client, its keys, clicks and pages (`reader.blood`, `sheets.blood`), with drawing the book, learning and pings still to come; stock ARK still runs the Rust until it loads that library too (`docs/blood-mods.md`).
 
 A survivor carries tamed dinos in a book and deploys them onto a rune on the ground. Off by default
 (`enabled` in `spell-book.json`); turning it on for a live server is Jon's call. Code still says
@@ -146,9 +146,29 @@ else that takes a dino out of a world and puts it back needs the same calls
 | Give it back | `UPrimalItem::CreateFromBytes`, `UPrimalInventoryComponent::AddItemObjectEx(item, bEquipItem)` | A fresh spawn has the species' default items: remove those of a saved class first. |
 | Platform saddle | every `APrimalStructure` on it names the dino in `SaddleDino` | `SaddledStructures` is not reflected. A dino with anything built on it is not taken. |
 
-Placing runs `InitDownloadedTamedDino`, which starts a new mating wait and rewrites `UploadedFromServerName`, and the
-save bytes do not hold `TamedAtTime`. The book keeps all three and puts them back (`apply_after_spawn`): a dino ready
-to mate stays ready, another waits only what it had left. Mating and taming run on `UWorld::TimeSeconds`.
+Placing runs `InitDownloadedTamedDino`, which starts a new mating wait and rewrites `UploadedFromServerName`; the book
+keeps both and puts them back (`apply_after_spawn`).
+
+### What the save bytes leave out
+
+`GetDinoData` writes only the fields marked for it (`UProperty::ShouldSerializeValue`, flag `CPF_SaveData`). A world
+save writes more (`CPF_SaveGame`): the pregnancy and its egg, the orders, the tribe's ranks, whom it follows, its
+paint, the kind of cuddle a baby asks for. `spell_book/kept.rs`, and `kept.blood` in the book our own server runs,
+reads every field either of them writes, off the dino's own class and its own parts, whatever the species or mod, and
+puts back what the game does not hold once it has made the dino again. What it leaves out is listed there by name with
+the reason.
+
+- **Whom it follows, and who follows it**, is found again by dino or survivor id. When the leader is still in a book,
+  the follower waits and falls in as the leader is placed.
+- **Paint** is a picture in the map's `ServerPaintingsCache`, not a field. The vault keeps a copy (`d/<id>.pnt`), so it
+  comes along to another map.
+- **Times** run on the map's clock. A mating wait and a pregnancy go on in the book, so a mother kept past her time gives
+  birth when placed. A baby does not grow there, and what `STANDS_STILL` lists waits with it. On another map every time
+  is moved to that map's clock.
+- **Links to things that stay behind** come back only on the same map, and how it clung to a wall never does.
+- Records written before this hold some orders and no pregnancy: those orders are put back, and that pregnancy starts over.
+- `bash tools/mod-check.sh` stores and places one of every creature the server has with every saved field filled in,
+  compares its whole save record, and prints each field that differs with the reason.
 
 The book takes no dino with a rider, a passenger, a carried creature, or while it is carried. If the
 bag cannot be made, or a saved saddle will not go back on, the dino stays where it was (world or book)

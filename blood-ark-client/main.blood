@@ -1422,7 +1422,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         }
     }
 
-    let max_prop_slots = 1880u32
+    let max_prop_slots = WORLD_SLOTS
     for ui in 0..umap_rels.len() {
         if slot >= max_prop_slots { break }
         let up = std.path.join(dirs.seekfree_root, umap_rels[ui])
@@ -1432,6 +1432,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
         let props_res = try load_seekfree_umap_instanced_props_validated(
             up, dirs.content_root, cfg.center_ue_x, cfg.center_ue_y, cfg.prop_radius_uu,
             terrain.origin_ue_z, 0.01f32, cfg.max_tex, max_meshes_here, 4500u64, terrain,
+            detail_view_share(cfg.ue_fov_deg, cfg.width.to_f32(), cfg.height.to_f32()),
         )
         if props_res is .Ok(wp) {
             sublevels_loaded += 1u64
@@ -2368,6 +2369,8 @@ pub fn main() -> u8 {
         }
         if cmd == "truth-probe" { return cmd_truth_probe(args.view_of()) }
         if cmd == "stock-answers" { return cmd_stock_answers(args) }
+        if cmd == "cue-files" { return if args.len() < 3u64 { 2u8 } else { cmd_cue_files(args[1], args[2]) } }
+        if cmd == "world" { return provide { std.Unsafe } { provide { OwnCode, blood_mod_host.Libraries, blood_mod_host.ModCalls } { cmd_world(args) } } }
         if dispatch_slice_cmd(cmd, args.view_of()) is .Some(rc) { return rc }
         if cmd == "island" {
             let cfg = IslandConfig {

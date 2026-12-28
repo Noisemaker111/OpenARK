@@ -20,11 +20,11 @@ pub fn ark_mod_ask(host: u64, question: [u8], mut answer: [u8]) -> u64 {
     provide { std.sys.Host } { provide { std.Unsafe } {
         let a = std.hot.box_take<Asked>(host)
         if question.len() > 0u64 {
-            let said = match a.srv.answer_mod(a.place, blood_mod.unpack_words(question) ?? Vec.new<str>()) {
+            let said = match a.srv.answer_mod(a.place, blood_mod_host.unpack_words(question) ?? Vec.new<str>()) {
                 .Ok(words) => { let all = ["ok"].to_vec(); for w in words { all.push(w.clone()) }; all }
                 .Err(why) => ["no", why.clone()].to_vec()
             }
-            a.answer = blood_mod.pack_words(said)
+            a.answer = blood_mod_host.pack_words(said)
         }
         let size = a.answer.len()
         if size <= answer.len() { for i in 0..size { answer[i] = a.answer.view_of()[i] } }
@@ -47,7 +47,7 @@ pub fn RunningMods.start(paths: Vec<str>, folder: str) -> Result<RunningMods, st
     let nobody = ArkServer.new("", "", 0u16, WorldActor.SoA.with_capacity(0u64))
     r.host = std.hot.box_new<Asked>(Asked { srv: move nobody, place: ModPlace { boot: "${std.sys.Clock.wall().ns}", folder: folder.clone() }, answer: std.bytes.Bytes.new() })
     for path in paths {
-        let library = blood_mod_host.ModLibrary.open(path) catch { blood_mod_host.ModLoadError { why } => return .Err(why.clone()) }
+        let library = blood_mod_host.ModLibrary.open(path, "server") catch { blood_mod_host.ModLoadError { why } => return .Err(why.clone()) }
         r.mods.push(RunningMod { library, path: path.clone(), built: built_at(path) })
     }
     .Ok(move r)
@@ -57,7 +57,7 @@ pub fn RunningMods.start(paths: Vec<str>, folder: str) -> Result<RunningMods, st
 pub fn RunningMods.step(mut r: RunningMods, mut srv: ArkServer) needs { blood_mod_host.Libraries, blood_mod_host.ModCalls, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.Unsafe } {
     if r.mods.is_empty() { return }
     let now = std.sys.Clock.now() / 1_000_000u64
-    if now >= r.looked + 200u64 {
+    if now >= r.looked + 50u64 {
         r.looked = now
         for m in mut r.mods {
             let built = built_at(m.path)

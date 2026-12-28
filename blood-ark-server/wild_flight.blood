@@ -254,8 +254,8 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
 /// A flyer killed or knocked out in the air drops to the ground.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysFalling, UPhysicsSettings DefaultGravityZ
 @budget(max_heap_allocs: 0)
-fn fall_from_flight(mut actors: WorldActor.SoA, collision: CollisionWorld, i: u64, dt: f32) {
-    let vz = actors.vz[i] + GRAVITY_Z * dt
+fn fall_from_flight(mut actors: WorldActor.SoA, collision: CollisionWorld, i: u64, gravity: f32, dt: f32) {
+    let vz = actors.vz[i] + GRAVITY_Z * gravity * dt
     let z = actors.pz[i] + vz * dt
     let ground = collision.ground_z_at(actors.px[i], actors.py[i], actors.pz[i] + 60.0f32, actors.floor_z[i])
     if z <= ground {

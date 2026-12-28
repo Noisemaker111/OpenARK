@@ -54,6 +54,7 @@ fn calm(mut gp: ActorGameplay.SoA, i: u64) {
 /// One order to one tame. `target` is an actor row for attack orders.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TamedProcessOrder, APrimalDinoCharacter::ProcessOrderAttackTarget
 pub fn order_dino(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, whistler: u64, order: u8, target: i32) {
+    if !gp.tame[i].orderable { return }
     if order == ORDER_PASSIVE || order == ORDER_NEUTRAL || order == ORDER_PASSIVE_FLEE {
         gp.stance[i] = if order == ORDER_NEUTRAL { STANCE_NEUTRAL } else { STANCE_PASSIVE }
         gp.passive_flee[i] = if order == ORDER_PASSIVE_FLEE { 1u8 } else { 0u8 }
@@ -99,6 +100,7 @@ priv fn halt(mut actors: WorldActor.SoA, i: u64) {
 /// Sends one tame to a spot; it stops following.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ProcessOrderMoveTo
 pub fn order_move(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, to: Vec3) {
+    if !gp.tame[i].orderable { return }
     halt(mut actors, i)
     gp.follow_target_idx[i] = -1i32
     gp.target_actor_idx[i] = -1i32
@@ -189,9 +191,14 @@ pub fn ArkServer.handle_stance_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
             if hears_whistle(srv.actors, srv.gameplay, i, me) && srv.group_allows(srv.player_id(pi), i) { heard.push(i) }
         }
     }
+    // The caller sees where they pointed, whoever obeyed.
+    if !heard.is_empty() {
+        if name == "ServerCallMoveTo" { srv.answer_whistle(pi, me, "ClientOrderedMoveTo", [RepPropValue.Vector { v: to }].to_vec()) }
+        if name == "ServerCallAttackTarget" { srv.answer_whistle(pi, me, "ClientOrderedAttackTarget", [rpc.args[0].clone()].to_vec()) }
+    }
     for k in 0..heard.len() {
         if name == "ServerCallMoveTo" { order_move(mut srv.actors, mut srv.gameplay, heard[k], to) }
-        else { order_dino(mut srv.actors, mut srv.gameplay, heard[k], me, order, target) }
+        else if srv.rank_allows_tame(pi, heard[k], false) { order_dino(mut srv.actors, mut srv.gameplay, heard[k], me, order, target) }
     }
     true
 }

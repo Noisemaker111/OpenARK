@@ -1,0 +1,89 @@
+/// Taming a creature that stays awake: fed by hand from the last hot bar slot, losing it when left hungry or hurt.
+namespace blood_ark_server
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse case 0x9d
+pub const MULTI_USE_WAKING_FEED: i32 = 157i32
+
+/// A wild creature on its feet that somebody has started to tame.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::IsWakingTame, bIsWakingTame
+pub fn is_waking_tame(gp: ActorGameplay.SoA, i: u64) -> bool {
+    gp.tame[i].waking && gp.is_tamed[i] == 0u8 && gp.unconscious[i] == 0u8 && gp.is_dead[i] == 0u8 && gp.taming_team_id[i] > 0i32
+}
+
+/// Forgets what has been fed: the creature is nobody's again.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateWakingTame, APrimalDinoCharacter::TakeDamage SetCharacterStatusTameable(false)
+pub fn end_waking_tame(mut gp: ActorGameplay.SoA, i: u64) {
+    gp.taming_affinity[i] = 0.0f32
+    gp.tame_ineffectiveness[i] = 0.0f32
+    gp.taming_effectiveness[i] = gp.tame[i].effectiveness(0.0f32)
+    gp.taming_team_id[i] = 0i32
+    gp.owner_actor_idx[i] = -1i32
+}
+
+/// A hungry creature loses its trust, faster the more it needs.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateWakingTame WakingTameAffinityDecreaseFoodPercentage, TamingAffinityNoFoodDecreasePercentageSpeed * 0.4
+@budget(max_heap_allocs: 0)
+pub fn step_waking_tame(mut gp: ActorGameplay.SoA, i: u64, dt: f32) {
+    if !is_waking_tame(gp, i) || !(gp.max_food[i] > 0.0f32) || gp.food[i] / gp.max_food[i] >= gp.tame[i].waking_hungry_below { return }
+    let left = gp.taming_affinity[i] - gp.required_tame_affinity[i] * gp.tame[i].no_food_decay * 0.4f32 * dt
+    if left > 0.0f32 { gp.taming_affinity[i] = left } else { end_waking_tame(mut gp, i) }
+}
+
+/// The radial's feed on a creature that tames awake. False when ARK would not offer it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetMultiUseEntries entry 0x9d (bSupportWakingTame, bPreventWakingTameFeeding, AllowWakingTame, WakingTameMaxDistance, MinPlayerLevelForWakingTame), APrimalDinoCharacter::TryMultiUse case 0x9d ConsumeInventoryFoodItem, WakingTameFoodAffinityMultiplier
+pub fn ArkServer.feed_waking_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64) -> bool needs { std.sys.Fs } {
+    if me >= srv.inventories.len() || me >= srv.gameplay.len() || di >= srv.gameplay.len() || di >= srv.actors.len() { return false }
+    let p = srv.gameplay.tame[di]
+    let team = srv.gameplay.targeting_team[me]
+    if !p.waking || srv.gameplay.is_tamed[di] != 0u8 || srv.gameplay.is_dead[di] != 0u8 || srv.gameplay.unconscious[di] != 0u8 { return false }
+    if srv.gameplay.required_tame_affinity[di] <= 0.0f32 || srv.gameplay.target_actor_idx[di] >= 0i32 { return false }
+    if srv.gameplay.taming_team_id[di] > 0i32 && srv.gameplay.taming_team_id[di] != team { return false }
+    if srv.gameplay.base_level[me] + srv.gameplay.extra_level[me].to_i32() < p.waking_level { return false }
+    let dx = srv.actors.px[me] - srv.actors.px[di]
+    let dy = srv.actors.py[me] - srv.actors.py[di]
+    let dz = srv.actors.pz[me] - srv.actors.pz[di]
+    if !(dx * dx + dy * dy + dz * dz < p.waking_reach * p.waking_reach) { return false }
+    let species = srv.gameplay.species_id[di].to_u64()
+    if species >= srv.dino_rules.len() { return false }
+    let .Some(rules) = srv.dino_rules[species] else { return false }
+    let found: Option<(u64, DinoFood)> = for i in 0..srv.inventories[me].items.len() {
+        if srv.inventories[me].items[i].slot_index != CUDDLE_SLOT || srv.inventories[me].items[i].is_engram { continue }
+        let taken: Option<DinoFood> = for f in 0..rules.foods.len() {
+            if rules.foods[f].kind == srv.inventories[me].items[i].kind { break .Some(rules.foods[f]) }
+        } else { .None }
+        if taken is .Some(food) { break .Some((i, food)) }
+    } else { .None }
+    let .Some((at, food)) = found else { return false }
+    let id = srv.inventories[me].items[at].id
+    let units = std.num.max(std.num.min(srv.inventories[me].items[at].quantity, p.waking_stack), 1u32)
+
+    srv.gameplay.taming_team_id[di] = team
+    srv.gameplay.owner_actor_idx[di] = me.to_i32()
+    let before = srv.inventories[me].total_weight_modded(srv.workshop_mods)
+    let .Some((_, left, _)) = srv.inventories[me].remove_by_id(id, units) else { return false }
+    srv.apply_weight_delta(me, before, srv.inventories[me].total_weight_modded(srv.workshop_mods))
+    srv.tell_spent(.Actor { i: me }, [(id, left)].to_vec(), true)
+    srv.gameplay.food[di] = std.f32.min(srv.gameplay.food[di] + food.food * p.waking_food * units.to_f32(), srv.gameplay.max_food[di])
+    let gain = food.affinity * units.to_f32() * srv.multipliers.taming_speed_mult * 4.0f32 * p.waking_affinity
+    srv.gameplay.taming_affinity[di] = srv.gameplay.taming_affinity[di] + gain
+    srv.gameplay.tame_ineffectiveness[di] = srv.gameplay.tame_ineffectiveness[di] + p.ineffectiveness_by_affinity / gain
+    srv.gameplay.taming_effectiveness[di] = p.effectiveness(srv.gameplay.tame_ineffectiveness[di])
+    for q in 0..srv.peers.len() {
+        let _ = srv.send_dino_rpc(q, di, "FedWakingTameDino", Vec.new<RepPropValue>())
+    }
+    srv.show_dino_anim(di, rules.waking_eats.clone(), false)
+    srv.play_pickup(pi)
+
+    if srv.gameplay.taming_affinity[di] >= srv.gameplay.required_tame_affinity[di] {
+        let cnt = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }
+        complete_tame(mut srv.actors, mut srv.gameplay, di, srv.multipliers, mut cnt)
+        if species < srv.dino_anims.facts.len() && srv.dino_anims.facts[species] is .Some(a) { srv.show_dino_anim(di, a.won_awake.clone(), false) }
+        srv.name_tamer(di)
+        srv.tell_tamed(di)
+        srv.keep_base_maximums(di)
+        srv.tell_tame_maximums(di)
+        srv.gameplay.taming_team_id[di] = 0i32
+        srv.total_tames_completed += 1u64
+    }
+    true
+}

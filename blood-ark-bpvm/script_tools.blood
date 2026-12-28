@@ -1,0 +1,498 @@
+/// The small helpers scripts lean on: maths, cooldowns, lists of actors, shape traces, and the parts of an actor. Ported from
+/// UVictoryCore, UKismetMathLibrary, USceneComponent and AActor, function by function.
+namespace blood_ark_bpvm
+
+/// ARK's own gravity where a throw names none.
+/// @derived ShooterGameServer.pdb FProjectileArc::GetGravityZ (0x012746b0)
+priv const ARC_GRAVITY: f32 = -980.0f32
+
+fn has_script_tool(lower_name: str) -> bool {
+    match lower_name {
+        "setboolarrayelemtrue" | "setboolarrayelemfalse" | "objectischildof" | "iscooldowncomplete" | "usecooldown" | "isdistancegreaterthan"
+        | "clamprotaxis" | "getclassfname" | "arevector2dsequal" | "convertinttostringwithcommas" | "getarrayindicessorted_int" | "removerollfromrotator"
+        | "leadtargetposition" | "projectvectorontoinsideofsphere" | "projectlocationtoedgeofsphere" | "simplecurveinterpclampedvector" | "simplecurveinterpclampedlinearcolor"
+        | "evalprojectilearc" | "getprojectilearcpeaktime" | "sortactorsbydistancereturnnearest" | "getallplayerstarts" | "findnearbycharactersofclass"
+        | "addactortocustomactorlist" | "removeactorfromcustomactorlist" | "constructobjectbp" | "iscryopodnerfenabled" | "killtargetcharacterorstructure"
+        | "vtracespherebp_ignoreactorsarray" | "capsuletracesingleforobjects" | "capsuletracemultiforobjects" | "capsulesweepfast" | "capsuleoverlapactors_new" | "componentoverlapactors_new"
+        | "getmaxelement" | "vsizesquared2d" | "projectonto" | "wrapangle" | "randomintegerinrangefromstream" | "setrandomstreamseed"
+        | "randompointinboundingbox" | "vinterpto_constant_snapwithindist" | "bppointplaneproject"
+        | "getlifespan" | "clientmultiuse" | "forcedestroy" | "bpgetactoreyesviewpoint" | "settickfunctionenabled" | "addactorlocalrotation" | "getviewtarget"
+        | "componenthastag" | "k2_getcomponentscale" | "addworldoffset" | "addrelativelocation" | "addrelativerotation" | "addlocalrotation" | "setworldlocationandrotation" | "togglevisibility"
+        | "setcapsuleradius" | "setcapsulehalfheight" | "getscaledboxextent" | "unregistercomponentbp" | "reregisterallcomponents"
+        | "issplitscreen" | "isconsolebuild" | "hasplayerseengen2intro" | "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" | "settickgroupbp" | "addtickprerequisitecomponent" => true
+        _ => false
+    }
+}
+
+/// An angle brought into (-180, 180].
+/// @derived ShooterGameServer.pdb FRotator::NormalizeAxis
+priv fn turned(angle: f32) -> f32 {
+    let a = angle % 360.0f32
+    if a < 0.0f32 { a += 360.0f32 }
+    if a > 180.0f32 { a - 360.0f32 } else { a }
+}
+
+priv fn plus(a: Vec3, b: Vec3, by: f32) -> Vec3 { Vec3.new(a.x + b.x * by, a.y + b.y * by, a.z + b.z * by) }
+priv fn minus(a: Vec3, b: Vec3) -> Vec3 { Vec3.new(a.x - b.x, a.y - b.y, a.z - b.z) }
+
+/// `v` as a length of one, or nothing where it has none.
+/// @derived ShooterGameServer.pdb FVector::SafeNormal
+priv fn straight(v: Vec3) -> Vec3 {
+    let long = v.len_sq()
+    if long < 0.000_000_01f32 { Vec3.zero() } else { plus(Vec3.zero(), v, 1.0f32 / std.f32.sqrt(long)) }
+}
+
+/// A flag of a row, which grows to hold it.
+/// @derived ShooterGameServer.pdb UVictoryCore::SetBoolArrayElemTrue, SetBoolArrayElemFalse
+priv fn set_flag(mut args: Vec<Value>, to: bool) {
+    let at = arg_at(args, 1).as_i32()
+    if at < 0i32 || args.is_empty() { return }
+    let row: Vec<Value> = match args[0] { .Array(r) => r.clone(), _ => [] }
+    while row.len() <= at.to_u64() { row.push(.Bool(false)) }
+    row[at.to_u64()] = .Bool(to)
+    args[0] = .Array(move row)
+}
+
+/// The way a throw starts and what pulls on it.
+/// @derived ShooterGameServer.pdb FProjectileArc::GetStartDirection (0x01274670), FProjectileArc::GetGravityVector (0x01274720)
+priv fn arc_of(arc: Value) -> (Vec3, Vec3) {
+    let around = arc.get_struct_field("WorldRotation").as_rotator()
+    let own = arc.get_struct_field("OverrideGravityZ").as_f32()
+    let down = Vec3.new(0.0f32, 0.0f32, if own == 0.0f32 { ARC_GRAVITY } else { own })
+    (rotate_vector_by_rotator(arc.get_struct_field("StartDirection").as_vector(), around), if arc.get_struct_field("bApplyRotationToGravityDirection").as_bool() { rotate_vector_by_rotator(down, around) } else { down })
+}
+
+/// The first thing an upright capsule meets on its way: its two ends and its middle, whichever comes first.
+priv fn ArkNativeHost.capsule_hits(host: ArkNativeHost, start: Vec3, end: Vec3, radius: f32, half: f32, ignore: Vec<ObjectId>) -> Option<Value> {
+    let .Some(scene) = host.physics else { return .None }
+    let skip = Vec.new<u32>()
+    for i in 0..ignore.len() { skip.push(ignore[i].id.to_u32()) }
+    let reach = if half > radius { half - radius } else { 0.0f32 }
+    let first: Option<PhysicsHitResult> = .None
+    let at: [f32; 3] = [0.0f32, reach, -reach]
+    for i in 0..at.len() {
+        let up = Vec3.new(0.0f32, 0.0f32, at[i])
+        let .Some(hit) = scene.sweep_sphere(plus(start, up, 1.0f32), plus(end, up, 1.0f32), radius, skip) else { continue }
+        let sooner = match first { .Some(f) => hit.time < f.time, .None => true }
+        if sooner { first = .Some(hit) }
+    }
+    let .Some(hit) = first else { return .None }
+    let who: Option<ObjectId> = if hit.user_id != 0u32 { .Some(ObjectId { id: hit.user_id.to_u64() }) } else { .None }
+    .Some(make_hit_result_value(hit, who))
+}
+
+/// Actors around a point that are of a class, less some.
+priv fn ArkNativeHost.around(host: ArkNativeHost, at: Vec3, reach: f32, class: str, ignore: Vec<ObjectId>) -> Vec<Value> {
+    let (near, out) = (host.query_actors_in_radius(at, reach), Vec.new<Value>())
+    for i in 0..near.len() { if !obj_in_vec(ignore, near[i]) && (class.is_empty() || host.is_a(near[i], class)) { out.push(.Object(.Some(near[i]))) } }
+    out
+}
+
+/// A list of actors kept under a name, as a `CustomActorList` in the world.
+/// @derived ShooterGameServer.pdb UVictoryCore::AddActorToCustomActorList (0x0128c030)
+priv fn ArkNativeHost.custom_list(host: ArkNativeHost, tag: str) -> Option<ObjectId> {
+    let lists = host.find_actors_by_class("CustomActorList")
+    for i in 0..lists.len() { if eq_ignore_ascii_case(host.get_custom_tag(lists[i]) ?? "", tag) { return .Some(lists[i]) } }
+    .None
+}
+
+/// Turns a component by its owner's turn and its own.
+priv fn ArkNativeHost.turn_part(mut host: ArkNativeHost, part: ObjectId, own: Rotator) {
+    host.keep(part, "RelativeRotation", .Rotator(own))
+    let base = match host.get_owner(part) { .Some(o) => host.get_actor_rotation(o), .None => Rotator.zero() }
+    let (x, z) = (rotate_vector_by_rotator(rotate_vector_by_rotator(Vec3.new(1.0f32, 0.0f32, 0.0f32), own), base), rotate_vector_by_rotator(rotate_vector_by_rotator(Vec3.new(0.0f32, 0.0f32, 1.0f32), own), base))
+    host.set_actor_rotation(part, rotator_of_axes(x, z))
+}
+
+/// The turn that points forward along `x` with `z` up.
+/// @derived ShooterGameServer.pdb FMatrix::Rotator
+priv fn rotator_of_axes(x: Vec3, z: Vec3) -> Rotator {
+    let to = 57.295_776f32
+    let pitch = std.f32.atan2(x.z, std.f32.sqrt(x.x * x.x + x.y * x.y)) * to
+    let yaw = std.f32.atan2(x.y, x.x) * to
+    let side = rotate_vector_by_rotator(Vec3.new(0.0f32, 1.0f32, 0.0f32), Rotator.new(pitch, yaw, 0.0f32))
+    let up = rotate_vector_by_rotator(Vec3.new(0.0f32, 0.0f32, 1.0f32), Rotator.new(pitch, yaw, 0.0f32))
+    Rotator.new(pitch, yaw, std.f32.atan2(z.dot(side), z.dot(up)) * to)
+}
+
+/// `a` turned by `b` in its own frame.
+/// @derived ShooterGameServer.pdb USceneComponent::AddLocalRotation: FQuat(RelativeRotation) * FQuat(DeltaRotation)
+priv fn turned_within(a: Rotator, b: Rotator) -> Rotator {
+    let x = rotate_vector_by_rotator(rotate_vector_by_rotator(Vec3.new(1.0f32, 0.0f32, 0.0f32), b), a)
+    let z = rotate_vector_by_rotator(rotate_vector_by_rotator(Vec3.new(0.0f32, 0.0f32, 1.0f32), b), a)
+    rotator_of_axes(x, z)
+}
+
+/// @derived ShooterGameServer.pdb FRandomStream::MutateSeed: Seed = Seed * 196314165 + 907633515
+@overflow(wrap)
+priv fn next_seed(seed: u32) -> u32 { seed * 196_314_165u32 + 907_633_515u32 }
+
+/// The same 32 bits, read as the other kind of number.
+priv fn bits_of(n: i32) -> u32 { (n.to_i64() & 0xffff_ffffi64).to_u32() }
+priv fn int_of(n: u32) -> i32 { if n > 0x7fff_ffffu32 { (n.to_i64() - 0x1_0000_0000i64).to_i32() } else { n.to_i32() } }
+
+/// @derived ShooterGameServer.pdb UVictoryCore::exec*, UKismetMathLibrary::exec*, AActor::exec*, USceneComponent::exec*
+fn call_script_tool(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if !has_script_tool(lower_name) { return .None }
+    if host.free_tool(lower_name, mut args) is .Some(given) { return .Some(given) }
+    let .Some(id) = target else { return .Some(.None) }
+    .Some(host.part_tool(id, lower_name, mut args))
+}
+
+/// The helpers that belong to no object.
+priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    .Some(match lower_name {
+        "setboolarrayelemtrue" => { set_flag(mut args, true); .None }
+        "setboolarrayelemfalse" => { set_flag(mut args, false); .None }
+        // @derived ShooterGameServer.pdb UVictoryCore::ObjectIsChildOf
+        "objectischildof" => {
+            let class = class_arg_name(arg_at(args, 1))
+            .Some(.Bool(match first.as_object() {
+                .Some(o) => !class.is_empty() && (if arg_at(args, 2).as_bool() { eq_ignore_ascii_case(host.memory.get_class_name(o) ?? "", class) } else { host.is_a(o, class) })
+                .None => false
+            }))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::IsCooldownComplete (0x01292890)
+        "iscooldowncomplete" => { let last = arg_at(args, 1).as_f64(); .Some(.Bool(arg_at(args, 2).as_f64() < host.world_time - last || last == 0.0)) }
+        "usecooldown" => { if args.len() > 1 { args[1] = .Double(host.world_time) }; .None }
+        // @derived ShooterGameServer.pdb UVictoryCore::IsDistanceGreaterThan
+        "isdistancegreaterthan" => { let far = arg_at(args, 2).as_f32(); .Some(.Bool(minus(first.as_vector(), arg_at(args, 1).as_vector()).len_sq() > far * far)) }
+        // @derived ShooterGameServer.pdb UVictoryCore::ClampRotAxis
+        "clamprotaxis" => {
+            let (from, to, most) = (first.as_f32(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_f32())
+            let by = turned(to - from)
+            .Some(.Float(if std.f32.abs(by) < most { to } else if by > 0.0f32 { turned(from + most) } else { turned(from - most) }))
+        }
+        "getclassfname" => .Some(.Name(class_arg_name(first)))
+        "arevector2dsequal" => { let (a, b) = (as_vector2d(first), as_vector2d(arg_at(args, 1))); .Some(.Bool(a.0 == b.0 && a.1 == b.1)) }
+        // @derived ShooterGameServer.pdb UVictoryCore::ConvertIntToStringWithCommas
+        "convertinttostringwithcommas" => {
+            let n = first.as_i32()
+            let (text, out) = ("$n", "")
+            let start = if n < 0i32 { 1u64 } else { 0u64 }
+            for i in 0..text.len() {
+                if i > start && (text.len() - i) % 3u64 == 0u64 { out = "$out," }
+                out = "$out${text[i..i + 1u64]}"
+            }
+            .Some(.Str(move out))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetArrayIndicesSorted
+        "getarrayindicessorted_int" => {
+            let row: Vec<Value> = match first { .Array(r) => r.clone(), _ => [] }
+            let (down, order) = (arg_at(args, 1).as_bool(), Vec.new<u64>())
+            for i in 0..row.len() {
+                let at = order.len()
+                while at > 0u64 && (if down { row[order[at - 1u64]].as_i32() < row[i].as_i32() } else { row[order[at - 1u64]].as_i32() > row[i].as_i32() }) { at -= 1u64 }
+                order.insert(at, i) catch { std.NotFound { .. } => {} }
+            }
+            let out: Vec<Value> = []
+            for i in 0..order.len() { out.push(.Int(order[i].to_i32())) }
+            .Some(.Array(move out))
+        }
+        "removerollfromrotator" => { let r = first.as_rotator(); .Some(.Rotator(Rotator.new(r.pitch, r.yaw, 0.0f32))) }
+        // @derived ShooterGameServer.pdb UVictoryCore::LeadTargetPosition
+        "leadtargetposition" => {
+            let (from, speed, at, going) = (first.as_vector(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_vector(), arg_at(args, 3).as_vector())
+            let away = minus(at, from)
+            let (a, b) = (going.len_sq() - speed * speed, going.dot(away) * 2.0f32)
+            let inside = b * b - a * 4.0f32 * away.len_sq()
+            if inside <= 0.0f32 { return .Some(.Some(.Vector(at))) }
+            let (middle, spread) = (-b / (a * 2.0f32), std.f32.sqrt(inside) / (a * 2.0f32))
+            let (soon, late) = (middle - spread, middle + spread)
+            .Some(.Vector(plus(at, going, if late < soon && late > 0.0f32 { late } else { soon })))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::ProjectVectorOntoInsideOfSphere: what would leave the ball slides along it
+        "projectvectorontoinsideofsphere" => {
+            let (going, at, middle) = (first.as_vector(), arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector())
+            let out = minus(at, middle)
+            if out.len_sq() == 0.0f32 { return .Some(.Some(.Vector(going))) }
+            // Asked to look, it leaves a move back inside as it is.
+            if arg_at(args, 3).as_bool() && out.dot(going) <= 0.0f32 { return .Some(.Some(.Vector(going))) }
+            let n = straight(out)
+            .Some(.Vector(plus(going, n, -going.dot(n))))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::ProjectLocationToEdgeOfSphere: out flag, point, middle, radius, only inside, flat
+        "projectlocationtoedgeofsphere" => {
+            let (at, middle, radius) = (arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector(), arg_at(args, 3).as_f32())
+            let away = minus(at, middle)
+            if arg_at(args, 5).as_bool() { away.z = 0.0f32 }
+            let moves = radius != 0.0f32 && !(arg_at(args, 4).as_bool() && away.len_sq() >= radius * radius)
+            if !args.is_empty() { args[0] = .Bool(moves) }
+            if !moves { return .Some(.Some(.Vector(at))) }
+            let way = straight(away)
+            .Some(.Vector(plus(middle, if way.len_sq() == 0.0f32 { Vec3.new(1.0f32, 0.0f32, 0.0f32) } else { way }, radius)))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::SimpleCurveInterpClampedVector
+        "simplecurveinterpclampedvector" => {
+            let (a, b, share, curve) = (first.as_vector(), arg_at(args, 1).as_vector(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_u8())
+            .Some(.Vector(Vec3.new(simple_curve_interp_clamped(a.x, b.x, share, curve), simple_curve_interp_clamped(a.y, b.y, share, curve), simple_curve_interp_clamped(a.z, b.z, share, curve))))
+        }
+        "simplecurveinterpclampedlinearcolor" => {
+            let (a, b, share, curve) = (as_linear_color(first), as_linear_color(arg_at(args, 1)), arg_at(args, 2).as_f32(), arg_at(args, 3).as_u8())
+            .Some(make_linear_color(simple_curve_interp_clamped(a.0, b.0, share, curve), simple_curve_interp_clamped(a.1, b.1, share, curve), simple_curve_interp_clamped(a.2, b.2, share, curve), simple_curve_interp_clamped(a.3, b.3, share, curve)))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::EvalProjectileArc
+        "evalprojectilearc" => {
+            let (arc, t) = (arg_at(args, 1), arg_at(args, 2).as_f32())
+            let (way, pull) = arc_of(arc)
+            .Some(.Vector(plus(plus(arc.get_struct_field("StartLocation").as_vector(), way, arc.get_struct_field("LaunchSpeed").as_f32() * t), pull, 0.5f32 * t * t)))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetProjectileArcPeakTime
+        "getprojectilearcpeaktime" => {
+            let arc = arg_at(args, 1)
+            let way = straight(arc.get_struct_field("StartDirection").as_vector())
+            let lean = clamp_f32_safe(way.dot(straight(Vec3.new(way.x, way.y, 0.0f32))), -1.0f32, 1.0f32)
+            let own = arc.get_struct_field("OverrideGravityZ").as_f32()
+            .Some(.Float(std.f32.abs(arc.get_struct_field("LaunchSpeed").as_f32() * std.f32.sin(std.f32.acos(lean)) / (if own == 0.0f32 { ARC_GRAVITY } else { own }))))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::SortActorsByDistanceReturnNearest (0x0129ef00)
+        "sortactorsbydistancereturnnearest" => {
+            let (from, drop) = (first.as_vector(), arg_at(args, 2).as_bool())
+            let row: Vec<Value> = match arg_at(args, 1) { .Array(r) => r.clone(), _ => [] }
+            let (near, far) = (Vec.new<Value>(), Vec.new<f32>())
+            for i in 0..row.len() {
+                let away = match row[i].as_object() { .Some(o) => minus(host.get_actor_location(o), from).len_sq(), .None => if drop { continue } else { std.f32.MAX } }
+                let at = far.len()
+                while at > 0u64 && far[at - 1u64] > away { at -= 1u64 }
+                far.insert(at, away) catch { std.NotFound { .. } => {} }
+                near.insert(at, row[i].clone()) catch { std.NotFound { .. } => {} }
+            }
+            let nearest: Option<ObjectId> = if near.is_empty() { .None } else { near[0].as_object() }
+            if args.len() > 1 { args[1] = .Array(move near) }
+            .Some(.Object(nearest))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetAllPlayerStarts AWorldSettings::ActorLists
+        "getallplayerstarts" => {
+            let (starts, out) = (host.find_actors_by_class("PlayerStart"), Vec.new<Value>())
+            for i in 0..starts.len() { out.push(.Object(.Some(starts[i]))) }
+            .Some(.Array(move out))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::FindNearbyCharactersOfClass (0x01288f90): none when both kinds are left out
+        "findnearbycharactersofclass" => {
+            let (class, players, dinos) = (class_arg_name(arg_at(args, 3)), arg_at(args, 4).as_bool(), arg_at(args, 5).as_bool())
+            if class.is_empty() || (players && dinos) { return .Some(.Some(.Array([]))) }
+            let (all, out) = (host.around(arg_at(args, 1).as_vector(), arg_at(args, 2).as_f32(), class, []), Vec.new<Value>())
+            for i in 0..all.len() {
+                let .Some(o) = all[i].as_object() else { continue }
+                if (players && host.is_player(o)) || (dinos && host.is_dino(o)) { continue }
+                out.push(all[i].clone())
+            }
+            .Some(.Array(move out))
+        }
+        "addactortocustomactorlist" => {
+            let tag = arg_at(args, 1).as_str_value()
+            let .Some(one) = arg_at(args, 2).as_object() else { return .Some(.None) }
+            let list = match host.custom_list(tag) {
+                .Some(l) => l
+                .None => {
+                    if !arg_at(args, 3).as_bool() { return .Some(.None) }
+                    let l = host.spawn_actor_at("CustomActorList", Vec3.zero(), .None)
+                    host.set_custom_tag(l, tag)
+                    l
+                }
+            }
+            let row: Vec<Value> = match host.held(list, "ActorList") { .Array(r) => r.clone(), _ => [] }
+            row.push(.Object(.Some(one)))
+            host.keep(list, "ActorList", .Array(move row))
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::RemoveActorFromCustomActorList (0x0128c350)
+        "removeactorfromcustomactorlist" => {
+            let (.Some(one), .Some(list)) = (arg_at(args, 2).as_object(), host.custom_list(arg_at(args, 1).as_str_value())) else { return .Some(.Some(.Bool(false))) }
+            let row: Vec<Value> = match host.held(list, "ActorList") { .Array(r) => r.clone(), _ => [] }
+            for i in 0..row.len() { if row[i].as_object() == .Some(one) { let _ = row.swap_remove(i) catch { std.NotFound { .. } => break }; break } }
+            host.keep(list, "ActorList", .Array(move row))
+            .Some(.Bool(true))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::ConstructObjectBP (0x01291d00)
+        "constructobjectbp" => {
+            let class = class_arg_name(first)
+            if class.is_empty() { return .Some(.Some(.Object(.None))) }
+            let named = arg_at(args, 2).as_str_value()
+            let made = host.memory.spawn_object(if named.is_empty() || eq_ignore_ascii_case(named, "None") { class.clone() } else { named }, class)
+            if arg_at(args, 1).as_object() is .Some(outer) { host.set_owner(made, outer) }
+            .Some(.Object(.Some(made)))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::IsCryopodNerfEnabled (0x01292520), AShooterGameMode::InitOptions
+        "iscryopodnerfenabled" => {
+            let names: [(str, str); 3] = [("CryopodNerfDamageMult", "CryopodNerfDamageMult"), ("CryopodNerfDuration", "CryopodNerfDuration"), ("CryopodNerfIncomingDamageMultPercent", "CryopodNerfIncomingDamageMultPercent")]
+            for i in 0..names.len() { if args.len() > i + 1u64 { args[i + 1u64] = .Float(host.mode_value(names[i].0, names[i].1)) } }
+            .Some(.Bool(host.mode_value("EnableCryopodNerf", "bEnableCryopodNerf") != 0.0f32))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::KillTargetCharacterOrStructure (0x0128b5b0)
+        "killtargetcharacterorstructure" => {
+            let .Some(who) = first.as_object() else { return .Some(.Some(.Bool(false))) }
+            if arg_at(args, 2).as_bool() { host.destroy_actor(who); return .Some(.Some(.Bool(true))) }
+            if host.is_a(who, "PrimalCharacter") {
+                if host.statuses.contains(who.id) { let st = host.take_or_init_status(who); st.current_values[STAT_HEALTH] = 1.0f32; host.statuses.insert(who.id, move st) }
+                let _ = host.apply_gameplay_damage(who, 10_000_000.0f32, arg_at(args, 1).as_object())
+            } else if host.is_a(who, "PrimalStructure") { host.destroy_actor(who) } else { return .Some(.Some(.Bool(false))) }
+            .Some(.Bool(true))
+        }
+        // --- Shapes ---
+        // @derived ShooterGameServer.pdb UVictoryCore::VTraceSphereBP_IgnoreActorsArray
+        "vtracespherebp_ignoreactorsarray" => {
+            let ignore = parse_ignore_list(args, 5u64)
+            if arg_at(args, 6).as_object() is .Some(one) { ignore.push(one) }
+            let radius = arg_at(args, 4).as_f32()
+            let hit = host.capsule_hits(arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector(), radius, radius, ignore)
+            let any = hit.is_some()
+            if args.len() > 3 { args[3] = hit ?? empty_hit_result_value() }
+            .Some(.Bool(any))
+        }
+        // @derived ShooterGameServer.pdb UKismetSystemLibrary::CapsuleTraceSingleForObjects, CapsuleTraceMultiForObjects
+        "capsuletracesingleforobjects" | "capsuletracemultiforobjects" => {
+            let ignore = parse_ignore_list(args, 7u64)
+            if arg_at(args, 10).as_bool() { if first.as_object() is .Some(own) { ignore.push(own) } }
+            let hit = host.capsule_hits(arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector(), arg_at(args, 3).as_f32(), arg_at(args, 4).as_f32(), ignore)
+            let any = hit.is_some()
+            if args.len() > 9 {
+                args[9] = if lower_name == "capsuletracesingleforobjects" { hit ?? empty_hit_result_value() } else { match hit { .Some(h) => .Array([move h]), .None => .Array([]) } }
+            }
+            .Some(.Bool(any))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::CapsuleSweepFast
+        "capsulesweepfast" => {
+            let ignore = parse_ignore_list(args, 10u64)
+            if arg_at(args, 10).as_object() is .Some(one) { ignore.push(one) }
+            let hit = host.capsule_hits(arg_at(args, 2).as_vector(), arg_at(args, 3).as_vector(), arg_at(args, 5).as_f32(), arg_at(args, 6).as_f32(), ignore)
+            let any = hit.is_some()
+            if args.len() > 1 { args[1] = hit ?? empty_hit_result_value() }
+            .Some(.Bool(any))
+        }
+        // @derived ShooterGameServer.pdb UKismetSystemLibrary::CapsuleOverlapActors_NEW
+        "capsuleoverlapactors_new" => {
+            let (at, radius, half) = (arg_at(args, 1).as_vector(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32())
+            let (all, out) = (host.around(at, if half > radius { half } else { radius }, class_arg_name(arg_at(args, 5)), parse_ignore_list(args, 6u64)), Vec.new<Value>())
+            for i in 0..all.len() {
+                let .Some(o) = all[i].as_object() else { continue }
+                let by = minus(host.get_actor_location(o), at)
+                if by.x * by.x + by.y * by.y <= radius * radius { out.push(all[i].clone()) }
+            }
+            let any = !out.is_empty()
+            if args.len() > 7 { args[7] = .Array(move out) }
+            .Some(.Bool(any))
+        }
+        // @derived ShooterGameServer.pdb UKismetSystemLibrary::ComponentOverlapActors_NEW
+        "componentoverlapactors_new" => {
+            let .Some(part) = first.as_object() else { return .Some(.Some(.Bool(false))) }
+            let place = arg_at(args, 1).as_transform()
+            let ball = host.held_num(part, "SphereRadius")
+            let reach = if ball > 0.0f32 { ball } else if host.held_num(part, "CapsuleHalfHeight") > 0.0f32 { host.held_num(part, "CapsuleHalfHeight") } else { host.held(part, "BoxExtent").as_vector().len() }
+            let out = host.around(place.translation, reach * std.f32.abs(place.scale3d.x), class_arg_name(arg_at(args, 3)), parse_ignore_list(args, 4u64))
+            let any = !out.is_empty()
+            if args.len() > 5 { args[5] = .Array(move out) }
+            .Some(.Bool(any))
+        }
+        // --- Maths ---
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execGetMaxElement (0x029c3190)
+        "getmaxelement" => { let v = first.as_vector(); let m = if v.x < v.y { v.y } else { v.x }; .Some(.Float(if m < v.z { v.z } else { m })) }
+        "vsizesquared2d" => { let v = as_vector2d(first); .Some(.Float(v.0 * v.0 + v.1 * v.1)) }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execProjectOnTo (0x029b8160)
+        "projectonto" => { let (v, to) = (first.as_vector(), arg_at(args, 1).as_vector()); .Some(.Vector(plus(Vec3.zero(), to, v.dot(to) / to.len_sq()))) }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execWrapAngle (0x029af7d0)
+        "wrapangle" => { let a = first.as_f32(); .Some(.Float(if a < 0.0f32 || a > 360.0f32 { a % 360.0f32 } else { a })) }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execRandomIntegerInRangeFromStream (0x029b6ed0)
+        "randomintegerinrangefromstream" => {
+            let (low, stream) = (first.as_i32(), arg_at(args, 2))
+            let span = arg_at(args, 1).as_i32() - low + 1i32
+            if span < 1i32 { return .Some(.Some(.Int(low))) }
+            let seed = next_seed(bits_of(stream.get_struct_field("Seed").as_i32()))
+            if args.len() > 2 { args[2] = stream.with_struct_field("Seed", .Int(int_of(seed))) }
+            let share = std.f32.from_bits((seed >> 9u32) | 0x3f80_0000u32) - 1.0f32
+            .Some(.Int((share * (span.to_f32() - 0.000_01f32)).to_i32() + low))
+        }
+        "setrandomstreamseed" => {
+            let to: Value = .Int(arg_at(args, 1).as_i32())
+            if !args.is_empty() { args[0] = first.with_struct_field("InitialSeed", to.clone()).with_struct_field("Seed", to) }
+            .None
+        }
+        "randompointinboundingbox" => {
+            let (at, half) = (first.as_vector(), arg_at(args, 1).as_vector())
+            .Some(.Vector(Vec3.new(host.between(at.x - half.x, at.x + half.x), host.between(at.y - half.y, at.y + half.y), host.between(at.z - half.z, at.z + half.z))))
+        }
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execVInterpTo_Constant_SnapWithinDist (0x029b0570)
+        "vinterpto_constant_snapwithindist" => {
+            let (from, to, dt, speed, snap) = (first.as_vector(), arg_at(args, 1).as_vector(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32(), arg_at(args, 4).as_f32())
+            let away = minus(to, from)
+            let near = if snap * snap > 0.0001f32 { snap * snap } else { 0.0001f32 }
+            let step = speed * dt
+            if speed <= 0.0f32 || away.len_sq() <= near || step >= away.len() { return .Some(.Some(.Vector(to))) }
+            .Some(.Vector(if step <= 0.0f32 { from } else { plus(from, straight(away), step) }))
+        }
+        // @derived ShooterGameServer.pdb UGameplayStatics::execBPPointPlaneProject (0x02d5f360)
+        "bppointplaneproject" => {
+            let (at, on, n) = (first.as_vector(), arg_at(args, 1).as_vector(), arg_at(args, 2).as_vector())
+            .Some(.Vector(plus(at, n, -n.dot(minus(at, on)))))
+        }
+        // --- What a server with no screen says ---
+        // @derived ShooterGameServer.pdb UVictoryCore::IsSplitscreen, IsConsoleBuild, HasPlayerSeenGen2Intro: no local player
+        "issplitscreen" | "isconsolebuild" | "hasplayerseengen2intro" => .Some(.Bool(false))
+        // @derived ShooterGameServer.pdb UVictoryCore::MarkGen2IntroAsSeen, ForceScreenColorFade: only a local player's game; InlineLoadLevels: never on a dedicated server
+        "markgen2introasseen" | "forcescreencolorfade" | "inlineloadlevels" => .None
+        _ => return .None
+    })
+}
+
+/// A game mode setting: from the server's settings, or the class's own value.
+/// @derived ShooterGameServer.pdb AShooterGameMode::InitOptions [ServerSettings]
+fn ArkNativeHost.mode_value(host: ArkNativeHost, setting: str, prop: str) -> f32 {
+    match host.lookup_ini_str("ServerSettings", setting) {
+        .Some(text) => if parse_ue_bool(text) { 1.0f32 } else { parse_c_f32(text) }
+        .None => { let own = host.held(host.singleton_game_mode, prop); if own is .Bool(b) { if b { 1.0f32 } else { 0.0f32 } } else { own.as_f32() } }
+    }
+}
+
+/// The helpers of an actor or one of its parts.
+priv fn ArkNativeHost.part_tool(mut host: ArkNativeHost, id: ObjectId, lower_name: str, mut args: Vec<Value>) -> Option<Value> {
+    let first = arg_at(args, 0)
+    match lower_name {
+        // @derived ShooterGameServer.pdb AActor::GetLifeSpan: what is left, 0 when nothing counts down
+        "getlifespan" => { let left = host.named_timer_remaining(id, "__lifespan_destroy"); .Some(.Float(if left == -1.0f32 { 0.0f32 } else { left })) }
+        // @derived ShooterGameServer.pdb AActor::ClientMultiUse
+        "clientmultiuse" => { let _ = host.raise_if(id, "bBlueprintMultiUseEntries", "BPClientDoMultiUse", [first, arg_at(args, 1)]); .None }
+        "forcedestroy" => { host.destroy_actor(id); .None }
+        // @derived ShooterGameServer.pdb AActor::GetActorEyesViewPoint, APawn::GetPawnViewLocation BaseEyeHeight
+        "bpgetactoreyesviewpoint" => {
+            let eyes = plus(host.get_actor_location(id), Vec3.new(0.0f32, 0.0f32, 1.0f32), host.held_num(id, "BaseEyeHeight"))
+            if !args.is_empty() { args[0] = .Vector(eyes) }
+            if args.len() > 1 { args[1] = .Rotator(host.get_actor_rotation(id)) }
+            .None
+        }
+        "settickfunctionenabled" => { host.keep(id, "bCanEverTick", first); .None }
+        // @derived ShooterGameServer.pdb AActor::AddActorLocalRotation
+        "addactorlocalrotation" => { host.set_actor_rotation(id, turned_within(host.get_actor_rotation(id), first.as_rotator())); .None }
+        // @derived ShooterGameServer.pdb AController::GetViewTarget (0x024f09f0)
+        "getviewtarget" => .Some(.Object(.Some(host.get_controlled_pawn(id) ?? id)))
+        // @derived ShooterGameServer.pdb UActorComponent::ComponentHasTag
+        "componenthastag" => {
+            let (.Array(tags), tag) = (host.held(id, "ComponentTags"), first.as_str_value()) else { return .Some(.Bool(false)) }
+            .Some(.Bool(for i in 0..tags.len() { if eq_ignore_ascii_case(tags[i].as_str_value(), tag) { break true } } else { false }))
+        }
+        "k2_getcomponentscale" => .Some(.Vector(host.get_actor_transform(id).scale3d))
+        // @derived ShooterGameServer.pdb USceneComponent::execAddWorldOffset
+        "addworldoffset" => { host.set_actor_location(id, plus(host.get_actor_location(id), first.as_vector(), 1.0f32)); .None }
+        "addrelativelocation" => {
+            let by = first.as_vector()
+            host.keep(id, "RelativeLocation", .Vector(plus(host.held(id, "RelativeLocation").as_vector(), by, 1.0f32)))
+            let around = match host.get_owner(id) { .Some(o) => host.get_actor_rotation(o), .None => Rotator.zero() }
+            host.set_actor_location(id, plus(host.get_actor_location(id), rotate_vector_by_rotator(by, around), 1.0f32))
+            .None
+        }
+        // @derived ShooterGameServer.pdb USceneComponent::execAddRelativeRotation: axis by axis
+        "addrelativerotation" => {
+            let (own, by) = (host.held(id, "RelativeRotation").as_rotator(), first.as_rotator())
+            host.turn_part(id, Rotator.new(own.pitch + by.pitch, own.yaw + by.yaw, own.roll + by.roll))
+            .None
+        }
+        "addlocalrotation" => { host.turn_part(id, turned_within(host.held(id, "RelativeRotation").as_rotator(), first.as_rotator())); .None }
+        "setworldlocationandrotation" => { host.set_actor_location(id, first.as_vector()); host.set_actor_rotation(id, arg_at(args, 1).as_rotator()); .None }
+        "togglevisibility" => { let shown = host.held(id, "bVisible"); host.keep(id, "bVisible", .Bool(if shown is .None { false } else { !shown.as_bool() })); .None }
+        "setcapsuleradius" => { host.keep(id, "CapsuleRadius", .Float(first.as_f32())); .None }
+        "setcapsulehalfheight" => { host.keep(id, "CapsuleHalfHeight", .Float(first.as_f32())); .None }
+        "getscaledboxextent" => { let (own, by) = (host.held(id, "BoxExtent").as_vector(), host.get_actor_transform(id).scale3d); .Some(.Vector(Vec3.new(own.x * by.x, own.y * by.y, own.z * by.z))) }
+        // Order of work within a frame, which one server thread already keeps.
+        _ => .None
+    }
+}

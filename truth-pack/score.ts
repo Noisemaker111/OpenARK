@@ -11,6 +11,7 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { blanked, functionFeatures } from "./functions.ts";
 import { elementsOf, placeFeatures, screenFeatures, type Element, type Places } from "./screens.ts";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -20,7 +21,7 @@ const sha256 = (b: string | Uint8Array): string => new Bun.CryptoHasher("sha256"
 /** What nothing here judges yet. Said with every score, so that a full one is never taken for a finished client. */
 export const NOT_JUDGED = [
   "a screen or the HUD in use: what it shows of the game, what its script moves, and how it is drawn",
-  "how large a text is in its font",
+  "how large a text in a plain font file is, and where a long one breaks",
   "the values of a screen that ARK leaves to the defaults of its code",
   "any hour but noon, 20:00 and 23:30, and any place but the six recorded",
   "the clouds, the stars and the fog",
@@ -39,7 +40,7 @@ type Scene = {
   };
 };
 type Place = { sun_dir?: number[]; sun_rgb?: number[]; sky_light?: number[]; saturation?: number; vignette?: number; bloom?: number; exposure?: number; film?: number[]; film_slope?: number };
-type Said = { places?: Record<string, Place>; biomes_poses?: { fov_vert_rad?: Record<string, number>; cameras?: Record<string, { dir?: number[] }> }; screens?: Record<string, Element[]>; placed?: Record<string, Places> };
+type Said = { places?: Record<string, Place>; biomes_poses?: { fov_vert_rad?: Record<string, number>; cameras?: Record<string, { dir?: number[] }> }; screens?: Record<string, Element[]>; placed?: Record<string, Places>; functions?: string };
 export type Feature = { id: string; family: string; pass: boolean; ours: string; stock: string };
 
 const near = (a: unknown, b: number, by: number): boolean => typeof a === "number" && Number.isFinite(a) && Math.abs(a - b) <= by;
@@ -137,22 +138,28 @@ export async function gameFiles(screens: string[]): Promise<string> {
 }
 
 const git = (...args: string[]): string => run(["git", ...args], ROOT);
-/** The client's folder as it is in this checkout, uncommitted work included. */
+/** The client's folder and ARK's answers as they are in this checkout, uncommitted work included. */
 function treeHere(): string {
   const index = join(mkdtempSync(join(tmpdir(), "client-tree-")), "index");
   const env = { GIT_INDEX_FILE: index };
   try {
     run(["git", "read-tree", "HEAD"], ROOT, env);
-    run(["git", "add", "-A", "--", "blood-ark-client"], ROOT, env);
+    run(["git", "add", "-A", "--", "blood-ark-client", "client-answers"], ROOT, env);
     return run(["git", "write-tree"], ROOT, env);
   } finally {
     rmSync(dirname(index), { recursive: true, force: true });
   }
 }
 
-/** What the client of one tree says of these places and screens. The same client and files always say the same, so it is kept. */
-function ask(tree: string, ark: string, places: string, screens: string): Said {
-  const kept = join(STORE, "said", `${git("rev-parse", `${tree}:blood-ark-client`)}-${ark.slice(-16)}-${sha256(`${places}\n\n${screens}`).slice(0, 8)}.json`);
+/** ARK's own answers, as they are in `tree`. */
+function answersIn(tree: string): Record<string, string> {
+  const names = git("ls-tree", "--name-only", tree, "client-answers/answers/").split("\n").filter((f) => f.endsWith(".tsv"));
+  return Object.fromEntries(names.map((f) => [f.replace(/^.*\//, ""), git("show", `${tree}:${f}`)]));
+}
+
+/** What the client of one tree says of these places, screens and functions. The same client and files always say the same, so it is kept. */
+function ask(tree: string, ark: string, places: string, screens: string, answers: Record<string, string>): Said {
+  const kept = join(STORE, "said", `${git("rev-parse", `${tree}:blood-ark-client`)}-${ark.slice(-16)}-${sha256(JSON.stringify([places, screens, answers])).slice(0, 8)}.json`);
   if (!existsSync(kept)) {
     mkdirSync(dirname(kept), { recursive: true });
     const work = mkdtempSync(join(STORE, "build-"));
@@ -164,7 +171,13 @@ function ask(tree: string, ark: string, places: string, screens: string): Said {
       writeFileSync(join(work, "places.txt"), places);
       writeFileSync(join(work, "screens.txt"), screens);
       run([join(work, "client"), "truth-probe", join(work, "said.json"), join(work, "places.txt"), join(work, "screens.txt")], work, { ARK_DIR: ark });
-      JSON.parse(readFileSync(join(work, "said.json"), "utf8"));
+      const said = JSON.parse(readFileSync(join(work, "said.json"), "utf8")) as Said;
+      mkdirSync(join(work, "asked", "answers"), { recursive: true });
+      mkdirSync(join(work, "lists"));
+      for (const [file, text] of Object.entries(answers)) writeFileSync(join(work, "asked", "answers", file), blanked(text));
+      run([join(work, "client"), "stock-answers", join(work, "asked", "answers"), join(work, "lists")], work);
+      const ours = join(work, "lists", "ours.tsv");
+      writeFileSync(join(work, "said.json"), JSON.stringify({ ...said, functions: existsSync(ours) ? readFileSync(ours, "utf8") : "" }));
       renameSync(join(work, "said.json"), kept);
     } finally {
       rmSync(work, { recursive: true, force: true });
@@ -182,9 +195,11 @@ async function main(args: string[]): Promise<number> {
   const files = listed(join(import.meta.dir, "screens.txt"));
   const ark = await gameFiles(files);
   const screens = Object.fromEntries(files.map((f) => [f, elementsOf(readFileSync(join(ark, f)))]));
+  // A change is judged by the answers it found, so that dropping one hides no loss.
+  const answers = answersIn(flag("--base") === undefined ? treeHere() : git("rev-parse", `${flag("--base")}^{tree}`));
   const judge = (tree: string): Feature[] => {
-    const said = ask(tree, ark, asked(scenes), files.join("\n"));
-    return [...features(said, scenes), ...screenFeatures(said.screens ?? {}, screens), ...placeFeatures(said.placed ?? {}, placed, screens)];
+    const said = ask(tree, ark, asked(scenes), files.join("\n"), answers);
+    return [...features(said, scenes), ...screenFeatures(said.screens ?? {}, screens), ...placeFeatures(said.placed ?? {}, placed, screens), ...functionFeatures(said.functions ?? "", answers)];
   };
   const now = judge(treeHere());
   const matched = now.filter((f) => f.pass).length;

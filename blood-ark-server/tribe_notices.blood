@@ -88,22 +88,10 @@ fn ArkServer.reset_tribe_requests(mut srv: ArkServer, pi: u64, ai: u64) {
     let _ = srv.tribes.shown_names.insert(id, srv.pawn_tribe_name(ai))
 }
 
-/// Calls `name` with a survivor's name and a tribe's on player `pi`'s own state.
+/// Tells player `pi` that a survivor joined or left a tribe.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::NotifyPlayerJoinedTribe (0x0136f9e0), NotifyPlayerLeftTribe (0x0136fb40)
 priv fn ArkServer.notify_tribe_change(mut srv: ArkServer, pi: u64, name: str, survivor: str, tribe: str) {
-    if !srv.peers[pi].ps_channel.opened { return }
-    let ch = srv.peers[pi].ps_channel.ch_index
-    let guid = srv.peers[pi].ps_guid
-    let args = [RepPropValue.Str { v: survivor.clone() }, .Str { v: tribe.clone() }].to_vec()
-    let built: Option<(Bunch, Vec<NetworkGuid>)> = try {
-        .Some(build_actor_rpc_bunch(
-            ch, guid, srv.ps_net_cache, guid, NetworkGuid.invalid(), false, name, args,
-            mut srv.peers[pi].package_map, srv.guid_cache,
-        )?)
-    } catch { NetError { .. } => .None }
-    if built is .Some((b, ex)) {
-        let _ = srv.queue_peer_bunch(pi, move b, ex)
-    }
+    let _ = srv.send_ps_rpc(pi, name, [RepPropValue.Str { v: survivor.clone() }, .Str { v: tribe.clone() }].to_vec())
 }
 
 /// Founds a tribe for survivor `pi`.
@@ -143,29 +131,30 @@ fn ArkServer.left_tribe(mut srv: ArkServer, tid: i32, target: u32, name: str, me
     let own = "Tribe of $name"
     if ended {
         srv.notify_tribe_change(pi, "NotifyPlayerLeftTribe", name, tribe)
-        srv.hand_over_property(tid, solo, own)
+        srv.hand_over_property(tid, solo, .Some(srv.peers[pi].handshake.player_name.clone()), own)
     }
     srv.sync_peer_tribe_membership(pi, solo, own)
     if ended { let _ = srv.send_char_rpc(pi, "ClientClearTribeRequest", Vec.new<RepPropValue>()) }
 }
 
-/// Gives everything tribe `from` owned to team `to`.
+/// Gives everything tribe `from` owned to team `to`; `who` is the name its tames carry from then on, if another.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::TransferTribalObjects from AShooterGameMode::RemoveTribe
-priv fn ArkServer.hand_over_property(mut srv: ArkServer, from: i32, to: i32, tribe_name: str) {
-    let moved = false
+fn ArkServer.hand_over_property(mut srv: ArkServer, from: i32, to: i32, who: Option<str>, tribe_name: str) needs { std.sys.Fs } {
     for i in 0..srv.structures.structures.len() {
         if srv.structures.structures[i].owner_tribe_id != from { continue }
-        srv.structures.structures[i].owner_tribe_id = to
-        srv.structures.structures[i].tribe_name = tribe_name.clone()
-        moved = true
+        srv.give_structure(i, to, tribe_name.clone())
     }
-    if moved { srv.structures.rep_revision += 1u64 }
     for di in 0..srv.gameplay.len() {
         if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.targeting_team[di] != from { continue }
         srv.gameplay.targeting_team[di] = to
         srv.gameplay.taming_team_id[di] = to
-        if di < srv.metadata.len() { srv.metadata[di].tribe_name = tribe_name.clone() }
+        if di >= srv.metadata.len() { continue }
+        srv.metadata[di].tribe_name = tribe_name.clone()
         srv.tell_tame_tribe(di)
+        if who is .Some(name) {
+            srv.metadata[di].tamer_string = name.clone()
+            srv.tell_tame_names(di)
+        }
     }
 }
 

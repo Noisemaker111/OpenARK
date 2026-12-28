@@ -274,9 +274,7 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
     srv.inventories[ai].items[slot].clip.rounds = rounds
     let _ = srv.send_char_rpc(pi, "NetSimulatedForceUpdateAimedActors", [RepPropValue.Float { v: 0.0f32 }])
     if item_uses_stats(item.kind) {
-        let left = std.f32.max(item.durability - s.durability_per_shot, 0.0f32)
-        srv.inventories[ai].items[slot].durability = left
-        let _ = srv.send_pc_rpc(pi, "ClientUpdateItemDurability", [RepPropValue.Object { v: srv.peers[pi].inv_comp_guid }, item.id.to_prop_value(), .Float { v: left }])
+        let _ = srv.wear_item(ai, item.id, -s.durability_per_shot)
     }
     if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, 1u32) }
     srv.send_clip(pi, rounds, true)
@@ -341,18 +339,22 @@ fn ArkServer.ranged_damage(mut srv: ArkServer, ai: u64, p: u64) -> f32 {
 
 /// Damage, torpor and kill credit for one hit that already went through armor.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (torpor follows the damage dealt)
-fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage: f32) {
+fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage: f32, from: Vec3, at: Vec3, bone: str) needs { std.sys.Fs } {
     let s = srv.ranged.profiles[p].stats
     let damage = damage * srv.creature_damage_factor(victim, srv.ranged.profiles[p].structure.type_ancestry, .None)
-    let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, victim, ai.to_i32(), damage, damage * s.torpor_now)
+    let hit = srv.take_blow(victim, ai.to_i32(), damage, s.torpor_now, 0.0f32, srv.ranged.profiles[p].structure.type_package.clone(), .None)
+    let by = srv.ranged.profiles[p].structure
+    let kind = if by.type_ancestry.is_empty() { "" } else { by.type_ancestry[0].clone() }
+    srv.strike(Blow { victim, by: ai.to_i32(), asked: s.damage, dealt: hit.damage_dealt, kind, impulse: by.impulse, way: .Point, from, at, bone: bone.clone() })
+    // A creature whose own script settles its damage takes it at the end of the tick.
+    let damage = if srv.gameplay.bp_hooked[victim] != 0u8 { damage } else { hit.damage_dealt }
     srv.total_weapon_hits += 1u64
     if s.hit_marker { srv.show_hit_marker(ai, victim) }
     if !hit.killed && s.torpor_later > 0.0f32 && s.torpor_secs > 0.0f32 {
         let total = damage * s.torpor_later
         srv.ranged.torpor.push(PendingTorpor { victim, attacker: ai, per_sec: total / s.torpor_secs, left: total })
     }
-    if hit.killed { srv.credit_kill(ai, victim) }
-    if srv.ranged.profiles[p].victim_buff is .Some(buff) && !hit.killed { srv.give_buff(victim, buff) }
+    if srv.ranged.profiles[p].victim_buff is .Some(buff) && !hit.killed { srv.give_buff(victim, buff, .Some(ai)) }
 }
 
 /// Shows whoever dealt a hit the marker for it: red, or yellow on their own side.
@@ -375,25 +377,11 @@ pub fn add_hit_marker_rpc(mut c: ClassNetCache) {
     c.add_rpc(238u32, "PlayHitMarkerCharacter", 0x01020CC0u32, [RpcParamDef { name: "bHitFriendlyTarget", ty: .Bool }, RpcParamDef { name: "HitMarkerSettings", ty: .Struct { kind: .HitMarkerSettings } }])
 }
 
-/// @derived ShooterGameServer.pdb APrimalCharacter::Die (GetKillXP, then AddExperience on whoever is responsible)
-fn ArkServer.credit_kill(mut srv: ArkServer, ai: u64, victim: u64) {
-    srv.gameplay.tame_food_count[victim] = 2u32
-    for pi in 0..srv.peers.len() {
-        if srv.peers[pi].player_actor_idx == .Some(ai) {
-            let _ = srv.award_player_xp(pi, ai, srv.kill_experience(victim))
-            break
-        }
-    }
-}
-
 /// @derived ShooterGameServer.pdb APrimalStructure::TakeDamage (0x00943bb0), APrimalTargetableActor::AdjustDamage (0x00a6aa10)
-fn ArkServer.ranged_hit_structure(mut srv: ArkServer, ai: u64, idx: u64, p: u64) {
-    let kind = srv.structures.structures[idx].kind.to_u64()
-    if kind >= srv.structure_profiles.len() { return }
-    let friendly = srv.structures.structures[idx].owner_tribe_id == srv.gameplay.targeting_team[ai]
-    let damage = 0.0f32
-    if srv.structure_profiles[kind] is .Some(target) { damage = structure_damage_of(srv.ranged.profiles[p].structure, target, friendly) }
-    if damage > 0.0f32 { srv.damage_structure(idx, damage) }
+fn ArkServer.ranged_hit_structure(mut srv: ArkServer, ai: u64, idx: u64, p: u64) needs { std.sys.Fs } {
+    let from = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    let at = Vec3.new(srv.structures.structures[idx].x, srv.structures.structures[idx].y, srv.structures.structures[idx].z)
+    let _ = srv.strike_structure(idx, srv.ranged.profiles[p].structure.clone(), 1.0f32, .Some(ai), .Point { from, at })
 }
 
 /// Where the segment enters a structure's box, as a share of its length.
@@ -513,7 +501,7 @@ fn ArkServer.confirm_hit(mut srv: ArkServer, ai: u64, p: u64, eye: Vec3, point: 
     // A survivor's armor comes from the piece over the hit bone; a creature keeps its saddle.
     let armored = if srv.actors.kind[j] == KIND_PLAYER { raw } else { armor_reduce(mut srv.gameplay, j, raw) }
     let dealt = srv.armored_damage(j, armored, s.armor, bone, true)
-    srv.ranged_hit(ai, j, p, dealt)
+    srv.ranged_hit(ai, j, p, dealt, eye, point, bone)
 }
 
 /// @derived ShooterGameServer.pdb UPackageMap::SerializeName (0x01f876b0) FHitResult::BoneName
@@ -609,7 +597,7 @@ pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue
 }
 
 /// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0)
-priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) {
+priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) needs { std.sys.Fs } {
     let s = srv.ranged.profiles[p].stats
     let structure = srv.ranged.profiles[p].blast_structure.clone()
     // A creature's projectile carries its damage stat (`bScaleProjDamageByDinoDamage`).
@@ -617,20 +605,20 @@ priv fn ArkServer.explode(mut srv: ArkServer, ai: u64, p: u64, at: Vec3) {
     srv.blast(ai, at, s.blast_damage * power, s.blast_radius, s.blast_armor, structure)
 }
 
-/// Where a projectile's step first touches actor `j`. Stock weapons hit a creature's mesh bodies, not
+/// Where the step of a projectile `girth` in radius first touches actor `j`. Stock weapons hit a creature's mesh bodies, not
 /// its movement capsule; a lying (unconscious) one also answers on the capsule, as the reference pose
 /// is a standing one.
-/// @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
-fn ArkServer.projectile_entry(srv: ArkServer, j: u64, start: Vec3, delta: Vec3) -> Option<f32> {
+/// @derived ShooterGameServer.pdb AShooterProjectile::OnImpact_Implementation (0x00f1dd70); cooked ProjArrow SphereComp "ProjectileBlockOnlyPawnMesh"
+fn ArkServer.projectile_entry(srv: ArkServer, j: u64, start: Vec3, delta: Vec3, girth: f32) -> Option<f32> {
     let (center, shape) = srv.body_of(j)
     // No creature's body reaches this far from its centre.
     let reach = std.f32.sqrt(delta.len_sq()) + 4000.0f32
     if center.sub(start).len_sq() > reach * reach { return .None }
-    let capsule = melee_capsule_contact(start, delta, center, shape, 0.0f32)
+    let capsule = melee_capsule_contact(start, delta, center, shape, girth)
     if srv.actors.kind[j] == KIND_PLAYER { return capsule }
     let .Some(row) = srv.creature_bodies(srv.gameplay.species_id[j]) else { return capsule }
     if srv.ranged.bodies[row].shapes.is_empty() { return capsule }
-    let body = hit_shapes_entry(srv.ranged.bodies[row].shapes, center, srv.actors.yaw[j], start, delta)
+    let body = hit_shapes_entry(srv.ranged.bodies[row].shapes, center, srv.actors.yaw[j], start, delta, girth)
     if srv.gameplay.unconscious[j] == 0u8 { return body }
     match (body, capsule) {
         (.Some(a), .Some(b)) => .Some(std.f32.min(a, b))
@@ -669,7 +657,7 @@ pub fn ArkServer.ready_creature_bodies(mut srv: ArkServer, from: Vec3) needs { s
 
 /// Hits everyone the step's sphere sweeps over, each once, short of the wall that stops it.
 /// @derived cooked ProjFireBall bStopOnExplode, bDestroyOnExplode false, SphereComp ProjectileOverlapOnlyPawn
-priv fn ArkServer.pass_through(mut srv: ArkServer, shot: LiveProjectile, delta: Vec3, reach: f32) {
+priv fn ArkServer.pass_through(mut srv: ArkServer, shot: LiveProjectile, delta: Vec3, reach: f32) needs { std.sys.Fs } {
     let radius = srv.ranged.profiles[shot.profile].pierce_radius
     for j in 0..srv.actors.len() {
         if !srv.can_be_shot(shot.owner, j) || srv.gameplay.is_dead[j] != 0u8 { continue }
@@ -681,13 +669,13 @@ priv fn ArkServer.pass_through(mut srv: ArkServer, shot: LiveProjectile, delta: 
         let held = if srv.actors.kind[shot.owner] == KIND_PLAYER { 1.0f32 } else { dino_power(srv.gameplay, shot.owner) }
         let raw = srv.ranged_damage(shot.owner, shot.profile) * held
         let dealt = armor_reduce(mut srv.gameplay, j, raw)
-        srv.ranged_hit(shot.owner, j, shot.profile, dealt)
+        srv.ranged_hit(shot.owner, j, shot.profile, dealt, shot.pos, shot.pos.add(delta.scale(t)), "")
     }
 }
 
 /// Flies every projectile one tick and pays out torpor still owed.
 /// @derived ShooterGameServer.pdb UProjectileMovementComponent::TickComponent, AShooterProjectile::OnImpact_Implementation (0x00f1dd70)
-pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
+pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     srv.step_stuck_arrows(dt)
     let i = 0u64
     while i < srv.ranged.projectiles.len() {
@@ -706,7 +694,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
             if s.bounciness > 0.0f32 || srv.ranged.profiles[shot.profile].pierce_radius > 0.0f32 || !srv.can_be_shot(shot.owner, j) { continue }
             // A creature's spit passes its own side (cooked `IgnoreNonBlockingHitClasses`).
             if shot.from_structure == 0u32 && srv.actors.kind[shot.owner] != KIND_PLAYER && srv.gameplay.targeting_team[j] == srv.gameplay.targeting_team[shot.owner] { continue }
-            if srv.projectile_entry(j, shot.pos, delta) is .Some(t) {
+            if srv.projectile_entry(j, shot.pos, delta, s.girth) is .Some(t) {
                 if t < best_t { best_t = t; actor = .Some(j) }
             }
         }
@@ -723,7 +711,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) {
                 else { dino_power(srv.gameplay, shot.owner) }
             let raw = srv.ranged_damage(shot.owner, shot.profile) * held
             let dealt = armor_reduce(mut srv.gameplay, j, raw)
-            srv.ranged_hit(shot.owner, j, shot.profile, dealt)
+            srv.ranged_hit(shot.owner, j, shot.profile, dealt, shot.pos, shot.pos.add(delta.scale(best_t)), "")
         }
         if structure is .Some(k) { srv.ranged_hit_structure(shot.owner, k, shot.profile) }
         if s.bounciness > 0.0f32 && best_t <= 1.0f32 && shot.left > dt {

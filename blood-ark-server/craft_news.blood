@@ -76,7 +76,7 @@ fn ArkServer.push_station_sounds(mut srv: ArkServer, roots: ArkMapRoots, class_p
 
 /// The wire id of the inventory at `at`.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent NetGUID
-priv fn ArkServer.inventory_guid(srv: ArkServer, at: InventoryRef) -> NetworkGuid {
+fn ArkServer.inventory_guid(srv: ArkServer, at: InventoryRef) -> NetworkGuid {
     match at {
         .Actor { i } => {
             for p in 0..srv.peers.len() { if srv.peers[p].player_actor_idx == .Some(i) { return srv.peers[p].inv_comp_guid } }
@@ -84,13 +84,14 @@ priv fn ArkServer.inventory_guid(srv: ArkServer, at: InventoryRef) -> NetworkGui
         }
         .Structure { i } => srv.structures.structures[i].inv_guid
         .Terminal { i } => srv.bosses.terminals[i].inv_guid
-        _ => NetworkGuid.invalid()
+        .Bag { i } => srv.structures.death_bags[i].inv_guid
+        .Crate { i } => srv.world_events.crates[i].inv_guid
     }
 }
 
 /// Everyone the inventory answers to: its own survivor and whoever has it open.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryViewersPlayLocalSound (0x0075bd90) RemoteViewingInventoryPlayerControllers
-priv fn ArkServer.inventory_viewers(srv: ArkServer, guid: NetworkGuid) -> Vec<u64> {
+fn ArkServer.inventory_viewers(srv: ArkServer, guid: NetworkGuid) -> Vec<u64> {
     let out = Vec.new<u64>()
     if !guid.is_valid() { return out }
     for pi in 0..srv.peers.len() {
@@ -297,7 +298,10 @@ fn ArkServer.tell_spent(mut srv: ArkServer, at: InventoryRef, spent: Vec<(ItemNe
         let (id, left) = spent[i]
         for n in 0..viewers.len() {
             let pi = viewers[n]
-            if named && srv.peers[pi].inv_comp_guid == guid && !srv.peers[pi].blood_compat { let _ = srv.send_inv_rpc(pi, "SetNextItemConsumptionID", [id.to_prop_value()].to_vec()) }
+            let holder = named && srv.peers[pi].inv_comp_guid == guid && !srv.peers[pi].blood_compat
+            if holder {
+                let _ = srv.send_inv_rpc(pi, "SetNextItemConsumptionID", [id.to_prop_value()].to_vec())
+            }
             let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, id, left.to_i32()))
         }
         if left > 0u32 { continue }
@@ -343,7 +347,7 @@ priv fn ArkServer.craft_sounds_at(srv: ArkServer, at: InventoryRef, repair: bool
 
 /// Sends what the queue at `at` just did.
 /// @derived ShooterGameServer.pdb UPrimalItem::CraftBlueprint (0x008017f0), UPrimalItem::FinishCraftingBlueprint (0x00803a20), UPrimalItem::StopCraftingRepairing (0x008035b0)
-fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<CraftStep>) {
+fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<CraftStep>) needs { std.sys.Fs } {
     let viewers = srv.inventory_viewers(srv.inventory_guid(at))
     for n in 0..steps.len() {
         match steps[n].clone() {
@@ -361,10 +365,7 @@ fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<C
                 let (start, finish) = srv.craft_sounds_at(at, job.repair.is_some())
                 if job.repair.is_none() { srv.viewers_sound(viewers, start, false, true) }
                 srv.viewers_sound(viewers, finish, false, false)
-                for p in 0..srv.peers.len() {
-                    let .Some(ai) = srv.peers[p].player_actor_idx else { continue }
-                    if ai < srv.metadata.len() && srv.metadata[ai].steam_id == job.crafter { let _ = srv.award_player_xp(p, ai, result.xp_gained) }
-                }
+                srv.finish_craft(at, job, result)
             }
             .Ended { job } => srv.tell_recipe(at, job, false)
         }
@@ -375,24 +376,21 @@ fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<C
 /// the hotbar slot they gave its class.
 /// @derived ShooterGameServer.pdb UPrimalItem::AddNewItem (0x007b2790), UPrimalItem::AddToInventory AShooterPlayerState::DefaultItemSlotClasses
 priv fn ArkServer.tell_made(mut srv: ArkServer, at: InventoryRef, job: CraftJob, made: CraftResult) {
+    if job.repair.is_some() { srv.tell_item_anew(at, made.crafted_id); return }
     let guid = srv.inventory_guid(at)
     let viewers = srv.inventory_viewers(guid)
     let .Some(inv) = srv.copy_inventory(at) else { return }
     let .Some(slot) = inv.find_by_id(made.crafted_id) else { return }
     if made.was_new_stack { srv.tell_item_count(at, inv.held_count()) }
-    let repaired = job.repair.is_some()
     for n in 0..viewers.len() {
         let pi = viewers[n]
-        if repaired {
-            // Durability travels with the whole item, so the stack is sent again.
-            let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(guid, made.crafted_id, false))
-        } else if !made.was_new_stack {
+        if !made.was_new_stack {
             let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, made.crafted_id, made.crafted_qty.to_i32()))
             continue
         }
-        let first = srv.encode_client_add_item_for_peer(pi, guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: !repaired })
+        let first = srv.encode_client_add_item_for_peer(pi, guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: true })
         let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", first)
-        if repaired || srv.peers[pi].blood_compat { continue }
+        if srv.peers[pi].blood_compat { continue }
         let again = srv.encode_client_add_item_for_peer(pi, guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: false })
         let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", again)
         if at is .Actor { i } && srv.peers[pi].player_actor_idx == .Some(i) { srv.restore_hotbar_slot(pi, i, made.crafted_id) }

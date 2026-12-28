@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 
 from ark_image import BASE, KEEP, Unanswered
-from cooked import _bytes, package_file
+from cooked import _bytes, element_type, package_file
 from engine_calls import class_of, name_bytes, register
 
 BPVM = Path(__file__).parent.parent / "blood-ark-bpvm"
@@ -27,7 +27,7 @@ NUMBERS = {"FloatProperty": ("float", 4), "IntProperty": ("int", 4), "DoubleProp
 OWNERS = {"StrProperty": ("FString", 16), "ArrayProperty": ("TArray", 16), "DelegateProperty": ("FScriptDelegate", 16), "MulticastDelegateProperty": ("TArray", 16), "InterfaceProperty": ("FScriptInterface", 16)}
 MEMBER_KINDS = [(r"float\b", "FloatProperty"), (r"double\b", "DoubleProperty"), (r"bool\b", "BoolProperty"), (r"int\b", "IntProperty"), (r"unsigned int\b", "UInt32Property"),
                 (r"unsigned char\b|TEnumAsByte|enum ", "ByteProperty"), (r"unsigned short\b", "UInt16Property"), (r"unsigned __int64\b", "UInt64Property"), (r"FName\b", "NameProperty"), (r"FString\b", "StrProperty"),
-                (r"TArray<", "ArrayProperty"), (r"TSubclassOf<", "ClassProperty"), (r"TWeakObjectPtr<", "WeakObjectProperty"), (r"(class |struct )?[UA]\w+ ?\*", "ObjectProperty"), (r"F\w+", "StructProperty")]
+                (r"TArray<", "ArrayProperty"), (r"TSubclassOf<", "ClassProperty"), (r"TWeakObjectPtr<", "WeakObjectProperty"), (r"TSubobjectPtr<", "ObjectProperty"), (r"(class |struct )?[UA]\w+ ?\*", "ObjectProperty"), (r"F\w+", "StructProperty")]
 
 
 def reader():
@@ -55,7 +55,7 @@ class Package:
         for line in lines:
             what, *f = line.split("\t")
             if what == "class":
-                self.classes[full(f[0])] = full(f[1]), int(f[2])
+                self.classes[full(f[0])] = full(f[1]), int(f[2]), [full(i) for i in f[3].split("|") if i]
             elif what == "function":
                 places = [p.split(" ", 2) for p in f[5].split("|")] if f[5] else []
                 places = [(int(at), full(rest[0] if len(rest) == 1 else " ".join(rest))) if of == "object" else (int(at), (int(rest[0]), " ".join(rest[1:]))) for at, of, *rest in
@@ -112,6 +112,10 @@ class Blueprints:
     def class_flags(self, package):
         return self.of(package).classes[self.class_path(package)][1]
 
+    def interfaces(self, package):
+        """The interface classes its Blueprint says it has."""
+        return [self.named(i) for i in self.of(package).classes[self.class_path(package)][2]]
+
     # ---- what a script names -----------------------------------------------------------------------------------------
 
     def named(self, path):
@@ -141,10 +145,11 @@ class Blueprints:
             if len(inside) == 1:
                 return class_of(a, self.native_class(inside[0]))
             *owner, name = inside
-            if owner == ["Object"] and a.layouts.known("F" + name):
-                return self.struct_object(path)
+            if a.layouts.known("F" + name) and len(owner) == 1 and (owner == ["Object"] or self.is_class(owner[0]) and name not in a.layouts.of(self.native_class(owner[0]))[1]):
+                # A struct is one, whichever class's header it stands in.
+                return self.named(f"/Script/CoreUObject.Object.{name}") if owner != ["Object"] or not package.endswith("/CoreUObject") else self.struct_object(path)
             kind = "F" + owner[-1] if owner[-1] != "Object" and a.layouts.known("F" + owner[-1]) and not self.is_class(owner[-1]) or len(owner) == 2 else self.native_class(owner[-1])
-            return self.native_function(kind, name) or self.member(kind, name)
+            return self.native_function(kind, name) or self.event_without_body(kind, name) or self.member(kind, name)
         cooked = self.of(package)
         if path in cooked.classes:
             return self.w.blueprint_class(package)
@@ -202,6 +207,21 @@ class Blueprints:
             at = self.things[key] = self._function(name, class_of(a, kind), f"function {kind}::{name}")
             a.set(at, "UFunction", "FunctionFlags", NATIVE)
             a.set(at, "UFunction", "Func", BASE + self.native[kind, name.lower()])
+            self._native_parameters(at, kind, name)
+        return self.things[key]
+
+    def event_without_body(self, kind, name):
+        """An event of a C++ class that only Blueprints give a body. A script may call its parent's: it has no script, so
+        `CallFunction` reads the arguments and runs nothing."""
+        kind = next((k for k in self.native_chain(kind) if self.a.layouts.known(f"{k[1:]}_event{name}_Parms")), None)
+        if not kind:
+            return 0
+        key = f"{kind}::event{name.lower()}"
+        if key not in self.things:
+            at = self.things[key] = self._function(name, class_of(self.a, kind), f"event {kind}::{name}")
+            for field in ("FunctionFlags", "FirstPropertyToInit"):
+                self.a.set(at, "UFunction", field, 0)
+            self.a.set(at, "UFunction", "Script", bytes(16))
             self._native_parameters(at, kind, name)
         return self.things[key]
 
@@ -342,11 +362,15 @@ class Blueprints:
             raise Unanswered(f"{path} is a {decl}")
         count = re.search(r"\[(\d+)\]$", decl)
         count = int(count[1]) if count else 1
-        holds = "/Script/CoreUObject.Object." + re.match(r"F(\w+)", decl)[1] if what == "StructProperty" else ""
-        at = self.things[path] = self.property(path, name, what, count, 0, holds)
-        a.set(at, "UProperty", "Offset_Internal", offset)
+        struct_of = lambda decl, what: "/Script/CoreUObject.Object." + re.match(r"F(\w+)", decl)[1] if what == "StructProperty" else ""
+        at = self.things[path] = self.property(path, name, what, count, 0, struct_of(decl, what))
+        of = element_type(decl) if what == "ArrayProperty" else None
+        if of and member_kind(of):
+            a.set(at, "UArrayProperty", "Inner", self.property(f"{path}[]", name, member_kind(of), 1, 0, struct_of(of, member_kind(of))))
+        # ARK keeps a flag by the very byte it is in: a script tests the first byte it is given and no other.
+        a.set(at, "UProperty", "Offset_Internal", offset + bit // 8)
         if nbits:
-            for field, value in (("ByteOffset", bit // 8), ("ByteMask", 1 << bit % 8), ("FieldMask", 1 << bit % 8)):
+            for field, value in (("ByteOffset", 0), ("ByteMask", 1 << bit % 8), ("FieldMask", 1 << bit % 8)):
                 a.set(at, "UBoolProperty", field, value)
             # Its byte holds other flags too, so it may not be copied whole.
             a.set(at, "UProperty", "PropertyFlags", a.get(at, "UProperty", "PropertyFlags") & ~PLAIN)

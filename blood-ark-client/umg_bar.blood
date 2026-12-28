@@ -191,6 +191,7 @@ pub fn umg_draw_bar(
     rect: UmgRect,
     z: i32,
     tint: UmgColor,
+    scale: f32,
     content_root: str,
     mut bank: UmgAssetBank,
     mut quads: Vec<UmgDrawQuad>,
@@ -224,10 +225,11 @@ pub fn umg_draw_bar(
     let text = if style.print_numbers && n.bar_live is .Some(b) { b.text.clone() } else { style.text.clone() }
     if text.is_empty() { return }
     let .Some(fi) = bank.get_or_load_font(content_root, style.text_font.package) else { return }
+    let c = umg_canvas(rect, scale, clip)
     let at = UmgCanvasText {
-        x: x0 + style.text_x, y: y0 + style.text_y, width: rect.w * 3.0f32,
+        x: style.text_x, y: style.text_y, width: .Some(c.w * 3.0f32),
         scale_x: style.text_scale_x, scale_y: style.text_scale_y,
         center_x: style.text_center_x, center_y: style.text_center_y, line_spacing: -7.0f32,
     }
-    umg_canvas_text(mut quads, z + 2i32, text, bank.fonts[fi], fi, bank, at, UmgColor.mul(style.text_color, tint), clip)
+    umg_canvas_text(mut quads, z + 2i32, c, text, bank.fonts[fi], fi, bank, at, UmgColor.mul(style.text_color, tint))
 }

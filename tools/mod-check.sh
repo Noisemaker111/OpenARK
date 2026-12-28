@@ -18,14 +18,20 @@ mkdir -p target
 crates=()
 [ "${1:-}" = --mod ] || { mods=(ark-render/tools/mod/*/); crates=(ark-render/crates/livemods); }
 for mod in "${mods[@]}"; do
-  code=$(target/openark-mod-check runs "$mod")
-  [ -z "$code" ] || [[ " ${crates[*]} " == *" $code "* ]] || crates+=("$code")
+  # the crate it runs in, and its library in Blood; a mod nobody can vouch for ends the check here
+  for code in $(target/openark-mod-check runs "$mod" || echo held); do
+    [ "$code" != held ] || exit 1
+    [[ " ${crates[*]} " == *" $code "* ]] || crates+=("$code")
+  done
 done
 for code in "${crates[@]}"; do
   [ -f "$code/actions.json" ] || { echo "The code in $code has no actions.json: write down what it can be asked to do. Nothing was packed."; exit 1; }
   crate=$(basename "$code")
   built=$library
-  if [ -z "$built" ]; then
+  if [ -f "$code/package.blood" ]; then
+    built=$PWD/target/mod-check-$crate.so
+    (cd "$code" && blood build --emit cdylib -o "$built") >"target/mod-check-$crate.log" 2>&1 || { cat "target/mod-check-$crate.log"; exit 1; }
+  elif [ -z "$built" ]; then
     cargo build --quiet --manifest-path ark-render/Cargo.toml -p "$crate"
     built=${CARGO_TARGET_DIR:-target}/debug/lib${crate//-/_}.so
   fi

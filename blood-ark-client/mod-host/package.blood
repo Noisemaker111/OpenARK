@@ -1,0 +1,9 @@
+/// Loads mods for a Blood program that plays ARK: our server and our client (docs/blood-mods.md). It is in the client's
+/// folder because a workspace reaches only what is inside it, and both the client's and the repo's need it.
+Package {
+    name: "blood_mod_host"
+    ffi: Ffi {
+        symbols: ["dlopen", "dlsym", "dlerror", "LoadLibraryA", "GetProcAddress", "GetLastError", "@indirect"]
+        linux: Link { libs: ["dl"] }
+    }
+}

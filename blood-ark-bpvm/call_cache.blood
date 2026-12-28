@@ -43,11 +43,11 @@ fn ArkNativeHost.call_known(mut host: ArkNativeHost, key: str, object: ObjectId,
 /// A copy of function `id` nobody is running; `put_function` gives it back.
 fn ArkNativeHost.take_function(mut host: ArkNativeHost, id: u64) -> CompiledFunction {
     if host.idle_functions.remove(id) is .Some(spare) {
-        let one = spare.pop() catch { std.NotFound { .. } => host.memory.functions[id].clone() }
+        let one = spare.pop() catch { std.NotFound { .. } => host.memory.function_copy(id) }
         if !spare.is_empty() { host.idle_functions.insert(id, move spare) }
         return one
     }
-    host.memory.functions[id].clone()
+    host.memory.function_copy(id)
 }
 
 fn ArkNativeHost.put_function(mut host: ArkNativeHost, id: u64, move func: CompiledFunction) {

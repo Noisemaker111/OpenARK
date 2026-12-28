@@ -148,6 +148,8 @@ pub fn ArkServer.tribe_manager_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
         for q in 0..srv.peers.len() {
             if srv.tribes.tribe_id_for_player(srv.player_id(q)) == .Some(tid) { srv.sync_peer_tribe_membership(q, tid, tname.clone()) }
         }
+        // Everything of the tribe is given to it again, under its new name.
+        srv.hand_over_property(tid, tid, .None, tname.clone())
         srv.add_tribe_log(tid, "Tribe was renamed to $tname!")
     } else {
         if rpc.args.is_empty() { return }

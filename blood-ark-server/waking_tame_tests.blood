@@ -1,0 +1,77 @@
+/// Feeding a creature by hand while it stays awake, through the radial pick a client sends.
+namespace blood_ark_server
+
+test "a creature that tames awake is fed from the last hot bar slot until it is yours, and a hit undoes it" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("WakingTame", "TheIsland", 0u16, spawn_dino_herd(2u64))
+        srv.actors.kind[1] = KIND_PLAYER
+        srv.actors.px[1] = srv.actors.px[0] + 200.0f32
+        srv.actors.py[1] = srv.actors.py[0]
+        srv.actors.pz[1] = srv.actors.pz[0]
+        let peer = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 51307u16 })
+        srv.peers[peer].player_actor_idx = .Some(1u64)
+        srv.gameplay.targeting_team[1] = 50001i32
+        srv.gameplay.species_id[0] = SPECIES_DODO
+        while srv.dino_rules.len() <= SPECIES_DODO.to_u64() { srv.dino_rules.push(.None) }
+        let params = TameParams.native()
+        params.waking = true
+        srv.dino_rules[SPECIES_DODO.to_u64()] = .Some(DinoRules { params, tameable: true, required_affinity: 500.0f32, required_affinity_per_level: 0.0f32, food_drain_per_sec: 0.0f32, levels: LevelRules.native(), growth: GrowthRules.native(), stats: StatGrowth { tame_add: [0.0f32; 12], tame_share: [0.0f32; 12], imprint: [0.0f32; 12], newborn_share: 1.0f32, newborn_hunger: 1.0f32, grown_hunger: 1.0f32, carrying_hunger: 1.0f32, starves: 0.0f32, newborn_starves: 1.0f32 }, torpor_recovery: 0.0f32, torpor_increase_per_level: 0.0f32, foods: [DinoFood { kind: ITEM_MEJOBERRY, food: 10.0f32, affinity: 30.0f32 }].to_vec(), status_component: "", waking_eats: "", female_chance: 2.0f32, colours: CreatureColours.none() })
+        srv.gameplay.tame[0] = params
+        srv.gameplay.required_tame_affinity[0] = 500.0f32
+        srv.gameplay.max_food[0] = 100.0f32
+        srv.gameplay.food[0] = 100.0f32
+        // A berry anywhere else on the bar is not offered.
+        let _ = srv.inventories[1].add_item(ITEM_MEJOBERRY, 40u32, 0i32)
+        assert !srv.dino_menu_pick(peer, 0u64, MULTI_USE_WAKING_FEED)
+        srv.inventories[1].items[srv.inventories[1].items.len() - 1u64].slot_index = CUDDLE_SLOT
+        assert srv.dino_menu_pick(peer, 0u64, MULTI_USE_WAKING_FEED)
+        // 30 affinity x 4 x 1.6 for one berry.
+        assert srv.inventories[1].count_kind(ITEM_MEJOBERRY) == 39u32 && srv.gameplay.taming_affinity[0] == 192.0f32
+        assert is_waking_tame(srv.gameplay, 0u64)
+
+        let _ = apply_damage_and_torpor(mut srv.actors, mut srv.gameplay, 0u64, -1i32, 1.0f32, 0.0f32, srv.multipliers)
+        assert !is_waking_tame(srv.gameplay, 0u64) && srv.gameplay.taming_affinity[0] == 0.0f32
+
+        srv.gameplay.target_actor_idx[0] = -1i32
+        for _ in 0..3 { assert srv.dino_menu_pick(peer, 0u64, MULTI_USE_WAKING_FEED) }
+        assert srv.gameplay.is_tamed[0] == 1u8 && srv.gameplay.targeting_team[0] == 50001i32
+    }
+}
+
+test "a spawned creature's sex is its species' own chance, not its place in the list" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Sexes", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        let at = Vec3.new(0.0f32, 0.0f32, 0.0f32)
+        let females = 0u64
+        for _ in 0..200u64 {
+            let i = srv.spawn_wild_dino(SPECIES_DODO, at, -200.0f32, 1i32, 0.0f32)
+            females += srv.gameplay.is_female[i].to_u64()
+        }
+        // ARK's own half and half.
+        assert females > 70u64 && females < 130u64
+    }
+}
+
+test "a creature ARK takes no orders for, or that stays where it was tamed, does so here" {
+    let actors = spawn_dino_herd(1u64)
+    let srv = ArkServer.new("Orders", "TheIsland", 0u16, actors)
+    srv.gameplay.owner_actor_idx[0] = 0i32
+    let p = TameParams.native()
+    p.follows_when_tamed = false
+    p.orderable = false
+    srv.gameplay.tame[0] = p
+    let cnt = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }
+    complete_tame(mut srv.actors, mut srv.gameplay, 0u64, srv.multipliers, mut cnt)
+    order_dino(mut srv.actors, mut srv.gameplay, 0u64, 0u64, ORDER_FOLLOW, -1i32)
+    assert srv.gameplay.follow_target_idx[0] == -1i32
+}
+
+test "a creature's body worked empty leaves what it held in a cache and fades" {
+    let srv = ArkServer.new("EmptiedBody", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    srv.gameplay.is_dead[0] = 1u8
+    srv.corpses.push(Corpse { actor_idx: 0u64, destroy_at: srv.world_time_secs() + 300.0 })
+    let _ = srv.inventories[0].add_item(ITEM_MEJOBERRY, 5u32, -1i32)
+    srv.creature_body_worked_empty(0u64)
+    assert srv.structures.death_bags.len() == 1u64 && srv.inventories[0].count_kind(ITEM_MEJOBERRY) == 0u32
+    assert srv.corpses[0].destroy_at - srv.world_time_secs() <= 1.5
+}

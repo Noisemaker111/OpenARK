@@ -320,8 +320,8 @@ pub fn ArkServer.unlock_explorer_note_for_peer(mut srv: ArkServer, pi: u64, note
     let gained = 0.0f32
     if rewarded {
         // The XP comes before the buff it starts.
-        gained = srv.award_player_xp(pi, ai, srv.explorer_notes.xp_gain)
-        if mount >= 0i32 && body < srv.gameplay.len() { srv.gameplay.xp[body] = srv.gameplay.xp[body] + srv.explorer_notes.xp_gain * srv.multipliers.xp_mult }
+        gained = srv.add_experience(ai, srv.explorer_notes.xp_gain, false, .Generic)
+        if mount >= 0i32 { let _ = srv.add_experience(body, srv.explorer_notes.xp_gain, false, .Generic) }
     }
     srv.explorer_notes.record(steam_id, note_id, rewarded, special)
     srv.total_explorer_notes_unlocked += 1u64

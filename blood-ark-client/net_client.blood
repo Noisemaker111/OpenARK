@@ -810,7 +810,7 @@ priv fn read_inventory_subobject_props(
     decoded
 }
 
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 priv struct CharacterVitalsUpdate {
     priv has_hp: bool
     priv hp: f32
@@ -834,21 +834,23 @@ priv struct CharacterVitalsUpdate {
     priv has_saddle: bool
     priv has_pitch: bool
     priv pitch_deg: f32
+    /// Starts as what was known of it.
+    priv who: CreatureWho
 }
 
 /// Empty RepLayout vitals accumulator for `AShooterCharacter` & `APrimalDinoCharacter` handles.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps (handles 15, 18, 49, 52, 57-60, 77, 108, 110, 120)
-priv fn CharacterVitalsUpdate.empty() -> CharacterVitalsUpdate {
+fn CharacterVitalsUpdate.empty() -> CharacterVitalsUpdate {
     CharacterVitalsUpdate {
         has_hp: false, hp: 0.0f32, has_max_hp: false, max_hp: 0.0f32, has_dead: false, is_dead: false,
         has_sleep: false, is_sleeping: false, has_torpor: false, torpor: 0.0f32, has_max_torpor: false, max_torpor: 0.0f32,
         has_tame: false, tame_affinity: 0.0f32, has_req_tame: false, req_tame_affinity: 0.0f32,
         has_team: false, is_tamed: false, has_saddle_upd: false, has_saddle: false,
-        has_pitch: false, pitch_deg: 0.0f32,
+        has_pitch: false, pitch_deg: 0.0f32, who: CreatureWho {},
     }
 }
 
-priv fn read_character_actor_props(
+fn read_character_actor_props(
     mut r: ClientBitReader,
     buf: [u8],
     actor_id: u32,
@@ -886,7 +888,7 @@ priv fn read_character_actor_props(
             let _ = read_net_name_c(mut r, buf)?
         } else if h == 15u32 {
             let team = r.read_i32(buf)?
-            out_vitals.has_team = true; out_vitals.is_tamed = team >= 50000i32
+            out_vitals.has_team = true; out_vitals.is_tamed = team >= 50000i32; out_vitals.who.team = team
         } else if h == 18u32 {
             // @derived ShooterGameServer.pdb APawn::RemoteViewPitch (FRotator::DecompressAxisFromByte)
             let raw_p = r.read_u8(buf)?
@@ -928,7 +930,7 @@ priv fn read_character_actor_props(
             out_vitals.has_req_tame = true; out_vitals.req_tame_affinity = r.read_f32(buf)?
         } else if h == 110u32 {
             out_vitals.has_tame = true; out_vitals.tame_affinity = r.read_f32(buf)?
-        } else {
+        } else if is_player || !read_creature_prop(mut r, buf, h, mut out_vitals.who)? {
             break
         }
         decoded += 1u64
@@ -1153,15 +1155,10 @@ pub struct ClientBunch {
     pub has_must_be_mapped_guids: bool
     pub num_bits: u64
     pub data: Vec<u8>
-}
-
-priv struct ClientPartialAssembly {
-    priv ch_index: u32
-    priv ch_type: u32
-    priv open: bool
-    priv has_guids: bool
-    priv has_must_be_mapped_guids: bool
-    priv bits: ClientBitWriter
+    /// Closed because it fell asleep: what it carried stays.
+    pub dormant: bool = false
+    /// It carries names for later and nothing else.
+    pub names_only: bool = false
 }
 
 pub struct ClientNetConn {
@@ -1169,7 +1166,11 @@ pub struct ClientNetConn {
     pub out_reliable_seq: i32
     pub pending_acks: Vec<i32>
     priv out_channel_seq: Map<u32, i32>
-    priv partials: Map<u32, ClientPartialAssembly>
+    channels_in: ChannelsIn
+    priv in_packet_id: i32
+    priv out_ack_packet_id: i32
+    /// Reliable bunches the server has not said it has.
+    priv sent: Vec<SentBunch>
 }
 
 pub fn ClientNetConn.new() -> ClientNetConn {
@@ -1178,174 +1179,55 @@ pub fn ClientNetConn.new() -> ClientNetConn {
         out_reliable_seq: 0i32,
         pending_acks: Vec.new<i32>(),
         out_channel_seq: Map.new<u32, i32>(),
-        partials: Map.new<u32, ClientPartialAssembly>(),
+        channels_in: ChannelsIn.new(),
+        in_packet_id: -1i32,
+        out_ack_packet_id: -1i32,
+        sent: Vec.new<SentBunch>(),
     }
 }
 
 /// Frames a standalone ACK-only UE 4.5 UDP packet if `pending_acks` is non-empty.
 pub fn ClientNetConn.frame_ack_packet(mut conn: ClientNetConn) -> Option<Vec<u8>> {
     if conn.pending_acks.is_empty() { return .None }
-    let pid = conn.out_packet_id
-    conn.out_packet_id += 1i32
-    let w = ClientBitWriter.new()
-    w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-    let ack_take = if conn.pending_acks.len() > 16u64 { 16u64 } else { conn.pending_acks.len() }
-    for i in 0..ack_take {
-        let ack_id = conn.pending_acks[i]
-        w.write_bit(true)
-        w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-        if (ack_id & 15i32) == 0i32 {
-            w.write_bit(false)
-        }
-    }
-    if ack_take < conn.pending_acks.len() {
-        let rem = Vec.with_capacity<i32>(conn.pending_acks.len() - ack_take)
-        for j in ack_take..conn.pending_acks.len() {
-            rem.push(conn.pending_acks[j])
-        }
-        conn.pending_acks = move rem
-    } else {
-        conn.pending_acks.clear()
-    }
+    let (_, w) = conn.start_packet()
     .Some(w.finish_packet())
 }
 
 /// Frames one reliable Control Channel (`ChIndex = 0`) bunch plus any pending ACKs into a UE 4.5 UDP packet.
-pub fn ClientNetConn.frame_control_packet(
-    mut conn: ClientNetConn,
-    open: bool,
-    payload: ClientBitWriter,
-) -> Vec<u8> {
-    let pid = conn.out_packet_id
-    conn.out_packet_id += 1i32
+pub fn ClientNetConn.frame_control_packet(mut conn: ClientNetConn, open: bool, payload: ClientBitWriter) -> Vec<u8> {
     conn.out_reliable_seq += 1i32
-    let seq = conn.out_reliable_seq
-
     let w = ClientBitWriter.new()
-    w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-
-    for i in 0..conn.pending_acks.len() {
-        let ack_id = conn.pending_acks[i]
-        w.write_bit(true)
-        w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-        // Client sends ARK ack hash flag on ack_id % 16 == 0
-        if (ack_id & 15i32) == 0i32 {
-            w.write_bit(false)
-        }
-    }
-    conn.pending_acks.clear()
-
-    // Non-ACK bunch header
-    w.write_bit(false)
     w.write_bit(open) // bControl
     if open {
         w.write_bit(true)  // bOpen
         w.write_bit(false) // bClose
     }
-    w.write_bit(true) // bReliable
-    w.write_int_wrapped(0u32, NET_MAX_CHANNELS)
-    w.write_bit(false) // bHasPackageMapExports
-    w.write_bit(false) // bHasMustBeMappedGUIDs
-    w.write_bit(false) // bPartial
-    w.write_int_wrapped(seq.to_u32() & (NET_MAX_CH_SEQ - 1u32), NET_MAX_CH_SEQ)
-    w.write_int_wrapped(NET_CH_CONTROL, NET_CHTYPE_MAX)
-    w.write_int_wrapped(payload.num_bits.to_u32(), (NET_MAX_PACKET_BYTES * 8u64).to_u32())
-    w.write_bits(payload.buf.view_of(), payload.num_bits)
-    w.finish_packet()
+    write_reliable_bunch(mut w, 0u32, conn.out_reliable_seq, NET_CH_CONTROL, payload)
+    conn.frame_reliable(w)
 }
 
 /// Frames a reliable UE 4.5 Control Channel (`ChIndex = 0`) teardown (`bClose = true`) packet
 /// plus any pending ACKs for clean disconnect from `blood-ark-server`.
 pub fn ClientNetConn.frame_control_close_packet(mut conn: ClientNetConn) -> Vec<u8> {
-    let pid = conn.out_packet_id
-    conn.out_packet_id += 1i32
     conn.out_reliable_seq += 1i32
-    let seq = conn.out_reliable_seq
-
     let w = ClientBitWriter.new()
-    w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-
-    let ack_take = if conn.pending_acks.len() > 16u64 { 16u64 } else { conn.pending_acks.len() }
-    for i in 0..ack_take {
-        let ack_id = conn.pending_acks[i]
-        w.write_bit(true)
-        w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-        if (ack_id & 15i32) == 0i32 {
-            w.write_bit(false)
-        }
-    }
-    if ack_take < conn.pending_acks.len() {
-        let rem = Vec.with_capacity<i32>(conn.pending_acks.len() - ack_take)
-        for j in ack_take..conn.pending_acks.len() {
-            rem.push(conn.pending_acks[j])
-        }
-        conn.pending_acks = move rem
-    } else {
-        conn.pending_acks.clear()
-    }
-
-    w.write_bit(false) // not ACK
     w.write_bit(true)  // bControl = true
     w.write_bit(false) // bOpen = false
     w.write_bit(true)  // bClose = true
     w.write_bit(false) // bDormant = false
-    w.write_bit(true)  // bReliable = true
-    w.write_int_wrapped(0u32, NET_MAX_CHANNELS)
-    w.write_bit(false) // bHasPackageMapExports
-    w.write_bit(false) // bHasMustBeMappedGUIDs
-    w.write_bit(false) // bPartial
-    w.write_int_wrapped(seq.to_u32() & (NET_MAX_CH_SEQ - 1u32), NET_MAX_CH_SEQ)
-    w.write_int_wrapped(NET_CH_CONTROL, NET_CHTYPE_MAX)
-    w.write_int_wrapped(0u32, (NET_MAX_PACKET_BYTES * 8u64).to_u32())
-    w.finish_packet()
+    write_reliable_bunch(mut w, 0u32, conn.out_reliable_seq, NET_CH_CONTROL, ClientBitWriter.new())
+    conn.frame_reliable(w)
 }
 
 /// Frames one reliable Actor Channel (`NET_CH_ACTOR`) RPC bunch on `ch_index` (with independent
 /// per-channel UE 4.5 reliable sequence numbering) plus any pending ACKs into a UE 4.5 UDP packet.
-pub fn ClientNetConn.frame_actor_rpc_packet(
-    mut conn: ClientNetConn,
-    ch_index: u32,
-    payload: ClientBitWriter,
-) -> Vec<u8> {
-    let pid = conn.out_packet_id
-    conn.out_packet_id += 1i32
+pub fn ClientNetConn.frame_actor_rpc_packet(mut conn: ClientNetConn, ch_index: u32, payload: ClientBitWriter) -> Vec<u8> {
     let seq = (conn.out_channel_seq.lookup(ch_index) ?? 0i32) + 1i32
     conn.out_channel_seq.insert(ch_index, seq)
-
     let w = ClientBitWriter.new()
-    w.write_int_wrapped(pid.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-
-    let ack_take = if conn.pending_acks.len() > 16u64 { 16u64 } else { conn.pending_acks.len() }
-    for i in 0..ack_take {
-        let ack_id = conn.pending_acks[i]
-        w.write_bit(true)
-        w.write_int_wrapped(ack_id.to_u32() & (NET_MAX_PACKET_ID - 1u32), NET_MAX_PACKET_ID)
-        if (ack_id & 15i32) == 0i32 {
-            w.write_bit(false)
-        }
-    }
-    if ack_take < conn.pending_acks.len() {
-        let rem = Vec.with_capacity<i32>(conn.pending_acks.len() - ack_take)
-        for j in ack_take..conn.pending_acks.len() {
-            rem.push(conn.pending_acks[j])
-        }
-        conn.pending_acks = move rem
-    } else {
-        conn.pending_acks.clear()
-    }
-
-    w.write_bit(false) // not ACK
     w.write_bit(false) // bControl = false
-    w.write_bit(true)  // bReliable = true
-    w.write_int_wrapped(ch_index, NET_MAX_CHANNELS)
-    w.write_bit(false) // bHasPackageMapExports
-    w.write_bit(false) // bHasMustBeMappedGUIDs
-    w.write_bit(false) // bPartial
-    w.write_int_wrapped(seq.to_u32() & (NET_MAX_CH_SEQ - 1u32), NET_MAX_CH_SEQ)
-    w.write_int_wrapped(NET_CH_ACTOR, NET_CHTYPE_MAX)
-    w.write_int_wrapped(payload.num_bits.to_u32(), (NET_MAX_PACKET_BYTES * 8u64).to_u32())
-    w.write_bits(payload.buf.view_of(), payload.num_bits)
-    w.finish_packet()
+    write_reliable_bunch(mut w, ch_index, seq, NET_CH_ACTOR, payload)
+    conn.frame_reliable(w)
 }
 
 /// Stock v361.7 `ShooterPlayerController` / `ShooterCharacter` / `PrimalDinoCharacter` RPC indices.
@@ -1549,6 +1431,7 @@ pub fn decode_actor_channel_bunch_full_into(
 
     if b.has_guids {
         let _ = read_netguid_export_block_c(mut r, buf, mut guid_cache)?
+        if b.names_only { return (spawns, sub_props, dino_updates, struct_updates) }
     }
     if b.has_must_be_mapped_guids {
         let cnt = r.read_u16(buf)?.to_u64()
@@ -1558,7 +1441,7 @@ pub fn decode_actor_channel_bunch_full_into(
     }
 
     let actor_guid = channel_actors.lookup(b.ch_index) ?? 0u32
-    let is_structure_ch = structures.contains(actor_guid) || (!b.open && b.ch_index >= CLIENT_CH_FIRST_STRUCTURE && !actors.contains(actor_guid))
+    let is_structure_ch = structures.contains(actor_guid) || (!b.open && b.ch_index >= CLIENT_CH_FIRST_STRUCTURE && !actors.contains(actor_guid) && !rpc_events.unread_actors.contains(actor_guid))
     if b.open {
         let ag = read_object_ref_depth_c(mut r, buf, 0u32)?
         actor_guid = ag
@@ -1613,8 +1496,10 @@ pub fn decode_actor_channel_bunch_full_into(
                     tribe_name: "",
                 })
                 struct_updates += 1u64
-            } else if b.ch_index >= CLIENT_CH_FIRST_DINO && !arch_path.is_empty() && !rpc_events.unread_classes.contains(arch_path) {
-                rpc_events.unread_classes.push(arch_path.clone())
+            } else if b.ch_index >= CLIENT_CH_FIRST_DINO {
+                is_structure_ch = false
+                let _ = rpc_events.unread_actors.insert(ag)
+                if !arch_path.is_empty() && !rpc_events.unread_classes.contains(arch_path) { rpc_events.unread_classes.push(arch_path.clone()) }
             }
         }
     }
@@ -1732,9 +1617,11 @@ pub fn decode_actor_channel_bunch_full_into(
         } else if (actors.contains(actor_guid) || (b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER)) && is_actor {
             let mv: Option<ReplicatedActorState> = .None
             let vit = CharacterVitalsUpdate.empty()
+            if rpc_events.creatures.lookup(actor_guid) is .Some(known) { vit.who = known.clone() }
             let _ = read_character_actor_props(mut pr, pbuf, actor_guid, false, mut player_status, mut mv, mut vit) catch {
                 ClientNetError { .. } => 0u64
             }
+            rpc_events.creatures.insert(actor_guid, vit.who.clone())
             let any_vit = vit.has_hp || vit.has_max_hp || vit.has_dead || vit.has_sleep || vit.has_torpor || vit.has_max_torpor || vit.has_tame || vit.has_req_tame || vit.has_team || vit.has_saddle_upd || vit.has_pitch
             if mv.is_some() || any_vit {
                 let prev = actors.lookup(actor_guid) ?? ReplicatedActorState {
@@ -1765,6 +1652,12 @@ pub fn decode_actor_channel_bunch_full_into(
                 actors.insert(actor_guid, merged)
                 dino_channels.insert(actor_guid, b.ch_index)
                 dino_updates += 1u64
+            }
+        } else if actor_guid != 0u32 && actor_guid == rpc_events.held_weapon_guid && is_actor {
+            let item = read_weapon_item(mut pr, pbuf) catch { ClientNetError { .. } => .None }
+            if item is .Some((class, id1, id2)) {
+                rpc_events.held_item_class = guid_cache.full_path(class)
+                rpc_events.held_item = (id1, id2)
             }
         } else if b.ch_index == CLIENT_CH_GAME_STATE && is_actor {
             let _ = read_game_state_props(mut pr, pbuf, mut server_day_time_secs, mut rpc_events) catch {
@@ -1935,6 +1828,7 @@ pub fn LiveUdpSession.poll(mut sess: LiveUdpSession, max_packets: u64) -> u64 ne
                     sess.rep_updates_total += spawns + sub_props + dino_upd + struct_upd
                     applied += spawns + sub_props + dino_upd + struct_upd
                 }
+                if b.close { sess.channel_closed(b) }
             }
         }
     }
@@ -1945,6 +1839,11 @@ pub fn LiveUdpSession.poll(mut sess: LiveUdpSession, max_packets: u64) -> u64 ne
             let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
                 std.sys.IoError { .. } => 0u64
             }
+        }
+    }
+    for pkt in sess.conn.frame_lost_again() {
+        let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+            std.sys.IoError { .. } => 0u64
         }
     }
     // Flush queued UE4 packet ACKs back to blood-ark-server so PackageMapClient marks exports ACKed!

@@ -51,6 +51,17 @@ test "over UDP two foundations are joined and announced, and one comes back whol
         for n in 0u64..3u64 { assert srv.structures.fresh.news[n].told.len() == 1u64 }
         assert srv.shortcuts.count_of("piece-call-not-sent:NetDoSpawnEffects") == 0u64
 
+        // A tribe's new name reaches everything it owns, and whoever sees it is told.
+        let team = srv.gameplay.targeting_team[ai]
+        srv.hand_over_property(team, team, .None, "Raiders")
+        for _ in 0..2 {
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.replicate_tick(gfd)
+        }
+        for n in 0u64..2u64 { assert srv.structures.structures[n].tribe_name == "Raiders" && srv.structures.structures[n].owner_tribe_id == team }
+        assert srv.say_of_structure(0u64, "NetUpdateTeamAndOwnerName", [RepPropValue.Int32 { v: team }, .Str { v: "Raiders" }]) == 1u64
+        assert srv.shortcuts.count_of("piece-call-not-sent:NetUpdateTeamAndOwnerName") == 0u64
+
         // A blow ends the time for the first; the second is still whole.
         srv.end_take_back(0u64)
         assert !srv.may_take_back(0u64) && srv.may_take_back(1u64)

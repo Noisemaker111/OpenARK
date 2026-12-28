@@ -44,7 +44,7 @@ fn dice_of(seed: i64, count: u64) -> Vec<u32> {
 }
 
 /// The number of a column that is a float in ARK, written as its 32 bits.
-priv fn answer_f32(cell: str) -> f32 {
+fn answer_f32(cell: str) -> f32 {
     let bits = 0u32
     for i in 0..cell.len() {
         let c = cell.byte(i).to_u32()
@@ -73,9 +73,9 @@ priv fn on_slope(x: f32, y: f32, z: f32, rise_x: f32, rise_y: f32, dx: f32, dy: 
 }
 
 /// What this server answers to a question ARK's `function` was asked: its outputs in the same order.
-priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
+priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: Map<str, str>) -> Option<Vec<f32>> {
     let n = Vec.new<f32>()
-    for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { 0.0f32 }) }
+    for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
     let seed = answer_int(q.inputs[0])
     if function == "APrimalCharacter::DoFindGoodSpot" {
         let w = sloping_ground(n[3], n[4], n[6], n[7], n[8])
@@ -84,18 +84,15 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
     }
     let floor = function == "UCharacterMovementComponent::FindFloor"
     if floor || function == "UCharacterMovementComponent::AdjustFloorHeight" {
+        // A body that meets nothing finds no floor and stays where it is.
+        if n[10] == 0.0f32 { return .Some(if floor { [0.0f32, 0.0f32] } else { [n[6]] }) }
         let shape = CharacterCollisionShape { half_height: n[0], radius: n[1], step_height: n[2], floor_z: n[3], tamed_floor_z: n[3] }
         let w = sloping_ground(n[4], n[5], n[7], n[8], n[9])
-        let found = w.body_floor(Vec3.new(n[4], n[5], n[6]), shape, n[3])
-        if floor {
-            return match found {
-                .Some(f) => .Some([1.0f32, f.gap])
-                .None => .Some([0.0f32, 0.0f32])
-            }
-        }
-        return match found {
+        let look = w.look_below(Vec3.new(n[4], n[5], n[6]), shape, n[3])
+        if floor { return .Some([if look.floor is .Some(_) { 1.0f32 } else { 0.0f32 }, look.distance]) }
+        return match look.floor {
             .Some(f) => .Some([settled_height(n[6], f.gap, f.from_line)])
-            .None => .Some([n[6]])
+            .None => .Some([n[6] - look.lowering()])
         }
     }
     if function == "APrimalDinoAIController::GetRandomWanderDestination" {
@@ -139,15 +136,133 @@ priv fn answer_like_ark(function: str, q: StockAnswer) -> Option<Vec<f32>> {
         }
         return .Some([chosen])
     }
+    if function == "APrimalDinoCharacter::AdjustDamage" {
+        let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
+        let types = ascii_lower_str((facts.lookup("type ${q.inputs[0]}") ?? "").split(" ")[0]).split(",")
+        let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(n[2] != 0.0f32) } else { .None }
+        return .Some([n[4] * share_taken(rows, types, by_dino, n[3] != 0.0f32)])
+    }
+    if function == "APrimalTargetableActor::AdjustDamage" {
+        let weapon = damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[3])
+        let target = StructureProfile.native()
+        target.ancestry = ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ")
+        let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
+        for i in 0..rows.len() { target.adjusters.push(DamageAdjuster { type_package: rows[i].type_package.clone(), multiplier: rows[i].multiplier }) }
+        return .Some([structure_damage_of(weapon, target, n[2] != 0.0f32)])
+    }
+    if function == "UPrimalItem::GetSpoilingTime" { return .None }
+    if function.starts_with("UPrimalItem::") {
+        // An item we do not have has no numbers.
+        let nothing = Vec.new<f32>()
+        for _ in 0..q.outputs.len() { nothing.push(std.f32.NAN) }
+        let .Some(kind) = kinds.lookup(q.subject) else { return .Some(nothing) }
+        return .Some(item_like_ark(function, q, kind, kinds, seed, n) ?? nothing)
+    }
+    if function == "APrimalDinoCharacter::GetWiegthedAttack" {
+        let target = q.inputs[1]
+        let at_player = target == "Player" || target == "Asleep"
+        // One `read_ai_attacks` leaves out is never used.
+        if n[8] != 0.0f32 || n[26] == 0.0f32 || n[3] < 0.0f32 || n[2] <= 0.0f32 { return .Some([0.0f32]) }
+        let a = AttackSpec.none()
+        a.weight = n[2]
+        a.range = n[3]
+        a.min_range = n[4]
+        a.interval = n[5]
+        a.facing_min = n[6]
+        a.facing_max = n[7]
+        a.flags = attack_mark(n[9], ATTACK_SKIP_TAMED) | attack_mark(n[10], ATTACK_SKIP_UNTAMED) | attack_mark(n[11], ATTACK_WILD_PREY_ONLY)
+            | attack_mark(n[12], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[13], ATTACK_PLAYERS_ONLY | ATTACK_SPARES_SLEEPERS) | attack_mark(n[22], ATTACK_SPARES_SLEEPERS) | (if n[22] != 0.0f32 { attack_mark(n[36], ATTACK_SPARES_WILD) } else { 0u32 }) | attack_mark(n[23], ATTACK_SKIP_TAMED)
+            | attack_mark(n[15], ATTACK_NOT_FEMALE) | attack_mark(n[16], ATTACK_NOT_MALE) | attack_mark(n[14], ATTACK_SKIP_FLYERS)
+            | attack_mark(n[17], ATTACK_NEEDS_WALKING) | attack_mark(n[18], ATTACK_NEEDS_SWIMMING) | attack_mark(n[19], ATTACK_NOT_SWIMMING) | attack_mark(n[24], ATTACK_CHECKS_FACING)
+            | attack_mark(n[20], ATTACK_HOLDS_STILL) | attack_mark(n[21], ATTACK_HOLDS_FALLING)
+        let ai = DinoAi.unread()
+        ai.attacks[0u64] = a
+        ai.attack_count = 1u8
+        let since = n[30]
+        let ready_in: [f32; 8] = [0.0f32; 8]
+        if since >= 0.0f32 { ready_in[0u64] = f32_max(a.interval - since, 0.0f32) }
+        if n[35] != 0.0f32 && (a.flags & ATTACK_SKIP_FLYERS) != 0u32 { ready_in[0u64] = 1.0f32 }
+        let how = q.inputs[31]
+        let mode = if how == "Swimming" { MODE_SWIMMING } else if how == "Flying" { MODE_FLYING } else if how == "Falling" { MODE_FALLING } else { MODE_WALKING }
+        let picked = choose_attack(ai, ready_in, AttackScene { distance: f32_abs(n[27] - n[28]), mode, facing: if n[27] == 0.0f32 { 0.0f32 } else { n[29] * (n[27] * ark_inverse_root(n[27] * n[27])) }, tamed: n[32] != 0.0f32, at_player, at_sleeper: target == "Asleep", at_wild: !at_player && n[34] == 0.0f32, female: n[33] != 0.0f32 }, 0.0f32)
+        return .Some([if picked.is_some() { 1.0f32 } else { 0.0f32 }])
+    }
+    .None
+}
+
+/// A creature's cooked rows, as an answers file gives them: `type,multiplier` and whose hits each is for.
+/// @derived stock-answers/damage_questions.py adjusters
+priv fn adjusters_given(text: str) -> Vec<CreatureAdjuster> {
+    let rows = Vec.new<CreatureAdjuster>()
+    if text.is_empty() { return rows }
+    let each = text.split(" ")
+    for i in 0..each.len() {
+        let parts = each[i].split(",")
+        let package = ascii_lower_str(parts[0])
+        rows.push(CreatureAdjuster {
+            type_package: if package.starts_with("/script/") { "" } else { package },
+            multiplier: std.num.parse_f64(parts[1]).to_f32() catch { std.Malformed { .. } => std.f32.NAN },
+            tamed_only: parts.contains("if_tamed"), not_from_wild: parts.contains("not_wild"), not_from_tamed: parts.contains("not_tamed"),
+            only_from_wild: parts.contains("only_wild"), only_from_tamed: parts.contains("only_tamed"),
+        })
+    }
+    rows
+}
+
+/// `amount` of a damage type as an answers file gives it: itself and its parents, whom it hurts more or less, its marks.
+/// @derived stock-answers/damage_questions.py kinds_of_damage
+priv fn damage_given(text: str, amount: f32) -> WeaponDamage {
+    let parts = text.split(" ")
+    let scalers = Vec.new<(str, f32)>()
+    for i in 1..parts.len() {
+        let of = parts[i].split(",")
+        if of.len() == 2u64 { scalers.push((ascii_lower_str(of[0]), std.num.parse_f64(of[1]).to_f32() catch { std.Malformed { .. } => std.f32.NAN })) }
+    }
+    let types = ascii_lower_str(parts[0]).split(",")
+    WeaponDamage { amount, type_package: types[0].clone(), type_ancestry: types.clone(), no_friendly: parts.contains("no_friendly"), target_scalers: move scalers, impulse: 0.0f32 }
+}
+
+/// What this server answers about an item of `kind`.
+priv fn item_like_ark(function: str, q: StockAnswer, kind: u16, kinds: Map<str, u16>, seed: i64, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "UPrimalItem::GetItemWeight" { return .Some([item_spec(kind).weight_each]) }
+    if function == "UPrimalItem::GetMaxItemQuantity" { return .Some([item_spec(kind).max_stack.to_f32()]) }
+    if function == "UPrimalItem::InitNewItem" {
+        let rolled = dice_of(seed, 8u64)
+        let dice: [f32; 8] = [0.0f32; 8]
+        let next = 0u64
+        for stat in 0u8..8u8 {
+            if cooked_item_stat(kind, stat).is_none() { continue }
+            dice[stat.to_u64()] = rolled[next].to_f32() / 32767.0f32
+            next += 1u64
+        }
+        let roll = item_from_dice(kind, n[1], n[2], dice)
+        let out: Vec<f32> = [roll.quality.to_f32(), roll.rating, item_rolled_durability(kind, roll)]
+        for stat in 0u64..8u64 { out.push(roll.stats[stat].to_f32()) }
+        for stat in 0u8..8u8 { out.push(item_stat_value(kind, roll, stat)) }
+        return .Some(out)
+    }
+    if function == "UPrimalItem::calcResourceQuantityRequired" {
+        let .Some(ingredient) = kinds.lookup(q.inputs[0]) else { return .None }
+        let roll = ItemRoll.none()
+        roll.quality = n[2].to_u32().to_u8()
+        roll.rating = n[3]
+        let asked = CookedIngredient.of(ingredient, n[1].to_u32())
+        asked.per_rating = n[5]
+        asked.rating_power = n[6]
+        let recipe = CookedRecipe.of(kind, [asked].to_vec())
+        let cost = blueprint_cost(recipe, kind, roll)
+        return .Some([cost[0].1.to_f32()])
+    }
     .None
 }
 
 /// The mark a question's column of 0 or 1 stands for.
-/// @derived stock-answers/target_questions.py HUNTER_MARKS, BRAIN_MARKS, TARGET_MARKS
+/// @derived stock-answers/target_questions.py HUNTER_MARKS, BRAIN_MARKS, TARGET_MARKS, attack_questions.py MARKS
 priv fn trait_mark(column: f32, mark: u8) -> u8 { if column != 0.0f32 { mark } else { 0u8 } }
+priv fn attack_mark(column: f32, mark: u32) -> u32 { if column != 0.0f32 { mark } else { 0u32 } }
 
-/// Whether a column is a word or a whole number and not one of ARK's floats.
-priv fn is_plain(column: str) -> bool { column == "seed" || column == "target" || column.ends_with(".who") }
+/// Whether an input is a word or a whole number, and not one of ARK's floats: those have eight digits.
+priv fn is_plain(column: str, cell: str) -> bool { cell.len() != 8u64 || column == "target" || column == "mode" || column == "attacker" || column == "type" || column.ends_with(".who") }
 
 /// Whether a column is a place or a size: what a sum of places can be off by grows with these.
 priv fn is_place(column: str) -> bool { column.starts_with("at.") || column.starts_with("ground.") || column == "half_height" }
@@ -171,7 +286,7 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, q: StockAnswer, inputs: Vec<str>
     s.subjects.insert(q.subject.clone(), (right_before + s.outputs.len() - wrong, wrong_before + wrong))
     if !differs { return }
     let asked = std.bytes.Bytes.new()
-    for i in 0..inputs.len() { asked.push_str("${if i == 0u64 { "" } else { " " }}${inputs[i]}=${if is_plain(inputs[i]) { q.inputs[i].clone() } else { "${answer_f32(q.inputs[i])}" }}") }
+    for i in 0..inputs.len() { asked.push_str("${if i == 0u64 { "" } else { " " }}${inputs[i]}=${if is_plain(inputs[i], q.inputs[i]) { q.inputs[i].clone() } else { "${answer_f32(q.inputs[i])}" }}") }
     s.lines.push("${q.subject}\t${asked.to_str() catch { std.Malformed { .. } => "" }}${line.to_str() catch { std.Malformed { .. } => "" }}")
 }
 
@@ -195,6 +310,11 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let by_subject = std.bytes.Bytes.new()
     verdicts.push_str("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")
     by_subject.push_str("subject\tfunction\tsame\tdiffer\tnot_asked\n")
+    let kinds = Map.new<str, u16>()
+    for k in 1u16..=MAX_ITEM_KIND {
+        let package = package_of_class_path(item_spec(k).blueprint_path)
+        if !package.is_empty() && !kinds.contains(package) { kinds.insert(package, k) }
+    }
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -209,12 +329,17 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             for _ in 0..outputs.len() { none.push(0u64) }
             let sheet = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: none.clone(), rounded: none.clone(), differ: move none, lines: Vec.new<str>(), subjects: Map.new<str, (u64, u64)>() }
             let inputs = head[1].split(" ")
+            let facts = Map.new<str, str>()
+            for i in 0..lines.len() {
+                let fact = lines[i].split("\t")
+                if lines[i].starts_with("@ ") && fact.len() == 2u64 { facts.insert(fact[0].replace("@ ", ""), fact[1].clone()) }
+            }
             let asked = 0u64
             for i in 0..lines.len() {
                 let cells = lines[i].split("\t")
                 if cells.len() != 4u64 || cells[0] != function { continue }
                 let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
-                let .Some(ours) = answer_like_ark(function, q) else { break }
+                let .Some(ours) = answer_like_ark(function, q, kinds, facts) else { break }
                 sheet.compare(q, inputs, ours)
                 asked += 1u64
             }
@@ -237,6 +362,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
 /// function the questions reached.
 priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut verdicts: std.bytes.Bytes, mut by_subject: std.bytes.Bytes) {
     let missed = 0u64
+    // How many questions about each subject had no answer. One attack of a creature may, and its others not.
+    let left_out = Map.new<str, u64>()
     let reasons = Vec.new<str>()
     let blocks = "\t"
     for i in 0..lines.len() {
@@ -244,7 +371,8 @@ priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut ver
         if lines[i].starts_with("! ") && cells.len() == 2u64 {
             missed += 1u64
             if !reasons.contains(cells[1]) { reasons.push(cells[1].clone()) }
-            by_subject.push_str("${cells[0].replace("! ", "")}\t${s.function}\t0\t0\t1\n")
+            let subject = cells[0].replace("! ", "")
+            left_out.insert(subject.clone(), (left_out.lookup(subject) ?? 0u64) + 1u64)
         }
         if cells.len() == 3u64 && cells[0] == "% ${s.function}" { blocks = "${cells[1]}\t${cells[2]}" }
     }
@@ -252,7 +380,8 @@ priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut ver
     for i in 0..s.outputs.len() {
         verdicts.push_str("${s.function}\t${s.outputs[i]}\t${s.same[i] + s.rounded[i]}\t${s.differ[i]}\t$missed\t${std.text.join(reasons, "; ")}\t$blocks\n")
     }
-    s.subjects.for_each { subject, n => by_subject.push_str("$subject\t${s.function}\t${n.0}\t${n.1}\t0\n") }
+    left_out.for_each { subject, n => if !s.subjects.contains(subject) { by_subject.push_str("$subject\t${s.function}\t0\t0\t$n\n") } }
+    s.subjects.for_each { subject, n => by_subject.push_str("$subject\t${s.function}\t${n.0}\t${n.1}\t${left_out.lookup(subject) ?? 0u64}\n") }
 }
 
 priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {

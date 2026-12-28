@@ -1,6 +1,6 @@
 /// Compares this client with what ARK's own functions answered (`client-answers/answers/*.tsv`, written by
 /// `bash tools/client-answers.sh ask`): the same question to the Blood function that does that job, number by number.
-/// To compare another ARK function, add it to `answer_like_ark`.
+/// To compare another ARK function, add it to `answer_like_ark`, or to the file of its subject (`stock_answers_detail.blood`).
 namespace blood_ark_client
 
 /// How the numbers of one ARK function compare.
@@ -39,7 +39,25 @@ priv fn asked_bone(n: [f32], at: u64) -> SkelTransform {
 
 /// What this client answers to a question ARK's `function` was asked: its outputs in the same order. `.None` when nothing
 /// of ours does the function's job.
-priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+priv fn answer_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FAnimationRuntime::TickBlendWeight" {
+        let (weight, left) = tick_blend_weight(n[0], n[1], n[2], n[3])
+        return .Some([weight, left])
+    }
+    if function == "FAnimNode_StateMachine::GetStateWeight" {
+        let graph = AnimStates { current: n[1].to_u64() }
+        for k in 0u64..3u64 {
+            let at = 2u64 + k * 3u64
+            if n[at] >= 0.0f32 { graph.fades.push(AnimFade { from: n[at].to_u64(), to: n[at + 1u64].to_u64(), whole_s: 1.0f32, alpha: n[at + 2u64] }) }
+        }
+        return .Some([graph.weight(n[0].to_u64())])
+    }
+    if function == "FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange" {
+        let x = std.f32.tan(n[2] * 0.008726646f32)
+        let y = x * n[4] / n[3]
+        let (depth, radius) = gc_split_ball(n[0], n[1], x * x + y * y)
+        return .Some([depth, radius])
+    }
     if function == "FRotator::Vector" {
         let c = Camera.from_ue_pose(0.0f32, 0.0f32, 0.0f32, 0.0f32, n[1], n[0], 90.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 1920u32, 1080u32, 1000.0f32)
         // Ours has the height in the middle, and looks at a point 100 away.
@@ -90,7 +108,11 @@ priv fn answer_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
         return .Some([z.adjust(n[0])])
     }
     if function.starts_with("AEF") && !function.ends_with("Scale") { return .Some(bone_like_ark(function, n)) }
-    sky_like_ark(function, n)
+    // A subject of its own has a file of its own: `.None` from one asks the next.
+    if detail_like_ark(function, n) is .Some(v) { return .Some(v) }
+    if clouds_like_ark(function, n) is .Some(v) { return .Some(v) }
+    if sounds_like_ark(function, n) is .Some(v) { return .Some(v) }
+    sky_like_ark(function, tables, n)
 }
 
 /// The value of a curve at `n[0]`, from the keys in the question.
@@ -141,7 +163,7 @@ priv fn bone_like_ark(function: str, n: Vec<f32>) -> Vec<f32> {
 }
 
 /// The same for the functions of the sky library, asked of a sky as its constructor makes it.
-priv fn sky_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+priv fn sky_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Option<Vec<f32>> {
     let made = TsAtmosphere {}
     let none = ts_f4(0.0f32, 0.0f32, 0.0f32, 0.0f32)
     let air = TsSkyAir {
@@ -168,6 +190,21 @@ priv fn sky_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     air.eccentricity = n[3]
     air.mie = ts_f4(n[4], n[5], n[6], 0.0f32)
     air.rayleigh = ts_f4(n[7], n[8], n[9], 0.0f32)
+    if n.len() >= 27u64 {
+        // The ozone of the constructor, as the client's own keyframes have it.
+        let ozone = TsSkyMade {}
+        let much = ozone.ozone_strength
+        air.ozone = ts_f4(ozone.ozone_630nm * much, ozone.ozone_540nm * much, ozone.ozone_450nm * much, 0.0f32)
+        air.sun_irradiance = ts_f4(n[10], n[11], n[12], n[13])
+        air.starlight = ts_f4(n[14], n[15], n[16], 0.0f32)
+        air.sun_dir = (n[17], n[18], n[19])
+        air.moon_dir = (n[20], n[21], n[22])
+        air.overcast = n[23]
+        air.overcast_base_km = n[24]
+        air.overcast_height_km = n[25]
+        let .Some(v) = sky_light_like_ark(function, air, tables, n) else { return .None }
+        return .Some([v.x, v.y, v.z, v.w])
+    }
     if function == "BaseSky::GetHazeFactorAtAltitude" { return .Some([ts_haze_at(air, n[10])]) }
     if function == "Sky::GetHazeOpticalLength" { return .Some([ts_haze_length(air, n[10], n[11])]) }
     if function == "Sky::GetInscatterAngularMultiplier" {
@@ -177,6 +214,19 @@ priv fn sky_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     .None
 }
 
+/// The light of the sun, the moon and the sky at `n[26]` km; along a ray, its elevation, its end and its steps follow.
+priv fn sky_light_like_ark(function: str, air: TsSkyAir, t: TsLightTables, n: Vec<f32>) -> Option<TsFloat4> {
+    let km = n[26]
+    if function == "Sky::GetSunlightFactor" { return .Some(ts_light_factor(air, t, km, air.sun_dir)) }
+    if function == "BaseSky::GetSunlightColour" { return .Some(ts_sunlight(air, t, km)) }
+    if function == "BaseSky::GetLocalMoonIrradiance" { return .Some(ts_moonlight(air, t, km)) }
+    if function == "BaseSky::GetAmbientLight" { return .Some(ts_ambient(air, t, km)) }
+    if n.len() < 30u64 { return .None }
+    let bounced = function == "Sky::GetIsotropicInscatter"
+    if !bounced && function != "Sky::GetAnisotropicInscatterFactor" { return .None }
+    .Some(ts_integrate(air, t, bounced, km, n[27], n[28], n[29].to_u64().to_u32()))
+}
+
 priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, asked: Vec<f32>, answers: Vec<str>, ours: Vec<f32>) {
     let line = std.bytes.Bytes.new()
     let largest = 0.0f32
@@ -184,15 +234,21 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
     let words = names[names.len() - 1u64].ends_with("...")
     let sizes = if words { names.len() - 1u64 } else { asked.len() }
     for i in 0..sizes { largest = std.num.max(largest, std.f32.abs(asked[i])) }
-    for i in 0..s.outputs.len() {
-        let ark = answer_number(answers[i])
-        let mine = ours[i]
+    // A last output `heard...` stands for all the answers that follow.
+    if answers.len() != ours.len() {
+        s.differ[s.outputs.len() - 1u64] += 1u64
+        line.push_str("\tARK gives ${answers.len()} numbers, ours ${ours.len()}")
+    }
+    for k in 0..std.num.min(answers.len(), ours.len()) {
+        let i = std.num.min(k, s.outputs.len() - 1u64)
+        let ark = answer_number(answers[k])
+        let mine = ours[k]
         // Both "not a number" is the same answer too.
         if ark == mine || (ark != ark && mine != mine) { s.same[i] += 1u64; continue }
         // A yes or no, and a whole number, are the same or they are not.
-        if answers[i].len() == 8u64 && std.f32.abs(ark - mine) <= std.num.max(largest, std.f32.abs(ark)) * 0.000001f32 { s.rounded[i] += 1u64; continue }
+        if answers[k].len() == 8u64 && std.f32.abs(ark - mine) <= std.num.max(largest, std.f32.abs(ark)) * 0.000001f32 { s.rounded[i] += 1u64; continue }
         s.differ[i] += 1u64
-        line.push_str("\t${s.outputs[i]}: ARK $ark, ours $mine")
+        if line.len() < 600u64 { line.push_str("\t${s.outputs[i]}${if k > i { " number $k" } else { "" }}: ARK $ark, ours $mine") }
     }
     if line.is_empty() { return }
     let q = Vec.new<str>()
@@ -213,11 +269,15 @@ pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
 }
 
 /// Compares every answers file and prints each function's differences. Gives how many functions there were. Asked about
-/// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`.
+/// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`, and our own
+/// numbers as `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
 priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
     let done = 0u64
     let verdicts = std.bytes.Bytes.new()
+    let numbers = std.bytes.Bytes.new()
     verdicts.push_str("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")
+    // A sky's own light tables, made once as the client makes them.
+    let tables = ts_light_tables(TsAtmosphere {})
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -227,10 +287,13 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             let head = lines[h].split("\t")
             let function = head[0].replace("# ", "")
             if !function.contains(wanted) { continue }
-            let outputs = head[2].split(" ")
+            // `heard#1 heard#2 ...` are one thing told in as many numbers as it takes: a shorter answer ends in zeros.
+            let columns = head[2].split(" ")
+            let outputs = columns.filter { x => !x.contains("#") || x.ends_with("#1") }.map { x => x.replace("#1", "...") }
             let s = AnswerSheet { function: function.clone(), outputs: outputs.clone(), same: Vec.filled(outputs.len(), 0u64), rounded: Vec.filled(outputs.len(), 0u64), differ: Vec.filled(outputs.len(), 0u64), lines: [] }
             let names = head[1].split(" ")
             let asked = 0u64
+            let answered: Set<str> = Set.new()
             let blocks = "\t"
             for i in 0..lines.len() {
                 let c = lines[i].split("\t")
@@ -239,9 +302,21 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let inputs = c[2].split(" ")
                 let n = Vec.new<f32>()
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
-                let .Some(ours) = answer_like_ark(function, n) else { break }
+                let .Some(ours) = answer_like_ark(function, tables, n) else { break }
+                if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }
                 s.compare(c[1], names, n, c[3].split(" "), ours)
+                numbers.push_str("$function\t${std.text.join(ours.map { x => "$x" }, " ")}\n")
                 asked += 1u64
+                let _ = answered.insert(c[1].clone())
+            }
+            let wrong: Set<str> = Set.new()
+            for i in 0..s.lines.len() { let _ = wrong.insert(s.lines[i].split("\t")[0].clone()) }
+            // The game's own files that one question says all there is to say of.
+            for i in 0..lines.len() {
+                let c = lines[i].split("\t")
+                if c.len() != 3u64 || c[0] != "%= $function" || !answered.contains(c[1]) { continue }
+                let packages = c[2].split(" ")
+                for k in 0..packages.len() { verdicts.push_str("${packages[k]}\twhole\t${if wrong.contains(c[1]) { "0\t1" } else { "1\t0" }}\t0\t\t\t\n") }
             }
             let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
             std.sys.write_text(list, std.text.join(s.lines, "\n"))?
@@ -252,6 +327,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
             done += 1u64
         }
     }
+    if wanted.is_empty() { std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)? }
     if wanted.is_empty() { std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)? }
     done
 }

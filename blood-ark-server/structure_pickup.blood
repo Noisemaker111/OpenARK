@@ -153,6 +153,24 @@ fn ArkServer.piece_news(mut srv: ArkServer, id: u32, effects: bool, until: Optio
     srv.structures.rep_revision += 1u64
 }
 
+/// Gives piece `si` to team `team` under `name`, and has everyone who sees it told: a client learns an
+/// owner's name only as the piece appears, or by this call.
+/// @derived ShooterGameServer.pdb APrimalStructure::ChangeActorTeam, NetUpdateTeamAndOwnerName
+fn ArkServer.give_structure(mut srv: ArkServer, si: u64, team: i32, name: str) needs { std.sys.Fs } {
+    srv.structures.structures[si].owner_tribe_id = team
+    srv.structures.structures[si].tribe_name = name.clone()
+    srv.structures.rep_revision += 1u64
+    let _ = srv.say_of_structure(si, "NetUpdateTeamAndOwnerName", [RepPropValue.Int32 { v: team }, .Str { v: name.clone() }])
+}
+
+/// Has everyone who sees container `si` told its new name.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ProcessEditText, NetUpdateBoxName
+fn ArkServer.box_renamed(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
+    let name = srv.structures.structures[si].given_name.clone()
+    srv.structures.rep_revision += 1u64
+    let _ = srv.say_of_structure(si, "NetUpdateBoxName", [RepPropValue.Str { v: name }])
+}
+
 /// The slot in which client `pi` has the piece `id`.
 /// @derived ShooterGameServer.pdb UNetConnection::ActorChannels
 fn ArkServer.piece_slot(srv: ArkServer, pi: u64, id: u32) -> Option<u64> {
@@ -268,8 +286,9 @@ fn ArkServer.pick_up_structure(mut srv: ArkServer, pi: u64, ai: u64, guid: Netwo
     srv.total_structures_picked_up += 1u64
     srv.play_pickup(pi)
     srv.grant_player_item_and_replicate(pi, ai, given, 1u32)
-    let down = srv.structures.collapse(si)
-    for k in 0..down.len() { srv.spill_structure_inventory(down[k]) }
+    // Clients show it taken up, not broken.
+    let _ = srv.say_of_structure(si, "NetSetIgnoreDestructionEffects", [RepPropValue.Bool { v: true }])
+    srv.bring_down(si, false)
 }
 
 /// Writes the joins made since the world was loaded beside those it was loaded with.

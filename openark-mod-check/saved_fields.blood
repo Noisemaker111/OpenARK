@@ -1,0 +1,169 @@
+/// `saved_fields`, `put`, `call` and the paint questions of a mod in Blood (docs/blood-mods.md): every field a world save writes
+/// of a creature and its own parts, each value saying what it is, and the same back onto one.
+namespace openark_mod_check
+
+/// `part, field, value, what its class starts it as` for each.
+pub fn Game.saved_words(mut g: Game, dino: u64) -> Vec<str> needs { std.Unsafe } {
+    let out: Vec<str> = []
+    let parts: Vec<(str, u64)> = [("", dino)]
+    for s in g.all_slots(g.class_of(dino)) {
+        if s.flags & SAVED == 0 || s.flags & PASSING != 0 || s.kind != "Object" || s.is_array { continue }
+        let part = get64(dino + s.at)
+        if part != 0 && g.class_named(part).is_empty() && get64(part + OBJECT_OUTER) == dino { parts.push((s.name.clone(), part)) }
+    }
+    for (part, object) in parts {
+        let start = g.default_of(g.class_of(object))
+        for s in g.all_slots(g.class_of(object)) {
+            if s.flags & SAVED == 0 || s.flags & PASSING != 0 { continue }
+            for w in [part.clone(), s.name.clone(), g.typed_whole(object, s, dino, true), g.typed_whole(start, s, dino, true)] { out.push(w.clone()) }
+        }
+    }
+    out
+}
+
+/// All of a field: one of a fixed number of values is a list.
+priv fn Game.typed_whole(g: Game, base: u64, s: Slot, dino: u64, times: bool) -> str needs { std.Unsafe } {
+    if s.dim <= 1 { return g.typed(base + s.at, s, dino, times) }
+    typed_list([g.typed(base + s.at + i * s.size, s, dino, times) for i in 0..s.dim])
+}
+priv fn typed_list(all: Vec<str>) -> str {
+    // one that cannot be kept takes the list with it
+    for one in all { if one.starts_with("{\"Left\"") { return one.clone() } }
+    "{\"List\":[${std.text.join(all, ",")}]}"
+}
+
+/// `times`: a double of the creature itself is a time on the world's clock, and 0 one never set.
+priv fn Game.typed(g: Game, at: u64, s: Slot, dino: u64, times: bool) -> str needs { std.Unsafe } {
+    if s.is_array {
+        let one = Slot { is_array: false, dim: 1, at: 0, mask: 1, ..s.clone() }
+        let size = g.size_known(s)
+        return typed_list([g.typed(get64(at) + i * size, one, dino, times) for i in 0..get32(at + 8).to_u64()])
+    }
+    let n = if s.kind == "Struct" || s.kind == "Str" || s.kind == "Name" { "" } else { number_text(at, s) }
+    match s.kind {
+        "Bool" => "{\"Bool\":$n}"
+        "Byte" | "UInt16" | "UInt32" | "UInt64" => "{\"UInt\":$n}"
+        "Int8" | "Int16" | "Int" | "Int64" => "{\"Int\":$n}"
+        "Float" => "{\"Real\":$n}"
+        "Double" => if times && std.f64.from_bits(get64(at)) != 0.0 { "{\"Moment\":$n}" } else { "{\"Real\":$n}" }
+        "Str" => "{\"Text\":${std.json.encode(string_at(at))}}"
+        "Name" => "{\"Text\":${std.json.encode(g.name_at(at))}}"
+        "Object" | "Class" => g.typed_link(get64(at), dino)
+        "WeakObject" => g.typed_link(g.weak_at(at), dino)
+        "Struct" => {
+            let out: Vec<str> = []
+            for f in g.all_slots(s.of) {
+                let v = g.typed_whole(at, f, dino, false)
+                if v.starts_with("{\"Left\"") { return v }
+                out.push("[${std.json.encode(f.name)},$v]")
+            }
+            "{\"Fields\":[${std.text.join(out, ",")}]}"
+        }
+        _ => "{\"Left\":${std.json.encode("no way to read a ${s.kind}")}}"
+    }
+}
+
+priv fn Game.typed_link(g: Game, to: u64, dino: u64) -> str needs { std.Unsafe } {
+    if to == 0 { return "\"Nothing\"" }
+    let name = g.class_named(to)
+    if !name.is_empty() { return "{\"Class\":${std.json.encode(g.paths.lookup(name) ?? "/Script/ShooterGame.$name")}}" }
+    if to == dino || get64(to + OBJECT_OUTER) == dino { return "{\"Left\":\"its own part\"}" }
+    if g.is_a(to, "PrimalDinoCharacter") { return "{\"Dino\":${g.creature_key(to)}}" }
+    if g.is_a(to, "ShooterCharacter") { return "{\"Survivor\":${g.value_in(to, "LinkedPlayerDataID")}}" }
+    let class_name = g.class_of(to)
+    if g.is_a(to, "Actor") { return "{\"Placed\":{\"name\":${std.json.encode(g.name_at(to + OBJECT_NAME))},\"class\":${std.json.encode(g.paths.lookup(class_name) ?? "/Script/ShooterGame.$class_name")}}}" }
+    "{\"Left\":${std.json.encode("a link to a $class_name")}}"
+}
+
+/// Writes what `saved_words` said onto field `name` of a creature or its part. The answer is why it could not be.
+pub fn Game.put_saved(mut g: Game, dino: u64, part: str, name: str, value: str) -> Option<str> needs { std.Unsafe } {
+    let object = if part.is_empty() { dino } else { g.link_of(dino, part) }
+    if object == 0 { return .Some("it has no $part") }
+    let .Some(s) = g.slot(g.class_of(object), name) else { return .Some("the game has no $name") }
+    let v = std.json.Value.parse(value) catch { std.json.Bad { .. } => return .Some("$value is not JSON") }
+    if s.dim <= 1 { return g.put_typed(object + s.at, s, v) }
+    let .Some(all) = v.get_view("List") else { return .Some("$name is a list") }
+    for i in 0..std.num.min(all.len(), s.dim) { if all.at_view(i) is .Some(one) { if g.put_typed(object + s.at + i * s.size, s, one) is .Some(why) { return .Some(why.clone()) } } }
+    .None
+}
+
+priv fn Game.put_typed(mut g: Game, at: u64, s: Slot, v: std.json.Value) -> Option<str> needs { std.Unsafe } {
+    if s.is_array {
+        let .Some(all) = v.get_view("List") else { return .Some("${s.name} is a list") }
+        let size = g.size_known(s)
+        let one = Slot { is_array: false, dim: 1, at: 0, mask: 1, size, ..s.clone() }
+        let data = g.heap.take(all.len() * size + 16)
+        // a link that leads nowhere now is nothing, and the rest of the list is as it was
+        for i in 0..all.len() { if all.at_view(i) is .Some(item) { let _ = g.put_typed(data + i * size, one, item) } }
+        put64(at, data)
+        put32(at + 8, all.len().to_u32())
+        put32(at + 12, all.len().to_u32())
+        return .None
+    }
+    if s.kind == "Struct" {
+        let .Some(fields) = v.get_view("Fields") else { return .Some("${s.name} is a ${s.of}") }
+        for f in g.all_slots(s.of) {
+            for i in 0..fields.len() {
+                let .Some(row) = fields.at_view(i) else { continue }
+                let (.Some(name), .Some(held)) = (row.at_view(0), row.at_view(1)) else { continue }
+                if (name.as_str() ?? "") != f.name { continue }
+                if f.dim <= 1 { let _ = g.put_typed(at + f.at, f, held); continue }
+                if held.get_view("List") is .Some(all) { for k in 0..std.num.min(all.len(), f.dim) { if all.at_view(k) is .Some(one) { let _ = g.put_typed(at + f.at + k * f.size, f, one) } } }
+            }
+        }
+        return .None
+    }
+    if s.kind == "Object" || s.kind == "Class" || s.kind == "WeakObject" {
+        let to = if v.get_view("Class") is .Some(path) { g.class_at(path.as_str() ?? "", s.of) } else { g.linked_to(v) }
+        if to == 0 && v.as_str().is_none() { return .Some("it is not in this world") }
+        if s.kind == "WeakObject" { g.put_weak(at, to) } else { put64(at, to) }
+        return .None
+    }
+    if s.kind == "Str" || s.kind == "Name" {
+        let .Some(text) = v.get_view("Text") else { return .Some("${s.name} is a text") }
+        if s.kind == "Str" { g.put_string(at, text.as_str() ?? "") } else { g.put_name(at, text.as_str() ?? "") }
+        return .None
+    }
+    for kind in ["Bool", "UInt", "Int", "Real", "Moment"] { if v.get_view(kind) is .Some(n) { put_number(at, s, std.json.encode(n)); return .None } }
+    .Some("${s.name} is a ${s.kind}")
+}
+
+/// What stands in this world under the name a saved link gives it, 0 when nothing does.
+priv fn Game.linked_to(g: Game, v: std.json.Value) -> u64 needs { std.Unsafe } {
+    if v.get_view("Dino") is .Some(key) { return g.creature_with(std.json.encode(key)) }
+    if v.get_view("Survivor") is .Some(id) { for o in g.every("ShooterCharacter") { if g.value_in(o, "LinkedPlayerDataID") == std.json.encode(id) { return o } } }
+    if v.get_view("Placed") is .Some(it) {
+        let name = if it.get_view("name") is .Some(n) { n.as_str() ?? "" } else { "" }
+        for o in g.every("Actor") { if g.name_at(o + OBJECT_NAME) == name && g.typed_link(o, std.u64.MAX) == std.json.encode(v) { return o } }
+    }
+    0
+}
+
+priv fn was_told(args: [str], what: str) -> bool {
+    for i in 0..args.len() { if args[i] == what { return true } }
+    false
+}
+
+/// Runs one of the game's own functions on a creature or its part. The answer is why it could not be.
+pub fn Game.call_named(mut g: Game, dino: u64, part: str, name: str, args: [str]) -> Option<str> needs { std.Unsafe } {
+    let object = if part.is_empty() { dino } else { g.link_of(dino, part) }
+    if object == 0 { return .Some("it has no $part") }
+    if name == "RescaleAllStats" { g.rescale_all(object); let _ = g.called.insert("PrimalCharacterStatusComponent.RescaleAllStats") }
+    else if name == "SetFlight" { g.set_flight(object, was_told(args, "bFly=true")); let _ = g.called.insert("PrimalDinoCharacter.SetFlight") }
+    else if name == "SetTurretMode" { let _ = g.stand_as_turret(object, was_told(args, "enabled=true")); let _ = g.called.insert("PrimalDinoCharacter.SetTurretMode") }
+    else { g.note_unknown("the function $name, which the mod calls"); return .Some("this world has no $name") }
+    .None
+}
+
+/// The number and the revision of what is painted on it; nothing when it has no painting.
+pub fn Game.painting_of(g: Game, dino: u64) -> Vec<str> needs { std.Unsafe } {
+    let part = g.link_of(dino, "PaintingComponent")
+    if part == 0 { [] } else { [g.value_in(part, "UniquePaintingId"), g.value_in(part, "PaintingRevision")] }
+}
+/// The small world is one map and never saved, so it has every picture it numbers.
+pub fn Game.paint_as(mut g: Game, dino: u64, id: str, revision: str) needs { std.Unsafe } {
+    let part = g.painted(dino)
+    let _ = g.called.insert("PrimalDinoCharacter.CopyPaintingComponentFrom")
+    g.set(part, "UniquePaintingId", id)
+    g.set(part, "PaintingRevision", revision)
+}

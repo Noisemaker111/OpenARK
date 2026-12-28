@@ -1,0 +1,46 @@
+/// How finely we draw the world, asked as ARK's own functions were (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// What we answer to a question about levels of detail; `.None` when it is about something else.
+fn detail_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FSlateFontMeasure::MeasureStringInternal" { return .Some(text_like_ark(n)) }
+    if function == "ComputeBoundsScreenSize" { return .Some([detail_covers(detail_view_share(n[3], n[4], n[5]), n[2], n[0])]) }
+    if function == "ComputeLODForMeshes" {
+        let covers = detail_covers(detail_view_share(n[4], n[5], n[6]), n[3], n[1])
+        let sizes = n.slice(8u64, n.len())
+        return .Some([detail_level(sizes.view_of(), n[7].to_u64(), covers, if n[0] != 0.0f32 { DETAIL_SUPER } else { 1.0f32 }).to_f64().to_f32()])
+    }
+    if function == "FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced" {
+        let middle = n[2] * 0.5f32
+        return .Some([detail_level_land(n[0] - middle, n[1] - middle, n[2], n[3] != 0.0f32, n[4], n[5]).to_f64().to_f32()])
+    }
+    .None
+}
+
+/// How large we make a text: `n` is the font's scalar, the screen's scale, the font's highest character and its kerning, then the
+/// code, width and height of each character of the text.
+priv fn text_like_ark(n: Vec<f32>) -> Vec<f32> {
+    let blank = UmgFontChar { start_u: 0i32, start_v: 0i32, u_size: 0i32, v_size: 0i32, texture_index: 0u8, vertical_offset: 0i32 }
+    let highest = blank
+    highest.v_size = n[2].to_i32()
+    let chars = Vec.new<UmgFontChar>()
+    chars.push(highest)
+    let text = ""
+    let at = 4u64
+    while at + 2u64 < n.len() {
+        let code = n[at].to_u64()
+        while chars.len() <= code { chars.push(blank) }
+        chars[code].u_size = n[at + 1u64].to_i32()
+        chars[code].v_size = n[at + 2u64].to_i32()
+        text.push_char(std.text.Char(code.to_u32()))
+        at += 3u64
+    }
+    let font = UmgFont {
+        name: "asked", virtual_path: "", font_face_name: "", em_scale: 0.0f32, ascent: 0.0f32, descent: 0.0f32, leading: 0.0f32,
+        kerning: n[3].to_i32(), scaling_factor: 1.0f32, import_height: 0.0f32, x_padding: 0i32, y_padding: 0i32, is_distance_field: true,
+        is_remapped: false, characters: move chars, char_remap: Map.new<u32, u32>(), pages: [],
+    }
+    let info = UmgFontInfo { font_path: "", font_name: "", has_font_obj: true, size: 0i32, has_size: false, draw_scalar: n[0], has_draw_scalar: true }
+    let (wide, high) = umg_measure_text_px(font, text, umg_compute_font_scale(font, info, n[1]))
+    [wide, high]
+}

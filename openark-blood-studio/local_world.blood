@@ -100,22 +100,23 @@ priv fn world_find_mod(asked: str, ark_dir: str) -> Result<WorldMod, str> needs 
 
 // ---- Building -------------------------------------------------------------------
 
-/// Whether a source under `dir` is newer than `than`.
-priv fn world_newer(dir: str, than: i64) -> bool needs { std.sys.Fs } {
-    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return false }
+/// When a source under `dir` was last saved; 0 when it has none.
+priv fn world_saved(dir: str) -> i64 needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return 0i64 }
+    let last = 0i64
     for i in 0..entries.len() {
         let name = entries[i].name
         if name.starts_with(".") || name == "target" { continue }
         let p = "$dir/$name"
         if entries[i].kind == .Dir {
-            if world_newer(p, than) { return true }
+            last = std.num.max(last, world_saved(p))
         } else if name.ends_with(".blood") || name.ends_with(".c") || name.ends_with(".h") {
-            let at = try { std.sys.Fs.lstat(p)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
-            if at > than { return true }
+            last = std.num.max(last, try { std.sys.Fs.lstat(p)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 })
         }
     }
-    false
+    last
 }
+priv fn world_newer(dir: str, than: i64) -> bool needs { std.sys.Fs } { world_saved(dir) > than }
 
 priv fn world_exe(home: str, name: str) -> str {
     if std.os.target() is .Windows { "$home/$name.exe" } else { "$home/$name" }
@@ -135,13 +136,44 @@ priv fn world_spawn(program: str, args: Vec<str>, cwd: str, log: str) -> Option<
 /// Where a mod's built library is.
 priv fn world_library(home: str, library: str) -> str { "$home/${library.replace("/", "-")}${if std.os.target() is .Windows { ".dll" } else { ".so" }}" }
 
-/// Builds the server, the client and the mod's own code where their sources changed since the last time, all at once.
-priv fn world_build(home: str, library: str) -> Result<(), str> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+/// A mod's code and the library every mod shares.
+priv fn world_mod_saved(library: str) -> i64 needs { std.sys.Fs } { std.num.max(world_saved(library), world_saved("blood-mods/mod")) }
+
+/// Builds a saved change of the mod into the running world and says when the world runs it. A change that does not build
+/// is explained, and the last build goes on.
+priv fn world_renew(home: str, library: str, saved: i64) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    let slog = "$home/blood-ark-server.log"
+    let before = world_swaps(slog)
+    if world_build(home, library, []) is .Err(e) {
+        write_line("error: $e")
+        return
+    }
+    let end = std.sys.Clock.now() + 5_000_000_000u64
+    while std.sys.Clock.now() < end {
+        let now = world_swaps(slog)
+        if now.len() > before.len() {
+            let last = now[now.len() - 1u64]
+            if last.contains("failed") { write_line("error: $last") } else { write_line("CHANGED $library runs in the world ${(std.sys.Clock.wall().ns - saved) / 1_000_000i64} ms after it was saved") }
+            return
+        }
+        std.sys.Clock.sleep(std.time.millis(5i64))
+    }
+    write_line("error: the server did not take the new build of $library")
+}
+
+/// The server's words on each new build it was given.
+priv fn world_swaps(log: str) -> Vec<str> needs { std.sys.Fs } {
+    let said = std.sys.Fs.read_text(log) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    said.lines().filter { l => l.contains("MOD-SWAP") }
+}
+
+/// Builds those of `programs`, and the mod's own code, whose sources changed since the last time, all at once.
+priv fn world_build(home: str, library: str, programs: [str]) -> Result<(), str> needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
     let kids = Vec.new_linear<std.sys.IoChild>()
     defer kids.drain_with { move k => k.abort() }
     let names = Vec.new<str>()
     let t0 = std.sys.Clock.now()
-    for name in ["blood-ark-server", "blood-ark-client"] {
+    for name in programs {
         let exe = world_exe(home, name)
         let made = try { std.sys.Fs.lstat(exe)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
         let stale = made == 0i64 || world_newer(name, made)
@@ -155,7 +187,7 @@ priv fn world_build(home: str, library: str) -> Result<(), str> needs { std.sys.
     if !library.is_empty() {
         let out = world_library(home, library)
         let made = try { std.sys.Fs.lstat(out)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 }
-        if made == 0i64 || world_newer(library, made) || world_newer("blood-mods/mod", made) {
+        if made == 0i64 || world_mod_saved(library) > made {
             let args = ["build", "--dev", "--emit", "cdylib", "-o", out]
             let name = library.replace("/", "-")
             let .Some(kid) = world_spawn("blood", args.to_vec(), library, "$home/build-$name.log") else { return .Err("could not run `blood` to build $library") }
@@ -293,7 +325,7 @@ priv fn world_start(asked: str, at: str, size: str, steps: [str]) -> u8 needs { 
     }
     let home = "$home_dir/.cache/openark/local-world"
     let _ = try { std.sys.Fs.make_dir_all(home)?; true } catch { std.sys.IoError { .. } => false }
-    if world_build(home, m.library) is .Err(e) {
+    if world_build(home, m.library, ["blood-ark-server", "blood-ark-client"]) is .Err(e) {
         write_line("error: $e")
         return 3u8
     }
@@ -336,6 +368,7 @@ priv fn world_start(asked: str, at: str, size: str, steps: [str]) -> u8 needs { 
         "--ue-pos", "$at,0", "--ue-rot", "-35,0", "--width", wh[0].clone(), "--height", wh[1].clone(), "--max-tex", "512", "--no-far",
         "--radius", WORLD_NEAR_UU, "--prop-radius", WORLD_NEAR_UU, "--horizon-radius", WORLD_FAR_UU,
     ].to_vec()
+    if !m.library.is_empty() { for a in ["--mod-library", world_library(home, m.library)] { cargs.push(a.clone()) } }
     let clog = "$home/blood-ark-client.log"
     let kids = Vec.new_linear<std.sys.IoChild>()
     defer kids.drain_with { move k => k.abort() }
@@ -370,7 +403,16 @@ priv fn world_start(asked: str, at: str, size: str, steps: [str]) -> u8 needs { 
     let code = 0u8
     if steps.is_empty() {
         write_line("the world stays up: `world do <step>...` drives it, `world stop` ends it")
-        while (try { kids[1].try_wait()? } catch { std.sys.IoError { .. } => .None }) is .None { std.sys.Clock.sleep(std.time.millis(50i64)) }
+        if !m.library.is_empty() { write_line("save a file of ${m.library} and the world runs it") }
+        let built = if m.library.is_empty() { 0i64 } else { world_mod_saved(m.library) }
+        while (try { kids[1].try_wait()? } catch { std.sys.IoError { .. } => .None }) is .None {
+            std.sys.Clock.sleep(std.time.millis(50i64))
+            if m.library.is_empty() { continue }
+            let saved = world_mod_saved(m.library)
+            if saved == built { continue }
+            built = saved
+            world_renew(home, m.library, saved)
+        }
     } else {
         code = world_do(steps)
         let _ = world_do(["quit"])

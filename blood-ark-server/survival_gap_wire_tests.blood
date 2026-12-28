@@ -66,14 +66,15 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         srv.day_time_secs = noon
         srv.actors.health[ai] = 100.0f32
         let water = srv.gameplay.water[ai]
-        srv.step_body_temperature(10.0f32)
+        srv.step_body_temperature()
+        srv.step_survivor_status(10.0f32)
         let above = hottest - HYPERTHERMIA_DEGREES
         assert std.f32.abs(100.0f32 - srv.actors.health[ai] - 10.0f32 * (0.025f32 + 0.001f32 * above)) < 0.01f32
         assert water - srv.gameplay.water[ai] > 0.3f32
 
         // Two Fortitude level-ups over the stock RPC: 2 points each, 2 insulation a point, times 1.125.
-        let status = srv.peers[0].inv_comp_guid
-        assert execute_rcon_command(mut srv, "GiveExpToPlayer ${srv.player_id(0u64)} 1000").contains("gave") && srv.gameplay.xp[ai] == 1000.0f32 // past the cooked ramp's second level
+        let status = srv.peers[0].status_comp_guid
+        assert execute_rcon_command(mut srv, "GiveExpToPlayer ${srv.player_id(0u64)} 1000").contains("gave") && std.f32.abs(srv.gameplay.xp[ai] - 4000.0f32) < 1.0f32 // four times over, as all experience is; past the ramp's second level
         for _ in 0..2 {
             send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestLevelUp", encode_server_request_level_up_args(status, 10u8), mut pm, cache)?
         }
@@ -103,7 +104,8 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         // Cooked 120 hyperthermal insulation at no distance, times 1.125, over the fortitude.
         assert std.f32.abs(cooled - heat - 135.0f32) < 1.0f32
         let hp = srv.actors.health[ai]
-        srv.step_body_temperature(10.0f32)
+        srv.step_body_temperature()
+        srv.step_survivor_status(10.0f32)
         let still = hottest - HYPERTHERMIA_DEGREES - 0.06f32 * cooled
         let harm = if still > 0.0f32 { 10.0f32 * (0.025f32 + 0.001f32 * still) } else { 0.0f32 }
         assert still < above - 8.0f32 && std.f32.abs(hp - srv.actors.health[ai] - harm) < 0.01f32
@@ -126,9 +128,17 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         srv.actors.pz[0] = hot_at.z
         srv.actors.max_health[0] = 5000.0f32
         srv.actors.health[0] = 5000.0f32
-        srv.step_power_grid(0.1f32)
-        let left = if srv.structures.structures[turret].inventory is .Some(inv) { inv.count_kind(spec.ammo_kind) } else { 0u32 }
-        assert left == spec.bullets
+        // Someone just found is not shot yet: the clock of the first shot starts then, and the gun has to turn to them.
+        // @derived ShooterGameServer.pdb APrimalStructureTurret::SetTarget (0x00a2a190) LastFireTime, Tick (0x00a39740) FireInterval, MaxFireYawDelta
+        let found_at = srv.world_time_secs()
+        let left = spec.bullets * 2u32
+        for _ in 0..100u64 {
+            srv.step_power_grid(0.1f32)
+            left = if srv.structures.structures[turret].inventory is .Some(inv) { inv.count_kind(spec.ammo_kind) } else { 0u32 }
+            if left != spec.bullets * 2u32 { break }
+            srv.tick_count += 3u64
+        }
+        assert left == spec.bullets && srv.world_time_secs() - found_at > spec.interval.to_f64()
         assert std.f32.abs(5000.0f32 - srv.actors.health[0] - spec.damage) < 0.5f32
         srv.actors.px[0] = hot_at.x + 100000.0f32
 
@@ -271,6 +281,7 @@ test "over UDP a dye loads a paintbrush that paints a tame and a storage box, an
         srv.a2s_state.is_pve = true
         srv.gameplay.targeting_team[dino] = team + 1i32
         srv.paint = PaintState.new()
+        let born = color_at(srv.metadata[dino].colors, 5i32)
         let args = Vec.new<RepPropValue>()
         args.push(.Object { v: dino_guid })
         args.push(.Object { v: own })
@@ -279,7 +290,7 @@ test "over UDP a dye loads a paintbrush that paints a tame and a storage box, an
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItemWithActor", args, mut pm, cache)?
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
-        assert color_at(srv.metadata[dino].colors, 5i32) == 0u8
+        assert color_at(srv.metadata[dino].colors, 5i32) == born && born != 212u8
 
         // Use on water: ashore nothing happens, standing in the sea fills the survivor up.
         let pawn = srv.peers[0].char_guid

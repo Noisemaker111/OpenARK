@@ -13,7 +13,7 @@ engine=$HOME/.openark/ase-dev/ARK/ShooterGame/Binaries/Win64
 sky=$cache/sky
 if [ ! -e "$sky/.whole" ]; then
   mkdir -p "$sky"
-  printf '%s\n' 'regex:^Engine/Binaries/ThirdParty/Simul/Win64/(Simul(Sky|Clouds)|TrueSkyPluginRender)_MD\.(dll|pdb)$' >"$sky/wanted"
+  printf '%s\n' 'regex:^Engine/Binaries/ThirdParty/Simul/Win64/(Simul(Sky|Clouds|Math)|TrueSkyPluginRender)_MD\.(dll|pdb)$' >"$sky/wanted"
   ARK_SERVER_DIR=$sky/files ARK_FILES=$sky/wanted ARK_MODS=" " bash tools/runner-content.sh
   for dll in "$sky"/files/Engine/Binaries/ThirdParty/Simul/Win64/*.dll; do
     binary-decompile symbols "$dll" --pdb "${dll%.dll}.pdb" --filter :: --limit 10000000 >"$sky/$(basename "$dll" .dll).txt"

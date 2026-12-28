@@ -5,6 +5,8 @@ namespace blood_ark_server
 
 /// `APrimalDinoCharacter::TryMultiUse` use indices.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) UseIndex switch
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) DoNeuter
+pub const MULTI_USE_DINO_NEUTER: i32 = 0x12e4fi32
 pub const MULTI_USE_DINO_UNCLAIM: i32 = 0x79i32
 pub const MULTI_USE_DINO_WANDERING: i32 = 0x9ei32
 pub const MULTI_USE_DINO_COLLECT_VICTIM_ITEMS: i32 = 0x9fi32
@@ -92,7 +94,7 @@ priv fn client_runs_pick(use_idx: i32) -> bool {
 /// A pick on a living tame that the server takes. Stock `ServerMultiUse` then answers
 /// `ClientDoMultiUse`, which is how the client runs its own part.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460) ClientDoMultiUse after TryMultiUse
-pub fn ArkServer.take_dino_pick(mut srv: ArkServer, pi: u64, di: u64, for_obj: NetworkGuid, use_idx: i32) -> bool {
+pub fn ArkServer.take_dino_pick(mut srv: ArkServer, pi: u64, di: u64, for_obj: NetworkGuid, use_idx: i32) -> bool needs { std.sys.Fs } {
     if !srv.dino_menu_pick(pi, di, use_idx) {
         let .Some(me) = srv.peers[pi].player_actor_idx else { return false }
         if !client_runs_pick(use_idx) || me >= srv.gameplay.len() || di >= srv.gameplay.len() { return false }
@@ -108,9 +110,10 @@ pub fn ArkServer.take_dino_pick(mut srv: ArkServer, pi: u64, di: u64, for_obj: N
 /// One menu pick on a living tame: the owner team's settings, or anyone claiming an unclaimed one.
 /// False when the pick is not one of these.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20)
-pub fn ArkServer.dino_menu_pick(mut srv: ArkServer, pi: u64, di: u64, use_idx: i32) -> bool {
+pub fn ArkServer.dino_menu_pick(mut srv: ArkServer, pi: u64, di: u64, use_idx: i32) -> bool needs { std.sys.Fs } {
     let .Some(me) = srv.peers[pi].player_actor_idx else { return false }
     if me >= srv.gameplay.len() || di >= srv.gameplay.len() || di >= srv.actors.len() { return false }
+    if use_idx == MULTI_USE_WAKING_FEED { return srv.feed_waking_tame(pi, me, di) }
     if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 { return false }
     if use_idx == MULTI_USE_DINO_CLAIM {
         srv.claim_tame(pi, me, di)
@@ -121,6 +124,11 @@ pub fn ArkServer.dino_menu_pick(mut srv: ArkServer, pi: u64, di: u64, use_idx: i
         srv.cuddle(pi, me, di)
         return true
     }
+    if use_idx == MULTI_USE_DINO_NEUTER {
+        srv.neuter(di)
+        return true
+    }
+    if srv.pick_tame_rank(pi, di, use_idx) { return true }
     let bit = tame_flag_of(use_idx)
     if bit != 0u8 {
         srv.set_tame_flag(di, bit, (srv.gameplay.tame_flags[di] & bit) == 0u8)
@@ -221,12 +229,6 @@ priv fn bool_bytes(v: bool) -> Vec<RepPropValue> {
     out
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoDescriptiveName the tame's own name first
-priv fn ArkServer.tame_log_name(srv: ArkServer, di: u64) -> str {
-    if di >= srv.metadata.len() { return "" }
-    if srv.metadata[di].tamed_name.is_empty() { srv.metadata[di].class_name.clone() } else { srv.metadata[di].tamed_name.clone() }
-}
-
 /// Unclaiming by admins only, and rank groups that prevent it.
 /// @derived ShooterGameServer.pdb FTribeGovernment::TribeGovern_DinoUnclaimAdminOnly, FTribeRankGroup::bPreventUnclaiming
 fn ArkServer.may_unclaim(srv: ArkServer, pi: u64) -> bool {
@@ -242,10 +244,10 @@ fn ArkServer.may_unclaim(srv: ArkServer, pi: u64) -> bool {
 /// Gives the tame up: it stops following and anyone may claim it.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse case 0x79, APrimalDinoCharacter::UnclaimDino
 fn ArkServer.unclaim_tame(mut srv: ArkServer, pi: u64, di: u64) {
-    if !srv.may_unclaim(pi) { return }
+    if !srv.gameplay.tame[di].unclaimable || !srv.may_unclaim(pi) { return }
     if srv.my_tribe(pi) is .Some((tid, _)) && srv.peers[pi].player_actor_idx is .Some(me) && me < srv.metadata.len() {
         let who = srv.metadata[me].player_name.clone()
-        let dino = srv.tame_log_name(di)
+        let dino = srv.name_in_logs(di)
         srv.add_tribe_log(tid, "<RichColor Color=\"1, 1, 0, 1\">$who unclaimed '$dino'!</>")
     }
     srv.gameplay.targeting_team[di] = UNCLAIMED_TEAM
@@ -254,9 +256,10 @@ fn ArkServer.unclaim_tame(mut srv: ArkServer, pi: u64, di: u64) {
     srv.gameplay.aggro[di] = AggroList.empty()
     srv.gameplay.ai_state[di] = AI_STATE_TAMED_FOLLOW
     if di < srv.metadata.len() {
-        srv.metadata[di].tamer_string = ""
         srv.metadata[di].tribe_name = ""
         srv.tell_tame_tribe(di)
+        srv.set_tame_owner(di, "", 0i32)
+        srv.set_tame_ranks(di, 0u8, 0u8)
     }
 }
 
@@ -269,12 +272,11 @@ fn ArkServer.claim_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64) {
     if di >= srv.metadata.len() || me >= srv.metadata.len() { return }
     srv.imprint_on_claim(pi, me, di)
     let who = srv.metadata[me].player_name.clone()
-    let tribe = srv.metadata[me].tribe_name.clone()
-    srv.metadata[di].tamer_string = if tribe.is_empty() { who.clone() } else { tribe.clone() }
-    srv.metadata[di].tribe_name = tribe.clone()
+    srv.metadata[di].tribe_name = srv.metadata[me].tribe_name.clone()
     srv.tell_tame_tribe(di)
+    srv.give_tame_to(di, pi)
     if srv.my_tribe(pi) is .Some((tid, _)) {
-        let dino = srv.tame_log_name(di)
+        let dino = srv.name_in_logs(di)
         srv.add_tribe_log(tid, "<RichColor Color=\"1, 0, 1, 1\">$who claimed '$dino'!</>")
     }
 }

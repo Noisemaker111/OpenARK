@@ -133,7 +133,7 @@ pub fn StructureWorld.ground_index(sw: StructureWorld, guid: NetworkGuid) -> Opt
 
 /// The use key on a ground item; false when `target` is not one.
 /// @derived ShooterGameServer.pdb ADroppedItem::TryMultiUse
-pub fn ArkServer.pick_up_ground_item(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+pub fn ArkServer.pick_up_ground_item(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool needs { std.sys.Fs } {
     let .Some(i) = srv.structures.ground_index(target) else { return false }
     if use_idx != MULTI_USE_PICK_UP || ai >= srv.inventories.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
     let g = srv.structures.ground[i].item
@@ -145,6 +145,8 @@ pub fn ArkServer.pick_up_ground_item(mut srv: ArkServer, pi: u64, ai: u64, targe
     if fresh && inv.find_by_id(id) is .Some(k) { inv.carry_over(k, g) }
     srv.commit_inventory(at, move inv, .Some(pi), true)
     if g.egg != 0u32 { srv.lift_egg(g.egg) }
+    let from = Vec3.new(srv.structures.ground[i].x, srv.structures.ground[i].y, srv.structures.ground[i].z)
+    srv.alert_egg_parents(ai, g.kind, from, srv.structures.ground[i].dropped_by.is_empty())
     let gone = std.mem.take(mut srv.structures.ground)
     let kept = Vec.new<GroundItem>()
     for k in 0..gone.len() {
@@ -200,11 +202,11 @@ pub fn ArkServer.drop_pawn_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNe
 /// Wild creatures drop their cooked dung on their cooked timer while anyone is near enough to
 /// keep them awake.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::Tick (0x005dfa00) UntamedPoopTimeCache, APrimalCharacter::EmitPoop (0x00527320)
-pub fn ArkServer.step_dung(mut srv: ArkServer, dt: f32) {
+pub fn ArkServer.step_dung(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     for i in 0..n {
         if srv.actors.kind[i] == KIND_PLAYER {
-            if srv.gameplay.poop_in[i] > 0.0f32 { srv.gameplay.poop_in[i] = srv.gameplay.poop_in[i] - srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult * dt }
+            srv.pass_food(i)
             continue
         }
         if srv.gameplay.stasis[i] != 0u8 { continue }

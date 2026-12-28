@@ -335,7 +335,8 @@ test "item weights and stack sizes match the cooked PrimalItem assets" {
             let dot = path.find(".") catch { std.NotFound { .. } => path.len() }
             let package_path = path[0u64..dot].clone()
             if read_cooked_class_f32(roots, package_path, "BaseItemWeight") is .Some(w) {
-                assert spec.weight_each == w
+                // ARK weighs an item by its class's figure times its weight stat.
+                assert spec.weight_each == w * item_stat_rule(k, ITEM_STAT_WEIGHT).modifier(0u16)
                 weights = weights + 1u32
             }
             if read_cooked_class_i32(roots, package_path, "MaxItemQuantity") is .Some(n) {
@@ -367,8 +368,7 @@ test "every item, structure and dino class path the server replicates exists in 
             let cur = asset.bp_package.clone()
             let matched = false
             for _ in 0..8 {
-                let .Some(raw) = read_cooked_package(roots, cur) else { break }
-                let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+                let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
                 let named = for i in 0..pkg.imports.len() {
                     let name = import_object_name(pkg, -(i.to_i32()) - 1i32)
                     if name.starts_with("DinoTamedInventoryComponent_") { break Option.Some(name) }

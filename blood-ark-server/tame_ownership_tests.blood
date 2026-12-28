@@ -1,0 +1,127 @@
+/// Whose a creature is, as the clients that see it are told.
+namespace blood_ark_server
+
+@tag("game-files")
+test "over UDP a creature carries its tamer's names, asks for a rank, answers a whistle and is nobody's when given up" {
+    provide { std.sys.Host } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let done = try {
+        let qfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move qfd)
+        let gfd = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move gfd)
+        let one = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move one)
+        let two = std.sys.bind_udp(local)?
+        defer std.sys.Net.close_quiet(move two)
+        std.sys.Net.set_nonblocking(qfd, true)?
+        std.sys.Net.set_nonblocking(gfd, true)?
+        std.sys.Net.set_nonblocking(one, true)?
+        std.sys.Net.set_nonblocking(two, true)?
+        let game = std.sys.SocketAddr.V4 { ip, port: std.sys.Net.local_port(gfd)? }
+        let srv = ArkServer.new("Owners", "TheIsland", std.sys.Net.local_port(gfd)?, WorldActor.SoA.with_capacity(0u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        let ember = join_as(one, mut srv, qfd, gfd, game, "Ember", "76561198000000811")?
+        let birch = join_as(two, mut srv, qfd, gfd, game, "Birch", "76561198000000812")?
+        srv.peers[0].blood_compat = false
+        srv.peers[1].blood_compat = false
+        let (a, b) = (srv.peers[0].player_actor_idx ?? 0u64, srv.peers[1].player_actor_idx ?? 0u64)
+
+        // Birch is a member whose rank gives and rides up to 3.
+        let tid = srv.found_tribe(0u64, "Ash") ?? 0i32
+        assert srv.tribes.invite_player(srv.player_id(0u64), srv.player_id(1u64), false) is .Ok(_)
+        assert srv.tribes.accept_invite(srv.player_id(1u64), "Birch", tid) is .Ok(_)
+        srv.joined_tribe(1u64, tid, "in")
+        let hands = TribeRankGroup.new("Hands")
+        hands.values[RANK_PET_ORDER] = 3u8
+        hands.values[RANK_PET_RIDE] = 3u8
+        let ranked = try {
+            let ti = srv.tribes.find_tribe_idx(tid) ?? 0u64
+            srv.tribes.tribes[ti].ark_tribe.set_rank_groups([hands].to_vec())?
+            srv.tribes.tribes[ti].ark_tribe.set_member_ranks([0u8, 0u8].to_vec())?
+            true
+        } catch { SaveError { .. } => false }
+        assert ranked && srv.limiting_rank(1u64).is_some() && srv.limiting_rank(0u64).is_none()
+
+        let dodo = srv.spawn_wild_dino(SPECIES_DODO, Vec3.new(srv.actors.px[a] + 300.0f32, srv.actors.py[a], srv.actors.pz[a]), -200.0f32, 5i32, 0.0f32)
+        srv.update_dino_relevancy(0u64)
+        let _ = srv.flush_peer(0u64, gfd)
+        let slot = 0u64
+        while srv.peers[0].dino_actor_indices[slot] != dodo { slot += 1u64 }
+        ember.beast = .Some((srv.peers[0].dino_channels[slot].ch_index, srv.peers[0].dino_guids[slot]))
+        ember.listen(one)
+        let names = both_names("Ash", "")
+        let nobody = both_names("", "")
+
+        // Knocked out it is the tribe's to tame; awake and wild it is nobody's.
+        let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, dodo, a.to_i32(), 0.0f32, 100000.0f32)
+        assert srv.gameplay.unconscious[dodo] == 1u8
+        srv.step_tamers()
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        assert ember.last("NetUpdateDinoNameStrings") == .Some(names.clone())
+        assert ember.last("NetUpdateDinoOwnerData") == .Some([RepPropValue.Str { v: "" }, .Int32 { v: 0i32 }].to_vec())
+        srv.gameplay.unconscious[dodo] = 0u8
+        srv.step_tamers()
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        assert ember.last("NetUpdateDinoNameStrings") == .Some(nobody) && srv.being_tamed.is_empty()
+
+        srv.gameplay.is_tamed[dodo] = 1u8
+        srv.gameplay.targeting_team[dodo] = tid
+        srv.name_tamer(dodo)
+        assert srv.metadata[dodo].tamer_string == "Ash" && srv.metadata[dodo].tribe_name.starts_with("Ash")
+
+        // An order asks for rank 5 from now on: Birch's whistle is heard and not obeyed.
+        let guid = srv.peers[0].dino_guids[slot]
+        let polls = 10u64
+        ember.on_controller(one, game, "ServerMultiUse", encode_server_multi_use_args(guid, ORDER_RANK_FIRST + 5i32))?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        ember.listen(one)
+        assert ember.last("UpdateTribeGroupRanks") == .Some([RepPropValue.Byte { v: 5u8 }, .Byte { v: 0u8 }].to_vec())
+        assert srv.layout_dino.get_by_name(srv.build_dino_props(dodo), "TribeGroupPetOrderingRank") == .Some(.Byte { v: 5u8 })
+        srv.gameplay.follow_target_idx[dodo] = a.to_i32()
+        birch.on_pawn(two, game, "ServerCallFollow", Vec.new<RepPropValue>())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        assert srv.gameplay.follow_target_idx[dodo] == a.to_i32()
+        assert srv.rank_allows_tame(1u64, dodo, true) && !srv.rank_allows_tame(1u64, dodo, false) && srv.rank_allows_tame(0u64, dodo, false)
+
+        // Whoever points somewhere sees the spot marked.
+        let spot = Vec3.new(srv.actors.px[a] + 900.0f32, srv.actors.py[a], srv.actors.pz[a])
+        ember.on_pawn(one, game, "ServerCallMoveTo", [RepPropValue.Vector { v: spot }].to_vec())?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        ember.listen(one)
+        let marked = ember.last("ClientOrderedMoveTo") ?? Vec.new<RepPropValue>()
+        assert marked.len() == 1u64 && marked[0] is .Vector { v: there } && there.sub(spot).len_sq() < 1.0f32
+        assert srv.gameplay.ai_state[dodo] == AI_STATE_ORDERED_MOVE
+
+        ember.on_controller(one, game, "ServerMultiUse", encode_server_multi_use_args(guid, MULTI_USE_DINO_UNCLAIM))?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        ember.listen(one)
+        assert srv.gameplay.targeting_team[dodo] == UNCLAIMED_TEAM
+        assert ember.last("UpdateTribeGroupRanks") == .Some([RepPropValue.Byte { v: 0u8 }, .Byte { v: 0u8 }].to_vec()) && ember.last("NetUpdateDinoOwnerData").is_some()
+        ember.on_controller(one, game, "ServerMultiUse", encode_server_multi_use_args(guid, MULTI_USE_DINO_CLAIM))?
+        polls += 1u64; srv.poll_udp(qfd, gfd, polls)
+        ember.listen(one)
+        assert ember.last("NetUpdateDinoNameStrings") == .Some(names)
+
+        // Every twenty seconds the client is asked whether it is still there, and where tames are limited it knows their number.
+        for k in 0..srv.game_rules.len() { if srv.game_rules[k].key == "MaxPersonalTamedDinos" { srv.game_rules[k].held = 40.0f32 } }
+        srv.replicate_tick(gfd)
+        polls += 21u64; srv.poll_udp(qfd, gfd, polls)
+        srv.replicate_tick(gfd)
+        let _ = srv.flush_peer(0u64, gfd)
+        ember.listen(one)
+        assert ember.last("RPCStayAlive").is_some()
+        assert ember.last("ClientSetPersonalDinoTameCount") == .Some([RepPropValue.Int32 { v: 1i32 }].to_vec())
+        true
+    } catch { std.sys.IoError { .. } => false }
+    assert done
+    }
+}
+
+priv fn both_names(tamer: str, own: str) -> Vec<RepPropValue> {
+    [RepPropValue.Str { v: tamer.clone() }, .Str { v: own.clone() }].to_vec()
+}

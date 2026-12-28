@@ -17,7 +17,7 @@ pub fn placer_weapon_net_cache() -> ClassNetCache {
 
 /// Damage without falloff to everyone and every structure a blast at `at` reaches.
 /// @derived ShooterGameServer.pdb AShooterProjectile::ApplyExplosionDamageAndVFX (0x00f22ff0): ApplyRadialDamageIgnoreDamageActors(ExplosionDamage, ExplosionRadius, DamageType), no falloff
-fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f32, armor: ArmorFacts, structure: WeaponDamage) {
+fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f32, armor: ArmorFacts, structure: WeaponDamage) needs { std.sys.Fs } {
     let mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
     let scale = if srv.actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
     for j in 0..srv.actors.len() {
@@ -30,19 +30,15 @@ fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f
         let ray = center.sub(at)
         if ray.len_sq() > reach * reach || srv.collision.raycast(at, ray, 0.95f32).is_some() { continue }
         let dealt = if armor.physical { armor_reduce(mut srv.gameplay, j, amount * scale) } else { amount * scale }
-        let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, j, ai.to_i32(), dealt, 0.0f32)
+        let hit = srv.take_blow(j, ai.to_i32(), dealt, 0.0f32, 0.0f32, structure.type_package.clone(), .Some(at))
+        let kind = if structure.type_ancestry.is_empty() { "" } else { structure.type_ancestry[0].clone() }
+        srv.strike(Blow { victim: j, by: ai.to_i32(), asked: amount * scale, dealt: hit.damage_dealt, kind, impulse: structure.impulse, way: .Blast { reach: radius }, from: at, at: srv.meets_body(at, j), bone: "" })
         if j != ai { srv.total_weapon_hits += 1u64 }
-        if hit.killed && j != ai { srv.credit_kill(ai, j) }
     }
     for k in 0..srv.structures.structures.len() {
         let st = srv.structures.structures[k]
         if st.destroyed || Vec3.new(st.x, st.y, st.z).sub(at).len_sq() > radius * radius { continue }
-        let kind = st.kind.to_u64()
-        if kind >= srv.structure_profiles.len() { continue }
-        let friendly = st.owner_tribe_id == srv.gameplay.targeting_team[ai]
-        let damage = 0.0f32
-        if srv.structure_profiles[kind] is .Some(target) { damage = structure_damage_of(structure, target, friendly) }
-        if damage > 0.0f32 { srv.damage_structure(k, damage) }
+        let _ = srv.strike_structure(k, structure, 1.0f32, .Some(ai), .Radial { centre: at, radius })
     }
 }
 

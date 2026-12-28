@@ -11,6 +11,7 @@ A player who closed their connection in the recording closes it here at the same
 As many worlds and sessions play at once as the machine has cores and memory for.
 `bun truth/record.ts stage <scene> ...` swaps a scene for its new recordings.
 A replayed player joins a world that has been up as long as the recorded one had, and takes as long to load the map.
+It answers each packet as late as the recorded player answered one sent then.
 A session that loses packets on the scoring machine is played again (the score line says how many were); after three tries there is no score, only the reason.
 The replay goes into this checkout's server and compares every message by feature: what the world shows, what it says about itself from first to last, where the player is at every move, and every value of every answer, decimals and items included.
 Both sides are read by the field layouts the real server itself had in that recording (`net-layout.txt`), mods included, and what that recording never met by those of every recording ever made (`layouts.txt`).
@@ -54,7 +55,8 @@ After every merge `server-list.yml` adds the totals to the `whole-list` branch, 
 ## The client against the real one
 
 How much of the real client the Blood client matches: `bun truth-pack/score.ts` builds our client, asks it for its numbers (`truth-probe`) and compares them with what stock handed its graphics card in the recording with what ARK's own functions give, and, for all of ARK's screens (`truth-pack/screens.txt`), with every element and value in ARK's own files.
-Where every element of every screen goes was asked of ARK's own client program (`truth-pack/placed/record.ts`, about three minutes, no game started): its own constructors, `SlatePrepass` and `ArrangeChildren` run in the emulator of `stock-answers/`, on a glass of 1920 by 1080, with every text 100 by 20. `placed.<screen>.<panel>` compares what one kind of panel does with what it holds, from the panel's own corner.
+Where every element of every screen goes was asked of ARK's own client program (`truth-pack/placed/record.ts`, about three minutes, no game started): its own constructors, `SlatePrepass` and `ArrangeChildren` run in the emulator of `stock-answers/`, on a glass of 1920 by 1080, with every text 100 by 20 (how large a text really is, is asked by itself: `client-answers/text_questions.py`). `placed.<screen>.<panel>` compares what one kind of panel does with what it holds, from the panel's own corner.
+`functions.<ARK function>` asks our client what ARK's own function was asked (`client-answers/answers/`), with ARK's answers blanked out, and compares here: every answer has to be the same, a sum to a millionth. With `--base` both sides are judged by the base's answers.
 No game, window, graphics card or picture.
 It fetches the files it reads (`tools/client-score-files.txt`) from ARK's free dedicated server, and takes about a minute the first time in a T3 box.
 `--why <word>` shows both values, `--json` is for programs, and every score ends with what is not judged yet

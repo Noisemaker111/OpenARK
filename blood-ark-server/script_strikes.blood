@@ -1,0 +1,141 @@
+/// What buffs and damage types have to say in a fight: the real scripts of every buff on whoever is struck change the
+/// blow, see it land, and are told when their wearer falls asleep, dies, starts to swim or earns experience.
+namespace blood_ark_server
+
+/// `held_back`: its buffs keep it from running, or from taking off.
+const HOLDS_RUN: u8 = 1u8
+const HOLDS_FLIGHT: u8 = 2u8
+/// A buff may hide it from whoever looks for prey.
+const HOLDS_HIDDEN: u8 = 4u8
+/// Its own buffs weigh its prey.
+const HOLDS_CHOICE: u8 = 8u8
+/// Whom it goes for has to be asked of buffs, its own or those of somebody near.
+const ASKS_BUFFS: u8 = 16u8
+
+/// Marks every hunter whose choice a buff has a say in: `script_desire` asks for those, and the native search leaves them alone.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) calls GetBaseTargetingDesire of the prey and each buff's BPOverrideTargetingDesire
+fn ArkServer.mark_buff_hunters(mut srv: ArkServer) {
+    let n = std.num.min(srv.actors.len(), srv.gameplay.len())
+    let hidden = Vec.new<u64>()
+    for i in 0..n { if (srv.gameplay.held_back[i] & HOLDS_HIDDEN) != 0u8 { hidden.push(i) } }
+    for i in 0..n {
+        let was = srv.gameplay.held_back[i]
+        if hidden.is_empty() && was == 0u8 { continue }
+        let reach = std.f32.max(srv.gameplay.aggro_range[i], 2400.0f32)
+        let asks = (was & HOLDS_CHOICE) != 0u8 || for k in 0..hidden.len() {
+            let j = hidden[k]
+            if j != i && std.f32.abs(srv.actors.px[j] - srv.actors.px[i]) <= reach && std.f32.abs(srv.actors.py[j] - srv.actors.py[i]) <= reach { break true }
+        } else { false }
+        srv.gameplay.held_back[i] = if asks { was | ASKS_BUFFS } else { was & (255u8 - ASKS_BUFFS) }
+    }
+}
+
+/// Strikes `victim` for `damage`, armor already counted, plus torpor: a share of what lands (`torpor_share`) and an amount of
+/// its own. `kind` is the damage type's package; `blast` the middle of an explosion.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940), APrimalDinoCharacter::AdjustDamage (0x006962f0), AShooterCharacter::AdjustDamage (0x00b8c170)
+/// @runs APrimalBuff::BuffAdjustDamage APrimalBuff::BPAdjustDamage_Ex APrimalBuff::BPAdjustRadialDamage APrimalBuff::BuffPostAdjustDamage APrimalBuff::NotifyDamage
+/// @runs UShooterDamageType::BPAdjustDamage
+fn ArkServer.take_blow(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, torpor_share: f32, torpor: f32, kind: str, blast: Option<Vec3>) -> CombatHitOutcome needs { std.sys.Fs } {
+    let speaks = if kind.is_empty() { false } else { let own = srv.class_book.find(srv.dino_registry.roots, kind); srv.class_book.classes[own].on("bUseBPAdjustDamage") }
+    if damage <= 0.0f32 || srv.gameplay.is_dead[victim] != 0u8 || (!speaks && srv.buffed_body(victim).is_none()) {
+        return apply_final_damage(mut srv.actors, mut srv.gameplay, victim, attacker, damage, damage * torpor_share + torpor)
+    }
+    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    if !kind.is_empty() {
+        let roots = srv.dino_registry.roots.clone()
+        let failed: Option<str> = try { rt.load_with_needs(roots, kind)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+        if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(kind)}", detail) }
+    }
+    let at = srv.script_body(mut rt, victim)
+    let object = srv.creature_scripts.bodies[at].object
+    let causer: Option<blood_ark_bpvm.ObjectId> = if attacker >= 0i32 && attacker.to_u64() < srv.gameplay.len() { let k = srv.script_body(mut rt, attacker.to_u64()); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
+    let from = blast ?? (if causer.is_some() { Vec3.new(srv.actors.px[attacker.to_u64()], srv.actors.py[attacker.to_u64()], srv.actors.pz[attacker.to_u64()]) } else { Vec3.zero() })
+    let blow = blood_ark_bpvm.Blow { kind: if kind.is_empty() { "" } else { class_name_of(kind) }, causer, from: blood_ark_bpvm.Vec3.new(from.x, from.y, from.z), blast: blast.is_some() }
+    let left = rt.host.buffs_meet_blow(object, damage, blow)
+    rt.host.buffs_see_blow(object, left, blow)
+    srv.take_body_changes(mut rt, at)
+    let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, victim, attacker, left, left * torpor_share + torpor)
+    if left > 0.0f32 { rt.host.buffs_feel_blow(object, left, blow) }
+    srv.take_body_changes(mut rt, at)
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    hit
+}
+
+/// Tells the buffs on a body what became of it since they last knew.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying, APrimalCharacter::SetSleeping, APrimalCharacter::OnMovementModeChanged
+/// @runs APrimalBuff::BPInstigatorDied APrimalBuff::BPInstigatorSleeped APrimalBuff::BPOnInstigatorMovementModeChangedNotify
+/// @runs APrimalBuff::BPPreventInstigatorMovementMode
+fn ArkServer.tell_buffs_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
+    let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
+    let (mode, asleep, dead) = (srv.actors.mode[ai], srv.gameplay.unconscious[ai] != 0u8, srv.gameplay.is_dead[ai] != 0u8)
+    let (was, slept, had_died) = (srv.creature_scripts.bodies[at].mode, srv.creature_scripts.bodies[at].asleep, srv.creature_scripts.bodies[at].dead)
+    srv.creature_scripts.bodies[at].mode = mode
+    srv.creature_scripts.bodies[at].asleep = asleep
+    srv.creature_scripts.bodies[at].dead = dead
+    if dead && !had_died { rt.host.buffs_see_death(object); return }
+    if asleep != slept { rt.host.buffs_see_sleep(object, asleep) }
+    if mode != was {
+        if rt.host.buffs_stop_mode(object, mode) {
+            srv.actors.mode[ai] = was
+            srv.creature_scripts.bodies[at].mode = was
+        } else {
+            rt.host.buffs_see_mode(object, was, mode)
+        }
+    }
+}
+
+/// Lets the scripts on a falling body change how fast it falls. It has just moved for `dt`, so it is put where that speed takes it.
+/// A survivor whose game is heard from moves by its own game's word, which runs the same scripts.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::NewFallVelocity, APrimalCharacter::OverrideNewFallVelocity (0x00544830)
+/// @runs APrimalBuff::BPOverrideCharacterNewFallVelocity
+fn ArkServer.steer_fall(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64, dt: f32) {
+    let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
+    if srv.actors.mode[ai] != MODE_FALLING || !rt.host.falls_its_own_way(object) { return }
+    let was = blood_ark_bpvm.Vec3.new(srv.actors.vx[ai], srv.actors.vy[ai], srv.actors.vz[ai])
+    let now = rt.host.fall_velocity(object, was, blood_ark_bpvm.Vec3.new(0.0f32, 0.0f32, GRAVITY_Z * srv.gameplay.gravity[ai]), dt)
+    if srv.actors.kind[ai] == KIND_PLAYER && srv.gameplay.unconscious[ai] == 0u8 { return }
+    srv.actors.px[ai] += (now.x - was.x) * dt
+    srv.actors.py[ai] += (now.y - was.y) * dt
+    srv.actors.pz[ai] = std.f32.max(srv.actors.pz[ai] + (now.z - was.z) * dt, srv.actors.floor_z[ai])
+    srv.actors.vx[ai] = now.x
+    srv.actors.vy[ai] = now.y
+    srv.actors.vz[ai] = now.z
+}
+
+/// Tells the buffs on `ai` that its player is back in control of it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PossessedBy
+/// @runs APrimalBuff::BPInstigatorPossessed
+fn ArkServer.tell_buffs_possessed(mut srv: ArkServer, ai: u64) {
+    let .Some(object) = srv.buffed_body(ai) else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let at = srv.script_body(mut rt, ai)
+    rt.host.buffs_see_possession(object, srv.creature_scripts.bodies[at].controller)
+    srv.take_body_changes(mut rt, at)
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Tells the buffs on `ai` that its player let go of it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::UnPossessed
+/// @runs APrimalBuff::BPInstigatorUnpossessed
+fn ArkServer.tell_buffs_unpossessed(mut srv: ArkServer, ai: u64) {
+    let .Some(object) = srv.buffed_body(ai) else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let at = srv.script_body(mut rt, ai)
+    rt.host.buffs_see_unpossession(object)
+    srv.take_body_changes(mut rt, at)
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Tells the buffs on `ai` of experience it earned.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10); UPrimalGameData EXPType
+/// @runs APrimalBuff::BPNotifyExperienceGained
+fn ArkServer.tell_buffs_experience(mut srv: ArkServer, ai: u64, kept: f32, worth: f32, from: XpFrom) {
+    let .Some(object) = srv.buffed_body(ai) else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    rt.host.buffs_see_experience(object, kept, worth, match from { .Generic => 0u8, .Kill => 1u8, .Harvest => 2u8, .Craft => 3u8, .Special => 4u8 })
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}

@@ -7,6 +7,9 @@ inputs:
   packs:
     description: the refs that hold the recordings to score the server with, main's first; none for a change that reads no game files
     required: true
+  meanwhile:
+    description: a command to run in the queue's checkout while the game's files come in; the judgement says so if it failed
+    default: ""
 runs:
   using: composite
   steps:
@@ -46,7 +49,10 @@ runs:
     - if: fromJSON(inputs.packs)[0] != null
       name: The game's files, from Steam
       shell: bash
+      env:
+        MEANWHILE: ${{ inputs.meanwhile }}
       run: |
+        [ -z "$MEANWHILE" ] || { { (cd ~/.queue/OpenARK && bash -c "$MEANWHILE"); bun tools/queue-needs.ts scorers; } >"$RUNNER_TEMP/meanwhile.log" 2>&1 & }
         sudo mkdir -p /srv/ark /opt/depotdownloader && sudo chown "$USER" /srv/ark /opt/depotdownloader
         # Only what the score plays with and the tests open (21 GB down to 2.8). A test that starts to read another file
         # needs it listed in tools/ark-test-files.txt.
@@ -56,3 +62,5 @@ runs:
           [ ! -d $d ] || { bun tools/pack-store.ts place $d && bun tools/pack-store.ts game $d /srv/ark/server; }
         done
         df -h /
+        wait
+        [ -z "$MEANWHILE" ] || tail -20 "$RUNNER_TEMP/meanwhile.log"

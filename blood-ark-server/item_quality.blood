@@ -17,13 +17,45 @@ pub const ITEM_STAT_DURABILITY: u8 = 2u8
 pub const ITEM_STAT_DAMAGE: u8 = 3u8
 pub const ITEM_STAT_HYPOTHERMAL: u8 = 5u8
 /// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10): weight takes from the rating
-const ITEM_STAT_WEIGHT: u8 = 6u8
+pub const ITEM_STAT_WEIGHT: u8 = 6u8
 const WEIGHT_RATING: f32 = 0.3f32
 pub const ITEM_STAT_HYPERTHERMAL: u8 = 7u8
 
 /// @derived ShooterGameServer.pdb FItemNetInfo::FItemNetInfo leaves quality, rating and stats zero
 pub fn ItemRoll.none() -> ItemRoll {
     ItemRoll { quality: 0u8, rating: 0.0f32, stats: [0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16, 0u16] }
+}
+
+/// The rule of a stat `kind` rolls and is judged by.
+/// @derived cooked bUseItemStats with a used ItemStatInfos entry
+pub fn cooked_item_stat(kind: u16, stat: u8) -> Option<StatRule> {
+    let rule = item_stat_rule(kind, stat)
+    if rule.used { .Some(rule) } else { .None }
+}
+
+/// What one stat of an item is worth, used or not: ARK asks every item the same way.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetItemStatModifier (0x007ff510)
+fn item_stat_value(kind: u16, roll: ItemRoll, stat: u8) -> f32 { item_stat_rule(kind, stat).modifier(roll.stats[stat.to_u64()]) }
+
+/// The rule one element of `ItemStatInfos` stands for.
+/// @derived ShooterGameServer.pdb FItemStatInfo::GetItemStatModifier (0x00837db0), FItemStatInfo::GetRandomValue (0x00837f10)
+fn stat_rule_of(s: ClassSettings, stat: u8) -> StatRule {
+    let nothing: Setting = .Row { fields: Vec.new<(str, Setting)>() }
+    if s.value(setting_key("ItemStatInfos", stat.to_u32().to_i32())) is .Some(x) { return rule_from(x, s.on("bUseItemStats")) }
+    rule_from(nothing, false)
+}
+
+/// @derived ShooterGameServer.pdb FItemStatInfo::GetItemStatModifier (0x00837db0)
+fn rule_from(v: Setting, stats_count: bool) -> StatRule {
+    let percent = v.field("bCalculateAsPercent").as_flag() || v.field("bDisplayAsPercent").as_flag()
+    let base = v.field("DefaultModifierValue").as_number()
+    let wide = v.field("RandomizerRangeOverride").as_number()
+    StatRule {
+        used: stats_count && v.field("bUsed").as_flag(), base, range: if wide < 1.0f32 { base } else { wide }, power: v.field("TheRandomizerPower").as_number(),
+        mult: v.field("RandomizerRangeMultiplier").as_number(), scale: v.field("StateModifierScale").as_number(),
+        initial: v.field("InitialValueConstant").as_number() + (if percent { 1.0f32 } else { 0.0f32 }),
+        rating: v.field("RatingValueMultiplier").as_number(), max: v.field("AbsoluteMaxValue").as_number(),
+    }
 }
 
 /// Whether items of `kind` roll stats at all.
@@ -56,20 +88,26 @@ pub fn item_quality_index(rating: f32) -> u8 {
 }
 
 /// Rolls the stats of a new `kind` at `quality`; `min_random` is the loot entry's `MinRandomQuality`.
-/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10), FItemStatInfo::GetRandomValue (0x00837f10)
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10)
 pub fn roll_item(kind: u16, quality: f32, min_random: f32, mut rng: u64) -> ItemRoll {
+    let dice: [f32; 8] = [0.0f32; 8]
+    if quality > 0.0f32 {
+        for stat in 0u8..8u8 { if cooked_item_stat(kind, stat).is_some() { dice[stat.to_u64()] = crate_frand(mut rng) } }
+    }
+    item_from_dice(kind, quality, min_random, dice)
+}
+
+/// The same with `dice` for each stat, uniform in `[0, 1]`.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10), FItemStatInfo::GetRandomValue (0x00837f10)
+fn item_from_dice(kind: u16, quality: f32, min_random: f32, dice: [f32; 8]) -> ItemRoll {
     let roll = ItemRoll.none()
     if !(quality > 0.0f32) || !item_rolls_quality(kind) { return roll }
-    let ones = cooked_unused_ones(kind)
     let sum = 0.0f32
     let counted = 0u32
     for stat in 0u8..8u8 {
         let at = stat.to_u64()
-        let .Some(rule) = cooked_item_stat(kind, stat) else {
-            if (ones & (1u8 << stat)) != 0u8 { roll.stats[at] = 1u16 }
-            continue
-        }
-        let r = crate_frand(mut rng)
+        let .Some(rule) = cooked_item_stat(kind, stat) else { continue }
+        let r = dice[at]
         if min_random > 0.0f32 {
             let floor = std.f32.min(min_random, quality) / quality
             r = r * (1.0f32 - floor) + floor
@@ -100,17 +138,24 @@ pub fn item_stat_factor(kind: u16, roll: ItemRoll, stat: u8) -> f32 {
 /// What crafting from a blueprint with `roll` costs: each cooked ingredient grown by the rating and
 /// the tier's multiplier, floored, never under one.
 /// @derived ShooterGameServer.pdb UPrimalItem::calcResourceQuantityRequired (0x007f1490)
-pub fn blueprint_cost(recipe: CookedRecipe, kind: u16, roll: ItemRoll) -> Vec<(u16, u32)> {
-    let (share, power) = cooked_craft_scale(kind)
-    let tier = std.num.min(roll.quality.to_u64(), QUALITY_COSTS.len() - 1u64)
-    let factor = if roll.rating > 0.0f32 { std.f32.pow(1.0f32 + QUALITY_COSTS[tier] * share * roll.rating, power) } else { 1.0f32 }
+pub fn blueprint_cost(recipe: CookedRecipe, kind: u16, roll: ItemRoll) -> Vec<(u16, u32)> { raised_cost(recipe.ingredients, kind, roll) }
+
+/// @derived ShooterGameServer.pdb UPrimalItem::calcResourceQuantityRequired (0x007f1490)
+priv fn raised_cost(asked: Vec<CookedIngredient>, kind: u16, roll: ItemRoll) -> Vec<(u16, u32)> {
+    let steep = QUALITY_COSTS[std.num.min(roll.quality.to_u64(), QUALITY_COSTS.len() - 1u64)] * cooked_craft_scale(kind) * roll.rating
     let out = Vec.new<(u16, u32)>()
-    for i in 0..recipe.ingredients.len() {
-        let ing = recipe.ingredients[i]
-        let qty = std.f32.floor(ing.qty.to_f32() * factor).to_u32()
-        out.push((ing.kind, std.num.max(qty, 1u32)))
+    for i in 0..asked.len() {
+        let factor = if roll.rating > 0.0f32 { std.f32.pow(1.0f32 + steep * asked[i].per_rating, asked[i].rating_power) } else { 1.0f32 }
+        out.push((asked[i].kind, std.num.max(std.f32.floor(asked[i].qty.to_f32() * factor).to_u32(), 1u32)))
     }
     out
+}
+
+/// What mending an item whole takes at its `roll`: what making it does, or what its class asks for that instead.
+/// @derived ShooterGameServer.pdb UPrimalItem::RepairItem (0x0080f640), UPrimalItem::calcResourceQuantityRequired (0x007f1490) bOverrideRepairingRequirements, bScaleOverridenRepairingRequirements
+fn CookedRecipe.mending(r: CookedRecipe, roll: ItemRoll) -> Vec<(u16, u32)> {
+    let .Some(own) = r.repairs else { return raised_cost(r.ingredients, r.kind, roll) }
+    raised_cost(own, r.kind, if r.repairs_scale { roll } else { ItemRoll.none() })
 }
 
 /// The damage factor of the weapon or tool in hand.
@@ -124,5 +169,9 @@ pub fn ActorInventory.held_damage_factor(inv: ActorInventory) -> f32 {
 /// A new item's durability with its rolled durability stat.
 /// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem ItemDurability = GetItemStatModifier(MaxDurability)
 pub fn item_rolled_durability(kind: u16, roll: ItemRoll) -> f32 {
-    item_max_durability(kind) * item_stat_factor(kind, roll, ITEM_STAT_DURABILITY)
+    if kind == ITEM_CRYOPOD || item_max_durability(kind) == 0.0f32 { item_max_durability(kind) } else { item_stat_value(kind, roll, ITEM_STAT_DURABILITY) }
 }
+
+/// Whether an item that wears has nothing left; one that never wears is never spent.
+/// @derived ShooterGameServer.pdb UPrimalItem::IsBroken (0x007a8000) UsesDurability
+fn InventoryItem.is_spent(it: InventoryItem) -> bool { it.durability <= 0.0f32 && item_max_durability(it.kind) > 0.0f32 }

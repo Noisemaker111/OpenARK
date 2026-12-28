@@ -1,11 +1,12 @@
 """One world for ARK's functions to run in: the game mode, the game's data and creatures, survivors and items, each made
 by its own C++ constructor and given its cooked values."""
+import re
 import struct
 
 from ark_image import Ark, Unanswered
 from blueprints import Blueprints
-from cooked import CONTENT, Cooked, apply
-from engine_calls import class_of, construct, register
+from cooked import CONTENT, Cooked, apply, class_package
+from engine_calls import class_of, construct, has_interfaces, register
 
 STATUS = "UPrimalCharacterStatusComponent"
 DINO = "APrimalDinoCharacter"
@@ -41,10 +42,14 @@ class World:
         self.level = a.alloc(a.layouts.size("ULevel"), "ULevel", zero=False)
         a.set(self.level, "ULevel", "OwningWorld", self.world)
         a.set_global("GWorld", struct.pack("<Q", self.world))
+        # The switch translators test a build with, off unless the server is started with it.
+        a.set_global("GTestLocalization", b"\0\0\0\0")
         self.state = construct(a, "AShooterGameState")
         a.set(self.world, "UWorld", "GameState", self.state)
         a.set(self.world, "UWorld", "Class", class_of(a, "UWorld"))
         register(a, self.world)
+        # Nobody is connected, so there is nobody to tell what a script tells the players.
+        a.set(self.world, "UWorld", "NetDriver", 0)
         # A server a thousand seconds old, ticking 30 times a second.
         for field, value in (("TimeSeconds", 1000.0), ("DeltaTimeSeconds", 1 / 30)):
             a.set(self.world, "UWorld", field, value)
@@ -80,6 +85,14 @@ class World:
         self.cooked.read(packages)
         return [p for p in packages if self.cooked.native(p) == "PrimalItem"]
 
+    def structures(self):
+        """Every structure an item builds."""
+        items = sorted("/Game/" + str(p.relative_to(CONTENT))[:-7] for p in CONTENT.rglob("PrimalItemStructure*.uasset"))
+        self.cooked.read(items)
+        built = {class_package(self.cooked.defaults(p).get(("StructureToBuild", 0), {"value": ""})["value"] or "") for p in items if self.cooked.native(p)}
+        self.cooked.read(sorted(built - {""}))
+        return sorted(built - {""})
+
     def item(self, package):
         """One item of a class, as `NewObject` leaves it: the class's own values and nothing rolled."""
         a = self.ark
@@ -101,6 +114,9 @@ class World:
     def blueprint_class(self, package):
         """The class of a Blueprint, with its parents up to the C++ class it extends."""
         a = self.ark
+        if "/Script/" in package:
+            name = re.search(r"/Script/\w+\.(\w+)", package)[1]
+            return class_of(a, next(letter + name for letter in "UA" if a.layouts.known(letter + name)))
         if package in self.linked:
             return a.classes[package]
         self.linked.add(package)
@@ -109,6 +125,7 @@ class World:
         at = class_of(a, package)
         try:
             a.set(at, "UClass", "ClassFlags", self.blueprints.class_flags(package))
+            has_interfaces(a, at, [(i, 0, 1) for i in self.blueprints.interfaces(package)])
         except Unanswered:
             pass  # Reading them is then the error.
         if parent:
@@ -161,6 +178,12 @@ class World:
             a.set(moves, moves_kind, field, value)
         a.set(capsule, "UCapsuleComponent", "Outer", who)
         a.set(who, kind, "Role", 3)
+        # A server draws nothing, so no animation of its body is playing.
+        body = a.get(who, kind, "Mesh")
+        a.set(body, "USkeletalMeshComponent", "bRecentlyRendered", 0)
+        a.set(body, "USkeletalMeshComponent", "AnimScriptInstance", 0)
+        # Someone is near enough for it to matter: a creature nobody is near leaves out its costly attacks.
+        a.set(body, "USkeletalMeshComponent", "LastMeshGameplayRelevantTime", a.get(self.world, "UWorld", "TimeSeconds"))
         return who, capsule, moves, moves_kind
 
     def creature(self, package):

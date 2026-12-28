@@ -1,0 +1,70 @@
+/// Sound cues: their files read and played as ARK plays them, and the rules a question about one cue cannot show.
+namespace blood_ark_client
+
+priv fn cue_of_two(kind: SoundNodeKind) -> SoundCue {
+    SoundCue {
+        first: 0i64,
+        nodes: [
+            SoundNode { kind: kind, kids: [1i64, 2i64], shares: [1.0f32, 1.0f32], again: true },
+            SoundNode { kind: .WavePlayer, wave: 0i64 },
+            SoundNode { kind: .WavePlayer, wave: 1i64 },
+        ],
+        waves: [SoundCueWave { path: "a" }, SoundCueWave { path: "b" }],
+    }
+}
+
+test "waves one after another end the sound after the last" {
+    let cue = cue_of_two(.Concatenator)
+    let dice = SoundDice { stream: 1u32, crt: 1u32 }
+    let p = PlayingSound {}
+    p.step(mut cue, mut dice, SoundEars {}, 0.1f32)
+    assert(p.heard.len() == 1u64 && p.waves[p.heard[0]].wave == 0u64)
+    p.wave_ended(cue, p.heard[0])
+    p.step(mut cue, mut dice, SoundEars {}, 0.1f32)
+    assert(p.heard.len() == 1u64 && p.waves[p.heard[0]].wave == 1u64)
+    p.wave_ended(cue, p.heard[0])
+    p.step(mut cue, mut dice, SoundEars {}, 0.1f32)
+    assert(p.over && p.heard.is_empty())
+}
+
+test "a random cue plays each wave once before it repeats one, from play to play" {
+    let cue = cue_of_two(.Random)
+    let dice = SoundDice { stream: 1u32, crt: 1u32 }
+    let order: Vec<u64> = []
+    for _ in 0u64..6u64 {
+        let p = PlayingSound {}
+        p.step(mut cue, mut dice, SoundEars {}, 0.0f32)
+        order.push(p.waves[p.heard[0]].wave)
+    }
+    for i in 0u64..5u64 { assert(order[i] != order[i + 1u64]) }
+}
+
+test "no two places of a tree are the same" {
+    let seen: Set<u64> = Set.new()
+    for a in 0u64..30u64 {
+        for b in 0u64..30u64 {
+            // A node is never both above and below another.
+            if a >= b { continue }
+            for k in 0u64..4u64 { assert(seen.insert(sound_place(sound_place(0u64, a, 0u64), b, k))) }
+        }
+    }
+}
+
+/// These hold every kind of node ARK's cues are made of. All 493 different cues: `client cue-files` (docs/client-answers.md).
+@tag("game-files")
+test "cues read from the game's files are heard as ARK's own are" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content"
+        let (played, wrong) = play_cue_files(root, "../client-answers/answers/cues.tsv", [
+            "/Game/Genesis2/Sounds/Items/Hoversail/Hoversail_Boost_Begin_Cue",
+            "/Game/PrimalEarth/Dinos/Griffin/A_Griffin_Diving_Wind",
+            "/Game/Genesis/Sound/Environment/Ocean/Amb_Ocean_Cave_Foliage_Cue",
+            "/Game/PrimalEarth/WeaponBow/Sounds/Arrow_Fire_CUe",
+            "/Game/PrimalEarth/Dinos/Argentavis/Sounds/Argentavis_Torpid_Out_Tamed_Cue",
+            "/Game/Genesis/Sound/Environment/Bog/Amb_Bog_Ruins_Cue",
+            "/Game/OldAssets/Sounds/Weapon_AssaultRifle/Mono/AssaultRifle_Empty_Cue",
+            "/Game/PrimalEarth/Vehicles/VH_Buggy/Sounds/EngineModel_Loop_Cue",
+        ])
+        assert(played == 8u64 && wrong == 0u64)
+    }
+}

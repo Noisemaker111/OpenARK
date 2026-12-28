@@ -1,0 +1,89 @@
+/// Making, mending, finding and putting on items, by what their classes say.
+namespace blood_ark_server
+
+@tag("game-files")
+test "an item is put on only by who knows how and fits it, and a found weapon comes loaded" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Equip")
+        let helmet = given(mut srv, ITEM_TEK_HELMET, 1u32)
+        assert !srv.may_put_on(0u64, helmet)
+        let engrams = srv.item_settings(ITEM_TEK_HELMET).list("EquippingRequiresEngrams")
+        assert !engrams.is_empty()
+        for i in 0..engrams.len() { srv.inventories[0].unlocked_engrams.push(srv.item_guids.kind_of_class(after_last_dot(engrams[i].as_text()))) }
+        assert srv.may_put_on(0u64, helmet)
+        helmet.durability = 0.0f32
+        assert !srv.may_put_on(0u64, helmet)
+        assert !srv.may_put_on(0u64, given(mut srv, ITEM_WOOD, 1u32))
+        // Every weapon its class fills comes with a whole magazine, and no other with any.
+        let filled = 0u32
+        for kind in 1u16..=MAX_ITEM_KIND {
+            let c = srv.item_settings(kind)
+            let config = srv.settings_of(c.text("WeaponTemplate"))
+            let full = if config.value("WeaponConfig") is .Some(v) { v.field("AmmoPerClip").as_whole() } else { 0i32 }
+            let rounds = srv.rounds_when_new(kind).to_i32()
+            assert rounds == (if c.on("bNewWeaponAutoFillClipAmmo") && !c.text("WeaponTemplate").is_empty() { full } else { 0i32 })
+            if rounds > 1i32 { filled += 1u32 }
+        }
+        assert filled > 0u32
+        assert srv.rounds_when_new(ITEM_STONE_PICK) == 0u16
+    }
+}
+
+@tag("game-files")
+test "a repair is worth its missing share, costs what its class asks, and a counted blueprint runs out" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Mend")
+        let s = srv.item_settings(ITEM_STONE_PICK)
+        assert craft_worth(s, true, 0u8, 0.5f32) == 0.5f32 * s.number("BaseRepairingXP")
+        assert craft_worth(s, true, 2u8, 0.5f32) == 0.5f32 * s.number("BaseRepairingXP") * QUALITY_REPAIR_XP[2]
+        // Tek is mended with element, not with what it is made of, and a finer one takes more.
+        let .Some(ri) = srv.recipes.index_of(ITEM_TEK_RIFLE) else { assert false; return }
+        let recipe = srv.recipes.recipes[ri]
+        assert recipe.repairs.is_some() && recipe.repairs_scale
+        let fine = ItemRoll.none()
+        fine.quality = 5u8
+        fine.rating = 10.0f32
+        let plain = recipe.mending(ItemRoll.none())
+        assert plain.len() > 0u64 && recipe.mending(fine)[0].1 > plain[0].1
+        // Three uses, then it is gone.
+        let id = given(mut srv, ITEM_TEK_RIFLE, 1u32).id
+        srv.inventories[0].items[0].is_blueprint = true
+        let most = srv.item_settings(ITEM_TEK_RIFLE).whole("BlueprintAllowMaxCraftings")
+        assert most > 1i32
+        for n in 0..most {
+            assert srv.inventories[0].find_by_id(id).is_some()
+            srv.spend_blueprint(.Actor { i: 0u64 }, id, most)
+        }
+        assert srv.inventories[0].find_by_id(id).is_none()
+    }
+}
+
+@tag("game-files")
+test "taking an egg turns its parents on the thief, and nobody else" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Thief")
+        let egg = item_kind_from_blueprint_name("PrimalItemConsumable_Egg_Rex_Fertilized_C")
+        assert egg != ITEM_NONE
+        for species in ["Rex_Character_BP_C", "Dodo_Character_BP_C"] {
+            let .Some(kind) = srv.dino_species_from(srv.dino_registry.roots.clone(), species) else { assert false; return }
+            srv.actors.push(WorldActor {
+                actor_id: 2u32, px: 900.0f32, py: 600.0f32, pz: 9000.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+                ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 90.0f32, stamina: 100.0f32, max_stamina: 100.0f32,
+                health: 100.0f32, max_health: 100.0f32, max_walk_speed: 100.0f32, floor_z: 9000.0f32, water_z: -200.0f32,
+                ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_DINO,
+            })
+            let g = make_actor_gameplay_row(srv.species_stats.get_stats(kind), 500.0f32, 600.0f32, 9000.0f32, 1i32, false, 2u32)
+            g.species_id = kind
+            srv.gameplay.push(g)
+        }
+        let here = Vec3.new(500.0f32, 600.0f32, 9000.0f32)
+        srv.alert_egg_parents(0u64, egg, here, false)
+        assert srv.gameplay.aggro[1].of(0i32) == 0.0f32
+        srv.alert_egg_parents(0u64, egg, here, true)
+        let rex = srv.gameplay.aggro[1]
+        assert rex.of(0i32) == srv.item_settings(egg).number("EggAlertDinosAggroAmount") && srv.gameplay.aggro[2].of(0i32) == 0.0f32
+        // It is not forgotten while the forced time runs.
+        rex.fade(100.0f32, 1000.0f32, 1.0f32)
+        assert rex.of(0i32) > 0.0f32
+    }
+}

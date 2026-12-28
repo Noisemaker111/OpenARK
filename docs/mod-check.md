@@ -23,20 +23,25 @@ of those makes a mod while it fails.
 What there is to check is read from the mod's folder (`blood-ark-core/what_a_mod_runs.blood`), not asked of its maker:
 
 - **Only values, looks and sounds:** nothing in it acts, so it can be packed.
-- **`code` in its `mod.json`:** that crate's actions are run and compared.
-- **Blueprint functions with a body, a library without `code`, a package that cannot be read:** held back, with their
+- **`code` or `library` in its `mod.json`:** the actions of that crate, or of that Blood package (`docs/blood-mods.md`),
+  are run and compared. A mod with both is checked as both: players on stock ARK get the one, our server runs the other.
+- **Blueprint functions with a body, a library in the package that names neither, a package that cannot be read:** held back, with their
   names. Mod Studio cannot run a mod's own Blueprints in the small world yet, so nobody knows what they lose.
 
 | Part | What it is |
 |---|---|
 | `actions.json` beside a mod | What the mod can be asked to do, and what it says each of those does (`mod_actions.blood` has the words). |
-| `code` in a mod's `mod.json` | The crate its actions run in, with its `actions.json`. |
+| `code`, `library` in a mod's `mod.json` | The crate and the Blood package its actions run in, each with its `actions.json`. |
 | `scene.txt` | The small world: three tamed dinos, two survivors and what they carry, cut from a recorded save with the names taken out (`cut`). |
 | `lost_dino.req` | One of those dinos as `openark restore` carries it out of the same save (`record`), for the case that brings it back. |
 | `game_fields.txt` | Every field of every class the check needs, with its place in the Linux server's memory, read out of the Windows program and its debug data (`fields`). |
+| `creature_kinds.txt` | Every creature the server has and what its class sets, read out of the free server's content (`kinds`). |
+| `every_creature.blood` | A case with `every_creature` in `actions.json`: one of every kind, each saved field filled with a value of its own, goes away and comes back, and its whole save record must be the same. A field that may differ is listed there with the reason, and printed each time. |
 | `game_defaults.txt` | What each native class's fields start as, read by following its constructor (`defaults`). A `#` line names a constructor step that was not followed. |
 | `game_habits.json` | What the game's own functions always do to a thing, whoever calls them. Anything a player would mind does not belong here. |
 | `stage.blood`, `engine_answers.blood` | The library's calls into the game, each answered as the stock function does it. |
+| `blood_mod_answers.blood` | What a mod in Blood asks, answered out of the small world by ARK's own field names: any field works, and one it does not have is "could not be checked". |
+| `saved_fields.blood` | All a save writes of a creature, as a mod in Blood asks for it, and back. |
 | `stat_answers.blood` | Health, weight and the rest, worked out from a creature's levels as the game does: a save holds the levels, never the most. |
 | `blood-ark-core/change_check.blood` | The comparison and the judgement. |
 
@@ -48,5 +53,5 @@ loss. Port the stock function (`openark pdb server src <Class::Method>`) into `e
 with a guess.
 
 After a game update, list the program's symbols with `openark pdb server search` and its layouts with
-`openark pdb server fields`, then run `fields` and `defaults` again. `layout_tests.blood` holds the places to the ones
+`openark pdb server fields`, then run `fields`, `defaults` and `kinds` again. `layout_tests.blood` holds the places to the ones
 read out of the Linux server.

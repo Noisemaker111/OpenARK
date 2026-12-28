@@ -222,8 +222,9 @@ test "an instance stretched along one axis keeps its full reach however it is tu
     assert std.f32.abs(ge_instance_scale(b.view_of()) - 3.0f32) < 0.001f32
 }
 
-/// Per-instance sphere-frustum + UE4 screen-size culling (`target == -1` camera, `0..2` CSM cascade).
-/// @derived FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements, FSceneView::ComputeBoundsScreenSize (ShooterGame.pdb)
+/// Keeps the instances a view can see (`target == -1` the camera, `0..2` a shadow cascade). Nothing
+/// farther from the eye than its map draws it (`cut_m`) is kept, nor does it cast a shadow.
+/// @derived FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements (ShooterGame.pdb)
 priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r: f32, target: i32, camx: f32, camy: f32, camz: f32) needs { WgpuFfi } {
     let n = r.meshes[idx].inst_count.to_u64()
     if n == 0u64 || idx >= r.inst_cpu.len() || r.inst_cpu[idx].len() < n * 64u64 {
@@ -235,23 +236,17 @@ priv fn ge_cull_slot_instances(mut r: GpuRenderer, idx: u64, f: CFrustum, min_r:
     let kept = 0u32
     let lr = r.meshes[idx].local_radius
     let src = r.inst_cpu[idx].view_of()
-    let is_cam = target < 0i32
+    let cut = r.meshes[idx].cut_m
     for k in 0u64..n {
         let o = k * 64u64
         let px = std.f32.from_bits(std.bytes.load_u32_le(src, o + 12u64))
         let py = std.f32.from_bits(std.bytes.load_u32_le(src, o + 28u64))
         let pz = std.f32.from_bits(std.bytes.load_u32_le(src, o + 44u64))
+        let dx = px - camx; let dy = py - camy; let dz = pz - camz
+        if std.f32.sqrt(dx * dx + dy * dy + dz * dz) > cut { continue }
         let sc = ge_instance_scale(src[o..(o + 64u64)])
         let wr = lr * sc + 0.05f32
         if wr < min_r { continue }
-        if is_cam {
-            let dx = px - camx; let dy = py - camy; let dz = pz - camz
-            let d2 = dx * dx + dy * dy + dz * dz
-            // Exact UE4 [ViewDistanceQuality@2] FSceneView::ComputeBoundsScreenSize cull:
-            // keep trees/rocks (wr >= 2m) visible to horizon (0.00015), cull sub-pixel grass/pebbles (wr < 2m) at 0.00050.
-            let ss_thr = if wr < 2.0f32 { 0.00050f32 } else { 0.00015f32 }
-            if d2 > 900.0f32 && (wr * wr) < (d2 * ss_thr) { continue }
-        }
         if !frustum_accepts_sphere(f, px, py, pz, wr) { continue }
         out.push_bytes(src[o..(o + 64u64)])
         kept += 1u32
@@ -485,7 +480,7 @@ priv fn ge_fs_light_fn(enc: u64, mut b: std.bytes.Bytes, dst: u64, lf: GpuLightF
 }
 
 /// @derived FDeferredShadingSceneRenderer::RenderShadowDepthMaps (ShooterGame.pdb)
-priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats) -> u32 needs { WgpuFfi } {
+priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, camx: f32, camy: f32, camz: f32, mut fs: FrameRenderStats) -> u32 needs { WgpuFfi } {
     let ism_p = r.sh_h[0u64]; let land_p = r.sh_h[1u64]; let msk_p = r.sh_h[2u64]
     let res_p = r.sh_h[3u64]; let res_bg = r.sh_h[4u64]; let msk_cb_bg = r.sh_h[5u64]
     let shproj_p = r.pvs_h[57u64]; let shproj_min_p = r.pvs_h[58u64]
@@ -500,7 +495,7 @@ priv fn ge_encode_shadows(enc: u64, mut r: GpuRenderer, mut fs: FrameRenderStats
             let cf = r.cached_c_frusts[ci]
             for i in 0u64..r.max_slot_used {
                 if r.meshes[i].active && r.meshes[i].slot_kind == SLOT_KIND_WORLD && r.meshes[i].has_inst_cpu {
-                    ge_cull_slot_instances(mut r, i, cf, min_r, ci.to_i32(), 0.0f32, 0.0f32, 0.0f32)
+                    ge_cull_slot_instances(mut r, i, cf, min_r, ci.to_i32(), camx, camy, camz)
                 }
             }
         }
@@ -748,13 +743,6 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
         fs.total_active_slots += 1u32
         let is_vm = ms.slot_kind == SLOT_KIND_VIEWMODEL || ms.slot_kind == SLOT_KIND_VIEWMODEL_GLOW || ms.slot_kind == SLOT_KIND_VIEWMODEL_TRANSLUCENT
         let vis_ok = is_vm || frustum_accepts_aabb(cam_frust, ms.has_bounds, ms.bmin_x, ms.bmin_y, ms.bmin_z, ms.bmax_x, ms.bmax_y, ms.bmax_z)
-        // UE4 FSceneView::ComputeBoundsScreenSize culling: skip tiny distant world props (<8px at 1080p)
-        if vis_ok && !is_vm && ms.slot_kind == SLOT_KIND_WORLD && ms.has_bounds {
-            let ex = ms.bmax_x - ms.bmin_x; let ey = ms.bmax_y - ms.bmin_y; let ez = ms.bmax_z - ms.bmin_z
-            let diag2 = ex * ex + ey * ey + ez * ez
-            let d2 = ge_slot_dist_sq(ms, camx, camy, camz)
-            if d2 > 2025.0f32 && diag2 < d2 * 0.00008f32 { vis_ok = false }
-        }
         if vis_ok {
             r.scratch_vis[i] = 1u8; fs.visible_slots += 1u32
         } else { fs.culled_slots += 1u32 }
@@ -797,7 +785,7 @@ pub fn gpu_encode_and_submit(mut r: GpuRenderer, target_view: u64, uni: [u8], do
     let hzb_d = ge_fs_pass(enc, mut r.scratch_rp, r.targets.hzb_mip_view, WGPU_LOAD_CLEAR, r.pvs_h[79u64], r.targets.hzb_build_bg, vbg1, vbo)
     fs.main_draw_calls += hzb_d
     if hzb_d > 0u32 && r.ssr_bg != 0u64 { exec_fb |= (1u32 << 4u32) }
-    exec_pb |= ge_encode_shadows(enc, mut r, mut fs)
+    exec_pb |= ge_encode_shadows(enc, mut r, camx, camy, camz, mut fs)
 
     // Pass 1.5 SkyLight + Pass 1.6 3x SSAO
     let sl_d = if r.refl_env.bg != 0u64 { 0u32 } else { ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg1, vbo) }
@@ -994,7 +982,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
         let t1 = std.sys.Clock.now()
         let old_b = r.base_bnd; let (has_vm, _bb) = ge_encode_base_passes(enc, mut r, cam_frust, u_f[32u64], u_f[33u64], u_f[34u64], mut fs); let hit_b = if old_b != 0u64 && old_b == r.base_bnd { 1u32 } else { 0u32 }
         let t2 = std.sys.Clock.now()
-        let old_s = r.sh_bnd[0u64]; let _sb = ge_encode_shadows(enc, mut r, mut fs); let hit_s = if old_s != 0u64 && old_s == r.sh_bnd[0u64] { 1u32 } else { 0u32 }
+        let old_s = r.sh_bnd[0u64]; let _sb = ge_encode_shadows(enc, mut r, u_f[32u64], u_f[33u64], u_f[34u64], mut fs); let hit_s = if old_s != 0u64 && old_s == r.sh_bnd[0u64] { 1u32 } else { 0u32 }
         let t3 = std.sys.Clock.now()
         let vbo = r.pvs_h[21u64]; let vbg1 = gr_eye_vs_bg(r, true)
         if r.refl_env.bg == 0u64 { let _ = ge_fs_pass(enc, mut r.scratch_rp, r.targets.gbuf_dir_view, WGPU_LOAD_LOAD, r.pvs_h[44u64], r.targets.skylight_bg, vbg1, vbo) }
@@ -1079,7 +1067,7 @@ pub fn gpu_encode_and_submit_prof(mut r: GpuRenderer, target_view: u64, uni: [u8
     let e1 = WgpuFfi.begin_encoder(); let (has_vm, _bb3) = ge_encode_base_passes(e1, mut r, cam_frust, u_f[32u64], u_f[33u64], u_f[34u64], mut fs); let _ = WgpuFfi.submit_encoder(e1); let _ = WgpuFfi.poll_wait()
     let t2 = std.sys.Clock.now()
 
-    let e2 = WgpuFfi.begin_encoder(); let _sb2 = ge_encode_shadows(e2, mut r, mut fs); let _ = WgpuFfi.submit_encoder(e2); let _ = WgpuFfi.poll_wait()
+    let e2 = WgpuFfi.begin_encoder(); let _sb2 = ge_encode_shadows(e2, mut r, u_f[32u64], u_f[33u64], u_f[34u64], mut fs); let _ = WgpuFfi.submit_encoder(e2); let _ = WgpuFfi.poll_wait()
     let t3 = std.sys.Clock.now()
 
     let e3 = WgpuFfi.begin_encoder(); let vbo = r.pvs_h[21u64]; let vbg1 = gr_eye_vs_bg(r, true)

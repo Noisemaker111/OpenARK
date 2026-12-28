@@ -8,6 +8,7 @@
 //!   The book is always the sender's own.
 //! - Broadcasts `spellbook fx ...` to every nearby capable player when a dino is taken or deployed.
 
+use super::kept;
 use super::pack::{self, Pack};
 use super::vault::{Folder, Refusal, Vault};
 use super::{
@@ -19,7 +20,7 @@ use ark_contracts::dino_books::{Study, discover_time, lines};
 use ark_contracts::dino_motion::{CastAction, CastShowEvent, DEPLOY_APPEAR_MS, RECLAIM_VANISH_MS};
 use ark_contracts::spell_book::{
     BOOK_DISPLAY_NAMES, BOOK_ENGRAM_CLASSES, BOOK_ITEM_CLASSES, DEPLOY_SEAL_RADIUS_UU, DinoBehavior, DinoSnapshot, FLAG_FAVORITE,
-    FLAG_IN_BOOK, ItemSlotKind, SETTINGS_FILE, SpellBookSettings, StoredItem, VAULT_DIR, VERB, WireAimRune,
+    FLAG_IN_BOOK, ItemSlotKind, Paint, SETTINGS_FILE, SpellBookSettings, StoredItem, VAULT_DIR, VERB, WireAimRune,
     encode_aim, encode_card, encode_held, encode_config, encode_discover_show, encode_list_chunks, encode_list_del, encode_list_reset_tier,
     encode_result, encode_show, is_shiny_markers, stage_for_level, variant_code_for_class,
 };
@@ -87,7 +88,7 @@ impl Books {
         let mut books = Books { disk: Folder(root), map, boot: boot_id(), save_file, waiting: Vec::new(), settled_at: Instant::now() };
         let alive = collect_live_dino_keys(world, boot_done);
         if !boot_done {
-            books.waiting = books.vault().recover(|key| alive.contains(&key));
+            books.waiting = books.vault().recover(|key| alive.contains(&key), |p| picture(&books.save_file, p));
         }
         books
     }
@@ -100,8 +101,50 @@ impl Books {
         let written = std::fs::metadata(&self.save_file).and_then(|m| m.modified()).ok();
         let saved_after = |at: u64| written.is_some_and(|w| w > UNIX_EPOCH + Duration::from_secs(at) + SAVE_MARGIN);
         let vault = Vault { disk: &self.disk, map: &self.map, boot: &self.boot };
-        self.waiting.retain(|&id| vault.settle(id, saved_after));
+        self.waiting.retain(|&id| {
+            // The world's save wrote the dino's picture with it. Another map has no such file.
+            vault.settle(id, saved_after, |p| picture(&self.save_file, p))
+        });
     }
+
+    /// What a dino just placed is to be painted with. On another map than the one it was stored on, its picture is
+    /// first put among that map's own, under another number if that one is taken.
+    fn bring_paint(&self, dino: u64, paint: Paint, same_map: bool) -> Result<Paint, String> {
+        if same_map {
+            return Ok(paint);
+        }
+        let Some(picture) = self.vault().painting(dino) else {
+            // Never painted: the game numbers a painting before there is one.
+            return Ok(paint);
+        };
+        put_picture(&self.save_file, &picture, paint)
+    }
+}
+
+/// `UPaintingCache::GetNewSaveDir`: where the map that saves to `save_file` keeps the picture of that number.
+fn painting_file(save_file: &Path, id: i32) -> PathBuf {
+    let (folder, world) = (save_file.parent().unwrap_or(Path::new("")), save_file.file_stem().unwrap_or_default());
+    folder.join("ServerPaintingsCache").join(world).join(format!("{id}.pnt"))
+}
+
+/// Puts `picture` among the map's own. The answer is the number it has there: another when that one is taken.
+fn put_picture(save_file: &Path, picture: &[u8], mut paint: Paint) -> Result<Paint, String> {
+    loop {
+        let path = painting_file(save_file, paint.id);
+        match std::fs::read(&path) {
+            Ok(there) if there == picture => return Ok(paint),
+            Ok(_) => paint.id = (i64::from(paint.id) * 48_271 % 2_147_483_647) as i32,
+            Err(_) => {
+                let dir = path.parent().ok_or("no folder for paintings")?;
+                std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&path, picture)).map_err(|e| format!("{}: {e}", path.display()))?;
+                return Ok(paint);
+            }
+        }
+    }
+}
+
+fn picture(save_file: &Path, paint: Paint) -> Option<Vec<u8>> {
+    std::fs::read(painting_file(save_file, paint.id)).ok()
 }
 
 /// `Name=value` from the server's command line, as its own argument or a `?` option.
@@ -211,7 +254,7 @@ fn load_settings(dir: &Path) -> SpellBookSettings {
     }
 }
 
-fn dino_key(a: usize) -> u64 {
+pub(super) fn dino_key(a: usize) -> u64 {
     let id1 = u64::from(reflect::get::<u32>(a, "DinoID1").unwrap_or(0));
     let id2 = u64::from(reflect::get::<u32>(a, "DinoID2").unwrap_or(0));
     (id1 << 32) | id2
@@ -360,17 +403,6 @@ fn items_of(gm: usize, world: usize, dino: usize) -> Items {
     Items { inv: dino_items::inventory(dino), destroy_at }
 }
 
-fn game_state_network_time(gm: usize) -> f64 {
-    if !unsafe { is_valid_uobj(gm) } {
-        return 0.0;
-    }
-    reflect::get::<usize>(gm, "GameState")
-        .filter(|&g| unsafe { is_valid_uobj(g) })
-        .and_then(|gs| reflect::get::<f64>(gs, "NetworkTime"))
-        .filter(|t| t.is_finite() && *t >= 0.0)
-        .unwrap_or(0.0)
-}
-
 fn is_shiny_dino(dino: usize) -> bool {
     let class_name = reflect::class_name(dino);
     let buff_classes: Vec<String> = read_tarray_ptrs(dino, "Buffs").into_iter().map(reflect::class_name).collect();
@@ -381,8 +413,7 @@ fn is_shiny_dino(dino: usize) -> bool {
 }
 
 fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
-    let gs_net_time = game_state_network_time(gm);
-    // Mating and taming run on the world's clock, not the game state's.
+    // Mating, taming and cuddles run on the world's clock, not the game state's.
     let world_now = world_time_seconds(world_of(gm));
     let cls = reflect::obj_class(dino);
     let species_class = reflect::class_name(dino);
@@ -403,12 +434,8 @@ fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
     let max_stats = sc.and_then(|s| reflect::get::<[f32; 12]>(s, "MaxStatusValues")).unwrap_or([0.0; 12]);
     let now_u = now_unix_s();
     let next_cuddle_secs = reflect::get::<f64>(dino, "BabyNextCuddleTime")
-        .filter(|t| t.is_finite() && *t > gs_net_time)
-        .map_or(0.0, |t| (t - gs_net_time) as f32);
-    let cuddle_food_class = reflect::get::<usize>(dino, "BabyCuddleFood")
-        .filter(|&p| unsafe { is_valid_uobj(p) })
-        .and_then(object_asset_path)
-        .unwrap_or_default();
+        .filter(|t| t.is_finite() && *t > 0.0)
+        .map_or(0.0, |t| (t - world_now) as f32);
     let mating_ready_unix_s = reflect::get::<f64>(dino, "NextAllowedMatingTime")
         .filter(|t| t.is_finite() && *t > world_now)
         .map_or(0, |t| now_u.saturating_add((t - world_now).ceil() as u64));
@@ -434,7 +461,6 @@ fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
         is_shiny,
         baby_age: reflect::get::<f32>(dino, "BabyAge").unwrap_or(1.0),
         next_cuddle_secs,
-        cuddle_food_class,
         imprint_quality,
         base_level,
         extra_level,
@@ -447,22 +473,11 @@ fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
         mating_ready_unix_s,
         tamed_unix_s,
         uploaded_from: reflect::get_fstring(dino, "UploadedFromServerName").unwrap_or_default(),
+        behavior: DinoBehavior::default(),
+        cuddle_food_class: String::new(),
         light_pet_charge: 0.0,
         sheep_wool: 0.0,
-        behavior: DinoBehavior {
-            aggression_level: reflect::get::<i32>(dino, "TamedAggressionLevel").unwrap_or(1),
-            follow_distance: i32::from(reflect::get::<u8>(dino, "FollowStoppingDistance").unwrap_or(1)),
-            target_range: i32::from(reflect::get::<u8>(dino, "TamedAITargetingRange").unwrap_or(1)),
-            victim_item_collection: reflect::get_bool(dino, "bCollectVictimItems") == Some(true),
-            harvest_resources: reflect::get_bool(dino, "bTamedWanderHarvest") == Some(true),
-            enable_mating: reflect::get_bool(dino, "bEnableTamedMating") == Some(true),
-            enable_wandering: reflect::get_bool(dino, "bEnableTamedWandering") == Some(true),
-            turret_mode: reflect::get_bool(dino, "bIsInTurretMode") == Some(true),
-            ignore_whistles: reflect::get_bool(dino, "bIgnoreAllWhistles") == Some(true),
-            ally_looking: reflect::get_bool(dino, "bIgnoreAllyLook") != Some(true),
-            ai_special_attacks: reflect::get_bool(dino, "bTamedAIAllowSpecialAttacks") == Some(true),
-            tribe_rank_group: reflect::get::<u8>(dino, "TribeGroupInventoryRank").unwrap_or(0),
-        },
+        saved: None,
         buffs: Vec::new(),
         items: Vec::new(),
         dino_name: String::new(),
@@ -471,34 +486,24 @@ fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
     }
 }
 
-/// Puts back what the game changes on a dino as it spawns one, then the rules' extras.
-/// `InitDownloadedTamedDino` starts a new mating wait and rewrites where it was uploaded from, and
-/// the save bytes do not hold when it was tamed.
-fn apply_after_spawn(actor: usize, stored: &DinoSnapshot, now_u: u64, gm: usize, cfg: &SpellBookSettings) {
-    let gs_net_time = game_state_network_time(gm);
-    let world_now = world_time_seconds(world_of(gm));
+/// Puts back what the game changes on a dino as it spawns one, then the rules' extras. The answer is
+/// the dino it was following, when that one is not in this world.
+fn apply_after_spawn(actor: usize, stored: &DinoSnapshot, now_u: u64, gm: usize, map: &str, cfg: &SpellBookSettings) -> Option<u64> {
+    let world = world_of(gm);
+    let world_now = world_time_seconds(world);
     let mut rested = stored.clone();
     prepare_for_summon(&mut rested, now_u, &cfg.rules);
-    if stored.is_baby && stored.next_cuddle_secs > 0.0 {
-        let _ = reflect::set(actor, "BabyNextCuddleTime", gs_net_time + f64::from(stored.next_cuddle_secs));
-    }
-    if !reflect::set(actor, "NextAllowedMatingTime", mating_time(rested.mating_ready_unix_s, now_u, world_now)) {
-        eprintln!("spellbook: {} was placed with a new mating wait", title(stored));
-    }
-    if stored.tamed_unix_s != 0 {
-        // A world younger than the taming has it tamed as it began.
-        let _ = reflect::set(actor, "TamedAtTime", (world_now - now_u.saturating_sub(stored.tamed_unix_s) as f64).max(1.0));
-    }
-    // Text the game wrote itself, on arriving from another server, stands.
-    if !stored.uploaded_from.trim().is_empty()
-        && reflect::get_fstring(actor, "UploadedFromServerName").is_some_and(|now| now.trim().is_empty())
-        && let Some(at) = reflect::offset(actor, "UploadedFromServerName")
-        && let Err(e) = unsafe { write_ue_fstring(actor + at, &stored.uploaded_from) }
-    {
-        eprintln!("spellbook: {}: {e}", title(stored));
+    let mut leader = None;
+    if let Some(saved) = &stored.saved {
+        // A pregnancy goes on in the book as the mating wait does, or stands still with it.
+        let in_book = now_u.saturating_sub(stored.captured_unix_s) as f64;
+        let same_tribe = reflect::get::<i32>(actor, "TargetingTeam") == Some(stored.tribe_id);
+        leader = kept::put_back(actor, saved, kept::Here { world, map, now: world_now }, in_book, cfg.rules.mating_cooldown_ticks_in_book, same_tribe);
+    } else {
+        before_saved(actor, stored, &rested, now_u, world_now);
     }
     let Some(sc) = reflect::get::<usize>(actor, "MyCharacterStatusComponent").filter(|&s| unsafe { is_valid_uobj(s) }) else {
-        return;
+        return leader;
     };
     if rested.xp != stored.xp {
         let _ = reflect::set(sc, "ExperiencePoints", rested.xp);
@@ -509,6 +514,31 @@ fn apply_after_spawn(actor: usize, stored: &DinoSnapshot, now_u: u64, gm: usize,
             values[stat] += rested.current_stats[stat] - stored.current_stats[stat];
         }
         let _ = reflect::set(sc, "CurrentStatusValues", values);
+    }
+    leader
+}
+
+/// The same for a record from before `DinoSnapshot::saved`, which holds these few alone.
+fn before_saved(actor: usize, stored: &DinoSnapshot, rested: &DinoSnapshot, now_u: u64, world_now: f64) {
+    kept::put_back_orders(actor, &stored.behavior, world_now);
+    if !reflect::set(actor, "NextAllowedMatingTime", mating_time(rested.mating_ready_unix_s, now_u, world_now)) {
+        eprintln!("spellbook: {} was placed with a new mating wait", title(stored));
+    }
+    if stored.tamed_unix_s != 0 {
+        // A world younger than the taming has it tamed as it began.
+        let _ = reflect::set(actor, "TamedAtTime", (world_now - now_u.saturating_sub(stored.tamed_unix_s) as f64).max(1.0));
+    }
+    // A baby does not grow in the book, so it does not come to miss a cuddle there either.
+    if stored.is_baby && stored.next_cuddle_secs != 0.0 {
+        let _ = reflect::set(actor, "BabyNextCuddleTime", world_now + f64::from(stored.next_cuddle_secs));
+    }
+    // Text the game wrote itself, on arriving from another server, stands.
+    if !stored.uploaded_from.trim().is_empty()
+        && reflect::get_fstring(actor, "UploadedFromServerName").is_some_and(|now| now.trim().is_empty())
+        && let Some(at) = reflect::offset(actor, "UploadedFromServerName")
+        && let Err(e) = unsafe { write_ue_fstring(actor + at, &stored.uploaded_from) }
+    {
+        eprintln!("spellbook: {}: {e}", title(stored));
     }
 }
 
@@ -1054,6 +1084,8 @@ fn put_in_book(l: &mut Live, gm: usize, who: &Sender, dino: usize, dk: u64, slot
     let mut snap = snapshot_dino(dino, gm);
     // Safety: a live dino found this tick, on the game thread.
     let data = unsafe { dino_data::capture(dino) }.map_err(|e| format!("could not read the dino: {e}"))?;
+    let here = kept::Here { world: who.world, map: &books.map, now: world_time_seconds(who.world) };
+    snap.saved = Some(kept::keep(dino, here));
     snap.dino_name.clone_from(&data.name);
     snap.name_in_map.clone_from(&data.name_in_map);
     let name = title(&snap);
@@ -1258,6 +1290,9 @@ fn step_pending_casts(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
                     Err("Cannot cast while dead".into())
                 } else if let Some(books) = l.books.as_mut() {
                     let (now_u, cfg) = (now_unix_s(), &l.cfg);
+                    let map = books.map.clone();
+                    let mut leader = None;
+                    let mut own_paint = None;
                     match books.vault().summon(who.owner, spell_id, now_u, |spell, bytes| {
                         let class = load_class(&spell.dino.species_path).map_err(|_| "that dino's mod is not loaded on this map")?;
                         let data = DinoData { bytes: bytes.to_vec(), name_in_map: spell.dino.name_in_map.clone(), name: spell.dino.dino_name.clone() };
@@ -1271,11 +1306,20 @@ fn step_pending_casts(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
                             let _ = call_ufunc(actor, "K2_DestroyActor", &[], &[]);
                             return Err(why);
                         }
-                        apply_after_spawn(actor, &spell.dino, now_u, gm, cfg);
+                        leader = apply_after_spawn(actor, &spell.dino, now_u, gm, &map, cfg);
+                        own_paint = spell.dino.saved.as_ref().and_then(|s| s.paint).map(|p| (actor, p));
                         Ok(())
                     }) {
                         Ok(spell) => {
                             books.waiting.push(spell_id);
+                            if let Some(leader) = leader {
+                                books.vault().will_follow(leader, spell_id);
+                            }
+                            if let Some((actor, paint)) = own_paint
+                                && let Err(why) = books.bring_paint(spell_id, paint, spell.dino.saved.as_ref().is_some_and(|s| s.map == map)).and_then(|p| kept::paint(actor, p))
+                            {
+                                eprintln!("spellbook: {} came back without its paint: {why}", title(&spell.dino));
+                            }
                             l.last_cast.insert(who.p, now);
                             players::send(who.p, &encode_list_del(spell_id));
                             Ok(format!("Deployed {}", title(&spell.dino)))
@@ -1442,11 +1486,28 @@ pub fn client_command(_dir: &Path, gm: usize, p: Player, capable: &HashSet<Playe
 
 #[cfg(test)]
 mod save_folder_tests {
+    use super::*;
+
     #[test]
     fn only_the_url_option_moves_the_world_save() {
         let cluster = "./ShooterGameServer\0Ragnarok?listen\0-server\0-AltSaveDirectoryName=Ragnarok\0";
         assert_eq!(super::save_folder(cluster), "SavedArks");
         let testmap = "./ShooterGameServer\0TheIsland?listen?AltSaveDirectoryName=TestMap_x\0-AltSaveDirectoryName=TestMap_x\0";
         assert_eq!(super::save_folder(testmap), "TestMap_x");
+    }
+
+    #[test]
+    fn a_picture_never_takes_the_place_of_another_on_the_map_it_is_brought_to() {
+        let root = std::env::temp_dir().join(format!("spellbook-paint-{}", std::process::id()));
+        let save_file = root.join("SavedArks/Ragnarok.ark");
+        let paint = Paint { id: 77, revision: 3 };
+        assert_eq!(put_picture(&save_file, b"stripes", paint), Ok(paint));
+        assert_eq!(picture(&save_file, paint).as_deref(), Some(&b"stripes"[..]));
+        assert_eq!(put_picture(&save_file, b"stripes", paint), Ok(paint), "it is there already");
+        let other = put_picture(&save_file, b"spots", paint).unwrap();
+        assert!(other.id > 0 && other.id != 77 && other.revision == 3);
+        assert_eq!(picture(&save_file, other).as_deref(), Some(&b"spots"[..]));
+        assert_eq!(picture(&save_file, paint).as_deref(), Some(&b"stripes"[..]));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

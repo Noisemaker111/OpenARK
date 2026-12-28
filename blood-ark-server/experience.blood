@@ -1,0 +1,183 @@
+/// Experience: what every deed is worth, who it is shared with, and when it buys a level.
+namespace blood_ark_server
+
+/// What experience was earned by. Each has a multiplier of its own on the server and on the earner.
+/// @derived ShooterGameServer.pdb EXPType XP_GENERIC, XP_KILL, XP_HARVEST, XP_CRAFT, XP_SPECIAL
+@derive(Copy, Eq, Show)
+pub enum XpFrom {
+    Generic
+    Kill
+    Harvest
+    Craft
+    Special
+}
+
+/// What a species' cooked status component says about growing.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent LevelExperienceRampType, MaxExperiencePoints, MaxLevelUpMultiplier, KillEarnXPMultiplier; APrimalDinoCharacter::OverrideDinoMaxExperiencePoints
+@derive(Copy, Eq, Show)
+pub struct GrowthRules {
+    /// Which of the game's experience ramps it climbs.
+    pub ramp: u8
+    pub most_xp: f32
+    pub any: f32
+    pub generic: f32
+    pub kill: f32
+    pub harvest: f32
+    pub craft: f32
+    pub special: f32
+    /// `MaxLevelUpMultiplier` per point slot, 0 for no limit.
+    pub most_raised: [f32; 7]
+}
+
+/// @derived cooked CoreBlueprints/DinoCharacterStatusComponent_BP.uasset
+pub fn GrowthRules.native() -> GrowthRules {
+    GrowthRules { ramp: 1u8, most_xp: 22_213_970.0f32, any: 1.0f32, generic: 1.0f32, kill: 0.25f32, harvest: 0.25f32, craft: 0.25f32, special: 0.25f32, most_raised: [0.0f32; 7] }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent defaults, ELevelExperienceRampType
+pub fn load_growth_rules(body: Vec<ChainLink>, status: Vec<ChainLink>) -> GrowthRules {
+    let own = chain_f32(body, "OverrideDinoMaxExperiencePoints", 0i32, 0.0f32)
+    let word = if chain_value(status, "LevelExperienceRampType", 0i32) is .Some((c, .Enum { v })) { status[c].pkg.name(v) } else { "" }
+    let most_raised: [f32; 7] = [0.0f32; 7]
+    for slot in 0u64..7u64 { most_raised[slot] = chain_f32(status, "MaxLevelUpMultiplier", status_index(slot), 0.0f32) }
+    GrowthRules {
+        ramp: if word.ends_with("DinoEasy") { 1u8 } else if word.ends_with("DinoMedium") { 2u8 } else if word.ends_with("DinoHard") { 3u8 } else { 0u8 },
+        most_xp: if own > 0.0f32 { own } else { chain_f32(status, "MaxExperiencePoints", 0i32, 100_000.0f32) },
+        any: chain_f32(status, "GenericXPMultiplier", 0i32, 1.0f32),
+        generic: chain_f32(status, "GenericEarnXPMultiplier", 0i32, 1.0f32),
+        kill: chain_f32(status, "KillEarnXPMultiplier", 0i32, 1.0f32),
+        harvest: chain_f32(status, "HarvestEarnXPMultiplier", 0i32, 1.0f32),
+        craft: chain_f32(status, "CraftEarnXPMultiplier", 0i32, 1.0f32),
+        special: chain_f32(status, "SpecialEarnXPMultiplier", 0i32, 1.0f32),
+        most_raised,
+    }
+}
+
+/// The growth rules of creature `i`.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetDefaultCharacterStatusComponent
+fn ArkServer.growth_rules(srv: ArkServer, i: u64) -> GrowthRules {
+    let slot = srv.gameplay.species_id[i].to_u64()
+    if slot < srv.dino_rules.len() && srv.dino_rules[slot] is .Some(r) { r.growth } else { GrowthRules.native() }
+}
+
+/// A game mode number from the owner's settings, zero included.
+/// @derived ShooterGameServer.pdb AShooterGameMode::GetFloatOptionIni
+fn ArkServer.mode_number(srv: ArkServer, name: str, native: f32) -> f32 {
+    let .Some(raw) = srv.bp_runtime.host.lookup_ini_str("/script/shootergame.shootergamemode", name) else { return native }
+    let .Some(v) = rcon_parse_f64(raw.trim()) else { return native }
+    if std.f64.is_finite(v) { v.to_f32() } else { native }
+}
+
+/// What one point of a deed is worth to `ai`. A baby earns nothing.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10), APrimalDinoCharacter::GetXPMultiplier (0x004290d0), APrimalBuff::XPEarningMultiplier
+fn ArkServer.experience_rate(srv: ArkServer, ai: u64, from: XpFrom) -> f32 {
+    let server = match from {
+        .Generic => srv.mode_number("GenericXPMultiplier", 1.0f32)
+        .Kill => srv.mode_number("KillXPMultiplier", 1.0f32)
+        .Harvest => srv.mode_number("HarvestXPMultiplier", 1.0f32)
+        .Craft => srv.mode_number("CraftXPMultiplier", 1.0f32)
+        .Special => srv.mode_number("SpecialXPMultiplier", 1.0f32)
+    }
+    let rate = eval_ini_multipliers(srv.bp_runtime, srv.multipliers).xp_mult * 4.0f32 * server * srv.buff_xp_mult(ai)
+    if srv.actors.kind[ai] == KIND_PLAYER {
+        return rate * srv.explorer_notes.active_xp_mult(if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 })
+    }
+    if srv.gameplay.is_baby[ai] != 0u8 { return 0.0f32 }
+    let g = srv.growth_rules(ai)
+    let own = match from { .Generic => g.generic, .Kill => g.kill, .Harvest => g.harvest, .Craft => g.craft, .Special => g.special }
+    rate * g.any * own
+}
+
+/// The most experience `ai` can hold: what the owner set, else a creature's cooked limit, else the
+/// last step of the survivors' ramp.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10) OverrideMaxExperiencePointsPlayer, OverrideMaxExperiencePointsDino, UPrimalGameData::GetXPMax
+fn ArkServer.most_experience(srv: ArkServer, ai: u64) -> f32 {
+    let player = srv.actors.kind[ai] == KIND_PLAYER
+    let set = srv.rule_value(if player { "OverrideMaxExperiencePointsPlayer" } else { "OverrideMaxExperiencePointsDino" })
+    if set >= 1.0f32 { return set }
+    if !player { return srv.growth_rules(ai).most_xp }
+    if srv.engrams.level_xp.is_empty() { return std.f32.MAX }
+    srv.engrams.level_xp[srv.engrams.level_xp.len() - 1u64]
+}
+
+/// Whether `ai` has the experience its next level costs.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::HasExperienceForLevelUp (0x00582e80), CanGainLevel (0x00582d40) DestroyTamesOverLevelClamp
+fn ArkServer.can_afford_level(srv: ArkServer, ai: u64) -> bool {
+    let extra = srv.gameplay.extra_level[ai]
+    if srv.actors.kind[ai] == KIND_PLAYER { return srv.engrams.has_experience_for_level_up(extra, srv.gameplay.xp[ai]) }
+    if srv.gameplay.is_tamed[ai] == 0u8 { return false }
+    let clamp = srv.mode_number("DestroyTamesOverLevelClamp", 0.0f32)
+    if clamp >= 1.0f32 && (srv.gameplay.base_level[ai] + extra.to_i32()).to_f32() >= clamp { return false }
+    let ramp = srv.growth_rules(ai).ramp.to_u64()
+    ramp < srv.engrams.ramps.len() && extra.to_u64() < srv.engrams.ramps[ramp].len() && srv.gameplay.xp[ai] >= srv.engrams.ramps[ramp][extra.to_u64()]
+}
+
+/// The connection playing survivor `ai`.
+/// @derived ShooterGameServer.pdb APawn::Controller
+fn ArkServer.peer_playing(srv: ArkServer, ai: u64) -> Option<u64> {
+    for pi in 0..srv.peers.len() { if srv.peers[pi].player_actor_idx == .Some(ai) { return .Some(pi) } }
+    .None
+}
+
+/// Pays `amount` for a deed to survivor or tame `ai`. With `share`, whoever it rides or carries earns
+/// half as well, and tribe mates near a survivor earn half. Returns what `ai` gained.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10)
+pub fn ArkServer.add_experience(mut srv: ArkServer, ai: u64, amount: f32, share: bool, from: XpFrom) -> f32 {
+    if ai >= srv.gameplay.len() || !(amount > 0.0f32) { return 0.0f32 }
+    let player = srv.actors.kind[ai] == KIND_PLAYER
+    // A wild creature has no levels to buy (`bAllowLevelUps` comes with taming).
+    if !player && srv.gameplay.is_tamed[ai] == 0u8 { return 0.0f32 }
+    let ready = srv.can_afford_level(ai)
+    let before = srv.gameplay.xp[ai]
+    let after = std.f32.min(before + amount * srv.experience_rate(ai, from), srv.most_experience(ai))
+    if after > before { srv.gameplay.xp[ai] = after }
+    let gained = srv.gameplay.xp[ai] - before
+    srv.tell_buffs_experience(ai, gained, amount * srv.experience_rate(ai, from), from)
+    let other = if player { srv.gameplay.mounted_dino_idx[ai] } else { srv.gameplay.rider_actor_idx[ai] }
+    let human = if player { srv.peer_playing(ai) } else if other >= 0i32 { srv.peer_playing(other.to_u64()) } else { Option<u64>.None }
+    if player && human is .Some(pi) {
+        srv.peers[pi].profile_xp = srv.gameplay.xp[ai]
+        if from != .Generic { srv.log_net("[net-xp] pi=$pi +$gained total=${srv.gameplay.xp[ai]}") }
+    }
+    if share && other >= 0i32 && (!player || (from != .Craft && from != .Generic)) {
+        let _ = srv.add_experience(other.to_u64(), amount * 0.5f32, false, from)
+    }
+    if !ready && srv.can_afford_level(ai) && human is .Some(pi) { let _ = srv.send_ps_rpc(pi, "ClientNotifyLevelUpAvailable", Vec.new<RepPropValue>()) }
+    if share && human is .Some(pi) { srv.share_with_tribe(pi, ai, amount) }
+    gained
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent ShareXPWithTribeRange
+const TRIBE_XP_RANGE: f32 = 10000.0f32
+/// @derived ShooterGameServer.pdb UPrimalGameData::UPrimalGameData TribeXPSharePercent
+const TRIBE_XP_SHARE: f32 = 0.5f32
+
+/// Awake tribe mates near `at` earn half of what `pi` did, and are told so.
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::AddExperience (0x00580d10) ShareXPWithTribeRange, AShooterPlayerController::AddExperience (0x00e6c850)
+priv fn ArkServer.share_with_tribe(mut srv: ArkServer, pi: u64, at: u64, amount: f32) {
+    if srv.my_tribe(pi).is_none() { return }
+    let team = srv.gameplay.targeting_team[at]
+    for q in 0..srv.peers.len() {
+        let .Some(mate) = srv.peers[q].player_actor_idx else { continue }
+        if q == pi || mate >= srv.gameplay.len() || srv.gameplay.targeting_team[mate] != team { continue }
+        if srv.gameplay.is_dead[mate] != 0u8 || srv.gameplay.unconscious[mate] != 0u8 { continue }
+        let apart = Vec3.new(srv.actors.px[mate] - srv.actors.px[at], srv.actors.py[mate] - srv.actors.py[at], srv.actors.pz[mate] - srv.actors.pz[at])
+        if apart.len_sq() > TRIBE_XP_RANGE * TRIBE_XP_RANGE { continue }
+        let part = amount * TRIBE_XP_SHARE
+        let _ = srv.send_pc_rpc(q, "ClientNotifyTribeXP", [RepPropValue.Float { v: part }].to_vec())
+        let _ = srv.add_experience(mate, part, false, .Generic)
+    }
+}
+
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UPrimalCharacterStatusComponent ExperienceAutomaticConsciousIncreaseSpeed
+pub const XP_PER_SECOND: f32 = 0.01f32
+
+/// Every awake survivor earns a little by the second. (A tame does with its own status turn.)
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300) bAddExperienceAutomatically
+pub fn ArkServer.step_survivor_experience(mut srv: ArkServer, dt: f32) {
+    for pi in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
+        if ai >= srv.gameplay.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { continue }
+        let _ = srv.add_experience(ai, XP_PER_SECOND * dt, false, .Generic)
+    }
+}

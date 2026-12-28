@@ -1,0 +1,306 @@
+/// What a mod written in Blood asks of the game (docs/blood-mods.md), answered out of the small world by the names of
+/// ARK's own fields. A question or a value nobody wrote an answer for is noted, and the mod is then not called fine.
+namespace openark_mod_check
+
+/// One thing a mod can name: where it is, and the body it goes by when it is a player.
+priv struct Named { at: u64, name: str, is_class: bool }
+
+struct Refused { pub why: str }
+
+priv fn refuse<T>(why: str) -> T fails { Refused } { fail Refused { why: why.clone() } }
+
+priv fn number_said(text: str) -> f64 { std.num.parse_f64(text.trim()) ?? 0.0 }
+priv fn list_of(all: Vec<str>) -> str { "[${std.text.join(all, ",")}]" }
+
+/// The number of a player's character, as the game keeps it on the body.
+pub fn Game.player_number(g: Game, controller: u64) -> str needs { std.Unsafe } { g.value_in(g.get_pointer(controller, "Pawn"), "LinkedPlayerDataID") }
+
+/// A player's controller by the number of their character, 0 when nobody here has it.
+priv fn Game.player_numbered(g: Game, id: str) -> u64 needs { std.Unsafe } {
+    for state in g.list(g.get_pointer(g.game_mode, "GameState"), "PlayerArray") {
+        let who = g.get_pointer(state, "Owner")
+        if g.player_number(who) == id { return who }
+    }
+    0
+}
+
+priv fn Game.thing_named(mut g: Game, name: str) -> Named needs { std.Unsafe } fails { Refused } {
+    if name == "rules" { return Named { at: g.game_mode, name: name.clone(), is_class: false } }
+    let p = name.split(":")
+    if p.len() < 2 { return refuse<Named>("$name is nothing in the game")? }
+    if p[0] == "class" {
+        let class_name = class_in_path(p[1])
+        if !g.knows(class_name) { return refuse<Named>("$name is not in the game")? }
+        return Named { at: g.default_of(class_name), name: name.clone(), is_class: true }
+    }
+    let at = 0u64
+    if p[0] == "creature" { for dino in g.every("PrimalDinoCharacter") { if g.creature_key(dino) == p[1] { at = dino } } }
+    if p[0] == "player" { at = g.get_pointer(g.player_numbered(p[1]), "Pawn") }
+    if p[0] == "item" && p.len() == 4 {
+        let owner = g.thing_named("${p[1]}:${p[2]}")?
+        for item in g.items_of(owner.at) { if item_word(item) == p[3] { at = item } }
+    }
+    if at == 0 { return refuse<Named>("$name is not in the world")? }
+    Named { at, name: name.clone(), is_class: false }
+}
+
+priv fn Game.creature_named(mut g: Game, name: str) -> u64 needs { std.Unsafe } fails { Refused } {
+    if !name.starts_with("creature:") { return refuse<u64>("$name is no creature")? }
+    g.thing_named(name)?.at
+}
+
+priv fn item_word(item: u64) -> str needs { std.Unsafe } { "${get32(item + ITEM_ID)}.${get32(item + ITEM_ID + 4)}" }
+
+/// What somebody carries and wears. What they know how to make is kept in the same list, and is nothing to carry.
+priv fn Game.items_of(g: Game, who: u64) -> Vec<u64> needs { std.Unsafe } {
+    let inventory = g.get_pointer(who, "MyInventoryComponent")
+    let out = g.list(inventory, "InventoryItems")
+    for item in g.list(inventory, "EquippedItems") { out.push(item) }
+    [item for item in out if item != 0 && !g.flag(item, "bIsEngram")]
+}
+
+/// A value as JSON. Another thing of the game is the path of its class where it is one, or just that it is there.
+priv fn Game.json_at(g: Game, at: u64, s: Slot) -> str needs { std.Unsafe } {
+    if s.is_array {
+        let one = Slot { is_array: false, dim: 1, at: 0, mask: 1, ..s.clone() }
+        let size = g.size_known(s)
+        return list_of([g.json_at(get64(at) + i * size, one) for i in 0..get32(at + 8).to_u64()])
+    }
+    if s.kind == "Str" { return std.json.encode(string_at(at)) }
+    if s.kind == "Name" { return std.json.encode(g.name_at(at)) }
+    if s.kind == "WeakObject" { return if g.weak_at(at) == 0 { "null" } else { "\"object\"" } }
+    if s.kind == "Object" || s.kind == "Class" {
+        if get64(at) == 0 { return "null" }
+        let name = g.class_named(get64(at))
+        return if name.is_empty() { "\"object\"" } else { std.json.encode(g.paths.lookup(name) ?? "/Script/ShooterGame.$name") }
+    }
+    if s.kind == "Struct" {
+        let fields = g.all_slots(s.of)
+        if s.of == "Vector" || s.of == "Rotator" { return list_of([g.json_at(at + f.at, f) for f in fields]) }
+        return "{${std.text.join(["${std.json.encode(f.name)}:${g.json_whole(at, f)}" for f in fields], ",")}}"
+    }
+    number_text(at, s)
+}
+
+/// All of a field: one of a fixed number of values is a list.
+priv fn Game.json_whole(g: Game, base: u64, s: Slot) -> str needs { std.Unsafe } {
+    if s.dim > 1 { list_of([g.json_at(base + s.at + i * s.size, s) for i in 0..s.dim]) } else { g.json_at(base + s.at, s) }
+}
+
+/// `Name`, `Name[2]`, `Name#` for how many there are, and `Name.More` to go on into what it names. Nothing when the game
+/// has no such field.
+priv fn Game.value_of(mut g: Game, it: Named, path: str) -> Option<str> needs { std.Unsafe } {
+    if path.starts_with("@") { return g.told_of(it, path) }
+    let dot = path.find(".") ?? path.len()
+    let field = path[0..dot].clone()
+    let counted = field.ends_with("#")
+    if counted { field = field[0..field.len() - 1].clone() }
+    let index: Option<u64> = .None
+    let open = field.find("[") ?? 0
+    if open > 0 && field.ends_with("]") {
+        index = .Some(std.num.parse_u64(field[open + 1..field.len() - 1]) ?? 0)
+        field = field[0..open].clone()
+    }
+    // the game keeps a creature's buffs in a list no saved field shows: the buffs whose instigator it is
+    // @derived ShooterGameServer.pdb APrimalBuff::SetupForInstigator, APrimalCharacter::GetBuffs
+    if field == "Buffs" && g.is_a(it.at, "PrimalCharacter") {
+        let on = [buff for buff in g.every("PrimalBuff") if g.get_pointer(buff, "Instigator") == it.at]
+        if counted { return .Some("${on.len()}") }
+        if dot == path.len() { return .Some(list_of(["\"object\"" for _ in on])) }
+        let out: Vec<str> = []
+        for one in on { out.push(g.value_of(Named { at: one, name: it.name.clone(), is_class: false }, path[dot + 1..path.len()])?) }
+        return .Some(list_of(out))
+    }
+    let .Some(s) = g.slot(g.class_of(it.at), field) else { return .None }
+    let at = it.at + s.at + (index ?? 0) * s.size
+    if (index ?? 0) >= s.dim { return .None }
+    if counted { return if s.is_array { .Some("${get32(at + 8)}") } else { .None } }
+    if dot == path.len() {
+        // a class's own list is asked for by its places
+        return .Some(if index.is_some() || it.is_class { g.json_at(at, s) } else { g.json_whole(it.at, s) })
+    }
+    let more = path[dot + 1..path.len()].clone()
+    if s.kind == "Struct" && !s.is_array {
+        for f in g.all_slots(s.of) { if f.name == more { return .Some(g.json_whole(at, f)) } }
+        return .None
+    }
+    if s.is_array {
+        let out: Vec<str> = []
+        for one in g.list(it.at, field) { out.push(if one == 0 { "null" } else { g.value_of(Named { at: one, name: it.name.clone(), is_class: false }, more)? }) }
+        return .Some(list_of(out))
+    }
+    let to = if s.kind == "WeakObject" { g.weak_at(at) } else { get64(at) }
+    if to == 0 { return .Some("null") }
+    // a field that names a class says no more than which
+    if !g.class_named(to).is_empty() { return if more == "@path" { .Some(g.json_at(at, s)) } else if more == "@class" { .Some(std.json.encode(g.class_named(to))) } else { .None } }
+    g.value_of(Named { at: to, name: it.name.clone(), is_class: false }, more)
+}
+
+/// What ARK keeps in no single field.
+priv fn Game.told_of(mut g: Game, it: Named, what: str) -> Option<str> needs { std.Unsafe } {
+    let class_name = g.class_of(it.at)
+    if what == "@class" { return .Some(std.json.encode(class_name)) }
+    if what == "@path" { return .Some(std.json.encode(g.paths.lookup(class_name) ?? "/Script/ShooterGame.$class_name")) }
+    if what == "@parents" {
+        let out: Vec<str> = []
+        let c = class_name
+        while g.class_fields(c) is .Some(f) {
+            if g.paths.lookup(c) is .Some(path) { out.push(std.json.encode(path[0..path.find(".") ?? path.len()])) }
+            c = f.parent.clone()
+        }
+        return .Some(list_of(out))
+    }
+    if it.is_class { return .None }
+    let spot = g.spot_of(it.at)
+    if what == "@at" { return .Some("[${spot[0]},${spot[1]},${spot[2]}]") }
+    if what == "@yaw" {
+        let root = g.get_pointer(it.at, "RootComponent")
+        if root != 0 && g.slot(g.class_of(root), "RelativeRotation") is .Some(s) { return .Some("${std.f32.from_bits(get32(root + s.at + 4))}") }
+        return .None
+    }
+    if what == "@team" { return g.value_of(it, "TargetingTeam") }
+    if what == "@id" { return if g.is_a(it.at, "PrimalDinoCharacter") { .Some(g.creature_key(it.at)) } else if g.is_a(it.at, "ShooterCharacter") { g.value_of(it, "LinkedPlayerDataID") } else { .Some("null") } }
+    if what == "@built_on" { return if g.value_of(it, "SaddleStructures#") is .Some(n) { .Some("${n != "0"}") } else { .None } }
+    if g.is_a(it.at, "PrimalItem") {
+        let inventory = g.holding(it.at)
+        if what == "@worn" { return .Some("${g.list(inventory, "EquippedItems").contains(it.at)}") }
+        if what == "@can_drop" { return .Some("${g.can_drop(it.at)}") }
+        // UPrimalItem::GetWeaponDamageMultiplier: the fourth of an item's own qualities
+        if what == "@weapon_damage" { return .Some("${g.quality_of(it.at, 3)}") }
+    }
+    .None
+}
+
+priv fn Game.values_of(mut g: Game, it: Named, names: [str]) -> Vec<str> needs { std.Unsafe } {
+    let out: Vec<str> = []
+    for i in 0..names.len() {
+        let value = g.value_of(it, names[i])
+        // a class may well not have what another kind has; of a thing in the world the check must know
+        if value is .None && !it.is_class { g.note_unknown("${names[i]} of a ${g.class_of(it.at)}, which the mod asks for") }
+        out.push(value ?? "null")
+    }
+    out
+}
+
+/// Changes one field; `value` is JSON.
+priv fn Game.set_named(mut g: Game, it: Named, path: str, value: str) needs { std.Unsafe } fails { Refused } {
+    let at = it.at
+    let rest = path.clone()
+    while rest.contains(".") {
+        let dot = rest.find(".") ?? 0
+        at = g.get_pointer(at, rest[0..dot])
+        rest = rest[dot + 1..rest.len()].clone()
+    }
+    let .Some(s) = g.slot(g.class_of(at), rest) else {
+        g.note_unknown("$path of a ${g.class_of(it.at)}, which the mod changes")
+        return refuse<()>("the game has no $path")?
+    }
+    let v = std.json.Value.parse(value) catch { std.json.Bad { .. } => return refuse<()>("$value is not JSON")? }
+    if s.kind == "Str" && !s.is_array { g.put_string(at + s.at, v.as_str() ?? ""); return }
+    if s.is_array || s.kind == "Struct" || s.kind == "Object" || s.kind == "Class" || s.kind == "WeakObject" || s.kind == "Name" {
+        g.note_unknown("how a mod changes $path")
+        return refuse<()>("$path cannot be changed")?
+    }
+    if !v.is_array() { put_number(at + s.at, s, value.trim()); return }
+    for i in 0..std.num.min(v.len(), s.dim) { if v.at_view(i) is .Some(one) { put_number(at + s.at + i * s.size, s, "${one.as_f64() ?? 0.0}") } }
+}
+
+priv fn unpacked(text: str) -> str fails { Refused } {
+    let raw = std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) catch { std.Malformed { .. } => return refuse<str>("what was kept cannot be read")? }
+    std.text.from_utf8(raw) catch { std.Malformed { .. } => refuse<str>("what was kept cannot be read")? }
+}
+priv fn packed(text: str) -> str { std.enc.base64_str(std.bytes.of_str(text).view_of(), .Standard) }
+
+/// The answer to one question, without its `ok`. Where the game answers with one of its own functions, that counts as
+/// called, so what the function always does is not held against the mod.
+pub fn Game.answer(mut g: Game, folder: str, q: [str]) -> Result<Vec<str>, str> needs { std.Unsafe } {
+    try { .Ok(g.answered(folder, q)?) } catch { Refused { why } => .Err(why.clone()) }
+}
+
+priv fn Game.answered(mut g: Game, folder: str, q: [str]) -> Vec<str> needs { std.Unsafe } fails { Refused } {
+    let n = q.len()
+    let ask = if n > 0 { q[0].clone() } else { "" }
+    let out: Vec<str> = []
+    if ask == "clock" {
+        let played = g.time - g.started
+        return ["${(g.clock + played).to_u64()}", "${g.time}", "${g.time}", "${(played * 1000.0 + 1.0).to_u64()}"]
+    }
+    if ask == "place" { return ["TheIsland", "1", folder.clone(), std.path.join(std.path.parent(std.path.parent(folder) ?? folder) ?? folder, "cluster")] }
+    // the small world is never saved
+    if ask == "saved" { return ["0"] }
+    if ask == "get" && n > 1 { return g.values_of(g.thing_named(q[1])?, q[2..n]) }
+    if ask == "each" && n > 1 {
+        let all: Vec<Named> = []
+        if q[1] == "creatures" {
+            for dino in g.every("PrimalDinoCharacter") { all.push(Named { at: dino, name: "creature:${g.creature_key(dino)}", is_class: false }) }
+        } else if q[1] == "players" {
+            for state in g.list(g.get_pointer(g.game_mode, "GameState"), "PlayerArray") {
+                let who = g.get_pointer(state, "Owner")
+                all.push(Named { at: g.get_pointer(who, "Pawn"), name: "player:${g.player_number(who)}", is_class: false })
+            }
+        } else if q[1].starts_with("items ") {
+            let who = q[1][6..q[1].len()].clone()
+            for item in g.items_of(g.thing_named(who)?.at) { all.push(Named { at: item, name: "item:$who:${item_word(item)}", is_class: false }) }
+        } else {
+            g.note_unknown("a list of ${q[1]}, which the mod asks for")
+            return refuse<Vec<str>>("there is no list of ${q[1]}")?
+        }
+        for it in all {
+            out.push(it.name.clone())
+            for v in g.values_of(it, q[2..n]) { out.push(v.clone()) }
+        }
+        return out
+    }
+    if ask == "set" && n == 4 { g.set_named(g.thing_named(q[1])?, q[2], q[3])?; return out }
+    if ask == "saved_fields" && n == 2 { return g.saved_words(g.creature_named(q[1])?) }
+    if ask == "put" && n == 5 { if g.put_saved(g.creature_named(q[1])?, q[2], q[3], q[4]) is .Some(why) { return refuse<Vec<str>>(why)? }; return out }
+    if ask == "call" && n > 3 { if g.call_named(g.creature_named(q[1])?, q[2], q[3], q[4..n]) is .Some(why) { return refuse<Vec<str>>(why)? }; return out }
+    if ask == "painting" && n == 2 { return g.painting_of(g.creature_named(q[1])?) }
+    // the small world is never saved, so no picture is written
+    if ask == "picture" && n == 2 { return [""] }
+    if ask == "paint" && n == 5 { g.paint_as(g.creature_named(q[1])?, q[2], q[3]); return out }
+    if ask == "tell" && n == 3 {
+        if g.player_numbered(q[1]) == 0 { return refuse<Vec<str>>("that survivor is not here")? }
+        g.sent.push(q[2].clone())
+        return out
+    }
+    if ask == "item_bytes" && n == 2 { return [packed(g.item_text(g.thing_named(q[1])?.at))] }
+    if ask == "item_take" && n == 2 {
+        let item = g.thing_named(q[1])?.at
+        if !g.remove_from(g.holding(item), get32(item + ITEM_ID), get32(item + ITEM_ID + 4), true, true) { return refuse<Vec<str>>("it cannot be taken")? }
+        return out
+    }
+    if ask == "item_give" && n == 4 {
+        for by in ["PrimalItem.CreateFromBytes", "PrimalInventoryComponent.AddItemObjectEx"] { let _ = g.called.insert(by.clone()) }
+        let inventory = g.get_pointer(g.thing_named(q[1])?.at, "MyInventoryComponent")
+        let item = g.item_from(unpacked(q[2])?)
+        if item == 0 || g.put_in(inventory, item, q[3] == "worn", false) == 0 { return refuse<Vec<str>>("there is no room for it")? }
+        return out
+    }
+    if ask == "drop_bag" && n == 3 {
+        g.drop_bag(g.get_pointer(g.thing_named(q[1])?.at, "MyInventoryComponent"), g.time + number_said(q[2]))
+        return out
+    }
+    if ask == "capture" && n == 2 {
+        let dino = g.thing_named(q[1])?.at
+        return [packed(g.dino_text(dino)), g.value_in(dino, "TamedName"), g.name_at(dino + OBJECT_NAME)]
+    }
+    if ask == "destroy" && n == 2 { g.destroy(g.thing_named(q[1])?.at); return out }
+    if ask == "spawn" && n == 8 {
+        let who = g.player_numbered(q[4])
+        if who == 0 { return refuse<Vec<str>>("that survivor is not here")? }
+        let p = q[2].split(",")
+        if p.len() != 3 { return refuse<Vec<str>>("${q[2]} is no place")? }
+        let _ = g.called.insert("PrimalDinoCharacter.SpawnFromDinoDataEx")
+        let place = [number_said(p[0]), number_said(p[1]), number_said(p[2]), 0.0, number_said(q[3]), 0.0]
+        let (dino, twice) = g.place_saved(SavedDino { class_name: class_in_path(q[1]), text: unpacked(q[5])?, place: place.to_vec(), team: get32(g.team_at(who)), tamer: who, fresh: false, begins: true })
+        if dino == 0 { return refuse<Vec<str>>(if twice { "that dino is already out in this world" } else { "the saved dino cannot be read" })? }
+        return ["creature:${g.creature_key(dino)}"]
+    }
+    // the small world has no engrams, and says so
+    if ask == "engram" && n == 6 { return refuse<Vec<str>>("this world has no engram ${q[1]}")? }
+    g.note_unknown("the question \"$ask\", which the mod asks")
+    refuse<Vec<str>>("this world cannot $ask")?
+}
+
+priv fn Game.team_at(g: Game, controller: u64) -> u64 needs { std.Unsafe } { if g.slot(g.class_of(controller), "TargetingTeam") is .Some(s) { controller + s.at } else { controller } }

@@ -142,7 +142,8 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
     assert srv.actors.health[0] < before_spear
     assert srv.inventories[pai].count_kind(ITEM_SPEAR) == 1u32
 
-    // A Longneck reports its own trace; the server checks it and applies the cooked 280.
+    // A Longneck reports its own trace; the server checks it and applies the cooked 280, of which every
+    // creature takes 0.7 (`DamageTypeAdjusters` of a bullet).
     let (rifle, _, _) = srv.inventories[pai].add_item(ITEM_LONGNECK_RIFLE, 1u32, -1i32)
     let _ = srv.inventories[pai].add_item(ITEM_RIFLE_AMMO, 5u32, -1i32)
     let _ = try {
@@ -159,7 +160,7 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
     let _ = try { send_weapon(mut srv, mut conn, mut pm, ccache, ITEM_LONGNECK_RIFLE, "ServerNotifyShot", shot_args(srv, pai, srv.dino_replicated_pos(0u64), dino_guid))?; true } catch { NetError { .. } => false }
     send_ranged(cfd, game_addr, mut conn)
     load_up(mut srv, qfd, gfd, 10u64)
-    assert std.f32.abs(before_shot - srv.actors.health[0] - 280.0f32) < 0.1f32
+    assert std.f32.abs(before_shot - srv.actors.health[0] - 196.0f32) < 0.1f32
     assert srv.inventories[pai].count_kind(ITEM_RIFLE_AMMO) == 3u32
 
     // The same rifle into another tribe's thatch foundation.
@@ -329,7 +330,7 @@ fn rounds_of(srv: ArkServer, ai: u64, id: ItemNetId) -> u16 {
     match srv.inventories[ai].find_by_id(id) { .Some(slot) => srv.inventories[ai].items[slot].clip.rounds, .None => 999u16 }
 }
 
-fn fly(mut srv: ArkServer, target: Vec3, ticks: u64) {
+fn fly(mut srv: ArkServer, target: Vec3, ticks: u64) needs { std.sys.Fs } {
     for _ in 0..ticks {
         srv.actors.px[0] = target.x
         srv.actors.py[0] = target.y

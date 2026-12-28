@@ -97,13 +97,11 @@ pub fn is_bow_item(kind: u16) -> bool {
     kind == ITEM_BOW || kind == ITEM_SPEAR || (match cooked_gear(kind) { .Some(g) => g.family == 3u8, .None => false })
 }
 
-/// A new item's durability, from its cooked durability stat; 40 where no stat was read.
-/// @derived ShooterGame/Content PrimalItemArmor_*, PrimalItem_Weapon* ItemStatInfos[2].InitialValueConstant
+/// A whole plain item's durability; nothing for one that does not wear.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) UsesDurability, GetItemStatModifier(MaxDurability)
 pub fn item_max_durability(kind: u16) -> f32 {
     if kind == ITEM_CRYOPOD { return CRYOPOD_MAX_DURABILITY }
-    if cooked_gear(kind) is .Some(g) { return g.durability }
-    if cooked_item_stat(kind, ITEM_STAT_DURABILITY) is .Some(rule) { return rule.modifier(0u16) }
-    if item_uses_stats(kind) { 40.0f32 } else { 0.0f32 }
+    cooked_durability(kind)
 }
 
 /// Catalog row for generated gear.
@@ -147,8 +145,7 @@ pub fn load_armor_facts(roots: ArkMapRoots, type_package: str) -> ArmorFacts nee
 
 /// @derived ShooterGame/Content Human_Male_TPV_Physics BodySetup.DefaultInstance bUseSpecificBodyArmorType, BodyArmorType
 priv fn load_armor_bodies(roots: ArkMapRoots, mut out: Vec<ArmorBody>) needs { std.sys.Fs } {
-    let .Some(raw) = read_cooked_package(roots, "/Game/PrimalEarth/Human/Male/Human_Male_TPV_Physics") else { return }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    let .Some((raw, pkg)) = open_cooked_package(roots, "/Game/PrimalEarth/Human/Male/Human_Male_TPV_Physics") else { return }
     for e in 0..pkg.exports.len() {
         let .Some(list) = cooked_export_props(pkg, raw.view_of(), e) else { continue }
         let bone = ""
@@ -242,7 +239,7 @@ pub fn ActorInventory.worn_armor(inv: ActorInventory, slot: Option<u8>) -> f32 {
     let total = 0.0f32
     for i in 0..inv.items.len() {
         let it = inv.items[i]
-        if !it.equipped || it.durability <= 0.0f32 { continue }
+        if !it.equipped || it.is_spent() { continue }
         let .Some(g) = cooked_gear(it.kind) else { continue }
         if g.slot >= 5u8 || (slot is .Some(s) && s != g.slot) { continue }
         total += g.armor * item_stat_factor(it.kind, it.roll, ITEM_STAT_ARMOR)
@@ -252,19 +249,17 @@ pub fn ActorInventory.worn_armor(inv: ActorInventory, slot: Option<u8>) -> f32 {
 
 /// Takes `amount` durability off the worn piece in `slot`, or off every worn piece, and shows it.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ConsumeArmorDurability (0x007797a0)
-priv fn ArkServer.wear_armor(mut srv: ArkServer, ai: u64, amount: f32, slot: Option<u8>) {
+priv fn ArkServer.wear_armor(mut srv: ArkServer, ai: u64, amount: f32, slot: Option<u8>) needs { std.sys.Fs } {
     if !(amount > 0.0f32) || ai >= srv.inventories.len() { return }
-    let owner: Option<u64> = for pi in 0..srv.peers.len() {
-        if srv.peers[pi].player_actor_idx == .Some(ai) { break .Some(pi) }
-    } else { .None }
+    let worn = Vec.new<ItemNetId>()
     for i in 0..srv.inventories[ai].items.len() {
         let it = srv.inventories[ai].items[i]
-        if !it.equipped || it.durability <= 0.0f32 { continue }
+        if !it.equipped || it.is_spent() { continue }
         let .Some(s) = worn_slot(it.kind) else { continue }
         if slot is .Some(want) && want != s { continue }
-        srv.inventories[ai].items[i].durability = std.f32.max(it.durability - amount, 0.0f32)
-        if owner is .Some(pi) { srv.resend_item(pi, ai, i) }
+        worn.push(it.id)
     }
+    for i in 0..worn.len() { let _ = srv.wear_item(ai, worn[i], -amount) }
 }
 
 /// Damage left after the armor and weak points of `victim` for one physical hit that reported
@@ -295,7 +290,7 @@ pub fn ArkServer.armored_damage(mut srv: ArkServer, victim: u64, raw: f32, facts
 
 /// The cooked package of a creature's character class.
 /// @derived ShooterGame/Content Dinos/*_Character_BP class path of the replicated actor
-priv fn ArkServer.character_package(srv: ArkServer, victim: u64) -> str {
+fn ArkServer.character_package(srv: ArkServer, victim: u64) -> str {
     let species = srv.gameplay.species_id[victim]
     (srv.dino_asset(species) ?? species_asset(species)).bp_package
 }
@@ -303,7 +298,7 @@ priv fn ArkServer.character_package(srv: ArkServer, victim: u64) -> str {
 /// Applies the armor wear that hits without a bone (melee, turrets) built up this tick, and keeps
 /// each survivor's total rating current for them.
 /// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage (0x004b9f40) general armor path: every worn piece wears
-pub fn ArkServer.step_worn_armor(mut srv: ArkServer) {
+pub fn ArkServer.step_worn_armor(mut srv: ArkServer) needs { std.sys.Fs } {
     for pi in 0..srv.peers.len() {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }
         if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { continue }
@@ -319,7 +314,7 @@ pub fn ArkServer.step_worn_armor(mut srv: ArkServer) {
 /// Tells the owner's client an item went on or came off. A client keeps what it wears apart from
 /// its bag, and adding an item it already holds changes nothing, so it is removed first.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem (0x00757bb0) RemoveItem then AddItem
-priv fn ArkServer.move_worn(mut srv: ArkServer, pi: u64, ai: u64, at: u64) {
+fn ArkServer.move_worn(mut srv: ArkServer, pi: u64, ai: u64, at: u64) {
     let inv_guid = srv.peers[pi].inv_comp_guid
     let it = srv.inventories[ai].items[at]
     let _ = srv.send_pc_rpc(pi, "ClientRemoveActorItem", encode_client_remove_actor_item_args(inv_guid, it.id, false))
@@ -329,12 +324,12 @@ priv fn ArkServer.move_worn(mut srv: ArkServer, pi: u64, ai: u64, at: u64) {
 
 /// Puts armor on, or takes it off when it is already worn. False when `id` is not armor.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerEquipItem: one item per EPrimalEquipmentType
-pub fn ArkServer.toggle_worn_armor(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) -> bool {
+pub fn ArkServer.toggle_worn_armor(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) -> bool needs { std.sys.Fs } {
     if ai >= srv.inventories.len() || ai >= srv.gameplay.len() { return false }
     let .Some(at) = srv.inventories[ai].find_by_id(id) else { return false }
     let item = srv.inventories[ai].items[at]
     let .Some(slot) = worn_slot(item.kind) else { return false }
-    if item.is_engram || item.is_blueprint { return true }
+    if item.is_engram || item.is_blueprint || !item.equipped && !srv.may_put_on(ai, item) { return true }
     for i in 0..srv.inventories[ai].items.len() {
         let other = srv.inventories[ai].items[i]
         if i != at && other.equipped && worn_slot(other.kind) == .Some(slot) {

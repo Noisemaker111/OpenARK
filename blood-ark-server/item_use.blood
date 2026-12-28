@@ -1,0 +1,311 @@
+/// Whether an item may be used or put on, and what using it does, by the settings of its class. Everything here is
+/// ARK's own order of questions; each setting is read from the class (`class_settings.blood`).
+namespace blood_ark_server
+
+/// How long an inventory remembers when a class of item was last used.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetLatestItemClassUseTime (0x00780f00) -100000.0 for one never used
+const NEVER_USED: f64 = -100000.0
+/// A status this full takes no more of what fills it.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUse (0x007e52b0) CurrentStatusValues / MaxStatusValues < 0.99
+const FULL_ENOUGH: f32 = 0.99f32
+
+/// The settings of the class `reference` names, `<package>.<class>`.
+/// @derived ShooterGameServer.pdb UClass::GetDefaultObject
+fn ArkServer.settings_of(mut srv: ArkServer, reference: str) -> ClassSettings needs { std.sys.Fs } {
+    let at = srv.class_book.find(srv.dino_registry.roots, package_of_class_path(reference))
+    srv.class_book.classes[at].clone()
+}
+
+/// The settings of the class of item `kind`.
+/// @derived ShooterGameServer.pdb UObject::GetClass of an item
+fn ArkServer.item_settings(mut srv: ArkServer, kind: u16) -> ClassSettings needs { std.sys.Fs } {
+    let at = srv.item_class(kind)
+    srv.class_book.classes[at].clone()
+}
+
+/// The controller of survivor `ai`, while they are connected.
+/// @derived ShooterGameServer.pdb APawn::GetOwnerController
+fn ArkServer.peer_of(srv: ArkServer, ai: u64) -> Option<u64> {
+    for p in 0..srv.peers.len() {
+        if srv.peers[p].handshake.state == .Joined && srv.peers[p].player_actor_idx == .Some(ai) { return .Some(p) }
+    }
+    .None
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::IsOwnerInWater (0x007eb7d0) GetPhysicsVolume bWaterVolume
+fn ArkServer.stands_in_water(srv: ArkServer, ai: u64) -> bool {
+    let z = srv.actors.pz[ai]
+    srv.actors.mode[ai] == MODE_SWIMMING || (if srv.collision.water_z_at(srv.actors.px[ai], srv.actors.py[ai], z) is .Some(surface) { z < surface } else { false })
+}
+
+/// The name an inventory remembers the last use of an item by: the class its cooldown is shared with, else its own.
+/// @derived ShooterGameServer.pdb UPrimalItem::IsCooldownReadyForUse (0x007e4760) OverrideCooldownTimeItemClass
+priv fn cooldown_key(owner: u64, s: ClassSettings) -> str {
+    let shared = s.text("OverrideCooldownTimeItemClass")
+    "$owner:${ascii_lower_str(if shared.is_empty() { s.package.clone() } else { package_of_class_path(shared) })}"
+}
+
+/// @derived ShooterGameServer.pdb UPrimalItem::IsCooldownReadyForUse (0x007e4760), UPrimalInventoryComponent::OverrideItemMinimumUseInterval
+fn ArkServer.cooldown_over(srv: ArkServer, owner: u64, s: ClassSettings) -> bool {
+    let wait = s.number("MinimumUseInterval")
+    if wait <= 0.0f32 { return true }
+    wait.to_f64() <= srv.world_time_secs() - (srv.item_uses.lookup(cooldown_key(owner, s)) ?? NEVER_USED)
+}
+
+/// Remembers the use, for the next one's wait.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::UsedItem (0x00780b10) LastUsedItemTimes, LastUsedItemClasses
+fn ArkServer.note_item_use(mut srv: ArkServer, owner: u64, s: ClassSettings) {
+    if s.number("MinimumUseInterval") > 0.0f32 { srv.item_uses.insert(cooldown_key(owner, s), srv.world_time_secs()) }
+}
+
+/// Whether the durability of items of this class counts.
+/// @derived ShooterGameServer.pdb UPrimalItem::IsBroken (0x007a8000) UsesDurability, bPreventNativeItemBroken
+fn ClassSettings.is_broken(s: ClassSettings, it: InventoryItem) -> bool {
+    s.on("bUseItemDurability") && !(it.durability > 0.0f32) && !s.on("bPreventNativeItemBroken")
+}
+
+/// Whether what a class asks of its owner's feet is met: most things are used standing on land, and those that say so
+/// from a saddle, a seat or the water.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUse (0x007e52b0) MovementMode against DefaultLandMovementMode, bAllowUseWhileRiding, bCanUseSwimming
+priv fn ArkServer.footing_allows(srv: ArkServer, owner: u64, s: ClassSettings) -> bool {
+    let survivor = srv.actors.kind[owner] == KIND_PLAYER
+    let riding = srv.gameplay.mounted_dino_idx[owner] >= 0i32
+    let seated = if srv.peer_of(owner) is .Some(p) { srv.seat_of(p).is_some() } else { false }
+    let mode = srv.actors.mode[owner]
+    if mode == MODE_WALKING && !riding && !seated { return true }
+    let swims = s.on("bCanUseSwimming") && mode == MODE_SWIMMING
+    if s.on("bAllowUseWhileRiding") { !survivor || riding || seated || swims } else { swims }
+}
+
+/// Whether what the item would do to its owner's body is worth doing: something it feeds is not full.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUse (0x007e52b0) UseItemAddCharacterStatusValues bDontRequireLessThanMaxToUse
+priv fn ArkServer.has_room_for(srv: ArkServer, owner: u64, s: ClassSettings) -> bool {
+    let values = s.list("UseItemAddCharacterStatusValues")
+    for k in 0..values.len() {
+        if values[k].field("bDontRequireLessThanMaxToUse").as_flag() { return true }
+        let (now, most) = srv.status_of(owner, status_named("::${values[k].field("StatusValueType").as_text()}"))
+        if now / most < FULL_ENOUGH { return true }
+    }
+    false
+}
+
+/// Whether a weapon class lets survivor `owner` take it in hand where they are.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUse (0x007e52b0) WeaponTemplate defaults, AShooterPlayerController::CanDoPlayerCharacterInput
+priv fn ArkServer.weapon_allows(srv: ArkServer, owner: u64, w: ClassSettings) -> bool {
+    let riding = srv.gameplay.mounted_dino_idx[owner] >= 0i32
+    let .Some(pi) = srv.peer_of(owner) else { return false }
+    let seated = srv.seat_of(pi).is_some()
+    if riding && !w.on("bForceAllowMountedWeaponry") && (!w.on("bAllowUseWhileRidingDino") || w.on("bForcePreventUseWhileRidingDino")) { return false }
+    if seated && !w.on("bAllowUseOnSeatingStructure") || !seated && w.on("bOnlyUseOnSeatingStructure") { return false }
+    !(w.on("bOnlyAllowUseWhenRidingDino") && !riding)
+}
+
+/// Whether the owner of an item may use it now. `remote` is a use by someone looking into the inventory, which no wait
+/// between uses holds up.
+/// @derived ShooterGameServer.pdb UPrimalItem::CanUse (0x007e52b0)
+fn ArkServer.can_use_item(mut srv: ArkServer, owner: u64, it: InventoryItem, remote: bool) -> bool needs { std.sys.Fs } {
+    if owner >= srv.gameplay.len() || owner >= srv.actors.len() || owner >= srv.inventories.len() { return false }
+    let s = srv.item_settings(it.kind)
+    // Without the game's files nothing is known of the class, and nothing is refused.
+    if s.native.is_empty() { return true }
+    let sort = s.text("MyItemType")
+    if sort == "Skin" || sort == "Artifact" || s.text("MyEquipmentType") == "Trophy" { return false }
+    let survivor = srv.actors.kind[owner] == KIND_PLAYER
+    let peer: Option<u64> = if survivor { srv.peer_of(owner) } else { .None }
+    let conscious = srv.gameplay.is_dead[owner] == 0u8 && srv.gameplay.unconscious[owner] == 0u8
+    let wet = srv.stands_in_water(owner)
+    // Something that fills up where its owner stands may be used with nothing left in it.
+    let needs_left_in_water = !(s.on("bDurabilityRequirementIgnoredInWater") && (wet || s.on("bUseInAirRestoreDurability")))
+    let needs_left_in_air = !s.on("bDurabilityRequirementIgnoredInAir") || srv.actors.mode[owner] == MODE_SWIMMING && !s.on("bUseInWaterRestoreDurability")
+    let needs_left = needs_left_in_water && needs_left_in_air
+    if s.is_broken(it) && !s.on("bAllowRepair") { return false }
+    if needs_left && it.durability <= s.number("UseMinDurabilityRequirement") { return false }
+    if !remote && !srv.cooldown_over(owner, s) { return false }
+    if s.on("bPreventUseWhenSleeping") && srv.gameplay.unconscious[owner] != 0u8 { return false }
+    if s.on("bPreventUseByDinos") && !survivor { return false }
+    if s.on("bPreventUseByHumans") && survivor { return false }
+    // Only a player who already owns as many as one may own is held to the world's most as well.
+    if s.on("bPreventUseAtTameLimit") && (peer.is_none() || srv.rule_value("MaxPersonalTamedDinos") <= srv.tames_of_team(srv.gameplay.targeting_team[owner]).to_f32()) {
+        if srv.rule_value("MaxTamedDinos") <= srv.tamed_dino_count().to_f32() { return false }
+    }
+    let emote = s.text("UseUnlocksEmoteName")
+    if !emote.is_empty() && emote != "None" {
+        let .Some(pi) = peer else { return false }
+        if srv.emotes_of(pi).contains(emote) { return false }
+    }
+    let riding = srv.gameplay.mounted_dino_idx[owner] >= 0i32
+    let spawns_from_saddle = s.on("bUseSpawnActorWhenRiding") && survivor && riding
+    let weapon = s.text("WeaponTemplate")
+    let builds = s.text("StructureToBuild")
+    if !spawns_from_saddle {
+        if !weapon.is_empty() {
+            if !survivor { return false }
+            let w = srv.settings_of(weapon)
+            if !srv.weapon_allows(owner, w) { return false }
+        } else {
+            if !s.on("bOnlyCanUseInFalling") && builds.is_empty() && conscious && !srv.footing_allows(owner, s) { return false }
+            if !builds.is_empty() && survivor && riding && !s.on("bAllowUseWhileRiding") { return false }
+        }
+    }
+    if s.on("bUsingRequiresStandingOnSolidGround") && srv.actors.mode[owner] != MODE_WALKING { return false }
+    let wanted = s.list("UseRequiresOwnerActorClasses")
+    if !wanted.is_empty() {
+        let body = srv.body_settings(owner)
+        let fits = for k in 0..wanted.len() { if body.is_a(wanted[k].as_text()) { break true } } else { false }
+        if !fits { return false }
+    }
+    if s.on("bOnlyCanUseInWater") { return wet }
+    let only = s.list("OnlyUsableOnSpecificClasses")
+    if !only.is_empty() {
+        let body = srv.body_settings(owner)
+        let fits = for k in 0..only.len() { if ascii_lower_str(package_of_class_path(only[k].as_text())) == ascii_lower_str(body.package) { break true } } else { false }
+        if !fits { return false }
+    }
+    if needs_left && !s.list("UseItemAddCharacterStatusValues").is_empty() { return srv.has_room_for(owner, s) }
+    // A buff that starts its clock again is not given while it runs.
+    let buff = s.text("BuffToGiveOwnerCharacter")
+    if !buff.is_empty() && srv.settings_of(buff).on("bAddResetsBuffTime") && srv.script_buff_packages(owner).contains(package_of_class_path(buff)) { return false }
+    if s.on("bOnlyCanUseInFalling") && srv.actors.mode[owner] != MODE_FALLING { return false }
+    !(s.on("bCraftedRequestCustomItemDescription") && srv.item_guids.extras_of(it.id, it.kind) is .Some(x) && !x.description.is_empty())
+}
+
+/// How many living tamed creatures a team has.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::IsAtPersonalTameLimit PersonalDinoTameCount
+fn ArkServer.tames_of_team(srv: ArkServer, team: i32) -> i32 {
+    let out = 0i32
+    for i in 0..srv.gameplay.len() {
+        if srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.is_dead[i] == 0u8 && srv.gameplay.targeting_team[i] == team { out += 1i32 }
+    }
+    out
+}
+
+/// The settings of the body of actor `i`: a survivor's or a creature's class.
+/// @derived ShooterGameServer.pdb UObject::GetClass
+fn ArkServer.body_settings(mut srv: ArkServer, i: u64) -> ClassSettings needs { std.sys.Fs } {
+    if srv.actors.kind[i] == KIND_PLAYER { return srv.settings_of(PLAYER_PAWN_CLASS) }
+    let class = srv.species_stats.get_stats(srv.gameplay.species_id[i]).class_name.clone()
+    srv.settings_of(srv.dino_registry.package_of(class) ?? "")
+}
+
+// ---- what a use does ----
+
+/// What one unit gives its user, by the class: a share of the most or of what they have, within its bounds, by the item's
+/// quality, and less for a worn one when the class says so.
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40) UseItemAddCharacterStatusValues, GetUseItemAddCharacterStatusValue (0x007d0850)
+priv fn ArkServer.amounts_of(srv: ArkServer, owner: u64, s: ClassSettings, it: InventoryItem) -> Vec<UseValue> {
+    let out = Vec.new<UseValue>()
+    let list = s.list("UseItemAddCharacterStatusValues")
+    let worn: f32 = if s.on("bUseScaleStatEffectivenessByDurability") { srv.durability_share(s, it) } else { 1.0f32 }
+    for k in 0..list.len() {
+        let v = list[k]
+        let status = status_named("::${v.field("StatusValueType").as_text()}")
+        // The constructor leaves the first status, health, unwritten.
+        let status = if v.field("StatusValueType").as_text().is_empty() { STATUS_HEALTH } else { status }
+        if status == STATUS_NONE { continue }
+        let amount = v.field("BaseAmountToAdd").as_number()
+        if v.field("bUseItemQuality").as_flag() {
+            let sign: f32 = if amount < 0.0f32 { -1.0f32 } else { 1.0f32 }
+            amount += sign * v.field("ItemQualityAddValueMultiplier").as_number() * (item_stat_factor(it.kind, it.roll, 0u8) - 1.0f32)
+        }
+        amount = amount * worn
+        let (now, most) = srv.status_of(owner, status)
+        let share = v.field("bPercentOfMaxStatusValue").as_flag() || v.field("bPercentOfCurrentStatusValue").as_flag()
+        if share {
+            amount = amount * (if v.field("bPercentOfMaxStatusValue").as_flag() { most } else { now })
+            let top = v.field("PercentAbsoluteMaxValue").as_number()
+            let bottom = v.field("PercentAbsoluteMinValue").as_number()
+            if top != 0.0f32 { amount = std.f32.min(amount, top) }
+            if bottom != 0.0f32 { amount = std.f32.max(amount, bottom) }
+        }
+        if amount == 0.0f32 { continue }
+        let speed: f32 = 0.0f32
+        if v.field("bAddOverTime").as_flag() {
+            speed = v.field("AddOverTimeSpeed").as_number()
+            if v.field("bAddOverTimeSpeedInSeconds").as_flag() && speed > 0.0f32 { speed = std.f32.abs(amount) / speed }
+        }
+        let stop = v.field("StopAtValueNearMax").as_text()
+        out.push(UseValue { status, amount, speed, stop_near: if stop.is_empty() { STATUS_NONE } else { status_named("::$stop") } })
+    }
+    out
+}
+
+/// How much of its durability an item has left, from 0 to 1.
+/// @derived ShooterGameServer.pdb UPrimalItem::GetDurabilityPercentage (0x007f4a60) MaxDurabiltiyOverride, else GetItemStatModifier(MaxDurability)
+fn ArkServer.durability_share(srv: ArkServer, s: ClassSettings, it: InventoryItem) -> f32 {
+    let set = s.number("MaxDurabiltiyOverride")
+    let full = if set > 0.0f32 { set } else { srv.item_guids.full_durability(it.kind, it.roll) }
+    if full > 0.0f32 { it.durability / full } else { 0.0f32 }
+}
+
+/// Fills a container up where its owner stands, when its class does that there: a waterskin in the water, an air tank out
+/// of it. True when it did, and nothing is drawn from it then.
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40) bUseInWaterRestoreDurability, IsOwnerInNoPainWater, bUseInAirRestoreDurability, IsSubmerged
+priv fn ArkServer.fills_here(srv: ArkServer, owner: u64, s: ClassSettings) -> bool {
+    s.on("bUseInWaterRestoreDurability") && srv.stands_in_water(owner) || s.on("bUseInAirRestoreDurability") && srv.actors.mode[owner] != MODE_SWIMMING
+}
+
+/// What a wild creature brought down for taming gains from being given this, as a share of what it needs.
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40) UseGiveDinoTameAffinityPercent, bCanBeTamed, CurrentTameAffinity
+priv fn ArkServer.gain_affinity(mut srv: ArkServer, owner: u64, share: f32) {
+    if share <= 0.0f32 || srv.actors.kind[owner] == KIND_PLAYER || srv.gameplay.is_tamed[owner] != 0u8 || srv.gameplay.unconscious[owner] == 0u8 || srv.gameplay.is_dead[owner] != 0u8 { return }
+    let need = srv.gameplay.required_tame_affinity[owner]
+    srv.gameplay.taming_affinity[owner] = std.f32.min(srv.gameplay.taming_affinity[owner] + share * need, need)
+}
+
+/// Survivor `pi` uses an item of `owner`'s inventory: their own, or one of a creature they opened.
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40), Used (0x00812be0), UPrimalInventoryComponent::ServerUseInventoryItem (0x0077b3f0)
+fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: ItemNetId) needs { std.sys.Fs } {
+    let .Some(found) = srv.inventories[owner].find_by_id(item_id) else { return }
+    let it = srv.inventories[owner].items[found]
+    let s = srv.item_settings(it.kind)
+    if s.native.is_empty() { srv.consume_catalog_item(owner, it); return }
+    let remote = srv.peers[pi].player_actor_idx != .Some(owner)
+    // A class may be used in its owner's own inventory, from outside, or in neither.
+    if !s.on("bAllowUseInInventory") || remote && !s.on("bAllowRemoteUseInInventory") { return }
+    if !srv.can_use_item(owner, it, remote) { return }
+    srv.note_item_use(owner, s)
+    if s.on("bThrowOnHotKeyUse") && it.slot_index != -1i32 && !remote {
+        srv.drop_pawn_item(pi, owner, item_id)
+        return
+    }
+    if s.is_broken(it) { return }
+    let fills = srv.fills_here(owner, s)
+    if fills { srv.inventories[owner].items[found].durability = srv.item_guids.full_durability(it.kind, it.roll) }
+    let survivor = srv.actors.kind[owner] == KIND_PLAYER
+    if !fills { srv.absorb(owner, srv.amounts_of(owner, s, it)) }
+    srv.gain_affinity(owner, s.number("UseGiveDinoTameAffinityPercent"))
+    let given = s.text("GiveItemWhenUsed")
+    if !given.is_empty() {
+        let kind = srv.load_item_class(after_last_dot(given))
+        if kind != ITEM_NONE { srv.grant_item(pi, owner, kind, 1u32, false) }
+    }
+    srv.give_item_buff(owner, it.kind)
+    let shown = s.text("PlayAnimationOnUse")
+    if survivor && !shown.is_empty() { srv.play_montage(pi, package_of_class_path(shown)) }
+    if s.on("bConsumeItemOnUse") {
+        let before_w = srv.inventories[owner].total_weight_modded(srv.workshop_mods)
+        let .Some((_, rem, _)) = srv.inventories[owner].remove_by_id(item_id, 1u32) else { return }
+        srv.apply_weight_delta(owner, before_w, srv.inventories[owner].total_weight_modded(srv.workshop_mods))
+        srv.tell_spent(.Actor { i: owner }, [(item_id, rem)].to_vec(), true)
+        return
+    }
+    let step = s.number("UseDecreaseDurability")
+    if !fills && step > 0.0f32 && s.text("WeaponTemplate").is_empty() {
+        let _ = srv.wear_item(owner, item_id, -std.f32.max(std.f32.min(step, it.durability - s.number("UseDecreaseDurabilityMin")), 0.0f32))
+    } else if fills { srv.tell_durability(owner, item_id) }
+}
+
+/// Without the game's files: the few foods the catalog knows act at once.
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40)
+priv fn ArkServer.consume_catalog_item(mut srv: ArkServer, ai: u64, held: InventoryItem) needs { std.sys.Fs } {
+    let sp = item_spec(held.kind)
+    if !held.allow_removal || !sp.consumable && srv.buff_of_item(held.kind).is_none() { return }
+    let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
+    let .Some((_, rem, _)) = srv.inventories[ai].remove_by_id(held.id, 1u32) else { return }
+    if sp.food_restore > 0.0f32 { srv.add_status(ai, STATUS_FOOD, sp.food_restore) }
+    if sp.health_restore > 0.0f32 { srv.add_status(ai, STATUS_HEALTH, sp.health_restore) }
+    if sp.torpor_add > 0.0f32 { srv.add_status(ai, STATUS_TORPOR, sp.torpor_add) }
+    srv.give_item_buff(ai, held.kind)
+    srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
+    srv.tell_spent(.Actor { i: ai }, [(held.id, rem)].to_vec(), true)
+}

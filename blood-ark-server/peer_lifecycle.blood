@@ -13,6 +13,8 @@ fn ArkServer.disconnect_peer(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
         let dsid = srv.peers[pi].handshake.steam_id
         let dname = srv.peers[pi].handshake.player_name.clone()
         let dxp = srv.peers[pi].profile_xp
+        srv.tell_left(pi)
+        if srv.peers[pi].player_actor_idx is .Some(ai) { srv.tell_buffs_unpossessed(ai) }
         srv.forget_gone_tribe(pi)
         srv.save_peer_profile(dsid, dname, dxp)
         let _ = srv.flush_pending_profile_saves()
@@ -128,7 +130,24 @@ test "a client that closes channel 0 has left, and nobody plays its survivor" {
         let packets = conn.flush_net()
         for i in 0..packets.len() { let _ = std.sys.Net.send_to(cfd, game, packets[i].bytes.view_of())? }
         srv.poll_udp(qfd, gfd, 1u64)
-        srv.played_survivors().is_empty() && srv.joined_count() == 0u64
+        let gone = srv.played_survivors().is_empty() && srv.joined_count() == 0u64
+        // The client answers what it still hears, the goodbye among it, and hears nothing back.
+        let rx = std.bytes.Bytes.with_capacity(4096u64)
+        let heard = 0u64
+        for round in 0..4 {
+            for _ in 0..64 {
+                rx.clear()
+                let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+                let .Some(info) = got else { break }
+                if info.len == 0u64 { continue }
+                if round > 0 { heard += 1u64 }
+                let _ = try { let _ = conn.received_packet(rx.view_of())?; true } catch { NetError { .. } => false }
+            }
+            let answers = conn.flush_net()
+            for i in 0..answers.len() { let _ = std.sys.Net.send_to(cfd, game, answers[i].bytes.view_of())? }
+            srv.poll_udp(qfd, gfd, 1u64)
+        }
+        gone && heard == 0u64
     } catch { std.sys.IoError { .. } => false }
     assert left
     }

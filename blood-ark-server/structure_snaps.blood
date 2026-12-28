@@ -176,8 +176,7 @@ pub fn structure_mesh_mount(roots: ArkMapRoots, package: str) -> MeshMount needs
     let scale: Option<Vec3> = .None
     let cur = package.clone()
     for _ in 0..12 {
-        let .Some(raw) = read_cooked_package(roots, cur) else { break }
-        let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
         for i in 0..pkg.exports.len() {
             if !pkg.name_is(pkg.exports[i].object_name, "StructureMesh") { continue }
             let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
@@ -200,8 +199,7 @@ pub fn structure_mesh_mount(roots: ArkMapRoots, package: str) -> MeshMount needs
 priv fn socket_point(roots: ArkMapRoots, package: str, socket: str) -> Option<Vec3> needs { std.sys.Fs } {
     let mount = structure_mesh_mount(roots, package)
     let base = mount.at
-    let .Some(raw) = read_cooked_package(roots, mount.mesh) else { return .Some(base) }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .Some(base) }
+    let .Some((raw, pkg)) = open_cooked_package(roots, mount.mesh) else { return .Some(base) }
     for i in 0..pkg.exports.len() {
         if import_object_name(pkg, pkg.exports[i].class_index) != "StaticMeshSocket" { continue }
         let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }

@@ -40,8 +40,7 @@ fn ArkServer.item_swaps(srv: ArkServer, roots: ArkMapRoots) -> ItemSwaps needs {
         for i in 0..items.len() {
             let cur = items[i].1.clone()
             while !cur.is_empty() && !out.parents.contains(class_name_of(cur)) {
-                let .Some(raw) = read_cooked_package(roots, cur) else { break }
-                let .Some(pkg) = parse_cooked_package(raw.view_of()) else { break }
+                let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
                 let parent = parent_blueprint_package(pkg)
                 out.parents.insert(class_name_of(cur), if parent.is_empty() { native_class_of(roots, cur) } else { class_name_of(parent) })
                 cur = parent
@@ -77,8 +76,7 @@ fn ServerBpRuntime.take_item_swaps(mut rt: ServerBpRuntime, swaps: ItemSwaps, mu
 /// Loads every class a buff's script names, and what the function libraries among them name in turn.
 /// @derived UE4.5 FLinkerLoad::LoadAllObjects (a package's imports load with it)
 fn ServerBpRuntime.load_scripts_of(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str, mut packages: Map<str, str>, depth: u32) needs { std.sys.Fs } fails { BpRuntimeError } {
-    let .Some(raw) = read_cooked_package(roots, package) else { return }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return }
+    let .Some((raw, pkg)) = open_cooked_package(roots, package) else { return }
     let named = named_classes(raw, pkg)
     for i in 0..named.len() {
         note_class_package(mut packages, named[i])
@@ -290,12 +288,17 @@ priv fn ArkServer.is_open_anywhere(srv: ArkServer, guid: NetworkGuid) -> bool {
 /// @derived ShooterGameServer.pdb APrimalBuff::StaticAddBuff, AActor::Instigator
 priv fn ArkServer.buff_object(mut srv: ArkServer, w: u64, guid: NetworkGuid, class: str) -> blood_ark_bpvm.ObjectId {
     let kept = Vec.new<(NetworkGuid, blood_ark_bpvm.ObjectId)>()
+    let found: Option<blood_ark_bpvm.ObjectId> = .None
     for i in 0..srv.mod_worlds[w].buffs.len() {
         let (at, id) = srv.mod_worlds[w].buffs[i]
-        if at == guid { return id }
+        if at == guid { found = .Some(id); kept.push((at, id)); continue }
         if srv.is_open_anywhere(at) { kept.push((at, id)); continue }
         if srv.mod_worlds[w].rt.host.get_owner(id) is .Some(survivor) { srv.mod_worlds[w].rt.host.destroy_actor(survivor) }
         srv.mod_worlds[w].rt.host.destroy_actor(id)
+    }
+    if found is .Some(id) {
+        srv.mod_worlds[w].buffs = move kept
+        return id
     }
     let survivor = srv.mod_worlds[w].rt.spawn_bp_actor("ShooterCharacter", Vec3.zero(), .None)
     let id = srv.mod_worlds[w].rt.host.spawn_actor_at(class, blood_ark_bpvm.Vec3.zero(), .Some(survivor))

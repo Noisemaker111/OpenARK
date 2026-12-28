@@ -180,6 +180,9 @@ priv fn ArkServer.try_lay(mut srv: ArkServer, i: u64, f: LayFacts) {
         passed += w
         if pick > passed && k + 1u64 < f.eggs.len() { continue }
         srv.drop_creature_item(i, egg, life)
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::DinoEggLaying EggLayingAnimation
+        let species = srv.gameplay.species_id[i].to_u64()
+        if species < srv.dino_anims.facts.len() && srv.dino_anims.facts[species] is .Some(a) { srv.show_dino_anim(i, a.lays.clone(), false) }
         return
     }
 }

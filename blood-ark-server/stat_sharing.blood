@@ -45,7 +45,7 @@ priv const SHARE_CLOSE: f32 = 0.5f32
 priv const SHARE_FAR: f32 = 8.0f32
 /// The lowest team that belongs to someone.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateStatusComponent (0x006a5740) TargetingTeam < 50000
-priv const FIRST_OWNED_TEAM: i32 = 50000i32
+const FIRST_OWNED_TEAM: i32 = 50000i32
 
 /// The survivors a player is in. A body whose player is away has no controller, and stock leaves
 /// its food, water and health as they are.
@@ -107,7 +107,7 @@ priv fn share_experience(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u
 
 /// Copies the live values.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerSyncReplicatedValues (0x0057b510)
-priv fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
+fn share_now(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64) {
     let s = gp.shared[i]
     s.known = 1u8
     s.health = actors.health[i]
@@ -211,15 +211,8 @@ fn ArkServer.creature_status_values(srv: ArkServer, ai: u64, layout: RepLayout) 
     if s.known == 0u8 { return vals }
     // Experience is what was last shared: nothing, for one just tamed, until its next turn.
     let _ = layout.set_by_name(mut vals, "ReplicatedExperiencePoints", .Float { v: srv.gameplay.replicated_xp[ai] })
-    // Melee and speed are kept as what they add to 1.
-    let melee = srv.gameplay.melee_damage_mult[ai] - 1.0f32
-    let speed = srv.gameplay.speed_mult[ai] - 1.0f32
-    let gp = srv.gameplay
-    let most: [f32; 12] = [
-        srv.actors.max_health[ai], srv.actors.max_stamina[ai], gp.max_torpor[ai], gp.max_oxygen[ai], gp.max_food[ai], gp.max_water[ai],
-        0.0f32, gp.max_weight[ai], melee, speed, 0.0f32, 0.0f32,
-    ]
-    let now: [f32; 12] = [s.health, s.stamina, s.torpor, s.oxygen, s.food, s.water, 0.0f32, s.weight, melee, speed, 0.0f32, 0.0f32]
+    let most = srv.maximums(ai)
+    let now: [f32; 12] = [s.health, s.stamina, s.torpor, s.oxygen, s.food, s.water, 0.0f32, s.weight, most[8], most[9], 0.0f32, 0.0f32]
     let base = srv.metadata[ai].base_max_status
     for stat in 0u64..12u64 {
         let _ = layout.set_by_name(mut vals, status_value_name("ReplicatedGlobalMaxStatusValues", stat), .Float { v: most[stat] })

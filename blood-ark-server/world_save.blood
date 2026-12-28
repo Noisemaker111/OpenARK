@@ -694,11 +694,17 @@ pub fn sync_live_world_into_save_indexed(
             if !metadata[i].tamed_name.is_empty() || ws_find_prop(save, save.objects[obj_idx], "TamedName", 0i32) is .Some {
                 ws_set_str(mut save, mut idx, obj_idx, "TamedName", 0i32, metadata[i].tamed_name.clone())
             }
-            if !metadata[i].tamer_string.is_empty() {
+            if !metadata[i].tamer_string.is_empty() || ws_find_prop(save, save.objects[obj_idx], "TamerString", 0i32) is .Some {
                 ws_set_str(mut save, mut idx, obj_idx, "TamerString", 0i32, metadata[i].tamer_string.clone())
             }
+            save_tame_owner(mut save, mut idx, obj_idx, metadata[i])
             if !metadata[i].tribe_name.is_empty() {
                 ws_set_str(mut save, mut idx, obj_idx, "TribeName", 0i32, metadata[i].tribe_name.clone())
+            }
+            if actors.kind[i] != KIND_PLAYER {
+                let own = Vec.with_capacity<u16>(7u64)
+                for k in 0..7u64 { own.push(metadata[i].tamed_points[k]) }
+                ws_set_u16_array(mut save, mut idx, obj_idx, "TamedStatPoints", own)
             }
             save_dino_colors(mut save, mut idx, obj_idx, metadata[i].colors)
             save_family(mut save, mut idx, obj_idx, metadata[i].family)
@@ -1037,7 +1043,7 @@ pub fn hydrate_full_world_from_save(
             max_stamina: ws_status_f32(save, obj, status_obj, "MaxStatusValues", 1i32) ?? sp_stats.max_stamina,
             health: hp,
             max_health: max_hp,
-            max_walk_speed: sp_stats.walk_speed * imprint_factor(imprint_q),
+            max_walk_speed: sp_stats.walk_speed,
             floor_z: flz,
             water_z: wz,
             ai_phase: aidx.to_u32(),
@@ -1183,6 +1189,9 @@ pub fn hydrate_full_world_from_save(
                     tamed_pts[k] = pt.to_u16()
                 }
             }
+            // A Blood save counts them on the creature itself, those spent since included.
+            let own = ws_read_u16_array(save, obj, "TamedStatPoints")
+            for k in 0u64..std.num.min(own.len(), 7u64) { tamed_pts[k] = own[k] }
         }
         let saved_paint_id = match ws_read_obj_index(save, obj, "StructurePainting1") {
             .Some(pi) => (ws_read_i64(save, save.objects[pi], "UniquePaintingId", 0i32) ?? 0i64).to_i32()
@@ -1202,18 +1211,21 @@ pub fn hydrate_full_world_from_save(
             platform_profile_name: move platform_profile_name,
             colors: read_dino_colors(save, obj),
             family: read_family(save, obj),
-            care: read_care(save, obj, Vec3.new(loc.x, loc.y, loc.z)),
+            care: read_care(save, obj, imprint_q, Vec3.new(loc.x, loc.y, loc.z)),
             last_ally_secs: ws_read_f64(save, obj, "LastInAllyRangeTime", 0i32) ?? 0.0,
             original_creation_time: ws_read_f64(save, obj, "OriginalCreationTime", 0i32) ?? 0.0,
             uploaded_from_server_name: ws_read_str(save, obj, "UploadedFromServerName", 0i32) ?? "",
             saved_pitch: loc.pitch,
-            wild_random_scale: ws_read_f32(save, obj, "WildRandomScale", 0i32) ?? 1.0f32,
+            wild_random_scale: ws_read_f32(save, obj, "WildRandomScale", 0i32) ?? 0.0f32,
             owning_player_id: (ws_read_i64(save, obj, "OwningPlayerID", 0i32) ?? 0i64).to_i32(),
             owning_player_name: ws_read_str(save, obj, "OwningPlayerName", 0i32) ?? "",
+            order_rank: (ws_read_u64(save, obj, "TribeGroupPetOrderingRank", 0i32) ?? 0u64).to_u8(),
+            ride_rank: (ws_read_u64(save, obj, "TribeGroupPetRidingRank", 0i32) ?? 0u64).to_u8(),
             tamed_points: tamed_pts,
             base_max_status: [0.0f32; 10],
             unique_painting_id: saved_paint_id,
             saved_targeting_team: team,
+            saved_player_id: if is_player_obj { steam_id } else { 0u64 },
         })
 
         if is_player_obj {

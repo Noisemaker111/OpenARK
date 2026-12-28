@@ -168,9 +168,8 @@ priv fn first_key(pkg: blood_ark_core.UassetPackage, body: blood_ark_core.Export
 /// @derived ShooterGame/Content BaseHumanAnimBP Human-Idle, TPV_Female_NoWeapon_AnimBlueprint Female-Idle
 priv fn load_idle_hips(roots: ArkMapRoots, class: str) -> Option<IdleHips> needs { std.sys.Fs } {
     let package = "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}"
-    let .Some((owner, .Object { index })) = mesh_property(roots, package, "SkeletalMesh") else { return .None }
-    let .Some(raw) = read_cooked_package(roots, import_package_path(owner, index)) else { return .None }
-    let .Some(mesh) = parse_cooked_package(raw.view_of()) else { return .None }
+    let .Some((owner, .Object { index })) = mesh_property(roots, package, "CharacterMesh0", "SkeletalMesh") else { return .None }
+    let .Some((raw, mesh)) = open_cooked_package(roots, import_package_path(owner, index)) else { return .None }
     let scale = Vec3.new(1.0f32, 1.0f32, 1.0f32)
     let origin = Vec3.zero()
     for i in 0..mesh.exports.len() {
@@ -192,8 +191,7 @@ priv fn load_idle_hips(roots: ArkMapRoots, class: str) -> Option<IdleHips> needs
 /// The first export of class `kind` in a cooked package.
 /// @derived UE4.5 FLinkerLoad export table
 priv fn only_export(roots: ArkMapRoots, package: str, kind: str) -> Option<(blood_ark_core.UassetPackage, blood_ark_core.ExportBody)> needs { std.sys.Fs } {
-    let .Some(raw) = read_cooked_package(roots, package) else { return .None }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+    let .Some((raw, pkg)) = open_cooked_package(roots, package) else { return .None }
     for i in 0..pkg.exports.len() {
         let ex = pkg.exports[i]
         if import_object_name(pkg, ex.class_index) != kind || ex.serial_offset < 0i64 || ex.serial_size <= 0i64 { continue }
@@ -215,7 +213,7 @@ priv fn idle_animation(roots: ArkMapRoots, class: str) -> Option<(blood_ark_core
 /// how a weapon snapped onto it lies on the mesh.
 /// @derived ShooterGameServer.pdb AShooterWeapon::AttachMeshToPawn AttachTo(SnapToTarget), UE4.5 USkeletalMeshSocket RelativeRotation, UAnimSequence tracks by skeleton bone
 priv fn load_grip(roots: ArkMapRoots, class: str, socket: str) -> Option<Turn> needs { std.sys.Fs } {
-    let .Some((owner, .Object { index })) = mesh_property(roots, "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}", "SkeletalMesh") else { return .None }
+    let .Some((owner, .Object { index })) = mesh_property(roots, "/Game/PrimalEarth/CoreBlueprints/${class[0u64..class.len() - 2u64]}", "CharacterMesh0", "SkeletalMesh") else { return .None }
     let .Some((mesh, mesh_body)) = only_export(roots, import_package_path(owner, index), "SkeletalMesh") else { return .None }
     let .Some(props) = mesh_body.props else { return .None }
     let .Some(.Object { index: skeleton }) = prop_named(mesh, props, "Skeleton") else { return .None }
@@ -244,8 +242,7 @@ priv fn load_grip(roots: ArkMapRoots, class: str, socket: str) -> Option<Turn> n
 /// The bone a skeleton's socket is on, and its turn there.
 /// @derived UE4.5 USkeletalMeshSocket SocketName, BoneName, RelativeRotation
 priv fn socket_turn(roots: ArkMapRoots, rig: str, socket: str) -> Option<(str, Turn)> needs { std.sys.Fs } {
-    let .Some(raw) = read_cooked_package(roots, rig) else { return .None }
-    let .Some(pkg) = parse_cooked_package(raw.view_of()) else { return .None }
+    let .Some((raw, pkg)) = open_cooked_package(roots, rig) else { return .None }
     for i in 0..pkg.exports.len() {
         if import_object_name(pkg, pkg.exports[i].class_index) != "SkeletalMeshSocket" { continue }
         let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }

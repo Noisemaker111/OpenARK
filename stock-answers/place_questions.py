@@ -37,6 +37,13 @@ class Body:
     def put(self, x, y, z):
         self.a.write(self.place, struct.pack("<3f", x, y, z))
 
+    def moves_by(self, how):
+        """Puts it in one of ARK's movement modes: Walking, Falling, Swimming or Flying. A creature's `bIsFlying` goes with
+        the mode, as in `SetFlight`."""
+        self.a.set(self.moves, self.moves_kind, "MovementMode", self.a.layouts.enum("EMovementMode")[f"MOVE_{how}"])
+        if self.kind == DINO:
+            self.a.set(self.who, DINO, "bIsFlying", int(how == "Flying"))
+
     def vector(self, *v):
         at = self.a.alloc(16)
         self.a.write(at, struct.pack("<3f", *v))
@@ -114,22 +121,25 @@ HOVERING = [(2.0, 0.0, 0.0), (0.25, 0.0, 0.0), (1.0, 0.0, 0.0), (12.0, 0.0, 0.0)
 
 @family("floor", "UCharacterMovementComponent::FindFloor", "UCharacterMovementComponent::AdjustFloorHeight")
 def floor(w, rows):
-    """How a walking body settles: the floor it finds below it, and the height it is then moved to."""
+    """How a walking body settles: the floor it finds below it, and the height it is then moved to. `collides` is 0 for a
+    body whose capsule meets nothing."""
     a = w.ark
-    rows.head("UCharacterMovementComponent::FindFloor", [*SHAPE, *AT, *GROUND], ["walkable", "distance"])
-    rows.head("UCharacterMovementComponent::AdjustFloorHeight", [*SHAPE, *AT, *GROUND], ["z"])
+    rows.head("UCharacterMovementComponent::FindFloor", [*SHAPE, *AT, *GROUND, "collides"], ["walkable", "distance"])
+    rows.head("UCharacterMovementComponent::AdjustFloorHeight", [*SHAPE, *AT, *GROUND, "collides"], ["z"])
     ground = Ground(w)
 
     def one(who):
         body = Body(w, ground, *who)
         swimmer_left_out(body)
         found = body.moves + a.layouts.field(body.moves_kind, "CurrentFloor")[0]
+        shell = body.capsule + a.layouts.field("UPrimitiveComponent", "BodyInstance")[0]
+        collides = int(a.get(shell, "FBodyInstance", "CollisionEnabled") != a.layouts.enum("ECollisionEnabled::Type")["NoCollision"])
         for over, rise_x, rise_y in HOVERING:
             ground.lay((0.0, 0.0, 300.0, rise_x, rise_y))
             at = (0.0, 0.0, 300.0 + body.half + over)
             body.put(*at)
-            asked = [body.half, body.radius, *(a.get(body.moves, body.moves_kind, f) for f in ("MaxStepHeight", "WalkableFloorZ")), *at, 300.0, rise_x, rise_y]
-            a.set(body.moves, body.moves_kind, "MovementMode", 1)
+            asked = [body.half, body.radius, *(a.get(body.moves, body.moves_kind, f) for f in ("MaxStepHeight", "WalkableFloorZ")), *at, 300.0, rise_x, rise_y, collides]
+            body.moves_by("Walking")
             a.call("UCharacterMovementComponent::FindFloor", body.moves, body.vector(*at), found, 0, 0)
             rows.add("UCharacterMovementComponent::FindFloor", who[1], asked,
                      [float(a.get(found, "FFindFloorResult", "bWalkableFloor")), a.get(found, "FFindFloorResult", "FloorDist")])
@@ -151,7 +161,7 @@ def wander(w, rows):
         body = Body(w, ground, DINO, package)
         swimmer_left_out(body)
         controller = brain_of(body, package)
-        a.set(body.moves, body.moves_kind, "MovementMode", 1)
+        body.moves_by("Walking")
         stays = float(a.get(controller, CONTROLLER, "bDontWander"))
         distances = [a.get(controller, CONTROLLER, f"Wander{f}DistanceAmount") for f in ("Fixed", "Random")]
         for seed, (rise_x, rise_y) in enumerate(WALKED * 2, 1):

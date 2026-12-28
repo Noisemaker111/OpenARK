@@ -27,6 +27,8 @@ pub struct DinoAi {
     pub drag_weight: f32
     pub draggable: bool
     pub attack_range: f32
+    /// `AttackRangeOffset`: what this class's own size takes off the distance to it.
+    pub reach_offset: f32
     pub melee_damage: f32
     /// `bDamageImpulseOnly` on the dino's primary `MeleeDamageType` (e.g. Diplodocus nudge deals 0 HP).
     pub impulse_only_melee: bool
@@ -37,6 +39,7 @@ pub struct DinoAi {
     pub flee_health: f32
     pub walk_speed: f32
     pub run_modifier: f32
+    pub speeds: CreatureSpeeds
     /// Its behaviour tree for having an enemy is a flee tree.
     pub flees: bool
     /// Its controller's own script has the last word on whom it hunts, so `ArkServer.step_script_targets` picks its target.
@@ -111,6 +114,7 @@ pub fn DinoAi.unread() -> DinoAi {
         drag_weight: SURVIVOR_DRAG_WEIGHT,
         draggable: true,
         attack_range: DEFAULT_ATTACK_RANGE_CM,
+        reach_offset: 0.0f32,
         melee_damage: 0.0f32,
         impulse_only_melee: false,
         notify_range: 0.0f32,
@@ -118,6 +122,7 @@ pub fn DinoAi.unread() -> DinoAi {
         flee_health: 0.0f32,
         walk_speed: 0.0f32,
         run_modifier: SPRINT_SPEED_MULT,
+        speeds: CreatureSpeeds.plain(),
         flees: false,
         asks_script: false,
         hunts_players: false,
@@ -276,7 +281,9 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
     if chain_value(body, "TargetingTeamNameOverride", 0i32) is .Some((c, v)) {
         if v is .Name { v: n } { team = body[c].pkg.name(n) }
     }
-    let (hunts_players, hunts) = team_targets(teams, team)
+    // `bTargetEverything` asks nothing of the teams.
+    // @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
+    let (hunts_players, hunts) = if read_cooked_class_bool(roots, dino.clone(), "bTargetEverything") ?? false { (true, std.u64.MAX) } else { team_targets(teams, team) }
 
     let flee_on_critical = read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bFleeOnCriticalHealth") ?? false
     let (reach, melee, impulse_only) = first_attack(roots, body)
@@ -304,6 +311,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         follow_stop: chain_f32(controller, "FollowStoppingDistance", 0i32, 250.0f32),
         drag_weight: chain_f32(body, "DragWeight", 0i32, SURVIVOR_DRAG_WEIGHT),
         draggable: read_cooked_class_bool(roots, dino.clone(), "bCanBeDragged") ?? true,
+        reach_offset: chain_f32(body, "AttackRangeOffset", 0i32, 0.0f32),
         attack_range: if reach > 0.0f32 { reach } else { chain_f32(controller, "AttackRange", 0i32, 0.0f32) },
         melee_damage: if impulse_only { 0.0f32 } else if melee > 0.0f32 { melee } else { chain_f32(body, "MeleeDamageAmount", 0i32, 0.0f32) },
         impulse_only_melee: impulse_only,
@@ -324,6 +332,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         replicate_rotation_hq: read_cooked_class_bool(roots, dino.clone(), "bReplicateRotationHighQuality") ?? false,
         is_boss: read_cooked_class_bool(roots, dino.clone(), "bIsBossDino") ?? false,
         run_modifier: chain_f32(body, "RunningSpeedModifier", 0i32, 1.5f32),
+        speeds: read_creature_speeds(body),
         asks_script: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bUseBPTargetingDesire") ?? false,
         flees: ascii_lower_str(chain_object(controller, "HasEnemyTree")).contains("flee"),
         hunts_players,
@@ -372,6 +381,52 @@ priv fn read_target_traits(roots: ArkMapRoots, dino: str, brain: str, body: Vec<
         beyond: chain_f32(controller, "BeyondTargetingRangeAggroAddition", 0i32, -0.2f32),
         aggro_multiplier: chain_f32(controller, "AggroFactorDesirabilityMultiplier", 0i32, 2.8f32),
         marks,
+    }
+}
+
+/// What a creature's Blueprint does to its `MaxWalkSpeed`, walking and running, wild and tamed, female and male.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetMaxSpeedModifier (0x0064ceb0), APrimalDinoCharacter::GetRunningSpeedModifier (0x00679890)
+@derive(Copy, Eq, Show)
+pub struct CreatureSpeeds {
+    /// `ExtraUnTamedSpeedMultiplier` x `UntamedWalkingSpeedModifier`, and the tamed pair.
+    pub walk_wild: f32
+    pub walk_tamed: f32
+    /// The same extra multiplier x `Untamed`/`TamedRunningSpeedModifier`, over `RunningSpeedModifier`.
+    pub run_wild: f32
+    pub run_tamed: f32
+    /// `SwimmingRunSpeedModifier`, on top of running in water.
+    pub swim_run: f32
+    /// `GenderSpeedMultipliers`, by `bIsFemale`.
+    pub male: f32
+    pub female: f32
+}
+
+pub fn CreatureSpeeds.plain() -> CreatureSpeeds {
+    CreatureSpeeds { walk_wild: 1.0f32, walk_tamed: 1.0f32, run_wild: 1.0f32, run_tamed: 1.0f32, swim_run: 1.0f32, male: 1.0f32, female: 1.0f32 }
+}
+
+/// How fast a creature goes as parts of its `MaxWalkSpeed`: walking, and running with `running` (`RunningSpeedModifier`).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetMaxSpeedModifier (0x0064ceb0) TargetingTeam, IsRunning
+@budget(max_heap_allocs: 0)
+fn CreatureSpeeds.walk_and_run(p: CreatureSpeeds, running: f32, tamed: bool, female: bool, swims: bool) -> (f32, f32) {
+    let sex = if female { p.female } else { p.male }
+    let walk = if tamed { p.walk_tamed } else { p.walk_wild }
+    let run = (if tamed { p.run_tamed } else { p.run_wild }) * running * (if swims { p.swim_run } else { 1.0f32 })
+    (walk * sex, run * sex)
+}
+
+/// @derived cooked APrimalDinoCharacter speed multipliers, each 1 where unlisted (APrimalDinoCharacter::APrimalDinoCharacter)
+priv fn read_creature_speeds(body: Vec<ChainLink>) -> CreatureSpeeds {
+    let wild = chain_f32(body, "ExtraUnTamedSpeedMultiplier", 0i32, 1.0f32)
+    let tamed = chain_f32(body, "ExtraTamedSpeedMultiplier", 0i32, 1.0f32)
+    CreatureSpeeds {
+        walk_wild: wild * chain_f32(body, "UntamedWalkingSpeedModifier", 0i32, 1.0f32),
+        walk_tamed: tamed * chain_f32(body, "TamedWalkingSpeedModifier", 0i32, 1.0f32),
+        run_wild: wild * chain_f32(body, "UntamedRunningSpeedModifier", 0i32, 1.0f32),
+        run_tamed: tamed * chain_f32(body, "TamedRunningSpeedModifier", 0i32, 1.0f32),
+        swim_run: chain_f32(body, "SwimmingRunSpeedModifier", 0i32, 1.0f32),
+        male: chain_f32(body, "GenderSpeedMultipliers", 0i32, 1.0f32),
+        female: chain_f32(body, "GenderSpeedMultipliers", 1i32, 1.0f32),
     }
 }
 

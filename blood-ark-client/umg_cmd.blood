@@ -161,6 +161,7 @@ priv fn cmd_render_umg(
                 return 5u8
             }
         }
+        umg_open_inner_screens(dirs.content_root, mut doc)
         let bank = UmgAssetBank.new()
         umg_preload_fonts(doc, dirs.content_root, mut bank)
         let quads = Vec.new<UmgDrawQuad>()

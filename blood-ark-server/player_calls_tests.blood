@@ -2,27 +2,32 @@
 namespace blood_ark_server
 
 /// One headless client and what it needs to send and read calls.
-priv struct Caller {
+struct Caller {
     pub conn: NetConnection
     pub pm: PackageMapClient
     pub cache: NetGuidCache
     pub pc: NetworkGuid
     pub pawn: NetworkGuid
+    pub ps: NetworkGuid
+    /// A creature whose calls are kept too: its channel and its actor.
+    pub beast: Option<(u32, NetworkGuid)>
     pub controller: ActorChannel
     pub body: ActorChannel
     pub heard: Vec<(str, Vec<RepPropValue>)>
 }
 
-priv fn join_as(fd: std.os.Fd, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, game: std.sys.SocketAddr, name: str, account: str) -> Caller needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+fn join_as(fd: std.os.Fd, mut srv: ArkServer, qfd: std.os.Fd, gfd: std.os.Fd, game: std.sys.SocketAddr, name: str, account: str) -> Caller needs { std.sys.Net, std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
     let (conn, pm, cache, pc, pawn, _) = connect_cluster_udp_client(fd, mut srv, qfd, gfd, game, name, account, false)?
+    let ps = NetworkGuid.invalid()
+    for i in 0..srv.peers.len() { if srv.peers[i].handshake.player_name == name { ps = srv.peers[i].ps_guid } }
     Caller {
-        conn, pm, cache, pc, pawn, controller: ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout()),
+        conn, pm, cache, pc, pawn, ps, beast: .None, controller: ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, pc, build_player_controller_layout()),
         body: ActorChannel.new(CH_IDX_SHOOTER_CHARACTER, pawn, build_shooter_character_layout()), heard: Vec.new<(str, Vec<RepPropValue>)>(),
     }
 }
 
-/// Keeps every call the server sent this client on its controller and its own pawn.
-priv fn Caller.listen(mut c: Caller, fd: std.os.Fd) needs { std.sys.Net } {
+/// Keeps every call the server sent this client on its controller, its own pawn and its own state.
+fn Caller.listen(mut c: Caller, fd: std.os.Fd) needs { std.sys.Net } {
     c.heard = Vec.new<(str, Vec<RepPropValue>)>()
     let mv = build_character_movement_net_cache()
     let rx = std.bytes.Bytes.with_capacity(4096u64)
@@ -35,13 +40,23 @@ priv fn Caller.listen(mut c: Caller, fd: std.os.Fd) needs { std.sys.Net } {
         for i in 0..pkt.delivered_bunches.len() {
             let b = pkt.delivered_bunches[i].dup()
             let on_controller = b.ch_index == CH_IDX_PLAYER_CONTROLLER
-            if !on_controller && b.ch_index != CH_IDX_SHOOTER_CHARACTER { continue }
-            let layout = if on_controller { build_player_controller_layout() } else { build_shooter_character_layout() }
-            let calls = if on_controller { build_player_controller_net_cache() } else { build_shooter_character_net_cache() }
-            if !on_controller { calls.max_field_index = PLAYER_PAWN_MAX_INDEX }
+            let on_state = b.ch_index == CH_IDX_PLAYER_STATE
+            if c.beast is .Some((ch, beast)) && b.ch_index == ch {
+                let layout = build_dino_character_layout()
+                let props = layout.default_values()
+                let decoded: Option<DecodedActorBunch> = try {
+                    .Some(process_actor_bunch(b, beast, false, layout, build_dino_character_net_cache(), mv, mut props, mut c.pm, mut c.cache)?)
+                } catch { NetError { .. } => .None }
+                if decoded is .Some(dec) { for j in 0..dec.blocks.len() { if dec.blocks[j] is .Rpc { rpc, .. } { c.heard.push((rpc.function_name.clone(), rpc.args.clone())) } } }
+                continue
+            }
+            if !on_controller && !on_state && b.ch_index != CH_IDX_SHOOTER_CHARACTER { continue }
+            let layout = if on_controller { build_player_controller_layout() } else if on_state { build_player_state_layout() } else { build_shooter_character_layout() }
+            let calls = if on_controller { build_player_controller_net_cache() } else if on_state { build_player_state_net_cache() } else { build_shooter_character_net_cache() }
+            if !on_controller && !on_state { calls.max_field_index = PLAYER_PAWN_MAX_INDEX }
             let props = layout.default_values()
             let decoded: Option<DecodedActorBunch> = try {
-                .Some(process_actor_bunch(b, if on_controller { c.pc } else { c.pawn }, false, layout, calls, mv, mut props, mut c.pm, mut c.cache)?)
+                .Some(process_actor_bunch(b, if on_controller { c.pc } else if on_state { c.ps } else { c.pawn }, false, layout, calls, mv, mut props, mut c.pm, mut c.cache)?)
             } catch { NetError { .. } => .None }
             let .Some(dec) = decoded else { continue }
             for j in 0..dec.blocks.len() { if dec.blocks[j] is .Rpc { rpc, .. } { c.heard.push((rpc.function_name.clone(), rpc.args.clone())) } }
@@ -49,17 +64,17 @@ priv fn Caller.listen(mut c: Caller, fd: std.os.Fd) needs { std.sys.Net } {
     }
 }
 
-priv fn Caller.last(c: Caller, name: str) -> Option<Vec<RepPropValue>> {
+fn Caller.last(c: Caller, name: str) -> Option<Vec<RepPropValue>> {
     let found: Option<Vec<RepPropValue>> = .None
     for i in 0..c.heard.len() { if c.heard[i].0 == name { found = .Some(c.heard[i].1.clone()) } }
     found
 }
 
-priv fn Caller.on_controller(mut c: Caller, fd: std.os.Fd, game: std.sys.SocketAddr, name: str, args: Vec<RepPropValue>) needs { std.sys.Net } fails { std.sys.IoError } {
+fn Caller.on_controller(mut c: Caller, fd: std.os.Fd, game: std.sys.SocketAddr, name: str, args: Vec<RepPropValue>) needs { std.sys.Net } fails { std.sys.IoError } {
     send_slice9_pc_rpc(fd, mut c.conn, game, mut c.controller, build_player_controller_net_cache(), c.pc, name, args, mut c.pm, c.cache)?
 }
 
-priv fn Caller.on_pawn(mut c: Caller, fd: std.os.Fd, game: std.sys.SocketAddr, name: str, args: Vec<RepPropValue>) needs { std.sys.Net } fails { std.sys.IoError } {
+fn Caller.on_pawn(mut c: Caller, fd: std.os.Fd, game: std.sys.SocketAddr, name: str, args: Vec<RepPropValue>) needs { std.sys.Net } fails { std.sys.IoError } {
     let calls = build_shooter_character_net_cache()
     calls.max_field_index = PLAYER_PAWN_MAX_INDEX
     send_slice9_pc_rpc(fd, mut c.conn, game, mut c.body, calls, c.pawn, name, args, mut c.pm, c.cache)?
