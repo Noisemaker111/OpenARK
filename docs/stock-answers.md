@@ -270,6 +270,19 @@ Rows are ordered by the number of settings with a server reader and no failed co
 
 Use `--queries` on the ranking command for the methods that take only a receiver and return a boolean, integer or float. The reader rejects methods that write, call another function, need extra inputs or depend on an assumption about execution. This scope follows the symbols and the translated body across all owners. It does not depend on previous answers.
 
+### Ranking direct reads before translation
+
+For a first pass over all the owning classes and their subclasses, use the same exported inputs. These commands need the private image and symbols.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_sites.py /var/tmp/setting-inputs.tsv --why /var/tmp/site-stops.tsv > /var/tmp/sites.tsv
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_readers.py /var/tmp/setting-inputs.tsv --sites /var/tmp/sites.tsv --why /var/tmp/stops.tsv > /var/tmp/readers.tsv
+```
+
+The first command ranks candidates even when the full translator stops inside them. It follows the receiver through register copies and stack spills, checks loads against the PDB layout, and requires a bit test or mask for packed flags. It counts each setting once per function. The second command takes only the function names from that ranking. It asks the shared reader to translate each body and determines the inputs again from the resulting Blood.
+
+The first pass follows one path to an instruction. It can miss other paths, indirect reads, computed indices and reads through arguments. A load can also be discarded by later code. Use the second table for comparisons. Neither a candidate nor its absence proves anything about a setting.
+
 ### Comparing the readers on cooked classes
 
 Run the following command with those two tables and the private cooked server content available to `cooked.py`.
