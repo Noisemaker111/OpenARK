@@ -1102,7 +1102,8 @@ class Reader:
                 # It reads nothing it was handed, so it goes by the name of the whole group.
                 s.calls += ((">" + quoted(self.p.folded_name(rva)) + "()", ()),)
             else:
-                raise
+                # No answer of ARK's ever comes this way: the asker has no name for it either.
+                s.calls += ((">one of several functions with the same code()", ()),)
             return self.whole(rva, s)
         except Unanswered as e:
             raise NotPlain(str(e)) from None
