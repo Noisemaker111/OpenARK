@@ -8,6 +8,7 @@
 //!   The book is always the sender's own.
 //! - Broadcasts `spellbook fx ...` to every nearby capable player when a dino is taken or deployed.
 
+use super::pack::{self, Pack};
 use super::vault::{Folder, Refusal, Vault};
 use super::{
     CaptureCandidate, Discovery, ReleaseCheck, authorize_capture, authorize_release, discover_secs, prepare_for_summon,
@@ -22,12 +23,14 @@ use ark_contracts::spell_book::{
     encode_result, encode_show, is_shiny_markers, stage_for_level, variant_code_for_class,
 };
 use ark_server_abi::dino_data::{self, DinoData, SpawnError};
+use ark_server_abi::dino_items;
 use ark_server_abi::engrams::set_engram_override;
 use ark_server_abi::reflect;
 use ark_server_abi::reflect_call::{ReflectValue, call_ufunc, get_prop_by_path};
 use ark_server_abi::ue::{WeakPtr, is_canonical_ptr, is_valid_uobj, weak_get, write_ue_fstring};
 use ark_server_abi::watch::Changed;
 use ark_server_abi::world::{
+    world_time_seconds,
     actor_location_arr, actor_location_yaw, class_cdo, for_each_actor_while, game_world, get_world_from_actor,
     load_class, object_asset_path,
 };
@@ -282,61 +285,70 @@ fn read_tarray_ptrs(obj: usize, field: &'static str) -> Vec<usize> {
         .collect()
 }
 
-fn read_dino_items(dino: usize, keep_saddle: bool, keep_inventory: bool) -> Vec<StoredItem> {
-    let Some(inv) = reflect::get::<usize>(dino, "MyInventoryComponent").filter(|&p| unsafe { is_valid_uobj(p) }) else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut push_item = |item: usize, equipped: bool| {
-        if !equipped && !keep_inventory {
-            return;
-        }
-        let eq_type = reflect::get::<u8>(item, "MyEquipmentType").unwrap_or(0);
-        let slot_kind = if !equipped {
-            ItemSlotKind::Inventory
-        } else {
-            match eq_type {
-                8 => ItemSlotKind::Saddle,
-                0 => ItemSlotKind::Helmet,
-                9 => ItemSlotKind::Costume,
-                _ => ItemSlotKind::Weapon,
-            }
+/// A live dino's inventory. `destroy_at` is when a bag dropped from it goes.
+struct Items {
+    /// 0 for a creature without one: it has nothing to lose.
+    inv: usize,
+    /// `None` when the game mode says a bag would not last.
+    destroy_at: Option<f64>,
+}
+
+impl Pack for Items {
+    type Item = usize;
+    fn worn(&self) -> Vec<usize> {
+        dino_items::worn(self.inv)
+    }
+    fn carried(&self) -> Vec<usize> {
+        dino_items::carried(self.inv)
+    }
+    fn can_drop(&self, item: usize) -> Result<bool, String> {
+        dino_items::can_drop(item)
+    }
+    fn describe(&self, item: usize, worn: bool) -> StoredItem {
+        let slot_kind = match reflect::get::<u8>(item, "MyEquipmentType").unwrap_or(0) {
+            _ if !worn => ItemSlotKind::Inventory,
+            8 => ItemSlotKind::Saddle,
+            0 => ItemSlotKind::Helmet,
+            9 => ItemSlotKind::Costume,
+            _ => ItemSlotKind::Weapon,
         };
-        if slot_kind == ItemSlotKind::Saddle && !keep_saddle {
-            return;
-        }
-        let cls = reflect::obj_class(item);
-        let class_path = object_asset_path(cls).unwrap_or_else(|| reflect::class_name(item));
-        let custom_name = reflect::get_fstring(item, "CustomItemName").unwrap_or_default();
-        let quantity = reflect::get::<i32>(item, "ItemQuantity").unwrap_or(1).max(1) as u32;
-        let quality = reflect::get::<u8>(item, "ItemQualityIndex").unwrap_or(0);
-        let durability = reflect::get::<f32>(item, "ItemDurability").unwrap_or(0.0);
-        let skin_class = reflect::get::<usize>(item, "ItemSkinTemplate")
-            .filter(|&p| unsafe { is_valid_uobj(p) })
-            .and_then(object_asset_path);
-        let raw_cols = reflect::get::<[i16; 6]>(item, "ItemColorID").unwrap_or([0; 6]);
-        let color_ids = raw_cols.map(|c| c.clamp(0, 255) as u8);
-        out.push(StoredItem {
-            class_path,
-            custom_name,
-            quantity,
-            quality,
-            durability,
+        StoredItem {
+            class_path: object_asset_path(reflect::obj_class(item)).unwrap_or_else(|| reflect::class_name(item)),
+            custom_name: reflect::get_fstring(item, "CustomItemName").unwrap_or_default(),
+            quantity: reflect::get::<i32>(item, "ItemQuantity").unwrap_or(1).max(1) as u32,
+            quality: reflect::get::<u8>(item, "ItemQualityIndex").unwrap_or(0),
+            durability: reflect::get::<f32>(item, "ItemDurability").unwrap_or(0.0),
             armor: 0.0,
             damage: 0.0,
             slot_kind,
-            skin_class,
-            color_ids,
+            skin_class: reflect::get::<usize>(item, "ItemSkinTemplate")
+                .filter(|&p| unsafe { is_valid_uobj(p) })
+                .and_then(object_asset_path),
+            color_ids: reflect::get::<[i16; 6]>(item, "ItemColorID").unwrap_or([0; 6]).map(|c| c.clamp(0, 255) as u8),
             raw_b64: String::new(),
-        });
-    };
-    for eq in read_tarray_ptrs(inv, "EquippedItems") {
-        push_item(eq, true);
+        }
     }
-    for it in read_tarray_ptrs(inv, "InventoryItems") {
-        push_item(it, false);
+    fn bytes(&self, item: usize) -> Result<Vec<u8>, String> {
+        dino_items::bytes(item)
     }
-    out
+    fn take(&mut self, item: usize) -> bool {
+        dino_items::take(self.inv, item)
+    }
+    fn drop_bag(&mut self) -> Result<(), String> {
+        dino_items::drop_bag(self.inv, self.destroy_at.ok_or("this server's bags do not last; take its items out first")?)
+    }
+    fn give(&mut self, data: &[u8], worn: bool) -> Result<(), String> {
+        dino_items::give(self.inv, data, worn)
+    }
+}
+
+/// The dino's inventory, with a bag from it lasting as long as the one stock drops when a dino is
+/// uploaded: 1800 s times the game mode's `UseCorpseLifeSpanMultiplier`.
+fn items_of(gm: usize, world: usize, dino: usize) -> Items {
+    let destroy_at = reflect::get::<f32>(gm, "UseCorpseLifeSpanMultiplier")
+        .filter(|m| *m > 0.0)
+        .map(|m| world_time_seconds(world) + 1800.0 * f64::from(m));
+    Items { inv: dino_items::inventory(dino), destroy_at }
 }
 
 fn game_state_network_time(gm: usize) -> f64 {
@@ -359,7 +371,7 @@ fn is_shiny_dino(dino: usize) -> bool {
     is_shiny_markers(&buff_refs, &tags, &class_name)
 }
 
-fn snapshot_dino(dino: usize, gs_net_time: f64, cfg: &SpellBookSettings) -> DinoSnapshot {
+fn snapshot_dino(dino: usize, gs_net_time: f64) -> DinoSnapshot {
     let cls = reflect::obj_class(dino);
     let species_class = reflect::class_name(dino);
     let species_path = object_asset_path(cls).unwrap_or_else(|| species_class.clone());
@@ -435,7 +447,7 @@ fn snapshot_dino(dino: usize, gs_net_time: f64, cfg: &SpellBookSettings) -> Dino
             tribe_rank_group: reflect::get::<u8>(dino, "TribeGroupInventoryRank").unwrap_or(0),
         },
         buffs: Vec::new(),
-        items: read_dino_items(dino, cfg.rules.keep_saddle, cfg.rules.keep_inventory),
+        items: Vec::new(),
         dino_name: String::new(),
         name_in_map: String::new(),
         captured_unix_s: now_u,
@@ -486,13 +498,6 @@ fn refers(obj: usize, field: &str) -> bool {
         Ok(ReflectValue::Array(items)) => items.iter().any(|i| matches!(i, ReflectValue::Object { .. })),
         _ => false,
     }
-}
-
-fn has_saddle_buildings(_world: usize, dino: usize) -> bool {
-    if reflect::get_bool(dino, "bSupportsSaddleStructures") != Some(true) {
-        return false;
-    }
-    !read_tarray_ptrs(dino, "SaddleStructures").is_empty() || !read_tarray_ptrs(dino, "SaddledStructures").is_empty()
 }
 
 /// The tier (1=Metal, 2=Fab, 3=Tek) and slots of the best dino book the survivor has on them.
@@ -742,10 +747,14 @@ fn may_take(cfg: &SpellBookSettings, who: &Sender, dino: usize, dk: u64) -> Resu
         species_class: reflect::class_name(dino),
         team: reflect::get::<i32>(dino, "TargetingTeam").unwrap_or(0),
         dead: reflect::get_bool(dino, "bIsDead") == Some(true),
-        ridden: weak_valid(dino, "Rider") || refers(dino, "CarriedCharacter") || refers(dino, "PassengerPerSeat"),
+        ridden: weak_valid(dino, "Rider")
+            || weak_valid(dino, "MountedDino")
+            || reflect::get_bool(dino, "bIsCarried") == Some(true)
+            || refers(dino, "CarriedCharacter")
+            || refers(dino, "PassengerPerSeat"),
         is_baby: reflect::get_bool(dino, "bIsBaby") == Some(true),
         cryo_sick: false,
-        has_platform_structures: has_saddle_buildings(who.world, dino),
+        has_platform_structures: dino_items::has_platform_structures(who.world, dino),
         dist_uu: distance(at, who.pos),
         own: u64::try_from(reflect::get::<i32>(dino, "OwningPlayerID").unwrap_or(0)).is_ok_and(|id| id == who.owner),
     };
@@ -873,26 +882,42 @@ fn put_in_book(l: &mut Live, gm: usize, who: &Sender, dino: usize, dk: u64, slot
     if books.vault().book(who.owner).len() >= slots {
         return Err(Refusal::Full.message());
     }
-    let mut snap = snapshot_dino(dino, game_state_network_time(gm), &l.cfg);
+    let mut snap = snapshot_dino(dino, game_state_network_time(gm));
     // Safety: a live dino found this tick, on the game thread.
     let data = unsafe { dino_data::capture(dino) }.map_err(|e| format!("could not read the dino: {e}"))?;
     snap.dino_name.clone_from(&data.name);
     snap.name_in_map.clone_from(&data.name_in_map);
     let name = title(&snap);
+    let mut items = items_of(gm, who.world, dino);
+    let plan = pack::plan(&items)?;
+    snap.items.clone_from(&plan.keep);
     let id = books
         .vault()
-        .store(who.owner, snap, &data.bytes, now_unix_s(), slots, || call_ufunc(dino, "K2_DestroyActor", &[], &[]).is_ok())
+        .store(who.owner, snap, &data.bytes, now_unix_s(), slots, || {
+            pack::strip(&mut items, &plan)?;
+            match call_ufunc(dino, "K2_DestroyActor", &[], &[]) {
+                Ok(_) => Ok(()),
+                Err(e) => {
+                    // Dress it again: it is staying.
+                    if let Err(why) = pack::dress(&mut items, &plan.keep) {
+                        eprintln!("spellbook: {why}");
+                    }
+                    Err(e)
+                }
+            }
+        })
         .map_err(|e| e.message())?;
     books.waiting.push(id);
     send_book_list(who.p, books, who.owner, slots, tier);
-    Ok(format!("{name} is in your dino book"))
+    let bag = if plan.makes_bag() { "; its inventory is in a bag where it stood" } else { "" };
+    Ok(format!("{name} is in your dino book{bag}"))
 }
 
 /// The clock ran out: remember the dino, complete the discover show, and take it if a slot is free.
 fn finish_discovery(l: &mut Live, gm: usize, who: &Sender, capable: &HashSet<Player>, f: &Finding) -> Result<String, String> {
     may_take(&l.cfg, who, f.dino, f.clock.dino)?;
     let (tier, slots) = book_tier_and_slots(who.body, &l.cfg).ok_or("You need a dino book")?;
-    let snap = snapshot_dino(f.dino, game_state_network_time(gm), &l.cfg);
+    let snap = snapshot_dino(f.dino, game_state_network_time(gm));
     let books = l.books.as_ref().ok_or("Your dino book is still waking up")?;
     books.vault().discover(who.owner, &snap, now_unix_s()).map_err(|e| e.message())?;
     let done_ev = CastShowEvent {
@@ -1061,6 +1086,11 @@ fn step_pending_casts(l: &mut Live, gm: usize, capable: &HashSet<Player>) {
                             SpawnError::Duplicate => "that dino is already out in this world".to_string(),
                             SpawnError::Failed(why) => why,
                         })?;
+                        if let Err(why) = pack::dress(&mut items_of(gm, who.world, actor), &spell.dino.items) {
+                            // The record still holds the dino and its items.
+                            let _ = call_ufunc(actor, "K2_DestroyActor", &[], &[]);
+                            return Err(why);
+                        }
                         apply_after_spawn(actor, &spell.dino, now_u, gs_net_time, cfg);
                         Ok(())
                     }) {

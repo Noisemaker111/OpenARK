@@ -3,7 +3,8 @@
 //! any two writes or world changes. No ARK server is booted.
 //!
 //! It proves the file and ordering rules: no dino is ever in two places or in none. It does not
-//! prove that the engine's save bytes carry a whole dino; that rests on `ark_server_abi::dino_data`.
+//! prove that the engine's save bytes carry a whole dino; that rests on `ark_server_abi::dino_data`, and
+//! its saddle and inventory on `pack.rs`.
 
 use super::vault::{Disk, Folder, Refusal, Vault};
 use ark_contracts::spell_book::{DinoBehavior, DinoSnapshot, ItemSlotKind, RulesSettings, StoredItem};
@@ -129,7 +130,7 @@ impl Map {
         let vault = Vault { disk, map: self.name, boot: &boot };
         vault.store(owner, dino, &bytes, now, SLOTS, || {
             disk.fuse.burn();
-            live.remove(&id).is_some()
+            live.remove(&id).map(drop).ok_or_else(|| "gone".into())
         })?;
         self.waiting.push(id);
         Ok(())
@@ -301,7 +302,7 @@ fn a_failed_world_change_leaves_the_book_as_it_was() {
     map.live.insert(id, serde_json::to_vec(&dino).unwrap());
 
     let vault = Vault { disk: &disk, map: "island", boot: "island-0" };
-    assert!(vault.store(1, dino.clone(), b"bytes", 100, SLOTS, || false).is_err());
+    assert!(vault.store(1, dino.clone(), b"bytes", 100, SLOTS, || Err("no".into())).is_err());
     assert!(vault.book(1).is_empty());
 
     map.capture(&disk, 1, id, 200).unwrap();
@@ -487,7 +488,7 @@ fn the_real_folder_keeps_a_book_across_processes() {
     let id = dino.dino_key();
     let disk = Folder(root.clone());
     let first = Vault { disk: &disk, map: "island", boot: "a" };
-    first.store(7, dino, b"engine bytes", 100, SLOTS, || true).unwrap();
+    first.store(7, dino, b"engine bytes", 100, SLOTS, || Ok(())).unwrap();
     let next = Vault { disk: &disk, map: "island", boot: "b" };
     assert!(next.recover(|_| false).is_empty());
     let spell = next.get(7, id).unwrap();

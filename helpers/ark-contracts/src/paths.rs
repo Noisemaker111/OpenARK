@@ -98,6 +98,8 @@ pub fn check_always_ours(active_mods: &[u64]) -> Vec<&'static ReplacedWorkshopMo
 }
 pub const LIVE_APPLIED_JSON: &str = "live-applied.json";
 pub const LIVE_RETRO_JSON: &str = "live-retro.json";
+/// What the running game holds for every setting it was given: written a few seconds after an apply and then every 20 s.
+pub const LIVE_READBACK_JSON: &str = "live-readback.json";
 pub const LIVE_DIAG_REQ: &str = "live-diag.req";
 pub const LIVE_DIAG_JSON: &str = "live-diag.json";
 pub const DINO_CENSUS_REQ: &str = "dino-census.req";

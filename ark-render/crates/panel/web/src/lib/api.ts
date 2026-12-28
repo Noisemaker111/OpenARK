@@ -27,6 +27,7 @@ export const put = <T = unknown>(path: string, body?: unknown) =>
 
 export const del = <T = unknown>(path: string) => api<T>(path, { method: "DELETE" });
 
+/** Rejects when a running map does not hold what was saved, so reload the settings either way (`.finally`). */
 export const putSettings = <T = unknown>(body: unknown) =>
   api<T>("/api/settings", { method: "PUT", body: JSON.stringify(body) });
 

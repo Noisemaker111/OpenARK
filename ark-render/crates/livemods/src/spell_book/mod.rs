@@ -3,6 +3,8 @@
 
 #[cfg(target_os = "linux")]
 mod live;
+#[cfg(any(target_os = "linux", test))]
+mod pack;
 #[cfg(target_os = "linux")]
 pub use live::{client_command, is_spellbook_command, sync_player, tick};
 #[cfg(any(target_os = "linux", test))]

@@ -775,8 +775,11 @@ pub fn tail(path: &Path, lines: usize) -> Vec<String> {
 pub struct MapLiveResult {
     pub map: String,
     pub title: String,
-    pub live_applied: usize,
-    pub hot_reload_active: bool,
+    /// How many settings the running game was read back for.
+    pub settings_read: u64,
+    /// One sentence per setting the game does not hold as asked.
+    pub not_taken: Vec<String>,
+    pub ok: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -786,9 +789,24 @@ pub struct LiveApplyReport {
     pub difficulty_changed: bool,
 }
 
+/// How long a map gets to apply a new `live-settings.kv` and read it back (`livemods` waits three seconds in between).
+const READ_BACK_WAIT: Duration = Duration::from_secs(12);
+
+/// The map's report on the settings file written at `at` or later: how many values it read, and which are not as asked.
+fn read_back(path: &Path, at: std::time::SystemTime) -> Option<(u64, Vec<String>)> {
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let mtime = Duration::new(v["mtime_s"].as_u64()?, v["mtime_ns"].as_u64()? as u32);
+    if mtime < at.duration_since(std::time::UNIX_EPOCH).ok()? {
+        return None;
+    }
+    let text = |row: &serde_json::Value, key: &str| row[key].as_str().unwrap_or("?").to_string();
+    let wrong = v["differ"].as_array()?.iter().map(|d| format!("{} is {} in the game, not {}", text(d, "property"), text(d, "got"), text(d, "want"))).collect();
+    Some((v["read"].as_u64()?, wrong))
+}
+
 /// Immediately writes updated ini files + `live-settings.kv` for every running map
-/// (empty maps first, saving populated maps before applying), waits briefly for `liblivemods.so`
-/// to confirm its hot-reload receipt, and records every live-map change in the audit log.
+/// (empty maps first, saving populated maps before applying), waits for `liblivemods.so` to read every value
+/// back from the game's memory (`live-readback.json`), and records every live-map change in the audit log.
 pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<String>, difficulty_changed: bool) -> LiveApplyReport {
     let active_maps = running(c).await;
     // Order empty maps before populated maps (canary order).
@@ -815,12 +833,8 @@ pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<Stri
                 Ok(crate::gate::SaveOutcome::Empty) => "empty".into(),
                 Err(e) => {
                     crate::gate::record_live_change(c, by, &map, "live_settings", "apply live settings", &kv_hash, "refused", &e);
-                    results.push(MapLiveResult {
-                        map,
-                        title,
-                        live_applied: 0,
-                        hot_reload_active: false,
-                    });
+                    let why = format!("the world could not be saved first, so nothing was changed ({e})");
+                    results.push(MapLiveResult { map, title, settings_read: 0, not_taken: vec![why], ok: false });
                     continue;
                 }
             }
@@ -832,42 +846,27 @@ pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<Stri
         let _ = write_server_files(c, &map);
         let _ = write_start_script(c, &map);
         let kv_path = c.live_settings_file(&map);
-        let retro_path = c.live_retro_file(&map);
-        let applied_path = c.live_applied_file(&map);
-        let prev_retro = std::fs::read_to_string(&retro_path).ok();
-        let prev_applied = std::fs::read_to_string(&applied_path).ok();
         if let Some(p) = kv_path.parent() {
             let _ = std::fs::create_dir_all(p);
         }
         let tmp = kv_path.with_extension("kv.tmp");
-        if std::fs::write(&tmp, &kv).is_ok() {
-            let _ = std::fs::rename(&tmp, &kv_path);
-        }
-        // Wait up to 2.0 s via inotify for liblivemods.so's live-retro.json (or libarkfix.so's live-applied.json).
-        let map_dir = c.map_dir(&map);
-        let rp = retro_path.clone();
-        let ap = applied_path.clone();
-        let pr = prev_retro.clone();
-        let pa = prev_applied.clone();
-        let (live_count, hot_active) = tokio::task::spawn_blocking(move || {
-            let names = [ark_contracts::paths::LIVE_RETRO_JSON, ark_contracts::paths::LIVE_APPLIED_JSON];
-            let parse_count = |p: &std::path::Path, prev: Option<&str>| -> Option<usize> {
-                let cur = std::fs::read_to_string(p).ok()?;
-                if prev == Some(cur.as_str()) {
-                    return None;
-                }
-                let v: serde_json::Value = serde_json::from_str(&cur).ok()?;
-                Some(v.get("count").and_then(|n| n.as_u64()).unwrap_or(0) as usize)
-            };
-            crate::wait::wait_until_in_dir(&map_dir, &names, Duration::from_secs(2), || {
-                parse_count(&rp, pr.as_deref()).or_else(|| parse_count(&ap, pa.as_deref()))
-            })
-            .map(|n| (n, true))
-            .unwrap_or((0, false))
-        })
-        .await
-        .unwrap_or((0, false));
-        let res_tag = if player_count > 0 { "saved_and_applied" } else { "applied" };
+        let written = std::fs::write(&tmp, &kv).and_then(|()| std::fs::rename(&tmp, &kv_path)).and_then(|()| std::fs::metadata(&kv_path)?.modified());
+        let (settings_read, not_taken) = match written {
+            Ok(at) => {
+                let map_dir = c.map_dir(&map);
+                tokio::task::spawn_blocking(move || {
+                    let name = ark_contracts::paths::LIVE_READBACK_JSON;
+                    crate::wait::wait_until_in_dir(&map_dir, &[name], READ_BACK_WAIT, || read_back(&map_dir.join(name), at))
+                })
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| (0, vec!["it did not report what the game holds, so nothing is known to have changed".into()]))
+            }
+            Err(e) => (0, vec![format!("its settings file could not be written ({e})")]),
+        };
+        let ok = not_taken.is_empty();
+        let detail = if ok { format!("the game holds all {settings_read} settings") } else { not_taken.join("; ") };
         crate::gate::record_live_change(
             c,
             by,
@@ -875,21 +874,29 @@ pub async fn apply_live_settings(c: &Config, by: &str, restart_reasons: Vec<Stri
             "live_settings",
             "apply live settings",
             &kv_hash,
-            res_tag,
-            &format!("{save_note}; live_applied={live_count}, hot_reload={hot_active}"),
+            if ok { "applied" } else { "not_taken" },
+            &format!("{save_note}; {detail}"),
         );
-        results.push(MapLiveResult {
-            map,
-            title,
-            live_applied: live_count,
-            hot_reload_active: hot_active,
-        });
+        results.push(MapLiveResult { map, title, settings_read, not_taken, ok });
     }
     LiveApplyReport { maps: results, restart_reasons, difficulty_changed }
 }
 #[cfg(test)]
 mod job_tests {
     use super::*;
+
+    #[test]
+    fn a_read_back_counts_only_for_the_file_it_read_and_names_what_did_not_take() {
+        let dir = std::env::temp_dir().join(format!("ark-readback-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(ark_contracts::paths::LIVE_READBACK_JSON);
+        let at = |s| std::time::UNIX_EPOCH + Duration::from_secs(s);
+        assert_eq!(read_back(&path, at(5)), None);
+        std::fs::write(&path, r#"{"mtime_s":5,"mtime_ns":0,"read":380,"differ":[{"setting":"egghatchspeedmultiplier","property":"EggHatchSpeedMultiplier","want":"120","got":"2"}],"overridden":[],"nowhere":[]}"#).unwrap();
+        assert_eq!(read_back(&path, at(6)), None);
+        assert_eq!(read_back(&path, at(5)), Some((380, vec!["EggHatchSpeedMultiplier is 2 in the game, not 120".to_string()])));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[tokio::test]
     async fn a_website_restart_waits_for_a_running_map_job() {

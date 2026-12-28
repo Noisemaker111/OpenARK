@@ -6,6 +6,7 @@ pub mod coverage;
 pub mod defaults;
 #[cfg(target_os = "linux")]
 pub mod dino_data;
+pub mod dino_items;
 #[cfg(target_os = "linux")]
 pub mod dso_chain;
 pub mod engrams;

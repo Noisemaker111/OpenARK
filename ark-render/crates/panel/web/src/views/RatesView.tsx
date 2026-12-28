@@ -320,8 +320,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
     await track(
       `Applying ${what}…`,
       async () => {
-        const res = await putSettings<{ note: string; live?: LiveApplyReport }>(body);
-        await onRefreshSettings();
+        const res = await putSettings<{ note: string; live?: LiveApplyReport }>(body).finally(onRefreshSettings);
         return res;
       },
       (res) => ({
@@ -341,8 +340,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
       `Saving ${what}…`,
       async () => {
         const body = scope === "cluster" ? { settings: patch } : { map_settings: { [scope]: patch } };
-        const res = await putSettings<{ note: string; live?: LiveApplyReport }>(body);
-        await onRefreshSettings();
+        const res = await putSettings<{ note: string; live?: LiveApplyReport }>(body).finally(onRefreshSettings);
         return res;
       },
       (res) => {
@@ -968,8 +966,7 @@ export function RatesView({ cfg, owner, initialScope = "cluster", initialSearch 
             track(
               "Saving raw ini lines…",
               async () => {
-                const r = await putSettings<{ note: string }>({ extra_ini: extra });
-                await onRefreshSettings();
+                const r = await putSettings<{ note: string }>({ extra_ini: extra }).finally(onRefreshSettings);
                 return r;
               },
               (r) => ({ title: "Saved", description: r.note }),
