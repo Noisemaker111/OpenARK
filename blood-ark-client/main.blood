@@ -2365,6 +2365,7 @@ pub fn main() -> u8 {
             return cmd_audio_check(ark_dir, wav_out)
         }
         if cmd == "truth-probe" { return cmd_truth_probe(args.view_of()) }
+        if cmd == "stock-answers" { return cmd_stock_answers(args) }
         if dispatch_slice_cmd(cmd, args.view_of()) is .Some(rc) { return rc }
         if cmd == "island" {
             let cfg = IslandConfig {

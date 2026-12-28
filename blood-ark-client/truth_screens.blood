@@ -80,6 +80,12 @@ priv fn sv_font(mut v: ScreenValues, name: str, f: UmgFontInfo) {
     sv_num(mut v, "$name.FontDrawScalar", f.draw_scalar)
 }
 
+/// @derived EHorizontalAlignment (ShooterGame.pdb)
+priv fn sv_across(a: UmgHAlign) -> str { match a { .Fill => "HAlign_Fill", .Left => "HAlign_Left", .Center => "HAlign_Center", .Right => "HAlign_Right" } }
+
+/// @derived EVerticalAlignment (ShooterGame.pdb)
+priv fn sv_down(a: UmgVAlign) -> str { match a { .Fill => "VAlign_Fill", .Top => "VAlign_Top", .Center => "VAlign_Center", .Bottom => "VAlign_Bottom" } }
+
 /// Where the element's parent puts it.
 /// @derived UCanvasPanelSlot / UPanelSlot (PrimalEarth/UI/CookingUI.uasset)
 priv fn sv_slot(mut v: ScreenValues, s: UmgSlotData) {
@@ -96,20 +102,21 @@ priv fn sv_slot(mut v: ScreenValues, s: UmgSlotData) {
         return
     }
     sv_margin(mut v, "Slot.Padding", s.padding)
-    sv_text(mut v, "Slot.HorizontalAlignment", match s.h_align { .Fill => "HAlign_Fill", .Left => "HAlign_Left", .Center => "HAlign_Center", .Right => "HAlign_Right" })
-    sv_text(mut v, "Slot.VerticalAlignment", match s.v_align { .Fill => "VAlign_Fill", .Top => "VAlign_Top", .Center => "VAlign_Center", .Bottom => "VAlign_Bottom" })
+    sv_text(mut v, "Slot.HorizontalAlignment", sv_across(s.h_align))
+    sv_text(mut v, "Slot.VerticalAlignment", sv_down(s.v_align))
     sv_text(mut v, "Slot.Size.SizeRule", match s.size_rule { .Auto => "Automatic", .Fill => "Fill" })
     sv_num(mut v, "Slot.Size.Value", s.size_value)
     sv_int(mut v, "Slot.Row", s.grid_row.to_i64())
     sv_int(mut v, "Slot.Column", s.grid_col.to_i64())
     sv_int(mut v, "Slot.RowSpan", s.grid_row_span.to_i64())
     sv_int(mut v, "Slot.ColumnSpan", s.grid_col_span.to_i64())
+    sv_int(mut v, "Slot.Layer", s.grid_layer.to_i64())
 }
 
 /// @derived USizeBox (PrimalEarth/UI/CookingUI.uasset)
-priv fn sv_size(mut v: ScreenValues, name: str, size: Option<f32>) {
-    sv_yes(mut v, "bOverride_$name", size.is_some())
-    if size is .Some(s) { sv_num(mut v, name, s) }
+priv fn sv_size(mut v: ScreenValues, name: str, size: f32, used: Option<f32>) {
+    sv_yes(mut v, "bOverride_$name", used.is_some())
+    sv_num(mut v, name, size)
 }
 
 /// @derived UWidget and its kinds (PrimalEarth/UI/CookingUI.uasset)
@@ -122,6 +129,7 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     sv_num(mut v, "RenderOpacity", n.render_opacity)
     sv_pair(mut v, "RenderTransform.Translation", n.render_tx, n.render_ty)
     sv_pair(mut v, "RenderTransform.Scale", n.render_sx, n.render_sy)
+    sv_num(mut v, "RenderTransform.Angle", n.render_angle)
     sv_pair(mut v, "RenderTransformPivot", n.render_pivot_x, n.render_pivot_y)
     sv_yes(mut v, "ClipChildren", n.clip_children)
     if k == "Image" {
@@ -132,6 +140,8 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
         sv_colour(mut v, "BrushColor", n.color_and_opacity)
         sv_colour(mut v, "ContentColorAndOpacity", n.child_tint)
         sv_margin(mut v, "Padding", n.content_padding)
+        sv_text(mut v, "HorizontalAlignment", sv_across(n.content_h_align))
+        sv_text(mut v, "VerticalAlignment", sv_down(n.content_v_align))
         if k == "DataListPanel" {
             sv_int(mut v, "NumWidgetsBeforeWrapping", n.data_list_cols.to_i64())
             sv_pair(mut v, "WidgetSize", n.data_list_item_w, n.data_list_item_h)
@@ -145,6 +155,7 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
         sv_brush(mut v, "WidgetStyle.Pressed", n.brush_pressed)
         sv_brush(mut v, "WidgetStyle.Disabled", n.brush_disabled)
         sv_margin(mut v, "WidgetStyle.NormalPadding", n.content_padding)
+        sv_margin(mut v, "WidgetStyle.PressedPadding", n.pressed_padding)
         sv_colour(mut v, "BackgroundColor", n.color_and_opacity)
         sv_colour(mut v, "ExtendedWidgetStyle.NormalChildTintColor", n.child_tint)
         sv_colour(mut v, "ExtendedWidgetStyle.HoveredChildTintColor", n.hover_child_tint)
@@ -152,7 +163,8 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
         sv_colour(mut v, "ExtendedWidgetStyle.DisabledChildTintColor", n.disabled_child_tint)
     } else if k == "TextBlock" || k == "PrimalRichTextBlock" {
         sv_text(mut v, "Text", n.text)
-        sv_font(mut v, "Font", n.font)
+        sv_font(mut v, "Font", n.own_font)
+        sv_font(mut v, "WidgetStyle.Font", n.style_font)
         sv_slate_colour(mut v, "ColorAndOpacity", n.color_and_opacity, n.use_foreground_color)
         sv_text(mut v, "Justification", match n.justify { .Left => "Left", .Center => "Center", .Right => "Right" })
         sv_yes(mut v, "CenterVertically", n.center_vertically)
@@ -178,12 +190,12 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
         sv_brush(mut v, "WidgetStyle.NormalThumbImage", n.fill_brush)
         sv_colour(mut v, "SliderBarColor", n.color_and_opacity)
     } else if k == "SizeBox" {
-        sv_size(mut v, "WidthOverride", n.width_override)
-        sv_size(mut v, "HeightOverride", n.height_override)
-        sv_size(mut v, "MinDesiredWidth", n.min_desired_w)
-        sv_size(mut v, "MinDesiredHeight", n.min_desired_h)
-        sv_size(mut v, "MaxDesiredWidth", n.max_desired_w)
-        sv_size(mut v, "MaxDesiredHeight", n.max_desired_h)
+        sv_size(mut v, "WidthOverride", n.size_values.width, n.width_override)
+        sv_size(mut v, "HeightOverride", n.size_values.height, n.height_override)
+        sv_size(mut v, "MinDesiredWidth", n.size_values.min_w, n.min_desired_w)
+        sv_size(mut v, "MinDesiredHeight", n.size_values.min_h, n.min_desired_h)
+        sv_size(mut v, "MaxDesiredWidth", n.size_values.max_w, n.max_desired_w)
+        sv_size(mut v, "MaxDesiredHeight", n.size_values.max_h, n.max_desired_h)
     } else if k == "ScaleBox" {
         sv_text(mut v, "Stretch", if n.scale_stretch == UMG_STRETCH_NONE { "None" } else if n.scale_stretch == UMG_STRETCH_FILL { "Fill" } else if n.scale_stretch == UMG_STRETCH_SCALE_TO_FILL { "ScaleToFill" } else { "ScaleToFit" })
         sv_text(mut v, "StretchDirection", if n.scale_stretch_dir == UMG_STRETCH_DIR_DOWN_ONLY { "DownOnly" } else if n.scale_stretch_dir == UMG_STRETCH_DIR_UP_ONLY { "UpOnly" } else { "Both" })

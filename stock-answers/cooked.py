@@ -107,8 +107,17 @@ class Cooked:
             package = self.parent(package)
         return out
 
+    def all_here(self, package):
+        """A class whose file or whose parent's file is missing has values nobody knows."""
+        while package:
+            self.read([package])
+            if self.packages[package] is None:
+                raise Unanswered(f"no file of {package} in the cooked content here")
+            package = self.parent(package)
+
     def defaults(self, package):
         """Every property the class sets, as {(name, array index): property}; the most derived wins."""
+        self.all_here(package)
         out = {}
         for p in reversed(self.chain(package)):
             for e in self.packages[p]["exports"]:

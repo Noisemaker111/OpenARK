@@ -13,7 +13,7 @@ permissions:
   contents: write
 concurrency:
   group: server-list
-  cancel-in-progress: true
+  cancel-in-progress: false # merges come faster than a run ends: a newer one waits, and marks the newest trunk
 jobs:
   mark:
     runs-on: ubuntu-24.04

@@ -108,6 +108,12 @@ priv fn registered_owner(symbol: str, name: str) -> str {
     ""
 }
 
+/// Whether the text ends inside the call that looks a class up: its words are the class's package and name, not a value's.
+fn names_a_class(before: str) -> bool {
+    let call = before.rfind("GetPrivateStaticClass") catch { NotFound => return false }
+    !before[call..before.len()].contains(";")
+}
+
 priv fn read_file(dir: str, run: FileRun, functions: Vec<StockFunction>) -> FileFacts needs { std.sys.Fs } {
     let out = FileFacts { calls: [], values: [], empty: [] }
     let wanted = for i in run.from..run.to {
@@ -136,6 +142,7 @@ priv fn read_file(dir: str, run: FileRun, functions: Vec<StockFunction>) -> File
             while wide_text(body, at) is .Some(found) {
                 let (name, next) = found
                 at = next
+                if names_a_class(body[0u64..next].clone()) { continue }
                 let known = for k in 0..out.values.len() {
                     if out.values[k].name == name && out.values[k].owner == owner { break true }
                 } else { false }
