@@ -206,12 +206,8 @@ pub struct ActorGameplay {
     pub xp_rep_timer: f32
     pub torpor: f32
     pub max_torpor: f32
-    pub torpor_drain_rate: f32
     pub food: f32
     pub max_food: f32
-    pub food_drain_rate: f32
-    /// How many times its species' usual food a tame needs: its age, its young and the server's settings say.
-    pub appetite: f32
     pub water: f32
     pub max_water: f32
     pub oxygen: f32
@@ -323,8 +319,6 @@ pub struct ActorGameplay {
     /// Seconds since it last took damage.
     /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage LastTookDamageTime
     pub since_hurt: f32
-    /// Seconds since something last gave it torpor.
-    pub since_dosed: f32
     /// The imprint of a tame while its imprinter rides it, else 0.
     pub imprint_ride: f32
     /// A chosen attack state waiting to start (its `AttackSpec` index plus one), and how long the
@@ -340,13 +334,10 @@ pub struct ActorGameplay {
     pub turn_speed: f32
     /// Degrees it has yet to come round to where it wants to go.
     pub to_turn: f32
-    /// Its health at the last status tick, and the seconds since it last fell.
-    pub health_was: f32
-    /// The same for stamina, and the seconds since any was spent.
-    pub stamina_was: f32
-    pub untired: f32
+    pub body_times: BodyTimes
     pub fear: Fear
-    pub unhurt: f32
+    /// Against whom it wants help since `step_ally_calls` last looked, and how much anger there is to share; nobody when under 0.
+    pub calls_out: (i32, f32)
     pub bite: Bite
     pub cast_left: f32
     /// Above 0, this creature's own flying speed limit (a boss on its flight path).
@@ -398,11 +389,8 @@ pub fn make_actor_gameplay_row(
         xp_rep_timer: 0.0f32,
         torpor: 0.0f32,
         max_torpor: max_torp,
-        torpor_drain_rate: st.torpor_drain_per_sec,
         food: st.max_food,
         max_food: st.max_food,
-        food_drain_rate: st.food_drain_per_sec,
-        appetite: 1.0f32,
         water: st.max_water,
         max_water: st.max_water,
         oxygen: st.max_oxygen,
@@ -486,7 +474,6 @@ pub fn make_actor_gameplay_row(
         ride: MountProfile.unread(),
         alt_attack_cooldown: 0.0f32,
         since_hurt: 1000.0f32,
-        since_dosed: 1000.0f32,
         imprint_ride: 0.0f32,
         cast_slot: 0u8,
         picked: 0u8,
@@ -494,11 +481,9 @@ pub fn make_actor_gameplay_row(
         faces_held: 0u8,
         turn_speed: 0.0f32,
         to_turn: 0.0f32,
-        health_was: 0.0f32,
-        stamina_was: 0.0f32,
-        untired: 0.0f32,
+        body_times: BodyTimes.new(),
         fear: Fear.none(),
-        unhurt: 1.0e6f32,
+        calls_out: (-1i32, 0.0f32),
         bite: Bite.none(),
         cast_left: 0.0f32,
         fly_cap: 0.0f32,
@@ -728,7 +713,6 @@ pub fn apply_final_damage(
     let was_ko = gp.unconscious[victim_idx] != 0u8
     // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue bCanBeTorpid
     let torp = if gp.tame[victim_idx].body.can_be_torpid { torp } else { 0.0f32 }
-    if torp > 0.0f32 { gp.since_dosed[victim_idx] = 0.0f32 }
     let felt = if actors.kind[victim_idx] == KIND_PLAYER { torp * torpor_felt(actors, gp, victim_idx, dmg > 0.0f32) } else { torp }
     let new_torp = gp.torpor[victim_idx] + felt
     let max_t = gp.max_torpor[victim_idx]
@@ -974,7 +958,6 @@ pub fn step_ai_and_status_tick(
     // 1. Update status values, torpor, unconscious taming, and AI state machine transitions
     let lists = target_lists(actors, gp)
     for i in 0..n {
-        share_outside_change(actors, mut gp, i)
         if gp.is_dead[i] != 0u8 || actors.health[i] <= 0.0f32 {
             gp.is_dead[i] = 1u8
             gp.ai_state[i] = AI_STATE_DEAD
@@ -986,46 +969,8 @@ pub fn step_ai_and_status_tick(
             continue
         }
         if gp.stasis[i] != 0u8 { continue }
-        // A survivor nobody is playing neither starves nor heals: `played` are the ones with a player.
-        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), APrimalCharacter::IsValidForStatusUpdate (0x004fa9d0)
-        if actors.kind[i] == KIND_PLAYER && !played.contains(i) { continue }
-
-        // 1a. What its body does by itself. A survivor's own runs in `step_survivor_status`.
-        let status_dt = status_seconds(actors, mut gp, i, dt)
-        let had_torpor = gp.torpor[i] > 0.0f32
-        if actors.kind[i] != KIND_PLAYER { live_on(mut actors, mut gp, i, dt, status_dt, mults) } else {
-            gp.unhurt[i] = if actors.health[i] < gp.health_was[i] { 0.0f32 } else { gp.unhurt[i] + dt }
-            gp.health_was[i] = actors.health[i]
-        }
-        if gp.is_dead[i] != 0u8 { continue }
-        // Conscious tamed dinos accumulate passive XP (its class's `ExperienceAutomaticConsciousIncreaseSpeed`,
-        // scaled by `AddExperience`'s 4.0 * `XPMultiplier`). Clients hear of it with the other values (`share_now`).
-        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::TickStatus (0x00562300), AddExperience (0x00580d10), ServerSyncReplicatedValues (0x0057b510)
-        if actors.kind[i] != KIND_PLAYER && gp.is_tamed[i] != 0u8 && gp.unconscious[i] == 0u8 && gp.is_baby[i] == 0u8 && !played.is_empty() {
-            gp.xp[i] = gp.xp[i] + gp.tame[i].xp_by_second * 4.0f32 * mults.xp_mult * status_dt
-        }
-
-        // 1b. One whose torpor is gone wakes up
-        if had_torpor && gp.torpor[i] <= 0.0f32 && actors.kind[i] != KIND_PLAYER && gp.unconscious[i] != 0u8 {
-            gp.unconscious[i] = 0u8
-            gp.ai_state[i] = if gp.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
-            gp.ai_state_timer[i] = 1.5f32
-            counters.wakeups += 1u32
-            // Waking up wild loses the whole tame.
-            // @derived ShooterGameServer.pdb APrimalDinoCharacter::OnPrimalCharacterUnsleeped
-            if gp.is_tamed[i] == 0u8 {
-                gp.taming_affinity[i] = 0.0f32
-                gp.taming_team_id[i] = 0i32
-                gp.tame_ineffectiveness[i] = 0.0f32
-                gp.taming_effectiveness[i] = 1.0f32
-            }
-        }
-
-        share_when_due(actors, mut gp, i, status_dt)
-
         // Tick timers
         gp.since_hurt[i] = gp.since_hurt[i] + dt
-        gp.since_dosed[i] = gp.since_dosed[i] + dt
         if gp.attack_cooldown[i] > 0.0f32 {
             let ac = gp.attack_cooldown[i] - dt
             gp.attack_cooldown[i] = if ac < 0.0f32 { 0.0f32 } else { ac }
@@ -1228,7 +1173,7 @@ pub fn step_ai_and_status_tick(
                     } else {
                         DEFAULT_LEASH_RANGE_CM
                     }
-                    if gp.cast_left[i] > 0.0f32 || (gp.attack_cooldown[i] <= 0.0f32 && special_swing(mut gp, i, actors.mode[i], actors.kind[tu], attack_distance(actors, gp, shapes, i, tu), facing_cos(actors, i, tu), actors.kind[tu] == KIND_PLAYER && gp.unconscious[tu] != 0u8, actors.kind[tu] != KIND_PLAYER && gp.is_tamed[tu] == 0u8, tick_num)) {
+                    if gp.cast_left[i] > 0.0f32 || (gp.attack_cooldown[i] <= 0.0f32 && special_swing(actors, mut gp, i, tu, attack_distance(actors, gp, shapes, i, tu), tick_num)) {
                         actors.ax[i] = 0.0f32
                         actors.ay[i] = 0.0f32
                         actors.az[i] = 0.0f32

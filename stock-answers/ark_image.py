@@ -54,6 +54,10 @@ STARTS_ZERO = {
     "GIsConsoleServer": "raised on a games console",
     "DefaultCollisionChannel": "the first channel",
     "FURL::UrlConfig": "read from the server's settings files, of which there are none",
+    "GUseStructureStasisGrid": "official servers', or the command line's",
+    "GInExecuteMove": "raised only while a player's stored moves are carried out",
+    "bIsOverriden": "quality settings put in place of the usual ones: nothing in the program sets it",
+    "GIsUpdatingFastPathAnimations": "raised only while a body moves on, which is when its blueprint runs: `script_questions.py` raises it for those",
     "bManualModificationDontFlushReplication": "raised only while a console command edits a character's stats",
 }
 
@@ -79,6 +83,30 @@ def cached(name, make):
     part.write_bytes(pickle.dumps(value))
     part.replace(path)
     return value
+
+
+def read_references():
+    """Every place in ARK's code that may name an address of its own data by how far away it is: (that address, less what is
+    left of the instruction, and where the distance stands), by address."""
+    from array import array
+    raw = PROGRAM.read_bytes()
+    pe = struct.unpack_from("<I", raw, 0x3C)[0]
+    table = pe + 24 + struct.unpack_from("<H", raw, pe + 20)[0]
+    parts = {}
+    for i in range(struct.unpack_from("<H", raw, pe + 6)[0]):
+        at = table + 40 * i
+        parts[raw[at:at + 8].rstrip(b"\0")] = struct.unpack_from("<4I", raw, at + 8)
+    size, first, _, off = parts[b".text"]
+    held, data = parts[b".data"][0], parts[b".data"][1]
+    code, out = raw[off:off + size], []
+    for shift in range(4):
+        at = first + shift
+        for far in memoryview(code)[shift:shift + (len(code) - shift) // 4 * 4].cast("i"):
+            if data <= at + far + 4 < data + held:
+                out.append((at + far, at))
+            at += 4
+    out.sort()
+    return array("q", [a for a, _ in out]), array("q", [b for _, b in out])
 
 
 def read_symbols():
@@ -196,6 +224,7 @@ class Ark:
                 self.by_mangled[mangled] = rva
             self.names.setdefault(rva, name)
         self.sorted = sorted(self.names)
+        self.starts = self.references = None
 
         uc = self.uc = U.Uc(U.UC_ARCH_X86, U.UC_MODE_64)
         uc.ctl_set_cpu_model(X.UC_CPU_X86_HASWELL)
@@ -236,9 +265,9 @@ class Ark:
         self.kept = HEAP + HEAP_SIZE
         self.registered, self.watchers = 0, []
         self.make_default, self.default_at = None, self.layouts.field("UClass", "ClassDefaultObject")[0]
-        uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)
+        self.watching = [uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)]
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.data_from, end=self.unset_to - 1)
-        self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)
+        self.heap_watch = [self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)]
         self._watch_memory(U.UC_HOOK_MEM_WRITE, self._write_heap, HEAP, HEAP + HEAP_SIZE - 1)
         uc.hook_add(U.UC_HOOK_MEM_UNMAPPED, self._unmapped)
         uc.hook_add(U.UC_HOOK_CODE, self._trap, begin=TRAPS, end=TRAPS + TRAPS_SIZE - 1)
@@ -309,6 +338,8 @@ class Ark:
         """The functions now running, innermost first."""
         rsp = self.uc.reg_read(X.UC_X86_REG_RSP)
         out = [self.name_of(self.uc.reg_read(X.UC_X86_REG_RIP))]
+        if not STACK <= rsp < STACK + STACK_SIZE:
+            return f"{out[0]}, with no stack left"
         stack = bytes(self.uc.mem_read(rsp, min(0x800, STACK + STACK_SIZE - rsp)))
         for k in range(0, len(stack) - 7, 8):
             v = struct.unpack_from("<Q", stack, k)[0]
@@ -578,7 +609,7 @@ class Ark:
                 if uc._hook_exception is None:
                     uc._hook_exception = e
                 uc.emu_stop()
-        self._hook(kind, touched, begin, end)
+        return self._hook(kind, touched, begin, end)
 
     def _hook(self, kind, touched, begin, end):
         import ctypes
@@ -586,9 +617,11 @@ class Ark:
         # The emulator keeps only the address of this, so it has to live as long as the emulator does.
         kept = inside.HOOK_MEM_ACCESS_CFUNC(touched)
         self.watchers.append(kept)
-        status = inside.uclib.uc_hook_add(self.uc._uch, ctypes.byref(ctypes.c_size_t()), kind, ctypes.cast(kept, ctypes.c_void_p), None, ctypes.c_uint64(begin), ctypes.c_uint64(end))
+        hook = ctypes.c_size_t()
+        status = inside.uclib.uc_hook_add(self.uc._uch, ctypes.byref(hook), kind, ctypes.cast(kept, ctypes.c_void_p), None, ctypes.c_uint64(begin), ctypes.c_uint64(end))
         if status != U.UC_ERR_OK:
             raise U.UcError(status)
+        return hook.value
 
     def follow_scripts(self, stepped):
         """Tells `stepped(address)` of every read of a script's bytecode."""
@@ -847,11 +880,69 @@ class Ark:
         if guard or self._is_guard(e.pc):
             self.write(e.address, bytes(4))
             return
+        if self._sets_it_alone(e.pc, rva):
+            self.write(e.address, bytes(4 if rva % 4 == 0 else 1))
+            return
         kind = next(((size, mangled) for r, size, k, mangled in self.by_name[name] if r == start and k == "data"), None)
         if kind and rva < start + kind[0] and (name in STARTS_ZERO or kind[1].endswith("B") or re.fullmatch(r"\$S\d+", name)):
             self.write(BASE + start, bytes(kind[0]))
             return
         raise Unanswered(str(e))
+
+    def _function_at(self, rva):
+        import bisect
+        if self.starts is None:
+            self.starts = sorted({r for places in self.by_name.values() for r, size, k, _ in places if k == "func" and size})
+        return self.starts[bisect.bisect_right(self.starts, rva) - 1]
+
+    def _sets_it_alone(self, pc, rva):
+        """Whether the function now reading a number is the only one of the whole program that ever sets it, or names it at
+        all: then it is as the program was loaded, which is zero."""
+        import bisect
+        import capstone
+        if self.references is None:
+            self.references = cached("references", read_references)
+        ends, places = self.references
+        reader, md, sets = self._function_at(pc - BASE), capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64), False
+        for left in (4, 5, 6, 8):
+            i = bisect.bisect_left(ends, rva - left)
+            while i < len(ends) and ends[i] == rva - left:
+                at, i = places[i], i + 1
+                for back in range(1, 8):
+                    one = next(md.disasm(self.read(BASE + at - back, back + left), BASE + at - back), None)
+                    if not one or one.size != back + left or "[rip" not in one.op_str:
+                        continue
+                    if self._function_at(at) != reader or one.mnemonic == "lea":
+                        return False
+                    sets = sets or one.op_str.split(",")[0].endswith("]") and one.mnemonic not in ("cmp", "test")
+                    break
+        return sets
+
+    def trust_globals(self, addresses):
+        """Stops watching the reads of globals of eight bytes that are set for good, such as each class's own: ARK reads some
+        millions of times, and every watched read is a call into Python."""
+        for hook in self.watching:
+            self.uc.hook_del(hook)
+        self.watching, at = [], self.unset_from
+        for address in sorted({a for a in addresses if self.unset_from <= a < self.unset_to and all(self.set_globals[a - self.data_from:a - self.data_from + 8])}) + [self.unset_to]:
+            if at < address:
+                self.watching.append(self.uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=at, end=address - 1))
+            at = address + 8
+
+    def trust_objects(self, mark=None, words=()):
+        """Stops watching the reads of what was made since `mark` and is filled to its last byte, and of the eight bytes at each of
+        `words`; with none, watches all."""
+        from unicorn.unicorn_py3 import unicorn as inside
+        # What fills an object up to the next one is nobody's, and a list's spare room is not read: it knows how long it is.
+        spans = [(at, at + ((size + 0x1F) & ~0xF)) for at, size, _, note in (self.objects[mark[1]:] if mark else ()) if note == "memory ARK allocated" or self.filled.find(0, at - HEAP, at - HEAP + size) < 0]
+        spans += [(at, at + 8) for at in words if self.filled.find(0, at - HEAP, at - HEAP + 8) < 0]
+        for hook in self.heap_watch:
+            inside.uclib.uc_hook_del(self.uc._uch, hook)
+        self.heap_watch, start = [], HEAP
+        for at, end in [*sorted(spans), (HEAP + HEAP_SIZE, 0)]:
+            if start < at:
+                self.heap_watch.append(self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, start, at - 1))
+            start = end
 
     def _is_guard(self, pc):
         """Whether the read at `pc` is of the flags a function keeps for its own statics: `if (!(flags & 1)) { flags |= 1`."""

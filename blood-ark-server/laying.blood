@@ -125,7 +125,16 @@ priv fn ArkServer.has_mate(srv: ArkServer, i: u64, range: f32) -> bool {
     false
 }
 
-/// A grown tame of a kind with sexes has the mate boost while one of the other sex is near.
+/// A creature looks for a mate as it strikes and as it is struck, wild or tame.
+/// @derived ShooterGameServer.pdb UPrimalAIStateDinoMeleeState::DoMeleeAttackTrace (0x004009d0), APrimalDinoCharacter::AdjustDamage (0x006962f0) call UpdateMateBoost
+fn ArkServer.mates_before_blow(mut srv: ArkServer, i: u64) {
+    let species = srv.gameplay.species_id[i].to_u64()
+    if srv.actors.kind[i] == KIND_PLAYER || species >= srv.laying.facts.len() { return }
+    let .Some(f) = srv.laying.facts[species].clone() else { return }
+    srv.look_for_mate(i, f)
+}
+
+/// A grown creature of a kind with sexes has the mate boost while one of the other sex is near.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateMateBoost (0x00695cd0) bUsesGender, bIsBaby, MateBoostRange, bPreventMateBoost
 fn ArkServer.look_for_mate(mut srv: ArkServer, i: u64, f: LayFacts) {
     let boosted = f.uses_gender && srv.gameplay.is_baby[i] == 0u8 && srv.rule_value("PreventMateBoost") == 0.0f32 && srv.has_mate(i, f.mate_range)
@@ -205,11 +214,8 @@ pub fn ArkServer.step_laying(mut srv: ArkServer) needs { std.sys.Fs } {
         srv.look_for_mate(i, f)
         srv.try_lay(i, f)
         if f.dung_max > 0.0f32 {
-            let eaten = srv.gameplay.food_drain_rate[i] * srv.multipliers.food_drain_mult
-            let left = srv.gameplay.poop_in[i] - eaten
-            if left > 0.0f32 {
-                srv.gameplay.poop_in[i] = left
-            } else {
+            // Its body counts what it burns down to nothing (`creature_lives`).
+            if srv.gameplay.poop_in[i] <= 0.0f32 {
                 let roll = ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(668265263u32) ^ i.to_u32())
                 srv.gameplay.poop_in[i] = f.dung_min + (f.dung_max - f.dung_min) * roll
                 srv.drop_dung(i, srv.gameplay.ai[i].poop_item)

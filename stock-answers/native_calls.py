@@ -1,0 +1,68 @@
+"""Observe calls in the shared x64 emulator. A block ends at a transfer, the next begins at its actual target."""
+from functools import lru_cache
+
+from iced_x86 import Decoder, FlowControl
+from ark_image import BASE, TRAPS, XMM, Unanswered
+from native_program import signature
+from script_questions import quoted
+
+
+class Calls:
+    def __init__(self, program, frame):
+        self.frame = frame
+        self.p = program
+        self.a = program.a
+        self.reset()
+
+    def reset(self):
+        self.last = None
+        self.heard = []
+
+    @lru_cache(maxsize=65536)
+    def transfer(self, address, length):
+        end = None
+        for op in Decoder(64, self.a.read(address, length), ip=address):
+            end = op.flow_control
+        return end
+
+    def block(self, address, length):
+        last, self.last = self.last, (address, length)
+        if last is None or last[0] >= TRAPS:
+            return
+        how = self.transfer(*last)
+        dest = self.p.names.get(address-BASE)
+        if how not in (FlowControl.CALL, FlowControl.INDIRECT_CALL):
+            if how not in (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.INDIRECT_BRANCH) or not dest:
+                return
+        if len(self.heard) >= 128:
+            raise Unanswered("more than 128 calls")
+        if not dest:
+            if address >= TRAPS and (i := (address-TRAPS)//16) < len(self.a.traps):
+                if "!" in self.a.traps[i]:
+                    # The trap records the arguments and response in order.
+                    return
+                raise Unanswered("external " + self.a.traps[i])
+            raise Unanswered("no call signature for " + self.a.name_of(address))
+        name, symbol = self.p.callee(address-BASE, self.frame)
+        if name == "FDebug::AssertFailed":
+            # The assertion text is game code. Only its location belongs in a report.
+            raise Unanswered("ARK assertion in " + self.a.name_of(last[0]))
+        try:
+            sig = signature(self.p.signatures.get(symbol, ""))
+        except Unanswered:
+            raise Unanswered("no call signature for " + name) from None
+        args = self.arguments(sig)
+        self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
+
+    def arguments(self, sig):
+        # Capture the actual ABI slots now, before the callee reuses any register.
+        kinds = ["this *"] if sig.member else []
+        if self.frame.storage(sig):
+            kinds.append("result *")
+        kinds.extend(sig.params)
+        for i, t in enumerate(kinds):
+            value = self.a.uc.reg_read(XMM[i]) if i < 4 and t in ("float", "double") else self.a.arg(i)
+            n = self.frame.size(t)
+            if n not in (1, 2, 4, 8):
+                t, n = t + " &", 8
+            yield self.frame.describe(t, value & ((1 << (8*n))-1))

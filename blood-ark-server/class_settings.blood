@@ -202,6 +202,14 @@ fn enum_word(name: str) -> str {
     name[at + 2u64..name.len()].clone()
 }
 
+/// A native class by itself.
+/// @derived ShooterGameServer.pdb UObject constructors
+fn native_settings(name: str) -> ClassSettings {
+    let s = ClassSettings { package: "", native: name.clone(), line: Vec.new<str>(), values: Map.new() }
+    s.add_native(name)
+    s
+}
+
 /// Reads the class in `package`: the native class under it first, then each Blueprint from the oldest on.
 /// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance; ShooterGameServer.pdb UObject constructors
 fn read_class_settings(roots: ArkMapRoots, package: str) -> ClassSettings needs { std.sys.Fs } {

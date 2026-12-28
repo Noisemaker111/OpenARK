@@ -304,6 +304,12 @@ priv fn ArkServer.change_account_name(mut srv: ArkServer, pi: u64, name: str) {
 /// One changed value of a player's state, told to everyone who has it.
 /// @derived ShooterGameServer.pdb AActor::ForceNetUpdate of the APlayerState, bAlwaysRelevant
 fn ArkServer.tell_player_state(mut srv: ArkServer, pi: u64, name: str, move value: RepPropValue) {
+    srv.tell_player_fields(pi, [(name.clone(), move value)].to_vec())
+}
+
+/// Send related changes together so observers never see half a new identity.
+fn ArkServer.tell_player_fields(mut srv: ArkServer, pi: u64, changes: Vec<(str, RepPropValue)>) {
+    if changes.is_empty() { return }
     let state = srv.peers[pi].ps_guid
     for q in 0..srv.peers.len() {
         if srv.peers[q].handshake.state != .Joined { continue }
@@ -312,7 +318,9 @@ fn ArkServer.tell_player_state(mut srv: ArkServer, pi: u64, name: str, move valu
         } else { .None } }
         if q != pi && at.is_none() { continue }
         let vals = if at is .Some(k) { srv.peers[q].view.players[k].rep_state.values.clone() } else { srv.peers[q].ps_channel.rep_state.values.clone() }
-        let _ = srv.layout_ps.set_by_name(mut vals, name, value.clone())
+        for i in 0..changes.len() {
+            let _ = srv.layout_ps.set_by_name(mut vals, changes[i].0, changes[i].1.clone())
+        }
         let spawn = ActorSpawnHeader.stably_named(state)
         let flags = ReplicationFlags { net_initial: false, net_owner: q == pi, net_simulated: q != pi, rep_physics: false }
         if (try {
@@ -321,7 +329,7 @@ fn ArkServer.tell_player_state(mut srv: ArkServer, pi: u64, name: str, move valu
             } else {
                 srv.peers[q].ps_channel.replicate_properties(spawn, Vec.new<NetworkGuid>(), srv.layout_ps, vals, flags, mut srv.peers[q].package_map, srv.guid_cache)?
             }
-        } catch { NetError { detail } => { srv.not_1to1("player-state-not-told:$name", detail); .None } }) is .Some((b, ex)) { let _ = srv.queue_peer_bunch(q, move b, ex) }
+        } catch { NetError { detail } => { srv.not_1to1("player-state-not-told:${changes[0].0}", detail); .None } }) is .Some((b, ex)) { let _ = srv.queue_peer_bunch(q, move b, ex) }
     }
 }
 

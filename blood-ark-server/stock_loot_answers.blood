@@ -1,0 +1,53 @@
+namespace blood_ark_server
+
+priv fn unrolled() -> (str, Vec<LootPick>) { ("", Vec.new<LootPick>()) }
+
+struct AskedLoot {
+    subject: str = ""
+    rules: LootRules = LootRules.new()
+    /// Later questions can ask for other items of the same crate.
+    rolled: (str, Vec<LootPick>) = unrolled()
+}
+
+/// Everything a crate that holds one set or list puts in itself, and item `nth` of it, as `stock-answers/content_questions.py` lists its numbers.
+fn AskedContent.given(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.loot.subject != q.subject {
+        c.loot.subject = q.subject.clone()
+        let s = read_class_settings(c.roots, q.subject)
+        c.loot.rules.sets = if s.value("ItemSet") is .Some(one) { [read_set(one)].to_vec() } else { read_sets(c.roots, s.list("ItemSets")) }
+    }
+    let asked = "${q.subject} ${q.inputs[0]}"
+    if c.loot.rolled.0 != asked {
+        c.loot.rules.min_sets = answer_int(q.inputs[1]).to_f32()
+        c.loot.rules.max_sets = c.loot.rules.min_sets
+        c.loot.rules.sets_without_replacement = answer_int(q.inputs[0]) % 2i64 == 1i64
+        c.loot.rules.min_quality = answer_f32(q.inputs[2])
+        c.loot.rules.max_quality = answer_f32(q.inputs[3])
+        c.loot.rules.amount = answer_f32(q.inputs[4])
+        c.loot.rules.even = answer_f32(q.inputs[5])
+        let dice = answer_int(q.inputs[0]).to_u64()
+        c.loot.rolled = (move asked, c.loot.rules.roll(1.0f32, mut dice))
+    }
+    let given = c.loot.rolled.1
+    let order = 0u64
+    for i in 0..given.len() { order = (order + (i + 1u64) * name_number(given[i].package).to_u64()) % 1000003u64 }
+    let nth = answer_int(q.inputs[6]).to_u64()
+    if nth >= given.len() { return [given.len().to_f32(), order.to_f32(), 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32] }
+    let g = given[nth]
+    let class = c.book.classes[c.book.find(c.roots, g.package)]
+    [given.len().to_f32(), order.to_f32(), 1.0f32, name_number(g.package), g.quality, g.min_random_quality, 0.0f32, one_if(g.blueprint && can_be_blueprint(class)), one_if(g.never_ground || class.on("bForcePreventGrinding")), g.stat_clamps, 1.0f32]
+}
+
+const HEXAGON_TRADE: str = "AShooterCharacter::ServerRequestHexagonTrade_Implementation"
+
+/// What asking for an offer comes to. One that acts by its own script is not asked about, so nothing here stands for it.
+fn bought(o: TradeOption, q: StockAnswer) -> Vec<f32> {
+    let (have, times) = (answer_int(q.inputs[0]).to_i32(), answer_int(q.inputs[1]).to_i32())
+    if o.asks_allowed || o.asks_cost || o.acts_itself { return [std.f32.NAN, std.f32.NAN, std.f32.NAN, std.f32.NAN] }
+    if !o.may_be_asked(times, q.inputs[3] == "1") { return [have.to_f32(), 0.0f32, 0.0f32, 0.0f32] }
+    match sale(have, o.cost, times, answer_f32(q.inputs[2])) {
+        .Left { hexagons } => [hexagons.to_f32(), if o.item.is_empty() { 0.0f32 } else { name_number(o.item) }, o.gives(times).to_f32(), 0.0f32]
+        .TooDear => [have.to_f32(), 0.0f32, 0.0f32, 0.0f32]
+        .NoneLeft => [have.to_f32(), 0.0f32, 0.0f32, 1.0f32]
+    }
+}

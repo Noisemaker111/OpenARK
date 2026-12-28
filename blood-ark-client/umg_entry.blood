@@ -220,18 +220,15 @@ pub fn umg_set_entry(mut doc: UmgDocument, root: u64, id: u64, live: UmgEntryLiv
 /// @derived UCustomCanvasWidget::DrawWidget (ShooterGame.pdb)
 priv struct EntryPen {
     canvas: UmgCanvas
-    z: i32
     tint: UmgColor
     text_color: UmgColor
     font: Option<u64>
 }
 
 /// @derived FCanvas::DrawTile (ShooterGame.pdb)
-priv fn umg_entry_tile(mut quads: Vec<UmgDrawQuad>, pen: EntryPen, package: str, inset: f32, color: UmgColor, content_root: str, mut bank: UmgAssetBank) needs { std.sys.Fs } {
-    let slot: Option<u32> = if package.is_empty() { .Some(bank.white_tex_slot) } else { bank.get_or_load_texture(content_root, package, false) }
-    let .Some(tex) = slot else { return }
+priv fn umg_entry_tile(mut parts: Vec<UmgCanvasPart>, pen: EntryPen, package: str, inset: f32, color: UmgColor) {
     let c = pen.canvas
-    umg_canvas_tile(mut quads, pen.z, c, tex, c.w * inset, c.h * inset, c.w * (1.0f32 - 2.0f32 * inset), c.h * (1.0f32 - 2.0f32 * inset), color)
+    parts.push(umg_canvas_picture(package, c.w * inset, c.h * inset, c.w * (1.0f32 - 2.0f32 * inset), c.h * (1.0f32 - 2.0f32 * inset), color))
 }
 
 /// @derived UCanvas::DrawTextA, UCanvas::DrawTextCentered (ShooterGame.pdb)
@@ -245,15 +242,15 @@ priv fn umg_entry_wrapped(s: UmgEntryStyle, c: UmgCanvas, x: f32, y: f32, scale_
 }
 
 /// @derived UDataListEntryButton::DrawWidget (ShooterGame.pdb)
-priv fn umg_entry_words(mut quads: Vec<UmgDrawQuad>, pen: EntryPen, text: str, at: UmgCanvasText, color: UmgColor, bank: UmgAssetBank) {
+priv fn umg_entry_words(mut parts: Vec<UmgCanvasPart>, pen: EntryPen, text: str, at: UmgCanvasText, color: UmgColor) {
     let .Some(fi) = pen.font else { return }
     if text.is_empty() { return }
-    umg_canvas_text(mut quads, pen.z, pen.canvas, text, bank.fonts[fi], fi, bank, at, color)
+    parts.push(UmgCanvasPart.Words { text: text.clone(), font: fi, at, color })
 }
 
 /// The tile, the thing's picture and its name, and what marks the chosen one.
 /// @derived UDataListEntryButton::DrawWidget (ShooterGame.pdb)
-priv fn umg_draw_entry_base(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: UmgEntryStyle, pen: EntryPen, content_root: str, mut bank: UmgAssetBank) needs { std.sys.Fs } {
+priv fn umg_draw_entry_base(mut parts: Vec<UmgCanvasPart>, n: UmgWidgetNode, s: UmgEntryStyle, pen: EntryPen, content_root: str, mut bank: UmgAssetBank) needs { std.sys.Fs } {
     let c = pen.canvas
     let ground = UmgColor.mul(pen.tint, if s.use_selected_background && n.is_selected { s.selected_background } else { s.background })
     let icon_tint = pen.tint
@@ -264,15 +261,15 @@ priv fn umg_draw_entry_base(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: Um
         ground = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, pen.tint.a)
         if n.is_selected && e.learned { icon_tint = UmgColor.rgba(1.5f32, 1.5f32, 1.5f32, pen.tint.a) }
     }
-    umg_entry_tile(mut quads, pen, picture, 0.0f32, ground, content_root, mut bank)
+    umg_entry_tile(mut parts, pen, picture, 0.0f32, ground)
     if n.entry_live is .Some(l) {
         if n.is_disabled && !s.disabled_icon.package.is_empty() {
-            umg_entry_tile(mut quads, pen, s.disabled_icon.package, 0.0f32, icon_tint, content_root, mut bank)
+            umg_entry_tile(mut parts, pen, s.disabled_icon.package, 0.0f32, icon_tint)
         } else if !l.icon.is_empty() {
-            umg_entry_tile(mut quads, pen, l.icon, if l.engram.is_some() { 0.1f32 } else { 0.0f32 }, icon_tint, content_root, mut bank)
+            umg_entry_tile(mut parts, pen, l.icon, if l.engram.is_some() { 0.1f32 } else { 0.0f32 }, icon_tint)
         }
         if s.allow_extra_icon {
-            for i in 0u64..l.extra_icons.len() { umg_entry_tile(mut quads, pen, l.extra_icons[i], 0.0f32, icon_tint, content_root, mut bank) }
+            for i in 0u64..l.extra_icons.len() { umg_entry_tile(mut parts, pen, l.extra_icons[i], 0.0f32, icon_tint) }
         }
         let color = pen.text_color
         color.a *= pen.tint.a
@@ -290,32 +287,32 @@ priv fn umg_draw_entry_base(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: Um
         let words = if s.provider_text && !l.text.is_empty() { l.text.clone() } else { l.name.clone() }
         let (sx, sy) = (s.text_scale_x, s.text_scale_y)
         if s.wrap_text {
-            umg_entry_words(mut quads, pen, words, umg_entry_wrapped(s, c, c.w * 0.5f32, s.text_y, sx, sy, s.text_center_x, !s.text_center_y), color, bank)
-            umg_entry_words(mut quads, pen, cost, umg_entry_wrapped(s, c, c.w * 0.5f32, 12.0f32, sx * 1.35f32, sy * 1.35f32, s.text_center_x, !s.text_center_y), color, bank)
+            umg_entry_words(mut parts, pen, words, umg_entry_wrapped(s, c, c.w * 0.5f32, s.text_y, sx, sy, s.text_center_x, !s.text_center_y), color)
+            umg_entry_words(mut parts, pen, cost, umg_entry_wrapped(s, c, c.w * 0.5f32, 12.0f32, sx * 1.35f32, sy * 1.35f32, s.text_center_x, !s.text_center_y), color)
         } else {
-            umg_entry_words(mut quads, pen, words, umg_entry_line(c.w * 0.5f32, s.text_y, sx, sy, s.text_center_x, false, false), color, bank)
-            umg_entry_words(mut quads, pen, cost, umg_entry_line(c.w * 0.5f32, 12.0f32, sx * 1.35f32, sy * 1.35f32, s.text_center_x, false, false), color, bank)
+            umg_entry_words(mut parts, pen, words, umg_entry_line(c.w * 0.5f32, s.text_y, sx, sy, s.text_center_x, false, false), color)
+            umg_entry_words(mut parts, pen, cost, umg_entry_line(c.w * 0.5f32, 12.0f32, sx * 1.35f32, sy * 1.35f32, s.text_center_x, false, false), color)
         }
     } else if s.use_text {
         let color = UmgColor.mul(pen.tint, pen.text_color)
         let (sx, sy, cx, cy) = (s.text_scale_x, s.text_scale_y, s.text_center_x, s.text_center_y)
         // ARK prints a wrapped text a second time, in one line.
-        if s.wrap_text { umg_entry_words(mut quads, pen, s.text, umg_entry_wrapped(s, c, s.text_x, s.text_y, sx, sy, cx, cy), color, bank) }
+        if s.wrap_text { umg_entry_words(mut parts, pen, s.text, umg_entry_wrapped(s, c, s.text_x, s.text_y, sx, sy, cx, cy), color) }
         let at = if cx || cy { umg_entry_line(c.w * 0.5f32, c.h * 0.5f32, sx, sy, cx, cy, false) } else { umg_entry_line(s.text_x, s.text_y, sx, sy, false, false, false) }
-        umg_entry_words(mut quads, pen, s.text, at, color, bank)
+        umg_entry_words(mut parts, pen, s.text, at, color)
     }
     if !n.is_selected { return }
     let white = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, pen.tint.a)
     if !s.selected_icon.package.is_empty() {
-        umg_entry_tile(mut quads, pen, s.selected_icon.package, 0.0f32, white, content_root, mut bank)
+        umg_entry_tile(mut parts, pen, s.selected_icon.package, 0.0f32, white)
     } else if !s.use_selected_background && bank.get_or_load_font(content_root, "/Engine/EngineFonts/SmallFont") is .Some(fi) {
         let at = umg_entry_line(0.0f32, 0.0f32, 1.2f32, 1.2f32, false, false, false)
-        umg_canvas_text(mut quads, pen.z, c, "SELECTED", bank.fonts[fi], fi, bank, at, white)
+        parts.push(UmgCanvasPart.Words { text: "SELECTED", font: fi, at, color: white })
     }
 }
 
 /// @derived UDataListEntryButton_PrimalFolder::DrawWidget_NewPath, UDataListEntryButton_PrimalFolder::DrawWidget_OldPath (ShooterGame.pdb)
-priv fn umg_draw_entry_folder(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: UmgEntryStyle, pen: EntryPen, content_root: str, mut bank: UmgAssetBank) needs { std.sys.Fs } {
+priv fn umg_draw_entry_folder(mut parts: Vec<UmgCanvasPart>, n: UmgWidgetNode, s: UmgEntryStyle, pen: EntryPen, bank: UmgAssetBank) {
     let c = pen.canvas
     let ground = UmgColor.mul(pen.tint, s.background)
     if s.folder_new_path {
@@ -325,10 +322,10 @@ priv fn umg_draw_entry_folder(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: 
             UMG_FOLDER_NORMAL => set.normal.package.clone()
             _ => set.custom.package.clone()
         }
-        if !package.is_empty() { umg_entry_tile(mut quads, pen, package, 0.0f32, ground, content_root, mut bank) }
+        if !package.is_empty() { umg_entry_tile(mut parts, pen, package, 0.0f32, ground) }
         return
     }
-    if !s.folder_icon.package.is_empty() { umg_entry_tile(mut quads, pen, s.folder_icon.package, 0.0f32, ground, content_root, mut bank) }
+    if !s.folder_icon.package.is_empty() { umg_entry_tile(mut parts, pen, s.folder_icon.package, 0.0f32, ground) }
     let name = if n.entry_live is .Some(l) { l.name.clone() } else { s.folder_name.clone() }
     if s.folder_kind != UMG_FOLDER_BACK && pen.font is .Some(fi) {
         let color = UmgColor.mul(pen.tint, pen.text_color)
@@ -336,19 +333,19 @@ priv fn umg_draw_entry_folder(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: 
         if s.folder_kind == UMG_FOLDER_NORMAL {
             let font = bank.fonts[fi]
             let (shown, _) = umg_canvas_fit(font, name, umg_canvas_line_width(font, name, 1.0f32), c.w + s.text_clip, k, 0u64)
-            umg_entry_words(mut quads, pen, shown, umg_entry_line(c.w * 0.5f32, c.h - 0.2f32 * c.h, k, k, true, true, false), color, bank)
+            umg_entry_words(mut parts, pen, shown, umg_entry_line(c.w * 0.5f32, c.h - 0.2f32 * c.h, k, k, true, true, false), color)
         } else {
-            umg_entry_words(mut quads, pen, name, umg_entry_wrapped(s, c, c.w * 0.5f32, c.h * 0.5f32, k, k, true, true), color, bank)
+            umg_entry_words(mut parts, pen, name, umg_entry_wrapped(s, c, c.w * 0.5f32, c.h * 0.5f32, k, k, true, true), color)
         }
     }
     if n.is_selected && !s.selected_icon.package.is_empty() {
-        umg_entry_tile(mut quads, pen, s.selected_icon.package, 0.0f32, UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, pen.tint.a), content_root, mut bank)
+        umg_entry_tile(mut parts, pen, s.selected_icon.package, 0.0f32, UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, pen.tint.a))
     }
 }
 
 /// The texts of a row, on top of the button every entry has.
 /// @derived UAllPaintingsEntryButton::DrawWidget, UAllPlayersEntryButton::DrawWidget, UAdminPlayerInfoEntryButton::DrawWidget, UServerInfoInfoEntryButton::DrawWidget, UCheatFunctionInfoEntryButton::DrawWidget (ShooterGame.pdb)
-priv fn umg_draw_entry_row(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: UmgEntryStyle, pen: EntryPen, bank: UmgAssetBank) {
+priv fn umg_draw_entry_row(mut parts: Vec<UmgCanvasPart>, n: UmgWidgetNode, s: UmgEntryStyle, pen: EntryPen, bank: UmgAssetBank) {
     let .Some(l) = n.entry_live else { return }
     let .Some(fi) = pen.font else { return }
     if l.columns.is_empty() { return }
@@ -360,12 +357,12 @@ priv fn umg_draw_entry_row(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: Umg
     let wide = umg_canvas_line_width(font, first, 1.0f32)
     let y = c.h * 0.3f32
     match n.class_name {
-        "AllPaintingsEntryButton" => umg_entry_words(mut quads, pen, first, umg_entry_line(c.w * 0.35f32, c.h * 0.5f32, sx, sy, true, true, false), color, bank)
+        "AllPaintingsEntryButton" => umg_entry_words(mut parts, pen, first, umg_entry_line(c.w * 0.35f32, c.h * 0.5f32, sx, sy, true, true, false), color)
         "AllPlayersEntryButton" => {
             let at = umg_entry_line(c.w * 0.3f32, std.f32.trunc(c.h * 0.5f32), sx, sy, true, true, false)
-            umg_entry_words(mut quads, pen, umg_entry_short(first, 33u64), at, l.team_color, bank)
+            umg_entry_words(mut parts, pen, umg_entry_short(first, 33u64), at, l.team_color)
             at.x = c.w * 0.75f32
-            if l.columns.len() > 1u64 { umg_entry_words(mut quads, pen, umg_entry_short(l.columns[1u64], 25u64), at, l.team_color, bank) }
+            if l.columns.len() > 1u64 { umg_entry_words(mut parts, pen, umg_entry_short(l.columns[1u64], 25u64), at, l.team_color) }
         }
         "AdminPlayerInfoEntryButton" => {
             // The account's name, the survivor's and the number they are linked with.
@@ -377,23 +374,23 @@ priv fn umg_draw_entry_row(mut quads: Vec<UmgDrawQuad>, n: UmgWidgetNode, s: Umg
             let k = if number.is_empty() { 1.0f32 } else { 0.8f32 }
             let at = umg_entry_line(c.w * 0.05f32, y, sx * k, sy * k, false, false, true)
             if !survivor.is_empty() {
-                umg_entry_words(mut quads, pen, known, at, color, bank)
+                umg_entry_words(mut parts, pen, known, at, color)
                 at.x = c.w * (if number.is_empty() { 0.6f32 } else { 0.3f32 })
             }
-            umg_entry_words(mut quads, pen, account, at, color, bank)
+            umg_entry_words(mut parts, pen, account, at, color)
             at.x = c.w * (if survivor.is_empty() { 0.3f32 } else { 0.8f32 })
-            umg_entry_words(mut quads, pen, number, at, color, bank)
+            umg_entry_words(mut parts, pen, number, at, color)
         }
         "ServerInfoInfoEntryButton" => {
             let (shown, _) = umg_canvas_fit(font, first, wide, c.w / 2.5f32 + s.text_clip, s.folder_font_scale, 0u64)
             let at = umg_entry_line(c.w * 0.05f32, y, sx, sy, false, false, true)
-            umg_entry_words(mut quads, pen, shown, at, color, bank)
+            umg_entry_words(mut parts, pen, shown, at, color)
             at.x = (0.8f32 - s.text_clip) * c.w
-            if l.columns.len() > 1u64 { umg_entry_words(mut quads, pen, l.columns[1u64], at, color, bank) }
+            if l.columns.len() > 1u64 { umg_entry_words(mut parts, pen, l.columns[1u64], at, color) }
         }
         _ => {
             let (shown, _) = umg_canvas_fit(font, first, wide, std.f32.trunc(c.w / 3.0f32) + s.text_clip, s.folder_font_scale, 0u64)
-            umg_entry_words(mut quads, pen, shown, umg_entry_line(c.w * 0.05f32, y, sx, sy, false, false, true), color, bank)
+            umg_entry_words(mut parts, pen, shown, umg_entry_line(c.w * 0.05f32, y, sx, sy, false, false, true), color)
         }
     }
 }
@@ -404,29 +401,18 @@ priv fn umg_entry_short(text: str, most: u64) -> str {
     if start.len() < text.len() { "$start..." } else { start }
 }
 
-/// Draws an entry button. The pictures of its button style are never drawn: ARK's canvas takes their place.
+/// What an entry button puts on its canvas. The pictures of its button style are never drawn: ARK's canvas takes their place.
 /// @derived SCustomCanvasWidget::OnPaint, UDataListEntryButton::DrawWidget (ShooterGame.pdb)
-pub fn umg_draw_entry(
-    n: UmgWidgetNode,
-    rect: UmgRect,
-    z: i32,
-    tint: UmgColor,
-    scale: f32,
-    content_root: str,
-    mut bank: UmgAssetBank,
-    mut quads: Vec<UmgDrawQuad>,
-    clip: UmgRect,
-) needs { std.sys.Fs } {
-    let .Some(s) = n.entry else { return }
+fn umg_entry_parts(n: UmgWidgetNode, canvas: UmgCanvas, tint: UmgColor, content_root: str, mut bank: UmgAssetBank) -> Vec<UmgCanvasPart> needs { std.sys.Fs } {
+    let parts = Vec.new<UmgCanvasPart>()
+    let .Some(s) = n.entry else { return parts }
     let (own, text_color) = umg_entry_tint(s, n.entry_live, !n.is_disabled, tint)
-    let pen = EntryPen {
-        canvas: umg_canvas(rect, scale, clip.intersect(rect)), z, tint: own, text_color,
-        font: bank.get_or_load_font(content_root, s.text_font.package),
-    }
+    let pen = EntryPen { canvas, tint: own, text_color, font: bank.get_or_load_font(content_root, s.text_font.package) }
     if n.class_name == "DataListEntryButton_PrimalFolder" {
-        umg_draw_entry_folder(mut quads, n, s, pen, content_root, mut bank)
-        return
+        umg_draw_entry_folder(mut parts, n, s, pen, bank)
+        return parts
     }
-    umg_draw_entry_base(mut quads, n, s, pen, content_root, mut bank)
-    if n.class_name.ends_with("EntryButton") { umg_draw_entry_row(mut quads, n, s, pen, bank) }
+    umg_draw_entry_base(mut parts, n, s, pen, content_root, mut bank)
+    if n.class_name.ends_with("EntryButton") { umg_draw_entry_row(mut parts, n, s, pen, bank) }
+    parts
 }

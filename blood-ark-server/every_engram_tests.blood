@@ -1,0 +1,30 @@
+/// Every engram the game and its mods list can be learned, whether or not the catalog has a number for its item.
+namespace blood_ark_server
+
+@tag("game-files")
+test "an engram whose item is not in the catalog is learned like any other, and a mod's own once the mod is loaded" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Scholar")
+        let basket = srv.item_guids.kind_of_class("PrimalItemStructure_FishBasket_C")
+        assert basket > MAX_ITEM_KIND
+        srv.engrams.map_groups = 0i32
+        assert srv.engrams.check_unlock(basket, 12u16, Vec.new<u16>(), 0i32) == .Ok(6i32)
+        assert srv.engrams.check_unlock(basket, 11u16, Vec.new<u16>(), 0i32) is .Err(_)
+        // One that has to be known first is outside the catalog too.
+        let battery = srv.item_guids.kind_of_class("PrimalItem_ChargeBattery_C")
+        let stick = srv.item_guids.kind_of_class("PrimalItem_GlowStick_C")
+        assert srv.engrams.check_unlock(battery, 70u16, [stick].to_vec(), 0i32) == .Ok(22i32)
+        assert srv.engrams.check_unlock(battery, 70u16, Vec.new<u16>(), 0i32) is .Err(_)
+        // What was given beyond what the levels pay for is owed.
+        assert srv.engrams.free_points(0u16, [basket].to_vec(), 0i32) == -6i32
+
+        let own = srv.engrams.entries.len()
+        let _ = srv.load_workshop_mods("", srv.dino_registry.roots.content_root.clone(), "731604991,761535755")
+        assert srv.engrams.entries.len() > own + 400u64
+        let bench = srv.item_guids.kind_of_class("PrimalItemStructure_SPlusCraftingStation_C")
+        assert bench != ITEM_NONE && srv.engrams.index_of(bench).is_some()
+        // An engram a mod puts in another's place stands where that one stood, and teaches the same item.
+        let .Some(bullet) = srv.engrams.index_of(item_kind_from_blueprint_name("PrimalItemAmmo_AdvancedBullet_C")) else { assert false; return }
+        assert bullet < own && srv.engrams.entries[bullet].package.starts_with("/Game/Mods/UltraStacks/")
+    }
+}

@@ -304,7 +304,31 @@ pub fn ArkServer.handle_create_survivor_rpc(mut srv: ArkServer, pi: u64, rpc: De
     let chosen = if fields[17] is .Str { v } { v.clone() } else { "" }
     let .Int32 { v: zone } = fields[40] else { return true }
     let .Some((pt, yaw)) = srv.start_point(0i32, zone) else { return true }
-    if !chosen.is_empty() && ai < srv.metadata.len() { srv.metadata[ai].player_name = move chosen }
+    if !chosen.is_empty() && ai < srv.metadata.len() { srv.metadata[ai].player_name = chosen.clone() }
+    if srv.creating.contains(ai) {
+        let sid = srv.peers[pi].handshake.steam_id
+        let user = srv.peers[pi].handshake.player_name.clone()
+        let survivor = srv.player_id(pi).to_u64()
+        let character = if chosen.is_empty() { user.clone() } else { chosen.clone() }
+        let .Bool { v: female } = fields[0] else { return true }
+        let profile = ArkProfile.new_minimal("$sid", survivor, user.clone(), character.clone(), .None, srv.a2s_state.map_name)
+        profile.set_creation(female, zone) catch { SaveError { detail } => { srv.not_1to1("create-profile", detail); return true } }
+        srv.profiles.insert(sid, move profile)
+        srv.assign_player_team(pi, ai)
+        srv.tell_player_fields(pi, [
+            ("TargetingTeam", RepPropValue.Int32 { v: srv.gameplay.targeting_team[ai] }),
+            ("MyPlayerDataStruct.PlayerDataID", RepPropValue.UInt64 { v: survivor }),
+            ("MyPlayerDataStruct.UniqueID", RepPropValue.UniqueNetId { v: .Some("$sid") }),
+            ("MyPlayerDataStruct.PlayerName", RepPropValue.Str { v: move user }),
+            ("MyPlayerDataStruct.PlayerCharacterName", RepPropValue.Str { v: move character }),
+            ("MyPlayerDataStruct.bIsFemale", RepPropValue.Bool { v: female }),
+            ("MyPlayerDataStruct.PlayerSpawnRegionIndex", RepPropValue.Int32 { v: zone }),
+            ("MyPlayerDataStruct.bFirstSpawned", RepPropValue.Bool { v: true }),
+        ].to_vec())
+        // UPrimalPlayerData::ApplyToPlayerState refreshes all ten groups before RestartPlayer.
+        srv.send_order_groups(pi)
+        srv.replicate_engram_state(pi)
+    }
     srv.keep_look(pi, fields.clone())
     srv.respawn_survivor(pi, pt, yaw)
     true

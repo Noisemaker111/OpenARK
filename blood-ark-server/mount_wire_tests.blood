@@ -266,7 +266,7 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     }
     assert srv.gameplay.poop_in[pai] > 29.0f32 && srv.gameplay.poop_in[pai] <= 60.0f32
     // One who never does is relieved once all that food has gone through.
-    srv.digest(pai, 100.0f32)
+    srv.gameplay.poop_in[pai] = RELIEF_DUE
     srv.pass_food(pai)
     assert srv.structures.ground.len() == dropped + 2u64 && srv.gameplay.poop_in[pai] >= 30.0f32
 

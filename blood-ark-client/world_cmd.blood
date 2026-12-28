@@ -117,7 +117,7 @@ priv fn LocalWorld.rows(w: LocalWorld, sess: LiveUdpSession) -> Vec<(str, str)> 
     let skeys = sess.structures.keys_view()
     for i in 0..skeys.len() {
         let .Some(s) = sess.structures.lookup(skeys[i]) else { continue }
-        if s.destroyed { continue }
+        if s.hidden { continue }
         world_row(mut rows, "structures.${drive_item_label(s.class_name)}", "id=${s.actor_guid} at=${s.px},${s.py},${s.pz} yaw=${s.yaw_deg} health=${s.health}/${s.max_health} active=${s.is_activated} open=${s.is_door_open} owner=${s.owner_name}")
     }
     let hour = if sess.server_day_time_secs is .Some(s) { "${server_day_secs_to_hours(s)}" } else { "unknown" }
@@ -166,6 +166,7 @@ priv fn LocalWorld.spend(mut w: LocalWorld, mut sess: LiveUdpSession, ns: u64) n
     let end = std.sys.Clock.now() + ns
     while std.sys.Clock.now() < end {
         w.follow(mut sess)
+        sess.learn_class(w.sc.dirs.content_root)
         w.run_mods(mut sess, [])
         std.sys.Clock.sleep(std.time.millis(5i64))
     }
@@ -175,13 +176,13 @@ priv fn LocalWorld.spend(mut w: LocalWorld, mut sess: LiveUdpSession, ns: u64) n
 /// @derived ShooterGame.pdb AShooterPlayerController::CheckCheatsPassword, APlayerController::ServerCheat
 priv fn LocalWorld.cheat(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) -> Result<str, str> needs { std.sys.Net, std.sys.Clock } {
     if !w.is_admin {
-        if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch(RPC_PC_CHECK_CHEATS_PASSWORD, w.password)) {
+        if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch("CheckCheatsPassword", w.password)) {
             return .Err("the password was not sent")
         }
         w.is_admin = true
     }
     let before = sess.rpc_events.console_lines.len()
-    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch(RPC_PC_SERVER_CHEAT, line)) {
+    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch("ServerCheat", line)) {
         return .Err("the command was not sent")
     }
     let end = std.sys.Clock.now() + WORLD_ANSWER_NS
@@ -299,7 +300,7 @@ priv fn LocalWorld.put(mut w: LocalWorld, mut sess: LiveUdpSession, spec: str) -
 /// @derived ShooterGame.pdb APlayerController::ServerCheat
 priv fn LocalWorld.say(mut w: LocalWorld, mut sess: LiveUdpSession, line: str) -> Result<str, str> needs { std.sys.Net } {
     w.heard = sess.rpc_events.local_commands.len()
-    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch(RPC_PC_SERVER_CHEAT, "arkmods $line")) { return .Err("the line was not sent") }
+    if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch("ServerCheat", "arkmods $line")) { return .Err("the line was not sent") }
     .Ok("")
 }
 
@@ -431,6 +432,7 @@ priv fn LocalWorld.do_step(mut w: LocalWorld, mut sess: LiveUdpSession, line: st
         for i in 0..sess.rpc_events.unread_classes.len() {
             out = "$out\nactors: this client keeps nothing of ${sess.rpc_events.unread_classes[i]}, so it is not drawn"
         }
+        sess.guid_cache.natives.for_each { made, class => if class.is_empty() { out = "$out\nactors: the values of $made are not taken in, its class is not in the game's files" } }
         return .Ok(out)
     }
     if head == "wait" {
@@ -497,7 +499,7 @@ priv fn LocalWorld.run_mods(mut w: LocalWorld, mut sess: LiveUdpSession, events:
     say.push(["frame", "${now.to_f64() / 1000.0}"].to_vec())
     w.mods.tell(mut w.view, say)
     for line in std.mem.take(mut w.view.send) {
-        if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch(RPC_PC_SERVER_CHEAT, line)) { w.gaps.record_and_print("mod", "a line a mod sends the server was not sent: $line") }
+        if !sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_console_rpc_bunch("ServerCheat", line)) { w.gaps.record_and_print("mod", "a line a mod sends the server was not sent: $line") }
     }
     for q in w.view.lacks { w.gaps.record_and_print("mod asked: $q", "a mod asked for $q, which this client does not have") }
 }
@@ -625,7 +627,7 @@ priv fn LocalWorld.place_actors(mut w: LocalWorld, sess: LiveUdpSession) needs {
     let skeys = sess.structures.keys_view()
     for i in 0..skeys.len() {
         let .Some(s) = sess.structures.lookup(skeys[i]) else { continue }
-        if !s.destroyed { put.push((s.class_name.clone(), math.Vec3.new(s.px, s.py, s.pz), s.yaw_deg)) }
+        if !s.hidden { put.push((s.class_name.clone(), math.Vec3.new(s.px, s.py, s.pz), s.yaw_deg)) }
     }
     for i in 0..put.len() {
         let (cls, at, yaw) = put[i]

@@ -156,6 +156,8 @@ priv fn quat_inverse(q: Quat) -> Quat {
     }
 }
 
+priv fn light_of(c: Value, part: str) -> f32 { std.f64.pow(c.get_struct_field(part).as_u8().to_f64() / 255.0f64, 2.2f64).to_f32() }
+
 priv fn finterp_to(current: f32, target: f32, dt: f32, speed: f32) -> f32 {
     if speed <= 0.0f32 { return target }
     let dist = target - current
@@ -510,40 +512,8 @@ pub fn call_math_ext_thunk(
                 .Some(.Vector(Vec3.new(cur.x + delta.x * s, cur.y + delta.y * s, cur.z + delta.z * s)))
             }
         }
-        "rinterpto" => {
-            let cur = arg_at(args, 0).as_rotator()
-            let tgt = arg_at(args, 1).as_rotator()
-            let dt = arg_at(args, 2).as_f32()
-            let spd = arg_at(args, 3).as_f32()
-            if spd <= 0.0f32 {
-                .Some(.Rotator(tgt))
-            } else {
-                let alpha = clamp_f32_safe(dt * spd, 0.0f32, 1.0f32)
-                let dp = normalize_axis(tgt.pitch - cur.pitch)
-                let dy = normalize_axis(tgt.yaw - cur.yaw)
-                let dr = normalize_axis(tgt.roll - cur.roll)
-                .Some(.Rotator(Rotator.new(
-                    normalize_axis(cur.pitch + dp * alpha),
-                    normalize_axis(cur.yaw + dy * alpha),
-                    normalize_axis(cur.roll + dr * alpha),
-                )))
-            }
-        }
-        "rinterpto_constant" => {
-            let cur = arg_at(args, 0).as_rotator()
-            let tgt = arg_at(args, 1).as_rotator()
-            let dt = arg_at(args, 2).as_f32()
-            let spd = arg_at(args, 3).as_f32()
-            let step = spd * dt
-            let dp = clamp_f32_safe(normalize_axis(tgt.pitch - cur.pitch), -step, step)
-            let dy = clamp_f32_safe(normalize_axis(tgt.yaw - cur.yaw), -step, step)
-            let dr = clamp_f32_safe(normalize_axis(tgt.roll - cur.roll), -step, step)
-            .Some(.Rotator(Rotator.new(
-                normalize_axis(cur.pitch + dp),
-                normalize_axis(cur.yaw + dy),
-                normalize_axis(cur.roll + dr),
-            )))
-        }
+        "rinterpto" => .Some(.Rotator(rotator_towards(arg_at(args, 0).as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32(), false)))
+        "rinterpto_constant" => .Some(.Rotator(rotator_towards(arg_at(args, 0).as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32(), arg_at(args, 3).as_f32(), true)))
         "cinterpto" => {
             let (r0, g0, b0, a0) = as_linear_color(arg_at(args, 0))
             let (r1, g1, b1, a1) = as_linear_color(arg_at(args, 1))
@@ -706,8 +676,8 @@ pub fn call_math_ext_thunk(
             .Some(.Rotator(quat_to_rotator(quat_mul(qb, qa))))
         }
         "negaterotator" => {
-            let r = arg_at(args, 0).as_rotator()
-            .Some(.Rotator(Rotator.new(-r.pitch, -r.yaw, -r.roll)))
+            // @derived ShooterGameServer.pdb UKismetMathLibrary::NegateRotator FRotator::GetInverse
+            .Some(.Rotator(quat_to_rotator(turned_back(rotator_to_quat(arg_at(args, 0).as_rotator())))))
         }
         "normalizeddeltarotator" => {
             let ra = arg_at(args, 0).as_rotator()
@@ -718,28 +688,8 @@ pub fn call_math_ext_thunk(
                 normalize_axis(ra.roll - rb.roll),
             )))
         }
-        "rlerp" => {
-            let ra = arg_at(args, 0).as_rotator()
-            let rb = arg_at(args, 1).as_rotator()
-            let alpha = arg_at(args, 2).as_f32()
-            let shortest = if args.len() > 3 { args[3].as_bool() } else { true }
-            let dp = if shortest { normalize_axis(rb.pitch - ra.pitch) } else { rb.pitch - ra.pitch }
-            let dy = if shortest { normalize_axis(rb.yaw - ra.yaw) } else { rb.yaw - ra.yaw }
-            let dr = if shortest { normalize_axis(rb.roll - ra.roll) } else { rb.roll - ra.roll }
-            .Some(.Rotator(Rotator.new(ra.pitch + dp * alpha, ra.yaw + dy * alpha, ra.roll + dr * alpha)))
-        }
-        "rotateangleaxis" => {
-            let vec = arg_at(args, 0).as_vector()
-            let (s, c) = std.f32.sin_cos(deg_to_rad(arg_at(args, 1).as_f32()))
-            let k = arg_at(args, 2).as_vector().normalized(1.0e-6f32)
-            let kv = k.cross(vec)
-            let kd = k.dot(vec)
-            .Some(.Vector(Vec3.new(
-                vec.x * c + kv.x * s + k.x * kd * (1.0f32 - c),
-                vec.y * c + kv.y * s + k.y * kd * (1.0f32 - c),
-                vec.z * c + kv.z * s + k.z * kd * (1.0f32 - c),
-            )))
-        }
+        "rlerp" => .Some(.Rotator(rotator_between(arg_at(args, 0).as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32(), args.len() < 4u64 || args[3].as_bool())))
+        "rotateangleaxis" => .Some(.Vector(turned_about(arg_at(args, 0).as_vector(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_vector())))
         "greatergreater_vectorrotator" => .Some(.Vector(rotate_vector_by_rotator(arg_at(args, 0).as_vector(), arg_at(args, 1).as_rotator())))
         "lessless_vectorrotator" => .Some(.Vector(unrotate_vector_by_rotator(arg_at(args, 0).as_vector(), arg_at(args, 1).as_rotator())))
         "projectvectorontoplane" => {
@@ -895,13 +845,11 @@ pub fn call_math_ext_thunk(
             let (r, g, b, al) = as_linear_color(arg_at(args, 0))
             .Some(make_color_u8(screen_byte(r), screen_byte(g), screen_byte(b), part_of_255(al)))
         }
+        // Brightness as light adds up, not as a screen shows it.
+        // @derived ShooterGameServer.exe UKismetMathLibrary::execConv_ColorToLinearColor FLinearColor::PowOneOver255Table
         "conv_colortolinearcolor" => {
             let c = arg_at(args, 0)
-            let rf = c.get_struct_field("R").as_u8().to_f32() / 255.0f32
-            let gf = c.get_struct_field("G").as_u8().to_f32() / 255.0f32
-            let bf = c.get_struct_field("B").as_u8().to_f32() / 255.0f32
-            let af = c.get_struct_field("A").as_u8().to_f32() / 255.0f32
-            .Some(make_linear_color(rf, gf, bf, af))
+            .Some(make_linear_color(light_of(c, "R"), light_of(c, "G"), light_of(c, "B"), c.get_struct_field("A").as_u8().to_f32() * 0.003921569f32))
         }
         "conv_vectortolinearcolor" => {
             let vec = arg_at(args, 0).as_vector()

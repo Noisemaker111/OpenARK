@@ -477,33 +477,6 @@ priv fn read_rotator_short_yaw(mut r: ClientBitReader, buf: [u8]) -> f32 fails {
     yaw
 }
 
-priv fn read_rep_movement_c(mut r: ClientBitReader, buf: [u8]) -> (f32, f32, f32, f32, f32, f32, f32) fails { ClientNetError } {
-    let comp_rot = r.read_bit(buf)?
-    let rep_phys = false
-    let comp_pitch = false
-    if !comp_rot {
-        let _sleep = r.read_bit(buf)?
-        rep_phys = r.read_bit(buf)?
-    } else {
-        comp_pitch = r.read_bit(buf)?
-    }
-    let (px, py, pz) = read_packed_vec3_c(mut r, buf, 20u32)?
-    let yaw_deg = if !comp_rot {
-        read_rotator_short_yaw(mut r, buf)?
-    } else {
-        let yb = r.read_u8(buf)?.to_i8()
-        if comp_pitch { let _ = r.read_u8(buf)? }
-        yb.to_f32() * (180.0f32 / 127.0f32)
-    }
-    let vel_hq = r.read_bit(buf)?
-    let vel_bits = if vel_hq { 20u32 } else { 11u32 }
-    let (vx, vy, vz) = read_packed_vec3_c(mut r, buf, vel_bits)?
-    if rep_phys {
-        let (_, _, _) = read_packed_vec3_c(mut r, buf, 20u32)?
-    }
-    (px, py, pz, yaw_deg, vx, vy, vz)
-}
-
 /// Client-side replicated `UPrimalCharacterStatusComponent` + `UPrimalInventoryComponent` values
 /// decoded directly from `ShooterCharacter` `UActorChannel` subobject blocks.
 @derive(Eq, Show)
@@ -614,12 +587,23 @@ pub fn ReplicatedPlayerStatus.to_hud_stats(st: ReplicatedPlayerStatus) -> Surviv
 pub struct ClientNetGuidCache {
     pub paths: Map<u32, str>
     pub outers: Map<u32, u32>
+    /// What each numbered object has said of itself.
+    pub said: WireSaid
+    /// What each actor, or part that came with its class, is made from.
+    pub made: Map<u32, str>
+    /// The class of ARK's behind each of those, nothing where the files do not tell.
+    pub natives: Map<str, str>
+    pub waiting: Vec<WireWaiting>
 }
 
 pub fn ClientNetGuidCache.new() -> ClientNetGuidCache {
     ClientNetGuidCache {
         paths: Map.new<u32, str>(),
         outers: Map.new<u32, u32>(),
+        said: WireSaid.new(),
+        made: Map.new<u32, str>(),
+        natives: Map.new<str, str>(),
+        waiting: Vec.new<WireWaiting>(),
     }
 }
 
@@ -702,297 +686,6 @@ priv fn read_netguid_export_block_c(
     count.to_u64()
 }
 
-priv fn read_net_name_c(mut r: ClientBitReader, buf: [u8]) -> str fails { ClientNetError } {
-    if r.read_bit(buf)? {
-        let idx = r.read_int_wrapped(buf, 0x19Bu32)?
-        "Hardcoded_$idx"
-    } else {
-        let s = r.read_fstring(buf)?
-        let _num = r.read_i32(buf)?
-        s
-    }
-}
-
-priv fn read_status_subobject_props(
-    mut r: ClientBitReader,
-    buf: [u8],
-    mut status: ReplicatedPlayerStatus,
-) -> u64 fails { ClientNetError } {
-    let has_checksum = r.read_bit(buf)?
-    let decoded = 0u64
-    loop () {
-        let h = r.read_int_packed(buf)?
-        if h == 0u32 { break }
-        if h == 1u32 || h == 2u32 || h == 15u32 {
-            let _ = r.read_bit(buf)?
-        } else if h >= 3u32 && h <= 14u32 {
-            let v = r.read_f32(buf)?
-            if h == 3u32 { status.max_health = v }
-            else if h == 4u32 { status.max_stamina = v }
-            else if h == 5u32 { status.max_torpor = v }
-            else if h == 6u32 { status.max_oxygen = v }
-            else if h == 7u32 { status.max_food = v }
-            else if h == 8u32 { status.max_water = v }
-            else if h == 10u32 { status.max_weight = v }
-            status.received_subobject = true
-        } else if h == 16u32 {
-            status.base_level = r.read_i32(buf)?
-            status.received_subobject = true
-        } else if h == 17u32 {
-            status.extra_level = r.read_u16(buf)?
-            status.received_subobject = true
-        } else if h == 18u32 {
-            status.experience_points = r.read_f32(buf)?
-            status.received_subobject = true
-        } else if h >= 19u32 && h <= 20u32 {
-            let _ = r.read_f32(buf)?
-        } else if h == 21u32 {
-            let _cnt = r.read_u16(buf)?
-            loop () {
-                let eh = r.read_int_packed(buf)?
-                if eh == 0u32 { break }
-                let _ = r.read_u8(buf)?
-                continue()
-            }
-            if has_checksum { let _ = r.read_u32(buf)? }
-        } else if h >= 22u32 && h <= 33u32 {
-            let _ = r.read_f32(buf)?
-        } else if h >= 34u32 && h <= 45u32 {
-            let v = r.read_f32(buf)?
-            if h == 34u32 { status.current_health = v }
-            else if h == 35u32 { status.current_stamina = v }
-            else if h == 36u32 { status.current_torpor = v }
-            else if h == 37u32 { status.current_oxygen = v }
-            else if h == 38u32 { status.current_food = v }
-            else if h == 39u32 { status.current_water = v }
-            else if h == 41u32 { status.current_weight = v }
-            status.received_subobject = true
-        } else if h >= 46u32 && h <= 81u32 {
-            let _ = r.read_f32(buf)?
-        } else if h >= 82u32 && h <= 93u32 {
-            let _ = r.read_u8(buf)?
-            status.received_subobject = true
-        } else if h == 94u32 {
-            let _ = r.read_f32(buf)?
-        } else {
-            break
-        }
-        decoded += 1u64
-        continue()
-    }
-    if has_checksum && r.bits_left() >= 32u64 {
-        let _ = r.read_u32(buf)?
-    }
-    decoded
-}
-
-priv fn read_inventory_subobject_props(
-    mut r: ClientBitReader,
-    buf: [u8],
-    mut status: ReplicatedPlayerStatus,
-) -> u64 fails { ClientNetError } {
-    let has_checksum = r.read_bit(buf)?
-    let decoded = 0u64
-    loop () {
-        let h = r.read_int_packed(buf)?
-        if h == 0u32 { break }
-        if h == 1u32 || h == 2u32 {
-            let _ = r.read_bit(buf)?
-        } else if h == 3u32 {
-            status.max_inventory_weight = r.read_f32(buf)?
-            status.received_subobject = true
-        } else {
-            break
-        }
-        decoded += 1u64
-        continue()
-    }
-    if has_checksum && r.bits_left() >= 32u64 {
-        let _ = r.read_u32(buf)?
-    }
-    decoded
-}
-
-@derive(Eq, Show)
-priv struct CharacterVitalsUpdate {
-    priv has_hp: bool
-    priv hp: f32
-    priv has_max_hp: bool
-    priv max_hp: f32
-    priv has_dead: bool
-    priv is_dead: bool
-    priv has_sleep: bool
-    priv is_sleeping: bool
-    priv has_torpor: bool
-    priv torpor: f32
-    priv has_max_torpor: bool
-    priv max_torpor: f32
-    priv has_tame: bool
-    priv tame_affinity: f32
-    priv has_req_tame: bool
-    priv req_tame_affinity: f32
-    priv has_team: bool
-    priv is_tamed: bool
-    priv has_saddle_upd: bool
-    priv has_saddle: bool
-    priv has_pitch: bool
-    priv pitch_deg: f32
-    /// Starts as what was known of it.
-    priv who: CreatureWho
-}
-
-/// Empty RepLayout vitals accumulator for `AShooterCharacter` & `APrimalDinoCharacter` handles.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps (handles 15, 18, 49, 52, 57-60, 77, 108, 110, 120)
-fn CharacterVitalsUpdate.empty() -> CharacterVitalsUpdate {
-    CharacterVitalsUpdate {
-        has_hp: false, hp: 0.0f32, has_max_hp: false, max_hp: 0.0f32, has_dead: false, is_dead: false,
-        has_sleep: false, is_sleeping: false, has_torpor: false, torpor: 0.0f32, has_max_torpor: false, max_torpor: 0.0f32,
-        has_tame: false, tame_affinity: 0.0f32, has_req_tame: false, req_tame_affinity: 0.0f32,
-        has_team: false, is_tamed: false, has_saddle_upd: false, has_saddle: false,
-        has_pitch: false, pitch_deg: 0.0f32, who: CreatureWho {},
-    }
-}
-
-fn read_character_actor_props(
-    mut r: ClientBitReader,
-    buf: [u8],
-    actor_id: u32,
-    is_player: bool,
-    mut status: ReplicatedPlayerStatus,
-    mut out_move: Option<ReplicatedActorState>,
-    mut out_vitals: CharacterVitalsUpdate,
-) -> u64 fails { ClientNetError } {
-    let has_checksum = r.read_bit(buf)?
-    let decoded = 0u64
-    loop () {
-        let h = r.read_int_packed(buf)?
-        if h == 0u32 { break }
-        if h == 1u32 || h == 2u32 || h == 3u32 || h == 14u32 {
-            let _ = r.read_bit(buf)?
-        } else if h == 4u32 || h == 13u32 {
-            // ENetRole enum(max_value=5) -> 2 bits (exact match with blood-ark-server enum_bits(5))
-            let _ = r.read_u64_bits(buf, 2u64)?
-        } else if h == 5u32 || h == 7u32 || h == 12u32 || h == 16u32 || h == 17u32 || h == 19u32 {
-            let _ = read_object_ref_depth_c(mut r, buf, 0u32)?
-        } else if h == 6u32 {
-            let (px, py, pz, yaw_deg, vx, vy, vz) = read_rep_movement_c(mut r, buf)?
-            if is_player && !status.has_spawn_pos {
-                status.has_spawn_pos = true
-                status.spawn_ue_x = px
-                status.spawn_ue_y = py
-                status.spawn_ue_z = pz
-            }
-            out_move = .Some(ReplicatedActorState { actor_id, px, py, pz, yaw_deg, vx, vy, vz, species_kind: 0u8, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32 })
-        } else if h == 8u32 || h == 9u32 {
-            let (_, _, _) = read_packed_vec3_scaled(mut r, buf, 31u32, 1000.0f32)?
-        } else if h == 10u32 {
-            let _ = read_rotator_short_yaw(mut r, buf)?
-        } else if h == 11u32 {
-            let _ = read_net_name_c(mut r, buf)?
-        } else if h == 15u32 {
-            let team = r.read_i32(buf)?
-            if is_player { status.team = team }
-            out_vitals.has_team = true; out_vitals.is_tamed = team >= 50000i32; out_vitals.who.team = team
-        } else if h == 18u32 {
-            // @derived ShooterGameServer.pdb APawn::RemoteViewPitch (FRotator::DecompressAxisFromByte)
-            let raw_p = r.read_u8(buf)?
-            let deg = raw_p.to_f32() * (360.0f32 / 256.0f32)
-            out_vitals.has_pitch = true
-            out_vitals.pitch_deg = if deg > 180.0f32 { deg - 360.0f32 } else { deg }
-        } else if h == 30u32 {
-            let _ = r.read_u8(buf)?
-        } else if h == 49u32 {
-            out_vitals.has_sleep = true; out_vitals.is_sleeping = r.read_bit(buf)?
-        } else if h == 52u32 {
-            let dead = r.read_bit(buf)?
-            out_vitals.has_dead = true
-            out_vitals.is_dead = dead
-            if is_player { status.is_dead = dead }
-        } else if h == 57u32 {
-            let cur_hp = r.read_f32(buf)?
-            out_vitals.has_hp = true
-            out_vitals.hp = cur_hp
-            if is_player { status.current_health = cur_hp }
-        } else if h == 58u32 {
-            let max_hp = r.read_f32(buf)?
-            out_vitals.has_max_hp = true
-            out_vitals.max_hp = max_hp
-            if is_player { status.max_health = max_hp }
-        } else if h == 59u32 {
-            out_vitals.has_torpor = true; out_vitals.torpor = r.read_f32(buf)?
-        } else if h == 60u32 {
-            out_vitals.has_max_torpor = true; out_vitals.max_torpor = r.read_f32(buf)?
-        } else if h == 64u32 {
-            let mg = read_object_ref_depth_c(mut r, buf, 0u32)?
-            if is_player { status.mounted_dino_guid = mg }
-        } else if h == 77u32 || h == 120u32 {
-            let sg = read_object_ref_depth_c(mut r, buf, 0u32)?
-            out_vitals.has_saddle_upd = true; out_vitals.has_saddle = sg != 0u32
-        } else if h == 85u32 && is_player {
-            let _ = r.read_fstring(buf)?
-        } else if h == 108u32 {
-            out_vitals.has_req_tame = true; out_vitals.req_tame_affinity = r.read_f32(buf)?
-        } else if h == 110u32 {
-            out_vitals.has_tame = true; out_vitals.tame_affinity = r.read_f32(buf)?
-        } else if is_player || !read_creature_prop(mut r, buf, h, mut out_vitals.who)? {
-            break
-        }
-        decoded += 1u64
-        continue()
-    }
-    if has_checksum && r.bits_left() >= 32u64 {
-        let _ = r.read_u32(buf)?
-    }
-    decoded
-}
-
-priv fn read_game_state_props(
-    mut r: ClientBitReader,
-    buf: [u8],
-    mut day_time_secs: Option<f32>,
-    mut rpc_events: LiveRpcEvents,
-) -> u64 fails { ClientNetError } {
-    let has_checksum = r.read_bit(buf)?
-    let decoded = 0u64
-    loop () {
-        let h = r.read_int_packed(buf)?
-        if h == 0u32 { break }
-        if h == 1u32 || h == 2u32 || h == 3u32 || h == 14u32 || h == 19u32 || h == 28u32 || (h >= 41u32 && h <= 59u32) || (h >= 68u32 && h <= 82u32) {
-            let _ = r.read_bit(buf)?
-        } else if h == 4u32 || h == 13u32 {
-            let _ = r.read_u64_bits(buf, 2u64)?
-        } else if h == 5u32 || h == 16u32 || h == 17u32 || h == 18u32 {
-            let _ = read_object_ref_depth_c(mut r, buf, 0u32)?
-        } else if h == 20u32 {
-            let _ = read_net_name_c(mut r, buf)?
-        } else if h == 15u32 || (h >= 21u32 && h <= 27u32) || (h >= 29u32 && h <= 35u32) || h == 40u32 || (h >= 60u32 && h <= 67u32) || h == 83u32 {
-            let _ = r.read_u32(buf)?
-        } else if h == 39u32 {
-            let _ = r.read_u64_bits(buf, 64u64)?
-        } else if h == 36u32 {
-            // @derived ShooterGameServer.pdb AShooterGameState::ServerFramerate (handle 36)
-            let sfps = r.read_f32(buf)?
-            if sfps > 0.0f32 && sfps < 1000.0f32 { rpc_events.server_fps = sfps }
-        } else if h == 37u32 {
-            // @derived ShooterGameServer.pdb AShooterGameState::DayNumber (handle 37)
-            let dn = r.read_i32(buf)?
-            if dn >= 1i32 { rpc_events.server_day_number = dn }
-        } else if h == 38u32 {
-            day_time_secs = .Some(r.read_f32(buf)?)
-        } else if h == 140u32 {
-            let _ = r.read_fstring(buf)?
-        } else {
-            break
-        }
-        decoded += 1u64
-        continue()
-    }
-    if has_checksum && r.bits_left() >= 32u64 {
-        let _ = r.read_u32(buf)?
-    }
-    decoded
-}
-
 /// Replicated player-built `PrimalStructure` decoded live from `blood-ark-server` ActorChannel (`CH >= 13`).
 @derive(Eq, Show)
 pub struct ReplicatedStructureState {
@@ -1011,58 +704,10 @@ pub struct ReplicatedStructureState {
     pub bed_id: i32
     pub is_door_open: bool
     pub is_activated: bool
-    pub destroyed: bool
+    /// ARK draws nothing of it: `bHidden`.
+    pub hidden: bool
     pub owner_name: str
     pub tribe_name: str
-}
-
-/// Decodes `PrimalStructure` `FRepLayout` property block matching `blood-ark-server/structures.blood`.
-priv fn read_structure_actor_props(
-    mut r: ClientBitReader,
-    buf: [u8],
-    mut st: ReplicatedStructureState,
-) -> u64 fails { ClientNetError } {
-    let has_checksum = r.read_bit(buf)?
-    let decoded = 0u64
-    loop () {
-        let h = r.read_int_packed(buf)?
-        if h == 0u32 { break }
-        if h == 1u32 {
-            st.destroyed = r.read_bit(buf)?
-        } else if h == 2u32 {
-            st.structure_id = r.read_u32(buf)?
-        } else if h == 3u32 {
-            st.kind = r.read_u16(buf)?
-        } else if h == 4u32 {
-            st.health = r.read_f32(buf)?
-        } else if h == 5u32 {
-            st.max_health = r.read_f32(buf)?
-        } else if h == 6u32 {
-            st.tribe_id = r.read_i32(buf)?
-        } else if h == 7u32 {
-            st.bed_id = r.read_i32(buf)?
-        } else if h == 8u32 {
-            st.is_door_open = r.read_bit(buf)?
-        } else if h == 9u32 {
-            st.owner_name = r.read_fstring(buf)?
-        } else if h == 10u32 {
-            st.tribe_name = r.read_fstring(buf)?
-        } else if h == 11u32 {
-            let _ = r.read_bit(buf)?
-        } else if h == 12u32 {
-            let _ = r.read_bit(buf)?
-        } else if h == 13u32 || h == 46u32 {
-            st.is_activated = r.read_bit(buf)?
-        } else {
-            break
-        }
-        decoded += 1u64
-        continue()
-    }
-    if has_checksum && r.bits_left() >= 32u64 {
-        let _ = r.read_u32(buf)?
-    }
-    decoded
 }
 
 priv fn net_contains_nocase(haystack: str, needle: str) -> bool {
@@ -1234,41 +879,10 @@ pub fn ClientNetConn.frame_actor_rpc_packet(mut conn: ClientNetConn, ch_index: u
     conn.frame_reliable(w)
 }
 
-/// Stock v361.7 `ShooterPlayerController` / `ShooterCharacter` / `PrimalDinoCharacter` RPC indices.
-pub const RPC_PC_CLIENT_SET_VIEW_TARGET: u32 = 75u32
-pub const RPC_PC_CLIENT_ADD_ACTOR_ITEM: u32 = 122u32
-pub const RPC_PC_CLIENT_CHAT_MESSAGE: u32 = 128u32
-pub const RPC_PC_CLIENT_DO_MULTI_USE: u32 = 132u32
-pub const RPC_PC_CLIENT_FINISHED_RECEIVING_ACTOR_ITEMS: u32 = 141u32
-pub const RPC_PC_CLIENT_REMOVE_ACTOR_ITEM: u32 = 190u32
-pub const RPC_PC_CLIENT_START_RECEIVING_ACTOR_ITEMS: u32 = 217u32
-pub const RPC_PC_CLIENT_UPDATE_ITEM_QTY: u32 = 228u32
-pub const RPC_PC_SERVER_ACTOR_CLOSE_REMOTE_INVENTORY: u32 = 244u32
-pub const RPC_PC_SERVER_ACTOR_VIEW_REMOTE_INVENTORY: u32 = 245u32
-pub const RPC_PC_SERVER_CRAFT_ITEM: u32 = 259u32
-pub const RPC_PC_SERVER_EQUIP_PAWN_ITEM: u32 = 269u32
-pub const RPC_PC_SERVER_MULTI_USE: u32 = 283u32
-pub const RPC_PC_SERVER_REQUEST_ACTOR_ITEMS: u32 = 299u32
-pub const RPC_PC_SERVER_REQUEST_INVENTORY_USE_ITEM: u32 = 308u32
-pub const RPC_PC_SERVER_REQUEST_PLACE_STRUCTURE: u32 = 314u32
-pub const RPC_PC_SERVER_REQUEST_RESPAWN_AT_POINT: u32 = 321u32
-pub const RPC_PC_SERVER_SEND_CHAT_MESSAGE: u32 = 333u32
-pub const RPC_PC_SERVER_START_WEAPON_ALT_FIRE: u32 = 342u32
-pub const RPC_PC_SERVER_START_WEAPON_FIRE: u32 = 343u32
-pub const RPC_PC_SERVER_TRANSFER_FROM_REMOTE_INVENTORY: u32 = 352u32
-pub const RPC_PC_SERVER_TRANSFER_TO_REMOTE_INVENTORY: u32 = 354u32
+/// How many calls and values the game's own controller and body have, more than the classes of ARK's they are made from.
 pub const PC_CLASS_NET_CACHE_MAX_INDEX: u32 = 363u32
 
-pub const RPC_CHAR_CLIENT_PLAY_HARVEST_ANIM: u32 = 146u32
-pub const CHAR_CLASS_NET_CACHE_MAX_INDEX: u32 = 223u32 // PlayerPawnTest_C, not its parent ShooterCharacter
-
-pub const RPC_MOV_CLIENT_ACK_GOOD_MOVE: u32 = 2u32
-pub const RPC_MOV_CLIENT_ADJUST_POSITION: u32 = 3u32
-pub const RPC_MOV_SERVER_MOVE: u32 = 8u32
-pub const MOV_CLASS_NET_CACHE_MAX_INDEX: u32 = 16u32
-
-pub const RPC_DINO_SERVER_CLEAR_RIDER: u32 = 214u32
-pub const DINO_CLASS_NET_CACHE_MAX_INDEX: u32 = 243u32
+pub const CHAR_CLASS_NET_CACHE_MAX_INDEX: u32 = 222u32 // PlayerPawnTest_C, not its parent ShooterCharacter
 
 pub const MULTI_USE_ACCESS_INVENTORY: i32 = 0i32
 pub const MULTI_USE_RIDE: i32 = 100i32
@@ -1410,6 +1024,8 @@ pub struct LiveUdpSession {
     pub rx_scratch: std.bytes.Bytes
     /// The pawn whose items were asked for.
     pub items_asked_of: u32
+    /// The game's own files, once one was asked for.
+    priv files: Option<DropContent> = .None
 }
 
 /// Decodes one real UE 4.5 `UActorChannel` bunch (`blood-ark-server` Slice 3-8 wire format)
@@ -1456,7 +1072,7 @@ pub fn decode_actor_channel_bunch_full_into(
             let (lx, ly, lz) = read_packed_vec3_scaled(mut r, buf, 24u32, 10.0f32)?
             let yaw = read_rotator_short_yaw(mut r, buf)?
             let (vx, vy, vz) = read_packed_vec3_scaled(mut r, buf, 24u32, 10.0f32)?
-            let arch_path = guid_cache.full_path(arch_guid); record_held_weapon_open(mut rpc_events, b.ch_index, ag, arch_path)
+            let arch_path = guid_cache.full_path(arch_guid); guid_cache.made.insert(ag, arch_path.clone()); record_held_weapon_open(mut rpc_events, b.ch_index, ag, arch_path)
             if arch_path.contains("PlayerController") || b.ch_index == CLIENT_CH_PLAYER_CONTROLLER {
                 let _net_player_idx = r.read_u8(buf)?
             }
@@ -1495,7 +1111,7 @@ pub fn decode_actor_channel_bunch_full_into(
                     bed_id: 0i32,
                     is_door_open: false,
                     is_activated: false,
-                    destroyed: false,
+                    hidden: false,
                     owner_name: "",
                     tribe_name: "",
                 })
@@ -1520,7 +1136,7 @@ pub fn decode_actor_channel_bunch_full_into(
                 let _stable_flag = r.read_bit(buf)?
             } else {
                 let cls_guid = read_object_ref_depth_c(mut r, buf, 0u32)?
-                if cls_guid == 0u32 { deleted = true }
+                if cls_guid == 0u32 { deleted = true } else { guid_cache.made.insert(target_guid, guid_cache.full_path(cls_guid)) }
             }
         }
         if deleted { continue }
@@ -1553,120 +1169,81 @@ pub fn decode_actor_channel_bunch_full_into(
             continue
         }
 
+        let is_structure = is_structure_ch || structures.contains(actor_guid)
+        let is_body = actors.contains(actor_guid) || (b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER && !rpc_events.unread_actors.contains(actor_guid))
+        let is_weapon = actor_guid != 0u32 && actor_guid == rpc_events.held_weapon_guid
+        let sub_name = if is_actor { "" } else { guid_cache.path_of(target_guid) }
+        let built = structures.lookup(actor_guid)
+        let usual = if !is_actor {
+            if sub_name == "PlayerCharacterStatus" { "UPrimalCharacterStatusComponent" } else if sub_name == "PrimalInventory1" { "UPrimalInventoryComponent" } else { "" }
+        } else if b.ch_index == CLIENT_CH_SHOOTER_CHARACTER { "AShooterCharacter"
+        } else if b.ch_index == CLIENT_CH_PLAYER_CONTROLLER { "AShooterPlayerController"
+        } else if b.ch_index == CLIENT_CH_GAME_STATE { "AShooterGameState"
+        } else if is_structure { structure_class_of(if built is .Some(st) { st.kind } else { 0u16 })
+        } else if is_body {
+            // Another survivor is a body too, with values of its own.
+            if actors.lookup(actor_guid) is .Some(a) && a.species_kind == DINO_SPECIES_HUMAN { "AShooterCharacter" } else { "APrimalDinoCharacter" }
+        } else if is_weapon { "AShooterWeapon" } else { "" }
+        let made = guid_cache.made.lookup(target_guid) ?? ""
+        if !is_actor && made.is_empty() && guid_cache.made.lookup(actor_guid) is .Some(whole) && !sub_name.is_empty() { made = "$whole:$sub_name" }
+        let news = guid_cache.hear(target_guid, made, usual, mut pr, pbuf, mut rpc_events.items_known)
+
         if b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
             if is_actor {
-                let mv: Option<ReplicatedActorState> = .None
-                let vit = CharacterVitalsUpdate.empty()
-                let _ = read_character_actor_props(mut pr, pbuf, actor_guid, true, mut player_status, mut mv, mut vit) catch {
-                    ClientNetError { .. } => 0u64
+                player_status.hear_body(news)
+            } else if sub_name == "PlayerCharacterStatus" {
+                player_status.hear_status(news)
+                sub_props += news.len()
+            } else if sub_name == "PrimalInventory1" {
+                player_status.inventory_comp_guid = target_guid
+                for n in news {
+                    player_status.received_subobject = true
+                    if n.name == "MaxInventoryWeight" { player_status.max_inventory_weight = n.v.f32() }
                 }
-            } else {
-                let sub_name = guid_cache.path_of(target_guid)
-                if sub_name == "PlayerCharacterStatus" {
-                    let n = read_status_subobject_props(mut pr, pbuf, mut player_status) catch {
-                        ClientNetError { .. } => 0u64
-                    }
-                    sub_props += n
-                } else if sub_name == "PrimalInventory1" {
-                    player_status.inventory_comp_guid = target_guid
-                    let n = read_inventory_subobject_props(mut pr, pbuf, mut player_status) catch {
-                        ClientNetError { .. } => 0u64
-                    }
-                    sub_props += n
-                } else if sub_name == "CharMoveComp" {
-                    player_status.move_comp_guid = target_guid
-                    sub_props += 1u64
-                }
+                sub_props += news.len()
+            } else if sub_name == "CharMoveComp" {
+                player_status.move_comp_guid = target_guid
+                sub_props += 1u64
             }
-        } else if (is_structure_ch || structures.contains(actor_guid)) && !is_actor {
+        } else if is_structure && !is_actor {
             // Capture the structure's replicated `PrimalInventoryComponent` subobject NetGUID
-            if target_guid != 0u32 {
-                if structures.lookup(actor_guid) is .Some(cur_st) {
-                    cur_st.inv_comp_guid = target_guid
-                    structures.insert(actor_guid, move cur_st)
-                    struct_updates += 1u64
-                }
-            }
-        } else if (is_structure_ch || structures.contains(actor_guid)) && is_actor {
-            let cur_st = match structures.lookup(actor_guid) {
-                .Some(existing) => existing
-                .None => ReplicatedStructureState {
-                    actor_guid,
-                    inv_comp_guid: 0u32,
-                    structure_id: 0u32,
-                    kind: 0u16,
-                    class_name: "",
-                    px: 0.0f32,
-                    py: 0.0f32,
-                    pz: 0.0f32,
-                    yaw_deg: 0.0f32,
-                    health: 1000.0f32,
-                    max_health: 1000.0f32,
-                    tribe_id: 0i32,
-                    bed_id: 0i32,
-                    is_door_open: false,
-                    is_activated: false,
-                    destroyed: false,
-                    owner_name: "",
-                    tribe_name: "",
-                }
-            }
-            let dec_n = read_structure_actor_props(mut pr, pbuf, mut cur_st) catch {
-                ClientNetError { .. } => 0u64
-            }
-            if dec_n > 0u64 {
-                structures.insert(actor_guid, move cur_st)
+            if target_guid != 0u32 && built is .Some(st) {
+                let holds = st.clone()
+                holds.inv_comp_guid = target_guid
+                structures.insert(actor_guid, holds)
                 struct_updates += 1u64
             }
-        } else if (actors.contains(actor_guid) || (b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER)) && is_actor {
-            let mv: Option<ReplicatedActorState> = .None
-            let vit = CharacterVitalsUpdate.empty()
-            if rpc_events.creatures.lookup(actor_guid) is .Some(known) { vit.who = known.clone() }
-            let _ = read_character_actor_props(mut pr, pbuf, actor_guid, false, mut player_status, mut mv, mut vit) catch {
-                ClientNetError { .. } => 0u64
+        } else if is_structure && !news.is_empty() {
+            let told = built ?? ReplicatedStructureState {
+                actor_guid, inv_comp_guid: 0u32, structure_id: 0u32, kind: 0u16, class_name: "", px: 0.0f32, py: 0.0f32, pz: 0.0f32, yaw_deg: 0.0f32,
+                health: 1000.0f32, max_health: 1000.0f32, tribe_id: 0i32, bed_id: 0i32, is_door_open: false, is_activated: false, hidden: false,
+                owner_name: "", tribe_name: "",
             }
-            rpc_events.creatures.insert(actor_guid, vit.who.clone())
-            let any_vit = vit.has_hp || vit.has_max_hp || vit.has_dead || vit.has_sleep || vit.has_torpor || vit.has_max_torpor || vit.has_tame || vit.has_req_tame || vit.has_team || vit.has_saddle_upd || vit.has_pitch
-            if mv.is_some() || any_vit {
-                let prev = actors.lookup(actor_guid) ?? ReplicatedActorState {
-                    actor_id: actor_guid, px: 0.0f32, py: 0.0f32, pz: 0.0f32, yaw_deg: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
-                    species_kind: DINO_SPECIES_UNKNOWN, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32,
-                }
-                let merged = match mv {
-                    .Some(m) => ReplicatedActorState {
-                        actor_id: actor_guid, px: m.px, py: m.py, pz: m.pz, yaw_deg: m.yaw_deg, vx: m.vx, vy: m.vy, vz: m.vz,
-                        species_kind: prev.species_kind, health: prev.health, max_health: prev.max_health, is_dead: prev.is_dead, hurt_seq: prev.hurt_seq,
-                        is_sleeping: prev.is_sleeping, torpor: prev.torpor, max_torpor: prev.max_torpor,
-                        tame_affinity: prev.tame_affinity, req_tame_affinity: prev.req_tame_affinity, is_tamed: prev.is_tamed, has_saddle: prev.has_saddle,
-                        pitch_deg: prev.pitch_deg, arch_guid: prev.arch_guid,
-                    }
-                    .None => prev
-                }
-                if vit.has_hp { if vit.hp < merged.health - 0.1f32 { merged.hurt_seq = merged.hurt_seq + 1u32 }; merged.health = vit.hp }
-                if vit.has_max_hp && vit.max_hp > 0.0f32 { merged.max_health = vit.max_hp }
-                if vit.has_dead { merged.is_dead = vit.is_dead }
-                if vit.has_sleep { merged.is_sleeping = vit.is_sleeping }
-                if vit.has_torpor { merged.torpor = vit.torpor }
-                if vit.has_max_torpor && vit.max_torpor > 0.0f32 { merged.max_torpor = vit.max_torpor }
-                if vit.has_tame { merged.tame_affinity = vit.tame_affinity }
-                if vit.has_req_tame && vit.req_tame_affinity > 0.0f32 { merged.req_tame_affinity = vit.req_tame_affinity }
-                if vit.has_team { merged.is_tamed = vit.is_tamed }
-                if vit.has_saddle_upd { merged.has_saddle = vit.has_saddle }
-                if vit.has_pitch { merged.pitch_deg = vit.pitch_deg }
-                actors.insert(actor_guid, merged)
+            told.hear(news)
+            structures.insert(actor_guid, told)
+            struct_updates += 1u64
+        } else if is_body && is_actor {
+            let who = rpc_events.creatures.lookup(actor_guid) ?? CreatureWho {}
+            let a = actors.lookup(actor_guid) ?? ReplicatedActorState {
+                actor_id: actor_guid, px: 0.0f32, py: 0.0f32, pz: 0.0f32, yaw_deg: 0.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+                species_kind: DINO_SPECIES_UNKNOWN, health: 100.0f32, max_health: 100.0f32, is_dead: false, hurt_seq: 0u32,
+            }
+            let shown = a.hear_body(mut who, news)
+            rpc_events.creatures.insert(actor_guid, who)
+            if shown {
+                actors.insert(actor_guid, a)
                 dino_channels.insert(actor_guid, b.ch_index)
                 dino_updates += 1u64
             }
-        } else if actor_guid != 0u32 && actor_guid == rpc_events.held_weapon_guid && is_actor {
-            let item = read_weapon_item(mut pr, pbuf) catch { ClientNetError { .. } => .None }
-            if item is .Some((class, id1, id2)) {
-                rpc_events.held_item_class = guid_cache.full_path(class)
-                rpc_events.held_item = (id1, id2)
+        } else if is_weapon && is_actor {
+            for n in news {
+                if n.name != "AssociatedItemNetInfo" { continue }
+                let id = n.v.parts[wire_type("{ItemNetInfo}").at("ItemID")].clone()
+                rpc_events.held_item_class = guid_cache.full_path(n.v.parts[0].n.to_u32())
+                rpc_events.held_item = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
             }
         } else if b.ch_index == CLIENT_CH_GAME_STATE && is_actor {
-            let _ = read_game_state_props(mut pr, pbuf, mut server_day_time_secs, mut rpc_events) catch {
-                ClientNetError { .. } => 0u64
-            }
+            rpc_events.hear_game(news, mut server_day_time_secs)
         }
     }
     (spawns, sub_props, dino_updates, struct_updates)
@@ -1995,31 +1572,14 @@ pub fn LiveUdpSession.send_server_move_rpc(
 /// to pull live remote container items (`forInventory`, `bInventoryItems=true`, `bIsFirstSpawn=false`).
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestActorItems
 pub fn build_server_request_actor_items_rpc_bunch(for_inv_guid: u32, inv_items: bool, is_first_spawn: bool) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    // 0. forInventory: Object (FNetworkGUID)
-    params.write_bit(for_inv_guid != 0u32)
-    if for_inv_guid != 0u32 {
-        params.write_u32(for_inv_guid)
-    }
-    // 1. bInventoryItems: Bool
-    params.write_bit(inv_items)
-    // 2. bIsFirstSpawn: Bool
-    params.write_bit(is_first_spawn)
-    wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_ACTOR_ITEMS, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+    wire_send("AShooterPlayerController", "ServerRequestActorItems", [wire_object(for_inv_guid), wire_bit(inv_items), wire_bit(is_first_spawn)])
 }
 
 /// `ServerRequestActorItems` for a pawn's own inventory, which has no NetGUID until the server uses it:
 /// it is named by its owner and its own name. `bag` asks for the bag, otherwise for what is worn.
 /// @derived ShooterGame.pdb AShooterPlayerController::ServerRequestActorItems, UPackageMapClient::InternalLoadObject (0x02615e20)
 pub fn build_own_items_request_rpc_bunch(pawn: u32, bag: bool) -> ClientBitWriter {
-    let params = ClientBitWriter.new()
-    params.write_bit(true)
-    params.write_u32(1u32)
-    params.write_u32(pawn)
-    params.write_fstring("PrimalInventory1")
-    params.write_bit(bag)
-    params.write_bit(true)
-    wrap_actor_rpc_block(RPC_PC_SERVER_REQUEST_ACTOR_ITEMS, PC_CLASS_NET_CACHE_MAX_INDEX, params)
+    wire_send("AShooterPlayerController", "ServerRequestActorItems", [wire_object_in("PrimalInventory1", wire_object(pawn)), wire_bit(bag), wire_bit(true)])
 }
 
 /// Sends live `ServerActorViewRemoteInventory` (RPC 245) + `ServerRequestActorItems` (RPC 299) and binds
@@ -2253,39 +1813,4 @@ pub fn LiveUdpSession.disconnect_clean(move sess: LiveUdpSession) needs { std.sy
 /// Closes the live UDP session cleanly (sends control-channel close if connected, then closes socket).
 pub fn LiveUdpSession.close(move sess: LiveUdpSession) needs { std.sys.Net } {
     sess.disconnect_clean()
-}
-
-test "decode GameState ServerFramerate/DayNumber/DayTime and Pawn RemoteViewPitch" {
-    let gw = ClientBitWriter.new()
-    gw.write_bit(false)
-    gw.write_int_packed(36u32); gw.write_f32(29.75f32)
-    gw.write_int_packed(37u32); gw.write_i32(14i32)
-    gw.write_int_packed(38u32); gw.write_f32(43200.0f32)
-    gw.write_int_packed(0u32)
-    let gr = ClientBitReader.new(gw.num_bits)
-    let day_t: Option<f32> = .None
-    let ev = LiveRpcEvents.empty()
-    let g_ok = try {
-        let _ = read_game_state_props(mut gr, gw.buf.view_of(), mut day_t, mut ev)?
-        true
-    } catch { ClientNetError { .. } => false }
-    assert g_ok
-    assert std.f32.abs(ev.server_fps - 29.75f32) < 0.01f32
-    assert ev.server_day_number == 14i32
-    assert day_t is .Some(dt) && std.f32.abs(dt - 43200.0f32) < 0.1f32
-
-    let pw = ClientBitWriter.new()
-    pw.write_bit(false)
-    pw.write_int_packed(18u32); pw.write_u8(242u8)
-    pw.write_int_packed(0u32)
-    let pr = ClientBitReader.new(pw.num_bits)
-    let st = ReplicatedPlayerStatus.default_empty()
-    let mv: Option<ReplicatedActorState> = .None
-    let vit = CharacterVitalsUpdate.empty()
-    let p_ok = try {
-        let _ = read_character_actor_props(mut pr, pw.buf.view_of(), 99u32, false, mut st, mut mv, mut vit)?
-        true
-    } catch { ClientNetError { .. } => false }
-    assert p_ok && vit.has_pitch
-    assert std.f32.abs(vit.pitch_deg - (-19.6875f32)) < 0.01f32
 }

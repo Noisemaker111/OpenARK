@@ -25,7 +25,7 @@ pub fn end_waking_tame(mut gp: ActorGameplay.SoA, i: u64) {
 @budget(max_heap_allocs: 0)
 pub fn step_waking_tame(mut gp: ActorGameplay.SoA, i: u64, dt: f32) {
     if !is_waking_tame(gp, i) || !(gp.max_food[i] > 0.0f32) || gp.food[i] / gp.max_food[i] >= gp.tame[i].waking_hungry_below { return }
-    let left = gp.taming_affinity[i] - gp.required_tame_affinity[i] * gp.tame[i].no_food_decay * 0.4f32 * dt
+    let left = gp.tame[i].trust_left(gp.taming_affinity[i], gp.required_tame_affinity[i], dt)
     if left > 0.0f32 { gp.taming_affinity[i] = left } else { end_waking_tame(mut gp, i) }
 }
 
@@ -49,7 +49,7 @@ pub fn ArkServer.feed_waking_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64)
     let found: Option<(u64, DinoFood)> = for i in 0..srv.inventories[me].items.len() {
         if srv.inventories[me].items[i].slot_index != CUDDLE_SLOT || srv.inventories[me].items[i].is_engram { continue }
         let taken: Option<DinoFood> = for f in 0..rules.foods.len() {
-            if rules.foods[f].kind == srv.inventories[me].items[i].kind { break .Some(rules.foods[f]) }
+            if rules.foods[f].affinity > 0.0f32 && rules.foods[f].kind == srv.inventories[me].items[i].kind { break .Some(rules.foods[f]) }
         } else { .None }
         if taken is .Some(food) { break .Some((i, food)) }
     } else { .None }

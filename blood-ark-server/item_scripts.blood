@@ -21,13 +21,13 @@ fn ItemScripts.none() -> ItemScripts { ItemScripts { known: Map.new<str, bool>()
 
 /// The package of an item kind's class, its scripts loaded; and whether using it runs one.
 /// @derived ShooterGameServer.pdb ULinkerLoad::CreateImport
-priv fn ArkServer.item_mind(mut srv: ArkServer, kind: u16) -> Option<(str, bool)> needs { std.sys.Fs } {
+fn ArkServer.item_mind(mut srv: ArkServer, kind: u16) -> Option<(str, bool)> needs { std.sys.Fs } {
     let package = package_of_class_path(srv.item_guids.class_path_of(kind))
     if package.is_empty() { return .None }
     if srv.item_scripts.known.lookup(package) is .Some(runs) { return .Some((package, runs)) }
     let class = class_name_of(package)
     let roots = srv.dino_registry.roots.clone()
-    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let rt = srv.script_runtime()
     rt.take_settings(srv.script_settings)
     let failed: Option<str> = try { rt.load_class_chain(roots, SURVIVOR_PAWN)?; rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
     if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
@@ -39,7 +39,7 @@ priv fn ArkServer.item_mind(mut srv: ArkServer, kind: u16) -> Option<(str, bool)
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem ItemQuantity, ItemDurability, SlotIndex, WeaponClipAmmo, ItemRating
-priv fn item_facts(it: InventoryItem) -> Vec<blood_ark_bpvm.PropertyEntry> {
+fn item_facts(it: InventoryItem) -> Vec<blood_ark_bpvm.PropertyEntry> {
     [
         blood_ark_bpvm.PropertyEntry { name: "ItemQuantity", val: .Int(it.quantity.to_i32()) }, blood_ark_bpvm.PropertyEntry { name: "ItemDurability", val: .Float(it.durability) },
         blood_ark_bpvm.PropertyEntry { name: "SlotIndex", val: .Int(it.slot_index) }, blood_ark_bpvm.PropertyEntry { name: "WeaponClipAmmo", val: .Int(it.clip.rounds.to_i32()) },

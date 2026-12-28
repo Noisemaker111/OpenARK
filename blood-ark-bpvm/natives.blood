@@ -586,8 +586,8 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
             let in_b = arg_at(args, 2).as_f32()
             let out_a = arg_at(args, 3).as_f32()
             let out_b = arg_at(args, 4).as_f32()
-            let pct = if in_b - in_a == 0.0f32 { 0.0f32 } else { (val - in_a) / (in_b - in_a) }
-            .Float(out_a + (out_b - out_a) * pct)
+            // @derived ShooterGameServer.exe UKismetMathLibrary::execMapRange
+            .Float(if in_b == in_a { out_a } else { (out_b - out_a) * (val - in_a) / (in_b - in_a) + out_a })
         }
         "maprangeclamped" => {
             let val = arg_at(args, 0).as_f32()
@@ -733,12 +733,16 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
         "divide_vectorfloat" => {
             let u = arg_at(args, 0).as_vector()
             let sc = arg_at(args, 1).as_f32()
-            .Vector(if sc == 0.0f32 { Vec3.zero() } else { Vec3.new(u.x / sc, u.y / sc, u.z / sc) })
+            // One over it first, as ARK does, which rounds twice.
+            let by = 1.0f32 / sc
+            .Vector(if sc == 0.0f32 { Vec3.zero() } else { Vec3.new(u.x * by, u.y * by, u.z * by) })
         }
         "divide_vectorint" => {
             let u = arg_at(args, 0).as_vector()
             let sc = arg_at(args, 1).as_i32().to_f32()
-            .Vector(if sc == 0.0f32 { Vec3.zero() } else { Vec3.new(u.x / sc, u.y / sc, u.z / sc) })
+            // One over it first, as ARK does, which rounds twice.
+            let by = 1.0f32 / sc
+            .Vector(if sc == 0.0f32 { Vec3.zero() } else { Vec3.new(u.x * by, u.y * by, u.z * by) })
         }
         "divide_vectorvector" => {
             let u = arg_at(args, 0).as_vector()
@@ -839,10 +843,10 @@ priv fn call_math_native(f: str, mut args: Vec<Value>) -> Option<Value> {
         // Object / Class / Name / String select & eq
         "equalequal_objectobject" => .Bool(arg_at(args, 0).as_object() == arg_at(args, 1).as_object())
         "notequal_objectobject" => .Bool(arg_at(args, 0).as_object() != arg_at(args, 1).as_object())
-        "equalequal_classclass" => .Bool(arg_at(args, 0).ue_eq(arg_at(args, 1)))
-        "notequal_classclass" => .Bool(!arg_at(args, 0).ue_eq(arg_at(args, 1)))
-        "equalequal_namename" => .Bool(eq_ignore_ascii_case(arg_str_at(args, 0), arg_str_at(args, 1)))
-        "notequal_namename" => .Bool(!eq_ignore_ascii_case(arg_str_at(args, 0), arg_str_at(args, 1)))
+        "equalequal_classclass" => .Bool(same_class(arg_at(args, 0), arg_at(args, 1)))
+        "notequal_classclass" => .Bool(!same_class(arg_at(args, 0), arg_at(args, 1)))
+        "equalequal_namename" => .Bool(same_name(arg_str_at(args, 0), arg_str_at(args, 1)))
+        "notequal_namename" => .Bool(!same_name(arg_str_at(args, 0), arg_str_at(args, 1)))
         "selectobject" | "selectclass" | "selectstring" => {
             if arg_at(args, 2).as_bool() { arg_at(args, 0) } else { arg_at(args, 1) }
         }
@@ -1451,4 +1455,16 @@ pub fn dispatch_builtin_native(
         return .Some(move res)
     }
     call_system_native(mut host, f, args)
+}
+
+/// Whether two class values name one class; one nobody set names none, as does an empty one.
+priv fn same_class(a: Value, b: Value) -> bool {
+    let (x, y) = (class_arg_name(a), class_arg_name(b))
+    same_name(x, y)
+}
+
+/// Whether two names are one: a name nobody set is `None`.
+priv fn same_name(a: str, b: str) -> bool {
+    if a.is_empty() || eq_ignore_ascii_case(a, "None") { return b.is_empty() || eq_ignore_ascii_case(b, "None") }
+    eq_ignore_ascii_case(a, b)
 }

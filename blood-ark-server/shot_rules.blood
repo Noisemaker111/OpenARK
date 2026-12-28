@@ -10,11 +10,25 @@ struct ShotRules {
     /// Classes it flies through, when `passes_listed`.
     passes: Vec<Setting>
     passes_listed: bool
+    leaves: BlastLeaves
 }
+
+/// What comes out of a projectile's blast.
+struct BlastLeaves {
+    /// The package of its class; empty when nothing does, or only an effect, which a server never makes.
+    package: str
+    /// Only a blast that ends the projectile leaves it.
+    ends: bool
+    /// It stands along the ground the way the projectile flew, not out of the surface.
+    upright: bool
+}
+
+/// @derived ShooterGameServer.pdb AShooterProjectile::AShooterProjectile (0x00f14d80) ExplosionEmitter none, bDestroyOnExplode, bStopOnExplode on
+fn BlastLeaves.native() -> BlastLeaves { BlastLeaves { package: "", ends: true, upright: false } }
 
 /// @derived ShooterGameServer.pdb AShooterProjectile::AShooterProjectile (0x00f14d80), UProjectileMovementComponent::UProjectileMovementComponent (0x02657010): all off, nothing tied to a bounce
 fn ShotRules.native() -> ShotRules {
-    ShotRules { bounce_calls: Vec.new<str>(), impact_on_bounce: false, blast: BlastRules.native(), passes: Vec.new<Setting>(), passes_listed: false }
+    ShotRules { bounce_calls: Vec.new<str>(), impact_on_bounce: false, blast: BlastRules.native(), passes: Vec.new<Setting>(), passes_listed: false, leaves: BlastLeaves.native() }
 }
 
 /// How a blast shares out its damage.
@@ -67,6 +81,14 @@ fn ArkServer.actor_class(srv: ArkServer, j: u64) -> str {
 /// @derived ShooterGameServer.pdb AActor::InternalTakeRadialDamage (0x0246ca00) FHitResult::ImpactPoint, UPrimitiveComponent Bounds.SphereRadius
 fn blast_gap(from: Vec3, point: Vec3, ball: f32) -> f32 { std.f32.max(point.sub(from).len() - ball, 0.0f32) }
 
+/// `package` when a server makes an actor of that class. An effect only tells each player's game to show it, unless it is a buff.
+/// @derived ShooterGameServer.pdb APrimalEmitterSpawnable::TemplateAllowActorSpawn, APrimalBuff::TemplateAllowActorSpawn (0x0042a300)
+fn made_by_a_server(roots: ArkMapRoots, move package: str) -> str needs { std.sys.Fs } {
+    if package.is_empty() { return "" }
+    let s = read_class_settings(roots, package)
+    if s.is_a("PrimalEmitterSpawnable") && !s.is_a("PrimalBuff") { "" } else { package }
+}
+
 /// @derived cooked AShooterProjectile defaults and its ProjectileComp, over what the constructors set
 fn read_shot_rules(roots: ArkMapRoots, package: str) -> ShotRules needs { std.sys.Fs } {
     let s = read_class_settings(roots, package)
@@ -83,5 +105,6 @@ fn read_shot_rules(roots: ArkMapRoots, package: str) -> ShotRules needs { std.sy
         },
         passes: s.list("IgnoreNonBlockingHitClasses"),
         passes_listed: s.on("bForceIgnoreBlockingHitClasses"),
+        leaves: BlastLeaves { package: made_by_a_server(roots, package_of_class_path(s.text("ExplosionEmitter"))), ends: s.on("bDestroyOnExplode") && s.on("bStopOnExplode"), upright: s.on("bExplosionOrientUpwards") },
     }
 }

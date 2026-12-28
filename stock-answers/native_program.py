@@ -1,0 +1,185 @@
+"""The executable's call graph, PDB signatures and branch boundaries, shared by both askers."""
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from functools import lru_cache
+import re
+import shutil
+import subprocess
+
+import capstone
+from capstone import x86
+from iced_x86 import Decoder, FlowControl, OpKind
+
+import ark_image as image
+from ark_image import BASE, Unanswered
+
+
+def demangle(names):
+    tool = shutil.which("llvm-undname") or next((p for v in range(22, 14, -1) if (p := shutil.which(f"llvm-undname-{v}"))), None)
+    if not tool:
+        raise SystemExit("Install LLVM's llvm-undname to read the PDB signatures.")
+    # llvm-undname echoes its input, so even one name it cannot read cannot shift the rest.
+    out = subprocess.run([tool], input="\n".join(names), text=True, capture_output=True)
+    return {pair[0]: pair[1] for entry in out.stdout.split("\n\n") if len(pair := entry.splitlines()) == 2}
+
+
+def arguments(text):
+    depth = start = 0
+    for i, c in enumerate(text + ","):
+        if c in "(<":
+            depth += 1
+        if c in ")>":
+            depth -= 1
+        if c == "," and not depth:
+            yield clean(text[start:i])
+            start = i + 1
+
+
+def clean(t):
+    return re.sub(r"\b(class|struct|const|volatile)\b *", "", t).replace(" >", ">").replace(", ", ",").strip()
+
+
+@dataclass(frozen=True)
+class Signature:
+    member: bool
+    result: str
+    params: tuple
+
+
+def signature(text):
+    # A constructor or destructor has no return type. Do not parse its access
+    # specifier as a type, or put a hidden result pointer before its arguments.
+    text = re.sub(r"^((?:public|private|protected): (?:virtual )?)__cdecl ", r"\1void __cdecl ", text)
+    m = re.fullmatch(r"(?:(?:public|private|protected): )?(static |virtual )?(.+?) __cdecl [^(]+\((.*)\)(?: const)?", text)
+    if not m or "[thunk]" in text or "..." in text or "(" in m[3]:
+        raise Unanswered("no plain x64 signature")
+    return Signature(": " in text and m[1] != "static ", clean(m[2]), tuple(arguments(m[3])) if m[3] != "void" else ())
+
+
+def graph(ark):
+    """Count distinct direct callers. A tail jump to another body is a call too."""
+    _, start, size, *_ = ark.sections[0]
+    code = ark.read(BASE + start, size)
+    bodies = {r: n for places in ark.by_name.values() for r, n, k, _ in places if k == "func" and n}
+    callers, leaves = Counter(), set()
+    for r, n in bodies.items():
+        if not start <= r < start + size:
+            continue
+        targets, leaf = set(), True
+        for op in Decoder(64, code[r-start:r-start+n], ip=r):
+            flow = op.flow_control
+            if flow in (FlowControl.INDIRECT_CALL, FlowControl.INDIRECT_BRANCH):
+                leaf = False
+            if flow in (FlowControl.CALL, FlowControl.UNCONDITIONAL_BRANCH, FlowControl.CONDITIONAL_BRANCH) and op.op0_kind == OpKind.NEAR_BRANCH64:
+                target = op.near_branch_target
+                if flow == FlowControl.CALL or not r <= target < r+n:
+                    targets.add(target)
+                    leaf = False
+        callers.update(targets)
+        if leaf:
+            leaves.add(r)
+    return callers, leaves
+
+
+class Program:
+    def __init__(self, ark):
+        self.a = ark
+        self.funcs = defaultdict(list)
+        self.names = {}
+        self.folded = defaultdict(set)
+        for name, places in ark.by_name.items():
+            for r, size, kind, symbol in places:
+                if kind == "func" and size:
+                    self.funcs[name.replace(" ", "_")].append((r, size, symbol))
+                    if self.names.setdefault(r, (name, symbol)) != (name, symbol):
+                        self.folded[r].update((self.names[r], (name, symbol)))
+        # The private and public symbol streams spell pointer types differently.
+        # Pair only identical addresses and names, never unrelated folded callees.
+        self.typed = defaultdict(set)
+        for name, places in self.funcs.items():
+            if len(places) == 1 and places[0][2]:
+                r, _, symbol = places[0]
+                if r in self.folded:
+                    self.typed[r, name.replace("___ptr64", "")].add(symbol)
+        self.signatures = image.cached("native-signatures", lambda: demangle(
+            sorted({m for places in self.funcs.values() for _, _, m in places if m.startswith("?")})))
+        self.callers, self.leaves = image.cached("native-graph", lambda: graph(ark))
+        self.diverted = {r for r, _ in ark.first_bytes.values()}
+        self.md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_64)
+        self.md.detail = True
+
+    @lru_cache(maxsize=8192)
+    def receivers(self, kind, offset):
+        """All subobjects that start at offset, including embedded containers and base classes."""
+        found, todo = set(), [(kind, offset)]
+        while todo:
+            name, delta = todo.pop()
+            if delta == 0:
+                if name in found:
+                    continue
+                found.add(name)
+            if not self.a.layouts.known(name):
+                continue
+            _, fields, bases = self.a.layouts.of(name)
+            found.update(base for at, base in bases if at == delta)
+            for field, (at, n, _, bits, decl) in fields.items():
+                if at <= delta < at+n and not bits and decl.endswith(" " + field):
+                    child = decl[:-len(field)-1].removeprefix("const ")
+                    if not child.endswith(("*", "&")) and child != name:
+                        todo.append((child, delta-at))
+        return found
+
+    def callee(self, r, frame):
+        """Resolve linker folding only when a single PDB signature fits the actual receiver."""
+        if r not in self.folded:
+            return self.names[r]
+        spelled = {(name.replace(" __ptr64", ""), m) for name, m in self.folded[r] if m}
+        if len(spelled) == 1:
+            one, m = next(iter(spelled))
+            if all(name.replace(" __ptr64", "") == one for name, _ in self.folded[r]):
+                return one, m
+        kinds, this = set(), self.a.arg(0)
+        if frame.obj and frame.obj <= this < frame.obj + self.a.layouts.size(frame.kind):
+            kinds = self.receivers(frame.kind, this-frame.obj)
+        if frame.ret and frame.ret <= this < frame.ret + frame.size(frame.sig.result):
+            kinds = self.receivers(frame.sig.result, this-frame.ret)
+        for obj, kind, size in frame.buffers.values():
+            if obj <= this < obj + size:
+                kinds = self.receivers(kind, this-obj)
+        choices = [(name, m) for name, m in self.folded[r] if m and name.rpartition("::")[0] in kinds]
+        if len(choices) == 1 and signature(self.signatures.get(choices[0][1], "")).member:
+            return choices[0]
+        raise Unanswered("shared call address for " + self.names[r][0])
+
+    def order(self, name):
+        return min(((r not in self.leaves, -self.callers[r], n, name) for r, n, _ in self.funcs.get(name, ())), default=(True, 0, 1 << 32, name))
+
+    def body(self, name):
+        places = self.funcs.get(name)
+        if not places:
+            raise Unanswered("no body in this image")
+        if len(places) > 1:
+            raise Unanswered(f"overloaded name ({len(places)} signatures)")
+        r, size, m = places[0]
+        if r in self.diverted:
+            raise Unanswered("entry handled by emulator")
+        if not m:
+            typed = self.typed.get((r, name.replace("___ptr64", "")), ())
+            if len(typed) == 1:
+                m, = typed
+        return r, size, signature(self.signatures.get(m, ""))
+
+    def explore(self, r, size):
+        """Both edges of each conditional jump. Read integer thresholds and floating constants from this image."""
+        edges, integers, floats = set(), {0, 1, -1}, set()
+        for op in self.md.disasm(self.a.read(BASE + r, size), BASE + r):
+            if op.mnemonic.startswith("j") and op.mnemonic != "jmp" and op.operands[0].type == x86.X86_OP_IMM:
+                edges.add((op.address + op.size, op.operands[0].imm))
+                edges.add((op.address + op.size, op.address + op.size))
+            if op.mnemonic in ("test", "cmp", "and", "bt", "comiss", "ucomiss", "comisd", "ucomisd"):
+                for arg in op.operands:
+                    if arg.type == x86.X86_OP_IMM:
+                        integers.add(arg.imm)
+                    if arg.type == x86.X86_OP_MEM and arg.mem.base == x86.X86_REG_RIP and op.mnemonic.endswith("ss"):
+                        floats.add(self.a.u32(op.address + op.size + arg.mem.disp))
+        return edges, integers, floats

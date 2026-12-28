@@ -325,13 +325,7 @@ pub fn call_primal_thunk(
             .Some(.Bool(my_team == other_team || host.tribes.is_same_or_allied(my_team, other_team)))
         }
         "getdinovelocity" => .Some(.Vector(match target { .Some(id) => host.get_actor_velocity(id), .None => Vec3.zero() }))
-        "getdefaultmovementspeed" => {
-            let spd = match target {
-                .Some(id) => match host.movement.get_view(id.id) { .Some(mv) => mv.max_speed, .None => 600.0f32 }
-                .None => 600.0f32
-            }
-            .Some(.Float(spd))
-        }
+        "getdefaultmovementspeed" => .Some(.Float(match target { .Some(id) => host.speed_by_nature(id), .None => 0.0f32 }))
         "bpnetsetcharactermovementvelocity" => {
             let vel = arg_at(args, 0).as_vector()
             if target is .Some(id) {
@@ -1109,7 +1103,13 @@ pub fn call_primal_thunk(
         | "bpresetclone" | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"
         | "bpstartequippednotify" | "stopanimex" | "stopweaponanimation"
         | "releaseclimbinganchor" | "bpattachedrootcomponent" => .None
-        "ismeshgameplayrelevant" => .Some(.Bool(true))
+        // Somebody near looked at its body within six seconds. A world that keeps no such time has everybody near.
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsMeshGameplayRelevant
+        "ismeshgameplayrelevant" => {
+            let body: Option<ObjectId> = match target { .Some(id) => host.object_prop(id, "Mesh"), .None => .None }
+            let seen: Option<Value> = match body { .Some(b) => host_get_prop_opt(host, b, "LastMeshGameplayRelevantTime"), .None => .None }
+            .Some(.Bool(match seen { .Some(at) => host.world_time_seconds() - at.as_f64() < 6.0, .None => true }))
+        }
         "getmybiomezonevolume" | "getsnapshotcomponent" | "getpassengerperseat"
         | "gettamedfollowtarget" | "getweaponmesh" => .Some(.Object(.None))
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetTamedLandTarget TamedLandTarget
@@ -1259,10 +1259,7 @@ pub fn call_primal_thunk(
             }
             .Some(.Bool(has))
         }
-        "getaimoffsets" => {
-            if args.len() > 4 { args[4] = .Vector(Vec3.zero()) }
-            .None
-        }
+        "getaimoffsets" => .Some(match target { .Some(id) => host.aims(id, mut args), .None => .Rotator(Rotator.zero()) })
         "linkedplayeridstring" => {
             let s = match target {
                 .Some(id) => match host_get_prop_opt(host, id, "LinkedPlayerIDString") { .Some(pv) => pv.as_str_value(), .None => "" }

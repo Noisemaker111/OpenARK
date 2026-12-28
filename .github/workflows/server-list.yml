@@ -3,7 +3,7 @@ name: server-list
 # `whole-list` and `client-list`, where HQ reads them on lines of their own, beside the recorded score (`score` branch) and
 # never mixed with it. Needs no game file: the lists are in the repo (`tools/ark-server-list.sh`, `tools/ark-client-list.sh`).
 on:
-  workflow_dispatch: # queue.yml starts it after a merge that touched what a list reads, for that list
+  workflow_dispatch: # queue.yml starts it for a list whose sources a merge touched, at most every ten minutes
     inputs:
       sides:
         description: which lists to mark
@@ -42,7 +42,7 @@ jobs:
           bash tools/$ANSWERS.sh >"$RUNNER_TEMP/answers.txt"
           grep -E '^[A-Z].*: asked' "$RUNNER_TEMP/answers.txt" | tee -a "$GITHUB_STEP_SUMMARY"
           # The same for scripts, from the last time every one was run in ARK's interpreter and in ours (scripts.yml).
-          if [ ${{ matrix.side }} = server ] && git fetch -q origin script-verdicts; then
+          if git fetch -q origin script-verdicts; then
             git show FETCH_HEAD:verdicts.tsv >stock-answers/script-verdicts.tsv
             echo "Scripts: $(git show FETCH_HEAD:score.json)" | tee -a "$GITHUB_STEP_SUMMARY"
           fi

@@ -1,0 +1,6 @@
+namespace blood_ark_client
+
+fn PoseFiles.from_nodes(mut poses: PoseFiles, function: str, subject: str, n: Vec<f32>) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if !(asks_nodes(function)) || !std.sys.Fs.exists(POSE_FILES)? { return .None }
+    .Some(poses.node_like_ark(function, subject, n))
+}

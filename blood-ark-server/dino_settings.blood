@@ -268,7 +268,7 @@ fn ArkServer.unclaim_tame(mut srv: ArkServer, pi: u64, di: u64) {
 fn ArkServer.claim_tame(mut srv: ArkServer, pi: u64, me: u64, di: u64) {
     if srv.gameplay.targeting_team[di] != UNCLAIMED_TEAM { return }
     srv.gameplay.targeting_team[di] = srv.gameplay.targeting_team[me]
-    order_dino(mut srv.actors, mut srv.gameplay, di, me, ORDER_FOLLOW, -1i32)
+    srv.give_order(di, me, ORDER_FOLLOW, -1i32)
     if di >= srv.metadata.len() || me >= srv.metadata.len() { return }
     srv.imprint_on_claim(pi, me, di)
     let who = srv.metadata[me].player_name.clone()
@@ -300,7 +300,7 @@ fn ArkServer.copy_tame_settings(mut srv: ArkServer, me: u64, from: u64, use_idx:
             continue
         }
         if srv.gameplay.follow_target_idx[di] != srv.gameplay.follow_target_idx[from] {
-            order_dino(mut srv.actors, mut srv.gameplay, di, me, ORDER_TOGGLE_FOLLOW, -1i32)
+            srv.give_order(di, me, ORDER_TOGGLE_FOLLOW, -1i32)
         }
         let bit = TAME_WANDERING
         for _ in 0..5u8 {

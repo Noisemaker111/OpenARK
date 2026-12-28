@@ -242,6 +242,8 @@ fn Cast.same(c: Cast, host: ArkNativeHost, t: Told, v: Value) -> Same {
 
 priv fn field_of(v: Value, kind: str, name: str, at: u64) -> Value {
     match v {
+        // What an interface leads to is where its functions are, which is no object of its own.
+        .Object(_) | .WeakObject(_) | .Interface { .. } => if at == 0u64 { v.clone() } else { .None }
         .Vector(x) => .Float(if at == 0u64 { x.x } else if at == 1u64 { x.y } else { x.z })
         .Rotator(x) => .Float(if at == 0u64 { x.pitch } else if at == 1u64 { x.yaw } else { x.roll })
         .Quat(x) => .Float(if at == 0u64 { x.x } else if at == 1u64 { x.y } else if at == 2u64 { x.z } else { x.w })
@@ -377,7 +379,7 @@ fn AskedClass.load_files(mut k: AskedClass, content: str, chain: Vec<str>) needs
         let at = "$content/${chain[i][6u64..chain[i].len()]}"
         // A map's file is named otherwise.
         let raw = std.sys.Fs.read("$at.uasset") catch { std.sys.IoError { .. } => std.sys.Fs.read("$at.umap") catch { std.sys.IoError { .. } => { k.loaded = "no file ${chain[i]}"; return } } }
-        let _ = load_package_bytes(raw.view_of(), mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
+        let _ = load_classes_of(raw.view_of(), chain[i], mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
     }
 }
 
@@ -388,6 +390,8 @@ fn AskedClass.fresh(mut k: AskedClass) {
     std.mem.swap(mut k.host.memory.structs, mut old.memory.structs)
     std.mem.swap(mut k.host.memory.functions, mut old.memory.functions)
     std.mem.swap(mut k.host.memory.sources, mut old.memory.sources)
+    std.mem.swap(mut k.host.memory.source_packages, mut old.memory.source_packages)
+    std.mem.swap(mut k.host.memory.class_homes, mut old.memory.class_homes)
     std.mem.swap(mut k.host.memory.uncompiled, mut old.memory.uncompiled)
     k.host.memory.compiles_when_called = true
     k.host.is_server = true
@@ -654,6 +658,8 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                     dirty = true
                 }
             }
+            // A moving body's blueprint: how many scripts it has of its own, whose it inherits, and what around it its bones meet.
+            "carries" => out.push("${k.package}\t\tcarries\t${c[1]}\t\t\t${c[2]}\t${c[3]}")
             "blocked" => { v.state = "unasked"; v.why = c[1].clone() }
             "run" => asked = c.clone()
             "did" => did = c.clone()
@@ -692,10 +698,12 @@ pub fn sum_of_verdicts(text: str) -> Vec<str> {
     let states = ["exact", "partly", "differs", "missing", "unasked"]
     let counts: Map<str, u64> = Map.new()
     let groups: Map<str, (u64, str)> = Map.new()
+    let all = 0u64
     let lines = text.lines()
     for i in 0..lines.len() {
         let c = lines[i].split("\t")
-        if c.len() < 8u64 { continue }
+        if c.len() < 8u64 || c[1].is_empty() { continue }
+        all += 1u64
         counts.insert(c[2].clone(), (counts.lookup(c[2]) ?? 0u64) + 1u64)
         if c[2] == "exact" { continue }
         let key = "${c[2]}\t${c[6]}"
@@ -705,7 +713,7 @@ pub fn sum_of_verdicts(text: str) -> Vec<str> {
     let out = Vec.new<str>()
     let said = Vec.new<str>()
     for s in 0..states.len() { said.push("${counts.lookup(states[s]) ?? 0u64} ${states[s]}") }
-    out.push("${lines.len()} scripts: ${std.text.join(said, ", ")}")
+    out.push("$all scripts: ${std.text.join(said, ", ")}")
     let left: Vec<(u64, str)> = []
     let keys = groups.keys_view()
     for i in 0..keys.len() { if groups.lookup(keys[i]) is .Some((n, first)) { left.push((n, "$n\t${keys[i]}\t$first")) } }

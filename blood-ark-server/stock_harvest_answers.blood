@@ -1,0 +1,100 @@
+/// What a hit on a harvesting component gives here, asked as ARK's own hit was (`stock-answers/harvest_questions.py`).
+namespace blood_ark_server
+
+const HARVEST_HIT: str = "FAttachedInstancedHarvestingElement::ReceiveComponentDamage"
+
+/// The component asked about, as the server's own loader reads it.
+struct AskedHarvest {
+    book: HarvestBook
+    subject: str
+    items: Vec<str>
+}
+
+fn AskedHarvest.new() -> AskedHarvest { AskedHarvest { book: HarvestBook.empty(), subject: "", items: Vec.new<str>() } }
+
+fn AskedHarvest.answer(mut h: AskedHarvest, roots: ArkMapRoots, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if h.subject != q.subject {
+        h.subject = q.subject.clone()
+        h.book.classes = Vec.new<HarvestClass>()
+        if load_harvest_class(roots, q.subject) is .Some(class) { h.book.classes.push(move class) }
+    }
+    if h.book.classes.is_empty() { return [std.f32.NAN; 9].to_vec() }
+    let n = Vec.new<f32>()
+    for i in 1u64..6u64 { n.push(answer_f32(q.inputs[i])) }
+    let ti = h.book.type_at(roots, q.inputs[0])
+    h.book.seed = answer_int(q.inputs[6]).to_u64()
+    let unknown = h.book.unnumbered(0u64, ti)
+    for i in 0..unknown.len() {
+        h.items.push(unknown[i].clone())
+        h.book.number(0u64, ti, unknown[i], MAX_ITEM_KIND + h.items.len().to_u32().to_u16())
+    }
+    let .Some(hit) = h.book.strike(0u64, ti, n[0], n[4], 1.0f32, n[1], (n[2], n[3]), .None) else {
+        return [0.0f32, text_number(""), 0.0f32, 0.0f32, 0.0f32, n[1], n[2], n[3], 0.0f32].to_vec()
+    }
+    let amount = 0u32
+    let quality = 0.0f32
+    let names = Vec.new<str>()
+    for i in 0..hit.gain.items.len() {
+        let one = hit.gain.items[i]
+        amount += one.amount
+        quality += one.quality
+        names.push(ascii_lower_str(if one.kind == ITEM_NONE { "" } else if one.kind > MAX_ITEM_KIND { h.items[(one.kind - MAX_ITEM_KIND - 1u16).to_u64()].clone() } else { package_of_class_path(item_spec(one.kind).blueprint_path) }))
+    }
+    [names.len().to_u32().to_f32(), text_number(std.text.join(names, "|")), amount.to_f32(), quality, hit.gain.xp, hit.health, hit.damage_bank, hit.effect_bank, hit.gain.wear].to_vec()
+}
+
+const NODE_PLACED: str = "FAttachedInstancedHarvestingElement::SetAttachedTo"
+const NODE_EMPTIED: str = "FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage"
+const NODE_DUE: str = "FAttachedInstancedHarvestingElement::CheckForRepopulation"
+/// When ARK was asked (`stock-answers/node_questions.py`).
+const NODE_NOW: f64 = 1000.0
+
+fn asks_of_node(function: str) -> bool { function == NODE_PLACED || function == NODE_EMPTIED || function == NODE_DUE }
+
+/// The component whose nodes are asked about, as the server's own loaders read it.
+struct AskedNode {
+    subject: str
+    class: Option<HarvestClass>
+    rule: Option<HarvestRespawn>
+}
+
+fn AskedNode.new() -> AskedNode { AskedNode { subject: "", class: .None, rule: .None } }
+
+fn AskedNode.answer(mut n: AskedNode, roots: ArkMapRoots, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if n.subject != q.subject {
+        n.subject = q.subject.clone()
+        n.class = load_harvest_class(roots, q.subject)
+        n.rule = load_harvest_respawn(roots, q.subject)
+    }
+    if function == NODE_PLACED {
+        let .Some(class) = n.class else { return [std.f32.NAN; 3].to_vec() }
+        let full = class.health_at(answer_f32(q.inputs[0]))
+        return [full, full, class.use_sphere].to_vec()
+    }
+    let .Some(rule) = n.rule else { return [std.f32.NAN; 7].to_vec() }
+    if function == NODE_EMPTIED {
+        let (last, back, tired) = (answer_f32(q.inputs[0]), answer_f32(q.inputs[1]), answer_f32(q.inputs[2]))
+        if !rule.replenishes { return [0.0f32, tired, last].to_vec() }
+        let seed = answer_int(q.inputs[3]).to_u64()
+        let before: Option<TiredNode> = if last > 0.0f32 { .Some(TiredNode { effect: tired, emptied_at: last.to_f64(), grown_at: back.to_f64() }) } else { .None }
+        let now = rule.tired_when_emptied(before, NODE_NOW)
+        return [rule.stays_away(draw(mut seed)), now.effect, now.emptied_at.to_f32()].to_vec()
+    }
+    let (gone, stays, tired) = (answer_f32(q.inputs[0]), answer_f32(q.inputs[1]), answer_f32(q.inputs[2]))
+    let (near, lost_island) = (answer_int(q.inputs[3]), answer_int(q.inputs[4]) != 0i64)
+    let emptied = NODE_NOW - gone.to_f64()
+    if gone <= rule.tired_wait(stays, tired) { return [0.0f32, tired, emptied.to_f32(), 0.0f32, 0.0f32, 0.0f32, 0.0f32].to_vec() }
+    // Each search is made while nothing was found, in ARK's order.
+    let looks = [rule.player_distance, rule.other_structure_distance, rule.structure_distance, rule.other_structure_distance].to_vec()
+    let marks = [4i64, 16i64, 16384i64, 32768i64].to_vec()
+    let crowded = false
+    for i in 0..looks.len() {
+        if crowded { looks[i] = 0.0f32 } else if looks[i] > 0.0f32 && marks[i] == near { crowded = true }
+    }
+    if crowded {
+        if lost_island { emptied = NODE_NOW }
+        return [0.0f32, tired, emptied.to_f32(), looks[0], looks[1], looks[2], looks[3]].to_vec()
+    }
+    let back = rule.rested_when_grown(TiredNode { effect: tired, emptied_at: emptied, grown_at: 0.0 }, NODE_NOW)
+    [1.0f32, back.effect, emptied.to_f32(), looks[0], looks[1], looks[2], looks[3]].to_vec()
+}

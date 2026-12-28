@@ -1,0 +1,40 @@
+namespace blood_ark_server
+
+struct AskedSpawns {
+    subject: str = ""
+    list: Option<SpawnContainer> = .None
+}
+
+priv fn push_all(mut out: Vec<f32>, more: [f32]) { for i in 0..more.len() { out.push(more[i]) } }
+
+/// Which entry a zone brings and the creature `nth` of it, as `stock-answers/content_questions.py` lists its numbers.
+fn AskedContent.spawned(mut c: AskedContent, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if c.spawns.subject != q.subject || c.spawns.list.is_none() {
+        c.spawns.subject = q.subject.clone()
+        c.spawns.list = .Some(read_spawn_container(c.roots, q.subject))
+    }
+    let out = Vec.new<f32>()
+    let .Some(list) = c.spawns.list else { return out }
+    let w = WildSpawner.off()
+    let dice = dice_of(answer_int(q.inputs[0]), 400u64)
+    for i in 0..dice.len() { w.given.push(dice[dice.len() - 1u64 - i]) }
+    let there = Vec.new<u64>()
+    if q.inputs[4] != "none" { let counts = q.inputs[4].split(","); for i in 0..counts.len() { there.push(answer_int(counts[i]).to_u64()) } }
+    let .Some(e) = list.pick_entry(answer_int(q.inputs[1]).to_u32(), there, mut w) else {
+        out.push(-1.0f32)
+        for _ in 1..q.outputs.len() { out.push(0.0f32) }
+        return out
+    }
+    let entry = list.entries[e]
+    push_all(mut out, [e.to_f32(), entry.extent.x, entry.extent.y, entry.extent.z, entry.spread, entry.min_water, entry.max_water, entry.keeps.0, entry.keeps.1, entry.keeps.2, entry.open_water.0, entry.open_water.1])
+    let group = list.group(e, answer_int(q.inputs[3]).to_i32(), 1.0f32, answer_f32(q.inputs[2]), mut w)
+    let nth = answer_int(q.inputs[5]).to_u64()
+    if nth >= group.len() {
+        for _ in out.len()..q.outputs.len() { out.push(0.0f32) }
+        return out
+    }
+    let m = group[nth]
+    let named = match m.becomes { .Some((r, to)) => entry.swaps[r].to[to].clone(), .None => entry.classes[m.k].clone() }
+    push_all(mut out, [1.0f32, answer_f32(q.inputs[6]) + m.offset.x, answer_f32(q.inputs[7]) + m.offset.y, answer_f32(q.inputs[8]) + m.offset.z, name_number(named), if m.level.forced { 1.0f32 } else { 0.0f32 }, m.level.offset.to_f32(), m.level.scale, if m.level.offset_first { 1.0f32 } else { 0.0f32 }, name_number(entry.colour_set)])
+    out
+}

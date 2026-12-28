@@ -1,0 +1,525 @@
+"""Ask whole lists of C++ functions. No function-specific questions. See docs/client-answers.md."""
+import argparse
+from collections import Counter
+from pathlib import Path
+import re
+import struct
+import time
+import sys
+
+import unicorn as U
+import ark_image as image
+from ark_image import BASE, HEAP, HEAP_SIZE, XMM, Unanswered
+from engine_calls import construct
+import engine_calls
+from native_program import Program
+from native_calls import Calls
+from native_outside import Outside
+from script_questions import WHOLE, quoted
+
+ROOT = Path(__file__).resolve().parents[1]
+SIZES = {k: struct.calcsize("<" + v) for k, v in WHOLE.items()} | {
+    "long": 4, "unsigned long": 4, "float": 4, "double": 8, "bool": 1, "wchar_t": 2}
+FAULTS = (KeyError, Unanswered, U.UcError, struct.error, ValueError)
+
+
+def width(t):
+    if t.endswith(("*", "&")):
+        return 8
+    if t.startswith("enum "):
+        return 4
+    return SIZES.get(t)
+
+
+def words(text):
+    """Two bytes per cell, exact in the existing numeric answer sheets and in Blood's f32."""
+    data = text.encode()
+    return [len(data)] + [int.from_bytes(data[i:i+2], "little") for i in range(0, len(data), 2)]
+
+
+def scalar(t, v):
+    if t == "bool":
+        return "T" if v else "F"
+    if t in ("float", "double"):
+        return ("f" if t == "float" else "d") + v.to_bytes(width(t), "big").hex()
+    if not t.startswith("unsigned") and v >= 1 << (8*width(t)-1):
+        v -= 1 << (8*width(t))
+    return str(v)
+
+
+def values(a, t, ints, floats):
+    if t == "bool":
+        return [0, 1]
+    if t.startswith("enum "):
+        return list(dict.fromkeys(a.layouts.enum(t[5:]).values())) or [0]
+    if t in ("float", "double"):
+        points = {0, image.bits(1), image.bits(-1)} | floats
+        choices = [x + d for x in sorted(points) for d in (0, -1, 1) if 0 <= x+d <= 0xffffffff and (x+d) & 0x7f800000 != 0x7f800000]
+        return choices if t == "float" else [int.from_bytes(struct.pack("<d", struct.unpack("<f", x.to_bytes(4, "little"))[0]), "little") for x in choices]
+    mask = (1 << (width(t)*8)) - 1
+    return list(dict.fromkeys((n+d) & mask for n in sorted(ints, key=lambda x: (abs(x), x)) for d in (0, 1, -1)))
+
+
+class Ask:
+    def __init__(self, p):
+        self.p, self.a = p, p.a
+        self.active = False
+        self.defaults = {}
+        self.default_errors = {}
+        self.temporary = False
+        self.trace = Calls(p, self)
+        self.outside = Outside(self.a)
+        self.outside.install(self)
+        self.budget = 30000
+        self.a.make_default = self.default
+        self.a.uc.hook_add(U.UC_HOOK_BLOCK, self.block)
+        self.a.uc.hook_add(U.UC_HOOK_MEM_READ, self.read, begin=HEAP, end=HEAP+HEAP_SIZE-1)
+        self.a.uc.ctl_flush_tb()
+
+    def block(self, uc, address, length, _):
+        self.budget -= 1
+        if self.budget < 0:
+            self.a._stop(Unanswered("block budget at " + self.a.name_of(address)))
+        if self.active:
+            try:
+                self.trace.block(address, length)
+            except FAULTS as e:
+                self.a._stop(e)
+                return
+            if self.start <= self.last-1 < self.end:
+                self.path.add((self.last, address))
+            self.last = address + length
+
+    def read(self, uc, access, address, size, value, _):
+        if self.active:
+            self.reads.add((address, size))
+
+    def default(self, cls):
+        """Publish a default object before its own constructor asks for it."""
+        a = self.a
+        kind = a.class_names[cls]
+        if cls in self.default_errors:
+            raise Unanswered(self.default_errors[cls])
+        if a.filled[cls + a.default_at - HEAP]:
+            return a.get(cls, "UClass", "ClassDefaultObject")
+        if self.temporary:
+            raise image.UnmadeDefault(cls, f"default requested while preparing {kind}")
+        flags = a.layouts.enum("EObjectFlags")
+
+        def publish(obj):
+            a.set(obj, kind, "ObjectFlags", flags["RF_ClassDefaultObject"] | flags["RF_Public"])
+            a.set(obj, kind, "Outer", a.get(cls, "UClass", "Outer"))
+            a.set(cls, "UClass", "ClassDefaultObject", obj)
+
+        try:
+            return construct(a, kind, before=publish)
+        except FAULTS as e:
+            a.unfill(cls + a.default_at, 8)
+            self.default_errors[cls] = f"default {kind}: {e}"
+            raise Unanswered(self.default_errors[cls]) from e
+
+    def instance(self, t):
+        """Native UObjects start as the engine constructs them. Keep them between runs, undo each question's writes."""
+        if t in self.defaults:
+            obj = self.defaults[t]
+            if isinstance(obj, str):
+                raise Unanswered(obj)
+            return obj
+        try:
+            obj = self.make(t)
+        except FAULTS as e:
+            self.defaults[t] = f"constructor {t}: {e}"
+            raise Unanswered(self.defaults[t]) from e
+        self.defaults[t] = obj
+        return obj
+
+    def fields(self, kind, addr, size):
+        """PDB members touched, including bitfields sharing the same byte."""
+        for name, (at, n, bit, count, decl) in self.a.layouts.of(kind)[1].items():
+            if at < addr+size and addr < at+n:
+                t = decl.split(name + " : ")[0] if count else decl.removesuffix(name).strip()
+                t = t.removeprefix("const ").strip()
+                if count:
+                    t = "bool" if count == 1 else "unsigned int"
+                yield name, at, n, bit, count, t
+
+    def size(self, t):
+        if t.startswith("TArray<") and "TSizedDefaultAllocator<32>" in t:
+            return 16
+        if t.startswith("TEnumAsByte<"):
+            return 1
+        return width(t) or self.a.layouts.size(t)
+
+    def make(self, kind):
+        """One independent backing store per reference, even for two of the same type."""
+        a = self.a
+        if kind in a.class_flags or kind in a.class_pointers:
+            return construct(a, kind)
+        n = self.size(kind)
+        if n > 1024*1024:
+            raise Unanswered("object too large " + kind)
+        obj = a.alloc(n, kind)
+        ctor = f"??0{kind}@@QEAA@XZ"
+        identity = kind + "::Identity"
+        if identity in a.by_name and any(size == n and k == "data" for _, size, k, _ in a.by_name[identity]):
+            at = BASE + a.rva(identity)
+            if a.unset_from <= at < a.unset_to and not a.set_globals[at-a.data_from]:
+                a._initialise(image.UnsetGlobal(at, self.start, "unset " + identity))
+            a.write(obj, a.read(at, n))
+        elif ctor in a.by_mangled:
+            a.call(ctor, obj)
+        elif f"??_7{kind}@@6B@" in a.by_mangled:
+            a.write(obj, struct.pack("<Q", BASE + a.table_of(kind)))
+        return obj
+
+    def describe(self, t, v):
+        if t == "FName":
+            index, number = v & 0xffffffff, v >> 32
+            label = self.a.name_of_index.get(index)
+            if label is None:
+                raise Unanswered("unregistered name")
+            return "n" + quoted(label + (f"_{number-1}" if number else "")) + ";"
+        if t.startswith("TEnumAsByte<"):
+            return str(v & 255)
+        if not t.endswith(("*", "&")):
+            return scalar(t, v) if width(t) else self.aggregate(t, v.to_bytes(self.size(t), "little"))
+        if not v:
+            return "@;"
+        if v in self.labels:
+            return "@" + self.labels[v] + ";"
+        if v in self.a.class_names:
+            return "@class " + quoted(self.a.class_names[v]) + ";"
+        if BASE <= v < image.TRAPS:
+            return "@symbol " + quoted(self.a.name_of(v)) + ";"
+        if image.STACK <= v < image.STACK + image.STACK_SIZE:
+            return f"@stack{image.STACK + image.STACK_SIZE - v};"
+        if HEAP <= v < HEAP + HEAP_SIZE:
+            for start, n, kind, note in reversed(self.a.objects):
+                if start <= v < start+n:
+                    return "@" + self.labels.setdefault(start, "object" + str(len(self.labels))) + (f"+{v-start}" if v != start else "") + ";"
+        raise Unanswered(f"pointer outside arguments ({t})")
+
+    def aggregate(self, kind, data):
+        """Represent structs by their named fields, never publish arbitrary memory or program bytes."""
+        if array := re.fullmatch(r"(.+?) [a-zA-Z_0-9]+((?:\[\d+\])+)", kind):
+            base = array[1]
+            n = self.size(base)
+            if not n or len(data) > 256 or len(data) % n:
+                raise Unanswered("array type " + kind)
+            return "[" + ",".join(self.aggregate(base, data[i:i+n]) for i in range(0,len(data),n)) + "]"
+        if kind.startswith("TSharedRef<") and not any(data[:8]):
+            raise Unanswered("unbound shared reference " + kind)
+        if kind == "FName":
+            return self.describe(kind, int.from_bytes(data, "little"))
+        if kind.startswith(("TArray<", "FString")) and len(data) == 16:
+            _, count, _ = struct.unpack("<Qii", data)
+            if count == 0:
+                return "s;" if kind == "FString" else "[]"
+            raise Unanswered("populated container " + kind)
+        if kind.startswith(("TWeakObjectPtr<", "TSharedPtr<", "TWeakPtr<")) and not any(data):
+            return "@;"
+        if kind.startswith(("TEnumAsByte", "enum ")) or len(data) <= 8 and self.a.layouts.enum(kind):
+            return str(int.from_bytes(data, "little"))
+        if width(kind) == len(data):
+            return self.describe(kind, int.from_bytes(data, "little"))
+        if len(data) > 256 or not self.a.layouts.known(kind):
+            raise Unanswered("field type " + kind)
+        parts = []
+        for name, at, n, bit, count, t in self.fields(kind, 0, len(data)):
+            if not n or t == kind:
+                raise Unanswered("recursive field " + t)
+            part = data[at:at+n]
+            if count:
+                value = scalar(t, int.from_bytes(part, "little") >> bit & ((1 << count)-1))
+            else:
+                value = self.aggregate(t, part)
+            parts.append(name+"="+value)
+        if not parts:
+            raise Unanswered("opaque field " + kind)
+        return "(" + kind.removeprefix("F") + " " + ",".join(parts) + ")"
+
+    def storage(self, sig):
+        kind = sig.result
+        if kind == "void" or width(kind):
+            return False
+        return sig.member or self.size(kind) not in (1, 2, 4, 8) or f"{kind}::{kind}" in self.a.by_name
+
+    def prepare(self):
+        a, sig = self.a, self.sig
+        self.labels = {self.obj: "this"} if self.obj else {}
+        self.buffers = {}
+        self.ret = 0
+        if sig.result != "void" and not width(sig.result):
+            n = self.size(sig.result)
+            # x64 member functions return user types via a buffer immediately after this.
+            if self.storage(sig):
+                self.ret = a.alloc(n, sig.result)
+                self.labels[self.ret] = "result"
+        args = []
+        for i, t in enumerate(sig.params):
+            if t.endswith("*"):
+                args.append(0)
+            elif width(t) and not t.endswith("&"):
+                args.append(values(a, t, set(), set())[0] if t.startswith("enum ") else 0)
+            else:
+                kind = t.removesuffix("&").strip()
+                loc = self.make(kind)
+                length = self.size(kind)
+                if not t.endswith("&") and length in (1, 2, 4, 8):
+                    args.append(int.from_bytes(a.read(loc, length), "little"))
+                else:
+                    self.buffers[i] = (loc, kind, length)
+                    self.labels[loc] = f"arg{i}"
+                    args.append(loc)
+        self.roots = self.labels.copy()
+        return args
+
+    def run(self, args):
+        a = self.a
+        self.budget = 4096
+        self.path, self.reads, self.last = set(), set(), 0
+        mark = a.mark()
+        self.trace.reset()
+        self.outside.reset()
+        self.labels = self.roots.copy()
+        before, given = [self.binding], [self.obj] if self.obj else []
+        if self.ret:
+            given.append(self.ret)
+        for i, (t, v) in enumerate(zip(self.sig.params, args)):
+            if i in self.buffers:
+                at, kind, n = self.buffers[i]
+                before.append(self.aggregate(kind, a.read(at, n)))
+            else:
+                before.append(self.describe(t, v))
+            if t in ("float", "double") and len(given) < 4:
+                a.uc.reg_write(XMM[len(given)], v)
+            given.append(v)
+        # Capture writes to persistent allocations above the temporary arena as well.
+        a.journal, a.began = {}, HEAP+HEAP_SIZE
+        self.active = True
+        try:
+            raw = a._call(self.start, given, "int")
+            result = self.sig.result
+            if result in ("float", "double"):
+                raw = a.uc.reg_read(XMM[0])
+            if self.ret:
+                if raw != self.ret:
+                    raise Unanswered("return storage mismatch " + result)
+                answer = self.aggregate(result, a.read(self.ret, self.size(result)))
+            elif result == "void":
+                answer = "-"
+            else:
+                answer = self.describe(result, raw & ((1 << (8*self.size(result)))-1))
+            calls = self.trace.heard
+            written = set(a.journal)
+            changes = {(at, size): a.read(at, size) for at, size in written}
+            outputs = {i: self.aggregate(t, a.read(at, n)) for i, (at, t, n) in self.buffers.items()}
+        finally:
+            self.active = False
+            a._start_over(mark, [], [])
+            a.began = 0
+        writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
+        touched = set()
+        for at, size in sorted(self.reads | written):
+            if self.ret and self.ret <= at < self.ret + self.size(result):
+                continue
+            if any(p <= at and at+size <= p+n for p, _, n in self.buffers.values()):
+                continue
+            if not self.obj or not self.obj <= at < self.obj + a.layouts.size(self.kind):
+                if (at, size) in written and changes[at, size] != a.read(at, size):
+                    raise Unanswered("indirect write " + a.label(at))
+                raise Unanswered("indirect read " + a.label(at))
+            fields = list(self.fields(self.kind, at-self.obj, size))
+            if not fields:
+                if at == self.obj and size == 8 and (at, size) not in written and BASE <= a.u64(at) < image.TRAPS:
+                    continue
+                raise Unanswered(f"no field at {self.kind}+{at-self.obj:#x}")
+            touched.update(fields)
+        self.vary = []
+        for name, at, n, bit, count, t in sorted(touched):
+            place = self.obj + at
+            was = bytearray(a.read(place, n))
+            now = was.copy()
+            for (address, _), data in changes.items():
+                lo, hi = max(place, address), min(place+n, address+len(data))
+                if lo < hi:
+                    now[lo-place:hi-place] = data[lo-address:hi-address]
+            def show(data):
+                if count:
+                    return scalar(t, (int.from_bytes(data, "little") >> bit) & ((1 << count)-1))
+                return self.aggregate(t, data)
+            old, new = show(was), show(now)
+            before.append(f".{name}={old}")
+            if old != new:
+                writes.append(f".{name}={new}")
+            if width(t) and (count or width(t) == n) and not t.endswith(("*", "&")) and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex")):
+                self.vary.append((name, t))
+        before.extend(self.outside.inputs)
+        return "|".join(before), "|".join([answer, *sorted(writes), *calls]), self.path
+
+    def ask(self, name):
+        a = self.a
+        self.budget = 30000
+        r, size, sig = self.p.body(name)
+        self.sig, self.kind = sig, name.rsplit("::", 1)[0]
+        if sig.member and not a.layouts.known(self.kind):
+            self.kind = self.kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
+        self.start, self.end = BASE+r, BASE+r+size
+        native = name.replace("::", "::exec") in a.by_name
+        self.binding = ("exec" if sig.member else "exec-static") if native else ("member" if sig.member else "static")
+        # A constructor is asked on fresh storage. Ordinary methods need a constructed receiver.
+        method = name.rsplit("::", 1)[-1]
+        building = sig.member and method == self.kind.rsplit("::", 1)[-1]
+        try:
+            self.obj = self.instance(self.kind) if sig.member and not building else 0
+            return self.batch(r, size, building)
+        except FAULTS as first:
+            if building or not sig.member or self.kind not in a.class_flags and self.kind not in a.class_pointers:
+                raise
+            # A class default is a valid receiver even when an ordinary actor needs a level.
+            # Allocate it outside the argument arena so UClass never points into released memory.
+            self.budget = 30000
+            try:
+                self.obj = self.default(engine_calls.class_of(a, self.kind))
+                return self.batch(r, size, False)
+            except FAULTS as second:
+                if str(first) == str(second):
+                    raise
+                raise Unanswered(f"{first} / class default: {second}") from second
+
+    def batch(self, r, size, building):
+        a = self.a
+        for _ in range(32):
+            mark = a.mark()
+            self.temporary = True
+            try:
+                if building:
+                    self.obj = a.alloc(a.layouts.size(self.kind), self.kind)
+                return self.questions(self.prepare(), r, size)
+            except image.UnmadeDefault as e:
+                cls = e.cls
+            finally:
+                self.temporary = False
+                a.release(mark)
+            self.budget = 30000
+            self.default(cls)
+        raise Unanswered("more than 32 class defaults requested")
+
+    def questions(self, args, r, size):
+        a, sig = self.a, self.sig
+        first, answer, path = self.run(args)
+        edges, ints, floats = self.p.explore(r, size)
+        choices = [values(a, t, ints, floats) if width(t) and not t.endswith(("*", "&")) else [] for t in sig.params]
+        rows = {first: answer}
+        reached = edges & path
+        def trial(given):
+            try:
+                inputs, out, hit = self.run(given)
+            except FAULTS:
+                return
+            if (edges & hit) - reached or out not in rows.values() or len(rows) < 2:
+                rows[inputs] = out
+                reached.update(edges & hit)
+        vary = self.vary
+        for i, opts in enumerate(choices):
+            for v in opts[1:16]:
+                trial(args[:i]+[v]+args[i+1:])
+        for name, t in vary[:12]:
+            at, n, *_ = a.layouts.field(self.kind, name)
+            original = a.read(self.obj+at, n)
+            try:
+                for v in values(a, t, ints, floats)[:16]:
+                    if t in ("float", "double"):
+                        a.write(self.obj+at, v.to_bytes(n, "little"))
+                    else:
+                        a.set(self.obj, self.kind, name, v)
+                    trial(args)
+            finally:
+                a.write(self.obj+at, original)
+        return rows, edges, reached
+
+
+def entries(side):
+    names = set()
+    for line in (ROOT / f"ark-{side}-list/stock.tsv").read_text().splitlines():
+        if line.startswith("#"):
+            continue
+        family, name, why, *_ = line.split("\t")
+        if why or name.startswith("/") or family in ("clouds", "shader", "value it takes in", "call it answers", "call it sends"):
+            continue
+        if side == "client" or "::" in name:
+            names.add(name)
+    return names
+
+
+def sheet(out, name, rows, edges, reached):
+    data = [(words(given), words(answer)) for given, answer in rows.items()]
+    length = max(len(result) for _, result in data)
+    cols = " ".join(f"effect#{i+1}" for i in range(length))
+    print(f"# {name}\tframe...\t{cols}", file=out)
+    print(f"% {name}\t{1+len(reached)}\t{1+len(edges)}", file=out)
+    for i, (args, result) in enumerate(data):
+        result.extend([0]*(length-len(result)))
+        print(name, i, " ".join(map(str, args)), " ".join(map(str, result)), sep="\t", file=out)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("side", choices=["client", "server"])
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--limit", type=int)
+    parser.add_argument("--program", action="store_true", help="walk all named PDB functions, including those outside the player list")
+    parser.add_argument("--filter", default="")
+    args = parser.parse_args()
+    start = time.monotonic()
+    if args.side == "client":
+        image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
+        engine_calls.NAMES_READY = 0x4BF2DB9
+    p = Program(image.Ark())
+    sys.path.append(str(ROOT / "client-answers"))
+    from registry import text_functions
+    text_functions(p.a)
+    ask = Ask(p)
+    engine_calls.name_index(p.a, "None")
+    names = set(p.funcs) if args.program else entries(args.side)
+    folder = ROOT / ("client-answers" if args.side == "client" else "stock-answers") / "answers"
+    known = set()
+    for file in folder.glob("*.tsv"):
+        if file.resolve() == args.output.resolve():
+            continue
+        with file.open() as rows:
+            for line in rows:
+                if line.startswith("# "):
+                    known.add(line.split("\t")[0][2:])
+                elif line.startswith("%= "):
+                    known.update(line.rstrip().split("\t")[-1].split())
+    wanted = sorted((n for n in names if args.filter in n and (args.program or n not in known)), key=p.order)
+    reasons, count, complete = Counter(), 0, 0
+    with args.output.open("w") as out:
+        for name in wanted[:args.limit]:
+            try:
+                rows, edges, reached = ask.ask(name)
+            except FAULTS as e:
+                why = str(e).split(" < ")[0].replace("\n", " ")
+                print(f"%! {name}\t{why}", file=out)
+                key = re.split(r" by | at |: | \(", why)[0]
+                if " by " in why and ("access of " in why or "which nothing" in why):
+                    key = why.split(" by ")[-1].split("+0x")[0] + ": " + key
+                if "::" in key and "read of global " in key:
+                    key = re.sub(r".+read of global .*::(\w+).*", r"unset global member \1", key)
+                reasons[re.sub("0x[0-9a-f]+", "address", key)] += 1
+                continue
+            sheet(out, name, rows, edges, reached)
+            if edges - reached:
+                missing = " ".join(f"{a-ask.start:x}>{b-ask.start:x}" for a,b in sorted(edges-reached))
+                print(f"%? {name}\t{missing}", file=out)
+            count += 1
+            complete += reached == edges
+    took = time.monotonic()-start
+    print(f"{count} of {len(names)} names, {complete} covered every conditional edge, {len(known & names)} already asked. {took:.2f}s, {count*60/took:.0f} functions/minute")
+    for cause, n in reasons.most_common(15):
+        print(n, cause)
+
+
+if __name__ == "__main__":
+    main()

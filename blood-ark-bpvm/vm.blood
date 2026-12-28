@@ -737,6 +737,10 @@ pub struct MemoryHost {
     pub compiles_when_called: bool
     /// The files of those packages, and where in them each function not compiled yet is: file, export.
     sources: Vec<std.bytes.Bytes>
+    /// The package each of those files is.
+    source_packages: Vec<str>
+    /// The package whose class goes by its bare name here: the first one met. Another package's class of that name has the package in it.
+    class_homes: Map<str, str>
     uncompiled: Map<u64, (u64, i32)>
     pub localized_strings: Map<str, str>
     pub print_log: Vec<str>
@@ -756,6 +760,8 @@ priv fn memory_host_empty() -> MemoryHost {
         functions: [],
         compiles_when_called: false,
         sources: [],
+        source_packages: [],
+        class_homes: Map.new(),
         uncompiled: Map.new(),
         localized_strings: Map.new(),
         print_log: [],
@@ -890,7 +896,7 @@ priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
 
 /// What a class holds for a value its parent has too. A Blueprint writes only the fields of a struct it changes.
 /// @derived UE4.5 UStructProperty::SerializeItem with the parent's struct as its defaults
-priv fn laid_over(under: Value, own: Value) -> Value {
+fn laid_over(under: Value, own: Value) -> Value {
     let .Struct { type_name: _, fields: had } = under else { return own.clone() }
     let .Struct { type_name, fields: given } = own else { return own.clone() }
     let out = had.clone()
@@ -2457,7 +2463,7 @@ priv fn write_back_changed_lvals(
     let n = before.len()
     for i in 0..n {
         if i < after.len() && i < call_lvals.len() {
-            if before[i] != after[i] {
+            if before[i] != after[i] || after[i].is_minus_zero() != before[i].is_minus_zero() {
                 if call_lvals[i] is .Some(lv) {
                     write_lvalue(mut frames, mut host, lv, after[i].clone())?
                 }

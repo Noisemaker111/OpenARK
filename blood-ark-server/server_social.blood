@@ -124,6 +124,18 @@ fn ArkServer.replicate_engram_state(mut srv: ArkServer, pi: u64) {
     }
 }
 
+/// Takes engrams into the book. What they teach gets a number if the catalog has none for it.
+/// @derived ShooterGameServer.pdb UPrimalGameData::Initialize (0x0072b530) EngramBlueprintEntries
+fn ArkServer.add_engrams(mut srv: ArkServer, move sheet: EngramSheet) needs { std.sys.Fs } {
+    let items = sheet.items()
+    for i in 0..items.len() {
+        if srv.dino_registry.roots.item_kind(items[i]) != ITEM_NONE { continue }
+        let kind = srv.load_item_class(class_name_of(items[i]))
+        if kind != ITEM_NONE { srv.dino_registry.roots.added_items.insert(ascii_lower_str(items[i]), kind) }
+    }
+    srv.engrams.add_engrams(srv.dino_registry.roots, mut sheet)
+}
+
 /// `ServerRequestApplyEngramPoints(forItemEntry)`: spends points on an engram the survivor meets
 /// the level, cost and prerequisites for, then gives the craftable entry and the HUD notice.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation (0x00f03850), AShooterPlayerState::ServerUnlockEngram (0x00f03b10)
@@ -131,16 +143,16 @@ fn ArkServer.learn_engram(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { 
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
     if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() || rpc.args.is_empty() { return }
     let kind = match rpc.args[0] {
-        .Str { v } => item_kind_for_class_path(v)
-        .Object { v } => for k in 1u16..=MAX_ITEM_KIND {
-            if srv.item_guids.guid_for(k) == v { break k }
+        .Str { v } => srv.item_guids.kind_of_class(after_last_dot(v))
+        .Object { v } => for e in 0..srv.engrams.entries.len() {
+            if srv.item_guids.guid_for(srv.engrams.entries[e].kind) == v { break srv.engrams.entries[e].kind }
         } else {
             ITEM_NONE
         }
         _ => ITEM_NONE
     }
     if kind == ITEM_NONE {
-        srv.not_1to1("engram-outside-catalog", "asked to learn an item the catalog does not have")
+        srv.not_1to1("engram-unknown", "asked to learn an item no engram is for")
         return
     }
     let level = srv.gameplay.extra_level[ai]

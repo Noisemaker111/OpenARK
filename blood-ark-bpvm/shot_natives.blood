@@ -7,6 +7,9 @@ namespace blood_ark_bpvm
 pub struct AskedBlast {
     pub shot: ObjectId
     pub at: Vec3
+    pub normal: Vec3
+    /// What comes out of the blast comes whatever the class or its script says.
+    pub always_leaves: bool
 }
 
 /// Calls everyone listening on one of `from`'s events.
@@ -127,7 +130,7 @@ fn call_shot_native(mut host: ArkNativeHost, target: Option<ObjectId>, lower_nam
             .None
         }
         // @derived ShooterGameServer.pdb AShooterProjectile::BPApplyExplosionDamageAndVFX (0x00f28380)
-        "bpapplyexplosiondamageandvfx" => { host.blasts.push(AskedBlast { shot: id, at: first.get_struct_field("ImpactPoint").as_vector() }); .None }
+        "bpapplyexplosiondamageandvfx" => { host.blasts.push(AskedBlast { shot: id, at: first.get_struct_field("ImpactPoint").as_vector(), normal: first.get_struct_field("ImpactNormal").as_vector(), always_leaves: arg_at(args, 1).as_bool() }); .None }
         // @derived ShooterGameServer.pdb ADroppedItem::KeepPhysicsActiveForDuration (0x0029cb60)
         "keepphysicsactiveforduration" => {
             let (now, until) = (host.world_time + first.as_f64(), host.held_time(id, "PhysicsKeepAliveUntilTime"))

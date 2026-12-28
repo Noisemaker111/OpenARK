@@ -1,0 +1,66 @@
+namespace blood_ark_client
+
+/// The same for the functions of the sky library, asked of a sky as its constructor makes it.
+fn sky_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Option<Vec<f32>> {
+    let made = TsAtmosphere {}
+    let none = ts_f4(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let air = TsSkyAir {
+        atmosphere: made.clone(), haze: 0.0f32, haze_base_km: 0.0f32, haze_scale_km: 1.0f32, eccentricity: 0.0f32, mie: none, rayleigh: none, ozone: none,
+        sun_irradiance: none, starlight: none, sun_dir: (0.0f32, 0.0f32, 1.0f32), moon_dir: (0.0f32, 0.0f32, 1.0f32),
+    }
+    if function == "Sky::GetTemperatureKelvins" { return .Some([ts_temperature_k(made, n[0])]) }
+    if function == "Sky::GetDensityFactorAtAltitude" { return .Some([ts_density_factor(n[0])]) }
+    if function == "Sky::GetOzoneAtAltitude" { return .Some([ts_ozone(made, n[0])]) }
+    if function == "Sky::GetOpticalLength" { return .Some([ts_optical_length(made, n[0], n[1]).0]) }
+    if function == "Sky::GetOzoneOpticalLength" { return .Some([ts_optical_length(made, n[0], n[1]).1]) }
+    if function == "Sky::Blackbody" { return .Some([ts_blackbody(n[0], n[1])]) }
+    if function == "BaseSky::GetDistanceToAltitude" { return .Some([ts_to_space(air, n[0], n[1])]) }
+    if function == "BaseSky::GetOvercastAtAltitudeRange" {
+        air.overcast = n[0]
+        air.overcast_base_km = n[1]
+        air.overcast_height_km = n[2]
+        return .Some([ts_overcast_between(air, n[3], n[4])])
+    }
+    if n.len() < 11u64 { return .None }
+    air.haze = n[0]
+    air.haze_base_km = n[1]
+    air.haze_scale_km = n[2]
+    air.eccentricity = n[3]
+    air.mie = ts_f4(n[4], n[5], n[6], 0.0f32)
+    air.rayleigh = ts_f4(n[7], n[8], n[9], 0.0f32)
+    if n.len() >= 27u64 {
+        // The ozone of the constructor, as the client's own keyframes have it.
+        let ozone = TsSkyMade {}
+        let much = ozone.ozone_strength
+        air.ozone = ts_f4(ozone.ozone_630nm * much, ozone.ozone_540nm * much, ozone.ozone_450nm * much, 0.0f32)
+        air.sun_irradiance = ts_f4(n[10], n[11], n[12], n[13])
+        air.starlight = ts_f4(n[14], n[15], n[16], 0.0f32)
+        air.sun_dir = (n[17], n[18], n[19])
+        air.moon_dir = (n[20], n[21], n[22])
+        air.overcast = n[23]
+        air.overcast_base_km = n[24]
+        air.overcast_height_km = n[25]
+        let .Some(v) = sky_light_like_ark(function, air, tables, n) else { return .None }
+        return .Some([v.x, v.y, v.z, v.w])
+    }
+    if function == "BaseSky::GetHazeFactorAtAltitude" { return .Some([ts_haze_at(air, n[10])]) }
+    if function == "Sky::GetHazeOpticalLength" { return .Some([ts_haze_length(air, n[10], n[11])]) }
+    if function == "Sky::GetInscatterAngularMultiplier" {
+        let v = ts_angular(air, n[10], n[11])
+        return .Some([v.x, v.y, v.z])
+    }
+    .None
+}
+
+/// The light of the sun, the moon and the sky at `n[26]` km; along a ray, its elevation, its end and its steps follow.
+priv fn sky_light_like_ark(function: str, air: TsSkyAir, t: TsLightTables, n: Vec<f32>) -> Option<TsFloat4> {
+    let km = n[26]
+    if function == "Sky::GetSunlightFactor" { return .Some(ts_light_factor(air, t, km, air.sun_dir)) }
+    if function == "BaseSky::GetSunlightColour" { return .Some(ts_sunlight(air, t, km)) }
+    if function == "BaseSky::GetLocalMoonIrradiance" { return .Some(ts_moonlight(air, t, km)) }
+    if function == "BaseSky::GetAmbientLight" { return .Some(ts_ambient(air, t, km)) }
+    if n.len() < 30u64 { return .None }
+    let bounced = function == "Sky::GetIsotropicInscatter"
+    if !bounced && function != "Sky::GetAnisotropicInscatterFactor" { return .None }
+    .Some(ts_integrate(air, t, bounced, km, n[27], n[28], n[29].to_u64().to_u32()))
+}
