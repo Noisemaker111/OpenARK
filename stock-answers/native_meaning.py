@@ -515,13 +515,14 @@ class Places:
                 for part in self.parts(fields["Object"][4].removesuffix("Object").strip(), at, path + ".Object", depth + 1) if "Object" in fields else ():
                     yield part._replace(to=own)
                 return
-            taken = []
+            taken, end = [], 0
             for name, (off, n, bit, bits, decl) in fields.items():
                 where = f"{path}.{name}"
                 lo = 8 * off + bit
                 hi = lo + (bits or 8 * n)
-                again = any(lo < b and a < hi for a, b in taken)
+                again = lo < end and any(lo < b and a < hi for a, b in taken)
                 taken.append((lo, hi))
+                end = max(end, hi)
                 if t == "FTransform" and decl.startswith("__m128 "):
                     # Four numbers, said as the frame says them: a quaternion, or a vector with a fourth nobody names.
                     found = [Leaf(at + lo + 32 * i, 32, "f32", (f"{where}.{x}",), "") for i, x in enumerate("XYZW")]
@@ -573,18 +574,22 @@ class Ways:
 
         def always(roots, leads):
             """Whom every way from the roots to a block passes."""
-            on = {b: {b} if b in roots else set(blocks) for b in blocks}
+            bit = {b: 1 << i for i, b in enumerate(blocks)}
+            every = (1 << len(bit)) - 1
+            on = {b: bit[b] if b in roots else every for b in blocks}
             changed = True
             while changed:
                 changed = False
                 for b in blocks:
                     if b in roots:
                         continue
-                    some = [on[x] for x in leads[b]]
-                    now = {b} | (set.intersection(*some) if some else set())
+                    now = every if leads[b] else 0
+                    for x in leads[b]:
+                        now &= on[x]
+                    now |= bit[b]
                     if now != on[b]:
                         on[b], changed = now, True
-            return on
+            return {b: {x for x in blocks if on[b] & bit[x]} for b in blocks}
         first = always({start}, before)
         last = always({b for b in blocks if not after[b]}, after)
         self.meet = {b: next((p for p in last[b] - {b} if len(last[p]) == len(last[b]) - 1), None) for b in blocks}
@@ -948,12 +953,23 @@ class Reader:
         except NotPlain as e:
             return str(e)
 
+    def decoded(self, code, at):
+        """The instructions from here on, a few at a time: asked for all, the decoder reads to the function's end for every block."""
+        while code:
+            size = 0
+            for insn in self.p.md.disasm(code, at, 8):
+                yield insn
+                size += insn.size
+            if not size:
+                return
+            code, at = code[size:], at + size
+
     def ways(self, start, size):
         code, insns, heads, todo = self.a.read(start, size), {}, {start}, [start]
         tables, straight = {}, set()
         while todo:
             here = []
-            for insn in self.p.md.disasm(code[(at := todo.pop()) - start:], at):
+            for insn in self.decoded(code[(at := todo.pop()) - start:], at):
                 if insn.address in insns:
                     break
                 insns[insn.address] = insn
@@ -1379,8 +1395,7 @@ class Reader:
         # A class with interfaces has a table for each. Its own, at its start, bears its engine parent's name; where that one is
         # there, the table without a name is a later part's.
         if kind not in self.tables:
-            head = f"??_7{kind}@@6B"
-            self.tables[kind] = [rva for name, rva in self.a.by_mangled.items() if name.startswith(head) and not re.match("I[A-Z]|@$", name[len(head):])]
+            self.tables[kind] = [rva for rest, rva in self.p.class_tables.get(kind, ()) if not re.match("I[A-Z]|@$", rest)]
         own = self.tables[kind]
         try:
             return const(BASE + (own[0] if len(own) == 1 else self.a.table_of(kind)), 64)

@@ -15,21 +15,28 @@ compgen -c llvm-undname >/dev/null || { sudo apt-get update -qq && sudo apt-get 
 "$at/venv/bin/python" -c 'import iced_x86, capstone, unicorn' 2>/dev/null ||
   "$at/venv/bin/pip" install -q unicorn==2.1.4 capstone==5.0.7 iced-x86==1.21.0
 rm -rf "$work"
-mkdir -p "$work/answers"
-[ "${1:-}" = --asked ] || "$at/venv/bin/python" stock-answers/native_blood.py --why "$@"
-# The comparer opens the game's effects and shader file whatever it is asked.
-bash tools/effect-files.sh
+mkdir -p "$work/answers" "$work/diffs"
+# In a merge the made files are never settled by hand: main's side is taken, and they are made again below.
+git ls-files -u --format='%(path)' blood-ark-client/functions | sort -u | while read -r file; do
+  case $file in */frame.blood | */frame_tests.blood | */numbers.blood | */package.blood) continue ;; esac
+  git checkout --theirs -- "$file" 2>/dev/null || true
+  git add -A -- "$file"
+done
+make() { "$at/venv/bin/python" stock-answers/native_blood.py --why --leave "$work/differ.txt" "$@"; }
+: >"$work/differ.txt"
+[ "${1:-}" = --asked ] || make "$@"
 blood pkg fetch >/dev/null
-(cd blood-ark-client && blood build --dev -o "$work/client")
-cp client-answers/answers/native-*.tsv "$work/answers/"
-"$work/client" stock-answers "$work/answers" "$work/diffs" >"$work/said.txt" 2>&1 || { tail -20 "$work/said.txt"; exit 1; }
-"$at/venv/bin/python" - "$work/verdicts.tsv" <<'END'
+ask() {
+  (cd blood-ark-client && blood build --dev -o "$work/client") || exit 1
+  "$work/client" stock-answers "$work/answers" "$work/diffs" >"$work/said.txt" 2>&1 || { tail -20 "$work/said.txt"; exit 1; }
+  "$at/venv/bin/python" - "$work" <<'END'
 import re, subprocess, sys
 from collections import defaultdict
 from pathlib import Path
 
+work = Path(sys.argv[1])
 found = defaultdict(list)
-for line in Path(sys.argv[1]).read_text().splitlines()[1:]:
+for line in (work / "verdicts.tsv").read_text().splitlines()[1:]:
     name, _, same, differ, open_ = line.split("\t")[:5]
     found[name].append((int(same), int(differ), int(open_)))
 held = lambda text: {n.split("#")[0] for n in re.findall(r'^        "(.+)" => \{', text, re.M)}
@@ -41,5 +48,15 @@ wrong = sorted(n for n in here if any(d for _, d, _ in found[n]))
 print(f"{len(here)} functions, {len(exact)} answer exactly as ARK, {len(wrong)} differ:", *wrong)
 print("no whole answer yet:", *sorted(here - exact - set(wrong)))
 print(f"trunk has {len(trunk)}, gone from them:", *sorted(trunk - here))
+with (work / "differ.txt").open("a") as out:
+    out.writelines(n + "\n" for n in wrong)
 sys.exit(bool(wrong or trunk - here))
 END
+}
+cp client-answers/answers/native-*.tsv "$work/answers/"
+if ask "$@"; then exit 0; fi
+# What answers otherwise than ARK is not kept: made again without it, and asked again.
+[ "${1:-}" != --asked ] && [ -s "$work/differ.txt" ] || exit 1
+echo "made again without those that differ"
+make "$@"
+ask "$@"

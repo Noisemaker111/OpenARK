@@ -48,8 +48,20 @@ What a function reads beyond its own fields comes in as arguments:
 
 Two things the machine code cannot say are taken as given, and `/// Holds where ...` above a function names the one it leans on:
 a virtual call goes to the version of the class its pointer names, and a function's statics are already set up. A caller that has
-an object of a class made from that one must ask that class's version instead. An entry past a list's end reads as nothing. `native_own` in `stock_answers.blood` asks these first, then the script host: a new owner adds
+an object of a class made from that one must ask that class's version instead. An entry past a list's end reads as nothing.
+
+`native_own` in `stock_answers.blood` asks these first, then the script host: a new owner adds
 a line there.
+
+How several chats work on the reader at once:
+
+- The made files are never settled by hand in a merge. Whoever merges main runs `bash tools/client-functions.sh`: it takes main's
+  side of them and makes them again. Only `frame.blood`, `frame_tests.blood`, `numbers.blood` and `package.blood` are written by hand. GitHub itself
+  cannot do this, so a pull request that conflicts there needs that one run and a push.
+- A function that answers otherwise than ARK is left out by the same run, which says its name: the reader is what gets repaired.
+- One new kind of instruction or call is one small pull request, merged within half an hour, never a bundle of them.
+- After each, `python stock-answers/native_blood.py --open` reads every function of the client list, asked or not, writes nothing, and
+  says how many can be read and what stops the rest, largest first. That order is the order of work.
 
 ## Asking functions by name in bulk
 

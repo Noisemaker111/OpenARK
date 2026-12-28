@@ -193,6 +193,16 @@ class Program:
         return None
 
     @cached_property
+    def class_tables(self):
+        """The tables of virtual functions each class has: what follows its name in theirs, and where they are."""
+        tables = defaultdict(list)
+        for name, rva in self.a.by_mangled.items():
+            if name.startswith("??_7") and "@@6B" in name:
+                kind, rest = name[4:].split("@@6B", 1)
+                tables[kind].append((rest, rva))
+        return tables
+
+    @cached_property
     def layout_aliases(self):
         names = defaultdict(list)
         for t in self.a.layouts.places:

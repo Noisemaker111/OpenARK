@@ -9,8 +9,10 @@ that cannot be read whole is left out and named by `--why`: nothing here is gues
 import argparse
 from collections import Counter, defaultdict
 import gc
+import hashlib
 import json
 import multiprocessing
+import os
 from pathlib import Path
 import re
 import struct
@@ -1026,13 +1028,26 @@ def stops(name):
             stops.reader.bodies.clear()
 
 
+def verdict(name):
+    return name, stops(name)
+
+
+def why_not(made):
+    said = Counter(re.sub(r"^(calls|reads the global|goes on in) .*", r"\1 ..", w) for w in made.why.values())
+    for why, n in said.most_common(40):
+        print(n, why)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("families", nargs="*", help="parts to add to those the folder already has")
     parser.add_argument("--only", default="")
     parser.add_argument("--why", action="store_true")
+    parser.add_argument("--leave", default="", help="a file of functions that answered otherwise than ARK: these are left out")
+    parser.add_argument("--open", action="store_true", help="write nothing: say how many functions of the whole client list can be read, asked or not, and what stops the rest")
     args = parser.parse_args()
-    if not args.only:
+    leave = set(Path(args.leave).read_text().split("\n")) - {""} if args.leave else set()
+    if not args.only and not args.open:
         # One run writes the whole folder: a part it has stays in it.
         args.families = sorted({*args.families, *(f.name.removesuffix("_tied.blood") for f in OUT.glob("*_tied.blood"))})
     image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
@@ -1042,19 +1057,42 @@ def main():
     for file in (ROOT / "client-answers" / "answers").glob("native-*.tsv"):
         with file.open() as lines:
             asked.update(line[2:].split("\t")[0] for line in lines if line.startswith("# "))
+    listed = [c for line in (ROOT / "ark-client-list" / "stock.tsv").read_text().splitlines()[1:] if not (c := line.split("\t"))[2]]
+    if args.open:
+        # The parts of cooked files (materials, sounds) hold no functions of the program.
+        args.families = sorted({c[0] for c in listed if made.reader.p.variants(c[1])})
     families, count, parts = {}, 0, {}
     for family in args.families:
-        names = [c[1] for line in (ROOT / "ark-client-list" / "stock.tsv").read_text().splitlines()
-                 if (c := line.split("\t"))[0] == family and not c[2] and c[1] in asked and args.only in c[1]]
+        names = [c[1] for c in listed if c[0] == family and args.only in c[1] and c[1] not in leave
+                 and (made.reader.p.variants(c[1]) if args.open else c[1] in asked)]
         parts[family] = names, [one for name in sorted(names) for many in [len(made.reader.p.variants(name))]
                                 for one in ([name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)])]
     # Most cannot be read yet, and finding that out is most of the work: every core does its share of it. The rest are then
     # written one after another, since they share their types and names.
     every = [one for _, ones in parts.values() for one in ones]
     stops.reader, stops.nodes = made.reader, dict(Node.made)
+    # What is read once for all is read before the work is shared out, not again by every process.
+    made.reader.p.virtual_slots, made.reader.p.layout_aliases, made.reader.p.class_tables
+    made.reader.p.a.references = image.cached("references", image.read_references)
+    # What was found is kept as it is found, for as long as the reader stays the same: nothing is read twice.
+    code = hashlib.sha256(b"".join(f.read_bytes() for f in sorted((ROOT / "stock-answers").glob("*.py")) if f.name != "native_blood.py")).hexdigest()[:16]
+    kept = image.KEEP / f"read-{image.PROGRAM.stat().st_size}-{code}.tsv"
+    known = dict(line.split("\t", 1) for line in kept.read_text().split("\n")[:-1] if "\t" in line) if kept.exists() else {}
+    left = [one for one in every if one not in known]
+    print(f"{len(every)} functions, {len(every) - len(left)} read before", flush=True)
     gc.freeze()
-    with multiprocessing.get_context("fork").Pool() as pool:
-        made.why.update((one, why) for one, why in zip(every, pool.imap(stops, every, 16)) if why is not None)
+    with multiprocessing.get_context("fork").Pool(len(os.sched_getaffinity(0))) as pool, kept.open("a", buffering=1) as out:
+        out.write("\n")  # a run that was stopped may have left half a line
+        for one, why in pool.imap_unordered(verdict, left, 4):
+            known[one] = " ".join((why or "").split())
+            out.write(f"{one}\t{known[one]}\n")
+    made.why.update((one, known[one]) for one in every if known[one])
+    if args.open:
+        for family, (_, ones) in parts.items():
+            print(f"{family}: {sum(one not in made.why for one in ones)} of {len(ones)} can be read whole")
+        print(f"all: {sum(one not in made.why for one in every)} of {len(every)}")
+        why_not(made)
+        return
     for family, (names, ones) in parts.items():
         first = len(made.functions)
         for one in ones:
@@ -1064,9 +1102,7 @@ def main():
         count += len(names)
         print(f"{family}: {len(families[family])} of {len(names)} read whole")
     if args.why:
-        said = Counter(re.sub(r"^(calls|reads the global|goes on in) .*", r"\1 ..", w) for w in made.why.values())
-        for why, n in said.most_common(40):
-            print(n, why)
+        why_not(made)
     if not args.only:
         OUT.mkdir(exist_ok=True)
         for name, text in package(made, families).items():
