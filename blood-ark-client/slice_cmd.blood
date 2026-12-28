@@ -237,7 +237,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     let map_sky = load_map_sky_settings(dirs.seekfree_root)
     apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
-    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex)
+    let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex, ReflReach { x: cfg.ue_x, y: cfg.ue_y, radius: cfg.horizon_radius_uu })
     let post_volumes = load_post_volumes(dirs.seekfree_root)
     update_post_process_at(mut gpu_passes, map_sky, post_volumes.view_of(), dirs.content_root, math.Vec3.new(cfg.ue_x, cfg.ue_y, cfg.ue_z + cfg.eye_offset_z))
     let t_sky1 = std.sys.Clock.now()
@@ -1230,7 +1230,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         if !seen { tod_keys.push(jt) }
     }
     let (map_sky_base, dc_batch) = load_map_sky_and_day_cycles(dirs.seekfree_root, tod_keys.view_of())
-    let gpu_passes = upload_ark_post_process_and_clouds(map_sky_base, dirs.content_root, max_tex0)
+    let gpu_passes = upload_ark_post_process_and_clouds(map_sky_base, dirs.content_root, max_tex0, ReflReach { x: 0.0f32, y: 0.0f32, radius: 0.0f32 })
 
     // Pre-build (or load zstd-cached) offline UMG HUD batches ONCE if any scene requests --show-hud
     let (hud_quads, hud_batches) = if any_hud {

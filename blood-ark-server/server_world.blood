@@ -23,11 +23,11 @@ pub struct PreparedMap {
 }
 
 /// @derived ShooterGameServer.pdb UWorld::AddToWorld streams a level's actors before the world takes them in
-pub fn prepare_map(map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64) -> PreparedMap needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } {
+pub fn prepare_map(map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64, patch: MapPatch) -> PreparedMap needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } {
     let ids = NetGuidCache.new()
     if map_dir.is_empty() { return PreparedMap { map: .Err("no --map-dir"), ids: move ids, level_scripts: Vec.new<str>() } }
     let map: Result<MapBootResult, str> = try {
-        .Ok(load_map_dir_for_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, mut ids)?)
+        .Ok(load_map_dir_for_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, patch, mut ids)?)
     } catch {
         UmapError { detail } => .Err(detail)
     }
@@ -37,10 +37,10 @@ pub fn prepare_map(map_dir: str, map_name: str, max_adjacent_sublevels: u64, max
 /// Loads the cooked items, creatures and rules while another core reads the map.
 /// @derived ShooterGameServer.pdb FAsyncPackage::Tick loads packages beside the game thread
 pub fn ArkServer.load_content_beside_map(
-    mut srv: ArkServer, map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64,
+    mut srv: ArkServer, map_dir: str, map_name: str, max_adjacent_sublevels: u64, max_hf_tiles: u64, patch: MapPatch,
 ) -> PreparedMap needs { std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Clock } {
     scope {
-        let map = fork { prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles) }
+        let map = fork { prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, patch) }
         srv.dino_registry.index_on_all_cores(find_ark_content_roots(map_dir).content_root)
         srv.load_cooked_content(map_dir)
         std.tasks.Task.join_ok(move map)
@@ -56,7 +56,7 @@ pub fn ArkServer.boot_from_map_dir_named(
     max_adjacent_sublevels: u64,
     max_hf_tiles: u64,
 ) -> MapBootSummary needs { std.tasks.Tasks, std.sys.Fs, std.sys.Clock } fails { UmapError } {
-    srv.enter_map(prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles), map_dir)?
+    srv.enter_map(prepare_map(map_dir, map_name, max_adjacent_sublevels, max_hf_tiles, MapPatch.whole()), map_dir)?
 }
 
 /// Makes a prepared map this server's world.

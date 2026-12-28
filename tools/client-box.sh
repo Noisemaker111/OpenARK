@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Scores the Blood client in a T3 box, which has no graphics card and no ARK install:
 #   bash tools/client-box.sh [score.ts arguments]    such as --json or --why hud
+#   bash tools/client-box.sh -- <command>            anything else that needs an ARK client's files, at $ARK_DIR
 # Nothing starts ARK. score.ts draws the recorded scenes with our own client, here on the processor (Mesa's llvmpipe),
 # and compares them with the recording. The ARK files the client opens may never go on GitHub, so they stay in T3's
 # private folder on Jon's server (~/private-files/noisemaker111/openark) and a box reads them through T3's gateway:
@@ -42,15 +43,13 @@ fi
 export piece=16777216
 length() { curl -fsSI "$from/$1" | tr -d '\r' | awk 'tolower($1) == "content-length:" { print $2 }'; }
 pieces() { # <file> <its size>: the whole file on standard output
-  rm -rf "$home/pieces"
-  mkdir -p "$home/pieces"
-  export url=$from/$1 home
+  # A command may end before the last piece is here, so what came whole stays for the next run.
+  export parts=$home/pieces/$2-${1//\//_} url=$from/$1
+  mkdir -p "$parts"
   seq -w 0 1 999 | head -n $((($2 + piece - 1) / piece)) | xargs -P16 -I{} bash -c \
-    'n=$((10#{})); curl -fsS --retry 5 --retry-all-errors -r $((n * piece))-$((n * piece + piece - 1)) -o "$home/pieces/{}" "$url"'
-  for part in "$home"/pieces/*; do
-    cat "$part"
-    rm "$part"
-  done
+    '[ -e "$parts/{}" ] || { n=$((10#{})); curl -fsS --retry 5 --retry-all-errors -r $((n * piece))-$((n * piece + piece - 1)) -o "$parts/{}.part" "$url" && mv "$parts/{}.part" "$parts/{}"; }'
+  cat "$parts"/???
+  rm -rf "$parts"
 }
 
 size=$(length client.tar.zst)
@@ -126,7 +125,13 @@ rclone mount ark: "$ark" --read-only --vfs-case-insensitive --dir-cache-time 24h
 mounts+=($!)
 for _ in $(seq 100); do [ ! -d "$ark/engine" ] || break; sleep 0.2; done
 [ -d "$ark/engine" ] || { grep -v "Config file" "$home/mount.log" | tail -3 | sed 's#//[^@/ ]*@#//#g'; exit 1; }
-lacking=$(grep -v '^#' tools/client-files-wanted.txt | grep . | while read -r file; do [ -s "$ark/$file" ] || echo "  $file"; done)
+# Asking the far server about each takes minutes, so the answer is kept until the list or the bundle changes.
+asked=$(cat "$home/bundle/size" tools/client-files-wanted.txt | sha256sum)
+if [ "$(head -1 "$home/lacking" 2>/dev/null)" != "$asked" ]; then
+  { echo "$asked"; grep -v '^#' tools/client-files-wanted.txt | grep . | while read -r file; do [ -s "$ark/$file" ] || echo "  $file"; done; } >"$home/lacking.part"
+  mv "$home/lacking.part" "$home/lacking"
+fi
+lacking=$(tail -n +2 "$home/lacking")
 [ -z "$lacking" ] || printf 'The store lacks these files of an ARK client, so what they draw is missing here (tools/client-files-wanted.txt):\n%s\n' "$lacking" >&2
 # score.ts builds from its own copy of the tree, which needs its packages beside it.
 build=$HOME/.cache/openark-client-truth/source/blood-ark-client
@@ -134,4 +139,10 @@ mkdir -p "$build"
 cp blood-ark-client/package.blood blood-ark-client/package.lock "$build/"
 (cd "$build" && blood pkg fetch >/dev/null)
 export ARK_DIR=$ark VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json
-bun truth-pack/score.ts "$@"
+# `bash tools/client-box.sh -- <command>` runs that instead, with ARK_DIR on the same files.
+if [ "${1:-}" = -- ]; then
+  shift
+  "$@"
+else
+  bun truth-pack/score.ts "$@"
+fi

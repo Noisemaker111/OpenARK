@@ -21,7 +21,8 @@ if [ "$(cat "$ready" 2>/dev/null)" != "$ref" ]; then
   ARK_SERVER_DIR=$server ARK_FILES=$pack/game-files.list ARK_DOWNLOADS=160 bash tools/runner-content.sh
   bun tools/pack-store.ts game "$pack" "$server"
   # A server can say hundreds of packets in one tick; the replay loses some without room for them.
-  sudo sysctl -qw net.core.rmem_max=16777216
+  # A box that is a container has no such setting of its own, and keeps its host's.
+  [ ! -e /proc/sys/net/core/rmem_max ] || sudo sysctl -qw net.core.rmem_max=16777216
   echo "$ref" >"$ready"
 fi
 # The scorer starts a server for every core it is given, and each needs about 2.5 GB.
