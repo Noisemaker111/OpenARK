@@ -99,6 +99,59 @@ fn same_frame_value(c: Cast, a: Value, b: Value) -> bool {
     a == b
 }
 
+/// A typed object argument keeps its identity through further calls. Only
+/// changes to its supplied fields can be written back into the argument.
+struct FrameObject {
+    slot: u64
+    kind: str
+    fields: Vec<str>
+    before: ObjectInstance
+}
+
+fn frame_argument(mut cast: Cast, mut host: ArkNativeHost, slot: u64, text: str, mut objects: Vec<FrameObject>) -> Option<Value> {
+    let told = told_in(text)
+    if !text.starts_with("(@") { return .Some(cast.value(mut host, told)) }
+    let .Fields { kind, names, values } = told else { return .None }
+    if kind.len() < 3u64 || !(kind.starts_with("@U") || kind.starts_with("@A")) { return .None }
+    let label = "arg$slot"
+    if cast.ids.lookup(label).is_some() { return .None }
+    let id = host.memory.spawn_object(label, kind[2u64..kind.len()].clone())
+    cast.known(label, id)
+    for i in 0..names.len() {
+        let value = cast.value(mut host, values[i])
+        if !host.memory.try_set_property(id, names[i], move value) { return .None }
+    }
+    let before = host.memory.objects.lookup(id.id) ?? return .None
+    objects.push(FrameObject { slot, kind: kind.clone(), fields: names.clone(), before: move before })
+    .Some(.Object(.Some(id)))
+}
+
+fn frame_object_changes(cast: Cast, host: ArkNativeHost, objects: Vec<FrameObject>, mut writes: Vec<str>) -> bool {
+    for i in 0..objects.len() {
+        let arg = objects[i]
+        let old = arg.before
+        let after = host.memory.objects.lookup(old.id.id) ?? return false
+        if old.properties.len() != after.properties.len() { return false }
+        let changed = false
+        for j in 0..old.properties.len() {
+            let p = after.properties[j]
+            if p.name != old.properties[j].name { return false }
+            if same_frame_value(cast, old.properties[j].val, p.val) { continue }
+            if !arg.fields.contains(p.name) { return false }
+            changed = true
+        }
+        if !changed { continue }
+        let fields = Vec.new<str>()
+        for j in 0..arg.fields.len() {
+            let field = arg.fields[j]
+            let value = frame_value(cast, host.held(old.id, field)) ?? return false
+            fields.push("$field=$value")
+        }
+        writes.push("arg${arg.slot}=(${arg.kind} ${std.text.join(fields, ",")})")
+    }
+    true
+}
+
 /// Only a PDB-backed exec binding permits looking up a short name in the VM.
 /// A renderer method having the same spelling as a script native is a different function.
 pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
@@ -138,6 +191,7 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
     } else { host.memory.spawn_object("this", class) }
     cast.known("this", id)
     let args = Vec.new<Value>()
+    let objects = Vec.new<FrameObject>()
     let rand = "MSVCR120%21rand()"
     for i in 1..parts.len() {
         if parts[i].starts_with("!") {
@@ -158,7 +212,8 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
             let value = cast.value(mut host, told_in(parts[i][at + 1u64..parts[i].len()].clone()))
             if !host.memory.try_set_property(owner, field, move value) { return .None }
         } else {
-            args.push(cast.value(mut host, told_in(parts[i])))
+            let arg = frame_argument(mut cast, mut host, args.len(), parts[i], mut objects) ?? return .None
+            args.push(move arg)
         }
     }
     // One extra slot catches any attempt to draw beyond the recorded stream.
@@ -183,6 +238,7 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
     let got = host.call_native(target, .Some(class), path[1], mut args) catch { _ => return .None }
     let out = frame_value(cast, got ?? Value.None) ?? return .None
     let writes = Vec.new<str>()
+    if !frame_object_changes(cast, host, objects, mut writes) { return .None }
     for j in 0..before.len() {
         let old = before[j]
         let after = host.memory.objects.lookup(old.id.id) ?? return .None
