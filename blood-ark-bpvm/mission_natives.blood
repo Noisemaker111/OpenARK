@@ -11,6 +11,7 @@ fn has_mission_native(lower: str) -> bool {
         | "updaterequirements" | "updateworldindicators" | "spawnmission" | "startmission" | "spawnmissionitem" | "isallowedtopickupitem" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
         | "setmissiondata_bool" | "setmissiondata_int" | "setmissiondata_float" | "setmissiondata_double" | "setmissiondata_string" | "setmissiondata_vector" | "setmissiondata_rotator" | "setmissiondata_struct"
         | "getmissiondata_bool" | "getmissiondata_int" | "getmissiondata_float" | "getmissiondata_double" | "getmissiondata_string" | "getmissiondata_vector" | "getmissiondata_rotator" | "getmissiondata_struct"
+        | "getdifficultystring"
         | "hasplayercompletedmission" | "hasplayercompletedmissionbytag" | "playmissionmusic" | "getbiomemissiontag" | "numlivingcharacters" | "getnearbyplayerseligibleformission" | "updatemissionpreparea" | "setupmissionpreparea" | "setplayerprepareastate" => true
         _ => false
     }
@@ -319,6 +320,7 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
             .Some(.Int(n))
         }
         // Asked of the class: somebody who knows the world, the list, and the class of mission, whose own object stands for it.
+        "getdifficultystring" => .Some(.Bool(host.mission_difficulty(id, mut args)))
         "getnearbymissiondispatchers" => {
             let near = host.near_dispatchers(class_arg_name(arg_at(args, 1)), arg_at(args, 2).as_object(), arg_at(args, 3).as_vector(), arg_at(args, 5).as_f32(), arg_at(args, 6).as_bool(), arg_at(args, 7).as_bool())
             give_back(mut args, 4u64, .Array(move near))
