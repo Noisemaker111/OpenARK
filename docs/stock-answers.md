@@ -252,3 +252,15 @@ A creature's Blueprint has its say in an answer: its cooked script runs in ARK's
 the scripts said as inputs (`Scripts` in `questions.py`), so what differs there is ARK's own code; whether our interpreter
 says the same is for `script_answers_tests.blood`. Of the others, one that differs only for creatures whose Blueprint
 decides is right in its C++ part and lacks the script.
+
+## Finding readers of open settings
+
+Export the setting inputs with `blood run ark-server-list -- match --setting-inputs /var/tmp/setting-inputs.tsv`. Use the private server image and symbols with the same Python environment as the native questions.
+
+```sh
+/var/tmp/stock-answers/venv/bin/python stock-answers/setting_readers.py /var/tmp/setting-inputs.tsv --why /var/tmp/stops.tsv > /var/tmp/readers.tsv
+```
+
+The command asks the shared Blood reader about the functions in the server list's influence table and methods of the classes that own open settings. Use one or more `--owner` arguments to repeat a batch for specific native classes. Each overload has its own row. The last column gives the settings found on the receiver or its base classes. Each must be read from the input and used by the emitted function. A read of a packed byte on its own cannot identify the switches a function uses.
+
+Rows are ordered by the number of settings with a server reader and no failed comparison, then by all open settings they touch and the number of distinct packages setting them. These are candidates. A method on one subclass may cover only some packages, and the relevant branch may stay closed. The separate stops table identifies functions the reader could not translate. Missing rows cannot establish that a setting goes unused. Neither table changes the score.
