@@ -44,7 +44,7 @@ def item_use(w, rows):
     a.answer("UPrimalItem::MeetRepairingRequirements", lambda a: int(how["now"] == "broken_mendable"))
     shared = a.keep(body)
 
-    everything = listed("item", ITEM, mods=True)
+    everything = listed("item", None, mods=True)
     w.cooked.read(everything)
     held = weapons_of(w, everything)
     flags = [n for n, (_, _, _, bits, _) in a.layouts.of(ITEM)[1].items() if bits and n in USED_FLAGS]
@@ -58,7 +58,7 @@ def item_use(w, rows):
         builds = class_package(w.cooked.defaults(package).get(("StructureToBuild", 0), {"value": ""})["value"] or "")
         if builds:
             a.set(w.blueprint_class(builds), "UClass", "ClassDefaultObject", w.thing("A" + w.cooked.native(builds), builds))
-        item = w.copy(ITEM, first)
+        item = w.copy(w.item_kind(package), first)
         a.set(item, ITEM, "Class", w.blueprint_class(package))
         a.set(item, ITEM, "OwnerInventory", weak(a, bag))
         again = a.between_questions(item, shared)

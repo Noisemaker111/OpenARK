@@ -113,7 +113,7 @@ def item_use_gives(w, rows):
     a.answer("APrimalCharacter::IsSubmerged", lambda a: int(way["now"] == "in_water"))
     shared = a.keep(body)
 
-    everything = listed("item", ITEM, mods=True)
+    everything = listed("item", None, mods=True)
     w.cooked.read(everything)
     held = weapons_of(w, everything)
 
@@ -130,7 +130,7 @@ def item_use_gives(w, rows):
         if handed:
             w.default_item(handed)
         given = construct(a, ITEM)
-        item = w.copy(ITEM, first)
+        item = w.copy(w.item_kind(package), first)
         a.set(item, ITEM, "Class", w.blueprint_class(package))
         if handed:
             a.set(item, ITEM, "GiveItemWhenUsed", w.blueprint_class(handed))

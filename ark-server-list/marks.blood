@@ -6,26 +6,48 @@ pub struct Proven {
     /// `/Game/Package Value`
     pub good: Set<str>
     pub bad: Set<str>
+    /// `/Game/Package Function Value`
+    pub good_in: Set<str>
+    /// By `/Game/Package Function Switch`: how it stood, and those that did not always stand so.
+    pub stood: Map<str, f64>
+    pub both_ways: Set<str>
+    /// By value: every function that read it, of whatever thing.
+    pub readers: Map<str, Vec<str>>
+    pub switched: Vec<SwitchedOff>
 }
 
 /// The answer check's `verdicts-by-value.tsv`: subject, value, function, same, differ, not asked.
-pub fn proven_in(text: str) -> Proven {
-    let out = Proven { good: Set.new(), bad: Set.new() }
+pub fn proven_in(text: str, switched: Vec<SwitchedOff>) -> Proven {
+    let out = Proven { good: Set.new(), bad: Set.new(), good_in: Set.new(), stood: Map.new(), both_ways: Set.new(), readers: Map.new(), switched: switched.clone() }
     let lines = text.lines()
     for i in 0..lines.len() {
         let c = lines[i].split("\t")
-        if c.len() < 6u64 || lines[i].starts_with("#") { continue }
+        if c.len() < 6u64 || c[0] == "subject" || lines[i].starts_with("#") { continue }
+        if noted_way(c[1]) is .Some(way) {
+            let key = "${c[0]} ${c[2]} ${way.0}"
+            if out.stood.lookup(key) is .Some(before) { if before != way.1 { let _ = out.both_ways.insert(key.clone()) } }
+            out.stood.insert(move key, way.1)
+            continue
+        }
         let value = "${c[0]} ${c[1]}"
-        if c[3] != "0" && c[4] == "0" && c[5] == "0" { let _ = out.good.insert(move value) } else { let _ = out.bad.insert(move value) }
+        if c[3] != "0" && c[4] == "0" && c[5] == "0" {
+            let _ = out.good.insert(move value)
+            let _ = out.good_in.insert("${c[0]} ${c[2]} ${c[1]}")
+        } else { let _ = out.bad.insert(move value) }
+        let by = out.readers.remove(c[1]) ?? Vec.new<str>()
+        if !by.contains(c[2]) { by.push(c[2].clone()) }
+        out.readers.insert(c[1].clone(), move by)
     }
     out
 }
 
-/// Whether what `package` sets for `value` (`Class::Value`) is proven.
+/// Whether what `package` sets for `value` (`Class::Value`) is proven: ARK read it and nothing differed, or its own switch
+/// keeps ARK from ever looking (`switches.tsv`).
 pub fn Proven.has(p: Proven, package: str, value: str) -> bool {
     let at = value.find("::") catch { NotFound => return false }
     let key = "$package ${value[at + 2u64..value.len()]}"
-    p.good.contains(key) && !p.bad.contains(key)
+    if p.bad.contains(key) { return false }
+    p.good.contains(key) || p.passes_by(package, value)
 }
 
 /// The settings (`Class::Value`) that are exact: proven for every thing that sets them, so one thing not yet asked about
