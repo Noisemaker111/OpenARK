@@ -71,8 +71,6 @@ something there. Where two would do, the function is left out.
 Which functions a virtual call can reach comes from the class tables in the program: the class's own, the table of its second and
 later parents, or, for a class that has no functions itself, the only class that fills them in. A function that leaves a thing
 as another class than it was given is left out, because that is part of the answer and no field says it.
-`stock-answers/left_out.tsv` names functions that read well and still answer otherwise than ARK, each with its reason; take the
-line out when the reason is gone.
 
 Two things the machine code cannot say are taken as given, and `/// Holds where ...` above a function names the one it leans on:
 a virtual call goes to the version of the class its pointer names, and a function's statics are already set up. A caller that has

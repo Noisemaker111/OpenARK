@@ -1203,28 +1203,42 @@ class Unread:
                     name, why = line[:-1].split("\t")
                     self.known[name] = why
 
+    def share(self, made, names):
+        """What one process does, to its end."""
+        try:
+            with self.path.open("a", buffering=1) as out:
+                for name in names:
+                    made.add(name)
+                    # Whether two types have one name hangs on what was read before.
+                    if not (why := made.why.get(name, "")).startswith("two types"):
+                        out.write(name + "\t" + re.sub(r"\s+", " ", why) + "\n")
+            os._exit(0)
+        except BaseException:
+            import traceback
+            traceback.print_exc()
+            os._exit(1)
+
     def find(self, made, names):
-        """Reads those nobody read yet, on every core this machine may use."""
+        """Reads those nobody read yet, on as many cores as this machine has and its memory carries."""
         names = [n for n in names if n not in self.known]
-        children = []
-        cores = len(os.sched_getaffinity(0)) if len(names) > 40 else 0
-        for k in range(cores):
-            if pid := os.fork():
-                children.append(pid)
-                continue
-            try:
-                with self.path.open("a", buffering=1) as out:
-                    for name in names[k::cores]:
-                        made.add(name)
-                        # Whether two types have one name hangs on what was read before.
-                        if not (why := made.why.get(name, "")).startswith("two types"):
-                            out.write(name + "\t" + re.sub(r"\s+", " ", why) + "\n")
-                os._exit(0)
-            except BaseException:
-                import traceback
-                traceback.print_exc()
-                os._exit(1)
-        if any(os.waitpid(pid, 0)[1] for pid in children):
+        # Each takes up to two and a half gigabytes.
+        free = int(re.search(r"MemAvailable: +(\d+)", Path("/proc/meminfo").read_text())[1]) // 2_500_000
+        cores = max(1, min(len(os.sched_getaffinity(0)), free))
+        # A process keeps all it has read, so each reads a share and gives its memory back.
+        shares = [names[k::len(names) // 500 + 1] for k in range(len(names) // 500 + 1)] if len(names) > 40 else []
+        running, failed = 0, False
+        while shares or running:
+            if shares and running < cores and not failed:
+                share = shares.pop()
+                if os.fork():
+                    running += 1
+                    continue
+                self.share(made, share)
+            if not running:
+                break
+            failed |= os.wait()[1] != 0
+            running -= 1
+        if failed:
             raise SystemExit("reading the functions failed")
         self.read()
 
@@ -1238,8 +1252,6 @@ def main():
     image.PROGRAM = image.PROGRAM.with_name("ShooterGame.exe")
     engine_calls.use_client()
     made = Made(Reader(Program(image.Ark())))
-    # Those that would answer otherwise than ARK, each with the reason. A line goes when its reason does.
-    left_out = {line.split("\t")[0] for line in (ROOT / "stock-answers" / "left_out.tsv").read_text().splitlines()}
     asked = set()
     for file in (ROOT / "client-answers" / "answers").glob("native-*.tsv"):
         with file.open() as lines:
@@ -1247,7 +1259,7 @@ def main():
     families, count, all_names, unread = {}, 0, {}, Unread()
     for family in args.families:
         names = [c[1] for line in (ROOT / "ark-client-list" / "stock.tsv").read_text().splitlines()
-                 if (c := line.split("\t"))[0] == family and not c[2] and c[1] in asked and c[1] not in left_out and args.only in c[1]]
+                 if (c := line.split("\t"))[0] == family and not c[2] and c[1] in asked and args.only in c[1]]
         all_names[family] = names, [one for name in sorted(names) for many in [len(made.reader.p.variants(name))]
                                     for one in ([name] if many == 1 else [f"{name}#{i + 1}" for i in range(many)])]
     unread.find(made, [one for _, ones in all_names.values() for one in ones])
