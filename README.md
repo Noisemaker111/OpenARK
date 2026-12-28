@@ -2,7 +2,7 @@
 
 # OpenARK client: 2245 of 9858 recorded features match
 
-Written by the merge queue from the locked scorer's own output at [`194e9d4e9`](https://github.com/Noisemaker111/OpenARK/commit/194e9d4e9b4f06ed887b9eb4c7a88f8b4824183e), 2026-12-28 19:21 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
+Written by the merge queue from the locked scorer's own output at [`194e9d4e9`](https://github.com/Noisemaker111/OpenARK/commit/194e9d4e9b4f06ed887b9eb4c7a88f8b4824183e), 2026-12-28 19:40 UTC. Run on a GitHub machine; not independently audited. Do not edit: the queue overwrites it.
 
 | Part | Matched |
 |---|---|
@@ -18,8 +18,6 @@ Written by the merge queue from the locked scorer's own output at [`194e9d4e9`](
 
 Trunk is missing, and still expected to have:
 
-- truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition, truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex, truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition, truth-pack/score.ts: functions.UPanelWidget::ClearChildren, truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex, truth-pack/score.ts: functions.UWidget::RemoveFromParent, truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment, truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding, truth-pack/score.ts: functions.USpacer::SetSize, truth-pack/score.ts: functions.UOverlaySlot::SetPadding, since a merge that is being looked for
-- truth-pack/score.ts: functions.AActor::ActorHasTag, truth-pack/score.ts: functions.UActorComponent::ComponentHasTag, since #868
 - tests: the Blood tests that read the game's files, since #542
 - walks (building), since a merge that is being looked for
 - shows Sauropod_Character_BP_C, state Sauropod_Character_BP_C, state Sauropod_Character_BP_C/DinoCharacterStatus_BP_Sauropod_C1, since a merge nobody can name
@@ -28,3 +26,6 @@ Trunk is missing, and still expected to have:
 - shows Dilo_Character_BP_C, shows Turtle_Character_BP_C, shows no other thing stock never shows (stay), state Dilo_Character_BP_C/DinoCharacterStatus_BP_Dilo_C1, state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1, since a merge that is being looked for
 - walks (crafting), walks (crossbow), walks (mods), walks (storage), since a merge that is being looked for
 - answers ServerActorCloseRemoteInventory (tame), answers ServerCraftItem (crafting), answers ServerRequestInventoryUseItem (tame), answers ServerSetViewingInventory (tame), answers ServerStopAltFire (crafting), answers ServerStopAltFire (tame), answers ServerTransferToRemoteInventory (tame), every request reaches its target (building), every request reaches its target (crafting), every request reaches its target (mods) and 20 more, since a merge that is being looked for
+- truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition, truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex, truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition, truth-pack/score.ts: functions.UPanelWidget::ClearChildren, truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex, truth-pack/score.ts: functions.UWidget::RemoveFromParent, truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment, truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding, truth-pack/score.ts: functions.USpacer::SetSize, truth-pack/score.ts: functions.UOverlaySlot::SetPadding, since a merge that is being looked for
+- truth-pack/score.ts: functions.AActor::ActorHasTag, truth-pack/score.ts: functions.UActorComponent::ComponentHasTag, since #868
+- a build that plays, since a merge that is being looked for

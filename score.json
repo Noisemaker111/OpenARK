@@ -3010,41 +3010,6 @@
   ],
   "missing": [
     {
-      "ids": [
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
-        "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition",
-        "truth-pack/score.ts: functions.UPanelWidget::ClearChildren",
-        "truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex",
-        "truth-pack/score.ts: functions.UWidget::RemoveFromParent",
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment",
-        "truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding",
-        "truth-pack/score.ts: functions.USpacer::SetSize",
-        "truth-pack/score.ts: functions.UOverlaySlot::SetPadding"
-      ],
-      "tracing": true,
-      "from": "927ffb0d45df32ae70402db5d1b3b30b71a35823",
-      "to": "81d580516c8ab89e5cde522d81a77f4077c815ce",
-      "by": "1e66b615c31b",
-      "why": {},
-      "job": "client",
-      "deaf": true
-    },
-    {
-      "ids": [
-        "truth-pack/score.ts: functions.AActor::ActorHasTag",
-        "truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST truth-pack/score.ts: functions.AActor::ActorHasTag",
-        "LOST truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
-      ],
-      "job": "client",
-      "commit": "361f0ca5a43f2f44f770962bca8ce3f041990d5d",
-      "pr": 868
-    },
-    {
       "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
       "pr": 542,
       "ids": [
@@ -3191,6 +3156,66 @@
       "by": "3299d5cd47e5",
       "why": {},
       "job": "server"
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
+        "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition",
+        "truth-pack/score.ts: functions.UPanelWidget::ClearChildren",
+        "truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex",
+        "truth-pack/score.ts: functions.UWidget::RemoveFromParent",
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment",
+        "truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding",
+        "truth-pack/score.ts: functions.USpacer::SetSize",
+        "truth-pack/score.ts: functions.UOverlaySlot::SetPadding"
+      ],
+      "tracing": true,
+      "from": "927ffb0d45df32ae70402db5d1b3b30b71a35823",
+      "to": "81d580516c8ab89e5cde522d81a77f4077c815ce",
+      "by": "1e66b615c31b",
+      "why": {},
+      "job": "client",
+      "deaf": true
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.AActor::ActorHasTag",
+        "truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST truth-pack/score.ts: functions.AActor::ActorHasTag",
+        "LOST truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
+      ],
+      "job": "client",
+      "commit": "361f0ca5a43f2f44f770962bca8ce3f041990d5d",
+      "pr": 868
+    },
+    {
+      "broken": true,
+      "tracing": true,
+      "from": "5e7c50beab25e9015dd442f62f3516bea9258194",
+      "to": "a295902d67ad227a90486ffe648330f6dee26a35",
+      "tip": "a295902d67ad227a90486ffe648330f6dee26a35",
+      "lines": [
+        "tool failure: the scorer ended with exit 2",
+        "truth-pack: /home/runner/.cache/openark-client-score/build-9XACNy/client stock-answers ended with 101: blood trap: bounds_check in blood_ark_functions:blood_ark_functions.Heard.name at blood-ark-client/functions/frame.blood:47: index 18 out of bounds for len 0",
+        "backtrace:",
+        "  #0 0x564f178ba25a",
+        "  #1 0x564f175ec59a",
+        "  #2 0x564f1782910a",
+        "  #3 0x564f1795151e",
+        "  #4 0x564f172d95a1",
+        "  #5 0x564f177913f0",
+        "  #6 0x564f1744791d",
+        "  #7 0x564f178e2970",
+        "  #8 0x564f17bb0541",
+        "  #9 0x7fe56282a1c9",
+        "  #10 0x7fe56282a28a",
+        "  #11 0x564f1724ae24"
+      ],
+      "job": "client"
     }
   ],
   "judged": {
@@ -3200,5 +3225,5 @@
     "game-files": "dfb9ca51f7b2afa0688c6fc625f126a0a1855ad3"
   },
   "commit": "194e9d4e9b4f06ed887b9eb4c7a88f8b4824183e",
-  "at": "2026-12-28T19:21:26.786Z"
+  "at": "2026-12-28T19:40:15.012Z"
 }
