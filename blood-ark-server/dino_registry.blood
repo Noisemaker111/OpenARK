@@ -335,6 +335,7 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
         srv.corpse_lifespans.wild.push(STOCK_CORPSE_LIFESPAN)
         srv.corpse_lifespans.tamed.push(STOCK_TAMED_CORPSE_LIFESPAN)
     }
+    srv.load_colour_names()
     srv.dino_rules[slot] = .Some(dino_rules)
     srv.dino_ai[slot] = ai
     srv.species_spoil[slot] = read_cooked_spoil_profile(roots, package.clone())

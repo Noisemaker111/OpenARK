@@ -132,6 +132,7 @@ pub fn ArkServer.add_experience(mut srv: ArkServer, ai: u64, amount: f32, share:
     let after = std.f32.min(before + amount * srv.experience_rate(ai, from), srv.most_experience(ai))
     if after > before { srv.gameplay.xp[ai] = after }
     let gained = srv.gameplay.xp[ai] - before
+    srv.tell_buffs_experience(ai, gained, amount * srv.experience_rate(ai, from), from)
     let other = if player { srv.gameplay.mounted_dino_idx[ai] } else { srv.gameplay.rider_actor_idx[ai] }
     let human = if player { srv.peer_playing(ai) } else if other >= 0i32 { srv.peer_playing(other.to_u64()) } else { Option<u64>.None }
     if player && human is .Some(pi) {
