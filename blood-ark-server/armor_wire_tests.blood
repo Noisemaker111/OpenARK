@@ -166,10 +166,14 @@ test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, T
     fly(mut srv, dart_at, 600u64)
     let .Some(d) = srv.ranged_profile(ITEM_LONGNECK_RIFLE, ITEM_TRANQ_DART) else { assert false; return }
     let ds = srv.ranged.profiles[d].stats
-    assert ds.torpor_now + ds.torpor_later > 0.0f32
-    assert std.f32.abs(srv.gameplay.torpor[0] - torpor - ds.damage * (ds.torpor_now + ds.torpor_later)) < 1.0f32
+    let later = 0.0f32
+    if srv.consumption.blows.get_view(srv.ranged.profiles[d].structure.type_package) is .Some(slow) { for k in 0..slow.len() { later += slow[k].share } }
+    assert ds.torpor_now > 0.0f32 && later > 0.0f32
+    assert std.f32.abs(srv.gameplay.torpor[0] - torpor - ds.damage * (ds.torpor_now + later)) < 1.0f32
 
     // The Tek rifle burns one Element for a full clip and flies its own cooked projectile.
+    // Its class lets only a survivor who knows its engram hold it (`EquippingRequiresEngrams`).
+    let _ = srv.inventories[pai].unlock_engram(ITEM_TEK_RIFLE)
     let (tek, _, _) = srv.inventories[pai].add_item(ITEM_TEK_RIFLE, 1u32, -1i32)
     let _ = srv.inventories[pai].add_item(ITEM_ELEMENT, 2u32, -1i32)
     let _ = try {
@@ -270,7 +274,7 @@ test "over UDP armor softens a headshot and wears, and the pistol, tranq dart, T
     // The client is told of both classes in the item it gets back.
     let cls = srv.item_guids.guid_for(lamp_kind)
     let w = BitWriter.new()
-    StockItemNetInfo.basic(cls, 1u32, 2u32, 1u32, -1i32).write_attached(srv.item_guids.guid_for(skin_kind), cls, 0u32, mut w, mut pm, ccache)
+    StockItemNetInfo.basic(cls, 1u32, 2u32, 1u32, -1i32).write_attached(srv.item_guids.guid_for(skin_kind), cls, ItemColors.none(), mut w, mut pm, ccache)
     let _ = try {
         let back = BitReader.new(w.buf.len(), w.num_bits)?
         let (_, got_skin, got_custom, _) = StockItemNetInfo.read_attached(mut back, w.buf.view_of(), pm, false, 0.0f32)?

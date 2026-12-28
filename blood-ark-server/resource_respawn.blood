@@ -21,6 +21,44 @@ pub struct HarvestRespawn {
     pub structure_distance: f32
     /// How far any other structure does.
     pub other_structure_distance: f32
+    /// Emptied again within this long of coming back, a node tires; 0 for one that never does.
+    pub tires_within: f32 = 0.0f32
+    /// How much it tires each time, and the power its tiredness grows by.
+    pub tires_by: f32 = 1.0f32
+    pub tires_power: f32 = 0.0f32
+    /// How much of it rests away each second.
+    pub rests: f32 = 0.0f32
+}
+
+/// A node that was emptied soon after it came back: how many more seconds it stays away.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement DepletionExhaustionEffect, LastDepletionTime, LastReplenishTime
+@derive(Copy, Eq, Show)
+pub struct TiredNode {
+    pub effect: f32
+    pub emptied_at: f64
+    pub grown_at: f64
+}
+
+/// How tired a node is once it is emptied at `now`. The first time does not count.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::ApplyHarvestDamageEntryDamage (0x00749a50) DepletionExhaustionEffect + ExhaustedDepletionEffectScale * max(effect^ExhaustedDepletionPower, 1)
+pub fn HarvestRespawn.tired_when_emptied(rule: HarvestRespawn, before: Option<TiredNode>, now: f64) -> TiredNode {
+    let .Some(was) = before else { return TiredNode { effect: 0.0f32, emptied_at: now, grown_at: 0.0 } }
+    let effect = was.effect
+    if rule.tires_within > 0.0f32 && now - was.grown_at < rule.tires_within.to_f64() {
+        effect += rule.tires_by * std.f32.max(std.f32.pow(was.effect, rule.tires_power), 1.0f32)
+    }
+    TiredNode { effect, emptied_at: now, grown_at: was.grown_at }
+}
+
+/// How long a node with this tiredness stays away: its own wait and what is left of the tiredness by then.
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::CheckForRepopulation (0x00746610) since > NextReplenishInterval + max(effect - since * ReduceExhaustedDepletionSpeed, 0)
+pub fn HarvestRespawn.tired_wait(rule: HarvestRespawn, wait: f32, effect: f32) -> f32 {
+    std.f32.max(wait, (wait + effect) / (1.0f32 + rule.rests))
+}
+
+/// @derived ShooterGameServer.pdb FAttachedInstancedHarvestingElement::CheckForRepopulation (0x00746610) DepletionExhaustionEffect, LastReplenishTime
+pub fn HarvestRespawn.rested_when_grown(rule: HarvestRespawn, was: TiredNode, now: f64) -> TiredNode {
+    TiredNode { effect: std.f32.max(was.effect - (now - was.emptied_at).to_f32() * rule.rests, 0.0f32), emptied_at: was.emptied_at, grown_at: now }
 }
 
 /// A node waiting to come back, as the world save keeps it.
@@ -62,6 +100,8 @@ pub struct ResourceRespawns {
     pub roots: ArkMapRoots
     pub by_component: Map<u32, Option<HarvestRespawn>>
     pub holds: Map<u32, HarvestRespawn>
+    /// By node, those that were emptied since the server started and can tire.
+    pub tired: Map<u32, TiredNode>
     /// Nodes emptied or grown back that clients have not been told about yet.
     pub changes: Vec<FoliageDeltaEvent>
     /// Instances per foliage component, and the node count they were counted from.
@@ -83,6 +123,7 @@ pub fn ResourceRespawns.empty() -> ResourceRespawns {
         roots: ArkMapRoots.empty(),
         by_component: Map.new<u32, Option<HarvestRespawn>>(),
         holds: Map.new<u32, HarvestRespawn>(),
+        tired: Map.new<u32, TiredNode>(),
         changes: Vec.new<FoliageDeltaEvent>(),
         sizes: Map.new<u32, u32>(),
         sized_nodes: 0u64,
@@ -109,6 +150,10 @@ pub fn load_harvest_respawn(roots: ArkMapRoots, component_class_package: str) ->
         player_distance: chain_f32(chain, "MinPlayerDistanceReplenishing", 0i32, 0.0f32),
         structure_distance: chain_f32(chain, "MinStructureDistanceReplenishing", 0i32, 0.0f32),
         other_structure_distance: chain_f32(chain, "MinNonCoreStructureDistanceReplenishing", 0i32, NON_CORE_DISTANCE),
+        tires_within: chain_f32(chain, "ExhaustedDepletionTimeInterval", 0i32, 0.0f32),
+        tires_by: chain_f32(chain, "ExhaustedDepletionEffectScale", 0i32, 1.0f32),
+        tires_power: chain_f32(chain, "ExhaustedDepletionPower", 0i32, 0.0f32),
+        rests: chain_f32(chain, "ReduceExhaustedDepletionSpeed", 0i32, 0.0f32),
     })
 }
 
@@ -202,6 +247,9 @@ pub fn ArkServer.time_depleted_nodes(mut srv: ArkServer) needs { std.sys.Fs } {
         srv.set_node_solid(node, !events[i].depleted)
         if !events[i].depleted {
             srv.stand_saved_instance(events[i].component_guid, events[i].instance_index)
+            if srv.respawns.tired.lookup(events[i].node_id) is .Some(was) && srv.respawns.holds.lookup(events[i].node_id) is .Some(rule) {
+                srv.respawns.tired.insert(events[i].node_id, rule.rested_when_grown(was, srv.world_time_secs()))
+            }
             continue
         }
         let key = events[i].component_guid.val
@@ -214,6 +262,11 @@ pub fn ArkServer.time_depleted_nodes(mut srv: ArkServer) needs { std.sys.Fs } {
         let found = srv.respawns.by_component.lookup(key)
         if found is .Some(.Some(rule)) {
             let delay = if rule.replenishes { respawn_delay(rule, events[i].node_id, srv.foliage.total_depletions) } else { std.f32.MAX }
+            if rule.replenishes && rule.tires_within > 0.0f32 {
+                let tired = rule.tired_when_emptied(srv.respawns.tired.lookup(events[i].node_id), srv.world_time_secs())
+                srv.respawns.tired.insert(events[i].node_id, tired)
+                delay = rule.tired_wait(delay, tired.effect)
+            }
             srv.foliage.nodes[node].regrow_timer = delay
             srv.respawns.holds.insert(events[i].node_id, rule)
         }
@@ -271,7 +324,7 @@ fn ArkServer.respawn_is_crowded(srv: ArkServer, rule: HarvestRespawn, at: Vec3) 
     let body = character_collision_shape(srv.character_shapes, 0u16)
     for p in 0..srv.peers.len() {
         let .Some(a) = srv.peers[p].player_actor_idx else { continue }
-        if srv.actors.mode[a] == MODE_NONE || (a < srv.gameplay.len() && srv.gameplay.is_dead[a] != 0u8) { continue }
+        if srv.actors.mode[a] == MODE_NONE || (a < srv.gameplay.is_dead.len() && srv.gameplay.is_dead[a] != 0u8) { continue }
         let stands = Vec3.new(srv.actors.px[a], srv.actors.py[a], srv.actors.pz[a])
         if boxes_touch(at, rule.player_distance, stands, Vec3.new(body.radius, body.radius, body.half_height)) { return true }
     }

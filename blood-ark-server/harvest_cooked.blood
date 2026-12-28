@@ -56,6 +56,9 @@ pub struct HarvestClass {
     pub usable: bool
     pub use_damage: f32
     pub use_type: str
+    /// Used from inside this far of its edge, and before others of a lower priority.
+    pub use_sphere: f32
+    pub priority: f32
     /// Damage types a swing may harvest with even though they forbid it.
     pub forced_types: Vec<str>
     pub entries: Vec<HarvestEntry>
@@ -324,6 +327,9 @@ fn load_harvest_class(roots: ArkMapRoots, package: str) -> Option<HarvestClass> 
         usable: link_bool(links, "bUsableHarvesting", false),
         use_damage: chain_f32(links, "UseHarvestDamageAmount", 0i32, 0.0f32),
         use_type: chain_object(links, "UseHarvestDamageType"),
+        // Only one that blocks nobody has a sphere to be used from; the others are aimed at.
+        use_sphere: if link_bool(links, "bNonBlockingUsableHarvesting", false) { chain_f32(links, "UsableHarvestSphereRadius", 0i32, 220.0f32) } else { 0.0f32 },
+        priority: chain_f32(links, "HarvestingPriority", 0i32, 1.0f32),
         forced_types: match chain_value(links, "ForceAllowMeleeHarvestingOverrides", 0i32) { .Some((c, v)) => object_list(links[c].pkg, v), .None => Vec.new<str>() },
         entries,
         rules,
@@ -849,27 +855,29 @@ priv fn unworn(move picked: Option<HarvestGain>) -> Option<HarvestGain> {
     .Some(move gain)
 }
 
-/// The node the use key works: the nearest, or with cooked content the nearest usable one.
-/// @derived ShooterGameServer.pdb UPrimalHarvestingComponent::TryMultiUse (bUsableHarvesting)
+/// The node the use key works: with cooked content the usable one of the highest priority, then the one whose sphere's
+/// edge is nearest; without it the nearest.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::GetAimedUseActor (0x00e34d40) HarvestingPriority, distance - UsableHarvestSphereRadius
 pub fn ArkServer.pickable_node(mut srv: ArkServer, x: f32, y: f32, z: f32, reach: f32) -> Option<u64> needs { std.sys.Fs } {
     let .Some(nearest) = srv.foliage.find_nearest_in_range(x, y, z, reach) else { return .None }
-    let .Some(class) = srv.harvest_class(nearest) else { return .Some(nearest) }
-    if srv.harvest.classes[class].usable { return .Some(nearest) }
+    if srv.harvest_class(nearest) is .None { return .Some(nearest) }
     let around = srv.foliage.nodes_within(x, y, z, reach)
-    let best = -1i64
-    let best_d2 = 0.0f32
+    let best: Option<u64> = .None
+    let (best_priority, best_away) = (0.0f32, 0.0f32)
     for i in 0..around.len() {
         let at = around[i]
-        let dx = srv.foliage.nodes[at].x - x
-        let dy = srv.foliage.nodes[at].y - y
-        let d2 = dx * dx + dy * dy
-        if best >= 0i64 && d2 >= best_d2 { continue }
-        let .Some(other) = srv.harvest_class(at) else { continue }
-        if !srv.harvest.classes[other].usable { continue }
-        best = at.to_i64()
-        best_d2 = d2
+        let .Some(class) = srv.harvest_class(at) else { continue }
+        if !srv.harvest.classes[class].usable { continue }
+        let n = srv.foliage.nodes[at]
+        let away = Vec3.new(n.x - x, n.y - y, n.z - z).len() - srv.harvest.classes[class].use_sphere
+        if away >= reach { continue }
+        let priority = srv.harvest.classes[class].priority
+        if best.is_some() && (priority < best_priority || priority == best_priority && away >= best_away) { continue }
+        best = .Some(at)
+        best_priority = priority
+        best_away = away
     }
-    if best < 0i64 { .None } else { .Some(best.to_u64()) }
+    best
 }
 
 /// A mounted creature's attack on the node in front of it.

@@ -6,7 +6,7 @@ from cooked import class_package
 from ground import Ground
 from nearby import Nearby
 from place_questions import SURVIVOR, Body, brain_of
-from questions import family
+from questions import Scripts, family
 from target_questions import PLAYER_TEAM, cast, wild_team
 from world import DINO
 
@@ -29,6 +29,9 @@ SCENES = [
 # A high-quality attack with this is not used on a wild creature.
 SPARES_WILD = "bHighQualityAttackOnlyPlayerOrTamed"
 NOW = 1000.0
+# How it asks the attack's state and the creature itself whether, and how much, they want the attack.
+CAN = ["UPrimalAIState::BPCanAttack", "APrimalDinoCharacter::BlueprintCanAttack", "UPrimalAIState::OnCanUseStateEvent", "UPrimalAIState::ShouldSkipRangeCheckEvent", "UPrimalAIState::ShouldSkipIntervalCheckEvent"]
+WEIGHS = [("UPrimalAIState::BPOverrideAttackWeight", 1), ("APrimalDinoCharacter::BlueprintGetAttackWeight", 2)]
 
 
 def attacks_of(w, hunter, package):
@@ -58,7 +61,8 @@ def attacks(w, rows):
     the nearest of the target and `offset` what the target's own size takes off it. `since` is how long ago it last used
     the attack, -1 for never."""
     a = w.ark
-    rows.head(CHOOSE, ["attack", "target", *NUMBERS, *MARKS, "has_state", "distance", "offset", "ahead", "since", "mode", "tamed", "female", "target_tamed", "target_flies", SPARES_WILD], ["used"])
+    rows.head(CHOOSE, ["attack", "target", *NUMBERS, *MARKS, "has_state", "distance", "offset", "ahead", "since", "mode", "tamed", "female", "target_tamed", "target_flies", SPARES_WILD, "state_can", "creature_can", "state_weighed", "state_weighs", "creature_weighed", "creature_weighs", "state_open", "skips_range", "skips_wait"], ["used"])
+    scripts = Scripts(a, CAN, WEIGHS)
     ground = Ground(w)
     ground.lay((0.0, 0.0, -50000.0, 0.0, 0.0))
     nearby = Nearby(w)
@@ -68,27 +72,28 @@ def attacks(w, rows):
     def one(package):
         as_they_were()
         nearby.clear()
+        start = a.top
         hunter = Body(w, ground, DINO, package)
         brain_of(hunter, package)
         team = wild_team(w, hunter.who)
         hunter.put(0.0, 0.0, 0.0)
         flies, female = (a.get(hunter.who, DINO, f) for f in ("bIsFlyerDino", "bIsFemale"))
         its = attacks_of(w, hunter, package)
-        skipped = [a.get(attack, ATTACK, "bSkipAI") for attack in its]
         a.set(hunter.who, DINO, "CurrentAttackIndex", NONE)
-        mark = a.mark()
+        fresh = a.between_questions(start, as_they_were)
 
         def one_attack(k, attack):
-            a.set(attack, ATTACK, "bSkipAI", skipped[k])
+            fresh()
             numbers, marks = ([a.get(attack, ATTACK, f) for f in fields] for fields in (NUMBERS, MARKS))
             spares_wild = a.get(attack, ATTACK, SPARES_WILD)
             has_state = int(a.get(attack, ATTACK, "AttackStateType") != 0)
             reach, interval = numbers[1], numbers[3]
-            for other, its_own in zip(its, skipped):
-                a.set(other, ATTACK, "bSkipAI", its_own if other == attack else 1)
-                a.set(other, ATTACK, "LastAttackTime", 0.0)
             # One no creature ever chooses by itself is asked about once.
             for who, part, more in SCENES if has_state and numbers[0] > 0 and not marks[0] else SCENES[:1]:
+                fresh()
+                for other in its:
+                    if other != attack:
+                        a.set(other, ATTACK, "bSkipAI", 1)
                 target = others[who]
                 flyer, theirs = who == "Ptero", more.get("target_tamed", 0)
                 target.moves_by("Flying" if flyer else "Walking")
@@ -107,14 +112,13 @@ def attacks(w, rows):
                 ahead = -1.0 if more.get("behind") else 1.0
                 target.put(ahead * distance, 0.0, 0.0)
                 a.rolls[:] = [0]
+                scripts.fresh()
                 got = a.call(CHOOSE, hunter.who, distance, offset, target.who) & 0xFF
                 if got not in (k, NONE):
                     raise Unanswered(f"attack {got} when only {k} may be used")
-                rows.add(CHOOSE, package, [k, who, *numbers, *marks, has_state, distance, offset, ahead, since, mode, more.get("tamed", 0), sex, theirs, int(flyer), spares_wild], [float(got == k)])
-                a.release(mark)
+                rows.add(CHOOSE, package, [k, who, *numbers, *marks, has_state, distance, offset, ahead, since, mode, more.get("tamed", 0), sex, theirs, int(flyer), spares_wild, *map(scripts.yes, CAN[:2]), *(v for name, _ in WEIGHS for v in scripts.number(name)), *map(scripts.yes, CAN[2:])], [float(got == k)])
 
         for k, attack in enumerate(its):
             rows.part(f"attack {k}", lambda: one_attack(k, attack))
-            a.release(mark)
 
     rows.each(w.creatures(), one)

@@ -51,7 +51,18 @@ export function fetchBoxEngine(home = homedir()): boolean {
   const gateway = process.env.OPENARK_BINARY_DECOMPILE ? undefined : boxGateway();
   if (!gateway) return false;
   console.error("fetching the game's programs and symbols into this box (once, about 180 MB)");
-  const got = Bun.spawnSync(["bash", "-c", 'set -o pipefail; curl -fsS --retry 5 --retry-all-errors "$1/files/noisemaker111/openark/engine.tar.zst" | "$3" -e "$4" | tar -x -C "$2"', "_", gateway, home, process.execPath, UNZSTD], { stdout: "ignore", stderr: "pipe" });
+  // One stream takes over five minutes, longer than a command lives: so it comes in small pieces, sixteen at once, and the next command goes on with those that are here.
+  // What is unpacked gets its place last, so half a file never looks whole.
+  const script = `set -o pipefail
+    url="$1/files/noisemaker111/openark/engine.tar.zst"; home=$2; piece=1048576
+    size=$(curl -fsSI --retry 5 --retry-all-errors "$url" | tr -d '\\r' | awk 'tolower($1) == "content-length:" { print $2 }') || exit 1
+    parts=$home/.cache/openark/engine-$size; new=$parts/new
+    rm -rf "$new"; mkdir -p "$new"
+    export url piece parts
+    seq -f %04.0f 0 $(((size - 1) / piece)) | xargs -P16 -I{} bash -c '[ -e "$parts/{}" ] || { n=$((10#{})); curl -fsS --retry 5 --retry-all-errors -r $((n * piece))-$((n * piece + piece - 1)) -o "$parts/{}.part" "$url" && mv "$parts/{}.part" "$parts/{}"; }' || exit 1
+    cat "$parts"/???? | "$3" -e "$4" | tar -x -C "$new" || exit 1
+    cp -rlf "$new/." "$home/" && rm -rf "$parts"`;
+  const got = Bun.spawnSync(["bash", "-c", script, "_", gateway, home, process.execPath, UNZSTD], { stdout: "ignore", stderr: "pipe" });
   if (got.exitCode === 0) return true;
   // The address carries this box's pass.
   console.error(`could not fetch them: ${String(got.stderr).trim().replaceAll(gateway, "T3's gateway")}`);

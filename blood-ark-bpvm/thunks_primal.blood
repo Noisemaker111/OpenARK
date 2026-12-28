@@ -947,7 +947,13 @@ pub fn call_primal_thunk(
             }
             .Some(.Bool(can))
         }
-        "allowstructureaccess" | "bpallowpickupgiveitem" | "trymultiuse" => .Some(.Bool(true))
+        // @derived ShooterGameServer.pdb APrimalStructure::AllowStructureAccess (0x00960350) bBPOverrideAllowStructureAccess
+        "allowstructureaccess" => {
+            let (.Some(id), .Some(player)) = (target, arg_at(args, 0).as_object()) else { return .Some(.Some(.Bool(false))) }
+            let allowed = host.let_in.lookup((id.id << 32u32) | player.id) ?? false
+            .Some(.Bool(match host.raise_if(id, "bBPOverrideAllowStructureAccess", "BPOverrideAllowStructureAccess", [.Object(.Some(player)), .Bool(allowed), .Bool(false)]) { .Some(v) => v.as_bool(), .None => allowed }))
+        }
+        "bpallowpickupgiveitem" | "trymultiuse" => .Some(.Bool(true))
         "bpgetstructureid" => {
             let obj: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
             let sid = match obj {
@@ -1089,7 +1095,9 @@ pub fn call_primal_thunk(
         | "releaseclimbinganchor" | "bpattachedrootcomponent" => .None
         "ismeshgameplayrelevant" => .Some(.Bool(true))
         "getmybiomezonevolume" | "getsnapshotcomponent" | "getpassengerperseat"
-        | "gettamedfollowtarget" | "getweapon" | "getweaponmesh" => .Some(.Object(.None))
+        | "gettamedfollowtarget" | "getweaponmesh" => .Some(.Object(.None))
+        // @derived ShooterGameServer.pdb AShooterCharacter::GetWeapon CurrentWeapon
+        "getweapon" => .Some(.Object(match target { .Some(id) => host.held(id, "CurrentWeapon").as_object(), .None => .None }))
         "isunderwaterwalkingtoggledon" | "iscurrentlyplayingattackanimation"
         | "isfleeing" | "isfirstperson" | "isusingshield" | "isclimbinghanging" => .Some(.Bool(false))
         "bpisvalidunstasiscaster" => .Some(.Bool(match target { .Some(id) => host.is_a(id, "ShooterCharacter"), .None => false }))

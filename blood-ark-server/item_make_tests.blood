@@ -87,3 +87,79 @@ test "taking an egg turns its parents on the thief, and nobody else" {
         assert rex.of(0i32) > 0.0f32
     }
 }
+
+@tag("game-files")
+test "a player's game is told which ammunition a weapon is loaded with, from the first on" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Archer")
+        let bow = given(mut srv, ITEM_BOW, 1u32)
+        let stone = item_kind_from_blueprint_name("PrimalItemAmmo_ArrowStone_C")
+        let tranq = item_kind_from_blueprint_name("PrimalItemAmmo_ArrowTranq_C")
+        assert stone != ITEM_NONE && tranq != ITEM_NONE && srv.item_guids.chosen_on(bow) == stone
+        let slot = srv.inventories[0].find_by_id(bow.id) ?? 99u64
+        srv.inventories[0].items[slot].clip.ammo_kind = tranq
+        assert srv.item_guids.chosen_on(srv.inventories[0].items[slot]) == tranq
+        let .Struct { fields } = srv.inventories[0].to_stock_item_net_info_prop_for(slot, srv.item_guids, "") else { assert false; return }
+        assert item_attachment_fields(fields).2 == srv.item_guids.guid_for(tranq)
+        assert srv.item_guids.chosen_on(given(mut srv, ITEM_STONE_PICK, 1u32)) == ITEM_NONE
+    }
+}
+
+@tag("game-files")
+test "a skin, an attachment, the colours and the chosen ammunition come back with a save, a mod's or an unlisted one too" {
+    provide { std.sys.Host } {
+        let tmp = try { Option.Some(std.r#test.TempDir.with_prefix("blood_ark_worn_")?) } catch { std.sys.IoError { .. } => .None }
+        let .Some(dir) = tmp else { assert false; return }
+        defer { let _ = try { std.r#test.TempDir.close(move dir)?; true } catch { std.sys.IoError { .. } => false } }
+        let path = "${dir.path()}/TheIsland.ark"
+        let srv = lone_survivor("Dresser")
+        srv.attach_world_save(path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+        let weights = srv.load_item_class("PrimalItemSkin_BootWeights_C")
+        let light = item_kind_from_blueprint_name("PrimalItemWeaponAttachment_Silencer_C")
+        let tranq = item_kind_from_blueprint_name("PrimalItemAmmo_ArrowTranq_C")
+        // One region a dye, one a colour of the game's own list, and what was under the skin.
+        let painted = ItemColors.none().with(0i32, 59i16).with(3i32, -90i16)
+        let under = ItemColors.none().with(5i32, 409i16)
+        assert weights > MAX_ITEM_KIND && light != ITEM_NONE && tranq != ITEM_NONE
+        let boots = given(mut srv, item_kind_from_blueprint_name("PrimalItemArmor_ClothBoots_C"), 1u32)
+        let rifle = given(mut srv, ITEM_LONGNECK_RIFLE, 1u32)
+        let bow = given(mut srv, ITEM_BOW, 1u32)
+        for n in 0..srv.inventories[0].items.len() {
+            let id = srv.inventories[0].items[n].id
+            if id == boots.id {
+                srv.inventories[0].items[n].skin = weights
+                srv.inventories[0].items[n].colors = painted
+                srv.inventories[0].items[n].own_colors = under
+            }
+            if id == rifle.id { srv.inventories[0].items[n].accessory = light }
+            if id == bow.id { srv.inventories[0].items[n].clip.ammo_kind = tranq }
+        }
+        for bare in [false, true] {
+            if bare {
+                let at = srv.inventories[0].find_by_id(boots.id) ?? 99u64
+                srv.inventories[0].items[at].skin = ITEM_NONE
+                srv.inventories[0].items[at].colors = under
+                srv.inventories[0].items[at].own_colors = ItemColors.none()
+            }
+            assert (try { srv.checkpoint_world_atomic()?.is_some() } catch { std.sys.IoError { .. } => false })
+            let back = ArkServer.new("Dresser again", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
+            back.on_fixture = true
+            back.load_cooked_content("")
+            assert (try { back.load_world_from_save_file(path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false })
+            let found = 0u64
+            for i in 0..back.inventories.len() {
+                for n in 0..back.inventories[i].items.len() {
+                    let it = back.inventories[i].items[n]
+                    if it.id == boots.id {
+                        found += 1u64
+                        assert it.colors == (if bare { under } else { painted }) && it.own_colors == (if bare { ItemColors.none() } else { under })
+                        assert back.item_guids.name_of(it.skin) == (if bare { back.item_guids.name_of(ITEM_NONE) } else { "PrimalItemSkin_BootWeights" })
+                    }
+                    if it.id == rifle.id { found += 1u64; assert it.accessory == light && it.clip.ammo_kind == ITEM_NONE }
+                    if it.id == bow.id { found += 1u64; assert it.accessory == ITEM_NONE && it.clip.ammo_kind == tranq }
+                }
+            }
+            assert found == 3u64
+        }
+    }
+}

@@ -48,8 +48,9 @@ test "a creature's buffs change the blows it takes and what it can do, by their 
             srv.tick_count += 1u64
             let .Some(buff) = srv.buff_of_class("/Game/$path") else { assert false; return }
             srv.give_buff(dodo, buff, .Some(0u64))
-            let hit = srv.take_blow(dodo, 0i32, 100.0f32, 0.0f32, 0.0f32, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Human", .None)
-            assert hit.damage_dealt == 100.0f32 * share && srv.actors.health[dodo] == 10000.0f32 - 100.0f32 * share
+            // A Dodo itself takes four fifths of what a survivor's hand deals.
+            let hit = srv.take_blow(dodo, 0i32, 125.0f32, 0.0f32, 0.0f32, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Human", .None)
+            assert f32_abs(hit.damage_dealt - 100.0f32 * share) < 0.001f32 && f32_abs(srv.actors.health[dodo] - 10000.0f32 + 100.0f32 * share) < 0.001f32
             srv.tick_count += 1u64
             srv.step_script_buffs(0.1f32)
             assert srv.gameplay.held_back[dodo] == held

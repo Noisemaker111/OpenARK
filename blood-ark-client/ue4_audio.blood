@@ -1,14 +1,10 @@
-/// Pure-Blood UE 4.5 / ARK `USoundWave` `.uasset` parser, OggS container validator,
-/// real Ogg Vorbis -> 16-bit PCM decoder (`extern service ArkAudioHost` -> `c/vorbis_shim.c` +
-/// public-domain `stb_vorbis`), and RIFF/WAVE PCM16 encoder.
+/// Reads the recordings of the game: a cooked `USoundWave` file, the Ogg Vorbis stream in it (decoded by `vorbis.blood`), and
+/// what its samples are like; and writes samples as a WAV file.
 namespace blood_ark_client
 
-/// Thin C11 Ogg Vorbis PCM decoder + peak RSS FFI service (`c/vorbis_shim.c`).
+/// How much memory we took (`c/memory_used.c`).
 pub extern service ArkAudioHost {
-    fn vorbis_decode_stats(ogg: [u8], mut out_stats: [u8]) -> i32 = "ark_vorbis_decode_stats"
-    fn vorbis_decode_pcm16(ogg: [u8], mut out_pcm: [u8], mut out_meta: [u8]) -> i32 = "ark_vorbis_decode_pcm16"
     fn peak_rss_bytes() -> u64 = "ark_process_peak_rss_bytes"
-    fn play_wav(wav: [u8]) -> i32 = "ark_audio_play_wav"
 }
 
 /// Parsed OggS container + Vorbis I identification header extracted from a `USoundWave`.
@@ -26,7 +22,7 @@ pub struct OggVorbisHeader {
     pub max_granule_pos: u64
 }
 
-/// Decoded real PCM16 waveform statistics verified by `stb_vorbis`.
+/// What the samples of a recording are like.
 @derive(Copy, Eq, Show)
 pub struct DecodedPcmStats {
     pub sample_rate: u32
@@ -170,12 +166,13 @@ priv fn find_oggs_magic(raw: [u8], from: u64, to: u64) -> Option<u64> {
     .None
 }
 
-/// Decodes a real cooked UE 4.5 / ARK `USoundWave` `.uasset`:
-/// 1. Parses the UE4 package header & `SoundWave` export properties (`Duration`, `NumChannels`, `SampleRate`, `bLooping`).
-/// 2. Locates and validates the embedded `OggS` Vorbis stream (BOS/EOS, pages, Vorbis I header, granule length).
-/// 3. Decodes the compressed Ogg Vorbis bitstream to full 16-bit PCM via `ArkAudioHost` (`stb_vorbis`)
-///    and verifies real sample rate, channels, duration, peak amplitude, RMS energy, and non-silent waveform!
-pub fn decode_sound_wave(raw: [u8]) -> DecodedSoundWave needs { ArkAudioHost } fails { Ue4Error } {
+/// Reads a cooked `USoundWave` file: what it says of itself, its stream, and what the samples are like.
+pub fn decode_sound_wave(raw: [u8]) -> DecodedSoundWave fails { Ue4Error } {
+    let (wave, _) = read_sound_wave(raw)?
+    wave
+}
+
+priv fn read_sound_wave(raw: [u8]) -> (DecodedSoundWave, SoundSamples) fails { Ue4Error } {
     let pkg = parse_package(raw)?
     let sw_opt: Option<ExportItem> = .None
     for i in 0..pkg.exports.len() {
@@ -244,24 +241,24 @@ pub fn decode_sound_wave(raw: [u8]) -> DecodedSoundWave needs { ArkAudioHost } f
     let ogg = parse_ogg_vorbis_stream(raw, ogg_at)?
     let ogg_slice = raw[ogg.ogg_offset..(ogg.ogg_offset + ogg.ogg_bytes)]
 
-    let stats_buf = Vec.filled(48u64, 0u8)
-    let rc = ArkAudioHost.vorbis_decode_stats(ogg_slice, mut stats_buf.items.slice_mut(0u64, 48u64))
-    if rc != 0i32 {
-        fail uerr("stb_vorbis failed decoding '${sw_ex.object_name}' (code $rc)")
+    let sound = match decode_vorbis(ogg_slice) {
+        .Ok(x) => x.clone()
+        .Err(e) => { fail uerr("SoundWave '${sw_ex.object_name}': $e") }
     }
-    let sb = stats_buf.view_of()
-    let sr = std.bytes.load_u32_le(sb, 0u64)
-    let ch = std.bytes.load_u32_le(sb, 4u64)
-    let frames = std.bytes.load_u64_le(sb, 8u64)
-    let total_s = std.bytes.load_u64_le(sb, 16u64)
-    let peak_abs = std.bytes.load_u32_le(sb, 24u64)
-    let rms_x10000 = std.bytes.load_u32_le(sb, 28u64)
-    let zero_crossings = std.bytes.load_u64_le(sb, 32u64)
-    let pcm_fnv1a = std.bytes.load_u64_le(sb, 40u64)
-    let dur = if sr > 0u32 { frames.to_f64() / sr.to_f64() } else { 0.0f64 }
-    let rms = rms_x10000.to_f32() / 10000.0f32
+    let frames = sound.samples.len() / sound.channels
+    let (loudest, all, turns, before, sum) = (0i32, 0.0f64, 0u64, 0i32, 14695981039346656037u64)
+    for i in 0..sound.samples.len() {
+        let v = sound.samples[i].to_i32()
+        loudest = std.num.max(loudest, if v < 0 { -v } else { v })
+        all += (v.to_f64() / 32768.0f64) * (v.to_f64() / 32768.0f64)
+        sum = sound_sum(sum, v)
+        if i % sound.channels == 0u64 {
+            if i > 0u64 && (before < 0) != (v < 0) { turns += 1u64 }
+            before = v
+        }
+    }
 
-    DecodedSoundWave {
+    (DecodedSoundWave {
         object_name: sw_ex.object_name.clone(),
         prop_duration_sec: prop_duration,
         prop_channels,
@@ -269,43 +266,55 @@ pub fn decode_sound_wave(raw: [u8]) -> DecodedSoundWave needs { ArkAudioHost } f
         looping,
         ogg,
         pcm: DecodedPcmStats {
-            sample_rate: sr,
-            channels: ch,
+            sample_rate: sound.rate,
+            channels: sound.channels.to_u32(),
             decoded_frames: frames,
-            total_samples: total_s,
-            duration_sec: dur.to_f32(),
-            peak_abs,
-            rms_norm: rms,
-            zero_crossings,
-            pcm_fnv1a,
-            non_silent: peak_abs > 16u32 && frames > 0u64,
+            total_samples: sound.samples.len(),
+            duration_sec: sound.seconds(),
+            peak_abs: loudest.to_u32(),
+            rms_norm: std.f64.sqrt(all / std.num.max(sound.samples.len(), 1u64).to_f64()).to_f32(),
+            zero_crossings: turns,
+            pcm_fnv1a: sum,
+            non_silent: loudest > 16 && frames > 0u64,
         },
-    }
+    }, sound)
 }
 
-/// Decodes raw 16-bit interleaved PCM samples from a cooked `USoundWave` `.uasset` (up to `max_bytes`).
-pub fn decode_sound_wave_pcm16(raw: [u8], max_bytes: u64) -> (u32, u32, u32, Vec<u8>) needs { ArkAudioHost } fails { Ue4Error } {
-    let sw = decode_sound_wave(raw)?
-    let ogg_slice = raw[sw.ogg.ogg_offset..(sw.ogg.ogg_offset + sw.ogg.ogg_bytes)]
-    let need_bytes = sw.pcm.decoded_frames * sw.pcm.channels.to_u64() * 2u64
-    let cap = if need_bytes < max_bytes { need_bytes } else { max_bytes }
-    let pcm = Vec.filled(cap, 0u8)
-    let meta = Vec.filled(16u64, 0u8)
-    let rc = ArkAudioHost.vorbis_decode_pcm16(
-        ogg_slice,
-        mut pcm.items.slice_mut(0u64, cap),
-        mut meta.items.slice_mut(0u64, 16u64),
-    )
-    if rc != 0i32 {
-        fail uerr("vorbis_decode_pcm16 failed with code $rc")
+/// The samples of a cooked `USoundWave` file alone.
+pub fn read_sound_samples(raw: [u8]) -> SoundSamples fails { Ue4Error } {
+    let pkg = parse_package(raw)?
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if pkg.class_of(ex) != "SoundWave" { continue }
+        let .Some(at) = find_oggs_magic(raw, ex.serial_offset, raw.len()) else { fail uerr("it holds no recording") }
+        let ogg = parse_ogg_vorbis_stream(raw, at)?
+        match decode_vorbis(raw[ogg.ogg_offset..(ogg.ogg_offset + ogg.ogg_bytes)]) {
+            .Ok(x) => return x.clone()
+            .Err(e) => { fail uerr(e) }
+        }
     }
-    let mv = meta.view_of()
-    let sr = std.bytes.load_u32_le(mv, 0u64)
-    let ch = std.bytes.load_u32_le(mv, 4u64)
-    let frames_written = std.bytes.load_u32_le(mv, 8u64)
-    let used = frames_written.to_u64() * ch.to_u64() * 2u64
-    let trimmed = if used < pcm.len() { pcm.slice(0u64, used) } else { move pcm }
-    (sr, ch, frames_written, move trimmed)
+    fail uerr("it is no recording")
+}
+
+/// A sample more in the sum by which two sets of samples are compared (FNV-1a over their bytes).
+@overflow(wrap)
+@budget(max_heap_allocs: 0)
+priv fn sound_sum(sum: u64, sample: i32) -> u64 {
+    let two = sample.to_i16().to_u16().to_u64()
+    ((sum ^ (two & 255u64)) * 1099511628211u64 ^ (two >> 8u64)) * 1099511628211u64
+}
+
+/// The samples of a cooked `USoundWave` file as bytes, up to `max_bytes`: the rate, the channels, how many of each, and they.
+pub fn decode_sound_wave_pcm16(raw: [u8], max_bytes: u64) -> (u32, u32, u32, Vec<u8>) fails { Ue4Error } {
+    let (_, sound) = read_sound_wave(raw)?
+    let frames = std.num.min(sound.samples.len() / sound.channels, max_bytes / (sound.channels * 2u64))
+    let out: Vec<u8> = Vec.with_capacity(frames * sound.channels * 2u64)
+    for i in 0..frames * sound.channels {
+        let two = sound.samples[i].to_u16()
+        out.push((two & 255u16).to_u8())
+        out.push((two >> 8u16).to_u8())
+    }
+    (sound.rate, sound.channels.to_u32(), frames.to_u32(), out)
 }
 
 /// Encodes interleaved little-endian signed 16-bit PCM into a standard RIFF/WAVE `.wav` buffer.
@@ -344,7 +353,7 @@ pub fn default_island_sound_wave_paths() -> Vec<(str, str)> {
 }
 
 /// Decodes a set of real cooked ARK `USoundWave` clips from `content_root` (read-only, never plays audio).
-pub fn verify_island_audio_clips(content_root: str) -> Vec<(str, DecodedSoundWave)> needs { std.sys.Fs, ArkAudioHost } {
+pub fn verify_island_audio_clips(content_root: str) -> Vec<(str, DecodedSoundWave)> needs { std.sys.Fs } {
     let specs = default_island_sound_wave_paths()
     let out = Vec.new<(str, DecodedSoundWave)>()
     for i in 0..specs.len() {

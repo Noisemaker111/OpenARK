@@ -50,7 +50,8 @@ pub fn DinoRegistry.empty() -> DinoRegistry {
 /// Creatures, structures, items and anything a mod brings: the classes a world save can name.
 /// @derived UE4.5 cooked package naming (ShooterGame/Content/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset)
 fn is_saved_class_package(folder: str, stem: str) -> bool {
-    stem.contains("_Character") || stem.starts_with("PrimalItem") || folder.contains("/Structures") || folder.starts_with("/Game/Mods/")
+    // A creature's class is named as its maker liked: swarms, crystals, rafts and ships say nothing of a character.
+    stem.contains("Character") || stem.starts_with("PrimalItem") || folder.contains("/Structures") || "$folder/".contains("/Dinos/") || folder.contains("/Vehicles/") || folder.ends_with("/Raft") || folder.ends_with("/Canoe") || folder.starts_with("/Game/Mods/")
 }
 
 /// A base-game Blueprint wins over a mod's copy of the same class name, then the shorter path.
@@ -317,7 +318,7 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     srv.load_lay_facts(roots, species_id, package.clone())
     srv.load_dino_anims(roots, species_id, package.clone())
     srv.load_script_props(roots, species_id, package.clone())
-    srv.load_creature_adjusters(roots, species_id, package.clone())
+    srv.load_creature_hide(roots, species_id, package.clone())
     srv.load_kill_worth(roots, species_id, package.clone())
     srv.note_boss_barred(roots, species_id, package.clone())
     srv.load_attack_states(species_id, ai)
@@ -330,18 +331,15 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     while srv.dino_rules.len() <= slot { srv.dino_rules.push(.None) }
     while srv.dino_ai.len() <= slot { srv.dino_ai.push(.None) }
     while srv.species_spoil.len() <= slot { srv.species_spoil.push(SpoilProfile.none()) }
+    while srv.loads.carriers.len() <= slot { srv.loads.carriers.push(Vec.new<SpoilMultiplier>()) }
+    srv.loads.carriers[slot] = read_item_multipliers(roots, package.clone(), WEIGHT_MULTIPLIERS)
     while srv.character_shapes.len() <= slot { srv.character_shapes.push(CharacterCollisionShape.native()) }
-    while srv.corpse_lifespans.wild.len() <= slot {
-        srv.corpse_lifespans.wild.push(STOCK_CORPSE_LIFESPAN)
-        srv.corpse_lifespans.tamed.push(STOCK_TAMED_CORPSE_LIFESPAN)
-    }
     srv.load_colour_names()
     srv.dino_rules[slot] = .Some(dino_rules)
     srv.dino_ai[slot] = ai
     srv.species_spoil[slot] = read_cooked_spoil_profile(roots, package.clone())
     srv.character_shapes[slot] = load_collision_shape(roots, package.clone())
-    srv.corpse_lifespans.wild[slot] = read_cooked_class_f32(roots, package.clone(), "CorpseLifespan") ?? STOCK_CORPSE_LIFESPAN
-    srv.corpse_lifespans.tamed[slot] = read_cooked_class_f32(roots, package, "TamedCorpseLifespan") ?? STOCK_TAMED_CORPSE_LIFESPAN
+    srv.corpse_lifespans.read_class(roots, species_id, package)
     .Some(species_id)
 }
 

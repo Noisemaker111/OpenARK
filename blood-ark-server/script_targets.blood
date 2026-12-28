@@ -28,7 +28,7 @@ fn ArkServer.script_desire(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, 
 /// Picks the targets of every awake creature whose script is asked, as often as `acquire_targets` does the others.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010)
 fn ArkServer.step_script_targets(mut srv: ArkServer) {
-    let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
+    let n = if srv.actors.len() < srv.gameplay.is_dead.len() { srv.actors.len() } else { srv.gameplay.is_dead.len() }
     let held: Option<ServerBpRuntime> = .None
     for i in 0..n {
         if ((srv.tick_count + i) & 7u64) != 0u64 || (!srv.gameplay.ai[i].asks_script && (srv.gameplay.held_back[i] & ASKS_BUFFS) == 0u8) || srv.actors.kind[i] == KIND_PLAYER { continue }

@@ -3,11 +3,11 @@ namespace blood_ark_server
 
 /// Whether survivor `ai` knows every engram the item asks for before it is put on, and has the emote a costume belongs to.
 /// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510), UPrimalItem::CanEquipWeapon (0x0082a7b0) EquippingRequiresEngrams AShooterPlayerState::HasEngram, FPrimalPersistentCharacterStatsStruct::IsEmoteUnlocked
-fn ArkServer.knows_how_to_equip(srv: ArkServer, ai: u64, s: ClassSettings) -> bool {
+fn ArkServer.knows_how_to_equip(mut srv: ArkServer, ai: u64, s: ClassSettings) -> bool needs { std.sys.Fs } {
     let engrams = s.list("EquippingRequiresEngrams")
     for i in 0..engrams.len() {
         let kind = srv.item_guids.kind_of_class(after_last_dot(engrams[i].as_text()))
-        if kind != ITEM_NONE && !srv.inventories[ai].has_engram(kind) { return false }
+        if kind != ITEM_NONE && !srv.knows_engram(ai, kind) { return false }
     }
     let emote = s.text("EquippingCosmeticRequiresUnlockedEmoteName")
     if emote.is_empty() || emote == "None" { return true }
@@ -18,7 +18,7 @@ fn ArkServer.knows_how_to_equip(srv: ArkServer, ai: u64, s: ClassSettings) -> bo
 /// Whether an item goes on survivor or creature `owner` now.
 /// @derived ShooterGameServer.pdb UPrimalItem::AllowEquipItem (0x007ab510) bAllowEquppingItem, MyItemType, bIsRepairing, IsBroken, bOnlyEquipWhenUnconscious, EquippingRequiresEngrams, EquipRequiresExplicitOwnerClasses, EquipRequiresExplicitOwnerTags
 fn ArkServer.may_put_on(mut srv: ArkServer, owner: u64, it: InventoryItem) -> bool needs { std.sys.Fs } {
-    if owner >= srv.inventories.len() || owner >= srv.gameplay.len() { return false }
+    if owner >= srv.inventories.len() || owner >= srv.gameplay.is_dead.len() { return false }
     let s = srv.item_settings(it.kind)
     // Without the game's files nothing is known of the class, and nothing is refused.
     if s.native.is_empty() { return true }
@@ -45,17 +45,39 @@ fn ArkServer.may_put_on(mut srv: ArkServer, owner: u64, it: InventoryItem) -> bo
 fn ArkServer.may_take_in_hand(mut srv: ArkServer, ai: u64, id: ItemNetId) -> bool needs { std.sys.Fs } {
     let .Some(at) = srv.inventories[ai].find_by_id(id) else { return false }
     let s = srv.item_settings(srv.inventories[ai].items[at].kind)
-    s.native.is_empty() || srv.knows_how_to_equip(ai, s)
+    (s.native.is_empty() || srv.knows_how_to_equip(ai, s)) && srv.weapon_accepts(ai, at)
 }
 
-/// Loads the weapons just made among an inventory's items: a found or given one comes full, a crafted one does not.
-/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) bNewWeaponAutoFillClipAmmo, WeaponTemplate WeaponConfig.AmmoPerClip
-fn ArkServer.load_new_weapons(mut srv: ArkServer, mut inv: ActorInventory) needs { std.sys.Fs } {
+/// Gives the items just put in an inventory what every new one starts with.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10)
+fn ArkServer.begin_new_items(mut srv: ArkServer, mut inv: ActorInventory) needs { std.sys.Fs } {
     for i in 0..inv.items.len() {
         let it = inv.items[i]
-        if it.created > 0.0 || it.is_blueprint || it.is_engram || it.clip != WeaponClip.empty() { continue }
-        inv.items[i].clip.rounds = srv.rounds_when_new(it.kind)
+        if it.created <= 0.0 && !it.is_engram && it.clip == WeaponClip.empty() && !it.colors.any() { inv.items[i] = srv.begun(it) }
     }
+}
+
+/// Dice for one new item alone, so what it comes out as moves no other roll in the world.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) rand()
+fn ArkServer.dice_of(srv: ArkServer, id: ItemNetId) -> u64 {
+    let dice = srv.world_events.rng_state ^ ((id.item_id1.to_u64() << 32u64) | id.item_id2.to_u64()).wrapping_mul(0x9E37_79B9_7F4A_7C15u64)
+    if dice == 0u64 { 1u64 } else { dice }
+}
+
+/// A new item as it starts: its colours, its magazine full, and now and then only the blueprint of it. A crafted
+/// weapon comes empty.
+/// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) RandomColorSet, RandomChanceToBeBlueprint, bCanBeBlueprint, bNewWeaponAutoFillClipAmmo
+fn ArkServer.begun(mut srv: ArkServer, it: InventoryItem) -> InventoryItem needs { std.sys.Fs } {
+    let out = it
+    let dice = srv.dice_of(it.id)
+    out.colors = srv.colours_when_new(it.kind, it.roll.rating, mut dice)
+    let c = srv.item_class(it.kind)
+    let chance = srv.class_book.classes[c].number("RandomChanceToBeBlueprint")
+    if !it.is_blueprint && chance > 0.0f32 && srv.class_book.classes[c].on("bCanBeBlueprint") {
+        out.is_blueprint = crate_frand(mut dice) < chance
+    }
+    if !out.is_blueprint { out.clip.rounds = srv.rounds_when_new(it.kind) }
+    out
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::InitNewItem (0x007aaa10) bNewWeaponAutoFillClipAmmo
@@ -94,7 +116,7 @@ fn ArkServer.alert_egg_parents(mut srv: ArkServer, ai: u64, kind: u16, from: Vec
     if std.f32.sqrt(here.sub(from).len_sq()) > s.number("EggMaximumDistanceFromOriginalDropToAlertDinos") { return }
     let reach = s.number("EggAlertDinosAggroRadius")
     let tags = s.list("EggAlertDinosAggroTags")
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         // Only the wild mind; a tame's team is past every wild one.
         if srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_tamed[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 { continue }
         if f32_abs(srv.actors.px[i] - here.x) > reach || f32_abs(srv.actors.py[i] - here.y) > reach || f32_abs(srv.actors.pz[i] - here.z) > reach { continue }

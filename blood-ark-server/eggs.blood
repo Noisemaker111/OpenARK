@@ -3,16 +3,18 @@
 /// record goes with the world save and with the item between cluster servers.
 namespace blood_ark_server
 
-/// A lying egg stays until it hatches or spoils.
-/// @derived ShooterGameServer.pdb ADroppedItemEgg::UpdateEgg no LifeSpan expiry
-pub const EGG_GROUND_SECS: f32 = 1.0e9f32
-
 /// @derived ShooterGameServer.pdb UPrimalItem CustomItemID naming one egg
 priv fn ArkServer.egg_index(srv: ArkServer, egg_id: u32) -> Option<u64> {
     for i in 0..srv.world_events.eggs.len() {
         if srv.world_events.eggs[i].egg_id == egg_id && !srv.world_events.eggs[i].hatched && !srv.world_events.eggs[i].spoiled { return .Some(i) }
     }
     .None
+}
+
+/// How the egg `egg_id` names fares; one nothing is known of is fine.
+/// @derived ShooterGameServer.pdb ADroppedItemEgg::UpdateEgg (0x0029efc0) bIsEggTooHot, bIsEggTooCold
+fn ArkServer.weather_of_egg(srv: ArkServer, egg_id: u32) -> EggWeather {
+    if egg_id != 0u32 && srv.egg_index(egg_id) is .Some(i) && i < srv.egg_weather.len() { srv.egg_weather[i] } else { .Fine }
 }
 
 /// A copy of one egg's record.
@@ -119,7 +121,7 @@ pub fn ArkServer.adopt_eggs(mut srv: ArkServer, items: Vec<TransferredItem>) -> 
 
 /// Lays egg `ei`'s item on the ground where the record is.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnEgg StaticDropItem
-pub fn ArkServer.put_egg_down(mut srv: ArkServer, ei: u64) {
+pub fn ArkServer.put_egg_down(mut srv: ArkServer, ei: u64) needs { std.sys.Fs } {
     let species = srv.world_events.eggs[ei].species_id.to_u64()
     if species >= srv.breeding.len() { return }
     let .Some(facts) = srv.breeding[species] else { return }
@@ -129,12 +131,12 @@ pub fn ArkServer.put_egg_down(mut srv: ArkServer, ei: u64) {
     if holder.items.is_empty() { return }
     holder.items[0].egg = srv.world_events.eggs[ei].egg_id
     let at = Vec3.new(srv.world_events.eggs[ei].x, srv.world_events.eggs[ei].y, srv.world_events.eggs[ei].z)
-    srv.drop_on_ground(holder.items[0], at, "", EGG_GROUND_SECS)
+    srv.drop_on_ground(holder.items[0], at, "")
 }
 
 /// Lays back every egg that was lying when the world was saved; dropped items are not saved.
 /// @derived ShooterGameServer.pdb ADroppedItemEgg saved as a world actor
-pub fn ArkServer.restore_ground_eggs(mut srv: ArkServer) {
+pub fn ArkServer.restore_ground_eggs(mut srv: ArkServer) needs { std.sys.Fs } {
     for ei in 0..srv.world_events.eggs.len() {
         let e = srv.world_events.eggs[ei]
         if e.carried || e.gestating || e.hatched || e.spoiled { continue }

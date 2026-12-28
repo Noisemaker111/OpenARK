@@ -70,6 +70,14 @@ pub fn StructureWorld.loaded_kind(sw: StructureWorld, class_name: str) -> u16 {
     STRUCT_NONE
 }
 
+/// The class name of every kind the built-in table does not hold: a save knows a piece by nothing else.
+/// @derived ShooterGameServer.pdb AShooterGameMode::SaveWorld: a saved object names its class
+fn StructureWorld.loaded_names(sw: StructureWorld) -> Map<u16, str> {
+    let out = Map.new<u16, str>()
+    for i in 0..sw.loaded.len() { out.insert(sw.loaded[i].kind, sw.loaded[i].class_name.clone()) }
+    out
+}
+
 /// The cooked class name of any placed kind.
 /// @derived ShooterGameServer.pdb AShooterGameMode::LoadWorld: a saved object names its class
 pub fn StructureWorld.class_name_of(sw: StructureWorld, kind: u16) -> str {

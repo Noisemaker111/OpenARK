@@ -1,0 +1,76 @@
+/// What a tame eats by itself, in which order and when, by its class's food table and the foods' own classes.
+namespace blood_ark_server
+
+/// Long enough for `i` to look for food `times` times.
+priv fn hungry_for(mut srv: ArkServer, i: u64, times: u32) needs { std.sys.Fs } {
+    for _ in 0..times {
+        srv.gameplay.eat_cooldown[i] = 0.0f32
+        srv.tick_count += 30u64 - srv.tick_count % 30u64
+        srv.step_growth(0.0f32)
+    }
+}
+
+@tag("game-files")
+test "a tame eats the least filling food first, as often as its class says, and is healed by it" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Keeper")
+        let tame = srv.spawn_wild_dino(SPECIES_RAPTOR, Vec3.new(srv.actors.px[0] + 300.0f32, srv.actors.py[0], srv.actors.pz[0]), -200.0f32, 5i32, 0.0f32)
+        srv.gameplay.is_tamed[tame] = 1u8
+        srv.gameplay.targeting_team[tame] = srv.gameplay.targeting_team[0]
+        let cooked_prime = item_kind_from_blueprint_name("PrimalItemConsumable_CookedPrimeMeat_C")
+        for kind in [cooked_prime, ITEM_COOKED_MEAT, ITEM_RAW_MEAT] { let _ = srv.inventories[tame].add_item(kind, 2u32, -1i32) }
+        let max = srv.gameplay.max_food[tame]
+        assert max > 200.0f32
+        srv.gameplay.food[tame] = max * 0.25f32
+        srv.actors.health[tame] = srv.actors.max_health[tame] * 0.5f32
+        let weak = srv.actors.health[tame]
+        hungry_for(mut srv, tame, 1u32)
+        assert srv.inventories[tame].count_kind(ITEM_RAW_MEAT) == 1u32 && srv.inventories[tame].count_kind(ITEM_COOKED_MEAT) == 2u32
+        assert srv.gameplay.food[tame] == max * 0.25f32 + 50.0f32 && srv.actors.health[tame] == weak + 5.0f32
+        // Not again before its class's wait is over.
+        assert srv.gameplay.eat_cooldown[tame] == srv.gameplay.tame[tame].consume_interval
+        srv.tick_count += 30u64
+        srv.step_growth(0.0f32)
+        assert srv.inventories[tame].count_kind(ITEM_RAW_MEAT) == 1u32
+        // Then the rest of the raw, the cooked, and the prime last.
+        srv.gameplay.food[tame] = max * 0.25f32
+        hungry_for(mut srv, tame, 1u32)
+        srv.gameplay.food[tame] = max * 0.25f32
+        hungry_for(mut srv, tame, 1u32)
+        assert srv.inventories[tame].count_kind(ITEM_RAW_MEAT) == 0u32 && srv.inventories[tame].count_kind(ITEM_COOKED_MEAT) == 1u32
+        assert srv.inventories[tame].count_kind(cooked_prime) == 2u32
+        // Nearly full it leaves a bite that does not fit.
+        srv.gameplay.food[tame] = max - 10.0f32
+        hungry_for(mut srv, tame, 1u32)
+        assert srv.inventories[tame].count_kind(ITEM_COOKED_MEAT) == 1u32
+        // A creature too small for the bite takes it all the same once half empty.
+        srv.gameplay.max_food[tame] = 20.0f32
+        srv.gameplay.food[tame] = 12.0f32
+        hungry_for(mut srv, tame, 1u32)
+        assert srv.inventories[tame].count_kind(ITEM_COOKED_MEAT) == 1u32
+        srv.gameplay.food[tame] = 5.0f32
+        hungry_for(mut srv, tame, 1u32)
+        assert srv.inventories[tame].count_kind(ITEM_COOKED_MEAT) == 0u32 && srv.gameplay.food[tame] == 20.0f32
+    }
+}
+
+@tag("game-files")
+test "what its class marks is never eaten out of a creature's own bag, only out of a trough" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Keeper")
+        let marked = 0u64
+        for s in 0..srv.dino_rules.len() {
+            let .Some(rules) = srv.dino_rules[s] else { continue }
+            for f in 0..rules.eats.len() {
+                let food = rules.eats[f]
+                if !food.left_alone { continue }
+                marked += 1u64
+                if marked > 1u64 { continue }
+                let row = srv.spawn_wild_dino(s.to_u16(), Vec3.new(srv.actors.px[0] + 300.0f32, srv.actors.py[0], srv.actors.pz[0]), -200.0f32, 5i32, 0.0f32)
+                let _ = srv.inventories[row].add_item(food.kind, 1u32, -1i32)
+                assert srv.next_food([InventoryRef.Actor { i: row }].to_vec(), rules.eats) is .None
+            }
+        }
+        assert marked > 0u64
+    }
+}

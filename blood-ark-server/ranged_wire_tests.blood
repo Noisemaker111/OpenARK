@@ -118,7 +118,7 @@ test "over UDP a stock client shoots arrows, tranqs, throws a spear and fires a 
     srv.poll_udp(qfd, gfd, 6u64)
     fly(mut srv, target, 210u64)
     assert std.f32.abs(srv.gameplay.torpor[0] - torpor - 90.0f32) < 0.5f32
-    assert srv.ranged.torpor.is_empty()
+    assert srv.consumption.pending.is_empty()
 
     // A thrown spear is its own ammunition.
     let (spear, _, _) = srv.inventories[pai].add_item(ITEM_SPEAR, 2u32, -1i32)
@@ -336,6 +336,7 @@ fn fly(mut srv: ArkServer, target: Vec3, ticks: u64) needs { std.sys.Fs } {
         srv.actors.py[0] = target.y
         srv.actors.pz[0] = target.z
         srv.step_ranged(FIXED_DT_30HZ)
+        srv.step_consumption(FIXED_DT_30HZ)
     }
 }
 

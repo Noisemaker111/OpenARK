@@ -39,7 +39,7 @@ pub fn ArkServer.broadcast_server_chat(mut srv: ArkServer, msg: str, is_broadcas
 pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str, send_mode: u8) -> u64 needs { std.sys.Fs } {
     if sender_pi >= srv.peers.len() { return 0u64 }
     let .Some(sender_ai) = srv.peers[sender_pi].player_actor_idx else { return 0u64 }
-    if sender_ai >= srv.actors.len() || sender_ai >= srv.gameplay.len() { return 0u64 }
+    if sender_ai >= srv.actors.len() || sender_ai >= srv.gameplay.is_dead.len() { return 0u64 }
     let clean = msg.trim()
     if clean.is_empty() { return 0u64 }
 
@@ -74,7 +74,7 @@ pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str
     for rpi in 0..srv.peers.len() {
         if srv.peers[rpi].handshake.state != .Joined { continue }
         let .Some(rai) = srv.peers[rpi].player_actor_idx else { continue }
-        if rai >= srv.actors.len() || rai >= srv.gameplay.len() { continue }
+        if rai >= srv.actors.len() || rai >= srv.gameplay.is_dead.len() { continue }
         let rpos = Vec3.new(srv.actors.px[rai], srv.actors.py[rai], srv.actors.pz[rai])
         let rtribe = srv.gameplay.targeting_team[rai]
         if should_deliver_chat(send_mode, sender_pos, sender_tribe_id, rpos, rtribe) {
@@ -91,7 +91,7 @@ pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str
 /// `TotalEngramPoints`, `FreeEngramPoints` and `EngramItemBlueprints` as this survivor has them.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerUnlockEngram, UPrimalCharacterStatusComponent::ServerApplyLevelUp
 fn ArkServer.set_engram_state(srv: ArkServer, ai: u64, mut ps_vals: Vec<RepPropValue>) {
-    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() { return }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() { return }
     let level = srv.gameplay.extra_level[ai]
     let learned = srv.inventories[ai].unlocked_engrams.clone()
     let blueprints = Vec.with_capacity<RepPropValue>(learned.len())
@@ -99,8 +99,8 @@ fn ArkServer.set_engram_state(srv: ArkServer, ai: u64, mut ps_vals: Vec<RepPropV
         let g = srv.item_guids.guid_for(learned[i])
         if g.is_valid() { blueprints.push(.Object { v: g }) }
     }
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "TotalEngramPoints", .Int32 { v: srv.engrams.total_points(level) })
-    let _ = srv.layout_ps.set_by_name(mut ps_vals, "FreeEngramPoints", .Int32 { v: srv.engrams.free_points(level, learned) })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "TotalEngramPoints", .Int32 { v: srv.engrams.total_points(level) + srv.engram_points_bought_by(ai) })
+    let _ = srv.layout_ps.set_by_name(mut ps_vals, "FreeEngramPoints", .Int32 { v: srv.engrams.free_points(level, learned, srv.engram_points_bought_by(ai)) })
     let _ = srv.layout_ps.set_by_name(mut ps_vals, "EngramItemBlueprints", .Array { items: move blueprints })
 }
 
@@ -129,7 +129,7 @@ fn ArkServer.replicate_engram_state(mut srv: ArkServer, pi: u64) {
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation (0x00f03850), AShooterPlayerState::ServerUnlockEngram (0x00f03b10)
 fn ArkServer.learn_engram(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-    if ai >= srv.gameplay.len() || ai >= srv.inventories.len() || rpc.args.is_empty() { return }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() || rpc.args.is_empty() { return }
     let kind = match rpc.args[0] {
         .Str { v } => item_kind_for_class_path(v)
         .Object { v } => for k in 1u16..=MAX_ITEM_KIND {
@@ -145,7 +145,7 @@ fn ArkServer.learn_engram(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { 
     }
     let level = srv.gameplay.extra_level[ai]
     let learned = srv.inventories[ai].unlocked_engrams.clone()
-    let cost = match srv.engrams.check_unlock(kind, level, learned) {
+    let cost = match srv.engrams.check_unlock(kind, level, learned, srv.bought_engram_points(pi)) {
         .Ok(c) => c
         .Err(why) => {
             srv.log_net("[net-engram] pi=$pi refused ${item_name(kind)}: $why")
@@ -164,7 +164,7 @@ fn ArkServer.learn_engram(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs { 
     }
     srv.replicate_engram_state(pi)
     let _ = srv.send_pc_rpc(pi, "ClientNotifyUnlockedEngram", encode_client_notify_unlocked_engram_args(srv.item_guids.guid_for(kind), false))
-    srv.log_net("[net-engram] pi=$pi learned ${item_name(kind)} cost=$cost free=${srv.engrams.free_points(level, srv.inventories[ai].unlocked_engrams.clone())}")
+    srv.log_net("[net-engram] pi=$pi learned ${item_name(kind)} cost=$cost free=${srv.engrams.free_points(level, srv.inventories[ai].unlocked_engrams.clone(), srv.bought_engram_points(pi))}")
     let steam_id = srv.peers[pi].handshake.steam_id
     let name = srv.peers[pi].handshake.player_name.clone()
     srv.save_peer_profile(steam_id, name, srv.peers[pi].profile_xp)

@@ -188,6 +188,12 @@ class World:
 
     def creature(self, package):
         """A creature and its status component, freshly spawned at level 1 and wild."""
+        dino = self.made(DINO, self.cooked.defaults(package))
+        self.ark.set(dino, DINO, "Class", self.blueprint_class(package))
+        return dino, self.give_status(dino, package)
+
+    def give_status(self, dino, package):
+        """Makes a creature's status component as its class cooks it, at level 1."""
         a = self.ark
         part, props = self.cooked.part_defaults(package, "CharacterStatusComponent")
         first = self.made("UPrimalDinoStatusComponent", props)
@@ -195,8 +201,6 @@ class World:
         a.set(kind, "UClass", "ClassDefaultObject", first)
         status = self.copy(STATUS, first)
         a.set(status, STATUS, "Class", kind)
-        dino = self.made(DINO, self.cooked.defaults(package))
-        a.set(dino, DINO, "Class", self.blueprint_class(package))
         a.set(dino, DINO, "MyCharacterStatusComponent", status)
         for obj, k in ((status, STATUS),):
             a.set(obj, k, "CachedOwner", dino)
@@ -204,4 +208,4 @@ class World:
             a.set(obj, k, "World", self.world)
         a.set(status, STATUS, "BaseCharacterLevel", 1)
         a.set(status, STATUS, "OriginalMaxTorpor", a.get(status, STATUS, "MaxStatusValues", 2))
-        return dino, status
+        return status

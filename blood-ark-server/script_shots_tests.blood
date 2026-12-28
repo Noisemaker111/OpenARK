@@ -1,0 +1,79 @@
+namespace blood_ark_server
+
+/// Sends the projectile of ARK's `path` from (500, 600) along +x at the height of `at`'s middle, `aside` units off, and gives its guid.
+priv fn ArkServer.throw_real(mut srv: ArkServer, path: str, at: u64, aside: f32, speed: f32) -> NetworkGuid needs { std.sys.Fs } {
+    let (profile, _) = load_creature_profile(srv.dino_registry.roots, 77u32, path)
+    srv.keep_ranged_profile(profile)
+    let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), path)
+    let (mid, _) = srv.body_of(at)
+    srv.launch(LiveProjectile { owner: 0u64, profile: srv.ranged.profiles.len() - 1u64, pos: Vec3.new(500.0f32, 600.0f32 + aside, mid.z), vel: Vec3.new(speed, 0.0f32, 0.0f32), left: 6.0f32, guid, archetype: NetworkGuid.invalid(), from_structure: 0u32 })
+    guid
+}
+
+/// One dodo with 10,000 health at (`x`, 600).
+priv fn ArkServer.sturdy_dodo(mut srv: ArkServer, x: f32) -> u64 needs { std.sys.Fs } {
+    let kind = srv.ensure_dino_species("Dodo_Character_BP_C") ?? 0u16
+    let dodo = srv.spawn_wild_dino(kind, Vec3.new(x, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+    srv.actors.max_health[dodo] = 10000.0f32
+    srv.actors.health[dodo] = 10000.0f32
+    dodo
+}
+
+priv fn ArkServer.fly_on(mut srv: ArkServer, ticks: u64) needs { std.sys.Fs } { for _ in 0..ticks { srv.tick_count += 1u64; srv.step_ranged(1.0f32 / 30.0f32) } }
+
+@tag("game-files")
+test "a homing rocket turns onto what it chases, and flies past when it chases nothing" {
+    provide { std.sys.Host } {
+        for chases in [true, false] {
+            let srv = lone_survivor("Rocket")
+            let dodo = srv.sturdy_dodo(3000.0f32)
+            // Fired 900 units to the side of the dodo, which its blast does not reach.
+            let guid = srv.throw_real("/Game/ScorchedEarth/WeaponHomingMissile/ProjRocketHomingMissile", dodo, 900.0f32, 1600.0f32)
+            let .Some(object) = srv.shot_script(guid) else { assert false; return }
+            let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+            let k = srv.script_body(mut rt, dodo)
+            if chases { rt.host.keep(object, "HomingTargetComponent", .Object(.Some(srv.creature_scripts.bodies[k].object))) }
+            srv.creature_scripts.rt = .Some(move rt)
+            srv.fly_on(60u64)
+            assert (srv.actors.health[dodo] < 10000.0f32) == chases
+        }
+    }
+}
+
+@tag("game-files")
+test "a projectile flies through whom its script names, and stays where its script stops it" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Rifle")
+        let dodo = srv.sturdy_dodo(1500.0f32)
+        let guid = srv.throw_real("/Game/PrimalEarth/Test/ProjTekRifle", dodo, 0.0f32, 3700.0f32)
+        let .Some(object) = srv.shot_script(guid) else { assert false; return }
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let k = srv.script_body(mut rt, dodo)
+        let body = srv.creature_scripts.bodies[k].object
+        let passed: Vec<blood_ark_bpvm.Value> = [.Object(.Some(body))]
+        let _ = rt.host.call_native(.Some(object), .None, "AddMoveIgnoreActor", mut passed) catch { e => { assert false; return } }
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.fly_on(15u64)
+        assert srv.actors.health[dodo] == 10000.0f32
+        assert srv.ranged.projectiles.len() == 1u64
+        assert srv.ranged.projectiles[0].pos.x > 2200.0f32
+        let there = srv.ranged.projectiles[0].pos.x
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let nothing: Vec<blood_ark_bpvm.Value> = []
+        let _ = rt.host.call_native(.Some(object), .None, "StopProjectileMovement", mut nothing) catch { e => { assert false; return } }
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.fly_on(15u64)
+        assert srv.ranged.projectiles[0].pos.x == there
+    }
+}
+
+test "a projectile keeps to its class's top speed and bounces by ARK's rule" {
+    let f = ShotFlight.native()
+    f.gravity = 1.0f32
+    let fallen = f.speed_after(Vec3.new(0.0f32, 0.0f32, -1999.0f32), Vec3.new(0.0f32, 0.0f32, GRAVITY_Z), 1.0f32)
+    assert std.f32.abs(fallen.z + 2000.0f32) < 0.01f32
+    assert f.off_surface(Vec3.new(100.0f32, 0.0f32, -100.0f32), Vec3.new(0.0f32, 0.0f32, 1.0f32)) is .None
+    f.bounces = true
+    let .Some(off) = f.off_surface(Vec3.new(100.0f32, 0.0f32, -100.0f32), Vec3.new(0.0f32, 0.0f32, 1.0f32)) else { assert false; return }
+    assert std.f32.abs(off.x - 80.0f32) < 0.01f32 && std.f32.abs(off.z - 60.0f32) < 0.01f32
+}

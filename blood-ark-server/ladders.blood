@@ -75,7 +75,7 @@ fn ArkServer.ladder_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: Netw
     if pick != MULTI_USE_CLIMB_LADDER { return false }
     let .Some(si) = srv.structures.find_by_guid(target) else { return false }
     if !srv.is_ladder(si) { return false }
-    if ai >= srv.gameplay.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
+    if ai >= srv.gameplay.is_dead.len() || ai >= srv.actors.len() || srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 { return true }
     if srv.gameplay.dragging[ai] >= 0i32 || srv.gameplay.mounted_dino_idx[ai] >= 0i32 { return true }
     let weapon = srv.held_package(ai)
     if !weapon.is_empty() && srv.settings_of(weapon).on("bPreventOpeningInventory") { return true }
@@ -108,9 +108,10 @@ fn ArkServer.ladder_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: Netw
     srv.actors.vy[ai] = 0.0f32
     srv.actors.vz[ai] = 0.0f32
     srv.actors.yaw[ai] = std.f32.rem_euclid(s.yaw + srv.structure_settings(s.kind).vector("LadderClimbRotationOffset").y, 360.0f32)
+    let ladder = s.actor_guid
     srv.put_weapon_away(pi, ai)
     // @derived cooked LadderBaseBP RootComponent SceneRoot
-    let hold = srv.guid_cache.get_or_assign_static(s.actor_guid, "SceneRoot", .None)
+    let hold = srv.guid_cache.get_or_assign_static(ladder, "SceneRoot", .None)
     let _ = srv.send_char_rpc(pi, "AttachToLadder", [RepPropValue.Object { v: hold }].to_vec())
     srv.multicast_pawn_rpc(pi, "AttachToLadder", [RepPropValue.Object { v: hold }].to_vec())
     let _ = srv.send_pc_rpc(pi, "ClientDoMultiUse", [RepPropValue.Object { v: target }, .Int32 { v: pick }].to_vec())
@@ -119,7 +120,7 @@ fn ArkServer.ladder_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: Netw
 
 /// Off the ladder where they are, with what they held back in the hand.
 /// @derived ShooterGameServer.pdb APrimalStructureLadder::EndClimbingLadder (0x009e69a0) bIsClimbing, ServerGiveDefaultWeapon, DetachFromLadder, ClientNetEndClimbingLadder
-fn ArkServer.let_go_of_ladder(mut srv: ArkServer, pi: u64, ai: u64) {
+fn ArkServer.let_go_of_ladder(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
     let .Some(climb) = srv.climbs.lookup(ai) else { return }
     let _ = srv.climbs.remove(ai)
     // Walking finds no floor up here and turns into falling.
@@ -184,7 +185,7 @@ priv fn ArkServer.body_meets(srv: ArkServer, at: Vec3) -> bool {
 
 /// Nobody stays on a ladder that is gone, or falls asleep, dies, rides off or leaves while on one.
 /// @derived ShooterGameServer.pdb APrimalStructureLadder::Destroyed (0x009e5da0), AShooterCharacter::CheckFallFromLadder (0x00b05b00), SetSleeping (0x00b2c0c0)
-fn ArkServer.step_ladders(mut srv: ArkServer) {
+fn ArkServer.step_ladders(mut srv: ArkServer) needs { std.sys.Fs } {
     if srv.climbs.is_empty() { return }
     for pi in 0..srv.peers.len() {
         let .Some(ai) = srv.peers[pi].player_actor_idx else { continue }

@@ -138,7 +138,7 @@ pub fn ArkServer.use_water_container(mut srv: ArkServer, pi: u64, ai: u64, req_i
     let used = true
     match at {
         .Actor { i } => {
-            if i != ai || ai >= srv.gameplay.len() { return false }
+            if i != ai || ai >= srv.gameplay.is_dead.len() { return false }
             let feet = srv.actors.pz[ai] - SURVIVOR_CAPSULE_HALF_HEIGHT
             if srv.collision.water_z_at(srv.actors.px[ai], srv.actors.py[ai], feet) is .Some(surface) && feet < surface {
                 inv.items[slot].durability = full

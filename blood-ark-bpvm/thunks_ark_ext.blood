@@ -26,7 +26,7 @@ pub fn has_ark_ext_thunk(lower_name: str) -> bool {
         // Actor / Network / World / Scene / Camera / HUD / VictoryCore
         | "forcereplicatenow" | "getcameralocation" | "getallsocketnames"
         | "bpaddhudnotification" | "puredefaultobject"
-        | "serveroctreeoverlapactorsbitmask" | "getowningplayercontroller"
+        | "getowningplayercontroller"
         | "triggerlevelcustomevents"
         // PrimalStructure / Container / Placer
         | "setcontaineractive" | "iscontaineractive"
@@ -507,17 +507,6 @@ priv fn call_ark_ext_world_thunk(
 
         // --- UVictoryCore::ServerOctreeOverlapActorsBitMask(World, AtLoc, Radius, BitMask, bForceDist) -> TArray<AActor*> ---
         // @derived ShooterGameServer.pdb UVictoryCore::ServerOctreeOverlapActorsBitMask (0x1287980)
-        "serveroctreeoverlapactorsbitmask" => {
-            let loc = arg_at(args, 1).as_vector()
-            let rad = arg_at(args, 2).as_f32()
-            let hits = host.query_actors_in_radius(loc, rad)
-            let out: Vec<Value> = []
-            for i in 0..hits.len() {
-                out.push(.Object(.Some(hits[i])))
-            }
-            .Some(.Array(move out))
-        }
-
         // --- APrimalStructureItemContainer::SetContainerActive(bool bNewActive) / IsContainerActive() ---
         // @derived ShooterGameServer.pdb APrimalStructureItemContainer::SetContainerActive (0x9b6480)
         "setcontaineractive" => {

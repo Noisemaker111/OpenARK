@@ -104,7 +104,7 @@ priv fn ArkServer.weapon_allows(srv: ArkServer, owner: u64, w: ClassSettings) ->
 /// between uses holds up.
 /// @derived ShooterGameServer.pdb UPrimalItem::CanUse (0x007e52b0)
 fn ArkServer.can_use_item(mut srv: ArkServer, owner: u64, it: InventoryItem, remote: bool) -> bool needs { std.sys.Fs } {
-    if owner >= srv.gameplay.len() || owner >= srv.actors.len() || owner >= srv.inventories.len() { return false }
+    if owner >= srv.gameplay.is_dead.len() || owner >= srv.actors.len() || owner >= srv.inventories.len() { return false }
     let s = srv.item_settings(it.kind)
     // Without the game's files nothing is known of the class, and nothing is refused.
     if s.native.is_empty() { return true }
@@ -124,6 +124,7 @@ fn ArkServer.can_use_item(mut srv: ArkServer, owner: u64, it: InventoryItem, rem
     if s.on("bPreventUseWhenSleeping") && srv.gameplay.unconscious[owner] != 0u8 { return false }
     if s.on("bPreventUseByDinos") && !survivor { return false }
     if s.on("bPreventUseByHumans") && survivor { return false }
+    if !srv.item_class_allows_use(owner, it, s, remote) { return false }
     // Only a player who already owns as many as one may own is held to the world's most as well.
     if s.on("bPreventUseAtTameLimit") && (peer.is_none() || srv.rule_value("MaxPersonalTamedDinos") <= srv.tames_of_team(srv.gameplay.targeting_team[owner]).to_f32()) {
         if srv.rule_value("MaxTamedDinos") <= srv.tamed_dino_count().to_f32() { return false }
@@ -173,7 +174,7 @@ fn ArkServer.can_use_item(mut srv: ArkServer, owner: u64, it: InventoryItem, rem
 /// @derived ShooterGameServer.pdb AShooterPlayerController::IsAtPersonalTameLimit PersonalDinoTameCount
 fn ArkServer.tames_of_team(srv: ArkServer, team: i32) -> i32 {
     let out = 0i32
-    for i in 0..srv.gameplay.len() {
+    for i in 0..srv.gameplay.is_dead.len() {
         if srv.actors.kind[i] != KIND_PLAYER && srv.gameplay.is_tamed[i] != 0u8 && srv.gameplay.is_dead[i] == 0u8 && srv.gameplay.targeting_team[i] == team { out += 1i32 }
     }
     out
@@ -269,6 +270,7 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
         return
     }
     if s.is_broken(it) { return }
+    srv.item_script_before_use(owner, it)
     let fills = srv.fills_here(owner, s)
     if fills { srv.inventories[owner].items[found].durability = srv.item_guids.full_durability(it.kind, it.roll) }
     let survivor = srv.actors.kind[owner] == KIND_PLAYER
@@ -280,12 +282,13 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
         if kind != ITEM_NONE { srv.grant_item(pi, owner, kind, 1u32, false) }
     }
     srv.give_item_buff(owner, it.kind)
+    if !s.text("Supply Crate Item Sets Class").is_empty() || !s.text("Single Supply Crate Item Set Class").is_empty() { srv.open_loot_item(pi, owner, package_of_class_path(srv.item_guids.class_path_of(it.kind))) }
+    srv.item_script_used(owner, it)
     let shown = s.text("PlayAnimationOnUse")
     if survivor && !shown.is_empty() { srv.play_montage(pi, package_of_class_path(shown)) }
     if s.on("bConsumeItemOnUse") {
-        let before_w = srv.inventories[owner].total_weight_modded(srv.workshop_mods)
         let .Some((_, rem, _)) = srv.inventories[owner].remove_by_id(item_id, 1u32) else { return }
-        srv.apply_weight_delta(owner, before_w, srv.inventories[owner].total_weight_modded(srv.workshop_mods))
+        srv.weigh(owner)
         srv.tell_spent(.Actor { i: owner }, [(item_id, rem)].to_vec(), true)
         return
     }
@@ -300,12 +303,11 @@ fn ArkServer.consume_item(mut srv: ArkServer, pi: u64, owner: u64, item_id: Item
 priv fn ArkServer.consume_catalog_item(mut srv: ArkServer, ai: u64, held: InventoryItem) needs { std.sys.Fs } {
     let sp = item_spec(held.kind)
     if !held.allow_removal || !sp.consumable && srv.buff_of_item(held.kind).is_none() { return }
-    let before_w = srv.inventories[ai].total_weight_modded(srv.workshop_mods)
     let .Some((_, rem, _)) = srv.inventories[ai].remove_by_id(held.id, 1u32) else { return }
     if sp.food_restore > 0.0f32 { srv.add_status(ai, STATUS_FOOD, sp.food_restore) }
     if sp.health_restore > 0.0f32 { srv.add_status(ai, STATUS_HEALTH, sp.health_restore) }
     if sp.torpor_add > 0.0f32 { srv.add_status(ai, STATUS_TORPOR, sp.torpor_add) }
     srv.give_item_buff(ai, held.kind)
-    srv.apply_weight_delta(ai, before_w, srv.inventories[ai].total_weight_modded(srv.workshop_mods))
+    srv.weigh(ai)
     srv.tell_spent(.Actor { i: ai }, [(held.id, rem)].to_vec(), true)
 }

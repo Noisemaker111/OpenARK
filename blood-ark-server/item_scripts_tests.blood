@@ -1,0 +1,78 @@
+/// What items' own scripts do, through the ways players reach them.
+namespace blood_ark_server
+
+/// A new item of `class` in the inventory of `owner`.
+fn put_item(mut srv: ArkServer, owner: u64, class: str, count: u32) -> ItemNetId needs { std.sys.Fs } {
+    let kind = srv.load_item_class(class)
+    assert kind != ITEM_NONE
+    let (id, _, _) = srv.inventories[owner].add_item_modded(kind, count, -1i32, srv.workshop_mods)
+    id
+}
+
+@tag("game-files")
+test "a mask's own script gives its buff while it is worn, and takes it when it comes off" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Items")
+        let worn: [(str, str); 3] = [("PrimalItemArmor_GasMask_C", "Buff_GasMask"), ("PrimalItemArmor_HazardSuitHelmet_C", "Buff_HazardSuitHelmet"), ("PrimalItemArmor_ScubaShirt_SuitWithTank_C", "Buff_SCUBA_Tank")]
+        for n in 0..worn.len() {
+            let id = put_item(mut srv, 0u64, worn[n].0, 1u32)
+            let slot = srv.inventories[0].find_by_id(id) ?? 0u64
+            srv.tell_worn(0u64)
+            assert srv.script_buff_packages(0u64).is_empty()
+            srv.inventories[0].items[slot].equipped = true
+            srv.tell_worn(0u64)
+            srv.tell_worn(0u64)
+            let on = srv.script_buff_packages(0u64)
+            assert on.len() == 1u64 && class_name_of(on[0]) == "${worn[n].1}_C"
+            srv.inventories[0].items[slot].equipped = false
+            srv.tell_worn(0u64)
+            assert srv.script_buff_packages(0u64).is_empty() && srv.item_scripts.worn.is_empty()
+        }
+    }
+}
+
+@tag("game-files")
+test "an item's own script says when it may not be used or made" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Items")
+        let id = put_item(mut srv, 0u64, "PrimalItemConsumableRespecSoup_C", 1u32)
+        let it = srv.inventories[0].items[srv.inventories[0].find_by_id(id) ?? 0u64]
+        let s = srv.item_settings(it.kind)
+        assert s.on("bBPCanUse") && !srv.item_class_allows_use(0u64, it, s, false)
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        let sail = srv.load_item_class("PrimalItem_Spawner_HoverSkiff_C")
+        assert !srv.item_class_allows_craft(pi, 0u64, sail)
+        let pick = srv.load_item_class("PrimalItem_WeaponStonePick_C")
+        assert srv.item_class_allows_craft(pi, 0u64, pick)
+    }
+}
+
+@tag("game-files")
+test "mutagen raises a tame once, for as much of it as its kind costs" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Mutagen", "TheIsland", 17797u16, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        srv.gameplay.is_tamed[0] = 1u8
+        srv.gameplay.targeting_team[0] = 1_000_001i32
+        srv.gameplay.base_level[0] = 10i32
+        srv.apply_stat_points(0u64, [0u16; 7])
+        let id = put_item(mut srv, 0u64, "PrimalItemConsumable_Mutagen_C", 100u32)
+        let (health, melee) = (srv.actors.max_health[0], srv.gameplay.melee_damage_mult[0])
+        let it = srv.inventories[0].items[srv.inventories[0].find_by_id(id) ?? 0u64]
+        let s = srv.item_settings(it.kind)
+        assert srv.item_class_allows_use(0u64, it, s, true)
+        srv.item_script_used(0u64, it)
+        srv.step_script_buffs(0.1f32)
+        srv.do_asked()
+        let left = match srv.inventories[0].find_by_id(id) { .Some(k) => srv.inventories[0].items[k].quantity, .None => 0u32 }
+        assert srv.metadata[0].care.mutagen && srv.gameplay.base_level[0] == 30i32
+        assert left > 0u32 && left < 100u32 && srv.actors.max_health[0] > health && srv.gameplay.melee_damage_mult[0] > melee
+        // Once in its life.
+        assert !srv.item_class_allows_use(0u64, it, s, true)
+        let raised = srv.actors.max_health[0]
+        srv.apply_mutagen(0u64)
+        assert srv.actors.max_health[0] == raised
+    }
+}

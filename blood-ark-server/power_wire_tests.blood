@@ -126,9 +126,10 @@ test "over UDP a fuelled generator powers a cabled auto turret that shoots wild 
         // Switch the turret on, wild dinos only, far range.
         for use_idx in [MULTI_USE_TOGGLE_CONTAINER, MULTI_USE_TURRET_AI + 3i32, MULTI_USE_TURRET_RANGE + 2i32] {
             send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerMultiUse", encode_server_multi_use_args(turret_guid, use_idx), mut pm, cache)?
+            // A use waits for the last one.
+            polls += 1u64
+            srv.poll_udp(qfd, gfd, polls)
         }
-        polls += 1u64
-        srv.poll_udp(qfd, gfd, polls)
         assert srv.structures.structures[turret].turret.ai == 3u8 && srv.structures.structures[turret].turret.range == 2u8
         let tx = srv.structures.structures[turret].x
         let ty = srv.structures.structures[turret].y

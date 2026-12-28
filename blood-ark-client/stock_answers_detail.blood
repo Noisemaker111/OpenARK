@@ -5,9 +5,9 @@ namespace blood_ark_client
 fn detail_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     if function == "FSlateFontMeasure::MeasureStringInternal" { return .Some(text_like_ark(n)) }
     if function == "FTextLayout::FlowLayout" { return .Some(flow_like_ark(n)) }
-    if function == "ComputeBoundsScreenSize" { return .Some([detail_covers(detail_view_share(n[3], n[4], n[5]), n[2], n[0])]) }
+    if function == "ComputeBoundsScreenSize" { return .Some([detail_covers(detail_share_at(n[3], n[4], n[5]), n[2], n[0])]) }
     if function == "ComputeLODForMeshes" {
-        let covers = detail_covers(detail_view_share(n[4], n[5], n[6]), n[3], n[1])
+        let covers = detail_covers(detail_share_at(n[4], n[5], n[6]), n[3], n[1])
         let sizes = n.slice(8u64, n.len())
         return .Some([detail_level(sizes.view_of(), n[7].to_u64(), covers, if n[0] != 0.0f32 { DETAIL_SUPER } else { 1.0f32 }).to_f64().to_f32()])
     }
@@ -16,6 +16,13 @@ fn detail_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
         return .Some([detail_level_land(n[0] - middle, n[1] - middle, n[2], n[3] != 0.0f32, n[4], n[5]).to_f64().to_f32()])
     }
     .None
+}
+
+/// The share of a picture seen `fov_deg` wide, whose pixels are square.
+priv fn detail_share_at(fov_deg: f32, width: f32, height: f32) -> f32 {
+    let half = fov_deg * std.f32.PI / 360.0f32
+    let wide = std.f32.cos(half) / std.f32.sin(half)
+    detail_view_share(wide, wide * width / height, width, height)
 }
 
 /// How large we make a text: `n` is the font's scalar, the screen's scale, the font's highest character and its kerning, then the

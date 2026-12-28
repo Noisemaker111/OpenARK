@@ -1,0 +1,300 @@
+/// Bear traps: who sets one off, how it holds them, and how it wears out while it does.
+namespace blood_ark_server
+
+/// `CurrentTrapState` of one that has closed.
+/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::TriggerTouched (0x009817f0) GotoTrapState(1)
+const TRAP_CLOSED: i8 = 1i8
+
+/// Teams from here on belong to players.
+/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::TriggerTouched (0x009817f0) 49999 < TargetingTeam
+const LAST_WILD_TEAM: i32 = 49999i32
+
+/// One trap in the world.
+pub struct BearTrap {
+    pub structure_id: u32
+    /// World time from which it closes on whoever steps in.
+    pub armed_at: f64
+    /// Actor rows touching it: only stepping in sets it off.
+    pub inside: Vec<u64>
+    /// The one it holds.
+    pub held: Option<u64>
+    /// Health it loses each time, and how often.
+    pub wear: f32
+    pub wear_every: f64
+    pub next_wear: f64
+    pub next_bite: f64
+    pub gone_at: Option<f64>
+}
+
+/// Where a creature is held, and which one it is: rows are used again.
+pub struct HeldFast {
+    pub structure_id: u32
+    pub actor_id: u32
+    pub at: Vec3
+}
+
+pub struct BearTraps {
+    /// How far the trigger of each kind of piece reaches; 0 for one that is no trap.
+    pub reach: Map<u16, f32>
+    /// How many of the world's pieces have been looked at.
+    pub seen: u64
+    pub traps: Vec<BearTrap>
+    pub held: Map<u64, HeldFast>
+}
+
+pub fn BearTraps.new() -> BearTraps {
+    BearTraps { reach: Map.new<u16, f32>(), seen: 0u64, traps: Vec.new<BearTrap>(), held: Map.new<u64, HeldFast>() }
+}
+
+/// How far the trigger of `kind` reaches; 0 for a piece that is no trap.
+/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::APrimalStructureBearTrap TriggerComponent InitSphereRadius 50; cooked TriggerComponent SphereRadius
+priv fn ArkServer.trap_reach(mut srv: ArkServer, kind: u16) -> f32 needs { std.sys.Fs } {
+    if srv.bear_traps.reach.lookup(kind) is .Some(known) { return known }
+    let reach = if !srv.structure_settings(kind).is_a("PrimalStructureBearTrap") { 0.0f32 } else {
+        read_cooked_subobject_f32(srv.dino_registry.roots.clone(), srv.structure_package(kind), "TriggerComponent", "SphereRadius") ?? 50.0f32
+    }
+    srv.bear_traps.reach.insert(kind, reach)
+    reach
+}
+
+/// A new piece is on the ground: a trap closes on nobody for its first seconds.
+/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::TriggerTouched (0x009817f0) IgnoreTriggerAfterSpawnTime
+fn ArkServer.set_trap(mut srv: ArkServer, si: u64, fresh: bool) needs { std.sys.Fs } {
+    let s = srv.structures.structures[si]
+    let (kind, id) = (s.kind, s.structure_id)
+    if s.destroyed || srv.trap_reach(kind) <= 0.0f32 { return }
+    for i in 0..srv.bear_traps.traps.len() { if srv.bear_traps.traps[i].structure_id == id { return } }
+    let wait = if fresh { srv.structure_settings(kind).number("IgnoreTriggerAfterSpawnTime").to_f64() } else { 0.0 }
+    srv.bear_traps.traps.push(BearTrap {
+        structure_id: id, armed_at: srv.world_time_secs() + wait, inside: Vec.new<u64>(), held: .None,
+        wear: 0.0f32, wear_every: 0.0, next_wear: 0.0, next_bite: 0.0, gone_at: .None,
+    })
+}
+
+/// Whether `ai` cannot leave the spot: held by a trap, or by a buff such as a bola's.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Immobilize (0x004c4fc0) bIsImmobilized
+fn ArkServer.is_held_fast(srv: ArkServer, ai: u64) -> bool {
+    if srv.bear_traps.held.contains(ai) { return true }
+    if ai >= srv.gameplay.is_dead.len() || srv.gameplay.buff_speed[ai] != 0.0f32 { return false }
+    let .Some(body) = srv.buffed_body(ai) else { return false }
+    let .Some(rt) = srv.creature_scripts.rt else { return false }
+    body_value(rt, body, "bIsImmobilized").as_bool()
+}
+
+/// Whether a trap that touches `ai` lets it be, and whether it closes all the same.
+/// @derived ShooterGameServer.pdb APrimalCharacter::CanIgnoreImmobilizationTrap (0x004c4db0) bForceTriggerIgnoredTraps, bIgnoreAllImmobilizationTraps, bPreventImmobilization, ImmobilizationTrapsToIgnore
+/// @runs APrimalDinoCharacter::BPCanIgnoreImmobilizationTrap
+priv fn ArkServer.shrugs_off_trap(mut srv: ArkServer, ai: u64, body: ClassSettings, trap: ClassSettings, package: str) -> (bool, bool) needs { std.sys.Fs } {
+    let forces = body.on("bForceTriggerIgnoredTraps")
+    if body.on("bIgnoreAllImmobilizationTraps") || body.on("bPreventImmobilization") || trap.is_listed(body.list("ImmobilizationTrapsToIgnore")) { return (true, forces) }
+    if srv.actors.kind[ai] == KIND_PLAYER { return (false, forces) }
+    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let at = srv.script_body(mut rt, ai)
+    let object = srv.creature_scripts.bodies[at].object
+    let class = rt.host.memory.get_class_name(object) ?? ""
+    let said = false
+    if rt.has_script(class, "BPCanIgnoreImmobilizationTrap") {
+        let args = [blood_ark_bpvm.Value.Class(.Some(class_name_of(package))), .Bool(forces)].to_vec()
+        if srv.ask_script(mut rt, object, "BPCanIgnoreImmobilizationTrap", args) is .Some(v) { said = v.as_bool() }
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+    (said, forces)
+}
+
+/// Whether the trigger ball at `at` touches the body of `ai`.
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::ComponentOverlapComponent sphere against the character's capsule
+priv fn ArkServer.touches_ball(srv: ArkServer, ai: u64, at: Vec3, reach: f32) -> bool {
+    let survivor = srv.actors.kind[ai] == KIND_PLAYER
+    let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[ai])
+    let (radius, half) = if survivor { (SURVIVOR_CAPSULE_RADIUS, half_height_in(srv.gameplay.posture[ai])) } else { (shape.radius, shape.half_height) }
+    let (dx, dy) = (srv.actors.px[ai] - at.x, srv.actors.py[ai] - at.y)
+    let far = reach + radius
+    if dx * dx + dy * dy > far * far { return false }
+    // A creature is kept at its feet, a survivor at the middle.
+    let middle = srv.actors.pz[ai] + (if survivor { 0.0f32 } else { half })
+    let straight = std.f32.max(half - radius, 0.0f32)
+    let dz = std.f32.max(std.f32.abs(middle - at.z) - straight, 0.0f32)
+    dx * dx + dy * dy + dz * dz <= far * far
+}
+
+/// Somebody stepped into the trap at `t`: it closes on them unless it is not for them.
+/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::TriggerTouched (0x009817f0) bUseOnlyOnNonAllied, ForceImmobilizeDinosWithCustomTag, IgnoreDinosWithCustomTag, TrapMinPawnMass, TrapMaxPawnMass, TrapDamageAmount, TrapDamageType, PeriodicalTrapDamageAmount, PeriodicalTrapDamageTime, HealthDecreasePerSecPlayers, HealthDecreasePerSecWild, DestroyAfterTime
+priv fn ArkServer.step_into_trap(mut srv: ArkServer, t: u64, si: u64, ai: u64) needs { std.sys.Fs } {
+    let kind = srv.structures.structures[si].kind
+    let trap = srv.structure_settings(kind)
+    let team = srv.structures.structures[si].owner_tribe_id
+    let theirs = srv.gameplay.targeting_team[ai]
+    if trap.on("bUseOnlyOnNonAllied") && (team == theirs || srv.tribes_allied(team, theirs)) { return }
+    let survivor = srv.actors.kind[ai] == KIND_PLAYER
+    let package = if survivor { SURVIVOR_PACKAGE.clone() } else { srv.character_package(ai) }
+    let body = srv.settings_of(package.clone())
+    let tag = ascii_lower_str(body.text("CustomTag"))
+    let forced = has_tag(trap.list("ForceImmobilizeDinosWithCustomTag"), tag)
+    let walks = srv.actors.mode[ai] == MODE_WALKING && srv.gameplay.unconscious[ai] == 0u8 && srv.gameplay.mounted_dino_idx[ai] < 0i32
+    let mass = read_cooked_subobject_f32(srv.dino_registry.roots.clone(), package, "CharMoveComp", "Mass") ?? 100.0f32
+    let (least, most) = (trap.number("TrapMinPawnMass"), trap.number("TrapMaxPawnMass"))
+    let (shrugs, forces) = srv.shrugs_off_trap(ai, body, trap, srv.structure_package(kind))
+    let ignored = shrugs || !walks || (least > 0.0f32 && mass < least) || (most > 0.0f32 && mass >= most) || has_tag(trap.list("IgnoreDinosWithCustomTag"), tag)
+    if ignored && !forces && !forced { return }
+
+    let now = srv.world_time_secs()
+    srv.structures.structures[si].sprung = true
+    srv.end_take_back(si)
+    if !ignored || forced { srv.hold_fast(t, ai, body) }
+    let _ = srv.say_of_structure(si, "NetGotoTrapState", [RepPropValue.Int8 { v: TRAP_CLOSED }])
+    srv.structures.rep_revision += 1u64
+    let rate = trap.number(if survivor || theirs > LAST_WILD_TEAM { "HealthDecreasePerSecPlayers" } else { "HealthDecreasePerSecWild" })
+    if rate > 0.0f32 {
+        srv.bear_traps.traps[t].wear = std.f32.max(rate, 1.0f32)
+        srv.bear_traps.traps[t].wear_every = if rate <= 1.0f32 { 1.0 / rate.to_f64() } else { 1.0 }
+        srv.bear_traps.traps[t].next_wear = now + srv.bear_traps.traps[t].wear_every
+    }
+    srv.bear_traps.traps[t].next_bite = now + trap.number("PeriodicalTrapDamageTime").to_f64()
+    if trap.number("DestroyAfterTime") > 0.0f32 { srv.bear_traps.traps[t].gone_at = .Some(now + trap.number("DestroyAfterTime").to_f64()) }
+    srv.trap_bites(ai, trap.number("TrapDamageAmount"), trap)
+}
+
+priv fn has_tag(list: Vec<Setting>, tag: str) -> bool {
+    if tag.is_empty() || tag == "none" { return false }
+    for i in 0..list.len() { if ascii_lower_str(list[i].as_text()) == tag { return true } }
+    false
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::TriggerTouched (0x009817f0), PeriodicalTrapDamageTimer TakeDamage of TrapDamageType with no instigator
+priv fn ArkServer.trap_bites(mut srv: ArkServer, ai: u64, amount: f32, trap: ClassSettings) needs { std.sys.Fs } {
+    if amount <= 0.0f32 || srv.gameplay.is_dead[ai] != 0u8 { return }
+    let kind = package_of_class_path(trap.text("TrapDamageType"))
+    let dealt = srv.armored_damage(ai, amount, load_armor_facts(srv.dino_registry.roots, kind), "", false)
+    let _ = srv.take_blow(ai, -1i32, dealt, 0.0f32, 0.0f32, kind, .None)
+}
+
+/// Keeps `ai` where it stands. A climber comes off the ladder, and whoever drags a body lets go of it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::Immobilize (0x004c4fc0) bPreventImmobilization, EndClimbingLadder, DisableMovement, ImmobilizationActor
+priv fn ArkServer.hold_fast(mut srv: ArkServer, t: u64, ai: u64, body: ClassSettings) needs { std.sys.Fs } {
+    srv.bear_traps.traps[t].held = .Some(ai)
+    if body.on("bPreventImmobilization") { return }
+    if srv.peer_of(ai) is .Some(pi) { srv.let_go_of_ladder(pi, ai) }
+    srv.gameplay.dragging[ai] = -1i32
+    srv.weigh(ai)
+    let at = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    srv.bear_traps.held.insert(ai, HeldFast { structure_id: srv.bear_traps.traps[t].structure_id, actor_id: srv.actors.actor_id[ai], at })
+    srv.actors.vx[ai] = 0.0f32
+    srv.actors.vy[ai] = 0.0f32
+    srv.actors.vz[ai] = 0.0f32
+}
+
+/// Finds who steps into a trap, keeps those it holds, wears it out and lets go of them once it is gone.
+/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::DecreaseDamageTimer Health - HealthDecreasePerSec, Die(1000000); PeriodicalTrapDamageTimer; Destroyed Immobilize(false)
+fn ArkServer.step_bear_traps(mut srv: ArkServer) needs { std.sys.Fs } {
+    if srv.bear_traps.seen > srv.structures.structures.len() { srv.bear_traps.seen = 0u64 }
+    while srv.bear_traps.seen < srv.structures.structures.len() {
+        srv.set_trap(srv.bear_traps.seen, false)
+        srv.bear_traps.seen += 1u64
+    }
+    if srv.bear_traps.traps.is_empty() { return }
+    let now = srv.world_time_secs()
+    let movers = Vec.new<u64>()
+    for i in 0..srv.actors.len() {
+        if i < srv.gameplay.is_dead.len() && srv.gameplay.stasis[i] == 0u8 && srv.gameplay.is_dead[i] == 0u8 && !srv.departed.contains(i) { movers.push(i) }
+    }
+    let t = 0u64
+    while t < srv.bear_traps.traps.len() {
+        let .Some(si) = srv.structures.find_by_id(srv.bear_traps.traps[t].structure_id) else {
+            if srv.bear_traps.traps[t].held is .Some(ai) { srv.let_go_of_trapped(srv.bear_traps.traps[t].structure_id, ai) }
+            let _ = srv.bear_traps.traps.swap_remove(t) catch { std.NotFound { .. } => return }
+            continue
+        }
+        if srv.structures.structures[si].sprung { srv.wear_trap(t, si, now) } else { srv.watch_trap(t, si, now, movers) }
+        t += 1u64
+    }
+}
+
+priv fn ArkServer.watch_trap(mut srv: ArkServer, t: u64, si: u64, now: f64, movers: Vec<u64>) needs { std.sys.Fs } {
+    let s = srv.structures.structures[si]
+    let at = Vec3.new(s.x, s.y, s.z - s.lift)
+    let reach = srv.trap_reach(s.kind)
+    let inside = Vec.new<u64>()
+    for k in 0..movers.len() { if srv.touches_ball(movers[k], at, reach) { inside.push(movers[k]) } }
+    let before = std.mem.replace(mut srv.bear_traps.traps[t].inside, inside.clone())
+    if now < srv.bear_traps.traps[t].armed_at { return }
+    for k in 0..inside.len() {
+        if before.contains(inside[k]) { continue }
+        srv.step_into_trap(t, si, inside[k])
+        if srv.structures.structures[si].sprung { return }
+    }
+}
+
+priv fn ArkServer.wear_trap(mut srv: ArkServer, t: u64, si: u64, now: f64) needs { std.sys.Fs } {
+    let id = srv.bear_traps.traps[t].structure_id
+    if srv.bear_traps.traps[t].held is .Some(ai) {
+        let same = ai < srv.actors.len() && (srv.bear_traps.held.get_view(ai) is .Some(h) && h.structure_id == id && h.actor_id == srv.actors.actor_id[ai])
+        if !same || srv.gameplay.is_dead[ai] != 0u8 || srv.departed.contains(ai) {
+            srv.let_go_of_trapped(id, ai)
+            srv.bear_traps.traps[t].held = .None
+            srv.structures.rep_revision += 1u64
+        } else {
+            if srv.actors.kind[ai] != KIND_PLAYER && srv.bear_traps.held.lookup(ai) is .Some(h) {
+                srv.actors.px[ai] = h.at.x
+                srv.actors.py[ai] = h.at.y
+                srv.actors.pz[ai] = h.at.z
+                srv.actors.vx[ai] = 0.0f32
+                srv.actors.vy[ai] = 0.0f32
+                srv.actors.vz[ai] = 0.0f32
+                if srv.actors.mode[ai] != MODE_NONE { srv.actors.mode[ai] = MODE_WALKING }
+            }
+            let trap = srv.structure_settings(srv.structures.structures[si].kind)
+            let (amount, every) = (trap.number("PeriodicalTrapDamageAmount"), trap.number("PeriodicalTrapDamageTime"))
+            if amount > 0.0f32 && every > 0.0f32 && now >= srv.bear_traps.traps[t].next_bite {
+                srv.bear_traps.traps[t].next_bite += every.to_f64()
+                srv.trap_bites(ai, amount, trap)
+            }
+        }
+    }
+    let worn = false
+    while srv.bear_traps.traps[t].wear > 0.0f32 && now >= srv.bear_traps.traps[t].next_wear && !worn {
+        srv.bear_traps.traps[t].next_wear += srv.bear_traps.traps[t].wear_every
+        srv.structures.structures[si].health = std.f32.max(srv.structures.structures[si].health - srv.bear_traps.traps[t].wear, 0.0f32)
+        srv.structures.rep_revision += 1u64
+        worn = srv.structures.structures[si].health <= 0.0f32
+    }
+    if srv.bear_traps.traps[t].gone_at is .Some(end) && now >= end { worn = true }
+    if worn { srv.bring_down(si, true) }
+}
+
+priv fn ArkServer.let_go_of_trapped(mut srv: ArkServer, id: u32, ai: u64) {
+    if srv.bear_traps.held.lookup(ai) is .Some(h) && h.structure_id == id { let _ = srv.bear_traps.held.remove(ai) }
+}
+
+/// Whether blows of class `type_package` hurt structure `si`: a trap that has closed is only worn out, not broken.
+/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::TakeDamage (0x009814d0) bImmuneToNormalDamage, DamagedOnlyBy, CurrentTrapState, UShooterDamageType
+fn ArkServer.trap_shrugs_off(srv: ArkServer, si: u64, s: ClassSettings, type_package: str) -> bool {
+    if !s.is_a("PrimalStructureBearTrap") || !s.on("bImmuneToNormalDamage") { return false }
+    let only = s.list("DamagedOnlyBy")
+    if only.is_empty() { return srv.structures.structures[si].sprung }
+    for i in 0..only.len() { if ascii_lower_str(package_of_class_path(only[i].as_text())) == ascii_lower_str(package_of_class_path(type_package)) { return false } }
+    true
+}
+
+/// Whether survivor `ai` is the one structure `si` holds: they can do nothing with it.
+/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::TryMultiUse, GetMultiUseEntries ImmobilizedCharacter
+fn ArkServer.is_caught_in(srv: ArkServer, ai: u64, si: u64) -> bool {
+    if srv.bear_traps.held.lookup(ai) is .Some(h) { h.structure_id == srv.structures.structures[si].structure_id } else { false }
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::GetLifetimeReplicatedProps ImmobilizedCharacter 46, CurrentTrapState 47
+fn ArkServer.add_trap_layout(srv: ArkServer, kind: u16, mut layout: RepLayout) {
+    if (srv.bear_traps.reach.lookup(kind) ?? 0.0f32) <= 0.0f32 { return }
+    layout.add(46u16, "ImmobilizedCharacter", .Object, .None)
+    layout.add(47u16, "CurrentTrapState", .Int8, .None)
+}
+
+/// @derived ShooterGameServer.pdb APrimalStructureBearTrap::GetLifetimeReplicatedProps ImmobilizedCharacter, CurrentTrapState
+fn ArkServer.set_trap_values(srv: ArkServer, layout: RepLayout, mut vals: Vec<RepPropValue>, si: u64) {
+    let s = srv.structures.structures[si]
+    if (srv.bear_traps.reach.lookup(s.kind) ?? 0.0f32) <= 0.0f32 { return }
+    let _ = layout.set_by_name(mut vals, "CurrentTrapState", .Int8 { v: if s.sprung { TRAP_CLOSED } else { 0i8 } })
+    for t in 0..srv.bear_traps.traps.len() {
+        if srv.bear_traps.traps[t].structure_id != s.structure_id { continue }
+        if srv.bear_traps.traps[t].held is .Some(ai) { let _ = layout.set_by_name(mut vals, "ImmobilizedCharacter", .Object { v: srv.known_as(ai) }) }
+    }
+}

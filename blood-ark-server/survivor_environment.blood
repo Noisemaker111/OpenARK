@@ -36,6 +36,10 @@ pub struct SurvivorEnvironment {
     pub stamina: StaminaRules,
     pub body: SurvivorBody,
     pub clocks: Map<u64, BodyClock>,
+    /// What moving, water and load cost each kind of creature, by species.
+    pub creature_strain: Map<u16, CreatureStrain>,
+    /// Creatures that were last weighed with somebody on or behind them.
+    pub bearers: Set<u64>,
     pub move_stamps: Map<u64, f32>,
     pub jumping: Set<u64>,
     pub breathing: Vec<BreathingGear>,
@@ -50,7 +54,7 @@ pub struct SurvivorEnvironment {
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter fall state before cooked defaults are read
 pub fn SurvivorEnvironment.empty() -> SurvivorEnvironment {
-    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), landed_ms: Map.new<u64, u64>(), body_made_ms: Map.new<u64, u64>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), body: SurvivorBody.unread(), clocks: Map.new<u64, BodyClock>(), move_stamps: Map.new<u64, f32>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), sea_walkers: Vec.new<str>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>(), shelter: ShelterState.empty() }
+    SurvivorEnvironment { max_fall_speed: 0.0f32, fall_damage_multiplier: 0.0f32, submerged_depth: 0.0f32, falls: Vec.new<(u64, f32)>(), landed_ms: Map.new<u64, u64>(), body_made_ms: Map.new<u64, u64>(), transfer_all_secs: Map.new<u64, f64>(), drop_all_secs: Map.new<u64, f64>(), remove_item_secs: Map.new<u64, f64>(), pin_users: Vec.new<(u32, u64)>(), pin_failures: Map.new<u64, f64>(), lock_changes: Map.new<u32, f64>(), stamina: StaminaRules.empty(), body: SurvivorBody.unread(), clocks: Map.new<u64, BodyClock>(), creature_strain: Map.new<u16, CreatureStrain>(), bearers: Set.new<u64>(), move_stamps: Map.new<u64, f32>(), jumping: Set.new<u64>(), breathing: Vec.new<BreathingGear>(), worn_buffs: Vec.new<(u16, str)>(), sea_walkers: Vec.new<str>(), skin_buffs: Map.new<u64, Vec<SkinBuff>>(), shelter: ShelterState.empty() }
 }
 
 /// @derived ShooterGame/Content PlayerPawnTest_Male MaxFallSpeed, FallDamageMultiplier, WaterSubmergedDepthThreshold

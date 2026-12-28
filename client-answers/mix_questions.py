@@ -68,15 +68,34 @@ def zeroed(a):
     return lambda: a.handlers.update(before)
 
 
+def no_hardware(a):
+    """A table of functions for what a device leaves to its sound card: every one of them does nothing."""
+    label = "the device's part of an update"
+    a.handlers[label] = lambda a: 1
+    table = a.alloc(0x200, keep=True)
+    a.write(table, struct.pack("<Q", a._slot(label)) * 64)
+    return table
+
+
+def quiet_device(a, table):
+    """ARK's sound device and its effects, with no sound card."""
+    device = a.alloc(a.layouts.size("FXAudio2Device"), "FXAudio2Device")
+    a.call("??0FAudioDevice@@QEAA@XZ", device)
+    a.write(device, struct.pack("<Q", table))
+    effects = a.alloc(a.layouts.size("FXAudio2EffectsManager"), "FXAudio2EffectsManager")
+    a.call("FAudioEffectsManager::FAudioEffectsManager", effects, device)
+    a.write(effects, struct.pack("<Q", table))
+    a.set(device, "FAudioDevice", "Effects", effects)
+    a.set(device, "FAudioDevice", "bGameWasTicking", 1)
+    return device, effects
+
+
 @family("mixes")
 def mixes(a, s):
     """Forty stretches of time with every kind of event in them."""
     name = "FAudioDevice::UpdateSoundClassProperties"
     s.function(name, "classes...", "heard...")
-    label = "the device's part of an update"
-    a.handlers[label] = lambda a: 1
-    table = a.alloc(0x200, keep=True)
-    a.write(table, struct.pack("<Q", a._slot(label)) * 64)
+    table = no_hardware(a)
     single = lambda v: struct.unpack("<f", struct.pack("<f", v))[0]
 
     def now(t):
@@ -119,14 +138,7 @@ def mixes(a, s):
             numbers += [*(a.get(obj, "USoundMix", k) for k in MIX), a.get(obj, "USoundMix", "EQPriority"), int(m["eq"] is not None), *(a.get(at, "FAudioEQEffect", k) for k in EQ),
                         len(m["does"]), *(v for c, volume, pitch, centre, kids in m["does"] for v in (order.index(c), single(volume), single(pitch), single(centre), int(kids)))]
 
-        device = a.alloc(a.layouts.size("FXAudio2Device"), "FXAudio2Device")
-        a.call("??0FAudioDevice@@QEAA@XZ", device)
-        a.write(device, struct.pack("<Q", table))
-        effects = a.alloc(a.layouts.size("FXAudio2EffectsManager"), "FXAudio2EffectsManager")
-        a.call("FAudioEffectsManager::FAudioEffectsManager", effects, device)
-        a.write(effects, struct.pack("<Q", table))
-        a.set(device, "FAudioDevice", "Effects", effects)
-        a.set(device, "FAudioDevice", "bGameWasTicking", 1)
+        device, effects = quiet_device(a, table)
         for n in order:
             a.call("FAudioDevice::GetSoundClassCurrentProperties", device, made[n])
 

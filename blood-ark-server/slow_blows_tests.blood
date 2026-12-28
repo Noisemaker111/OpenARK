@@ -1,0 +1,41 @@
+/// What a blow goes on doing after it landed.
+namespace blood_ark_server
+
+@tag("game-files")
+test "a dart's slow torpor stops at the most a dodo holds, tells nobody of itself, and falls a second later" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Slow blows")
+        let .Some(kind) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        let dodo = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 1i32, 0.0f32)
+        srv.actors.max_health[dodo] = 1000.0f32
+        srv.actors.health[dodo] = 1000.0f32
+        let most = srv.gameplay.max_torpor[dodo]
+        let dart = "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_ProjectileWithImpactFX_Tranq"
+
+        // 2.5 for each point of damage, over five seconds.
+        let _ = srv.take_blow(dodo, 0i32, 4.0f32, 0.0f32, 0.0f32, dart, .None)
+        assert srv.consumption.pending.len() == 1u64 && srv.consumption.pending[0].left == 10.0f32 && srv.consumption.pending[0].speed == 2.0f32
+        srv.step_consumption(1.0f32)
+        assert std.f32.abs(srv.gameplay.torpor[dodo] - 2.0f32) < 0.001f32
+        assert srv.gameplay.since_dosed[dodo] == 0.0f32
+
+        // Knocked out by the blow itself: nothing more is added, so nothing more is waited for.
+        let _ = srv.take_blow(dodo, 0i32, 20.0f32, 0.0f32, most, dart, .None)
+        assert srv.gameplay.unconscious[dodo] == 1u8
+        srv.step_consumption(0.1f32)
+        srv.step_consumption(0.1f32)
+        assert srv.consumption.pending.is_empty() && srv.gameplay.torpor[dodo] == most
+        let idle = Vec.new<u64>()
+        for n in 0u64..40u64 {
+            let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 0.05f32, n, srv.multipliers, idle)
+            if n == 15u64 { assert srv.gameplay.torpor[dodo] == most }
+        }
+        assert srv.gameplay.torpor[dodo] < most
+
+        // A bite that drains stamina does, over time.
+        let had = srv.actors.stamina[dodo]
+        let _ = srv.take_blow(dodo, 0i32, 5.0f32, 0.0f32, 0.0f32, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Carnivore_Small_StamDrain", .None)
+        srv.step_consumption(4.0f32)
+        assert std.f32.abs(had - srv.actors.stamina[dodo] - 10.0f32) < 0.01f32
+    }
+}
