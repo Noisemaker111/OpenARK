@@ -114,6 +114,7 @@ priv fn ArkNativeHost.may_freeze(mut host: ArkNativeHost, who: ObjectId, by: Opt
     match host.raise(who, "BPCanCryo", [.Object(.Some(player))]) { .Some(v) => v.as_bool(), .None => true }
 }
 
+/// @runs APrimalBuff::BPHandleOnStartFire APrimalBuff::BPHandleOnStopFire APrimalBuff::BPHandleOnStartAltFire APrimalBuff::BPHandleOnStopAltFire APrimalBuff::BPBuffPreventUploading
 /// @derived ShooterGameServer.pdb APrimalCharacter::exec*, APrimalDinoCharacter::exec*, UPrimalCharacterStatusComponent::exec*, UCharacterMovementComponent::exec*
 fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     if !has_body_thunk(lower_name) { return .None }
@@ -122,20 +123,16 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
     .Some(match lower_name {
         // --- Buttons ---
         // @derived ShooterGameServer.pdb APrimalCharacter::OnStartFire (0x004dd390)
-        // @runs APrimalBuff::BPHandleOnStartFire
         "onstartfire" => { host.hear_button(id, "FirePressed"); host.tell_buffs(id, "bUseBPHandleOnStartFire", "BPHandleOnStartFire", [first]); .None }
         // @derived ShooterGameServer.pdb APrimalCharacter::OnStopFire (0x004dd570)
-        // @runs APrimalBuff::BPHandleOnStopFire
         "onstopfire" => { host.hear_button(id, "FireReleased"); host.tell_buffs(id, "bUseBPHandleOnStopFire", "BPHandleOnStopFire", [first]); .None }
         // @derived ShooterGameServer.pdb APrimalCharacter::OnStartAltFire (0x004dd740): the buffs hear of it before the class does
-        // @runs APrimalBuff::BPHandleOnStartAltFire
         "onstartaltfire" => {
             host.tell_buffs(id, "bUseBPHandleOnStartAltFire", "BPHandleOnStartAltFire", [first.clone()])
             host.hear_button(id, if first.as_bool() { "AltFirePressed_Gamepad" } else { "AltFirePressed" })
             .None
         }
         // @derived ShooterGameServer.pdb APrimalCharacter::OnStopAltFire (0x004dda60)
-        // @runs APrimalBuff::BPHandleOnStopAltFire
         "onstopaltfire" => {
             host.tell_buffs(id, "bUseBPHandleOnStopAltFire", "BPHandleOnStopAltFire", [first.clone()])
             host.hear_button(id, if first.as_bool() { "AltFireReleased_Gamepad" } else { "AltFireReleased" })
@@ -213,7 +210,6 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
             .Some(.Bool(any))
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateHasBuffPreventingUploading (0x006ec2d0)
-        // @runs APrimalBuff::BPBuffPreventUploading
         "updatehasbuffpreventinguploading" => {
             let on = host.active_buff_actors(id)
             let any = for i in 0..on.len() { if (host.raise(on[i], "BPBuffPreventUploading", []) ?? .None).as_bool() { break true } } else { false }
