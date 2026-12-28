@@ -15,6 +15,17 @@ fn ServerBpRuntime.answer_node_name(mut rt: ServerBpRuntime, roots: ArkMapRoots,
 }
 
 fn answer_behavior_tree(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    // Compare both halves as integers so even one changed bit in the timer differs.
+    if function == "UBTService::TickNode" && n.len() == 3u64 {
+        let bits = std.f32.to_bits(bt_service_interval(n[0], n[1], n[2] * 3.051851e-05f32))
+        return .Some([(bits & 65535u32).to_f32(), (bits >> 16u32).to_f32()])
+    }
+    if function == "UBTTask_Wait::TickTask" && n.len() == 2u64 {
+        let remaining = n[0]
+        let result = bt_tick_wait(mut remaining, n[1])
+        let bits = std.f32.to_bits(remaining)
+        return .Some([(bits & 65535u32).to_f32(), (bits >> 16u32).to_f32(), result.to_f32()])
+    }
     let selector = function == "UBTComposite_Selector::GetNextChildHandler"
     if !selector && function != "UBTComposite_Sequence::GetNextChildHandler" { return .None }
     let previous: Option<u64> = if n[1] == -1.0f32 { .None } else { .Some(n[1].to_i64().to_u64()) }
