@@ -807,8 +807,7 @@ pub fn native_defaults(move program: Vec<u8>, symbols: str, layouts: str, fields
     for c in fields { kinds.insert(if c.what == .Struct { "F${c.name}" } else { c.name.clone() }, c.clone()) }
     let told: Map<str, Map<str, str>> = Map.new()
     let out = std.bytes.Bytes.new()
-    for c in fields {
-        if c.what != .Class { continue }
+    for c in parents_first(fields, kinds) {
         let .Some(cpp) = full.lookup(c.name) else { continue }
         let .Some(maker) = makers.lookup(cpp) else { out.push_str("# ${c.name}: no constructor\n"); continue }
         let known = f.missed.len()
@@ -840,6 +839,25 @@ pub fn native_defaults(move program: Vec<u8>, symbols: str, layouts: str, fields
         }
     }
     out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+/// The classes, each after the one it extends: what a class changes is said against that one.
+priv fn parents_first(fields: Vec<GameClass>, kinds: Map<str, GameClass>) -> Vec<GameClass> {
+    let out: Vec<GameClass> = []
+    let done: Set<str> = Set.new()
+    for c in fields {
+        if c.what != .Class { continue }
+        let line: Vec<GameClass> = []
+        let cur = c.clone()
+        while !done.contains(cur.name) {
+            let _ = done.insert(cur.name.clone())
+            line.push(cur.clone())
+            let .Some(up) = kinds.lookup(cur.parent) else { break }
+            cur = up
+        }
+        for i in 0..line.len() { out.push(line[line.len() - 1 - i].clone()) }
+    }
+    out
 }
 
 priv fn nothing_text(f: GameField) -> str {

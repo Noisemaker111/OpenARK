@@ -1,0 +1,1094 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: the functions of the part "screen".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe AMissionType::StaticGetDifficultyAsInt
+pub fn AMissionType.static_get_difficulty_as_int(arg0: u32, mut arg1: i32) -> bool {
+    let v1 = (arg0 == 8u32)
+    let v2 = (arg0 == 9u32)
+    let v3 = (arg0 == 10u32)
+    if v1 {
+        arg1 = 3i32
+    } else {
+        if v2 {
+            arg1 = 2i32
+        } else {
+            if v3 {
+                arg1 = 1i32
+            }
+        }
+    }
+    (v1 || (v2 || v3))
+}
+
+/// @derived ShooterGame.exe AShooterGameSession::OnFoundSessionEvent
+pub fn AShooterGameSession.on_found_session_event(this: AShooterGameSession) -> u64 {
+    ark_place(1, 1584)
+}
+
+/// @derived ShooterGame.exe AShooterGameState::GetServerFramerate
+pub fn AShooterGameState.get_server_framerate(this: AShooterGameState) -> f32 {
+    this.server_framerate
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::GetIsMissionWaypointActive
+pub fn AShooterPlayerController.get_is_mission_waypoint_active(this: AShooterPlayerController) -> bool {
+    this.mission_waypoint_b_waypoint_active
+}
+
+/// @derived ShooterGame.exe AShooterPlayerController::GetMissionWaypointID
+pub fn AShooterPlayerController.get_mission_waypoint_id(this: AShooterPlayerController) -> u64 {
+    this.mission_waypoint_waypoint_id
+}
+
+/// @derived ShooterGame.exe FControllerEvent::GetAnalogValue
+pub fn FControllerEvent.get_analog_value(this: FControllerEvent) -> f32 {
+    this.analog_value
+}
+
+/// @derived ShooterGame.exe FEngineShowFlags::SetAmbientOcclusion
+pub fn FEngineShowFlags.set_ambient_occlusion(mut this: FEngineShowFlags, arg0: bool) {
+    this.ambient_occlusion = arg0
+}
+
+/// @derived ShooterGame.exe FEngineShowFlags::SetScreenSpaceReflections
+pub fn FEngineShowFlags.set_screen_space_reflections(mut this: FEngineShowFlags, arg0: bool) {
+    this.screen_space_reflections = arg0
+}
+
+/// @derived ShooterGame.exe FGeometry::LocalToAbsolute
+pub fn FGeometry.local_to_absolute(this: FGeometry, arg0: FVector2D) -> FVector2D {
+    FVector2D { x: (((arg0.y * this.accumulated_render_transform_m_m_2) + (arg0.x * this.accumulated_render_transform_m_m_0)) + this.accumulated_render_transform_trans_x), y: (((arg0.x * this.accumulated_render_transform_m_m_1) + (arg0.y * this.accumulated_render_transform_m_m_3)) + this.accumulated_render_transform_trans_y) }
+}
+
+/// @derived ShooterGame.exe FGeometry::MakeRoot
+pub fn FGeometry.make_root(arg0: FVector2D, arg1: FSlateLayoutTransform) -> FGeometry {
+    let v1 = (arg1.scale * 0.0f32)
+    FGeometry { size_x: arg0.x, size_y: arg0.y, scale: arg1.scale, absolute_position_x: (0.0f32 + arg1.translation_x), absolute_position_y: (0.0f32 + arg1.translation_y), position_x: arg1.translation_x, position_y: arg1.translation_y, accumulated_render_transform_m_m_0: arg1.scale, accumulated_render_transform_m_m_1: v1, accumulated_render_transform_m_m_2: v1, accumulated_render_transform_m_m_3: arg1.scale, accumulated_render_transform_trans_x: (0.0f32 + ((arg1.translation_y * 0.0f32) + arg1.translation_x)), accumulated_render_transform_trans_y: (0.0f32 + ((arg1.translation_x * 0.0f32) + arg1.translation_y)) }
+}
+
+/// @derived ShooterGame.exe FGuid::IsValid
+pub fn FGuid.is_valid(this: FGuid) -> bool {
+    ((((this.d | this.c) | this.b) | this.a) != 0u32)
+}
+
+/// @derived ShooterGame.exe FInputEvent::IsAltDown
+pub fn FInputEvent.is_alt_down(this: FInputEvent) -> bool {
+    (this.modifier_keys_b_is_left_alt_down || this.modifier_keys_b_is_right_alt_down)
+}
+
+/// @derived ShooterGame.exe FInputEvent::IsControlDown
+pub fn FInputEvent.is_control_down(this: FInputEvent) -> bool {
+    (this.modifier_keys_b_is_left_control_down || this.modifier_keys_b_is_right_control_down)
+}
+
+/// @derived ShooterGame.exe FInputEvent::IsShiftDown
+pub fn FInputEvent.is_shift_down(this: FInputEvent) -> bool {
+    (this.modifier_keys_b_is_left_shift_down || this.modifier_keys_b_is_right_shift_down)
+}
+
+/// @derived ShooterGame.exe FLinearColor::CopyWithNewOpacity
+pub fn FLinearColor.copy_with_new_opacity(this: FLinearColor, arg0: f32) -> FLinearColor {
+    FLinearColor { r: this.r, g: this.g, b: this.b, a: arg0 }
+}
+
+/// @derived ShooterGame.exe FMath::ClosestPointOnLine
+pub fn FMath.closest_point_on_line(arg0: FVector, arg1: FVector, arg2: FVector) -> FVector {
+    let v1 = (arg1.y - arg0.y)
+    let v2 = (arg1.x - arg0.x)
+    let v3 = (arg1.z - arg0.z)
+    let v4 = std.f32.from_bits(std.f32.to_bits((((((arg0.y - arg2.y) * v1) + ((arg0.x - arg2.x) * v2)) + ((arg0.z - arg2.z) * v3)) / (((v1 * v1) + (v2 * v2)) + (v3 * v3)))) ^ 0x80000000u32)
+    let v5 = (0.0f32 <= v4)
+    let v6 = (1.0f32 <= v4)
+    FVector { x: (if v5 { (if v6 { ((v2 * 1.0f32) + arg0.x) } else { ((v2 * v4) + arg0.x) }) } else { ((v2 * 0.0f32) + arg0.x) }), y: (if v5 { (if v6 { ((v1 * 1.0f32) + arg0.y) } else { ((v1 * v4) + arg0.y) }) } else { ((v1 * 0.0f32) + arg0.y) }), z: (if v5 { (if v6 { ((v3 * 1.0f32) + arg0.z) } else { ((v3 * v4) + arg0.z) }) } else { ((v3 * 0.0f32) + arg0.z) }) }
+}
+
+/// @derived ShooterGame.exe FMath::PointDistToSegment
+pub fn FMath.point_dist_to_segment(arg0: FVector, arg1: FVector, arg2: FVector, mut heard: Heard) -> f32 {
+    let v1 = (arg2.y - arg1.y)
+    let v2 = (arg2.x - arg1.x)
+    let v3 = (arg2.z - arg1.z)
+    let v4 = ((((arg0.y - arg1.y) * v1) + ((arg0.x - arg1.x) * v2)) + ((arg0.z - arg1.z) * v3))
+    let v5 = (0.0f32 < v4)
+    let v6 = (((v1 * v1) + (v2 * v2)) + (v3 * v3))
+    let v7 = (v4 < v6)
+    let v8 = (v4 / v6)
+    let v9 = ((v1 * v8) + arg1.y)
+    let v10 = (arg0.y - std.f32.from_bits(((if v5 { (if v7 { std.f32.to_bits(v9).to_u8() } else { std.f32.to_bits(arg2.y).to_u8() }) } else { std.f32.to_bits(arg1.y).to_u8() }).to_u32() | ((if v5 { (if v7 { (std.f32.to_bits(v9) >> 8u32).to_u8() } else { (std.f32.to_bits(arg2.y) >> 8u32).to_u8() }) } else { (std.f32.to_bits(arg1.y) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if v5 { (if v7 { (std.f32.to_bits(v9) >> 16u32).to_u8() } else { (std.f32.to_bits(arg2.y) >> 16u32).to_u8() }) } else { (std.f32.to_bits(arg1.y) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if v5 { (if v7 { (std.f32.to_bits(v9) >> 24u32).to_u8() } else { (std.f32.to_bits(arg2.y) >> 24u32).to_u8() }) } else { (std.f32.to_bits(arg1.y) >> 24u32).to_u8() }).to_u32() << 24u32))))
+    let v11 = ((v2 * v8) + arg1.x)
+    let v12 = (arg0.x - std.f32.from_bits(((if v5 { (if v7 { std.f32.to_bits(v11).to_u8() } else { std.f32.to_bits(arg2.x).to_u8() }) } else { std.f32.to_bits(arg1.x).to_u8() }).to_u32() | ((if v5 { (if v7 { (std.f32.to_bits(v11) >> 8u32).to_u8() } else { (std.f32.to_bits(arg2.x) >> 8u32).to_u8() }) } else { (std.f32.to_bits(arg1.x) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if v5 { (if v7 { (std.f32.to_bits(v11) >> 16u32).to_u8() } else { (std.f32.to_bits(arg2.x) >> 16u32).to_u8() }) } else { (std.f32.to_bits(arg1.x) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if v5 { (if v7 { (std.f32.to_bits(v11) >> 24u32).to_u8() } else { (std.f32.to_bits(arg2.x) >> 24u32).to_u8() }) } else { (std.f32.to_bits(arg1.x) >> 24u32).to_u8() }).to_u32() << 24u32))))
+    let v13 = ((v3 * v8) + arg1.z)
+    let v14 = (arg0.z - std.f32.from_bits(((if v5 { (if v7 { std.f32.to_bits(v13).to_u8() } else { std.f32.to_bits(arg2.z).to_u8() }) } else { std.f32.to_bits(arg1.z).to_u8() }).to_u32() | ((if v5 { (if v7 { (std.f32.to_bits(v13) >> 8u32).to_u8() } else { (std.f32.to_bits(arg2.z) >> 8u32).to_u8() }) } else { (std.f32.to_bits(arg1.z) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if v5 { (if v7 { (std.f32.to_bits(v13) >> 16u32).to_u8() } else { (std.f32.to_bits(arg2.z) >> 16u32).to_u8() }) } else { (std.f32.to_bits(arg1.z) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if v5 { (if v7 { (std.f32.to_bits(v13) >> 24u32).to_u8() } else { (std.f32.to_bits(arg2.z) >> 24u32).to_u8() }) } else { (std.f32.to_bits(arg1.z) >> 24u32).to_u8() }).to_u32() << 24u32))))
+    heard.call(">FMath::ClosestPointOnSegment(${"@stack65560;"},${heard.thing(ark_place(16, 0))},${heard.thing(ark_place(17, 0))},${heard.thing(ark_place(18, 0))})")
+    std.f32.sqrt((((v10 * v10) + (v12 * v12)) + (v14 * v14)))
+}
+
+/// @derived ShooterGame.exe FMath::SegmentDistToSegment
+pub fn FMath.segment_dist_to_segment(arg0: FVector, arg1: FVector, arg2: FVector, arg3: FVector, mut arg4: FVector, mut arg5: FVector) {
+    let v1 = (arg3.y - arg2.y)
+    let v2 = (arg3.x - arg2.x)
+    let v3 = (arg3.z - arg2.z)
+    let v4 = (((v1 * v1) + (v2 * v2)) + (v3 * v3))
+    let v5 = (arg1.x - arg0.x)
+    let v6 = (arg1.y - arg0.y)
+    let v7 = (arg1.z - arg0.z)
+    let v8 = (((v5 * v5) + (v6 * v6)) + (v7 * v7))
+    let v9 = (((v1 * v6) + (v2 * v5)) + (v3 * v7))
+    let v10 = ((v4 * v8) - (v9 * v9))
+    let v11 = (0.0001f32 <= v10)
+    let v12 = (arg0.y - arg2.y)
+    let v13 = (arg0.x - arg2.x)
+    let v14 = (arg0.z - arg2.z)
+    let v15 = (((v12 * v1) + (v13 * v2)) + (v14 * v3))
+    let v16 = (((v13 * v5) + (v12 * v6)) + (v14 * v7))
+    let v17 = ((v15 * v9) - (v16 * v4))
+    let v18 = (0.0f32 <= v17)
+    let v19 = (v10 < v17)
+    let v20 = (v15 + v9)
+    let v21 = (0.0f32 <= v20)
+    let v22 = (v4 < v20)
+    let v23 = (v9 - v16)
+    let v24 = (0.0f32 <= v23)
+    let v25 = (v8 < v23)
+    let v26 = (0.0001f32 <= std.f32.from_bits(std.f32.to_bits(v10) & 0x7fffffffu32))
+    let v27 = (v10 / v10)
+    let v28 = ((v5 * 0.0f32) + arg0.x)
+    let v29 = (0.0001f32 <= std.f32.from_bits(std.f32.to_bits(v23) & 0x7fffffffu32))
+    let v30 = (v23 / v8)
+    let v31 = std.f32.from_bits(std.f32.to_bits(v16) ^ 0x80000000u32)
+    let v32 = (0.0f32 <= v31)
+    let v33 = (v8 < v31)
+    let v34 = (0.0001f32 <= std.f32.from_bits(std.f32.to_bits(v31) & 0x7fffffffu32))
+    let v35 = (v31 / v8)
+    let v36 = ((v15 * v8) - (v16 * v9))
+    let v37 = (0.0f32 <= v36)
+    let v38 = (v10 < v36)
+    let v39 = (0.0001f32 <= std.f32.from_bits(std.f32.to_bits(v17) & 0x7fffffffu32))
+    let v40 = (v17 / v10)
+    let v41 = (0.0f32 <= v15)
+    let v42 = (v4 < v15)
+    let v43 = (1.0f32 / 1.0f32)
+    let v44 = ((v5 * v43) + arg0.x)
+    let v45 = ((v6 * 0.0f32) + arg0.y)
+    let v46 = ((v6 * v43) + arg0.y)
+    let v47 = ((v7 * 0.0f32) + arg0.z)
+    let v48 = ((v7 * v43) + arg0.z)
+    let v49 = (0.0001f32 <= std.f32.from_bits(std.f32.to_bits(v4) & 0x7fffffffu32))
+    let v50 = (v4 / v4)
+    let v51 = ((v2 * 0.0f32) + arg2.x)
+    let v52 = (0.0001f32 <= std.f32.from_bits(std.f32.to_bits(v20) & 0x7fffffffu32))
+    let v53 = (v20 / v4)
+    let v54 = (0.0001f32 <= std.f32.from_bits(std.f32.to_bits(v36) & 0x7fffffffu32))
+    let v55 = (v36 / v10)
+    let v56 = (0.0001f32 <= std.f32.from_bits(std.f32.to_bits(v15) & 0x7fffffffu32))
+    let v57 = (v15 / v4)
+    let v58 = ((v1 * 0.0f32) + arg2.y)
+    let v59 = ((v3 * 0.0f32) + arg2.z)
+    if v11 {
+        if v18 {
+            if v19 {
+                if v21 {
+                    if v22 {
+                        if v24 {
+                            if v25 {
+                                if v26 {
+                                    arg4.x = ((v5 * v27) + arg0.x)
+                                    arg4.y = ((v6 * v27) + arg0.y)
+                                    arg4.z = ((v7 * v27) + arg0.z)
+                                } else {
+                                    arg4.x = v28
+                                    arg4.y = v45
+                                    arg4.z = v47
+                                }
+                            } else {
+                                if v29 {
+                                    arg4.x = ((v5 * v30) + arg0.x)
+                                    arg4.y = ((v6 * v30) + arg0.y)
+                                    arg4.z = ((v7 * v30) + arg0.z)
+                                } else {
+                                    arg4.x = v28
+                                    arg4.y = v45
+                                    arg4.z = v47
+                                }
+                            }
+                        } else {
+                            arg4.x = v28
+                            arg4.y = v45
+                            arg4.z = v47
+                        }
+                        if v49 {
+                            arg5.x = ((v2 * v50) + arg2.x)
+                            arg5.y = ((v1 * v50) + arg2.y)
+                            arg5.z = ((v3 * v50) + arg2.z)
+                        } else {
+                            arg5.x = v51
+                            arg5.y = v58
+                            arg5.z = v59
+                        }
+                    } else {
+                        if v26 {
+                            arg4.x = ((v5 * v27) + arg0.x)
+                            arg4.y = ((v6 * v27) + arg0.y)
+                            arg4.z = ((v7 * v27) + arg0.z)
+                        } else {
+                            arg4.x = v28
+                            arg4.y = v45
+                            arg4.z = v47
+                        }
+                        if v52 {
+                            arg5.x = ((v2 * v53) + arg2.x)
+                            arg5.y = ((v1 * v53) + arg2.y)
+                            arg5.z = ((v3 * v53) + arg2.z)
+                        } else {
+                            arg5.x = v51
+                            arg5.y = v58
+                            arg5.z = v59
+                        }
+                    }
+                } else {
+                    arg5.x = v51
+                    arg5.y = v58
+                    arg5.z = v59
+                    if v32 {
+                        if v33 {
+                            if v26 {
+                                arg4.x = ((v5 * v27) + arg0.x)
+                                arg4.y = ((v6 * v27) + arg0.y)
+                                arg4.z = ((v7 * v27) + arg0.z)
+                            } else {
+                                arg4.x = v28
+                                arg4.y = v45
+                                arg4.z = v47
+                            }
+                        } else {
+                            if v34 {
+                                arg4.x = ((v5 * v35) + arg0.x)
+                                arg4.y = ((v6 * v35) + arg0.y)
+                                arg4.z = ((v7 * v35) + arg0.z)
+                            } else {
+                                arg4.x = v28
+                                arg4.y = v45
+                                arg4.z = v47
+                            }
+                        }
+                    } else {
+                        arg4.x = v28
+                        arg4.y = v45
+                        arg4.z = v47
+                    }
+                }
+            } else {
+                if v37 {
+                    if v38 {
+                        if v24 {
+                            if v25 {
+                                if v26 {
+                                    arg4.x = ((v5 * v27) + arg0.x)
+                                    arg4.y = ((v6 * v27) + arg0.y)
+                                    arg4.z = ((v7 * v27) + arg0.z)
+                                } else {
+                                    arg4.x = v28
+                                    arg4.y = v45
+                                    arg4.z = v47
+                                }
+                            } else {
+                                if v29 {
+                                    arg4.x = ((v5 * v30) + arg0.x)
+                                    arg4.y = ((v6 * v30) + arg0.y)
+                                    arg4.z = ((v7 * v30) + arg0.z)
+                                } else {
+                                    arg4.x = v28
+                                    arg4.y = v45
+                                    arg4.z = v47
+                                }
+                            }
+                        } else {
+                            arg4.x = v28
+                            arg4.y = v45
+                            arg4.z = v47
+                        }
+                        if v26 {
+                            arg5.x = ((v2 * v27) + arg2.x)
+                            arg5.y = ((v1 * v27) + arg2.y)
+                            arg5.z = ((v3 * v27) + arg2.z)
+                        } else {
+                            arg5.x = v51
+                            arg5.y = v58
+                            arg5.z = v59
+                        }
+                    } else {
+                        if v39 {
+                            arg4.x = ((v5 * v40) + arg0.x)
+                            arg4.y = ((v6 * v40) + arg0.y)
+                            arg4.z = ((v7 * v40) + arg0.z)
+                        } else {
+                            arg4.x = v28
+                            arg4.y = v45
+                            arg4.z = v47
+                        }
+                        if v54 {
+                            arg5.x = ((v2 * v55) + arg2.x)
+                            arg5.y = ((v1 * v55) + arg2.y)
+                            arg5.z = ((v3 * v55) + arg2.z)
+                        } else {
+                            arg5.x = v51
+                            arg5.y = v58
+                            arg5.z = v59
+                        }
+                    }
+                } else {
+                    arg5.x = v51
+                    arg5.y = v58
+                    arg5.z = v59
+                    if v32 {
+                        if v33 {
+                            if v26 {
+                                arg4.x = ((v5 * v27) + arg0.x)
+                                arg4.y = ((v6 * v27) + arg0.y)
+                                arg4.z = ((v7 * v27) + arg0.z)
+                            } else {
+                                arg4.x = v28
+                                arg4.y = v45
+                                arg4.z = v47
+                            }
+                        } else {
+                            if v34 {
+                                arg4.x = ((v5 * v35) + arg0.x)
+                                arg4.y = ((v6 * v35) + arg0.y)
+                                arg4.z = ((v7 * v35) + arg0.z)
+                            } else {
+                                arg4.x = v28
+                                arg4.y = v45
+                                arg4.z = v47
+                            }
+                        }
+                    } else {
+                        arg4.x = v28
+                        arg4.y = v45
+                        arg4.z = v47
+                    }
+                }
+            }
+        } else {
+            if v41 {
+                if v42 {
+                    if v24 {
+                        if v25 {
+                            if v26 {
+                                arg4.x = ((v5 * v27) + arg0.x)
+                                arg4.y = ((v6 * v27) + arg0.y)
+                                arg4.z = ((v7 * v27) + arg0.z)
+                            } else {
+                                arg4.x = v28
+                                arg4.y = v45
+                                arg4.z = v47
+                            }
+                        } else {
+                            if v29 {
+                                arg4.x = ((v5 * v30) + arg0.x)
+                                arg4.y = ((v6 * v30) + arg0.y)
+                                arg4.z = ((v7 * v30) + arg0.z)
+                            } else {
+                                arg4.x = v28
+                                arg4.y = v45
+                                arg4.z = v47
+                            }
+                        }
+                    } else {
+                        arg4.x = v28
+                        arg4.y = v45
+                        arg4.z = v47
+                    }
+                    if v49 {
+                        arg5.x = ((v2 * v50) + arg2.x)
+                        arg5.y = ((v1 * v50) + arg2.y)
+                        arg5.z = ((v3 * v50) + arg2.z)
+                    } else {
+                        arg5.x = v51
+                        arg5.y = v58
+                        arg5.z = v59
+                    }
+                } else {
+                    arg4.x = v28
+                    arg4.y = v45
+                    arg4.z = v47
+                    if v56 {
+                        arg5.x = ((v2 * v57) + arg2.x)
+                        arg5.y = ((v1 * v57) + arg2.y)
+                        arg5.z = ((v3 * v57) + arg2.z)
+                    } else {
+                        arg5.x = v51
+                        arg5.y = v58
+                        arg5.z = v59
+                    }
+                }
+            } else {
+                arg5.x = v51
+                arg5.y = v58
+                arg5.z = v59
+                if v32 {
+                    if v33 {
+                        if v26 {
+                            arg4.x = ((v5 * v27) + arg0.x)
+                            arg4.y = ((v6 * v27) + arg0.y)
+                            arg4.z = ((v7 * v27) + arg0.z)
+                        } else {
+                            arg4.x = v28
+                            arg4.y = v45
+                            arg4.z = v47
+                        }
+                    } else {
+                        if v34 {
+                            arg4.x = ((v5 * v35) + arg0.x)
+                            arg4.y = ((v6 * v35) + arg0.y)
+                            arg4.z = ((v7 * v35) + arg0.z)
+                        } else {
+                            arg4.x = v28
+                            arg4.y = v45
+                            arg4.z = v47
+                        }
+                    }
+                } else {
+                    arg4.x = v28
+                    arg4.y = v45
+                    arg4.z = v47
+                }
+            }
+        }
+    } else {
+        if v41 {
+            if v42 {
+                if v24 {
+                    if v25 {
+                        arg4.x = v44
+                        arg4.y = v46
+                        arg4.z = v48
+                    } else {
+                        if v29 {
+                            arg4.x = ((v5 * v30) + arg0.x)
+                            arg4.y = ((v6 * v30) + arg0.y)
+                            arg4.z = ((v7 * v30) + arg0.z)
+                        } else {
+                            arg4.x = v28
+                            arg4.y = v45
+                            arg4.z = v47
+                        }
+                    }
+                } else {
+                    arg4.x = v28
+                    arg4.y = v45
+                    arg4.z = v47
+                }
+                if v49 {
+                    arg5.x = ((v2 * v50) + arg2.x)
+                    arg5.y = ((v1 * v50) + arg2.y)
+                    arg5.z = ((v3 * v50) + arg2.z)
+                } else {
+                    arg5.x = v51
+                    arg5.y = v58
+                    arg5.z = v59
+                }
+            } else {
+                arg4.x = v28
+                arg4.y = v45
+                arg4.z = v47
+                if v56 {
+                    arg5.x = ((v2 * v57) + arg2.x)
+                    arg5.y = ((v1 * v57) + arg2.y)
+                    arg5.z = ((v3 * v57) + arg2.z)
+                } else {
+                    arg5.x = v51
+                    arg5.y = v58
+                    arg5.z = v59
+                }
+            }
+        } else {
+            arg5.x = v51
+            arg5.y = v58
+            arg5.z = v59
+            if v32 {
+                if v33 {
+                    arg4.x = v44
+                    arg4.y = v46
+                    arg4.z = v48
+                } else {
+                    if v34 {
+                        arg4.x = ((v5 * v35) + arg0.x)
+                        arg4.y = ((v6 * v35) + arg0.y)
+                        arg4.z = ((v7 * v35) + arg0.z)
+                    } else {
+                        arg4.x = v28
+                        arg4.y = v45
+                        arg4.z = v47
+                    }
+                }
+            } else {
+                arg4.x = v28
+                arg4.y = v45
+                arg4.z = v47
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe FMath::SegmentPlaneIntersection
+pub fn FMath.segment_plane_intersection(arg0: FVector, arg1: FVector, arg2: FPlane, mut arg3: FVector) -> bool {
+    let v1 = (arg1.x - arg0.x)
+    let v2 = (arg1.y - arg0.y)
+    let v3 = (arg1.z - arg0.z)
+    let v4 = ((arg2.w - (((arg2.y * arg0.y) + (arg2.x * arg0.x)) + (arg2.z * arg0.z))) / (((arg2.x * v1) + (arg2.y * v2)) + (arg2.z * v3)))
+    let v5 = ((-0.0001f32) < v4)
+    let v6 = (1.0001f32 <= v4)
+    if v5 {
+        if !v6 {
+            arg3.x = ((v1 * v4) + arg0.x)
+            arg3.y = ((v2 * v4) + arg0.y)
+            arg3.z = ((v3 * v4) + arg0.z)
+        }
+    }
+    (v5 && !v6)
+}
+
+/// @derived ShooterGame.exe FNameEntry::GetAnsiName
+pub fn FNameEntry.get_ansi_name(this: FNameEntry) -> u64 {
+    ark_place(1, 16)
+}
+
+/// @derived ShooterGame.exe FPointerEvent::GetWheelDelta
+pub fn FPointerEvent.get_wheel_delta(this: FPointerEvent) -> f32 {
+    this.wheel_or_gesture_delta_y
+}
+
+/// @derived ShooterGame.exe FPreviewScene::ConstructionValues::AllowAudioPlayback
+pub fn FPreviewScene_ConstructionValues.allow_audio_playback(mut this: FPreviewScene_ConstructionValues, arg0: bool) -> u64 {
+    this.b_allow_audio_playback = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FPreviewScene::ConstructionValues::ShouldCreateFXSystem
+pub fn FPreviewScene_ConstructionValues.should_create_fx_system(mut this: FPreviewScene_ConstructionValues, arg0: bool) -> u64 {
+    this.b_should_create_fx_system = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FPreviewScene::ConstructionValues::ShouldSimulatePhysics
+pub fn FPreviewScene_ConstructionValues.should_simulate_physics(mut this: FPreviewScene_ConstructionValues, arg0: bool) -> u64 {
+    this.b_should_simulate_physics = arg0
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FRawStaticIndexBuffer::GetArrayView
+pub fn FRawStaticIndexBuffer.get_array_view(this: FRawStaticIndexBuffer) -> FIndexArrayView {
+    FIndexArrayView { untyped_index_data: this.index_storage_allocator_instance_data, num_indices: (if this.b32_bit { ((((if (this.index_storage_array_num < 0i32) { -1i8 } else { 0i8 }).to_u8().to_u32().wrapping_add(this.index_storage_array_num.to_u32()) >> 2u32) << 2u32).to_i32() >> 2i32) } else { (((this.index_storage_array_num.to_u32().wrapping_sub((if (this.index_storage_array_num < 0i32) { -1i32 } else { 0i32 }).to_u32()) >> 1u32) << 1u32).to_i32() >> 1i32) }), b32_bit: this.b32_bit }
+}
+
+/// @derived ShooterGame.exe FReply::IsEventHandled
+pub fn FReply.is_event_handled(this: FReply) -> bool {
+    this.b_is_handled
+}
+
+/// @derived ShooterGame.exe FReply::ReleaseMouseCapture
+pub fn FReply.release_mouse_capture(mut this: FReply) -> u64 {
+    this.b_release_mouse_capture = true
+    this.b_use_high_precision_mouse = false
+    ark_place(1, 0)
+}
+
+/// @derived ShooterGame.exe FSceneViewProjectionData::SetViewRectangle
+pub fn FSceneViewProjectionData.set_view_rectangle(mut this: FSceneViewProjectionData, arg0: FIntRect) {
+    this.view_rect_min_x = arg0.min_x
+    this.view_rect_min_y = arg0.min_y
+    this.view_rect_max_x = arg0.max_x
+    this.view_rect_max_y = arg0.max_y
+    this.constrained_view_rect_min_x = arg0.min_x
+    this.constrained_view_rect_min_y = arg0.min_y
+    this.constrained_view_rect_max_x = arg0.max_x
+    this.constrained_view_rect_max_y = arg0.max_y
+}
+
+/// @derived ShooterGame.exe SConstraintCanvas::GetCachedGeometry
+pub fn SConstraintCanvas.get_cached_geometry(this: SConstraintCanvas) -> FGeometry {
+    FGeometry { size_x: this.cached_geometry_size_x, size_y: this.cached_geometry_size_y, scale: this.cached_geometry_scale, absolute_position_x: this.cached_geometry_absolute_position_x, absolute_position_y: this.cached_geometry_absolute_position_y, position_x: this.cached_geometry_position_x, position_y: this.cached_geometry_position_y, accumulated_render_transform_m_m_0: this.cached_geometry_accumulated_render_transform_m_m_0, accumulated_render_transform_m_m_1: this.cached_geometry_accumulated_render_transform_m_m_1, accumulated_render_transform_m_m_2: this.cached_geometry_accumulated_render_transform_m_m_2, accumulated_render_transform_m_m_3: this.cached_geometry_accumulated_render_transform_m_m_3, accumulated_render_transform_trans_x: this.cached_geometry_accumulated_render_transform_trans_x, accumulated_render_transform_trans_y: this.cached_geometry_accumulated_render_transform_trans_y }
+}
+
+/// @derived ShooterGame.exe UCharacterViewPanelWidget::GetPreviewWidget
+pub fn UCharacterViewPanelWidget.get_preview_widget(this: UCharacterViewPanelWidget) -> u64 {
+    this.preview_widget
+}
+
+/// @derived ShooterGame.exe UContextMenu::GetActiveItem
+pub fn UContextMenu.get_active_item(this: UContextMenu) -> u64 {
+    this.active_item
+}
+
+/// @derived ShooterGame.exe UContextMenu::InitializeMe
+pub fn UContextMenu.initialize_me(mut this: UContextMenu, arg0: u64, arg1: u64, arg2: u64) {
+    this.parent_menu_anchor = arg1
+    this.parent_context_widget = arg2
+    this.parent_context_menu = arg0
+}
+
+/// @derived ShooterGame.exe UDataListEntryButton_HostSession::GetButton
+pub fn UDataListEntryButton_HostSession.get_button(this: UDataListEntryButton_HostSession) -> u64 {
+    this.button
+}
+
+/// @derived ShooterGame.exe UDataListEntryButton_HostSession::GetSaveDataButton
+pub fn UDataListEntryButton_HostSession.get_save_data_button(this: UDataListEntryButton_HostSession) -> u64 {
+    this.delete_save_data_button
+}
+
+/// @derived ShooterGame.exe UDataListEntryButton_HostSession::GetServerDataButton
+pub fn UDataListEntryButton_HostSession.get_server_data_button(this: UDataListEntryButton_HostSession) -> u64 {
+    this.delete_server_data_button
+}
+
+/// @derived ShooterGame.exe UDataListEntryButton_ListSession::GetButton
+pub fn UDataListEntryButton_ListSession.get_button(this: UDataListEntryButton_ListSession) -> u64 {
+    this.button
+}
+
+/// @derived ShooterGame.exe UDataListEntryButton_MainMenu::GetButton
+pub fn UDataListEntryButton_MainMenu.get_button(this: UDataListEntryButton_MainMenu) -> u64 {
+    this.button
+}
+
+/// @derived ShooterGame.exe UDataListEntryEngramList::GetEngramLevel
+pub fn UDataListEntryEngramList.get_engram_level(this: UDataListEntryEngramList) -> i32 {
+    this.engram_level
+}
+
+/// @derived ShooterGame.exe UDataListEntryEngramList::IsFull
+pub fn UDataListEntryEngramList.is_full(this: UDataListEntryEngramList) -> bool {
+    !(this.entry_count < this.widget_limit)
+}
+
+/// @derived ShooterGame.exe UDataListEntryWidget::GetDataListButton
+pub fn UDataListEntryWidget.get_data_list_button(this: UDataListEntryWidget) -> u64 {
+    this.my_data_list_button
+}
+
+/// @derived ShooterGame.exe UDinoListButtonWidget::GetButton
+pub fn UDinoListButtonWidget.get_button(this: UDinoListButtonWidget) -> u64 {
+    this.button
+}
+
+/// @derived ShooterGame.exe UDinoListButtonWidget::GetDinoInfo
+pub fn UDinoListButtonWidget.get_dino_info(this: UDinoListButtonWidget) -> u64 {
+    ark_place(1, 1384)
+}
+
+/// @derived ShooterGame.exe UDinoListButtonWidget::IsValidForUpload
+pub fn UDinoListButtonWidget.is_valid_for_upload(this: UDinoListButtonWidget) -> bool {
+    this.b_is_ready_to_upload
+}
+
+/// @derived ShooterGame.exe UGameUserSettings::GetScreenResolution
+pub fn UGameUserSettings.get_screen_resolution(this: UGameUserSettings) -> FIntPoint {
+    FIntPoint { x: this.resolution_size_x.to_i32(), y: this.resolution_size_y.to_i32() }
+}
+
+/// @derived ShooterGame.exe UGameUserSettings::SetFullscreenMode
+pub fn UGameUserSettings.set_fullscreen_mode(mut this: UGameUserSettings, arg0: u32) {
+    if arg0 == 0u32 {
+        this.fullscreen_mode = 0i32
+    } else {
+        if arg0.wrapping_add(0xffffffffu32) == 0u32 {
+            this.fullscreen_mode = 1i32
+        } else {
+            if arg0.wrapping_add(0xffffffffu32) == 2u32 {
+                this.fullscreen_mode = 3i32
+            } else {
+                this.fullscreen_mode = 2i32
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe UGameUserSettings::SetScreenResolution
+pub fn UGameUserSettings.set_screen_resolution(mut this: UGameUserSettings, arg0: FIntPoint) {
+    this.resolution_size_x = arg0.x.to_u32()
+    this.resolution_size_y = arg0.y.to_u32()
+}
+
+/// @derived ShooterGame.exe UInventoryArkCreaturesPanel::GetParentPrimalUI
+pub fn UInventoryArkCreaturesPanel.get_parent_primal_ui(this: UInventoryArkCreaturesPanel) -> u64 {
+    this.inventory_ui
+}
+
+/// @derived ShooterGame.exe UInventoryPanelWidget::GetArkCreaturesPanel
+pub fn UInventoryPanelWidget.get_ark_creatures_panel(this: UInventoryPanelWidget) -> u64 {
+    this.ark_creatures_panel
+}
+
+/// @derived ShooterGame.exe UInventoryPanelWidget::GetCraftingDataList
+pub fn UInventoryPanelWidget.get_crafting_data_list(this: UInventoryPanelWidget) -> u64 {
+    this.crafting_data_list
+}
+
+/// @derived ShooterGame.exe UInventoryPanelWidget::GetCreaturesTabButton
+pub fn UInventoryPanelWidget.get_creatures_tab_button(this: UInventoryPanelWidget) -> u64 {
+    this.creatures_button
+}
+
+/// @derived ShooterGame.exe UInventoryPanelWidget::GetInventoryDataList
+pub fn UInventoryPanelWidget.get_inventory_data_list(this: UInventoryPanelWidget) -> u64 {
+    this.inventory_data_list
+}
+
+/// @derived ShooterGame.exe UInventoryPanelWidget::GetParentPrimalUI
+pub fn UInventoryPanelWidget.get_parent_primal_ui(this: UInventoryPanelWidget) -> u64 {
+    this.inventory_ui
+}
+
+/// @derived ShooterGame.exe UInventoryPanelWidget::GetSearchTextBox
+pub fn UInventoryPanelWidget.get_search_text_box(this: UInventoryPanelWidget) -> u64 {
+    this.search_text_box
+}
+
+/// @derived ShooterGame.exe UInventoryPanelWidget::GetSortMenuButton
+pub fn UInventoryPanelWidget.get_sort_menu_button(this: UInventoryPanelWidget) -> u64 {
+    this.sort_menu_button
+}
+
+/// @derived ShooterGame.exe UInventoryPanelWidget::GetTooltipToggleButton
+pub fn UInventoryPanelWidget.get_tooltip_toggle_button(this: UInventoryPanelWidget) -> u64 {
+    this.tooltip_toggle_button
+}
+
+/// @derived ShooterGame.exe UInventoryStatsPanel::GetParentPrimalUI
+pub fn UInventoryStatsPanel.get_parent_primal_ui(this: UInventoryStatsPanel) -> u64 {
+    this.inventory_ui
+}
+
+/// @derived ShooterGame.exe UInventoryStatsPanel::GetPlayerStatsPanel
+pub fn UInventoryStatsPanel.get_player_stats_panel(this: UInventoryStatsPanel) -> u64 {
+    this.player_stats_panel
+}
+
+/// @derived ShooterGame.exe UInventoryStatsPanel::GetRemoteStatsPanel
+pub fn UInventoryStatsPanel.get_remote_stats_panel(this: UInventoryStatsPanel) -> u64 {
+    this.remote_stats_panel
+}
+
+/// @derived ShooterGame.exe UMissionBiomeCompletionWidget::GetButton
+pub fn UMissionBiomeCompletionWidget.get_button(this: UMissionBiomeCompletionWidget) -> u64 {
+    this.button
+}
+
+/// @derived ShooterGame.exe UMissionListEntryWidget::GetButton
+pub fn UMissionListEntryWidget.get_button(this: UMissionListEntryWidget) -> u64 {
+    this.button
+}
+
+/// @derived ShooterGame.exe UMissionListEntryWidget::GetDistanceToDispatcher
+pub fn UMissionListEntryWidget.get_distance_to_dispatcher(this: UMissionListEntryWidget) -> f32 {
+    this.distance_to_dispatcher
+}
+
+/// @derived ShooterGame.exe UMissionListEntryWidget::SetDistanceToDispatcher
+pub fn UMissionListEntryWidget.set_distance_to_dispatcher(mut this: UMissionListEntryWidget, arg0: f32) {
+    this.distance_to_dispatcher = arg0
+}
+
+/// @derived ShooterGame.exe UMissionRequirementEntryWidget::SetCustomTag
+pub fn UMissionRequirementEntryWidget.set_custom_tag(mut this: UMissionRequirementEntryWidget, arg0: u64) {
+    this.custom_tag = arg0
+}
+
+/// @derived ShooterGame.exe UPaintingTexture::MarkForSaving
+pub fn UPaintingTexture.mark_for_saving(mut this: UPaintingTexture) {
+    this.b_needs_saving = true
+}
+
+/// @derived ShooterGame.exe UPrimalSubMenuUI::GetParentHub
+pub fn UPrimalSubMenuUI.get_parent_hub(this: UPrimalSubMenuUI) -> u64 {
+    this.parent_hub_ui
+}
+
+/// @derived ShooterGame.exe UPrimalUI::CacheSplitScreenValues
+pub fn UPrimalUI.cache_split_screen_values(mut this: UPrimalUI) {
+    this.org_render_transform_pivot_y = this.render_transform_pivot_y
+    this.org_render_transform_translation_y = this.render_transform_translation_y
+    this.org_render_transform_scale_x = this.render_transform_scale_x
+    this.org_render_transform_scale_y = this.render_transform_scale_y
+}
+
+/// @derived ShooterGame.exe UPrimalUI::GetParentPrimalUI#1
+pub fn UPrimalUI.get_parent_primal_ui_1(this: UPrimalUI) -> u64 {
+    0u64
+}
+
+/// @derived ShooterGame.exe UPrimalUI::InitForObjects
+pub fn UPrimalUI.init_for_objects(this: UPrimalUI, arg0: u64, arg1: u64, arg2: u32, arg3: u32) {}
+
+/// @derived ShooterGame.exe UPrimalUI::OnGamepadActiveChanged
+pub fn UPrimalUI.on_gamepad_active_changed(mut this: UPrimalUI, arg0: bool) {
+    this.b_cached_is_gamepad_active = arg0
+}
+
+/// @derived ShooterGame.exe UPrimalUI::OnHoldSelectButton
+pub fn UPrimalUI.on_hold_select_button(mut this: UPrimalUI) {
+    this.b_is_holding_select_button = true
+}
+
+/// @derived ShooterGame.exe UShooterGameUserSettings::BPGetScreenResolution
+pub fn UShooterGameUserSettings.bp_get_screen_resolution(this: UShooterGameUserSettings, mut heard: Heard) -> FIntPoint {
+    heard.call(">UGameUserSettings::GetScreenResolution(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(2, 0))})")
+    FIntPoint { x: this.resolution_size_x.to_i32(), y: this.resolution_size_y.to_i32() }
+}
+
+/// @derived ShooterGame.exe UShooterGameUserSettings::GetAmbientSoundVolume
+pub fn UShooterGameUserSettings.get_ambient_sound_volume(this: UShooterGameUserSettings) -> f32 {
+    this.ambient_sound_volume
+}
+
+/// @derived ShooterGame.exe UShooterGameUserSettings::GetMasterAudioVolume
+pub fn UShooterGameUserSettings.get_master_audio_volume(this: UShooterGameUserSettings) -> f32 {
+    this.master_audio_volume
+}
+
+/// @derived ShooterGame.exe UShooterGameUserSettings::GetQualityLevelPostprocessing
+pub fn UShooterGameUserSettings.get_quality_level_postprocessing(this: UShooterGameUserSettings) -> i32 {
+    this.scalability_quality_post_process_quality
+}
+
+/// @derived ShooterGame.exe USizeBox::GetMaxDesiredHeight
+pub fn USizeBox.get_max_desired_height(this: USizeBox, arg0: u64, mut arg0_at: f32) -> bool {
+    if arg0 != 0u64 {
+        arg0_at = this.max_desired_height
+    }
+    this.b_override_max_desired_height
+}
+
+/// @derived ShooterGame.exe UStatWidget::GetUpgradeButton
+pub fn UStatWidget.get_upgrade_button(this: UStatWidget) -> u64 {
+    this.stat_upgrade_button
+}
+
+/// @derived ShooterGame.exe UStatsPanelWidget_Character::GetEquipmentDataList
+pub fn UStatsPanelWidget_Character.get_equipment_data_list(this: UStatsPanelWidget_Character) -> u64 {
+    this.equipment_data_list_panel
+}
+
+/// @derived ShooterGame.exe UStatsPanelWidget_Structure::GetEquipmentDataList
+pub fn UStatsPanelWidget_Structure.get_equipment_data_list(this: UStatsPanelWidget_Structure) -> u64 {
+    this.equipment_data_list_panel
+}
+
+/// @derived ShooterGame.exe UStructurePaintingComponent::BeginBulkUpdates
+pub fn UStructurePaintingComponent.begin_bulk_updates(mut this: UStructurePaintingComponent) {
+    this.bulk_updating_counter = this.bulk_updating_counter.wrapping_add(1i32)
+}
+
+/// @derived ShooterGame.exe UTradeItemButtonWidget::GetButton
+pub fn UTradeItemButtonWidget.get_button(this: UTradeItemButtonWidget) -> u64 {
+    this.button
+}
+
+/// @derived ShooterGame.exe UTribeMemberButtonWidget::GetIndex
+pub fn UTribeMemberButtonWidget.get_index(this: UTribeMemberButtonWidget) -> i32 {
+    this.index
+}
+
+/// @derived ShooterGame.exe UTribeMemberButtonWidget::SetIndex
+pub fn UTribeMemberButtonWidget.set_index(mut this: UTribeMemberButtonWidget, arg0: i32) {
+    this.index = arg0
+}
+
+/// @derived ShooterGame.exe UUI_ClusterServersListSessions::GetGameSession
+pub fn UUI_ClusterServersListSessions.get_game_session(this: UUI_ClusterServersListSessions) -> u64 {
+    this.clusters_servers_list_game_session
+}
+
+/// @derived ShooterGame.exe UUI_ClusterServersListSessions::SetArkTributeLimits
+pub fn UUI_ClusterServersListSessions.set_ark_tribute_limits(mut this: UUI_ClusterServersListSessions, arg0: bool) {
+    this.b_limit_characters = arg0
+}
+
+/// @derived ShooterGame.exe UUI_DyeItem::IsErasing
+pub fn UUI_DyeItem.is_erasing(this: UUI_DyeItem, this_preview_widget: UUI_PreviewWidget, mut heard: Heard) -> bool {
+    heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(ark_place(1, 0))})")
+    (if this.b_cached_is_gamepad_active { this.gamepad_is_erasing } else { ((this.preview_widget != 0u64) && (this_preview_widget.b_right_mouse_button_down && (this_preview_widget.b_ctrl_down || this_preview_widget.b_left_shift_down))) })
+}
+
+/// @derived ShooterGame.exe UUI_DyeItem::IsGamepadMode
+pub fn UUI_DyeItem.is_gamepad_mode(this: UUI_DyeItem) -> bool {
+    this.b_cached_is_gamepad_active
+}
+
+/// @derived ShooterGame.exe UUI_DyeItem::IsPainting
+pub fn UUI_DyeItem.is_painting(this: UUI_DyeItem, this_preview_widget: UUI_PreviewWidget, mut heard: Heard) -> bool {
+    heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(ark_place(1, 0))})")
+    (if this.b_cached_is_gamepad_active { this.gamepad_is_painting } else { ((this.preview_widget != 0u64) && (this_preview_widget.b_left_mouse_button_down && !this_preview_widget.b_ctrl_down)) })
+}
+
+/// @derived ShooterGame.exe UUI_DyeItem::IsUsingThickStroke
+pub fn UUI_DyeItem.is_using_thick_stroke(this: UUI_DyeItem, this_preview_widget: UUI_PreviewWidget, mut heard: Heard) -> bool {
+    let v1 = (if this.b_cached_is_gamepad_active { this.gamepad_is_painting } else { ((this.preview_widget != 0u64) && (this_preview_widget.b_left_mouse_button_down && !this_preview_widget.b_ctrl_down)) })
+    heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(ark_place(1, 0))})")
+    if !this.b_cached_is_gamepad_active {
+        heard.call(">UUI_DyeItem::IsPainting(${heard.thing(ark_place(1, 0))})")
+        heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(ark_place(1, 0))})")
+        if !v1 {
+            heard.call(">UUI_DyeItem::IsErasing(${heard.thing(ark_place(1, 0))})")
+            heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(ark_place(1, 0))})")
+        }
+    }
+    (if this.b_cached_is_gamepad_active { this.gamepad_is_thick_stroke } else { (if v1 { this_preview_widget.b_left_shift_down } else { ((if this.b_cached_is_gamepad_active { this.gamepad_is_erasing } else { ((this.preview_widget != 0u64) && (this_preview_widget.b_right_mouse_button_down && (this_preview_widget.b_ctrl_down || this_preview_widget.b_left_shift_down))) }) && this_preview_widget.b_left_shift_down) }) })
+}
+
+/// @derived ShooterGame.exe UUI_DyeItem::WasErasingLastFrame
+pub fn UUI_DyeItem.was_erasing_last_frame(this: UUI_DyeItem, mut heard: Heard) -> bool {
+    heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(ark_place(1, 0))})")
+    (if this.b_cached_is_gamepad_active { this.gamepad_was_erasing_last_frame } else { this.b_was_right_mouse_button_down_last_frame })
+}
+
+/// @derived ShooterGame.exe UUI_DyeItem::WasPaintingLastFrame
+pub fn UUI_DyeItem.was_painting_last_frame(this: UUI_DyeItem, mut heard: Heard) -> bool {
+    heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(ark_place(1, 0))})")
+    (if this.b_cached_is_gamepad_active { this.gamepad_was_painting_last_frame } else { this.b_was_left_mouse_button_down_last_frame })
+}
+
+/// @derived ShooterGame.exe UUI_Hub::GetActiveSubMenu
+pub fn UUI_Hub.get_active_sub_menu(this: UUI_Hub) -> u64 {
+    this.active_sub_menu
+}
+
+/// @derived ShooterGame.exe UUI_Hub::GetButtonForSubMenu
+pub fn UUI_Hub.get_button_for_sub_menu(this: UUI_Hub, arg0: i32) -> u64 {
+    (if (6u32 < arg0.to_u32()) { 0u64 } else { (if (arg0 == 0i32) { this.inventory_menu_button } else { (if (arg0 == 1i32) { this.engrams_menu_button } else { (if (arg0 == 2i32) { this.tribe_manager_menu_button } else { (if (arg0 == 3i32) { this.tame_groups_menu_button } else { (if (arg0 == 4i32) { this.taming_list_button } else { (if (arg0 == 5i32) { this.survival_profile_menu_button } else { this.mission_list_menu_button }) }) }) }) }) }) })
+}
+
+/// @derived ShooterGame.exe UUI_Inventory::GetPlayerInventoryPanel
+pub fn UUI_Inventory.get_player_inventory_panel(this: UUI_Inventory) -> u64 {
+    this.player_inventory_panel
+}
+
+/// @derived ShooterGame.exe UUI_Inventory::GetRemoteInventoryPanel
+pub fn UUI_Inventory.get_remote_inventory_panel(this: UUI_Inventory) -> u64 {
+    this.remote_inventory_panel
+}
+
+/// @derived ShooterGame.exe UUI_Inventory::IsDataListOfType
+pub fn UUI_Inventory.is_data_list_of_type(this: UUI_Inventory, arg0: u64, arg1: i32, arg0_at: UDataListPanel) -> bool {
+    !((arg0 == 0u64) || ((arg1.to_u32() & arg0_at.my_data_list_type.to_u32()) == 0u32))
+}
+
+/// @derived ShooterGame.exe UUI_Inventory::IsShiftDown
+pub fn UUI_Inventory.is_shift_down(this: UUI_Inventory) -> bool {
+    this.b_is_shift_down
+}
+
+/// @derived ShooterGame.exe UUI_Inventory::RenameFolder
+pub fn UUI_Inventory.rename_folder(this: UUI_Inventory, arg0: u64) {}
+
+/// @derived ShooterGame.exe UUI_ListSessions::FindSessions
+pub fn UUI_ListSessions.find_sessions(mut this: UUI_ListSessions) {
+    this.b_find_sessions = true
+}
+
+/// @derived ShooterGame.exe UUI_ListSessions::OnCheckBoxChecked
+pub fn UUI_ListSessions.on_check_box_checked(mut this: UUI_ListSessions, arg0: bool, mut heard: Heard) {
+    heard.call(">UUI_ListSessions::FindSessions(${heard.thing(ark_place(1, 0))})")
+    this.b_find_sessions = true
+}
+
+/// @derived ShooterGame.exe UUI_MissionList::GetListOnlyInfo
+pub fn UUI_MissionList.get_list_only_info(this: UUI_MissionList, arg0: u64, arg1: u64, mut arg2: bool, mut arg3: bool, arg0_at: AMissionType, arg1_at: AMissionType) {
+    let was_arg2 = arg2
+    let was_arg3 = arg3
+    if arg0 != 0u64 {
+        arg2 = arg0_at.b_list_entry_only
+    }
+    if arg1 != 0u64 {
+        arg3 = arg1_at.b_list_entry_only
+    }
+}
+
+/// @derived ShooterGame.exe UUI_ProceduralSettings::SetHostSessionUI
+pub fn UUI_ProceduralSettings.set_host_session_ui(mut this: UUI_ProceduralSettings, arg0: u64) {
+    this.host_session_ui = arg0
+}
+
+/// @derived ShooterGame.exe UUI_SurvivorProfile::CategoryMatchesExplorerNote
+pub fn UUI_SurvivorProfile.category_matches_explorer_note(arg0: u8, arg1: FExplorerNoteEntry) -> bool {
+    !((8u32 < arg0.to_u32()) || (((arg0 == 0u8) || (arg0 == 8u8)) || !(if (arg0 == 1u8) { arg1.b_is_island } else { (if (arg0 == 2u8) { arg1.b_is_scorched_earth } else { (if (arg0 == 3u8) { arg1.b_is_aberration } else { (if (arg0 == 4u8) { arg1.b_is_extinction } else { (if (arg0 == 5u8) { arg1.b_is_genesis1 } else { (if (arg0 == 6u8) { arg1.b_is_genesis2 } else { arg1.b_is_aquatica }) }) }) }) }) })))
+}
+
+/// @derived ShooterGame.exe UUI_SurvivorProfile::GetProfileSettingsIndex#1
+pub fn UUI_SurvivorProfile.get_profile_settings_index_1(arg0: u32) -> i32 {
+    (if ((arg0 & 0x80000000u32) != 0u32) { (-1i32) } else { (if (17i32 < arg0.to_i32()) { (-1i32) } else { arg0.to_i32() }) })
+}
+
+/// @derived ShooterGame.exe UUI_SurvivorProfile::GetProfileSettingsIndex#2
+pub fn UUI_SurvivorProfile.get_profile_settings_index_2(arg0: u8) -> i32 {
+    (if (8i32 < arg0.to_u32().to_i32()) { (-1i32) } else { arg0.to_u32().to_i32().wrapping_add(17i32) })
+}
+
+/// @derived ShooterGame.exe UUI_SurvivorProfile::IsDisplayFull
+pub fn UUI_SurvivorProfile.is_display_full(this: UUI_SurvivorProfile) -> bool {
+    !((this.panel_slots_0 == (-1i32)) || ((this.panel_slots_1 == (-1i32)) || ((this.panel_slots_2 == (-1i32)) || (this.panel_slots_3 == (-1i32)))))
+}
+
+/// @derived ShooterGame.exe UUI_SurvivorProfile::IsPanelDisplayed
+pub fn UUI_SurvivorProfile.is_panel_displayed(this: UUI_SurvivorProfile, arg0: i32) -> bool {
+    ((this.panel_slots_0 == arg0) || ((this.panel_slots_1 == arg0) || ((this.panel_slots_2 == arg0) || (this.panel_slots_3 == arg0))))
+}
+
+/// @derived ShooterGame.exe UUI_SurvivorProfile::PopDisplay
+pub fn UUI_SurvivorProfile.pop_display(mut this: UUI_SurvivorProfile) {
+    let was_panel_slots_0 = this.panel_slots_0
+    let was_panel_slots_1 = this.panel_slots_1
+    let was_panel_slots_2 = this.panel_slots_2
+    let was_panel_slots_3 = this.panel_slots_3
+    let v1 = (was_panel_slots_3 == (-1i32))
+    let v2 = (was_panel_slots_2 == (-1i32))
+    let v3 = (was_panel_slots_1 == (-1i32))
+    if v1 {
+        if v2 {
+            if v3 {
+                if was_panel_slots_0 != (-1i32) {
+                    this.panel_slots_0 = (-1i32)
+                }
+            } else {
+                this.panel_slots_1 = (-1i32)
+            }
+        } else {
+            this.panel_slots_2 = (-1i32)
+        }
+    } else {
+        this.panel_slots_3 = (-1i32)
+    }
+}
+
+/// @derived ShooterGame.exe UUI_SurvivorProfile::SetFirstFitDisplay
+pub fn UUI_SurvivorProfile.set_first_fit_display(mut this: UUI_SurvivorProfile, arg0: i32) {
+    let was_panel_slots_0 = this.panel_slots_0
+    let was_panel_slots_1 = this.panel_slots_1
+    let was_panel_slots_2 = this.panel_slots_2
+    let was_panel_slots_3 = this.panel_slots_3
+    let v1 = (was_panel_slots_0 == (-1i32))
+    let v2 = (was_panel_slots_1 == (-1i32))
+    let v3 = (was_panel_slots_2 == (-1i32))
+    if v1 {
+        this.panel_slots_0 = arg0
+    } else {
+        if v2 {
+            this.panel_slots_1 = arg0
+        } else {
+            if v3 {
+                this.panel_slots_2 = arg0
+            } else {
+                if was_panel_slots_3 == (-1i32) {
+                    this.panel_slots_3 = arg0
+                }
+            }
+        }
+    }
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::GetSourceOfTextEntry
+pub fn UUI_TribeManager.get_source_of_text_entry(this: UUI_TribeManager) -> u32 {
+    this.source_of_text_entry
+}

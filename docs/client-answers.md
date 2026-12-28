@@ -31,7 +31,7 @@ struct with the fields it touches. `stock-answers/native_meaning.py` reads one f
 every function it calls, and `stock-answers/native_blood.py` writes what it means as Blood:
 
 ```
-/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles --why
+/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation drawing camera player network answering movement particles screen widget HUD --why
 ```
 
 The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
@@ -137,10 +137,21 @@ each object's starting fields and clocks, and checks each for writes after dispa
 flag to keep defaults out of the level. An unspecified world field fails the emulator input. This covers the
 standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
 
+ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
+creation and assignment routines connect the engine to this world and game instance. On the client,
+a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
+the fields on each object separately. This supplies no renderer, graphics card or operating-system replies.
+
 Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
 with the live receiver and table slot before the asker records the arguments. An unsupported alignment
 or unknown allocation stops the input. If the call grows an array field, its contents, capacity and storage
 identity are read while the allocation is still live and compared with the field after rollback.
+
+When a Blood native forwards a reference, use host.native_arg_ref(args, source, slot) or
+host.native_field_ref(id, field, offset, slot) while preparing the next call. Both return the actual value.
+The source index and destination slot start at zero and exclude the receiver. The offset comes from the
+field's PDB layout. The watcher carries the source through nested calls and checks the value at dispatch.
+Equal copies alone never establish an alias. A changed value or a missing source invalidates the trace.
 
 A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
 register through copies and stack slots. If the function addresses one contiguous range at constant offsets,

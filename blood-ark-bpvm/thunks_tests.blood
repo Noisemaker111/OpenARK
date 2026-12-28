@@ -792,6 +792,21 @@ test "a weapon says whether it can reload, and an item whether it may be dropped
     assert kept == .Some(.Bool(false))
 }
 
+test "a script reads an item's name with its kind of recipe in front" {
+    let host = ArkNativeHost.new()
+    let item = host.memory.spawn_object("Rifle", "PrimalItem")
+    host.keep(item, "DescriptiveNameBase", .Str("Tek Rifle"))
+    let (plain, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert plain == .Some(.Str("Tek Rifle"))
+    host.keep(item, "bIsBlueprint", .Bool(true))
+    let (drawing, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert drawing == .Some(.Str("Blueprint: Tek Rifle"))
+    host.keep(item, "bIsEngram", .Bool(true))
+    host.keep(item, "bTekItem", .Bool(true))
+    let (learnt, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemShortName", [])?
+    assert learnt == .Some(.Str("Tekgram: Tek Rifle"))
+}
+
 test "taking a change off a survivor ends it and what it said, and leaves the others" {
     let host = ArkNativeHost.new()
     let health = host.memory.spawn_object("Health", "PrimalCharacterStatusComponent")
@@ -959,4 +974,21 @@ test "a shot spends its rounds, and a throw is followed as far as it goes" {
         assert std.f32.abs(out[3].as_vector().x - x) < 60.0f32
         if !blocked { assert std.f32.abs(out[4].as_f32() - at) < 0.0001f32 }
     }
+}
+
+test "FindService looks only in the active tree and takes its first matching service" {
+    let host = ArkNativeHost.new()
+    let controller = host.memory.spawn_object("controller", "Dino_AIController_BP_C")
+    let first = host.memory.spawn_object("First_2", "Look_C")
+    let second = host.memory.spawn_object("Second_3", "Check_C")
+    let nested = host.memory.spawn_object("Inner_4", "Seek@-Game-Other-Seek_C")
+    let _ = host.memory.try_set_property(first, "NodeName", .Str("Watch"))
+    let _ = host.memory.try_set_property(second, "NodeName", .Str("watch"))
+    let _ = host.memory.try_set_property(nested, "NodeName", .Str(""))
+    host.bt_services.insert(controller.id, [[first, second]])
+    assert host.tree_node_named(.Some(controller), [.Str("WATCH")]) == .Some(first)
+    host.bt_services.insert(controller.id, [[first, second], [nested]])
+    assert host.tree_node_named(.Some(controller), [.Str("WATCH")]).is_none()
+    assert host.tree_node_named(.Some(controller), [.Str("seek_C")]) == .Some(nested)
+    assert host.tree_node_named(.Some(controller), [.Str("Inner_4")]).is_none()
 }

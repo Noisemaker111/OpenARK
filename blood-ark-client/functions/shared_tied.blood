@@ -1317,6 +1317,32 @@ priv fn shared_tied_4(function: str, mut f: Frame) -> bool {
             let given = UVictoryCore.is_distance_less_than(arg0, arg1, arg2)
             f.give(if given { "T" } else { "F" })
         }
+        "UWorld::GetDeltaSeconds" => {
+            let this = UWorld { delta_time_seconds: f.f32(["this.DeltaTimeSeconds"]) }
+            let given = UWorld.get_delta_seconds(this)
+            f.give(f.heard.f32(given))
+        }
+        "UWorld::GetGameInstance" => {
+            let this = UWorld { owning_game_instance: f.thing(["this.OwningGameInstance"]) }
+            let given = UWorld.get_game_instance(this)
+            f.give(f.heard.thing(given))
+        }
+        "UWorld::GetNetDriver" => {
+            let this = UWorld { net_driver: f.thing(["this.NetDriver"]) }
+            let given = UWorld.get_net_driver(this)
+            f.give(f.heard.thing(given))
+        }
+        "UWorld::GetTimeSeconds" => {
+            let this = UWorld { time_seconds: f.f64(["this.TimeSeconds"]) }
+            let given = UWorld.get_time_seconds(this)
+            f.give(f.heard.f64(given))
+        }
+        "UWorld::TimeSince" => {
+            let this = UWorld { time_seconds: f.f64(["this.TimeSeconds"]) }
+            let arg0 = f.f64(["arg0"])
+            let given = UWorld.time_since(this, arg0)
+            f.give(f.heard.f64(given))
+        }
         _ => return false
     }
     true

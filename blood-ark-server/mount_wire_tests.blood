@@ -363,7 +363,7 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     assert melee_capsule_contact(back, across, Vec3.zero(), capsule, 0.0f32).is_none()
     assert hit_shapes_entry(phiomia, Vec3.zero(), 0.0f32, Vec3.new(0.0f32, -1000.0f32, 600.0f32), across, 0.0f32).is_none()
     let dodo = load_hit_shapes(srv.dino_registry.roots.clone(), "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP")
-    let (dart, _) = load_creature_profile(srv.dino_registry.roots.clone(), 0u32, "/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjDart_Tranq")
+    let dart = load_creature_profile(srv.dino_registry.roots.clone(), 0u32, "/Game/PrimalEarth/CoreBlueprints/Projectiles/ProjDart_Tranq")
     // A dart is a ball, not a line: through the middle of a dodo's capsule a line misses its body and a dart strikes it.
     let middle = Vec3.new(0.0f32, -1000.0f32, 0.0f32)
     assert hit_shapes_entry(dodo, Vec3.zero(), 0.0f32, middle, across, 0.0f32).is_none()

@@ -9,8 +9,9 @@ pub struct SlowChange {
     /// Per point of damage, or a fixed amount.
     pub share: f32
     pub fixed: f32
-    /// Of a tamed creature's class maximum, in place of either; 0 for none.
+    /// Of a tamed creature's class maximum, in place of either, where it is `by_most`.
     pub of_most: f32
+    pub by_most: bool
     pub speed: f32
     /// `speed` is how many seconds it takes, not how much comes in one.
     pub in_seconds: bool
@@ -20,10 +21,44 @@ pub struct SlowChange {
     pub label: i32
     /// No more is added while those of its label still have this much to give.
     pub most: f32
+    /// It counts the blow as it was dealt, before armor and all else took their share.
+    pub as_dealt: bool
+    /// It sets the value, or what is added to it, and does not change it.
+    pub sets: bool
+    pub sets_more: bool
+    /// Whoever it works on cannot be tamed any more.
+    pub untameable: bool
+}
+
+/// How much of it there is and how fast it comes, for a blow of `asked` that took `damage`. `class_most` is the most of that
+/// value the class of a tamed victim gives it.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) UseAbsoluteDamageAmount, bIgnorePawnDamageAdjusters, DamageMultiplierAmountToAdd, bUsePercentualDamage, bSpeedToAddInSeconds
+fn SlowChange.comes_to(c: SlowChange, damage: f32, asked: f32, class_most: Option<f32>) -> (f32, f32) {
+    let amount = if c.fixed != 0.0f32 { c.fixed } else if c.as_dealt { asked } else { damage * c.share }
+    if c.by_most && class_most is .Some(most) { amount = c.of_most * most }
+    (amount, if c.in_seconds { std.f32.abs(amount) / c.speed } else { c.speed })
+}
+
+/// The package of the buff a damage type names for whom it hits; empty when they are none it is for. `owned` are survivors
+/// and what they tamed.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) BuffToGiveVictimCharacter, bOnlyGiveBuffToPlayer, bOnlyGiveBuffToPlayerOrTamed, bOnlyGiveBuffToDino
+fn buff_left(kind: ClassSettings, survivor: bool, owned: bool) -> str {
+    if kind.on("bOnlyGiveBuffToPlayerOrTamed") && !owned || kind.on("bOnlyGiveBuffToPlayer") && !survivor || kind.on("bOnlyGiveBuffToDino") && survivor { return "" }
+    package_of_class_path(kind.text("BuffToGiveVictimCharacter"))
+}
+
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue
+const STATUS_PLACES: [str; 12] = ["Health", "Stamina", "Torpidity", "Oxygen", "Food", "Water", "Temperature", "Weight", "MeleeDamageMultiplier", "SpeedMultiplier", "TemperatureFortitude", "CraftingSpeedMultiplier"]
+
+/// The number of a value a cooked file names; those past water nobody spends.
+/// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue
+priv fn status_place(name: str) -> u8 {
+    for i in 0..STATUS_PLACES.len() { if name.ends_with("::${STATUS_PLACES[i]}") { return i.to_u8() } }
+    STATUS_NONE
 }
 
 /// @derived ShooterGameServer.pdb UShooterDamageType DamageCharacterStatusValueModifiers ValueType, UseAbsoluteDamageAmount, DamageMultiplierAmountToAdd, SpeedToAdd, bSpeedToAddInSeconds, bContinueOnUnchangedValue, bResetExistingModifierDescriptionIndex, LimitExistingModifierDescriptionToMaxAmount, StatusValueModifierDescriptionIndex, bUsePercentualDamage, PercentualDamage
-priv fn load_slow_changes(roots: ArkMapRoots, package: str) -> Vec<SlowChange> needs { std.sys.Fs } {
+fn load_slow_changes(roots: ArkMapRoots, package: str) -> Vec<SlowChange> needs { std.sys.Fs } {
     let out = Vec.new<SlowChange>()
     let chain = Vec.new<ChainLink>()
     push_class_chain(roots, package, mut chain)
@@ -31,41 +66,39 @@ priv fn load_slow_changes(roots: ArkMapRoots, package: str) -> Vec<SlowChange> n
     let .Array { items } = v else { return out }
     for k in 0..items.len() {
         let .Struct { props } = items[k] else { continue }
-        let s = SlowChange { status: STATUS_NONE, share: 0.0f32, fixed: 0.0f32, of_most: 0.0f32, speed: 0.0f32, in_seconds: false, keeps_on: false, replaces: false, label: 0i32, most: 0.0f32 }
-        let percent = 0.0f32
-        let of_most = false
-        let sets = false
+        let s = SlowChange { status: STATUS_NONE, share: 0.0f32, fixed: 0.0f32, of_most: 0.0f32, by_most: false, speed: 0.0f32, in_seconds: false, keeps_on: false, replaces: false, label: 0i32, most: 0.0f32, as_dealt: false, sets: false, sets_more: false, untameable: false }
         for j in 0..props.props.len() {
             let p = props.props[j]
             let name = chain[c].pkg.name(p.name)
             let flag = if p.tag is .Bool { value: on } { on != 0u8 } else { false }
             if name == "ValueType" {
-                if p.value is .Enum { v: e } { s.status = status_named(chain[c].pkg.name(e)) } else if p.value is .Name { v: e } { s.status = status_named(chain[c].pkg.name(e)) }
+                if p.value is .Enum { v: e } { s.status = status_place(chain[c].pkg.name(e)) } else if p.value is .Name { v: e } { s.status = status_place(chain[c].pkg.name(e)) }
             }
             else if name == "UseAbsoluteDamageAmount" { s.fixed = if cooked_i32(p.value) is .Some(n) { n.to_f32() } else { 0.0f32 } }
             else if name == "DamageMultiplierAmountToAdd" { s.share = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "SpeedToAdd" { s.speed = cooked_f32(p.value) ?? 0.0f32 }
-            else if name == "PercentualDamage" { percent = cooked_f32(p.value) ?? 0.0f32 }
+            else if name == "PercentualDamage" { s.of_most = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "LimitExistingModifierDescriptionToMaxAmount" { s.most = cooked_f32(p.value) ?? 0.0f32 }
             else if name == "StatusValueModifierDescriptionIndex" { s.label = cooked_i32(p.value) ?? 0i32 }
             else if name == "bSpeedToAddInSeconds" { s.in_seconds = flag }
             else if name == "bContinueOnUnchangedValue" { s.keeps_on = flag }
             else if name == "bResetExistingModifierDescriptionIndex" { s.replaces = flag }
-            else if name == "bUsePercentualDamage" { of_most = flag }
-            else if name == "bSetValue" { sets = flag }
+            else if name == "bUsePercentualDamage" { s.by_most = flag }
+            else if name == "bSetValue" { s.sets = flag }
+            else if name == "bSetAdditionalValue" { s.sets_more = flag }
+            else if name == "bIgnorePawnDamageAdjusters" { s.as_dealt = flag }
+            else if name == "bMakeUntameable" { s.untameable = flag }
         }
-        // The two stun gauntlets set the walking speed, which their buff does here.
-        if s.status == STATUS_NONE || sets { continue }
-        if of_most { s.of_most = percent }
         out.push(s)
     }
     out
 }
 
-/// Starts what a blow of class `kind` that took `damage` goes on doing to `victim`.
+/// Starts what a blow of class `kind`, of `asked` damage, that took `damage` goes on doing to `victim`: first the buff it gives.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940), UPrimalCharacterStatusComponent::AddStatusValueModifier (0x00560f80), GetTotalStatusModifierDescriptionIndex (0x00560b20)
-fn ArkServer.leave_changes(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, kind: str) needs { std.sys.Fs } {
+fn ArkServer.leave_changes(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, asked: f32, kind: str) needs { std.sys.Fs } {
     if kind.is_empty() || damage <= 0.0f32 || srv.gameplay.is_dead[victim] != 0u8 { return }
+    srv.leave_buff(victim, attacker, damage, kind)
     if !srv.consumption.blows.contains(kind) {
         let read = load_slow_changes(srv.dino_registry.roots.clone(), kind)
         srv.consumption.blows.insert(kind.clone(), move read)
@@ -75,13 +108,37 @@ fn ArkServer.leave_changes(mut srv: ArkServer, victim: u64, attacker: i32, damag
     let changes = changes.clone()
     for k in 0..changes.len() {
         let c = changes[k]
-        let amount = if c.fixed != 0.0f32 { c.fixed } else { damage * c.share }
-        if c.of_most != 0.0f32 && srv.actors.kind[victim] != KIND_PLAYER && srv.gameplay.targeting_team[victim] > FIRST_OWNED_TEAM {
+        // The two stun gauntlets set the walking speed, which their buff does here.
+        if c.status > STATUS_WATER || c.sets { continue }
+        let class_most: Option<f32> = if c.by_most && srv.actors.kind[victim] != KIND_PLAYER && srv.gameplay.targeting_team[victim] > FIRST_OWNED_TEAM {
             let class = srv.species_stats.get_stats(srv.gameplay.species_id[victim])
-            amount = c.of_most * (if c.status == STATUS_HEALTH { class.max_health } else if c.status == STATUS_STAMINA { class.max_stamina } else if c.status == STATUS_TORPOR { class.max_torpor } else { srv.status_of(victim, c.status).1 })
-        }
-        let speed = if !c.in_seconds { c.speed } else if c.speed > 0.0f32 { std.f32.abs(amount) / c.speed } else { 0.0f32 }
+            .Some(if c.status == STATUS_HEALTH { class.max_health } else if c.status == STATUS_STAMINA { class.max_stamina } else if c.status == STATUS_TORPOR { class.max_torpor } else { srv.status_of(victim, c.status).1 })
+        } else { .None }
+        let (amount, speed) = c.comes_to(damage, asked, class_most)
         if amount == 0.0f32 || speed <= 0.0f32 { continue }
         srv.begin_change(PendingUse { actor: victim, status: c.status, left: amount, speed, stop_near: STATUS_NONE, by: attacker, keeps_on: c.keeps_on, label: c.label }, c.most, c.replaces)
     }
+}
+
+/// Gives `victim` the buff of a blow of class `kind`.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) APrimalBuff::AddBuff
+priv fn ArkServer.leave_buff(mut srv: ArkServer, victim: u64, attacker: i32, damage: f32, kind: str) needs { std.sys.Fs } {
+    let survivor = srv.actors.kind[victim] == KIND_PLAYER
+    let own = srv.class_book.find(srv.dino_registry.roots, kind)
+    let buff = buff_left(srv.class_book.classes[own], survivor, survivor || srv.gameplay.targeting_team[victim] > FIRST_OWNED_TEAM)
+    if buff.is_empty() || srv.buff_of_class(buff).is_none() { return }
+    let rt = srv.script_runtime()
+    let roots = srv.dino_registry.roots.clone()
+    let failed: Option<str> = try { rt.load_with_needs(roots, kind)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(kind)}", detail) }
+    let at = srv.script_body(mut rt, victim)
+    let object = srv.creature_scripts.bodies[at].object
+    let causer: Option<blood_ark_bpvm.ObjectId> = if attacker >= 0i32 && attacker.to_u64() < srv.gameplay.is_dead.len() { let k = srv.script_body(mut rt, attacker.to_u64()); .Some(srv.creature_scripts.bodies[k].object) } else { .None }
+    let blow = blood_ark_bpvm.Blow.plain(causer)
+    blow.kind = class_name_of(kind)
+    let class = rt.host.buff_of_blow(object, damage, blow, rt.host.memory.class_of_package(buff))
+    let _ = rt.host.add_buff(class, object, .None, causer)
+    srv.take_body_changes(mut rt, at)
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
 }

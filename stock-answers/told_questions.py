@@ -65,6 +65,8 @@ def told(w, rows):
     def one(package):
         kind = natives[package]
         w.cooked.read([package])
+        # A mission is asked about on the map it is played on.
+        a.set_global("GIsGenesis2Map", bytes([package.startswith("/Game/Genesis2/")]))
         actor = w.thing(kind, package)
         with rows.reading(STARTS, package, actor, kind, marks=STARTED_BY, unsaid=("PrimaryActorTick",)):
             a.set(w.world, "UWorld", "NetworkActors", bytes(16))
