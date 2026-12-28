@@ -205,7 +205,7 @@ class Ark:
         self.handlers, self.first_bytes = {}, {}
         self.traps = []
         self.why = None
-        self.calls = 0
+        self.calls = self.running = 0
         self._imports(image, raw, opt)
         uc.mem_write(BASE, bytes(image))
         data = next(s for s in self.sections if s[0] == ".data")
@@ -667,18 +667,19 @@ class Ark:
     # ---- calling -----------------------------------------------------------------------------------------------------
 
     def call(self, target, *args, returns="int"):
-        """Runs one ARK function. An int argument is a number or address, a float is a C++ float."""
+        """Runs one ARK function. An int argument is a number or address, a float is a C++ float. A handler may call one
+        too, while the function it answers waits: that one's registers, stack and record of changes stay its own."""
         address = target if isinstance(target, int) else BASE + self.rva(target)
         for _ in range(200):
             start = (self.mark(), list(self.rolls))
-            self.journal = []
+            waiting, self.journal = self.journal, []
             try:
                 return self._call(address, args, returns)
             except UnsetGlobal as e:
                 self._start_over(*start)
                 self._initialise(e)
             finally:
-                self.journal = None
+                self.journal = None if waiting is None else waiting + (self.journal or [])
         raise Unanswered(f"{target}: its globals never settle")
 
     def _initialise(self, e):
@@ -717,9 +718,13 @@ class Ark:
 
     def _call(self, address, args, returns):
         uc = self.uc
-        self.why = None
         self.calls += 1
-        rsp = STACK + STACK_SIZE - 0x10000
+        if self.running:
+            before = uc.context_save()
+            rsp = (uc.reg_read(X.UC_X86_REG_RSP) - 0x1000) & -16
+        else:
+            self.why = None
+            rsp = STACK + STACK_SIZE - 0x10000
         for k, a in enumerate(args):
             if isinstance(a, float):
                 raw = bits(a)
@@ -735,17 +740,24 @@ class Ark:
         uc.mem_write(rsp, struct.pack("<Q", end))
         uc.reg_write(X.UC_X86_REG_RSP, rsp)
         uc.reg_write(X.UC_X86_REG_MXCSR, 0x1F80)
+        self.running += 1
         try:
             uc.emu_start(address, end, count=0)
+            single, value = uc.reg_read(XMM[0]) & 0xFFFFFFFF, uc.reg_read(X.UC_X86_REG_RAX)
         except U.UcError as e:
-            raise self.why or Unanswered(f"{e} at {self.where()}") from None
+            self.why = self.why or Unanswered(f"{e} at {self.where()}")
+        finally:
+            self.running -= 1
+            if self.running:
+                uc.context_restore(before)
         if self.why:
-            raise self.why
+            # Whoever waits for this one goes on after a handler that takes the error as an answer.
+            why, self.why = self.why, None
+            raise why
         if returns == "float":
-            return struct.unpack("<f", struct.pack("<I", uc.reg_read(XMM[0]) & 0xFFFFFFFF))[0]
+            return struct.unpack("<f", struct.pack("<I", single))[0]
         if returns == "bool":
-            return bool(uc.reg_read(X.UC_X86_REG_RAX) & 0xFF)
-        value = uc.reg_read(X.UC_X86_REG_RAX)
+            return bool(value & 0xFF)
         if returns == "i32":
             return struct.unpack("<i", struct.pack("<I", value & 0xFFFFFFFF))[0]
         return value
