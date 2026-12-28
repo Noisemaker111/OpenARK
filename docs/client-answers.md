@@ -24,6 +24,22 @@ Run `bash tools/answer-families.sh` for the current table of families, functions
 `nothing of ours answers this yet` means the client has no function for that job: write it, then call it there. Never do
 the work inside `answer_like_ark`: it may only ask the code the client itself runs. `answers/` is what ARK said: never edit it.
 
+## Functions made from ARK's machine code
+
+`blood-ark-client/functions/` holds functions nobody writes by hand: getters, setters, constructors and small rules, each on a
+struct with the fields it touches. `stock-answers/native_meaning.py` reads one function's machine code whole, every branch and
+every function it calls, and `stock-answers/native_blood.py` writes what it means as Blood:
+
+```
+/var/tmp/stock-answers/venv/bin/python stock-answers/native_blood.py shared reading sky animation --why
+```
+
+The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
+the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing. A function
+it cannot read whole (a loop, a global that changes, a call through a table) is left out, never guessed. A check that ends ARK
+when it fails is taken as held. `native_own` in `stock_answers.blood` asks these first, then the script host: a new owner adds
+a line there.
+
 ## Asking functions by name in bulk
 
 With the executable and symbols in place (openark pdb client src FLinearColor::ToFColor), install LLVM's llvm-undname.

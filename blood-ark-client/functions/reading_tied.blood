@@ -292,11 +292,6 @@ priv fn reading_tied_1(function: str, mut f: Frame) -> bool {
             let given = FWindowsApplication.is_mouse_attached(this)
             f.give(if given { "T" } else { "F" })
         }
-        "UFont::GetDistanceFieldScreenSpaceScalar" => {
-            let this = UFont { font_data_object: f.thing(["this.FontData.Object"]) }
-            let given = UFont.get_distance_field_screen_space_scalar(this)
-            f.give(f.heard.f32(given))
-        }
         "UFont::GetFontScalingFactor" => {
             let this = UFont { scaling_factor: f.f32(["this.ScalingFactor"]) }
             let given = UFont.get_font_scaling_factor(this)

@@ -270,11 +270,6 @@ pub fn FWindowsApplication.is_mouse_attached(this: FWindowsApplication) -> bool 
     this.b_is_mouse_attached
 }
 
-/// @derived ShooterGame.exe UFont::GetDistanceFieldScreenSpaceScalar
-pub fn UFont.get_distance_field_screen_space_scalar(this: UFont) -> f32 {
-    std.f32.from_bits(this.font_data_object.to_u32())
-}
-
 /// @derived ShooterGame.exe UFont::GetFontScalingFactor
 pub fn UFont.get_font_scaling_factor(this: UFont) -> f32 {
     this.scaling_factor
