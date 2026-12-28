@@ -1016,7 +1016,10 @@ class Reader:
                 return None
         rva = to - BASE
         if rva not in self.p.names:
-            raise NotPlain("calls " + self.a.name_of(to))
+            target = self.a.name_of(to)
+            if target == "_purecall" or target.endswith("!_purecall"):
+                return None
+            raise NotPlain("calls " + target)
         name = self.p.names[rva][0]
         if name in ("FDebug::AssertFailed", "FError::LowLevelFatal", "_purecall"):
             return None

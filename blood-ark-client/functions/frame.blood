@@ -255,19 +255,25 @@ fn Frame.name(mut f: Frame, paths: Vec<str>) -> u64 {
 
 /// Resolves pointer hops (`this.Outer.OwningWorld.X` -> `this.world.X`) to the key stored in the frame.
 fn Frame.resolve(f: Frame, p: str) -> Option<str> {
+    f.resolve_hops(p, 8u64)
+}
+
+priv fn Frame.resolve_hops(f: Frame, p: str, depth: u64) -> Option<str> {
     if f.values.contains(p) { return .Some(p.clone()) }
+    if depth == 0u64 { return .None }
     let dot = p.len()
     while dot > 0u64 {
         dot -= 1u64
         if p.byte(dot) != '.' { continue }
         let holder = p[0u64..dot].clone().replace("*", "")
         let held = f.values.lookup(holder) ?? continue
-        if held == "@this;" {
+        if held == "@this;" && dot > 4u64 {
             let next = "this${p[dot..p.len()]}"
-            if f.values.contains(next) { return .Some(next) }
+            if next != p { return f.resolve_hops(next, depth - 1u64) }
         }
         if held.len() > 2u64 && f.named.contains(held[1u64..held.len() - 1u64].clone()) {
-            return f.resolve("this.${held[1u64..held.len() - 1u64]}${p[dot..p.len()]}")
+            let next = "this.${held[1u64..held.len() - 1u64]}${p[dot..p.len()]}"
+            if next != p { return f.resolve_hops(next, depth - 1u64) }
         }
     }
     if p.contains("*") {

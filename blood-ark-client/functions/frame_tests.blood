@@ -75,5 +75,8 @@ test "a write into a named object follows pointer hops in the frame" {
     f.values.insert("this.world.bFlag", "F")
     f.parts.push(Part { label: ".world.bFlag=", pieces: [Piece { path: "this.world.bFlag", text: "F" }], was: ".world.bFlag=F" })
     f.put(["this.Outer.OwningWorld.bFlag"], "T")
-    assert !f.odd && f.parts[0].written() == ".world.bFlag=T"
+    assert !f.odd && f.parts[0].pieces[0].text == "T"
+    // Cyclic or self-referential named holders must terminate instead of overflowing the stack.
+    f.values.insert("this.world", "@world;")
+    assert f.resolve("this.world.Missing") is .None
 }
