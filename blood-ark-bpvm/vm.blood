@@ -753,6 +753,8 @@ pub struct MemoryHost {
     uncompiled: Map<u64, (u64, i32)>
     /// The parts the construction script of each class makes, by the class's small name, for those that were asked for.
     parts: Map<str, Vec<MadePart>>
+    /// What its other scripts make parts of, by the class's small name: each goes by the name `AddComponent` asks for.
+    templates: Map<str, Vec<MadePart>>
     pub localized_strings: Map<str, str>
     pub print_log: Vec<str>
     pub trace_log: Vec<TraceEntry>
@@ -778,6 +780,7 @@ priv fn memory_host_empty() -> MemoryHost {
         choices: Map.new(),
         uncompiled: Map.new(),
         parts: Map.new(),
+        templates: Map.new(),
         localized_strings: Map.new(),
         print_log: [],
         trace_log: [],

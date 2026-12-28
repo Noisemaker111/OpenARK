@@ -158,13 +158,64 @@ fn made_parts(data: [u8]) -> Vec<MadePart> fails { LoaderError } {
         if pkg_class_of(pkg, pkg.exports[i]) != "SCS_Node" { continue }
         let node = placed_props(pkg, data, i)?
         let .Some(made) = object_at(value_of(node, "ComponentTemplate")) else { continue }
-        let all = placed_props(pkg, data, made)?
-        let set = Vec.new<PropertyEntry>()
-        // What names another object of the file is that file's own business.
-        for k in 0..all.len() { if all[k].val is .Object(_) { continue }; set.push(all[k].clone()) }
-        out.push(MadePart { name: value_of(node, "VariableName").as_str_value(), class: pkg_class_of(pkg, pkg.exports[made]), set: move set })
+        out.push(MadePart { name: value_of(node, "VariableName").as_str_value(), class: pkg_class_of(pkg, pkg.exports[made]), set: said_of_part(pkg, data, made)? })
     }
     out
+}
+
+/// What a file says of one of its things, but for what names another object of it: that is that file's own business.
+priv fn said_of_part(pkg: ParsedPkg, data: [u8], at: u64) -> Vec<PropertyEntry> fails { LoaderError } {
+    let all = placed_props(pkg, data, at)?
+    let set = Vec.new<PropertyEntry>()
+    for k in 0..all.len() { if all[k].val is .Object(_) { continue }; set.push(all[k].clone()) }
+    move set
+}
+
+/// What the scripts of the class at export `class` make parts of.
+/// @derived ShooterGameServer.pdb UBlueprintGeneratedClass ComponentTemplates
+fn added_parts(data: [u8], class: u64) -> Vec<MadePart> fails { LoaderError } {
+    let out = Vec.new<MadePart>()
+    let pkg = parse_pkg_header(data)?
+    pkg.keeps_places = true
+    let .Array(listed) = value_of(placed_props(pkg, data, class)?, "ComponentTemplates") else { return out }
+    for i in 0..listed.len() {
+        let .Some(at) = object_at(listed[i]) else { continue }
+        out.push(MadePart { name: pkg_name(pkg, pkg.exports[at].object_name), class: pkg_class_of(pkg, pkg.exports[at]), set: said_of_part(pkg, data, at)? })
+    }
+    out
+}
+
+/// A part a script makes from what its class, or one above it, lists by that name; nothing when none does.
+/// @derived ShooterGameServer.pdb AActor::AddComponent, AActor::CreateComponentFromTemplate
+fn ArkNativeHost.add_part(mut host: ArkNativeHost, whose: ObjectId, class: str, name: str, apart: bool, at: Transform) -> Option<ObjectId> {
+    let cur = ascii_lower(class)
+    let found: Option<MadePart> = .None
+    for _ in 0..64u64 {
+        if host.memory.templates.get_view(cur) is .Some(l) {
+            for i in 0..l.len() { if eq_ignore_ascii_case(l[i].name, name) { found = .Some(l[i].clone()) } }
+        }
+        if found.is_some() { break }
+        cur = class_super_lower(host.memory, cur) ?? return .None
+    }
+    let .Some(made) = found else { return .None }
+    let part = host.memory.spawn_object("${made.name} of ${whose.id}", made.class)
+    for k in 0..made.set.len() { host.keep(part, made.set[k].name, made.set[k].val.clone()) }
+    host.owners.insert(part.id, whose)
+    host.keep(part, "CachedOwner", .Object(.Some(whose)))
+    if !host.is_a(part, "SceneComponent") { return .Some(part) }
+    if host.held_flag(whose, "bRunningUserConstructionScript") { host.keep(part, "Mobility", .Byte(2u8)) }
+    let stands = at
+    if !apart {
+        if host.held(whose, "RootComponent").as_object() is .Some(root) {
+            host.keep(part, "AttachParent", .Object(.Some(root)))
+            stands = compose_transforms(at, host.get_actor_transform(whose))
+        } else { host.keep(whose, "RootComponent", .Object(.Some(part))) }
+    }
+    host.keep(part, "RelativeLocation", .Vector(at.translation))
+    host.keep(part, "RelativeRotation", .Rotator(quat_to_rotator(at.rotation)))
+    host.keep(part, "RelativeScale3D", .Vector(at.scale3d))
+    host.set_actor_transform(part, stands)
+    .Some(part)
 }
 
 /// Gives a thing just made the parts its class and those above it make, each in the variable of its name.
