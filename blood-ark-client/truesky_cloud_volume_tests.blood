@@ -81,8 +81,8 @@ test "the island's clouds give stock's constants" {
         let c = ts_cloud_constants(grid, now, 0.8618f32)
         assert(tc_near_all(
             [c.inverse_scales.0, c.inverse_scales.2, c.fractal_scale.0, c.fractal_scale.2, c.noise_3d_scale, c.eccentricity, c.alpha_sharpness, c.base_noise_factor],
-            [0.0000219f32, 0.0000909091f32, 0.0360735f32, 0.15f32, 0.0003846154f32, 0.87f32, 0.1f32, 0.5f32],
-        ) || tc_near(c.inverse_scales.0, 1.0f32 / 45740.0f32))
+            [1.0f32 / 45740.0f32, 0.0000909091f32, 0.0360735f32, 0.15f32, 0.0003846154f32, 0.87f32, 0.1f32, 0.5f32],
+        ))
         assert(tc_near(c.corner_pos.0, -22870.0f32) && std.f32.abs(c.corner_pos.1 - 49906.906f32) < 0.05f32 && tc_near(c.corner_pos.2, 2000.0f32))
         assert(tc_near(c.light_response.0, 0.25f32) && tc_near(c.light_response.1, 0.0358096f32) && tc_near(c.light_response.3, 1.0f32))
         assert(std.f32.abs(c.noise_3d_offset.1 - 0.0092125f32) < 0.00002f32)
