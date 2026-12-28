@@ -178,13 +178,16 @@ export function parsePackage(buf: Buffer, filePath?: string): ParsedPackage {
   if (tag !== PACKAGE_FILE_TAG) {
     throw new Error(`invalid uasset magic 0x${tag.toString(16)}${filePath ? ` (${filePath})` : ""}`);
   }
-  r.i32(); // legacyFileVersion
+  const legacyVersion = r.i32();
   r.i32(); // legacyUe3Version
   const ue4Version = r.i32();
   const licenseeVersion = r.i32();
   const customCount = r.i32();
   if (customCount < 0 || customCount > 2048) throw new Error(`invalid customCount ${customCount}`);
-  r.pos += customCount * 20;
+  for (let i = 0; i < customCount; i++) {
+    r.pos += 20; // guid, version
+    if (legacyVersion === -3) r.fstring(); // that format also names each entry (the server's cooked maps)
+  }
   const totalHeaderSize = r.i32();
   r.fstring(); // folderName
   const packageFlags = r.u32();
