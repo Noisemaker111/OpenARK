@@ -140,7 +140,7 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
         let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
         let types = ascii_lower_str((facts.lookup("type ${q.inputs[0]}") ?? "").split(" ")[0]).split(",")
         let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(n[2] != 0.0f32) } else { .None }
-        return .Some([n[4] * share_taken(rows, types, by_dino, n[3] != 0.0f32)])
+        return .Some([scripts_change(n[4] * share_taken(rows, types, by_dino, n[3] != 0.0f32), n, 5u64)])
     }
     if function == "APrimalTargetableActor::AdjustDamage" {
         let weapon = damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[3])
@@ -148,7 +148,7 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
         target.ancestry = ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ")
         let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
         for i in 0..rows.len() { target.adjusters.push(DamageAdjuster { type_package: rows[i].type_package.clone(), multiplier: rows[i].multiplier }) }
-        return .Some([structure_damage_of(weapon, target, n[2] != 0.0f32)])
+        return .Some([scripts_change(structure_damage_of(weapon, target, n[2] != 0.0f32), n, 4u64)])
     }
     if function == "APrimalDinoCharacter::GetRandomBaseLevel" || function.starts_with("UPrimalCharacterStatusComponent::") { return level_like_ark(function, q, n, facts) }
     if function == "UPrimalItem::GetSpoilingTime" { return .None }
@@ -164,8 +164,10 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
         let at_player = target == "Player" || target == "Asleep"
         // One `read_ai_attacks` leaves out is never used.
         if n[8] != 0.0f32 || n[26] == 0.0f32 || n[3] < 0.0f32 || n[2] <= 0.0f32 { return .Some([0.0f32]) }
+        // What the scripts said is part of the question.
+        if n[37] == 0.0f32 || n[38] == 0.0f32 { return .Some([0.0f32]) }
         let a = AttackSpec.none()
-        a.weight = n[2]
+        a.weight = if n[41] != -1.0f32 { n[42] } else if n[39] != -1.0f32 { n[40] } else { n[2] }
         a.range = n[3]
         a.min_range = n[4]
         a.interval = n[5]
@@ -189,6 +191,17 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
         return .Some([if picked.is_some() { 1.0f32 } else { 0.0f32 }])
     }
     .None
+}
+
+/// Damage after the scripts had their say, which the question carries from `at` on: what the damage type's was given and
+/// said, then the same of whoever is hit, who is asked last. -1 is one that was not asked.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage, APrimalTargetableActor::AdjustDamage call UShooterDamageType::BPAdjustDamage and APrimalCharacter::BPAdjustDamage
+priv fn scripts_change(damage: f32, n: Vec<f32>, at: u64) -> f32 {
+    let left = damage
+    if n[at] > 0.0f32 { left = left * (n[at + 1u64] / n[at]) }
+    if n[at + 2u64] == -1.0f32 { return left }
+    // One given another number than ours would be has nothing to say of ours.
+    if std.f32.abs(left - n[at + 2u64]) <= 0.00001f32 * std.f32.max(std.f32.abs(left), 1.0f32) { n[at + 3u64] } else { left }
 }
 
 /// A creature's cooked rows, as an answers file gives them: `type,multiplier` and whose hits each is for.
