@@ -138,7 +138,7 @@ test "damage builds aggro that packmates share by distance and that fades; a Rap
         let .Some(raptor) = load_dino_ai(roots, species_asset(SPECIES_RAPTOR).bp_package, load_team_rules(roots)) else { assert false; return }
         // Bite, Pounce and a roar that hurts nobody; the fourth entry is `bSkipAI`.
         assert raptor.attack_count == 3u8 && raptor.attacks[2].damage == 0.0f32 && raptor.attacks[0].damage == 15.0f32 && raptor.attacks[1].interval == 9.0f32 && raptor.attacks[0].anims > 0u8 && raptor.attacks[0].slot == 0u8
-        let ready: [f32; 16] = [0.0f32; 16]
+        let ready: [f32; 20] = [0.0f32; 20]
         // Pounce cooks `bSkipUntamed`: only a tame picks it, and not again inside its interval.
         assert choose_attack(raptor, ready, AttackScene { distance: 200.0f32, mode: MODE_WALKING, facing: 1.0f32, tamed: false, at_player: true, at_sleeper: false, at_wild: false, female: false }, 0.99f32) == .Some(0u64)
         assert choose_attack(raptor, ready, AttackScene { distance: 200.0f32, mode: MODE_WALKING, facing: 1.0f32, tamed: true, at_player: false, at_sleeper: false, at_wild: false, female: false }, 0.99f32) == .Some(1u64)
@@ -329,4 +329,16 @@ test "a hurt fighter runs once, and fights until its cooldown has passed" {
     gp.fear[1] = f
     react_to_hit(mut actors, mut gp, 1u64, 0i32, 1.0f32)
     assert gp.ai_state[1] == AI_STATE_FLEE
+}
+
+/// Each answer is one of ARK's own (`stock-answers/answers/in_reach.tsv`, `reached.tsv` ask it of every creature).
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::IsWithinAttackRangeAndCalculateBestAttack (0x005b8ac0), APrimalDinoAIController::CanLand (0x005c30b0)
+test "a creature measures its reach to the target's side, and a flyer sets down from as high as it looks" {
+    let level = reached_at(Vec3.zero(), Vec3.new(200.0f32, 0.0f32, 0.0f32), 45.0f32, 86.0f32, -1.0f32)
+    assert std.f32.abs(level.x - 155.0f32) < 0.01f32 && level.z == 0.0f32
+    // One far overhead is reached at the end of its body, not at its middle.
+    assert reached_at(Vec3.zero(), Vec3.new(0.0f32, 0.0f32, 500.0f32), 45.0f32, 86.0f32, -1.0f32).z == 414.0f32
+    assert std.f32.abs(reach_left(Vec3.zero(), level, 30.0f32) - 125.0f32) < 0.01f32
+    let f = FlightFacts.unread()
+    assert f.may_set_down(420.0f32) && !f.may_set_down(421.0f32)
 }

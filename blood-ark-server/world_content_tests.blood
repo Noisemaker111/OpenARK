@@ -272,3 +272,32 @@ priv fn save_and_reload_status(path: str) needs { std.sys.Fs, std.sys.Env, std.s
     assert back.gameplay.extra_level[0] == 7u16
     assert back.gameplay.speed_mult[0] == 1.5f32 && back.gameplay.crafting_skill_mult[0] == 1.25f32
 }
+
+@tag("game-files")
+test "a hand pick draws item IDs between yields and keeps a growing stack" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let folder = "/Game/PrimalEarth/CoreBlueprints/HarvestComponents"
+        let srv = ArkServer.new("Picking", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        srv.dino_registry.roots = roots.clone()
+        srv.respawns.roots = roots.clone()
+        let guid = srv.guid_cache.register_static_path("/Game/Maps/Grove.Grove.PersistentLevel.InstancedFoliageActor_0.Bush", Guid.zero())
+        let .Some(bush) = load_harvest_class(roots, "$folder/SeedHarvestComponent") else { assert false; return }
+        srv.harvest.classes.push(bush)
+        srv.harvest.components.insert(guid.val, 0i32)
+        let _ = srv.foliage.insert_raw(RawFoliageInstance {
+            component_guid: guid, instance_index: 0u32, x: 100.0f32, y: 0.0f32, z: 0.0f32,
+            scale: 1.0f32, harvest_scale: 1.0f32, kind: FOLIAGE_BUSH, blocking: 0u8, solid: FoliageSolid.none(),
+        }, 60.0f32)
+        srv.inventories.push(ActorInventory.new(0u64, NetworkGuid.invalid(), 0.0f32))
+        srv.harvest.seed = 9u64
+        let .Some(gain) = srv.pick_node_for(.Some(0u64), 0u64, ITEM_NONE, 1.0f32) else { assert false; return }
+        assert gain.items.len() == 4u64
+        assert gain.items[0].kind == ITEM_FIBER && gain.items[0].amount == 2u32
+        assert gain.items[0].new_stack == .Some(ItemNetId { item_id1: 591418176u32, item_id2: 763084800u32 })
+        assert gain.items[1].kind == ITEM_FIBER && gain.items[1].amount == 3u32 && gain.items[1].new_stack.is_none()
+        assert gain.items[2].kind == ITEM_FIBER && gain.items[2].amount == 4u32 && gain.items[2].new_stack.is_none()
+        assert gain.items[3].kind == ITEM_NARCOBERRY && gain.items[3].amount == 1u32
+        assert gain.items[3].new_stack == .Some(ItemNetId { item_id1: 533799232u32, item_id2: 837000640u32 })
+    }
+}

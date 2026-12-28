@@ -56,6 +56,7 @@ fn ServerBpRuntime.load_with_needs(mut rt: ServerBpRuntime, roots: ArkMapRoots, 
         for i in 0..loaded.super_packages.len() { todo.push(loaded.super_packages[i].clone()) }
         for i in 0..loaded.dep_packages.len() { todo.push(loaded.dep_packages[i].clone()) }
     }
+    rt.load_rift_tiers(roots)?
     if rt.read_animations(roots) is .Some(detail) { fail bperr(detail) }
     // What a script makes of any of them starts with what the game's own constructors say.
     for i in 0..todo.len() { rt.know_native_base(rt.host.memory.class_of_package(todo[i])) }
@@ -87,6 +88,15 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
         match srv.creature_scripts.species.get_view(slot) { .Some(kind) => (kind.class.clone(), kind.controller.clone()), .None => ("PrimalDinoCharacter", "PrimalDinoAIController") }
     }
     let object = rt.spawn_bp_actor(class, srv.dino_replicated_pos(i), .None)
+    // @derived ShooterGameServer.pdb ACharacter::ACharacter, UCapsuleComponent
+    // Component overlap callbacks receive the pawn's own collision cylinder.
+    let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i])
+    let capsule = rt.host.memory.spawn_object("CollisionCylinder", "CapsuleComponent")
+    rt.host.set_owner(capsule, object)
+    rt.host.keep(capsule, "CapsuleRadius", .Float(shape.radius))
+    rt.host.keep(capsule, "CapsuleHalfHeight", .Float(shape.half_height))
+    rt.host.keep(object, "CapsuleComponent", .Object(.Some(capsule)))
+    rt.host.keep(object, "RootComponent", .Object(.Some(capsule)))
     let controller = rt.host.memory.spawn_object("Controller_$key", mind)
     rt.host.controllers.insert(object.id, controller)
     rt.host.pawns.insert(controller.id, object)
@@ -199,6 +209,8 @@ fn ArkServer.place_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     if srv.creature_scripts.placed == srv.tick_count { return }
     srv.creature_scripts.placed = srv.tick_count
     let clock = rt.host.singleton_day_cycle
+    rt.host.keep(rt.host.singleton_game_state, "DayNumber", .Int(srv.day_number))
+    rt.host.keep(rt.host.singleton_game_state, "DayTime", .Float(srv.day_time_secs))
     let _ = rt.host.memory.try_set_property(clock, "CurrentTime", .Float(srv.day_time_secs))
     let _ = rt.host.memory.try_set_property(clock, "DayTimeStart", .Float(srv.day_clock.day_start))
     let _ = rt.host.memory.try_set_property(clock, "DayTimeEnd", .Float(srv.day_clock.day_end))
@@ -251,7 +263,9 @@ fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
                     if srv.creature_scripts.states.remove((b.object.id << 8u32) | slot) is .Some(state) { rt.host.destroy_actor(state) }
                 }
                 rt.host.drop_animated_body(b.object)
+                let capsule = rt.host.held(b.object, "CapsuleComponent").as_object()
                 rt.host.leave_world(b.object)
+                if capsule is .Some(part) { rt.host.destroy_actor(part) }
                 rt.host.leave_world(b.controller)
             }
         }
