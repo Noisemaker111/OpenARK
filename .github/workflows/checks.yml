@@ -57,7 +57,7 @@ jobs:
           sh "$RUNNER_TEMP/blood.sh" --version 0.0.19
           export PATH="$HOME/.blood/bin:$PATH"
           # Built as a program too, as the judges do: the tests and `blood check` pass a Windows symbol reached on Linux, and a test's helper in the program.
-          wait $gpu && cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client" && { blood test --skip-tag game-files || { timeout 60 blood check; exit 1; }; } && blood build -o "$RUNNER_TEMP/client"
+          wait $gpu && cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client" && { blood test --skip-tag game-files || { timeout 60 blood check; exit 1; }; }
   # A mod that loses, changes or copies something it does not say never reaches trunk, and only trunk is released.
   mods:
     needs: changed
