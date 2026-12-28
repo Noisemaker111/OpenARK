@@ -1,0 +1,152 @@
+/// What the book keeps on disk. The files are those today's add-on writes, field for field.
+namespace dino_books
+
+/// The stat at `i`; 0 when a record holds fewer, which only a damaged one does.
+pub fn nth(stats: [f64], i: u64) -> f64 { if i < stats.len() { stats[i] } else { 0.0 } }
+
+/// One item a stored dino wore, or that no bag would take. `raw_b64` is the game's own bytes of the whole item.
+@derive(Eq, Show, std.Json)
+pub struct StoredItem {
+    pub class_path: str
+    pub custom_name: str
+    pub quantity: u32
+    pub quality: u8
+    pub durability: f64
+    pub armor: f64
+    pub damage: f64
+    pub slot_kind: ItemSlotKind
+    pub skin_class: Option<str>
+    pub color_ids: Vec<u8>
+    pub raw_b64: str
+}
+
+@derive(Eq, Show, Copy, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum ItemSlotKind { Inventory, Saddle, Helmet, Costume, Weapon }
+
+@derive(Eq, Show, std.Json)
+pub struct DinoBehavior {
+    pub aggression_level: i32
+    pub follow_distance: i32
+    pub target_range: i32
+    pub victim_item_collection: bool
+    pub harvest_resources: bool
+    pub enable_mating: bool
+    pub enable_wandering: bool
+    pub turret_mode: bool
+    pub ignore_whistles: bool
+    pub ally_looking: bool
+    pub ai_special_attacks: bool
+    pub tribe_rank_group: u8
+}
+
+/// What the book shows about a dino. The dino itself travels as the engine's own save bytes, beside this record.
+@derive(Eq, Show, std.Json)
+pub struct DinoSnapshot {
+    pub dino_id1: u32
+    pub dino_id2: u32
+    pub species_class: str
+    pub species_path: str
+    pub species_name: str
+    pub tamed_name: str
+    pub owner_name: str
+    pub tribe_id: i32
+    pub tribe_name: str
+    pub imprinter_name: str
+    pub imprinter_id: u64
+    pub is_female: bool
+    pub is_neutered: bool
+    pub is_baby: bool
+    @std.Json(default)
+    pub is_shiny: bool
+    pub baby_age: f64
+    pub next_cuddle_secs: f64
+    pub cuddle_food_class: str
+    pub imprint_quality: f64
+    pub base_level: u32
+    pub extra_level: u32
+    pub xp: f64
+    /// Points on ARK's twelve stats: health, stamina, torpor, oxygen, food, water, temperature, weight, melee, speed,
+    /// fortitude, crafting.
+    pub wild_points: Vec<u32>
+    pub tamed_points: Vec<u32>
+    pub current_stats: Vec<f64>
+    pub max_stats: Vec<f64>
+    /// Six colour regions, 0 for unset.
+    pub color_ids: Vec<u8>
+    /// When its mating wait ends, in real time; 0 when it is ready.
+    pub mating_ready_unix_s: u64
+    /// When it was tamed; 0 when the game does not say.
+    @std.Json(default)
+    pub tamed_unix_s: u64
+    @std.Json(default)
+    pub uploaded_from: str
+    pub light_pet_charge: f64
+    pub sheep_wool: f64
+    pub behavior: DinoBehavior
+    pub buffs: Vec<str>
+    pub items: Vec<StoredItem>
+    /// What restoring the bytes needs beside them.
+    pub dino_name: str
+    pub name_in_map: str
+    pub captured_unix_s: u64
+}
+
+pub fn DinoSnapshot.key(d: DinoSnapshot) -> u64 { (d.dino_id1.to_u64() << 32) | d.dino_id2.to_u64() }
+pub fn DinoSnapshot.level(d: DinoSnapshot) -> u32 { d.base_level + d.extra_level }
+pub fn DinoSnapshot.title(d: DinoSnapshot) -> str { if d.tamed_name.trim().is_empty() { d.species_name.clone() } else { d.tamed_name.clone() } }
+
+/// Where a stored dino stands against its map's world save. A crash rolls the world back to the last save but not this
+/// record, so until a save lands the record says what that save may hold. `boot` names the server process.
+@derive(Eq, Show, std.Json)
+@std.Json(tag: "state", rename_all: "snake_case")
+pub enum SpellState {
+    /// In the book, and no world save holds it.
+    Stored
+    /// Taken out of `map`'s world; its last save may still hold the live dino.
+    Captured { map: str, boot: str, at_unix_s: u64 }
+    /// Put back into `map`'s world; until a save lands this record is the only durable copy.
+    Summoned { map: str, boot: str, at_unix_s: u64 }
+}
+
+/// One dino being carried. `spell_id` is the dino's own ID, so it is in one book at most.
+@derive(Eq, Show, std.Json)
+pub struct StoredSpell {
+    pub spell_id: u64
+    /// The owner's player data ID, the same on every map of a cluster.
+    pub owner: u64
+    pub state: SpellState
+    /// File name of the engine's save bytes, beside this record.
+    pub data_file: str
+    pub dino: DinoSnapshot
+}
+
+/// A dino this survivor has discovered, as it was last seen.
+@derive(Eq, Show, std.Json)
+pub struct Known {
+    pub favorite: bool
+    pub discovered_unix_s: u64
+    pub dino: DinoSnapshot
+}
+
+/// What was read off a living dino that its class and save alone do not say.
+@derive(Eq, Show, std.Json)
+pub struct Study {
+    pub temper: str
+    pub taming: Option<Taming>
+    /// Torpor to fill, over what this creature takes from a tranquilliser shot; none when it cannot be knocked out.
+    pub knock: Option<f64>
+    pub breeding: Option<str>
+    pub stat_max: Option<Vec<f64>>
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Taming {
+    /// The food it tames fastest on.
+    pub food: str
+    pub bites: u32
+    pub seconds: f64
+    /// 0 to 1.
+    pub effectiveness: f64
+    pub narcotics: u32
+}

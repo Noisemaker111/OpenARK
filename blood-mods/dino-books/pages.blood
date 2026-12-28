@@ -1,0 +1,208 @@
+/// The lines a book shows about a dino. The server writes them for the viewer's own book, so what that book does not
+/// show is never sent to its player.
+namespace dino_books
+
+/// One line of a page or a ping's card. `gauge` is now and most, for a line drawn as one of ARK's bars.
+@derive(Eq, Show)
+pub struct Line { pub label: str, pub value: str, pub gauge: Option<(f64, f64)> }
+
+/// What the server knows about a dino. None where ARK has no such thing for this one, such as a knockout for a tame.
+@derive(Eq, Show)
+pub struct Facts {
+    pub wild: bool
+    pub temper: str
+    /// Now and most.
+    pub health: (f64, f64)
+    pub stamina: (f64, f64)
+    pub food: (f64, f64)
+    pub torpor: (f64, f64)
+    pub oxygen: f64
+    pub weight: f64
+    pub melee_pct: f64
+    pub speed_pct: f64
+    pub imprint_pct: f64
+    pub taming: Option<Taming>
+    /// Arrows from a crossbow at 100% damage, and from the viewer's own best tranquilliser weapon.
+    pub crossbow: Option<u32>
+    pub own_shots: Option<u32>
+    pub breeding: Option<str>
+    /// The most health, stamina, weight and melee this creature can reach.
+    pub stat_max: Option<Vec<f64>>
+}
+
+/// Torpor one shot gives at 100% weapon damage, by stock item class: what each weapon's cooked ammunition does, at once and
+/// over time together.
+pub const TRANQ_WEAPONS: [(str, f64); 3] = [("PrimalItem_WeaponBow_C", 90.0), ("PrimalItem_WeaponCrossbow_C", 157.5), ("PrimalItem_WeaponOneShotRifle_C", 221.0)]
+priv const CROSSBOW_TORPOR: f64 = 157.5
+
+/// Teams below this are wild.
+pub const WILD_TEAMS_END: i64 = 50000
+
+priv fn shots(torpor: f64, per_shot: f64) -> u32 { std.f64.max(std.f64.ceil(torpor / std.f64.max(per_shot, 1.0)), 1.0).to_u32() }
+
+priv fn DinoSnapshot.bar(d: DinoSnapshot, i: u64) -> (f64, f64) { (std.f64.max(nth(d.current_stats, i), 0.0), std.f64.max(nth(d.max_stats, i), 0.0)) }
+
+/// What a snapshot tells, and what was read of the living dino, for a viewer whose best tranquilliser shot gives
+/// `own_shot` torpor.
+pub fn facts_of(d: DinoSnapshot, study: Option<Study>, own_shot: Option<f64>) -> Facts {
+    let wild = d.tribe_id >= 0i32 && d.tribe_id.to_i64() < WILD_TEAMS_END
+    let f = Facts {
+        wild, temper: "", health: d.bar(0), stamina: d.bar(1), torpor: d.bar(2), food: d.bar(4),
+        oxygen: std.f64.max(nth(d.max_stats, 3), 0.0), weight: std.f64.max(nth(d.max_stats, 7), 0.0),
+        melee_pct: std.f64.max(nth(d.max_stats, 8), 0.0) * 100.0, speed_pct: std.f64.max(nth(d.max_stats, 9), 0.0) * 100.0,
+        imprint_pct: std.f64.clamp(d.imprint_quality, 0.0, 1.0) * 100.0,
+        taming: .None, crossbow: .None, own_shots: .None, breeding: .None, stat_max: .None,
+    }
+    let .Some(s) = study else { return f }
+    f.temper = s.temper.clone()
+    f.breeding = s.breeding.clone()
+    f.stat_max = s.stat_max.clone()
+    // A tame has nothing left to tame or knock out.
+    if wild {
+        f.taming = s.taming.clone()
+        if s.knock is .Some(torpor) {
+            f.crossbow = .Some(shots(torpor, CROSSBOW_TORPOR))
+            if own_shot is .Some(per) { f.own_shots = .Some(shots(torpor, per)) }
+        }
+    }
+    f
+}
+
+priv fn minutes(seconds: f64) -> str {
+    let s = std.f64.round(std.f64.max(seconds, 0.0)).to_u64()
+    if s >= 3600 { "${s / 3600} h ${s % 3600 / 60} min" } else { "${s / 60} min ${s % 60} s" }
+}
+
+priv fn say(mut out: Vec<Line>, label: str, value: str) { out.push(Line { label: label.clone(), value: value.clone(), gauge: .None }) }
+
+/// Health and food in thirds only: the first book tells how a dino looks, never a number.
+priv fn thirds(of: (f64, f64)) -> Option<(f64, f64)> { .Some((std.f64.clamp(std.f64.ceil(of.0 / of.1 * 3.0), 1.0, 3.0), 3.0)) }
+
+priv fn most_of(most: Option<Vec<f64>>, i: u64) -> Option<f64> { if most is .Some(m) { m.get_cloned(i) } else { Option<f64>.None } }
+
+/// The lines book `tier` shows about a dino, never one a later book adds. The bars head the page.
+pub fn page_lines(tier: u8, f: Facts) -> Vec<Line> {
+    let bars = Vec.new<Line>()
+    let out = Vec.new<Line>()
+    if in_book("temper", tier) && !f.temper.is_empty() { say(mut out, "Temper", f.temper) }
+    // Every stat is a bar. The Tek book's run to the most the creature can reach.
+    let most = if in_book("stat_max", tier) { f.stat_max.clone() } else { Option<Vec<f64>>.None }
+    if in_book("stats", tier) {
+        for (label, held, top) in [("Health", f.health, most_of(most, 0)), ("Stamina", f.stamina, most_of(most, 1)), ("Food", f.food, .None), ("Torpor", f.torpor, .None)] {
+            if held.1 <= 0.0 { continue }
+            let tail = if top is .Some(m) { "  (most ${fixed(m, 0)})" } else { "" }
+            bars.push(Line { label: label.clone(), value: "${fixed(held.0, 0)} / ${fixed(held.1, 0)}$tail", gauge: .Some(held) })
+        }
+        for (label, v, unit, top) in [("Weight", f.weight, "", most_of(most, 2)), ("Oxygen", f.oxygen, "", .None), ("Melee", f.melee_pct, " %", most_of(most, 3)), ("Speed", f.speed_pct, " %", .None), ("Imprint", f.imprint_pct, " %", .None)] {
+            if v <= 0.0 { continue }
+            let end = if top is .Some(m) && m >= v { Option.Some(m) } else { Option<f64>.None }
+            let value = if end is .Some(m) { "${fixed(v, 0)} / ${fixed(m, 0)}$unit" } else { "${fixed(v, 0)}$unit" }
+            bars.push(Line { label: label.clone(), value: move value, gauge: .Some((v, end ?? v)) })
+        }
+    } else if in_book("condition", tier) {
+        if f.health.1 > 0.0 {
+            let share = f.health.0 / std.f64.max(f.health.1, 1.0)
+            bars.push(Line { label: "Health", value: if share > 0.95 { "Unhurt" } else if share > 0.5 { "Hurt" } else { "Badly hurt" }, gauge: thirds(f.health) })
+        }
+        if f.food.1 > 0.0 { bars.push(Line { label: "Food", value: if f.food.0 / f.food.1 > 0.6 { "Fed" } else { "Hungry" }, gauge: thirds(f.food) }) }
+    }
+    if f.taming is .Some(t) {
+        if in_book("tame_exact", tier) {
+            say(mut out, "Taming", "${t.bites} x ${t.food}")
+            say(mut out, "Tame time", minutes(t.seconds))
+            say(mut out, "Effectiveness", "${fixed(t.effectiveness * 100.0, 0)} %")
+            say(mut out, "Narcotics", "${t.narcotics}")
+        } else {
+            // The exact count names the food itself.
+            if in_book("food_hint", tier) { say(mut out, "Eats", t.food) }
+            if in_book("tame_rough", tier) { say(mut out, "Taming", if t.seconds < 600.0 { "A quick tame" } else if t.seconds < 3600.0 { "A long tame" } else { "A very long tame" }) }
+            if in_book("narcotics", tier) && t.narcotics > 0 { say(mut out, "Narcotics", "Might need them") }
+        }
+    }
+    if f.crossbow is .Some(arrows) {
+        if in_book("crossbow", tier) { say(mut out, "Crossbow arrows", "$arrows") }
+        else if in_book("knockout_rough", tier) { say(mut out, "Knockout", if arrows <= 5 { "Goes down easily" } else if arrows <= 20 { "Takes a few volleys" } else { "Very hard to put down" }) }
+        if in_book("own_weapon", tier) && f.own_shots is .Some(own) { say(mut out, "Your weapon", "$own shots") }
+    }
+    if in_book("breeding", tier) && f.breeding is .Some(b) { say(mut out, "Breeding", b) }
+    for i in 0..out.len() { bars.push(out[i].clone()) }
+    bars
+}
+
+/// What taming a knocked out creature depends on, at this server's rates.
+@derive(Copy)
+pub struct Eater {
+    /// Affinity the tame needs.
+    pub required: f64
+    pub ineffectiveness: f64
+    pub eat_interval_s: f64
+    /// Food it gets hungry by each second, asleep.
+    pub food_drain: f64
+    pub torpor_max: f64
+    pub torpor_drain: f64
+}
+
+/// One food as this creature takes it: the food one bite restores, and the affinity it gives at the server's taming speed.
+pub struct Bite { pub name: str, pub food: f64, pub affinity: f64 }
+
+/// @derived ShooterGame/Content PrimalItemConsumable_Narcotic torpor
+priv const NARCOTIC_TORPOR: f64 = 40.0
+
+/// The tame on `b`: it eats when hungry enough, never sooner than its eating interval.
+pub fn tame_on(e: Eater, b: Bite) -> Option<Taming> {
+    if b.affinity <= 0.0 || b.food <= 0.0 || e.required <= 0.0 { return .None }
+    let bites = std.f64.max(std.f64.ceil(e.required / b.affinity), 1.0)
+    let seconds = std.f64.max(bites * e.eat_interval_s, bites * b.food / std.f64.max(e.food_drain, 0.000001))
+    let shed = seconds * e.torpor_drain
+    .Some(Taming {
+        food: b.name.clone(), bites: bites.to_u32(), seconds, effectiveness: 1.0 / (1.0 + e.ineffectiveness / b.affinity * bites),
+        narcotics: if shed > e.torpor_max { std.f64.ceil((shed - e.torpor_max * 0.9) / NARCOTIC_TORPOR).to_u32() } else { 0 },
+    })
+}
+
+/// The tame on whichever of `foods` finishes first, the better one of two that tie.
+pub fn best_tame(e: Eater, foods: [Bite]) -> Option<Taming> {
+    let best: Option<Taming> = .None
+    for i in 0..foods.len() {
+        let .Some(t) = tame_on(e, foods[i]) else { continue }
+        let better = if best is .Some(b) { t.seconds < b.seconds || (t.seconds == b.seconds && t.effectiveness > b.effectiveness) } else { true }
+        if better { best = .Some(move t) }
+    }
+    best
+}
+
+priv fn test_facts() -> Facts {
+    Facts {
+        wild: true, temper: "Aggressive", health: (900.0, 1100.0), stamina: (400.0, 400.0), food: (2000.0, 3000.0), torpor: (0.0, 1550.0),
+        oxygen: 0.0, weight: 500.0, melee_pct: 210.0, speed_pct: 0.0, imprint_pct: 0.0,
+        taming: .Some(Taming { food: "Prime Meat", bites: 31, seconds: 2400.0, effectiveness: 0.92, narcotics: 12 }),
+        crossbow: .Some(26), own_shots: .Some(11), breeding: .Some("Lays eggs"), stat_max: .Some([9000.0f64, 2000.0, 1500.0, 700.0].to_vec()),
+    }
+}
+
+test "a book never tells what a later book adds" {
+    let text = Vec.new<str>()
+    for tier in 1u8..=3 {
+        let all = ""
+        let lines = page_lines(tier, test_facts())
+        for i in 0..lines.len() { all = "$all${lines[i].label}: ${lines[i].value}\n" }
+        text.push(move all)
+    }
+    for hidden in ["900", "500", "31", "26", "11", "9000", "92", "12"] { assert !text[0].contains(hidden) }
+    for said in ["Temper: Aggressive", "Health: Hurt", "Food: Fed", "Eats: Prime Meat", "Taming: A long tame", "Might need them", "Very hard to put down", "Lays eggs"] { assert text[0].contains(said) }
+    for said in ["Health: 900 / 1100", "Weight: 500", "Taming: 31 x Prime Meat", "Crossbow arrows: 26", "Narcotics: 12"] { assert text[1].contains(said) }
+    assert !text[1].contains("Your weapon") && !text[1].contains("9000")
+    assert text[2].contains("Your weapon: 11 shots") && text[2].contains("Health: 900 / 1100  (most 9000)") && text[2].contains("Weight: 500 / 1500")
+}
+
+test "a tame counts bites, time and narcotics" {
+    let e = Eater { required: 1000.0, ineffectiveness: 1.0, eat_interval_s: 2.0, food_drain: 0.5, torpor_max: 500.0, torpor_drain: 2.0 }
+    let foods = [Bite { name: "Raw Meat", food: 10.0, affinity: 100.0 }, Bite { name: "Prime Meat", food: 10.0, affinity: 250.0 }]
+    // Ten bites of 10 food at 0.5 a second is 200 s; it sheds 400 torpor of 500, so no narcotics.
+    assert tame_on(e, foods[0]) == .Some(Taming { food: "Raw Meat", bites: 10, seconds: 200.0, effectiveness: 1.0 / 1.1, narcotics: 0 })
+    let .Some(best) = best_tame(e, foods) else { assert false; return }
+    assert best.food == "Prime Meat" && best.bites == 4 && best.seconds == 80.0
+    e.torpor_drain = 5.0
+    let .Some(hard) = tame_on(e, foods[0]) else { assert false; return }
+    assert hard.narcotics == 14
+}

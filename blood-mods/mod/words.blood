@@ -1,0 +1,39 @@
+/// A list of texts as bytes: what crosses between a mod and the game that loaded it, both ways.
+namespace blood_mod
+
+/// The count, then each text's length and bytes, the numbers in four bytes, lowest first.
+pub fn pack_words(words: [str]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.with_capacity(64)
+    b.push_u32_le(words.len().to_u32())
+    for i in 0..words.len() {
+        b.push_u32_le(words[i].len().to_u32())
+        b.push_str(words[i])
+    }
+    b
+}
+
+/// `.None` for bytes that are no such list.
+pub fn unpack_words(raw: [u8]) -> Option<Vec<str>> {
+    if raw.len() < 4 { return .None }
+    let count = std.bytes.load_u32_le(raw, 0).to_u64()
+    if count > raw.len() / 4 { return .None }
+    let out = Vec.with_capacity<str>(count)
+    let at = 4u64
+    for _ in 0..count {
+        if at + 4 > raw.len() { return .None }
+        let size = std.bytes.load_u32_le(raw, at).to_u64()
+        at += 4
+        if size > raw.len() - at { return .None }
+        out.push(std.text.from_utf8_slice(raw[at..at + size]) catch { std.Malformed { .. } => return .None })
+        at += size
+    }
+    if at == raw.len() { .Some(move out) } else { .None }
+}
+
+test "texts of any content come back, and a cut list does not" {
+    let said = ["get", "", "a|b\n\"c\"", "é"].to_vec()
+    let raw = pack_words(said)
+    assert unpack_words(raw.view_of()) == .Some(said)
+    assert unpack_words(raw.view_of()[0..raw.len() - 1]) == .None
+    assert unpack_words([255u8, 255u8, 255u8, 255u8]) == .None
+}

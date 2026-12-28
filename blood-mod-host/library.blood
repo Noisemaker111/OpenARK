@@ -1,0 +1,88 @@
+/// A mod's library: loaded, told what happens in the game, and swapped in place for a newer build with its state kept.
+namespace blood_mod_host
+
+pub extern service Libraries {
+    @target(os = "linux")
+    fn dlopen(path: std.ffi.CStr, flags: i32) -> u64 = "dlopen"
+    @target(os = "linux")
+    fn dlsym(library: u64, name: std.ffi.CStr) -> u64 = "dlsym"
+    @target(os = "windows")
+    fn load_library(path: std.ffi.CStr) -> u64 = "LoadLibraryA"
+    @target(os = "windows")
+    fn proc_address(library: u64, name: std.ffi.CStr) -> u64 = "GetProcAddress"
+}
+
+/// The four functions every mod has (docs/blood-mods.md).
+pub extern service ModCalls {
+    @indirect
+    fn open(at: u64, kept: [u8]) -> u64
+    @indirect
+    fn tell(at: u64, mod_: u64, ask: u64, host: u64, event: [u8])
+    @indirect
+    fn keep(at: u64, mod_: u64, mut kept: [u8]) -> u64
+    @indirect
+    fn close(at: u64, mod_: u64)
+}
+
+/// The version of the four functions and of the questions; a mod built against another is refused.
+pub const MOD_VERSION: str = "mod_v1"
+
+pub struct ModLibrary {
+    pub path: str
+    priv mod_: u64
+    priv tell_at: u64
+    priv keep_at: u64
+    priv close_at: u64
+    priv copies: u64
+}
+
+pub struct ModLoadError { pub why: str }
+
+priv fn open_library(path: std.ffi.CStr) -> u64 needs { Libraries } {
+    match std.os.target() { .Windows => Libraries.load_library(path), _ => Libraries.dlopen(path, 2i32) }
+}
+priv fn find_in(library: u64, name: std.ffi.CStr) -> u64 needs { Libraries } {
+    match std.os.target() { .Windows => Libraries.proc_address(library, name), _ => Libraries.dlsym(library, name) }
+}
+
+priv fn load(path: str, kept: [u8]) -> ModLibrary needs { Libraries, ModCalls, std.mem.Arena } fails { ModLoadError } {
+    let name = std.ffi.CStr.from_str(path) catch { std.Malformed { .. } => fail ModLoadError { why: "$path has a zero in it" } }
+    let lib = open_library(name)
+    if lib == 0 { fail ModLoadError { why: "$path does not load" } }
+    if find_in(lib, c"mod_v1") == 0 { fail ModLoadError { why: "$path is no mod, or one built for another version of the game's side" } }
+    let open_at = find_in(lib, c"mod_open")
+    let tell_at = find_in(lib, c"mod_tell")
+    let keep_at = find_in(lib, c"mod_keep")
+    let close_at = find_in(lib, c"mod_close")
+    if open_at == 0 || tell_at == 0 || keep_at == 0 || close_at == 0 { fail ModLoadError { why: "$path lacks one of a mod's four functions" } }
+    ModLibrary { path: path.clone(), mod_: ModCalls.open(open_at, kept), tell_at, keep_at, close_at, copies: 0 }
+}
+
+pub fn ModLibrary.open(path: str) -> ModLibrary needs { Libraries, ModCalls, std.mem.Arena } fails { ModLoadError } { load(path, [])? }
+
+/// Tells the mod something happened. While it runs it asks `ask`, the host's own function, about `host`.
+pub fn ModLibrary.tell(m: ModLibrary, ask: u64, host: u64, words: [str]) needs { ModCalls } {
+    let event = blood_mod.pack_words(words)
+    ModCalls.tell(m.tell_at, m.mod_, ask, host, event.view_of())
+}
+
+priv fn ModLibrary.state(m: ModLibrary) -> Vec<u8> needs { ModCalls } {
+    let none = Vec.new<u8>()
+    let size = ModCalls.keep(m.keep_at, m.mod_, mut none)
+    let kept = Vec.filled<u8>(size, 0u8)
+    if size > 0 { let _ = ModCalls.keep(m.keep_at, m.mod_, mut kept) }
+    kept
+}
+
+/// Goes on with the build at `path`, which holds what this one held. When that does not load, this one stays.
+/// A library a process has open cannot be loaded again under its own name, so the new build is loaded from a copy.
+pub fn ModLibrary.swap(mut m: ModLibrary, path: str, copy: str) needs { Libraries, ModCalls, std.mem.Arena, std.sys.Fs } fails { ModLoadError } {
+    let named = "$copy.${m.copies + 1}"
+    let _ = std.sys.Fs.copy_file(path, named) catch { std.sys.IoError { .. } => fail ModLoadError { why: "$path cannot be copied to $named" } }
+    let kept = m.state()
+    let next = load(named, kept.view_of())?
+    ModCalls.close(m.close_at, m.mod_)
+    let copies = m.copies + 1
+    m = move next
+    m.copies = copies
+}
