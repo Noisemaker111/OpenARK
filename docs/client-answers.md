@@ -130,6 +130,11 @@ by the actual name so it is independent of registration order. Bounded, initiali
 both before and after the call. A reference to unknown memory is still a miss. Static numeric constants are
 initialized by the executable outside the argument arena before a question is retried.
 
+Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
+with the live receiver and table slot before the asker records the arguments. An unsupported alignment
+or unknown allocation stops the input. If the call grows an array field, its contents, capacity and storage
+identity are read while the allocation is still live and compared with the field after rollback.
+
 A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
 register through copies and stack slots. If the function addresses one contiguous range at constant offsets,
 only that range is initialized. The frame holds its offset and byte values before and after. An indexed access
