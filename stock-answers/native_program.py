@@ -193,6 +193,11 @@ class Program:
         return out
 
     @cached_property
+    def return_tables(self):
+        from native_results import return_tables
+        return return_tables(self)
+
+    @cached_property
     def virtual_slots(self):
         return image.cached("native-virtual-slots", native_codeview.virtual_slots)
 
