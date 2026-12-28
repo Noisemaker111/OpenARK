@@ -14,16 +14,35 @@ pub struct Care {
     pub cuddle: u8
     pub food: u16
     pub walk_from: Vec3
+    /// Its owner had it neutered or spayed: it never mates again.
+    pub neutered: bool
+}
+
+/// How a species wants to be raised.
+/// @derived cooked APrimalDinoCharacter BabyMinCuddleInterval, BabyMaxCuddleInterval, BabyCuddleGracePeriod, BabyCuddleLoseImpringQualityPerSecond, BabyCuddleWalkDistance, BabyImprintingQualityTotalMaturationTime, MyBabyCuddleFoodTypes
+@derive(Eq, Show)
+pub struct CareFacts {
+    pub wait_min: f32
+    pub wait_max: f32
+    pub grace: f32
+    /// Imprint lost each second a wish is left unanswered past `grace`.
+    pub lost_per_sec: f32
+    pub walk_cm: f32
+    /// Seconds of growth a full imprint is spread over.
+    pub imprint_secs: f32
+    /// The foods it asks for in place of everyone's; one empty entry means it only ever wants petting.
+    pub foods: Vec<u16>
+    pub only_petting: bool
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter: nobody has imprinted it
 pub fn Care.none() -> Care {
-    Care { quality: 0.0f32, imprinter_id: 0u64, imprinter: "", next_cuddle: 0.0, cuddle: 0u8, food: ITEM_NONE, walk_from: Vec3.zero() }
+    Care { quality: 0.0f32, imprinter_id: 0u64, imprinter: "", next_cuddle: 0.0, cuddle: 0u8, food: ITEM_NONE, walk_from: Vec3.zero(), neutered: false }
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter saved care fields
 pub fn Care.duplicate(c: Care) -> Care {
-    Care { quality: c.quality, imprinter_id: c.imprinter_id, imprinter: c.imprinter.clone(), next_cuddle: c.next_cuddle, cuddle: c.cuddle, food: c.food, walk_from: c.walk_from }
+    Care { quality: c.quality, imprinter_id: c.imprinter_id, imprinter: c.imprinter.clone(), next_cuddle: c.next_cuddle, cuddle: c.cuddle, food: c.food, walk_from: c.walk_from, neutered: c.neutered }
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse case 0x8b
@@ -32,21 +51,8 @@ pub const MULTI_USE_DINO_CUDDLE: i32 = 0x8bi32
 pub const CUDDLE_PET: u8 = 0u8
 pub const CUDDLE_FOOD: u8 = 1u8
 pub const CUDDLE_WALK: u8 = 2u8
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter BabyMinCuddleInterval and BabyMaxCuddleInterval
-pub const CUDDLE_INTERVAL_SECS: f64 = 28800.0
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter BabyCuddleWalkDistance
-const CUDDLE_WALK_CM: f32 = 2100.0f32
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse UPrimalInventoryComponent::ItemSlots[9], the last hot bar slot
 pub const CUDDLE_SLOT: i32 = 9i32
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent constructor DinoMaxStatAddMultiplierImprinting of health, torpor, food, weight, melee and speed
-const IMPRINT_STAT_SHARE: f32 = 0.2f32
-
-/// What `quality` of imprint multiplies a stat that grows with it by.
-/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RescaleMaxStat (1 - q) + q * (multiplier + 1)
-pub fn imprint_factor(quality: f32) -> f32 {
-    1.0f32 + quality * IMPRINT_STAT_SHARE
-}
-
 /// The foods a baby may ask for that this server holds.
 /// @derived cooked COREMEDIA_PrimalGameData_BP GlobalCuddleFoodList
 pub fn load_cuddle_foods(roots: ArkMapRoots) -> Vec<u16> needs { std.sys.Fs } {
@@ -62,60 +68,131 @@ pub fn load_cuddle_foods(roots: ArkMapRoots) -> Vec<u16> needs { std.sys.Fs } {
     out
 }
 
-/// Schedules what the baby wants next; a full imprint wants nothing more.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBabyCuddleInterval, GetBabyCuddleFood, UpdateBabyCuddling, UVictoryCore::RandInt(3)
-priv fn ArkServer.ask_cuddle(mut srv: ArkServer, di: u64) {
-    let roll = we_next_rand(mut srv.world_events.rng_state)
-    let now = srv.world_time_secs()
-    srv.metadata[di].care.next_cuddle = if srv.metadata[di].care.quality < 1.0f32 { now + CUDDLE_INTERVAL_SECS } else { 0.0 }
-    srv.metadata[di].care.cuddle = (roll % 3u64).to_u8()
-    srv.metadata[di].care.food = if srv.cuddle_foods.is_empty() { ITEM_NONE } else { srv.cuddle_foods[(roll / 3u64) % srv.cuddle_foods.len()] }
-    srv.metadata[di].care.walk_from = Vec3.new(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di])
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::APrimalDinoCharacter for what no Blueprint sets
+fn ArkServer.load_care_facts(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
+    let slot = species.to_u64()
+    while srv.care_facts.len() <= slot { srv.care_facts.push(.None) }
+    let dino = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut dino)
+    if dino.is_empty() || !chain_flag(dino, "bCanHaveBaby") { return }
+    let facts = CareFacts {
+        wait_min: chain_f32(dino, "BabyMinCuddleInterval", 0i32, 28800.0f32),
+        wait_max: chain_f32(dino, "BabyMaxCuddleInterval", 0i32, 28800.0f32),
+        grace: chain_f32(dino, "BabyCuddleGracePeriod", 0i32, 7200.0f32),
+        lost_per_sec: chain_f32(dino, "BabyCuddleLoseImpringQualityPerSecond", 0i32, 0.0f32),
+        walk_cm: chain_f32(dino, "BabyCuddleWalkDistance", 0i32, 2100.0f32),
+        imprint_secs: chain_f32(dino, "BabyImprintingQualityTotalMaturationTime", 0i32, 0.0f32),
+        foods: Vec.new<u16>(), only_petting: false,
+    }
+    if chain_value(dino, "MyBabyCuddleFoodTypes", 0i32) is .Some((c, .Array { items })) {
+        for i in 0..items.len() {
+            let .Object { index } = items[i] else { continue }
+            if index == 0i32 {
+                facts.only_petting = items.len() == 1u64
+                continue
+            }
+            let class = "${after_last_slash(import_package_path(dino[c].pkg, index))}_C"
+            let kind = srv.load_item_class(class.clone())
+            if kind == ITEM_NONE { srv.not_1to1("cuddle-food:$class", "a baby cannot ask for this food") } else { facts.foods.push(kind) }
+        }
+    }
+    srv.care_facts[slot] = .Some(facts)
 }
 
-/// Claiming a baby nobody has imprinted makes the claimer its imprinter.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse claim: UpdateImprintingDetails, then UpdateBabyCuddling when due
+/// Tells everyone who sees creature `di`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateBabyCuddling (0x013a87a0) FUNC_NetMulticast
+fn ArkServer.tell_seers(mut srv: ArkServer, di: u64, name: str, args: Vec<RepPropValue>) {
+    for q in 0..srv.peers.len() {
+        if !srv.peers[q].blood_compat { let _ = srv.send_dino_rpc(q, di, name, args.clone()) }
+    }
+}
+
+/// Schedules what the baby wants next; a full imprint wants nothing more.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetBabyCuddleInterval (0x006d2380), GetBabyCuddleFood (0x006d2460), UpdateBabyCuddling_Implementation (0x006d1fe0), UVictoryCore::RandInt(3)
+fn ArkServer.ask_cuddle(mut srv: ArkServer, di: u64) {
+    let species = srv.gameplay.species_id[di].to_u64()
+    if species >= srv.care_facts.len() || srv.care_facts[species] is .None { return }
+    let within = (we_next_rand(mut srv.world_events.rng_state) % 32768u64).to_f32() / 32767.0f32
+    let roll = we_next_rand(mut srv.world_events.rng_state)
+    let pick = roll / 3u64
+    let wait = 0.0f32
+    let only_petting = false
+    let food: Option<u16> = .None
+    if srv.care_facts[species] is .Some(f) {
+        wait = f.wait_min + (f.wait_max - f.wait_min) * within
+        only_petting = f.only_petting
+        if !f.foods.is_empty() { food = .Some(f.foods[pick % f.foods.len()]) }
+    }
+    let kind = if only_petting { CUDDLE_PET } else { (roll % 3u64).to_u8() }
+    let eats = food ?? (if only_petting || srv.cuddle_foods.is_empty() { ITEM_NONE } else { srv.cuddle_foods[pick % srv.cuddle_foods.len()] })
+    let due = srv.world_time_secs() + (wait * srv.mode_number("BabyCuddleIntervalMultiplier", 1.0f32)).to_f64()
+    srv.metadata[di].care.next_cuddle = if srv.metadata[di].care.quality < 1.0f32 { due } else { 0.0 }
+    srv.metadata[di].care.cuddle = kind
+    srv.metadata[di].care.food = eats
+    srv.metadata[di].care.walk_from = Vec3.new(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di])
+    let wanted = if eats == ITEM_NONE { NetworkGuid.invalid() } else { srv.item_guids.guid_for(eats) }
+    srv.tell_seers(di, "UpdateBabyCuddling", [RepPropValue.Double { v: srv.metadata[di].care.next_cuddle }, .Byte { v: kind }, .Object { v: wanted }].to_vec())
+}
+
+/// Claiming a baby nobody has imprinted makes the claimer its imprinter. A wish that is already due waits for them.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::TryMultiUse (0x00672d20) claim: UpdateImprintingDetails, then UpdateBabyCuddling unless due
 pub fn ArkServer.imprint_on_claim(mut srv: ArkServer, pi: u64, me: u64, di: u64) {
     if srv.gameplay.is_baby[di] == 0u8 || di >= srv.metadata.len() || me >= srv.metadata.len() || srv.metadata[di].care.imprinter_id != 0u64 { return }
-    srv.metadata[di].care.imprinter_id = srv.player_id(pi).to_u64()
-    srv.metadata[di].care.imprinter = srv.metadata[me].player_name.clone()
+    let id = srv.player_id(pi).to_u64()
+    let name = srv.metadata[me].player_name.clone()
+    srv.metadata[di].care.imprinter_id = id
+    srv.metadata[di].care.imprinter = name.clone()
+    srv.tell_seers(di, "UpdateImprintingDetails", [RepPropValue.Str { v: name }, .UInt64 { v: id }].to_vec())
     let next = srv.metadata[di].care.next_cuddle
-    if next == 0.0 || next <= srv.world_time_secs() { srv.ask_cuddle(di) }
+    if next == 0.0 || next > srv.world_time_secs() { srv.ask_cuddle(di) }
 }
 
-/// One answered cuddle: its share of the imprint, the stats that rise with it, and the next wish.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::IncrementImprintingQuality 1 / floor(BabyImprintingQualityTotalMaturationTime / BabyMaxCuddleInterval), UpdateImprintingQuality RescaleAllStats
-priv fn ArkServer.raise_imprint(mut srv: ArkServer, di: u64) {
+/// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::RescaleMaxStat (0x0056d010) never divides by a setting under this
+priv fn at_least_some(v: f32) -> f32 { std.f32.max(v, 0.0001f32) }
+
+/// Sets how well `di` is raised, and with it every stat that grows by it.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateImprintingQuality_Implementation (0x006d1f90) RescaleAllStats
+priv fn ArkServer.set_imprint(mut srv: ArkServer, di: u64, quality: f32) {
+    srv.metadata[di].care.quality = quality
+    srv.work_out_maximums(di)
+    srv.tell_seers(di, "UpdateImprintingQuality", [RepPropValue.Float { v: quality }].to_vec())
+    srv.tell_tame_maximums(di)
+}
+
+/// One answered cuddle: its share of the imprint, how it shows it is pleased, and the next wish.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::IncrementImprintingQuality (0x006d2740), AddedImprintingQuality (0x013a2310); TryMultiUse case 0x8b and ServerUpdateBabyAge (0x006c7c70) BabyCuddledAnimation, BabySwimmingCuddledAnimation
+fn ArkServer.raise_imprint(mut srv: ArkServer, di: u64) {
     let species = srv.gameplay.species_id[di].to_u64()
-    let total: f32 = if species < srv.breeding.len() && srv.breeding[species] is .Some(facts) { facts.imprint_secs } else { 0.0f32 }
-    let cuddles = std.f32.floor(total / CUDDLE_INTERVAL_SECS.to_f32())
+    let cuddles: Option<f32> = if species < srv.care_facts.len() && srv.care_facts[species] is .Some(f) && f.imprint_secs > 0.0f32 {
+        let growth = f.imprint_secs / at_least_some(srv.mode_number("BabyMatureSpeedMultiplier", 1.0f32))
+        .Some(std.f32.floor(growth / (f.wait_max * at_least_some(srv.mode_number("BabyCuddleIntervalMultiplier", 1.0f32)))))
+    } else { .None }
     let old = srv.metadata[di].care.quality
-    let new = if cuddles < 1.0f32 { 1.0f32 } else { std.f32.min(old + 1.0f32 / cuddles, 1.0f32) }
-    srv.metadata[di].care.quality = new
-    let ratio = imprint_factor(new) / imprint_factor(old)
-    srv.actors.max_health[di] = srv.actors.max_health[di] * ratio
-    srv.actors.health[di] = srv.actors.health[di] * ratio
-    srv.actors.max_walk_speed[di] = srv.actors.max_walk_speed[di] * ratio
-    srv.gameplay.max_torpor[di] = srv.gameplay.max_torpor[di] * ratio
-    srv.gameplay.max_food[di] = srv.gameplay.max_food[di] * ratio
-    srv.gameplay.max_weight[di] = srv.gameplay.max_weight[di] * ratio
-    srv.gameplay.melee_damage_mult[di] = srv.gameplay.melee_damage_mult[di] * ratio
-    if di < srv.inventories.len() { srv.inventories[di].max_weight = srv.gameplay.max_weight[di] }
-    for stat in 0u64..10u64 {
-        let one = if stat >= 8u64 { 1.0f32 } else { 0.0f32 }
-        let base = srv.metadata[di].base_max_status[stat]
-        if srv.metadata[di].base_max_status[0] > 0.0f32 && stat != 1u64 && stat != 3u64 { srv.metadata[di].base_max_status[stat] = (base + one) * ratio - one }
+    let each = at_least_some(srv.mode_number("BabyImprintAmountMultiplier", 1.0f32))
+    // A baby grown before it could ask even once is raised in full by one.
+    let new = if cuddles is .Some(n) && n >= 1.0f32 { std.f32.min(old + each / n, 1.0f32) } else { 1.0f32 }
+    if species < srv.dino_anims.facts.len() && srv.dino_anims.facts[species] is .Some(f) {
+        let montage = if srv.actors.mode[di] == MODE_SWIMMING && !f.cuddled_swimming.is_empty() { f.cuddled_swimming.clone() } else { f.cuddled.clone() }
+        srv.show_dino_anim(di, montage, true)
     }
+    srv.tell_seers(di, "AddedImprintingQuality", [RepPropValue.Float { v: new - old }].to_vec())
+    srv.set_imprint(di, new)
     srv.ask_cuddle(di)
 }
 
-/// The radial's cuddle: only the imprinter, once the wish is due. A food wish takes the food from
+/// The owner lets anyone of the tribe raise a baby, not only whoever claimed it.
+/// @derived ShooterGameServer.pdb AShooterGameState::bAllowAnyoneBabyImprintCuddle
+priv fn ArkServer.may_raise(srv: ArkServer, id: u64, di: u64) -> bool {
+    srv.metadata[di].care.imprinter_id == id || srv.rule_value("AllowAnyoneBabyImprintCuddle") != 0.0f32
+}
+
+/// The radial's cuddle: only whoever raises it, once the wish is due. A food wish takes the food from
 /// the last hot bar slot; a walk is answered by walking.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetMultiUseEntries (entry 0x8b conditions), TryMultiUse case 0x8b ConsumeInventoryFoodItem
-pub fn ArkServer.cuddle(mut srv: ArkServer, pi: u64, me: u64, di: u64) {
+pub fn ArkServer.cuddle(mut srv: ArkServer, pi: u64, me: u64, di: u64) needs { std.sys.Fs } {
     if di >= srv.metadata.len() || srv.gameplay.is_baby[di] == 0u8 { return }
     let care = srv.metadata[di].care.duplicate()
-    if care.imprinter_id != srv.player_id(pi).to_u64() || care.next_cuddle <= 0.0 || care.next_cuddle >= srv.world_time_secs() || care.cuddle == CUDDLE_WALK { return }
+    if !srv.may_raise(srv.player_id(pi).to_u64(), di) || care.next_cuddle <= 0.0 || care.next_cuddle >= srv.world_time_secs() || care.cuddle == CUDDLE_WALK { return }
     if care.cuddle == CUDDLE_FOOD {
         if me >= srv.inventories.len() { return }
         let held: Option<u64> = for i in 0..srv.inventories[me].items.len() {
@@ -125,7 +202,20 @@ pub fn ArkServer.cuddle(mut srv: ArkServer, pi: u64, me: u64, di: u64) {
         let id = srv.inventories[me].items[at].id
         let _ = srv.inventories[me].remove_by_id(id, 1u32)
     }
+    srv.play_survivor_montage(pi, if care.cuddle == CUDDLE_FOOD { "PickupItemAnimation" } else { "CuddleAnimation" })
     srv.raise_imprint(di)
+}
+
+/// Takes back a part of the imprint of each baby left waiting too long, where its species or a mod says so.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70) BabyCuddleLoseImpringQualityPerSecond, BeginPlay BabyCuddleGracePeriodMultiplier, BabyCuddleLoseImprintQualitySpeedMultiplier
+fn ArkServer.neglect(mut srv: ArkServer, di: u64, secs: f32) {
+    let species = srv.gameplay.species_id[di].to_u64()
+    if srv.gameplay.targeting_team[di] < 50000i32 || di >= srv.metadata.len() || species >= srv.care_facts.len() { return }
+    let lost: Option<(f32, f32)> = if srv.care_facts[species] is .Some(f) && f.lost_per_sec > 0.0f32 { .Some((f.grace, f.lost_per_sec)) } else { .None }
+    let .Some((grace, each)) = lost else { return }
+    if srv.metadata[di].care.next_cuddle + (grace * srv.mode_number("BabyCuddleGracePeriodMultiplier", 1.0f32)).to_f64() >= srv.world_time_secs() { return }
+    let left = srv.metadata[di].care.quality - secs * each * srv.mode_number("BabyCuddleLoseImprintQualitySpeedMultiplier", 1.0f32)
+    srv.set_imprint(di, std.f32.max(left, 0.0f32))
 }
 
 /// A walk wish is met once the imprinter has led the baby far enough from where it asked.
@@ -138,16 +228,21 @@ pub fn ArkServer.step_care_walks(mut srv: ArkServer) {
         let next = srv.metadata[di].care.next_cuddle
         let lead = srv.gameplay.follow_target_idx[di]
         if next <= 0.0 || next >= now || lead < 0i32 || lead.to_u64() >= srv.metadata.len() { continue }
-        if srv.survivor_id(srv.metadata[lead.to_u64()].steam_id).to_u64() != srv.metadata[di].care.imprinter_id { continue }
+        if srv.actors.kind[lead.to_u64()] != KIND_PLAYER || !srv.may_raise(srv.survivor_id(srv.metadata[lead.to_u64()].steam_id).to_u64(), di) { continue }
+        let species = srv.gameplay.species_id[di].to_u64()
+        let far: Option<f32> = if species < srv.care_facts.len() && srv.care_facts[species] is .Some(f) { .Some(f.walk_cm) } else { .None }
+        let .Some(enough) = far else { continue }
         let gone = Vec3.new(srv.actors.px[di], srv.actors.py[di], srv.actors.pz[di]).sub(srv.metadata[di].care.walk_from)
-        if gone.len_sq() > CUDDLE_WALK_CM * CUDDLE_WALK_CM { srv.raise_imprint(di) }
+        if gone.len_sq() > enough * enough { srv.raise_imprint(di) }
     }
 }
 
 /// The imprint properties a client's radial and name tag read.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetLifetimeReplicatedProps imprinter and cuddle fields
 pub fn ArkServer.set_care_props(srv: ArkServer, mut vals: Vec<RepPropValue>, i: u64) {
-    if i >= srv.metadata.len() || srv.metadata[i].care.imprinter_id == 0u64 { return }
+    if i >= srv.metadata.len() { return }
+    let _ = srv.layout_dino.set_by_name(mut vals, "bNeutered", .Bool { v: srv.metadata[i].care.neutered })
+    if srv.metadata[i].care.imprinter_id == 0u64 { return }
     let _ = srv.layout_dino.set_by_name(mut vals, "ImprinterName", .Str { v: srv.metadata[i].care.imprinter.clone() })
     let _ = srv.layout_dino.set_by_name(mut vals, "ImprinterPlayerDataID", .UInt64 { v: srv.metadata[i].care.imprinter_id })
     let _ = srv.layout_dino.set_by_name(mut vals, "BabyNextCuddleTime", .Double { v: srv.metadata[i].care.next_cuddle })
@@ -159,6 +254,7 @@ pub fn ArkServer.set_care_props(srv: ArkServer, mut vals: Vec<RepPropValue>, i: 
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter SaveGame imprinting properties
 pub fn save_care(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, care: Care) {
+    if care.neutered { ws_set_bool(mut save, mut idx, obj_idx, "bNeutered", 0i32, true) }
     if care.imprinter_id == 0u64 { return }
     ws_set_f32(mut save, mut idx, obj_idx, "DinoImprintingQuality", 0i32, care.quality)
     ws_set_u64(mut save, mut idx, obj_idx, "ImprinterPlayerDataID", 0i32, care.imprinter_id)
@@ -169,9 +265,11 @@ pub fn save_care(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64, care:
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter SaveGame imprinting properties; a walk restarts where the baby is
-pub fn read_care(save: ArkSave, obj: SaveObject, at: Vec3) -> Care {
+pub fn read_care(save: ArkSave, obj: SaveObject, quality: f32, at: Vec3) -> Care {
     let care = Care.none()
-    care.quality = ws_read_f32(save, obj, "DinoImprintingQuality", 0i32) ?? 0.0f32
+    // A stock save keeps the quality on the status component.
+    care.quality = quality
+    care.neutered = ws_read_bool(save, obj, "bNeutered", 0i32) ?? false
     care.imprinter_id = (ws_read_i64(save, obj, "ImprinterPlayerDataID", 0i32) ?? 0i64).to_u64()
     care.imprinter = ws_read_str(save, obj, "ImprinterName", 0i32) ?? ""
     care.next_cuddle = ws_read_f64(save, obj, "BabyNextCuddleTime", 0i32) ?? 0.0
