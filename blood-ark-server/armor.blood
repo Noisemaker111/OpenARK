@@ -69,6 +69,9 @@ pub fn held_in_hand(kind: u16) -> bool {
     item_spec(kind).equippable && worn_slot(kind).is_none() && !is_saddle_item(kind)
 }
 
+/// @derived ShooterGameServer.pdb AShooterCharacter::GiveWeapon (0x00b71200)
+fn InventoryItem.is_held(it: InventoryItem) -> bool { it.in_hand || held_in_hand(it.kind) }
+
 /// @derived ShooterGame/Content PrimalItem_Weapon* WeaponTemplate parent /Script/ShooterGame.ShooterWeapon_Instant
 pub fn is_cooked_gun(kind: u16) -> bool {
     match cooked_gear(kind) { .Some(g) => g.family == 1u8, .None => false }
