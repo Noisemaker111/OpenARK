@@ -66,8 +66,7 @@ fn target_desire(allowed: bool, distance: f32, hunter: TargetTraits, prey: Targe
     if !player {
         let spared = (hunter.marks & TRAIT_SPARES_CARNIVORES) != 0u8 && (prey.marks & TRAIT_CARNIVORE) != 0u8
         let wild = !tamed && ((hunter.marks & (TRAIT_IGNORES_WILD | TRAIT_IGNORES_LIVE_UNRIDDEN)) != 0u8 || (prey.marks & TRAIT_IGNORED_BY_WILD) != 0u8)
-        let players_only = (hunter.marks & TRAIT_ONLY_PLAYERS) != 0u8 || (!tamed && (hunter.marks & TRAIT_ONLY_PLAYERS_OR_TAMED) != 0u8)
-        if spared || wild || players_only { return -1.0f32 }
+        if spared || wild { return -1.0f32 }
     }
     let far = hunter.linear * std.f32.pow(std.f32.max(distance, 1.0f32), hunter.exponent)
     let desire = if far > 0.0f32 { prey.desirability / far } else { prey.desirability }
@@ -120,6 +119,10 @@ fn prey_desire(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) ->
         gp.species_id[j] != gp.species_id[i] && gp.ai[i].hunts_team(gp.targeting_team[j])
     }
     if !valid_prey { return -1.0f32 }
+    // The search only overlaps the object types these two ask for; the desire itself never reads them.
+    // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget bForceOnlyTargetingPlayers, bForceOnlyTargetingPlayerOrTamed
+    let marks = if gp.ai[i].cooked { gp.ai[i].traits.marks } else { 0u8 }
+    if actors.kind[j] != KIND_PLAYER && ((marks & TRAIT_ONLY_PLAYERS) != 0u8 || (gp.is_tamed[j] == 0u8 && (marks & TRAIT_ONLY_PLAYERS_OR_TAMED) != 0u8)) { return -1.0f32 }
     // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`.
     if (actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])) && actors.pz[j] >= actors.water_z[i] { return -1.0f32 }
     // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroDesirability (0x005baad0): negative aggro after dropping target suppresses immediate re-acquisition
