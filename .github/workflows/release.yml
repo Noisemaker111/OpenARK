@@ -2,6 +2,7 @@ name: Release
 # Builds and proves OpenARK.exe (openark-blood-ui) on a GitHub Windows runner from a clean checkout (never on Jon's PC).
 # The tag is the app's own APP_VERSION. The release also carries the signed game payload (ark-payload.dll and
 # ark-payload.manifest.json): installed game loaders read both from releases/latest, so every release keeps them.
+# The same verified bundle is appended to OpenARK.exe, so a new player can install the game fixes offline.
 # Two modes:
 #   rehearsal  (dry_run=true or non-main ref): builds + proves and uploads artifact only.
 #   publish    (dry_run=false, ref=main): tags APP_VERSION and publishes directly.
