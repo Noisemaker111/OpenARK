@@ -1,0 +1,79 @@
+/// What a dino wears and carries, going into a book and coming out. Destroying a dino destroys its items, so before one is
+/// stored what it wears is written into its record and the rest is dropped in a bag. Nothing is destroyed that is not in
+/// the record or the bag.
+namespace dino_books
+
+/// One item as the game holds it: `id` names it there.
+pub struct Held { pub id: str, pub worn: bool, pub can_drop: bool, pub stored: StoredItem }
+
+/// One creature's inventory, as the game or a test holds it.
+pub service Pack {
+    /// Everything on it, each with its record but not its bytes.
+    fn all(who: str) -> Vec<Held> fails { blood_mod.No }
+    /// The game's own bytes of one item, as text.
+    fn bytes(who: str, item: str) -> str fails { blood_mod.No }
+    fn take(who: str, item: str) fails { blood_mod.No }
+    /// Moves what it can into a bag on the ground.
+    fn drop_bag(who: str) fails { blood_mod.No }
+    fn give(who: str, bytes: str, worn: bool) fails { blood_mod.No }
+}
+
+/// What storing this dino will do, worked out before anything is touched.
+pub struct Plan {
+    /// Goes into the record: everything worn, and whatever cannot be dropped.
+    pub keep: Vec<StoredItem>
+    priv worn: Vec<(str, str)>
+    priv bag: Vec<str>
+}
+pub fn Plan.makes_bag(p: Plan) -> bool { !p.bag.is_empty() }
+
+pub fn plan_pack(who: str) -> Plan needs { Pack } fails { blood_mod.No } {
+    let plan = Plan { keep: Vec.new<StoredItem>(), worn: Vec.new<(str, str)>(), bag: Vec.new<str>() }
+    let all = Pack.all(who)?
+    // What it wears heads the record.
+    for worn in [true, false] {
+        for i in 0..all.len() {
+            let item = all[i]
+            if item.worn != worn { continue }
+            if !worn && item.can_drop { plan.bag.push(item.id.clone()); continue }
+            let bytes = Pack.bytes(who, item.id) catch { blood_mod.No { why } => fail blood_mod.No { why: "could not read one of its items: $why" } }
+            let stored = item.stored.clone()
+            stored.raw_b64 = bytes.clone()
+            plan.keep.push(move stored)
+            if worn { plan.worn.push((item.id.clone(), move bytes)) }
+        }
+    }
+    plan
+}
+
+/// Takes the worn items off and bags the rest. When that fails the worn items are back on and the dino must not be
+/// destroyed; whatever did reach a bag is on the ground.
+pub fn strip(who: str, plan: Plan) needs { Pack, std.sys.Stdio } fails { blood_mod.No } {
+    let off = 0u64
+    try {
+        for i in 0..plan.worn.len() {
+            Pack.take(who, plan.worn[i].0)?
+            off += 1
+        }
+        if plan.makes_bag() {
+            Pack.drop_bag(who)?
+            let left = Pack.all(who)?
+            for i in 0..left.len() { if plan.bag.contains(left[i].id) { fail blood_mod.No { why: "its inventory would not go into a bag; take the items out first" } } }
+        }
+    } catch { blood_mod.No { why } => {
+        for i in 0..off { Pack.give(who, plan.worn[i].1, true) catch { blood_mod.No { why } => std.sys.Stdio.eprintln("dino books: could not put a worn item back: $why") } }
+        fail blood_mod.No { why: why.clone() }
+    } }
+}
+
+/// Puts the recorded items onto a freshly placed dino. Whatever of the same class it came with is replaced, so a species'
+/// own default items are not doubled. Records from before items were saved have no bytes and nothing to give.
+pub fn dress(who: str, stored: [StoredItem]) needs { Pack } fails { blood_mod.No } {
+    let fresh = Pack.all(who)?
+    for i in 0..fresh.len() {
+        let replaced = false
+        for k in 0..stored.len() { if !stored[k].raw_b64.is_empty() && stored[k].class_path == fresh[i].stored.class_path { replaced = true } }
+        if replaced { Pack.take(who, fresh[i].id) catch { blood_mod.No { .. } => fail blood_mod.No { why: "could not clear the way for its saved items" } } }
+    }
+    for k in 0..stored.len() { if !stored[k].raw_b64.is_empty() { Pack.give(who, stored[k].raw_b64, stored[k].slot_kind != .Inventory)? } }
+}

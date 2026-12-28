@@ -1,0 +1,76 @@
+/// The three books, and what each shows. Move a feature between books by changing its number.
+namespace dino_books
+
+/// Lowest first: metal, fabricator, Tek.
+pub const BOOK_ITEMS: [str; 3] = ["PrimalItem_DinoBook_Metal_C", "PrimalItem_DinoBook_Fab_C", "PrimalItem_DinoBook_Tek_C"]
+pub const BOOK_ENGRAMS: [str; 3] = ["EngramEntry_DinoBook_Metal_C", "EngramEntry_DinoBook_Fab_C", "EngramEntry_DinoBook_Tek_C"]
+pub const BOOK_NAMES: [str; 3] = ["Dino Book (Metal)", "Dino Book (Fabricator)", "Dino Book (Tek)"]
+pub const BOOK_ENGRAM_LEVELS: [i64; 3] = [25, 55, 85]
+pub const BOOK_ENGRAM_POINTS: [i64; 3] = [12, 24, 40]
+
+/// The first book that shows each thing: 1 metal, 2 fabricator, 3 Tek.
+priv const SHOWN_FROM: [(str, u8); 12] = [
+    ("condition", 1), ("temper", 1), ("food_hint", 1), ("tame_rough", 1), ("narcotics", 1), ("knockout_rough", 1), ("breeding", 1),
+    ("stats", 2), ("tame_exact", 2), ("crossbow", 2),
+    ("stat_max", 3), ("own_weapon", 3),
+]
+
+/// How long the first discovery of a kind takes with each book, as a share of the metal book's time.
+priv const DISCOVER_TIME: [f64; 3] = [1.0, 0.65, 0.4]
+
+/// Whether book `tier` shows `feature`. One missing from the table is shown by no book.
+pub fn in_book(feature: str, tier: u8) -> bool {
+    for (name, first) in SHOWN_FROM { if name == feature { return tier >= first } }
+    false
+}
+
+pub fn discover_time(tier: u8) -> f64 { DISCOVER_TIME[(std.num.clamp(tier, 1u8, 3u8) - 1).to_u64()] }
+
+/// 1 for the metal book to 3 for the Tek one, 0 for any other item class.
+pub fn book_tier(class: str) -> u8 {
+    for i in 0..3u64 { if BOOK_ITEMS[i] == class { return i.to_u8() + 1 } }
+    0
+}
+
+/// Highest level of the seal's stages 1 to 4; anything above is stage 5.
+priv const STAGE_LEVELS: [u32; 4] = [50, 100, 200, 300]
+pub fn stage_of(level: u32) -> u8 {
+    let stage = 1u8
+    for bound in STAGE_LEVELS { if level > bound { stage += 1 } }
+    stage
+}
+
+/// What kind of variant a species' class is, which the shows colour by: 0 plain, 1 Tek, 2 aberrant, 3 X, 4 R, 5 alpha,
+/// 6 corrupted, 7 skeletal.
+pub fn variant_of(class: str) -> u8 {
+    let low = class.lower()
+    let any = [
+        (1u8, "bionic|_tek_|tek_"), (2u8, "_ab_|aberrant|_bp_ab"), (6u8, "corrupt"), (5u8, "mega_|alpha_|megarex|megaraptor|megacarno"),
+        (7u8, "_bone|skeletal"), (3u8, "volcano_|bog_|ocean_|snow_|lunar_|_x_"), (4u8, "eden_|rockwell_|_r_|summoner_"),
+    ]
+    if low.starts_with("tek") { return 1u8 }
+    for (code, marks) in any {
+        if code == 5u8 && low.starts_with("alpha") { return 5u8 }
+        for mark in marks.split("|") { if low.contains(mark) { return code } }
+    }
+    0u8
+}
+
+/// Whether a dino is marked shiny (Shiny! Dinos and its like) by its class, its buffs or its name.
+pub fn is_shiny(class: str, buffs: [str], name: str) -> bool {
+    let marked = false
+    for i in 0..buffs.len() { if shiny_text(buffs[i]) { marked = true } }
+    marked || shiny_text(class) || shiny_text(name)
+}
+priv fn shiny_text(text: str) -> bool {
+    let low = text.lower()
+    low.contains("shiny") && !low.contains("nonshiny") && !low.contains("antishiny")
+}
+
+test "stages, variants and shiny marks are today's" {
+    for (level, stage) in [(1u32, 1u8), (50u32, 1u8), (51u32, 2u8), (100u32, 2u8), (101u32, 3u8), (200u32, 3u8), (201u32, 4u8), (300u32, 4u8), (301u32, 5u8)] { assert stage_of(level) == stage }
+    for (class, code) in [("Rex_Character_BP_C", 0u8), ("BionicRex_Character_BP_C", 1u8), ("Rex_Character_BP_Ab_C", 2u8), ("Rex_Character_BP_Corrupt_C", 6u8), ("MegaRex_Character_BP_C", 5u8), ("Volcano_Rex_Character_BP_C", 3u8), ("Bone_MegaRaptor_C", 5u8)] { assert variant_of(class) == code }
+    assert is_shiny("Rex_Character_BP_C", ["Buff_ShinyDinos_C"], "") && !is_shiny("Rex_Character_BP_C", ["Buff_TekGlow_C"], "Nonshiny Rex")
+    assert discover_time(1) > discover_time(2) && discover_time(2) > discover_time(3)
+    assert book_tier("PrimalItem_DinoBook_Tek_C") == 3 && book_tier("PrimalItem_WeaponStonePick_C") == 0
+}

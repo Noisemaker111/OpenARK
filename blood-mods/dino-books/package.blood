@@ -1,0 +1,8 @@
+/// Dino Books: one source for both halves, loaded by our server and client and by the add-ons inside stock ARK
+/// (docs/blood-mods.md, docs/dino-books.md).
+Package {
+    name: "dino_books"
+    entry: "dino_books"
+    deps: [Dep { name: "blood_mod", source: .Path { path: "../mod" }, allow_ffi: true }]
+    ffi: Ffi { symbols: ["mod_*"] }
+}

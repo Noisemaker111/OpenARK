@@ -1,0 +1,227 @@
+/// The books over maps whose worlds roll back to their last save when their process dies, stopped between any two writes
+/// or world changes. No dino may ever be in two places or in none.
+namespace dino_books
+
+/// How many more writes and world changes this process lives for; none left is dead.
+priv service Life {
+    fn spend() -> bool
+    fn set(left: Option<u64>)
+    fn died() -> bool
+}
+@derive(Copy)
+priv struct Left { left: Option<u64>, died: bool }
+priv layer CountedLife(): Life {
+    let at: std.sync.Shared<std.sync.Mutex<Left>> = std.sync.Shared.new_mutex<Left>(Left { left: .None, died: false })
+    fn spend() -> bool {
+        std.sync.Shared.with_mutex<Left, bool>(at, |mut l: Left| {
+            if l.died { return false }
+            let .Some(n) = l.left else { return true }
+            if n == 0 { l.died = true; return false }
+            l.left = .Some(n - 1)
+            true
+        })
+    }
+    fn set(left: Option<u64>) { std.sync.Shared.with_mutex<Left, ()>(at, |mut l: Left| { l = Left { left, died: false } }) }
+    fn died() -> bool { std.sync.Shared.with_mutex<Left, bool>(at, |mut l: Left| { l.died }) }
+}
+
+/// Files in memory. A dead process writes nothing.
+priv layer MortalShelf(): Shelf needs { Life } {
+    let files: std.sync.Shared<std.sync.Mutex<Map<str, Vec<u8>>>> = std.sync.Shared.new_mutex<Map<str, Vec<u8>>>(Map.new<str, Vec<u8>>())
+    fn read(path: str) -> Option<Vec<u8>> { std.sync.Shared.with_mutex<Map<str, Vec<u8>>, Option<Vec<u8>>>(files, |mut m: Map<str, Vec<u8>>| { m.lookup(path) }) }
+    fn write(path: str, body: [u8]) fails { blood_mod.No } {
+        if !Life.spend() { return }
+        std.sync.Shared.with_mutex<Map<str, Vec<u8>>, ()>(files, |mut m: Map<str, Vec<u8>>| { m.insert(path.clone(), body.to_vec()) })
+    }
+    fn remove(path: str) {
+        if !Life.spend() { return }
+        std.sync.Shared.with_mutex<Map<str, Vec<u8>>, ()>(files, |mut m: Map<str, Vec<u8>>| { let _ = m.remove(path) })
+    }
+    fn list(folder: str) -> Vec<str> {
+        std.sync.Shared.with_mutex<Map<str, Vec<u8>>, Vec<str>>(files, |mut m: Map<str, Vec<u8>>| {
+            let out = Vec.new<str>()
+            let keys = m.keys_view()
+            for i in 0..keys.len() { if keys[i].starts_with("$folder/") { out.push(keys[i][folder.len() + 1..keys[i].len()].clone()) } }
+            out.sort()
+            out
+        })
+    }
+}
+
+priv const CARRY: u64 = 3
+
+priv struct World { name: str, live: Map<u64, str>, saved: Map<u64, str>, saved_at: u64, boot: u64, waiting: Vec<u64> }
+
+priv fn World.new(name: str) -> World { World { name: name.clone(), live: Map.new<u64, str>(), saved: Map.new<u64, str>(), saved_at: 0, boot: 0, waiting: Vec.new<u64>() } }
+priv fn World.vault(w: World) -> Vault { Vault { map: w.name.clone(), boot: "${w.name}-${w.boot}" } }
+priv fn World.save(mut w: World, now: u64) { w.saved = w.live.clone(); w.saved_at = now }
+priv fn World.recover(mut w: World) needs { Shelf, std.sys.Stdio } {
+    let alive = Set.new<u64>()
+    for id in w.live.keys_view() { let _ = alive.insert(id) }
+    w.waiting = w.vault().recover(alive)
+}
+/// The process dies: the world goes back to its last save, the books stay as written.
+priv fn World.crash(mut w: World) needs { Life, Shelf, std.sys.Stdio } {
+    Life.set(.None)
+    w.live = w.saved.clone()
+    w.boot += 1
+    w.recover()
+}
+priv fn World.settle(mut w: World) needs { Shelf, std.sys.Stdio } {
+    let still = Vec.new<u64>()
+    for id in w.waiting { if w.vault().settle(id, w.saved_at) { still.push(id) } }
+    w.waiting = still
+}
+priv fn World.store(mut w: World, owner: u64, id: u64, now: u64, refuse: bool) needs { Life, Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let .Some(bytes) = w.live.lookup(id) else { fail blood_mod.No { why: "gone" } }
+    let c = w.vault().store(owner, creature(id), std.bytes.of_str(bytes), now, CARRY, 0)?
+    if refuse { w.vault().undo(c); fail blood_mod.No { why: "Dino Book: no" } }
+    if Life.spend() { let _ = w.live.remove(id) }
+    w.waiting.push(id)
+}
+priv fn World.place(mut w: World, owner: u64, id: u64, now: u64, refuse: bool) needs { Life, Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let c = w.vault().summon(owner, id, now)?
+    if refuse || w.live.contains(id) { w.vault().undo(c); fail blood_mod.No { why: "Dino Book: no room" } }
+    if Life.spend() { w.live.insert(id, std.text.from_utf8(c.data) catch { std.Malformed { .. } => "" }) }
+    w.waiting.push(id)
+}
+
+priv fn creature(id: u64) -> DinoSnapshot {
+    let zero = Vec.filled<f64>(12, 0.0)
+    let none = Vec.filled<u32>(12, 0)
+    DinoSnapshot {
+        dino_id1: (id >> 32).to_u32(), dino_id2: (id & 0xFFFFFFFF).to_u32(), species_class: "Rex${id}_Character_BP_C", species_path: "/Game/Rex.Rex_C", species_name: "Rex",
+        tamed_name: "Rex $id", owner_name: "Jon", tribe_id: 1000000, tribe_name: "Arcane", imprinter_name: "", imprinter_id: std.u64.MAX, is_female: true, is_neutered: false,
+        is_baby: false, is_shiny: false, baby_age: 1.0, next_cuddle_secs: 0.0, cuddle_food_class: "", imprint_quality: 0.5, base_level: 150, extra_level: 3, xp: 5000.0,
+        wild_points: none.clone(), tamed_points: none, current_stats: zero.clone(), max_stats: zero, color_ids: [1u8, 2u8, 3u8, 0u8, 5u8, 6u8].to_vec(), mating_ready_unix_s: 0, tamed_unix_s: 0,
+        uploaded_from: "", light_pet_charge: 0.0, sheep_wool: 0.0,
+        behavior: DinoBehavior { aggression_level: 2, follow_distance: 1, target_range: 1, victim_item_collection: false, harvest_resources: false, enable_mating: false, enable_wandering: false, turret_mode: false, ignore_whistles: true, ally_looking: true, ai_special_attacks: true, tribe_rank_group: 0 },
+        buffs: Vec.new<str>(), items: Vec.new<StoredItem>(), dino_name: "", name_in_map: "", captured_unix_s: 0,
+    }
+}
+priv fn bytes_of(id: u64) -> str { "the engine's bytes of $id" }
+
+priv fn next(mut seed: u64, n: u64) -> u64 {
+    seed = std.u64.wrapping_add(std.u64.wrapping_mul(seed, 6364136223846793005), 1442695040888963407)
+    (seed >> 33) % std.num.max(n, 1)
+}
+
+/// Where a dino is: live in a world, or listed in somebody's book, and only one of them.
+priv fn one_place(worlds: [World], ids: [u64], when: str) needs { Shelf, std.sys.Stdio } fails { blood_mod.No } {
+    let reader = Vault { map: "reader", boot: "reader" }
+    let booked = Vec.new<u64>()
+    for owner in 1u64..=2 {
+        let book = reader.book(owner)
+        for i in 0..book.len() {
+            booked.push(book[i].spell_id)
+            if reader.known(owner, book[i].spell_id).is_none() { fail blood_mod.No { why: "$when: ${book[i].spell_id} is carried but not remembered" } }
+            let data = Shelf.read("d/${book[i].data_file}") ?? Vec.new<u8>()
+            if data != std.bytes.of_str(bytes_of(book[i].spell_id)) { fail blood_mod.No { why: "$when: ${book[i].spell_id} lost its bytes" } }
+        }
+    }
+    for id in ids {
+        let places = 0u64
+        for i in 0..worlds.len() { if worlds[i].live.contains(id) { places += 1 } }
+        for b in booked { if b == id { places += 1 } }
+        if places != 1 { fail blood_mod.No { why: "$when: dino $id is in $places places" } }
+    }
+}
+
+test "a process that dies anywhere never loses or doubles a dino" {
+    provide { std.sys.Host } { provide { CountedLife() } { provide { MortalShelf() } {
+        let ids = Vec.new<u64>()
+        for i in 1u64..=8 { ids.push(((10000 + i) << 32) | (90000 + i * 7)) }
+        let (deaths, stored, placed, full) = (0u64, 0u64, 0u64, 0u64)
+        for run in 1u64..=12 {
+            for folder in ["d", "p1", "p2", "k1", "k2", "released", "refused", "t1000000"] { for name in Shelf.list(folder) { Shelf.remove("$folder/$name") } }
+            let seed = std.u64.wrapping_mul(run, 0x9E3779B97F4A7C15)
+            let worlds = [World.new("island"), World.new("gen2"), World.new("ragnarok")].to_vec()
+            for id in ids { worlds[0].live.insert(id, bytes_of(id)) }
+            worlds[0].save(1)
+            let at = [0u64, 0u64]
+            let now = 1000u64
+            for step in 0u64..120 {
+                now += 1 + next(mut seed, 40)
+                let who = next(mut seed, 2)
+                let m = at[who]
+                let other = next(mut seed, 3)
+                let arm = if next(mut seed, 3) == 0 { Option.Some(next(mut seed, 8)) } else { Option<u64>.None }
+                let what = next(mut seed, 14)
+                let hit = m
+                Life.set(arm)
+                if what < 4 && worlds[m].live.len() > 0 {
+                    let id = worlds[m].live.keys_view()[next(mut seed, worlds[m].live.len())]
+                    try { worlds[m].store(who + 1, id, now, next(mut seed, 10) == 0)?; stored += 1 } catch { blood_mod.No { why } => if why == FULL { full += 1 } }
+                } else if what < 8 {
+                    let book = Vault { map: "reader", boot: "reader" }.book(who + 1)
+                    if book.len() > 0 {
+                        let id = book[next(mut seed, book.len())].spell_id
+                        try { worlds[m].place(who + 1, id, now, next(mut seed, 10) == 0)?; placed += 1 } catch { blood_mod.No { .. } => {} }
+                    }
+                } else if what == 8 { worlds[other].save(now) }
+                else if what < 11 { hit = other; worlds[other].settle() }
+                else if what == 11 {
+                    // The next process of this map can die too, halfway through settling the books.
+                    hit = other
+                    worlds[other].live = worlds[other].saved.clone()
+                    worlds[other].boot += 1
+                    worlds[other].recover()
+                } else if what == 12 { Life.set(.None); worlds[other].recover() }
+                else { at[who] = other }
+                if Life.died() { deaths += 1; worlds[hit].crash() }
+                Life.set(.None)
+                one_place(worlds, ids, "run $run step $step")?
+            }
+        }
+        assert deaths > 50 && stored > 50 && placed > 50 && full > 5
+    } } }
+}
+
+test "a dino comes back byte for byte, and its book opens on another map only after a save" {
+    provide { std.sys.Host } { provide { CountedLife() } { provide { MortalShelf() } {
+        let id = (10001u64 << 32) | 90007
+        let (island, gen2) = (World.new("island"), World.new("gen2"))
+        island.live.insert(id, bytes_of(id))
+        island.save(10)
+        island.store(1, id, 100, false)?
+        assert !island.live.contains(id)
+        let why = try { gen2.place(1, id, 110, false)?; "" } catch { blood_mod.No { why } => why.clone() }
+        assert why == "Still settling on island: it unlocks after that map's next save"
+        // A save that may have started before the change does not count.
+        island.save(120)
+        island.settle()
+        assert island.waiting.len() == 1
+        island.save(200)
+        island.settle()
+        gen2.place(1, id, 210, false)?
+        assert gen2.live.lookup(id) == .Some(bytes_of(id))
+        let why = try { gen2.place(1, id, 211, false)?; "" } catch { blood_mod.No { why } => why.clone() }
+        assert why == "That dino is already out"
+        island.crash()
+        assert island.live.contains(id) == false
+        gen2.save(1000)
+        gen2.settle()
+        assert gen2.waiting.len() == 0 && Shelf.list("d").len() == 0 && Shelf.list("released").len() == 2
+        // One the world would not let go of stays out of the book, its record kept for an admin.
+        let _ = try { gen2.store(1, id, 2000, true)? } catch { blood_mod.No { .. } => () }
+        assert gen2.live.contains(id) && Shelf.list("d").len() == 0 && Shelf.list("refused").len() == 1
+    } } }
+}
+
+test "what one of a tribe learns all of it knows, and a loner keeps to themselves" {
+    provide { std.sys.Host } { provide { CountedLife() } { provide { MortalShelf() } {
+        let v = Vault { map: "island", boot: "1" }
+        let dino = creature(77)
+        v.learn(1, 1000000, dino, 5)?
+        assert v.learned(2, 1000000, 77).is_some() && v.learned(3, 2000000, 77).is_none()
+        assert v.kind_known(2, 1000000, dino.species_class) && !v.kind_known(3, 2000000, dino.species_class)
+        assert v.learned_all(1, 1000000).len() == 1 && v.learned_all(2, 1000000).len() == 1
+        v.toggle_favorite(1, 77)?
+        v.learn(1, 1000000, dino, 9)?
+        let .Some(k) = v.known(1, 77) else { assert false; return }
+        assert k.favorite && k.discovered_unix_s == 5
+        // Team 0 is no tribe at all.
+        v.learn(4, 0, dino, 5)?
+        assert v.learned(5, 0, 77).is_none()
+    } } }
+}
