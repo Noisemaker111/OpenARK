@@ -281,7 +281,7 @@ priv fn open_slice_scene(cfg: SliceConfig) -> Result<SliceScene, u8> needs { std
     let _ = ArkWgpuHost.open_land(dirs.content_root, dm.landscape_umap_path.replace(dirs.content_root, dirs.seekfree_root))
     let t_slice0 = std.sys.Clock.now()
     let slice_opt: Option<LoadedWorldSlice> = if cfg.use_cache {
-        try_load_slice_cache_to_gpu(cfile, cfp, has_bc, mut gpu_passes.land)
+        try_load_slice_cache_to_gpu(cfile, cfp, has_bc)
     } else {
         .None
     }
@@ -291,7 +291,7 @@ priv fn open_slice_scene(cfg: SliceConfig) -> Result<SliceScene, u8> needs { std
             decode_upload_and_cache_world_slice(
                 dirs, dm.landscape_umap_path, umap_rels.view_of(), far_umap_rels.view_of(),
                 at.x, at.y, cfg.horizon_radius_uu, cfg.prop_radius_uu, at.z + cfg.eye_offset_z,
-                cfg.max_tex, cfile, cfp, cfg.use_cache, mut gpu_passes.land,
+                cfg.max_tex, cfile, cfp, cfg.use_cache,
             ) catch {
                 Ue4Error { detail } => {
                     write_line("error: failed decoding real world slice: $detail")
@@ -527,7 +527,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
 
     write_line("adapter=${sc.adapter} hw_bc=${sc.has_bc} resolution=${cfg.width}x${cfg.height} slots=$slot")
     write_line(
-        "world_slice: map='${sc.map_name}' cache_hit=${sc.slice.cache_hit} ue_pos=(${cfg.ue_x},${cfg.ue_y},${cfg.ue_z}) eye_z=${cfg.eye_offset_z} ue_rot=(${cfg.yaw_deg},${cfg.pitch_deg}) fov=${cfg.fov_deg} tod=${cfg.time_of_day} tiles=${sc.slice.tile_count} prop_batches=${sc.slice.prop_batches} prop_instances=${sc.slice.prop_instances} drop='$dropped_label'",
+        "world_slice: map='${sc.map_name}' cache_hit=${sc.slice.cache_hit} ue_pos=(${cfg.ue_x},${cfg.ue_y},${cfg.ue_z}) eye_z=${cfg.eye_offset_z} ue_rot=(${cfg.yaw_deg},${cfg.pitch_deg}) fov=${cfg.fov_deg} tod=${cfg.time_of_day} prop_batches=${sc.slice.prop_batches} prop_instances=${sc.slice.prop_instances} drop='$dropped_label'",
     )
     write_line(
         "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",
@@ -1415,14 +1415,14 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
                 horizon_r, job.max_tex,
             )
             let _ = ArkWgpuHost.open_land(dirs.content_root, dm.landscape_umap_path.replace(dirs.content_root, dirs.seekfree_root))
-            let s_opt = try_load_slice_cache_to_gpu_with_blobs(job.cfile, cfp, has_bc, mut gpu_passes.land, mut blobs)
+            let s_opt = try_load_slice_cache_to_gpu_with_blobs(job.cfile, cfp, has_bc, mut blobs)
             let loaded_s = match move s_opt {
                 .Some(s) => move s
                 .None => {
                     decode_upload_and_cache_world_slice_with_blobs(
                         dirs, dm.landscape_umap_path, umap_rels.view_of(), far_umap_rels.view_of(),
                         job.ue_x, job.ue_y, horizon_r, prop_r, job.ue_z + job.eye_z,
-                        job.max_tex, job.cfile, cfp, true, mut gpu_passes.land, mut blobs,
+                        job.max_tex, job.cfile, cfp, true, mut blobs,
                     ) catch {
                         Ue4Error { detail } => {
                             write_line("===SCENE_BEGIN ${job.stem}===")
@@ -1524,7 +1524,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
 
         write_line("===SCENE_BEGIN ${job.stem}===")
         write_line(
-            "world_slice: map='${dm.name}' cache_hit=${slice.cache_hit} ue_pos=(${job.ue_x},${job.ue_y},${job.ue_z}) eye_z=${job.eye_z} ue_rot=(${job.yaw_deg},${job.pitch_deg}) fov=${job.fov_deg} tod=${job.tod} tiles=${slice.tile_count} prop_batches=${slice.prop_batches} prop_instances=${slice.prop_instances} drop='none'",
+            "world_slice: map='${dm.name}' cache_hit=${slice.cache_hit} ue_pos=(${job.ue_x},${job.ue_y},${job.ue_z}) eye_z=${job.eye_z} ue_rot=(${job.yaw_deg},${job.pitch_deg}) fov=${job.fov_deg} tod=${job.tod} prop_batches=${slice.prop_batches} prop_instances=${slice.prop_instances} drop='none'",
         )
         write_line(
             "gpu_culling_stats: total_draw_calls=${fstats.total_draw_calls} main_draws=${fstats.main_draw_calls} shadow_draws=${fstats.shadow_draw_calls} active_slots=${fstats.total_active_slots} visible_slots=${fstats.visible_slots} culled_slots=${fstats.culled_slots} drawn_instances=${fstats.drawn_instances} drawn_tris=${fstats.drawn_triangles}",

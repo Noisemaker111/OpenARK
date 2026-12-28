@@ -734,7 +734,6 @@ priv fn ge_record_trace(mut r: GpuRenderer, camx: f32, camy: f32, camz: f32, exe
     if r.trace_ready { return }
     r.trace_ready = true
     let fb = exec_fb
-    if !r.land.pieces.is_empty() { fb |= 1u32 }
     if r.wat_cb3_ok { fb |= 2u32 }
     if (exec_pb & (1u32 << 9u32)) != 0u32 { fb |= 4u32 }
     if r.lut_has_strip { fb |= 8u32 }

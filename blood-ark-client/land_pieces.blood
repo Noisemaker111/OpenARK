@@ -71,7 +71,7 @@ pub fn land_last(sub_quads: i64) -> i64 {
 }
 
 /// The levels of a quarter of a piece, seen from `eye` in the piece's own squares.
-/// @derived FLandscapeComponentSceneProxy::CalcLODParamsForSubsection, FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy (ShooterGame.pdb)
+/// @derived FLandscapeComponentSceneProxy::CalcLODParamsForSubsection, FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced, FLandscapeComponentSceneProxy::FLandscapeComponentSceneProxy (ShooterGame.pdb)
 pub fn land_level(p: LandPiece, l: LandLevels, eye_x: f32, eye_y: f32, sub_x: i64, sub_y: i64) -> LandLevel {
     let quads = p.sub_quads.to_f32()
     let factor = l.factor

@@ -11,10 +11,20 @@ fn detail_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
         return .Some([detail_level(sizes.view_of(), n[7].to_u64(), covers, if n[0] != 0.0f32 { DETAIL_SUPER } else { 1.0f32 }).to_f64().to_f32()])
     }
     if function == "FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced" {
-        let middle = n[2] * 0.5f32
-        return .Some([detail_level_land(n[0] - middle, n[1] - middle, n[2], n[3] != 0.0f32, n[4], n[5]).to_f64().to_f32()])
+        let l = LandLevels { by_root: n[3] != 0.0f32, factor: n[4], deepest: if n[5] < 100.0f32 { n[5].to_i64() } else { -1i64 } }
+        return .Some([land_level(land_one_piece(n[2].to_i64()), l, n[0], n[1], 0i64, 0i64).own.to_u64().to_f64().to_f32()])
     }
     .None
+}
+
+/// A piece of land `quads` squares wide that asks for nothing of its own.
+fn land_one_piece(quads: i64) -> LandPiece {
+    let none = [0.0f32, 0.0f32, 0.0f32]
+    LandPiece {
+        base_x: 0i32, base_y: 0i32, quads, sub_quads: quads, subs: 1i64, material: 0u64, heights: 0u64,
+        height_uv: [0.0f32, 0.0f32, 0.0f32, 0.0f32], weight_uv: [0.0f32, 0.0f32, 0.0f32, 0.0f32], weight_sub: 0.0f32, bias: 0i64, forced: -1i64,
+        near_forced: [255i64, 255i64, 255i64, 255i64], near_bias: [128i64, 128i64, 128i64, 128i64], low: none, high: none, at: none, scale: none, land_at: none,
+    }
 }
 
 /// The share of a picture seen `fov_deg` wide, whose pixels are square.
