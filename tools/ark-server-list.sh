@@ -24,4 +24,11 @@ types=$cache/server-types.txt
 [ -s "$types" ] || { binary-decompile struct "$engine/ShooterGameServer.pdb" >"$types.part" && mv "$types.part" "$types"; }
 tables=$cache/server-tables.txt
 [ -s "$tables" ] || { binary-decompile symbols "$engine/ShooterGameServer.exe" --pdb "$engine/ShooterGameServer.pdb" --filter vftable --limit 10000000 >"$tables.part" && mv "$tables.part" "$tables"; }
-blood run ark-server-list -- build "$cache/decompiled/server" "$cache/decompiled/client" "$engine/ShooterGameServer.exe" "$types" "$tables" "$game/ShooterGame"
+calls=$cache/server-calls.txt
+[ "$calls" -nt stock-answers/server_calls.py ] || {
+  venv=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}/venv
+  [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
+  "$venv/bin/python" -c 'import iced_x86, unicorn' 2>/dev/null || "$venv/bin/pip" install -q unicorn==2.1.4 iced-x86==1.21.0
+  "$venv/bin/python" stock-answers/server_calls.py "$cache/decompiled/server" "$calls"
+}
+blood run ark-server-list -- build "$cache/decompiled/server" "$cache/decompiled/client" "$engine/ShooterGameServer.exe" "$types" "$tables" "$game/ShooterGame" "$calls"
