@@ -103,6 +103,8 @@ bash "$HERE/cpu-priority.sh"
 systemctl enable ark-panel >/dev/null 2>&1
 [ -x "$A/bin/openark-panel" ] || [ -x "$A/bin/ark" ] && systemctl restart ark-panel
 
+[ -x "$A/bin/openark-panel" ] && bash "$HERE/take-releases.sh"
+
 echo "== https, firewall, shared memory"
 command -v caddy >/dev/null || { apt-get update -qq && apt-get install -y -qq caddy; }
 cat > /etc/caddy/Caddyfile <<EOF
