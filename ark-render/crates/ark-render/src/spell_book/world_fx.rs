@@ -217,8 +217,14 @@ pub fn cast_motes(casts: &[ActiveCastFx], now_ms: u64, scale_mult: f32, book: Op
             let reading = matches!(ev.action, CastAction::DiscoverStart | CastAction::DiscoverComplete | CastAction::Scan);
             // The dino as it stands now; out of this client's sight, where the server last had it.
             let (middle, body_radius, height_uu) = cast.body.unwrap_or((ev.target_pos, ev.dino_radius_uu, ev.dino_radius_uu));
-            // Only a reading looks its picture up.
-            let symbol = || Symbol { icon: super::species_picture(&ev.dino_class, ""), species: cast.spec.rune_seed, rank: ev.rune_stage };
+            // Only a reading looks its picture up. Its class is loaded: the dino is there. Until ARK has
+            // its picture nothing of it shows, so neither does a way of moving not yet known.
+            let symbol = || Symbol {
+                icon: crate::map::species_icon::texture(&ev.dino_class),
+                species: cast.spec.rune_seed,
+                life: crate::map::species_icon::life(&ev.dino_class).unwrap_or_default(),
+                rank: ev.rune_stage,
+            };
             let stage = match ev.action {
                 CastAction::DiscoverStart => MoteStage::Learn { progress: cast.progress(now_ms), height_uu, symbol: symbol() },
                 CastAction::DiscoverComplete => MoteStage::Learned { height_uu, symbol: symbol() },

@@ -9,6 +9,7 @@
 //!   nearby players, and runs active cast/discover ground runes + `fx_timeline` emitters/sounds.
 
 pub(crate) mod held_mesh;
+mod stand;
 mod seals;
 pub mod world_fx;
 
@@ -50,23 +51,9 @@ const AIM_SEND_INTERVAL: Duration = Duration::from_millis(160);
 const REMOTE_AIM_TTL: Duration = Duration::from_millis(1_400);
 const AIM_TRACE_RANGE_CM: f32 = 2_800.0;
 
-fn resolve_entry_portrait(entry: &SpellEntry) -> Option<::ark_ui::draw_cmd::TextureRef> {
-    let tex = species_picture(&entry.species_class, &entry.species_name);
+fn resolve_entry_portrait(entry: &SpellEntry, path: Option<&str>) -> Option<::ark_ui::draw_cmd::TextureRef> {
+    let tex = crate::map::species_icon::texture(path.unwrap_or(&entry.species_class));
     (tex.native_res() != 0).then_some(tex)
-}
-
-/// ARK's picture of a species; it draws nothing until the game has it loaded.
-fn species_picture(species_class: &str, species_name: &str) -> ::ark_ui::draw_cmd::TextureRef {
-    let tex = crate::map::species_icon::texture(species_class);
-    if tex.native_res() != 0 || species_class.is_empty() {
-        return tex;
-    }
-    // A class not yet loaded by its short name is looked up by the full path the map's tame list has.
-    let low_cls = species_class.to_ascii_lowercase();
-    crate::map::tames_snapshot()
-        .iter()
-        .find(|t| t.species_path.to_ascii_lowercase().ends_with(&low_cls) || (!species_name.is_empty() && t.species_name.eq_ignore_ascii_case(species_name)))
-        .map_or(tex, |t| crate::map::species_icon::texture(&t.species_path))
 }
 
 fn now_ms() -> u64 {
@@ -80,6 +67,12 @@ fn to_ui_dir(d: VisualDirection) -> GlyphDirection {
         VisualDirection::AstralStarMap => GlyphDirection::AstralStarMap,
         VisualDirection::PrimalTekRelic => GlyphDirection::PrimalTekRelic,
     }
+}
+
+/// A linear colour as a page shows it.
+fn shown(linear: [f32; 4]) -> ::ark_ui::color::Color {
+    let srgb = |v: f32| if v <= 0.003_130_8 { v.max(0.0) * 12.92 } else { 1.055 * v.min(1.0).powf(1.0 / 2.4) - 0.055 };
+    ::ark_ui::color::Color::rgba(srgb(linear[0]), srgb(linear[1]), srgb(linear[2]), 1.0)
 }
 
 fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
@@ -96,12 +89,16 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
         favorite: w.flags & FLAG_FAVORITE != 0,
         in_book: w.flags & FLAG_IN_BOOK != 0,
         is_shiny: w.flags & FLAG_SHINY != 0,
-        color_regions: w.color_ids.map(|id| (id != 0).then_some(Swatch { id, color: None })),
+        color_regions: w.color_ids.map(|id| (id != 0).then_some(Swatch { id, color: stand::color_of(id).map(shown) })),
         lines: w.lines.clone(),
     }
 }
 
 struct State {
+    /// Each listed dino's class path.
+    paths: HashMap<u64, String>,
+    /// The shown dino's model on the left page.
+    stand: stand::Stand,
     /// Panels beside pinged dinos this player or their tribe has learned.
     cards: Vec<Card>,
     worn_book: held_mesh::Worn,
@@ -153,7 +150,10 @@ impl Default for State {
                 anim_time_s: 0.0,
                 turn: 1.0,
                 icons: HashMap::new(),
+                stand: None,
             },
+            paths: HashMap::new(),
+            stand: stand::Stand::default(),
             shown: 0,
             last_aim_hit: None,
             local_aim_rune: None,
@@ -232,7 +232,11 @@ fn poll_local_settings(st: &mut State, now: Instant) {
 }
 
 pub fn forget() {
-    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(st) = state.as_mut() {
+        st.stand.rest();
+    }
+    *state = None;
     CAN_USE.store(false, Ordering::Release);
     HELD_TIER.store(0, Ordering::Release);
     ACTIVE.store(false, Ordering::Release);
@@ -279,6 +283,7 @@ pub fn on_message(arg: &str) {
                 }
             }
             SpellBookMsg::ListReset { slots, tier } => {
+                st.paths.clear();
                 st.model.max_capacity = slots;
                 st.model.book_tier = tier;
                 st.model.entries.clear();
@@ -286,6 +291,7 @@ pub fn on_message(arg: &str) {
             }
             SpellBookMsg::ListAdd(v) => {
                 for w in &v {
+                    st.paths.insert(w.spell_id, w.species_path.clone());
                     st.model.entries.push(wire_to_entry(w));
                 }
                 st.model.settle(st.shown);
@@ -670,7 +676,7 @@ fn on_screen(m: &[[f32; 4]; 4], clip: [f32; 2], p: [f32; 3]) -> Option<[f32; 2]>
 }
 
 /// Writes the two pages onto the book where it is this frame.
-fn draw_held_pages(st: &mut State, list: &mut DrawList, vp: &[[f32; 4]; 4], time_s: f32) {
+fn draw_held_pages(st: &mut State, pc: *mut c_void, list: &mut DrawList, vp: &[[f32; 4]; 4], time_s: f32) {
     let Some(at) = held_mesh::current_act().and_then(page_corners) else { return };
     let clip = [list.clip_x, list.clip_y];
     let quad = |page: [[f32; 3]; 4]| {
@@ -691,8 +697,9 @@ fn draw_held_pages(st: &mut State, list: &mut DrawList, vp: &[[f32; 4]; 4], time
         .iter()
         .enumerate()
         .filter(|(i, e)| e.in_book || *i == st.model.selected || (at.turn < 1.0 && n > 1 && *i == (st.model.selected + n - 1) % n))
-        .filter_map(|(_, e)| Some((e.spell_id, resolve_entry_portrait(e)?)))
+        .filter_map(|(_, e)| Some((e.spell_id, resolve_entry_portrait(e, st.paths.get(&e.spell_id).map(String::as_str))?)))
         .collect();
+    st.model.stand = st.model.entries.get(st.model.selected).and_then(|e| st.stand.picture(pc, e.spell_id, st.paths.get(&e.spell_id)?, e.color_regions.map(|c| c.map_or(0, |c| c.id))));
     let start = list.cmds.len();
     draw_pages(list, &st.model, [left, right]);
     // The writing comes up as the covers part.
@@ -835,7 +842,9 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
         if held_tier > 0
             && let Some(vp) = ctx.view_projection_matrix()
         {
-            draw_held_pages(st, &mut list, &vp, time_s);
+            draw_held_pages(st, pc, &mut list, &vp, time_s);
+        } else {
+            st.stand.rest();
         }
 
         if has_pc && let Some(vp) = ctx.view_projection_matrix() {
