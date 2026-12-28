@@ -658,8 +658,9 @@ pub fn sync_live_world_into_save_indexed(
         }
         ws_set_bool(mut save, mut idx, obj_idx, "bIsSleeping", 0i32, gp.unconscious[i] != 0u8)
         ws_set_bool(mut save, mut idx, obj_idx, "bIsDead", 0i32, gp.is_dead[i] != 0u8)
-        if actors.kind[i] != KIND_PLAYER && actors.mode[i] == MODE_NONE && gp.is_dead[i] != 0u8 {
-            // Decomposed or uploaded: this body must not come back on the next boot.
+        if actors.kind[i] != KIND_PLAYER && gp.is_dead[i] != 0u8 {
+            // A dead creature's body does not come back on the next boot: after a restart stock shows
+            // none of the creatures that died before it (recordings save-take1, save-take1-after).
             ws_set_bool(mut save, mut idx, obj_idx, "bCorpseDecomposed", 0i32, true)
         }
         ws_set_bool(mut save, mut idx, obj_idx, "bIsTamed", 0i32, gp.is_tamed[i] != 0u8)
