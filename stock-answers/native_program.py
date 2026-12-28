@@ -234,17 +234,42 @@ class Program:
         for obj, kind, size in frame.buffers.values():
             if obj <= this < obj + size:
                 kinds = self.receivers(kind, this-obj)
+        if not kinds and frame.level:
+            for obj, size, _, kind in frame.level.regions:
+                if obj <= this < obj + size:
+                    kinds = self.receivers(kind, this-obj)
+                    break
         if not kinds and frame.trace.parent:
             caller, base = frame.trace.parent
             if base and 0 <= this-base <= 1024*1024:
                 kinds = self.shared_receivers(caller, this-base)
-        choices = [(name, m) for name, m in self.folded[r] if m and name.rpartition("::")[0] in kinds]
-        if len(choices) == 1 and signature(self.signatures.get(choices[0][1], "")).member:
-            return choices[0]
+        if kinds:
+            choice = self.member_at(r, frozenset(kinds))
+            if choice:
+                return choice
         result = self.common_call(r)
         if not result:
             raise Unanswered("shared call address for " + self.names[r][0])
         return result
+
+    @lru_cache(maxsize=8192)
+    def member_at(self, r, kinds):
+        """Private procedure records also identify methods without a public symbol."""
+        choices = []
+        for name, m in self.folded[r]:
+            # A conversion's target may itself contain a namespace separator.
+            kind = name.partition("::operator ")[0] if "::operator " in name else name.rpartition("::")[0]
+            if kind not in kinds:
+                continue
+            try:
+                sig = self.prototype(r, name, m)
+            except Unanswered:
+                return None
+            if not sig.member or sig.owner and sig.owner != kind:
+                return None
+            choices.append((name, m))
+        if len(choices) == 1:
+            return choices[0]
 
     @lru_cache(maxsize=4096)
     def common_call(self, r):
