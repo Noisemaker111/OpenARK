@@ -141,11 +141,11 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let inputs = c[2].split(" ")
                 let n = Vec.new<f32>()
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
-                let ours = if particle_answer(function, kinds, mut card, c[1], n)? is .Some(x) { x }
+                let ours = if materials_answer(function, game, mut materials, c[1])? is .Some(x) { x }
+                    else if particle_answer(function, kinds, mut card, c[1], n)? is .Some(x) { x }
+                    else if poses.answer(function, c[1], n)? is .Some(x) { x }
                     else if screen.answer(function, c[1], n)? is .Some(x) { x }
                     else if wire_answer(function, c[1], n) is .Some(x) { x }
-                    else if materials_answer(function, game, mut materials, c[1])? is .Some(x) { x }
-                    else if poses.answer(function, c[1], n)? is .Some(x) { x }
                     else { answer_like_ark(function, tables, n) ?? break }
                 if outputs.len() < columns.len() { while ours.len() < columns.len() { ours.push(0.0f32) } }
                 s.compare(c[1], names, n, c[3].split(" "), ours)
