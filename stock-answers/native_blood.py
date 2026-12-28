@@ -26,7 +26,7 @@ OUT = ROOT / "blood-ark-client" / "functions"
 RESERVED = {"self", "in", "is", "if", "else", "for", "while", "loop", "match", "fn", "let", "pub", "priv", "struct", "enum", "type", "move", "mut",
             "return", "break", "continue", "true", "false", "where", "view", "test", "fail", "fails", "needs", "provide", "defer", "const", "trait",
             "impl", "namespace", "linear", "layer", "service", "try", "catch", "fork", "assert", "requires", "ensures", "as", "this", "heard", "and", "or", "not", "dyn", "use", "import", "yield", "await", "async", "spawn", "region", "copy", "extern", "static", "module", "errdefer", "Self", "none", "some", "dbg"}
-FLOATS = {"fadd", "fsub", "fmul", "fdiv", "fsqrt", "fneg", "fabs", "from_int", "resize"}
+FLOATS = {"fadd", "fsub", "fmul", "fdiv", "fsqrt", "fneg", "fabs", "fround", "from_int", "resize"}
 SIGNED = {"i8": 8, "i16": 16, "i32": 32, "i64": 64}
 
 
@@ -199,6 +199,8 @@ class Writer:
             return f"({self.f(n.a[0])} {dict(fadd='+', fsub='-', fmul='*', fdiv='/')[op]} {self.f(n.a[1])})"
         if op == "fsqrt":
             return f"std.{t}.sqrt({self.f(n.a[0])})"
+        if op == "fround":
+            return f"std.{t}.round_ties_even({self.f(n.a[0])})"
         if op == "fneg":
             return f"std.{t}.from_bits(std.{t}.to_bits({self.f(n.a[0])}) ^ {1 << n.w - 1:#x}u{n.w})"
         if op == "fabs":
