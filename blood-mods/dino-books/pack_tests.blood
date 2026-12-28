@@ -1,0 +1,105 @@
+/// The saddle goes into the record and comes back worn; a full inventory goes into the bag.
+namespace dino_books
+
+priv struct Thing { id: str, bytes: str, worn: bool, can_drop: bool }
+priv struct Bench { on: Vec<Thing>, bag: Vec<Thing>, made: u64, no_bag: bool, no_wear: bool }
+
+priv service Peek {
+    fn put(id: str, bytes: str, worn: bool, can_drop: bool)
+    fn broken(no_bag: bool, no_wear: bool)
+    /// How many are worn, carried and in the bag, and all of them as text.
+    fn seen() -> (u64, u64, u64, str)
+}
+priv fn put_on(mut b: Bench, bytes: str, worn: bool) -> bool {
+    if worn && b.no_wear { return false }
+    b.made += 1
+    b.on.push(Thing { id: "new${b.made}", bytes: bytes.clone(), worn, can_drop: true })
+    true
+}
+priv fn bag_all(mut b: Bench) {
+    if b.no_bag { return }
+    let stay = Vec.new<Thing>()
+    for i in 0..b.on.len() { if b.on[i].worn || !b.on[i].can_drop { stay.push(b.on[i].clone()) } else { b.bag.push(b.on[i].clone()) } }
+    b.on = stay
+}
+priv fn held(b: Bench) -> Vec<Held> {
+    let out = Vec.new<Held>()
+    for i in 0..b.on.len() {
+        let t = b.on[i]
+        let class = t.bytes.split(" ")[0].clone()
+        out.push(Held { id: t.id.clone(), worn: t.worn, can_drop: t.can_drop, stored: StoredItem {
+            class_path: class, custom_name: "", quantity: 1, quality: 0, durability: 0.0, armor: 0.0, damage: 0.0, slot_kind: if t.worn { .Saddle } else { .Inventory },
+            skin_class: .None, color_ids: [0u8, 0u8, 0u8, 0u8, 0u8, 0u8].to_vec(), raw_b64: "",
+        } })
+    }
+    out
+}
+priv fn off(mut b: Bench, id: str) { let stay = Vec.new<Thing>(); for i in 0..b.on.len() { if b.on[i].id != id { stay.push(b.on[i].clone()) } }; b.on = stay }
+priv fn bytes_on(b: Bench, id: str) -> str { for i in 0..b.on.len() { if b.on[i].id == id { return b.on[i].bytes.clone() } }; "" }
+priv fn count(b: Bench) -> (u64, u64, u64, str) {
+    let (worn, all) = (0u64, "")
+    for i in 0..b.on.len() { if b.on[i].worn { worn += 1 }; if !b.on[i].bytes.starts_with("meat") { all = "$all${b.on[i].bytes}${if b.on[i].worn { " worn" } else { "" }};" } }
+    (worn, b.on.len() - worn, b.bag.len(), all)
+}
+priv fn no(yes: bool, why: str) fails { blood_mod.No } { if !yes { fail blood_mod.No { why: why.clone() } } }
+
+priv layer BenchPack(): Pack, Peek {
+    let b: std.sync.Shared<std.sync.Mutex<Bench>> = std.sync.Shared.new_mutex<Bench>(Bench { on: Vec.new<Thing>(), bag: Vec.new<Thing>(), made: 0, no_bag: false, no_wear: false })
+    fn all(_who: str) -> Vec<Held> { std.sync.Shared.with_mutex<Bench, Vec<Held>>(b, |mut m: Bench| { held(m) }) }
+    fn bytes(_who: str, item: str) -> str { std.sync.Shared.with_mutex<Bench, str>(b, |mut m: Bench| { bytes_on(m, item) }) }
+    fn take(_who: str, item: str) { std.sync.Shared.with_mutex<Bench, ()>(b, |mut m: Bench| { off(mut m, item) }) }
+    fn drop_bag(_who: str) { std.sync.Shared.with_mutex<Bench, ()>(b, |mut m: Bench| { bag_all(mut m) }) }
+    fn give(_who: str, bytes: str, worn: bool) fails { blood_mod.No } { no(std.sync.Shared.with_mutex<Bench, bool>(b, |mut m: Bench| { put_on(mut m, bytes, worn) }), "it would not go back on")? }
+    fn put(id: str, bytes: str, worn: bool, can_drop: bool) { std.sync.Shared.with_mutex<Bench, ()>(b, |mut m: Bench| { m.on.push(Thing { id: id.clone(), bytes: bytes.clone(), worn, can_drop }) }) }
+    fn broken(no_bag: bool, no_wear: bool) { std.sync.Shared.with_mutex<Bench, ()>(b, |mut m: Bench| { m.no_bag = no_bag; m.no_wear = no_wear }) }
+    fn seen() -> (u64, u64, u64, str) { std.sync.Shared.with_mutex<Bench, (u64, u64, u64, str)>(b, |mut m: Bench| { count(m) }) }
+}
+
+priv fn load_up() needs { Peek } {
+    Peek.put("1", "saddle 5", true, true)
+    for i in 10u64..310 { Peek.put("$i", "meat 0", false, true) }
+    Peek.put("2", "gem 3", false, false)
+}
+
+test "the saddle stays with the dino and the rest is bagged" {
+    provide { std.sys.Host } {
+        let keep = Vec.new<StoredItem>()
+        provide { BenchPack() } {
+            load_up()
+            let plan = plan_pack("dino")?
+            assert plan.makes_bag()
+            strip("dino", plan)?
+            let (worn, _, bag, _) = Peek.seen()
+            assert worn == 0 && bag == 300 && plan.keep.len() == 2
+            keep = plan.keep.clone()
+        }
+        provide { BenchPack() } {
+            // The species comes with its own copy of the item that cannot be dropped.
+            Peek.put("7", "gem 0", false, false)
+            dress("dino", keep)?
+            let (_, _, _, all) = Peek.seen()
+            assert all == "saddle 5 worn;gem 3;"
+        }
+        provide { BenchPack() } {
+            Peek.broken(false, true)
+            assert (try dress("dino", keep)).is_err()
+        }
+        // Books written before items were saved name them without their bytes.
+        for i in 0..keep.len() { keep[i].raw_b64 = "" }
+        provide { BenchPack() } {
+            dress("dino", keep)?
+            let (worn, carried, _, _) = Peek.seen()
+            assert worn == 0 && carried == 0
+        }
+    }
+}
+
+test "when no bag takes the inventory the dino keeps everything" {
+    provide { std.sys.Host } { provide { BenchPack() } {
+        load_up()
+        Peek.broken(true, false)
+        assert (try strip("dino", plan_pack("dino")?)).is_err()
+        let (worn, carried, bag, all) = Peek.seen()
+        assert worn == 1 && carried == 301 && bag == 0 && all.contains("saddle 5 worn")
+    } }
+}

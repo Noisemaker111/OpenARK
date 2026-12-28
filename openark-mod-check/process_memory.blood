@@ -150,6 +150,10 @@ pub fn start_and_undo(first_bytes: [u8]) -> Vec<u8> {
             if b == 0x48 && i + 2 < n && first_bytes[i + 1] == 0x81 && first_bytes[i + 2] == 0xec {
                 for _ in n..i + 7 { out.push_byte(0) }
             }
+            // cut in the middle of keeping an argument in the frame just made, or of `mov qword [r14], number`: both are
+            // finished, and what they write is nobody's
+            if n >= 4 && first_bytes[n - 4] == 0x4c && first_bytes[n - 3] == 0x89 && first_bytes[n - 2] == 0x85 { out.push_bytes([0xfe, 0xff, 0xff]) }
+            if first_bytes[n - 2] == 0x49 && first_bytes[n - 1] == 0xc7 { out.push_bytes([6, 0, 0, 0, 0]) }
             i = n
         }
     }

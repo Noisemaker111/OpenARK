@@ -48,6 +48,15 @@ test "every family of the kept list has entries, and a name our code cites is pr
     }
 }
 
+test "only what stands otherwise than before is told" {
+    let now: Map<str, str> = Map.new()
+    now.insert("sky\tA", "exact")
+    now.insert("sky\tB", "there")
+    now.insert("sky\tC", "there")
+    assert(changes("there\tsky\tA\nthere\tsky\tB\nexact\tsky\tD\n", now) == "exact, was there: sky A\nthere, was missing: sky C\nLOST, was exact: sky D")
+    assert(changes("exact\tsky\tA\nthere\tsky\tB\nthere\tsky\tC\n", now) == "nothing on the list changed")
+}
+
 test "content nothing leads to is left out, and content is there only when every kind in it is read" {
     let all: Vec<Package> = [
         Package { name: "/Game/Maps/A", is_map: true, kinds: ["World"], uses: ["/Game/fx/Fire"] },

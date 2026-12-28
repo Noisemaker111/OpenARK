@@ -149,6 +149,11 @@ test "a creature leaves the save with its components, inventory and worn saddle,
     assert r.severed.len() == 1u64 && r.severed[0] == "FollowTarget -> Rex_9"
 }
 
+test "how long food keeps is not moved on with the clock" {
+    let r = restore_record(made_biscuit("LastSpoilingTime").save, 1u64, 1_500_000_000u32)?
+    assert r.clocks.is_empty()
+}
+
 test "what cannot be carried whole is refused by name" {
     let unknown = why_not(made_biscuit("SomeNewTime"), 1u64)
     assert unknown.contains("SomeNewTime")

@@ -397,14 +397,8 @@ priv fn Game.spawn_saved_dino(mut g: Game, c: Call) needs { std.Unsafe } {
     g.put_place(dino, place_at(at, turn))
     if team != 0 { g.settle_tamed(dino, controller, team) }
     if g.slot(class_name, "OriginalCreationTime") is .Some(s) { put64(dino + s.at, std.f64.to_bits(g.time)) }
-    // APrimalDinoCharacter::BeginPlay
-    if get8(g.param(c, "beginPlay")) != 0 {
-        g.set(dino, "LastEggSpawnChanceTime", "${g.time}")
-        g.set(dino, "LastInAllyRangeTime", "${g.time}")
-        g.set(dino, "UntamedPoopTimeCache", g.value_in(dino, "UntamedPoopTimeMinInterval"))
-    }
-    if g.get_pointer(dino, "MyCharacterStatusComponent") != 0 { g.wake_stats(g.get_pointer(dino, "MyCharacterStatusComponent")) }
-    if g.slot(class_name, "bServerInitializedDino") is .Some(s) { put8(dino + s.at, get8(dino + s.at) | s.mask) }
+    if get8(g.param(c, "beginPlay")) != 0 { g.begin_creature(dino) }
+    g.settle_creature(dino)
     g.add_actor(dino)
     put64(result, dino)
 }

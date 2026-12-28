@@ -1,0 +1,84 @@
+/// Mods inside this server: each one library, told of every tick and of every line a survivor's game sends it, asking
+/// back through `ArkServer.answer_mod` (docs/blood-mods.md). A newer build saved over it takes its place at the next look.
+namespace blood_ark_server
+
+/// This program's own function, as an address a mod can call.
+pub extern service OwnCode {
+    @c_symbol("ark_mod_ask")
+    fn ask_at() -> std.ffi.CFn<ModAskCode>
+}
+@repr(C, nopad)
+@derive(Copy)
+pub struct ModAskCode { priv _b: u8 }
+
+/// The server while a mod runs (an empty one while none does), and the last answer it was given.
+priv struct Asked { srv: ArkServer, place: ModPlace, answer: std.bytes.Bytes }
+
+/// A mod's one way in: a question, answered into the room given. An empty question asks for the last answer again.
+@c_fn("ark_mod_ask")
+pub fn ark_mod_ask(host: u64, question: [u8], mut answer: [u8]) -> u64 {
+    provide { std.sys.Host } { provide { std.Unsafe } {
+        let a = std.hot.box_take<Asked>(host)
+        if question.len() > 0u64 {
+            let said = match a.srv.answer_mod(a.place, blood_mod.unpack_words(question) ?? Vec.new<str>()) {
+                .Ok(words) => { let all = ["ok"].to_vec(); for w in words { all.push(w.clone()) }; all }
+                .Err(why) => ["no", why.clone()].to_vec()
+            }
+            a.answer = blood_mod.pack_words(said)
+        }
+        let size = a.answer.len()
+        if size <= answer.len() { for i in 0..size { answer[i] = a.answer.view_of()[i] } }
+        std.hot.box_put<Asked>(host, move a)
+        size
+    } }
+}
+
+/// One mod this server runs.
+priv struct RunningMod { library: blood_mod_host.ModLibrary, path: str, built: i64 }
+
+pub struct RunningMods { mods: Vec<RunningMod>, host: u64, ask: u64, looked: u64 }
+
+priv fn built_at(path: str) -> i64 needs { std.sys.Fs } { try { std.sys.Fs.stat(path)?.modified.ns } catch { std.sys.IoError { .. } => 0i64 } }
+
+/// Loads the mods at `paths`. Their settings and what they keep are in `folder`.
+pub fn RunningMods.start(paths: Vec<str>, folder: str) -> Result<RunningMods, str> needs { blood_mod_host.Libraries, blood_mod_host.ModCalls, OwnCode, std.sys.Fs, std.sys.Clock, std.Unsafe } {
+    let r = RunningMods { mods: Vec.new<RunningMod>(), host: 0u64, ask: OwnCode.ask_at().raw(), looked: 0u64 }
+    if paths.is_empty() { return .Ok(move r) }
+    let nobody = ArkServer.new("", "", 0u16, WorldActor.SoA.with_capacity(0u64))
+    r.host = std.hot.box_new<Asked>(Asked { srv: move nobody, place: ModPlace { boot: "${std.sys.Clock.wall().ns}", folder: folder.clone() }, answer: std.bytes.Bytes.new() })
+    for path in paths {
+        let library = blood_mod_host.ModLibrary.open(path) catch { blood_mod_host.ModLoadError { why } => return .Err(why.clone()) }
+        r.mods.push(RunningMod { library, path: path.clone(), built: built_at(path) })
+    }
+    .Ok(move r)
+}
+
+/// What happened since the last tick, then the tick. The server is in the mods' hands until this returns.
+pub fn RunningMods.step(mut r: RunningMods, mut srv: ArkServer) needs { blood_mod_host.Libraries, blood_mod_host.ModCalls, std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.Unsafe } {
+    if r.mods.is_empty() { return }
+    let now = std.sys.Clock.now() / 1_000_000u64
+    if now >= r.looked + 200u64 {
+        r.looked = now
+        for m in mut r.mods {
+            let built = built_at(m.path)
+            if built == 0i64 || built == m.built { continue }
+            m.built = built
+            m.library.swap() catch { blood_mod_host.ModLoadError { why } => { std.sys.Stdio.eprintln("MOD-SWAP failed, the last build goes on: $why"); continue } }
+            std.sys.Stdio.eprintln("MOD-SWAP ok: ${m.path} after ${std.sys.Clock.now() / 1_000_000u64 - now} ms")
+        }
+    }
+    let events = Vec.new<Vec<str>>()
+    let lines = std.mem.take(mut srv.mod_lines)
+    for (pi, line) in lines { events.push(["say", "${srv.player_id(pi)}", line.clone()].to_vec()) }
+    events.push(["tick"].to_vec())
+    r.trade(mut srv)
+    for e in events { for m in r.mods { m.library.tell(r.ask, r.host, e) } }
+    r.trade(mut srv)
+}
+
+/// The box the mods ask gets the server, or gives it back.
+priv fn RunningMods.trade(r: RunningMods, mut srv: ArkServer) needs { std.Unsafe } {
+    let a = std.hot.box_take<Asked>(r.host)
+    std.mem.swap(mut a.srv, mut srv)
+    std.hot.box_put<Asked>(r.host, move a)
+}
