@@ -265,6 +265,8 @@ fn ArkServer.upload_tame(mut srv: ArkServer, pi: u64, ai: u64, guid: NetworkGuid
     let last: Option<u64> = try { .Some(srv.ark_changed_ms.get(player)?) } catch { std.NotFound { .. } => .None }
     if last is .Some(at) && srv.last_now_ms < at + DINO_UPLOAD_AGAIN_MS { return }
     let .Some(di) = srv.find_dino_actor_by_guid(pi, guid) else { return }
+    // @derived ShooterGameServer.pdb AShooterPlayerController::IsTamedDinoNearBy bPreventUploading
+    if srv.gameplay.ai[di].stays_here { return }
     if cluster_list_uploaded_dinos(srv.cluster_cfg, srv.ark_account(pi, ai)).len() >= ARK_DINO_LIMIT { return }
     if srv.upload_dino_to_cluster(pi, di) is .Ok(_) {
         let _ = srv.ark_changed_ms.insert(player, srv.last_now_ms)
