@@ -2839,6 +2839,52 @@
   ],
   "missing": [
     {
+      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
+      "pr": 542,
+      "ids": [
+        "tests: the Blood tests that read the game's files"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
+      ],
+      "job": "game-files"
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
+        "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition",
+        "truth-pack/score.ts: functions.UPanelWidget::ClearChildren",
+        "truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex",
+        "truth-pack/score.ts: functions.UWidget::RemoveFromParent",
+        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment",
+        "truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding",
+        "truth-pack/score.ts: functions.USpacer::SetSize",
+        "truth-pack/score.ts: functions.UOverlaySlot::SetPadding"
+      ],
+      "tracing": true,
+      "from": "927ffb0d45df32ae70402db5d1b3b30b71a35823",
+      "to": "81d580516c8ab89e5cde522d81a77f4077c815ce",
+      "by": "1e66b615c31b",
+      "why": {},
+      "job": "client"
+    },
+    {
+      "ids": [
+        "truth-pack/score.ts: functions.AActor::ActorHasTag",
+        "truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
+      ],
+      "owes": false,
+      "lines": [
+        "LOST truth-pack/score.ts: functions.AActor::ActorHasTag",
+        "LOST truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
+      ],
+      "job": "client",
+      "commit": "361f0ca5a43f2f44f770962bca8ce3f041990d5d",
+      "pr": 868
+    },
+    {
       "ids": [
         "walks (building)"
       ],
@@ -2936,50 +2982,15 @@
       "job": "server"
     },
     {
-      "commit": "3697b2b15b3eb6f8ae666281de46eb2f68b02fad",
-      "pr": 542,
-      "ids": [
-        "tests: the Blood tests that read the game's files"
-      ],
-      "owes": false,
-      "lines": [
-        "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
-      ],
-      "job": "game-files"
-    },
-    {
-      "ids": [
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::GetPosition",
-        "truth-pack/score.ts: functions.UWidgetSwitcher::SetActiveWidgetIndex",
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetPosition",
-        "truth-pack/score.ts: functions.UPanelWidget::ClearChildren",
-        "truth-pack/score.ts: functions.UWidgetSwitcher::GetActiveWidgetIndex",
-        "truth-pack/score.ts: functions.UWidget::RemoveFromParent",
-        "truth-pack/score.ts: functions.UCanvasPanelSlot::SetAlignment",
-        "truth-pack/score.ts: functions.UHorizontalBoxSlot::SetPadding",
-        "truth-pack/score.ts: functions.USpacer::SetSize",
-        "truth-pack/score.ts: functions.UOverlaySlot::SetPadding"
-      ],
+      "broken": true,
       "tracing": true,
-      "from": "927ffb0d45df32ae70402db5d1b3b30b71a35823",
-      "to": "81d580516c8ab89e5cde522d81a77f4077c815ce",
-      "by": "1e66b615c31b",
-      "why": {},
-      "job": "client"
-    },
-    {
-      "ids": [
-        "truth-pack/score.ts: functions.AActor::ActorHasTag",
-        "truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
-      ],
-      "owes": false,
+      "from": "8bc1f432910b22c861f7dac2f4999286114be61f",
+      "to": "a49cc32a082303b1c4dca891ad4ff27ae3d82196",
+      "tip": "a49cc32a082303b1c4dca891ad4ff27ae3d82196",
       "lines": [
-        "LOST truth-pack/score.ts: functions.AActor::ActorHasTag",
-        "LOST truth-pack/score.ts: functions.UActorComponent::ComponentHasTag"
+        "tool failure: the scorer was still going after 5 minutes"
       ],
-      "job": "client",
-      "commit": "361f0ca5a43f2f44f770962bca8ce3f041990d5d",
-      "pr": 868
+      "job": "client"
     }
   ],
   "judged": {
@@ -2989,5 +3000,5 @@
     "game-files": "a49cc32a082303b1c4dca891ad4ff27ae3d82196"
   },
   "commit": "8bc1f432910b22c861f7dac2f4999286114be61f",
-  "at": "2026-12-28T19:07:45.949Z"
+  "at": "2026-12-28T19:08:14.938Z"
 }
