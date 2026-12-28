@@ -60,13 +60,15 @@ def colours(w, rows):
 
 
 ASKED_FOR = "AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation"
+UNASKED = "AShooterPlayerState::ServerUnlockEngram"
 
 
-@family("engrams", "UPrimalEngramEntry::MeetsEngramRequirements", ASKED_FOR)
+@family("engrams", "UPrimalEngramEntry::MeetsEngramRequirements", ASKED_FOR, UNASKED)
 def engrams(w, rows):
     a, kind, function = w.ark, "UPrimalEngramEntry", "UPrimalEngramEntry::MeetsEngramRequirements"
     rows.head(function, ["level", "free", "groups", "learned"], ["may"])
     rows.head(ASKED_FOR, ["level", "free", "groups", "learned"], ["learned", "left", "given"])
+    rows.head(UNASKED, ["free"], ["left"])
     state = w.made("AShooterPlayerState", {})
     who = a.alloc(a.layouts.size("AShooterCharacter"), "AShooterCharacter", zero=False)
     a.set(who, "AShooterCharacter", "MyCharacterStatusComponent", who)
@@ -141,6 +143,16 @@ def engrams(w, rows):
                 knows = a.i32(state + know["EngramItemBlueprints"][0] + 8)
                 rows.add(ASKED_FOR, package, [level_now, free, groups, ",".join(learned) or "nothing"],
                          [float(knows > 0), float(a.get(state, "AShooterPlayerState", "FreeEngramPoints")), float(len(given))])
+        # A boss gives one unasked, as a console command does. That costs its points too, whether there are any or not.
+        with rows.reading(UNASKED, package, obj, kind):
+            for free in dict.fromkeys((points + 500, points, points - 1, 0)):
+                again()
+                has.update(level=level, learned=set())
+                for at, size in know.values():
+                    a.write(state + at, bytes(size))
+                a.set(state, "AShooterPlayerState", "FreeEngramPoints", free)
+                a.call(UNASKED, state, item, 1, 1)
+                rows.add(UNASKED, package, [free], [float(a.get(state, "AShooterPlayerState", "FreeEngramPoints"))])
     rows.each(listed("engram", kind, mods=True), ask)
 
 

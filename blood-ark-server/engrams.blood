@@ -141,13 +141,14 @@ pub fn EngramBook.points_for_blueprints(book: EngramBook, paths: Vec<str>) -> i3
     spent
 }
 
+/// Below nothing when more was given than the levels pay for: the next ones go to that first.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerUnlockEngram (FreeEngramPoints)
 pub fn EngramBook.free_points(book: EngramBook, extra_level: u16, learned: Vec<u16>, bought: i32) -> i32 {
     let free = book.total_points(extra_level) + bought
     for i in 0..learned.len() {
         if book.index_of(learned[i]) is .Some(e) { free -= book.entries[e].required_points }
     }
-    if free < 0i32 { 0i32 } else { free }
+    free
 }
 
 /// Why this survivor cannot learn `kind`, or `.Ok` with the points it costs.

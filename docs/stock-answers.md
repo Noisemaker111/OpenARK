@@ -33,6 +33,14 @@ Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loa
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
 Steam). It fetches the Workshop mods our server runs too, as `listed(..., mods=True)` asks about their things as well. Without them these functions are not compared and prove nothing; everything else still needs no game files.
 
+A creature's entry (`UPrimalDinoEntry`, family `entries`) is put alone in ARK's map by ARK's own map code and looked up for
+a creature with its name tag. Of two entries with one tag the later counts, as that map replaces, but no question has two.
+
+An engram (`UPrimalEngramEntry`, family `engrams`) is asked whether a survivor may have it, what asking for it does, and
+what it costs when it is simply given. A mod's is asked about with that mod alone, since of two mods that replace the same
+engram only the first has its way. `bIsSPlusEngram` stays open: the only ARK code found by its name that reads it is a list on
+the screen (`UDataListPanel::RefreshEngramList`). An engram no game data lists cannot be learned, and is not asked about.
+
 A loader that starts to open another kind of file needs it in `content` in `tools/stock-answers.sh`, or the queue's marks
 lose what depends on it. To see it as the queue does, fetch into an empty folder (`STOCK_ANSWERS_CACHE=<folder>`), compare
 with `ARK_CONTENT=<folder>/content/ShooterGame/Content`, and expect the same number of differences.
@@ -65,6 +73,9 @@ files it needs goes in a `files/*.txt` of its own), run
 engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
 with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files
 the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Those files never go in git.
+
+When a missing global or class default makes the emulator retry a call, the writes it undoes include initialized
+globals in the server image. Without that, one Join could advance the player number once per retry.
 
 Every question starts from the same state (`between_questions`): a script may change the creature it runs on, and the next
 answer must not depend on that.

@@ -5,6 +5,7 @@ namespace blood_ark_server
 /// What the questions share: the game's files here, and what the last one was about, as many are about one thing.
 struct AskedContent {
     roots: ArkMapRoots
+    entries: Map<str, str>
     colour_names: Vec<str>
     engrams: EngramBook
     /// The same with the engrams of one mod our server runs, and that mod's name.
@@ -25,6 +26,7 @@ fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
     let folder = std.sys.Env.var("ARK_CONTENT") ?? "/var/tmp/stock-answers/content/ShooterGame/Content"
     let out = AskedContent {
         roots: ArkMapRoots.empty(),
+        entries: Map.new<str, str>(),
         colour_names: Vec.new<str>(),
         engrams: EngramBook.empty(),
         mod_engrams: ("", EngramBook.empty()),
@@ -47,7 +49,7 @@ fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
 }
 
 fn asks_of_content(function: str) -> bool {
-    function == "UPrimalColorSet::GetRandomColorDefinitionIndex" || function == "UPrimalEngramEntry::MeetsEngramRequirements" || function == ENGRAM_ASKED_FOR
+    function == "UPrimalGameData::GetDinoEntry" || function == "UPrimalColorSet::GetRandomColorDefinitionIndex" || function == "UPrimalEngramEntry::MeetsEngramRequirements" || function == ENGRAM_ASKED_FOR || function == ENGRAM_GIVEN
         || function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel"
         || function == MISSION_REWARDS || function == MISSION_ENDS || function == MISSION_TIME || function == MISSION_WORDS || asks_an_item_rule(function)
         || asks_a_use(function)
@@ -175,6 +177,11 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
         let roll = answer_int(q.inputs[2]).to_f32() * 3.051851e-5f32
         // The server keeps a colour's number one higher, with 0 for none.
         return [pick_colour(c.colours[part], c.colour_names, answer_int(q.inputs[1]).to_i32(), roll).to_f32() - 1.0f32]
+    }
+    if function == "UPrimalGameData::GetDinoEntry" {
+        if c.entries.is_empty() { c.entries = load_dino_entries(c.roots) }
+        let found = c.entries.lookup(entry_tag(c.roots, q.inputs[0]) ?? "") ?? return [-1.0f32]
+        return [name_number(found)]
     }
     if function == MISSION_REWARDS { return c.mission_answer(q) }
     if function == MISSION_ENDS || function == MISSION_TIME || function == MISSION_WORDS || function == MISSION_HURT { return c.mission_rule_answer(function, q) }
@@ -479,6 +486,8 @@ fn name_number(class: str) -> f32 {
 /// @derived stock-answers/content_questions.py `engrams`
 const ENGRAM_ASKED_FOR: str = "AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation"
 
+const ENGRAM_GIVEN: str = "AShooterPlayerState::ServerUnlockEngram"
+
 priv fn EngramBook.entry_of(book: EngramBook, package: str) -> Option<u64> {
     for i in 0..book.entries.len() { if book.entries[i].package == package { return .Some(i) } }
     .None
@@ -515,6 +524,8 @@ priv fn AskedContent.with_engrams(mut c: AskedContent, move book: EngramBook, mo
 /// Whether a survivor may learn an engram; when it asks for it, also the points it then has left and whether it is handed the
 /// craftable entry.
 priv fn engram_answer(function: str, roots: ArkMapRoots, mut book: EngramBook, e: u64, q: StockAnswer) -> Vec<f32> {
+    // What a survivor has left is worked out anew from all it learned: here one with no level of its own, and `free` points bought.
+    if function == ENGRAM_GIVEN { return [book.free_points(0u16, [book.entries[e].kind].to_vec(), answer_int(q.inputs[0]).to_i32()).to_f32()].to_vec() }
     let learned = Vec.new<u16>()
     if q.inputs[3] != "nothing" {
         let named = q.inputs[3].split(",")
