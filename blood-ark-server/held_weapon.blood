@@ -104,7 +104,10 @@ fn ArkServer.replicate_ammo(mut srv: ArkServer, pi: u64, ai: u64) {
     let (total, clip) = srv.held_ammo(ai)
     let vals = srv.peers[pi].weapon_channel.rep_state.values.clone()
     let _ = srv.layout_weapon.set_by_name(mut vals, "CurrentAmmo", .Int32 { v: total })
-    let _ = srv.layout_weapon.set_by_name(mut vals, "CurrentAmmoInClip", .Int32 { v: clip })
+    // Stock sends it as the weapon appears and never again to one whose client handles the firing.
+    // @derived ShooterGameServer.pdb AShooterWeapon::GetLifetimeReplicatedProps (0x00fa5e80) bClientTriggersHandleFiring COND_InitialOnly
+    let told_once = srv.held_slot(ai) is .Some(slot) && srv.loaded_profile(ai, slot) is .Some(p) && srv.ranged.profiles[p].clip_told_once
+    if !told_once { let _ = srv.layout_weapon.set_by_name(mut vals, "CurrentAmmoInClip", .Int32 { v: clip }) }
     let flags = ReplicationFlags { net_initial: false, net_owner: true, net_simulated: false, rep_physics: false }
     if (try {
         srv.peers[pi].weapon_channel.replicate_properties(
