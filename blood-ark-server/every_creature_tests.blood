@@ -33,3 +33,66 @@ test "every creature of ARK is loaded from its own files, but for the parents th
         assert left.is_empty() && loaded > 0u64 && bare < 20u64
     }
 }
+
+priv fn ArkServer.is_sound(srv: ArkServer, i: u64) -> bool {
+    let here = [srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i], srv.actors.health[i], srv.actors.max_health[i], srv.actors.stamina[i], srv.gameplay.food[i], srv.gameplay.max_food[i],
+        srv.gameplay.torpor[i], srv.gameplay.oxygen[i], srv.gameplay.max_weight[i], srv.gameplay.melee_damage_mult[i], srv.gameplay.speed_mult[i], srv.gameplay.required_tame_affinity[i]]
+    for k in 0..here.len() { if !std.f32.is_finite(here[k]) { return false } }
+    true
+}
+
+@tag("game-files")
+test "every creature of ARK lives beside a survivor, is told to a player's game, is tamed and dies" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Every creature lives", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        // The first row is the survivor everybody lives beside.
+        srv.actors.kind[0u64] = KIND_PLAYER
+        srv.gameplay.targeting_team[0u64] = 1_800_000_001i32
+        let peer = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 51399u16 })
+        srv.peers[peer].player_actor_idx = .Some(0u64)
+        srv.peers[peer].handshake.state = .Joined
+        let me = Vec3.new(srv.actors.px[0u64], srv.actors.py[0u64], srv.actors.pz[0u64])
+        // Asking for a class nobody has makes the registry look through all of ARK's folders.
+        let _ = srv.dino_registry.package_of("Nobody_Character_BP_C")
+        let classes = srv.dino_registry.index.keys_view()
+        let names = Vec.new<str>()
+        for i in 0..classes.len() { if classes[i].contains("char") { names.push(classes[i].clone()) } }
+        names.sort()
+        let faults = Vec.new<str>()
+        let (lived, tamed, outlived) = (0u64, 0u64, 0u64)
+        for i in 0..names.len() {
+            let .Some(package) = srv.dino_registry.package_of(names[i].clone()) else { continue }
+            if package.starts_with("/Game/Mods/") { continue }
+            let .Some(id) = srv.ensure_dino_species(class_name_of(package)) else { continue }
+            let at = srv.spawn_wild_dino(id, Vec3.new(me.x + 1500.0f32, me.y, me.z), -1.0e9f32, 20i32, 0.0f32)
+            for _ in 0..6 {
+                srv.actors.health[0u64] = srv.actors.max_health[0u64]
+                srv.gameplay.is_dead[0u64] = 0u8
+                let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+                srv.tick_count += 1u64
+            }
+            if !srv.is_sound(at) { faults.push("${names[i]} wild") }
+            if srv.actors.max_health[at] <= 0.0f32 { faults.push("${names[i]} has no health") }
+            if srv.build_dino_props(at).is_empty() { faults.push("${names[i]} cannot be told") }
+            lived += 1u64
+            if srv.gameplay.is_dead[at] == 0u8 {
+                srv.summon_tamed(at)
+                for _ in 0..4 { let _ = srv.step_simulation_tick(FIXED_DT_30HZ); srv.tick_count += 1u64 }
+                if srv.gameplay.is_tamed[at] != 0u8 { tamed += 1u64 }
+                if !srv.is_sound(at) { faults.push("${names[i]} tamed") }
+            }
+            let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, at, -1i32, srv.actors.max_health[at] * 2.0f32 + 1.0f32, 0.0f32)
+            for _ in 0..2 { let _ = srv.step_simulation_tick(FIXED_DT_30HZ); srv.tick_count += 1u64 }
+            // A boss's or a Reaper's own script has its say in what a hit does, and a blow of nobody's may do nothing to it.
+            if srv.gameplay.is_dead[at] == 0u8 {
+                if read_cooked_class_bool(srv.dino_registry.roots.clone(), package, "bUseBPAdjustDamage") ?? false { outlived += 1u64 } else { faults.push("${names[i]} does not die") }
+            }
+            srv.actors.mode[at] = MODE_NONE
+        }
+        std.sys.Stdio.eprintln("$lived lived, $tamed tamed, $outlived outlived a blow, ${faults.len()} faults")
+        for i in 0..faults.len() { std.sys.Stdio.eprintln(faults[i]) }
+        assert faults.is_empty() && lived > 0u64
+    }
+}
