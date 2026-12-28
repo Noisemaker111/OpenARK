@@ -240,3 +240,10 @@ test "an event only a player's own game raises is left out, but not where the cl
     leave_out_unraised(mut all, bases, parents)
     for i in 0..all.len() { assert(all[i].left_out.is_empty() == (i > 1u64)) }
 }
+
+test "putting the kept list under the rules keeps a tree node, which has no values, and drops a buff that sets none" {
+    let entry = { kind: str => KeptEntry { kind: kind.clone(), key: "/Game/${kind.len()}", native: "", from: "ARK", left_out: "", names: [], is_event: false } }
+    let k = Kept { names: [], bases: Map.new(), left_out: [], entries: [entry("tree node"), entry("buff")] }
+    let out = k.under_rules(Map.new(), Map.new(), [], Map.new())
+    assert(out[0].left_out.is_empty() && !out[1].left_out.is_empty())
+}

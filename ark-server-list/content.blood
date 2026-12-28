@@ -556,7 +556,8 @@ pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, de
             names.push(name.clone())
         }
         let why = if e.left_out.is_empty() { class_reason(bases, deciders, e.native) } else { e.left_out.clone() }
-        if why.is_empty() && e.kind != "script" && names.is_empty() { why = NOTHING_SET.clone() }
+        // A tree node is judged by what it runs, and has no values here.
+        if why.is_empty() && e.kind != "script" && e.kind != "tree node" && names.is_empty() { why = NOTHING_SET.clone() }
         out.push(ContentEntry { kind: e.kind.clone(), key: e.key.clone(), native: e.native.clone(), from: e.from.clone(), left_out: move why, names: move names, is_event: e.is_event })
     }
     leave_out_unraised(mut out, bases, parents)
