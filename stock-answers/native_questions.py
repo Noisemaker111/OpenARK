@@ -340,12 +340,19 @@ class Ask:
         self.budget = 30000
         r, size, sig = self.p.body(name)
         self.sig, self.kind = sig, name.rsplit("::", 1)[0]
+        if sig.member and not a.layouts.known(self.kind):
+            self.kind = self.kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
         self.start, self.end = BASE+r, BASE+r+size
         native = name.replace("::", "::exec") in a.by_name
         self.binding = ("exec" if sig.member else "exec-static") if native else ("member" if sig.member else "static")
-        self.obj = self.instance(self.kind) if sig.member else 0
+        # A constructor is asked on fresh storage. Ordinary methods need a constructed receiver.
+        method = name.rsplit("::", 1)[-1]
+        building = sig.member and method == self.kind.rsplit("::", 1)[-1]
+        self.obj = self.instance(self.kind) if sig.member and not building else 0
         mark = a.mark()
         try:
+            if building:
+                self.obj = a.alloc(a.layouts.size(self.kind), self.kind)
             return self.questions(self.prepare(), r, size)
         finally:
             a.release(mark)
@@ -450,6 +457,8 @@ def main():
                 key = re.split(r" by | at |: | \(", why)[0]
                 if " by " in why and ("access of " in why or "which nothing" in why):
                     key = why.split(" by ")[-1].split("+0x")[0] + ": " + key
+                if "::" in key and "read of global " in key:
+                    key = re.sub(r".+read of global .*::(\w+).*", r"unset global member \1", key)
                 reasons[re.sub("0x[0-9a-f]+", "address", key)] += 1
                 continue
             sheet(out, name, rows, edges, reached)

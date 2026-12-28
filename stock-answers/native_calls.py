@@ -40,9 +40,10 @@ class Calls:
             if address >= TRAPS and (i := (address-TRAPS)//16) < len(self.a.traps):
                 raise Unanswered("external " + self.a.traps[i])
             raise Unanswered("no call signature for " + self.a.name_of(address))
-        if address-BASE in self.p.folded:
-            raise Unanswered("shared call address for " + dest[0])
-        name, symbol = dest
+        name, symbol = self.p.callee(address-BASE, self.frame)
+        if name == "FDebug::AssertFailed":
+            # The assertion text is game code. Only its location belongs in a report.
+            raise Unanswered("ARK assertion in " + self.a.name_of(last[0]))
         try:
             sig = signature(self.p.signatures.get(symbol, ""))
         except Unanswered:
