@@ -53,6 +53,11 @@ is part of the answer. It varies scalar references and numeric members too. A co
 gets neighbours of the same precision as the instruction. A missing enum width, a stale heap pointer in an
 integer call argument or conflicting results from the same input stop that sample.
 
+A void pointer can still have a fixed range of bytes. In a straight-line leaf the asker follows its argument
+register through copies and stack slots. If the function addresses one contiguous range at constant offsets,
+only that range is initialized. The frame holds its offset and byte values before and after. An indexed access
+or a call cannot supply a fixed range this way.
+
 The frame... column carries a length and pairs of bytes, low byte first, through the existing numeric sheet. An input
 starts with its binding, then arguments and .field=value entries separated by |. Values use the script comparer's
 notation, including the raw bits of a float. The output starts with the return (- for void), then changes in fields and
