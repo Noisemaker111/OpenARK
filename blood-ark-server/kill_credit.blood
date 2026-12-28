@@ -18,21 +18,28 @@ pub struct KillWorth {
 }
 
 /// @derived cooked APrimalCharacter::KillXPBase (the constructor's 2.0 where unlisted), APrimalDinoCharacter::bNoKillXP, bSuppressDeathNotification, bIsVehicle, bDisplayKilledNotification, DeathGiveItemRange, APrimalCharacter::DescriptiveName
-pub fn ArkServer.load_kill_worth(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
-    let body = Vec.new<ChainLink>()
-    push_class_chain(roots, package.clone(), mut body)
-    let base = if chain_bool(body, "bNoKillXP", false) { 0.0f32 } else { chain_f32(body, "KillXPBase", 0i32, 2.0f32) }
-    let slot = species.to_u64()
-    while srv.kill_worth.len() <= slot { srv.kill_worth.push(KillWorth { base: 0.0f32, quiet: false, unannounced: false, vehicle: false, boss_range: 0.0f32, called: "" }) }
-    srv.kill_worth[slot] = KillWorth {
-        base,
-        quiet: chain_bool(body, "bSuppressPlayerKillNotification", false),
-        unannounced: chain_bool(body, "bSuppressDeathNotification", false),
-        vehicle: chain_bool(body, "bIsVehicle", false),
-        boss_range: if chain_bool(body, "bDisplayKilledNotification", false) { chain_f32(body, "DeathGiveItemRange", 0i32, 21000.0f32) } else { 0.0f32 },
-        called: match read_cooked_class_value(roots, package, "DescriptiveName") { .Some(.Str { v }) => v.to_string_lossy(), _ => "" },
+fn read_kill_worth(roots: ArkMapRoots, package: str) -> KillWorth needs { std.sys.Fs } {
+    let body = read_class_settings(roots, package)
+    KillWorth {
+        base: if body.on("bNoKillXP") { 0.0f32 } else { body.number("KillXPBase") },
+        quiet: body.on("bSuppressPlayerKillNotification"),
+        unannounced: body.on("bSuppressDeathNotification"),
+        vehicle: body.on("bIsVehicle"),
+        boss_range: if body.on("bDisplayKilledNotification") { body.number("DeathGiveItemRange") } else { 0.0f32 },
+        called: body.text("DescriptiveName"),
     }
 }
+
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay
+pub fn ArkServer.load_kill_worth(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
+    let slot = species.to_u64()
+    while srv.kill_worth.len() <= slot { srv.kill_worth.push(KillWorth { base: 0.0f32, quiet: false, unannounced: false, vehicle: false, boss_range: 0.0f32, called: "" }) }
+    srv.kill_worth[slot] = read_kill_worth(roots, package)
+}
+
+/// What a wild one of its kind at `level` is called.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDescriptiveName (0x00625ab0) bIsVehicle, " - Lvl "
+fn KillWorth.name_at(k: KillWorth, level: i32) -> str { if k.vehicle { k.called.clone() } else { "${k.called} - Lvl $level" } }
 
 /// What `victim`'s death is worth before the earner's own multipliers. A survivor's is worth none
 /// (`PlayerPawnTest` cooks `KillXPBase` 0).
