@@ -58,7 +58,6 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
     let n = Vec.new<f32>()
     for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
     let seed = answer_int(q.inputs[0])
-    if answer_attacks(function, q, n) is .Some(x) { return .Some(x) }
     if function.starts_with("UBlackboardKeyType_") || function == "UBTDecorator_Blackboard::EvaluateOnBlackboard" { return answer_blackboard(q, n) }
     if answer_behavior_tree(function, n) is .Some(x) { return .Some(x) }
     if function == "APrimalDinoCharacter::GetAffinityIncreaseForFoodItem" { return body_like_ark(function, q, n, facts) }
@@ -66,7 +65,7 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
     if answer_items(function, q, n, seed, kinds) is .Some(x) { return .Some(x) }
     if function == "APrimalDinoCharacter::GetRandomBaseLevel" || function.starts_with("UPrimalCharacterStatusComponent::") { return level_like_ark(function, q, n, facts) }
     if answer_movement(function, n, seed) is .Some(x) { return .Some(x) }
-    if answer_targets(function, q, n) is .Some(x) { return .Some(x) }
+    if function == FIND_TARGET { return .Some(found_target(q, n)) }
     .None
 }
 

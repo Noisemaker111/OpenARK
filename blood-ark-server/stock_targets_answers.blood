@@ -1,41 +1,71 @@
+/// Whom a creature goes for and with which attack (`stock-answers/target_questions.py`, `attack_questions.py`), by what
+/// `load_dino_ai` reads of its class: a question only says who stands where, and what the scripts said.
 namespace blood_ark_server
 
-fn answer_targets(function: str, q: StockAnswer, n: Vec<f32>) -> Option<Vec<f32>> {
-    if function == "APrimalDinoAIController::GetTargetingDesire" {
-        // Its own kind it never attacks; the teams say the rest.
-        let kind = q.inputs[0]
-        let hunter = TargetTraits {
-            desirability: 1.0f32, player_multiplier: n[6], range: n[7], linear: n[8], exponent: n[9], beyond: n[10], aggro_multiplier: n[11],
-            weighs_anger: n.len() > 28u64 && n[28] != 0.0f32,
-            marks: trait_mark(n[13], TRAIT_SPARES_CARNIVORES) | trait_mark(n[14], TRAIT_IGNORES_WILD) | trait_mark(n[15], TRAIT_IGNORES_LIVE_UNRIDDEN)
-                | trait_mark(n[19], TRAIT_ONLY_PLAYERS_OR_TAMED) | trait_mark(n[20], TRAIT_ONLY_PLAYERS),
-        }
-        let prey = TargetTraits { desirability: n[5], player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32, weighs_anger: false,
-            marks: trait_mark(n[22], TRAIT_CARNIVORE) | trait_mark(n[23], TRAIT_IGNORED_BY_WILD) }
-        let player = kind == "Player" || kind == "Asleep"
-        return .Some([target_desire(n[3] != 0.0f32 && kind != "itself", n[4], if n.len() > 27u64 { n[27] } else { 0.0f32 }, hunter, prey, player, false)])
-    }
-    if function == "APrimalDinoAIController::FindTarget" {
-        // One whose class does not search goes for nobody by itself, as `seeks_prey` has it.
-        if n[4] == 0.0f32 || n[6] != 0.0f32 || n[7] != 0.0f32 { return .Some([0.0f32]) }
-        // Whoever it notices and wants most, by ARK's own number for how much.
-        let chosen = 0.0f32
-        let most = -1.0f32
-        for k in 0..2u64 {
-            let at = 13u64 + 5u64 * k
-            let who = q.inputs[at]
-            let is_wild = who != "Player" && who != "Crouched" && who != "Prone" && who != "Asleep"
-            if who == "nobody" || n[at + 4u64] <= most { continue }
-            let posture = if who == "Crouched" { POSTURE_CROUCHED } else if who == "Prone" { POSTURE_PRONE } else { POSTURE_STANDING }
-            if !notices(n[0], seen_part(who == "Asleep", posture), n[1], n[2], n[3], is_wild, n[11] == 0.0f32 && n[12] == 0.0f32, Vec3.new(n[at + 1u64], n[at + 2u64], n[at + 3u64])) { continue }
-            most = n[at + 4u64]
-            chosen = k.to_f32() + 1.0f32
-        }
-        return .Some([chosen])
-    }
-    .None
+const TARGET_WISH: str = "APrimalDinoAIController::GetTargetingDesire"
+const FIND_TARGET: str = "APrimalDinoAIController::FindTarget"
+
+struct AskedHunters {
+    rules: Vec<TeamRule> = Vec.new<TeamRule>()
+    teams: Vec<str> = Vec.new<str>()
+    /// The creature asked about and the few it meets.
+    known: Map<str, DinoAi> = Map.new<str, DinoAi>()
+    sides: Map<str, i32> = Map.new<str, i32>()
 }
 
-/// The mark a question's column of 0 or 1 stands for.
-/// @derived stock-answers/target_questions.py HUNTER_MARKS, BRAIN_MARKS, TARGET_MARKS, attack_questions.py MARKS
-priv fn trait_mark(column: f32, mark: u8) -> u8 { if column != 0.0f32 { mark } else { 0u8 } }
+/// What the class of `package` makes of a creature.
+priv fn AskedHunters.of(mut h: AskedHunters, roots: ArkMapRoots, package: str) -> DinoAi needs { std.sys.Fs } {
+    if h.known.lookup(package) is .Some(a) { return a }
+    if h.rules.is_empty() { h.rules = load_team_rules(roots) }
+    let a = load_dino_ai(roots, package, h.rules) ?? DinoAi.unread()
+    h.known.insert(package.clone(), a)
+    a
+}
+
+priv fn AskedHunters.side(mut h: AskedHunters, roots: ArkMapRoots, package: str) -> i32 needs { std.sys.Fs } {
+    if h.sides.lookup(package) is .Some(t) { return t }
+    if h.teams.is_empty() { h.teams = load_named_teams(roots) }
+    let team = untamed_team(roots, h.teams, package)
+    h.sides.insert(package.clone(), team)
+    team
+}
+
+fn AskedHunters.answer(mut h: AskedHunters, roots: ArkMapRoots, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if function == ATTACK_CHOICE { return [one_if(may_attack(h.of(roots, q.subject), q))] }
+    let hunted = q.inputs[0].starts_with("by_")
+    let name = q.inputs[0].replace("by_", "")
+    let player = name == "Player" || name == "Asleep"
+    let met = if name == "itself" || player { q.subject.clone() } else { "/Game/PrimalEarth/Dinos/$name/${name}_Character_BP" }
+    // A question about one that is hunted names who hunts it.
+    let (hunter, prey) = if hunted { (met, q.subject.clone()) } else { (q.subject.clone(), met) }
+    let ai = h.of(roots, hunter)
+    ai.traits.weighs_anger = q.inputs[5] != "0"
+    let worth = if name == "Player" { TargetTraits.plain() } else if player { TargetTraits { desirability: LOGGED_OUT_DESIRABILITY, ..TargetTraits.plain() } } else { h.of(roots, prey).traits }
+    // Its own kind it never attacks; its team says the rest.
+    let allowed = if player { ai.hunts_players } else { name != "itself" && (ai.hunts == std.u64.MAX || ai.hunts_team(h.side(roots, prey))) }
+    let (given, says) = (answer_f32(q.inputs[6]), answer_f32(q.inputs[7]))
+    // The script's word is part of the question. It is handed what the target is worth before distance counts.
+    if says < 0.0f32 && given >= 0.0f32 { return [-1.0f32] }
+    let desire = target_desire(ai.traits, worth, TargetView { allowed, distance: answer_f32(q.inputs[1]), anger: answer_f32(q.inputs[4]), wild: true, player, tamed: false, flies_off: answer_f32(q.inputs[8]), own_health: if hunted { 1.0f32 } else { answer_f32(q.inputs[9]) }, its_health: if hunted { answer_f32(q.inputs[9]) } else { 1.0f32 } })
+    [if given > 0.0f32 && desire > 0.0f32 { desire * (says / given) } else { desire }]
+}
+
+/// Which of two it goes for: 0 nobody.
+fn found_target(q: StockAnswer, n: Vec<f32>) -> Vec<f32> {
+    // One whose class does not search goes for nobody by itself, as `seeks_prey` has it.
+    if n[4] == 0.0f32 || n[6] != 0.0f32 || n[7] != 0.0f32 { return [0.0f32] }
+    // Whoever it notices and wants most, by ARK's own number for how much.
+    let chosen = 0.0f32
+    let most = -1.0f32
+    for k in 0..2u64 {
+        let at = 13u64 + 5u64 * k
+        let who = q.inputs[at]
+        let is_wild = who != "Player" && who != "Crouched" && who != "Prone" && who != "Asleep"
+        if who == "nobody" || n[at + 4u64] <= most { continue }
+        let posture = if who == "Crouched" { POSTURE_CROUCHED } else if who == "Prone" { POSTURE_PRONE } else { POSTURE_STANDING }
+        if !notices(n[0], seen_part(who == "Asleep", posture), n[1], n[2], n[3], is_wild, n[11] == 0.0f32 && n[12] == 0.0f32, Vec3.new(n[at + 1u64], n[at + 2u64], n[at + 3u64])) { continue }
+        most = n[at + 4u64]
+        chosen = k.to_f32() + 1.0f32
+    }
+    [chosen]
+}

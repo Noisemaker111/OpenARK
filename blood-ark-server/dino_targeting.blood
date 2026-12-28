@@ -117,26 +117,40 @@ pub struct TargetTraits {
     pub aggro_multiplier: f32
     /// `bUseImprovedAggroFalloffBehavior`: its anger makes a target worth more. Without it, anger only counts as more distance.
     pub weighs_anger: bool
+    /// How far over or under it a flyer may be and still be wanted.
+    pub flyer_over: f32
+    /// Under this part of its health (`PlayAnimBelowHealthPercent`), pulled into its shell, it is left alone and leaves others alone.
+    pub hides_below: f32
     /// `TRAIT_*`.
-    pub marks: u8
+    pub marks: u32
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter bIsCarnivore, bIgnoreTargetingCarnivores, bTargetingIgnoreWildDinos, bTargetingIgnoredByWildDinos, bIgnoreTargetingLiveUnriddenDinos
-pub const TRAIT_CARNIVORE: u8 = 1u8
-pub const TRAIT_SPARES_CARNIVORES: u8 = 2u8
-pub const TRAIT_IGNORES_WILD: u8 = 4u8
-pub const TRAIT_IGNORED_BY_WILD: u8 = 8u8
-pub const TRAIT_IGNORES_LIVE_UNRIDDEN: u8 = 16u8
+pub const TRAIT_CARNIVORE: u32 = 1u32
+pub const TRAIT_SPARES_CARNIVORES: u32 = 2u32
+pub const TRAIT_IGNORES_WILD: u32 = 4u32
+pub const TRAIT_IGNORED_BY_WILD: u32 = 8u32
+pub const TRAIT_IGNORES_LIVE_UNRIDDEN: u32 = 16u32
 /// @derived ShooterGameServer.pdb APrimalDinoAIController bForceOnlyTargetingPlayers, bForceOnlyTargetingPlayerOrTamed
-pub const TRAIT_ONLY_PLAYERS: u8 = 32u8
-pub const TRAIT_ONLY_PLAYERS_OR_TAMED: u8 = 64u8
+pub const TRAIT_ONLY_PLAYERS: u32 = 32u32
+pub const TRAIT_ONLY_PLAYERS_OR_TAMED: u32 = 64u32
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter bIsBigDino
-pub const TRAIT_BIG: u8 = 128u8
+pub const TRAIT_BIG: u32 = 128u32
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanTarget (0x006821f0) bIsCorrupted, bIsVehicle, bCanTargetVehicles, bIsWaterDino, bIsAmphibious, bUseAmphibiousTargeting
+pub const TRAIT_CORRUPTED: u32 = 256u32
+pub const TRAIT_VEHICLE: u32 = 512u32
+pub const TRAIT_TAKES_VEHICLES: u32 = 1024u32
+pub const TRAIT_WATER: u32 = 2048u32
+pub const TRAIT_AMPHIBIOUS: u32 = 4096u32
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetTargetingDesirability (0x00682f60) bPreventTargetingAndMovement
+pub const TRAIT_NEVER_WANTED: u32 = 16384u32
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) bFlyerDisableEnemyTargetingMaxDeltaZ
+pub const TRAIT_WANTED_AT_ANY_HEIGHT: u32 = 8192u32
 
 /// What stands in for whoever has no Blueprint read, a survivor among them: wanted by nearness alone.
 /// @derived ShooterGameServer.pdb APrimalCharacter BaseTargetingDesirability
 pub fn TargetTraits.plain() -> TargetTraits {
-    TargetTraits { desirability: 1.0f32, player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32, weighs_anger: false, marks: 0u8 }
+    TargetTraits { desirability: 1.0f32, player_multiplier: 1.0f32, range: 0.0f32, linear: 1.0f32, exponent: 1.0f32, beyond: 0.0f32, aggro_multiplier: 0.0f32, weighs_anger: false, flyer_over: std.f32.INFINITY, hides_below: 0.0f32, marks: 0u32 }
 }
 
 /// @derived cooked PrimalEarth/CoreBlueprints/PlayerPawnTest LoggedOutTargetingDesirability
@@ -147,20 +161,52 @@ const LYING_RANGE_LOSS: f32 = 0.4f32
 const CROUCHED_RANGE_LOSS: f32 = 0.2f32
 const LEAST_SEEN_RANGE: f32 = 105.0f32
 
-/// How much a creature wants a target `distance` away: under 0 is never, and the highest is taken. `allowed` is whether
-/// its teams let it attack that target at all, `anger` what its aggro list says of it. `bash tools/stock-answers.sh GetTargetingDesire` compares it with ARK's.
+/// Who looks at whom, and from where.
+@derive(Copy, Eq, Show)
+pub struct TargetView {
+    /// Whether its teams let it attack that target at all.
+    pub allowed: bool
+    pub distance: f32
+    /// What its aggro list says of the target.
+    pub anger: f32
+    /// Nobody owns the one that looks.
+    pub wild: bool
+    /// The target is a survivor, or a creature somebody owns.
+    pub player: bool
+    pub tamed: bool
+    /// How far over or under it a flying creature is; 0 for one on the ground.
+    pub flies_off: f32
+    /// The part of their health the two have left.
+    pub own_health: f32
+    pub its_health: f32
+}
+
+/// Whether what the two are keeps a calm creature off another, whatever their teams say.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanTarget (0x006821f0)
+@budget(max_heap_allocs: 0)
+fn spares(hunter: TargetTraits, prey: TargetTraits, v: TargetView) -> bool {
+    let (own, its) = (hunter.marks, prey.marks)
+    if v.its_health < prey.hides_below { return true }
+    if v.wild && (its & TRAIT_VEHICLE) != 0u32 && (own & TRAIT_TAKES_VEHICLES) == 0u32 { return true }
+    // Two hunters, one of which leaves the other kind alone, meet only when one of them is corrupted.
+    if v.wild && !v.tamed && ((own | its) & TRAIT_SPARES_CARNIVORES) != 0u32 && (own & its & TRAIT_CARNIVORE) != 0u32 { return ((own ^ its) & TRAIT_CORRUPTED) == 0u32 }
+    if !v.tamed && (own & TRAIT_IGNORES_LIVE_UNRIDDEN) != 0u32 { return true }
+    (its & TRAIT_WATER) != 0u32 && (own & (TRAIT_WATER | TRAIT_AMPHIBIOUS)) == 0u32
+}
+
+/// How much a creature wants a target: under 0 is never, and the highest is taken. `bash tools/stock-answers.sh GetTargetingDesire`
+/// compares it with ARK's.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
 @budget(max_heap_allocs: 0)
-fn target_desire(allowed: bool, distance: f32, anger: f32, hunter: TargetTraits, prey: TargetTraits, player: bool, tamed: bool) -> f32 {
-    // Whoever angered it, it goes for whatever their team.
-    if !allowed && anger <= 0.0f32 { return -1.0f32 }
-    if !player {
-        // Nor does it spare a carnivore, or one without a rider, that angered it.
-        let calm = anger <= 0.0f32
-        let spared = calm && ((hunter.marks & TRAIT_SPARES_CARNIVORES) != 0u8 && (prey.marks & TRAIT_CARNIVORE) != 0u8 || !tamed && (hunter.marks & TRAIT_IGNORES_LIVE_UNRIDDEN) != 0u8)
-        let wild = !tamed && ((hunter.marks & TRAIT_IGNORES_WILD) != 0u8 || (prey.marks & TRAIT_IGNORED_BY_WILD) != 0u8)
-        if spared || wild { return -1.0f32 }
+fn target_desire(hunter: TargetTraits, prey: TargetTraits, v: TargetView) -> f32 {
+    // Whoever angered it, it goes for whatever their team and whatever they are.
+    if v.anger <= 0.0f32 && (!v.allowed || v.own_health < hunter.hides_below || !v.player && spares(hunter, prey, v)) { return -1.0f32 }
+    if !v.player {
+        if (prey.marks & TRAIT_NEVER_WANTED) != 0u32 { return -1.0f32 }
+        if v.flies_off > hunter.flyer_over && (prey.marks & TRAIT_WANTED_AT_ANY_HEIGHT) == 0u32 { return -1.0f32 }
+        if v.wild && !v.tamed && ((hunter.marks & TRAIT_IGNORES_WILD) != 0u32 || (prey.marks & TRAIT_IGNORED_BY_WILD) != 0u32) { return -1.0f32 }
     }
+    let (distance, anger, player) = (v.distance, v.anger, v.player)
     let far = hunter.linear * std.f32.pow(std.f32.max(distance, 1.0f32), hunter.exponent)
     let desire = if far > 0.0f32 { prey.desirability / far } else { prey.desirability }
     let past = distance + (if hunter.weighs_anger { 0.0f32 } else { anger })
@@ -205,6 +251,9 @@ fn traits_of(actors: WorldActor.SoA, gp: ActorGameplay.SoA, j: u64) -> TargetTra
     traits
 }
 
+@budget(max_heap_allocs: 0)
+priv fn health_share(actors: WorldActor.SoA, i: u64) -> f32 { if actors.max_health[i] > 0.0f32 { actors.health[i] / actors.max_health[i] } else { 1.0f32 } }
+
 /// How much `i` wants `j`, whom it may attack: by what `j` is, how near it stands and how angry `i` is at it.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
 @budget(max_heap_allocs: 0)
@@ -213,7 +262,8 @@ fn desire_for(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) -> 
     let dy = actors.py[j] - actors.py[i]
     let dz = actors.pz[j] - actors.pz[i]
     let hunter = if gp.ai[i].cooked { gp.ai[i].traits } else { TargetTraits.plain() }
-    target_desire(true, std.f32.sqrt(dx * dx + dy * dy + dz * dz), gp.aggro[i].of(j.to_i32()), hunter, traits_of(actors, gp, j), actors.kind[j] == KIND_PLAYER, gp.is_tamed[j] != 0u8)
+    let flies_off = if actors.mode[j] == MODE_FLYING { std.f32.abs(dz) } else { 0.0f32 }
+    target_desire(hunter, traits_of(actors, gp, j), TargetView { allowed: true, distance: std.f32.sqrt(dx * dx + dy * dy + dz * dz), anger: gp.aggro[i].of(j.to_i32()), wild: gp.is_tamed[i] == 0u8, player: actors.kind[j] == KIND_PLAYER, tamed: gp.is_tamed[j] != 0u8, flies_off, own_health: health_share(actors, i), its_health: health_share(actors, j) })
 }
 
 /// How much wild `i` wants `j` by the rules its class cooks; under 0 is never.
@@ -234,21 +284,19 @@ fn prey_desire(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) ->
     if !valid_prey { return -1.0f32 }
     // The search only overlaps the object types these two ask for; the desire itself never reads them.
     // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget bForceOnlyTargetingPlayers, bForceOnlyTargetingPlayerOrTamed
-    let marks = if gp.ai[i].cooked { gp.ai[i].traits.marks } else { 0u8 }
-    if actors.kind[j] != KIND_PLAYER && ((marks & TRAIT_ONLY_PLAYERS) != 0u8 || (gp.is_tamed[j] == 0u8 && (marks & TRAIT_ONLY_PLAYERS_OR_TAMED) != 0u8)) { return -1.0f32 }
+    let marks = if gp.ai[i].cooked { gp.ai[i].traits.marks } else { 0u32 }
+    if actors.kind[j] != KIND_PLAYER && ((marks & TRAIT_ONLY_PLAYERS) != 0u32 || (gp.is_tamed[j] == 0u8 && (marks & TRAIT_ONLY_PLAYERS_OR_TAMED) != 0u32)) { return -1.0f32 }
     // Marine predators (`Megalodon`, `Mosasaurus`) only aggro swimmers below `water_z`.
     if !gp.ai[i].water.takes_dry && (actors.mode[i] == MODE_SWIMMING || is_aquatic_species(gp.species_id[i])) && actors.pz[j] >= actors.water_z[i] { return -1.0f32 }
     // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroDesirability (0x005baad0): negative aggro after dropping target suppresses immediate re-acquisition
     if gp.aggro[i].of(j.to_i32()) < 0.0f32 { return -1.0f32 }
-    // @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010): grounded wild dinos do not aggro flying dinos out of reach
-    if !is_boss_or_minion && actors.kind[i] != KIND_FLYER && actors.mode[j] == MODE_FLYING { return -1.0f32 }
     let dx = actors.px[j] - actors.px[i]
     let dy = actors.py[j] - actors.py[i]
     let dz = actors.pz[j] - actors.pz[i]
     let player = actors.kind[j] == KIND_PLAYER
     let is_wild = !player && gp.is_tamed[j] == 0u8 && gp.ai[i].cooked
     let seen = if player { seen_part(gp.unconscious[j] != 0u8, gp.posture[j]) } else { 1.0f32 }
-    let wild_walker = gp.is_tamed[i] == 0u8 && actors.mode[i] == MODE_WALKING && (gp.ai[i].traits.marks & TRAIT_BIG) == 0u8
+    let wild_walker = gp.is_tamed[i] == 0u8 && actors.mode[i] == MODE_WALKING && (gp.ai[i].traits.marks & TRAIT_BIG) == 0u32
     if !notices(gp.aggro_range[i], seen, gp.ai[i].wild_range_mult, gp.ai[i].wild_above, gp.ai[i].wild_below, is_wild, wild_walker, Vec3.new(dx, dy, dz)) { return -1.0f32 }
     desire_for(actors, gp, i, j)
 }
