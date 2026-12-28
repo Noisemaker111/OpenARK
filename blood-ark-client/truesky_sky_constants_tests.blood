@@ -94,12 +94,12 @@ test "our sky tables match stock's" {
         assert WgpuFfi.init() == 0i32
         let tables = ts_light_tables(TsAtmosphere {})
         let .Some(first) = ts_sky_key(sky, tables, 0.828125f32) else { assert(false); return }
-        let shared = ts_sky_shared(first)
+        let .Some(shared) = ts_sky_shared(fx, first) else { assert(false); return }
         let worst = 0.0
         for k in 0u32..3u32 {
             let .Some(key) = ts_sky_key(sky, tables, ts_sky_table_daytime(sky, 0.828125f32, k)) else { assert(false); return }
             let enc = WgpuFfi.begin_encoder()
-            let .Some(volumes) = ts_sky_passes(fx, key, shared, k, enc) else { assert(false); return }
+            let .Some(volumes) = ts_sky_passes(key, mut shared, k, enc) else { assert(false); return }
             let made: Vec<TsSkyTexture> = [volumes.loss, volumes.inscatter, volumes.skylight, shared.light]
             let buffers: Vec<u64> = []
             for i in 0..made.len() {

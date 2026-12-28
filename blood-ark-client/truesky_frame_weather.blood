@@ -1,0 +1,299 @@
+/// The CPU half of a TrueSKY frame that is neither a table nor a camera: the island's weather
+/// sequence, day-cycle tracks and sequence actor, read once, and from a time of day the sky the
+/// renderers are handed (`TsViewSky`) and the `CloudConstants` bytes the cloud shaders read.
+/// @derived theisland.umap Matinee_DayTime, Matinee_MasterDayCycle, TrueSkySequenceActor_0; ATrueSkySequenceActor, FTrueSkyPlugin::RenderFrame
+namespace blood_ark_client
+
+/// `ATrueSkySequenceActor`'s render settings; the values here are its constructor's.
+/// @derived ShooterGame.exe ATrueSkySequenceActor::ATrueSkySequenceActor, TransferProperties
+pub struct TsSkyActor {
+    pub min_shadowing: f32 = 0.1f32
+    pub max_shadowing: f32 = 1.0f32
+    pub min_shadowing_distance: f32 = 0.01f32
+    pub max_shadowing_distance: f32 = 0.02f32
+    pub shadow_sharpness: f32 = 0.0f32
+    pub brightness: f32 = 1.0f32
+}
+
+/// @derived theisland.umap TheIsland_LessFog_Manual, Matinee_DayTime, Matinee_MasterDayCycle
+pub struct TsWeather {
+    pub sky: TsKeyframer
+    pub clouds: TsKeyframer
+    /// `Matinee_DayTime`: matinee position of `Matinee_MasterDayCycle` at a time of day.
+    pub position: Vec<CurveKeyF32>
+    /// `TrueSkyTime` of `DayCycleManager3`: the sequence's daytime at a matinee position.
+    pub sky_time: Vec<CurveKeyF32>
+    /// `Brightness` of `TrueSkySequenceActor_0` at a matinee position: the frame's exposure.
+    pub brightness: Vec<CurveKeyF32>
+    pub actor: TsSkyActor
+}
+
+/// One cooked property: its name, type and where its value lies in the export.
+/// @derived FPropertyTag (ShooterGame.pdb)
+priv struct TsProperty {
+    name: str
+    kind: str
+    at: u64
+    size: u64
+}
+
+/// @derived UObject::SerializeScriptProperties, FPropertyTag (ShooterGame.pdb)
+priv fn ts_properties(pkg: Ue4Package, d: [u8]) -> Vec<TsProperty> {
+    let out: Vec<TsProperty> = []
+    let r = Reader.new(d.len())
+    loop () {
+        if r.remaining() < 8u64 { break }
+        let ni = r.i32(d) catch { Ue4Error { .. } => break }
+        let nn = r.i32(d) catch { Ue4Error { .. } => break }
+        let name = pkg.resolve_name(ni, nn) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(name, "None") { break }
+        let ti = r.i32(d) catch { Ue4Error { .. } => break }
+        let tn = r.i32(d) catch { Ue4Error { .. } => break }
+        let kind = pkg.resolve_name(ti, tn) catch { Ue4Error { .. } => break }
+        let size = r.i32(d) catch { Ue4Error { .. } => break }
+        let _slot = r.i32(d) catch { Ue4Error { .. } => break }
+        if str_eq_nocase(kind, "BoolProperty") {
+            r.skip(1u64) catch { Ue4Error { .. } => break }
+            continue()
+        }
+        if str_eq_nocase(kind, "StructProperty") || str_eq_nocase(kind, "ByteProperty") || str_eq_nocase(kind, "ArrayProperty") {
+            r.skip(8u64) catch { Ue4Error { .. } => break }
+        }
+        let at = r.pos
+        if size < 0i32 { break }
+        r.skip(size.to_u64()) catch { Ue4Error { .. } => break }
+        out.push(TsProperty { name, kind, at, size: size.to_u64() })
+    }
+    out
+}
+
+/// @derived UActorChannel cooked FloatProperty (theisland.umap)
+priv fn ts_actor_read(mut actor: TsSkyActor, pkg: Ue4Package, d: [u8]) {
+    let props = ts_properties(pkg, d)
+    for i in 0..props.len() {
+        if !str_eq_nocase(props[i].kind, "FloatProperty") || props[i].size != 4u64 { continue }
+        let v = std.f32.from_bits(std.bytes.load_u32_le(d, props[i].at))
+        let name = props[i].name.clone()
+        if str_eq_nocase(name, "MinSimpleCloudShadowing") { actor.min_shadowing = v }
+        else if str_eq_nocase(name, "MaxSimpleCloudShadowing") { actor.max_shadowing = v }
+        else if str_eq_nocase(name, "MinSimpleCloudShadowingDistance") { actor.min_shadowing_distance = v }
+        else if str_eq_nocase(name, "MaxSimpleCloudShadowingDistance") { actor.max_shadowing_distance = v }
+        else if str_eq_nocase(name, "SimpleCloudShadowSharpness") { actor.shadow_sharpness = v }
+        else if str_eq_nocase(name, "Brightness") { actor.brightness = v }
+    }
+}
+
+/// @derived UInterpTrackFloatProp (theisland.umap)
+priv fn ts_track_read(mut w: TsWeather, pkg: Ue4Package, outer: i32, d: [u8]) {
+    let props = ts_properties(pkg, d)
+    let property = ""
+    let keys: Vec<CurveKeyF32> = []
+    for i in 0..props.len() {
+        if str_eq_nocase(props[i].name, "PropertyName") && props[i].size >= 8u64 {
+            let index = std.bytes.load_i32_le(d, props[i].at)
+            let number = std.bytes.load_i32_le(d, props[i].at + 4u64)
+            if (try pkg.resolve_name(index, number)) is .Ok(n) { property = n }
+        } else if str_eq_nocase(props[i].name, "FloatTrack") {
+            keys = parse_interp_curve_float(pkg, d, props[i].at, props[i].size)
+        }
+    }
+    let day_time = export_under_outer(pkg, outer, "Matinee_DayTime")
+    let cycle = export_under_outer(pkg, outer, "Matinee_MasterDayCycle")
+    if day_time && str_eq_nocase(property, "MatineePosition") { w.position = keys }
+    else if cycle && str_eq_nocase(property, "TrueSkyTime") { w.sky_time = keys }
+    else if cycle && str_eq_nocase(property, "Brightness") { w.brightness = keys }
+}
+
+/// The island's weather from the install. `.None` without the map, its sequence or its
+/// day-cycle tracks.
+/// @derived theisland.umap TheIsland_LessFog_Manual (the actor's blend weight 1)
+pub fn ts_weather_load(seekfree_root: str) -> Option<TsWeather> needs { std.sys.Fs } {
+    let text = ts_island_sequence(seekfree_root, "TheIsland_LessFog_Manual")
+    if text.is_empty() { return .None }
+    let .Some(sky) = ts_keyframer(text.view_of(), "skyKeyframer") else { return .None }
+    let .Some(clouds) = ts_keyframer(text.view_of(), "cloudKeyframer") else { return .None }
+    let w = TsWeather { sky, clouds, position: [], sky_time: [], brightness: [], actor: TsSkyActor {} }
+    let maps = std.path.join(seekfree_root, "Maps")
+    let path = std.path.join(maps, std.path.join("theislandsubmaps", "theisland.umap"))
+    let opened: Option<(std.os.Fd, Ue4Package, u64)> = try { .Some(open_umap_header(path)?) } catch { Ue4Error { .. } => .None }
+    let .Some((fd, pkg, file_size)) = (move opened) else { return .None }
+    defer std.sys.Fs.close_quiet(move fd)
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        let track = pkg.class_of(ex) == "InterpTrackFloatProp"
+        let actor = str_eq_nocase(ex.object_name, "TrueSkySequenceActor_0")
+        if !track && !actor { continue }
+        if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size { continue }
+        let raw: Vec<u8> = try { std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)? } catch { std.sys.IoError { .. } => [] }
+        if actor { ts_actor_read(mut w.actor, pkg, raw.view_of()) }
+        else { ts_track_read(mut w, pkg, ex.outer, raw.view_of()) }
+    }
+    if w.position.is_empty() || w.sky_time.is_empty() { return .None }
+    .Some(w)
+}
+
+/// The sequence's daytime (a fraction of a day) and the frame's exposure at `hours`.
+/// @derived Matinee_DayTime MatineePosition, DayCycleManager TrueSkyTime, TrueSkySequenceActor_0 Brightness
+pub fn ts_day(w: TsWeather, hours: f32) -> (f32, f32) {
+    let length = w.position[w.position.len() - 1u64].t
+    let at = std.f32.rem_euclid(hours, 24.0f32) / 24.0f32 * length
+    let position = eval_curve_f32(w.position.view_of(), at) ?? 0.0f32
+    let daytime = eval_curve_f32(w.sky_time.view_of(), position) ?? 0.0f32
+    let exposure = eval_curve_f32(w.brightness.view_of(), position) ?? w.actor.brightness
+    (std.f32.rem_euclid(daytime, 1.0f32), exposure)
+}
+
+/// The cloud layer's part in dimming the atmosphere under it: the light its base layer stops,
+/// scaled by the sky keyframer's `OvercastEffectStrength`.
+/// @derived SimulClouds_MD.dll CloudKeyframer::GetOvercastData, SimulSky_MD.dll SkyKeyframer overcast state
+pub fn ts_overcast(strength: f32, grid: TsCloudGrid, key: TsCloudKey) -> f32 {
+    let layers = grid.height.to_f32()
+    let thickness = key.base_layer * key.height_km * 1000.0f32 * ((layers - 2.0f32) / layers)
+    // 3 is `CloudKeyframer`'s own `OvercastEffect`; the sequence does not set it.
+    let depth = key.cloudiness * (key.extinction * thickness * 3.0f32) / 12.566371f32
+    strength * (1.0f32 - std.f32.exp(0.0f32 - depth))
+}
+
+/// The altitude table coordinate of a camera `altitude_km` up: `count` tables, spaced by the
+/// square of their index up to `max_km`.
+/// @derived SimulSky_MD.dll SkyKeyframer::SetAltitudeRangeKm, GetAltitudeTexCoord
+pub fn ts_altitude_coord(altitude_km: f32, max_km: f32, count: u32) -> f32 {
+    if count < 2u32 { return 0.0f32 }
+    let last = (count - 1u32).to_f32()
+    let index = 0u32
+    let low = 0.0f32
+    let high = max_km / (last * last)
+    while index + 2u32 < count && altitude_km >= high {
+        index += 1u32
+        low = high
+        let n = (index + 1u32).to_f32() / last
+        high = max_km * n * n
+    }
+    let part = std.f32.min(std.f32.max((altitude_km - low) / (high - low), 0.0f32), 1.0f32)
+    std.f32.min(std.f32.max((index.to_f32() + part) / count.to_f32(), 0.0f32), 1.0f32)
+}
+
+/// @derived SimulSky_MD.dll SkyKeyframer (values between two keyframes)
+priv fn ts_mix(a: f32, b: f32, f: f32) -> f32 { a + (b - a) * f }
+
+/// The straight line between two keyframes' directions, as stock hands the clouds its sun.
+/// @derived stock ShooterGame.exe RenderDoc frame, CloudConstants directionToSun
+pub fn ts_between_dirs(a: (f32, f32, f32), b: (f32, f32, f32), f: f32) -> (f32, f32, f32) {
+    (ts_mix(a.0, b.0, f), ts_mix(a.1, b.1, f), ts_mix(a.2, b.2, f))
+}
+
+/// The sky now: `interp` of the way from sky keyframe `a` to `b`, the cloud keyframe at this
+/// daytime, the cloud constants made from it and the frame's exposure.
+/// @derived FTrueSkyPlugin::RenderFrame, SimulSky_MD.dll SkyKeyframer::GetMoonBrightness, GetSunIrradiance
+pub fn ts_view_sky(
+    w: TsWeather,
+    a: TsSkyKey,
+    b: TsSkyKey,
+    interp: f32,
+    grid: TsCloudGrid,
+    cloud: TsCloudKey,
+    constants: TsCloudConstants,
+    exposure: f32,
+) -> TsViewSky {
+    let brightness = ts_mix(a.brightness, b.brightness, interp)
+    let irradiance = a.air.sun_irradiance.x * brightness
+    // The moon gives back 0.0272 of the sunlight, held to 10, times the exposure.
+    let moon = std.f32.min(irradiance * 0.0272f32, 10.0f32 / std.f32.sqrt(3.0f32)) * exposure
+    let ratio = (
+        ts_mix(a.air.mie.x, b.air.mie.x, interp) / a.air.rayleigh.x,
+        ts_mix(a.air.mie.y, b.air.mie.y, interp) / a.air.rayleigh.y,
+        ts_mix(a.air.mie.z, b.air.mie.z, interp) / a.air.rayleigh.z,
+    )
+    let settings = w.clouds.settings
+    TsViewSky {
+        sun_dir: ts_between_dirs(a.air.sun_dir, b.air.sun_dir, interp),
+        moon_dir: ts_between_dirs(a.air.moon_dir, b.air.moon_dir, interp),
+        mie_rayleigh_ratio: ratio,
+        haze_eccentricity: ts_mix(a.air.eccentricity, b.air.eccentricity, interp),
+        sun_irradiance: (irradiance, irradiance, irradiance),
+        moon_colour: (moon, moon, moon),
+        sun_radius_arcmin: ts_number(w.sky.settings, "SunRadiusArcMinutes", 0.0f32),
+        moon_radius_arcmin: ts_number(w.sky.settings, "MoonRadiusArcMinutes", 0.0f32),
+        max_fade_distance_km: a.max_distance_km,
+        planet_radius_km: a.air.atmosphere.planet_km,
+        cloud_corner: constants.corner_pos,
+        cloud_width_km: cloud.width_km,
+        cloud_height_km: cloud.height_km,
+        cloud_base_km: cloud.base_km,
+        grid_width: grid.width,
+        grid_height: grid.height,
+        num_slices: ts_number(settings, "DefaultNumSlices", 255.0f32).to_u64().to_u32(),
+        max_cloud_distance_km: ts_number(settings, "MaxCloudDistanceKm", 0.0f32),
+        shadow_range_m: ts_number(settings, "CloudShadowRange", 0.0f32),
+        shadow_texture_size: ts_number(settings, "ShadowTextureSize", 0.0f32).to_u64().to_u32(),
+        godrays_steps: ts_number(settings, "GodraysSteps", 0.0f32).to_u64().to_u32(),
+        overcast: ts_overcast(ts_number(w.sky.settings, "OvercastEffectStrength", 0.0f32), grid, cloud),
+        precipitation: 0.0f32,
+        min_cloud_shadowing: w.actor.min_shadowing,
+        max_cloud_shadowing: w.actor.max_shadowing,
+        min_cloud_shadowing_distance: w.actor.min_shadowing_distance,
+        max_cloud_shadowing_distance: w.actor.max_shadowing_distance,
+        cloud_shadow_sharpness: w.actor.shadow_sharpness,
+        exposure,
+        gamma: 1.0f32,
+        colour_multiplier: (1.0f32, 1.0f32, 1.0f32),
+    }
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/clouds.fxo (DXBC RDEF)
+priv fn ts_param(mut out: Vec<TsParam>, name: str, values: [f32]) {
+    let words = Vec.with_capacity<u32>(values.len())
+    for i in 0..values.len() { words.push(values[i].to_bits()) }
+    out.push(TsParam { name: name.clone(), words })
+}
+
+/// The `CloudConstants` members the cloud shadow and raytrace shaders read, by name.
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::SetCloudConstants
+pub fn ts_cloud_params(
+    c: TsCloudConstants,
+    sun: (f32, f32, f32),
+    moon: (f32, f32, f32),
+    max_fade_km: f32,
+    max_altitude_km: f32,
+) -> Vec<TsParam> {
+    let out: Vec<TsParam> = []
+    ts_param(mut out, "inverseScales", [c.inverse_scales.0, c.inverse_scales.1, c.inverse_scales.2])
+    ts_param(mut out, "cornerPos", [c.corner_pos.0, c.corner_pos.1, c.corner_pos.2])
+    ts_param(mut out, "fractalScale", [c.fractal_scale.0, c.fractal_scale.1, c.fractal_scale.2])
+    ts_param(mut out, "cloudEccentricity", [c.eccentricity])
+    ts_param(mut out, "lightResponse", [c.light_response.0, c.light_response.1, c.light_response.2, c.light_response.3])
+    ts_param(mut out, "directionToSun", [sun.0, sun.1, sun.2])
+    ts_param(mut out, "directionToMoon", [moon.0, moon.1, moon.2])
+    ts_param(mut out, "fadeAltitudeRangeMetres", [max_altitude_km * 1000.0f32])
+    ts_param(mut out, "maxFadeDistanceMetres", [max_fade_km * 1000.0f32])
+    // Zero with the sun up, as in the stock frame.
+    ts_param(mut out, "minSunlightAltitudeMetres", [0.0f32])
+    ts_param(mut out, "alphaSharpness", [c.alpha_sharpness])
+    ts_param(mut out, "baseNoiseFactor", [c.base_noise_factor])
+    ts_param(mut out, "noise3DTexcoordScale", [c.noise_3d_scale, c.noise_3d_scale, c.noise_3d_scale])
+    ts_param(mut out, "noise3DTexcoordOffset", [c.noise_3d_offset.0, c.noise_3d_offset.1, c.noise_3d_offset.2])
+    out
+}
+
+/// The `CloudConstants` buffer the shader of `consts` expects, with `params` where its
+/// reflection puts them.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/clouds.fxo (DXBC RDEF)
+pub fn ts_cloud_bytes(consts: [TsConst], params: [TsParam]) -> Vec<u8> {
+    let size = 0u64
+    for i in 0..consts.len() {
+        if consts[i].buffer == "CloudConstants" { size = consts[i].buffer_bytes.to_u64() }
+    }
+    let out = Vec.filled(size, 0u8)
+    for p in 0..params.len() {
+        for i in 0..consts.len() {
+            if consts[i].buffer != "CloudConstants" || consts[i].name != params[p].name { continue }
+            let room = consts[i].bytes.to_u64() / 4u64
+            for w in 0..params[p].words.len() {
+                if w >= room { break }
+                let at = consts[i].offset.to_u64() + w * 4u64
+                for b in 0u64..4u64 { out[at + b] = (params[p].words[w] >> (b.to_u32() * 8u32)).to_u8() }
+            }
+        }
+    }
+    out
+}

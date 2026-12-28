@@ -22,6 +22,8 @@ pub struct TsSkyShared {
     /// `colourTexture`: unused while the keyframe does not store colours.
     pub colours: TsSkyTexture
     pub light: TsSkyTexture
+    /// The loss, inscatter, skylight and light table passes.
+    pub kernels: Vec<TsKernel>
 }
 
 /// One keyframe's `altitudes` x `elevations` x `distances` tables.
@@ -51,45 +53,45 @@ priv fn ts_sky_upload(data: Vec<f32>, w: u32, h: u32) -> TsSkyTexture needs { Wg
 }
 
 /// @derived SimulSky_MD.dll BaseGpuSkyGenerator::MakeLossAndInscatterTextures
-pub fn ts_sky_shared(key: TsSkyKey) -> TsSkyShared needs { WgpuFfi } {
+pub fn ts_sky_shared(fx: TsEffects, key: TsSkyKey) -> Option<TsSkyShared> needs { WgpuFfi } {
     let a = key.air.atmosphere
-    TsSkyShared {
+    let kernels: Vec<TsKernel> = []
+    let names = ["gpu_loss_compute", "gpu_insc_compute", "gpu_skyl_compute", "gpu_light_table_compute"]
+    for n in 0u64..4u64 {
+        if ts_sky_kernel(fx, "simul_gpu_sky/${names[n]}/p0") is .Some(k) { kernels.push(k) }
+    }
+    if kernels.len() != 4u64 { return .None }
+    .Some(TsSkyShared {
         density: ts_sky_upload(ts_density_table(a), a.size, 1u32),
         optical: ts_sky_upload(ts_optical_depth_table(a), a.size, a.size),
         blackbody: ts_sky_upload(ts_blackbody_table(a), a.size, 1u32),
         colours: ts_sky_texture(1u32, 1u32, 1u32, true),
         light: ts_sky_texture(key.altitudes * 256u32, 3u32, 4u32, true),
-    }
+        kernels,
+    })
 }
 
-/// Records one pass. False when the install's effects lack it or wgpu refuses it.
 /// @derived SimulSky_MD.dll BaseGpuSkyGenerator::MakeLossAndInscatterTextures (simul_gpu_sky.fxo)
-priv fn ts_sky_pass(
-    fx: TsEffects,
-    name: str,
-    constants: [u8],
-    views: [TsView],
-    enc: u64,
-    groups: u32,
-) -> bool needs { WgpuFfi } {
+priv fn ts_sky_kernel(fx: TsEffects, name: str) -> Option<TsKernel> needs { WgpuFfi } {
     let formats: Vec<TsUavFormat> = [TsUavFormat { name: "targetTexture", wgsl: "rgba32float", format: 0x29u32 }]
     for i in 0..fx.passes.len() {
-        if fx.passes[i].name != name { continue }
-        let .Some(kernel) = ts_kernel_new(fx.passes[i], fx.states.view_of(), formats.view_of()) else { return false }
-        ts_set_buffer(mut kernel.program, 8u32, constants)
-        let ran = ts_dispatch(kernel, enc, views, groups, 1u32, 1u32)
-        ts_release(kernel.pipe, kernel.program)
-        return ran
+        if fx.passes[i].name == name { return ts_kernel_new(fx.passes[i], fx.states.view_of(), formats.view_of()) }
     }
-    false
+    .None
+}
+
+/// Records one pass of the keyframe's constants.
+/// @derived SimulSky_MD.dll BaseGpuSkyGenerator::MakeLossAndInscatterTextures (simul_gpu_sky.fxo)
+priv fn ts_sky_pass(mut kernel: TsKernel, constants: [u8], views: [TsView], enc: u64, groups: u32) -> bool needs { WgpuFfi } {
+    ts_set_buffer(mut kernel.program, 8u32, constants)
+    ts_dispatch(kernel, enc, views, groups, 1u32, 1u32)
 }
 
 /// Records the four passes of the keyframe in `slot` (0 to 2) and returns its tables.
 /// @derived SimulSky_MD.dll BaseGpuSkyGenerator::MakeLossAndInscatterTextures
 pub fn ts_sky_passes(
-    fx: TsEffects,
     key: TsSkyKey,
-    shared: TsSkyShared,
+    mut shared: TsSkyShared,
     slot: u32,
     enc: u64,
 ) -> Option<TsSkyVolumes> needs { WgpuFfi } {
@@ -106,7 +108,7 @@ pub fn ts_sky_passes(
     let insc = TsView { name: "insc_texture", view: volumes.inscatter.view }
 
     let io: Vec<TsView> = [density, TsView { name: "targetTexture", view: volumes.loss.view }]
-    if !ts_sky_pass(fx, "simul_gpu_sky/gpu_loss_compute/p0", constants.view_of(), io.view_of(), enc, groups) { return .None }
+    if !ts_sky_pass(mut shared.kernels[0u64], constants.view_of(), io.view_of(), enc, groups) { return .None }
 
     let io: Vec<TsView> = [
         TsView { name: "density_texture", view: shared.density.view },
@@ -115,7 +117,7 @@ pub fn ts_sky_passes(
         optical,
         TsView { name: "targetTexture", view: volumes.inscatter.view },
     ]
-    if !ts_sky_pass(fx, "simul_gpu_sky/gpu_insc_compute/p0", constants.view_of(), io.view_of(), enc, groups) { return .None }
+    if !ts_sky_pass(mut shared.kernels[1u64], constants.view_of(), io.view_of(), enc, groups) { return .None }
 
     let io: Vec<TsView> = [
         TsView { name: "density_texture", view: shared.density.view },
@@ -124,7 +126,7 @@ pub fn ts_sky_passes(
         TsView { name: "blackbody_texture", view: shared.blackbody.view },
         TsView { name: "targetTexture", view: volumes.skylight.view },
     ]
-    if !ts_sky_pass(fx, "simul_gpu_sky/gpu_skyl_compute/p0", constants.view_of(), io.view_of(), enc, groups) { return .None }
+    if !ts_sky_pass(mut shared.kernels[2u64], constants.view_of(), io.view_of(), enc, groups) { return .None }
 
     let light = ts_gpu_sky_constants(key, slot, true)
     let io: Vec<TsView> = [
@@ -134,6 +136,16 @@ pub fn ts_sky_passes(
         TsView { name: "targetTexture", view: shared.light.view },
     ]
     let columns = (key.altitudes * 256u32 + 7u32) / 8u32
-    if !ts_sky_pass(fx, "simul_gpu_sky/gpu_light_table_compute/p0", light.view_of(), io.view_of(), enc, columns) { return .None }
+    if !ts_sky_pass(mut shared.kernels[3u64], light.view_of(), io.view_of(), enc, columns) { return .None }
     .Some(volumes)
+}
+
+/// Releases one keyframe's tables.
+/// @derived SimulSky_MD.dll BaseGpuSkyGenerator::MakeLossAndInscatterTextures
+pub fn ts_sky_release(v: TsSkyVolumes) needs { WgpuFfi } {
+    let all: Vec<TsSkyTexture> = [v.loss, v.inscatter, v.skylight]
+    for i in 0..all.len() {
+        let _ = WgpuFfi.release(all[i].view)
+        let _ = WgpuFfi.release(all[i].tex)
+    }
 }

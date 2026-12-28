@@ -1,0 +1,353 @@
+/// One view's TrueSKY sky and clouds, frame after frame: the three sky keyframes' tables and
+/// cloud volumes kept one subdivision ahead of the time of day, each frame's blend of them, and
+/// stock's camera passes over the client's scene.
+/// @derived FTrueSkyPlugin::RenderFrame; SimulSky_MD.dll BaseSkyRenderer::RenderFades; SimulClouds_MD.dll BaseWeatherRenderer
+namespace blood_ark_client
+
+/// @derived SimulSky_MD.dll BaseGpuSkyGenerator::MakeLossAndInscatterTextures
+priv struct TsSkySlot {
+    key: TsSkyKey
+    volumes: TsSkyVolumes
+}
+
+/// A stored cloud keyframe: its density grid and that grid lit by the sun now.
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator
+priv struct TsCloudSlot {
+    time: f32
+    key: TsCloudKey
+    density: TsVolume
+    lit: TsVolume
+}
+
+/// @derived FTrueSkyPlugin::RenderFrame
+pub struct TsFrame {
+    weather: TsWeather
+    fx: TsEffects
+    tables: TsLightTables
+    grid: TsCloudGrid
+    shared: TsSkyShared
+    passes: TsCloudPasses
+    noise: TsNoiseTexture
+    moon: u64
+    /// The raytrace's reflection of `CloudConstants`.
+    cloud_layout: Vec<TsConst>
+    fade: TsRaster
+    interp: TsKernel
+    mix: TsKernel
+    /// `loss`, `inscatter` and `skylight` at this daytime, as 2D textures.
+    faded: Vec<TsTarget>
+    light_2d: TsTarget
+    mixed: TsVolume
+    /// Sky keyframes; row `first_row` of the light table is the earliest.
+    sky: Vec<TsSkySlot>
+    first_row: u32
+    clouds: Vec<TsCloudSlot>
+    view: Vec<TsViewFrame>
+}
+
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo (technique and pass names)
+priv fn ts_pass_at(fx: TsEffects, name: str) -> Option<u64> {
+    for i in 0..fx.passes.len() {
+        if fx.passes[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
+/// @derived ID3D11Device::CreateTexture2D (stock TrueSKY frame)
+priv fn ts_frame_target(w: u32, h: u32, format: u32, usage: u64) -> TsTarget needs { WgpuFfi } {
+    let tex = WgpuFfi.create_texture(w, h, 1u32, 1u32, WGPU_DIM_2D, format, usage, 0u32)
+    let view = WgpuFfi.create_view(tex, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+    TsTarget { tex, view, w, h }
+}
+
+/// The actor's `MoonTexture`, which the island cooks into its own map. Zero when it is not there.
+/// @derived theisland.umap TrueSkySequenceActor_0 MoonTexture (/Game/PrimalEarth/Environment/Sky/Moon)
+priv fn ts_moon_texture(seekfree_root: str) -> u64 needs { std.sys.Fs, WgpuFfi } {
+    let maps = std.path.join(seekfree_root, "Maps")
+    let path = std.path.join(maps, std.path.join("theislandsubmaps", "theisland.umap"))
+    let data: Vec<u8> = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => return 0u64 }
+    let parsed: Option<Ue4Package> = try { .Some(parse_package(data.view_of())?) } catch { Ue4Error { .. } => .None }
+    let .Some(pkg) = parsed else { return 0u64 }
+    for ei in 0..pkg.exports.len() {
+        let ex = pkg.exports[ei]
+        if ex.object_name != "Moon" || pkg.class_of(ex) != "Texture2D" { continue }
+        for at in ex.serial_offset..ex.serial_offset + ex.serial_size {
+            if at + 3u64 > data.len() { break }
+            if data[at] != 'P' || data[at + 1u64] != 'F' || data[at + 2u64] != '_' { continue }
+            let decoded: Option<DecodedTexture> = try { .Some(decode_texture2d_at(pkg, data.view_of(), at - 4u64, 512u64)?) } catch { Ue4Error { .. } => .None }
+            let .Some(t) = decoded else { continue }
+            if t.mips.is_empty() { continue }
+            let w = t.mips[0].width.to_u32()
+            let h = t.mips[0].height.to_u32()
+            let out = ts_frame_target(w, h, WGPU_FMT_RGBA8_UNORM, WGPU_TEX_BINDING | WGPU_TEX_COPY_DST)
+            let _ = WgpuFfi.write_texture(out.tex, 0u32, 0u32, 0u32, 0u32, w, h, 1u32, w * 4u32, h, t.mips[0].rgba.view_of())
+            return out.view
+        }
+    }
+    0u64
+}
+
+/// Reads the install and builds everything that does not change from frame to frame. `.None`
+/// names (by `dbg`) what is missing.
+/// @derived Engine/Binaries/ThirdParty/Simul/Win64/shaderbin/*.fxo, SeekFreeContent/Maps/theisland.umap
+pub fn ts_frame_load() -> Option<TsFrame> needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
+    let .Some(root) = dxbc_find_ark_root() else {
+        dbg("TrueSKY: no ARK install")
+        return .None
+    }
+    let seekfree = "$root/ShooterGame/SeekFreeContent"
+    let .Some(weather) = ts_weather_load(seekfree) else {
+        dbg("TrueSKY: the island's weather could not be read")
+        return .None
+    }
+    let fx = ts_fx_load(root)
+    let tables = ts_light_tables(TsAtmosphere {})
+    let grid = ts_cloud_grid(weather.clouds)
+    let .Some(first) = ts_sky_key(weather.sky, tables, 0.0f32) else {
+        dbg("TrueSKY: the sequence has no sky keyframes")
+        return .None
+    }
+    let .Some(shared) = ts_sky_shared(fx, first) else {
+        dbg("TrueSKY: the sky table passes could not be built")
+        return .None
+    }
+    let .Some(passes) = ts_cloud_passes(fx, grid) else {
+        dbg("TrueSKY: the cloud volume passes could not be built")
+        return .None
+    }
+    let enc = WgpuFfi.begin_encoder()
+    let size = ts_number(weather.clouds.settings, "EdgeNoiseTextureSize", 0.0f32).to_u64().to_u32()
+    let noise_settings = TsEdgeNoise {
+        frequency: ts_number(weather.clouds.settings, "EdgeNoiseFrequency", 0.0f32).to_u64().to_u32(),
+        persistence: ts_number(weather.clouds.settings, "EdgeNoisePersistence", 0.0f32),
+        size,
+    }
+    let made = ts_edge_noise(fx, noise_settings, enc)
+    let _ = WgpuFfi.submit_encoder(enc)
+    let .Some(noise) = made else {
+        dbg("TrueSKY: the cloud noise could not be made")
+        return .None
+    }
+
+    let .Some(fade_at) = ts_pass_at(fx, "sky/fade_3d_to_2d/p0") else { return .None }
+    let .Some(interp_at) = ts_pass_at(fx, "sky/interp_light_table/p0") else { return .None }
+    let .Some(mix_at) = ts_pass_at(fx, "clouds/mix_clouds/p0") else { return .None }
+    let .Some(ray_at) = ts_pass_at(fx, "clouds/raytrace/no_rain/depth_forward") else { return .None }
+    let formats: Vec<u32> = [WGPU_FMT_RGBA16_FLOAT]
+    let .Some(fade) = ts_raster_new(fx.passes[fade_at], fx.states.view_of(), formats.view_of(), 5u32) else { return .None }
+    let light_uav: Vec<TsUavFormat> = [TsUavFormat { name: "targetTexture", wgsl: "rgba32float", format: 0x29u32 }]
+    let .Some(interp) = ts_kernel_new(fx.passes[interp_at], fx.states.view_of(), light_uav.view_of()) else { return .None }
+    let mix_uav: Vec<TsUavFormat> = [TsUavFormat { name: "outputTexture3d", wgsl: "rgba8unorm", format: WGPU_FMT_RGBA8_UNORM }]
+    let .Some(mix) = ts_kernel_new(fx.passes[mix_at], fx.states.view_of(), mix_uav.view_of()) else { return .None }
+    let .Some(reflect) = ts_reflect(fx.passes[ray_at].ps.view_of()) else { return .None }
+    let cloud_layout = reflect.consts.clone()
+
+    let usage = WGPU_TEX_RENDER_ATTACHMENT | WGPU_TEX_BINDING | WGPU_TEX_COPY_SRC
+    let faded: Vec<TsTarget> = []
+    for _i in 0u32..3u32 { faded.push(ts_frame_target(first.distances, first.elevations, WGPU_FMT_RGBA16_FLOAT, usage)) }
+    let light_2d = ts_frame_target(first.altitudes * 256u32, 4u32, 0x29u32, WGPU_TEX_STORAGE | WGPU_TEX_BINDING | WGPU_TEX_COPY_SRC)
+    let mixed = ts_cloud_volume((grid.width, grid.length, grid.height))
+    let moon = ts_moon_texture(seekfree)
+    if moon == 0u64 { dbg("TrueSKY: the Moon texture could not be read") }
+    .Some(TsFrame {
+        weather, fx, tables, grid, shared, passes, noise, moon, cloud_layout, fade, interp, mix, faded, light_2d, mixed,
+        sky: [], first_row: 0u32, clouds: [], view: [],
+    })
+}
+
+/// @derived SimulSky_MD.dll BaseGpuSkyGenerator::MakeLossAndInscatterTextures
+priv fn ts_sky_slot(mut f: TsFrame, daytime: f32, row: u32) -> Option<TsSkySlot> needs { WgpuFfi } {
+    let .Some(key) = ts_sky_key(f.weather.sky, f.tables, daytime) else { return .None }
+    // Each keyframe's constants go to the same buffers, so each has its own submission.
+    let enc = WgpuFfi.begin_encoder()
+    let made = ts_sky_passes(key, mut f.shared, row, enc)
+    let _ = WgpuFfi.submit_encoder(enc)
+    let .Some(volumes) = made else { return .None }
+    .Some(TsSkySlot { key, volumes })
+}
+
+/// Keeps the three keyframes from the subdivision `day` is in. A step on reuses two and makes
+/// one, in the light table row the oldest had.
+/// @derived SimulSky_MD.dll SkyKeyframer::GetGpuSkyParameters, BaseSkyRenderer::RenderFades (cycled_index)
+priv fn ts_sky_advance(mut f: TsFrame, day: f32) -> bool needs { WgpuFfi } {
+    let times: Vec<f32> = []
+    for n in 0u32..3u32 { times.push(ts_sky_table_daytime(f.weather.sky, day, n)) }
+    if f.sky.len() == 3u64 {
+        let first = f.first_row.to_u64()
+        if f.sky[first].key.daytime == times[0u64] { return true }
+        let next = (first + 1u64) % 3u64
+        if f.sky[next].key.daytime == times[0u64] {
+            let .Some(slot) = ts_sky_slot(mut f, times[2u64], f.first_row) else { return false }
+            ts_sky_release(f.sky[first].volumes)
+            f.sky[first] = slot
+            f.first_row = next.to_u32()
+            return true
+        }
+        for i in 0u64..3u64 { ts_sky_release(f.sky[i].volumes) }
+    }
+    f.sky.clear()
+    f.first_row = 0u32
+    for n in 0u32..3u32 {
+        let .Some(slot) = ts_sky_slot(mut f, times[n.to_u64()], n) else { return false }
+        f.sky.push(slot)
+    }
+    true
+}
+
+/// Keeps the cloud volumes of the subdivision `day` is in and the two after it, earliest first.
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator, SimulSky_MD.dll BaseKeyframer::GetSubdivision
+priv fn ts_cloud_advance(mut f: TsFrame, day: f32) -> bool needs { WgpuFfi } {
+    let times: Vec<f32> = []
+    for n in 0u32..3u32 {
+        let .Some(t) = ts_cloud_subdivision(f.weather.clouds, day, n) else { return false }
+        times.push(t)
+    }
+    if f.clouds.len() == 3u64 && f.clouds[0u64].time == times[0u64] { return true }
+    let kept: Vec<TsCloudSlot> = []
+    for n in 0u64..3u64 {
+        let found = false
+        for i in 0..f.clouds.len() {
+            if f.clouds[i].time != times[n] { continue }
+            kept.push(f.clouds[i].clone())
+            found = true
+            break
+        }
+        if found { continue }
+        let .Some(key) = ts_cloud_key(f.weather.clouds, times[n]) else { return false }
+        let enc = WgpuFfi.begin_encoder()
+        let made = ts_cloud_density(mut f.passes, f.grid, ts_density_constants(f.grid, key, 1.0f32), enc)
+        let _ = WgpuFfi.submit_encoder(enc)
+        let .Some(density) = made else { return false }
+        kept.push(TsCloudSlot { time: times[n], key, density, lit: ts_cloud_volume(density.size) })
+    }
+    for i in 0..f.clouds.len() {
+        let stays = false
+        for k in 0..kept.len() {
+            if kept[k].time == f.clouds[i].time { stays = true }
+        }
+        if stays { continue }
+        ts_volume_release(f.clouds[i].density)
+        ts_volume_release(f.clouds[i].lit)
+    }
+    f.clouds = kept
+    true
+}
+
+/// The blend of the two cloud volumes around `day`, each lit from where the sun is now.
+/// @derived SimulClouds_MD.dll BaseGpuCloudGenerator::GPUTransferDataToTexture, clouds/mix_clouds
+priv fn ts_cloud_blend(mut f: TsFrame, day: f32, sun: (f32, f32, f32), enc: u64) -> bool needs { WgpuFfi } {
+    let length = std.f32.sqrt(sun.0 * sun.0 + sun.1 * sun.1 + sun.2 * sun.2)
+    let toward = (sun.0 / length, sun.1 / length, sun.2 / length)
+    for n in 0u64..2u64 {
+        let own = WgpuFfi.begin_encoder()
+        let ran = ts_cloud_retransform(mut f.passes, f.grid, f.clouds[n].key, f.clouds[n].density, toward, f.clouds[n].lit, own)
+        let _ = WgpuFfi.submit_encoder(own)
+        if !ran { return false }
+    }
+    let span = std.f32.rem_euclid(f.clouds[1u64].time - f.clouds[0u64].time, 1.0f32)
+    let part = if span > 0.0f32 { std.f32.rem_euclid(day - f.clouds[0u64].time, 1.0f32) / span } else { 0.0f32 }
+    let _ = ts_set_floats(mut f.mix.program, "cloud_interp", [part])
+    let io: Vec<TsView> = [
+        TsView { name: "cloudDensity1", view: f.clouds[0u64].lit.view },
+        TsView { name: "cloudDensity2", view: f.clouds[1u64].lit.view },
+        TsView { name: "outputTexture3d", view: f.mixed.view },
+    ]
+    ts_dispatch(f.mix, enc, io.view_of(), (f.grid.width + 7u32) / 8u32, (f.grid.length + 7u32) / 8u32, (f.grid.height + 7u32) / 8u32)
+}
+
+/// The 3D loss, inscatter and skylight of the two keyframes around now as 2D textures, and the
+/// light table's two rows blended.
+/// @derived SimulSky_MD.dll BaseSkyRenderer::RenderFades (sky/fade_3d_to_2d, sky/interp_light_table)
+priv fn ts_fade(mut f: TsFrame, interp: f32, altitude: f32, enc: u64) -> bool needs { WgpuFfi } {
+    let a = f.first_row.to_u64()
+    let b = (a + 1u64) % 3u64
+    let _ = ts_set_floats(mut f.fade.program, "skyInterp", [interp])
+    let _ = ts_set_floats(mut f.fade.program, "altitudeTexCoord", [altitude])
+    let from: Vec<TsSkyTexture> = [f.sky[a].volumes.loss, f.sky[a].volumes.inscatter, f.sky[a].volumes.skylight]
+    let to: Vec<TsSkyTexture> = [f.sky[b].volumes.loss, f.sky[b].volumes.inscatter, f.sky[b].volumes.skylight]
+    for i in 0u64..3u64 {
+        let io: Vec<TsView> = [TsView { name: "fadeTexture1", view: from[i].view }, TsView { name: "fadeTexture2", view: to[i].view }]
+        let target: Vec<u64> = [f.faded[i].view]
+        if !ts_draw(f.fade, enc, io.view_of(), target.view_of(), 4u32) { return false }
+    }
+    let _ = ts_set_floats(mut f.interp.program, "skyInterp", [interp])
+    let _ = ts_set_words(mut f.interp.program, "cycled_index", [f.first_row])
+    let io: Vec<TsView> = [
+        TsView { name: "sourceTexture", view: f.shared.light.view },
+        TsView { name: "targetTexture", view: f.light_2d.view },
+    ]
+    ts_dispatch(f.interp, enc, io.view_of(), f.light_2d.w, f.light_2d.h, 1u32)
+}
+
+/// Records the sky and clouds at `hours` over `scene_colour` (RGBA16Float, `width` by `height`),
+/// behind whatever `scene_depth` (the camera's device depth) says is in front. `seconds` is the
+/// running time, which churns the edge of the clouds.
+/// @derived FTrueSkyPlugin::RenderFrame
+pub fn ts_frame_record(
+    mut f: TsFrame,
+    enc: u64,
+    cam: TsCamera,
+    hours: f32,
+    seconds: f32,
+    scene_depth: u64,
+    scene_colour: u64,
+    width: u32,
+    height: u32,
+) -> bool needs { WgpuFfi } {
+    let (day, exposure) = ts_day(f.weather, hours)
+    if !ts_sky_advance(mut f, day) || !ts_cloud_advance(mut f, day) { return false }
+    let a = f.sky[f.first_row.to_u64()].key
+    let b = f.sky[((f.first_row + 1u32) % 3u32).to_u64()].key
+    let interp = ts_sky_interp(f.weather.sky, day)
+    let .Some(cloud) = ts_cloud_key(f.weather.clouds, day) else { return false }
+    let constants = ts_cloud_constants(f.grid, cloud, seconds)
+    let sky = ts_view_sky(f.weather, a, b, interp, f.grid, cloud, constants, exposure)
+    let eye = ts_eye(cam)
+    let altitude = ts_altitude_coord(eye.2 / 1000.0f32, a.max_altitude_km, a.altitudes)
+    if !ts_cloud_blend(mut f, day, sky.sun_dir, enc) || !ts_fade(mut f, interp, altitude, enc) { return false }
+    let reverse = ts_frustum(cam).reverse
+    if f.view.is_empty() {
+        let .Some(view) = ts_view_new(f.fx, width, height, WGPU_FMT_RGBA16_FLOAT, sky.shadow_texture_size, sky.godrays_steps, reverse) else { return false }
+        f.view.push(view)
+    }
+    ts_view_resize(mut f.view[0u64], width, height)
+    let textures = TsViewTextures {
+        noise_3d: f.noise.view,
+        cloud_density: f.mixed.view,
+        light_table: f.light_2d.view,
+        loss_2d: f.faded[0u64].view,
+        insc_2d: f.faded[1u64].view,
+        skyl_2d: f.faded[2u64].view,
+        moon: f.moon,
+        scene_depth,
+        scene_colour,
+    }
+    let params = ts_cloud_params(constants, sky.sun_dir, sky.moon_dir, a.max_distance_km, a.max_altitude_km)
+    let bytes = ts_cloud_bytes(f.cloud_layout.view_of(), params.view_of())
+    ts_view_record(mut f.view[0u64], enc, cam, sky, textures, bytes.view_of())
+}
+
+/// The camera of the client's frame uniforms (`view_proj` column major at word 0, the eye at
+/// word 32), as TrueSKY sees it: the projection's rows are the view's axes scaled.
+/// @derived ShooterGame.exe AdaptViewMatrix (world to view), FTrueSkyPlugin::RenderFrame
+pub fn ts_camera_from_frame(uf: [f32], origin_ue: (f32, f32, f32)) -> TsCamera {
+    let right = (uf[0u64], uf[4u64], uf[8u64])
+    let up = (uf[1u64], uf[5u64], uf[9u64])
+    let forward = (uf[3u64], uf[7u64], uf[11u64])
+    let sx = std.f32.sqrt(ts_dot(right, right))
+    let sy = std.f32.sqrt(ts_dot(up, up))
+    // Depth row: `m22 * view.z + m32`, with view.z running backwards along `forward`.
+    let m22 = 0.0f32 - (uf[2u64] * forward.0 + uf[6u64] * forward.1 + uf[10u64] * forward.2)
+    let m32 = uf[14u64] - m22 * (forward.0 * uf[32u64] + forward.1 * uf[33u64] + forward.2 * uf[34u64])
+    let eye = (uf[34u64] + origin_ue.1 * 0.01f32, uf[32u64] + origin_ue.0 * 0.01f32, uf[33u64] + origin_ue.2 * 0.01f32)
+    ts_camera(
+        eye,
+        (right.2 / sx, right.0 / sx, right.1 / sx),
+        (up.2 / sy, up.0 / sy, up.1 / sy),
+        (forward.2, forward.0, forward.1),
+        sx,
+        sy,
+        m22,
+        m32,
+    )
+}
