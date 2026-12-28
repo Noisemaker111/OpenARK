@@ -86,17 +86,23 @@ client animation-files <Content folder> client-answers/answers/moments.tsv clien
 ```
 
 Family `poses` has ARK pose every bone of every sequence at five moments of it, from the sequence's own file
-(`bash tools/pose-files.sh`: 0.8 GB, seconds, once): `UAnimSequence::GetAnimationPose`, on a body with just the bones of the
+(`bash tools/pose-files.sh`: 0.9 GB, seconds, once): `UAnimSequence::GetAnimationPose`, on a body with just the bones of the
 skeleton it was made on, at rest where that rests. An answer is three numbers a moment: how the bones are turned, where they are and how large, each number times
 a weight of its own, as a part of all of them together. So a bone that is off by a millionth of all is not seen, and one that is
 off by more is. Sequences that are laid over another pose (`adds`) are asked as what they lay over it. Not asked: bodies with other
-proportions than the skeleton's, root motion, and how poses are blended. Ours is `anim_pose_at` (`blood-ark-client/ue4_anim.blood`),
+proportions than the skeleton's. Ours is `anim_pose_at` (`blood-ark-client/ue4_anim.blood`),
 which every body in the picture is posed with. Two films of the ending are too large to take apart (`%!`).
 
 ```
 bash tools/client-answers.sh UAnimSequence::GetAnimationPose   # every pose, 20 seconds
 bash tools/client-answers.sh ask poses                         # asks ARK again, 90 seconds on 4 cores
 ```
+
+Family `slots` has ARK say what every montage makes of its sequences, from the same files: `UAnimInstance::SlotEvaluatePose`
+on a body at rest, with the montage whole, seen by a third, twice at once and more than whole, and where a piece meets the
+next or else at its end. That holds the pieces and their speeds, what is laid over what lies below, and the first bone, which
+a montage that carries whoever plays it holds still. An answer is the same three numbers. Ours is `AnimBody.slot_pose`
+(`blood-ark-client/anim_bones.blood`). Not asked: how two different montages mix, and how far one carries.
 
 ## Sounds
 

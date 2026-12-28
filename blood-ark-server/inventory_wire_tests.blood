@@ -101,7 +101,7 @@ test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly 
         let worn = srv.inventories[ai].find_by_id(pick) ?? 0u64
         let full = item_max_durability(ITEM_STONE_PICK)
         srv.inventories[ai].items[worn].durability = full * 0.25f32
-        let cost = item_repair_cost(srv.recipes.recipes[ri], ItemRoll.none(), 0.5f32, full * 0.25f32, full)
+        let cost = item_repair_cost(srv.recipes.recipes[ri], ItemRoll.none(), 0.5f32, 0.25f32)
         assert !cost.is_empty()
         for i in 0..cost.len() {
             let _ = srv.inventories[ai].add_item(cost[i].0.kind, cost[i].1 + 2u32, -1i32)

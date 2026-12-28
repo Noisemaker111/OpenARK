@@ -25,6 +25,7 @@ What there is to check is read from the mod's folder (`blood-ark-core/what_a_mod
 - **Only values, looks and sounds:** nothing in it acts, so it can be packed.
 - **`code` or `library` in its `mod.json`:** the actions of that crate, or of that Blood package (`docs/blood-mods.md`),
   are run and compared. A mod with both is checked as both: players on stock ARK get the one, our server runs the other.
+- **A package in `blood-mods/` that no `mod.json` names:** checked the same way.
 - **Blueprint functions with a body, a library in the package that names neither, a package that cannot be read:** held back, with their
   names. Mod Studio cannot run a mod's own Blueprints in the small world yet, so nobody knows what they lose.
 

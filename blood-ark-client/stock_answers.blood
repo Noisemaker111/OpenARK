@@ -292,7 +292,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let tables = ts_light_tables(TsAtmosphere {})
     let kinds = ParticleKinds.read()
     let card = EffectCard.none()
-    let poses = PoseFiles {}
+    let poses = PoseFiles.here()
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -325,7 +325,10 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 } else if function == "UAnimSequence::GetAnimationPose" {
                     // Too much to fetch for whoever only wants the other functions: then nothing answers it.
                     if !std.sys.Fs.exists(POSE_FILES)? { break }
-                    ours = poses.like_ark(c[1], n)?
+                    ours = poses.like_ark(c[1], n)
+                } else if function == "UAnimInstance::SlotEvaluatePose" {
+                    if !std.sys.Fs.exists(POSE_FILES)? { break }
+                    ours = poses.montage_like_ark(c[1], n)
                 } else {
                     let .Some(own) = answer_like_ark(function, tables, n) else { break }
                     ours = own

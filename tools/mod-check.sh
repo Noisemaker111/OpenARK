@@ -16,7 +16,12 @@ mkdir -p target
 (blood pkg fetch && cd openark-mod-check && blood build --release -o ../target/openark-mod-check) >target/openark-mod-check.log 2>&1 ||
   { cat target/openark-mod-check.log; exit 1; }
 crates=()
-[ "${1:-}" = --mod ] || { mods=(ark-render/tools/mod/*/); crates=(ark-render/crates/livemods); }
+[ "${1:-}" = --mod ] || {
+  mods=(ark-render/tools/mod/*/)
+  crates=(ark-render/crates/livemods)
+  # A mod in Blood that is only code has no folder of its own among the mods.
+  for code in blood-mods/*/library.blood; do crates+=("$(dirname "$code")"); done
+}
 for mod in "${mods[@]}"; do
   # the crate it runs in, and its library in Blood; a mod nobody can vouch for ends the check here
   for code in $(target/openark-mod-check runs "$mod" || echo held); do

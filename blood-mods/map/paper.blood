@@ -1,0 +1,118 @@
+/// The map as an old sheet of paper (`ark-render/crates/ark-ui/src/paper_map/mod.rs`): ARK's own blank note paper from
+/// Rockwell's explorer notes, ARK's own drawn map inked onto it, and lettering in iron-gall ink. Marks only: the game
+/// draws them.
+namespace island_map
+
+pub const INK: str = "24170D"
+pub const RED_INK: str = "8A1F12"
+pub const PAPER: str = "E2CDA4"
+priv const NOTE: str = "/Game/PrimalEarth/ExplorerNotes/Rockwell/T_RockwellNote_D"
+/// The torn sheet's edge on the note's picture, clockwise from its top left, the picture's size and the sheet's bounds.
+priv const EDGE: [[f64; 2]; 17] = [
+    [85.0, 21.0], [700.0, 39.0], [1140.0, 48.0], [1537.0, 67.0], [1545.0, 406.0], [1533.0, 411.0], [1531.0, 545.0], [1517.0, 553.0], [1518.0, 660.0],
+    [1529.0, 670.0], [1522.0, 770.0], [1558.0, 800.0], [1534.0, 963.0], [1545.0, 980.0], [1532.0, 1024.0], [1200.0, 1016.0], [54.0, 1000.0],
+]
+priv const NOTE_SIDE: f64 = 2048.0
+priv const LEFT: f64 = 54.0
+priv const TOP: f64 = 21.0
+priv const ACROSS: f64 = 1504.0
+priv const DOWN: f64 = 1003.0
+
+/// The sheet's size in units, and where the map lies on it: today's open map on a screen of 1920 by 1080.
+pub const SHEET_W: f64 = 1454.0
+pub const SHEET_H: f64 = 919.0
+pub const MAP_X: f64 = 320.0
+pub const MAP_Y: f64 = 64.0
+pub const MAP_SIDE: f64 = 799.0
+/// The two columns beside it.
+pub const KEY_X: f64 = 60.0
+pub const NOTES_X: f64 = 1143.0
+
+pub fn n(v: f64) -> str { blood_mod.fixed(v, 1) }
+
+/// The torn sheet grown by `grow` and moved by `dx`, `dy`, as a fan round its middle.
+priv fn cut_sheet(how: str, ink: str, a: f64, picture: str, grow: f64, dx: f64, dy: f64) -> str {
+    let out = "shape $how $ink ${blood_mod.fixed(a, 2)} $picture"
+    // Its middle first, then once round.
+    for i in 0..19u64 {
+        let p: [f64; 2] = if i == 0 { [LEFT + ACROSS * 0.5, TOP + DOWN * 0.5] } else { EDGE[(i - 1) % 17] }
+        let (u, v) = ((p[0] - LEFT) / ACROSS, (p[1] - TOP) / DOWN)
+        out.push(" ${n(u * (SHEET_W + 2.0 * grow) - grow + dx)},${n(v * (SHEET_H + 2.0 * grow) - grow + dy)},${blood_mod.fixed(p[0] / NOTE_SIDE, 4)},${blood_mod.fixed(p[1] / NOTE_SIDE, 4)}")
+    }
+    out
+}
+
+/// Bare paper with its shadow, then ARK's own texture, lifted a little: it is painted for a dark room.
+pub fn sheet_marks() -> Vec<str> {
+    let out = Vec.new<str>()
+    let shadows: [(f64, f64); 3] = [(7.0, 0.034), (4.0, 0.048), (1.5, 0.075)]
+    for (grow, a) in shadows { out.push(cut_sheet("over", "000000", a, "-", grow, 2.0, 4.0)) }
+    out.push(cut_sheet("over", "B9A284", 1.0, "-", 0.0, 0.0, 0.0))
+    out.push(cut_sheet("over", "FFF7E6", 1.0, NOTE, 0.0, 0.0, 0.0))
+    out.push(cut_sheet("light", "5C523D", 1.0, NOTE, 0.0, 0.0, 0.0))
+    out
+}
+
+pub fn box_mark(x: f64, y: f64, w: f64, h: f64, ink: str, a: f64) -> str { "wash ${n(x)} ${n(y)} ${n(w)} ${n(h)} $ink ${blood_mod.fixed(a, 2)} $ink ${blood_mod.fixed(a, 2)} down" }
+
+/// A rectangle's outline, `thick` units wide, inside its edge.
+pub fn outline(x: f64, y: f64, w: f64, h: f64, thick: f64, a: f64) -> Vec<str> {
+    [box_mark(x, y, w, thick, INK, a), box_mark(x, y + h - thick, w, thick, INK, a), box_mark(x, y + thick, thick, h - 2.0 * thick, INK, a), box_mark(x + w - thick, y + thick, thick, h - 2.0 * thick, INK, a)].to_vec()
+}
+
+/// Lettering: `scale` as today's map gives it. `side` is where `x` is: left, middle or right.
+pub fn letters(x: f64, y: f64, scale: f64, ink: str, a: f64, side: str, title: bool, words: str) -> str {
+    let size = scale * 30.0 * if title { 0.78 } else { 0.56 }
+    "text ${n(x)} ${n(y)} ${blood_mod.fixed(size, 2)} $ink ${blood_mod.fixed(a, 2)} $side ${if title { "title" } else { "label" }} $words"
+}
+
+/// Lettering over the drawing, with bare paper left around it.
+pub fn letters_on_map(x: f64, y: f64, scale: f64, ink: str, words: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let around: [(f64, f64); 8] = [(-1.6, 0.0), (1.6, 0.0), (0.0, -1.6), (0.0, 1.6), (-1.1, -1.1), (1.1, -1.1), (-1.1, 1.1), (1.1, 1.1)]
+    for (dx, dy) in around { out.push(letters(x + dx, y + dy, scale, PAPER, 0.52, "middle", false, words)) }
+    out.push(letters(x, y, scale, ink, 1.0, "middle", false, words))
+    out
+}
+
+/// A notched arrowhead of `size` pointing along `yaw` degrees, edged in ink.
+pub fn arrow(x: f64, y: f64, yaw: f64, size: f64, ink: str) -> Vec<str> { [arrowhead(x, y, yaw, size, INK, 1.8), arrowhead(x, y, yaw, size, ink, 0.0)].to_vec() }
+
+priv fn arrowhead(x: f64, y: f64, yaw: f64, size: f64, ink: str, grow: f64) -> str {
+    let (s, c) = (std.f64.sin(yaw * std.f64.PI / 180.0), std.f64.cos(yaw * std.f64.PI / 180.0))
+    let out = "shape over $ink 1 -"
+    let (back, half) = (-size * 0.7 - grow, size * 0.72 + grow)
+    let ends: [(f64, f64); 4] = [(-size * 0.28, 0.0), (back, half), (size + grow, 0.0), (back, -half)]
+    for (a, b) in ends { out.push(" ${n(x + a * c - b * s)},${n(y + a * s + b * c)},0,0") }
+    out
+}
+
+pub fn disc(x: f64, y: f64, r: f64, ink: str, a: f64) -> str {
+    let out = "shape over $ink ${blood_mod.fixed(a, 2)} - ${n(x)},${n(y)},0,0"
+    for i in 0..=24u64 {
+        let t = i.to_f64() * std.f64.PI / 12.0
+        out.push(" ${n(x + r * std.f64.cos(t))},${n(y + r * std.f64.sin(t))},0,0")
+    }
+    out
+}
+
+/// One point of the rose: half of it inked, the other half left light.
+priv fn spike(x: f64, y: f64, turn: f64, len: f64, half: f64) -> Vec<str> {
+    let (s, c) = (std.f64.sin(turn), std.f64.cos(turn))
+    let out = Vec.new<str>()
+    for left in [true, false] {
+        let (side, a): (f64, str) = if left { (-1.0f64, "0.88") } else { (1.0f64, "0.28") }
+        out.push("shape over $INK $a - ${n(x + s * len)},${n(y - c * len)},0,0 ${n(x)},${n(y)},0,0 ${n(x + s * half + c * half * side)},${n(y - c * half + s * half * side)},0,0")
+    }
+    out
+}
+
+/// A compass rose of `r` units, north up.
+pub fn compass(x: f64, y: f64, r: f64) -> Vec<str> {
+    let out = Vec.new<str>()
+    let quarter = std.f64.PI * 0.5
+    for i in 0..4u64 { for m in spike(x, y, quarter * (i.to_f64() + 0.5), r * 0.60, r * 0.11) { out.push(m.clone()) } }
+    for i in 0..4u64 { for m in spike(x, y, quarter * i.to_f64(), r * if i == 0 { 0.94 } else { 0.82 }, r * 0.14) { out.push(m.clone()) } }
+    out.push(letters(x, y - r * 1.14, 0.9, INK, 1.0, "middle", true, "N"))
+    out
+}

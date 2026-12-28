@@ -169,6 +169,8 @@ pub struct AnimAdds {
     pub in_body: bool = false
     /// The sequence it is the difference to; empty for the body at rest.
     pub over: str = ""
+    /// It is the difference to one of its own frames.
+    pub over_itself: bool = false
     /// The frame of that sequence; `.None` for the same part of it as is played.
     pub at: Option<f32> = .None
 }
@@ -903,11 +905,12 @@ priv fn adds_of(pkg: Ue4Package, ap: AnimHeaderProps) -> Option<AnimAdds> {
     let in_body = ap.additive == "AAT_RotationOffsetMeshSpace"
     if !in_body && ap.additive != "AAT_LocalSpaceBase" { return .None }
     if ap.ref_type == "ABPT_RefPose" { return .Some(AnimAdds { in_body: in_body }) }
-    if ap.ref_seq >= 0i32 { return .None }
-    let over = resolve_import_root_pkg(pkg, ap.ref_seq)
-    if ap.ref_type == "ABPT_AnimScaled" { return .Some(AnimAdds { in_body: in_body, over: over }) }
+    if ap.ref_seq == 0i32 { return .None }
+    let over_itself = ap.ref_seq > 0i32
+    let over = if over_itself { "" } else { resolve_import_root_pkg(pkg, ap.ref_seq) }
+    if ap.ref_type == "ABPT_AnimScaled" { return .Some(AnimAdds { in_body: in_body, over: over, over_itself }) }
     // The frame, which `anim_added_at` turns into a part of that sequence.
-    if ap.ref_type == "ABPT_AnimFrame" && ap.ref_frame >= 0i32 { return .Some(AnimAdds { in_body: in_body, over: over, at: .Some(ap.ref_frame.to_f32()) }) }
+    if ap.ref_type == "ABPT_AnimFrame" && ap.ref_frame >= 0i32 { return .Some(AnimAdds { in_body: in_body, over: over, over_itself, at: .Some(ap.ref_frame.to_f32()) }) }
     .None
 }
 
@@ -1061,12 +1064,14 @@ pub fn anim_pose_at(bones: [SkelBone], anim: DecodedAnimSequence, at: f32) -> Ve
 /// What a sequence that `adds` lays over another pose at the part `at` of it: how far every bone is from where it is in the
 /// pose `over`, the sequence it names or the body at rest.
 /// @derived ShooterGame.pdb UAnimSequence::GetBonePose_Additive, UAnimSequence::GetBonePose_AdditiveMeshRotationOnly, FAnimationRuntime::ConvertPoseToAdditive
-pub fn anim_added_at(bones: [SkelBone], anim: DecodedAnimSequence, adds: AnimAdds, over: Option<DecodedAnimSequence>, at: f32) -> Vec<SkelTransform> {
+pub fn anim_added_at(bones: [SkelBone], anim: DecodedAnimSequence, adds: AnimAdds, over: Option<DecodedAnimSequence>, at: f32, hold: AnimHold) -> Vec<SkelTransform> {
     let to = anim_pose_at(bones, anim, at)
+    hold_root(bones, anim, mut to, hold)
     let from: Vec<SkelTransform> = []
     if over is .Some(o) {
         let part = match adds.at { .Some(frame) => if o.num_frames > 0u64 { std.num.clamp(frame / o.num_frames.to_f32(), 0.0f32, 1.0f32) } else { 0.0f32 }, .None => at }
         from = anim_pose_at(bones, o, part)
+        hold_root(bones, o, mut from, hold)
     } else {
         for i in 0..bones.len() { from.push(bones[i].local) }
     }
@@ -1086,9 +1091,35 @@ pub fn anim_added_at(bones: [SkelBone], anim: DecodedAnimSequence, adds: AnimAdd
     to
 }
 
+/// Where a montage that carries whoever plays it holds the first bone, as its way is walked by the body instead.
+/// @derived ShooterGame.pdb ERootMotionRootLock
+@derive(Copy, Eq, Show)
+pub enum AnimHeld { AtRest, AtItsStart, AtNothing }
+
+/// @derived ShooterGame.pdb FAnimExtractContext
+@derive(Copy, Eq, Show)
+pub struct AnimHold {
+    pub place: bool = false
+    pub turn: bool = false
+    pub to: AnimHeld = AnimHeld.AtRest
+}
+
+/// @derived ShooterGame.pdb UAnimSequence::ResetRootBoneForRootMotion, UAnimSequence::ExtractRootTrack
+pub fn hold_root(bones: [SkelBone], anim: DecodedAnimSequence, mut pose: Vec<SkelTransform>, hold: AnimHold) {
+    if pose.is_empty() || !hold.place && !hold.turn { return }
+    let there = if hold.to == AnimHeld.AtNothing { SkelTransform.identity() } else { bones[0].local }
+    if hold.to == AnimHeld.AtItsStart && !anim.tracks.is_empty() && anim.tracks[0].bone_name == bones[0].name {
+        let t = anim.tracks[0]
+        if sample_anim_rot(t.rotations.view_of(), 0.0f32, t.has_header) is .Some(q) { there = SkelTransform { rot_x: q.x, rot_y: q.y, rot_z: q.z, rot_w: q.w, ..there } }
+        if sample_anim_pos(t.positions.view_of(), 0.0f32) is .Some((x, y, z)) { there = SkelTransform { pos_x: x, pos_y: y, pos_z: z, ..there } }
+    }
+    if hold.place { pose[0] = SkelTransform { pos_x: there.pos_x, pos_y: there.pos_y, pos_z: there.pos_z, ..pose[0] } }
+    if hold.turn { pose[0] = SkelTransform { rot_x: there.rot_x, rot_y: there.rot_y, rot_z: there.rot_z, rot_w: there.rot_w, ..pose[0] } }
+}
+
 /// Every bone's turn as the body sees it, its place and size as before.
 /// @derived ShooterGame.pdb FAnimationRuntime::ConvertPoseToMeshRotation
-priv fn turns_in_body(bones: [SkelBone], mut pose: Vec<SkelTransform>) {
+pub fn turns_in_body(bones: [SkelBone], mut pose: Vec<SkelTransform>) {
     for i in 1u64..pose.len() {
         let .Some(up) = bones[i].parent else { continue }
         let q = AnimQuat.mul(pose[up].to_quat(), pose[i].to_quat())
