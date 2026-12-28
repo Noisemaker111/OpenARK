@@ -321,6 +321,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let ours = Vec.new<f32>()
                 if function == "UParticleSystemComponent::TickComponent" {
                     ours = effect_like_ark(kinds, c[1], n)?
+                } else if function == "FParticleSystemSceneProxy::GetDynamicMeshElements" || function == "FParticleSystemSceneProxy::GatherSimpleLights" {
+                    ours = effect_drawn(kinds, c[1], n, function.ends_with("Lights"))?
                 } else if function == "FFXSystem::SimulateGPUParticles" {
                     ours = effect_on_card(kinds, mut card, c[1], n)?
                 } else if function == "UAnimSequence::GetAnimationPose" {

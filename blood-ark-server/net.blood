@@ -1296,7 +1296,7 @@ pub fn BitReader.read_unique_net_id(mut r: BitReader, buf: [u8]) -> Option<str> 
     .Some(r.read_fstring(buf)?)
 }
 
-/// @derived ShooterGameServer.pdb WritePackedVector (0x0264c9b0)
+/// @derived ShooterGameServer.pdb ReadPackedVector<10,24> (0x0264cc90), ReadPackedVector<1000,31> (0x02d4ef70)
 pub fn BitReader.read_packed_vec3(mut r: BitReader, buf: [u8], q: VectorQuantize) -> Vec3 fails { NetError } {
     let max_bits = q.max_bits()
     let raw_bits = r.read_int_wrapped(buf, max_bits)?
@@ -1308,14 +1308,15 @@ pub fn BitReader.read_packed_vec3(mut r: BitReader, buf: [u8], q: VectorQuantize
     let max_val = (max_val_u64 & 0xFFFF_FFFFu64).to_u32()
     let bias_bits = if bits < 30u32 { bits } else { 30u32 }
     let bias = 1i64 << bias_bits.to_i64()
-    let scale = q.scale()
+    // Stock rounds the reciprocal to f32 before multiplying each component.
+    let unit = 1.0f32 / q.scale()
     let ux = r.read_int_wrapped(buf, max_val)?.to_i64()
     let uy = r.read_int_wrapped(buf, max_val)?.to_i64()
     let uz = r.read_int_wrapped(buf, max_val)?.to_i64()
     Vec3 {
-        x: (ux - bias).to_f32() / scale,
-        y: (uy - bias).to_f32() / scale,
-        z: (uz - bias).to_f32() / scale,
+        x: (ux - bias).to_f32() * unit,
+        y: (uy - bias).to_f32() * unit,
+        z: (uz - bias).to_f32() * unit,
     }
 }
 

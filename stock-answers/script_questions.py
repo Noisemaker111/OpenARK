@@ -18,7 +18,7 @@ from unicorn import UcError
 import script_code as S
 from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, reader
-from cooked import element_type
+from cooked import apply, class_package, element_type
 from engine_calls import BUILT_PARTS, construct, name_bytes
 from questions import dice
 from world import GAME_DATA, World
@@ -104,7 +104,7 @@ class Teller:
             return "T" if raw[0] else "F"
         if decl.startswith("TEnumAsByte") or decl.startswith("enum "):
             return f"{raw[0]}"
-        if "*" in decl and not decl.startswith("TArray<") or decl.startswith(("TSubclassOf<", "TSubobjectPtr<")):
+        if "*" in decl and not (decl.startswith("TArray<") and size == 16) or decl.startswith(("TSubclassOf<", "TSubobjectPtr<")):
             return self.thing(struct.unpack("<Q", raw[:8])[0])
         if decl.startswith("TWeakObjectPtr<"):
             index, serial = struct.unpack("<ii", raw[:8])
@@ -376,10 +376,11 @@ class Asker:
         self.w = World()
         self.a, self.b, self.out = self.w.ark, self.w.blueprints, out
         # Every part with a place is built whole: scripts ask where things are.
-        self.a.built_parts = re.compile(BUILT_PARTS.pattern + r"|U(Scene|Capsule|Sphere|Box|Arrow|SkeletalMesh|StaticMesh|ParticleSystem|PointLight|SpotLight|Audio)Component")
+        self.a.built_parts = re.compile(BUILT_PARTS.pattern + r"|U(Scene|Capsule|Sphere|Box|Arrow|SkeletalMesh|StaticMesh|ParticleSystem|PointLight|SpotLight|Audio)Component|U\w*(Fog|Light|PostProcess|Arrow|Billboard|Movement|Destructible|Spline)Component")
         self.f = Follower(self.w)
-        self.defaults, self.parts = [], {}
+        self.defaults, self.parts, self.made_of = [], {}, set()
         self.a.make_default = self._default
+        self.a.make_new, self.a.is_actor = self._new, self.w.is_actor
         self.t = self.f.t
 
     def say(self, *cells):
@@ -390,19 +391,27 @@ class Asker:
     def ask_class(self, package, native, scripts):
         a = self.a
         mark, before = a.mark(), dict(self.t.names)
+        self.assets_before = dict(a.assets)
         # A script's own line comes after its class's, and both are said even when the class cannot be made.
         self.w.cooked.read([package])
         self.say("package", package, native, "|".join(self.w.cooked.chain(package)))
+        placed = []
         try:
+            self.standing, self.others, self.made_of = [], {}, set()
+            if native == "ALevelScriptActor":
+                placed = self.place(package)
             made = self.w.thing(native, package)
             self.thing, self.kind, self.package = made, native, package
             self.t.names[made] = "self"
-            self.standing, self.others = [], {}
             self.t.names[self.w.world] = "World"
             for called, at, of in (("GameState", self.w.state, "AShooterGameState"), ("GameMode", self.w.mode, "AShooterGameMode"), ("WorldSettings", self.w.settings, "APrimalWorldSettings")):
                 self.t.names[at] = called
                 self.tell_state(called, at, of)
             self.parts.clear()
+            for called, at, of, blueprint in placed:
+                self.furnish(called, at, of, blueprint)
+                self.stand(called, at, of, (1500.0, -3000.0, 600.0))
+                self.tell_state(called, at, of, blueprint)
             self.furnish("self", made, native, package)
             self.stand("self", made, native, (1200.0, -3400.0, 560.0))
             self.tell_state("self", made, native, package)
@@ -423,6 +432,7 @@ class Asker:
             except FAULTS as e:
                 self.say("blocked", reason(e))
         self.forget_defaults()
+        a.assets = self.assets_before
         self.t.names = before
         a.release(mark)
 
@@ -444,6 +454,18 @@ class Asker:
         a.set(cls, "UClass", "ClassDefaultObject", made)
         self.t.names[made] = "default " + name
 
+    def _new(self, cls):
+        """An object a script makes, with its parts knowing whose they are."""
+        a = self.a
+        made, name = self.w.new(cls), a.class_names[cls]
+        blueprint = name if name[0] == "/" else ""
+        if blueprint and blueprint not in self.made_of:
+            self.made_of.add(blueprint)
+            self.say("makes", "|".join(self.w.cooked.chain(blueprint)))
+        self.furnish("new", made, self.b.native_class(self.w.cooked.native(name)) if blueprint else name, blueprint)
+        self.parts.pop(made, None)
+        return made
+
     def forget_defaults(self, since=0):
         """Takes back the default objects made after the first `since`, and says whose they were."""
         made = self.defaults[since:]
@@ -453,6 +475,37 @@ class Asker:
                 self.a.unfill(cls + self.a.default_at, 8)
         del self.defaults[since:]
         return made
+
+    def place(self, package):
+        """Makes what stands in a level that its script speaks of: `(name, object, C++ class, Blueprint)` of each."""
+        a, out, level = self.a, [], self.w.cooked.packages[package]
+        self.w.cooked.all_here(package)
+        for name, of in level["placed"].items():
+            kind = of["class"]
+            blueprint = next((class_package(r) for r in level["refs"] if r.rstrip("'").endswith("." + kind) and "/Game/" in r), "")
+            reference = f"{name} ({kind})"
+            try:
+                if blueprint:
+                    self.w.cooked.read([blueprint])
+                    native = self.b.native_class(self.w.cooked.native(blueprint))
+                    made = self.w.thing(native, blueprint)
+                else:
+                    native = self.b.native_class(kind)
+                    made = self.w.made(native, {})
+                for prop in of["props"]:
+                    try:
+                        apply(a, made, native, {(prop["name"], prop["index"]): prop})
+                    except FAULTS:
+                        pass
+                if native[0] == "A":
+                    a.set(made, native, "Outer", self.w.level)
+            except FAULTS as e:
+                self.say("without", reference, reason(e))
+                continue
+            a.assets[reference] = made
+            self.t.names[made] = "level." + name
+            out.append(("level." + name, made, native, blueprint))
+        return out
 
     def furnish(self, name, at, kind, package):
         """What the engine gives an object when it comes into the world: the parts its Blueprint lists, and for each part
@@ -870,9 +923,13 @@ def missing(classes):
             package = cooked.parent(package)
 
     own = {package for (package, _), _ in classes} | {GAME_DATA, DODO}
+    levels = {package for (package, native), _ in classes if native == "ALevelScriptActor"}
     cooked.read(sorted(own))
     for package in sorted(own):
         here(package)
+    # What a class inherits runs as its own.
+    own |= {up for up in cooked.packages if cooked.packages[up] is not None}
+    for package in sorted(own):
         if package_file(package).exists():
             # Classes, and the lists of names and structs somebody made in the editor, that scripts and variables speak of.
             for _, _, places in b.of(package).functions.values():
@@ -881,7 +938,7 @@ def missing(classes):
     cooked.read(sorted(near))
     for package in sorted(near):
         here(package)
-    return sorted(f"ShooterGame/Content/{p[6:]}.uasset" for p in lacks)
+    return sorted(f"ShooterGame/Content/{p[6:]}{'.umap' if p in levels else '.uasset'}" for p in lacks)
 
 
 def main():

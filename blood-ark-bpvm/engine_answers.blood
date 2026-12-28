@@ -1,0 +1,294 @@
+/// Engine functions scripts call that no other file here answers, each as ARK's own code does it. The ones that do no more
+/// than read a field or give a constant are in `plain_natives.blood`.
+namespace blood_ark_bpvm
+
+/// A field a function only sets, after which the engine draws the thing anew.
+/// @derived ShooterGameServer.pdb UExponentialHeightFogComponent::execSet*, UTextRenderComponent::execSetWorldSize, UTextRenderComponent::SetTextRenderColor, UPrimitiveComponent::SetCastShadow
+priv fn redrawn_field(lower: str) -> Option<str> {
+    match lower {
+        "setfogmaxopacity" => .Some("FogMaxOpacity")
+        "setstartdistance" => .Some("StartDistance")
+        "setadditionalstartdistance" => .Some("AdditionalStartDistance")
+        "setfogdensity" => .Some("FogDensity")
+        "setfogheightfalloff" => .Some("FogHeightFalloff")
+        "setfoginscatteringcolor" => .Some("FogInscatteringColor")
+        "setworldsize" => .Some("WorldSize")
+        "settextrendercolor" => .Some("TextRenderColor")
+        "setcastshadow" => .Some("CastShadow")
+        _ => .None
+    }
+}
+
+fn has_engine_answer(lower: str) -> bool {
+    match lower {
+        "supportsshadermodel5" | "reallysupportsshadermodel5" | "settime" | "loadstreamlevel" | "unloadstreamlevel" | "playworldcamerashake" | "dotoggle"
+        | "setlightfunctionfadedistance" | "islevelloaded" | "passiveuseammo" | "getpassengersseatindex" | "raceplayerdata_indexofcontroller"
+        | "gettimelinelength" | "pointoncircle" | "pointsonacircle" | "flattendirectionvector" | "flattenvector" | "flattenvectornormal"
+        | "removepitchandrollfromrotator" | "vease" | "makeindexarray" | "bphasplayercontroller" | "bpphasenametoindex" | "numlivingdinos" | "numlivingplayers"
+        | "getallplayercontrollersonmission" | "getallplayercharactersinvolvedinmission" | "getmaxacceleration" | "ismovementtethered" | "getfirstdirectionallight"
+        | "getcomponentsbycustomtag" | "arerotatorsnearlyequal" | "iscarriedaspassenger" | "getarrayindicessorted_float" | "clearinstances" => true
+        _ => redrawn_field(lower).is_some()
+    }
+}
+
+/// @derived ShooterGameServer.pdb AreRotatorsNearlyEqual: FMath::Abs(FRotator::NormalizeAxis(A - B)) < WithinError
+priv fn axis_near(a: f32, b: f32, within: f32) -> bool {
+    let turn = (a - b) % 360.0f32
+    if turn < 0.0f32 { turn += 360.0f32 }
+    if turn > 180.0f32 { turn -= 360.0f32 }
+    std.f32.abs(turn) < within
+}
+
+/// How far along something is that starts or stops softly.
+/// @derived ShooterGameServer.pdb EaseAlpha (0x025acc80)
+priv fn eased(alpha: f32, how: u8, power: f32, steps: i32) -> f32 {
+    let quarter = 1.5707964f32
+    let twice = alpha * 2.0f32
+    let late = alpha >= 0.5f32
+    let out = match how {
+        1u8 => {
+            if steps < 2i32 { return 0.0f32 }
+            let n = steps.to_f32()
+            std.f32.floor(n * alpha) / (n - 1.0f32)
+        }
+        2u8 => 1.0f32 - std.f32.cos(alpha * quarter)
+        3u8 => std.f32.sin(alpha * quarter)
+        4u8 => if late { (std.f32.sin((twice - 1.0f32) * quarter) + 1.0f32) * 0.5f32 } else { (1.0f32 - std.f32.cos(twice * quarter)) * 0.5f32 }
+        5u8 => std.f32.pow(alpha, power)
+        6u8 => 1.0f32 - std.f32.pow(1.0f32 - alpha, power)
+        7u8 => if late { ((1.0f32 - std.f32.pow(1.0f32 - (twice - 1.0f32), power)) + 1.0f32) * 0.5f32 } else { std.f32.pow(twice, power) * 0.5f32 }
+        8u8 => if alpha == 0.0f32 { 0.0f32 } else { std.f32.pow(2.0f32, (alpha - 1.0f32) * 10.0f32) }
+        9u8 => if alpha == 1.0f32 { 1.0f32 } else { 1.0f32 - std.f32.pow(2.0f32, alpha * -10.0f32) }
+        10u8 => {
+            if late { ((if twice - 1.0f32 == 1.0f32 { 1.0f32 } else { 1.0f32 - std.f32.pow(2.0f32, (twice - 1.0f32) * -10.0f32) }) + 1.0f32) * 0.5f32 }
+            else if twice == 0.0f32 { 0.0f32 } else { std.f32.pow(2.0f32, (twice - 1.0f32) * 10.0f32) * 0.5f32 }
+        }
+        11u8 => (std.f32.sqrt(1.0f32 - alpha * alpha) - 1.0f32) * -1.0f32
+        12u8 => std.f32.sqrt(1.0f32 - (alpha - 1.0f32) * (alpha - 1.0f32))
+        13u8 => if late { (std.f32.sqrt(1.0f32 - (twice - 2.0f32) * (twice - 2.0f32)) + 1.0f32) * 0.5f32 } else { (std.f32.sqrt(1.0f32 - twice * twice) - 1.0f32) * -1.0f32 * 0.5f32 }
+        _ => return alpha
+    }
+    if out < 0.0f32 { 0.0f32 } else if out < 1.0f32 { out } else { 1.0f32 }
+}
+
+/// @derived ShooterGameServer.pdb UVictoryCore::PointOnCircle (sinf, cosf of AngleDegrees * 0.017453292)
+priv fn on_circle(radius: f32, degrees: f32) -> (f32, f32) {
+    let angle = degrees * 0.017453292f32
+    (radius * std.f32.cos(angle), radius * std.f32.sin(angle))
+}
+
+/// What one side of each pair on a mission is: `Character` or `Controller`.
+/// @derived ShooterGameServer.pdb AMissionType PlayersOnMission, FCharacterAndControllerPair
+priv fn ArkNativeHost.on_mission(host: ArkNativeHost, mission: ObjectId, side: str) -> Value {
+    let out = Vec.new<Value>()
+    if host.held(mission, "PlayersOnMission") is .Array(pairs) { for i in 0..pairs.len() { out.push(pairs[i].get_struct_field(side)) } }
+    .Array(move out)
+}
+
+fn call_engine_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    if !has_engine_answer(lower) { return .None }
+    let first = arg_at(args, 0)
+    if redrawn_field(lower) is .Some(field) {
+        if target is .Some(id) { host.keep(id, field, first) }
+        return .Some(.None)
+    }
+    let answer: Option<Value> = match lower {
+        // A server has no graphics card, so the shader level is the one the program starts with, and the sky's own program is
+        // only turned off by an option.
+        // @derived ShooterGameServer.pdb UVictoryCore::SupportsShaderModel5, FNullDynamicRHI::Init, GMaxRHIShaderPlatform, UEngine::ParseCommandline
+        "supportsshadermodel5" | "reallysupportsshadermodel5" => .Some(.Bool(true))
+        // These find the world and do no more.
+        // @derived ShooterGameServer.pdb UGameplayStatics::LoadStreamLevel, UnloadStreamLevel, PlayWorldCameraShake
+        "loadstreamlevel" | "unloadstreamlevel" | "playworldcamerashake" => .None
+        // Hands the hour to the program that draws the sky.
+        // @derived ShooterGameServer.pdb ATrueSkySequenceActor::SetTime
+        "settime" => .None
+        // @derived ShooterGameServer.pdb ABlockingVolume::execDoToggle, ATileStreamingVolume::execDoToggle bDisabled
+        "dotoggle" => {
+            if target is .Some(id) { if host.is_a(id, "TileStreamingVolume") { host.keep(id, "bDisabled", .Bool(!first.as_bool())) } else { host.keep(id, "bActorEnableCollision", .Bool(first.as_bool())) } }
+            .None
+        }
+        // @derived ShooterGameServer.pdb ULightComponent::SetLightFunctionFadeDistance: not one that never moves
+        "setlightfunctionfadedistance" => {
+            if target is .Some(id) { if !host.held_flag(id, "bRegistered") || host.held(id, "Mobility").as_i32() != 0i32 { host.keep(id, "LightFunctionFadeDistance", first) } }
+            .None
+        }
+        // @derived ShooterGameServer.pdb ULevelStreaming::execIsLevelLoaded
+        "islevelloaded" => .Some(.Bool(match target { .Some(id) => host.held(id, "LoadedLevel").as_object().is_some(), .None => false }))
+        // @derived ShooterGameServer.pdb AShooterWeapon_InstantPenetrating::PassiveUseAmmo (0x00fa7d00)
+        "passiveuseammo" => {
+            let .Some(gun) = target else { return .Some(.None) }
+            let (use, had) = (first.as_i32(), host.held(gun, "CurrentAmmoInClip").as_i32())
+            let now = had - use
+            let out = now
+            if had < use {
+                let can = call_weapon_native(mut host, .Some(gun), "canreload", mut args)
+                let may = match can { .Some(.Some(v)) => v.as_bool(), _ => false }
+                if may {
+                    let _ = call_weapon_native(mut host, .Some(gun), "reloadweapon", mut args)
+                    now = host.held(gun, "CurrentAmmoInClip").as_i32() + had - use
+                    out = now
+                } else {
+                    now = had
+                    out = -1i32
+                }
+            }
+            host.keep(gun, "CurrentAmmoInClip", .Int(now))
+            if host.held(gun, "AssociatedPrimalItem").as_object() is .Some(item) { host.keep(item, "WeaponClipAmmo", .Int(now)) }
+            .Some(.Int(out))
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetPassengersSeatIndex (0x006d4cb0)
+        "getpassengersseatindex" => {
+            let at = -1i32
+            if target is .Some(id) {
+                if host.held(id, "PassengerPerSeat") is .Array(seats) {
+                    for i in 0..seats.len() { if seats[i].as_object() is .Some(who) { if first.as_object() == .Some(who) { at = i.to_i32(); break } } }
+                }
+            }
+            .Some(.Int(at))
+        }
+        // Its own controller, or the body its controller has.
+        // @derived ShooterGameServer.pdb AMissionType::RacePlayerData_IndexOfController (0x003900c0)
+        "raceplayerdata_indexofcontroller" => {
+            let at = -1i32
+            if arg_at(args, 1).as_object() is .Some(player) {
+                let body = host.pawns.lookup(player.id)
+                if first is .Array(rows) {
+                    for i in 0..rows.len() {
+                        if rows[i].get_struct_field("Controller").as_object() == .Some(player) || rows[i].get_struct_field("Character").as_object() == body { at = i.to_i32(); break }
+                    }
+                }
+            }
+            .Some(.Int(at))
+        }
+        // One that is as long as its last key needs its curves, which are read where it is played.
+        // @derived ShooterGameServer.pdb UTimelineComponent::execGetTimelineLength LengthMode, Length
+        "gettimelinelength" => {
+            let line: Value = match target { .Some(id) => host.held(id, "TheTimeline"), .None => .None }
+            if line.get_struct_field("LengthMode").as_i32() == 1i32 { return .None }
+            .Some(.Float(line.get_struct_field("Length").as_f32()))
+        }
+        "pointoncircle" => {
+            let (x, y) = on_circle(first.as_f32(), arg_at(args, 1).as_f32())
+            .Some(.Struct { type_name: "Vector2D", fields: [StructFieldEntry { name: "X", val: .Float(x) }, StructFieldEntry { name: "Y", val: .Float(y) }] })
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::PointsOnACircle
+        "pointsonacircle" => {
+            let (middle, radius, count) = (first.as_vector(), arg_at(args, 1).as_f32(), arg_at(args, 2).as_i32())
+            let out = Vec.new<Value>()
+            for i in 0i32..count {
+                let (x, y) = on_circle(radius, 360.0f32 / count.to_f32() * i.to_f32())
+                out.push(.Vector(Vec3.new(middle.x + x, middle.y + y, middle.z + 0.0f32)))
+            }
+            .Some(.Array(move out))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::FlattenDirectionVector, UKismetMathLibrary::execFlattenVector, FlattenVectorNormal
+        "flattenvector" => { let v = first.as_vector(); .Some(.Vector(Vec3.new(v.x, v.y, 0.0f32))) }
+        "flattenvectornormal" => { let v = first.as_vector(); .Some(.Vector(Vec3.new(v.x, v.y, 0.0f32).direction())) }
+        "flattendirectionvector" => { let v = first.as_vector().direction(); .Some(.Vector(Vec3.new(v.x, v.y, 0.0f32).direction())) }
+        // @derived ShooterGameServer.pdb UVictoryCore::RemovePitchAndRollFromRotator
+        "removepitchandrollfromrotator" => .Some(.Rotator(Rotator.new(0.0f32, first.as_rotator().yaw, 0.0f32)))
+        // @derived ShooterGameServer.pdb UKismetMathLibrary::execVEase
+        "vease" => {
+            let (a, b) = (first.as_vector(), arg_at(args, 1).as_vector())
+            let by = eased(arg_at(args, 2).as_f32(), arg_at(args, 3).as_u8(), arg_at(args, 4).as_f32(), arg_at(args, 5).as_i32())
+            .Some(.Vector(Vec3.new((b.x - a.x) * by + a.x, (b.y - a.y) * by + a.y, (b.z - a.z) * by + a.z)))
+        }
+        // @derived ShooterGameServer.pdb UFlockingBehavior::MakeIndexArray
+        "makeindexarray" => {
+            let out = Vec.new<Value>()
+            for i in 0i32..arg_at(args, 1).as_i32() { out.push(.Int(first.as_i32() + i)) }
+            if args.len() > 2u64 { args[2] = .Array(move out) }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::GetArrayIndicesSorted_Float: std::sort of the places by what stands there
+        "getarrayindicessorted_float" => {
+            let up = arg_at(args, 1).as_bool()
+            let places = Vec.new<i32>()
+            if first is .Array(list) {
+                for i in 0..list.len() {
+                    let at = places.len()
+                    while at > 0u64 {
+                        let other = list[places[at - 1u64].to_u64()].as_f32()
+                        if if up { list[i].as_f32() < other } else { list[i].as_f32() > other } { at -= 1u64 } else { break }
+                    }
+                    places.insert(at, i.to_i32()) catch { NotFound => {} }
+                }
+            }
+            let out = Vec.new<Value>()
+            for i in 0..places.len() { out.push(.Int(places[i])) }
+            .Some(.Array(move out))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::BPHasPlayerController
+        "bphasplayercontroller" => .Some(.Bool(match target {
+            .Some(id) => {
+                let own = host.held(id, "Controller").as_object()
+                match (if own.is_some() { own } else { host.get_controller_of(id) }) { .Some(c) => host.is_a(c, "PlayerController"), .None => false }
+            }
+            .None => false
+        }))
+        // @derived ShooterGameServer.pdb AMissionType::BPPhaseNameToIndex Phases, FMissionPhase Name
+        "bpphasenametoindex" => {
+            let at = -1i32
+            if target is .Some(id) {
+                if host.held(id, "Phases") is .Array(phases) {
+                    for i in 0..phases.len() { if eq_ignore_ascii_case(phases[i].get_struct_field("Name").as_str_value(), first.as_str_value()) { at = i.to_i32(); break } }
+                }
+            }
+            if args.len() > 1u64 { args[1] = .Bool(at >= 0i32) }
+            .Some(.Int(at))
+        }
+        // @derived ShooterGameServer.pdb NumLiving<AShooterCharacter>: IsAlive of each
+        "numlivingdinos" | "numlivingplayers" => {
+            let n = 0i32
+            if first is .Array(list) { for i in 0..list.len() { if list[i].as_object() is .Some(who) { if host.is_a(who, "PrimalCharacter") && actor_is_alive(host, who) { n += 1i32 } } } }
+            .Some(.Int(n))
+        }
+        // @derived ShooterGameServer.pdb AMissionType::GetAllPlayerControllersOnMission, GetAllPlayerCharactersInvolvedInMission
+        "getallplayercontrollersonmission" | "getallplayercharactersinvolvedinmission" => {
+            if target is .Some(id) { if !args.is_empty() { args[0] = host.on_mission(id, if lower == "getallplayercontrollersonmission" { "Controller" } else { "Character" }) } }
+            .None
+        }
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::GetMaxAcceleration CharacterOwner, ExtraMaxAccelerationModifier
+        "getmaxacceleration" => {
+            let .Some(id) = target else { return .Some(.Some(.Float(0.0f32))) }
+            let most = host.held_num(id, "MaxAcceleration")
+            .Some(.Float(match host.held(id, "CharacterOwner").as_object() { .Some(who) => host.held_num(who, "ExtraMaxAccelerationModifier") * most, .None => most * 1.0f32 }))
+        }
+        // One that is landing is held by nothing.
+        // @derived ShooterGameServer.pdb APawn::IsMovementTethered TetherActor, TetherRadius, APrimalDinoCharacter::IsMovementTethered bIsLanding
+        "ismovementtethered" => .Some(.Bool(match target {
+            .Some(id) => !(host.is_a(id, "PrimalDinoCharacter") && host.held_flag(id, "bIsLanding")) && host.held(id, "TetherActor").as_object().is_some() && host.held_num(id, "TetherRadius") >= 0.0f32
+            .None => false
+        }))
+        // @derived ShooterGameServer.pdb UVictoryCore::GetFirstDirectionalLight: the world's own list of them
+        "getfirstdirectionallight" => {
+            let lights = host.find_actors_by_class("DirectionalLight")
+            .Some(.Object(if lights.is_empty() { .None } else { .Some(lights[0]) }))
+        }
+        // @derived ShooterGameServer.pdb AActor::GetComponentsByCustomTag OwnedComponents, UActorComponent CustomTag
+        "getcomponentsbycustomtag" => {
+            let out = Vec.new<Value>()
+            if target is .Some(id) {
+                if host.held(id, "OwnedComponents") is .Array(parts) {
+                    for i in 0..parts.len() { if parts[i].as_object() is .Some(part) { if eq_ignore_ascii_case(host.held(part, "CustomTag").as_str_value(), first.as_str_value()) { out.push(parts[i].clone()) } } }
+                }
+            }
+            .Some(.Array(move out))
+        }
+        // @derived ShooterGameServer.pdb UVictoryCore::AreRotatorsNearlyEqual
+        "arerotatorsnearlyequal" => {
+            let (a, b, within) = (first.as_rotator(), arg_at(args, 1).as_rotator(), arg_at(args, 2).as_f32())
+            .Some(.Bool(axis_near(a.pitch, b.pitch, within) && axis_near(a.yaw, b.yaw, within) && axis_near(a.roll, b.roll, within)))
+        }
+        // @derived ShooterGameServer.pdb APrimalCharacter::CharacterIsCarriedAsPassenger bIsCarriedAsPassenger, CarryingDino
+        "iscarriedaspassenger" => .Some(.Bool(match target { .Some(id) => host.held_flag(id, "bIsCarriedAsPassenger") && host.held(id, "CarryingDino").as_object().is_some(), .None => false }))
+        // @derived ShooterGameServer.pdb UInstancedStaticMeshComponent::ClearInstances
+        "clearinstances" => {
+            if target is .Some(id) { host.keep(id, "PerInstanceSMData", .Array([])) }
+            .None
+        }
+        _ => .None
+    }
+    .Some(answer)
+}
