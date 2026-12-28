@@ -116,6 +116,7 @@ there	clouds	BaseGpuCloudGenerator::PerformGPURelight
 there	clouds	BaseGpuCloudGenerator::SetGpuCloudConstants
 there	clouds	BaseGpuSkyGenerator::MakeLossAndInscatterTextures
 there	clouds	BaseGpuSkyGenerator::SetGpuSkyConstants
+there	clouds	BaseKeyframer::GetKeyframeInterpolation
 there	clouds	BaseKeyframer::GetSubdivision
 there	clouds	BaseKeyframer::GetSubdivisionInterpolation
 exact	clouds	BaseSky::GetAmbientLight
@@ -138,9 +139,11 @@ there	clouds	CellularCloudNode::CalcLightParameters
 exact	clouds	CellularCloudNode::CalcLightingSetup
 there	clouds	CellularCloudNode::GetLightspaceExtinctions
 exact	clouds	CellularCloudNode::GetTransformLightspaceToCloudspaceMatrix
+exact	clouds	CloudKeyframer::CalcOffsets
 there	clouds	CloudKeyframer::GetGpuCloudsParameters
 there	clouds	CloudKeyframer::GetOvercastData
-there	clouds	CloudKeyframer::InterpolateKeyframe
+there	clouds	CloudKeyframer::InterpKeyframe
+exact	clouds	CloudKeyframer::InterpolateKeyframe
 there	clouds	CpuSkyGenerator::Make1DDensityImage
 there	clouds	CpuSkyGenerator::Make2DSkyLookupTexture
 there	clouds	MixedResolutionCompositor::DownscaleDepth
@@ -191,6 +194,7 @@ exact	drawing	FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange
 there	drawing	FDirectionalLightSceneProxy::GetSplitDistance
 there	drawing	FGroundClutterRenderData::FMeshLayerResource::GetDynamicMeshElements
 there	drawing	FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements
+exact	drawing	FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced
 there	drawing	FLightFunctionPS::SetParameters
 exact	drawing	FMatrix::GetMaximumAxisScale
 there	drawing	FPostProcessMaterialPS::SetParameters
@@ -423,6 +427,7 @@ there	shared	AShooterPlayerController::ServerRequestActorItems
 there	shared	AShooterPlayerController::ServerTransferToRemoteInventory
 there	shared	AShooterPlayerState::ServerRequestCreateNewTribe
 there	shared	AVolume::EncompassesPoint
+there	shared	FBoxSphereBounds::TransformBy
 there	shared	FCompression::UncompressMemory
 there	shared	FConvexVolume::Init
 exact	shared	FConvexVolume::IntersectBox
