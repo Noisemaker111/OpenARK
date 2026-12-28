@@ -665,7 +665,7 @@ pub fn authorize_admin_tp_xy(
 #[cfg(target_os = "linux")]
 pub use live::{client_command, current_policy, sync_player, tick};
 #[cfg(target_os = "linux")]
-pub(crate) use live::{first_hit, teleport_actor_checked};
+pub(crate) use live::{first_hit, hit_on, teleport_actor_checked};
 
 #[cfg(target_os = "linux")]
 mod live {
@@ -696,6 +696,8 @@ mod live {
     const LINUX_QUERY_PARAMS_CTOR_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50];
     const LINUX_DEFAULT_RESPONSE_PARAM: usize = 0x5999008;
     const HIT_IMPACT_POINT_OFF: usize = 0x20;
+    /// `FHitResult::Actor` (ShooterGameServer.pdb).
+    const HIT_ACTOR_OFF: usize = 0x60;
 
     /// Verified `FTribeData::TribeAlliances` (+0x70) and `FTribeAlliance` layout (size 72, MembersTribeID +0x28).
     const TRIBE_DATA_ALLIANCES_OFF: usize = 0x70;
@@ -1078,7 +1080,13 @@ mod live {
     }
 
     /// Where a straight line from `from` to `to` first meets terrain, a structure or a body.
+    /// `ECC_WorldStatic` (0) finds terrain and structures; `ECC_Visibility` (2) is the fallback.
     pub(crate) fn first_hit(world: usize, from: [f32; 3], to: [f32; 3]) -> Option<[f32; 3]> {
+        [0, 2].into_iter().find_map(|channel| hit_on(world, from, to, channel)).map(|(at, _)| at)
+    }
+
+    /// The first hit of one collision channel, and the actor it belongs to (0 when it has none).
+    pub(crate) fn hit_on(world: usize, from: [f32; 3], to: [f32; 3], channel: i32) -> Option<([f32; 3], usize)> {
         if world < 0x10000
             || !unsafe { prologue_ok(LINUX_WORLD_LINE_TRACE_SINGLE, LINUX_WORLD_LINE_TRACE_PROLOGUE) }
             || !unsafe { prologue_ok(LINUX_QUERY_PARAMS_CTOR, LINUX_QUERY_PARAMS_CTOR_PROLOGUE) }
@@ -1112,27 +1120,13 @@ mod live {
 
         let start = FVector { x: from[0], y: from[1], z: from[2] };
         let end = FVector { x: to[0], y: to[1], z: to[2] };
-        // Try ECC_WorldStatic (0) first for terrain/structures, falling back to ECC_Visibility (2).
-        for channel in [0i32, 2i32] {
-            let mut hit = HitBuf([0u8; 160]);
-            if line_trace(
-                world,
-                hit.0.as_mut_ptr(),
-                &start,
-                &end,
-                channel,
-                params.0.as_ptr(),
-                LINUX_DEFAULT_RESPONSE_PARAM,
-                false,
-                0.0,
-            ) {
-                let pt = unsafe { *(hit.0.as_ptr().add(HIT_IMPACT_POINT_OFF) as *const [f32; 3]) };
-                if pt[2].is_finite() && pt[2].abs() < 1e6 {
-                    return Some(pt);
-                }
-            }
+        let mut hit = HitBuf([0u8; 160]);
+        if !line_trace(world, hit.0.as_mut_ptr(), &start, &end, channel, params.0.as_ptr(), LINUX_DEFAULT_RESPONSE_PARAM, false, 0.0) {
+            return None;
         }
-        None
+        let at = unsafe { *(hit.0.as_ptr().add(HIT_IMPACT_POINT_OFF) as *const [f32; 3]) };
+        let actor = weak_get(unsafe { &*(hit.0.as_ptr().add(HIT_ACTOR_OFF) as *const WeakPtr) });
+        (at[2].is_finite() && at[2].abs() < 1e6).then_some((at, actor))
     }
 
     fn handle_admin_tp_xy(gm: usize, p: Player, x: f32, y: f32) {

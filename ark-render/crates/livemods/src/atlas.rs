@@ -1,24 +1,26 @@
 //! Live server dino spawn-zone and resource-hotspot atlas generator writing `<state_dir>/map-atlas.json`.
 use ark_contracts::kv::json_quote;
+use ark_contracts::map_ground::Ground;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 pub const MAP_ATLAS_REQ: &str = "map-atlas.req";
 pub const MAP_ATLAS_JSON: &str = "map-atlas.json";
-pub const ATLAS_VERSION: u32 = 2;
+pub const ATLAS_VERSION: u32 = 3;
 /// Wait after `liblivemods.so` loads before running the first lazy atlas scan so hot-reloads
 /// and RCON checks never hit a world-walk stall.
 pub const STARTUP_DEFER: Duration = Duration::from_secs(15);
 
 pub const RESOURCE_CELL_CM: f32 = 4_000.0;
 pub const ZONE_CELL_CM: f32 = 8_000.0;
-pub const MAX_HOTSPOTS_PER_RESOURCE: usize = 1024;
+pub const MAX_HOTSPOTS_PER_RESOURCE: usize = 2048;
 pub const MAX_ZONES_PER_SPECIES: usize = 256;
 
-/// Returns `true` when `raw` matches the current v2 `map-atlas.json` schema;
-/// older v1 files return `false` so startup auto-regenerates them.
+/// Whether `raw` is a whole atlas of this version. The ground is traced after the rest is written, so
+/// an atlas without it was cut short and is made again.
 pub fn is_current_atlas_json(raw: &str) -> bool {
-    raw.contains("\"version\": 2") || raw.contains("\"version\":2")
+    let version = raw.split("\"version\":").nth(1).map(|v| v.trim_start().split(|c: char| !c.is_ascii_digit()).next().unwrap_or(""));
+    version == Some(ATLAS_VERSION.to_string().as_str()) && raw.contains("\"ground\":")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -412,9 +414,14 @@ pub struct AtlasData {
     pub gps: GpsMeta,
     pub dinos: Vec<DinoAtlasEntry>,
     pub resources: Vec<ResourceAtlasEntry>,
+    /// Every explorer note chest: its `ExplorerNoteIndex` and where it stands.
+    pub notes: Vec<(i32, [f32; 3])>,
+    /// Where the ground is, once it has been traced.
+    pub ground: Option<Ground>,
 }
 
-/// Aggregates raw 3D node positions into compact spatial clusters on an O(N) grid.
+/// Aggregates raw 3D node positions into compact spatial clusters on an O(N) grid. Height is part of
+/// the grid, so a cave and the hill above it stay two places.
 pub fn cluster_points(points: &[[f32; 3]], cell_cm: f32, max_clusters: usize) -> Vec<Hotspot> {
     if points.is_empty() || !(cell_cm.is_finite() && cell_cm > 0.0) || max_clusters == 0 {
         return Vec::new();
@@ -429,15 +436,16 @@ pub fn cluster_points(points: &[[f32; 3]], cell_cm: f32, max_clusters: usize) ->
         max_y: f32,
         count: u32,
     }
-    let mut cells: BTreeMap<(i32, i32), Acc> = BTreeMap::new();
+    let mut cells: BTreeMap<(i32, i32, i32), Acc> = BTreeMap::new();
     for &[x, y, z] in points {
         if !(x.is_finite() && y.is_finite() && z.is_finite()) || x.abs() > 1e7 || y.abs() > 1e7 {
             continue;
         }
         let gx = (x / cell_cm).floor() as i32;
         let gy = (y / cell_cm).floor() as i32;
+        let gz = (z / cell_cm).floor() as i32;
         cells
-            .entry((gx, gy))
+            .entry((gx, gy, gz))
             .and_modify(|a| {
                 a.sx += x as f64;
                 a.sy += y as f64;
@@ -676,7 +684,12 @@ impl AtlasData {
                 r.total_nodes,
             ));
         }
-        out.push_str("  ]\n}\n");
+        let notes: Vec<String> = self.notes.iter().map(|(i, p)| format!("[{i},{:.0},{:.0},{:.0}]", p[0], p[1], p[2])).collect();
+        out.push_str(&format!("  ],\n  \"notes\": [{}]", notes.join(",")));
+        if let Some(ground) = &self.ground {
+            out.push_str(&format!(",\n  \"ground\": {}", ground.to_json()));
+        }
+        out.push_str("\n}\n");
         out
     }
 }
@@ -687,6 +700,8 @@ pub use live::tick;
 #[cfg(target_os = "linux")]
 mod live {
     use super::*;
+    use crate::map_social::hit_on;
+    use ark_contracts::map_ground::GRID;
     use ark_contracts::kv::{atomic_write_logged, now_unix_s};
     use ark_server_abi::offsets::{
         ACTOR_OWNED_COMPONENTS, CLASS_CDO, LEVEL_ACTORS, OBJ_CLASS, SCENE_COMP_CUSTOM_LOC_BYTE,
@@ -695,7 +710,7 @@ mod live {
     use ark_server_abi::reflect;
     use ark_server_abi::ue::{fstring_non_empty, is_valid_uobj, read_tarray};
     use ark_server_abi::watch::Changed;
-    use ark_server_abi::world::{actor_location_arr, game_world, persistent_world_settings, world_levels};
+    use ark_server_abi::world::{actor_location_arr, for_each_actor_while, game_world, persistent_world_settings, world_levels};
     use std::cell::RefCell;
     use std::collections::{HashMap, HashSet};
     use std::path::Path;
@@ -708,15 +723,26 @@ mod live {
     const FMATRIX_TRANS_OFF: usize = 0x30;
     const DEFAULT_HISM_ELEM_SIZE: usize = 80;
 
+    /// How long the ground is traced for in one tick: a map takes a minute or two, and nobody waits.
+    const GROUND_BUDGET: Duration = Duration::from_micros(800);
+    /// Above the highest and below the lowest ground of ARK's maps.
+    const SKY_CM: f32 = 200_000.0;
+    const DEPTHS_CM: f32 = -120_000.0;
+    /// Player buildings and creatures standing on one point that a trace looks past.
+    const LOOKED_PAST: usize = 24;
+
     struct AtlasState {
         loaded_at: Instant,
         initial_done: bool,
         req_seen_during_defer: bool,
+        /// The atlas as last scanned, waiting for its ground.
+        atlas: Option<AtlasData>,
+        ground: Ground,
     }
 
     impl AtlasState {
         fn new() -> Self {
-            Self { loaded_at: Instant::now(), initial_done: false, req_seen_during_defer: false }
+            Self { loaded_at: Instant::now(), initial_done: false, req_seen_during_defer: false, atlas: None, ground: Ground::default() }
         }
     }
 
@@ -751,16 +777,83 @@ mod live {
                         let _ = std::fs::remove_file(dir.join(MAP_ATLAS_REQ));
                         st.initial_done = true;
                         st.req_seen_during_defer = false;
-                        write_atlas(world, dir);
+                        st.scan(world, dir);
                         return;
                     }
                 }
             }
             let req = dir.join(MAP_ATLAS_REQ);
             if ch.has(MAP_ATLAS_REQ) && std::fs::remove_file(&req).is_ok() {
-                write_atlas(world, dir);
+                st.scan(world, dir);
+            } else if st.atlas.is_some() {
+                st.trace_ground(world, dir);
             }
         });
+    }
+
+    impl AtlasState {
+        /// Scans the world and writes what it found; the ground follows over the next ticks.
+        fn scan(&mut self, world: usize, dir: &Path) {
+            let Some(atlas) = scan_atlas(world) else { return };
+            write_atlas(&atlas, dir);
+            self.ground = ground_grid(&atlas.gps, world);
+            self.atlas = Some(atlas);
+        }
+
+        fn trace_ground(&mut self, world: usize, dir: &Path) {
+            let t0 = Instant::now();
+            while self.ground.heights.len() < GRID * GRID && t0.elapsed() < GROUND_BUDGET {
+                let i = self.ground.heights.len();
+                let x = self.ground.origin[0] + (i % GRID) as f32 * self.ground.step[0];
+                let y = self.ground.origin[1] + (i / GRID) as f32 * self.ground.step[1];
+                self.ground.heights.push(natural_ground(world, x, y));
+            }
+            if self.ground.heights.len() == GRID * GRID
+                && let Some(mut atlas) = self.atlas.take()
+            {
+                atlas.ground = Some(std::mem::take(&mut self.ground));
+                write_atlas(&atlas, dir);
+            }
+        }
+    }
+
+    /// The grid over GPS 0..100, a point in the middle of each square, and ARK's indoor zones.
+    fn ground_grid(gps: &GpsMeta, world: usize) -> Ground {
+        let step = [gps.lon_scale * 1000.0 / GRID as f32, gps.lat_scale * 1000.0 / GRID as f32];
+        let mut ground = Ground {
+            origin: [gps.lon_origin + step[0] * 0.5, gps.lat_origin + step[1] * 0.5],
+            step,
+            cols: GRID,
+            heights: Vec::with_capacity(GRID * GRID),
+            ..Ground::default()
+        };
+        for_each_actor_while(world, |actor| {
+            if reflect::is_a(actor, "BiomeZoneVolume")
+                && reflect::get_bool(actor, "bIsOutside") == Some(false)
+                && let Some(brush) = reflect::get::<usize>(actor, "BrushComponent").filter(|&c| c >= 0x10000)
+            {
+                let at = unsafe { *((brush + SCENE_COMP_BOUNDS_OFF) as *const [f32; 3]) };
+                let half = unsafe { *((brush + SCENE_COMP_BOUNDS_OFF + 0x0c) as *const [f32; 3]) };
+                if at.iter().chain(&half).all(|v| v.is_finite() && v.abs() < 1e7) {
+                    ground.caves.push([at[0] - half[0], at[1] - half[1], at[2] - half[2], at[0] + half[0], at[1] + half[1], at[2] + half[2]]);
+                }
+            }
+            true
+        });
+        ground
+    }
+
+    /// The top of the map's own ground at a point, past anything players built or rode there.
+    fn natural_ground(world: usize, x: f32, y: f32) -> f32 {
+        let mut top = SKY_CM;
+        for _ in 0..LOOKED_PAST {
+            let Some((at, actor)) = hit_on(world, [x, y, top], [x, y, DEPTHS_CM], 0) else { return f32::NAN };
+            if actor < 0x10000 || !(reflect::is_a(actor, "PrimalStructure") || reflect::is_a(actor, "Pawn")) {
+                return at[2];
+            }
+            top = at[2] - 5.0;
+        }
+        f32::NAN
     }
 
     fn read_gps_meta(world: usize) -> GpsMeta {
@@ -1078,9 +1171,9 @@ mod live {
         (base + extra).max(1)
     }
 
-    fn write_atlas(world: usize, dir: &Path) {
+    fn scan_atlas(world: usize) -> Option<AtlasData> {
         let t0 = Instant::now();
-        let Some((levels, lnum)) = world_levels(world) else { return };
+        let (levels, lnum) = world_levels(world)?;
         let gps = read_gps_meta(world);
 
         let mut species_zones: HashMap<usize, Vec<([f32; 3], f32, f32)>> = HashMap::with_capacity(160);
@@ -1088,6 +1181,7 @@ mod live {
         let mut wild_points: HashMap<usize, Vec<[f32; 3]>> = HashMap::with_capacity(160);
         let mut harvest_cache: HashMap<(usize, usize), Option<ResourceKind>> = HashMap::with_capacity(512);
         let mut res_points: BTreeMap<ResourceKind, Vec<[f32; 3]>> = BTreeMap::new();
+        let mut notes: Vec<(i32, [f32; 3])> = Vec::new();
 
         for li in 0..lnum {
             let level = unsafe { *levels.add(li) };
@@ -1143,6 +1237,11 @@ mod live {
                         && let Some(loc) = actor_location_arr(actor)
                     {
                         res_points.entry(kind).or_default().push(loc);
+                        if kind == ResourceKind::ExplorerNote
+                            && let Some(index) = reflect::get::<i32>(actor, "ExplorerNoteIndex").filter(|&i| i >= 0)
+                        {
+                            notes.push((index, loc));
+                        }
                     }
                 }
             }
@@ -1182,16 +1281,19 @@ mod live {
         }
 
         let scan_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        let total_res_nodes: u32 = resources.iter().map(|r| r.total_nodes).sum();
-        let atlas = AtlasData { generated_at: now_unix_s(), scan_ms, gps, dinos, resources };
+        Some(AtlasData { generated_at: now_unix_s(), scan_ms, gps, dinos, resources, notes, ground: None })
+    }
+
+    fn write_atlas(atlas: &AtlasData, dir: &Path) {
         let json = atlas.to_json();
         atomic_write_logged("livemods", &dir.join(MAP_ATLAS_JSON), &json);
         eprintln!(
-            "livemods: atlas v2 generated in {:.1} ms: {} dinos, {} resource kinds ({} total nodes, {} bytes)",
-            scan_ms,
+            "livemods: atlas v{ATLAS_VERSION} written after a {:.1} ms scan: {} dinos, {} resource kinds, {} explorer notes, ground {}, {} bytes",
+            atlas.scan_ms,
             atlas.dinos.len(),
             atlas.resources.len(),
-            total_res_nodes,
+            atlas.notes.len(),
+            atlas.ground.as_ref().map_or("to follow".to_string(), |g| format!("traced, {} indoor zones", g.caves.len())),
             json.len()
         );
     }
@@ -1280,13 +1382,15 @@ mod tests {
     #[test]
     fn stale_v1_atlas_triggers_regen_and_wild_fallback_zones_cover_unlisted_dinos() {
         assert!(!is_current_atlas_json("{\n  \"version\": 1,\n}"));
-        assert!(is_current_atlas_json("{\n  \"version\": 2,\n}"));
+        assert!(!is_current_atlas_json("{\n  \"version\": 2,\n  \"ground\": {}\n}"));
+        assert!(!is_current_atlas_json("{\n  \"version\": 3,\n}"), "cut short before its ground was traced");
+        assert!(is_current_atlas_json("{\n  \"version\": 3,\n  \"ground\": {}\n}"));
         assert_eq!(
             plan_startup(false, STARTUP_DEFER, || is_current_atlas_json("{\"version\": 1}")),
             AtlasAction::Run
         );
         assert_eq!(
-            plan_startup(false, STARTUP_DEFER, || is_current_atlas_json("{\"version\": 2}")),
+            plan_startup(false, STARTUP_DEFER, || is_current_atlas_json("{\"version\": 3, \"ground\": {}}")),
             AtlasAction::Skip
         );
 
@@ -1319,6 +1423,9 @@ mod tests {
         assert!((clusters[0].radius - 1_000.0).abs() < 1e-3);
         assert_eq!(clusters[1].count, 1);
         assert_eq!(clusters[1].radius, 500.0);
+
+        // A cave under a hill is its own place.
+        assert_eq!(cluster_points(&[[1_000.0, 2_000.0, 9_000.0], [1_000.0, 2_000.0, -9_000.0]], 10_000.0, 10).len(), 2);
 
         // Max cluster cap keeps dense cluster first.
         let top1 = cluster_points(&pts, 10_000.0, 1);
@@ -1359,9 +1466,11 @@ mod tests {
                 total_nodes: 42,
                 hotspots: vec![Hotspot { x: 40000.0, y: -60000.0, z: 12000.0, count: 42, radius: 4500.0 }],
             }],
+            notes: vec![(217, [1000.0, -2000.0, 300.0])],
+            ground: Some(Ground { origin: [-396_875.0; 2], step: [3_125.0; 2], cols: 2, heights: vec![0.0, 400.0, -9_000.0, f32::NAN], caves: vec![[0.0, 1.0, 2.0, 3.0, 4.0, 5.0]], roofed: false }),
         };
         let json = atlas.to_json();
-        assert!(json.contains("\"version\": 2"));
+        assert!(json.contains("\"version\": 3") && is_current_atlas_json(&json));
         assert!(json.contains("\"species\":\"Rex\""));
         assert!(json.contains("\"name\":\"Rex\""));
         assert!(json.contains("\"wild_count\":24"));
@@ -1375,8 +1484,11 @@ mod tests {
         assert!(json.contains("\"lat\":42.50"));
         assert!(json.contains("\"lon\":55.00"));
         // Verify JSON parses cleanly with serde_json!
-        let parsed: serde_json::Value = serde_json::from_str(&json).expect("atlas v2 JSON must be valid JSON");
-        assert_eq!(parsed["version"], 2);
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("atlas JSON must be valid JSON");
+        assert_eq!(parsed["version"], 3);
+        assert_eq!(parsed["notes"][0], serde_json::json!([217, 1000, -2000, 300]));
+        assert_eq!(parsed["ground"]["heights"].as_str().map(str::len), Some(12));
+        assert_eq!(parsed["ground"]["caves"][0][5], 5);
         assert_eq!(parsed["dinos"][0]["name"], "Rex");
         assert_eq!(parsed["resources"][0]["name"], "Rich Metal");
         assert!(json.len() < 200_000);

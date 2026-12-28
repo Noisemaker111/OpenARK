@@ -1,19 +1,15 @@
-//! Tribe tames on the minimap, glance map and full map: ARK's species icon tinted teal on a dark
-//! disc with ARK's gender symbol, pins that would overlap merged into one with a count, and on the
+//! Tribe tames on the minimap, glance map and full map: ARK's dark species silhouette on a round
+//! of paper with a small mark for its sex, pins that would overlap merged into one with a count, and on the
 //! full map a hover card with name, level, species and status.
 
-use crate::hud::ark_ui::{ArkUiTex, draw_ark_tooltip_frame};
-use crate::hud::canvas::{Color, FontKind, palette};
+use ::ark_ui::paper_map::{self, INK, PAPER, RED_INK, marks};
+use crate::hud::canvas::{Color, FontKind};
 use crate::hud::draw_cmd::{DrawList, TextAlign, TextStyle};
 use crate::map::species_icon;
 use crate::map::tames::MapTame;
 use ark_contracts::map_tames::FLAG_FOLLOWING;
 use std::collections::HashMap;
 
-/// Teal of ARK's own tame-list species icons.
-const ICON_TINT: Color = Color::hex(0x7FE6D6, 1.0);
-const DISC: Color = Color::hex(0x002A33, 0.84);
-const GENDER_TINT: Color = Color::hex(0xD8FBFF, 1.0);
 const CARD_MAX_LINES: usize = 8;
 
 #[derive(Clone, Copy, Debug)]
@@ -74,6 +70,7 @@ pub(super) fn draw_tame_pins(
     ctx: &mut DrawList,
     tames: &[MapTame],
     project: impl Fn([f32; 3]) -> Option<[f32; 2]>,
+    below: impl Fn([f32; 3]) -> bool,
     style: TamePinStyle,
 ) -> Option<([f32; 2], Vec<usize>)> {
     let points: Vec<(usize, [f32; 2])> = tames.iter().enumerate().filter_map(|(i, t)| project(t.world).map(|p| (i, p))).collect();
@@ -81,7 +78,8 @@ pub(super) fn draw_tame_pins(
     let pick_r = style.icon_px * 0.5 + 4.0;
     let mut hovered: Option<(f32, &Cluster)> = None;
     for c in &clusters {
-        draw_pin(ctx, c.center, &tames[c.members[0]], style.icon_px, c.members.len());
+        let first = &tames[c.members[0]];
+        draw_pin(ctx, c.center, first, style.icon_px, c.members.len(), below(first.world));
         if let Some(cur) = style.hover {
             let d = dist2(cur, c.center);
             if d <= pick_r * pick_r && hovered.is_none_or(|(best, _)| d < best) {
@@ -90,31 +88,46 @@ pub(super) fn draw_tame_pins(
         }
     }
     let (_, c) = hovered?;
-    ctx.stroke_circle(c.center[0], c.center[1], pick_r + 1.0, 1.5, 24, palette::ARK_HIGHLIGHT);
+    ctx.stroke_circle(c.center[0], c.center[1], pick_r + 1.0, 1.5, 24, paper_map::RED_INK);
     draw_hover_card(ctx, c, tames, style.hover.unwrap_or(c.center));
     Some((c.center, c.members.clone()))
 }
 
-fn draw_pin(ctx: &mut DrawList, [x, y]: [f32; 2], t: &MapTame, px: f32, count: usize) {
+fn draw_pin(ctx: &mut DrawList, [x, y]: [f32; 2], t: &MapTame, px: f32, count: usize, below: bool) {
     let r = px * 0.5 + 2.0;
-    let rim = if t.flags & FLAG_FOLLOWING != 0 { palette::ARK_HIGHLIGHT } else { palette::ARK_RIM };
-    ctx.fill_circle(x, y, r, 20, DISC);
-    ctx.stroke_circle(x, y, r, 1.0, 20, rim);
+    let (paper, ink) = if below { (marks::buried(PAPER), INK.with_alpha(0.55)) } else { (PAPER, INK) };
+    // A follower is ringed in red.
+    let rim = if t.flags & FLAG_FOLLOWING != 0 { RED_INK } else { ink };
+    ctx.fill_circle(x, y, r + 1.2, 28, rim);
+    ctx.fill_circle(x, y, r, 28, paper);
     let tex = species_icon::texture(&t.species_path);
     if crate::hud::canvas::texture_ptr(tex).is_some() {
-        ctx.draw_textured_rect(x - px * 0.5, y - px * 0.5, px, px, 0.5, 0.5, 0.5, 0.5, 0.0, ICON_TINT, tex);
+        ctx.draw_textured_rect(x - px * 0.5, y - px * 0.5, px, px, 0.5, 0.5, 0.5, 0.5, 0.0, Color::rgba(1.0, 1.0, 1.0, ink.a), tex);
     } else {
         let initial: String = t.species_name.chars().take(1).collect();
-        ctx.draw_styled_text(x, y, &initial, TextStyle::UiSemiBold, FontKind::Small, 0.7, ICON_TINT, TextAlign::Center, true);
+        paper_map::letter(ctx, x, y, &initial, TextStyle::UiSemiBold, 0.74, ink, TextAlign::Center);
     }
-    let g = (px * 0.55).max(7.0);
-    let gender = if t.female() { ArkUiTex::GenderFemale } else { ArkUiTex::GenderMale };
-    ctx.draw_ui_icon(x + r * 0.72 - g * 0.5, y + r * 0.72 - g * 0.5, g, g, GENDER_TINT, gender);
+    draw_sex(ctx, x + r * 0.86, y + r * 0.86, (px * 0.17).max(2.6), t.female(), ink);
     if count > 1 {
-        let (bx, by, br) = (x + r * 0.78, y - r * 0.78, (px * 0.36).max(6.0));
-        ctx.fill_circle(bx, by, br, 16, palette::ARK_RIM);
+        let (bx, by, br) = (x + r * 0.78, y - r * 0.78, (px * 0.34).max(6.0));
+        ctx.fill_circle(bx, by, br, 18, ink);
         let label = if count > 99 { "99+".to_string() } else { count.to_string() };
-        ctx.draw_styled_text(bx, by, &label, TextStyle::UiSemiBold, FontKind::Small, 0.56, Color::rgba(1.0, 1.0, 1.0, 1.0), TextAlign::Center, true);
+        paper_map::letter(ctx, bx, by, &label, TextStyle::UiSemiBold, 0.56, PAPER, TextAlign::Center);
+    }
+}
+
+/// The old signs: a ring with a cross below it, or an arrow out of it.
+fn draw_sex(ctx: &mut DrawList, x: f32, y: f32, r: f32, female: bool, ink: Color) {
+    ctx.fill_circle(x, y, r + 1.6, 16, PAPER);
+    ctx.stroke_circle(x, y, r, 1.3, 16, ink);
+    if female {
+        ctx.draw_line(x, y + r, x, y + r * 2.7, 1.3, ink);
+        ctx.draw_line(x - r * 0.8, y + r * 1.9, x + r * 0.8, y + r * 1.9, 1.3, ink);
+    } else {
+        let (ax, ay) = (x + r * 1.9, y - r * 1.9);
+        ctx.draw_line(x + r * 0.7, y - r * 0.7, ax, ay, 1.3, ink);
+        ctx.draw_line(ax - r * 1.1, ay, ax, ay, 1.3, ink);
+        ctx.draw_line(ax, ay, ax, ay + r * 1.1, 1.3, ink);
     }
 }
 
@@ -141,11 +154,11 @@ fn draw_hover_card(ctx: &mut DrawList, c: &Cluster, tames: &[MapTame], cursor: [
     let h = lines.len() as f32 * line_h + 12.0;
     let x = (cursor[0] + 16.0).min(ctx.clip_x - w - 4.0).max(4.0);
     let y = (cursor[1] - h * 0.5).clamp(4.0, (ctx.clip_y - h - 4.0).max(4.0));
-    draw_ark_tooltip_frame(ctx, x, y, w, h);
+    paper_map::slip(ctx, [x, y, w, h], 1.0);
     for (i, l) in lines.iter().enumerate() {
-        let col = if i == 0 { palette::ARK_HEADER_TEXT } else { palette::ARK_UI_TEXT };
+        let col = if i == 0 { INK } else { paper_map::INK_SOFT };
         let ly = y + 6.0 + i as f32 * line_h + line_h * 0.5;
-        ctx.draw_styled_text(x + 9.0, ly, l, TextStyle::UiSemiBold, FontKind::Small, scale, col, TextAlign::Left, true);
+        paper_map::letter(ctx, x + 9.0, ly, l, TextStyle::UiSemiBold, scale, col, TextAlign::Left);
     }
 }
 
@@ -197,9 +210,9 @@ mod tests {
         let mut list = DrawList::new(1920.0, 1080.0);
         let project = |w: [f32; 3]| (w[0] < 2500.0).then_some([w[0] / 10.0, 50.0]);
         let style = TamePinStyle { icon_px: 20.0, cluster_px: 14.0, hover: Some([201.0, 52.0]) };
-        assert_eq!(draw_tame_pins(&mut list, &tames, project, style), Some(([200.0, 50.0], vec![1])));
+        assert_eq!(draw_tame_pins(&mut list, &tames, project, |_| false, style), Some(([200.0, 50.0], vec![1])));
         assert!(!list.cmds.is_empty());
         let none = TamePinStyle { hover: Some([900.0, 900.0]), ..style };
-        assert_eq!(draw_tame_pins(&mut DrawList::new(1920.0, 1080.0), &tames, project, none), None);
+        assert_eq!(draw_tame_pins(&mut DrawList::new(1920.0, 1080.0), &tames, project, |_| false, none), None);
     }
 }

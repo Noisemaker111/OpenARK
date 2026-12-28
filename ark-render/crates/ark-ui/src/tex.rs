@@ -93,11 +93,13 @@ pub enum ArkUiTex {
     ArrowDown,
     // Leather and paper of the explorer notes (the Spell Book's covers and pages)
     ExplorerNote,
+    /// Rockwell's note atlas: a blank torn sheet, a strip of paper and two wax seals.
+    RockwellNote,
 }
 
 impl ArkUiTex {
     /// Every catalog texture, in declaration order (the preview loads them all).
-    pub const ALL: [ArkUiTex; 61] = [
+    pub const ALL: [ArkUiTex; 62] = [
         Self::BigBackground,
         Self::BorderBg,
         Self::PanelBorderHighlight,
@@ -159,6 +161,7 @@ impl ArkUiTex {
         Self::IconTribeRank,
         Self::ArrowDown,
         Self::ExplorerNote,
+        Self::RockwellNote,
     ];
 
     /// Exact UE4 cooked asset object path for `StaticFindObject` / `StaticLoadObject`.
@@ -225,6 +228,7 @@ impl ArkUiTex {
             Self::IconTribeRank => "/Game/PrimalEarth/UI/Inventory/Textures/IconTribeRank.IconTribeRank",
             Self::ArrowDown => "/Game/PrimalEarth/UI/Textures/ArrowDown.ArrowDown",
             Self::ExplorerNote => "/Game/PrimalEarth/ExplorerNotes/Elimisha/T_ElimishaNote_D.T_ElimishaNote_D",
+            Self::RockwellNote => "/Game/PrimalEarth/ExplorerNotes/Rockwell/T_RockwellNote_D.T_RockwellNote_D",
         }
     }
 

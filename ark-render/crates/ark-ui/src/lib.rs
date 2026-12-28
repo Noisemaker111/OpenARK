@@ -9,6 +9,7 @@
 //! - `color`, `geom`, `tex`, `widgets`: ARK colours, triangle builders, the cooked UI texture
 //!   catalog and the ARK-native panel/button/header helpers.
 //! - `wheel`: the radial wheels.
+//! - `paper_map`: the map as an old sheet of ARK's note paper: paper, ink, and a mark per resource.
 //! - `reload_card`: the "what changed" card a reload shows (tools/reload.ts writes what it says).
 //! - `preview` (feature `preview`): renders a `DrawList` to a PNG with ARK's own textures, and the
 //!   scene list `openark mod ui` renders. A new mod's UI adds its scene there.
@@ -25,6 +26,7 @@ pub mod geom;
 pub mod lower;
 #[cfg(feature = "preview")]
 pub mod preview;
+pub mod paper_map;
 pub mod reload_card;
 pub mod settings_math;
 pub mod settings_viz;
