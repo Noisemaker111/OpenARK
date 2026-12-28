@@ -32,6 +32,7 @@ What there is to check is read from the mod's folder (`blood-ark-core/what_a_mod
 | `actions.json` beside a mod | What the mod can be asked to do, and what it says each of those does (`mod_actions.blood` has the words). |
 | `code` in a mod's `mod.json` | The crate its actions run in, with its `actions.json`. |
 | `scene.txt` | The small world: three tamed dinos, two survivors and what they carry, cut from a recorded save with the names taken out (`cut`). |
+| `lost_dino.req` | One of those dinos as `openark restore` carries it out of the same save (`record`), for the case that brings it back. |
 | `game_fields.txt` | Every field of every class the check needs, with its place in the Linux server's memory, read out of the Windows program and its debug data (`fields`). |
 | `game_defaults.txt` | What each native class's fields start as, read by following its constructor (`defaults`). A `#` line names a constructor step that was not followed. |
 | `game_habits.json` | What the game's own functions always do to a thing, whoever calls them. Anything a player would mind does not belong here. |
