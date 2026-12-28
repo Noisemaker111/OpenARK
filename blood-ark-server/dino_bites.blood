@@ -134,6 +134,7 @@ pub fn ArkServer.step_bites(mut srv: ArkServer, dt: f32, tick_num: u64) -> u32 n
         if bite.lands_in < 0.0f32 {
             let clip = BiteClip { opens: 0.0f32, closes: 0.0f32, lasts: 0.0f32 }
             start_swing(mut srv.gameplay, i, k, srv.actors.mode[i], tick_num)
+            srv.class_picks_swing(i)
             let n = (srv.gameplay.swing[i] & 255u32).to_u64()
             if srv.dino_registry.bites.get_view(srv.gameplay.species_id[i]) is .Some(own) && slot.to_u64() < own.attacks.len() && n < own.attacks[slot.to_u64()].clips.len() {
                 clip = own.attacks[slot.to_u64()].clips[n]

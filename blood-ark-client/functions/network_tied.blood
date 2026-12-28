@@ -263,6 +263,52 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             let given = UNetDriver.is_server(this)
             f.give(if given { "T" } else { "F" })
         }
+        "UNetDriver::UpdateStandbyCheatStatus" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ClientConnections") {
+                row1.push(f.thing(["this.ClientConnections.$i"]))
+            }
+            let this = UNetDriver { server_connection: f.thing(["this.ServerConnection"]), client_connections: row1, client_connections_count: f.number(["this.ClientConnections#num"]).to_i32(), time: f.f64(["this.Time"]), b_is_standby_checking_enabled: f.bool(["this.bIsStandbyCheckingEnabled"]), b_has_standby_cheat_triggered: f.bool(["this.bHasStandbyCheatTriggered"]), standby_rx_cheat_time: f.f32(["this.StandbyRxCheatTime"]), standby_tx_cheat_time: f.f32(["this.StandbyTxCheatTime"]), bad_ping_threshold: f.number(["this.BadPingThreshold"]).to_i32(), percent_missing_for_rx_standby: f.f32(["this.PercentMissingForRxStandby"]), percent_missing_for_tx_standby: f.f32(["this.PercentMissingForTxStandby"]), percent_for_bad_ping: f.f32(["this.PercentForBadPing"]), join_in_progress_standby_wait_time: f.f32(["this.JoinInProgressStandbyWaitTime"]) }
+            let every_a_game_mode: Map<u64, AGameMode> = Map.new()
+            every_a_game_mode.insert(ark_place(1u64, 0i64), AGameMode { match_state: f.name(["this.MatchState"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_a_game_mode.insert(f.thing(["$who"]), AGameMode { match_state: f.name(["this.$who.MatchState"]) })
+            }
+            let every_u_world: Map<u64, UWorld> = Map.new()
+            every_u_world.insert(ark_place(1u64, 0i64), UWorld { network_manager: f.thing(["this.NetworkManager"]), authority_game_mode: f.thing(["this.AuthorityGameMode"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_world.insert(f.thing(["$who"]), UWorld { network_manager: f.thing(["this.$who.NetworkManager"]), authority_game_mode: f.thing(["this.$who.AuthorityGameMode"]) })
+            }
+            let this_client_connections_each_at: Vec<UNetConnection> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at.push(UNetConnection { player_controller: f.thing(["this.ClientConnections.$i*.PlayerController"]), last_receive_time: f.f64(["this.ClientConnections.$i*.LastReceiveTime"]), last_recv_ack_time: f.f32(["this.ClientConnections.$i*.LastRecvAckTime"]) })
+            }
+            let this_client_connections_each_at_player_controller_at: Vec<APlayerController> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at.push(APlayerController { object_flags: f.number(["this.ClientConnections.$i*.PlayerController*.ObjectFlags"]).to_u32(), b_pending_kill_pending: f.bool(["this.ClientConnections.$i*.PlayerController*.bPendingKillPending"]), creation_time: f.f64(["this.ClientConnections.$i*.PlayerController*.CreationTime"]), player_state: f.thing(["this.ClientConnections.$i*.PlayerController*.PlayerState"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_outer_at: Vec<ULevel> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_outer_at.push(ULevel { object_flags: f.number(["this.ClientConnections.$i*.PlayerController*.Outer*.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_outer_at_owning_world_at: Vec<UWorld> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_outer_at_owning_world_at.push(UWorld { network_manager: f.thing(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.NetworkManager"]), authority_game_mode: f.thing(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.AuthorityGameMode"]), time_seconds: f.f64(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.TimeSeconds"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at: Vec<AGameMode> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at.push(AGameMode { match_state: f.name(["this.ClientConnections.$i*.PlayerController*.Outer*.OwningWorld*.AuthorityGameMode*.MatchState"]) })
+            }
+            let this_client_connections_each_at_player_controller_at_player_state_at: Vec<APlayerState> = []
+            for i in 0..f.count("this.ClientConnections") {
+                this_client_connections_each_at_player_controller_at_player_state_at.push(APlayerState { ping: f.number(["this.ClientConnections.$i*.PlayerController*.PlayerState*.Ping"]).to_u8() })
+            }
+            UNetDriver.update_standby_cheat_status(mut this, every_a_game_mode, every_u_world, this_client_connections_each_at, this_client_connections_each_at_player_controller_at, this_client_connections_each_at_player_controller_at_outer_at, this_client_connections_each_at_player_controller_at_outer_at_owning_world_at, this_client_connections_each_at_player_controller_at_outer_at_owning_world_at_authority_game_mode_at, this_client_connections_each_at_player_controller_at_player_state_at, mut f.heard)
+            f.put(["this.bHasStandbyCheatTriggered"], if this.b_has_standby_cheat_triggered { "T" } else { "F" })
+            f.give("-")
+        }
         "UPackageMapClient::InternalLoadObject" => {
             let this = UPackageMapClient {  }
             let arg0 = FArchive { ar_is_error: f.bool(["arg0.ArIsError"]) }

@@ -93,6 +93,17 @@ pub fn FControllerEvent.get_analog_value(this: FControllerEvent) -> f32 {
     this.analog_value
 }
 
+/// @derived ShooterGame.exe FDragDropEvent::GetOperationAs<FItemWidgetDragDropOp>
+/// Holds where a `FDragDropOperation` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where its statics are taken as set up, as they are from the second call on.
+pub fn FDragDropEvent.get_operation_as_f_item_widget_drag_drop_op(this: FDragDropEvent, mut heard: Heard) -> TSharedPtr_FItemWidgetDragDropOp_0 {
+    if this.content_object != 0u64 {
+        heard.call(">FItemWidgetDragDropOp::GetTypeId()")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(this.content_object)},${heard.thing(ark_place(3, 51))})")
+    }
+    TSharedPtr_FItemWidgetDragDropOp_0 { object: 0u64, shared_reference_count_reference_controller: 0u64 }
+}
+
 /// @derived ShooterGame.exe FEngineShowFlags::SetAmbientOcclusion
 pub fn FEngineShowFlags.set_ambient_occlusion(mut this: FEngineShowFlags, arg0: bool) {
     this.ambient_occlusion = arg0
@@ -399,13 +410,13 @@ pub fn UDataListEntryWidget.does_data_list_panel_use_list_widgets(this: UDataLis
         if v7 != 0u64 {
             heard.call(">UDataListEntryEngramList::StaticClass()")
             heard.call(">UDataListEntryEngramList::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 33))})")
+            heard.call(">UStruct::IsChildOf(${heard.thing(v7)},${heard.thing(ark_place(5, 44))})")
             if v7 != 0u64 {
                 x1 = v7
                 loop {
-                    let v9 = x1 == ark_place(5, 33)
+                    let v9 = x1 == ark_place(5, 44)
                     let v10 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 33)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v9 { 1u8 } else if (x1 != ark_place(5, 44)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v10
                 }
@@ -469,6 +480,52 @@ pub fn UDinoListButtonWidget.get_button(this: UDinoListButtonWidget) -> u64 {
 /// @derived ShooterGame.exe UDinoListButtonWidget::GetDinoInfo
 pub fn UDinoListButtonWidget.get_dino_info(this: UDinoListButtonWidget) -> u64 {
     ark_place(1, 1384)
+}
+
+/// @derived ShooterGame.exe UDinoListButtonWidget::GetSelectedDinoListWidgetIndex
+/// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UDinoListButtonWidget.get_selected_dino_list_widget_index(arg0: TArray_UDinoListButtonWidget_TSizedDefaultAllocator_32, arg1: u64, arg0_each_at: Vec<UDinoListButtonWidget>, arg0_each_at_button_at: Vec<UCustomButtonWidget>, arg0_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut arg1_at: u64, mut heard: Heard) -> i32 {
+    let was_arg1_at = arg1_at
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = x1.to_i32() < arg0.count
+        let v3 = v1 == 0u64
+        let v4 = (arg0_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v5 = v4 == 0u64
+        let v6 = v2 && ((v1 != 0u64) && (if v5 { (arg0_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (arg0_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }))
+        let v7 = (arg0_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDinoListButtonWidget {}).button
+        if v2 {
+            if v6 {
+                heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing(v1)})")
+                heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(v7)})")
+                if v4 != 0u64 {
+                    heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v4)})")
+                }
+            } else {
+                if v1 != 0u64 {
+                    heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing(v1)})")
+                    heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(v7)})")
+                    if v4 != 0u64 {
+                        heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v4)})")
+                    }
+                }
+            }
+        }
+        way1 = if !v2 { 1u8 } else if v6 { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    let v8 = way1 == 1u8
+    let v9 = arg0.items.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    if way1 != 1u8 {
+        if arg1 != 0u64 {
+            arg1_at = v9
+        }
+    }
+    (if v8 { (-1i32) } else { x1.to_i32() })
 }
 
 /// @derived ShooterGame.exe UDinoListButtonWidget::IsValidForUpload
@@ -569,6 +626,19 @@ pub fn UMissionBiomeCompletionWidget.get_button(this: UMissionBiomeCompletionWid
     this.button
 }
 
+/// @derived ShooterGame.exe UMissionBiomeCompletionWidget::IsSelected
+pub fn UMissionBiomeCompletionWidget.is_selected(this: UMissionBiomeCompletionWidget, this_button: UCustomButtonWidget, this_button_my_button_object: SCustomButtonWidget, mut heard: Heard) -> bool {
+    let v1 = this.button == 0u64
+    let v2 = this_button.my_button_object == 0u64
+    if this.button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.button)})")
+        if this_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_button.my_button_object)})")
+        }
+    }
+    ((this.button != 0u64) && (if v2 { this_button.is_toggled_on } else { this_button_my_button_object.b_is_toggled_on }))
+}
+
 /// @derived ShooterGame.exe UMissionListEntryWidget::GetButton
 pub fn UMissionListEntryWidget.get_button(this: UMissionListEntryWidget) -> u64 {
     this.button
@@ -577,6 +647,19 @@ pub fn UMissionListEntryWidget.get_button(this: UMissionListEntryWidget) -> u64 
 /// @derived ShooterGame.exe UMissionListEntryWidget::GetDistanceToDispatcher
 pub fn UMissionListEntryWidget.get_distance_to_dispatcher(this: UMissionListEntryWidget) -> f32 {
     this.distance_to_dispatcher
+}
+
+/// @derived ShooterGame.exe UMissionListEntryWidget::IsSelected
+pub fn UMissionListEntryWidget.is_selected(this: UMissionListEntryWidget, this_button: UCustomButtonWidget, this_button_my_button_object: SCustomButtonWidget, mut heard: Heard) -> bool {
+    let v1 = this.button == 0u64
+    let v2 = this_button.my_button_object == 0u64
+    if this.button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.button)})")
+        if this_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_button.my_button_object)})")
+        }
+    }
+    ((this.button != 0u64) && (if v2 { this_button.is_toggled_on } else { this_button_my_button_object.b_is_toggled_on }))
 }
 
 /// @derived ShooterGame.exe UMissionListEntryWidget::SetDistanceToDispatcher
@@ -730,9 +813,9 @@ pub fn UPrimalUI.should_highlight_parent_panel(this: UPrimalUI, arg0: u64, every
                 if (v2 != 0u64) && ((v3 != 0u64) && ((v7 != 0u64) && (way1 == 1u8))) {
                     x2 = v7
                     loop {
-                        let v9 = x2 == ark_place(5, 34)
+                        let v9 = x2 == ark_place(5, 45)
                         let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 34)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v9 { 1u8 } else if (x2 != ark_place(5, 45)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v10
                     }
@@ -740,9 +823,9 @@ pub fn UPrimalUI.should_highlight_parent_panel(this: UPrimalUI, arg0: u64, every
                     if v7 != 0u64 {
                         x2 = v7
                         loop {
-                            let v11 = x2 == ark_place(5, 34)
+                            let v11 = x2 == ark_place(5, 45)
                             let v12 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                            way1 = if v11 { 1u8 } else if (x2 != ark_place(5, 34)) && (v12 == 0u64) { 2u8 } else { 0u8 }
+                            way1 = if v11 { 1u8 } else if (x2 != ark_place(5, 45)) && (v12 == 0u64) { 2u8 } else { 0u8 }
                             if way1 != 0u8 { break }
                             x2 = v12
                         }
@@ -799,7 +882,7 @@ pub fn USizeBox.get_max_desired_height(this: USizeBox, arg0: u64, mut arg0_at: f
 
 /// @derived ShooterGame.exe USizeBox::GetSlotClass
 pub fn USizeBox.get_slot_class(this: USizeBox) -> u64 {
-    ark_place(5, 35)
+    ark_place(5, 46)
 }
 
 /// @derived ShooterGame.exe UStatWidget::GetUpgradeButton
@@ -917,6 +1000,29 @@ pub fn UUI_ClusterServersListSessions.get_game_session(this: UUI_ClusterServersL
 /// @derived ShooterGame.exe UUI_ClusterServersListSessions::SetArkTributeLimits
 pub fn UUI_ClusterServersListSessions.set_ark_tribute_limits(mut this: UUI_ClusterServersListSessions, arg0: bool) {
     this.b_limit_characters = arg0
+}
+
+/// @derived ShooterGame.exe UUI_DyeItem::GetSelectedDyeRegionButton
+pub fn UUI_DyeItem.get_selected_dye_region_button(this: UUI_DyeItem, this_dye_region_buttons_each_at: Vec<UDyeRegionButtonWidget>, this_dye_region_buttons_each_at_button_at: Vec<UCustomButtonWidget>, this_dye_region_buttons_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.dye_region_buttons_count
+        let v2 = (this_dye_region_buttons_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing((this.dye_region_buttons.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_dye_region_buttons_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDyeRegionButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_dye_region_buttons_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_dye_region_buttons_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
 }
 
 /// @derived ShooterGame.exe UUI_DyeItem::GetTargetDinoCharacter
@@ -1071,9 +1177,9 @@ pub fn UUI_DyeItem.is_target_strcture(this: UUI_DyeItem, every_a_actor: Map<u64,
         if v8 != 0u64 {
             x1 = v8
             loop {
-                let v10 = x1 == ark_place(5, 21)
+                let v10 = x1 == ark_place(5, 32)
                 let v11 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v10 { 1u8 } else if (x1 != ark_place(5, 21)) && (v11 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v10 { 1u8 } else if (x1 != ark_place(5, 32)) && (v11 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v11
             }
@@ -1109,6 +1215,156 @@ pub fn UUI_DyeItem.was_painting_last_frame(this: UUI_DyeItem, mut heard: Heard) 
     (if this.b_cached_is_gamepad_active { this.gamepad_was_painting_last_frame } else { this.b_was_left_mouse_button_down_last_frame })
 }
 
+/// @derived ShooterGame.exe UUI_EngramsMenu::GetEngramsFilterBitmask
+pub fn UUI_EngramsMenu.get_engrams_filter_bitmask(this: UUI_EngramsMenu, this_ark_prime_engrams_button: UCustomButtonWidget, this_ark_prime_engrams_button_my_button_object: SCustomButtonWidget, this_aberration_engrams_button: UCustomButtonWidget, this_aberration_engrams_button_my_button_object: SCustomButtonWidget, this_aquatica_engram_button: UCustomButtonWidget, this_aquatica_engram_button_my_button_object: SCustomButtonWidget, this_extinction_engrams_button: UCustomButtonWidget, this_extinction_engrams_button_my_button_object: SCustomButtonWidget, this_gen2_engram_button: UCustomButtonWidget, this_gen2_engram_button_my_button_object: SCustomButtonWidget, this_genesis_engrams_button: UCustomButtonWidget, this_genesis_engrams_button_my_button_object: SCustomButtonWidget, this_scorched_earth_engrams_button: UCustomButtonWidget, this_scorched_earth_engrams_button_my_button_object: SCustomButtonWidget, this_tek_engrams_button: UCustomButtonWidget, this_tek_engrams_button_my_button_object: SCustomButtonWidget, this_unlearned_engrams_button: UCustomButtonWidget, this_unlearned_engrams_button_my_button_object: SCustomButtonWidget, mut heard: Heard) -> i32 {
+    let v1 = this.tek_engrams_button == 0u64
+    let v2 = this_tek_engrams_button.my_button_object == 0u64
+    let v3 = if v2 { this_tek_engrams_button.is_toggled_on } else { this_tek_engrams_button_my_button_object.b_is_toggled_on }
+    let v4 = this.gen2_engram_button == 0u64
+    let v5 = this_gen2_engram_button.my_button_object == 0u64
+    let v6 = this.ark_prime_engrams_button == 0u64
+    let v7 = this_ark_prime_engrams_button.my_button_object == 0u64
+    let v8 = this.scorched_earth_engrams_button == 0u64
+    let v9 = this_scorched_earth_engrams_button.my_button_object == 0u64
+    let v10 = this.unlearned_engrams_button == 0u64
+    let v11 = this_unlearned_engrams_button.my_button_object == 0u64
+    let v12 = this.aberration_engrams_button == 0u64
+    let v13 = this_aberration_engrams_button.my_button_object == 0u64
+    let v14 = this.extinction_engrams_button == 0u64
+    let v15 = this_extinction_engrams_button.my_button_object == 0u64
+    let v16 = this.genesis_engrams_button == 0u64
+    let v17 = this_genesis_engrams_button.my_button_object == 0u64
+    let v18 = this.aquatica_engram_button == 0u64
+    let v19 = this_aquatica_engram_button.my_button_object == 0u64
+    if this.ark_prime_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.ark_prime_engrams_button)})")
+        if this_ark_prime_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_ark_prime_engrams_button.my_button_object)})")
+        }
+    }
+    if this.scorched_earth_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.scorched_earth_engrams_button)})")
+        if this_scorched_earth_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_scorched_earth_engrams_button.my_button_object)})")
+        }
+    }
+    if this.unlearned_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.unlearned_engrams_button)})")
+        if this_unlearned_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_unlearned_engrams_button.my_button_object)})")
+        }
+    }
+    if this.aberration_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.aberration_engrams_button)})")
+        if this_aberration_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_aberration_engrams_button.my_button_object)})")
+        }
+    }
+    if this.extinction_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.extinction_engrams_button)})")
+        if this_extinction_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_extinction_engrams_button.my_button_object)})")
+        }
+    }
+    if this.genesis_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.genesis_engrams_button)})")
+        if this_genesis_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_genesis_engrams_button.my_button_object)})")
+        }
+    }
+    if this.gen2_engram_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.gen2_engram_button)})")
+        if this_gen2_engram_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_gen2_engram_button.my_button_object)})")
+        }
+    }
+    if this.aquatica_engram_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.aquatica_engram_button)})")
+        if this_aquatica_engram_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_aquatica_engram_button.my_button_object)})")
+        }
+    }
+    if this.tek_engrams_button != 0u64 {
+        heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.tek_engrams_button)})")
+        if this_tek_engrams_button.my_button_object != 0u64 {
+            heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(this_tek_engrams_button.my_button_object)})")
+        }
+    }
+    ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v4 || (if v5 { this_gen2_engram_button.is_toggled_on } else { this_gen2_engram_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v6 || (if v7 { this_ark_prime_engrams_button.is_toggled_on } else { this_ark_prime_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v8 || (if v9 { this_scorched_earth_engrams_button.is_toggled_on } else { this_scorched_earth_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 2u32) | ((if (v1 || v3) { 1u8 } else { 0u8 }).to_u32() << 3u32) | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v10 || (if v11 { this_unlearned_engrams_button.is_toggled_on } else { this_unlearned_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 4u32) | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v12 || (if v13 { this_aberration_engrams_button.is_toggled_on } else { this_aberration_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 5u32) | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v14 || (if v15 { this_extinction_engrams_button.is_toggled_on } else { this_extinction_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 6u32) | ((if ((this.tek_engrams_button != 0u64) && (!v3 && (v16 || (if v17 { this_genesis_engrams_button.is_toggled_on } else { this_genesis_engrams_button_my_button_object.b_is_toggled_on })))) { 1u8 } else { 0u8 }).to_u32() << 7u32) | ((if v1 { 0u8 } else { (if v3 { 0u8 } else { (if v18 { 1u8 } else { (if (if v19 { this_aquatica_engram_button.is_toggled_on } else { this_aquatica_engram_button_my_button_object.b_is_toggled_on }) { 1u8 } else { 0u8 }) }) }) }).to_u32() << 8u32)).to_i32()
+}
+
+/// @derived ShooterGame.exe UUI_Hairstyle::GetSelectedFacialHairStyleIndex
+/// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_Hairstyle.get_selected_facial_hair_style_index(this: UUI_Hairstyle, this_facial_hair_style_entries_each_at: Vec<UDinoListButtonWidget>, this_facial_hair_style_entries_each_at_button_at: Vec<UCustomButtonWidget>, this_facial_hair_style_entries_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.facial_hair_style_entries_count
+        let v2 = (this_facial_hair_style_entries_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing((this.facial_hair_style_entries.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_facial_hair_style_entries_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDinoListButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_facial_hair_style_entries_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_facial_hair_style_entries_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_Hairstyle::GetSelectedHeadHairStyleIndex
+/// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_Hairstyle.get_selected_head_hair_style_index(this: UUI_Hairstyle, this_head_hair_style_entries_each_at: Vec<UDinoListButtonWidget>, this_head_hair_style_entries_each_at_button_at: Vec<UCustomButtonWidget>, this_head_hair_style_entries_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.head_hair_style_entries_count
+        let v2 = (this_head_hair_style_entries_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing((this.head_hair_style_entries.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_head_hair_style_entries_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDinoListButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_head_hair_style_entries_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_head_hair_style_entries_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_HexagonConversion::GetCurrentlySelectedTradeItemWidgetIndex
+/// Holds where a `UTradeItemButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_HexagonConversion.get_currently_selected_trade_item_widget_index(this: UUI_HexagonConversion, this_available_items_widgets_each_at: Vec<UTradeItemButtonWidget>, this_available_items_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_available_items_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.available_items_widgets_count
+        let v2 = (this_available_items_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UTradeItemButtonWidget::IsSelected(${heard.thing((this.available_items_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_available_items_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTradeItemButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_available_items_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_available_items_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
 /// @derived ShooterGame.exe UUI_HexagonConversion::GetWidgetIndexOfAssociatedItemIndex
 pub fn UUI_HexagonConversion.get_widget_index_of_associated_item_index(this: UUI_HexagonConversion, arg0: i32, this_available_items_widgets_each_at: Vec<UTradeItemButtonWidget>, mut heard: Heard) -> i32 {
     let x1: u32 = 0
@@ -1117,6 +1373,78 @@ pub fn UUI_HexagonConversion.get_widget_index_of_associated_item_index(this: UUI
     loop {
         let v1 = x1.to_i32() < this.available_items_widgets_count
         way1 = if !v1 { 1u8 } else if v1 && ((this_available_items_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTradeItemButtonWidget {}).associated_option_index == arg0) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_HostSession::GetSelectedActiveModButtonIndex
+/// Holds where a `UDataListEntryButton_HostSession` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_HostSession.get_selected_active_mod_button_index(this: UUI_HostSession, this_active_mod_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession>, this_active_mod_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_active_mod_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.active_mod_entry_widgets_count
+        let v2 = (this_active_mod_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_HostSession::IsSelected(${heard.thing((this.active_mod_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_active_mod_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_HostSession {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_active_mod_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_active_mod_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_HostSession::GetSelectedModButtonIndex
+/// Holds where a `UDataListEntryButton_HostSession` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_HostSession.get_selected_mod_button_index(this: UUI_HostSession, this_mod_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession>, this_mod_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_mod_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.mod_entry_widgets_count
+        let v2 = (this_mod_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_HostSession::IsSelected(${heard.thing((this.mod_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_mod_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_HostSession {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_mod_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_mod_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_HostSession::GetSelectedSlotButtonIndex
+/// Holds where a `UDataListEntryButton_HostSession` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_HostSession.get_selected_slot_button_index(this: UUI_HostSession, this_entry_widgets_each_at: Vec<UDataListEntryButton_HostSession>, this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.entry_widgets_count
+        let v2 = (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_HostSession::IsSelected(${heard.thing((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_HostSession {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
         if way1 != 0u8 { break }
         x1 = x1.wrapping_add(1u32)
     }
@@ -1427,6 +1755,30 @@ pub fn UUI_Inventory.is_tribute_inventory(this: UUI_Inventory, every_fu_object_i
 /// @derived ShooterGame.exe UUI_Inventory::RenameFolder
 pub fn UUI_Inventory.rename_folder(this: UUI_Inventory, arg0: u64) {}
 
+/// @derived ShooterGame.exe UUI_ListCharacterData::GetSelectedSlotButtonIndex
+/// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_ListCharacterData.get_selected_slot_button_index(this: UUI_ListCharacterData, this_entry_widgets_each_at: Vec<UDinoListButtonWidget>, this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.entry_widgets_count
+        let v2 = (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUDinoListButtonWidget::IsSelected/UDyeRegionButtonWidget::IsSelected%5d(${heard.thing((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDinoListButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
 /// @derived ShooterGame.exe UUI_ListSessions::FindSessions
 pub fn UUI_ListSessions.find_sessions(mut this: UUI_ListSessions) {
     this.b_find_sessions = true
@@ -1577,6 +1929,30 @@ pub fn UUI_ListSessions.get_selected_map_type(this: UUI_ListSessions, this_map_c
     (if v1 { 0u32 } else { (if v13 { 0u32 } else { (this.show_server_map_combo_box_mapping.get_cloned((if v2 { (-1i32) } else { (if v3 { (-1i32) } else { (if (way2 == 1u8) { (this_map_combo_box.options_data.wrapping_add(((round2 & 0xfffffffffffffffu64) << 4u64)).wrapping_sub(this_map_combo_box.options_data) >> 4u64).to_u32().to_i32() } else { (-1i32) }) }) }).to_i64().to_u64()) ?? 0u32) }) })
 }
 
+/// @derived ShooterGame.exe UUI_ListSessions::GetSelectedSlotButtonIndex
+/// Holds where a `UDataListEntryButton_ListSession` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_ListSessions.get_selected_slot_button_index(this: UUI_ListSessions, this_entry_widgets_each_at: Vec<UDataListEntryButton_ListSession>, this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.entry_widgets_count
+        let v2 = (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_ListSession::IsSelected(${heard.thing((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_ListSession {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
 /// @derived ShooterGame.exe UUI_ListSessions::GetSelectedSortType
 pub fn UUI_ListSessions.get_selected_sort_type(this: UUI_ListSessions, this_sort_combo_box: UComboBoxString, mut heard: Heard) -> u32 {
     let round1: u64 = 0
@@ -1650,6 +2026,54 @@ pub fn UUI_ListTamedDinos.get_selected_slot_button_index(this: UUI_ListTamedDino
     (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
 }
 
+/// @derived ShooterGame.exe UUI_MainMenu::GetSelectedTCWidgetIndex
+/// Holds where a `UDataListEntryButton_MainMenu` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_MainMenu.get_selected_tc_widget_index(this: UUI_MainMenu, this_total_conversions_entry_widgets_each_at: Vec<UDataListEntryButton_MainMenu>, this_total_conversions_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.total_conversions_entry_widgets_count
+        let v2 = (this_total_conversions_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_MainMenu::IsSelected(${heard.thing((this.total_conversions_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_total_conversions_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_MainMenu {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_total_conversions_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_MainMenu::GetSelectedTotalConversion
+/// Holds where a `UDataListEntryButton_MainMenu` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_MainMenu.get_selected_total_conversion(this: UUI_MainMenu, this_total_conversions_entry_widgets_each_at: Vec<UDataListEntryButton_MainMenu>, this_total_conversions_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> u64 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.total_conversions_entry_widgets_count
+        let v2 = (this_total_conversions_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">UDataListEntryButton_MainMenu::IsSelected(${heard.thing((this.total_conversions_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_total_conversions_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_MainMenu {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_total_conversions_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_total_conversions_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { 0u64 } else { (this_total_conversions_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton_MainMenu {}).mod_item_id })
+}
+
 /// @derived ShooterGame.exe UUI_MissionList::GetListOnlyInfo
 pub fn UUI_MissionList.get_list_only_info(this: UUI_MissionList, arg0: u64, arg1: u64, mut arg2: bool, mut arg3: bool, arg0_at: AMissionType, arg1_at: AMissionType) {
     let was_arg2 = arg2
@@ -1695,13 +2119,13 @@ pub fn UUI_MissionList.get_mission_requirement_entry_by_tag(this: UUI_MissionLis
             if v1 != 0u64 {
                 heard.call(">UMissionRequirementEntryWidget::StaticClass()")
                 heard.call(">UMissionRequirementEntryWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 36))})")
+                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v1)},${heard.thing(ark_place(5, 47))})")
                 if v3 != 0u64 {
                     x2 = v3
                     loop {
-                        let v7 = x2 == ark_place(5, 36)
+                        let v7 = x2 == ark_place(5, 47)
                         let v8 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                        way1 = if v7 { 1u8 } else if (x2 != ark_place(5, 36)) && (v8 == 0u64) { 2u8 } else { 0u8 }
+                        way1 = if v7 { 1u8 } else if (x2 != ark_place(5, 47)) && (v8 == 0u64) { 2u8 } else { 0u8 }
                         if way1 != 0u8 { break }
                         x2 = v8
                     }
@@ -1862,13 +2286,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                     if !v34 {
                         heard.call(">UGenericDataListEntry::StaticClass()")
                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 37))})")
+                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 48))})")
                         if v35 != 0u64 {
                             x2 = v35
                             loop {
-                                let v39 = x2 == ark_place(5, 37)
+                                let v39 = x2 == ark_place(5, 48)
                                 let v40 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                way1 = if v39 { 1u8 } else if (x2 != ark_place(5, 37)) && (v40 == 0u64) { 2u8 } else { 0u8 }
+                                way1 = if v39 { 1u8 } else if (x2 != ark_place(5, 48)) && (v40 == 0u64) { 2u8 } else { 0u8 }
                                 if way1 != 0u8 { break }
                                 x2 = v40
                             }
@@ -1881,13 +2305,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                         if !v34 {
                             heard.call(">UGenericDataListEntry::StaticClass()")
                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 37))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v38)},${heard.thing(ark_place(5, 48))})")
                             if v35 != 0u64 {
                                 x2 = v35
                                 loop {
-                                    let v41 = x2 == ark_place(5, 37)
+                                    let v41 = x2 == ark_place(5, 48)
                                     let v42 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                                    way1 = if v41 { 1u8 } else if (x2 != ark_place(5, 37)) && (v42 == 0u64) { 2u8 } else { 0u8 }
+                                    way1 = if v41 { 1u8 } else if (x2 != ark_place(5, 48)) && (v42 == 0u64) { 2u8 } else { 0u8 }
                                     if way1 != 0u8 { break }
                                     x2 = v42
                                 }
@@ -1936,13 +2360,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                         if !v62 {
                             heard.call(">UGenericDataListEntry::StaticClass()")
                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 37))})")
+                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 48))})")
                             if v63 != 0u64 {
                                 x4 = v63
                                 loop {
-                                    let v67 = x4 == ark_place(5, 37)
+                                    let v67 = x4 == ark_place(5, 48)
                                     let v68 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                    way3 = if v67 { 1u8 } else if (x4 != ark_place(5, 37)) && (v68 == 0u64) { 2u8 } else { 0u8 }
+                                    way3 = if v67 { 1u8 } else if (x4 != ark_place(5, 48)) && (v68 == 0u64) { 2u8 } else { 0u8 }
                                     if way3 != 0u8 { break }
                                     x4 = v68
                                 }
@@ -1955,13 +2379,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v62 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 37))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v66)},${heard.thing(ark_place(5, 48))})")
                                 if v63 != 0u64 {
                                     x4 = v63
                                     loop {
-                                        let v69 = x4 == ark_place(5, 37)
+                                        let v69 = x4 == ark_place(5, 48)
                                         let v70 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                                        way3 = if v69 { 1u8 } else if (x4 != ark_place(5, 37)) && (v70 == 0u64) { 2u8 } else { 0u8 }
+                                        way3 = if v69 { 1u8 } else if (x4 != ark_place(5, 48)) && (v70 == 0u64) { 2u8 } else { 0u8 }
                                         if way3 != 0u8 { break }
                                         x4 = v70
                                     }
@@ -2013,13 +2437,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v94 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 37))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 48))})")
                                 if v95 != 0u64 {
                                     x6 = v95
                                     loop {
-                                        let v99 = x6 == ark_place(5, 37)
+                                        let v99 = x6 == ark_place(5, 48)
                                         let v100 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
-                                        way5 = if v99 { 1u8 } else if (x6 != ark_place(5, 37)) && (v100 == 0u64) { 2u8 } else { 0u8 }
+                                        way5 = if v99 { 1u8 } else if (x6 != ark_place(5, 48)) && (v100 == 0u64) { 2u8 } else { 0u8 }
                                         if way5 != 0u8 { break }
                                         x6 = v100
                                     }
@@ -2032,13 +2456,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v94 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 37))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v98)},${heard.thing(ark_place(5, 48))})")
                                     if v95 != 0u64 {
                                         x6 = v95
                                         loop {
-                                            let v101 = x6 == ark_place(5, 37)
+                                            let v101 = x6 == ark_place(5, 48)
                                             let v102 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
-                                            way5 = if v101 { 1u8 } else if (x6 != ark_place(5, 37)) && (v102 == 0u64) { 2u8 } else { 0u8 }
+                                            way5 = if v101 { 1u8 } else if (x6 != ark_place(5, 48)) && (v102 == 0u64) { 2u8 } else { 0u8 }
                                             if way5 != 0u8 { break }
                                             x6 = v102
                                         }
@@ -2088,13 +2512,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                             if !v122 {
                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 37))})")
+                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 48))})")
                                 if v123 != 0u64 {
                                     x8 = v123
                                     loop {
-                                        let v127 = x8 == ark_place(5, 37)
+                                        let v127 = x8 == ark_place(5, 48)
                                         let v128 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                                        way7 = if v127 { 1u8 } else if (x8 != ark_place(5, 37)) && (v128 == 0u64) { 2u8 } else { 0u8 }
+                                        way7 = if v127 { 1u8 } else if (x8 != ark_place(5, 48)) && (v128 == 0u64) { 2u8 } else { 0u8 }
                                         if way7 != 0u8 { break }
                                         x8 = v128
                                     }
@@ -2107,13 +2531,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v122 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 37))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v126)},${heard.thing(ark_place(5, 48))})")
                                     if v123 != 0u64 {
                                         x8 = v123
                                         loop {
-                                            let v129 = x8 == ark_place(5, 37)
+                                            let v129 = x8 == ark_place(5, 48)
                                             let v130 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                                            way7 = if v129 { 1u8 } else if (x8 != ark_place(5, 37)) && (v130 == 0u64) { 2u8 } else { 0u8 }
+                                            way7 = if v129 { 1u8 } else if (x8 != ark_place(5, 48)) && (v130 == 0u64) { 2u8 } else { 0u8 }
                                             if way7 != 0u8 { break }
                                             x8 = v130
                                         }
@@ -2165,13 +2589,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v154 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 37))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 48))})")
                                     if v155 != 0u64 {
                                         x10 = v155
                                         loop {
-                                            let v159 = x10 == ark_place(5, 37)
+                                            let v159 = x10 == ark_place(5, 48)
                                             let v160 = (every_u_class.lookup(x10) ?? UClass {}).super_struct
-                                            way9 = if v159 { 1u8 } else if (x10 != ark_place(5, 37)) && (v160 == 0u64) { 2u8 } else { 0u8 }
+                                            way9 = if v159 { 1u8 } else if (x10 != ark_place(5, 48)) && (v160 == 0u64) { 2u8 } else { 0u8 }
                                             if way9 != 0u8 { break }
                                             x10 = v160
                                         }
@@ -2184,13 +2608,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v154 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 37))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v158)},${heard.thing(ark_place(5, 48))})")
                                         if v155 != 0u64 {
                                             x10 = v155
                                             loop {
-                                                let v161 = x10 == ark_place(5, 37)
+                                                let v161 = x10 == ark_place(5, 48)
                                                 let v162 = (every_u_class.lookup(x10) ?? UClass {}).super_struct
-                                                way9 = if v161 { 1u8 } else if (x10 != ark_place(5, 37)) && (v162 == 0u64) { 2u8 } else { 0u8 }
+                                                way9 = if v161 { 1u8 } else if (x10 != ark_place(5, 48)) && (v162 == 0u64) { 2u8 } else { 0u8 }
                                                 if way9 != 0u8 { break }
                                                 x10 = v162
                                             }
@@ -2242,13 +2666,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v186 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 37))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 48))})")
                                         if v187 != 0u64 {
                                             x12 = v187
                                             loop {
-                                                let v191 = x12 == ark_place(5, 37)
+                                                let v191 = x12 == ark_place(5, 48)
                                                 let v192 = (every_u_class.lookup(x12) ?? UClass {}).super_struct
-                                                way11 = if v191 { 1u8 } else if (x12 != ark_place(5, 37)) && (v192 == 0u64) { 2u8 } else { 0u8 }
+                                                way11 = if v191 { 1u8 } else if (x12 != ark_place(5, 48)) && (v192 == 0u64) { 2u8 } else { 0u8 }
                                                 if way11 != 0u8 { break }
                                                 x12 = v192
                                             }
@@ -2261,13 +2685,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v186 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 37))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v190)},${heard.thing(ark_place(5, 48))})")
                                             if v187 != 0u64 {
                                                 x12 = v187
                                                 loop {
-                                                    let v193 = x12 == ark_place(5, 37)
+                                                    let v193 = x12 == ark_place(5, 48)
                                                     let v194 = (every_u_class.lookup(x12) ?? UClass {}).super_struct
-                                                    way11 = if v193 { 1u8 } else if (x12 != ark_place(5, 37)) && (v194 == 0u64) { 2u8 } else { 0u8 }
+                                                    way11 = if v193 { 1u8 } else if (x12 != ark_place(5, 48)) && (v194 == 0u64) { 2u8 } else { 0u8 }
                                                     if way11 != 0u8 { break }
                                                     x12 = v194
                                                 }
@@ -2318,13 +2742,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                 if !v214 {
                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 37))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 48))})")
                                     if v215 != 0u64 {
                                         x14 = v215
                                         loop {
-                                            let v219 = x14 == ark_place(5, 37)
+                                            let v219 = x14 == ark_place(5, 48)
                                             let v220 = (every_u_class.lookup(x14) ?? UClass {}).super_struct
-                                            way13 = if v219 { 1u8 } else if (x14 != ark_place(5, 37)) && (v220 == 0u64) { 2u8 } else { 0u8 }
+                                            way13 = if v219 { 1u8 } else if (x14 != ark_place(5, 48)) && (v220 == 0u64) { 2u8 } else { 0u8 }
                                             if way13 != 0u8 { break }
                                             x14 = v220
                                         }
@@ -2337,13 +2761,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v214 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 37))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v218)},${heard.thing(ark_place(5, 48))})")
                                         if v215 != 0u64 {
                                             x14 = v215
                                             loop {
-                                                let v221 = x14 == ark_place(5, 37)
+                                                let v221 = x14 == ark_place(5, 48)
                                                 let v222 = (every_u_class.lookup(x14) ?? UClass {}).super_struct
-                                                way13 = if v221 { 1u8 } else if (x14 != ark_place(5, 37)) && (v222 == 0u64) { 2u8 } else { 0u8 }
+                                                way13 = if v221 { 1u8 } else if (x14 != ark_place(5, 48)) && (v222 == 0u64) { 2u8 } else { 0u8 }
                                                 if way13 != 0u8 { break }
                                                 x14 = v222
                                             }
@@ -2395,13 +2819,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                     if !v246 {
                                         heard.call(">UGenericDataListEntry::StaticClass()")
                                         heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 37))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 48))})")
                                         if v247 != 0u64 {
                                             x16 = v247
                                             loop {
-                                                let v251 = x16 == ark_place(5, 37)
+                                                let v251 = x16 == ark_place(5, 48)
                                                 let v252 = (every_u_class.lookup(x16) ?? UClass {}).super_struct
-                                                way15 = if v251 { 1u8 } else if (x16 != ark_place(5, 37)) && (v252 == 0u64) { 2u8 } else { 0u8 }
+                                                way15 = if v251 { 1u8 } else if (x16 != ark_place(5, 48)) && (v252 == 0u64) { 2u8 } else { 0u8 }
                                                 if way15 != 0u8 { break }
                                                 x16 = v252
                                             }
@@ -2414,13 +2838,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v246 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 37))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v250)},${heard.thing(ark_place(5, 48))})")
                                             if v247 != 0u64 {
                                                 x16 = v247
                                                 loop {
-                                                    let v253 = x16 == ark_place(5, 37)
+                                                    let v253 = x16 == ark_place(5, 48)
                                                     let v254 = (every_u_class.lookup(x16) ?? UClass {}).super_struct
-                                                    way15 = if v253 { 1u8 } else if (x16 != ark_place(5, 37)) && (v254 == 0u64) { 2u8 } else { 0u8 }
+                                                    way15 = if v253 { 1u8 } else if (x16 != ark_place(5, 48)) && (v254 == 0u64) { 2u8 } else { 0u8 }
                                                     if way15 != 0u8 { break }
                                                     x16 = v254
                                                 }
@@ -2472,13 +2896,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                         if !v278 {
                                             heard.call(">UGenericDataListEntry::StaticClass()")
                                             heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 37))})")
+                                            heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 48))})")
                                             if v279 != 0u64 {
                                                 x18 = v279
                                                 loop {
-                                                    let v283 = x18 == ark_place(5, 37)
+                                                    let v283 = x18 == ark_place(5, 48)
                                                     let v284 = (every_u_class.lookup(x18) ?? UClass {}).super_struct
-                                                    way17 = if v283 { 1u8 } else if (x18 != ark_place(5, 37)) && (v284 == 0u64) { 2u8 } else { 0u8 }
+                                                    way17 = if v283 { 1u8 } else if (x18 != ark_place(5, 48)) && (v284 == 0u64) { 2u8 } else { 0u8 }
                                                     if way17 != 0u8 { break }
                                                     x18 = v284
                                                 }
@@ -2491,13 +2915,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                             if !v278 {
                                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 37))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v282)},${heard.thing(ark_place(5, 48))})")
                                                 if v279 != 0u64 {
                                                     x18 = v279
                                                     loop {
-                                                        let v285 = x18 == ark_place(5, 37)
+                                                        let v285 = x18 == ark_place(5, 48)
                                                         let v286 = (every_u_class.lookup(x18) ?? UClass {}).super_struct
-                                                        way17 = if v285 { 1u8 } else if (x18 != ark_place(5, 37)) && (v286 == 0u64) { 2u8 } else { 0u8 }
+                                                        way17 = if v285 { 1u8 } else if (x18 != ark_place(5, 48)) && (v286 == 0u64) { 2u8 } else { 0u8 }
                                                         if way17 != 0u8 { break }
                                                         x18 = v286
                                                     }
@@ -2549,13 +2973,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                             if !v310 {
                                                 heard.call(">UGenericDataListEntry::StaticClass()")
                                                 heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 37))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 48))})")
                                                 if v311 != 0u64 {
                                                     x20 = v311
                                                     loop {
-                                                        let v315 = x20 == ark_place(5, 37)
+                                                        let v315 = x20 == ark_place(5, 48)
                                                         let v316 = (every_u_class.lookup(x20) ?? UClass {}).super_struct
-                                                        way19 = if v315 { 1u8 } else if (x20 != ark_place(5, 37)) && (v316 == 0u64) { 2u8 } else { 0u8 }
+                                                        way19 = if v315 { 1u8 } else if (x20 != ark_place(5, 48)) && (v316 == 0u64) { 2u8 } else { 0u8 }
                                                         if way19 != 0u8 { break }
                                                         x20 = v316
                                                     }
@@ -2568,13 +2992,13 @@ pub fn UUI_SurvivorProfile.get_selected_entry_widget(this: UUI_SurvivorProfile, 
                                                 if !v310 {
                                                     heard.call(">UGenericDataListEntry::StaticClass()")
                                                     heard.call(">UGenericDataListEntry::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 37))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v314)},${heard.thing(ark_place(5, 48))})")
                                                     if v311 != 0u64 {
                                                         x20 = v311
                                                         loop {
-                                                            let v317 = x20 == ark_place(5, 37)
+                                                            let v317 = x20 == ark_place(5, 48)
                                                             let v318 = (every_u_class.lookup(x20) ?? UClass {}).super_struct
-                                                            way19 = if v317 { 1u8 } else if (x20 != ark_place(5, 37)) && (v318 == 0u64) { 2u8 } else { 0u8 }
+                                                            way19 = if v317 { 1u8 } else if (x20 != ark_place(5, 48)) && (v318 == 0u64) { 2u8 } else { 0u8 }
                                                             if way19 != 0u8 { break }
                                                             x20 = v318
                                                         }
@@ -2698,6 +3122,78 @@ pub fn UUI_SurvivorProfile.set_first_fit_display(mut this: UUI_SurvivorProfile, 
     }
 }
 
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedAllianceButtonIndex
+/// Holds where a `UTribeManagerListButton` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_alliance_button_index(this: UUI_TribeManager, this_tribe_alliance_entry_widgets_each_at: Vec<UTribeManagerListButton>, this_tribe_alliance_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.tribe_alliance_entry_widgets_count
+        let v2 = (this_tribe_alliance_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing((this.tribe_alliance_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_tribe_alliance_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeManagerListButton {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_tribe_alliance_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_tribe_alliance_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedAllianceMemberButtonIndex
+/// Holds where a `UTribeMemberButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_alliance_member_button_index(this: UUI_TribeManager, this_tribe_alliance_member_widgets_each_at: Vec<UTribeMemberButtonWidget>, this_tribe_alliance_member_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.tribe_alliance_member_widgets_count
+        let v2 = (this_tribe_alliance_member_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing((this.tribe_alliance_member_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_tribe_alliance_member_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeMemberButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_tribe_alliance_member_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_tribe_alliance_member_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedGroupRanksButtonIndex
+/// Holds where a `UTribeManagerListButton` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_group_ranks_button_index(this: UUI_TribeManager, this_group_rank_widgets_each_at: Vec<UTribeManagerListButton>, this_group_rank_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_group_rank_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.group_rank_widgets_count
+        let v2 = (this_group_rank_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing((this.group_rank_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_group_rank_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeManagerListButton {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_group_rank_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_group_rank_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
 /// @derived ShooterGame.exe UUI_TribeManager::GetSelectedMemberRankButtonIndex
 pub fn UUI_TribeManager.get_selected_member_rank_button_index(this: UUI_TribeManager, this_member_rank_widgets_each_at_my_data_list_button_at: Vec<UDataListEntryButton>, mut heard: Heard) -> i32 {
     let x1: u32 = 0
@@ -2706,6 +3202,84 @@ pub fn UUI_TribeManager.get_selected_member_rank_button_index(this: UUI_TribeMan
     loop {
         let v1 = x1.to_i32() < this.member_rank_widgets_count
         way1 = if !v1 { 1u8 } else if v1 && (this_member_rank_widgets_each_at_my_data_list_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UDataListEntryButton {}).b_selected { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedPlayerButtonIndex
+/// Holds where a `UTribeMemberButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_player_button_index(this: UUI_TribeManager, this_entry_widgets_each_at: Vec<UTribeMemberButtonWidget>, this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.entry_widgets_count
+        let v2 = (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing((this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeMemberButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    (if (way1 == 1u8) { (-1i32) } else { x1.to_i32() })
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedPlayerIndex
+/// Holds where a `UTribeMemberButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_player_index(this: UUI_TribeManager, this_entry_widgets_each_at: Vec<UTribeMemberButtonWidget>, this_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+        let v2 = x1.to_i32() < this.entry_widgets_count
+        let v3 = (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v4 = v3 == 0u64
+        if v2 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing(v1)})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeMemberButtonWidget {}).button)})")
+            if v3 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v3)})")
+            }
+        }
+        way1 = if !v2 { 1u8 } else if v2 && (if v4 { (this_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
+        if way1 != 0u8 { break }
+        x1 = x1.wrapping_add(1u32)
+    }
+    let v5 = way1 == 1u8
+    let v6 = this.entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64
+    if way1 != 1u8 {
+        heard.call(">UTribeMemberButtonWidget::GetIndex(${heard.thing(v6)})")
+    }
+    (if v5 { (-1i32) } else { (this_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeMemberButtonWidget {}).index })
+}
+
+/// @derived ShooterGame.exe UUI_TribeManager::GetSelectedTribeWarButtonIndex
+/// Holds where a `UTribeWarButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn UUI_TribeManager.get_selected_tribe_war_button_index(this: UUI_TribeManager, this_tribe_war_entry_widgets_each_at: Vec<UTribeWarButtonWidget>, this_tribe_war_entry_widgets_each_at_button_at: Vec<UCustomButtonWidget>, this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at: Vec<SCustomButtonWidget>, mut heard: Heard) -> i32 {
+    let x1: u32 = 0
+    let way1: u8 = 0
+    x1 = 0u32
+    loop {
+        let v1 = x1.to_i32() < this.tribe_war_entry_widgets_count
+        let v2 = (this_tribe_war_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).my_button_object
+        let v3 = v2 == 0u64
+        if v1 {
+            heard.call(">folded%5bUTribeWarButtonWidget::IsSelected/+2%5d(${heard.thing((this.tribe_war_entry_widgets.get_cloned(x1.to_i32().to_i64().to_u64()) ?? 0u64))})")
+            heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing((this_tribe_war_entry_widgets_each_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UTribeWarButtonWidget {}).button)})")
+            if v2 != 0u64 {
+                heard.call(">SCustomButtonWidget::GetToggledState(${heard.thing(v2)})")
+            }
+        }
+        way1 = if !v1 { 1u8 } else if v1 && (if v3 { (this_tribe_war_entry_widgets_each_at_button_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? UCustomButtonWidget {}).is_toggled_on } else { (this_tribe_war_entry_widgets_each_at_button_at_my_button_object_at.get_cloned(x1.to_i32().to_i64().to_u64()) ?? SCustomButtonWidget {}).b_is_toggled_on }) { 2u8 } else { 0u8 }
         if way1 != 0u8 { break }
         x1 = x1.wrapping_add(1u32)
     }

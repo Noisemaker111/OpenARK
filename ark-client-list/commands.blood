@@ -5,15 +5,20 @@ const LIST: str = "ark-client-list/stock.tsv"
 const WIRE: str = "ark-client-list/wire.tsv"
 /// What ARK's own answers say of ours, when `bash tools/client-answers.sh` has run in this checkout.
 const VERDICTS: str = "client-answers/verdicts.tsv"
-const SCRIPT_VERDICTS: str = "stock-answers/script-verdicts.tsv"
+const MOVING_BODY_VERDICTS: str = "stock-answers/script-verdicts.tsv"
 
 pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+    if args.len() == 1u64 && args[0] == "audit-scripts" {
+        ark_server_list.say(check_scripts(ark_server_list.read_script_list(SERVER_LIST)?, ark_server_list.read_script_list(CLIENT_LIST)?, script_text(OMITTED)?)?)
+        return 0u8
+    }
+    if args.len() >= 7u64 && args[0] == "scripts" { build_scripts(args)?; return 0u8 }
     if args.len() == 6u64 && args[0u64] == "build" { build(args[1u64], args[2u64], args[3u64], args[4u64], args[5u64])?; return 0u8 }
     if args.len() == 3u64 && args[0u64] == "note" { ark_server_list.say("${note_content(args[1u64], args[2u64])?} packages noted"); return 0u8 }
     if args.len() == 1u64 && args[0u64] == "wire" { renew_wire()?; return 0u8 }
     if args.len() == 1u64 && args[0u64] == "reasons" { renew_reasons()?; return 0u8 }
     if args.len() > 0u64 && args[0u64] == "match" { show_match(args)?; return 0u8 }
-    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | note <server folder> <file> | wire | reasons | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
+    ark_server_list.say("usage: ark-client-list build <decompiled client folder> <ShooterGame.exe> <its function tables> <sky library symbols folder> <content notes folder> | scripts <decompiled client folder> <ShooterGame.exe> <types> <tables> <registered events> <Content>... | audit-scripts | note <server folder> <file> | wire | reasons | match [--missing [family]] [--json <file>] [--marks <file>] [--since <file>]")
     2u8
 }
 
@@ -103,7 +108,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
     let verdicts = std.sys.Fs.read_text(VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
     let exact = ark_server_list.exact_in(verdicts)
     let proofs = proofs_in(verdicts)
-    script_proofs_in(std.sys.Fs.read_text(SCRIPT_VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }, mut proofs)
+    script_proofs_in(std.sys.Fs.read_text(MOVING_BODY_VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }, mut proofs)
     let rules = read_parts("ark-client-list/parts")?
     // Of each part of ARK's files, how many were compared and how many there are.
     let said: Vec<str> = []
@@ -154,6 +159,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
             if e.key.starts_with("/") { content.insert(e.family.clone(), (content.lookup(e.family) ?? 0u64) + 1u64) } else { marks.insert("${e.family}\t${e.key}", "there") }
         } else if missing && (only.is_empty() || only == e.family) { lines.push_str("${e.family}\t${e.key}\n") }
     }
+    t.push(mark_scripts(missing && (only.is_empty() || only == "script"), mut lines, mut marks)?)
     if missing { std.sys.Stdio.write_out(lines.view_of()) catch { std.sys.IoError { .. } => {} } }
     let counted = content.keys_view()
     for i in 0..counted.len() { marks.insert("${counted[i]}\tof the content", "${content.lookup(counted[i]) ?? 0u64} there") }

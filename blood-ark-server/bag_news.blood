@@ -10,6 +10,8 @@ pub struct BagNews {
     counted: u64 = 0u64
     /// What each has been told is in it.
     known: Map<u32, Vec<InventoryItem>> = Map.new<u32, Vec<InventoryItem>>()
+    /// And each creature that listens, by `ArkServer.script_key`.
+    carried: Map<u64, Vec<InventoryItem>> = Map.new<u64, Vec<InventoryItem>>()
 }
 
 /// One thing a container is told: what came (or grew) or went, and whether it was put on.

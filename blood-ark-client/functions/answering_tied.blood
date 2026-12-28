@@ -61,6 +61,20 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.BeaconConnection"], f.heard.thing(this.beacon_connection))
             f.give("-")
         }
+        "AOnlineBeaconHost::GetClientActor" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ClientActors") {
+                row1.push(f.thing(["this.ClientActors.$i"]))
+            }
+            let this = AOnlineBeaconHost { client_actors: row1, client_actors_count: f.number(["this.ClientActors#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let this_client_actors_each_at: Vec<AOnlineBeaconClient> = []
+            for i in 0..f.count("this.ClientActors") {
+                this_client_actors_each_at.push(AOnlineBeaconClient { beacon_connection: f.thing(["this.ClientActors.$i*.BeaconConnection"]) })
+            }
+            let given = AOnlineBeaconHost.get_client_actor(this, arg0, this_client_actors_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "AOnlineBeaconHost::GetListenPort" => {
             let this = AOnlineBeaconHost { listen_port: f.number(["this.ListenPort"]).to_i32() }
             let given = AOnlineBeaconHost.get_listen_port(this)
@@ -483,12 +497,6 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterProjectile_Swarm.time_since_projectile_spawn(this, this_outer, this_outer_owning_world, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        "AShooterWeapon_MeleeLock::OnRep_LockValue" => {
-            let this = AShooterWeapon_MeleeLock { lock_value: f.f32(["this.LockValue"]), lock_vfx_value: f.f32(["this.LockVFXValue"]) }
-            AShooterWeapon_MeleeLock.on_rep_lock_value(mut this)
-            f.put(["this.LockVFXValue"], f.heard.f32(this.lock_vfx_value))
-            f.give("-")
-        }
         _ => return false
     }
     true
@@ -496,6 +504,12 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "AShooterWeapon_MeleeLock::OnRep_LockValue" => {
+            let this = AShooterWeapon_MeleeLock { lock_value: f.f32(["this.LockValue"]), lock_vfx_value: f.f32(["this.LockVFXValue"]) }
+            AShooterWeapon_MeleeLock.on_rep_lock_value(mut this)
+            f.put(["this.LockVFXValue"], f.heard.f32(this.lock_vfx_value))
+            f.give("-")
+        }
         "AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation" => {
             let this = AShooterWeapon_PlacerTransGPS { b_show_transponders_info: f.bool(["this.bShowTranspondersInfo"]) }
             let arg0 = f.bool(["arg0"])
