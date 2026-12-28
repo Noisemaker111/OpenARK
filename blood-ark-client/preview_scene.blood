@@ -6,12 +6,14 @@ namespace blood_ark_client
 /// `AmbientCubemap` of the inventory's `UI_PreviewWidget`.
 pub const PREVIEW_AMBIENT_CUBE_REL: str = "OldAssets/Assets/Textures/T_Env_Cube.uasset"
 
+/// @derived FColor -> FLinearColor sRGB transfer (FLinearColor::FLinearColor(FColor), ShooterGame.pdb)
 priv fn preview_srgb_to_linear(v: u8) -> f32 {
     let c = v.to_f32() / 255.0f32
     if c <= 0.04045f32 { c / 12.92f32 } else { std.f32.pow((c + 0.055f32) / 1.055f32, 2.4f32) }
 }
 
 /// Offset of the top mip of a cooked `PF_DXT1` `UTextureCube` and its face size, or `.None`.
+/// @derived UTextureCube::Serialize (OldAssets/Assets/Textures/T_Env_Cube.uasset)
 priv fn preview_cube_top_mip(data: [u8]) -> Option<(u64, u64)> {
     let tag = std.bytes.of_str("PF_DXT1")
     let at = 0u64
