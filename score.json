@@ -1,21 +1,21 @@
 {
-  "product": "OpenARK client",
-  "matched": 749,
+  "product": "OpenARK server",
+  "matched": 713,
   "total": 811,
   "parts": [
     {
       "name": "answers",
-      "matched": 141,
+      "matched": 127,
       "total": 141
     },
     {
       "name": "every",
-      "matched": 15,
+      "matched": 1,
       "total": 15
     },
     {
       "name": "joining",
-      "matched": 14,
+      "matched": 12,
       "total": 17
     },
     {
@@ -30,12 +30,12 @@
     },
     {
       "name": "sends",
-      "matched": 14,
+      "matched": 11,
       "total": 15
     },
     {
       "name": "shows",
-      "matched": 102,
+      "matched": 99,
       "total": 113
     },
     {
@@ -2217,6 +2217,51 @@
         "LOST tests: the Blood tests that read the game's files: `test -d /srv/ark/server/ShooterGame/Content || exit 127; blood pkg fetch && { BLOOD_TEST_TIMEOUT_MS=120000 timeout 210 blood test --tag game-files || { code=$?; timeout 80 blood check; exit $code; }; }` fails:\n      fail cases=1: blood failure: assert failed in blood_ark_server:blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit#3ffe9f8d201a (blood-ark-server/survival_gap_wire_tests.blood:131)\n      rerun: blood test 'blood_ark_server.over UDP fortitude and a powered air conditioner hold off heat, a heavy turret fires and a cancelled craft queue keeps one unit' --engine native\n    listed=0 picked=96 executed=96 passed=95 failed=1 skipped=0 refused=0"
       ],
       "job": "game-files"
+    },
+    {
+      "ids": [
+        "answers ServerActorCloseRemoteInventory (tame)",
+        "answers ServerActorViewRemoteInventory (tame)",
+        "answers ServerAddItemToSlot (building)",
+        "answers ServerFireProjectile (building)",
+        "answers ServerGiveDefaultWeapon (tame)",
+        "answers ServerMultiUse (tame)",
+        "answers ServerRequestInventoryUseItem (tame)",
+        "answers ServerSetViewingInventory (tame)",
+        "answers ServerStartFire (building)",
+        "answers ServerStartReload (building)",
+        "answers ServerStopAltFire (tame)",
+        "answers ServerStopFire (building)",
+        "answers ServerStopFire (tame)",
+        "answers ServerTransferToRemoteInventory (tame)",
+        "every request reaches its target (building)",
+        "every request reaches its target (crafting)",
+        "every request reaches its target (crossbow)",
+        "every request reaches its target (mods)",
+        "every request reaches its target (rejoin)",
+        "every request reaches its target (rejoin-after)",
+        "every request reaches its target (save)",
+        "every request reaches its target (save-after)",
+        "every request reaches its target (station)",
+        "every request reaches its target (stay)",
+        "every request reaches its target (storage)",
+        "every request reaches its target (tame)",
+        "every request reaches its target (tribe)",
+        "every request reaches its target (walk)",
+        "joining PlayerControllerBlueprint_C.ClientFinishedReceivingActorItems",
+        "joining PlayerPawnTest_Male_C.NetDidLand",
+        "sends nothing unreadable (rejoin)",
+        "sends nothing unreadable (save)",
+        "sends nothing unreadable (tribe)",
+        "shows Turtle_Character_BP_C",
+        "shows no creature stock never shows (crossbow)",
+        "shows no creature stock never shows (tribe)",
+        "shows no creature stock never shows (walk)",
+        "state ShooterGameState.NumTamedDinos",
+        "state Turtle_Character_BP_C/DinoCharacterStatus_BP_Turtle_C1"
+      ],
+      "tracing": true,
+      "job": "server"
     }
   ],
   "judged": {
@@ -2225,6 +2270,6 @@
     "rust": "eca70fbf29ad37f2e85169e631f55cb4be0dbbf9",
     "game-files": "301428234e364c462301fd0c8f3553319e81ce3d"
   },
-  "commit": "19991acdc89d320895c17a921d7595bd75502276",
-  "at": "2026-12-28T11:06:36.261Z"
+  "commit": "5ba513d198e421eda2016ec899baa29074e84261",
+  "at": "2026-12-28T11:08:04.852Z"
 }
