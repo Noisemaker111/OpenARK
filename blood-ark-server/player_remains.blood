@@ -470,6 +470,7 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
 
     srv.spawn_own_pawn(pi, ai, srv.peers[pi].handshake.player_name.clone())
     srv.name_possessed_pawn(pi)
+    let _ = srv.environment.body_made_ms.insert(ai, srv.last_now_ms)
     srv.restart_player(pi, ai)
     srv.equip_stock_fists(pi)
 }

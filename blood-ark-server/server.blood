@@ -1209,6 +1209,10 @@ fn ArkServer.poll_udp_dated(
     srv.pick_season()
     srv.drop_silent_peers(now_ms)
     srv.finish_kicks(now_ms)
+    if srv.last_now_ms > 0u64 && now_ms > srv.last_now_ms {
+        let passed = (now_ms - srv.last_now_ms).to_f32() / 1000.0f32
+        for pi in 0..srv.peers.len() { srv.peers[pi].conn.drain_line(passed) }
+    }
     srv.last_now_ms = now_ms
     srv.step_held_weapons()
     srv.step_dino_anims()
