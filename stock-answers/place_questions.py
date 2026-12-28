@@ -38,8 +38,11 @@ class Body:
         self.a.write(self.place, struct.pack("<3f", x, y, z))
 
     def moves_by(self, how):
-        """Puts it in one of ARK's movement modes: Walking, Falling, Swimming or Flying."""
+        """Puts it in one of ARK's movement modes: Walking, Falling, Swimming or Flying. A creature's `bIsFlying` goes with
+        the mode, as in `SetFlight`."""
         self.a.set(self.moves, self.moves_kind, "MovementMode", self.a.layouts.enum("EMovementMode")[f"MOVE_{how}"])
+        if self.kind == DINO:
+            self.a.set(self.who, DINO, "bIsFlying", int(how == "Flying"))
 
     def vector(self, *v):
         at = self.a.alloc(16)
