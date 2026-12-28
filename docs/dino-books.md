@@ -19,10 +19,10 @@ A survivor carries tamed dinos in a book and deploys them onto a rune on the gro
 - Book in hand: left click discovers or reclaims the aimed tribe/own tame, right click deploys the
   active slot onto the aimed ground rune, hold right click (250 ms) opens the radial slot picker.
   F7 opens Layout B (searchable list) with separate `Slots` and `Discovered` tabs.
-- The rune on the ground has five stages by level (cut-offs 50/100/200/300), a design of its own
-  for shiny dinos (detected via `Buffs`, tags, or class name including Shiny! Dinos `2016338122`),
-  a small twist per variant, and a black "?" while a dino is being discovered. Nearby players see
-  both active casts and the holder's throttled aim rune.
+- The rune on the ground is cut into the real terrain and lit from inside: a seal ring of five stages by level
+  (cut-offs 50/100/200/300), one of twelve sigils in its middle picked by species, coloured by the species'
+  element (gold when Shiny), and a broken violet seal while a dino is being discovered. Nearby players see both
+  active casts and the holder's throttled aim rune.
 - When `spell-book.json` enables Dino Books, Ask 114's `dino_motion` (procedural hands, safe
   camera, stereo magic audio, real ARK species `USoundCue`s, and `fx_timeline` ground emitters)
   turns on automatically (Ask 124 set `DinoMotionSettings::default().enabled = true`). While
@@ -69,11 +69,11 @@ live objects: the whole update is refused, nothing is touched, and the answer na
 | Held book models, textures, icons | `ark-render/tools/mod/spell-book/art/` (`books.py` builds, `cook.ts` cooks) |
 | Auto-staged built-in mod (`999000095.mod`) | `ark-render/crates/ark-render/src/modsync/builtin_mods.rs` (Tiny + full-Steam `FSteamWorkshop` hooks), `installer/src/builtin_mods.rs` |
 | New files shown in place, server and client | `helpers/game-toolkit/src/mod_reload.rs`, `ark-render/crates/livemods/src/mod_reload.rs`, `ark-render/crates/ark-render/src/modsync/builtin_reload.rs`, `ark-render/tools/vps/mod-reload.ts` |
-| Client clicks, held book, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `held_mesh.rs`, `world_fx.rs`) |
+| Client clicks, held book, aim rune, ground rune, `dino_motion` bridge | `ark-render/crates/ark-render/src/spell_book/` (`mod.rs`, `held_mesh.rs`, `seals.rs`, `world_fx.rs`) |
 | Real-server proof scenario | `tools/sim/scenarios/dino-books.ts` |
 
 `mod ui spellbook-index` (Discovered), `mod ui dinobook-slots` (Slots), `mod ui dinobook-slot-wheel`
-(hold-RMB wheel), and `mod ui dinobook-runes` (stages 1-5 + Shiny) render offline previews.
+(hold-RMB wheel), and `mod ui dinobook-runes` (the book pages' runes) render offline previews.
 
 ## Crafting and inventory art
 
@@ -105,6 +105,20 @@ bun art/cook.ts /tmp/books && (cd .. && bun mod.ts build spell-book)
 
 Not yet seen in the real game: the engine loading these meshes, their place on screen, and the third-person
 book's angle. Other players still see the stock GPS in a holder's hand.
+
+## The ground seals
+
+`art/runes.ts` draws each ring and sigil as strokes and cooks three textures from them: the cut stone with its
+coverage, normals from the groove's depth, and the light in the bottom of the cut. The client
+(`spell_book/seals.rs`) puts them on the terrain as deferred decals, instances of stock's Tek-ruin rune decal
+(stone) and hunt-track decal (light), so they follow slopes and steps.
+
+```bash
+bun art/runes.ts && (cd .. && bun mod.ts build spell-book)   # from ark-render/tools/mod/spell-book
+```
+
+Not yet seen in the real game: how strong the light reads by day and night, and what the decals do to a dino
+standing on them.
 
 ## Verified in real Windows `ShooterGame.exe` (`rig-2` vs isolated `dinobooks` testmap)
 

@@ -9,9 +9,10 @@
 //!   nearby players, and runs active cast/discover ground runes + `fx_timeline` emitters/sounds.
 
 mod held_mesh;
+mod seals;
 pub mod world_fx;
 
-use self::world_fx::{ActiveCastFx, MAX_ACTIVE_CASTS, TriggeredCue, draw_active_casts, draw_aim_rune, play_spatial_sound, spawn_emitter_at_location};
+use self::world_fx::{ActiveCastFx, MAX_ACTIVE_CASTS, TriggeredCue, aim_seal, cast_seals, play_spatial_sound, spawn_emitter_at_location};
 use ::ark_ui::color::Color;
 use ::ark_ui::draw_cmd::DrawList;
 use ::ark_ui::spell_book::pages::{BookAction, draw_book, draw_cursor, hit_test};
@@ -202,6 +203,7 @@ fn wire_to_entry(w: &WireSpellSummary) -> SpellEntry {
 
 struct State {
     worn_book: held_mesh::Worn,
+    seals: seals::Seals,
     enabled: bool,
     open: bool,
     cfg: SpellBookSettings,
@@ -234,6 +236,7 @@ impl Default for State {
         Self {
             enabled: false,
             worn_book: held_mesh::Worn::default(),
+            seals: seals::Seals::default(),
             open: false,
             cfg: SpellBookSettings::default(),
             local_override: None,
@@ -995,29 +998,31 @@ pub fn draw_on_hud(ctx: &CanvasCtx, pc: *mut c_void) {
 
         let mut list = DrawList::new(ctx.clip_x, ctx.clip_y);
         let time_s = now as f32 * 0.001;
-        if let Some(vp) = ctx.view_projection_matrix() {
-            if let Some(ref aim) = st.local_aim_rune {
-                draw_aim_rune(&mut list, aim, vp, time_s, 0.78);
-            }
-            for (aim, _) in st.remote_aims.values() {
-                draw_aim_rune(&mut list, aim, vp, time_s, 0.68);
-            }
-            if !st.active_casts.is_empty() {
-                let eff = st.local_override.as_ref().unwrap_or(&st.cfg);
-                let cues = draw_active_casts(&mut list, &mut st.active_casts, vp, now, eff.glyph.scale);
-                if has_pc {
-                    for cue in cues {
-                        match cue {
-                            TriggeredCue::Emitter { pos, rot, path, scale } => {
-                                spawn_emitter_at_location(pc, path, pos, rot, scale);
-                            }
-                            TriggeredCue::Sound { pos, path, volume, pitch } => {
-                                play_spatial_sound(pc, pos, path, &sound_cfg, volume, pitch);
-                            }
+        let mut wanted = Vec::new();
+        if let Some(ref aim) = st.local_aim_rune {
+            wanted.push(aim_seal((1, 0), aim, time_s, 0.8));
+        }
+        for (caster, (aim, _)) in &st.remote_aims {
+            wanted.push(aim_seal((2, *caster), aim, time_s, 0.6));
+        }
+        if !st.active_casts.is_empty() {
+            let eff = st.local_override.as_ref().unwrap_or(&st.cfg);
+            let cues = cast_seals(&mut st.active_casts, now, eff.glyph.scale, &mut wanted);
+            if has_pc {
+                for cue in cues {
+                    match cue {
+                        TriggeredCue::Emitter { pos, rot, path, scale } => {
+                            spawn_emitter_at_location(pc, path, pos, rot, scale);
+                        }
+                        TriggeredCue::Sound { pos, path, volume, pitch } => {
+                            play_spatial_sound(pc, pos, path, &sound_cfg, volume, pitch);
                         }
                     }
                 }
             }
+        }
+        if has_pc {
+            st.seals.sync(pc, &wanted);
         }
 
         if st.wheel_open && held_tier > 0 && !st.open {

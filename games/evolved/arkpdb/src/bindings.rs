@@ -446,6 +446,7 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("APrimalWeaponGPS", "CompassMesh3P"),
     ("APrimalWeaponGPS", "MapMesh3P"),
     ("USkinnedMeshComponent", "SkeletalMesh"),
+    ("UDecalComponent", "SortOrder"),
     ("AShooterWeapon", "MyPawn"),
     ("AShooterWeapon", "WeaponConfig"),
     ("AShooterWeapon", "bWantsToFire"),

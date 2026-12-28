@@ -26,7 +26,7 @@ export function bookAssetNames(tier: (typeof BOOK_TIERS)[number]) {
 
 type Import = { classPackage: string; className: string; outerIndex: number; objectName: string };
 
-class Pack {
+export class Pack {
   names: string[] = [];
   imports: Import[] = [];
   constructor(readonly path: string) {
@@ -115,7 +115,7 @@ class Pack {
 
 // --------------------------------------------------------------------------- textures
 
-type Format = "PF_DXT1" | "PF_BC5";
+type Format = "PF_DXT1" | "PF_DXT5" | "PF_BC5";
 
 /** One 4x4 block of one channel as BC4: two end values and a 3-bit index per texel. */
 function bc4(px: number[], out: Buffer, at: number) {
@@ -184,15 +184,20 @@ export function compress(rgba: Uint8Array, w: number, h: number, format: Format)
   for (let by = 0; by < bh; by++) {
     for (let bx = 0; bx < bw; bx++) {
       const px: number[][] = [];
+      const alpha: number[] = [];
       for (let y = 0; y < 4; y++) {
         for (let x = 0; x < 4; x++) {
           const i = (Math.min(by * 4 + y, h - 1) * w + Math.min(bx * 4 + x, w - 1)) * 4;
           px.push([rgba[i], rgba[i + 1], rgba[i + 2]]);
+          alpha.push(rgba[i + 3]);
         }
       }
       const at = (by * bw + bx) * size;
       if (format === "PF_DXT1") bc1(px, out, at);
-      else {
+      else if (format === "PF_DXT5") {
+        bc4(alpha, out, at);
+        bc1(px, out, at + 8);
+      } else {
         bc4(px.map((p) => p[0]), out, at);
         bc4(px.map((p) => p[1]), out, at + 8);
       }
@@ -216,13 +221,14 @@ function halve(rgba: Uint8Array, w: number, h: number) {
   return { rgba: out, w: nw, h: nh };
 }
 
-export type TextureKind = "color" | "normal" | "mask";
+export type TextureKind = "color" | "cutout" | "normal" | "mask";
 
-export function buildBookTexture(path: string, png: Uint8Array, kind: TextureKind): Buffer {
-  const image = decodePngRgbaCore(png);
-  const format: Format = kind === "normal" ? "PF_BC5" : "PF_DXT1";
+export type Image = { rgba: Uint8Array; width: number; height: number };
+
+export function buildTexture(path: string, image: Image, kind: TextureKind): Buffer {
+  const format: Format = kind === "normal" ? "PF_BC5" : kind === "cutout" ? "PF_DXT5" : "PF_DXT1";
   const mips: { data: Buffer; w: number; h: number }[] = [];
-  let level = { rgba: image.rgba as Uint8Array, w: image.width, h: image.height };
+  let level = { rgba: image.rgba, w: image.width, h: image.height };
   for (;;) {
     mips.push({ data: compress(level.rgba, level.w, level.h, format), w: level.w, h: level.h });
     if (level.w === 1 && level.h === 1) break;
@@ -236,7 +242,7 @@ export function buildBookTexture(path: string, png: Uint8Array, kind: TextureKin
   w.i32(image.width);
   w.i32(image.height);
   p.boolProp(w, "NeverStream", true);
-  if (kind !== "color") p.boolProp(w, "SRGB", false);
+  if (kind === "normal" || kind === "mask") p.boolProp(w, "SRGB", false);
   if (kind === "normal") p.enumProp(w, "CompressionSettings", "TextureCompressionSettings", "TC_Normalmap");
   if (kind === "mask") p.enumProp(w, "CompressionSettings", "TextureCompressionSettings", "TC_Masks");
   p.fname(w, "None");
@@ -276,41 +282,57 @@ export function buildBookTexture(path: string, png: Uint8Array, kind: TextureKin
 
 // --------------------------------------------------------------------------- material
 
-export function buildBookMaterial(tier: (typeof BOOK_TIERS)[number]): Buffer {
-  const names = bookAssetNames(tier);
-  const p = new Pack(`${FOLDER}/${names.material}`);
+export type InstanceParams = {
+  scalars: [string, number][];
+  textures: [param: string, asset: string][];
+  vector?: [name: string, value: [number, number, number, number]];
+};
+
+/** A material instance of a stock `parent`, its textures from this mod's folder. */
+export function buildInstance(name: string, parent: { path: string; className: "Material" | "MaterialInstanceConstant" }, params: InstanceParams): Buffer {
+  const p = new Pack(`${FOLDER}/${name}`);
   const cls = p.engineClass("MaterialInstanceConstant");
   const w = new Writer();
-  p.objectProp(w, "Parent", p.asset(MASTER, "/Script/Engine", "MaterialInstanceConstant"));
+  p.objectProp(w, "Parent", p.asset(parent.path, "/Script/Engine", parent.className));
   const guid = (inner: Writer) => {
     p.tag(inner, "ExpressionGUID", "StructProperty", 16, "Guid");
     inner.bytes(Buffer.alloc(16));
   };
-  const named = (inner: Writer, name: string) => {
+  const named = (inner: Writer, param: string) => {
     p.tag(inner, "ParameterName", "NameProperty", 8);
-    p.fname(inner, name);
+    p.fname(inner, param);
   };
-  const scalars: [string, number][] = [["Metalness - Min", 0], ["Metalness - Max", 1], ["Rougness - Min", 0], ["Rougness - Max", 1]];
-  p.structArray(w, "ScalarParameterValues", scalars.map(([name, value]) => (inner: Writer) => {
-    named(inner, name);
+  p.structArray(w, "ScalarParameterValues", params.scalars.map(([param, value]) => (inner: Writer) => {
+    named(inner, param);
     p.floatProp(inner, "ParameterValue", value);
     guid(inner);
   }));
-  const maps = ["Albedo Map", "Normal Map", "Material Map", "Emissive Map"];
-  p.structArray(w, "TextureParameterValues", maps.map((param, i) => (inner: Writer) => {
+  p.structArray(w, "TextureParameterValues", params.textures.map(([param, asset]) => (inner: Writer) => {
     named(inner, param);
-    p.objectProp(inner, "ParameterValue", p.asset(`${FOLDER}/${names.textures[i]}`, "/Script/Engine", "Texture2D"));
+    p.objectProp(inner, "ParameterValue", p.asset(`${FOLDER}/${asset}`, "/Script/Engine", "Texture2D"));
     guid(inner);
   }));
-  p.structArray(w, "VectorParameterValues", [(inner: Writer) => {
-    named(inner, "Emissive - Color and Intensity");
-    p.tag(inner, "ParameterValue", "StructProperty", 16, "LinearColor");
-    for (const v of [1, 1, 1, GLOW[tier]]) inner.f32(v);
-    guid(inner);
-  }]);
+  if (params.vector) {
+    const [param, value] = params.vector;
+    p.structArray(w, "VectorParameterValues", [(inner: Writer) => {
+      named(inner, param);
+      p.tag(inner, "ParameterValue", "StructProperty", 16, "LinearColor");
+      for (const v of value) inner.f32(v);
+      guid(inner);
+    }]);
+  }
   p.fname(w, "None");
   w.i32(0); // no UObject GUID
   return p.finish(cls, w, 404);
+}
+
+function buildBookMaterial(tier: (typeof BOOK_TIERS)[number]): Buffer {
+  const names = bookAssetNames(tier);
+  return buildInstance(names.material, { path: MASTER, className: "MaterialInstanceConstant" }, {
+    scalars: [["Metalness - Min", 0], ["Metalness - Max", 1], ["Rougness - Min", 0], ["Rougness - Max", 1]],
+    textures: ["Albedo Map", "Normal Map", "Material Map", "Emissive Map"].map((param, i) => [param, names.textures[i]]),
+    vector: ["Emissive - Color and Intensity", [1, 1, 1, GLOW[tier]]],
+  });
 }
 
 // --------------------------------------------------------------------------- rigs
@@ -586,7 +608,7 @@ export function cookBooks(baked: string, distMod: string): string[] {
     const source = SOURCE_TIER[tier];
     const names = bookAssetNames(tier);
     const kinds: [string, TextureKind][] = [["albedo", "color"], ["normal", "normal"], ["material", "mask"], ["emissive", "color"]];
-    kinds.forEach(([map, kind], i) => put(names.textures[i], buildBookTexture(`${FOLDER}/${names.textures[i]}`, readFileSync(join(baked, `${source}_${map}.png`)), kind)));
+    kinds.forEach(([map, kind], i) => put(names.textures[i], buildTexture(`${FOLDER}/${names.textures[i]}`, decodePngRgbaCore(readFileSync(join(baked, `${source}_${map}.png`))), kind)));
     put(names.material, buildBookMaterial(tier));
     const book = readBookMesh(readFileSync(join(baked, `${source}.mesh`)));
     put(names.mesh, buildBookMesh(tier, names.mesh, firstPerson(book)));

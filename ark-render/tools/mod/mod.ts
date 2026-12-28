@@ -12,7 +12,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, watch, writeFileSync, readdirSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { decodePngRgbaCore } from "../../../tools/kit/parity-png";
 import { CRAFTING_STATIONS } from "./stations";
@@ -55,7 +55,7 @@ export interface ModManifest {
   gameDataProperties?: Record<string, PropValue>;
   /** Additional cooked data-only Blueprint assets (items, engrams, dino variants, spawn tables). */
   assets?: ModAssetManifest[];
-  /** Packages another step cooked straight into `dist/` (the Dino Books' `art/cook.ts`); a build keeps them. */
+  /** Packages another step cooked straight into `dist/` (the Dino Books' `art/`); a build keeps them. A trailing `*` keeps a family. */
   prebuilt?: string[];
   /** Map from package name to its mod-relative RGBA PNG. */
   icons?: Record<string, string>;
@@ -150,7 +150,13 @@ export function buildMod(dirPath: string): { id: string; folder: string; distDir
   const pgdName = m.primalGameDataName || `PrimalGameData_BP_${folder}`;
   const distDir = join(dir, "dist");
   const modDir = join(distDir, id);
-  const prebuilt = (m.prebuilt ?? []).map((name) => ({ name, bytes: readFileSync(join(modDir, `${name}.uasset`)) }));
+  const prebuilt = (m.prebuilt ?? []).flatMap((entry) => {
+    const names = entry.endsWith("*")
+      ? readdirSync(modDir).filter((f) => f.startsWith(entry.slice(0, -1)) && f.endsWith(".uasset")).map((f) => f.slice(0, -".uasset".length)).sort()
+      : [entry];
+    if (!names.length) throw new Error(`prebuilt '${entry}' matches nothing in ${modDir}`);
+    return names.map((name) => ({ name, bytes: readFileSync(join(modDir, `${name}.uasset`)) }));
+  });
   rmSync(modDir, { recursive: true, force: true });
   mkdirSync(modDir, { recursive: true });
 

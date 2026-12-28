@@ -38,7 +38,7 @@ Lives in `helpers/ark-contracts/src/dino_motion.rs` so ask 95 and ask 114 stay d
 ## Ground-Up Rune-Driven Effects (`ark-render/crates/dino-motion/src/fx_timeline.rs` / `openark-blood-studio/`)
 
 - `sample_species_fx(&CastShowEvent, progress_01) -> SpeciesFxFrame` emits pure data mirrored in `openark-blood-studio/timeline.blood` (never launching the game; verify against real read-only cooked ARK `.uasset` meshes/textures):
-  - `rune_build`: progressive piece-by-piece reveal of ask 95's carved ground rune (shared `spell_book::rune` geometry, 5 stages + Shiny crystals + `fade`).
+  - `rune_build`: the game takes its `pulse` and `spin_rad` for the ground seal's light and turn (`spell_book/seals.rs`); the piece-by-piece reveal weights drive the studio's preview only.
   - `ground_break`: crack radius/depth, uplift, glow RGB, point light intensity/radius/height (UE4 world-local relative to `target_pos`: `+X` forward toward dino, `+Y` right, `+Z` up).
   - `emitters` & `sounds`: verified cooked `/Game/PrimalEarth/...` `UParticleSystem` and `USoundCue` paths (`p_purlovia_groundburst`, `p_chalico_startledust`, `p_thrownseeds`, `eggglow`, `p_forgefire`, `ps_groundimpactlarge`, `p_griffin_land_shockwave`, `p_trope_airexplosion`, `p_argentavis_regen`, `p_tek_placement_beam`, `p_confetti`, etc.).
   - `dino_anim_cue`: species reaction animation hints (e.g. `dodo-startled`, `rex-roar`) paired with `survivor_pose` (survivor mesh-local: `+X` left, `+Y` forward, `+Z` up).
