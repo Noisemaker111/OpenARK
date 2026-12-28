@@ -51,6 +51,9 @@ game takes count as well. The animation object sits on a body and the body on so
 for, and `GIsUpdatingFastPathAnimations` is up, as ARK has it while a body moves on. `bash tools/script-answers.sh "moving bodies"` runs
 them alone, in a minute.
 
+An animation such a blueprint speaks of is loaded with one value, how long it lasts: on ARK's side from the cooked file, on ours from the
+same file by our own reader. A script that reads anything else of it is not asked, and says so.
+
 Beside the verdict of each script stands one line for each such blueprint: how many scripts it has, whose it inherits, and which of its
 nodes bend bones to what is around it. The client's list (`ark-client-list/content.blood`) counts a blueprint's scripts as proven when
 its own and its parents' are all exact, and asks for ground and wheels only where a node meets them.
