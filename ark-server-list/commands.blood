@@ -18,7 +18,7 @@ pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
         return 0u8
     }
     if args.len() > 0u64 && args[0] == "match" { show_match(args)?; return 0u8 }
-    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> | match [--missing] [--families] [--json <file>]")
+    say("usage: ark-server-list build <decompiled server folder> <decompiled client folder> <ShooterGameServer.exe> <its types> <its function tables> <ShooterGame folder> | match [--missing] [--families] [--rank <kind>] [--json <file>]")
     2u8
 }
 
@@ -116,6 +116,14 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
             if entries[i].left_out.is_empty() && state_of(entries[i], ours, exact) == .Missing { say("${entries[i].kind}\t${entries[i].key}") }
         }
         for i in 0..marks.len() { if kept.entries[i].left_out.is_empty() && marks[i] == .Missing { say("${kept.entries[i].kind}\t${kept.entries[i].key}") } }
+    }
+    for i in 0..args.len() {
+        if args[i] == "--rank" && i + 1u64 < args.len() {
+            let lines = kept.ranking(ours, args[i + 1u64])
+            say("so far\talone here\tneed it\tvalue (${args[i + 1u64]})")
+            for n in 0..lines.len() { say(lines[n]) }
+            return
+        }
     }
     if args.contains("--families") {
         let f = kept.families(entries, ours, exact, marks)
