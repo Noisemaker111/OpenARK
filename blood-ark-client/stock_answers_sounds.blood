@@ -149,10 +149,54 @@ priv const SOUND_STEPS: [(f32, u8); 11] = [(0.0f32, 0u8), (0.033f32, 0u8), (0.25
 
 /// What we answer to a question about sounds; `.None` when it is about something else.
 fn sounds_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FAudioDevice::UpdateSoundClassProperties" { return .Some(classes_like_ark(n)) }
     if function == "FXAudio2Device::GetOutputMatrix" { return .Some(sound_card_mix(SoundCard { channels: n[0].to_u32(), speakers: n[1].to_u32() })) }
     if function == "FXAudio2SoundSource::Update" { return .Some(voice_like_ark(n)) }
     if function != "FActiveSound::UpdateWaveInstances" { return .None }
     .Some(cue_like_ark(n, .None))
+}
+
+/// The classes and mixes of a question through all that happens to them: after each step how loud every class is, and the
+/// equaliser. The same as `mixes` of `client-answers/mix_questions.py`.
+priv fn classes_like_ark(n: Vec<f32>) -> Vec<f32> {
+    let a = AskedSound { n: n.clone() }
+    let b = SoundBoard {}
+    for i in 0..a.count() {
+        let c = SoundClass { own: SoundGroup { volume: a.one(), pitch: a.one(), centre_volume: a.one(), ui: a.yes(), music: a.yes() } }
+        let above = a.one()
+        if above >= 0.0f32 { c.above = .Some(above.to_u64()) }
+        for _ in 0..a.count() { c.asks.push(SoundAsk { mix: a.count(), least: a.one(), most: a.one() }) }
+        b.classes.push(c)
+    }
+    for i in 0..b.classes.len() { if b.classes[i].above is .Some(k) { b.classes[k].below.push(i) } }
+    for _ in 0..a.count() {
+        let m = SoundMix { delay_s: a.one(), fade_in_s: a.one(), lasts_s: a.one(), fade_out_s: a.one(), rank: a.one() }
+        let toned = a.yes()
+        let t = SoundTone { high_hz: a.one(), high: a.one(), middle_hz: a.one(), middle_width: a.one(), middle: a.one(), low_hz: a.one(), low: a.one() }
+        if toned { m.tone = .Some(t) }
+        for _ in 0..a.count() { m.changes.push(SoundChange { class: a.count(), volume: a.one(), pitch: a.one(), centre: a.one(), below_too: a.yes() }) }
+        b.mixes.push(m)
+    }
+    let out: Vec<f32> = []
+    b.step(10.0f64)
+    while a.at < a.n.len() {
+        let time = 10.0f64 + a.one().to_f64()
+        let event = a.count()
+        let mix = a.count()
+        b.at(time)
+        if event == 1u64 { b.push(mix) } else if event == 2u64 { b.pop(mix) } else if event == 3u64 { b.set_base(mix) } else if event == 4u64 { b.pop_all() }
+        b.step(time)
+        for i in 0..b.now.len() {
+            let g = b.now[i]
+            for x in [g.volume, g.pitch, g.centre_volume, (if g.ui { 1.0f32 } else { 0.0f32 }) + (if g.music { 2.0f32 } else { 0.0f32 })] { out.push(x) }
+        }
+        let t = b.tone
+        for x in [t.high_hz, t.high, t.middle_hz, t.middle_width, t.middle, t.low_hz, t.low] { out.push(x) }
+        let heard: Vec<(u64, f32)> = []
+        for _ in 0..a.count() { heard.push((a.count(), a.one())) }
+        b.heard(heard)
+    }
+    out
 }
 
 /// One heard wave on its way to the speakers, told as ARK tells its sound card: where it is sent, from how many channels to

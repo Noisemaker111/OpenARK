@@ -1,0 +1,426 @@
+/// The game's sound classes and the mixes that change them for a while: music that goes quiet for a stinger, a world that goes
+/// quiet behind gunfire or a cinematic. A mix is asked for by the game, or by any sound of a class that names it, as long as
+/// it is heard. Checked against ARK's own functions: family `mixes` (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// A sound class as its file has it.
+/// @derived ShooterGame.pdb USoundClass
+pub struct SoundClass {
+    pub name: str = ""
+    pub own: SoundGroup = SoundGroup {}
+    pub above: Option<u64> = .None
+    pub below: Vec<u64> = []
+    /// The mixes its sounds ask for while they are heard this loud.
+    pub asks: Vec<SoundAsk> = []
+}
+
+/// @derived ShooterGame.pdb FPassiveSoundMixModifier
+@derive(Copy, Eq, Show)
+pub struct SoundAsk {
+    pub mix: u64
+    pub least: f32 = 0.0f32
+    pub most: f32 = 10.0f32
+}
+
+/// @derived ShooterGame.pdb USoundMix
+pub struct SoundMix {
+    pub name: str = ""
+    pub changes: Vec<SoundChange> = []
+    pub delay_s: f32 = 0.0f32
+    pub fade_in_s: f32 = 0.2f32
+    /// Below zero: until nobody asks for it any more.
+    pub lasts_s: f32 = -1.0f32
+    pub fade_out_s: f32 = 0.2f32
+    pub tone: Option<SoundTone> = .None
+    /// Of several mixes the highest has the equaliser.
+    pub rank: f32 = 0.0f32
+}
+
+/// @derived ShooterGame.pdb FSoundClassAdjuster
+@derive(Copy, Eq, Show)
+pub struct SoundChange {
+    pub class: u64
+    pub volume: f32 = 1.0f32
+    pub pitch: f32 = 1.0f32
+    pub centre: f32 = 1.0f32
+    pub below_too: bool = false
+}
+
+/// The equaliser: three bands, each where it lies and how loud it is.
+/// @derived ShooterGame.pdb FAudioEQEffect
+@derive(Copy, Eq, Show)
+pub struct SoundTone {
+    pub high_hz: f32 = 2000.0f32
+    pub high: f32 = 1.0f32
+    pub middle_hz: f32 = 1000.0f32
+    pub middle_width: f32 = 1.0f32
+    pub middle: f32 = 1.0f32
+    pub low_hz: f32 = 600.0f32
+    pub low: f32 = 1.0f32
+}
+
+/// @derived ShooterGame.pdb FAudioEQEffect::ClampValues
+@budget(max_heap_allocs: 0)
+priv fn SoundTone.allowed(t: SoundTone) -> SoundTone {
+    SoundTone {
+        high_hz: sound_within(t.high_hz, 20.0f32, 20000.0f32), high: sound_within(t.high, 0.126f32, 7.94f32),
+        middle_hz: sound_within(t.middle_hz, 20.0f32, 20000.0f32), middle_width: sound_within(t.middle_width, 0.1f32, 2.0f32), middle: sound_within(t.middle, 0.126f32, 7.94f32),
+        low_hz: sound_within(t.low_hz, 20.0f32, 20000.0f32), low: sound_within(t.low, 0.126f32, 7.94f32),
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn sound_within(v: f32, least: f32, most: f32) -> f32 { std.f32.min(std.f32.max(v, least), most) }
+
+@derive(Copy, Eq)
+priv enum MixState { Waiting, FadingIn, Full, FadingOut, Over }
+
+/// A mix that is on.
+/// @derived ShooterGame.pdb FSoundMixState
+@derive(Copy)
+priv struct PlayingMix {
+    mix: u64
+    base: bool = false
+    asked: u64 = 0u64
+    asked_by_sounds: u64 = 0u64
+    start: f64 = 0.0f64
+    fade_in: f64 = 0.0f64
+    full: f64 = 0.0f64
+    fade_out: f64 = -1.0f64
+    end: f64 = -1.0f64
+    much: f32 = 0.0f32
+    state: MixState = .Waiting
+}
+
+/// All classes and mixes, and how loud each class is now.
+pub struct SoundBoard {
+    pub classes: Vec<SoundClass> = []
+    pub mixes: Vec<SoundMix> = []
+    /// Each class with what is above it and every mix that is on.
+    pub now: Vec<SoundGroup> = []
+    pub tone: SoundTone = SoundTone {}
+    priv time: f64 = 0.0f64
+    /// The places of the mixes that are on; the last place given up is the first taken again.
+    priv on: Vec<Option<PlayingMix>> = []
+    priv free: Vec<u64> = []
+    priv base: Option<u64> = .None
+    priv asked_before: Vec<u64> = []
+    priv tone_mix: Option<u64> = .None
+    priv tone_from: SoundTone = SoundTone {}
+    priv tone_to: SoundTone = SoundTone {}
+    priv tone_start: f64 = 0.0f64
+    priv tone_end: f64 = 0.0f64
+}
+
+/// A mix the game asks for: `BP PushSoundMixModifier`.
+/// @derived ShooterGame.pdb FAudioDevice::PushSoundMixModifier
+pub fn SoundBoard.push(mut b: SoundBoard, mix: u64) { b.ask(mix, false) }
+
+priv fn SoundBoard.ask(mut b: SoundBoard, mix: u64, by_sound: bool) {
+    let at = match b.place_of(mix) {
+        .Some(k) => {
+            b.again(k)
+            k
+        }
+        .None => b.begin(mix)
+    }
+    let .Some(p) = b.on[at] else { return }
+    let q = p
+    if by_sound { q.asked_by_sounds += 1u64 } else { q.asked += 1u64 }
+    b.on[at] = .Some(q)
+}
+
+/// The game asks for a mix no longer.
+/// @derived ShooterGame.pdb FAudioDevice::PopSoundMixModifier
+pub fn SoundBoard.pop(mut b: SoundBoard, mix: u64) { b.ask_no_more(mix, false) }
+
+priv fn SoundBoard.ask_no_more(mut b: SoundBoard, mix: u64, by_sound: bool) {
+    let .Some(at) = b.place_of(mix) else { return }
+    let .Some(p) = b.on[at] else { return }
+    let q = p
+    if !by_sound {
+        if q.asked > 0u64 { q.asked -= 1u64 }
+    } else if q.asked_by_sounds > 0u64 {
+        q.asked_by_sounds -= 1u64
+        // Its time was over already, and only the sound held it.
+        if q.asked_by_sounds == 0u64 && q.fade_out >= 0.0f64 && q.fade_out < b.time {
+            q.fade_out = b.time
+            q.end = b.mixes[mix].fade_out_s.to_f64() + b.time
+        }
+    }
+    b.on[at] = .Some(q)
+    b.let_go(at)
+}
+
+/// The one mix that is on whatever anybody asks for.
+/// @derived ShooterGame.pdb FAudioDevice::SetBaseSoundMix
+pub fn SoundBoard.set_base(mut b: SoundBoard, mix: u64) {
+    if b.base == .Some(mix) { return }
+    let before = b.base
+    b.base = .Some(mix)
+    if before is .Some(old) { if b.place_of(old) is .Some(at) { b.set_base_at(at, false) } }
+    let at = b.place_of(mix) ?? b.begin(mix)
+    b.set_base_at(at, true)
+}
+
+priv fn SoundBoard.set_base_at(mut b: SoundBoard, at: u64, yes: bool) {
+    let .Some(p) = b.on[at] else { return }
+    let q = p
+    q.base = yes
+    b.on[at] = .Some(q)
+    if !yes { b.let_go(at) }
+}
+
+/// The game asks for no mix any more.
+/// @derived ShooterGame.pdb FAudioDevice::ClearSoundMixModifiers
+pub fn SoundBoard.pop_all(mut b: SoundBoard) {
+    for at in 0..b.on.len() {
+        let .Some(p) = b.on[at] else { continue }
+        let q = p
+        q.asked = 0u64
+        b.on[at] = .Some(q)
+        b.let_go(at)
+    }
+}
+
+/// It is `time` seconds now, for what the game asks before the next step.
+pub fn SoundBoard.at(mut b: SoundBoard, time: f64) { b.time = time }
+
+/// It is `time` seconds now: how loud every class is, and where the equaliser stands.
+/// @derived ShooterGame.pdb FAudioDevice::Update, FAudioDevice::UpdateSoundClassProperties
+pub fn SoundBoard.step(mut b: SoundBoard, time: f64) {
+    b.time = time
+    b.step_tone()
+    b.settle()
+    for at in 0..b.on.len() {
+        let .Some(p) = b.on[at] else { continue }
+        let q = p
+        if time < q.fade_in {
+            q.much = 0.0f32
+            q.state = .Waiting
+        } else if time < q.full {
+            q.much = ((time - q.fade_in) / (q.full - q.fade_in)).to_f32()
+            q.state = .FadingIn
+        } else if q.base || q.asked_by_sounds > 0u64 || q.fade_out < 0.0f64 || time < q.fade_out {
+            q.much = 1.0f32
+            q.state = .Full
+        } else if time < q.end {
+            q.much = 1.0f32 - ((time - q.fade_out) / (q.end - q.fade_out)).to_f32()
+            if q.state != .FadingOut {
+                q.state = .FadingOut
+                b.on[at] = .Some(q)
+                b.leave_tone(q.mix)
+            }
+        } else {
+            q.much = 0.0f32
+            q.state = .Over
+        }
+        b.on[at] = .Some(q)
+        b.change_classes(q.mix, q.much)
+        if q.state == .Over { b.clear(at) }
+    }
+}
+
+/// Every class with what is above it, and no mix on.
+/// @derived ShooterGame.pdb FAudioDevice::ParseSoundClasses
+pub fn SoundBoard.settle(mut b: SoundBoard) {
+    b.now.clear()
+    for i in 0..b.classes.len() { b.now.push(b.classes[i].own) }
+    for i in 0..b.classes.len() { if b.classes[i].above is .None { b.hand_down(i) } }
+}
+
+/// Which classes were heard since, and how loud: their sounds ask for the mixes of their class.
+/// @derived ShooterGame.pdb FAudioDevice::UpdatePassiveSoundMixModifiers
+pub fn SoundBoard.heard(mut b: SoundBoard, heard: Vec<(u64, f32)>) {
+    let asked: Vec<u64> = []
+    for i in 0..heard.len() {
+        let (class, loud) = heard[i]
+        for k in 0..b.classes[class].asks.len() {
+            let a = b.classes[class].asks[k]
+            if loud >= a.least && loud <= a.most && !asked.contains(a.mix) { asked.push(a.mix) }
+        }
+    }
+    let before = b.asked_before.clone()
+    for i in 0..asked.len() { if !before.contains(asked[i]) { b.ask(asked[i], true) } }
+    for i in 0..before.len() { if !asked.contains(before[i]) { b.ask_no_more(before[i], true) } }
+    b.asked_before = asked
+}
+
+/// @derived ShooterGame.pdb FAudioDevice::RecurseIntoSoundClasses
+priv fn SoundBoard.hand_down(mut b: SoundBoard, class: u64) {
+    let from = b.now[class]
+    for i in 0..b.classes[class].below.len() {
+        let k = b.classes[class].below[i]
+        let g = b.now[k]
+        g.volume *= from.volume
+        g.pitch *= from.pitch
+        g.ui = g.ui || from.ui
+        g.music = g.music || from.music
+        b.now[k] = g
+        b.hand_down(k)
+    }
+}
+
+/// @derived ShooterGame.pdb FAudioDevice::ApplyClassAdjusters
+priv fn SoundBoard.change_classes(mut b: SoundBoard, mix: u64, much: f32) {
+    for i in 0..b.mixes[mix].changes.len() {
+        let c = b.mixes[mix].changes[i]
+        c.volume = c.volume * much + 1.0f32 - much
+        c.pitch = c.pitch * much + 1.0f32 - much
+        c.centre = c.centre * much + 1.0f32 - much
+        b.change_class(c.class, c)
+    }
+}
+
+/// @derived ShooterGame.pdb FAudioDevice::RecursiveApplyAdjuster
+priv fn SoundBoard.change_class(mut b: SoundBoard, class: u64, c: SoundChange) {
+    let g = b.now[class]
+    g.volume *= c.volume
+    g.pitch *= c.pitch
+    g.centre_volume *= c.centre
+    b.now[class] = g
+    if !c.below_too { return }
+    for i in 0..b.classes[class].below.len() { b.change_class(b.classes[class].below[i], c) }
+}
+
+priv fn SoundBoard.place_of(b: SoundBoard, mix: u64) -> Option<u64> {
+    for at in 0..b.on.len() { if b.on[at] is .Some(p) { if p.mix == mix { return .Some(at) } } }
+    .None
+}
+
+/// @derived ShooterGame.pdb FAudioDevice::ApplySoundMix
+priv fn SoundBoard.begin(mut b: SoundBoard, mix: u64) -> u64 {
+    let p = b.timed(PlayingMix { mix: mix, start: b.time }, b.mixes[mix].delay_s.to_f64() + b.time)
+    b.take_tone(mix, false)
+    let at = b.free.pop() catch { NotFound => b.on.len() }
+    if at == b.on.len() { b.on.push(.Some(p)) } else { b.on[at] = .Some(p) }
+    at
+}
+
+/// The times of a mix whose fade begins at `fade_in`.
+priv fn SoundBoard.timed(b: SoundBoard, p: PlayingMix, fade_in: f64) -> PlayingMix {
+    let q = p
+    let lasts = b.mixes[p.mix].lasts_s
+    q.fade_in = fade_in
+    q.full = b.mixes[p.mix].fade_in_s.to_f64() + fade_in
+    q.fade_out = if lasts >= 0.0f32 { lasts.to_f64() + q.full } else { -1.0f64 }
+    q.end = if lasts >= 0.0f32 { b.mixes[p.mix].fade_out_s.to_f64() + q.fade_out } else { -1.0f64 }
+    q
+}
+
+/// A mix that is on is asked for again: one that was going comes back, one with an end stays longer.
+/// @derived ShooterGame.pdb FAudioDevice::UpdateSoundMix
+priv fn SoundBoard.again(mut b: SoundBoard, at: u64) {
+    let .Some(p) = b.on[at] else { return }
+    if p.fade_out < 0.0f64 { return }
+    let q = p
+    if q.state == .FadingOut {
+        q = b.timed(q, b.time - (q.much * b.mixes[q.mix].fade_in_s).to_f64())
+        b.on[at] = .Some(q)
+        b.take_tone(q.mix, false)
+    }
+    if q.state == .Full {
+        let until = std.f64.max(b.mixes[q.mix].lasts_s.to_f64() + b.time, b.time)
+        if until > q.fade_out {
+            q.fade_out = until
+            q.end = b.mixes[q.mix].fade_out_s.to_f64() + until
+        }
+    }
+    b.on[at] = .Some(q)
+}
+
+/// Fades a mix out when nobody asks for it any more.
+/// @derived ShooterGame.pdb FAudioDevice::TryClearingSoundMix
+priv fn SoundBoard.let_go(mut b: SoundBoard, at: u64) {
+    let .Some(p) = b.on[at] else { return }
+    if p.asked > 0u64 || p.asked_by_sounds > 0u64 || p.base { return }
+    let fade = b.mixes[p.mix].fade_out_s
+    if fade <= 0.0f32 || p.state == .Waiting {
+        b.clear(at)
+        return
+    }
+    let q = p
+    if q.state == .FadingIn {
+        // As if it had been going from full since then.
+        q.fade_out = b.time - ((1.0f32 - q.much) * fade).to_f64()
+        q.start = q.fade_out - 1.0f64
+        q.fade_in = q.start
+        q.full = q.start
+        q.end = fade.to_f64() + q.fade_out
+    } else if q.state == .Full {
+        q.fade_out = b.time
+        q.end = fade.to_f64() + b.time
+    } else {
+        return
+    }
+    b.on[at] = .Some(q)
+    b.leave_tone(q.mix)
+}
+
+/// @derived ShooterGame.pdb FAudioDevice::ClearSoundMix
+priv fn SoundBoard.clear(mut b: SoundBoard, at: u64) {
+    let .Some(p) = b.on[at] else { return }
+    if b.base == .Some(p.mix) { b.base = .None }
+    b.on[at] = .None
+    b.free.push(at)
+    b.asked_before = b.asked_before.filter { x => x != p.mix }
+    b.leave_tone(p.mix)
+}
+
+/// The equaliser goes over to a mix.
+/// @derived ShooterGame.pdb FAudioEffectsManager::SetMixSettings
+priv fn SoundBoard.take_tone(mut b: SoundBoard, mix: u64, whatever_rank: bool) {
+    if b.tone_mix is .Some(has) { if has == mix || (!whatever_rank && b.mixes[has].rank >= b.mixes[mix].rank) { return } }
+    b.tone_mix = .Some(mix)
+    b.tone_from = b.tone
+    b.tone_start = b.time
+    b.tone_to = (b.mixes[mix].tone ?? SoundTone {}).allowed()
+    b.tone_end = b.mixes[mix].fade_in_s.to_f64() + b.time
+}
+
+/// A mix gives the equaliser up, to the highest of the others.
+/// @derived ShooterGame.pdb FAudioDevice::TryClearingEQSoundMix, FAudioDevice::FindNextHighestEQPrioritySoundMix, FAudioEffectsManager::ClearMixSettings
+priv fn SoundBoard.leave_tone(mut b: SoundBoard, mix: u64) {
+    if b.tone_mix != .Some(mix) { return }
+    let next: Option<PlayingMix> = .None
+    for at in 0..b.on.len() {
+        let .Some(p) = b.on[at] else { continue }
+        if p.mix == mix || p.state == .FadingOut || p.state == .Over { continue }
+        if next is .Some(n) {
+            let (has, new) = (b.mixes[n.mix].rank, b.mixes[p.mix].rank)
+            if new < has || (new == has && n.start <= p.start) { continue }
+        }
+        next = .Some(p)
+    }
+    if next is .Some(n) {
+        b.take_tone(n.mix, true)
+        return
+    }
+    b.tone_mix = .None
+    b.tone_from = b.tone
+    b.tone_start = b.time
+    b.tone_to = SoundTone {}
+    b.tone_end = b.mixes[mix].fade_out_s.to_f64() + b.time
+}
+
+/// @derived ShooterGame.pdb FAudioEffectsManager::Interpolate
+@budget(max_heap_allocs: 0)
+priv fn SoundBoard.step_tone(mut b: SoundBoard) {
+    let (f, t) = (b.tone_from, b.tone_to)
+    let whole = b.tone_end - b.tone_start
+    let part = if whole > 0.0f64 { ((b.time - b.tone_start) / whole).to_f32() } else { 1.0f32 }
+    if part >= 1.0f32 {
+        b.tone = t
+        return
+    }
+    if part <= 0.0f32 {
+        b.tone = f
+        return
+    }
+    let left = 1.0f32 - part
+    b.tone = SoundTone {
+        high_hz: left * f.high_hz + part * t.high_hz, high: left * f.high + part * t.high,
+        middle_hz: left * f.middle_hz + part * t.middle_hz, middle_width: left * f.middle_width + part * t.middle_width, middle: left * f.middle + part * t.middle,
+        low_hz: left * f.low_hz + part * t.low_hz, low: left * f.low + part * t.low,
+    }
+}
