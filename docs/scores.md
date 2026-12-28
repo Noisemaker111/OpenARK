@@ -51,7 +51,7 @@ An entry is *missing*, *present but unproven*, or *exact*. A call or value is pr
 Write that line when you start another event.
 Only the answers of ARK's own functions make an entry exact (`verdicts.tsv` for a call or timed update, `verdicts-by-value.tsv` for a thing and a setting, `replication-verdicts.tsv` for a replicated value, all written by `bash tools/stock-answers.sh`; the rule is in `docs/stock-answers.md`).
 Present is never done.
-`match --families` groups what is missing into families a builder can take, those that touch the most of the base game first;
+`match --families` says which kinds the missing entries are of; it is not a way to share out work, since one cause (a start, a native call, a step the reader cannot read) holds up entries in many kinds at once;
 `functions.tsv` orders ARK's functions by how many entries each decides.
 After every merge `server-list.yml` adds the totals to the `whole-list` branch, which HQ shows on a line of its own.
 
