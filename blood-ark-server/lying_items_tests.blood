@@ -58,6 +58,24 @@ test "a dropped cryopod is told to look like one, and what ARK destroys when it 
 }
 
 @tag("game-files")
+test "a thing comes to rest on its own body, however big its class makes that" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Rests")
+        let small = item_kind_for_package("/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_DinoPoopSmall")
+        let massive = item_kind_for_package("/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_DinoPoopMassive")
+        assert small != ITEM_NONE && massive != ITEM_NONE
+        let (one, more) = (dropped(mut srv, small, 0.0f32), dropped(mut srv, massive, 0.0f32))
+        let floor = srv.structures.height_stood_on(Vec3.new(srv.actors.px[0], srv.actors.py[0], srv.actors.pz[0]), srv.collision)
+        // The same ball of dung, 8.6 units around its middle, at the size its class names.
+        let (low, high) = (srv.structures.ground[one].z - floor, srv.structures.ground[more].z - floor)
+        assert low > 8.0f32 && std.f32.abs(high / low - 15.0f32 / 1.6f32) < 0.05f32
+        // A plain stack is a box that stands on its middle.
+        let stone = dropped(mut srv, ITEM_STONE, 0.0f32)
+        assert std.f32.abs(srv.structures.ground[stone].z - floor) < 1.0f32
+    }
+}
+
+@tag("game-files")
 test "pick up all takes what lies near the item and the survivor, but not what fell just now or is far off" {
     provide { std.sys.Host } {
         let srv = lone_survivor("Gathers")

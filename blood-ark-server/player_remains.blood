@@ -130,12 +130,14 @@ pub fn StructureWorld.spawn_death_bag(
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::DropInventoryDeposit (0x00783b00) traces to the ground
-fn StructureWorld.cache_z(sw: StructureWorld, pos: Vec3, col: CollisionWorld) -> f32 {
-    let ground = match sw.surface_z_at(pos.x, pos.y, pos.z + 120.0f32) {
+fn StructureWorld.cache_z(sw: StructureWorld, pos: Vec3, col: CollisionWorld) -> f32 { sw.height_stood_on(pos, col) + 18.0f32 }
+
+/// The height of what `pos` stands on: a built piece, or the ground.
+fn StructureWorld.height_stood_on(sw: StructureWorld, pos: Vec3, col: CollisionWorld) -> f32 {
+    match sw.surface_z_at(pos.x, pos.y, pos.z + 120.0f32) {
         .Some(sz) => sz
         .None => col.ground_z_at(pos.x, pos.y, pos.z + 200.0f32, pos.z)
     }
-    ground + 18.0f32
 }
 
 /// Ticks item cache decay timers (zero-alloc when empty!). Corpses decompose in `step_remains`.

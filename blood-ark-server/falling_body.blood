@@ -1,0 +1,86 @@
+/// The body a thing let go of falls with, and how high over the ground it comes to rest: an egg seven times its own size
+/// does not lie as low as a pebble.
+namespace blood_ark_server
+
+/// How big the plain box is that a thing without a mesh of its own falls as, when its class does not say.
+/// @derived ShooterGameServer.pdb ADroppedItem::ADroppedItem (0x002906e0) DroppedItemScale
+const PLAIN_SIZE: f32 = 1.0f32
+
+/// The mesh and its size; no mesh for one that falls as what the class of actor it becomes is made of.
+@derive(Eq, Show)
+pub struct FallsWith {
+    pub mesh: str
+    pub size: Vec3
+}
+
+/// What everyone is told it looks like counts first, then what the item says of itself.
+/// @derived ShooterGameServer.pdb ADroppedItem::SetupVisuals (0x0029bc10)
+fn FallsWith.of(item: ClassSettings) -> FallsWith {
+    let told = ShownAs.of(item)
+    if !told.mesh.is_empty() { return FallsWith { mesh: told.mesh.clone(), size: if told.size == Vec3.zero() { Vec3.new(1.0f32, 1.0f32, 1.0f32) } else { told.size } } }
+    let own = item.text("DroppedMeshOverride")
+    if own.is_empty() { return FallsWith { mesh: "", size: Vec3.zero() } }
+    FallsWith { mesh: own, size: item.vector("DroppedMeshOverrideScale3D") }
+}
+
+/// How far under a mesh's own middle its solid part reaches, at its own size; nothing for one without a solid part.
+/// @derived UE4.5 UBodySetup::AggGeom SphereElems, SphylElems, BoxElems and cooked PhysX convex hulls
+fn lowest_of_mesh(roots: ArkMapRoots, mesh: str) -> Option<f32> needs { std.sys.Fs } {
+    let package = package_of_class_path(mesh)
+    let .Some(file) = resolve_game_uasset_path(roots, package) else { return .None }
+    let low: Option<f32> = .None
+    let solid = decode_external_uasset_body_setup(file)
+    for i in 0..solid.tris.len() {
+        let t = solid.tris[i]
+        low = .Some(std.num.min(low ?? t.v0.z, std.num.min(t.v0.z, std.num.min(t.v1.z, t.v2.z))))
+    }
+    let .Some((raw, pkg)) = open_cooked_package(roots, package) else { return low }
+    for i in 0..pkg.exports.len() {
+        if import_object_name(pkg, pkg.exports[i].class_index) != "BodySetup" { continue }
+        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+        let .Some(.Struct { props: geom }) = prop_named(pkg, props, "AggGeom") else { continue }
+        let balls = array_of(prop_named(pkg, geom, "SphereElems"))
+        for k in 0..balls.len() {
+            let .Struct { props: e } = balls[k] else { continue }
+            let at = if prop_named(pkg, e, "Center") is .Some(v) { cooked_vec3(v) ?? Vec3.zero() } else { Vec3.zero() }
+            let under = at.z - (if prop_named(pkg, e, "Radius") is .Some(v) { cooked_f32(v) ?? 0.0f32 } else { 0.0f32 })
+            low = .Some(std.num.min(low ?? under, under))
+        }
+    }
+    low
+}
+
+/// The mesh the class of actor in `package` is made of.
+/// @derived cooked DroppedItemGeneric StaticMeshComponent StaticMesh
+priv fn mesh_of_lying(roots: ArkMapRoots, package: str) -> str needs { std.sys.Fs } {
+    let cur = package.clone()
+    for _ in 0..12 {
+        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { return "" }
+        for i in 0..pkg.exports.len() {
+            if import_object_name(pkg, pkg.exports[i].class_index) != "StaticMeshComponent" { continue }
+            let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
+            if prop_named(pkg, props, "StaticMesh") is .Some(.Object { index }) { return import_package_path(pkg, index) }
+        }
+        cur = parent_blueprint_package(pkg)
+        if cur.is_empty() { return "" }
+    }
+    ""
+}
+
+/// How high over the ground the middle of a thing of class `item`, lying as the actor `package`, comes to rest upright.
+/// @derived ShooterGameServer.pdb ADroppedItem::SetupVisuals (0x0029bc10), UPrimalInventoryComponent::StaticDropItem (0x00758220) DroppedItemScale
+fn ArkServer.rests_at(mut srv: ArkServer, item: ClassSettings, package: str) -> f32 needs { std.sys.Fs } {
+    let roots = srv.dino_registry.roots
+    let falls = FallsWith.of(item)
+    if falls.mesh.is_empty() {
+        let at = srv.class_book.find(roots, package)
+        let size = srv.class_book.classes[at].vector("DroppedItemScale").z
+        falls.size.z = if size > 0.0f32 { size } else { PLAIN_SIZE }
+        falls.mesh = "of $package"
+    }
+    if srv.structures.lowest.get_view(falls.mesh) is .Some(known) { return 0.0f32 - known * falls.size.z }
+    let mesh = if falls.mesh.starts_with("of ") { mesh_of_lying(roots, package) } else { falls.mesh.clone() }
+    let low = lowest_of_mesh(roots, mesh) ?? 0.0f32
+    srv.structures.lowest.insert(falls.mesh.clone(), low)
+    0.0f32 - low * falls.size.z
+}
