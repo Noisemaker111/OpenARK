@@ -13,7 +13,7 @@ pub struct AskedOfServer {
 fn has_body_thunk(lower_name: str) -> bool {
     match lower_name {
         "preventinputtype" | "onstartfire" | "onstopfire" | "onstartaltfire" | "onstopaltfire" | "onstopjump" | "onstartrunning" | "onstoprunning"
-        | "gethealth" | "iswatered" | "getbasedragweight" | "isproneorsitting" | "canfly" | "gettribeid" | "istargetable" | "isrider" | "isbossdino" | "shoulddealdamageto"
+        | "gethealth" | "iswatered" | "isproneorsitting" | "canfly" | "gettribeid" | "istargetable" | "isrider" | "isbossdino" | "shoulddealdamageto"
         | "getbuffstackcount" | "hasanybuffwithdisabledweapontag" | "updatehasbuffpreserialize" | "updatehasbuffpreventinguploading"
         | "docharacterdetachment" | "attachtoothercharacter" | "detachfromothercharacter" | "clearcarryingdino" | "clearmounteddino"
         | "getseatindexforpassenger" | "getcapsulebottomlocation" | "getshortname" | "getfloatinghudlocation"
@@ -166,8 +166,6 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         "gethealth" => .Some(.Float(match host.statuses.get_view(id.id) { .Some(st) => st.current_values[STAT_HEALTH], .None => 0.0f32 }))
         // @derived ShooterGameServer.pdb APrimalCharacter::IsWatered (0x0052b070) IsSubmerged
         "iswatered" => .Some(.Bool(!host.held_flag(id, "bCanIgnoreWater") && host.is_under_water(id)))
-        // @derived ShooterGameServer.pdb APrimalCharacter::GetBaseDragWeight
-        "getbasedragweight" => .Some(.Float(host.held_num(id, "DragWeight")))
         // @derived ShooterGameServer.pdb APrimalCharacter::IsProneOrSitting (0x00547970), AShooterCharacter::IsProneOrSitting
         "isproneorsitting" => .Some(.Bool(host.held_flag(id, "bIsProne") || (host.held(id, "SeatingStructure").as_object() is .Some(_) && (!first.as_bool() || !host.held_flag(id, "bLockedToSeatingStructure")))))
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanFly

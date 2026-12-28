@@ -1878,7 +1878,7 @@ setting	AActor::ReplicatedComponents
 setting	AActor::ReplicationIntervalMultiplier	
 setting	AActor::Tags	
 setting	AActor::TargetingTeam	
-setting	AActor::UniqueGuidId	
+setting	AActor::UniqueGuidId	it is only written into a saved world, and nothing looks at it when that is read back
 setting	AActor::bActorEnableCollision	
 setting	AActor::bAlwaysCreatePhysicsState	
 setting	AActor::bAlwaysRelevant	
@@ -1936,7 +1936,7 @@ setting	ABiomeZoneSettings::BelowTemperatureOffsetThreshold
 setting	ABiomeZoneSettings::BiomeZoneName	
 setting	ABiomeZoneSettings::FinalTemperatureAddition	
 setting	ABiomeZoneSettings::PreOffsetTemperatureAddition	
-setting	ABrush::BrushType	
+setting	ABrush::BrushType	only an editor draws it, in the colour this picks
 setting	ACharacter::CrouchedEyeHeight	
 setting	ACharacter::ExtraFrictionModifier	
 setting	ACharacter::JumpMaxHoldTime	
@@ -2238,7 +2238,7 @@ setting	APrimalBuff::OnlyForInstigatorSoundFadeInTime
 setting	APrimalBuff::OverrideInventoryItemClassWeightMultipliers	
 setting	APrimalBuff::PostProcessInterpSpeedDown	
 setting	APrimalBuff::PostProcessInterpSpeedUp	
-setting	APrimalBuff::PostprocessMaterialAdjusters	
+setting	APrimalBuff::PostprocessMaterialAdjusters	it only changes the picture on the player's own screen
 setting	APrimalBuff::PreventActorClassesTargeting	
 setting	APrimalBuff::PreventActorClassesTargetingRanges	
 setting	APrimalBuff::PreventIfMovementMassGreaterThan	
@@ -2268,7 +2268,7 @@ setting	APrimalBuff::bAddReactivates
 setting	APrimalBuff::bAddResetsBuffTime	
 setting	APrimalBuff::bAllowBuffStasis	
 setting	APrimalBuff::bAllowBuffWhenInstigatorDead	
-setting	APrimalBuff::bAlwaysShowBuffDescription	
+setting	APrimalBuff::bAlwaysShowBuffDescription	only the player's own screen shows it
 setting	APrimalBuff::bAoEApplyDamageAllTargetables	
 setting	APrimalBuff::bAoEBuffAllowIfAlreadyBuffed	
 setting	APrimalBuff::bAoEIgnoreDinosTargetingInstigator	
@@ -2322,13 +2322,13 @@ setting	APrimalBuff::bModifyMaxAcceleration
 setting	APrimalBuff::bModifyMaxSpeed	
 setting	APrimalBuff::bModifyRotationRate	
 setting	APrimalBuff::bNetResetBuffStart	
-setting	APrimalBuff::bOnlyActivateSoundForInstigator	
+setting	APrimalBuff::bOnlyActivateSoundForInstigator	a server starts with its sound off, and this only says how one is played
 setting	APrimalBuff::bOnlyAddCharacterValuesUnderwater	
 setting	APrimalBuff::bOnlyTickIfPlayerCharacter	
 setting	APrimalBuff::bOnlyTickWhenPossessed	
 setting	APrimalBuff::bOnlyTickWhenVisible	
 setting	APrimalBuff::bOnlyUseInventoryWeightMultipliersUnderwater	
-setting	APrimalBuff::bOverrideBuffDescription	
+setting	APrimalBuff::bOverrideBuffDescription	only the player's own screen shows it
 setting	APrimalBuff::bOverrideBuffType	
 setting	APrimalBuff::bOverrideCharacterLanding	
 setting	APrimalBuff::bOverrideInventoryWeightMultipliers	
@@ -3291,7 +3291,7 @@ setting	APrimalEmitterSpawnable::CameraShakeScaleMultiplier
 setting	APrimalEmitterSpawnable::DeactivateSoundFadeOutDuration	
 setting	APrimalEmitterSpawnable::ShallowEmitterOverrideSecondsBeforeInactive	
 setting	APrimalEmitterSpawnable::bForceNoRotation	
-setting	APrimalEmitterSpawnable::bHighPrioritySound	
+setting	APrimalEmitterSpawnable::bHighPrioritySound	a server starts with its sound off, and this only says how one is played
 setting	APrimalEmitterSpawnable::bShallowEmitterSpawnable	
 setting	APrimalProjectileArrow::PercentChanceToBreakOnImpact	
 setting	APrimalProjectileArrow::PickUpQuantity	
@@ -3369,7 +3369,7 @@ setting	APrimalStructure::DemolishActivationTime
 setting	APrimalStructure::DemolishGiveItemCraftingResourcePercentage	
 setting	APrimalStructure::ExcludeInStructuresRadius	
 setting	APrimalStructure::FastDecayLinkedStructureClasses	
-setting	APrimalStructure::FloatingHudLocTextOffset	
+setting	APrimalStructure::FloatingHudLocTextOffset	only the player's own screen shows it
 setting	APrimalStructure::ItemsUseAlternateActorClassAttachment	
 setting	APrimalStructure::MaxSnapLocRange	
 setting	APrimalStructure::MaximumFoundationSupport2DBuildDistance	
@@ -3407,7 +3407,7 @@ setting	APrimalStructure::SpawnEmitterLocationOffset	a dedicated server turns ba
 setting	APrimalStructure::SpawnEmitterRotationOffset	a dedicated server turns back before it makes the effect of a structure being placed
 setting	APrimalStructure::StructureHarvestingComponent	
 setting	APrimalStructure::StructureRangeTypeFlag	
-setting	APrimalStructure::StructureTag	
+setting	APrimalStructure::StructureTag	no code and no script looks at it
 setting	APrimalStructure::TraceIgnoreStructuresWithTypeFlags	
 setting	APrimalStructure::UnstasisAutoDestroyAfterTime	
 setting	APrimalStructure::UseBPOverrideTargetLocation	
@@ -3450,7 +3450,7 @@ setting	APrimalStructure::bDontSetStructureCollisionChannels
 setting	APrimalStructure::bForceAllowInPreventionVolumes	
 setting	APrimalStructure::bForceBlockIK	
 setting	APrimalStructure::bForceBlockStationaryTraces	
-setting	APrimalStructure::bForceCreateDynamicMaterials	
+setting	APrimalStructure::bForceCreateDynamicMaterials	it only picks how a thing's surface is painted
 setting	APrimalStructure::bForceFloorCollisionGroup	
 setting	APrimalStructure::bForceGroundForFoundation	
 setting	APrimalStructure::bForceIgnoreStationaryObjectTrace	
@@ -3519,7 +3519,7 @@ setting	APrimalStructure::bUseFadeInEffect
 setting	APrimalStructure::bUseFenceFoundation	
 setting	APrimalStructure::bUsesHealth	
 setting	APrimalStructure::bUsesPaintingComponent	
-setting	APrimalStructure::bUsesWorldSpaceMaterial	
+setting	APrimalStructure::bUsesWorldSpaceMaterial	it only picks how a thing's surface is painted
 setting	APrimalStructureBearTrap::DamagedOnlyBy	
 setting	APrimalStructureBearTrap::DestroyAfterTime	
 setting	APrimalStructureBearTrap::ForceImmobilizeDinosWithCustomTag	
@@ -4028,8 +4028,8 @@ setting	AShooterGameMode::CheatClass
 setting	AShooterGameMode::DynamicColorSet	
 setting	AShooterGame_Menu::ActiveEventMainMenuOverrides	
 setting	AShooterGame_Menu::MenuMusic	
-setting	AShooterImpactEffect::SurfaceImpactSpawnActors	
-setting	AShooterImpactEffect::bOverridePawnHitFX	
+setting	AShooterImpactEffect::SurfaceImpactSpawnActors	a dedicated server turns back before it makes the effect of a hit
+setting	AShooterImpactEffect::bOverridePawnHitFX	a dedicated server turns back before it makes the effect of a hit
 setting	AShooterPlayerController::CreativeModeBuff	
 setting	AShooterPlayerController::DoFMenuUITemplate	
 setting	AShooterPlayerController::EnforcementColors	
@@ -5130,7 +5130,7 @@ setting	UPrimalItem::CustomBrokenBorderColor	only a player's own game looks at i
 setting	UPrimalItem::CustomColors	
 setting	UPrimalItem::CustomContextOptionData	
 setting	UPrimalItem::CustomContextSubMenus	
-setting	UPrimalItem::CustomFlags	
+setting	UPrimalItem::CustomFlags	no code and no script looks at it
 setting	UPrimalItem::CustomInventoryWidgetTextVerticalOffset	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::CustomItemDatas	
 setting	UPrimalItem::CustomItemName	
@@ -5145,7 +5145,7 @@ setting	UPrimalItem::DroppedMeshOverride
 setting	UPrimalItem::DroppedMeshOverrideScale3D	
 setting	UPrimalItem::DurabilityDecreaseMultiplier	
 setting	UPrimalItem::DurabilityIncreaseMultiplier	
-setting	UPrimalItem::DurabilityString	
+setting	UPrimalItem::DurabilityString	only the player's own screen shows it
 setting	UPrimalItem::EggAlertDinosAggroAmount	
 setting	UPrimalItem::EggAlertDinosAggroRadius	
 setting	UPrimalItem::EggAlertDinosAggroTags	
@@ -5201,7 +5201,7 @@ setting	UPrimalItem::PlayAnimationOnUse
 setting	UPrimalItem::PreservingItemClass	
 setting	UPrimalItem::PreservingItemSpoilingTimeMultiplier	
 setting	UPrimalItem::PreviewCameraPivotOffset	only a player's own game looks at it: no code a server can run reads it
-setting	UPrimalItem::PreviewCameraRotation	
+setting	UPrimalItem::PreviewCameraRotation	only the player's own screen shows it
 setting	UPrimalItem::PreviewMesh	
 setting	UPrimalItem::RandomChanceToBeBlueprint	
 setting	UPrimalItem::RandomColorSet	
@@ -5373,7 +5373,7 @@ setting	UPrimalItem::bUseBPCanEquipItem	only a player's own game looks at it: no
 setting	UPrimalItem::bUseBPCanUnequipSaddleWithStructures	
 setting	UPrimalItem::bUseBPCrafted	
 setting	UPrimalItem::bUseBPCustomAutoDecreaseDurabilityPerInterval	
-setting	UPrimalItem::bUseBPCustomInventoryWidgetText	
+setting	UPrimalItem::bUseBPCustomInventoryWidgetText	only the line in the player's own list of items shows it
 setting	UPrimalItem::bUseBPCustomInventoryWidgetTextColor	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bUseBPCustomInventoryWidgetTextForBlueprint	only a player's own game looks at it: no code a server can run reads it
 setting	UPrimalItem::bUseBPDrawItemIcon	only a player's own game looks at it: no code a server can run reads it
@@ -5406,7 +5406,7 @@ setting	UPrimalItem::bUseItemStats
 setting	UPrimalItem::bUseOnItemSetIndexAsDestinationItemCustomData	
 setting	UPrimalItem::bUseOnItemWeaponRemoveClipAmmo	
 setting	UPrimalItem::bUseScaleStatEffectivenessByDurability	
-setting	UPrimalItem::bUseSkinnedBPCustomInventoryWidgetText	
+setting	UPrimalItem::bUseSkinnedBPCustomInventoryWidgetText	only the line in the player's own list of items shows it
 setting	UPrimalItem::bUseSpawnActor	
 setting	UPrimalItem::bUseSpawnActorRelativeLoc	
 setting	UPrimalItem::bUseSpawnActorTakeOwnerRotation	
@@ -5431,12 +5431,12 @@ setting	UPrimalWorldBuffData::WorldBuffDefinitions
 setting	UPrimalWorldSettingsEventOverrides::NPCRandomSpawnClassWeights	
 setting	UPrimitiveComponent::BodyInstance	
 setting	UPrimitiveComponent::BoundsScale	
-setting	UPrimitiveComponent::CachedMaxDrawDistance	
+setting	UPrimitiveComponent::CachedMaxDrawDistance	it only says from how far off a thing is drawn
 setting	UPrimitiveComponent::CanCharacterStepUpOn	
 setting	UPrimitiveComponent::CastShadow	
 setting	UPrimitiveComponent::CustomDepthStencilValue	
 setting	UPrimitiveComponent::InternalOctreeMask	
-setting	UPrimitiveComponent::LDMaxDrawDistance	
+setting	UPrimitiveComponent::LDMaxDrawDistance	it only says from how far off a thing is drawn
 setting	UPrimitiveComponent::ObjectLayer	
 setting	UPrimitiveComponent::TranslucencySortPriority	
 setting	UPrimitiveComponent::bAffectDistanceFieldLighting	
@@ -5462,7 +5462,7 @@ setting	UPrimitiveComponent::bPreventCharacterBasing
 setting	UPrimitiveComponent::bPreventDamage	
 setting	UPrimitiveComponent::bReceivesDecals	
 setting	UPrimitiveComponent::bRenderCustomDepth	
-setting	UPrimitiveComponent::bUseAbsoluteMaxDrawDisatance	
+setting	UPrimitiveComponent::bUseAbsoluteMaxDrawDisatance	it only says from how far off a thing is drawn
 setting	UPrimitiveComponent::bUseInternalOctree	
 setting	UPrimitiveComponent::bUseInternalOctreeOnClient	
 setting	UProjectileMovementComponent::BounceVelocityStopSimulatingThreshold	
