@@ -520,3 +520,16 @@ test "a burst fills the line until the client's speed has carried it" {
     let _ = conn.flush_net()
     assert conn.is_net_ready()
 }
+
+test "short rotations round both half steps up and wrap negative headings" {
+    let unit = 360.0f32 / 65536.0f32
+    let w = BitWriter.new()
+    w.write_rotator_short(Rotator { pitch: unit * 0.5f32, yaw: -unit * 0.5f32, roll: -unit * 1.25f32 })
+    let raw = w.finish_packet()
+    let ok = try {
+        let r = BitReader.from_packet_bytes(raw.view_of())?
+        let rot = r.read_rotator_short(raw.view_of())?
+        rot.pitch == unit && rot.yaw == 0.0f32 && rot.roll == 65535.0f32 * unit && r.at_end()
+    } catch { NetError { .. } => false }
+    assert ok
+}

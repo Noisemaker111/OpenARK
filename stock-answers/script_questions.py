@@ -206,6 +206,8 @@ class Follower:
         self.a.notes += [self.frames, self.steps, self.turned]
         self.a.hear("UObject::ProcessInternal", self._enter, self._leave)
         self.a.follow_scripts(self._read)
+        # Told of every class one of whose scripts runs.
+        self.met = lambda package: None
         self.fresh()
 
     def fresh(self):
@@ -226,6 +228,7 @@ class Follower:
         node = a.get(frame, "FFrame", "Node")
         if node not in self.paths:
             self.paths[node] = a.noted[node][9:]
+            self.met(self.paths[node].split(".")[0])
         path = self.paths[node]
         self.last = 0
         self.frames.append(Frame(path, frame, a.arg(0)))
@@ -265,7 +268,9 @@ class Follower:
             raise Unanswered("more steps than are followed")
         for thing, call in self._calls(n, None):
             self.call = S.called(call)
-            on = self.t.thing(frame.thing) if not thing else self.said(frame, thing)
+            # A library's functions never look at what they are called on, and some scripts call them on themselves.
+            library = re.search(r"\.(\w+Library)\.\w+$", call.text) if call.op == S.FINAL and not thing else None
+            on = f"@default U{library[1]};" if library else self.t.thing(frame.thing) if not thing else self.said(frame, thing)
             self.steps[-1] += f"!{quoted(self.call)}({on}" + "".join("|" + ("!" if (self.call, k) in ANSWERS else self.said(frame, x)) for k, x in enumerate(x for x in call.subs if not self._about_a_list(x))) + ")"
 
     def fields(self, struct_path):
@@ -384,6 +389,7 @@ class Asker:
         self.a.make_default = self._default
         self.a.make_new, self.a.is_actor = self._new, self.w.is_actor
         self.t = self.f.t
+        self.f.met = self.met
 
     def say(self, *cells):
         self.out.write("\t".join(map(str, cells)) + "\n")
@@ -409,7 +415,8 @@ class Asker:
             nodes = {m[1] for p in chain for of in self.b.of(p).variables.values() for v in of if (m := re.match(r"AnimGraphNode_(\w+?)_[0-9A-F]{32}$", v[0]))}
             self.say("carries", len(scripts), "|".join(chain[1:]), " ".join(sorted(nodes & MEETS_WORLD)) or "touches nothing")
         try:
-            self.standing, self.others, self.made_of, self.sits_on = [], {}, set(), ""
+            self.standing, self.others, self.made_of, self.sits_on = [], {}, set(chain), ""
+            self.f.paths.clear()
             if native == "ALevelScriptActor":
                 placed = self.place(package)
             made = self.w.thing(native, package)
@@ -450,6 +457,12 @@ class Asker:
         self.t.names = before
         a.release(mark)
 
+    def met(self, blueprint):
+        """Says once for each class asked about that the scripts of another one are needed too."""
+        if blueprint not in self.made_of:
+            self.made_of.add(blueprint)
+            self.say("makes", "|".join(self.w.cooked.chain(blueprint)))
+
     def _default(self, cls):
         """Makes the default object of a class, when ARK's code first asks for it. It goes with the class now asked about."""
         a, at = self.a, cls + self.a.default_at
@@ -467,15 +480,21 @@ class Asker:
             raise
         a.set(cls, "UClass", "ClassDefaultObject", made)
         self.t.names[made] = "default " + name
+        # What a script reads of it is there on both sides, and is told where every run that sees it starts from.
+        if name.startswith("/"):
+            try:
+                self.met(name)
+                self.tell_state("default " + name, made, self.b.native_class(self.w.cooked.native(name)), name)
+            except FAULTS as e:
+                self.say("without", "default " + name, reason(e))
 
     def _new(self, cls):
         """An object a script makes, with its parts knowing whose they are."""
         a = self.a
         made, name = self.w.new(cls), a.class_names[cls]
         blueprint = name if name[0] == "/" else ""
-        if blueprint and blueprint not in self.made_of:
-            self.made_of.add(blueprint)
-            self.say("makes", "|".join(self.w.cooked.chain(blueprint)))
+        if blueprint:
+            self.met(blueprint)
         self.furnish("new", made, self.b.native_class(self.w.cooked.native(name)) if blueprint else name, blueprint)
         self.parts.pop(made, None)
         return made
@@ -893,6 +912,11 @@ class Asker:
         try:
             size = a.get(function, "UFunction", "ParmsSize")
             parms = a.alloc(max(size, 16), note="parameters")
+            # Whoever calls it hands it structs as their own constructors leave them.
+            for name, kind, count, marks, _ in self.b.of(self.package).variables.get(start, ()):
+                if marks & PARM and kind == "StructProperty":
+                    prop = self.b.named(f"{start}.{name}")
+                    a.call("UScriptStruct::InitializeScriptStruct", a.get(prop, "UStructProperty", "Struct"), parms + self.t.prop(prop)["offset"], count)
             for k, (where, name, prop, v, _) in enumerate(case):
                 p = self.t.prop(prop)
                 at = (parms if where == "p:" else self.thing) + p["offset"]
@@ -937,15 +961,15 @@ def reason(e):
     return re.sub(r"0x[0-9a-f]{6,}", lambda m: m[0] if os.environ.get("PLAIN") else "an address", first.replace("\t", " "))[:220]
 
 
-def scripts_by_class(origin="ARK"):
-    """`{(package, C++ class): [script]}`, as `ark-server-list` lists them. A moving body's blueprint has nothing in place of the
+def scripts_by_class():
+    """`{(package, C++ class): [script]}`, as `ark-server-list` lists them, ARK's and the mods' alike. A moving body's blueprint has nothing in place of the
     scripts: all it carries is asked (`carried`)."""
     out, at = {}, None
     for line in LIST.read_text().splitlines():
         if line[0] == "@":
-            package, native, of = line[1:].split("\t")
-            at = out.setdefault((package, native), []) if of == origin else None
-        elif line[0] not in "#-" and at is not None:
+            package, native, _ = line[1:].split("\t")
+            at = out.setdefault((package, native), [])
+        elif line[0] not in "#-":
             at.append(line.split("\t")[0])
     moving = {re.sub(r" \(.*", "", line.split("\t")[1]) for line in SEEN.read_text().splitlines() if line.startswith("moving picture\t/") and "AnimBlueprintGeneratedClass" in line}
     return {**{of: scripts for of, scripts in out.items() if of[0] not in moving}, **{(package, ""): None for package in moving}}

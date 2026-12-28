@@ -1,0 +1,30 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "a calm wild Dodo walks where its own wander tree sends it" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Trees", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        let .Some(dodo) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        let ai = srv.spawn_wild_dino(dodo, Vec3.zero(), -1.0e9f32, 10i32, 0.0f32)
+        assert srv.creature_trees.species.contains(srv.gameplay.species_id[ai].to_u64())
+        let (x, y) = (srv.actors.px[ai], srv.actors.py[ai])
+        let furthest = 0.0f32
+        for _ in 0..900u64 {
+            srv.tick_count += 1u64
+            srv.step_creature_trees(1.0f32 / 30.0f32)
+            let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 1.0f32 / 30.0f32, srv.tick_count, srv.multipliers, srv.played_survivors())
+            srv.run_creature_scripts(1.0f32 / 30.0f32)
+            let (dx, dy) = (srv.actors.px[ai] - x, srv.actors.py[ai] - y)
+            furthest = std.f32.max(furthest, dx * dx + dy * dy)
+        }
+        assert srv.creature_trees.walks > 0u64 && furthest > 10000.0f32
+        // Once something stirs it, the tree stops and lets the older brain act.
+        srv.gameplay.ai_state[ai] = AI_STATE_FLEE
+        srv.gameplay.ai_state_timer[ai] = 5.0f32
+        srv.tick_count += 1u64
+        srv.step_creature_trees(1.0f32 / 30.0f32)
+        assert !srv.creature_trees.runs.contains(srv.script_key(ai))
+        assert srv.gameplay.ai_state[ai] == AI_STATE_FLEE
+    }
+}

@@ -14,6 +14,7 @@ from ark_image import BASE, HEAP, HEAP_SIZE, XMM, Unanswered
 from engine_calls import construct
 import engine_calls
 from native_program import Program
+from native_ranges import byte_range
 from native_calls import Calls
 from native_outside import Outside
 from script_questions import WHOLE, quoted
@@ -267,6 +268,7 @@ class Ask:
         a, sig = self.a, self.sig
         self.labels = {self.obj: "this"} if self.obj else {}
         self.buffers = {}
+        self.offsets = {}
         self.ret = 0
         if sig.result != "void" and not width(sig.result):
             n = self.size(sig.result)
@@ -304,7 +306,18 @@ class Ask:
             if not t.endswith("*"):
                 continue
             kind = t[:-1].strip()
-            if self.obj and kind in bases:
+            if kind == "void":
+                slot = i + int(self.sig.member) + int(bool(self.ret))
+                extent = byte_range(self.p, self.start, self.end, slot)
+                if extent:
+                    offset, n = extent
+                    base = a.alloc(offset+n, note="pointer argument", zero=False)
+                    a.write(base+offset, bytes(n))
+                    self.offsets[i] = offset
+                    self.buffers[i] = (base+offset, f"unsigned char data[{n}]", n)
+                    self.roots[base] = f"arg{i}"
+                    given[i] = base
+            elif self.obj and kind in bases:
                 given[i] = self.obj
             elif self.obj and kind == "UClass" and self.kind in a.classes:
                 given[i] = a.classes[self.kind]
@@ -323,6 +336,13 @@ class Ask:
                 self.roots[at] = f"arg{i}"
                 given[i] = at
         return given
+
+    def buffer(self, i):
+        at, kind, n = self.buffers[i]
+        value = self.aggregate(kind, self.a.read(at, n))
+        if i in self.offsets:
+            return f"(Bytes Offset={self.offsets[i]},Data={value})"
+        return value
 
     def run(self, args):
         """Unused registers and stack space are not inputs to a C++ function."""
@@ -361,14 +381,13 @@ class Ask:
         self.trace.reset()
         self.outside.reset()
         self.labels = self.roots.copy()
-        buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]}
+        buffers = {i: b for i, b in self.buffers.items() if args[i] == b[0]-self.offsets.get(i, 0)}
         before, given = [self.binding], [self.obj] if self.obj else []
         if self.ret:
             given.append(self.ret)
         for i, (t, v) in enumerate(zip(self.sig.params, args)):
             if i in buffers:
-                at, kind, n = self.buffers[i]
-                before.append(self.aggregate(kind, a.read(at, n)))
+                before.append(self.buffer(i))
             else:
                 before.append(self.describe(t, v))
             if t in ("float", "double") and len(given) < 4:
@@ -393,7 +412,7 @@ class Ask:
             calls = self.trace.heard
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}
-            outputs = {i: self.aggregate(t, a.read(at, n)) for i, (at, t, n) in buffers.items()}
+            outputs = {i: self.buffer(i) for i in buffers}
         finally:
             self.active = False
             a._start_over(mark, [], [])
@@ -441,7 +460,7 @@ class Ask:
         a = self.a
         self.budget = 30000
         r, size, sig = self.p.body(name)
-        self.sig, self.kind = sig, name.rsplit("::", 1)[0]
+        self.sig, self.kind = sig, sig.owner or name.rsplit("::", 1)[0]
         if sig.member and not a.layouts.known(self.kind):
             self.kind = self.kind.replace("___ptr64", "").replace("_*", " *").replace("_>", " >")
         self.start, self.end = BASE+r, BASE+r+size
@@ -449,7 +468,7 @@ class Ask:
         self.binding = ("exec" if sig.member else "exec-static") if native else ("member" if sig.member else "static")
         # A constructor is asked on fresh storage. Ordinary methods need a constructed receiver.
         method = name.rsplit("::", 1)[-1]
-        building = sig.member and method == self.kind.rsplit("::", 1)[-1]
+        building = sig.member and (sig.constructor or method == self.kind.rsplit("::", 1)[-1])
         try:
             self.obj = self.instance(self.kind) if sig.member and not building else 0
             return self.batch(r, size, building)

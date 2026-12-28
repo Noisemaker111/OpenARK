@@ -812,7 +812,7 @@ priv fn call_plain_native(mut host: ArkNativeHost, id: ObjectId, lower: str, arg
             .None
         }
         "hidebufffromhud" => {
-            if host.is_a(id, "PrimalBuff") { return host.plain_read(id, "bHideBuffFromHUD", .Bool(false)) }
+            if host.is_a(id, "PrimalBuff") { return .Some(.Some(.Bool(host.hides_from_hud(id)))) }
             .None
         }
         "init" => {
