@@ -139,3 +139,24 @@ test "a creature at rest loses the buffs that ask for that, and only a buff of i
     host.creature_rests(rex, false)
     assert !host.held_flag(given[1], "bWasStasised")
 }
+
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0), ResetClientBuffTick, GetBuffTickClientDeltaTime
+test "a buff's clock for players' games starts with it, takes the slower range on a server, and a script can reset it" {
+    let host = ArkNativeHost.new()
+    host.is_dedicated_server = true
+    host.world_time = 50.0
+    host.last_delta_seconds = 0.125f32
+    let rex = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    buff_class(mut host, "Buff_Clock_C", [("bUseBuffTickClient", .Bool(true)), ("bUseRemoteClientTick", .Bool(true)), ("BuffTickClientMinTime", .Float(1.0f32)), ("BuffTickClientMaxTime", .Float(1.0f32)), ("BuffTickRemoteClientMinTime", .Float(4.0f32)), ("BuffTickRemoteClientMaxTime", .Float(4.0f32))])
+    let .Some(buff) = host.add_buff("Buff_Clock_C", rex, .None, .None) else { assert false; return }
+    assert host.held_time(buff, "LastBuffTickTimeClient") == 50.0
+    assert host.held_time(buff, "NextBuffTickTimeClient") == 54.0
+    host.world_time = 60.0
+    let given: Vec<Value> = [.Float(-1.0f32), .Float(-1.0f32)]
+    let _ = host.call_native(.Some(buff), .None, "ResetClientBuffTick", mut given) catch { e => { assert false; return } }
+    assert host.held_time(buff, "LastBuffTickTimeClient") == 60.0
+    assert host.held_time(buff, "NextBuffTickTimeClient") == 61.0
+    let nothing: Vec<Value> = []
+    let step = host.call_native(.Some(buff), .None, "GetBuffTickClientDeltaTime", mut nothing) catch { e => { assert false; return } }
+    assert step == .Some(.Float(0.125f32))
+}
