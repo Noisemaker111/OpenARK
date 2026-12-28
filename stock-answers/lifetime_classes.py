@@ -27,11 +27,31 @@ class Lifetime:
         self.hook = a.uc.hook_add(unicorn.UC_HOOK_MEM_READ, self.read, begin=self.obj,
                                   end=self.obj + len(self.original) - 1)
         a.uc.ctl_flush_tb()
+        self.content = cooked.Cooked()
+        self.class_pointer = a.blueprint_class
+        a.blueprint_class = self.link_class
         self.out = a.alloc(16)
         self.native = self.ask()
 
     def close(self):
         self.a.uc.hook_del(self.hook)
+        self.a.blueprint_class = self.class_pointer
+
+    def link_class(self, path):
+        # TSubclassOf::Get checks IsChildOf even when the pointer is non-null.
+        # The last parent must be the UClass registered by the program itself.
+        if not path.startswith("/Game/"):
+            return self.class_pointer(path)
+        self.content.all_here(path)
+        native = self.content.native(path)
+        symbols = ["Z_Construct_UClass_" + letter + native for letter in "UA"]
+        symbol, = [s for s in symbols if s in self.a.by_name]
+        parent = self.a.call(symbol)
+        for package in reversed(self.content.chain(path)):
+            cls = self.class_pointer(package)
+            self.a.set(cls, "UClass", "SuperStruct", parent)
+            parent = cls
+        return parent
 
     def read(self, uc, access, addr, size, value, user):
         self.reads.add((addr - self.obj, size))
