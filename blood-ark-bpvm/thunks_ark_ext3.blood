@@ -73,9 +73,12 @@ pub fn call_ark_ext3_thunk(
             .Some(.Str(std.text.from_utf8_lossy(out.view_of())))
         }
         "spawnactordeferred" => {
-            let cls = class_arg_name(arg_at(args, 1))
-            let tf = arg_at(args, 2).as_transform()
-            let id = host.spawn_actor_with_transform(if cls.is_empty() { "Actor" } else { cls }, tf, .None)
+            // @derived ShooterGameServer.pdb UVictoryCore::SpawnActorDeferred (UClass, UObject, FVector, FRotator, AActor* Owner, APawn* Instigator, bool)
+            let cls = class_arg_name(arg_at(args, 0))
+            if cls.is_empty() || eq_ignore_ascii_case(cls, "None") { return .Some(.Some(.Object(.None))) }
+            let id = host.spawn_actor_at(cls, arg_at(args, 2).as_vector(), arg_at(args, 4).as_object())
+            host.set_actor_rotation(id, arg_at(args, 3).as_rotator())
+            host.keep(id, "Instigator", .Object(arg_at(args, 5).as_object()))
             .Some(.Object(.Some(id)))
         }
         "finishspawning" => {
@@ -144,7 +147,7 @@ pub fn call_ark_ext3_thunk(
         }
 
         // --- APrimalStructure / Container / CropPlot / Inventory / UPrimalItem ---
-        "getstructurecolorvalue" | "getitemcustomcolor" => .Some(.Struct {
+        "getitemcustomcolor" => .Some(.Struct {
             type_name: "LinearColor",
             fields: [
                 StructFieldEntry { name: "R", val: .Float(1.0f32) },
@@ -229,7 +232,8 @@ pub fn call_ark_ext3_thunk(
             .None
         }
         "getchildcomponent" => .Some(.Object(.None))
-        "getdeepwaterstartz" => .Some(.Float(-14000.0f32))
+        // @derived ShooterGameServer.pdb ADayCycleManager::GetDeepWaterStartZ_Implementation APrimalWorldSettings DefaultDeepWaterStartZ
+        "getdeepwaterstartz" => .Some(.Float(host.held_or(host.singleton_world_settings, "DefaultDeepWaterStartZ", -34600.0f32)))
         "getoverlappedactornum" => .Some(.Int(0i32))
         // @derived ShooterGameServer.pdb UKismetMathLibrary::execAdd_VectorFloat (0x29cc570)
         "add_vectorfloat" => {

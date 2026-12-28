@@ -321,12 +321,21 @@ fn passed_by() -> Vec<PassedBy> {
         PassedBy { value: "APrimalStructure::SpawnEmitter", why: puff.clone(), shown_by: placed.clone() },
         PassedBy { value: "APrimalStructure::SpawnEmitterLocationOffset", why: puff.clone(), shown_by: placed.clone() },
         PassedBy { value: "APrimalStructure::SpawnEmitterRotationOffset", why: puff.clone(), shown_by: placed.clone() },
+        // Asked through ITargetableInterface (slot 0x108) by three makers of effects. The first turns back on a server, the second
+        // is a call to players' games. The climbing pick (`UBiomeZoneVolumeEffectUtility::SpawnImpactEffect`) does ask on a server:
+        // it picks one of nine actors (`/Game/Aberration/WeaponClimbingPick`), none of which is ever sent to anybody, as an actor is
+        // not until its class says so, and whose script only draws and plays a sound.
+        PassedBy {
+            value: "APrimalTargetableActor::TargetableDamageFXDefaultPhysMaterial", why: "it only picks which effect of a hit is drawn and heard, and no player is told of one made on a server",
+            shown_by: [("AShooterImpactEffect::SpawnImpactEffects", NO_HIT_EFFECT_ON_A_SERVER), ("UBiomeZoneVolumeEffectUtility::SpawnImpactEffect", "local_2c8 = param_3->SpawnActors[local_2c0].Class;"), ("AActor::AActor", "this->bReplicates = 0;")].to_vec(),
+        },
     ].to_vec()
 }
 
 const NO_PIECES_ON_A_SERVER: str = "if ((local_e88 == (UDestructibleMesh *)0x0) ||\n     (iVar7 = AActor::IsActorTickAllowed((AActor *)this), iVar7 == 1)) goto LAB_140a73a3f;"
 const NO_PIECES_TO_COLLIDE: str = "            iVar2 = AActor::IsActorTickAllowed((AActor *)this);\n            if (iVar2 != 1) {"
 const NO_PUFF_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this);\n  if (iVar3 == 1) {\n    return;\n  }\n  this->bDidSpawnEffects = '\\x01';"
+const NO_HIT_EFFECT_ON_A_SERVER: str = "(iVar5 = AActor::IsActorTickAllowed((AActor *)param_1), iVar5 == 1)) {\n    return (UParticleSystemComponent *)0x0;"
 const NO_PARTS_ON_A_SERVER: str = "iVar3 = AActor::IsActorTickAllowed((AActor *)this->ParentHarvestingComponent), iVar3 != 1)) {"
 const ROOT_ON_A_SERVER: str = "USceneComponent::AttachTo(local_3e8,local_350,(FName)0x0,SnapToTarget,false);\n  }\n  else {"
 
@@ -339,6 +348,8 @@ pub fn passed_reason(value: str) -> str {
 
 /// Fails when ARK's code no longer shows why a value is passed by.
 pub fn check_passed_rule(dir: str, functions: Vec<StockFunction>) needs { std.sys.Fs } fails { ReadFault } {
+    let pieces = piece_grounds()
+    for i in 0..pieces.len() { if !body_named(dir, functions, pieces[i].0)?.contains(pieces[i].1) { fail ReadFault { what: "${pieces[i].0} does not hold ${pieces[i].1}: the rule for items' pieces has no ground" } } }
     let all = passed_by()
     for i in 0..all.len() {
         for k in 0..all[i].shown_by.len() {
@@ -355,6 +366,41 @@ pub fn leave_out_passed(mut entries: Vec<ContentEntry>) {
         let rest = Vec.new<str>()
         for n in 0..entries[i].names.len() { if passed_reason(entries[i].names[n]).is_empty() { rest.push(entries[i].names[n].clone()) } }
         if rest.len() == entries[i].names.len() { continue }
+        if rest.is_empty() { entries[i].left_out = NOTHING_SET.clone() }
+        entries[i].names = move rest
+    }
+}
+
+/// The stock code that shows a dedicated server hangs a piece of an item on somebody only when the piece is marked for it, and
+/// that asking for one it did not hang gives nothing. The skins on an item go through the item's own `AddAttachments`.
+fn piece_grounds() -> Vec<(str, str)> {
+    [
+        ("AActor::IsActorTickAllowed", "return 1;"),
+        ("UPrimalItem::AddAttachments", "if (((iVar7 != 1) || ((char)local_1230 != '\\0')) ||\n               ((*(uint *)(plVar20 + 4) >> 9 & 1) != 0)) {"),
+        ("UPrimalItem::AddAttachments", "if ((this->bCanBuildStructures == 0) || ((*(uint *)(plVar20 + 4) & 1) == 0)) {"),
+        ("UPrimalItem::GetItemAttachmentInfos", "if (((iVar7 == 1) && (this->bCanBuildStructures == 0)) && (this->bForceDediAttachments == 0)) {\n    return;"),
+        ("UPrimalItem::GetAttachedComponent", "(((iVar2 = AActor::IsActorTickAllowed(local_60), iVar2 == 1 &&"),
+    ].to_vec()
+}
+
+/// The items whose pieces only players' games make.
+pub fn hanging_unseen(classes: Vec<ClassFacts>) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for i in 0..classes.len() { if classes[i].hangs_unseen { let _ = out.insert(classes[i].package.clone()) } }
+    out
+}
+
+/// Takes from an item the pieces a dedicated server never hangs, with what those pieces set: an item has no other parts.
+fn leave_out_pieces(mut entries: Vec<ContentEntry>, bases: Map<str, str>, unseen: Set<str>) {
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if e.kind != "item" || !e.left_out.is_empty() || !unseen.contains(e.key) { continue }
+        let rest = Vec.new<str>()
+        for n in 0..e.names.len() {
+            let at = e.names[n].find("::") catch { NotFound => e.names[n].len() }
+            let piece = at < e.names[n].len() && (lists_pieces(e.names[n][at + 2u64..e.names[n].len()].clone()) || descends(bases, e.names[n][0u64..at].clone(), "UActorComponent"))
+            if !piece { rest.push(e.names[n].clone()) }
+        }
         if rest.is_empty() { entries[i].left_out = NOTHING_SET.clone() }
         entries[i].names = move rest
     }
@@ -630,13 +676,14 @@ pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fi
     }
     leave_out_unraised(mut out, c.bases, parent_packages(c.classes, c.bases))
     leave_out_idle(mut out)
+    leave_out_pieces(mut out, c.bases, hanging_unseen(c.classes))
     leave_out_passed(mut out)
     out
 }
 
 /// The kept list under the rules as they are now, for a machine without ARK's 17 GB of content. A rule can only take
 /// away here: what an older rule left out comes back when the list is made anew.
-pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, deciders: Vec<str>, parents: Map<str, str>, native_names: Set<str>, calls: Map<str, Set<str>>) -> Vec<ContentEntry> {
+pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, deciders: Vec<str>, parents: Map<str, str>, native_names: Set<str>, calls: Map<str, Set<str>>, unseen: Set<str>) -> Vec<ContentEntry> {
     let out = Vec.with_capacity<ContentEntry>(k.entries.len())
     let own: Set<str> = Set.new()
     for i in 0..k.entries.len() { if k.entries[i].kind == "script" && k.entries[i].left_out.is_empty() && drawn_reason(k.entries[i].name()).is_empty() { let _ = own.insert(k.entries[i].name()) } }
@@ -661,6 +708,7 @@ pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, de
     }
     leave_out_unraised(mut out, bases, parents)
     leave_out_idle(mut out)
+    leave_out_pieces(mut out, bases, unseen)
     leave_out_passed(mut out)
     out
 }

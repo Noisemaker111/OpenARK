@@ -570,7 +570,7 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
     srv.peers[pi].status_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "PlayerCharacterStatus", .None)
     srv.peers[pi].inv_comp_guid = srv.guid_cache.get_or_assign_static(char_guid, "PrimalInventory1", .None)
     srv.inventories[ai].inv_guid = srv.peers[pi].inv_comp_guid
-    srv.inventories[ai].seed_stock_survivor_defaults()
+    srv.give_survivor_items(ai)
     srv.gameplay.gave_items[ai] = 0u8
 
     srv.actors.px[ai] = pt.x
@@ -586,7 +586,10 @@ priv fn ArkServer.possess_new_pawn(mut srv: ArkServer, pi: u64, ai: u64, pt: Vec
 
     srv.end_spectating_state(pi)
     let first = srv.creating.remove(ai)
-    srv.rise(ai, first)
+    // BeginPlay calls IsFirstPlayerSpawn with the new pawn's still-null Controller.
+    // The first-spawn notification below comes later, during possession.
+    // @derived ShooterGameServer.pdb AShooterCharacter::BeginPlay (0x00b08090 + 0x14ed)
+    srv.rise(ai, false)
     srv.spawn_own_pawn(pi, ai, srv.survivor_name(pi), first)
     // @derived ShooterGameServer.pdb AShooterPlayerController::SetPawn, AShooterPlayerState::ClearTribe
     if first {

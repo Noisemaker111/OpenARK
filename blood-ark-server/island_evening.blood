@@ -365,6 +365,7 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     let roots = find_ark_content_roots("")
     if roots.content_root.is_empty() { fail nerr("ARK_DIR must contain the cooked Island") }
     srv.load_creation_colors(roots)
+    srv.load_survivor_items(roots)
     let defaults = load_pawn_cdo_colors(roots)
     let layout = build_shooter_character_layout()
     for i in 0..defaults.len() { let _ = layout.set_by_name(mut c.body, look_prop(i), .Float { v: defaults[i] }) }

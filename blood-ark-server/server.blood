@@ -109,6 +109,7 @@ pub struct ArkServer {
     pub species_stats: SpeciesStatTable
     pub multipliers: GameplayMultipliers
     pub item_guids: SurvivalItemGuidRegistry
+    pub survivor_items: Option<Vec<SurvivorItem>>
     pub struct_guids: StructureGuidRegistry
     pub event_guids: WorldEventGuidRegistry
     pub foliage: FoliageHarvestGrid
@@ -478,6 +479,7 @@ pub fn ArkServer.new(
         species_stats: move species_stats,
         multipliers: GameplayMultipliers.stock(),
         item_guids: move item_guids,
+        survivor_items: .None,
         struct_guids: move struct_guids,
         event_guids: move event_guids,
         foliage: FoliageHarvestGrid.empty(),
