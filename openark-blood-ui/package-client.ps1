@@ -47,8 +47,10 @@ $origLoc = Get-Location
 try {
     Set-Location $BuildDir
     Write-Host "==> blood-ark-client with $(& blood --version)"
-    & blood pkg fetch
-    if ($LASTEXITCODE -ne 0) { throw "blood pkg fetch failed with exit code $LASTEXITCODE" }
+    # The client's lock can trail the compiler: 0.0.19 has no Windows release, and a newer compiler refuses its
+    # lock. Refresh the official libraries to the compiler's own tag, in this build mirror only.
+    & blood pkg update
+    if ($LASTEXITCODE -ne 0) { throw "blood pkg update failed with exit code $LASTEXITCODE" }
     $built = Join-Path $BuildDir "blood-ark-client.exe"
     if (Test-Path $built) { Remove-Item -Force $built }
     & blood build --release -o blood-ark-client.exe
