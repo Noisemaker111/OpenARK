@@ -118,7 +118,18 @@ class Outside:
         arg = str(src & 255) if fill else frame.describe("void *", src)
         label = quoted(name) + f"({frame.describe('void *', dst)},{arg},{n})"
         frame.trace.heard.append(">" + label)
-        key = name, n, src & 255 if fill else a.read(src, n) if n else b""
+        source = src & 255 if fill else a.read(src, n) if n else b""
+        if name.endswith("!strncpy"):
+            # The existing CRT service reads a C string. Only invoke it for a
+            # complete string inside the checked span. Ignore padding on input.
+            if n and b"\0" not in source:
+                raise Unanswered("truncated CRT string " + name)
+            if not n:
+                return dst
+            source = source.partition(b"\0")[0]
+            if src < dst+n and dst < src+len(source)+1:
+                raise Unanswered("overlapping CRT string copy")
+        key = name, n, source
         if key not in self.transfers:
             result = handler(a)
             if result != dst:
@@ -141,7 +152,7 @@ class Outside:
 
             def run(a, name=name, old=old):
                 if frame.active:
-                    if old and name in ("MSVCR120!memcpy", "MSVCR120!memmove", "MSVCR120!memset"):
+                    if old and name in ("MSVCR120!memcpy", "MSVCR120!memmove", "MSVCR120!memset", "MSVCR120!strncpy"):
                         return self.transfer(frame, name, old)
                     return self.reply(frame, name)
                 if old is None:

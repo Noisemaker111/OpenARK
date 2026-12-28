@@ -95,6 +95,9 @@ def decode(data, slots=False):
             mode = (attributes >> 5) & 7
             if mode not in (0, 1, 4) or attributes & 31 != 12:
                 raise Unanswered("non-x64 pointer or pointer to member")
+            if base >= low and record(base)[1] == 0x1008:  # pointer to LF_PROCEDURE
+                _, result, params, _, _ = procedure(base)
+                return result + " (" + ",".join(params) + ")" + (" *" if not mode else " &")
             return spelling(base) + (" *" if not mode else " &")
         if leaf in (0x1504, 0x1505, 0x1506, 0x1507):  # class, structure, union, enum
             start = at + (16 if leaf == 0x1507 else 12 if leaf == 0x1506 else 20)
