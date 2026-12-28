@@ -1949,6 +1949,7 @@ pub fn encode_cooked_static_mesh_uasset(
     for i in 0u64..ARK_MAX_STATIC_MESH_LODS {
         push_f32(mut body, if i == 0u64 { 1.0f32 } else { 0.0f32 })
     }
+    push_i32(mut body, 0i32) // No SpeedTree wind follows
 
     let empty_bulk: Vec<u8> = []
     wrap_single_export_uasset("StaticMesh", object_name, body.view_of(), empty_bulk.view_of())
