@@ -25,7 +25,8 @@ Without a name it also writes two tables for other programs, next to `answers/` 
 2. Change the Blood function `answer_like_ark` (`blood-ark-server/stock_answers.blood`) calls for it.
 3. Run it again until no answers differ.
 
-`answers/` is what ARK said: never edit it.
+`answers/` is what ARK said: never edit it. An input of eight digits is one of ARK's floats, bit for bit; any other is a
+word or a whole number.
 
 ## To add a function
 

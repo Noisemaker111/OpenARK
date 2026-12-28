@@ -8,7 +8,6 @@ from place_questions import CONTROLLER, SURVIVOR, SURVIVOR_PACKAGE, Body, brain_
 from questions import family
 from world import DINO
 
-WALKING, SWIMMING, FLYING = 1, 4, 5
 DESIRE = "APrimalDinoAIController::GetTargetingDesire"
 DINOS = "/Game/PrimalEarth/Dinos/"
 # A player's team is their own number, all above fifty thousand.
@@ -62,8 +61,7 @@ def targets(w, rows):
     others, as_they_were = cast(w, ground, nearby, [name for name, _ in TARGETS if name != "itself"])
 
     def stands(body, x):
-        mode = FLYING if body.kind == DINO and a.get(body.who, DINO, "bIsFlyerDino") else WALKING
-        a.set(body.moves, body.moves_kind, "MovementMode", mode)
+        body.moves_by("Flying" if body.kind == DINO and a.get(body.who, DINO, "bIsFlyerDino") else "Walking")
         body.put(x, 0.0, body.half + 2.15)
 
     def one(package):
@@ -137,7 +135,7 @@ def find_target(w, rows):
             raise Unanswered("a swimmer: no water is laid yet")
         brain = brain_of(hunter, package)
         wild_team(w, hunter.who)
-        a.set(hunter.moves, hunter.moves_kind, "MovementMode", FLYING if a.get(hunter.who, DINO, "bIsFlyerDino") else WALKING)
+        hunter.moves_by("Flying" if a.get(hunter.who, DINO, "bIsFlyerDino") else "Walking")
         hunter.put(0.0, 0.0, 0.0)
         far = a.get(brain, CONTROLLER, "NaturalTargetingRange")
         gates = [float(a.get(brain, CONTROLLER, g)) for g in GATES] + [float(a.get(hunter.who, DINO, g)) for g in ("bIsBigDino", "bIsFlyerDino")]
@@ -148,7 +146,7 @@ def find_target(w, rows):
             asked, around = [*gates], []
             for name, part, (x, y), up in scene:
                 body = others[name]
-                a.set(body.moves, body.moves_kind, "MovementMode", FLYING if name == "Ptero" else WALKING)
+                body.moves_by("Flying" if name == "Ptero" else "Walking")
                 body.put(far * part * x, far * part * y, float(up))
                 nearby.add(body, body.package)
                 around.append(body)
