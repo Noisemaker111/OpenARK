@@ -1316,7 +1316,7 @@ test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, and /
                     std.sys.write_text("/srv/ark/private.json", "{\"game\":{\"admin_password\":\"SecretAdmin\"}}")?
                     std.sys.write_text("/srv/ark/server.json", "{\"maps\":[\"TheIsland\"],\"run\":[\"TheIsland\"]}")?
                     let shown = c.server_file()?
-                    assert shown.body == "{\"base\":null,\"file\":{\"maps\":[\"TheIsland\"],\"run\":[\"TheIsland\"]}}"
+                    assert shown.body == "{\"base\":null,\"file\":{\"maps\":[\"TheIsland\"],\"run\":[\"TheIsland\"]},\"live\":null,\"refused\":null}"
 
                     // 5. /api/events SSE stream: 401 signed out, 200 text/event-stream signed in or Bearer
                     assert (try c.events_stream(.None, .None, .None)) is .Err(http.ClientError.Response { status: 401u16, .. })

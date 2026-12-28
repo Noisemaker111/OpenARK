@@ -1,0 +1,216 @@
+namespace openark_panel
+
+// ---------- the box follows main ----------
+
+priv const FOLLOW_KEY: str = "ed2011180a0a08efcfd236172b779aed2e496d41d39343035b96847ebca6d267"
+
+/// Two builds signed by `tools/server-build.ts`'s own rule with a key made for this test: (version, pointer, players' manifest).
+priv fn signed_builds() -> Vec<(str, str, str)> {
+    [
+        ("v0.1.26", "{\"build\":\"{\\\"version\\\":\\\"v0.1.26\\\",\\\"commit\\\":\\\"abc1026\\\",\\\"sha256\\\":\\\"35d79ac10e204d926ba12713b5c916e7b68fb6023e29ebb28e9379dc58032128\\\"}\",\"sig\":\"45f2bc47cdad76f13e332fa393eb455ad1b0ee1bc24213fb25de268c956acc738bd5502a094cd7ed638ab2748d5ddf0ef1a1bc6274ad73845d68d81d707b9106\"}", "{\"version\":1026,\"sha256\":\"ac42fc5b31ecacb19ef1a3fdbdb9ed656bce704b357dff3315227fd1e17ed77b\",\"size\":15,\"abi\":1,\"min_loader\":1,\"built_at\":1798436716,\"note\":\"n\",\"sig\":\"b63ea38cc27da26dc817fbb550f6c4ccb3ee2a3a702be8b5eb5f47779d34f5331b8586c6790722ee61e8b37a86196810888c6fbd18633ab6c915bc2a6491200d\",\"url\":\"/api/client/payload/v/1026/dll\"}"),
+        ("v0.1.27", "{\"build\":\"{\\\"version\\\":\\\"v0.1.27\\\",\\\"commit\\\":\\\"abc1027\\\",\\\"sha256\\\":\\\"5d5c2a86f4f6126300d238cffd5c1403cd4003e31fb7a0460a8082b9e8bfe1c3\\\"}\",\"sig\":\"c405beb01365f130c3f6bc275745cc65cc3eda2a0d47cd867a3a98fb15f9cc73539acd6ea9c8716b3569eb6b92365216caf595328c411078a5aa4c093a018a03\"}", "{\"version\":1027,\"sha256\":\"42702be58456150effd5c70ca013e1e2d10a9c7c3f39eee5f84e34cb930ee5ff\",\"size\":15,\"abi\":1,\"min_loader\":1,\"built_at\":1798436716,\"note\":\"n\",\"sig\":\"eeca047479c38055c6f15836d35e0d36ae8b047606512fedd5f476b8d20c442421b3b6787ca83db0d5638a482e487a20156d4cfdc1e9270a399075831e50170b\",\"url\":\"/api/client/payload/v/1027/dll\"}"),
+        ("v0.1.28", "{\"build\":\"{\\\"version\\\":\\\"v0.1.28\\\",\\\"commit\\\":\\\"abc1028\\\",\\\"sha256\\\":\\\"8d3c3aed1ee7cf489a1a1e482430e21b5947a430cb4411406667e6f2fde6840c\\\"}\",\"sig\":\"968337f025b0e4ffce6899433f4a12ccb03429e05da12cb54e420cde7af83313e0cdaef5a6e29e3f979aa2e980b4df5376cfadbbce13d904c6c6632013783b07\"}", "{\"version\":1028,\"sha256\":\"275ff441a0f92a2e8702d701717b4bcc3a74bedf536ecdf4396cea36a910e970\",\"size\":15,\"abi\":1,\"min_loader\":1,\"built_at\":1798436716,\"note\":\"n\",\"sig\":\"54176c39cb61f18f523c64b07836c40d448c227fcb16de0d9eebb6a85f481b4b5685595ec0ad0fd16e663ffa54d195b33e9896d5a02af6a0517fa356d4d0530a\",\"url\":\"/api/client/payload/v/1028/dll\"}"),
+    ]
+}
+
+/// A box with one running map: `systemctl`, `curl`, `tar` and `ark` do to the files what the real ones do.
+priv fn box_program(cmd: std.sys.Command) -> std.sys.Output needs { std.sys.Fs } {
+    let code: u8 = 0u8
+    let out: str = ""
+    let args = std.text.join(cmd.args, " ")
+    let done: Option<()> = try {
+        if cmd.program == "systemctl" {
+            if args.contains("is-active") {
+                code = if args.contains("TheIsland") { 0u8 } else { 3u8 }
+            } else if args.contains("restart ark-panel") {
+                std.sys.write_text("/proc/77/exe", std.sys.Fs.read_text("/srv/ark/bin/openark-panel")?)?
+            } else if args.contains("MainPID") {
+                out = "77\n"
+            }
+        } else if cmd.program == "curl" {
+            if args.contains("server/build.json") {
+                out = std.sys.Fs.read_text("/github/build.json")?
+            } else if args.contains("server/openark-server-v") {
+                std.sys.write_text(cmd.args[6u64], std.sys.Fs.read_text("/github/archive")?)?
+            } else if std.sys.Fs.read_text("/proc/77/exe")?.contains("mute") {
+                code = 7u8
+            }
+        } else if cmd.program == "tar" {
+            let _ = put_tree("/github/tree", cmd.args[3u64]) catch { _ => 0u64 }
+        } else if cmd.program.ends_with("bin/ark") && cmd.args[0u64] == "promote" {
+            let map = "/srv/ark/maps/TheIsland"
+            if std.sys.Fs.read_text(cmd.args[3u64])?.contains("crashes") {
+                std.sys.write_text("$map/last-rollback.json", "{\"ts_unix\":1798400000,\"reason\":\"the map crashed\"}")?
+                out = "PROMOTE HALTED on TheIsland: the map crashed\n"
+                code = 1u8
+            } else {
+                for l in [("arkfix", 3u64), ("livemods", 5u64)] {
+                    let (name, at) = l
+                    std.sys.write_text("$map/lib$name.so", std.sys.Fs.read_text(cmd.args[at])?)?
+                    std.sys.write_text("$map/$name-loaded.json", "{\"ok\":true,\"sha256\":\"${file_hash(cmd.args[at])}\"}")?
+                }
+            }
+        }
+    }
+    if done is .None {
+        code = 99u8
+    }
+    std.sys.Output { status: std.sys.Exit.Code { code: code }, stdout: out, stderr: "" }
+}
+
+priv layer BoxPrograms: std.sys.Process needs { std.sys.Fs } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } { box_program(cmd) }
+    fn self_path() -> str fails { std.sys.IoError } { "" }
+    fn pid() -> u32 { 1u32 }
+    fn kill(_pid: u64, _sig: i32) fails { std.os.Errno } { () }
+    fn ignore_sigpipe() { () }
+    fn exit(_code: u8) { () }
+}
+
+/// The same box, where a build's own program puts it on as `openark-panel put-on` does.
+priv layer BoxAndPutOn: std.sys.Process needs { std.sys.Process, std.sys.Fs, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } {
+    fn run_status(cmd: std.sys.Command) -> std.sys.Output fails { std.sys.IoError } {
+        if cmd.args.is_empty() || cmd.args[0u64] != "put-on" {
+            return box_program(cmd)
+        }
+        match (try put_on(Taking { ark_dir: "/srv/ark", dir: cmd.args[1u64].clone(), back: false })) {
+            .Ok(line) => std.sys.Output { status: std.sys.Exit.Code { code: 0u8 }, stdout: line, stderr: "" },
+            .Err(e) => std.sys.Output { status: std.sys.Exit.Code { code: 1u8 }, stdout: "", stderr: e.message },
+        }
+    }
+    fn self_path() -> str fails { std.sys.IoError } { "" }
+    fn pid() -> u32 { 1u32 }
+    fn kill(_pid: u64, _sig: i32) fails { std.os.Errno } { () }
+    fn ignore_sigpipe() { () }
+    fn exit(_code: u8) { () }
+}
+
+/// GitHub names build `n`; `library` and `website` are what is in its files.
+priv fn github_builds(n: u64, library: str, website: str, hatch: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let (version, pointer, manifest) = signed_builds()[n].clone()
+    let _ = try std.sys.Fs.remove_tree("/github")
+    for f in [
+        ("build.json", pointer.clone()),
+        ("archive", "archive $version"),
+        ("tree/bin/openark-panel", website.clone()),
+        ("tree/bin/ark", "ark $version"),
+        ("tree/bin/arkswarm", "arkswarm $version"),
+        ("tree/lib/libarkfix.so", library.clone()),
+        ("tree/lib/liblivemods.so", "livemods $version"),
+        ("tree/site/index.html", "page $version"),
+        ("tree/mods/999000095.mod", "mod $version"),
+        ("tree/mods/999000095/PrimalGameData.uasset", "books $version"),
+        ("tree/client/ark-payload.dll", "payload $version"),
+        ("tree/client/ark-payload.manifest.json", manifest.clone()),
+        ("tree/server.json", "{\"version\":\"latest\",\"maps\":[\"TheIsland\",\"Ragnarok\"],\"run\":[\"TheIsland\"],\"mods\":[],\"settings\":{\"Game.ini|/script/shootergame.shootergamemode|EggHatchSpeedMultiplier\":\"$hatch\"}}"),
+    ] {
+        put_text(f.0, f.1)?
+    }
+}
+
+priv fn put_text(name: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = if name.starts_with("/") { name.clone() } else { "/github/$name" }
+    if (try std.path.parent(path)) is .Ok(dir) {
+        std.sys.Fs.make_dir_all(dir)?
+    }
+    std.sys.write_text(path, text)?
+}
+
+priv fn outcome(r: Result<str, CmdFail>) -> str {
+    match r {
+        .Ok(line) => line.clone(),
+        .Err(e) => e.message.clone(),
+    }
+}
+
+priv fn said(path: str) -> str needs { std.sys.Fs } { read_opt_text(path) ?? "" }
+
+test "a merge reaches the box by itself, and a build that does not hold goes back by itself" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live, RconExecMock } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_798_400_000_000_000_000i64 })
+        let map = "/srv/ark/maps/TheIsland"
+        put_text("/srv/ark/private.json", "{\"ark_dir\":\"/srv/ark\",\"game\":{\"session_name\":\"Test\",\"admin_password\":\"SecretAdmin\",\"port\":7777}}")?
+        put_text("/srv/ark/server.json", "{\"maps\":[\"TheIsland\",\"Ragnarok\"],\"run\":[\"TheIsland\"],\"mods\":[],\"settings\":{\"Game.ini|/script/shootergame.shootergamemode|EggHatchSpeedMultiplier\":\"40.0\"}}")?
+        put_text("/srv/ark/server-base.json", said("/srv/ark/server.json"))?
+        for f in [("bin/openark-panel", "website 0"), ("bin/ark", "ark 0"), ("bin/arkswarm", "arkswarm 0"), ("panel-static/dist/index.html", "page 0"), ("panel-static/dist/old.js", "old"), ("maps/TheIsland/libarkfix.so", "arkfix 0"), ("maps/TheIsland/liblivemods.so", "livemods 0"), ("maps/Ragnarok/libarkfix.so", "arkfix 0")] {
+            put_text("/srv/ark/${f.0}", f.1)?
+        }
+        put_text("/srv/ark/client/loader.json", "{\"pubkey\":\"$FOLLOW_KEY\"}")?
+        put_text("/proc/77/exe", "website 0")?
+        game_holds_everything("TheIsland")?
+        let settings = "$map/live-settings.kv"
+        let .Some(start) = read_cluster_file("/srv/ark")? else { assert false; return }
+        put_text(settings, live_settings_text(start, "TheIsland"))?
+
+        provide { BoxPrograms, JobBoardMem, AuditTrailMem("/srv/ark"), JobRunnerInline } { provide { BoxAndPutOn } {
+            // GitHub's newest build: every part of it is on, and a player's game is told of the new files.
+            github_builds(1u64, "arkfix 27", "website 27", "120.0")?
+            let first = try follow("/srv/ark")
+            assert outcome(first) == "v0.1.27 is live"
+            assert said("$map/libarkfix.so") == "arkfix 27" && said("/srv/ark/maps/Ragnarok/libarkfix.so") == "arkfix 27"
+            assert said("/proc/77/exe") == "website 27" && said("/srv/ark/bin/ark") == "ark v0.1.27"
+            assert said("/srv/ark/panel-static/dist/index.html") == "page v0.1.27" && said("/srv/ark/panel-static/dist/old.js") == ""
+            assert said("/srv/ark/server/ShooterGame/Content/Mods/999000095.mod") == "mod v0.1.27"
+            assert vu64(jparse(said("/srv/ark/client/payload-latest.json")), "version") == .Some(1027u64)
+            assert said(settings).contains("EggHatchSpeedMultiplier=120")
+            assert follow("/srv/ark")? == "v0.1.27 is live"
+            let .Some(c) = read_cluster_file("/srv/ark")? else { assert false; return }
+            assert build_differences(c).is_empty() && vstr(build_note("/srv/ark", "live"), "commit") == .Some("abc1027")
+            assert server_file_json("/srv/ark").encode().contains("abc1027")
+
+            // The map does not hold the next one: everything is as it was, players' files too, and it is not tried again.
+            github_builds(2u64, "arkfix 28 crashes", "website 28", "1.0")?
+            let bad = try follow("/srv/ark")
+            let .Err(e) = bad else { assert false; return }
+            assert e.message.contains("v0.1.28 went back to v0.1.27") && e.message.contains("the map crashed")
+            assert said("$map/libarkfix.so") == "arkfix 27" && said("/proc/77/exe") == "website 27"
+            assert said("/srv/ark/panel-static/dist/index.html") == "page v0.1.27" && said(settings).contains("EggHatchSpeedMultiplier=120")
+            assert follow("/srv/ark")?.contains("not tried again")
+            assert vstr(build_note("/srv/ark", "live"), "commit") == .Some("abc1027") && vstr(build_note("/srv/ark", "live"), "previous") == .Some("before")
+            let left = build_differences(c)
+            assert left.len() == 1u64 && left[0u64].game == "v0.1.27" && left[0u64].file.contains("v0.1.28, which went back")
+
+            // The website does not answer: the same way back, after the libraries were already on.
+            let _ = try std.sys.Fs.remove("/srv/ark/builds/refused.json")
+            let _ = try std.sys.Fs.remove_tree("/srv/ark/builds/v0.1.28")
+            github_builds(2u64, "arkfix 28", "website 28 is mute", "1.0")?
+            let mute = try follow("/srv/ark")
+            let .Err(m) = mute else { assert false; return }
+            assert m.message.contains("did not answer")
+            assert said("/proc/77/exe") == "website 27" && said("$map/libarkfix.so") == "arkfix 27"
+            assert vu64(jparse(said("/srv/ark/client/payload-latest.json")), "version") == .Some(1027u64)
+
+            // A build someone else signed, or one changed on the way, is never unpacked.
+            put_text("build.json", signed_builds()[0u64].1.replace("v0.1.26", "v0.1.29"))?
+            let forged = try follow("/srv/ark")
+            assert forged is .Err(_)
+            put_text("build.json", signed_builds()[0u64].1)?
+            let damaged = try follow("/srv/ark")
+            let .Err(d) = damaged else { assert false; return }
+            assert d.message.contains("arrived damaged") && !there("/srv/ark/builds/v0.1.26")
+        } }
+    }
+}
+
+test "a map that crashes on the live build later takes the whole box back" {
+    provide { std.sys.MemFs, std.sys.Clock.Test, std.sys.Random.Live, RconExecMock, BoxPrograms, JobBoardMem, AuditTrailMem("/srv/ark"), JobRunnerInline } { provide { BoxAndPutOn } {
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 1_798_400_000_000_000_000i64 })
+        put_text("/srv/ark/private.json", "{\"ark_dir\":\"/srv/ark\",\"game\":{\"session_name\":\"Test\",\"admin_password\":\"SecretAdmin\"}}")?
+        put_text("/srv/ark/server.json", "{\"maps\":[\"TheIsland\"],\"run\":[\"TheIsland\"],\"mods\":[],\"settings\":{}}")?
+        put_text("/srv/ark/client/loader.json", "{\"pubkey\":\"$FOLLOW_KEY\"}")?
+        for f in [("bin/openark-panel", "website 0"), ("bin/ark", "ark 0"), ("bin/arkswarm", "arkswarm 0"), ("panel-static/dist/index.html", "page 0"), ("maps/TheIsland/libarkfix.so", "arkfix 0"), ("maps/TheIsland/liblivemods.so", "livemods 0")] {
+            put_text("/srv/ark/${f.0}", f.1)?
+        }
+        put_text("/proc/77/exe", "website 0")?
+        game_holds_everything("TheIsland")?
+        github_builds(1u64, "arkfix 27", "website 27", "120.0")?
+        assert outcome(try follow("/srv/ark")) == "v0.1.27 is live"
+        put_text("/srv/ark/maps/TheIsland/last-rollback.json", "{\"ts_unix\":1798409999,\"reason\":\"crashed twice\"}")?
+        std.sys.Clock.Test.advance(std.time.Duration { ns: 10_000_000_000_000i64 })
+        let back = try follow("/srv/ark")
+        let .Err(e) = back else { assert false; return }
+        assert e.message.contains("v0.1.27 went back to before") && e.message.contains("crashed twice")
+        assert said("/proc/77/exe") == "website 0" && said("/srv/ark/maps/TheIsland/libarkfix.so") == "arkfix 0"
+        assert follow("/srv/ark")?.contains("not tried again")
+    } }
+}

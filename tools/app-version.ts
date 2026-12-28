@@ -3,7 +3,7 @@
 // compares release tags against it, so the two can never differ.
 //
 //   bun tools/app-version.ts            prints APP_VERSION (vX.Y.Z)
-//   bun tools/app-version.ts --newer    the same, and fails unless it is newer than every release tag (publishing)
+//   bun tools/app-version.ts --newer    the same, and fails unless it is newer than every release and payload tag (publishing)
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { latestReleaseTag, parseVersionTag } from "./openark-ops.ts";
@@ -28,9 +28,9 @@ if (import.meta.main) {
   const root = resolve(import.meta.dir, "..");
   const tag = appVersion(root);
   if (process.argv.includes("--newer")) {
-    const git = Bun.spawnSync(["git", "tag", "--list", "v*"], { cwd: root });
+    const git = Bun.spawnSync(["git", "tag", "--list", "v*", "payload-v*"], { cwd: root });
     if (git.exitCode !== 0) throw new Error(`git tag failed: ${git.stderr.toString().trim()}`);
-    requireNewerThanReleased(tag, latestReleaseTag(git.stdout.toString().split(/\r?\n/)));
+    requireNewerThanReleased(tag, latestReleaseTag(git.stdout.toString().split(/\r?\n/).map((t) => t.replace(/^payload-/, ""))));
   }
   console.log(tag);
 }

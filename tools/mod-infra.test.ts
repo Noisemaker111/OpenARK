@@ -3,7 +3,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkCookedMod, checkModInfra, lockedOutBy, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
+import { checkCookedMod, checkModInfra, MANIFEST_FILE, parseManifest } from "./mod-infra.ts";
 import { buildBlueprintUasset, parseAssetRef, type PropValue } from "../ark-render/tools/mod/uasset.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -23,9 +23,6 @@ describe("mod infra", () => {
   });
 
   test("listing a built-in mod players cannot get yet fails", () => {
-    const mods = parseManifest(real(MANIFEST_FILE));
-    expect(lockedOutBy(mods, ["999000095"], 1022)).toHaveLength(1);
-    expect(lockedOutBy(mods, ["999000095"], 1023)).toEqual([]);
     expect(failing("blood/panel/settings.blood", "check_builtin_mods(c, new)?", "")).toEqual(["mod-infra:client-lockstep"]);
   });
 

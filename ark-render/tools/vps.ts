@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|staging|release|bench-testmap|stream-origin|stream-service|ship|live|panel|info|cpu-priority|deploy|cmd|exec|mux>`.
+// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|staging|release|bench-testmap|stream-origin|stream-service|live|info|cpu-priority|deploy|cmd|exec|mux>`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
@@ -88,7 +88,6 @@ import {
 import { cmdCpuPriority } from "./vps/cpu-priority.ts";
 import { cmdDino, cmdEvents } from "./vps/events.ts";
 import { cmdLive } from "./vps/live.ts";
-import { cmdPanel } from "./vps/panel.ts";
 import { cmdProfileLive } from "./vps/profile-live.ts";
 import { cmdContext, cmdWeb, hasTscBin, suggestVerifyCommands } from "./vps/web.ts";
 
@@ -264,14 +263,8 @@ if (import.meta.main) {
     case "deploy":
       cmdDeploy(rest);
       break;
-    case "ship":
-      // One ship command, whichever way it is typed.
-      process.exit(await Bun.spawn([process.execPath, resolve(import.meta.dir, "../../tools/ship.ts"), ...rest], { stdout: "inherit", stderr: "inherit" }).exited);
     case "live":
       await cmdLive(rest);
-      break;
-    case "panel":
-      await cmdPanel(rest);
       break;
     case "bench-testmap":
       await cmdBenchTestmap(rest);

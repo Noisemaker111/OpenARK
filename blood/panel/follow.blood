@@ -1,0 +1,544 @@
+namespace openark_panel
+
+// The box follows main. GitHub builds every merge into one signed archive (`tools/server-build.ts`): the website, the map
+// tool, the two server libraries, the built-in mods, the players' files and `server.json`. `follow` runs every minute, and
+// when GitHub names another build it fetches it, puts it on with everyone playing, and looks at the running game. A build
+// that does not hold goes back to the one before it and is not tried again. Nothing is compiled here.
+
+priv const SERVER_BUILDS: str = "https://github.com/Noisemaker111/OpenARK/releases/download/server"
+/// Long enough for a changeover of every map with players on.
+priv const PUT_ON_WITHIN_S: u64 = 2400u64
+priv const LIBRARIES: [str; 2] = ["libarkfix.so", "liblivemods.so"]
+
+/// One build as GitHub names it.
+@derive(Eq, Show)
+pub struct Build {
+    pub version: str,
+    pub commit: str,
+    pub sha256: str,
+}
+
+pub fn builds_dir(ark_dir: str) -> str { std.path.join(ark_dir, "builds") }
+
+priv fn build_dir(ark_dir: str, version: str) -> str { std.path.join(builds_dir(ark_dir), version) }
+
+/// `live.json`, `refused.json` and `newest.json`: what runs, what went back and why, and what GitHub names now.
+pub fn build_note(ark_dir: str, name: str) -> std.json.Value needs { std.sys.Fs } { jparse(read_opt_text(std.path.join(builds_dir(ark_dir), "$name.json")) ?? "") }
+
+priv fn write_note(ark_dir: str, name: str, v: std.json.Value) needs { std.sys.Fs } fails { CmdFail } {
+    let path = std.path.join(builds_dir(ark_dir), "$name.json")
+    write_text_atomic(path, v.encode()) catch { _ => fail cmd_fail(500u16, "could not write $path") }
+}
+
+/// `vX.Y.Z` and nothing else: it becomes a folder name and part of an address.
+pub fn is_version(v: str) -> bool {
+    if !v.starts_with("v") || v.len() > 24u64 {
+        return false
+    }
+    let parts = v[1u64..v.len()].clone().split(".")
+    if parts.len() != 3u64 {
+        return false
+    }
+    for i in 0u64..3u64 {
+        if parts[i].is_empty() || parts[i].len() > 6u64 {
+            return false
+        }
+        for j in 0u64..parts[i].len() {
+            let b = parts[i].byte(j)
+            if b < 48u8 || b > 57u8 {
+                return false
+            }
+        }
+    }
+    true
+}
+
+/// The build GitHub names, once its signature holds.
+pub fn read_build(text: str, key: str) -> Build fails { CmdFail } {
+    let outer = jparse(text)
+    let body = vstr(outer, "build") ?? ""
+    if !signed_by("openark-server-build-v1\n$body", vstr(outer, "sig") ?? "", key) {
+        fail cmd_fail(502u16, "GitHub's newest build is not signed by us")
+    }
+    let v = jparse(body)
+    let b = Build { version: vstr(v, "version") ?? "", commit: vstr(v, "commit") ?? "", sha256: vstr(v, "sha256") ?? "" }
+    if !is_version(b.version) || b.sha256.len() != 64u64 {
+        fail cmd_fail(502u16, "GitHub's newest build has no version or hash")
+    }
+    b
+}
+
+priv fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false } }
+
+priv fn file_hash(path: str) -> str needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return "" }
+    hex_lower_32(std.crypto.sha256(bytes.view_of()))
+}
+
+/// Every file under `dir`, as paths from it. None when it is not there.
+priv fn files_under(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let todo: Vec<str> = [""]
+    while !todo.is_empty() {
+        let at = todo.pop() catch { std.NotFound { .. } => break }
+        let entries = std.sys.Fs.list(std.path.join(dir, at)) catch { std.sys.IoError { .. } => continue }
+        for i in 0u64..entries.len() {
+            let rel = if at.is_empty() { entries[i].name.clone() } else { "$at/${entries[i].name}" }
+            if entries[i].kind == std.sys.FileKind.Dir {
+                todo.push(rel)
+            } else {
+                out.push(rel)
+            }
+        }
+    }
+    out
+}
+
+/// Replaces `to` in one step, so a program or a map reading it sees the old file or the new one.
+priv fn put_file(from: str, to: str) needs { std.sys.Fs } fails { CmdFail } {
+    let tmp = "$to.new"
+    let done = try {
+        if (try std.path.parent(to)) is .Ok(parent) {
+            std.sys.Fs.make_dir_all(parent)?
+        }
+        let _ = std.sys.Fs.copy_file_with(from, tmp, std.sys.CopyOptions {})?
+        std.sys.Fs.rename(tmp, to)?
+    }
+    if done is .Err(_) {
+        fail cmd_fail(500u16, "could not write $to")
+    }
+}
+
+/// Makes `to` hold exactly the files of `from`, and says how many changed. Writes only those.
+priv fn put_tree(from: str, to: str) -> u64 needs { std.sys.Fs } fails { CmdFail } {
+    let want = files_under(from)
+    let changed: u64 = 0u64
+    for i in 0u64..want.len() {
+        let (a, b) = (std.path.join(from, want[i]), std.path.join(to, want[i]))
+        if file_hash(a) != file_hash(b) {
+            put_file(a, b)?
+            changed += 1u64
+        }
+    }
+    let have = files_under(to)
+    for i in 0u64..have.len() {
+        if !want.contains(have[i]) {
+            std.sys.Fs.remove(std.path.join(to, have[i])) catch { std.sys.IoError { .. } => fail cmd_fail(500u16, "could not remove an old file under $to") }
+            changed += 1u64
+        }
+    }
+    changed
+}
+
+priv fn tool(program: str, args: Vec<str>, within_s: u64, what: str) -> str needs { std.sys.Process } fails { CmdFail } {
+    let r = run_tool(program, args, within_s)
+    if r.code != 0i64 {
+        let said = "${r.stdout}\n${r.stderr}".trim().lines()
+        let last = if said.len() > 3u64 { said.slice(said.len() - 3u64, said.len()) } else { said }
+        let lines: Vec<str> = []
+        for i in 0u64..last.len() {
+            lines.push(last[i].trim())
+        }
+        fail cmd_fail(502u16, "$what failed: ${if said.is_empty() { "exit ${std.text.show(r.code)}, no reason given" } else { std.text.join(lines, " / ") }}")
+    }
+    r.stdout
+}
+
+/// What puts a build on. Kept apart from `follow`, because the build's own program does it.
+pub struct Taking {
+    pub ark_dir: str,
+    pub dir: str,
+    /// Going back to a build that ran before: its players' files replace newer ones.
+    pub back: bool,
+}
+
+/// The website, the map tool and the site's files. Only the website restarts; it waits for a map job that runs in it.
+priv fn put_website_on(t: Taking) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { CmdFail } {
+    let bins = files_under(std.path.join(t.dir, "bin"))
+    let changed = put_tree(std.path.join(t.dir, "site"), std.path.join(t.ark_dir, "panel-static/dist"))?
+    for i in 0u64..bins.len() {
+        let (from, to) = (std.path.join(t.dir, "bin/${bins[i]}"), std.path.join(t.ark_dir, "bin/${bins[i]}"))
+        if file_hash(from) != file_hash(to) {
+            put_file(from, to)?
+            changed += 1u64
+        }
+    }
+    let want = file_hash(std.path.join(t.dir, "bin/openark-panel"))
+    if changed == 0u64 && website_runs(want) {
+        return
+    }
+    let _ = tool("systemctl", ["--no-ask-password", "restart", "ark-panel"], 930u64, "restarting the website")?
+    for _i in 0u64..60u64 {
+        if website_runs(want) {
+            return
+        }
+        std.sys.Clock.sleep(std.time.Duration { ns: 500_000_000i64 })
+    }
+    fail cmd_fail(502u16, "the new website did not answer within 30 s")
+}
+
+priv fn website_runs(want: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let pid = run_tool("systemctl", ["show", "-p", "MainPID", "--value", "ark-panel"], 10u64).stdout.trim()
+    if pid.is_empty() || pid == "0" || file_hash("/proc/$pid/exe") != want {
+        return false
+    }
+    run_tool("curl", ["-sf", "-m", "5", "-o", "/dev/null", "http://127.0.0.1:8080/api/auth/info"], 10u64).code == 0i64
+}
+
+/// Both server libraries: checked against the game's program without starting it, then swapped into each running map (or a
+/// changeover with its players on), an empty map first. `ark promote` puts a map back by itself when it does not hold.
+priv fn put_libraries_on(t: Taking, c: Cluster) needs { std.sys.Fs, std.sys.Process } fails { CmdFail } {
+    let lib = std.path.join(t.dir, "lib")
+    let ark = std.path.join(t.dir, "bin/ark")
+    let (arkfix, livemods) = (std.path.join(lib, LIBRARIES[0u64]), std.path.join(lib, LIBRARIES[1u64]))
+    let _ = tool(ark, ["gate", "verify", "all", "--arkfix", arkfix.clone(), "--livemods", livemods.clone()], 120u64, "checking the server libraries")?
+    let running = running_maps(c)
+    if !running.is_empty() {
+        let _ = tool(ark, ["promote", "all", "--arkfix", arkfix, "--livemods", livemods, "--maps", std.text.join(running, ","), "--by", "follow"], PUT_ON_WITHIN_S, "changing the server libraries")?
+    }
+    // What a stopped or a new map starts with.
+    for i in 0u64..LIBRARIES.len() {
+        let from = std.path.join(lib, LIBRARIES[i])
+        put_file(from, std.path.join(t.ark_dir, "bin/${LIBRARIES[i]}"))?
+        for m in 0u64..c.maps.len() {
+            let map = c.maps[m].map
+            if !running.contains(map) && there(cl_map_dir(c, map)) {
+                put_file(from, std.path.join(cl_map_dir(c, map), LIBRARIES[i]))?
+            }
+        }
+    }
+}
+
+/// The built-in mods' files. Each mod's folder ends up exactly as the build has it; other mods are not touched.
+priv fn put_mods_on(t: Taking) needs { std.sys.Fs } fails { CmdFail } {
+    let from = std.path.join(t.dir, "mods")
+    let to = std.path.join(t.ark_dir, "server/ShooterGame/Content/Mods")
+    let entries = std.sys.Fs.list(from) catch { std.sys.IoError { .. } => return }
+    for i in 0u64..entries.len() {
+        let (a, b) = (std.path.join(from, entries[i].name), std.path.join(to, entries[i].name))
+        if entries[i].kind == std.sys.FileKind.Dir {
+            let _ = put_tree(a, b)?
+        } else if file_hash(a) != file_hash(b) {
+            put_file(a, b)?
+        }
+    }
+}
+
+priv fn modified_ns(path: str) -> i64 needs { std.sys.Fs } {
+    let s = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => return 0i64 }
+    s.modified.ns
+}
+
+/// The build's mods this map loaded before their files last changed.
+priv fn stale_mods(t: Taking, c: Cluster, map: str) -> Vec<str> needs { std.sys.Fs } {
+    let content = std.path.join(t.ark_dir, "server/ShooterGame/Content/Mods")
+    let dir = cl_map_dir(c, map)
+    let pid_path = std.path.join(dir, "child.pid")
+    let shown = (read_opt_text(std.path.join(dir, "live-mods-shown.kv")) ?? "").lines()
+    let this_run = shown.contains("pid=${(read_opt_text(pid_path) ?? "").trim()}")
+    let listed = cl_mods(c)
+    let out: Vec<str> = []
+    for i in 0u64..listed.len() {
+        let files = files_under(std.path.join(t.dir, "mods/${listed[i]}"))
+        let newest: i64 = modified_ns(std.path.join(content, "${listed[i]}.mod"))
+        for f in 0u64..files.len() {
+            let at = modified_ns(std.path.join(content, "${listed[i]}/${files[f]}"))
+            newest = if at > newest { at } else { newest }
+        }
+        let read_at = modified_ns(pid_path)
+        for s in 0u64..shown.len() {
+            let mark = "${listed[i]}.at_ms="
+            if this_run && shown[s].starts_with(mark) {
+                let ms = std.num.parse_u64(shown[s][mark.len()..shown[s].len()].trim()) catch { _ => 0u64 }
+                let at = ms.to_i64() * 1_000_000i64
+                read_at = if at > read_at { at } else { read_at }
+            }
+        }
+        if !files.is_empty() && newest > read_at {
+            out.push(listed[i].clone())
+        }
+    }
+    out
+}
+
+/// Running maps show the new files of a mod they already loaded, and tell their players' games to do the same.
+priv fn show_mods(t: Taking, c: Cluster) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { CmdFail } {
+    let running = running_maps(c)
+    for i in 0u64..running.len() {
+        let ids = stale_mods(t, c, running[i])
+        if ids.is_empty() {
+            continue
+        }
+        let dir = cl_map_dir(c, running[i])
+        let id = "f${std.text.show(std.sys.Clock.wall().ns)}"
+        let req = std.path.join(dir, "live-mod-reload.req")
+        write_text_atomic(req, "$id ${std.text.join(ids, ",")}\n") catch { _ => fail cmd_fail(500u16, "could not write $req") }
+        let answer = for _n in 0u64..240u64 {
+            let v = jparse(read_opt_text(std.path.join(dir, "live-mod-reload.res")) ?? "")
+            if vstr(v, "id") == .Some(id.clone()) {
+                break v
+            }
+            std.sys.Clock.sleep(std.time.Duration { ns: 250_000_000i64 })
+        } else {
+            let _ = try std.sys.Fs.remove(req)
+            jobj([("error", jstr("no answer within 60 s"))])
+        }
+        if vbool(answer, "ok") != .Some(true) {
+            fail cmd_fail(502u16, "${cl_title(c, running[i])} still shows the old mod files: ${vstr(answer, "error") ?? "no reason given"}")
+        }
+    }
+}
+
+/// The players' files, from the maps and to older loaders.
+priv fn put_players_files_on(t: Taking) needs { std.sys.Fs } fails { CmdFail } {
+    let client = std.path.join(t.ark_dir, "client")
+    let .Some(manifest) = read_opt_text(std.path.join(t.dir, "client/ark-payload.manifest.json")) else { return }
+    let want = vu64(jparse(manifest), "version") ?? 0u64
+    let have = vu64(jparse(read_opt_text(std.path.join(client, "payload-latest.json")) ?? ""), "version") ?? 0u64
+    if want > have || (t.back && want < have) {
+        let _ = publish_payload(client, manifest, std.path.join(t.dir, "client/ark-payload.dll"))?
+    }
+}
+
+/// The build's `server.json`. A value the game refused before this build is reported, and does not send the build back.
+priv fn put_settings_on(t: Taking) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
+    let file = jparse(read_opt_text(std.path.join(t.dir, SERVER_FILE)) ?? "")
+    let .Some(c) = read_cluster_file(t.ark_dir)? else { fail cmd_fail(500u16, "this box has no server file") }
+    let before = differences(c)
+    let who = Who { name: "main", role: "Owner", rank: 3u8 }
+    let said = match (try server_apply(c, jobj([("file", file)]), who)) {
+        .Ok(_) => "",
+        .Err(e) => {
+            // 502: saved, and a map does not hold it all. Anything else was not saved.
+            if e.status != 502u16 {
+                fail e
+            }
+            let .Some(now) = read_cluster_file(t.ark_dir)? else { fail e }
+            let after = differences(now)
+            for i in 0u64..after.len() {
+                let old = for j in 0u64..before.len() {
+                    if before[j].map == after[i].map && before[j].what == after[i].what {
+                        break true
+                    }
+                } else {
+                    false
+                }
+                if !old {
+                    fail e
+                }
+            }
+            e.message
+        }
+    }
+    let jobs = JobBoard.snapshot()
+    for i in 0u64..jobs.len() {
+        if !jobs[i].ok {
+            let last = if jobs[i].log.is_empty() { "" } else { jobs[i].log[jobs[i].log.len() - 1u64].clone() }
+            fail cmd_fail(502u16, "${jobs[i].name} failed: $last")
+        }
+    }
+    said
+}
+
+/// Puts one build on, in the order that keeps players playing: nothing asks for a file before it is there.
+pub fn put_on(t: Taking) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
+    let .Some(c) = read_cluster_file(t.ark_dir)? else { fail cmd_fail(500u16, "this box has no server file") }
+    put_libraries_on(t, c)?
+    put_website_on(t)?
+    put_mods_on(t)?
+    put_players_files_on(t)?
+    let said = put_settings_on(t)?
+    let .Some(now) = read_cluster_file(t.ark_dir)? else { fail cmd_fail(500u16, "this box has no server file") }
+    show_mods(t, now)?
+    let wrong = library_differences(now, file_hash(std.path.join(t.dir, "lib/libarkfix.so")), file_hash(std.path.join(t.dir, "lib/liblivemods.so")))
+    if !wrong.is_empty() {
+        fail cmd_fail(502u16, "${cl_title(now, wrong[0u64].map)} runs ${wrong[0u64].what} ${wrong[0u64].game}, not ${wrong[0u64].file}")
+    }
+    said
+}
+
+/// Running maps whose game has another library loaded, by what the library itself says.
+priv fn library_differences(c: Cluster, arkfix: str, livemods: str) -> Vec<Difference> needs { std.sys.Fs, std.sys.Process } {
+    let out: Vec<Difference> = []
+    let running = running_maps(c)
+    let want: [(str, str); 2] = [("arkfix", arkfix.clone()), ("livemods", livemods.clone())]
+    for i in 0u64..running.len() {
+        for l in 0u64..want.len() {
+            let (name, hash) = want[l].clone()
+            let got = vstr(jparse(read_opt_text(std.path.join(cl_map_dir(c, running[i]), "$name-loaded.json")) ?? ""), "sha256") ?? ""
+            if got != hash {
+                out.push(Difference { map: running[i].clone(), what: name, file: short(hash), game: if got.is_empty() { "unknown" } else { short(got) }, fix: "build" })
+            }
+        }
+    }
+    out
+}
+
+priv fn short(hash: str) -> str { if hash.len() > 8u64 { hash[0u64..8u64].clone() } else { hash.clone() } }
+
+/// Where what runs is not the build `server.json` asks for. Empty on a box that does not follow main.
+pub fn build_differences(c: Cluster) -> Vec<Difference> needs { std.sys.Fs, std.sys.Process } {
+    let live = build_note(c.ark_dir, "live")
+    let .Some(version) = vstr(live, "version") else { return [] }
+    let out: Vec<Difference> = []
+    let newest = vstr(build_note(c.ark_dir, "newest"), "version") ?? version.clone()
+    let asked = vstr(c.doc, "version") ?? "latest"
+    let want = if is_version(asked) { asked } else { newest }
+    if want != version {
+        let refused = build_note(c.ark_dir, "refused")
+        let why = if vstr(refused, "version") == .Some(want.clone()) { ", which went back: ${vstr(refused, "why") ?? ""}" } else { "" }
+        out.push(Difference { map: "all", what: "version", file: "$want$why", game: version, fix: "build" })
+    }
+    let libs = library_differences(c, vstr(live, "arkfix") ?? "", vstr(live, "livemods") ?? "")
+    for i in 0u64..libs.len() {
+        out.push(libs[i].clone())
+    }
+    out
+}
+
+/// Keeps what runs now as a build of its own, so the first build taken has something to go back to.
+priv fn keep_what_runs(ark_dir: str, c: Cluster, new: str) needs { std.sys.Fs, std.sys.Process } fails { CmdFail } {
+    let dir = build_dir(ark_dir, "before")
+    let bins = files_under(std.path.join(new, "bin"))
+    for i in 0u64..bins.len() {
+        put_file(std.path.join(ark_dir, "bin/${bins[i]}"), std.path.join(dir, "bin/${bins[i]}"))?
+    }
+    let running = running_maps(c)
+    let from = if running.is_empty() { std.path.join(ark_dir, "bin") } else { cl_map_dir(c, running[0u64]) }
+    for i in 0u64..LIBRARIES.len() {
+        put_file(std.path.join(from, LIBRARIES[i]), std.path.join(dir, "lib/${LIBRARIES[i]}"))?
+    }
+    let _ = put_tree(std.path.join(ark_dir, "panel-static/dist"), std.path.join(dir, "site"))?
+    let content = std.path.join(ark_dir, "server/ShooterGame/Content/Mods")
+    let mods = std.sys.Fs.list(std.path.join(new, "mods")) catch { std.sys.IoError { .. } => [] }
+    for i in 0u64..mods.len() {
+        let (a, b) = (std.path.join(content, mods[i].name), std.path.join(dir, "mods/${mods[i].name}"))
+        if mods[i].kind == std.sys.FileKind.Dir {
+            let _ = put_tree(a, b)?
+        } else if there(a) {
+            put_file(a, b)?
+        }
+    }
+    put_file(std.path.join(ark_dir, SERVER_FILE), std.path.join(dir, SERVER_FILE))?
+    let latest = std.path.join(ark_dir, "client/payload-latest.json")
+    if vu64(jparse(read_opt_text(latest) ?? ""), "version") is .Some(v) {
+        put_file(latest, std.path.join(dir, "client/ark-payload.manifest.json"))?
+        put_file(std.path.join(ark_dir, "client/payloads/v${std.text.show(v)}.dll"), std.path.join(dir, "client/ark-payload.dll"))?
+    }
+}
+
+/// Fetches and unpacks a build. Its folder appears whole or not at all.
+priv fn fetch_build(ark_dir: str, b: Build) needs { std.sys.Fs, std.sys.Process } fails { CmdFail } {
+    let dir = build_dir(ark_dir, b.version)
+    if there(dir) {
+        return
+    }
+    let tmp = "$dir.new"
+    let archive = "$tmp/build.tar.gz"
+    let _ = try std.sys.Fs.remove_tree(tmp)
+    std.sys.Fs.make_dir_all(tmp) catch { std.sys.IoError { .. } => fail cmd_fail(500u16, "could not create $tmp") }
+    let _ = tool("curl", ["-sSfL", "--retry", "3", "-m", "600", "-o", archive.clone(), "$SERVER_BUILDS/openark-server-${b.version}.tar.gz"], 660u64, "fetching ${b.version}")?
+    if file_hash(archive) != b.sha256 {
+        fail cmd_fail(502u16, "${b.version} arrived damaged")
+    }
+    let _ = tool("tar", ["-xzf", archive.clone(), "-C", tmp.clone(), "--no-same-owner"], 120u64, "unpacking ${b.version}")?
+    let _ = try std.sys.Fs.remove(archive)
+    for need in ["bin/openark-panel", "bin/ark", "lib/libarkfix.so", "lib/liblivemods.so", "site/index.html", "client/ark-payload.dll", "client/ark-payload.manifest.json", SERVER_FILE] {
+        if !there(std.path.join(tmp, need)) {
+            fail cmd_fail(502u16, "${b.version} has no $need")
+        }
+    }
+    write_text_atomic(std.path.join(tmp, "commit"), b.commit) catch { _ => fail cmd_fail(500u16, "could not write in $tmp") }
+    std.sys.Fs.rename(tmp, dir) catch { std.sys.IoError { .. } => fail cmd_fail(500u16, "could not keep $dir") }
+}
+
+/// A map that crashed on the live build was put back by its own supervisor: when that happened, or nothing.
+priv fn crashed_since(c: Cluster, at: u64) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let running = running_maps(c)
+    for i in 0u64..running.len() {
+        let v = jparse(read_opt_text(std.path.join(cl_map_dir(c, running[i]), "last-rollback.json")) ?? "")
+        if (vu64(v, "ts_unix") ?? 0u64) > at {
+            return .Some("${cl_title(c, running[i])} went back by itself: ${vstr(v, "reason") ?? "it stopped"}")
+        }
+    }
+    .None
+}
+
+/// Remembers why, and puts the build before it on again.
+priv fn go_back(ark_dir: str, bad: str, to: str, why: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
+    write_note(ark_dir, "refused", jobj([("version", jstr(bad)), ("why", jstr(why)), ("at", jint(now_unix_s()))]))?
+    let back = try put_on(Taking { ark_dir: ark_dir.clone(), dir: build_dir(ark_dir, to), back: true })
+    // From now on a map's own way back counts against the build it is on, not the one it left.
+    let was = build_note(ark_dir, "live")
+    let kept = if vstr(was, "version") == .Some(to.clone()) { vstr(was, "previous") ?? "" } else { "" }
+    write_note(ark_dir, "live", live_note(ark_dir, to, kept))?
+    match back {
+        .Ok(_) => "$bad went back to $to: $why",
+        .Err(e) => fail cmd_fail(502u16, "$bad failed ($why), and going back to $to failed too: ${e.message}"),
+    }
+}
+
+priv fn live_note(ark_dir: str, version: str, previous: str) -> std.json.Value needs { std.sys.Fs, std.sys.Clock } {
+    let dir = build_dir(ark_dir, version)
+    jobj([
+        ("version", jstr(version)),
+        ("commit", jstr(read_opt_text(std.path.join(dir, "commit")) ?? "")),
+        ("previous", jstr(previous)),
+        ("at", jint(now_unix_s())),
+        ("arkfix", jstr(file_hash(std.path.join(dir, "lib/libarkfix.so")))),
+        ("livemods", jstr(file_hash(std.path.join(dir, "lib/liblivemods.so")))),
+    ])
+}
+
+/// One look: takes the build GitHub names when it is another one. Says what happened, and fails when a build did not hold.
+pub fn follow(ark_dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Random, RconExec, JobBoard, JobRunner, AuditTrail } fails { CmdFail } {
+    let .Some(c) = read_cluster_file(ark_dir)? else { fail cmd_fail(500u16, "this box has no server file") }
+    std.sys.Fs.make_dir_all(builds_dir(ark_dir)) catch { std.sys.IoError { .. } => fail cmd_fail(500u16, "could not create ${builds_dir(ark_dir)}") }
+    let live = build_note(ark_dir, "live")
+    let on = vstr(live, "version") ?? ""
+    let previous = vstr(live, "previous") ?? ""
+    if !previous.is_empty() {
+        if crashed_since(c, vu64(live, "at") ?? 0u64) is .Some(why) {
+            let said = go_back(ark_dir, on, previous, why)?
+            fail cmd_fail(502u16, said)
+        }
+    }
+    let asked = run_tool("curl", ["-sSfL", "-m", "30", "-H", "Cache-Control: no-cache", "$SERVER_BUILDS/build.json"], 40u64)
+    if asked.code == 22i64 && asked.stderr.contains("404") {
+        return "GitHub names no build for this server yet"
+    }
+    if asked.code != 0i64 {
+        fail cmd_fail(502u16, "could not ask GitHub for the newest build: ${asked.stderr.trim()}")
+    }
+    let text = asked.stdout
+    let b = read_build(text, signing_key_hex(std.path.join(ark_dir, "client")))?
+    if vstr(build_note(ark_dir, "newest"), "version") != .Some(b.version.clone()) {
+        write_note(ark_dir, "newest", jobj([("version", jstr(b.version)), ("commit", jstr(b.commit))]))?
+    }
+    if b.version == on {
+        return "$on is live"
+    }
+    if vstr(build_note(ark_dir, "refused"), "version") == .Some(b.version.clone()) {
+        return "${b.version} went back before and is not tried again"
+    }
+    fetch_build(ark_dir, b)?
+    let dir = build_dir(ark_dir, b.version)
+    let from = if on.is_empty() { "before" } else { on }
+    if on.is_empty() {
+        keep_what_runs(ark_dir, c, dir)?
+    }
+    // The build's own program puts it on, so a program that cannot run here never becomes the website.
+    let done = try tool(std.path.join(dir, "bin/openark-panel"), ["put-on", dir.clone()], PUT_ON_WITHIN_S + 300u64, "putting it on")
+    if done is .Err(e) {
+        fail cmd_fail(502u16, go_back(ark_dir, b.version, from, e.message)?)
+    }
+    write_note(ark_dir, "live", live_note(ark_dir, b.version, from))?
+    let kept = std.sys.Fs.list(builds_dir(ark_dir)) catch { std.sys.IoError { .. } => [] }
+    for i in 0u64..kept.len() {
+        if kept[i].kind == std.sys.FileKind.Dir && kept[i].name != b.version && kept[i].name != from {
+            let _ = try std.sys.Fs.remove_tree(std.path.join(builds_dir(ark_dir), kept[i].name))
+        }
+    }
+    let note = match done { .Ok(line) => line.trim(), .Err(_) => "" }
+    if note.is_empty() { "${b.version} is live" } else { "${b.version} is live. $note" }
+}
