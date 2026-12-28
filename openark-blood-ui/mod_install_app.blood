@@ -1,7 +1,7 @@
 namespace openark_ui
 
 // Mod installs in the app: the Mods tab's buttons, the check before a join, the worker that does
-// the work, and `OpenARK.exe mods status|install`.
+// the work.
 
 /// SteamCMD's folder and the version cache.
 pub struct ModToolDirs {
@@ -73,11 +73,11 @@ priv fn mod_present(s: AppState, id: u64) -> bool {
     status == .Installed || status == .LocalCopy || status == .UpdateAvailable
 }
 
-/// The selected server's mods that are not in the ARK folder.
+/// The mods the Play button's server needs that are not in the ARK folder.
 pub fn missing_server_mods(s: AppState) -> Vec<u64> {
     let out: Vec<u64> = []
-    if s.selected_server >= s.servers.len() { return out }
-    for id in s.servers[s.selected_server].mod_ids {
+    let .Some(i) = s.play_server() else { return out }
+    for id in s.servers[i].mod_ids {
         if !is_builtin_mod(id) && !mod_present(s, id) && !s.mods_install.done.contains(id) { out.push(id) }
     }
     out
@@ -109,8 +109,9 @@ pub fn apply_mod_install_msg(mut s: AppState, msg: ModInstallMsg) {
                 say(mut s, "Set up Tiny Install or choose your ARK folder first.", true)
                 return
             }
-            let host = s.servers[s.selected_server].host.clone()
-            let query_port = s.servers[s.selected_server].query_port
+            let .Some(i) = s.play_server() else { return }
+            let host = s.servers[i].host.clone()
+            let query_port = s.servers[i].query_port
             queue_job(mut s, ModJob { ids, host, query_port })
         }
         .Cancel => {
@@ -246,7 +247,7 @@ priv fn tool_dir(override_name: str, local_app_data: Option<str>, leaf: str) -> 
 }
 
 /// The advertised mods of a server, then any other wanted ids with no version asked.
-priv fn wanted_mods(ids: Vec<u64>, host: str, query_port: u16) -> Vec<AdvertisedMod>
+pub fn wanted_mods(ids: Vec<u64>, host: str, query_port: u16) -> Vec<AdvertisedMod>
     needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock }
 {
     let out: Vec<AdvertisedMod> = []
@@ -342,124 +343,31 @@ pub fn has_mod_install_button(s: AppState, id: u64) -> bool {
 /// The install button or its progress, on a Workshop card and the item view.
 pub fn draw_mod_install_button(s: AppState, mut v: ui.View<Msg>, id: u64) {
     if s.mods_install.active.contains(id) {
-        v.text("inst_busy", "Installing…", st_body(mut v, 11.5, ui.FACE_SEMIBOLD, c_amber()))
+        v.text("inst_busy", "Installing…", st_body(mut v, 12.5, ui.FACE_REGULAR, c_ink2()))
     } else if install_label(s, id) is .Some(label) {
         draw_small_btn(mut v, "inst", label, true, false, .ModInstall(.One(id)))
     }
 }
 
-/// The Mods page's line for a running or failed install, and the selected server's missing mods.
+/// The Mods page's line for a running or failed install, and what the server's tab still lacks.
 pub fn draw_mod_install_strip(s: AppState, mut v: ui.View<Msg>) {
-    let missing = missing_server_mods(s)
+    let missing = if s.mod_tab == .SelectedServer { missing_server_mods(s) } else { [] }
     let busy = s.mods_install.jobs > 0
     if !busy && missing.is_empty() && s.mods_install.failed.is_empty() { return }
-    v.row("mod_inst", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+    let st = v.style(ui.Style { bg: .Some(c_panel()), border: .Some(c_line()), border_w: 1.0, radius: 6.0, pad: ui.Insets { left: 14.0, top: 0.0, right: 6.0, bottom: 0.0 } })
+    v.row("mod_inst", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 10.0, align: .Center, style: st }) { mut v =>
         if busy {
-            let line = if s.mods_install.note.is_empty() { "Installing mods…" } else { s.mods_install.note.clone() }
-            v.text("mi_note", line, st_body(mut v, 12.5, ui.FACE_MEDIUM, c_cyan()))
-            draw_small_btn(mut v, "mi_cancel", "Cancel download", false, false, .ModInstall(.Cancel))
+            v.text("mi_note", if s.mods_install.note.is_empty() { "Installing mods…" } else { trunc_label(s.mods_install.note, 90) }, st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink()))
+            v.space()
+            draw_btn(mut v, "mi_cancel", "Cancel", .Neutral, .None, .ModInstall(.Cancel))
+            return
+        }
+        if !s.mods_install.failed.is_empty() {
+            v.text("mi_failed", trunc_label(s.mods_install.failed[0].why, 90), st_body(mut v, 13.0, ui.FACE_REGULAR, c_bad()))
         } else {
-            if !missing.is_empty() {
-                draw_small_btn(mut v, "mi_missing", "Install Missing (${missing.len()})", true, false, .ModInstall(.Missing))
-            }
-            if !s.mods_install.failed.is_empty() {
-                v.text("mi_failed", trunc_label(s.mods_install.failed[0].why, 110), st_body(mut v, 12.5, ui.FACE_MEDIUM, c_bad()))
-            }
+            v.text("mi_left", "${missing.len()} ${if missing.len() == 1 { "mod" } else { "mods" }} not on this PC yet. Playing downloads them too.", st_body(mut v, 13.0, ui.FACE_REGULAR, c_ink2()))
         }
+        v.space()
+        if !missing.is_empty() { draw_btn(mut v, "mi_missing", "Install missing", .Primary, .None, .ModInstall(.Missing)) }
     }
-}
-
-priv fn print_mods_line(text: str) needs { std.sys.Stdio } {
-    let bytes = std.bytes.of_str("${text}\n")
-    let _ = try { std.sys.Stdio.write_out(bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
-}
-
-/// `OpenARK.exe mods status|install [--full] [--server host:port] [--id a,b]`: the subscribed
-/// mods, plus those a server or `--id` names, in the ARK the app launches (`--full`: the full one).
-pub fn run_mods_cli(args: Vec<str>) -> u8
-    needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Stdio, WinHostSys }
-{
-    let verb = if args.len() > 1u64 { args[1u64].clone() } else { "status" }
-    if verb != "status" && verb != "install" {
-        std.sys.Stdio.eprintln("Use `OpenARK.exe mods status` or `OpenARK.exe mods install`.")
-        return 2u8
-    }
-    let local_app_data = std.sys.Env.var("LOCALAPPDATA")
-    let cfg = match resolve_config_path() {
-        .Some(p) => load_config_from(p)
-        .None => AppConfig {}
-    }
-    let det = detect_steam_install_with_override(local_app_data, cfg.custom_ark_dir)
-    let ark_dir = det.ark_dir.clone() ?? ""
-    if has_flag(args, "--full") {
-        ark_dir = ""
-        for lib in det.libraries {
-            let full = "${lib}\\steamapps\\common\\ARK"
-            if mod_path_exists("${full}\\ShooterGame\\Binaries\\Win64\\ShooterGame.exe") { ark_dir = full.clone() }
-        }
-    }
-    let dirs = mod_tool_dirs(local_app_data)
-    let .Some(tool) = dirs.steamcmd else { return 1u8 }
-    let .Some(kept) = dirs.cache else { return 1u8 }
-    if ark_dir.is_empty() {
-        std.sys.Stdio.eprintln("No ARK folder. Run `OpenARK.exe --tiny-install` or pick one in Settings.")
-        return 1u8
-    }
-    let ids: Vec<u64> = []
-    for lib in det.libraries {
-        if fs_try_read_text("${lib}\\steamapps\\workshop\\appworkshop_346110.acf") is .Some(acf) {
-            for id in subscribed_mod_ids(acf) {
-                if !ids.contains(id) { ids.push(id) }
-            }
-        }
-    }
-    let named = find_flag_value(args, "--id") ?? ""
-    for part in named.split(",") {
-        if part.trim().is_empty() { continue }
-        let .Ok(id) = validate_workshop_mod_id_str(part.trim()) else {
-            std.sys.Stdio.eprintln("Bad Workshop id '${part}'.")
-            return 2u8
-        }
-        if !ids.contains(id) { ids.push(id) }
-    }
-    let host = ""
-    let query_port: u16 = 0u16
-    if find_flag_value(args, "--server") is .Some(raw) {
-        match parse_server_address_input(raw) {
-            .Ok(address) => {
-                host = address.host.clone()
-                query_port = address.query_port
-            }
-            .Err(why) => {
-                std.sys.Stdio.eprintln(why)
-                return 2u8
-            }
-        }
-    }
-    let folders = mod_folders(ark_dir, det.libraries, det.tiny_dir, tool, kept)
-    let wanted = wanted_mods(ids, host, query_port)
-    print_mods_line("Mods in ${folders.target}")
-    if verb == "status" {
-        for m in wanted {
-            let state = if is_builtin_mod(m.id) {
-                "ships with OpenARK"
-            } else if mod_ready_at(folders.target, m.id, m.hash) {
-                "installed, ${format_bytes_compact(mod_bytes_at(folders.target, m.id))}"
-            } else if mod_installed_at(folders.target, m.id) {
-                "the server has another version"
-            } else {
-                "not installed"
-            }
-            print_mods_line("  ${m.id}  ${state}")
-        }
-        return 0u8
-    }
-    let cancel = std.sync.Atomic.new(0u64)
-    let outcome = install_mods(folders, wanted, false, |fetch: Vec<AdvertisedMod>| {
-        steamcmd_download(folders.steamcmd, fetch, cancel, 0u64, |line: str| { print_mods_line(line) })
-    }, |line: str| { print_mods_line(line) })
-    for id in outcome.installed { print_mods_line("  installed ${id}") }
-    for id in outcome.present { print_mods_line("  already installed ${id}") }
-    for f in outcome.failed { print_mods_line("  failed ${f.id}: ${f.why}") }
-    if outcome.failed.is_empty() { 0u8 } else { 1u8 }
 }

@@ -10,8 +10,6 @@ pub fn render_studio_screenshot_1080p(out_path: str) -> u8
     if !sh.is_open() { return 2u8 }
     defer sh.close()
 
-    let _ = sh.font(FACE_DISPLAY, "Bahnschrift", 3u8)
-    let _ = sh.font(FACE_DISPLAY_SEMI, "Bahnschrift", 2u8)
 
     let client_tool = detect_blood_ark_client()
     let server_tool = detect_blood_ark_server()
@@ -396,7 +394,7 @@ pub fn draw_studio_page(s: AppState, mut v: ui.View<Msg>) {
                         v.row("mh", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
                             v.text("t", "INSTALLED WORKSHOP MODS (${installed_mods.len()})", st_display(mut v, if wide { 17.0 } else { 15.0 }, c_ink()))
                             v.space()
-                            draw_small_btn(mut v, "st_to_mods", "All Mods →", false, false, .OpenPage(.Mods))
+                            draw_small_btn(mut v, "st_to_mods", "All mods", false, false, .OpenPage(.Mods))
                         }
                         if installed_mods.len() == 0u64 {
                             v.text("em", "No Workshop mods detected on this PC yet. Base-game meshes still work.", st_body(mut v, 11.5, ui.FACE_REGULAR, c_ink3()))

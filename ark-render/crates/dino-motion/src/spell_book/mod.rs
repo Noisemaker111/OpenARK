@@ -42,10 +42,21 @@ struct Frame {
     /// 0 the left hand supports the book, 1 it is flung out, palm to the target.
     cast: f32,
     flip: f32,
+    /// 1 the left hand is raised beside the open pages, palm in, drawing from them.
+    channel: f32,
+    /// 1 the left hand is clapped on the shut cover, holding in what was taken.
+    clasp: f32,
+    /// -1..1, the fingers working while the hand draws.
+    wave: f32,
 }
 
+/// The free hand raised beside the pages, drawing from them.
+const CHANNEL_PALM: [f32; 3] = [30.0, -19.0, 1.0];
+/// Where the drawing and the clapped-down palms come out once the arm has reached for them.
+const CHANNEL_LIGHT: [f32; 3] = [30.0, -14.0, 3.5];
+const CLASP_LIGHT: [f32; 3] = [27.0, -3.0, -6.0];
 /// The free hand flung out, camera (forward, right, up) cm.
-const CAST_PALM: [f32; 3] = [33.0, -11.0, -3.0];
+const CAST_PALM: [f32; 3] = [31.0, -14.0, 2.0];
 
 /// Where an act's magic shows, in camera centimetres (forward, right, up).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,8 +64,10 @@ pub struct BookLight {
     /// The spread of pages, and how far open the book is.
     pub pages: [f32; 3],
     pub open: f32,
-    /// The casting palm, and how far the hand is flung out.
+    /// The free hand's palm, and how much it is working the book (drawing from it or sealing it shut)
+    /// or flung out to cast.
     pub palm: [f32; 3],
+    pub channel: f32,
     pub cast: f32,
     /// 0..1 through the burst as the book claps shut on what it took.
     pub snap: Option<f32>,
@@ -68,11 +81,14 @@ pub fn book_light(act: BookAct) -> BookLight {
         BookAct::Store { t } => span(0.62, 0.95, t),
         BookAct::Learn { .. } | BookAct::Place { .. } => None,
     };
-    BookLight { pages: f.at, open: f.open * f.weight, palm: CAST_PALM, cast: f.cast * f.weight, snap }
+    let all = (f.channel + f.clasp + f.cast).max(1e-3);
+    let palm = core::array::from_fn(|i| (CHANNEL_LIGHT[i] * f.channel + CLASP_LIGHT[i] * f.clasp + CAST_PALM[i] * f.cast) / all);
+    let channel = f.channel.max(f.clasp) * f.weight;
+    BookLight { pages: f.at, open: f.open * f.weight, palm, channel, cast: f.cast * f.weight, snap }
 }
 
-const SHUT: Frame = Frame { at: [28.0, 11.0, -8.0], turn: -18.0, lean: 12.0, open: 0.0, weight: 0.0, left: 0.0, cast: 0.0, flip: 0.0 };
-const READ: Frame = Frame { at: [30.0, 1.0, -6.0], turn: 0.0, lean: 34.0, open: 1.0, weight: 1.0, left: 1.0, cast: 0.0, flip: 0.0 };
+const SHUT: Frame = Frame { at: [28.0, 11.0, -8.0], turn: -18.0, lean: 12.0, open: 0.0, weight: 0.0, left: 0.0, cast: 0.0, flip: 0.0, channel: 0.0, clasp: 0.0, wave: 0.0 };
+const READ: Frame = Frame { at: [30.0, 2.0, -3.0], turn: 0.0, lean: 34.0, open: 1.0, weight: 1.0, left: 1.0, cast: 0.0, flip: 0.0, channel: 1.0, clasp: 0.0, wave: 0.0 };
 
 fn mix(a: Frame, b: Frame, k: f32) -> Frame {
     let k = smoothstep(k.clamp(0.0, 1.0));
@@ -86,6 +102,9 @@ fn mix(a: Frame, b: Frame, k: f32) -> Frame {
         left: l(a.left, b.left),
         cast: l(a.cast, b.cast),
         flip: l(a.flip, b.flip),
+        channel: l(a.channel, b.channel),
+        clasp: l(a.clasp, b.clasp),
+        wave: l(a.wave, b.wave),
     }
 }
 
@@ -108,42 +127,48 @@ fn frame(act: BookAct) -> Frame {
             let breath = (elapsed_s * 2.2).sin();
             f.at[2] += 0.5 * breath * f.weight + 2.0 * progress.clamp(0.0, 1.0);
             f.flip = (elapsed_s * 1.7).fract();
+            f.wave = (elapsed_s * 5.0).sin();
             f
         }
-        BookAct::Finish { t } => along(
-            &[
-                (0.0, READ),
-                (0.14, Frame { open: 0.0, at: [28.0, 4.0, -9.0], lean: 24.0, left: 0.6, ..READ }),
-                (0.45, Frame { open: 0.0, at: [30.0, 3.0, -4.0], lean: 4.0, turn: -8.0, left: 0.0, ..READ }),
-                (1.0, SHUT),
-            ],
-            t,
-        ),
+        BookAct::Finish { t } => {
+            // The covers clap shut and the free hand slaps down on them.
+            let clapped = Frame { open: 0.0, channel: 0.0, clasp: 1.0, ..READ };
+            along(
+                &[
+                    (0.0, READ),
+                    (0.16, Frame { at: [28.0, 4.0, -4.0], lean: 20.0, ..clapped }),
+                    (0.5, Frame { at: [29.0, 3.0, -1.5], lean: 6.0, turn: -8.0, ..clapped }),
+                    (1.0, SHUT),
+                ],
+                t,
+            )
+        }
         BookAct::Store { t } => {
-            let offer = Frame { at: [29.0, 3.0, -6.0], lean: 20.0, ..READ };
-            let reach = Frame { at: [31.0, 2.0, -3.0], lean: 10.0, ..READ };
+            let offer = Frame { at: [29.0, 3.0, -3.0], lean: 20.0, ..READ };
+            let reach = Frame { at: [31.0, 3.0, -1.0], lean: 10.0, wave: 1.0, ..READ };
+            let clapped = Frame { open: 0.0, channel: 0.0, clasp: 1.0, ..reach };
             along(
                 &[
                     (0.0, SHUT),
                     (0.22, offer),
                     (0.55, reach),
-                    (0.62, Frame { open: 0.0, left: 0.8, ..reach }),
-                    (0.74, Frame { open: 0.0, at: [25.0, 5.0, -10.0], lean: 20.0, left: 0.3, ..READ }),
+                    (0.62, clapped),
+                    (0.74, Frame { at: [27.0, 4.0, -4.0], lean: 18.0, wave: 0.0, ..clapped }),
                     (1.0, SHUT),
                 ],
                 t,
             )
         }
         BookAct::Place { t } => {
-            let drawn = Frame { at: [28.0, 8.0, -8.0], turn: 10.0, lean: 30.0, weight: 1.0, left: 0.4, ..SHUT };
-            let thrown = Frame { at: [33.0, 11.0, -5.0], turn: -24.0, lean: 14.0, open: 1.0, weight: 1.0, left: 1.0, cast: 1.0, flip: 0.0 };
+            let drawn = Frame { at: [28.0, 7.0, -3.0], turn: 10.0, lean: 24.0, weight: 1.0, left: 1.0, clasp: 1.0, ..SHUT };
+            let thrown = Frame { at: [33.0, 10.0, -3.0], turn: -24.0, lean: 14.0, open: 1.0, weight: 1.0, left: 1.0, cast: 1.0, ..SHUT };
             along(
                 &[
                     (0.0, SHUT),
                     (0.18, drawn),
                     (0.36, thrown),
-                    (0.66, Frame { at: [34.0, 11.0, -4.0], flip: 1.0, ..thrown }),
-                    (0.82, Frame { open: 0.0, left: 0.2, cast: 0.4, ..thrown }),
+                    (0.66, Frame { at: [34.0, 10.0, -2.0], flip: 1.0, ..thrown }),
+                    (0.82, Frame { open: 0.0, left: 0.8, cast: 0.5, ..thrown }),
                     (1.0, SHUT),
                 ],
                 t,
@@ -198,6 +223,10 @@ fn hand(grip: Vec3, fingers: Vec3, palm: Vec3, left: bool, curl: f32, weight: f3
         finger_splay: 0.08 + 0.22 * (1.0 - curl).max(0.0),
         weight,
         clav_follow: 0.5,
+        // Turning a book over in the hands takes the whole of a forearm's turn.
+        max_roll: 2.1,
+        // And a flat palm held up to the world is bent well back from the arm.
+        max_bend: 1.2,
     }
 }
 
@@ -226,20 +255,30 @@ pub fn pose_held_book(skel: &Skeleton, arms: &SurvivorRig, ref_cs: &[Transform],
     let point = |p: [f32; 3]| at + turned.rotate(Vec3::new(p[0], p[1], p[2]) * book.scale);
     let dir = |d: [f32; 3]| turned.rotate(Vec3::new(d[0], d[1], d[2]));
 
-    // The right hand cups the lower outer corner from behind, thumb round the front.
-    // Flat behind an open spread, where a curled finger would come through the page; wrapped round a shut book.
-    let grasp = 0.55 - 0.45 * f.open;
-    let right = hand(point([9.5, 7.0, -11.0]), dir([0.1, -0.35, 1.0]), dir([-1.0, -0.15, 0.1]), false, grasp, f.weight);
+    // The right hand holds the outer edge: fingers standing up round it, where the reader sees them.
+    let right = hand(point([8.0, 17.4, -9.0]), dir([0.15, 0.1, 1.0]), dir([-0.25, -1.0, 0.0]), false, 0.55 - 0.5 * f.open, f.weight);
     solve(skel, &arms.right, local, &mut cs, &right, ref_cs);
 
     if f.left > 1e-3 {
-        // Under the open cover, mirrored; flung out palm-first when casting.
+        // Under the open cover, mirrored, unless the act calls it elsewhere.
         let support = point([8.5, -(2.0 * HINGE_Y + 7.0) * f.open + 4.0 * (1.0 - f.open), -10.5]);
-        let out = rig(CAST_PALM);
-        let grip = support.lerp(out, f.cast);
-        let fingers = dir([0.1, 0.35, 1.0]).lerp(rig([0.35, 0.15, 1.0]), f.cast);
-        let palm = dir([-1.0, 0.15, 0.1]).lerp(rig([1.0, 0.1, -0.15]), f.cast);
-        let left = hand(grip, fingers, palm, true, grasp.min(0.55 - 0.45 * f.cast), f.left * f.weight);
+        let mut grip = support;
+        let mut fingers = dir([0.1, 0.35, 1.0]);
+        let mut palm = dir([-1.0, 0.15, 0.1]);
+        let mut curl = 0.3;
+        let mut to = |k: f32, at: Vec3, along: Vec3, face: Vec3, bend: f32| {
+            grip = grip.lerp(at, k);
+            fingers = fingers.lerp(along, k);
+            palm = palm.lerp(face, k);
+            curl += (bend - curl) * k;
+        };
+        // Raised beside the pages, palm in, the fingers working.
+        to(f.channel, rig([CHANNEL_PALM[0], CHANNEL_PALM[1], CHANNEL_PALM[2] + 1.2 * f.wave]), rig([0.35, 0.1, 1.0]), rig([0.2, 1.0, 0.05]), 0.1 + 0.1 * f.wave);
+        // Flat on the front cover, pressing it shut.
+        to(f.clasp, point([-4.5, -5.0, -9.5]), dir([0.05, 1.0, 0.05]), dir([1.0, 0.0, 0.15]), 0.12);
+        // Flung out palm-first to cast.
+        to(f.cast, rig(CAST_PALM), rig([0.2, 0.15, 1.0]), rig([1.0, 0.1, -0.15]), -0.28);
+        let left = hand(grip, fingers, palm, true, curl, f.left * f.weight);
         solve(skel, &arms.left, local, &mut cs, &left, ref_cs);
     }
 
@@ -306,7 +345,7 @@ mod tests {
         let at = |name: &str| cs[skel.find_bone(name).unwrap()].translation();
         // The spine sits centred ahead of the eye.
         let spine = at("book_spine");
-        assert!(spine.x.abs() < 3.0 && spine.y > 24.0 && spine.z < -4.0, "{spine:?}");
+        assert!(spine.x.abs() < 3.0 && spine.y > 24.0 && spine.z < -1.0, "{spine:?}");
         // Right hand on the right half (-X), left hand on the left.
         assert!(at("r_wrist1").x < spine.x - 3.0 && at("l_wrist1").x > spine.x + 3.0, "{:?} {:?}", at("r_wrist1"), at("l_wrist1"));
         assert!(at("r_wrist1").y > 12.0 && at("l_wrist1").y > 12.0);
@@ -327,10 +366,53 @@ mod tests {
     #[test]
     fn the_magic_follows_the_act() {
         let learn = book_light(BookAct::Learn { progress: 0.5, elapsed_s: 2.0 });
-        assert!(learn.open > 0.9 && learn.cast < 0.01 && learn.snap.is_none(), "{learn:?}");
+        assert!(learn.open > 0.9 && learn.channel > 0.9 && learn.cast < 0.01 && learn.snap.is_none(), "{learn:?}");
         assert!(book_light(BookAct::Place { t: 0.5 }).cast > 0.9);
         assert!(book_light(BookAct::Store { t: 0.7 }).snap.is_some());
         assert!(book_light(BookAct::Finish { t: 0.2 }).snap.is_some());
+    }
+
+    /// Both hands stay in the picture through every beat of learning, storing and placing.
+    #[test]
+    fn both_hands_are_seen_acting_at_every_beat() {
+        let (skel, rig) = rig_and_skeleton();
+        let learn = |elapsed_s| BookAct::Learn { progress: 0.5, elapsed_s };
+        let acts = [learn(0.6), learn(2.0), learn(3.3)]
+            .into_iter()
+            .chain([0.2, 0.4].map(|t| BookAct::Finish { t }))
+            .chain([0.22, 0.55, 0.65, 0.7].map(|t| BookAct::Store { t }))
+            .chain([0.18, 0.36, 0.5, 0.66].map(|t| BookAct::Place { t }));
+        let mut bad = Vec::new();
+        for act in acts {
+            let mut local = skel.ref_pose.clone();
+            pose_held_book(&skel, &rig, &skel.ref_space_bases(), &mut local, act);
+            let mut cs = Vec::new();
+            skel.fill_space_bases(&local, &mut cs);
+            for side in ["l_", "r_"] {
+                let seen = skel.bones.iter().enumerate().filter(|(_, b)| b.name.starts_with(side) && b.name.contains("finger")).filter(|(i, _)| {
+                    let p = cs[*i].translation();
+                    // The rig looks down +Y; a 90 degree view at 16:9, less a margin at the edge.
+                    p.y > 8.0 && p.x.abs() < 0.92 * p.y && p.z.abs() < 0.92 * 0.5625 * p.y
+                });
+                let seen = seen.count();
+                if seen < 8 {
+                    bad.push(format!("{act:?} {side}hand shows {seen} finger joints"));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn the_palm_is_the_side_the_thumb_is_on() {
+        let (skel, rig) = rig_and_skeleton();
+        let pose = skel.ref_space_bases();
+        for (side, arm) in [("l", &rig.left), ("r", &rig.right)] {
+            let at = |n: &str| pose[skel.find_bone(&format!("{side}_{n}")).unwrap()].translation();
+            for tip in ["fingerA5", "fingerC5"] {
+                assert!((at(tip) - at("wrist1")).dot(arm.rest_palm_normal) > 0.0, "{side} {tip}");
+            }
+        }
     }
 
     #[test]
