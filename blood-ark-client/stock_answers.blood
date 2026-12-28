@@ -195,6 +195,12 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     }
     card.keep()?
     copies.keep()?
+    // ARK's compiled shaders were run beside ours on a T3 box: that counts for as long as the code is what it was.
+    let shaders = std.sys.Env.var("SHADERS_KEPT") ?? ""
+    if !shaders.is_empty() {
+        let kept = std.sys.Fs.read_text(shaders)?
+        if kept.starts_with("# ${std.sys.Env.var("SHADERS_CODE") ?? ""}\n") { verdicts.push_str(kept) }
+    }
     if wanted.is_empty() { std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)? }
     if wanted.is_empty() { std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)? }
     done
