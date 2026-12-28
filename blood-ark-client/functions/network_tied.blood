@@ -16,13 +16,7 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             let arg0 = FArchive { ar_force_byte_swapping: f.bool(["arg0.ArForceByteSwapping"]) }
             let arg1 = f.thing(["arg1"])
             let arg2 = f.bool(["arg2"])
-            let every_u_class: Map<u64, UClass> = Map.new()
-            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
-            }
-            let given = FCraftingResourceRequirement.net_serialize(mut this, arg0, arg1, mut arg2, every_u_class, mut f.heard)
+            let given = FCraftingResourceRequirement.net_serialize(mut this, arg0, arg1, mut arg2, mut f.heard)
             f.put(["this.BaseResourceRequirement"], f.heard.f32(this.base_resource_requirement))
             f.put(["this.ResourceItemType.Class"], f.heard.thing(this.resource_item_type_class))
             f.put(["this.bCraftingRequireExactResourceType"], if this.b_crafting_require_exact_resource_type { "T" } else { "F" })
@@ -39,11 +33,43 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg2"], if arg2 { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
+        "FNetGUIDCache::IsGUIDBroken" => {
+            let row1: Vec<TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject> = []
+            for i in 0..f.count("this.ObjectLookup.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_FNetworkGUID_FNetGuidCacheObject { value_key_value: f.number(["this.ObjectLookup.Pairs.Elements.Data.$i.Value.Key.Value"]).to_u32(), value_value_b_is_broken: f.bool(["this.ObjectLookup.Pairs.Elements.Data.$i.Value.Value.bIsBroken"]), hash_next_id_index: f.number(["this.ObjectLookup.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.ObjectLookup.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.ObjectLookup.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = FNetGUIDCache { object_lookup_pairs_elements_data: row1, object_lookup_pairs_elements_data_data: f.thing(["this.ObjectLookup.Pairs.Elements.Data#data"]), object_lookup_pairs_hash_inline_data_0: f.number(["this.ObjectLookup.Pairs.Hash.InlineData.0"]).to_i32(), object_lookup_pairs_hash_secondary_data_data_: row2, object_lookup_pairs_hash_secondary_data_data: f.thing(["this.ObjectLookup.Pairs.Hash.SecondaryData.Data"]), object_lookup_pairs_hash_size: f.number(["this.ObjectLookup.Pairs.HashSize"]).to_i32() }
+            let arg0 = FNetworkGUID { value: f.number(["arg0.Value"]).to_u32() }
+            let arg1 = f.bool(["arg1"])
+            let given = FNetGUIDCache.is_guid_broken(this, arg0, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "FNetGUIDCache::IsNetGUIDAuthority" => {
             let this = FNetGUIDCache { driver: f.thing(["this.Driver"]) }
             let this_driver = UNetDriver { server_connection: f.thing(["this.Driver.ServerConnection"]) }
             let given = FNetGUIDCache.is_net_guid_authority(this, this_driver, mut f.heard)
             f.give(if given { "T" } else { "F" })
+        }
+        "FObjectReplicator::ForceRefreshUnreliableProperties" => {
+            let this = FObjectReplicator { object_ptr_object_index: f.number(["this.ObjectPtr.ObjectIndex"]).to_i32(), object_ptr_object_serial_number: f.number(["this.ObjectPtr.ObjectSerialNumber"]).to_i32(), b_open_ack_called: f.bool(["this.bOpenAckCalled"]) }
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_object: Map<u64, UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let this_rep_state = FRepState { open_acked_called: f.bool(["this.RepState.OpenAckedCalled"]) }
+            FObjectReplicator.force_refresh_unreliable_properties(mut this, every_fu_object_item, every_u_object, program, mut this_rep_state, mut f.heard)
+            f.put(["this.bOpenAckCalled"], if this.b_open_ack_called { "T" } else { "F" })
+            f.put(["this.RepState.OpenAckedCalled"], if this_rep_state.open_acked_called { "T" } else { "F" })
+            f.give("-")
         }
         "FQuat::NetSerialize" => {
             let this = FQuat { x: f.f32(["this.X"]), y: f.f32(["this.Y"]), z: f.f32(["this.Z"]), w: f.f32(["this.W"]) }
@@ -144,8 +170,7 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
         "FRepMovement::CopyTo" => {
             let this = FRepMovement { linear_velocity_x: f.f32(["this.LinearVelocity.X"]), linear_velocity_y: f.f32(["this.LinearVelocity.Y"]), linear_velocity_z: f.f32(["this.LinearVelocity.Z"]), angular_velocity_x: f.f32(["this.AngularVelocity.X"]), angular_velocity_y: f.f32(["this.AngularVelocity.Y"]), angular_velocity_z: f.f32(["this.AngularVelocity.Z"]), location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), b_simulated_physic_sleep: f.bool(["this.bSimulatedPhysicSleep"]) }
             let arg0 = FRigidBodyState { position_x: f.f32(["arg0.Position.X"]), position_y: f.f32(["arg0.Position.Y"]), position_z: f.f32(["arg0.Position.Z"]), quaternion_x: f.f32(["arg0.Quaternion.X"]), quaternion_y: f.f32(["arg0.Quaternion.Y"]), quaternion_z: f.f32(["arg0.Quaternion.Z"]), quaternion_w: f.f32(["arg0.Quaternion.W"]), lin_vel_x: f.f32(["arg0.LinVel.X"]), lin_vel_y: f.f32(["arg0.LinVel.Y"]), lin_vel_z: f.f32(["arg0.LinVel.Z"]), ang_vel_x: f.f32(["arg0.AngVel.X"]), ang_vel_y: f.f32(["arg0.AngVel.Y"]), ang_vel_z: f.f32(["arg0.AngVel.Z"]), flags: f.number(["arg0.Flags"]).to_u8() }
-            let program = ArkProgram {}
-            FRepMovement.copy_to(this, mut arg0, program, mut f.heard)
+            FRepMovement.copy_to(this, mut arg0, mut f.heard)
             f.put(["arg0.Position.X"], f.heard.f32(arg0.position_x))
             f.put(["arg0.Position.Y"], f.heard.f32(arg0.position_y))
             f.put(["arg0.Position.Z"], f.heard.f32(arg0.position_z))
@@ -170,6 +195,54 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.Yaw"], f.heard.f32(this.yaw))
             f.put(["this.Roll"], f.heard.f32(this.roll))
             f.give("-")
+        }
+        "FRotator_NetQuantize::NetSerialize" => {
+            let this = FRotator_NetQuantize { pitch: f.f32(["this.Pitch"]), yaw: f.f32(["this.Yaw"]), roll: f.f32(["this.Roll"]) }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FRotator_NetQuantize.net_serialize(mut this, arg0, arg1, mut arg2, mut f.heard)
+            f.put(["this.Pitch"], f.heard.f32(this.pitch))
+            f.put(["this.Yaw"], f.heard.f32(this.yaw))
+            f.put(["this.Roll"], f.heard.f32(this.roll))
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRotator_NetQuantizeNoRoll::NetSerialize" => {
+            let this = FRotator_NetQuantizeNoRoll { pitch: f.f32(["this.Pitch"]), yaw: f.f32(["this.Yaw"]), roll: f.f32(["this.Roll"]) }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FRotator_NetQuantizeNoRoll.net_serialize(mut this, arg0, arg1, mut arg2, mut f.heard)
+            f.put(["this.Pitch"], f.heard.f32(this.pitch))
+            f.put(["this.Yaw"], f.heard.f32(this.yaw))
+            f.put(["this.Roll"], f.heard.f32(this.roll))
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRotator_NetQuantizeSmartPitch::NetSerialize" => {
+            let this = FRotator_NetQuantizeSmartPitch { pitch: f.f32(["this.Pitch"]), yaw: f.f32(["this.Yaw"]), roll: f.f32(["this.Roll"]) }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FRotator_NetQuantizeSmartPitch.net_serialize(mut this, arg0, arg1, mut arg2, mut f.heard)
+            f.put(["this.Pitch"], f.heard.f32(this.pitch))
+            f.put(["this.Yaw"], f.heard.f32(this.yaw))
+            f.put(["this.Roll"], f.heard.f32(this.roll))
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FRotator_NetQuantizeYawOnly::NetSerialize" => {
+            let this = FRotator_NetQuantizeYawOnly { pitch: f.f32(["this.Pitch"]), yaw: f.f32(["this.Yaw"]), roll: f.f32(["this.Roll"]) }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let given = FRotator_NetQuantizeYawOnly.net_serialize(mut this, arg0, arg1, mut arg2, mut f.heard)
+            f.put(["this.Pitch"], f.heard.f32(this.pitch))
+            f.put(["this.Yaw"], f.heard.f32(this.yaw))
+            f.put(["this.Roll"], f.heard.f32(this.roll))
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
         }
         "FVector2D::NetSerialize" => {
             let this = FVector2D { x: f.f32(["this.X"]), y: f.f32(["this.Y"]) }
@@ -252,10 +325,48 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.bNeedsEndianInspection"], if this.b_needs_endian_inspection { "T" } else { "F" })
             f.give("-")
         }
+        "UEngine::GetWorldContextFromPendingNetGame" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.WorldList.Array") {
+                row1.push(f.thing(["this.WorldList.Array.$i"]))
+            }
+            let this = UEngine { world_list_array_: row1, world_list_array_count: f.number(["this.WorldList.Array#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let this_world_list_array_each_at: Vec<FWorldContext> = []
+            for i in 0..f.count("this.WorldList.Array") {
+                this_world_list_array_each_at.push(FWorldContext { pending_net_game: f.thing(["this.WorldList.Array.$i*.PendingNetGame"]) })
+            }
+            let given = UEngine.get_world_context_from_pending_net_game(this, arg0, this_world_list_array_each_at, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
         "UIpNetDriver::IsNetResourceValid" => {
             let this = UIpNetDriver { socket: f.thing(["this.Socket"]) }
             let given = UIpNetDriver.is_net_resource_valid(this)
             f.give(if given { "T" } else { "F" })
+        }
+        "UNetConnection::ActorChannelsFindRef" => {
+            let row1: Vec<TSetElement_TPair_AActor_const_FActorChannelData> = []
+            for i in 0..f.count("this.ActorChannels.Pairs.Elements.Data") {
+                row1.push(TSetElement_TPair_AActor_const_FActorChannelData { value_key: f.thing(["this.ActorChannels.Pairs.Elements.Data.$i.Value.Key"]), value_value_channel: f.thing(["this.ActorChannels.Pairs.Elements.Data.$i.Value.Value.Channel"]), value_value_channel_soft_object_index: f.number(["this.ActorChannels.Pairs.Elements.Data.$i.Value.Value.Channel_Soft.ObjectIndex"]).to_i32(), value_value_channel_soft_object_serial_number: f.number(["this.ActorChannels.Pairs.Elements.Data.$i.Value.Value.Channel_Soft.ObjectSerialNumber"]).to_i32(), hash_next_id_index: f.number(["this.ActorChannels.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
+            }
+            let row2: Vec<FSetElementId> = []
+            for i in 0..f.count("this.ActorChannels.Pairs.Hash.SecondaryData.Data") {
+                row2.push(FSetElementId { index: f.number(["this.ActorChannels.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
+            }
+            let this = UNetConnection { actor_channels_pairs_elements_data: row1, actor_channels_pairs_elements_data_data: f.thing(["this.ActorChannels.Pairs.Elements.Data#data"]), actor_channels_pairs_hash_inline_data_0: f.number(["this.ActorChannels.Pairs.Hash.InlineData.0"]).to_i32(), actor_channels_pairs_hash_secondary_data_data_: row2, actor_channels_pairs_hash_secondary_data_data: f.thing(["this.ActorChannels.Pairs.Hash.SecondaryData.Data"]), actor_channels_pairs_hash_size: f.number(["this.ActorChannels.Pairs.HashSize"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let every_u_actor_channel: Map<u64, UActorChannel> = Map.new()
+            for who in f.holders() {
+                every_u_actor_channel.insert(f.holder(who), UActorChannel { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
+            }
+            let program = ArkProgram {}
+            let given = UNetConnection.actor_channels_find_ref(this, arg0, arg1, every_fu_object_item, every_u_actor_channel, program, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         "UNetConnection::BattlEye_GetAddrAsInt" => {
             let this = UNetConnection {  }
@@ -291,16 +402,12 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             }
             let this = UNetDriver { server_connection: f.thing(["this.ServerConnection"]), client_connections: row1, client_connections_count: f.number(["this.ClientConnections#num"]).to_i32(), time: f.f64(["this.Time"]), b_is_standby_checking_enabled: f.bool(["this.bIsStandbyCheckingEnabled"]), b_has_standby_cheat_triggered: f.bool(["this.bHasStandbyCheatTriggered"]), standby_rx_cheat_time: f.f32(["this.StandbyRxCheatTime"]), standby_tx_cheat_time: f.f32(["this.StandbyTxCheatTime"]), bad_ping_threshold: f.number(["this.BadPingThreshold"]).to_i32(), percent_missing_for_rx_standby: f.f32(["this.PercentMissingForRxStandby"]), percent_missing_for_tx_standby: f.f32(["this.PercentMissingForTxStandby"]), percent_for_bad_ping: f.f32(["this.PercentForBadPing"]), join_in_progress_standby_wait_time: f.f32(["this.JoinInProgressStandbyWaitTime"]) }
             let every_a_game_mode: Map<u64, AGameMode> = Map.new()
-            every_a_game_mode.insert(ark_place(1u64, 0i64), AGameMode { match_state: f.name(["this.MatchState"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_a_game_mode.insert(f.thing(["$who"]), AGameMode { match_state: f.name(["this.$who.MatchState"]) })
+            for who in f.holders() {
+                every_a_game_mode.insert(f.holder(who), AGameMode { match_state: f.name(["$who.MatchState"]) })
             }
             let every_u_world: Map<u64, UWorld> = Map.new()
-            every_u_world.insert(ark_place(1u64, 0i64), UWorld { network_manager: f.thing(["this.NetworkManager"]), authority_game_mode: f.thing(["this.AuthorityGameMode"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_world.insert(f.thing(["$who"]), UWorld { network_manager: f.thing(["this.$who.NetworkManager"]), authority_game_mode: f.thing(["this.$who.AuthorityGameMode"]) })
+            for who in f.holders() {
+                every_u_world.insert(f.holder(who), UWorld { network_manager: f.thing(["$who.NetworkManager"]), authority_game_mode: f.thing(["$who.AuthorityGameMode"]) })
             }
             let this_client_connections_each_at: Vec<UNetConnection> = []
             for i in 0..f.count("this.ClientConnections") {
@@ -343,28 +450,18 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
         "UPackageMapClient::ObjectLevelHasFinishedLoading" => {
             let this = UPackageMapClient { connection: f.thing(["this.Connection"]) }
             let arg0 = f.thing(["arg0"])
-            let every_u_class: Map<u64, UClass> = Map.new()
-            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
-            }
             let every_u_level: Map<u64, ULevel> = Map.new()
-            every_u_level.insert(ark_place(1u64, 0i64), ULevel { b_is_visible: f.bool(["this.bIsVisible"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_level.insert(f.thing(["$who"]), ULevel { b_is_visible: f.bool(["this.$who.bIsVisible"]) })
+            for who in f.holders() {
+                every_u_level.insert(f.holder(who), ULevel { b_is_visible: f.bool(["$who.bIsVisible"]) })
             }
             let every_u_object: Map<u64, UObject> = Map.new()
-            every_u_object.insert(ark_place(1u64, 0i64), UObject { class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_object.insert(f.thing(["$who"]), UObject { class: f.thing(["this.$who.Class"]), outer: f.thing(["this.$who.Outer"]) })
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), UObject { class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]) })
             }
             let this_connection = UNetConnection { driver: f.thing(["this.Connection.Driver"]) }
             let this_connection_driver = UNetDriver { world: f.thing(["this.Connection.Driver.World"]) }
             let this_connection_driver_world = UWorld { persistent_level: f.thing(["this.Connection.Driver.World.PersistentLevel"]) }
-            let given = UPackageMapClient.object_level_has_finished_loading(this, arg0, every_u_class, every_u_level, every_u_object, this_connection, this_connection_driver, this_connection_driver_world, mut f.heard)
+            let given = UPackageMapClient.object_level_has_finished_loading(this, arg0, every_u_level, every_u_object, this_connection, this_connection_driver, this_connection_driver_world, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UScriptStruct::TCppStructOps<FCraftingResourceRequirement>::NetSerialize" => {
@@ -373,14 +470,8 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             let arg1 = f.thing(["arg1"])
             let arg2 = f.bool(["arg2"])
             let arg3 = f.thing(["arg3"])
-            let every_u_class: Map<u64, UClass> = Map.new()
-            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
-            for n in 0..f.named.len() {
-                let who = f.named[n].clone()
-                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
-            }
             let arg3_at = FCraftingResourceRequirement { base_resource_requirement: f.f32(["arg3*.BaseResourceRequirement"]), resource_item_type_class: f.thing(["arg3*.ResourceItemType.Class"]), b_crafting_require_exact_resource_type: f.bool(["arg3*.bCraftingRequireExactResourceType"]) }
-            let given = UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(this, arg0, arg1, mut arg2, arg3, every_u_class, mut arg3_at, mut f.heard)
+            let given = UScriptStruct_TCppStructOps_FCraftingResourceRequirement.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
             f.put(["arg2"], if arg2 { "T" } else { "F" })
             f.put(["arg3*.BaseResourceRequirement"], f.heard.f32(arg3_at.base_resource_requirement))
             f.put(["arg3*.ResourceItemType.Class"], f.heard.thing(arg3_at.resource_item_type_class))
@@ -418,6 +509,62 @@ priv fn network_tied_1(function: str, mut f: Frame) -> bool {
             let arg3 = f.thing(["arg3"])
             let arg3_at = FRotator { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
             let given = UScriptStruct_TCppStructOps_FRotator.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
+            f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))
+            f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FRotator_NetQuantize>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FRotator_NetQuantize {  }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FRotator_NetQuantize { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
+            let given = UScriptStruct_TCppStructOps_FRotator_NetQuantize.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
+            f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))
+            f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FRotator_NetQuantizeNoRoll>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FRotator_NetQuantizeNoRoll {  }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FRotator_NetQuantizeNoRoll { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
+            let given = UScriptStruct_TCppStructOps_FRotator_NetQuantizeNoRoll.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
+            f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))
+            f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FRotator_NetQuantizeSmartPitch>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FRotator_NetQuantizeSmartPitch {  }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FRotator_NetQuantizeSmartPitch { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
+            let given = UScriptStruct_TCppStructOps_FRotator_NetQuantizeSmartPitch.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
+            f.put(["arg2"], if arg2 { "T" } else { "F" })
+            f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
+            f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))
+            f.put(["arg3*.Roll"], f.heard.f32(arg3_at.roll))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FRotator_NetQuantizeYawOnly>::NetSerialize" => {
+            let this = UScriptStruct_TCppStructOps_FRotator_NetQuantizeYawOnly {  }
+            let arg0 = FArchive {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg3_at = FRotator_NetQuantizeYawOnly { pitch: f.f32(["arg3*.Pitch"]), yaw: f.f32(["arg3*.Yaw"]), roll: f.f32(["arg3*.Roll"]) }
+            let given = UScriptStruct_TCppStructOps_FRotator_NetQuantizeYawOnly.net_serialize(this, arg0, arg1, mut arg2, arg3, mut arg3_at, mut f.heard)
             f.put(["arg2"], if arg2 { "T" } else { "F" })
             f.put(["arg3*.Pitch"], f.heard.f32(arg3_at.pitch))
             f.put(["arg3*.Yaw"], f.heard.f32(arg3_at.yaw))

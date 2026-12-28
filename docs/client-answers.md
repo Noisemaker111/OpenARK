@@ -62,6 +62,11 @@ What a function reads beyond its own fields comes in as arguments:
 - The name table and collision profile startup flags come from the same initialized engine as the questions.
   These single bytes have no declaration in the PDB. The reader leaves neighboring bytes alone.
 - A name or a class of the program's own has a fixed number, listed in `things.blood`.
+- What it writes into a thing some pointer leads to goes into that same `Vec` or `Map`, which is then handed in `mut`.
+
+A function that only starts one of the game's script events is read through `ProcessEvent`: the words the event is handed are laid
+out as ARK lays them out, and what the event hands back is a new unknown each time. A native event runs the function behind it.
+What a function can only tell at start-up (a static it sets the first time) is found by running the code that sets it.
 
 An object is often of a class below the one its pointer is declared with. The reader takes it for the class the code makes sure of
 (a cast, a weak pointer's own type) or calls a function of; past the end of the declared class, for the one class below that has
