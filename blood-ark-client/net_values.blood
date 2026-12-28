@@ -1,0 +1,236 @@
+/// The values a server keeps in step with each actor and part, taken in the way ARK's own client does, and what the client makes
+/// of those it shows.
+namespace blood_ark_client
+
+/// Everything the server has said so far of its objects.
+pub struct WireSaid {
+    /// By the object's number, and in it by the place of the value in its class.
+    priv values: Map<u32, Map<u64, WireValue>>
+    /// The classes met so far, read once each.
+    priv classes: Map<str, WireClass>
+}
+
+pub fn WireSaid.new() -> WireSaid { WireSaid { values: Map.new(), classes: Map.new() } }
+
+/// An object that is gone says nothing any more.
+/// @derived ShooterGame.pdb UActorChannel::CleanUp
+pub fn WireSaid.forget(mut said: WireSaid, guid: u32) { let _ = said.values.remove(guid) }
+
+/// One value that came.
+pub struct WireNews {
+    pub name: str
+    pub which: u32
+    pub v: WireValue
+}
+
+/// Takes in a bunch of values for the object `guid` of ARK's `class` and says which came. How an item of a class not met before
+/// is written shows in where the bunch ends.
+/// @derived ShooterGame.pdb FObjectReplicator::ReceivedBunch, FRepLayout::ReceiveProperties
+pub fn WireSaid.hear(mut said: WireSaid, guid: u32, class: str, mut r: ClientBitReader, buf: [u8], mut items: WireItems) -> Vec<WireNews> fails { ClientNetError } {
+    if !said.classes.contains(class) { said.classes.insert(class.clone(), wire_class(class)) }
+    let had = said.values.remove(guid) ?? Map.new()
+    let out = Vec.new<WireNews>()
+    let .Some(c) = said.classes.get_view(class) else { return out }
+    let start = r
+    let first = try c.take(mut had, mut r, buf, items)
+    let came: Vec<u64> = []
+    match first {
+        .Ok(t) => came = t.came
+        .Err(e) => {
+            // The values before the one that could not be read are kept, as ARK keeps them.
+            let .Some(item) = c.item else {
+                said.values.insert(guid, had)
+                fail e
+            }
+            let ways = Vec.new<(WireTaken, Map<u64, WireValue>, bool)>()
+            for scores in [false, true] {
+                let state = had.clone()
+                let again = start
+                let guess = WireItems { known: items.known.clone(), others: .Some(WireItem { object: 0u32, rounds: 0u32, hardness: 0.0f32, scores }) }
+                let t = c.take(mut state, mut again, buf, guess) catch { ClientNetError { .. } => continue }
+                if again.at_end() && !t.more { ways.push((t, state, scores)) }
+            }
+            if ways.len() != 1u64 {
+                said.values.insert(guid, had)
+                fail e
+            }
+            came = ways[0].0.came.clone()
+            had = ways[0].1.clone()
+            let v = had.lookup(item) ?? c.values[item].ty.nothing()
+            items.known.push(WireItem { object: v.parts[0].n.to_u32(), rounds: 0u32, hardness: 0.0f32, scores: ways[0].2 })
+        }
+    }
+    for i in came { out.push(WireNews { name: c.values[i].name.clone(), which: c.values[i].which, v: had.lookup(i) ?? c.values[i].ty.nothing() }) }
+    said.values.insert(guid, had)
+    out
+}
+
+/// Which of ARK's classes a building is made from: the doors of wood, stone and thatch are children of `Door_Base_SM`, the beds of
+/// `BedBaseBP`, and what burns or holds things of `BaseFuelBurner`, `StructureItemContainerBaseBP` and the turrets.
+/// @derived cooked /Game/PrimalEarth/Structures, the class each of those is a child of
+fn structure_class_of(kind: u16) -> str {
+    if kind >= 13u16 && kind <= 15u16 { "APrimalStructureDoor" }
+    else if kind == 16u16 { "APrimalStructureBed" }
+    else if kind == 30u16 { "APrimalStructureItemContainer_SupplyCrate" }
+    else if kind >= 17u16 { "APrimalStructureItemContainer" }
+    else { "APrimalStructure" }
+}
+
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::MaxStatusValues, EPrimalCharacterStatusValue
+fn ReplicatedPlayerStatus.hear_status(mut st: ReplicatedPlayerStatus, news: Vec<WireNews>) {
+    for n in news {
+        st.received_subobject = true
+        let x = n.v.f32()
+        if n.name == "MaxStatusValues" {
+            match n.which {
+                0u32 => st.max_health = x
+                1u32 => st.max_stamina = x
+                2u32 => st.max_torpor = x
+                3u32 => st.max_oxygen = x
+                4u32 => st.max_food = x
+                5u32 => st.max_water = x
+                7u32 => st.max_weight = x
+                _ => {}
+            }
+        } else if n.name == "ReplicatedCurrentStatusValues" {
+            match n.which {
+                0u32 => st.current_health = x
+                1u32 => st.current_stamina = x
+                2u32 => st.current_torpor = x
+                3u32 => st.current_oxygen = x
+                4u32 => st.current_food = x
+                5u32 => st.current_water = x
+                7u32 => st.current_weight = x
+                _ => {}
+            }
+        } else if n.name == "BaseCharacterLevel" { st.base_level = n.v.i32()
+        } else if n.name == "ExtraCharacterLevel" { st.extra_level = n.v.n.to_u16()
+        } else if n.name == "ReplicatedExperiencePoints" { st.experience_points = x }
+    }
+}
+
+/// The survivor's own body.
+/// @derived ShooterGame.pdb AShooterCharacter
+fn ReplicatedPlayerStatus.hear_body(mut st: ReplicatedPlayerStatus, news: Vec<WireNews>) {
+    for n in news {
+        match n.name {
+            "ReplicatedMovement" => {
+                if st.has_spawn_pos { continue }
+                let at = n.v.parts[2].clone()
+                st.has_spawn_pos = true
+                st.spawn_ue_x = at.part_f32(0u64)
+                st.spawn_ue_y = at.part_f32(1u64)
+                st.spawn_ue_z = at.part_f32(2u64)
+            }
+            "TargetingTeam" => st.team = n.v.i32()
+            "bIsDead" => st.is_dead = n.v.n != 0u64
+            "ReplicatedCurrentHealth" => st.current_health = n.v.f32()
+            "ReplicatedMaxHealth" => st.max_health = n.v.f32()
+            "MountedDino" => st.mounted_dino_guid = n.v.n.to_u32()
+            _ => {}
+        }
+    }
+}
+
+/// Where something is and how it moves: `FRepMovement` keeps its speed first, then its spin, place and turn.
+/// @derived ShooterGame.pdb FRepMovement, AActor::OnRep_ReplicatedMovement
+fn ReplicatedActorState.hear_movement(mut a: ReplicatedActorState, v: WireValue) {
+    let (fast, at) = (v.parts[0].clone(), v.parts[2].clone())
+    a.vx = fast.part_f32(0u64)
+    a.vy = fast.part_f32(1u64)
+    a.vz = fast.part_f32(2u64)
+    a.px = at.part_f32(0u64)
+    a.py = at.part_f32(1u64)
+    a.pz = at.part_f32(2u64)
+    a.yaw_deg = v.parts[3].part_f32(1u64)
+}
+
+/// Another body: a creature or another survivor. Says whether anything that is drawn or shown changed.
+/// @derived ShooterGame.pdb APrimalCharacter, APrimalDinoCharacter
+fn ReplicatedActorState.hear_body(mut a: ReplicatedActorState, mut who: CreatureWho, news: Vec<WireNews>) -> bool {
+    let shown = false
+    for n in news {
+        let on = n.v.n != 0u64
+        let x = n.v.f32()
+        let of_body = true
+        match n.name {
+            "ReplicatedMovement" => a.hear_movement(n.v)
+            "RemoteViewPitch" => {
+                // @derived ShooterGame.pdb FRotator::DecompressAxisFromByte, FRotator::NormalizeAxis
+                let deg = n.v.n.to_f32() * (360.0f32 / 256.0f32)
+                a.pitch_deg = if deg > 180.0f32 { deg - 360.0f32 } else { deg }
+            }
+            "TargetingTeam" => {
+                who.team = n.v.i32()
+                a.is_tamed = who.team >= 50000i32
+            }
+            "bIsSleeping" => a.is_sleeping = on
+            "bIsDead" => a.is_dead = on
+            "ReplicatedCurrentHealth" => {
+                if x < a.health - 0.1f32 { a.hurt_seq += 1u32 }
+                a.health = x
+            }
+            "ReplicatedMaxHealth" => { if x > 0.0f32 { a.max_health = x } }
+            "ReplicatedCurrentTorpor" => a.torpor = x
+            "ReplicatedMaxTorpor" => { if x > 0.0f32 { a.max_torpor = x } }
+            "SaddleItemClass" => a.has_saddle = on
+            "SaddleStruct" => a.has_saddle = n.v.parts[0].n != 0u64
+            "RequiredTameAffinity" => { if x > 0.0f32 { a.req_tame_affinity = x } }
+            "CurrentTameAffinity" => a.tame_affinity = x
+            _ => {
+                of_body = false
+                who.hear(n)
+            }
+        }
+        if of_body { shown = true }
+    }
+    shown
+}
+
+/// @derived ShooterGame.pdb APrimalDinoCharacter
+fn CreatureWho.hear(mut who: CreatureWho, n: WireNews) {
+    match n.name {
+        "TribeName" => who.tribe = n.v.text.clone()
+        "TamerString" => who.tamer = n.v.text.clone()
+        "TamedName" => who.name = n.v.text.clone()
+        "bIsFemale" => who.is_female = n.v.n != 0u64
+        "bIsBaby" => who.is_baby = n.v.n != 0u64
+        "BabyAge" => who.baby_age = n.v.f32()
+        "ColorSetIndices" => who.colors[n.which.to_u64()] = n.v.n.to_u8()
+        "DinoID1" => who.dino_id1 = n.v.n.to_u32()
+        "DinoID2" => who.dino_id2 = n.v.n.to_u32()
+        _ => {}
+    }
+}
+
+/// @derived ShooterGame.pdb APrimalStructure, APrimalStructureDoor::OnRep_DoorOpenState, APrimalStructureItemContainer
+fn ReplicatedStructureState.hear(mut st: ReplicatedStructureState, news: Vec<WireNews>) {
+    for n in news {
+        match n.name {
+            "bHidden" => st.hidden = n.v.n != 0u64
+            "ReplicatedHealth" => st.health = n.v.f32()
+            "MaxHealth" => st.max_health = n.v.f32()
+            "TargetingTeam" => st.tribe_id = n.v.i32()
+            "StructureID" => st.structure_id = n.v.n.to_u32()
+            "BedID" => st.bed_id = n.v.i32()
+            "OwnerName" => st.tribe_name = n.v.text.clone()
+            "OwningPlayerName" => st.owner_name = n.v.text.clone()
+            // It opens one way or the other.
+            "DoorOpenState" => st.is_door_open = n.v.n != 0u64
+            "bContainerActivated" => st.is_activated = n.v.n != 0u64
+            _ => {}
+        }
+    }
+}
+
+/// @derived ShooterGame.pdb AShooterGameState::ServerFramerate, AShooterGameState::DayNumber, AShooterGameState::DayTime
+fn LiveRpcEvents.hear_game(mut ev: LiveRpcEvents, news: Vec<WireNews>, mut day_time: Option<f32>) {
+    for n in news {
+        match n.name {
+            "ServerFramerate" => ev.server_fps = n.v.f32()
+            "DayNumber" => ev.server_day_number = n.v.i32()
+            "DayTime" => day_time = .Some(n.v.f32())
+            _ => {}
+        }
+    }
+}

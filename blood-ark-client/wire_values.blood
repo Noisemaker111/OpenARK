@@ -51,13 +51,18 @@ pub struct WireItem {
 
 /// Whether what is written or read may ask something of the classes of the items in it, and what they said.
 @derive(Eq, Show)
-pub struct WireItems { pub known: Vec<WireItem> }
+pub struct WireItems {
+    pub known: Vec<WireItem>
+    /// What an item of any other class is taken for, where that is what is being tried.
+    pub others: Option<WireItem> = .None
+}
 
 pub fn WireItems.none() -> WireItems { WireItems { known: [] } }
 
 fn WireItems.of(items: WireItems, object: u32) -> WireItem fails { ClientNetError } {
     if object == 0u32 { return WireItem { object: 0u32, rounds: 0u32, hardness: 0.0f32, scores: false } }
     for i in items.known { if i.object == object { return i } }
+    if items.others is .Some(i) { return i }
     fail ClientNetError { detail: "the class of item $object is not known yet" }
 }
 
@@ -79,6 +84,7 @@ pub fn wire_group(move parts: Vec<WireValue>) -> WireValue { WireValue { n: 0u64
 pub fn wire_vector(x: f32, y: f32, z: f32) -> WireValue { wire_group([wire_float(x), wire_float(y), wire_float(z)]) }
 
 pub fn WireValue.f32(v: WireValue) -> f32 { std.f32.from_bits(v.n.to_u32()) }
+pub fn WireValue.i32(v: WireValue) -> i32 { v.n.to_u32().to_i32() }
 fn WireValue.f64(v: WireValue) -> f64 { std.f64.from_bits(v.n) }
 fn WireValue.part_f32(v: WireValue, i: u64) -> f32 { std.f32.from_bits(v.parts[i].n.to_u32()) }
 
@@ -958,11 +964,15 @@ pub struct WireClass {
     pub numbers: Vec<u32>
     /// How many that is, calls and values.
     pub fields: u32
+    /// The first number each value has in a bunch, and the one after the last.
+    pub handles: Vec<u32>
+    /// Which value tells of an item, whose class decides how it is written.
+    pub item: Option<u64>
 }
 
 /// @derived ShooterGame.pdb UClass::Link, UClass::SetUpRuntimeReplicationData, FClassNetCacheMgr::GetClassNetCache
 pub fn wire_class(name: str) -> WireClass {
-    let c = WireClass { calls: [], values: [], numbers: [], fields: 0u32 }
+    let c = WireClass { calls: [], values: [], numbers: [], fields: 0u32, handles: [1u32], item: .None }
     let own = name.clone()
     if wire_class_lines(own).is_empty() { own = wire_class_like(name) }
     let line = Vec.new<str>()
@@ -971,7 +981,19 @@ pub fn wire_class(name: str) -> WireClass {
         own = wire_class_lines(own).split("\n")[0].clone()
     }
     while line.len() > 0u64 { c.add(line.pop() catch { NotFound => "" }) }
+    for i in 0u64..c.values.len() {
+        c.handles.push(c.handles[i] + c.values[i].ty.commands())
+        if c.values[i].ty.group == "ItemNetInfo" { c.item = .Some(i) }
+    }
     c
+}
+
+/// How many numbers a value takes in a bunch of values: a list has one for all that is in it.
+fn WireType.commands(t: WireType) -> u32 {
+    if t.kind != WireKind.Group || t.own { return 1u32 }
+    let n = 0u32
+    for p in t.parts { n += p.ty.commands() }
+    n
 }
 
 fn WireClass.add(mut c: WireClass, name: str) {
@@ -1062,23 +1084,37 @@ pub fn WireCall.read(c: WireCall, mut r: ClientBitReader, buf: [u8], items: Wire
 /// Where in the numbers of a bunch the reader is.
 struct WireHandles { waiting: u32, now: u32 }
 
-/// Takes what a bunch says of an object into `state`, one value for each of the class's, and gives back which of them ARK runs
-/// something for.
+/// What a bunch of values said: which came, and which of them ARK runs something for because they changed.
+pub struct WireTaken {
+    pub came: Vec<u64>
+    pub told: Vec<u64>
+    /// More followed that the object's own content adds to the class of ARK's.
+    pub more: bool
+}
+
+/// Takes what a bunch says of an object into `state`, which has every value of the class that came so far by its place.
 /// @derived ShooterGame.pdb FRepLayout::ReceiveProperties, FRepLayout::ReceiveProperties_r, FRepLayout::ReadProperty
-pub fn WireClass.take(c: WireClass, mut state: Vec<WireValue>, mut r: ClientBitReader, buf: [u8], items: WireItems) -> Vec<u64> fails { ClientNetError } {
+pub fn WireClass.take(c: WireClass, mut state: Map<u64, WireValue>, mut r: ClientBitReader, buf: [u8], items: WireItems) -> WireTaken fails { ClientNetError } {
     if r.read_bit(buf)? { fail ClientNetError { detail: "values with a check of each are never sent by a server for players" } }
-    let told = Vec.new<u64>()
+    let out = WireTaken { came: [], told: [], more: false }
     let h = WireHandles { waiting: r.read_int_packed(buf)?, now: 0u32 }
     for i in 0u64..c.values.len() {
-        if h.waiting == 0u32 { break }
+        if h.waiting == 0u32 { return out }
+        if h.waiting < c.handles[i] { fail ClientNetError { detail: "value ${h.waiting} comes after ${c.handles[i]}" } }
+        if h.waiting >= c.handles[i + 1u64] { continue }
+        h.now = c.handles[i] - 1u32
+        let place = c.keeps(i)
+        let v = state.lookup(place) ?? c.values[place].ty.nothing()
         let changed = false
-        c.values[i].ty.take(mut state[c.keeps(i)], mut h, mut r, buf, items, mut changed)?
+        c.values[i].ty.take(mut v, mut h, mut r, buf, items, mut changed)?
+        state.insert(place, v)
+        out.came.push(place)
         // Several under one name are one to ARK.
         let first = i - c.values[i].which.to_u64()
-        if changed && c.values[i].told && !told.contains(first) { told.push(first) }
+        if changed && c.values[i].told && !out.told.contains(first) { out.told.push(first) }
     }
-    if h.waiting != 0u32 { fail ClientNetError { detail: "no value has the number ${h.waiting}" } }
-    told
+    out.more = h.waiting != 0u32
+    out
 }
 
 /// The two ends see each other's part: what the server sends as its own is the other's here.

@@ -92,16 +92,11 @@ test "UActorChannel subobject decoder extracts PlayerCharacterStatus HUD gauges 
     let structures = Map.new<u32, ReplicatedStructureState>()
     let day_t: Option<f32> = .None
 
-    // Build a synthetic stock v361.7 PlayerCharacterStatus subobject block:
-    // MaxHealth=150, MaxStamina=120, BaseLevel=12, CurrentHealth=120, CurrentStamina=60
-    let sub = ClientBitWriter.new()
-    sub.write_bit(false) // has_checksum = false
-    write_packed_u32_test(mut sub, 3u32); sub.write_u32(150.0f32.to_bits())
-    write_packed_u32_test(mut sub, 4u32); sub.write_u32(120.0f32.to_bits())
-    write_packed_u32_test(mut sub, 16u32); sub.write_i32(12i32)
-    write_packed_u32_test(mut sub, 34u32); sub.write_u32(120.0f32.to_bits())
-    write_packed_u32_test(mut sub, 35u32); sub.write_u32(60.0f32.to_bits())
-    write_packed_u32_test(mut sub, 0u32) // terminator
+    let sub = values_said_by_server("UPrimalCharacterStatusComponent", [
+        ("MaxStatusValues", 0u32, wire_float(150.0f32)), ("MaxStatusValues", 1u32, wire_float(120.0f32)),
+        ("BaseCharacterLevel", 0u32, wire_whole(12i32)),
+        ("ReplicatedCurrentStatusValues", 0u32, wire_float(120.0f32)), ("ReplicatedCurrentStatusValues", 1u32, wire_float(60.0f32)),
+    ])
 
     let body = ClientBitWriter.new()
     body.write_bit(true)  // has_rep_layout
@@ -136,54 +131,116 @@ test "UActorChannel subobject decoder extracts PlayerCharacterStatus HUD gauges 
     assert std.f32.abs(hud.stamina - 0.50f32) < 0.01f32
 }
 
-test "UActorChannel PrimalStructure decoder extracts placed StoneFoundation & open door props" {
-    let guid_cache = ClientNetGuidCache.new()
-    let ch_actors = Map.new<u32, u32>()
-    ch_actors.insert(CLIENT_CH_FIRST_STRUCTURE, 200u32)
-    let status = ReplicatedPlayerStatus.default_empty()
-    let actors = Map.new<u32, ReplicatedActorState>()
-    let structures = Map.new<u32, ReplicatedStructureState>()
-    let day_t: Option<f32> = .None
-
-    // Build a stock blood-ark-server PrimalStructure FRepLayout property block:
-    // h=1 bHidden=false, h=2 StructureID=7, h=3 StructureKind=14 (WoodDoor), h=4 Health=6250, h=8 bIsDoorOpen=true, h=9 OwnerName="Jon"
-    let prop = ClientBitWriter.new()
-    prop.write_bit(false) // has_checksum = false
-    write_packed_u32_test(mut prop, 1u32); prop.write_bit(false)
-    write_packed_u32_test(mut prop, 2u32); prop.write_u32(7u32)
-    write_packed_u32_test(mut prop, 3u32); prop.write_u8(14u8); prop.write_u8(0u8)
-    write_packed_u32_test(mut prop, 4u32); prop.write_u32(6250.0f32.to_bits())
-    write_packed_u32_test(mut prop, 8u32); prop.write_bit(true)
-    write_packed_u32_test(mut prop, 9u32); prop.write_fstring("Jon")
-    write_packed_u32_test(mut prop, 0u32) // terminator
-
-    let body = ClientBitWriter.new()
-    body.write_bit(true) // has_rep_layout
-    body.write_bit(true) // is_actor
-    write_packed_u32_test(mut body, prop.num_bits.to_u32())
-    body.write_bits(prop.buf.view_of(), prop.num_bits)
-
-    let bunch = ClientBunch {
-        ch_index: CLIENT_CH_FIRST_STRUCTURE,
-        ch_type: NET_CH_ACTOR,
-        open: false,
-        close: false,
-        has_guids: false,
-        has_must_be_mapped_guids: false,
-        num_bits: body.num_bits,
-        data: move body.buf,
+/// A bunch of values, in the order the class numbers them.
+fn values_said_by_server(class: str, said: Vec<(str, u32, WireValue)>) -> ClientBitWriter {
+    let c = wire_class(class)
+    let w = ClientBitWriter.new()
+    w.write_bit(false)
+    let left = said.len()
+    for i in 0u64..c.values.len() {
+        for one in said {
+            if one.0 != c.values[i].name || one.1 != c.values[i].which { continue }
+            w.write_int_packed(c.handles[i])
+            c.values[i].ty.write(mut w, one.2, WireItems.none()) catch { ClientNetError { .. } => assert false }
+            left -= 1u64
+        }
     }
-    let (_, _, _, struct_upd) = decode_actor_channel_bunch_with_structures_into(
-        bunch, mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t,
-    )?
-    assert struct_upd == 1u64
+    assert left == 0u64
+    w.write_int_packed(0u32)
+    w
+}
+
+/// What the client makes of a bunch of values for the actor of a channel.
+fn heard_on_channel(ch: u32, guid: u32, said: ClientBitWriter, mut structures: Map<u32, ReplicatedStructureState>, mut actors: Map<u32, ReplicatedActorState>, mut ev: LiveRpcEvents, mut day: Option<f32>) fails { ClientNetError } {
+    let guids = ClientNetGuidCache.new()
+    let channels = Map.new<u32, u32>()
+    channels.insert(ch, guid)
+    let status = ReplicatedPlayerStatus.default_empty()
+    let dinos = Map.new<u32, u32>()
+    let body = ClientBitWriter.new()
+    body.write_bit(true)
+    body.write_bit(true)
+    body.write_int_packed(said.num_bits.to_u32())
+    body.write_bits(said.buf.view_of(), said.num_bits)
+    let b = ClientBunch {
+        ch_index: ch, ch_type: NET_CH_ACTOR, open: false, close: false, has_guids: false, has_must_be_mapped_guids: false,
+        num_bits: body.num_bits, data: move body.buf,
+    }
+    let _ = decode_actor_channel_bunch_full_into(b, mut guids, mut channels, mut status, mut actors, mut structures, mut day, mut dinos, mut ev)?
+}
+
+test "a door that is told open, by whom it was built and how whole it is" {
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let ev = LiveRpcEvents.empty()
+    let day: Option<f32> = .None
+    structures.insert(200u32, ReplicatedStructureState {
+        actor_guid: 200u32, inv_comp_guid: 0u32, structure_id: 0u32, kind: 14u16, class_name: "", px: 0.0f32, py: 0.0f32, pz: 0.0f32, yaw_deg: 0.0f32,
+        health: 1000.0f32, max_health: 1000.0f32, tribe_id: 0i32, bed_id: 0i32, is_door_open: false, is_activated: false, hidden: false, owner_name: "", tribe_name: "",
+    })
+    let said = values_said_by_server("APrimalStructureDoor", [
+        ("bHidden", 0u32, wire_bit(false)), ("ReplicatedHealth", 0u32, wire_float(6250.0f32)), ("OwningPlayerName", 0u32, wire_text("Jon")),
+        ("OwnerName", 0u32, wire_text("Alpha")), ("StructureID", 0u32, wire_whole(7i32)), ("DoorOpenState", 0u32, wire_number(255u64)),
+    ])
+    heard_on_channel(CLIENT_CH_FIRST_STRUCTURE, 200u32, said, mut structures, mut actors, mut ev, mut day)?
     let .Some(st) = structures.lookup(200u32) else { assert false; return }
-    assert st.structure_id == 7u32
-    assert st.kind == 14u16
-    assert st.is_door_open
-    assert !st.destroyed
-    assert st.owner_name == "Jon"
-    assert std.f32.abs(st.health - 6250.0f32) < 0.1f32
+    assert st.structure_id == 7u32 && st.is_door_open && !st.hidden && st.health == 6250.0f32
+    assert st.owner_name == "Jon" && st.tribe_name == "Alpha"
+}
+
+test "a creature's movement, look, id, name and colours" {
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let ev = LiveRpcEvents.empty()
+    let day: Option<f32> = .None
+    // What a movement is made of, by the places `hear_movement` takes it from.
+    let t = wire_type("{RepMovement}")
+    assert t.at("LinearVelocity") == 0u64 && t.at("Location") == 2u64 && t.at("Rotation") == 3u64
+    let moved = t.nothing()
+    moved.parts[0] = wire_vector(100.0f32, 0.0f32, -5.0f32)
+    moved.parts[2] = wire_vector(1200.0f32, -340.0f32, 56.0f32)
+    moved.parts[3] = wire_vector(0.0f32, 90.0f32, 0.0f32)
+    let said = values_said_by_server("APrimalDinoCharacter", [
+        ("ReplicatedMovement", 0u32, moved), ("RemoteViewPitch", 0u32, wire_number(242u64)), ("TribeName", 0u32, wire_text("Tribe of Ada")),
+        ("ReplicatedCurrentHealth", 0u32, wire_float(321.0f32)), ("TamedName", 0u32, wire_text("Claws")), ("bIsFemale", 0u32, wire_bit(true)),
+        ("ColorSetIndices", 1u32, wire_number(33u64)), ("DinoID1", 0u32, wire_whole(7i32)), ("DinoID2", 0u32, wire_whole(9i32)),
+    ])
+    heard_on_channel(CLIENT_CH_FIRST_DINO, 300u32, said, mut structures, mut actors, mut ev, mut day)?
+    let .Some(a) = actors.lookup(300u32) else { assert false; return }
+    assert a.px == 1200.0f32 && a.py == -340.0f32 && a.pz == 56.0f32 && a.vx == 100.0f32 && std.f32.abs(a.yaw_deg - 90.0f32) < 0.01f32
+    assert a.health == 321.0f32 && std.f32.abs(a.pitch_deg + 19.6875f32) < 0.01f32
+    let .Some(who) = ev.creatures.lookup(300u32) else { assert false; return }
+    assert who.name == "Claws" && who.tribe == "Tribe of Ada" && who.is_female && who.colors[1] == 33u8 && who.key() == 30064771081u64
+}
+
+test "the server's speed, day and hour" {
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let ev = LiveRpcEvents.empty()
+    let day: Option<f32> = .None
+    let said = values_said_by_server("AShooterGameState", [("ServerFramerate", 0u32, wire_float(29.75f32)), ("DayNumber", 0u32, wire_whole(14i32)), ("DayTime", 0u32, wire_float(43200.0f32))])
+    heard_on_channel(CLIENT_CH_GAME_STATE, 400u32, said, mut structures, mut actors, mut ev, mut day)?
+    assert ev.server_fps == 29.75f32 && ev.server_day_number == 14i32 && day == .Some(43200.0f32)
+}
+
+test "the weapon in hand names its item, of a class not met before, and an object that is gone is forgotten" {
+    let c = wire_class("AShooterWeapon")
+    let .Some(at) = c.item else { assert false; return }
+    let item = c.values[at].ty.nothing()
+    item.parts[0] = wire_object(700u32)
+    item.parts[c.values[at].ty.at("ItemID")] = wire_pair(3u32, 4u32)
+    let w = ClientBitWriter.new()
+    w.write_bit(false)
+    w.write_int_packed(c.handles[at])
+    c.values[at].ty.write(mut w, item, WireItems { known: [WireItem { object: 700u32, rounds: 0u32, hardness: 0.0f32, scores: true }] })?
+    w.write_int_packed(0u32)
+    let r = ClientBitReader.new(w.num_bits)
+    let (said, known) = (WireSaid.new(), WireItems.none())
+    let news = said.hear(5u32, "AShooterWeapon", mut r, w.buf.view_of(), mut known)?
+    assert news.len() == 1u64 && news[0].v.parts[0].n == 700u64 && known.known.len() == 1u64 && known.known[0].scores
+    assert said.values.contains(5u32)
+    said.forget(5u32)
+    assert !said.values.contains(5u32)
 }
 
 test "build_place_structure_rpc_bunch encodes UE4.5 RPC 314 wire payload cleanly" {

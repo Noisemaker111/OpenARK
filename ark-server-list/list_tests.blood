@@ -32,6 +32,15 @@ test "every entry of the kept list is counted once and present is not exact" {
     }
 }
 
+test "the behaviour tree nodes of the kept list still count: they set no value, and are not judged by any" {
+    provide { std.sys.Host } {
+        let kept = read_content_list(".") catch { ReadFault { .. } => read_content_list("ark-server-list") catch { ReadFault { .. } => { assert(false); return } } }
+        let counted = 0u64
+        for i in 0..kept.entries.len() { if kept.entries[i].kind == "tree node" && kept.entries[i].left_out.is_empty() { counted += 1u64 } }
+        assert(counted > 0u64)
+    }
+}
+
 test "a script is left out only for a reason its own flags, steps or callers give" {
     let called: Set<str> = Set.new()
     let _ = called.insert("HelpOut")
@@ -142,6 +151,16 @@ test "a value only an idle script pays with counts no more, until something turn
     assert(made[0].names.contains(bonus) && made[2].left_out.is_empty())
 }
 
+test "a value a dedicated server passes by is no part of what a buff must do" {
+    let made = [
+        ContentEntry { kind: "buff", key: "/Game/A", native: "APrimalBuff", from: "ARK", left_out: "", names: ["APrimalBuff::bHideTimerFromHUD", "APrimalBuff::AOEBuffRange"].to_vec(), is_event: false },
+        ContentEntry { kind: "buff", key: "/Game/B", native: "APrimalBuff", from: "ARK", left_out: "", names: ["APrimalBuff::InstigatorAttachmentSocket"].to_vec(), is_event: false },
+    ].to_vec()
+    leave_out_passed(mut made)
+    assert(made[0].names == ["APrimalBuff::AOEBuffRange"].to_vec() && made[0].left_out.is_empty())
+    assert(!made[1].left_out.is_empty() && passed_reason("APrimalBuff::AOEBuffRange").is_empty())
+}
+
 test "which part is which decides nothing, alone or in a list" {
     assert(!type_reason("USCS_Node*").is_empty() && !type_reason("TArray<USCS_Node *,TSizedDefaultAllocator<32> >").is_empty())
     assert(type_reason("TArray<FName,TSizedDefaultAllocator<32> >").is_empty() && type_reason("float").is_empty())
@@ -229,4 +248,13 @@ test "an event only a player's own game raises is left out, but not where the cl
     all.push(ContentEntry { key: "/Game/A::BuffTickServer", ..one.clone() })
     leave_out_unraised(mut all, bases, parents)
     for i in 0..all.len() { assert(all[i].left_out.is_empty() == (i > 1u64)) }
+}
+
+test "putting the kept list under the rules keeps a tree node, which has no values, and drops a buff that sets none" {
+    let k = Kept { names: [], bases: Map.new(), left_out: [], entries: [
+        KeptEntry { kind: "tree node", key: "/Game/A", native: "", from: "ARK", left_out: "", names: [], is_event: false },
+        KeptEntry { kind: "buff", key: "/Game/B", native: "", from: "ARK", left_out: "", names: [], is_event: false },
+    ] }
+    let out = k.under_rules(Map.new(), Map.new(), [], Map.new())
+    assert(out[0].left_out.is_empty() && !out[1].left_out.is_empty())
 }

@@ -1,0 +1,15 @@
+namespace blood_ark_bpvm
+
+test "native frames keep odd lengths, high bits and padding separate" {
+    for text in ["-", "T", "dffffffffffffffff", "f80000000|.x=42", "@this;"] {
+        let words = native_words(text)
+        words.push(0.0f32)
+        assert native_text(words) == .Some(text.clone())
+    }
+    assert native_text([3.0f32, 0.0f32]).is_none()
+}
+
+test "a matching short name alone never selects a native" {
+    assert native_answer("FUnknown::IsValid", native_words("member")).is_none()
+    assert native_answer("UUnknown::NoSuchMethod", native_words("exec")).is_none()
+}

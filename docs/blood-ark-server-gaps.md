@@ -23,8 +23,8 @@ Rank is a judgement of how much each blocks normal play, not a measurement.
    A creature sends only the fields its class's settings allow (`class_sent_fields.blood`).
    A creature whose Blueprint sets itself up (`BPDinoPostBeginPlay`, a Gacha's) runs that script when a survivor first sees it
    and its `ReceiveTick` while awake (`creature_scripts.blood`), every eighth server tick with the time that went by. Its class
-   also hears blows, its bites, kills, death, strolls, new targets, flight, growing up and its rider's ticks
-   (`creature_events.blood`); a structure's class hears blows and its fall. Animation notifies do not run, so a Gacha never drops a crystal.
+   also hears blows, its bites, kills, death, strolls, new targets, flight, growing up, its rider's ticks,
+   its orders, its taming and the end of its charge, and says whether it must run, may rest and whom it calls on (`creature_events.blood`); a structure's class hears blows and its fall. Animation notifies do not run, so a Gacha never drops a crystal.
    The difficulty value is 1 unless a
    `--dynamic-config` file sets `OverrideOfficialDifficulty` (5 gives official levels up to 150) or
    `DifficultyOffset`.
@@ -378,6 +378,10 @@ and how much, act on its second button, aiming, reload and flashlight, wear and 
 script makes to and from players' games (the Tek bow's choice of arrow, the glow stick's), another projectile chosen by script,
 what a script spawns, how long an animation a script plays lasts, script damage to structures, fists' scripts, and weapons
 outside the item catalog (`gear_items.blood`), which do not fire yet (the Tek sniper).
+
+A container whose class listens is told what comes into it, what goes, what grows and what trades places (`bag_news.blood`),
+once a tick rather than in the middle of the change. Missing: the same news for the scripts of the inventory itself
+(`BPNotifyItemAdded`, `BPInventoryRefresh`), and what a structure's script moves in or out of its own inventory.
 
 What a creature's, survivor's, structure's or buff's script calls on players' games goes out on that actor's own channel
 (`script_tells.blood`), numbered from its cooked class: a multicast event to everyone who has the actor, a client event to its

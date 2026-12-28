@@ -1,0 +1,33 @@
+/// Which of ARK's classes a thing of the server is, and that nothing it said before that was known is lost.
+namespace blood_ark_client
+
+@tag("game-files")
+test "a creature's file leads to ARK's own class, and so do its parts" {
+    provide { std.sys.Host } {
+        let c = drop_content(std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content")
+        let dodo = "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP"
+        assert native_class_of(c, dodo, "", 24u32) == "APrimalDinoCharacter"
+        assert native_class_of(c, dodo, "CharMoveComp", 24u32) == "UShooterCharacterMovement"
+        assert native_class_of(c, dodo, "NoSuchPart", 24u32) == ""
+    }
+}
+
+test "values of a class not looked up yet are read as far as its kind is known, and wait" {
+    let c = ClientNetGuidCache.new()
+    let items = WireItems.none()
+    let said = values_said_by_server("AShooterGameState", [("DayNumber", 0u32, wire_whole(14i32))])
+    let r = ClientBitReader.new(said.num_bits)
+    // ARK's own class is known by its name.
+    assert c.hear(4u32, "/Script/ShooterGame.Default__ShooterGameState", "", mut r, said.buf.view_of(), mut items).len() == 1u64
+    assert c.waiting.is_empty()
+    let door = values_said_by_server("APrimalStructureDoor", [("bHidden", 0u32, wire_bit(true)), ("DoorOpenState", 0u32, wire_number(1u64))])
+    let made = "/Game/A/Door.Default__Door_C"
+    let again = ClientBitReader.new(door.num_bits)
+    let news = c.hear(8u32, made, "APrimalStructure", mut again, door.buf.view_of(), mut items)
+    assert news.len() == 1u64 && news[0].name == "bHidden" && c.waiting.len() == 1u64
+    c.natives.insert(made.clone(), "APrimalStructureDoor")
+    let whole = ClientBitReader.new(door.num_bits)
+    assert c.hear(8u32, made, "APrimalStructure", mut whole, door.buf.view_of(), mut items).len() == 2u64
+    c.forget(8u32)
+    assert c.waiting.is_empty()
+}

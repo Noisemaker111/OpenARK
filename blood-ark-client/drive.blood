@@ -257,7 +257,7 @@ priv fn LiveUdpSession.structures_of(sess: LiveUdpSession, kind: u16) -> u64 {
     let n = 0u64
     for i in 0..keys.len() {
         let .Some(st) = sess.structures.lookup(keys[i]) else { continue }
-        if st.kind == kind && !st.destroyed { n += 1u64 }
+        if st.kind == kind && !st.hidden { n += 1u64 }
     }
     n
 }
@@ -280,7 +280,7 @@ priv fn LiveUdpSession.find_structure_of(sess: LiveUdpSession, kind: u16) -> Opt
     let found: Option<ReplicatedStructureState> = .None
     for i in 0..keys.len() {
         let .Some(st) = sess.structures.lookup(keys[i]) else { continue }
-        if st.kind == kind && !st.destroyed { found = .Some(st.clone()) }
+        if st.kind == kind && !st.hidden { found = .Some(st.clone()) }
     }
     found
 }
