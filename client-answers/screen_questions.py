@@ -60,9 +60,10 @@ def let_run(ark, code, pattern):
     ark.uc.ctl_flush_tb()
 
 
-def drawn(ark, placed, screen, classes, rubbish, change=None):
+def drawn(ark, placed, screen, classes, rubbish, change=None, stand=None):
     """What ARK draws of one screen, one after the other. `change` is told of the screen once it stands, and what is drawn after it
-    is the answer; of several changes, one after the other, there are as many."""
+    is the answer; of several changes, one after the other, there are as many. `stand`
+    is told of it before its first frame."""
     ark.rubbish, ark.texts_read = rubbish, 0
     s = placed.Screen(ark, screen["objects"], classes)
     root = s.make(screen["root"])
@@ -89,7 +90,9 @@ def drawn(ark, placed, screen, classes, rubbish, change=None):
     ark.write(args, struct.pack("<8xQQii2f4iQ", parent, grid, -1, 0, 0, 0, 0, 0, 1920, 1080, glass))
     out = ark.alloc(ark.layouts.size("FSlateWindowElementList"), "FSlateWindowElementList")
     # A text that wraps knows how wide it is only once it was drawn: ARK's second frame is the one that stays.
-    s.top, s.paint_args = top, args
+    s.top, s.paint_args, s.geometry, s.glass = top, args, geometry, glass
+    if stand:
+        stand(s)
     answers = []
     for step in [None, *(change if isinstance(change, list) else [change] if change else [])]:
         if step:
@@ -346,7 +349,9 @@ def prepare(placed, screens, mouse=False):
         """What the mouse could hit is not asked here: the arguments go on as they are."""
         a.write(a.arg(1), a.read(a.arg(0), 0x40))
         return a.arg(1)
-    if not mouse:
+    if mouse:
+        let_run(ark, code[0], r"SWidget::(HasKeyboardFocus|HasMouseCapture)")
+    else:
         ark.answer("FPaintArgs::RecordHittestGeometry", record)
     return ark
 

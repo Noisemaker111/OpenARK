@@ -345,7 +345,7 @@ class Ark:
             v = struct.unpack_from("<Q", stack, k)[0]
             if BASE + 0x1000 <= v < BASE + 0x391B000 and bytes(self.uc.mem_read(v - 5, 1)) == b"\xe8":
                 out.append(self.name_of(v))
-        return " < ".join(out[:7])
+        return " < ".join(out[:TOLD_DEEP])
 
     def _initialisers(self):
         """The start-up code that sets each global: every address one of the program's dynamic initialisers names."""
