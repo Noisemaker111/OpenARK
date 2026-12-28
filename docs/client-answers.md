@@ -41,7 +41,7 @@ Family `effects` has ARK play every particle effect of the game for thirty ticks
 (`bash tools/effect-files.sh`: 290 MB from the free server, seconds, once). The effect is moved, turned and stretched while it
 plays. After some of the ticks both sides say how many particles there are and a sum over every bit of all of them since the
 start, so an effect is the same to the last digit in every tick or it differs. A `%=` line names each effect its answer proves:
-how its particles are born, move, turn, grow, take their colours and die. How they are drawn is not in it. Ours reads the same
+how its particles are born, move, turn, grow, take their colours and die. How they are drawn is family `drawn`. Ours reads the same
 files (`blood-ark-client/particle_asset.blood`) and plays them (`particle_system.blood`, `particle_emitter.blood`,
 `particle_modules.blood`). An effect with a part ours has not built yet answers nothing: `ParticleFlow.unplayed` names the part.
 
@@ -60,9 +60,19 @@ fourth, the effect counts as different. ARK's shader file may not go to GitHub, 
 to `client-answers/card-moves.tsv`, which goes in git. It counts on GitHub as long as the particles' code is what it was: after
 a change there, run the second command below and commit that file.
 
+Family `drawn` has ARK draw each of those effects after ticks 3, 8 and 22, and one that shows nothing at any of them after every
+tick until it does, up to tick 120. ARK's own `FParticleSystemSceneProxy::GetDynamicMeshElements` and `GatherSimpleLights` run on
+the playing effect, seen from one place (`particle_draw.py`), and a sum is taken over all they hand the card: every corner of
+every sprite in the order they are drawn, the place, turn and pictures of every mesh, what the shaders are told of the emitter,
+where the card finds the particles it moves, and every light. Ours is `particle_draw.blood` and `particle_draw_mesh.blood`. Two
+things are given, not asked: every material lets light through (ARK sorts only those), and every mesh has one part. The pixels
+themselves are not in it.
+
 ```
 bash tools/client-answers.sh UParticleSystemComponent::TickComponent   # every effect, 16 seconds
 bash tools/client-answers.sh FFXSystem::SimulateGPUParticles           # those on the card, moved by it, 30 seconds
+bash tools/client-answers.sh FParticleSystemSceneProxy                 # every effect drawn, and its lights, 6 seconds
+bash tools/client-answers.sh ask drawn                                 # asks ARK to draw them again, 4 minutes on 4 cores
 bash tools/client-answers.sh ask effects                               # asks ARK again, 4 and a half minutes on 4 cores
 ```
 
@@ -113,12 +123,34 @@ where they look. Twenty steps each, of different lengths, inside and beyond its 
 another that leads (`UBlendSpaceBase::TickAssetPlayerInstance`): which animations are seen, how much, at which second of each, and
 which of their moments come. The pose of every fifth step is `FAnimationRuntime::GetPoseFromBlendSpace`. The functions inside are
 asked by themselves too. Ours is `blood-ark-client/anim_space.blood`. No blend space of the game's says how fast single bones follow
-(`PerBoneBlend`), so that is not asked, and ours has no such thing. Nothing in the picture uses it yet: it needs the animation graph.
+(`PerBoneBlend`), so that is not asked, and ours has no such thing.
 
 ```
 bash tools/client-answers.sh BlendSpace        # all but the pose's own files, seconds
 bash tools/client-answers.sh ask spaces        # asks ARK again, 20 seconds
 ```
+
+Family `graphs` has ARK play the graph of every animation blueprint, all 612, with its own nodes, animations and skeleton:
+which of its animations are seen, how much and how far on, those that keep step, the states its machines are in, and which moments
+come (`UAnimInstance::UpdateAnimation`, twelve steps of different lengths), then the pose of every fourth step
+(`UAnimInstance::EvaluateAnimation`): poses laid over each other, by layers from a bone down, added, aimed, and single bones moved,
+turned and sized. A blueprint's script does not run: dice set what it would set, in every node it speaks to, so that each choice is
+taken and left again. The dice are in the row (`seed`), and ours roll the same ones. Ours is `anim_graph.blood` (reads the graph),
+`anim_play.blood` (plays it) and `anim_bends.blood` (single bones).
+
+Not asked, and named so in the list: what the scripts themselves set, and what bends legs to the ground or wheels to the road, as
+the body stands in no world (those nodes hand their pose on, as ARK's do then). Two blueprints roll other dice than their own: they
+mixed a bone from two animations half a turn apart to the last bit, where the way round is the rounding of the processor. Nothing in
+the picture uses the graphs yet: creatures and other survivors need their scripts for that.
+
+```
+bash tools/client-answers.sh UAnimInstance::UpdateAnimation      # or EvaluateAnimation
+bash tools/client-answers.sh ask graphs                          # asks ARK again, 30 seconds
+```
+
+In the picture the hands with a tool in them play this way (`tool_hands.blood`): the tool's own montages over the sequence its
+animation blueprint rests in. That blueprint's nodes are read (`anim_graph.blood`), its script is not run yet. Creatures and
+other survivors still show one of two sequences (`live_creatures.blood`).
 
 ## Sounds
 

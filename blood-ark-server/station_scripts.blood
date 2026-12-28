@@ -47,8 +47,12 @@ pub struct StructureScripts {
     kept: Map<u16, Vec<KeptProp>> = Map.new<u16, Vec<KeptProp>>()
     bodies: Vec<StructureBody> = []
     /// Which kinds have a script for their start, and the structures that have started.
+    /// The kinds that have a script for a blow on them or for their fall.
+    hearing: Map<u16, bool> = Map.new<u16, bool>()
     starting: Map<u16, bool> = Map.new<u16, bool>()
     begun: Set<u32> = Set.new<u32>()
+    /// Whether a kind has a script for an event, by both.
+    has: Map<str, bool> = Map.new<str, bool>()
 }
 
 /// @derived ShooterGameServer.pdb UClass::ClassReps

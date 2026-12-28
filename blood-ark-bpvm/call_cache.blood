@@ -56,3 +56,8 @@ fn ArkNativeHost.put_function(mut host: ArkNativeHost, id: u64, move func: Compi
     spare.push(move func)
     host.idle_functions.insert(id, move spare)
 }
+
+/// Whether a class's script for `event` has run to its end since it was loaded.
+pub fn ArkNativeHost.has_run(host: ArkNativeHost, class: str, event: str) -> bool {
+    match host.memory.resolve_function(.None, .Some(class.clone()), event) { .Some(.Blueprint(id)) => host.idle_functions.contains(id), _ => false }
+}

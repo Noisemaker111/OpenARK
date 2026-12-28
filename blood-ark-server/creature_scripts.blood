@@ -6,12 +6,9 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) calls BPDinoPostBeginPlay when bUseBPDinoPostBeginPlay
 /// @runs APrimalDinoCharacter::BPDinoPostBeginPlay
 priv const STARTS: str = "BPDinoPostBeginPlay"
-/// @derived ShooterGameServer.pdb AActor::Tick calls ReceiveTick
-/// @runs APrimalDinoCharacter::ReceiveTick
-priv const TICKS: str = "ReceiveTick"
 
 /// Server ticks between two runs of one creature's `ReceiveTick`, which gets the whole time since the last.
-priv const TICKS_A_RUN: u64 = 8u64
+const TICKS_A_RUN: u64 = 8u64
 
 /// Server ticks between two looks for creatures that are gone.
 priv const DROPS_EVERY: u64 = 256u64
@@ -21,7 +18,13 @@ pub struct ScriptedSpecies {
     pub class: str
     pub controller: str
     pub starts: bool
+    /// It, or its controller, has a script for every tick.
     pub ticks: bool
+    pub mind_ticks: bool
+    /// It has one for every tick it is ridden.
+    pub ticks_ridden: bool
+    /// The events of `creature_events.blood` its class and its controller's have scripts for.
+    pub hears: Set<str>
     /// It has scripts for what becomes of it (`creature_moments.blood`).
     pub moments: bool
     /// It has a script its own timer rings.
@@ -41,6 +44,8 @@ pub struct CreatureScripts {
     /// The runtime they share; none until a species needs it.
     rt: Option<ServerBpRuntime>
     pub species: Map<u64, ScriptedSpecies>
+    /// The events of `creature_events.blood` a survivor's class has scripts for.
+    survivor_hears: Set<str>
     /// The package of every class their scripts name.
     packages: Map<str, str>
     pub bodies: Vec<ScriptBody>
@@ -65,7 +70,7 @@ pub struct CreatureScripts {
 /// @derived ShooterGameServer.pdb UWorld::UWorld: no actor has begun play
 pub fn CreatureScripts.none() -> CreatureScripts {
     CreatureScripts {
-        rt: .None, species: Map.new<u64, ScriptedSpecies>(), packages: Map.new<str, str>(),
+        rt: .None, species: Map.new<u64, ScriptedSpecies>(), survivor_hears: Set.new<str>(), packages: Map.new<str, str>(),
         bodies: Vec.new<ScriptBody>(), by_key: Map.new<u64, u64>(), by_object: Map.new<u64, u64>(), states: Map.new<u64, blood_ark_bpvm.ObjectId>(), placed: std.u64.MAX, saved: Map.new<u64, Vec<(str, blood_ark_bpvm.Value)>>(),
     }
 }
@@ -116,10 +121,18 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     let sends = srv.script_values.species[slot].is_some() && rt.has_script(class, STARTS)
     let born_with = chain_packages(body, "DefaultBuffs")
     let tamed_with = chain_packages(body, "DefaultTamedBuffs")
-    let starts = moments || sends || !born_with.is_empty() || !tamed_with.is_empty() || rt.has_script(class, STARTS) || rt.host.class_starts(class) || rt.host.class_starts(controller)
     let _ = rt.host.ready_start(class)
     let _ = rt.host.ready_start(controller)
-    let ticks = sends && rt.has_script(class, TICKS)
+    if srv.creature_scripts.survivor_hears.is_empty() {
+        let theirs = rt.host.creature_events_of(class_name_of(SURVIVOR_PAWN))
+        for k in 0..theirs.len() { let _ = srv.creature_scripts.survivor_hears.insert(theirs[k].clone()) }
+    }
+    let hears = Set.new<str>()
+    let (own, minds) = (rt.host.creature_events_of(class), rt.host.creature_events_of(controller))
+    for k in 0..own.len() { let _ = hears.insert(own[k].clone()) }
+    for k in 0..minds.len() { let _ = hears.insert(minds[k].clone()) }
+    let (ticks, mind_ticks, ticks_ridden) = (own.contains("ReceiveTick"), minds.contains("ReceiveTick"), own.contains("RidingTick"))
+    let starts = moments || sends || !born_with.is_empty() || !tamed_with.is_empty() || rt.has_script(class, STARTS) || rt.host.class_starts(class) || rt.host.class_starts(controller) || !hears.is_empty()
     let rings = rt.has_script(class, "BPTimerServer")
     let hurt = chain_mark(body, "bUseBPAdjustDamage", false) && rt.has_script(class, "BPAdjustDamage")
     srv.creature_scripts.rt = .Some(move rt)
@@ -134,7 +147,7 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     }
     // Read now, so that a taming finds them known.
     for k in 0..tamed_with.len() { let _ = srv.buff_of_class(tamed_with[k].clone()) }
-    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, moments, rings, sends, hurt, attacks: move attacks, born_with: move born_with, tamed_with: move tamed_with })
+    srv.creature_scripts.species.insert(slot, ScriptedSpecies { class: move class, controller: move controller, starts, ticks, mind_ticks, ticks_ridden, hears: move hears, moments, rings, sends, hurt, attacks: move attacks, born_with: move born_with, tamed_with: move tamed_with })
 }
 
 /// A saved property as a script reads it; nothing for a kind no script value stands for.
@@ -204,6 +217,7 @@ fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) needs { std.sys.
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnDefaultController (0x006981e0): its controller comes after it
         if rt.host.begin_life(object) {
             let _ = rt.host.begin_life(mind)
+            rt.host.creature_possessed(object, mind)
             let _ = rt.host.raise_if(object, "bUseBPDinoPostBeginPlay", STARTS, [])
         }
         srv.tell_script_faults(mut rt)
@@ -283,8 +297,8 @@ priv fn ArkServer.take_script_changes(mut srv: ArkServer, rt: ServerBpRuntime, a
 /// Runs the scripts of every awake creature that has started, and tells what they changed.
 /// @derived ShooterGameServer.pdb AActor::Tick ReceiveTick, FTimerManager::Tick (0x01f59d20)
 fn ArkServer.run_creature_scripts(mut srv: ArkServer, dt: f32) {
-    if srv.creature_scripts.bodies.is_empty() { return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    rt.host.tick_actors(dt)
     let timers: Option<str> = try { let _ = rt.vm.tick_world_events(mut rt.host, dt)?; .None } catch { e => .Some("$e") }
     srv.tell_script_faults(mut rt)
     if timers is .Some(detail) { srv.not_1to1("bp:creature-timers", detail) }
@@ -296,22 +310,23 @@ fn ArkServer.run_creature_scripts(mut srv: ArkServer, dt: f32) {
         if ai >= srv.actors.len() || srv.script_key(ai) != srv.creature_scripts.bodies[at].key { continue }
         srv.tell_creature_moments(mut rt, at)
         if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.stasis[ai] != 0u8 { continue }
-        let (class, ticks, rings, sends) = match srv.creature_scripts.species.get_view(srv.gameplay.species_id[ai].to_u64()) { .Some(k) => (k.class.clone(), k.ticks, k.rings, k.sends), .None => continue }
+        let (ticks, mind_ticks, ticks_ridden, rings, sends) = match srv.creature_scripts.species.get_view(srv.gameplay.species_id[ai].to_u64()) { .Some(k) => (k.ticks, k.mind_ticks, k.ticks_ridden, k.rings, k.sends), .None => continue }
         if rings && rt.host.creature_timer_due(object) {
             let _ = srv.script_body(mut rt, ai)
             rt.host.ring_creature_timer(object)
         }
-        if !sends { continue }
+        let ridden = ticks_ridden && srv.gameplay.rider_actor_idx[ai] >= 0i32
+        if !sends && !ticks && !mind_ticks && !ridden { continue }
         srv.creature_scripts.bodies[at].waited += dt
         if (srv.tick_count + at) % TICKS_A_RUN != 0u64 { continue }
         let waited = srv.creature_scripts.bodies[at].waited
         srv.creature_scripts.bodies[at].waited = 0.0f32
         let _ = srv.script_body(mut rt, ai)
-        if ticks {
-            let args: Vec<blood_ark_bpvm.Value> = [.Float(waited)]
-            let failed: Option<str> = try { let _ = rt.call_function(object, TICKS, args)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
-            if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
-        }
+        if ticks { rt.host.actor_ticks(object, waited) }
+        if ridden { rt.host.creature_ticks_ridden(object, waited) }
+        if mind_ticks { rt.host.actor_ticks(srv.creature_scripts.bodies[at].controller, waited) }
+        srv.take_all_changes(mut rt)
+        if !sends { continue }
         let was = srv.take_script_changes(rt, at)
         if !was.is_empty() { srv.tell_script_changes(ai, was) }
     }

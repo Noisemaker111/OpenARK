@@ -25,3 +25,5 @@ On a loaded map a fresh stock-protocol account gets the creation screen and no p
 The server reads each PlayerStart's region and root transform while loading the map. A bounded world only keeps starts inside its patch. Character creation, downloads and respawns without a bed use those points. A missing region cannot silently send a player to a different beach.
 
 The server test in [player_starts_tests.blood](../../blood-ark-server/player_starts_tests.blood) walks every draw on the empty Island. It does not prove the evening step. Occupied starts, the history of earlier starts, and the positions a client receives need separate checks.
+
+[The local client](../../blood-ark-server/island_evening.blood) requests creation over UDP and reads the new pawn and possession from the server's replies. [The stock chooser](../../playable/stock_starts.py) draws every first start in the unoccupied world, then runs ARK's position and facing codecs. Compare the decoded float bits. The stock reader multiplies by a rounded reciprocal, so dividing by the scale can miss even when the encoded integer was right.

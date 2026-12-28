@@ -83,7 +83,7 @@ pub fn ParticleVec.lengthened(a: ParticleVec) -> ParticleVec {
 
 /// @derived ShooterGame.pdb VectorQuaternionMultiply2
 @budget(max_heap_allocs: 0)
-priv fn ParticleTurn.then(a: ParticleTurn, b: ParticleTurn) -> ParticleTurn {
+fn ParticleTurn.then(a: ParticleTurn, b: ParticleTurn) -> ParticleTurn {
     ParticleTurn {
         x: a.x * b.w + a.w * b.x + a.y * b.z - a.z * b.y
         y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x

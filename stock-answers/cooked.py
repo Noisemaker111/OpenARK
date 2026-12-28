@@ -20,8 +20,23 @@ THIS_CODE = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 CONTENT = Path(os.environ.get("ARK_CONTENT", KEEP / "content/ShooterGame/Content"))
 
 
+def mod_folders():
+    """Folder of each installed mod by the lowercased name its packages go by, which its `mod.info` starts with."""
+    out = {}
+    for info in CONTENT.glob("Mods/*/mod.info"):
+        said = info.read_bytes()
+        out[said[4:3 + struct.unpack_from("<i", said)[0]].decode().lower()] = info.parent.name
+    return out
+
+
+MODS = mod_folders()
+
+
 def package_file(package):
-    return CONTENT / f"{package.removeprefix('/Game/')}.uasset"
+    parts = package.removeprefix("/Game/").split("/")
+    if parts[0] == "Mods" and len(parts) > 2:
+        parts[1] = MODS.get(parts[1].lower(), parts[1])
+    return CONTENT / ("/".join(parts) + ".uasset")
 
 
 def class_package(reference):
