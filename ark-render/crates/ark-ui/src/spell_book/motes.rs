@@ -20,7 +20,7 @@ pub enum MoteStage {
     /// A dino taken back: it comes apart into sparks that stream into the book.
     Store { into: [f32; 3] },
     /// The holder's own book and hands; `pos` is the middle of the pages, `right` and `up` the camera's.
-    Hands { right: [f32; 3], up: [f32; 3], palm: [f32; 3], ahead: [f32; 3], open: f32, cast: f32, snap: Option<f32>, reading: Option<[f32; 3]> },
+    Hands { right: [f32; 3], up: [f32; 3], palm: [f32; 3], ahead: [f32; 3], open: f32, channel: f32, cast: f32, snap: Option<f32>, reading: Option<[f32; 3]> },
 }
 
 /// Seconds after the cast starts at which the server's dino appears and lands.
@@ -196,6 +196,30 @@ impl Painter<'_> {
         self.glow(points[last], size_uu, color, strength);
     }
 
+    /// An even, glowing line through `points`, for drawn script.
+    fn thread(&mut self, points: &[[f32; 3]], width_uu: f32, color: [f32; 3], strength: f32) {
+        if strength <= 0.01 || !points.first().is_some_and(|&p| self.sees(p)) {
+            return;
+        }
+        let black = Color::rgba(0.0, 0.0, 0.0, 1.0);
+        for pair in points.windows(2) {
+            let (Some((a, _)), Some((b, px))) = (self.project(pair[0]), self.project(pair[1])) else { continue };
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let len = d[0].hypot(d[1]).max(1e-3);
+            // The bloom round it, then the line itself.
+            for (spread, share) in [(4.0, 0.3), (1.0, 1.0)] {
+                let r = (width_uu * px * spread).max(0.7 * spread);
+                let n = [-d[1] / len * r, d[0] / len * r];
+                let hot = Self::lit(lerp(color, WHITE, 0.25), strength * share);
+                for side in [1.0, -1.0] {
+                    let (ea, eb) = ([a[0] + n[0] * side, a[1] + n[1] * side], [b[0] + n[0] * side, b[1] + n[1] * side]);
+                    self.light.push([(ea, black), (eb, black), (b, hot)]);
+                    self.light.push([(ea, black), (b, hot), (a, hot)]);
+                }
+            }
+        }
+    }
+
     fn finish(self) {
         if !self.light.is_empty() {
             let tris = self.light.into_iter().map(|t| t.map(|(at, color)| TriVert::new(at[0], at[1], 0.0, 0.0, color))).collect();
@@ -254,7 +278,7 @@ fn draw_in(p: &mut Painter<'_>, m: &Motes, from: [f32; 3], open: f32) {
 
 /// Script rising off the open pages, a knot of light in the casting hand, and the flash of the covers closing.
 /// Sizes are centimetres at arm's length, so every mote stays small and the pages stay readable.
-fn hands(p: &mut Painter<'_>, m: &Motes, [right, up, ahead]: [[f32; 3]; 3], palm: [f32; 3], open: f32, cast: f32, snap: Option<f32>) {
+fn hands(p: &mut Painter<'_>, m: &Motes, [right, up, ahead]: [[f32; 3]; 3], palm: [f32; 3], [open, channel, cast]: [f32; 3], snap: Option<f32>) {
     let t = m.time_s;
     let along = |from: [f32; 3], x: f32, y: f32, z: f32| core::array::from_fn(|i| from[i] + right[i] * x + up[i] * y + ahead[i] * z);
     if open > 0.05 {
@@ -305,6 +329,37 @@ fn hands(p: &mut Painter<'_>, m: &Motes, [right, up, ahead]: [[f32; 3]; 3], palm
             };
             let color = if i % 3 == 0 { EMBER } else { m.color };
             p.streak(at((age - 0.07).max(0.0)), at(age), 0.22, color, cast * (1.0 - age));
+        }
+    }
+    // A seal of script turning in the working hand, just off the palm.
+    let held = channel.max(cast);
+    if held > 0.05 {
+        let centre = along(palm, 0.0, if cast > channel { 2.5 } else { 0.0 }, -2.0);
+        let turn = t * 1.6;
+        let at = |r: f32, a: f32| along(centre, r * a.cos(), r * a.sin(), 0.0);
+        let radius = 3.6 + 1.2 * cast;
+        for (r, width) in [(radius, 0.11), (radius * 0.68, 0.07)] {
+            let ring: [[f32; 3]; 33] = core::array::from_fn(|i| at(r, i as f32 / 32.0 * TAU));
+            p.thread(&ring, width, m.color, held);
+        }
+        for i in 0..6 {
+            let a = turn + i as f32 / 6.0 * TAU;
+            // A six-pointed lattice inside, and a mark in each sixth of the band.
+            p.thread(&[at(radius * 0.68, a), at(radius * 0.68, a + TAU / 3.0)], 0.05, m.color, held * 0.8);
+            let b = -turn * 0.7 + i as f32 / 6.0 * TAU;
+            p.thread(&[at(radius * 0.74, b), at(radius * 0.94, b + 0.14), at(radius * 0.76, b + 0.27), at(radius * 0.94, b + 0.36)], 0.07, WHITE, held * 0.85);
+        }
+        if channel > 0.05 {
+            // Threads running from the pages into the seal.
+            for i in 0..3u64 {
+                let head = (t * 0.8 + i as f32 / 3.0).fract();
+                let path = |u: f32| {
+                    let bow = 4.0 * u * (1.0 - u);
+                    let from = along(m.pos, (hash(m.seed, i, 95) - 0.5) * 8.0 - 3.0, (hash(m.seed, i, 96) - 0.5) * 6.0, -2.0);
+                    add(lerp(from, centre, u), along([0.0; 3], 0.0, (3.0 + i as f32) * bow, -1.5 * bow))
+                };
+                wisp(p, path, head, 0.14, m.color, channel * ease(0.0, 0.2, head) * (1.0 - ease(0.85, 1.0, head)));
+            }
         }
     }
     if let Some(k) = snap {
@@ -437,11 +492,11 @@ pub fn draw_motes(list: &mut DrawList, m: &Motes, vp: ViewProjection, seen: &dyn
             }
             embers(&mut p, m, 20, 130.0, 1.0 - ease(0.5, 1.2, t));
         }
-        MoteStage::Hands { right, up, palm, ahead, open, cast, snap, reading } => {
+        MoteStage::Hands { right, up, palm, ahead, open, channel, cast, snap, reading } => {
             if let Some(from) = reading {
                 draw_in(&mut p, m, from, open);
             }
-            hands(&mut p, m, [right, up, ahead], palm, open, cast, snap);
+            hands(&mut p, m, [right, up, ahead], palm, [open, channel, cast], snap);
         }
     }
     p.finish();
@@ -464,7 +519,7 @@ mod tests {
         list
     }
 
-    const HANDS: MoteStage = MoteStage::Hands { right: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], palm: [35.0, -11.0, 197.0], ahead: [1.0, 0.0, 0.0], open: 1.0, cast: 1.0, snap: Some(0.3), reading: Some([400.0, 0.0, 100.0]) };
+    const HANDS: MoteStage = MoteStage::Hands { right: [0.0, 1.0, 0.0], up: [0.0, 0.0, 1.0], palm: [35.0, -11.0, 197.0], ahead: [1.0, 0.0, 0.0], open: 1.0, channel: 1.0, cast: 1.0, snap: Some(0.3), reading: Some([400.0, 0.0, 100.0]) };
 
     #[test]
     fn every_stage_draws_and_a_seal_behind_the_eye_draws_nothing() {
