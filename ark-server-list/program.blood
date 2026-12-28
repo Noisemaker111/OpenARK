@@ -1,0 +1,150 @@
+/// Facts read from the machine code of `ShooterGameServer.exe`: which functions are named by a pointer (virtual or
+/// registered), and which function each timer fires. The readable dump has the names and addresses but loses both.
+namespace ark_server_list
+
+pub struct StockFunction {
+    pub name: str
+    pub address: u64
+    pub file: str
+    /// 1-based first line in `file`, and how many.
+    pub line: u64
+    pub lines: u64
+}
+
+/// `Class` and `Function` of `Class::Function`.
+pub fn StockFunction.owner(f: StockFunction) -> str {
+    let at = last_colons(f.name) ?? return ""
+    f.name[0u64..at].clone()
+}
+
+pub fn StockFunction.short(f: StockFunction) -> str {
+    let at = last_colons(f.name) ?? return f.name.clone()
+    f.name[at + 2u64..f.name.len()].clone()
+}
+
+priv fn last_colons(s: str) -> Option<u64> {
+    let depth = 0i64
+    let found: Option<u64> = .None
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c == '<' { depth += 1i64 }
+        if c == '>' { depth -= 1i64 }
+        if depth == 0i64 && c == ':' && i + 1u64 < s.len() && s.byte(i + 1u64) == ':' { found = .Some(i) }
+    }
+    found
+}
+
+pub struct ReadFault {
+    pub what: str
+}
+
+/// The rows of the dump's `index.tsv`, in its order.
+pub fn read_index(dir: str) -> Vec<StockFunction> needs { std.sys.Fs } fails { ReadFault } {
+    let path = std.path.join(dir, "index.tsv")
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail ReadFault { what: "cannot read $path" }
+        std.Malformed { .. } => fail ReadFault { what: "$path is not text" }
+    }
+    let out = Vec.new<StockFunction>()
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let cols = lines[i].split("\t")
+        if cols.len() < 5u64 { continue }
+        out.push(StockFunction {
+            name: cols[0].clone(), address: hex_of(cols[1]), file: cols[2].clone(),
+            line: std.num.parse_u64(cols[3]) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 },
+            lines: std.num.parse_u64(cols[4]) catch { std.Malformed { .. } => 0u64, std.Overflow { .. } => 0u64 },
+        })
+    }
+    out
+}
+
+pub fn hex_of(s: str) -> u64 {
+    let v = 0u64
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let d = if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10u8 } else { return v }
+        v = v * 16u64 + d.to_u64()
+    }
+    v
+}
+
+pub struct ProgramFacts {
+    /// Addresses some data holds a pointer to.
+    pub pointed: Set<u64>
+    /// Addresses of the functions a timer fires.
+    pub timed: Set<u64>
+}
+
+priv fn u32_at(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() + b[at + 1u64].to_u32() * 256u32 + b[at + 2u64].to_u32() * 65536u32 + b[at + 3u64].to_u32() * 16777216u32
+}
+
+/// The address a rip-relative operand at `at` points at. Bytes that are not an instruction give an address no function has.
+@overflow(wrap)
+priv fn relative(b: [u8], at: u64, va: u64) -> u64 {
+    let d = u32_at(b, at).to_u64()
+    let next = IMAGE_BASE + va + at + 4u64
+    if d >= 0x8000_0000u64 { next + d - 0x1_0000_0000u64 } else { next + d }
+}
+
+const IMAGE_BASE: u64 = 0x1_4000_0000u64
+/// A timer's delegate is built just before it is set.
+const DELEGATE_REACH: u64 = 600u64
+
+pub fn read_program(exe: str, functions: Vec<StockFunction>) -> ProgramFacts needs { std.sys.Fs } fails { ReadFault } {
+    let bytes = std.sys.Fs.read(exe) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot read $exe" } }
+    let b = bytes.view_of()
+    let starts: Set<u64> = Set.new()
+    let setters: Set<u64> = Set.new()
+    for i in 0..functions.len() {
+        let _ = starts.insert(functions[i].address)
+        if functions[i].name.contains("FTimerManager::InternalSetTimer") { let _ = setters.insert(functions[i].address) }
+    }
+    let pe = u32_at(b, 0x3cu64).to_u64()
+    let count = b[pe + 6u64].to_u64()
+    let table = pe + 24u64 + b[pe + 20u64].to_u64() + b[pe + 21u64].to_u64() * 256u64
+    let facts = ProgramFacts { pointed: Set.new(), timed: Set.new() }
+    for s in 0..count {
+        let at = table + 40u64 * s
+        let va = u32_at(b, at + 12u64).to_u64()
+        let size = u32_at(b, at + 16u64).to_u64()
+        let raw = u32_at(b, at + 20u64).to_u64()
+        let code = (u32_at(b, at + 36u64) & 0x2000_0000u32) != 0u32
+        let part = b[raw..raw + size]
+        if code { read_code(part, va, starts, setters, mut facts) } else { read_pointers(part, starts, mut facts) }
+    }
+    facts
+}
+
+priv fn read_pointers(part: [u8], starts: Set<u64>, mut facts: ProgramFacts) {
+    let at = 0u64
+    while at + 8u64 <= part.len() {
+        if u32_at(part, at + 4u64) == 1u32 {
+            let v = u32_at(part, at).to_u64() + 0x1_0000_0000u64
+            if starts.contains(v) { let _ = facts.pointed.insert(v) }
+        }
+        at += 8u64
+    }
+}
+
+priv fn read_code(part: [u8], va: u64, starts: Set<u64>, setters: Set<u64>, mut facts: ProgramFacts) {
+    let last_at = 0u64
+    let last_function = 0u64
+    let at = 0u64
+    if part.len() < 8u64 { return }
+    let end = part.len() - 8u64
+    while at < end {
+        let c = part[at]
+        if c == 0x8du8 && (part[at + 1u64] & 0xc7u8) == 5u8 {
+            let to = relative(part, at + 2u64, va)
+            if starts.contains(to) { last_at = at; last_function = to }
+        } else if c == 0xe8u8 && last_function != 0u64 && at - last_at < DELEGATE_REACH {
+            if setters.contains(relative(part, at + 1u64, va)) {
+                let _ = facts.timed.insert(last_function)
+                last_function = 0u64
+            }
+        }
+        at += 1u64
+    }
+}

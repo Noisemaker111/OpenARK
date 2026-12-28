@@ -1,6 +1,7 @@
 //! Built-in Dino & Resource Spawn Explorer atlas fetcher (`GET /api/map/<Map>/atlas.json`),
 //! disk cache, zero-dependency JSON parser, offline landmark fallback, and live search.
 
+use ark_contracts::map_ground::Ground;
 use crate::map::coords::GpsConfig;
 use crate::map::tiles::{cache_dir_for, https_get, sanitize_map_slug};
 use std::collections::{HashMap, HashSet};
@@ -31,6 +32,10 @@ pub struct ResourceHotspot {
     pub lon: f32,
     pub count: u32,
     pub radius_deg: f32,
+    /// Under ground or in a cave.
+    pub below: bool,
+    /// ARK's number for this explorer note, to ask the game whether the player has it.
+    pub note: Option<i32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +98,8 @@ pub struct MapAtlas {
     pub dinos: Vec<DinoSpawnEntry>,
     pub resources: Vec<ResourceLayer>,
     pub landmarks: Vec<LandmarkPin>,
+    /// Where the ground is; `None` from a server that does not say.
+    pub ground: Option<Arc<Ground>>,
     pub loaded_from_server: bool,
 }
 
@@ -346,6 +353,7 @@ pub fn builtin_fallback_atlas(map_name: &str) -> MapAtlas {
         dinos,
         resources,
         landmarks,
+        ground: None,
         loaded_from_server: false,
     }
 }
@@ -579,6 +587,12 @@ pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<
 
     let mut atlas = builtin_fallback_atlas(map_name);
     atlas.loaded_from_server = from_server;
+    let mut ground = root.get("ground").and_then(parse_ground);
+    if let Some(ground) = &mut ground {
+        let places = root.get("resources").and_then(JsonVal::as_arr).into_iter().flatten();
+        ground.judge_roof(places.filter_map(|r| r.get("hotspots")?.as_arr()).flatten().filter_map(world_of));
+    }
+    let is_below = |at: Option<[f32; 3]>| at.zip(ground.as_ref()).is_some_and(|(at, g)| g.below(at));
     let mut parsed_any = false;
 
     if let Some(dinos_arr) = root
@@ -690,9 +704,24 @@ pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<
                             lon: lon.clamp(0.0, 100.0),
                             count,
                             radius_deg,
+                            below: is_below(world_of(h)),
+                            note: None,
                         });
                     }
                 }
+            }
+            // Every note by itself, so each can be dimmed once the player has it.
+            if id == "explorer_note"
+                && let Some(notes) = root.get("notes").and_then(JsonVal::as_arr).filter(|n| !n.is_empty())
+            {
+                hotspots = notes
+                    .iter()
+                    .filter_map(|n| {
+                        let [index, x, y, z] = numbers::<4>(n)?;
+                        let (lat, lon) = gps.world_to_lat_lon(x, y);
+                        Some(ResourceHotspot { lat, lon, count: 1, radius_deg: 0.15, below: is_below(Some([x, y, z])), note: Some(index as i32) })
+                    })
+                    .collect();
             }
 
             let mut cells = Vec::new();
@@ -753,7 +782,25 @@ pub fn parse_atlas_json(map_name: &str, raw: &str, from_server: bool) -> Option<
     if !parsed_any {
         return None;
     }
+    atlas.ground = ground.map(Arc::new);
     Some(atlas)
+}
+
+/// The world position of a place in the server's list.
+fn world_of(place: &JsonVal) -> Option<[f32; 3]> {
+    let at = |k: &str| place.get(k).and_then(JsonVal::as_f32);
+    Some([at("x")?, at("y")?, at("z")?])
+}
+
+fn numbers<const N: usize>(v: &JsonVal) -> Option<[f32; N]> {
+    let all: Vec<f32> = v.as_arr()?.iter().filter_map(JsonVal::as_f32).collect();
+    all.try_into().ok()
+}
+
+fn parse_ground(g: &JsonVal) -> Option<Ground> {
+    let at = |k: &str| g.get(k).and_then(JsonVal::as_f32);
+    let caves = g.get("caves").and_then(JsonVal::as_arr).into_iter().flatten().filter_map(numbers::<6>).collect();
+    Ground::decode([at("x")?, at("y")?], [at("step_x")?, at("step_y")?], g.get("cols")?.as_u32()? as usize, g.get("heights")?.as_str()?, caves)
 }
 
 #[cfg(test)]
