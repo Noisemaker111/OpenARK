@@ -197,25 +197,37 @@ pub fn ServerBpRuntime.close_aot(mut rt: ServerBpRuntime) needs { blood_ark_bpvm
     rt.aot_enabled = false
 }
 
-/// The package a file under a Content folder is; empty for one that is under none.
-/// @derived UE4.5 FPackageName::TryConvertFilenameToLongPackageName
-priv fn package_of_file(file: str) -> str {
+/// The package a file under a Content folder is; empty for one that is under none. A mod's folder is a number, and its packages
+/// go by the mod's name.
+/// @derived UE4.5 FPackageName::TryConvertFilenameToLongPackageName; ShooterGame/Content Mods/<id>/mod.info
+fn package_of_file(file: str) -> str needs { std.sys.Fs } {
     let path = file.replace("\\", "/")
     let at = path.rfind("/Content/") catch { std.NotFound { .. } => return "" }
     let end = path.rfind(".") catch { std.NotFound { .. } => path.len() }
-    if end < at + 9u64 { return "" }
-    "/Game/${path[at + 9u64..end]}"
+    let from = at + 9u64
+    if end < from { return "" }
+    let below = path[from..end].clone()
+    if ascii_lower_str(below).starts_with("mods/") {
+        let inside = below[5u64..below.len()].clone()
+        let slash = inside.find("/") catch { std.NotFound { .. } => return "/Game/$below" }
+        return "/Game/Mods/${mod_package_name(path[0u64..from + 4u64].clone(), inside[0u64..slash].clone())}${inside[slash..inside.len()]}"
+    }
+    "/Game/$below"
 }
 
-/// Loads a real read-only cooked `.uasset` Blueprint package into `ServerBpRuntime`.
+/// Loads a real read-only cooked `.uasset` Blueprint package into `ServerBpRuntime`, as the package its folders say.
 pub fn ServerBpRuntime.load_uasset_file(
     mut rt: ServerBpRuntime,
     uasset_path: str,
-) -> LoadedBpPackageInfo needs { std.sys.Fs } fails { BpRuntimeError } {
+) -> LoadedBpPackageInfo needs { std.sys.Fs } fails { BpRuntimeError } { rt.load_package_file(uasset_path, package_of_file(uasset_path))? }
+
+/// Loads the file of `package`. A mod's files lie in a folder with its Workshop number and name each other by the mod's name, so whoever knows the package says it.
+/// @derived UE4.5 ULinkerLoad::CreateImport: a class is found by its package and its name
+fn ServerBpRuntime.load_package_file(mut rt: ServerBpRuntime, uasset_path: str, package: str) -> LoadedBpPackageInfo needs { std.sys.Fs } fails { BpRuntimeError } {
     let raw = std.sys.Fs.read(uasset_path) catch {
         std.sys.IoError { .. } => fail bperr("cannot read Blueprint .uasset '$uasset_path'")
     }
-    let loaded = rt.host.load_package_named(raw.view_of(), package_of_file(uasset_path)) catch {
+    let loaded = rt.host.load_package_named(raw.view_of(), package) catch {
         blood_ark_bpvm.LoaderError { detail } => fail bperr("load_package '$uasset_path': $detail")
     }
     rt.loaded_uassets.push(uasset_path.clone())

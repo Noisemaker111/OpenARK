@@ -506,8 +506,9 @@ priv fn call_ark_ext2_game_ai_ui(
             }
             .Some(.Byte(1u8))
         }
-        // The controller stands for the component that runs its tree.
-        "getbehaviortree" => .Some(.Object(target))
+        // @derived ShooterGameServer.pdb UBTFunctionLibrary::GetBehaviorTree: the tree the asking node runs in; the
+        // controller stands for the component that runs it, and a node nothing runs has none
+        "getbehaviortree" => .Some(.Object(if args.is_empty() { .None } else { match args[0].as_object() { .Some(node) => host.bt_nodes.lookup(node.id), .None => .None } }))
         "findservice" => .Some(.Object(host.tree_node_named(target, args)))
         // @derived ShooterGameServer.pdb UBTService::ResetInterval
         "resetinterval" => {
