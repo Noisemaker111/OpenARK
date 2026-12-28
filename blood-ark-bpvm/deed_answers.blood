@@ -48,7 +48,7 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
     let who = first.as_object()
     let answer: Option<Value> = match lower {
         // @derived ShooterGameServer.pdb AMissionType::DeactivateMission, ChangeMissionState, MultiMissionStateChange_Implementation MissionState
-        // @runs AMissionType::BPOnMissionDeactivated
+        // @runs AMissionType::BPOnMissionDeactivated AActor::ReceiveDestroyed
         "deactivatemission" => {
             let was = host.held(id, "MissionState").as_u8()
             if was == 3u8 { return .Some(.None) }
@@ -57,6 +57,7 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if was == 0u8 { host.keep(id, "MissionState", .Byte(3u8)) }
             let _ = host.raise(id, "BPOnMissionDeactivated", [])
             host.keep(id, "MissionState", .Byte(3u8))
+            let _ = host.raise(id, "ReceiveDestroyed", [])
             host.leave_world(id)
             .None
         }

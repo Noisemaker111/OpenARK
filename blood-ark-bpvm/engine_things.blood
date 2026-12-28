@@ -428,7 +428,9 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
         "getcomponentsbyclass" => if host.lists_nobody { .Some(.Array([])) } else { return .None }
         "getblackboard" => if host.lists_nobody { .Some(.Object(.None)) } else { return .None }
         "getobjectname" | "getdisplayname" => {
-            let .Some(of) = first.as_object() else { return .None }
+            // Two libraries have one: ARK's own gives a name, the engine's a text.
+            let as_name = lower == "getobjectname" && host.is_a(id, "VictoryCore")
+            let .Some(of) = first.as_object() else { return if as_name { .Some(.Some(.Name("None"))) } else { .None } }
             .Some(.Str(host.engine_name(of)))
         }
         "doattack" => .Some(.Bool(host.begin_attack(id, first.as_i32(), arg_at(args, 1).as_bool())))

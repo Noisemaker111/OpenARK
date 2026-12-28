@@ -26,7 +26,8 @@ fn has_seldom_answer(lower: str) -> bool {
         | "canspoil" | "canownergrappleswing" | "candragcharacter" | "canbestoredbyexosuit" | "canattachtoexosuit" | "canbegrappledagainstsurface"
         | "calculateandsetwonderingaistate" | "boidsetalive" | "bpvalidbonetounhide" | "bpgetbiometemperature" | "addtomeleeswinghurtlist"
         | "addrelevantpoiactor" | "activateweapon" | "syncgrappletetherlengths" | "getaveragetetherendlocation" | "isownerlookingatagainstsurface"
-        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "isvalidatedpincodeplayercontroller" => true
+        | "getplayerdata" | "applycolorstomesh" | "refreshbabyscaling" | "flocktickleaders" | "generatecrateitems" | "explode" | "spawnnewaicontroller" | "setphysicsasset" | "firebeams" | "setunreplicatedeggdata"
+        | "serverrequeststructuresplacedonfloor" | "getpointofinterestworldlocation" | "isvalidatedpincodeplayercontroller" => true
         _ => false
     }
 }
@@ -424,6 +425,41 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
             if !host.held_flag(id, "bIsPinLocked") { return .Some(.Some(.Bool(false))) }
             let known = match host.held(id, "ValidatedByPinCodePlayerControllers") { .Array(l) => for i in 0..l.len() { if who.is_some() && l[i].as_object() == who { break true } } else { false }, _ => false }
             .Some(.Bool(known))
+        }
+        // @derived ShooterGameServer.pdb UPrimalInventoryComponent::GenerateCrateItems bConfigOverriden
+        "generatecrateitems" => {
+            if !host.is_a(id, "PrimalInventoryComponent") || arg_at(args, 2).as_i32() > 0i32 { return .None }
+            host.keep(id, "bConfigOverriden", .Bool(true))
+            .Some(.Bool(false))
+        }
+        // @derived ShooterGameServer.pdb AShooterProjectile::Explode_Implementation
+        // @runs AShooterProjectile::OnExplode
+        "explode" => {
+            if !alone || !host.is_a(id, "ShooterProjectile") { return .None }
+            host.shot_blows_up(id, first.get_struct_field("Location").as_vector(), first.clone())
+            .None
+        }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnNewAIController Controller, AIControllerClass
+        "spawnnewaicontroller" => if host.held(id, "Controller").as_object().is_some() || no_class(host.held(id, "AIControllerClass")) { .None } else { return .None }
+        // @derived ShooterGameServer.pdb USkeletalMeshComponent::SetPhysicsAsset PhysicsAssetOverride
+        "setphysicsasset" => { host.keep(id, "PhysicsAssetOverride", first.clone()); .None }
+        // @derived ShooterGameServer.pdb UBeamWeaponController::FireBeams_Implementation BeamWeapons
+        "firebeams" => if held_many(host, id, "BeamWeapons").is_empty() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb UPrimalItem::SetUnreplicatedEggData EggColorSetIndices, EggNumberOfLevelUpPointsApplied, EggDinoAncestors, EggDinoAncestorsMale
+        "setunreplicatedeggdata" => {
+            let (colors, points) = (first.get_struct_field("EggColorSetIndices"), first.get_struct_field("EggNumberOfLevelUpPointsApplied"))
+            if colors is .Array(l) { for i in 0..std.num.min(l.len(), 6u64) { host.keep_at(id, "EggColorSetIndices", i.to_i32(), .Byte(l[i].as_i32().to_u8())) } }
+            if points is .Array(l) { for i in 0..std.num.min(l.len(), 12u64) { host.keep_at(id, "EggNumberOfLevelUpPointsApplied", i.to_i32(), .Byte(l[i].as_i32().to_u8())) } }
+            let rest: [str; 6] = ["EggDinoAncestors", "EggDinoAncestorsMale", "EggRandomMutationsFemale", "EggRandomMutationsMale", "EggTamedIneffectivenessModifier", "EggGenderOverride"]
+            for i in 0u64..6u64 { host.keep(id, rest[i], first.get_struct_field(rest[i])) }
+            .None
+        }
+        // It only goes to the player who asked.
+        // @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestStructuresPlacedOnFloor_Implementation
+        "serverrequeststructuresplacedonfloor" => if alone { .None } else { return .None }
+        // @derived ShooterGameServer.pdb FPointOfInterestData::GetPointWorldLocation PointTag, PointActor, PointLocation
+        "getpointofinterestworldlocation" => {
+            if first.get_struct_field("PointTag").as_str_value() == "None" { .Some(.Vector(Vec3.zero())) } else { return .None }
         }
         _ => return .None
     }
