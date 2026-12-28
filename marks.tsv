@@ -356,6 +356,7 @@ there	particles	FComposableVectorDistribution::AddDistribution
 there	particles	FComposableVectorDistribution::Initialize
 there	particles	FComposableVectorDistribution::ScaleByVectorDistribution
 there	particles	FDistributionLookupTable::GetRange
+there	particles	FParticleCurveTexture::AddCurve
 there	particles	FParticleEmitterInstance::CalculateOrbitOffset
 there	particles	FParticleEmitterInstance::GetCurrentBurstRateOffset
 there	particles	FParticleEmitterInstance::HasCompleted
@@ -380,6 +381,8 @@ there	particles	FParticleEmitterInstance::UpdateOrbitData
 there	particles	FParticleEmitterInstance::UpdateTransforms
 there	particles	FParticleMeshEmitterInstance::PostSpawn
 there	particles	FParticleMeshEmitterInstance::Tick
+there	particles	FTexelAllocator::Allocate
+there	particles	FTexelAllocator::Free
 there	particles	UDistributionFloatParameterBase::GetValue
 there	particles	UDistributionFloatUniformCurve::GetValue
 there	particles	UDistributionVectorConstant::GetValue
@@ -480,6 +483,9 @@ there	reading	FPackageName::IsValidLongPackageName
 there	reading	FPackageName::LongPackageNameToFilename
 there	reading	FPackageName::RegisterMountPoint
 there	reading	FPackageName::SearchForPackageOnDisk
+there	reading	FParticleAttributesTexture::InitRHI
+there	reading	FParticleCurveTexture::InitRHI
+there	reading	FParticleStateTextures::InitRHI
 there	reading	FPaths::GameSeekFreeContentDir
 there	reading	FPositionVertexBuffer::Serialize
 there	reading	FPropertyTag::SerializeTaggedProperty
@@ -524,6 +530,7 @@ there	reading	UStructProperty::SerializeItem
 there	reading	UTexture2D::Serialize
 there	reading	UTexture::Serialize
 there	reading	UTextureCube::Serialize
+there	reading	UVectorFieldStatic::Serialize
 there	reading	UWorld::Listen
 there	screen	AShooterPlayerController::ServerActorCloseRemoteInventory
 there	screen	AShooterPlayerController::ServerActorViewRemoteInventory
@@ -563,6 +570,10 @@ there	shader	FHeightFogVS (HeightFogVertexShader Main)
 there	shader	FLUTBlenderPS<1> (PostProcessCombineLUTs MainPS)
 there	shader	FLUTBlenderPS<2> (PostProcessCombineLUTs MainPS)
 there	shader	FLandscapeInfoPS (LandscapeInfoPixelShader Main)
+there	shader	FParticleInjectionPS (ParticleInjectionShader PixelMain)
+there	shader	FParticleInjectionVS (ParticleInjectionShader VertexMain)
+there	shader	FParticleSimulationClearPS (ParticleSimulationShader PixelMain)
+there	shader	FParticleTileVS (ParticleSimulationShader VertexMain)
 there	shader	FPostProcessAmbientOcclusionPS1000 (PostProcessAmbientOcclusion MainPS)
 there	shader	FPostProcessAmbientOcclusionSetupPSTRUEFALSE (PostProcessAmbientOcclusion MainSetupPS)
 there	shader	FPostProcessAntiAliasingPS3 (FXAAShader FxaaPS)
@@ -603,6 +614,7 @@ there	shader	TDeferredLightVS<false> (DeferredLightVertexShaders DirectionalVert
 there	shader	TDownsampleLightShaftsPixelShaderLightType_Directionalfalse (LightShaftShader DownsampleLightShaftsPixelMain)
 there	shader	TDynamicSkyLightDiffusePS<false> (SkyLighting SkyLightDiffusePS)
 there	shader	THZBBuildPS<0> (HZBOcclusion HZBBuildPS)
+there	shader	TParticleSimulationPS<false> (ParticleSimulationShader PixelMain)
 there	shader	TReflectionEnvironmentTiledDeferredCS000 (ReflectionEnvironmentComputeShaders ReflectionEnvironmentTiledDeferredMain)
 there	shader	TShadowDepthVSVertexShadowDepth_OutputDepthtrue (ShadowDepthVertexShader Main)
 there	shader	TSlateElementPSBorderfalsetruefalsefalse (SlateElementPixelShader Main)
@@ -635,6 +647,7 @@ there	shared	FMath::FInterpTo
 there	shared	FMatrix::GetScaleVector
 exact	shared	FMatrix::Inverse
 there	shared	FMatrix::InverseFast
+there	shared	FMatrix::RemoveScaling
 there	shared	FQuat::FindBetween
 there	shared	FQuat::Rotator
 there	shared	FRandomStream::GetFraction
@@ -892,5 +905,5 @@ there	widget	UWidgetTree::FindWidget
 1 there	moving picture	of the content
 15045 exact	moving picture	proven of the content
 5549 exact	sound	proven of the content
-1899 partly	particle system	partly proven of the content
+2814 partly	particle system	partly proven of the content
 12952 partly	sound	partly proven of the content
