@@ -694,7 +694,7 @@ pub fn SObjectWidget.on_cursor_query(this: SObjectWidget, arg0: FGeometry, arg1:
 pub fn SObjectWidget.on_drag_cancelled(this: SObjectWidget, arg0: FDragDropEvent, arg1: u64, mut heard: Heard) {
     if arg0.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 52))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 53))})")
     }
 }
 
@@ -704,7 +704,7 @@ pub fn SObjectWidget.on_drag_cancelled(this: SObjectWidget, arg0: FDragDropEvent
 pub fn SObjectWidget.on_drag_enter(this: SObjectWidget, arg0: FGeometry, arg1: FDragDropEvent, mut heard: Heard) {
     if arg1.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg1.content_object)},${heard.thing(ark_place(3, 52))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg1.content_object)},${heard.thing(ark_place(3, 53))})")
     }
 }
 
@@ -714,7 +714,7 @@ pub fn SObjectWidget.on_drag_enter(this: SObjectWidget, arg0: FGeometry, arg1: F
 pub fn SObjectWidget.on_drag_leave(this: SObjectWidget, arg0: FDragDropEvent, mut heard: Heard) {
     if arg0.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
-        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 52))})")
+        heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(ark_place(3, 53))})")
     }
 }
 

@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from capstone import x86
 
 import ark_image as image
+import engine_calls
 import native_codeview
 from ark_image import BASE, Unanswered
 from native_program import arguments, clean, demangle, signature
@@ -1893,6 +1894,11 @@ class Reader:
     def fetch(self, p, n, s):
         if p.op == "const":
             at = p.a[0]
+            # The engine installs these two readiness bytes before any question.
+            # They have no PDB names and do not belong to the adjacent statics.
+            if n == 1 and at - BASE in (engine_calls.NAMES_READY, engine_calls.PROFILES_READY):
+                self.assumed.add("the name table and collision profiles are initialized")
+                return const(self.a.read(at, 1)[0], 8)
             if not any(lo <= at and at + n <= hi for lo, hi in self.sections):
                 name = re.sub(r"\+0x[0-9a-f]+$", "", self.a.name_of(at))
                 if at in self.own_class and n == 8:

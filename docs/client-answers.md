@@ -55,6 +55,8 @@ What a function reads beyond its own fields comes in as arguments:
 - The program's globals are fields of `ArkProgram`. When there is no usable public declaration, the reader looks up
   file and function statics by address in the PDB's data records. The type must cover the entire read without crossing
   another declaration. Two statics with the same spelling at different addresses have separate fields.
+- The name table and collision profile startup flags come from the same initialized engine as the questions.
+  These single bytes have no declaration in the PDB. The reader leaves neighboring bytes alone.
 - A name or a class of the program's own has a fixed number, listed in `things.blood`.
 
 An object is often of a class below the one its pointer is declared with. The reader takes it for the class the code makes sure of

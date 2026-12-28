@@ -7028,6 +7028,24 @@ pub fn UClass.get_super_class(this: UClass) -> u64 {
     this.super_struct
 }
 
+/// @derived ShooterGame.exe UCollisionProfile::ReturnChannelNameFromContainerIndex
+/// Holds where the name table and collision profiles are initialized.
+pub fn UCollisionProfile.return_channel_name_from_container_index(this: UCollisionProfile, arg0: i32, mut heard: Heard) -> u64 {
+    let v1 = arg0 < this.channel_display_names_count
+    if arg0 < 0i32 {
+        heard.call(">FName::Init(${heard.thing(ark_place(2, 0))},${heard.thing(ark_place(3, 6))},${"${0i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"${(-1i32)}"})")
+        heard.call(">FName::SplitNameWithCheck(${heard.thing(ark_place(3, 6))},${"@stack67688;"},${"${0i32}"},${"@stack68888;"})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    } else {
+        if !v1 {
+            heard.call(">FName::Init(${heard.thing(ark_place(2, 0))},${heard.thing(ark_place(3, 6))},${"${0i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"${(-1i32)}"})")
+            heard.call(">FName::SplitNameWithCheck(${heard.thing(ark_place(3, 6))},${"@stack67688;"},${"${0i32}"},${"@stack68888;"})")
+            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        }
+    }
+    (if (arg0 < 0i32) { 0u64 } else { (if v1 { (this.channel_display_names.get_cloned(arg0.to_i64().to_u64()) ?? 0u64) } else { 0u64 }) })
+}
+
 /// @derived ShooterGame.exe UContentWidget::GetContentSlot
 pub fn UContentWidget.get_content_slot(this: UContentWidget) -> u64 {
     (if (0i32 < this.slots_count) { (this.slots.get_cloned(0u64) ?? 0u64) } else { 0u64 })
@@ -7330,6 +7348,15 @@ pub fn UNavigationComponent.generate_simple_path(mut this: UNavigationComponent,
 /// @derived ShooterGame.exe UNavigationSystem::GetMainNavData#1
 pub fn UNavigationSystem.get_main_nav_data_1(this: UNavigationSystem) -> u64 {
     this.main_nav_data
+}
+
+/// @derived ShooterGame.exe UObject::GetExporterName
+/// Holds where the name table and collision profiles are initialized.
+pub fn UObject.get_exporter_name(this: UObject, mut heard: Heard) -> u64 {
+    heard.call(">FName::Init(${heard.thing(ark_place(2, 0))},${heard.thing(ark_place(3, 0))},${"${0i32}"},${"${1u32}"},${(if true { "T" } else { "F" })},${"${(-1i32)}"})")
+    heard.call(">FName::SplitNameWithCheck(${heard.thing(ark_place(3, 0))},${"@stack67688;"},${"${0i32}"},${"@stack68888;"})")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    0u64
 }
 
 /// @derived ShooterGame.exe UObject::IsAsset

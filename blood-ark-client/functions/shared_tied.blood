@@ -3276,6 +3276,16 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UClass.get_super_class(this)
             f.give(f.heard.thing(given))
         }
+        "UCollisionProfile::ReturnChannelNameFromContainerIndex" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.ChannelDisplayNames") {
+                row1.push(f.name(["this.ChannelDisplayNames.$i"]))
+            }
+            let this = UCollisionProfile { channel_display_names: row1, channel_display_names_count: f.number(["this.ChannelDisplayNames#num"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let given = UCollisionProfile.return_channel_name_from_container_index(this, arg0, mut f.heard)
+            f.give("${f.heard.name(given)}")
+        }
         "UContentWidget::GetContentSlot" => {
             let row1: Vec<u64> = []
             for i in 0..f.count("this.Slots") {
@@ -3442,6 +3452,11 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let this = UNavigationSystem { main_nav_data: f.thing(["this.MainNavData"]) }
             let given = UNavigationSystem.get_main_nav_data_1(this)
             f.give(f.heard.thing(given))
+        }
+        "UObject::GetExporterName" => {
+            let this = UObject {  }
+            let given = UObject.get_exporter_name(this, mut f.heard)
+            f.give("${f.heard.name(given)}")
         }
         "UObject::IsAsset" => {
             let this = UObject { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]) }
@@ -3713,6 +3728,13 @@ priv fn shared_tied_7(function: str, mut f: Frame) -> bool {
             let given = UPrimalLocalProfile.get_ark_tribute_inventory_count(this, mut f.heard)
             f.give("${given}")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn shared_tied_8(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalLocalProfile::GetNumArkTributeDinos" => {
             let row1: Vec<FARKTributeDino> = []
             for i in 0..f.count("this.MyArkData.ArkTamedDinosData") {
