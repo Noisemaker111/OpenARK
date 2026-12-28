@@ -22,6 +22,7 @@ The list comes from reading `git show v0.1.20:installer/src/` against trunk. Rem
 | Blank password submit when server status is unknown | The prompt refuses it. |
 | Remove Tiny wording (size, Steam game and saves untouched), Tiny walkthrough end notes | The player is not told what stays. |
 | Steam library hero art background | Plain background. |
+| Crash pop-up as the app dies (announced at next start only), Tiny setup as a join step | Less is shown at the moment it happens. |
 
 ## Fix in the new app
 
@@ -33,7 +34,7 @@ The list comes from reading `git show v0.1.20:installer/src/` against trunk. Rem
 
 | Gap | Needs |
 |---|---|
-| Dropped assets draw with one plain material and fixed scale; Blueprints draw nothing; a failed drop exits 0 | `blood-ark-client` drop path |
+| Dropped assets: layered materials are approximate, dino colour sets are not applied, pieces that hide every mesh until script runs are refused | `blood-ark-client` drop path |
 | Only The Island opens | `blood-ark-client`: map loading and a camera per map, mod and DLC maps |
 | Live window has no asset drop, HUD or inventory | `blood-ark-client` |
 | A held weapon only draws when connected to a server | `blood-ark-client` |
