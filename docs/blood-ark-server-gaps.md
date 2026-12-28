@@ -84,7 +84,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    other breathing buffs (a worn SCUBA tank gives air, and the wearer's client is given the mask,
    flippers and tank buff actors for sight and swim speed; no stock client has loaded one, the server
    does not enforce the flippers' slower walk, and other players do not see the buffs),
-   other buffs (`APrimalBuff`) than these and the food ones below. Falling follows the client's movement mode.
+   what a buff's script does to movement (falling, pushes), creatures' buffs shown on clients, and what a buff's script calls on them (its clock starting over included). Falling follows the client's movement mode.
    Pressing use while standing in water fills the survivor up and plays the cooked drinking montage
    (`environment_temperature.blood`); unchecked on a stock client.
    Eating, drinking and medicine (`consumables.blood`): any item with cooked
@@ -95,9 +95,11 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    inventory lists and what those recipes ask for, so the Industrial Cooking Pot makes the kibbles
    and soups, and a requirement not marked exact takes any subclass (any small egg). The small
    Cooking Pot's cooked list has no kibble. Missing: the Industrial Cooking Pot's water-pipe supply.
-   Soups and other foods give their cooked buff (`food_buffs.blood`): health and stamina over time,
-   melee damage, insulation, food and water drain, breath and XP, and the buff actor goes to the
-   eater's client. Missing: a buff's speed and crafting-speed raise, damage reduction and recoil on
+   Any buff class runs on survivors and creatures by its own script and settings, on ARK's own order of
+   events (`blood-ark-bpvm/buff_life.blood`, wired by `script_buffs.blood`): who may have it, stacking,
+   time, changes to health, stamina, food, water, breath, torpor, melee and speed, areas that spread it,
+   and what follows when it ends. Its scripts change blows, hear of sleep, death and experience, stop running and flight,
+   hide its wearer from hunters and weigh prey (`script_strikes.blood`); not yet for tek turrets and mounted attacks. Foods give theirs, and the buff actor goes to a survivor's client. Missing: a buff's speed and crafting-speed raise and recoil on
    the server side, special effects (water walking, shields, shock immunity, repelling creatures),
    buffs through a restart, the minimum time between uses, and no stock client.
    Stamina and weight (`survivor_stamina.blood`): sprinting and swimming drain cooked stamina, a jump

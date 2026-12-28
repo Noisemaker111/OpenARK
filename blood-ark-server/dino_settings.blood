@@ -113,6 +113,7 @@ pub fn ArkServer.take_dino_pick(mut srv: ArkServer, pi: u64, di: u64, for_obj: N
 pub fn ArkServer.dino_menu_pick(mut srv: ArkServer, pi: u64, di: u64, use_idx: i32) -> bool needs { std.sys.Fs } {
     let .Some(me) = srv.peers[pi].player_actor_idx else { return false }
     if me >= srv.gameplay.len() || di >= srv.gameplay.len() || di >= srv.actors.len() { return false }
+    if use_idx == MULTI_USE_WAKING_FEED { return srv.feed_waking_tame(pi, me, di) }
     if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.is_dead[di] != 0u8 { return false }
     if use_idx == MULTI_USE_DINO_CLAIM {
         srv.claim_tame(pi, me, di)

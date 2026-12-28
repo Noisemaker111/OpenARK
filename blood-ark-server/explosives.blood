@@ -30,7 +30,7 @@ fn ArkServer.blast(mut srv: ArkServer, ai: u64, at: Vec3, amount: f32, radius: f
         let ray = center.sub(at)
         if ray.len_sq() > reach * reach || srv.collision.raycast(at, ray, 0.95f32).is_some() { continue }
         let dealt = if armor.physical { armor_reduce(mut srv.gameplay, j, amount * scale) } else { amount * scale }
-        let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, j, ai.to_i32(), dealt, 0.0f32)
+        let hit = srv.take_blow(j, ai.to_i32(), dealt, 0.0f32, 0.0f32, structure.type_package.clone(), .Some(at))
         let kind = if structure.type_ancestry.is_empty() { "" } else { structure.type_ancestry[0].clone() }
         srv.strike(Blow { victim: j, by: ai.to_i32(), asked: amount * scale, dealt: hit.damage_dealt, kind, impulse: structure.impulse, way: .Blast { reach: radius }, from: at, at: srv.meets_body(at, j), bone: "" })
         if j != ai { srv.total_weapon_hits += 1u64 }

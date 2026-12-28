@@ -295,7 +295,7 @@ pub fn call_gameplay_statics_thunk(
                 .None => arg_at(args, 2).as_object()
             }
             let dealt = match victim {
-                .Some(vid) => host.apply_gameplay_damage(vid, base_dmg, causer)
+                .Some(vid) => host.deal_blow(vid, base_dmg, Blow { kind: class_arg_name(arg_at(args, 4)), causer, from: Vec3.zero(), blast: false })
                 .None => 0.0f32
             }
             .Some(.Float(dealt))
@@ -308,7 +308,7 @@ pub fn call_gameplay_statics_thunk(
                 .None => arg_at(args, 4).as_object()
             }
             let dealt = match victim {
-                .Some(vid) => host.apply_gameplay_damage(vid, base_dmg, causer)
+                .Some(vid) => host.deal_blow(vid, base_dmg, Blow { kind: class_arg_name(arg_at(args, 6)), causer, from: Vec3.zero(), blast: false })
                 .None => 0.0f32
             }
             .Some(.Float(dealt))
@@ -340,7 +340,7 @@ pub fn call_gameplay_statics_thunk(
                 } else {
                     base_dmg * (1.0f32 - clamp_f32_safe(dist / radius, 0.0f32, 1.0f32))
                 }
-                if dmg > 0.0f32 && host.apply_gameplay_damage(vid, dmg, causer) > 0.0f32 {
+                if dmg > 0.0f32 && host.deal_blow(vid, dmg, Blow { kind: class_arg_name(arg_at(args, 4)), causer, from: origin, blast: true }) > 0.0f32 {
                     hit_any = true
                 }
             }
@@ -378,7 +378,7 @@ pub fn call_gameplay_statics_thunk(
                     let pct = std.f32.pow(1.0f32 - clamp_f32_safe((dist - inner_r) / (outer_r - inner_r), 0.0f32, 1.0f32), falloff)
                     min_dmg + (base_dmg - min_dmg) * pct
                 }
-                if dmg > 0.0f32 && host.apply_gameplay_damage(vid, dmg, causer) > 0.0f32 {
+                if dmg > 0.0f32 && host.deal_blow(vid, dmg, Blow { kind: class_arg_name(arg_at(args, 7)), causer, from: origin, blast: true }) > 0.0f32 {
                     hit_any = true
                 }
             }

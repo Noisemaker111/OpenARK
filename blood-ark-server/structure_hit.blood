@@ -228,7 +228,7 @@ priv fn ArkServer.structure_strikes_back(mut srv: ArkServer, by: u64, damage: f3
     let armor = load_armor_facts(srv.dino_registry.roots, package_of_class_path(s.text("ReturnDamageType")))
     let amount = s.number("ReturnDamageAmount")
     let dealt = if armor.physical { armor_reduce(mut srv.gameplay, by, amount) } else { amount }
-    let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, by, -1i32, dealt, 0.0f32)
+    let _ = srv.take_blow(by, -1i32, dealt, 0.0f32, 0.0f32, package_of_class_path(s.text("ReturnDamageType")), .None)
 }
 
 /// The marker on the screen of a survivor whose shot struck a structure.

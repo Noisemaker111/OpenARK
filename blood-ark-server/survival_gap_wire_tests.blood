@@ -126,14 +126,17 @@ test "over UDP fortitude and a powered air conditioner hold off heat, a heavy tu
         srv.actors.pz[0] = hot_at.z
         srv.actors.max_health[0] = 5000.0f32
         srv.actors.health[0] = 5000.0f32
-        // It sees them, warns, turns and then shoots.
-        for _ in 0..200 {
-            srv.tick_count += 3u64
+        // Someone just found is not shot yet: the clock of the first shot starts then, and the gun has to turn to them.
+        // @derived ShooterGameServer.pdb APrimalStructureTurret::SetTarget (0x00a2a190) LastFireTime, Tick (0x00a39740) FireInterval, MaxFireYawDelta
+        let found_at = srv.world_time_secs()
+        let left = spec.bullets * 2u32
+        for _ in 0..100u64 {
             srv.step_power_grid(0.1f32)
-            if srv.actors.health[0] < 5000.0f32 { break }
+            left = if srv.structures.structures[turret].inventory is .Some(inv) { inv.count_kind(spec.ammo_kind) } else { 0u32 }
+            if left != spec.bullets * 2u32 { break }
+            srv.tick_count += 3u64
         }
-        let left = if srv.structures.structures[turret].inventory is .Some(inv) { inv.count_kind(spec.ammo_kind) } else { 0u32 }
-        assert left == spec.bullets
+        assert left == spec.bullets && srv.world_time_secs() - found_at > spec.interval.to_f64()
         assert std.f32.abs(5000.0f32 - srv.actors.health[0] - spec.damage) < 0.5f32
         srv.actors.px[0] = hot_at.x + 100000.0f32
 
@@ -276,6 +279,7 @@ test "over UDP a dye loads a paintbrush that paints a tame and a storage box, an
         srv.a2s_state.is_pve = true
         srv.gameplay.targeting_team[dino] = team + 1i32
         srv.paint = PaintState.new()
+        let born = color_at(srv.metadata[dino].colors, 5i32)
         let args = Vec.new<RepPropValue>()
         args.push(.Object { v: dino_guid })
         args.push(.Object { v: own })
@@ -284,7 +288,7 @@ test "over UDP a dye loads a paintbrush that paints a tame and a storage box, an
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestInventoryUseItemWithActor", args, mut pm, cache)?
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
-        assert color_at(srv.metadata[dino].colors, 5i32) == 0u8
+        assert color_at(srv.metadata[dino].colors, 5i32) == born && born != 212u8
 
         // Use on water: ashore nothing happens, standing in the sea fills the survivor up.
         let pawn = srv.peers[0].char_guid

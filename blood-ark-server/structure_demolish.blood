@@ -100,11 +100,9 @@ priv fn ArkServer.refund_demolished(mut srv: ArkServer, pi: u64, actor_idx: u64,
     let package = srv.structure_package(kind)
     let item = read_cooked_class_reference(roots, package.clone(), "ConsumesPrimalItem")
     if item.is_empty() { return }
-    let chain = Vec.new<ChainLink>()
-    push_class_chain(roots, srv.dino_registry.package_of(class_name_of(item)) ?? item, mut chain)
-    let .Some((c, cost)) = chain_value(chain, "BaseCraftingResourceRequirements", 0i32) else { return }
-    let ingredients = read_ingredients(roots, chain[c].pkg, cost)
-    let made = std.num.max(chain_int(chain, "ItemQuantity", 1i32), 1i32).to_f32()
+    let placed = srv.settings_of(srv.dino_registry.package_of(class_name_of(item)) ?? item)
+    let ingredients = asked_items(roots, mut srv.class_book, placed, "BaseCraftingResourceRequirements")
+    let made = std.num.max(placed.whole("ItemQuantity"), 1i32).to_f32()
     let share = (read_cooked_class_f32(roots, package, "DemolishGiveItemCraftingResourcePercentage") ?? DEMOLISH_REFUND_FRACTION) / made * health_share
     for n in 0..ingredients.len() {
         if read_cooked_class_bool(roots, ingredients[n].package_path.clone(), "bResourcePreventGivingFromDemolition") ?? false { continue }
@@ -117,7 +115,7 @@ priv fn ArkServer.refund_demolished(mut srv: ArkServer, pi: u64, actor_idx: u64,
 
 /// Gives back `qty` of an ingredient. A new stack is announced with its first unit, then its count.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IncrementItemTemplateQuantity (0x00775310) AddItem, then IncrementItemQuantity
-fn ArkServer.give_refund(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32) {
+fn ArkServer.give_refund(mut srv: ArkServer, pi: u64, ai: u64, kind: u16, qty: u32) needs { std.sys.Fs } {
     let first = if ai < srv.inventories.len() && srv.inventories[ai].count_kind(kind) > 0u32 { qty } else { 1u32 }
     srv.grant_player_item_and_replicate(pi, ai, kind, first)
     if qty > first { srv.grant_player_item_and_replicate(pi, ai, kind, qty - first) }

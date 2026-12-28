@@ -50,6 +50,7 @@ fn ArkServer.build_char_props(srv: ArkServer, actor_idx: u64, pc_guid: NetworkGu
     srv.set_drag_props(srv.layout_char, mut vals, actor_idx)
     srv.set_look_props(mut vals, actor_idx)
     srv.set_player_call_props(mut vals, actor_idx)
+    srv.set_stance_values(mut vals, actor_idx)
     // A rider is carried by the dino's `Rider`. `MountedDino` is a shoulder pet: a stock client
     // told the ridden dino is one pins it to the survivor and stops its movement.
     vals
@@ -155,6 +156,7 @@ fn ArkServer.build_dino_props(srv: ArkServer, actor_idx: u64) -> Vec<RepPropValu
         let _ = srv.layout_dino.set_by_name(mut vals, "CurrentTameAffinity", .Float { v: srv.gameplay.taming_affinity[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "RequiredTameAffinity", .Float { v: srv.gameplay.required_tame_affinity[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "TameIneffectivenessModifier", .Float { v: srv.gameplay.tame_ineffectiveness[actor_idx] })
+        let _ = srv.layout_dino.set_by_name(mut vals, "bIsWakingTame", .Bool { v: is_waking_tame(srv.gameplay, actor_idx) })
         let _ = srv.layout_dino.set_by_name(mut vals, "TamingTeamID", .Int32 { v: srv.gameplay.taming_team_id[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "TargetingTeam", .Int32 { v: srv.gameplay.targeting_team[actor_idx] })
         let _ = srv.layout_dino.set_by_name(mut vals, "DinoID1", .UInt32 { v: srv.gameplay.dino_id1[actor_idx] })

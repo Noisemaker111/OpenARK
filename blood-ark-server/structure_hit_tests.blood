@@ -61,12 +61,11 @@ test "over UDP a struck foundation shows the blow and its end, and its menu's pi
         assert srv.strike_structure(1u64, bomb, 1.0f32, .Some(ai), .General) == 0.0f32
         srv.a2s_state.is_pve = false
         assert srv.strike_structure(1u64, bomb, 1000.0f32, .Some(ai), .General) > 0.0f32 && srv.structures.structures[1].destroyed
-        // Ranks: only the owner's side sets them, and clients hear of it.
+        // Ranks are for a tribe that has them: a lone survivor's pick changes nothing.
         srv.structures.structures[0].owner_tribe_id = 1_500_000_000i32
         assert srv.pick_structure_option(0u64, ai, 0u64, WASH)
-        let ranked = srv.structure_settings(STRUCT_THATCH_FOUNDATION).on("bUseTribeGroupStructureRank")
         assert srv.pick_structure_option(0u64, ai, 0u64, USE_RANK_FIRST + 4i32)
-        assert srv.structures.structures[0].use_rank == (if ranked { 4u8 } else { 0u8 })
+        assert srv.structures.structures[0].use_rank == 0u8
         // A thatch foundation has one other look, the block.
         assert srv.pick_structure_option(0u64, ai, 0u64, LOOK_FIRST) && srv.structures.structures[0].look == 0i32
         assert srv.pick_structure_option(0u64, ai, 0u64, LOOK_FIRST - 1i32) && srv.structures.structures[0].look == -1i32

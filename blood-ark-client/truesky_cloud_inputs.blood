@@ -17,6 +17,10 @@ priv const TS_VERTICAL_LIGHT_Z: f32 = 0.2f32
 /// @derived SimulClouds_MD.dll CellularCloudNode::GetLightspaceExtinctions
 priv const TS_PHASE: f32 = 0.07957747f32
 
+/// Seconds of wind in a day of the sky.
+/// @derived SimulClouds_MD.dll CloudKeyframer::CloudKeyframer (TimeFactor)
+priv const TS_DAY_SECONDS: f32 = 86400.0f32
+
 /// A number of `SimulMath`'s generator seeded with `seed`: MT19937 with the 1998 `sgenrand`
 /// seeding, its block of 624 numbers handed out from the last one down. `count` is at most 624.
 /// @derived SimulMath_MD.dll simul::math::RandomNumberGenerator::Seed, FRand
@@ -51,6 +55,7 @@ pub fn ts_random_floats(seed: u32, count: u64) -> Vec<f32> {
 
 /// The cloud keyframer's state at one time of day.
 /// @derived SimulClouds_MD.dll simul::clouds::CloudKeyframe
+@derive(Copy)
 pub struct TsCloudKey {
     pub daytime: f32
     pub cloudiness: f32
@@ -143,52 +148,118 @@ pub fn ts_cloud_subdivision(clouds: TsKeyframer, daytime: f32, ahead: u32) -> Op
     .Some(from + (at % parts).to_f64().to_f32() / parts.to_f64().to_f32() * (to - from))
 }
 
-/// @derived SimulClouds_MD.dll CloudKeyframer::InterpolateKeyframe
-priv fn ts_lerp(a: Map<str, str>, b: Map<str, str>, name: str, f: f32) -> f32 {
-    ts_number(a, name, 0.0f32) * (1.0f32 - f) + ts_number(b, name, 0.0f32) * f
+/// What one keyframe of the sequence holds.
+/// @derived SimulClouds_MD.dll simul::clouds::CloudKeyframe
+priv fn ts_cloud_held(key: Map<str, str>) -> TsCloudKey {
+    TsCloudKey {
+        daytime: ts_number(key, "time", 0.0f32),
+        cloudiness: ts_number(key, "cloudiness", 0.0f32),
+        base_layer: ts_number(key, "distributionBaseLayer", 0.0f32),
+        transition: ts_number(key, "distributionTransition", 0.0f32),
+        upper_density: ts_number(key, "upperDensity", 0.0f32),
+        persistence: ts_number(key, "persistence", 0.0f32),
+        diffusivity: ts_number(key, "diffusivity", 0.0f32),
+        base_km: ts_number(key, "cloud_base_km", 0.0f32),
+        height_km: ts_number(key, "cloud_height_km", 0.0f32),
+        width_km: ts_number(key, "cloud_width_km", 0.0f32),
+        direct: ts_number(key, "direct_light", 0.0f32),
+        indirect: ts_number(key, "indirect_light", 0.0f32),
+        ambient: ts_number(key, "ambient_light", 0.0f32),
+        eccentricity: ts_number(key, "light_asymmetry", 0.0f32),
+        extinction: ts_number(key, "extinction", 0.0f32),
+        fractal_amplitude: ts_number(key, "fractal_amplitude", 0.0f32),
+        fractal_wavelength: ts_number(key, "fractal_wavelength", 0.0f32),
+        edge_sharpness: ts_number(key, "edgeSharpness", 0.0f32),
+        base_noise: ts_number(key, "baseNoiseFactor", 0.0f32),
+        churn: ts_number(key, "churn", 0.0f32),
+        wind_speed: ts_number(key, "wind_speed", 0.0f32),
+        wind_heading: ts_number(key, "wind_direction", 0.0f32),
+        offset_x: ts_number(key, "offsetx", 0.0f32),
+        offset_y: ts_number(key, "offsety", 0.0f32),
+    }
 }
 
-/// The keyframe at `daytime`: every setting goes straight from one keyframe to the next.
+/// How far the wind of keyframe `a` turning into that of `b` carries the clouds in `days`, `part` of the way to `b` at
+/// the end: east, north, in metres.
+/// @derived SimulClouds_MD.dll CloudKeyframer::InterpolateKeyframe, CalcOffsets
+priv fn ts_cloud_drift(a: TsCloudKey, b: TsCloudKey, days: f32, part: f32) -> (f32, f32) {
+    let time = days * TS_DAY_SECONDS
+    let (ax, ay) = (a.wind_speed * ts_sin(a.wind_heading), a.wind_speed * ts_cos(a.wind_heading))
+    let (bx, by) = (b.wind_speed * ts_sin(b.wind_heading), b.wind_speed * ts_cos(b.wind_heading))
+    let turning = time * part / 2.0f32
+    (ax * time + turning * (bx - ax), ay * time + turning * (by - ay))
+}
+
+/// Sets where the wind has carried the clouds by each keyframe. The game works it out anew when it loads a sky, so the
+/// offsets a sequence has written are not used.
+/// @derived SimulClouds_MD.dll CloudKeyframer::CalcOffsets
+pub fn ts_cloud_offsets(mut keys: Vec<TsCloudKey>) {
+    for k in 0..keys.len() {
+        if k == 0u64 {
+            keys[0].offset_x = 0.0f32
+            keys[0].offset_y = 0.0f32
+            continue
+        }
+        let (x, y) = ts_cloud_drift(keys[k - 1u64], keys[k], keys[k].daytime - keys[k - 1u64].daytime, 1.0f32)
+        keys[k].offset_x = keys[k - 1u64].offset_x + x
+        keys[k].offset_y = keys[k - 1u64].offset_y + y
+    }
+}
+
+/// The clouds at `daytime`, `f` of the way from keyframe `a` to `b`: every setting goes straight from one to the other,
+/// and the wind carries them on from where they were at `a`, also past the last keyframe of the day.
 /// @derived SimulClouds_MD.dll CloudKeyframer::InterpolateKeyframe
+pub fn ts_cloud_mix(a: TsCloudKey, b: TsCloudKey, daytime: f32, f: f32) -> TsCloudKey {
+    let (x, y) = ts_cloud_drift(a, b, daytime - a.daytime, f)
+    TsCloudKey {
+        daytime,
+        cloudiness: ts_lerp(a.cloudiness, b.cloudiness, f),
+        base_layer: ts_lerp(a.base_layer, b.base_layer, f),
+        transition: ts_lerp(a.transition, b.transition, f),
+        upper_density: ts_lerp(a.upper_density, b.upper_density, f),
+        persistence: ts_lerp(a.persistence, b.persistence, f),
+        diffusivity: ts_lerp(a.diffusivity, b.diffusivity, f),
+        base_km: ts_lerp(a.base_km, b.base_km, f),
+        height_km: ts_lerp(a.height_km, b.height_km, f),
+        width_km: ts_lerp(a.width_km, b.width_km, f),
+        direct: ts_lerp(a.direct, b.direct, f),
+        indirect: ts_lerp(a.indirect, b.indirect, f),
+        ambient: ts_lerp(a.ambient, b.ambient, f),
+        eccentricity: ts_lerp(a.eccentricity, b.eccentricity, f),
+        extinction: ts_lerp(a.extinction, b.extinction, f),
+        fractal_amplitude: ts_lerp(a.fractal_amplitude, b.fractal_amplitude, f),
+        fractal_wavelength: ts_lerp(a.fractal_wavelength, b.fractal_wavelength, f),
+        edge_sharpness: ts_lerp(a.edge_sharpness, b.edge_sharpness, f),
+        base_noise: ts_lerp(a.base_noise, b.base_noise, f),
+        churn: ts_lerp(a.churn, b.churn, f),
+        wind_speed: ts_lerp(a.wind_speed, b.wind_speed, f),
+        wind_heading: ts_lerp(a.wind_heading, b.wind_heading, f),
+        offset_x: a.offset_x + x,
+        offset_y: a.offset_y + y,
+    }
+}
+
+/// @derived SimulClouds_MD.dll CloudKeyframer::InterpolateKeyframe
+priv fn ts_lerp(a: f32, b: f32, f: f32) -> f32 { a * (1.0f32 - f) + b * f }
+
+/// The clouds at `daytime`. `.None` without keyframes.
+/// @derived SimulClouds_MD.dll CloudKeyframer::InterpKeyframe, SimulSky_MD.dll BaseKeyframer::GetKeyframeInterpolation
 pub fn ts_cloud_key(clouds: TsKeyframer, daytime: f32) -> Option<TsCloudKey> {
     let n = clouds.keys.len()
     if n == 0u64 { return .None }
+    let keys = Vec.with_capacity<TsCloudKey>(n)
+    for key in clouds.keys { keys.push(ts_cloud_held(key)) }
+    ts_cloud_offsets(mut keys)
     let day = std.f32.rem_euclid(daytime, 1.0f32)
     let before = n - 1u64
     for i in 0..n {
-        if ts_key_time(clouds, i) <= day { before = i }
+        if keys[i].daytime <= day { before = i }
     }
-    let a = clouds.keys[before].clone()
-    let b = clouds.keys[(before + 1u64) % n].clone()
-    let t0 = ts_number(a, "time", 0.0f32)
-    let span = std.f32.rem_euclid(ts_number(b, "time", 0.0f32) - t0, 1.0f32)
-    let f = if span > 0.0f32 { std.f32.rem_euclid(day - t0, 1.0f32) / span } else { 0.0f32 }
-    .Some(TsCloudKey {
-        daytime,
-        cloudiness: ts_lerp(a, b, "cloudiness", f),
-        base_layer: ts_lerp(a, b, "distributionBaseLayer", f),
-        transition: ts_lerp(a, b, "distributionTransition", f),
-        upper_density: ts_lerp(a, b, "upperDensity", f),
-        persistence: ts_lerp(a, b, "persistence", f),
-        diffusivity: ts_lerp(a, b, "diffusivity", f),
-        base_km: ts_lerp(a, b, "cloud_base_km", f),
-        height_km: ts_lerp(a, b, "cloud_height_km", f),
-        width_km: ts_lerp(a, b, "cloud_width_km", f),
-        direct: ts_lerp(a, b, "direct_light", f),
-        indirect: ts_lerp(a, b, "indirect_light", f),
-        ambient: ts_lerp(a, b, "ambient_light", f),
-        eccentricity: ts_lerp(a, b, "light_asymmetry", f),
-        extinction: ts_lerp(a, b, "extinction", f),
-        fractal_amplitude: ts_lerp(a, b, "fractal_amplitude", f),
-        fractal_wavelength: ts_lerp(a, b, "fractal_wavelength", f),
-        edge_sharpness: ts_lerp(a, b, "edgeSharpness", f),
-        base_noise: ts_lerp(a, b, "baseNoiseFactor", f),
-        churn: ts_lerp(a, b, "churn", f),
-        wind_speed: ts_lerp(a, b, "wind_speed", f),
-        wind_heading: ts_lerp(a, b, "wind_direction", f),
-        offset_x: ts_lerp(a, b, "offsetx", f),
-        offset_y: ts_lerp(a, b, "offsety", f),
-    })
+    let a = keys[before]
+    let b = keys[(before + 1u64) % n]
+    let span = std.f32.rem_euclid(b.daytime - a.daytime, 1.0f32)
+    let f = if span > 0.0f32 { std.f32.rem_euclid(day - a.daytime, 1.0f32) / span } else { 0.0f32 }
+    .Some(ts_cloud_mix(a, b, daytime, f))
 }
 
 /// `GpuCloudConstants` of `gpu_density_compute`. `quality` is `r.TrueSkyQuality`: below 0.3
@@ -269,18 +340,17 @@ pub fn ts_light_setup(grid: TsCloudGrid, key: TsCloudKey, toward: (f32, f32, f32
         origin[axis] = high[axis]
         extent[axis] = -extent[axis]
     }
-    // Where the slant is measured from: the near face, before the reach for wrapping.
-    let face = origin[axis]
-    // The island's clouds wrap, so the light volume reaches past the box it is cast from.
+    // The island's clouds wrap, so the light volume starts before the box it is cast from, back along the light.
     if axis != 2u64 {
         let more = TS_LIGHT_EXTEND * extent[axis]
-        origin[axis] = origin[axis] - std.f32.abs(more)
+        for i in 0u64..3u64 { origin[i] = origin[i] - std.f32.abs(more) * dir[i] }
         extent[axis] = extent[axis] + more
         extent[2u64] = extent[2u64] + std.f32.abs(dir[2u64] * extent[axis])
     }
     let sides = [(axis + 1u64) % 3u64, (axis + 2u64) % 3u64]
     for s in 0u64..2u64 {
         let i = sides[s]
+        // A side the light comes along starts at the far face, wherever it had been moved to.
         if dir[i] > 0.0f32 {
             origin[i] = high[i]
             extent[i] = -extent[i]
@@ -292,7 +362,7 @@ pub fn ts_light_setup(grid: TsCloudGrid, key: TsCloudKey, toward: (f32, f32, f32
         let i = sides[s]
         matrix[s * 4u64 + i] = extent[i] / size[i]
         matrix[8u64 + i] = dir[i] / dir[axis] * extent[axis] / size[i]
-        matrix[12u64 + i] = (origin[i] - low[i] + dir[i] / dir[axis] * (origin[axis] - face)) / size[i]
+        matrix[12u64 + i] = (origin[i] - low[i]) / size[i]
     }
     matrix[8u64 + axis] = extent[axis] / size[axis]
     matrix[12u64 + axis] = (origin[axis] - low[axis]) / size[axis]
