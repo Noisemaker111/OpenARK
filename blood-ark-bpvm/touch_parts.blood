@@ -139,6 +139,46 @@ priv fn find_part(line: Vec<OpenClass>, name: str) -> Option<FoundPart> fails { 
     move found
 }
 
+/// A part a class's construction script makes: the variable that holds it, what it is, and what its class sets on it.
+struct MadePart { name: str, class: str, set: Vec<PropertyEntry> }
+
+/// The parts one class's own file makes.
+/// @derived UE4.5 USCS_Node VariableName, ComponentTemplate; USCS_Node::ExecuteNodeOnActor
+fn made_parts(data: [u8]) -> Vec<MadePart> fails { LoaderError } {
+    let out = Vec.new<MadePart>()
+    let pkg = parse_pkg_header(data)?
+    pkg.keeps_places = true
+    for i in 0..pkg.exports.len() {
+        if pkg_class_of(pkg, pkg.exports[i]) != "SCS_Node" { continue }
+        let node = placed_props(pkg, data, i)?
+        let .Some(made) = object_at(value_of(node, "ComponentTemplate")) else { continue }
+        let all = placed_props(pkg, data, made)?
+        let set = Vec.new<PropertyEntry>()
+        // What names another object of the file is that file's own business.
+        for k in 0..all.len() { if all[k].val is .Object(_) { continue }; set.push(all[k].clone()) }
+        out.push(MadePart { name: value_of(node, "VariableName").as_str_value(), class: pkg_class_of(pkg, pkg.exports[made]), set: move set })
+    }
+    out
+}
+
+/// Gives a thing just made the parts its class and those above it make, each in the variable of its name.
+/// @derived UE4.5 AActor::ExecuteConstruction, USimpleConstructionScript::ExecuteScriptOnActor
+fn ArkNativeHost.give_parts(mut host: ArkNativeHost, whose: ObjectId, class: str) {
+    if host.memory.parts.is_empty() { return }
+    let cur: Option<str> = .Some(ascii_lower(class))
+    for _ in 0..64u64 {
+        let .Some(c) = cur else { return }
+        let own: Vec<MadePart> = match host.memory.parts.get_view(c) { .Some(l) => l.to_owned(), .None => [] }
+        for i in 0..own.len() {
+            let part = host.memory.spawn_object("${own[i].name} of ${whose.id}", own[i].class)
+            for k in 0..own[i].set.len() { host.keep(part, own[i].set[k].name, own[i].set[k].val.clone()) }
+            host.owners.insert(part.id, whose)
+            host.keep(whose, own[i].name, .Object(.Some(part)))
+        }
+        cur = class_super_lower(host.memory, c)
+    }
+}
+
 /// The class's root part, by the name its native class gave it; empty when its construction script makes the root.
 /// @derived UE4.5 AActor::RootComponent
 priv fn root_of(line: Vec<OpenClass>) -> str fails { LoaderError } {
