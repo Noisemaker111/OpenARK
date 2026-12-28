@@ -82,19 +82,6 @@ fn ArkServer.leave_changes(mut srv: ArkServer, victim: u64, attacker: i32, damag
         }
         let speed = if !c.in_seconds { c.speed } else if c.speed > 0.0f32 { std.f32.abs(amount) / c.speed } else { 0.0f32 }
         if amount == 0.0f32 || speed <= 0.0f32 { continue }
-        let owed = 0.0f32
-        for i in 0..srv.consumption.pending.len() {
-            let p = srv.consumption.pending[i]
-            if p.actor == victim && p.label == c.label { owed += p.left }
-        }
-        if c.most > 0.0f32 && c.label >= 1i32 && owed > c.most { continue }
-        let new = PendingUse { actor: victim, status: c.status, left: amount, speed, stop_near: STATUS_NONE, by: attacker, keeps_on: c.keeps_on, label: c.label }
-        let placed = false
-        if c.replaces {
-            for i in 0..srv.consumption.pending.len() {
-                if !placed && srv.consumption.pending[i].actor == victim && srv.consumption.pending[i].label == c.label { srv.consumption.pending[i] = new; placed = true }
-            }
-        }
-        if !placed { srv.consumption.pending.push(new) }
+        srv.begin_change(PendingUse { actor: victim, status: c.status, left: amount, speed, stop_near: STATUS_NONE, by: attacker, keeps_on: c.keeps_on, label: c.label }, c.most, c.replaces)
     }
 }

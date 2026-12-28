@@ -155,11 +155,9 @@ pub fn DinoRegistry.index_on_all_cores(mut reg: DinoRegistry, content_root: str)
 pub fn DinoRegistry.package_of(mut reg: DinoRegistry, class_name: str) -> Option<str> needs { std.sys.Fs } {
     // The Alpha Megalodon is spelled one way by its file and another by its class.
     let key = ascii_lower_str(class_name)
-    if !reg.indexed && !reg.index.contains(key) {
+    if !reg.indexed && !reg.index.contains(key) && !reg.roots.content_root.is_empty() {
         reg.indexed = true
-        if !reg.roots.content_root.is_empty() {
-            reg.keep(dino_finds_under(DinoFind { path: reg.roots.content_root.clone(), game_path: "/Game", class_name: "", folder: true }, 0u32))
-        }
+        reg.keep(dino_finds_under(DinoFind { path: reg.roots.content_root.clone(), game_path: "/Game", class_name: "", folder: true }, 0u32))
     }
     reg.index.lookup(key)
 }

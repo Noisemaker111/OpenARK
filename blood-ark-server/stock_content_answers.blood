@@ -46,15 +46,30 @@ fn asks_of_content(function: str) -> bool {
     function == "UPrimalColorSet::GetRandomColorDefinitionIndex" || function == "UPrimalEngramEntry::MeetsEngramRequirements"
         || function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel"
         || function == MISSION_REWARDS || function == MISSION_ENDS || function == MISSION_TIME || function == MISSION_WORDS || asks_an_item_rule(function)
-        || function == "UPrimalItem::CanUse"
+        || asks_a_use(function)
         || function == "ANPCZoneManager::SpawnFromEntries"
         || function == "UPrimalInventoryComponent::GenerateCrateItems"
         || function == HEXAGON_TRADE
 }
 
+/// @derived stock-answers/item_use_questions.py, item_use_gives_questions.py, item_onto_questions.py
+const ITEM_USES_ASKED: [str; 6] = [
+    "UPrimalItem::CanUse",
+    "UPrimalItem::Use",
+    "UPrimalItem::CanUseWithItemSource",
+    "UPrimalItem_Dye::CanUseWithItemSource",
+    "UPrimalItem::IsDyed",
+    "UPrimalInventoryComponent::GiveInitialItems",
+]
+
 /// @derived stock-answers/item_rule_questions.py FUNCTIONS, item_made_questions.py
 const ITEM_RULES_ASKED: [str; 14] = ["UPrimalItem::FinishCraftingBlueprint", "UPrimalItem::FinishRepairing", "UPrimalItem::GetItemWeight", "UPrimalItem::GetMaxItemQuantity", "UPrimalItem::GetSpoilingTime", "UPrimalItem::CanSpoil", "UPrimalItem::GetTimeToCraftBlueprint", "UPrimalItem::GetItemStatModifier", "UPrimalItem::UsesDurability",
     "UPrimalItem::CanBeArkTributeItem", "UPrimalItem::CanCraftInInventory", "UPrimalItem::AllowEquipItem", "UPrimalInventoryComponent::GetItemTemplateQuantity", "UVictoryCore::IsValidItemForGrinding"]
+
+priv fn asks_a_use(function: str) -> bool {
+    for i in 0..ITEM_USES_ASKED.len() { if ITEM_USES_ASKED[i] == function { return true } }
+    false
+}
 
 priv fn asks_an_item_rule(function: str) -> bool {
     for i in 0..ITEM_RULES_ASKED.len() { if ITEM_RULES_ASKED[i] == function { return true } }
@@ -169,6 +184,29 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
         let first = if function == "UPrimalItem::CanBeArkTributeItem" && q.inputs[1] != "0" { c.book.first_listed_item(c.roots) } else { "" }
         return item_rule_answer(function, q, c.book.classes[class], first)
     }
+    if function == "UPrimalItem::CanUseWithItemSource" {
+        let (class, host) = (c.book.find(c.roots, q.subject), c.book.find(c.roots, q.inputs[0]))
+        let on = DraggedOnto { blueprint: q.inputs[1] == "blueprint", custom: if q.inputs[1] == "wears_one" { q.subject.clone() } else { "" } }
+        return [one_if(goes_onto(c.book.classes[class], c.book.classes[host], on, false, false, false))]
+    }
+    if function == "UPrimalItem_Dye::CanUseWithItemSource" || function == "UPrimalItem::IsDyed" {
+        let class = c.book.find(c.roots, q.subject)
+        let s = c.book.classes[class].clone()
+        let how = q.inputs[0]
+        let skin: Option<bool> = if how == "under_a_coloured_skin" { .Some(true) } else if how == "under_a_plain_skin" { .Some(false) } else { .None }
+        let takes = s.on("bAllowCustomColors")
+        if function == "UPrimalItem::IsDyed" { return [one_if(is_dyed(s, skin, how == "coloured" || skin.is_some(), takes))] }
+        return [one_if(how != "blueprint" && shows_colours(s, skin) && takes)]
+    }
+    if function == "UPrimalInventoryComponent::GiveInitialItems" {
+        let class = c.book.find(c.roots, q.subject)
+        let start = starts_in_bag(c.book.classes[class], q.inputs[0] == "as_blueprints", q.inputs[0] == "hidden")
+        return [one_if(start.blueprint), one_if(start.hidden)]
+    }
+    if function == "UPrimalItem::Use" {
+        let class = c.book.find(c.roots, q.subject)
+        return used_answer(c.book.classes[class], q.inputs[0], answer_int(q.inputs[1]).to_u32().to_u64())
+    }
     if function == "UPrimalItem::CanUse" {
         let class = c.book.find(c.roots, q.subject)
         let s = c.book.classes[class].clone()
@@ -209,6 +247,37 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
     }
     c.engrams.map_groups = answer_int(q.inputs[2]).to_i32()
     [if c.engrams.meets_requirements(e, answer_int(q.inputs[0]).to_i32(), answer_int(q.inputs[1]).to_i32(), learned) is .Ok(_) { 1.0f32 } else { 0.0f32 }]
+}
+
+/// What using an item of class `s` does, with its change number `k` (`stock-answers/item_use_gives_questions.py`).
+priv fn used_answer(s: ClassSettings, how: str, k: u64) -> Vec<f32> {
+    let roll = ItemRoll.none()
+    if how == "fine" { roll.stats[0] = 500u16 }
+    let full = whole_durability(s, stat_rule_of(s, ITEM_STAT_DURABILITY).modifier(0u16))
+    let u = UseCase { creature: how == "by_creature", quality: stat_rule_of(s, 0u8).modifier(roll.stats[0]), durability: 30.0f32, unworn: if full > 0.0f32 { 30.0f32 / full } else { 0.0f32 }, in_water: how == "in_water", submerged: how == "in_water" }
+    let list = s.list("UseItemAddCharacterStatusValues")
+    for i in 0..list.len() {
+        let status = status_named("::${status_name_of(list[i])}")
+        if status != STATUS_NONE { u.have.insert(status_name_of(list[i]), (50.0f32 + status.to_f32(), 100.0f32 + 10.0f32 * status.to_f32())) }
+    }
+    let use = use_of(s, u)
+    let out = [use.values.len().to_f32()].to_vec()
+    if k < use.values.len() {
+        let v = use.values[k]
+        let stop: f32 = if v.stop_near == STATUS_NONE { 12.0f32 } else { v.stop_near.to_f32() }
+        let row = [v.status.to_f32(), v.amount, v.speed, one_if(v.at_once), one_if(v.keeps_on), 0.0f32, v.label.to_f32(), one_if(v.replaces), v.most, 0.0f32, stop]
+        for i in 0..row.len() { out.push(row[i]) }
+    } else { for _ in 0..11 { out.push(0.0f32) } }
+    out.push(text_number(ascii_lower_str(package_of_class_path(use.gives))))
+    out.push(one_if(how == "fine" && !use.gives.is_empty() && use.gives_like_it))
+    out.push(text_number(ascii_lower_str(package_of_class_path(use.buff))))
+    out.push(one_if(!use.animation.is_empty()))
+    out.push(use.spent.to_f32())
+    out.push(-use.worn)
+    out.push(one_if(use.filled))
+    out.push(one_if(use.eaten))
+    out.push(use.affinity * 1000.0f32)
+    out
 }
 
 /// The survivor a question about using an item of class `s` is about (`stock-answers/item_use_questions.py`).

@@ -25,8 +25,6 @@ pub struct ItemSetup {
     pub structure: str
     /// Where it stands among engrams of no level.
     pub sort_level: i32
-    /// Shown even where a station hides what it starts with.
-    pub always_shown: bool
     pub tek: bool
 }
 
@@ -55,7 +53,6 @@ fn set_up_item(c: ClassSettings, asked_as_blueprint: bool) -> ItemSetup {
         never_ground: c.on("bForcePreventGrinding") || class_name_of(c.package).contains("PrimalItemSkin_TT"),
         structure: c.text("StructureToBuild"),
         sort_level: c.whole("NoLevelEngramSortingPriority"),
-        always_shown: c.on("bForceDisplayInInventory"),
         tek: c.on("bTekItem"),
     }
 }
