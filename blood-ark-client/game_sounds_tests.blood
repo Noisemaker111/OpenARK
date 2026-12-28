@@ -1,0 +1,56 @@
+/// The running game's sounds, from what it asks for to what the speakers play.
+namespace blood_ark_client
+
+priv fn head_at(x: f32) -> SoundHead { SoundHead { at: math.Vec3 { x, y: 0.0f32, z: 0.0f32 } } }
+
+/// A game whose only cue is a tone that is as loud everywhere.
+priv fn game_with_a_tone() -> GameSounds needs { std.sys.Fs } {
+    let g = GameSounds.at("/nowhere")
+    g.files.cues.push(SoundCue { first: 0i64, volume: 1.0f32, nodes: [SoundNode { kind: .WavePlayer, wave: 0i64 }], waves: [SoundCueWave { path: "tone", lasts: 0.01f32 }], lasts: 0.01f32 })
+    g
+}
+
+test "what the game asks for is heard once its recording is unpacked, and is over at its end" {
+    let mixer = std.sync.Mutex.new(SoundMixer.of(48000u32, SoundCard {}))
+    let to_read = std.sync.Channel.new<SoundToRead>(0u64)
+    let g = provide { std.sys.Host } { game_with_a_tone() }
+    g.listen(head_at(0.0f32), 0.016f32)
+    g.player.play_at(g.files.cues, 0u64, g.head.at, SoundShot {}, g.ears)
+    g.frame(mixer, to_read, 0.016f32, false)
+    let .Ok(want) = to_read.try_recv() else { assert(false); return }
+    assert(want.path == "tone" && want.wave == 0u64)
+    let out = Vec.filled(1920u64, 0.0f32)
+    mixer.with { mut m =>
+        m.mix(mut out.items.slice_mut(0u64, 1920u64))
+        assert(out[0] == 0.0f32)
+        m.put(0u64, SoundSamples { rate: 48000u32, channels: 1u64, samples: Vec.filled(480u64, 16384i16) })
+        m.mix(mut out.items.slice_mut(0u64, 1920u64))
+    }
+    assert(out[100] > 0.1f32 && out[100] == out[101] && out[1000] == 0.0f32)
+    assert(g.player.sounds.len() == 1u64)
+    g.frame(mixer, to_read, 0.016f32, false)
+    g.frame(mixer, to_read, 0.016f32, false)
+    assert(g.player.sounds.is_empty())
+    std.sync.Channel.release(move to_read)
+    let _ = std.sync.Mutex.into_inner(move mixer)
+}
+
+test "the one who looks east hears the north on the left" {
+    // The camera's own measure: its height comes second.
+    let cam = Camera.look_at(math.Vec3.new(0.0f32, 2.0f32, 0.0f32), math.Vec3.new(1.0f32, 2.0f32, 0.0f32), 100u32, 100u32, 1.0f32, 10.0f32)
+    let head = cam.head(math.Vec3 { x: 5.0f32, y: 6.0f32, z: 7.0f32 })
+    assert(head.at.x == 5.0f32)
+    assert(head.ahead.x == 1.0f32 && head.right.y == 1.0f32 && head.up.z == 1.0f32)
+}
+
+@tag("game-files")
+test "a weapon's sounds are those its class or a parent of it names" {
+    provide { std.sys.Host } {
+        let g = GameSounds.at(std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content")
+        let at = "/Game/PrimalEarth/CoreBlueprints/Weapons"
+        assert(g.of_class("$at/WeapBow", "FireProjectileSound") == "/Game/PrimalEarth/Sound/SFX/Weapons/BowSFX/Bow_Fire_Cue")
+        assert(g.of_class("$at/WeapBow", "FireSound") == "")
+        assert(g.of_class("$at/WeapMetalPick", "EquipSound") == "/Game/PrimalEarth/Sound/SFX/Weapons/AxeSFX/Axe_TPV_Switch_Cue")
+        assert(g.missing.is_empty())
+    }
+}
