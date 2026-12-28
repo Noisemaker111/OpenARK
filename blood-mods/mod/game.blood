@@ -51,7 +51,7 @@ pub fn Game.read(g: Game, object: str, names: [str]) -> Facts needs { Door } fai
     Facts { object: object.clone(), names: names.to_vec(), values }
 }
 
-/// Every one of `what` there is, each with the same properties: `creatures`, `players`, or `items <object>`.
+/// Every one of `what` there is, each with the same properties: `creatures`, `tames` for those of survivors, `players`, or `items <object>`.
 pub fn Game.each(g: Game, what: str, names: [str]) -> Vec<Facts> needs { Door } fails { No } {
     let words = ["each", what.clone()].to_vec()
     for i in 0..names.len() { words.push(names[i].clone()) }

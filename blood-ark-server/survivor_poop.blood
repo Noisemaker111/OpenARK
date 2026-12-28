@@ -104,7 +104,7 @@ fn ArkServer.poop_in_hand(mut srv: ArkServer, pi: u64, ai: u64, kind: u16) needs
 }
 
 /// Does what scripts asked of the world this tick.
-/// @derived ShooterGameServer.pdb APrimalCharacter::Poop (0x005270c0) EmitPoop, APrimalDinoCharacter::ApplyMutagen (0x006ebf40)
+/// @derived ShooterGameServer.pdb APrimalCharacter::Poop (0x005270c0) EmitPoop, APrimalDinoCharacter::ApplyMutagen (0x006ebf40), APrimalDinoCharacter::InterruptLanding (0x00657c80)
 fn ArkServer.do_asked(mut srv: ArkServer) needs { std.sys.Fs } {
     let asked = std.mem.take(mut srv.creature_scripts.asked)
     for i in 0..asked.len() {
@@ -114,6 +114,8 @@ fn ArkServer.do_asked(mut srv: ArkServer) needs { std.sys.Fs } {
             if asked[i].what == "Mutagen" { srv.apply_mutagen(row) }
             let player: Option<u64> = for pi in 0..srv.peers.len() { if srv.peers[pi].player_actor_idx == .Some(row) { break .Some(pi) } } else { .None }
             if player is .Some(pi) { if asked[i].what == "Poop" { srv.relieve(row) } else if asked[i].what == "BareHands" { srv.put_weapon_away(pi, row) } }
+            let rider = srv.gameplay.rider_actor_idx[row]
+            if asked[i].what == "InterruptLanding" && rider >= 0i32 && srv.peer_of(rider.to_u64()) is .Some(pi) { srv.interrupt_landing(pi, row) }
         }
     }
 }

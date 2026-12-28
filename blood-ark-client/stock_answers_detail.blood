@@ -4,6 +4,7 @@ namespace blood_ark_client
 /// What we answer to a question about levels of detail; `.None` when it is about something else.
 fn detail_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
     if function == "FSlateFontMeasure::MeasureStringInternal" { return .Some(text_like_ark(n)) }
+    if function == "FTextLayout::FlowLayout" { return .Some(flow_like_ark(n)) }
     if function == "ComputeBoundsScreenSize" { return .Some([detail_covers(detail_share_at(n[3], n[4], n[5]), n[2], n[0])]) }
     if function == "ComputeLODForMeshes" {
         let covers = detail_covers(detail_share_at(n[4], n[5], n[6]), n[3], n[1])
@@ -37,27 +38,77 @@ priv fn detail_share_at(fov_deg: f32, width: f32, height: f32) -> f32 {
 /// How large we make a text: `n` is the font's scalar, the screen's scale, the font's highest character and its kerning, then the
 /// code, width and height of each character of the text.
 priv fn text_like_ark(n: Vec<f32>) -> Vec<f32> {
+    let (font, codes) = font_like_ark(n[2], n[3], n.slice(4u64, n.len()))
+    let text = ""
+    for i in 0..codes.len() { text.push_char(std.text.Char(codes[i])) }
+    let (wide, high) = umg_measure_text_px(font, text, umg_compute_font_scale(font, info_like_ark(n[0]), n[1]))
+    [wide, high]
+}
+
+/// How we lay a text out in a box: `n` is the font's scalar, the screen's scale, the width of the box, the shadow, the font's
+/// highest character and its kerning, how many characters the text has, the code, width and height of each, and where it may break.
+priv fn flow_like_ark(n: Vec<f32>) -> Vec<f32> {
+    let table = 8u64 + 3u64 * n[7].to_u64()
+    let (font, codes) = font_like_ark(n[5], n[6], n.slice(8u64, table))
+    let breaks = Vec.new<u64>()
+    for i in table..n.len() { breaks.push(n[i].to_u64()) }
+    let flow = umg_flow_text(font, codes.view_of(), breaks.view_of(), umg_compute_font_scale(font, info_like_ark(n[0]), n[1]), n[2] * n[1], umg_line_height(font, info_like_ark(n[0]), n[1], n[4] * n[1]), n[3] * n[1])
+    let out = [flow.wide, flow.high, flow.lines.len().to_f32()]
+    for (from, to) in flow.lines {
+        out.push(from.to_f32())
+        out.push(to.to_f32())
+    }
+    out
+}
+
+priv fn info_like_ark(scalar: f32) -> UmgFontInfo {
+    UmgFontInfo { font_path: "", font_name: "", has_font_obj: true, size: 0i32, has_size: false, draw_scalar: scalar, has_draw_scalar: true }
+}
+
+/// A font of only the characters in `table`, the code, width and height of each, and their codes in order.
+priv fn font_like_ark(high: f32, kerning: f32, table: Vec<f32>) -> (UmgFont, Vec<u32>) {
     let blank = UmgFontChar { start_u: 0i32, start_v: 0i32, u_size: 0i32, v_size: 0i32, texture_index: 0u8, vertical_offset: 0i32 }
     let highest = blank
-    highest.v_size = n[2].to_i32()
+    highest.v_size = high.to_i32()
     let chars = Vec.new<UmgFontChar>()
     chars.push(highest)
-    let text = ""
-    let at = 4u64
-    while at + 2u64 < n.len() {
-        let code = n[at].to_u64()
+    let codes = Vec.new<u32>()
+    let at = 0u64
+    while at + 2u64 < table.len() {
+        let code = table[at].to_u64()
         while chars.len() <= code { chars.push(blank) }
-        chars[code].u_size = n[at + 1u64].to_i32()
-        chars[code].v_size = n[at + 2u64].to_i32()
-        text.push_char(std.text.Char(code.to_u32()))
+        chars[code].u_size = table[at + 1u64].to_i32()
+        chars[code].v_size = table[at + 2u64].to_i32()
+        codes.push(code.to_u32())
         at += 3u64
     }
-    let font = UmgFont {
+    (UmgFont {
         name: "asked", virtual_path: "", font_face_name: "", em_scale: 0.0f32, ascent: 0.0f32, descent: 0.0f32, leading: 0.0f32,
-        kerning: n[3].to_i32(), scaling_factor: 1.0f32, import_height: 0.0f32, x_padding: 0i32, y_padding: 0i32, is_distance_field: true,
+        kerning: kerning.to_i32(), scaling_factor: 1.0f32, import_height: 0.0f32, x_padding: 0i32, y_padding: 0i32, is_distance_field: true,
         is_remapped: false, characters: move chars, char_remap: Map.new<u32, u32>(), pages: [],
+    }, codes)
+}
+
+/// How many texts ARK laid out, and how many of them our reader of its rules would break at other places.
+fn wrap_breaks_wrong(rules: LineRules) -> (u64, u64) needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("../client-answers/answers/wraps.tsv") catch {
+        std.sys.IoError { .. } => ""
+        std.Malformed { .. } => ""
     }
-    let info = UmgFontInfo { font_path: "", font_name: "", has_font_obj: true, size: 0i32, has_size: false, draw_scalar: n[0], has_draw_scalar: true }
-    let (wide, high) = umg_measure_text_px(font, text, umg_compute_font_scale(font, info, n[1]))
-    [wide, high]
+    let lines = text.lines()
+    let (asked, wrong) = (0u64, 0u64)
+    for i in 0..lines.len() {
+        let c = lines[i].split("\t")
+        if c.len() != 4u64 || c[0] != "FTextLayout::FlowLayout" { continue }
+        asked += 1u64
+        let n = c[2].split(" ").map { x => answer_number(x) }
+        let table = 8u64 + 3u64 * n[7].to_u64()
+        let codes = Vec.new<u32>()
+        for k in 0..n[7].to_u64() { codes.push(n[8u64 + 3u64 * k].to_u32()) }
+        let ours = rules.breaks(codes.view_of())
+        let same = ours.len() == n.len() - table
+        for k in 0..ours.len() { if same && ours[k] != n[table + k].to_u64() { same = false } }
+        if !same { wrong += 1u64 }
+    }
+    (asked, wrong)
 }

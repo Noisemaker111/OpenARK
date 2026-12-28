@@ -302,7 +302,9 @@ test "over UDP the admin password unlocks the message of the day, cheats and a b
         srv.poll_udp(qfd, gfd, 102u64)
         assert srv.peers[0].handshake.state != .Joined && srv.admin.admins.is_empty()
         let kept = std.text.from_utf8_lossy(std.sys.Fs.read("${tmp.path()}/BanList.txt")?.view_of())
-        assert kept == "76561198000000555\n"
+        assert kept == "76561198000000555,Warden\r\n"
+        srv.load_admin_lists(tmp.path())
+        assert srv.handshake_cfg.banned == [76561198000000555u64].to_vec() && srv.admin.banned_names.get_cloned(76561198000000555u64) == .Some("Warden")
         let _ = connect_cluster_udp_client(again, mut srv, qfd, gfd, game, "Warden", "76561198000000555", false)?
         for i in 0..srv.peers.len() { assert srv.peers[i].handshake.state != .Joined }
         true

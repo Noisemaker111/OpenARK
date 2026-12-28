@@ -66,3 +66,4 @@ runs:
         df -h /
         wait
         [ -z "$MEANWHILE" ] || tail -20 "$RUNNER_TEMP/meanwhile.log"
+        [ -z "$MEANWHILE" ] || bun tools/queue-needs.ts newest ~/.queue/OpenARK

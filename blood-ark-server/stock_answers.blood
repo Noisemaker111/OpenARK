@@ -139,7 +139,7 @@ fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>, facts: M
     if function == "APrimalDinoCharacter::AdjustDamage" {
         let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
         let always = facts.lookup("always ${q.subject}") ?? ""
-        let hide = Hide { rows: move rows, always: numbers_named(always.replace(",", "="), "SinglePlayerIncomingDamageModifier")[0] * numbers_named(always.replace(",", "="), "ExtraReceiveDamageMultiplier")[0], line: ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ") }
+        let hide = Hide { rows: move rows, own: Vec.new<CreatureAdjuster>(), extra: 1.0f32, always: numbers_named(always.replace(",", "="), "SinglePlayerIncomingDamageModifier")[0] * numbers_named(always.replace(",", "="), "ExtraReceiveDamageMultiplier")[0], line: ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ") }
         let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(n[2] != 0.0f32) } else { .None }
         return .Some([scripts_change(n[4] * hide.share(damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[4]), by_dino, n[3] != 0.0f32, n[5] != 0.0f32), n, 6u64)])
     }
