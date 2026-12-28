@@ -38,7 +38,8 @@ fn ParticleHeard.born(mut h: ParticleHeard, m: ParticleModule, f: ParticleFlow, 
 fn ParticleHeard.step(mut h: ParticleHeard, name: str, f: ParticleFlow) {
     if !h.on { return }
     let words: Vec<u32> = [f.active.to_u32(), std.f32.to_bits(f.age), std.f32.to_bits(f.time), std.i32.cast_unsigned(f.loops), f.counter]
-    for i in 0u64..f.active {
+    // Those the graphics card moves are not here.
+    for i in 0u64..if f.kind == ParticleFlowKind.Card { 0u64 } else { f.active } {
         let p = f.nth(i)
         for k in 0u64..f.stride { words.push(std.f32.to_bits(f.data[p + k])) }
     }
