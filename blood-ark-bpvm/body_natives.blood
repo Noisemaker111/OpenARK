@@ -343,7 +343,7 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::DestroyController (0x006d3320)
         "destroycontroller" => {
             if host.get_controller_of(id) is .Some(mind) {
-                host.destroy_actor(mind)
+                host.leave_world(mind)
                 let _ = host.controllers.remove(id.id)
                 let _ = host.pawns.remove(mind.id)
             }

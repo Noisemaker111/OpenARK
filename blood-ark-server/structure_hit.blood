@@ -19,11 +19,12 @@ pub enum BlowShape {
     General
     /// Where it came from and where it struck.
     Point { from: Vec3, at: Vec3 }
-    Radial { centre: Vec3, radius: f32 }
+    /// `fades`: less of it further out.
+    Radial { centre: Vec3, radius: f32, fades: bool }
 }
 
 /// The event's arguments as its call carries them.
-/// @derived ShooterGameServer.pdb FDamageEvent, FPointDamageEvent, FRadialDamageEvent net fields; UGameplayStatics::ApplyRadialDamageIgnoreDamageActors MinimumDamage 0, InnerRadius 0, DamageFalloff 0
+/// @derived ShooterGameServer.pdb FDamageEvent, FPointDamageEvent, FRadialDamageEvent net fields; UGameplayStatics::ApplyRadialDamageIgnoreDamageActors MinimumDamage 0, InnerRadius 0, DamageFalloff 1 unless bDoFullDamage
 priv fn event_of(shape: BlowShape, damage: f32, type_guid: NetworkGuid, struck: NetworkGuid) -> RepPropValue {
     let f = Vec.new<RepPropValue>()
     f.push(.Float { v: 0.0f32 })
@@ -56,8 +57,8 @@ priv fn event_of(shape: BlowShape, damage: f32, type_guid: NetworkGuid, struck: 
             hit.push(.Int32 { v: -1i32 })
             f.push(.Struct { fields: move hit })
         }
-        .Radial { centre, radius } => {
-            f.push(.Struct { fields: [RepPropValue.Float { v: 0.0f32 }, .Float { v: 0.0f32 }, .Float { v: radius }, .Float { v: 0.0f32 }].to_vec() })
+        .Radial { centre, radius, fades } => {
+            f.push(.Struct { fields: [RepPropValue.Float { v: 0.0f32 }, .Float { v: 0.0f32 }, .Float { v: radius }, .Float { v: if fades { 1.0f32 } else { 0.0f32 } }].to_vec() })
             f.push(.Vector { v: centre })
             f.push(.Array { items: Vec.new<RepPropValue>() })
         }

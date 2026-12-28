@@ -33,6 +33,17 @@ fn too_deep_for(actors: WorldActor.SoA, gp: ActorGameplay.SoA, collision: Collis
     surface - bottom > deepest
 }
 
+/// How far a tame looks: its class's tamed range, by the level its menu picked.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7d40) TamedTargetingRange TamedAITargetingRangeMultipliers[TamedAITargetingRange]
+@budget(max_heap_allocs: 0)
+pub fn tame_reach(gp: ActorGameplay.SoA, i: u64) -> f32 {
+    let level = gp.targeting_range[i].to_u64()
+    gp.ai[i].tamed_range * (if level < TAMED_REACH.len() { TAMED_REACH[level] } else { 1.0f32 })
+}
+
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) TamedAITargetingRangeMultipliers
+const TAMED_REACH: [f32; 4] = [1.0f32, 0.67f32, 0.25f32, 1.67f32]
+
 /// What a creature's Blueprint and its controller's say about choosing and being chosen.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
 @derive(Copy, Eq, Show)
@@ -254,7 +265,7 @@ pub fn acquire_targets(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collis
     if decides && gp.is_tamed[i] != 0u8 && gp.stance[i] != STANCE_PASSIVE && (st == AI_STATE_TAMED_FOLLOW || st == AI_STATE_IDLE || st == AI_STATE_WANDER) {
         if ((tick_num + i) & 3u64) == 0u64 {
             let best_enemy = -1i32
-            let scan_r = if gp.aggro_range[i] > 2400.0f32 { gp.aggro_range[i] } else { 2400.0f32 }
+            let scan_r = tame_reach(gp, i)
             let best_d2 = scan_r * scan_r
             let (my_x, my_y) = (actors.px[i], actors.py[i])
             // Only an aggressive tame looks beyond the bosses.

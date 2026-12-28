@@ -115,7 +115,7 @@ pub fn ArkServer.load_item_class(mut srv: ArkServer, class_name: str) -> u16 nee
     srv.workshop_mods.item_overrides.insert(kind, ModItemOverride {
         item_kind: kind,
         max_stack: std.num.max(s.whole("MaxItemQuantity"), 1i32).to_u32(),
-        weight_each: s.number("BaseItemWeight") * stat_rule_of(s, ITEM_STAT_WEIGHT).modifier(0u16),
+        weight_each: weight_of_one(s, false),
         has_weight_override: true,
         source_mod_id: 0u64,
         override_asset: class_name.clone(),

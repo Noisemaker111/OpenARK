@@ -37,6 +37,9 @@ pub struct DinoAi {
     /// Wild dinos of the same species within this range of one that is hit react with it.
     pub notify_range: f32
     pub flee_secs: f32
+    /// `MateBoostDamageGiveMultiplier` and `MateBoostDamageReceiveMultiplier`.
+    pub mate_gives: f32
+    pub mate_takes: f32
     /// `FleeFromAttackCoolDownTime`: once it has run from being hurt it fights for this long before it runs again.
     pub flee_rest: f32
     pub fear: FearRules
@@ -95,6 +98,8 @@ pub struct DinoAi {
     /// It also starts when a packmate only tells it (`bAlwaysStartledWhenAggroedByNeighbor`).
     pub pack_startles: bool
     pub anger: AngerRules
+    /// `TamedTargetingRange`.
+    pub tamed_range: f32
     /// Cooked `PoopItemClass` and the untamed interval between droppings; none when not cataloged.
     pub poop_item: u16
     pub poop_min: f32
@@ -126,6 +131,8 @@ pub fn DinoAi.unread() -> DinoAi {
         impulse_only_melee: false,
         notify_range: 0.0f32,
         flee_secs: 6.0f32,
+        mate_gives: 1.33f32,
+        mate_takes: 0.67f32,
         flee_rest: 60.0f32,
         fear: FearRules.native(),
         flee_health: 0.0f32,
@@ -161,6 +168,7 @@ pub fn DinoAi.unread() -> DinoAi {
         aggro_pack_falloff: 1.0f32,
         pack_startles: false,
         anger: AngerRules.native(),
+        tamed_range: 3000.0f32,
         poop_item: ITEM_NONE,
         poop_min: 0.0f32,
         poop_max: 0.0f32,
@@ -331,6 +339,8 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         impulse_only_melee: impulse_only,
         notify_range: chain_f32(controller, "AggroNotifyNeighborsRange", 0i32, 3500.0f32),
         flee_secs: chain_f32(controller, "FleeFromAttackTimeLimit", 0i32, 30.0f32),
+        mate_gives: chain_f32(body, "MateBoostDamageGiveMultiplier", 0i32, 1.33f32),
+        mate_takes: chain_f32(body, "MateBoostDamageReceiveMultiplier", 0i32, 0.67f32),
         flee_rest: chain_f32(controller, "FleeFromAttackCoolDownTime", 0i32, 60.0f32),
         fear: read_fear(controller),
         flee_health: if flee_on_critical { chain_f32(body, "FleeHealthPercentage", 0i32, 0.15f32) } else { 0.0f32 },
@@ -371,6 +381,7 @@ pub fn load_dino_ai(roots: ArkMapRoots, dino: str, teams: Vec<TeamRule>) -> Opti
         aggro_pack_falloff: chain_f32(controller, "AggroNotifyNeighborsRangeFalloff", 0i32, 1.0f32),
         pack_startles: read_cooked_class_bool(roots, chain_object(body, "AIControllerClass"), "bAlwaysStartledWhenAggroedByNeighbor") ?? false,
         anger: read_anger(roots, dino, chain_object(body, "AIControllerClass"), controller),
+        tamed_range: chain_f32(controller, "TamedTargetingRange", 0i32, 3000.0f32),
         poop_item,
         poop_min: chain_f32(body, "UntamedPoopTimeMinInterval", 0i32, 0.0f32),
         poop_max: chain_f32(body, "UntamedPoopTimeMaxInterval", 0i32, 0.0f32),

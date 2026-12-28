@@ -280,6 +280,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     // A sky's own light tables, made once as the client makes them.
     let tables = ts_light_tables(TsAtmosphere {})
     let kinds = ParticleKinds.read()
+    let poses = PoseFiles {}
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
         if !files[f].name.ends_with(".tsv") { continue }
@@ -307,6 +308,10 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let ours = Vec.new<f32>()
                 if function == "UParticleSystemComponent::TickComponent" {
                     ours = effect_like_ark(kinds, c[1], n)?
+                } else if function == "UAnimSequence::GetAnimationPose" {
+                    // Too much to fetch for whoever only wants the other functions: then nothing answers it.
+                    if !std.sys.Fs.exists(POSE_FILES)? { break }
+                    ours = poses.like_ark(c[1], n)?
                 } else {
                     let .Some(own) = answer_like_ark(function, tables, n) else { break }
                     ours = own

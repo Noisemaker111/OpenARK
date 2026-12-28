@@ -1,0 +1,411 @@
+/// What ARK compiled a material into: its shaders for every kind of mesh, where each takes its textures and numbers from, and the
+/// numbers themselves, some of them worked out from a material's parameters every frame.
+namespace blood_ark_client
+
+/// What a number of a material is worked out with.
+/// @derived FMaterialUniformExpression (ShooterGame.pdb)
+@derive(Copy)
+pub enum MatOp {
+    Constant, Vector, Scalar, Time, RealTime, Sine, Cosine, SquareRoot, Length, Floor, Ceil, Frac, Periodic, Abs,
+    Add, Sub, Mul, Div, Dot, Min, Max, Fmod, Clamp, Append,
+}
+
+/// One step of working out a number: its operands are steps too, by their place in the list.
+pub struct MatStep {
+    pub op: MatOp
+    pub a: u32
+    pub b: u32
+    pub c: u32
+    /// The parameter's name, for a vector or scalar one.
+    pub name: str
+    pub value: [f32; 4]
+    /// How many numbers of `a` go before those of `b`.
+    pub first: u32
+}
+
+/// A texture a material reads: the parameter that may replace it, and which of the material's own textures it is otherwise.
+/// @derived FMaterialUniformExpressionTexture, FMaterialUniformExpressionTextureParameter (ShooterGame.pdb)
+pub struct MatTexture {
+    pub name: str
+    pub index: i32
+    /// 0 is filtered as the texture says; 1 is the world's own wrapping, 2 its clamping.
+    pub sampler: i32
+    pub cube: bool
+}
+
+/// Something a shader takes from a constant buffer's textures and samplers.
+/// @derived FRHIResourceTableEntry (ShooterGame.pdb)
+@derive(Copy)
+pub struct MatUse {
+    pub buffer: u32
+    pub resource: u32
+    pub slot: u32
+}
+
+/// One compiled shader.
+/// @derived FShader::SerializeBase, FShaderResource::Serialize (ShooterGame.pdb)
+pub struct MatShader {
+    pub kind: str
+    /// The kind of mesh it draws; empty for one that draws none.
+    pub factory: str
+    /// 0 a vertex shader, 3 a pixel shader.
+    pub stage: u32
+    pub code_at: u64
+    pub code_len: u64
+    /// The slot of the material's own constants, and those of the parameter collections it reads.
+    pub material_slot: Option<u32>
+    pub collection_slots: Vec<Option<u32>>
+    /// The engine's constant buffers it reads, each with its slot.
+    pub buffers: Vec<(str, u32)>
+    pub textures: Vec<MatUse>
+    pub samplers: Vec<MatUse>
+    /// Where the parameters of its own type lie, which each type reads its own way.
+    pub own_at: u64
+    pub own_len: u64
+}
+
+/// A material as compiled for one quality and one generation of graphics cards.
+/// @derived FMaterialShaderMap::Serialize, FMaterialShaderMapId::Serialize, FMaterialCompilationOutput::Serialize (ShooterGame.pdb)
+pub struct MaterialMap {
+    pub quality: i32
+    pub feature: i32
+    pub name: str
+    pub steps: Vec<MatStep>
+    /// The vectors and scalars of its constant buffer, by their steps.
+    pub vectors: Vec<u32>
+    pub scalars: Vec<u32>
+    pub textures: Vec<MatTexture>
+    /// The parameter collections it reads, by the `StateId` each has in its own file, in the order its shaders have slots for them.
+    pub collections: Vec<Vec<u8>>
+    pub shaders: Vec<MatShader>
+    /// Set when it is drawn with a copy of the picture so far, or moves its mesh's points.
+    pub reads_scene_color: bool
+    pub moves_points: bool
+}
+
+/// ARK's cards: shader model 5.
+pub const MAT_FEATURE_SM5: i32 = 3i32
+
+priv fn mat_name(pkg: Ue4Package, d: [u8], mut r: Reader) -> str fails { Ue4Error } {
+    let i = r.i32(d)?
+    let n = r.i32(d)?
+    pkg.resolve_name(i, n)?
+}
+
+priv fn mat_step(op: MatOp, a: u32, b: u32) -> MatStep {
+    MatStep { op, a, b, c: 0u32, name: "", value: [0.0f32, 0.0f32, 0.0f32, 0.0f32], first: 0u32 }
+}
+
+/// Reads one step and all that it needs, and says where in `steps` it went.
+/// @derived operator<<(FArchive&, TRefCountPtr<FMaterialUniformExpression>&) (ShooterGame.pdb)
+priv fn mat_read_step(pkg: Ue4Package, d: [u8], mut r: Reader, mut steps: Vec<MatStep>, depth: u32) -> u32 fails { Ue4Error } {
+    if depth > 64u32 { fail uerr("a material's number is worked out in too many steps") }
+    let kind = mat_name(pkg, d, mut r)?
+    let what = if kind.starts_with("FMaterialUniformExpression") {
+        std.text.from_utf8_lossy(std.bytes.of_str(kind)[26u64..kind.len()])
+    } else { kind.clone() }
+    let s = mat_step(MatOp.Constant, 0u32, 0u32)
+    if what == "VectorParameter" || what == "ScalarParameter" {
+        s.op = if what == "VectorParameter" { MatOp.Vector } else { MatOp.Scalar }
+        s.name = mat_name(pkg, d, mut r)?
+        for k in 0u64..(if what == "VectorParameter" { 4u64 } else { 1u64 }) { s.value[k] = r.f32(d)? }
+    } else if what == "Constant" {
+        for k in 0u64..4u64 { s.value[k] = r.f32(d)? }
+        r.skip(1u64)?
+    } else if what == "Time" {
+        s.op = MatOp.Time
+    } else if what == "RealTime" {
+        s.op = MatOp.RealTime
+    } else if what == "Sine" {
+        s.a = mat_read_step(pkg, d, mut r, mut steps, depth + 1u32)?
+        s.op = if r.i32(d)? != 0i32 { MatOp.Cosine } else { MatOp.Sine }
+    } else if what == "FoldedMath" {
+        s.a = mat_read_step(pkg, d, mut r, mut steps, depth + 1u32)?
+        s.b = mat_read_step(pkg, d, mut r, mut steps, depth + 1u32)?
+        let op = r.u8(d)?
+        s.op = match op {
+            0u8 => MatOp.Add
+            1u8 => MatOp.Sub
+            2u8 => MatOp.Mul
+            3u8 => MatOp.Div
+            4u8 => MatOp.Dot
+            _ => fail uerr("a material works a number out in an unknown way ($op)")
+        }
+    } else if what == "Min" || what == "Max" || what == "Fmod" || what == "AppendVector" {
+        s.a = mat_read_step(pkg, d, mut r, mut steps, depth + 1u32)?
+        s.b = mat_read_step(pkg, d, mut r, mut steps, depth + 1u32)?
+        s.op = if what == "Min" { MatOp.Min } else if what == "Max" { MatOp.Max } else if what == "Fmod" { MatOp.Fmod } else { MatOp.Append }
+        if what == "AppendVector" { s.first = r.u32(d)? }
+    } else if what == "Clamp" {
+        s.op = MatOp.Clamp
+        s.a = mat_read_step(pkg, d, mut r, mut steps, depth + 1u32)?
+        s.b = mat_read_step(pkg, d, mut r, mut steps, depth + 1u32)?
+        s.c = mat_read_step(pkg, d, mut r, mut steps, depth + 1u32)?
+    } else {
+        s.op = match what {
+            "SquareRoot" => MatOp.SquareRoot
+            "Length" => MatOp.Length
+            "Floor" => MatOp.Floor
+            "Ceil" => MatOp.Ceil
+            "Frac" => MatOp.Frac
+            "Periodic" => MatOp.Periodic
+            "Abs" => MatOp.Abs
+            _ => fail uerr("a material works a number out with $kind, which nothing here does")
+        }
+        s.a = mat_read_step(pkg, d, mut r, mut steps, depth + 1u32)?
+    }
+    steps.push(move s)
+    (steps.len() - 1u64).to_u32()
+}
+
+/// @derived FMaterialUniformExpressionTexture::Serialize, FMaterialUniformExpressionTextureParameter::Serialize (ShooterGame.pdb)
+priv fn mat_read_texture(pkg: Ue4Package, d: [u8], mut r: Reader, cube: bool) -> MatTexture fails { Ue4Error } {
+    let kind = mat_name(pkg, d, mut r)?
+    let name = if kind == "FMaterialUniformExpressionTextureParameter" { mat_name(pkg, d, mut r)? }
+        else if kind == "FMaterialUniformExpressionTexture" || kind == "FMaterialUniformExpressionFlipBookTextureParameter" { "" }
+        else { fail uerr("a material reads a texture as $kind, which nothing here does") }
+    let index = r.i32(d)?
+    MatTexture { name: move name, index, sampler: r.i32(d)?, cube }
+}
+
+/// The entries of one table: it begins with where each buffer's own begin, and every buffer's end with one that is all ones.
+/// @derived SetShaderResourcesFromBuffer (ShooterGame.pdb)
+priv fn mat_read_uses(d: [u8], mut r: Reader, bits: u32) -> Vec<MatUse> fails { Ue4Error } {
+    let n = r.count(d, 4u64)?
+    let t = Vec.with_capacity<u32>(n)
+    for _ in 0..n { t.push(r.u32(d)?) }
+    let out = Vec.new<MatUse>()
+    for b in 0u32..32u32 {
+        if (bits >> b) & 1u32 == 0u32 || b.to_u64() >= n { continue }
+        let at = t[b.to_u64()].to_u64()
+        if at == 0u64 { continue }
+        while at < n && t[at] != 0xFFFFFFFFu32 && t[at] >> 24u32 == b {
+            out.push(MatUse { buffer: b, resource: (t[at] >> 8u32) & 0xFFFFu32, slot: t[at] & 0xFFu32 })
+            at += 1u64
+        }
+    }
+    out
+}
+
+/// A slot, if the shader reads that buffer.
+/// @derived FShaderUniformBufferParameter::Serialize (ShooterGame.pdb)
+priv fn mat_read_slot(d: [u8], mut r: Reader) -> Option<u32> fails { Ue4Error } {
+    let at = r.u16(d)?.to_u32()
+    if r.i32(d)? != 0i32 { .Some(at) } else { .None }
+}
+
+/// Reads a list of shaders. Offsets in the file count from its beginning, and `d` begins at `base` of it.
+/// @derived TShaderMap<FGlobalShaderType>::SerializeInline, FShader::SerializeBase, FMaterialShader::Serialize (ShooterGame.pdb)
+priv fn mat_read_shaders(pkg: Ue4Package, d: [u8], mut r: Reader, base: u64, mut out: Vec<MatShader>) fails { Ue4Error } {
+    let n = r.count(d, 16u64)?
+    for _ in 0..n {
+        let name_at = r.pos
+        let kind = mat_name(pkg, d, mut r)?
+        let end = if pkg.ue4_version >= VER_ARK_64BIT_EXPORT { r.u64(d)? } else { r.u32(d)?.to_u64() }
+        if end < base || end - base > d.len() || end - base < r.pos { fail uerr("shader $kind ends outside its material") }
+        let own_at = r.pos
+        let stop = end - base
+        // Its type's own parameters come first, in that type's own layout. What every shader has follows, and is found by the
+        // type's name, written there again behind four hashes and the kind of mesh.
+        let at = own_at + 68u64
+        while at + 8u64 <= stop && d[at..(at + 8u64)] != d[name_at..(name_at + 8u64)] { at += 1u64 }
+        if at + 8u64 > stop { fail uerr("shader $kind does not say its type") }
+        r.pos = at - 28u64
+        let factory_at = r.pos
+        let factory = if std.bytes.load_i32_le(d, factory_at) == 0i32 && pkg.names[0u64] != "None" { "" } else { mat_name(pkg, d, mut r)? }
+        r.pos = at + 28u64
+        let stage = r.u32(d)?
+        r.skip(4u64)?
+        let buffers = Vec.new<(str, u32)>()
+        let nb = r.count(d, 10u64)?
+        for _ in 0..nb {
+            let name = r.fstring(d)?
+            if mat_read_slot(d, mut r)? is .Some(slot) { buffers.push((move name, slot)) }
+        }
+        r.skip(8u64)?
+        let code = if pkg.ue4_version >= VER_ARK_64BIT_EXPORT { r.u64(d)? } else { r.u32(d)?.to_u64() }
+        let code_end = r.pos + code
+        if code_end > stop { fail uerr("the code of shader $kind ends outside it") }
+        let bits = r.u32(d)?
+        let textures = mat_read_uses(d, mut r, bits)?
+        let samplers = mat_read_uses(d, mut r, bits)?
+        for _ in 0u32..2u32 { let k = r.count(d, 4u64)?; r.skip(k * 4u64)? }
+        let code_at = r.pos
+        let own = Reader.at(own_at, at - 68u64)
+        let material_slot = mat_read_slot(d, mut own)?
+        let collection_slots = Vec.new<Option<u32>>()
+        let nc = own.count(d, 6u64)?
+        for _ in 0..nc { collection_slots.push(mat_read_slot(d, mut own)?) }
+        out.push(MatShader {
+            kind: move kind, factory: if factory == "None" { "" } else { factory }, stage, code_at, code_len: code_end - 1u64 - code_at, material_slot, collection_slots: move collection_slots,
+            buffers: move buffers, textures: move textures, samplers: move samplers, own_at, own_len: at - 68u64 - own_at,
+        })
+        r.pos = stop
+    }
+}
+
+/// The parameters fixed when a material was compiled: names, their values and what they came from.
+/// @derived FStaticParameterSet::Serialize (ShooterGame.pdb)
+pub fn mat_skip_static(d: [u8], mut r: Reader) fails { Ue4Error } {
+    for size in [32u64, 44u64, 32u64] {
+        let n = r.count(d, size)?
+        r.skip(n * size)?
+    }
+}
+
+/// Reads one compiled material; `d` begins at `base` of its file.
+/// @derived FMaterialShaderMap::Serialize, FMaterialShaderMapId::Serialize (ShooterGame.pdb)
+priv fn mat_read_map(pkg: Ue4Package, d: [u8], mut r: Reader, base: u64) -> MaterialMap fails { Ue4Error } {
+    r.skip(20u64)?
+    let quality = r.i32(d)?
+    let feature = r.i32(d)?
+    r.skip(4u64)?
+    mat_skip_static(d, mut r)?
+    for size in [16u64, 16u64, 28u64, 28u64] {
+        let n = r.count(d, size)?
+        r.skip(n * size)?
+    }
+    r.skip(44u64)?
+    let name = r.fstring(d)?
+    let steps = Vec.new<MatStep>()
+    let vectors = Vec.new<u32>()
+    let nv = r.count(d, 8u64)?
+    for _ in 0..nv { vectors.push(mat_read_step(pkg, d, mut r, mut steps, 0u32)?) }
+    let scalars = Vec.new<u32>()
+    let ns = r.count(d, 8u64)?
+    for _ in 0..ns { scalars.push(mat_read_step(pkg, d, mut r, mut steps, 0u32)?) }
+    let textures = Vec.new<MatTexture>()
+    for cube in [false, true] {
+        let nt = r.count(d, 16u64)?
+        for _ in 0..nt { textures.push(mat_read_texture(pkg, d, mut r, cube)?) }
+    }
+    let nc = r.count(d, 16u64)?
+    let collections = Vec.with_capacity<Vec<u8>>(nc)
+    for _ in 0..nc {
+        let at = r.pos
+        r.skip(16u64)?
+        collections.push(d[at..r.pos].to_vec())
+    }
+    let reads_scene_color = r.i32(d)? != 0i32
+    r.skip(8u64)?
+    let moves_points = r.i32(d)? != 0i32
+    r.skip(8u64)?
+    let _told = r.fstring(d)?
+    let shaders = Vec.new<MatShader>()
+    mat_read_shaders(pkg, d, mut r, base, mut shaders)?
+    let meshes = r.count(d, 12u64)?
+    for _ in 0..meshes {
+        let _factory = mat_name(pkg, d, mut r)?
+        mat_read_shaders(pkg, d, mut r, base, mut shaders)?
+    }
+    MaterialMap {
+        quality, feature, name: move name, steps: move steps, vectors: move vectors, scalars: move scalars, textures: move textures,
+        collections: move collections, shaders: move shaders, reads_scene_color, moves_points,
+    }
+}
+
+/// Reads every compiled form of a material; `r` stands behind what it says of itself, and `d` begins at `base` of its file.
+/// @derived SerializeInlineShaderMaps, FMaterial::SerializeInlineShaderMap (ShooterGame.pdb)
+pub fn material_maps_read(pkg: Ue4Package, d: [u8], mut r: Reader, base: u64) -> Vec<MaterialMap> fails { Ue4Error } {
+    let out = Vec.new<MaterialMap>()
+    let n = r.count(d, 4u64)?
+    for _ in 0..n {
+        let cooked = r.i32(d)?
+        if cooked == 0i32 { fail uerr("a material has no compiled shaders") }
+        if r.i32(d)? == 0i32 { continue }
+        // Those for older cards lie in a file of their own: where in it, and how long.
+        if r.i32(d)? != 0i32 { r.skip(8u64)?; continue }
+        out.push(mat_read_map(pkg, d, mut r, base)?)
+    }
+    out
+}
+
+/// What a material's numbers are worked out from: its parameters as its instance sets them, and the two clocks.
+pub struct MatInputs {
+    pub over: Vec<MicParameter>
+    pub time: f32
+    pub real_time: f32
+}
+
+/// Works out one number.
+/// @derived FMaterialUniformExpression::GetNumberValue (ShooterGame.pdb)
+pub fn mat_value(m: MaterialMap, at: u32, given: MatInputs) -> [f32; 4] {
+    let s = m.steps[at.to_u64()]
+    let out: [f32; 4] = [0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    match s.op {
+        .Constant => { return s.value }
+        .Vector => {
+            if cm_override(given.over.view_of(), s.name, true) is .Some(k) {
+                return [given.over[k].r, given.over[k].g, given.over[k].b, given.over[k].a]
+            }
+            return s.value
+        }
+        .Scalar => {
+            let v = match cm_override(given.over.view_of(), s.name, false) { .Some(k) => given.over[k].r, .None => s.value[0u64] }
+            return [v, v, v, v]
+        }
+        .Time => { return [given.time, given.time, given.time, given.time] }
+        .RealTime => { return [given.real_time, given.real_time, given.real_time, given.real_time] }
+        _ => {}
+    }
+    let a = mat_value(m, s.a, given)
+    if s.op is .Length {
+        let v = std.f32.sqrt(a[0u64] * a[0u64] + a[1u64] * a[1u64] + a[2u64] * a[2u64])
+        return [v, v, v, a[3u64]]
+    }
+    let two = match s.op { .Add | .Sub | .Mul | .Div | .Dot | .Min | .Max | .Fmod | .Clamp | .Append => true, _ => false }
+    let b = if two { mat_value(m, s.b, given) } else { out }
+    let c = if s.op is .Clamp { mat_value(m, s.c, given) } else { out }
+    if s.op is .Dot {
+        let v = a[0u64] * b[0u64] + a[1u64] * b[1u64] + a[2u64] * b[2u64] + a[3u64] * b[3u64]
+        return [v, v, v, v]
+    }
+    for k in 0u64..4u64 {
+        let x = a[k]
+        let y = b[k]
+        out[k] = match s.op {
+            .Sine => std.f32.sin(x)
+            .Cosine => std.f32.cos(x)
+            .SquareRoot => std.f32.sqrt(x)
+            .Floor => std.f32.floor(x)
+            .Ceil => std.f32.ceil(x)
+            .Frac => x - std.f32.floor(x)
+            .Periodic => x - std.f32.trunc(x)
+            .Abs => std.f32.abs(x)
+            .Add => x + y
+            .Sub => x - y
+            .Mul => x * y
+            // Never by less than this, as ARK has it.
+            .Div => x / (if std.f32.abs(y) < 1.0e-5f32 { if y >= 0.0f32 { 1.0e-5f32 } else { -1.0e-5f32 } } else { y })
+            .Min => if y < x { y } else { x }
+            .Max => if x < y { y } else { x }
+            .Fmod => x - y * std.f32.trunc(x / y)
+            .Clamp => if x < y { y } else if x < c[k] { x } else { c[k] }
+            .Append => if k < s.first.to_u64() { x } else { b[k - s.first.to_u64()] }
+            _ => 0.0f32
+        }
+    }
+    out
+}
+
+/// A material's own constant buffer: its vectors, then its scalars four to a row.
+/// @derived FUniformExpressionSet::FillUniformBuffer (ShooterGame.pdb)
+pub fn mat_values(m: MaterialMap, given: MatInputs) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(m.vectors.len() * 4u64 + m.scalars.len() + 3u64)
+    for i in 0..m.vectors.len() {
+        let v = mat_value(m, m.vectors[i], given)
+        for k in 0u64..4u64 { out.push(v[k]) }
+    }
+    for i in 0..m.scalars.len() { out.push(mat_value(m, m.scalars[i], given)[0u64]) }
+    while out.len() % 4u64 != 0u64 { out.push(0.0f32) }
+    out
+}
+
+/// The shader of a type for a kind of mesh.
+/// @derived FMaterial::GetShader, FMaterialShaderMap::GetMeshShaderMap (ShooterGame.pdb)
+pub fn MaterialMap.shader(m: MaterialMap, kind: str, factory: str) -> Option<u64> {
+    for i in 0..m.shaders.len() {
+        if m.shaders[i].kind == kind && m.shaders[i].factory == factory { return .Some(i) }
+    }
+    .None
+}

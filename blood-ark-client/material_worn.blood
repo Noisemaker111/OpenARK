@@ -1,0 +1,235 @@
+/// A material as something in a map wears it: whose compiled shaders draw it, and the numbers and textures its line of instances
+/// gives those, the nearest first.
+namespace blood_ark_client
+
+/// @derived UMaterialInstance, FMaterialResource (ShooterGame.pdb)
+pub struct WornMaterial {
+    pub name: str
+    /// The object of the map that holds the compiled shaders, counted from one; everything wearing it is drawn by the same ones.
+    pub shaders_of: u64
+    pub numbers: Vec<MicParameter>
+    pub textures: Vec<(str, UmgObjRef)>
+    /// The master material's textures, in the order its shaders count them.
+    pub own: Vec<UmgObjRef>
+    /// The master material itself, for what only it says (blending, sides, shading).
+    pub master: UmgProps
+    pub overrides: Vec<UmgProps>
+}
+
+/// A package some material came from.
+pub struct WornFile {
+    package: str
+    path: str
+    pub pkg: Ue4Package
+}
+
+/// The map whose materials are read, first, and the files of the functions they share with other maps.
+pub struct WornFiles {
+    content_root: str
+    pub files: Vec<WornFile>
+    /// The masters followed so far, by which object of the map each is, and the textures of its own.
+    masters: Vec<(u64, UmgProps, Vec<UmgObjRef>)>
+}
+
+/// What a material says before its compiled shaders, which are most of it.
+const WORN_HEAD: u64 = 262144u64
+
+/// @derived FArchiveFileReaderGeneric::Serialize (ShooterGame.pdb)
+pub fn worn_read(path: str, off: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } fails { Ue4Error } {
+    let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => fail uerr("cannot open $path") }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.read_exact_at(fd, off, len) catch { std.sys.IoError { .. } => fail uerr("cannot read $len bytes of $path at $off") }
+}
+
+priv fn worn_open(package: str, path: str) -> WornFile needs { std.sys.Fs } fails { Ue4Error } {
+    let (fd, pkg, _) = open_umap_header(path)?
+    std.sys.Fs.close_quiet(move fd)
+    WornFile { package: package.clone(), path: path.clone(), pkg: move pkg }
+}
+
+/// @derived ULinkerLoad::CreateLoader (ShooterGame.pdb)
+pub fn WornFiles.open(content_root: str, path: str) -> WornFiles needs { std.sys.Fs } fails { Ue4Error } {
+    let files = Vec.new<WornFile>()
+    files.push(worn_open("", path)?)
+    WornFiles { content_root: content_root.clone(), files: move files, masters: Vec.new<(u64, UmgProps, Vec<UmgObjRef>)>() }
+}
+
+/// An object some file names: in which open file it is, and which one there, counted from one.
+/// @derived FPackageName::LongPackageNameToFilename, ULinkerLoad::CreateImport (ShooterGame.pdb)
+pub fn WornFiles.find(mut w: WornFiles, from: u64, o: UmgObjRef) -> (u64, u64) needs { std.sys.Fs } fails { Ue4Error } {
+    if o.export_idx != 0u64 { return (from, o.export_idx) }
+    let at = w.files.len()
+    for i in 1..w.files.len() { if w.files[i].package == o.package { at = i } }
+    if at == w.files.len() {
+        let rel = std.text.from_utf8_lossy(std.bytes.of_str(o.package)[(if o.package.starts_with("/Engine/") { 8u64 } else { 6u64 })..o.package.len()])
+        let path = if o.package.starts_with("/Engine/") { "${w.content_root}/../../Engine/Content/$rel.uasset" } else { "${w.content_root}/$rel.uasset" }
+        w.files.push(worn_open(o.package, path)?)
+    }
+    for i in 0..w.files[at].pkg.exports.len() {
+        if w.files[at].pkg.exports[i].object_name == o.name { return (at, i + 1u64) }
+    }
+    fail uerr("${o.package} holds no ${o.name}")
+}
+
+pub fn WornFiles.props(w: WornFiles, file: u64, export: u64) -> (UmgProps, Vec<MicParameter>) needs { std.sys.Fs } fails { Ue4Error } {
+    let ex = w.files[file].pkg.exports[export - 1u64]
+    let n = if ex.serial_size < WORN_HEAD { ex.serial_size } else { WORN_HEAD }
+    let d = worn_read(w.files[file].path, ex.serial_offset, n)?
+    let r = Reader.new(d.len())
+    let props = umg_read_tagged(w.files[file].pkg, d.view_of(), mut r, 0u32)?
+    let numbers = mic_parameters(w.files[file].pkg, d.view_of()[0u64..r.pos])
+    (move props, move numbers)
+}
+
+/// The items of a list of references.
+priv fn worn_refs(p: UmgProps, name: str) -> Vec<UmgObjRef> {
+    let out = Vec.new<UmgObjRef>()
+    let .Some(i) = p.get_idx(name) else { return out }
+    if p.entries[i].value is .Array { items } {
+        for k in 0..items.len() {
+            if items[k] is .Obj { v: .Some(o) } { out.push(o.clone()) }
+        }
+    }
+    out
+}
+
+/// The functions a function calls, deepest first, each once.
+/// @derived UMaterialFunction::GetDependentFunctions (ShooterGame.pdb)
+priv fn worn_functions(mut w: WornFiles, file: u64, function: u64, mut out: Vec<(u64, u64)>, depth: u32) needs { std.sys.Fs } fails { Ue4Error } {
+    if depth > 32u32 { fail uerr("material functions call each other without end") }
+    let (p, _) = w.props(file, function)?
+    let es = worn_refs(p, "FunctionExpressions")
+    for i in 0..es.len() {
+        if es[i].class_name != "MaterialExpressionMaterialFunctionCall" { continue }
+        let (c, _) = w.props(file, es[i].export_idx)?
+        let .Some(o) = c.obj_opt("MaterialFunction") else { continue }
+        let (ff, fe) = w.find(file, o)?
+        worn_functions(mut w, ff, fe, mut out, depth + 1u32)?
+        let seen = false
+        for k in 0..out.len() { if out[k].0 == ff && out[k].1 == fe { seen = true } }
+        if !seen { out.push((ff, fe)) }
+    }
+}
+
+/// Adds the texture a node counts, once: its own, or for the land's layers the one standing in for a weight map.
+/// @derived UMaterialExpressionTextureBase::GetReferencedTexture, UMaterialExpressionLandscapeLayerBlend::GetReferencedTexture (ShooterGame.pdb)
+priv fn worn_node_texture(w: WornFiles, file: u64, node: UmgObjRef, mut own: Vec<UmgObjRef>) needs { std.sys.Fs } fails { Ue4Error } {
+    let c = node.class_name
+    let t = if c.starts_with("MaterialExpressionLandscapeLayer") && c != "MaterialExpressionLandscapeLayerCoords" || c == "MaterialExpressionLandscapeVisibilityMask" {
+        UmgObjRef { name: "WeightMapPlaceholderTexture", package: "/Engine/EngineResources/WeightMapPlaceholderTexture", class_name: "Texture2D", export_idx: 0u64 }
+    } else if c.contains("Texture") && c != "MaterialExpressionTextureCoordinate" || c.contains("ParticleSubUV") {
+        let (e, _) = w.props(file, node.export_idx)?
+        // A parameter or a texture on its own that says none keeps its class's.
+        let o = match e.obj_opt("Texture") {
+            .Some(t) => move t
+            .None => {
+                if !c.contains("Parameter") && c != "MaterialExpressionTextureObject" { return }
+                UmgObjRef { name: "DefaultTexture", package: "/Engine/EngineResources/DefaultTexture", class_name: "Texture2D", export_idx: 0u64 }
+            }
+        }
+        // Of a file of its own, only its name is known here.
+        if file != 0u64 && o.export_idx != 0u64 { fail uerr("${w.files[file].package} keeps texture ${o.name} inside") }
+        move o
+    } else { return }
+    for i in 0..own.len() { if own[i].name == t.name && own[i].package == t.package && own[i].export_idx == t.export_idx { return } }
+    own.push(move t)
+}
+
+/// The textures a master material reads, in the order its shaders count them: those of its nodes, and at a call those of the
+/// function called and of all that it calls.
+/// @derived UMaterial::AppendReferencedTextures, UMaterialFunction::AppendReferencedTextures (ShooterGame.pdb)
+priv fn worn_own_textures(mut w: WornFiles, master: UmgProps) -> Vec<UmgObjRef> needs { std.sys.Fs } fails { Ue4Error } {
+    let own = Vec.new<UmgObjRef>()
+    let es = worn_refs(master, "Expressions")
+    for i in 0..es.len() {
+        if es[i].class_name != "MaterialExpressionMaterialFunctionCall" {
+            worn_node_texture(w, 0u64, es[i], mut own)?
+            continue
+        }
+        let (c, _) = w.props(0u64, es[i].export_idx)?
+        let .Some(o) = c.obj_opt("MaterialFunction") else { continue }
+        let (ff, fe) = w.find(0u64, o)?
+        let all = Vec.new<(u64, u64)>()
+        all.push((ff, fe))
+        worn_functions(mut w, ff, fe, mut all, 0u32)?
+        for k in 0..all.len() {
+            let (kf, ke) = all[k]
+            let (p, _) = w.props(kf, ke)?
+            let nodes = worn_refs(p, "FunctionExpressions")
+            for j in 0..nodes.len() { worn_node_texture(w, kf, nodes[j], mut own)? }
+        }
+    }
+    own
+}
+
+/// Follows a material of the map up to its master.
+/// @derived UMaterialInstance::GetTextureParameterValue, UMaterialInstance::GetMaterialResource (ShooterGame.pdb)
+pub fn WornFiles.worn(mut w: WornFiles, export: u64) -> WornMaterial needs { std.sys.Fs } fails { Ue4Error } {
+    let out = WornMaterial {
+        name: w.files[0u64].pkg.exports[export - 1u64].object_name.clone(), shaders_of: 0u64, numbers: Vec.new<MicParameter>(),
+        textures: Vec.new<(str, UmgObjRef)>(), own: Vec.new<UmgObjRef>(), master: UmgProps.empty(), overrides: Vec.new<UmgProps>(),
+    }
+    let at = export
+    for _ in 0u32..32u32 {
+        for i in 0..w.masters.len() {
+            let (of, p, own) = w.masters[i]
+            if of != at { continue }
+            if out.shaders_of == 0u64 { out.shaders_of = at }
+            out.own = own.clone()
+            out.master = p.clone()
+            return out
+        }
+        let (p, numbers) = w.props(0u64, at)?
+        if out.shaders_of == 0u64 && (p.bool_opt("bHasStaticPermutationResource") ?? false) { out.shaders_of = at }
+        if w.files[0u64].pkg.class_of(w.files[0u64].pkg.exports[at - 1u64]) == "Material" {
+            if out.shaders_of == 0u64 { out.shaders_of = at }
+            out.own = worn_own_textures(mut w, p)?
+            w.masters.push((at, p.clone(), out.own.clone()))
+            out.master = move p
+            return out
+        }
+        for i in 0..numbers.len() { out.numbers.push(numbers[i].clone()) }
+        if p.get_idx("TextureParameterValues") is .Some(i) {
+            if p.entries[i].value is .Array { items } {
+                for k in 0..items.len() {
+                    if items[k] is .Struct { props } {
+                        if props.obj_opt("ParameterValue") is .Some(t) { out.textures.push((props.text_opt("ParameterName") ?? "", move t)) }
+                    }
+                }
+            }
+        }
+        let .Some(parent) = p.obj_opt("Parent") else { fail uerr("material ${out.name} has no parent") }
+        if parent.export_idx == 0u64 { fail uerr("material ${out.name} hangs on ${parent.name}, which is in ${parent.package}") }
+        at = parent.export_idx
+        out.overrides.push(move p)
+    }
+    fail uerr("material ${out.name} hangs on itself")
+}
+
+/// The compiled shaders of a material of the map, and the bytes they lie in.
+/// @derived FMaterialResource::GetShaderMapUsage, UMaterialInstance::Serialize (ShooterGame.pdb)
+pub fn WornFiles.compiled(w: WornFiles, export: u64) -> (Vec<u8>, Vec<MaterialMap>) needs { std.sys.Fs } fails { Ue4Error } {
+    let pkg = w.files[0u64].pkg
+    let ex = pkg.exports[export - 1u64]
+    let raw = worn_read(w.files[0u64].path, ex.serial_offset, ex.serial_size)?
+    let d = raw.view_of()
+    let r = Reader.new(d.len())
+    let _ = umg_read_tagged(pkg, d, mut r, 0u32)?
+    r.skip(4u64)?
+    if pkg.class_of(ex) != "Material" { mat_skip_static(d, mut r)? }
+    let maps = material_maps_read(pkg, d, mut r, ex.serial_offset)?
+    (move raw, move maps)
+}
+
+/// The texture a shader reads in one of its places.
+/// @derived FMaterialUniformExpressionTexture::GetTextureValue, FMaterialUniformExpressionTextureParameter::GetTextureValue (ShooterGame.pdb)
+pub fn WornMaterial.texture(w: WornMaterial, t: MatTexture) -> Option<UmgObjRef> {
+    if !t.name.is_empty() {
+        for i in 0..w.textures.len() {
+            let (name, texture) = w.textures[i]
+            if str_eq_nocase(name, t.name) { return .Some(texture.clone()) }
+        }
+    }
+    if t.index < 0i32 || t.index.to_u64() >= w.own.len() { return .None }
+    .Some(w.own[t.index.to_u64()].clone())
+}

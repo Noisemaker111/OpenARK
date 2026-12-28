@@ -1166,6 +1166,25 @@ pub fn MemoryHost.function_copy(host: MemoryHost, id: u64) -> CompiledFunction {
     host.functions[id].clone()
 }
 
+/// Compiles what an actor of `class` runs as it starts, so that the first one of its kind does not wait for it.
+/// @derived ShooterGameServer.pdb UClass::GetSuperClass over the loaded Blueprint classes; ExecuteUbergraph holds the body of every event
+fn MemoryHost.compile_start(mut host: MemoryHost, class: str) {
+    let cur: Option<str> = .Some(ascii_lower(class))
+    for _ in 0..64u64 {
+        let .Some(c) = cur else { return }
+        let .Some(def) = host.classes.get_view(c) else { return }
+        let ids = Vec.new<u64>()
+        for i in 0..START_EVENTS.len() { if def.functions.lookup(ascii_lower(START_EVENTS[i])) is .Some(id) { ids.push(id) } }
+        if !ids.is_empty() { if def.functions.lookup("executeubergraph_${ascii_lower(class_stem(def.name))}") is .Some(id) { ids.push(id) } }
+        for i in 0..ids.len() { if host.uncompiled.contains(ids[i]) { host.functions[ids[i]] = host.function_copy(ids[i]); let _ = host.uncompiled.remove(ids[i]) } }
+        cur = class_super_lower(host, c)
+    }
+}
+
+/// A class's name as its file has it.
+/// @derived UE4.5 UBlueprint GeneratedClass: the Blueprint's name, then _C
+priv fn class_stem(name: str) -> str { if name.ends_with("_C") { name[0u64..name.len() - 2u64].clone() } else { name.clone() } }
+
 pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fails { LoaderError } {
     let pkg = parse_pkg_header(data)?
     if pkg.file_version_ue4 < VER_SCRIPT_LOADED || pkg.file_version_licensee < 0i32 {

@@ -40,7 +40,7 @@ test "over UDP a struck foundation shows the blow and its end, and its menu's pi
         // The three shapes of a blow and of an end all fit their calls.
         let me = srv.structures.structures[0].actor_guid
         let at = Vec3.new(x, y, z)
-        let shapes = [BlowShape.General, .Point { from: Vec3.new(x - 100.0f32, y, z), at }, .Radial { centre: at, radius: 300.0f32 }]
+        let shapes = [BlowShape.General, .Point { from: Vec3.new(x - 100.0f32, y, z), at }, .Radial { centre: at, radius: 300.0f32, fades: false }]
         for i in 0..3u64 {
             for k in 0..2 {
                 let name = call_for(shapes[i], k == 1)
@@ -52,7 +52,7 @@ test "over UDP a struck foundation shows the blow and its end, and its menu's pi
         // A blast hurts it by what its class takes from that kind of damage.
         let bomb = damage_of_type(srv.dino_registry.roots, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Explosion", 40.0f32)
         let full = srv.structures.structures[0].health
-        let lost = srv.strike_structure(0u64, bomb, 1.0f32, .Some(ai), .Radial { centre: at, radius: 300.0f32 })
+        let lost = srv.strike_structure(0u64, bomb, 1.0f32, .Some(ai), .Radial { centre: at, radius: 300.0f32, fades: false })
         assert lost > 0.0f32 && std.f32.abs(full - lost - srv.structures.structures[0].health) < 0.01f32
         // Another tribe's hand does nothing in peace.
         srv.a2s_state.is_pve = true

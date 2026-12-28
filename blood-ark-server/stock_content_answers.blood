@@ -27,7 +27,18 @@ fn AskedContent.open() -> AskedContent needs { std.sys.Host } {
 
 fn asks_of_content(function: str) -> bool {
     function == "UPrimalColorSet::GetRandomColorDefinitionIndex" || function == "UPrimalEngramEntry::MeetsEngramRequirements"
-        || function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel" || function == "ANPCZoneManager::SpawnFromEntries"
+        || function == "UPrimalItem::InitializeItem" || function == "UPrimalItem::GetStructureToBuild" || function == "UPrimalItem::GetEngramRequirementLevel"
+        || asks_an_item_rule(function)
+        || function == "ANPCZoneManager::SpawnFromEntries"
+}
+
+/// @derived stock-answers/item_rule_questions.py FUNCTIONS
+const ITEM_RULES_ASKED: [str; 12] = ["UPrimalItem::GetItemWeight", "UPrimalItem::GetMaxItemQuantity", "UPrimalItem::GetSpoilingTime", "UPrimalItem::CanSpoil", "UPrimalItem::GetTimeToCraftBlueprint", "UPrimalItem::GetItemStatModifier", "UPrimalItem::UsesDurability",
+    "UPrimalItem::CanBeArkTributeItem", "UPrimalItem::CanCraftInInventory", "UPrimalItem::AllowEquipItem", "UPrimalInventoryComponent::GetItemTemplateQuantity", "UVictoryCore::IsValidItemForGrinding"]
+
+priv fn asks_an_item_rule(function: str) -> bool {
+    for i in 0..ITEM_RULES_ASKED.len() { if ITEM_RULES_ASKED[i] == function { return true } }
+    false
 }
 
 /// The answer, or not-a-number where the server does not have the thing at all.
@@ -41,6 +52,11 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer) -> Ve
         let roll = answer_int(q.inputs[2]).to_f32() * 3.051851e-5f32
         // The server keeps a colour's number one higher, with 0 for none.
         return [pick_colour(c.colours[part], c.colour_names, answer_int(q.inputs[1]).to_i32(), roll).to_f32() - 1.0f32]
+    }
+    if asks_an_item_rule(function) {
+        let class = c.book.find(c.roots, q.subject)
+        let first = if function == "UPrimalItem::CanBeArkTributeItem" && q.inputs[1] != "0" { c.book.first_listed_item(c.roots) } else { "" }
+        return item_rule_answer(function, q, c.book.classes[class], first)
     }
     if function.starts_with("UPrimalItem::") {
         let class = c.book.find(c.roots, q.subject)
@@ -77,6 +93,37 @@ priv fn item_setup_answer(function: str, q: StockAnswer, c: ClassSettings) -> Ve
     }
     [text_number(it.name), text_number(it.description), text_number(std.text.join(it.folders, "|")), text_number(it.weapon), one_if(it.takes_colours), parts, one_if(it.slots), one_if(it.equips), it.spoils_in, one_if(it.never_ground), text_number(recipe_text(c))]
 }
+
+/// What the server answers about the rules of an item of class `c`.
+priv fn item_rule_answer(function: str, q: StockAnswer, c: ClassSettings, first: str) -> Vec<f32> {
+    let how = q.inputs[0]
+    let blueprint = how == "blueprint"
+    if function == "UPrimalItem::GetItemStatModifier" {
+        let out = Vec.new<f32>()
+        for stat in 0u8..8u8 { out.push(stat_rule_of(c, stat).modifier(answer_int(how).to_u32().to_u16())) }
+        return out
+    }
+    [match function {
+        "UPrimalItem::GetItemWeight" => if how == "engram" { 0.0f32 } else if how == "as_skin" { weight_with_skin(c, c) } else { weight_of_one(c, blueprint) },
+        "UPrimalItem::GetMaxItemQuantity" => stack_of(c.whole("MaxItemQuantity"), answer_f32(how)).to_f32(),
+        "UPrimalItem::GetSpoilingTime" => set_up_item(c, false).spoils_in,
+        "UPrimalItem::CanSpoil" => one_if(can_spoil(c, blueprint)),
+        "UPrimalItem::GetTimeToCraftBlueprint" => time_to_make(c.number("BlueprintTimeToCraft"), least_time_to_make(c), answer_f32(how)),
+        "UPrimalItem::UsesDurability" => one_if(wears_out(c)),
+        "UPrimalItem::CanBeArkTributeItem" => one_if(may_go_up(c, first)),
+        "UPrimalItem::CanCraftInInventory" => {
+            let named = if q.inputs[2] == "none" { Vec.new<Setting>() } else { [Setting.Text { v: "${q.inputs[2]}.${class_name_of(q.inputs[2])}" }].to_vec() }
+            one_if(q.inputs[1] != "0" && bench_will_do(c, line_given(how), q.inputs[3] != "creature", named))
+        }
+        "UPrimalItem::AllowEquipItem" => one_if(can_be_worn(c, line_given(how), Wearer { survivor: false, awake: true, tag: q.inputs[1].replace("_", " ") })),
+        "UPrimalInventoryComponent::GetItemTemplateQuantity" => if counts_as(c, how, q.inputs[1] != "0") { c.whole("ItemQuantity").to_f32() } else { 0.0f32 },
+        "UVictoryCore::IsValidItemForGrinding" => one_if(can_be_ground(c, blueprint)),
+        _ => std.f32.NAN,
+    }]
+}
+
+/// A class a question names by all it descends from, itself first.
+priv fn line_given(text: str) -> ClassSettings { ClassSettings.known_by(if text == "none" { Vec.new<str>() } else { ascii_lower_str(text).split(",") }) }
 
 priv fn one_if(on: bool) -> f32 { if on { 1.0f32 } else { 0.0f32 } }
 

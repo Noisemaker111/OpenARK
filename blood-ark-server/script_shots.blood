@@ -148,7 +148,8 @@ fn ArkServer.shot_flies_on(mut srv: ArkServer, shot: LiveProjectile, at: Vec3, n
 fn ArkServer.tell_shot_bounced(mut srv: ArkServer, shot: LiveProjectile, at: Vec3, normal: Vec3, share: f32, rests: bool) {
     let .Some(object) = srv.shot_script(shot.guid) else { return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
-    rt.host.shot_bounces(object, met_there(at, normal, share, at.sub(shot.pos).len()), .None, script_vec(shot.vel), rests)
+    let rules = srv.ranged.profiles[shot.profile].rules
+    rt.host.shot_bounces(object, met_there(at, normal, share, at.sub(shot.pos).len()), .None, script_vec(shot.vel), rules.bounce_calls, rests || rules.impact_on_bounce)
     srv.take_all_changes(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
 }
@@ -175,7 +176,7 @@ fn ArkServer.do_asked_blasts(mut srv: ArkServer) needs { std.sys.Fs } {
     for n in 0..asked.len() {
         let from: Option<ShotScript> = for i in 0..srv.shot_scripts.live.len() { if srv.shot_scripts.live[i].object.id == asked[n].shot.id { break .Some(srv.shot_scripts.live[i]) } } else { .None }
         let .Some(shot) = from else { continue }
-        srv.explode(shot.owner, shot.profile, Vec3.new(asked[n].at.x, asked[n].at.y, asked[n].at.z), .Some(shot.object))
+        srv.explode(shot.owner, shot.profile, Vec3.new(asked[n].at.x, asked[n].at.y, asked[n].at.z), .Some(shot.object), ShotVictim { actor: .None, structure: .None })
     }
 }
 

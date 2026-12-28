@@ -46,6 +46,9 @@ pub struct StructureScripts {
     /// The values of its own each used class keeps, and the structures whose scripts have run.
     kept: Map<u16, Vec<KeptProp>> = Map.new<u16, Vec<KeptProp>>()
     bodies: Vec<StructureBody> = []
+    /// Which kinds have a script for their start, and the structures that have started.
+    starting: Map<u16, bool> = Map.new<u16, bool>()
+    begun: Set<u32> = Set.new<u32>()
 }
 
 /// @derived ShooterGameServer.pdb UClass::ClassReps
@@ -181,6 +184,7 @@ priv fn ArkServer.saved_maker(mut srv: ArkServer, save: ArkSave, obj: SaveObject
 fn ArkServer.load_structure_script_values(mut srv: ArkServer, save: ArkSave) needs { std.sys.Fs } {
     srv.structure_scripts.saved.clear()
     srv.structure_scripts.bodies.clear()
+    srv.structure_scripts.begun = Set.new<u32>()
     let asked = Set.new<u16>()
     for i in 0..srv.structures.structures.len() {
         let at = srv.structures.structures[i].save_object_index
@@ -189,10 +193,7 @@ fn ArkServer.load_structure_script_values(mut srv: ArkServer, save: ArkSave) nee
         let obj = save.objects[at.to_u64()]
         if srv.saved_maker(save, obj) is .Some(maker) { kept.push(("Instigator", .Object { v: maker })) }
         let kind = srv.structures.structures[i].kind
-        if asked.insert(kind) && srv.structure_settings(kind).on("bBlueprintMultiUseEntries") {
-            srv.kept_props(kind)
-            srv.ready_structure_script(kind)
-        }
+        if asked.insert(kind) && (srv.structure_starts(kind) || srv.structure_settings(kind).on("bBlueprintMultiUseEntries")) { srv.kept_props(kind) }
         if srv.structure_scripts.kept.get_view(kind) is .Some(props) {
             for p in 0..obj.properties.len() {
                 for k in 0..props.len() {

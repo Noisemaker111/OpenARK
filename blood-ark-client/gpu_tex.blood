@@ -3,6 +3,9 @@
 /// @derived FTexture2DResource::InitRHI (ShooterGame.pdb)
 namespace blood_ark_client
 
+/// Stock ARK BaseScalability.ini [TextureQuality@2] r.MaxAnisotropy=4
+pub const GPU_ANISOTROPY: u32 = 4u32
+
 /// Computes `(byte_size, bytes_per_row, rows)` for one BC1/BC3/BC5 mip level.
 /// @derived FTexture2DResource::InitRHI (ShooterGame.pdb)
 pub fn gpu_bc_mip_layout(fmt_code: u32, mw: u32, mh: u32) -> (u64, u32, u32) {

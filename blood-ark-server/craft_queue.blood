@@ -69,7 +69,7 @@ pub struct CraftJob {
 /// @derived ShooterGameServer.pdb UPrimalItem::GetTimeToCraftBlueprint (0x0080a700)
 pub fn craft_seconds(book: RecipeBook, kind: u16, speed: f32) -> f64 {
     let .Some(ri) = book.index_of(kind) else { return CRAFT_MIN_SECONDS }
-    std.f32.max(book.recipes[ri].seconds / speed, book.recipes[ri].least_seconds).to_f64()
+    time_to_make(book.recipes[ri].seconds, book.recipes[ri].least_seconds, speed).to_f64()
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::MeetBlueprintCraftingRequirements
