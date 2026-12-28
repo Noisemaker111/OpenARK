@@ -75,6 +75,7 @@ pub fn ArkServer.demolish_structure(mut srv: ArkServer, pi: u64, actor_idx: u64,
     if by_menu && owned && tribe > TEAM_OF_TRIBES {
         srv.add_tribe_log(tribe, "<RichColor Color=\"1, 1, 0, 1\">${srv.metadata[actor_idx].player_name} demolished a '${class.text("DescriptiveName")}'!</>")
     }
+    srv.tell_demolished(pi, actor_idx, idx)
     srv.bring_down(idx, !class.on("bDemolishJustDestroy"))
     if !owned { return }
     srv.refund_demolished(pi, actor_idx, kind, health_share)

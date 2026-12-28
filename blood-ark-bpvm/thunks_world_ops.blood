@@ -183,7 +183,7 @@ priv fn perform_line_trace(
     }
 }
 
-priv fn weighted_random_pick(mut host: ArkNativeHost, args: Vec<Value>, empty_sentinel: i32, clamp_last: bool) -> i32 {
+fn weighted_random_pick(mut host: ArkNativeHost, args: Vec<Value>, empty_sentinel: i32, clamp_last: bool) -> i32 {
     let weights: Vec<f32> = []
     if !args.is_empty() {
         if args[0] is .Array(items) {

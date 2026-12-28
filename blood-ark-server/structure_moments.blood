@@ -1,0 +1,102 @@
+/// What a standing structure's own class is asked or told as something happens to it: switched on by a player, painted, taken
+/// back, torn down, struck, given a name or another owner, fed with power, brought back from a save.
+namespace blood_ark_server
+
+/// Whether `si`'s class lets survivor `ai` switch it on or off.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::AllowToggleActivation (0x009ab8f0) bCanToggleActivation, bUseBPCanBeActivatedByPlayer
+/// @runs APrimalStructureItemContainer::BPCanBeActivatedByPlayer
+fn ArkServer.class_lets_toggle(mut srv: ArkServer, pi: u64, ai: u64, si: u64) -> bool needs { std.sys.Fs } {
+    let s = srv.structure_settings(srv.structures.structures[si].kind)
+    if !s.on("bCanToggleActivation") || !s.on("bUseBPCanBeActivatedByPlayer") { return true }
+    match srv.tell_structure_of(si, .Some((pi, ai)), "bUseBPCanBeActivatedByPlayer", "BPCanBeActivatedByPlayer", []) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// Loads the dyes structure `si` is painted with, whose colours its scripts ask for.
+/// @derived ShooterGameServer.pdb APrimalStructure::GetStructureColorForID (0x0094b680) UPrimalItem::DyeColor
+fn ArkServer.know_paint(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64) needs { std.sys.Fs } {
+    let colors = srv.structures.structures[si].colors
+    if !colors.any() { return }
+    let roots = srv.dino_registry.roots.clone()
+    for part in 0..PAINT_REGIONS {
+        let dye = if colors.at(part) > 0i16 { dye_number_of_color(colors.at(part).to_u16()) } else { 0u32 }
+        if dye == 0u32 { continue }
+        let package = package_of_class_path(item_spec(dye_item_kind(dye)).blueprint_path)
+        let failed: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+        if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(package)}", detail) }
+    }
+}
+
+/// Tells structure `si`'s scripts it has been painted.
+/// @derived ShooterGameServer.pdb APrimalStructure::ServerRequestUseItemWithActor (0x00959e60), RefreshStructureColors (0x0094b180) bUseBPRefreshedStructureColors
+/// @runs APrimalStructure::BPRefreshedStructureColors
+fn ArkServer.tell_painted(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
+    if !srv.structure_settings(srv.structures.structures[si].kind).on("bUseBPRefreshedStructureColors") { return }
+    let _ = srv.tell_structure(si, "", "BPRefreshedStructureColors", [])
+}
+
+/// Whether `si`'s class lets survivor `ai` take it up.
+/// @derived ShooterGameServer.pdb APrimalStructure::AllowPickupForItem (0x0095ea40) bUseBPAllowPickupGiveItem
+/// @runs APrimalStructure::BPAllowPickupGiveItem
+fn ArkServer.class_lets_take_up(mut srv: ArkServer, pi: u64, ai: u64, si: u64) -> bool needs { std.sys.Fs } {
+    match srv.tell_structure_of(si, .Some((pi, ai)), "bUseBPAllowPickupGiveItem", "BPAllowPickupGiveItem", []) { .Some(v) => v.as_bool(), .None => false }
+}
+
+/// Tells structure `si`'s scripts that survivor `ai` tears it down, while it still stands.
+/// @derived ShooterGameServer.pdb APrimalStructure::Demolish (0x00950720) bUseBPOnDemolish
+/// @runs APrimalStructure::BPOnDemolish
+fn ArkServer.tell_demolished(mut srv: ArkServer, pi: u64, ai: u64, si: u64) needs { std.sys.Fs } {
+    let kind = srv.structures.structures[si].kind
+    if !srv.structure_settings(kind).on("bUseBPOnDemolish") || !srv.structure_has(kind, "BPOnDemolish") { return }
+    let _ = srv.script_controller(ai)
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let me = srv.script_body(mut rt, ai)
+    let body = srv.creature_scripts.bodies[me].object
+    srv.creature_scripts.rt = .Some(move rt)
+    let _ = srv.tell_structure_of(si, .Some((pi, ai)), "", "BPOnDemolish", [.Object(.Some(body))])
+}
+
+/// What structure `si`'s own script leaves of a blow.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) bUseBPAdjustDamage
+fn ArkServer.class_adjusts_blow(mut srv: ArkServer, si: u64, by: Option<u64>, damage: f32, type_package: str, shape: BlowShape) -> f32 needs { std.sys.Fs } {
+    let kind = srv.structures.structures[si].kind
+    if !srv.structure_settings(kind).on("bUseBPAdjustDamage") || !srv.structure_has(kind, "BPAdjustDamage") { return damage }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return damage }
+    srv.tell_script_faults(mut rt)
+    let blow = srv.blow_as_told(mut rt, by, type_package, shape)
+    let left = damage
+    if srv.structure_body(mut rt, si) is .Some(k) {
+        left = rt.host.structure_adjusts_blow(srv.structure_scripts.bodies[k].object, damage, blow)
+        let _ = srv.close_structure(mut rt, si)
+        srv.take_all_changes(mut rt)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+    left
+}
+
+/// Tells container `si`'s scripts it has a new name.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::ProcessEditText (0x009c0e50) OnContainerRenamed
+/// @runs APrimalStructureItemContainer::OnContainerRenamed
+fn ArkServer.tell_renamed(mut srv: ArkServer, si: u64) needs { std.sys.Fs } { let _ = srv.tell_structure(si, "", "OnContainerRenamed", []) }
+
+/// Tells structure `si`'s scripts it belongs to somebody else.
+/// @derived ShooterGameServer.pdb APrimalStructure::NetUpdateTeamAndOwnerName_Implementation (0x00955130) bUseBPChangedActorTeam
+/// @runs APrimalStructure::BPChangedActorTeam
+fn ArkServer.tell_new_owner(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
+    if !srv.structure_settings(srv.structures.structures[si].kind).on("bUseBPChangedActorTeam") { return }
+    let _ = srv.tell_structure(si, "", "BPChangedActorTeam", [])
+}
+
+/// Tells container `si`'s scripts its power came or went.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::RefreshPowered (0x009c2b30) BPNotifyPowerChanged
+/// @runs APrimalStructureItemContainer::BPNotifyPowerChanged
+fn ArkServer.tell_power_changed(mut srv: ArkServer, si: u64) needs { std.sys.Fs } { let _ = srv.tell_structure(si, "", "BPNotifyPowerChanged", []) }
+
+/// Tells the scripts of every structure out of a save that it is back, once all of them stand.
+/// @derived ShooterGameServer.pdb UWorld::LoadFromFile, APrimalStructure::FinalLoadedFromSaveGame (0x0096a5e0) bUseBPPostLoadedFromSaveGame
+/// @runs APrimalStructure::BPPostLoadedFromSaveGame
+fn ArkServer.tell_loaded(mut srv: ArkServer) needs { std.sys.Fs } {
+    for si in 0..srv.structures.structures.len() {
+        if srv.structures.structures[si].destroyed || !srv.structure_settings(srv.structures.structures[si].kind).on("bUseBPPostLoadedFromSaveGame") { continue }
+        let _ = srv.tell_structure(si, "", "BPPostLoadedFromSaveGame", [])
+    }
+}
