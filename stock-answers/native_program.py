@@ -213,6 +213,46 @@ class Program:
         return None
 
     @cached_property
+    def class_tables(self):
+        """The tables of virtual functions each class has, by what follows the class's name in theirs."""
+        tables = defaultdict(dict)
+        for name, rva in self.a.by_mangled.items():
+            if name.startswith("??_7") and "@@6B" in name:
+                kind, rest = name[4:].split("@@6B", 1)
+                tables[kind][rest] = rva
+        return tables
+
+    def main_table(self, kind):
+        """The table at a class's very start: `(what its name ends in, where)`. A class with several parents has one for each that
+        brings its own; the one at the start bears the name the first parent's has, or that parent's name where that has none."""
+        own = self.class_tables.get(kind, {})
+        if len(own) < 2 or not self.a.layouts.known(kind):
+            return next(iter(own.items()), None)
+        first = next((base for at, base in self.a.layouts.of(kind)[2] if at == 0), None)
+        above = self.main_table(first) if first else None
+        if above is None:
+            return ("@", own["@"]) if "@" in own else None
+        for rest in (above[0], first + "@@@", "@"):
+            if rest in own and (rest != "@" or above[0] == "@"):
+                return rest, own[rest]
+        return None
+
+    @cached_property
+    def made_from(self):
+        """For each class with virtual functions, those made from it."""
+        below = defaultdict(list)
+        for kind in self.class_tables:
+            if "@" not in kind and "?" not in kind and self.a.layouts.known(kind):
+                for one in self.above(kind) - {kind}:
+                    below[one].append(kind)
+        return below
+
+    def only_one_of(self, kind):
+        """The one class made from this one, where this one is only an interface: it has no table of its own."""
+        below = self.made_from.get(kind, ())
+        return below[0] if len(below) == 1 and not self.class_tables.get(kind) and self.main_table(below[0]) else None
+
+    @cached_property
     def layout_aliases(self):
         names = defaultdict(list)
         for t in self.a.layouts.places:

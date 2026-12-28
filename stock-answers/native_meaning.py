@@ -2109,6 +2109,11 @@ class Reader:
                 if not re.match("I[A-Z]|@$", name[len(head):]):
                     own.append(rva)
         own = self.tables[kind]
+        if len(own) != 1 and (main := self.p.main_table(kind)):
+            own = [main[1]]
+        if not own and (only := self.p.only_one_of(kind)):
+            self.assumed.add(f"a `{kind}` is a `{only}`, the one class of the program that is one")
+            own = [self.p.main_table(only)[1]]
         try:
             return const(BASE + (own[0] if len(own) == 1 else self.a.table_of(kind)), 64)
         except (KeyError, Unanswered):
