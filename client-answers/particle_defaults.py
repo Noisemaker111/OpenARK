@@ -59,7 +59,7 @@ def main():
     a = Ark()
     P.answer_engine(a)
     made = P.Templates(a)
-    kinds, choices = {}, {}
+    kinds, choices = {"VectorFieldStatic": None}, {}
 
     def choose(kind, name, v):
         if isinstance(v, dict):
@@ -111,7 +111,6 @@ const PARTICLE_CHOICES: str = """
 """
 '''
     (HERE.parent / "blood-ark-client/particle_defaults.blood").write_text(text)
-    a.layouts.save()
 
 
 main()

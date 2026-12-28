@@ -7,6 +7,8 @@ const LIST: str = "ark-server-list/stock.tsv"
 const BY_VALUE: str = "stock-answers/verdicts-by-value.tsv"
 /// What the check that runs ARK's own functions says of ours, when it has run in this checkout.
 const VERDICTS: str = "stock-answers/verdicts.tsv"
+/// The same for scripts: what running each in ARK's interpreter and in ours came to (`tools/script-answers.sh`).
+const SCRIPT_VERDICTS: str = "stock-answers/script-verdicts.tsv"
 
 pub fn say(s: str) needs { std.sys.Stdio } {
     std.sys.Stdio.write_out(std.bytes.of_str("$s\n").view_of()) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln(s) }
@@ -44,7 +46,9 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let types = read_types(from.types)?
     check_screen_rules(from.server_code, functions, types.bases)?
     check_unmade_rule(from.server_code, functions)?
-    let tables = read_tables(text_or_empty(from.tables))
+    check_idle_rule(from.server_code, functions)?
+    let symbols = text_or_empty(from.tables)
+    let tables = read_tables(symbols)
     if tables.is_empty() { fail ReadFault { what: "no function tables in ${from.tables}" } }
     let program = read_program(from.exe, functions, gaps, tables, types.bases)?
     let packages = read_content("${from.game}/Content")
@@ -64,9 +68,12 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let by_server = read_mentions(from.server_code, functions, words)
     let by_client = read_mentions(from.client_code, read_index(from.client_code)?, words)
     let console = take_console_values(from.server_code, functions, types.bases, mut by_server)?
+    let runs = functions_run(from.exe, functions, all_tables(symbols), types.bases, facts.calls, started_by_name(content, facts.calls))?
+    let idle = drop_unrun(mut by_server, runs)
+    let unrun: Set<str> = Set.new()
     let senders = Senders { console: move console, server: move by_server, client: move by_client, scripts: named_by_scripts(content) }
-    let cooked = list_content(content, own_spawn_rules(functions), senders.server, types.fields, native_names, silent_events(functions, facts, program, senders.server))
-    let entries = list_code(functions, facts, program, senders, types.bases, cooked)
+    let cooked = list_content(content, own_spawn_rules(functions), senders.server, types.fields, native_names, silent_events(functions, facts, program, senders.server), idle, mut unrun)
+    let entries = list_code(functions, facts, program, senders, types.bases, cooked, runs, unrun)
     write_list(LIST, entries)?
     let order = deciding_functions(entries, cooked, senders.server, types.bases)
     let lines = std.bytes.Bytes.new()
@@ -76,7 +83,8 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let events = std.bytes.Bytes.new()
     events.push_str(events_program(from.server_code, functions, facts.calls))
     save("blood-ark-bpvm/native_events.blood", move events)?
-    write_content(FOLDER, move cooked, [], types.bases)?
+    write_content(FOLDER, move cooked, [], [], types.bases)?
+    say("a server can run ${runs.len()} of ${functions.len()} functions; ${unrun.len()} settings only the others look at")
     say("the list is made; ${gaps.len()} functions have no text and are read from the machine code; ${program.unnamed.len()} timers fire a function the machine code does not name: each is listed by the function that sets it")
 }
 
@@ -86,16 +94,19 @@ fn relist(server_code: str, types_file: str) needs { std.sys.Fs, std.sys.Stdio }
     let types = read_types(types_file)?
     check_screen_rules(server_code, functions, types.bases)?
     check_unmade_rule(server_code, functions)?
+    check_idle_rule(server_code, functions)?
     let kept = read_content_list(FOLDER)?
     let cooked = kept.under_rules(types.bases, types.fields, own_spawn_rules(functions))
     let set: Set<str> = Set.new()
     for i in 0..cooked.len() { if cooked[i].kind != "script" && cooked[i].left_out.is_empty() { for n in 0..cooked[i].names.len() { let _ = set.insert(cooked[i].names[n].clone()) } } }
     let entries = read_list(LIST)?
     let out = Vec.with_capacity<Entry>(entries.len())
+    let idle = still_idle(set)
+    for k in 0..idle.len() { for i in 0..entries.len() { if entries[i].kind == "setting" && entries[i].key == idle[k].value { entries[i].left_out = IDLE_WHY.clone() } } }
     for i in 0..entries.len() { if entries[i].kind != "setting" || !entries[i].left_out.is_empty() || set.contains(entries[i].key) { out.push(entries[i].clone()) } }
     say("${entries.len() - out.len()} settings nothing that counts sets any more")
     write_list(LIST, out)?
-    write_content(FOLDER, move cooked, kept.left_out, types.bases)?
+    write_content(FOLDER, move cooked, kept.left_out, kept.names, types.bases)?
 }
 
 /// Takes out of `by` the values the server's code reads only for a console, and gives them back as `Class::Value`.
@@ -105,14 +116,14 @@ fn take_console_values(dir: str, functions: Vec<StockFunction>, bases: Map<str, 
     for i in 0..more.len() { if !asking.contains(more[i]) { asking.push(more[i].clone()) } }
     let out = Vec.new<str>()
     for i in 0..asking.len() {
-        let owner = StockFunction { name: asking[i].clone(), address: 0u64, file: "", line: 0u64, lines: 0u64 }.owner()
+        let owner = StockFunction { name: asking[i].clone(), address: 0u64, file: "", line: 0u64, lines: 0u64, is_method: false }.owner()
         if !is_engine_object(owner) || !screen_reason(bases, owner).is_empty() { continue }
         let found = console_values(body_named(dir, functions, asking[i])?)
         for k in 0..found.len() {
             let readers = by.lookup(found[k]) ?? continue
             // Another reader that is no menu and asks no such thing would make it count.
             let other = for r in 0..readers.len() {
-                let who = StockFunction { name: readers[r].clone(), address: 0u64, file: "", line: 0u64, lines: 0u64 }.owner()
+                let who = StockFunction { name: readers[r].clone(), address: 0u64, file: "", line: 0u64, lines: 0u64, is_method: false }.owner()
                 if is_engine_object(who) && screen_reason(bases, who).is_empty() && !asking.contains(readers[r]) { break true }
             } else { false }
             if other { continue }
@@ -133,7 +144,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ReadFa
     let settings = kept.exact_settings(proven).items_view()
     for i in 0..settings.len() { let _ = exact.insert(settings[i].clone()) }
     let show = args.contains("--missing")
-    let marks = kept.marks(ours, exact, proven)
+    let marks = kept.marks(ours, exact_scripts(text_or_empty(SCRIPT_VERDICTS)), proven)
     if show {
         for i in 0..entries.len() {
             if entries[i].left_out.is_empty() && state_of(entries[i], ours, exact) == .Missing { say("${entries[i].kind}\t${entries[i].key}") }

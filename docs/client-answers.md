@@ -48,12 +48,22 @@ files (`blood-ark-client/particle_asset.blood`) and plays them (`particle_system
 A third of the effects have emitters whose particles the graphics card moves. ARK makes those ready when it loads the effect:
 it bakes their settings into tables and packs them in rows of colours (`particle_table.blood`, `particle_card.blood`). From then
 on it only brings new particles into the world and hands the card what changed (`particle_card_flow.blood`). All of that is in
-the sum, number for number as the card is given it. How the card then moves and draws them is not, so no `%=` line names such
-an effect.
+the sum, number for number as the card is given it.
+
+What the card then does with them is a second function, `FFXSystem::SimulateGPUParticles`: how many particles live, their middle,
+its speed and how far they spread. ARK's compiled shader is run on what ARK hands over, instruction by instruction and without a card
+(`shader.py`, `particle_card.py`); ours runs the same shader on a card in software (`gpu_particles.blood`, `particle_forces.blood`).
+An effect on the card is proven when both functions say the same. Three things a card decides for itself, and both sides have them
+alike: it multiplies and adds in one step, it cuts off what a half float cannot hold (Direct3D's rule), and between two colours
+of eight bits it counts in 256ths. Where a hundred particles are far apart after ten ticks because of one last bit in the
+fourth, the effect counts as different. ARK's shader file may not go to GitHub, so a run on a T3 box writes what our card said
+to `client-answers/card-moves.tsv`, which goes in git. It counts on GitHub as long as the particles' code is what it was: after
+a change there, run the second command below and commit that file.
 
 ```
 bash tools/client-answers.sh UParticleSystemComponent::TickComponent   # every effect, 16 seconds
-bash tools/client-answers.sh ask effects                               # asks ARK again, 4 minutes on 4 cores
+bash tools/client-answers.sh FFXSystem::SimulateGPUParticles           # those on the card, moved by it, 30 seconds
+bash tools/client-answers.sh ask effects                               # asks ARK again, 4 and a half minutes on 4 cores
 ```
 
 `client-answers/particle_defaults.py <folder of effects>` writes `particle_defaults.blood`: what ARK's constructors leave in
@@ -69,7 +79,8 @@ value of each of its parameters (numbers, colours, textures, fonts, switches, ma
 values come as one sum over their names and bits, so a material is the same in all of it or it differs. It is asked as players have
 it: shader model 5, high quality, the usual surfaces. What the compiled shaders paint is not in it: the list has the shaders and
 the drawing as entries of their own. Ours is `material_worn.blood` (the parameters) and `material_rules.blood` (how it is drawn),
-the same code the land is drawn with.
+the same code the land is drawn with. The functions, collections and parents the materials name are listed in
+`client-answers/material-parts.txt`; a file missing from it is named as not found by the comparison and by `ask`: add it there.
 
 ```
 bash tools/client-answers.sh UMaterialInstance::GetScalarParameterValue   # every material, about 15 seconds after the build
@@ -97,17 +108,61 @@ client animation-files <Content folder> client-answers/answers/moments.tsv clien
 ```
 
 Family `poses` has ARK pose every bone of every sequence at five moments of it, from the sequence's own file
-(`bash tools/pose-files.sh`: 0.8 GB, seconds, once): `UAnimSequence::GetAnimationPose`, on a body with just the bones of the
+(`bash tools/pose-files.sh`: 1 GB, seconds, once): `UAnimSequence::GetAnimationPose`, on a body with just the bones of the
 skeleton it was made on, at rest where that rests. An answer is three numbers a moment: how the bones are turned, where they are and how large, each number times
 a weight of its own, as a part of all of them together. So a bone that is off by a millionth of all is not seen, and one that is
 off by more is. Sequences that are laid over another pose (`adds`) are asked as what they lay over it. Not asked: bodies with other
-proportions than the skeleton's, root motion, and how poses are blended. Ours is `anim_pose_at` (`blood-ark-client/ue4_anim.blood`),
+proportions than the skeleton's. Ours is `anim_pose_at` (`blood-ark-client/ue4_anim.blood`),
 which every body in the picture is posed with. Two films of the ending are too large to take apart (`%!`).
 
 ```
 bash tools/client-answers.sh UAnimSequence::GetAnimationPose   # every pose, 20 seconds
 bash tools/client-answers.sh ask poses                         # asks ARK again, 90 seconds on 4 cores
 ```
+
+Family `slots` has ARK say what every montage makes of its sequences, from the same files: `UAnimInstance::SlotEvaluatePose`
+on a body at rest, with the montage whole, seen by a third, twice at once and more than whole, and where a piece meets the
+next or else at its end. That holds the pieces and their speeds, what is laid over what lies below, and the first bone, which
+a montage that carries whoever plays it holds still. An answer is the same three numbers. Ours is `AnimBody.slot_pose`
+(`blood-ark-client/anim_bones.blood`). Not asked: how two different montages mix, and how far one carries.
+
+In the picture the hands with a tool in them play this way (`tool_hands.blood`): the tool's own montages over the sequence its
+animation blueprint rests in. That blueprint's nodes are read (`anim_graph.blood`), its script is not run yet. Creatures and
+other survivors still show one of two sequences (`live_creatures.blood`).
+
+Family `spaces` has ARK walk over every blend space, the same way: animations laid out by how fast somebody runs, which way, or
+where they look. Twenty steps each, of different lengths, inside and beyond its edges, forward or backward, sometimes with
+another that leads (`UBlendSpaceBase::TickAssetPlayerInstance`): which animations are seen, how much, at which second of each, and
+which of their moments come. The pose of every fifth step is `FAnimationRuntime::GetPoseFromBlendSpace`. The functions inside are
+asked by themselves too. Ours is `blood-ark-client/anim_space.blood`. No blend space of the game's says how fast single bones follow
+(`PerBoneBlend`), so that is not asked, and ours has no such thing.
+
+```
+bash tools/client-answers.sh BlendSpace        # all but the pose's own files, seconds
+bash tools/client-answers.sh ask spaces        # asks ARK again, 20 seconds
+```
+
+Family `graphs` has ARK play the graph of every animation blueprint, all 612, with its own nodes, animations and skeleton:
+which of its animations are seen, how much and how far on, those that keep step, the states its machines are in, and which moments
+come (`UAnimInstance::UpdateAnimation`, twelve steps of different lengths), then the pose of every fourth step
+(`UAnimInstance::EvaluateAnimation`): poses laid over each other, by layers from a bone down, added, aimed, and single bones moved,
+turned and sized. A blueprint's script does not run: dice set what it would set, in every node it speaks to, so that each choice is
+taken and left again. The dice are in the row (`seed`), and ours roll the same ones. Ours is `anim_graph.blood` (reads the graph),
+`anim_play.blood` (plays it) and `anim_bends.blood` (single bones).
+
+Not asked, and named so in the list: what the scripts themselves set, and what bends legs to the ground or wheels to the road, as
+the body stands in no world (those nodes hand their pose on, as ARK's do then). Two blueprints roll other dice than their own: they
+mixed a bone from two animations half a turn apart to the last bit, where the way round is the rounding of the processor. Nothing in
+the picture uses the graphs yet: creatures and other survivors need their scripts for that.
+
+```
+bash tools/client-answers.sh UAnimInstance::UpdateAnimation      # or EvaluateAnimation
+bash tools/client-answers.sh ask graphs                          # asks ARK again, 30 seconds
+```
+
+In the picture the hands with a tool in them play this way (`tool_hands.blood`): the tool's own montages over the sequence its
+animation blueprint rests in. That blueprint's nodes are read (`anim_graph.blood`), its script is not run yet. Creatures and
+other survivors still show one of two sequences (`live_creatures.blood`).
 
 ## Sounds
 

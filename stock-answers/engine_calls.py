@@ -3,6 +3,7 @@ import ctypes
 import math
 import re
 import struct
+from decimal import ROUND_HALF_UP, Context, Decimal
 
 from ark_image import BASE, Double, GoOn, Unanswered
 
@@ -125,6 +126,9 @@ def class_of(a, name, parent=None):
         _list_object(a, at, OBJECT_SLOTS - len(a.classes))
         # A loaded class: none of the marks of one being destroyed.
         a.set(at, "UClass", "ObjectFlags", 0)
+        a.set(at, "UClass", "Name", name_bytes(a, name.rsplit("/", 1)[-1] + "_C" if "/" in name else name[1:]))
+        a.set(at, "UClass", "Outer", 0)
+        a.set(at, "UClass", "Class", at if name == "UClass" else class_of(a, "UBlueprintGeneratedClass" if "/" in name else "UClass"))
         if name in a.class_flags:
             a.set(at, "UClass", "ClassFlags", a.class_flags[name][0])
         if name[0] in "UA" and "/" not in name:
@@ -135,8 +139,9 @@ def class_of(a, name, parent=None):
                     break
             above = class_of(a, parent) if parent else 0
             a.set(at, "UClass", "SuperStruct", above)
-            if name in a.class_flags:
-                a.set(at, "UClass", "ClassCastFlags", a.class_flags[name][1] | (a.get(above, "UClass", "ClassCastFlags") if above else 0))
+            own = a.class_flags[name][1] if name in a.class_flags else a.layouts.enum("EClassCastFlags").get(f"CASTCLASS_{name}")
+            if own is not None:
+                a.set(at, "UClass", "ClassCastFlags", own | (a.get(above, "UClass", "ClassCastFlags") if above else 0))
             has_interfaces(a, at, [(class_of(a, "U" + b[1:]), offset, 0) for offset, b in a.layouts.of(name)[2] if offset and re.match("I[A-Z]", b) and a.layouts.known("U" + b[1:])])
     if parent and "/" in name:
         a.set(a.classes[name], "UClass", "SuperStruct", class_of(a, parent))
@@ -198,12 +203,18 @@ def _subobject(m):
         a.set(obj, kind, "Outer", a.arg(1))
         a.set(obj, kind, "Class", class_of(a, kind))
         register(a, obj)
-        if not BUILT_PARTS.fullmatch(kind):
+        if not a.built_parts.fullmatch(kind):
             a.write(obj, struct.pack("<Q", a.parts))
             a.sealed.append((obj, a.layouts.size(kind)))
             return obj
-        a.set_args(obj, a.arg(0))
-        return GoOn(BASE + a.rva(constructor(kind)))
+        if constructor(kind) in a.by_mangled:
+            a.set_args(obj, a.arg(0))
+            return GoOn(BASE + a.rva(constructor(kind)))
+        # The compiler put this constructor inside the function the engine makes such objects with.
+        given = a.alloc(a.layouts.size("FPostConstructInitializeProperties"), "FPostConstructInitializeProperties")
+        a.set(given, "FPostConstructInitializeProperties", "Obj", obj)
+        a.call(f"InternalConstructor<{kind}>", given)
+        return obj
     return make
 
 
@@ -246,13 +257,15 @@ def _object_list(a):
     a.set(at, kind, "MaxElements", OBJECT_SLOTS)
 
 
-def construct(a, kind, more=0):
+def construct(a, kind, more=0, before=None):
     """A new object of a native class, as its own C++ constructor leaves it, with room behind it for `more` bytes of
-    Blueprint variables."""
+    Blueprint variables. `before` is told where it is before the constructor runs."""
     a.subobject_classes, a.sealed = {}, []
     obj = a.alloc(a.layouts.size(kind) + more, kind)
     a.set(obj, kind, "Class", class_of(a, kind))
     register(a, obj)
+    if before:
+        before(obj)
     # What the engine hands a constructor: the object it is for, and lists it keeps for afterwards.
     given = a.alloc(a.layouts.size("FPostConstructInitializeProperties"), "FPostConstructInitializeProperties")
     a.building = True
@@ -301,7 +314,8 @@ def _part_function(a):
 
 def _asset(m):
     """An asset a constructor names: something to point at. A Blueprint has no class yet, which a constructor looks for."""
-    return lambda a: a.alloc(0x400, note=f"asset {m[1]}", zero=m[1] == "UBlueprint")
+    # A constructor looks an asset up once and keeps it in a static for every object after.
+    return lambda a: a.alloc(0x400, note=f"asset {m[1]}", zero=m[1] == "UBlueprint", keep=True)
 
 
 def _find_function(of_class):
@@ -344,7 +358,45 @@ def _new_year(a):
     a.write(a.arg(0), struct.pack("<8H", 2026, 1, 4, 1, 0, 0, 0, 0))
 
 
+def _printf(a):
+    """`_vsnwprintf(Buffer, Count, Format, Arguments)`."""
+    to, room, form, at = a.arg(0), a.arg(1), a.wide(a.arg(2)), a.arg(3)
+
+    def one(m):
+        nonlocal at
+        if m[4] == "%":
+            return "%"
+        if "*" in m[0]:
+            raise Unanswered(f"a width from the arguments in {form!r}")
+        raw, at = a.u64(at), at + 8
+        flags = "%" + m[1] + m[2]
+        if m[4] in "fFgGeE":
+            x = struct.unpack("<d", struct.pack("<Q", raw))[0]
+            if m[4] in "fF" and math.isfinite(x) and not m[1]:  # Microsoft's rounds a half away from nothing
+                wide, _, after = m[2].partition(".")
+                exact = Decimal(x).quantize(Decimal(1).scaleb(-int(after or 6)), ROUND_HALF_UP, Context(prec=400))
+                return f"{exact:f}".rjust(int(wide or 0))
+            return (flags + m[4]) % x
+        if m[4] in "di":
+            bits = 64 if m[3] in ("ll", "I64") else 32
+            raw &= (1 << bits) - 1
+            return (flags + "d") % (raw - (1 << bits) if raw >> bits - 1 else raw)
+        if m[4] in "uxX":
+            return (flags + m[4].replace("u", "d")) % (raw if m[3] in ("ll", "I64") else raw & 0xFFFFFFFF)
+        if m[4] == "c":
+            return chr(raw & 0xFFFF)
+        if m[4] == "s":
+            return (flags + "s") % (a.wide(raw) if raw else "(null)")
+        raise Unanswered(f"printing {m[0]}")
+    text = re.sub(r"%([-+ 0#]*)([\d*]*(?:\.[\d*]+)?)(ll|I64|l|h)?(\w|%)", one, form)
+    a.write(to, (text[:room].encode("utf-16-le") + bytes(2))[:2 * room])
+    return len(text) if len(text) <= room else -1
+
+
 def install(a):
+    # Names of the channels a part answers to, for the editor and for saving: the game reads the answers themselves.
+    a.answer("FCollisionResponse::UpdateArrayFromResponseContainer", lambda a: None)
+    a.built_parts = BUILT_PARTS
     a.classes, a.class_names, a.subobject_classes = {}, {}, {}
     a.functions, a.no_code = {}, set()
     a.find_function = lambda kind, name: 0
@@ -394,6 +446,7 @@ def install(a):
     a.handlers[f"{c}!strlen"] = lambda a: len(a.text(a.arg(0)))
     a.handlers[f"{c}!wcslen"] = lambda a: len(a.wide(a.arg(0)))
     a.handlers[f"{c}!memset"] = _memset
+    a.handlers[f"{c}!_vsnwprintf"] = _printf
     a.handlers[f"{c}!memcmp"] = _memcmp
     a.handlers[f"{c}!rand"] = _dice
     a.handlers[f"{c}!_isnan"] = lambda a: int(math.isnan(a.darg(0)))
@@ -404,7 +457,8 @@ def install(a):
     a.set_global("GIsGameThreadIdInitialized", b"\1")
     for n in ("InitializeCriticalSection", "SetCriticalSectionSpinCount", "DeleteCriticalSection", "EnterCriticalSection", "LeaveCriticalSection"):
         a.handlers[f"KERNEL32!{n}"] = lambda a: None
-    a.handlers["KERNEL32!InitializeCriticalSectionAndSpinCount"] = lambda a: 1
+    for n in ("InitializeCriticalSectionAndSpinCount", "TryEnterCriticalSection"):
+        a.handlers[f"KERNEL32!{n}"] = lambda a: 1
     a.handlers[f"{c}!_onexit"] = lambda a: a.arg(0)
     a.answer("FMemory::Malloc", _malloc)
     a.answer("FMemory::Realloc", _realloc)

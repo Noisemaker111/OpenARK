@@ -1,0 +1,92 @@
+/// What our blend spaces show, from the game's own files as ARK's were (`client-answers/space_questions.py`).
+namespace blood_ark_client
+
+fn asks_a_space(function: str) -> bool { function.starts_with("UBlendSpaceBase::") || function == "FAnimationRuntime::GetPoseFromBlendSpace" }
+
+/// A number that follows another: how long after, how it is smoothed, then twos of where to and how much later.
+fn later_like_ark(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function != "FFIRFilterTimeBased::GetFilteredData" { return .None }
+    let l = AnimLater.over(n[0], [AnimSmooth.Average, AnimSmooth.Linear, AnimSmooth.Cubic][n[1].to_u64()])
+    let out: Vec<f32> = []
+    for k in 1..n.len() / 2u64 { out.push(l.follow(n[k * 2u64], n[k * 2u64 + 1u64])) }
+    .Some(out)
+}
+
+priv fn PoseFiles.space(mut f: PoseFiles, package: str) -> Result<u64, str> needs { std.sys.Fs } {
+    for i in 0..f.spaces.len() { if f.spaces[i].path == package { return .Ok(i) } }
+    let s = match f.files.space(package) { .Ok(x) => x, .Err(e) => return .Err(e.clone()) }
+    if f.bones.space(f.files.book, s) is .Err(e) { return .Err(e.clone()) }
+    f.spaces.push(s)
+    .Ok(f.spaces.len() - 1u64)
+}
+
+/// The list of shares that starts at `at` with how many there are.
+priv fn asked_shares(n: Vec<f32>, at: u64) -> Vec<AnimShare> {
+    let out: Vec<AnimShare> = []
+    for k in 0..n[at].to_u64() { out.push(AnimShare { sample: n[at + 1u64 + k * 2u64].to_u64(), share: n[at + 2u64 + k * 2u64] }) }
+    out
+}
+
+priv fn tell_shares(seen: Vec<AnimShare>, mut out: Vec<f32>) {
+    out.push(seen.len().to_f32())
+    for i in 0..seen.len() {
+        out.push(seen[i].sample.to_f32())
+        out.push(seen[i].share)
+        out.push(seen[i].at)
+    }
+}
+
+/// Our answer to one row of family `spaces`. Nothing for a file we cannot read.
+fn PoseFiles.space_like_ark(mut f: PoseFiles, function: str, package: str, n: Vec<f32>) -> Vec<f32> needs { std.sys.Fs, std.sys.Stdio } {
+    let at = match f.space(package) { .Ok(x) => x, .Err(e) => { std.sys.Stdio.eprintln("$package: $e"); return [] } }
+    let s = f.spaces[at]
+    let book = f.files.book
+    let out: Vec<f32> = []
+    if function.ends_with("GetNormalizedBlendInput") {
+        for k in 0u64..3u64 { out.push(s.axes[k].on_grid(n[k])) }
+        return out
+    }
+    if function.ends_with("GetSamplesFromBlendInput") {
+        let near = s.near(n[0], n[1])
+        out.push(if near.is_empty() { 0.0f32 } else { 1.0f32 })
+        tell_shares(near, mut out)
+        return out
+    }
+    if function.ends_with("InterpolateWeightOfSampleData") {
+        let slow = AnimSpace { slide: n[0] }
+        let old = asked_shares(n, 2u64)
+        let seen: Vec<AnimShare> = []
+        out.push(if slow.slid(n[1], old, asked_shares(n, 3u64 + old.len() * 2u64), mut seen) { 1.0f32 } else { 0.0f32 })
+        tell_shares(seen, mut out)
+        return out
+    }
+    if function.ends_with("GetAnimationLengthFromSampleData") { return [s.seconds(book, asked_shares(n, 0u64))] }
+    if function.ends_with("NormalizeSampleDataWeight") {
+        let seen = asked_shares(n, 0u64)
+        s.whole(mut seen)
+        tell_shares(seen, mut out)
+        return out
+    }
+    // A walk over it: how fast and whether over and over, then for each step the time, how far another is that leads, and where.
+    let ticks = function.ends_with("TickAssetPlayerInstance")
+    let bones = f.bones.body(s.skeleton)
+    let p = PlayingSpace.of(s, n[0], n[1] != 0.0f32)
+    if !ticks { out.push(bones.len().to_f32()) }
+    for k in 0..(n.len() - 2u64) / 5u64 {
+        let i = 2u64 + k * 5u64
+        let came = p.step(s, book, n[i], n[i + 2u64], n[i + 3u64], if n[i + 1u64] < 0.0f32 { Option<f32>.None } else { .Some(n[i + 1u64]) })
+        if ticks {
+            out.push(p.at)
+            tell_shares(p.seen, mut out)
+            out.push(came.len().to_f32())
+            // An animation is known by its first place among the space's.
+            let numbers: Vec<u64> = []
+            for m in 0..s.samples.len() { if s.samples[m] is .Some(of) && !numbers.contains(of) { numbers.push(of) } }
+            for m in 0..came.len() {
+                for w in 0..numbers.len() { if numbers[w] == came[m].picture { out.push(w.to_f32()) } }
+                out.push(if book.pictures[came[m].picture].moments[came[m].moment].doing is .Some(d) { d.to_f32() } else { -1.0f32 })
+            }
+        } else if k % 5u64 == 4u64 { pose_sums(p.pose(s, book, f.bones, bones.view_of()), mut out) }
+    }
+    out
+}

@@ -570,11 +570,11 @@ fn asked_items(roots: ArkMapRoots, mut book: ClassBook, s: ClassSettings, name: 
     for i in 0..rows.len() {
         let amount = rows[i].field("BaseResourceRequirement").as_number()
         let class = rows[i].field("ResourceItemType").as_text()
-        if amount <= 0.0f32 || class.is_empty() { continue }
+        if class.is_empty() { continue }
         let package = package_of_class_path(class)
         let at = book.find(roots, package)
         out.push(CookedIngredient {
-            kind: roots.item_kind(package), class_name: after_last_dot(class), qty: std.f32.floor(amount + 0.5f32).to_u32(),
+            kind: roots.item_kind(package), class_name: after_last_dot(class), qty: std.num.max(std.f32.floor(amount).to_i32(), 1i32).to_u32(),
             package_path: package, exact_class: rows[i].field("bCraftingRequireExactResourceType").as_flag(), subkinds: Vec.new<u16>(), terms: Vec.new<ResourceTerms>(),
             per_rating: book.classes[at].number("ResourceRequirementRatingIncreasePercentage"), rating_power: book.classes[at].number("ResourceRequirementIncreaseRatingPower"),
         })
@@ -594,18 +594,17 @@ pub fn read_cooked_recipe(roots: ArkMapRoots, kind: u16) -> Option<CookedRecipe>
 pub fn read_cooked_recipe_of(roots: ArkMapRoots, mut book: ClassBook, kind: u16, class_path: str) -> Option<CookedRecipe> needs { std.sys.Fs } {
     let s = read_class_settings(roots, package_of_class_path(class_path))
     if s.native.is_empty() { return .None }
-    let r = CookedRecipe.of(kind, asked_items(roots, mut book, s, "BaseCraftingResourceRequirements"))
-    // Made this many times over, each time as many as the class says one is.
-    let each = if s.whole("CraftingGivesItemQuantityOverride") != 0i32 { s.whole("CraftingGivesItemQuantityOverride") } else { std.num.max(s.whole("ItemQuantity"), 1i32) }
-    let made = s.whole("CraftingGiveItemCount") * each
-    r.output_qty = if made > 0i32 { made.to_u32() } else { STOCK_CRAFTING_GIVE_ITEM_COUNT }
+    let priced = book.worn_on(roots, s.package.clone(), "").priced_by(s)
+    let r = CookedRecipe.of(kind, asked_items(roots, mut book, priced, "BaseCraftingResourceRequirements"))
+    let made = made_of(s)
+    r.output_qty = (made.times * made.each).to_u32()
     r.craft_xp = s.number("BaseCraftingXP")
     r.auto_craft = s.on("bAutoCraftBlueprint")
     r.seconds = s.number("BlueprintTimeToCraft")
     r.least_seconds = least_time_to_make(s)
     // Equipment is worn, not slotted.
     r.slots = s.on("bCanSlot") && s.text("MyItemType") != "Equipment"
-    r.gives_nothing = s.on("bCraftDontActuallyGiveItem")
+    r.gives_nothing = made.times == 0i32
     if s.on("bOverrideRepairingRequirements") { r.repairs = .Some(asked_items(roots, mut book, s, "OverrideRepairingRequirements")) }
     r.repairs_scale = s.on("bScaleOverridenRepairingRequirements") || !s.text("WeaponTemplate").is_empty()
     .Some(move r)

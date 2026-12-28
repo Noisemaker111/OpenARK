@@ -8,6 +8,8 @@ export PATH="$HOME/.blood/bin:$PATH"
 studio=$HOME/.cache/openark/local-world/openark-blood-studio
 mkdir -p "$(dirname "$studio")"
 if [ ! -x "$studio" ] || [ -n "$(find openark-blood-studio blood-ark-core \( -name '*.blood' -o -name '*.c' -o -name '*.h' \) -newer "$studio" -not -path '*/.blood/*' -print -quit)" ]; then
+  # Packages others share this machine's store with come and go.
+  blood pkg fetch
   blood build openark-blood-studio --dev -o "$studio"
 fi
 case "${1:-}" in

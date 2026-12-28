@@ -27,10 +27,15 @@ pub struct ModView {
     pub aimed: Aimed
     pub feet: math.Vec3
     pub yaw: f32
+    /// The map the survivor is on, as ARK names it.
+    pub map: str
+    /// Their tribe's team, or their own.
+    pub team: i32
     /// Lines for the server.
     pub send: Vec<str>
-    /// What is on the pages in hand, and the remark under them.
-    pub shown: Vec<str>
+    /// What each mod shows, and which of them is asking.
+    shown: Vec<Vec<str>>
+    asking: u64
     pub book: str
     pub sounds: Vec<str>
     pub took: bool
@@ -40,9 +45,16 @@ pub struct ModView {
 
 pub fn ModView.new() -> ModView {
     ModView {
-        hand: "", aimed: .Nothing, feet: math.Vec3.new(0.0f32, 0.0f32, 0.0f32), yaw: 0.0f32,
-        send: Vec.new<str>(), shown: Vec.new<str>(), book: "shut", sounds: Vec.new<str>(), took: false, lacks: Vec.new<str>(),
+        hand: "", aimed: .Nothing, feet: math.Vec3.new(0.0f32, 0.0f32, 0.0f32), yaw: 0.0f32, map: "", team: 0i32,
+        send: Vec.new<str>(), shown: Vec.new<Vec<str>>(), asking: 0u64, book: "shut", sounds: Vec.new<str>(), took: false, lacks: Vec.new<str>(),
     }
+}
+
+/// Everything the mods show, the first mod's undermost.
+pub fn ModView.marks(v: ModView) -> Vec<str> {
+    let all = Vec.new<str>()
+    for one in v.shown { for m in one { all.push(m.clone()) } }
+    all
 }
 
 priv fn place_text(v: math.Vec3) -> str { "${v.x},${v.y},${v.z}" }
@@ -52,6 +64,7 @@ fn ModView.answer(mut v: ModView, q: [str]) -> Result<Vec<str>, str> {
     if q.len() == 0u64 { return .Err("nothing was asked") }
     let what = q[0]
     if what == "hand" { return .Ok([v.hand.clone()].to_vec()) }
+    if what == "here" { return .Ok([v.map.clone(), place_text(v.feet), "${v.yaw}", "${v.team}"].to_vec()) }
     if what == "aim" && q.len() == 2u64 {
         let reach = (std.num.parse_f64(q[1]) catch { std.Malformed { .. } => 0.0 }).to_f32()
         return .Ok(match v.aimed {
@@ -61,7 +74,11 @@ fn ModView.answer(mut v: ModView, q: [str]) -> Result<Vec<str>, str> {
         })
     }
     if what == "send" && q.len() == 2u64 { v.send.push(q[1].clone()); return .Ok(Vec.new<str>()) }
-    if what == "show" { v.shown = q[1u64..q.len()].to_vec(); return .Ok(Vec.new<str>()) }
+    if what == "show" {
+        while v.shown.len() <= v.asking { v.shown.push(Vec.new<str>()) }
+        v.shown[v.asking] = q[1u64..q.len()].to_vec()
+        return .Ok(Vec.new<str>())
+    }
     if what == "book" && q.len() == 3u64 { v.book = "${q[1]} ${q[2]}"; return .Ok(Vec.new<str>()) }
     if what == "sound" && q.len() == 3u64 { v.sounds.push("${q[1]} ${q[2]}"); return .Ok(Vec.new<str>()) }
     if what == "took" { v.took = true; return .Ok(Vec.new<str>()) }
@@ -121,11 +138,27 @@ fn ClientMods.renew(mut r: ClientMods, now_ms: u64) needs { blood_mod_host.Libra
     }
 }
 
-/// Tells every mod these events, in order, about `view`, which holds what they asked for afterwards.
+/// Tells every mod these events, in order, about `view`, which holds what they asked for afterwards. A key or a click ends
+/// with the first mod that took it.
 fn ClientMods.tell(r: ClientMods, mut view: ModView, events: [Vec<str>]) needs { blood_mod_host.ModCalls, std.Unsafe } {
     r.trade(mut view)
-    for e in 0u64..events.len() { for m in r.mods { m.library.tell(r.ask, r.host, events[e]) } }
+    for e in 0u64..events.len() {
+        let once = events[e][0] == "press" || events[e][0] == "click"
+        for i in 0u64..r.mods.len() {
+            if r.turn_of(i) && once { break }
+            r.mods[i].library.tell(r.ask, r.host, events[e])
+        }
+    }
     r.trade(mut view)
+}
+
+/// The next question is from mod `i`. True when a mod before it took the key or click.
+priv fn ClientMods.turn_of(r: ClientMods, i: u64) -> bool needs { std.Unsafe } {
+    let a = std.hot.box_take<Asked>(r.host)
+    a.view.asking = i
+    let took = a.view.took
+    std.hot.box_put<Asked>(r.host, move a)
+    took
 }
 
 /// The box the mods ask gets the view, or gives it back.
@@ -158,6 +191,17 @@ fn ray_enters_box(eye: math.Vec3, way: math.Vec3, at: math.Vec3, yaw: f32, lo: m
         far = std.f32.min(far, std.f32.max(a, b))
     }
     if near <= far { .Some(near) } else { .None }
+}
+
+test "what one mod shows stays up while another changes its own" {
+    let v = ModView.new()
+    v.asking = 1u64
+    assert v.answer(["show", "text of the second"]) is .Ok(_)
+    v.asking = 0u64
+    assert v.answer(["show", "text of the first", "more"]) is .Ok(_)
+    assert v.marks() == ["text of the first", "more", "text of the second"].to_vec()
+    assert v.answer(["show"]) is .Ok(_)
+    assert v.marks() == ["text of the second"].to_vec()
 }
 
 test "a look meets the creature's box where it stands and turns, and misses beside it" {

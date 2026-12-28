@@ -4,6 +4,7 @@ namespace blood_ark_server
 
 /// What one client was sent while joining.
 priv struct ProbeSeen {
+    priv creation: Vec<bool>
     priv actors: Vec<str>
     priv hud_classes: Vec<str>
     priv items: Vec<str>
@@ -30,10 +31,11 @@ fn probe_join(
     let layout_pc = build_player_controller_layout()
     let layout_dino = build_dino_character_layout()
     let pc_nc = build_player_controller_net_cache()
+    add_ark_survivor_rpcs(mut pc_nc)
     let mv_nc = build_character_movement_net_cache()
     let pc_props = layout_pc.default_values()
     let dino_props = layout_dino.default_values()
-    let seen = ProbeSeen { actors: Vec.new<str>(), hud_classes: Vec.new<str>(), items: Vec.new<str>(), corpse_time: 0.0 }
+    let seen = ProbeSeen { creation: Vec.new<bool>(), actors: Vec.new<str>(), hud_classes: Vec.new<str>(), items: Vec.new<str>(), corpse_time: 0.0 }
     let pc_guid = NetworkGuid.invalid()
     let char_guid = NetworkGuid.invalid()
     let stage = 1u8
@@ -122,6 +124,9 @@ fn probe_join(
                     if !is_pc { continue }
                     for bk in 0..d.blocks.len() {
                         if d.blocks[bk] is .Rpc { rpc, .. } {
+                            if rpc.function_name == "ClientShowCharacterCreationUI" && !rpc.args.is_empty() {
+                                if rpc.args[0] is .Bool { v } { seen.creation.push(v) }
+                            }
                             if rpc.function_name == "ClientSetHUD" && !rpc.args.is_empty() {
                                 if rpc.args[0] is .Object { v } { seen.hud_classes.push(cache.full_path(v) ?? "?") }
                             }
@@ -595,4 +600,40 @@ test "a survivor saved inside the ground stays there until they have taken a ste
     assert !first_adjusted && first.z == sunk.z
     let (next, _, _, next_adjusted) = col.resolve_stock_character_move(on, Vec3.new(9.0f32, 0.0f32, 51.6f32), radius, half, -999999.0f32, false)
     assert next_adjusted && f32_abs(next.z - (half + CHARACTER_FLOOR_DIST)) < 0.01f32
+}
+
+@tag("game-files")
+test "stock Island join offers creation without a pawn, inventory or saved survivor" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let ok = try {
+            let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+            let any = std.sys.SocketAddr.V4 { ip: lo, port: 0u16 }
+            let qfd = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move qfd)
+            let gfd = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move gfd)
+            let cfd = std.sys.bind_udp(any)?
+            defer std.sys.Net.close_quiet(move cfd)
+            std.sys.Net.set_nonblocking(qfd, true)?
+            std.sys.Net.set_nonblocking(gfd, true)?
+            std.sys.Net.set_nonblocking(cfd, true)?
+            let port = std.sys.Net.local_port(gfd)?
+            let game = std.sys.SocketAddr.V4 { ip: lo, port }
+            let srv = ArkServer.new("Island", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+            let roots = find_ark_content_roots("")
+            let _ = srv.boot_from_map_dir_named("${roots.content_root}/Maps", "TheIsland", 0u64, 1u64) catch {
+                UmapError { .. } => { assert false; return }
+            }
+            let seen = probe_join(mut srv, qfd, gfd, game, cfd, true, "Ember", "76561198000000111")?
+            assert !srv.peers[0].blood_compat
+            assert probe_has(seen.actors, "PlayerControllerBlueprint")
+            assert !probe_has(seen.actors, "PlayerPawnTest")
+            assert seen.creation.len() == 1u64 && !seen.creation[0]
+            assert seen.items.is_empty()
+            assert srv.profiles.get_view(76561198000000111u64).is_none()
+            assert srv.shortcuts.count_of("fixed-spawn-point") == 0u64
+            true
+        } catch { std.sys.IoError { .. } => false }
+        assert ok
+    }
 }

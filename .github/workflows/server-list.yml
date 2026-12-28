@@ -28,6 +28,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: main
+      - uses: oven-sh/setup-bun@v2 # unpacks the Workshop mods the questions are also about
+        with:
+          bun-version: 1.4.5
       - run: |
           command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
           curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.19/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
@@ -38,6 +41,11 @@ jobs:
           [ "$ANSWERS" != stock-answers ] || bash tools/stock-answers.sh files
           bash tools/$ANSWERS.sh >"$RUNNER_TEMP/answers.txt"
           grep -E '^[A-Z].*: asked' "$RUNNER_TEMP/answers.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          # The same for scripts, from the last time every one was run in ARK's interpreter and in ours (scripts.yml).
+          if [ ${{ matrix.side }} = server ] && git fetch -q origin script-verdicts; then
+            git show FETCH_HEAD:verdicts.tsv >stock-answers/script-verdicts.tsv
+            echo "Scripts: $(git show FETCH_HEAD:score.json)" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           [ -s $ANSWERS/verdicts.tsv ] || echo "No verdicts from ARK's own functions in this checkout: nothing can be exact." | tee -a "$GITHUB_STEP_SUMMARY"
           blood run ark-${{ matrix.side }}-list -- match --json "$RUNNER_TEMP/totals.json" ${{ matrix.side == 'client' && '--marks "$RUNNER_TEMP/marks.tsv"' || '' }} | tee -a "$GITHUB_STEP_SUMMARY"
       - run: |

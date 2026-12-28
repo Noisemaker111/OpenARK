@@ -1,0 +1,56 @@
+/// Supply crates and items lying on the ground as their own scripts see them: each begins when it comes into the world, and hears
+/// when it is gone.
+namespace blood_ark_server
+
+/// Something that is in the world now.
+struct LooseActor {
+    guid: u32
+    package: str
+    at: Vec3
+}
+
+/// @derived ShooterGameServer.pdb ULevel::Actors of APrimalStructureItemContainer_SupplyCrate and ADroppedItem
+priv fn ArkServer.things_here(srv: ArkServer, with_scripts: bool) -> Vec<LooseActor> {
+    let out = Vec.new<LooseActor>()
+    for i in 0..srv.world_events.crates.len() {
+        let c = srv.world_events.crates[i]
+        if c.state == SUPPLY_STATE_EXPIRED || srv.creature_scripts.things.contains(c.actor_guid.val) != with_scripts { continue }
+        out.push(LooseActor { guid: c.actor_guid.val, package: package_of_class_path(c.package), at: Vec3.new(c.x, c.y, c.z) })
+    }
+    for i in 0..srv.structures.ground.len() {
+        let g = srv.structures.ground[i]
+        if srv.creature_scripts.things.contains(g.actor_guid.val) != with_scripts { continue }
+        out.push(LooseActor { guid: g.actor_guid.val, package: package_of_class_path(g.package), at: Vec3.new(g.x, g.y, g.z) })
+    }
+    out
+}
+
+/// Starts the scripts of what is new, and ends those of what is not there any more.
+/// @derived ShooterGameServer.pdb AActor::BeginPlay ReceiveBeginPlay, UWorld::DestroyActor
+fn ArkServer.step_thing_scripts(mut srv: ArkServer) needs { std.sys.Fs } {
+    let fresh = srv.things_here(false)
+    let gone = Vec.new<u32>()
+    if !srv.creature_scripts.things.is_empty() {
+        let standing = Set.new<u32>()
+        let known = srv.things_here(true)
+        if known.len() != srv.creature_scripts.things.len() {
+            for i in 0..known.len() { let _ = standing.insert(known[i].guid) }
+            let had = srv.creature_scripts.things.keys_view()
+            for i in 0..had.len() { if !standing.contains(had[i]) { gone.push(had[i]) } }
+        }
+    }
+    if fresh.is_empty() && gone.is_empty() { return }
+    let rt = match std.mem.take(mut srv.creature_scripts.rt) { .Some(r) => r, .None => ServerBpRuntime.new(srv.a2s_state.is_pve) }
+    let roots = srv.dino_registry.roots.clone()
+    for n in 0..fresh.len() {
+        let class = class_name_of(fresh[n].package)
+        let failed: Option<str> = try { rt.load_with_needs(roots, fresh[n].package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+        if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
+        let object = rt.spawn_bp_actor(class, fresh[n].at, .None)
+        srv.creature_scripts.things.insert(fresh[n].guid, object)
+        let _ = rt.host.begin_life(object)
+    }
+    for i in 0..gone.len() { if srv.creature_scripts.things.remove(gone[i]) is .Some(object) { rt.host.leave_world(object) } }
+    srv.tell_script_faults(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}

@@ -52,7 +52,7 @@ def item_rules(w, rows):
     a.set(bag, BAG, "CachedOwner", owner)
     shared = a.keep(owner)
 
-    everything = listed("item", ITEM)
+    everything = listed("item", ITEM, mods=True)
     w.cooked.read(everything)
     held = weapons_of(w, everything)
     classes = lambda package, name: [class_package(c) for c in w.cooked.defaults(package).get((name, 0), {"value": []})["value"] if c and class_package(c)]

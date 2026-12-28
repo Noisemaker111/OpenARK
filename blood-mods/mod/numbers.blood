@@ -1,0 +1,18 @@
+/// Numbers as the lines between a mod's two halves write them.
+namespace blood_mod
+
+/// `v` with `places` decimals.
+pub fn fixed(v: f64, places: u32) -> str {
+    let scale = 1u64
+    for _ in 0..places { scale *= 10 }
+    let whole = std.f64.round_ties_even(std.f64.abs(v) * scale.to_f64()).to_u64()
+    let sign = if v < 0.0 && whole > 0 { "-" } else { "" }
+    if places == 0 { return "$sign$whole" }
+    let tail = "${whole % scale}"
+    while tail.len() < places.to_u64() { tail = "0$tail" }
+    "$sign${whole / scale}.$tail"
+}
+
+test "a number keeps its places and loses a sign that says nothing" {
+    assert fixed(-0.04, 1) == "0.0" && fixed(-1.25, 1) == "-1.2" && fixed(7.0, 2) == "7.00" && fixed(12.6, 0) == "13"
+}

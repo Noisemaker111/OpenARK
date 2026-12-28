@@ -20,8 +20,23 @@ THIS_CODE = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 CONTENT = Path(os.environ.get("ARK_CONTENT", KEEP / "content/ShooterGame/Content"))
 
 
+def mod_folders():
+    """Folder of each installed mod by the lowercased name its packages go by, which its `mod.info` starts with."""
+    out = {}
+    for info in CONTENT.glob("Mods/*/mod.info"):
+        said = info.read_bytes()
+        out[said[4:3 + struct.unpack_from("<i", said)[0]].decode().lower()] = info.parent.name
+    return out
+
+
+MODS = mod_folders()
+
+
 def package_file(package):
-    return CONTENT / f"{package.removeprefix('/Game/')}.uasset"
+    parts = package.removeprefix("/Game/").split("/")
+    if parts[0] == "Mods" and len(parts) > 2:
+        parts[1] = MODS.get(parts[1].lower(), parts[1])
+    return CONTENT / ("/".join(parts) + ".uasset")
 
 
 def class_package(reference):
@@ -212,6 +227,12 @@ def asset(a, reference):
 def _struct(a, kind, value):
     """A struct starts as its own C++ constructor leaves it, when it has one, and takes the values the tags name."""
     size, fields, _ = a.layouts.of(kind)
+    if "raw_len" in value:
+        # One the engine writes as its plain bytes, such as a vector in a list: the dump gives them as floats.
+        numbers = [float(x) for x in value.get("f32", "").split(",") if x.strip()]
+        if value["raw_len"] != size or 4 * len(numbers) != size:
+            raise Unanswered(f"{value['raw_len']} plain bytes for a {kind} of {size}")
+        return struct.pack(f"<{len(numbers)}f", *numbers)
     at = a.alloc(size, kind)
     ctor = f"??0{kind}@@QEAA@XZ"
     if ctor in a.by_mangled:
@@ -241,12 +262,18 @@ def put(a, obj, kind, name, index, value):
     count = re.search(r"\[(\d+)\]$", decl)
     each = size // int(count[1]) if count else size
     if isinstance(value, dict):
+        if "raw_len" in value:
+            a.write(obj + at + each * index, _struct(a, decl.split(" ")[0], value))
+            return
         # What the tags leave out stays as the constructor left it.
         inside, own = decl.split(" ")[0], a.layouts.of(decl.split(" ")[0])[1]
         for field, v in value.items():
             if field in own:
                 put(a, obj + at + each * index, inside, field, 0, v)
         return
+    # `CollisionCylinder (CapsuleComponent)` is a part inside the class's own file: the one the constructor made.
+    if "*" in decl and isinstance(value, str) and re.fullmatch(r"\S+ \(\w+\)", value) and a.u64(obj + at + each * index):
+        raise KeepPart()
     data = _bytes(a, decl, value, each)
     a.write(obj + at + each * index, data[:each].ljust(each, b"\0"))
 

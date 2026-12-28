@@ -596,6 +596,17 @@ pub struct Frame {
     pub pc: u64
     /// Last evaluated addressable location.
     pub most_recent_lvalue: Option<LValue>
+    /// The step this frame is in, among those written down when its host is watched.
+    step: u64
+    /// The value last worked out was a call on nothing whose size the script does not say: ARK writes nothing then.
+    /// @derived ShooterGameServer.exe UObject::ProcessContextOpcode, FFrame::ReadVariableSize
+    nobody: bool
+}
+
+/// Whether an assignment leaves its variable as it was: its value is that of a call on nothing.
+fn Frame.leaves_it(f: Frame, func: CompiledFunction, from: i32, v: Value) -> bool {
+    let token = func.nodes[from.to_u64()].token
+    f.nobody && (token == OP_CONTEXT || token == OP_CONTEXT_FAIL_SILENT) && v is .None
 }
 
 fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value fails { VmError } {
@@ -671,6 +682,7 @@ pub enum FunctionTarget {
     Native { class_hint: Option<str>, func_name: str }
 }
 
+@derive(Eq, Show)
 pub struct PropertyEntry {
     pub name: str
     pub val: Value
@@ -865,11 +877,27 @@ priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
         idx -= 1
         if host.classes.get_view(chain[idx]) is .Some(def) {
             for j in 0..def.defaults.len() {
-                set_prop_in_vec(mut props, def.defaults[j].name, def.defaults[j].val.clone())
+                let d = def.defaults[j]
+                let over = match get_prop_in_vec(props, d.name) { .Some(under) => laid_over(under, d.val), .None => d.val.clone() }
+                set_prop_in_vec(mut props, d.name, move over)
             }
         }
     }
     props
+}
+
+/// What a class holds for a value its parent has too. A Blueprint writes only the fields of a struct it changes.
+/// @derived UE4.5 UStructProperty::SerializeItem with the parent's struct as its defaults
+priv fn laid_over(under: Value, own: Value) -> Value {
+    let .Struct { type_name: _, fields: had } = under else { return own.clone() }
+    let .Struct { type_name, fields: given } = own else { return own.clone() }
+    let out = had.clone()
+    for i in 0..given.len() {
+        let g = given[i]
+        let at: Option<u64> = for k in 0..out.len() { if eq_ignore_ascii_case(out[k].name, g.name) { break .Some(k) } } else { .None }
+        if at is .Some(k) { out[k].val = laid_over(had[k].val, g.val) } else { out.push(g.clone()) }
+    }
+    .Struct { type_name: type_name.clone(), fields: move out }
 }
 
 pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str) -> ObjectId {
@@ -958,6 +986,8 @@ pub fn MemoryHost.get_default_property(host: MemoryHost, obj: ObjectId, prop: st
     }
     let cur: Option<str> = .Some(ascii_lower(inst.class_name))
     let depth: u64 = 0
+    // The fields of a struct that a class leaves out are its parent's.
+    let own: Option<Value> = .None
     while cur is .Some(c) && depth < 64 {
         depth += 1
         let found: Option<Value> = if host.classes.get_view(c) is .Some(def) {
@@ -966,12 +996,13 @@ pub fn MemoryHost.get_default_property(host: MemoryHost, obj: ObjectId, prop: st
             break
         }
         if found is .Some(v) {
-            return v
+            own = .Some(match own { .Some(o) => laid_over(v, o), .None => v.clone() })
+            if !(v is .Struct { .. }) { break }
         }
         let next_c = class_super_lower(host, c)
         cur = move next_c
     }
-    .None
+    own ?? .None
 }
 
 pub fn MemoryHost.class_is_child_of(host: MemoryHost, class_name: str, parent_class: str) -> bool {
@@ -1278,7 +1309,10 @@ priv fn run_frame(
         flow_stack: [],
         pc: 0,
         most_recent_lvalue: .None,
+        step: 0u64,
+        nobody: false,
     })
+    host.watch_enter(func.name)
 
     let return_value: Value = .None
     let err_opt: Option<VmError> = .None
@@ -1286,11 +1320,16 @@ priv fn run_frame(
     let step_limit = vm.step_limit
 
     loop {
+        if host.watched.on { settle_step(vm, mut host, mut frames, mut steps, depth, object, func) }
         let pc = frames[depth].pc
         if pc >= stmt_count {
             break
         }
         let stmt_id = func.stmts[pc]
+        if host.watched.on {
+            host.watch_step(mut frames[depth], func.nodes[stmt_id.to_u64()].mem_offset, stmt_id)
+            turn_branch(vm, mut host, mut frames, mut steps, depth, object, func, stmt_id)
+        }
         let stmt = func.nodes[stmt_id.to_u64()]
         let stok = stmt.token
 
@@ -1340,6 +1379,7 @@ priv fn run_frame(
                     err_opt = .Some(.StepLimitExceeded { limit: step_limit, func: func.name.clone() })
                     break
                 }
+                frames[depth].nobody = false
                 let rhs_res: Result<Value, VmError> = try {
                     .Ok(eval_fast_rval(vm, mut host, mut frames, mut steps, depth, object, func, stmt.child1.to_u32())?)
                 } catch {
@@ -1347,6 +1387,7 @@ priv fn run_frame(
                 }
                 match rhs_res {
                     .Ok(v) => {
+                        if frames[depth].leaves_it(func, stmt.child1, v) { continue }
                         frames[depth].slots[lhs_node.fast_i32.to_u64()] = move v
                     }
                     .Err(e) => {
@@ -1403,6 +1444,7 @@ priv fn run_frame(
     if err_opt is .Some(e) {
         fail e
     }
+    host.watch_leave()
 
     // Collect out parameters & write back into `args` for top-level callers.
     let out_params: Map<str, Value> = Map.new()
@@ -1631,7 +1673,9 @@ fn eval_node(
             if steps > vm.step_limit {
                 fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() }
             }
+            frames[depth].nobody = false
             let rhs_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?
+            if frames[depth].leaves_it(func, node.child1, rhs_val) { return rhs_val }
             let su = lhs_node.fast_i32.to_u64()
             frames[depth].slots[su] = rhs_val.clone()
             return rhs_val
@@ -1880,7 +1924,9 @@ fn eval_node(
             frames[depth].most_recent_lvalue = .None
             let _ = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
             let target_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
+            frames[depth].nobody = false
             let rhs_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?
+            if tok == OP_LET && frames[depth].leaves_it(func, node.child1, rhs_val) { return rhs_val }
             let coerced: Value = if tok == OP_LET_BOOL {
                 .Bool(rhs_val.as_bool())
             } else if tok == OP_LET_OBJ {
@@ -2063,7 +2109,9 @@ fn eval_node(
                 .Some(id) => eval_node(vm, mut host, mut frames, mut steps, depth, id, func, node.child1.to_u32())?
                 .None => {
                     frames[depth].most_recent_lvalue = .None
-                    rval_prop_default(func, node)
+                    let cleared = rval_prop_default(func, node)
+                    if cleared is .None { frames[depth].nobody = true }
+                    cleared
                 }
             }
         }
@@ -2359,6 +2407,7 @@ priv fn invoke_call(
     let (call_args, call_lvals) = eval_call_args(
         vm, mut host, mut frames, mut steps, depth, func, list_start, list_len, strip_array_meta,
     )?
+    host.watch_call(frames[depth].step, callee_name, call_args)
     let before = call_args.clone()
     let .Some((key, target)) = host.find_call(ctx_obj, class_hint, callee_name) else {
         if host.thunks_enabled {

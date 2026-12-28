@@ -1,0 +1,158 @@
+/// The map in one survivor's hands: M raises it and puts it away, and it shows them and everyone the server lets them see.
+namespace island_map
+
+/// How long the server gets to answer before the map asks again.
+priv const ASK_AGAIN_S: f64 = 5.0
+/// How many names the page has room for.
+priv const MOST_NAMES: u64 = 24
+
+pub struct Reader {
+    open: bool
+    raise: Raise
+    now: f64
+    /// Whether the server's half has answered, and when it was last asked.
+    told: bool
+    asked_at: f64
+    rule: Seen
+    pub people: Vec<Person>
+    /// A list still coming, part by part.
+    coming: Vec<Person>
+    parts: u64
+    drawn: Vec<str>
+}
+
+pub fn Reader.new() -> Reader {
+    Reader { open: false, raise: Raise.down(), now: 0.0, told: false, asked_at: -1.0e9, rule: .Everyone, people: Vec.new<Person>(), coming: Vec.new<Person>(), parts: 0, drawn: Vec.new<str>() }
+}
+
+/// A line the server's half sent. A list in parts shows once it is all here.
+pub fn Reader.hear(mut r: Reader, line: str) {
+    if !line.starts_with("arkmods ") { return }
+    let said = line[8..line.len()].clone()
+    if said.starts_with("mapmeta ") {
+        if seen_of(said[8..said.len()].clone().split("|")[0]) is .Some(rule) { r.rule = rule; r.told = true }
+        return
+    }
+    let .Some(part) = read_people(said) else { return }
+    if part.at == 1 { r.coming.clear(); r.parts = 0 }
+    if part.at != r.parts + 1 { return }
+    r.parts = part.at
+    for p in part.people { r.coming.push(p.clone()) }
+    if part.at == part.of { r.people = std.mem.take(mut r.coming); r.parts = 0 }
+}
+
+/// M. True when the map takes the key from the game.
+pub fn Reader.press(mut r: Reader, g: blood_mod.Game, key: str) -> bool needs { blood_mod.Door } {
+    if key != "M" { return false }
+    r.open = !r.open
+    g.tell(["sound", if r.open { "/Game/PrimalEarth/Sound/SFX/Items/Map/Map_Equip_Cue" } else { "/Game/PrimalEarth/Sound/SFX/Items/Map/Map_Unequip_Cue" }, "1.0"])
+    true
+}
+
+/// One picture's worth of time.
+pub fn Reader.frame(mut r: Reader, g: blood_mod.Game, now: f64) needs { blood_mod.Door } fails { blood_mod.No } {
+    let dt = std.f64.clamp(now - r.now, 0.0, 0.25)
+    r.now = now
+    // Also after the mod itself was renewed, which leaves it knowing nothing.
+    if !r.told && now >= r.asked_at + ASK_AGAIN_S { r.asked_at = now; g.tell(["send", "arkmods players_req"]) }
+    if r.open || !r.raise.away() { r.raise.step(r.open, dt) }
+    let say = Vec.new<str>()
+    if r.raise.corners() is .Some(c) {
+        let here = g.ask(["here"])?
+        if here.len() != 4 { fail blood_mod.No { why: "the game does not say where the survivor is" } }
+        let corners = Vec.new<str>()
+        for p in c { corners.push("${blood_mod.fixed(p[0], 2)},${blood_mod.fixed(p[1], 2)},${blood_mod.fixed(p[2], 2)}") }
+        say = r.page(here[0], place_of(here[1]), number_of(here[2]), number_of(here[3]).to_i64(), std.text.join(corners, " "))
+    }
+    if say == r.drawn { return }
+    r.drawn = say.clone()
+    let words = ["show"].to_vec()
+    for s in say { words.push(s.clone()) }
+    g.tell(words)
+}
+
+priv fn number_of(text: str) -> f64 { std.num.parse_f64(text) catch { std.Malformed { .. } => 0.0 } }
+priv fn place_of(text: str) -> [f64; 3] {
+    let p = text.split(",")
+    let out = [0.0, 0.0, 0.0]
+    if p.len() == 3 { for i in 0..3u64 { out[i] = number_of(p[i]) } }
+    out
+}
+
+/// The colour a survivor's arrow is drawn in and the darker ink their name is written in: the dead, one's own tribe, an
+/// ally, anyone else (`FRIEND_*_COLOR` in today's map and what its `dye` makes of them).
+priv fn inks_for(p: Person, team: i64) -> (str, str) {
+    if !p.has(FLAG_ALIVE) { ("B8B2A8", "44423E") } else if team >= FIRST_TRIBE && p.team == team { ("6EDB83", "295231") } else if p.has(FLAG_ALLY) { ("88D8EE", "2E4A51") } else { ("D4D8DF", "414245") }
+}
+
+/// Everything on the sheet, back to front.
+priv fn Reader.page(r: Reader, map: str, me: [f64; 3], yaw: f64, team: i64, corners: str) -> Vec<str> {
+    let out = ["page $corners ${n(SHEET_W)} ${n(SHEET_H)}"].to_vec()
+    for m in sheet_marks() { out.push(m.clone()) }
+    let chart = chart_of(map)
+    let .Some(c) = chart else {
+        out.push(letters(SHEET_W * 0.5, SHEET_H * 0.5, 1.2, INK, 1.0, "middle", true, "NO MAP OF THIS PLACE YET"))
+        return out
+    }
+    out.push("ink ${n(MAP_X)} ${n(MAP_Y)} ${n(MAP_SIDE)} ${n(MAP_SIDE)} ${c.u[0]} ${c.v[0]} ${c.u[1]} ${c.v[1]} FFFFFF 1 ${c.picture}")
+    // The double line a drawn map ends in.
+    for m in outline(MAP_X - 1.0, MAP_Y - 1.0, MAP_SIDE + 2.0, MAP_SIDE + 2.0, 1.4, 0.80) { out.push(m.clone()) }
+    for m in outline(MAP_X - 5.0, MAP_Y - 5.0, MAP_SIDE + 10.0, MAP_SIDE + 10.0, 1.0, 0.45) { out.push(m.clone()) }
+    out.push(letters(KEY_X, MAP_Y + 14.0, 1.2, INK, 1.0, "left", true, c.title.upper()))
+    for m in compass(KEY_X + 100.0, MAP_Y + 160.0, 72.0) { out.push(m.clone()) }
+    if c.place(me) is .Some((x, y)) {
+        out.push(letters(KEY_X, MAP_Y + 44.0, 0.84, INK, 0.66, "left", false, "${blood_mod.fixed(y * 100.0, 1)} lat, ${blood_mod.fixed(x * 100.0, 1)} lon"))
+    }
+    out.push(letters(NOTES_X, MAP_Y + 14.0, 0.91, INK, 1.0, "left", true, "SURVIVORS"))
+    let row = MAP_Y + 44.0
+    if r.people.is_empty() {
+        let why = if !r.told { "Asking the server" } else if r.rule == .Nobody { "This server shows nobody" } else if r.rule == .Tribe { "None of your tribe is here" } else { "Nobody else is here" }
+        out.push(letters(NOTES_X, row, 0.84, INK, 0.66, "left", false, why))
+    }
+    for i in 0..std.num.min(r.people.len(), MOST_NAMES) {
+        let p = r.people[i]
+        let how = if !p.has(FLAG_ALIVE) { ", dead" } else if p.has(FLAG_RIDING) { ", riding" } else { "" }
+        out.push(letters(NOTES_X, row + i.to_f64() * 24.0, 0.84, INK, 1.0, "left", false, "${p.name}$how"))
+    }
+    if r.people.len() > MOST_NAMES { out.push(letters(NOTES_X, row + MOST_NAMES.to_f64() * 24.0, 0.84, INK, 0.66, "left", false, "and ${r.people.len() - MOST_NAMES} more")) }
+    out.push(letters(NOTES_X, MAP_Y + MAP_SIDE - 10.0, 0.84, INK, 0.66, "left", false, "M folds the map"))
+    for p in r.people {
+        if c.place(p.at) is .Some((x, y)) {
+            let (px, py) = (MAP_X + x * MAP_SIDE, MAP_Y + y * MAP_SIDE)
+            let (fill, ink) = inks_for(p, team)
+            for m in arrow(px, py, p.yaw, 7.0, fill) { out.push(m.clone()) }
+            for m in letters_on_map(px, py - 14.0, 0.84, ink, p.name) { out.push(m.clone()) }
+        }
+    }
+    if c.place(me) is .Some((x, y)) {
+        let (px, py) = (MAP_X + x * MAP_SIDE, MAP_Y + y * MAP_SIDE)
+        out.push(disc(px, py, 12.0, PAPER, 0.55))
+        for m in arrow(px, py, yaw, 8.5, RED_INK) { out.push(m.clone()) }
+    }
+    out
+}
+
+priv fn on_the_map(people: Vec<Person>) -> Reader {
+    let r = Reader.new()
+    r.hear("arkmods mapmeta all|0|0")
+    for line in people_lines(people) { r.hear("arkmods $line") }
+    r
+}
+
+test "everyone the server tells of is on the map by name, a list in parts once it is whole" {
+    let all = Vec.new<Person>()
+    for i in 1..=30u64 { all.push(Person { steam: 0, id: i, team: 100001, at: [0.0, 0.0, 0.0], yaw: 0.0, health: 100, flags: FLAG_ALIVE, name: "Survivor number $i" }) }
+    let r = on_the_map(all)
+    assert r.people == all
+    let lines = people_lines(all)
+    r.hear("arkmods ${lines[0]}")
+    assert r.people.len() == 30
+    let marks = r.page("TheIsland", [0.0, 0.0, 0.0], 0.0, 100001, "0,0,0 0,0,0 0,0,0 0,0,0")
+    let named = marks.filter { m => m.ends_with(" Survivor number 1") && m.contains("295231") }
+    // The middle of The Island is the middle of the drawn map.
+    assert named.len() == 1 && named[0].starts_with("text 719.5 449.5 ")
+    assert marks.filter { m => m.ends_with("and 6 more") }.len() == 1
+    // Nobody left: the page says so instead of keeping the last names.
+    r.hear("arkmods mapplayers 1/1 ")
+    assert r.people.is_empty() && r.page("TheIsland", [0.0, 0.0, 0.0], 0.0, 0, "").filter { m => m.ends_with("Nobody else is here") }.len() == 1
+}

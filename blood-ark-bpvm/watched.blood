@@ -1,0 +1,105 @@
+/// What a script did, step by step: every statement in order, what each left in the variable it sets, and the arguments
+/// of each call. Nothing is written down unless a host is watched.
+namespace blood_ark_bpvm
+
+@derive(Copy, Eq, Show)
+pub enum StepKind { Enter, Statement, Leave }
+
+pub struct WatchedCall {
+    pub name: str
+    pub args: Vec<Value>
+}
+
+pub struct WatchedStep {
+    pub kind: StepKind
+    /// The function entered.
+    pub function: str
+    /// Where the statement is in its script's memory.
+    pub at: u32
+    node: u32
+    settled: bool
+    /// What the variable it sets holds after it; nothing for a statement that sets none.
+    pub left: Option<Value>
+    pub calls: Vec<WatchedCall>
+}
+
+pub struct Watched {
+    pub on: bool
+    pub steps: Vec<WatchedStep>
+    /// Answers given from outside, by `function:place`: what a statement that found nothing goes on with, and which way a
+    /// branch goes the first time it is reached.
+    pub gifts: Map<str, Value>
+    pub turns: Map<str, bool>
+}
+
+pub fn Watched.new(on: bool) -> Watched { Watched { on, steps: Vec.new<WatchedStep>(), gifts: Map.new(), turns: Map.new() } }
+
+fn place_key(function: str, at: u32) -> str { "${ascii_lower(function)}:$at" }
+
+/// Where the last expression read its value from is made to hold another.
+fn hold_instead(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut steps: u64, depth: u64, object: ObjectId, func: CompiledFunction, node: u32, move value: Value) {
+    let before = frames[depth].most_recent_lvalue.clone()
+    frames[depth].most_recent_lvalue = .None
+    let _ = eval_node(vm, mut host, mut frames, mut steps, depth, object, func, node) catch { _ => .None }
+    let place = frames[depth].most_recent_lvalue.clone()
+    frames[depth].most_recent_lvalue = move before
+    if place is .Some(at) { write_lvalue(mut frames, mut host, at, move value) catch { _ => {} } }
+}
+
+/// Makes a branch about to be reached go the way it was given.
+fn turn_branch(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut steps: u64, depth: u64, object: ObjectId, func: CompiledFunction, stmt: u32) {
+    if host.watched.turns.is_empty() { return }
+    let node = func.nodes[stmt.to_u64()]
+    if node.child0 < 0i32 { return }
+    if host.watched.turns.remove(place_key(func.name, node.mem_offset)) is .Some(way) {
+        hold_instead(vm, mut host, mut frames, mut steps, depth, object, func, node.child0.to_u32(), .Bool(way))
+    }
+}
+
+priv fn empty_step(kind: StepKind, function: str, at: u32, node: u32) -> WatchedStep {
+    WatchedStep { kind, function: function.clone(), at, node, settled: false, left: .None, calls: Vec.new<WatchedCall>() }
+}
+
+fn ArkNativeHost.watch_enter(mut host: ArkNativeHost, function: str) {
+    if host.watched.on { host.watched.steps.push(empty_step(.Enter, function, 0u32, 0u32)) }
+}
+
+fn ArkNativeHost.watch_leave(mut host: ArkNativeHost) {
+    if host.watched.on { host.watched.steps.push(empty_step(.Leave, "", 0u32, 0u32)) }
+}
+
+fn ArkNativeHost.watch_step(mut host: ArkNativeHost, mut frame: Frame, at: u32, node: u32) {
+    if host.watched.on {
+        frame.step = host.watched.steps.len()
+        host.watched.steps.push(empty_step(.Statement, "", at, node))
+    }
+}
+
+fn ArkNativeHost.watch_call(mut host: ArkNativeHost, step: u64, name: str, args: Vec<Value>) {
+    if host.watched.on { if step < host.watched.steps.len() { host.watched.steps[step].calls.push(WatchedCall { name: name.clone(), args: args.clone() }) } }
+}
+
+/// Reads what the statement before this one left in the variable it names first.
+fn settle_step(vm: Vm, mut host: ArkNativeHost, mut frames: Vec<Frame>, mut steps: u64, depth: u64, object: ObjectId, func: CompiledFunction) {
+    let step = frames[depth].step
+    if step >= host.watched.steps.len() || host.watched.steps[step].settled || host.watched.steps[step].kind != StepKind.Statement { return }
+    host.watched.steps[step].settled = true
+    let node_id = host.watched.steps[step].node
+    let node = func.nodes[node_id.to_u64()]
+    let sets = match node.token {
+        0x0fu8 | 0x14u8 | 0x5fu8 | 0x60u8 | 0x44u8 | 0x43u8 | 0x31u8 | 0x5cu8 | 0x5du8 | 0x62u8 | 0x61u8 => true
+        _ => false
+    }
+    if !sets || node.child0 < 0i32 { return }
+    let before = frames[depth].most_recent_lvalue.clone()
+    let left: Option<Value> = try {
+        .Some(eval_node(vm, mut host, mut frames, mut steps, depth, object, func, node.child0.to_u32())?)
+    } catch { _ => .None }
+    frames[depth].most_recent_lvalue = move before
+    if !host.watched.gifts.is_empty() && is_nothing(left ?? .None) {
+        if host.watched.gifts.lookup(place_key(func.name, node.mem_offset)) is .Some(gift) {
+            hold_instead(vm, mut host, mut frames, mut steps, depth, object, func, node.child0.to_u32(), gift)
+        }
+    }
+    host.watched.steps[step].left = move left
+}

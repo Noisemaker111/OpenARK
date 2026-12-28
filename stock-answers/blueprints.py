@@ -18,6 +18,7 @@ from cooked import _bytes, element_type, package_file
 from engine_calls import class_of, name_bytes, register
 
 BPVM = Path(__file__).parent.parent / "blood-ark-bpvm"
+READER_CODE = hashlib.sha256(b"".join((BPVM / f"{name}.blood").read_bytes() for name in ("loader", "opcodes"))).hexdigest()[:16]
 NATIVE, OUT_PARMS = 0x400, 0x400000
 PARM, OUT, ZEROED, RETURNED, PLAIN, NOTHING_TO_FREE = 0x80, 0x100, 0x200, 0x400, 0x40000000, 0x1000000000
 NUMBERS = {"FloatProperty": ("float", 4), "IntProperty": ("int", 4), "DoubleProperty": ("double", 8), "ByteProperty": ("unsigned char", 1), "UInt32Property": ("unsigned int", 4),
@@ -31,9 +32,10 @@ MEMBER_KINDS = [(r"float\b", "FloatProperty"), (r"double\b", "DoubleProperty"), 
 
 
 def reader():
-    """The program that reads scripts out of cooked files, built when its source changed."""
-    code = hashlib.sha256(b"".join(p.read_bytes() for p in sorted(BPVM.glob("[!.]*.blood")))).hexdigest()[:16]
-    at = KEEP / f"bpvm-{code}"
+    """The program that reads scripts out of cooked files, built when the source that reads them changed, or `$BPVM`."""
+    if given := os.environ.get("BPVM"):
+        return Path(given)
+    at = KEEP / f"bpvm-{READER_CODE}"
     if not at.exists():
         KEEP.mkdir(parents=True, exist_ok=True)
         part = at.with_suffix(f".{os.getpid()}")
@@ -92,7 +94,7 @@ class Blueprints:
             if not f.exists():
                 raise Unanswered(f"no file of {package} in the cooked content here")
             stamp = f.stat()
-            at = KEEP / "scripts" / hashlib.sha256(f"{f} {stamp.st_size} {stamp.st_mtime_ns} {self.reader.name}".encode()).hexdigest()
+            at = KEEP / "scripts" / hashlib.sha256(f"{f} {stamp.st_size} {stamp.st_mtime_ns} {READER_CODE}".encode()).hexdigest()
             if at.exists():
                 lines = pickle.loads(at.read_bytes())
             else:
@@ -139,7 +141,7 @@ class Blueprints:
                 # What a C++ class's static functions are called on: they never look at it.
                 kind = self.native_class(inside[0][9:])
                 at = a.alloc(a.layouts.size("UObject"), "UObject", note=f"the default {kind}", zero=False, keep=True)
-                a.write(at, struct.pack("<Q", BASE + a.by_mangled[f"??_7{kind}@@6B@"]))
+                a.write(at, struct.pack("<Q", BASE + a.table_of(kind)))
                 a.set(at, "UObject", "ObjectFlags", 0)
                 a.set(at, "UObject", "Class", class_of(a, kind))
                 return at
@@ -196,7 +198,7 @@ class Blueprints:
                     return self.named(found)
                 cls = a.get(cls, "UClass", "SuperStruct")
             else:
-                return self.native_function(kind, name)
+                return self.native_function(kind, name) or self.event_without_body(kind, name)
         return 0
 
     def native_function(self, kind, name):
@@ -216,7 +218,8 @@ class Blueprints:
     def event_without_body(self, kind, name):
         """An event of a C++ class that only Blueprints give a body. A script may call its parent's: it has no script, so
         `CallFunction` reads the arguments and runs nothing."""
-        kind = next((k for k in self.native_chain(kind) if self.a.layouts.known(f"{k[1:]}_event{name}_Parms")), None)
+        # One that is handed nothing has no such struct: only the C++ function that raises it.
+        kind = next((k for k in self.native_chain(kind) if self.a.layouts.known(f"{k[1:]}_event{name}_Parms") or re.match("Receive|UserConstructionScript|BP|K2_", name) and f"{k}::{name}" in self.a.by_name), None)
         if not kind:
             return 0
         key = f"{kind}::event{name.lower()}"
@@ -225,6 +228,8 @@ class Blueprints:
             for field in ("FunctionFlags", "FirstPropertyToInit"):
                 self.a.set(at, "UFunction", field, 0)
             self.a.set(at, "UFunction", "Script", bytes(16))
+            self.a.set(at, "UFunction", "NumParms", 0)
+            self.a.no_code.add(at)
             self._native_parameters(at, kind, name)
         return self.things[key]
 
@@ -293,8 +298,7 @@ class Blueprints:
                 index = struct.unpack("<i", name_bytes(a, what[1], split=False)[:4])[0]
                 code[where:where + 12] = struct.pack("<iiI", index, index, what[0])
         if code:
-            memory = a.alloc(len(code), note=f"script of {path}", keep=True)
-            a.write(memory, code)
+            memory = a.script_memory(code)
             a.set(at, "UFunction", "Script", struct.pack("<Qii", memory, len(code), len(code)))
         return at
 
@@ -406,6 +410,14 @@ class Blueprints:
         a.write(ops, struct.pack("<Qii", BASE + table, a.layouts.size(name), align))
         a.set(at, "UScriptStruct", "CppStructOps", ops)
         a.call("UScriptStruct::PrepareCppStructOps", at)
+        # A script that writes a whole struct gives one value a member, in their order.
+        members = []
+        for field in a.layouts.of(name)[1]:
+            try:
+                members.append(self.member(name, field))
+            except Unanswered:
+                pass
+        self._link(at, members)
         return at
 
     def struct_alignment(self, name):

@@ -21,12 +21,28 @@ steam() { # <windows|linux> <folder>: the files $want lists, from the free serve
   fi
   (cd "$cache/steam" && ./DepotDownloader -app 376030 -os "$1" -dir "$2" -filelist "$want" -max-downloads 64) >"$want.log" 2>&1 || { tail -5 "$want.log"; exit 1; }
 }
+mods() { # the Workshop mods our server runs, as it installs them: free, and named by the same numbers in tools/runner-content.sh
+  local mods=$cache/content/ShooterGame/Content/Mods waits= id
+  mkdir -p "$mods"
+  for id in $(sed -nE 's/.*ARK_MODS:-([0-9 ]+)\}.*/\1/p' tools/runner-content.sh); do
+    [ ! -e "$mods/$id/mod.info" ] || continue
+    { for try in 1 2 3; do (cd "$cache/steam" && ./DepotDownloader -app 346110 -pubfile "$id" -dir "$cache/mod-$id") >"$cache/mod-$id.log" 2>&1 && break; done
+      bun tools/workshop-unpack.ts "$cache/mod-$id" "$mods" "$id" || { tail -5 "$cache/mod-$id.log"; exit 1; }
+      rm -rf "$cache/mod-$id" "$cache/mod-$id.log"; } &
+    waits="$waits $!"
+  done
+  for id in $waits; do wait "$id"; done
+}
 content() { # what is asked about, by name in the answers, with the game's own data and what it is made from
   [ -z "${ARK_CONTENT:-}" ] || return 0
   grep -ohE '^& [^[:space:]]+[[:space:]]/Game/[^[:space:]]+' stock-answers/answers/*.tsv | sed -E 's#^.*[[:space:]]/Game/(.*)$#ShooterGame/Content/\1.uasset#' | sort -u >"$want"
-  printf '%s\n' ShooterGame/Content/PrimalEarth/CoreBlueprints/{COREMEDIA_,}PrimalGameData_BP.uasset 'regex:^ShooterGame/Content/(?!Mods/).*/(Base)?(EngramEntry|DinoColorSet|PrimalItem)[^/]*\.uasset$' >>"$want"
+  printf '%s\n' 'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/[A-Z_]*PrimalGameData(_BP)?\.uasset$' 'regex:^ShooterGame/Content/.*/(Base)?(EngramEntry|DinoColorSet|PrimalItem)[^/]*\.uasset$' 'regex:^ShooterGame/Content/.*(Character|Char_BP|SpawnEntries|ColorSet|Wyvern|Bear)[^/]*\.uasset$' 'regex:^ShooterGame/Content/Mods/[A-Za-z].*Dinos/.*\.uasset$' \
+    'regex:^ShooterGame/Content/Genesis2?/(Missions|CoreBlueprints/LootSets)/(.*/)?[^/]*(Mission|Module|Loot)[^/]*\.uasset$' >>"$want"
+  # Files a family of questions needs besides, in a file of its own.
+  cat stock-answers/files/*.txt >>"$want"
   cmp -s "$want" "$cache/content/.asked" && return 0
   steam linux "$cache/content"
+  mods
   cp "$want" "$cache/content/.asked"
 }
 if [ "${1:-}" = files ]; then
@@ -48,13 +64,14 @@ if [ "${1:-}" = ask ]; then
   fi
   if [ -z "${ARK_CONTENT:-}" ] && [ ! -e "$cache/content/.whole" ]; then
     printf '%s\n' 'regex:^ShooterGame/Content/(?!Mods/).*(Character_BP|Engram|ColorSet|SpawnEntries|TradeOption|DinoEntry|ItemSet|SupplyCrate|StatusComponent|PrimalItem|PrimalGameData|DmgType|Proj|Weap|Buff|GameMode|Inventory|Settings|Dino|AIController|AIState|Library|Hazard).*\.uasset$' \
-      'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/.*\.uasset$' 'regex:.*/P_Chupa_unburrow_debris\.uasset$' >"$want"
+      'regex:^ShooterGame/Content/PrimalEarth/CoreBlueprints/.*\.uasset$' 'regex:^ShooterGame/Content/Mods/[A-Za-z].*(Character_BP|Dino|Spawn|Wyvern|Bear|PrimalItem|ColorSet).*\.uasset$' 'regex:.*/P_Chupa_unburrow_debris\.uasset$' >"$want"
     steam linux "$cache/content"
     # A structure's file is known by the item that builds it, and a parent's by its child.
     while "$venv/bin/python" stock-answers/missing.py >"$want" && grep -q . "$want" && ! cmp -s "$want" "$want.before"; do
       cp "$want" "$want.before"
       steam linux "$cache/content"
     done
+    mods
     touch "$cache/content/.whole"
   fi
   "$venv/bin/python" stock-answers/ask.py "$@"

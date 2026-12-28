@@ -492,7 +492,6 @@ def share(groups, place, kept, told, until):
         with NEXT.get_lock():
             at, NEXT.value = NEXT.value, NEXT.value + 1
         if at >= len(groups) or time.time() > until:
-            a.layouts.save()
             return
         mine, need = groups[at]
         out = []

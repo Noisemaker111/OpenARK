@@ -122,6 +122,8 @@ priv fn drop_array_value(pkg: Ue4Package, data: [u8], at: u64, size: u64, inner:
             items.push(DropValue.Text { v: drop_read_name(pkg, data, mut r)? })
         } else if inner == "FloatProperty" {
             items.push(drop_float_value(r.u32(data)?))
+        } else if inner == "IntProperty" {
+            items.push(DropValue.Num { text: "${r.i32(data)?}" })
         } else if inner == "StructProperty" && size == 4u64 + 27u64 * count && !drop_begins_with_name(pkg, data, at + 4u64) {
             // `FRichCurveKey` is written without tags: three modes, then six numbers.
             items.push(drop_curve_key(data, r.pos))
@@ -196,10 +198,11 @@ priv fn drop_read_stream(pkg: Ue4Package, data: [u8], mut r: Reader) -> Vec<Drop
     out
 }
 
-/// Classes whose bytes are not a plain `UObject` property stream; none of them holds drawable data.
+/// Classes whose bytes are not a plain `UObject` property stream; none of them holds drawable data. An animation blueprint's
+/// has its state machines in such a stream before the rest.
 /// @derived UObject::Serialize (ShooterGame.pdb)
 priv fn drop_is_type_export(class_name: str) -> bool {
-    class_name.ends_with("GeneratedClass") || class_name.ends_with("Function") || class_name.ends_with("Property")
+    class_name.ends_with("GeneratedClass") && class_name != "AnimBlueprintGeneratedClass" || class_name.ends_with("Function") || class_name.ends_with("Property")
 }
 
 /// @derived ULinkerLoad::Preload (ShooterGame.pdb)

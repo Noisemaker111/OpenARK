@@ -36,7 +36,7 @@ The scorer is built from the checkout, from `truth/openark-server/` and the crat
 All of that and `truth/` is locked in `door.json`: it changes only in a pull request of its own, titled `Scorer change`, which the queue plays and nobody has to sign.
 The recorder also keeps recordings no builder is shown: `bun truth/record.ts held` says how many of those match and nothing else.
 `openark-server-truth show <stock.jsonl> [<net-layout.txt>]` (built into `OpenARK-accept/truth/bin/`) prints a recording in full, one message a line
-In a T3 box run `bash tools/server-box.sh` instead, with the same arguments: the first run fetches the recordings and the game files (`boxReads` in `package.json` lets it read the recordings), and it holds itself to the memory the box has.
+In a T3 box run `bash tools/server-box.sh` instead, with the same arguments: the first run fetches the recordings and the game files, and one after the recordings changed only what is missing or different (`boxReads` in `package.json` lets it read the recordings), and it holds itself to the memory the box has.
 
 ## Everything the real server does
 
@@ -45,7 +45,7 @@ Everything the real server does, and which of it the Blood server has: `blood ru
 A program makes it, never a hand: calls both ways by the flags they are registered with, values kept in step with clients (`GetLifetimeReplicatedProps`), timed updates (ticks and the function each timer fires), every creature, item, structure, buff, engram and so on with the values it sets that the server's code reads, each such value once (`setting`), and every Blueprint function the server runs; mods the same way, under `mods:`.
 What no player can reach is left out by a rule read from the code (`content.blood`, `list.blood`), printed with its count and reason.
 After changing such a rule, `blood run ark-server-list -- relist <decompiled server folder> <server-types.txt>` puts the kept list under it in seconds, without ARK's 17 GB; it can only take away, so a rule that was too wide needs the list made anew.
-An entry is *missing*, *present but unproven*, or *exact*. A call or value is present when our code compares, sends or fills that name; a timed update when a `@derived` line cites the stock function; a creature or item when we read every value it sets; a script when a `/// @runs Class::Event` line where our server starts it says so (`@runs mods ...` when only a mod's) and we have each native function it calls.
+An entry is *missing*, *present but unproven*, or *exact*. A call or value is present when our code compares, sends or fills that name; a timed update when a `@derived` line cites the stock function; a creature or item when we read every value it sets; a script when a `/// @runs Class::Event` line where our server starts it says so (`@runs mods ...` when only a mod's, `... except AClass` for a class our server never puts in the world or starts on a line of its own) and we have each native function it calls.
 Write that line when you start another event.
 Only the answers of ARK's own functions make an entry exact (`verdicts.tsv` for a call or timed update, `verdicts-by-value.tsv` for a thing and a setting, both written by `bash tools/stock-answers.sh`; the rule is in `docs/stock-answers.md`).
 Present is never done.

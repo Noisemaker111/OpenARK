@@ -1,0 +1,215 @@
+/// How the bones of the game's animations move, each read from its own file once, and what the montages that play on somebody
+/// make of them. Checked against ARK's own functions: families `poses` and `slots` (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// One sequence, and the one it is the difference to.
+pub struct AnimMade {
+    pub anim: DecodedAnimSequence
+    pub over: Option<DecodedAnimSequence> = .None
+    /// The file of the skeleton it was made on.
+    pub made_on: str = ""
+}
+
+pub struct AnimBones {
+    pub content: DropContent
+    pub made: Vec<AnimMade> = []
+    by_path: Map<str, u64> = Map.new()
+    priv skeletons: Map<str, AnimSkeleton> = Map.new()
+}
+
+pub fn AnimBones.at(content_root: str) -> AnimBones needs { std.sys.Fs } { AnimBones { content: drop_content(content_root) } }
+
+/// The bones of the skeleton in a file that has been read.
+pub fn AnimBones.body(f: AnimBones, skeleton: str) -> Vec<SkelBone> { (f.skeletons.lookup(skeleton) ?? AnimSkeleton { bones: [], places: [] }).bones.clone() }
+
+/// Reads the skeleton in the file `package`; gives how many bones it has.
+fn AnimBones.shape(mut f: AnimBones, package: str) -> Result<u64, str> needs { std.sys.Fs } {
+    if !f.skeletons.contains(package) {
+        let body = match drop_read(f.content, package) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
+        f.skeletons.insert(package.clone(), try { AnimSkeleton.read(body.view_of())? } catch { Ue4Error { detail } => return .Err("$package: $detail") })
+    }
+    .Ok(f.body(package).len())
+}
+
+priv fn AnimBones.decoded(mut f: AnimBones, package: str) -> Result<(DecodedAnimSequence, str), str> needs { std.sys.Fs } {
+    let raw = match drop_read(f.content, package) { .Ok(x) => x.clone(), .Err(e) => return .Err(e.clone()) }
+    let made_on = try { anim_skeleton_of(raw.view_of())? } catch { Ue4Error { detail } => return .Err("$package: $detail") }
+    if f.shape(made_on) is .Err(e) { return .Err(e.clone()) }
+    let k = f.skeletons.lookup(made_on) ?? AnimSkeleton { bones: [], places: [] }
+    try { .Ok((decode_anim_made_on(raw.view_of(), k)?, made_on)) } catch { Ue4Error { detail } => .Err("$package: $detail") }
+}
+
+/// The number of a sequence in `made`, read the first time it is asked for.
+pub fn AnimBones.sequence(mut f: AnimBones, package: str) -> Result<u64, str> needs { std.sys.Fs } {
+    if f.by_path.lookup(package) is .Some(at) { return .Ok(at) }
+    let (anim, made_on) = match f.decoded(package) { .Ok(x) => x, .Err(e) => return .Err(e.clone()) }
+    let over: Option<DecodedAnimSequence> = .None
+    if anim.adds is .Some(a) && a.over_itself { over = .Some(anim.clone()) }
+    if anim.adds is .Some(a) && !a.over.is_empty() {
+        let (o, _) = match f.decoded(a.over) { .Ok(x) => x, .Err(e) => return .Err(e.clone()) }
+        over = .Some(o)
+    }
+    f.made.push(AnimMade { anim: move anim, over: move over, made_on })
+    f.by_path.insert(package.clone(), f.made.len() - 1u64)
+    .Ok(f.made.len() - 1u64)
+}
+
+/// Reads all the sequences a montage is made of, before it plays.
+pub fn AnimBones.montage(mut f: AnimBones, book: AnimBook, of: u64) -> Result<u64, str> needs { std.sys.Fs } {
+    let n = 0u64
+    let a = book.pictures[of]
+    for s in 0..a.slots.len() {
+        for p in 0..a.slots[s].pieces.len() {
+            let .Some(its) = a.slots[s].pieces[p].of else { continue }
+            if f.sequence(book.pictures[its].path) is .Err(e) { return .Err(e.clone()) }
+            n += 1u64
+        }
+    }
+    .Ok(n)
+}
+
+/// What a sequence shows `time_s` seconds into it: a pose, or how far it moves another pose.
+/// @derived ShooterGame.pdb UAnimSequence::GetAnimationPose
+pub fn AnimBones.pose(f: AnimBones, bones: [SkelBone], of: u64, time_s: f32, hold: AnimHold) -> Vec<SkelTransform> {
+    let m = f.made[of]
+    let at = time_s / m.anim.length
+    if m.anim.adds is .Some(a) { return anim_added_at(bones, m.anim, a, m.over, at, hold) }
+    let pose = anim_pose_at(bones, m.anim, at)
+    hold_root(bones, m.anim, mut pose, hold)
+    pose
+}
+
+/// @derived ShooterGame.pdb FAnimationRuntime::FillWithRefPose
+pub fn bones_at_rest(bones: [SkelBone]) -> Vec<SkelTransform> {
+    let out = Vec.with_capacity<SkelTransform>(bones.len())
+    for i in 0..bones.len() { out.push(bones[i].local) }
+    out
+}
+
+/// Which time of its own animation a piece shows at the time `at` of the montage; nothing before it begins and after it ends.
+/// @derived ShooterGame.pdb FAnimationRuntime::GetPoseFromAnimTrack
+@budget(max_heap_allocs: 0)
+priv fn AnimPiece.time_in(p: AnimPiece, rate: f32, at: f32) -> Option<f32> {
+    let speed = p.speed(rate)
+    let once = p.to - p.from
+    if at < p.at || p.times.to_f32() * once / speed + p.at < at { return .None }
+    let gone = at - p.at
+    if p.times > 1i64 { gone = gone % (once / speed) }
+    .Some(gone * speed + p.from)
+}
+
+/// What a slot of a montage shows at the time `at` of it: where one piece ends as the next begins, both by half.
+/// @derived ShooterGame.pdb FAnimationRuntime::GetPoseFromAnimTrack
+priv fn AnimSlot.pose(s: AnimSlot, book: AnimBook, f: AnimBones, bones: [SkelBone], at: f32, hold: AnimHold) -> Vec<SkelTransform> {
+    let all: Vec<Vec<SkelTransform>> = []
+    for i in 0..s.pieces.len() {
+        let .Some(of) = s.pieces[i].of else { continue }
+        let a = book.pictures[of]
+        let .Some(time) = s.pieces[i].time_in(a.rate, at) else { continue }
+        // Its montage was read before it played.
+        assert f.by_path.contains(a.path)
+        all.push(f.pose(bones, f.by_path.lookup(a.path) ?? 0u64, time, hold))
+    }
+    if all.is_empty() { return bones_at_rest(bones) }
+    if all.len() == 1u64 { return all[0].clone() }
+    let each = Vec.filled(all.len(), 1.0f32 / all.len().to_f32())
+    blend_poses(all, each)
+}
+
+/// Poses laid together, each by its share.
+/// @derived ShooterGame.pdb FAnimationRuntime::BlendPosesTogether
+pub fn blend_poses(poses: Vec<Vec<SkelTransform>>, shares: Vec<f32>) -> Vec<SkelTransform> {
+    let out = Vec.with_capacity<SkelTransform>(poses[0].len())
+    for i in 0..poses[0].len() {
+        let t = SkelTransform.mix(poses[0][i], shares[0], poses[0][i], 0.0f32)
+        for k in 1..poses.len() { t = SkelTransform.mix(t, 1.0f32, poses[k][i], shares[k]) }
+        out.push(if poses.len() > 1u64 { t.normalized() } else { t })
+    }
+    out
+}
+
+/// `pose` moved by `share` of what an animation that is a difference says.
+/// @derived ShooterGame.pdb FAnimationRuntime::BlendAdditivePose, FTransform::BlendFromIdentityAndAccumulate
+pub fn add_pose(mut pose: Vec<SkelTransform>, added: Vec<SkelTransform>, share: f32) {
+    let none = SkelTransform.identity()
+    for i in 0..pose.len() {
+        let (t, a) = (pose[i], added[i])
+        let side = if a.rot_w >= 0.0f32 { 1.0f32 - share } else { share - 1.0f32 }
+        let turn = SkelTransform { rot_x: a.rot_x * share, rot_y: a.rot_y * share, rot_z: a.rot_z * share, rot_w: side + a.rot_w * share, ..none }.normalized()
+        let q = AnimQuat.mul(turn.to_quat(), t.to_quat())
+        pose[i] = SkelTransform {
+            rot_x: q.x, rot_y: q.y, rot_z: q.z, rot_w: q.w,
+            pos_x: a.pos_x * share + t.pos_x, pos_y: a.pos_y * share + t.pos_y, pos_z: a.pos_z * share + t.pos_z,
+            scale_x: t.scale_x * ((a.scale_x - 1.0f32) * share + 1.0f32), scale_y: t.scale_y * ((a.scale_y - 1.0f32) * share + 1.0f32),
+            scale_z: t.scale_z * ((a.scale_z - 1.0f32) * share + 1.0f32),
+        }.normalized()
+    }
+}
+
+/// The same for a difference whose turns are in the body's space: an aim, which points the same way however the back bends.
+/// @derived ShooterGame.pdb UAnimInstance::BlendRotationOffset
+pub fn add_pose_in_body(bones: [SkelBone], mut pose: Vec<SkelTransform>, added: Vec<SkelTransform>, share: f32) {
+    if share <= ANIM_WEIGHT_MIN { return }
+    turns_in_body(bones, mut pose)
+    add_pose(mut pose, added, share)
+    for k in 0..pose.len() {
+        let i = pose.len() - 1u64 - k
+        let .Some(up) = bones[i].parent else { continue }
+        let u = pose[up]
+        let q = AnimQuat.mul(AnimQuat { x: -u.rot_x, y: -u.rot_y, z: -u.rot_z, w: u.rot_w }, pose[i].to_quat())
+        pose[i].rot_x = q.x
+        pose[i].rot_y = q.y
+        pose[i].rot_z = q.z
+        pose[i].rot_w = q.w
+    }
+}
+
+/// What a slot shows of the montages in it, over what lies `below` it. `seen` is how much of the slot is seen, from `slot`.
+/// @derived ShooterGame.pdb UAnimInstance::SlotEvaluatePose, UAnimInstance::UpdateMontageEvaluationData, FAnimNode_Slot::Evaluate
+pub fn AnimBody.slot_pose(b: AnimBody, book: AnimBook, f: AnimBones, bones: [SkelBone], name: str, seen: f32, below: Vec<SkelTransform>) -> Vec<SkelTransform> {
+    if seen <= ANIM_WEIGHT_MIN { return below.clone() }
+    let (whole, whole_shares): (Vec<Vec<SkelTransform>>, Vec<f32>) = ([], [])
+    let (adds, adds_shares, in_body): (Vec<Vec<SkelTransform>>, Vec<f32>, Vec<bool>) = ([], [], [])
+    let (all, covers) = (0.0f32, 0.0f32)
+    for i in 0..b.montages.len() {
+        let .Some(of) = b.montages[i].of else { continue }
+        let a = book.pictures[of]
+        let share = b.montages[i].seen
+        for s in 0..a.slots.len() {
+            if !str_eq_nocase(a.slots[s].name, name) { continue }
+            if a.slots[s].pieces.is_empty() { break }
+            let pose = a.slots[s].pose(book, f, bones, b.montages[i].at, a.hold)
+            all += share
+            let first = a.slots[s].pieces[0].of
+            if first is .Some(k) && book.pictures[k].adds {
+                adds.push(pose)
+                adds_shares.push(share)
+                in_body.push(book.pictures[k].adds_in_body)
+            } else {
+                whole.push(pose)
+                whole_shares.push(share)
+                covers += share
+            }
+            break
+        }
+    }
+    if all <= ANIM_WEIGHT_MIN { return below.clone() }
+    if all > 1.00001f32 {
+        for i in 0..whole_shares.len() { whole_shares[i] = 1.0f32 / all * whole_shares[i] }
+        for i in 0..adds_shares.len() { adds_shares[i] = 1.0f32 / all * adds_shares[i] }
+        covers /= all
+    }
+    let out = below.clone()
+    if !whole.is_empty() {
+        let rest = std.num.clamp(1.0f32 - covers, 0.0f32, 1.0f32)
+        if rest > ANIM_WEIGHT_MIN {
+            whole.push(below.clone())
+            whole_shares.push(rest)
+        }
+        out = blend_poses(whole, whole_shares)
+    }
+    for i in 0..adds.len() {
+        if in_body[i] { add_pose_in_body(bones, mut out, adds[i], adds_shares[i]) } else { add_pose(mut out, adds[i], std.num.clamp(adds_shares[i], 0.0f32, 1.0f32)) }
+    }
+    out
+}

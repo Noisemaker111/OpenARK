@@ -27,6 +27,8 @@ STACK, STACK_SIZE = 0x7F0000000, 0x200000
 TRAPS, TRAPS_SIZE = BASE + 0x8000000, 0x200000
 THREAD = 0x7D0000000
 MOVED = 0x7C0000000
+# Where the bytecode of scripts is, by itself: who follows a script watches only its reads.
+SCRIPTS, SCRIPTS_SIZE = 0x30000000, 0x8000000
 INT_ARGS = (X.UC_X86_REG_RCX, X.UC_X86_REG_RDX, X.UC_X86_REG_R8, X.UC_X86_REG_R9)
 XMM = [getattr(X, f"UC_X86_REG_XMM{i}") for i in range(16)]
 
@@ -40,6 +42,15 @@ STARTS_ZERO = {
     "GNativeDuplicate": "the interpreter's count of its own steps listed twice",
     "GCastDuplicate": "the interpreter's count of its own casts listed twice",
     "GUseTameEffectivenessClamp": "a server option, off unless the command line turns it on",
+    "ReportedTimersActive": "how many timers run, none before the first",
+    "GWorldIsSaveGame": "raised only while a save is being loaded",
+    "USkeletalMeshComponent::NextStaggeredUID": "the number of the first of its kind",
+    "APrimalStructureTurret::bIntializedStaticLocalization": "raised by the first turret",
+    "GUndo": "the editor's",
+    "GObjTransientPkg": "where things nobody saves are put; compared with, never looked into",
+    "GIsConsoleServer": "raised on a games console",
+    "DefaultCollisionChannel": "the first channel",
+    "FURL::UrlConfig": "read from the server's settings files, of which there are none",
     "bManualModificationDontFlushReplication": "raised only while a console command edits a character's stats",
 }
 
@@ -72,38 +83,46 @@ def read_symbols():
     return [(s["rva"], s["size"], s["kind"], s["name"], s["mangled"]) for s in json.loads(out)]
 
 
-def read_type_names():
+def read_types():
+    """Every type of the symbol file as text, and where in it each name's stand: a name can have several."""
     every = subprocess.run([tool(), "struct", str(PROGRAM.with_suffix(".pdb"))], capture_output=True, text=True, check=True).stdout
-    return set(re.findall(r"^(?:class|struct|union|enum) (.+?)  // size", every, re.M))
+    places, heads = {}, list(re.finditer(r"^(?:class|struct|union|enum) (.+?)  // size", every, re.M))
+    for head, after in zip(heads, [*(h.start() for h in heads[1:]), len(every)]):
+        places.setdefault(head[1], []).append((head.start(), after))
+    return every, places
+
+
+def type_from(text):
+    """One type of that text: `(kind, size, fields, bases, values)`."""
+    head, *lines = text.splitlines()
+    fields, bases, values = {}, [], {}
+    for line in lines:
+        if m := re.match(r"  0x([0-9a-f]+)(?:\.(\d+))? +\+0x([0-9a-f]+) +(.+);$", line):
+            decl = m[4]
+            name = re.match(r".*?\((?:\w+::)*\*(\w+)\)()", decl) or re.match(r".*?(\w+)(?:\[\d+\])*(?: : (\d+))?$", decl)
+            if name and name[1] != "__vfptr":
+                fields.setdefault(name[1], (int(m[1], 16), int(m[3], 16), int(m[2] or 0), int(name[2] or 0), decl))
+        elif m := re.match(r"  // .+ : base (.+), at 0x([0-9a-f]+), size", line):
+            bases.append((int(m[2], 16), m[1]))
+        elif m := re.match(r"  (\w+) = (-?\d+)$", line):
+            values[m[1]] = int(m[2])
+    return head.split(" ")[0], int(re.search(r"// size 0x([0-9a-f]+)", head)[1], 16), fields, bases, values
 
 
 class Layouts:
-    """Field offsets of any type, from the symbol file. What was looked up is kept on disk."""
+    """Field offsets of any type, from the symbol file."""
 
     def __init__(self):
-        stamp = PROGRAM.stat()
-        self.path = KEEP / f"layouts-{stamp.st_size}-{int(stamp.st_mtime)}.pickle"
-        self.types = pickle.loads(self.path.read_bytes()) if self.path.exists() else {}
-        self.fresh = False
-        self.names = cached("type-names", read_type_names)
+        self.text, self.places = cached("types", read_types)
+        self.types = {}
 
     def _read(self, name):
-        """All types of a name. Asking takes over half a second, so one that is nowhere is not asked for."""
-        self.fresh = True
-        if name not in self.names:
-            return []
-        got = subprocess.run([tool(), "struct", str(PROGRAM.with_suffix(".pdb")), name, "--json"], capture_output=True, text=True, check=True)
-        return [t for t in json.loads(got.stdout) if t["name"] == name]
+        return [type_from(self.text[at:end]) for at, end in self.places.get(name, ())]
 
     def of(self, name):
         if name not in self.types:
-            found = [t for t in self._read(name) if t["size"] and t["kind"] != "enum"]
-            fields = {}
-            for f in found[0]["fields"] if found else ():
-                if f["kind"] == "member":
-                    fields.setdefault(f["name"], (f["offset"], f["size"], f["bit"], f["bits"], f["decl"]))
-            bases = [(f["offset"], f["name"]) for f in found[0]["fields"] if f["kind"] == "base"] if found else []
-            self.types[name] = (found[0]["size"], fields, bases) if found else None
+            found = next((t for t in self._read(name) if t[1] and t[0] != "enum"), None)
+            self.types[name] = found[1:4] if found else None
         if self.types[name] is None:
             raise Unanswered(f"the symbol file has no layout for {name}")
         return self.types[name]
@@ -111,8 +130,7 @@ class Layouts:
     def enum(self, name):
         key = "enum " + name
         if key not in self.types:
-            found = [t for t in self._read(name) if t["kind"] == "enum"]
-            self.types[key] = {v["name"]: v["value"] for v in found[0]["values"]} if found else {}
+            self.types[key] = next((t[4] for t in self._read(name) if t[0] == "enum"), {})
         return self.types[key]
 
     def known(self, name):
@@ -138,16 +156,6 @@ class Layouts:
                 if not bits:
                     break
         return best
-
-    def save(self):
-        if self.fresh:
-            KEEP.mkdir(parents=True, exist_ok=True)
-            part = self.path.with_suffix(f".{os.getpid()}")
-            # Others asking at the same time have learned other types.
-            known = pickle.loads(self.path.read_bytes()) if self.path.exists() else {}
-            part.write_bytes(pickle.dumps(known | self.types))
-            part.replace(self.path)
-            self.fresh = False
 
 
 def bits(v):
@@ -194,6 +202,8 @@ class Ark:
         uc.mem_map(TRAPS, TRAPS_SIZE)
         uc.mem_map(THREAD, 0x4000)
         uc.mem_map(MOVED, 0x1000)
+        uc.mem_map(SCRIPTS, SCRIPTS_SIZE)
+        self.scripts_end = SCRIPTS
         self.moved = []
         uc.mem_write(TRAPS, b"\xc3" * TRAPS_SIZE)
         # gs: the thread block, whose +0x58 lists each module's thread-local memory.
@@ -215,9 +225,10 @@ class Ark:
         self.set_globals = bytearray(self.unset_to - self.unset_from)
         self.top = HEAP + 0x1000
         self.filled = bytearray(HEAP_SIZE)
-        self.objects, self.lasting, self.lasting_kinds = [], [], {}
+        self.objects, self.lasting, self.lasting_kinds, self.noted = [], [], {}, {}
         self.kept = HEAP + HEAP_SIZE
         self.registered, self.watchers = 0, []
+        self.make_default, self.default_at = None, self.layouts.field("UClass", "ClassDefaultObject")[0]
         self.watching = [uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)]
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.unset_from, end=self.unset_to - 1)
         self.heap_watch = [self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)]
@@ -227,7 +238,7 @@ class Ark:
         self.initialisers = cached("initialisers", self._initialisers)
         self.initialised = set()
         self.class_pointers = cached("class-pointers-by-owner", self._class_pointers)
-        self.class_flags = cached("class-flags-and-casts-of-all", self._class_flags)
+        self.class_flags = cached("class-flags-and-casts-of-every", self._class_flags)
         self.class_kept_at = {BASE + rva: kind for kind, places in self.class_pointers.items() for rva in places}
         for places in self.class_pointers.values():
             for rva in places:
@@ -267,6 +278,16 @@ class Ark:
             mangled = [m for *_, m in self.by_name.get(name, [])]
             raise KeyError(f"{name}: {len(found)} addresses {mangled[:6]}")
         return found.pop()
+
+    def table_of(self, kind):
+        """The virtual functions of a class. One that also has interfaces has several lists, and its own bears its engine parent's name."""
+        head = f"??_7{kind}@@6B"
+        if head + "@" in self.by_mangled:
+            return self.by_mangled[head + "@"]
+        own = [rva for name, rva in self.by_mangled.items() if name.startswith(head) and not re.match("I[A-Z]", name[len(head):])]
+        if len(own) != 1:
+            raise Unanswered(f"{len(own)} lists of the virtual functions of {kind}")
+        return own[0]
 
     def name_of(self, address):
         import bisect
@@ -358,7 +379,7 @@ class Ark:
                         break
                     held = {k: v for k, v in held.items() if k[0] == "[" or k in ("rbx", "rbp", "rsi", "rdi", "r12", "r13", "r14", "r15")}
                     held["rax"] = int(to, 16) if to.startswith("0x") else None
-                elif op.mnemonic == "mov":
+                elif op.mnemonic in ("mov", "movabs"):
                     held[to] = int(value, 0) if value[0].isdigit() else held.get(value)
                     if to[:4] != "[rsp" and (k := next((k for end, k in written.items() if to.endswith(end)), None)):
                         held[k] = held[to]
@@ -371,7 +392,7 @@ class Ark:
             else:
                 continue
             if None not in (flags := held.get("[rsp + 0x20]"), cast := held.get("[rsp + 0x28]")):
-                found[name[26:-1]] = flags, self._call(cast, (), "int") if cast > BASE else cast
+                found[name[26:-1]] = flags, self._call(cast, (), "int") if BASE < cast < BASE + self.sections[0][1] + self.sections[0][2] else cast
         return found
 
     def trace(self):
@@ -523,8 +544,6 @@ class Ark:
     def _watch_memory(self, kind, handler, begin, end):
         """What `hook_add` does, without the two calls it puts around each of ours: ARK touches this memory tens of millions
         of times, and those calls took most of the time."""
-        import ctypes
-        from unicorn.unicorn_py3 import unicorn as inside
         uc, filled = self.uc, self.filled
         reads = kind == U.UC_HOOK_MEM_READ
 
@@ -541,15 +560,36 @@ class Ark:
                 if uc._hook_exception is None:
                     uc._hook_exception = e
                 uc.emu_stop()
+        return self._hook(kind, touched, begin, end)
 
+    def _hook(self, kind, touched, begin, end):
+        import ctypes
+        from unicorn.unicorn_py3 import unicorn as inside
         # The emulator keeps only the address of this, so it has to live as long as the emulator does.
         kept = inside.HOOK_MEM_ACCESS_CFUNC(touched)
         self.watchers.append(kept)
         hook = ctypes.c_size_t()
-        status = inside.uclib.uc_hook_add(uc._uch, ctypes.byref(hook), kind, ctypes.cast(kept, ctypes.c_void_p), None, ctypes.c_uint64(begin), ctypes.c_uint64(end))
+        status = inside.uclib.uc_hook_add(self.uc._uch, ctypes.byref(hook), kind, ctypes.cast(kept, ctypes.c_void_p), None, ctypes.c_uint64(begin), ctypes.c_uint64(end))
         if status != U.UC_ERR_OK:
             raise U.UcError(status)
         return hook.value
+
+    def follow_scripts(self, stepped):
+        """Tells `stepped(address)` of every read of a script's bytecode."""
+        def touched(_, access, address, size, value, key):
+            try:
+                stepped(address)
+            except BaseException as e:  # noqa: BLE001 - raised by `call` once the emulator has stopped
+                self._stop(e if isinstance(e, Unanswered) else Unanswered(f"following a script: {e!r}"))
+        self._hook(U.UC_HOOK_MEM_READ, touched, SCRIPTS, SCRIPTS + SCRIPTS_SIZE - 1)
+
+    def script_memory(self, code):
+        at = self.scripts_end
+        self.scripts_end += (len(code) + 0x1F) & ~0xF
+        if self.scripts_end > SCRIPTS + SCRIPTS_SIZE:
+            raise Unanswered("out of memory for scripts")
+        self.uc.mem_write(at, bytes(code))
+        return at
 
     def _read_global(self, uc, access, address, size, value, _):
         at = address - self.unset_from
@@ -583,6 +623,10 @@ class Ark:
     def _read_heap(self, uc, access, address, size, value, _):
         at = address - HEAP
         if self.filled[at] and self.filled[at + size - 1]:
+            return
+        # What a class's objects start from is made when somebody first looks at it.
+        if self.make_default and (cls := address - self.default_at) in self.class_names:
+            self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}"))
             return
         self._stop(Unanswered(f"read of {self.label(address)}, which nothing filled, by {self.where()}"))
 
@@ -626,6 +670,7 @@ class Ark:
         if zero:
             self.filled[at - HEAP:at - HEAP + size] = b"\1" * size
         (self.lasting if keep else self.objects).append((at, size, kind, note))
+        self.noted[at] = note
         if keep:
             self.lasting_kinds[at] = kind
         return at
@@ -758,6 +803,9 @@ class Ark:
             except UnsetGlobal as e:
                 self._start_over(*start)
                 self._initialise(e)
+            except UnmadeDefault as e:
+                self._start_over(*start)
+                self.make_default(e.cls)
             finally:
                 inner, (self.journal, self.began) = self.journal or {}, waiting
                 if self.journal is not None:
@@ -874,6 +922,14 @@ class Ark:
         if returns == "i32":
             return struct.unpack("<i", struct.pack("<I", value & 0xFFFFFFFF))[0]
         return value
+
+
+class UnmadeDefault(Unanswered):
+    """A read of a class's default object, which `make_default(class)` then makes."""
+
+    def __init__(self, cls, text):
+        super().__init__(text)
+        self.cls = cls
 
 
 class UnsetGlobal(Unanswered):

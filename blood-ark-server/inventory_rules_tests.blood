@@ -115,3 +115,18 @@ test "a mod's own bench opens, takes, makes and gives by what its class says" {
         assert door != ITEM_NONE && srv.may_make_for(0u64, bench, door)
     }
 }
+
+@tag("game-files")
+test "an item outside the built-in list builds what its class names, ARK's own and a mod's" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Builder")
+        let items = ["PrimalItemStructure_GasCollector_C", "PrimalItemStructure_SPlusCraftingStation_C"]
+        for k in 0..items.len() {
+            let kind = srv.load_item_class(items[k])
+            assert kind != ITEM_NONE
+            let named = class_name_of(package_of_class_path(srv.item_settings(kind).text("StructureToBuild")))
+            let built = srv.structure_of_item(kind)
+            assert built != STRUCT_NONE && built == srv.structures.loaded_kind(named)
+        }
+    }
+}
