@@ -1,5 +1,6 @@
 namespace blood_ark_server
 
+@tag("game-files")
 test "a creature's body holds what its class leaves, as good as ARK makes it, and nothing where ARK leaves nothing" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("Bodies", "TheIsland", 17799u16, spawn_dino_herd(1u64))
