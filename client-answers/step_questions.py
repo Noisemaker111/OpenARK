@@ -24,7 +24,9 @@ class Steps:
     """Listens to ARK's functions while effects play."""
 
     def __init__(self, a, wanted):
-        self.a, self.sums, self.unheard, self.kinds = a, {}, {}, {}
+        self.a, self.said, self.unheard, self.kinds = a, [], {}, {}
+        # A tick that starts over takes back what was heard of it.
+        a.notes.append(self.said)
         of = collections.defaultdict(list)
         for name in wanted:
             # Two that do the same are one in the program: whose it is, the object it is called for says.
@@ -51,12 +53,8 @@ class Steps:
         def heard(asked, number, word):
             owner, particle, name = asked
             stride = a.get(owner, EMITTER, "ParticleStride")
-            count, total = self.sums.get(name, (0, 0x811C9DC5))
-            if particle:
-                total = add(total, struct.unpack(f"<{stride // 4}I", a.read(particle, stride)))
-            else:
-                total = add(total, self._emitter(owner, stride))
-            self.sums[name] = count + 1, total
+            left = struct.unpack(f"<{stride // 4}I", a.read(particle, stride)) if particle else tuple(self._emitter(owner, stride))
+            self.said.append((name, left))
         return ask, heard
 
     def _emitter(self, at, stride):
@@ -81,14 +79,18 @@ class Steps:
         P.load(a, effect)
         world.seen_from(EYE)
         P.roll(a, SEED)
-        self.sums = {}
+        self.said.clear()
         component = world.play(templates, effect, PLACE, TURN, SIZE)
         for n in range(TAKEN[-1]):
             world.stand(component, [p + s * n for p, s in zip(PLACE, STEP)], TURN, SIZE)
             world.tick(component, SECONDS)
             if not world.going(component):
                 break
-        return self.sums
+        sums = {}
+        for name, left in self.said:
+            count, total = sums.get(name, (0, 0x811C9DC5))
+            sums[name] = count + 1, add(total, left)
+        return sums
 
 
 @family("steps")

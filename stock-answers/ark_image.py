@@ -486,6 +486,7 @@ class Ark:
         """Lets calls of an ARK function run as they are. `ask(ark)` reads what matters as one begins, and when it returns
         `heard(asked, number, word)` is told that and the answer, as a float and as a whole number."""
         waiting = []
+        self.notes.append(waiting)
 
         def began(a):
             rsp = self.uc.reg_read(X.UC_X86_REG_RSP)
