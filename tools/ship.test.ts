@@ -155,6 +155,9 @@ describe("GitHub clean release asset verification", () => {
       writeFileSync(join(dir, "OpenARK-v0.1.18.exe"), exeBytes);
       writeFileSync(join(dir, "OpenARK.exe.sha256"), `${exeSha}  OpenARK.exe\n`);
       writeFileSync(join(dir, "OpenARK-v0.1.18.exe.sha256"), `${exeSha}  OpenARK-v0.1.18.exe\n`);
+      writeFileSync(join(dir, "blood-ark-client.exe"), "client");
+      writeFileSync(join(dir, "wgpu_native.dll"), "wgpu");
+      writeFileSync(join(dir, "CLIENT-SHA256SUMS.txt"), `${shaOf("client")}  blood-ark-client.exe\n${shaOf("wgpu")}  wgpu_native.dll\n`);
       writeFileSync(join(dir, "ark-payload.dll"), dllBytes);
       writeFileSync(join(dir, "ark-payload.manifest.json"), manifestBytes);
       writeFileSync(join(dir, "source-commit.txt"), `${sha}\n`);

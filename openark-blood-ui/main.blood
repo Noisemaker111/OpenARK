@@ -712,9 +712,8 @@ priv enum WorkerCmd {
     CheckHostServerStatus { pid: u32 }
     PollHostLog
     SendRconCommand { host: str, port: u16, password: str, command: str, timeout_ms: u64 }
-    LaunchStudioMod { plan: StudioLaunchPlan, dry_run: bool }
     LaunchWorldSlice { plan: WorldSliceLaunchPlan, local_app_data: Option<str>, dry_run: bool }
-    ScanStudioAssets { ark_dir: Option<str>, steam_root: Option<str>, mod_ids: Vec<u64> }
+    ScanStudioAssets { ark_dir: Option<str>, steam_root: Option<str> }
     ValidateWorkshopMod { ark_dir: Option<str>, steam_root: Option<str>, mod_id: u64 }
     RunModPackAudit { plan: AuditPackPlan, ark_dir: Option<str>, steam_root: Option<str> }
     VerifyPatch { ark_dir: str }
@@ -1168,21 +1167,22 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                         }
                         finish_ticket(inbox, tk, INBOX_TAG_RCON, 1u64)
                     }
-                    .LaunchStudioMod { plan, dry_run } => {
-                        let tk = reserve_ticket(inbox, ep)
-                        let res = execute_studio_launch(plan, dry_run)
-                        let _ = ev_sink.try_send(match res { .Ok(t) => .ActionResult { text: t, is_error: false }, .Err(t) => .ActionResult { text: t, is_error: true } })
-                        finish_ticket(inbox, tk, INBOX_TAG_ACTION, 9u64)
-                    }
                     .LaunchWorldSlice { plan, local_app_data, dry_run } => {
                         let tk = reserve_ticket(inbox, ep)
-                        let res = execute_world_slice_launch(plan, local_app_data, dry_run)
+                        let fetching = client_is_pinned() && !plan.client_bin_found && !dry_run
+                        let res = execute_world_slice_launch(mut plan, local_app_data, dry_run)
+                        if fetching && local_app_data is .Some(la) {
+                            let exe = managed_client_exe(la)
+                            if try { std.sys.Fs.exists(exe)? } catch { std.sys.IoError { .. } => false } {
+                                let _ = ev_sink.try_send(.BloodClientReady(DetectedTool { found: true, path: .Some(exe), source: "download" }))
+                            }
+                        }
                         let _ = ev_sink.try_send(.WorldSliceFinished(move res))
                         finish_ticket(inbox, tk, INBOX_TAG_ACTION, 11u64)
                     }
-                    .ScanStudioAssets { ark_dir, steam_root, mod_ids } => {
-                        let items = scan_cooked_studio_assets(ark_dir, steam_root, mod_ids, 120u64)
-                        let _ = ev_sink.try_send(.StudioAssetsReady(move items))
+                    .ScanStudioAssets { ark_dir, steam_root } => {
+                        let scan = scan_studio_library(ark_dir, steam_root)
+                        let _ = ev_sink.try_send(.StudioAssetsReady(move scan))
                     }
                     .ValidateWorkshopMod { ark_dir, steam_root, mod_id } => {
                         let tk = reserve_ticket(inbox, ep)
@@ -1429,15 +1429,12 @@ pub fn run_app(start_page: Page, dry_run_launch: bool) -> u8
                     let _ = cmd_sink.try_send(.PollHostLog)
                 }
             }
-            if std.mem.replace(mut state.pending_studio_launch, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchStudioMod { plan, dry_run: dry_run_launch }) }
             if std.mem.replace(mut state.studio.pending_slice, .None) is .Some(plan) { let _ = cmd_sink.try_send(.LaunchWorldSlice { plan, local_app_data: local_app_data.clone(), dry_run: dry_run_launch }) }
             if std.mem.replace(mut state.studio.pending_open_slice, .None) is .Some(png_path) { if !dry_run_launch { let _ = win_shell_open_uri(png_path) } }
             if std.mem.replace(mut state.studio.pending_validate_mod, .None) is .Some(mod_id) { let _ = cmd_sink.try_send(.ValidateWorkshopMod { ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone(), mod_id }) }
             if state.studio.scan_requested {
                 state.studio.scan_requested = false
-                let mids: Vec<u64> = []
-                for m in state.steam.installed_mods { push_unique_id(mut mids, m.id) }
-                let _ = cmd_sink.try_send(.ScanStudioAssets { ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone(), mod_ids: move mids })
+                let _ = cmd_sink.try_send(.ScanStudioAssets { ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone() })
             }
             if std.mem.replace(mut state.pending_mod_audit, .None) is .Some(plan) { let _ = cmd_sink.try_send(.RunModPackAudit { plan, ark_dir: state.steam.ark_dir.clone(), steam_root: state.steam.steam_root.clone() }) }
 
@@ -1573,7 +1570,6 @@ pub fn main() -> u8 {
         if has_flag(args, "--drive") { return run_drive_cli(args) }
         if has_flag(args, "--dry-run-launch") { return run_dry_run_launch_cli(args) }
         if has_flag(args, "--dry-run-host") { return run_dry_run_host_cli(args) }
-        if has_flag(args, "--dry-run-studio") { return run_dry_run_studio_cli(args) }
         if has_flag(args, "--dry-run-slice") { return run_dry_run_slice_cli(args) }
         if has_flag(args, "--rcon-test") { return run_rcon_test_cli() }
         if has_flag(args, "--verify-live-host") { return run_verify_live_host_cli(args) }

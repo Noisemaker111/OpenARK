@@ -21,7 +21,8 @@ pub const INBOX_TAG_AUDIT: u32 = 12u32
 pub enum BackendEvent {
     SteamReady(SteamDetection)
     LocalToolsReady { client_tool: DetectedTool, server_tool: DetectedTool, studio_tool: DetectedTool }
-    StudioAssetsReady(Vec<CookedAssetItem>)
+    StudioAssetsReady(StudioScan)
+    BloodClientReady(DetectedTool)
     WorldSliceFinished(WorldSliceResult)
     ModValidated(BuiltinModValidation)
     PublicServersReady(Vec<PublicServerRecord>)
