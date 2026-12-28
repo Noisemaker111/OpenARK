@@ -357,6 +357,7 @@ priv fn read_projectile(roots: ArkMapRoots, projectile: str, flight: ShotFlight,
     s.girth = projectile_girth(roots, projectile.clone())
     s.blast_damage = member_f32(body, "WeaponConfig", "ExplosionDamage", 100.0f32)
     s.blast_radius = if s.blast_damage > 0.0f32 { member_f32(body, "WeaponConfig", "ExplosionRadius", 300.0f32) } else { 0.0f32 }
+    s.explodes_on_expiry = read_cooked_class_bool(roots, projectile.clone(), "bExplodeOnLifeTimeEnd") ?? false
     s.speed_max = flight.initial_speed
     s.speed_min = s.speed_max
     s.gravity_scale = flight.gravity
