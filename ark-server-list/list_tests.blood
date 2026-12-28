@@ -104,7 +104,7 @@ test "a part that is only drawn is found from the code, and one with a body is n
     bases.insert("UMeshComponent", "UPrimitiveComponent")
     let parts = Vec.new<StockFunction>()
     let owners = ["UActorComponent", "UPrimitiveComponent", "USkinnedMeshComponent", "ULightComponent"]
-    for i in 0..owners.len() { parts.push(StockFunction { name: "${owners[i]}::CreateRenderState_Concurrent", address: 0u64, file: "", line: 1u64, lines: 1u64 }) }
+    for i in 0..owners.len() { parts.push(StockFunction { name: "${owners[i]}::CreateRenderState_Concurrent", address: 0u64, file: "", line: 1u64, lines: 1u64, is_method: false }) }
     let found = drawn_in_code(parts, bases)
     assert(found == ["ULightComponent"])
     assert(!screen_reason(bases, "UPointLightComponent").is_empty())
@@ -119,7 +119,7 @@ test "a server never makes an effect, but makes a buff, which decides for itself
     bases.insert("APrimalBuff_Grappled", "APrimalBuff")
     let functions = Vec.new<StockFunction>()
     let owners = ["APrimalEmitterSpawnable", "APrimalBuff"]
-    for i in 0..owners.len() { functions.push(StockFunction { name: "${owners[i]}::TemplateAllowActorSpawn", address: 0u64, file: "", line: 1u64, lines: 1u64 }) }
+    for i in 0..owners.len() { functions.push(StockFunction { name: "${owners[i]}::TemplateAllowActorSpawn", address: 0u64, file: "", line: 1u64, lines: 1u64, is_method: false }) }
     let deciders = own_spawn_rules(functions)
     assert(!unmade_reason(bases, deciders, "APrimalEmitterSpawnable").is_empty() && !unmade_reason(bases, deciders, "AFlash").is_empty())
     assert(unmade_reason(bases, deciders, "APrimalBuff").is_empty() && unmade_reason(bases, deciders, "APrimalBuff_Grappled").is_empty() && unmade_reason(bases, deciders, "AEmitter").is_empty())

@@ -96,6 +96,8 @@ pub fn write_content(dir: str, move entries: Vec<ContentEntry>, gone: Vec<LeftOu
         if package != open { scripts.push_str("@$package\t${e.native}\t${e.from}\n"); open = package.clone() }
         scripts.push_str("${e.key[at + 2u64..e.key.len()]}\t${std.text.join(ids, " ")}${if e.is_event { "\te" } else { "" }}\n")
     }
+    // The classes the values belong to, which a creature's parts are of.
+    for i in 0..names.len() { let at = names[i].find("::") catch { NotFound => continue }; let _ = used.insert(names[i][0u64..at].clone()) }
     let reasons = dropped.keys_view()
     for i in 0..reasons.len() { scripts.push_str("-\t${reasons[i]}\t${dropped.lookup(reasons[i]) ?? 0u64}\n") }
     let kinds = std.bytes.Bytes.new()
