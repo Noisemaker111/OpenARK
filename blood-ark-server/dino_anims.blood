@@ -41,6 +41,8 @@ pub struct DinoAnimFacts {
     /// It cheers in the air as well, and in the water.
     pub cheers_flying: bool
     pub swims: bool
+    /// The montages it neither moves, turns nor attacks during, and for how many seconds of each.
+    pub holding: Vec<(str, f32)>
 }
 
 /// What one creature last did.
@@ -96,7 +98,28 @@ pub fn read_dino_anims(roots: ArkMapRoots, package: str) -> Option<DinoAnimFacts
         tames_awake: chain_bool(body, "bSupportWakingTame", false),
         cheers_flying: chain_bool(body, "bIsFlyerDino", false) && !chain_bool(body, "bRiderJumpTogglesFlight", false),
         swims: chain_bool(body, "bIsWaterDino", false),
+        holding: holding_montages(roots, body),
     })
+}
+
+/// Each montage in `AnimationsPreventInput` with the seconds it holds its creature: until only its blend-out is left.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AnimationPreventsInput (0x00500780), UAnimInstance::Montage_IsPlaying (0x027cfdb0) (SequenceLength - Position) / (PlayRate * RateScale) over BlendOutTime
+priv fn holding_montages(roots: ArkMapRoots, body: Vec<ChainLink>) -> Vec<(str, f32)> needs { std.sys.Fs } {
+    let out = Vec.new<(str, f32)>()
+    let listed = chain_packages(body, "AnimationsPreventInput")
+    for k in 0..listed.len() {
+        if listed[k].is_empty() { continue }
+        let m = montage_facts(roots, listed[k], "")
+        if m.lasts > 0.0f32 && m.rate > 0.0f32 { out.push((listed[k].clone(), std.f32.max(m.lasts / m.rate - m.blend_out, 0.0f32))) }
+    }
+    out
+}
+
+/// How long `montage` holds its creature in place, 0 for one that does not.
+/// @derived ShooterGameServer.pdb APrimalCharacter::AnimationPreventsInput (0x00500780) AnimationsPreventInput
+pub fn DinoAnimFacts.holds_for(f: DinoAnimFacts, montage: str) -> f32 {
+    for k in 0..f.holding.len() { if f.holding[k].0 == montage { return f.holding[k].1 } }
+    0.0f32
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay class defaults
@@ -126,10 +149,12 @@ pub fn DinoAnimFacts.startle_for(f: DinoAnimFacts, on_left: bool, flying: bool, 
     if on_left && !f.startled_left.is_empty() { f.startled_left.clone() } else { f.startled.clone() }
 }
 
-/// Shows `montage` on creature `i` to every client that has it.
+/// Shows `montage` on creature `i` to every client that has it, and holds it in place for as long as that montage does.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PlayAnimEx (0x004f2a80) bReplicate, ClientPlayAnimation NetMulticast
 fn ArkServer.show_dino_anim(mut srv: ArkServer, i: u64, montage: str, to_owner: bool) {
     if montage.is_empty() { return }
+    let species = srv.gameplay.species_id[i].to_u64()
+    if species < srv.dino_anims.facts.len() && srv.dino_anims.facts[species] is .Some(f) { srv.gameplay.anim_holds[i] = f.holds_for(montage) }
     srv.note_play(i, montage, false, false)
     let guid = srv.montage_guid(montage)
     for q in 0..srv.peers.len() {

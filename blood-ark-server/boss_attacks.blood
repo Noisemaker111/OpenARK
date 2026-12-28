@@ -98,11 +98,12 @@ pub struct MontageFacts {
     pub event_lasts: f32
     pub lasts: f32
     pub rate: f32
+    pub blend_out: f32
 }
 
-/// @derived cooked UAnimMontage SequenceLength, RateScale, Notifies[NotifyName, DisplayTime, Duration]
+/// @derived cooked UAnimMontage SequenceLength, RateScale, BlendOutTime, Notifies[NotifyName, DisplayTime, Duration]; ShooterGameServer.pdb InternalConstructor<UAnimMontage> (0x02d448a0) BlendOutTime 0.25
 fn montage_facts(roots: ArkMapRoots, montage: str, event: str) -> MontageFacts needs { std.sys.Fs } {
-    let out = MontageFacts { event_at: -1.0f32, event_lasts: 0.0f32, lasts: 0.0f32, rate: 1.0f32 }
+    let out = MontageFacts { event_at: -1.0f32, event_lasts: 0.0f32, lasts: 0.0f32, rate: 1.0f32, blend_out: 0.25f32 }
     let .Some((raw, pkg)) = open_cooked_package(roots, montage) else { return out }
     for i in 0..pkg.exports.len() {
         if import_object_name(pkg, pkg.exports[i].class_index) != "AnimMontage" { continue }
@@ -112,6 +113,7 @@ fn montage_facts(roots: ArkMapRoots, montage: str, event: str) -> MontageFacts n
             let name = pkg.name(p.name)
             if name == "SequenceLength" { out.lasts = cooked_f32(p.value) ?? 0.0f32 }
             if name == "RateScale" { out.rate = cooked_f32(p.value) ?? 1.0f32 }
+            if name == "BlendOutTime" { out.blend_out = cooked_f32(p.value) ?? 0.25f32 }
             if name != "Notifies" { continue }
             let .Array { items } = p.value else { continue }
             for k in 0..items.len() {

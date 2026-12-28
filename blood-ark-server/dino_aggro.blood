@@ -45,6 +45,8 @@ pub const ATTACK_SPARES_WILD: u32 = 16384
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoMeleeState::CanUseState bCanAttackWhileFlying
 pub const ATTACK_NOT_FLYING: u32 = 131072u32
 pub const ATTACK_HOLDS_FACING: u32 = 65536
+/// `bAllowWhenAnimationPreventsInput`: begins even while an animation holds its creature in place.
+pub const ATTACK_THROUGH_ANIMS: u32 = 262144
 
 /// Cooked `AttackStateTypeClass` families the server runs beside the plain swing.
 /// @derived ShooterGameServer.pdb UPrimalAIStateDinoSpiderRangedWebState, UPrimalAIStateDinoSpiderRangedAcidState, UPrimalAIStateDinoSpiderMinions
@@ -357,6 +359,7 @@ pub fn read_ai_attacks(roots: ArkMapRoots, body: Vec<ChainLink>) -> ([AttackSpec
                 a.special = special_of(state_class)
             }
             else if name == "bSkipOnFlyers" && on { a.flags = a.flags | ATTACK_SKIP_FLYERS }
+            else if name == "bAllowWhenAnimationPreventsInput" && on { a.flags = a.flags | ATTACK_THROUGH_ANIMS }
             else if name == "bAttackStopsMovement" && on { a.flags = a.flags | ATTACK_HOLDS_STILL }
             else if name == "bAttackStopsMovementAllowFalling" && on { a.flags = a.flags | ATTACK_HOLDS_FALLING }
             else if name == "bSkipUntamed" && on { a.flags = a.flags | ATTACK_SKIP_UNTAMED }
@@ -472,7 +475,7 @@ fn start_special(mut gp: ActorGameplay.SoA, i: u64, k: u64, mode: u8, tick_num: 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
 @budget(max_heap_allocs: 0)
 priv fn may_choose(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, target: u64, k: u64) -> bool {
-    !(actors.kind[target] == KIND_FLYER && (gp.ai[i].attacks[k].flags & ATTACK_SKIP_FLYERS) != 0u32) && gp.attack_weight[i][k] != 0.0f32
+    !(actors.kind[target] == KIND_FLYER && (gp.ai[i].attacks[k].flags & ATTACK_SKIP_FLYERS) != 0u32) && !held_from(gp, i, k) && gp.attack_weight[i][k] != 0.0f32
 }
 
 /// `i` and `target` as `i` weighs its attacks.
@@ -496,7 +499,7 @@ pub fn special_swing(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, 
     if gp.picked[i] != 0u8 {
         let k = gp.picked[i].to_u64() - 1u64
         let a = gp.ai[i].attacks[k]
-        if a.special == SPECIAL_NONE || !faces_for(actors, i, target, a) { return false }
+        if a.special == SPECIAL_NONE || held_from(gp, i, k) || !faces_for(actors, i, target, a) { return false }
         gp.picked[i] = 0u8
         start_special(mut gp, i, k, actors.mode[i], tick_num)
         return true
@@ -512,6 +515,13 @@ pub fn special_swing(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, 
     let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
     if choose_attack(ai.weighing(gp.attack_weight[i]), ready, scene_of(actors, gp, i, target, distance), roll) is .Some(k) { gp.picked[i] = k.to_u8() + 1u8 }
     false
+}
+
+/// Whether an animation keeps `i` from beginning attack `k` now.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanAttack (0x0060cc40) AnimationPreventsInput, FDinoAttackInfo bAllowWhenAnimationPreventsInput
+@budget(max_heap_allocs: 0)
+fn held_from(gp: ActorGameplay.SoA, i: u64, k: u64) -> bool {
+    gp.anim_holds[i] > 0.0f32 && (gp.ai[i].attacks[k].flags & ATTACK_THROUGH_ANIMS) == 0u32
 }
 
 /// Turns `i` on `target`, feeding the aggro list the way taking and dropping a target does.
@@ -632,7 +642,7 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
         return false
     }
     let k = gp.picked[i].to_u64() - 1u64
-    if !faces_for(actors, i, target, gp.ai[i].attacks[k]) { return false }
+    if held_from(gp, i, k) || !faces_for(actors, i, target, gp.ai[i].attacks[k]) { return false }
     gp.picked[i] = 0u8
     if gp.ai[i].attacks[k].special != SPECIAL_NONE {
         start_special(mut gp, i, k, actors.mode[i], tick_num)
