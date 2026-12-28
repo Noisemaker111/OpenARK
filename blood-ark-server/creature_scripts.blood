@@ -3,8 +3,8 @@
 /// and what it changes in the values its class sends goes to everyone who sees the creature.
 namespace blood_ark_server
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) calls BPDinoPostBeginPlay
-/// @runs APrimalDinoCharacter::BPDinoPostBeginPlay APrimalDinoCharacter::UserConstructionScript
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) calls BPDinoPostBeginPlay when bUseBPDinoPostBeginPlay
+/// @runs APrimalDinoCharacter::BPDinoPostBeginPlay
 priv const STARTS: str = "BPDinoPostBeginPlay"
 /// @derived ShooterGameServer.pdb AActor::Tick calls ReceiveTick
 /// @runs APrimalDinoCharacter::ReceiveTick
@@ -94,7 +94,11 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     let failed: Option<str> = try {
         rt.load_class_chain(roots, SURVIVOR_PAWN)?
         rt.load_class_chain(roots, package)?
-        if asks { rt.load_with_needs(roots, mind)? } else { rt.load_class_chain(roots, mind)? }
+        rt.load_class_chain(roots, mind)?
+        let begins: [str; 2] = [class.clone(), class_name_of(mind)]
+        // What a script makes or asks about has to be here when it does.
+        if rt.host.class_starts(begins[0]) || rt.has_script(begins[0], STARTS) { rt.load_with_needs(roots, package)? }
+        if asks || rt.host.class_starts(begins[1]) { rt.load_with_needs(roots, mind)? }
         attacks = rt.asked_attacks(roots, body)?
         .None
     } catch { BpRuntimeError { detail } => .Some(detail) }
@@ -105,7 +109,9 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     let moments = rt.host.creature_has_moments(class)
     let sends = srv.script_values.species[slot].is_some() && rt.has_script(class, STARTS)
     let born_with = chain_packages(body, "DefaultBuffs")
-    let starts = moments || sends || !born_with.is_empty()
+    let starts = moments || sends || !born_with.is_empty() || rt.has_script(class, STARTS) || rt.host.class_starts(class) || rt.host.class_starts(controller)
+    let _ = rt.host.ready_start(class)
+    let _ = rt.host.ready_start(controller)
     let ticks = sends && rt.has_script(class, TICKS)
     let rings = rt.has_script(class, "BPTimerServer")
     let hurt = chain_mark(body, "bUseBPAdjustDamage", false) && rt.has_script(class, "BPAdjustDamage")
@@ -169,9 +175,11 @@ fn CreatureScripts.keep_saved(mut s: CreatureScripts, key: u64, species: u64, sa
 
 /// Starts creature `ai`'s script, unless it has none or has started.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay (0x00679a50) calls BPDinoPostBeginPlay
+/// @runs APrimalDinoCharacter::UserConstructionScript APrimalDinoCharacter::BPPostInitializeComponents APrimalDinoCharacter::ReceiveBeginPlay
+/// @runs APrimalDinoAIController::UserConstructionScript APrimalDinoAIController::BPPostInitializeComponents APrimalDinoAIController::ReceiveBeginPlay
 fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
     let slot = srv.gameplay.species_id[ai].to_u64()
-    let class = match srv.creature_scripts.species.get_view(slot) { .Some(kind) => if kind.starts { kind.class.clone() } else { return }, .None => return }
+    match srv.creature_scripts.species.get_view(slot) { .Some(kind) => { if !kind.starts { return } }, .None => return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let at = srv.script_body(mut rt, ai)
     let born_with = Vec.new<str>()
@@ -179,12 +187,13 @@ fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) needs { std.sys.
         srv.creature_scripts.bodies[at].started = true
         if srv.creature_scripts.species.get_view(slot) is .Some(kind) { for k in 0..kind.born_with.len() { born_with.push(kind.born_with[k].clone()) } }
         let object = srv.creature_scripts.bodies[at].object
-        let failed: Option<str> = try {
-            rt.construct(object, class)?
-            if rt.has_script(class, STARTS) { let _ = rt.call_function(object, STARTS, Vec.new<blood_ark_bpvm.Value>())? }
-            .None
-        } catch { BpRuntimeError { detail } => .Some(detail) }
-        if failed is .Some(detail) { srv.not_1to1("bp:$class", detail) }
+        let mind = srv.creature_scripts.bodies[at].controller
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SpawnDefaultController (0x006981e0): its controller comes after it
+        if rt.host.begin_life(object) {
+            let _ = rt.host.begin_life(mind)
+            let _ = rt.host.raise_if(object, "bUseBPDinoPostBeginPlay", STARTS, [])
+        }
+        srv.tell_script_faults(mut rt)
         if srv.gameplay.is_tamed[ai] != 0u8 { rt.host.creature_tamed(object, false) }
         // Whoever this opens for reads it from the opening.
         let _ = srv.take_script_changes(rt, at)

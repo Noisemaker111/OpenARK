@@ -199,6 +199,16 @@ priv fn read_ref_skeleton(pkg: Ue4Package, mut r: SkelReader, data: [u8]) -> Vec
     bones
 }
 
+/// The bones of a cooked `USkeleton`, each where it rests on its parent.
+/// @derived ShooterGame.pdb USkeleton::Serialize
+fn skeleton_bones(data: [u8]) -> Vec<SkelBone> fails { Ue4Error } {
+    let pkg = parse_package(data)?
+    let .Some(at) = pkg.find_export_of_class("Skeleton") else { fail uerr("package has no Skeleton export") }
+    let ex = pkg.exports[at]
+    let r = SkelReader.at(skip_uobject_header(pkg, data, ex)?, ex.serial_offset + ex.serial_size)
+    read_ref_skeleton(pkg, mut r, data)?
+}
+
 priv fn find_chunk_for_vertex(chunks: [SkelChunk], vert_idx: u64) -> Option<u64> {
     for i in 0..chunks.len() {
         if vert_idx >= chunks[i].base && vert_idx < chunks[i].end {

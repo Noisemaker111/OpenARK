@@ -918,6 +918,7 @@ pub fn call_primal_thunk(
             if arg_at(args, 5).as_object() is .Some(inst) {
                 host_set_prop_quiet(mut host, spawned, "Instigator", .Object(.Some(inst)))
             }
+            let _ = host.begin_life(spawned)
             .Some(.Object(.Some(spawned)))
         }
         "netsetfacialhairpercent" | "netsetheadhairpercent" => {

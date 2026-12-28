@@ -713,6 +713,8 @@ pub struct TraceEntry {
 pub struct MemoryHost {
     priv next_id: u64
     pub classes: Map<str, ClassDef>
+    /// What a new object of a class starts with, its bases' values first. Only `register_class` changes a class's own.
+    starts: Map<str, Vec<PropertyEntry>>
     pub objects: Map<u64, ObjectInstance>
     pub named_objects: Map<str, ObjectId>
     pub structs: Map<str, Vec<StructFieldDef>>
@@ -733,6 +735,7 @@ priv fn memory_host_empty() -> MemoryHost {
     MemoryHost {
         next_id: 1u64,
         classes: Map.new(),
+        starts: Map.new(),
         objects: Map.new(),
         named_objects: Map.new(),
         structs: Map.new(),
@@ -748,21 +751,7 @@ priv fn memory_host_empty() -> MemoryHost {
 }
 
 pub fn MemoryHost.new() -> MemoryHost {
-    let host = MemoryHost {
-        next_id: 1u64,
-        classes: Map.new(),
-        objects: Map.new(),
-        named_objects: Map.new(),
-        structs: Map.new(),
-        functions: [],
-        compiles_when_called: false,
-        sources: [],
-        uncompiled: Map.new(),
-        localized_strings: Map.new(),
-        print_log: [],
-        trace_log: [],
-        fail_on_assert: true,
-    }
+    let host = memory_host_empty()
     host.register_struct("Vector", [
         StructFieldDef { name: "X", is_array: false },
         StructFieldDef { name: "Y", is_array: false },
@@ -815,6 +804,7 @@ pub fn MemoryHost.register_struct(mut host: MemoryHost, name: str, move fields: 
 
 pub fn MemoryHost.register_class(mut host: MemoryHost, move def: ClassDef) {
     let key = ascii_lower(def.name)
+    host.starts = Map.new()
     host.classes.insert(move key, move def)
 }
 
@@ -845,7 +835,7 @@ pub fn MemoryHost.add_blueprint_function(mut host: MemoryHost, class_name: str, 
     fn_id
 }
 
-priv fn class_super_lower(host: MemoryHost, cls_key: str) -> Option<str> {
+fn class_super_lower(host: MemoryHost, cls_key: str) -> Option<str> {
     let .Some(def) = host.classes.get_view(cls_key) else { return .None }
     let sc = def.super_class.clone()
     match sc {
@@ -854,13 +844,11 @@ priv fn class_super_lower(host: MemoryHost, cls_key: str) -> Option<str> {
     }
 }
 
-pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str) -> ObjectId {
-    let oid = ObjectId { id: host.next_id }
-    host.next_id += 1
-
+/// The values a new object of a class has.
+priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
     // Collect inheritance chain (derived -> base), then apply defaults base -> derived.
     let chain: Vec<str> = []
-    let cur: Option<str> = .Some(ascii_lower(class_name))
+    let cur: Option<str> = .Some(key.clone())
     while cur is .Some(c) && chain.len() < 64 {
         if host.classes.contains(c) {
             chain.push(c.clone())
@@ -881,6 +869,16 @@ pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str)
             }
         }
     }
+    props
+}
+
+pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str) -> ObjectId {
+    let oid = ObjectId { id: host.next_id }
+    host.next_id += 1
+
+    let key = ascii_lower(class_name)
+    if !host.starts.contains(key) { host.starts.insert(key.clone(), starts_with(host, key)) }
+    let props = host.starts.lookup(key) ?? []
 
     host.named_objects.insert(ascii_lower(name), oid)
     host.objects.insert(oid.id, ObjectInstance {

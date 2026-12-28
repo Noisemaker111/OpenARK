@@ -10,7 +10,7 @@ The second half of a session that comes back (`<scene>-take1-after`, whose `afte
 A player who closed their connection in the recording closes it here at the same moment, so the world goes on without them.
 As many worlds and sessions play at once as the machine has cores and memory for.
 `bun truth/record.ts stage <scene> ...` swaps a scene for its new recordings.
-A replayed player joins a world that has been up as long as the recorded one had, and takes as long to load the map.
+A replayed player joins a world that has been up as long as the recorded one had, and takes as long to load the map. Creatures roam by chance, so they shoot at a creature where it is, and walk up to one that is out of reach from the recorded spot; the places of those bent moves are not judged.
 It answers each packet as late as the recorded player answered one sent then.
 A session that loses packets on the scoring machine is played again (the score line says how many were); after three tries there is no score, only the reason.
 The replay goes into this checkout's server and compares every message by feature: what the world shows, what it says about itself from first to last, where the player is at every move, and every value of every answer, decimals and items included.
@@ -40,13 +40,14 @@ In a T3 box run `bash tools/server-box.sh` instead, with the same arguments: the
 
 ## Everything the real server does
 
-Everything the real server does, and which of it the Blood server has: `blood run ark-server-list -- match [--missing] [--families]`, from this checkout's source in under a second.
+Everything the real server does, and which of it the Blood server has: `blood run ark-server-list -- match [--missing] [--families] [--starts]`, from this checkout's source in under a second. `--starts` ranks the events nothing raises yet by how many scripts each would start.
 `bash tools/ark-server-list.sh` makes the list anew in under a minute from ARK's own program, decompiled code and cooked content (the first run fetches 17 GB).
 A program makes it, never a hand: calls both ways by the flags they are registered with, values kept in step with clients (`GetLifetimeReplicatedProps`), timed updates (ticks and the function each timer fires), every creature, item, structure, buff, engram and so on with the values it sets that the server's code reads, each such value once (`setting`), and every Blueprint function the server runs; mods the same way, under `mods:`.
 What no player can reach is left out by a rule read from the code (`content.blood`, `list.blood`), printed with its count and reason.
+After changing such a rule, `blood run ark-server-list -- relist <decompiled server folder> <server-types.txt>` puts the kept list under it in seconds, without ARK's 17 GB; it can only take away, so a rule that was too wide needs the list made anew.
 An entry is *missing*, *present but unproven*, or *exact*. A call or value is present when our code compares, sends or fills that name; a timed update when a `@derived` line cites the stock function; a creature or item when we read every value it sets; a script when a `/// @runs Class::Event` line where our server starts it says so (`@runs mods ...` when only a mod's) and we have each native function it calls.
 Write that line when you start another event.
-Only the answers of ARK's own functions make an entry exact (`verdicts.tsv`, written by `bash tools/stock-answers.sh`).
+Only the answers of ARK's own functions make an entry exact (`verdicts.tsv` for a call or timed update, `verdicts-by-value.tsv` for a thing and a setting, both written by `bash tools/stock-answers.sh`; the rule is in `docs/stock-answers.md`).
 Present is never done.
 `match --families` groups what is missing into families a builder can take, those that touch the most of the base game first;
 `functions.tsv` orders ARK's functions by how many entries each decides.

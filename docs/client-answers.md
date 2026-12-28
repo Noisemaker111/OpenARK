@@ -85,13 +85,29 @@ right (`anim_files.blood`) is asked with the files themselves:
 client animation-files <Content folder> client-answers/answers/moments.tsv client-answers/answers/montages.tsv
 ```
 
+Family `poses` has ARK pose every bone of every sequence at five moments of it, from the sequence's own file
+(`bash tools/pose-files.sh`: 0.8 GB, seconds, once): `UAnimSequence::GetAnimationPose`, on a body with just the bones of the
+skeleton it was made on, at rest where that rests. An answer is three numbers a moment: how the bones are turned, where they are and how large, each number times
+a weight of its own, as a part of all of them together. So a bone that is off by a millionth of all is not seen, and one that is
+off by more is. Sequences that are laid over another pose (`adds`) are asked as what they lay over it. Not asked: bodies with other
+proportions than the skeleton's, root motion, and how poses are blended. Ours is `anim_pose_at` (`blood-ark-client/ue4_anim.blood`),
+which every body in the picture is posed with. Two films of the ending are too large to take apart (`%!`).
+
+```
+bash tools/client-answers.sh UAnimSequence::GetAnimationPose   # every pose, 20 seconds
+bash tools/client-answers.sh ask poses                         # asks ARK again, 90 seconds on 4 cores
+```
+
 ## Sounds
 
 `bash tools/sound-files.sh` reads what every cue, wave and sound class of the game says into `~/.cache/openark/sounds`
 (three minutes, once; `ask cues` needs it). The game has 5,872 cues but only 493 different trees of sound nodes: ARK plays
 each of those for some seconds, with its own numbers, from another distance each time, with waves that end and a second
-start, and answers with every wave that is heard. A `%=` line of `answers/cues.tsv` names the cues one answer proves; the
-list counts those as exact, one by one. An answer is asked with the cue's numbers in it; that our client also reads the
+start, and answers with every wave that is heard. The 21,183 waves are asked the same way, each played by itself: those that
+say the same of loudness, pitch, repeating, class and distance share an answer. That proves how a wave is played, not the
+samples of its recording, which the free server's files do not hold (family `recordings` asks our decoder), nor its subtitles or
+how it is streamed. A `%=` line of `answers/cues.tsv` names the sounds one answer is about: a cue is
+exact by it, a wave only compared in part. An answer is asked with the cue's numbers in it; that our client also reads the
 files right is asked with the files themselves:
 
 ```
@@ -131,8 +147,13 @@ mod's cue with one is an error with its name.
 
 `client-answers/verdicts.tsv` (not in git) has a line for each number of each function: how many answers are the same,
 differ or could not be asked, and how many of the function's basic blocks the questions went through. A function without
-differences is exact on what was asked and no more. `blood run ark-client-list -- match` counts it as exact. A line whose
-first word is a package (`/Game/...`) is one of the game's own files that the answers prove as a whole.
+differences is exact on what was asked and no more. `blood run ark-client-list -- match` counts it as exact.
+
+A line whose first word is a package (`/Game/...`) is one of the game's own files, and its second the function whose answers
+are about it. That compares one part of the file, not the file: `content_parts` (`ark-client-list/content.blood`) names every
+part there is for each kind (when an animation's moments come, how its bones move), with the functions that compare it, or none
+when nothing asks it yet. A file is exact only when all its parts were compared; until then the list says "compared in part",
+and under the totals how many files each part was compared for. Asking something new of a kind of file adds its function there.
 
 ## Texts
 

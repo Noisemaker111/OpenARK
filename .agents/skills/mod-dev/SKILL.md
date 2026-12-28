@@ -25,7 +25,7 @@ Not there yet: a mod's item is given and held as its stock parent's weapon, but 
 
 - **A mod's code:** one package in `blood-mods/`, built as a library that everything running the mod loads. How it asks the game, and how to add one: `docs/blood-mods.md`.
 - **Assets and previews:** `openark-blood-studio` on real read-only cooked assets: `inspect-uasset <file>`, `render3d <out_dir> --asset <asset>`, `render-ui <uasset> --out <png>`, `validate-mod --mod-id <id>` (also says what the mod runs by itself and whether it may be packed). It is a generic engine for any cooked ARK or mod asset; don't add per-dino or per-mod scenes.
-- **Client UI:** `blood-ark-client/`, built from the real cooked UMG widgets. **Server logic:** `blood-ark-server/`, proven by replaying recordings; live maps stay on stock C++.
+- **Client UI:** `blood-ark-client/`, built from the real cooked UMG widgets. **Server logic:** `blood-ark-server/`, proven by what ARK's own functions answer (`docs/stock-answers.md`); live maps stay on stock C++.
 - **Loop:** `blood test` in the package (the studio is in the root `workspace.blood`, so run it from the repo root).
 
 ## Rust shim loop (maintenance only)

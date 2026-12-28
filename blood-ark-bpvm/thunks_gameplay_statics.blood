@@ -225,7 +225,7 @@ pub fn call_gameplay_statics_thunk(
                     let _ = host.try_set_property(spawned, "Instigator", .Object(.Some(inst)))
                 }
             }
-            host.pending_deferred_spawns.insert(spawned.id, tf)
+            if lower_name == "spawnactor" { let _ = host.begin_life(spawned) } else { host.pending_deferred_spawns.insert(spawned.id, tf) }
             .Some(.Object(.Some(spawned)))
         }
         "finishspawningactor" => {
@@ -235,6 +235,7 @@ pub fn call_gameplay_statics_thunk(
                 if host.is_valid_object(id) {
                     let _ = host.pending_deferred_spawns.remove(id.id)
                     host.set_actor_transform(id, tf)
+                    let _ = host.begin_life(id)
                 }
             }
             .Some(.Object(actor))

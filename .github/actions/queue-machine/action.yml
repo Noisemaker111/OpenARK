@@ -54,7 +54,7 @@ runs:
       env:
         MEANWHILE: ${{ inputs.meanwhile }}
       run: |
-        [ -z "$MEANWHILE" ] || { { (cd ~/.queue/OpenARK && bash -c "$MEANWHILE"); bun tools/queue-needs.ts scorers; } >"$RUNNER_TEMP/meanwhile.log" 2>&1 & }
+        [ -z "$MEANWHILE" ] || { (cd ~/.queue/OpenARK && bash -c "$MEANWHILE") >"$RUNNER_TEMP/meanwhile.log" 2>&1 & }
         sudo mkdir -p /srv/ark /opt/depotdownloader && sudo chown "$USER" /srv/ark /opt/depotdownloader
         # Only what the score plays with and the tests open (21 GB down to 2.8). A test that starts to read another file
         # needs it listed in tools/ark-test-files.txt.
@@ -66,4 +66,4 @@ runs:
         df -h /
         wait
         [ -z "$MEANWHILE" ] || tail -20 "$RUNNER_TEMP/meanwhile.log"
-        [ -z "$MEANWHILE" ] || bun tools/queue-needs.ts newest ~/.queue/OpenARK
+        [ -z "$MEANWHILE" ] || (cd ~/.queue/OpenARK && bun tools/queue-needs.ts newest)

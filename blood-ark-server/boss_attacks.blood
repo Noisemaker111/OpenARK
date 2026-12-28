@@ -332,14 +332,8 @@ priv fn ArkServer.muzzle_of(srv: ArkServer, i: u64, local: Vec3) -> Vec3 {
 
 /// @derived ShooterGameServer.pdb UVictoryCore::GetWeightedRandomIndex over MinionCharacterTypeClassesWeights
 fn ArkServer.drawn_minion(srv: ArkServer, s: u64, roll: f32) -> u16 {
-    let total = 0.0f32
-    for i in 0..srv.bosses.specials.known[s].weights.len() { total += srv.bosses.specials.known[s].weights[i] }
-    let seen = 0.0f32
-    for i in 0..srv.bosses.specials.known[s].minions.len() {
-        seen += srv.bosses.specials.known[s].weights[i]
-        if roll * total <= seen { return srv.bosses.specials.known[s].minions[i] }
-    }
-    srv.bosses.specials.known[s].minions[0u64]
+    let pick = weighted_place(srv.bosses.specials.known[s].weights, roll) ?? 0u64
+    srv.bosses.specials.known[s].minions[std.num.min(pick, srv.bosses.specials.known[s].minions.len() - 1u64)]
 }
 
 /// The new creatures hunt whom their mother hunts.
