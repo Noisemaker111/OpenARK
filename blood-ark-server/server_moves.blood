@@ -301,12 +301,15 @@ fn ArkServer.handle_server_move(mut srv: ArkServer, pi: u64, mv: ServerMoveArgs,
         if (srv.peers[pi].adjustments_sent % 30u64) == 0u64 {
             srv.log_net("[net-move] pi=$pi adjust #${srv.peers[pi].adjustments_sent + 1u64} client=(${mv.client_loc.x},${mv.client_loc.y},${mv.client_loc.z}) server=(${auth_pos.x},${auth_pos.y},${auth_pos.z}) blocked=$blocked mode=${srv.actors.mode[ai]}")
         }
+        let base = if mount < 0i32 && srv.wire_movement_mode(ai) == MODE_WALKING {
+            srv.walk_base(auth_pos, half_height_in(srv.gameplay.posture[ai]))
+        } else { NetworkGuid.invalid() }
         let adj = ClientAdjustPositionArgs {
             timestamp: mv.timestamp,
             new_loc: auth_pos,
             new_vel: auth_vel,
-            new_base: NetworkGuid.invalid(),
-            has_base: false,
+            new_base: base,
+            has_base: base.is_valid(),
             base_relative: false,
             server_movement_mode: srv.wire_movement_mode(ai),
         }

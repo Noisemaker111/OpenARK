@@ -2089,6 +2089,7 @@ pub fn load_umap_file_with_assets(
                 }
                 if decode_heightfield_export(hdr, exp, edata.view_of(), landscape_scale, landscape_origin) is .Some(tile) {
                     if !patch.touches(tile.world_bounds) { continue }
+                    tile.component_path = hdr.export_static_path(package_path, ei)
                     hf_loaded += 1u64
                     hf_samples += tile.hf.samples.len()
                     if tile.hf.rows >= 2u32 && tile.hf.columns >= 2u32 {
@@ -2528,6 +2529,7 @@ pub fn build_collision_world_from_umaps(move umaps: Vec<LoadedUmap>) -> Collisio
             let t = umaps[ui].heightfield_tiles[ti]
             all_tiles.push(LandscapeTile {
                 origin: t.origin, scale: t.scale, world_bounds: t.world_bounds, component_name: t.component_name.clone(),
+                component_path: t.component_path.clone(),
                 hf: PxHeightField {
                     version: t.hf.version,
                     rows: t.hf.rows,
