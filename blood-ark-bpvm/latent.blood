@@ -8,6 +8,8 @@ namespace blood_ark_bpvm
 pub enum LatentActionKind {
     Delay
     RetriggerableDelay
+    /// A part glides somewhere (`MoveComponentTo`).
+    Glide
 }
 
 /// One pending UE 4.5 `FDelayAction` / `FLatentActionInfo` entry.
@@ -23,6 +25,8 @@ pub struct LatentActionEntry {
     pub time_remaining: f32
     pub elapsed: f32
     pub retrigger_count: u32
+    /// The part that glides, for one that does.
+    pub glide: Option<Glide> = .None
 }
 
 /// Snapshot of a named timer that expired during a world tick.
@@ -174,6 +178,41 @@ pub fn LatentActionManager.add_retriggerable_delay(
         retrigger_count: 0u32,
     })
     true
+}
+
+/// Sends a part gliding, or halts or turns back one on its way.
+/// @derived ShooterGameServer.pdb UKismetSystemLibrary::MoveComponentTo EMoveComponentAction Move 0, Stop 1, Return 2
+pub fn LatentActionManager.glide(mut mgr: LatentActionManager, callback_target: ObjectId, uuid: i32, execution_function: str, linkage: i32, over: f32, action: u8, glide: Glide) {
+    let at = for i in 0..mgr.pending.len() { if mgr.pending[i].callback_target == callback_target && mgr.pending[i].uuid == uuid { break i } } else { mgr.pending.len() }
+    if at == mgr.pending.len() {
+        if action != 0u8 { return }
+        let id = mgr.next_action_id
+        mgr.next_action_id += 1
+        mgr.total_scheduled += 1
+        mgr.pending.push(LatentActionEntry { action_id: id, kind: .Glide, callback_target, uuid, execution_function: execution_function.clone(), linkage, duration: over, time_remaining: over, elapsed: 0.0f32, retrigger_count: 0u32, glide: .Some(glide) })
+        return
+    }
+    if mgr.pending[at].glide is .Some(was) {
+        let next = glide
+        match action {
+            0u8 => { mgr.pending[at].duration = over; mgr.pending[at].time_remaining = over; mgr.pending[at].elapsed = 0.0f32 }
+            // It stays where it is and is done the next time it is looked at.
+            1u8 => { mgr.pending[at].time_remaining = 0.0f32; mgr.pending[at].glide = .None; return }
+            // As long back as it was under way.
+            2u8 => { mgr.pending[at].duration = mgr.pending[at].elapsed; mgr.pending[at].time_remaining = mgr.pending[at].elapsed; mgr.pending[at].elapsed = 0.0f32; next.to = was.from; next.turns_to = was.turned }
+            _ => return
+        }
+        mgr.pending[at].glide = .Some(next)
+    }
+}
+
+/// The parts on their way, and how much of it each has behind it after `dt` more seconds.
+pub fn LatentActionManager.gliding(mgr: LatentActionManager, dt: f32) -> Vec<(Glide, f32)> {
+    let out = Vec.new<(Glide, f32)>()
+    for i in 0..mgr.pending.len() {
+        if mgr.pending[i].glide is .Some(g) { out.push((g, if mgr.pending[i].duration <= mgr.pending[i].elapsed + dt { 1.0f32 } else { (mgr.pending[i].elapsed + dt) / mgr.pending[i].duration })) }
+    }
+    out
 }
 
 /// Removes all pending latent actions belonging to `target` (called on actor destruction).
@@ -432,6 +471,7 @@ pub fn Vm.tick_world_events(
             continue
         }
         if !host.is_valid_object(tm.owner) { continue }
+        if tm.func_name == RIDING_LEAP { host.riding_leap(tm.owner); timers_fired += 1; continue }
         if host.resolve_function(.Some(tm.owner), .None, tm.func_name) is .None { continue }
         let call_args: Vec<Value> = []
         let .Some(steps) = vm.run_due(mut host, tm.owner, tm.func_name, mut call_args) else { continue }

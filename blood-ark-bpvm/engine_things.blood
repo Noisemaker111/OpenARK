@@ -13,7 +13,7 @@ fn has_thing_answer(lower: str) -> bool {
         | "setpainvolumeenabled" | "stopactorsound" | "drawdebugarrow" | "setcameramode" | "getcomponentsbyclass" | "getblackboard"
         | "getobjectname" | "getdisplayname" | "doattack" | "setflight" | "istargetwithintether" | "getnummaterials" | "bpiswithinanystructurepreventionvolume"
         | "allowtribegrouppermission" | "setphasestarteddelegate" | "setphaseendeddelegate" | "getmovestatus" => true
-        _ => has_deed_answer(lower) || has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
+        _ => has_path_answer(lower) || has_carry_answer(lower) || has_deed_answer(lower) || has_measure_answer(lower) || has_world_answer(lower) || has_body_answer(lower) || has_mission_answer(lower)
     }
 }
 
@@ -58,7 +58,7 @@ fn ArkNativeHost.try_native(mut host: ArkNativeHost, on: ObjectId, name: str, mo
     if said is .Ok(v) { v } else { .None }
 }
 
-priv fn bad_number(x: f32) -> bool { x != x || std.f32.abs(x) > 3.4028235e38f32 }
+fn bad_number(x: f32) -> bool { x != x || std.f32.abs(x) > 3.4028235e38f32 }
 
 /// Puts another animation, sight and attachment on a weapon, or takes it off.
 /// @derived ShooterGameServer.pdb AShooterWeapon::ToggleAccessory, CanToggleAccessory bUseCanAccessoryBeSetOn, bHasToggleableAccessory
@@ -205,6 +205,14 @@ fn call_thing_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: s
             if has_world_answer(lower) { return host.world_answer(target, lower, mut args) }
             // On nothing a call is never made.
             let .Some(id) = target else { return .None }
+            if has_path_answer(lower) {
+                let said = host.path_answer(id, lower, mut args)
+                if said is .Some(v) { return .Some(v) }
+            }
+            if has_carry_answer(lower) {
+                let said = host.carry_answer(id, lower, mut args)
+                if said is .Some(v) { return .Some(v) }
+            }
             if has_deed_answer(lower) {
                 let said = host.deed_answer(id, lower, mut args)
                 if said is .Some(v) { return .Some(v) }
@@ -428,7 +436,7 @@ fn ArkNativeHost.held_at(host: ArkNativeHost, id: ObjectId, prop: str, at: i32) 
     }
 }
 
-priv fn ArkNativeHost.beams_of(host: ArkNativeHost, id: ObjectId) -> Vec<ObjectId> {
+fn ArkNativeHost.beams_of(host: ArkNativeHost, id: ObjectId) -> Vec<ObjectId> {
     let out = Vec.new<ObjectId>()
     let owner = host.held(id, "OwnerPrivate").as_object()
     let of = if owner.is_some() { owner } else { host.get_owner(id) }

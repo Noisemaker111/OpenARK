@@ -241,7 +241,7 @@ test "over UDP a stock client saddles a Ptero, rides it into the air, attacks an
     srv.replicate_tick(gfd)
     let seat = step
     seat.client_loc = Vec3.new(stood.x, stood.y, stood.z + 200.0f32)
-    srv.handle_server_move(0u64, seat)
+    srv.take_client_move(0u64, pai, "ServerMove", seat)
     assert srv.actors.pz[pai] == stood.z
     assert srv.actors.mode[0] != MODE_FLYING
     assert srv.gameplay.saddle_item_kind[0] == ITEM_NONE

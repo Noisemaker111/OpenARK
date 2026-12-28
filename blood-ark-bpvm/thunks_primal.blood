@@ -18,7 +18,7 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "getvalueasbool" | "getvalueasint" | "getvalueasfloat" | "getvalueasobject" | "getvalueasvector"
         | "isshootercharacter" | "isowningclient" | "isalliedwithotherteam"
         | "getdinovelocity" | "getdefaultmovementspeed" | "bpnetsetcharactermovementvelocity"
-        | "bpnetaddcharactermovementimpulse" | "ismontageplaying"
+        | "bpnetaddcharactermovementimpulse"
         | "getcharacterviewlocationanddirection" | "modifycurrentstatusvalue"
         | "getownercontroller" | "getplayercharacter" | "getshooterhud" | "getpawnowner"
         | "gettargetingteam" | "settargetingteam" | "getcharacterstatuscomponent" | "setmyinventorycomponent"
@@ -40,10 +40,10 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"
         | "getweapon" | "getweaponmesh" | "islocallycontrolledbyplayer" | "isfirstperson"
         | "isusingshield" | "islocallyowned" | "bpstartequippednotify"
-        | "getweapondamagemultiplier" | "setammoinclip" | "stopanimex" | "stopweaponanimation"
+        | "getweapondamagemultiplier" | "setammoinclip" | "stopweaponanimation"
         | "getviewdirection" | "isclimbinghanging" | "releaseclimbinganchor"
         | "bpattachedrootcomponent" | "levelupplayeraddedstat" | "setboundsscale"
-        | "getviewlocation" | "playanimex" | "getpassengersandseatindexes" | "getdinodata"
+        | "getviewlocation" | "getpassengersandseatindexes" | "getdinodata"
         | "getdinodescriptivename" | "hidegrenade"
         // PrimalCharacterStatusComponent
         | "bpgetcurrentstatusvalue" | "bpgetmaxstatusvalue" | "bpgetpercentstatusvalue"
@@ -347,7 +347,6 @@ pub fn call_primal_thunk(
             }
             .None
         }
-        "ismontageplaying" => .Some(.Bool(false))
         "getcharacterviewlocationanddirection" => {
             let loc = match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }
             let rot = match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }
@@ -356,24 +355,33 @@ pub fn call_primal_thunk(
             if args.len() > 2 { args[2] = .Bool(false) }
             .None
         }
-        "modifycurrentstatusvalue" | "updatedcurrentstatusvalue" => {
+        // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ModifyCurrentStatusValue (0x0056be90) bPercentOfMax, bPercentOfCurrent, bManualModification, bSetValue
+        "modifycurrentstatusvalue" => {
+            let si = stat_index_from_u8(arg_at(args, 0).as_u8())
+            .Some(.Float(match target {
+                .Some(id) => {
+                    let how: ValueMove = if arg_at(args, 5).as_bool() { .To } else if arg_at(args, 2).as_bool() { .ByShareOfMost } else if arg_at(args, 3).as_bool() { .ByShareOfNow } else { .By }
+                    host.move_value(id, si, arg_at(args, 1).as_f32(), arg_at(args, 4).as_bool(), how)
+                    let st = host.take_or_init_status(id)
+                    let now = st.current_values[si]
+                    host.statuses.insert(id.id, move st)
+                    now
+                }
+                .None => 0.0f32
+            }))
+        }
+        "updatedcurrentstatusvalue" => {
             let si = stat_index_from_u8(arg_at(args, 0).as_u8())
             let amount = arg_at(args, 1).as_f32()
             let set_value = if args.len() > 5 { args[5].as_bool() } else { false }
             let new_val = match target {
                 .Some(id) => {
-                    let frozen = lower_name == "modifycurrentstatusvalue" && match host_get_prop_opt(host, id, "bFreezeStatusValues") {
-                        .Some(pv) => pv.as_bool()
-                        .None => false
-                    }
                     let st = host.take_or_init_status(id)
-                    if !frozen {
-                        let max_v = f32_max_val(st.max_values[si], 0.0f32)
-                        st.current_values[si] = if set_value {
-                            clamp_f32_safe(amount, 0.0f32, f32_max_val(max_v, amount))
-                        } else {
-                            clamp_f32_safe(st.current_values[si] + amount, 0.0f32, max_v)
-                        }
+                    let max_v = f32_max_val(st.max_values[si], 0.0f32)
+                    st.current_values[si] = if set_value {
+                        clamp_f32_safe(amount, 0.0f32, f32_max_val(max_v, amount))
+                    } else {
+                        clamp_f32_safe(st.current_values[si] + amount, 0.0f32, max_v)
                     }
                     let res = st.current_values[si]
                     host.statuses.insert(id.id, move st)
@@ -1103,7 +1111,7 @@ pub fn call_primal_thunk(
         | "forceupdatecolorsets" | "assertcolornames" | "refreshcolorization"
         | "clearcarriedcharacter" | "clearpassengers" | "setstasiscomponentradius"
         | "bpresetclone" | "netsetoverridefacialhaircolor" | "netsetoverrideheadhaircolor"
-        | "bpstartequippednotify" | "stopanimex" | "stopweaponanimation"
+        | "bpstartequippednotify" | "stopweaponanimation"
         | "releaseclimbinganchor" | "bpattachedrootcomponent" => .None
         // Somebody near looked at its body within six seconds. A world that keeps no such time has everybody near.
         // @derived ShooterGameServer.pdb APrimalCharacter::IsMeshGameplayRelevant
@@ -1167,11 +1175,6 @@ pub fn call_primal_thunk(
         "setboundsscale" => {
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "BoundsScale", .Float(arg_at(args, 0).as_f32())) }
             .None
-        }
-        "playanimex" => {
-            if target is .Some(id) { host_set_prop_quiet(mut host, id, "__LastAnimEx", .Name(arg_at(args, 0).as_str_value())) }
-            // How long it plays: nothing without one, and how long ours are is not known here.
-            .Some(.Float(0.0f32))
         }
         "getpassengersandseatindexes" => {
             let passengers: Vec<Value> = []
@@ -1266,7 +1269,7 @@ pub fn call_primal_thunk(
         "getaimoffsets" => .Some(match target { .Some(id) => host.aims(id, mut args), .None => .Rotator(Rotator.zero()) })
         "linkedplayeridstring" => {
             let s = match target {
-                .Some(id) => match host_get_prop_opt(host, id, "LinkedPlayerIDString") { .Some(pv) => pv.as_str_value(), .None => "" }
+                .Some(id) => match host_get_prop_opt(host, id, "LinkedPlayerIDString") { .Some(pv) => pv.as_str_value(), .None => if host.is_a(id, "ShooterCharacter") { "${host.held_time(id, "LinkedPlayerDataID").to_i64()}" } else { "" } }
                 .None => ""
             }
             .Some(.Str(move s))

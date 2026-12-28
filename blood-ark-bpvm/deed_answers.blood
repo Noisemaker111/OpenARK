@@ -13,8 +13,10 @@ fn has_deed_answer(lower: str) -> bool {
         | "serversendexeccommandtoplayer" | "getstructurecolorvalue" | "getvelocity" | "getactorbounds" | "k2_destroyactor" | "spawndino" | "spawnactorinworld"
         | "addnewitem" | "getcapsulebottomlocation" | "getownercontroller"
         | "getdurabilitypercentage" | "getdefaultmovementspeed" | "getaffinityincreaseforfooditem" | "getmissionleaderboardrows"
-        | "hidesubtitles" | "getitemstatinfo" | "bpgetstructureid" | "getsplinelength" | "dinofireprojectileex" | "basegetallshootercontrollers"
-        | "getinputdirectionvector" => true
+        | "hidesubtitles" | "getitemstatinfo" | "bpgetstructureid" | "dinofireprojectileex" | "basegetallshootercontrollers"
+        | "getinputdirectionvector" | "allowstructureaccess" | "bpsetdoorstate" | "setturretmode" | "getsocketlocation" | "missionfindpathasync"
+        | "getsocketlocationtemp" | "getverticaldistanceto" | "k2_getwalkablefloorangle" | "getsocketbonename" | "getcurrentcompanioneventdata"
+        | "gettimeleft" | "updatestaticpathingdestination" | "sendmissionalerttoplayer" | "basegetcustomactors" | "startmassteleport" | "isrunning" => true
         _ => false
     }
 }
@@ -263,8 +265,10 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if !host.lists_nobody { return .None }
             if host.held_flag(id, "bUseBPGetItemDurabilityPercentage") { return .Some(.Some(host.raise(id, "BPGetItemDurabilityPercentage", []) ?? .Float(0.0f32))) }
             let most = host.held_num(id, "MaxDurabiltiyOverride")
+            let left = host.held_num(id, "ItemDurability")
+            if left == 0.0f32 { return .Some(.Some(.Float(0.0f32))) }
             let whole = if most != 0.0f32 { most } else { match host.try_native(id, "GetItemStatModifier", [.Int(2i32)]) { .Some(v) => v.as_f32(), .None => return .None } }
-            .Some(.Float(host.held_num(id, "ItemDurability") / whole))
+            .Some(.Float(left / whole))
         }
         // @derived ShooterGameServer.pdb APrimalCharacter::GetDefaultMovementSpeed AActor::IsInGameplayWorld: one until the world plays
         "getdefaultmovementspeed" => if host.lists_nobody { .Some(.Float(1.0f32)) } else { return .None }
@@ -288,13 +292,6 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             if !host.lists_nobody { return .None }
             .Some(.Int(match who { .Some(w) => host.held(w, "StructureID").as_i32(), .None => 0i32 }))
         }
-        // A path starts as two points, a hundred apart.
-        // @derived ShooterGameServer.pdb USplineComponent::USplineComponent, USplineComponent::GetSplineLength SplineReparamTable
-        "getsplinelength" => {
-            if host.held(id, "SplineInfo").get_struct_field("Points") is .Array(l) { if l.len() != 2u64 { return .None } } 
-            let table = host.held(id, "SplineReparamTable").get_struct_field("Points")
-            .Some(.Float(match table { .Array(l) => if l.is_empty() { 0.0f32 } else { l[l.len() - 1u64].get_struct_field("InVal").as_f32() }, _ => 100.0f32 }))
-        }
         // @derived ShooterGameServer.pdb AShooterGameState::BaseGetAllShooterControllers ActorLists
         "basegetallshootercontrollers" => if host.lists_nobody { .Some(.Array([])) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalCharacter::GetInputDirectionVector: nobody steers what no player leads
@@ -311,6 +308,95 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             host.keep(shot, "DamageCauser", .Object(.Some(id)))
             let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
             .None
+        }
+        // Whoever is of the owner's side may in, if their tribe lets them; the class's own script has the last word.
+        // @derived ShooterGameServer.pdb APrimalStructure::AllowStructureAccess OwningPlayerID, bBPOverrideAllowStructureAccess, STRUCTUREACTIVATE
+        // @runs APrimalStructure::BPOverrideAllowStructureAccess
+        "allowstructureaccess" => {
+            if !host.lists_nobody { return .None }
+            let .Some(player) = who else { return .Some(.Some(.Bool(false))) }
+            if !host.is_a(player, "ShooterPlayerController") { return .Some(.Some(.Bool(false))) }
+            let ours = host.held(id, "OwningPlayerID").as_i32() == 0i32 && host.held(id, "TargetingTeam").as_i32() == host.held(player, "TargetingTeam").as_i32()
+            if host.held_flag(id, "bBPOverrideAllowStructureAccess") {
+                return .Some(.Some(.Bool((host.raise(id, "BPOverrideAllowStructureAccess", [.Object(who), .Bool(ours), .Bool(false)]) ?? .Bool(ours)).as_bool())))
+            }
+            if !ours { return .Some(.Some(.Bool(false))) }
+            let .Some(may) = host.try_native(player, "AllowTribeGroupPermission", [.Byte(1u8), .Object(.Some(id))]) else { return .None }
+            .Some(.Bool(may.as_bool()))
+        }
+        // @derived ShooterGameServer.pdb APrimalStructureDoor::BPSetDoorState, GotoDoorState DoorOpenState, DelayedDoorState, LastDoorStateChangeTime, bPreventDoorInterpolation, bIsDoorMoving
+        // @runs APrimalStructureDoor::BPGotoDoorState
+        "bpsetdoorstate" => {
+            if !host.lists_nobody { return .None }
+            let (to, now) = (first.as_i32(), host.world_time_seconds())
+            host.keep(id, "DelayedDoorState", .Int(-1i32))
+            host.keep(id, "DoorOpenState", .Int(to))
+            if now - host.held_time(id, "LastDoorStateChangeTime") > 2.0 { host.keep(id, "LastDoorStateChangeTime", .Double(now)) }
+            if !host.held_flag(id, "bPreventDoorInterpolation") { host.keep(id, "bIsDoorMoving", .Bool(true)) }
+            let _ = host.raise_if(id, "bUseBPGotoDoorState", "BPGotoDoorState", [.Int(to)])
+            .None
+        }
+        // Only a grown creature that is awake and belongs to somebody stands guard; standing guard it neither walks faster for being tamed nor turns by its own rate.
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetTurretMode_Implementation, SetTurretModeMovementRestrictions bAllowsTurretMode, bIsBaby, TargetingTeam, bIsInTurretMode, bAllowRidingInTurretMode, bHasRider, ExtraTamedSpeedMultiplier, bPreventRotationRateModifier
+        "setturretmode" => {
+            if !host.is_a(id, "PrimalDinoCharacter") { return .None }
+            if !host.held_flag(id, "bAllowsTurretMode") { return .Some(.Some(.Bool(false))) }
+            let on = first.as_bool()
+            if on {
+                let .Some(awake) = host.try_native(id, "IsConscious", []) else { return .None }
+                if !awake.as_bool() { return .Some(.Some(.Bool(false))) }
+            }
+            if on && (host.held_flag(id, "bIsBaby") || host.held(id, "TargetingTeam").as_i32() < 50000i32) { return .Some(.Some(.Bool(false))) }
+            host.keep(id, "bIsInTurretMode", .Bool(on))
+            if !on {
+                let own = host.default_object(host.memory.get_class_name(id) ?? "PrimalDinoCharacter")
+                host.keep(id, "ExtraTamedSpeedMultiplier", host.held(own, "ExtraTamedSpeedMultiplier"))
+                host.keep(id, "bPreventRotationRateModifier", .Bool(host.held_flag(own, "bPreventRotationRateModifier")))
+            } else if !host.held_flag(id, "bAllowRidingInTurretMode") || !host.held_flag(id, "bHasRider") {
+                host.keep(id, "ExtraTamedSpeedMultiplier", .Float(0.0f32))
+                host.keep(id, "bPreventRotationRateModifier", .Bool(true))
+            }
+            .Some(.Bool(true))
+        }
+        // Where nobody has laid out ways to walk there is no way to look for.
+        // Nobody runs who does not want to. How fast one goes says it elsewhere.
+        // @derived ShooterGameServer.pdb APrimalCharacter::IsRunning, AShooterCharacter::IsRunning bWantsToRun
+        "isrunning" => if host.lists_nobody && host.is_a(id, "PrimalCharacter") && !host.held_flag(id, "bWantsToRun") { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::GetSocketLocationTemp RootComponent
+        "getsocketlocationtemp" => if host.is_a(id, "PrimalDinoCharacter") { .Some(.Vector(host.get_actor_location(id))) } else { return .None }
+        // @derived ShooterGameServer.pdb AActor::GetVerticalDistanceTo
+        "getverticaldistanceto" => .Some(.Float(match who { .Some(w) => std.f32.abs(host.get_actor_location(id).z - host.get_actor_location(w).z), .None => 0.0f32 }))
+        // @derived ShooterGameServer.pdb UCharacterMovementComponent::execK2_GetWalkableFloorAngle WalkableFloorAngle
+        "k2_getwalkablefloorangle" => if host.is_a(id, "CharacterMovementComponent") { .Some(.Float(host.held_or(id, "WalkableFloorAngle", 44.76508331298828f32))) } else { return .None }
+        // A mesh nobody gave a shape has no sockets to name a bone by.
+        // @derived ShooterGameServer.pdb USkinnedMeshComponent::execGetSocketBoneName SkeletalMesh
+        "getsocketbonename" => if host.lists_nobody && host.held(id, "SkeletalMesh").as_object().is_none() { .Some(.Name("None")) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalBuff_Companion::GetCurrentCompanionEventData CurrentEventData
+        "getcurrentcompanioneventdata" => {
+            let now = host.held(id, "CurrentEventData")
+            .Some(if now is .Struct { .. } { now } else { .Struct { type_name: "CompanionEventData", fields: [] } })
+        }
+        // @derived ShooterGameServer.pdb APrimalBuff::GetRemainingTime DeactivateAfterTime, BuffStartTime
+        "gettimeleft" => if host.is_a(id, "PrimalBuff") { .Some(host.try_native(id, "GetRemainingTime", []) ?? .Float(0.0f32)) } else { return .None }
+        // Whoever leads no creature is sent nowhere.
+        // @derived ShooterGameServer.pdb APrimalBuff::UpdateStaticPathingDestination Instigator
+        "updatestaticpathingdestination" => {
+            if !host.lists_nobody { return .None }
+            let led = match host.held(id, "Instigator").as_object() { .Some(p) => host.is_a(p, "PrimalDinoCharacter"), .None => false }
+            if led { return .None } else { .Some(.Vector(Vec3.zero())) }
+        }
+        "sendmissionalerttoplayer" => if host.is_a(id, "MissionType") && host.lists_nobody { .None } else { return .None }
+        // @derived ShooterGameServer.pdb AShooterGameState::BaseGetCustomActors
+        "basegetcustomactors" => if host.lists_nobody { .Some(.Object(.None)) } else { return .None }
+        // @derived ShooterGameServer.pdb AShooterGameState::StartMassTeleport InitiatedByActor
+        "startmassteleport" => if arg_at(args, 1).as_object().is_none() || arg_at(args, 3).as_object().is_none() { .Some(.Bool(false)) } else { return .None }
+        // @derived ShooterGameServer.pdb AMissionType::MissionFindPathAsync UWorld NavigationSystem
+        "missionfindpathasync" => if host.lists_nobody { .Some(.Int(-1i32)) } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetSocketLocation Mesh
+        "getsocketlocation" => {
+            if !host.lists_nobody || !host.is_a(id, "Actor") { return .None }
+            let .Some(mesh) = host.held(id, "Mesh").as_object() else { return .Some(.Some(.Vector(Vec3.zero()))) }
+            .Some(host.try_native(mesh, "GetSocketLocation", [first.clone()]) ?? .Vector(Vec3.zero()))
         }
         // @derived ShooterGameServer.pdb APrimalCharacter::GetCapsuleBottomLocation CapsuleComponent
         "getcapsulebottomlocation" => {

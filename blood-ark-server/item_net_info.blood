@@ -252,7 +252,7 @@ pub fn StockItemNetInfo.write_attached(
     }
     // @derived ShooterGameServer.pdb operator<<(FArchive&, FCustomItemData&) (0x007a2df0)
     // `PrimalItem_StartingNote_C` (`bUseBPDrawItemIcon=1`, `bIgnoreDrawingItemButtonIcon=1`) requires
-    // an `InitData` `FCustomItemData` entry (strings=[Gender, NumID, PlayName], floats=[0.0; 9]) so
+    // an `InitData` `FCustomItemData` entry (strings=[Gender, NumID, PlayName], floats=[0.0; 12]) so
     // `BPPreInitializeItem` populates `LocalItemIcon` instead of drawing a solid white square.
     w.write_bit(info.has_init_data || info.pod.is_some() || !info.records.is_empty()) // bHasCustomData
     if info.pod is .Some(pod) {
@@ -279,8 +279,8 @@ pub fn StockItemNetInfo.write_attached(
         w.write_fstring(info.init_gender)
         w.write_fstring(info.init_sample_id)
         w.write_fstring(info.init_player_name)
-        w.write_u32(9u32) // CustomDataFloats.ArrayNum = 9
-        for _ in 0..9 {
+        w.write_u32(12u32) // CustomDataFloats.ArrayNum
+        for _ in 0..12 {
             w.write_f32(0.0f32)
         }
         w.write_u32(0u32) // CustomItemColors.ArrayNum = 0
@@ -603,20 +603,6 @@ pub fn ActorInventory.to_stock_item_net_info_prop(
     idx: u64,
     reg: SurvivalItemGuidRegistry,
 ) -> RepPropValue {
-    inv.to_stock_item_net_info_prop_for(idx, reg, "Survivor")
-}
-
-/// Builds a stock v361.7 `FItemNetInfo` `RepPropValue` for `FItemNetInfo::NetSerialize`
-/// (`0x007a3760`), attaching `InitData` `FCustomItemData` (12 fields) for the non-engram
-/// Specimen Implant (`PrimalItem_StartingNote_C`) so stock `BPPreInitializeItem` populates
-/// `LocalItemIcon` instead of drawing a solid white square.
-/// @derived ShooterGameServer.pdb FItemNetInfo::NetSerialize (0x007a3760)
-pub fn ActorInventory.to_stock_item_net_info_prop_for(
-    inv: ActorInventory,
-    idx: u64,
-    reg: SurvivalItemGuidRegistry,
-    player_name: str,
-) -> RepPropValue {
     let it = inv.items[idx]
     let use_stats = item_uses_stats(it.kind)
     let flags = 0u32
@@ -630,10 +616,8 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
     let full = reg.full_durability(it.kind, ItemRoll.none())
     let def_dur = if full > 0.0f32 { full } else { -1.0f32 }
     let saved = reg.extras_of(it.id, it.kind)
-    let has_data = saved is .Some(x) && !x.data.is_empty()
     let spoils = it.last_spoil > 0.0
-    let is_implant = it.kind == ITEM_SPECIMEN_IMPLANT && !it.is_engram && !has_data
-    let fields = Vec.with_capacity<RepPropValue>(if is_implant { 14u64 } else { 11u64 })
+    let fields = Vec.with_capacity<RepPropValue>(11u64)
     fields.push(.Object { v: reg.guid_for(it.kind) })
     fields.push(.UInt32 { v: it.id.item_id1 })
     fields.push(.UInt32 { v: it.id.item_id2 })
@@ -643,12 +627,6 @@ pub fn ActorInventory.to_stock_item_net_info_prop_for(
     fields.push(.UInt32 { v: flags })
     fields.push(.Float { v: dur })
     fields.push(.Float { v: def_dur })
-    if is_implant {
-        let pname = if player_name.is_empty() { "Survivor" } else { player_name.clone() }
-        fields.push(.Str { v: "Male" })
-        fields.push(.Str { v: "${it.id.item_id1}" })
-        fields.push(.Str { v: move pname })
-    }
     if spoils {
         fields.push(.Double { v: it.next_spoil })
         fields.push(.Double { v: it.last_spoil })

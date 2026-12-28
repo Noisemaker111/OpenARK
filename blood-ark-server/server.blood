@@ -1067,7 +1067,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
                     if a.hunts_players || a.hunts != 0u64 {
                         srv.gameplay.aggro_range[i] = a.sight_range_for(is_day)
                     }
-                    srv.widest_stasis = std.f32.max(srv.widest_stasis, a.stasis_radius)
+                    srv.widest_stasis = std.f32.max(srv.widest_stasis, a.told.size())
                 }
             }
         }
@@ -1138,6 +1138,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_touches()
     srv.step_bag_news()
     srv.run_creature_scripts(dt)
+    srv.step_animations(dt)
     srv.step_supply_drops(dt)
     srv.step_ground_items(dt)
     srv.step_dung(dt)
@@ -1146,6 +1147,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_bosses(dt)
     srv.step_script_buffs(dt)
     srv.do_asked()
+    srv.do_asked_shots()
     srv.step_consumption(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
@@ -1316,6 +1318,7 @@ fn ArkServer.poll_udp_dated(
     utc_secs: u32,
 ) needs { std.sys.Net, std.sys.Fs, std.sys.Clock } {
     srv.utc_secs = utc_secs
+    srv.bp_runtime.host.utc_secs = utc_secs
     srv.pick_season()
     srv.drop_silent_peers(now_ms)
     srv.finish_kicks(now_ms)

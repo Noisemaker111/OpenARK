@@ -1,0 +1,250 @@
+/// What weapons, items, inventories and a survivor's health decide for a script beyond reading one field, each as ARK's own
+/// function decides it.
+namespace blood_ark_bpvm
+
+fn has_gear_answer(lower: str) -> bool {
+    match lower {
+        "bpflerpfast" | "hascraftingrequirementsgreaterthanone" | "bpsimulatedresetsetpullingtime" | "hidepin" | "unhidepin" | "canreload" | "getweaponmesh"
+        | "forcetpvtargetinganimation" | "clearsmoothing" | "removestatusvaluemodifierbyindex" | "removestatusvaluemodifierbyinstigator" | "consumeresources"
+        | "isrepairingallowed" | "allowremoteaddtoinventory" | "candrop" | "getweapontemplatedurabilitytoconsumepermeleehit" | "getweapontemplatemeleedamageamount"
+        | "selectmeleeattackanim" | "consumearmordurability" | "gettotalequippeditemstat" => true
+        _ => false
+    }
+}
+
+fn call_gear_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    match lower {
+        // @derived ShooterGame.pdb UVictoryCore::BPFLerpFast
+        "bpflerpfast" => {
+            let t = arg_at(args, 2).as_f32()
+            return .Some(.Some(.Float((1.0f32 - t) * first.as_f32() + t * arg_at(args, 1).as_f32())))
+        }
+        // @derived ShooterGame.pdb UVictoryCore::HasCraftingRequirementsGreaterThanOne BaseCraftingResourceRequirements
+        "hascraftingrequirementsgreaterthanone" => {
+            let item = first.as_object() ?? return .Some(.Some(.Bool(false)))
+            let .Array(needs) = host.held(item, "BaseCraftingResourceRequirements") else { return .Some(.Some(.Bool(false))) }
+            return .Some(.Some(.Bool(needs.any({ n => n.get_struct_field("BaseResourceRequirement").as_f32() > 1.0f32 }))))
+        }
+        _ => ()
+    }
+    let id = target ?? return .None
+    // @derived ShooterGame.pdb UPlayerInput::ClearSmoothing ZeroTime, SmoothedMouse, MouseSamplingTotal, MouseSamples
+    if lower == "clearsmoothing" {
+        if !host.is_a(id, "PlayerInput") { return .None }
+        let still: Vec<Value> = [.Float(0.0f32), .Float(0.0f32)]
+        let start = host.default_object("PlayerInput")
+        host.keep(id, "ZeroTime", .Array(still.clone()))
+        host.keep(id, "SmoothedMouse", .Array(move still))
+        for field in ["MouseSamplingTotal", "MouseSamples"] { if host.held(start, field) is .None { () } else { host.keep(id, field, host.held(start, field)) } }
+        return .Some(.None)
+    }
+    if host.is_a(id, "PrimalCharacterStatusComponent") { return host.modifier_answer(id, lower, first) }
+    if host.is_a(id, "PrimalItem") || host.item_object_links.contains(id.id) { return host.item_rule(id, lower, args) }
+    if host.is_a(id, "ShooterWeapon") { return host.weapon_rule(id, lower) }
+    if host.is_a(id, "PrimalInventoryComponent") { return host.bag_rule(id, lower, args) }
+    .None
+}
+
+/// The thing a part of an actor names, bare or as `TSubobjectPtr` holds it.
+priv fn part_named(v: Value) -> Option<ObjectId> {
+    let inner = v.get_struct_field("Object")
+    if inner is .None { v.as_object() } else { inner.as_object() }
+}
+
+/// @derived ShooterGame.pdb AShooterWeapon::CanReload, GetWeaponMesh, ForceTPVTargetingAnimation, SelectMeleeAttackAnim, APrimalWeaponGrenade::HidePin, UnHidePin
+/// @derived ShooterGame.pdb APrimalWeaponBow::BPSimulatedResetSetPullingTime
+/// @runs AShooterWeapon::BPForceTPVTargetingAnimation AShooterWeapon::BPGetSelectedMeleeAttackAnim
+priv fn ArkNativeHost.weapon_rule(mut host: ArkNativeHost, id: ObjectId, lower: str) -> Option<Option<Value>> {
+    let answer: Option<Value> = match lower {
+        "canreload" => {
+            let config = host.held(id, "WeaponConfig")
+            let state = host.held(id, "CurrentState").as_u8()
+            let clip = host.held(id, "CurrentAmmoInClip").as_i32()
+            let works = !config.get_struct_field("bNeverReload").as_bool() && !(host.held_flag(id, "bUseAutoReload") && host.held_num(id, "AutoReloadTimer") > 0.0f32) && !host.held_flag(id, "bIsWeaponBreaking")
+            let room = clip < config.get_struct_field("AmmoPerClip").as_i32() || host.held_flag(id, "bAllowFullClipReload")
+            let has = host.held(id, "CurrentAmmo").as_i32() > 0i32 || config.get_struct_field("bDontTakeAmmoOnReload").as_bool()
+            // One being drawn may reload unless whoever draws it plays here.
+            let ready = state == WEAPON_IDLE || state == WEAPON_FIRING || host.held_flag(id, "bForceReloadOnDestruction") && state == 4u8
+                || state == 3u8 && !(host.try_native(id, "IsLocallyOwned", []) ?? .Bool(false)).as_bool()
+            .Some(.Bool(works && room && has && !host.held_flag(id, "bPreventSaving") && ready))
+        }
+        "getweaponmesh" => {
+            let near = match host.held(id, "MyPawn").as_object() { .Some(pawn) => (host.try_native(pawn, "IsFirstPerson", []) ?? .Bool(false)).as_bool(), .None => false }
+            .Some(.Object(part_named(host.held(id, if near { "Mesh1P" } else { "Mesh3P" }))))
+        }
+        "forcetpvtargetinganimation" => {
+            if !host.held_flag(id, "bUseBPForceTPVTargetingAnimation") { return .Some(.Some(.Bool(false))) }
+            .Some(.Bool((host.raise(id, "BPForceTPVTargetingAnimation", []) ?? .Bool(false)).as_bool()))
+        }
+        "selectmeleeattackanim" => {
+            if host.held_flag(id, "bUseBPGetSelectedMeleeAttackAnim") { return .Some(host.raise(id, "BPGetSelectedMeleeAttackAnim", [])) }
+            if host.held_flag(id, "bUseMeleeNoAmmoClipAnim") && host.held(id, "CurrentAmmoInClip").as_i32() == 0i32 { return .Some(.Some(host.held(id, "MeleeNoAmmoClipAnim"))) }
+            let shielded = if host.held_flag(id, "bOnlyUseFirstMeleeAnimWithShield") && host.held_flag(id, "bSupportsOffhandShield") && host.held(id, "MyPawn").as_object() is .Some(pawn) {
+                (host.try_native(pawn, "IsUsingShield", []) ?? .Bool(false)).as_bool()
+            } else { false }
+            let hits: Vec<Value> = if !shielded && host.held_flag(id, "bLastMeleeHitStationary") && host.held(id, "MeleeWithHitAnimList") is .Array(l) { l.clone() } else { [] }
+            let swings: Vec<Value> = if !hits.is_empty() { hits } else { match host.held(id, "MeleeAnimList") { .Array(l) => l.clone(), _ => [] } }
+            if swings.is_empty() { return .Some(.Some(host.held(id, "MeleeAnim"))) }
+            .Some(swings[if shielded { 0u64 } else { host.roll().to_u64() % swings.len() }].clone())
+        }
+        "bpsimulatedresetsetpullingtime" => {
+            if !host.is_a(id, "PrimalWeaponBow") { return .None }
+            if host.held(id, "Role").as_u8() == 1u8 { host.keep(id, "PullingTime", .Float(0.0f32)) }
+            .None
+        }
+        "hidepin" | "unhidepin" => {
+            if !host.is_a(id, "PrimalWeaponGrenade") { return .None }
+            let bone = host.held(id, "GrenadePinBoneName").as_str_value()
+            if bone.is_empty() || eq_ignore_ascii_case(bone, "None") { return .Some(.None) }
+            if part_named(host.held(id, "Mesh1P")) is .Some(mesh) { let _ = host.try_native(mesh, if lower == "hidepin" { "HideBoneByName" } else { "UnHideBoneByName" }, [.Name(bone)]) }
+            .None
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}
+
+/// @derived ShooterGame.pdb UPrimalItem::AllowRemoteAddToInventory, CanDrop, GetWeaponTemplateDurabilityToConsumePerMeleeHit, GetWeaponTemplateMeleeDamageAmount
+/// @runs UPrimalItem::BPAllowRemoteAddToInventory
+priv fn ArkNativeHost.item_rule(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    let answer: Value = match lower {
+        "allowremoteaddtoinventory" => {
+            if arg_at(args, 0).as_object().is_none() { return .Some(.Some(.Bool(false))) }
+            if !host.held_flag(id, "bBPAllowRemoteAddToInventory") { return .Some(.Some(.Bool(true))) }
+            .Bool((host.raise(id, "BPAllowRemoteAddToInventory", args.clone()) ?? .Bool(false)).as_bool())
+        }
+        "candrop" => {
+            if host.held(id, "bAllowRemovalFromInventory") is .None { return .None }
+            if !host.held_flag(id, "bAllowRemovalFromInventory") { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(id, "bOnlyEquipWhenUnconscious") && host.held_flag(id, "bEquippedItem") {
+                let o = (host.try_native(id, "GetOwnerActor", []) ?? Value.None).as_object() ?? return .Some(.Some(.Bool(false)))
+                if !host.is_a(o, "PrimalCharacter") || (host.try_native(o, "IsConscious", []) ?? .Bool(true)).as_bool() { return .Some(.Some(.Bool(false))) }
+            }
+            if host.held_flag(id, "bHideFromInventoryDisplay") || host.held_flag(id, "bIsEngram") || host.held_flag(id, "bHideFromRemoteInventoryDisplay") { return .Some(.Some(.Bool(false))) }
+            if host.held_flag(id, "bIsEgg") && (host.try_native(id, "GetOwnerActor", []) ?? Value.None).as_object() is .Some(o) && host.is_a(o, "PrimalCharacter") {
+                // Whose mission it is belongs to who runs missions; where nobody says, neither does this.
+                let on = host.try_native(o, "IsInSingletonMission", []) ?? return .None
+                if on.as_bool() { return .Some(.Some(.Bool(false))) }
+            }
+            .Bool(true)
+        }
+        "getweapontemplatedurabilitytoconsumepermeleehit" | "getweapontemplatemeleedamageamount" => {
+            let weapon = named_class(host.held(id, "WeaponTemplate"))
+            if weapon.is_empty() || !host.class_is_child_of(weapon, "ShooterWeapon") { return .Some(.Some(.Float(0.0f32))) }
+            let start = host.default_object(weapon)
+            let field = if lower == "getweapontemplatemeleedamageamount" { "MeleeDamageAmount" } else { "ItemDurabilityToConsumePerMeleeHit" }
+            if host.held(start, field) is .None { return .None }
+            .Float(host.held(start, field).as_f32())
+        }
+        _ => return .None
+    }
+    .Some(.Some(answer))
+}
+
+/// @derived ShooterGame.pdb UPrimalInventoryComponent::ConsumeResources, IsRepairingAllowed, ConsumeArmorDurability, GetTotalEquippedItemStat
+priv fn ArkNativeHost.bag_rule(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    let first = arg_at(args, 0)
+    let answer: Option<Value> = match lower {
+        // Each is taken before the next is looked at, and what was taken stays taken.
+        "consumeresources" => {
+            let .Array(wants) = first else { return .Some(.Some(.Bool(true))) }
+            for i in 0..wants.len() {
+                let of = wants[i].get_struct_field("ResourceItemType")
+                let many = std.f32.floor(wants[i].get_struct_field("BaseResourceRequirement").as_f32() + 0.5f32).to_i32()
+                let had = (host.try_native(id, "GetItemTemplateQuantity", [of.clone(), .Object(.None), .Bool(true), .Bool(false), wants[i].get_struct_field("bCraftingRequireExactResourceType"), .Bool(false)]) ?? return .None).as_i32()
+                let _ = host.try_native(id, "BPIncrementItemTemplateQuantity", [of, .Int(-many), .Bool(true), .Bool(false)]) ?? return .None
+                if had < many { return .Some(.Some(.Bool(false))) }
+            }
+            .Some(.Bool(true))
+        }
+        "isrepairingallowed" => {
+            if host.held(id, "bRepairingEnabled") is .None { return .None }
+            if host.held_flag(id, "bRepairingEnabled") { return .Some(.Some(.Bool(true))) }
+            if !host.held_flag(id, "bUseExtendedCharacterCraftingFunctionality") { return .Some(.Some(.Bool(false))) }
+            let owner = host.get_owner(id) ?? return .Some(.Some(.Bool(false)))
+            // Only a creature that is awake and wears a saddle works as a bench.
+            if !host.is_a(owner, "PrimalDinoCharacter") { return .Some(.Some(.Bool(false))) }
+            if !(host.try_native(owner, "IsConscious", []) ?? .Bool(false)).as_bool() { return .Some(.Some(.Bool(false))) }
+            let bag = host.held(owner, "MyInventoryComponent").as_object() ?? return .Some(.Some(.Bool(false)))
+            .Some(.Bool(host.worn_things(bag).any({ i => host.held(i, "MyEquipmentType").as_u8() == 5u8 })))
+        }
+        "consumearmordurability" => {
+            let by = std.f32.abs(first.as_f32())
+            if by == 0.0f32 { return .Some(.None) }
+            let (all, kind) = (arg_at(args, 1).as_bool(), arg_at(args, 2).as_u8())
+            let worn = host.worn_things(id)
+            for k in 0..worn.len() {
+                let one = worn[if all { worn.len() - 1u64 - k } else { k }]
+                if if all { host.held_flag(one, "bPreventArmorDurabiltyConsumption") } else { host.held(one, "MyEquipmentType").as_u8() != kind } { continue }
+                let _ = host.try_native(one, "AddItemDurability", [.Float(-by)])
+                if !all { break }
+            }
+            .None
+        }
+        "gettotalequippeditemstat" => {
+            let kind = first.as_i32()
+            let worn = host.worn_things(id)
+            // How warmth and cooling add up is the world's settings to say, and is not answered from here.
+            if !worn.is_empty() && (kind == 5i32 || kind == 7i32) { return .None }
+            let sum = 0.0f32
+            for k in 0..worn.len() { sum += (host.try_native(worn[k], "GetItemStatModifier", [.Int(kind)]) ?? return .None).as_f32() }
+            .Some(.Float(sum))
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}
+
+/// What an inventory's owner wears, as things of their own.
+priv fn ArkNativeHost.worn_things(mut host: ArkNativeHost, id: ObjectId) -> Vec<ObjectId> {
+    let out = Vec.new<ObjectId>()
+    if host.own(id, "EquippedItems") is .Some(.Array(l)) {
+        for i in 0..l.len() { if l[i].as_object() is .Some(o) { out.push(o) } }
+        return out
+    }
+    let pairs = Vec.new<(u64, str)>()
+    if host.inventories.get_view(id.id) is .Some(inv) { for i in 0..inv.equipped.len() { pairs.push((inv.equipped[i].id, inv.equipped[i].class_name.clone())) } }
+    for i in 0..pairs.len() { let (which, class) = pairs[i].clone(); out.push(host.ensure_item_object(id, which, class)) }
+    out
+}
+
+/// Takes changes off a survivor's or creature's scores.
+/// @derived ShooterGame.pdb UPrimalCharacterStatusComponent::RemoveStatusValueModifierByIndex, RemoveStatusValueModifierByInstigator
+priv fn ArkNativeHost.modifier_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, first: Value) -> Option<Option<Value>> {
+    if lower == "removestatusvaluemodifierbyindex" {
+        if first.as_i32() < 0i32 { return .Some(.None) }
+        if host.own(id, "StatusValueModifiers").is_none() { return .None }
+        host.drop_modifier(id, first.as_i32())
+        return .Some(.None)
+    }
+    if lower != "removestatusvaluemodifierbyinstigator" { return .None }
+    let who = first.as_object() ?? return .Some(.None)
+    let .Some(.Array(l)) = host.own(id, "StatusValueModifiers") else { return .None }
+    for k in 0..l.len() {
+        let i = l.len() - 1u64 - k
+        if l[i].get_struct_field("Instigator").as_object() == .Some(who) { host.drop_modifier(id, i.to_i32()) }
+    }
+    .Some(.None)
+}
+
+priv fn ArkNativeHost.drop_modifier(mut host: ArkNativeHost, id: ObjectId, at: i32) {
+    let .Some(.Array(l)) = host.own(id, "StatusValueModifiers") else { return }
+    if at < 0i32 || at.to_u64() >= l.len() { return }
+    let gone = l[at.to_u64()].clone()
+    let stat = stat_index_of(gone.get_struct_field("ValueType"))
+    if gone.get_struct_field("bSetValue").as_bool() {
+        if gone.get_struct_field("bSetAdditionalValue").as_bool() {
+            let _ = host.put_row(id, "AdditionalStatusValues", stat.to_i32(), .Float(0.0f32))
+        } else if host.stat_rule(stat, "bLevelUpSetToMaxValue") {
+            if host.own_row(id, "MaxStatusValues", "", stat.to_i32()) is .Some(most) { let _ = host.put_row(id, "CurrentStatusValues", stat.to_i32(), most) }
+        }
+    }
+    let left = Vec.new<Value>()
+    for i in 0..l.len() { if i != at.to_u64() { left.push(l[i].clone()) } }
+    let told = gone.get_struct_field("StatusValueModifierDescriptionIndex").as_i32()
+    let still = left.any({ m => m.get_struct_field("StatusValueModifierDescriptionIndex").as_i32() == told })
+    host.keep(id, "StatusValueModifiers", .Array(move left))
+    if told <= 0i32 || still { return }
+    if host.own(id, "StatusValueModifierDescriptionIndices") is .Some(.Array(d)) { host.keep(id, "StatusValueModifierDescriptionIndices", .Array(d.filter { v => v.as_i32() != told })) }
+}

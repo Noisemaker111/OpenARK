@@ -163,3 +163,41 @@ test "a Dilo comes round before it spits, and one that has arrived looks level" 
         assert spat && level
     }
 }
+
+@tag("game-files")
+test "a startled Dilo neither walks, turns nor attacks until its start is over, as stock's did for 1.05 s" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Dilo starts", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        srv.load_cooked_content("")
+        srv.actors.kind[0u64] = KIND_PLAYER
+        srv.gameplay.targeting_team[0u64] = 1_800_000_001i32
+        let peer = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 51398u16 })
+        srv.peers[peer].player_actor_idx = .Some(0u64)
+        srv.peers[peer].handshake.state = .Joined
+        let me = Vec3.new(srv.actors.px[0u64], srv.actors.py[0u64], srv.actors.pz[0u64])
+        let .Some(id) = srv.ensure_dino_species("Dilo_Character_BP_C") else { assert false; return }
+        let dilo = srv.spawn_wild_dino(id, Vec3.new(me.x + 450.0f32, me.y, me.z), -1.0e9f32, 20i32, 0.0f32)
+        srv.actors.yaw[dilo] = 0.0f32
+        let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+        srv.tick_count += 1u64
+        srv.actors.vx[dilo] = 0.0f32
+        srv.actors.vy[dilo] = 0.0f32
+        engage(mut srv.gameplay, dilo, 0i32, 60.0f32)
+        srv.gameplay.startled[dilo] = 1u8
+        srv.step_dino_anims()
+        assert std.f32.abs(srv.gameplay.anim_holds[dilo] - 1.05f32) < 0.001f32
+        let (x, y, yaw) = (srv.actors.px[dilo], srv.actors.py[dilo], srv.actors.yaw[dilo])
+        for _ in 0..31u64 {
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.tick_count += 1u64
+            assert srv.actors.px[dilo] == x && srv.actors.py[dilo] == y && srv.actors.yaw[dilo] == yaw
+            assert srv.gameplay.cast_left[dilo] == 0.0f32 && srv.gameplay.bite[dilo].attack == 0u8
+        }
+        for _ in 0..15u64 {
+            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
+            srv.tick_count += 1u64
+        }
+        assert srv.actors.px[dilo] != x || srv.actors.yaw[dilo] != yaw || srv.gameplay.cast_left[dilo] > 0.0f32
+    }
+}

@@ -19,7 +19,7 @@ pub fn has_ark_ext2_thunk(lower_name: str) -> bool {
         | "k2_attachrootcomponenttoactor" | "doessocketexist" | "getnummaterials"
         | "addlocaltransform" | "getcollisionprofilename" | "getscaledcapsulesize"
         | "getinstancetransform" | "dealdirectdamage"
-        | "getworlddirectionatdistancealongspline" | "setcastshadows"
+        | "setcastshadows"
         | "setownernosee" | "setemitterenable" | "spawnfx" | "setbase"
         | "setmotorstate"
         // PrimalCharacter / PrimalDinoCharacter / ShooterCharacter / Movement / Status
@@ -44,8 +44,7 @@ pub fn has_ark_ext2_thunk(lower_name: str) -> bool {
         | "resetinterval" | "finishabort" | "findservice"
         | "pausebraincomponent" | "resumebraincomponent"
         | "getaggroentriescount" | "getaggroentriesattackeratindex"
-        | "montage_jumptosection" | "stopanimmontage"
-        | "getanimassetplayertimefromendfraction" | "montage_setplayrate"
+        | "getanimassetplayertimefromendfraction"
         // VictoryCore / JsonObject / UMG / HUD / Canvas
         | "getscreenpercentage" | "registercomponentbp" | "bpformatastime"
         | "playmusic" | "vtracespherebp" | "createjsonobject"
@@ -193,6 +192,9 @@ priv fn call_ark_ext2_math_actor(
         // --- Actor / SceneComponent / Primitive / Capsule / ISM / Spline / Light / FX ---
         "setactorlocationandrotation" => {
             if target is .Some(id) {
+                // What has no part to stand on is not moved.
+                // @derived ShooterGameServer.pdb AActor::SetActorLocationAndRotation RootComponent
+                if host.lists_nobody && !host.stands(id) { return .Some(.Some(.Bool(false))) }
                 host.set_actor_location(id, arg_at(args, 0).as_vector())
                 host.set_actor_rotation(id, arg_at(args, 1).as_rotator())
             }
@@ -243,7 +245,6 @@ priv fn call_ark_ext2_math_actor(
             .Some(.Bool(false))
         }
         "dealdirectdamage" => .Some(.Bool(false))
-        "getworlddirectionatdistancealongspline" => .Some(.Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)))
         "setcastshadows" | "setownernosee" | "setemitterenable" | "setmotorstate" => .None
         "spawnfx" => .Some(.Object(.None))
         "setbase" => {
@@ -516,8 +517,7 @@ priv fn call_ark_ext2_game_ai_ui(
             if target is .Some(node) { let _ = host.bt_resets.insert(node.id) }
             .None
         }
-        "finishabort" | "pausebraincomponent" | "resumebraincomponent"
-        | "montage_jumptosection" | "stopanimmontage" | "montage_setplayrate" => .None
+        "finishabort" | "pausebraincomponent" | "resumebraincomponent" => .None
         // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroEntriesAttackerAtIndex (0x5cb260)
         "getaggroentriesattackeratindex" => {
             let k = arg_at(args, 0).as_i32()

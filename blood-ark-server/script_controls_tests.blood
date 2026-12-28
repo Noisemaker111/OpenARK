@@ -1,0 +1,31 @@
+namespace blood_ark_server
+
+// What a script that steers a creature presses. The server's code names none of these classes.
+
+fn ArkServer.press(mut srv: ArkServer, i: u64, button: str) fails { blood_ark_bpvm.VmError } {
+    let who = srv.known_body(i) ?? blood_ark_bpvm.ObjectId { id: 0u64 }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let with: Vec<blood_ark_bpvm.Value> = [.Bool(false)]
+    let _ = rt.host.call_native(.Some(who), .None, button, mut with)?
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+@tag("game-files")
+test "controls: a creature a script steers hears its fire and jump buttons, and one whose class takes the jump over leaves the ground no other way" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Buttons")
+        let crab = srv.stands_here("Crab_Character_BP_C")
+        let owl = srv.stands_here("Owl_Character_BP_C")
+        for event in ["BPHandleControllerInitiatedAttack", "BPHandleOnStopFire", "BP_OnJumpPressed", "BP_OnJumpReleased"] { assert !srv.ran(crab, event) }
+        srv.press(crab, "OnStartFire")?
+        assert srv.ran(crab, "BPHandleControllerInitiatedAttack") && !srv.ran(crab, "BPHandleOnStopFire")
+        srv.press(crab, "OnStopFire")?
+        assert srv.ran(crab, "BPHandleOnStopFire") && !srv.ran(crab, "BP_OnJumpPressed")
+        srv.press(crab, "OnStartJump")?
+        srv.press(crab, "OnStopJump")?
+        assert srv.ran(crab, "BP_OnJumpPressed") && srv.ran(crab, "BP_OnJumpReleased")
+        assert !srv.ran(owl, "BPOnStartJump")
+        srv.press(owl, "OnStartJump")?
+        assert srv.ran(owl, "BPOnStartJump")
+    }
+}

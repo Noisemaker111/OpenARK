@@ -71,19 +71,29 @@ fn load_colour_set(roots: ArkMapRoots, path: str, open: [u8; 6]) -> Vec<Vec<Colo
     out
 }
 
-/// What the species of `package` is coloured from.
+/// The class of colours a creature of this sex takes from, and 1 for each part that may have one; no class where it has none.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetupColorization (0x006800c0) bUseColorization, RandomColorSetsMale, RandomColorSetsFemale, PreventColorizationRegions
-pub fn load_creature_colours(roots: ArkMapRoots, package: str) -> CreatureColours needs { std.sys.Fs } {
+fn coloured_from(roots: ArkMapRoots, package: str, female: bool) -> (str, [u8; 6]) needs { std.sys.Fs } {
     let body = Vec.new<ChainLink>()
     push_class_chain(roots, package, mut body)
     let male = chain_object(body, "RandomColorSetsMale")
-    if male.is_empty() || !chain_mark(body, "bUseColorization", true) { return CreatureColours.none() }
-    let female = chain_object(body, "RandomColorSetsFemale")
+    // Colours nothing unless its class says so.
+    if male.is_empty() || !read_class_settings(roots, package).on("bUseColorization") { return ("", [0u8; 6]) }
     let open: [u8; 6] = [1u8; 6]
     for part in 0u64..6u64 {
         if cooked_flag(roots, package, "PreventColorizationRegions", part.to_u32().to_i32()) { open[part] = 0u8 }
     }
-    CreatureColours { male: load_colour_set(roots, male, open), female: load_colour_set(roots, if female.is_empty() { male.clone() } else { female }, open), open }
+    let own = chain_object(body, "RandomColorSetsFemale")
+    (if female && !own.is_empty() { own } else { male }, open)
+}
+
+/// What the species of `package` is coloured from.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetupColorization (0x006800c0)
+pub fn load_creature_colours(roots: ArkMapRoots, package: str) -> CreatureColours needs { std.sys.Fs } {
+    let (male, open) = coloured_from(roots, package, false)
+    if male.is_empty() { return CreatureColours.none() }
+    let (female, _) = coloured_from(roots, package, true)
+    CreatureColours { male: load_colour_set(roots, male, open), female: load_colour_set(roots, female, open), open }
 }
 
 /// The game data's colour names in order: a creature's colour number is one past its place here.

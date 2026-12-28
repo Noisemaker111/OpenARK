@@ -62,7 +62,20 @@ it multiplies, and what it stops or ends. Its scripts do not run: only whether t
 of one kind near each other, sounds, and what waits for a hit on the wearer's capsule or a key. Family `buff_gives`
 (`APrimalBuff::AddBuff`) asks who gets it, wild, tame, big, boss, robot, without a controller or of a class it names, and what a
 second one does; `buff_ends` (`APrimalBuff::Deactivate`) what it takes back, hands on and how long it still lies there. Not asked
-there: a wearer too heavy for it, a server without diseases, who gave it, and the most of a value.
+there: a wearer too heavy for it, a server without diseases, who gave it, and the most of a value. `buff_ticks`
+(`APrimalBuff::Tick`) moves each on by half a second, on land, under water, on a creature, with nobody driving, on the dead, on a
+mission and with its item carried, loose or worn as a skin: paces, all twelve values and their most, experience, and what ends.
+Not asked there: whom its area reaches, slowed falls, diseases where the server has none, and wear on its item.
+
+Who is told of an actor, from how far, how its moves are written and what it is looked up by (`AActor::IsNetRelevantFor` and its
+start, family `told`) is asked for every actor class, the way each class really asks it: a pawn and a structure have rules of their
+own. On our side `ToldRules` (`blood-ark-server/who_is_told.blood`) is the one reader: what sends an actor to players asks it.
+
+Where parts stand (`USceneComponent::UpdateComponentToWorldWithParent`, family `parts`) is asked for every part that the files of
+every actor class of the list say something of: the actor is put somewhere and turned every way, and each part hangs on what C++
+or its Blueprint hangs it on. `Cooked.parts` is the one reader of a class's parts, and on our side `ClassParts`; ask what else a
+part does through them. A part on a socket is asked as if on the mesh itself, and which socket is compared. Where the bones are
+is not asked.
 
 Loot (`UPrimalInventoryComponent::GenerateCrateItems`) is asked for everything a crate that holds one set, or one list of
 sets, puts in itself. What a new item then rolls for itself is another function's answer. Every inventory of the list that has
@@ -76,6 +89,10 @@ Every structure (`structure_questions.py`, ours in `blood-ark-server/structure_c
 paintable parts, when it has decayed, whether it may be taken back and as what, what tearing it down gives, and what is left where it breaks.
 Who may open one or wake in one is given to both sides, and what its own scripts answer too. On a dedicated server
 `PlayDying` stops before the broken mesh, so `DestroyedMesh` is off the list (`passed_by` in `ark-server-list/content.blood`).
+
+Every item is let go of (family `item_dropped`): whether it lands or is gone, as which actor, what everyone is told it looks like, which
+mesh it falls with at what size, and how long it lies, with the owner's setting at one and at two. Not asked: how it tumbles, a map that
+gives an item another actor, and what a death or a broken container drops.
 
 Harvesting (`FAttachedInstancedHarvestingElement::ReceiveComponentDamage`, family `harvest`) is asked for what is given, how
 much, at what quality and for how much experience, and what is left of the node, when each component is hit by a fist, a
@@ -105,6 +122,10 @@ files it needs goes in a `files/*.txt` of its own), run
 engine is answered by a named handler (`engine_calls.py`, `ground.py`); a call or a value nobody filled in is an error
 with its name, never a guess. The first `ask` on a T3 box fetches the server program with its symbols and the cooked files
 the questions read; elsewhere `ARK_DIR` and `ARK_CONTENT` say where they are. Those files never go in git.
+
+When an object needs its primary virtual table, the emulator looks for a table named for a base class at
+offset zero in the PDB. A class can also have an unnamed table for an interface at a later offset.
+Constructed objects use the table their constructor actually installed.
 
 When a missing global or class default makes the emulator retry a call, the writes it undoes include initialized
 globals in the server image. Without that, one Join could advance the player number once per retry.

@@ -41,7 +41,7 @@ priv fn axis_near(a: f32, b: f32, within: f32) -> bool {
 
 /// How far along something is that starts or stops softly.
 /// @derived ShooterGameServer.pdb EaseAlpha (0x025acc80)
-priv fn eased(alpha: f32, how: u8, power: f32, steps: i32) -> f32 {
+fn eased(alpha: f32, how: u8, power: f32, steps: i32) -> f32 {
     let quarter = 1.5707964f32
     let twice = alpha * 2.0f32
     let late = alpha >= 0.5f32
@@ -122,8 +122,7 @@ fn call_engine_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: 
             let now = had - use
             let out = now
             if had < use {
-                let can = call_weapon_native(mut host, .Some(gun), "canreload", mut args)
-                let may = match can { .Some(.Some(v)) => v.as_bool(), _ => false }
+                let may = (host.try_native(gun, "CanReload", []) ?? .Bool(false)).as_bool()
                 if may {
                     let _ = call_weapon_native(mut host, .Some(gun), "reloadweapon", mut args)
                     now = host.held(gun, "CurrentAmmoInClip").as_i32() + had - use

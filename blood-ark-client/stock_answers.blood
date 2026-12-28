@@ -127,6 +127,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     let game = "${std.sys.Env.var("HOME") ?? ""}/$MATERIAL_FILES"
     let materials = WornFiles.none(game, true)
     let copies = MeshCopies.none()
+    let asked_shaders = AskedShaders.none()
     let recordings = RecordingCopies {}
     let files = std.sys.Fs.list(answers)?
     for f in 0..files.len() {
@@ -158,8 +159,9 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 let inputs = c[2].split(" ")
                 let n = Vec.new<f32>()
                 for k in 0..inputs.len() { n.push(answer_number(inputs[k])) }
-                let ours = if frame {
-                        let .Some(own) = blood_ark_bpvm.native_answer(function, n) else { incomplete = true; break }
+                let ours = if asked_shaders.answer(function, n)? is .Some(x) { x }
+                    else if frame {
+                        let .Some(own) = native_own(function, n) else { incomplete = true; break }
                         own
                     }
                     else if materials_answer(function, game, mut materials, c[1])? is .Some(x) { x }
@@ -197,6 +199,13 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     }
     card.keep()?
     copies.keep()?
+    if SHADER_LOOKUP.starts_with(wanted) { asked_shaders.keep()? }
+    // ARK's compiled shaders were run beside ours on a T3 box: that counts for as long as the code is what it was.
+    let shaders = std.sys.Env.var("SHADERS_KEPT") ?? ""
+    if !shaders.is_empty() {
+        let kept = std.sys.Fs.read_text(shaders)?
+        if kept.starts_with("# ${std.sys.Env.var("SHADERS_CODE") ?? ""}\n") { verdicts.push_str(kept) }
+    }
     recordings.keep()?
     if wanted.is_empty() { std.sys.write_text(std.path.join(lists, "ours.tsv"), numbers.to_str()?)? }
     if wanted.is_empty() { std.sys.write_text(std.path.join(std.path.parent(answers) catch { NotFound { .. } => "." }, "verdicts.tsv"), verdicts.to_str()?)? }
@@ -213,4 +222,12 @@ priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {
     for k in 0..shown { out.push_str("  ${s.lines[k * s.lines.len() / shown].replace("\t", "\n      ")}\n") }
     if s.lines.len() > shown { out.push_str("  all ${s.lines.len()}: $list\n") }
     out.to_str() catch { std.Malformed { .. } => "" }
+}
+
+/// What Blood's own function answers to a native frame. Each owner of a part of the client has a line; the first that has the
+/// function answers.
+fn native_own(function: str, n: [f32]) -> Option<Vec<f32>> {
+    let frame = blood_ark_bpvm.native_text(n) ?? return .None
+    if blood_ark_functions.answer(function, frame) is .Some(x) { return .Some(blood_ark_bpvm.native_words(x)) }
+    blood_ark_bpvm.native_answer(function, n)
 }

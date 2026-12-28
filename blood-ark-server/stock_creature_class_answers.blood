@@ -1,0 +1,30 @@
+/// What the class of a creature says of it (`stock-answers/creature_class_questions.py`), by what the server itself reads.
+namespace blood_ark_server
+
+struct AskedCreatureClass {
+    teams: Vec<str> = Vec.new<str>()
+}
+
+fn asks_a_creature_class(function: str) -> bool {
+    function == "APrimalDinoCharacter::GetCorpseLifespan" || function == "APrimalDinoCharacter::GetUntamedTargetingTeam" || function == "APrimalDinoCharacter::SetupColorization"
+}
+
+fn AskedContent.answer_creature_class(mut c: AskedContent, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+    if function == "APrimalDinoCharacter::GetCorpseLifespan" {
+        let spans = CorpseLifespans.stock()
+        spans.read_class(c.roots, DINO_SPECIES_FIRST, q.subject)
+        return [spans.of(DINO_SPECIES_FIRST, q.inputs[0] != "0")]
+    }
+    if function == "APrimalDinoCharacter::GetUntamedTargetingTeam" {
+        if c.creature_class.teams.is_empty() { c.creature_class.teams = load_named_teams(c.roots) }
+        return [untamed_team(c.roots, c.creature_class.teams, q.subject).to_f32()]
+    }
+    let (set, open) = coloured_from(c.roots, q.subject, q.inputs[0] != "0")
+    let out = Vec.new<f32>()
+    for part in 0u64..6u64 {
+        let given = !set.is_empty() && open[part] != 0u8
+        out.push(if given { name_number(package_of_class_path(set)) } else { 0.0f32 })
+        out.push(one_if(given))
+    }
+    out
+}

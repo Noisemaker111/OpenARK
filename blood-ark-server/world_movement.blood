@@ -181,6 +181,42 @@ pub fn apply_braking_3d(
     (cur_x, cur_y, cur_z)
 }
 
+/// Ground acceleration, turning and braking for a single movement update.
+/// The caller constrains acceleration and supplies the survivor's current speed limit.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::CalcVelocity, PhysWalking
+@budget(max_heap_allocs: 0)
+fn walking_velocity(old_x: f32, old_y: f32, ax: f32, ay: f32, max_spd: f32, dt: f32) -> (f32, f32) {
+    let vx = old_x
+    let vy = old_y
+    let has_input = ax * ax + ay * ay > SMALL_NUMBER
+    let vel_sq = vx * vx + vy * vy
+    let over_max = vel_sq > max_spd * max_spd * 1.01f32
+    if !has_input || over_max {
+        let (bx, by, _) = apply_braking_3d(vx, vy, 0.0f32, dt, GROUND_FRICTION, BRAKING_DECEL_WALKING)
+        vx = bx
+        vy = by
+    } else {
+        let acc_inv = 1.0f32 / std.f32.sqrt(ax * ax + ay * ay)
+        let vlen = std.f32.sqrt(vel_sq)
+        let factor = dt * GROUND_FRICTION
+        let blend = if factor < 1.0f32 { factor } else { 1.0f32 }
+        vx = vx - (vx - ax * acc_inv * vlen) * blend
+        vy = vy - (vy - ay * acc_inv * vlen) * blend
+    }
+    vx = vx + ax * dt
+    vy = vy + ay * dt
+    let new_sq = vx * vx + vy * vy
+    if max_spd < KINDA_SMALL_NUMBER {
+        vx = 0.0f32
+        vy = 0.0f32
+    } else if new_sq > max_spd * max_spd {
+        let sc = max_spd / std.f32.sqrt(new_sq)
+        vx = vx * sc
+        vy = vy * sc
+    }
+    (vx, vy)
+}
+
 /// Deterministic zero-allocation 30 Hz ARK world tick over all actors in `WorldActor.SoA`.
 /// Guaranteed 0 heap allocations on the hot path via `@budget(max_heap_allocs: 0)`.
 @budget(max_heap_allocs: 0)
@@ -303,31 +339,9 @@ pub fn step_world_tick(mut actors: WorldActor.SoA, dt_raw: f32, tick_num: u64) {
             } else {
                 base_walk
             }
-            let vel_sq = vx * vx + vy * vy
-            let over_max = vel_sq > max_spd * max_spd * 1.01f32
-            if !has_input || over_max {
-                let (bx, by, _) = apply_braking_3d(vx, vy, 0.0f32, dt, GROUND_FRICTION, BRAKING_DECEL_WALKING)
-                vx = bx
-                vy = by
-            } else {
-                let acc_inv = 1.0f32 / std.f32.sqrt(ax * ax + ay * ay)
-                let vlen = std.f32.sqrt(vel_sq)
-                let factor = dt * GROUND_FRICTION
-                let blend = if factor < 1.0f32 { factor } else { 1.0f32 }
-                vx = vx - (vx - ax * acc_inv * vlen) * blend
-                vy = vy - (vy - ay * acc_inv * vlen) * blend
-            }
-            vx = vx + ax * dt
-            vy = vy + ay * dt
-            let new_sq = vx * vx + vy * vy
-            if max_spd < KINDA_SMALL_NUMBER {
-                vx = 0.0f32
-                vy = 0.0f32
-            } else if new_sq > max_spd * max_spd {
-                let sc = max_spd / std.f32.sqrt(new_sq)
-                vx = vx * sc
-                vy = vy * sc
-            }
+            let (next_x, next_y) = walking_velocity(vx, vy, ax, ay, max_spd, dt)
+            vx = next_x
+            vy = next_y
             px = px + vx * dt
             py = py + vy * dt
             pz = flz

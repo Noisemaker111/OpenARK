@@ -391,6 +391,8 @@ fn AskedClass.load_files(mut k: AskedClass, chain: Vec<str>) needs { std.sys.Fs 
         if chain[i].len() < 6u64 || !k.files.insert(chain[i].clone()) { continue }
         let file = k.shelf.file_of(chain[i]) ?? ""
         let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => { k.loaded = "no file ${chain[i]}"; return } }
+        let parts = made_parts(raw.view_of()) catch { LoaderError { .. } => [] }
+        if !parts.is_empty() { k.host.memory.parts.insert(ascii_lower(class_text(chain[i])), move parts) }
         let _ = load_classes_of(raw.view_of(), chain[i], mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
     }
 }
@@ -413,6 +415,7 @@ fn AskedClass.fresh(mut k: AskedClass) {
     std.mem.swap(mut k.host.memory.source_packages, mut old.memory.source_packages)
     std.mem.swap(mut k.host.memory.class_homes, mut old.memory.class_homes)
     std.mem.swap(mut k.host.memory.uncompiled, mut old.memory.uncompiled)
+    std.mem.swap(mut k.host.memory.parts, mut old.memory.parts)
     k.host.memory.compiles_when_called = true
     k.host.is_server = true
     k.host.is_dedicated_server = true

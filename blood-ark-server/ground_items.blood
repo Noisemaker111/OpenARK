@@ -23,22 +23,54 @@ pub struct GroundItem {
     /// The class of actor it is, and what that says.
     pub package: str
     pub rules: LyingRules
+    pub shown: ShownAs
+}
+
+/// The mesh, its material and its size that everyone is told a dropped thing has; empty for one that keeps what its class
+/// of actor or the player's own game gives it.
+/// @derived ShooterGameServer.pdb ADroppedItem::NetDroppedMeshOverride, NetDroppedMeshMaterialOverride, NetDroppedMeshOverrideScale3D
+@derive(Eq, Show)
+pub struct ShownAs {
+    pub mesh: str
+    pub material: str
+    pub size: Vec3
+}
+
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::StaticDropItem (0x00758220): each from the item's class when the caller names none
+fn ShownAs.of(item: ClassSettings) -> ShownAs {
+    ShownAs { mesh: item.text("NetDroppedMeshOverride"), material: item.text("NetDroppedMeshMaterialOverride"), size: item.vector("NetDroppedMeshOverrideScale3D") }
+}
+
+/// Some things are gone as soon as they are let go of.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoveItem (0x007574b0) UPrimalItem::bForceDropDestruction
+fn ClassSettings.gone_when_dropped(item: ClassSettings) -> bool { item.on("bForceDropDestruction") }
+
+/// A stack its owner throws down.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoveItem (0x007574b0)
+fn ArkServer.throw_down(mut srv: ArkServer, ai: u64, item: InventoryItem) needs { std.sys.Fs } {
+    let of = srv.item_class(item.kind)
+    if srv.class_book.classes[of].gone_when_dropped() { return }
+    let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+    srv.drop_on_ground(item, pos, srv.metadata[ai].player_name.clone())
 }
 
 /// Puts one stack on the ground at `at`, as the actor its class names.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::EjectItem (0x007577f0), UPrimalInventoryComponent::StaticDropItem (0x00758220)
 pub fn ArkServer.drop_on_ground(mut srv: ArkServer, item: InventoryItem, at: Vec3, dropped_by: str) needs { std.sys.Fs } {
     let (package, rules) = srv.lying_as(item.kind)
+    let of = srv.item_class(item.kind)
+    let shown = ShownAs.of(srv.class_book.classes[of])
     let n = srv.structures.next_ground_id
     srv.structures.next_ground_id += 1u32
     let actor_guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class_name_of(package)}_$n")
     let loose = item
     loose.equipped = false
     loose.slot_index = -1i32
-    let z = srv.structures.cache_z(at, srv.collision)
+    let class = srv.class_book.classes[of].clone()
+    let z = srv.structures.height_stood_on(at, srv.collision) + srv.rests_at(class, package)
     // A fertilized egg lies, warming or chilling, until it hatches or spoils.
     let seconds_left = if item.egg != 0u32 && srv.set_egg_down(item.egg, Vec3.new(at.x, at.y, z)) { LIES_FOREVER } else { rules.life }
-    srv.structures.ground.push(GroundItem { actor_guid, item: loose, x: at.x, y: at.y, z, seconds_left, lain: 0.0f32, dropped_by: dropped_by.clone(), package, rules })
+    srv.structures.ground.push(GroundItem { actor_guid, item: loose, x: at.x, y: at.y, z, seconds_left, lain: 0.0f32, dropped_by: dropped_by.clone(), package, rules, shown })
 }
 
 /// @derived ShooterGameServer.pdb AActor::LifeSpanExpired
@@ -55,13 +87,16 @@ pub fn ArkServer.step_ground_items(mut srv: ArkServer, dt: f32) {
     }
 }
 
-/// @derived ShooterGameServer.pdb AActor replicated properties, ADroppedItem::MyItemInfo, DroppedByName, DroppedItemDestructionTime
+/// @derived ShooterGameServer.pdb ADroppedItem::GetLifetimeReplicatedProps (0x0029b030)
 pub fn build_dropped_item_layout() -> RepLayout {
     let l = RepLayout.new("DroppedItem")
     add_stock_actor_base_1_to_16(mut l)
     l.add(17u16, "MyItemInfo", .Struct { kind: .ItemNetInfo }, .InitialOnly)
     l.add(20u16, "DroppedByName", .Str, .InitialOnly)
     l.add(21u16, "DroppedItemDestructionTime", .Double, .InitialOnly)
+    l.add(22u16, "NetDroppedMeshOverride", .Object, .InitialOnly)
+    l.add(23u16, "NetDroppedMeshMaterialOverride", .Object, .InitialOnly)
+    l.add(24u16, "NetDroppedMeshOverrideScale3D", .Vector, .InitialOnly)
     l
 }
 
@@ -108,8 +143,12 @@ priv fn ArkServer.open_ground_item(mut srv: ArkServer, pi: u64, i: u64) {
     if is_egg { srv.write_egg_weather(i, layout, mut vals) }
     let _ = layout.set_by_name(mut vals, "Role", .Byte { v: 3u8 })
     let _ = layout.set_by_name(mut vals, "RemoteRole", .Byte { v: 1u8 })
-    let _ = layout.set_by_name(mut vals, "MyItemInfo", holder.to_stock_item_net_info_prop_for(0u64, srv.item_guids, ""))
+    let _ = layout.set_by_name(mut vals, "MyItemInfo", holder.to_stock_item_net_info_prop(0u64, srv.item_guids))
     let _ = layout.set_by_name(mut vals, "DroppedByName", .Str { v: srv.structures.ground[i].dropped_by.clone() })
+    let shown = srv.structures.ground[i].shown.clone()
+    if !shown.mesh.is_empty() { let _ = layout.set_by_name(mut vals, "NetDroppedMeshOverride", .Object { v: srv.guid_cache.register_static_path(shown.mesh, Guid.zero()) }) }
+    if !shown.material.is_empty() { let _ = layout.set_by_name(mut vals, "NetDroppedMeshMaterialOverride", .Object { v: srv.guid_cache.register_static_path(shown.material, Guid.zero()) }) }
+    let _ = layout.set_by_name(mut vals, "NetDroppedMeshOverrideScale3D", .Vector { v: shown.size })
     // What lies for good has no time to count down to.
     if srv.structures.ground[i].seconds_left < LIES_FOREVER {
         let _ = layout.set_by_name(mut vals, "DroppedItemDestructionTime", .Double { v: srv.world_time_secs() + srv.structures.ground[i].seconds_left.to_f64() })
@@ -196,8 +235,7 @@ pub fn ArkServer.drop_from_remote(mut srv: ArkServer, pi: u64, ai: u64, comp: Ne
     if at is .Actor { i } && srv.saddle_in_use(i, id) { return }
     let _ = inv.remove_by_id(id, item.quantity)
     srv.commit_inventory(at, move inv, .Some(pi), false)
-    let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    srv.drop_on_ground(item, pos, srv.metadata[ai].player_name.clone())
+    srv.throw_down(ai, item)
 }
 
 /// Throws one of the survivor's own stacks on the ground, at most once every 0.05 s.
@@ -213,8 +251,7 @@ pub fn ArkServer.drop_pawn_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNe
     let inv = srv.inventories[ai].clone()
     let _ = inv.remove_by_id(id, item.quantity)
     srv.commit_inventory(.Actor { i: ai }, move inv, .Some(pi), false)
-    let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    srv.drop_on_ground(item, pos, srv.metadata[ai].player_name.clone())
+    srv.throw_down(ai, item)
 }
 
 /// Wild creatures drop their cooked dung on their cooked timer while anyone is near enough to

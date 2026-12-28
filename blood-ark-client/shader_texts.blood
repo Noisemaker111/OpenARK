@@ -1,0 +1,20 @@
+/// Our reading of ARK's compiled shaders, written out for the comparison with what they do (`docs/client-answers.md`).
+namespace blood_ark_client
+
+/// Writes ours of every `.dxbc` of a folder beside it as `.wgsl`, with everything it takes bound where `DxbcBindMap.default_map`
+/// says. One that is not read gets no file.
+fn cmd_shader_texts(folder: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let files = std.sys.Fs.list(folder) catch { std.sys.IoError { .. } => return 1u8 }
+    let done = 0u64
+    let all = 0u64
+    for i in 0..files.len() {
+        if !files[i].name.ends_with(".dxbc") { continue }
+        all += 1u64
+        let bytes = std.sys.Fs.read(std.path.join(folder, files[i].name)) catch { std.sys.IoError { .. } => return 1u8 }
+        let .Some((text, _)) = dxbc_to_wgsl(bytes.view_of(), DxbcBindMap.default_map()) else { continue }
+        std.sys.write_text(std.path.join(folder, files[i].name.replace(".dxbc", ".wgsl")), text) catch { std.sys.IoError { .. } => return 1u8 }
+        done += 1u64
+    }
+    std.sys.Stdio.eprintln("$done of $all shaders are read")
+    0u8
+}

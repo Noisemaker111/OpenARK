@@ -1,0 +1,24 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: which function answers a frame.
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv fn tied(function: str, mut f: Frame) -> bool {
+    shared_tied_1(function, mut f)
+        || shared_tied_2(function, mut f)
+        || shared_tied_3(function, mut f)
+        || shared_tied_4(function, mut f)
+        || reading_tied_1(function, mut f)
+        || sky_tied_1(function, mut f)
+        || animation_tied_1(function, mut f)
+        || drawing_tied_1(function, mut f)
+        || drawing_tied_2(function, mut f)
+        || drawing_tied_3(function, mut f)
+        || camera_tied_1(function, mut f)
+        || player_tied_1(function, mut f)
+        || player_tied_2(function, mut f)
+        || network_tied_1(function, mut f)
+        || answering_tied_1(function, mut f)
+        || movement_tied_1(function, mut f)
+        || particles_tied_1(function, mut f)
+        || particles_tied_2(function, mut f)
+}

@@ -1,0 +1,1251 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own client: the functions of the part "drawing".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+/// @derived ShooterGame.exe FArrowSceneProxy::GetMemoryFootprint
+pub fn FArrowSceneProxy.get_memory_footprint(this: FArrowSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(1584u32)
+}
+
+/// @derived ShooterGame.exe FArrowSceneProxy::OnTransformChanged
+pub fn FArrowSceneProxy.on_transform_changed(mut this: FArrowSceneProxy) {
+    this.origin_x = this.local_to_world_m_12
+    this.origin_y = this.local_to_world_m_13
+    this.origin_z = this.local_to_world_m_14
+}
+
+/// @derived ShooterGame.exe FBrushSceneProxy::GetMemoryFootprint
+pub fn FBrushSceneProxy.get_memory_footprint(this: FBrushSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(464u32)
+}
+
+/// @derived ShooterGame.exe FCableSceneProxy::GetMemoryFootprint
+pub fn FCableSceneProxy.get_memory_footprint(this: FCableSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">FPrimitiveSceneProxy::GetAllocatedSize(${heard.thing(ark_place(1, 0))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(1568u32)
+}
+
+/// @derived ShooterGame.exe FCustomMeshSceneProxy::CanBeOccluded
+pub fn FCustomMeshSceneProxy.can_be_occluded(this: FCustomMeshSceneProxy) -> bool {
+    !this.material_relevance_b_disable_depth_test
+}
+
+/// @derived ShooterGame.exe FCustomMeshSceneProxy::GetMemoryFootprint
+pub fn FCustomMeshSceneProxy.get_memory_footprint(this: FCustomMeshSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(1568u32)
+}
+
+/// @derived ShooterGame.exe FDefaultMaterialInstance::GetDistanceFieldPenumbraScale
+pub fn FDefaultMaterialInstance.get_distance_field_penumbra_scale(this: FDefaultMaterialInstance) -> f32 {
+    this.distance_field_penumbra_scale
+}
+
+/// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetAmbientShadowIntensityMultiplier
+pub fn FDirectionalLightSceneProxy.get_ambient_shadow_intensity_multiplier(this: FDirectionalLightSceneProxy) -> f32 {
+    this.ambient_shadow_intensity_multiplier
+}
+
+/// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetLightPositionForLightShafts
+pub fn FDirectionalLightSceneProxy.get_light_position_for_light_shafts(this: FDirectionalLightSceneProxy, arg0: FVector) -> FVector {
+    let v1 = (0.0f32 < (((this.light_shaft_override_direction_x * this.light_shaft_override_direction_x) + (this.light_shaft_override_direction_y * this.light_shaft_override_direction_y)) + (this.light_shaft_override_direction_z * this.light_shaft_override_direction_z)))
+    FVector { x: (if v1 { (arg0.x - (this.light_shaft_override_direction_x * 786432.0f32)) } else { (arg0.x - (this.world_to_light_m_0 * 786432.0f32)) }), y: (if v1 { (arg0.y - (this.light_shaft_override_direction_y * 786432.0f32)) } else { (arg0.y - (this.world_to_light_m_4 * 786432.0f32)) }), z: (if v1 { (arg0.z - (this.light_shaft_override_direction_z * 786432.0f32)) } else { (arg0.z - (this.world_to_light_m_8 * 786432.0f32)) }) }
+}
+
+/// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetLightShaftOcclusionParameters
+pub fn FDirectionalLightSceneProxy.get_light_shaft_occlusion_parameters(this: FDirectionalLightSceneProxy, mut arg0: f32, mut arg1: f32) -> bool {
+    arg0 = this.occlusion_mask_darkness
+    arg1 = this.occlusion_depth_range
+    this.b_enable_light_shaft_occlusion
+}
+
+/// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetLightSourceAngle
+pub fn FDirectionalLightSceneProxy.get_light_source_angle(this: FDirectionalLightSceneProxy) -> f32 {
+    this.light_source_angle
+}
+
+/// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetParameters
+pub fn FDirectionalLightSceneProxy.get_parameters(this: FDirectionalLightSceneProxy, mut arg0: FVector4, mut arg1: FVector4, mut arg2: FVector, mut arg3: FVector2D, mut arg4: f32, mut arg5: f32, mut arg6: f32) {
+    arg0.x = 0.0f32
+    arg0.y = 0.0f32
+    arg0.z = 0.0f32
+    arg0.w = 0.0f32
+    arg1.x = this.color_r
+    arg1.y = this.color_g
+    arg1.z = this.color_b
+    arg1.w = 0.0f32
+    arg2.x = std.f32.from_bits(std.f32.to_bits(this.world_to_light_m_0) ^ 0x80000000u32)
+    arg2.y = std.f32.from_bits(std.f32.to_bits(this.world_to_light_m_4) ^ 0x80000000u32)
+    arg2.z = std.f32.from_bits(std.f32.to_bits(this.world_to_light_m_8) ^ 0x80000000u32)
+    arg3.x = 0.0f32
+    arg3.y = 0.0f32
+    arg4 = 0.0f32
+    arg5 = 0.0f32
+    arg6 = this.min_roughness
+}
+
+/// @derived ShooterGame.exe FDrawFrustumSceneProxy::GetMemoryFootprint
+pub fn FDrawFrustumSceneProxy.get_memory_footprint(this: FDrawFrustumSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(416u32)
+}
+
+/// @derived ShooterGame.exe FGPUSkinPassthroughVertexFactory::GetType
+pub fn FGPUSkinPassthroughVertexFactory.get_type(this: FGPUSkinPassthroughVertexFactory) -> u64 {
+    ark_place(3, 31)
+}
+
+/// @derived ShooterGame.exe FGroundClutterVertexFactory::GetType
+pub fn FGroundClutterVertexFactory.get_type(this: FGroundClutterVertexFactory) -> u64 {
+    ark_place(3, 32)
+}
+
+/// @derived ShooterGame.exe FHierarchicalStaticMeshSceneProxy::AllowThreadedDynamicGet
+pub fn FHierarchicalStaticMeshSceneProxy.allow_threaded_dynamic_get(this: FHierarchicalStaticMeshSceneProxy) -> bool {
+    this.instanced_render_data_b_is_ready
+}
+
+/// @derived ShooterGame.exe FHierarchicalStaticMeshSceneProxy::HasSubprimitiveOcclusionQueries
+pub fn FHierarchicalStaticMeshSceneProxy.has_subprimitive_occlusion_queries(this: FHierarchicalStaticMeshSceneProxy) -> bool {
+    (0i32 < this.occlusion_bounds_count)
+}
+
+/// @derived ShooterGame.exe FIndirectLightingCache::CalculateBlockScaleAndAdd
+pub fn FIndirectLightingCache.calculate_block_scale_and_add(this: FIndirectLightingCache, arg0: FIntVector, arg1: i32, arg2: FVector, mut arg3: FVector, mut arg4: FVector, mut arg5: FVector, mut arg6: FVector, mut arg7: FVector) {
+    let was_x = arg3.x
+    let was_y = arg3.y
+    let was_z = arg3.z
+    let v1 = this.cache_size.to_f32()
+    let v2 = (1.0f32 / v1)
+    let v3 = (arg0.x.to_f32() * v2)
+    let v4 = (v2 * 0.5f32)
+    let v5 = (v3 + v4)
+    let v6 = (arg0.y.to_f32() * v2)
+    let v7 = (v6 + v4)
+    let v8 = (arg0.z.to_f32() * v2)
+    let v9 = (v4 + v8)
+    let v10 = (2i32 < arg1)
+    let v11 = ((0.0f32 == was_x) || std.f32.is_nan(was_x))
+    let v12 = (arg1.to_f32() / v1)
+    let v13 = (v12 / 0.01f32)
+    let v14 = ((0.0f32 == was_y) || std.f32.is_nan(was_y))
+    let v15 = ((0.0f32 == was_z) || std.f32.is_nan(was_z))
+    let v16 = (std.f32.from_bits(std.f32.to_bits(arg2.x) ^ 0x80000000u32) * v12)
+    let v17 = (0.5f32 / v1)
+    let v18 = (std.f32.from_bits(std.f32.to_bits(arg2.y) ^ 0x80000000u32) * v12)
+    let v19 = (std.f32.from_bits(std.f32.to_bits(arg2.z) ^ 0x80000000u32) * v12)
+    arg6.x = v5
+    arg6.y = v7
+    arg6.z = v9
+    if v10 {
+        arg7.x = ((v3 + v12) - v17)
+        arg7.y = ((v6 + v12) - v17)
+        arg7.z = ((v8 + v12) - v17)
+        if v11 {
+            arg3.x = 0.01f32
+            arg4.x = v13
+            arg5.x = ((v16 / 0.01f32) + v3)
+        } else {
+            arg4.x = (v12 / was_x)
+            arg5.x = ((v16 / was_x) + v3)
+        }
+        if v14 {
+            arg3.y = 0.01f32
+            arg4.y = v13
+            arg5.y = ((v18 / 0.01f32) + v6)
+        } else {
+            arg4.y = (v12 / was_y)
+            arg5.y = ((v18 / was_y) + v6)
+        }
+        if v15 {
+            arg3.z = 0.01f32
+            arg4.z = v13
+            arg5.z = ((v19 / 0.01f32) + v8)
+        } else {
+            arg4.z = (v12 / was_z)
+            arg5.z = ((v19 / was_z) + v8)
+        }
+    } else {
+        arg4.x = 0.0f32
+        arg4.y = 0.0f32
+        arg4.z = 0.0f32
+        arg5.x = (v17 + v3)
+        arg5.y = (v6 + v17)
+        arg5.z = (v17 + v8)
+        arg7.x = v5
+        arg7.y = v7
+        arg7.z = v9
+    }
+}
+
+/// @derived ShooterGame.exe FInstancedStaticMeshSceneProxy::SingleInstanceLargestRadius
+pub fn FInstancedStaticMeshSceneProxy.single_instance_largest_radius(this: FInstancedStaticMeshSceneProxy) -> f32 {
+    this.largest_single_bounds
+}
+
+/// @derived ShooterGame.exe FInstancedStaticMeshVertexFactory::GetType
+pub fn FInstancedStaticMeshVertexFactory.get_type(this: FInstancedStaticMeshVertexFactory) -> u64 {
+    ark_place(3, 33)
+}
+
+/// @derived ShooterGame.exe FInteractiveFoliageSceneProxy::GetFoliageParameters
+pub fn FInteractiveFoliageSceneProxy.get_foliage_parameters(this: FInteractiveFoliageSceneProxy, mut arg0: FVector, mut arg1: FVector4) {
+    arg0.x = this.foliage_impluse_direction_x
+    arg0.y = this.foliage_impluse_direction_y
+    arg0.z = this.foliage_impluse_direction_z
+    arg1.x = this.foliage_normalized_rotation_axis_and_angle_x
+    arg1.y = this.foliage_normalized_rotation_axis_and_angle_y
+    arg1.z = this.foliage_normalized_rotation_axis_and_angle_z
+    arg1.w = this.foliage_normalized_rotation_axis_and_angle_w
+}
+
+/// @derived ShooterGame.exe FLandscapeComponentSceneProxy::CanBeOccluded
+pub fn FLandscapeComponentSceneProxy.can_be_occluded(this: FLandscapeComponentSceneProxy) -> bool {
+    !this.material_relevance_b_disable_depth_test
+}
+
+/// @derived ShooterGame.exe FLandscapeComponentSceneProxy::GetLandscapeWorldToUV
+pub fn FLandscapeComponentSceneProxy.get_landscape_world_to_uv(this: FLandscapeComponentSceneProxy) -> u64 {
+    ark_place(1, 1168)
+}
+
+/// @derived ShooterGame.exe FLandscapeComponentSceneProxy::GetMemoryFootprint
+pub fn FLandscapeComponentSceneProxy.get_memory_footprint(this: FLandscapeComponentSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(1424u32)
+}
+
+/// @derived ShooterGame.exe FLandscapeGizmoRenderSceneProxy::GetMemoryFootprint
+pub fn FLandscapeGizmoRenderSceneProxy.get_memory_footprint(this: FLandscapeGizmoRenderSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(672u32)
+}
+
+/// @derived ShooterGame.exe FLandscapeVertexFactory::GetType
+pub fn FLandscapeVertexFactory.get_type(this: FLandscapeVertexFactory) -> u64 {
+    ark_place(3, 34)
+}
+
+/// @derived ShooterGame.exe FLandscapeXYOffsetVertexFactory::GetType
+pub fn FLandscapeXYOffsetVertexFactory.get_type(this: FLandscapeXYOffsetVertexFactory) -> u64 {
+    ark_place(3, 35)
+}
+
+/// @derived ShooterGame.exe FLightSceneProxy::GetLightPositionForLightShafts
+pub fn FLightSceneProxy.get_light_position_for_light_shafts(this: FLightSceneProxy, arg0: FVector) -> FVector {
+    FVector { x: this.position_x, y: this.position_y, z: this.position_z }
+}
+
+/// @derived ShooterGame.exe FLightSceneProxy::GetLightShaftOcclusionParameters
+pub fn FLightSceneProxy.get_light_shaft_occlusion_parameters(this: FLightSceneProxy, mut arg0: f32, mut arg1: f32) -> bool {
+    arg0 = 0.0f32
+    arg1 = 1.0f32
+    false
+}
+
+/// @derived ShooterGame.exe FLightSceneProxy::GetScissorRect
+pub fn FLightSceneProxy.get_scissor_rect(this: FLightSceneProxy, mut arg0: FIntRect, arg1: FSceneView) -> bool {
+    arg0.min_x = arg1.view_rect_min_x
+    arg0.min_y = arg1.view_rect_min_y
+    arg0.max_x = arg1.view_rect_max_x
+    arg0.max_y = arg1.view_rect_max_y
+    false
+}
+
+/// @derived ShooterGame.exe FLightSceneProxy::SetTransform
+pub fn FLightSceneProxy.set_transform(mut this: FLightSceneProxy, arg0: FMatrix, arg1: FVector4, mut heard: Heard) {
+    let v1 = ((arg0.m_10 * arg0.m_15) - (arg0.m_11 * arg0.m_14))
+    let v2 = ((arg0.m_6 * arg0.m_15) - (arg0.m_7 * arg0.m_14))
+    let v3 = ((arg0.m_6 * arg0.m_11) - (arg0.m_7 * arg0.m_10))
+    let v4 = (((arg0.m_5 * v1) - (arg0.m_9 * v2)) + (arg0.m_13 * v3))
+    let v5 = ((arg0.m_2 * arg0.m_15) - (arg0.m_3 * arg0.m_14))
+    let v6 = ((arg0.m_2 * arg0.m_11) - (arg0.m_3 * arg0.m_10))
+    let v7 = (((arg0.m_1 * v1) - (v5 * arg0.m_9)) + (v6 * arg0.m_13))
+    let v8 = ((arg0.m_2 * arg0.m_7) - (arg0.m_3 * arg0.m_6))
+    let v9 = (((arg0.m_1 * v2) - (v5 * arg0.m_5)) + (v8 * arg0.m_13))
+    let v10 = (((arg0.m_1 * v3) - (v6 * arg0.m_5)) + (v8 * arg0.m_9))
+    let v11 = (1.0f32 / ((((arg0.m_0 * v4) - (arg0.m_4 * v7)) + (arg0.m_8 * v9)) - (arg0.m_12 * v10)))
+    let v12 = ((arg0.m_9 * arg0.m_15) - (arg0.m_13 * arg0.m_11))
+    let v13 = ((arg0.m_5 * arg0.m_15) - (arg0.m_13 * arg0.m_7))
+    let v14 = ((arg0.m_5 * arg0.m_11) - (arg0.m_9 * arg0.m_7))
+    let v15 = ((arg0.m_1 * arg0.m_15) - (arg0.m_3 * arg0.m_13))
+    let v16 = ((arg0.m_1 * arg0.m_11) - (arg0.m_3 * arg0.m_9))
+    let v17 = ((arg0.m_1 * arg0.m_7) - (arg0.m_3 * arg0.m_5))
+    let v18 = ((arg0.m_9 * arg0.m_14) - (arg0.m_13 * arg0.m_10))
+    let v19 = ((arg0.m_5 * arg0.m_14) - (arg0.m_13 * arg0.m_6))
+    let v20 = ((arg0.m_5 * arg0.m_10) - (arg0.m_9 * arg0.m_6))
+    let v21 = ((arg0.m_1 * arg0.m_14) - (arg0.m_2 * arg0.m_13))
+    let v22 = ((arg0.m_1 * arg0.m_10) - (arg0.m_2 * arg0.m_9))
+    let v23 = ((arg0.m_1 * arg0.m_6) - (arg0.m_2 * arg0.m_5))
+    heard.call(">FMatrix::InverseFast(${heard.thing(ark_place(16, 0))},${"@stack65608;"})")
+    this.world_to_light_m_0 = (v4 * v11)
+    this.world_to_light_m_1 = std.f32.from_bits(std.f32.to_bits((v7 * v11)) ^ 0x80000000u32)
+    this.world_to_light_m_2 = (v9 * v11)
+    this.world_to_light_m_3 = std.f32.from_bits(std.f32.to_bits((v10 * v11)) ^ 0x80000000u32)
+    this.world_to_light_m_4 = std.f32.from_bits(std.f32.to_bits(((((arg0.m_4 * v1) - (arg0.m_8 * v2)) + (arg0.m_12 * v3)) * v11)) ^ 0x80000000u32)
+    this.world_to_light_m_5 = ((((arg0.m_0 * v1) - (arg0.m_8 * v5)) + (arg0.m_12 * v6)) * v11)
+    this.world_to_light_m_6 = std.f32.from_bits(std.f32.to_bits(((((arg0.m_0 * v2) - (arg0.m_4 * v5)) + (arg0.m_12 * v8)) * v11)) ^ 0x80000000u32)
+    this.world_to_light_m_7 = ((((arg0.m_0 * v3) - (arg0.m_4 * v6)) + (arg0.m_8 * v8)) * v11)
+    this.world_to_light_m_8 = ((((v12 * arg0.m_4) - (v13 * arg0.m_8)) + (v14 * arg0.m_12)) * v11)
+    this.world_to_light_m_9 = std.f32.from_bits(std.f32.to_bits(((((v12 * arg0.m_0) - (v15 * arg0.m_8)) + (v16 * arg0.m_12)) * v11)) ^ 0x80000000u32)
+    this.world_to_light_m_10 = ((((v13 * arg0.m_0) - (v15 * arg0.m_4)) + (v17 * arg0.m_12)) * v11)
+    this.world_to_light_m_11 = std.f32.from_bits(std.f32.to_bits(((((v14 * arg0.m_0) - (v16 * arg0.m_4)) + (v17 * arg0.m_8)) * v11)) ^ 0x80000000u32)
+    this.world_to_light_m_12 = std.f32.from_bits(std.f32.to_bits(((((v18 * arg0.m_4) - (v19 * arg0.m_8)) + (v20 * arg0.m_12)) * v11)) ^ 0x80000000u32)
+    this.world_to_light_m_13 = ((((v18 * arg0.m_0) - (v21 * arg0.m_8)) + (v22 * arg0.m_12)) * v11)
+    this.world_to_light_m_14 = std.f32.from_bits(std.f32.to_bits(((((v19 * arg0.m_0) - (v21 * arg0.m_4)) + (v23 * arg0.m_12)) * v11)) ^ 0x80000000u32)
+    this.world_to_light_m_15 = ((((v20 * arg0.m_0) - (v22 * arg0.m_4)) + (v23 * arg0.m_8)) * v11)
+    this.light_to_world_m_0 = arg0.m_0
+    this.light_to_world_m_1 = arg0.m_1
+    this.light_to_world_m_2 = arg0.m_2
+    this.light_to_world_m_3 = arg0.m_3
+    this.light_to_world_m_4 = arg0.m_4
+    this.light_to_world_m_5 = arg0.m_5
+    this.light_to_world_m_6 = arg0.m_6
+    this.light_to_world_m_7 = arg0.m_7
+    this.light_to_world_m_8 = arg0.m_8
+    this.light_to_world_m_9 = arg0.m_9
+    this.light_to_world_m_10 = arg0.m_10
+    this.light_to_world_m_11 = arg0.m_11
+    this.light_to_world_m_12 = arg0.m_12
+    this.light_to_world_m_13 = arg0.m_13
+    this.light_to_world_m_14 = arg0.m_14
+    this.light_to_world_m_15 = arg0.m_15
+    this.position_x = arg1.x
+    this.position_y = arg1.y
+    this.position_z = arg1.z
+    this.position_w = arg1.w
+}
+
+/// @derived ShooterGame.exe FLightSceneProxy::ShouldCreatePerObjectShadowsForDynamicObjects
+pub fn FLightSceneProxy.should_create_per_object_shadows_for_dynamic_objects(this: FLightSceneProxy) -> bool {
+    (this.b_static_shadowing && !this.b_static_lighting)
+}
+
+/// @derived ShooterGame.exe FLineBatcherSceneProxy::GetAllocatedSize
+pub fn FLineBatcherSceneProxy.get_allocated_size(this: FLineBatcherSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 392))},${"${this.lines_room}"},${"${52u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 408))},${"${this.points_room}"},${"${40u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 424))},${"${this.meshes_room}"},${"${48u64}"})")
+    this.meshes_room.to_u32().wrapping_mul(48u32).wrapping_add(this.points_room.to_u32().wrapping_mul(40u32)).wrapping_add(((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32)).wrapping_add(this.lines_room.to_u32().wrapping_mul(52u32))
+}
+
+/// @derived ShooterGame.exe FLineBatcherSceneProxy::GetMemoryFootprint
+pub fn FLineBatcherSceneProxy.get_memory_footprint(this: FLineBatcherSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">FLineBatcherSceneProxy::GetAllocatedSize(${heard.thing(ark_place(1, 0))})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 392))},${"${this.lines_room}"},${"${52u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 408))},${"${this.points_room}"},${"${40u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 424))},${"${this.meshes_room}"},${"${48u64}"})")
+    this.meshes_room.to_u32().wrapping_mul(48u32).wrapping_add(this.points_room.to_u32().wrapping_mul(40u32)).wrapping_add(((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32)).wrapping_add(this.lines_room.to_u32().wrapping_mul(52u32)).wrapping_add(448u32)
+}
+
+/// @derived ShooterGame.exe FLineBatcherSceneProxy::GetViewRelevance
+pub fn FLineBatcherSceneProxy.get_view_relevance(this: FLineBatcherSceneProxy, arg0: u64) -> FPrimitiveViewRelevance {
+    FPrimitiveViewRelevance { b_static_relevance: this.view_relevance_b_static_relevance, b_dynamic_relevance: this.view_relevance_b_dynamic_relevance, b_draw_relevance: this.view_relevance_b_draw_relevance, b_shadow_relevance: this.view_relevance_b_shadow_relevance, b_render_custom_depth: this.view_relevance_b_render_custom_depth, b_render_in_main_pass: this.view_relevance_b_render_in_main_pass, b_editor_primitive_relevance: this.view_relevance_b_editor_primitive_relevance, b_editor_no_depth_test_primitive_relevance: this.view_relevance_b_editor_no_depth_test_primitive_relevance, b_needs_pre_render_view: this.view_relevance_b_needs_pre_render_view, b_has_simple_lights: this.view_relevance_b_has_simple_lights, b_opaque_relevance: this.view_relevance_b_opaque_relevance, b_masked_relevance: this.view_relevance_b_masked_relevance, b_distortion_relevance: this.view_relevance_b_distortion_relevance, b_separate_translucency_relevance: this.view_relevance_b_separate_translucency_relevance, b_normal_translucency_relevance: this.view_relevance_b_normal_translucency_relevance, b_subsurface_profile_relevance: this.view_relevance_b_subsurface_profile_relevance, b_is_clutter_primitive: this.view_relevance_b_is_clutter_primitive, b_is_landscape_primitive: this.view_relevance_b_is_landscape_primitive, b_initialized_this_frame: this.view_relevance_b_initialized_this_frame }
+}
+
+/// @derived ShooterGame.exe FMaterialRelevance::SetPrimitiveViewRelevance
+pub fn FMaterialRelevance.set_primitive_view_relevance(this: FMaterialRelevance, mut arg0: FPrimitiveViewRelevance) {
+    arg0.b_opaque_relevance = this.b_opaque
+    arg0.b_masked_relevance = this.b_masked
+    arg0.b_distortion_relevance = this.b_distortion
+    arg0.b_separate_translucency_relevance = this.b_separate_translucency
+    arg0.b_normal_translucency_relevance = this.b_normal_translucency
+    arg0.b_subsurface_profile_relevance = this.b_subsurface_profile
+}
+
+/// @derived ShooterGame.exe FMaterialSpriteSceneProxy::CanBeOccluded
+pub fn FMaterialSpriteSceneProxy.can_be_occluded(this: FMaterialSpriteSceneProxy) -> bool {
+    !this.material_relevance_b_disable_depth_test
+}
+
+/// @derived ShooterGame.exe FMatrix::TransposeAdjoint
+pub fn FMatrix.transpose_adjoint(this: FMatrix) -> FMatrix {
+    FMatrix { m_0: ((this.m_5 * this.m_10) - (this.m_6 * this.m_9)), m_1: ((this.m_8 * this.m_6) - (this.m_4 * this.m_10)), m_2: ((this.m_4 * this.m_9) - (this.m_8 * this.m_5)), m_3: 0.0f32, m_4: ((this.m_2 * this.m_9) - (this.m_1 * this.m_10)), m_5: ((this.m_0 * this.m_10) - (this.m_2 * this.m_8)), m_6: ((this.m_1 * this.m_8) - (this.m_0 * this.m_9)), m_7: 0.0f32, m_8: ((this.m_1 * this.m_6) - (this.m_2 * this.m_5)), m_9: ((this.m_2 * this.m_4) - (this.m_0 * this.m_6)), m_10: ((this.m_0 * this.m_5) - (this.m_1 * this.m_4)), m_11: 0.0f32, m_12: 0.0f32, m_13: 0.0f32, m_14: 0.0f32, m_15: 1.0f32 }
+}
+
+/// @derived ShooterGame.exe FModelSceneProxy::CanBeOccluded
+pub fn FModelSceneProxy.can_be_occluded(this: FModelSceneProxy) -> bool {
+    !this.material_relevance_b_disable_depth_test
+}
+
+/// @derived ShooterGame.exe FModelSceneProxy::GetMemoryFootprint
+pub fn FModelSceneProxy.get_memory_footprint(this: FModelSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 400))},${"${this.elements_room}"},${"${72u64}"})")
+    this.elements_room.to_u32().wrapping_mul(72u32).wrapping_add(((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32)).wrapping_add(512u32)
+}
+
+/// @derived ShooterGame.exe FNULLSceneInterface::GetDirectionalWindParameters
+pub fn FNULLSceneInterface.get_directional_wind_parameters(this: FNULLSceneInterface) -> FVector4 {
+    FVector4 { x: 0.0f32, y: 0.0f32, z: 1.0f32, w: 0.0f32 }
+}
+
+/// @derived ShooterGame.exe FNavLinkRenderingProxy::GetMemoryFootprint
+pub fn FNavLinkRenderingProxy.get_memory_footprint(this: FNavLinkRenderingProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 408))},${"${this.off_mesh_point_links_room}"},${"${36u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 424))},${"${this.off_mesh_segment_links_room}"},${"${60u64}"})")
+    this.off_mesh_segment_links_room.to_u32().wrapping_mul(60u32).wrapping_add(((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32)).wrapping_add(this.off_mesh_point_links_room.to_u32().wrapping_mul(36u32)).wrapping_add(448u32)
+}
+
+/// @derived ShooterGame.exe FOutputDeviceConsoleWindows::IsShown
+pub fn FOutputDeviceConsoleWindows.is_shown(this: FOutputDeviceConsoleWindows) -> bool {
+    (this.console_handle != 0u64)
+}
+
+/// @derived ShooterGame.exe FPointLightSceneProxy::GetParameters
+pub fn FPointLightSceneProxy.get_parameters(this: FPointLightSceneProxy, mut arg0: FVector4, mut arg1: FVector4, mut arg2: FVector, mut arg3: FVector2D, mut arg4: f32, mut arg5: f32, mut arg6: f32) {
+    arg0.x = this.light_to_world_m_12
+    arg0.y = this.light_to_world_m_13
+    arg0.z = this.light_to_world_m_14
+    arg0.w = this.inv_radius
+    arg1.x = this.color_r
+    arg1.y = this.color_g
+    arg1.z = this.color_b
+    arg1.w = this.falloff_exponent
+    arg2.x = std.f32.from_bits(std.f32.to_bits(this.world_to_light_m_0) ^ 0x80000000u32)
+    arg2.y = std.f32.from_bits(std.f32.to_bits(this.world_to_light_m_4) ^ 0x80000000u32)
+    arg2.z = std.f32.from_bits(std.f32.to_bits(this.world_to_light_m_8) ^ 0x80000000u32)
+    arg3.x = (-2.0f32)
+    arg3.y = 1.0f32
+    arg4 = this.source_radius
+    arg5 = this.source_length
+    arg6 = this.min_roughness
+}
+
+/// @derived ShooterGame.exe FPointLightSceneProxyBase::AffectsBounds
+pub fn FPointLightSceneProxyBase.affects_bounds(this: FPointLightSceneProxyBase, arg0: FBoxSphereBounds) -> bool {
+    let v1 = (this.radius + arg0.sphere_radius)
+    let v2 = (arg0.origin_y - this.light_to_world_m_13)
+    let v3 = (arg0.origin_x - this.light_to_world_m_12)
+    let v4 = (arg0.origin_z - this.light_to_world_m_14)
+    !((v1 * v1) < (((v2 * v2) + (v3 * v3)) + (v4 * v4)))
+}
+
+/// @derived ShooterGame.exe FPointLightSceneProxyBase::GetRadius
+pub fn FPointLightSceneProxyBase.get_radius(this: FPointLightSceneProxyBase) -> f32 {
+    this.radius
+}
+
+/// @derived ShooterGame.exe FPointLightSceneProxyBase::GetSortPriority
+pub fn FPointLightSceneProxyBase.get_sort_priority(this: FPointLightSceneProxyBase, arg0: FVector) -> f32 {
+    let v1 = (this.light_to_world_m_13 - arg0.y)
+    let v2 = (this.light_to_world_m_12 - arg0.x)
+    let v3 = (this.light_to_world_m_14 - arg0.z)
+    ((this.radius * this.radius) - (((v1 * v1) + (v2 * v2)) + (v3 * v3)))
+}
+
+/// @derived ShooterGame.exe FPointLightSceneProxyBase::GetSourceRadius
+pub fn FPointLightSceneProxyBase.get_source_radius(this: FPointLightSceneProxyBase) -> f32 {
+    this.source_radius
+}
+
+/// @derived ShooterGame.exe FPointLightSceneProxyBase::IsInverseSquared
+pub fn FPointLightSceneProxyBase.is_inverse_squared(this: FPointLightSceneProxyBase) -> bool {
+    this.b_inverse_squared
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::DrawDynamicElements#1
+pub fn FPrimitiveSceneProxy.draw_dynamic_elements_1(this: FPrimitiveSceneProxy, arg0: u64, arg1: u64) {}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetAllocatedSize
+pub fn FPrimitiveSceneProxy.get_allocated_size(this: FPrimitiveSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32)
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetBounds
+pub fn FPrimitiveSceneProxy.get_bounds(this: FPrimitiveSceneProxy) -> u64 {
+    ark_place(1, 160)
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetHeightfieldRepresentation
+pub fn FPrimitiveSceneProxy.get_heightfield_representation(this: FPrimitiveSceneProxy, mut arg0: u64, arg1: u64, arg2: FHeightfieldComponentDescription) {
+    arg0 = 0u64
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetLandscapeWorldToUV
+pub fn FPrimitiveSceneProxy.get_landscape_world_to_uv(this: FPrimitiveSceneProxy) -> u64 {
+    ark_place(3, 36)
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetLightRelevance
+pub fn FPrimitiveSceneProxy.get_light_relevance(this: FPrimitiveSceneProxy, arg0: u64, mut arg1: bool, mut arg2: bool, mut arg3: bool, mut arg4: bool) {
+    arg1 = true
+    arg2 = true
+    arg3 = false
+    arg4 = false
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetLocalBounds
+pub fn FPrimitiveSceneProxy.get_local_bounds(this: FPrimitiveSceneProxy) -> u64 {
+    ark_place(1, 188)
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetStaticDepthPriorityGroup
+pub fn FPrimitiveSceneProxy.get_static_depth_priority_group(this: FPrimitiveSceneProxy) -> u8 {
+    this.static_depth_priority_group
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetViewRelevance
+pub fn FPrimitiveSceneProxy.get_view_relevance(this: FPrimitiveSceneProxy, arg0: u64) -> FPrimitiveViewRelevance {
+    FPrimitiveViewRelevance { b_static_relevance: false, b_dynamic_relevance: false, b_draw_relevance: false, b_shadow_relevance: false, b_render_custom_depth: false, b_render_in_main_pass: true, b_editor_primitive_relevance: false, b_editor_no_depth_test_primitive_relevance: false, b_needs_pre_render_view: false, b_has_simple_lights: false, b_opaque_relevance: true, b_masked_relevance: false, b_distortion_relevance: false, b_separate_translucency_relevance: false, b_normal_translucency_relevance: false, b_subsurface_profile_relevance: false, b_is_clutter_primitive: false, b_is_landscape_primitive: false, b_initialized_this_frame: false }
+}
+
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::IsSelected
+pub fn FPrimitiveSceneProxy.is_selected(this: FPrimitiveSceneProxy) -> bool {
+    this.b_selected
+}
+
+/// @derived ShooterGame.exe FRCPassPostProcessAmbient::ComputeOutputDesc
+pub fn FRCPassPostProcessAmbient.compute_output_desc(this: FRCPassPostProcessAmbient, arg0: u32, mut heard: Heard) -> FPooledRenderTargetDesc {
+    heard.call(">FPooledRenderTargetDesc::FPooledRenderTargetDesc(${heard.thing(ark_place(2, 0))})")
+    heard.call(">FPooledRenderTargetDesc::IsValid(${heard.thing(ark_place(2, 0))})")
+    FPooledRenderTargetDesc { clear_value_color_binding: 1u32, clear_value_value_color_0: 0.0f32, clear_value_value_color_1: 0.0f32, clear_value_value_color_2: 0.0f32, clear_value_value_color_3: 0.0f32, extent_x: 0i32, extent_y: 0i32, depth: 0u32, array_size: 1u32, b_is_array: false, num_mips: 0u16, num_samples: 1u16, format: 0u32, flags: 0u32, targetable_flags: 0u32, b_force_separate_target_and_shader_resource: false, debug_name: ark_place(3, 37) }
+}
+
+/// @derived ShooterGame.exe FRCPassPostProcessBasePassAO::ComputeOutputDesc
+pub fn FRCPassPostProcessBasePassAO.compute_output_desc(this: FRCPassPostProcessBasePassAO, arg0: u32, mut heard: Heard) -> FPooledRenderTargetDesc {
+    heard.call(">FPooledRenderTargetDesc::FPooledRenderTargetDesc(${heard.thing(ark_place(2, 0))})")
+    heard.call(">FPooledRenderTargetDesc::IsValid(${heard.thing(ark_place(2, 0))})")
+    FPooledRenderTargetDesc { clear_value_color_binding: 1u32, clear_value_value_color_0: 0.0f32, clear_value_value_color_1: 0.0f32, clear_value_value_color_2: 0.0f32, clear_value_value_color_3: 0.0f32, extent_x: 0i32, extent_y: 0i32, depth: 0u32, array_size: 1u32, b_is_array: false, num_mips: 0u16, num_samples: 1u16, format: 0u32, flags: 0u32, targetable_flags: 0u32, b_force_separate_target_and_shader_resource: false, debug_name: ark_place(3, 38) }
+}
+
+/// @derived ShooterGame.exe FRCPassPostProcessDeferredDecals::ComputeOutputDesc
+pub fn FRCPassPostProcessDeferredDecals.compute_output_desc(this: FRCPassPostProcessDeferredDecals, arg0: u32, mut heard: Heard) -> FPooledRenderTargetDesc {
+    heard.call(">FPooledRenderTargetDesc::FPooledRenderTargetDesc(${heard.thing(ark_place(2, 0))})")
+    heard.call(">FPooledRenderTargetDesc::IsValid(${heard.thing(ark_place(2, 0))})")
+    FPooledRenderTargetDesc { clear_value_color_binding: 1u32, clear_value_value_color_0: 0.0f32, clear_value_value_color_1: 0.0f32, clear_value_value_color_2: 0.0f32, clear_value_value_color_3: 0.0f32, extent_x: 0i32, extent_y: 0i32, depth: 0u32, array_size: 1u32, b_is_array: false, num_mips: 0u16, num_samples: 1u16, format: 0u32, flags: 0u32, targetable_flags: 0u32, b_force_separate_target_and_shader_resource: false, debug_name: ark_place(3, 39) }
+}
+
+/// @derived ShooterGame.exe FRCPassPostProcessEyeAdaptation::ComputeOutputDesc
+pub fn FRCPassPostProcessEyeAdaptation.compute_output_desc(this: FRCPassPostProcessEyeAdaptation, arg0: u32, mut heard: Heard) -> FPooledRenderTargetDesc {
+    heard.call(">FPooledRenderTargetDesc::FPooledRenderTargetDesc(${heard.thing(ark_place(2, 0))})")
+    heard.call(">FPooledRenderTargetDesc::IsValid(${heard.thing(ark_place(2, 0))})")
+    FPooledRenderTargetDesc { clear_value_color_binding: 1u32, clear_value_value_color_0: 0.0f32, clear_value_value_color_1: 0.0f32, clear_value_value_color_2: 0.0f32, clear_value_value_color_3: 0.0f32, extent_x: 0i32, extent_y: 0i32, depth: 0u32, array_size: 1u32, b_is_array: false, num_mips: 0u16, num_samples: 1u16, format: 0u32, flags: 0u32, targetable_flags: 0u32, b_force_separate_target_and_shader_resource: false, debug_name: ark_place(3, 40) }
+}
+
+/// @derived ShooterGame.exe FRCPassPostProcessLpvIndirect::ComputeOutputDesc
+pub fn FRCPassPostProcessLpvIndirect.compute_output_desc(this: FRCPassPostProcessLpvIndirect, arg0: u32, mut heard: Heard) -> FPooledRenderTargetDesc {
+    heard.call(">FPooledRenderTargetDesc::FPooledRenderTargetDesc(${heard.thing(ark_place(2, 0))})")
+    heard.call(">FPooledRenderTargetDesc::IsValid(${heard.thing(ark_place(2, 0))})")
+    FPooledRenderTargetDesc { clear_value_color_binding: 1u32, clear_value_value_color_0: 0.0f32, clear_value_value_color_1: 0.0f32, clear_value_value_color_2: 0.0f32, clear_value_value_color_3: 0.0f32, extent_x: 0i32, extent_y: 0i32, depth: 0u32, array_size: 1u32, b_is_array: false, num_mips: 0u16, num_samples: 1u16, format: 0u32, flags: 0u32, targetable_flags: 0u32, b_force_separate_target_and_shader_resource: false, debug_name: ark_place(3, 41) }
+}
+
+/// @derived ShooterGame.exe FRCPassPostProcessRoot::ComputeOutputDesc
+pub fn FRCPassPostProcessRoot.compute_output_desc(this: FRCPassPostProcessRoot, arg0: u32, mut heard: Heard) -> FPooledRenderTargetDesc {
+    heard.call(">FPooledRenderTargetDesc::FPooledRenderTargetDesc(${heard.thing(ark_place(2, 0))})")
+    heard.call(">FPooledRenderTargetDesc::IsValid(${heard.thing(ark_place(2, 0))})")
+    FPooledRenderTargetDesc { clear_value_color_binding: 1u32, clear_value_value_color_0: 0.0f32, clear_value_value_color_1: 0.0f32, clear_value_value_color_2: 0.0f32, clear_value_value_color_3: 0.0f32, extent_x: 0i32, extent_y: 0i32, depth: 0u32, array_size: 1u32, b_is_array: false, num_mips: 0u16, num_samples: 1u16, format: 0u32, flags: 0u32, targetable_flags: 0u32, b_force_separate_target_and_shader_resource: false, debug_name: ark_place(3, 1) }
+}
+
+/// @derived ShooterGame.exe FRendererModule::GetFilterVertexDeclaration
+pub fn FRendererModule.get_filter_vertex_declaration(this: FRendererModule) -> u64 {
+    ark_place(3, 42)
+}
+
+/// @derived ShooterGame.exe FRuntimeMeshSceneProxy::CanBeOccluded
+pub fn FRuntimeMeshSceneProxy.can_be_occluded(this: FRuntimeMeshSceneProxy) -> bool {
+    !this.material_relevance_b_disable_depth_test
+}
+
+/// @derived ShooterGame.exe FRuntimeMeshSceneProxy::GetMemoryFootprint
+pub fn FRuntimeMeshSceneProxy.get_memory_footprint(this: FRuntimeMeshSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(448u32)
+}
+
+/// @derived ShooterGame.exe FScene::CheckPrimitiveArrays
+pub fn FScene.check_primitive_arrays(this: FScene) {}
+
+/// @derived ShooterGame.exe FScene::GetAtmosphericFogSceneInfo
+pub fn FScene.get_atmospheric_fog_scene_info(this: FScene) -> u64 {
+    this.atmospheric_fog
+}
+
+/// @derived ShooterGame.exe FScene::GetFeatureLevel
+pub fn FScene.get_feature_level(this: FScene) -> u32 {
+    this.feature_level
+}
+
+/// @derived ShooterGame.exe FScene::GetWindSources_RenderThread
+pub fn FScene.get_wind_sources_render_thread(this: FScene) -> u64 {
+    ark_place(1, 7200)
+}
+
+/// @derived ShooterGame.exe FScene::HasAnyLights
+pub fn FScene.has_any_lights(this: FScene) -> bool {
+    ((0i32 < this.num_visible_lights) || this.b_has_sky_light)
+}
+
+/// @derived ShooterGame.exe FScene::SetFXSystem
+pub fn FScene.set_fx_system(mut this: FScene, arg0: u64) {
+    this.fx_system = arg0
+}
+
+/// @derived ShooterGame.exe FSceneRenderTargets::GetSceneColorForCurrentShadingPath#2
+pub fn FSceneRenderTargets.get_scene_color_for_current_shading_path_2(this: FSceneRenderTargets) -> u64 {
+    ark_place(1, 48).wrapping_add((this.current_shading_path.to_i32().to_i64().to_u64() << 3u64))
+}
+
+/// @derived ShooterGame.exe FSimpleElementCollector::SetHitProxy
+pub fn FSimpleElementCollector.set_hit_proxy(mut this: FSimpleElementCollector, arg0: u64, arg0_at: HHitProxy) {
+    if arg0 == 0u64 {
+        this.hit_proxy_id_index = (-1i32)
+    } else {
+        this.hit_proxy_id_index = arg0_at.id_index
+    }
+}
+
+/// @derived ShooterGame.exe FSkeletalMeshObjectCPUSkin::GetLOD
+pub fn FSkeletalMeshObjectCPUSkin.get_lod(this: FSkeletalMeshObjectCPUSkin, this_dynamic_data: FDynamicSkelMeshObjectDataCPUSkin) -> i32 {
+    (if (this.dynamic_data == 0u64) { this.dynamic_data.to_u32().to_i32() } else { this_dynamic_data.lod_index })
+}
+
+/// @derived ShooterGame.exe FSkeletalMeshObjectCPUSkin::HaveValidDynamicData
+pub fn FSkeletalMeshObjectCPUSkin.have_valid_dynamic_data(this: FSkeletalMeshObjectCPUSkin) -> bool {
+    (this.dynamic_data != 0u64)
+}
+
+/// @derived ShooterGame.exe FSkeletalMeshSceneProxy::CanBeOccluded
+pub fn FSkeletalMeshSceneProxy.can_be_occluded(this: FSkeletalMeshSceneProxy) -> bool {
+    !this.material_relevance_b_disable_depth_test
+}
+
+/// @derived ShooterGame.exe FSkeletalMeshSceneProxy::GetMemoryFootprint
+pub fn FSkeletalMeshSceneProxy.get_memory_footprint(this: FSkeletalMeshSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 440))},${"${this.lod_sections_room}"},${"${16u64}"})")
+    ((this.lod_sections_room.to_u32() & 0xfffffffu32) << 4u32).wrapping_add(((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32)).wrapping_add(544u32)
+}
+
+/// @derived ShooterGame.exe FSplineMeshVertexFactory::GetType
+pub fn FSplineMeshVertexFactory.get_type(this: FSplineMeshVertexFactory) -> u64 {
+    ark_place(3, 43)
+}
+
+/// @derived ShooterGame.exe FSpotLightSceneProxy::AffectsBounds
+pub fn FSpotLightSceneProxy.affects_bounds(this: FSpotLightSceneProxy, arg0: FBoxSphereBounds) -> bool {
+    let v1 = (arg0.sphere_radius + this.radius)
+    let v2 = (arg0.origin_y - this.light_to_world_m_13)
+    let v3 = (arg0.origin_x - this.light_to_world_m_12)
+    let v4 = (arg0.origin_z - this.light_to_world_m_14)
+    let v5 = (((v2 * v2) + (v3 * v3)) + (v4 * v4))
+    let v6 = (arg0.sphere_radius / this.sin_outer_cone)
+    let v7 = (arg0.origin_y - (this.light_to_world_m_13 - (this.world_to_light_m_4 * v6)))
+    let v8 = (arg0.origin_x - (this.light_to_world_m_12 - (this.world_to_light_m_0 * v6)))
+    let v9 = (arg0.origin_z - (this.light_to_world_m_14 - (this.world_to_light_m_8 * v6)))
+    let v10 = (((this.world_to_light_m_4 * v7) + (this.world_to_light_m_0 * v8)) + (this.world_to_light_m_8 * v9))
+    let v11 = std.f32.from_bits(std.f32.to_bits((((this.world_to_light_m_4 * v2) + (this.world_to_light_m_0 * v3)) + (this.world_to_light_m_8 * v4))) ^ 0x80000000u32)
+    (!((v1 * v1) < v5) && ((0.0f32 < v10) && ((((((v7 * v7) + (v8 * v8)) + (v9 * v9)) * (this.cos_outer_cone * this.cos_outer_cone)) <= (v10 * v10)) && (!(0.0f32 < v11) || (!(((this.sin_outer_cone * this.sin_outer_cone) * v5) <= (v11 * v11)) || (v5 <= (arg0.sphere_radius * arg0.sphere_radius)))))))
+}
+
+/// @derived ShooterGame.exe FSpotLightSceneProxy::GetBoundingSphere
+pub fn FSpotLightSceneProxy.get_bounding_sphere(this: FSpotLightSceneProxy) -> FSphere {
+    FSphere { center_x: (((this.world_to_light_m_0 * 0.5f32) * this.radius) + this.light_to_world_m_12), center_y: (((this.world_to_light_m_4 * 0.5f32) * this.radius) + this.light_to_world_m_13), center_z: (((this.world_to_light_m_8 * 0.5f32) * this.radius) + this.light_to_world_m_14), w: std.f32.sqrt((((this.radius * 1.25f32) * this.radius) - ((this.radius * this.radius) * this.cos_outer_cone))) }
+}
+
+/// @derived ShooterGame.exe FSpotLightSceneProxy::GetLightShaftConeParams
+pub fn FSpotLightSceneProxy.get_light_shaft_cone_params(this: FSpotLightSceneProxy) -> FVector2D {
+    FVector2D { x: this.cos_light_shaft_cone_angle, y: this.inv_cos_light_shaft_cone_difference }
+}
+
+/// @derived ShooterGame.exe FSpotLightSceneProxy::GetOuterConeAngle
+pub fn FSpotLightSceneProxy.get_outer_cone_angle(this: FSpotLightSceneProxy) -> f32 {
+    this.outer_cone_angle
+}
+
+/// @derived ShooterGame.exe FSpotLightSceneProxy::GetParameters
+pub fn FSpotLightSceneProxy.get_parameters(this: FSpotLightSceneProxy, mut arg0: FVector4, mut arg1: FVector4, mut arg2: FVector, mut arg3: FVector2D, mut arg4: f32, mut arg5: f32, mut arg6: f32) {
+    arg0.x = this.light_to_world_m_12
+    arg0.y = this.light_to_world_m_13
+    arg0.z = this.light_to_world_m_14
+    arg0.w = this.inv_radius
+    arg1.x = this.color_r
+    arg1.y = this.color_g
+    arg1.z = this.color_b
+    arg1.w = this.falloff_exponent
+    arg2.x = std.f32.from_bits(std.f32.to_bits(this.world_to_light_m_0) ^ 0x80000000u32)
+    arg2.y = std.f32.from_bits(std.f32.to_bits(this.world_to_light_m_4) ^ 0x80000000u32)
+    arg2.z = std.f32.from_bits(std.f32.to_bits(this.world_to_light_m_8) ^ 0x80000000u32)
+    arg3.x = this.cos_outer_cone
+    arg3.y = this.inv_cos_cone_difference
+    arg4 = this.source_radius
+    arg5 = this.source_length
+    arg6 = this.min_roughness
+}
+
+/// @derived ShooterGame.exe FSpotLightSceneProxy::GetSortPriority
+pub fn FSpotLightSceneProxy.get_sort_priority(this: FSpotLightSceneProxy, arg0: FVector) -> f32 {
+    let v1 = (arg0.y - this.light_to_world_m_13)
+    let v2 = (arg0.x - this.light_to_world_m_12)
+    let v3 = (arg0.z - this.light_to_world_m_14)
+    let v4 = (((v1 * this.world_to_light_m_4) + (v2 * this.world_to_light_m_0)) + (v3 * this.world_to_light_m_8))
+    let v5 = (this.radius * this.sin_outer_cone)
+    let v6 = (((v1 * v1) + (v2 * v2)) + (v3 * v3))
+    let v7 = (v4 * this.sin_outer_cone)
+    let v8 = (0.0f32 * this.sin_outer_cone)
+    (if (0.0f32 <= v4) { (if (this.radius <= v4) { ((v5 * v5) - (v6 - (this.radius * this.radius))) } else { ((v7 * v7) - (v6 - (v4 * v4))) }) } else { ((v8 * v8) - (v6 - (0.0f32 * 0.0f32))) })
+}
+
+/// @derived ShooterGame.exe FSpriteSceneProxy::OnTransformChanged
+pub fn FSpriteSceneProxy.on_transform_changed(mut this: FSpriteSceneProxy) {
+    this.origin_x = this.local_to_world_m_12
+    this.origin_y = this.local_to_world_m_13
+    this.origin_z = this.local_to_world_m_14
+}
+
+/// @derived ShooterGame.exe FStaticLightingMesh::GetLightingGuid
+pub fn FStaticLightingMesh.get_lighting_guid(this: FStaticLightingMesh) -> u64 {
+    ark_place(1, 116)
+}
+
+/// @derived ShooterGame.exe FStaticMeshSceneProxy::CanBeOccluded
+pub fn FStaticMeshSceneProxy.can_be_occluded(this: FStaticMeshSceneProxy) -> bool {
+    !this.material_relevance_b_disable_depth_test
+}
+
+/// @derived ShooterGame.exe FStaticMeshSceneProxy::GetLandscapeInfoMask
+pub fn FStaticMeshSceneProxy.get_landscape_info_mask(this: FStaticMeshSceneProxy) -> i32 {
+    this.landscape_info_mask
+}
+
+/// @derived ShooterGame.exe FStaticMeshSceneProxy::GetMemoryFootprint
+pub fn FStaticMeshSceneProxy.get_memory_footprint(this: FStaticMeshSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    this.lo_ds_array_room.to_u32().wrapping_mul(88u32).wrapping_add(((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32)).wrapping_add(544u32)
+}
+
+/// @derived ShooterGame.exe FStaticMeshSceneProxy::GetStaticMesh
+pub fn FStaticMeshSceneProxy.get_static_mesh(this: FStaticMeshSceneProxy, arg0: u64) -> u64 {
+    this.static_mesh
+}
+
+/// @derived ShooterGame.exe FStaticMeshSceneProxy::IsOverDirectionalShadowDistanceLimit
+pub fn FStaticMeshSceneProxy.is_over_directional_shadow_distance_limit(this: FStaticMeshSceneProxy, arg0: f32) -> bool {
+    (this.directional_shadow_distance_limit_squared < arg0)
+}
+
+/// @derived ShooterGame.exe FStaticMeshSceneProxy::OnTransformChanged
+pub fn FStaticMeshSceneProxy.on_transform_changed(mut this: FStaticMeshSceneProxy) {
+    let v1 = (0.0f32 * this.local_to_world_m_13)
+    let v2 = ((0.0f32 * this.local_to_world_m_9) + v1)
+    let v3 = (0.0f32 * this.local_to_world_m_5)
+    let v4 = (v2 + ((1.0f32 * this.local_to_world_m_1) + v3))
+    let v5 = (0.0f32 * this.local_to_world_m_12)
+    let v6 = ((0.0f32 * this.local_to_world_m_8) + v5)
+    let v7 = (0.0f32 * this.local_to_world_m_4)
+    let v8 = (v6 + ((1.0f32 * this.local_to_world_m_0) + v7))
+    let v9 = (0.0f32 * this.local_to_world_m_14)
+    let v10 = ((0.0f32 * this.local_to_world_m_10) + v9)
+    let v11 = (0.0f32 * this.local_to_world_m_6)
+    let v12 = (v10 + ((1.0f32 * this.local_to_world_m_2) + v11))
+    let v13 = (0.0f32 * this.local_to_world_m_1)
+    let v14 = (v2 + (v13 + (1.0f32 * this.local_to_world_m_5)))
+    let v15 = (0.0f32 * this.local_to_world_m_0)
+    let v16 = (v6 + (v15 + (1.0f32 * this.local_to_world_m_4)))
+    let v17 = (0.0f32 * this.local_to_world_m_2)
+    let v18 = (v10 + (v17 + (1.0f32 * this.local_to_world_m_6)))
+    let v19 = ((v13 + v3) + (v1 + (1.0f32 * this.local_to_world_m_9)))
+    let v20 = ((v15 + v7) + (v5 + (1.0f32 * this.local_to_world_m_8)))
+    let v21 = ((v17 + v11) + (v9 + (1.0f32 * this.local_to_world_m_10)))
+    this.total_scale3_d_x = std.f32.sqrt((((v4 * v4) + (v8 * v8)) + (v12 * v12)))
+    this.total_scale3_d_y = std.f32.sqrt((((v14 * v14) + (v16 * v16)) + (v18 * v18)))
+    this.total_scale3_d_z = std.f32.sqrt((((v19 * v19) + (v20 * v20)) + (v21 * v21)))
+}
+
+/// @derived ShooterGame.exe FStaticMeshSceneProxy::SupportsLandscapeInfoDrawing
+pub fn FStaticMeshSceneProxy.supports_landscape_info_drawing(this: FStaticMeshSceneProxy) -> bool {
+    this.b_render_landscape_info
+}
+
+/// @derived ShooterGame.exe FStaticMeshSceneProxy::WantsDirectionalShadowDistanceLimit
+pub fn FStaticMeshSceneProxy.wants_directional_shadow_distance_limit(this: FStaticMeshSceneProxy) -> bool {
+    this.b_use_directional_shadow_distance_limit
+}
+
+/// @derived ShooterGame.exe FStaticMeshStaticLightingMesh::IsUniformShadowCaster
+pub fn FStaticMeshStaticLightingMesh.is_uniform_shadow_caster(this: FStaticMeshStaticLightingMesh) -> bool {
+    ((this.other_lo_ds_count == 0i32) && this.b_cast_shadow)
+}
+
+/// @derived ShooterGame.exe FStaticMeshStaticLightingMesh::SetLocalToWorld
+pub fn FStaticMeshStaticLightingMesh.set_local_to_world(mut this: FStaticMeshStaticLightingMesh, arg0: FMatrix, mut heard: Heard) {
+    let v1 = ((arg0.m_10 * arg0.m_15) - (arg0.m_11 * arg0.m_14))
+    let v2 = ((arg0.m_6 * arg0.m_15) - (arg0.m_7 * arg0.m_14))
+    let v3 = ((arg0.m_6 * arg0.m_11) - (arg0.m_7 * arg0.m_10))
+    let v4 = (((arg0.m_5 * v1) - (arg0.m_9 * v2)) + (arg0.m_13 * v3))
+    let v5 = ((arg0.m_2 * arg0.m_15) - (arg0.m_3 * arg0.m_14))
+    let v6 = ((arg0.m_2 * arg0.m_11) - (arg0.m_3 * arg0.m_10))
+    let v7 = (((arg0.m_1 * v1) - (v5 * arg0.m_9)) + (v6 * arg0.m_13))
+    let v8 = ((arg0.m_2 * arg0.m_7) - (arg0.m_3 * arg0.m_6))
+    let v9 = (((arg0.m_1 * v2) - (v5 * arg0.m_5)) + (v8 * arg0.m_13))
+    let v10 = (((arg0.m_1 * v3) - (v6 * arg0.m_5)) + (v8 * arg0.m_9))
+    let v11 = (1.0f32 / ((((arg0.m_0 * v4) - (arg0.m_4 * v7)) + (arg0.m_8 * v9)) - (arg0.m_12 * v10)))
+    let v12 = ((arg0.m_9 * arg0.m_15) - (arg0.m_13 * arg0.m_11))
+    let v13 = ((arg0.m_5 * arg0.m_15) - (arg0.m_13 * arg0.m_7))
+    let v14 = ((arg0.m_5 * arg0.m_11) - (arg0.m_9 * arg0.m_7))
+    let v15 = ((arg0.m_9 * arg0.m_14) - (arg0.m_13 * arg0.m_10))
+    let v16 = ((arg0.m_5 * arg0.m_14) - (arg0.m_13 * arg0.m_6))
+    let v17 = ((arg0.m_5 * arg0.m_10) - (arg0.m_9 * arg0.m_6))
+    let v18 = ((arg0.m_1 * arg0.m_15) - (arg0.m_3 * arg0.m_13))
+    let v19 = ((arg0.m_1 * arg0.m_11) - (arg0.m_3 * arg0.m_9))
+    let v20 = ((arg0.m_1 * arg0.m_14) - (arg0.m_2 * arg0.m_13))
+    let v21 = ((arg0.m_1 * arg0.m_10) - (arg0.m_2 * arg0.m_9))
+    let v22 = ((arg0.m_1 * arg0.m_7) - (arg0.m_3 * arg0.m_5))
+    let v23 = ((arg0.m_1 * arg0.m_6) - (arg0.m_2 * arg0.m_5))
+    heard.call(">FMatrix::InverseFast(${heard.thing(ark_place(1, 240))},${"@stack65608;"})")
+    heard.call(">FMatrix::Determinant(${heard.thing(ark_place(1, 240))})")
+    this.local_to_world_m_0 = arg0.m_0
+    this.local_to_world_m_1 = arg0.m_1
+    this.local_to_world_m_2 = arg0.m_2
+    this.local_to_world_m_3 = arg0.m_3
+    this.local_to_world_m_4 = arg0.m_4
+    this.local_to_world_m_5 = arg0.m_5
+    this.local_to_world_m_6 = arg0.m_6
+    this.local_to_world_m_7 = arg0.m_7
+    this.local_to_world_m_8 = arg0.m_8
+    this.local_to_world_m_9 = arg0.m_9
+    this.local_to_world_m_10 = arg0.m_10
+    this.local_to_world_m_11 = arg0.m_11
+    this.local_to_world_m_12 = arg0.m_12
+    this.local_to_world_m_13 = arg0.m_13
+    this.local_to_world_m_14 = arg0.m_14
+    this.local_to_world_m_15 = arg0.m_15
+    this.local_to_world_inverse_transpose_m_0 = (v4 * v11)
+    this.local_to_world_inverse_transpose_m_1 = std.f32.from_bits(std.f32.to_bits(((((arg0.m_4 * v1) - (arg0.m_8 * v2)) + (arg0.m_12 * v3)) * v11)) ^ 0x80000000u32)
+    this.local_to_world_inverse_transpose_m_2 = ((((v12 * arg0.m_4) - (v13 * arg0.m_8)) + (v14 * arg0.m_12)) * v11)
+    this.local_to_world_inverse_transpose_m_3 = std.f32.from_bits(std.f32.to_bits(((((v15 * arg0.m_4) - (v16 * arg0.m_8)) + (v17 * arg0.m_12)) * v11)) ^ 0x80000000u32)
+    this.local_to_world_inverse_transpose_m_4 = std.f32.from_bits(std.f32.to_bits((v7 * v11)) ^ 0x80000000u32)
+    this.local_to_world_inverse_transpose_m_5 = ((((arg0.m_0 * v1) - (arg0.m_8 * v5)) + (arg0.m_12 * v6)) * v11)
+    this.local_to_world_inverse_transpose_m_6 = std.f32.from_bits(std.f32.to_bits(((((v12 * arg0.m_0) - (v18 * arg0.m_8)) + (v19 * arg0.m_12)) * v11)) ^ 0x80000000u32)
+    this.local_to_world_inverse_transpose_m_7 = ((((v15 * arg0.m_0) - (v20 * arg0.m_8)) + (v21 * arg0.m_12)) * v11)
+    this.local_to_world_inverse_transpose_m_8 = (v9 * v11)
+    this.local_to_world_inverse_transpose_m_9 = std.f32.from_bits(std.f32.to_bits(((((arg0.m_0 * v2) - (arg0.m_4 * v5)) + (arg0.m_12 * v8)) * v11)) ^ 0x80000000u32)
+    this.local_to_world_inverse_transpose_m_10 = ((((v13 * arg0.m_0) - (v18 * arg0.m_4)) + (v22 * arg0.m_12)) * v11)
+    this.local_to_world_inverse_transpose_m_11 = std.f32.from_bits(std.f32.to_bits(((((v16 * arg0.m_0) - (v20 * arg0.m_4)) + (v23 * arg0.m_12)) * v11)) ^ 0x80000000u32)
+    this.local_to_world_inverse_transpose_m_12 = std.f32.from_bits(std.f32.to_bits((v10 * v11)) ^ 0x80000000u32)
+    this.local_to_world_inverse_transpose_m_13 = ((((arg0.m_0 * v3) - (arg0.m_4 * v6)) + (arg0.m_8 * v8)) * v11)
+    this.local_to_world_inverse_transpose_m_14 = std.f32.from_bits(std.f32.to_bits(((((v14 * arg0.m_0) - (v19 * arg0.m_4)) + (v22 * arg0.m_8)) * v11)) ^ 0x80000000u32)
+    this.local_to_world_inverse_transpose_m_15 = ((((v17 * arg0.m_0) - (v21 * arg0.m_4)) + (v23 * arg0.m_8)) * v11)
+    this.local_to_world_determinant = ((((v4 * arg0.m_0) - (v7 * arg0.m_4)) + (v9 * arg0.m_8)) - (v10 * arg0.m_12))
+}
+
+/// @derived ShooterGame.exe FTextRenderSceneProxy::CanBeOccluded
+pub fn FTextRenderSceneProxy.can_be_occluded(this: FTextRenderSceneProxy) -> bool {
+    !this.material_relevance_b_disable_depth_test
+}
+
+/// @derived ShooterGame.exe FTextRenderSceneProxy::GetMemoryFootprint
+pub fn FTextRenderSceneProxy.get_memory_footprint(this: FTextRenderSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(1616u32)
+}
+
+/// @derived ShooterGame.exe FTextureRenderTarget2DResource::GetSizeXY
+pub fn FTextureRenderTarget2DResource.get_size_xy(this: FTextureRenderTarget2DResource) -> FIntPoint {
+    FIntPoint { x: std.f32.to_bits(this.mip_bias_fade_mip_count_fading_rate).to_i32(), y: std.f32.to_bits(this.mip_bias_fade_bias_offset).to_i32() }
+}
+
+/// @derived ShooterGame.exe FVectorFieldSceneProxy::GetMemoryFootprint
+pub fn FVectorFieldSceneProxy.get_memory_footprint(this: FVectorFieldSceneProxy, mut heard: Heard) -> u32 {
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
+    ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(1280u32)
+}
+
+/// @derived ShooterGame.exe FViewMatrices::GetViewRotationProjMatrix
+pub fn FViewMatrices.get_view_rotation_proj_matrix(this: FViewMatrices) -> FMatrix {
+    FMatrix { m_0: ((((this.view_matrix_m_0 * this.proj_matrix_m_0) + (this.view_matrix_m_1 * this.proj_matrix_m_4)) + (this.view_matrix_m_2 * this.proj_matrix_m_8)) + (this.view_matrix_m_3 * this.proj_matrix_m_12)), m_1: ((((this.view_matrix_m_0 * this.proj_matrix_m_1) + (this.view_matrix_m_1 * this.proj_matrix_m_5)) + (this.view_matrix_m_2 * this.proj_matrix_m_9)) + (this.view_matrix_m_3 * this.proj_matrix_m_13)), m_2: ((((this.view_matrix_m_0 * this.proj_matrix_m_2) + (this.view_matrix_m_1 * this.proj_matrix_m_6)) + (this.view_matrix_m_2 * this.proj_matrix_m_10)) + (this.view_matrix_m_3 * this.proj_matrix_m_14)), m_3: ((((this.view_matrix_m_0 * this.proj_matrix_m_3) + (this.view_matrix_m_1 * this.proj_matrix_m_7)) + (this.view_matrix_m_2 * this.proj_matrix_m_11)) + (this.view_matrix_m_3 * this.proj_matrix_m_15)), m_4: ((((this.view_matrix_m_4 * this.proj_matrix_m_0) + (this.view_matrix_m_5 * this.proj_matrix_m_4)) + (this.view_matrix_m_6 * this.proj_matrix_m_8)) + (this.view_matrix_m_7 * this.proj_matrix_m_12)), m_5: ((((this.view_matrix_m_4 * this.proj_matrix_m_1) + (this.view_matrix_m_5 * this.proj_matrix_m_5)) + (this.view_matrix_m_6 * this.proj_matrix_m_9)) + (this.view_matrix_m_7 * this.proj_matrix_m_13)), m_6: ((((this.view_matrix_m_4 * this.proj_matrix_m_2) + (this.view_matrix_m_5 * this.proj_matrix_m_6)) + (this.view_matrix_m_6 * this.proj_matrix_m_10)) + (this.view_matrix_m_7 * this.proj_matrix_m_14)), m_7: ((((this.view_matrix_m_4 * this.proj_matrix_m_3) + (this.view_matrix_m_5 * this.proj_matrix_m_7)) + (this.view_matrix_m_6 * this.proj_matrix_m_11)) + (this.view_matrix_m_7 * this.proj_matrix_m_15)), m_8: ((((this.view_matrix_m_8 * this.proj_matrix_m_0) + (this.view_matrix_m_9 * this.proj_matrix_m_4)) + (this.view_matrix_m_10 * this.proj_matrix_m_8)) + (this.view_matrix_m_11 * this.proj_matrix_m_12)), m_9: ((((this.view_matrix_m_8 * this.proj_matrix_m_1) + (this.view_matrix_m_9 * this.proj_matrix_m_5)) + (this.view_matrix_m_10 * this.proj_matrix_m_9)) + (this.view_matrix_m_11 * this.proj_matrix_m_13)), m_10: ((((this.view_matrix_m_8 * this.proj_matrix_m_2) + (this.view_matrix_m_9 * this.proj_matrix_m_6)) + (this.view_matrix_m_10 * this.proj_matrix_m_10)) + (this.view_matrix_m_11 * this.proj_matrix_m_14)), m_11: ((((this.view_matrix_m_8 * this.proj_matrix_m_3) + (this.view_matrix_m_9 * this.proj_matrix_m_7)) + (this.view_matrix_m_10 * this.proj_matrix_m_11)) + (this.view_matrix_m_11 * this.proj_matrix_m_15)), m_12: ((((0.0f32 * this.proj_matrix_m_0) + (0.0f32 * this.proj_matrix_m_4)) + (0.0f32 * this.proj_matrix_m_8)) + (this.view_matrix_m_15 * this.proj_matrix_m_12)), m_13: ((((0.0f32 * this.proj_matrix_m_1) + (0.0f32 * this.proj_matrix_m_5)) + (0.0f32 * this.proj_matrix_m_9)) + (this.view_matrix_m_15 * this.proj_matrix_m_13)), m_14: ((((0.0f32 * this.proj_matrix_m_2) + (0.0f32 * this.proj_matrix_m_6)) + (0.0f32 * this.proj_matrix_m_10)) + (this.view_matrix_m_15 * this.proj_matrix_m_14)), m_15: ((((0.0f32 * this.proj_matrix_m_3) + (0.0f32 * this.proj_matrix_m_7)) + (0.0f32 * this.proj_matrix_m_11)) + (this.view_matrix_m_15 * this.proj_matrix_m_15)) }
+}
+
+/// @derived ShooterGame.exe FWindSourceSceneProxy::GetWindParameters
+pub fn FWindSourceSceneProxy.get_wind_parameters(this: FWindSourceSceneProxy, arg0: FVector, mut arg1: FVector4, mut arg2: f32) -> bool {
+    let v1 = (this.position_x - arg0.x)
+    let v2 = (this.position_y - arg0.y)
+    let v3 = (this.position_z - arg0.z)
+    let v4 = std.f32.sqrt((((v1 * v1) + (v2 * v2)) + (v3 * v3)))
+    let v5 = (this.radius < v4)
+    let v6 = (arg0.y - this.position_y)
+    let v7 = (1.0f32 / this.radius)
+    let v8 = (v6 * v7)
+    let v9 = (arg0.x - this.position_x)
+    let v10 = (v9 * v7)
+    let v11 = (arg0.z - this.position_z)
+    let v12 = (v11 * v7)
+    let v13 = (1.0f32 - (((v8 * v8) + (v10 * v10)) + (v12 * v12)))
+    let v14 = (0.0f32 <= v13)
+    let v15 = (1.0f32 / v4)
+    let v16 = ((v9 * v15) * this.strength)
+    let v17 = ((v6 * v15) * this.strength)
+    let v18 = ((v11 * v15) * this.strength)
+    if this.b_is_point_source {
+        if v5 {
+            arg1.x = 0.0f32
+            arg1.y = 0.0f32
+            arg1.z = 0.0f32
+            arg1.w = 0.0f32
+            arg2 = 0.0f32
+        } else {
+            arg1.w = this.speed
+            arg2 = ((v4 / this.radius) * this.strength)
+            if v14 {
+                arg1.x = (v16 * v13)
+                arg1.y = (v17 * v13)
+                arg1.z = (v18 * v13)
+            } else {
+                arg1.x = (v16 * 0.0f32)
+                arg1.y = (v17 * 0.0f32)
+                arg1.z = (v18 * 0.0f32)
+            }
+        }
+    } else {
+        arg1.x = (this.strength * this.direction_x)
+        arg1.y = (this.strength * this.direction_y)
+        arg1.z = (this.strength * this.direction_z)
+        arg1.w = this.speed
+        arg2 = this.strength
+    }
+    !(this.b_is_point_source && v5)
+}
+
+/// @derived ShooterGame.exe UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius
+pub fn UBoxReflectionCaptureComponent.get_influence_bounding_radius(this: UBoxReflectionCaptureComponent) -> f32 {
+    let v1 = (this.component_to_world_scale3_d_m128_f32_1 + this.box_transition_distance)
+    let v2 = (this.component_to_world_scale3_d_m128_f32_0 + this.box_transition_distance)
+    let v3 = (this.component_to_world_scale3_d_m128_f32_2 + this.box_transition_distance)
+    std.f32.sqrt((((v1 * v1) + (v2 * v2)) + (v3 * v3)))
+}
+
+/// @derived ShooterGame.exe UInterpTrackInstProperty::TermTrackInst
+pub fn UInterpTrackInstProperty.term_track_inst(mut this: UInterpTrackInstProperty, arg0: u64) {
+    this.interp_property = 0u64
+    this.property_outer_object_inst = 0u64
+}
+
+/// @derived ShooterGame.exe UMaterial::GetBlendMode_Internal
+pub fn UMaterial.get_blend_mode_internal(this: UMaterial) -> u32 {
+    this.blend_mode.to_u32()
+}
+
+/// @derived ShooterGame.exe UMaterial::GetDownsampleFactor_Internal
+pub fn UMaterial.get_downsample_factor_internal(this: UMaterial) -> i32 {
+    this.downsample_factor
+}
+
+/// @derived ShooterGame.exe UMaterial::GetExpressionInputForProperty
+pub fn UMaterial.get_expression_input_for_property(this: UMaterial, arg0: u32) -> u64 {
+    (if (30u32 < arg0) { (if (7u32 < arg0.wrapping_add(0xffffffeau32)) { 0u64 } else { ark_place(1, 0).wrapping_add(((arg0.to_i32().wrapping_add((-22i32)).to_i64().to_u64() << 3u64).wrapping_add(197u64).wrapping_add(arg0.to_i32().wrapping_add((-22i32)).to_i64().to_u64()) << 3u64)) }) } else { (if (arg0 == 0u32) { ark_place(1, 624) } else { (if (arg0 == 1u32) { ark_place(1, 688) } else { (if (arg0 == 2u32) { ark_place(1, 752) } else { (if (arg0 == 3u32) { ark_place(1, 104) } else { (if (arg0 == 4u32) { ark_place(1, 168) } else { (if (arg0 == 5u32) { ark_place(1, 232) } else { (if (arg0 == 6u32) { ark_place(1, 296) } else { (if (arg0 == 7u32) { ark_place(1, 360) } else { (if (arg0 == 8u32) { ark_place(1, 488) } else { (if (arg0 == 9u32) { ark_place(1, 552) } else { (if (arg0 == 10u32) { ark_place(1, 856) } else { (if (arg0 == 11u32) { ark_place(1, 928) } else { (if (arg0 == 12u32) { ark_place(1, 1000) } else { (if (arg0 == 13u32) { ark_place(1, 1064) } else { (if (arg0 == 14u32) { ark_place(1, 1128) } else { (if (arg0 == 15u32) { ark_place(1, 1192) } else { (if (arg0 == 16u32) { ark_place(1, 1256) } else { (if (arg0 == 17u32) { ark_place(1, 1320) } else { (if (arg0 == 18u32) { ark_place(1, 1384) } else { (if (arg0 == 19u32) { ark_place(1, 1448) } else { (if (arg0 == 20u32) { ark_place(1, 1512) } else { (if (arg0 == 21u32) { ark_place(1, 2216) } else { (if ((((((((arg0 == 22u32) || (arg0 == 23u32)) || (arg0 == 24u32)) || (arg0 == 25u32)) || (arg0 == 26u32)) || (arg0 == 27u32)) || (arg0 == 28u32)) || (arg0 == 29u32)) { (if (7u32 < arg0.wrapping_add(0xffffffeau32)) { 0u64 } else { ark_place(1, 0).wrapping_add(((arg0.to_i32().wrapping_add((-22i32)).to_i64().to_u64() << 3u64).wrapping_add(197u64).wrapping_add(arg0.to_i32().wrapping_add((-22i32)).to_i64().to_u64()) << 3u64)) }) } else { ark_place(1, 2152) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) }) })
+}
+
+/// @derived ShooterGame.exe UMaterial::GetOpacityMaskClipValue_Internal
+pub fn UMaterial.get_opacity_mask_clip_value_internal(this: UMaterial) -> f32 {
+    this.opacity_mask_clip_value
+}
+
+/// @derived ShooterGame.exe UMaterial::GetRefractionSettings
+pub fn UMaterial.get_refraction_settings(this: UMaterial, mut arg0: f32) -> bool {
+    arg0 = this.refraction_depth_bias
+    true
+}
+
+/// @derived ShooterGame.exe UMaterial::GetShadingModel_Internal
+pub fn UMaterial.get_shading_model_internal(this: UMaterial) -> u32 {
+    (if (1i32 < this.material_domain.to_u32().to_i32()) { 0u8 } else { this.shading_model }).to_u32()
+}
+
+/// @derived ShooterGame.exe UMaterial::GetTerrainLayerWeightParameterValue
+pub fn UMaterial.get_terrain_layer_weight_parameter_value(this: UMaterial, arg0: u64, mut arg1: i32, arg2: FGuid) -> bool {
+    arg1 = (-1i32)
+    true
+}
+
+/// @derived ShooterGame.exe UMaterial::GetUsedWithFlagOptimizationsOptOut_Internal
+pub fn UMaterial.get_used_with_flag_optimizations_opt_out_internal(this: UMaterial) -> bool {
+    this.b_opt_out_of_material_used_with_flag_optimizations
+}
+
+/// @derived ShooterGame.exe UMaterial::IsMasked_Internal
+pub fn UMaterial.is_masked_internal(this: UMaterial) -> bool {
+    this.b_is_masked
+}
+
+/// @derived ShooterGame.exe UMaterial::IsSecondaryTarget_Internal
+pub fn UMaterial.is_secondary_target_internal(this: UMaterial) -> bool {
+    this.b_output_to_secondary_target
+}
+
+/// @derived ShooterGame.exe UMaterial::IsTwoSided_Internal
+pub fn UMaterial.is_two_sided_internal(this: UMaterial) -> bool {
+    this.two_sided
+}
+
+/// @derived ShooterGame.exe UMaterialBillboardComponent::CalcBounds
+pub fn UMaterialBillboardComponent.calc_bounds(this: UMaterialBillboardComponent, arg0: FTransform) -> FBoxSphereBounds {
+    FBoxSphereBounds { origin_x: arg0.translation_m128_f32_0, origin_y: arg0.translation_m128_f32_1, origin_z: arg0.translation_m128_f32_2, box_extent_x: 32.0f32, box_extent_y: 32.0f32, box_extent_z: 32.0f32, sphere_radius: std.f32.sqrt(3072.0f32) }
+}
+
+/// @derived ShooterGame.exe UMaterialExpressionTextureBase::GetSamplerTypeForTexture
+pub fn UMaterialExpressionTextureBase.get_sampler_type_for_texture(arg0: u64, arg0_at: UTexture) -> u32 {
+    let v1 = (arg0_at.compression_settings.to_u32().wrapping_add(0xffffffffu32) == 0u32)
+    let v2 = (arg0_at.compression_settings.to_u32().wrapping_add(0xfffffffeu32) == 0u32)
+    let v3 = (arg0_at.compression_settings.to_u32().wrapping_add(0xfffffffdu32) == 0u32)
+    let v4 = (arg0_at.compression_settings.to_u32().wrapping_add(0xfffffffdu32) == 5u32)
+    let v5 = (arg0_at.compression_settings.to_u32().wrapping_add(0xfffffff7u32) == 0u32)
+    ((if ((arg0 != 0u64) && (v1 || ((arg0_at.compression_settings.to_u32().wrapping_add(0xfffffffeu32) != 0u32) && (v3 || ((arg0_at.compression_settings.to_u32().wrapping_add(0xfffffffdu32) != 5u32) && v5))))) { 1u8 } else { 0u8 }).to_u32() | ((if ((arg0 != 0u64) && (v1 || ((arg0_at.compression_settings.to_u32().wrapping_add(0xfffffffeu32) != 0u32) && (if v3 { !arg0_at.srgb } else { (v4 || ((arg0_at.compression_settings.to_u32().wrapping_add(0xfffffff7u32) != 0u32) && !arg0_at.srgb)) })))) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if ((arg0 != 0u64) && ((arg0_at.compression_settings.to_u32().wrapping_add(0xffffffffu32) != 0u32) && (v2 || (if v3 { !arg0_at.srgb } else { ((arg0_at.compression_settings.to_u32().wrapping_add(0xfffffffdu32) != 5u32) && (v5 || !arg0_at.srgb)) })))) { 1u8 } else { 0u8 }).to_u32() << 2u32))
+}
+
+/// @derived ShooterGame.exe UMaterialInstance::CanControlUsage
+pub fn UMaterialInstance.can_control_usage(this: UMaterialInstance) -> bool {
+    this.b_override_used_with_flags
+}
+
+/// @derived ShooterGame.exe UMaterialInstance::GetBlendModeOverride
+pub fn UMaterialInstance.get_blend_mode_override(this: UMaterialInstance, mut arg0: u32) -> bool {
+    let was_arg0 = arg0
+    arg0 = ((if this.b_override_base_properties { (if this.base_property_overrides_b_override_blend_mode { this.base_property_overrides_blend_mode } else { was_arg0.to_u8() }) } else { was_arg0.to_u8() }).to_u32() | ((if this.b_override_base_properties { (if this.base_property_overrides_b_override_blend_mode { 0u32 } else { (was_arg0 >> 8u32) }) } else { (was_arg0 >> 8u32) }) << 8u32))
+    (this.b_override_base_properties && this.base_property_overrides_b_override_blend_mode)
+}
+
+/// @derived ShooterGame.exe UMaterialInstance::GetOpacityMaskClipValueOverride
+pub fn UMaterialInstance.get_opacity_mask_clip_value_override(this: UMaterialInstance, mut arg0: f32) -> bool {
+    if this.b_override_base_properties {
+        if this.base_property_overrides_b_override_opacity_mask_clip_value {
+            arg0 = this.base_property_overrides_opacity_mask_clip_value
+        }
+    }
+    (this.b_override_base_properties && this.base_property_overrides_b_override_opacity_mask_clip_value)
+}
+
+/// @derived ShooterGame.exe UMaterialInstance::GetShadingModelOverride
+pub fn UMaterialInstance.get_shading_model_override(this: UMaterialInstance, mut arg0: u32) -> bool {
+    let was_arg0 = arg0
+    arg0 = ((if this.b_override_base_properties { (if this.base_property_overrides_b_override_shading_model { this.base_property_overrides_shading_model } else { was_arg0.to_u8() }) } else { was_arg0.to_u8() }).to_u32() | ((if this.b_override_base_properties { (if this.base_property_overrides_b_override_shading_model { 0u32 } else { (was_arg0 >> 8u32) }) } else { (was_arg0 >> 8u32) }) << 8u32))
+    (this.b_override_base_properties && this.base_property_overrides_b_override_shading_model)
+}
+
+/// @derived ShooterGame.exe UMaterialInstance::GetUsageByFlag
+pub fn UMaterialInstance.get_usage_by_flag(this: UMaterialInstance, arg0: u32) -> bool {
+    (this.b_override_used_with_flags && (!(11u32 < arg0) && (if (arg0 == 0u32) { this.used_with_overrides_b_used_with_skeletal_mesh } else { (if (arg0 == 1u32) { this.used_with_overrides_b_used_with_particle_sprites } else { (if (arg0 == 2u32) { this.used_with_overrides_b_used_with_beam_trails } else { (if (arg0 == 3u32) { this.used_with_overrides_b_used_with_mesh_particles } else { (!(((((arg0 == 4u32) || (arg0 == 5u32)) || (arg0 == 6u32)) || (arg0 == 9u32)) || (arg0 == 10u32)) && (if (arg0 == 7u32) { this.used_with_overrides_b_used_with_landscape } else { (if (arg0 == 8u32) { this.used_with_overrides_b_used_with_instanced_static_meshes } else { this.used_with_overrides_b_used_with_ground_clutter }) })) }) }) }) })))
+}
+
+/// @derived ShooterGame.exe UMaterialInstance::GetUsedWithFlagOptimizationsOptOut_Internal
+pub fn UMaterialInstance.get_used_with_flag_optimizations_opt_out_internal(this: UMaterialInstance) -> bool {
+    this.b_opt_out_of_material_used_with_flag_optimizations
+}
+
+/// @derived ShooterGame.exe UMaterialInstance::IsMaskedOverride
+pub fn UMaterialInstance.is_masked_override(this: UMaterialInstance, mut arg0: bool) -> bool {
+    let was_arg0 = arg0
+    let v1 = (this.base_property_overrides_blend_mode == 0u8)
+    if this.b_override_base_properties {
+        if this.base_property_overrides_blend_mode != 0u8 {
+            arg0 = (this.base_property_overrides_blend_mode == 1u8)
+        }
+    }
+    (this.b_override_base_properties && (this.base_property_overrides_blend_mode != 0u8))
+}
+
+/// @derived ShooterGame.exe UMaterialInstance::IsTwoSidedOverride
+pub fn UMaterialInstance.is_two_sided_override(this: UMaterialInstance, mut arg0: bool) -> bool {
+    let was_arg0 = arg0
+    if this.b_override_base_properties {
+        if this.base_property_overrides_b_override_two_sided {
+            arg0 = this.base_property_overrides_two_sided
+        }
+    }
+    (this.b_override_base_properties && this.base_property_overrides_b_override_two_sided)
+}
+
+/// @derived ShooterGame.exe UMaterialInterface::GetDiffuseBoost
+pub fn UMaterialInterface.get_diffuse_boost(this: UMaterialInterface) -> f32 {
+    this.lightmass_settings_diffuse_boost
+}
+
+/// @derived ShooterGame.exe UMaterialInterface::GetExportResolutionScale
+pub fn UMaterialInterface.get_export_resolution_scale(this: UMaterialInterface) -> f32 {
+    let v1 = (0.1f32 <= this.lightmass_settings_export_resolution_scale)
+    let v2 = (10.0f32 <= this.lightmass_settings_export_resolution_scale)
+    std.f32.from_bits(((if (!v1 || (!v2 && ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) & 0x1u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() | ((if (v1 && (!v2 && ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) & 0x2u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if v1 { (if v2 { 0u8 } else { ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) >> 2u32).to_u8() & 0x3u8) }) } else { 3u8 }).to_u32() << 2u32) | ((if v1 { (if v2 { 0u8 } else { ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) >> 4u32).to_u8() & 0x3u8) }) } else { 0u8 }).to_u32() << 4u32) | ((if v1 { (if v2 { 0u8 } else { ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) >> 6u32).to_u8() & 0x3u8) }) } else { 3u8 }).to_u32() << 6u32) | ((if v1 { (if v2 { 0u8 } else { ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) >> 8u32).to_u8() & 0x3u8) }) } else { 0u8 }).to_u32() << 8u32) | ((if v1 { (if v2 { 0u8 } else { ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) >> 10u32).to_u8() & 0x3u8) }) } else { 3u8 }).to_u32() << 10u32) | ((if v1 { (if v2 { 0u8 } else { ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) >> 12u32).to_u8() & 0x3u8) }) } else { 0u8 }).to_u32() << 12u32) | ((if v1 { (if v2 { 0u8 } else { ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) >> 14u32).to_u8() & 0x3u8) }) } else { 3u8 }).to_u32() << 14u32) | ((if v1 { (if v2 { 0u8 } else { ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) >> 16u32).to_u8() & 0x3u8) }) } else { 0u8 }).to_u32() << 16u32) | ((if v1 { (if v2 { 0u8 } else { ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) >> 18u32).to_u8() & 0x3u8) }) } else { 3u8 }).to_u32() << 18u32) | ((if (v1 && (!v2 && ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) & 0x100000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 20u32) | ((if (v1 && (v2 || ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) & 0x200000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 21u32) | ((if v1 { (if v2 { 0u8 } else { ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) >> 22u32).to_u8() & 0x3u8) }) } else { 3u8 }).to_u32() << 22u32) | ((if (!v1 || (v2 || ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) & 0x1000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 24u32) | ((if (v1 && (!v2 && ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) & 0x2000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 25u32) | ((if v1 { (if v2 { 0u8 } else { ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) >> 26u32).to_u8() & 0xfu8) }) } else { 15u8 }).to_u32() << 26u32) | ((if (v1 && (v2 || ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) & 0x40000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 30u32) | ((if (v1 && (!v2 && ((std.f32.to_bits(this.lightmass_settings_export_resolution_scale) & 0x80000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u32() << 31u32)))
+}
+
+/// @derived ShooterGame.exe UMaterialInterface::IsDependent
+pub fn UMaterialInterface.is_dependent(this: UMaterialInterface, arg0: u64) -> bool {
+    (arg0 == ark_place(1, 0))
+}
+
+/// @derived ShooterGame.exe UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius
+pub fn UPlaneReflectionCaptureComponent.get_influence_bounding_radius(this: UPlaneReflectionCaptureComponent) -> f32 {
+    (std.f32.sqrt(((this.component_to_world_scale3_d_m128_f32_1 * this.component_to_world_scale3_d_m128_f32_1) + (this.component_to_world_scale3_d_m128_f32_2 * this.component_to_world_scale3_d_m128_f32_2))) * this.influence_radius_scale)
+}
+
+/// @derived ShooterGame.exe USceneComponent::CalcBoundingCylinder
+pub fn USceneComponent.calc_bounding_cylinder(this: USceneComponent, mut arg0: f32, mut arg1: f32) {
+    arg0 = std.f32.sqrt(((this.bounds_box_extent_y * this.bounds_box_extent_y) + (this.bounds_box_extent_x * this.bounds_box_extent_x)))
+    arg1 = this.bounds_box_extent_z
+}
+
+/// @derived ShooterGame.exe USceneComponent::GetAttachParent
+pub fn USceneComponent.get_attach_parent(this: USceneComponent) -> u64 {
+    this.attach_parent
+}
+
+/// @derived ShooterGame.exe USceneComponent::GetCollisionResponseToChannels
+pub fn USceneComponent.get_collision_response_to_channels(this: USceneComponent) -> u64 {
+    ark_place(3, 44)
+}
+
+/// @derived ShooterGame.exe USceneComponent::GetComponentVelocity
+pub fn USceneComponent.get_component_velocity(this: USceneComponent) -> FVector {
+    FVector { x: this.component_velocity_x, y: this.component_velocity_y, z: this.component_velocity_z }
+}
+
+/// @derived ShooterGame.exe USceneComponent::GetMeshScaleMultiplier
+pub fn USceneComponent.get_mesh_scale_multiplier(this: USceneComponent) -> FVector {
+    FVector { x: 1.0f32, y: 1.0f32, z: 1.0f32 }
+}
+
+/// @derived ShooterGame.exe USceneComponent::IsVisible
+pub fn USceneComponent.is_visible(this: USceneComponent) -> bool {
+    (!this.b_hidden_in_game && this.b_visible)
+}
+
+/// @derived ShooterGame.exe USceneComponent::OnChildDetached
+pub fn USceneComponent.on_child_detached(mut this: USceneComponent, arg0: u64) {
+    this.attachment_changed_incrementer = this.attachment_changed_incrementer.wrapping_add(1i32)
+}
+
+/// @derived ShooterGame.exe USceneComponent::PreNetReceive
+pub fn USceneComponent.pre_net_receive(mut this: USceneComponent) {
+    this.net_old_attach_parent = this.attach_parent
+    this.net_old_attach_socket_name = this.attach_socket_name
+}
+
+/// @derived ShooterGame.exe USkeletalMeshComponent::CanEditSimulatePhysics
+pub fn USkeletalMeshComponent.can_edit_simulate_physics(this: USkeletalMeshComponent, this_skeletal_mesh: USkeletalMesh) -> bool {
+    let v1 = (this.physics_asset_override == 0u64)
+    (if v1 { ((this.skeletal_mesh != 0u64) && (this_skeletal_mesh.physics_asset != 0u64)) } else { (this.physics_asset_override != 0u64) })
+}
+
+/// @derived ShooterGame.exe USkeletalMeshComponent::GetAnimInstance
+pub fn USkeletalMeshComponent.get_anim_instance(this: USkeletalMeshComponent) -> u64 {
+    this.anim_script_instance
+}
+
+/// @derived ShooterGame.exe USkeletalMeshComponent::GetMeshScaleMultiplier
+pub fn USkeletalMeshComponent.get_mesh_scale_multiplier(this: USkeletalMeshComponent, this_skeletal_mesh: USkeletalMesh) -> FVector {
+    let v1 = (this.skeletal_mesh == 0u64)
+    FVector { x: (if v1 { 1.0f32 } else { this_skeletal_mesh.scale_multiplier_x }), y: (if v1 { 1.0f32 } else { this_skeletal_mesh.scale_multiplier_y }), z: (if v1 { 1.0f32 } else { this_skeletal_mesh.scale_multiplier_z }) }
+}
+
+/// @derived ShooterGame.exe USkeletalMeshComponent::IgnoreStaggeredUpdatesOnNextTick
+pub fn USkeletalMeshComponent.ignore_staggered_updates_on_next_tick(mut this: USkeletalMeshComponent) {
+    this.ignore_staggered_updates_this_tick = true
+}
+
+/// @derived ShooterGame.exe USkeletalMeshComponent::IsPlayingRootMotion
+pub fn USkeletalMeshComponent.is_playing_root_motion(this: USkeletalMeshComponent, this_anim_script_instance: UAnimInstance) -> bool {
+    !((this.anim_script_instance == 0u64) || (this_anim_script_instance.root_motion_montage_instance == 0u64))
+}
+
+/// @derived ShooterGame.exe USkinnedMeshComponent::AdditionalStatObject
+pub fn USkinnedMeshComponent.additional_stat_object(this: USkinnedMeshComponent) -> u64 {
+    this.skeletal_mesh
+}
+
+/// @derived ShooterGame.exe USkinnedMeshComponent::GetNumMaterials
+pub fn USkinnedMeshComponent.get_num_materials(this: USkinnedMeshComponent, this_skeletal_mesh: USkeletalMesh) -> i32 {
+    (if (this.skeletal_mesh == 0u64) { this.skeletal_mesh.to_u32().to_i32() } else { this_skeletal_mesh.materials_count })
+}
+
+/// @derived ShooterGame.exe USkinnedMeshComponent::GetPhysicsAsset
+pub fn USkinnedMeshComponent.get_physics_asset(this: USkinnedMeshComponent, this_skeletal_mesh: USkeletalMesh) -> u64 {
+    (if (this.physics_asset_override == 0u64) { (if (this.skeletal_mesh == 0u64) { 0u64 } else { (if (this_skeletal_mesh.physics_asset == 0u64) { 0u64 } else { this_skeletal_mesh.physics_asset }) }) } else { this.physics_asset_override })
+}
+
+/// @derived ShooterGame.exe USkinnedMeshComponent::HasAnySockets
+pub fn USkinnedMeshComponent.has_any_sockets(this: USkinnedMeshComponent, this_skeletal_mesh: USkeletalMesh) -> bool {
+    ((this.skeletal_mesh != 0u64) && (0i32 < this_skeletal_mesh.ref_skeleton_ref_bone_info_count))
+}
+
+/// @derived ShooterGame.exe USkinnedMeshComponent::SetPhysicsAsset
+pub fn USkinnedMeshComponent.set_physics_asset(mut this: USkinnedMeshComponent, arg0: u64, arg1: bool) {
+    this.physics_asset_override = arg0
+}
+
+/// @derived ShooterGame.exe USplineMeshComponent::GetBodySetup
+pub fn USplineMeshComponent.get_body_setup(this: USplineMeshComponent, this_body_setup: UBodySetup) -> u64 {
+    (if (this.body_setup == 0u64) { 0u64 } else { (if (this_body_setup.tri_mesh == 0u64) { (if (((this_body_setup.agg_geom_convex_elems_count.to_u32().wrapping_add(this_body_setup.agg_geom_sphyl_elems_count.to_u32()).wrapping_add(this_body_setup.agg_geom_box_elems_count.to_u32()).wrapping_add(this_body_setup.agg_geom_sphere_elems_count.to_u32()) & 0x80000000u32) != 0u32) || (this_body_setup.agg_geom_convex_elems_count.to_u32().wrapping_add(this_body_setup.agg_geom_sphyl_elems_count.to_u32()).wrapping_add(this_body_setup.agg_geom_box_elems_count.to_u32()).wrapping_add(this_body_setup.agg_geom_sphere_elems_count.to_u32()) == 0u32)) { 0u64 } else { this.body_setup }) } else { this.body_setup }) })
+}
+
+/// @derived ShooterGame.exe UStaticMeshComponent::GetBodySetup
+pub fn UStaticMeshComponent.get_body_setup(this: UStaticMeshComponent, this_static_mesh: UStaticMesh) -> u64 {
+    (if (this.static_mesh == 0u64) { this.static_mesh } else { this_static_mesh.body_setup })
+}
+
+/// @derived ShooterGame.exe UStaticMeshComponent::GetDiffuseBoost
+pub fn UStaticMeshComponent.get_diffuse_boost(this: UStaticMeshComponent, arg0: i32) -> f32 {
+    this.lightmass_settings_diffuse_boost
+}
+
+/// @derived ShooterGame.exe UStaticMeshComponent::GetEmissiveBoost
+pub fn UStaticMeshComponent.get_emissive_boost(this: UStaticMeshComponent, arg0: i32) -> f32 {
+    this.lightmass_settings_emissive_boost
+}
+
+/// @derived ShooterGame.exe UStaticMeshComponent::GetLightMapResolution
+pub fn UStaticMeshComponent.get_light_map_resolution(this: UStaticMeshComponent, mut arg0: i32, mut arg1: i32, this_static_mesh: UStaticMesh) -> bool {
+    let v1 = (this.static_mesh == 0u64)
+    if v1 {
+        arg0 = 0i32
+        arg1 = 0i32
+    } else {
+        if this.b_override_light_map_res {
+            arg0 = this.overridden_light_map_res
+            arg1 = this.overridden_light_map_res
+        } else {
+            arg0 = this_static_mesh.light_map_resolution
+            arg1 = this_static_mesh.light_map_resolution
+        }
+    }
+    (this.static_mesh != 0u64)
+}
+
+/// @derived ShooterGame.exe UStaticMeshComponent::GetNumMaterials
+pub fn UStaticMeshComponent.get_num_materials(this: UStaticMeshComponent, this_static_mesh: UStaticMesh) -> i32 {
+    (if (this.static_mesh == 0u64) { this.static_mesh.to_u32().to_i32() } else { this_static_mesh.materials_count })
+}
+
+/// @derived ShooterGame.exe UStaticMeshComponent::GetShadowIndirectOnly
+pub fn UStaticMeshComponent.get_shadow_indirect_only(this: UStaticMeshComponent) -> bool {
+    this.lightmass_settings_b_shadow_indirect_only
+}
+
+/// @derived ShooterGame.exe UStaticMeshComponent::HasAnySockets
+pub fn UStaticMeshComponent.has_any_sockets(this: UStaticMeshComponent, this_static_mesh: UStaticMesh) -> bool {
+    ((this.static_mesh != 0u64) && (0i32 < this_static_mesh.sockets_count))
+}
+
+/// @derived ShooterGame.exe UTexture2DDynamic::GetSurfaceHeight
+pub fn UTexture2DDynamic.get_surface_height(this: UTexture2DDynamic) -> f32 {
+    this.size_y.to_f32()
+}
+
+/// @derived ShooterGame.exe UTexture2DDynamic::GetSurfaceWidth
+pub fn UTexture2DDynamic.get_surface_width(this: UTexture2DDynamic) -> f32 {
+    this.size_x.to_f32()
+}
+
+/// @derived ShooterGame.exe UTextureRenderTarget2D::GetSurfaceHeight
+pub fn UTextureRenderTarget2D.get_surface_height(this: UTextureRenderTarget2D) -> f32 {
+    this.size_y.to_f32()
+}
+
+/// @derived ShooterGame.exe UTextureRenderTarget2D::GetSurfaceWidth
+pub fn UTextureRenderTarget2D.get_surface_width(this: UTextureRenderTarget2D) -> f32 {
+    this.size_x.to_f32()
+}

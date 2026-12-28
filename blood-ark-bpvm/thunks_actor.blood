@@ -15,8 +15,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "setcomponenttickenabled" | "bpgetmultiuseentries" | "isragdolled" | "addimpulse"
         | "k2_moveupdatedcomponent" | "setcollisionresponseset" | "setcustomdepthstencilvalue"
         | "setrendercustomdepth" | "getsocketbonename" | "setcapsulesize"
-        | "setbeamsourcepoint" | "setbeamsourcestrength" | "setbeamsourcetangent"
-        | "setbeamtargetstrength" | "getactorscale3d" | "setactorscale3d"
+        | "getactorscale3d" | "setactorscale3d"
         | "getactorforwardvector" | "getactorrightvector" | "getactorupvector"
         | "k2_teleportto" | "k2_getworld" | "k2_getrootcomponent" | "k2_destroyactor"
         | "destroyactor" | "hasauthority" | "flushnetdormancy" | "forcenetupdate"
@@ -37,7 +36,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "getplayerviewpoint" | "gethud" | "getplayerowner"
         | "deprojectscreenpositiontoworld" | "getmouseposition" | "isinputkeydown"
         | "clientplaycamerashake" | "drawtexture" | "getsocketlocation" | "getsocketrotation"
-        | "getsockettransform" | "getcurrentmontage" | "clientsendnetexeccommandtoserver"
+        | "getsockettransform" | "clientsendnetexeccommandtoserver"
         | "getmovementcomponent" | "getmovementbase" | "setmovementmode" | "getphysicsvolume"
         | "launchcharacter"
         // SceneComponent & ActorComponent
@@ -52,8 +51,7 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "getoverlappingactors" | "getscaledcapsulehalfheight" | "getscaledcapsuleradius"
         | "setsphereradius" | "setattenuationradius"
         | "setcollisionprofilename" | "ignoreactorwhenmoving" | "setxscale" | "setyscale"
-        | "getnumsplinepoints" | "getsplinelength" | "getworldlocationatdistancealongspline"
-        | "getworldlocationatsplinepoint" | "k2_attachto" | "attachtocomponent"
+        | "k2_attachto" | "attachtocomponent"
         | "detachfromparent" | "getattachparent" | "getchildrencomponents"
         | "k2_destroycomponent" | "isactive" | "setactive" | "activate" | "deactivate"
         | "setvisibility" | "sethiddeningame" | "isvisible" | "setcollisionenabled"
@@ -65,8 +63,8 @@ pub fn has_actor_thunk(lower_name: str) -> bool {
         | "settextureparametervalue" | "setstaticmesh" | "setskeletalmesh"
         | "setmasterposecomponent" | "setaniminstanceclass" | "getaniminstance"
         | "getowningactor" | "getowningcomponent" | "getcurvevalue"
-        | "getanimassetplayertimefromend" | "montage_play" | "montage_stop"
-        | "montage_isplaying" | "settemplate" | "setvectorparameter" | "setfloatparameter"
+        | "getanimassetplayertimefromend"
+        | "settemplate" | "setvectorparameter" | "setfloatparameter"
         | "setcolorparameter" | "play" | "stop" | "isplaying" | "fadein" | "fadeout"
         | "setvolumemultiplier" | "setpitchmultiplier" | "setsound" | "setlightcolor"
         | "setintensity" | "playfromstart" | "reverse" | "reversefromend" | "setplayrate"
@@ -192,6 +190,8 @@ pub fn call_actor_thunk(
         }
         "setrelativelocation" | "k2_setrelativelocation" | "setactorrelativelocation" | "k2_setactorrelativelocation" => {
             if target is .Some(id) {
+                // @derived ShooterGame.pdb AActor::SetActorRelativeLocation RootComponent
+                if host.held(id, "RootComponent") is .Object(.None) { return .Some(.None) }
                 let loc = arg_at(args, 0).as_vector()
                 host_set_prop_quiet(mut host, id, "RelativeLocation", .Vector(loc))
                 host.set_actor_location(id, loc)
@@ -206,18 +206,11 @@ pub fn call_actor_thunk(
             }
             .Some(.Bool(target.is_some()))
         }
+        // @derived ShooterGameServer.pdb APawn::AddMovementInput ControlInputVector
         "addmovementinput" => {
             if target is .Some(id) {
-                let dir = arg_at(args, 0).as_vector()
-                let scale = arg_at(args, 1).as_f32()
-                let mv = host.take_or_init_movement(id)
-                let add = Vec3.new(dir.x * scale, dir.y * scale, dir.z * scale)
-                let len = add.len()
-                let capped = if len > 2048.0f32 && len > 0.0f32 {
-                    Vec3.new(add.x * 2048.0f32 / len, add.y * 2048.0f32 / len, add.z * 2048.0f32 / len)
-                } else { add }
-                mv.velocity = Vec3.new(mv.velocity.x + capped.x, mv.velocity.y + capped.y, mv.velocity.z + capped.z)
-                host.movement.insert(id.id, mv)
+                let (way, by) = (arg_at(args, 0).as_vector(), arg_at(args, 1).as_f32())
+                host.push_along(id, Vec3.new(way.x * by, way.y * by, way.z * by))
             }
             .None
         }
@@ -274,19 +267,6 @@ pub fn call_actor_thunk(
             }
             .None
         }
-        "setbeamsourcepoint" => {
-            if target is .Some(id) { host_set_prop_quiet(mut host, id, "BeamSourcePoint", arg_at(args, 1)) }
-            .None
-        }
-        "setbeamsourcestrength" | "setbeamsourcetangent" | "setbeamtargetstrength" => {
-            if target is .Some(id) {
-                let prop = if lower_name == "setbeamsourcestrength" { "BeamSourceStrength" }
-                    else if lower_name == "setbeamtargetstrength" { "BeamTargetStrength" }
-                    else { "BeamSourceTangent" }
-                host_set_prop_quiet(mut host, id, prop, arg_at(args, 1))
-            }
-            .None
-        }
         "bpgetmultiuseentries" => {
             let entries: Vec<Value> = match arg_at(args, 1) { .Array(items) => items.clone(), _ => [] }
             if args.len() > 1 { args[1] = .Array(entries.clone()) }
@@ -332,6 +312,9 @@ pub fn call_actor_thunk(
         }
         "getowner" => {
             let owner: Option<ObjectId> = match target { .Some(id) => host.get_owner(id), .None => .None }
+            // A part's owner is the actor it is on, however deep it hangs.
+            // @derived ShooterGameServer.pdb UActorComponent::GetOwner
+            while owner is .Some(o) && host.is_a(o, "ActorComponent") { owner = host.get_owner(o) }
             .Some(.Object(owner))
         }
         "setowner" => {
@@ -534,11 +517,6 @@ pub fn call_actor_thunk(
         }
         "getscaledcapsulehalfheight" => .Some(.Float(88.0f32))
         "getscaledcapsuleradius" => .Some(.Float(42.0f32))
-        "getnumsplinepoints" => .Some(.Int(0i32))
-        "getsplinelength" => .Some(.Float(0.0f32))
-        "getworldlocationatsplinepoint" | "getworldlocationatdistancealongspline" => {
-            .Some(.Vector(match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }))
-        }
         "casttoplayercontroller" => {
             let ok: Option<ObjectId> = match target {
                 .Some(id) => if host.is_a(id, "PlayerController") { .Some(id) } else { .None }
@@ -636,7 +614,6 @@ pub fn call_actor_thunk(
         "getsocketlocation" => .Some(.Vector(match target { .Some(id) => host.get_actor_location(id), .None => Vec3.zero() }))
         "getsocketrotation" => .Some(.Rotator(match target { .Some(id) => host.get_actor_rotation(id), .None => Rotator.zero() }))
         "getsockettransform" => .Some(.Transform(match target { .Some(id) => host.get_actor_transform(id), .None => Transform.identity() }))
-        "getcurrentmontage" => .Some(.Object(.None))
         "clientsendnetexeccommandtoserver" => {
             host.replication_events.push("net_exec:${arg_at(args, 0).as_str_value()}")
             .None
@@ -740,7 +717,7 @@ pub fn call_actor_thunk(
         | "play" | "stop" | "fadein" | "fadeout" | "setvolumemultiplier" | "setpitchmultiplier"
         | "setsound" | "setlightcolor" | "setintensity" | "playfromstart" | "reverse"
         | "reversefromend" | "setplayrate" | "setnewtime" | "setposition"
-        | "bpdrawtextcentered" | "setdrawcolor" | "montage_stop" => .None
+        | "bpdrawtextcentered" | "setdrawcolor" => .None
         "getmaterial" => .Some(.Object(match target { .Some(id) => host.material_at(id, arg_at(args, 0).as_i32()), .None => .None }))
         "getbasematerial" => .Some(.Object(target))
         // Its own where the part tells of one, and otherwise one made when first asked for.
@@ -760,8 +737,8 @@ pub fn call_actor_thunk(
             .Some(.Object(match target { .Some(id) => host.get_owner(id), .None => .None }))
         }
         "getanimassetplayertimefromend" => return match host.time_from_end(arg_at(args, 0).as_object(), arg_at(args, 1).as_f32(), false) { .Some(t) => .Some(.Some(.Float(t))), .None => .None }
-        "getcurvevalue" | "montage_play" => .Some(.Float(0.0f32))
-        "montage_isplaying" | "isplaying" => .Some(.Bool(false))
+        "getcurvevalue" => .Some(.Float(0.0f32))
+        "isplaying" => .Some(.Bool(false))
 
         // --- Headless UMG Widget thunks ---
         "getowningplayer" => {

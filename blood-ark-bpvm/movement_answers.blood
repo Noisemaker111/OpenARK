@@ -1,0 +1,263 @@
+/// What a body's movement and an effect answer a script, each as ARK's own function does it, from the fields the object itself
+/// has. A movement that has none of them is one the server keeps in its own form, and is answered from that.
+namespace blood_ark_bpvm
+
+fn has_movement_answer(lower: str) -> bool {
+    match lower {
+        "setbase" | "disablemovement" | "addforce" | "hasvaliddata" | "isonwalkablefloor" | "getperchradiusthreshold" | "getvalidperchradius"
+        | "getmodifiedmaxacceleration" | "k2_getmodifiedmaxacceleration" | "requestdirectmove" | "getimpartedmovementbasevelocity" => true
+        _ => is_effect_answer(lower)
+    }
+}
+
+priv fn is_effect_answer(lower: str) -> bool {
+    match lower {
+        "setfloatparameter" | "setvectorparameter" | "setcolorparameter" | "setmaterialparameter" | "getfloatparameter" | "getvectorparameter" | "getcolorparameter"
+        | "getactorparameter" | "getmaterialparameter" | "getnumactiveparticles" | "setbeamsourcepoint" | "setbeamsourcestrength" | "setbeamsourcetangent"
+        | "setbeamtargetpoint" | "setbeamtargetstrength" | "setbeamtargettangent" | "setbeamendpoint" | "settrailsourcedata" | "begintrails" | "endtrails"
+        | "activatesystem" | "deactivatesystem" => true
+        _ => false
+    }
+}
+
+fn call_movement_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let id = target ?? return .None
+    if is_effect_answer(lower) {
+        let part = if host.is_a(id, "Emitter") { host.held(id, "ParticleSystemComponent").as_object() ?? return .None } else { id }
+        return if host.is_a(part, "ParticleSystemComponent") { host.effect_answer(part, lower, mut args) } else { .None }
+    }
+    if host.is_a(id, "MovementComponent") { host.movement_answer(id, lower, args) } else { .None }
+}
+
+/// A field somebody gave this very object, not what its class starts with.
+priv fn ArkNativeHost.given(host: ArkNativeHost, id: ObjectId, prop: str) -> Option<Value> {
+    let o = host.memory.objects.lookup(id.id) ?? return .None
+    for i in 0..o.properties.len() { if eq_ignore_ascii_case(o.properties[i].name, prop) { return .Some(o.properties[i].val.clone()) } }
+    .None
+}
+
+// --- Movement ---
+
+/// @derived ShooterGame.pdb UCharacterMovementComponent::SetBase, DisableMovement, AddForce, HasValidData, IsOnWalkableFloor, GetPerchRadiusThreshold
+/// @derived ShooterGame.pdb UCharacterMovementComponent::GetValidPerchRadius, GetModifiedMaxAcceleration, RequestDirectMove, GetImpartedMovementBaseVelocity
+priv fn ArkNativeHost.movement_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    let answer: Option<Value> = match lower {
+        "setbase" => {
+            let owner = (host.given(id, "CharacterOwner") ?? return .None).as_object()
+            let given = args.clone()
+            if owner is .Some(who) { let _ = host.call_native(.Some(who), .Some("Character"), "SetBase", mut given) catch { _ => return .None } }
+            .None
+        }
+        "disablemovement" => {
+            if (host.given(id, "CharacterOwner") ?? return .None).as_object().is_some() { return .None }
+            host.keep(id, "MovementMode", .Byte(0u8))
+            host.keep(id, "CustomMovementMode", .Byte(0u8))
+            .None
+        }
+        // Without a body to push nothing is; with one the push is worked in as the server moves it.
+        "addforce" => {
+            if host.given(id, "UpdatedComponent").is_none() { return .None }
+            let none: Vec<Value> = []
+            let can = host.call_native(.Some(id), .Some("CharacterMovementComponent"), "HasValidData", mut none) catch { _ => return .None }
+            if (can ?? Value.None).as_bool() { return .None }
+            .None
+        }
+        "hasvaliddata" => {
+            let part = (host.given(id, "UpdatedComponent") ?? return .None).as_object()
+            let v = host.held(id, "Velocity").as_vector()
+            let sound = std.f32.is_finite(v.x) && std.f32.is_finite(v.y) && std.f32.is_finite(v.z)
+            .Some(.Bool(part.is_some() && host.held(id, "CharacterOwner").as_object().is_some() && sound))
+        }
+        "isonwalkablefloor" => {
+            let floor = host.held(id, "CurrentFloor")
+            .Some(.Bool(floor.get_struct_field("bBlockingHit").as_bool() && floor.get_struct_field("bWalkableFloor").as_bool()))
+        }
+        "getperchradiusthreshold" => .Some(.Float(host.perch_edge(id)))
+        "getvalidperchradius" => {
+            let owner = host.held(id, "CharacterOwner").as_object() ?? return .Some(.Some(.Float(0.0f32)))
+            let capsule = host.held(owner, "CapsuleComponent").as_object() ?? return .None
+            let s = host.get_actor_transform(capsule).scale3d
+            let least = std.f32.min(std.f32.min(std.f32.abs(s.x), std.f32.abs(s.y)), std.f32.abs(s.z))
+            let wide = host.held_num(capsule, "CapsuleRadius") * least
+            let left = wide - host.perch_edge(id)
+            .Some(.Float(if left < 0.1f32 { 0.1f32 } else if left < wide { left } else { wide }))
+        }
+        "getmodifiedmaxacceleration" => {
+            if host.held(id, "CharacterOwner").as_object().is_some() { return .None }
+            .Some(.Float(0.0f32))
+        }
+        "k2_getmodifiedmaxacceleration" => {
+            let none: Vec<Value> = []
+            host.call_native(.Some(id), .Some("CharacterMovementComponent"), "GetModifiedMaxAcceleration", mut none) catch { _ => return .None }
+        }
+        "requestdirectmove" => {
+            let to = arg_at(args, 0).as_vector()
+            if to.x * to.x + to.y * to.y + to.z * to.z < 0.0001f32 || host.way_of_moving(id) == MOVE_FALLING { return .Some(.None) }
+            host.keep(id, "RequestedVelocity", .Vector(if host.walks(id) { Vec3.new(to.x, to.y, 0.0f32) } else { to }))
+            host.keep(id, "bHasRequestedVelocity", .Bool(true))
+            host.keep(id, "bRequestedMoveWithMaxSpeed", .Bool(arg_at(args, 1).as_bool()))
+            .None
+        }
+        "getimpartedmovementbasevelocity" => {
+            if host.held(id, "CharacterOwner").as_object() is .Some(who) {
+                if host.held(who, "BasedMovement").get_struct_field("MovementBase").as_object().is_some() { return .None }
+            }
+            .Some(.Vector(Vec3.zero()))
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}
+
+/// @derived ShooterGame.pdb UCharacterMovementComponent::GetPerchRadiusThreshold
+priv fn ArkNativeHost.perch_edge(host: ArkNativeHost, id: ObjectId) -> f32 {
+    let edge = host.held_num(id, "PerchRadiusThreshold")
+    if edge <= 0.0f32 { 0.0f32 } else { edge }
+}
+
+// --- Effects ---
+
+/// @derived ShooterGame.pdb EParticleSysParamType
+const PARAM_SCALAR: i32 = 1i32
+const PARAM_SCALAR_RANGE: i32 = 2i32
+const PARAM_VECTOR: i32 = 3i32
+const PARAM_VECTOR_RANGE: i32 = 4i32
+const PARAM_COLOR: i32 = 5i32
+const PARAM_ACTOR: i32 = 6i32
+const PARAM_MATERIAL: i32 = 7i32
+
+/// The first setting of an effect that has this name and is one of two kinds.
+priv fn ArkNativeHost.effect_setting(host: ArkNativeHost, part: ObjectId, name: Value, kind: i32, other: i32) -> Option<Value> {
+    let of = name.as_str_value()
+    if of.is_empty() || eq_ignore_ascii_case(of, "None") { return .None }
+    let .Array(list) = host.held(part, "InstanceParameters") else { return .None }
+    for i in 0..list.len() {
+        let typed = list[i].get_struct_field("ParamType").as_i32()
+        if (typed == kind || typed == other) && eq_ignore_ascii_case(list[i].get_struct_field("Name").as_str_value(), of) { return .Some(list[i].clone()) }
+    }
+    .None
+}
+
+/// Leaves what a setting holds in the script's own variable, and says whether there is one.
+priv fn give_setting(mut args: Vec<Value>, found: Option<Value>) -> Option<Option<Value>> {
+    let there = found.is_some()
+    if found is .Some(v) { if args.len() > 1 { args[1] = v.clone() } }
+    .Some(.Some(.Bool(there)))
+}
+
+/// @derived ShooterGame.pdb UParticleSystemComponent::SetFloatParameter, SetVectorParameter, SetColorParameter, SetMaterialParameter, GetFloatParameter
+/// @derived ShooterGame.pdb UParticleSystemComponent::GetVectorParameter, GetColorParameter, GetActorParameter, GetMaterialParameter, SetBeamSourcePoint
+/// @derived ShooterGame.pdb UParticleSystemComponent::SetTrailSourceData, BeginTrails, EndTrails, ActivateSystem, DeactivateSystem
+priv fn ArkNativeHost.effect_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
+    let (name, value) = (arg_at(args, 0), arg_at(args, 1))
+    // The emitters an effect runs belong to who draws it. One that runs none has nothing for these to reach.
+    let runs = host.held(id, "EmitterInstances") is .Array(l) && !l.is_empty()
+    let answer: Option<Value> = match lower {
+        "setfloatparameter" => { host.set_instance_parameter(id, name, "ParticleSysParam", "Name", "Scalar", .Float(value.as_f32()), PARAM_SCALAR); .None }
+        "setvectorparameter" => { host.set_instance_parameter(id, name, "ParticleSysParam", "Name", "Vector", .Vector(value.as_vector()), PARAM_VECTOR); .None }
+        "setcolorparameter" => {
+            let (r, g, b, al) = as_linear_color(value)
+            host.set_instance_parameter(id, name, "ParticleSysParam", "Name", "Color", make_color_u8(screen_byte(r), screen_byte(g), screen_byte(b), part_of_255(al)), PARAM_COLOR)
+            .None
+        }
+        "setmaterialparameter" => {
+            let of = name.as_str_value()
+            if of.is_empty() || eq_ignore_ascii_case(of, "None") { return .Some(.None) }
+            let was: Option<ObjectId> = match host.effect_setting(id, name, PARAM_MATERIAL, PARAM_MATERIAL) { .Some(p) => p.get_struct_field("Material").as_object(), .None => .None }
+            host.set_instance_parameter(id, name, "ParticleSysParam", "Name", "Material", .Object(value.as_object()), PARAM_MATERIAL)
+            host.keep(id, "bIsViewRelevanceDirty", .Bool(was != value.as_object()))
+            .None
+        }
+        "getfloatparameter" => {
+            let p = host.effect_setting(id, name, PARAM_SCALAR, PARAM_SCALAR_RANGE)
+            let v: Option<Value> = match p {
+                .Some(s) => {
+                    let least = s.get_struct_field("Scalar").as_f32()
+                    let more = if s.get_struct_field("ParamType").as_i32() == PARAM_SCALAR { 0.0f32 } else { (s.get_struct_field("Scalar_Low").as_f32() - least) * host.chance() }
+                    .Some(.Float(least + more))
+                }
+                .None => .None
+            }
+            return give_setting(mut args, v)
+        }
+        "getvectorparameter" => {
+            let p = host.effect_setting(id, name, PARAM_VECTOR, PARAM_VECTOR_RANGE)
+            let v: Option<Value> = match p {
+                .Some(s) => {
+                    let least = s.get_struct_field("Vector").as_vector()
+                    if s.get_struct_field("ParamType").as_i32() == PARAM_VECTOR { .Some(.Vector(least)) } else {
+                        // ARK rolls for Z first, then Y, then X.
+                        let most = s.get_struct_field("Vector_Low").as_vector()
+                        let z = (most.z - least.z) * host.chance() + least.z
+                        let y = (most.y - least.y) * host.chance() + least.y
+                        .Some(.Vector(Vec3.new((most.x - least.x) * host.chance() + least.x, y, z)))
+                    }
+                }
+                .None => .None
+            }
+            return give_setting(mut args, v)
+        }
+        "getcolorparameter" => {
+            let v: Option<Value> = match host.effect_setting(id, name, PARAM_COLOR, PARAM_COLOR) {
+                .Some(s) => {
+                    let c = s.get_struct_field("Color")
+                    .Some(make_linear_color(light_of(c, "R"), light_of(c, "G"), light_of(c, "B"), c.get_struct_field("A").as_u8().to_f32() * 0.003921569f32))
+                }
+                .None => .None
+            }
+            return give_setting(mut args, v)
+        }
+        "getactorparameter" => {
+            let v: Option<Value> = match host.effect_setting(id, name, PARAM_ACTOR, PARAM_ACTOR) { .Some(s) => .Some(.Object(s.get_struct_field("Actor").as_object())), .None => .None }
+            return give_setting(mut args, v)
+        }
+        "getmaterialparameter" => {
+            let v: Option<Value> = match host.effect_setting(id, name, PARAM_MATERIAL, PARAM_MATERIAL) { .Some(s) => .Some(.Object(s.get_struct_field("Material").as_object())), .None => .None }
+            return give_setting(mut args, v)
+        }
+        "getnumactiveparticles" => { if runs { return .None }; .Some(.Int(0i32)) }
+        "setbeamsourcepoint" | "setbeamsourcestrength" | "setbeamsourcetangent" | "setbeamtargetpoint" | "setbeamtargetstrength" | "setbeamtargettangent"
+        | "setbeamendpoint" | "settrailsourcedata" => { if runs { return .None }; .None }
+        "begintrails" => {
+            if runs { return .None }
+            let given: Vec<Value> = [.Bool(true)]
+            let _ = host.call_native(.Some(id), .Some("ParticleSystemComponent"), "ActivateSystem", mut given) catch { _ => return .None }
+            .None
+        }
+        "endtrails" => {
+            if runs { return .None }
+            let none: Vec<Value> = []
+            let _ = host.call_native(.Some(id), .Some("ParticleSystemComponent"), "DeactivateSystem", mut none) catch { _ => return .None }
+            .None
+        }
+        // One nobody has placed in the world yet, or that is only a pattern for others, does not start.
+        "activatesystem" => {
+            if runs { return .None }
+            if host.is_pattern(id) || !host.held_flag(id, "bRegistered") { return .Some(.None) }
+            if name.as_bool() { host.keep(id, "bJustRegistered", .Bool(true)) }
+            host.keep(id, "bIsActive", .Bool(true))
+            for flag in ["bWasCompleted", "bWasActive", "bWasDeactivated", "bSuppressSpawning"] { host.keep(id, flag, .Bool(false)) }
+            .None
+        }
+        "deactivatesystem" => {
+            if runs { return .None }
+            if host.is_pattern(id) { return .Some(.None) }
+            host.keep(id, "bSuppressSpawning", .Bool(true))
+            host.keep(id, "bWasDeactivated", .Bool(true))
+            .None
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}
+
+/// Whether a thing, or what holds it, is only what its class starts with.
+/// @derived ShooterGame.pdb UObjectBaseUtility::IsTemplate RF_ArchetypeObject, RF_ClassDefaultObject
+priv fn ArkNativeHost.is_pattern(host: ArkNativeHost, id: ObjectId) -> bool {
+    let at = id
+    for _ in 0..32 {
+        if (host.held(at, "ObjectFlags").as_i32() & 48i32) != 0i32 { return true }
+        at = host.held(at, "Outer").as_object() ?? return false
+    }
+    false
+}

@@ -23,8 +23,7 @@ pub fn has_inventory_thunk(lower_name: str) -> bool {
         | "incrementitemquantity" | "getitemstatmodifier" | "getdurabilitypercentage"
         | "getspoilingtime" | "getclassweight" | "isblueprint" | "isengram"
         | "canstackwithitem" | "bpgetdescriptivename" | "removeitemfrominventory"
-        | "addnewitem" | "updateditem" | "getownerplayer" | "getweaponclipammo"
-        | "getitemstatvalues" | "setitemstatvalues" => true
+        | "addnewitem" | "updateditem" | "getownerplayer" | "getweaponclipammo" => true
         _ => false
     }
 }
@@ -276,6 +275,16 @@ pub fn call_inventory_thunk(
                     }
                 }
             }
+            // @derived ShooterGame.pdb UPrimalInventoryComponent::HasItemsEquipped
+            let has_any = match target {
+                .Some(inv_id) => match host.inventories.get_view(inv_id.id) {
+                    .Some(inv) => for j in 0..inv.equipped.len() {
+                        if classes.any({ c => eq_ignore_ascii_case(inv.equipped[j].class_name, c) || host.class_is_child_of(inv.equipped[j].class_name, c) }) { break true }
+                    } else { false }
+                    .None => false
+                }
+                .None => false
+            }
             let has_all = !classes.is_empty() && match target {
                 .Some(inv_id) => match host.inventories.get_view(inv_id.id) {
                     .Some(inv) => {
@@ -294,7 +303,8 @@ pub fn call_inventory_thunk(
                 }
                 .None => false
             }
-            .Some(.Bool(has_all))
+            // Asked for all of none, it has them; asked for one of them, it does.
+            .Some(.Bool(if args.len() > 3u64 && args[3].as_bool() { classes.is_empty() || has_all } else { has_any }))
         }
         "finditemoftemplate" | "bpgetitemoftemplate" => {
             let cls = class_arg_name(arg_at(args, 0))
@@ -710,45 +720,6 @@ pub fn call_inventory_thunk(
                 .None => "PrimalItem"
             }
             .Some(.Str(move name))
-        }
-        "getitemstatvalues" => {
-            let vals: Vec<Value> = []
-            if target is .Some(id) {
-                if host.lookup_item(id) is .Some(it) {
-                    for i in 0..it.stat_values.len() { vals.push(.Float(it.stat_values[i].to_f32())) }
-                }
-            }
-            if !args.is_empty() { args[0] = .Array(vals.clone()) }
-            .Some(.Array(move vals))
-        }
-        "setitemstatvalues" => {
-            let applied = false
-            if target is .Some(id) && arg_at(args, 0) is .Array(values) {
-                if host.item_object_links.lookup(id.id) is .Some(link) {
-                    if host.inventories.remove(link.0.id) is .Some(inv) {
-                        for i in 0..inv.items.len() {
-                            if inv.items[i].id == link.1 {
-                                let n = if inv.items[i].stat_values.len() < values.len() { inv.items[i].stat_values.len() } else { values.len() }
-                                for j in 0..n {
-                                    inv.items[i].stat_values[j] = clamp_f32_safe(values[j].as_f32(), 0.0f32, 65535.0f32).to_u16()
-                                }
-                                applied = true
-                            }
-                        }
-                        for i in 0..inv.equipped.len() {
-                            if inv.equipped[i].id == link.1 {
-                                let n = if inv.equipped[i].stat_values.len() < values.len() { inv.equipped[i].stat_values.len() } else { values.len() }
-                                for j in 0..n {
-                                    inv.equipped[i].stat_values[j] = clamp_f32_safe(values[j].as_f32(), 0.0f32, 65535.0f32).to_u16()
-                                }
-                                applied = true
-                            }
-                        }
-                        host.inventories.insert(link.0.id, move inv)
-                    }
-                }
-            }
-            .Some(.Bool(applied))
         }
         "removeitemfrominventory" => {
             if target is .Some(id) { host.destroy_actor(id) }

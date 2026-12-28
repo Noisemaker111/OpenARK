@@ -59,7 +59,7 @@ bunches wait stands in), per-actor net priority beyond distance, and viewers oth
    attack from wherever they are, without taking off for it, and turn at once). Hunters no longer find sleeping creatures or ones far above or below, and one whose controller does not search
    (`bUseOverlapTargetCheck`) only turns on what angers it. Missing: the prey choice Troodon and Hesperornis make in
    their own Blueprint (`BPGetTargetingDesire`), so Troodons ignore Dodos and Hesperornis attack them. Also missing: the
-   behaviour trees themselves (only calm wild wandering runs by one), roars and other zero-damage abilities, attack state effects (pounce,
+   behaviour trees themselves (only calm wild wandering and land tames following run by one), roars and other zero-damage abilities, attack state effects (pounce,
    grab, roll), per-target targeting desire
    under the aggro (taken as equal), allied tribes' tames defending a survivor, the six-entry aggro cap,
    pack and Blueprint overrides.
@@ -251,6 +251,11 @@ stamina and rider interval of its first two `AttackInfos`. Any cooked saddle goe
 mount carrying more than its weight stat does not move.
 Creature swings are now shown: every wild, tame and ridden attack sends the stock attack-animation
 call with one of the attack's cooked montages (`attack_anims.blood`); no stock client has watched one.
+A body's animations also run where its scripts can hear them (`script_animations.blood`, `blood-ark-bpvm/animation_life.blood`):
+an animation an attack or a script plays lasts as long as its cooked file says, reaches its parts and ends as in ARK, and the
+class hears each mark as it is reached. Missing: the animation of a skeleton that is not the body's is not refused, how much the
+animation graph lets a slot show is not worked out, worn armour and structures do not hear marks, marks named after a native
+function (footsteps, dung, throwing a rider off) do nothing, and a held weapon's own mesh is not followed.
 A creature that spots something or is hit plays its cooked startled montage, at most once a minute, and
 a flyer its take-off and landing; a wild grazer feeds when one of the plants it eats is in reach
 (`dino_anims.blood`). A plant counts from its foot, not its whole outline, and carcasses are not grazed.
@@ -376,7 +381,7 @@ A held weapon whose class has scripts gets a script object while it is in hand (
 `blood-ark-bpvm/weapon_life.blood`): its scripts let it fire or not, set the rounds a shot takes, swing it, settle whom it hurts
 and how much, act on its second button, aiming, reload and flashlight, wear and load it, and put it away. Missing: calls its
 script makes to and from players' games (the Tek bow's choice of arrow, the glow stick's), another projectile chosen by script,
-what a script spawns, how long an animation a script plays lasts, script damage to structures, fists' scripts, and weapons
+what a script spawns, script damage to structures, fists' scripts, and weapons
 outside the item catalog (`gear_items.blood`), which do not fire yet (the Tek sniper).
 
 A container whose class listens is told what comes into it, what goes, what grows and what trades places (`bag_news.blood`),

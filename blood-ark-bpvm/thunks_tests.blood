@@ -600,6 +600,28 @@ test "blueprint item calls target the same stack as the wire id" {
     assert inv_after.items[0].id == other
 }
 
+test "a script reads and sets one score of an item, not all of them" {
+    let host = ArkNativeHost.new()
+    let bag = host.spawn_actor_at("PrimalInventoryComponent", Vec3.zero(), .None)
+    let entry = PrimalItemEntry.resource(7u64, "Hatchet", 1u32, 1u32, 0.1f32)
+    entry.stat_values[2] = 300u16
+    let inv = host.take_or_init_inventory(bag)
+    inv.items.push(move entry)
+    host.inventories.insert(bag.id, move inv)
+    let item = host.ensure_item_object(bag, 7u64, "Hatchet")
+
+    let (one, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemStatValues", [.Int(2i32)])?
+    assert one == .Some(.Int(300i32))
+    let _ = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "SetItemStatValues", [.Int(3i32), .Int(450i32)])?
+    let (set, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemStatValues", [.Int(3i32)])?
+    assert set == .Some(.Int(450i32))
+    let (kept, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemStatValues", [.Int(2i32)])?
+    assert kept == .Some(.Int(300i32))
+    // ARK knows eight, and answers 0 for any other.
+    let (beyond, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "GetItemStatValues", [.Int(8i32)])?
+    assert beyond == .Some(.Int(0i32))
+}
+
 test "ark bp host service layer wires cleanly for blood-ark-server" {
     provide { ArkBpHost.Standalone() } {
         assert ArkBpHost.is_server()
@@ -745,4 +767,97 @@ test "census coverage, extended pdb thunks, chunked aot, and real cooked bluepri
             assert vm.call_by_name_native(mut sh, slib, "SP_HandleTurretTargeting", mut asp)?.out_params.get_view("PreventTargeting") is .Some(v) && !v.as_bool()
         }
     }
+}
+
+test "a weapon says whether it can reload, and an item whether it may be dropped" {
+    let host = ArkNativeHost.new()
+    let gun = host.memory.spawn_object("Gun", "ShooterWeapon")
+    let config: Vec<StructFieldEntry> = [StructFieldEntry { name: "AmmoPerClip", val: .Int(5i32) }]
+    host.keep(gun, "WeaponConfig", .Struct { type_name: "WeaponData", fields: move config })
+    let cases: [(i32, i32, i32, bool); 5] = [(0i32, 3i32, 0i32, true), (0i32, 0i32, 0i32, false), (5i32, 3i32, 0i32, false), (0i32, 3i32, 2i32, false), (0i32, 3i32, 1i32, true)]
+    for i in 0..cases.len() {
+        let (clip, spare, state, may) = cases[i]
+        host.keep(gun, "CurrentAmmoInClip", .Int(clip))
+        host.keep(gun, "CurrentAmmo", .Int(spare))
+        host.keep(gun, "CurrentState", .Int(state))
+        let (said, _) = call_thunk(mut host, .Some(gun), .Some("ShooterWeapon"), "CanReload", [])?
+        assert said == .Some(.Bool(may))
+    }
+    let item = host.memory.spawn_object("Hat", "PrimalItem")
+    host.keep(item, "bAllowRemovalFromInventory", .Bool(true))
+    let (free, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "CanDrop", [])?
+    assert free == .Some(.Bool(true))
+    host.keep(item, "bIsEngram", .Bool(true))
+    let (kept, _) = call_thunk(mut host, .Some(item), .Some("PrimalItem"), "CanDrop", [])?
+    assert kept == .Some(.Bool(false))
+}
+
+test "taking a change off a survivor ends it and what it said, and leaves the others" {
+    let host = ArkNativeHost.new()
+    let health = host.memory.spawn_object("Health", "PrimalCharacterStatusComponent")
+    let (one, two) = (host.memory.spawn_object("One", "Actor"), host.memory.spawn_object("Two", "Actor"))
+    let changes: Vec<Value> = []
+    for (who, told) in [(one, 3i32), (two, 4i32), (one, 4i32)] {
+        let fields: Vec<StructFieldEntry> = [
+            StructFieldEntry { name: "Instigator", val: .Object(.Some(who)) }, StructFieldEntry { name: "ValueType", val: .Int(1i32) },
+            StructFieldEntry { name: "bSetValue", val: .Bool(true) }, StructFieldEntry { name: "bSetAdditionalValue", val: .Bool(true) },
+            StructFieldEntry { name: "StatusValueModifierDescriptionIndex", val: .Int(told) },
+        ]
+        changes.push(.Struct { type_name: "PrimalCharacterStatusValueModifier", fields: move fields })
+    }
+    host.keep(health, "StatusValueModifiers", .Array(move changes))
+    host.keep(health, "StatusValueModifierDescriptionIndices", .Array([.Int(3i32), .Int(4i32)]))
+    host.keep(health, "AdditionalStatusValues", .Array([.Float(7.0f32), .Float(8.0f32)]))
+    let _ = call_thunk(mut host, .Some(health), .Some("PrimalCharacterStatusComponent"), "RemoveStatusValueModifierByInstigator", [.Object(.Some(one))])?
+    let .Array(left) = host.held(health, "StatusValueModifiers") else { assert false; return }
+    assert left.len() == 1u64 && left[0].get_struct_field("Instigator").as_object() == .Some(two)
+    assert host.held(health, "StatusValueModifierDescriptionIndices") == .Array([.Int(4i32)])
+    assert host.held(health, "AdditionalStatusValues") == .Array([.Float(7.0f32), .Float(0.0f32)])
+}
+
+test "a script gets back the settings it gave an effect" {
+    let host = ArkNativeHost.new()
+    let effect = host.memory.spawn_object("Glow", "ParticleSystemComponent")
+    let kinds: Vec<(str, Value, Value)> = [
+        ("Float", .Float(2.5f32), .Float(0.0f32)),
+        ("Vector", .Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)), .Vector(Vec3.zero())),
+        ("Color", make_linear_color(1.0f32, 0.0f32, 1.0f32, 1.0f32), make_linear_color(0.0f32, 0.0f32, 0.0f32, 0.0f32)),
+        ("Actor", .Object(.Some(effect)), .Object(.None)),
+        ("Material", .Object(.Some(effect)), .Object(.None)),
+    ]
+    for i in 0..kinds.len() {
+        let (kind, given, empty) = kinds[i].clone()
+        let (before, _) = call_thunk(mut host, .Some(effect), .Some("ParticleSystemComponent"), "Get${kind}Parameter", [.Name("Glow"), empty.clone()])?
+        assert before == .Some(.Bool(false))
+        // One name can hold a setting of each kind, and the last of a kind is the one it has.
+        let _ = call_thunk(mut host, .Some(effect), .Some("ParticleSystemComponent"), "Set${kind}Parameter", [.Name("Glow"), empty.clone()])?
+        let _ = call_thunk(mut host, .Some(effect), .Some("ParticleSystemComponent"), "Set${kind}Parameter", [.Name("Glow"), given.clone()])?
+        let (after, out) = call_thunk(mut host, .Some(effect), .Some("ParticleSystemComponent"), "Get${kind}Parameter", [.Name("Glow"), empty])?
+        assert after == .Some(.Bool(true))
+        assert out[1] == given
+    }
+    let .Array(all) = host.held(effect, "InstanceParameters") else { assert false; return }
+    assert all.len() == 5u64
+}
+
+test "a rope is laid out between its ends, and a bot reaches as far as its furthest attack" {
+    let host = ArkNativeHost.new()
+    let rope = host.memory.spawn_object("Rope", "PrimalCableComponent")
+    host.keep(rope, "NumSegments", .Int(4i32))
+    let _ = call_thunk(mut host, .Some(rope), .Some("PrimalCableComponent"), "SpreadOutParticles", [.Vector(Vec3.zero()), .Vector(Vec3.new(8.0f32, 0.0f32, 4.0f32))])?
+    let (mid, _) = call_thunk(mut host, .Some(rope), .Some("PrimalCableComponent"), "GetCableMidPoint", [])?
+    assert mid == .Some(.Vector(Vec3.new(4.0f32, 0.0f32, 2.0f32)))
+
+    let bot = host.memory.spawn_object("Bot", "PrimalBotCharacter")
+    let attacks: Vec<Value> = []
+    for reach in [300.0f32, 900.0f32, 500.0f32] {
+        let fields: Vec<StructFieldEntry> = [StructFieldEntry { name: "AttackRange", val: .Float(reach) }]
+        attacks.push(.Struct { type_name: "DinoAttackInfo", fields: move fields })
+    }
+    host.keep(bot, "AttackInfos", .Array(move attacks))
+    let (furthest, _) = call_thunk(mut host, .Some(bot), .Some("PrimalBotCharacter"), "GetMaxAttackRange", [])?
+    assert furthest == .Some(.Float(900.0f32))
+    host.keep(bot, "LastAttackIndex", .Byte(2u8))
+    let (last, _) = call_thunk(mut host, .Some(bot), .Some("PrimalBotCharacter"), "GetMaxAttackRange", [])?
+    assert last == .Some(.Float(500.0f32))
 }

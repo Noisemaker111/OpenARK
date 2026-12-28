@@ -1,0 +1,26 @@
+namespace blood_ark_client
+
+priv fn small_shader_map(names: [str]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("BMSG")
+    out.push_u32_le(names.len().to_u32())
+    for name in names {
+        out.push_u32_le((name.len() + 1u64).to_u32())
+        out.push_str(name)
+        out.push_byte(0u8)
+        out.push_u64_le(out.len() + 8u64 + 3u64)
+        out.push_str("abc")
+    }
+    out.view_of().to_vec()
+}
+
+test "a shader is found by its whole type name" {
+    let data = small_shader_map(["FScreenVSForGS", "FScreenVS", "TOneColorVS<true>"])
+    let .Some(map) = GlobalShaderMap.read(data.view_of()) else { assert false; return }
+    let .Some((name, from, to)) = map.find("FScreenVS") else { assert false; return }
+    assert name == "FScreenVS" && to == from + 3u64 && data[from] == 97u8
+    let .Some((called, _, _)) = map.find("TOneColorVS<1>") else { assert false; return }
+    assert called == "TOneColorVS<true>"
+    assert map.find("FScreen").is_none()
+    assert GlobalShaderMap.read(data[0u64..data.len() - 1u64]).is_none()
+}

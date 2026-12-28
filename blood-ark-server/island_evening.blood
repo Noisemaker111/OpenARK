@@ -14,11 +14,17 @@ priv struct IslandClient {
     priv body: Vec<RepPropValue>
     priv parts: Vec<SubobjectDecodeTarget>
     priv creation: bool
+    priv position: Vec3
+    priv velocity: Vec3
+    priv moves: u32
+    priv earned: bool
     priv initial_weapon: str
     priv held: NetworkGuid
     priv weapon: Vec<RepPropValue>
     priv got_items: bool
     priv possessed: bool
+    priv watching: bool
+    priv other_joined: bool
     priv zone: i32
     priv events: Vec<str>
 }
@@ -38,8 +44,9 @@ priv fn IslandClient.new(zone: i32) -> IslandClient {
         pc: NetworkGuid.invalid(), ps: NetworkGuid.invalid(), pawn: NetworkGuid.invalid(),
         controller: build_player_controller_layout().client_values(), state: build_player_state_layout().client_values(),
         body: build_shooter_character_layout().client_values(), parts: move parts,
+        position: Vec3.zero(), velocity: Vec3.zero(), moves: 0u32, earned: false,
         initial_weapon: "", held: NetworkGuid.invalid(), weapon: build_shooter_weapon_layout().client_values(), got_items: false,
-        creation: false, possessed: false, zone, events: Vec.new<str>(),
+        creation: false, possessed: false, watching: false, other_joined: false, zone, events: Vec.new<str>(),
     }
 }
 
@@ -65,7 +72,9 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
                 .Challenge { negotiated_ver, challenge } => {
                     if c.stage != 0u8 { fail nerr("unexpected challenge") }
                     c.events.push("challenge\t$negotiated_ver\t$challenge")
-                    c.control(.Login { client_response: "OK", request_url: "TheIsland?Name=Ember", unique_id: .Some("76561198000000111"), flags: 0u8 }, false)?
+                    let url = if c.watching { "TheIsland?Name=River" } else { "TheIsland?Name=Ember" }
+                    let id = if c.watching { "76561198000000112" } else { "76561198000000111" }
+                    c.control(.Login { client_response: "OK", request_url: url, unique_id: .Some(id), flags: 0u8 }, false)?
                     c.stage = 1u8
                 }
                 .ActiveEvent { event_name } => { c.events.push("event\t$event_name") }
@@ -144,12 +153,66 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
                 look.push("${v.to_bits()}")
             }
             c.events.push("look\t${std.text.join(look, ",")}")
+            c.position = at
             c.events.push("pawn\t$class\t${at.x.to_bits()}\t${at.y.to_bits()}\t${at.z.to_bits()}\t${yaw.to_bits()}")
         }
     }
     for i in 0..dec.blocks.len() {
-        let .Rpc { rpc, .. } = dec.blocks[i] else { continue }
-        if rpc.function_name == "ClientShowCharacterCreationUI" {
+        let .Rpc { rpc, target_guid } = dec.blocks[i] else { continue }
+        if rpc.function_name == "ClientAckGoodMove" || rpc.function_name == "ClientAdjustPosition" {
+            if ch != CH_IDX_SHOOTER_CHARACTER { fail nerr("movement reply outside the pawn channel") }
+            let .Some(part) = c.cache.get_cloned(target_guid) else { fail nerr("missing movement component") }
+            if part.outer != c.pawn || part.path_name != c.parts[2].name_hint { fail nerr("wrong movement component") }
+            c.parts[2].guid = target_guid
+            if rpc.function_name == "ClientAckGoodMove" {
+                let .Float { v: stamp } = rpc.args[0] else { fail nerr("missing move stamp") }
+                c.events.push("ack\t${stamp.to_bits()}")
+            } else {
+                let .Some(adj) = parse_client_adjust_position_args(rpc.args) else { fail nerr("invalid adjustment") }
+                c.position = adj.new_loc
+                c.velocity = adj.new_vel
+                c.events.push("adjust\t${adj.timestamp.to_bits()}\t${adj.server_movement_mode}\t${adj.new_base.is_valid()}\t${adj.has_base}\t${adj.base_relative}")
+            }
+            let at = c.position
+            let v = c.velocity
+            c.events.push("walk\t${target_guid.val}\t${at.x.to_bits()}\t${at.y.to_bits()}\t${at.z.to_bits()}\t${v.x.to_bits()}\t${v.y.to_bits()}\t${v.z.to_bits()}")
+        } else if rpc.function_name == "RPCStayAlive" {
+            if ch != CH_IDX_PLAYER_CONTROLLER || !rpc.args.is_empty() { fail nerr("invalid keepalive") }
+        } else if rpc.function_name == "ClientNotifyLevelUpAvailable" {
+            if ch != CH_IDX_PLAYER_STATE || !rpc.args.is_empty() { fail nerr("unexpected level notice") }
+            c.events.push("available")
+            c.earned = true
+        } else if rpc.function_name == "ClientPlayLocalSound" {
+            let .Object { v: sound } = rpc.args[0] else { fail nerr("missing sound") }
+            let .Bool { v: attached } = rpc.args[1] else { fail nerr("missing sound option") }
+            let .Some(name) = c.cache.full_path(sound) else { fail nerr("unmapped sound") }
+            if ch != CH_IDX_PLAYER_CONTROLLER { fail nerr("wrong sound channel") }
+            c.events.push("sound\t$name\t$attached")
+        } else if rpc.function_name == "ClientNotifyLevelUp" {
+            if ch == CH_IDX_SHOOTER_CHARACTER && rpc.args.is_empty() {
+                c.events.push("raised")
+            } else {
+                if ch != CH_IDX_PLAYER_CONTROLLER { fail nerr("wrong level channel") }
+                let .Object { v: who } = rpc.args[0] else { fail nerr("missing level owner") }
+                let .Int32 { v: extra } = rpc.args[1] else { fail nerr("missing level count") }
+                c.events.push("progress\t${who == c.pawn}\t$extra")
+            }
+        } else if rpc.function_name == "ClientSyncMaxStatusValues" {
+            if ch != CH_IDX_SHOOTER_CHARACTER || target_guid != c.parts[0].guid { fail nerr("wrong status component") }
+            for k in 0..rpc.args.len() {
+                let .Array { items } = rpc.args[k] else { fail nerr("missing stat values") }
+                let values = Vec.new<str>()
+                for i in 0..items.len() {
+                    let .Float { v } = items[i] else { fail nerr("invalid maximum") }
+                    values.push("${v.to_bits()}")
+                }
+                c.events.push("maxima\t$k\t${std.text.join(values, ",")}")
+            }
+        } else if rpc.function_name == "NotifyPlayerJoined" {
+            let .Str { v } = rpc.args[0] else { fail nerr("missing joining player") }
+            if ch != CH_IDX_PLAYER_STATE || v != "River" || c.other_joined || c.stage < 4u8 { fail nerr("unexpected player joined") }
+            c.other_joined = true
+        } else if rpc.function_name == "ClientShowCharacterCreationUI" {
             let .Bool { v } = rpc.args[0] else { fail nerr("missing creation option") }
             c.events.push("creation\t$v")
             c.creation = true
@@ -201,7 +264,16 @@ priv fn IslandClient.receive(mut c: IslandClient, b: Bunch) fails { NetError } {
             let .Int32 { v: slot } = fields[5] else { fail nerr("missing item slot") }
             let .Bool { v: equip } = rpc.args[2] else { fail nerr("missing equip flag") }
             let .Bool { v: hud } = rpc.args[3] else { fail nerr("missing HUD flag") }
-            c.events.push("item\t${owner == c.parts[1].guid}\t$class\t$id1\t$id2\t$qty\t$slot\t$equip\t$hud")
+            if fields.len() != 14u64 { fail nerr("incomplete client item") }
+            let .Bool { v: blueprint } = fields[6] else { fail nerr("missing blueprint flag") }
+            let .Bool { v: recipe } = fields[7] else { fail nerr("missing recipe flag") }
+            let .Bool { v: removable } = fields[8] else { fail nerr("missing removal flag") }
+            let .Bool { v: hidden } = fields[9] else { fail nerr("missing display flag") }
+            let .Float { v: durability } = fields[10] else { fail nerr("missing durability") }
+            let .Str { v: gender } = fields[11] else { fail nerr("missing implant gender") }
+            let .Str { v: sample } = fields[12] else { fail nerr("missing implant ID") }
+            let .Str { v: name } = fields[13] else { fail nerr("missing implant name") }
+            c.events.push("item\t${owner == c.parts[1].guid}\t$class\t$id1\t$id2\t$qty\t$slot\t$equip\t$hud\t$blueprint\t$recipe\t$removable\t$hidden\t${durability.to_bits()}\t$gender\t$sample\t$name")
         } else if rpc.function_name == "ClientCapBandwidth" {
             let .Int32 { v } = rpc.args[0] else { fail nerr("missing bandwidth cap") }
             c.events.push("call\t${rpc.function_name}\t$v")
@@ -273,7 +345,7 @@ priv fn IslandClient.create(mut c: IslandClient) fails { NetError } {
     let args = Vec.new<RepPropValue>()
     args.push(.Bool { v: false })
     for _ in 0..16u8 { args.push(.Float { v: 0.0f32 }) }
-    args.push(.Str { v: "Ember" })
+    args.push(.Str { v: if c.watching { "River" } else { "Ember" } })
     for i in 0..22u8 { args.push(.Float { v: (i % 5u8).to_f32() * 0.25f32 - 0.5f32 }) }
     args.push(.Int32 { v: c.zone })
     args.push(.Float { v: 0.0f32 })
@@ -347,6 +419,154 @@ priv fn IslandClient.default_weapon(mut c: IslandClient) fails { NetError } {
     c.stage = 5u8
 }
 
+/// Walk forward, release the key and apply each reply before making the next prediction.
+priv fn IslandClient.walk(mut c: IslandClient) fails { NetError } {
+    let frame = c.moves + 1u32
+    let stamp = frame.to_f32() / 30.0f32
+    let dt = stamp - c.moves.to_f32() / 30.0f32
+    let accel = if frame <= 4u32 { Vec3.new(MAX_ACCELERATION, 0.0f32, 0.0f32) } else { Vec3.zero() }
+    if frame <= 4u32 {
+        c.velocity = c.velocity.add(accel.scale(dt))
+    } else {
+        let (vx, vy, vz) = apply_braking_3d(c.velocity.x, c.velocity.y, c.velocity.z, dt, GROUND_FRICTION, BRAKING_DECEL_WALKING)
+        c.velocity = Vec3.new(vx, vy, vz)
+    }
+    c.position = c.position.add(c.velocity.scale(dt))
+    let args = ServerMoveArgs {
+        timestamp: stamp, in_accel: accel, client_loc: c.position, compressed_move_flags: 0u8, client_roll: 0u8,
+        view: 0u32, client_movement_base: NetworkGuid.invalid(), client_movement_mode: MODE_WALKING,
+    }
+    let calls = build_character_movement_net_cache()
+    let (reliable, rpc) = calls.encode_rpc("ServerMove", args.to_rpc_args(), mut c.pm, c.cache)?
+    let body = BitWriter.new()
+    let movement = c.parts[2].guid
+    if movement.is_valid() {
+        ContentBlockHeader.stable_subobject(false, movement, false).write_to_server(mut body, mut c.pm, c.cache)
+    } else {
+        // A stock client knows the default component by name before the first server export.
+        body.write_bit(false)
+        body.write_bit(false)
+        body.write_u32(1u32)
+        body.write_u32(c.pawn.val)
+        body.write_fstring(c.parts[2].name_hint)
+    }
+    body.write_int_packed(rpc.num_bits.to_u32())
+    body.write_bitwriter(rpc)
+    let (move_call, _) = finalize_actor_bunch(CH_IDX_SHOOTER_CHARACTER, reliable, false, Vec.new<NetworkGuid>(), move body, mut c.pm, c.cache)
+    c.payload("move", move_call)
+    c.conn.send_bunch(move move_call)?
+    c.moves = frame
+}
+
+priv fn IslandClient.experience(mut c: IslandClient, label: str) fails { NetError } {
+    let layout = c.parts[0].layout
+    let props = c.parts[0].props
+    let .Some(.Float { v: xp }) = layout.get_by_name(props, "ReplicatedExperiencePoints") else { fail nerr("missing experience") }
+    let .Some(.Int32 { v: level }) = layout.get_by_name(props, "BaseCharacterLevel") else { fail nerr("missing level") }
+    let .Some(.UInt16 { v: extra }) = layout.get_by_name(props, "ExtraCharacterLevel") else { fail nerr("missing extra levels") }
+    c.events.push("$label\t${xp.to_bits()}\t$level\t$extra")
+}
+
+priv fn IslandClient.spend_level(mut c: IslandClient) fails { NetError } {
+    let status = c.parts[0].guid
+    let .Some(entry) = c.cache.get_cloned(status) else { fail nerr("missing status component") }
+    if entry.outer != c.pawn || entry.path_name != c.parts[0].name_hint { fail nerr("wrong level target") }
+    let pc = ActorChannel.new(CH_IDX_PLAYER_CONTROLLER, c.pc, build_player_controller_layout())
+    let (b, _) = pc.build_client_rpc_bunch(build_player_controller_net_cache(), c.pc, "ServerRequestLevelUp",
+        encode_server_request_level_up_args(status, 0u8), mut c.pm, c.cache)?
+    c.events.push("status-id\t${status.val}")
+    c.payload("spend", b)
+    c.conn.send_bunch(move b)?
+    c.stage = 8u8
+}
+
+priv fn IslandClient.after_level(mut c: IslandClient) fails { NetError } {
+    c.experience("after")?
+    let state = build_player_state_layout()
+    let .Some(.Int32 { v: total }) = state.get_by_name(c.state, "TotalEngramPoints") else { fail nerr("missing total points") }
+    let .Some(.Int32 { v: free }) = state.get_by_name(c.state, "FreeEngramPoints") else { fail nerr("missing free points") }
+    c.events.push("points\t$total\t$free")
+    for key in ["MaxStatusValues", "ReplicatedCurrentStatusValues", "ReplicatedBaseLevelMaxStatusValues"] {
+        let values = Vec.new<str>()
+        for i in 0u64..12u64 {
+            let .Some(.Float { v }) = c.parts[0].layout.get_by_name(c.parts[0].props, status_value_name(key, i)) else { fail nerr("missing $key") }
+            values.push("${v.to_bits()}")
+        }
+        c.events.push("$key\t${std.text.join(values, ",")}")
+    }
+}
+
+/// A second local account observes the first over its own connection. It knows
+/// the other pawn by the actor ID both clients received, never by a server row.
+priv struct IslandObserver {
+    priv client: IslandClient
+    priv channel: u32
+    priv body: Vec<RepPropValue>
+    priv parts: Vec<SubobjectDecodeTarget>
+}
+
+priv fn IslandObserver.new() -> IslandObserver {
+    let client = IslandClient.new(0i32)
+    client.watching = true
+    let status = build_player_status_component_layout()
+    let props = status.default_values()
+    let parts = Vec.new<SubobjectDecodeTarget>()
+    parts.push(SubobjectDecodeTarget { guid: NetworkGuid.invalid(), name_hint: "PlayerCharacterStatus", layout: move status, props: move props })
+    IslandObserver { client: move client, channel: 0u32, body: build_shooter_character_layout().client_values(), parts: move parts }
+}
+
+priv fn IslandObserver.receive(mut o: IslandObserver, b: Bunch, pawn: NetworkGuid) fails { NetError } {
+    if b.ch_index == CONTROL_CHANNEL_INDEX || b.ch_index == CH_IDX_PLAYER_CONTROLLER || b.ch_index == CH_IDX_PLAYER_STATE || b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+        o.client.receive(b)?
+        return
+    }
+    if b.open {
+        let buf = b.data.view_of()
+        let r = BitReader.new(b.data.len(), b.num_bits)?
+        if b.has_guids { let _ = o.client.pm.read_export_block(mut r, buf, mut o.client.cache)? }
+        if b.has_must_be_mapped_guids {
+            let count = r.read_u16(buf)?
+            for _ in 0u16..count { let _ = r.read_u32(buf)? }
+        }
+        let sp = ActorSpawnHeader.read_from(mut r, buf, o.client.pm, o.client.cache)?
+        if sp.actor_guid != pawn { return }
+        o.channel = b.ch_index
+    }
+    if o.channel == 0u32 || b.ch_index != o.channel { return }
+    if b.close { fail nerr("lost sight of survivor") }
+    let calls = build_shooter_character_net_cache()
+    let dec = process_actor_bunch_with_subobjects(b, pawn, false, build_shooter_character_layout(), calls, calls,
+        mut o.body, mut o.parts, mut o.client.pm, mut o.client.cache)?
+    if !dec.skipped.is_empty() { fail nerr(dec.skipped[0].clone()) }
+}
+
+priv fn IslandObserver.motion(o: IslandObserver) -> str fails { NetError } {
+    if o.channel == 0u32 || !o.client.pawn.is_valid() { fail nerr("survivor not in view") }
+    let .Some(.RepMovement { v: m }) = build_shooter_character_layout().get_by_name(o.body, "ReplicatedMovement") else { fail nerr("missing other pawn movement") }
+    let p = m.location
+    let v = m.linear_velocity
+    "seen\t${p.x.to_bits()}\t${p.y.to_bits()}\t${p.z.to_bits()}\t${v.x.to_bits()}\t${v.y.to_bits()}\t${v.z.to_bits()}"
+}
+
+/// Supply the draw for the closest distinct start in the same region.
+priv fn nearby_draw(starts: Vec<PlayerStart>, zone: i32, at: Vec3) -> u32 fails { NetError } {
+    let best = std.f32.INFINITY
+    let pick = 0u64
+    let count = 0u64
+    for i in 0..starts.len() {
+        if !starts[i].matches(zone) { continue }
+        let other = starts[i].position
+        let d = other.sub(at).len_sq()
+        if d > 1.0f32 && d < best && in_view_box(at, other, Vec3.zero(), 0.0f32) {
+            best = d
+            pick = count
+        }
+        count += 1u64
+    }
+    if !std.f32.is_finite(best) { fail nerr("no neighbouring start") }
+    ((2u64 * pick + 1u64) * 16384u64 / count).to_u32()
+}
+
 priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.tasks.Tasks, blood_ark_bpvm.BpAotBridge } fails { std.sys.IoError, NetError, UmapError } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7f000001u32)
     let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
@@ -359,6 +579,10 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     std.sys.Net.set_nonblocking(qfd, true)?
     std.sys.Net.set_nonblocking(gfd, true)?
     std.sys.Net.set_nonblocking(fd, true)?
+    let other = std.sys.bind_udp(local)?
+    defer std.sys.Net.close_quiet(move other)
+    std.sys.Net.set_nonblocking(other, true)?
+    let observer = IslandObserver.new()
     let port = std.sys.Net.local_port(gfd)?
     let game = std.sys.SocketAddr.V4 { ip, port }
     let srv = ArkServer.new("Evening", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
@@ -366,6 +590,38 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     if roots.content_root.is_empty() { fail nerr("ARK_DIR must contain the cooked Island") }
     srv.load_creation_colors(roots)
     srv.load_survivor_items(roots)
+    if c.zone == 0i32 {
+        srv.dino_registry.roots = roots.clone()
+        srv.load_player_level_rules(roots)
+        let (book, sheet) = read_engram_book(roots)
+        if book.level_xp.is_empty() || book.level_points.is_empty() || srv.player_levels.is_none() { fail nerr("missing cooked levels") }
+        srv.engrams = move book
+        srv.add_engrams(move sheet)
+        if !srv.engrams.is_loaded() { fail nerr("missing cooked engrams") }
+        // Initial replication omits unchanged defaults. Read the client's own copy.
+        let chain = Vec.new<ChainLink>()
+        push_class_chain(roots, PLAYER_STATUS_BLUEPRINT, mut chain)
+        let player_status = build_player_status_component_layout()
+        for k in 0u64..12u64 {
+            let key = status_value_name("MaxStatusValues", k)
+            let .Some(.Float { v }) = c.parts[0].layout.get_by_name(c.parts[0].props, key) else { fail nerr("missing default maximum") }
+            let value = chain_f32(chain, "MaxStatusValues", k.to_u32().to_i32(), v)
+            let _ = player_status.set_by_name(mut c.parts[0].props, key, .Float { v: value })
+        }
+        srv.load_stamina_rules()
+        srv.load_survivor_body()
+        if !(srv.environment.stamina.walk_speed > 0.0f32) { fail nerr("missing movement rules") }
+        for kind in 1u16..=MAX_ITEM_KIND {
+            let path = item_spec(kind).blueprint_path
+            if path.is_empty() { continue }
+            let package = package_of_class_path(path)
+            if read_cooked_package(roots, package.clone()).is_none() { continue }
+            let stats = read_cooked_class_bool(roots, package, "bUseItemStats") ?? false
+            let durability = item_stat_value(kind, ItemRoll.none(), ITEM_STAT_DURABILITY)
+            c.pm.item_layouts.insert(path.clone(), (stats, durability))
+        }
+        if c.pm.item_layouts.is_empty() { fail nerr("no cooked item classes") }
+    }
     let defaults = load_pawn_cdo_colors(roots)
     let layout = build_shooter_character_layout()
     for i in 0..defaults.len() { let _ = layout.set_by_name(mut c.body, look_prop(i), .Float { v: defaults[i] }) }
@@ -381,12 +637,25 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     let rx = std.bytes.Bytes.with_capacity(4096u64)
     let giving_choice = false
     let elapsed = 0u64
-    for turn in 1u64..=60u64 {
+    let idle = 0u64
+    for turn in 1u64..=360u64 {
         let packets = c.conn.flush_net()
         for i in 0..packets.len() { let _ = std.sys.Net.send_to(fd, game, packets[i].bytes.view_of())? }
+        if c.stage >= 4u8 {
+            if elapsed == 0u64 {
+                let _ = std.sys.Net.send_to(other, game, pre.view_of())?
+                observer.client.control(.Hello { is_little_endian: 1u8, client_info: "", remote_min_version: ARK_ENGINE_MIN_NET_VERSION,
+                    remote_net_version: ARK_ENGINE_NET_VERSION_WIN, project_id: ark_project_id(), ark_build_id: ARK_BUILD_ID }, true)?
+            }
+            let outgoing = observer.client.conn.flush_net()
+            for i in 0..outgoing.len() { let _ = std.sys.Net.send_to(other, game, outgoing[i].bytes.view_of())? }
+        }
         let now = std.sys.Clock.wall().ns
         let utc = (now / 1_000_000_000i64).to_u32()
-        let ms = turn * 1000u64 / 30u64
+        // Advance idle time in seconds. No XP grants or inventory edits.
+        let frames = if c.stage == 7u8 || c.stage == 8u8 { 30u64 } else { 1u64 }
+        idle += frames - 1u64
+        let ms = (turn + idle) * 1000u64 / 30u64
         if giving_choice {
             // The same clock and CRT draw are inputs to the stock function. No result comes from srv.
             let draw = (now.to_u64() & 32767u64).to_u32()
@@ -396,18 +665,50 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
         }
         srv.poll_udp_dated(qfd, gfd, ms, utc)
         if c.stage >= 4u8 {
-            let _ = srv.tick_blueprints_aot(FIXED_DT_30HZ)
-            let _ = srv.step_simulation_tick(FIXED_DT_30HZ)
-            elapsed += 1u64
+            let dt = frames.to_f32() / 30.0f32
+            let _ = srv.tick_blueprints_aot(dt)
+            let _ = srv.step_simulation_tick(dt)
+            elapsed += frames
         }
         srv.replicate_tick_ms(gfd, ms)
-        if c.stage >= 4u8 { srv.tick_count += 1u64 }
+        if c.stage >= 4u8 { srv.tick_count += frames }
         loop () {
             rx.clear()
             let got = std.sys.Net.recv_from(fd, mut rx, 4096u64) catch { std.sys.IoError { .. } => break }
             if got.len == 0u64 { break }
             let packet = c.conn.received_packet(rx.view_of())?
             for i in 0..packet.delivered_bunches.len() { c.receive(packet.delivered_bunches[i])? }
+        }
+        if c.stage >= 4u8 {
+            loop () {
+                rx.clear()
+                let got = std.sys.Net.recv_from(other, mut rx, 4096u64) catch { std.sys.IoError { .. } => break }
+                if got.len == 0u64 { break }
+                let packet = observer.client.conn.received_packet(rx.view_of())?
+                for i in 0..packet.delivered_bunches.len() { observer.receive(packet.delivered_bunches[i], c.pawn)? }
+            }
+            if observer.client.stage == 2u8 && observer.client.creation && observer.client.ps.is_valid() {
+                observer.client.create()?
+                srv.wild.given.push(nearby_draw(srv.player_starts, c.zone, c.position)?)
+            }
+        }
+        if c.stage == 8u8 {
+            c.after_level()?
+            return
+        }
+        if c.stage == 7u8 {
+            c.experience("idle")?
+            if c.earned { c.spend_level()? }
+        }
+        if c.stage == 6u8 {
+            if !c.other_joined { fail nerr("no observer join notice") }
+            c.events.push(observer.motion()?)
+            let .Some(.Float { v: stamina }) = c.parts[0].layout.get_by_name(c.parts[0].props, "ReplicatedCurrentStatusValues[1]") else { fail nerr("missing stamina") }
+            c.events.push("stamina\t${stamina.to_bits()}")
+            if c.moves == 8u32 {
+                c.experience("rest")?
+                c.stage = 7u8
+            } else { c.walk()? }
         }
         if c.stage == 5u8 && c.held.is_valid() && elapsed >= 18u64 {
             let .Some(.Object { v }) = build_shooter_character_layout().get_by_name(c.body, "CurrentWeapon") else { fail nerr("missing current weapon") }
@@ -417,7 +718,8 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
             let .Some(.Bool { v: dead }) = pawn.get_by_name(c.body, "bIsDead") else { fail nerr("missing life flag") }
             let .Some(.Object { v: owner }) = pawn.get_by_name(c.body, "Controller") else { fail nerr("missing controller") }
             c.events.push("ready\t$elapsed\t${v == c.held}\t${owner == c.pc}\t$sleeping\t$dead")
-            return
+            c.stage = 6u8
+            c.walk()?
         }
         if c.stage == 4u8 && c.got_items { c.default_weapon()? }
         if c.pawn.is_valid() && c.possessed && c.stage == 3u8 {
@@ -430,7 +732,7 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
             giving_choice = true
         }
     }
-    fail nerr("Island client stopped at stage ${c.stage} after 60 network turns")
+    fail nerr("Island client stopped at stage ${c.stage} after 360 network turns")
 }
 
 fn island_evening() -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, blood_ark_bpvm.BpAotBridge } {

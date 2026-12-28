@@ -4,6 +4,7 @@ from functools import lru_cache
 from iced_x86 import Decoder, FlowControl
 from ark_image import BASE, TRAPS, XMM, X, Unanswered
 from script_questions import quoted
+from native_ranges import forwarding_slots
 from ark_image import HEAP, HEAP_SIZE
 
 
@@ -17,6 +18,43 @@ class Calls:
     def reset(self):
         self.last = None
         self.heard = []
+        self.names = {}
+        self.entered = []
+        self.parent = None
+        self.service_reads = set()
+
+    @lru_cache(maxsize=16)
+    def service_method(self, name):
+        possible = [(slot, sig) for (kind, slot), entries in self.p.virtual_slots.items()
+                    if kind == "FMalloc" for method, sig in entries if method == name]
+        if len(possible) != 1:
+            raise Unanswered("ambiguous allocator method " + name)
+        return possible[0]
+
+    def allocator(self, address, label):
+        """Observe the emulator's existing heap service using the executable's FMalloc declaration."""
+        from native_program import Signature
+        a = self.a
+        obj = a.u64(BASE + a.rva("GMalloc"))
+        if not obj or a.arg(0) != obj:
+            raise Unanswered("allocator receiver mismatch")
+        table = a.u64(obj)
+        name = label.split("->", 1)[1]
+        slot, sig = self.service_method(name)
+        if a.u64(table+slot) != address:
+            raise Unanswered("allocator slot mismatch " + name)
+        if name in ("Malloc", "Realloc"):
+            alignment = a.arg(len(sig[2])) & 0xffffffff
+            if alignment and (alignment > 16 or alignment & (alignment-1)):
+                raise Unanswered(f"unsupported heap alignment {alignment}")
+        if name in ("Realloc", "Free") and a.arg(1):
+            old = a.arg(1)
+            if not any(start == old for start, *_ in reversed(a.objects)):
+                raise Unanswered("unowned allocator input")
+        self.service_reads.update(((obj, 8), (table+slot, 8)))
+        self.frame.labels[obj] = "GMalloc"
+        args = list(self.arguments(Signature(*sig), 4))
+        self.heard.append(">FMalloc::" + name + "(" + ",".join(args) + ")")
 
     @lru_cache(maxsize=65536)
     def transfer(self, address, length):
@@ -25,6 +63,21 @@ class Calls:
             end = op.flow_control
         return end
 
+    @lru_cache(maxsize=8192)
+    def imported(self, address, length):
+        # A call through the import jump must be observed once, at the resolved trap.
+        if length not in (5, 6):
+            return False
+        op = next(iter(Decoder(64, self.a.read(address, length), ip=address)))
+        if op.flow_control == FlowControl.UNCONDITIONAL_BRANCH:
+            # The incremental linker puts a direct jump in front of library bodies.
+            # Its destination will be traced as a tail call by the next block.
+            return op.near_branch_target-BASE in self.p.names
+        if op.flow_control != FlowControl.INDIRECT_BRANCH or not op.is_ip_rel_memory_operand:
+            return False
+        delta = self.a.u64(op.ip_rel_memory_address) - TRAPS
+        return 0 <= delta < 16*len(self.a.traps) and delta % 16 == 0 and "!" in self.a.traps[delta//16]
+
     def block(self, address, length):
         last, self.last = self.last, (address, length)
         if last is None or last[0] >= TRAPS:
@@ -32,16 +85,24 @@ class Calls:
         how = self.transfer(*last)
         dest = self.p.names.get(address-BASE)
         if how not in (FlowControl.CALL, FlowControl.INDIRECT_CALL):
-            if how not in (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.INDIRECT_BRANCH) or not dest:
+            if how not in (FlowControl.UNCONDITIONAL_BRANCH, FlowControl.INDIRECT_BRANCH):
+                return
+            if not dest and not (address >= TRAPS and (address-TRAPS)//16 < len(self.a.traps)
+                                 and self.a.traps[(address-TRAPS)//16].startswith("GMalloc->")):
                 return
         if len(self.heard) >= 128:
             raise Unanswered("more than 128 calls")
         if not dest:
             if address >= TRAPS and (i := (address-TRAPS)//16) < len(self.a.traps):
+                if self.a.traps[i].startswith("GMalloc->"):
+                    self.allocator(address, self.a.traps[i])
+                    return
                 if "!" in self.a.traps[i]:
                     # The trap records the arguments and response in order.
                     return
                 raise Unanswered("external " + self.a.traps[i])
+            if self.imported(address, length):
+                return
             raise Unanswered("no call signature for " + self.a.name_of(address))
         # The compiler's own checks have no C++ type records. They still run
         # inside the image. Keep their actual arguments without publishing the
@@ -56,7 +117,26 @@ class Calls:
             size = self.a.uc.reg_read(X.UC_X86_REG_RAX)
             self.heard.append(f">__chkstk({size})")
             return
-        name, symbol = self.p.callee(address-BASE, self.frame)
+        # The child runs with its own return address on the stack. Discard the
+        # previous invocation on return, including a sibling reusing the same slot.
+        stack = self.a.uc.reg_read(X.UC_X86_REG_RSP)
+        while self.entered and self.entered[-1][0] <= stack:
+            self.entered.pop()
+        self.parent = None
+        if self.entered:
+            _, caller, obj = self.entered[-1]
+            if obj and self.a._function_at(last[0]-BASE) == caller:
+                self.parent = caller, obj
+        try:
+            name, symbol = self.p.callee(address-BASE, self.frame)
+        except Unanswered:
+            target = self.virtual(address, last) if how in (FlowControl.INDIRECT_CALL, FlowControl.INDIRECT_BRANCH) else None
+            if target:
+                name, symbol = target
+            elif self.identity(address, length):
+                return
+            else:
+                raise
         if name == "FDebug::AssertFailed":
             # The assertion text is game code. Only its location belongs in a report.
             raise Unanswered("ARK assertion in " + self.a.name_of(last[0]))
@@ -64,16 +144,68 @@ class Calls:
             sig = self.p.prototype(address-BASE, name, symbol)
         except Unanswered as error:
             raise Unanswered(f"no call signature for {name}: {error}") from None
-        args = self.arguments(sig)
+        self.entered.append((stack, address-BASE, self.a.arg(0) if sig.member else None))
+        args = self.arguments(sig, self.forwarded(*last))
         self.heard.append(">" + quoted(name) + "(" + ",".join(args) + ")")
 
-    def arguments(self, sig):
+    @lru_cache(maxsize=8192)
+    def forwarded(self, address, length):
+        return forwarding_slots(self.p, self.frame, address, length)
+
+    @lru_cache(maxsize=8192)
+    def slot(self, address, length):
+        """Only a fixed displacement from a live register can identify a table slot here."""
+        from capstone import x86
+        ops = list(self.p.md.disasm(self.a.read(address, length), address))
+        if not ops or not ops[-1].operands or ops[-1].operands[0].type != x86.X86_OP_MEM:
+            return None
+        op = ops[-1]
+        mem = op.operands[0].mem
+        if not mem.base or mem.index or mem.disp < 0 or mem.disp % 8:
+            return None
+        register = op.reg_name(mem.base).upper()
+        if register in ("RSP", "RIP"):
+            return None
+        return getattr(X, "UC_X86_REG_" + register), mem.disp
+
+    def virtual(self, address, last):
+        target = self.slot(*last)
+        if not target:
+            return None
+        reg, offset = target
+        table = self.a.uc.reg_read(reg)
+        obj = self.a.arg(0)
+        if table-BASE not in self.a.names or not obj or self.a.u64(obj) != table:
+            return None
+        return self.p.virtual_target(table-BASE, offset, address-BASE)
+
+    def identity(self, address, length):
+        """Even when PDB names disagree, a register copy and return has exactly one live input."""
+        ops = list(self.p.md.disasm(self.a.read(address, length), address))
+        if len(ops) != 2 or ops[1].mnemonic != "ret" or ops[0].mnemonic != "mov":
+            return False
+        value = self.a.arg(0)
+        if ops[0].op_str == "rax, rcx":
+            arg = self.frame.describe("void *", value)
+            kind = "pointer"
+        elif ops[0].op_str == "eax, ecx" and value in self.names:
+            arg = self.names[value]
+            kind = "low32"
+        else:
+            return False
+        self.heard.append(f">folded-{kind}({arg})")
+        return True
+
+    def arguments(self, sig, forwarded):
         # Capture the actual ABI slots now, before the callee reuses any register.
         kinds = ["this *"] if sig.member else []
         if self.frame.storage(sig):
             kinds.append("result *")
         kinds.extend(sig.params)
         for i, t in enumerate(kinds):
+            if forwarded <= i < 4:
+                yield "~"
+                continue
             value = self.a.uc.reg_read(XMM[i]) if i < 4 and t in ("float", "double") else self.a.arg(i)
             n = self.frame.size(t)
             if n not in (1, 2, 4, 8):
@@ -84,4 +216,15 @@ class Calls:
             if t in ("int", "unsigned int", "__int64", "unsigned __int64") and HEAP <= value < HEAP+HEAP_SIZE:
                 if any(p <= value < p+size for p, size, *_ in self.a.objects + self.a.lasting):
                     raise Unanswered(f"heap address in scalar call argument {i} of {self.a.where()}")
-            yield self.frame.describe(t, value)
+            if t.startswith("enum "):
+                members = self.a.layouts.enum(t[5:]).values()
+                if members and not any((v & ((1 << (8*n))-1)) == value for v in members):
+                    raise Unanswered(f"undeclared enum call argument {i} of {self.a.where()}: {t}")
+            arg = self.frame.describe(t, value)
+            # Event dispatch takes the function and its parameter block first.
+            # A frame constructor instead takes an owner, a function and fresh local storage.
+            if self.frame.registry and i == int(sig.member) + 1 and sig.params[:2] == ("UFunction *", "void *"):
+                arg += self.frame.registry.arguments(self.frame, self.a.arg(i-1), value)
+            if t == "FName":
+                self.names[value] = arg
+            yield arg

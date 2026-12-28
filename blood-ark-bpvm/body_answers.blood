@@ -52,7 +52,7 @@ fn ArkNativeHost.attack_of(host: ArkNativeHost, who: ObjectId, at: i32) -> Optio
 }
 
 /// A named setting of an effect or a sound: the one it has is changed, or one is added.
-priv fn ArkNativeHost.set_instance_parameter(mut host: ArkNativeHost, part: ObjectId, name: Value, kind: str, key: str, field: str, value: Value, typed: i32) {
+fn ArkNativeHost.set_instance_parameter(mut host: ArkNativeHost, part: ObjectId, name: Value, kind: str, key: str, field: str, value: Value, typed: i32) {
     let of = name.as_str_value()
     if of.is_empty() || eq_ignore_ascii_case(of, "None") { return }
     let list = Vec.new<Value>()
@@ -95,6 +95,11 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "gettruebasedpawns" => {
             let out = Vec.new<Value>()
             if host.held(id, "TrueBasedPawns") is .Array(l) { for i in 0..l.len() { if l[i].as_object() is .Some(who) { if host.is_valid_object(who) { out.push(.Object(.Some(who))) } } } }
+            // Where bodies really stand, what each stands on says it.
+            if !host.lists_nobody {
+                let (all, body) = (host.find_actors_by_class("Pawn"), host.get_owner(id) ?? id)
+                for i in 0..all.len() { if host.object_prop(all[i], "MovementBase") is .Some(under) { if under == id || (host.get_owner(under) ?? under) == body { out.push(.Object(.Some(all[i]))) } } }
+            }
             .Some(.Array(move out))
         }
         // @derived ShooterGameServer.pdb APawn::IsFalling, UCharacterMovementComponent::IsFalling
@@ -122,13 +127,18 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         }
         // @derived ShooterGameServer.pdb AActor::SetActorRelativeRotation RootComponent
         "setactorrelativerotation" => {
+            if host.held(id, "RootComponent") is .Object(.None) { return .Some(.None) }
             if host.held(id, "RootComponent").as_object().is_some() || !host.lists_nobody { host.set_actor_rotation(id, first.as_rotator()) }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalCharacter::GetAttachedExplosive Mesh AttachChildren
+        // What is stuck to its mesh, then to the rider of a flyer.
+        // @derived ShooterGameServer.pdb APrimalCharacter::GetAttachedExplosive Mesh AttachChildren, APrimalDinoCharacter::GetAttachedExplosive bIsFlyerDino, bFlyerAllowFlyingWithExplosive
         "getattachedexplosive" => {
             let found: Option<ObjectId> = .None
             let kids = host.children_of(id)
+            if host.held_flag(id, "bIsFlyerDino") && !host.held_flag(id, "bFlyerAllowFlyingWithExplosive") {
+                if host.object_prop(id, "Rider") is .Some(rider) { let his = host.children_of(rider); for i in 0..his.len() { kids.push(his[i]) } }
+            }
             for i in 0..kids.len() { if host.is_a(kids[i], "PrimalStructureExplosive") { found = .Some(kids[i]); break } }
             .Some(.Object(found))
         }
@@ -161,10 +171,17 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "cancelcurrentattack" => {
             let state = host.held(id, "ActiveState").as_object()
             let may = host.held(id, "Role").as_u8() == 3u8 || !host.lists_nobody
-            if !may || state.is_none() || host.attack_of(id, host.held(id, "CurrentAttackIndex").as_i32()) is .None { return .Some(.Some(.Bool(false))) }
+            // Our own creatures attack without a state object of their mind.
+            let strikes = state.is_some() || !host.lists_nobody && host.held_flag(id, "bIsAttacking")
+            if !may || !strikes || host.attack_of(id, host.held(id, "CurrentAttackIndex").as_i32()) is .None { return .Some(.Some(.Bool(false))) }
             if first.as_bool() { let _ = host.try_native(id, "StopAnimMontage", [.Object(.None)]) }
             if state is .Some(s) { let _ = host.raise(s, "OnEndEvent", []) }
             host.keep(id, "ActiveState", .Object(.None))
+            if !host.lists_nobody {
+                host.keep(id, "bIsAttacking", .Bool(false))
+                host.keep(id, "CurrentAttackIndex", .Byte(NO_ATTACK))
+                host.asked.push(AskedOfServer { what: "StopAttack", who: id })
+            }
             .Some(.Bool(true))
         }
         // @derived ShooterGameServer.pdb ACharacter::CanJumpInternal, APrimalCharacter::CanJumpInternal bPreventJump, bAllowAirJump
@@ -175,11 +192,12 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             .Some(.Bool((stands && !host.held_flag(id, "bPreventJump")) || host.held_flag(id, "bAllowAirJump")))
         }
         // @derived ShooterGameServer.pdb ACharacter::Jump
-        "jump" => { host.keep(id, "bPressedJump", .Bool(true)); host.keep(id, "JumpKeyHoldTime", .Float(0.0f32)); .None }
+        "jump" => { host.keep(id, "bPressedJump", .Bool(true)); host.keep(id, "JumpKeyHoldTime", .Float(0.0f32)); host.leap(id); .None }
         // Its rider makes it land, or take off with strength enough left.
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestToggleFlight_Implementation bRiderJumpTogglesFlight, bIsLanding, MinStaminaForRider
         "serverrequesttoggleflight" => {
             if !host.held_flag(id, "bRiderJumpTogglesFlight") { return .Some(.None) }
+            if !host.lists_nobody { host.asked.push(AskedOfServer { what: "ToggleFlight", who: id }); return .Some(.None) }
             let steers = host.held(id, "Controller").as_object()
             let played = match steers { .Some(c) => host.is_a(c, "PlayerController"), .None => false }
             if !played { return .Some(.None) }
@@ -272,20 +290,16 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         }
         // @derived ShooterGameServer.pdb UPawnMovementComponent::AddInputVector, APawn::Internal_AddMovementInput ControlInputVector
         "addinputvector" => {
-            if host.held(id, "PawnOwner").as_object() is .Some(who) {
-                let (now, add) = (host.held(who, "ControlInputVector").as_vector(), first.as_vector())
-                host.keep(who, "ControlInputVector", .Vector(Vec3.new(now.x + add.x, now.y + add.y, now.z + add.z)))
-            }
+            let named = host.held(id, "PawnOwner").as_object()
+            let whose = if named.is_some() { named } else { host.get_owner(id) }
+            if whose is .Some(who) { host.push_along(who, first.as_vector()) }
             .None
         }
         // @derived ShooterGameServer.pdb APawn::ConsumeMovementInputVector, Internal_ConsumeMovementInputVector
         "consumemovementinputvector" => {
             let who: Option<ObjectId> = if host.is_a(id, "Pawn") { .Some(id) } else { host.held(id, "PawnOwner").as_object() }
             let .Some(body) = who else { return .Some(.Some(.Vector(Vec3.zero()))) }
-            let now = host.held(body, "ControlInputVector").as_vector()
-            host.keep(body, "LastControlInputVector", .Vector(now))
-            host.keep(body, "ControlInputVector", .Vector(Vec3.zero()))
-            .Some(.Vector(now))
+            .Some(.Vector(host.take_push(body)))
         }
         // @derived ShooterGameServer.pdb USceneComponent::execGetNumChildrenComponents AttachChildren
         "getnumchildrencomponents" => .Some(.Int(match host.held(id, "AttachChildren") { .Array(l) => l.len().to_i32(), _ => 0i32 }))
@@ -384,8 +398,9 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "endcharging" => {
             if first.as_bool() || host.held_flag(id, "bIsCharging") {
                 host.keep(id, "bIsCharging", .Bool(false))
-                let _ = host.raise_if(id, "bUseBPOnEndCharging", "BPOnEndCharging", [])
+                host.creature_ends_charge(id)
                 host.keep(id, "LastChargeEndTime", .Double(host.world_time_seconds()))
+                host.asked.push(AskedOfServer { what: "EndCharge", who: id })
             }
             .None
         }

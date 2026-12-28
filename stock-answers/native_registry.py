@@ -1,0 +1,214 @@
+"""Read the native class function tables by running the game's own registration code."""
+from bisect import bisect_right
+import struct
+
+import ark_image as image
+import engine_calls
+from ark_image import BASE, Unanswered
+
+
+def properties(registry, function):
+    """Keep property links by index, never copy pointers between emulator heaps."""
+    a = registry.a
+    props = registry.fields(function)
+    index = {p: i+1 for i, p in enumerate(props)}
+    index[0] = 0
+    links = {k: index[a.get(function, "UFunction", k)] for k in
+             ("Children", "FirstPropertyToInit", "PropertyLink", "DestructorLink", "RefLink", "PostConstructLink")}
+    values = []
+    for p in props:
+        kind = "U" + registry.kind(p)
+        data = {k: a.get(p, kind, k) for k in
+                ("ObjectFlags", "PropertyFlags", "Offset_Internal", "ArrayDim", "ElementSize", "RepIndex")}
+        if kind == "UBoolProperty":
+            for key in ("ByteOffset", "ByteMask", "FieldMask", "FieldSize"):
+                data[key] = a.get(p, kind, key)
+        chain = {k: index[a.get(p, kind, k)] for k in
+                 ("Next", "PropertyLinkNext", "DestructorLinkNext", "NextRef", "PostConstructLinkNext")}
+        values.append((registry.name(p), kind, a.u64(p), data, chain))
+    return links, values
+
+
+def registrations():
+    from registry import Registry
+    registry = Registry()
+    a = registry.a
+    classes = {}
+    for kind, cls in registry.all_classes().items():
+        functions = []
+        for child in registry.fields(cls):
+            if registry.kind(child) != "Function":
+                continue
+            values = {key: a.get(child, "UFunction", key) for key in
+                      ("ObjectFlags", "FunctionFlags", "ParmsSize", "NumParms", "ReturnValueOffset", "PropertiesSize", "Func")}
+            if a.get(child, "UFunction", "Outer") != cls or a.u32(child + a.layouts.field("UFunction", "Script")[0] + 8):
+                raise Unanswered("unexpected registration for " + kind + "::" + registry.name(child))
+            functions.append((registry.name(child), values, properties(registry, child)))
+        classes[kind] = functions
+    return classes
+
+
+class Functions:
+    """Rebuild only the registered fields in the watched heap. Leave any others unreadable."""
+
+    def __init__(self, a):
+        self.labels = {}
+        self.classes = {}
+        self.methods = {}
+        self.parameters = {}
+        self.start = a.top
+        functions = image.cached("native-registered-properties", registrations)
+        offset, size, *_ = a.layouts.field("UClass", "FuncMap")
+        pending = []
+        for kind, entries in functions.items():
+            cls = engine_calls.class_of(a, kind)
+            self.classes[cls] = kind
+            self.methods[cls] = [name for name, _, _ in entries]
+            self.labels[cls+offset] = "map " + kind
+            a.set(cls, "UClass", "FuncMap", bytes(size))
+            for name, values, (links, props) in entries:
+                label = kind + "::" + name
+                f = a.alloc(a.layouts.size("UFunction"), "UFunction", note=label, zero=False)
+                self.labels[f] = "function " + label
+                if values["ParmsSize"]:
+                    self.parameters[f] = (f"{kind[1:]}_event{name}_Parms", values["ParmsSize"])
+                a.write(f, struct.pack("<Q", BASE + a.by_mangled["??_7UFunction@@6B@"]))
+                for key, value in values.items():
+                    a.set(f, "UFunction", key, value)
+                a.set(f, "UFunction", "Outer", cls)
+                a.set(f, "UFunction", "Class", engine_calls.class_of(a, "UFunction"))
+                a.set(f, "UFunction", "Name", engine_calls.name_bytes(a, name))
+                a.set(f, "UFunction", "Script", bytes(16))
+                pending.append((f, label, links, props))
+                a.call("UClass::AddFunctionToFunctionMap", cls, f)
+        # Register properties after all the names in the function maps. This keeps
+        # their name indices and hence the lookup bucket order independent of the properties.
+        for f, label, links, props in pending:
+            addresses = [0] + [a.alloc(a.layouts.size(t), t, label+"."+field, zero=False)
+                               for field, t, *_ in props]
+            for at, (field, t, table, data, chain) in zip(addresses[1:], props):
+                self.labels[at] = "property " + label + "." + field
+                a.write(at, struct.pack("<Q", table))
+                a.set(at, t, "Class", engine_calls.class_of(a, t))
+                a.set(at, t, "Name", engine_calls.name_bytes(a, field))
+                a.set(at, t, "Outer", f)
+                for key, value in data.items():
+                    a.set(at, t, key, value)
+                for key, i in chain.items():
+                    a.set(at, t, key, addresses[i])
+            for key, i in links.items():
+                a.set(f, "UFunction", key, addresses[i])
+        # Publish each uniquely owned StaticClass slot, as registration does before any event.
+        for cls, kind in self.classes.items():
+            for rva in a.class_pointers.get(kind, ()):
+                if a.class_kept_at.get(BASE + rva) == kind:
+                    a.write(BASE + rva, struct.pack("<Q", cls))
+        self.end = a.top
+        self.size = a.layouts.size("UClass")
+        self.bases = sorted(self.classes)
+        self.offset, self.extent = offset, size
+        for name in ("UObject::FindFunctionChecked", "UClass::FindFunctionByName", "UObject::ProcessEvent", "AActor::ProcessEvent"):
+            r, first = a.first_bytes[name]
+            a.uc.mem_write(BASE+r, first[:5])
+            del a.first_bytes[name]
+        a.uc.ctl_flush_tb()
+        # No package is being post-loaded and the collector is not running during a question.
+        for name in ("GIsRoutingPostLoad", "GIsGarbageCollecting", "GAllowActorScriptExecutionInEditor"):
+            a.set_global(name, b"\0")
+
+    def contains(self, at, size):
+        if self.start <= at and at+size <= self.end:
+            return True
+        index = bisect_right(self.bases, at) - 1
+        return index >= 0 and at+size <= self.bases[index]+self.size
+
+    def map_pointer(self, at):
+        index = bisect_right(self.bases, at) - 1
+        if index >= 0:
+            base = self.bases[index]
+            offset = at - base - self.offset
+            if 0 <= offset < self.extent:
+                return self.labels[base+self.offset] + (f"+{offset}" if offset else "")
+
+    def arguments(self, frame, function, at):
+        """Decode an event's input block from the generated parameter layout, excluding return storage."""
+        if not at or function not in self.parameters:
+            return ""
+        kind, size = self.parameters[function]
+        a = frame.a
+        if not a.layouts.known(kind) or a.layouts.size(kind) < size:
+            raise Unanswered("missing event layout " + kind)
+        if not image.STACK <= at <= image.STACK + image.STACK_SIZE - size:
+            raise Unanswered("event arguments outside stack " + kind)
+        values = []
+        for name, offset, n, bit, count, t in frame.fields(kind, 0, size):
+            if name == "ReturnValue":
+                continue
+            if offset+n > size:
+                raise Unanswered("event field outside parameter block " + kind + "." + name)
+            data = a.read(at+offset, n)
+            if count:
+                data = ((int.from_bytes(data, "little") >> bit) & ((1 << count)-1)).to_bytes(frame.size(t), "little")
+            values.append(name + "=" + frame.aggregate(t, data))
+        return "{" + ",".join(values) + "}"
+
+
+def event_startup(program):
+    """Prepare a quiescent event stack and run Invoke's guarded local name initializer in the image."""
+    from capstone import x86
+    import unicorn
+    a = program.a
+
+    def body(name):
+        r, size, _ = program.variants(name)[0]
+        return list(program.md.disasm(a.read(BASE+r, size), BASE+r))
+
+    def global_at(op):
+        if any(arg.type == x86.X86_OP_MEM and arg.mem.base == x86.X86_REG_RIP for arg in op.operands):
+            return op.address + op.size + op.disp
+
+    # The unnamed nesting counter is incremented on entry and decremented on return.
+    ops = body("UObject::ProcessEvent")
+    counters = [{global_at(op) for op in ops if op.mnemonic == ins and op.operands[0].size == 4}
+                for ins in ("inc", "dec")]
+    depth, = (counters[0] & counters[1]) - {None}
+    a.write(depth, bytes(4))
+    for name in ("GFullStackTrace", "GShouldOverrideProgressBarPercent"):
+        a.set_global(name, bytes(1))
+
+    size, = {size for _, size, kind, _ in a.by_name["GScriptStack"] if kind == "data" and size}
+    a.set_global("GScriptStack", bytes(size))
+
+    ops = body("UFunction::Invoke")
+    branch = next(op for op in ops if op.mnemonic == "jne")
+    end = branch.operands[0].imm
+    prefix = [op for op in ops if op.address < end]
+    calls = [op for op in prefix if op.mnemonic == "call"]
+    stores = {global_at(op) for op in prefix if op.mnemonic == "mov" and op.operands[0].type == x86.X86_OP_MEM}
+    loads = {global_at(op) for op in prefix if op.mnemonic == "mov" and op.operands[1].type == x86.X86_OP_MEM}
+    direct = len(calls) == 1 and calls[0].operands[0].imm-BASE in {r for r, _, _ in program.variants("FName::Init")}
+    # The server inlines FName::Init, testing the same table flag in its guarded block.
+    inline = any(op.mnemonic == "cmp" and global_at(op) == BASE+engine_calls.NAMES_READY for op in prefix)
+    if not direct and not inline:
+        raise Unanswered("unknown event initializer")
+    guard, = (stores & loads) - {None}
+    a.write(guard, bytes(4))
+    # Inlined initialization can jump past the two loads of the already-cached value.
+    if prefix[-1].mnemonic == "jmp" and prefix[-1].operands[0].type == x86.X86_OP_IMM:
+        end = prefix[-1].operands[0].imm
+    arrived = False
+
+    def initialized(uc, *_):
+        nonlocal arrived
+        arrived = True
+        uc.emu_stop()
+
+    stop = a.uc.hook_add(unicorn.UC_HOOK_CODE, initialized, begin=end, end=end)
+    try:
+        a.call("UFunction::Invoke")
+    finally:
+        a.uc.hook_del(stop)
+        a.uc.ctl_flush_tb()
+    if not arrived or not a.u32(guard):
+        raise Unanswered("event initializer did not run")
+    return depth

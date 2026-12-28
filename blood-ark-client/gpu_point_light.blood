@@ -67,7 +67,7 @@ pub fn gpu_pt_init() -> GpuPointLightState needs { std.sys.Env, std.sys.Fs, Wgpu
     let st = gpu_pt_empty()
     let .Some(root) = dxbc_find_ark_root() else { return st }
     let gsc = "$root/Engine/GlobalShaderCache-PCD3D_SM5.bin"
-    let .Some(dx) = dxbc_find_in_global_cache(gsc, "TDeferredLightPSfalsetruefalsefalsefalse") else { return st }
+    let .Some(dx) = dxbc_find_in_global_cache(gsc, "TDeferredLightPS<0,1,0,0,0>") else { return st }
     let bm = DxbcBindMap {
         cb_group: 0u32, cb_binding_base: 0u32, tex_group: 0u32, tex_binding_base: 32u32,
         samp_group: 0u32, samp_binding_base: 16u32, entry_name: "fs_pt_dxbc",

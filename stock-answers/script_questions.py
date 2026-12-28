@@ -36,7 +36,8 @@ QUIET = "?"
 # Nodes of a moving body that bend its bones to what is around it.
 MEETS_WORLD = {"GroundBones", "MultiFabrik", "ModifyBones", "WheelHandler"}
 # What keeps one script from being asked and says so, rather than ending the run: ARK's code stopping, or a value nobody here can lay out.
-FAULTS = (Unanswered, UcError, KeyError, ValueError, TypeError, AttributeError, struct.error)
+# Whatever goes wrong with one script is told of that script alone: a list of kinds lacked one, and it cost a tenth of them all.
+FAULTS = Exception
 DODO = "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP"
 # What stands in a variable whose C++ class is only ever the parent of what the game has.
 STANDS_FOR = {"AActor": DODO, "APawn": DODO, "ACharacter": DODO, "APrimalCharacter": DODO, "APrimalDinoCharacter": DODO, "AController": "AShooterPlayerController", "APlayerController": "AShooterPlayerController"}
@@ -97,7 +98,12 @@ class Teller:
     def typed(self, decl, at, size):
         a = self.a
         decl = decl.removeprefix("const ")
-        if not self.filled(at, size):
+        if size <= 0:  # the symbols do not say how much of it there is
+            return QUIET
+        # A struct is as well known as each of its fields: what lies between them nobody writes.
+        kind = decl.split(" ")[0]
+        whole = kind[0] == "F" and kind not in ("FName", "FString", "FText", "FTransform", "FScriptDelegate") and "*" not in decl and self.a.layouts.known(kind)
+        if not whole and not self.filled(at, size):
             return QUIET
         raw = a.read(at, size)
         if decl.startswith("float"):
@@ -123,6 +129,11 @@ class Teller:
                 return "[]"
             each = self.size_of(of) if of else 0
             return "[" + ",".join(self.typed(of, data + each * k, each) for k in range(n)) + "]" if each and n <= 256 else QUIET
+        # A share of nothing, and an asset nobody named: each is nothing on both sides.
+        if decl.startswith("TSharedPtr<") and not any(raw):
+            return "-"
+        if decl.startswith(("TAssetPtr<", "TAssetSubclassOf<")) and size == 32 and struct.unpack("<i", raw[:4])[0] <= 0 and not any(raw[16:]):
+            return "-"
         word = decl.split(" ")[0]
         if word == "FName":
             return f"n{quoted(self.name(raw[:8]))};"
@@ -349,6 +360,9 @@ class Follower:
             return 0
         if place and self.t.prop(place[0])["kind"] in ("ObjectProperty", "ClassProperty", "InterfaceProperty") and self.t.filled(place[1], 8):
             return self.a.u64(place[1])
+        if place and self.t.prop(place[0])["kind"] == "WeakObjectProperty" and self.t.filled(place[1], 8):
+            index, serial = struct.unpack("<ii", self.a.read(place[1], 8))
+            return self.a.u64(self.a.object_slots + 16 * index) if index > 0 and serial else 0
         return None
 
     def said(self, frame, n):
@@ -366,6 +380,13 @@ class Follower:
             return f"n{quoted(n.text[1])};"
         if n.op in (S.STRING, S.WIDE):
             return f"s{quoted(n.text)};"
+        if n.op == S.TRANSLATED:  # what it reads in the game's own language, and the number it goes by in others
+            return self.said(frame, n.subs[0])
+        if n.op == S.DOUBLE:
+            return "d" + struct.pack(">d", n.text).hex()
+        if n.op == S.PLACE:
+            part = lambda kind, names, v: f"({kind} " + ",".join(f"{k}=f{struct.pack('>f', x).hex()}" for k, x in zip(names, v)) + ")"
+            return f"(Transform Rotation={part('Quat', 'XYZW', n.text[:4])},Translation={part('Vector', 'XYZ', n.text[4:7])},Scale3D={part('Vector', 'XYZ', n.text[7:])})"
         if n.op == S.STRUCT:
             fields = self.fields(n.text)
             return f"({n.text.rsplit('.', 1)[-1]} " + ",".join(f"{k}={self.said(frame, x)}" for k, x in zip(fields, n.subs)) + ")" if len(fields) == len(n.subs) else QUIET

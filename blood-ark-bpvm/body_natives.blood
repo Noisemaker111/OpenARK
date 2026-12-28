@@ -7,12 +7,13 @@ pub struct AskedOfServer {
     pub what: str
     pub who: ObjectId
     pub amount: i32 = 0i32
+    pub item: Option<ObjectId> = .None
 }
 
 fn has_body_thunk(lower_name: str) -> bool {
     match lower_name {
-        "preventinputtype" | "onstartfire" | "onstopfire" | "onstartaltfire" | "onstopaltfire" | "onstopjump" | "onstartrunning" | "onstoprunning"
-        | "gethealth" | "iswatered" | "getbasedragweight" | "isproneorsitting" | "canfly" | "gettribeid" | "istargetable" | "isrider" | "isbossdino" | "shoulddealdamageto"
+        "preventinputtype" | "onstartfire" | "onstopfire" | "onstartaltfire" | "onstopaltfire" | "onstartjump" | "onstopjump" | "onstartrunning" | "onstoprunning"
+        | "gethealth" | "iswatered" | "isproneorsitting" | "canfly" | "gettribeid" | "istargetable" | "isrider" | "isbossdino" | "shoulddealdamageto"
         | "getbuffstackcount" | "hasanybuffwithdisabledweapontag" | "updatehasbuffpreserialize" | "updatehasbuffpreventinguploading"
         | "docharacterdetachment" | "attachtoothercharacter" | "detachfromothercharacter" | "clearcarryingdino" | "clearmounteddino"
         | "getseatindexforpassenger" | "getcapsulebottomlocation" | "getshortname" | "getfloatinghudlocation"
@@ -28,13 +29,13 @@ fn has_body_thunk(lower_name: str) -> bool {
 }
 
 /// Tells every buff on `who` that listens for it.
-priv fn ArkNativeHost.tell_buffs(mut host: ArkNativeHost, who: ObjectId, flag: str, event: str, args: Vec<Value>) {
+fn ArkNativeHost.tell_buffs(mut host: ArkNativeHost, who: ObjectId, flag: str, event: str, args: Vec<Value>) {
     let on = host.active_buff_actors(who)
     for i in 0..on.len() { let _ = host.raise_if(on[i], flag, event, args.clone()) }
 }
 
 /// Whether a buff on `who` has `flag`.
-priv fn ArkNativeHost.any_buff_has(host: ArkNativeHost, who: ObjectId, flag: str) -> bool {
+fn ArkNativeHost.any_buff_has(host: ArkNativeHost, who: ObjectId, flag: str) -> bool {
     let on = host.active_buff_actors(who)
     for i in 0..on.len() { if host.held_flag(on[i], flag) { return true } }
     false
@@ -42,7 +43,8 @@ priv fn ArkNativeHost.any_buff_has(host: ArkNativeHost, who: ObjectId, flag: str
 
 /// The class's scripts hear of a button first.
 /// @derived ShooterGameServer.pdb APawn::InterceptInputEvent (0x02a09860)
-priv fn ArkNativeHost.hear_button(mut host: ArkNativeHost, who: ObjectId, button: str) {
+/// @runs APawn::InterceptInputEvent
+fn ArkNativeHost.hear_button(mut host: ArkNativeHost, who: ObjectId, button: str) {
     let _ = host.raise(who, "InterceptInputEvent", [.Str(button.clone())])
 }
 
@@ -107,7 +109,7 @@ priv fn ArkNativeHost.stick_to(mut host: ArkNativeHost, who: ObjectId, other: Ob
 
 /// The six colours a creature wears, by region.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter ColorSetIndices
-priv fn ArkNativeHost.colour_regions(host: ArkNativeHost, who: ObjectId) -> Vec<u8> {
+fn ArkNativeHost.colour_regions(host: ArkNativeHost, who: ObjectId) -> Vec<u8> {
     let out: Vec<u8> = []
     let held = host.dino_colors.lookup(who.id) ?? []
     for i in 0..6u64 { out.push(if i < held.len() { held[i] } else { 0u8 }) }
@@ -123,7 +125,7 @@ priv fn ArkNativeHost.may_freeze(mut host: ArkNativeHost, who: ObjectId, by: Opt
     match host.raise(who, "BPCanCryo", [.Object(.Some(player))]) { .Some(v) => v.as_bool(), .None => true }
 }
 
-/// @runs APrimalBuff::BPHandleOnStartFire APrimalBuff::BPHandleOnStopFire APrimalBuff::BPHandleOnStartAltFire APrimalBuff::BPHandleOnStopAltFire APrimalBuff::BPBuffPreventUploading
+/// @runs APrimalBuff::BPHandleOnStartAltFire APrimalBuff::BPHandleOnStopAltFire APrimalBuff::BPBuffPreventUploading
 /// @derived ShooterGameServer.pdb APrimalCharacter::exec*, APrimalDinoCharacter::exec*, UPrimalCharacterStatusComponent::exec*, UCharacterMovementComponent::exec*
 fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     if !has_body_thunk(lower_name) { return .None }
@@ -133,10 +135,10 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         // --- Buttons ---
         // @derived ShooterGameServer.pdb APrimalCharacter::PreventInputType (0x00544e70)
         "preventinputtype" => .Some(.Bool(host.buffs_stop_input(id, first.as_u8())))
-        // @derived ShooterGameServer.pdb APrimalCharacter::OnStartFire (0x004dd390)
-        "onstartfire" => { host.hear_button(id, "FirePressed"); host.tell_buffs(id, "bUseBPHandleOnStartFire", "BPHandleOnStartFire", [first]); .None }
-        // @derived ShooterGameServer.pdb APrimalCharacter::OnStopFire (0x004dd570)
-        "onstopfire" => { host.hear_button(id, "FireReleased"); host.tell_buffs(id, "bUseBPHandleOnStopFire", "BPHandleOnStopFire", [first]); .None }
+        "onstartfire" => { host.fire_button(id, true, first); .None }
+        "onstopfire" => { host.fire_button(id, false, first); .None }
+        "onstartjump" => { host.jump_pressed(id); .None }
+        "onstopjump" => { host.jump_released(id); .None }
         // @derived ShooterGameServer.pdb APrimalCharacter::OnStartAltFire (0x004dd740): the buffs hear of it before the class does
         "onstartaltfire" => {
             host.tell_buffs(id, "bUseBPHandleOnStartAltFire", "BPHandleOnStartAltFire", [first.clone()])
@@ -149,15 +151,8 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
             host.hear_button(id, if first.as_bool() { "AltFireReleased_Gamepad" } else { "AltFireReleased" })
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalCharacter::OnStopJump (0x004de420)
-        "onstopjump" => {
-            host.hear_button(id, "JumpReleased")
-            host.keep(id, "bPressedJump", .Bool(host.held_flag(id, "bJumpOnRelease")))
-            let _ = host.raise_if(id, "bUseBlueprintJumpInputEvents", "BP_OnJumpReleased", [])
-            .None
-        }
         // @derived ShooterGameServer.pdb APrimalCharacter::OnStartRunning (0x004dded0)
-        "onstartrunning" => { host.hear_button(id, "RunPressed"); host.keep(id, "bIsCrouched", .Bool(false)); host.keep(id, "bIsProne", .Bool(false)); host.set_running(id, true); .None }
+        "onstartrunning" => { host.hear_button(id, "RunPressed"); if !host.input_allowed(id) { return .Some(.None) }; host.keep(id, "bIsCrouched", .Bool(false)); host.keep(id, "bIsProne", .Bool(false)); host.set_running(id, true); .None }
         // @derived ShooterGameServer.pdb APrimalCharacter::OnStopRunning (0x004de010)
         "onstoprunning" => { host.hear_button(id, "RunReleased"); host.keep(id, "bActiveRunToggle", .Bool(false)); host.set_running(id, false); .None }
         // --- What it is ---
@@ -165,8 +160,6 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         "gethealth" => .Some(.Float(match host.statuses.get_view(id.id) { .Some(st) => st.current_values[STAT_HEALTH], .None => 0.0f32 }))
         // @derived ShooterGameServer.pdb APrimalCharacter::IsWatered (0x0052b070) IsSubmerged
         "iswatered" => .Some(.Bool(!host.held_flag(id, "bCanIgnoreWater") && host.is_under_water(id)))
-        // @derived ShooterGameServer.pdb APrimalCharacter::GetBaseDragWeight
-        "getbasedragweight" => .Some(.Float(host.held_num(id, "DragWeight")))
         // @derived ShooterGameServer.pdb APrimalCharacter::IsProneOrSitting (0x00547970), AShooterCharacter::IsProneOrSitting
         "isproneorsitting" => .Some(.Bool(host.held_flag(id, "bIsProne") || (host.held(id, "SeatingStructure").as_object() is .Some(_) && (!first.as_bool() || !host.held_flag(id, "bLockedToSeatingStructure")))))
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::CanFly
@@ -297,7 +290,7 @@ fn call_body_thunk(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
             .None
         }
         // @derived ShooterGameServer.pdb APrimalCharacter::ClearControlInputVector (0x0054e0a0)
-        "clearcontrolinputvector" => { host.keep(id, "ControlInputVector", .Vector(Vec3.zero())); host.keep(id, "LastControlInputVector", .Vector(Vec3.zero())); .None }
+        "clearcontrolinputvector" => { let _ = host.take_push(id); host.keep(id, "LastControlInputVector", .Vector(Vec3.zero())); .None }
         // --- Deep water ---
         // @derived ShooterGameServer.pdb APrimalCharacter::SetPauseWaterPressureAcclimation (0x00555600)
         "setpausewaterpressureacclimation" => { if host.is_server { host.keep(id, "bPauseWaterPressureAcclimation", first) }; .None }
