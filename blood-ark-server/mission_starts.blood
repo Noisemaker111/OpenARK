@@ -201,6 +201,7 @@ priv fn ArkServer.is_offered(srv: ArkServer, package: str) -> bool {
 /// @derived ShooterGameServer.pdb AMissionType::GenerateMissionRewardsForPlayer (0x00381770), GivePlayerXP XP_GENERIC, AShooterCharacter::GiveHexagons BaseHexagonRewardMultiplier, HexagonRewardMultiplier
 fn ArkServer.pay_missions(mut srv: ArkServer) needs { std.sys.Fs } {
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    srv.place_mission_drops(mut rt)
     let due = std.mem.take(mut rt.host.mission_pays)
     for i in 0..due.len() {
         let package = package_of_class_path(due[i].path)
