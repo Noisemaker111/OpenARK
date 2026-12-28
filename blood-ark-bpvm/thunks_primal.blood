@@ -61,7 +61,7 @@ pub fn has_primal_thunk(lower_name: str) -> bool {
         | "load server settings" | "refresh settings on client"
         // PrimalStructure & StructuresPlus
         | "getdoorstate" | "bpsetdoorstate" | "canpickupstructurefromrecentplacement"
-        | "allowstructureaccess" | "bpallowpickupgiveitem" | "bpgetstructureid"
+        | "allowstructureaccess" | "bpgetstructureid"
         | "disablestructurepickup" | "linkstructure" | "bpinventoryrefresh" | "trymultiuse"
         | "sp_getspecialmenucolor" | "sp_getcentralpointforflexibleconnection"
         | "sp_getnearbystructuresforflexibleconnection"
@@ -128,13 +128,20 @@ priv fn bb_owner(host: ArkNativeHost, asked: Value, target: Option<ObjectId>) ->
     host.bt_nodes.lookup(object.id) ?? object
 }
 
+/// Whether the tree a node belongs to runs without a board to write on: then nothing is kept and nothing is found.
+priv fn no_board(host: ArkNativeHost, owner: ObjectId) -> bool {
+    host.lists_nobody && host.is_a(owner, "BTNode")
+}
+
 priv fn bb_set_val(mut host: ArkNativeHost, owner: ObjectId, key: str, move val: Value) {
+    if no_board(host, owner) { return }
     let bb = match host.blackboards.remove(owner.id) { .Some(ex) => ex, .None => BlackboardState.new() }
     bb.values.insert(ascii_lower(key), move val)
     host.blackboards.insert(owner.id, move bb)
 }
 
 priv fn bb_get_val(host: ArkNativeHost, owner: ObjectId, key: str) -> Option<Value> {
+    if no_board(host, owner) { return .None }
     match host.blackboards.get_view(owner.id) {
         .Some(bb) => match bb.values.get_view(ascii_lower(key)) {
             .Some(v) => .Some(v.to_owned())
@@ -967,7 +974,7 @@ pub fn call_primal_thunk(
             let allowed = host.let_in.lookup((id.id << 32u32) | player.id) ?? false
             .Some(.Bool(match host.raise_if(id, "bBPOverrideAllowStructureAccess", "BPOverrideAllowStructureAccess", [.Object(.Some(player)), .Bool(allowed), .Bool(false)]) { .Some(v) => v.as_bool(), .None => allowed }))
         }
-        "bpallowpickupgiveitem" | "trymultiuse" => .Some(.Bool(true))
+        "trymultiuse" => .Some(.Bool(true))
         "bpgetstructureid" => {
             let obj: Option<ObjectId> = match arg_at(args, 0).as_object() { .Some(o) => .Some(o), .None => target }
             let sid = match obj {

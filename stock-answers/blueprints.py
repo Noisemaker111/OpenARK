@@ -14,7 +14,7 @@ import subprocess
 from pathlib import Path
 
 from ark_image import BASE, KEEP, Unanswered
-from cooked import _bytes, element_type, package_file
+from cooked import _bytes, asset, element_type, package_file
 from engine_calls import class_of, name_bytes, register
 
 BPVM = Path(__file__).parent.parent / "blood-ark-bpvm"
@@ -60,6 +60,10 @@ def member_kind(decl, layouts=None):
     return kind
 
 
+# What is made here from what its file says, rather than only pointed at.
+MADE_HERE = {"Class", "BlueprintGeneratedClass", "WidgetBlueprintGeneratedClass", "AnimBlueprintGeneratedClass", "Function", "UserDefinedEnum", "UserDefinedStruct", "Enum", "ScriptStruct", "Package"}
+
+
 class Package:
     def __init__(self, package, lines):
         """Paths inside the package are written with the package in front, like those outside it."""
@@ -88,6 +92,7 @@ class Blueprints:
     def __init__(self, w):
         self.w, self.a = w, w.ark
         self.packages, self.things, self.layouts_of = {}, {}, {}
+        self.kinds, self.asked_kinds = {}, 0
         # Members of C++ structs no Blueprint variable can be made of, with why.
         self.left_out = {}
         self.reader = reader()
@@ -146,6 +151,20 @@ class Blueprints:
                 self.things[path] = self.unknown(f"{path} ({e})")
         return self.things[path]
 
+    def _library(self, package):
+        self.w.cooked.read([package])
+        return self.w.cooked.packages[package] is not None and "UBlueprintFunctionLibrary" in self.native_chain(self.native_class(self.w.cooked.native(package)))
+
+    def _said_kind(self, path):
+        """What a file that was read says another one's thing is, by its class's name."""
+        read = self.w.cooked.packages
+        for p in list(read)[self.asked_kinds:]:
+            for r in read[p]["refs"] if read[p] else ():
+                kind, _, of = r.rstrip("'").partition("'")
+                self.kinds.setdefault(of, kind)
+        self.asked_kinds = len(read)
+        return self.kinds.get(path)
+
     def unknown(self, what):
         return self.a.alloc(0x400, note=what, zero=False, keep=True)
 
@@ -175,7 +194,18 @@ class Blueprints:
             return self.native_function(kind, name) or self.event_without_body(kind, name) or self.member(kind, name)
         if made := getattr(a, "animation", lambda _: 0)(path):
             return made
+        # A picture, a sound or the like: a file that names it says what it is.
+        kind = self._said_kind(path)
+        if kind and kind not in MADE_HERE and not kind.endswith("Property") and a.layouts.known("U" + kind):
+            return asset(a, f"{kind}'{path}'")
         cooked = self.of(package)
+        if inside and inside[0].startswith("Default__") and self._library(package):
+            # What the functions of a class with nothing but functions are called on.
+            at = a.alloc(a.layouts.size("UObject"), "UObject", note=f"the default {package}", zero=False, keep=True)
+            a.write(at, struct.pack("<Q", BASE + a.table_of("UBlueprintFunctionLibrary")))
+            a.set(at, "UObject", "ObjectFlags", 0)
+            a.set(at, "UObject", "Class", self.w.blueprint_class(package))
+            return at
         if path in cooked.classes:
             return self.w.blueprint_class(package)
         if path in cooked.functions:
@@ -231,8 +261,31 @@ class Blueprints:
         a.write(memory, b"".join(name_bytes(a, n) for n in names))
         a.set(at, kind, "Names", struct.pack("<Qii", memory, len(names), len(names)))
         if kind == "UUserDefinedEnum":
+            self._shown_names(at, path)
             a.layouts.types["enum " + path.rsplit(".", 1)[1]] = {n.rsplit("::", 1)[-1]: k for k, n in enumerate(names)}
         return at
+
+    def _shown_names(self, at, path):
+        """What players read for each name of a list somebody made in the editor."""
+        a, package = self.a, path.split(".")[0]
+        self.w.cooked.read([package])
+        made = next((e for e in (self.w.cooked.packages[package] or {"exports": ()})["exports"] if e["class"] == "UserDefinedEnum"), None)
+        shown = next((p["value"] for p in made["props"] if p["name"] == "DisplayNames"), []) if made else None
+        if shown is None or any(not isinstance(text, str) for text in shown):
+            return  # Reading them is then the error.
+        size = a.layouts.size("FText")
+        memory = a.alloc(size * max(len(shown), 1), note=f"shown names of {path}", keep=True)
+        for k, text in enumerate(shown):
+            wide = (text + "\0").encode("utf-16-le")
+            letters, said = a.alloc(len(wide), note="a text", keep=True), a.alloc(16, note="a text", keep=True)
+            a.write(letters, wide)
+            a.write(said, struct.pack("<Qii", letters, len(wide) // 2, len(wide) // 2) if text else bytes(16))
+            a.keeping = True
+            try:
+                a.call("FText::FromString", memory + size * k, said)
+            finally:
+                a.keeping = False
+        a.set(at, "UUserDefinedEnum", "DisplayNames", struct.pack("<Qii", memory, len(shown), len(shown)))
 
     def made_struct(self, path):
         """A struct somebody made in the editor: its members in order, and nothing in them to start with."""
@@ -559,6 +612,14 @@ class Blueprints:
         self.layouts_of[package] = end, out
         a.set(self.w.blueprint_class(package), "UClass", "PropertiesSize", end)
         return self.layouts_of[package]
+
+    def link_variables(self, cls):
+        """Makes a class's own variables one that code can walk through."""
+        package = self.a.class_names[cls]
+        own = [self.things[f"{self.class_path(package)}.{name}"] for _, name, *_ in self.lay_out(package)[1]]
+        self.a.set(cls, "UStruct", "Children", own[0] if own else 0)
+        for prop, following in zip(own, [*own[1:], 0]):
+            self.a.set(prop, "UProperty", "Next", following)
 
     def more(self, package):
         """How many bytes of its own variables an object of the class has behind its C++ part."""

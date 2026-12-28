@@ -77,12 +77,12 @@ def item_dropped(w, rows):
     a.answer("AActor::ForceNetUpdate", lambda a: None)
     body = construct(a, "UStaticMeshComponent")
     shared = a.keep(holder)
-    everything = listed("item", ITEM, mods=True)
+    everything = listed("item", None, mods=True)
     w.cooked.read(everything)
 
     def one(package):
         first = w.default_item(package)
-        item = w.copy(ITEM, first)
+        item = w.copy(w.item_kind(package), first)
         a.set(item, ITEM, "Class", w.blueprint_class(package))
         said = class_package(w.cooked.defaults(package).get(("DroppedItemTemplateOverride", 0), {"value": ""})["value"] or "")
         lies_as = said or class_package(w.cooked.defaults(GAME_DATA)[("GenericDroppedItemTemplate", 0)]["value"])

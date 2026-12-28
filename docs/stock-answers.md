@@ -31,6 +31,13 @@ for everything that sets it. A question notes what was read with `rows.reading` 
 takes its subjects from the list itself (`listed`), so nobody keeps a list of names. An array counts as read when its
 length was: what is in it is only as proven as the questions are varied.
 
+Some values ARK never looks at, because a switch of the same thing keeps it from getting there: a creature that never
+earns experience has no use for its multipliers. `ark-server-list/switches.tsv` names the values, the function, how the
+switches stand, and the text in that function that asks them first. A question notes how each such switch stood
+(`bNeverAllowXP=1`). The value then counts for a thing when its own switch always stood so while ARK was asked, nothing
+that function answered about it differed, and every other function that reads the value has a line as well. `relist` fails
+when ARK's code no longer holds the text or another function names the value.
+
 Our side of those questions (`blood-ark-server/stock_content_answers.blood`) loads the thing from its cooked file with
 the loader the server uses. `bash tools/stock-answers.sh files` fetches those files (from the free server on
 Steam). It fetches the Workshop mods our server runs too, as `listed(..., mods=True)` asks about their things as well. Without them these functions are not compared and prove nothing; everything else still needs no game files.
@@ -66,6 +73,10 @@ there: a wearer too heavy for it, a server without diseases, who gave it, and th
 (`APrimalBuff::Tick`) moves each on by half a second, on land, under water, on a creature, with nobody driving, on the dead, on a
 mission and with its item carried, loose or worn as a skin: paces, all twelve values and their most, experience, and what ends.
 Not asked there: whom its area reaches, slowed falls, diseases where the server has none, and wear on its item.
+
+What a creature is by its class (family `creature_is`) is asked of every one: its name with and without a level, the mind it
+gets, what killing it is worth, its drag weight, how far away it is still sent, its capsule, whether it may be tamed asleep and
+awake, and whether torpor touches it. A name its script changes is not asked.
 
 Who is told of an actor, from how far, how its moves are written and what it is looked up by (`AActor::IsNetRelevantFor` and its
 start, family `told`) is asked for every actor class, the way each class really asks it: a pawn and a structure have rules of their

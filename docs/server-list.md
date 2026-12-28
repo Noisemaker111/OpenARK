@@ -20,6 +20,10 @@ The tab-separated rows have these fields after the first column.
 | mind | Controller package, root tree package |
 | node | Controller package, tree package, one-based export number, node class, resolved subtree package |
 
-An empty root means no cooked tree was found on the controller or its parents. Missing listed classes, bodies, controllers or referenced trees stop the command. Each tree is visited once per controller, even if reached by several tasks. The export number identifies a placement within its package, not execution order.
+An empty root means the controller has no tree. A property explicitly cleared in a child overrides the parent. Only a missing property inherits. Missing listed classes, bodies, controllers or referenced trees stop the command. Each tree is visited once per controller, even if reached by several tasks. The export number identifies a placement within its package, not execution order.
+
+With `ARK_DIR` set to the folder containing `ShooterGame`, run `blood run stock-answers -- tree-inputs /var/tmp/tree-inputs.tsv`. The server loads each controller's tree and checks the creature, controller, root, node class and chosen subtree against the independent list. Repeated subtrees must match on every visit. A difference names the controller, tree and export when available and fails the check.
+
+The last table ranks classes the loader reports as unimplemented by distinct creatures, tree packages and controllers. It cannot detect a partial implementation. This check awards no execution credit. It checks which trees would run, leaving the order of calls, results and changes to the blackboard for execution comparison.
 
 The node score counts classes reached from creatures. The input table also visits controllers the game can assign later. This includes the Genesis bot override controller and its task for finding a spot near the target. Inclusion in this table earns no credit.

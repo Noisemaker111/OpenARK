@@ -99,7 +99,7 @@ def item_setup(w, rows):
         name = a.class_names[cls] if cls else ""
         return (f"{name}.{name.rsplit('/', 1)[1]}_C" if name.startswith("/Game/") else name).lower()
 
-    everything = listed("item", ITEM, mods=True)
+    everything = listed("item", None, mods=True)
     w.cooked.read(everything)
     # What each skin goes on, and which map puts it on what.
     value = lambda package, name: w.cooked.defaults(package).get((name, 0), {"value": []})["value"] or []
@@ -129,7 +129,7 @@ def item_setup(w, rows):
         first = w.default_item(package)
         make_weapon(w, held.get(package))
         ingredients(package)
-        item = w.copy(ITEM, first)
+        item = w.copy(w.item_kind(package), first)
         a.set(item, ITEM, "Class", w.blueprint_class(package))
         again = a.between_questions(item)
 
@@ -154,7 +154,7 @@ def item_setup(w, rows):
         # Now what the class says is written over the item, so what counts is what is read of the class.
         with rows.reading(setup, package, first, ITEM, marks=("bAllowCustomColors",)):
             again()
-            a.set(item, ITEM, "MyItemSkin", w.copy(ITEM, first))
+            a.set(item, ITEM, "MyItemSkin", w.copy(w.item_kind(package), first))
             say("without_skin")
         again()
         with rows.reading("UPrimalItem::GetStructureToBuild", package, item, ITEM):
@@ -170,7 +170,7 @@ def item_setup(w, rows):
             ingredients(host)
             make_weapon(w, held.get(host))
             under = w.item(host)
-            skin["made"] = w.copy(ITEM, first)
+            skin["made"] = w.copy(w.item_kind(package), first)
             a.set(skin["made"], ITEM, "Class", w.blueprint_class(package))
             if how == "on":
                 a.set(under, ITEM, "ItemSkinTemplate", w.blueprint_class(package))

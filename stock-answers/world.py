@@ -62,6 +62,8 @@ class World:
         a.set(engine, "UEngine", "ActiveMatinee", bytes(8))
         a.set(engine, "UEngine", "GameViewport", 0)
         a.set_global("GEngine", struct.pack("<Q", engine))
+        # What a player chose on their own screen: a server has what the constructor leaves.
+        a.set(engine, "UEngine", "GameUserSettings", construct(a, "UShooterGameUserSettings"))
         # A server nobody changed a setting of: the numbers the game mode's own constructor sets.
         self.mode = construct(a, "AShooterGameMode")
         # Nor is there a line in its settings files, so whoever asks for one keeps what they had.
@@ -178,18 +180,23 @@ class World:
         a = self.ark
         kind = self.blueprint_class(package)
         first = self.default_item(package)
-        item = self.copy("UPrimalItem", first)
+        item = self.copy(self.item_kind(package), first)
         a.set(item, "UPrimalItem", "Class", kind)
         return item
 
     def default_item(self, package):
         """The class default object of an item class, which other items' functions read (a recipe's ingredients)."""
         a = self.ark
-        first = self.made("UPrimalItem", self.cooked.defaults(package))
         kind = self.blueprint_class(package)
+        first = self.made(self.item_kind(package), self.cooked.defaults(package))
         a.set(first, "UPrimalItem", "Class", kind)
         a.set(kind, "UClass", "ClassDefaultObject", first)
         return first
+
+    def item_kind(self, package):
+        """The C++ class an item is of: most are plain items, a dye, a radio and a guided missile have functions of their own."""
+        self.cooked.read([package])
+        return "U" + (self.cooked.native(package) or "PrimalItem")
 
     def default_dino(self, package):
         """The class default object of a creature, as far as others ask it for its name tag."""

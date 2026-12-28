@@ -118,6 +118,7 @@ class Ask:
         self.budget = 30000
         if self.a.default_at is not None:
             self.a.make_default = self.default
+        self.a.make_new = self.new
         self.a.uc.hook_add(U.UC_HOOK_BLOCK, self.block)
         self.a.uc.hook_add(U.UC_HOOK_MEM_READ, self.read, begin=HEAP, end=HEAP+HEAP_SIZE-1)
         self.a.uc.ctl_flush_tb()
@@ -144,6 +145,13 @@ class Ask:
     def read(self, uc, access, address, size, value, _):
         if self.active:
             self.reads.add((address, size))
+
+    def new(self, cls):
+        """An object ARK's code makes while it runs, as its class's own constructor leaves it."""
+        kind = self.a.class_names[cls]
+        if kind.startswith("/"):
+            raise Unanswered(f"a new {kind}, whose file is not here")
+        return construct(self.a, kind)
 
     def default(self, cls):
         """Publish a default object before its own constructor asks for it."""
@@ -369,9 +377,10 @@ class Ask:
             if not t.endswith("*"):
                 continue
             kind = t[:-1].strip()
-            if kind == "void":
-                slot = i + int(self.sig.member) + int(bool(self.ret))
-                extent = byte_range(self.p, self.start, self.end, slot)
+            slot = i + int(self.sig.member) + int(bool(self.ret))
+            # Memory without a type, such as a tree node's own: as much as the function touches.
+            extent = byte_range(self.p, self.start, self.end, slot) if kind in ("void", "unsigned char") else None
+            if kind == "void" or extent and extent[1] > 1:
                 if extent:
                     offset, n = extent
                     base = a.alloc(offset+n, note="pointer argument", zero=False)
@@ -499,6 +508,8 @@ class Ask:
         self.active = True
         try:
             raw = a._call(self.start, given, "int")
+            if self.trace.pending:
+                raise Unanswered(next(iter(self.trace.pending.values())))
             result = self.sig.result
             if result in ("float", "double"):
                 raw = a.uc.reg_read(XMM[0])
