@@ -5,6 +5,7 @@ fn has_mission_native(lower: str) -> bool {
     match lower {
         "onplayerspawned" | "onmissiontriggerbeginoverlap" | "onmissiontriggerendoverlap" | "getallmissiontriggerkeys" | "getnearbymissiondispatchers" | "bpallowplayertoleavemission" | "isplayeronmission" | "addplayertomission" | "removeplayerfrommission" | "suspendmission" | "reactivatesuspendedmission" | "finalizemissionprep"
         | "trychangemissionphase" | "trycompletephase" | "setphasecompleted" | "isphasecomplete" | "getcurrentmissionphasename" | "getcurrentmissionphaseindex" | "getallplayersonmission"
+        | "raceclosestplayertocheckpoint"
         | "gettargetingteamsofallplayersonmission" | "getallplayercontrollersinvolvedinmission" | "resetmissiontimer" | "setmissiondeactivationtimer"
         | "setreverseteleportreturnlocation" | "getreverseteleportreturnlocation" | "clearreverseteleportreturnlocation" | "reverseteleportcharacter" | "getmissionbuff" | "getmissiondataforcharacter"
         | "updaterequirements" | "updateworldindicators" | "spawnmission" | "startmission" | "spawnmissionitem" | "isallowedtopickupitem" | "spawnmissiondino" | "spawnmissionstructure" | "getallmissiontriggerswithkey" | "getallmissionserversidepointswithkey"
@@ -323,6 +324,7 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
             give_back(mut args, 4u64, .Array(move near))
             .None
         }
+        "raceclosestplayertocheckpoint" => .Some(.Bool(host.closer_to_checkpoint(args)))
         "getnearbyplayerseligibleformission" => {
             let class = class_arg_name(arg_at(args, 2))
             let found: Vec<Value> = if class.is_empty() || host.lists_nobody { [] } else {

@@ -7,6 +7,7 @@ fn has_world_answer(lower: str) -> bool {
         | "getallmissionsplineswithkey" | "getnearbyplayers" | "getnearbyplayersandtameddinos" | "findmissionsmatchingtag" | "getallavailablemissionsastags"
         | "getallmissionactors" | "overlappingactorsbp" | "overlappingactorstracebp" | "overlappingstationaryobjectstracebp" | "missionai_getmissionfromcontroller"
         | "raceplayerdata_initialize" | "raceplayerdata_numcheckpoints" | "raceplayerdata_setcheckpointdata" | "raceplayerdata_getplayerranking" | "raceplayerdata_getallplayerrankings"
+        | "raceplayerdata_fixupcontrollers" | "raceplayerdata_getcheckpointdata" | "raceplayerdata_settargetcheckpoint"
         | "getlaunchvelocityandgravity" | "ispointincone" | "multiplybypi" | "findactoraistate" | "getcontrollermovementinputs" | "getcolorcodedstencil"
         | "sethudelementvisibility" | "sethudelementlabel" | "ecc_to_bitfield_bp" | "randomfloatfromstream" | "randomfloatinrangefromstream" | "makerotfromxz" | "getstreaminglevel" | "visuallog_location" | "drawdebugconeindegrees" | "drawdebugcapsule"
         | "drawdebuglinetracehitresult" | "deactivatemissionforplayercharacter" | "movecomponentto" | "actorhaslineofsight" | "getrandomreachablepointinminmaxradius"
@@ -23,29 +24,6 @@ fn ArkNativeHost.near_of(host: ArkNativeHost, at: Vec3, reach: f32, class: str) 
     out
 }
 
-/// How far on somebody in a race is: checkpoints first, then how near the next one is.
-/// @derived ShooterGameServer.pdb AMissionType::RacePlayerData_GetAllPlayerRankings
-priv fn ArkNativeHost.race_order(host: ArkNativeHost, rows: Vec<Value>, start: Vec3, gates: Value) -> Vec<i32> {
-    let places = Vec.new<Vec3>()
-    if gates is .Array(l) { for i in 0..l.len() { places.push(match l[i].as_object() { .Some(g) => host.get_actor_location(g), .None => start }) } }
-    let order = Vec.new<i32>()
-    let score = Vec.new<(i32, f32)>()
-    for i in 0..rows.len() {
-        let next = rows[i].get_struct_field("TargetCheckpoint").as_i32()
-        let to = if next >= 0i32 && next.to_u64() < places.len() { places[next.to_u64()] } else { start }
-        let from = match rows[i].get_struct_field("Character").as_object() { .Some(who) => host.get_actor_location(who), .None => start }
-        let (x, y, z) = (from.x - to.x, from.y - to.y, from.z - to.z)
-        let now = (next, x * x + y * y + z * z)
-        let at = 0u64
-        while at < score.len() && (score[at].0 > now.0 || score[at].0 == now.0 && score[at].1 <= now.1) { at += 1u64 }
-        let (above, below) = (Vec.new<(i32, f32)>(), Vec.new<i32>())
-        for k in 0..score.len() { if k == at { above.push(now); below.push(i.to_i32()) }; above.push(score[k]); below.push(order[k]) }
-        if at == score.len() { above.push(now); below.push(i.to_i32()) }
-        score = move above
-        order = move below
-    }
-    order
-}
 
 fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
@@ -200,6 +178,17 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
             .None
         }
         // @derived ShooterGameServer.pdb AMissionType::RacePlayerData_Initialize FRacePlayerData
+        "raceplayerdata_fixupcontrollers" => .Some(.Bool(host.fix_racers(mut args)))
+        "raceplayerdata_getcheckpointdata" => { read_checkpoint(mut args); .None }
+        // @derived ShooterGameServer.pdb AMissionType::RacePlayerData_SetTargetCheckpoint
+        "raceplayerdata_settargetcheckpoint" => {
+            let who = arg_at(args, 1).as_i32()
+            if first is .Array(rows) && who >= 0i32 && who.to_u64() < rows.len() {
+                rows[who.to_u64()] = rows[who.to_u64()].clone().with_struct_field("TargetCheckpoint", arg_at(args, 2))
+                args[0] = .Array(move rows)
+            }
+            .None
+        }
         "raceplayerdata_initialize" => {
             let rows = Vec.new<Value>()
             let many = std.num.max(arg_at(args, 2).as_i32(), 0i32).to_u64()
