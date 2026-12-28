@@ -47,10 +47,12 @@ struct View { inv: mat4x4<f32>, origin: vec4<f32>, eye: vec4<f32> }
 @group(0) @binding(34) var t_alb: texture_2d<f32>;
 @group(0) @binding(35) var t_depth: texture_2d<f32>;
 
+/// @derived FTiledReflectionEnvironmentCS, drawn as one screen triangle
 @vertex fn vs_refl(@location(0) v: vec4<f32>) -> @builtin(position) vec4<f32> {
   return vec4<f32>(v.xy, 0.0, 1.0);
 }
 
+/// @derived D3D11 TextureCube face selection, as `TextureCubeArray.SampleLevel` in ReflectionEnvironmentComputeShaders.usf
 fn face_uv(d: vec3<f32>) -> vec3<f32> {
   let a = abs(d);
   if (a.x >= a.y && a.x >= a.z) {
@@ -65,6 +67,7 @@ fn face_uv(d: vec3<f32>) -> vec3<f32> {
   return vec3<f32>(5.0, -d.x / a.z, -d.y / a.z);
 }
 
+/// @derived D3D11 TextureCube face layout (the inverse of the face selection)
 fn face_dir(f: i32, u: f32, v: f32) -> vec3<f32> {
   if (f == 0) { return vec3<f32>(1.0, -v, -u); }
   if (f == 1) { return vec3<f32>(-1.0, -v, u); }
@@ -75,6 +78,7 @@ fn face_dir(f: i32, u: f32, v: f32) -> vec3<f32> {
 }
 
 // Seamless cube filtering: a texel past a face's edge is the neighbouring face's.
+/// @derived D3D11 seamless cube filtering, FTiledReflectionEnvironmentCS sampler (ShooterGame.pdb)
 fn texel(base: u32, face: i32, x: i32, y: i32) -> vec4<f32> {
   var f = face;
   var i = x;
@@ -89,6 +93,7 @@ fn texel(base: u32, face: i32, x: i32, y: i32) -> vec4<f32> {
   return cubes[base + u32(f * 16 + j * 4 + i)];
 }
 
+/// @derived FTiledReflectionEnvironmentCS: captures sampled at mip 5 for diffuse (ShooterGame.pdb)
 fn cube_mip5(base: u32, d: vec3<f32>) -> vec4<f32> {
   let p = face_uv(d);
   let f = i32(p.x);
@@ -101,6 +106,7 @@ fn cube_mip5(base: u32, d: vec3<f32>) -> vec4<f32> {
              mix(texel(base, f, x, y + 1), texel(base, f, x + 1, y + 1), w.x), w.y);
 }
 
+/// @derived GetSkySHDiffuse, FTiledReflectionEnvironmentCS (ShooterGame.pdb)
 fn sh(row: u32, n: vec3<f32>) -> vec3<f32> {
   let l = vec4<f32>(n, 1.0);
   let q = n.xyzz * n.yzzx;
@@ -111,6 +117,7 @@ fn sh(row: u32, n: vec3<f32>) -> vec3<f32> {
   return max(v, vec3<f32>(0.0));
 }
 
+/// @derived FTiledReflectionEnvironmentCS (ShooterGame.pdb)
 @fragment fn fs_refl(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
   let px = vec2<i32>(pos.xy);
   let b = textureLoad(t_msk, px, 0);
