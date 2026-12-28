@@ -151,15 +151,11 @@ fn ArkServer.left_tribe(mut srv: ArkServer, tid: i32, target: u32, name: str, me
 
 /// Gives everything tribe `from` owned to team `to`.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::TransferTribalObjects from AShooterGameMode::RemoveTribe
-priv fn ArkServer.hand_over_property(mut srv: ArkServer, from: i32, to: i32, tribe_name: str) {
-    let moved = false
+fn ArkServer.hand_over_property(mut srv: ArkServer, from: i32, to: i32, tribe_name: str) needs { std.sys.Fs } {
     for i in 0..srv.structures.structures.len() {
         if srv.structures.structures[i].owner_tribe_id != from { continue }
-        srv.structures.structures[i].owner_tribe_id = to
-        srv.structures.structures[i].tribe_name = tribe_name.clone()
-        moved = true
+        srv.give_structure(i, to, tribe_name.clone())
     }
-    if moved { srv.structures.rep_revision += 1u64 }
     for di in 0..srv.gameplay.len() {
         if srv.gameplay.is_tamed[di] == 0u8 || srv.gameplay.targeting_team[di] != from { continue }
         srv.gameplay.targeting_team[di] = to

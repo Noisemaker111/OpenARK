@@ -19,7 +19,7 @@ use crate::players::{self, Player};
 use ark_contracts::dino_books::{Study, discover_time, lines};
 use ark_contracts::dino_motion::{CastAction, CastShowEvent, DEPLOY_APPEAR_MS, RECLAIM_VANISH_MS};
 use ark_contracts::spell_book::{
-    BOOK_DISPLAY_NAMES, BOOK_ENGRAM_CLASSES, BOOK_ITEM_CLASSES, DEPLOY_SEAL_RADIUS_UU, DinoSnapshot, FLAG_FAVORITE,
+    BOOK_DISPLAY_NAMES, BOOK_ENGRAM_CLASSES, BOOK_ITEM_CLASSES, DEPLOY_SEAL_RADIUS_UU, DinoBehavior, DinoSnapshot, FLAG_FAVORITE,
     FLAG_IN_BOOK, ItemSlotKind, SETTINGS_FILE, SpellBookSettings, StoredItem, VAULT_DIR, VERB, WireAimRune,
     encode_aim, encode_card, encode_held, encode_config, encode_discover_show, encode_list_chunks, encode_list_del, encode_list_reset_tier,
     encode_result, encode_show, is_shiny_markers, stage_for_level, variant_code_for_class,
@@ -431,7 +431,10 @@ fn snapshot_dino(dino: usize, gm: usize) -> DinoSnapshot {
         mating_ready_unix_s,
         tamed_unix_s,
         uploaded_from: reflect::get_fstring(dino, "UploadedFromServerName").unwrap_or_default(),
-        behavior: None,
+        behavior: DinoBehavior::default(),
+        cuddle_food_class: String::new(),
+        light_pet_charge: 0.0,
+        sheep_wool: 0.0,
         kept: kept::keep(dino, world_now),
         buffs: Vec::new(),
         items: Vec::new(),
@@ -451,8 +454,8 @@ fn apply_after_spawn(actor: usize, stored: &DinoSnapshot, now_u: u64, gm: usize,
     // A pregnancy goes on in the book as the mating wait does, or stands still with it.
     let in_book = if cfg.rules.mating_cooldown_ticks_in_book { now_u.saturating_sub(stored.captured_unix_s) } else { 0 };
     kept::put_back(actor, &stored.kept, world_now - in_book as f64, world_now);
-    if let Some(orders) = &stored.behavior {
-        kept::put_back_orders(actor, orders, world_now);
+    if stored.kept.is_empty() {
+        kept::put_back_orders(actor, &stored.behavior, world_now);
     }
     // A baby does not grow in the book, so it does not come to miss a cuddle there either.
     if stored.is_baby && stored.next_cuddle_secs != 0.0 {

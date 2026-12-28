@@ -54,6 +54,8 @@ pub fn WorldEventGuidRegistry.egg_guid(reg: WorldEventGuidRegistry, species_id: 
 pub struct InheritedDinoStats {
     pub points: [u16; 7]
     pub mutations: u8
+    /// The better tamed parent's `TamedIneffectivenessModifier`.
+    pub ineffectiveness: f32
 }
 
 @derive(Eq, Show)
@@ -185,6 +187,6 @@ pub fn roll_inherited_dino_stats(mother: [u16; 7], father: [u16; 7], mut rng: u6
         mutations = 1u8
         points[(roll >> 24u64) % 6u64] += 2u16
     }
-    InheritedDinoStats { points, mutations }
+    InheritedDinoStats { points, mutations, ineffectiveness: 0.0f32 }
 }
 

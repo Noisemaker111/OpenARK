@@ -1,0 +1,83 @@
+/// How ARK shares a grid's room between its columns and rows, and what a grid asks for.
+namespace blood_ark_client
+
+/// What each column and row of a grid needs: the most any child asks of it, a child over several giving each its share.
+/// @derived SGridPanel::ComputeDesiredSize, SGridPanel::ComputeDesiredCellSizes (ShooterGame.pdb)
+pub struct UmgGridCells {
+    pub cols: Vec<f32>
+    pub rows: Vec<f32>
+}
+
+/// Raises each of the `span` cells from `at` to an even share of `need`.
+/// @derived SGridPanel::DistributeSizeContributions (ShooterGame.pdb)
+priv fn umg_grid_ask(mut cells: Vec<f32>, at: i32, span: i32, need: f32) {
+    if at < 0i32 || span < 1i32 { return }
+    let share = need / span.to_f32()
+    for i in at.to_u64()..(at + span).to_u64() {
+        while cells.len() <= i { cells.push(0.0f32) }
+        if share > cells[i] { cells[i] = share }
+    }
+}
+
+/// `sizes` are what the children ask for, in the same order and on the same scale as `scale` makes their padding.
+/// @derived SGridPanel::ComputeDesiredSize (ShooterGame.pdb)
+pub fn umg_grid_cells(doc: UmgDocument, n: UmgWidgetNode, sizes: [(f32, f32)], scale: f32) -> UmgGridCells {
+    let out = UmgGridCells { cols: [], rows: [] }
+    for i in 0..n.children.len() {
+        let cn = doc.nodes[n.children[i]]
+        if !cn.visibility.takes_layout_space() { continue }
+        let s = cn.slot
+        umg_grid_ask(mut out.cols, s.grid_col, s.grid_col_span, sizes[i].0 + (s.padding.left + s.padding.right) * scale)
+        umg_grid_ask(mut out.rows, s.grid_row, s.grid_row_span, sizes[i].1 + (s.padding.top + s.padding.bottom) * scale)
+    }
+    out
+}
+
+/// The cells' final sizes in `room`: one with a share takes that of what the others leave, any other what it needs.
+/// @derived SGridPanel::OnArrangeChildren (ShooterGame.pdb)
+pub fn umg_grid_share(needs: [f32], shares: [f32], room: f32) -> Vec<f32> {
+    let left = room
+    let all = 0.0f32
+    for i in 0..needs.len() {
+        let share = if i < shares.len() { shares[i] } else { 0.0f32 }
+        if share > 0.0f32 { all += share } else { left -= needs[i] }
+    }
+    if left < 0.0f32 { left = 0.0f32 }
+    let out = Vec.with_capacity<f32>(needs.len())
+    for i in 0..needs.len() {
+        let share = if i < shares.len() { shares[i] } else { 0.0f32 }
+        out.push(if share > 0.0f32 { share / all * left } else { needs[i] })
+    }
+    out
+}
+
+/// Where a child over `span` cells from `at` starts, and how far it reaches.
+/// @derived SGridPanel::OnArrangeChildren (ShooterGame.pdb)
+pub fn umg_grid_reach(cells: [f32], at: i32, span: i32) -> (f32, f32) {
+    let from = 0.0f32
+    let long = 0.0f32
+    for i in 0..cells.len() {
+        let c = i.to_i32()
+        if c < at { from += cells[i] } else if c < at + span { long += cells[i] }
+    }
+    (from, long)
+}
+
+/// What an even grid asks for: every cell as large as the largest child with the grid's padding.
+/// @derived SUniformGridPanel::ComputeDesiredSize (ShooterGame.pdb)
+pub fn umg_even_grid_size(doc: UmgDocument, n: UmgWidgetNode, sizes: [(f32, f32)], scale: f32) -> (f32, f32) {
+    let cols = 0i32
+    let rows = 0i32
+    let w = 0.0f32
+    let h = 0.0f32
+    let p = n.grid_slot_padding
+    for i in 0..n.children.len() {
+        let cn = doc.nodes[n.children[i]]
+        cols = std.num.max(cols, cn.slot.grid_col + 1i32)
+        rows = std.num.max(rows, cn.slot.grid_row + 1i32)
+        if !cn.visibility.takes_layout_space() { continue }
+        w = std.f32.max(w, sizes[i].0 + (p.left + p.right) * scale)
+        h = std.f32.max(h, sizes[i].1 + (p.top + p.bottom) * scale)
+    }
+    (cols.to_f32() * w, rows.to_f32() * h)
+}

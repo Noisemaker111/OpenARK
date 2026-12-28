@@ -145,7 +145,9 @@ pub struct ArkServer {
     pub item_uses: Map<str, f64>
     /// When each item that wears with time last lost some (`item_wear.blood`).
     pub worn_at: Map<ItemNetId, f64>
-    pub food_buffs: FoodBuffs
+    pub script_buffs: ScriptBuffs
+    /// The health clients were last told of each damaged structure (`LastReplicatedHealthValue`).
+    pub structure_health_told: Map<u32, f32>
     pub admin: AdminState
     pub cryo: CryoWorld
     pub laying: Laying
@@ -329,6 +331,7 @@ pub struct ArkServer {
     /// `is_indoors_at` for each egg, refreshed every few seconds.
     pub egg_indoors: Vec<bool>
     pub breeding: Vec<Option<BreedingFacts>>
+    pub care_facts: Vec<Option<CareFacts>>
     /// Foods a baby may ask for.
     pub cuddle_foods: Vec<u16>
     pub wild: WildSpawner
@@ -468,7 +471,8 @@ pub fn ArkServer.new(
         class_book: ClassBook.new(),
         item_uses: Map.new(),
         worn_at: Map.new(),
-        food_buffs: FoodBuffs.empty(),
+        script_buffs: ScriptBuffs.empty(),
+        structure_health_told: Map.new(),
         admin: AdminState.empty(),
         cryo: CryoWorld.new(),
         laying: Laying.empty(),
@@ -614,6 +618,7 @@ pub fn ArkServer.new(
         wild: WildSpawner.off(),
         swaps: CreatureSwaps.empty(),
         breeding: Vec.new<Option<BreedingFacts>>(),
+        care_facts: Vec.new<Option<CareFacts>>(),
         cuddle_foods: Vec.new<u16>(),
         climate: Climate.empty(),
         weather: Weather.clear(),
@@ -1066,7 +1071,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
     srv.step_composters(dt)
     srv.step_breeding(dt)
     srv.step_bosses(dt)
-    srv.step_food_buffs(dt)
+    srv.step_script_buffs(dt)
     srv.step_consumption(dt)
     srv.step_laying()
     // Drain any eaten taming food back out of dino inventories & stamp tribe/tamer metadata on new tames
