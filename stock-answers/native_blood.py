@@ -898,6 +898,9 @@ class Made:
         try:
             fn = Function(self, self.reader.meaning(name))
             fn.binding = self.bind(fn)
+            if fn.text.count("\n    let was_") > 84:
+                # Forty of these alone made the build need more than 16 GB.
+                raise NotPlain("replaces too many fields at once to be written as one function")
             # Once it is written, only its words are kept: what it was worked out of is large.
             self.functions.append(SimpleNamespace(m=SimpleNamespace(name=fn.m.name), text=fn.text, binding=fn.binding))
         except (NotPlain, Unanswered) as e:

@@ -215,6 +215,16 @@ priv fn camera_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg1.Rotation.Roll"], f.heard.f32(arg1.rotation_roll))
             f.give("-")
         }
+        "FFinalPostProcessSettings::FindIndex" => {
+            let row1: Vec<FFinalPostProcessSettings_FLUTBlenderEntry> = []
+            for i in 0..f.count("this.ContributingLUTs") {
+                row1.push(FFinalPostProcessSettings_FLUTBlenderEntry { lut_texture: f.thing(["this.ContributingLUTs.$i.LUTTexture"]) })
+            }
+            let this = FFinalPostProcessSettings { contributing_lu_ts: row1, contributing_lu_ts_count: f.number(["this.ContributingLUTs#num"]).to_i32() }
+            let arg0 = f.thing(["arg0"])
+            let given = FFinalPostProcessSettings.find_index(this, arg0, mut f.heard)
+            f.give("${given}")
+        }
         "FMinimalViewInfo::Equals" => {
             let this = FMinimalViewInfo { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_roll: f.f32(["this.Rotation.Roll"]), fov: f.f32(["this.FOV"]), ortho_width: f.f32(["this.OrthoWidth"]), aspect_ratio: f.f32(["this.AspectRatio"]), b_constrain_aspect_ratio: f.bool(["this.bConstrainAspectRatio"]), projection_mode: f.number(["this.ProjectionMode"]).to_u8() }
             let arg0 = FMinimalViewInfo { location_x: f.f32(["arg0.Location.X"]), location_y: f.f32(["arg0.Location.Y"]), location_z: f.f32(["arg0.Location.Z"]), rotation_pitch: f.f32(["arg0.Rotation.Pitch"]), rotation_yaw: f.f32(["arg0.Rotation.Yaw"]), rotation_roll: f.f32(["arg0.Rotation.Roll"]), fov: f.f32(["arg0.FOV"]), ortho_width: f.f32(["arg0.OrthoWidth"]), aspect_ratio: f.f32(["arg0.AspectRatio"]), b_constrain_aspect_ratio: f.bool(["arg0.bConstrainAspectRatio"]), projection_mode: f.number(["arg0.ProjectionMode"]).to_u8() }

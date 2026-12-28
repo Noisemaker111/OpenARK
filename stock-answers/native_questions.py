@@ -27,6 +27,7 @@ def options():
     parser.add_argument("--filter", default="")
     parser.add_argument("--family", action="append", help="limit a batch to these list families")
     parser.add_argument("--overloads", action="store_true", help="only names with multiple bodies")
+    parser.add_argument("--components", action="store_true", help="construct and trace the placed actor's components")
     parser.add_argument("--null-rhi", action="store_true", help="load the client's own headless graphics driver")
     parser.add_argument("--slate", type=Path, help="boot client styles twice using this private Engine folder")
     parser.add_argument("--skeleton", type=Path, help="private cooked skeleton to sample its reference pose")
@@ -44,6 +45,7 @@ import engine_calls
 from native_program import Program, layout_key
 from native_inputs import Samples, contents
 from native_ranges import byte_range, index_limits
+from native_results import returned_fields
 from native_shader_map import GlobalShaders
 from native_calls import Calls
 from native_outside import Outside
@@ -129,6 +131,8 @@ class Ask:
         self.a.uc.hook_add(U.UC_HOOK_BLOCK, self.block)
         self.a.uc.hook_add(U.UC_HOOK_MEM_READ, self.read, begin=HEAP, end=HEAP+HEAP_SIZE-1)
         self.a.uc.ctl_flush_tb()
+        self.components = None
+        self.referenced_parts = set()
         self.graphics = None
         self.level = None
         if self.registry:
@@ -204,7 +208,11 @@ class Ask:
                 if self.a.default_at is None:
                     # Sky and cloud constructors calculate atmospheric tables before use.
                     self.budget = 5000000
+                first = len(self.a.objects)
                 obj = self.make(t)
+                if self.components is not None and self.a.layouts.known(t):
+                    from native_level import actor_components
+                    self.components[obj] = actor_components(self.a, first, obj, t, self.level)
                 if self.a.default_at is None:
                     self.places[obj] = receiver_places(self.a, obj, self.size(t))
         except FAULTS as e:
@@ -289,6 +297,8 @@ class Ask:
         if v in self.labels:
             return "@" + self.labels[v] + ";"
         if self.level and v in self.level.objects:
+            if self.components and self.level.objects[v][0].startswith("part"):
+                self.referenced_parts.add(v)
             return "@" + self.level.objects[v][0] + ";"
         if self.shaders and v in self.shaders.names:
             return "@shader " + quoted(self.shaders.names[v]) + ";"
@@ -589,6 +599,7 @@ class Ask:
         self.path, self.reads, self.last = set(), set(), 0
         mark = a.mark()
         self.trace.reset()
+        self.referenced_parts.clear()
         self.outside.reset()
         self.labels = self.roots.copy()
         self.payloads, self.decoding = set(), set()
@@ -648,17 +659,14 @@ class Ask:
             calls = self.trace.heard
             written = set(a.journal)
             changes = {(at, size): a.read(at, size) for at, size in written}
+            created = returned_fields(self, raw, mark, written)
             outputs = {i: self.buffer(i) for i in buffers if i not in sparse}
             targets = [buffers[i] for i in sparse]
             if self.obj and not string:
                 targets.append((self.obj, self.kind, self.size(self.kind)))
             if self.level:
                 targets.extend((p, t, n) for p, n, _, t in self.level.regions if p != self.obj)
-            fields = self.container_fields(targets, written) if written else set()
-            if self.level:
-                # The context and actor lists can be traversed without writing their headers.
-                lists = [(p, t, n) for p, n, _, t in self.level.regions if t in ("ULevel", "UShooterEngine")]
-                fields.update(self.container_fields(lists, self.reads))
+            fields = self.container_fields(targets, written | self.reads)
             containers = {field: self.container_value(*field) for field in sorted(fields)}
             if string:
                 after = self.aggregate("FString", a.read(self.obj, 16))
@@ -667,7 +675,7 @@ class Ask:
             self.wrote = set(a.journal or ())
             a._start_over(mark, [], [])
             a.began = 0
-        writes = [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
+        writes = created + [f"arg{i}={now}" for i, now in outputs.items() if now != before[i+1]]
         self.containers = {key: (self.container_value(*key), end) for key, end in containers.items()}
         payloads, self.payloads = self.payloads, None
         if string and ".Data="+after != before[-1]:
@@ -764,6 +772,11 @@ class Ask:
                 writes.append(f".{name}={new}")
             if width(t) and (count or width(t) == n) and not t.endswith(("*", "&")) and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex", "ComparisonIndex")):
                 self.vary.append((name, t))
+        if self.components:
+            for p, n, label, kind in self.components.get(self.obj, ()):
+                if p in self.referenced_parts or any(obj == p for _, obj, _ in surrounding):
+                    offset, size, *_ = a.layouts.field(kind, "Class")
+                    surrounding.update((label, p, f) for f in self.fields(kind, offset, size))
         for label, p, field in sorted(surrounding):
             old, new = self.field_change(p, field, changes)
             before.append(f".{label}.{field[0]}={old}")
@@ -836,6 +849,21 @@ class Ask:
                 raise Unanswered(f"{first} / class default: {second}") from second
 
     def batch(self, r, size, building):
+        parts = self.components.get(self.obj) if self.components else None
+        if not parts:
+            return self.questions_for_object(r, size, building)
+        # Keep the names local to this receiver, including across retries.
+        self.level.regions.extend(parts)
+        for at, _, label, kind in parts:
+            self.level.objects[at] = label, kind
+        try:
+            return self.questions_for_object(r, size, building)
+        finally:
+            del self.level.regions[-len(parts):]
+            for at, *_ in parts:
+                del self.level.objects[at]
+
+    def questions_for_object(self, r, size, building):
         a = self.a
         for _ in range(32):
             mark = a.mark()
@@ -1114,6 +1142,11 @@ def main(args, destination=None, fill=0):
         engine_calls.name_index(a, "None")
     p = Program(a)
     ask = Ask(p, args.skeleton)
+    if args.components:
+        if not ask.level:
+            raise SystemExit("--components needs a client or server level")
+        a.built_parts = re.compile(a.built_parts.pattern + r"|U\w*Component")
+        ask.components = {}
     if args.null_rhi:
         if args.side != "client":
             raise SystemExit("--null-rhi needs the client program")

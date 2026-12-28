@@ -549,6 +549,8 @@ pub struct ArkNativeHost {
     begun: Set<u64> = Set.new<u64>()
     /// Those of them that have a script for every tick and nobody else to run it.
     tickers: Vec<ObjectId> = []
+    /// The actors of each of ARK's two slow ticks, and how far round each list it is.
+    slow_tickers: SlowTickers = SlowTickers { one: [], some: [], one_at: 0u64, some_at: 0u64 }
     /// Actors that began since the server last looked, whose scripts hear who comes into them.
     pub newly_feeling: Vec<ObjectId> = []
     /// The missions under way, and who is still to be paid for one (mission_life.blood).
@@ -580,6 +582,8 @@ pub struct ArkNativeHost {
     pub is_pve: bool
     pub map_name: str
     pub world_time: f64
+    /// What `world_time` read when this world finished loading; the scripts' clock starts there.
+    pub world_loaded_at: f64
     pub time_dilation: f32
     pub paused: bool
     pub last_delta_seconds: f32
@@ -693,6 +697,7 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         is_pve: false,
         map_name: "TheIsland",
         world_time: 0.0,
+        world_loaded_at: 0.0,
         time_dilation: 1.0f32,
         paused: false,
         last_delta_seconds: 1.0f32 / 30.0f32,
@@ -762,6 +767,7 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         is_pve: false,
         map_name: "TheIsland",
         world_time: 0.0,
+        world_loaded_at: 0.0,
         time_dilation: 1.0f32,
         paused: false,
         last_delta_seconds: 1.0f32 / 30.0f32,

@@ -2,6 +2,11 @@
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_functions
 
+/// @derived ShooterGame.exe ACharacter::GetRootMotionAnimMontageInstance
+pub fn ACharacter.get_root_motion_anim_montage_instance(this: ACharacter, this_mesh_object: USkeletalMeshComponent, this_mesh_object_anim_script_instance: UAnimInstance) -> u64 {
+    (if (this.mesh_object == 0u64) { 0u64 } else { (if (this.mesh_object == 3u64) { 0u64 } else { (if (this_mesh_object.anim_script_instance == 0u64) { 0u64 } else { this_mesh_object_anim_script_instance.root_motion_montage_instance }) }) })
+}
+
 /// @derived ShooterGame.exe ACharacter::OnWalkingOffLedge
 /// Holds where a `ACharacter` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
@@ -119,6 +124,34 @@ pub fn ACharacter.replicate_movement_to_simulated_clients(this: ACharacter, prog
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
     (v4 && !((this.object_flags & 0x4000u32) != 0u32))
+}
+
+/// @derived ShooterGame.exe ASpherePhysicsVolume::EncompassesPoint
+/// Holds where a `USphereComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn ASpherePhysicsVolume.encompasses_point(this: ASpherePhysicsVolume, arg0: FVector, arg1: f32, arg2: u64, arg3: u64, mut arg2_at: f32, this_sphere_component_object: USphereComponent) -> bool {
+    let v1 = this.sphere_component_object == 0u64
+    let v2 = this.sphere_component_object == 3u64
+    let v3 = this_sphere_component_object.component_to_world_translation_y - arg0.y
+    let v4 = this_sphere_component_object.component_to_world_translation_x - arg0.x
+    let v5 = this_sphere_component_object.component_to_world_translation_z - arg0.z
+    let v6 = std.f32.sqrt((((v3 * v3) + (v4 * v4)) + (v5 * v5)))
+    let v7 = if (0.0f32 < v6) { v6 } else { 0.0f32 }
+    let v8 = std.f32.from_bits(std.f32.to_bits(this_sphere_component_object.component_to_world_scale3_d_x) & 0x7fffffffu32)
+    let v9 = std.f32.from_bits(std.f32.to_bits(this_sphere_component_object.component_to_world_scale3_d_y) & 0x7fffffffu32)
+    let v10 = if (v8 < v9) { v8 } else { v9 }
+    let v11 = std.f32.from_bits(std.f32.to_bits(this_sphere_component_object.component_to_world_scale3_d_z) & 0x7fffffffu32)
+    if this.sphere_component_object != 0u64 {
+        if this.sphere_component_object != 3u64 {
+            if arg2 != 0u64 {
+                if 0.0f32 < v6 {
+                    arg2_at = v6
+                } else {
+                    arg2_at = 0.0f32
+                }
+            }
+        }
+    }
+    !(v1 || (v2 || (!(0.0f32 <= v7) || (((if (v10 < v11) { v10 } else { v11 }) * this_sphere_component_object.sphere_radius) < v7))))
 }
 
 /// @derived ShooterGame.exe FBodyInstance::IsInstanceSimulatingPhysics

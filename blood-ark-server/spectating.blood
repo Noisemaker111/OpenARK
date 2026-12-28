@@ -67,8 +67,9 @@ fn ArkServer.start_spectating(mut srv: ArkServer, pi: u64) {
     if ai >= srv.gameplay.is_dead.len() || ai >= srv.inventories.len() { return }
     if srv.gameplay.is_dead[ai] == 0u8 {
         if srv.gameplay.mounted_dino_idx[ai] >= 0i32 {
-            let _ = request_dismount_dino(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, ai, 1i32)
+            let _ = srv.get_off(ai, 1i32)
         }
+        srv.leave_back_seat(ai, false)
         srv.close_weapon(pi)
         srv.destroy_pawn(pi)
         srv.drop_map(ai)

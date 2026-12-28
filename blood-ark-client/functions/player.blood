@@ -443,7 +443,7 @@ pub fn APrimalBuff_Companion.notify_item_crafted(this: APrimalBuff_Companion, ar
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     let v4 = this_outer_owning_world.net_driver == 0u64
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x8000008fu64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 25))},${heard.name(0x8000008fu64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 26))},${heard.name(0x8000008fu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff_Companion;,@stack65624;,nNotifyItemCrafted;)")
     heard.call(">folded-low32(nNotifyItemCrafted;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff_Companion+56;)")
@@ -904,7 +904,7 @@ pub fn APrimalCharacter.client_notify_level_up(this: APrimalCharacter, every_a_a
                                                 heard.call(">Cast<APlayerController%3e(${heard.thing(this.controller)})")
                                                 if this.controller != 0u64 {
                                                     heard.call(">one of several functions with the same code()")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 27))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 28))})")
                                                 }
                                             }
                                         }
@@ -912,7 +912,7 @@ pub fn APrimalCharacter.client_notify_level_up(this: APrimalCharacter, every_a_a
                                             heard.call(">Cast<ULocalPlayer%3e(${heard.thing(v18)})")
                                             if v17 {
                                                 heard.call(">one of several functions with the same code()")
-                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v18)},${heard.thing(ark_place(5, 22))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v18)},${heard.thing(ark_place(5, 23))})")
                                             }
                                             if v20 {
                                                 heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -1064,7 +1064,7 @@ pub fn APrimalCharacter.client_notify_level_up(this: APrimalCharacter, every_a_a
                                                     heard.call(">Cast<APlayerController%3e(${heard.thing(this.controller)})")
                                                     if this.controller != 0u64 {
                                                         heard.call(">one of several functions with the same code()")
-                                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 27))})")
+                                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 28))})")
                                                     }
                                                 }
                                             }
@@ -1072,7 +1072,7 @@ pub fn APrimalCharacter.client_notify_level_up(this: APrimalCharacter, every_a_a
                                                 heard.call(">Cast<ULocalPlayer%3e(${heard.thing(v18)})")
                                                 if v17 {
                                                     heard.call(">one of several functions with the same code()")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v18)},${heard.thing(ark_place(5, 22))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v18)},${heard.thing(ark_place(5, 23))})")
                                                 }
                                                 if v20 {
                                                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -2647,7 +2647,7 @@ pub fn APrimalStructureItemContainer.bp_notify_remote_viewer_change(this: APrima
     let v2 = ((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting
     let v3 = if program.g_allow_actor_script_execution_in_editor { !program.g_is_garbage_collecting } else { v2 }
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000b5u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x800000b5u64)},${"~"})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x800000b5u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureItemContainer;,@stack65624;,nBPNotifyRemoteViewerChange;)")
     heard.call(">folded-low32(nBPNotifyRemoteViewerChange;)")
     heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureItemContainer+56;)")
@@ -2673,7 +2673,7 @@ pub fn APrimalStructureItemContainer.server_open_remote_inventory(this: APrimalS
     if this.b_bp_notify_remote_viewer_change {
         heard.call(">APrimalStructureItemContainer::BPNotifyRemoteViewerChange(${heard.thing(ark_place(1, 0))},${(if true { "T" } else { "F" })})")
         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000b5u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 30))},${heard.name(0x800000b5u64)},${"~"})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 31))},${heard.name(0x800000b5u64)},${"~"})")
         heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureItemContainer;,@stack65672;,nBPNotifyRemoteViewerChange;)")
         heard.call(">folded-low32(nBPNotifyRemoteViewerChange;)")
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureItemContainer+56;)")
@@ -2836,6 +2836,11 @@ pub fn APrimalStructureSeaMine.on_trigger_end_overlap(this: APrimalStructureSeaM
     if !(this.role.to_u32().to_i32() < 3i32) {
         heard.call(">AActor::IsPrimalCharacter(${heard.thing(arg0)})")
     }
+}
+
+/// @derived ShooterGame.exe APrimalStructureSeating_DriverSeat::CanPlaceDriverSeat
+pub fn APrimalStructureSeating_DriverSeat.can_place_driver_seat(this: APrimalStructureSeating_DriverSeat, arg0: u64, arg1: bool) -> bool {
+    (arg0 != 0u64)
 }
 
 /// @derived ShooterGame.exe APrimalStructureTripwire::CanDetonateMe
@@ -4230,7 +4235,7 @@ pub fn AShooterCharacter.server_release_grap_hook_cable(mut this: AShooterCharac
                                                 heard.call(">Cast<APlayerController%3e(${heard.thing(this.controller)})")
                                                 if this.controller != 0u64 {
                                                     heard.call(">one of several functions with the same code()")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 27))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 28))})")
                                                 }
                                             }
                                         }
@@ -4238,7 +4243,7 @@ pub fn AShooterCharacter.server_release_grap_hook_cable(mut this: AShooterCharac
                                             heard.call(">Cast<ULocalPlayer%3e(${heard.thing(v24)})")
                                             if v15 {
                                                 heard.call(">one of several functions with the same code()")
-                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v24)},${heard.thing(ark_place(5, 22))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v24)},${heard.thing(ark_place(5, 23))})")
                                             }
                                             if v17 {
                                                 heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -4390,7 +4395,7 @@ pub fn AShooterCharacter.server_release_grap_hook_cable(mut this: AShooterCharac
                                                     heard.call(">Cast<APlayerController%3e(${heard.thing(this.controller)})")
                                                     if this.controller != 0u64 {
                                                         heard.call(">one of several functions with the same code()")
-                                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 27))})")
+                                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 28))})")
                                                     }
                                                 }
                                             }
@@ -4398,7 +4403,7 @@ pub fn AShooterCharacter.server_release_grap_hook_cable(mut this: AShooterCharac
                                                 heard.call(">Cast<ULocalPlayer%3e(${heard.thing(v24)})")
                                                 if v15 {
                                                     heard.call(">one of several functions with the same code()")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v24)},${heard.thing(ark_place(5, 22))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v24)},${heard.thing(ark_place(5, 23))})")
                                                 }
                                                 if v17 {
                                                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -4571,7 +4576,7 @@ pub fn AShooterPlayerController.client_finished_load_ark_items(this: AShooterPla
                                                 heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                                                 if this.player != 0u64 {
                                                     heard.call(">one of several functions with the same code()")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 22))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
                                                 }
                                                 if v12 {
                                                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -4601,7 +4606,7 @@ pub fn AShooterPlayerController.client_finished_load_ark_items(this: AShooterPla
                                                 heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                                                 if this.player != 0u64 {
                                                     heard.call(">one of several functions with the same code()")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 22))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
                                                 }
                                                 if v12 {
                                                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -4727,7 +4732,7 @@ pub fn AShooterPlayerController.client_notify_torpidity_increase(this: AShooterP
                                                 heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                                                 if this.player != 0u64 {
                                                     heard.call(">one of several functions with the same code()")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 22))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
                                                 }
                                                 if v12 {
                                                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -4757,7 +4762,7 @@ pub fn AShooterPlayerController.client_notify_torpidity_increase(this: AShooterP
                                                 heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
                                                 if this.player != 0u64 {
                                                     heard.call(">one of several functions with the same code()")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 22))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.player)},${heard.thing(ark_place(5, 23))})")
                                                 }
                                                 if v12 {
                                                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -4928,7 +4933,7 @@ pub fn AShooterPlayerController.on_refresh_steam_inventory_finished(this: AShoot
     if this_outer_owning_world.authority_game_mode != 0u64 {
         heard.call(">AShooterGameMode::StaticClass()")
         heard.call(">AShooterGameMode::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 34))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 35))})")
     }
     if this.online_sub != 0u64 {
         if !(v1 || (!heard.is_a(this_outer_owning_world_authority_game_mode.class, "AShooterGameMode") || v1)) {
@@ -4955,7 +4960,7 @@ pub fn AShooterPlayerController.on_refresh_steam_inventory_to_check_consume_fini
     if this_outer_owning_world.authority_game_mode != 0u64 {
         heard.call(">AShooterGameMode::StaticClass()")
         heard.call(">AShooterGameMode::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 34))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 35))})")
     }
     if this.online_sub != 0u64 {
         if !(v1 || (!heard.is_a(this_outer_owning_world_authority_game_mode.class, "AShooterGameMode") || v1)) {
@@ -7712,7 +7717,7 @@ pub fn AShooterPlayerController.on_server_refresh_steam_inventory_finished(this:
     if this_outer_owning_world.authority_game_mode != 0u64 {
         heard.call(">AShooterGameMode::StaticClass()")
         heard.call(">AShooterGameMode::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 34))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(5, 35))})")
     }
     if this.online_sub != 0u64 {
         if !(v1 || (!heard.is_a(this_outer_owning_world_authority_game_mode.class, "AShooterGameMode") || v1)) {
@@ -7848,7 +7853,7 @@ pub fn AShooterPlayerController.turn_input(mut this: AShooterPlayerController, a
                 heard.call(">Cast<APlayerController%3e(${heard.thing(this_character.controller)})")
                 if this_character.controller != 0u64 {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_character.controller)},${heard.thing(ark_place(5, 27))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_character.controller)},${heard.thing(ark_place(5, 28))})")
                 }
             }
         }
@@ -7894,7 +7899,7 @@ pub fn AShooterSpectatorPawn.look_input(mut this: AShooterSpectatorPawn, arg0: f
         heard.call(">Cast<APlayerController%3e(${heard.thing(this.controller)})")
         if this.controller != 0u64 {
             heard.call(">one of several functions with the same code()")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 27))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 28))})")
         }
     }
     if this.b_orbit_camera {
@@ -19981,7 +19986,7 @@ pub fn UPrimalInventoryComponent.get_owner_controller(mut this: UPrimalInventory
                                 heard.call(">Cast<APlayerController%3e(${heard.thing(x2)})")
                                 if x2 != 0u64 {
                                     heard.call(">one of several functions with the same code()")
-                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(x2)},${heard.thing(ark_place(5, 27))})")
+                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(x2)},${heard.thing(ark_place(5, 28))})")
                                 }
                             }
                         }
@@ -20001,7 +20006,7 @@ pub fn UPrimalInventoryComponent.get_owner_controller(mut this: UPrimalInventory
                 heard.call(">Cast<APlayerController%3e(${heard.thing(v5)})")
                 if was_b_has_cached_owner && (this.cached_owner != 0u64) {
                     heard.call(">one of several functions with the same code()")
-                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v5)},${heard.thing(ark_place(5, 27))})")
+                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v5)},${heard.thing(ark_place(5, 28))})")
                 }
             } else {
                 if this_cached_owner.owner != 0u64 {
@@ -20021,7 +20026,7 @@ pub fn UPrimalInventoryComponent.get_owner_controller(mut this: UPrimalInventory
                                     heard.call(">Cast<APlayerController%3e(${heard.thing(x3)})")
                                     if x3 != 0u64 {
                                         heard.call(">one of several functions with the same code()")
-                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(x3)},${heard.thing(ark_place(5, 27))})")
+                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(x3)},${heard.thing(ark_place(5, 28))})")
                                     }
                                 }
                             }
@@ -20132,7 +20137,7 @@ pub fn UPrimalInventoryComponent.get_spoiling_time_multiplier(mut this: UPrimalI
                     }
                 }
             }
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing((if was_b_has_cached_owner { this.cached_owner } else { 0u64 }))},${heard.thing(ark_place(5, 30))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing((if was_b_has_cached_owner { this.cached_owner } else { 0u64 }))},${heard.thing(ark_place(5, 31))})")
             if !v3 {
                 x2 = 0u32
                 x3 = 1.0f32
@@ -26568,7 +26573,7 @@ pub fn UPrimalItem.get_spoiling_time(this: UPrimalItem, every_a_actor: Map<u64, 
                     }
                 }
             }
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing((if v13 { v16 } else { 0u64 }))},${heard.thing(ark_place(5, 30))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing((if v13 { v16 } else { 0u64 }))},${heard.thing(ark_place(5, 31))})")
             if !v17 {
                 x2 = 0u32
                 x3 = 1.0f32
@@ -27297,7 +27302,7 @@ pub fn UPrimalItem.recalc_spoiling_time(mut this: UPrimalItem, arg0: f64, arg1: 
                     }
                 }
             }
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing((if was_b_has_cached_owner { arg2_at.cached_owner } else { 0u64 }))},${heard.thing(ark_place(5, 30))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing((if was_b_has_cached_owner { arg2_at.cached_owner } else { 0u64 }))},${heard.thing(ark_place(5, 31))})")
             if !v3 {
                 x2 = 0u32
                 x3 = 1.0f32

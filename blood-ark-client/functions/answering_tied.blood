@@ -84,6 +84,12 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = ADroppedItem.is_allowed_to_pickup_item(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
+        "AFadingDestructibleActor::SetupFade" => {
+            let this = AFadingDestructibleActor { root_component: f.thing(["this.RootComponent"]) }
+            let this_root_component = UMeshComponent { class: f.thing(["this.RootComponent.Class"]) }
+            AFadingDestructibleActor.setup_fade(this, this_root_component, mut f.heard)
+            f.give("-")
+        }
         "AGameState::OnRep_MatchState" => {
             let this = AGameState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), match_state: f.name(["this.MatchState"]), previous_match_state: f.name(["this.PreviousMatchState"]) }
             let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
@@ -625,11 +631,6 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalBotCharacter.get_min_attack_range(this, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        "APrimalBotCharacter::IsUsingAlternateSkelMesh" => {
-            let this = APrimalBotCharacter { b_is_using_alternate_mesh: f.bool(["this.bIsUsingAlternateMesh"]) }
-            let given = APrimalBotCharacter.is_using_alternate_skel_mesh(this)
-            f.give(if given { "T" } else { "F" })
-        }
         _ => return false
     }
     true
@@ -637,6 +638,11 @@ priv fn answering_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
     match function {
+        "APrimalBotCharacter::IsUsingAlternateSkelMesh" => {
+            let this = APrimalBotCharacter { b_is_using_alternate_mesh: f.bool(["this.bIsUsingAlternateMesh"]) }
+            let given = APrimalBotCharacter.is_using_alternate_skel_mesh(this)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalBuff::BPInstigatorDied" => {
             let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let program = ArkProgram {}
@@ -1217,6 +1223,13 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             APrimalStructurePortableLadder.build_ladder(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
         "APrimalStructureTurret::BPCopyCustomSettingsFromTurret" => {
             let this = APrimalStructureTurret { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -1227,13 +1240,6 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             let given = APrimalStructureTurret.bp_copy_custom_settings_from_turret(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
-    match function {
         "APrimalStructureTurret::BPTurretPreventsTargeting" => {
             let this = APrimalStructureTurret { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.thing(["arg0"])
@@ -1809,6 +1815,19 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.bIsVRPlayer"], if this.b_is_vr_player { "T" } else { "F" })
             f.give("-")
         }
+        "AShooterProjectile::PostNetReceiveVelocity" => {
+            let this = AShooterProjectile { movement_comp_object: f.thing(["this.MovementComp.Object"]), last_velocity_x: f.f32(["this.LastVelocity.X"]), last_velocity_y: f.f32(["this.LastVelocity.Y"]), last_velocity_z: f.f32(["this.LastVelocity.Z"]) }
+            let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let this_movement_comp_object = UProjectileMovementComponent { velocity_x: f.f32(["this.MovementComp.Object.Velocity.X"]), velocity_y: f.f32(["this.MovementComp.Object.Velocity.Y"]), velocity_z: f.f32(["this.MovementComp.Object.Velocity.Z"]) }
+            AShooterProjectile.post_net_receive_velocity(mut this, arg0, mut this_movement_comp_object)
+            f.put(["this.LastVelocity.X"], f.heard.f32(this.last_velocity_x))
+            f.put(["this.LastVelocity.Y"], f.heard.f32(this.last_velocity_y))
+            f.put(["this.LastVelocity.Z"], f.heard.f32(this.last_velocity_z))
+            f.put(["this.MovementComp.Object.Velocity.X"], f.heard.f32(this_movement_comp_object.velocity_x))
+            f.put(["this.MovementComp.Object.Velocity.Y"], f.heard.f32(this_movement_comp_object.velocity_y))
+            f.put(["this.MovementComp.Object.Velocity.Z"], f.heard.f32(this_movement_comp_object.velocity_z))
+            f.give("-")
+        }
         "AShooterProjectile_Swarm::BPGetBoidSpawnLocationAndVelocity" => {
             let this = AShooterProjectile_Swarm { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -1924,6 +1943,14 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             f.put(["this.bShowTranspondersInfo"], if this.b_show_transponders_info { "T" } else { "F" })
             f.give("-")
         }
+        "AWaterVolumeWithFlow::UpdateGridSize" => {
+            let this = AWaterVolumeWithFlow { cell_size: f.f32(["this.CellSize"]), cached_grid_size_x: f.number(["this.CachedGridSize.X"]).to_i32(), cached_grid_size_y: f.number(["this.CachedGridSize.Y"]).to_i32() }
+            let this_brush_component_object = UBrushComponent { bounds_box_extent_x: f.f32(["this.BrushComponent.Object.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.BrushComponent.Object.Bounds.BoxExtent.Y"]) }
+            AWaterVolumeWithFlow.update_grid_size(mut this, this_brush_component_object)
+            f.put(["this.CachedGridSize.X"], "${this.cached_grid_size_x}")
+            f.put(["this.CachedGridSize.Y"], "${this.cached_grid_size_y}")
+            f.give("-")
+        }
         "FAvoidanceArea::GetAvoidanceDirection" => {
             let this = FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]), transform_scale3_d_w: f.f32(["this.Transform.Scale3D.W"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -1958,6 +1985,13 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let given = FCurrentLoginAuthCheck.was_successful_login(this)
             f.give(if given { "T" } else { "F" })
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
         "FImageWrapperBase::GetHeight" => {
             let this = FImageWrapperBase { height: f.number(["this.Height"]).to_i32() }
             let given = FImageWrapperBase.get_height(this)
@@ -1975,13 +2009,6 @@ priv fn answering_tied_3(function: str, mut f: Frame) -> bool {
             let given = FJsonValue.try_get_number_2(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
-    match function {
         "FJsonValue::TryGetNumber#3" => {
             let this = FJsonValue {  }
             let arg0 = f.number(["arg0"]).to_u32()
@@ -2643,6 +2670,13 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             UPrimalWorldBuffCustomImplement.buff_stack_decrease(this, arg0, mut f.heard)
             f.give("-")
         }
+        _ => return false
+    }
+    true
+}
+
+priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
         "UPrimalWorldBuffCustomImplement::Tick" => {
             let this = UPrimalWorldBuffCustomImplement { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = f.f32(["arg0"])
@@ -2674,13 +2708,6 @@ priv fn answering_tied_4(function: str, mut f: Frame) -> bool {
             f.put(["arg0*.OriginalMaterials#max"], "${arg0_at.original_materials_room}")
             f.give("-")
         }
-        _ => return false
-    }
-    true
-}
-
-priv fn answering_tied_5(function: str, mut f: Frame) -> bool {
-    match function {
         "UScriptStruct::TCppStructOps<FPaintingStreamingJob>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FPaintingStreamingJob {  }
             let arg0 = f.thing(["arg0"])

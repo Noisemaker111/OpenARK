@@ -136,7 +136,7 @@ priv fn ArkServer.step_into_trap(mut srv: ArkServer, t: u64, si: u64, ai: u64) n
     let body = srv.settings_of(package.clone())
     let tag = ascii_lower_str(body.text("CustomTag"))
     let forced = has_tag(trap.list("ForceImmobilizeDinosWithCustomTag"), tag)
-    let walks = srv.actors.mode[ai] == MODE_WALKING && srv.gameplay.unconscious[ai] == 0u8 && srv.gameplay.mounted_dino_idx[ai] < 0i32
+    let walks = srv.actors.mode[ai] == MODE_WALKING && srv.gameplay.unconscious[ai] == 0u8 && !srv.is_carried(ai)
     let mass = read_cooked_subobject_f32(srv.dino_registry.roots.clone(), package, "CharMoveComp", "Mass") ?? 100.0f32
     let (least, most) = (trap.number("TrapMinPawnMass"), trap.number("TrapMaxPawnMass"))
     let (shrugs, forces) = srv.shrugs_off_trap(ai, body, trap, srv.structure_package(kind))

@@ -108,7 +108,7 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateMateBoost bHasMateBoost, bUseBPNotifyMateBoostChanged
         // @runs APrimalDinoCharacter::BPNotifyMateBoostChanged
         "updatemateboost" => {
-            if !host.lists_nobody { return .None }
+            if !host.lists_nobody { host.asked.push(AskedOfServer { what: "UpdateMateBoost", who: id }); return .Some(.None) }
             let had = host.held_flag(id, "bHasMateBoost")
             host.keep(id, "bHasMateBoost", .Bool(false))
             if had && host.held_flag(id, "bUsesGender") && !host.held_flag(id, "bIsBaby") { let _ = host.raise_if(id, "bUseBPNotifyMateBoostChanged", "BPNotifyMateBoostChanged", []) }

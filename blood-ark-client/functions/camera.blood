@@ -799,7 +799,7 @@ pub fn AShooterCharacter.server_set_ballista_new_rotation(mut this: AShooterChar
                                                 heard.call(">Cast<APlayerController%3e(${heard.thing(this.controller)})")
                                                 if this.controller != 0u64 {
                                                     heard.call(">one of several functions with the same code()")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 27))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 28))})")
                                                 }
                                             }
                                         }
@@ -807,7 +807,7 @@ pub fn AShooterCharacter.server_set_ballista_new_rotation(mut this: AShooterChar
                                             heard.call(">Cast<ULocalPlayer%3e(${heard.thing(v36)})")
                                             if v15 {
                                                 heard.call(">one of several functions with the same code()")
-                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v36)},${heard.thing(ark_place(5, 22))})")
+                                                heard.call(">UObjectBaseUtility::IsA(${heard.thing(v36)},${heard.thing(ark_place(5, 23))})")
                                             }
                                             if v17 {
                                                 heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -959,7 +959,7 @@ pub fn AShooterCharacter.server_set_ballista_new_rotation(mut this: AShooterChar
                                                     heard.call(">Cast<APlayerController%3e(${heard.thing(this.controller)})")
                                                     if this.controller != 0u64 {
                                                         heard.call(">one of several functions with the same code()")
-                                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 27))})")
+                                                        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},${heard.thing(ark_place(5, 28))})")
                                                     }
                                                 }
                                             }
@@ -967,7 +967,7 @@ pub fn AShooterCharacter.server_set_ballista_new_rotation(mut this: AShooterChar
                                                 heard.call(">Cast<ULocalPlayer%3e(${heard.thing(v36)})")
                                                 if v15 {
                                                     heard.call(">one of several functions with the same code()")
-                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v36)},${heard.thing(ark_place(5, 22))})")
+                                                    heard.call(">UObjectBaseUtility::IsA(${heard.thing(v36)},${heard.thing(ark_place(5, 23))})")
                                                 }
                                                 if v17 {
                                                     heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 149))},${"${0u32}"})")
@@ -1204,6 +1204,23 @@ pub fn AShooterPlayerCameraManager.update_surface_camera(this: AShooterPlayerCam
         arg1.rotation_yaw = v48
         arg1.rotation_roll = ((std.f32.atan2(v91, v96) * 180.0f32) * 0.31830987f32)
     }
+}
+
+/// @derived ShooterGame.exe FFinalPostProcessSettings::FindIndex
+pub fn FFinalPostProcessSettings.find_index(this: FFinalPostProcessSettings, arg0: u64, mut heard: Heard) -> u32 {
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let v1 = this.contributing_lu_ts_count == 0i32
+    if this.contributing_lu_ts_count != 0i32 {
+        round1 = 0u64
+        loop {
+            let v2 = (this.contributing_lu_ts.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FFinalPostProcessSettings_FLUTBlenderEntry {}).lut_texture == arg0
+            way1 = if v2 { 1u8 } else if ((this.contributing_lu_ts.get_cloned(round1.to_u32().to_i32().to_i64().to_u64()) ?? FFinalPostProcessSettings_FLUTBlenderEntry {}).lut_texture != arg0) && !(round1.to_u32().wrapping_add(1u32) < this.contributing_lu_ts_count.to_u32()) { 2u8 } else { 0u8 }
+            if way1 != 0u8 { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+    }
+    (if v1 { 0xffffffffu32 } else { (if (way1 == 1u8) { round1.to_u32() } else { 0xffffffffu32 }) })
 }
 
 /// @derived ShooterGame.exe FMinimalViewInfo::Equals

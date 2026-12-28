@@ -55,6 +55,43 @@ fn ArkServer.tell_demolished(mut srv: ArkServer, pi: u64, ai: u64, si: u64) need
     let _ = srv.tell_structure_of(si, .Some((pi, ai)), "", "BPOnDemolish", [.Object(.Some(body))])
 }
 
+/// Tells structure `si`'s scripts that survivor `ai` took it up, while it still stands: first about the item it became, for one that
+/// keeps wear of its own on it, then that it is gone. `quick` for one just built. What they do to the item and to what the survivor
+/// carries is done to the world.
+/// @derived ShooterGameServer.pdb APrimalStructure::PickupStructure (0x0097a630) bUseBPOnStructurePickup
+/// @runs APrimalStructure::BPApplyCustomDurabilityOnPickup APrimalStructure::BPOnStructurePickup
+fn ArkServer.tell_taken_up(mut srv: ArkServer, pi: u64, ai: u64, si: u64, it: InventoryItem, quick: bool) needs { std.sys.Fs } {
+    let kind = srv.structures.structures[si].kind
+    let (wears, hears) = (srv.structure_has(kind, "BPApplyCustomDurabilityOnPickup"), srv.structure_settings(kind).on("bUseBPOnStructurePickup") && srv.structure_has(kind, "BPOnStructurePickup"))
+    if !wears && !hears { return }
+    let .Some((package, _)) = srv.item_mind(it.kind) else { return }
+    let .Some(player) = srv.script_controller(ai) else { return }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    srv.tell_script_faults(mut rt)
+    let me = srv.script_body(mut rt, ai)
+    let body = srv.creature_scripts.bodies[me].object
+    let .Some(k) = srv.structure_body(mut rt, si) else { srv.creature_scripts.rt = .Some(move rt); return }
+    let object = srv.structure_scripts.bodies[k].object
+    srv.introduce(mut rt, pi, ai, k, si, player)
+    let class = class_name_of(package)
+    let item = rt.host.hand_item(class, (it.id.item_id1, it.id.item_id2), body, item_facts(it))
+    let (loose, worn) = srv.entries_of(srv.inventories[ai])
+    rt.host.lend_bag(item, body, move loose, move worn)
+    if wears { let _ = rt.host.raise(object, "BPApplyCustomDurabilityOnPickup", [.Object(.Some(item))]) }
+    if hears { let _ = rt.host.raise(object, "BPOnStructurePickup", [.Object(.Some(player)), .Class(.Some(class)), .Object(.Some(item)), .Bool(quick)]) }
+    let stopped = !rt.host.script_faults.is_empty()
+    let left = rt.host.held(item, "ItemDurability").as_f32()
+    let bag = rt.host.take_bag_back(item, body)
+    rt.host.put_item_away(item)
+    let _ = srv.close_structure(mut rt, si)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+    // One that stopped halfway has done nothing.
+    if stopped { return }
+    srv.take_bag_changes(ai, bag)
+    if left != it.durability { srv.set_wear(ai, it.id, left) }
+}
+
 /// What structure `si`'s own script leaves of a blow.
 /// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) bUseBPAdjustDamage
 fn ArkServer.class_adjusts_blow(mut srv: ArkServer, si: u64, by: Option<u64>, damage: f32, type_package: str, shape: BlowShape) -> f32 needs { std.sys.Fs } {

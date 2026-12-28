@@ -207,12 +207,16 @@ priv fn RigPose.to_actor(rig: RigPose, p: Vec3) -> Vec3 {
 
 /// Socket `name` relative to the actor's position: x ahead, y right, z up from the capsule centre.
 /// @derived UE4.5 USkeletalMeshComponent::GetSocketTransform, ACharacter mesh component relative to the capsule
-pub fn RigPose.socket(rig: RigPose, name: str) -> Option<Vec3> {
+pub fn RigPose.socket(rig: RigPose, name: str) -> Option<Vec3> { rig.socket_from(name, Vec3.zero()) }
+
+/// The point `off` from that socket, along its bone.
+/// @derived UE4.5 USceneComponent::AttachTo, SetRelativeLocation
+fn RigPose.socket_from(rig: RigPose, name: str, off: Vec3) -> Option<Vec3> {
     for i in 0..rig.sockets.len() {
         if rig.sockets[i].0 != name { continue }
         for b in 0..rig.bones.len() {
             if rig.bones[b].name != rig.sockets[i].1 { continue }
-            return .Some(rig.to_actor(bone_point(rig.bones[b], rig.sockets[i].2)))
+            return .Some(rig.to_actor(bone_point(rig.bones[b], rig.sockets[i].2.add(off))))
         }
         return .None
     }

@@ -55,6 +55,8 @@ What a function reads beyond its own fields comes in as arguments:
 - The program's globals are fields of `ArkProgram`. When there is no usable public declaration, the reader looks up
   file and function statics by address in the PDB's data records. The type must cover the entire read without crossing
   another declaration. Two statics with the same spelling at different addresses have separate fields.
+- The name table and collision profile startup flags come from the same initialized engine as the questions.
+  These single bytes have no declaration in the PDB. The reader leaves neighboring bytes alone.
 - A name or a class of the program's own has a fixed number, listed in `things.blood`.
 - What it writes into a thing some pointer leads to goes into that same `Vec` or `Map`, which is then handed in `mut`.
 
@@ -235,6 +237,13 @@ each object's starting fields and clocks, and checks each for writes after dispa
 flag to keep defaults out of the level. An unspecified world field fails the emulator input. This covers the
 standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
 
+Pass `--components` on either side to run the actual constructors of actor components.
+For a placed actor, the allocation, class, owner and layout must agree before a part gets
+a name. A reference such as `@part2;` always points to the same component in that frame.
+The frame supplies its class and the fields ARK used. The Blood interpreter binds the class
+before resolving pointers, then compares the component's writes alongside the actor's.
+Numbers are local to the actor and its construction order. A class default gets no placed parts.
+
 ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
 creation and assignment routines connect the engine to this world and game instance. On the client,
 a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
@@ -251,6 +260,14 @@ Heap calls go through the emulator's existing allocator. The PDB's FMalloc metho
 with the live receiver and table slot before the asker records the arguments. An unsupported alignment
 or unknown allocation stops the input. If the call grows an array field, its contents, capacity and storage
 identity are read while the allocation is still live and compared with the field after rollback.
+The same comparison applies when a function reads a container header and writes its elements
+without changing the header. A returned object allocated during the call keeps the identity
+seen in the trace. Its output includes the virtual table and the initialized fields written,
+such as `.object1.IndexBuffer`. The table, allocation size and declared base must agree.
+When several types share that table, every compatible layout must describe the same written
+fields and values. Unknown stores and partially initialized fields stop the question.
+The execution budget bounds the entire call tree. Long serializers keep every nested call
+through the final return, including calls beyond the previous limit of 128.
 
 When a Blood native forwards a reference, use host.native_arg_ref(args, source, slot) or
 host.native_field_ref(id, field, offset, slot) while preparing the next call. Both return the actual value.

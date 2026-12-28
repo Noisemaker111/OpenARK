@@ -111,3 +111,17 @@ test "typed native pointer arguments retain their identity and report all change
     host.keep(id, "Outside", .Bool(true))
     assert !frame_object_changes(cast, host, objects, mut writes)
 }
+
+test "native component frames bind the right type before the first pointer and reject duplicate roles" {
+    let host = ArkNativeHost.new()
+    let cast = Cast { ids: Map.new(), names: Map.new() }
+    let names = Vec.new<str>()
+    let parts = "exec|.RootComponent=@part2;|.part2.Class=@class USceneComponent;|.part2.bVisible=T".split("|")
+    assert frame_components(mut cast, mut host, parts, mut names)
+    assert names == ["part2"]
+    let .Some(id) = cast.ids.lookup("part2") else { assert false; return }
+    let .Some(obj) = host.memory.objects.lookup(id.id) else { assert false; return }
+    assert obj.class_name == "SceneComponent"
+    assert cast.value(mut host, told_in("@part2;")) == .Object(.Some(id))
+    assert !frame_components(mut cast, mut host, parts, mut names)
+}

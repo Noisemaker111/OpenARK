@@ -94,3 +94,26 @@ class Level:
     def place(self, a, kind, at):
         if kind == "AActor" or (0, "AActor") in a.layouts.of(kind)[2]:
             a.set(at, kind, "Outer", self.level)
+
+
+def actor_components(a, first, actor, kind, level):
+    """Keep constructed components of this placed actor as distinct frame objects."""
+    if not (kind == "AActor" or (0, "AActor") in a.layouts.of(kind)[2]):
+        return []
+    if a.get(actor, kind, "Outer") != level.level:
+        return []
+    parts = []
+    for at, size, cls, _ in a.objects[first:]:
+        if not cls or not cls.endswith("Component") or not a.layouts.known(cls):
+            continue
+        if cls != "UActorComponent" and (0, "UActorComponent") not in a.layouts.of(cls)[2]:
+            continue
+        if (a.get(at, cls, "Outer") != actor or a.get(at, cls, "Class") != a.classes.get(cls)
+                or size != a.layouts.size(cls)):
+            continue
+        # As in the script asker, these fields belong to a component after
+        # its actor has been placed. Never attach a class default.
+        for field, value in (("CachedOwner", actor), ("bHasCachedOwner", 1), ("World", level.world)):
+            a.set(at, cls, field, value)
+        parts.append((at, size, "part" + str(len(parts)), cls))
+    return parts

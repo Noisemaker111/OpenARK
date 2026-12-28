@@ -152,6 +152,28 @@ fn frame_object_changes(cast: Cast, host: ArkNativeHost, objects: Vec<FrameObjec
     true
 }
 
+/// Bind every component before reading arguments. A pointer to a part can
+/// occur before the part's class and several fields may name the same part.
+fn frame_components(mut cast: Cast, mut host: ArkNativeHost, parts: Vec<str>, mut names: Vec<str>) -> bool {
+    for i in 1..parts.len() {
+        let text = parts[i]
+        if !text.starts_with(".part") { continue }
+        let dot = text.find(".Class=") catch { NotFound => continue }
+        if dot <= 5u64 { continue }
+        let digits = text[5u64..dot].clone()
+        let number = std.num.parse_u64(digits) catch { _ => continue }
+        if "$number" != digits { return false }
+        let label = text[1u64..dot].clone()
+        if cast.ids.lookup(label).is_some() { return false }
+        let .Thing(kind) = told_in(text[dot + 7u64..text.len()].clone()) else { return false }
+        if !kind.starts_with("class U") || !kind.ends_with("Component") { return false }
+        let component = host.memory.spawn_object(label, kind[7u64..kind.len()].clone())
+        cast.known(label, component)
+        names.push(label.clone())
+    }
+    true
+}
+
 /// Only a PDB-backed exec binding permits looking up a short name in the VM.
 /// A renderer method having the same spelling as a script native is a different function.
 pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
@@ -190,6 +212,8 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
         cast.ids.lookup(receiver) ?? return .None
     } else { host.memory.spawn_object("this", class) }
     cast.known("this", id)
+    let names: Vec<str> = ["this", "world", "level", "settings", "state", "instance", "mode", "options", "timers", "engine", "context", "viewport"]
+    if !frame_components(mut cast, mut host, parts, mut names) { return .None }
     let args = Vec.new<Value>()
     let objects = Vec.new<FrameObject>()
     let rand = "MSVCR120%21rand()"
@@ -224,10 +248,11 @@ pub fn native_answer(list_name: str, input: [f32]) -> Option<Vec<f32>> {
     // the native host, including the times the question actually supplied.
     host.lists_nobody = (host.held(id, "ObjectFlags").as_i32().to_u32() & RF_CLASS_DEFAULT_OBJECT) != 0u32
     if host.held(host.singleton_world, "TimeSeconds") is .Double(time) { host.world_time = time }
+    if host.held(host.singleton_world, "LoadedAtTimeSeconds") is .Double(time) { host.world_loaded_at = time }
     if host.held(host.singleton_world, "DeltaTimeSeconds") is .Float(dt) { host.last_delta_seconds = dt }
     if host.held(host.singleton_game_state, "NetworkTime") is .Double(time) { host.network_time_offset = time - host.world_time }
     let before = Vec.new<ObjectInstance>()
-    for name in ["this", "world", "level", "settings", "state", "instance", "mode", "options", "timers", "engine", "context", "viewport"] {
+    for name in names {
         let obj = cast.ids.lookup(name) ?? return .None
         if obj.id == id.id && name != "this" { continue }
         before.push(host.memory.objects.lookup(obj.id) ?? return .None)

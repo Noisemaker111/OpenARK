@@ -43,6 +43,11 @@ pub struct ClassPace {
     /// How many times as fast it turns.
     pub turns: f32
     pub runs: RunWord
+    /// It has a say in which way it turns: `turn_toward` leaves where it would come round to in `goal`, and for how long in `due`,
+    /// 0 for not at all.
+    pub steers: bool
+    pub goal: f32
+    pub due: f32
 }
 
 /// Whether its class has it run whatever its mind wants.
@@ -50,7 +55,7 @@ pub struct ClassPace {
 pub enum RunWord { AsItLikes, Runs, Walks }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRotationRateModifier (0x0064db00), Tick (0x005d6820) bIsRunning as its controller left it
-pub fn ClassPace.plain() -> ClassPace { ClassPace { turns: 1.0f32, runs: .AsItLikes } }
+pub fn ClassPace.plain() -> ClassPace { ClassPace { turns: 1.0f32, runs: .AsItLikes, steers: false, goal: 0.0f32, due: 0.0f32 } }
 
 /// Asks every awake creature whose class has a say in it how fast it turns, while it does, and whether it runs.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetRotationRateModifier (0x0064db00) bUseBP_CustomModifier_RotationRate, APrimalDinoCharacter::Tick (0x005d6820) bUseBPOverrideWantsToRun
@@ -59,9 +64,10 @@ fn ArkServer.step_class_paces(mut srv: ArkServer) {
     for at in 0..srv.creature_scripts.bodies.len() {
         let i = srv.creature_scripts.bodies[at].row
         if i >= srv.gameplay.is_dead.len() || srv.actors.kind[i] == KIND_PLAYER || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.stasis[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 { continue }
-        let (turns, runs) = match srv.creature_scripts.species.get_view(srv.gameplay.species_id[i].to_u64()) { .Some(kind) => (kind.says_turn, kind.says_run), .None => continue }
-        if !turns && !runs || srv.script_key(i) != srv.creature_scripts.bodies[at].key { continue }
+        let (turns, runs, steers) = match srv.creature_scripts.species.get_view(srv.gameplay.species_id[i].to_u64()) { .Some(kind) => (kind.says_turn, kind.says_run, kind.says_way), .None => continue }
+        if !turns && !runs && !steers || srv.script_key(i) != srv.creature_scripts.bodies[at].key { continue }
         let pace = srv.gameplay.class_pace[i]
+        pace.steers = steers
         if turns && srv.gameplay.to_turn[i] != 0.0f32 {
             if srv.class_says(i, "bUseBP_CustomModifier_RotationRate", "BP_GetCustomModifier_RotationRate", []) is .Some(said) { pace.turns = said.return_value.as_f32() } else { pace.turns = 1.0f32 }
         }
@@ -71,6 +77,23 @@ fn ArkServer.step_class_paces(mut srv: ArkServer) {
             pace.runs = match word { .Some(said) => if said.return_value.as_bool() { .Runs } else { .Walks }, .None => .AsItLikes }
         }
         srv.gameplay.class_pace[i] = pace
+    }
+}
+
+/// Turns every creature whose class has a say in which way: it is told where it would come round to, and may say another.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::PhysicsRotation (0x024cd950), APrimalDinoCharacter::ModifyDesiredRotation bUseBPModifyDesiredRotation
+/// @runs APrimalDinoCharacter::BPModifyDesiredRotation
+fn ArkServer.step_class_turns(mut srv: ArkServer) {
+    for at in 0..srv.creature_scripts.bodies.len() {
+        let i = srv.creature_scripts.bodies[at].row
+        if i >= srv.gameplay.is_dead.len() || srv.gameplay.class_pace[i].due == 0.0f32 || srv.script_key(i) != srv.creature_scripts.bodies[at].key { continue }
+        let (due, goal) = (srv.gameplay.class_pace[i].due, srv.gameplay.class_pace[i].goal)
+        srv.gameplay.class_pace[i].due = 0.0f32
+        let wanted = blood_ark_bpvm.Value.Rotator(blood_ark_bpvm.Rotator.new(0.0f32, goal, 0.0f32))
+        if srv.class_says(i, "bUseBPModifyDesiredRotation", "BPModifyDesiredRotation", [.It { v: .Float(due) }, .It { v: wanted.clone() }, .It { v: wanted }]) is .Some(said) {
+            if said.out_params.lookup("OutDesiredRotation") is .Some(way) { goal = way.as_rotator().yaw }
+        }
+        come_round(mut srv.actors, mut srv.gameplay, i, goal, due)
     }
 }
 
@@ -164,7 +187,7 @@ fn ArkServer.class_hears_defeat(mut srv: ArkServer, i: u64, near: u64) { let _ =
 
 /// Survivor `by` puts `i` in a cryopod.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::OnCryo (0x005fe9e0)
-/// @runs APrimalDinoCharacter::BP_OnCryo
+/// @runs APrimalDinoCharacter::BP_OnCryo APrimalDinoCharacter::BP_OnUncryo
 fn ArkServer.class_hears_cryo(mut srv: ArkServer, i: u64, by: u64) { let _ = srv.class_says(i, "", "BP_OnCryo", [.Player { i: by }]) }
 
 /// Wild creature `i` can be tamed from now on, or no longer.

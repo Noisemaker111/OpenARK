@@ -42,6 +42,7 @@ pub fn ArkNativeHost.throw_shot(mut host: ArkNativeHost, class: str, at: Vec3, s
     let _ = host.raise(shot, "UserConstructionScript", [])
     let _ = host.raise_if(shot, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
     if lasts > 0.0f32 { let _ = host.set_named_timer(shot, "__lifespan_destroy", lasts + LIFE_MARGIN, false) }
+    host.joins_slow_ticks(shot)
     let _ = host.raise(shot, "ReceiveBeginPlay", [])
     let far = std.f32.sqrt(speed.len_sq())
     let way = if far > 0.0f32 { Vec3.new(speed.x / far, speed.y / far, speed.z / far) } else { Vec3.zero() }

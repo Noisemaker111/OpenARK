@@ -281,7 +281,7 @@ priv fn ArkServer.throw_pod(mut srv: ArkServer, pi: u64, ai: u64, item: ItemNetI
 
 /// The thrown pod's life is over: let the creature out where it lies.
 /// @derived ShooterGame/Content ProjCryopod bExplodeOnLifeTimeEnd, TryDeploy, CanDeploy
-pub fn ArkServer.cryo_landed(mut srv: ArkServer, guid: NetworkGuid, pos: Vec3) {
+pub fn ArkServer.cryo_landed(mut srv: ArkServer, guid: NetworkGuid, pos: Vec3) needs { std.sys.Fs } {
     let found: Option<u64> = for k in 0..srv.cryo.thrown.len() { if srv.cryo.thrown[k].guid == guid { break .Some(k) } } else { .None }
     let .Some(t) = found else { return }
     let thrown = try { srv.cryo.thrown.swap_remove(t)? } catch { std.NotFound { .. } => return }
@@ -305,6 +305,7 @@ pub fn ArkServer.cryo_landed(mut srv: ArkServer, guid: NetworkGuid, pos: Vec3) {
     let di = srv.spawn_dino_record(ai, held.record, thrown.species, cargo, at, steam_id, now)
     srv.metadata[di].care = held.care.duplicate()
     srv.gameplay.next_allowed_mating_time[di] = held.mating_ready.to_f32()
+    let _ = srv.class_says(di, "", "BP_OnUncryo", [.Player { i: ai }])
     srv.inventories[ai].items[slot].pod = 0u32
     srv.resend_item(pi, ai, slot)
     // Redeploying within the cooldown sickens the creature on PvP (PvE needs bEnableCryoSicknessPVE).

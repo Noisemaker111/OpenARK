@@ -21,7 +21,7 @@ priv fn ArkNativeHost.drag_weight(host: ArkNativeHost, id: ObjectId) -> f32 {
 }
 
 /// Whether one of the buffs somebody wears says no.
-priv fn ArkNativeHost.a_buff_forbids(mut host: ArkNativeHost, id: ObjectId, by: ObjectId) -> bool {
+fn ArkNativeHost.a_buff_forbids(mut host: ArkNativeHost, id: ObjectId, by: ObjectId) -> bool {
     if host.held(id, "Buffs") is .Array(l) {
         for i in 0..l.len() {
             let .Some(one) = l[i].as_object() else { continue }

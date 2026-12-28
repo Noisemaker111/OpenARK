@@ -6,6 +6,15 @@ namespace blood_ark_server
 /// @derived ShooterGameServer.pdb EPrimalItemMessage::Broken
 const ITEM_MESSAGE_BROKEN: u8 = 0u8
 
+/// Leaves an item exactly `durability`, and tells its owner.
+/// @derived ShooterGameServer.pdb UPrimalItem::AddItemDurability of the difference, as APrimalStructure::PickupStructure (0x0097a630) does
+fn ArkServer.set_wear(mut srv: ArkServer, owner: u64, id: ItemNetId, durability: f32) {
+    let .Some(at) = srv.inventories[owner].find_by_id(id) else { return }
+    if srv.inventories[owner].items[at].durability == durability { return }
+    srv.inventories[owner].items[at].durability = durability
+    srv.tell_durability(owner, id)
+}
+
 /// Adds to an item's durability, or takes from it when `change` is below nothing. False when there is no such item, or it
 /// has no durability.
 /// @derived ShooterGameServer.pdb UPrimalItem::AddItemDurability (0x007a8b10)
