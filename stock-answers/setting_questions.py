@@ -53,6 +53,13 @@ def targets(fn, kind, setting, props, layouts):
         if ("this", leaf) not in fn.m.reads:
             continue
         for path in leaf.paths:
+            if path == "." + field + "#num" and leaf.kind == "i32":
+                at, size, _, _, decl = layouts.field(kind, field)
+                value = props[field, 0]["value"]
+                if size != 16 or not decl.startswith("TArray<") or leaf.at != (at+8)*8 or not isinstance(value, list):
+                    raise image.Unanswered("array count does not match symbols")
+                paths[path] = (0, kind, field, leaf, len(value))
+                continue
             parts = path.lstrip(".").split(".")
             if parts[0] != field or leaf.kind not in ("bool", "i8", "i16", "i32", "i64",
                                                      "u8", "u16", "u32", "u64", "f32", "f64"):
@@ -93,7 +100,7 @@ def receiver(ask, objects, kind):
     return objects[kind]
 
 
-def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=None, include_unread=False):
+def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=None, include_unread=False, alternate=None):
     """Keep arguments fixed. Each trial changes only one leaf, even for flags sharing a byte."""
     a = ask.a
     paths = targets(fn, kind, setting, props, a.layouts)
@@ -133,14 +140,25 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=None, 
                 yield path, None, "cooked branch did not read the setting"
                 continue
             obj = ask.obj + offset
-            before = a.get(obj, base, name)
+            array = path.endswith("#num")
+            if array:
+                address = obj + a.layouts.field(base, name)[0]
+                header = a.read(address, 16)
+                before = a.u32(address + 8)
+            else:
+                before = a.get(obj, base, name)
             if leaf.kind == "f32":
                 value = struct.unpack("<f", struct.pack("<f", value))[0]
             if before != value:
                 yield path, None, "cooked value did not reach the receiver"
                 continue
             try:
-                a.set(obj, base, name, int(not before))
+                if array:
+                    if not before and not alternate:
+                        raise image.Unanswered("no populated class array to compare")
+                    cooked.put(a, obj, base, name, 0, alternate if not before else [])
+                else:
+                    a.set(obj, base, name, int(not before))
                 changed = ask.run(args)[:2]
                 if not read and original[1] != changed[1]:
                     raise image.Unanswered("changed result without an observed read")
@@ -150,7 +168,10 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=None, 
             except FAULTS as e:
                 yield path, None, str(e)
             finally:
-                a.set(obj, base, name, before)
+                if array:
+                    a.write(address, header)
+                else:
+                    a.set(obj, base, name, before)
     finally:
         ask.kind, ask.obj = saved
         ask.temporary = False

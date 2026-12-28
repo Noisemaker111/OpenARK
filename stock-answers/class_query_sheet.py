@@ -79,29 +79,57 @@ def contexts(fn, field):
     yield None, []
     for leaf in sorted(fn.touched["this"], key=lambda item: item.at):
         name = leaf.paths[0].removeprefix(".")
-        if name == field:
+        if name == field or name.endswith("#num"):
             continue
         for value, text in enumerate({"bool": ("F", "T"), "i32": ("i0", "i1"), "f32": ("f00000000", "f3f800000")}[leaf.kind]):
             yield (name, value), [name + "=" + text]
 
 
-def trials(ask, objects, fn, kind, props, key, values):
+def change(content, pairs, a, fn, key, prop):
+    """Clear populated arrays. For an empty array, use the same field of another real class."""
+    if not prop["type"].startswith("Array<") or prop["value"]:
+        return str(int(not prop["value"])), None
+    owner, _, field = key.partition("::")
+    for path in sorted(pairs[key]):
+        other = content.defaults(path).get((field, 0))
+        if not other or not other["value"] or other["type"] != prop["type"]:
+            continue
+        kind = compatible(a, content.native(path), fn.m.kind)
+        if kind and a.layouts.field(kind, field) == a.layouts.field(owner, field):
+            return path, other["value"]
+    raise image.Unanswered("no populated class array to compare")
+
+
+def trials(ask, objects, fn, kind, props, key, values, alternate):
     field = key.partition("::")[2]
-    read = False
     for state, extra in contexts(fn, field):
-        rows = list(ask_one(ask, objects, fn, kind, props, key, values, state, include_unread=True))
-        if len(rows) != 1 or rows[0][0] != "." + field:
+        rows = list(ask_one(ask, objects, fn, kind, props, key, values, state, include_unread=True, alternate=alternate))
+        if len(rows) != 1 or rows[0][0] not in ("." + field, "." + field + "#num"):
             raise image.Unanswered("not a direct class setting")
         _, samples, why = rows[0]
         if samples is None:
             raise image.Unanswered(why)
-        read |= why != "unread"
         results = [scalar(effect) for _, effect in samples]
-        yield extra, results
+        yield extra, results, why != "unread"
         if results[1] != results[2]:
             return
-    if not read:
-        raise image.Unanswered("no tested branch read the setting")
+
+
+class ClassAsk(Ask):
+    """The class comparison supplies the cooked array on both sides. Only its length
+    can be consumed by these methods. Refuse any access beyond that verified input.
+    """
+
+    def container_value(self, address, kind):
+        if kind.startswith("TArray<"):
+            if any(at < address + 16 and at + size > address for at, size in (self.a.journal or ())):
+                raise image.Unanswered("write to the array header")
+            for at, size in self.reads:
+                if at < address + 16 and at + size > address and not (address + 8 <= at and at + size <= address + 12):
+                    raise image.Unanswered("read outside the array count")
+            # Without a payload description, Ask rejects indirect reads and writes.
+            return str(self.a.u32(address + 8))
+        return super().container_value(address, kind)
 
 
 def record():
@@ -124,7 +152,7 @@ def record():
     text_functions(a)
     a.native_registry = Functions(a)
     engine_calls.name_index(a, "None")
-    ask = Ask(Program(a))
+    ask = ClassAsk(Program(a))
     objects, lines, counts = {}, [], Counter()
     for fn in made.functions:
         name = fn.m.name
@@ -140,10 +168,13 @@ def record():
                         continue
                     found = True
                     try:
+                        prop = props[field, 0]
+                        changed, alternate = change(content, pairs, a, fn, key, prop)
+                        read = False
                         for values, given in arguments(fn, props):
-                            for extra, results in trials(ask, objects, fn, kind, props, key, values):
-                                prop = props[field, 0]
-                                args = [part or "-", cls, field, prop["type"], str(int(not prop["value"])), *given, *extra]
+                            for extra, results, observed in trials(ask, objects, fn, kind, props, key, values, alternate):
+                                read |= observed
+                                args = [part or "-", cls, field, prop["type"], changed, *given, *extra]
                                 if any(len(v.split()) != 1 or v.strip() != v for v in args):
                                     raise image.Unanswered("not a single name")
                                 lines.append(f"{label}\t{path}\t{' '.join(args)}\t{' '.join(results)}")
@@ -152,6 +183,8 @@ def record():
                                     lines.append(f"& {label}\t{path}\t{field}")
                                     counts["changed"] += 1
                                     dependencies.discard(path)
+                        if not read:
+                            raise image.Unanswered("no tested branch read the setting")
                     except FAULTS as e:
                         lines.append(f"! {path}\t{field}: {' '.join(str(e).split())}")
                         counts["open"] += 1
