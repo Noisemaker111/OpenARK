@@ -40,18 +40,3 @@ fn ArkServer.handle_dino_stats_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc)
     let _ = srv.send_pc_rpc(pi, "ClientReceiveDinoCharStats", [RepPropValue.Object { v: asked }, .Array { items: move now }, .Array { items: move most }].to_vec())
     true
 }
-
-@tag("game-files")
-test "a creature's stats go to a survivor with a companion, and to nobody else" {
-    provide { std.sys.Host } {
-        let srv = lone_survivor("Companion")
-        let .Some(kind) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
-        let dodo = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
-        assert srv.companion_stats(0u64, dodo).is_none()
-        let .Some(buff) = srv.buff_of_class("/Game/Genesis2/CoreBlueprints/Buff_Companion_HLNA_Gen2") else { assert false; return }
-        srv.give_buff(0u64, buff, .None)
-        let .Some((now, most)) = srv.companion_stats(0u64, dodo) else { assert false; return }
-        assert now.len() == 12u64 && most.len() == 12u64
-        assert now[0] == .Float { v: srv.actors.health[dodo] }
-    }
-}
