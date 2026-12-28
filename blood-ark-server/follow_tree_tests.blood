@@ -1,0 +1,33 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "a following Dodo walks after its leader by its own tree and stops near" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("FollowTree", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        srv.load_cooked_content("")
+        let .Some(dodo) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        let leader = srv.spawn_wild_dino(dodo, Vec3.new(6000.0f32, 3000.0f32, 0.0f32), -1.0e9f32, 10i32, 0.0f32)
+        let ai = srv.spawn_wild_dino(dodo, Vec3.new(3000.0f32, 3000.0f32, 0.0f32), -1.0e9f32, 10i32, 0.0f32)
+        // The leader stays put.
+        srv.gameplay.dont_wander[leader] = 1u8
+        srv.gameplay.is_tamed[ai] = 1u8
+        srv.gameplay.ai_state[ai] = AI_STATE_TAMED_FOLLOW
+        srv.gameplay.follow_target_idx[ai] = leader.to_u32().to_i32()
+        let began = std.f32.abs(srv.actors.px[leader] - srv.actors.px[ai])
+        for _ in 0..900u64 {
+            srv.tick_count += 1u64
+            srv.step_creature_trees(1.0f32 / 30.0f32)
+            let _ = step_ai_and_status_tick(mut srv.actors, mut srv.gameplay, srv.collision, srv.character_shapes, 1.0f32 / 30.0f32, srv.tick_count, srv.multipliers, srv.played_survivors())
+            srv.run_creature_scripts(1.0f32 / 30.0f32)
+            if srv.tick_count % 90u64 == 0u64 {
+                let (gx, gy) = (srv.actors.px[leader] - srv.actors.px[ai], srv.actors.py[leader] - srv.actors.py[ai])
+                std.sys.Stdio.eprintln("t ${srv.tick_count} gap ${std.f32.sqrt(gx * gx + gy * gy)} mode ${srv.gameplay.tree_walk[ai]} state ${srv.gameplay.ai_state[ai]} vx ${srv.actors.vx[ai]} ax ${srv.actors.ax[ai]}")
+            }
+        }
+        let (dx, dy) = (srv.actors.px[leader] - srv.actors.px[ai], srv.actors.py[leader] - srv.actors.py[ai])
+        let gap = std.f32.sqrt(dx * dx + dy * dy)
+        std.sys.Stdio.eprintln("began $began gap $gap walks ${srv.creature_trees.walks} stands ${srv.gameplay.tree_walk[ai]}")
+        for k in 0..srv.net_log.len() { if srv.net_log[k].contains("bp:") || srv.net_log[k].contains("bt:") { std.sys.Stdio.eprintln(srv.net_log[k]) } }
+        assert srv.creature_trees.walks > 0u64 && gap < 800.0f32 && srv.gameplay.ai_state[ai] == AI_STATE_TAMED_FOLLOW
+    }
+}

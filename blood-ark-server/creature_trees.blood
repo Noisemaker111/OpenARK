@@ -180,6 +180,7 @@ priv fn ArkServer.tree_roll(mut srv: ArkServer) -> f32 {
 priv fn ArkServer.walk_toward(mut srv: ArkServer, node: u64, starts: bool) -> u8 {
     let i = srv.creature_trees.row
     let key = match srv.tree_value(node, "BlackboardKey") { .Some(v) => v.get_struct_field("SelectedKeyName").as_str_value(), .None => "" }
+    if srv.gameplay.ai_state[i] == AI_STATE_TAMED_FOLLOW { return srv.walk_after(node, key) }
     let .Some(.Vector(goal)) = srv.tree_key(key) else { return BT_FAILED }
     if goal.x == 0.0f32 && goal.y == 0.0f32 && goal.z == 0.0f32 { return BT_FAILED }
     let radius = match srv.tree_value(node, "AcceptableRadius") { .Some(v) => v.as_f32(), .None => 5.0f32 }
@@ -200,6 +201,31 @@ priv fn ArkServer.walk_toward(mut srv: ArkServer, node: u64, starts: bool) -> u8
     }
     // The walk gave up where it stands.
     if srv.gameplay.ai_state[i] != AI_STATE_WANDER { return BT_FAILED }
+    BT_RUNNING
+}
+
+/// Starts or goes on with a follower's walk to whom the blackboard names.
+/// @derived ShooterGameServer.pdb UBTTask_MoveDirectlyToward::ExecuteTask (0x02277380): a float key gives the radius;
+/// AAIController::MoveToActor with stop on overlap counts both capsules
+priv fn ArkServer.walk_after(mut srv: ArkServer, node: u64, key: str) -> u8 {
+    let i = srv.creature_trees.row
+    let .Some(.Object(.Some(who))) = srv.tree_key(key) else { return BT_FAILED }
+    let .Some(body) = srv.creature_scripts.by_object.lookup(who.id) else { return BT_FAILED }
+    let to = srv.creature_scripts.bodies[body].row
+    if to >= srv.actors.len() { return BT_FAILED }
+    let near = match srv.tree_value(node, "AcceptableRadiusKey") { .Some(v) => v.get_struct_field("SelectedKeyName").as_str_value(), .None => "" }
+    let asked = match srv.tree_key(near) { .Some(.Float(f)) => f, _ => 0.0f32 }
+    let radius = (if asked > 0.0f32 { asked } else { match srv.tree_value(node, "AcceptableRadius") { .Some(v) => v.as_f32(), .None => 5.0f32 } })
+        + character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i]).radius
+        + character_collision_shape(srv.character_shapes, srv.gameplay.species_id[to]).radius
+    let dx = srv.actors.px[to] - srv.actors.px[i]
+    let dy = srv.actors.py[to] - srv.actors.py[i]
+    if dx * dx + dy * dy <= radius * radius {
+        srv.gameplay.tree_walk[i] = TREE_STANDS
+        return BT_SUCCEEDED
+    }
+    if srv.gameplay.tree_walk[i] != TREE_WALKS { srv.creature_trees.walks += 1u64 }
+    srv.gameplay.tree_walk[i] = TREE_WALKS
     BT_RUNNING
 }
 
@@ -225,6 +251,7 @@ impl BtHost for ArkServer {
         if tree.nodes[node].class == "BTTask_MoveDirectlyToward" {
             let i = h.creature_trees.row
             if h.gameplay.ai_state[i] == AI_STATE_WANDER { h.gameplay.ai_state[i] = AI_STATE_IDLE }
+            if h.gameplay.tree_walk[i] == TREE_WALKS { h.gameplay.tree_walk[i] = TREE_STANDS }
             return
         }
         let _ = h.tree_event(tree, node, "ReceiveAbort", .None)
@@ -300,11 +327,19 @@ pub fn ArkServer.step_creature_trees(mut srv: ArkServer, dt: f32) {
         if srv.gameplay.stasis[i] != 0u8 { continue }
         let key = srv.script_key(i)
         let state = srv.gameplay.ai_state[i]
-        let calm = srv.gameplay.is_dead[i] == 0u8 && srv.gameplay.unconscious[i] == 0u8 && srv.gameplay.is_tamed[i] == 0u8 && (state == AI_STATE_IDLE || state == AI_STATE_WANDER)
+        let awake = srv.gameplay.is_dead[i] == 0u8 && srv.gameplay.unconscious[i] == 0u8
+        let wild = awake && srv.gameplay.is_tamed[i] == 0u8 && (state == AI_STATE_IDLE || state == AI_STATE_WANDER)
+        let leader = srv.gameplay.follow_target_idx[i]
+        let follows = awake && srv.gameplay.is_tamed[i] != 0u8 && state == AI_STATE_TAMED_FOLLOW && srv.gameplay.rider_actor_idx[i] < 0i32
+            && leader >= 0i32 && leader.to_u64() < srv.actors.len() && srv.gameplay.is_dead[leader.to_u64()] == 0u8
+        let calm = wild || follows
+        if !follows { srv.gameplay.tree_walk[i] = 0u8 }
         if !calm && !srv.creature_trees.runs.contains(key) { continue }
         if calm {
-            // Only the tree sends a calm creature anywhere.
-            srv.gameplay.ai_state_timer[i] = 1.0f32
+            // Only the tree sends a calm wild creature anywhere.
+            if wild { srv.gameplay.ai_state_timer[i] = 1.0f32 }
+            // A follower stands until its tree has said otherwise.
+            if follows && srv.gameplay.tree_walk[i] == 0u8 { srv.gameplay.tree_walk[i] = TREE_STANDS }
             if (srv.tick_count + i) % TREE_TICKS != 0u64 { continue }
         }
         let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
