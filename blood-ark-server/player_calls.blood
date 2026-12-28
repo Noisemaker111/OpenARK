@@ -417,6 +417,7 @@ fn ArkServer.handle_controller_call(mut srv: ArkServer, pi: u64, rpc: DecodedRpc
     let known = for call in ["ServerMutePlayer", "ServerUnmutePlayer", "ServerChangeName", "ServerSetSupressAdminIcon", "ServerRequestStructuresPlacedOnFloor", "ServerGrindItemInRemoteInventory"] {
         if call == name { break true }
     } else { false }
+    if name == "ServerRequestCreateMissionDataBuff" { srv.open_mission_book(pi); return true }
     let switched = switch_of_call(name)
     if !known && switched.is_none() && !ark_answers_nothing(name) { return false }
     srv.total_gameplay_rpcs += 1u64

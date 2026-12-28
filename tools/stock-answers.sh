@@ -80,4 +80,8 @@ mkdir -p "$out"
 cd stock-answers
 blood pkg fetch >/dev/null 2>&1 || true
 blood build --dev -o "$out/compare" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
+if [ "${1:-}" = replication ] || [ "$#" = 0 ]; then
+  "$out/compare" replication
+  if [ "$#" != 0 ]; then exit; fi
+fi
 "$out/compare" answers "$out" "$@"

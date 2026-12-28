@@ -515,9 +515,18 @@ priv fn call_ark_ext2_game_ai_ui(
             .Some(.Object(if host.bt_nodes.lookup(node.id) is .Some(by) { .Some(by) } else if host.lists_nobody { host.held(node, "Outer").as_object() } else { .None }))
         }
         "findservice" => .Some(.Object(host.tree_node_named(target, args)))
-        // @derived ShooterGameServer.pdb UBTService::ResetInterval
+        // @derived ShooterGameServer.pdb UBTService_BlueprintBase::ResetInterval
         "resetinterval" => {
-            if target is .Some(node) { let _ = host.bt_resets.insert(node.id) }
+            if target is .Some(node) && arg_at(args, 0).as_object() is .Some(owner)
+                && host.bt_nodes.lookup(node.id) == .Some(owner)
+                && host.bt_services.get_view(owner.id) is .Some(stack) {
+                for i in 0..stack.len() {
+                    if !stack[i].contains(node) { continue }
+                    let draw = host.chance()
+                    host.bt_resets.insert(node.id, draw)
+                    break
+                }
+            }
             .None
         }
         "finishabort" | "pausebraincomponent" | "resumebraincomponent" => .None

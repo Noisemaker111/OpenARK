@@ -20,34 +20,42 @@ const GROUND_REACH: f32 = 600.0f32
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80) WanderFixedDistanceAmount, WanderRandomDistanceAmount
 @budget(max_heap_allocs: 0)
 fn CollisionWorld.wander_place(w: CollisionWorld, at: Vec3, half_height: f32, fixed: f32, random: f32, rolls: [f32; 12]) -> Option<Vec3> {
-    let top = at.z + GROUND_REACH
-    let bottom = at.z - GROUND_REACH - 2.0f32 * half_height
     for t in 0..WANDER_TRIES {
-        let dx = 2.0f32 * rolls[3u64 * t + 1u64] - 1.0f32
-        let dy = 2.0f32 * rolls[3u64 * t + 2u64] - 1.0f32
-        let length = std.f32.sqrt(dx * dx + dy * dy)
-        if length <= 0.0f32 { continue }
-        let distance = fixed + rolls[3u64 * t] * random
-        let x = at.x + dx / length * distance
-        let y = at.y + dy / length * distance
-        let .Some(ground) = w.ground_between(x, y, x, y, top, bottom) else { continue }
-        let east = x + GROUND_SPREAD
-        let held = true
-        for k in 0..9 {
-            // The middle is done; every other point is looked at towards the one east of it, as ARK does.
-            if k == 4 { continue }
-            let px = x + ((k % 3).to_f32() - 1.0f32) * GROUND_SPREAD
-            let py = y + ((k / 3).to_f32() - 1.0f32) * GROUND_SPREAD
-            if w.ground_between(px, py, east, y, top, bottom) is .None { held = false; break }
-        }
-        if !held { continue }
-        let from = Vec3.new(x, y, ground + half_height)
-        if w.raycast(from, at.sub(from), 1.0f32) is .Some(_) { continue }
-        // Asked again from close above, as ARK does for the height it answers.
-        let settled = w.ground_between(x, y, x, y, ground + 1000.0f32, ground - 1000.0f32) ?? ground
-        return .Some(Vec3.new(x, y, settled))
+        let start = 3u64 * t
+        let found = w.wander_attempt(at, half_height, fixed, random, [rolls[start], rolls[start + 1u64], rolls[start + 2u64]])
+        if found.is_some() { return found }
     }
     .None
+}
+
+/// Test just this draw. The next three rolls belong to the next node when this one succeeds.
+@budget(max_heap_allocs: 0)
+fn CollisionWorld.wander_attempt(w: CollisionWorld, at: Vec3, half_height: f32, fixed: f32, random: f32, rolls: [f32; 3]) -> Option<Vec3> {
+    let top = at.z + GROUND_REACH
+    let bottom = at.z - GROUND_REACH - 2.0f32 * half_height
+    let dx = 2.0f32 * rolls[1u64] - 1.0f32
+    let dy = 2.0f32 * rolls[2u64] - 1.0f32
+    let length = std.f32.sqrt(dx * dx + dy * dy)
+    if length <= 0.0f32 { return .None }
+    let distance = fixed + rolls[0u64] * random
+    let x = at.x + dx / length * distance
+    let y = at.y + dy / length * distance
+    let .Some(ground) = w.ground_between(x, y, x, y, top, bottom) else { return .None }
+    let east = x + GROUND_SPREAD
+    let held = true
+    for k in 0..9 {
+        // The middle is done; every other point is looked at towards the one east of it, as ARK does.
+        if k == 4 { continue }
+        let px = x + ((k % 3).to_f32() - 1.0f32) * GROUND_SPREAD
+        let py = y + ((k / 3).to_f32() - 1.0f32) * GROUND_SPREAD
+        if w.ground_between(px, py, east, y, top, bottom) is .None { held = false; break }
+    }
+    if !held { return .None }
+    let from = Vec3.new(x, y, ground + half_height)
+    if w.raycast(from, at.sub(from), 1.0f32) is .Some(_) { return .None }
+    // Asked again from close above, as ARK does for the height it answers.
+    let settled = w.ground_between(x, y, x, y, ground + 1000.0f32, ground - 1000.0f32) ?? ground
+    .Some(Vec3.new(x, y, settled))
 }
 
 /// The height the line from `(x, y, top)` to `(end_x, end_y, bottom)` first meets the world at.

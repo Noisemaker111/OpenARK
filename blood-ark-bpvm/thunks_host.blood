@@ -505,8 +505,8 @@ pub struct ArkNativeHost {
     pub bt_nodes: Map<u64, ObjectId> = Map.new<u64, ObjectId>()
     /// Service objects in search order for each controller's stack of tree instances.
     pub bt_services: Map<u64, Vec<Vec<ObjectId>>> = Map.new<u64, Vec<Vec<ObjectId>>>()
-    /// The services a script asked to tick again at once.
-    pub bt_resets: Set<u64> = Set.new<u64>()
+    /// Last interval draw for each reset service. The script consumes each draw when it calls ResetInterval.
+    pub bt_resets: Map<u64, f32> = Map.new<u64, f32>()
     /// What each controller looks at.
     pub focus: Map<u64, AiFocus> = Map.new<u64, AiFocus>()
     pub ai_controllers: Map<u64, AiControllerState>
@@ -550,6 +550,10 @@ pub struct ArkNativeHost {
     tickers: Vec<ObjectId> = []
     /// Actors that began since the server last looked, whose scripts hear who comes into them.
     pub newly_feeling: Vec<ObjectId> = []
+    /// The missions under way, and who is still to be paid for one (mission_life.blood).
+    missions: Vec<ObjectId> = []
+    pub mission_boards: Vec<MissionBoard> = []
+    pub mission_pays: Vec<MissionFinish> = []
 
     // Named timers & UE4 FLatentActionManager
     pub active_timers: Map<str, NamedTimerEntry>

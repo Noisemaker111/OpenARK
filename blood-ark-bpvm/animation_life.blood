@@ -69,7 +69,7 @@ fn ArkNativeHost.own_rate(host: ArkNativeHost, animation: ObjectId) -> f32 { mat
 /// @derived ShooterGameServer.pdb UAnimMontage::UAnimMontage BlendInTime, BlendOutTime
 fn ArkNativeHost.own_blend(host: ArkNativeHost, montage: ObjectId, field: str) -> f32 { match host.held(montage, field) { .Float(r) => r, _ => 0.25f32 } }
 
-priv fn rows_of(v: Value) -> Vec<Value> { match v { .Array(items) => items.clone(), _ => [] } }
+fn rows_of(v: Value) -> Vec<Value> { match v { .Array(items) => items.clone(), _ => [] } }
 
 /// Where each part of a montage starts and ends, and which comes after it.
 struct MontagePart { name: str, starts: f32, ends: f32, next: Option<u64> }
@@ -420,6 +420,8 @@ priv fn mark_place(marks: Vec<AnimMark>, m: AnimMark) -> Option<u64> {
 
 /// Tells a body of the marks it passed: moments first, then the stretches it left, then those it came into.
 /// @derived ShooterGameServer.pdb UAnimInstance::TriggerAnimNotifies
+/// ARK's own mark AnimNotify_BuffEvent then tells every buff on a survivor, in its script.
+/// @runs APrimalBuff::HandleBuffAnimNotify
 fn ArkNativeHost.tell_marks(mut host: ArkNativeHost, anim: ObjectId, dt: f32, move passed: Vec<AnimMark>) {
     let .Some(b) = host.animated.remove(anim.id) else { return }
     let (who, mesh) = (b.who, b.mesh)
@@ -463,7 +465,7 @@ fn ArkNativeHost.tell_marks(mut host: ArkNativeHost, anim: ObjectId, dt: f32, mo
 /// A body hears of a moment in what it plays, and then the weapon it holds. The state of an attack could hear it first, but no
 /// state in the game's files asks to (`bUseBPOnAnimNotifyCustomEvent`).
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::AnimNotifyCustomEvent (0x006bcb20), APrimalCharacter::AnimNotifyCustomEvent (0x004f4af0), AShooterCharacter::AnimNotifyCustomEvent, AShooterWeapon::AnimNotifyCustomEvent (0x00f58720)
-/// @runs APrimalCharacter::BlueprintAnimNotifyCustomEvent AShooterWeapon::BPAnimNotifyCustomEvent
+/// @runs APrimalCharacter::BlueprintAnimNotifyCustomEvent AShooterWeapon::BPAnimNotifyCustomEvent UPrimalItem::BPAnimNotifyCustomEvent
 priv fn ArkNativeHost.hears_mark(mut host: ArkNativeHost, anim: ObjectId, name: Value, animation: ObjectId, notify: Option<ObjectId>) {
     let .Some(b) = host.animated.get_view(anim.id) else { return }
     let (who, mesh) = (b.who, b.mesh)
@@ -472,13 +474,18 @@ priv fn ArkNativeHost.hears_mark(mut host: ArkNativeHost, anim: ObjectId, name: 
     let args: Vec<Value> = [name.clone(), .Object(.Some(mesh)), played, .Object(notify)]
     let _ = host.raise_if(who, "bUseBlueprintAnimNotifyCustomEvent", "BlueprintAnimNotifyCustomEvent", args.clone())
     let .Some(n) = notify else { return }
-    if !host.is_a(who, "ShooterCharacter") || !host.held_flag(n, "bSendNotifyToWeapon") { return }
-    if host.object_prop(who, "CurrentWeapon") is .Some(weapon) { let _ = host.raise_if(weapon, "bUseBlueprintAnimNotifications", "BPAnimNotifyCustomEvent", args) }
+    if !host.is_a(who, "ShooterCharacter") { return }
+    if host.held_flag(n, "bSendNotifyToWeapon") { if host.object_prop(who, "CurrentWeapon") is .Some(weapon) { let _ = host.raise_if(weapon, "bUseBlueprintAnimNotifications", "BPAnimNotifyCustomEvent", args.clone()) } }
+    if host.held_flag(n, "bSendNotifyToArmorSlot") { if host.worn_at(who, host.held(n, "ArmorSlotToSendNotify")) is .Some(worn) { let _ = host.raise_if(worn, "bUseBlueprintAnimNotifications", "BPAnimNotifyCustomEvent", args) } }
 }
 
 /// A body hears that it comes into, is in or leaves a stretch of what it plays.
 /// @derived ShooterGameServer.pdb UAnimNotifyState_Custom::Received_NotifyBegin, APrimalCharacter::AnimNotifyCustomState_Begin (0x004f5090), APrimalCharacter::AnimNotifyCustomState_End (0x004f5110)
+/// A survivor passes it on to its weapon and to what it wears, as the mark says, and its own class does not hear.
+/// @derived ShooterGameServer.pdb AShooterCharacter::AnimNotifyCustomState_Begin (0x00b54110) bSendNotifyToWeapon, bSendNotifyToArmorSlot, ArmorSlotToSendNotify; AShooterWeapon::AnimNotifyCustomState_Begin (0x00f58050), UPrimalItem::AnimNotifyCustomState_Begin (0x00830ff0) bUseBlueprintAnimNotifications
 /// @runs APrimalCharacter::BPAnimNotifyCustomState_Begin APrimalCharacter::BPAnimNotifyCustomState_End
+/// @runs AShooterWeapon::BPAnimNotifyCustomState_Begin AShooterWeapon::BPAnimNotifyCustomState_End
+/// @runs UPrimalItem::BPAnimNotifyCustomState_Begin UPrimalItem::BPAnimNotifyCustomState_End
 priv fn ArkNativeHost.hears_stretch(mut host: ArkNativeHost, who: ObjectId, mesh: ObjectId, m: AnimMark, what: str, time: Option<f32>) {
     let .Some(notify) = m.mark.get_struct_field("NotifyStateClass").as_object() else { return }
     if host.held_flag(notify, "bIgnoreOnDediServer") { return }
@@ -489,7 +496,17 @@ priv fn ArkNativeHost.hears_stretch(mut host: ArkNativeHost, who: ObjectId, mesh
     let told: Vec<Value> = [host.held(notify, "EventName")]
     for i in 0..args.len() { told.push(args[i].clone()) }
     told.push(.Object(.Some(notify)))
-    let _ = host.raise_if(who, "bUseBlueprintAnimNotifyCustomState", "BPAnimNotifyCustomState_$what", told)
+    if !host.is_a(who, "ShooterCharacter") { let _ = host.raise_if(who, "bUseBlueprintAnimNotifyCustomState", "BPAnimNotifyCustomState_$what", told); return }
+    if host.held_flag(notify, "bSendNotifyToWeapon") { if host.object_prop(who, "CurrentWeapon") is .Some(weapon) { let _ = host.raise_if(weapon, "bUseBlueprintAnimNotifications", "BPAnimNotifyCustomState_$what", told.clone()) } }
+    if host.held_flag(notify, "bSendNotifyToArmorSlot") { if host.worn_at(who, host.held(notify, "ArmorSlotToSendNotify")) is .Some(worn) { let _ = host.raise_if(worn, "bUseBlueprintAnimNotifications", "BPAnimNotifyCustomState_$what", told) } }
+}
+
+/// What `who` wears in `slot`; its skin when it has one.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetEquippedItemOfType, UPrimalItem::MyItemSkin, MyMapOverrideItemSkin
+priv fn ArkNativeHost.worn_at(mut host: ArkNativeHost, who: ObjectId, move slot: Value) -> Option<ObjectId> {
+    let bag = host.object_prop(who, "MyInventoryComponent")?
+    let item = (host.try_native(bag, "GetEquippedItemOfType", [slot]) ?? .None).as_object()?
+    .Some(host.object_prop(item, "MyItemSkin") ?? host.object_prop(item, "MyMapOverrideItemSkin") ?? item)
 }
 
 // --- What scripts ask ---
