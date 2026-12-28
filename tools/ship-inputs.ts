@@ -11,7 +11,7 @@ import { PAYLOAD_MODS } from "./payload-mods.ts";
 export const MAP_PICTURES = "ark-render/maps-art";
 
 /** The desktop app, and the native client it downloads and knows by hash. */
-const APP_INPUTS = ["openark-blood-ui", "blood-ark-client"];
+const APP_INPUTS = ["openark-blood-ui", "blood-ark-client", "blood-ark-bpvm"];
 
 /** The server libraries `vps live` hot-swaps (live.ts SERVER_LIBS) and the binaries of the website. */
 const SERVER_CRATES = ["ark-render/crates/arkfix", "ark-render/crates/livemods"];

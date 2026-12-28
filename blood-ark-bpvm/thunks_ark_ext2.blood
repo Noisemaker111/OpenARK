@@ -395,7 +395,8 @@ priv fn call_ark_ext2_math_actor(
         "bpnetsetmovementmode" => {
             if target is .Some(id) {
                 let mode = arg_at(args, 0).as_i32().to_u8()
-                if host.movement.remove(id.id) is .Some(m) {
+                if host.movement.remove(id.id) is .Some(was) {
+                    let m = was
                     m.movement_mode = mode
                     host.movement.insert(id.id, m)
                 }
