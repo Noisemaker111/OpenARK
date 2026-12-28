@@ -137,6 +137,11 @@ each object's starting fields and clocks, and checks each for writes after dispa
 flag to keep defaults out of the level. An unspecified world field fails the emulator input. This covers the
 standalone case with no streaming levels, network driver, active save load or package write. It does not exercise a loaded map.
 
+ARK also constructs the engine, game mode, user settings and timer manager. Its own world-context
+creation and assignment routines connect the engine to this world and game instance. On the client,
+a constructed viewport client points to that same world. The server has no viewport. The comparer tracks
+the fields on each object separately. This supplies no renderer, graphics card or operating-system replies.
+
 Heap calls go through the emulator's existing allocator. The PDB's FMalloc method declarations must agree
 with the live receiver and table slot before the asker records the arguments. An unsupported alignment
 or unknown allocation stops the input. If the call grows an array field, its contents, capacity and storage
