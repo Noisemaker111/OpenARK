@@ -16,6 +16,7 @@ from multiprocessing import get_context
 from pathlib import Path
 
 import attack_questions  # noqa: F401
+import item_questions  # noqa: F401
 import place_questions  # noqa: F401 - each file adds its families
 import target_questions  # noqa: F401
 from questions import FAMILIES, Rows
