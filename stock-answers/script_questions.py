@@ -18,7 +18,7 @@ from unicorn import UcError
 import script_code as S
 from ark_image import BASE, HEAP, HEAP_SIZE, Unanswered
 from blueprints import OUT, PARM, RETURNED, Blueprints, reader
-from cooked import ANIMATIONS, apply, class_package, element_type, package_file
+from cooked import ANIMATIONS, apply, asset, class_package, element_type, package_file, put
 from engine_calls import BUILT_PARTS, class_of, construct, name_bytes
 from questions import dice
 from world import GAME_DATA, World
@@ -53,6 +53,8 @@ class Teller:
     def __init__(self, w):
         self.w, self.a, self.b = w, w.ark, w.blueprints
         self.names, self.props = {}, {}
+        # The things from the game's files this class was told the kind of, and whom to tell.
+        self.told, self.tell = set(), lambda *_: None
 
     def prop(self, at):
         if at not in self.props:
@@ -181,7 +183,15 @@ class Teller:
             return f"@class {quoted(a.class_names[at])};"
         note = a.noted.get(at, "")
         if note.startswith("asset "):
-            return "@asset " + quoted((re.search(r"'([^']*)'", note) or [0, note[6:]])[1]) + ";"
+            if (m := re.match(r"asset (\w+)'([^']*)'", note)) and m[2] not in self.told:
+                self.told.add(m[2])
+                self.tell("object", "asset " + m[2], "U" + m[1], "")
+            return f"@asset {quoted(m[2] if m else note[6:])};"
+        if note.startswith("enum /Game/"):
+            if (path := note[5:]) not in self.told:
+                self.told.add(path)
+                self.tell("makes", path.split(".")[0])
+            return f"@asset {quoted(path)};"
         if note.startswith("the default "):
             return f"@default {quoted(note[12:])};"
         try:
@@ -212,7 +222,7 @@ class Follower:
         self.w, self.a, self.b, self.t = w, w.ark, w.blueprints, Teller(w)
         self.codes, self.paths, self.frames, self.steps, self.last = {}, {}, [], [], 0
         # What a run goes on with instead: an object after a statement that found none, and the way to go at a branch.
-        self.gifts, self.turns, self.turned = {}, {}, []
+        self.gifts, self.turns, self.holds, self.turned = {}, {}, {}, []
         # A call that starts over because of a global takes back what it did, and so what is written of it.
         self.a.notes += [self.frames, self.steps, self.turned]
         self.a.hear("UObject::ProcessInternal", self._enter, self._leave)
@@ -269,6 +279,8 @@ class Follower:
         key = (frame.function.rsplit(".", 1)[1].lower(), at)
         if key in self.turns and key not in self.turned:
             self.turned.append(key)
+            if key in self.holds and self.pointer(frame, of := n.subs[-1].subs[0], frame.thing) == 0 and (spot := self.place(frame, of, frame.thing)) and spot != NOWHERE:
+                self.a.write(spot[1], struct.pack("<Q", self.holds[key]))
             place = self.place(frame, n.subs[-1], frame.thing)
             if place and place != NOWHERE:
                 p = self.t.prop(place[0])
@@ -407,12 +419,37 @@ class Asker:
         self.a.built_parts = re.compile(BUILT_PARTS.pattern + r"|U(Scene|Capsule|Sphere|Box|Arrow|SkeletalMesh|StaticMesh|ParticleSystem|PointLight|SpotLight|Audio)Component|U\w*(Fog|Light|PostProcess|Arrow|Billboard|Movement|Destructible|Spline)Component")
         self.f = Follower(self.w)
         self.defaults, self.parts, self.made_of = [], {}, set()
-        self.animations = {}
+        self.animations, self.collections, self.shared = {}, [], {}
         self.a.animation = self.animation
+        # The settings of whoever plays at this machine: nobody, so those it starts with.
+        settings = construct(self.a, "UShooterGameUserSettings")
+        self.a.call("UShooterGameUserSettings::SetToDefaults", settings)
+        engine = self.a.u64(BASE + self.a.rva("GEngine"))
+        self.a.set(engine, "UEngine", "GameUserSettings", settings)
+        # The one world this engine runs.
+        around = self.a.alloc(self.a.layouts.size("FWorldContext"), "FWorldContext")
+        for field, value in (("WorldType", 1), ("OwningGameInstance", self.a.get(self.w.world, "UWorld", "OwningGameInstance")), ("RunAsDedicated", 1), ("ThisCurrentWorld", self.w.world)):
+            self.a.set(around, "FWorldContext", field, value)
+        worlds = self.a.alloc(8, note="the worlds of the engine")
+        self.a.write(worlds, struct.pack("<Q", around))
+        self.a.set(engine, "UEngine", "WorldList", struct.pack("<Qii", worlds, 1, 1))
+        # Nobody paused it, so its own clock and the wall's have run as long.
+        self.a.set(self.w.world, "UWorld", "RealTimeSeconds", 1000.0)
+        # Where nobody made water or anything else is the air of the whole map, which the world makes for itself.
+        a = self.a
+        physics = class_of(a, "UPhysicsSettings")
+        construct(a, "UPhysicsSettings", before=lambda made: a.set(physics, "UClass", "ClassDefaultObject", made))
+        a.set(self.w.world, "UWorld", "DefaultPhysicsVolume", construct(a, "ADefaultPhysicsVolume"))
+        a.set(self.w.mode, "AShooterGameMode", "GameState", self.w.state)
+        # Unless its command line says otherwise, a server puts together moves of players that belong together.
+        a.set_global("GAllowServerCombineMoves", b"\1")
+        # What anything without its own material is drawn with: things to point at, since a server draws nothing.
+        a.set_global("GDefaultMaterials", struct.pack("<4Q", *(asset(a, f"Material'/Engine/EngineMaterials/default {k}'") for k in range(4))))
         self.a.make_default = self._default
+        self.a.make_members = self.b.link_variables
         self.a.make_new, self.a.is_actor = self._new, self.w.is_actor
         self.t = self.f.t
-        self.f.met = self.met
+        self.f.met, self.t.tell = self.met, self.say
 
     def animation(self, path):
         """An animation, with how long it lasts. Its other fields are not loaded, so a read of one is an error."""
@@ -421,7 +458,7 @@ class Asker:
             self.w.cooked.read([package])
             at = self.w.cooked.packages[package]
             e = next((e for e in at["exports"] if e["name"] == name and e["class"] in ANIMATIONS), None) if at else None
-            made = 0
+            made = self.collection(path) if at else 0
             if e:
                 a, kind = self.a, "U" + e["class"]
                 made = a.alloc(max(0x400, a.layouts.size(kind)), note=f"asset {e['class']}'{path}'", zero=False, keep=True)
@@ -433,6 +470,29 @@ class Asker:
             self.animations[path] = made
         return self.animations[path]
 
+    def collection(self, path):
+        """The numbers and colours materials share, and what this world has made of them: so far what the file says."""
+        a, package = self.a, path.split(".")[0]
+        e = next((e for e in self.w.cooked.packages[package]["exports"] if e["class"] == "MaterialParameterCollection"), None)
+        if not e:
+            return 0
+        kind, held = "UMaterialParameterCollection", "UMaterialParameterCollectionInstance"
+        lists = {p["name"]: p["value"] for p in e["props"]}
+        made = a.alloc(a.layouts.size(kind), kind, note=f"asset {e['class']}'{path}'", keep=True)
+        a.set(made, kind, "Class", class_of(a, kind))
+        for field, of in (("ScalarParameters", "FCollectionScalarParameter"), ("VectorParameters", "FCollectionVectorParameter")):
+            put(a, made, kind, field, 0, lists.get(field, []))
+        here = a.alloc(a.layouts.size(held), held, note="what this world has of " + path, keep=True)
+        a.set(here, held, "Class", class_of(a, held))
+        a.set(here, held, "Collection", made)
+        a.set(here, held, "World", self.w.world)
+        self.collections.append(here)
+        room = a.alloc(8 * len(self.collections), note="the collections of the world", keep=True)
+        a.write(room, struct.pack(f"<{len(self.collections)}Q", *self.collections))
+        a.set(self.w.world, "UWorld", "ParameterCollectionInstances", struct.pack("<Qii", room, len(self.collections), len(self.collections)))
+        self.shared[made] = path
+        return made
+
     def say(self, *cells):
         self.out.write("\t".join(map(str, cells)) + "\n")
 
@@ -442,6 +502,8 @@ class Asker:
         a = self.a
         mark, before = a.mark(), dict(self.t.names)
         self.assets_before = dict(a.assets)
+        a.kept_by_thread.clear()
+        self.t.told.clear()
         # A script's own line comes after its class's, and both are said even when the class cannot be made.
         self.w.cooked.read([package])
         placed = []
@@ -471,6 +533,10 @@ class Asker:
             for called, at, of in (("GameState", self.w.state, "AShooterGameState"), ("GameMode", self.w.mode, "AShooterGameMode"), ("WorldSettings", self.w.settings, "APrimalWorldSettings")):
                 self.t.names[at] = called
                 self.tell_state(called, at, of)
+            for path in dict.fromkeys(m[1] for p in chain for r in self.w.cooked.packages[p]["refs"] if (m := re.match(r"MaterialParameterCollection'([^']+)'", r))):
+                if shared := self.animation(path):
+                    self.t.told.add(path)
+                    self.tell_state("asset " + path, shared, "UMaterialParameterCollection")
             self.parts.clear()
             for called, at, of, blueprint in placed:
                 self.furnish(called, at, of, blueprint)
@@ -524,6 +590,7 @@ class Asker:
             a.unfill(at, 8)
             raise
         a.set(cls, "UClass", "ClassDefaultObject", made)
+        a.set(made, "UObject", "Outer", 0)  # the file it is from, which no script asks for
         self.t.names[made] = "default " + name
         # What a script reads of it is there on both sides, and is told where every run that sees it starts from.
         blueprint = name if name.startswith("/") else ""
@@ -616,12 +683,45 @@ class Asker:
             if native and "CachedOwner" in a.layouts.of(native)[1] and self.t.filled(part, a.layouts.size("UActorComponent")):
                 for field, value in (("Outer", at), ("CachedOwner", at), ("bHasCachedOwner", 1), ("World", self.w.world)):
                     a.set(part, native, field, value)
+        if "MyHUD" in a.layouts.of(kind)[1] and (screen := self.another(self.w.blueprint_class("/Script/ShooterGame.ShooterHUD"))):
+            a.set(at, kind, "MyHUD", screen)  # what a player's own scripts draw on
+        if name == "self" and "bIsInstanced" in a.layouts.of(kind)[1] and "TreeAsset" in a.layouts.of(kind)[1]:
+            self.plant(at, kind)
+        if name == "self" and kind[0] == "U" and "IsInAnimationState" in a.layouts.of(kind)[1] and (body := self.another(self.w.blueprint_class(DODO))):
+            a.set(at, kind, "Pawn", body)  # a state is always some creature's
+        if name == "self" and package and any(self._is(self.w.blueprint_class(package), of) for of in ("UMissionModuleBase", "UNewMissionModuleBase")) and (mission := self.another(self.w.blueprint_class("/Script/ShooterGame.MissionType_ModularMissionBase"))):
+            a.set(at, kind, "Outer", mission)  # a part of a mission's plan
+            if "MyOuter" in a.layouts.of(kind)[1]:
+                a.set(at, kind, "MyOuter", mission)
+        if name == "self" and self._is(class_of(a, kind), "UPrimalItem") and (body := self.another(self.w.blueprint_class("/Script/ShooterGame.ShooterCharacter"))):
+            # Somebody has it, and is who had it last.
+            a.set(at, kind, "OwnerInventory", a.get(body, "APrimalCharacter", "MyInventoryComponent"))
+            a.set(at, kind, "LastOwnerPlayer", body)
+        if name == "self" and kind[0] == "U" and "OwnerActor" in a.layouts.of(kind)[1] and "MeshContext" not in a.layouts.of(kind)[1] and (body := self.another(self.w.blueprint_class(DODO))):
+            a.set(at, kind, "OwnerActor", body)
         if name == "self" and kind[0] == "U" and "RequiredBones" in a.layouts.of(kind)[1]:
             self.embody(at, kind, package)
         if kind[0] == "U" and "CachedOwner" in a.layouts.of(kind)[1]:
             owner = self.another(self.w.blueprint_class(DODO)) if name == "self" else 0
             for field, value in (("Outer", owner), ("CachedOwner", owner), ("bHasCachedOwner", 1), ("World", self.w.world)):
                 a.set(at, kind, field, value)
+
+    def plant(self, at, kind):
+        """A node with scripts is made anew for each tree that runs, and belongs to what runs it: a part of somebody's mind."""
+        a = self.a
+        mind = self.another(self.w.blueprint_class("/Script/ShooterGame.PrimalDinoAIController"))
+        runs = self.w.made("UBehaviorTreeComponent", {})
+        for field, value in (("Outer", mind), ("CachedOwner", mind), ("bHasCachedOwner", 1), ("World", self.w.world)):
+            a.set(runs, "UBehaviorTreeComponent", field, value)
+        # One tree runs, with nothing in it but the node.
+        one = a.alloc(a.layouts.size("FBehaviorTreeInstance"), note="the running tree")
+        a.set(runs, "UBehaviorTreeComponent", "InstanceStack", struct.pack("<Qii", one, 1, 1))
+        a.set(runs, "UBehaviorTreeComponent", "ActiveInstanceIdx", 0)
+        self.t.names[runs] = "self.runs"
+        self.tell_state("self.runs", runs, "UBehaviorTreeComponent")
+        a.set(at, kind, "Outer", runs)
+        a.set(at, kind, "bCreateNodeInstance", 1)
+        a.set(at, kind, "bIsInstanced", 1)
 
     def embody(self, at, kind, package):
         """What moves a body sits on that body, and the body on somebody: of the first class its scripts take its owner for."""
@@ -760,14 +860,17 @@ class Asker:
                 break
             done.add(shut[:2])
             start, entry, case, given = how[shut[:2]]
-            of = {g for g in given if g[0] == "t"}
+            of = {g for g in given if g[0] in "th"}
             if shut[0] not in objects:
                 objects[shut[0]] = self.objects(shut[0], need)
             more = of | {g for g in given if g[0] == "g"} | objects[shut[0]]
             if more != set(given) and one(start, entry, case, tuple(sorted(more))) and shut[2] in asked:
                 continue
             turn = ("t", shut[0].rsplit(".", 1)[1].lower(), shut[1], shut[3])
-            one(start, entry, case, tuple(sorted(more | {turn}))) or one(start, entry, case, (*given, turn))
+            if one(start, entry, case, tuple(sorted(more | {turn}))) or one(start, entry, case, (*given, turn)):
+                continue
+            if thing := self.asked_of(shut[0], shut[1]):
+                one(start, entry, case, tuple(sorted(more | {turn, ("h", *turn[1:3], thing)})))
         runs, tried = self.runs, self.tried
         self.say("asked", len(asked), len(need), runs, tried)
         if need - asked:
@@ -805,6 +908,22 @@ class Asker:
                 continue
         return out
 
+    def asked_of(self, path, at):
+        """An object of the class whose own flag a branch looks at, for where the variable that leads there holds none."""
+        on = self.f.code(path).statements[at].subs[-1]
+        if on.op not in (S.CONTEXT, S.CONTEXT_SILENT):
+            return 0
+        of = on.subs[0]
+        while of.op in (S.CONTEXT, S.CONTEXT_SILENT):
+            of = of.subs[1]
+        if of.op not in (S.LOCAL, S.INSTANCE, S.OUT):
+            return 0
+        try:
+            p = self.t.prop(self.b.named(of.text))
+            return self.another(p["class"]) if p["kind"] == "ObjectProperty" and p["class"] in self.a.class_names else 0
+        except FAULTS:
+            return 0
+
     def closed(self, need, asked):
         """The branches that only ever went one way, each by the call its answer comes from and what it never was."""
         out = []
@@ -828,7 +947,7 @@ class Asker:
 
     def tell_run(self, start, entry, case, seed, got, given=()):
         self.say("run", start.rsplit(".", 1)[1], "" if entry is None else entry, seed, *(f"{where}{quoted(name)}={text}" for where, name, _, _, text in case),
-                 *(f"{what}:{quoted(of)}:{at}={self.t.thing(v) if what == 'g' else 'T' if v else 'F'}" for what, of, at, v in given))
+                 *(f"{what}:{quoted(of)}:{at}={self.t.thing(v) if what in 'gh' else 'T' if v else 'F'}" for what, of, at, v in given))
         self.say("did", *got[2])
         self.say("gave", *got[3])
 
@@ -955,6 +1074,7 @@ class Asker:
         f.fresh()
         f.gifts = {(of, at): v for what, of, at, v in given if what == "g"}
         f.turns = {(of, at): v for what, of, at, v in given if what == "t"}
+        f.holds = {(of, at): v for what, of, at, v in given if what == "h"}
         try:
             size = a.get(function, "UFunction", "ParmsSize")
             parms = a.alloc(max(size, 16), note="parameters")
@@ -1065,14 +1185,22 @@ def missing(classes):
     moving = {up for package in moving for up in cooked.chain(package)}
     # What a class inherits runs as its own.
     own |= {up for up in cooked.packages if cooked.packages[up] is not None}
-    for package in sorted(own):
+    waiting = sorted(own)
+    while waiting:
+        package = waiting.pop()
         if package_file(package).exists():
+            # The functions of a class with nothing but functions run as part of the script that calls them.
+            for lib in {what.split(".")[0] for _, _, places in b.of(package).functions.values() for _, what in places if isinstance(what, str) and what.startswith("/Game/") and ".Default__" in what}:
+                here(lib)
+                if lib not in own and cooked.packages[lib] is not None:
+                    own.add(lib)
+                    waiting.append(lib)
             # Classes, and the lists of names and structs somebody made in the editor, that scripts and variables speak of.
             for _, _, places in b.of(package).functions.values():
                 near.update(what.split(".")[0] for _, what in places if isinstance(what, str) and what.startswith("/Game/") and (what.endswith("_C") or "/E_" in what))
             near.update(of[4].split(".")[0] for variables in b.of(package).variables.values() for of in variables if of[4].startswith("/Game/"))
             # And the classes a class's own values name: what it spawns, wears and hits with.
-            near.update(class_package(r) for r in cooked.packages[package]["refs"] if re.match(r"\w*GeneratedClass'|UserDefined|Curve", r))
+            near.update(class_package(r) for r in cooked.packages[package]["refs"] if re.match(r"\w*GeneratedClass'|UserDefined|Curve|MaterialParameterCollection", r))
     near.update(path.split(".")[0] for package in moving if package_file(package).exists() for path in animations_named(b, cooked, package))
     near.discard("")
     cooked.read(sorted(near))

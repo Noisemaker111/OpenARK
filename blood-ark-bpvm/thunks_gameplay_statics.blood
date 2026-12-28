@@ -180,7 +180,7 @@ pub fn call_gameplay_statics_thunk(
         "savegametoslot" => .Some(.Bool(true))
 
         // --- Singletons & Players ---
-        "getgamemode" => .Some(.Object(.Some(host.singleton_game_mode)))
+        "getgamemode" => .Some(.Object(if host.lists_nobody && arg_at(args, 0).as_object().is_none() { .None } else { .Some(host.singleton_game_mode) }))
         "getgamestate" => .Some(.Object(if host.lists_nobody && arg_at(args, 0).as_object().is_none() { .None } else { .Some(host.singleton_game_state) }))
         "getgameinstance" => .Some(.Object(.Some(host.singleton_game_instance)))
         "getplayercontroller" => {

@@ -121,7 +121,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     // A sky's own light tables, made once as the client makes them.
     let tables = ts_light_tables(TsAtmosphere {})
     let kinds = ParticleKinds.read()
-    let screen = AskedScreen { package: "", rows: [] }
+    let screen = AskedScreen.of("", [])
     let card = EffectCard.none()
     let poses = PoseFiles.here()
     let game = "${std.sys.Env.var("HOME") ?? ""}/$MATERIAL_FILES"

@@ -122,8 +122,11 @@ signature. The trace marks an omitted register with ~. Both scratch runs must st
 Alongside null pointers the asker tries the receiver or its class when the types fit, and separate storage for
 small values and structures. As with references, those inputs carry the initial value and any changed value
 is part of the answer. It varies scalar references and numeric members too. A comparison with a floating constant
-gets neighbours of the same precision as the instruction. A missing enum width, a stale heap pointer in an
-integer call argument or conflicting results from the same input stop that sample.
+gets neighbours of the same precision as the instruction. A missing enum width or conflicting results from the same input stop that sample.
+If a scalar argument register still holds a pointer into the heap, the asker follows the actual path
+through the callee. A full overwrite or return before any read proves the slot unused on this path.
+Only then can the trace show ~ in that position. A read, an unresolved transfer, a call or an
+unverified stack slot stops the sample instead of recording an address.
 
 For strings, names and arrays the asker also tries a short package name, its path and an object path.
 Pass --skeleton with a local cooked skeleton from tools/pose-files.sh to include the first three bone

@@ -1,8 +1,8 @@
 """Which of ARK's functions the answers about its screens, effects, animations and the wire hang on.
 
-    python client-answers/reached.py <screens|effects|wire|animations> ran [<part of a name>]     every function of the client's list that runs while one is made, played and painted
-    python client-answers/reached.py <screens|effects|wire|animations> without                    does one again with each of them made to do nothing
-    python client-answers/reached.py <screens|effects|wire|animations> write                      writes them down with the answers
+    python client-answers/reached.py <screens|mouse|effects|wire|animations> ran [<part of a name>]     every function of the client's list that runs while one is made, played and painted
+    python client-answers/reached.py <screens|mouse|effects|wire|animations> without                    does one again with each of them made to do nothing
+    python client-answers/reached.py <screens|mouse|effects|wire|animations> write                      writes them down with the answers
 
 Each goes on where it was stopped, from what it keeps in /var/tmp/stock-answers.
 
@@ -34,7 +34,7 @@ class Screens:
     # In how many of those it runs in a function is held to be right: all.
     most = None
 
-    def __init__(self):
+    def __init__(self, **how):
         import screen_questions as q
         self.q, self.placed = q, q.load_placed()
         packages = q.cooked_screens()
@@ -44,7 +44,7 @@ class Screens:
         objects = json.loads(keep.read_text())
         self.screens = {p: objects[q.file_of(p)] for p in packages}
         q.CLASSES = {p.rsplit("/", 1)[1] + "_C": s for p, s in self.screens.items()}
-        self.ark = q.prepare(self.placed, self.screens)
+        self.ark = q.prepare(self.placed, self.screens, **how)
 
     def subjects(self):
         return sorted(self.screens, key=lambda p: len(self.screens[p]["objects"]))
@@ -53,6 +53,36 @@ class Screens:
         q = self.q
         found, _ = q.drawn(self.ark, self.placed, self.screens[package], q.CLASSES, b"")
         return {"SWidget::Paint": [" ".join(map(q.number_text, row)) for row in q.told(json.loads(json.dumps(found)))]}
+
+
+class Mouse(Screens):
+    """The screens with the mouse over them: moved, pressed and let go on up to eight elements of each."""
+    sheets = {f: "mouse.tsv" for f in ("FSlateApplication::OnMouseMove", "FSlateApplication::OnMouseDown", "FSlateApplication::OnMouseUp", "UButton::SlateHandleClicked", "SEditableText::OnFocusLost")}
+    # ARK's application keeps where the mouse was, so each asks a new one.
+    fresh = True
+
+    def __init__(self):
+        super().__init__(mouse=True)
+        import pointer_questions
+        self.pointer = pointer_questions
+        self.q.ARK, self.q.PLACED = self.ark, self.placed
+        self.pointer.SCREENS, self.pointer.APP = self.screens, self.pointer.application(self.ark)
+        self.places = dict.fromkeys(line.split("\t")[1] for line in (HERE / "answers/mouse.tsv").read_text().splitlines() if line.startswith(next(iter(self.sheets)) + "\t"))
+        # What a screen that stands hangs on already needs no mouse to be asked.
+        self.known = {name for sheet in (HERE / "answers").glob("*.tsv") if sheet.name != "mouse.tsv" for line in sheet.read_text().splitlines() if line.startswith("%= ") for name in line.split("\t")[2].split(" ")}
+
+    def subjects(self):
+        return sorted(self.places, key=lambda s: len(self.screens[s.split(" ")[0]]["objects"]))
+
+    def told(self, subject):
+        _, said, _ = self.pointer.session(subject.split(" ")[0])
+        if "stopped" in said:
+            from ark_image import Unanswered
+            raise Unanswered(said["stopped"])
+        said = json.loads(json.dumps(said))
+        # Another way to go is another answer too.
+        right = self.pointer.subject_of(subject.split(" ")[0], said) == subject
+        return {f: [row for _, row in rows] for f, rows in self.pointer.rows_of(said).items()} if right else {}
 
 
 class Effects:
@@ -338,7 +368,7 @@ def try_each():
         took[package] = seconds
         # All that ARK says of it is right in ours: then whatever changes was asked.
         if good.get(package) and all(package in GOOD[f] for f in KIND.sheets if package in ANSWERS[f]):
-            for name in names or ():
+            for name in set(names or ()) - getattr(KIND, "known", set()):
                 runs.setdefault(name, []).append(package)
     tried = {}
     for name, package, how, said, _ in lines_of(WITHOUT):
@@ -381,8 +411,8 @@ if __name__ == "__main__":
     kind, mode, *part = sys.argv[1:]
     KEPT, FORK = Path("/var/tmp/stock-answers"), multiprocessing.get_context("fork")
     RAN, WITHOUT = KEPT / f"reached-{kind}.jsonl", KEPT / f"without-{kind}.jsonl"
-    PROCESSES = 2 if kind == "screens" else os.cpu_count()
-    KIND = {"screens": Screens, "effects": Effects, "wire": Wire, "animations": Animations}[kind]()
+    PROCESSES = 2 if kind in ("screens", "mouse") else os.cpu_count()
+    KIND = {"screens": Screens, "mouse": Mouse, "effects": Effects, "wire": Wire, "animations": Animations}[kind]()
     from ark_image import Unanswered
     PLACES = places(KIND.ark)
     if mode == "ran":
@@ -393,7 +423,7 @@ if __name__ == "__main__":
                 PLACES = {rva: names for rva, names in PLACES.items() if name not in names}
         jobs = [p for p in KIND.subjects() if p not in done and (not part or re.search(part[0], p))]
         print(len(jobs), "to run", flush=True)
-        with FORK.Pool(PROCESSES) as pool, RAN.open("a") as f:
+        with FORK.Pool(PROCESSES, maxtasksperchild=1 if getattr(KIND, "fresh", False) else None) as pool, RAN.open("a") as f:
             for r in pool.imap_unordered(ran, jobs):
                 print(json.dumps(r), file=f, flush=True)
         sys.exit()
