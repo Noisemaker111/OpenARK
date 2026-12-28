@@ -1,0 +1,415 @@
+/// Puts a world in this process the way the server would, with the game's functions at their own addresses, and runs a
+/// mod's library in it.
+namespace openark_mod_check
+
+@repr(C, nopad) @derive(Copy)
+pub struct Code { priv _b: u8 }
+
+/// The answers a library reaches by address. Their work is in `engine_answers.blood`.
+pub extern service Answers {
+    @c_symbol("omc_free") fn free_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_realloc") fn realloc_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_name") fn name_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_weak_get") fn weak_get_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_weak_put") fn weak_put_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_world") fn world_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_run") fn run_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_run_text") fn run_text_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_find") fn find_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_load") fn load_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_destroy") fn destroy_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_remove_item") fn remove_item_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_exec") fn exec_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_clock") fn clock_() -> std.ffi.CFn<Code>
+    @c_symbol("omc_unknown") fn unknown_() -> std.ffi.CFn<Code>
+}
+
+/// The time of day on the stage, in billionths of a second.
+priv const CLOCK_AT: u64 = STAGE_AT + 8
+
+priv fn set_clock(g: Game) needs { std.Unsafe } { put64(CLOCK_AT, ((g.clock + g.time - g.started) * 1_000.0).to_u64() * 1_000_000) }
+
+priv fn game() -> Game needs { std.Unsafe } { std.hot.box_take<Game>(get64(STAGE_AT)) }
+priv fn keep(move g: Game) needs { std.Unsafe } { std.hot.box_put<Game>(get64(STAGE_AT), move g) }
+
+@c_fn("omc_free")
+pub fn omc_free(_at: u64) {}
+
+@c_fn("omc_realloc")
+pub fn omc_realloc(old: u64, size: u64, _align: u32) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let at = if size == 0 { 0 } else { g.heap.grow(old, size) }
+        keep(move g)
+        at
+    }
+}
+
+/// FName::FName(const char*).
+@c_fn("omc_name")
+pub fn omc_name(out: u64, text: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        let b = std.bytes.Bytes.new()
+        let i = 0u64
+        while get8(text + i) != 0 { b.push_byte(get8(text + i)); i += 1 }
+        g.put_name(out, b.to_str() ?? "")
+        keep(move g)
+    }
+}
+
+@c_fn("omc_weak_get")
+pub fn omc_weak_get(weak: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let to = g.weak_at(weak)
+        keep(move g)
+        to
+    }
+}
+
+@c_fn("omc_weak_put")
+pub fn omc_weak_put(weak: u64, object: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.put_weak(weak, object)
+        keep(move g)
+    }
+}
+
+@c_fn("omc_world")
+pub fn omc_world(_of: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let at = g.world
+        keep(move g)
+        at
+    }
+}
+
+@c_fn("omc_run")
+pub fn omc_run(object: u64, function: u64, block: u64) { provide { std.Unsafe } { provide { Jump } { run_function(object, function, block) } } }
+
+/// Where a function's record says its code is: here, or in a library that has put itself in between.
+priv const FUNCTION_CODE: u64 = 0xa8
+
+priv fn run_function(object: u64, function: u64, block: u64) needs { Jump, std.Unsafe } {
+    let g = game()
+    let code = get64(function + FUNCTION_CODE)
+    if code == g.own_code {
+        g.run(object, function, block)
+        keep(move g)
+        return
+    }
+    let frame = g.heap.take(0x80)
+    put64(frame + 0x10, function)
+    put64(frame + 0x18, object)
+    put64(frame + 0x28, block)
+    keep(move g)
+    Jump.hook(code, object, frame, block)
+}
+
+/// A function's own code, called by a library that stood in between.
+@c_fn("omc_exec")
+pub fn omc_exec(object: u64, frame: u64, _result: u64) {
+    provide { std.Unsafe } {
+        let g = game()
+        g.run(object, get64(frame + 0x10), get64(frame + 0x28))
+        keep(move g)
+    }
+}
+
+/// clock_gettime: the time of day at the start and the game's time since, so half a minute of play takes no time.
+@c_fn("omc_clock")
+pub fn omc_clock(which: i32, out: u64) -> i32 {
+    provide { std.Unsafe } {
+        // the library's own threads ask too, so this never touches the game itself
+        let now = get64(CLOCK_AT)
+        let whole = now / 1_000_000_000
+        put64(out, if which == 0 { whole } else { whole % 100_000_000 })
+        put64(out + 8, now % 1_000_000_000)
+        0
+    }
+}
+
+@c_fn("omc_run_text")
+pub fn omc_run_text(object: u64, text: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let ok = g.run_text(object, text_at(text, 100_000))
+        keep(move g)
+        if ok { 1 } else { 0 }
+    }
+}
+
+/// StaticFindObject: what is loaded already.
+@c_fn("omc_find")
+pub fn omc_find(_base: u64, _outer: u64, text: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let name = class_in_path(text_at(text, 1000))
+        let at = if g.knows(name) { g.class_at(name, "") } else { 0 }
+        keep(move g)
+        at
+    }
+}
+
+/// StaticLoadClass: only a class the world here has a use for is on disk.
+@c_fn("omc_load")
+pub fn omc_load(_base: u64, _outer: u64, text: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let path = text_at(text, 1000)
+        let name = class_in_path(path)
+        let at = if g.knows(name) && (g.paths.lookup(name) ?? path) == path { g.class_at(path, "") } else { 0 }
+        keep(move g)
+        at
+    }
+}
+
+@c_fn("omc_destroy")
+pub fn omc_destroy(_world: u64, actor: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        g.destroy(actor)
+        keep(move g)
+        1
+    }
+}
+
+@c_fn("omc_remove_item")
+pub fn omc_remove_item(inventory: u64, id: u64, _drop: u64, _second: u64, force: u64, force_worn: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let done = g.remove_from(inventory, get32(id), get32(id + 4), force & 255 != 0, force_worn & 255 != 0)
+        keep(move g)
+        if done { 1 } else { 0 }
+    }
+}
+
+/// Called in place of a function nobody answers for.
+@c_fn("omc_unknown")
+pub fn omc_unknown(which: u64) -> u64 {
+    provide { std.Unsafe } {
+        let g = game()
+        let name = if which < VTABLE_SLOTS { "slot $which of an object's own functions" } else { "the function at $which" }
+        for f in g.addresses { if f.at == which { name = f.name.clone() } }
+        g.note_unknown(name)
+        keep(move g)
+        0
+    }
+}
+
+priv const VTABLE_SLOTS: u64 = 1024
+
+/// One of the program's functions: what a mod's library calls it, where it is, and how it begins.
+pub struct ProgramFunction { pub name: str, pub at: u64, pub first_bytes: Vec<u8> }
+
+/// Every address a library has written down, from its sources.
+pub fn read_addresses(source: str, mut out: Vec<ProgramFunction>) {
+    let starts: Map<str, Vec<u8>> = Map.new()
+    let from = out.len()
+    for part in source.split("const ") {
+        let colon = part.find(":") catch { NotFound => continue }
+        let name = part[0..colon].clone()
+        let equals = part.find("=") catch { NotFound => continue }
+        let end = part.find(";") catch { NotFound => continue }
+        if equals > end || equals < colon { continue }
+        let value = part[equals + 1..end].trim().clone()
+        if part[colon..equals].contains("usize") && value.starts_with("0x") && !value.contains(" ") {
+            let at = hex(value)
+            if at >= PROGRAM_START && at < 0x580_0000 { out.push(ProgramFunction { name: move name, at, first_bytes: [] }) }
+        } else if part[colon..equals].contains("[u8]") && name.ends_with("_PROLOGUE") {
+            let open = value.find("[") ?? 0
+            let bytes: Vec<u8> = []
+            let list = value[open + 1..value.len()].clone()
+            for word in list.split(",") { let digits = word.trim()
+                if digits.len() >= 4 && digits.starts_with("0x") { bytes.push((hex(digits[0..4]) & 255).to_u8()) } }
+            starts.insert(name[0..name.len() - 9].clone(), move bytes)
+        }
+    }
+    for i in from..out.len() { if starts.lookup(out[i].name) is .Some(b) { out[i].first_bytes = b } }
+}
+
+/// Writes each function at its address: its real first bytes, then the way to its answer.
+priv fn Game.place_functions(mut g: Game) needs { std.Unsafe, Answers } {
+    let answers: Map<str, u64> = Map.new()
+    answers.insert("FMEMORY_FREE", Answers.free_().raw())
+    answers.insert("FMEMORY_REALLOC", Answers.realloc_().raw())
+    answers.insert("WEAK_PTR_ASSIGN", Answers.weak_put_().raw())
+    answers.insert("PROCESS_EVENT", Answers.run_().raw())
+    answers.insert("CALL_BY_NAME", Answers.run_text_().raw())
+    answers.insert("STATIC_FIND_OBJECT", Answers.find_().raw())
+    answers.insert("STATIC_LOAD_CLASS", Answers.load_().raw())
+    answers.insert("DESTROY_ACTOR", Answers.destroy_().raw())
+    answers.insert("PRIMAL_INV_REMOVE_ITEM", Answers.remove_item_().raw())
+    let unknown = Answers.unknown_().raw()
+    // Some addresses are places inside a function, close to the start of another: the ones answered are written last.
+    for turn in 0..3 {
+        for f in g.addresses {
+            let answered = answers.contains(f.name)
+            if turn != (if answered { 2 } else if f.first_bytes.is_empty() { 0 } else { 1 }) { continue }
+            let start = start_and_undo(f.first_bytes)
+            write_at(f.at, start)
+            write_at(f.at + start.len(), if answers.lookup(f.name) is .Some(to) { go_to(to) } else { go_to_with(unknown, f.at) })
+        }
+    }
+    // three small functions have no frame to undo: each goes on from where its first bytes lead
+    for f in g.addresses {
+        let end = f.at + f.first_bytes.len()
+        if f.name == "WEAK_PTR_GET" {
+            write_at(end, go_to(Answers.weak_get_().raw()))
+            write_at(end + 0x60, go_to(Answers.weak_get_().raw()))
+        }
+        if f.name == "GET_GAME_WORLD" { write_at(end + 9, go_to(Answers.world_().raw())) }
+        if f.name == "FNAME_INIT_ANSI" { write_at(end, go_to(Answers.name_().raw())) }
+    }
+    g.vtable = g.heap.take(VTABLE_SLOTS * 8)
+    for i in 0..VTABLE_SLOTS {
+        let code = if i == 34 { go_to(Answers.world_().raw()) } else { go_to_with(unknown, i) }
+        let at = g.code.here()
+        g.code.write(code)
+        put64(g.vtable + i * 8, at)
+    }
+    g.own_code = g.code.here()
+    g.code.write(go_to(Answers.exec_().raw()))
+    for f in g.addresses { if f.name == "PROCESS_EVENT" { put64(g.vtable + 61 * 8, f.at) } }
+}
+
+priv fn write_at(at: u64, bytes: Vec<u8>) needs { std.Unsafe } { for i in 0..bytes.len() { put8(at + i, bytes[i]) } }
+
+/// The world around a scene's objects: the level they stand in, the game's rules, and one player awake in it, in the
+/// body of survivor `player` of the scene.
+priv fn Game.build_world(mut g: Game, scene: Scene, player: u64) -> Map<u64, u64> needs { std.Unsafe } {
+    g.time = scene.time
+    g.started = scene.time
+    g.world = g.make("World", "TheIsland", 0)
+    let level = g.make("Level", "PersistentLevel", g.world)
+    put64(g.world + 0xf8, level)
+    g.put_list(g.world + 0x270, [level])
+    put64(g.world + 0xad0, std.f64.to_bits(scene.time))
+    let made = g.load(scene)
+    let settings = g.make("PrimalWorldSettings", "PrimalWorldSettings_0", 0)
+    let actors: Vec<u64> = [settings]
+    for o in scene.objects {
+        if o.place.len() != 6 { continue }
+        if made.lookup(o.number) is .Some(at) { actors.push(at) }
+    }
+    g.put_list(level + LEVEL_ACTORS, actors)
+    let body = made.lookup(player) ?? 0
+    let mode = g.make("ShooterGameMode", "TestGameMode_C_0", 0)
+    let state = g.make("ShooterGameState", "ShooterGameState_0", 0)
+    let who = g.make("ShooterPlayerState", "ShooterPlayerState_0", 0)
+    let controller = g.make("ShooterPlayerController", "ShooterPlayerController_0", 0)
+    g.game_mode = mode
+    g.controller = controller
+    put64(g.world + 0x250, mode)
+    put64(g.world + 0x128, state)
+    g.set_pointer(mode, "GameState", state)
+    // AShooterGameMode::AShooterGameMode
+    g.set(mode, "UseCorpseLifeSpanMultiplier", "1.0")
+    g.set_list(state, "PlayerArray", [who])
+    g.set(state, "NetworkTime", "${scene.time}")
+    g.set_pointer(who, "Owner", controller)
+    g.set_pointer(controller, "PlayerState", who)
+    g.set_pointer(controller, "Pawn", body)
+    g.set_pointer(controller, "Character", body)
+    g.set_pointer(body, "Controller", controller)
+    g.set(body, "bIsSleeping", "false")
+    for (field, from) in [("TargetingTeam", "TargetingTeam"), ("PlayerName", "PlayerName"), ("TribeName", "TribeName")] {
+        if g.slot(g.class_of(body), from) is .Some(s) { g.set(who, field, g.text_of(body + s.at, s)) }
+    }
+    if g.slot(g.class_of(body), "LinkedPlayerDataID") is .Some(s) { g.set(controller, "LinkedPlayerID", g.text_of(body + s.at, s)) }
+    // the survivor's own record and tribe, as the save has them on the body
+    g.set(controller, "TargetingTeam", g.value_in(body, "TargetingTeam"))
+    if g.slot("ShooterPlayerState", "MyPlayerDataStruct") is .Some(own) {
+        if g.slot(g.class_of(body), "LinkedPlayerDataID") is .Some(s) { put64(who + own.at, get64(body + s.at)) }
+        g.put_string(who + own.at + g.place_in_struct("PrimalPlayerDataStruct", "PlayerName"), g.value_in(body, "PlayerName"))
+    }
+    let tribe_name = g.value_in(body, "TribeName")
+    if !tribe_name.is_empty() && g.slot("ShooterPlayerState", "MyTribeData") is .Some(tribe) {
+        g.put_string(who + tribe.at, tribe_name)
+        put32(who + tribe.at + g.place_in_struct("TribeData", "TribeID"), (std.num.parse_u64(g.value_in(body, "TargetingTeam")) ?? 0).to_u32())
+    }
+    let engine = g.make("ShooterEngine", "ShooterEngine_0", 0)
+    put64(0x599_58f8, engine)
+    made
+}
+
+/// A library loaded in its world, ready to be told what a player does.
+pub struct Stage { priv tick_at: u64, priv command_at: u64, priv dir: str, pub made: Map<u64, u64> }
+
+pub fn open_stage(library: str, dir: str, fields: str, defaults: Scene, addresses: Vec<ProgramFunction>, scene: Scene, player: u64) -> Stage needs { Machine, Answers, std.Unsafe, std.mem.Arena, std.sys.Fs } fails { StageError } {
+    if !map_program() { fail StageError { why: "the game's addresses are taken in this process" } }
+    let g = Game.new(read_fields(fields))
+    // always the same time of day, so the same check gives the same answer
+    g.clock = 1_790_000_000.0
+    g.addresses = addresses.clone()
+    g.place_functions()
+    for c in defaults.classes { g.native.insert(c.name.clone(), c.values.clone()) }
+    g.start_records()
+    let made = g.build_world(scene, player)
+    let game_box = std.hot.box_new<Game>(move g)
+    put64(STAGE_AT, game_box)
+    let g = game()
+    set_clock(g)
+    keep(move g)
+    let at = Machine.dlopen(std.ffi.CStr.from_str(library) catch { std.Malformed { .. } => fail StageError { why: "a name with a zero in it" } }, 2)
+    if at == 0 { fail StageError { why: "the library does not load: ${c_text(Machine.dlerror())}" } }
+    let tick_at = Machine.dlsym(at, c"livemods_tick_v2")
+    let command_at = Machine.dlsym(at, c"livemods_command_v2")
+    if tick_at == 0 || command_at == 0 { fail StageError { why: "the library is not a set of live mods" } }
+    let maps = std.sys.Fs.read_text("/proc/self/maps") catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
+    let base = loaded_at(maps, library)
+    if base == 0 || !redirect(base, "clock_gettime", Answers.clock_().raw()) { fail StageError { why: "the library's clock cannot be set" } }
+    Stage { tick_at, command_at, dir: dir.clone(), made: move made }
+}
+
+pub struct StageError { pub why: str }
+
+priv fn c_text(at: u64) -> str needs { std.Unsafe } {
+    let b = std.bytes.Bytes.new()
+    let i = 0u64
+    while at != 0 && get8(at + i) != 0 { b.push_byte(get8(at + i)); i += 1 }
+    b.to_str() ?? ""
+}
+
+/// One tick of the server's game mode, `seconds` of the game's time after the last.
+pub fn Stage.tick(s: Stage, seconds: f64) needs { Jump, std.Unsafe, std.mem.Arena } {
+    let g = game()
+    g.time += seconds
+    set_clock(g)
+    put64(g.world + 0xad0, std.f64.to_bits(g.time))
+    put64(0x593_8be8, get64(0x593_8be8) + 1)
+    let mode = g.game_mode
+    keep(move g)
+    Jump.tick(s.tick_at, std.ffi.CStr.from_str(s.dir) catch { std.Malformed { .. } => return }, mode)
+}
+
+/// The player's game sends a line to the server.
+pub fn Stage.say(s: Stage, line: str) -> bool needs { Jump, std.Unsafe } {
+    let g = game()
+    let text = g.heap.take(16)
+    g.put_string(text, line)
+    let who = g.controller
+    keep(move g)
+    Jump.command(s.command_at, who, text)
+}
+
+/// Looks at the game as it is now.
+pub fn Stage.with<T>(s: Stage, f: (mut Game) -> T) -> T needs { std.Unsafe } {
+    let g = game()
+    let out = f(mut g)
+    keep(move g)
+    out
+}
+
+/// A player's game asks the server to run one of its functions, `Name value value...`, on `object`.
+pub fn Stage.ask(s: Stage, object: u64, line: str) -> bool needs { Jump, std.Unsafe } {
+    let g = game()
+    let call = g.read_call(object, line)
+    keep(move g)
+    let .Some((function, block)) = call else { return false }
+    run_function(object, function, block)
+    true
+}
