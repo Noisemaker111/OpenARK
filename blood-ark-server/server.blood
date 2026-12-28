@@ -300,6 +300,8 @@ pub struct ArkServer {
     /// Cooked damage, repair and decay rules per structure kind, and swing damage per item kind.
     pub structure_profiles: Vec<Option<StructureProfile>>
     pub weapon_damage: Vec<Option<WeaponDamage>>
+    /// Per species id, what its cooked damage adjusters do to a survivor's hit.
+    pub creature_adjusters: Vec<Vec<CreatureAdjuster>>
     pub ranged: RangedState
     pub paint: PaintState
     pub charges: ChargeState
@@ -581,6 +583,7 @@ pub fn ArkServer.new(
         dino_registry: DinoRegistry.empty(),
         structure_profiles: Vec.new<Option<StructureProfile>>(),
         weapon_damage: Vec.new<Option<WeaponDamage>>(),
+        creature_adjusters: Vec.new<Vec<CreatureAdjuster>>(),
         ranged: RangedState.new(),
         paint: PaintState.new(),
         charges: ChargeState.new(),

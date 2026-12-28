@@ -255,6 +255,10 @@ priv fn sea_fixed_cb(rows: [f32]) -> u64 needs { WgpuFfi } {
     b
 }
 
+/// The scene colour as translucent materials are handed it: the fourth root of a tenth of it.
+pub const SEA_SCENE_FS: str =
+    "@group(0) @binding(0) var scene: texture_2d<f32>;\n@fragment fn fs_sea_scene(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> { let c = textureLoad(scene, vec2<i32>(at.xy), 0); return vec4<f32>(pow(clamp(c.rgb * 0.1, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(0.25)), c.a); }\n"
+
 /// Everything the pass needs that does not change with the frame; says what is missing, or nothing.
 /// @derived BP_IslandWaterPlane_C (theislandsubmaps/theisland.umap)
 priv fn sea_build(mut st: GpuSea, root: str, pvs_h: [u64]) -> str needs { std.sys.Env, std.sys.Fs, WgpuFfi } {
@@ -299,12 +303,11 @@ priv fn sea_build(mut st: GpuSea, root: str, pvs_h: [u64]) -> str needs { std.sy
     if st.pipe == 0u64 { return "its pipeline is refused" }
 
     // The scene colour is handed to translucent materials as the fourth root of a tenth of it.
-    let copy_wgsl = "@group(0) @binding(0) var scene: texture_2d<f32>;\n@fragment fn fs_sea_scene(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> { let c = textureLoad(scene, vec2<i32>(at.xy), 0); return vec4<f32>(pow(clamp(c.rgb * 0.1, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(0.25)), c.a); }\n"
     let cl = std.bytes.Bytes.with_capacity(24u64)
     wgpu_bgl_push_tex(mut cl, 0u32, WGPU_STAGE_FRAGMENT, WGPU_BGL_TEX_FLOAT, WGPU_VDIM_2D)
     st.copy_bgl = WgpuFfi.create_bgl(cl.view_of())
     st.copy_pipe = pv_make_fs_pipe(wgpu_create_pipeline_layout_2(st.copy_bgl, pvs_h[11u64]), pvs_h[6u64], "vs_screen_dxbc",
-        wgpu_create_shader_str(copy_wgsl), "fs_sea_scene", 32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
+        wgpu_create_shader_str(SEA_SCENE_FS), "fs_sea_scene", 32u32, 2u32, WGPU_FMT_RGBA16_FLOAT, WGPU_WRITE_ALL, false, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32)
     if st.copy_pipe == 0u64 { return "the scene copy's pipeline is refused" }
 
     let (x, y, z) = place.at

@@ -1,0 +1,1143 @@
+/// Every networked call of ARK's own classes, as a running stock server numbers them, and the structs they carry.
+/// Written by `bun tools/gen-stock-calls.ts` from ARK's own tables and registrations: change that, not this.
+namespace blood_ark_server
+
+/// The fields of a struct parameter, in wire order.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromProperty_r (0x02665590) by offset, each struct's Z_Construct_UScriptStruct
+pub fn listed_struct_fields(index: u32) -> str {
+    match index {
+        0u32 => "X:Int16 Y:Int16 Z:Int16 W:Int16" // FPlane
+        1u32 => "B:Byte G:Byte R:Byte A:Byte" // FColor
+        2u32 => "BaseResourceRequirement:PackedFloat ResourceItemType:PackedObject bCraftingRequireExactResourceType:BoolWord" // FCraftingResourceRequirement
+        3u32 => "PlayerName:Str PlayerSteamName:Str PlayerID:UInt64 TribeName:Str TargetingTeamID:UInt64" // FAlivePlayerDataInfo
+        4u32 => "PlayerName:Str TribeName:Str TargetingTeam:UInt32 PlayerID:UInt64 Location:Vector" // FAliveNameAndLocation
+        5u32 => "PlayerName:Str PlayerSteamName:Str SteamID:Str LinkedPlayerID:Int64 IsHost:Bool" // FAdminPlayerDataInfo
+        6u32 => "MaxStructuresInRange:Str DifficultyOffset:Str GlobalVoiceChat:Str ProximityChat:Str NoTributeDownloads:Str AllowThirdPersonPlayer:Str AlwaysNotifyPlayerLeft:Str DontAlwaysNotifyPlayerJoined:Str ServerHardcore:Str ServerPVE:Str ServerCrosshair:Str ServerForceNoHUD:Str ShowMapPlayerLocation:Str ServerPassword:Str ServerAdminPassword:Str SpectatorPassword:Str DayCycleSpeedScale:Str DayTimeSpeedScale:Str NightTimeSpeedScale:Str DinoDamageMultiplier:Str PlayerDamageMultiplier:Str StructureDamageMultiplier:Str PlayerResistanceMultiplier:Str DinoResistanceMultiplier:Str StructureResistanceMultiplier:Str XPMultiplier:Str TamingSpeedMultiplier:Str HarvestAmountMultiplier:Str PlayerCharacterWaterDrainMultiplier:Str PlayerCharacterFoodDrainMultiplier:Str DinoCharacterFoodDrainMultiplier:Str PlayerCharacterStaminaDrainMultiplier:Str DinoCharacterStaminaDrainMultiplier:Str PlayerCharacterHealthRecoveryMultiplier:Str DinoCharacterHealthRecoveryMultiplier:Str DinoCountMultiplier:Str HarvestHealthMultiplier:Str PvEStructureDecayPeriodMultiplier:Str ResourcesRespawnPeriodMultiplier:Str EnablePvPGamma:Str DisableStructureDecayPvE:Str AllowFlyerCarryPvE:Str" // FServerOptions
+        7u32 => "TribeName:Str LastNameChangeTime:Double OwnerPlayerDataID:UInt32 TribeID:Int32 MembersPlayerName:[Str] MembersPlayerDataID:[UInt32] MembersRankGroups:[Byte] SlotFreedTime:[Double] TribeAdmins:[UInt32] TribeAlliances:[@TribeAlliance] bSetGovernment:Bool TribeGovernment:@TribeGovernment TribeWars:[@TribeWar] TribeRankGroups:[@TribeRankGroup] NumTribeDinos:Int32 LastMergedTime:Double" // FTribeData
+        8u32 => "bIsFemale:Bool PlayerCharacterName:Str PlayerSpawnRegionIndex:Int32" // FPrimalPlayerCharacterConfigStruct
+        9u32 => "Rep_PingID:Byte Rep_PingedLocation:Vector Rep_PingedComponent:Object Rep_PingedByPlayerID:UInt32 Rep_PingedByPlayerChar:Object" // FReplicatePingData
+        10u32 => "DataSetName:Name ListNames:[Name] ListStrings:[Str] ListInts:[Int32] ListFloats:[Float] ListObjects:[Object] ListActors:[Object]" // FDataSet
+        11u32 => "FloorStructure:Object StructuresOnFloor:[Object]" // FStructuresOnFloor
+        12u32 => "MissionTag:Name PlayerNetId:Str TribeId:Int32 TimestampUtc:Double FloatValue:Float IntValue:Int32 NameValue:Name StringValue:Str" // FLeaderboardRow
+        13u32 => "CustomDataName:Name CustomDataStrings:[Str] CustomDataFloats:[Float] CustomDataObjects:[Object] CustomDataClasses:[Object] CustomDataNames:[Name] CustomDataDoubles:@CustomItemDoubles" // FCustomItemData
+        14u32 => "Doubles:[Double]" // FCustomItemDoubles
+        15u32 => "ByteArrays:[@CustomItemByteArray]" // FCustomItemByteArrays
+        16u32 => "Bytes:[Byte]" // FCustomItemByteArray
+        17u32 => "InventoryComp:Object ItemId:@ItemNetId ColorCode:Byte X:Float Y:Float" // FPaintItem
+        18u32 => "Rotation:@Quat Translation:Vector Scale3D:Vector" // FTransform
+        19u32 => "X:Float Y:Float Z:Float" // FQuat
+        20u32 => "coord1:Int32 coord2:Int32 name:Str bOverrideMarkerTextColor:Bool OverrideMarkerTextColor:@Color coord1f:Float coord2f:Float" // FPrimalMapMarkerEntryData
+        21u32 => "Impulse:Float OriginalDamage:Float InstanceBodyIndex:Int32 DamageTypeClass:Object" // FDamageEvent
+        22u32 => "Impulse:Float OriginalDamage:Float InstanceBodyIndex:Int32 DamageTypeClass:Object ShotDirection:VectorNormal HitInfo:@HitResult" // FPointDamageEvent
+        23u32 => "Impulse:Float OriginalDamage:Float InstanceBodyIndex:Int32 DamageTypeClass:Object Params:@RadialDamageParams Origin:Vector ComponentHits:[@HitResult]" // FRadialDamageEvent
+        24u32 => "MinimumDamage:Float InnerRadius:Float OuterRadius:Float DamageFalloff:Float" // FRadialDamageParams
+        25u32 => "TransName:Str TransLocation:Vector Frequency:Float DrawingColor:@Color" // FTransponderInfo
+        26u32 => "TeamNum:Int32 PartyLeader:UniqueNetId PartyMembers:[@PlayerReservation]" // FPartyReservation
+        27u32 => "UniqueId:UniqueNetId ValidationStr:Str ElapsedTime:Float" // FPlayerReservation
+        _ => ""
+    }
+}
+
+/// The number `listed_struct_fields` knows a struct by.
+/// @derived ShooterGameServer.pdb UScriptStruct names
+pub fn listed_struct_index(name: str) -> Option<u32> {
+    match name {
+        "Plane" => .Some(0u32)
+        "Color" => .Some(1u32)
+        "CraftingResourceRequirement" => .Some(2u32)
+        "AlivePlayerDataInfo" => .Some(3u32)
+        "AliveNameAndLocation" => .Some(4u32)
+        "AdminPlayerDataInfo" => .Some(5u32)
+        "ServerOptions" => .Some(6u32)
+        "TribeData" => .Some(7u32)
+        "PrimalPlayerCharacterConfigStruct" => .Some(8u32)
+        "ReplicatePingData" => .Some(9u32)
+        "DataSet" => .Some(10u32)
+        "StructuresOnFloor" => .Some(11u32)
+        "LeaderboardRow" => .Some(12u32)
+        "CustomItemData" => .Some(13u32)
+        "CustomItemDoubles" => .Some(14u32)
+        "CustomItemByteArrays" => .Some(15u32)
+        "CustomItemByteArray" => .Some(16u32)
+        "PaintItem" => .Some(17u32)
+        "Transform" => .Some(18u32)
+        "Quat" => .Some(19u32)
+        "PrimalMapMarkerEntryData" => .Some(20u32)
+        "DamageEvent" => .Some(21u32)
+        "PointDamageEvent" => .Some(22u32)
+        "RadialDamageEvent" => .Some(23u32)
+        "RadialDamageParams" => .Some(24u32)
+        "TransponderInfo" => .Some(25u32)
+        "PartyReservation" => .Some(26u32)
+        "PlayerReservation" => .Some(27u32)
+        _ => .None
+    }
+}
+
+/// Every call a class has of its own and from its parents.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200)
+pub fn add_listed_calls(mut c: ClassNetCache, class_name: str) {
+    if class_name == "Actor" { add_actor_calls(mut c) }
+    if class_name == "Controller" { add_actor_calls(mut c); add_controller_calls(mut c) }
+    if class_name == "PlayerController" { add_actor_calls(mut c); add_controller_calls(mut c); add_player_controller_calls(mut c) }
+    if class_name == "PrimalInventoryComponent" { add_primal_inventory_component_calls(mut c) }
+    if class_name == "Info" { add_actor_calls(mut c) }
+    if class_name == "PlayerState" { add_actor_calls(mut c) }
+    if class_name == "ShooterPlayerState" { add_actor_calls(mut c); add_shooter_player_state_calls(mut c) }
+    if class_name == "ShooterPlayerController" { add_actor_calls(mut c); add_controller_calls(mut c); add_player_controller_calls(mut c); add_base_player_controller_calls(mut c); add_shooter_player_controller_calls(mut c) }
+    if class_name == "BasePlayerController" { add_actor_calls(mut c); add_controller_calls(mut c); add_player_controller_calls(mut c); add_base_player_controller_calls(mut c) }
+    if class_name == "DayCycleManager" { add_actor_calls(mut c) }
+    if class_name == "PrimalStructure" { add_actor_calls(mut c); add_primal_targetable_actor_calls(mut c); add_primal_structure_calls(mut c) }
+    if class_name == "PrimalTargetableActor" { add_actor_calls(mut c); add_primal_targetable_actor_calls(mut c) }
+    if class_name == "Pawn" { add_actor_calls(mut c) }
+    if class_name == "Character" { add_actor_calls(mut c); add_character_calls(mut c) }
+    if class_name == "PrimalCharacter" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c) }
+    if class_name == "PrimalDinoCharacter" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_primal_dino_character_calls(mut c) }
+    if class_name == "ShooterCharacter" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_shooter_character_calls(mut c) }
+    if class_name == "PrimalCharacterStatusComponent" { add_primal_character_status_component_calls(mut c) }
+    if class_name == "WorldSettings" { add_actor_calls(mut c) }
+    if class_name == "PrimalWorldSettings" { add_actor_calls(mut c) }
+    if class_name == "CharacterMovementComponent" { add_character_movement_component_calls(mut c) }
+    if class_name == "ShooterCharacterMovement" { add_character_movement_component_calls(mut c) }
+    if class_name == "GameState" { add_actor_calls(mut c) }
+    if class_name == "ShooterGameState" { add_actor_calls(mut c); add_shooter_game_state_calls(mut c) }
+    if class_name == "Dino_Character_BP_C" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_primal_dino_character_calls(mut c) }
+    if class_name == "Dodo_Character_BP_C" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_primal_dino_character_calls(mut c) }
+    if class_name == "PlayerPawnTest_C" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_shooter_character_calls(mut c); add_player_pawn_test_c_calls(mut c) }
+    if class_name == "PlayerPawnTest_Male_C" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_shooter_character_calls(mut c); add_player_pawn_test_c_calls(mut c) }
+    if class_name == "PlayerPawnTest_Child_C" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_shooter_character_calls(mut c); add_player_pawn_test_c_calls(mut c) }
+    if class_name == "PlayerCharacterStatusComponent_BP_C" { add_primal_character_status_component_calls(mut c) }
+    if class_name == "PrimalPlayerStatusComponent" { add_primal_character_status_component_calls(mut c) }
+    if class_name == "PlayerPawnTest_Female_C" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_shooter_character_calls(mut c); add_player_pawn_test_c_calls(mut c) }
+    if class_name == "ShooterWeapon" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c) }
+    if class_name == "ShooterWeapon_Melee" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c) }
+    if class_name == "ShooterWeapon_Climb" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_shooter_weapon_climb_calls(mut c) }
+    if class_name == "ShooterWeapon_FlameThrower" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_shooter_weapon_flame_thrower_calls(mut c) }
+    if class_name == "ShooterWeapon_Activated" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_shooter_weapon_flame_thrower_calls(mut c); add_shooter_weapon_activated_calls(mut c) }
+    if class_name == "ShooterWeapon_ChainSaw" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_shooter_weapon_chain_saw_calls(mut c) }
+    if class_name == "PrimalWeaponGPS" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_primal_weapon_gps_calls(mut c) }
+    if class_name == "ShooterWeapon_Instant" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_shooter_weapon_instant_calls(mut c) }
+    if class_name == "ShooterWeapon_Projectile" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_shooter_weapon_projectile_calls(mut c) }
+    if class_name == "ShooterWeapon_Placer" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_shooter_weapon_placer_calls(mut c) }
+    if class_name == "ShooterWeapon_PlacerTransGPS" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_shooter_weapon_placer_calls(mut c); add_shooter_weapon_placer_trans_gps_calls(mut c) }
+    if class_name == "ShooterWeapon_InstantCharging" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_shooter_weapon_instant_calls(mut c); add_shooter_weapon_instant_charging_calls(mut c) }
+    if class_name == "PrimalWeaponBow" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_shooter_weapon_projectile_calls(mut c); add_primal_weapon_bow_calls(mut c) }
+    if class_name == "PrimalWeaponElectronicBinoculars" { add_actor_calls(mut c); add_shooter_weapon_calls(mut c); add_primal_weapon_electronic_binoculars_calls(mut c) }
+    if class_name == "PrimalStructureItemContainer" { add_actor_calls(mut c); add_primal_targetable_actor_calls(mut c); add_primal_structure_calls(mut c); add_primal_structure_item_container_calls(mut c) }
+    if class_name == "PrimalStructureItemContainer_SupplyCrate" { add_actor_calls(mut c); add_primal_targetable_actor_calls(mut c); add_primal_structure_calls(mut c); add_primal_structure_item_container_calls(mut c) }
+    if class_name == "DroppedItem" { add_actor_calls(mut c) }
+    if class_name == "DroppedItemEgg" { add_actor_calls(mut c) }
+    if class_name == "DroppedItemTorch" { add_actor_calls(mut c) }
+    if class_name == "DroppedItemMission" { add_actor_calls(mut c) }
+    if class_name == "MatineeActor" { add_actor_calls(mut c) }
+    if class_name == "Emitter" { add_actor_calls(mut c) }
+    if class_name == "PrimalEmitterSpawnable" { add_actor_calls(mut c) }
+    if class_name == "PrimalBuff" { add_actor_calls(mut c); add_primal_buff_calls(mut c) }
+    if class_name == "PrimalBuff_Companion" { add_actor_calls(mut c); add_primal_buff_calls(mut c); add_primal_buff_companion_calls(mut c) }
+    if class_name == "PrimalBuff_Grappled" { add_actor_calls(mut c); add_primal_buff_calls(mut c); add_primal_buff_grappled_calls(mut c) }
+    if class_name == "PrimalBuff_MissionData" { add_actor_calls(mut c); add_primal_buff_calls(mut c); add_primal_buff_mission_data_calls(mut c) }
+    if class_name == "MissionType" { add_actor_calls(mut c); add_mission_type_calls(mut c) }
+    if class_name == "PaintingStreamingComponent" { add_painting_streaming_component_calls(mut c) }
+    if class_name == "PrimalDinoStatusComponent" { add_primal_character_status_component_calls(mut c) }
+    if class_name == "PrimalRaft" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_primal_dino_character_calls(mut c) }
+    if class_name == "PrimalShip" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_primal_dino_character_calls(mut c); add_primal_ship_calls(mut c) }
+    if class_name == "PrimalShipAbilityComponent" { add_primal_ship_ability_component_calls(mut c) }
+    if class_name == "PrimalStingerShip" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_primal_dino_character_calls(mut c); add_primal_stinger_ship_calls(mut c) }
+    if class_name == "PrimalStructureSeating" { add_actor_calls(mut c); add_primal_targetable_actor_calls(mut c); add_primal_structure_calls(mut c); add_primal_structure_item_container_calls(mut c) }
+    if class_name == "PrimalStructureTurretBallista" { add_actor_calls(mut c); add_primal_targetable_actor_calls(mut c); add_primal_structure_calls(mut c); add_primal_structure_item_container_calls(mut c); add_primal_structure_turret_ballista_calls(mut c) }
+    if class_name == "PrimalStructureBed" { add_actor_calls(mut c); add_primal_targetable_actor_calls(mut c); add_primal_structure_calls(mut c); add_primal_structure_item_container_calls(mut c) }
+    if class_name == "PrimalStructureTurret" { add_actor_calls(mut c); add_primal_targetable_actor_calls(mut c); add_primal_structure_calls(mut c); add_primal_structure_item_container_calls(mut c) }
+    if class_name == "PrimalStructureDoor" { add_actor_calls(mut c); add_primal_targetable_actor_calls(mut c); add_primal_structure_calls(mut c); add_primal_structure_door_calls(mut c) }
+    if class_name == "PrimalStructureElevatorPlatform" { add_actor_calls(mut c); add_primal_targetable_actor_calls(mut c); add_primal_structure_calls(mut c); add_primal_structure_elevator_platform_calls(mut c) }
+    if class_name == "PrimalWheeledVehicleCharacter" { add_actor_calls(mut c); add_character_calls(mut c); add_primal_character_calls(mut c); add_primal_dino_character_calls(mut c); add_primal_wheeled_vehicle_character_calls(mut c) }
+    if class_name == "OnlineBeacon" { add_actor_calls(mut c) }
+    if class_name == "OnlineBeaconClient" { add_actor_calls(mut c) }
+    if class_name == "PartyBeaconClient" { add_actor_calls(mut c); add_party_beacon_client_calls(mut c) }
+    if class_name == "WheeledVehicleMovementComponent" { add_wheeled_vehicle_movement_component_calls(mut c) }
+}
+
+/// The first index past a class's own fields, which sets how many bits a call's index takes.
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) FieldsBase, field count
+pub fn listed_field_range(class_name: str) -> Option<(u32, u32)> {
+    match class_name {
+        "Actor" => .Some((0u32, 29u32))
+        "Object" => .Some((0u32, 0u32))
+        "Controller" => .Some((29u32, 33u32))
+        "PlayerController" => .Some((33u32, 111u32))
+        "ActorComponent" => .Some((0u32, 2u32))
+        "PrimalInventoryComponent" => .Some((2u32, 16u32))
+        "Info" => .Some((29u32, 29u32))
+        "PlayerState" => .Some((29u32, 40u32))
+        "ShooterPlayerState" => .Some((40u32, 106u32))
+        "ShooterPlayerController" => .Some((117u32, 362u32))
+        "BasePlayerController" => .Some((111u32, 117u32))
+        "SceneComponent" => .Some((2u32, 11u32))
+        "DayCycleManager" => .Some((29u32, 30u32))
+        "PrimalStructure" => .Some((39u32, 73u32))
+        "PrimalTargetableActor" => .Some((29u32, 39u32))
+        "Pawn" => .Some((29u32, 35u32))
+        "Character" => .Some((35u32, 46u32))
+        "PrimalCharacter" => .Some((46u32, 126u32))
+        "PrimalDinoCharacter" => .Some((126u32, 243u32))
+        "ShooterCharacter" => .Some((126u32, 208u32))
+        "PrimalCharacterStatusComponent" => .Some((2u32, 19u32))
+        "WorldSettings" => .Some((29u32, 34u32))
+        "PrimalWorldSettings" => .Some((34u32, 34u32))
+        "CharacterMovementComponent" => .Some((2u32, 16u32))
+        "PawnMovementComponent" => .Some((2u32, 2u32))
+        "NavMovementComponent" => .Some((2u32, 2u32))
+        "MovementComponent" => .Some((2u32, 2u32))
+        "ShooterCharacterMovement" => .Some((16u32, 16u32))
+        "GameState" => .Some((29u32, 34u32))
+        "ShooterGameState" => .Some((34u32, 210u32))
+        "Dino_Character_BP_C" => .Some((243u32, 243u32))
+        "Dodo_Character_BP_C" => .Some((243u32, 243u32))
+        "PlayerPawnTest_C" => .Some((208u32, 222u32))
+        "PlayerPawnTest_Male_C" => .Some((222u32, 222u32))
+        "PlayerPawnTest_Child_C" => .Some((222u32, 222u32))
+        "PlayerCharacterStatusComponent_BP_C" => .Some((19u32, 19u32))
+        "PrimalPlayerStatusComponent" => .Some((19u32, 19u32))
+        "PlayerPawnTest_Female_C" => .Some((222u32, 222u32))
+        "ShooterWeapon" => .Some((29u32, 56u32))
+        "ShooterWeapon_Melee" => .Some((56u32, 56u32))
+        "ShooterWeapon_Climb" => .Some((56u32, 66u32))
+        "ShooterWeapon_FlameThrower" => .Some((56u32, 63u32))
+        "ShooterWeapon_Activated" => .Some((63u32, 68u32))
+        "ShooterWeapon_ChainSaw" => .Some((56u32, 60u32))
+        "PrimalWeaponGPS" => .Some((56u32, 63u32))
+        "ShooterWeapon_Instant" => .Some((56u32, 60u32))
+        "ShooterWeapon_Projectile" => .Some((56u32, 61u32))
+        "ShooterWeapon_Placer" => .Some((56u32, 57u32))
+        "ShooterWeapon_PlacerTransGPS" => .Some((57u32, 60u32))
+        "ShooterWeapon_InstantCharging" => .Some((60u32, 62u32))
+        "PrimalWeaponBow" => .Some((61u32, 63u32))
+        "PrimalWeaponElectronicBinoculars" => .Some((56u32, 58u32))
+        "PrimalStructureItemContainer" => .Some((73u32, 101u32))
+        "PrimalStructureItemContainer_SupplyCrate" => .Some((101u32, 102u32))
+        "DroppedItem" => .Some((29u32, 38u32))
+        "DroppedItemEgg" => .Some((38u32, 40u32))
+        "DroppedItemTorch" => .Some((38u32, 39u32))
+        "DroppedItemMission" => .Some((38u32, 39u32))
+        "MatineeActor" => .Some((29u32, 37u32))
+        "Emitter" => .Some((29u32, 30u32))
+        "PrimalEmitterSpawnable" => .Some((30u32, 30u32))
+        "PrimalBuff" => .Some((30u32, 39u32))
+        "PrimalBuff_Companion" => .Some((39u32, 42u32))
+        "PrimalBuff_Grappled" => .Some((39u32, 48u32))
+        "PrimalBuff_MissionData" => .Some((39u32, 50u32))
+        "MissionType" => .Some((29u32, 36u32))
+        "PaintingStreamingComponent" => .Some((2u32, 5u32))
+        "PrimalDinoStatusComponent" => .Some((19u32, 23u32))
+        "PrimalRaft" => .Some((243u32, 244u32))
+        "PrimalShip" => .Some((244u32, 271u32))
+        "PrimalShipAbilityComponent" => .Some((2u32, 18u32))
+        "PrimalStingerShip" => .Some((243u32, 260u32))
+        "PrimalStructureSeating" => .Some((101u32, 103u32))
+        "PrimalStructureTurretBallista" => .Some((103u32, 112u32))
+        "PrimalStructureBed" => .Some((103u32, 107u32))
+        "PrimalStructureTurret" => .Some((101u32, 109u32))
+        "PrimalStructureDoor" => .Some((73u32, 78u32))
+        "PrimalStructureElevatorPlatform" => .Some((73u32, 81u32))
+        "PrimalWheeledVehicleCharacter" => .Some((243u32, 244u32))
+        "OnlineBeacon" => .Some((29u32, 29u32))
+        "OnlineBeaconClient" => .Some((29u32, 29u32))
+        "PartyBeaconClient" => .Some((29u32, 31u32))
+        "WheeledVehicleMovementComponent" => .Some((2u32, 4u32))
+        _ => .None
+    }
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/Engine.Actor
+fn add_actor_calls(mut c: ClassNetCache) {
+    c.add_rpc(0u32, "ActorPlaySound", 0x04824CC0u32, stock_params("SoundAsset:Object bAttach:Bool BoneName:Name LocOffset:Vector"))
+    c.add_rpc(1u32, "ActorPlaySoundUnreliable", 0x04824C40u32, stock_params("SoundAsset:Object bAttach:Bool BoneName:Name LocOffset:Vector"))
+    c.add_rpc(8u32, "MulticastDrawDebugArrow", 0x00824CC0u32, stock_params("LineStart:Vector LineEnd:Vector ArrowSize:Float LineColor:@LinearColor Duration:Float enableInShipping:Bool"))
+    c.add_rpc(9u32, "MulticastDrawDebugBox", 0x00824CC0u32, stock_params("Center:Vector Extent:Vector LineColor:@LinearColor Rotation:RotatorShort Duration:Float enableInShipping:Bool"))
+    c.add_rpc(10u32, "MulticastDrawDebugCamera", 0x00824CC0u32, stock_params("CameraActor:Object CameraColor:@LinearColor Duration:Float enableInShipping:Bool"))
+    c.add_rpc(11u32, "MulticastDrawDebugCapsule", 0x00824CC0u32, stock_params("Center:Vector HalfHeight:Float Radius:Float Rotation:RotatorShort LineColor:@LinearColor Duration:Float enableInShipping:Bool"))
+    c.add_rpc(12u32, "MulticastDrawDebugCapsuleWithExtents", 0x00824CC0u32, stock_params("Top:Vector Bottom:Vector Radius:Float LineColor:@LinearColor Duration:Float bPersistent:Bool enableInShipping:Bool"))
+    c.add_rpc(13u32, "MulticastDrawDebugCoordinateSystem", 0x00824CC0u32, stock_params("AxisLoc:Vector AxisRot:RotatorShort Scale:Float Duration:Float Thickness:Float enableInShipping:Bool"))
+    c.add_rpc(14u32, "MulticastDrawDebugCylinder", 0x00824CC0u32, stock_params("Start:Vector End:Vector Radius:Float Segments:Int32 LineColor:@LinearColor Duration:Float enableInShipping:Bool"))
+    c.add_rpc(15u32, "MulticastDrawDebugLine", 0x00824CC0u32, stock_params("LineStart:Vector LineEnd:Vector LineColor:@LinearColor Duration:Float Thickness:Float enableInShipping:Bool"))
+    c.add_rpc(16u32, "MulticastDrawDebugLineTraceHitResult", 0x04824CC0u32, stock_params("Hit:@HitResult TraceStart:Vector TraceEnd:Vector StartColor:@LinearColor HitColor:@LinearColor LineThickness:Float HitSize:Float bDrawHitNormal:Bool HitNormalColor:@LinearColor HitNormalLength:Float Duration:Float enableInShipping:Bool"))
+    c.add_rpc(17u32, "MulticastDrawDebugPlane", 0x00824CC0u32, stock_params("PlaneCoordinates:@Plane Location:Vector Size:Float PlaneColor:@LinearColor Duration:Float enableInShipping:Bool"))
+    c.add_rpc(18u32, "MulticastDrawDebugPoint", 0x00824CC0u32, stock_params("Position:Vector Size:Float PointColor:@LinearColor Duration:Float enableInShipping:Bool"))
+    c.add_rpc(19u32, "MulticastDrawDebugSphere", 0x00824CC0u32, stock_params("Center:Vector Radius:Float Segments:Int32 LineColor:@LinearColor Duration:Float enableInShipping:Bool"))
+    c.add_rpc(20u32, "MulticastDrawDebugString", 0x00824CC0u32, stock_params("TextLocation:Vector Text:Str TestBaseActor:Object TextColor:@LinearColor Duration:Float enableInShipping:Bool"))
+    c.add_rpc(21u32, "NetAttachRootComponentTo", 0x00824CC0u32, stock_params("InParent:Object InSocketName:Name RelativeLocation:Vector RelativeRotation:RotatorShort"))
+    c.add_rpc(22u32, "NetDetachRootComponentFromAny", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(24u32, "PropertyServerToClients", 0x00024CC0u32, stock_params("ActorToRep:Object PropertyName:Name ReplicationData:[Byte]"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/Engine.Controller
+fn add_controller_calls(mut c: ClassNetCache) {
+    c.add_rpc(29u32, "ClientSetLocation", 0x01820CC0u32, stock_params("NewLocation:Vector NewRotation:RotatorShort"))
+    c.add_rpc(30u32, "ClientSetRotation", 0x01820CC0u32, stock_params("NewRotation:RotatorShort bResetCamera:Bool"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/Engine.PlayerController
+fn add_player_controller_calls(mut c: ClassNetCache) {
+    c.add_rpc(33u32, "ClientAddTextureStreamingLoc", 0x01820CC1u32, stock_params("InLoc:Vector Duration:Float bOverrideLocation:Bool"))
+    c.add_rpc(34u32, "ClientCancelPendingMapChange", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(35u32, "ClientCapBandwidth", 0x01020CC0u32, stock_params("Cap:Int32"))
+    c.add_rpc(36u32, "ClientClearCameraLensEffects", 0x05020CC0u32, stock_params(""))
+    c.add_rpc(37u32, "ClientCommitMapChange", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(38u32, "ClientEnableNetworkVoice", 0x01020CC0u32, stock_params("bEnable:Bool"))
+    c.add_rpc(39u32, "ClientFlushLevelStreaming", 0x01020CC1u32, stock_params(""))
+    c.add_rpc(40u32, "ClientForceGarbageCollection", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(41u32, "ClientGameEnded", 0x01020CC0u32, stock_params("EndGameFocus:Object bIsWinner:Bool"))
+    c.add_rpc(42u32, "ClientGotoState", 0x01020CC0u32, stock_params("NewState:Name"))
+    c.add_rpc(43u32, "ClientIgnoreLookInput", 0x01020CC0u32, stock_params("bIgnore:Bool"))
+    c.add_rpc(44u32, "ClientIgnoreMoveInput", 0x01020CC0u32, stock_params("bIgnore:Bool"))
+    c.add_rpc(45u32, "ClientMessage", 0x01020CC0u32, stock_params("S:Str Type:Name MsgLifeTime:Float"))
+    c.add_rpc(46u32, "ClientMutePlayer", 0x01020CC0u32, stock_params("PlayerId:UniqueNetId"))
+    c.add_rpc(47u32, "ClientNetGUIDActorDeletion", 0x01820CC0u32, stock_params("TheNetGUID:NetworkGuid"))
+    c.add_rpc(48u32, "ClientNotifyReconnected", 0x01020CC0u32, stock_params("NewPawn:Object"))
+    c.add_rpc(49u32, "ClientNotifyRespawned", 0x01020CC0u32, stock_params("NewPawn:Object IsFirstSpawn:Bool"))
+    c.add_rpc(50u32, "ClientPlayCameraAnim", 0x05820C40u32, stock_params("AnimToPlay:Object Scale:Float Rate:Float BlendInTime:Float BlendOutTime:Float bLoop:Bool bRandomStartTime:Bool Space:Enum4 CustomPlaySpace:RotatorShort"))
+    c.add_rpc(51u32, "ClientPlayCameraShake", 0x05820C40u32, stock_params("Shake:Object Scale:Float PlaySpace:Enum4 UserPlaySpaceRot:RotatorShort Speed:Float bForceUseWorldCameraShakeScale:Bool"))
+    c.add_rpc(52u32, "ClientPlayForceFeedback", 0x05020C40u32, stock_params("ForceFeedbackEffect:Object bLooping:Bool Tag:Name"))
+    c.add_rpc(53u32, "ClientPlaySound", 0x01020C40u32, stock_params("Sound:Object VolumeMultiplier:Float PitchMultiplier:Float"))
+    c.add_rpc(54u32, "ClientPlaySoundAtLocation", 0x01820C40u32, stock_params("Sound:Object Location:Vector VolumeMultiplier:Float PitchMultiplier:Float"))
+    c.add_rpc(55u32, "ClientPrepareMapChange", 0x01020CC0u32, stock_params("LevelName:Name bFirst:Bool bLast:Bool"))
+    c.add_rpc(56u32, "ClientPrestreamTextures", 0x01020CC0u32, stock_params("ForcedActor:Object ForceDuration:Float bEnableStreaming:Bool CinematicTextureGroups:Int32"))
+    c.add_rpc(57u32, "ClientProcessNetExecCommand", 0x01020CC0u32, stock_params("ForActor:Object CommandName:Name ExecParams:@NetExecParamsNative"))
+    c.add_rpc(58u32, "ClientProcessNetExecCommandBP", 0x01020CC0u32, stock_params("ForActor:Object CommandName:Name ExecParams:@NetExecParams"))
+    c.add_rpc(59u32, "ClientProcessNetExecCommandUnreliable", 0x01020C40u32, stock_params("ForActor:Object CommandName:Name ExecParams:@NetExecParamsNative"))
+    c.add_rpc(60u32, "ClientProcessNetExecCommandUnreliableBP", 0x01020C40u32, stock_params("ForActor:Object CommandName:Name ExecParams:@NetExecParams"))
+    c.add_rpc(61u32, "ClientProcessSimpleNetExecCommandBP", 0x01020CC0u32, stock_params("ForActor:Object CommandName:Name"))
+    c.add_rpc(62u32, "ClientProcessSimpleNetExecCommandUnreliableBP", 0x01020C40u32, stock_params("ForActor:Object CommandName:Name"))
+    c.add_rpc(63u32, "ClientReceiveLocalizedMessage", 0x01020CC0u32, stock_params("Message:Object Switch:Int32 RelatedPlayerState_1:Object RelatedPlayerState_2:Object OptionalObject:Object"))
+    c.add_rpc(64u32, "ClientRepObjRef", 0x01020CC0u32, stock_params("Object:Object"))
+    c.add_rpc(65u32, "ClientReset", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(66u32, "ClientRestart", 0x01020CC0u32, stock_params("NewPawn:Object"))
+    c.add_rpc(67u32, "ClientRetryClientRestart", 0x01020CC0u32, stock_params("NewPawn:Object"))
+    c.add_rpc(68u32, "ClientReturnToMainMenu", 0x01020CC0u32, stock_params("ReturnReason:Str"))
+    c.add_rpc(69u32, "ClientSetBlockOnAsyncLoading", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(70u32, "ClientSetCameraFade", 0x01820CC0u32, stock_params("bEnableFading:Bool FadeColor:@Color FadeAlpha:Vector2D FadeTime:Float bFadeAudio:Bool"))
+    c.add_rpc(71u32, "ClientSetCameraMode", 0x01020CC0u32, stock_params("NewCamMode:Name"))
+    c.add_rpc(72u32, "ClientSetCinematicMode", 0x01020CC0u32, stock_params("bInCinematicMode:Bool bAffectsMovement:Bool bAffectsTurning:Bool bAffectsHUD:Bool"))
+    c.add_rpc(73u32, "ClientSetForceMipLevelsToBeResident", 0x01020CC0u32, stock_params("Material:Object ForceDuration:Float CinematicTextureGroups:Int32"))
+    c.add_rpc(74u32, "ClientSetHUD", 0x05020CC0u32, stock_params("NewHUDClass:Object"))
+    c.add_rpc(75u32, "ClientSetViewTarget", 0x01020CC0u32, stock_params("A:Object TransitionParams:@ViewTargetTransitionParams"))
+    c.add_rpc(76u32, "ClientSpawnCameraLensEffect", 0x05020C40u32, stock_params("LensEffectEmitterClass:Object"))
+    c.add_rpc(77u32, "ClientStopCameraAnim", 0x01020CC0u32, stock_params("AnimToStop:Object"))
+    c.add_rpc(78u32, "ClientStopCameraShake", 0x05020C40u32, stock_params("Shake:Object"))
+    c.add_rpc(79u32, "ClientStopForceFeedback", 0x05020C40u32, stock_params("ForceFeedbackEffect:Object Tag:Name"))
+    c.add_rpc(80u32, "ClientTeamMessage", 0x01020CC0u32, stock_params("SenderPlayerState:Object S:Str Type:Name MsgLifeTime:Float"))
+    c.add_rpc(81u32, "ClientTeleportSucceeded", 0x01820CC0u32, stock_params("TeleportLoc:Vector TeleportRot:RotatorShort bSimpleTeleport:Bool"))
+    c.add_rpc(82u32, "ClientTravelInternal", 0x01820CC0u32, stock_params("URL:Str TravelType:Enum4 bSeamless:Bool MapPackageGuid:@GuidStruct"))
+    c.add_rpc(83u32, "ClientUnmutePlayer", 0x01020CC0u32, stock_params("PlayerId:UniqueNetId"))
+    c.add_rpc(84u32, "ClientUpdateLevelStreamingStatus", 0x01020CC0u32, stock_params("PackageName:Name bNewShouldBeLoaded:Bool bNewShouldBeVisible:Bool bNewShouldBlockOnLoad:Bool LODIndex:Int32"))
+    c.add_rpc(85u32, "ClientVoiceHandshakeComplete", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(87u32, "CopyStringToClipboard", 0x01020CC0u32, stock_params("S:Str"))
+    c.add_rpc(88u32, "NetSpawnActorAtLocation", 0x01020CC0u32, stock_params("AnActorClass:Object AtLocation:VectorWhole AtRotation:RotatorBytes attachToComponent:Object dataIndex:Int32 attachSocketName:Name"))
+    c.add_rpc(89u32, "ServerAcknowledgePossession", 0x80220CC0u32, stock_params("P:Object"))
+    c.add_rpc(90u32, "ServerCamera", 0x80220CC0u32, stock_params("NewMode:Name"))
+    c.add_rpc(91u32, "ServerChangeName", 0x80220CC0u32, stock_params("S:Str"))
+    c.add_rpc(92u32, "ServerCheckClientPossession", 0x80220C40u32, stock_params(""))
+    c.add_rpc(93u32, "ServerMutePlayer", 0x80220CC0u32, stock_params("PlayerId:UniqueNetId"))
+    c.add_rpc(94u32, "ServerNotifyLoadedWorld", 0x80220CC1u32, stock_params("WorldPackageName:Name"))
+    c.add_rpc(95u32, "ServerPause", 0x80220CC0u32, stock_params(""))
+    c.add_rpc(96u32, "ServerProcessNetExecCommand", 0x00220CC0u32, stock_params("ForActor:Object CommandName:Name ExecParams:@NetExecParams"))
+    c.add_rpc(97u32, "ServerProcessNetExecCommandUnreliable", 0x00220C40u32, stock_params("ForActor:Object CommandName:Name ExecParams:@NetExecParams"))
+    c.add_rpc(98u32, "ServerReceivedPlayerControllerAck", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(99u32, "ServerRestartPlayer", 0x84220CC0u32, stock_params(""))
+    c.add_rpc(100u32, "ServerSetSpectatorLocation", 0x80A20C40u32, stock_params("NewLoc:Vector"))
+    c.add_rpc(101u32, "ServerShortTimeout", 0x80220CC0u32, stock_params(""))
+    c.add_rpc(102u32, "ServerToggleAILogging", 0x80220CC0u32, stock_params(""))
+    c.add_rpc(103u32, "ServerUnmutePlayer", 0x80220CC0u32, stock_params("PlayerId:UniqueNetId"))
+    c.add_rpc(104u32, "ServerUpdateCamera", 0x80220C40u32, stock_params("CamLoc:VectorWhole CamPitchAndYaw:Int32"))
+    c.add_rpc(105u32, "ServerUpdateLevelVisibility", 0x80220CC1u32, stock_params("PackageName:Name bIsVisible:Bool"))
+    c.add_rpc(106u32, "ServerVerifyViewTarget", 0x80220CC0u32, stock_params(""))
+    c.add_rpc(107u32, "ServerViewNextPlayer", 0x80220C40u32, stock_params(""))
+    c.add_rpc(108u32, "ServerViewPrevPlayer", 0x80220C40u32, stock_params(""))
+    c.add_rpc(109u32, "ServerViewSelf", 0x80220C40u32, stock_params("TransitionParams:@ViewTargetTransitionParams"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalInventoryComponent
+fn add_primal_inventory_component_calls(mut c: ClassNetCache) {
+    c.add_rpc(2u32, "ClientItemMessageNotification", 0x01020CC0u32, stock_params("ItemID:@ItemNetId ItemMessageType:Enum4"))
+    c.add_rpc(3u32, "ClientOnArkTributeItemsAdded", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(4u32, "ClientUpdateFreeCraftingMode", 0x01020CC0u32, stock_params("bNewFreeCraftingModeValue:Bool"))
+    c.add_rpc(6u32, "NetAddItemToSlot", 0x00024CC0u32, stock_params("ItemID:@ItemNetId SlotIndex:Int32 bForce:Bool"))
+    c.add_rpc(7u32, "ServerAddItemToSlot", 0x00220CC0u32, stock_params("ItemID:@ItemNetId SlotIndex:Int32"))
+    c.add_rpc(8u32, "ServerForceMergeItemStack", 0x00220CC0u32, stock_params("Item1ID:@ItemNetId Item2ID:@ItemNetId"))
+    c.add_rpc(9u32, "ServerMakeRecipeItem", 0x00220CC0u32, stock_params("Container:Object NoteToConsume:@ItemNetId RecipeItemTemplate:Object CustomName:Str CustomDescription:Str CustomColors:[@Color] CustomRequirements:[@CraftingResourceRequirement]"))
+    c.add_rpc(10u32, "ServerMergeItemStack", 0x00220CC0u32, stock_params("ItemID:@ItemNetId"))
+    c.add_rpc(11u32, "ServerRemoveItemFromSlot", 0x00220CC0u32, stock_params("ItemID:@ItemNetId"))
+    c.add_rpc(12u32, "ServerSplitItemStack", 0x00220CC0u32, stock_params("ItemID:@ItemNetId AmountToSplit:Int32"))
+    c.add_rpc(13u32, "SetNextItemConsumptionID", 0x01020CC0u32, stock_params("NextItemID:@ItemNetId"))
+    c.add_rpc(14u32, "SetNextItemSpoilingID", 0x01020CC0u32, stock_params("NextItemID:@ItemNetId"))
+    c.add_rpc(15u32, "UpdateTribeGroupInventoryRank", 0x00024CC0u32, stock_params("NewRank:Byte"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterPlayerState
+fn add_shooter_player_state_calls(mut c: ClassNetCache) {
+    c.add_rpc(40u32, "BroadcastDeath", 0x00024CC0u32, stock_params("KillerPlayerState:Object KillerDamageType:Object KilledPlayerState:Object"))
+    c.add_rpc(41u32, "ClientGetAlivePlayerConnectedData", 0x01020CC0u32, stock_params("list:[@AlivePlayerDataInfo]"))
+    c.add_rpc(42u32, "ClientGetAllPlayerNamesAndLocations", 0x01020CC0u32, stock_params("list:[@AliveNameAndLocation]"))
+    c.add_rpc(43u32, "ClientGetPlayerBannedData", 0x01020CC0u32, stock_params("list:[@AdminPlayerDataInfo]"))
+    c.add_rpc(44u32, "ClientGetPlayerConnectedData", 0x01020CC0u32, stock_params("list:[@AdminPlayerDataInfo]"))
+    c.add_rpc(45u32, "ClientGetPlayerWhiteListedData", 0x01020CC0u32, stock_params("list:[@AdminPlayerDataInfo]"))
+    c.add_rpc(46u32, "ClientGetServerOptions", 0x01020CC0u32, stock_params("info:@ServerOptions"))
+    c.add_rpc(47u32, "ClientNotifyLevelUpAvailable", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(48u32, "ClientReceiveSpawnPoints", 0x01020CC0u32, stock_params("SpawnPointsInfos:[@SpawnPointInfo]"))
+    c.add_rpc(49u32, "ClientRefreshDinoOrderGroup", 0x01020CC0u32, stock_params("groupIndex:Int32 groupData:@DinoOrderGroup UseCurrentlySelectedGroup:Int32"))
+    c.add_rpc(59u32, "NotifyPlayerJoined", 0x01020CC0u32, stock_params("ThePlayerName:Str"))
+    c.add_rpc(60u32, "NotifyPlayerJoinedTribe", 0x01020CC0u32, stock_params("ThePlayerName:Str TribeName:Str"))
+    c.add_rpc(61u32, "NotifyPlayerLeft", 0x01020CC0u32, stock_params("ThePlayerName:Str"))
+    c.add_rpc(62u32, "NotifyPlayerLeftTribe", 0x01020CC0u32, stock_params("ThePlayerName:Str TribeName:Str"))
+    c.add_rpc(63u32, "NotifyTribememberJoined", 0x01020CC0u32, stock_params("ThePlayerName:Str"))
+    c.add_rpc(64u32, "NotifyTribememberLeft", 0x01020CC0u32, stock_params("ThePlayerName:Str"))
+    c.add_rpc(65u32, "NotifyUniqueDinoDownloadAllowed", 0x01020CC0u32, stock_params("TheDinoName:Str"))
+    c.add_rpc(66u32, "NotifyUniqueDinoDownloaded", 0x01020CC0u32, stock_params("TheDinoName:Str"))
+    c.add_rpc(67u32, "SendTribeInviteData", 0x01020CC0u32, stock_params("TribeInviteData:@TribeData"))
+    c.add_rpc(68u32, "ServerAcceptTribeWar", 0x00220CC0u32, stock_params("EnemyTeamID:Int32"))
+    c.add_rpc(69u32, "ServerDeclareTribeWar", 0x00220CC0u32, stock_params("EnemyTeamID:Int32 StartDayNum:Int32 EndDayNumber:Int32 WarStartTime:Float WarEndTime:Float"))
+    c.add_rpc(70u32, "ServerDinoOrderGroup_AddOrRemoveDinoCharacter", 0x00220CC0u32, stock_params("groupIndex:Int32 DinoCharacter:Object bAdd:Bool"))
+    c.add_rpc(71u32, "ServerDinoOrderGroup_AddOrRemoveDinoClass", 0x00220CC0u32, stock_params("groupIndex:Int32 DinoClass:Object bAdd:Bool"))
+    c.add_rpc(72u32, "ServerDinoOrderGroup_Clear", 0x00220CC0u32, stock_params("groupIndex:Int32 bClearClasses:Bool bClearChars:Bool"))
+    c.add_rpc(73u32, "ServerDinoOrderGroup_RemoveEntryByIndex", 0x00220CC0u32, stock_params("groupIndex:Int32 bIsClass:Bool entryIndex:Int32"))
+    c.add_rpc(74u32, "ServerGetAlivePlayerConnectedData", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(75u32, "ServerGetAllPlayerNamesAndLocations", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(76u32, "ServerGetPlayerBannedData", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(77u32, "ServerGetPlayerConnectedData", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(78u32, "ServerGetPlayerWhiteListedData", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(79u32, "ServerGetServerOptions", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(80u32, "ServerRejectTribeWar", 0x00220CC0u32, stock_params("EnemyTeamID:Int32"))
+    c.add_rpc(81u32, "ServerRequestApplyEngramPoints", 0x00220CC0u32, stock_params("forItemEntry:Object"))
+    c.add_rpc(82u32, "ServerRequestCreateNewPlayer", 0x00220CC0u32, stock_params("PlayerCharacterConfig:@PlayerCharacterConfig"))
+    c.add_rpc(83u32, "ServerRequestCreateNewTribe", 0x00220CC0u32, stock_params("TribeName:Str TribeGovernment:@TribeGovernment"))
+    c.add_rpc(84u32, "ServerRequestDemotePlayerInMyTribe", 0x00220CC0u32, stock_params("PlayerIndexInTribe:Int32"))
+    c.add_rpc(85u32, "ServerRequestDinoOrderGroups", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(86u32, "ServerRequestLeaveAlliance", 0x00220CC0u32, stock_params("AllianceID:UInt32"))
+    c.add_rpc(87u32, "ServerRequestLeaveTribe", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(88u32, "ServerRequestMySpawnPoints", 0x00220CC0u32, stock_params("IgnoreBedID:Int32 FilterClass:Object"))
+    c.add_rpc(89u32, "ServerRequestPromoteAllianceMember", 0x00220CC0u32, stock_params("AllianceID:UInt32 MemberID:UInt32"))
+    c.add_rpc(90u32, "ServerRequestPromotePlayerInMyTribe", 0x00220CC0u32, stock_params("PlayerIndexInTribe:Int32"))
+    c.add_rpc(91u32, "ServerRequestRemoveAllianceMember", 0x00220CC0u32, stock_params("AllianceID:UInt32 MemberID:UInt32"))
+    c.add_rpc(92u32, "ServerRequestRemovePlayerIndexFromMyTribe", 0x00220CC0u32, stock_params("PlayerIndexInTribe:Int32"))
+    c.add_rpc(93u32, "ServerRequestRenameTribe", 0x00220CC0u32, stock_params("ServerRequestRenameTribe:Str"))
+    c.add_rpc(94u32, "ServerRequestSetTribeGovernment", 0x00220CC0u32, stock_params("TribeGovernment:@TribeGovernment"))
+    c.add_rpc(95u32, "ServerRequestSetTribeMemberGroupRank", 0x00220CC0u32, stock_params("PlayerIndexInTribe:Int32 RankGroupIndex:Int32"))
+    c.add_rpc(96u32, "ServerRequestSpawnPointsForDownloadedCharacters", 0x00220CC0u32, stock_params("PlayerDataID:UInt64 IgnoreBedID:Int32"))
+    c.add_rpc(97u32, "ServerRequestTransferOwnershipInMyTribe", 0x00220CC0u32, stock_params("PlayerIndexInTribe:Int32"))
+    c.add_rpc(98u32, "ServerSetDefaultItemSlotClass", 0x00220CC0u32, stock_params("slotNum:Int32 ItemClass:Object bIsEngram:Bool"))
+    c.add_rpc(99u32, "ServerSetDinoGroupName", 0x00220CC0u32, stock_params("groupIndex:Int32 GroupName:Str"))
+    c.add_rpc(100u32, "ServerSetSelectedDinoOrderGroup", 0x00220CC0u32, stock_params("newGroup:Int32"))
+    c.add_rpc(101u32, "ServerTribeRequestAddRankGroup", 0x00220CC0u32, stock_params("GroupName:Str"))
+    c.add_rpc(102u32, "ServerTribeRequestApplyRankGroupSettings", 0x00220CC0u32, stock_params("RankGroupIndex:Int32 newGroupSettings:@TribeRankGroup"))
+    c.add_rpc(103u32, "ServerTribeRequestNewAlliance", 0x00220CC0u32, stock_params("AllianceName:Str"))
+    c.add_rpc(104u32, "ServerTribeRequestRemoveRankGroup", 0x00220CC0u32, stock_params("RankGroupIndex:Int32"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterPlayerController
+fn add_shooter_player_controller_calls(mut c: ClassNetCache) {
+    c.add_rpc(117u32, "CheckCheatsPassword", 0x00220CC0u32, stock_params("pass:Str"))
+    c.add_rpc(118u32, "CheckRequestSpectator", 0x00220CC0u32, stock_params("InSpectatorPass:Str"))
+    c.add_rpc(119u32, "Client_ReceiveBuffFromDayCycle", 0x05020CC0u32, stock_params("GiveBuffClass:Object FromDayCycle:Object"))
+    c.add_rpc(120u32, "Client_ReceivePing", 0x05080CC0u32, stock_params("ReceivedPingData:@ReplicatePingData"))
+    c.add_rpc(121u32, "Client_ReceivePingResponse", 0x05080CC0u32, stock_params("ResponseData:@ReplicatePingData RespondingPlayer:Object"))
+    c.add_rpc(122u32, "ClientAddActorItem", 0x01020CC0u32, stock_params("forInventory:Object itemInfo:@ItemNetInfo bEquipItem:Bool ShowHUDNotification:Bool"))
+    c.add_rpc(123u32, "ClientAddActorItemToFolder", 0x01020CC0u32, stock_params("forInventory:Object itemInfo:@ItemNetInfo bEquipItem:Bool ShowHUDNotification:Bool ToFolder:Str"))
+    c.add_rpc(124u32, "ClientAddFloatingDamageText", 0x01020CC0u32, stock_params("AtLocation:VectorWhole DamageAmount:Int32 FromTeamID:Int32"))
+    c.add_rpc(125u32, "ClientAddFloatingText", 0x01820CC0u32, stock_params("AtLocation:VectorWhole FloatingTextString:Str FloatingTextColor:@Color ScaleX:Float ScaleY:Float TextLifeSpan:Float TextVelocity:Vector MinScale:Float FadeInTime:Float FadeOutTime:Float"))
+    c.add_rpc(126u32, "ClientAddFolderToInventoryComponent", 0x01020CC0u32, stock_params("forInventory:Object NewCustomFolderName:Str InventoryCompType:Int32"))
+    c.add_rpc(127u32, "ClientAddItemToArk", 0x01020CC0u32, stock_params("forInventory:Object itemInfo:@ItemNetInfo bFromLoad:Bool"))
+    c.add_rpc(128u32, "ClientChatMessage", 0x01020CC0u32, stock_params("Chat:@ChatMessage"))
+    c.add_rpc(129u32, "ClientCollectedAchievementItem", 0x01020CC0u32, stock_params("ItemClass:Object"))
+    c.add_rpc(130u32, "ClientDataSetRPC", 0x01020CC0u32, stock_params("dataSets:[@DataSet]"))
+    c.add_rpc(131u32, "ClientDisplayNotificationDialog", 0x05020CC0u32, stock_params("Message:Str Title:Str bIsError:Bool OnOkGoToMainMenu:Bool bAutoClose:Bool bCanBeTop:Bool bHideXBoxFooter:Bool"))
+    c.add_rpc(132u32, "ClientDoMultiUse", 0x01020CC0u32, stock_params("ForObject:Object useIndex:Int32"))
+    c.add_rpc(133u32, "ClientDownloadDinoRequestFinished", 0x01020CC0u32, stock_params("Success:Bool"))
+    c.add_rpc(134u32, "ClientDownloadPlayerCharacterRequestFinished", 0x01020CC0u32, stock_params("Success:Bool"))
+    c.add_rpc(135u32, "ClientDrawBrushComponentInGame", 0x01020CC0u32, stock_params("BrushComponent:Object Duration:Float bDrawSolidBox:Bool"))
+    c.add_rpc(136u32, "ClientDrawUndermeshSphere", 0x01020C40u32, stock_params("radius:Int32"))
+    c.add_rpc(137u32, "ClientEndReceivingTribeLog", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(138u32, "ClientFailedRemoveSaddle", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(139u32, "ClientFailedToAddItemFromArkInventory", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(140u32, "ClientFinishedLoadArkItems", 0x01020CC0u32, stock_params("forInventory:Object"))
+    c.add_rpc(141u32, "ClientFinishedReceivingActorItems", 0x01020CC0u32, stock_params("forInventory:Object bEquippedItems:Bool"))
+    c.add_rpc(142u32, "ClientGetMessageOfTheDay", 0x01020CC0u32, stock_params("Message:Str"))
+    c.add_rpc(143u32, "ClientHUDNotificationTypeParams", 0x05020CC0u32, stock_params("MessageType:Int32 MessageType1:Int32 MessageParam2:Int32 ObjectParam1:Object"))
+    c.add_rpc(144u32, "ClientInsertActorItem", 0x01020CC0u32, stock_params("forInventory:Object itemInfo:@ItemNetInfo InsertAfterItemID:@ItemNetId"))
+    c.add_rpc(145u32, "ClientJoinVivoxChannel", 0x01020CC0u32, stock_params("ChannelName:Str AtlasChannelTypeAsInt:Int32 AttenuationModelAsInt32:Int32 MaxDistance:Int32 MinDistance:Int32 Rolloff:Double"))
+    c.add_rpc(146u32, "ClientLoadArkItems", 0x01020CC0u32, stock_params("forInventory:Object itemInfos:[@ItemNetInfo] bClear:Bool bFinalBatch:Bool"))
+    c.add_rpc(147u32, "ClientLoginToVivox", 0x01020CC0u32, stock_params("VivoxUsername:Str"))
+    c.add_rpc(148u32, "ClientNotifyAdmin", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(149u32, "ClientNotifyCantHarvest", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(150u32, "ClientNotifyCantHitHarvest", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(151u32, "ClientNotifyDefeatedDino", 0x01020CC0u32, stock_params("DinoClass:Object"))
+    c.add_rpc(152u32, "ClientNotifyDinoDeath", 0x01020CC0u32, stock_params("DinoName:Str AttackerName:Str bIsVehicle:Bool"))
+    c.add_rpc(153u32, "ClientNotifyDinoKill", 0x01020CC0u32, stock_params("InstigatingPawn:Object VictimPawn:Object"))
+    c.add_rpc(154u32, "ClientNotifyEditText", 0x05020CC0u32, stock_params("ForObjectClass:Object ExtraID1:UInt32 ExtraID2:UInt32 ForObject:Object"))
+    c.add_rpc(155u32, "ClientNotifyHitHarvest", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(156u32, "ClientNotifyLevelUp", 0x01020CC0u32, stock_params("ForChar:Object NewLevel:Int32"))
+    c.add_rpc(157u32, "ClientNotifyListenServerOutOfRange", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(158u32, "ClientNotifyMessageOfTheDay", 0x01020CC0u32, stock_params("Message:Str timeToDisplay:Float"))
+    c.add_rpc(159u32, "ClientNotifyPaintFinished", 0x01020CC0u32, stock_params("bSuccess:Bool"))
+    c.add_rpc(160u32, "ClientNotifyPlayerDeath", 0x01020CC0u32, stock_params("InstigatingPawn:Object"))
+    c.add_rpc(161u32, "ClientNotifyPlayerDeathReason", 0x01020CC0u32, stock_params("ReasonString:Str"))
+    c.add_rpc(162u32, "ClientNotifyPlayerKill", 0x01020CC0u32, stock_params("PlayerPawn:Object VictimPawn:Object"))
+    c.add_rpc(163u32, "ClientNotifyRemotePlayerDeath", 0x01020CC0u32, stock_params("PlayerName:Str AttackerName:Str"))
+    c.add_rpc(164u32, "ClientNotifySummonedDino", 0x01020CC0u32, stock_params("DinoClass:Object"))
+    c.add_rpc(165u32, "ClientNotifyTamedDino", 0x05020CC0u32, stock_params("DinoClass:Object"))
+    c.add_rpc(166u32, "ClientNotifyTorpidityIncrease", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(167u32, "ClientNotifyTribeXP", 0x01020CC0u32, stock_params("HowMuch:Float"))
+    c.add_rpc(168u32, "ClientNotifyUnlockedAllExplorerNotes", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(169u32, "ClientNotifyUnlockedEngram", 0x01020CC0u32, stock_params("ItemClass:Object bTekGram:Bool"))
+    c.add_rpc(170u32, "ClientNotifyUnlockHairStyleOrEmote", 0x01020CC0u32, stock_params("HairstyleOrEmoteName:Name"))
+    c.add_rpc(171u32, "ClientOnAddedItemsToAllClustersInventory", 0x01020CC0u32, stock_params("Success:Bool UserId:Str MasterIndexNum:[Int32]"))
+    c.add_rpc(172u32, "ClientOnCurrentCharacterAndItemsUploaded", 0x01020CC0u32, stock_params("TransferringPlayerDataId:UInt64"))
+    c.add_rpc(173u32, "ClientOnDropAllNotReadyForUploadItemsFinished", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(174u32, "ClientOnEndDownloadTransferredPlayerCharacter", 0x01020CC0u32, stock_params("Success:Bool FailureResponseCode:Int32 FailureResponseMessage:Str"))
+    c.add_rpc(175u32, "ClientOnStartDownloadTransferredPlayerCharacter", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(176u32, "ClientPermaAttachConfirmationDialog", 0x05020CC0u32, stock_params(""))
+    c.add_rpc(177u32, "ClientPlayerIsValidToDownload", 0x01020CC0u32, stock_params("bIsValid:Bool PlayerData:@ArkTributePlayerData"))
+    c.add_rpc(178u32, "ClientPlayLocalSound", 0x05020CC0u32, stock_params("aSound:Object bAttach:Bool"))
+    c.add_rpc(179u32, "ClientProcessItemNetExecCommandBP", 0x01020CC0u32, stock_params("forInventory:Object ForItemID:@ItemNetId bIsEquippedItem:Bool CommandName:Name ExecParams:@NetExecParams"))
+    c.add_rpc(180u32, "ClientProcessItemNetExecCommandUnreliableBP", 0x01020C40u32, stock_params("forInventory:Object ForItemID:@ItemNetId bIsEquippedItem:Bool CommandName:Name ExecParams:@NetExecParams"))
+    c.add_rpc(181u32, "ClientReceiveActiveMissionTags", 0x01020CC0u32, stock_params("MissionTags:[Name]"))
+    c.add_rpc(182u32, "ClientReceiveDinoAncestors", 0x01020CC0u32, stock_params("ForDino:Object DinoAncestors:[@DinoAncestorsEntry] DinoAncestorsMale:[@DinoAncestorsEntry] RandomMutationsFemale:Int32 RandomMutationsMale:Int32"))
+    c.add_rpc(183u32, "ClientReceiveDinoCharStats", 0x01020CC0u32, stock_params("theDinoChar:Object CurValues:[Float] MaxValues:[Float]"))
+    c.add_rpc(184u32, "ClientReceiveMyTribeOnlineList", 0x01020CC0u32, stock_params("OnlinePlayerIDs:[UInt32]"))
+    c.add_rpc(185u32, "ClientReceiveOriginalHairColor", 0x01820CC0u32, stock_params("HairColor:@LinearColor"))
+    c.add_rpc(186u32, "ClientReceiveStructuresPlacedOnFloor", 0x01020C40u32, stock_params("Structures:[@StructuresOnFloor]"))
+    c.add_rpc(187u32, "ClientReceiveTamingInfoList", 0x01020CC0u32, stock_params("InfoList:[@TamingDinoInfo]"))
+    c.add_rpc(188u32, "ClientReceiveTribeLog", 0x01020CC0u32, stock_params("LogString:Str"))
+    c.add_rpc(189u32, "ClientRefreshSteamInventoryFinished", 0x01020CC0u32, stock_params("bSuccess:Bool"))
+    c.add_rpc(190u32, "ClientRemoveActorItem", 0x01020CC0u32, stock_params("forInventory:Object itemID:@ItemNetId showHUDMessage:Bool"))
+    c.add_rpc(191u32, "ClientRemoveItemFromArk", 0x01020CC0u32, stock_params("forInventory:Object RemovedItemID:@ItemNetId"))
+    c.add_rpc(192u32, "ClientRemoveItemFromSteamInventory", 0x01020CC0u32, stock_params("ItemSteamUserID:[UInt64] Quantity:Int32"))
+    c.add_rpc(193u32, "ClientRequestSpectatorLocationAndRotation", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(194u32, "ClientResetRespawningFlag", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(195u32, "ClientRunLocalConsoleCommand", 0x01020CC0u32, stock_params("Command:Str bWriteToLog:Bool"))
+    c.add_rpc(196u32, "ClientSendArkDataPayload", 0x01820CC0u32, stock_params("ID:@GuidStruct ArkDataType:Enum5 DataBytes:[Byte]"))
+    c.add_rpc(197u32, "ClientSendArkDataPayloadBegin", 0x01820CC0u32, stock_params("ID:@GuidStruct ArkDataType:Enum5 DataClass:Str TagName:Str Name:Str DataStats:[Str] ID1:UInt32 ID2:UInt32"))
+    c.add_rpc(198u32, "ClientSendArkDataPayloadEnd", 0x01820CC0u32, stock_params("ID:@GuidStruct ArkDataType:Enum5 PlayerDataID:UInt64"))
+    c.add_rpc(199u32, "ClientSendFolderData", 0x01020CC0u32, stock_params("forInventory:Object ServerCustomFolder:[@ServerCustomFolder]"))
+    c.add_rpc(200u32, "ClientServerChatDirectMessage", 0x01820CC0u32, stock_params("MessageText:Str MessageColor:@LinearColor bIsBold:Bool"))
+    c.add_rpc(201u32, "ClientServerChatMessage", 0x01820CC0u32, stock_params("MessageText:Str MessageColor:@LinearColor bIsBold:Bool"))
+    c.add_rpc(202u32, "ClientServerNotification", 0x05820CC0u32, stock_params("MessageText:Str MessageColor:@LinearColor DisplayScale:Float DisplayTime:Float MessageIcon:Object SoundToPlay:Object"))
+    c.add_rpc(203u32, "ClientServerNotificationSingle", 0x05820CC0u32, stock_params("MessageText:Str MessageColor:@LinearColor DisplayScale:Float DisplayTime:Float MessageIcon:Object SoundToPlay:Object MessageTypeID:Int32"))
+    c.add_rpc(204u32, "ClientServerSOTFNotification", 0x05820CC0u32, stock_params("NotificationType:Enum6 MessageText:Str MessageColor:@LinearColor DisplayScale:Float DisplayTime:Float MessageIcon:Object SoundToPlay:Object bLastPlayer:Bool TribeName:Str PlayerNames:[Str] DeathReason:Str DeadPlayersData:[@PlayerCharacterConfig]"))
+    c.add_rpc(205u32, "ClientServerSOTFNotificationCustom", 0x05820CC0u32, stock_params("MessageText:Str MessageColor:@LinearColor DisplayScale:Float DisplayTime:Float MessageIcon:Object SoundToPlay:Object"))
+    c.add_rpc(206u32, "ClientSetArkTributeLimits", 0x01020CC0u32, stock_params("LimitItems:Bool LimitDinos:Bool LimitCharacters:Bool MaxItems:Int32 MaxDinos:Int32 MaxCharacters:Int32"))
+    c.add_rpc(207u32, "ClientSetControlRotation", 0x01820CC0u32, stock_params("NewRotation:RotatorShort"))
+    c.add_rpc(208u32, "ClientSetHUDAndInitUIScenes", 0x01020CC0u32, stock_params("NewHUDClass:Object"))
+    c.add_rpc(209u32, "ClientSetPersonalDinoTameCount", 0x01020CC0u32, stock_params("NewPersonalDinoTameCount:Int32"))
+    c.add_rpc(210u32, "ClientSetSpectatorLocation", 0x01820CC0u32, stock_params("NewLocation:Vector"))
+    c.add_rpc(211u32, "ClientShowCharacterCreationUI", 0x05020CC0u32, stock_params("bShowDownloadCharacter:Bool"))
+    c.add_rpc(212u32, "ClientShowLeaderboard", 0x01020CC0u32, stock_params("LeaderboardType:Object MissionTag:Name LeaderboardRows:[@LeaderboardRow] bPlayerHasValidLatestScore:Bool LatestPlayerScore:@LeaderboardRow"))
+    c.add_rpc(213u32, "ClientShowPaintingUI", 0x01020CC0u32, stock_params("ObjectToPaint:Object"))
+    c.add_rpc(214u32, "ClientShowSpawnUI", 0x05020CC0u32, stock_params("Delay:Float"))
+    c.add_rpc(215u32, "ClientShowSpawnUIForTransferringPlayer", 0x01020CC0u32, stock_params("NewHUDClass:Object TransferingPlayerID:UInt64 bUseTimer:Bool"))
+    c.add_rpc(216u32, "ClientShowTransferredPlayerConfirmationDialog", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(217u32, "ClientStartReceivingActorItems", 0x01020CC0u32, stock_params("forInventory:Object bEquippedItems:Bool"))
+    c.add_rpc(218u32, "ClientStartReceivingTribeLog", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(219u32, "ClientStartSurfaceCameraForPassenger", 0x01020CC0u32, stock_params("yaw:Float pitch:Float roll:Float bInvertTurnInput:Bool"))
+    c.add_rpc(220u32, "ClientStopLocalSound", 0x05020CC0u32, stock_params("aSound:Object"))
+    c.add_rpc(221u32, "ClientSwapActorItems", 0x01020CC0u32, stock_params("forInventory:Object itemID1:@ItemNetId itemID2:@ItemNetId"))
+    c.add_rpc(222u32, "ClientTeleportSpectator", 0x01820CC0u32, stock_params("Location:Vector PlayerID:UInt64"))
+    c.add_rpc(223u32, "ClientUnlockAchievement", 0x05020CC0u32, stock_params("AchievementID:Str"))
+    c.add_rpc(224u32, "ClientUnlockExplorerNote", 0x01020CC0u32, stock_params("ExplorerNoteIndex:Int32 forceShowExplorerNoteUI:Bool"))
+    c.add_rpc(225u32, "ClientUpdateInventoryCraftQueue", 0x01020CC0u32, stock_params("forInventory:Object CraftQueueEntries:[@ItemCraftQueueEntry]"))
+    c.add_rpc(226u32, "ClientUpdateItemCustomData", 0x01020CC0u32, stock_params("forInventory:Object itemID:@ItemNetId InData:@CustomItemData"))
+    c.add_rpc(227u32, "ClientUpdateItemDurability", 0x01020CC0u32, stock_params("forInventory:Object itemID:@ItemNetId ItemDurability:Float"))
+    c.add_rpc(228u32, "ClientUpdateItemQuantity", 0x01020CC0u32, stock_params("forInventory:Object itemID:@ItemNetId ItemQuantity:Int32"))
+    c.add_rpc(229u32, "ClientUpdateItemWeaponClipAmmo", 0x01020CC0u32, stock_params("forInventory:Object itemID:@ItemNetId Ammo:Int32"))
+    c.add_rpc(230u32, "ClientUploadDino", 0x01020CC0u32, stock_params("DownloadedDino:Object"))
+    c.add_rpc(231u32, "ClientUploadedCharactersLoaded", 0x01020CC0u32, stock_params("Success:Bool UploadedCharactersDataListings:[@ArkPlayerListing]"))
+    c.add_rpc(232u32, "ClientUploadedDinosLoaded", 0x01020CC0u32, stock_params("UploadedDinosDataListings:[@ArkDinoListing]"))
+    c.add_rpc(233u32, "ClientUsedActorItem", 0x01020CC0u32, stock_params("forInventory:Object itemID:@ItemNetId"))
+    c.add_rpc(235u32, "InitCharacterPainting", 0x00220CC0u32, stock_params("Char:Object"))
+    c.add_rpc(236u32, "NotifyTribeWarStatus", 0x01020CC0u32, stock_params("EnemyTribeString:Str StatusType:Int32"))
+    c.add_rpc(237u32, "OnDisableSpectator", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(238u32, "PlayHitMarkerCharacter", 0x01020CC0u32, stock_params("bHitFriendlyTarget:Bool HitMarkerSettings:@HitMarkerSettings"))
+    c.add_rpc(239u32, "PlayHitMarkerStructure", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(240u32, "PlayHitMarkerStructureAlly", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(241u32, "RPCStayAlive", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(242u32, "Server_Ping", 0x04280CC0u32, stock_params("WithPingData:@ReplicatePingData"))
+    c.add_rpc(243u32, "Server_RespondToPing", 0x04280CC0u32, stock_params("RespondToPingData:@ReplicatePingData"))
+    c.add_rpc(244u32, "ServerActorCloseRemoteInventory", 0x00220CC0u32, stock_params("inventoryComp:Object"))
+    c.add_rpc(245u32, "ServerActorViewRemoteInventory", 0x00220CC0u32, stock_params("inventoryComp:Object"))
+    c.add_rpc(246u32, "ServerAddAchievementID", 0x00220CC0u32, stock_params("AchievementID:Str bIsOnSpawn:Bool"))
+    c.add_rpc(247u32, "ServerAddItemFromArkInventory", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId requestedQuantity:Int32"))
+    c.add_rpc(248u32, "ServerAddItemToArkInventory", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId requestedQuantity:Int32"))
+    c.add_rpc(249u32, "ServerAddItemToCustomFolder", 0x00220CC0u32, stock_params("forInventory:Object CFolderName:Str InventoryCompType:Int32 ItemId:@ItemNetId"))
+    c.add_rpc(250u32, "ServerAllowPlayerToJoinNoCheck", 0x00280CC0u32, stock_params("PlayerId:Str"))
+    c.add_rpc(251u32, "ServerAsyncLoadArkInventoryItems", 0x00220CC0u32, stock_params("ArkInventoryItems:[@ItemNetInfo] bFinalBatch:Bool"))
+    c.add_rpc(252u32, "ServerBanPlayer", 0x00280CC0u32, stock_params("PlayerSteamName:Str PlayerSteamID:Str"))
+    c.add_rpc(253u32, "ServerCharacterUploadWithItems_CharaterPayload", 0x00220CC0u32, stock_params("PlayerDataId:UInt64 PlayerDataChunk:[Byte]"))
+    c.add_rpc(254u32, "ServerCharacterUploadWithItems_FinishAndCreateCharacter", 0x00220CC0u32, stock_params("PlayerDataId:UInt64"))
+    c.add_rpc(255u32, "ServerCharacterUploadWithItems_Start", 0x00220CC0u32, stock_params("PlayerDataId:UInt64 PlayerData:@ArkTributePlayerData"))
+    c.add_rpc(256u32, "ServerCharacterUploadWithItems_UploadItem", 0x00220CC0u32, stock_params("PlayerDataId:UInt64 InvItem:@ItemNetInfo"))
+    c.add_rpc(257u32, "ServerCheckIsValidPlayerToDownload", 0x00220CC0u32, stock_params("PlayerData:@ArkTributePlayerData"))
+    c.add_rpc(258u32, "ServerCheckUnfreeze", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(259u32, "ServerCraftItem", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId"))
+    c.add_rpc(260u32, "ServerCycleSpectator", 0x00220CC0u32, stock_params("bNext:Bool"))
+    c.add_rpc(261u32, "ServerDataSetRPC", 0x00220CC0u32, stock_params("dataSets:[@DataSet]"))
+    c.add_rpc(262u32, "ServerDeleteCustomFolder", 0x00220CC0u32, stock_params("forInventory:Object CFolderName:Str InventoryCompType:Int32"))
+    c.add_rpc(263u32, "ServerDeleteItemFromCustomFolder", 0x00220CC0u32, stock_params("forInventory:Object CFolderName:Str InventoryCompType:Int32 ItemId:@ItemNetId"))
+    c.add_rpc(264u32, "ServerDisallowPlayerToJoinNoCheck", 0x00280CC0u32, stock_params("PlayerId:Str"))
+    c.add_rpc(265u32, "ServerDownloadTransferredPlayer", 0x00220CC0u32, stock_params("spawnPointID:Int32 spawnPointRegionIndex:Int32"))
+    c.add_rpc(266u32, "ServerDPC", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(267u32, "ServerDropAllNotReadyForUploadItems", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(268u32, "ServerDropFromRemoteInventory", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId"))
+    c.add_rpc(269u32, "ServerEquipPawnItem", 0x00220CC0u32, stock_params("itemID:@ItemNetId"))
+    c.add_rpc(270u32, "ServerEquipToRemoteInventory", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId"))
+    c.add_rpc(271u32, "ServerGetMessageOfTheDay", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(272u32, "ServerGetOriginalHairColor", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(273u32, "ServerGlobalCommand", 0x00220CC0u32, stock_params("Msg:Str"))
+    c.add_rpc(274u32, "ServerGrindItemInRemoteInventory", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId grindStack:Bool"))
+    c.add_rpc(275u32, "ServerInventoryClearCraftQueue", 0x00220CC0u32, stock_params("inventoryComp:Object"))
+    c.add_rpc(276u32, "ServerKickPlayer", 0x00280CC0u32, stock_params("PlayerSteamName:Str PlayerSteamID:Str"))
+    c.add_rpc(277u32, "ServerListPlayers", 0x00280CC0u32, stock_params(""))
+    c.add_rpc(278u32, "ServerLoadArkInventoryItems", 0x00220CC0u32, stock_params("ArkInventoryItems:[@ItemNetInfo] bFinalBatch:Bool"))
+    c.add_rpc(279u32, "ServerLoadUploadedCharacters", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(280u32, "ServerLoadUploadedDinos", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(281u32, "ServerLoadWorld", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(282u32, "ServerLoginToVivox", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(283u32, "ServerMultiUse", 0x00220CC0u32, stock_params("ForObject:Object useIndex:Int32"))
+    c.add_rpc(284u32, "ServerNotifyEditText", 0x00220CC0u32, stock_params("TextToUse:Str checkedBox:Bool ForObjectClass:Object ExtraID1:UInt32 ExtraID2:UInt32 ForObject:Object"))
+    c.add_rpc(285u32, "ServerPaint", 0x00220CC0u32, stock_params("Structure:Object Paints:[@PaintItem] bLastBatch:Bool bFromLoadFile:Bool"))
+    c.add_rpc(286u32, "ServerPermaAttachConfirmationResult", 0x00220CC0u32, stock_params("bAccept:Bool"))
+    c.add_rpc(287u32, "ServerProcessItemNetExecCommandBP", 0x00220CC0u32, stock_params("forInventory:Object ForItemID:@ItemNetId bIsEquippedItem:Bool CommandName:Name ExecParams:@NetExecParams"))
+    c.add_rpc(288u32, "ServerProcessItemNetExecCommandUnreliableBP", 0x00220C40u32, stock_params("forInventory:Object ForItemID:@ItemNetId bIsEquippedItem:Bool CommandName:Name ExecParams:@NetExecParams"))
+    c.add_rpc(289u32, "ServerReadMessageOFTheDay", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(290u32, "ServerRecieveSpectatorLocationAndRotation", 0x00A20CC0u32, stock_params("spectatorLocation:Vector spectatorRotation:RotatorShort"))
+    c.add_rpc(291u32, "ServerRefreshSteamInventory", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(292u32, "ServerReleaseSeatingStructure", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(293u32, "ServerRemovePassenger", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(294u32, "ServerRemovePawnItem", 0x00220CC0u32, stock_params("itemID:@ItemNetId bSecondryAction:Bool"))
+    c.add_rpc(295u32, "ServerRemoveSteamItem", 0x00220CC0u32, stock_params("ItemdDefId:UInt32"))
+    c.add_rpc(296u32, "ServerRemoveSteamItemSucceeded", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(297u32, "ServerRepairItem", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId"))
+    c.add_rpc(298u32, "ServerRepeatMultiUse", 0x00220C40u32, stock_params("ForObject:Object useIndex:Int32"))
+    c.add_rpc(299u32, "ServerRequestActorItems", 0x00220CC0u32, stock_params("forInventory:Object bInventoryItems:Bool bIsFirstSpawn:Bool"))
+    c.add_rpc(300u32, "ServerRequestCreateMissionDataBuff", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(301u32, "ServerRequestDinoAncestors", 0x00220CC0u32, stock_params("ForDino:Object"))
+    c.add_rpc(302u32, "ServerRequestDinoCharStats", 0x04220CC0u32, stock_params("theDinoChar:Object"))
+    c.add_rpc(303u32, "ServerRequestDownloadDino", 0x00220CC0u32, stock_params("DownloadedDino:@ArkTributeDino"))
+    c.add_rpc(304u32, "ServerRequestDownloadPlayerCharacter", 0x00220CC0u32, stock_params("DownloadedCharacter:@ArkTributePlayerData spawnPointID:Int32 spawnRegionIndex:Int32"))
+    c.add_rpc(305u32, "ServerRequestDropAllItems", 0x00220CC0u32, stock_params("CurrentCustomFolderFilter:Str CurrentNameFilter:Str"))
+    c.add_rpc(306u32, "ServerRequestFastTravelToPoint", 0x00220CC0u32, stock_params("fromSpawnPointID:Int32 spawnPointID:Int32"))
+    c.add_rpc(307u32, "ServerRequestInventorySwapItems", 0x00220CC0u32, stock_params("inventoryComp:Object itemID1:@ItemNetId itemID2:@ItemNetId"))
+    c.add_rpc(308u32, "ServerRequestInventoryUseItem", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId"))
+    c.add_rpc(309u32, "ServerRequestInventoryUseItemWithActor", 0x00220CC0u32, stock_params("anActor:Object inventoryComp:Object itemID1:@ItemNetId AdditionalData:Int32"))
+    c.add_rpc(310u32, "ServerRequestInventoryUseItemWithItem", 0x00220CC0u32, stock_params("inventoryComp:Object itemID1:@ItemNetId itemID2:@ItemNetId AdditionalData:Int32"))
+    c.add_rpc(311u32, "ServerRequestInventoryUseItemWithTransform", 0x00A20CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId SpawnTransform:@Transform"))
+    c.add_rpc(312u32, "ServerRequestLevelUp", 0x00220CC0u32, stock_params("forStatusComp:Object ValueType:Enum14"))
+    c.add_rpc(313u32, "ServerRequestMyTribeOnlineList", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(314u32, "ServerRequestPlaceStructure", 0x04A20CC0u32, stock_params("StructureIndex:Int32 BuildLocation:Vector BuildRotation:RotatorShort PlayerViewRotation:RotatorShort AttachToPawn:Object DinoCharacter:Object ParentStructure:Object BoneName:Name PlaceUsingItemID:@ItemNetId bSnapped:Bool bIsCheat:Bool bIsFlipped:Bool SnapPointCycle:Int32"))
+    c.add_rpc(315u32, "ServerRequestRemoteDropAllItems", 0x00220CC0u32, stock_params("inventoryComp:Object CurrentCustomFolderFilter:Str CurrentNameFilter:Str"))
+    c.add_rpc(316u32, "ServerRequestRemoveDinoFromTamingListByID", 0x00220CC0u32, stock_params("InID1:Int32 InID2:Int32"))
+    c.add_rpc(317u32, "ServerRequestRemoveItemSkin", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId"))
+    c.add_rpc(318u32, "ServerRequestRemoveItemSkinOnly", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId"))
+    c.add_rpc(319u32, "ServerRequestRemoveWeaponAccessoryOnly", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId"))
+    c.add_rpc(320u32, "ServerRequestRemoveWeaponClipAmmo", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId"))
+    c.add_rpc(321u32, "ServerRequestRespawnAtPoint", 0x00220CC0u32, stock_params("spawnPointID:Int32 spawnRegionIndex:Int32"))
+    c.add_rpc(322u32, "ServerRequestSetPin", 0x00220CC0u32, stock_params("forTarget:Object PinValue:Int32 bIsSetting:Bool TheCustomIndex:Int32"))
+    c.add_rpc(323u32, "ServerRequestShowLeaderboards", 0x00220CC0u32, stock_params("LeaderboardType:Object MissionTag:Name"))
+    c.add_rpc(324u32, "ServerRequestStructuresPlacedOnFloor", 0x04220C40u32, stock_params("OnStructures:[Object]"))
+    c.add_rpc(325u32, "ServerRequestTamingInfoList", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(326u32, "ServerRequestTribeLog", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(327u32, "ServerRequestUpdateActiveMissionTags", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(328u32, "ServerSaveWorld", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(329u32, "ServerSelectedCustomItemAction", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId SelectedOption:Name"))
+    c.add_rpc(330u32, "ServerSendArkDataPayload", 0x00A20CC0u32, stock_params("ID:@GuidStruct ArkDataType:Enum5 DataBytes:[Byte]"))
+    c.add_rpc(331u32, "ServerSendArkDataPayloadBegin", 0x00A20CC0u32, stock_params("ID:@GuidStruct ArkDataType:Enum5 DataClass:Str TagName:Str Name:Str DataStats:[Str] ID1:UInt32 ID2:UInt32"))
+    c.add_rpc(332u32, "ServerSendArkDataPayloadEnd", 0x00A20CC0u32, stock_params("ID:@GuidStruct ArkDataType:Enum5"))
+    c.add_rpc(333u32, "ServerSendChatMessage", 0x00220CC0u32, stock_params("ChatMessage:Str SendMode:Enum6"))
+    c.add_rpc(334u32, "ServerSendDirectMessage", 0x00220CC0u32, stock_params("PlayerSteamID:Str Message:Str"))
+    c.add_rpc(335u32, "ServerSetItemBalloonLocation", 0x04220CC0u32, stock_params("ItemBalloon:Object MapMarker:@PrimalMapMarkerEntryData"))
+    c.add_rpc(336u32, "ServerSetMessageOfTheDay", 0x00220CC0u32, stock_params("Message:Str"))
+    c.add_rpc(337u32, "ServerSetSubscribedApp", 0x00220CC0u32, stock_params("AppID:Int32 bPreventDefaultItems:Bool"))
+    c.add_rpc(338u32, "ServerSetSupressAdminIcon", 0x00220CC0u32, stock_params("bSuppress:Bool"))
+    c.add_rpc(339u32, "ServerSetVRPlayer", 0x00220CC0u32, stock_params("bSetVRPlayer:Bool"))
+    c.add_rpc(340u32, "ServerShowMessageOfTheDay", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(341u32, "ServerSpectateToPlayerByID", 0x00220CC0u32, stock_params("PlayerID:UInt64"))
+    c.add_rpc(342u32, "ServerStartWeaponAltFire", 0x00220CC0u32, stock_params("weapon:Object"))
+    c.add_rpc(343u32, "ServerStartWeaponFire", 0x00220CC0u32, stock_params("weapon:Object"))
+    c.add_rpc(344u32, "ServerStayAlive", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(345u32, "ServerStopSpectating", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(346u32, "ServerStopWeaponAltFire", 0x00220CC0u32, stock_params("weapon:Object"))
+    c.add_rpc(347u32, "ServerStopWeaponFire", 0x00220CC0u32, stock_params("weapon:Object"))
+    c.add_rpc(348u32, "ServerSuccessfullyLoggedIntoVivox", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(349u32, "ServerSuicide", 0x00280CC0u32, stock_params(""))
+    c.add_rpc(350u32, "ServerTransferAllFromRemoteInventory", 0x00220CC0u32, stock_params("inventoryComp:Object CurrentCustomFolderFilter:Str CurrentNameFilter:Str CurrentDestinationFolder:Str bNoFolderView:Bool"))
+    c.add_rpc(351u32, "ServerTransferAllToRemoteInventory", 0x00220CC0u32, stock_params("inventoryComp:Object CurrentCustomFolderFilter:Str CurrentNameFilter:Str CurrentDestinationFolder:Str bNoFolderView:Bool"))
+    c.add_rpc(352u32, "ServerTransferFromRemoteInventory", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId requestedQuantity:Int32 ToSlotIndex:Int32 bEquipItem:Bool"))
+    c.add_rpc(353u32, "ServerTransferredPlayerConfirmationResult", 0x00220CC0u32, stock_params("bAccept:Bool"))
+    c.add_rpc(354u32, "ServerTransferToRemoteInventory", 0x00220CC0u32, stock_params("inventoryComp:Object itemID:@ItemNetId bAlsoTryToEqup:Bool requestedQuantity:Int32"))
+    c.add_rpc(355u32, "ServerUnbanPlayer", 0x00280CC0u32, stock_params("PlayerSteamName:Str PlayerSteamID:Str"))
+    c.add_rpc(356u32, "ServerUnlockPerMapExplorerNote", 0x00220CC0u32, stock_params("ExplorerNoteIndex:Int32 bAvoidBuff:Bool"))
+    c.add_rpc(357u32, "ServerUploadCharaterDataToArk", 0x00220CC0u32, stock_params("inventoryComp:Object"))
+    c.add_rpc(358u32, "ServerUploadCurrentCharacterAndItems", 0x00220CC0u32, stock_params("inventoryComp:Object"))
+    c.add_rpc(359u32, "ServerUploadDino", 0x00220CC0u32, stock_params("DownloadedDino:Object"))
+    c.add_rpc(360u32, "ServerVerifyStructurePlacementItemData", 0x04220CC0u32, stock_params("PlaceUsingItemID:@ItemNetId"))
+    c.add_rpc(361u32, "TryToForceUploadCharacter", 0x05020CC0u32, stock_params(""))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.BasePlayerController
+fn add_base_player_controller_calls(mut c: ClassNetCache) {
+    c.add_rpc(111u32, "ClientEndOnlineGame", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(112u32, "ClientGameStarted", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(113u32, "ClientSendRoundEndEvent", 0x01020CC0u32, stock_params("bIsWinner:Bool ExpendedTimeInSeconds:Int32"))
+    c.add_rpc(114u32, "ClientSetSpectatorCamera", 0x01820CC0u32, stock_params("CameraLocation:Vector CameraRotation:RotatorShort"))
+    c.add_rpc(115u32, "ClientStartOnlineGame", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(116u32, "ServerCheat", 0x80220CC0u32, stock_params("Msg:Str"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalStructure
+fn add_primal_structure_calls(mut c: ClassNetCache) {
+    c.add_rpc(45u32, "BPNetRefreshStructureColors", 0x04024CC0u32, stock_params("bUseColors:Bool"))
+    c.add_rpc(47u32, "ClearCustomColors", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(48u32, "ClientUpdateLinkedStructures", 0x00024CC0u32, stock_params("NewLinkedStructures:[UInt32]"))
+    c.add_rpc(52u32, "MultiAddStructuresPlacedOnFloor", 0x00024CC0u32, stock_params("structure:Object"))
+    c.add_rpc(53u32, "MultiRefreshVariantSettings", 0x00024CC0u32, stock_params("NewVariantIndex:Int32"))
+    c.add_rpc(54u32, "MultiSetPickupAllowedBeforeNetworkTime", 0x00024CC0u32, stock_params("NewTime:Double"))
+    c.add_rpc(55u32, "NetDoSpawnEffects", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(56u32, "NetResetClientReceivedStructuersPlacedOnFloors", 0x04024C40u32, stock_params(""))
+    c.add_rpc(57u32, "NetSetIgnoreDestructionEffects", 0x04024C40u32, stock_params("bNewIgnoreDestructionEffects:Bool"))
+    c.add_rpc(58u32, "NetSpawnCoreStructureDeathActor", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(59u32, "NetUpdateOriginalOwnerNameAndID", 0x00024CC0u32, stock_params("NewOriginalOwnerID:Int32 NewOriginalOwnerName:Str"))
+    c.add_rpc(60u32, "NetUpdateTeamAndOwnerName", 0x00024CC0u32, stock_params("NewTeam:Int32 NewOwnerName:Str"))
+    c.add_rpc(67u32, "SetEnabledPrimarySnappedStructureParent", 0x00024CC0u32, stock_params("bEnabled:Bool"))
+    c.add_rpc(71u32, "UpdateTribeGroupStructureRank", 0x00024CC0u32, stock_params("NewRank:Byte"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalTargetableActor
+fn add_primal_targetable_actor_calls(mut c: ClassNetCache) {
+    c.add_rpc(31u32, "NetUpdatedHealth", 0x00024CC0u32, stock_params("NewHealth:Int32"))
+    c.add_rpc(32u32, "PlayDyingGeneric", 0x00084CC0u32, stock_params("KillingDamage:Float DamageEvent:@DamageEvent InstigatingPawn:Object DamageCauser:Object"))
+    c.add_rpc(33u32, "PlayDyingPoint", 0x00084CC0u32, stock_params("KillingDamage:Float DamageEvent:@PointDamageEvent InstigatingPawn:Object DamageCauser:Object"))
+    c.add_rpc(34u32, "PlayDyingRadial", 0x00084CC0u32, stock_params("KillingDamage:Float DamageEvent:@RadialDamageEvent InstigatingPawn:Object DamageCauser:Object"))
+    c.add_rpc(35u32, "PlayHitEffectGeneric", 0x00084C40u32, stock_params("DamageTaken:Float DamageEvent:@DamageEvent PawnInstigator:Object DamageCauser:Object"))
+    c.add_rpc(36u32, "PlayHitEffectPoint", 0x00084C40u32, stock_params("DamageTaken:Float DamageEvent:@PointDamageEvent PawnInstigator:Object DamageCauser:Object"))
+    c.add_rpc(37u32, "PlayHitEffectRadial", 0x00084C40u32, stock_params("DamageTaken:Float DamageEvent:@RadialDamageEvent PawnInstigator:Object DamageCauser:Object"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/Engine.Character
+fn add_character_calls(mut c: ClassNetCache) {
+    c.add_rpc(37u32, "ClientCheatFly", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(38u32, "ClientCheatGhost", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(39u32, "ClientCheatWalk", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(42u32, "NetTeleportSucceeded", 0x00824CC0u32, stock_params("ToLoc:Vector ToRot:RotatorShort"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalCharacter
+fn add_primal_character_calls(mut c: ClassNetCache) {
+    c.add_rpc(60u32, "ClientDidPoop", 0x05020CC0u32, stock_params(""))
+    c.add_rpc(61u32, "ClientEndRagdollUpdate", 0x00084CC0u32, stock_params(""))
+    c.add_rpc(62u32, "ClientFailedPoop", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(63u32, "ClientNotifyLevelUp", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(64u32, "ClientOrderedAttackTarget", 0x05020CC0u32, stock_params("attackTarget:Object"))
+    c.add_rpc(65u32, "ClientOrderedMoveTo", 0x01820CC0u32, stock_params("MoveToLoc:Vector"))
+    c.add_rpc(66u32, "ClientPlayAnimation", 0x00084CC0u32, stock_params("AnimMontage:Object PlayRate:Float StartSectionName:Name bPlayOnOwner:Bool bForceTickPoseAndServerUpdateMesh:Bool"))
+    c.add_rpc(67u32, "ClientRagdollUpdate", 0x00084CC0u32, stock_params("BoneLocations:[VectorWhole] TargetRootRotation:RotatorBytes"))
+    c.add_rpc(68u32, "ClientStopAnimation", 0x00084CC0u32, stock_params("AnimMontage:Object bStopOnOwner:Bool BlendOutTime:Float"))
+    c.add_rpc(69u32, "ClientSyncAnimation", 0x00084CC0u32, stock_params("AnimMontage:Object PlayRate:Float ServerCurrentMontageTime:Float bForceTickPoseAndServerUpdateMesh:Bool BlendInTime:Float BlendOutTime:Float"))
+    c.add_rpc(73u32, "DeathHarvestingFadeOut", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(74u32, "DidTeleport", 0x00824CC0u32, stock_params("newLoc:Vector newRot:RotatorShort bDoCameraFade:Bool CameraFadeColor:@LinearColor"))
+    c.add_rpc(77u32, "LocalUnpossessed", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(79u32, "NetAddCharacterMovementImpulse", 0x01820CC0u32, stock_params("Impulse:Vector bVelChange:Bool ImpulseExponent:Float bSetNewMovementMode:Bool NewMovementMode:Enum7 bOverrideMaxImpulseZ:Bool"))
+    c.add_rpc(80u32, "NetDidLand", 0x00024C40u32, stock_params(""))
+    c.add_rpc(82u32, "NetForceUpdateAimedCharacters", 0x04824CC0u32, stock_params("StartLoc:Vector EndLoc:Vector IgnoreActor:Object bForceUpdateIgnoreActor:Bool TraceRadius:Float"))
+    c.add_rpc(83u32, "NetOnJumped", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(84u32, "NetPlaySoundOnCharacter", 0x04024CC0u32, stock_params("SoundToPlay:Object bPlayOnOwner:Bool"))
+    c.add_rpc(85u32, "NetSetCharacterMovementVelocity", 0x01820CC0u32, stock_params("bSetNewVelocity:Bool NewVelocity:Vector bSetNewMovementMode:Bool NewMovementMode:Enum7"))
+    c.add_rpc(86u32, "NetSetMovementModeSimulatedInternal", 0x00024CC0u32, stock_params("NewMovementMode:Enum7"))
+    c.add_rpc(87u32, "NetStopAllAnimMontage", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(88u32, "NetUpdateTribeName", 0x00024CC0u32, stock_params("NewTribeName:Str"))
+    c.add_rpc(89u32, "OnBeginDrag", 0x04024CC0u32, stock_params("Dragged:Object BoneIndex:Int32 bWithGrapHook:Bool"))
+    c.add_rpc(90u32, "OnEndDrag", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(92u32, "PlayDyingGeneric", 0x00084CC0u32, stock_params("KillingDamage:Float DamageEvent:@DamageEvent InstigatingPawn:Object DamageCauser:Object"))
+    c.add_rpc(93u32, "PlayDyingPoint", 0x00084CC0u32, stock_params("KillingDamage:Float DamageEvent:@PointDamageEvent InstigatingPawn:Object DamageCauser:Object"))
+    c.add_rpc(94u32, "PlayDyingRadial", 0x00084CC0u32, stock_params("KillingDamage:Float DamageEvent:@RadialDamageEvent InstigatingPawn:Object DamageCauser:Object"))
+    c.add_rpc(95u32, "PlayHitEffectGeneric", 0x00084CC0u32, stock_params("DamageTaken:Float DamageEvent:@DamageEvent PawnInstigator:Object DamageCauser:Object"))
+    c.add_rpc(96u32, "PlayHitEffectPoint", 0x00084CC0u32, stock_params("DamageTaken:Float DamageEvent:@PointDamageEvent PawnInstigator:Object DamageCauser:Object"))
+    c.add_rpc(97u32, "PlayHitEffectRadial", 0x00084CC0u32, stock_params("DamageTaken:Float DamageEvent:@RadialDamageEvent PawnInstigator:Object DamageCauser:Object"))
+    c.add_rpc(104u32, "ServerCallAggressive", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(105u32, "ServerCallAttackTarget", 0x00220CC0u32, stock_params("TheTarget:Object"))
+    c.add_rpc(106u32, "ServerCallFollow", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(107u32, "ServerCallFollowDistanceCycleOne", 0x00220CC0u32, stock_params("ForDinoChar:Object"))
+    c.add_rpc(108u32, "ServerCallFollowOne", 0x00220CC0u32, stock_params("ForDinoChar:Object"))
+    c.add_rpc(109u32, "ServerCallLandFlyerOne", 0x00220CC0u32, stock_params("ForDinoChar:Object"))
+    c.add_rpc(110u32, "ServerCallMoveTo", 0x00A20CC0u32, stock_params("MoveToLoc:Vector"))
+    c.add_rpc(111u32, "ServerCallNeutral", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(112u32, "ServerCallPassive", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(113u32, "ServerCallPassiveFlee", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(114u32, "ServerCallSetAggressive", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(115u32, "ServerCallStay", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(116u32, "ServerCallStayOne", 0x00220CC0u32, stock_params("ForDinoChar:Object"))
+    c.add_rpc(117u32, "ServerCaptureDermis", 0x04220CC0u32, stock_params("Target:Object"))
+    c.add_rpc(118u32, "ServerDinoOrder", 0x00220CC0u32, stock_params("aDino:Object OrderType:Enum12 target:Object"))
+    c.add_rpc(119u32, "ServerGiveDefaultWeapon", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(120u32, "ServerRequestDrag", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(121u32, "ServerSetRunning", 0x00280CC0u32, stock_params("bNewRunning:Bool"))
+    c.add_rpc(123u32, "ServerTryPoop", 0x04220CC0u32, stock_params(""))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalDinoCharacter
+fn add_primal_dino_character_calls(mut c: ClassNetCache) {
+    c.add_rpc(126u32, "AddedImprintingQuality", 0x00024CC0u32, stock_params("Amount:Float"))
+    c.add_rpc(170u32, "ClientInterruptLanding", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(171u32, "ClientShouldNotifyLanded", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(172u32, "ClientStartLanding", 0x01820CC0u32, stock_params("landingLoc:Vector"))
+    c.add_rpc(174u32, "CopySettingsToOtherDino", 0x00024CC0u32, stock_params("ForPC:Object FromDino:Object OtherDino:Object SettingTypeUseIndex:Int32"))
+    c.add_rpc(178u32, "DinoFireProjectileEx", 0x04824CC0u32, stock_params("ProjectileClass:Object Origin:Vector ShootDir:VectorNormal bScaleProjDamageByDinoDamage:Bool bAddDinoVelocityToProjectile:Bool OverrideInitialSpeed:Float OverrideMaxSpeed:Float ExtraDirectDamageMultiplier:Float ExtraExplosionDamageMultiplier:Float spawnOnOwningClient:Bool"))
+    c.add_rpc(181u32, "DoNeuter", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(182u32, "FedWakingTameDino", 0x04024CC0u32, stock_params(""))
+    c.add_rpc(183u32, "FireMultipleProjectiles", 0x04024CC0u32, stock_params("Locations:[Vector] Directions:[Vector] bScaleProjectileDamageByDinoDamage:Bool"))
+    c.add_rpc(184u32, "FireMultipleProjectilesEx", 0x04824CC0u32, stock_params("ProjectileClass:Object Locations:[Vector] Directions:[Vector] bAddPawnVelocityToProjectile:Bool bScaleProjDamageByDinoDamage:Bool HomingTarget:Object HomingTargetOffset:Vector OverrideInitialSpeed:Float"))
+    c.add_rpc(185u32, "FireProjectile", 0x04824CC0u32, stock_params("Origin:Vector ShootDir:VectorNormal bScaleProjDamageByDinoDamage:Bool"))
+    c.add_rpc(187u32, "ForceUpdateColorSets", 0x04024CC0u32, stock_params("ColorRegion:Int32 ColorSet:Int32"))
+    c.add_rpc(196u32, "Multi_OnCryo", 0x00024CC0u32, stock_params("ForPC:Object"))
+    c.add_rpc(197u32, "MulticastSetMovementSpeedVariables", 0x00024CC0u32, stock_params("maxWalkSpeed:Float runningSpeedMult:Float"))
+    c.add_rpc(198u32, "MulticastUpdateAllColorSets", 0x00024CC0u32, stock_params("Color0:Int32 Color1:Int32 Color2:Int32 Color3:Int32 Color4:Int32 Color5:Int32"))
+    c.add_rpc(200u32, "NetUpdateDinoNameStrings", 0x04024CC0u32, stock_params("NewTamerString:Str NewTamedName:Str"))
+    c.add_rpc(201u32, "NetUpdateDinoOwnerData", 0x04024CC0u32, stock_params("NewOwningPlayerName:Str NewOwningPlayerID:Int32"))
+    c.add_rpc(204u32, "NotifyClientsEmbryoTerminated", 0x04024CC0u32, stock_params(""))
+    c.add_rpc(208u32, "PlayHardEndChargingShake", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(214u32, "ServerClearRider", 0x00220CC0u32, stock_params("OverrideUnboardDirection:Int32"))
+    c.add_rpc(215u32, "ServerFinishedLanding", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(216u32, "ServerInterruptLanding", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(217u32, "ServerRequestAttack", 0x04220CC0u32, stock_params("attackIndex:Int32"))
+    c.add_rpc(218u32, "ServerRequestBraking", 0x00220CC0u32, stock_params("bWantsToBrake:Bool"))
+    c.add_rpc(219u32, "ServerRequestToggleFlight", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(220u32, "ServerRequestWaterSurfaceJump", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(221u32, "ServerSetRiderMountedWeaponRotation", 0x00A20CC0u32, stock_params("InVal:RotatorShort"))
+    c.add_rpc(222u32, "ServerToClientsPlayAttackAnimation", 0x00024CC0u32, stock_params("AttackinfoIndex:Int8 animationIndex:Int8 InPlayRate:Float StartSectionName:Name bForceTickPoseAndServerUpdateMesh:Bool bForceTickPoseOnServer:Bool MyTarget:Object"))
+    c.add_rpc(223u32, "ServerToggleCharging", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(224u32, "ServerUpdateAttackTargets", 0x00A20CC0u32, stock_params("AttackTarget:Object AttackLocation:Vector"))
+    c.add_rpc(236u32, "UpdateBabyCuddling", 0x04024CC0u32, stock_params("NewBabyNextCuddleTime:Double NewBabyCuddleType:Byte NewBabyCuddleFood:Object"))
+    c.add_rpc(237u32, "UpdateImprintingDetails", 0x00024CC0u32, stock_params("NewImprinterName:Str NewImprinterPlayerDataID:UInt64"))
+    c.add_rpc(238u32, "UpdateImprintingQuality", 0x04024CC0u32, stock_params("NewImprintingQuality:Float"))
+    c.add_rpc(239u32, "UpdateTribeGroupRanks", 0x00024CC0u32, stock_params("NewTribeGroupPetOrderingRank:Byte NewTribeGroupPetRidingRank:Byte"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterCharacter
+fn add_shooter_character_calls(mut c: ClassNetCache) {
+    c.add_rpc(126u32, "AttachToLadder", 0x00024CC0u32, stock_params("Parent:Object"))
+    c.add_rpc(142u32, "ClientClearTribeRequest", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(143u32, "ClientInviteToAlliance", 0x01020CC0u32, stock_params("RequestingTeam:Int32 AllianceID:UInt32 AllianceName:Str InviteeName:Str"))
+    c.add_rpc(144u32, "ClientNetEndClimbingLadder", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(145u32, "ClientNotifyTribeRequest", 0x01020CC0u32, stock_params("RequestTribeName:Str PlayerCharacter:Object"))
+    c.add_rpc(146u32, "ClientPlayHarvestAnim", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(147u32, "ClientReceiveNextWeaponID", 0x01020CC0u32, stock_params("theItemID:@ItemNetId"))
+    c.add_rpc(148u32, "ClientSetExpectedBase", 0x01020CC0u32, stock_params("BaseID:UInt32"))
+    c.add_rpc(149u32, "ClientsSpawnHexagonVFX", 0x04824CC0u32, stock_params("NumHexagons:Int32 OverrideCollectSFXVolume:Float OverrideVfxSpawnLoc:Vector OverrideHexagonVFXActorCount:Int32 VFXImmediatelyAttracts:Bool"))
+    c.add_rpc(150u32, "ClientUpdateTranspondersInfo", 0x01020CC0u32, stock_params("TranspondersInfo:[@TransponderInfo] bNewData:Bool"))
+    c.add_rpc(153u32, "DetachFromLadder", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(154u32, "DetachGrapHookCable", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(156u32, "GameStateHandleEvent", 0x00824CC0u32, stock_params("NameParam:Name VecParam:Vector"))
+    c.add_rpc(161u32, "NetSetFacialHairPercent", 0x04024CC0u32, stock_params("thePercent:Float newFacialHairIndex:Int32"))
+    c.add_rpc(162u32, "NetSetHeadHairPercent", 0x04024CC0u32, stock_params("thePercent:Float newHeadHairIndex:Int32"))
+    c.add_rpc(163u32, "NetSetOverrideFacialHairColor", 0x04824CC0u32, stock_params("HairColor:@LinearColor"))
+    c.add_rpc(164u32, "NetSetOverrideHeadHairColor", 0x04824CC0u32, stock_params("HairColor:@LinearColor"))
+    c.add_rpc(165u32, "NetSimulatedForceUpdateAimedActors", 0x00024CC0u32, stock_params("OverrideMaxDistance:Float"))
+    c.add_rpc(170u32, "PlayEmoteAnimation", 0x04220CC0u32, stock_params("EmoteIndex:Byte"))
+    c.add_rpc(175u32, "RenamePlayer", 0x04024CC0u32, stock_params("NewName:Str"))
+    c.add_rpc(177u32, "ServerCheckDrinkingWater", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(178u32, "ServerClearSwitchingWeapon", 0x00220CC0u32, stock_params("bOnlyIfDefaultWeapon:Bool bClientRequestNextWeaponID:Bool"))
+    c.add_rpc(179u32, "ServerDetachGrapHookCable", 0x00220CC0u32, stock_params("bDoUpwardsJump:Bool UpwardsJumpYaw:Float"))
+    c.add_rpc(180u32, "ServerFireBallistaProjectile", 0x00A20CC0u32, stock_params("Origin:Vector ShootDir:VectorNormal"))
+    c.add_rpc(181u32, "ServerLaunchMountedDino", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(182u32, "ServerNetEndClimbingLadder", 0x00A20CC0u32, stock_params("bIsClimbOver:Bool ClimbOverLoc:Vector RightDir:Float"))
+    c.add_rpc(183u32, "ServerNotifyBallistaShot", 0x00220CC0u32, stock_params("Impact:@HitResult ShootDir:VectorNormal"))
+    c.add_rpc(184u32, "ServerPlayFireBallistaAnimation", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(185u32, "ServerPrepareMountedDinoForLaunch", 0x00A20CC0u32, stock_params("viewLoc:Vector viewDir:Vector"))
+    c.add_rpc(186u32, "ServerReleaseGrapHookCable", 0x00220CC0u32, stock_params("bReleasing:Bool"))
+    c.add_rpc(187u32, "ServerRequestHexagonTrade", 0x00220CC0u32, stock_params("RequestedTradableItemIndex:Int32 Quantity:Int32"))
+    c.add_rpc(190u32, "ServerSeatingStructureAction", 0x00220CC0u32, stock_params("ActionNumber:Byte"))
+    c.add_rpc(191u32, "ServerSetBallistaNewRotation", 0x00220C40u32, stock_params("Pitch:Float Yaw:Float"))
+    c.add_rpc(192u32, "ServerSetBallistaTargeting", 0x00220CC0u32, stock_params("StartTargeting:Bool"))
+    c.add_rpc(193u32, "ServerSetIsVoiceActive", 0x00220CC0u32, stock_params("IsActive:Bool"))
+    c.add_rpc(194u32, "ServerSetTargeting", 0x00280CC0u32, stock_params("bNewTargeting:Bool"))
+    c.add_rpc(195u32, "ServerSetViewingInventory", 0x00220CC0u32, stock_params("bIsViewing:Bool"))
+    c.add_rpc(196u32, "ServerStartSurfaceCameraForPassenger", 0x00220CC0u32, stock_params("yaw:Float pitch:Float roll:Float bShouldInvertInput:Bool"))
+    c.add_rpc(197u32, "ServerStopFireBallista", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(198u32, "ServerSwitchBallistaAmmo", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(199u32, "ServerSwitchMap", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(200u32, "ServerToClientsPlayFireBallistaAnimation", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(201u32, "ServerUpdateCurrentVoiceModeAsUInt32", 0x00220CC0u32, stock_params("NewValue:UInt32"))
+    c.add_rpc(202u32, "SetCarriedPitchYaw", 0x00220C40u32, stock_params("NewCarriedPitch:Float NewCarriedYaw:Float"))
+    c.add_rpc(203u32, "SyncGrapHookDistance", 0x01020C40u32, stock_params("Distance:Float"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalCharacterStatusComponent
+fn add_primal_character_status_component_calls(mut c: ClassNetCache) {
+    c.add_rpc(5u32, "ClientSyncMaxStatusValues", 0x01020CC0u32, stock_params("NetMaxStatusValues:[Float] NetBaseMaxStatusValues:[Float]"))
+    c.add_rpc(12u32, "NetSyncMaxStatusValues", 0x00024CC0u32, stock_params("NetMaxStatusValues:[Float] NetBaseMaxStatusValues:[Float]"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/Engine.CharacterMovementComponent
+fn add_character_movement_component_calls(mut c: ClassNetCache) {
+    c.add_rpc(2u32, "ClientAckGoodMove", 0x01020C40u32, stock_params("TimeStamp:Float"))
+    c.add_rpc(3u32, "ClientAdjustPosition", 0x01820C40u32, stock_params("TimeStamp:Float NewLoc:Vector NewVel:Vector NewBase:Object NewBaseBoneName:Name bHasBase:Bool bBaseRelativePosition:Bool ServerMovementMode:Byte"))
+    c.add_rpc(4u32, "ClientAdjustRootMotionPosition", 0x01820C40u32, stock_params("TimeStamp:Float ServerMontageTrackPosition:Float ServerLoc:Vector ServerRotation:VectorNormal ServerVelZ:Float ServerBase:Object ServerBoneName:Name bHasBase:Bool bBaseRelativePosition:Bool ServerMovementMode:Byte"))
+    c.add_rpc(5u32, "ClientDrawDebugSphere", 0x01820CC0u32, stock_params("Location:Vector Radius:Float SphereColor:@Color LifeSpan:Float"))
+    c.add_rpc(6u32, "ClientVeryShortAdjustPosition", 0x01820C40u32, stock_params("TimeStamp:Float NewLoc:Vector NewBase:Object NewBaseBoneName:Name bHasBase:Bool bBaseRelativePosition:Bool ServerMovementMode:Byte"))
+    c.add_rpc(7u32, "ServerJumpOutOfWater", 0x00220C40u32, stock_params("WallNormal:VectorHundredth JumpFlag:Byte"))
+    c.add_rpc(8u32, "ServerMove", 0x80220C40u32, stock_params("TimeStamp:Float InAccel:VectorHundredth ClientLoc:VectorHundredth CompressedMoveFlags:Byte ClientRoll:Byte View:UInt32 ClientMovementBase:Object ClientBaseBoneName:Name ClientMovementMode:Byte"))
+    c.add_rpc(9u32, "ServerMoveDual", 0x80220C40u32, stock_params("TimeStamp0:Float InAccel0:VectorHundredth PendingFlags:Byte View0:UInt32 TimeStamp:Float InAccel:VectorHundredth ClientLoc:VectorHundredth NewFlags:Byte ClientRoll:Byte View:UInt32 ClientMovementBase:Object ClientBaseBoneName:Name ClientMovementMode:Byte"))
+    c.add_rpc(10u32, "ServerMoveDualOnlyRotation", 0x80220C40u32, stock_params("TimeStamp0:Float View0:UInt32 TimeStamp:Float ClientRoll:Byte View:UInt32"))
+    c.add_rpc(11u32, "ServerMoveDualWithRotation", 0x80A20C40u32, stock_params("TimeStamp0:Float InAccel0:VectorHundredth PendingFlags:Byte View0:UInt32 TimeStamp:Float InAccel:VectorHundredth ClientLoc:VectorHundredth NewFlags:Byte ClientRoll:Byte View:UInt32 ClientMovementBase:Object ClientBaseBoneName:Name ClientMovementMode:Byte InRotation0:RotatorShort InRotation:RotatorShort"))
+    c.add_rpc(12u32, "ServerMoveOld", 0x80220C40u32, stock_params("OldTimeStamp:Float OldAccel:VectorHundredth OldMoveFlags:Byte"))
+    c.add_rpc(13u32, "ServerMoveOldWithRotation", 0x80A20C40u32, stock_params("OldTimeStamp:Float OldAccel:VectorHundredth OldMoveFlags:Byte OldRotation:RotatorShort"))
+    c.add_rpc(14u32, "ServerMoveOnlyRotation", 0x80220C40u32, stock_params("TimeStamp:Float ClientRoll:Byte View:UInt32"))
+    c.add_rpc(15u32, "ServerMoveWithRotation", 0x80A20C40u32, stock_params("TimeStamp:Float InAccel:VectorHundredth ClientLoc:VectorHundredth CompressedMoveFlags:Byte ClientRoll:Byte View:UInt32 ClientMovementBase:Object ClientBaseBoneName:Name ClientMovementMode:Byte ClientRotation:RotatorShort"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterGameState
+fn add_shooter_game_state_calls(mut c: ClassNetCache) {
+    c.add_rpc(154u32, "Multi_SpawnCosmeticActor", 0x04824CC0u32, stock_params("SpawnActorOfClass:Object SpawnAtLocation:Vector SpawnWithRotation:RotatorShort"))
+    c.add_rpc(155u32, "NetUpdateOfflinePvPExpiringTeams", 0x00024CC0u32, stock_params("NewPreventOfflinePvPExpiringTeams:[Int32] NewPreventOfflinePvPExpiringTimes:[Double]"))
+    c.add_rpc(156u32, "NetUpdateOfflinePvPLiveTeams", 0x00024CC0u32, stock_params("NewPreventOfflinePvPLiveTeams:[Int32]"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Game/PrimalEarth/CoreBlueprints/PlayerPawnTest.PlayerPawnTest_C
+fn add_player_pawn_test_c_calls(mut c: ClassNetCache) {
+    c.add_rpc(209u32, "ClientShowHUDNotification", 0x0D000040u32, stock_params("Text:Str Color:Float LifetimeSeconds:Float DisplayScale:Float SoundToPlay:Object"))
+    c.add_rpc(211u32, "NetClientAscend", 0x0D0000C0u32, stock_params("AscendIndex:Int32 bImmediateAscend:Bool"))
+    c.add_rpc(212u32, "NetClientPreLoadAcension", 0x0D0000C0u32, stock_params(""))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterWeapon
+fn add_shooter_weapon_calls(mut c: ClassNetCache) {
+    c.add_rpc(34u32, "ClientPlayShieldHitAnim", 0x00024C40u32, stock_params(""))
+    c.add_rpc(35u32, "ClientSetClipAmmo", 0x01020CC0u32, stock_params("newClipAmmo:Int32 bOnlyUpdateItem:Bool"))
+    c.add_rpc(36u32, "ClientSimulateWeaponFire", 0x00024C40u32, stock_params(""))
+    c.add_rpc(37u32, "ClientSpawnMeleeEffects", 0x00824CC0u32, stock_params("Impact:Vector ShootDir:Vector"))
+    c.add_rpc(38u32, "ClientStartMuzzleFX", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(39u32, "ClientStartReload", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(40u32, "ClientStopSimulatingWeaponFire", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(44u32, "PlayUseHarvestAnimation", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(45u32, "PlayWeaponBreakAnimation", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(46u32, "ServerSetColorizeRegion", 0x00220CC0u32, stock_params("theRegion:Int32 bValToUse:Bool"))
+    c.add_rpc(47u32, "ServerStartAltFire", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(48u32, "ServerStartFire", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(49u32, "ServerStartReload", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(50u32, "ServerStartSecondaryAction", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(51u32, "ServerStopAltFire", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(52u32, "ServerStopFire", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(53u32, "ServerStopSecondaryAction", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(54u32, "ServerToggleAccessory", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(55u32, "StartUnequip", 0x04024CC0u32, stock_params(""))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterWeapon_Climb
+fn add_shooter_weapon_climb_calls(mut c: ClassNetCache) {
+    c.add_rpc(60u32, "ClientNotifyNoClimbSurface", 0x01020CC0u32, stock_params(""))
+    c.add_rpc(61u32, "ServerPerformTurn", 0x00220CC0u32, stock_params("ClimbingLeftArm:Bool"))
+    c.add_rpc(62u32, "ServerReleaseClimbingAnchor", 0x00220CC0u32, stock_params("bWithJump:Bool InputDir:VectorNormal bForceMinTimeCheckBeforeReleasing:Bool"))
+    c.add_rpc(63u32, "ServerRequestClimbMove", 0x00A20CC0u32, stock_params("Type:Byte Direction:Vector ClimbingLeftArm:Bool"))
+    c.add_rpc(64u32, "ServerSetClimbingLeftArm", 0x00220CC0u32, stock_params("ClimbingLeftArm:Bool"))
+    c.add_rpc(65u32, "SetClimbingAnchorPoint", 0x00024CC0u32, stock_params("Type:Byte Mode:Byte Direction:VectorHundredth Position:VectorHundredth Normal:VectorNormal"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterWeapon_FlameThrower
+fn add_shooter_weapon_flame_thrower_calls(mut c: ClassNetCache) {
+    c.add_rpc(56u32, "BeginShootFX", 0x00084CC0u32, stock_params(""))
+    c.add_rpc(57u32, "ClientSpawnHarvestFX", 0x00084CC0u32, stock_params("Impacts:[Vector]"))
+    c.add_rpc(58u32, "ServerBeginShootFX", 0x00280CC0u32, stock_params(""))
+    c.add_rpc(59u32, "ServerStopShootFX", 0x00280CC0u32, stock_params(""))
+    c.add_rpc(60u32, "ServerTickShootFX", 0x00280CC0u32, stock_params(""))
+    c.add_rpc(61u32, "StopShootFX", 0x00084CC0u32, stock_params(""))
+    c.add_rpc(62u32, "TickShootFX", 0x00084CC0u32, stock_params(""))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterWeapon_Activated
+fn add_shooter_weapon_activated_calls(mut c: ClassNetCache) {
+    c.add_rpc(63u32, "ClientActivateWeapon", 0x00024CC0u32, stock_params("bActivate:Bool"))
+    c.add_rpc(64u32, "ClientHandleActivation", 0x00024CC0u32, stock_params("bActivate:Bool"))
+    c.add_rpc(65u32, "ServerActivateWeapon", 0x00220CC0u32, stock_params("bActivate:Bool nAnimIndex:Int32"))
+    c.add_rpc(66u32, "ServerCancelActivation", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(67u32, "ServerPreFire", 0x00A20CC0u32, stock_params("Origin:Vector ShootDir:Vector"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterWeapon_ChainSaw
+fn add_shooter_weapon_chain_saw_calls(mut c: ClassNetCache) {
+    c.add_rpc(56u32, "ClientSimulateChangeFireAnim", 0x00024C40u32, stock_params(""))
+    c.add_rpc(57u32, "ServerHit", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(58u32, "ServerReloadWeapon", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(59u32, "ServerStopFireAnim", 0x00220CC0u32, stock_params(""))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalWeaponGPS
+fn add_primal_weapon_gps_calls(mut c: ClassNetCache) {
+    c.add_rpc(58u32, "ServerSetUseCompassInsteadOfGPS", 0x00220CC0u32, stock_params("bUseCompass:Bool"))
+    c.add_rpc(59u32, "ServerShowBoth", 0x00220C40u32, stock_params(""))
+    c.add_rpc(60u32, "ServerShowGPSOnly", 0x00220C40u32, stock_params(""))
+    c.add_rpc(61u32, "ServerShowMapOnly", 0x00220C40u32, stock_params(""))
+    c.add_rpc(62u32, "ServerShowNone", 0x00220C40u32, stock_params(""))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterWeapon_Instant
+fn add_shooter_weapon_instant_calls(mut c: ClassNetCache) {
+    c.add_rpc(56u32, "NetSimulateForceShot", 0x00824CC0u32, stock_params("ShotOrigin:Vector ShootDir:Vector"))
+    c.add_rpc(57u32, "ServerNotifyShot", 0x00280CC0u32, stock_params("Impacts:[@HitResult] ShootDirs:[VectorNormal]"))
+    c.add_rpc(58u32, "ServerNotifyShotOrigin", 0x00A80CC0u32, stock_params("Origin:Vector Impacts:[@HitResult] ShootDirs:[VectorNormal]"))
+    c.add_rpc(59u32, "SimulateInstantHit", 0x00884C40u32, stock_params("Origin:Vector ShootDir:VectorNormal bForceOnLocal:Bool ShotIndex:Int32"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterWeapon_Projectile
+fn add_shooter_weapon_projectile_calls(mut c: ClassNetCache) {
+    c.add_rpc(56u32, "ClientsFireProjectile", 0x00884CC0u32, stock_params("Origin:Vector ShootDir:VectorNormal"))
+    c.add_rpc(57u32, "ClientsFireProjectileEx", 0x00884CC0u32, stock_params("Origin:Vector ShootDir:VectorNormal Speed:Float RandomSeed:Int32"))
+    c.add_rpc(58u32, "ServerFireProjectile", 0x00A80CC0u32, stock_params("Origin:Vector ShootDir:VectorNormal"))
+    c.add_rpc(59u32, "ServerFireProjectileEx", 0x00A80CC0u32, stock_params("Origin:Vector ShootDir:VectorNormal Speed:Float RandomSeed:Int32"))
+    c.add_rpc(60u32, "SetLockedTarget", 0x00280CC0u32, stock_params("Actor:Object bIsLocked:Bool"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterWeapon_Placer
+fn add_shooter_weapon_placer_calls(mut c: ClassNetCache) {
+    c.add_rpc(56u32, "ServerDetonateExplosives", 0x00280CC0u32, stock_params(""))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterWeapon_PlacerTransGPS
+fn add_shooter_weapon_placer_trans_gps_calls(mut c: ClassNetCache) {
+    c.add_rpc(57u32, "ClientShowTransponders", 0x01080CC0u32, stock_params("bValue:Bool"))
+    c.add_rpc(58u32, "ServerAttachToSelf", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(59u32, "ServerSetFrequency", 0x00220CC0u32, stock_params("Freq:Float"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.ShooterWeapon_InstantCharging
+fn add_shooter_weapon_instant_charging_calls(mut c: ClassNetCache) {
+    c.add_rpc(61u32, "ServerSetCharging", 0x00220CC0u32, stock_params("StartTime:Double"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalWeaponBow
+fn add_primal_weapon_bow_calls(mut c: ClassNetCache) {
+    c.add_rpc(62u32, "ServerSetPullString", 0x00280CC0u32, stock_params("bIsPulling:Bool"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalWeaponElectronicBinoculars
+fn add_primal_weapon_electronic_binoculars_calls(mut c: ClassNetCache) {
+    c.add_rpc(56u32, "ClientSetActivateNightVision", 0x01020CC0u32, stock_params("bActive:Int8"))
+    c.add_rpc(57u32, "ServerSetActivateNightVision", 0x00220CC0u32, stock_params("bActive:Int8"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalStructureItemContainer
+fn add_primal_structure_item_container_calls(mut c: ClassNetCache) {
+    c.add_rpc(93u32, "NetSetContainerActive", 0x00024CC0u32, stock_params("bSetActive:Bool NetReplicatedFuelItemClass:Object NetReplicatedFuelItemColorIndex:Int16"))
+    c.add_rpc(94u32, "NetSetFuelEmitter", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(95u32, "NetUpdateBoxName", 0x00024CC0u32, stock_params("NewName:Str"))
+    c.add_rpc(96u32, "NetUpdateLocation", 0x00824CC0u32, stock_params("NewLocation:Vector"))
+    c.add_rpc(100u32, "UpdateTribeGroupInventoryRank", 0x00024CC0u32, stock_params("NewRank:Byte"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalBuff
+fn add_primal_buff_calls(mut c: ClassNetCache) {
+    c.add_rpc(32u32, "ClientReceiveRelatedMissionData", 0x01020CC0u32, stock_params("InMission:Object InHasRelatedMission:Bool"))
+    c.add_rpc(34u32, "Multi_SyncBuffLifetime", 0x04024CC0u32, stock_params("NewDeactivateAfterTime:Float"))
+    c.add_rpc(35u32, "NetDeactivate", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(36u32, "NetResetBuffStart", 0x00024CC0u32, stock_params(""))
+    c.add_rpc(38u32, "ServerRequestRelatedMissionData", 0x00220CC0u32, stock_params(""))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalBuff_Companion
+fn add_primal_buff_companion_calls(mut c: ClassNetCache) {
+    c.add_rpc(41u32, "Server_SetCompanionState", 0x04280CC0u32, stock_params("NewState:Enum7"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalBuff_Grappled
+fn add_primal_buff_grappled_calls(mut c: ClassNetCache) {
+    c.add_rpc(44u32, "Server_SyncOwnerInputs", 0x04A80CC0u32, stock_params("NewInputs:Vector2D"))
+    c.add_rpc(45u32, "Server_SetGrappleState", 0x04280CC0u32, stock_params("NewGrappleState:Byte bForceUpdate:Bool"))
+    c.add_rpc(46u32, "Server_SuggestTetherLength", 0x04280CC0u32, stock_params("NewTetherLength:Float"))
+    c.add_rpc(47u32, "Server_SuggestTetherLengths", 0x04280CC0u32, stock_params("NewTetherLengths:[Float]"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalBuff_MissionData
+fn add_primal_buff_mission_data_calls(mut c: ClassNetCache) {
+    c.add_rpc(43u32, "ServerMulticastRequiredProps", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(44u32, "ServerRequestStartMissionWithMissionTag", 0x04220CC0u32, stock_params("MissionTag:Name FromDispatcher:Object"))
+    c.add_rpc(45u32, "ServerRequestStartMission", 0x04220CC0u32, stock_params("MissionType:Object FromDispatcher:Object"))
+    c.add_rpc(46u32, "ServerRequestCancelMission", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(47u32, "ServerRequestEquipMissionItem", 0x04220CC0u32, stock_params("Mission:Object ItemID:@ItemNetId"))
+    c.add_rpc(48u32, "ServerRequestToggleWeapon", 0x04220CC0u32, stock_params("Mission:Object"))
+    c.add_rpc(49u32, "ServerRequestMissionEligibilityCheck", 0x00220CC0u32, stock_params("dispatcherFilter:Object"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.MissionType
+fn add_mission_type_calls(mut c: ClassNetCache) {
+    c.add_rpc(35u32, "ServerRequestToggleWeapon", 0x0C020C00u32, stock_params("Character:Object"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PaintingStreamingComponent
+fn add_painting_streaming_component_calls(mut c: ClassNetCache) {
+    c.add_rpc(2u32, "ServerRequestPaintingStream", 0x00240CC1u32, stock_params("PaintingComponent:Object"))
+    c.add_rpc(3u32, "ServerCancelPaintingStream", 0x00240CC1u32, stock_params("PaintingComponent:Object"))
+    c.add_rpc(4u32, "ServerSendNextChunk", 0x00240CC1u32, stock_params("PaintingComponent:Object"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalShip
+fn add_primal_ship_calls(mut c: ClassNetCache) {
+    c.add_rpc(261u32, "Server_HandleShipPitch", 0x00220CC0u32, stock_params("NewPitchDir:Float bShouldReturntoNeutralPitch:Bool"))
+    c.add_rpc(262u32, "Server_RequestCreateSteeringWheel", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(263u32, "Server_FireAbilityA", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(264u32, "Server_FireAbilityB", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(265u32, "Server_ResetPitch", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(266u32, "ServerRequestConsumeFuel", 0x00220CC0u32, stock_params("bGiveItem:Bool"))
+    c.add_rpc(267u32, "ServerRequestForceInventoryRefresh", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(268u32, "Server_ChangeLightColor", 0x00A20CC0u32, stock_params("NewColor:@Color"))
+    c.add_rpc(269u32, "Server_ToggleHeadlights", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(270u32, "Server_ActivateShield", 0x00220CC0u32, stock_params("bIsActive:Bool"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalShipAbilityComponent
+fn add_primal_ship_ability_component_calls(mut c: ClassNetCache) {
+    c.add_rpc(16u32, "Server_SetDefaultAbility", 0x04220CC0u32, stock_params("SlotIndex:Int32 NewClass:Object"))
+    c.add_rpc(17u32, "Server_RequestUpdateAbilityState", 0x00240CC1u32, stock_params("Index:Int32 NewState:Enum4"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalStingerShip
+fn add_primal_stinger_ship_calls(mut c: ClassNetCache) {
+    c.add_rpc(247u32, "Server_SetForwardInputMagnitude", 0x00220CC0u32, stock_params("Val:Float"))
+    c.add_rpc(248u32, "Server_SetStrafeInputMagnitude", 0x00220CC0u32, stock_params("Val:Float"))
+    c.add_rpc(249u32, "Server_FireAbilityA", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(250u32, "Server_StopAbilityA", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(251u32, "Server_FireAbilityB", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(252u32, "Server_StopAbilityB", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(253u32, "Server_FireAbilityC", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(254u32, "Server_StopAbilityC", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(255u32, "Server_FireAbilityD", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(256u32, "Server_StopAbilityD", 0x04220CC0u32, stock_params(""))
+    c.add_rpc(257u32, "Server_ToggleHeadlights", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(258u32, "ServerRequestForceInventoryRefresh", 0x00220CC0u32, stock_params(""))
+    c.add_rpc(259u32, "ServerRequestConsumeFuel", 0x00220CC0u32, stock_params("bGiveItem:Bool"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalStructureTurretBallista
+fn add_primal_structure_turret_ballista_calls(mut c: ClassNetCache) {
+    c.add_rpc(111u32, "ServerSwitchAmmoType", 0x00220CC0u32, stock_params(""))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalStructureDoor
+fn add_primal_structure_door_calls(mut c: ClassNetCache) {
+    c.add_rpc(77u32, "NetGotoDoorState", 0x00024CC0u32, stock_params("DoorState:Int8"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalStructureElevatorPlatform
+fn add_primal_structure_elevator_platform_calls(mut c: ClassNetCache) {
+    c.add_rpc(80u32, "ServerActivate", 0x00220CC0u32, stock_params("ForPC:Object bForceDirection:Bool Dir:Enum3"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/ShooterGame.PrimalWheeledVehicleCharacter
+fn add_primal_wheeled_vehicle_character_calls(mut c: ClassNetCache) {
+    c.add_rpc(243u32, "ServerHonk", 0x00220CC0u32, stock_params("bEnable:Bool"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/Engine.PartyBeaconClient
+fn add_party_beacon_client_calls(mut c: ClassNetCache) {
+    c.add_rpc(29u32, "ServerReservationRequest", 0x80280CC0u32, stock_params("SessionId:Str Reservation:@PartyReservation"))
+    c.add_rpc(30u32, "ServerCancelReservationRequest", 0x80280CC0u32, stock_params("PartyLeader:UniqueNetId"))
+}
+
+/// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) /Script/Engine.WheeledVehicleMovementComponent
+fn add_wheeled_vehicle_movement_component_calls(mut c: ClassNetCache) {
+    c.add_rpc(3u32, "ServerUpdateState", 0x80280CC0u32, stock_params("InSteeringInput:Float InThrottleInput:Float InBrakeInput:Float InHandbrakeInput:Float CurrentGear:Int32"))
+}

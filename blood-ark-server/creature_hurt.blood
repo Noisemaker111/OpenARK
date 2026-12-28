@@ -1,0 +1,95 @@
+/// What a hit takes from a creature: every row of the creature's own `DamageTypeAdjusters` and of its
+/// `DinoSettings` class's lists that matches the damage type and the attacker multiplies.
+///
+/// Not here yet: blasts.
+namespace blood_ark_server
+
+/// One cooked `FDamageTypeAdjuster` row, and whose attacks it is for.
+/// @derived ShooterGameServer.pdb FDamageTypeAdjuster DamageTypeClass, DamageMultiplier, bOnlyUseMultiplierIfTamed, bIgnoreMultiplierIf*, bOnlyUseMultiplierIf*DinoAttacker
+pub struct CreatureAdjuster {
+    pub type_package: str
+    pub multiplier: f32
+    pub tamed_only: bool
+    pub not_from_wild: bool
+    pub not_from_tamed: bool
+    pub only_from_wild: bool
+    pub only_from_tamed: bool
+}
+
+/// Adds the rows of `prop`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage, FDamageTypeAdjuster bOnlyUseMultiplierIfWildDinoAttacker, bOnlyUseMultiplierIfTamedDinoAttacker
+priv fn read_creature_adjusters(chain: Vec<ChainLink>, prop: str, mut out: Vec<CreatureAdjuster>) {
+    let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return }
+    let .Array { items } = v else { return }
+    for k in 0..items.len() {
+        let .Struct { props } = items[k] else { continue }
+        let rule = CreatureAdjuster { type_package: "", multiplier: 1.0f32, tamed_only: false, not_from_wild: false, not_from_tamed: false, only_from_wild: false, only_from_tamed: false }
+        for j in 0..props.props.len() {
+            let p = props.props[j]
+            let name = chain[c].pkg.name(p.name)
+            let on = if p.tag is .Bool { value } { value != 0u8 } else { false }
+            if name == "DamageTypeClass" {
+                if p.value is .Object { index } {
+                    let package = ascii_lower_str(import_package_path(chain[c].pkg, index))
+                    rule.type_package = if package.starts_with("/script/") { "" } else { package }
+                }
+            } else if name == "DamageMultiplier" {
+                rule.multiplier = cooked_f32(p.value) ?? 1.0f32
+            } else if name == "bOnlyUseMultiplierIfTamed" {
+                rule.tamed_only = on
+            } else if name == "bIgnoreMultiplierIfWildDinoAttacker" { rule.not_from_wild = on
+            } else if name == "bIgnoreMultiplierIfTamedDinoAttacker" { rule.not_from_tamed = on
+            } else if name == "bOnlyUseMultiplierIfWildDinoAttacker" { rule.only_from_wild = on
+            } else if name == "bOnlyUseMultiplierIfTamedDinoAttacker" { rule.only_from_tamed = on
+            }
+        }
+        out.push(move rule)
+    }
+}
+
+/// @derived cooked APrimalDinoCharacter::DamageTypeAdjusters, DinoSettingsClass BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
+pub fn ArkServer.load_creature_adjusters(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut body)
+    let settings = Vec.new<ChainLink>()
+    push_class_chain(roots, chain_object(body, "DinoSettingsClass"), mut settings)
+    let rows = Vec.new<CreatureAdjuster>()
+    read_creature_adjusters(body, "DamageTypeAdjusters", mut rows)
+    read_creature_adjusters(settings, "BaseDamageTypeAdjusters", mut rows)
+    read_creature_adjusters(settings, "ExtraDamageTypeAdjusters", mut rows)
+    let slot = species.to_u64()
+    while srv.creature_adjusters.len() <= slot { srv.creature_adjusters.push(Vec.new<CreatureAdjuster>()) }
+    srv.creature_adjusters[slot] = move rows
+}
+
+/// What these rows leave of a hit. `by_dino` is none for a survivor's hit, else whether the attacking creature is tamed.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0) BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
+fn share_taken(rows: Vec<CreatureAdjuster>, types: Vec<str>, by_dino: Option<bool>, victim_tamed: bool) -> f32 {
+    let wild = by_dino == .Some(false)
+    let tame = by_dino == .Some(true)
+    let share = 1.0f32
+    for r in 0..rows.len() {
+        if (rows[r].not_from_tamed && tame) || (rows[r].only_from_wild && !wild) || (rows[r].not_from_wild && wild)
+            || (rows[r].only_from_tamed && !tame) || (rows[r].tamed_only && !victim_tamed) { continue }
+        if rows[r].type_package.is_empty() || types.contains(rows[r].type_package.clone()) { share = share * rows[r].multiplier }
+    }
+    share
+}
+
+/// How much of a hit of this damage type reaches `victim`; 1 for a survivor. `by_dino` as for `share_taken`.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage
+fn ArkServer.creature_damage_factor(srv: ArkServer, victim: u64, type_ancestry: Vec<str>, by_dino: Option<bool>) -> f32 {
+    if victim >= srv.gameplay.len() || srv.actors.kind[victim] == KIND_PLAYER { return 1.0f32 }
+    let slot = srv.gameplay.species_id[victim].to_u64()
+    if slot >= srv.creature_adjusters.len() { return 1.0f32 }
+    share_taken(srv.creature_adjusters[slot], type_ancestry, by_dino, srv.gameplay.is_tamed[victim] != 0u8)
+}
+
+test "a carnivore takes three fifths of a wild herbivore's bite and all of a tamed one's" {
+    let rows = Vec.new<CreatureAdjuster>()
+    rows.push(CreatureAdjuster { type_package: "/game/herbivore", multiplier: 0.6f32, tamed_only: false, not_from_wild: false, not_from_tamed: true, only_from_wild: false, only_from_tamed: false })
+    let types: Vec<str> = ["/game/herbivore_small", "/game/herbivore"]
+    assert share_taken(rows, types, .Some(false), false) == 0.6f32
+    assert share_taken(rows, types, .Some(true), false) == 1.0f32
+    assert share_taken(rows, ["/game/carnivore"], .Some(false), false) == 1.0f32
+}

@@ -518,6 +518,10 @@ pub fn main() -> u8 {
             }
             let summary = match (try pack_mod_dir(args[1u64], args[2u64])) {
                 .Ok(s) => s,
+                .Err(.Held { why }) => {
+                    std.sys.Stdio.eprintln(why.trim())
+                    return 1u8
+                }
                 .Err(e) => {
                     std.sys.Stdio.eprintln("mod-pack failed: ${std.text.show(e)}")
                     return 1u8

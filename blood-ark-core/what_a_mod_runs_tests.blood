@@ -1,0 +1,40 @@
+namespace blood_ark_core
+
+priv fn cooked_function(body: [u8]) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    for _ in 0..6u64 { b.push_u32_le(0) }
+    b.push_u32_le(body.len().to_u32())
+    b.push_u32_le(body.len().to_u32())
+    b.push_bytes(body)
+    b.push_u32_le(0)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+test "a function nobody wrote does nothing, one with any bytecode may do anything" {
+    assert does_nothing(cooked_function([]))
+    assert does_nothing(cooked_function([0x04, 0x0B, 0x53]))
+    assert !does_nothing(cooked_function([0x1C, 0x0B, 0x53]))
+    assert !does_nothing(cooked_function([0x04, 0x0B, 0x0B, 0x53]))
+    assert !does_nothing([1, 2, 3])
+}
+
+test "a mod is held back for whatever runs that nobody could look at" {
+    let quiet = ModRuns { mod_: "Nice Torch", code: "", blueprints: [], libraries: [], unread: [] }
+    assert quiet.only_values() && quiet.held_because().is_empty()
+    let loud = ModRuns { blueprints: ["Bag.Empty"], ..quiet.clone() }
+    assert !loud.only_values()
+    assert loud.held_because().contains("(Bag.Empty)") && loud.held_because().contains("Nice Torch cannot be packed")
+    // a package nobody can read holds even a mod with an actions crate
+    assert !ModRuns { code: "crates/torch", unread: ["Bag.uasset"], ..quiet.clone() }.held_because().is_empty()
+    assert ModRuns { code: "crates/torch", libraries: ["torch.so"], ..quiet }.held_because().is_empty()
+}
+
+test "a folder whose package cannot be read is not called harmless" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/mod/dist/1")?
+        std.sys.write_text("/mod/mod.json", "{\"name\":\"Nice Torch\"}")?
+        std.sys.write_text("/mod/dist/1/Torch.uasset", "not a package")?
+        let v = judge_mod("/mod/dist/1")
+        assert !v.may_pack && v.words.contains("Torch.uasset cannot be read") && v.words.contains("Nice Torch")
+    }
+}

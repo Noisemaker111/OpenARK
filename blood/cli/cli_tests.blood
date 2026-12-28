@@ -176,7 +176,7 @@ test "symbols, files, and search match openark.ts behavior under MemFs" {
 }
 
 test "mod-pack builds deterministic ZIP archive and round-trips under MemFs (zero disk)" {
-    provide { std.sys.MemFs } {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
         std.sys.Fs.make_dir_all("/mod/Content")?
         std.sys.write_text("/mod/mod.json", "{\"id\":\"999000001\",\"name\":\"BloodTestMod\"}\n")?
         std.sys.write_text("/mod/Content/meta.txt", "OpenARK Blood deterministic mod packager test payload repeated repeated repeated repeated!\n")?
@@ -185,6 +185,7 @@ test "mod-pack builds deterministic ZIP archive and round-trips under MemFs (zer
         assert summary.ok
         assert summary.files == 2u64
         assert summary.zip_bytes > 0u64
+        assert summary.check.starts_with("BloodTestMod only changes values and looks.")
 
         let raw_zip = std.sys.Fs.read("/out/mod.zip")?
         let archive = zip.Archive.from_bytes(raw_zip.view_of())?
@@ -193,6 +194,21 @@ test "mod-pack builds deterministic ZIP archive and round-trips under MemFs (zer
         let manifest_bytes = archive.bytes("mod.json", zip.Options {})?
         let manifest_str = std.text.from_utf8(manifest_bytes)?
         assert manifest_str.contains("BloodTestMod")
+    }
+}
+
+test "mod-pack packs nothing that runs code nobody checked" {
+    provide { std.sys.MemFs, std.sys.Process.Test } {
+        std.sys.Fs.make_dir_all("/mod")?
+        std.sys.write_text("/mod/mod.json", "{\"name\":\"Loose Library\"}")?
+        std.sys.write_text("/mod/extra.so", "code")?
+        let why = match (try pack_mod_dir("/mod", "/out/mod.zip")) { .Err(.Held { why }) => why, _ => "" }
+        assert why.contains("extra.so runs code") && why.contains("Loose Library cannot be packed")
+        assert !std.sys.Fs.exists("/out/mod.zip")?
+
+        // an actions crate outside the repo cannot be run
+        std.sys.write_text("/mod/mod.json", "{\"name\":\"Loose Library\",\"code\":\"crates/loose\"}")?
+        assert (try pack_mod_dir("/mod", "/out/mod.zip")) is .Err(.Held { .. })
     }
 }
 

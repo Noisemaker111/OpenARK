@@ -605,46 +605,7 @@ priv fn umg_emit_straight(
             umg_emit_primal_item_slot_overlay(n, rect, z, ui_scale, node_tint, content_root, mut bank, mut quads, item_clip)
         }
     } else if cls == "ProgressBarWidget" {
-        // Exact ARK UProgressBarWidget::DrawWidget @ 0x140ceef80 -> FCanvas::DrawTile @ 0x143065c80 (ShooterGame.pdb):
-        //   1. Optional outline drop shadow: ProgressBarBackground at (+1.5, +1.5) tinted (0, 0, 0, 0.4)
-        //   2. ProgressBarBackground at (0, 0, w, h) tinted by BarBackgroundColor (raw linear FCanvas)
-        //   3. ProgressBarForeground bottom-up vertical fill at (0, (1-pct)*h, w, pct*h), UV (0, 1-pct, 1, 1) tinted by BarForegroundColor (raw linear FCanvas)
-        let rx0 = umg_snap_px(rect.x)
-        let ry0 = umg_snap_px(rect.y)
-        let rx1 = umg_snap_px(rect.x + rect.w)
-        let ry1 = umg_snap_px(rect.y + rect.h)
-        if umg_resolve_brush_slot(mut bank, content_root, n.brush) is .Some((bg_slot, _, _)) {
-            if n.has_shadow {
-                let sh_off = 1.5f32 * child_ui_scale
-                let sh_col = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.4f32 * node_tint.a)
-                umg_push_quad_clipped(
-                    mut quads, z, bg_slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
-                    umg_snap_px(rect.x + sh_off), umg_snap_px(rect.y + sh_off),
-                    umg_snap_px(rect.x + rect.w + sh_off), umg_snap_px(rect.y + rect.h + sh_off),
-                    0.0f32, 0.0f32, 1.0f32, 1.0f32, sh_col, clip_in,
-                )
-            }
-            let bt = if n.brush.has_tint { n.brush.tint } else { UmgColor.white() }
-            umg_push_quad_clipped(
-                mut quads, z + 1i32, bg_slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
-                rx0, ry0, rx1, ry1,
-                0.0f32, 0.0f32, 1.0f32, 1.0f32,
-                umg_color_linear_to_srgb(UmgColor.mul(bt, node_tint)), clip_in,
-            )
-        }
-        let pct = std.f32.clamp(n.percent, 0.0f32, 1.0f32)
-        if pct > 0.001f32 {
-            if umg_resolve_brush_slot(mut bank, content_root, n.fill_brush) is .Some((fg_slot, _, _)) {
-                let ft = if n.fill_brush.has_tint { n.fill_brush.tint } else { UmgColor.white() }
-                let fy0 = rect.y + (1.0f32 - pct) * rect.h
-                umg_push_quad_clipped(
-                    mut quads, z + 2i32, fg_slot, 0u32, 0.5f32, 0.5f32, 0.0f32, 0.0f32,
-                    rx0, umg_snap_px(fy0), rx1, ry1,
-                    0.0f32, 1.0f32 - pct, 1.0f32, 1.0f32,
-                    umg_color_linear_to_srgb(UmgColor.mul(ft, node_tint)), clip_in,
-                )
-            }
-        }
+        umg_draw_bar(n, rect, z, node_tint, content_root, mut bank, mut quads, clip_in)
     } else if cls == "ProgressBar" {
         // Exact UE 4.5 SProgressBar::OnPaint @ 0x1424f57c0:
         // BackgroundImage drawn across full rect; FillImage drawn at FULL rect size and SCISSOR-CLIPPED

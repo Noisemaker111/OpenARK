@@ -18,6 +18,8 @@ pub enum ArrayElemType {
     /// A replicated array of a stock struct whose fields are known.
     Struct { kind: StockStructKind }
     SpawnPointInfo
+    Vector
+    UInt64
     NormalVector
     HitResult
     DinoOrderId
@@ -60,6 +62,8 @@ pub enum StockStructKind {
     RotatorBytes
     /// A struct made in the editor: one hex digit a field, first field lowest, as `cooked_field_code` numbers them.
     Cooked { fields: u64 }
+    /// One of `listed_struct_fields`.
+    Listed { index: u32 }
 }
 
 /// Where a field's type is written in `StockStructKind.Cooked`; nothing for one it cannot hold.
@@ -94,6 +98,8 @@ pub fn ArrayElemType.to_prop_type(e: ArrayElemType) -> RepPropType {
         .Struct { kind } => .Struct { kind }
         .SpawnPointInfo => .Struct { kind: .SpawnPointInfo }
         .NormalVector => .NormalVector
+        .Vector => .Vector
+        .UInt64 => .UInt64
         .HitResult => .Struct { kind: .HitResult }
         .DinoOrderId => .Struct { kind: .DinoOrderId }
     }
@@ -110,6 +116,10 @@ pub fn StockStructKind.field_types(k: StockStructKind) -> Vec<RepPropType> {
                 f.push(types[(left & 15u64) - 1u64])
                 left = left >> 4u32
             }
+        }
+        .Listed { index } => {
+            let listed = stock_params(listed_struct_fields(index))
+            for i in 0..listed.len() { f.push(listed[i].ty) }
         }
         .LinearColor => {
             for _ in 0..4u8 { f.push(.Float) }

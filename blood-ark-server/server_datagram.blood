@@ -72,6 +72,12 @@ fn ArkServer.process_ue_datagram(
     let had_bunches = !pkt.delivered_bunches.is_empty()
     for bi in 0..pkt.delivered_bunches.len() {
         let bunch = pkt.delivered_bunches[bi].dup()
+        if bunch.ch_index == CONTROL_CHANNEL_INDEX && bunch.close {
+            srv.log_net("[net-ctrl] pi=$pi the client closed the connection")
+            srv.close_control_channel(pi, game_fd)
+            srv.disconnect_peer(pi)
+            return 1u64
+        }
         if bunch.ch_index == CONTROL_CHANNEL_INDEX && bunch.ch_type == CH_TYPE_CONTROL {
             let msgs: Option<Vec<ControlMessage>> = try {
                 .Some(decode_control_bunch(bunch)?)
@@ -215,13 +221,7 @@ fn ArkServer.process_ue_datagram(
                             // `NMT_BuildIdMismatch`), then close channel 0 matching stock
                             // `UWorld::NotifyControlMessage` (`0x02750c50`).
                             let _ = srv.flush_peer(pi, game_fd)
-                            let _ = try {
-                                srv.peers[pi].conn.close_channel(CONTROL_CHANNEL_INDEX, false)?
-                                true
-                            } catch {
-                                NetError { .. } => false
-                            }
-                            let _ = srv.flush_peer(pi, game_fd)
+                            srv.close_control_channel(pi, game_fd)
                         }
                     }
                 }

@@ -43,51 +43,10 @@ priv struct BiteFacts {
     mass_power: f32
 }
 
-/// One `FDamageTypeAdjuster` of a creature's settings, and whose attacks it is for.
-pub struct HideRule {
-    types: DamageAdjuster
-    not_from_wild: bool
-    not_from_tamed: bool
-    only_from_wild: bool
-    only_from_tamed: bool
-    only_when_tamed: bool
-}
-
-/// What one species bites with, by `AttackInfos` index, and what it takes from each damage type.
+/// What one species bites with, by `AttackInfos` index.
 pub struct SpeciesBites {
     priv attacks: Vec<BiteFacts>
-    pub takes: Vec<HideRule>
     priv heft: Heft
-}
-
-/// @derived cooked TArray<FDamageTypeAdjuster> of PrimalEarth/Dinos/BaseBPs/DinoSettings_Carnivore_Medium.uasset
-priv fn read_hide_rules(chain: Vec<ChainLink>, prop: str, mut out: Vec<HideRule>) {
-    let .Some((c, v)) = chain_value(chain, prop, 0i32) else { return }
-    let .Array { items } = v else { return }
-    let rows = Vec.new<DamageAdjuster>()
-    read_adjusters(chain, prop, mut rows)
-    let at: u64 = 0
-    for k in 0..items.len() {
-        let .Struct { props } = items[k] else { continue }
-        let row = rows[at]
-        at += 1u64
-        let rule = HideRule {
-            types: DamageAdjuster { type_package: row.type_package.clone(), multiplier: row.multiplier },
-            not_from_wild: false, not_from_tamed: false, only_from_wild: false, only_from_tamed: false, only_when_tamed: false,
-        }
-        for j in 0..props.props.len() {
-            let p = props.props[j]
-            let on = if p.tag is .Bool { value } { value != 0u8 } else { false }
-            if !on { continue }
-            let name = chain[c].pkg.name(p.name)
-            if name == "bIgnoreMultiplierIfWildDinoAttacker" { rule.not_from_wild = true }
-            else if name == "bIgnoreMultiplierIfTamedDinoAttacker" { rule.not_from_tamed = true }
-            else if name == "bOnlyUseMultiplierIfWildDinoAttacker" { rule.only_from_wild = true }
-            else if name == "bOnlyUseMultiplierIfTamedDinoAttacker" { rule.only_from_tamed = true }
-            else if name == "bOnlyUseMultiplierIfTamed" { rule.only_when_tamed = true }
-        }
-        out.push(move rule)
-    }
 }
 
 /// @derived cooked APrimalDinoCharacter::AttackInfos AttackAnimations, MeleeDamageType (PrimalEarth/Dinos/Raptor/Raptor_Character_BP.uasset)
@@ -134,38 +93,18 @@ priv fn read_bite_facts(roots: ArkMapRoots, body: Vec<ChainLink>) -> Vec<BiteFac
     out
 }
 
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay MyDinoSettingsCDO, UPrimalDinoSettings::BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
+/// @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x00529d50) CharacterDamageImpulseMultiplier, MaxImpulseVelocityMagnitude, Mass
 pub fn ArkServer.load_bites(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
     let body = Vec.new<ChainLink>()
     push_class_chain(roots, package.clone(), mut body)
     if body.is_empty() { return }
-    let settings = Vec.new<ChainLink>()
-    push_class_chain(roots, chain_object(body, "DinoSettingsClass"), mut settings)
-    let takes = Vec.new<HideRule>()
-    read_hide_rules(settings, "BaseDamageTypeAdjusters", mut takes)
-    read_hide_rules(settings, "ExtraDamageTypeAdjusters", mut takes)
     let fixed = read_cooked_class_bool(roots, package.clone(), "bNoDamageImpulse") ?? false
     let heft = Heft {
         mass: read_cooked_subobject_f32(roots, package.clone(), "CharMoveComp", "Mass") ?? 100.0f32,
         top_speed: read_cooked_subobject_f32(roots, package, "CharMoveComp", "MaxImpulseVelocityMagnitude") ?? 0.0f32,
         share: if fixed { 0.0f32 } else { chain_f32(body, "CharacterDamageImpulseMultiplier", 0i32, 1.0f32) },
     }
-    srv.dino_registry.bites.insert(species, SpeciesBites { attacks: read_bite_facts(roots, body), takes: move takes, heft })
-}
-
-/// What `victim` takes of a hit of these damage types: every rule that fits multiplies.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::AdjustDamage (0x006962f0) BaseDamageTypeAdjusters, ExtraDamageTypeAdjusters
-pub fn share_taken(takes: Vec<HideRule>, types: Vec<str>, by_dino: bool, by_tamed: bool, victim_tamed: bool) -> f32 {
-    let share = 1.0f32
-    if types.is_empty() { return share }
-    let wild = by_dino && !by_tamed
-    let tame = by_dino && by_tamed
-    for r in 0..takes.len() {
-        if (takes[r].not_from_tamed && tame) || (takes[r].only_from_wild && !wild) || (takes[r].not_from_wild && wild)
-            || (takes[r].only_from_tamed && !tame) || (takes[r].only_when_tamed && !victim_tamed) { continue }
-        if takes[r].types.type_package.is_empty() || types.contains(takes[r].types.type_package.clone()) { share = share * takes[r].types.multiplier }
-    }
-    share
+    srv.dino_registry.bites.insert(species, SpeciesBites { attacks: read_bite_facts(roots, body), heft })
 }
 
 /// Whether the creature's behaviour tree runs this frame. Each has its own place in the round.
@@ -225,7 +164,7 @@ priv fn ArkServer.land_bite(mut srv: ArkServer, i: u64, k: u64, target: i32) -> 
     let share = 1.0f32
     let push = 0.0f32
     if srv.dino_registry.bites.get_view(srv.gameplay.species_id[i]) is .Some(own) && srv.dino_registry.bites.get_view(srv.gameplay.species_id[t]) is .Some(hide) && attack.slot.to_u64() < own.attacks.len() {
-        share = share_taken(hide.takes, own.attacks[attack.slot.to_u64()].types, true, srv.gameplay.is_tamed[i] != 0u8, srv.gameplay.is_tamed[t] != 0u8)
+        share = srv.creature_damage_factor(t, own.attacks[attack.slot.to_u64()].types, .Some(srv.gameplay.is_tamed[i] != 0u8))
         push = pushed_speed(own.attacks[attack.slot.to_u64()], hide.heft)
     }
     let damage = attack.damage * dino_power(srv.gameplay, i) * share
@@ -257,13 +196,4 @@ test "a bite sends a raptor off at 380 cm a second and does not move a turtle" {
     let speed = pushed_speed(bite, Heft { mass: 165.0f32, top_speed: 0.0f32, share: 1.0f32 })
     assert speed > 379.0f32 && speed < 381.0f32
     assert pushed_speed(bite, Heft { mass: 225.0f32, top_speed: 1.0f32, share: 1.0f32 }) == 0.0f32
-}
-
-test "a carnivore takes three fifths of a wild herbivore's bite and all of a tamed one's" {
-    let takes = Vec.new<HideRule>()
-    takes.push(HideRule { types: DamageAdjuster { type_package: "/game/herbivore", multiplier: 0.6f32 }, not_from_wild: false, not_from_tamed: true, only_from_wild: false, only_from_tamed: false, only_when_tamed: false })
-    let types: Vec<str> = ["/game/herbivore_small", "/game/herbivore"]
-    assert share_taken(takes, types, true, false, false) == 0.6f32
-    assert share_taken(takes, types, true, true, false) == 1.0f32
-    assert share_taken(takes, ["/game/carnivore"], true, false, false) == 1.0f32
 }
