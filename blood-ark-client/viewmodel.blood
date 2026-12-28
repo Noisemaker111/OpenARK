@@ -2209,7 +2209,7 @@ pub fn MultiToolViewmodelBank.update_frame(
 }
 
 /// Draws the empty-handed first-person arms (`WeapFists_C`): the cooked `Mesh1P` posed by the fists
-/// animation blueprint's idle sequence, its `camera` bone on the eye.
+/// animation blueprint's swim or ground-movement sequence, its `camera` bone on the eye.
 /// @derived AShooterCharacter::Mesh1P PrimalEarth/Human/Male/WeaponFistsAnimBlueprint.uasset
 pub fn upload_unarmed_viewmodel(
     arms_slot: u32,
@@ -2218,11 +2218,13 @@ pub fn upload_unarmed_viewmodel(
     cam: Camera,
     time_sec: f32,
     max_tex: u64,
+    swimming: bool,
 ) needs { std.sys.Fs, ArkWgpuHost, WgpuFfi } {
     let .Some(rig) = load_fpv_arms_rig(arms_slot, implant_slot, content_root, max_tex) else { return }
     let bnames = Vec.with_capacity<str>(rig.mesh.bones.len())
     for bi in 0..rig.mesh.bones.len() { bnames.push(rig.mesh.bones[bi].name.clone()) }
-    let .Some(idle) = load_fpv_anim_opt(content_root, "PrimalEarth/HumanMaleFPVHands/Animations/NoWeapon-Jump-Idle.uasset", bnames.view_of()) else { return }
+    let sequence = if swimming { "PrimalEarth/HumanMaleFPVHands/Animations/FPV_NoWeapon_Swim.uasset" } else { "PrimalEarth/HumanMaleFPVHands/Animations/FPV_NoWeapon_Move.uasset" }
+    let .Some(idle) = load_fpv_anim_opt(content_root, sequence, bnames.view_of()) else { return }
     let posed = evaluate_anim_pose_cs(rig.mesh.bones.view_of(), idle, time_sec)
     let cam_tf = find_camera_bone_tf(rig.mesh.bones.view_of(), posed.view_of())
     // The held weapon places `Mesh1P` (UE X forward, Y right, Z up, cm).

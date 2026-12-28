@@ -411,7 +411,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     }
 
     if live_remote_snap.is_none() && cfg.connect_str.is_empty() && cfg.show_hud && cfg.weapon_name.is_empty() && !survivor_is_falling(slice, cam) {
-        upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, cfg.anim_time, cfg.max_tex)
+        upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, cfg.anim_time, cfg.max_tex, cam.position.y < slice.sea_y_m)
     }
     env_fx.apply_underwater_extinction(uw_ext, cam.position.y)
     let _ = ArkWgpuHost.set_world_origin(slice.origin_ue_x, slice.origin_ue_y, slice.origin_ue_z)
@@ -1376,7 +1376,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         )
         if job.show_hud { write_line("eye_above_ground_m=${cam.position.y - slice.sample_y_m(cam.position.x, cam.position.z)} above_sea_m=${cam.position.y - slice.sea_y_m}") }
         if job.show_hud && !survivor_is_falling(slice, cam) {
-            upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, 0.0f32, job.max_tex)
+            upload_unarmed_viewmodel(2040u32, 2041u32, dirs.content_root, cam, 0.0f32, job.max_tex, cam.position.y < slice.sea_y_m)
         } else {
             let _ = ArkWgpuHost.clear_mesh_slot(2040u32)
             let _ = ArkWgpuHost.clear_mesh_slot(2041u32)
