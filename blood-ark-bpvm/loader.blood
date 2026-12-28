@@ -1121,6 +1121,49 @@ pub fn census_package_bytes(data: [u8], mut census: TokenCensus) -> u64 fails { 
 }
 
 /// Loads all Blueprint classes, CDO default values, script structs, and functions from raw `.uasset` bytes.
+/// A function with its parameters and variables, which lie in the exports after it.
+priv fn compile_field(fields: Map<i32, DecodedField>, df: DecodedField, owner_name: str, tbl: CompileSymbols) -> CompiledFunction {
+    let params: Vec<ParamDesc> = []
+    let locals: Vec<ParamDesc> = []
+    let cur = df.children
+    let guard: u64 = 0
+    while cur > 0i32 && guard < 1024 {
+        guard += 1
+        let .Some(pf) = fields.get_view(cur) else { break }
+        let pd = ParamDesc { name: pf.name.clone(), prop_class: pf.prop_class.clone(), flags: pf.prop_flags, array_dim: pf.array_dim }
+        if (pd.flags & CPF_PARM) != 0 { params.push(move pd) } else { locals.push(move pd) }
+        cur = pf.next
+    }
+    compile_raw_script(df.name, owner_name, df.func_flags, move params, move locals, df.script, tbl)
+}
+
+/// Compiles the one function a package holds as export `idx`, as loading the whole package would have.
+priv fn compile_export(data: [u8], idx: i32) -> CompiledFunction fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    let e = pkg.exports[(idx - 1i32).to_u64()]
+    let df = decode_field_export(pkg, data, e, LAYOUT_FUNCTION)?
+    let fields: Map<i32, DecodedField> = Map.new()
+    let cur = df.children
+    while cur > 0i32 && cur.to_u64() <= pkg.exports.len() && !fields.contains(cur) {
+        let part = pkg.exports[(cur - 1i32).to_u64()]
+        let decoded: Result<DecodedField, str> = try { .Ok(decode_field_export(pkg, data, part, export_layout(pkg, part))?) } catch { LoaderError { detail } => .Err(detail) }
+        let .Ok(pf) = decoded else { break }
+        let next = pf.next
+        fields.insert(cur, move pf)
+        cur = next
+    }
+    compile_field(fields, df, resolve_pkg_sym(pkg, e.outer).name, build_pkg_compile_symbols(pkg))
+}
+
+/// Function `id` ready to run: a copy of the compiled one, or compiled now from its package when nobody called it before.
+pub fn MemoryHost.function_copy(host: MemoryHost, id: u64) -> CompiledFunction {
+    if host.uncompiled.lookup(id) is .Some((source, idx)) {
+        let made: Result<CompiledFunction, str> = try { .Ok(compile_export(host.sources[source].view_of(), idx)?) } catch { LoaderError { detail } => .Err(detail) }
+        if made is .Ok(f) { return f }
+    }
+    host.functions[id].clone()
+}
+
 pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fails { LoaderError } {
     let pkg = parse_pkg_header(data)?
     if pkg.file_version_ue4 < VER_SCRIPT_LOADED || pkg.file_version_licensee < 0i32 {
@@ -1191,7 +1234,7 @@ pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fai
     }
 
     // 3. Compile all Blueprint functions and store them in `host.functions`
-    let tbl = build_pkg_compile_symbols(pkg)
+    let tbl = if host.compiles_when_called { CompileSymbols.empty() } else { build_pkg_compile_symbols(pkg) }
     let funcs_by_owner: Map<i32, Vec<(str, u64)>> = Map.new()
     let fn_id_by_export: Map<i32, u64> = Map.new()
 
@@ -1201,24 +1244,13 @@ pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fai
         if fields.get_view(idx) is .Some(df) {
             if df.layout == LAYOUT_FUNCTION {
                 let owner_name = resolve_pkg_sym(pkg, e.outer).name
-                let params: Vec<ParamDesc> = []
-                let locals: Vec<ParamDesc> = []
-                let cur = df.children
-                let guard: u64 = 0
-                while cur > 0i32 && guard < 1024 {
-                    guard += 1
-                    let .Some(pf) = fields.get_view(cur) else { break }
-                    let pd = ParamDesc { name: pf.name.clone(), prop_class: pf.prop_class.clone(), flags: pf.prop_flags, array_dim: pf.array_dim }
-                    if (pd.flags & CPF_PARM) != 0 {
-                        params.push(move pd)
-                    } else {
-                        locals.push(move pd)
-                    }
-                    cur = pf.next
-                }
-                let compiled = compile_raw_script(df.name, owner_name, df.func_flags, move params, move locals, df.script, tbl)
                 let fn_id = host.functions.len()
-                host.functions.push(move compiled)
+                if host.compiles_when_called {
+                    host.functions.push(compile_raw_script(df.name, owner_name, df.func_flags, [], [], RawScript.empty(), CompileSymbols.empty()))
+                    host.uncompiled.insert(fn_id, (host.sources.len(), idx))
+                } else {
+                    host.functions.push(compile_field(fields, df, owner_name, tbl))
+                }
                 fn_id_by_export.insert(idx, fn_id)
                 summary.functions.push((owner_name.clone(), df.name.clone()))
 
@@ -1335,6 +1367,11 @@ pub fn load_package_bytes(data: [u8], mut host: MemoryHost) -> LoadedPackage fai
         }
     }
 
+    if host.compiles_when_called && !fn_id_by_export.is_empty() {
+        let kept = std.bytes.Bytes.with_capacity(data.len())
+        kept.push_bytes(data)
+        host.sources.push(move kept)
+    }
     summary
 }
 

@@ -134,6 +134,8 @@ pub struct ServerBpRuntime {
 pub fn ServerBpRuntime.new(is_pve: bool) -> ServerBpRuntime {
     let host = blood_ark_bpvm.ArkNativeHost.new()
     host.is_server = true
+    // A server loads the scripts of every species and calls few of them.
+    host.memory.compiles_when_called = true
     host.is_dedicated_server = true
     host.is_pve = is_pve
     host.ini.server_pve = is_pve
@@ -177,6 +179,8 @@ pub fn ServerBpRuntime.new(is_pve: bool) -> ServerBpRuntime {
 pub fn ServerBpRuntime.enable_aot(mut rt: ServerBpRuntime, cache_dir: str) {
     let eff_dir = if cache_dir.is_empty() { ".bp-aot-cache" } else { cache_dir.clone() }
     rt.aot_enabled = true
+    // The native build takes whole packages.
+    rt.host.memory.compiles_when_called = false
     rt.aot_cache_dir = eff_dir.clone()
     if rt.aot_cache.is_none() {
         rt.aot_cache = .Some(blood_ark_bpvm.AotRuntimeCache.new(eff_dir))
