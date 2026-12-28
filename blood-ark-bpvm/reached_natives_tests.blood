@@ -51,3 +51,12 @@ test "a part a script adds is what its class lists by that name, and hangs on th
     assert host.held(second, "AttachParent").as_object() == .Some(first) && host.get_actor_location(second).y == 5.0f32
     assert host.ask(.Some(rock), "AddComponent", [.Name("Nothing_1"), .Bool(false), .Transform(Transform.identity()), .Object(.None)])? is .Object(.None)
 }
+
+/// @derived ShooterGameServer.pdb FString::MatchesWildcard
+test "a star stands for any run of letters and a question mark for one" {
+    assert fits_pattern("Rex_Character_BP", "rex*_bp", false)
+    assert !fits_pattern("Rex_Character_BP", "rex*_bp", true)
+    assert fits_pattern("Dodo", "D?do", true)
+    assert !fits_pattern("Dodo", "D?d", true)
+    assert fits_pattern("", "*", true)
+}

@@ -112,13 +112,13 @@ pub fn AShooterHUD.get_player_action_radial_selection(this: AShooterHUD, every_u
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 51))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 58))})")
         if this_current_radial_selector.class != 0u64 {
             x1 = this_current_radial_selector.class
             loop {
-                let v3 = x1 == ark_place(5, 51)
+                let v3 = x1 == ark_place(5, 58)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 51)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 58)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -157,13 +157,13 @@ pub fn AShooterHUD.is_using_any_player_action_radial_selector(this: AShooterHUD,
     if this.current_radial_selector != 0u64 {
         heard.call(">URadialSelectorHUD_PlayerAction::StaticClass()")
         heard.call(">URadialSelectorHUD_PlayerAction::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 51))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.current_radial_selector)},${heard.thing(ark_place(5, 58))})")
         if this_current_radial_selector.class != 0u64 {
             x1 = this_current_radial_selector.class
             loop {
-                let v3 = x1 == ark_place(5, 51)
+                let v3 = x1 == ark_place(5, 58)
                 let v4 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 51)) && (v4 == 0u64) { 2u8 } else { 0u8 }
+                way1 = if v3 { 1u8 } else if (x1 != ark_place(5, 58)) && (v4 == 0u64) { 2u8 } else { 0u8 }
                 if way1 != 0u8 { break }
                 x1 = v4
             }
@@ -218,6 +218,16 @@ pub fn AShooterHUD.notify_out_of_ammo(mut this: AShooterHUD, this_outer: ULevel,
 /// @derived ShooterGame.exe AShooterHUD::TryCreateChatWidget
 pub fn AShooterHUD.try_create_chat_widget(this: AShooterHUD) -> bool {
     false
+}
+
+/// @derived ShooterGame.exe AShooterSpectatorPawn::GetOcclusionAlpha
+/// Holds where a `AShooterSpectatorPawn` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn AShooterSpectatorPawn.get_occlusion_alpha(this: AShooterSpectatorPawn, this_outer: ULevel, this_outer_owning_world: UWorld, mut heard: Heard) -> f32 {
+    let v1 = this.last_teleport_time.to_f64()
+    let v2 = (this_outer_owning_world.time_seconds - v1).to_f32()
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">UWorld::TimeSince(${heard.thing((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if (((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) { 0u64 } else { this_outer.owning_world }) }))},${heard.f64(v1)})")
+    (if (1.1f32 < v2) { 0.0f32 } else { (if (0.6f32 <= v2) { (1.0f32 - ((v2 - 0.6f32) / 0.5f32)) } else { 1.0f32 }) })
 }
 
 /// @derived ShooterGame.exe FCanvas::SetAllowedModes
@@ -292,13 +302,13 @@ pub fn UHUDActiveMissionWidget.get_active_mission_widget(arg0: u64, every_u_clas
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 52))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 59))})")
             if arg0_at_my_hud.class != 0u64 {
                 x1 = arg0_at_my_hud.class
                 loop {
-                    let v4 = x1 == ark_place(5, 52)
+                    let v4 = x1 == ark_place(5, 59)
                     let v5 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 52)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 59)) && (v5 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v5
                 }
@@ -326,13 +336,13 @@ pub fn UHUDCustomStatusWidget.get_hud_element_root_widget(arg0: u64, every_u_cla
         if arg0_at.my_hud != 0u64 {
             heard.call(">AShooterHUD::StaticClass()")
             heard.call(">AShooterHUD::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 52))})")
+            heard.call(">UObjectBaseUtility::IsA(${heard.thing(arg0_at.my_hud)},${heard.thing(ark_place(5, 59))})")
             if arg0_at_my_hud.class != 0u64 {
                 x1 = arg0_at_my_hud.class
                 loop {
-                    let v4 = x1 == ark_place(5, 52)
+                    let v4 = x1 == ark_place(5, 59)
                     let v5 = (every_u_class.lookup(x1) ?? UClass {}).super_struct
-                    way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 52)) && (v5 == 0u64) { 2u8 } else { 0u8 }
+                    way1 = if v4 { 1u8 } else if (x1 != ark_place(5, 59)) && (v5 == 0u64) { 2u8 } else { 0u8 }
                     if way1 != 0u8 { break }
                     x1 = v5
                 }
@@ -451,13 +461,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v5 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v8)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v8)},${heard.thing(ark_place(5, 60))})")
         if v6 != 0u64 {
             x2 = v6
             loop {
-                let v9 = x2 == ark_place(5, 53)
+                let v9 = x2 == ark_place(5, 60)
                 let v10 = (every_u_class.lookup(x2) ?? UClass {}).super_struct
-                way2 = if v9 { 1u8 } else if (x2 != ark_place(5, 53)) && (v10 == 0u64) { 2u8 } else { 0u8 }
+                way2 = if v9 { 1u8 } else if (x2 != ark_place(5, 60)) && (v10 == 0u64) { 2u8 } else { 0u8 }
                 if way2 != 0u8 { break }
                 x2 = v10
             }
@@ -484,13 +494,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v15 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v18)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v18)},${heard.thing(ark_place(5, 60))})")
         if v16 != 0u64 {
             x4 = v16
             loop {
-                let v21 = x4 == ark_place(5, 53)
+                let v21 = x4 == ark_place(5, 60)
                 let v22 = (every_u_class.lookup(x4) ?? UClass {}).super_struct
-                way4 = if v21 { 1u8 } else if (x4 != ark_place(5, 53)) && (v22 == 0u64) { 2u8 } else { 0u8 }
+                way4 = if v21 { 1u8 } else if (x4 != ark_place(5, 60)) && (v22 == 0u64) { 2u8 } else { 0u8 }
                 if way4 != 0u8 { break }
                 x4 = v22
             }
@@ -517,13 +527,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v29 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v32)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v32)},${heard.thing(ark_place(5, 60))})")
         if v30 != 0u64 {
             x6 = v30
             loop {
-                let v33 = x6 == ark_place(5, 53)
+                let v33 = x6 == ark_place(5, 60)
                 let v34 = (every_u_class.lookup(x6) ?? UClass {}).super_struct
-                way6 = if v33 { 1u8 } else if (x6 != ark_place(5, 53)) && (v34 == 0u64) { 2u8 } else { 0u8 }
+                way6 = if v33 { 1u8 } else if (x6 != ark_place(5, 60)) && (v34 == 0u64) { 2u8 } else { 0u8 }
                 if way6 != 0u8 { break }
                 x6 = v34
             }
@@ -548,13 +558,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v39 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v42)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v42)},${heard.thing(ark_place(5, 60))})")
         if v40 != 0u64 {
             x8 = v40
             loop {
-                let v43 = x8 == ark_place(5, 53)
+                let v43 = x8 == ark_place(5, 60)
                 let v44 = (every_u_class.lookup(x8) ?? UClass {}).super_struct
-                way8 = if v43 { 1u8 } else if (x8 != ark_place(5, 53)) && (v44 == 0u64) { 2u8 } else { 0u8 }
+                way8 = if v43 { 1u8 } else if (x8 != ark_place(5, 60)) && (v44 == 0u64) { 2u8 } else { 0u8 }
                 if way8 != 0u8 { break }
                 x8 = v44
             }
@@ -579,13 +589,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v49 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v52)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v52)},${heard.thing(ark_place(5, 60))})")
         if v50 != 0u64 {
             x10 = v50
             loop {
-                let v53 = x10 == ark_place(5, 53)
+                let v53 = x10 == ark_place(5, 60)
                 let v54 = (every_u_class.lookup(x10) ?? UClass {}).super_struct
-                way10 = if v53 { 1u8 } else if (x10 != ark_place(5, 53)) && (v54 == 0u64) { 2u8 } else { 0u8 }
+                way10 = if v53 { 1u8 } else if (x10 != ark_place(5, 60)) && (v54 == 0u64) { 2u8 } else { 0u8 }
                 if way10 != 0u8 { break }
                 x10 = v54
             }
@@ -610,13 +620,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     if !v59 {
         heard.call(">UProgressBarWidget::StaticClass()")
         heard.call(">UProgressBarWidget::GetPrivateStaticClass(${heard.thing(ark_place(3, 0))})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v62)},${heard.thing(ark_place(5, 53))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v62)},${heard.thing(ark_place(5, 60))})")
         if v60 != 0u64 {
             x12 = v60
             loop {
-                let v63 = x12 == ark_place(5, 53)
+                let v63 = x12 == ark_place(5, 60)
                 let v64 = (every_u_class.lookup(x12) ?? UClass {}).super_struct
-                way12 = if v63 { 1u8 } else if (x12 != ark_place(5, 53)) && (v64 == 0u64) { 2u8 } else { 0u8 }
+                way12 = if v63 { 1u8 } else if (x12 != ark_place(5, 60)) && (v64 == 0u64) { 2u8 } else { 0u8 }
                 if way12 != 0u8 { break }
                 x12 = v64
             }
@@ -642,13 +652,13 @@ pub fn UHUDElementBarWidget.initialize_me(mut this: UHUDElementBarWidget, arg0: 
     heard.call(">Cast<UImage%3e(${heard.thing(v72)})")
     if !v69 {
         heard.call(">one of several functions with the same code()")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v72)},${heard.thing(ark_place(5, 54))})")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(v72)},${heard.thing(ark_place(5, 61))})")
         if v70 != 0u64 {
             x14 = v70
             loop {
-                let v75 = x14 == ark_place(5, 54)
+                let v75 = x14 == ark_place(5, 61)
                 let v76 = (every_u_class.lookup(x14) ?? UClass {}).super_struct
-                way14 = if v75 { 1u8 } else if (x14 != ark_place(5, 54)) && (v76 == 0u64) { 2u8 } else { 0u8 }
+                way14 = if v75 { 1u8 } else if (x14 != ark_place(5, 61)) && (v76 == 0u64) { 2u8 } else { 0u8 }
                 if way14 != 0u8 { break }
                 x14 = v76
             }
@@ -805,6 +815,91 @@ pub fn URadialSelectorHUD_MultiUse.get_target_actor(this: URadialSelectorHUD_Mul
 /// @derived ShooterGame.exe URadialSelectorHUD_PlayerAction::GetSelectedAction
 pub fn URadialSelectorHUD_PlayerAction.get_selected_action(this: URadialSelectorHUD_PlayerAction) -> i32 {
     (if (this.current_selection < 0i32) { 0i32 } else { (if (this.current_selection < this.int_action_bindings_count) { (this.int_action_bindings_.get_cloned(this.current_selection.to_i64().to_u64()) ?? 0i32) } else { 0i32 }) })
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FBoneModifierSlider>::Construct
+pub fn UScriptStruct_TCppStructOps_FBoneModifierSlider.construct(this: UScriptStruct_TCppStructOps_FBoneModifierSlider, arg0: u64, mut arg0_at: FBoneModifierSlider, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    let v2 = arg0.wrapping_add(8u64)
+    heard.call(">one of several functions with the same code()")
+    if arg0 != 0u64 {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+485%5d(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(${heard.thing(v2)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(v2)})")
+    }
+    if arg0 != 0u64 {
+        arg0_at.slider_widget_name = 0u64
+        arg0_at.bone_modifier_ranges_data = 0u64
+        arg0_at.bone_modifier_ranges_count = 0i32
+        arg0_at.bone_modifier_ranges_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCharacterPreset>::Construct
+pub fn UScriptStruct_TCppStructOps_FCharacterPreset.construct(this: UScriptStruct_TCppStructOps_FCharacterPreset, arg0: u64, mut arg0_at: FCharacterPreset, mut heard: Heard) {
+    let v1 = arg0 == 0u64
+    heard.call(">one of several functions with the same code()")
+    if arg0 != 0u64 {
+        heard.call(">folded%5bFGuid::FGuid/+23%5d(${heard.thing(arg0.wrapping_add(16u64))})")
+    }
+    if arg0 != 0u64 {
+        arg0_at.bone_modifier_slider_values_data = 0u64
+        arg0_at.bone_modifier_slider_values_count = 0i32
+        arg0_at.bone_modifier_slider_values_room = 0i32
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCustomWheelEntry>::Construct
+pub fn UScriptStruct_TCppStructOps_FCustomWheelEntry.construct(this: UScriptStruct_TCppStructOps_FCustomWheelEntry, arg0: u64, mut arg0_at: FCustomWheelEntry, mut heard: Heard) {
+    let was_b_persist_wheel_on_activation = arg0_at.b_persist_wheel_on_activation
+    let was_b_is_enabled = arg0_at.b_is_enabled
+    let v1 = arg0 == 0u64
+    heard.call(">one of several functions with the same code()")
+    if arg0 != 0u64 {
+        heard.call(">FCustomWheelEntry::FCustomWheelEntry(${heard.thing(arg0)})")
+    }
+    arg0_at.b_persist_wheel_on_activation = (v1 && was_b_persist_wheel_on_activation)
+    arg0_at.b_is_enabled = ((arg0 != 0u64) || was_b_is_enabled)
+    if arg0 != 0u64 {
+        arg0_at.target_object_index = (-1i32)
+        arg0_at.target_object_serial_number = 0i32
+        arg0_at.target_function_name_data = 0u64
+        arg0_at.target_function_name_count = 0i32
+        arg0_at.target_function_name_room = 0i32
+        arg0_at.label_data = 0u64
+        arg0_at.label_count = 0i32
+        arg0_at.label_room = 0i32
+        arg0_at.priority = 0i32
+        arg0_at.activation_time = 0.0f32
+        arg0_at.activation_sound = 0u64
+        arg0_at.custom_data_name = 0u64
+    }
+}
+
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FCustomWheelSettings>::Construct
+pub fn UScriptStruct_TCppStructOps_FCustomWheelSettings.construct(this: UScriptStruct_TCppStructOps_FCustomWheelSettings, arg0: u64, mut arg0_at: FCustomWheelSettings, mut heard: Heard) {
+    let was_b_use_center_text_color_override = arg0_at.b_use_center_text_color_override
+    let v1 = arg0 == 0u64
+    heard.call(">one of several functions with the same code()")
+    if arg0 != 0u64 {
+        heard.call(">FCustomWheelSettings::FCustomWheelSettings(${heard.thing(arg0)})")
+    }
+    arg0_at.b_use_center_text_color_override = (v1 && was_b_use_center_text_color_override)
+    if arg0 != 0u64 {
+        arg0_at.center_text_data = 0u64
+        arg0_at.center_text_count = 0i32
+        arg0_at.center_text_room = 0i32
+        arg0_at.center_text_color_override_r = 1.0f32
+        arg0_at.center_text_color_override_g = 1.0f32
+        arg0_at.center_text_color_override_b = 1.0f32
+        arg0_at.center_text_color_override_a = 1.0f32
+        arg0_at.center_image_size_x = 0.0f32
+        arg0_at.center_image_size_y = 0.0f32
+        arg0_at.center_image = 0u64
+        arg0_at.min_num_divisions = 4i32
+        arg0_at.inner_distance = 90.0f32
+        arg0_at.outer_distance = 210.0f32
+    }
 }
 
 /// @derived ShooterGame.exe UWorld::GetGameState<AShooterGameState>

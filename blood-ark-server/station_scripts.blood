@@ -231,6 +231,7 @@ priv fn listed(rt: ServerBpRuntime, id: blood_ark_bpvm.ObjectId, name: str) -> V
 /// sets: every structure of the kind starts the same.
 /// @derived ShooterGameServer.pdb AActor::PostActorConstruction BPPostInitializeComponents, AActor::BeginPlay ReceiveBeginPlay
 fn ArkServer.load_structure_script(mut srv: ArkServer, roots: ArkMapRoots, kind: u16, package: str, native: str) needs { std.sys.Fs } {
+    srv.load_seats(roots, kind, package, native)
     let shows = native == "PrimalStructureItemContainer_VisualItems"
     let container = shows || native == "PrimalStructureItemContainer"
     if !container && native != "PrimalStructure" { return }

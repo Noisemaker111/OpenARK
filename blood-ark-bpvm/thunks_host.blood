@@ -503,6 +503,7 @@ pub struct ArkNativeHost {
     pub blackboards: Map<u64, BlackboardState>
     /// The controller each behaviour tree node object runs for.
     pub bt_nodes: Map<u64, ObjectId> = Map.new<u64, ObjectId>()
+    pub bt_tasks: Map<u64, TreeTask> = Map.new<u64, TreeTask>()
     /// Service objects in search order for each controller's stack of tree instances.
     pub bt_services: Map<u64, Vec<Vec<ObjectId>>> = Map.new<u64, Vec<Vec<ObjectId>>>()
     /// Last interval draw for each reset service. The script consumes each draw when it calls ResetInterval.
@@ -1096,6 +1097,7 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
         let _ = host.buff_actors.remove(id)
         let _ = host.blackboards.remove(id)
         let _ = host.bt_nodes.remove(id)
+        let _ = host.bt_tasks.remove(id)
         let _ = host.bt_services.remove(id)
         let _ = host.bt_resets.remove(id)
         let _ = host.focus.remove(id)

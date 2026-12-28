@@ -844,6 +844,50 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             f.put(["this.bFreeCraftingMode"], if this.b_free_crafting_mode { "T" } else { "F" })
             f.give("-")
         }
+        "UScriptStruct::TCppStructOps<FCableParticle>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FCableParticle {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FCableParticle { b_free: f.bool(["arg0*.bFree"]), position_x: f.f32(["arg0*.Position.X"]), position_y: f.f32(["arg0*.Position.Y"]), position_z: f.f32(["arg0*.Position.Z"]), old_position_x: f.f32(["arg0*.OldPosition.X"]), old_position_y: f.f32(["arg0*.OldPosition.Y"]), old_position_z: f.f32(["arg0*.OldPosition.Z"]) }
+            UScriptStruct_TCppStructOps_FCableParticle.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.bFree"], if arg0_at.b_free { "T" } else { "F" })
+            f.put(["arg0*.Position.X"], f.heard.f32(arg0_at.position_x))
+            f.put(["arg0*.Position.Y"], f.heard.f32(arg0_at.position_y))
+            f.put(["arg0*.Position.Z"], f.heard.f32(arg0_at.position_z))
+            f.put(["arg0*.OldPosition.X"], f.heard.f32(arg0_at.old_position_x))
+            f.put(["arg0*.OldPosition.Y"], f.heard.f32(arg0_at.old_position_y))
+            f.put(["arg0*.OldPosition.Z"], f.heard.f32(arg0_at.old_position_z))
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FOriginalMeshData>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FOriginalMeshData {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FOriginalMeshData { original_anim_bp_class: f.thing(["arg0*.OriginalAnimBP.Class"]), original_materials_data: f.thing(["arg0*.OriginalMaterials#data"]), original_materials_count: f.number(["arg0*.OriginalMaterials#num"]).to_i32(), original_materials_room: f.number(["arg0*.OriginalMaterials#max"]).to_i32() }
+            UScriptStruct_TCppStructOps_FOriginalMeshData.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.OriginalAnimBP.Class"], f.heard.thing(arg0_at.original_anim_bp_class))
+            f.put(["arg0*.OriginalMaterials#data"], f.heard.thing(arg0_at.original_materials_data))
+            f.put(["arg0*.OriginalMaterials#num"], "${arg0_at.original_materials_count}")
+            f.put(["arg0*.OriginalMaterials#max"], "${arg0_at.original_materials_room}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FPaintingStreamingJob>::Construct" => {
+            let this = UScriptStruct_TCppStructOps_FPaintingStreamingJob {  }
+            let arg0 = f.thing(["arg0"])
+            let arg0_at = FPaintingStreamingJob { color_buffer_data: f.thing(["arg0*.ColorBuffer#data"]), color_buffer_count: f.number(["arg0*.ColorBuffer#num"]).to_i32(), color_buffer_room: f.number(["arg0*.ColorBuffer#max"]).to_i32(), structure_object_index: f.number(["arg0*.Structure.ObjectIndex"]).to_i32(), structure_object_serial_number: f.number(["arg0*.Structure.ObjectSerialNumber"]).to_i32(), offset: f.number(["arg0*.Offset"]).to_i32(), revision: f.number(["arg0*.Revision"]).to_i32(), state: f.number(["arg0*.State"]).to_u32(), last_access_time: f.f64(["arg0*.LastAccessTime"]), streamer_object_index: f.number(["arg0*.Streamer.ObjectIndex"]).to_i32(), streamer_object_serial_number: f.number(["arg0*.Streamer.ObjectSerialNumber"]).to_i32(), b_awaiting_chunk: f.bool(["arg0*.bAwaitingChunk"]) }
+            UScriptStruct_TCppStructOps_FPaintingStreamingJob.construct(this, arg0, mut arg0_at, mut f.heard)
+            f.put(["arg0*.ColorBuffer#data"], f.heard.thing(arg0_at.color_buffer_data))
+            f.put(["arg0*.ColorBuffer#num"], "${arg0_at.color_buffer_count}")
+            f.put(["arg0*.ColorBuffer#max"], "${arg0_at.color_buffer_room}")
+            f.put(["arg0*.Structure.ObjectIndex"], "${arg0_at.structure_object_index}")
+            f.put(["arg0*.Structure.ObjectSerialNumber"], "${arg0_at.structure_object_serial_number}")
+            f.put(["arg0*.Offset"], "${arg0_at.offset}")
+            f.put(["arg0*.Revision"], "${arg0_at.revision}")
+            f.put(["arg0*.State"], "${arg0_at.state}")
+            f.put(["arg0*.LastAccessTime"], f.heard.f64(arg0_at.last_access_time))
+            f.put(["arg0*.Streamer.ObjectIndex"], "${arg0_at.streamer_object_index}")
+            f.put(["arg0*.Streamer.ObjectSerialNumber"], "${arg0_at.streamer_object_serial_number}")
+            f.put(["arg0*.bAwaitingChunk"], if arg0_at.b_awaiting_chunk { "T" } else { "F" })
+            f.give("-")
+        }
         "UScriptStruct::TCppStructOps<FPartyReservation>::Construct" => {
             let this = UScriptStruct_TCppStructOps_FPartyReservation {  }
             let arg0 = f.thing(["arg0"])
@@ -898,6 +942,18 @@ priv fn answering_tied_2(function: str, mut f: Frame) -> bool {
             UWheeledVehicleMovementComponent.set_steering_input(mut this, arg0)
             f.put(["this.RawSteeringInput"], f.heard.f32(this.raw_steering_input))
             f.give("-")
+        }
+        "UWorld::GetGameState<AGameState>" => {
+            let this = UWorld { game_state: f.thing(["this.GameState"]) }
+            let every_u_class: Map<u64, UClass> = Map.new()
+            every_u_class.insert(ark_place(1u64, 0i64), UClass { super_struct: f.thing(["this.SuperStruct"]) })
+            for n in 0..f.named.len() {
+                let who = f.named[n].clone()
+                every_u_class.insert(f.thing(["$who"]), UClass { super_struct: f.thing(["this.$who.SuperStruct"]) })
+            }
+            let this_game_state = AGameState { class: f.thing(["this.GameState.Class"]) }
+            let given = UWorld.get_game_state_a_game_state(this, every_u_class, this_game_state, mut f.heard)
+            f.give(f.heard.thing(given))
         }
         _ => return false
     }

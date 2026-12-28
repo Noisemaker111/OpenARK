@@ -1,0 +1,59 @@
+/// A pending execution request must keep its original instances while a task is
+/// finishing its abort. This also applies to tasks running beside the active path.
+namespace blood_ark_server
+
+@derive(Copy, Eq, Show)
+enum BtAfterAbort {
+    Select(u64)
+    Failed
+    Main(u8)
+}
+
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::AbortCurrentTask, UBehaviorTreeComponent::UpdateAbortingTasks
+fn BtRun.abort_branch<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, depth: u64, after: BtAfterAbort) {
+    run.resume = .Some((depth, after))
+    for at in depth..run.path.len() {
+        if at == depth && !(after is .Main(_)) { continue }
+        let step = run.path[at]
+        if step.main != MAIN_RUNNING { continue }
+        run.stop_task(tree, mut host, tree.nodes[step.composite].children[0].node)
+        run.clear_limits(tree, step.composite, 0u64)
+        run.path[at].main = MAIN_NONE
+    }
+    if run.task(tree) is .Some(task) {
+        run.stop_task(tree, mut host, task)
+        run.busy = false
+    }
+    if run.aborting.is_empty() { run.continue_search(tree, mut host) }
+}
+
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::TickComponent, UBehaviorTreeComponent::OnTaskFinished
+fn BtRun.tick_aborting<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H, dt: f32) {
+    let left = Vec.new<u64>()
+    for i in 0..run.aborting.len() {
+        let task = run.aborting[i]
+        if host.tick_task(tree, task, dt) == BT_RUNNING { left.push(task) }
+    }
+    run.aborting = move left
+    if run.aborting.is_empty() { run.continue_search(tree, mut host) }
+}
+
+/// @derived ShooterGameServer.pdb UBehaviorTreeComponent::ProcessExecutionRequest
+fn BtRun.continue_search<H: BtHost>(mut run: BtRun, tree: BehaviorTree, mut host: H) {
+    let .Some((depth, after)) = run.resume else { return }
+    run.resume = .None
+    run.unwind(tree, mut host, depth)
+    let step = run.path[depth]
+    if after == .Failed {
+        run.path[depth].loops = 0u32
+        run.finish(tree, mut host, BT_FAILED)
+        return
+    }
+    let _ = run.close_child(tree, mut host, BT_ABORTED)
+    if after is .Select(next) {
+        run.path[depth] = BtStep { composite: step.composite, child: next, entered: false, loops: 0u32, again: false, main: MAIN_NONE }
+    } else if after is .Main(result) {
+        run.path[depth] = BtStep { composite: step.composite, child: 0u64, entered: true, loops: 0u32, again: false, main: MAIN_NONE }
+        run.finish(tree, mut host, result)
+    }
+}
