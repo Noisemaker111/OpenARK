@@ -135,7 +135,35 @@ def what_is_there(ark, s, grid):
         yield ark.u64(at + L.field("FHittestGrid::FCachedWidget", "WidgetPtr")[0]), g
 
 
-def session(package, most=8):
+HANDLERS = {"OnMouseDown": lambda s: (s.window, 0, 0), "OnMouseUp": lambda s: (0,), "OnMouseDoubleClick": lambda s: (s.window, 0, 0)}
+LEFT, HOME, END, DELETE, ENTER = 0x25, 0x24, 0x23, 0x2E, 0x0D
+
+
+def presses(s):
+    """The mouse goes to each place, is pressed and let go there."""
+    return [(what, k, ()) for k in range(len(s.chosen)) for what in ("OnMouseMove", "OnMouseDown", "OnMouseUp")]
+
+
+def typing(s):
+    """A box is clicked, written in, gone about in and left with Enter; over anything else the wheel turns both ways, and it is
+    clicked twice at once. At most three boxes and four other things of a screen."""
+    plan, boxes, others = [], 0, 0
+    for k, (_, _, path) in enumerate(s.chosen):
+        if any("Editable" in s.kinds[n][1] for n in path):
+            boxes += 1
+            if boxes > 3:
+                continue
+            plan += [("OnMouseMove", k, ()), ("OnMouseDown", k, ()), ("OnMouseUp", k, ())]
+            for key in ("A", "b", LEFT, "c", HOME, DELETE, END, "\b", ENTER):
+                plan.append(("OnKeyChar", k, (ord(key), 0)) if isinstance(key, str) else ("OnKeyDown", k, (key, 0, 0)))
+        else:
+            others += 1
+            if others <= 4:
+                plan += [("OnMouseMove", k, ()), ("OnMouseWheel", k, (-1.0,)), ("OnMouseWheel", k, (1.0,)), ("OnMouseDoubleClick", k, ()), ("OnMouseUp", k, ())]
+    return plan
+
+
+def session(package, most=8, plan=presses, longest=24):
     """The mouse is held over the middle of everything on a screen, and goes to each thing that is another, is pressed and let go
     there: what is under it, what is drawn, and what the screen's script is told."""
     ark, screen, told, log = q.ARK, SCREENS[package], [], []
@@ -185,21 +213,15 @@ def session(package, most=8):
             seen.add((x, y))
             places.append([x, y, under(s, x, y)])
 
-    def go(what, k):
+    def go(i):
         def step(s):
             log.clear()
-            chosen = s.chosen
-            if k >= len(chosen):
+            if i >= len(s.plan):
                 return
-            ark.mouse = tuple(chosen[k][:2])
-            handler = app + 0x18
-            if what == "OnMouseMove":
-                ark.call("FSlateApplication::OnMouseMove", handler)
-            elif what == "OnMouseDown":
-                ark.call("FSlateApplication::OnMouseDown", handler, s.window, 0, 0)
-            else:
-                ark.call("FSlateApplication::OnMouseUp", handler, 0)
-            told.append([what, *chosen[k], list(log)])
+            what, k, given = s.plan[i]
+            ark.mouse = tuple(s.chosen[k][:2])
+            ark.call("FSlateApplication::" + what, app + 0x18, *(given or HANDLERS.get(what, lambda s: ())(s)))
+            told.append([what, *s.chosen[k], list(log), *([list(given)] if given else [])])
         return step
 
     def choose(s):
@@ -209,7 +231,8 @@ def session(package, most=8):
             if p[2] and p[2][-1] not in ends:
                 ends[p[2][-1]] = p
         s.chosen = list(ends.values())[:most]
-    steps = [choose] + [go(what, k) for k in range(most) for what in ("OnMouseMove", "OnMouseDown", "OnMouseUp")]
+        s.plan = plan(s)[:longest]
+    steps = [choose] + [go(i) for i in range(longest)]
     began = time.time()
     ark.mouse = (-100.0, -100.0)
     try:
@@ -217,10 +240,15 @@ def session(package, most=8):
     except Exception as e:  # noqa: BLE001 - written down with its reason
         return package, {"stopped": str(e)[:600], "places": places}, time.time() - began
     rows = [[" ".join(map(q.number_text, r)) for r in q.told(json.loads(json.dumps(f)))] for f in frames]
-    return package, {"places": places, "rest": rows[0], "steps": [[*t, f] for t, f in zip(told, rows[1:])]}, time.time() - began
+    return package, {"places": places, "rest": rows[0], "steps": [[*t[:5], f, *t[5:]] for t, f in zip(told, rows[1:])]}, time.time() - began
 
 
 CLICKED, COMMITTED = "UButton::SlateHandleClicked", "SEditableText::OnFocusLost"
+
+
+def typed(package):
+    """The same with the wheel and the keys."""
+    return session(package, 12, typing, 56)
 
 
 def subject_of(package, r):
@@ -264,15 +292,60 @@ def write(asked):
     print(len(out), "lines")
 
 
+def good_ones(asked):
+    """The screens ours draws the same when nothing touches them, with what was asked of each."""
+    wrong = {line.split("\t")[0] for line in Path("/var/tmp/client-answers-lists/SWidget.Paint.tsv").read_text().splitlines()}
+    good = {line.split("\t")[1] for line in (q.HERE / "answers/screens.tsv").read_text().splitlines() if line.startswith(q.PAINT + "\t")} - wrong
+    return [(p, r) for p, r, _ in sorted((json.loads(line) for line in asked.read_text().splitlines()), key=lambda r: r[0]) if p in good and r.get("steps")]
+
+
+def typed_subject(package, r):
+    """A screen with every step: what is done, where the mouse is, and the key or how far the wheel turns."""
+    return " ".join([package, *(f"{t[0]}@{','.join(map(str, [*t[1:3], *(t[6] if len(t) > 6 else [])]))}" for t in r["steps"])])
+
+
+def typed_rows(r, kinds):
+    """What the answers say of the steps no mouse alone does, by function: `(inputs, answer)`. The steps between are in
+    answers/mouse.tsv."""
+    out, last = {}, r["rest"]
+    for k, (what, _, _, _, said, rows, *_) in enumerate(r["steps"]):
+        if what in ("OnKeyChar", "OnKeyDown", "OnMouseWheel", "OnMouseDoubleClick"):
+            out.setdefault("FSlateApplication::" + what, []).extend((f"{k} {n}", row) for n, row in enumerate(rows) if not n or n >= len(last) or row != last[n] or len(rows) != len(r["rest"]) and row != r["rest"][min(n, len(r["rest"]) - 1)])
+        for event in ("OnTextChanged", "OnTextCommitted"):
+            for at in dict.fromkeys(at for name, at in said if name == event):
+                out.setdefault(f"U{kinds[str(at)]['kind']}::Handle{event}", []).append((str(k), str(at)))
+        last = rows
+    return out
+
+
+def write_typed(asked):
+    """answers/keys.tsv"""
+    objects, steps = json.loads(Path("/var/tmp/stock-answers/screen-objects.json").read_text()), {}
+    for package, r in good_ones(asked):
+        for function, rows in typed_rows(r, objects[q.file_of(package)]["objects"]).items():
+            steps.setdefault(function, []).extend(f"{function}\t{typed_subject(package, r)}\t{asks}\t{says}" for asks, says in rows)
+    out = []
+    for function, rows in sorted(steps.items()):
+        out += [f"# {function}\t" + (f"step number\t{q.TOLD}" if function.startswith("FSlateApplication::") else "step\ttold"), *rows]
+    (q.HERE / "answers/keys.tsv").write_text("\n".join(out) + "\n")
+    print(len(out), "lines")
+
+
 if __name__ == "__main__":
+    ask = typed if sys.argv[1] == "keys" else session
+    if ask is typed:
+        del sys.argv[1]
     if sys.argv[1] == "write":
-        write(Path(sys.argv[2]))
+        (write_typed if ask is typed else write)(Path(sys.argv[2]))
         sys.exit()
     out = Path(sys.argv[1])
     q.PLACED = q.load_placed()
     q.PLACED.image.TOLD_DEEP = 30
-    objects = json.loads(Path("/var/tmp/stock-answers/screen-objects.json").read_text())
     packages = q.cooked_screens()
+    keep = Path("/var/tmp/stock-answers/screen-objects.json")
+    if not keep.exists():
+        keep.write_text(json.dumps(q.objects_of(packages)))
+    objects = json.loads(keep.read_text())
     SCREENS = {p: objects[q.file_of(p)] for p in packages}
     q.CLASSES = {p.rsplit("/", 1)[1] + "_C": s for p, s in SCREENS.items()}
     q.ARK = q.prepare(q.PLACED, SCREENS, mouse=True)
@@ -281,5 +354,5 @@ if __name__ == "__main__":
     jobs = sorted((p for p in packages if p not in done and (len(sys.argv) < 3 or re.search(sys.argv[2], p))), key=lambda p: len(SCREENS[p]["objects"]))
     print(len(jobs), "to ask", flush=True)
     with multiprocessing.get_context("fork").Pool(2, maxtasksperchild=1) as pool, out.open("a") as f:
-        for r in pool.imap_unordered(session, jobs):
+        for r in pool.imap_unordered(ask, jobs):
             print(json.dumps(r), file=f, flush=True)

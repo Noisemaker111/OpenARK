@@ -5,7 +5,7 @@ namespace blood_ark_client
 const MOUSE_DEEPEST: u64 = 16u64
 
 fn moves_the_mouse(function: str) -> bool {
-    function == "FHittestGrid::GetBubblePath" || function.starts_with("FSlateApplication::OnMouse") || function == "UButton::SlateHandleClicked" || function == "SEditableText::OnFocusLost"
+    function.starts_with("FSlateApplication::OnKey") || function.ends_with("::HandleOnTextChanged") || function.ends_with("::HandleOnTextCommitted") || function == "FHittestGrid::GetBubblePath" || function.starts_with("FSlateApplication::OnMouse") || function == "UButton::SlateHandleClicked" || function == "SEditableText::OnFocusLost"
 }
 
 /// `subject` is a screen and every place the mouse goes to, where it is pressed and let go; for the question of what is under a
@@ -19,6 +19,24 @@ fn AskedScreen.pointed(mut s: AskedScreen, function: str, subject: str, n: Vec<f
         s.pointed_at = .Some(screen_painted(doc, bank))
         let mouse = UmgPointer.new()
         for k in 1u64..words.len() {
+            // A step by itself: what is done, where the mouse is and what else it is given.
+            if words[k].contains("@") {
+                let parts = words[k].split("@")
+                let given = parts[1].split(",")
+                let painted = screen_painted(doc, bank)
+                let x = answer_decimal(given[0])
+                let more = if given.len() > 2u64 { answer_decimal(given[2]) } else { 0.0f32 }
+                s.heard.push(match parts[0] {
+                    "OnMouseMove" => { mouse.move_to(mut doc, painted, x, answer_decimal(given[1])); [] }
+                    "OnMouseDown" | "OnMouseDoubleClick" => mouse.press(mut doc, painted, x)
+                    "OnMouseUp" => mouse.let_go(mut doc)
+                    "OnKeyChar" => mouse.letter(mut doc, more.to_u32())
+                    "OnKeyDown" => mouse.key(mut doc, more.to_u32())
+                    _ => []
+                })
+                s.told.push(told_screen(doc, mut bank))
+                continue
+            }
             let at = words[k].split(",")
             let (x, y) = (answer_decimal(at[0]), answer_decimal(at[1]))
             for what in 0u64..3u64 {
@@ -42,8 +60,8 @@ fn AskedScreen.pointed(mut s: AskedScreen, function: str, subject: str, n: Vec<f
         return .Some(said)
     }
     let step = n[0].to_u64()
-    if function == "UButton::SlateHandleClicked" || function == "SEditableText::OnFocusLost" {
-        let want: UmgHeard = if function == "UButton::SlateHandleClicked" { .Clicked } else { .Committed }
+    if !function.starts_with("FSlateApplication::") {
+        let want: UmgHeard = if function == "UButton::SlateHandleClicked" { .Clicked } else if function.ends_with("::HandleOnTextChanged") { .Changed } else { .Committed }
         for k in 0u64..s.heard[step].len() {
             let (what, id) = s.heard[step][k]
             if what == want { return .Some([number_in_file(doc.nodes[id]) ?? -1.0f32]) }

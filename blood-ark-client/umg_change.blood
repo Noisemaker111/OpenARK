@@ -285,12 +285,14 @@ pub struct UmgLive {
     pub clicks_when_pressed: bool
     /// The box that is typed in now.
     pub typed_in: bool
+    /// How many bytes of its text stand before the caret.
+    pub typed_at: u64
     /// Where the place for the next letter has come to: it glides there.
     pub caret: UmgSpring
 }
 
 pub fn UmgLive.plain() -> UmgLive {
-    UmgLive { check: UmgCheck { state: 0u32, pictures: [] }, toggles: false, toggled: false, highlightable: true, leads_out: true, is_password: false, told_error: false, scrolled: 0.0f32, clicks_when_pressed: false, typed_in: false, caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 } }
+    UmgLive { check: UmgCheck { state: 0u32, pictures: [] }, toggles: false, toggled: false, highlightable: true, leads_out: true, is_password: false, told_error: false, scrolled: 0.0f32, clicks_when_pressed: false, typed_in: false, typed_at: 0u64, caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 } }
 }
 
 /// Whether a button is clicked as soon as it is pressed.
@@ -315,6 +317,7 @@ fn UmgLive.read(cls: str, props: UmgProps, move check: UmgCheck) -> UmgLive {
         scrolled: 0.0f32
         clicks_when_pressed: umg_clicks_when_pressed(cls, props)
         typed_in: false
+        typed_at: 0u64
         caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 }
     }
 }

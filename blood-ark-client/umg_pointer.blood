@@ -40,6 +40,7 @@ pub fn UmgDocument.carets_glide(mut doc: UmgDocument, seconds: f32, bank: UmgAss
 @derive(Eq)
 pub enum UmgHeard {
     Clicked
+    Changed
     Committed
 }
 
@@ -145,6 +146,7 @@ pub fn UmgPointer.press(mut m: UmgPointer, mut doc: UmgDocument, painted: SlateP
     let .Some(id) = taken else { return heard }
     let cls = doc.nodes[id].class_name.clone()
     if umg_typed_in(cls) {
+        if m.typed_in != .Some(id) { doc.nodes[id].live.typed_at = doc.nodes[id].text.len() }
         m.typed_in = .Some(id)
         doc.nodes[id].live.typed_in = true
         return heard
@@ -176,5 +178,99 @@ pub fn UmgPointer.let_go(mut m: UmgPointer, mut doc: UmgDocument) -> Vec<(UmgHea
     }
     // One that stays down is put down by whoever hears the click.
     if !doc.nodes[id].live.clicks_when_pressed { heard.push((.Clicked, id)) }
+    heard
+}
+
+/// The keys that do something in a box, by Windows's own numbers.
+/// @derived FInputKeyManager::InitKeyMappings (ShooterGame.pdb)
+const KEY_ENTER: u32 = 13u32
+const KEY_END: u32 = 35u32
+const KEY_HOME: u32 = 36u32
+const KEY_LEFT: u32 = 37u32
+const KEY_RIGHT: u32 = 39u32
+const KEY_DELETE: u32 = 46u32
+const LETTER_BACK: u32 = 8u32
+
+/// Where the letter before a place in a text starts.
+priv fn letter_before(text: str, at: u64) -> u64 {
+    if at == 0u64 { return 0u64 }
+    let k = at - 1u64
+    while k > 0u64 && text.byte(k) & 0xC0u8 == 0x80u8 { k -= 1u64 }
+    k
+}
+
+/// Where the letter at a place in a text ends.
+priv fn letter_after(text: str, at: u64) -> u64 {
+    if at >= text.len() { return text.len() }
+    let k = at + 1u64
+    while k < text.len() && text.byte(k) & 0xC0u8 == 0x80u8 { k += 1u64 }
+    k
+}
+
+/// A letter by its number. The keyboard gives none past the first 65,536.
+priv fn letter_of(code: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    if code < 0x80u32 { out.push_byte(code.to_u8()) } else if code < 0x800u32 {
+        out.push_byte((0xC0u32 | (code >> 6u32)).to_u8())
+        out.push_byte((0x80u32 | (code & 63u32)).to_u8())
+    } else {
+        out.push_byte((0xE0u32 | (code >> 12u32)).to_u8())
+        out.push_byte((0x80u32 | ((code >> 6u32) & 63u32)).to_u8())
+        out.push_byte((0x80u32 | (code & 63u32)).to_u8())
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Puts a text in the place of a part of another, and the caret behind it.
+priv fn UmgDocument.write_in(mut doc: UmgDocument, id: u64, from: u64, to: u64, letters: str) {
+    let was = doc.nodes[id].text.clone()
+    doc.nodes[id].text = "${was[0u64..from]}$letters${was[to..was.len()]}"
+    doc.nodes[id].live.typed_at = from + letters.len()
+}
+
+/// A letter goes in at the caret, and the one for going back takes out what is before it.
+/// @derived FSlateApplication::OnKeyChar, SEditableText::OnKeyChar, FTextEditHelper::OnKeyChar (ShooterGame.pdb)
+pub fn UmgPointer.letter(mut m: UmgPointer, mut doc: UmgDocument, code: u32) -> Vec<(UmgHeard, u64)> {
+    let heard: Vec<(UmgHeard, u64)> = []
+    let .Some(id) = m.typed_in else { return heard }
+    let text = doc.nodes[id].text.clone()
+    let at = std.num.min(doc.nodes[id].live.typed_at, text.len())
+    if code == LETTER_BACK {
+        if at == 0u64 { return heard }
+        doc.write_in(id, letter_before(text, at), at, "")
+    } else {
+        if code < 32u32 { return heard }
+        doc.write_in(id, at, at, letter_of(code))
+    }
+    heard.push((.Changed, id))
+    heard
+}
+
+/// @derived FSlateApplication::OnKeyDown, SEditableText::OnKeyDown, FTextEditHelper::OnKeyDown, SMultiLineEditableText::OnKeyDown (ShooterGame.pdb)
+pub fn UmgPointer.key(mut m: UmgPointer, mut doc: UmgDocument, key: u32) -> Vec<(UmgHeard, u64)> {
+    let heard: Vec<(UmgHeard, u64)> = []
+    let .Some(id) = m.typed_in else { return heard }
+    let text = doc.nodes[id].text.clone()
+    let at = std.num.min(doc.nodes[id].live.typed_at, text.len())
+    if key == KEY_LEFT { doc.nodes[id].live.typed_at = letter_before(text, at) }
+    if key == KEY_RIGHT { doc.nodes[id].live.typed_at = letter_after(text, at) }
+    if key == KEY_HOME { doc.nodes[id].live.typed_at = 0u64 }
+    if key == KEY_END { doc.nodes[id].live.typed_at = text.len() }
+    if key == KEY_DELETE && at < text.len() {
+        doc.write_in(id, at, letter_after(text, at), "")
+        heard.push((.Changed, id))
+    }
+    if key == KEY_ENTER {
+        if doc.nodes[id].class_name == "MultiLineEditableTextBox" {
+            doc.write_in(id, at, at, "\n")
+            heard.push((.Changed, id))
+        } else {
+            // Once for the key, and once because the box is left.
+            heard.push((.Committed, id))
+            heard.push((.Committed, id))
+            doc.nodes[id].live.typed_in = false
+            m.typed_in = .None
+        }
+    }
     heard
 }
