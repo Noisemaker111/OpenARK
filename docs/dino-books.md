@@ -10,8 +10,8 @@ A survivor carries tamed dinos in a book and deploys them onto a rune on the gro
 
 - Three books (metal, fabricator/electronic, Tek) carry 3, 5 or 7 dinos at once.
 - Only a tamed dino of the survivor's tribe, or their own, goes in (`own_dinos_only` narrows it).
-- The first left click on a dino starts its discovery: 10 to 60 seconds, longer for a higher level
-  and a bigger body. Walking away pauses it; a hit holds it for 3 seconds. Then it is remembered as
+- The first left click on a dino starts its discovery: 2 to 12 seconds, longer for a higher level
+  and a bigger body. Walking away pauses it; a hit holds it for 0.6 seconds. Then it is remembered as
   discovered, and moves into a free slot, or shows plain text with no background:
   "Clear a slot in your dino book".
 - A discovered dino is reclaimed with one click (760 ms cast sync with `dino_motion`). Deploying it
