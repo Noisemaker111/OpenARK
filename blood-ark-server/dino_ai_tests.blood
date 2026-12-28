@@ -159,9 +159,11 @@ test "damage builds aggro that packmates share by distance and that fades; a Rap
         assert f32_abs(gp.aggro[2].of(0i32) - (0.3f32 * 0.5f32 * 0.75f32 + 0.17f32)) < 0.001f32
         assert gp.aggro[3].of(0i32) < gp.aggro[2].of(0i32)
 
-        // A second attacker that hurts more takes over.
+        // A second attacker that stands nearer takes over.
+        actors.px[3] = actors.px[1] + 100.0f32
+        actors.px[0] = actors.px[1] + 900.0f32
         react_to_hit(mut actors, mut gp, 1u64, 3i32, actors.max_health[1] * 0.5f32)
-        assert angriest_at(actors, gp, 1u64) == .Some(3i32) && gp.target_actor_idx[1] == 3i32
+        assert most_wanted(actors, gp, 1u64) == .Some(3i32) && gp.target_actor_idx[1] == 3i32
 
         // Nine seconds of grace, then 0.1 a second.
         let list = gp.aggro[2]

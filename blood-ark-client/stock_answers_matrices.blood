@@ -1,0 +1,12 @@
+namespace blood_ark_client
+
+fn answer_matrices(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FMatrix::Inverse" { return .Some(gp_mat4_inv(n.view_of())) }
+    if function == "FMatrix::GetMaximumAxisScale" {
+        // An instance in our buffers has its axes as columns.
+        let b = std.bytes.Bytes.new()
+        for r in 0..4u64 { for c in 0..4u64 { b.push_u32_le(n[c * 4u64 + r].to_bits()) } }
+        return .Some([ge_instance_scale(b.view_of())])
+    }
+    .None
+}

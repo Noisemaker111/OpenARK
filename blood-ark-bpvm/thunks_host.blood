@@ -493,6 +493,8 @@ pub struct ArkNativeHost {
     begun: Set<u64> = Set.new<u64>()
     /// Those of them that have a script for every tick and nobody else to run it.
     tickers: Vec<ObjectId> = []
+    /// Actors that began since the server last looked, whose scripts hear who comes into them.
+    pub newly_feeling: Vec<ObjectId> = []
 
     // Named timers & UE4 FLatentActionManager
     pub active_timers: Map<str, NamedTimerEntry>
@@ -770,6 +772,10 @@ fn ArkNativeHost.plain_set(mut host: ArkNativeHost, id: ObjectId, field: str, va
 
 pub fn ArkNativeHost.load_package(mut host: ArkNativeHost, data: [u8]) -> LoadedPackage fails { LoaderError } {
     load_package_bytes(data, mut host.memory)?
+}
+
+pub fn ArkNativeHost.load_package_named(mut host: ArkNativeHost, data: [u8], package: str) -> LoadedPackage fails { LoaderError } {
+    load_classes_of(data, package, mut host.memory)?
 }
 
 pub fn ArkNativeHost.set_physics_scene(mut host: ArkNativeHost, move scene: PhysicsScene) {
@@ -1266,7 +1272,9 @@ pub fn ArkNativeHost.apply_gameplay_damage(
 /// A blow a script deals: what is left of it comes off the victim's health, and its buffs are told.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940)
 pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_damage: f32, move blow: Blow) -> f32 {
-    if base_damage <= 0.0f32 || !host.memory.has_object(victim) {
+    // A body without its own health takes no harm.
+    // @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage MyCharacterStatusComponent
+    if base_damage <= 0.0f32 || !host.memory.has_object(victim) || (host.lists_nobody && host.is_a(victim, "PrimalCharacter") && host.has_no_status(victim)) {
         return 0.0f32
     }
     if blow.causer is .Some(by) && !blow.blast { blow.from = host.get_actor_location(by) }
@@ -1583,6 +1591,7 @@ pub fn ArkNativeHost.resolve_object(mut host: ArkNativeHost, path: str) -> Optio
     }
     let id = host.memory.spawn_object(short, cls)
     host.memory.named_objects.insert(ascii_lower(path), id)
+    if path.starts_with("/Game/") { host.actor_paths.insert(id.id, path.clone()) }
     .Some(id)
 }
 
@@ -1600,6 +1609,7 @@ pub fn has_native_thunk(_class_hint: Option<str>, func_name: str) -> bool {
         || only_on_a_screen(lower)
         || is_plain_native(lower)
         || has_engine_answer(lower)
+        || has_thing_answer(lower)
         || has_math_ext_thunk(lower)
         || has_gameplay_statics_thunk(lower)
         || has_world_ops_thunk(lower)
@@ -1649,6 +1659,9 @@ fn ArkNativeHost.call_native_in(
     let plain = (family == ANSWERED_NOWHERE || family == PLAIN) && is_plain_native(lower)
     if plain && target is .Some(whose) {
         if call_plain_native(mut host, whose, lower, args) is .Some(res) { return (res, PLAIN) }
+    }
+    if has_thing_answer(lower) {
+        if call_thing_answer(mut host, target, lower, mut args) is .Some(res) { return (res, family) }
     }
     if family != ANSWERED_NOWHERE && family != PLAIN {
         if host.ask_family(family, target, func_name, lower, mut args) is .Some(res) { return (res, family) }

@@ -1,0 +1,6 @@
+namespace blood_ark_client
+
+fn answer_scale(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "URendererSettings::GetDPIScaleBasedOnSize" { return .Some([umg_dpi_scale_for_viewport(n[0].to_u32(), n[1].to_u32())]) }
+    .None
+}

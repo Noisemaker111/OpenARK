@@ -1,0 +1,10 @@
+namespace blood_ark_client
+
+fn answer_colours(function: str, n: Vec<f32>) -> Option<Vec<f32>> {
+    if function == "FLinearColor::ToFColor" {
+        let out = Vec.new<f32>()
+        for i in 0..3u64 { out.push(std.f32.floor(umg_linear_to_srgb(n[i]) * 255.999f32)) }
+        return .Some(out)
+    }
+    .None
+}

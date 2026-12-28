@@ -12,7 +12,7 @@ fn body_like_ark(function: str, q: StockAnswer, n: Vec<f32>, facts: Map<str, str
         }
         let base = food_rules_given(facts.lookup("FoodEffectivenessMultipliers ${q.subject}") ?? "")
         let extra = food_rules_given(facts.lookup("ExtraFoodEffectivenessMultipliers ${q.subject}") ?? "")
-        let worth = if food_for(base, extra, item) is .Some(f) { f.affinity } else { 0.0f32 }
+        let worth = if food_for(base, extra, item, false) is .Some(f) { f.affinity } else { 0.0f32 }
         return .Some([worth * GameplayMultipliers.stock().taming_speed_mult * 4.0f32])
     }
     if function != "APrimalDinoCharacter::UpdateStatusComponent" { return .None }

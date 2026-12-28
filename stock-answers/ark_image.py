@@ -225,16 +225,20 @@ class Ark:
         uc.mem_write(BASE, bytes(image))
         data = next(s for s in self.sections if s[0] == ".data")
         self.unset_from, self.unset_to = BASE + data[1] + data[3], BASE + data[1] + data[2]
-        self.set_globals = bytearray(self.unset_to - self.unset_from)
+        # Only the zero-filled tail needs a read check. A retry must restore writes to
+        # the file-backed prefix too, including RegisterPlayer's next player number.
+        self.data_from = BASE + data[1]
+        self.set_globals = bytearray(self.unset_to - self.data_from)
+        self.set_globals[:data[3]] = b"\1" * data[3]
         self.top = HEAP + 0x1000
         self.filled = bytearray(HEAP_SIZE)
         self.objects, self.lasting, self.lasting_kinds, self.noted = [], [], {}, {}
         self.kept = HEAP + HEAP_SIZE
         self.registered, self.watchers = 0, []
         self.make_default, self.default_at = None, self.layouts.field("UClass", "ClassDefaultObject")[0]
-        uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)
-        uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.unset_from, end=self.unset_to - 1)
-        self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)
+        self.watching = [uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)]
+        uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.data_from, end=self.unset_to - 1)
+        self.heap_watch = [self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)]
         self._watch_memory(U.UC_HOOK_MEM_WRITE, self._write_heap, HEAP, HEAP + HEAP_SIZE - 1)
         uc.hook_add(U.UC_HOOK_MEM_UNMAPPED, self._unmapped)
         uc.hook_add(U.UC_HOOK_CODE, self._trap, begin=TRAPS, end=TRAPS + TRAPS_SIZE - 1)
@@ -305,6 +309,8 @@ class Ark:
         """The functions now running, innermost first."""
         rsp = self.uc.reg_read(X.UC_X86_REG_RSP)
         out = [self.name_of(self.uc.reg_read(X.UC_X86_REG_RIP))]
+        if not STACK <= rsp < STACK + STACK_SIZE:
+            return f"{out[0]}, with no stack left"
         stack = bytes(self.uc.mem_read(rsp, min(0x800, STACK + STACK_SIZE - rsp)))
         for k in range(0, len(stack) - 7, 8):
             v = struct.unpack_from("<Q", stack, k)[0]
@@ -574,7 +580,7 @@ class Ark:
                 if uc._hook_exception is None:
                     uc._hook_exception = e
                 uc.emu_stop()
-        self._hook(kind, touched, begin, end)
+        return self._hook(kind, touched, begin, end)
 
     def _hook(self, kind, touched, begin, end):
         import ctypes
@@ -582,9 +588,11 @@ class Ark:
         # The emulator keeps only the address of this, so it has to live as long as the emulator does.
         kept = inside.HOOK_MEM_ACCESS_CFUNC(touched)
         self.watchers.append(kept)
-        status = inside.uclib.uc_hook_add(self.uc._uch, ctypes.byref(ctypes.c_size_t()), kind, ctypes.cast(kept, ctypes.c_void_p), None, ctypes.c_uint64(begin), ctypes.c_uint64(end))
+        hook = ctypes.c_size_t()
+        status = inside.uclib.uc_hook_add(self.uc._uch, ctypes.byref(hook), kind, ctypes.cast(kept, ctypes.c_void_p), None, ctypes.c_uint64(begin), ctypes.c_uint64(end))
         if status != U.UC_ERR_OK:
             raise U.UcError(status)
+        return hook.value
 
     def follow_scripts(self, stepped):
         """Tells `stepped(address)` of every read of a script's bytecode."""
@@ -604,7 +612,7 @@ class Ark:
         return at
 
     def _read_global(self, uc, access, address, size, value, _):
-        at = address - self.unset_from
+        at = address - self.data_from
         if any(self.set_globals[at:at + size]):
             return
         name = self.name_of(address)
@@ -614,7 +622,7 @@ class Ark:
         """Notes what a call is about to overwrite, so that a call which must start over starts from the same memory."""
         # What a place held before the call is what counts: later writes there need no note, nor does memory given out since.
         if self.journal is not None and not self.began <= address < HEAP + HEAP_SIZE and (address, size) not in self.journal:
-            flags, base = (self.filled, HEAP) if address < BASE else (self.set_globals, self.unset_from)
+            flags, base = (self.filled, HEAP) if address < BASE else (self.set_globals, self.data_from)
             self.journal[address, size] = bytes(self.uc.mem_read(address, size)), flags, address - base, bytes(flags[address - base:address - base + size])
 
     def _start_over(self, mark, rolls, noted):
@@ -629,7 +637,7 @@ class Ark:
 
     def _write_global(self, uc, access, address, size, value, _):
         self._keep(address, size)
-        at = address - self.unset_from
+        at = address - self.data_from
         self.set_globals[at:at + size] = b"\1" * size
 
     def _read_heap(self, uc, access, address, size, value, _):
@@ -722,13 +730,13 @@ class Ark:
         return back
 
     def write(self, address, data):
-        if HEAP <= address < HEAP + HEAP_SIZE or self.unset_from <= address < self.unset_to:
+        if HEAP <= address < HEAP + HEAP_SIZE or self.data_from <= address < self.unset_to:
             self._keep(address, len(data))
         self.uc.mem_write(address, bytes(data))
         if HEAP <= address < HEAP + HEAP_SIZE:
             self.filled[address - HEAP:address - HEAP + len(data)] = b"\1" * len(data)
-        elif self.unset_from <= address < self.unset_to:
-            at = address - self.unset_from
+        elif self.data_from <= address < self.unset_to:
+            at = address - self.data_from
             self.set_globals[at:at + len(data)] = b"\1" * len(data)
 
     def read(self, address, size):
@@ -848,6 +856,32 @@ class Ark:
             self.write(BASE + start, bytes(kind[0]))
             return
         raise Unanswered(str(e))
+
+    def trust_globals(self, addresses):
+        """Stops watching the reads of globals of eight bytes that are set for good, such as each class's own: ARK reads some
+        millions of times, and every watched read is a call into Python."""
+        for hook in self.watching:
+            self.uc.hook_del(hook)
+        self.watching, at = [], self.unset_from
+        for address in sorted({a for a in addresses if self.unset_from <= a < self.unset_to and all(self.set_globals[a - self.data_from:a - self.data_from + 8])}) + [self.unset_to]:
+            if at < address:
+                self.watching.append(self.uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=at, end=address - 1))
+            at = address + 8
+
+    def trust_objects(self, mark=None, words=()):
+        """Stops watching the reads of what was made since `mark` and is filled to its last byte, and of the eight bytes at each of
+        `words`; with none, watches all."""
+        from unicorn.unicorn_py3 import unicorn as inside
+        # What fills an object up to the next one is nobody's, and a list's spare room is not read: it knows how long it is.
+        spans = [(at, at + ((size + 0x1F) & ~0xF)) for at, size, _, note in (self.objects[mark[1]:] if mark else ()) if note == "memory ARK allocated" or self.filled.find(0, at - HEAP, at - HEAP + size) < 0]
+        spans += [(at, at + 8) for at in words if self.filled.find(0, at - HEAP, at - HEAP + 8) < 0]
+        for hook in self.heap_watch:
+            inside.uclib.uc_hook_del(self.uc._uch, hook)
+        self.heap_watch, start = [], HEAP
+        for at, end in [*sorted(spans), (HEAP + HEAP_SIZE, 0)]:
+            if start < at:
+                self.heap_watch.append(self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, start, at - 1))
+            start = end
 
     def _is_guard(self, pc):
         """Whether the read at `pc` is of the flags a function keeps for its own statics: `if (!(flags & 1)) { flags |= 1`."""

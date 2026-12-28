@@ -1,0 +1,234 @@
+/// What stands in the parts scripts listen on: the spikes of a wall, the reach of a snare, a jump pad, a trap's trigger, the air
+/// around someone ill. Whoever comes in or goes out is told to the scripts bound to that part, of a structure, of an actor of the
+/// map's own, or of a buff.
+namespace blood_ark_server
+
+/// How often who stands where is looked at. ARK looks at every move of a body.
+const TOUCH_EVERY: u64 = 4u64
+
+/// Whose part it is.
+@derive(Copy, Eq, Show)
+enum TouchOwner {
+    /// A structure, by its id.
+    Structure { id: u32 }
+    /// An actor of the map.
+    Placed { object: blood_ark_bpvm.ObjectId }
+    /// A buff, on whoever wears it.
+    Buff { object: blood_ark_bpvm.ObjectId, wearer: u64 }
+}
+
+/// One actor something can come into.
+struct Touched {
+    owner: TouchOwner
+    /// Its parts, by their place in `Touches.sets`.
+    set: u64
+    /// Who is in which part now: the part, and the body's key.
+    inside: Vec<(u64, u64)>
+}
+
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::OverlappingComponents
+pub struct Touches {
+    sets: Vec<Vec<blood_ark_bpvm.TouchPart>>
+    /// The set of each class asked about, none for one that listens on nothing.
+    classes: Map<str, Option<u64>>
+    all: Vec<Touched>
+    known: Set<u64>
+}
+
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::OverlappingComponents starts empty
+pub fn Touches.none() -> Touches {
+    Touches { sets: Vec.new<Vec<blood_ark_bpvm.TouchPart>>(), classes: Map.new<str, Option<u64>>(), all: Vec.new<Touched>(), known: Set.new<u64>() }
+}
+
+/// A body that can come into something this time.
+struct TouchingBody {
+    row: u64
+    key: u64
+    survivor: bool
+    at: Vec3
+    radius: f32
+    half: f32
+}
+
+/// The parts the class at `package` listens on, `placed` being what the map sets on them for one actor of it.
+/// @derived UE4.5 UComponentDelegateBinding::BindDynamicDelegates
+fn ArkServer.touch_set(mut srv: ArkServer, package: str, placed: Option<Vec<blood_ark_bpvm.PlacedPart>>) -> Option<u64> needs { std.sys.Fs } {
+    if placed.is_none() { if srv.touches.classes.lookup(package) is .Some(known) { return known } }
+    let roots = srv.dino_registry.roots.clone()
+    let files = Vec.new<Vec<u8>>()
+    let line = blueprint_line(roots.clone(), package)
+    for i in 0..line.len() { if open_cooked_package(roots, line[i]) is .Some((raw, _)) { files.push(raw.clone()) } }
+    let found: Option<u64> = .None
+    let read: Result<blood_ark_bpvm.TouchParts, str> = try { .Ok(blood_ark_bpvm.touch_parts(files, placed)?) } catch { blood_ark_bpvm.LoaderError { detail } => .Err(detail) }
+    match move read {
+        .Ok(got) => {
+            for i in 0..got.unread.len() { srv.not_1to1("touch:${class_name_of(package)}", "its part ${got.unread[i]} has no shape that can be read, so nothing comes into it") }
+            if !got.parts.is_empty() { srv.touches.sets.push(got.parts.clone()); found = .Some(srv.touches.sets.len() - 1u64) }
+        }
+        .Err(detail) => srv.not_1to1("touch:${class_name_of(package)}", detail)
+    }
+    if placed.is_none() { srv.touches.classes.insert(package.clone(), found) }
+    found
+}
+
+/// Has structure `si` notice who comes into it from now on, when its class's scripts listen for that.
+/// @derived ShooterGameServer.pdb AActor::BeginPlay, UPrimitiveComponent::UpdateOverlaps (0x02644ca0)
+fn ArkServer.feel_with_structure(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
+    let (id, kind) = (srv.structures.structures[si].structure_id, srv.structures.structures[si].kind)
+    if !srv.touches.known.insert(id.to_u64()) { return }
+    let package = srv.structure_package(kind)
+    if package.is_empty() { return }
+    if srv.touch_set(package, .None) is .Some(set) { srv.touches.all.push(Touched { owner: .Structure { id }, set, inside: Vec.new<(u64, u64)>() }) }
+}
+
+/// Has an actor of the map notice who comes into it.
+/// @derived ShooterGameServer.pdb ULevel::RouteActorInitialize (0x025c73e0), UPrimitiveComponent::UpdateOverlaps (0x02644ca0)
+fn ArkServer.feel_with_placed(mut srv: ArkServer, object: blood_ark_bpvm.ObjectId, package: str, placed: Vec<blood_ark_bpvm.PlacedPart>) needs { std.sys.Fs } {
+    let _ = srv.touches.known.insert((1u64 << 40u32) | object.id)
+    if srv.touch_set(package, .Some(placed.clone())) is .Some(set) { srv.touches.all.push(Touched { owner: .Placed { object }, set, inside: Vec.new<(u64, u64)>() }) }
+}
+
+/// Finds the buffs put on since the last look whose scripts listen.
+priv fn ArkServer.feel_with_buffs(mut srv: ArkServer) needs { std.sys.Fs } {
+    let fresh = Vec.new<(blood_ark_bpvm.ObjectId, u64, str)>()
+    if srv.creature_scripts.rt is .Some(rt) {
+        for at in 0..srv.creature_scripts.bodies.len() {
+            let on = rt.host.active_buff_actors(srv.creature_scripts.bodies[at].object)
+            for b in 0..on.len() { if !srv.touches.known.contains((1u64 << 40u32) | on[b].id) { fresh.push((on[b], srv.creature_scripts.bodies[at].key, rt.class_packages.lookup(ascii_lower_str(rt.host.memory.get_class_name(on[b]) ?? "")) ?? "")) } }
+        }
+    }
+    for i in 0..fresh.len() {
+        let (object, wearer, package) = (fresh[i].0, fresh[i].1, fresh[i].2.clone())
+        let _ = srv.touches.known.insert((1u64 << 40u32) | object.id)
+        if package.is_empty() { continue }
+        if srv.touch_set(package, .None) is .Some(set) { srv.touches.all.push(Touched { owner: .Buff { object, wearer }, set, inside: Vec.new<(u64, u64)>() }) }
+    }
+}
+
+/// Takes on the actors scripts have put in the world since the last look; those of the map are known already.
+/// @derived ShooterGameServer.pdb UWorld::SpawnActor, AActor::BeginPlay
+priv fn ArkServer.feel_with_spawned(mut srv: ArkServer) needs { std.sys.Fs } {
+    let fresh = Vec.new<(blood_ark_bpvm.ObjectId, str, str)>()
+    if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+        let began = std.mem.replace(mut rt.host.newly_feeling, Vec.new<blood_ark_bpvm.ObjectId>())
+        for i in 0..began.len() { if srv.touches.known.insert((1u64 << 40u32) | began[i].id) { let class = rt.host.memory.get_class_name(began[i]) ?? ""; fresh.push((began[i], class, rt.class_packages.lookup(ascii_lower_str(class)) ?? "")) } }
+        srv.creature_scripts.rt = .Some(move rt)
+    }
+    for i in 0..fresh.len() {
+        let package = fresh[i].2.clone()
+        if package.is_empty() { srv.not_1to1("touch:${fresh[i].1}", "its file is not known, so nothing comes into it"); continue }
+        if srv.touch_set(package, .None) is .Some(set) { srv.touches.all.push(Touched { owner: .Placed { object: fresh[i].0 }, set, inside: Vec.new<(u64, u64)>() }) }
+    }
+}
+
+/// Everyone who can come into something: alive, awake to the world, and not carried by another.
+/// @derived ShooterGameServer.pdb APrimalCharacter::PlayDying and a rider's capsule are SetCollisionEnabled(NoCollision)
+priv fn ArkServer.movers(srv: ArkServer) -> Vec<TouchingBody> {
+    let carried = Set.new<u64>()
+    for i in 0..srv.actors.len() { if srv.gameplay.rider_actor_idx[i] >= 0i32 { let _ = carried.insert(srv.gameplay.rider_actor_idx[i].to_u64()) } }
+    let out = Vec.new<TouchingBody>()
+    for i in 0..srv.actors.len() {
+        if srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.stasis[i] != 0u8 || carried.contains(i) { continue }
+        let shape = character_collision_shape(srv.character_shapes, srv.gameplay.species_id[i])
+        out.push(TouchingBody { row: i, key: srv.script_key(i), survivor: srv.actors.kind[i] == KIND_PLAYER, at: srv.dino_replicated_pos(i), radius: shape.radius, half: shape.half_height })
+    }
+    out
+}
+
+/// Where an owner stands now; none when it is gone.
+priv fn ArkServer.touched_place(srv: ArkServer, owner: TouchOwner, movers: Vec<TouchingBody>, spots: Map<u32, u64>) -> Option<blood_ark_bpvm.Transform> {
+    let place = blood_ark_bpvm.Transform.identity()
+    match owner {
+        .Structure { id } => {
+            let .Some(si) = spots.lookup(id) else { return .None }
+            let st = srv.structures.structures[si]
+            place.translation = blood_ark_bpvm.Vec3.new(st.x, st.y, st.z - st.lift)
+            place.rotation = blood_ark_bpvm.rotator_to_quat(blood_ark_bpvm.Rotator.new(0.0f32, st.yaw, 0.0f32))
+        }
+        .Placed { object } => {
+            let .Some(rt) = srv.creature_scripts.rt else { return .None }
+            if !rt.host.is_valid_object(object) { return .None }
+            place = rt.host.get_actor_transform(object)
+        }
+        .Buff { object, wearer } => {
+            let .Some(rt) = srv.creature_scripts.rt else { return .None }
+            if !rt.host.is_valid_object(object) { return .None }
+            let on: Option<Vec3> = for m in 0..movers.len() { if movers[m].key == wearer { break .Some(movers[m].at) } } else { .None }
+            let .Some(at) = on else { return .None }
+            place.translation = blood_ark_bpvm.Vec3.new(at.x, at.y, at.z)
+        }
+    }
+    .Some(place)
+}
+
+/// Looks who came into a part that is listened on and who went out, and tells its scripts.
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::UpdateOverlaps (0x02644ca0): what is left is told first, then what is new
+/// @runs AActor::BndEvt__ComponentBeginOverlapSignature AActor::BndEvt__ComponentEndOverlapSignature except APrimalCharacter AShooterProjectile AShooterWeapon ADroppedItem AMissionType AMissionDispatcher APrimalRift
+fn ArkServer.step_touches(mut srv: ArkServer) needs { std.sys.Fs } {
+    if srv.tick_count % TOUCH_EVERY != 0u64 { return }
+    srv.feel_with_buffs()
+    srv.feel_with_spawned()
+    if srv.touches.all.is_empty() { return }
+    let movers = srv.movers()
+    let spots = Map.new<u32, u64>()
+    for i in 0..srv.structures.structures.len() { if !srv.structures.structures[i].destroyed { spots.insert(srv.structures.structures[i].structure_id, i) } }
+    let all = std.mem.replace(mut srv.touches.all, Vec.new<Touched>())
+    for t in 0..all.len() {
+        let .Some(place) = srv.touched_place(all[t].owner, movers, spots) else {
+            // Whoever wears it is only out of the world for now.
+            if all[t].owner is .Buff { object, .. } { if srv.creature_scripts.rt is .Some(rt) { if rt.host.is_valid_object(object) { srv.touches.all.push(all[t].clone()) } } }
+            continue
+        }
+        let parts = srv.touches.sets[all[t].set]
+        let scale = std.f32.max(std.f32.max(std.f32.abs(place.scale3d.x), std.f32.abs(place.scale3d.y)), std.f32.abs(place.scale3d.z))
+        let now = Vec.new<(u64, u64)>()
+        let comes = Vec.new<(u64, u64)>()
+        for p in 0..parts.len() {
+            let reach = parts[p].reach(scale)
+            for m in 0..movers.len() {
+                let b = movers[m]
+                if !(if b.survivor { parts[p].survivors } else { parts[p].creatures }) { continue }
+                let (dx, dy, dz) = (b.at.x - place.translation.x, b.at.y - place.translation.y, b.at.z - place.translation.z)
+                let near = reach + b.half + b.radius
+                if dx * dx + dy * dy + dz * dz > near * near { continue }
+                if !parts[p].holds(place, blood_ark_bpvm.Vec3.new(b.at.x, b.at.y, b.at.z), b.radius, b.half) { continue }
+                now.push((p, b.key))
+                if !all[t].inside.contains((p, b.key)) { comes.push((p, b.row)) }
+            }
+        }
+        let goes = Vec.new<(u64, u64)>()
+        for k in 0..all[t].inside.len() {
+            let (p, key) = all[t].inside[k]
+            if now.contains((p, key)) { continue }
+            for i in 0..srv.actors.len() { if srv.script_key(i) == key { goes.push((p, i)); break } }
+        }
+        all[t].inside = move now
+        for k in 0..goes.len() { srv.tell_touch(all[t].owner, all[t].set, goes[k].0, goes[k].1, false, spots) }
+        for k in 0..comes.len() { srv.tell_touch(all[t].owner, all[t].set, comes[k].0, comes[k].1, true, spots) }
+        srv.touches.all.push(all[t].clone())
+    }
+}
+
+/// Runs the scripts bound to one part for one body, and brings what they did to the world.
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::BeginComponentOverlap (0x02644000), EndComponentOverlap (0x026442d0)
+priv fn ArkServer.tell_touch(mut srv: ArkServer, owner: TouchOwner, set: u64, part: u64, row: u64, comes: bool, spots: Map<u32, u64>) needs { std.sys.Fs } {
+    if owner is .Structure { id } { if spots.lookup(id) is .Some(si) { srv.start_structure(si) } }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    srv.tell_script_faults(mut rt)
+    let at = srv.script_body(mut rt, row)
+    let who = srv.creature_scripts.bodies[at].object
+    match owner {
+        .Structure { id } => {
+            if spots.lookup(id) is .Some(si) {
+                if srv.structure_body(mut rt, si) is .Some(k) {
+                    rt.host.part_feels(srv.structure_scripts.bodies[k].object, srv.touches.sets[set][part], who, comes)
+                    srv.structure_scripts.bodies[k].waits = true
+                    let _ = srv.settle_structure(mut rt, k, si)
+                }
+            }
+        }
+        .Placed { object } | .Buff { object, .. } => rt.host.part_feels(object, srv.touches.sets[set][part], who, comes)
+    }
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}

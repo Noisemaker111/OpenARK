@@ -24,7 +24,7 @@ const UMG_SCROLL_UNDER: f32 = 1.0f32
 
 /// A picture of the engine's own style, of its own size.
 /// @derived FCoreStyle::Create (ShooterGame.pdb)
-priv fn umg_scroll_picture(picture: str, draw_as: UmgBrushDrawType, margin: f32, w: f32, h: f32) -> UmgBrush {
+fn umg_scroll_picture(picture: str, draw_as: UmgBrushDrawType, margin: f32, w: f32, h: f32) -> UmgBrush {
     let b = UmgBrush.engine(picture, margin, 1.0f32)
     b.draw_as = draw_as
     b.image_w = w

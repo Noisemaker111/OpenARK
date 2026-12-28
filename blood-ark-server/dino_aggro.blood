@@ -8,11 +8,10 @@ pub const AGGRO_SLOTS: u64 = 6
 /// `AttackInfos` kept per dino; every stock dino cooks fewer.
 pub const ATTACK_SLOTS: u64 = 8
 
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) MinAggroValue, AggroToAddUponRemovingTarget, AggroToAddUponAcquiringTarget, BeyondTargetingRangeAggroAddition
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310) MinAggroValue, AggroToAddUponRemovingTarget, AggroToAddUponAcquiringTarget
 pub const MIN_AGGRO: f32 = -1.0f32
 pub const AGGRO_ON_DROPPING_TARGET: f32 = -0.15f32
 pub const AGGRO_ON_TAKING_TARGET: f32 = 0.17f32
-pub const AGGRO_BEYOND_SIGHT: f32 = -0.2f32
 
 /// A creature that has started on a target keeps at it a little past its attack's own range.
 pub const ATTACK_REACH_SLACK: f32 = 1.15f32
@@ -459,27 +458,50 @@ fn start_special(mut gp: ActorGameplay.SoA, i: u64, k: u64, mode: u8, tick_num: 
     gp.attack_cooldown[i] = 1.1f32
 }
 
-/// While still closing in: one of the attack states that starts from this distance
-/// (`ActivateAttackRange`, or the attack's own range: a Dilo spits on the way), picked by its weight.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack, FDinoAttackInfo ActivateAttackRange
+/// Whether attack `k` of `i` may be chosen against `target` at all, before its reach and wait are asked.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
 @budget(max_heap_allocs: 0)
-pub fn special_swing(mut gp: ActorGameplay.SoA, i: u64, mode: u8, target_kind: u8, distance: f32, facing: f32, at_sleeper: bool, at_wild: bool, tick_num: u64) -> bool {
+priv fn may_choose(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, target: u64, k: u64) -> bool {
+    !(actors.kind[target] == KIND_FLYER && (gp.ai[i].attacks[k].flags & ATTACK_SKIP_FLYERS) != 0u32) && gp.attack_weight[i][k] != 0.0f32
+}
+
+/// `i` and `target` as `i` weighs its attacks.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack
+@budget(max_heap_allocs: 0)
+priv fn scene_of(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, target: u64, distance: f32) -> AttackScene {
+    let player = actors.kind[target] == KIND_PLAYER
+    AttackScene {
+        distance, mode: actors.mode[i], facing: facing_cos(actors, i, target), tamed: gp.is_tamed[i] != 0u8, at_player: player,
+        at_sleeper: player && gp.unconscious[target] != 0u8, at_wild: !player && gp.is_tamed[target] == 0u8, female: gp.is_female[i] != 0u8,
+    }
+}
+
+/// While still closing in: one of the attack states that starts from this distance (`ActivateAttackRange`, or the
+/// attack's own range: a Dilo spits on the way), picked by its weight. Like a bite, it begins once the creature has come
+/// round to its target. True when it begins.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetWiegthedAttack, FDinoAttackInfo ActivateAttackRange; cooked PrimalEarth/CoreAI/DinoAttack_BT.uasset (Rotate To Target before Attack Target)
+@budget(max_heap_allocs: 0)
+pub fn special_swing(actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64, target: u64, distance: f32, tick_num: u64) -> bool {
+    if gp.cast_slot[i] != 0u8 { return false }
+    if gp.picked[i] != 0u8 {
+        let k = gp.picked[i].to_u64() - 1u64
+        let a = gp.ai[i].attacks[k]
+        if a.special == SPECIAL_NONE || !faces_for(actors, i, target, a) { return false }
+        gp.picked[i] = 0u8
+        start_special(mut gp, i, k, actors.mode[i], tick_num)
+        return true
+    }
     let ai = gp.ai[i]
     let any = false
-    for k in 0..ai.attack_count.to_u64() {
-        if ai.attacks[k].special != SPECIAL_NONE { any = true }
-    }
-    if !any || gp.cast_slot[i] != 0u8 { return false }
     let ready = gp.attack_ready[i]
     for k in 0..ai.attack_count.to_u64() {
-        let a = ai.attacks[k]
-        let flown = target_kind == KIND_FLYER && (a.flags & ATTACK_SKIP_FLYERS) != 0u32
-        if a.special == SPECIAL_NONE || distance > a.start_within || flown || gp.attack_weight[i][k] == 0.0f32 { ready[k] = 1.0f32 }
+        if ai.attacks[k].special != SPECIAL_NONE { any = true }
+        if ai.attacks[k].special == SPECIAL_NONE || distance > ai.attacks[k].start_within || !may_choose(actors, gp, i, target, k) { ready[k] = 1.0f32 }
     }
+    if !any { return false }
     let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
-    let .Some(k) = choose_attack(ai.weighing(gp.attack_weight[i]), ready, AttackScene { distance, mode, facing, tamed: gp.is_tamed[i] != 0u8, at_player: target_kind == KIND_PLAYER, at_sleeper, at_wild, female: gp.is_female[i] != 0u8 }, roll) else { return false }
-    start_special(mut gp, i, k, mode, tick_num)
-    true
+    if choose_attack(ai.weighing(gp.attack_weight[i]), ready, scene_of(actors, gp, i, target, distance), roll) is .Some(k) { gp.picked[i] = k.to_u8() + 1u8 }
+    false
 }
 
 /// Turns `i` on `target`, feeding the aggro list the way taking and dropping a target does.
@@ -497,38 +519,39 @@ pub fn switch_target(mut gp: ActorGameplay.SoA, i: u64, target: i32, secs: f32) 
     engage(mut gp, i, target, secs)
 }
 
-/// The living attacker with the most aggro on `i` (less a fifth beyond sight), nearest first on a
-/// tie. Stock weighs this by a per-target desire that is taken as equal here.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010), GetTargetingDesire (0x005aabd0) AggroFactorDesirabilityMultiplier
+/// Whom `i` wants most among those who angered it. The nearest, for most: how angry it is counts for little unless its
+/// class weighs that.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) AggroEntries with AggroFactor over 0, GetTargetingDesire (0x005aabd0)
 @budget(max_heap_allocs: 0)
-pub fn angriest_at(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> Option<i32> {
-    angriest_but(actors, gp, i, 0u32)
+pub fn most_wanted(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> Option<i32> {
+    most_wanted_but(actors, gp, i, 0u32)
 }
 
-/// As `angriest_at`, leaving out the entries of the aggro list whose bits are in `refused`.
+/// As `most_wanted`, leaving out the entries of the aggro list whose bits are in `refused`.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010): a desire under 0 is never taken
 @budget(max_heap_allocs: 0)
-fn angriest_but(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, refused: u32) -> Option<i32> {
+fn most_wanted_but(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, refused: u32) -> Option<i32> {
     let best: Option<i32> = .None
-    let best_score = 0.0f32
-    let best_d2 = 0.0f32
+    let best_desire = -1.0f32
     for k in 0..AGGRO_SLOTS {
         let e = gp.aggro[i].entries[k]
         if e.who < 0i32 || e.factor <= 0.0f32 || (refused & (1u32 << k.to_u32())) != 0u32 { continue }
         let j = e.who.to_u64()
         if j == i || j >= actors.len() || gp.is_dead[j] != 0u8 { continue }
-        let dx = actors.px[j] - actors.px[i]
-        let dy = actors.py[j] - actors.py[i]
-        let d2 = dx * dx + dy * dy
-        let sight = gp.ai[i].sight_range
-        let score = e.factor + (if sight > 0.0f32 && d2 > sight * sight { AGGRO_BEYOND_SIGHT } else { 0.0f32 })
-        if best.is_none() || score > best_score || (score == best_score && d2 < best_d2) {
+        let desire = desire_for(actors, gp, i, j)
+        if desire > best_desire {
             best = .Some(e.who)
-            best_score = score
-            best_d2 = d2
+            best_desire = desire
         }
     }
     best
+}
+
+/// Whether `i` is in the middle of an attack. It keeps its target until that is over.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) returns Target while the blackboard says IsAttacking
+@budget(max_heap_allocs: 0)
+pub fn mid_attack(gp: ActorGameplay.SoA, i: u64) -> bool {
+    gp.bite[i].attack != 0u8 || gp.cast_left[i] > 0.0f32 || gp.attack_cooldown[i] > 0.0f32
 }
 
 /// How far row `i` is from having row `j` in reach: from its own middle to the nearest point of `j`'s capsule, less the
@@ -592,11 +615,8 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
     if gp.picked[i] == 0u8 {
         let roll = ai_hash_f32(tick_num.to_u32().wrapping_mul(2654435761u32) ^ i.to_u32())
         let ready = gp.attack_ready[i]
-        for n in 0..gp.ai[i].attack_count.to_u64() {
-            let flown = actors.kind[target] == KIND_FLYER && (gp.ai[i].attacks[n].flags & ATTACK_SKIP_FLYERS) != 0u32
-            if flown || gp.attack_weight[i][n] == 0.0f32 { ready[n] = 1.0f32 }
-        }
-        let .Some(k) = choose_attack(gp.ai[i].weighing(gp.attack_weight[i]), ready, AttackScene { distance, mode: actors.mode[i], facing: facing_cos(actors, i, target), tamed: gp.is_tamed[i] != 0u8, at_player: actors.kind[target] == KIND_PLAYER, at_sleeper: actors.kind[target] == KIND_PLAYER && gp.unconscious[target] != 0u8, at_wild: actors.kind[target] != KIND_PLAYER && gp.is_tamed[target] == 0u8, female: gp.is_female[i] != 0u8 }, roll) else { return false }
+        for n in 0..gp.ai[i].attack_count.to_u64() { if !may_choose(actors, gp, i, target, n) { ready[n] = 1.0f32 } }
+        let .Some(k) = choose_attack(gp.ai[i].weighing(gp.attack_weight[i]), ready, scene_of(actors, gp, i, target, distance), roll) else { return false }
         if distance >= gp.ai[i].attacks[k].start_within { return false }
         gp.picked[i] = k.to_u8() + 1u8
         return false
