@@ -308,7 +308,8 @@ priv fn amount_of(list: Vec<Setting>, k: u64, quality: f32) -> f32 {
 
 /// What one unit gives its user, by the class: a share of the most or of what they have, within its bounds, by the item's
 /// quality, and less for a worn one when the class says so. A creature has eaten what is food and health in it.
-/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40) UseItemAddCharacterStatusValues, bForceUseStatOnDinos, UseGiveDinoTameAffinityPercent, bUseScaleStatEffectivenessByDurability
+/// A dye used on nothing leaves off before it is spent: it is spent on what it colours (`UPrimalItem_Dye::Used`).
+/// @derived ShooterGameServer.pdb UPrimalItem::Use (0x007d0d40), UPrimalItem_Dye::Used (0x00857280) UseItemAddCharacterStatusValues, bForceUseStatOnDinos, UseGiveDinoTameAffinityPercent, bUseScaleStatEffectivenessByDurability
 fn use_of(s: ClassSettings, u: UseCase) -> UseEffect {
     // A blueprint is made from, and a survivor takes a weapon in hand, instead.
     if u.blueprint || s.on("bIsBlueprint") { return UseEffect {} }
@@ -320,7 +321,7 @@ fn use_of(s: ClassSettings, u: UseCase) -> UseEffect {
         animation: if u.creature { "" } else { s.text("PlayAnimationOnUse") },
         affinity: if u.creature { std.f32.max(s.number("UseGiveDinoTameAffinityPercent"), 0.0f32) } else { 0.0f32 },
         sound: s.text("UseItemSound"),
-        spent: if s.on("bConsumeItemOnUse") { 1u32 } else { 0u32 },
+        spent: if s.on("bConsumeItemOnUse") && !s.native.ends_with("PrimalItem_Dye") { 1u32 } else { 0u32 },
         filled: s.on("bUseInWaterRestoreDurability") && u.in_water || s.on("bUseInAirRestoreDurability") && !u.submerged,
     }
     let step = s.number("UseDecreaseDurability")

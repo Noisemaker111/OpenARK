@@ -60,14 +60,14 @@ def item_onto(w, rows):
     a.set(starts, BAG, "DefaultInventoryItems", struct.pack("<Qii", one_class, 1, 1))
     shared = a.keep(bag)
 
-    everything = listed("item", ITEM, mods=True)
+    everything = listed("item", None, mods=True)
     w.cooked.read(everything)
 
     hosts = hosts_of(w, everything)
 
     def one(package):
         first = w.default_item(package)
-        item = w.copy(ITEM, first)
+        item = w.copy(w.item_kind(package), first)
         a.set(item, ITEM, "Class", w.blueprint_class(package))
         a.set(item, ITEM, "OwnerInventory", weak(a, bag))
         again = a.between_questions(item, shared)
