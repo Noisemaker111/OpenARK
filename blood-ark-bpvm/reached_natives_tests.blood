@@ -37,3 +37,17 @@ test "a shorter timeline takes its place back with it, and an item's stat follow
     assert std.f32.abs(stat_of_item(stat, 1000i32) - 1.2f32) < 0.0001f32
     assert stat_of_item(stat, 9000i32) == 1.5f32
 }
+
+test "a part a script adds is what its class lists by that name, and hangs on the actor's root" {
+    let host = ArkNativeHost.new()
+    let listed: Vec<MadePart> = [MadePart { name: "StaticMeshComponent_7", class: "StaticMeshComponent", set: [PropertyEntry { name: "bHiddenInGame", val: .Bool(true) }] }]
+    host.memory.templates.insert("rock_c", move listed)
+    let rock = host.spawn_actor_at("Rock_C", Vec3.new(10.0f32, 0.0f32, 0.0f32), .None)
+    let at: Value = .Transform(Transform { rotation: Quat.identity(), translation: Vec3.new(0.0f32, 5.0f32, 0.0f32), scale3d: Vec3.one() })
+    let .Object(.Some(first)) = host.ask(.Some(rock), "AddComponent", [.Name("StaticMeshComponent_7"), .Bool(false), at.clone(), .Object(.None)])? else { assert false; return }
+    assert host.is_a(first, "StaticMeshComponent") && host.held_flag(first, "bHiddenInGame")
+    assert host.held(rock, "RootComponent").as_object() == .Some(first)
+    let .Object(.Some(second)) = host.ask(.Some(rock), "AddComponent", [.Name("StaticMeshComponent_7"), .Bool(false), move at, .Object(.None)])? else { assert false; return }
+    assert host.held(second, "AttachParent").as_object() == .Some(first) && host.get_actor_location(second).y == 5.0f32
+    assert host.ask(.Some(rock), "AddComponent", [.Name("Nothing_1"), .Bool(false), .Transform(Transform.identity()), .Object(.None)])? is .Object(.None)
+}

@@ -31,3 +31,27 @@ test "a bigger creature leaves more to harvest and a player's young one less" {
     assert plain.holds(100.0f32, 1.0f32, .None, 100.0f32, .Some(1000.0f32)) == 1000.0f32
     assert (BodySizing { per_health: 50.0f32, asks_least: false }).holds(100.0f32, 1.0f32, .None, 200.0f32, .None) == 400.0f32
 }
+
+@tag("game-files")
+test "a hand pick shows the bush effect before the bush is empty" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let folder = "/Game/PrimalEarth/CoreBlueprints/HarvestComponents"
+        let srv = ArkServer.new("Picking", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        srv.dino_registry.roots = roots.clone()
+        srv.respawns.roots = roots.clone()
+        let guid = srv.guid_cache.register_static_path("/Game/Maps/Grove.Grove.PersistentLevel.InstancedFoliageActor_0.Bush", Guid.zero())
+        let .Some(bush) = load_harvest_class(roots, "$folder/SeedHarvestComponent") else { assert false; return }
+        srv.harvest.classes.push(bush)
+        srv.harvest.components.insert(guid.val, 0i32)
+        let _ = srv.foliage.insert_raw(RawFoliageInstance {
+            component_guid: guid, instance_index: 0u32, x: 100.0f32, y: 0.0f32, z: 0.0f32,
+            scale: 1.0f32, harvest_scale: 1.0f32, kind: FOLIAGE_BUSH, blocking: 0u8, solid: FoliageSolid.none(),
+        }, 60.0f32)
+        let .Some(gain) = srv.pick_node(0u64, ITEM_NONE, 1.0f32) else { assert false; return }
+        assert !gain.depleted_now
+        assert gain.bursts.len() == 1u64
+        let (node, effect) = gain.bursts[0]
+        assert node == 0u64 && effect == "$folder/SeedHarvestEmitter"
+    }
+}

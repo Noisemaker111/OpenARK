@@ -1,0 +1,17 @@
+/// Tier entries are data assets, referenced both by rift classes and by
+/// individual spawning volumes in a level.
+/// @derived ShooterGameServer.pdb URiftTierDataAsset::RiftTierInfo
+namespace blood_ark_server
+
+fn ServerBpRuntime.load_rift_tiers(mut rt: ServerBpRuntime, roots: ArkMapRoots) needs { std.sys.Fs } fails { BpRuntimeError } {
+    while !rt.host.memory.unread_rift_tiers.is_empty() {
+        let paths = std.mem.take(mut rt.host.memory.unread_rift_tiers)
+        for i in 0..paths.len() {
+            let package = package_of_class_path(paths[i])
+            let .Some(file) = resolve_game_uasset_path(roots, package) else { fail bperr("missing rift tier $package") }
+            let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => fail bperr("cannot read $file") }
+            let homes = rt.host.memory.read_asset(raw.view_of(), package) catch { blood_ark_bpvm.LoaderError { detail } => fail bperr("$package: $detail") }
+            for k in 0..homes.len() { rt.load_class_chain(roots, homes[k])? }
+        }
+    }
+}

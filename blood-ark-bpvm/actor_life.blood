@@ -53,7 +53,10 @@ priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool
     if host.ticks_by_itself(who) { host.tickers.push(who) }
     let class = host.memory.get_class_name(who) ?? ""
     if host.class_feels(class) && !host.class_is_child_of(class, "PrimalStructure") && !host.class_is_child_of(class, "PrimalBuff") && !host.class_is_child_of(class, "PrimalCharacter") && !host.class_is_child_of(class, "ShooterProjectile") { host.newly_feeling.push(who) }
+    // @derived ShooterGameServer.pdb APrimalRift::BeginPlay, ARiftSpawningVolume::BeginPlay
+    // @runs APrimalRift::ReceiveBeginPlay
     let _ = host.raise(who, "ReceiveBeginPlay", [])
+    if host.is_a(who, "RiftSpawningVolume") { host.begin_rift_volume(who) }
     host.is_valid_object(who)
 }
 

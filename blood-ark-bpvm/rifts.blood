@@ -1,0 +1,164 @@
+/// @derived ShooterGameServer.pdb APrimalRift, ERiftState
+namespace blood_ark_bpvm
+
+const RIFT_INACTIVE: u8 = 0u8
+const RIFT_CHARGING: u8 = 1u8
+const RIFT_ACTIVE: u8 = 2u8
+const RIFT_PENDING: u8 = 3u8
+
+fn ArkNativeHost.rift_state(host: ArkNativeHost, id: ObjectId) -> u8 { host.held(id, "CurrentRiftState").as_u8() }
+fn ArkNativeHost.rift_info(host: ArkNativeHost, id: ObjectId) -> Value {
+    let .Some(tier) = host.held(id, "CurrentRiftTierEntry").as_object() else { return .None }
+    host.held(tier, "RiftTierInfo")
+}
+
+priv fn ArkNativeHost.greater_notice(mut host: ArkNativeHost, id: ObjectId, event: str) {
+    if host.greater_rift(id) && host.singleton_day_cycle.id != 0u64 { let _ = host.raise(host.singleton_day_cycle, event, [.Object(.Some(id))]) }
+}
+
+/// @derived ShooterGameServer.pdb APrimalRift::RefreshActiveTime
+fn ArkNativeHost.refresh_rift(mut host: ArkNativeHost, id: ObjectId) {
+    host.keep(id, "LastTimeActive", .Double(host.network_time_seconds()))
+}
+
+/// @derived ShooterGameServer.pdb APrimalRift::ActivateRift
+/// @runs APrimalRift::BPOnRiftCharging
+fn ArkNativeHost.activate_rift(mut host: ArkNativeHost, id: ObjectId, tier: ObjectId, bypass: bool) {
+    if host.held(id, "Role").as_u8() != 3u8 || host.rift_state(id) != RIFT_INACTIVE || !host.is_valid_object(tier) { return }
+    let info = host.held(tier, "RiftTierInfo")
+    if info is .None { return }
+    host.keep(id, "CurrentRiftTierEntry", .Object(.Some(tier)))
+    host.keep(id, "CurrentRiftTierColor", .Float(info.get_struct_field("TierColor").as_f32()))
+    host.keep(id, "ActiveWave", .Int(0i32))
+    host.refresh_rift(id)
+    let interval = host.held_num(id, "AutoChargeInterval")
+    if host.held_flag(id, "bRequireCharging") && interval > 0.0f32 && host.held_num(id, "AutoChargePercent") > 0.0f32 && !bypass {
+        host.keep(id, "CurrentRiftState", .Byte(RIFT_CHARGING))
+        let _ = host.raise(id, "BPOnRiftCharging", [])
+        let _ = host.set_rift_charge(id, 0.0f32)
+        let _ = host.set_named_timer(id, "AddAutoChargePercent", interval, true)
+        host.greater_notice(id, "GreaterRiftStartedCharging")
+        if info.get_struct_field("ChargingRiftWaves") is .Array(waves) && !waves.is_empty() { host.queue_rift_wave(id) }
+    } else { host.open_rift(id, false) }
+    if host.held_num(id, "MaxInactiveSeconds") > 0.0f32 || host.rift_limit(id) > 0.0f32 {
+        let _ = host.set_named_timer(id, "CheckRiftInactivity", host.held_num(id, "CheckInactivityInterval"), true)
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalRift::ActivateChargedRift, ActivateRift
+/// @runs APrimalRift::BPOnRiftActivated
+priv fn ArkNativeHost.open_rift(mut host: ArkNativeHost, id: ObjectId, charged: bool) {
+    if charged {
+        if host.held(id, "Role").as_u8() != 3u8 || host.rift_state(id) != RIFT_CHARGING || host.held_num(id, "CurrentRiftChargePercent") < 1.0f32 { return }
+        host.keep(id, "ActiveWave", .Int(0i32))
+    }
+    host.keep(id, "CurrentRiftState", .Byte(RIFT_ACTIVE))
+    host.keep(id, "TimeActived", .Double(host.network_time_seconds()))
+    if charged { host.refresh_rift(id) }
+    let _ = host.raise(id, "BPOnRiftActivated", [])
+    host.greater_notice(id, "GreaterRiftActivated")
+    if charged { host.queue_rift_wave(id) }
+    else { let _ = host.set_named_timer(id, "AddPendingDinoSpawns", host.held_num(id, "InitialWaveSpawnDelay"), false) }
+}
+
+/// @derived ShooterGameServer.pdb APrimalRift::SetRiftChargePercent
+/// @runs APrimalRift::BPOnRiftChargeChanged
+priv fn ArkNativeHost.set_rift_charge(mut host: ArkNativeHost, id: ObjectId, percent: f32) -> f32 {
+    if host.held(id, "Role").as_u8() != 3u8 || host.rift_state(id) != RIFT_CHARGING { return host.held_num(id, "CurrentRiftChargePercent") }
+    let amount = std.f32.clamp(percent, 0.0f32, 1.0f32)
+    host.keep(id, "CurrentRiftChargePercent", .Float(amount))
+    host.refresh_rift(id)
+    if amount >= 1.0f32 {
+        host.clear_named_timer(id, "SpawnPendingDinos")
+        host.keep(id, "PendingDinoSpawns", .Array([]))
+    } else if host.rift_info(id).get_struct_field("ChargingRiftWaves") is .Array(waves) && !waves.is_empty() {
+        let wave = host.held(id, "ActiveWave").as_i32()
+        let next = (amount / (1.0f32 / (waves.len() + 1u64).to_f32())).to_i32()
+        if wave < waves.len().to_i32() && wave < next {
+            host.keep(id, "ActiveWave", .Int(next))
+            host.queue_rift_wave(id)
+        }
+    }
+    let _ = host.raise(id, "BPOnRiftChargeChanged", [.Float(amount)])
+    if amount >= 1.0f32 { host.open_rift(id, true) }
+    host.held_num(id, "CurrentRiftChargePercent")
+}
+
+priv fn ArkNativeHost.rift_limit(host: ArkNativeHost, id: ObjectId) -> f32 {
+    match host.rift_info(id).get_struct_field("ActiveTimeBeforeForceClose") {
+        .None => (struct_start("rifttierentry", "activetimebeforeforceclose") ?? Value.None).as_f32()
+        v => v.as_f32()
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalRift::CheckRiftInactivity
+priv fn ArkNativeHost.check_rift_inactivity(mut host: ArkNativeHost, id: ObjectId) {
+    let state = host.rift_state(id)
+    if state != RIFT_ACTIVE && state != RIFT_PENDING && !(state == RIFT_CHARGING && host.held_flag(id, "bCheckInactiveWhenCharging")) { return }
+    let idle = host.held_num(id, "MaxInactiveSeconds")
+    let lifetime = host.rift_limit(id)
+    let now = host.world_time_seconds()
+    if (idle > 0.0f32 && now - host.held_time(id, "LastTimeActive") > idle.to_f64()) || (lifetime > 0.0f32 && now - host.held_time(id, "TimeActived") > lifetime.to_f64()) {
+        host.close_rift(id, false)
+    }
+}
+
+/// @derived ShooterGameServer.pdb APrimalRift::DeactivateRift
+/// @runs APrimalRift::BPOnRiftDeactivated
+fn ArkNativeHost.close_rift(mut host: ArkNativeHost, id: ObjectId, completed: bool) {
+    if host.held(id, "Role").as_u8() != 3u8 || host.rift_state(id) == RIFT_INACTIVE { return }
+    host.keep(id, "CurrentRiftState", .Byte(RIFT_INACTIVE))
+    // SetRiftChargePercent only writes a charging rift, including here.
+    let _ = host.set_rift_charge(id, 0.0f32)
+    host.keep(id, "PendingDinoSpawns", .Array([]))
+    host.rift_closed(id)
+    let dinos = rift_list(host.held(id, "WaveDinos"))
+    while !dinos.is_empty() {
+        let d = dinos.pop() catch { NotFound => break }
+        host.keep(id, "WaveDinos", .Array(dinos.clone()))
+        if d.as_object() is .Some(dino) && host.is_valid_object(dino) { host.leave_world(dino) }
+    }
+    host.keep(id, "ActiveWave", .Int(0i32))
+    host.greater_notice(id, "GreaterRiftDeactivated")
+    let _ = host.raise(id, "BPOnRiftDeactivated", [.Bool(completed)])
+}
+
+/// @derived ShooterGameServer.pdb APrimalRift::AddAutoChargePercent, ARiftSpawningVolume::CheckRiftSpawn
+fn ArkNativeHost.rift_timer(mut host: ArkNativeHost, id: ObjectId, name: str) -> bool {
+    if name == "CheckRiftSpawn" && host.is_a(id, "RiftSpawningVolume") { host.check_rift_spawn(id); return true }
+    if !host.is_a(id, "PrimalRift") { return false }
+    match name {
+        "AddAutoChargePercent" => {
+            if host.rift_state(id) != RIFT_CHARGING || host.set_rift_charge(id, host.held_num(id, "CurrentRiftChargePercent") + host.held_num(id, "AutoChargePercent")) >= 1.0f32 {
+                host.clear_named_timer(id, name)
+            }
+        }
+        "CheckRiftInactivity" => host.check_rift_inactivity(id)
+        "AddPendingDinoSpawns" => host.queue_rift_wave(id)
+        _ => return false
+    }
+    true
+}
+
+fn has_rift_native(name: str) -> bool {
+    match name {
+        "activaterift" | "activatechargedrift" | "deactivaterift" | "addriftchargepercent" | "setriftchargepercent" | "refreshactivetime" | "getriftspawningvolume" => true
+        _ => false
+    }
+}
+
+fn ArkNativeHost.rift_native(mut host: ArkNativeHost, id: ObjectId, name: str, args: Vec<Value>) -> Option<Option<Value>> {
+    if !host.is_a(id, "PrimalRift") { return .None }
+    let first = arg_at(args, 0)
+    match name {
+        "activaterift" => if first.as_object() is .Some(tier) { host.activate_rift(id, tier, arg_at(args, 1).as_bool()) }
+        "activatechargedrift" => host.open_rift(id, true)
+        "deactivaterift" => host.close_rift(id, first.as_bool())
+        "addriftchargepercent" => return .Some(.Some(.Float(host.set_rift_charge(id, host.held_num(id, "CurrentRiftChargePercent") + first.as_f32()))))
+        "setriftchargepercent" => return .Some(.Some(.Float(host.set_rift_charge(id, first.as_f32()))))
+        "refreshactivetime" => host.refresh_rift(id)
+        "getriftspawningvolume" => return .Some(.Some(.Object(host.rift_volume(id))))
+        _ => return .None
+    }
+    .Some(.None)
+}

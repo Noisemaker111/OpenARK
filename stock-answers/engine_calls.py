@@ -8,7 +8,7 @@ from decimal import ROUND_HALF_UP, Context, Decimal
 
 from unicorn import x86_const as X
 
-from ark_image import BASE, Double, GoOn, Unanswered
+from ark_image import BASE, HEAP, Double, GoOn, Unanswered
 
 M = ctypes.CDLL("libm.so.6")
 # FMalloc's virtual functions, from the jumps of FMemory::Malloc, Realloc and Free.
@@ -20,6 +20,15 @@ NAMES_READY = 0x498A1B9
 # The flag every trace and overlap of a script reads before it calls UCollisionProfile::LoadProfileConfig.
 PROFILES_READY = 0x498E96D
 OBJECT_SLOTS = 32768
+
+# The offline counter used during construction. A question can observe
+# this one reading, never a made-up progression of samples.
+COUNTER_SAMPLE = struct.pack("<Q", 10**10)
+
+
+def performance_counter(a):
+    a.write(a.arg(0), COUNTER_SAMPLE)
+    return 1
 
 
 def use_client():
@@ -173,6 +182,55 @@ def _new_object(a):
     return made
 
 
+def _bounds(a, kind, field):
+    """`CalcBounds(LocalToWorld)`: how large a thing is comes from its mesh, whose file is not here."""
+    def answer(a):
+        mesh = a.get(a.arg(0), kind, field)
+        if not a.noted.get(mesh, "").startswith("asset "):
+            return GoOn(own)
+        a.sizeless.add(a.arg(0))
+        a.write(a.arg(1), bytes(a.layouts.size("FBoxSphereBounds")))
+        return a.arg(1)
+    a.answer(f"{kind}::CalcBounds", answer)
+    own = a.original(f"{kind}::CalcBounds")
+
+
+def _measured(a):
+    thing = a.arg(0)
+    a.sizeless.discard(thing)
+    # The size it had, which this replaces, may be one nobody knows.
+    at, size = thing + a.layouts.field("USceneComponent", "Bounds")[0], a.layouts.size("FBoxSphereBounds")
+    if 0 in a.filled[at - HEAP:at - HEAP + size]:
+        a.write(at, bytes(size))
+    return thing
+
+
+def _unknown_size(a):
+    """Whoever asks how large that thing is asks what nobody here knows."""
+    def heard(thing, *_):
+        if thing in a.sizeless:
+            a.unfill(thing + a.layouts.field("USceneComponent", "Bounds")[0], a.layouts.size("FBoxSphereBounds"))
+    return heard
+
+
+def _mesh_registers(a):
+    """`UStaticMeshComponent::OnRegister`: before what every part does, it only trims colours painted on a mesh's levels of
+    detail and lists itself with its mesh for the editor. No script sees either."""
+    mesh = a.get(a.arg(0), "UStaticMeshComponent", "StaticMesh")
+    if not a.noted.get(mesh, "").startswith("asset "):
+        return GoOn(a.mesh_registers)
+    a.call("UPrimitiveComponent::OnRegister", a.arg(0))
+    return 0
+
+
+def _copy_of_template(a):
+    """`StaticDuplicateObject(Source, Outer, ...)` of a part a Blueprint's file describes: what its constructor and the file
+    make of it."""
+    if a.arg(0) not in a.templates:
+        raise Unanswered(f"a copy of {a.label(a.arg(0))}")
+    return a.make_copy(a.arg(0), a.arg(1))
+
+
 def _spawn(a):
     """`UWorld::SpawnActor(Class, Location, Rotation, Parameters)`: the actor, standing there. What its own scripts do as
     it comes into the world is theirs, and asked as theirs."""
@@ -208,7 +266,8 @@ def class_of(a, name, parent=None):
     """The one `UClass` of a class, a C++ name or a Blueprint's package. Only what was set on it can be read: its parent,
     from the symbol file or the Blueprint, and the default object when the asker made one."""
     if name not in a.classes:
-        at = a.classes[name] = a.alloc(a.layouts.size("UClass"), "UClass", f"class {name}", zero=False, keep=True)
+        kind = "UBlueprintGeneratedClass" if "/" in name else "UClass"
+        at = a.classes[name] = a.alloc(a.layouts.size(kind), kind, f"class {name}", zero=False, keep=True)
         a.class_names[at] = name
         # Classes stay for good, so they take their places from the list's end and objects from its start.
         _list_object(a, at, OBJECT_SLOTS - len(a.classes))
@@ -426,7 +485,13 @@ def _part_function(a):
 def _asset(m):
     """An asset a constructor names: something to point at. A Blueprint has no class yet, which a constructor looks for."""
     # A constructor looks an asset up once and keeps it in a static for every object after.
-    return lambda a: a.alloc(0x400, note=f"asset {m[1]}", zero=m[1] == "UBlueprint", keep=True)
+    def found(a):
+        at = a.alloc(0x400, note=f"asset {m[1]}", zero=m[1] == "UBlueprint", keep=True)
+        a.set(at, "UObject", "ObjectFlags", 0)
+        if m[1] != "UBlueprint" and (table := a.table_of(m[1])):
+            a.write(at, struct.pack("<Q", BASE + table))
+        return at
+    return found
 
 
 def _find_function(of_class):
@@ -537,6 +602,32 @@ def install(a):
     a.answer("?ToString@FName@@QEBAXAEAVFString@@@Z", _name_text(False))
     a.answer("?AppendString@FName@@QEBAXAEAVFString@@@Z", _name_text(True))
     a.answer("StaticConstructObject", _new_object)
+    a.templates, a.sizeless = {}, set()
+    for kind, field in (("UStaticMeshComponent", "StaticMesh"), ("USplineMeshComponent", "StaticMesh"), ("USkeletalMeshComponent", "SkeletalMesh"), ("UBillboardComponent", "Sprite"), ("UTextRenderComponent", "Font")):
+        _bounds(a, kind, field)
+    a.hear("USceneComponent::UpdateBounds", _measured, _unknown_size(a))
+    a.answer("StaticDuplicateObject", _copy_of_template)
+    a.answer("UStaticMeshComponent::OnRegister", _mesh_registers)
+    a.mesh_registers = a.original("UStaticMeshComponent::OnRegister")
+
+    def ticks(a):
+        """What moves on by itself is on the level's list, which the game walks between scripts."""
+        if a.get(a.arg(0), "FTickFunction", "bAllowTickOnDedicatedServer"):
+            a.set(a.arg(0), "FTickFunction", "bRegistered", 1)
+        return 0
+    a.answer("FTickFunction::RegisterTickFunction", ticks)
+    for change in ("AddTickFunction", "RemoveTickFunction"):
+        a.answer(f"FTickTaskLevel::{change}", lambda a: 0)
+    # The server was started, with none of the switches that ARK's own makers have.
+    a.set_global("FCommandLine::bIsInitialized", b"\1")
+    a.set_global("FCommandLine::CmdLine", bytes(2))
+    a.set_global("GNoTreebuilding", b"\0")
+
+    def depends(a):
+        """A material somebody cooked was there first: it is made from nothing a script makes."""
+        return 0 if a.noted.get(a.arg(0), "").startswith("asset ") and a.arg(0) != a.arg(1) else GoOn(of_its_parent)
+    a.answer("UMaterialInstance::IsDependent", depends)
+    of_its_parent = a.original("UMaterialInstance::IsDependent")
     a.answer("?SpawnActor@UWorld@@QEAAPEAVAActor@@PEAVUClass@@PEBVFVector@@PEBVFRotator@@AEBUFActorSpawnParameters@@@Z", _spawn)
     a.answer("AActor::ExecuteConstruction", lambda a: None)
     a.answer("AActor::PostActorConstruction", lambda a: None)
@@ -565,23 +656,30 @@ def install(a):
     a.building, a.sealed = False, []
     a.assets, a.unreadable = {}, {}
     c = "MSVCR120"
+    a.scalar_services = {}
+
+    def scalar(name, types, handler):
+        label = f"{c}!{name}"
+        a.handlers[label] = handler
+        a.scalar_services[label] = (types, handler)
+
     for n in ("sinf", "cosf", "tanf", "asinf", "acosf", "atanf", "sqrtf", "floorf", "expf", "logf", "log10f"):
-        a.handlers[f"{c}!{n}"] = _float(n)
+        scalar(n, ("float",), _float(n))
     for n in ("powf", "atan2f", "fmodf"):
-        a.handlers[f"{c}!{n}"] = _float(n, 2)
+        scalar(n, ("float", "float"), _float(n, 2))
     for n in ("sin", "cos", "tan", "asin", "acos", "atan", "sqrt", "floor", "ceil", "exp", "log", "log10", "fabs"):
-        a.handlers[f"{c}!{n}"] = _double(n)
+        scalar(n, ("double",), _double(n))
     for n in ("pow", "atan2", "fmod"):
-        a.handlers[f"{c}!{n}"] = _double(n, 2)
+        scalar(n, ("double", "double"), _double(n, 2))
     # The program never leaves the C locale, where only these letters have two cases.
-    a.handlers[f"{c}!towupper"] = lambda a: (a.arg(0) & 0xFFFF) - (32 if 97 <= a.arg(0) & 0xFFFF <= 122 else 0)
-    a.handlers[f"{c}!towlower"] = lambda a: (a.arg(0) & 0xFFFF) + (32 if 65 <= a.arg(0) & 0xFFFF <= 90 else 0)
+    scalar("towupper", ("wchar_t",), lambda a: (a.arg(0) & 0xFFFF) - (32 if 97 <= a.arg(0) & 0xFFFF <= 122 else 0))
+    scalar("towlower", ("wchar_t",), lambda a: (a.arg(0) & 0xFFFF) + (32 if 65 <= a.arg(0) & 0xFFFF <= 90 else 0))
     a.handlers[f"{c}!_wtoi"] = lambda a: _whole(a.wide(a.arg(0)), 10, 31)
     a.handlers[f"{c}!_wtof"] = lambda a: Double(float((re.match(r"\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)", a.wide(a.arg(0))) or [0, 0])[1]))
     a.handlers[f"{c}!free"] = lambda a: None
     # Who listens to a program's own notes, and how long something took: nobody here asks for either.
     a.handlers["KERNEL32!OutputDebugStringW"] = lambda a: None
-    a.handlers["KERNEL32!QueryPerformanceCounter"] = lambda a: a.write(a.arg(0), struct.pack("<Q", 10**10)) or 1
+    a.handlers["KERNEL32!QueryPerformanceCounter"] = performance_counter
     a.handlers[f"{c}!_wcstoi64"] = lambda a: _whole_and_rest(a, 63)
     a.handlers[f"{c}!_wcstoui64"] = lambda a: _whole_and_rest(a, 64)
     a.handlers[f"{c}!wcsstr"] = lambda a: a.arg(0) + 2 * at if (at := a.wide(a.arg(0)).find(a.wide(a.arg(1)))) >= 0 else 0
@@ -595,15 +693,15 @@ def install(a):
     a.handlers[f"{c}!_vsnwprintf"] = _printf
     a.handlers[f"{c}!memcmp"] = _memcmp
     a.handlers[f"{c}!rand"] = _dice
-    a.handlers[f"{c}!_isnan"] = lambda a: int(math.isnan(a.darg(0)))
-    a.handlers[f"{c}!_finite"] = lambda a: int(math.isfinite(a.darg(0)))
+    scalar("_isnan", ("double",), lambda a: int(math.isnan(a.darg(0))))
+    scalar("_finite", ("double",), lambda a: int(math.isfinite(a.darg(0))))
     a.handlers["KERNEL32!GetCurrentThreadId"] = lambda a: 1
     # What the one thread keeps for itself. What is kept there may be gone with a question: whoever starts one empties it.
     a.kept_by_thread, a.thread_slots = {}, itertools.count(1)
     a.handlers["KERNEL32!TlsAlloc"] = lambda a: next(a.thread_slots)
     a.handlers["KERNEL32!TlsGetValue"] = lambda a: a.kept_by_thread.get(a.arg(0) & 0xFFFFFFFF, 0)
     a.handlers["KERNEL32!TlsSetValue"] = lambda a: a.kept_by_thread.update({a.arg(0) & 0xFFFFFFFF: a.arg(1)}) or 1
-    a.handlers["MSVCR120!iswspace"] = lambda a: int(chr(a.arg(0) & 0xFFFF) in " \t\n\v\f\r")
+    scalar("iswspace", ("wchar_t",), lambda a: int(chr(a.arg(0) & 0xFFFF) in " \t\n\v\f\r"))
     # Everything here runs on the game's own thread, as in a server.
     a.set_global("GGameThreadId", struct.pack("<I", 1))
     a.set_global("GIsGameThreadIdInitialized", b"\1")
