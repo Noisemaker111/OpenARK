@@ -1,5 +1,5 @@
 // The public page, staged for Cloudflare. It holds no release: _redirects sends every download, and the version installed apps
-// ask for, to the newest one on GitHub, so a release needs no deploy here (and Cloudflare takes no file as big as OpenARK.exe).
+// ask for, to the newest one on GitHub, so a release needs no deploy here.
 //
 //   bun site/build.ts && bunx wrangler deploy --config site/wrangler.jsonc    after a change to the page itself
 import { mkdirSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
