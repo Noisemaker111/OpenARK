@@ -492,6 +492,7 @@ pub fn ArkServer.spawn_wild_dino(mut srv: ArkServer, species: u16, at: Vec3, wat
     let points = srv.roll_wild_points(species, level)
     srv.apply_stat_points(new_idx, points)
     srv.gameplay.is_female[new_idx] = srv.roll_sex(species)
+    srv.colour_creature(new_idx)
     new_idx
 }
 

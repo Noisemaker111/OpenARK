@@ -297,7 +297,10 @@ fn ArkServer.tell_spent(mut srv: ArkServer, at: InventoryRef, spent: Vec<(ItemNe
         let (id, left) = spent[i]
         for n in 0..viewers.len() {
             let pi = viewers[n]
-            if named && srv.peers[pi].inv_comp_guid == guid && !srv.peers[pi].blood_compat { let _ = srv.send_inv_rpc(pi, "SetNextItemConsumptionID", [id.to_prop_value()].to_vec()) }
+            let holder = named && srv.peers[pi].inv_comp_guid == guid && !srv.peers[pi].blood_compat
+            if holder {
+                let _ = srv.send_inv_rpc(pi, "SetNextItemConsumptionID", [id.to_prop_value()].to_vec())
+            }
             let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, id, left.to_i32()))
         }
         if left > 0u32 { continue }

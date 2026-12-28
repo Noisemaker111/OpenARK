@@ -1,9 +1,0 @@
-/// Loads mods for a Blood program that plays ARK: our server and our client (docs/blood-mods.md).
-Package {
-    name: "blood_mod_host"
-    deps: [Dep { name: "blood_mod", source: .Path { path: "../blood-mods/mod" }, allow_ffi: true }]
-    ffi: Ffi {
-        symbols: ["dlopen", "dlsym", "dlerror", "LoadLibraryA", "GetProcAddress", "GetLastError", "@indirect"]
-        linux: Link { libs: ["dl"] }
-    }
-}

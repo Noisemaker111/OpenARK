@@ -225,7 +225,7 @@ priv fn ArkServer.bare_hands(mut srv: ArkServer, ai: u64) {
 
 /// The weapon class of the item in the survivor's hand, or empty with bare hands.
 /// @derived ShooterGameServer.pdb UPrimalItem::WeaponTemplate
-priv fn ArkServer.held_package(mut srv: ArkServer, ai: u64) -> str needs { std.sys.Fs } {
+fn ArkServer.held_package(mut srv: ArkServer, ai: u64) -> str needs { std.sys.Fs } {
     let .Some(id) = srv.inventories[ai].equipped_item_id else { return "" }
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return "" }
     let .Some(i) = srv.held_weapon(srv.inventories[ai].items[slot].kind) else { return "" }

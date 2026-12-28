@@ -335,6 +335,8 @@ pub struct ActorGameplay {
     pub flight: FlightState
     /// What buffs like `Buff_Webbed` leave of its speed.
     pub buff_speed: f32
+    /// What a buff keeps it from: `HOLDS_RUN`, `HOLDS_FLIGHT`.
+    pub held_back: u8
     pub ride_tag: str
     pub is_female: u8
     pub mating_enabled: u8
@@ -470,6 +472,7 @@ pub fn make_actor_gameplay_row(
         fly_cap: 0.0f32,
         flight: FlightState.fresh(),
         buff_speed: 1.0f32,
+        held_back: 0u8,
         ride_tag: "",
         is_female: if is_player { 0u8 } else { (actor_id & 1u32).to_u8() },
         mating_enabled: 0u8,
@@ -535,6 +538,14 @@ pub struct CombatHitOutcome {
     pub victim_new_state: u8
 }
 
+/// What the attacker's own strength and the server's settings make of a hit.
+/// @derived ShooterGameServer.pdb AShooterGameMode::PlayerDamageMultiplier, DinoDamageMultiplier; UPrimalCharacterStatusComponent::GetMeleeDamageModifier (0x0057a740)
+fn attack_power(actors: WorldActor.SoA, gp: ActorGameplay.SoA, attacker_idx: i32, mults: GameplayMultipliers) -> f32 {
+    if attacker_idx < 0i32 || attacker_idx.to_u64() >= actors.len() { return 1.0f32 }
+    let ai = attacker_idx.to_u64()
+    (if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }) * gp.melee_damage_mult[ai] * imprint_deals(gp, ai)
+}
+
 /// Applies real melee/ranged damage and torpor to `victim_idx` from optional `attacker_idx`.
 /// Updates health, torpor, unconscious knockout transition, death, taming effectiveness penalty,
 /// and AI threat response (`Flee` for passive species, `AggroChase` for neutral/aggressive).
@@ -558,13 +569,7 @@ pub fn apply_damage_and_torpor(
             victim_new_state: AI_STATE_DEAD,
         }
     }
-    let atk_mult = if attacker_idx >= 0i32 && attacker_idx.to_u64() < actors.len() {
-        let ai = attacker_idx.to_u64()
-        let base_m = if actors.kind[ai] == KIND_PLAYER { mults.player_damage_mult } else { mults.dino_damage_mult }
-        base_m * gp.melee_damage_mult[ai] * imprint_deals(gp, ai)
-    } else {
-        1.0f32
-    }
+    let atk_mult = attack_power(actors, gp, attacker_idx, mults)
     let dmg = if raw_damage > 0.0f32 { armor_reduce(mut gp, victim_idx, raw_damage * atk_mult) } else { 0.0f32 }
     let torp = if raw_torpor > 0.0f32 { raw_torpor * atk_mult } else { 0.0f32 }
     apply_final_damage(mut actors, mut gp, victim_idx, attacker_idx, dmg, torp)
@@ -1358,7 +1363,7 @@ pub fn step_world_tick_grounded_ai(
         let flags = actors.flags[i]
         let max_walk = finite_or_zero(actors.max_walk_speed[i]) * gp.speed_mult[i] * gp.buff_speed[i]
         if max_walk < 50.0f32 { max_walk = 50.0f32 }
-        let wants_sprint = (flags & FLAG_SPRINT) != 0u8
+        let wants_sprint = (flags & FLAG_SPRINT) != 0u8 && (gp.held_back[i] & HOLDS_RUN) == 0u8
         let running = if gp.ai[i].cooked { gp.ai[i].run_modifier } else { SPRINT_SPEED_MULT }
         let (walk, run) = gp.ai[i].speeds.walk_and_run(running, gp.is_tamed[i] != 0u8, gp.is_female[i] != 0u8, mode == MODE_SWIMMING)
         let max_spd = max_walk * (if wants_sprint { run } else { walk })

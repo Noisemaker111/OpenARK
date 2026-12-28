@@ -7,8 +7,7 @@ Package {
     deps: [
         Dep { name: "blood_ark_core", source: .Path { path: "../blood-ark-core" } }
         Dep { name: "blood_ark_server", source: .Path { path: "../blood-ark-server" }, allow_ffi: true }
-        Dep { name: "blood_mod", source: .Path { path: "../blood-mods/mod" } }
-        Dep { name: "blood_mod_host", source: .Path { path: "../blood-mod-host" }, allow_ffi: true }
+        Dep { name: "blood_mod_host", source: .Path { path: "../blood-ark-client/mod-host" }, allow_ffi: true }
     ]
     ffi: Ffi { symbols: ["dlopen", "dlsym", "dlerror", "mmap", "mprotect", "setenv", "@indirect", "omc_free", "omc_realloc", "omc_name", "omc_weak_get", "omc_weak_put", "omc_world", "omc_run", "omc_run_text", "omc_find", "omc_load", "omc_destroy", "omc_remove_item", "omc_new_item", "omc_count_kind", "omc_give_to", "omc_take_from", "omc_teleport", "omc_trace", "omc_ready", "omc_die", "omc_id_text", "omc_respoil", "omc_set_mods", "omc_strike", "omc_exec", "omc_clock", "omc_rescale", "omc_most", "omc_split", "omc_put_text", "omc_spawn", "omc_load_record", "omc_yes", "omc_loaded", "omc_begin", "omc_ask", "omc_unknown"] }
 }

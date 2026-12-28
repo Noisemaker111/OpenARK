@@ -131,7 +131,7 @@ const FALL_DAMAGE: str = "/Script/ShooterGame.FallDamageType"
 /// fall from that height, so packet timing does not change it.
 /// Answers whether this move ended a fall on the ground.
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeFallingDamage (0x004faf90)
-fn ArkServer.track_fall(mut srv: ArkServer, ai: u64, z: f32, mode: u8) -> bool {
+fn ArkServer.track_fall(mut srv: ArkServer, ai: u64, z: f32, mode: u8) -> bool needs { std.sys.Fs } {
     let at: Option<u64> = for i in 0..srv.environment.falls.len() {
         let (who, _) = srv.environment.falls[i]
         if who == ai { break .Some(i) }
@@ -152,7 +152,7 @@ fn ArkServer.track_fall(mut srv: ArkServer, ai: u64, z: f32, mode: u8) -> bool {
     let speed = std.f32.sqrt(2.0f32 * -GRAVITY_Z * (top - z))
     if speed <= limit { return true }
     let damage = srv.environment.fall_damage_multiplier * (speed - limit) / limit
-    let hit = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, -1i32, damage, 0.0f32)
+    let hit = srv.take_blow(ai, -1i32, damage, 0.0f32, 0.0f32, FALL_DAMAGE, .None)
     srv.strike(Blow { victim: ai, by: -1i32, asked: damage, dealt: hit.damage_dealt, kind: FALL_DAMAGE, impulse: 0.0f32, way: .Plain, from: Vec3.zero(), at: Vec3.zero(), bone: "" })
     true
 }

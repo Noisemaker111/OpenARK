@@ -1235,17 +1235,16 @@ pub fn ArkNativeHost.lookup_item(host: ArkNativeHost, item_vm_id: ObjectId) -> O
     .None
 }
 
-/// What `base_damage` comes to for `victim`, after what they wear and every buff on them.
+/// What `base_damage` comes to for `victim`, after every buff on them and what they wear.
 /// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage
-pub fn ArkNativeHost.adjusted_damage(host: ArkNativeHost, victim: ObjectId, base_damage: f32) -> f32 {
+fn ArkNativeHost.adjusted_damage(mut host: ArkNativeHost, victim: ObjectId, base_damage: f32, blow: Blow) -> f32 {
+    let dmg = host.buffs_meet_blow(victim, base_damage, blow)
     let armor = match host.inventories.get_view(victim.id) { .Some(inv) => inv.total_equipped_armor(), .None => 0.0f32 }
-    let dmg = base_damage
-    let on = host.active_buff_actors(victim)
-    for i in 0..on.len() { dmg = dmg * host.held_num(on[i], "ReceiveDamageMultiplier") }
     if armor > 0.0f32 {
         let divisor = if host.is_dino(victim) { 4.0f32 } else { 1.0f32 }
         dmg = dmg * (100.0f32 / (100.0f32 + divisor * armor))
     }
+    host.buffs_see_blow(victim, dmg, blow)
     dmg
 }
 
@@ -1254,16 +1253,24 @@ pub fn ArkNativeHost.apply_gameplay_damage(
     mut host: ArkNativeHost,
     victim: ObjectId,
     base_damage: f32,
-    _causer: Option<ObjectId>,
+    causer: Option<ObjectId>,
 ) -> f32 {
+    host.deal_blow(victim, base_damage, Blow.plain(causer))
+}
+
+/// A blow a script deals: what is left of it comes off the victim's health, and its buffs are told.
+/// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940)
+pub fn ArkNativeHost.deal_blow(mut host: ArkNativeHost, victim: ObjectId, base_damage: f32, move blow: Blow) -> f32 {
     if base_damage <= 0.0f32 || !host.memory.has_object(victim) {
         return 0.0f32
     }
-    let dmg = host.adjusted_damage(victim, base_damage)
+    if blow.causer is .Some(by) && !blow.blast { blow.from = host.get_actor_location(by) }
+    let dmg = host.adjusted_damage(victim, base_damage, blow)
     let st = host.take_or_init_status(victim)
     let next_hp = st.current_values[STAT_HEALTH] - dmg
     st.current_values[STAT_HEALTH] = if next_hp < 0.0f32 { 0.0f32 } else { next_hp }
     host.statuses.insert(victim.id, move st)
+    host.buffs_feel_blow(victim, dmg, blow)
     dmg
 }
 

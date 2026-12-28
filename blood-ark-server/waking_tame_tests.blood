@@ -15,7 +15,7 @@ test "a creature that tames awake is fed from the last hot bar slot until it is 
         while srv.dino_rules.len() <= SPECIES_DODO.to_u64() { srv.dino_rules.push(.None) }
         let params = TameParams.native()
         params.waking = true
-        srv.dino_rules[SPECIES_DODO.to_u64()] = .Some(DinoRules { params, tameable: true, required_affinity: 500.0f32, required_affinity_per_level: 0.0f32, food_drain_per_sec: 0.0f32, levels: LevelRules.native(), growth: GrowthRules.native(), stats: StatGrowth { tame_add: [0.0f32; 12], tame_share: [0.0f32; 12], imprint: [0.0f32; 12], newborn_share: 1.0f32, newborn_hunger: 1.0f32, grown_hunger: 1.0f32, carrying_hunger: 1.0f32, starves: 0.0f32, newborn_starves: 1.0f32 }, torpor_recovery: 0.0f32, torpor_increase_per_level: 0.0f32, foods: [DinoFood { kind: ITEM_MEJOBERRY, food: 10.0f32, affinity: 30.0f32 }].to_vec(), status_component: "", waking_eats: "", female_chance: 2.0f32 })
+        srv.dino_rules[SPECIES_DODO.to_u64()] = .Some(DinoRules { params, tameable: true, required_affinity: 500.0f32, required_affinity_per_level: 0.0f32, food_drain_per_sec: 0.0f32, levels: LevelRules.native(), growth: GrowthRules.native(), stats: StatGrowth { tame_add: [0.0f32; 12], tame_share: [0.0f32; 12], imprint: [0.0f32; 12], newborn_share: 1.0f32, newborn_hunger: 1.0f32, grown_hunger: 1.0f32, carrying_hunger: 1.0f32, starves: 0.0f32, newborn_starves: 1.0f32 }, torpor_recovery: 0.0f32, torpor_increase_per_level: 0.0f32, foods: [DinoFood { kind: ITEM_MEJOBERRY, food: 10.0f32, affinity: 30.0f32 }].to_vec(), status_component: "", waking_eats: "", female_chance: 2.0f32, colours: CreatureColours.none() })
         srv.gameplay.tame[0] = params
         srv.gameplay.required_tame_affinity[0] = 500.0f32
         srv.gameplay.max_food[0] = 100.0f32
@@ -50,4 +50,18 @@ test "a spawned creature's sex is its species' own chance, not its place in the 
         // ARK's own half and half.
         assert females > 70u64 && females < 130u64
     }
+}
+
+test "a creature ARK takes no orders for, or that stays where it was tamed, does so here" {
+    let actors = spawn_dino_herd(1u64)
+    let srv = ArkServer.new("Orders", "TheIsland", 0u16, actors)
+    srv.gameplay.owner_actor_idx[0] = 0i32
+    let p = TameParams.native()
+    p.follows_when_tamed = false
+    p.orderable = false
+    srv.gameplay.tame[0] = p
+    let cnt = AiTickCounters { attacks_landed: 0u32, tames_completed: 0u32, tame_bites_eaten: 0u32, tame_checks: 0u32, wakeups: 0u32 }
+    complete_tame(mut srv.actors, mut srv.gameplay, 0u64, srv.multipliers, mut cnt)
+    order_dino(mut srv.actors, mut srv.gameplay, 0u64, 0u64, ORDER_FOLLOW, -1i32)
+    assert srv.gameplay.follow_target_idx[0] == -1i32
 }

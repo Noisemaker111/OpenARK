@@ -1,6 +1,6 @@
 # Dino Books
 
-> **Scope:** Frozen live-mod shims (`ark-render` / `livemods`) for stock `ShooterGame.exe` / `ShooterGameServer`. Active Mod Studio preview/packing work lives in `openark-blood-studio/`. Its server half is also written in Blood, in `blood-mods/dino-books/`, and runs in Mod Studio's local world; stock ARK still runs the Rust until it loads that library too (`docs/blood-mods.md`).
+> **Scope:** Frozen live-mod shims (`ark-render` / `livemods`) for stock `ShooterGame.exe` / `ShooterGameServer`. Active Mod Studio preview/packing work lives in `openark-blood-studio/`. It is also written in Blood, in `blood-mods/dino-books/`, and runs in Mod Studio's local world: the server's half (`library.blood`) and, on the client, its keys, clicks and pages (`reader.blood`, `sheets.blood`), with drawing the book, learning and pings still to come; stock ARK still runs the Rust until it loads that library too (`docs/blood-mods.md`).
 
 A survivor carries tamed dinos in a book and deploys them onto a rune on the ground. Off by default
 (`enabled` in `spell-book.json`); turning it on for a live server is Jon's call. Code still says

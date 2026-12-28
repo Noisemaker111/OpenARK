@@ -3,7 +3,7 @@
 /// about every candidate the native rules let through.
 namespace blood_ark_server
 
-/// @runs APrimalDinoAIController::BPGetTargetingDesire
+/// @runs APrimalDinoAIController::BPGetTargetingDesire APrimalBuff::PreventActorTargeting APrimalBuff::BPOverrideTargetingDesire
 const ASKS_TARGET: str = "BPGetTargetingDesire"
 
 /// How many times over the script wants `j` against what it is worth; under 0 is never.
@@ -11,10 +11,18 @@ const ASKS_TARGET: str = "BPGetTargetingDesire"
 fn ArkServer.script_desire(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, j: u64) -> f32 {
     srv.place_script_bodies(mut rt)
     let target = srv.creature_scripts.bodies[srv.script_body(mut rt, j)].object
-    let mind = srv.creature_scripts.bodies[srv.script_body(mut rt, i)].controller
+    let own = srv.script_body(mut rt, i)
+    let (hunter, mind) = (srv.creature_scripts.bodies[own].object, srv.creature_scripts.bodies[own].controller)
+    if (srv.gameplay.held_back[j] & HOLDS_HIDDEN) != 0u8 && rt.host.buffs_hide(target, hunter) { return -1.0f32 }
     let worth = traits_of(srv.actors, srv.gameplay, j).desirability
-    let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(target)), .Float(worth)]
-    match srv.ask_script(mut rt, mind, ASKS_TARGET, args) { .Some(.Float(v)) => if v < 0.0f32 || worth <= 0.0f32 { v } else { v / worth }, .Some(_) => 0.0f32, .None => 1.0f32 }
+    let desire = worth
+    if srv.gameplay.ai[i].asks_script {
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(target)), .Float(worth)]
+        match srv.ask_script(mut rt, mind, ASKS_TARGET, args) { .Some(.Float(v)) => { desire = v }, .Some(_) => { desire = 0.0f32 }, .None => {} }
+    }
+    if desire >= 0.0f32 && (srv.gameplay.held_back[i] & HOLDS_CHOICE) != 0u8 { desire = rt.host.buffs_weigh_prey(hunter, target, desire) }
+    srv.tell_script_faults(mut rt)
+    if desire < 0.0f32 || worth <= 0.0f32 { desire } else { desire / worth }
 }
 
 /// Picks the targets of every awake creature whose script is asked, as often as `acquire_targets` does the others.
@@ -23,7 +31,7 @@ fn ArkServer.step_script_targets(mut srv: ArkServer) {
     let n = if srv.actors.len() < srv.gameplay.len() { srv.actors.len() } else { srv.gameplay.len() }
     let held: Option<ServerBpRuntime> = .None
     for i in 0..n {
-        if ((srv.tick_count + i) & 7u64) != 0u64 || !srv.gameplay.ai[i].asks_script || srv.actors.kind[i] == KIND_PLAYER { continue }
+        if ((srv.tick_count + i) & 7u64) != 0u64 || (!srv.gameplay.ai[i].asks_script && (srv.gameplay.held_back[i] & ASKS_BUFFS) == 0u8) || srv.actors.kind[i] == KIND_PLAYER { continue }
         if srv.gameplay.stasis[i] != 0u8 || srv.gameplay.is_dead[i] != 0u8 || srv.gameplay.unconscious[i] != 0u8 || srv.gameplay.rider_actor_idx[i] >= 0i32 { continue }
         if held.is_none() { held = std.mem.take(mut srv.creature_scripts.rt) }
         let .Some(rt) = std.mem.take(mut held) else { return }

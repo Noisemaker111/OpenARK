@@ -1,0 +1,152 @@
+/// What a creature and a held weapon tell about themselves, beyond what the picture needs.
+namespace blood_ark_client
+
+/// Who a creature is.
+@derive(Eq, Show)
+pub struct CreatureWho {
+    pub dino_id1: u32 = 0u32
+    pub dino_id2: u32 = 0u32
+    pub team: i32 = 0i32
+    pub name: str = ""
+    pub tamer: str = ""
+    pub tribe: str = ""
+    pub is_female: bool = false
+    pub is_baby: bool = false
+    pub baby_age: f32 = 1.0f32
+    pub colors: [u8; 6] = [0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+}
+
+/// The one number ARK knows it by, in every map and save.
+/// @derived ShooterGame.pdb APrimalDinoCharacter::DinoID1, DinoID2
+pub fn CreatureWho.key(c: CreatureWho) -> u64 { (c.dino_id1.to_u64() << 32u64) | c.dino_id2.to_u64() }
+
+/// How each of `APrimalDinoCharacter`'s properties is written, from the 17th to the last, in order: `b` a bit, `y` a byte,
+/// `e` a two-bit enum, `i` and `u` 32 bits, `d` 64, `f` a float, `s` text, `n` a name, `o` an object, `r` and `p` rotators,
+/// `t` and `q` places, `V`, `R` and `O` lists.
+/// @derived ShooterGameServer.pdb FRepLayout::InitFromObjectClass (0x02665910) for PrimalDinoCharacter
+priv const DINO_KINDS: str = "oyooffonqrbbbybbfpoftronbbsoobbbbbbbbbbbffffbfooVRdoybbfissoooObbbbbbbbbbbbbbbbbffyyyyyyooofyffiisuuidooouubndfdoifbyyysddeobbbbbbbbbbbbbbbbpdsdidbbb"
+
+/// Reads property `h` of a creature that nothing else wanted; false for one ARK does not have.
+priv fn read_creature_prop(mut r: ClientBitReader, buf: [u8], h: u32, mut who: CreatureWho) -> bool fails { ClientNetError } {
+    let at = h.to_u64()
+    if at < 17u64 || at - 17u64 >= DINO_KINDS.len() { return false }
+    let is = DINO_KINDS[at - 17u64..at - 16u64]
+    if is == "b" {
+        let on = r.read_bit(buf)?
+        if h == 84u32 { who.is_female = on }
+        if h == 91u32 { who.is_baby = on }
+    } else if is == "y" {
+        let v = r.read_u8(buf)?
+        if h >= 99u32 && h <= 104u32 { who.colors[(h - 99u32).to_u64()] = v }
+    } else if is == "s" {
+        let s = r.read_fstring(buf)?
+        if h == 43u32 { who.tribe = s } else if h == 74u32 { who.tamer = s } else if h == 75u32 { who.name = s }
+    } else if is == "u" || is == "i" {
+        let v = r.read_u32(buf)?
+        if h == 115u32 { who.dino_id1 = v }
+        if h == 116u32 { who.dino_id2 = v }
+    } else if is == "f" {
+        let v = r.read_f32(buf)?
+        if h == 98u32 { who.baby_age = v }
+    } else if is == "d" {
+        let _ = r.read_u64_bits(buf, 64u64)?
+    } else if is == "e" {
+        let _ = r.read_u64_bits(buf, 2u64)?
+    } else if is == "o" {
+        let _ = read_object_ref_depth_c(mut r, buf, 0u32)?
+    } else if is == "n" {
+        let _ = read_net_name_c(mut r, buf)?
+    } else if is == "r" {
+        let _ = read_rotator_short_yaw(mut r, buf)?
+    } else if is == "p" {
+        let _ = r.read_u8(buf)?
+        if r.read_bit(buf)? { let _ = r.read_u8(buf)? }
+    } else if is == "q" {
+        let _ = read_packed_vec3_scaled(mut r, buf, 31u32, 1000.0f32)?
+    } else if is == "t" {
+        let _ = read_packed_vec3_scaled(mut r, buf, 24u32, 10.0f32)?
+    } else {
+        // A list: how many it has now, then each changed one by its place, then 0.
+        // @derived ShooterGameServer.pdb FRepLayout::SendProperties_DynamicArray_r
+        let _ = r.read_u16(buf)?
+        while r.read_int_packed(buf)? != 0u32 {
+            if is == "V" {
+                let _ = read_packed_vec3_scaled(mut r, buf, 20u32, 1.0f32)?
+            } else if is == "R" {
+                for _ in 0..3 { let _ = r.read_u8(buf)? }
+            } else {
+                let _ = read_object_ref_depth_c(mut r, buf, 0u32)?
+            }
+        }
+    }
+    true
+}
+
+/// The item the weapon in hand was made from, as `(class, ItemID1, ItemID2)`. It heads `AssociatedItemNetInfo`, the 18th
+/// property; how the rest of that is written depends on the item's own class and is not read here.
+/// @derived ShooterGame.pdb AShooterWeapon::AssociatedItemNetInfo, FItemNetInfo::NetSerialize
+priv fn read_weapon_item(mut r: ClientBitReader, buf: [u8]) -> Option<(u32, u32, u32)> fails { ClientNetError } {
+    let _ = r.read_bit(buf)?
+    loop () {
+        let h = r.read_int_packed(buf)?
+        if h == 18u32 { return .Some((read_object_ref_depth_c(mut r, buf, 0u32)?, r.read_u32(buf)?, r.read_u32(buf)?)) }
+        if h == 0u32 || h > 18u32 { return .None }
+        read_actor_prop(mut r, buf, h)?
+        continue()
+    }
+}
+
+/// One of the first 17 properties, which every actor has before its own.
+/// @derived ShooterGameServer.pdb AActor::GetLifetimeReplicatedProps
+priv fn read_actor_prop(mut r: ClientBitReader, buf: [u8], h: u32) fails { ClientNetError } {
+    if h == 1u32 || h == 2u32 || h == 3u32 || h == 14u32 {
+        let _ = r.read_bit(buf)?
+    } else if h == 4u32 || h == 13u32 {
+        let _ = r.read_u64_bits(buf, 2u64)?
+    } else if h == 6u32 {
+        let _ = read_rep_movement_c(mut r, buf)?
+    } else if h == 8u32 || h == 9u32 {
+        let _ = read_packed_vec3_scaled(mut r, buf, 31u32, 1000.0f32)?
+    } else if h == 10u32 {
+        let _ = read_rotator_short_yaw(mut r, buf)?
+    } else if h == 11u32 {
+        let _ = read_net_name_c(mut r, buf)?
+    } else if h == 15u32 {
+        let _ = r.read_i32(buf)?
+    } else {
+        let _ = read_object_ref_depth_c(mut r, buf, 0u32)?
+    }
+}
+
+test "a creature's id, name and colours are read past everything ARK writes before them" {
+    let w = ClientBitWriter.new()
+    w.write_bit(false)
+    w.write_int_packed(43u32); w.write_fstring("Tribe of Ada")
+    w.write_int_packed(57u32); w.write_f32(321.0f32)
+    w.write_int_packed(75u32); w.write_fstring("Claws")
+    w.write_int_packed(79u32); w.write_u16(1u16); w.write_int_packed(1u32); w.write_u32(44u32); w.write_int_packed(0u32)
+    w.write_int_packed(84u32); w.write_bit(true)
+    w.write_int_packed(100u32); w.write_u8(33u8)
+    w.write_int_packed(115u32); w.write_u32(7u32)
+    w.write_int_packed(116u32); w.write_u32(9u32)
+    w.write_int_packed(0u32)
+    let r = ClientBitReader.new(w.num_bits)
+    let st = ReplicatedPlayerStatus.default_empty()
+    let mv: Option<ReplicatedActorState> = .None
+    let vit = CharacterVitalsUpdate.empty()
+    let read = try { read_character_actor_props(mut r, w.buf.view_of(), 99u32, false, mut st, mut mv, mut vit)? } catch { ClientNetError { .. } => 0u64 }
+    assert read == 8u64 && vit.hp == 321.0f32
+    assert vit.who.name == "Claws" && vit.who.tribe == "Tribe of Ada" && vit.who.is_female && vit.who.colors[1] == 33u8
+    assert vit.who.key() == 30064771081u64
+}
+
+test "the weapon in hand names its item" {
+    let w = ClientBitWriter.new()
+    w.write_bit(false)
+    w.write_int_packed(1u32); w.write_bit(false)
+    w.write_int_packed(5u32); w.write_u32(12u32)
+    w.write_int_packed(15u32); w.write_i32(50001i32)
+    w.write_int_packed(18u32); w.write_u32(700u32); w.write_u32(3u32); w.write_u32(4u32)
+    let r = ClientBitReader.new(w.num_bits)
+    assert (try { read_weapon_item(mut r, w.buf.view_of())? } catch { ClientNetError { .. } => .None }) == .Some((700u32, 3u32, 4u32))
+}

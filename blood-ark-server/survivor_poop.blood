@@ -2,7 +2,6 @@
 /// time, and by itself when they wait for all of it. The cooked poop item drops on the ground.
 namespace blood_ark_server
 
-priv const POOP_ITEM_PACKAGE: str = "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_HumanPoop"
 priv const SURVIVOR_STATUS_PACKAGE: str = "/Game/PrimalEarth/CoreBlueprints/PlayerCharacterStatusComponent_BP"
 
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalCharacter ServerTryPoop 123, ClientDidPoop 60, ClientFailedPoop 62
@@ -66,15 +65,41 @@ fn ArkServer.try_poop(mut srv: ArkServer, pi: u64) needs { std.sys.Fs } {
 priv fn ArkServer.relieve(mut srv: ArkServer, ai: u64) needs { std.sys.Fs } {
     srv.gameplay.poop_in[ai] = srv.next_poop_in(ai)
     let roots = srv.dino_registry.roots.clone()
-    let kind = item_kind_for_package(POOP_ITEM_PACKAGE)
+    let pawn = srv.settings_of(SURVIVOR_PACKAGE)
+    let kind = item_kind_for_package(package_of_class_path(pawn.text("PoopItemClass")))
+    let other = item_kind_for_package(package_of_class_path(pawn.text("PoopAltItemClass")))
+    if other != ITEM_NONE && ai_hash_f32(srv.tick_count.to_u32().wrapping_mul(2654435769u32) ^ ai.to_u32()) < pawn.number("PoopAltItemChance") { kind = other }
+    if kind == ITEM_NONE { return }
+    let survivor = srv.peer_of(ai)
+    if survivor is .Some(pi) { let _ = srv.send_char_rpc(pi, "ClientDidPoop", Vec.new<RepPropValue>()) }
+    if pawn.on("bDontActuallyEmitPoop") { return }
+    if survivor is .Some(pi) {
+        let weapon = srv.held_package(ai)
+        let hands_full = !weapon.is_empty() && srv.settings_of(weapon).on("bPreventOpeningInventory")
+        if srv.seat_of(pi).is_some() || hands_full { srv.poop_in_hand(pi, ai, kind); return }
+    }
     let holder = ActorInventory.new(ai, NetworkGuid.invalid(), 0.0f32)
     holder.next_item_seq = srv.structures.next_ground_id
     let _ = holder.add_item(kind, 1u32, -1i32)
-    if kind == ITEM_NONE || holder.items.is_empty() { return }
+    if holder.items.is_empty() { return }
     let pos = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-    let life = dropped_life_secs(roots, kind)
-    srv.drop_on_ground(holder.items[0], pos, "", life)
-    for pi in 0..srv.peers.len() {
-        if srv.peers[pi].player_actor_idx == .Some(ai) { let _ = srv.send_char_rpc(pi, "ClientDidPoop", Vec.new<RepPropValue>()) }
+    srv.drop_on_ground(holder.items[0], pos, "", dropped_life_secs(roots, kind))
+}
+
+/// One who cannot open their inventory (seated, or the weapon forbids it) finds it on the hotbar:
+/// the first empty place, else the last one.
+/// @derived ShooterGameServer.pdb APrimalCharacter::EmitPoop (0x00527320) bLockedToSeatingStructure, bPreventOpeningInventory, UPrimalInventoryComponent::GetFirstUnoccupiedSlot
+fn ArkServer.poop_in_hand(mut srv: ArkServer, pi: u64, ai: u64, kind: u16) needs { std.sys.Fs } {
+    let place = ITEM_SLOTS.to_i32() - 1i32
+    for n in 0..ITEM_SLOTS {
+        let taken = false
+        for i in 0..srv.inventories[ai].items.len() { if srv.inventories[ai].items[i].slot_index == n.to_i32() { taken = true } }
+        if !taken { place = n.to_i32(); break }
     }
+    let .Some(inv) = srv.copy_inventory(.Actor { i: ai }) else { return }
+    let (id, _, _) = inv.add_item(kind, 1u32, -1i32)
+    srv.commit_inventory(.Actor { i: ai }, move inv, .Some(pi), true)
+    // Another survivor's game holds no such item and does nothing with it, so only this one is told.
+    let _ = srv.send_inv_rpc(pi, "NetAddItemToSlot", [id.to_prop_value(), .Int32 { v: place }, .Bool { v: true }].to_vec())
+    srv.put_on_hotbar(pi, ai, id, place)
 }

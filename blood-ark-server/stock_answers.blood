@@ -166,7 +166,7 @@ priv fn answer_like_ark(function: str, q: StockAnswer, kinds: Map<str, u16>) -> 
         if n[35] != 0.0f32 && (a.flags & ATTACK_SKIP_FLYERS) != 0u32 { ready_in[0u64] = 1.0f32 }
         let how = q.inputs[31]
         let mode = if how == "Swimming" { MODE_SWIMMING } else if how == "Flying" { MODE_FLYING } else if how == "Falling" { MODE_FALLING } else { MODE_WALKING }
-        let picked = choose_attack(ai, ready_in, AttackScene { distance: f32_abs(n[27] - n[28]), mode, facing: if n[27] == 0.0f32 { 0.0f32 } else { n[29] }, tamed: n[32] != 0.0f32, at_player, at_sleeper: target == "Asleep", at_wild: !at_player && n[34] == 0.0f32, female: n[33] != 0.0f32 }, 0.0f32)
+        let picked = choose_attack(ai, ready_in, AttackScene { distance: f32_abs(n[27] - n[28]), mode, facing: if n[27] == 0.0f32 { 0.0f32 } else { n[29] * (n[27] * ark_inverse_root(n[27] * n[27])) }, tamed: n[32] != 0.0f32, at_player, at_sleeper: target == "Asleep", at_wild: !at_player && n[34] == 0.0f32, female: n[33] != 0.0f32 }, 0.0f32)
         return .Some([if picked.is_some() { 1.0f32 } else { 0.0f32 }])
     }
     .None

@@ -34,3 +34,25 @@ test "a survivor burns too, whoever set them alight" {
         assert left > 0.979f32 && left < 0.981f32
     }
 }
+
+@tag("game-files")
+test "a creature's buffs change the blows it takes and what it can do, by their own scripts" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Blows")
+        let .Some(kind) = srv.ensure_dino_species("Dodo_Character_BP_C") else { assert false; return }
+        // Its scripts read: ten times the damage while newly summoned, none while a boss calls its minions, the usual in oil.
+        for (path, share, held) in [("Extinction/CoreBlueprints/Buffs/Buff_SummoningSickness", 10.0f32, 0u8), ("PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossSpawningMinions", 0.0f32, 0u8), ("PrimalEarth/CoreBlueprints/Buffs/Buff_OilSlow", 1.0f32, HOLDS_RUN | HOLDS_FLIGHT)] {
+            let dodo = srv.spawn_wild_dino(kind, Vec3.new(900.0f32, 600.0f32, 9000.0f32), -1.0e9f32, 10i32, 0.0f32)
+            srv.actors.max_health[dodo] = 10000.0f32
+            srv.actors.health[dodo] = 10000.0f32
+            srv.tick_count += 1u64
+            let .Some(buff) = srv.buff_of_class("/Game/$path") else { assert false; return }
+            srv.give_buff(dodo, buff, .Some(0u64))
+            let hit = srv.take_blow(dodo, 0i32, 100.0f32, 0.0f32, 0.0f32, "/Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Human", .None)
+            assert hit.damage_dealt == 100.0f32 * share && srv.actors.health[dodo] == 10000.0f32 - 100.0f32 * share
+            srv.tick_count += 1u64
+            srv.step_script_buffs(0.1f32)
+            assert srv.gameplay.held_back[dodo] == held
+        }
+    }
+}

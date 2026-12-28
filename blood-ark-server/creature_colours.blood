@@ -1,0 +1,147 @@
+/// The colours a creature is born or spawned with: one of its species' colour set for each of its six regions.
+namespace blood_ark_server
+
+/// One entry of a part's `ColorEntryNames`, with its `RandomWeights` and the levels it may appear at (0 for any).
+@derive(Eq, Show)
+pub struct ColourChoice {
+    pub name: str
+    pub weight: f32
+    pub from_level: f32
+    pub to_level: f32
+}
+
+/// A species' `RandomColorSetsMale` and `RandomColorSetsFemale`, a list of choices a part. Empty where ARK
+/// colours nothing: `bUseColorization` off, no male set, or a part in `PreventColorizationRegions`.
+@derive(Eq, Show)
+pub struct CreatureColours {
+    pub male: Vec<Vec<ColourChoice>>
+    pub female: Vec<Vec<ColourChoice>>
+}
+
+pub fn CreatureColours.none() -> CreatureColours {
+    CreatureColours { male: Vec.new<Vec<ColourChoice>>(), female: Vec.new<Vec<ColourChoice>>() }
+}
+
+/// A field of one part's definition, from the most derived class of the set that writes it.
+/// @derived UE4.5 tagged property inheritance over the cooked class defaults
+priv fn region_field(set: Vec<ChainLink>, part: i32, field: str) -> Option<(u64, blood_ark_core.PropertyValue)> {
+    for c in 0..set.len() {
+        for i in 0..set[c].props.props.len() {
+            let p = set[c].props.props[i]
+            if p.array_index != part || !set[c].pkg.name_is(p.name, "ColorSetDefinitions") { continue }
+            if p.value is .Struct { props } {
+                for k in 0..props.props.len() {
+                    if set[c].pkg.name_is(props.props[k].name, field) { return .Some((c, props.props[k].value.clone())) }
+                }
+            }
+        }
+    }
+    .None
+}
+
+priv fn region_numbers(set: Vec<ChainLink>, part: i32, field: str) -> Vec<f32> {
+    let out = Vec.new<f32>()
+    if region_field(set, part, field) is .Some((_, v)) && v is .Array { items } {
+        for i in 0..items.len() { out.push(cooked_f32(items[i]) ?? 0.0f32) }
+    }
+    out
+}
+
+/// @derived UE4.5 UPrimalColorSet::ColorSetDefinitions[6] ColorEntryNames, RandomWeights, MinLevel, MaxLevel
+priv fn load_colour_set(roots: ArkMapRoots, path: str, open: [u8; 6]) -> Vec<Vec<ColourChoice>> needs { std.sys.Fs } {
+    let set = Vec.new<ChainLink>()
+    push_class_chain(roots, path, mut set)
+    let out = Vec.new<Vec<ColourChoice>>()
+    for part in 0u64..6u64 {
+        let choices = Vec.new<ColourChoice>()
+        if open[part] != 0u8 && region_field(set, part.to_u32().to_i32(), "ColorEntryNames") is .Some((c, v)) && v is .Array { items } {
+            let weights = region_numbers(set, part.to_u32().to_i32(), "RandomWeights")
+            let from = region_numbers(set, part.to_u32().to_i32(), "MinLevel")
+            let to = region_numbers(set, part.to_u32().to_i32(), "MaxLevel")
+            for i in 0..items.len() {
+                if items[i] is .Name { v: n } {
+                    choices.push(ColourChoice { name: set[c].pkg.name(n), weight: if i < weights.len() { weights[i] } else { 1.0f32 }, from_level: if i < from.len() { from[i] } else { 0.0f32 }, to_level: if i < to.len() { to[i] } else { 0.0f32 } })
+                }
+            }
+        }
+        out.push(move choices)
+    }
+    out
+}
+
+/// What the species of `package` is coloured from.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetupColorization (0x006800c0) bUseColorization, RandomColorSetsMale, RandomColorSetsFemale, PreventColorizationRegions
+pub fn load_creature_colours(roots: ArkMapRoots, package: str) -> CreatureColours needs { std.sys.Fs } {
+    let body = Vec.new<ChainLink>()
+    push_class_chain(roots, package, mut body)
+    let male = chain_object(body, "RandomColorSetsMale")
+    if male.is_empty() || !chain_mark(body, "bUseColorization", true) { return CreatureColours.none() }
+    let female = chain_object(body, "RandomColorSetsFemale")
+    let open: [u8; 6] = [1u8; 6]
+    for part in 0u64..6u64 {
+        if cooked_flag(roots, package, "PreventColorizationRegions", part.to_u32().to_i32()) { open[part] = 0u8 }
+    }
+    CreatureColours { male: load_colour_set(roots, male, open), female: load_colour_set(roots, if female.is_empty() { male.clone() } else { female }, open) }
+}
+
+/// The game data's colour names in order: a creature's colour number is one past its place here.
+/// @derived ShooterGameServer.pdb UPrimalGameData::GetDefinitionIndexForColorName ColorDefinitions
+pub fn ArkServer.load_colour_names(mut srv: ArkServer) needs { std.sys.Fs } {
+    if !srv.colour_names.is_empty() { return }
+    let data = Vec.new<ChainLink>()
+    push_class_chain(srv.dino_registry.roots.clone(), "/Game/PrimalEarth/CoreBlueprints/COREMEDIA_PrimalGameData_BP", mut data)
+    if chain_value(data, "ColorDefinitions", 0i32) is .Some((c, v)) && v is .Array { items } {
+        for i in 0..items.len() {
+            let name = ""
+            if items[i] is .Struct { props } {
+                for k in 0..props.props.len() {
+                    if data[c].pkg.name_is(props.props[k].name, "ColorName") && props.props[k].value is .Name { v: n } { name = data[c].pkg.name(n) }
+                }
+            }
+            srv.colour_names.push(move name)
+        }
+    }
+}
+
+/// One choice of a part by weight among those its level allows, as the number ARK stores; 0 when none may.
+/// @derived ShooterGameServer.pdb UPrimalColorSet::GetRandomColorDefinitionIndex MinLevel, MaxLevel, UVictoryCore::GetWeightedRandomIndex; SetupColorization index + 1
+pub fn pick_colour(choices: Vec<ColourChoice>, names: Vec<str>, level: i32, roll: f32) -> u8 {
+    let numbers = Vec.new<u8>()
+    let weights = Vec.new<f32>()
+    let total = 0.0f32
+    let at = level.to_f32()
+    for i in 0..choices.len() {
+        if (choices[i].from_level > 0.0f32 && choices[i].from_level > at) || (choices[i].to_level > 0.0f32 && choices[i].to_level > at) { continue }
+        for n in 0..names.len() {
+            if names[n] == choices[i].name {
+                numbers.push((n + 1u64).to_u8())
+                weights.push(choices[i].weight)
+                total += choices[i].weight
+                break
+            }
+        }
+    }
+    let left = roll * total
+    for i in 0..numbers.len() {
+        left -= weights[i]
+        if left <= 0.0f32 { return numbers[i] }
+    }
+    0u8
+}
+
+/// Colours a creature that has none yet from its species' set for its sex.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay SetupColorization when every ColorSetIndices is 0
+pub fn ArkServer.colour_creature(mut srv: ArkServer, i: u64) {
+    let species = srv.gameplay.species_id[i].to_u64()
+    if i >= srv.metadata.len() || srv.metadata[i].colors != 0u64 || species >= srv.dino_rules.len() { return }
+    let .Some(rules) = srv.dino_rules[species] else { return }
+    let colours = 0u64
+    let female = srv.gameplay.is_female[i] != 0u8
+    let regions = if female { rules.colours.female.len() } else { rules.colours.male.len() }
+    for part in 0..regions {
+        let roll = ((we_next_rand(mut srv.world_events.rng_state) >> 33u64) % 32768u64).to_f32() / 32767.0f32
+        let choices = if female { rules.colours.female[part].clone() } else { rules.colours.male[part].clone() }
+        colours = with_color(colours, part.to_u32().to_i32(), pick_colour(choices, srv.colour_names, srv.gameplay.base_level[i], roll))
+    }
+    srv.metadata[i].colors = colours
+}
