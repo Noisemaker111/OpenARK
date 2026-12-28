@@ -13,6 +13,11 @@ class Level:
         # This world is running. It is neither loading a save nor writing a package.
         for flag in ("GWorldIsLoadingSaveGame", "GWorldIsSaveGame", "GIsSavingPackage"):
             a.set_global(flag, bytes(1))
+        # There is only the recorded game thread in the offline world.
+        for name in ("GRenderingThread", "GRHIThread", "GIsThreadedRendering", "GIsRenderingThreadSuspended"):
+            sizes = {n for _, n, kind, _ in a.by_name.get(name, ()) if kind == "data" and n}
+            if len(sizes) == 1:
+                a.set_global(name, bytes(sizes.pop()))
         world = self.world = a.alloc(a.layouts.size("UWorld"), "UWorld", zero=False)
         level = self.level = make_level(a, world, zero=False)
         for obj, kind in ((world, "UWorld"), (level, "ULevel")):

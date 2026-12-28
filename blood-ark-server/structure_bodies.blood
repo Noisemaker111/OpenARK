@@ -217,7 +217,7 @@ fn ArkServer.tell_container_switched(mut srv: ArkServer, si: u64, on: bool) need
 
 /// Survivor `ai`'s controller as scripts hold it.
 /// @derived ShooterGameServer.pdb AShooterCharacter Controller
-priv fn ArkServer.script_controller(mut srv: ArkServer, ai: u64) -> Option<blood_ark_bpvm.ObjectId> needs { std.sys.Fs } {
+fn ArkServer.script_controller(mut srv: ArkServer, ai: u64) -> Option<blood_ark_bpvm.ObjectId> needs { std.sys.Fs } {
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
     let roots = srv.dino_registry.roots.clone()
     let failed: Option<str> = try { rt.load_class_chain(roots, SURVIVOR_PAWN)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
@@ -291,11 +291,21 @@ priv fn ArkServer.show_structure(mut srv: ArkServer, mut rt: ServerBpRuntime, k:
 }
 
 /// What the script object holds of its class's own values.
-priv fn ArkServer.own_values(srv: ArkServer, rt: ServerBpRuntime, kind: u16, object: blood_ark_bpvm.ObjectId) -> Vec<blood_ark_bpvm.Value> {
+fn ArkServer.own_values(srv: ArkServer, rt: ServerBpRuntime, kind: u16, object: blood_ark_bpvm.ObjectId) -> Vec<blood_ark_bpvm.Value> {
     let out = Vec.new<blood_ark_bpvm.Value>()
     let .Some(props) = srv.structure_scripts.kept.get_view(kind) else { return out }
     for i in 0..props.len() { out.push(rt.host.held(object, props[i].name)) }
     out
+}
+
+/// A structure as scripts hold it, and the inventory in it.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer MyInventoryComponent
+fn ServerBpRuntime.piece_object(mut rt: ServerBpRuntime, class: str, bag_name: str, at: Vec3) -> (blood_ark_bpvm.ObjectId, blood_ark_bpvm.ObjectId) {
+    let object = rt.spawn_bp_actor(class, at, .None)
+    let bag = rt.host.memory.spawn_object(bag_name, "PrimalInventoryComponent")
+    let _ = rt.host.memory.try_set_property(object, "MyInventoryComponent", .Object(.Some(bag)))
+    rt.host.set_owner(bag, object)
+    (object, bag)
 }
 
 /// The script object of structure `si`, made and started when it has none yet.
@@ -310,10 +320,12 @@ fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64
     let loaded: Option<str> = try { rt.load_with_needs(roots, package)?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
     if loaded is .Some(detail) { srv.not_1to1("bp:$class", detail); return .None }
     let st = srv.structures.structures[si]
-    let object = rt.spawn_bp_actor(class, Vec3.new(st.x, st.y, st.z - st.lift), .None)
-    let bag = rt.host.memory.spawn_object("Bag_$id", "PrimalInventoryComponent")
-    let _ = rt.host.memory.try_set_property(object, "MyInventoryComponent", .Object(.Some(bag)))
-    rt.host.set_owner(bag, object)
+    let coming = std.mem.take(mut srv.structure_scripts.coming)
+    let (object, bag) = if coming is .Some(c) && c.kind == kind {
+        rt.host.set_actor_location(c.object, blood_ark_bpvm.Vec3.new(st.x, st.y, st.z - st.lift))
+        rt.host.set_actor_rotation(c.object, blood_ark_bpvm.Rotator { pitch: 0.0f32, yaw: st.yaw, roll: 0.0f32 })
+        (c.object, c.bag)
+    } else { rt.piece_object(class, "Bag_$id", Vec3.new(st.x, st.y, st.z - st.lift)) }
     let k = srv.structure_scripts.bodies.len()
     srv.structure_scripts.bodies.push(StructureBody { id, at: si, waits: true, object, bag, own: Vec.new<blood_ark_bpvm.Value>(), native: Vec.new<(str, blood_ark_bpvm.Value)>(), items: Vec.new<(str, u32)>() })
     srv.show_structure(mut rt, k, si)
@@ -323,7 +335,7 @@ fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64
     for i in 0..srv.structures.structures[si].scripted.len() {
         if shown_value(srv.structures.structures[si].scripted[i].val) is .Some(v) { let _ = rt.host.memory.try_set_property(object, srv.structures.structures[si].scripted[i].name, v) }
     }
-    srv.structure_scripts.bodies[k].own = srv.own_values(rt, kind, object)
+    srv.structure_scripts.bodies[k].own = if coming is .Some(c) && c.kind == kind { c.own.clone() } else { srv.own_values(rt, kind, object) }
     let _ = srv.structure_scripts.begun.insert(id)
     let _ = rt.host.begin_life(object)
     .Some(k)

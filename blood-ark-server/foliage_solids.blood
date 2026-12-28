@@ -310,18 +310,67 @@ pub fn ArkServer.set_node_solid(mut srv: ArkServer, node: u64, solid: bool) {
     }
 }
 
-/// Check the whole capsule against the placed bodies, including those beyond
-/// the creature movement budget. The ground can change by a step on a slope.
+/// The player's capsule tests every visible instance, even those outside the creature sweep.
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor, StepUp, FindFloor
-fn CollisionWorld.on_instance(w: CollisionWorld, at: Vec3, delta: Vec3) -> bool {
+@budget(max_heap_allocs: 0)
+fn CollisionWorld.survivor_contact(w: CollisionWorld, at: Vec3, delta: Vec3) -> Option<PhysHit> {
     let probe = Mover {
         start: at, delta, radius: SURVIVOR_CAPSULE_RADIUS, half_height: SURVIVOR_CAPSULE_HALF_HEIGHT - SURVIVOR_CAPSULE_RADIUS,
         is_ray: false, walkable_floor_z: .None, all_instances: true,
     }
-    if w.static_bvh.placed.meet(probe, 1.0f32, .None).is_some() { return true }
-    probe.start.z += SURVIVOR_MAX_STEP_HEIGHT
-    probe.delta = Vec3.new(0.0f32, 0.0f32, -2.0f32 * SURVIVOR_MAX_STEP_HEIGHT)
-    w.static_bvh.placed.meet(probe, 1.0f32, .None).is_some()
+    w.static_bvh.placed.meet(probe, 1.0f32, .None)
+}
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::StepUp
+fn CollisionWorld.instance_below(w: CollisionWorld, at: Vec3) -> Option<PhysHit> {
+    let lift = Vec3.new(0.0f32, 0.0f32, SURVIVOR_MAX_STEP_HEIGHT)
+    w.survivor_contact(at.add(lift), lift.scale(-2.0f32))
+}
+
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::MoveAlongFloor, StepUp
+fn CollisionWorld.on_instance(w: CollisionWorld, at: Vec3, delta: Vec3) -> bool {
+    w.survivor_contact(at, delta).is_some() || w.instance_below(at).is_some()
+}
+
+/// @derived ShooterGameServer.pdb UShooterCharacterMovement::IsWalkable, UInstancedStaticMeshComponent::GetOverrideWalkableZ
+fn CollisionWorld.survivor_floor(w: CollisionWorld, hit: PhysHit) -> bool {
+    let .Some(n) = hit.placed_solid() else { return false }
+    let limit = w.static_bvh.placed.solids[n.to_u64()].limits.player
+    !hit.start_penetrating && hit.impact_normal.z >= (if limit > 0.0f32 { limit } else { SURVIVOR_WALKABLE_FLOOR_Z })
+}
+
+/// Move from the server's position when the packet has no usable prediction.
+/// An unwalkable face turns the remaining motion along the face. Even when
+/// the line down the middle finds terrain, lowering stops at first contact.
+/// @derived ShooterGameServer.pdb UCharacterMovementComponent::StepUp, SlideAlongSurface, AdjustFloorHeight
+@budget(max_heap_allocs: 0)
+fn CollisionWorld.walk_instances(w: CollisionWorld, from: Vec3, to: Vec3) -> Vec3 {
+    let step = Vec3.new(to.x - from.x, to.y - from.y, 0.0f32)
+    let end = to
+    if step.len_sq() > SMALL_NUMBER && w.survivor_contact(from, step) is .Some(hit) &&
+        hit.normal.dot(step) < 0.0f32 && !w.survivor_floor(hit) {
+        let lifted = from.add(Vec3.new(0.0f32, 0.0f32, SURVIVOR_MAX_STEP_HEIGHT))
+        let clears = w.survivor_contact(lifted, step).is_none()
+        let stands = if w.instance_below(from.add(step)) is .Some(h) { w.survivor_floor(h) } else { true }
+        if !clears || !stands {
+            let slide = along(step, upright(hit.normal)).scale(1.0f32 - hit.t)
+            let stop = from.add(step.scale(f32_max(hit.t - PULL_BACK, 0.0f32)))
+            let part = if w.survivor_contact(stop, slide) is .Some(other) && other.normal.dot(slide) < 0.0f32 {
+                f32_max(other.t - PULL_BACK, 0.0f32)
+            } else { 1.0f32 }
+            end.x = stop.x + part * slide.x
+            end.y = stop.y + part * slide.y
+        }
+    }
+    if w.instance_below(Vec3.new(end.x, end.y, from.z)) is .Some(ground) && !ground.start_penetrating {
+        let z = from.z + SURVIVOR_MAX_STEP_HEIGHT * (1.0f32 - 2.0f32 * ground.t)
+        if w.survivor_floor(ground) {
+            end.z = f32_max(end.z, settled_height(from.z, from.z - z, false))
+        } else if end.z < from.z {
+            end.z = f32_max(end.z, f32_min(z, from.z))
+        }
+    }
+    end
 }
 
 test "a survivor meets a rock outside the creature sweep until the rock is harvested" {
@@ -342,4 +391,34 @@ test "a survivor meets a rock outside the creature sweep until the rock is harve
     assert !world.on_instance(Vec3.new(400.0f32, 0.0f32, at.z), step)
     world.static_bvh.placed.solids[0].hidden = true
     assert !world.on_instance(at, step)
+}
+
+test "an unpredicted step slides along a tall rock and cannot sink through its top" {
+    let tris = Vec.new<WorldTri>()
+    let low = Vec3.new(0.0f32, -300.0f32, -200.0f32)
+    let high = Vec3.new(0.0f32, -300.0f32, 200.0f32)
+    let far = Vec3.new(0.0f32, 300.0f32, 200.0f32)
+    tris.push(WorldTri.new(low, high, far, 0u32, 0u16))
+    tris.push(WorldTri.new(low, far, Vec3.new(0.0f32, 300.0f32, -200.0f32), 1u32, 0u16))
+    tris.push(WorldTri.new(high, Vec3.new(600.0f32, 0.0f32, 200.0f32), far, 2u32, 0u16))
+    let meshes = Vec.new<BvhBranch>()
+    meshes.push(build_branch(move tris, 4u64))
+    let solids = Vec.new<PlacedSolid>()
+    solids.push(PlacedSolid {
+        mesh: 0u32, hidden: false, walked: false, at: PhysTransform.identity(),
+        limits: FloorLimits { player: 0.0f32, creature: 2.0f32 },
+    })
+    let world = CollisionWorld.empty()
+    world.static_bvh.placed = PlacedSolids.build(move meshes, move solids, Vec.new<(u32, str)>())
+    let at = Vec3.new(-SURVIVOR_CAPSULE_RADIUS - 1.0f32, 0.0f32, 0.0f32)
+    let toward = at.add(Vec3.new(10.0f32, 4.0f32, 0.0f32))
+    let past = world.walk_instances(at, toward)
+    assert past.x > at.x && past.x <= -SURVIVOR_CAPSULE_RADIUS
+    assert f32_abs(past.y - toward.y) < 0.1f32
+    let top = Vec3.new(100.0f32, 0.0f32, high.z + SURVIVOR_CAPSULE_HALF_HEIGHT + CHARACTER_FLOOR_DIST)
+    let below = top.sub(Vec3.new(0.0f32, 0.0f32, 35.0f32))
+    assert f32_abs(world.walk_instances(top, below).z - top.z) < 0.01f32
+    world.static_bvh.placed.solids[0].hidden = true
+    assert world.walk_instances(at, toward) == toward
+    assert world.walk_instances(top, below) == below
 }
