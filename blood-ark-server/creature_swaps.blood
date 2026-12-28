@@ -48,7 +48,7 @@ fn CreatureSwaps.roll(mut s: CreatureSwaps) -> f32 {
 }
 
 /// @derived cooked TArray<FClassRemappingWeight>
-priv fn push_swap_rows(pkg: blood_ark_core.UassetPackage, v: Option<blood_ark_core.PropertyValue>, mut out: Vec<SwapRow>) {
+fn push_swap_rows(pkg: blood_ark_core.UassetPackage, v: Option<blood_ark_core.PropertyValue>, mut out: Vec<SwapRow>) {
     let items = array_of(v)
     for i in 0..items.len() {
         let .Struct { props } = items[i] else { continue }
@@ -129,7 +129,7 @@ pub fn ArkServer.load_creature_swaps(mut srv: ArkServer) needs { std.sys.Fs } {
 
 /// The species a row or the owner names, `.None` when it names nothing.
 /// @derived ShooterGameServer.pdb APrimalWorldSettings::GetNPCRandomSpawnClass (0x00addd30) spawns nothing for an empty class
-priv fn ArkServer.swap_target(mut srv: ArkServer, class_name: str) -> Option<u16> needs { std.sys.Fs } {
+fn ArkServer.swap_target(mut srv: ArkServer, class_name: str) -> Option<u16> needs { std.sys.Fs } {
     if class_name.is_empty() { return .None }
     srv.ensure_dino_species(class_name.clone())
 }
@@ -191,14 +191,9 @@ priv fn ArkServer.load_replacements(mut srv: ArkServer) needs { std.sys.Fs } {
 /// @derived ShooterGameServer.pdb APrimalWorldSettings::GetNPCRandomSpawnClass (0x00addd30), UVictoryCore::GetWeightedRandomIndex
 priv fn CreatureSwaps.drawn(s: CreatureSwaps, rows: Vec<SwapRow>, species: u16, season: Option<str>, roll: f32) -> Option<u16> {
     let .Some(line) = s.lineage.get_view(species) else { return .Some(species) }
-    for r in 0..rows.len() {
-        if season is .Some(now) { if rows[r].event != "None" && rows[r].event != now { continue } }
-        let from = ascii_lower_str(rows[r].from)
-        if line[0] != from && (rows[r].exact || !line.contains(from)) { continue }
-        let .Some(pick) = weighted_place(rows[r].weights, roll) else { return .Some(species) }
-        return rows[r].species[pick]
-    }
-    .Some(species)
+    let .Some(r) = row_for(rows, line, season) else { return .Some(species) }
+    let .Some(pick) = weighted_place(rows[r].weights, roll) else { return .Some(species) }
+    rows[r].species[pick]
 }
 
 /// What a creature zone `zi` is about to spawn becomes, `.None` for nothing at all.

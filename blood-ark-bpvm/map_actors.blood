@@ -1,0 +1,177 @@
+/// The actors a map's own files put in the world, as their scripts see them: of what class, where, and with what set on each.
+namespace blood_ark_bpvm
+
+/// An actor as its level's file holds it. An object it names is, until it is placed, the number that object has in the file.
+pub struct PlacedActor {
+    pub index: u64
+    pub name: str
+    pub class: str
+    /// The file its class is in; empty for one of the game's own classes.
+    pub package: str
+    pub at: Transform
+    pub set: Vec<PropertyEntry>
+}
+
+/// Reads the actors of a level whose class is a Blueprint, those something listens on, and those either of them names.
+/// @derived ShooterGameServer.pdb ULevel::Actors, UObject::SerializeScriptProperties
+pub fn placed_actors(data: [u8]) -> Vec<PlacedActor> fails { LoaderError } {
+    let pkg = parse_pkg_header(data)?
+    pkg.keeps_places = true
+    let out: Vec<PlacedActor> = []
+    let todo: Vec<u64> = []
+    let known: Set<u64> = Set.new()
+    let listens = pkg.names.contains("MulticastDelegateProperty")
+    for i in 0..pkg.exports.len() {
+        if stands_in_level(pkg, i) && (blueprint_of(pkg, i).is_some() || (listens && has_listeners(placed_props(pkg, data, i)?))) { todo.push(i); let _ = known.insert(i) }
+    }
+    let n = 0u64
+    while n < todo.len() {
+        let i = todo[n]
+        n += 1u64
+        let e = pkg.exports[i]
+        let set = placed_props(pkg, data, i)?
+        let named: Vec<u64> = []
+        for k in 0..set.len() { objects_named(set[k].val, mut named) }
+        for k in 0..named.len() {
+            let other = named[k] - 1u64
+            if other < pkg.exports.len() && stands_in_level(pkg, other) && known.insert(other) { todo.push(other) }
+        }
+        out.push(PlacedActor { index: i + 1u64, name: pkg_name(pkg, e.object_name), class: pkg_class_of(pkg, e), package: blueprint_of(pkg, i) ?? "", at: place_of(pkg, data, set)?, set: move set })
+    }
+    out
+}
+
+/// @derived UE4.5 ULevel is the outer of every actor in it
+priv fn stands_in_level(pkg: ParsedPkg, i: u64) -> bool {
+    let outer = pkg.exports[i].outer
+    outer > 0i32 && pkg_class_of(pkg, pkg.exports[(outer - 1i32).to_u64()]) == "Level"
+}
+
+/// The file of an export's class, when that is a Blueprint; `.` for one of this very file: a level's own script.
+/// @derived UE4.5 FObjectExport::ClassIndex
+priv fn blueprint_of(pkg: ParsedPkg, i: u64) -> Option<str> {
+    let class = pkg.exports[i].class_idx
+    if class > 0i32 { return .Some(".") }
+    if class < 0i32 { import_root_game_pkg(pkg, class) } else { .None }
+}
+
+/// @derived UE4.5 UObject::SerializeScriptProperties; an object with a state frame has it first
+priv fn placed_props(pkg: ParsedPkg, data: [u8], i: u64) -> Vec<PropertyEntry> fails { LoaderError } {
+    let e = pkg.exports[i]
+    if e.serial_offset < 0i64 || e.serial_size <= 0i64 { return [] }
+    let start = e.serial_offset.to_u64()
+    let end = start + e.serial_size.to_u64()
+    if end > data.len() { fail lerr("${pkg_name(pkg, e.object_name)} reaches past the end of its file") }
+    let r = PkgReader { pos: start, end }
+    read_tagged_props(pkg, mut r, data)?
+}
+
+/// Where an actor stands: its root component's place.
+/// @derived UE4.5 AActor::ActorToWorld RootComponent; USceneComponent RelativeLocation, RelativeRotation, RelativeScale3D
+priv fn place_of(pkg: ParsedPkg, data: [u8], set: Vec<PropertyEntry>) -> Transform fails { LoaderError } {
+    let at = Transform.identity()
+    let root: Option<ObjectId> = for k in 0..set.len() { if set[k].name == "RootComponent" { break set[k].val.as_object() } } else { .None }
+    let .Some(part) = root else { return at }
+    if part.id == 0u64 || part.id > pkg.exports.len() { return at }
+    let own = placed_props(pkg, data, part.id - 1u64)?
+    for k in 0..own.len() {
+        if own[k].name == "RelativeLocation" { at.translation = own[k].val.as_vector() }
+        if own[k].name == "RelativeRotation" { at.rotation = rotator_to_quat(own[k].val.as_rotator()) }
+        if own[k].name == "RelativeScale3D" { at.scale3d = own[k].val.as_vector() }
+    }
+    at
+}
+
+priv fn has_listeners(set: Vec<PropertyEntry>) -> bool {
+    for k in 0..set.len() { if set[k].val is .MulticastDelegate(heard) { if !heard.is_empty() { return true } } }
+    false
+}
+
+priv fn objects_named(v: Value, mut out: Vec<u64>) {
+    match v {
+        .Object(.Some(id)) => out.push(id.id)
+        .MulticastDelegate(heard) => for i in 0..heard.len() { if heard[i].object is .Some(id) { out.push(id.id) } }
+        .Array(items) => for i in 0..items.len() { objects_named(items[i], mut out) }
+        .Struct { fields, .. } => for i in 0..fields.len() { objects_named(fields[i].val, mut out) }
+        _ => {}
+    }
+}
+
+/// The same value with every object of the file it names turned into the one that stands for it here.
+priv fn with_objects(v: Value, here: Map<u64, ObjectId>) -> Value {
+    match v {
+        .Object(.Some(id)) => .Object(here.lookup(id.id))
+        .MulticastDelegate(heard) => {
+            let out = Vec.with_capacity<DelegateRef>(heard.len())
+            for i in 0..heard.len() { out.push(DelegateRef { object: match heard[i].object { .Some(id) => here.lookup(id.id), .None => .None }, function: heard[i].function.clone() }) }
+            .MulticastDelegate(move out)
+        }
+        .Array(items) => {
+            let out = Vec.with_capacity<Value>(items.len())
+            for i in 0..items.len() { out.push(with_objects(items[i], here)) }
+            .Array(move out)
+        }
+        .Struct { type_name, fields } => {
+            let out = Vec.with_capacity<StructFieldEntry>(fields.len())
+            for i in 0..fields.len() { out.push(StructFieldEntry { name: fields[i].name.clone(), val: with_objects(fields[i].val, here) }) }
+            .Struct { type_name: type_name.clone(), fields: move out }
+        }
+        other => other.clone()
+    }
+}
+
+/// Whether a class has a script an actor of a map can still run: it was constructed when its map was made.
+/// @derived UE4.5 AActor::ExecuteConstruction is not run for actors of cooked levels
+priv fn ArkNativeHost.has_more_than_construction(host: ArkNativeHost, class: str) -> bool {
+    let cur: Option<str> = .Some(ascii_lower(class))
+    for _ in 0..64u64 {
+        let .Some(c) = cur else { return false }
+        let .Some(def) = host.memory.classes.get_view(c) else { return false }
+        let names = def.functions.keys_view()
+        for i in 0..names.len() { if names[i] != "userconstructionscript" { return true } }
+        cur = class_super_lower(host.memory, c)
+    }
+    false
+}
+
+/// Which of a level's actors a script can ever run on, listen to or name.
+priv fn ArkNativeHost.scripts_reach(host: ArkNativeHost, level: Vec<PlacedActor>) -> Vec<bool> {
+    let out = Vec.with_capacity<bool>(level.len())
+    let by_index: Map<u64, u64> = Map.new()
+    let todo: Vec<u64> = []
+    let runs: Map<str, bool> = Map.new()
+    for i in 0..level.len() {
+        by_index.insert(level[i].index, i)
+        let known = match runs.lookup(level[i].class) { .Some(k) => k, .None => { let k = host.has_more_than_construction(level[i].class); runs.insert(level[i].class.clone(), k); k } }
+        out.push(known || has_listeners(level[i].set))
+        if out[i] { todo.push(i) }
+    }
+    let n = 0u64
+    while n < todo.len() {
+        let named: Vec<u64> = []
+        for k in 0..level[todo[n]].set.len() { objects_named(level[todo[n]].set[k].val, mut named) }
+        for k in 0..named.len() { if by_index.lookup(named[k]) is .Some(i) { if !out[i] { out[i] = true; todo.push(i) } } }
+        n += 1u64
+    }
+    out
+}
+
+/// Puts a level's actors where its file has them, with what it sets on each, before any of them begins. Those no script can
+/// reach get no script object.
+/// @derived ShooterGameServer.pdb UWorld::AddToWorld, ULevel::RouteActorInitialize (0x025c73e0)
+pub fn ArkNativeHost.place_actors(mut host: ArkNativeHost, level: Vec<PlacedActor>) -> Vec<ObjectId> {
+    let here: Map<u64, ObjectId> = Map.new()
+    let out = Vec.with_capacity<ObjectId>(level.len())
+    let reached = host.scripts_reach(level)
+    let from: Vec<u64> = []
+    for i in 0..level.len() {
+        if !reached[i] { continue }
+        from.push(i)
+        let id = host.memory.spawn_object(level[i].name, level[i].class)
+        host.transforms.insert(id.id, level[i].at)
+        here.insert(level[i].index, id)
+        out.push(id)
+    }
+    for n in 0..out.len() { let set = level[from[n]].set; for k in 0..set.len() { host.keep(out[n], set[k].name, with_objects(set[k].val, here)) } }
+    out
+}

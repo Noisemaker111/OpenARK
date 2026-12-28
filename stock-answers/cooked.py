@@ -212,6 +212,12 @@ def asset(a, reference):
 def _struct(a, kind, value):
     """A struct starts as its own C++ constructor leaves it, when it has one, and takes the values the tags name."""
     size, fields, _ = a.layouts.of(kind)
+    if "raw_len" in value:
+        # One the engine writes as its plain bytes, such as a vector in a list: the dump gives them as floats.
+        numbers = [float(x) for x in value.get("f32", "").split(",") if x.strip()]
+        if value["raw_len"] != size or 4 * len(numbers) != size:
+            raise Unanswered(f"{value['raw_len']} plain bytes for a {kind} of {size}")
+        return struct.pack(f"<{len(numbers)}f", *numbers)
     at = a.alloc(size, kind)
     ctor = f"??0{kind}@@QEAA@XZ"
     if ctor in a.by_mangled:
@@ -241,6 +247,9 @@ def put(a, obj, kind, name, index, value):
     count = re.search(r"\[(\d+)\]$", decl)
     each = size // int(count[1]) if count else size
     if isinstance(value, dict):
+        if "raw_len" in value:
+            a.write(obj + at + each * index, _struct(a, decl.split(" ")[0], value))
+            return
         # What the tags leave out stays as the constructor left it.
         inside, own = decl.split(" ")[0], a.layouts.of(decl.split(" ")[0])[1]
         for field, v in value.items():

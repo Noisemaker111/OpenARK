@@ -31,6 +31,8 @@ struct StructureBody {
     id: u32
     /// Where it was last in the world's list.
     at: u64
+    /// Whether its scripts had something still to come when last looked at.
+    waits: bool
     object: blood_ark_bpvm.ObjectId
     bag: blood_ark_bpvm.ObjectId
     /// Its own values, the values the server sends of it and what it holds, as the script was last shown them.
@@ -133,7 +135,7 @@ fn ArkServer.structure_starts(mut srv: ArkServer, kind: u16) -> bool needs { std
 }
 
 /// Starts structure `si`'s own scripts, once, before anyone is shown it. Its script object stays only while a script of it has
-/// more to do.
+/// more to do, or its end to hear of.
 /// @derived ShooterGameServer.pdb APrimalStructure::BeginPlay, AActor::BeginPlay ReceiveBeginPlay
 /// @runs APrimalStructure::UserConstructionScript APrimalStructure::BPPostInitializeComponents APrimalStructure::ReceiveBeginPlay
 fn ArkServer.start_structure(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
@@ -144,7 +146,7 @@ fn ArkServer.start_structure(mut srv: ArkServer, si: u64) needs { std.sys.Fs } {
     srv.tell_script_faults(mut rt)
     if srv.structure_body(mut rt, si) is .Some(k) {
         let object = srv.structure_scripts.bodies[k].object
-        if srv.settle_structure(mut rt, k, si) && !rt.host.has_more_to_do(object) { srv.drop_structure_body(mut rt, k) }
+        if srv.settle_structure(mut rt, k, si) && !rt.host.with_more_to_do().contains(object.id) && !rt.host.hears_its_end(class_name_of(srv.structure_package(kind))) { srv.drop_structure_body(mut rt, k) }
     }
     srv.creature_scripts.rt = .Some(move rt)
 }
@@ -216,7 +218,7 @@ priv fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si
     let bag = rt.host.memory.spawn_object("Bag_$id", "PrimalInventoryComponent")
     let _ = rt.host.memory.try_set_property(object, "MyInventoryComponent", .Object(.Some(bag)))
     let k = srv.structure_scripts.bodies.len()
-    srv.structure_scripts.bodies.push(StructureBody { id, at: si, object, bag, own: Vec.new<blood_ark_bpvm.Value>(), native: Vec.new<(str, blood_ark_bpvm.Value)>(), items: Vec.new<(str, u32)>() })
+    srv.structure_scripts.bodies.push(StructureBody { id, at: si, waits: true, object, bag, own: Vec.new<blood_ark_bpvm.Value>(), native: Vec.new<(str, blood_ark_bpvm.Value)>(), items: Vec.new<(str, u32)>() })
     srv.show_structure(mut rt, k, si)
     if srv.structure_scripts.saved.get_view(id) is .Some(saved) {
         for i in 0..saved.len() { if shown_value(saved[i].1) is .Some(v) { let _ = rt.host.memory.try_set_property(object, saved[i].0, v) } }
@@ -313,12 +315,13 @@ priv fn ArkServer.structure_of_body(srv: ArkServer, k: u64) -> Option<u64> {
 }
 
 /// What timers of structures' scripts did since; and lets go of those whose structure is gone.
-/// @derived ShooterGameServer.pdb FTimerManager::Tick (0x01f59d20)
+/// @derived ShooterGameServer.pdb FTimerManager::Tick (0x01f59d20), AActor::Destroyed ReceiveDestroyed
 fn ArkServer.settle_structures(mut srv: ArkServer, mut rt: ServerBpRuntime) {
+    let waiting = rt.host.with_more_to_do()
     for back in 0..srv.structure_scripts.bodies.len() {
         let k = srv.structure_scripts.bodies.len() - 1u64 - back
         let at = srv.structure_of_body(k)
-        match at { .Some(si) => { srv.structure_scripts.bodies[k].at = si; let _ = srv.settle_structure(mut rt, k, si) }, .None => srv.drop_structure_body(mut rt, k) }
+        match at { .Some(si) => { srv.structure_scripts.bodies[k].at = si; let was = srv.structure_scripts.bodies[k].waits; srv.structure_scripts.bodies[k].waits = waiting.contains(srv.structure_scripts.bodies[k].object.id); if was { let _ = srv.settle_structure(mut rt, k, si) } }, .None => { rt.host.leave_world(srv.structure_scripts.bodies[k].object); srv.drop_structure_body(mut rt, k) } }
     }
 }
 
