@@ -1288,7 +1288,7 @@ pub fn StructureWorld.commit_placement(
     let sid = sw.next_structure_id
     sw.next_structure_id += 1u32
     let actor_guid = guid_cache.assign_dynamic(NetworkGuid.invalid(), "${spec.class_name}_$sid")
-    let has_inv = structure_category_has_inventory(spec.category)
+    let has_inv = sw.holds_items(req.kind)
     let inv_guid = if has_inv {
         guid_cache.assign_component(actor_guid, sw.inventory_component_of(req.kind))
     } else {
