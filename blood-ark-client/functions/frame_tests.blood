@@ -1,0 +1,35 @@
+namespace blood_ark_functions
+
+test "a getter answers with the field's own value" {
+    assert (answer("FEventWin::IsManualReset", "member|.ManualReset=T") ?? "") == "T"
+    assert (answer("FEventWin::IsManualReset", "member|.ManualReset=F") ?? "") == "F"
+}
+
+test "a setter gives nothing and names the field it changed" {
+    assert (answer("FSingleThreadEvent::Reset", "member|.bTriggered=T") ?? "") == "-|.bTriggered=F"
+    assert (answer("FSingleThreadEvent::Reset", "member|.bTriggered=F") ?? "") == "-"
+}
+
+test "a function nobody wrote and a frame nobody can read have no answer" {
+    assert answer("FEventWin::NoSuchThing", "member") is .None
+    assert answer("FEventWin::IsManualReset", "member|.ManualReset=(Vector X") is .None
+}
+
+test "names, places and numbers are written as they are read" {
+    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", odd: false }
+    f.values.insert("a", "nRex_3;")
+    f.values.insert("b", "@this+24;")
+    f.values.insert("c", "-7")
+    let name = f.name(["a"])
+    assert f.heard.name(name) == "nRex_3;" && name >> 32u64 == 4u64
+    let place = f.thing(["b"])
+    assert f.heard.thing(place) == "@this+24;"
+    assert f.number(["c"]).to_i32() == -7i32
+    assert f.heard.f32(1.5f32) == "f3fc00000" && !f.odd
+}
+
+test "a number too large for its place becomes the lowest one, as on the processor" {
+    assert ark_whole_32_32(3000000000.0f32) == -2147483648i32
+    assert ark_whole_32_32(-2.9f32) == -2i32
+    assert ark_signed_divide(-7i64, 2i64) == -3i64
+}

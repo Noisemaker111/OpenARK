@@ -1,0 +1,73 @@
+/// What traps, bots, vehicles, swarms and parts that only keep time answer a script, each as ARK's own function does it.
+namespace blood_ark_bpvm
+
+fn has_gadget_answer(lower: str) -> bool {
+    match lower {
+        "isconsoleserverbuild" | "istrapprepared" | "setsteeringinput" | "getnumberofboidsinflight" | "getmaxattackrange" | "getminattackrange"
+        | "setcomponenttickgroup" | "settickgroup" => true
+        _ => false
+    }
+}
+
+/// @derived ShooterGame.pdb UVictoryCore::IsConsoleServerBuild GIsConsoleServer, APrimalStructureBearTrap::IsTrapPrepared bIsPreviewStructure
+/// @derived ShooterGame.pdb UWheeledVehicleMovementComponent::SetSteeringInput, AShooterProjectile_Swarm::GetNumberOfBoidsInFlight FBoid bIsAlive
+/// @derived ShooterGame.pdb UTickingHelperComponent::SetComponentTickGroup, UActorComponent::SetTickGroup
+fn call_gadget_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, args: Vec<Value>) -> Option<Option<Value>> {
+    if lower == "isconsoleserverbuild" { return .Some(.Some(.Bool(false))) }
+    let id = target ?? return .None
+    let first = arg_at(args, 0)
+    let answer: Option<Value> = match lower {
+        "istrapprepared" => {
+            if !host.is_a(id, "PrimalStructureBearTrap") { return .None }
+            .Some(.Bool(!host.held_flag(id, "bIsPreviewStructure")))
+        }
+        "setsteeringinput" => {
+            if !host.is_a(id, "WheeledVehicleMovementComponent") { return .None }
+            let to = first.as_f32()
+            host.keep(id, "RawSteeringInput", .Float(if to >= -1.0f32 { if to < 1.0f32 { to } else { 1.0f32 } } else { -1.0f32 }))
+            .None
+        }
+        "getnumberofboidsinflight" => {
+            if !host.is_a(id, "ShooterProjectile_Swarm") { return .None }
+            let flying = 0i32
+            if host.held(id, "SwarmData") is .Array(l) { for i in 0..l.len() { if l[i].get_struct_field("bIsAlive").as_bool() { flying += 1i32 } } }
+            .Some(.Int(flying))
+        }
+        "getmaxattackrange" => host.bot_reach(id, "AttackRange") ?? return .None
+        "getminattackrange" => host.bot_reach(id, "MinAttackRange") ?? return .None
+        // The ninth group only says how many there are.
+        "setcomponenttickgroup" => {
+            if !host.is_a(id, "TickingHelperComponent") { return .None }
+            if first.as_u8() == 9u8 { return .Some(.None) }
+            host.keep(id, "InitWithTickGroup", .Byte(first.as_u8()))
+            let given: Vec<Value> = [.Byte(first.as_u8())]
+            let _ = host.call_native(.Some(id), .Some("ActorComponent"), "SetTickGroup", mut given) catch { _ => return .None }
+            .None
+        }
+        "settickgroup" => {
+            if !host.is_a(id, "ActorComponent") { return .None }
+            let ticks = host.held(id, "PrimaryComponentTick")
+            if ticks is .Struct { .. } { host.keep(id, "PrimaryComponentTick", ticks.with_struct_field("TickGroup", .Byte(first.as_u8()))) }
+            .None
+        }
+        _ => return .None
+    }
+    .Some(answer)
+}
+
+/// How far a bot reaches with the attack it makes, or else the one it made last, or else whichever of its attacks reaches furthest.
+/// @derived ShooterGame.pdb APrimalBotCharacter::GetMaxAttackRange, GetMinAttackRange CurrentAttackIndex, LastAttackIndex, AttackInfos
+priv fn ArkNativeHost.bot_reach(host: ArkNativeHost, id: ObjectId, field: str) -> Option<Option<Value>> {
+    if !host.is_a(id, "PrimalBotCharacter") { return .None }
+    let .Array(attacks) = host.held(id, "AttackInfos") else { return .Some(.Some(.Float(0.0f32))) }
+    for which in ["CurrentAttackIndex", "LastAttackIndex"] {
+        let at = match host.held(id, which) { .None => 255u8, v => v.as_u8() }
+        if at != 255u8 { return .Some(.Some(if at.to_u64() < attacks.len() { attacks[at.to_u64()].get_struct_field(field) } else { .Float(0.0f32) })) }
+    }
+    let most = 0.0f32
+    for i in 0..attacks.len() {
+        let reach = attacks[i].get_struct_field(field).as_f32()
+        most = if i == 0u64 || reach > most { reach } else { most }
+    }
+    .Some(.Some(.Float(most)))
+}
