@@ -17,23 +17,25 @@ pub struct WornMaterial {
 }
 
 /// A package some material came from.
-priv struct WornFile {
+pub struct WornFile {
     package: str
     path: str
-    pkg: Ue4Package
+    pub pkg: Ue4Package
 }
 
 /// The map whose materials are read, first, and the files of the functions they share with other maps.
 pub struct WornFiles {
     content_root: str
-    files: Vec<WornFile>
+    pub files: Vec<WornFile>
+    /// The masters followed so far, by which object of the map each is, and the textures of its own.
+    masters: Vec<(u64, UmgProps, Vec<UmgObjRef>)>
 }
 
 /// What a material says before its compiled shaders, which are most of it.
 const WORN_HEAD: u64 = 262144u64
 
 /// @derived FArchiveFileReaderGeneric::Serialize (ShooterGame.pdb)
-priv fn worn_read(path: str, off: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } fails { Ue4Error } {
+pub fn worn_read(path: str, off: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } fails { Ue4Error } {
     let fd = std.sys.Fs.open(path, std.sys.OpenHow.Read) catch { std.sys.IoError { .. } => fail uerr("cannot open $path") }
     defer std.sys.Fs.close_quiet(move fd)
     std.sys.Fs.read_exact_at(fd, off, len) catch { std.sys.IoError { .. } => fail uerr("cannot read $len bytes of $path at $off") }
@@ -49,12 +51,12 @@ priv fn worn_open(package: str, path: str) -> WornFile needs { std.sys.Fs } fail
 pub fn WornFiles.open(content_root: str, path: str) -> WornFiles needs { std.sys.Fs } fails { Ue4Error } {
     let files = Vec.new<WornFile>()
     files.push(worn_open("", path)?)
-    WornFiles { content_root: content_root.clone(), files: move files }
+    WornFiles { content_root: content_root.clone(), files: move files, masters: Vec.new<(u64, UmgProps, Vec<UmgObjRef>)>() }
 }
 
 /// An object some file names: in which open file it is, and which one there, counted from one.
 /// @derived FPackageName::LongPackageNameToFilename, ULinkerLoad::CreateImport (ShooterGame.pdb)
-priv fn WornFiles.find(mut w: WornFiles, from: u64, o: UmgObjRef) -> (u64, u64) needs { std.sys.Fs } fails { Ue4Error } {
+pub fn WornFiles.find(mut w: WornFiles, from: u64, o: UmgObjRef) -> (u64, u64) needs { std.sys.Fs } fails { Ue4Error } {
     if o.export_idx != 0u64 { return (from, o.export_idx) }
     let at = w.files.len()
     for i in 1..w.files.len() { if w.files[i].package == o.package { at = i } }
@@ -69,7 +71,7 @@ priv fn WornFiles.find(mut w: WornFiles, from: u64, o: UmgObjRef) -> (u64, u64) 
     fail uerr("${o.package} holds no ${o.name}")
 }
 
-priv fn WornFiles.props(w: WornFiles, file: u64, export: u64) -> (UmgProps, Vec<MicParameter>) needs { std.sys.Fs } fails { Ue4Error } {
+pub fn WornFiles.props(w: WornFiles, file: u64, export: u64) -> (UmgProps, Vec<MicParameter>) needs { std.sys.Fs } fails { Ue4Error } {
     let ex = w.files[file].pkg.exports[export - 1u64]
     let n = if ex.serial_size < WORN_HEAD { ex.serial_size } else { WORN_HEAD }
     let d = worn_read(w.files[file].path, ex.serial_offset, n)?
@@ -169,11 +171,20 @@ pub fn WornFiles.worn(mut w: WornFiles, export: u64) -> WornMaterial needs { std
     }
     let at = export
     for _ in 0u32..32u32 {
+        for i in 0..w.masters.len() {
+            let (of, p, own) = w.masters[i]
+            if of != at { continue }
+            if out.shaders_of == 0u64 { out.shaders_of = at }
+            out.own = own.clone()
+            out.master = p.clone()
+            return out
+        }
         let (p, numbers) = w.props(0u64, at)?
         if out.shaders_of == 0u64 && (p.bool_opt("bHasStaticPermutationResource") ?? false) { out.shaders_of = at }
         if w.files[0u64].pkg.class_of(w.files[0u64].pkg.exports[at - 1u64]) == "Material" {
             if out.shaders_of == 0u64 { out.shaders_of = at }
             out.own = worn_own_textures(mut w, p)?
+            w.masters.push((at, p.clone(), out.own.clone()))
             out.master = move p
             return out
         }

@@ -314,12 +314,6 @@ pub fn gpu_land_init() -> GpuLandState needs { std.sys.Env, std.sys.Fs, WgpuFfi,
 /// Publishes `MI_NewIsland` handles and trace scalars to `ArkWgpuHost`.
 /// @derived ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/landscapesublevel.umap
 priv fn gpu_land_publish(st: GpuLandState) needs { ArkWgpuHost } {
-    let tr = std.bytes.Bytes.with_capacity(16u64)
-    tr.push_u32_le(st.cb4_base[76u64].to_bits())
-    tr.push_u32_le(st.cb4_base[142u64].to_bits())
-    tr.push_u32_le(st.cb4_base[168u64].to_bits())
-    tr.push_u32_le(st.cb4_base[94u64].to_bits())
-    let _ = ArkWgpuHost.set_land_pass(st.pipeline, st.ps_bg, st.vs_bg, if st.cb4_loaded { 1u32 } else { 0u32 }, tr.view_of())
 }
 
 /// Uploads one landscape texture slot (`0..29`) via `gpu_tex_create_2d`.

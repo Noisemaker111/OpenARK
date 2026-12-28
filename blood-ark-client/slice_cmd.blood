@@ -278,6 +278,7 @@ priv fn open_slice_scene(cfg: SliceConfig) -> Result<SliceScene, u8> needs { std
         cfg.horizon_radius_uu, cfg.max_tex,
     )
 
+    let _ = ArkWgpuHost.open_land(dirs.content_root, dm.landscape_umap_path.replace(dirs.content_root, dirs.seekfree_root))
     let t_slice0 = std.sys.Clock.now()
     let slice_opt: Option<LoadedWorldSlice> = if cfg.use_cache {
         try_load_slice_cache_to_gpu(cfile, cfp, has_bc, mut gpu_passes.land)
@@ -1413,6 +1414,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
                 dm.landscape_umap_path, dirs.seekfree_root, umap_rels.view_of(), far_umap_rels.view_of(),
                 horizon_r, job.max_tex,
             )
+            let _ = ArkWgpuHost.open_land(dirs.content_root, dm.landscape_umap_path.replace(dirs.content_root, dirs.seekfree_root))
             let s_opt = try_load_slice_cache_to_gpu_with_blobs(job.cfile, cfp, has_bc, mut gpu_passes.land, mut blobs)
             let loaded_s = match move s_opt {
                 .Some(s) => move s

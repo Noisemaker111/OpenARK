@@ -40,6 +40,7 @@ pub enum UmgPropVal {
     Obj { v: Option<UmgObjRef> }
     Vec { x: f32, y: f32, z: f32 }
     Color { r: f32, g: f32, b: f32, a: f32 }
+    Guid { v: Vec<u8> }
     Struct { props: UmgProps }
     Array { items: Vec<UmgPropVal> }
     Other
@@ -380,6 +381,13 @@ priv fn umg_read_value(
             }
             if is_box { pair.entries.push(UmgPropEntry { name: "IsValid", slot: 0u32, value: .Bool { v: r.u8(data)? != 0u8 } }) }
             return .Struct { props: move pair }
+        }
+        if extra == "Guid" && size == 16u64 {
+            r.skip(16u64)?
+            return .Guid { v: data[start..(start + 16u64)].to_vec() }
+        }
+        if extra == "Vector4" && size == 16u64 {
+            return .Color { r: r.f32(data)?, g: r.f32(data)?, b: r.f32(data)?, a: r.f32(data)? }
         }
         if depth < 8u32 && umg_looks_tagged(pkg, data, r) {
             return .Struct { props: umg_read_tagged(pkg, data, mut r, depth + 1u32)? }

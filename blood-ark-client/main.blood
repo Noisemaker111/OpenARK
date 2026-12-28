@@ -1328,6 +1328,7 @@ priv fn cmd_island(cfg_in: IslandConfig) -> u8 needs { std.sys.Env, std.sys.Fs, 
 
     // 1. Stream REAL multi-tile (16-25+ tiles) cooked TheIsland LandscapeComponent heightmaps & weightmaps
     //    from landscapesublevel.umap with distance-based LOD0/LOD1/LOD2 meshes and per-tile frustum AABBs!
+    let _ = ArkWgpuHost.open_land(dirs.content_root, ls_path.replace(dirs.content_root, dirs.seekfree_root))
     let vista = load_island_multitile_vista(
         ls_path, cfg.center_ue_x, cfg.center_ue_y, cfg.radius_uu, 0.01f32,
     ) catch {

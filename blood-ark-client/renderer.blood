@@ -112,7 +112,8 @@ pub service ArkWgpuHost default ArkWgpuHostBlood {
     fn get_env_cb_handles(mut out: [u8]) -> i32
     fn set_env_trace(vals: [u8]) -> i32
     fn set_slot_dxbc_vbo(slot: u32, vbo: u64) -> i32
-    fn set_land_pass(pipe: u64, ps_bg: u64, vs_bg: u64, cb4_ok: u32, cb4_trace: [u8]) -> i32
+    /// Opens the land of the map in this file, unless it is open already.
+    fn open_land(content_root: str, path: str) -> i32
     fn get_shadow_handles(mut out: [u8]) -> i32
     fn set_shadow_pass(handles: [u8]) -> i32
     fn set_world_pass(handles: [u8]) -> i32
