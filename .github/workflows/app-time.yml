@@ -1,0 +1,37 @@
+name: app-time
+on:
+  push:
+    branches: ["app/check-under-a-minute"]
+permissions:
+  contents: read
+jobs:
+  time:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      BLOOD_TEST_PROFILE: 1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/app-blood
+      - shell: bash
+        run: git ls-files -sz openark-blood-ui | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cache/blood
+            ~/AppData/Local/blood
+            openark-blood-ui/.blood
+          key: app-blood-none
+          restore-keys: app-blood-
+      - working-directory: openark-blood-ui
+        shell: bash
+        run: |
+          nproc; blood pkg fetch
+          t() { echo "=== $1"; shift; local a=$SECONDS; "$@" 2>&1 | grep -v "^  rerun" | tail -60; echo "=== took $((SECONDS-a)) s"; }
+          t "restored cache" blood test --slowest 12 --self-profile
+          t "again, nothing changed" blood test --slowest 3
+          sed -i 's/Host a server/Host your server/' host_view.blood
+          t "one word changed" blood test --slowest 12 --self-profile
+          t "check only" blood check
+          powershell -c "Get-MpComputerStatus | Select RealTimeProtectionEnabled" || true
+          du -sh .blood/* | sort -h | tail
